@@ -337,6 +337,7 @@ impl Graphics {
                 kept.push(monitor);
                 continue;
             }
+
             let is_due = monitor
                 .rhythm
                 .starts(now)
