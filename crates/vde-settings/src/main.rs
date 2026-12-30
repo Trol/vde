@@ -28,6 +28,8 @@ use crate::{
 const APPEARANCE: &str = "appearance";
 const EDGE: &str = "panel.edge";
 const ON: &str = "panel.screen";
+const EVERYWHERE: &str = "panel.everywhere";
+const ITS_WINDOWS: &str = "panel.own-windows";
 const HOURS: &str = "time.hours";
 const THICKNESS: &str = "panel.thickness";
 const BUTTONS: &str = "panel.buttons";
@@ -163,6 +165,10 @@ impl SettingsApp {
             THICKNESS => settings.panel.thickness = whole(usual.panel.thickness),
             BUTTONS => {
                 settings.panel.buttons = named(&SHOWN, text).unwrap_or(usual.panel.buttons);
+            }
+            EVERYWHERE => settings.panel.is_everywhere = *said == Said::Yes(true),
+            ITS_WINDOWS => {
+                settings.panel.shows_only_its_windows = *said == Said::Yes(true);
             }
             STACKED => settings.panel.is_stacked = *said == Said::Yes(true),
             PARTS => {
@@ -381,6 +387,16 @@ impl SettingsApp {
             Field {
                 group: "Place",
                 ..Field::new(
+                    EVERYWHERE,
+                    "On every screen",
+                    "One on each screen instead of a single one",
+                    Control::switch(panel.is_everywhere),
+                    &Control::switch(usual.is_everywhere),
+                )
+            },
+            Field {
+                group: "Place",
+                ..Field::new(
                     THICKNESS,
                     "Thickness",
                     "How much of the screen it takes",
@@ -406,6 +422,16 @@ impl SettingsApp {
                     "All windows of a program behind one button",
                     Control::switch(panel.is_stacked),
                     &Control::switch(usual.is_stacked),
+                )
+            },
+            Field {
+                group: "Windows",
+                ..Field::new(
+                    ITS_WINDOWS,
+                    "Those of its screen",
+                    "Where there is a panel on every screen, each shows only the windows there",
+                    Control::switch(panel.shows_only_its_windows),
+                    &Control::switch(usual.shows_only_its_windows),
                 )
             },
             Field {

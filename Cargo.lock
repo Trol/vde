@@ -2594,6 +2594,7 @@ name = "vde-panel"
 version = "0.1.0"
 dependencies = [
  "jiff",
+ "parking_lot",
  "rustix",
  "thiserror 2.0.27",
  "vde-connections",

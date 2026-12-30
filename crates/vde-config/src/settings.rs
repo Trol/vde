@@ -89,6 +89,10 @@ pub enum Corner {
 #[serde(default, rename_all = "kebab-case")]
 pub struct Panel {
     pub screen: Option<String>,
+    #[serde(rename = "everywhere")]
+    pub is_everywhere: bool,
+    #[serde(rename = "own-windows")]
+    pub shows_only_its_windows: bool,
     #[serde(with = "EdgeName")]
     pub edge: Edge,
     pub thickness: u32,
@@ -350,6 +354,8 @@ impl Default for Panel {
             edge: Edge::Bottom,
             thickness: 42,
             screen: None,
+            is_everywhere: false,
+            shows_only_its_windows: false,
             buttons: Buttons::default(),
             is_stacked: false,
             pinned: Vec::new(),

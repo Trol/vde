@@ -49,6 +49,9 @@ impl Shell {
             return;
         }
 
+        let screen = self
+            .screen_in_use()
+            .map_or_else(String::new, |screen| screen.shown.name.clone());
         let Launchers {
             all, is_on_its_way, ..
         } = &mut self.launchers;
@@ -58,7 +61,7 @@ impl Shell {
         });
 
         if let Some(launcher) = asked.filter(|_| !*is_on_its_way) {
-            launcher.raw.asked();
+            launcher.raw.asked(screen);
             *is_on_its_way = true;
         }
     }

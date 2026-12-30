@@ -37,6 +37,22 @@ pub struct Enough {
 
 impl Wire {
     pub fn screen_named(&self, name: &str) -> Option<Screen> {
+        self.named_screens()
+            .into_iter()
+            .find_map(|(known, screen)| (known == name).then_some(screen))
+    }
+
+    pub fn name_of(&self, screen: Screen) -> Option<String> {
+        self.named_screens()
+            .into_iter()
+            .find_map(|(name, known)| (known == screen).then_some(name))
+    }
+
+    fn named_screens(&self) -> Vec<(String, Screen)> {
+        self.asked_for_their_names().unwrap_or_default()
+    }
+
+    fn asked_for_their_names(&self) -> Option<Vec<(String, Screen)>> {
         let (globals, mut queue) = registry_queue_init::<Named>(&self.connection).ok()?;
         let handle = queue.handle();
         let offered = globals.contents().clone_list();
@@ -61,10 +77,7 @@ impl Wire {
 
         let _ = self.connection.flush();
 
-        named
-            .screens
-            .into_iter()
-            .find_map(|(known, screen)| (known == name).then_some(screen))
+        Some(named.screens)
     }
 
     pub fn screens_to_come(&self) -> Result<(ScreensToCome, Enough)> {

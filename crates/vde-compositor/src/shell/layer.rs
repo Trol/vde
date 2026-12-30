@@ -5,7 +5,6 @@ use wayland_protocols_wlr::layer_shell::v1::server::{
 };
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum, backend::ClientId,
-    protocol::wl_output::WlOutput,
 };
 
 use super::{
@@ -223,11 +222,7 @@ impl Dispatch<ZwlrLayerShellV1, ()> for Shell {
             return;
         }
 
-        let screen = output
-            .as_ref()
-            .and_then(|output: &WlOutput| output.data::<String>().cloned())
-            .or_else(|| shell.name_of_home())
-            .unwrap_or_default();
+        let screen = output.map(|output| output.data::<String>().cloned().unwrap_or_default());
         let station = Station::Layered(Layered::on(layer));
 
         if !shell.take_a_part(made.into(), &surface, screen, station) {

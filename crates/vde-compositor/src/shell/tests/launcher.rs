@@ -21,8 +21,9 @@ impl Dispatch<VdeLauncherV1, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let vde_launcher_v1::Event::Asked = event {
+        if let vde_launcher_v1::Event::Asked { screen } = event {
             heard.asked += 1;
+            heard.asked_on = screen;
         }
     }
 }
@@ -51,6 +52,7 @@ fn a_launcher_is_asked_once_until_it_came_and_closed_when_it_is_asked_for_again(
     desk.talk(&mut launcher);
 
     assert_eq!(launcher.heard.asked, 1);
+    assert_eq!(launcher.heard.asked_on, "DP-1");
 
     let part = launcher.shown_part(&mut desk, overlay);
 

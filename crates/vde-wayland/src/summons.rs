@@ -37,7 +37,7 @@ pub struct Summons {
 
 #[derive(Debug, Default)]
 struct Asked {
-    is_asked: bool,
+    on: Option<String>,
 }
 
 impl<S> Reached<S>
@@ -108,16 +108,18 @@ impl Summons {
         })
     }
 
-    pub fn wait(&mut self) -> Result<()> {
-        while !std::mem::take(&mut self.asked.is_asked) {
+    pub fn wait(&mut self) -> Result<String> {
+        loop {
+            if let Some(screen) = self.asked.on.take() {
+                return Ok(screen);
+            }
+
             self.queue
                 .blocking_dispatch(&mut self.asked)
                 .map_err(|source| Error::NotUnderstood {
                     source: Box::new(source),
                 })?;
         }
-
-        Ok(())
     }
 }
 
@@ -144,8 +146,8 @@ impl Dispatch<VdeLauncherV1, ()> for Asked {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let vde_launcher_v1::Event::Asked = event {
-            asked.is_asked = true;
+        if let vde_launcher_v1::Event::Asked { screen } = event {
+            asked.on = Some(screen);
         }
     }
 }

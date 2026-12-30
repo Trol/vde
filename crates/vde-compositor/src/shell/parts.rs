@@ -63,6 +63,7 @@ pub enum Raw {
 pub struct ShellPart {
     surface: SurfaceId,
     screen: String,
+    is_bound: bool,
     station: Station,
     next: Option<Layered>,
     raw: Raw,
@@ -85,11 +86,8 @@ impl Station {
         }
     }
 
-    const fn follows_home(self) -> bool {
-        matches!(
-            self,
-            Self::Panel { .. } | Self::Notices | Self::Overlay | Self::List
-        )
+    const fn stays_at_home(self) -> bool {
+        matches!(self, Self::Panel { .. } | Self::Notices)
     }
 
     const fn keeps_a_place_free(self) -> bool {
@@ -333,10 +331,6 @@ impl Shell {
             .as_mut()
     }
 
-    pub(super) fn name_of_home(&self) -> Option<String> {
-        Some(self.screens.first()?.shown.name.clone())
-    }
-
     pub(super) fn heed_a_part(&mut self, id: SurfaceId, serial: u32) {
         if let Some(part) = self.parts.iter_mut().find(|part| part.surface == id)
             && !part.accept(serial)
@@ -474,7 +468,13 @@ impl Shell {
 
         if let Some(home) = screens.first() {
             for part in &mut self.parts {
-                if part.station.follows_home() {
+                let is_lost = || {
+                    !screens
+                        .iter()
+                        .any(|screen| screen.shown.name == part.screen)
+                };
+
+                if !part.is_bound && (part.station.stays_at_home() || is_lost()) {
                     part.screen.clone_from(&home.shown.name);
                 }
             }
@@ -587,7 +587,7 @@ impl Shell {
         &mut self,
         raw: Raw,
         surface: &WlSurface,
-        screen: String,
+        on: Option<String>,
         station: Station,
     ) -> bool {
         let Some(&id) = surface.data::<SurfaceId>() else {
@@ -606,14 +606,24 @@ impl Shell {
 
         known.role = Some(Role::ShellPart);
 
-        if self.screen_named(&screen).is_none() {
+        let is_bound = on.is_some();
+        let usual = || {
+            if station.stays_at_home() {
+                self.screens.first()
+            } else {
+                self.screen_in_use()
+            }
+        };
+        let screen = on.as_deref().map_or_else(usual, |on| self.screen_named(on));
+        let Some(screen) = screen.map(|screen| screen.shown.name.clone()) else {
             raw.close();
             return true;
-        }
+        };
 
         self.parts.push(ShellPart {
             surface: id,
             screen,
+            is_bound,
             station,
             next: match station {
                 Station::Layered(layered) => Some(layered),
@@ -720,10 +730,10 @@ impl Dispatch<VdeShellV1, ()> for Shell {
         data: &mut DataInit<'_, Self>,
     ) {
         let mut take =
-            |made: VdeShellSurfaceV1, surface: &WlSurface, output: &WlOutput, station| {
-                let screen = output.data::<String>().cloned().unwrap_or_default();
+            |made: VdeShellSurfaceV1, surface: &WlSurface, output: Option<&WlOutput>, station| {
+                let on = output.map(|output| output.data::<String>().cloned().unwrap_or_default());
 
-                if !shell.take_a_part(made.into(), surface, screen, station) {
+                if !shell.take_a_part(made.into(), surface, on, station) {
                     raw.post_error(
                         vde_shell_v1::Error::Role,
                         "the surface is something else already",
@@ -750,7 +760,12 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 };
                 let thickness = i32::try_from(thickness).unwrap_or(i32::MAX);
 
-                take(made, &surface, &output, Station::Panel { edge, thickness });
+                take(
+                    made,
+                    &surface,
+                    output.as_ref(),
+                    Station::Panel { edge, thickness },
+                );
             }
 
             vde_shell_v1::Request::GetWallpaper {
@@ -760,7 +775,7 @@ impl Dispatch<VdeShellV1, ()> for Shell {
             } => {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
-                take(made, &surface, &output, Station::Wallpaper);
+                take(made, &surface, Some(&output), Station::Wallpaper);
             }
 
             vde_shell_v1::Request::GetOverlay {
@@ -770,7 +785,7 @@ impl Dispatch<VdeShellV1, ()> for Shell {
             } => {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
-                take(made, &surface, &output, Station::Overlay);
+                take(made, &surface, output.as_ref(), Station::Overlay);
             }
 
             vde_shell_v1::Request::GetLock {
@@ -780,7 +795,7 @@ impl Dispatch<VdeShellV1, ()> for Shell {
             } => {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
-                take(made, &surface, &output, Station::Lock);
+                take(made, &surface, Some(&output), Station::Lock);
             }
 
             vde_shell_v1::Request::GetLocker { id } => {
@@ -798,7 +813,7 @@ impl Dispatch<VdeShellV1, ()> for Shell {
             } => {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
-                take(made, &surface, &output, Station::Notices);
+                take(made, &surface, output.as_ref(), Station::Notices);
             }
 
             vde_shell_v1::Request::GetList {
@@ -808,7 +823,7 @@ impl Dispatch<VdeShellV1, ()> for Shell {
             } => {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
-                take(made, &surface, &output, Station::List);
+                take(made, &surface, output.as_ref(), Station::List);
             }
 
             vde_shell_v1::Request::GetSwitching { id } => {

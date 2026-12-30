@@ -16,6 +16,7 @@ use super::{Shell, surface::SurfaceId};
 struct Said {
     title: String,
     app_id: String,
+    screen: String,
     state: State,
     is_hung: bool,
     asks_to_be_seen: bool,
@@ -44,6 +45,10 @@ impl Known {
 
         if self.said.app_id != now.app_id {
             self.raw.app_id(now.app_id.clone());
+        }
+
+        if self.said.screen != now.screen {
+            self.raw.screen(now.screen.clone());
         }
 
         if self.said.state != now.state {
@@ -143,6 +148,7 @@ impl Watcher {
         self.raw.window(&made);
         made.title(now.title.clone());
         made.app_id(now.app_id.clone());
+        made.screen(now.screen.clone());
         made.state(now.state);
 
         if now.is_hung {
@@ -257,7 +263,9 @@ impl Shell {
             .iter()
             .filter(|(id, _)| self.desktop.head_of(**id) == **id)
             .filter_map(|(id, toplevel)| {
-                let state = if self.desktop.window(*id)?.is_minimized {
+                let window = self.desktop.window(*id)?;
+                let screen = self.screen_below(self.area_of_window(window));
+                let state = if window.is_minimized {
                     State::Minimized
                 } else if focused == Some(*id) {
                     State::Active
@@ -276,6 +284,7 @@ impl Shell {
                     Said {
                         title: toplevel.title.clone(),
                         app_id: toplevel.app_id.clone(),
+                        screen: screen.map_or_else(String::new, |screen| screen.shown.name.clone()),
                         state,
                         is_hung,
                         asks_to_be_seen: toplevel.asks_to_be_seen,

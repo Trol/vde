@@ -51,9 +51,52 @@ pub fn stacks<W: Belongs + Clone>(
     stacks
 }
 
+pub fn put_in_order<W>(stacks: &mut [Stack<W>], order: &[String]) {
+    stacks.sort_by_key(|stack| {
+        order
+            .iter()
+            .position(|program| *program == stack.program)
+            .unwrap_or(order.len())
+    });
+}
+
+pub fn shuffled<W>(stacks: &[Stack<W>], program: &str, nth: usize, place: usize) -> Vec<String> {
+    let mut order: Vec<String> = Vec::new();
+    let mut before = 0;
+    let held = stacks
+        .iter()
+        .enumerate()
+        .filter(|(_, stack)| stack.program == program)
+        .nth(nth)
+        .map(|(at, _)| at);
+    let others = stacks
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| Some(*at) != held)
+        .map(|(_, stack)| stack)
+        .enumerate();
+
+    for (at, stack) in others {
+        let is_known = stack.program == program || order.contains(&stack.program);
+
+        if stack.program.is_empty() || is_known {
+            continue;
+        }
+
+        order.push(stack.program.clone());
+
+        if at < place {
+            before = order.len();
+        }
+    }
+
+    order.insert(before, program.to_owned());
+    order
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Belongs, stacks};
+    use super::{Belongs, put_in_order, shuffled, stacks};
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     struct Window(&'static str, u8);
@@ -130,5 +173,35 @@ mod tests {
             told(&["notes"], false)[..2],
             [of("notes", &[1], true), of("notes", &[3], true)]
         );
+    }
+
+    #[test]
+    fn what_is_shuffled_keeps_its_place_and_what_comes_later_stands_at_the_end() {
+        let pinned = ["mail".to_owned(), "web".to_owned()];
+        let mut stacks = stacks(&OPEN, &pinned, true, str::to_owned);
+        let order = shuffled(&stacks, "mail", 0, 2);
+
+        assert_eq!(order, ["web", "notes", "mail"]);
+
+        put_in_order(&mut stacks, &order);
+
+        let programs: Vec<&str> = stacks.iter().map(|stack| stack.program.as_str()).collect();
+
+        assert_eq!(programs, ["web", "notes", "mail", "", ""]);
+        assert_eq!(shuffled(&stacks, "mail", 0, 0), ["mail", "web", "notes"]);
+        assert_eq!(shuffled(&stacks, "web", 0, 9), ["notes", "mail", "web"]);
+    }
+
+    #[test]
+    fn windows_that_are_not_stacked_go_with_the_one_that_is_shuffled() {
+        let mut stacks = stacks(&OPEN, &[], false, str::to_owned);
+        let order = shuffled(&stacks, "notes", 1, 2);
+
+        assert_eq!(order, ["web", "notes"]);
+
+        put_in_order(&mut stacks, &order);
+
+        assert_eq!(shuffled(&stacks, "notes", 1, 2), order);
+        assert_eq!(shuffled(&stacks, "notes", 0, 1), order);
     }
 }

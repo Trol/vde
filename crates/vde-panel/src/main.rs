@@ -1,4 +1,5 @@
 mod calendar;
+mod crew;
 mod error;
 mod faces;
 mod hung;
@@ -8,7 +9,7 @@ mod stacks;
 mod start;
 mod status;
 
-use std::{process::ExitCode, rc::Rc, thread};
+use std::{collections::HashMap, process::ExitCode, rc::Rc, thread};
 
 use jiff::ZonedDateTime;
 use vde_connections::{
@@ -21,7 +22,7 @@ use vde_dates::Dates;
 use vde_programs::Entry as Program;
 use vde_status::{Clock, Leaving, Mixer, Of, Play, Sound};
 use vde_toolkit::{
-    App, Desk, Element, Item, Leaf, Menus, Place, Ready, Sign, Text, Tile, Tone,
+    App, Desk, Element, Item, Leaf, Menus, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
     theme::Appearance,
     wayland::{Bell, Choosing, Knob, Open, OpenWindow, OpenWindows, Summons},
@@ -30,12 +31,13 @@ use vde_toolkit::{
 
 use crate::{
     calendar::Calendar,
+    crew::{Crew, Seat},
     error::{Error, Result},
     faces::{Faces, Found, Known},
     hung::Hung,
     knobs::Turning,
     missed::Basket,
-    stacks::{Belongs, Stack, stacks},
+    stacks::{Belongs, Stack, put_in_order, shuffled, stacks},
     start::{Asked, Ending, Start},
     status::{News, Status},
 };
@@ -51,12 +53,16 @@ struct Sources {
 struct Panel {
     now: ZonedDateTime,
     dates: Dates,
+    crew: Crew<Message>,
+    seat: Option<Seat<Message>>,
+    on: Option<String>,
     missing: Option<String>,
     open: Vec<OpenWindow>,
+    order: Vec<String>,
     kept_lit_by: Option<String>,
     films: u32,
     sources: Option<Sources>,
-    bell: Bell,
+    bell: Option<Bell>,
     settings: Settings,
     faces: Option<Faces>,
     status: Status,
@@ -78,6 +84,7 @@ enum Message {
     Close(Vec<OpenWindow>),
     Begin(Box<Program>),
     Pin(String, bool),
+    Shuffled(String, usize, Shuffle),
     PinToTheMenu(String, bool),
     Start(Asked),
     End(Ending),
@@ -139,6 +146,7 @@ impl App for Panel {
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
         if place_for(settings) != self.place()
             || settings.panel.screen != self.settings.panel.screen
+            || settings.panel.is_everywhere != self.settings.panel.is_everywhere
         {
             desk.close();
         }
@@ -163,6 +171,10 @@ impl App for Panel {
             }
         }
 
+        if settings.panel.pinned != self.settings.panel.pinned {
+            self.order.clear();
+        }
+
         self.settings = settings.clone();
         self.look_for_faces();
     }
@@ -171,12 +183,15 @@ impl App for Panel {
         let Some(Sources { clock, windows }) = self.sources.take() else {
             return;
         };
-        let (of_the_clock, of_windows) = (desk.post(), desk.post());
+        let (of_the_clock, of_windows, of_the_crew) = (desk.post(), desk.post(), desk.post());
+
+        self.seat = Some(self.crew.joined(self.on.clone(), move |message| {
+            of_the_crew.send(message);
+        }));
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
         self.teeth.watch(&desk.post());
         self.basket.watch(&desk.post());
-        knobs::watch(&desk.post());
         windows.tell(move |open| of_windows.send(Message::Open(open)));
 
         if let Some(screen) = self.missing.take() {
@@ -190,16 +205,8 @@ impl App for Panel {
             }
         }
 
-        let of_the_menu = desk.post();
         let of_ends = desk.post();
 
-        thread::spawn(move || {
-            let Ok(mut summons) = Summons::awaited(Choosing::FromAMenu) else {
-                return;
-            };
-
-            while summons.wait().is_ok() && of_the_menu.send(Message::OpenTheMenu) {}
-        });
         Leaving::possible(move |ends| {
             of_ends.send(Message::Start(Asked::CanEnd(ends)));
         });
@@ -321,18 +328,18 @@ impl App for Panel {
 
             Message::Start(asked) => self.start.take(asked),
 
-            Message::StopTheFilms => self.bell.stop_the_films(),
+            Message::StopTheFilms => self.ring(Bell::stop_the_films),
 
             Message::Lock => {
                 desk.leave_the_leaf();
-                self.bell.lock();
+                self.ring(Bell::lock);
             }
 
             Message::End(ending) => {
                 desk.leave_the_leaf();
 
                 match ending {
-                    Ending::LogOut => self.bell.leave(),
+                    Ending::LogOut => self.ring(Bell::leave),
                     Ending::Machine(leaving) => {
                         let post = desk.post();
 
@@ -352,6 +359,12 @@ impl App for Panel {
                 );
             }
 
+            Message::Shuffled(program, nth, Shuffle::To(place)) => {
+                self.order = shuffled(&self.stacks(), &program, nth, place);
+            }
+
+            Message::Shuffled(.., Shuffle::LetGo) => self.keep_the_order(desk),
+
             Message::PinToTheMenu(program, is_pinned) => {
                 self.keep(
                     |settings| &mut settings.start.pinned,
@@ -364,7 +377,54 @@ impl App for Panel {
     }
 }
 
+impl Sources {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            clock: Clock::new().map_err(|source| Error::NoClock { source })?,
+            windows: OpenWindows::watched().map_err(vde_toolkit::Error::from)?,
+        })
+    }
+}
+
 impl Panel {
+    fn new(
+        settings: Settings,
+        crew: Crew<Message>,
+        on: Option<String>,
+        sources: Option<Sources>,
+    ) -> Self {
+        Self {
+            crew,
+            seat: None,
+            on,
+            missing: None,
+            now: ZonedDateTime::now(),
+            dates: Dates::default(),
+            open: Vec::new(),
+            order: Vec::new(),
+            kept_lit_by: None,
+            films: 0,
+            bell: sources.as_ref().map(|sources| sources.windows.bell()),
+            faces: None,
+            settings,
+            sources,
+            status: Status::default(),
+            start: Start::default(),
+            air: Air::default(),
+            teeth: Teeth::default(),
+            basket: Basket::default(),
+            calendar: Calendar::default(),
+            turning: Turning::default(),
+            hung: Hung::default(),
+        }
+    }
+
+    fn ring(&self, rung: impl FnOnce(&Bell)) {
+        if let Some(bell) = &self.bell {
+            rung(bell);
+        }
+    }
+
     fn mix(&self, done: impl FnOnce(&Mixer)) {
         if let Some(mixer) = self.status.mixer() {
             done(mixer);
@@ -455,6 +515,20 @@ impl Panel {
         self.look_for_faces();
     }
 
+    fn keep_the_order(&mut self, desk: &mut Desk<Message>) {
+        let order = self.order.clone();
+        let place = move |program: &String| {
+            order
+                .iter()
+                .position(|known| known == program)
+                .unwrap_or(order.len())
+        };
+
+        if !self.settings.panel.pinned.is_sorted_by_key(&place) {
+            self.change(|settings| settings.panel.pinned.sort_by_key(place), desk);
+        }
+    }
+
     fn change(&mut self, change: impl FnOnce(&mut Settings), desk: &mut Desk<Message>) {
         let done = Settings::load().and_then(|mut settings| {
             change(&mut settings);
@@ -504,11 +578,7 @@ impl Panel {
                 vec![whole(start.told("Programs"))]
             }
 
-            Part::Windows => self
-                .stacks()
-                .iter()
-                .map(|stack| self.button_of(stack))
-                .collect(),
+            Part::Windows => self.buttons(),
             Part::Space => vec![Element::Spread],
 
             Part::Signs => {
@@ -556,6 +626,33 @@ impl Panel {
         }
     }
 
+    fn buttons(&self) -> Vec<Element<Message>> {
+        let stacks = self.stacks();
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        let button = |stack: &'_ Stack<OpenWindow>, nth: usize| {
+            let program = stack.program.clone();
+            let button = self.button_of(stack);
+
+            if program.is_empty() {
+                return button;
+            }
+
+            button.shuffled(format!("{program}\n{nth}"), move |shuffle| {
+                Message::Shuffled(program.clone(), nth, shuffle)
+            })
+        };
+
+        stacks
+            .iter()
+            .map(|stack| {
+                let next = seen.entry(&stack.program).or_default();
+                let nth = std::mem::replace(next, *next + 1);
+
+                button(stack, nth)
+            })
+            .collect()
+    }
+
     fn what_is_filmed(&self) -> Option<(Sign<Message>, String)> {
         let sign = Sign {
             icon: Icon::Film,
@@ -593,6 +690,10 @@ impl Panel {
     }
 
     fn look_for_the_hung(&mut self) {
+        if !self.seat.as_ref().is_some_and(Seat::is_the_first) {
+            return;
+        }
+
         let faces = self.faces.as_ref();
 
         self.hung.look_at(&self.open, |window| {
@@ -605,12 +706,21 @@ impl Panel {
     fn stacks(&self) -> Vec<Stack<OpenWindow>> {
         let panel = &self.settings.panel;
 
-        stacks(&self.open, &panel.pinned, panel.is_stacked, |program| {
+        let is_shown = |window: &&OpenWindow| {
+            !panel.is_everywhere
+                || !panel.shows_only_its_windows
+                || self.on.as_ref() == Some(&window.screen)
+        };
+        let shown: Vec<OpenWindow> = self.open.iter().filter(is_shown).cloned().collect();
+        let mut all = stacks(&shown, &panel.pinned, panel.is_stacked, |program| {
             self.faces
                 .as_ref()
                 .map_or(program, |faces| faces.id_of(program))
                 .to_owned()
-        })
+        });
+
+        put_in_order(&mut all, &self.order);
+        all
     }
 
     fn known(&self, stack: &Stack<OpenWindow>) -> Known {
@@ -807,41 +917,55 @@ fn main() -> ExitCode {
 
 fn done() -> Result<()> {
     let ready = Ready::new()?;
+    let crew = Crew::default();
+
+    knobs::watch(crew.clone());
+    watch_for_the_menu(crew.clone());
 
     loop {
-        let sources = Sources {
-            clock: Clock::new().map_err(|source| Error::NoClock { source })?,
-            windows: OpenWindows::watched().map_err(vde_toolkit::Error::from)?,
+        let settings = ready.settings().as_ref().clone();
+
+        if settings.panel.is_everywhere {
+            let crew = crew.clone();
+
+            vde_toolkit::run_on_each_named_screen(move |screen| {
+                let sources = Sources::new()
+                    .inspect_err(|error| eprintln!("vde-panel: {error}"))
+                    .ok();
+
+                Panel::new(settings.clone(), crew.clone(), screen, sources)
+            })?;
+        } else {
+            let missing = settings
+                .panel
+                .screen
+                .clone()
+                .filter(|screen| !ready.has_screen(screen));
+
+            let is_bound = settings.panel.screen.is_some() && missing.is_none();
+            let ended = ready.run(Panel {
+                missing,
+                ..Panel::new(settings, crew.clone(), None, Some(Sources::new()?))
+            });
+
+            match ended {
+                Err(vde_toolkit::Error::ScreenGone { .. }) if is_bound => {}
+                ended => ended?,
+            }
+        }
+    }
+}
+
+fn watch_for_the_menu(crew: Crew<Message>) {
+    thread::spawn(move || {
+        let Ok(mut summons) = Summons::awaited(Choosing::FromAMenu) else {
+            return;
         };
 
-        let settings = ready.settings().as_ref().clone();
-        let missing = settings
-            .panel
-            .screen
-            .clone()
-            .filter(|screen| !ready.has_screen(screen));
-
-        ready.run(Panel {
-            missing,
-            now: ZonedDateTime::now(),
-            dates: Dates::default(),
-            open: Vec::new(),
-            kept_lit_by: None,
-            films: 0,
-            bell: sources.windows.bell(),
-            faces: None,
-            settings,
-            sources: Some(sources),
-            status: Status::default(),
-            start: Start::default(),
-            air: Air::default(),
-            teeth: Teeth::default(),
-            basket: Basket::default(),
-            calendar: Calendar::default(),
-            turning: Turning::default(),
-            hung: Hung::default(),
-        })?;
-    }
+        while let Ok(screen) = summons.wait() {
+            crew.tell_the_one_on(&screen, Message::OpenTheMenu);
+        }
+    });
 }
 
 #[cfg(test)]

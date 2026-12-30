@@ -7,12 +7,9 @@ use std::{
 };
 
 use vde_status::{Brightness, Device, Said};
-use vde_toolkit::{
-    Post,
-    wayland::{Knob, Knobs, windows_seen},
-};
+use vde_toolkit::wayland::{Knob, Knobs, windows_seen};
 
-use crate::Message;
+use crate::{Message, crew::Crew};
 
 const WAITS: Duration = Duration::from_millis(400);
 const BETWEEN: Duration = Duration::from_millis(60);
@@ -40,8 +37,7 @@ impl Turning {
     }
 }
 
-pub fn watch(post: &Post<Message>) {
-    let post = post.clone();
+pub fn watch(crew: Crew<Message>) {
     let (says, heard) = channel();
 
     thread::spawn(move || {
@@ -57,7 +53,7 @@ pub fn watch(post: &Post<Message>) {
             }
         }
     });
-    thread::spawn(move || repeat(&heard, |knob| post.send(Message::Knob(knob))));
+    thread::spawn(move || repeat(&heard, |knob| crew.tell_the_first(Message::Knob(knob))));
 }
 
 pub fn take_a_picture(what: &'static str) {
@@ -94,7 +90,7 @@ pub fn brighten(by: f32, told: impl FnOnce(Said) + Send + 'static) {
     });
 }
 
-fn repeat(heard: &Receiver<(Knob, bool)>, turn: impl Fn(Knob) -> bool) {
+fn repeat(heard: &Receiver<(Knob, bool)>, turn: impl Fn(Knob)) {
     let mut held: Option<(Knob, Duration)> = None;
 
     loop {
@@ -103,27 +99,24 @@ fn repeat(heard: &Receiver<(Knob, bool)>, turn: impl Fn(Knob) -> bool) {
             None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
 
-        let is_wanted = match said {
+        match said {
             Ok((knob, true)) => {
                 held = repeats(knob).then_some((knob, WAITS));
-                turn(knob)
+                turn(knob);
             }
 
             Ok((knob, false)) => {
                 held.take_if(|(known, _)| *known == knob);
-                true
             }
 
-            Err(RecvTimeoutError::Timeout) => held.as_mut().is_none_or(|(knob, waits)| {
-                *waits = BETWEEN;
-                turn(*knob)
-            }),
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some((knob, waits)) = &mut held {
+                    *waits = BETWEEN;
+                    turn(*knob);
+                }
+            }
 
-            Err(RecvTimeoutError::Disconnected) => false,
-        };
-
-        if !is_wanted {
-            return;
+            Err(RecvTimeoutError::Disconnected) => return,
         }
     }
 }
@@ -181,7 +174,11 @@ mod tests {
         let (says, heard) = channel();
         let (turns, turned) = channel();
 
-        thread::spawn(move || repeat(&heard, |knob| turns.send(knob).is_ok()));
+        thread::spawn(move || {
+            repeat(&heard, |knob| {
+                let _ = turns.send(knob);
+            });
+        });
 
         says.send((Knob::Louder, true)).unwrap();
 

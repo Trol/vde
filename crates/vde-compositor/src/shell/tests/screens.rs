@@ -6,7 +6,7 @@ use wayland_client::protocol::wl_output::WlOutput;
 use wayland_protocols::xdg::shell::client::xdg_toplevel::State;
 
 use super::{Desk, parts, screen};
-use crate::shell::Guest;
+use crate::shell::{Guest, Shown};
 
 const FIRST: Rect = Rect::new(0, 0, 1000, 800);
 const SECOND: Rect = Rect::new(1000, 0, 1000, 800);
@@ -108,11 +108,11 @@ fn a_screen_that_changes_stays_the_same_screen_to_programs() {
 }
 
 #[test]
-fn the_panel_moves_to_the_screen_that_is_left() {
+fn a_panel_put_nowhere_in_particular_moves_to_the_screen_that_is_left() {
     let mut desk = with_two();
     let mut program = desk.let_in(Guest { is_a_part: true });
 
-    program.shown_part(&mut desk, parts::panel);
+    program.shown_part(&mut desk, parts::free_panel);
     assert_eq!(desk.areas(), [Rect::new(0, 0, 1000, 32)]);
 
     desk.shell.show_on(vec![screen("DP-2", 1.25)]);
@@ -122,6 +122,45 @@ fn the_panel_moves_to_the_screen_that_is_left() {
         program.heard.told_sizes.last().map(|told| told.1),
         Some(800)
     );
+}
+
+#[test]
+fn a_panel_put_on_a_screen_stays_there_and_goes_with_it() {
+    let mut desk = with_two();
+    let mut program = desk.let_in(Guest { is_a_part: true });
+    let main = || Shown {
+        is_main: true,
+        ..screen("DP-2", 1.0)
+    };
+
+    program.shown_part(&mut desk, parts::panel);
+    desk.shell.show_on(vec![screen("DP-1", 1.0), main()]);
+    desk.talk(&mut program);
+
+    let first = desk.shell.area_of("DP-1").unwrap();
+
+    assert_ne!(first.origin, FIRST.origin);
+    assert_eq!(desk.areas()[0].origin, first.origin);
+    assert_eq!(program.heard.closed, 0);
+
+    desk.shell.show_on(vec![main()]);
+    desk.talk(&mut program);
+    assert_eq!(program.heard.closed, 1);
+}
+
+#[test]
+fn an_overlay_put_nowhere_in_particular_comes_where_the_pointer_is() {
+    let mut desk = with_two();
+    let mut program = desk.let_in(Guest { is_a_part: true });
+
+    point_at_the_second(&mut desk);
+    program.shown_part(&mut desk, parts::free_overlay);
+    assert!(SECOND.contains(&desk.areas()[0]));
+
+    desk.shell
+        .show_on(vec![screen("DP-1", 1.0), screen("DP-2", 1.0)]);
+    desk.talk(&mut program);
+    assert!(SECOND.contains(&desk.areas()[0]));
 }
 
 #[test]

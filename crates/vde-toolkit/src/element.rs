@@ -176,6 +176,12 @@ pub enum Stroke {
     Ends,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shuffle {
+    To(usize),
+    LetGo,
+}
+
 #[derive(Clone)]
 pub struct Drawn {
     pub wide: Option<f32>,
@@ -214,6 +220,7 @@ pub enum Element<M> {
     Raises(&'static str, Box<Self>),
     Takes(Takes<M>, Box<Self>),
     Stroked(Turned<M, Stroke>, Box<Self>),
+    Shuffled(String, Turned<M, Shuffle>, Box<Self>),
     Progress(f32),
     Spread,
     Parting,
@@ -276,6 +283,11 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Takes(_, inner) => formatter.debug_tuple("Takes").field(inner).finish(),
             Self::Stroked(_, inner) => formatter.debug_tuple("Stroked").field(inner).finish(),
+            Self::Shuffled(key, _, inner) => formatter
+                .debug_tuple("Shuffled")
+                .field(key)
+                .field(inner)
+                .finish(),
             Self::Progress(share) => formatter.debug_tuple("Progress").field(share).finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
@@ -323,6 +335,11 @@ impl<M> Element<M> {
     #[must_use]
     pub fn stroked(self, said: impl Fn(Stroke) -> M + 'static) -> Self {
         Self::Stroked(Rc::new(said), Box::new(self))
+    }
+
+    #[must_use]
+    pub fn shuffled(self, key: impl Into<String>, said: impl Fn(Shuffle) -> M + 'static) -> Self {
+        Self::Shuffled(key.into(), Rc::new(said), Box::new(self))
     }
 
     pub fn button(text: impl Into<String>, means: M) -> Self {
@@ -417,7 +434,10 @@ impl<M> Element<M> {
 
     pub(crate) fn bare(&self) -> &Self {
         match self {
-            Self::Told(_, inner) | Self::Raises(_, inner) | Self::Takes(_, inner) => inner.bare(),
+            Self::Told(_, inner)
+            | Self::Raises(_, inner)
+            | Self::Takes(_, inner)
+            | Self::Shuffled(.., inner) => inner.bare(),
             _ => self,
         }
     }
@@ -432,7 +452,8 @@ impl<M> Element<M> {
             | Self::Scrolled(_, inner)
             | Self::Told(_, inner)
             | Self::Raises(_, inner)
-            | Self::Takes(_, inner) => inner.each_typing(done),
+            | Self::Takes(_, inner)
+            | Self::Shuffled(.., inner) => inner.each_typing(done),
             _ => {}
         }
     }

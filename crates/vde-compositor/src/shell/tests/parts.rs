@@ -52,7 +52,25 @@ pub fn panel(
     output: &WlOutput,
     handle: &QueueHandle<Heard>,
 ) -> VdeShellSurfaceV1 {
-    shell.get_panel(surface, output, Edge::Top, 32, handle, ())
+    shell.get_panel(surface, Some(output), Edge::Top, 32, handle, ())
+}
+
+pub fn free_panel(
+    shell: &VdeShellV1,
+    surface: &WlSurface,
+    _: &WlOutput,
+    handle: &QueueHandle<Heard>,
+) -> VdeShellSurfaceV1 {
+    shell.get_panel(surface, None, Edge::Top, 32, handle, ())
+}
+
+pub fn free_overlay(
+    shell: &VdeShellV1,
+    surface: &WlSurface,
+    _: &WlOutput,
+    handle: &QueueHandle<Heard>,
+) -> VdeShellSurfaceV1 {
+    shell.get_overlay(surface, None, handle, ())
 }
 
 fn dock(
@@ -61,7 +79,7 @@ fn dock(
     output: &WlOutput,
     handle: &QueueHandle<Heard>,
 ) -> VdeShellSurfaceV1 {
-    shell.get_panel(surface, output, Edge::Left, 50, handle, ())
+    shell.get_panel(surface, Some(output), Edge::Left, 50, handle, ())
 }
 
 fn wallpaper(
@@ -79,7 +97,7 @@ fn notices(
     output: &WlOutput,
     handle: &QueueHandle<Heard>,
 ) -> VdeShellSurfaceV1 {
-    shell.get_notices(surface, output, handle, ())
+    shell.get_notices(surface, Some(output), handle, ())
 }
 
 pub fn overlay(
@@ -88,7 +106,7 @@ pub fn overlay(
     output: &WlOutput,
     handle: &QueueHandle<Heard>,
 ) -> VdeShellSurfaceV1 {
-    shell.get_overlay(surface, output, handle, ())
+    shell.get_overlay(surface, Some(output), handle, ())
 }
 
 impl Program {

@@ -7,7 +7,7 @@ use super::{Face, Holding, Over, Press};
 use crate::{
     app::{App, Place, TabAsked},
     desk::Wish,
-    element::{Stroke, Turned},
+    element::{Shuffle, Stroke, Turned},
     page::Deed,
 };
 
@@ -17,6 +17,7 @@ const REMEMBERED: Duration = Duration::from_millis(90);
 const AGAIN_WITHIN: u32 = 400;
 const AGAIN_AS_NEAR_AS: f32 = 6.0;
 const MOVES_A_TAB: f32 = 6.0;
+const SHUFFLES_AFTER: f32 = 8.0;
 const FASTER: f64 = 1.25;
 const SLOWS_BY: f32 = 4.0;
 const SLOWEST: f32 = 30.0;
@@ -286,6 +287,7 @@ impl<A: App> Face<A> {
 
             Holding::Band(band) => self.stretch(band, (x, y), now),
             Holding::Item { list, from, .. } => self.carry_what_is_chosen(list, from, (x, y)),
+            Holding::Shuffled { .. } => self.shuffle((x, y), now),
             Holding::Target(_) | Holding::Part(_) => {}
         }
 
@@ -300,6 +302,55 @@ impl<A: App> Face<A> {
             && stands.is_some_and(|stands| stands != place)
         {
             self.ask_for_a_tab(TabAsked::Move(tab, place), now);
+        }
+    }
+
+    fn shuffle(&mut self, (x, y): (f32, f32), now: Instant) {
+        let far = self.measure.of(SHUFFLES_AFTER);
+        let Some(Holding::Shuffled {
+            who,
+            from,
+            place,
+            has_moved,
+            ..
+        }) = &mut self.holding
+        else {
+            return;
+        };
+
+        *has_moved |= (x - from.0).hypot(y - from.1) >= far;
+
+        let now_at = self.page.place_in_the_order(*who, (x, y));
+
+        if *has_moved && *place != now_at {
+            *place = now_at;
+
+            let who = *who;
+
+            self.tell_of_the_shuffle(who, Shuffle::To(now_at), now);
+        }
+    }
+
+    fn tell_of_the_shuffle(&mut self, who: u64, shuffle: Shuffle, now: Instant) {
+        let said = self.page.of(who).and_then(|target| target.shuffled.clone());
+
+        if let Some(said) = said {
+            self.say(said(shuffle), now);
+        }
+    }
+
+    pub(super) fn shuffled(&self) -> Option<(u64, (f32, f32))> {
+        match (self.holding, self.pointed) {
+            (
+                Some(Holding::Shuffled {
+                    who,
+                    aside,
+                    has_moved: true,
+                    ..
+                }),
+                Some((x, y)),
+            ) => Some((who, (x - aside.0, y - aside.1))),
+            _ => None,
         }
     }
 
@@ -592,6 +643,19 @@ impl<A: App> Face<A> {
                 }
             }
 
+            (PointerButton::Left, _) if target.shuffled.is_some() => {
+                let place = self.page.place_in_the_order(who, (x, y));
+
+                self.holding = Some(Holding::Shuffled {
+                    who,
+                    from: (x, y),
+                    aside: (x - target.rect.x, y - target.rect.y),
+                    place,
+                    has_moved: false,
+                });
+                self.focused = Some(who);
+            }
+
             (PointerButton::Left, _) => {
                 self.focused = Some(who);
                 self.holding = Some(Holding::Target(who));
@@ -640,7 +704,13 @@ impl<A: App> Face<A> {
         self.steps_at = None;
 
         match self.holding.take() {
-            Some(Holding::Target(who)) => {
+            Some(Holding::Shuffled {
+                who,
+                has_moved: true,
+                ..
+            }) => self.tell_of_the_shuffle(who, Shuffle::LetGo, now),
+
+            Some(Holding::Target(who) | Holding::Shuffled { who, .. }) => {
                 if self.under().1.is_some_and(|(under, _)| under == who) {
                     self.do_the_deed(who, now);
                 }

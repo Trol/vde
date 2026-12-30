@@ -71,6 +71,17 @@ impl Settings {
                 unless_usual(&self.panel.screen, &usual.panel.screen),
             ),
             (
+                ["panel", "everywhere"],
+                unless_usual(&self.panel.is_everywhere, &usual.panel.is_everywhere),
+            ),
+            (
+                ["panel", "own-windows"],
+                unless_usual(
+                    &self.panel.shows_only_its_windows,
+                    &usual.panel.shows_only_its_windows,
+                ),
+            ),
+            (
                 ["panel", "thickness"],
                 unless_usual(&self.panel.thickness, &usual.panel.thickness),
             ),
@@ -520,6 +531,8 @@ mod tests {
                 edge: Edge::Left,
                 thickness: 56,
                 screen: Some("DP-1".to_owned()),
+                is_everywhere: true,
+                shows_only_its_windows: true,
                 buttons: Buttons::Icons,
                 is_stacked: true,
                 pinned: vec!["org.example.Editor".to_owned()],

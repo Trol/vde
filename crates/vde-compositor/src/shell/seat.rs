@@ -859,12 +859,21 @@ impl Shell {
                 started,
             } => {
                 let by = by(started);
+                let Some(known) = self.desktop.window_mut(window) else {
+                    return;
+                };
+                let before = known.floating;
 
-                if let Some(known) = self.desktop.window_mut(window) {
-                    known.floating.origin = Point {
-                        x: from.x.saturating_add(by.x),
-                        y: from.y.saturating_add(by.y),
-                    };
+                known.floating.origin = Point {
+                    x: from.x.saturating_add(by.x),
+                    y: from.y.saturating_add(by.y),
+                };
+
+                let now = known.floating;
+                let screen = |area| self.screen_below(area).map(|screen| &screen.shown.name);
+
+                if screen(before) != screen(now) {
+                    self.tell_the_watchers();
                 }
             }
 

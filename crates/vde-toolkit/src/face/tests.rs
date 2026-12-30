@@ -16,7 +16,7 @@ use super::Face;
 use crate::{
     app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
-    element::{Element, Item, Leaf, Line, Many, Setting, Sign, Stroke, Tile, Tone},
+    element::{Element, Item, Leaf, Line, Many, Setting, Shuffle, Sign, Stroke, Tile, Tone},
     extent::Extent,
     page::Deed,
     picking::{Carried, Chosen, Pick, Picks},
@@ -30,6 +30,7 @@ enum Message {
     Slid(f64),
     Asked,
     Sure,
+    Shuffled(&'static str, Shuffle),
 }
 
 #[derive(Default)]
@@ -45,6 +46,8 @@ struct Sample {
     turned: Vec<Asked>,
     sections: Vec<Option<usize>>,
     appearance: Option<Appearance>,
+    order: Vec<&'static str>,
+    let_go: Vec<&'static str>,
 }
 
 impl Book for Sample {
@@ -90,6 +93,17 @@ impl App for Sample {
     }
 
     fn view(&self) -> Element<Message> {
+        if !self.order.is_empty() {
+            let button = |(place, name): (usize, &&'static str)| {
+                let name = *name;
+
+                Element::button(name, Message::Pressed(place as u8))
+                    .shuffled(name, move |shuffle| Message::Shuffled(name, shuffle))
+            };
+
+            return Element::row(self.order.iter().enumerate().map(button).collect());
+        }
+
         let mut entry = match Element::typing("name", &self.written, Message::Written) {
             Element::Typing(typing) => typing,
             _ => unreachable!(),
@@ -152,6 +166,12 @@ impl App for Sample {
             Message::Pressed(place) => self.pressed.push(place),
             Message::Slid(level) => self.level = level,
             Message::Sure => self.is_sure = true,
+            Message::Shuffled(name, Shuffle::LetGo) => self.let_go.push(name),
+
+            Message::Shuffled(name, Shuffle::To(place)) => {
+                self.order.retain(|other| *other != name);
+                self.order.insert(place, name);
+            }
 
             Message::Asked => desk.ask(Question::new(
                 "Sure?".to_owned(),
@@ -703,6 +723,45 @@ fn a_finger_takes_the_frame_and_leaves_nothing_lit() {
     }
 
     assert_eq!(face.pointed, None);
+}
+
+#[test]
+fn what_is_shuffled_goes_where_the_hand_takes_it_and_is_pressed_where_it_rests() {
+    let mut face = face(Sample {
+        order: vec!["a", "a wide one", "b"],
+        ..Sample::default()
+    });
+    let places = |face: &Face<Sample>| {
+        let mut rects: Vec<_> = face.page.targets.iter().map(|target| target.rect).collect();
+
+        rects.sort_by(|one, other| one.x.total_cmp(&other.x));
+        rects.into_iter().map(middle).collect::<Vec<_>>()
+    };
+    let button = PointerButton::Left;
+    let (first, wide) = (places(&face)[0], places(&face)[1]);
+
+    click(&mut face, first, button);
+
+    assert_eq!(face.app.pressed, [0]);
+
+    point(&mut face, first);
+    face.point(Pointed::Pressed { button, at: 5000 }, Instant::now());
+
+    for step in [2.0, 12.0] {
+        point(&mut face, (wide.0 + step, wide.1));
+        face.settle(Instant::now());
+
+        assert_eq!(face.app.order, ["a wide one", "a", "b"]);
+    }
+
+    assert!(face.app.let_go.is_empty());
+
+    point(&mut face, (wide.0 + 900.0, wide.1));
+    face.point(Pointed::Released { button }, Instant::now());
+
+    assert_eq!(face.app.order, ["a wide one", "b", "a"]);
+    assert_eq!(face.app.let_go, ["a"]);
+    assert_eq!(face.app.pressed, [0]);
 }
 
 #[test]

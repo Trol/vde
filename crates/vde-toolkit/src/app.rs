@@ -250,6 +250,18 @@ pub fn run_on_every_screen<A: App + 'static>(
 pub fn run_on_each_screen<A: App + 'static>(
     made: impl Fn(Screen) -> A + Clone + Send + 'static,
 ) -> Result<()> {
+    run_on_all(move |_, screen| made(screen))
+}
+
+pub fn run_on_each_named_screen<A: App + 'static>(
+    made: impl Fn(Option<String>) -> A + Clone + Send + 'static,
+) -> Result<()> {
+    run_on_all(move |wire, screen| made(wire.name_of(screen)))
+}
+
+fn run_on_all<A: App + 'static>(
+    made: impl Fn(&Wire, Screen) -> A + Clone + Send + 'static,
+) -> Result<()> {
     let settings = Settings::load()?;
     let wire = reached()?;
     let (screens, _enough) = wire.screens_to_come()?;
@@ -275,7 +287,7 @@ pub fn run_on_each_screen<A: App + 'static>(
 
                 shown += 1;
                 thread::spawn(move || {
-                    let app = made(screen);
+                    let app = made(&wire, screen);
                     let done = app.place().station(&app).and_then(|station| {
                         Ready::over(wire, settings)?.show(app, station, Some(screen))
                     });
@@ -333,10 +345,10 @@ impl Ready {
         })
     }
 
-    fn first_screen(&self) -> Result<Screen> {
+    fn wait_for_a_screen(&self) -> Result<()> {
         let (mut screens, _enough) = self.wire.screens_to_come()?;
 
-        screens.next().ok_or(Error::NoScreen)
+        screens.next().map(|_| ()).ok_or(Error::NoScreen)
     }
 
     fn show<A: App>(&self, app: A, station: Option<Station>, screen: Option<Screen>) -> Result<()> {
@@ -351,10 +363,9 @@ impl Ready {
         };
 
         let window = if let Some(station) = station {
-            let screen = match screen {
-                Some(screen) => screen,
-                None => self.first_screen()?,
-            };
+            if screen.is_none() {
+                self.wait_for_a_screen()?;
+            }
 
             vde_wayland::Window::station(&self.wire, opening, station, screen)?
         } else {

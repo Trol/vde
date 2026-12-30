@@ -150,6 +150,7 @@ struct Heard {
     is_orphaned: bool,
     news: usize,
     asked: usize,
+    asked_on: String,
     turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,
     windows: Vec<watcher::Told>,
     switched: Vec<String>,

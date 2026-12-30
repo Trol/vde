@@ -52,6 +52,13 @@ enum Holding {
         from: (f32, f32),
     },
     Band(Band),
+    Shuffled {
+        who: u64,
+        from: (f32, f32),
+        aside: (f32, f32),
+        place: usize,
+        has_moved: bool,
+    },
     Tab {
         tab: TabId,
         from: f32,
@@ -222,7 +229,9 @@ impl<A: App> Face<A> {
 
     const fn held(&self) -> Option<u64> {
         match self.holding {
-            Some(Holding::Target(who) | Holding::Slider(who)) => Some(who),
+            Some(Holding::Target(who) | Holding::Slider(who) | Holding::Shuffled { who, .. }) => {
+                Some(who)
+            }
             _ => None,
         }
     }
@@ -671,6 +680,7 @@ impl<A: App> Face<A> {
                     regions: &self.regions,
                     band: self.band(),
                     hung: self.hung,
+                    shuffled: self.shuffled(),
                 },
                 &mut on,
             );

@@ -20,6 +20,7 @@ use crate::{
 pub struct OpenWindow {
     pub title: String,
     pub app_id: String,
+    pub screen: String,
     pub is_active: bool,
     pub is_minimized: bool,
     pub is_hung: bool,
@@ -137,6 +138,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
             vde_windows_v1::Event::Window { id } => heard.open.windows.push(OpenWindow {
                 title: String::new(),
                 app_id: String::new(),
+                screen: String::new(),
                 is_active: false,
                 is_minimized: false,
                 is_hung: false,
@@ -180,6 +182,7 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
         match event {
             vde_window_v1::Event::Title { title } => window.title = title,
             vde_window_v1::Event::AppId { app_id } => window.app_id = app_id,
+            vde_window_v1::Event::Screen { name } => window.screen = name,
 
             vde_window_v1::Event::State {
                 state: WEnum::Value(state),

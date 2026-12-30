@@ -175,7 +175,7 @@ impl Wire {
 
 enum Role<'a> {
     Window,
-    Station(Station, Screen),
+    Station(Station, Option<Screen>),
     Popup(&'a Window, Spot),
 }
 
@@ -213,7 +213,7 @@ impl Window {
         wire: &Wire,
         opening: Opening<'_>,
         station: Station,
-        screen: Screen,
+        screen: Option<Screen>,
     ) -> Result<Self> {
         Self::open_as(wire, opening, Role::Station(station, screen), None)
     }

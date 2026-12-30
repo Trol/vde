@@ -77,14 +77,20 @@ impl Frame {
 impl Station {
     pub(crate) fn taken(
         self,
-        screen: Screen,
+        screen: Option<Screen>,
         surface: &WlSurface,
         globals: &GlobalList,
         queue: &QueueHandle<State>,
     ) -> Result<Frame> {
         const OUTPUT: u32 = 1;
 
-        let output: WlOutput = globals.registry().bind(screen.0, OUTPUT, queue, ());
+        let output: Option<WlOutput> =
+            screen.map(|screen| globals.registry().bind(screen.0, OUTPUT, queue, ()));
+        let named_one = || {
+            output
+                .as_ref()
+                .ok_or(Error::NoScreenGiven { station: self })
+        };
 
         let is_a_part = || {
             globals.contents().with_list(|offered| {
@@ -95,7 +101,7 @@ impl Station {
         };
 
         if self == Self::Cover || self == Self::Overlay && !is_a_part() {
-            return covered(surface, &output, globals, queue).map(Frame::Cover);
+            return covered(surface, output.as_ref(), globals, queue).map(Frame::Cover);
         }
 
         let shell: VdeShellV1 = globals
@@ -104,13 +110,13 @@ impl Station {
                 interface: VdeShellV1::interface().name,
             })?;
         let part = match self {
-            Self::Wallpaper => shell.get_wallpaper(surface, &output, queue, ()),
-            Self::Notices => shell.get_notices(surface, &output, queue, ()),
-            Self::List => shell.get_list(surface, &output, queue, ()),
-            Self::Overlay => shell.get_overlay(surface, &output, queue, ()),
-            Self::Lock | Self::Cover => shell.get_lock(surface, &output, queue, ()),
+            Self::Wallpaper => shell.get_wallpaper(surface, named_one()?, queue, ()),
+            Self::Notices => shell.get_notices(surface, output.as_ref(), queue, ()),
+            Self::List => shell.get_list(surface, output.as_ref(), queue, ()),
+            Self::Overlay => shell.get_overlay(surface, output.as_ref(), queue, ()),
+            Self::Lock | Self::Cover => shell.get_lock(surface, named_one()?, queue, ()),
             Self::Panel { edge, thickness } => {
-                shell.get_panel(surface, &output, named(edge), thickness, queue, ())
+                shell.get_panel(surface, output.as_ref(), named(edge), thickness, queue, ())
             }
         };
 
@@ -121,7 +127,7 @@ impl Station {
 
 fn covered(
     surface: &WlSurface,
-    output: &WlOutput,
+    output: Option<&WlOutput>,
     globals: &GlobalList,
     queue: &QueueHandle<State>,
 ) -> Result<ZwlrLayerSurfaceV1> {
@@ -135,7 +141,7 @@ fn covered(
             })?;
     let cover = shell.get_layer_surface(
         surface,
-        Some(output),
+        output,
         Layer::Overlay,
         "cover".to_owned(),
         queue,

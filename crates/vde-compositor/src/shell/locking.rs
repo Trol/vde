@@ -258,7 +258,7 @@ impl Dispatch<ExtSessionLockV1, ()> for Shell {
                 } else if !shell.take_a_part(
                     Raw::Locking(made, raw.clone()),
                     &surface,
-                    screen,
+                    Some(screen),
                     Station::Lock,
                 ) {
                     raw.post_error(

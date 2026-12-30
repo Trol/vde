@@ -2,6 +2,8 @@ use std::io;
 
 use wayland_client::{ConnectError, DispatchError, backend::WaylandError, globals::GlobalError};
 
+use crate::Station;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
@@ -18,6 +20,8 @@ pub enum Error {
     },
     #[error("the compositor does not offer {interface}")]
     NotOffered { interface: &'static str },
+    #[error("nobody said which screen a {station:?} is put on")]
+    NoScreenGiven { station: Station },
     #[error("the connection to the compositor broke")]
     ConnectionLost {
         #[source]

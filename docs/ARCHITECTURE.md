@@ -127,7 +127,9 @@ meanwhile, and the first key or move lights them again.
 
 **The parts of the shell have places of their own**, asked for over `vde-shell-v1`: the wallpaper below every
 window, panels above them, notifications in a corner, overlays on top. A maximized window leaves a panel free, and one that fills the screen
-covers it. Only an overlay is given the keys. The panel, overlays and notices move to another screen when theirs goes. A wallpaper
+covers it. Only an overlay is given the keys. A part that names no
+output has none of its own: the panel and notices keep to the first screen, and an overlay comes where the pointer is and
+moves when that screen goes. One that names an output stays on it and is closed with it. A wallpaper
 ends with its screen, and one is there for every screen that comes.
 
 **The panel is told of windows, not shown them**: over `vde-shell-v1` it hears their titles, their programs and which
@@ -135,6 +137,11 @@ is typed into, and may bring one up or put it away. A minimized window is kept a
 for no more pictures until it is back.
 A window that wants to the front and has no token for it, or rings the bell, is marked there until it is looked at. The panel
 also hears which program keeps the screens lit.
+
+**There is one panel, or one on every screen.** All of them live in one process as a `Crew`. What only one may do, such as
+turning the sound with a key or asking about a hung program, the first of them does, and the start menu opens on the one
+whose screen is in use. A button is dragged to another place with `shuffled`: the toolkit says only where it was taken, and
+the panel keeps the order of what is pinned once it is let go.
 
 **What the panel shows is the person's choice.** Its parts, their order, its edge and thickness come from the
 settings, and so does whether windows are shown by name or by the icons of their programs, and stacked or not. A

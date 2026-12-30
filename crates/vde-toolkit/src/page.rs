@@ -8,8 +8,8 @@ use vde_widgets::{
 
 use crate::{
     element::{
-        Button, Cell, Crumb, Drawn, Element, Head, Item, Line, Many, Menus, Setting, Sign, Stroke,
-        Takes, Text, Tile, Tone, Turned, Typing, Way,
+        Button, Cell, Crumb, Drawn, Element, Head, Item, Line, Many, Menus, Setting, Shuffle, Sign,
+        Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
     },
     face::Band,
     picking::Listed,
@@ -46,6 +46,7 @@ pub struct Look<'a> {
     pub regions: &'a Regions,
     pub band: Option<Band>,
     pub hung: Option<u64>,
+    pub shuffled: Option<(u64, (f32, f32))>,
 }
 
 #[derive(Clone)]
@@ -91,6 +92,7 @@ pub struct Target<M> {
     pub wheeled: Option<Turned<M, i32>>,
     pub told: Option<String>,
     pub takes: Option<Takes<M>>,
+    pub shuffled: Option<Turned<M, Shuffle>>,
     pub region: Option<usize>,
 }
 
@@ -238,6 +240,35 @@ impl<M: Clone> Page<M> {
         self.targets.iter().find(|target| target.who == who)
     }
 
+    pub fn place_in_the_order(&self, who: u64, (x, y): (f32, f32)) -> usize {
+        let others: Vec<(f32, f32)> = self
+            .targets
+            .iter()
+            .filter(|target| target.shuffled.is_some() && target.who != who)
+            .map(|Target { rect, .. }| (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0))
+            .collect();
+        let reach = |of: fn(&(f32, f32)) -> f32| {
+            let all = || others.iter().map(of);
+
+            all().fold(f32::MIN, f32::max) - all().fold(f32::MAX, f32::min)
+        };
+        let is_across = match &others[..] {
+            [(other_x, other_y)] => (other_x - x).abs() > (other_y - y).abs(),
+            _ => reach(|at| at.0) > reach(|at| at.1),
+        };
+
+        others
+            .iter()
+            .filter(|(other_x, other_y)| {
+                if is_across {
+                    *other_x < x
+                } else {
+                    *other_y < y
+                }
+            })
+            .count()
+    }
+
     pub fn beside(&self, who: Option<u64>, by: isize) -> Option<u64> {
         let reached: Vec<u64> = self
             .targets
@@ -361,11 +392,18 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Several(way, all) => {
-                for (place, (element, rect)) in all
-                    .iter()
-                    .zip(laid_out(*way, all, rect, self.on.measure))
-                    .enumerate()
-                {
+                let laid = all.iter().zip(laid_out(*way, all, rect, self.on.measure));
+                let mut in_the_hand = None;
+
+                for (place, (element, rect)) in laid.enumerate() {
+                    if self.is_in_the_hand(element) {
+                        in_the_hand = Some((place, element, rect));
+                    } else {
+                        self.draw(element, rect, named((who, place)));
+                    }
+                }
+
+                if let Some((place, element, rect)) = in_the_hand {
                     self.draw(element, rect, named((who, place)));
                 }
             }
@@ -396,6 +434,30 @@ impl<M: Clone> Pen<'_, '_, M> {
 
                 if let Some(target) = self.targets.last_mut().filter(|target| target.who == who) {
                     target.told = Some(told.clone());
+                }
+            }
+
+            Element::Shuffled(key, said, inner) => {
+                let who = shuffled(key);
+                let rect = match self.look.shuffled {
+                    Some((held, at)) if held == who => Rect {
+                        x: at.0.clamp(
+                            self.view.x,
+                            (self.view.right() - rect.width).max(self.view.x),
+                        ),
+                        y: at.1.clamp(
+                            self.view.y,
+                            (self.view.bottom() - rect.height).max(self.view.y),
+                        ),
+                        ..rect
+                    },
+                    _ => rect,
+                };
+
+                self.draw(inner, rect, who);
+
+                if let Some(target) = self.targets.last_mut().filter(|target| target.who == who) {
+                    target.shuffled = Some(said.clone());
                 }
             }
 
@@ -484,6 +546,16 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.ring(who, around);
     }
 
+    fn is_in_the_hand(&self, element: &Element<M>) -> bool {
+        match element {
+            Element::Shuffled(key, ..) => self
+                .look
+                .shuffled
+                .is_some_and(|(held, _)| held == shuffled(key)),
+            _ => false,
+        }
+    }
+
     fn is_seen(&self, rect: Rect) -> bool {
         rect.bottom() > self.view.y && rect.y < self.view.bottom()
     }
@@ -522,6 +594,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             wheeled: None,
             told: None,
             takes: None,
+            shuffled: None,
             region: self.region,
         });
     }
@@ -1035,6 +1108,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             wheeled: sign.wheeled.clone(),
             told: None,
             takes: None,
+            shuffled: None,
             region: self.region,
         });
         self.ring(who, rect);
@@ -1412,6 +1486,10 @@ fn in_two_lines<'a>(name: &'a str, width: f32, measure: &Measure) -> (&'a str, &
     (first.trim_end(), second.trim_start())
 }
 
+fn shuffled(key: &str) -> u64 {
+    named(("shuffled", key))
+}
+
 fn line_height(size: Size, measure: &Measure) -> f32 {
     measure.letters(size).height + measure.of(4.0)
 }
@@ -1442,7 +1520,8 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         Element::Told(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
-        | Element::Stroked(_, inner) => wide(inner, measure),
+        | Element::Stroked(_, inner)
+        | Element::Shuffled(.., inner) => wide(inner, measure),
         Element::Tile(tile) => measure.of(tile.side),
         Element::Cell(cell) => measure.of(cell.side * 2.0),
         Element::Scrolled(_, inner) => wide(inner, measure),
@@ -1521,7 +1600,8 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Told(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
-        | Element::Stroked(_, inner) => tall(inner, width, measure),
+        | Element::Stroked(_, inner)
+        | Element::Shuffled(.., inner) => tall(inner, width, measure),
         Element::Tile(tile) => measure.of(tile.side),
         Element::Scrolled(..) => 0.0,
         Element::Cell(cell) => {
@@ -1791,6 +1871,7 @@ mod tests {
                 regions: &HashMap::new(),
                 band: None,
                 hung: None,
+                shuffled: None,
             },
             &mut sketch,
         )

@@ -214,7 +214,7 @@ fn done() -> Result<()> {
     });
     thread::spawn(move || {
         loop {
-            let wish = summons.wait().map(|()| Wish::Start);
+            let wish = summons.wait().map(|_| Wish::Start);
             let is_over = wish.is_err();
 
             if is_asked.send(wish).is_err() || is_over {

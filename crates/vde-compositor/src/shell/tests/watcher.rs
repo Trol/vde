@@ -16,12 +16,13 @@ use wayland_protocols::xdg::{
     system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1,
 };
 
-use super::{Desk, Heard, LETTER, Pane, Program, Typed, parts::PART};
+use super::{Desk, Heard, LEFT, LETTER, Pane, Program, Typed, parts::PART, screen};
 
 pub struct Told {
     raw: VdeWindowV1,
     title: String,
     app_id: String,
+    screen: String,
     state: State,
     is_hung: bool,
     asks_to_be_seen: bool,
@@ -49,6 +50,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 raw: id,
                 title: String::new(),
                 app_id: String::new(),
+                screen: String::new(),
                 state: State::Behind,
                 is_hung: false,
                 asks_to_be_seen: false,
@@ -82,6 +84,7 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
         match event {
             vde_window_v1::Event::Title { title } => told.title = title,
             vde_window_v1::Event::AppId { app_id } => told.app_id = app_id,
+            vde_window_v1::Event::Screen { name } => told.screen = name,
             vde_window_v1::Event::State {
                 state: WEnum::Value(state),
             } => told.state = state,
@@ -176,6 +179,37 @@ fn a_panel_hears_of_windows_that_are_open_that_open_and_that_close() {
     desk.talk(&mut panel);
 
     assert_eq!(panel.told(), [("Second", State::Active)]);
+}
+
+#[test]
+fn a_panel_hears_which_screen_a_window_is_dragged_to() {
+    let mut desk = Desk::new();
+
+    desk.shell
+        .show_on(vec![screen("DP-1", 1.0), screen("DP-2", 1.0)]);
+
+    let mut program = desk.enter();
+    let pane = program.named(&mut desk, "Dragged");
+    let mut panel = watching(&mut desk);
+
+    assert_eq!(panel.heard.windows[0].screen, "DP-1");
+
+    let news = panel.heard.news;
+    let Rect { origin, .. } = desk.areas()[0];
+
+    desk.point_at(origin.x + 5, origin.y + 5);
+    desk.press(LEFT);
+    pane.toplevel._move(&program.global(), 0);
+    desk.talk(&mut program);
+
+    let mut heard_after = |right: f64| {
+        desk.hear(Input::moved(right, 0.0));
+        desk.talk(&mut panel);
+        (panel.heard.windows[0].screen.clone(), panel.heard.news)
+    };
+
+    assert_eq!(heard_after(10.0), ("DP-1".to_owned(), news));
+    assert_eq!(heard_after(1000.0), ("DP-2".to_owned(), news + 1));
 }
 
 #[test]
