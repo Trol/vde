@@ -12,6 +12,7 @@ optdepends=(
   'bluez: Bluetooth'
   'polkit: folders of the system and shares'
   'udisks2: drives'
+  'xorg-xwayland: programs that speak only X11'
   'xdg-desktop-portal: questions of other programs'
   'xdg-desktop-portal-gtk: what the portal of VDE leaves to others'
 )

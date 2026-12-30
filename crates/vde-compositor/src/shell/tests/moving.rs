@@ -259,3 +259,34 @@ fn a_window_let_go_of_at_an_edge_glides_there_and_so_does_what_shows_where_it_la
 
     assert_eq!(shown(&desk), []);
 }
+
+#[test]
+fn a_menu_leaves_to_where_it_came_from_wherever_the_pointer_went() {
+    let leaves_after = |(x, y): (i32, i32)| {
+        let mut desk = Desk::moving();
+
+        let mut program = desk.enter();
+        let pane = program.opened(&mut desk, 400, 300);
+        let beside = desk.areas()[0].origin;
+
+        desk.point_at(beside.x + 4, beside.y + 4);
+
+        let menu = program.opened_menu(&mut desk, &pane.shell, false);
+
+        desk.at(Duration::ZERO);
+        desk.at(AT_REST);
+        desk.point_at(x, y);
+        desk.at(AT_REST);
+        menu.popup.destroy();
+        menu.shell.destroy();
+        desk.talk(&mut program);
+        desk.at(AT_REST);
+        desk.at(AT_REST + HALF_WAY);
+        desk.pictures()
+    };
+    let there = leaves_after((10, 10));
+
+    assert_eq!(there.len(), 2);
+    assert_eq!(leaves_after((990, 790)), there);
+    assert_eq!(leaves_after((500, 400)), there);
+}

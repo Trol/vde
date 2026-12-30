@@ -175,6 +175,7 @@ impl Shell {
 
         self.frames.bars = Some(bars);
         self.is_stale = true;
+        self.tell_x11_how_high_a_bar_is();
         self.ask_for_icons();
 
         if !is_as_high && !is_first {
@@ -210,7 +211,9 @@ impl Shell {
             ..Rect::default()
         };
         let bar = toplevel.bar();
-        let shown = toplevel.shown.unwrap_or(whole);
+        let within_its_margins = toplevel.margins.map(|margins| margins.within(whole));
+        let told = within_its_margins.or(toplevel.shown);
+        let shown = told.unwrap_or(whole);
 
         let is_bare = shown == whole && (bar > 0 || surface.is_opaque());
 
@@ -223,7 +226,7 @@ impl Shell {
                 shown.size.height + bar,
             ))
         } else {
-            toplevel.shown
+            told
         };
     }
 

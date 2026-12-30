@@ -29,6 +29,7 @@ const ALLOWED: Allowed<'static> = &[
         ],
     ),
     ("vde-session", &["vde-core", "vde-supervisor"]),
+    ("vde-x11", &["vde-core", "vde-protocol"]),
     ("vde-dm", &["vde-core", "vde-greet", "vde-supervisor"]),
     ("vde-greeter", &["vde-core", "vde-greet", "vde-toolkit"]),
     (
@@ -224,7 +225,7 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 18] = [
+const PROCESSES: [&str; 19] = [
     "vde-cast",
     "vde-clipboard",
     "vde-compositor",
@@ -243,6 +244,7 @@ const PROCESSES: [&str; 18] = [
     "vde-settings",
     "vde-shot",
     "vde-wallpaper",
+    "vde-x11",
 ];
 
 fn reached_from(from: &str) -> BTreeSet<&'static str> {

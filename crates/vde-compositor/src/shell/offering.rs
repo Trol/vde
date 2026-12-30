@@ -1,9 +1,11 @@
 use std::{fmt, time::Duration};
 
 use vde_config::{Kind, Offered, Permitted, Protocol};
+use vde_protocol::x11::server::vde_x11_v1::VdeX11V1;
 use wayland_protocols::{
     ext::workspace::v1::server::ext_workspace_manager_v1::ExtWorkspaceManagerV1,
     wp::security_context::v1::server::wp_security_context_manager_v1::WpSecurityContextManagerV1,
+    xwayland::shell::v1::server::xwayland_shell_v1::XwaylandShellV1,
 };
 use wayland_protocols_wlr::{
     foreign_toplevel::v1::server::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1,
@@ -25,6 +27,7 @@ pub enum Audience {
     Parts,
     Own,
     Programs,
+    X11,
     Sandboxed,
 }
 
@@ -74,7 +77,8 @@ impl Audience {
             Self::Trusted => guest != Guest::Sandboxed,
             Self::Parts => guest == Guest::Part,
             Self::Own => matches!(guest, Guest::Part | Guest::Helper),
-            Self::Programs => guest == Guest::Program,
+            Self::Programs => matches!(guest, Guest::Program | Guest::X11),
+            Self::X11 => guest == Guest::X11,
             Self::Sandboxed => guest == Guest::Sandboxed,
         }
     }
@@ -82,6 +86,10 @@ impl Audience {
     fn of_what_is_needed(interface: &str) -> Self {
         if interface == WpSecurityContextManagerV1::interface().name {
             Self::Trusted
+        } else if interface == VdeX11V1::interface().name {
+            Self::Parts
+        } else if interface == XwaylandShellV1::interface().name {
+            Self::X11
         } else if Protocol::named(interface).is_none() {
             Self::Own
         } else if interface == vde_protocol::server::vde_shell_v1::VdeShellV1::interface().name {
@@ -194,7 +202,7 @@ impl Offering {
 
         match guest {
             Guest::Part | Guest::Helper => true,
-            Guest::Program => self.permitted.offered(protocol) != Offered::Nobody,
+            Guest::Program | Guest::X11 => self.permitted.offered(protocol) != Offered::Nobody,
             Guest::Sandboxed => self.permitted.offered(protocol) == Offered::Everybody,
         }
     }

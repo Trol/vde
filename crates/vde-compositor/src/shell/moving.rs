@@ -170,6 +170,15 @@ impl Actor {
         }
     }
 
+    const fn grew_from(&self) -> Option<(Rect, Point)> {
+        match self.kind {
+            Kind::Menu {
+                grows_from: Some(from),
+            } => Some((self.goes, from)),
+            _ => None,
+        }
+    }
+
     fn moves_by_itself(&self, before: &Self) -> bool {
         let (
             Kind::Window { placement, .. },
@@ -259,6 +268,26 @@ impl Cast {
 
     fn of(&self, who: Who) -> Option<&Actor> {
         self.actors.iter().find(|actor| actor.who == who)
+    }
+
+    fn grows_as_before(&mut self, before: &Self) {
+        for actor in &mut self.actors {
+            let Kind::Menu {
+                grows_from: Some(from),
+            } = &mut actor.kind
+            else {
+                continue;
+            };
+            let Some((former, then)) = before.of(actor.who).and_then(Actor::grew_from) else {
+                continue;
+            };
+            let now = actor.goes;
+
+            *from = Point {
+                x: (then.x + now.origin.x - former.origin.x).clamp(now.origin.x, now.right()),
+                y: (then.y + now.origin.y - former.origin.y).clamp(now.origin.y, now.bottom()),
+            };
+        }
     }
 
     fn below_which_landings_are_shown(&self) -> Option<Who> {
@@ -734,11 +763,13 @@ impl Shell {
             };
             return;
         };
-        let cast = self.cast();
+        let mut cast = self.cast();
         let screens: Vec<Rect> = self.screens.iter().map(|screen| screen.area).collect();
         let (put_away, elsewhere) = self.windows_out_of_sight();
         let buttons = self.buttons_of_the_windows();
         let mut moving = mem::take(&mut self.moving);
+
+        cast.grows_as_before(&moving.cast);
 
         let stage = Stage {
             now: self.now,

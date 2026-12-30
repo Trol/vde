@@ -282,7 +282,8 @@ impl Shell {
 
         let root = self
             .origin_of_a_window(root)
-            .or_else(|| self.origin_of_a_part(root))?;
+            .or_else(|| self.origin_of_a_part(root))
+            .or_else(|| self.origin_of_the_loose(root))?;
 
         Some(Point {
             x: origin.x.saturating_add(root.x),

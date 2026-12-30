@@ -21,6 +21,7 @@ pub enum Guest {
     Part,
     Helper,
     Program,
+    X11,
     Sandboxed,
 }
 

@@ -6,7 +6,7 @@ use std::{
 
 use xtask::{Error, Result};
 
-const PROGRAMS: [&str; 16] = [
+const PROGRAMS: [&str; 17] = [
     "vde-cast",
     "vde-clipboard",
     "vde-compositor",
@@ -23,6 +23,7 @@ const PROGRAMS: [&str; 16] = [
     "vde-settings",
     "vde-shot",
     "vde-wallpaper",
+    "vde-x11",
 ];
 const PLACES: [(&str, &str); 12] = [
     ("LICENSE", "usr/share/licenses/vde"),

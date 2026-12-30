@@ -30,6 +30,7 @@ mod toplevels;
 mod touching;
 mod watcher;
 mod writing;
+mod x11;
 
 use std::{
     fs::File,
@@ -192,6 +193,7 @@ struct Heard {
     icon_sizes: Vec<i32>,
     icon_done: usize,
     written: writing::Notes,
+    of_x11: x11::Notes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -307,7 +309,10 @@ impl Desk {
             .handle()
             .insert_client(ours, Arc::new(guest))
             .unwrap();
+        self.met_over(theirs)
+    }
 
+    fn met_over(&mut self, theirs: UnixStream) -> Program {
         let connection = Connection::from_socket(theirs).unwrap();
         let queue = connection.new_event_queue();
         let handle = queue.handle();

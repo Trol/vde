@@ -24,6 +24,7 @@ use wayland_protocols::{
         linux_drm_syncobj::v1::client::wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
         viewporter::client::wp_viewporter::WpViewporter,
     },
+    xwayland::shell::v1::client::xwayland_shell_v1::XwaylandShellV1,
 };
 use wayland_protocols_wlr::{
     data_control::v1::client::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
@@ -49,7 +50,13 @@ use super::{
 };
 use crate::shell::{Gpu, Guest};
 
-const EVERYONE: [Guest; 4] = [Guest::Part, Guest::Helper, Guest::Program, Guest::Sandboxed];
+const EVERYONE: [Guest; 5] = [
+    Guest::Part,
+    Guest::Helper,
+    Guest::Program,
+    Guest::X11,
+    Guest::Sandboxed,
+];
 const ALL_WHO_CAN_BE_SAID: [Offered; 3] = [
     Offered::Everybody,
     Offered::OutsideSandboxes,
@@ -92,10 +99,11 @@ fn is_offered<I: Proxy>(program: &Program) -> bool {
 
 fn is_meant_for(interface: &str, kind: Kind, said: Option<Offered>, guest: Guest) -> bool {
     match (interface, kind, guest) {
-        ("vde_shell_v1", ..) => guest == Guest::Part,
+        ("vde_shell_v1" | "vde_x11_v1", ..) => guest == Guest::Part,
+        ("xwayland_shell_v1", ..) => guest == Guest::X11,
         ("wp_security_context_manager_v1", ..) => guest != Guest::Sandboxed,
         (_, Kind::Needed, _) | (_, _, Guest::Part | Guest::Helper) => true,
-        (.., Guest::Program) => said != Some(Offered::Nobody),
+        (.., Guest::Program | Guest::X11) => said != Some(Offered::Nobody),
 
         (.., Guest::Sandboxed) => {
             kind == Kind::Harmless && matches!(said, None | Some(Offered::Everybody))
@@ -131,9 +139,10 @@ fn what_a_part_is_offered(desk: &mut Desk) -> BTreeSet<String> {
         .collect()
 }
 
-fn named_in_the_table() -> BTreeSet<String> {
+fn named_for_a_part() -> BTreeSet<String> {
     PROTOCOLS
         .iter()
+        .filter(|protocol| protocol.interface != XwaylandShellV1::interface().name)
         .map(|protocol| protocol.interface.to_owned())
         .collect()
 }
@@ -141,7 +150,7 @@ fn named_in_the_table() -> BTreeSet<String> {
 #[test]
 fn every_global_that_is_offered_is_named_in_the_table() {
     let mut desk = Desk::with_a_gpu(None);
-    let mut expected = named_in_the_table();
+    let mut expected = named_for_a_part();
 
     assert!(expected.remove(WpLinuxDrmSyncobjManagerV1::interface().name));
     assert_eq!(what_a_part_is_offered(&mut desk), expected);
@@ -152,7 +161,7 @@ fn every_global_that_is_offered_is_named_in_the_table() {
 fn every_global_that_a_graphics_card_brings_is_named_and_offered_as_said() {
     let mut desk = Desk::with_a_gpu(Some(timelines()));
 
-    assert_eq!(what_a_part_is_offered(&mut desk), named_in_the_table());
+    assert_eq!(what_a_part_is_offered(&mut desk), named_for_a_part());
 
     desk.shell.offers(everything(Offered::Nobody));
 

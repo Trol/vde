@@ -6,7 +6,7 @@ and applications, drawn with Vulkan and written in Rust.
 > **VDE is young.** It can be picked in the login screen of another desktop and lived in: windows, several desktops
 > and screens, a panel with a start menu, a clock and a calendar, sound, networks, Bluetooth and the emblems of programs,
 > notifications, search, a clipboard that remembers, pictures and films of the screen for other programs, a lock,
-> a file manager, a text editor and settings. Programs that speak only X11 do not open yet, its own login screen lets nobody in,
+> a file manager, a text editor and settings, and programs that speak only X11 open too. Its own login screen lets nobody in,
 > and little of it has been seen on other machines than one with an AMD GPU.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
@@ -14,7 +14,8 @@ and applications, drawn with Vulkan and written in Rust.
   A panel that crashes comes back alone; the compositor can be replaced while the display stays open.
 - **Colours that are right.** Every screen is corrected by what its EDID says of it.
 - **Frames that are on time.** Each screen has its own clock, and variable refresh where it is offered.
-- **Wayland only.** No X11, no wlroots, no Smithay, no toolkit of others.
+- **Wayland first.** No wlroots, no Smithay, no toolkit of others. X11 is a process of its own that runs only while a
+  program needs it.
 
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) says how it is built and why.
 

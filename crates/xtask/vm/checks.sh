@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 
-parts="vde-compositor vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent vde-lock vde-portal vde-clipboard"
+parts="vde-compositor vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent vde-lock vde-portal vde-clipboard vde-x11"
 
 soon() {
     for _ in $(seq 100); do
@@ -139,7 +139,7 @@ check "another console is given the screen" is_shown_by '\[fbcon\]'
 chvt 1
 check "the screen is taken back" is_shown_by vde-compositor
 
-for part in vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent vde-lock vde-portal vde-clipboard; do
+for part in vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent vde-lock vde-portal vde-clipboard vde-x11; do
     before=$(process "$part")
     others=$(others_than "$part")
 

@@ -1,0 +1,1085 @@
+use std::{
+    collections::{BTreeSet, HashMap},
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::UnixStream,
+    },
+};
+
+use rustix::{
+    event::PollFlags,
+    fs::{MemfdFlags, memfd_create},
+    io::Errno,
+};
+use vde_protocol::x11::client::vde_x11_window_v1::{Edge, Manner, State, VdeX11WindowV1};
+use x11rb::{
+    COPY_DEPTH_FROM_PARENT, CURRENT_TIME, NONE,
+    connection::Connection as _,
+    protocol::{
+        Event,
+        composite::{ConnectionExt as _, Redirect},
+        xfixes::{ClientDisconnectFlags, ConnectionExt as _},
+        xproto::{
+            Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigWindow,
+            ConfigureNotifyEvent, ConfigureRequestEvent, ConfigureWindowAux, ConnectionExt as _,
+            CreateWindowAux, EventMask, InputFocus, NotifyDetail, NotifyMode, PropMode, StackMode,
+            Window, WindowClass,
+        },
+    },
+    rust_connection::{DefaultStream, RustConnection},
+    wrapper::ConnectionExt as _,
+};
+
+use crate::{
+    atoms::Atoms,
+    desktop::{Desktop, Free, Shelf, Wish},
+    error::{Error, Result},
+    selections::Selections,
+    told::{self, Icon, Told},
+};
+
+const IS_WITHDRAWN: u32 = 0;
+const IS_NORMAL: u32 = 1;
+const IS_ICONIC: u32 = 3;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Area {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+#[derive(Debug)]
+struct Known {
+    raw: Option<VdeX11WindowV1>,
+    is_loose: bool,
+    lies: Area,
+    serial: Option<(u32, u32)>,
+    told: Option<Told>,
+    is: State,
+}
+
+#[derive(Debug)]
+pub struct Manager {
+    x11: RustConnection,
+    atoms: Atoms,
+    root: Window,
+    sign: Window,
+    windows: HashMap<Window, Known>,
+    in_order: Vec<Window>,
+    stale: BTreeSet<Window>,
+    focused: Option<Window>,
+    bar: u32,
+    free: Option<Free>,
+    selections: Selections,
+}
+
+impl Area {
+    fn aux(self) -> ConfigureWindowAux {
+        ConfigureWindowAux::new()
+            .x(self.x)
+            .y(self.y)
+            .width(self.width)
+            .height(self.height)
+    }
+}
+
+impl Known {
+    const fn at(lies: Area, is_loose: bool) -> Self {
+        Self {
+            raw: None,
+            is_loose,
+            lies,
+            serial: None,
+            told: None,
+            is: State::empty(),
+        }
+    }
+
+    fn tells_where_it_lies(&self) {
+        if let Some(raw) = &self.raw {
+            let Area {
+                x,
+                y,
+                width,
+                height,
+            } = self.lies;
+
+            raw.lies(x, y, width as i32, height as i32);
+        }
+    }
+}
+
+impl Manager {
+    pub fn over(stream: UnixStream, desktop: &Desktop) -> Result<Self> {
+        let failed = |source| Error::NoServer {
+            source: Box::new(source),
+        };
+        let (stream, _) =
+            DefaultStream::from_unix_stream(stream).map_err(|source| Error::Sockets { source })?;
+        let x11 = RustConnection::connect_to_stream(stream, 0).map_err(failed)?;
+        let atoms = Atoms::new(&x11)?.reply()?;
+        let root = x11.setup().roots[0].root;
+        let sign = x11.generate_id()?;
+
+        let watches = EventMask::SUBSTRUCTURE_REDIRECT
+            | EventMask::SUBSTRUCTURE_NOTIFY
+            | EventMask::PROPERTY_CHANGE;
+
+        x11.change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(watches))?
+            .check()?;
+        x11.composite_redirect_subwindows(root, Redirect::MANUAL)?
+            .check()?;
+        x11.create_window(
+            COPY_DEPTH_FROM_PARENT,
+            sign,
+            root,
+            -1,
+            -1,
+            1,
+            1,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            x11rb::COPY_FROM_PARENT,
+            &CreateWindowAux::new().override_redirect(1),
+        )?;
+
+        ends_without_programs(&x11)?;
+
+        let selections = Selections::over(&x11, &atoms, sign, root)?;
+        let mut manager = Self {
+            x11,
+            atoms,
+            root,
+            sign,
+            windows: HashMap::new(),
+            in_order: Vec::new(),
+            stale: BTreeSet::new(),
+            focused: None,
+            bar: 0,
+            free: None,
+            selections,
+        };
+
+        manager.says_who_it_is()?;
+
+        for shelf in Shelf::ALL {
+            manager
+                .selections
+                .is_offered(&manager.x11, &manager.atoms, desktop, shelf)?;
+        }
+
+        Ok(manager)
+    }
+
+    fn says_who_it_is(&self) -> Result<()> {
+        let Self {
+            x11,
+            atoms,
+            root,
+            sign,
+            ..
+        } = self;
+        let supported = [
+            atoms._NET_ACTIVE_WINDOW,
+            atoms._NET_CLIENT_LIST,
+            atoms._NET_CLIENT_LIST_STACKING,
+            atoms._NET_CLOSE_WINDOW,
+            atoms._NET_CURRENT_DESKTOP,
+            atoms._NET_FRAME_EXTENTS,
+            atoms._NET_NUMBER_OF_DESKTOPS,
+            atoms._NET_REQUEST_FRAME_EXTENTS,
+            atoms._NET_SUPPORTING_WM_CHECK,
+            atoms._NET_WM_MOVERESIZE,
+            atoms._NET_WM_NAME,
+            atoms._NET_WM_STATE,
+            atoms._NET_WM_STATE_ABOVE,
+            atoms._NET_WM_STATE_DEMANDS_ATTENTION,
+            atoms._NET_WM_STATE_FOCUSED,
+            atoms._NET_WM_STATE_FULLSCREEN,
+            atoms._NET_WM_STATE_HIDDEN,
+            atoms._NET_WM_STATE_MAXIMIZED_HORZ,
+            atoms._NET_WM_STATE_MAXIMIZED_VERT,
+            atoms._NET_WM_STATE_MODAL,
+            atoms._NET_WM_WINDOW_TYPE,
+            atoms._NET_WORKAREA,
+            atoms._GTK_FRAME_EXTENTS,
+        ];
+
+        for window in [*root, *sign] {
+            self.says_window(window, atoms._NET_SUPPORTING_WM_CHECK, &[*sign])?;
+        }
+
+        x11.change_property8(
+            PropMode::REPLACE,
+            *sign,
+            atoms._NET_WM_NAME,
+            atoms.UTF8_STRING,
+            b"VDE",
+        )?;
+        self.says_atoms(*root, atoms._NET_SUPPORTED, &supported)?;
+        self.says_number(*root, atoms._NET_NUMBER_OF_DESKTOPS, 1)?;
+        self.says_number(*root, atoms._NET_CURRENT_DESKTOP, 0)?;
+        self.says_window(*root, atoms._NET_ACTIVE_WINDOW, &[NONE])?;
+        self.says_window(*root, atoms._NET_CLIENT_LIST, &[])?;
+        self.says_window(*root, atoms._NET_CLIENT_LIST_STACKING, &[])?;
+        x11.set_selection_owner(*sign, atoms.WM_S0, CURRENT_TIME)?;
+        x11.set_selection_owner(*sign, atoms._NET_WM_CM_S0, CURRENT_TIME)?;
+        x11.flush()?;
+        Ok(())
+    }
+
+    fn says_number(&self, on: Window, property: Atom, number: u32) -> Result<()> {
+        self.x11.change_property32(
+            PropMode::REPLACE,
+            on,
+            property,
+            AtomEnum::CARDINAL,
+            &[number],
+        )?;
+        Ok(())
+    }
+
+    fn says_atoms(&self, on: Window, property: Atom, atoms: &[Atom]) -> Result<()> {
+        self.x11
+            .change_property32(PropMode::REPLACE, on, property, AtomEnum::ATOM, atoms)?;
+        Ok(())
+    }
+
+    fn says_window(&self, on: Window, property: Atom, windows: &[Window]) -> Result<()> {
+        self.x11
+            .change_property32(PropMode::REPLACE, on, property, AtomEnum::WINDOW, windows)?;
+        Ok(())
+    }
+
+    pub fn runs(&mut self, desktop: &mut Desktop) -> Result<()> {
+        loop {
+            while let Some(event) = self.x11.poll_for_event()? {
+                self.hears(event, desktop)?;
+            }
+
+            self.tells_what_changed()?;
+
+            for (window, wish) in latest(std::mem::take(&mut desktop.heard.wishes)) {
+                self.does(window, wish)?;
+            }
+
+            self.gives_the_keys(desktop)?;
+
+            if desktop.heard.bar != self.bar {
+                self.bar = desktop.heard.bar;
+                self.says_how_high_every_bar_is()?;
+            }
+
+            if let Some(free) = desktop.heard.free.filter(|free| self.free != Some(*free)) {
+                self.free = Some(free);
+                self.says_what_is_free(free)?;
+            }
+
+            self.passes_on_what_is_copied(desktop)?;
+            self.x11.flush()?;
+
+            if let Some(event) = self.x11.poll_for_event()? {
+                self.hears(event, desktop)?;
+                continue;
+            }
+
+            let x11 = (self.x11.stream().as_fd(), PollFlags::IN);
+
+            desktop.wait_with(std::iter::once(x11).chain(self.selections.waits_for()))?;
+        }
+    }
+
+    fn passes_on_what_is_copied(&mut self, desktop: &mut Desktop) -> Result<()> {
+        for shelf in Shelf::ALL {
+            if desktop.heard.is_offered_anew(shelf) {
+                self.selections
+                    .is_offered(&self.x11, &self.atoms, desktop, shelf)?;
+            }
+        }
+
+        for wanted in std::mem::take(&mut desktop.heard.wanted) {
+            self.selections
+                .is_wanted_by_the_desktop(&self.x11, &self.atoms, self.root, wanted)?;
+        }
+
+        self.selections.goes_on(&self.x11, &self.atoms)
+    }
+
+    fn says_what_is_free(&self, free: Free) -> Result<()> {
+        let Free {
+            at: (x, y),
+            size: (width, height),
+        } = free;
+
+        self.x11.change_property32(
+            PropMode::REPLACE,
+            self.root,
+            self.atoms._NET_WORKAREA,
+            AtomEnum::CARDINAL,
+            &[x.unsigned_abs(), y.unsigned_abs(), width, height],
+        )?;
+        Ok(())
+    }
+
+    pub fn leaves(&mut self) {
+        for (_, known) in self.windows.drain() {
+            if let Some(raw) = known.raw {
+                raw.destroy();
+            }
+        }
+    }
+
+    fn hears(&mut self, event: Event, desktop: &mut Desktop) -> Result<()> {
+        match event {
+            Event::CreateNotify(made) if made.window != self.sign => {
+                let lies = Area {
+                    x: made.x.into(),
+                    y: made.y.into(),
+                    width: made.width.into(),
+                    height: made.height.into(),
+                };
+
+                self.windows
+                    .insert(made.window, Known::at(lies, made.override_redirect));
+
+                let watches = EventMask::PROPERTY_CHANGE | EventMask::FOCUS_CHANGE;
+
+                self.x11.change_window_attributes(
+                    made.window,
+                    &ChangeWindowAttributesAux::new().event_mask(watches),
+                )?;
+            }
+
+            Event::MapRequest(asked) => self.maps(asked.window, desktop)?,
+
+            Event::MapNotify(mapped) => {
+                if let Some(known) = self.windows.get_mut(&mapped.window) {
+                    known.is_loose = mapped.override_redirect;
+
+                    if known.is_loose && known.raw.is_none() {
+                        self.brings(mapped.window, desktop)?;
+                    }
+                }
+            }
+
+            Event::UnmapNotify(gone) => self.takes_away(gone.window)?,
+
+            Event::DestroyNotify(gone) => {
+                self.takes_away(gone.window)?;
+                self.windows.remove(&gone.window);
+                self.stale.remove(&gone.window);
+            }
+
+            Event::ConfigureRequest(asked) => self.is_asked_to_lie(&asked)?,
+            Event::ConfigureNotify(told) => self.lies_now(&told),
+
+            Event::PropertyNotify(told) => {
+                if self.is_told_by(told.atom) {
+                    self.stale.insert(told.window);
+                }
+
+                self.selections.is_changed(&self.x11, &self.atoms, &told)?;
+            }
+
+            Event::XfixesSelectionNotify(owned) => {
+                self.selections
+                    .is_owned(&self.x11, &self.atoms, desktop, &owned, self.root)?;
+            }
+
+            Event::SelectionRequest(asked) => {
+                self.selections.is_wanted_by_x11(
+                    &self.x11,
+                    &self.atoms,
+                    desktop,
+                    asked,
+                    self.focused.is_some(),
+                )?;
+            }
+
+            Event::SelectionNotify(answer) => {
+                self.selections
+                    .is_answered(&self.x11, &self.atoms, desktop, &answer)?;
+            }
+
+            Event::ClientMessage(message) => self.is_asked(&message)?,
+
+            Event::FocusIn(focused) => {
+                let is_taken = !matches!(focused.mode, NotifyMode::GRAB | NotifyMode::UNGRAB)
+                    && focused.detail != NotifyDetail::POINTER
+                    && Some(focused.event) != self.focused;
+
+                if is_taken && let Some(focused) = self.focused {
+                    self.focuses(Some(focused))?;
+                }
+            }
+
+            Event::Error(error) => tracing::debug!(?error, "an X11 window was gone already"),
+            _ => {}
+        }
+
+        Ok(())
+    }
+
+    fn is_told_by(&self, atom: Atom) -> bool {
+        let atoms = &self.atoms;
+
+        [
+            AtomEnum::WM_NAME.into(),
+            AtomEnum::WM_CLASS.into(),
+            AtomEnum::WM_NORMAL_HINTS.into(),
+            AtomEnum::WM_HINTS.into(),
+            AtomEnum::WM_TRANSIENT_FOR.into(),
+            atoms.WM_PROTOCOLS,
+            atoms._NET_WM_NAME,
+            atoms._NET_WM_ICON,
+            atoms._NET_WM_WINDOW_TYPE,
+            atoms._MOTIF_WM_HINTS,
+            atoms._GTK_FRAME_EXTENTS,
+        ]
+        .contains(&atom)
+    }
+
+    fn maps(&mut self, window: Window, desktop: &Desktop) -> Result<()> {
+        if !self.windows.contains_key(&window) {
+            return Ok(());
+        }
+
+        self.brings(window, desktop)?;
+        self.x11.map_window(window)?;
+        self.is_in_state(window, IS_NORMAL)?;
+        self.says_how_high_the_bar_is(window)?;
+
+        if !self.in_order.contains(&window) {
+            self.in_order.push(window);
+            self.says_which_there_are()?;
+        }
+
+        Ok(())
+    }
+
+    fn brings(&mut self, window: Window, desktop: &Desktop) -> Result<()> {
+        let told = told::read(&self.x11, &self.atoms, window)?;
+        let parent = self.raw_of_the_parent(&told);
+        let atoms = &self.atoms;
+        let Some(known) = self.windows.get_mut(&window) else {
+            return Ok(());
+        };
+
+        if known.raw.is_some() {
+            return Ok(());
+        }
+
+        let raw = desktop.window(window, known.is_loose);
+
+        if let Some((lo, hi)) = known.serial {
+            raw.drawn_on(lo, hi);
+        }
+
+        describe(&raw, &told, parent.as_ref());
+        gives_the_icon(&raw, told.icon.as_ref());
+        known.raw = Some(raw.clone());
+        known.tells_where_it_lies();
+        raw.done();
+
+        for state in &told.states {
+            if let Some(state) = state_named(atoms, *state) {
+                raw.wants(state, 1);
+            }
+        }
+
+        known.told = Some(told);
+        self.stale.remove(&window);
+        Ok(())
+    }
+
+    fn raw_of_the_parent(&self, told: &Told) -> Option<VdeX11WindowV1> {
+        self.windows.get(&told.belongs_to?)?.raw.clone()
+    }
+
+    fn takes_away(&mut self, window: Window) -> Result<()> {
+        let Some(known) = self.windows.get_mut(&window) else {
+            return Ok(());
+        };
+
+        known.serial = None;
+        known.told = None;
+        known.is = State::empty();
+
+        let was_managed = !known.is_loose;
+
+        if let Some(raw) = known.raw.take() {
+            raw.destroy();
+        }
+
+        if self.focused == Some(window) {
+            self.focused = None;
+            self.says_window(self.root, self.atoms._NET_ACTIVE_WINDOW, &[NONE])?;
+        }
+
+        if was_managed && self.in_order.contains(&window) {
+            self.in_order.retain(|known| *known != window);
+            self.says_which_there_are()?;
+            self.is_in_state(window, IS_WITHDRAWN)?;
+            self.x11.delete_property(window, self.atoms._NET_WM_STATE)?;
+        }
+
+        Ok(())
+    }
+
+    fn says_which_there_are(&self) -> Result<()> {
+        self.says_window(self.root, self.atoms._NET_CLIENT_LIST, &self.in_order)?;
+        self.says_window(
+            self.root,
+            self.atoms._NET_CLIENT_LIST_STACKING,
+            &self.in_order,
+        )
+    }
+
+    fn is_in_state(&self, window: Window, state: u32) -> Result<()> {
+        self.x11.change_property32(
+            PropMode::REPLACE,
+            window,
+            self.atoms.WM_STATE,
+            self.atoms.WM_STATE,
+            &[state, NONE],
+        )?;
+        Ok(())
+    }
+
+    fn says_how_high_every_bar_is(&self) -> Result<()> {
+        for window in &self.in_order {
+            self.says_how_high_the_bar_is(*window)?;
+        }
+
+        Ok(())
+    }
+
+    fn says_how_high_the_bar_is(&self, window: Window) -> Result<()> {
+        let is_bare = self
+            .windows
+            .get(&window)
+            .and_then(|known| known.told.as_ref())
+            .is_some_and(|told| told.manners.contains(Manner::Bare));
+        let bar = if is_bare { 0 } else { self.bar };
+
+        self.x11.change_property32(
+            PropMode::REPLACE,
+            window,
+            self.atoms._NET_FRAME_EXTENTS,
+            AtomEnum::CARDINAL,
+            &[0, 0, bar, 0],
+        )?;
+        Ok(())
+    }
+
+    fn is_asked_to_lie(&mut self, asked: &ConfigureRequestEvent) -> Result<()> {
+        let Some(known) = self.windows.get_mut(&asked.window) else {
+            return Ok(());
+        };
+        let says = |part| asked.value_mask.contains(part);
+        let before = known.lies;
+        let wanted = Area {
+            x: if says(ConfigWindow::X) {
+                asked.x.into()
+            } else {
+                before.x
+            },
+            y: if says(ConfigWindow::Y) {
+                asked.y.into()
+            } else {
+                before.y
+            },
+            width: if says(ConfigWindow::WIDTH) {
+                asked.width.into()
+            } else {
+                before.width
+            },
+            height: if says(ConfigWindow::HEIGHT) {
+                asked.height.into()
+            } else {
+                before.height
+            },
+        };
+
+        if known.raw.is_some() && !known.is_loose {
+            known.lies = wanted;
+            known.tells_where_it_lies();
+            known.lies = before;
+
+            if let Some(raw) = &known.raw {
+                raw.done();
+            }
+
+            return self.says_where_it_lies(asked.window);
+        }
+
+        known.lies = wanted;
+        self.x11.configure_window(asked.window, &wanted.aux())?;
+        Ok(())
+    }
+
+    fn lies_now(&mut self, told: &ConfigureNotifyEvent) {
+        let Some(known) = self.windows.get_mut(&told.window) else {
+            return;
+        };
+        let now = Area {
+            x: told.x.into(),
+            y: told.y.into(),
+            width: told.width.into(),
+            height: told.height.into(),
+        };
+
+        known.is_loose = told.override_redirect;
+
+        if known.lies != now {
+            known.lies = now;
+
+            if known.is_loose {
+                known.tells_where_it_lies();
+
+                if let Some(raw) = &known.raw {
+                    raw.done();
+                }
+            }
+        }
+    }
+
+    fn says_where_it_lies(&self, window: Window) -> Result<()> {
+        let Some(Known { lies, .. }) = self.windows.get(&window) else {
+            return Ok(());
+        };
+        let event = ConfigureNotifyEvent {
+            response_type: x11rb::protocol::xproto::CONFIGURE_NOTIFY_EVENT,
+            sequence: 0,
+            event: window,
+            window,
+            above_sibling: NONE,
+            x: lies.x as i16,
+            y: lies.y as i16,
+            width: lies.width as u16,
+            height: lies.height as u16,
+            border_width: 0,
+            override_redirect: false,
+        };
+
+        self.x11
+            .send_event(false, window, EventMask::STRUCTURE_NOTIFY, event)?;
+        Ok(())
+    }
+
+    fn tells_what_changed(&mut self) -> Result<()> {
+        for window in std::mem::take(&mut self.stale) {
+            let is_shown = self
+                .windows
+                .get(&window)
+                .is_some_and(|known| known.raw.is_some());
+
+            if !is_shown {
+                continue;
+            }
+
+            let told = told::read(&self.x11, &self.atoms, window)?;
+            let parent = self.raw_of_the_parent(&told);
+            let Some(known) = self.windows.get_mut(&window) else {
+                continue;
+            };
+            let is_bare_anew = known
+                .told
+                .as_ref()
+                .is_none_or(|before| before.manners != told.manners);
+            let is_urgent_anew =
+                told.is_urgent && known.told.as_ref().is_none_or(|before| !before.is_urgent);
+
+            if let Some(raw) = known
+                .raw
+                .as_ref()
+                .filter(|_| known.told.as_ref() != Some(&told))
+            {
+                describe(raw, &told, parent.as_ref());
+
+                if known.told.as_ref().and_then(|before| before.icon.as_ref()) != told.icon.as_ref()
+                {
+                    gives_the_icon(raw, told.icon.as_ref());
+                }
+
+                raw.done();
+
+                if is_urgent_anew {
+                    raw.asks_to_be_seen();
+                }
+            }
+
+            known.told = Some(told);
+
+            if is_bare_anew {
+                self.says_how_high_the_bar_is(window)?;
+            }
+        }
+
+        Ok(())
+    }
+
+    fn is_asked(&mut self, message: &ClientMessageEvent) -> Result<()> {
+        const IN_THE_ROW: u32 = 0;
+
+        let atoms = self.atoms;
+        let Some(known) = self.windows.get_mut(&message.window) else {
+            return Ok(());
+        };
+        let data = message.data.as_data32();
+        let kind = message.type_;
+
+        if kind == atoms.WL_SURFACE_SERIAL {
+            known.serial = Some((data[0], data[1]));
+
+            if let Some(raw) = &known.raw {
+                raw.drawn_on(data[0], data[1]);
+            }
+
+            return Ok(());
+        }
+
+        if kind == atoms._NET_REQUEST_FRAME_EXTENTS {
+            return self.says_how_high_the_bar_is(message.window);
+        }
+
+        if kind == atoms._NET_CLOSE_WINDOW {
+            return self.closes(message.window);
+        }
+
+        let Some(raw) = &known.raw else {
+            return Ok(());
+        };
+
+        if kind == atoms._NET_ACTIVE_WINDOW {
+            raw.asks_to_be_seen();
+        } else if kind == atoms.WM_CHANGE_STATE && data[IN_THE_ROW as usize] == IS_ICONIC {
+            raw.wants(State::Minimized, 1);
+        } else if kind == atoms._NET_WM_MOVERESIZE {
+            match way_of(data[2]) {
+                Some(Way::Moves) => raw._move(),
+                Some(Way::Resizes(edges)) => raw.resize(edges),
+                None => {}
+            }
+        } else if kind == atoms._NET_WM_STATE {
+            let named: BTreeSet<Atom> = data[1..3].iter().copied().collect();
+
+            for name in named {
+                if name == atoms._NET_WM_STATE_DEMANDS_ATTENTION && data[0] != 0 {
+                    raw.asks_to_be_seen();
+                } else if let Some(state) = state_named(&atoms, name) {
+                    let is_wanted = match data[0] {
+                        0 => false,
+                        1 => true,
+                        _ => !known.is.contains(state),
+                    };
+
+                    raw.wants(state, is_wanted.into());
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    fn does(&mut self, window: Window, wish: Wish) -> Result<()> {
+        match wish {
+            Wish::Closes => self.closes(window),
+            Wish::Is(states) => self.is_now(window, states),
+
+            Wish::Lies { at: (x, y), size } => {
+                let Some(known) = self.windows.get_mut(&window) else {
+                    return Ok(());
+                };
+                let before = known.lies;
+                let (width, height) = size.unwrap_or((before.width, before.height));
+
+                known.lies = Area {
+                    x,
+                    y,
+                    width,
+                    height,
+                };
+
+                if known.lies == before {
+                    return self.says_where_it_lies(window);
+                }
+
+                self.x11.configure_window(window, &known.lies.aux())?;
+                Ok(())
+            }
+        }
+    }
+
+    fn is_now(&mut self, window: Window, states: State) -> Result<()> {
+        let Some(known) = self.windows.get_mut(&window) else {
+            return Ok(());
+        };
+        let before = std::mem::replace(&mut known.is, states);
+        let is_modal = known
+            .told
+            .as_ref()
+            .is_some_and(|told| told.manners.contains(Manner::Modal));
+        let atoms = &self.atoms;
+        let named: Vec<Atom> = [
+            (states.contains(State::Focused), atoms._NET_WM_STATE_FOCUSED),
+            (
+                states.contains(State::Maximized),
+                atoms._NET_WM_STATE_MAXIMIZED_VERT,
+            ),
+            (
+                states.contains(State::Maximized),
+                atoms._NET_WM_STATE_MAXIMIZED_HORZ,
+            ),
+            (
+                states.contains(State::Fullscreen),
+                atoms._NET_WM_STATE_FULLSCREEN,
+            ),
+            (
+                states.contains(State::Minimized),
+                atoms._NET_WM_STATE_HIDDEN,
+            ),
+            (states.contains(State::OnTop), atoms._NET_WM_STATE_ABOVE),
+            (is_modal, atoms._NET_WM_STATE_MODAL),
+        ]
+        .into_iter()
+        .filter(|(holds, _)| *holds)
+        .map(|(_, name)| name)
+        .collect();
+
+        self.says_atoms(window, atoms._NET_WM_STATE, &named)?;
+
+        if before.contains(State::Minimized) != states.contains(State::Minimized) {
+            self.is_in_state(
+                window,
+                if states.contains(State::Minimized) {
+                    IS_ICONIC
+                } else {
+                    IS_NORMAL
+                },
+            )?;
+        }
+
+        Ok(())
+    }
+
+    fn gives_the_keys(&mut self, _: &Desktop) -> Result<()> {
+        let wanted = self
+            .windows
+            .iter()
+            .find(|(_, known)| known.raw.is_some() && known.is.contains(State::Focused))
+            .map(|(window, _)| *window);
+
+        if wanted == self.focused {
+            return Ok(());
+        }
+
+        self.focused = wanted;
+        self.says_window(
+            self.root,
+            self.atoms._NET_ACTIVE_WINDOW,
+            &[wanted.unwrap_or(NONE)],
+        )?;
+        self.focuses(wanted)
+    }
+
+    fn focuses(&self, window: Option<Window>) -> Result<()> {
+        let Some(window) = window else {
+            self.x11
+                .set_input_focus(InputFocus::POINTER_ROOT, NONE, CURRENT_TIME)?;
+            return Ok(());
+        };
+        let told = self
+            .windows
+            .get(&window)
+            .and_then(|known| known.told.as_ref());
+
+        self.x11.configure_window(
+            window,
+            &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE),
+        )?;
+
+        if told.is_none_or(|told| told.wants_the_keys) {
+            self.x11
+                .set_input_focus(InputFocus::POINTER_ROOT, window, CURRENT_TIME)?;
+        }
+
+        if told.is_some_and(|told| told.takes_the_keys_itself) {
+            self.asks(window, self.atoms.WM_TAKE_FOCUS)?;
+        }
+
+        Ok(())
+    }
+
+    fn asks(&self, window: Window, what: Atom) -> Result<()> {
+        let message = ClientMessageEvent::new(
+            32,
+            window,
+            self.atoms.WM_PROTOCOLS,
+            [what, CURRENT_TIME, 0, 0, 0],
+        );
+
+        self.x11
+            .send_event(false, window, EventMask::NO_EVENT, message)?;
+        Ok(())
+    }
+
+    fn closes(&self, window: Window) -> Result<()> {
+        let is_asked = self
+            .windows
+            .get(&window)
+            .and_then(|known| known.told.as_ref())
+            .is_some_and(|told| told.closes_when_asked);
+
+        if is_asked {
+            self.asks(window, self.atoms.WM_DELETE_WINDOW)
+        } else {
+            self.x11.kill_client(window)?;
+            Ok(())
+        }
+    }
+}
+
+fn ends_without_programs(x11: &RustConnection) -> Result<()> {
+    const SINCE: (u32, u32) = (6, 0);
+
+    let told = x11.xfixes_query_version(SINCE.0, SINCE.1)?.reply()?;
+
+    if (told.major_version, told.minor_version) >= SINCE {
+        x11.xfixes_set_client_disconnect_mode(ClientDisconnectFlags::TERMINATE)?;
+    }
+
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    Moves,
+    Resizes(Edge),
+}
+
+fn way_of(direction: u32) -> Option<Way> {
+    Some(match direction {
+        0 => Way::Resizes(Edge::Top | Edge::Left),
+        1 => Way::Resizes(Edge::Top),
+        2 => Way::Resizes(Edge::Top | Edge::Right),
+        3 => Way::Resizes(Edge::Right),
+        4 => Way::Resizes(Edge::Bottom | Edge::Right),
+        5 => Way::Resizes(Edge::Bottom),
+        6 => Way::Resizes(Edge::Bottom | Edge::Left),
+        7 => Way::Resizes(Edge::Left),
+        8 => Way::Moves,
+        _ => return None,
+    })
+}
+
+fn state_named(atoms: &Atoms, name: Atom) -> Option<State> {
+    [
+        (atoms._NET_WM_STATE_MAXIMIZED_VERT, State::Maximized),
+        (atoms._NET_WM_STATE_MAXIMIZED_HORZ, State::Maximized),
+        (atoms._NET_WM_STATE_FULLSCREEN, State::Fullscreen),
+        (atoms._NET_WM_STATE_HIDDEN, State::Minimized),
+        (atoms._NET_WM_STATE_ABOVE, State::OnTop),
+    ]
+    .into_iter()
+    .find(|(known, _)| *known == name)
+    .map(|(_, state)| state)
+}
+
+fn describe(raw: &VdeX11WindowV1, told: &Told, parent: Option<&VdeX11WindowV1>) {
+    let [left, top, right, bottom] = told.margins;
+
+    raw.title(told.title.clone());
+    raw.app(told.app.clone());
+    raw.bounds(told.least.0, told.least.1, told.most.0, told.most.1);
+    raw.manners(told.manners);
+    raw.margins(left, top, right, bottom);
+    raw.belongs_to(parent);
+}
+
+fn gives_the_icon(raw: &VdeX11WindowV1, icon: Option<&Icon>) {
+    let Some(Icon { side, pixels }) = icon else {
+        return;
+    };
+
+    match held_in_memory(pixels) {
+        Ok(memory) => raw.icon(*side, memory.as_fd()),
+        Err(errno) => tracing::warn!(%errno, "the icon of a window was not passed on"),
+    }
+}
+
+fn held_in_memory(pixels: &[u8]) -> std::result::Result<OwnedFd, Errno> {
+    let memory = memfd_create("vde-x11-icon", MemfdFlags::CLOEXEC)?;
+    let mut written = 0;
+
+    while written < pixels.len() {
+        written += rustix::io::write(&memory, &pixels[written..])?;
+    }
+
+    Ok(memory)
+}
+
+fn latest(wishes: Vec<(Window, Wish)>) -> Vec<(Window, Wish)> {
+    let mut kept: Vec<(Window, Wish)> = Vec::with_capacity(wishes.len());
+
+    for (window, wish) in wishes {
+        let before = kept.iter_mut().rev().find(|(known, before)| {
+            *known == window && matches!((before, &wish), (Wish::Lies { .. }, Wish::Lies { .. }))
+        });
+
+        match (before, wish) {
+            (
+                Some((_, Wish::Lies { at, size })),
+                Wish::Lies {
+                    at: now,
+                    size: now_sized,
+                },
+            ) => {
+                *at = now;
+                *size = now_sized.or(*size);
+            }
+
+            _ => kept.push((window, wish)),
+        }
+    }
+
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_protocol::x11::client::vde_x11_window_v1::{Edge, State};
+
+    use super::{Way, latest, way_of};
+    use crate::desktop::Wish;
+
+    #[test]
+    fn only_the_last_place_of_many_is_followed_and_no_size_is_lost() {
+        let lies = |at, size| Wish::Lies { at, size };
+        let wishes = vec![
+            (1, lies((0, 0), Some((10, 10)))),
+            (2, lies((5, 5), None)),
+            (1, Wish::Is(State::Focused)),
+            (1, lies((3, 0), Some((20, 10)))),
+            (1, lies((4, 0), None)),
+        ];
+
+        assert_eq!(
+            latest(wishes),
+            [
+                (1, lies((4, 0), Some((20, 10)))),
+                (2, lies((5, 5), None)),
+                (1, Wish::Is(State::Focused)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_program_that_draws_its_own_edges_says_which_one_is_held() {
+        assert_eq!(way_of(8), Some(Way::Moves));
+        assert_eq!(way_of(4), Some(Way::Resizes(Edge::Bottom | Edge::Right)));
+        assert_eq!(way_of(11), None);
+    }
+}

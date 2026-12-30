@@ -49,6 +49,7 @@ mod typed;
 mod watcher;
 mod window;
 mod writing;
+mod x11;
 
 use std::{
     collections::HashMap,
@@ -63,8 +64,11 @@ use vde_config::{Corner, Permitted};
 use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
 use vde_kms::Timelines;
-use vde_protocol::server::{
-    vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1, vde_switching_v1::VdeSwitchingV1,
+use vde_protocol::{
+    server::{
+        vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1, vde_switching_v1::VdeSwitchingV1,
+    },
+    x11::server::vde_x11_v1::VdeX11V1,
 };
 use vde_wm::{Desktop, Rules, Window, WindowId};
 pub use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_device_v1::Shape;
@@ -122,6 +126,7 @@ use wayland_protocols::{
         toplevel_icon::v1::server::xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1,
         xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1,
     },
+    xwayland::shell::v1::server::xwayland_shell_v1::XwaylandShellV1,
 };
 use wayland_protocols_misc::{
     zwp_input_method_v2::server::zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
@@ -185,6 +190,7 @@ use self::{
     watcher::Watcher,
     window::Toplevel,
     writing::Writing,
+    x11::X11,
 };
 pub use self::{
     buffer::{Attached, Buffer},
@@ -325,6 +331,7 @@ pub struct Shell {
     gestures: Gestures,
     touches: Touches,
     families: Families,
+    x11: X11,
     desktop: Desktop,
     screens: Vec<Screen>,
     arranged: Vec<String>,
@@ -421,6 +428,8 @@ impl Shell {
         offering.offer::<ZwlrOutputManagerV1>(&handle, HEADS);
         offering.offer::<ZwlrOutputPowerManagerV1>(&handle, INHIBITS);
         offering.offer::<VdeShellV1>(&handle, PARTS);
+        offering.offer::<VdeX11V1>(&handle, PARTS);
+        offering.offer::<XwaylandShellV1>(&handle, PARTS);
         offering.offer::<ZwpKeyboardShortcutsInhibitManagerV1>(&handle, MANNERS);
         offering.offer::<ExtWorkspaceManagerV1>(&handle, PARTS);
         offering.offer::<ExtIdleNotifierV1>(&handle, IDLE);
@@ -482,6 +491,7 @@ impl Shell {
             gestures: Gestures::default(),
             touches: Touches::default(),
             families: Families::default(),
+            x11: X11::default(),
             desktop: Desktop::default(),
             screens: Vec::new(),
             arranged: Vec::new(),
@@ -551,6 +561,7 @@ impl Shell {
             self.tell_where();
             self.tell_the_preferred_colours();
             self.windows_have_moved();
+            self.tell_x11_where_windows_lie();
             self.tell_the_input_popups_where_the_text_is();
             self.set_in_motion();
         }
@@ -643,6 +654,7 @@ impl Shell {
             self.cast_parts(Layer::Edge, &mut cast);
         }
 
+        self.cast_the_loose(&mut cast);
         self.cast_parts(Layer::Corner, &mut cast);
         self.cast_parts(Layer::Above, &mut cast);
         self.cast_input_popups(&mut cast);
@@ -722,11 +734,12 @@ impl Shell {
 
     fn where_it_grows_from(&self, card: Rect, screen: Rect) -> Point {
         const NEAR: i32 = 96;
+        const AT_THE_EDGE: i32 = 12;
 
         let pointed = self
             .pointer()
             .map(|pointer| pointer.at)
-            .filter(|at| card.inset(-NEAR).holds(*at));
+            .filter(|at| card.inset(-NEAR).holds(*at) && !card.inset(AT_THE_EDGE).holds(*at));
 
         if let Some(at) = pointed {
             return Point {
@@ -928,6 +941,7 @@ impl Shell {
 
         let geometry = change.geometry.take();
         let icon = change.icon.take();
+        let serial = change.serial.take();
         let is_bare = matches!(change.attached, Some(None));
         let moved = change.moved;
 
@@ -936,7 +950,6 @@ impl Shell {
         }
 
         let places = surface.take_on(change);
-        let role = surface.role;
 
         if let (Some(viewport), Some((fault, why))) = (&surface.viewport, surface.fault()) {
             viewport.post_error(fault, why);
@@ -970,7 +983,12 @@ impl Shell {
             }
         }
 
+        if let Some(serial) = serial {
+            self.is_drawn_with(id, serial);
+        }
+
         let before = self.origin_of(id);
+        let role = self.surfaces.get(&id).and_then(|surface| surface.role);
 
         match role {
             Some(Role::Toplevel { window }) => {
@@ -988,6 +1006,7 @@ impl Shell {
                     }
                 }
 
+                self.x11_is_drawn(window);
                 self.frame_the_window(window);
                 self.settle(window);
                 self.adjust_popups();
@@ -1005,7 +1024,7 @@ impl Shell {
 
             Some(Role::ShellPart) => self.settle_part(id),
             Some(Role::Pointer) => self.shift_the_look(id, moved),
-            Some(Role::InputPopup) => self.is_stale |= stale == Stale::Everywhere,
+            Some(Role::Loose | Role::InputPopup) => self.is_stale |= stale == Stale::Everywhere,
             _ => {}
         }
 
@@ -1075,6 +1094,7 @@ impl Shell {
         self.dismiss_those_of(id);
         self.leave_a_part(id);
         self.forget_the_input_popups_on(id);
+        self.x11_without(id);
 
         if let Some(Role::Toplevel { window }) = surface.role
             && self.desktop.close(window).is_some()

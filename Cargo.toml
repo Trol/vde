@@ -49,6 +49,7 @@ members = [
     "crates/vde-widgets",
     "crates/vde-wm",
     "crates/vde-work",
+    "crates/vde-x11",
     "crates/xtask"
 ]
 
@@ -66,6 +67,7 @@ disallowed_types = "deny"
 
 [workspace.dependencies]
 ash = { version = "0.38.0", default-features = false, features = ["loaded", "std"] }
+bitflags = { version = "2.13.3", default-features = false }
 clap = {
     version = "4.6.10",
     default-features = false,
@@ -92,7 +94,7 @@ resvg = { version = "0.51.0", default-features = false }
 rustix = {
     version = "1.1.7",
     default-features = false,
-    features = ["event", "fs", "mount", "net", "process", "std", "time"]
+    features = ["event", "fs", "mount", "net", "pipe", "process", "std", "time"]
 }
 serde = { version = "1.0.230", default-features = false, features = ["derive", "std"] }
 signal-hook = { version = "0.4.7", default-features = false }
@@ -147,6 +149,7 @@ wayland-protocols-misc = { version = "0.3.12", default-features = false }
 wayland-protocols-wlr = { version = "0.3.12", default-features = false }
 wayland-scanner = { version = "0.31.11", default-features = false }
 wayland-server = { version = "0.31.14", default-features = false }
+x11rb = { version = "0.14.0", default-features = false, features = ["composite", "xfixes"] }
 xcursor = { version = "0.3.12", default-features = false }
 zbus = { version = "6.11.0", default-features = false, features = ["default-rt", "proxy"] }
 zeno = { version = "0.3.3", default-features = false, features = ["eval", "std"] }

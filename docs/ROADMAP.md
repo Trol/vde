@@ -60,7 +60,11 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 3. A window
 
-- [L] Programs that speak X11, by an Xwayland of its own that starts when one is there and takes only those along when it ends.
+- [M] Things dragged between a program that speaks X11 and one that speaks Wayland.
+- [M] Programs that speak X11 sharp on a screen with a scale above 1, and told the theme of pointers, letters and colours by XSETTINGS and `Xft.dpi`.
+- [S] X11 windows that say when they have drawn a size (`_NET_WM_SYNC_REQUEST`) and are asked whether they still answer (`_NET_WM_PING`).
+- [S] `xwayland-keyboard-grab-v1`, for virtual machines and remote screens that speak X11.
+- [M] Steam, games, Wine and older tools that speak X11 tried for hours in a real session.
 - [M] Desktops of each screen on their own, as a choice: the keys, the panel, the view from above and `ext-workspace-v1` follow.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.

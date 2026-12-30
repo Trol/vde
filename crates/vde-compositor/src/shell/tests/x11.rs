@@ -1,0 +1,344 @@
+use std::os::{fd::AsFd, unix::net::UnixStream};
+
+use vde_core::Rect;
+use vde_protocol::x11::client::{
+    vde_x11_v1::{self, VdeX11V1},
+    vde_x11_window_v1::{self, Manner, State, VdeX11WindowV1},
+};
+use vde_widgets::{Measure, Thickness};
+use wayland_client::{
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop, protocol::wl_surface::WlSurface,
+};
+use wayland_protocols::xwayland::shell::v1::client::{
+    xwayland_shell_v1::XwaylandShellV1, xwayland_surface_v1::XwaylandSurfaceV1,
+};
+
+use super::{Desk, Guest, Heard, Program};
+use crate::shell::frames::Bars;
+
+const SERIAL: u32 = 7;
+
+#[derive(Debug, Default)]
+pub struct Notes {
+    bar: u32,
+    free: Vec<Rect>,
+    lies: Vec<Rect>,
+    states: Vec<State>,
+    closes: usize,
+}
+
+struct Old {
+    desk: Desk,
+    part: Program,
+    server: Program,
+    manager: VdeX11V1,
+}
+
+impl Dispatch<VdeX11V1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeX11V1,
+        event: vde_x11_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            vde_x11_v1::Event::Bar { height } => heard.of_x11.bar = height,
+
+            vde_x11_v1::Event::Free {
+                x,
+                y,
+                width,
+                height,
+            } => heard.of_x11.free.push(Rect::new(x, y, width, height)),
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<VdeX11WindowV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeX11WindowV1,
+        event: vde_x11_window_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            vde_x11_window_v1::Event::Configure {
+                x,
+                y,
+                width,
+                height,
+            } => heard.of_x11.lies.push(Rect::new(x, y, width, height)),
+
+            vde_x11_window_v1::Event::States { states } => {
+                heard.of_x11.states.push(states.into_result().unwrap());
+            }
+
+            vde_x11_window_v1::Event::Close => heard.of_x11.closes += 1,
+            _ => {}
+        }
+    }
+}
+
+delegate_noop!(Heard: XwaylandShellV1);
+delegate_noop!(Heard: XwaylandSurfaceV1);
+
+impl Old {
+    fn new() -> Self {
+        Self::on(Desk::new())
+    }
+
+    fn with_bars() -> Self {
+        let mut desk = Desk::new();
+
+        desk.shell.has_bars(Bars {
+            measure: Measure::like(1.0, 8.0, 17.0),
+            thickness: Thickness::Usual,
+            shows_icons: true,
+        });
+        Self::on(desk)
+    }
+
+    fn on(mut desk: Desk) -> Self {
+        let mut part = desk.let_in(Guest::Part);
+        let manager: VdeX11V1 = part.global();
+        let (ours, theirs) = UnixStream::pair().unwrap();
+
+        manager.let_in(ours.as_fd());
+        desk.talk(&mut part);
+
+        let server = desk.met_over(theirs);
+
+        Self {
+            desk,
+            part,
+            server,
+            manager,
+        }
+    }
+
+    fn told_of(&self, serial: u32, lies: Rect, manners: Manner) -> VdeX11WindowV1 {
+        let window = self.manager.get_window(&self.part.handle, ());
+
+        describe(&window, serial, lies, manners);
+        window
+    }
+
+    fn drawn(&self, serial: u32) -> WlSurface {
+        let surface = self.server.surface();
+        let shell: XwaylandShellV1 = self.server.global();
+        let raw = shell.get_xwayland_surface(&surface, &self.server.handle, ());
+
+        raw.set_serial(serial, 0);
+        surface
+    }
+
+    fn shows(&self, surface: &WlSurface, width: i32, height: i32) {
+        surface.attach(Some(&self.server.buffer(width, height)), 0, 0);
+        surface.commit();
+    }
+
+    fn talk(&mut self) {
+        self.desk.talk(&mut self.part);
+        self.desk.talk(&mut self.server);
+        self.desk.talk(&mut self.part);
+    }
+
+    fn opened(&mut self, lies: Rect, manners: Manner) -> (VdeX11WindowV1, WlSurface) {
+        let window = self.told_of(SERIAL, lies, manners);
+        let surface = self.drawn(SERIAL);
+
+        self.shows(&surface, lies.size.width, lies.size.height);
+        self.talk();
+        (window, surface)
+    }
+
+    fn last_told(&self) -> Rect {
+        *self.part.heard.of_x11.lies.last().unwrap()
+    }
+}
+
+fn describe(window: &VdeX11WindowV1, serial: u32, lies: Rect, manners: Manner) {
+    window.drawn_on(serial, 0);
+    window.title("Old".to_owned());
+    window.app("old".to_owned());
+    window.manners(manners);
+    window.lies(
+        lies.origin.x,
+        lies.origin.y,
+        lies.size.width,
+        lies.size.height,
+    );
+    window.done();
+}
+
+#[test]
+fn a_window_of_x11_meets_its_picture_whichever_of_both_comes_first() {
+    for window_is_first in [true, false] {
+        let mut old = Old::new();
+        let lies = Rect::new(0, 0, 300, 200);
+
+        let _window = window_is_first.then(|| old.told_of(SERIAL, lies, Manner::empty()));
+
+        old.talk();
+
+        let surface = old.drawn(SERIAL);
+
+        old.shows(&surface, 300, 200);
+        old.talk();
+
+        assert_eq!(old.desk.sizes().is_empty(), !window_is_first);
+
+        let _window = (!window_is_first).then(|| old.told_of(SERIAL, lies, Manner::empty()));
+
+        old.talk();
+
+        assert_eq!(old.desk.sizes(), [(300, 200)]);
+
+        let area = old.desk.areas()[0];
+
+        assert_eq!(old.last_told().origin, area.origin);
+        assert_eq!(
+            old.part.heard.of_x11.states.last(),
+            Some(&State::Focused),
+            "the only window has the keys"
+        );
+    }
+}
+
+#[test]
+fn a_window_of_x11_is_as_large_as_it_was_once_it_no_longer_fills_the_desk() {
+    let mut old = Old::with_bars();
+    let bar = old.part.heard.of_x11.bar as i32;
+
+    assert!(bar > 0);
+
+    let (window, surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+    let before = old.desk.areas()[0];
+
+    window.wants(State::Maximized, 1);
+    old.talk();
+
+    assert_eq!(old.last_told(), Rect::new(0, bar, 1000, 800 - bar));
+
+    old.shows(&surface, 1000, 800 - bar);
+    old.talk();
+
+    assert_eq!(old.desk.areas(), [Rect::new(0, bar, 1000, 800 - bar)]);
+
+    window.wants(State::Maximized, 0);
+    old.talk();
+
+    assert_eq!(old.last_told(), before);
+
+    old.shows(&surface, 1000, 800 - bar);
+    old.talk();
+    old.shows(&surface, 300, 200);
+    old.talk();
+
+    assert_eq!(old.desk.areas(), [before]);
+}
+
+#[test]
+fn a_loose_window_of_x11_lies_where_it_says_above_the_others_and_never_has_the_keys() {
+    let mut old = Old::new();
+    let (_window, _surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+
+    let states = old.part.heard.of_x11.states.len();
+    let menu = old.manager.get_loose(&old.part.handle, ());
+
+    describe(
+        &menu,
+        SERIAL + 1,
+        Rect::new(410, 330, 80, 120),
+        Manner::empty(),
+    );
+
+    let surface = old.drawn(SERIAL + 1);
+
+    old.shows(&surface, 80, 120);
+    old.talk();
+
+    assert_eq!(old.desk.areas().last(), Some(&Rect::new(410, 330, 80, 120)));
+    assert_eq!(old.part.heard.of_x11.states.len(), states);
+
+    menu.lies(20, 30, 80, 120);
+    menu.done();
+    old.talk();
+
+    assert_eq!(old.desk.areas().last(), Some(&Rect::new(20, 30, 80, 120)));
+
+    menu.destroy();
+    old.talk();
+
+    assert_eq!(old.desk.sizes(), [(300, 200)]);
+}
+
+#[test]
+fn a_bare_window_of_x11_as_large_as_the_screen_fills_it_as_old_games_do() {
+    let mut old = Old::with_bars();
+
+    old.opened(Rect::new(0, 0, 1000, 800), Manner::Bare);
+
+    assert_eq!(old.desk.areas(), [Rect::new(0, 0, 1000, 800)]);
+    assert!(
+        old.part
+            .heard
+            .of_x11
+            .states
+            .last()
+            .unwrap()
+            .contains(State::Fullscreen)
+    );
+}
+
+#[test]
+fn a_window_of_x11_with_a_shadow_of_its_own_lies_within_it() {
+    let mut old = Old::new();
+    let window = old.told_of(SERIAL, Rect::new(0, 0, 320, 230), Manner::Bare);
+
+    window.margins(10, 10, 10, 20);
+    window.done();
+
+    let surface = old.drawn(SERIAL);
+
+    old.shows(&surface, 320, 230);
+    old.talk();
+    window.wants(State::Maximized, 1);
+    old.talk();
+
+    assert_eq!(old.last_told(), Rect::new(-10, -10, 1020, 830));
+}
+
+#[test]
+fn the_x_server_is_turned_out_with_its_windows_once_nobody_manages_them() {
+    let mut old = Old::new();
+
+    old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+    drop(old.part);
+    old.desk.is_heard_by(&mut old.server);
+
+    assert!(!old.desk.is_heard_by(&mut old.server) || old.desk.areas().is_empty());
+    assert!(old.desk.areas().is_empty());
+}
+
+#[test]
+fn nobody_but_the_x_server_says_what_a_window_of_x11_is_drawn_on() {
+    let mut desk = Desk::new();
+    let mut program = desk.let_in(Guest::X11);
+
+    let surface = program.surface();
+    let shell: XwaylandShellV1 = program.global();
+    let _raw = shell.get_xwayland_surface(&surface, &program.handle, ());
+
+    assert!(!desk.is_heard_by(&mut program));
+    assert_eq!(
+        program.fault().unwrap().0,
+        XwaylandShellV1::interface().name
+    );
+}

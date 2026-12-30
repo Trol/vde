@@ -68,7 +68,7 @@ impl Shell {
             .map(|parent| self.area_of_window(parent))
     }
 
-    fn is_modal(&mut self, window: WindowId, is_modal: bool) {
+    pub(super) fn is_modal(&mut self, window: WindowId, is_modal: bool) {
         if let Some(toplevel) = self.toplevels.get_mut(&window) {
             toplevel.is_modal = is_modal;
         }

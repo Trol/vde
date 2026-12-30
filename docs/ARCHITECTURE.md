@@ -22,7 +22,8 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-consent         replaceable
         ├── vde-lock            replaceable
         ├── vde-clipboard       replaceable
-        └── vde-portal          replaceable
+        ├── vde-portal          replaceable
+        └── vde-x11             replaceable; starts Xwayland once a program wants it
 
 vde-editor, vde-files           applications like any other, as is vde-settings
 vde-shot                        started for each picture of the screen, and to mark one
@@ -397,6 +398,8 @@ vde-compositor        bin
   └── vde-protocol        VDE's own Wayland protocol, both ends
 vde-session           bin
   └── vde-supervisor      keeps processes running
+vde-x11               bin: the window manager of programs that speak X11
+  └── vde-protocol
 vde-dm, vde-greeter   bins
   └── vde-greet           what they say to each other, and the order it goes in
 the shell and applications    bins
@@ -555,6 +558,24 @@ from its owner or from its other names; what somebody else changed meanwhile is 
 - **A finger on a screen is a finger** to a program that knows them, and the pointer to one that does not. One
   that moves a window or drags something is taken from its program and steers the pointer, so that there is one way
   to move and to drag. The pointer is not shown meanwhile.
+
+## Programs that speak X11
+
+**The compositor knows no X11.** `vde-x11` does: it holds the door the session opened (`DISPLAY`, a socket only the
+person may use), starts Xwayland once somebody knocks, manages its windows, and tells the compositor of them over
+`vde-x11-v1`, which only a part of the session may speak. Xwayland that crashes, or `vde-x11`, takes X11 programs along
+and nothing else, and the next one starts at the next knock. Ten seconds after the last program left the server ends, so
+a session without such programs pays for a socket.
+
+- **To the compositor they are windows like others.** `Voice` in `shell/window.rs` says who is spoken to, `shell/x11.rs`
+  turns what X11 says into title, bounds, state and family. Menus and hints are loose surfaces that lie where the
+  program puts them.
+- **A size is believed once it is drawn.** A window is told where it lies whenever that changes, since X11 programs place
+  their menus by the screen, and what it asks for on its own meanwhile is not taken for a wish.
+- **The clipboard goes both ways**, copied only when somebody pastes, and a program may read what was copied elsewhere only
+  while an X11 window has the keys.
+- **X11 keeps no secrets among its own.** Such programs can read each other's keys and windows, as they can everywhere.
+  They hear nothing meant for a window that speaks Wayland, for the lock or for the shell.
 
 ## Writing with an input method
 

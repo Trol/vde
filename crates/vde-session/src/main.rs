@@ -1,6 +1,7 @@
 mod door;
 mod error;
 mod parts;
+mod x11_door;
 
 use std::{
     env,
@@ -14,6 +15,7 @@ use vde_supervisor::{Ended, Supervisor};
 use crate::{
     door::Door,
     error::{Error, Result},
+    x11_door::X11Door,
 };
 
 fn main() -> ExitCode {
@@ -26,7 +28,15 @@ fn main() -> ExitCode {
 
 fn done() -> Result<()> {
     let door = Door::opened(&door::runtime_folder()?)?;
-    let parts = parts::all(&door)?;
+    let x11 = X11Door::opened()
+        .inspect_err(|error| {
+            tracing::warn!(
+                error = error as &dyn std::error::Error,
+                "programs that speak X11 do not open"
+            );
+        })
+        .ok();
+    let parts = parts::all(&door, x11.as_ref())?;
 
     tracing::info!(display = door.name(), "the session begins");
 

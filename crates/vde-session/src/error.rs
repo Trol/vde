@@ -14,6 +14,12 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("could not open a display for X11 at {}", path.display())]
+    X11Display {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("could not tell where the parts of the desktop are installed")]
     Unplaced {
         #[source]

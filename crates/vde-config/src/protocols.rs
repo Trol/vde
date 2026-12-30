@@ -67,7 +67,7 @@ const fn needed(interface: &'static str, name: &'static str, about: &'static str
     }
 }
 
-pub const PROTOCOLS: [Protocol; 56] = [
+pub const PROTOCOLS: [Protocol; 58] = [
     power(
         "ext_image_copy_capture_manager_v1",
         "Pictures of the screen",
@@ -335,6 +335,16 @@ pub const PROTOCOLS: [Protocol; 56] = [
         "vde_shell_v1",
         "VDE's own shell",
         "What the parts of the desktop speak, offered to them alone.",
+    ),
+    needed(
+        "vde_x11_v1",
+        "Windows of X11 programs",
+        "What VDE's window manager for X11 speaks, offered to it alone.",
+    ),
+    needed(
+        "xwayland_shell_v1",
+        "Pictures of X11 programs",
+        "How the X server says which picture is which window, offered to it alone.",
     ),
 ];
 

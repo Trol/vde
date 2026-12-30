@@ -1,4 +1,5 @@
 use vde_core::{Edge, Point, Rect, Size};
+use vde_protocol::x11::server::vde_x11_window_v1::VdeX11WindowV1;
 use vde_wm::{Placement, Window, WindowId};
 use wayland_protocols::xdg::{
     decoration::zv1::server::zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1,
@@ -16,6 +17,7 @@ use super::{
     screens::Screen,
     seat::Edges,
     surface::{Role, SurfaceId},
+    x11::Margins,
 };
 
 const BOUNDS_SINCE: u32 = 4;
@@ -30,6 +32,12 @@ struct Told {
     bar: i32,
     is_focused: bool,
     is_resized: bool,
+}
+
+#[derive(Debug)]
+pub enum Voice {
+    Wayland { raw: XdgToplevel, shell: XdgSurface },
+    X11(VdeX11WindowV1),
 }
 
 #[derive(Debug)]
@@ -49,8 +57,8 @@ pub struct Toplevel {
     pub icon: Option<WindowIcon>,
     least: Size,
     most: Size,
-    raw: XdgToplevel,
-    shell: XdgSurface,
+    pub margins: Option<Margins>,
+    voice: Voice,
     pub parent: Option<WindowId>,
     pub is_modal: bool,
     pub asks_to_be_seen: bool,
@@ -61,12 +69,22 @@ pub struct Toplevel {
     accepted: Option<Told>,
 }
 
+impl Told {
+    fn is_met_by(&self, drawn: Option<Size>) -> bool {
+        let (Some(told), Some(drawn)) = (self.size, drawn) else {
+            return true;
+        };
+
+        told.width == drawn.width && told.height - self.bar == drawn.height
+    }
+}
+
 impl Toplevel {
-    const fn new(
+    pub const fn new(
         surface: SurfaceId,
         frame: SurfaceId,
-        raw: XdgToplevel,
-        shell: XdgSurface,
+        wanted: Placement,
+        voice: Voice,
     ) -> Self {
         Self {
             surface,
@@ -90,12 +108,12 @@ impl Toplevel {
                 width: 0,
                 height: 0,
             },
-            raw,
-            shell,
+            margins: None,
+            voice,
             parent: None,
             is_modal: false,
             asks_to_be_seen: false,
-            wanted: Placement::Floating,
+            wanted,
             wanted_on: None,
             before_it_filled: Placement::Floating,
             told: Vec::new(),
@@ -104,7 +122,23 @@ impl Toplevel {
     }
 
     pub fn ask_to_close(&self) {
-        self.raw.close();
+        match &self.voice {
+            Voice::Wayland { raw, .. } => raw.close(),
+            Voice::X11(raw) => raw.close(),
+        }
+    }
+
+    pub const fn is_of_x11(&self) -> bool {
+        matches!(self.voice, Voice::X11(_))
+    }
+
+    pub const fn is_bounded(&mut self, least: Size, most: Size) {
+        self.least = least;
+        self.most = most;
+    }
+
+    pub fn size_told(&self) -> Option<Size> {
+        self.told.last()?.size
     }
 
     pub fn bar(&self) -> i32 {
@@ -153,6 +187,23 @@ impl Toplevel {
         true
     }
 
+    pub fn bar_told(&self) -> i32 {
+        self.told.last().map_or(0, |told| told.bar)
+    }
+
+    pub fn is_drawn(&mut self, drawn: Option<Size>) {
+        let followed = self
+            .told
+            .iter()
+            .rev()
+            .find(|told| told.is_met_by(drawn))
+            .map(|told| told.serial);
+
+        if let Some(serial) = followed {
+            self.accept(serial);
+        }
+    }
+
     fn has_followed(&self) -> bool {
         !self.is_resized && self.told.len() == 1
     }
@@ -167,6 +218,16 @@ impl Toplevel {
 
 impl Shell {
     pub(super) fn settle(&mut self, window: WindowId) {
+        let is_told_already = self
+            .toplevels
+            .get(&window)
+            .is_some_and(|toplevel| !toplevel.is_of_x11() || toplevel.was_told());
+
+        if !is_told_already {
+            self.tell(window);
+            self.frame_the_window(window);
+        }
+
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
@@ -186,10 +247,13 @@ impl Shell {
         };
 
         let Some(accepted) = toplevel.accepted else {
-            toplevel.shell.post_error(
-                xdg_surface::Error::UnconfiguredBuffer,
-                "a window has a picture only after it was told its size",
-            );
+            if let Voice::Wayland { shell, .. } = &toplevel.voice {
+                shell.post_error(
+                    xdg_surface::Error::UnconfiguredBuffer,
+                    "a window has a picture only after it was told its size",
+                );
+            }
+
             return;
         };
 
@@ -423,6 +487,9 @@ impl Shell {
             .focused()
             .is_some_and(|focused| focused.id == window);
         let serial = self.next_serial();
+
+        self.tell_x11_the_states(window);
+
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
@@ -434,7 +501,11 @@ impl Shell {
         let told = Told {
             serial,
             placement,
-            size: placed.or(toplevel.asked),
+            size: placed.or(toplevel.asked).or_else(|| {
+                known
+                    .filter(|_| toplevel.is_of_x11())
+                    .map(|known| known.floating.size)
+            }),
             bar: if toplevel.wants_a_bar && placement != Placement::Fullscreen {
                 height_of_a_bar
             } else {
@@ -448,7 +519,12 @@ impl Shell {
             return;
         }
 
-        let raw = &toplevel.raw;
+        let Voice::Wayland { raw, shell } = &toplevel.voice else {
+            toplevel.told.push(told);
+            self.x11_is_drawn(window);
+            self.configure(window, true);
+            return;
+        };
         let size = told
             .size
             .or_else(|| known.map(|known| known.floating.size))
@@ -502,7 +578,7 @@ impl Shell {
                     .map(|(_, state)| u32::from(state)),
             ),
         );
-        toplevel.shell.configure(serial);
+        shell.configure(serial);
         toplevel.told.push(told);
 
         let surface = toplevel.surface;
@@ -552,6 +628,8 @@ impl Shell {
     }
 
     pub(super) fn lies_now(&mut self, window: WindowId, placement: Placement) {
+        self.x11_is_put(window, placement);
+
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
@@ -572,7 +650,7 @@ impl Shell {
         self.tell_windows();
     }
 
-    fn close(&mut self, window: WindowId) {
+    pub(super) fn close(&mut self, window: WindowId) {
         self.family_without(window);
 
         if let Some(toplevel) = self.toplevels.remove(&window)
@@ -680,9 +758,15 @@ impl Dispatch<XdgSurface, SurfaceId> for Shell {
 
                 let frame = SurfaceId(shell.next_number());
 
-                shell
-                    .toplevels
-                    .insert(window, Toplevel::new(*id, frame, made, raw.clone()));
+                let voice = Voice::Wayland {
+                    raw: made,
+                    shell: raw.clone(),
+                };
+
+                shell.toplevels.insert(
+                    window,
+                    Toplevel::new(*id, frame, Placement::Floating, voice),
+                );
             }
 
             xdg_surface::Request::GetPopup {

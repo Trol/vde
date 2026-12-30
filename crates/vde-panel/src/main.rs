@@ -1168,6 +1168,10 @@ impl Panel {
 
     fn picture_of(&self, stack: &Stack<OpenWindow>, known: &Known) -> Option<Picture> {
         match stack.windows.as_slice() {
+            [window] if known.entry.is_some() && window.icon_name.is_none() => {
+                known.picture.clone().or_else(|| self.icon_of(window))
+            }
+
             [window] => self.icon_of(window).or_else(|| known.picture.clone()),
             [window, ..] => known.picture.clone().or_else(|| self.icon_of(window)),
             [] => known.picture.clone(),

@@ -35,6 +35,8 @@ pub enum Role {
     Pointer,
     Dragged,
     InputPopup,
+    X11,
+    Loose,
     Part(Part),
 }
 
@@ -145,6 +147,7 @@ pub struct Change {
     pub opacity: Option<f32>,
     pub colours: Option<Described>,
     pub icon: Option<Option<WindowIcon>>,
+    pub serial: Option<u64>,
 }
 
 impl Change {
@@ -174,6 +177,7 @@ impl Change {
         self.opacity = later.opacity.or(self.opacity);
         self.colours = later.colours.or(self.colours);
         self.icon = later.icon.or(self.icon.take());
+        self.serial = later.serial.or(self.serial);
     }
 }
 

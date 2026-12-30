@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="vde_x11_v1">
+  <interface name="vde_x11_v1" version="1">
+    <description summary="brings the windows of X11 programs onto the desktop">
+      Offered only to the processes the session started as parts of the shell. The part that binds it starts the
+      X server, is its window manager and says here what each window is. The pictures of the windows come from
+      the X server itself, which is a client of its own.
+
+      All places and sizes are those of the root window of the X server, which begins where the desktop does.
+      When the object goes, so do the X server and all windows.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="lets go of the X server and of all its windows"/>
+    </request>
+    <request name="let_in">
+      <description summary="lets the X server in through a socket it holds the other end of">
+        One X server is known at a time. One that is let in later takes the place of the one before.
+      </description>
+      <arg name="socket" type="fd"/>
+    </request>
+    <request name="get_window">
+      <description summary="tells of a window that the desktop arranges"/>
+      <arg name="id" type="new_id" interface="vde_x11_window_v1"/>
+    </request>
+    <request name="get_loose">
+      <description summary="tells of a window that places itself, as menus and tooltips do">
+        It lies above all windows, is given no title bar and never the keys.
+      </description>
+      <arg name="id" type="new_id" interface="vde_x11_window_v1"/>
+    </request>
+    <event name="bar">
+      <description summary="how high the title bar is that a window is given"/>
+      <arg name="height" type="uint"/>
+    </event>
+    <event name="free">
+      <description summary="what the panel leaves free of all screens together"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </event>
+  </interface>
+
+  <interface name="vde_x11_window_v1" version="1">
+    <description summary="one window of an X11 program">
+      What is told of it is taken together once done is asked for.
+    </description>
+    <enum name="manner" bitfield="true">
+      <entry name="bare" value="1" summary="it draws its own title bar or wants none"/>
+      <entry name="modal" value="2" summary="what it belongs to waits for it"/>
+      <entry name="carried" value="4" summary="it hangs from the pointer"/>
+    </enum>
+    <enum name="state" bitfield="true">
+      <entry name="focused" value="1"/>
+      <entry name="maximized" value="2"/>
+      <entry name="fullscreen" value="4"/>
+      <entry name="minimized" value="8"/>
+      <entry name="on_top" value="16"/>
+    </enum>
+    <enum name="edge" bitfield="true">
+      <entry name="top" value="1"/>
+      <entry name="bottom" value="2"/>
+      <entry name="left" value="4"/>
+      <entry name="right" value="8"/>
+    </enum>
+    <request name="destroy" type="destructor">
+      <description summary="the window is no longer shown"/>
+    </request>
+    <request name="drawn_on">
+      <description summary="which surface of the X server is its picture, by the serial that both were given"/>
+      <arg name="serial_lo" type="uint"/>
+      <arg name="serial_hi" type="uint"/>
+    </request>
+    <request name="title">
+      <arg name="title" type="string"/>
+    </request>
+    <request name="app">
+      <description summary="the class of the program"/>
+      <arg name="id" type="string"/>
+    </request>
+    <request name="icon">
+      <description summary="a picture of its own, for a program the desktop knows no icon of">
+        Its pixels are blue, green, red and how opaque they are, one byte each and multiplied by it, row by row without gaps.
+        One that is larger than 512 is not taken.
+      </description>
+      <arg name="side" type="uint"/>
+      <arg name="pixels" type="fd"/>
+    </request>
+    <request name="bounds">
+      <description summary="how small and how large it can be, nothing where it does not say"/>
+      <arg name="least_width" type="int"/>
+      <arg name="least_height" type="int"/>
+      <arg name="most_width" type="int"/>
+      <arg name="most_height" type="int"/>
+    </request>
+    <request name="belongs_to">
+      <arg name="parent" type="object" interface="vde_x11_window_v1" allow-null="true"/>
+    </request>
+    <request name="manners">
+      <arg name="manners" type="uint" enum="manner"/>
+    </request>
+    <request name="margins">
+      <description summary="how far its picture reaches beyond the window, as for a shadow it draws itself"/>
+      <arg name="left" type="int"/>
+      <arg name="top" type="int"/>
+      <arg name="right" type="int"/>
+      <arg name="bottom" type="int"/>
+    </request>
+    <request name="lies">
+      <description summary="where it lies or wants to lie"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+    <request name="done">
+      <description summary="takes what was told"/>
+    </request>
+    <request name="wants">
+      <description summary="asks for one of the states, or to be rid of it"/>
+      <arg name="state" type="uint" enum="state"/>
+      <arg name="is_wanted" type="uint"/>
+    </request>
+    <request name="asks_to_be_seen">
+      <description summary="the program wants the person to look at it"/>
+    </request>
+    <request name="move">
+      <description summary="lets the person move it with the button that is held"/>
+    </request>
+    <request name="resize">
+      <description summary="lets the person resize it with the button that is held"/>
+      <arg name="edges" type="uint" enum="edge"/>
+    </request>
+    <event name="configure">
+      <description summary="where the X window is to lie, and how large it is to be unless both are nothing"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </event>
+    <event name="states">
+      <arg name="states" type="uint" enum="state"/>
+    </event>
+    <event name="close">
+      <description summary="the person closes it"/>
+    </event>
+  </interface>
+</protocol>

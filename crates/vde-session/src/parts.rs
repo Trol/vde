@@ -9,10 +9,12 @@ use vde_supervisor::{Importance, Part};
 use crate::{
     door::Door,
     error::{Error, Result},
+    x11_door::X11Door,
 };
 
 const COMPOSITOR: &str = "vde-compositor";
 const TELLS_OF_THE_LOCK: &str = "vde-portal";
+const SPEAKS_X11: &str = "vde-x11";
 const OPEN_WHILE: &str = "VDE_OPEN_WHILE_THERE_IS";
 const SHELL: [&str; 8] = [
     "vde-wallpaper",
@@ -25,7 +27,7 @@ const SHELL: [&str; 8] = [
     TELLS_OF_THE_LOCK,
 ];
 
-pub fn all(door: &Door) -> Result<Vec<Part>> {
+pub fn all(door: &Door, x11: Option<&X11Door>) -> Result<Vec<Part>> {
     let program = env::current_exe().map_err(|source| Error::Unplaced { source })?;
     let beside = |name: &str| program.with_file_name(name);
 
@@ -41,21 +43,30 @@ pub fn all(door: &Door) -> Result<Vec<Part>> {
         stdin: Some(door.handed_over()?),
     };
 
+    let speaks_x11 = match x11 {
+        Some(door_of_x11) => Some(Part {
+            stdin: Some(door_of_x11.handed_over()?),
+            ..shell_part(SPEAKS_X11, beside(SPEAKS_X11), door, x11)
+        }),
+        None => None,
+    };
+
     Ok(std::iter::once(compositor)
         .chain(
             SHELL
                 .into_iter()
-                .map(|name| shell_part(name, beside(name), door)),
+                .map(|name| shell_part(name, beside(name), door, x11)),
         )
+        .chain(speaks_x11)
         .collect())
 }
 
-fn shell_part(name: &'static str, program: PathBuf, door: &Door) -> Part {
+fn shell_part(name: &'static str, program: PathBuf, door: &Door, x11: Option<&X11Door>) -> Part {
     const LOOK_UP_SETTINGS_IN: &str = "/etc/xdg";
     const LOOK_UP_DATA_IN: &str = "/usr/local/share:/usr/share";
 
     let looks = door.keeps_the_looks_at();
-    let environment: [(&'static str, OsString); 11] = [
+    let environment: [(&'static str, OsString); 12] = [
         ("WAYLAND_DISPLAY", door.name().into()),
         ("VDE_BEGAN_AT", door.keeps_what_began_at().into()),
         ("XDG_CURRENT_DESKTOP", "VDE".into()),
@@ -80,8 +91,10 @@ fn shell_part(name: &'static str, program: PathBuf, door: &Door) -> Part {
         ),
         ("PLASMA_INTEGRATION_USE_PORTAL", "1".into()),
         ("GTK_USE_PORTAL", "1".into()),
+        ("_JAVA_AWT_WM_NONREPARENTING", "1".into()),
     ];
 
+    let of_x11 = x11.map(|x11| ("DISPLAY", x11.name().into()));
     let is_told_of_the_lock = name == TELLS_OF_THE_LOCK;
     let open_while =
         is_told_of_the_lock.then(|| (OPEN_WHILE, door.is_open_while_there_is().into()));
@@ -90,7 +103,11 @@ fn shell_part(name: &'static str, program: PathBuf, door: &Door) -> Part {
         name,
         program,
         arguments: Vec::new(),
-        environment: environment.into_iter().chain(open_while).collect(),
+        environment: environment
+            .into_iter()
+            .chain(of_x11)
+            .chain(open_while)
+            .collect(),
         importance: Importance::Replaceable,
         stdin: None,
     }

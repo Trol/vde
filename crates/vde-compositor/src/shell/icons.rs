@@ -41,6 +41,7 @@ pub struct IconPicture {
 pub struct WindowIcon {
     pub name: Option<String>,
     pub pictures: Vec<IconPicture>,
+    pub is_a_last_resort: bool,
 }
 
 #[derive(Debug)]
@@ -72,6 +73,28 @@ pub struct Icons {
 }
 
 impl WindowIcon {
+    pub fn for_want_of_another(side: u32, pixels: OwnedFd) -> Option<Self> {
+        let length = side as i32;
+        let picture = read(
+            pixels,
+            side,
+            Size {
+                width: length,
+                height: length,
+            },
+        );
+
+        Some(Self {
+            name: None,
+            pictures: vec![IconPicture {
+                picture: picture.ok()??,
+                side,
+                scale: 1,
+            }],
+            is_a_last_resort: true,
+        })
+    }
+
     pub fn best_for(&self, side: u32) -> Option<Picture> {
         let larger = self
             .pictures
@@ -97,6 +120,7 @@ impl Building {
                 .iter()
                 .map(|staged| staged.entry.clone())
                 .collect(),
+            is_a_last_resort: false,
         };
 
         (!icon.is_empty()).then_some(icon)
@@ -129,7 +153,7 @@ impl Icons {
         let has_pictures = toplevel
             .icon
             .as_ref()
-            .is_some_and(|icon| !icon.pictures.is_empty());
+            .is_some_and(|icon| !icon.pictures.is_empty() && !icon.is_a_last_resort);
         let is_named = named.is_some_and(|name| !self.is_missing(name));
 
         if !toplevel.app_id.is_empty() && !has_pictures && !is_named {
@@ -230,6 +254,13 @@ impl Shell {
 
     fn icon_of_toplevel(&self, toplevel: &Toplevel, side: u32) -> Option<Picture> {
         if let Some(custom) = &toplevel.icon {
+            if custom.is_a_last_resort
+                && !toplevel.app_id.is_empty()
+                && !self.icons.is_missing(&toplevel.app_id)
+            {
+                return self.icons.of(&toplevel.app_id, side);
+            }
+
             if let Some(name) = custom.name.as_deref() {
                 if let Some(picture) = self.icons.of(name, side) {
                     return Some(picture);
