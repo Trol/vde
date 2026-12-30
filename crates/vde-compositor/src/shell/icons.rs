@@ -9,7 +9,7 @@ use vde_core::{Picture, Pixels, Size};
 use vde_protocol::server::vde_icons_v1::{self, VdeIconsV1};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, backend::ClientId};
 
-use super::Shell;
+use super::{Shell, overview::SIDE_OF_AN_ICON};
 
 type Wanted = (String, u32);
 
@@ -65,6 +65,28 @@ impl Shell {
     }
 
     pub(super) fn ask_for_icons(&mut self) {
+        self.ask_for_icons_on_the_bars();
+
+        if self.is_seen_from_above() {
+            self.ask_for_icons_from_above();
+        }
+    }
+
+    fn ask_for_icons_from_above(&mut self) {
+        for screen in &self.screens {
+            let side = screen.shown.scale.to_physical(SIDE_OF_AN_ICON) as u32;
+
+            for toplevel in self
+                .toplevels
+                .values()
+                .filter(|toplevel| !toplevel.app_id.is_empty())
+            {
+                self.icons.ask(&toplevel.app_id, side);
+            }
+        }
+    }
+
+    fn ask_for_icons_on_the_bars(&mut self) {
         let Some(thickness) = self.thickness_of_the_bars() else {
             return;
         };

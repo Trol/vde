@@ -71,7 +71,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
 - [S] Two windows side by side made wider and narrower together, by the line between them.
-- [S] The titles of windows seen from above, and those put away among them.
 - [S] Drawing tablets by `tablet-v2`, with pressure and tilt.
 - [L] Writing with an input method, for Chinese, Japanese, Korean and emoji: `text-input-v3`, `input-method-v2` and
   `virtual-keyboard-v1`, the last two not for every program.
@@ -145,7 +144,6 @@ the settings say so. For one in a sandbox it is a wall.
 
 - [S] Programs started in a scope of systemd of their own, by which portals and the lists of processes know them. The keys of a program that says no name of
   its own, and of no other, are kept without one now.
-- [S] The overview in the look of the settings.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] A window put away goes into its own button on the panel, not only into the panel.
 - [S] Notifications glide together when one between them goes, and what moves within a program keeps to the speed chosen.

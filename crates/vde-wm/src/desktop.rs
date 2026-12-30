@@ -427,7 +427,7 @@ impl Desktop {
             .find(|window| self.is_seen(window))
     }
 
-    fn is_seen(&self, window: &Window) -> bool {
+    pub fn is_seen(&self, window: &Window) -> bool {
         self.is_here(window.id)
             && self
                 .elders(window.id)
@@ -443,6 +443,12 @@ impl Desktop {
                     .filter_map(|elder| self.window(elder))
                     .all(|elder| !elder.is_minimized)
         })
+    }
+
+    pub fn all_here(&self) -> impl Iterator<Item = &Window> {
+        self.lowest_first
+            .iter()
+            .filter(|window| self.is_here(window.id))
     }
 
     pub fn lowest_first(&self) -> impl DoubleEndedIterator<Item = &Window> {

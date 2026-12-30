@@ -4,7 +4,7 @@ use vde_core::Rect;
 use vde_input::{Gesture, Input};
 
 use super::{Desk, LEFT};
-use crate::shell::Laid;
+use crate::shell::{Fill, Laid};
 
 const ESCAPE: u16 = 1;
 const LEFT_ARROW: u16 = 105;
@@ -19,6 +19,17 @@ impl Desk {
             .filter_map(|laid| match laid {
                 Laid::Picture(placed) => Some(placed.area),
                 Laid::Plate(_) => None,
+            })
+            .collect()
+    }
+
+    fn plates(&self, wanted: impl Fn(Fill) -> bool) -> Vec<Rect> {
+        self.shell
+            .laid(None)
+            .into_iter()
+            .filter_map(|laid| match laid {
+                Laid::Plate(plate) if wanted(plate.fill) => Some(plate.area),
+                _ => None,
             })
             .collect()
     }
@@ -162,15 +173,7 @@ fn a_window_is_carried_to_another_desktop() {
     desk.shell.show_all_windows_or_not();
     desk.shell.time_is(OPENED);
 
-    let plates: Vec<Rect> = desk
-        .shell
-        .laid(None)
-        .into_iter()
-        .filter_map(|laid| match laid {
-            Laid::Plate(plate) => Some(plate.area),
-            Laid::Picture(_) => None,
-        })
-        .collect();
+    let plates = desk.plates(|fill| fill == Fill::Desk);
     let window = *desk.pictures().last().unwrap();
 
     desk.point_at(window.origin.x + 20, window.origin.y + 20);
@@ -208,4 +211,95 @@ fn four_fingers_up_show_all_windows_and_down_go_back() {
     swipe(&mut desk, 200.0);
 
     assert!(!desk.shell.is_seen_from_above());
+}
+
+#[test]
+fn windows_put_away_are_seen_from_above_and_one_of_them_is_brought_back_by_a_click() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    for name in ["First", "Second"] {
+        program.named(&mut desk, name);
+    }
+
+    desk.shell.minimize_the_focused();
+
+    assert_eq!(desk.focused(), "First");
+    assert_eq!(desk.areas().len(), 1);
+
+    desk.shell.show_all_windows_or_not();
+    desk.shell.time_is(OPENED);
+
+    let titles = desk.plates(|fill| matches!(fill, Fill::Title(_)));
+
+    assert_eq!(titles.len(), 2);
+
+    desk.click_on(titles[1]);
+    desk.shell.time_is(OPENED * 2);
+
+    assert_eq!(desk.focused(), "Second");
+    assert_eq!(desk.areas().len(), 2);
+}
+
+#[test]
+fn the_window_pointed_at_is_asked_to_close_by_the_cross_on_its_corner() {
+    let mut desk = Desk::new();
+    let cross = |fill| matches!(fill, Fill::Close { .. });
+
+    let mut program = desk.enter();
+
+    program.opened(&mut desk, 300, 200);
+    desk.shell.show_all_windows_or_not();
+    desk.shell.time_is(OPENED);
+
+    let window = desk.pictures()[0];
+
+    desk.point_at(5, 700);
+    desk.point_at(window.origin.x + 40, window.origin.y + 40);
+
+    let crosses = desk.plates(cross);
+
+    assert_eq!(crosses.len(), 1);
+
+    desk.click_on(crosses[0]);
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.closed, 1);
+    assert!(desk.shell.is_seen_from_above());
+}
+
+#[test]
+fn those_that_stay_glide_together_when_a_window_goes() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    program.opened(&mut desk, 700, 600);
+
+    let gone = program.opened(&mut desk, 700, 600);
+
+    desk.shell.show_all_windows_or_not();
+    desk.shell.time_is(OPENED);
+
+    let before = desk.pictures()[0];
+
+    gone.toplevel.destroy();
+    gone.shell.destroy();
+    gone.surface.destroy();
+    desk.talk(&mut program);
+    desk.shell.time_is(OPENED);
+
+    assert_eq!(desk.pictures(), [before]);
+
+    desk.shell.time_is(OPENED + Duration::from_millis(60));
+
+    let on_the_way = desk.pictures()[0];
+
+    desk.shell.time_is(OPENED * 2);
+
+    let there = desk.pictures()[0];
+
+    assert!(before.size.width < on_the_way.size.width);
+    assert!(on_the_way.size.width < there.size.width);
 }

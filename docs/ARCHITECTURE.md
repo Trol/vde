@@ -227,7 +227,9 @@ to do with it.
 **All windows are seen at once from above**: beside one another, made smaller, live, with the desktops in a row over them. The
 compositor draws that itself from the pictures it has, so that no program draws anything for it and none knows of it; where windows
 lie does not change. How they are spread is worked out anew for every picture, which keeps up with windows that come and go
-meanwhile. A click or the keys take one, and one dragged onto a desktop goes there. Four fingers up open it and once more the
+meanwhile, and those that stay glide to where they lie next. Each has its icon and title below it, which the compositor writes as it
+writes title bars, and those put away are among them, paler. A click or the keys take one, the cross on its corner or the middle
+button asks it to close, and one dragged onto a desktop goes there. Four fingers up open it and once more the
 menu, four fingers down leave.
 
 **What plays is told by the players themselves** (`org.mpris.MediaPlayer2`), above the loudness in the panel. The keys of a keyboard for

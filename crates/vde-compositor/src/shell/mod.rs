@@ -175,7 +175,7 @@ pub use self::{
     filling::Stale,
     frames::{Bars, Frame, Piece, REACH_OF_A_SHADOW, Round},
     heads::{Head, HeadMode, HeadShown},
-    overview::{Fill, Laid, Plate},
+    overview::{CORNER_FROM_ABOVE, CORNER_OF_A_DESK, Fill, Laid, Plate, RING, SIDE_OF_AN_ICON},
     pacing::{Beat, Haste},
     presented::Due,
     sandbox::Guest,

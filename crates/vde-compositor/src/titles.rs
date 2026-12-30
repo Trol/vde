@@ -1,5 +1,8 @@
+mod from_above;
+
 use std::{cell::RefCell, collections::HashMap, time::Instant};
 
+use from_above::Below;
 use vde_core::{Picture, Rect, Scale};
 use vde_render::{Letters, Round as Cut, Scene, Sketched, Writing};
 use vde_theme::Wear;
@@ -21,6 +24,7 @@ struct Titled {
 
 pub struct Titles {
     head: Letterhead,
+    seen_from_above: RefCell<HashMap<(SurfaceId, Scale), Below>>,
     measures: RefCell<HashMap<Scale, Measure>>,
     drawn: RefCell<HashMap<(SurfaceId, Scale), Titled>>,
 }
@@ -31,6 +35,7 @@ impl Titles {
 
         Self {
             head,
+            seen_from_above: RefCell::default(),
             measures: RefCell::default(),
             drawn: RefCell::default(),
         }
@@ -44,6 +49,9 @@ impl Titles {
 
     pub fn forget(&self, frame: SurfaceId) {
         self.drawn
+            .borrow_mut()
+            .retain(|(known, _), _| *known != frame);
+        self.seen_from_above
             .borrow_mut()
             .retain(|(known, _), _| *known != frame);
     }

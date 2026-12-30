@@ -5,7 +5,7 @@ struct Grid {
     cell: Size,
 }
 
-pub fn spread(windows: &[Rect], within: Rect, gap: i32) -> Vec<Rect> {
+pub fn spread(windows: &[Rect], within: Rect, gap: Size) -> Vec<Rect> {
     let Some(grid) = best_for(windows, within, gap) else {
         return Vec::new();
     };
@@ -17,7 +17,7 @@ pub fn spread(windows: &[Rect], within: Rect, gap: i32) -> Vec<Rect> {
     };
     let rows = windows.len().div_ceil(grid.beside) as i32;
 
-    let whole = rows * grid.cell.height + (rows - 1) * gap;
+    let whole = rows * grid.cell.height + (rows - 1) * gap.height;
     let mut put = vec![Rect::default(); windows.len()];
 
     order.sort_by_key(|place| middle(place).1);
@@ -30,9 +30,10 @@ pub fn spread(windows: &[Rect], within: Rect, gap: i32) -> Vec<Rect> {
             .map(|place| fitted(windows[*place].size, grid.cell))
             .collect();
         let wide: i32 =
-            sizes.iter().map(|size| size.width).sum::<i32>() + gap * (sizes.len() as i32 - 1);
-        let top =
-            within.origin.y + (within.size.height - whole) / 2 + at * (grid.cell.height + gap);
+            sizes.iter().map(|size| size.width).sum::<i32>() + gap.width * (sizes.len() as i32 - 1);
+        let top = within.origin.y
+            + (within.size.height - whole) / 2
+            + at * (grid.cell.height + gap.height);
         let mut left = within.origin.x + (within.size.width - wide) / 2;
 
         for (place, size) in row.iter().zip(sizes) {
@@ -43,14 +44,14 @@ pub fn spread(windows: &[Rect], within: Rect, gap: i32) -> Vec<Rect> {
                 },
                 size,
             };
-            left += size.width + gap;
+            left += size.width + gap.width;
         }
     }
 
     put
 }
 
-fn best_for(windows: &[Rect], within: Rect, gap: i32) -> Option<Grid> {
+fn best_for(windows: &[Rect], within: Rect, gap: Size) -> Option<Grid> {
     let count = windows.len();
     let seen = |grid: &Grid| {
         windows
@@ -67,7 +68,7 @@ fn best_for(windows: &[Rect], within: Rect, gap: i32) -> Option<Grid> {
         .rev()
         .map(|rows| {
             let beside = count.div_ceil(rows);
-            let length = |whole: i32, parts: usize| {
+            let length = |whole: i32, parts: usize, gap: i32| {
                 let parts = parts as i32;
 
                 ((whole - gap * (parts - 1)) / parts).max(1)
@@ -76,8 +77,8 @@ fn best_for(windows: &[Rect], within: Rect, gap: i32) -> Option<Grid> {
             Grid {
                 beside,
                 cell: Size {
-                    width: length(within.size.width, beside),
-                    height: length(within.size.height, count.div_ceil(beside)),
+                    width: length(within.size.width, beside, gap.width),
+                    height: length(within.size.height, count.div_ceil(beside), gap.height),
                 },
             }
         })
@@ -99,12 +100,15 @@ fn fitted(size: Size, cell: Size) -> Size {
 
 #[cfg(test)]
 mod tests {
-    use vde_core::Rect;
+    use vde_core::{Rect, Size};
 
     use super::spread;
 
     const SCREEN: Rect = Rect::new(100, 50, 1600, 900);
-    const GAP: i32 = 20;
+    const GAP: Size = Size {
+        width: 20,
+        height: 60,
+    };
 
     #[test]
     fn windows_never_lie_over_each_other_or_leave_the_screen() {

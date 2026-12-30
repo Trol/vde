@@ -1,0 +1,214 @@
+use vde_core::{Picture, Rect, Scale};
+use vde_render::{Letters, Round, Scene, Sketched};
+use vde_widgets::{Icon, Ink, Shape, Sketch};
+
+use super::{Titles, at_rest, rect_of};
+use crate::shell::{
+    CORNER_FROM_ABOVE, CORNER_OF_A_DESK, Fill, Plate, RING, SIDE_OF_AN_ICON, Shell, SurfaceId,
+};
+
+pub struct Below {
+    title: String,
+    icon: Option<Picture>,
+    size: (i32, i32),
+    shapes: Vec<Shape>,
+}
+
+impl Titles {
+    pub fn draw_a_plate(
+        &self,
+        plate: &Plate,
+        (shell, letters): (&Shell, &Letters),
+        (area, scale): (Rect, Scale),
+        scene: &mut Scene,
+    ) {
+        let shapes = match plate.fill {
+            Fill::Title(frame) => self.title_below(frame, shell, letters, (area, scale)),
+            fill => self.shapes_from_above(fill, letters, (area, scale)),
+        };
+
+        scene.round(Some(Round {
+            window: rect_of(area),
+            corner: 0.0,
+            opacity: plate.opacity,
+        }));
+        scene.sketched(Sketched {
+            shapes,
+            from: (area.origin.x as f32, area.origin.y as f32),
+            scale: scale.factor() as f32,
+            stretched: (1.0, 1.0),
+        });
+        scene.round(None);
+    }
+
+    fn shapes_from_above(
+        &self,
+        fill: Fill,
+        letters: &Letters,
+        (area, scale): (Rect, Scale),
+    ) -> Vec<Shape> {
+        let mut measures = self.measures.borrow_mut();
+
+        let measure = measures
+            .entry(scale)
+            .or_insert_with(|| letters.measure(scale.factor() as f32));
+        let whole = rect_of(Rect {
+            size: area.size,
+            ..Rect::default()
+        });
+
+        let wear = self.head.wear;
+        let mut on = Sketch::new(&self.head.wear, measure);
+
+        match fill {
+            Fill::Desk => on.fill(whole, wear.raised, on.of(CORNER_OF_A_DESK as f32)),
+
+            Fill::AroundADesk { is_shown: true } => {
+                on.border(
+                    whole,
+                    wear.accent,
+                    on.of(CORNER_OF_A_DESK as f32),
+                    on.of(2.0),
+                );
+            }
+
+            Fill::AroundADesk { is_shown: false } => {
+                on.border(whole, wear.line, on.of(CORNER_OF_A_DESK as f32), on.thin());
+            }
+
+            Fill::AroundTheChosen => on.border(
+                whole,
+                wear.accent,
+                on.of((CORNER_FROM_ABOVE + RING) as f32),
+                on.of(RING as f32),
+            ),
+
+            Fill::Close { is_pointed } => {
+                const CROSS: f32 = 14.0;
+
+                let (ground, ink) = if is_pointed {
+                    (wear.danger, wear.bar)
+                } else {
+                    (wear.raised, wear.text)
+                };
+                let radius = whole.height / 2.0;
+
+                on.fill(whole, ground, radius);
+
+                if !is_pointed {
+                    on.border(whole, wear.line, radius, on.thin());
+                }
+
+                on.icon_within(whole, CROSS, Icon::Close, ink, ground);
+            }
+
+            Fill::Title(_) => {}
+        }
+
+        on.shapes
+    }
+
+    fn title_below(
+        &self,
+        frame: SurfaceId,
+        shell: &Shell,
+        letters: &Letters,
+        (area, scale): (Rect, Scale),
+    ) -> Vec<Shape> {
+        let Some(framed) = shell.frame_of(frame) else {
+            return Vec::new();
+        };
+        let mut seen = self.seen_from_above.borrow_mut();
+
+        let icon = shell.icon_of(
+            &framed.app_id,
+            scale.to_physical(SIDE_OF_AN_ICON).unsigned_abs(),
+        );
+        let title = if framed.title.is_empty() {
+            framed.app_id
+        } else {
+            framed.title
+        };
+        let size = (area.size.width, area.size.height);
+
+        let is_as_it_was = seen
+            .get(&(frame, scale))
+            .is_some_and(|below| (&below.title, &below.icon, below.size) == (&title, &icon, size));
+
+        if !is_as_it_was {
+            let shapes = self.title_with(&title, icon.as_ref(), letters, (area, scale));
+
+            seen.insert(
+                (frame, scale),
+                Below {
+                    title,
+                    icon,
+                    size,
+                    shapes,
+                },
+            );
+        }
+
+        seen.get(&(frame, scale))
+            .map(|below| below.shapes.clone())
+            .unwrap_or_default()
+    }
+
+    fn title_with(
+        &self,
+        title: &str,
+        icon: Option<&Picture>,
+        letters: &Letters,
+        (area, scale): (Rect, Scale),
+    ) -> Vec<Shape> {
+        const ASIDE: f32 = 10.0;
+        const BESIDE_THE_ICON: f32 = 8.0;
+
+        let mut measures = self.measures.borrow_mut();
+
+        let measure = measures
+            .entry(scale)
+            .or_insert_with(|| letters.measure(scale.factor() as f32));
+        let wear = self.head.wear;
+
+        let whole = rect_of(Rect {
+            size: area.size,
+            ..Rect::default()
+        });
+        let mut on = Sketch::new(&self.head.wear, measure);
+
+        let side = on.of(SIDE_OF_AN_ICON as f32);
+        let before = if icon.is_some() {
+            side + on.of(BESIDE_THE_ICON)
+        } else {
+            0.0
+        };
+        let around = 2.0 * on.of(ASIDE);
+        let most = (whole.width - around - before).max(0.0);
+        let wide = before + measure.width_of(title).min(most);
+
+        let pill = whole.centered((wide + around).ceil(), whole.height);
+        let start = pill.x + on.of(ASIDE);
+
+        on.fill(pill, wear.bar, on.of(CORNER_OF_A_DESK as f32));
+        on.border(pill, wear.line, on.of(CORNER_OF_A_DESK as f32), on.thin());
+
+        if let Some(icon) = icon {
+            let within = vde_widgets::Rect::new(start, 0.0, side, whole.height);
+
+            on.picture(within.centered(side, side), icon);
+        }
+
+        on.left(
+            vde_widgets::Rect::new(
+                start + before,
+                0.0,
+                (wide - before).ceil() + 1.0,
+                whole.height,
+            ),
+            title,
+            Ink::of(wear.text, wear.bar),
+        );
+        at_rest(&on.shapes, whole, scale.factor() as f32)
+    }
+}

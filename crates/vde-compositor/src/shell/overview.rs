@@ -1,10 +1,18 @@
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use vde_core::{Edge, Point, Rect, Size};
-use vde_wm::{Window, WindowId, spread};
+use vde_wm::{Placement, Window, WindowId, spread};
 
-use super::{Placed, Shell, parts::Layer, screens::Screen, seat::LEFT};
+use super::{
+    Piece, Placed, Round, Shell, parts::Layer, screens::Screen, seat::LEFT, surface::SurfaceId,
+};
 
+pub const CORNER_OF_A_DESK: i32 = 8;
+pub const CORNER_FROM_ABOVE: i32 = 10;
+pub const RING: i32 = 3;
+pub const SIDE_OF_AN_ICON: i32 = 20;
+
+const BELOW_A_WINDOW: i32 = 36;
 const MIDDLE: u16 = 0x112;
 const ESCAPE: u16 = 1;
 const ENTER: u16 = 28;
@@ -15,13 +23,14 @@ const ARROWS: [(u16, Edge); 4] = [
     (103, Edge::Top),
     (108, Edge::Bottom),
 ];
-const LASTS: Duration = Duration::from_millis(180);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fill {
     Desk,
-    ShownDesk,
-    Chosen,
+    AroundADesk { is_shown: bool },
+    AroundTheChosen,
+    Title(SurfaceId),
+    Close { is_pointed: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,10 +49,20 @@ pub enum Laid {
 #[derive(Debug)]
 pub struct Overview {
     turned: Duration,
+    lasts: Duration,
     is_closing: bool,
     was_moving: bool,
     chosen: Option<WindowId>,
+    is_close_pointed: bool,
     pressed: Option<Pressed>,
+    went: HashMap<WindowId, Rect>,
+    glides: HashMap<WindowId, Glide>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Glide {
+    from: Rect,
+    began: Duration,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +77,8 @@ struct Spot {
     window: WindowId,
     lies: Rect,
     goes: Rect,
+    is_put_away: bool,
+    is_carried: bool,
 }
 
 impl Laid {
@@ -67,31 +88,82 @@ impl Laid {
 }
 
 impl Overview {
-    fn opened_at(now: Duration) -> Self {
+    fn opened_at(now: Duration, lasts: Duration) -> Self {
         Self {
             turned: now,
+            lasts,
             is_closing: false,
             was_moving: true,
             chosen: None,
+            is_close_pointed: false,
             pressed: None,
+            went: HashMap::new(),
+            glides: HashMap::new(),
         }
     }
 
-    const fn is_moving(&self, now: Duration) -> bool {
-        now.saturating_sub(self.turned).as_nanos() < LASTS.as_nanos()
+    fn is_turning(&self, now: Duration) -> bool {
+        now.saturating_sub(self.turned) < self.lasts
+    }
+
+    fn is_moving(&self, now: Duration) -> bool {
+        self.is_turning(now) || !self.glides.is_empty()
+    }
+
+    fn eased(&self, since: Duration, now: Duration) -> f64 {
+        if self.lasts.is_zero() {
+            return 1.0;
+        }
+
+        let gone = now.saturating_sub(since).as_secs_f64() / self.lasts.as_secs_f64();
+
+        1.0 - (1.0 - gone.min(1.0)).powi(3)
     }
 
     fn share(&self, now: Duration) -> f64 {
-        let gone = now.saturating_sub(self.turned).as_secs_f64() / LASTS.as_secs_f64();
-        let eased = 1.0 - (1.0 - gone.min(1.0)).powi(3);
+        let eased = self.eased(self.turned, now);
 
         if self.is_closing { 1.0 - eased } else { eased }
     }
 
-    fn turns_back(&mut self, now: Duration) {
-        let gone = now.saturating_sub(self.turned).min(LASTS);
+    fn seen_at(&self, window: WindowId, goes: Rect, now: Duration) -> Rect {
+        self.glides.get(&window).map_or(goes, |glide| {
+            between(glide.from, goes, self.eased(glide.began, now))
+        })
+    }
 
-        self.turned = now.saturating_sub(LASTS - gone);
+    fn glides_to(&mut self, spots: &[Spot], now: Duration) {
+        let mut went = HashMap::new();
+
+        for spot in spots {
+            let before = self
+                .went
+                .get(&spot.window)
+                .filter(|before| **before != spot.goes);
+
+            if spot.is_carried {
+                self.glides.remove(&spot.window);
+            } else if let Some(before) = before {
+                let from = self.seen_at(spot.window, *before, now);
+
+                self.glides.insert(spot.window, Glide { from, began: now });
+            }
+
+            went.insert(spot.window, spot.goes);
+        }
+
+        let lasts = self.lasts;
+
+        self.went = went;
+        self.glides.retain(|window, glide| {
+            self.went.contains_key(window) && now.saturating_sub(glide.began) < lasts
+        });
+    }
+
+    fn turns_back(&mut self, now: Duration) {
+        let gone = now.saturating_sub(self.turned).min(self.lasts);
+
+        self.turned = now.saturating_sub(self.lasts - gone);
         self.is_closing = !self.is_closing;
         self.was_moving = true;
         self.pressed = None;
@@ -108,6 +180,8 @@ impl Shell {
     }
 
     pub(super) fn open_the_overview(&mut self) {
+        const LASTS: u32 = 220;
+
         self.stop_switching(false);
         self.close_the_overlay();
         self.dismiss_menus();
@@ -116,10 +190,15 @@ impl Shell {
         match &mut self.overview {
             Some(overview) if overview.is_closing => overview.turns_back(self.now),
             Some(_) => return,
-            None => self.overview = Some(Overview::opened_at(self.now)),
+            None => {
+                let lasts = self.moving.lasts(LASTS);
+
+                self.overview = Some(Overview::opened_at(self.now, lasts));
+            }
         }
 
         self.is_stale = true;
+        self.ask_for_icons();
         self.focus();
         self.look_below_the_pointer(0);
         self.point_from_above();
@@ -147,22 +226,30 @@ impl Shell {
     }
 
     pub(super) fn move_the_overview(&mut self) {
+        let spots: Vec<Spot> = if self.overview.is_some() {
+            self.all_spots().collect()
+        } else {
+            return;
+        };
         let Some(overview) = &mut self.overview else {
             return;
         };
+
+        overview.glides_to(&spots, self.now);
+
         let is_moving = overview.is_moving(self.now);
 
         self.is_stale |= is_moving || overview.was_moving;
         overview.was_moving = is_moving;
 
-        if overview.is_closing && !is_moving {
+        if overview.is_closing && !overview.is_turning(self.now) {
             self.overview = None;
         }
     }
 
     fn windows_on(&self, screen: &Screen) -> Vec<(&Window, Rect)> {
         self.desktop
-            .lowest_first()
+            .all_here()
             .filter(|window| self.toplevels.contains_key(&window.id))
             .map(|window| (window, self.area_of_window(window)))
             .filter(|(window, _)| self.is_on(window, screen))
@@ -176,18 +263,21 @@ impl Shell {
 
     fn room_for_windows(&self, screen: &Screen) -> Rect {
         const AROUND: i32 = 48;
+        const FROM_THE_DESKS: i32 = 20;
 
         let free = self.free_on(screen);
         let top = self
             .desks_from_above(screen)
             .first()
-            .map_or(free.origin.y, |(_, area)| area.bottom());
+            .map_or(free.origin.y, |(_, area)| area.bottom() - FROM_THE_DESKS);
 
         Rect::new(
             free.origin.x,
             top,
             free.size.width,
-            free.bottom().saturating_sub(top),
+            free.bottom()
+                .saturating_sub(top)
+                .saturating_sub(BELOW_A_WINDOW - AROUND / 2),
         )
         .inset(AROUND)
     }
@@ -228,7 +318,10 @@ impl Shell {
     }
 
     fn spots_on(&self, screen: &Screen) -> Vec<Spot> {
-        const BETWEEN: i32 = 28;
+        const BETWEEN: Size = Size {
+            width: 28,
+            height: 20 + BELOW_A_WINDOW,
+        };
 
         let windows = self.windows_on(screen);
         let areas: Vec<Rect> = windows.iter().map(|(_, area)| *area).collect();
@@ -237,25 +330,44 @@ impl Shell {
         windows
             .into_iter()
             .zip(put)
-            .map(|((window, lies), goes)| Spot {
-                window: window.id,
-                lies,
-                goes: self.carried_from(window.id, goes),
+            .map(|((window, lies), goes)| {
+                let is_carried = self.is_carried_from_above(window.id);
+
+                Spot {
+                    window: window.id,
+                    lies,
+                    goes: if is_carried {
+                        self.below_the_pointer(goes)
+                    } else {
+                        goes
+                    },
+                    is_put_away: !self.desktop.is_seen(window),
+                    is_carried,
+                }
             })
             .collect()
     }
 
-    fn carried_from(&self, window: WindowId, goes: Rect) -> Rect {
-        const MADE_SMALLER: i32 = 2;
+    fn all_spots(&self) -> impl DoubleEndedIterator<Item = Spot> {
+        self.screens
+            .iter()
+            .flat_map(|screen| self.spots_on(screen))
+            .collect::<Vec<Spot>>()
+            .into_iter()
+    }
 
-        let carried = self
-            .overview
+    fn is_carried_from_above(&self, window: WindowId) -> bool {
+        self.overview
             .as_ref()
             .and_then(|overview| overview.pressed)
-            .filter(|pressed| pressed.is_carried && pressed.window == window);
+            .is_some_and(|pressed| pressed.is_carried && pressed.window == window)
+    }
 
-        match (carried, self.pointer()) {
-            (Some(_), Some(pointer)) => {
+    fn below_the_pointer(&self, goes: Rect) -> Rect {
+        const MADE_SMALLER: i32 = 2;
+
+        match self.pointer() {
+            Some(pointer) => {
                 let size = Size {
                     width: goes.size.width / MADE_SMALLER,
                     height: goes.size.height / MADE_SMALLER,
@@ -270,7 +382,7 @@ impl Shell {
                 }
             }
 
-            _ => goes,
+            None => goes,
         }
     }
 
@@ -295,10 +407,11 @@ impl Shell {
             self.lay_the_desks(screen, share, &mut laid);
         }
 
-        for screen in &self.screens {
-            for spot in self.spots_on(screen) {
-                self.lay_a_window(spot, overview.chosen == Some(spot.window), share, &mut laid);
-            }
+        let (carried, still): (Vec<Spot>, Vec<Spot>) =
+            self.all_spots().partition(|spot| spot.is_carried);
+
+        for spot in still.into_iter().chain(carried) {
+            self.lay_a_window(overview, spot, share, &mut laid);
         }
 
         self.lay_parts(&[Layer::Edge, Layer::Corner, Layer::Above], 1.0, &mut laid);
@@ -322,23 +435,28 @@ impl Shell {
 
     fn lay_the_desks(&self, screen: &Screen, share: f64, laid: &mut Vec<Laid>) {
         for (desk, area) in self.desks_from_above(screen) {
-            const RING: i32 = 3;
+            let plate = |fill| {
+                Laid::Plate(Plate {
+                    area,
+                    fill,
+                    opacity: share as f32,
+                })
+            };
 
-            laid.push(Laid::Plate(Plate {
-                area: area.inset(-RING),
-                fill: if desk == self.desktop.shown() {
-                    Fill::ShownDesk
-                } else {
-                    Fill::Desk
-                },
-                opacity: share as f32,
-            }));
+            laid.push(plate(Fill::Desk));
 
             let within = |placed: Placed| {
+                let placed = placed.carried(screen.area, area);
+
+                if !is_drawn_on_a_desk(&placed, area) {
+                    return None;
+                }
+
                 clipped(
                     Placed {
                         opacity: placed.opacity * share as f32,
-                        ..placed.carried(screen.area, area)
+                        round: Some(rounded_on_a_desk(&placed, area)),
+                        ..placed
                     },
                     area,
                 )
@@ -360,30 +478,72 @@ impl Shell {
                         .map(Laid::of),
                 );
             }
+
+            laid.push(plate(Fill::AroundADesk {
+                is_shown: desk == self.desktop.shown(),
+            }));
         }
     }
 
-    fn lay_a_window(&self, spot: Spot, is_chosen: bool, share: f64, laid: &mut Vec<Laid>) {
-        const RING: i32 = 4;
+    fn lay_a_window(&self, overview: &Overview, spot: Spot, share: f64, laid: &mut Vec<Laid>) {
+        const OF_THOSE_PUT_AWAY: f64 = 0.5;
 
-        let Some(window) = self.desktop.window(spot.window) else {
+        let (Some(window), Some(toplevel)) = (
+            self.desktop.window(spot.window),
+            self.toplevels.get(&spot.window),
+        ) else {
             return;
         };
-        let now = between(spot.lies, spot.goes, share);
+        let goes = overview.seen_at(spot.window, spot.goes, self.now);
+        let (area, opacity) = if spot.is_put_away {
+            (goes, share * OF_THOSE_PUT_AWAY)
+        } else {
+            (between(spot.lies, goes, share), 1.0)
+        };
+
+        let is_chosen = overview.chosen == Some(spot.window) && !spot.is_carried;
+        let plate = |area, fill| {
+            Laid::Plate(Plate {
+                area,
+                fill,
+                opacity: share as f32,
+            })
+        };
+
+        laid.extend(self.pictures_of(window).into_iter().map(|placed| {
+            let placed = placed.carried(spot.lies, area);
+
+            Laid::of(Placed {
+                opacity: placed.opacity * opacity as f32,
+                round: rounded_from_above(&placed, window.placement, area, share),
+                ..placed
+            })
+        }));
 
         if is_chosen {
-            laid.push(Laid::Plate(Plate {
-                area: now.inset(-RING),
-                fill: Fill::Chosen,
-                opacity: share as f32,
-            }));
+            laid.push(plate(area.inset(-RING), Fill::AroundTheChosen));
         }
 
-        laid.extend(
-            self.pictures_of(window)
-                .into_iter()
-                .map(|placed| Laid::of(placed.carried(spot.lies, now))),
-        );
+        if !spot.is_carried {
+            let below = title_below(Rect {
+                origin: Point {
+                    x: area.origin.x + (area.size.width - spot.goes.size.width) / 2,
+                    y: area.bottom() - spot.goes.size.height,
+                },
+                size: spot.goes.size,
+            });
+
+            laid.push(plate(below, Fill::Title(toplevel.frame)));
+        }
+
+        if is_chosen && !overview.is_closing {
+            laid.push(plate(
+                close_of(area),
+                Fill::Close {
+                    is_pointed: overview.is_close_pointed,
+                },
+            ));
+        }
     }
 
     pub(super) fn pictures_of(&self, window: &Window) -> Vec<Placed> {
@@ -395,10 +555,16 @@ impl Shell {
     }
 
     fn window_from_above(&self, at: Point) -> Option<WindowId> {
-        self.screens
-            .iter()
-            .flat_map(|screen| self.spots_on(screen))
-            .rfind(|spot| spot.goes.holds(at))
+        self.all_spots()
+            .rfind(|spot| spot.goes.holds(at) || title_below(spot.goes).holds(at))
+            .map(|spot| spot.window)
+    }
+
+    fn close_from_above(&self, at: Point) -> Option<WindowId> {
+        let chosen = self.overview.as_ref()?.chosen?;
+
+        self.all_spots()
+            .find(|spot| spot.window == chosen && close_of(spot.goes).holds(at))
             .map(|spot| spot.window)
     }
 
@@ -416,9 +582,10 @@ impl Shell {
         let Some(at) = self.pointer().map(|pointer| pointer.at) else {
             return;
         };
-        let below = self
-            .window_from_above(at)
-            .filter(|_| self.seat.pointed_at.is_none());
+        let is_free = self.seat.pointed_at.is_none();
+
+        let closes = self.close_from_above(at).filter(|_| is_free);
+        let below = closes.or_else(|| self.window_from_above(at).filter(|_| is_free));
         let Some(overview) = &mut self.overview else {
             return;
         };
@@ -437,18 +604,30 @@ impl Shell {
             overview.chosen = below;
             self.is_stale = true;
         }
+
+        if overview.is_close_pointed != closes.is_some() {
+            overview.is_close_pointed = closes.is_some();
+            self.is_stale = true;
+        }
     }
 
     pub(super) fn click_from_above(&mut self, code: u16, is_pressed: bool) {
         let Some(at) = self.pointer().map(|pointer| pointer.at) else {
             return;
         };
+        let closes = self.close_from_above(at);
         let (window, desk) = (self.window_from_above(at), self.desk_from_above(at));
         let Some(overview) = &mut self.overview else {
             return;
         };
 
         match (code, is_pressed, overview.pressed.take()) {
+            (LEFT, true, _) if closes.is_some() => {
+                if let Some(window) = closes {
+                    self.ask_to_close(window);
+                }
+            }
+
             (LEFT, true, _) => {
                 overview.pressed = window.map(|window| Pressed {
                     window,
@@ -510,11 +689,7 @@ impl Shell {
     }
 
     fn choose_beside(&mut self, chosen: Option<WindowId>, toward: Edge) {
-        let spots: Vec<Spot> = self
-            .screens
-            .iter()
-            .flat_map(|screen| self.spots_on(screen))
-            .collect();
+        let spots: Vec<Spot> = self.all_spots().collect();
         let from = spots.iter().find(|spot| Some(spot.window) == chosen);
         let next = match from {
             None => spots.last(),
@@ -528,8 +703,82 @@ impl Shell {
 
         if let (Some(next), Some(overview)) = (next, &mut self.overview) {
             overview.chosen = Some(next.window);
+            overview.is_close_pointed = false;
             self.is_stale = true;
         }
+    }
+}
+
+const fn title_below(window: Rect) -> Rect {
+    const FROM_THE_WINDOW: i32 = 8;
+    const ASIDE: i32 = 12;
+
+    Rect::new(
+        window.origin.x - ASIDE,
+        window.bottom() + FROM_THE_WINDOW,
+        window.size.width + 2 * ASIDE,
+        BELOW_A_WINDOW - FROM_THE_WINDOW,
+    )
+}
+
+const fn close_of(window: Rect) -> Rect {
+    const SIDE: i32 = 28;
+    const INWARD: i32 = 4;
+
+    Rect::new(
+        window.right() - SIDE / 2 - INWARD,
+        window.origin.y - SIDE / 2 + INWARD,
+        SIDE,
+        SIDE,
+    )
+}
+
+fn rounded_from_above(
+    placed: &Placed,
+    placement: Placement,
+    window: Rect,
+    share: f64,
+) -> Option<Round> {
+    let is_cut_already = placed.round.is_some_and(|round| round.corner > 0.0);
+
+    if !is_cut_already && placement == Placement::Floating {
+        return placed.round;
+    }
+
+    let before = placed.round.map_or(0.0, |round| round.corner);
+
+    Some(Round {
+        area: placed.round.map_or(window, |round| round.area),
+        corner: before + (CORNER_FROM_ABOVE as f32 - before) * share as f32,
+    })
+}
+
+fn is_drawn_on_a_desk(placed: &Placed, desk: Rect) -> bool {
+    match (placed.piece, placed.round) {
+        (Piece::Picture | Piece::Bar, _) => true,
+        (Piece::Shadow, _) | (Piece::Line, None) => false,
+
+        (Piece::Line, Some(Round { area, .. })) => {
+            area.origin.x >= desk.origin.x
+                && area.origin.y >= desk.origin.y
+                && area.right() <= desk.right()
+                && area.bottom() <= desk.bottom()
+        }
+    }
+}
+
+fn rounded_on_a_desk(placed: &Placed, desk: Rect) -> Round {
+    let corner = CORNER_OF_A_DESK as f32;
+
+    match (placed.piece, placed.round) {
+        (Piece::Picture, _) | (_, None) => Round { area: desk, corner },
+
+        (_, Some(round)) if round.area.origin == desk.origin => Round {
+            corner: round.corner.max(corner),
+            ..round
+        },
+
+        (_, Some(round)) => round,
     }
 }
 

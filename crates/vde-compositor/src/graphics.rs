@@ -526,7 +526,12 @@ impl Graphics {
                         size: plate.area.size,
                     };
 
-                    scene.quad(monitor.plate(moved(scale.area(within)), &plate));
+                    self.titles.draw_a_plate(
+                        &plate,
+                        (shell, self.renderer.letters()),
+                        (moved(scale.area(within)), scale),
+                        &mut scene,
+                    );
                     continue;
                 }
             };

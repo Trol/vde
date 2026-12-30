@@ -273,6 +273,10 @@ impl Moving {
         self.wished = Some(wished);
     }
 
+    pub fn lasts(&self, millis: u32) -> Duration {
+        self.wished.unwrap_or_default().lasts(millis)
+    }
+
     pub fn still_shows(&self, surface: SurfaceId) -> bool {
         self.cast.holds(surface)
             || self
