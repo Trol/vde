@@ -339,7 +339,14 @@ impl<A: App> Face<A> {
                 self.say(means, now);
             }
 
-            Picked::Left => self.over = None,
+            Picked::Left => {
+                self.over = None;
+
+                if self.is_see_through() {
+                    self.wish(Wish::Close);
+                }
+            }
+
             Picked::Moved | Picked::Nothing => {}
         }
     }

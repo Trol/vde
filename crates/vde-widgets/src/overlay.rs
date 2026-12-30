@@ -25,6 +25,7 @@ pub struct Room {
     pub body: Rect,
     pub chrome: Rect,
     from: Option<Rect>,
+    above: f32,
 }
 
 impl Room {
@@ -34,7 +35,13 @@ impl Room {
             body,
             chrome: chrome.map_or(Rect::default(), |chrome| chrome.whole),
             from: None,
+            above: 0.0,
         }
+    }
+
+    #[must_use]
+    pub const fn lowered(self, above: f32) -> Self {
+        Self { above, ..self }
     }
 
     pub fn hung_from(self, chrome: Option<&Chrome>, tab: Option<TabId>) -> Self {
@@ -56,6 +63,7 @@ impl Room {
             ((self.window.width - width) / 2.0).round(),
             measure
                 .of(PALETTE_TOP)
+                .max(self.above)
                 .min((self.window.height - height).max(0.0)),
             width,
             height,

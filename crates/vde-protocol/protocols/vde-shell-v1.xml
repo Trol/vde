@@ -38,6 +38,15 @@
       <arg name="surface" type="object" interface="wl_surface"/>
       <arg name="output" type="object" interface="wl_output"/>
     </request>
+    <request name="get_launcher">
+      <description summary="becomes the part that is asked when a program is to be chosen">
+        One that asks for it later takes the place of the one before.
+      </description>
+      <arg name="id" type="new_id" interface="vde_launcher_v1"/>
+    </request>
+    <request name="open_launcher">
+      <description summary="asks for the launcher, or closes the overlay that is open"/>
+    </request>
     <request name="get_windows">
       <description summary="lists the windows that are open, and says what becomes of them"/>
       <arg name="id" type="new_id" interface="vde_windows_v1"/>
@@ -64,6 +73,15 @@
     </event>
     <event name="closed">
       <description summary="says the output is gone and the surface with it"/>
+    </event>
+  </interface>
+  <interface name="vde_launcher_v1" version="1">
+    <description summary="the part that lets a program be chosen"/>
+    <request name="destroy" type="destructor">
+      <description summary="is asked no more"/>
+    </request>
+    <event name="asked">
+      <description summary="asks for an overlay, and does not ask again before there was one"/>
     </event>
   </interface>
   <interface name="vde_windows_v1" version="1">

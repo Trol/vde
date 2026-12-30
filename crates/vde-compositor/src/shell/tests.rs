@@ -1,3 +1,4 @@
+mod launcher;
 mod parts;
 mod watcher;
 
@@ -116,6 +117,7 @@ struct Heard {
     told_sizes: Vec<(u32, u32, u32)>,
     closed: usize,
     news: usize,
+    asked: usize,
     windows: Vec<watcher::Told>,
 }
 

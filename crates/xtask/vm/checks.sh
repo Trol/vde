@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 
-parts="vde-compositor vde-wallpaper vde-panel vde-notifications"
+parts="vde-compositor vde-wallpaper vde-panel vde-launcher vde-notifications"
 
 soon() {
     for _ in $(seq 100); do
@@ -52,6 +52,12 @@ everyone_is_up() {
     done
 }
 
+everyone_is_another() {
+    for part in $parts; do
+        is_another "$part" "$(echo "$1" | sed -n "s/^$part //p")" || return 1
+    done
+}
+
 nobody_is_left() {
     ! pgrep -f "^/vde/programs/" > /dev/null
 }
@@ -98,7 +104,7 @@ check "another console is given the screen" is_shown_by '\[fbcon\]'
 chvt 1
 check "the screen is taken back" is_shown_by vde-compositor
 
-for part in vde-wallpaper vde-panel vde-notifications; do
+for part in vde-wallpaper vde-panel vde-launcher vde-notifications; do
     before=$(process "$part")
     others=$(others_than "$part")
 
@@ -109,13 +115,13 @@ done
 
 session=$(process vde-session)
 before=$(process vde-compositor)
+everyone=$(others_than nobody)
 kill -KILL "$before"
 check "the compositor comes back after it is killed" is_another vde-compositor "$before"
-check "every part is up again" everyone_is_up
+check "every part is started again" everyone_is_another "$everyone"
 check "the screen is lit by the next compositor" is_shown_by vde-compositor
 
-sleep 1
-before=$(others_than nothing)
+before=$(others_than nobody)
 open_a_window
 check "a program's window is shown" has_shown_its_window
 kill -KILL "$window"
@@ -135,7 +141,7 @@ files=$!
 check "a program of VDE's own opens" stays_open
 kill -KILL "$files"
 wait "$files" 2> /dev/null
-check "nobody notices" are_unharmed nothing "$before"
+check "nobody notices" are_unharmed nobody "$before"
 
 sleep 0.5
 echo "vm: press console"

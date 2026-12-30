@@ -8,7 +8,12 @@ use crate::{
 };
 
 const COMPOSITOR: &str = "vde-compositor";
-const SHELL: [&str; 3] = ["vde-wallpaper", "vde-panel", "vde-notifications"];
+const SHELL: [&str; 4] = [
+    "vde-wallpaper",
+    "vde-panel",
+    "vde-launcher",
+    "vde-notifications",
+];
 
 pub fn all(door: &Door) -> Result<Vec<Part>> {
     let program = env::current_exe().map_err(|source| Error::Unplaced { source })?;

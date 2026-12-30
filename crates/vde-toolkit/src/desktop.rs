@@ -1,11 +1,17 @@
 use std::{
+    cell::Cell,
     future::poll_fn,
     pin::Pin,
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender, channel},
+    },
     thread,
+    time::{Duration, Instant},
 };
 
 use futures_core::Stream;
+use parking_lot::Mutex;
 use vde_theme::Appearance;
 use vde_wayland::Waker;
 use zbus::{Connection, MatchRule, Message, MessageStream, OwnedVariant, message::Type};
@@ -18,21 +24,105 @@ const COLOUR_SCHEME: &str = "color-scheme";
 const LESS_MOTION: &str = "reduced-motion";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Wanted {
+enum Wanted {
     Looks(Option<Appearance>),
     IsStill(bool),
     AllIsSaid,
 }
 
+type Sleeper = Arc<Mutex<Option<Waker>>>;
+
 struct Listener {
     sender: Sender<Wanted>,
-    waker: Waker,
+    sleeper: Sleeper,
+}
+
+pub struct Desktop {
+    said: Receiver<Wanted>,
+    sleeper: Sleeper,
+    looks: Cell<Option<Appearance>>,
+    is_still: Cell<bool>,
+    is_all_said: Cell<bool>,
+}
+
+impl Desktop {
+    pub fn heard() -> Self {
+        let (sender, said) = channel();
+        let sleeper = Sleeper::default();
+        let listener = Listener {
+            sender,
+            sleeper: Arc::clone(&sleeper),
+        };
+
+        thread::spawn(move || {
+            if zbus::block_on(listener.listen()).is_err() {
+                listener.tell(Wanted::AllIsSaid);
+            }
+        });
+
+        Self::of(said, sleeper)
+    }
+
+    const fn of(said: Receiver<Wanted>, sleeper: Sleeper) -> Self {
+        Self {
+            said,
+            sleeper,
+            looks: Cell::new(None),
+            is_still: Cell::new(false),
+            is_all_said: Cell::new(false),
+        }
+    }
+
+    pub fn wakes(&self, waker: Waker) {
+        *self.sleeper.lock() = Some(waker);
+    }
+
+    pub const fn looks(&self) -> Option<Appearance> {
+        self.looks.get()
+    }
+
+    pub const fn is_still(&self) -> bool {
+        self.is_still.get()
+    }
+
+    pub fn hear_all(&self, at_most: Duration) {
+        let until = Instant::now() + at_most;
+
+        while !self.is_all_said.get()
+            && let Ok(wanted) = self
+                .said
+                .recv_timeout(until.saturating_duration_since(Instant::now()))
+        {
+            self.take(wanted);
+        }
+    }
+
+    pub fn has_news(&self) -> bool {
+        let mut has_news = false;
+
+        while let Ok(wanted) = self.said.try_recv() {
+            self.take(wanted);
+            has_news = true;
+        }
+
+        has_news
+    }
+
+    fn take(&self, wanted: Wanted) {
+        match wanted {
+            Wanted::Looks(looks) => self.looks.set(looks),
+            Wanted::IsStill(is_still) => self.is_still.set(is_still),
+            Wanted::AllIsSaid => self.is_all_said.set(true),
+        }
+    }
 }
 
 impl Listener {
     fn tell(&self, wanted: Wanted) {
-        if self.sender.send(wanted).is_ok() {
-            self.waker.wake();
+        if self.sender.send(wanted).is_ok()
+            && let Some(waker) = &*self.sleeper.lock()
+        {
+            waker.wake();
         }
     }
 
@@ -64,19 +154,6 @@ impl Listener {
 
         Ok(())
     }
-}
-
-pub fn heard(waker: Waker) -> Receiver<Wanted> {
-    let (sender, receiver) = channel();
-    let listener = Listener { sender, waker };
-
-    thread::spawn(move || {
-        if zbus::block_on(listener.listen()).is_err() {
-            listener.tell(Wanted::AllIsSaid);
-        }
-    });
-
-    receiver
 }
 
 async fn asked(connection: &Connection, key: &str) -> Option<u32> {
@@ -123,10 +200,40 @@ fn wanted_by(key: &str, value: u32) -> Option<Wanted> {
 
 #[cfg(test)]
 mod tests {
+    use std::{sync::mpsc::channel, time::Duration};
+
     use vde_theme::Appearance;
     use zbus::{Message, Variant};
 
-    use super::{APPEARANCE, COLOUR_SCHEME, PORTAL_AT, SETTINGS, Wanted, changed};
+    use super::{
+        APPEARANCE, COLOUR_SCHEME, Desktop, PORTAL_AT, SETTINGS, Sleeper, Wanted, changed,
+    };
+
+    #[test]
+    fn what_the_desktop_said_holds_for_the_next_window_too() {
+        let (sender, said) = channel();
+        let desktop = Desktop::of(said, Sleeper::default());
+
+        for wanted in [
+            Wanted::Looks(Some(Appearance::Light)),
+            Wanted::AllIsSaid,
+            Wanted::IsStill(true),
+        ] {
+            sender.send(wanted).unwrap();
+        }
+
+        desktop.hear_all(Duration::from_secs(5));
+
+        assert_eq!(desktop.looks(), Some(Appearance::Light));
+        assert!(!desktop.is_still());
+        assert!(desktop.has_news());
+        assert!(desktop.is_still());
+        assert!(!desktop.has_news());
+
+        desktop.hear_all(Duration::from_secs(5));
+
+        assert_eq!(desktop.looks(), Some(Appearance::Light));
+    }
 
     #[test]
     fn a_desktop_that_changes_its_colours_is_heard_and_other_changes_are_not() {

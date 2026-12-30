@@ -1340,6 +1340,7 @@ dependencies = [
 name = "vde-launcher"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vde-core",
  "vde-toolkit",
 ]
@@ -1462,6 +1463,7 @@ name = "vde-toolkit"
 version = "0.1.0"
 dependencies = [
  "futures-core",
+ "parking_lot",
  "thiserror",
  "vde-color",
  "vde-config",

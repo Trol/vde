@@ -1,0 +1,171 @@
+use std::{
+    env,
+    os::unix::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+};
+
+use crate::{
+    entry::Entry,
+    error::{Error, Result},
+};
+
+pub fn start(entry: &Entry) -> Result<()> {
+    let name = || entry.name.clone();
+    let mut words = words_of(&entry.command, &entry.name);
+
+    if words.is_empty() {
+        return Err(Error::NothingToStart { name: name() });
+    }
+
+    if entry.is_in_a_terminal {
+        let terminal = terminal().ok_or_else(|| Error::NoTerminal { name: name() })?;
+
+        words.splice(0..0, terminal);
+    }
+
+    let mut command = Command::new(&words[0]);
+
+    command
+        .args(&words[1..])
+        .stdin(Stdio::null())
+        .process_group(0);
+
+    if let Some(folder) = folder_for(entry) {
+        command.current_dir(folder);
+    }
+
+    let mut child = command.spawn().map_err(|source| Error::NotStarted {
+        name: name(),
+        source,
+    })?;
+
+    thread::spawn(move || child.wait());
+    Ok(())
+}
+
+pub fn found(program: &str) -> Option<PathBuf> {
+    if program.contains('/') {
+        return Some(PathBuf::from(program)).filter(|path| path.is_file());
+    }
+
+    env::split_paths(&env::var_os("PATH")?)
+        .map(|folder| folder.join(program))
+        .find(|path| path.is_file())
+}
+
+fn terminal() -> Option<Vec<String>> {
+    const TERMINALS: [&[&str]; 6] = [
+        &["xdg-terminal-exec"],
+        &["vibeterm", "-e"],
+        &["alacritty", "-e"],
+        &["foot"],
+        &["kitty"],
+        &["konsole", "-e"],
+    ];
+
+    TERMINALS
+        .into_iter()
+        .find(|words| found(words[0]).is_some())
+        .map(|words| words.iter().copied().map(str::to_owned).collect())
+}
+
+fn folder_for(entry: &Entry) -> Option<PathBuf> {
+    entry
+        .folder
+        .as_ref()
+        .map(PathBuf::from)
+        .or_else(env::home_dir)
+        .filter(|folder: &PathBuf| Path::is_dir(folder))
+}
+
+fn words_of(command: &str, name: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut is_quoted = false;
+    let mut letters = command.chars();
+
+    while let Some(letter) = letters.next() {
+        match letter {
+            '"' => {
+                is_quoted = !is_quoted;
+                word.get_or_insert_default();
+            }
+
+            '\\' if is_quoted => word.get_or_insert_default().extend(letters.next()),
+            ' ' | '\t' | '\n' if !is_quoted => words.extend(word.take()),
+
+            '%' if !is_quoted => match letters.next() {
+                Some('%') => word.get_or_insert_default().push('%'),
+                Some('c') => word.get_or_insert_default().push_str(name),
+                _ => {}
+            },
+
+            letter => word.get_or_insert_default().push(letter),
+        }
+    }
+
+    words.extend(word);
+    words
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{found, start, words_of};
+    use crate::{
+        entry::{Entry, Kind},
+        error::Error,
+    };
+
+    fn entry(command: &str) -> Entry {
+        Entry {
+            name: "Sample".to_owned(),
+            about: String::new(),
+            kind: Kind::Other,
+            command: command.to_owned(),
+            folder: None,
+            needs: None,
+            is_in_a_terminal: false,
+        }
+    }
+
+    #[test]
+    fn a_command_is_cut_into_words_and_told_of_no_files() {
+        for (command, words) in [
+            ("editor %F", vec!["editor"]),
+            ("editor  --name=%c  %u", vec!["editor", "--name=A B"]),
+            (
+                r#"sh -c "echo \"\$HOME\" 50%" "" "#,
+                vec!["sh", "-c", r#"echo "$HOME" 50%"#, ""],
+            ),
+            ("print 50%%", vec!["print", "50%"]),
+            ("%U", vec![]),
+            ("", vec![]),
+        ] {
+            assert_eq!(words_of(command, "A B"), words, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_program_that_is_there_starts_and_one_that_is_not_says_so() {
+        assert!(start(&entry("true %U")).is_ok());
+        assert!(matches!(
+            start(&entry("/no/such/program")),
+            Err(Error::NotStarted { .. })
+        ));
+        assert!(matches!(
+            start(&entry("%U")),
+            Err(Error::NothingToStart { .. })
+        ));
+    }
+
+    #[test]
+    fn a_program_is_found_by_its_name_or_its_path() {
+        let path = found("sh").unwrap();
+
+        assert_eq!(found(path.to_str().unwrap()), Some(path));
+        assert_eq!(found("no-such-program"), None);
+        assert_eq!(found("/no/such/program"), None);
+    }
+}

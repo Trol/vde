@@ -15,9 +15,9 @@ pub const PART: Guest = Guest { is_a_part: true };
 
 type Asks = fn(&VdeShellV1, &WlSurface, &WlOutput, &QueueHandle<Heard>) -> VdeShellSurfaceV1;
 
-struct Part {
+pub struct Part {
     surface: WlSurface,
-    raw: VdeShellSurfaceV1,
+    pub raw: VdeShellSurfaceV1,
 }
 
 impl Dispatch<VdeShellSurfaceV1, ()> for Heard {
@@ -70,7 +70,7 @@ fn wallpaper(
     shell.get_wallpaper(surface, output, handle, ())
 }
 
-fn overlay(
+pub fn overlay(
     shell: &VdeShellV1,
     surface: &WlSurface,
     output: &WlOutput,
@@ -88,7 +88,7 @@ impl Program {
         Part { surface, raw }
     }
 
-    fn shown_part(&mut self, desk: &mut Desk, asks: Asks) -> Part {
+    pub fn shown_part(&mut self, desk: &mut Desk, asks: Asks) -> Part {
         let part = self.part(asks);
 
         desk.talk(self);

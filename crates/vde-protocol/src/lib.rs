@@ -1,3 +1,5 @@
+const _: &[u8] = include_bytes!("../protocols/vde-shell-v1.xml");
+
 #[cfg(feature = "client")]
 pub mod client {
     use wayland_client::{self, protocol::*};

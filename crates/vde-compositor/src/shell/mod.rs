@@ -2,6 +2,7 @@ mod buffer;
 mod clipboard;
 mod compositor;
 mod drawn;
+mod launcher;
 mod parts;
 mod popup;
 mod scaling;
@@ -50,6 +51,7 @@ use self::{
     buffer::Fence,
     clipboard::Clipboard,
     drawn::Assembled,
+    launcher::Launcher,
     parts::{Layer, ShellPart},
     popup::Popup,
     screens::Screen,
@@ -84,6 +86,7 @@ pub struct Shell {
     popups: Vec<Popup>,
     parts: Vec<ShellPart>,
     watchers: Vec<Watcher>,
+    launcher: Option<Launcher>,
     seat: Seat,
     clipboard: Clipboard,
     desktop: Desktop,
@@ -127,6 +130,7 @@ impl Shell {
             popups: Vec::new(),
             parts: Vec::new(),
             watchers: Vec::new(),
+            launcher: None,
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),
             desktop: Desktop::default(),

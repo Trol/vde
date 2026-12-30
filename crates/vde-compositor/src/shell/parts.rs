@@ -154,6 +154,7 @@ impl Shell {
         }
 
         let was_shown = std::mem::replace(&mut part.is_shown, has_a_picture);
+        let has_come = !was_shown && has_a_picture && part.station == Station::Overlay;
 
         if was_shown && !has_a_picture {
             part.told.clear();
@@ -165,6 +166,10 @@ impl Shell {
         if was_shown != has_a_picture {
             self.settle_the_parts();
             self.tell_windows();
+        }
+
+        if has_come {
+            self.type_what_was_typed_ahead();
         }
     }
 
@@ -199,10 +204,32 @@ impl Shell {
             return;
         };
 
-        if self.parts.remove(at).is_shown {
+        let left = self.parts.remove(at);
+
+        if left.station == Station::Overlay {
+            self.forget_what_was_typed_ahead();
+        }
+
+        if left.is_shown {
             self.settle_the_parts();
             self.tell_windows();
         }
+    }
+
+    pub(super) fn close_the_overlay(&mut self) -> bool {
+        let Some(at) = self
+            .parts
+            .iter()
+            .rposition(|part| part.station == Station::Overlay)
+        else {
+            return false;
+        };
+
+        self.parts.remove(at).raw.closed();
+        self.forget_what_was_typed_ahead();
+        self.is_stale = true;
+        self.focus();
+        true
     }
 
     fn screen_named(&self, name: &str) -> Option<&Screen> {
@@ -411,6 +438,14 @@ impl Dispatch<VdeShellV1, ()> for Shell {
 
                 shell.take_a_part(raw, made, (&surface, &output), Station::Overlay);
             }
+
+            vde_shell_v1::Request::GetLauncher { id } => {
+                let made = data.init(id, ());
+
+                shell.let_launch(made);
+            }
+
+            vde_shell_v1::Request::OpenLauncher => shell.open_the_launcher(),
 
             vde_shell_v1::Request::GetWindows { id } => {
                 let made = data.init(id, ());

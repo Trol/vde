@@ -1,0 +1,119 @@
+use vde_protocol::client::{
+    vde_launcher_v1::{self, VdeLauncherV1},
+    vde_shell_v1::VdeShellV1,
+};
+use wayland_client::{
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::wl_registry::{self, WlRegistry},
+};
+
+use crate::{Error, Result};
+
+pub(crate) struct Reached<S> {
+    pub connection: Connection,
+    pub queue: EventQueue<S>,
+    pub shell: VdeShellV1,
+}
+
+#[derive(Clone, Debug)]
+pub struct Bell {
+    pub(crate) shell: VdeShellV1,
+    pub(crate) connection: Connection,
+}
+
+#[derive(Debug)]
+pub struct Summons {
+    queue: EventQueue<Asked>,
+    asked: Asked,
+}
+
+#[derive(Debug, Default)]
+struct Asked {
+    is_asked: bool,
+}
+
+impl<S> Reached<S>
+where
+    S: Dispatch<WlRegistry, GlobalListContents> + Dispatch<VdeShellV1, ()> + 'static,
+{
+    pub fn new() -> Result<Self> {
+        let connection =
+            Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })?;
+        let (globals, queue) =
+            registry_queue_init::<S>(&connection).map_err(|source| Error::NoRegistry { source })?;
+        let shell = globals
+            .bind(&queue.handle(), 1..=1, ())
+            .map_err(|_| Error::NotOffered {
+                interface: VdeShellV1::interface().name,
+            })?;
+
+        Ok(Self {
+            connection,
+            queue,
+            shell,
+        })
+    }
+}
+
+impl Bell {
+    pub fn ring(&self) {
+        self.shell.open_launcher();
+        let _ = self.connection.flush();
+    }
+}
+
+impl Summons {
+    pub fn awaited() -> Result<Self> {
+        let Reached { queue, shell, .. } = Reached::new()?;
+
+        shell.get_launcher(&queue.handle(), ());
+        shell.destroy();
+
+        Ok(Self {
+            queue,
+            asked: Asked::default(),
+        })
+    }
+
+    pub fn wait(&mut self) -> Result<()> {
+        while !std::mem::take(&mut self.asked.is_asked) {
+            self.queue
+                .blocking_dispatch(&mut self.asked)
+                .map_err(|source| Error::NotUnderstood {
+                    source: Box::new(source),
+                })?;
+        }
+
+        Ok(())
+    }
+}
+
+impl Dispatch<WlRegistry, GlobalListContents> for Asked {
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+delegate_noop!(Asked: VdeShellV1);
+
+impl Dispatch<VdeLauncherV1, ()> for Asked {
+    fn event(
+        asked: &mut Self,
+        _: &VdeLauncherV1,
+        event: vde_launcher_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let vde_launcher_v1::Event::Asked = event {
+            asked.is_asked = true;
+        }
+    }
+}

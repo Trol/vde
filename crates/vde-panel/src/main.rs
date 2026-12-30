@@ -6,7 +6,8 @@ use std::process::ExitCode;
 use vde_core::Edge;
 use vde_toolkit::{
     App, Desk, Element, Item, Place, Tone,
-    wayland::{OpenWindow, OpenWindows},
+    wayland::{Bell, OpenWindow, OpenWindows},
+    widgets::Icon,
 };
 
 use crate::{
@@ -23,6 +24,7 @@ struct Panel {
     told: Told,
     open: Vec<OpenWindow>,
     sources: Option<Sources>,
+    bell: Bell,
 }
 
 #[derive(Clone, Debug)]
@@ -30,6 +32,7 @@ enum Message {
     Told(Told),
     Open(Vec<OpenWindow>),
     Pressed(OpenWindow),
+    Launch,
 }
 
 impl App for Panel {
@@ -63,7 +66,14 @@ impl App for Panel {
             Element::text(&self.told.time),
         ];
 
-        Element::row(self.open.iter().map(button_of).chain(clock).collect())
+        let launcher = Element::icon(Icon::Search, Some(Message::Launch));
+
+        Element::row(
+            std::iter::once(launcher)
+                .chain(self.open.iter().map(button_of))
+                .chain(clock)
+                .collect(),
+        )
     }
 
     fn update(&mut self, message: Message, _: &mut Desk<Message>) {
@@ -72,6 +82,7 @@ impl App for Panel {
             Message::Open(open) => self.open = open,
             Message::Pressed(window) if window.is_active => window.minimize(),
             Message::Pressed(window) => window.activate(),
+            Message::Launch => self.bell.ring(),
         }
     }
 }
@@ -117,6 +128,7 @@ fn done() -> Result<()> {
     vde_toolkit::run(Panel {
         told: Told::now(),
         open: Vec::new(),
+        bell: sources.windows.bell(),
         sources: Some(sources),
     })?;
     Ok(())

@@ -15,7 +15,7 @@ use vde_widgets::{
 };
 
 use crate::{
-    app::{App, Place, TabAsked},
+    app::{App, Asking, Place, TabAsked},
     desk::{Desk, Wish},
     element::Element,
     extent::Extent,
@@ -324,6 +324,14 @@ impl<A: App> Face<A> {
         if !entries.is_empty() {
             let mut palette = Palette::of(entries);
 
+            if let Some(Asking {
+                unless_typed,
+                nothing,
+            }) = self.app.asks_for_a_command_by()
+            {
+                palette = palette.saying(unless_typed, nothing);
+            }
+
             palette.fit(&self.room, &self.measure);
             self.over = Some(Over::Palette(palette));
             self.is_stale = true;
@@ -395,6 +403,12 @@ impl<A: App> Face<A> {
         let body = self.chrome.as_ref().map_or(window, |chrome| chrome.body);
 
         self.room = Room::within(self.chrome.as_ref(), window, body);
+
+        if self.is_see_through() {
+            const ABOVE: f32 = 0.16;
+
+            self.room = self.room.lowered((height * ABOVE).round());
+        }
     }
 
     fn take_the_fields(&mut self) {
@@ -437,7 +451,10 @@ impl<A: App> Face<A> {
         let mut on = Sketch::new(&wear, &self.measure);
 
         on.composing = &self.composing;
-        on.fill(window, wear.ground, 0.0);
+
+        if !self.is_see_through() {
+            on.fill(window, wear.ground, 0.0);
+        }
 
         if let Some(book) = self.app.book() {
             self.panel.get_or_insert_default().draw(
@@ -533,6 +550,10 @@ impl<A: App> Face<A> {
         self.page.of(who).map(|target| target.deed.clone())
     }
 
+    pub fn is_see_through(&self) -> bool {
+        self.app.place() == Place::Overlay
+    }
+
     pub fn is_a_book(&self) -> bool {
         self.app.book().is_some()
     }
@@ -550,13 +571,13 @@ fn worn_at(place: Place, theme: Theme) -> Wear {
             ground: wear.floor,
             ..wear
         },
-        Place::Window | Place::NoneYet => wear,
+        Place::Window | Place::Overlay | Place::NoneYet => wear,
     }
 }
 
 const fn around(place: Place) -> (f32, f32) {
     match place {
-        Place::Window | Place::NoneYet => (AROUND, AROUND),
+        Place::Window | Place::Overlay | Place::NoneYet => (AROUND, AROUND),
         Place::Wallpaper => (0.0, 0.0),
 
         Place::Panel { edge, .. } => match edge {

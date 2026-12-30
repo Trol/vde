@@ -52,7 +52,8 @@ The milestones are in order, and so are the items within each.
 - [M] Windows switched by the keyboard.
 - [S] The panel's screen, its edge, and the day and time as the person's language writes them.
 - [M] `vde-notifications`: a place on the screen, and the D-Bus interface applications use.
-- [M] `vde-launcher`: an overlay of the toolkit's, opened by a key, with desktop entries found and searched.
+- [M] The icons of programs in the launcher, and those used most listed first.
+- [S] Programs that D-Bus starts told which display they are for.
 - [S] `vde-wallpaper`: a picture of the person's, in its own colour space.
 - [M] Portals for screenshots, screen sharing and choosing files.
 - [S] Which parts the session starts, from the settings.

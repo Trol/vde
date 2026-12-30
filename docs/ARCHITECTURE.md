@@ -72,6 +72,10 @@ those that are left.
 is typed into, and may bring one up or put it away. A minimized window is kept as it was, and its program is asked
 for no more pictures until it is back.
 
+**The launcher waits with everything ready**, and is asked for by the Super key alone or by the panel. What is typed
+before it is shown is kept and typed into it, and is lost if it never comes: it is never typed into the window
+below. What it starts is its own child, and so no part of the shell.
+
 **Keys go to one program**, that of the highest window, and to nobody while another console is shown. What was
 copied is offered to that program alone, and only it can copy. Its text goes from one program to the other
 without passing through the compositor.
@@ -175,8 +179,9 @@ Its look is vibeterm's, and its parts can be taken one by one.
   done. What it asks of the desktop goes through `Desk`. Another thread reaches it by a `Post`.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
-- **A part of the shell is an `App` too**, and says in `place` that it is a panel or a wallpaper. It is drawn without
-  a frame. `run_on_every_screen` opens one on each.
+- **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper or an overlay. It is
+  drawn without a frame. `run_on_every_screen` opens one on each, and `Ready` keeps the GPU and the fonts for one
+  that opens again and again.
 - **Settings are a `Book`**: sections and fields as data. The page, its search and its keyboard come from `Panel`.
 - **Light or dark is said by the application, else by the desktop over its settings portal, else by VDE's settings
   file.** Less motion is asked of the portal too.

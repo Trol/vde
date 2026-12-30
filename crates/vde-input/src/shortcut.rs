@@ -4,15 +4,21 @@ use evdev::KeyCode;
 pub enum Command {
     SwitchTo { console: u32 },
     Leave,
+    OpenTheLauncher,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shortcuts {
     controls: [bool; 2],
     alts: [bool; 2],
+    is_tapped: bool,
 }
 
 impl Shortcuts {
+    pub const fn interrupted(&mut self) {
+        self.is_tapped = false;
+    }
+
     pub fn heard(&mut self, code: u16, is_pressed: bool) -> Option<Command> {
         const CONSOLES: [KeyCode; 12] = [
             KeyCode::KEY_F1,
@@ -37,6 +43,17 @@ impl Shortcuts {
             KeyCode::KEY_LEFTALT => self.alts[0] = is_pressed,
             KeyCode::KEY_RIGHTALT => self.alts[1] = is_pressed,
             _ => {}
+        }
+
+        let is_super = matches!(key, KeyCode::KEY_LEFTMETA | KeyCode::KEY_RIGHTMETA);
+
+        if is_super && !is_pressed {
+            return std::mem::take(&mut self.is_tapped).then_some(Command::OpenTheLauncher);
+        }
+
+        if is_pressed {
+            self.is_tapped =
+                is_super && !self.controls.contains(&true) && !self.alts.contains(&true);
         }
 
         if !is_pressed || !self.controls.contains(&true) || !self.alts.contains(&true) {
@@ -85,6 +102,29 @@ mod tests {
                 Command::Leave
             ]
         );
+    }
+
+    #[test]
+    fn the_super_key_opens_the_launcher_only_when_it_is_struck_alone() {
+        const SUPER: KeyCode = KeyCode::KEY_LEFTMETA;
+
+        assert_eq!(typed(&[(SUPER, 1), (SUPER, 0)]), [Command::OpenTheLauncher]);
+
+        for other in [KeyCode::KEY_A, KeyCode::KEY_LEFTSHIFT] {
+            assert_eq!(typed(&[(SUPER, 1), (other, 1), (other, 0), (SUPER, 0)]), []);
+        }
+
+        assert_eq!(
+            typed(&[(KeyCode::KEY_LEFTALT, 1), (SUPER, 1), (SUPER, 0)]),
+            []
+        );
+
+        let mut held = Shortcuts::default();
+
+        held.heard(SUPER.0, true);
+        held.interrupted();
+
+        assert_eq!(held.heard(SUPER.0, false), None);
     }
 
     #[test]

@@ -6,13 +6,15 @@ use vde_protocol::client::{
     vde_windows_v1::{self, VdeWindowsV1},
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
-    event_created_child,
-    globals::{GlobalListContents, registry_queue_init},
+    Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop, event_created_child,
+    globals::GlobalListContents,
     protocol::wl_registry::{self, WlRegistry},
 };
 
-use crate::{Error, Result};
+use crate::{
+    Result,
+    summons::{Bell, Reached},
+};
 
 #[derive(Clone, Debug)]
 pub struct OpenWindow {
@@ -27,6 +29,7 @@ pub struct OpenWindow {
 #[derive(Debug)]
 pub struct OpenWindows {
     queue: EventQueue<Heard>,
+    shell: VdeShellV1,
     heard: Heard,
 }
 
@@ -51,29 +54,30 @@ impl OpenWindow {
 
 impl OpenWindows {
     pub fn watched() -> Result<Self> {
-        let connection =
-            Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })?;
-        let (globals, queue) = registry_queue_init::<Heard>(&connection)
-            .map_err(|source| Error::NoRegistry { source })?;
-        let handle = queue.handle();
-        let shell: VdeShellV1 =
-            globals
-                .bind(&handle, 1..=1, ())
-                .map_err(|_| Error::NotOffered {
-                    interface: VdeShellV1::interface().name,
-                })?;
+        let Reached {
+            connection,
+            queue,
+            shell,
+        } = Reached::new()?;
 
-        shell.get_windows(&handle, ());
-        shell.destroy();
+        shell.get_windows(&queue.handle(), ());
 
         Ok(Self {
             queue,
+            shell,
             heard: Heard {
                 connection,
                 open: Vec::new(),
                 is_all_said: false,
             },
         })
+    }
+
+    pub fn bell(&self) -> Bell {
+        Bell {
+            shell: self.shell.clone(),
+            connection: self.heard.connection.clone(),
+        }
     }
 
     pub fn tell(mut self, told: impl Fn(Vec<OpenWindow>) + Send + 'static) {

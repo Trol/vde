@@ -161,6 +161,10 @@ impl Shell {
     pub fn hear(&mut self, input: Input, at: Duration) {
         let time = at.as_millis() as u32;
 
+        if self.is_typed_ahead(input, at) {
+            return;
+        }
+
         match input {
             Input::Key { code, is_pressed } => {
                 let changes = self.seat.keys.heard(code, is_pressed);
@@ -204,6 +208,8 @@ impl Shell {
     }
 
     pub fn sleep(&mut self) {
+        self.forget_what_was_typed_ahead();
+
         let changes = self.seat.keys.let_go();
 
         self.type_(changes, 0);
@@ -222,6 +228,8 @@ impl Shell {
     }
 
     pub fn let_go_of_keys(&mut self) {
+        self.forget_what_was_typed_ahead();
+
         let changes = self.seat.keys.let_go();
 
         self.type_(changes, 0);
@@ -264,6 +272,10 @@ impl Shell {
                 self.enter(keyboard, serial);
             }
         }
+    }
+
+    pub(super) fn holds_the_key(&self, code: u16) -> bool {
+        self.seat.keys.held().contains(&code.into())
     }
 
     pub(super) const fn is_asleep(&self) -> bool {

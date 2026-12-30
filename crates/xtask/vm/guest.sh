@@ -81,6 +81,7 @@ Wants=systemd-logind.service dbus.service systemd-udevd.service systemd-udev-tri
 [Service]
 User=$owner
 PAMName=vde-vm
+Environment=MESA_LOADER_DRIVER_OVERRIDE=zink
 TTYPath=/dev/tty1
 TTYReset=yes
 StandardInput=tty-force

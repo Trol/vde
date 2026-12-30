@@ -1,10 +1,9 @@
 use std::{
     os::fd::{AsFd, OwnedFd},
-    sync::mpsc::Receiver,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
-use vde_core::DeviceNumber;
 use vde_render::{Framed, Renderer, Scene, Sketched};
 use vde_theme::Appearance;
 use vde_wayland::{
@@ -15,7 +14,7 @@ use vde_widgets::{Moment, Mover, Stand};
 use crate::{
     app::App,
     desk::{Desk, Wish},
-    desktop::{self, Wanted},
+    desktop::Desktop,
     error::Result,
     extent::Extent,
     face::Face,
@@ -45,21 +44,28 @@ pub struct Window<A: App> {
     sheets: Option<Sheets>,
     former: Vec<Sheets>,
     canvas: Canvas,
-    wanted: Receiver<Wanted>,
+    desktop: Rc<Desktop>,
     wire: vde_wayland::Window,
-    renderer: Renderer,
+    renderer: Rc<Renderer>,
 }
 
 impl<A: App> Window<A> {
-    pub fn new(app: A, settled: Appearance, wire: vde_wayland::Window) -> Result<Self> {
+    pub fn new(
+        app: A,
+        settled: Appearance,
+        wire: vde_wayland::Window,
+        renderer: Rc<Renderer>,
+        desktop: Rc<Desktop>,
+    ) -> Result<Self> {
+        const LONGEST: Duration = Duration::from_millis(120);
+
         let least = app.least_size();
 
         wire.set_least_size(least.width.unsigned_abs(), least.height.unsigned_abs());
 
-        let wanted = desktop::heard(wire.waker());
-        let format = Sheets::format_for(&wire)?;
-        let renderer = Renderer::open(wire.main_device().map(DeviceNumber::of))?;
+        desktop.wakes(wire.waker());
 
+        let format = Sheets::format_for(&wire)?;
         let desk = Desk::woken_by(Some(wire.waker()));
         let mut face = Face::new(app, settled, desk, renderer.letters().measure(1.0));
         let is_see_through = format == vde_core::DmaBuf::ARGB8888;
@@ -86,38 +92,19 @@ impl<A: App> Window<A> {
             sheets: None,
             former: Vec::new(),
             canvas: wire.canvas(),
-            wanted,
+            desktop,
             wire,
             renderer,
         };
 
-        window.hear_the_desktop();
+        window.desktop.hear_all(LONGEST);
+        window.do_as_the_desktop();
         Ok(window)
     }
 
-    fn hear_the_desktop(&mut self) {
-        const LONGEST: Duration = Duration::from_millis(120);
-
-        let until = Instant::now() + LONGEST;
-
-        while let Ok(wanted) = self
-            .wanted
-            .recv_timeout(until.saturating_duration_since(Instant::now()))
-        {
-            if wanted == Wanted::AllIsSaid {
-                return;
-            }
-
-            self.want(wanted);
-        }
-    }
-
-    fn want(&mut self, wanted: Wanted) {
-        match wanted {
-            Wanted::Looks(said) => self.face.looks(said, Instant::now()),
-            Wanted::IsStill(is_still) => self.face.is_still = is_still,
-            Wanted::AllIsSaid => {}
-        }
+    fn do_as_the_desktop(&mut self) {
+        self.face.looks(self.desktop.looks(), Instant::now());
+        self.face.is_still = self.desktop.is_still();
     }
 
     pub fn run(mut self) -> Result<()> {
@@ -146,8 +133,8 @@ impl<A: App> Window<A> {
                 self.feel(finger, now);
             }
 
-            while let Ok(wanted) = self.wanted.try_recv() {
-                self.want(wanted);
+            if self.desktop.has_news() {
+                self.do_as_the_desktop();
             }
 
             self.face.take_what_is_posted(now);
@@ -275,7 +262,9 @@ impl<A: App> Window<A> {
                     margins,
                     grip: extent.grip(),
                     scale: extent.scale,
-                    is_opaque: margins == Margins::default() && extent.logical_radius() == 0,
+                    is_opaque: margins == Margins::default()
+                        && extent.logical_radius() == 0
+                        && !self.face.is_see_through(),
                     blur_radius: None,
                 },
                 false,

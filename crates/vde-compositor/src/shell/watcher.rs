@@ -192,7 +192,11 @@ impl Dispatch<VdeWindowV1, WindowId> for Shell {
         _: &mut DataInit<'_, Self>,
     ) {
         match request {
-            vde_window_v1::Request::Activate => shell.bring(*window),
+            vde_window_v1::Request::Activate => {
+                shell.close_the_overlay();
+                shell.bring(*window);
+            }
+
             vde_window_v1::Request::Minimize => shell.minimize(*window),
             _ => {}
         }

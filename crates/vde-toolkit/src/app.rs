@@ -1,13 +1,15 @@
-use std::{env, sync::mpsc::channel, thread};
+use std::{env, rc::Rc, sync::mpsc::channel, thread};
 
 use vde_config::Settings;
-use vde_core::{Chord, Edge, Size};
+use vde_core::{Chord, DeviceNumber, Edge, Size};
+use vde_render::Renderer;
 use vde_theme::{Appearance, Theme};
 use vde_wayland::{Opening, Screen, Station, Wire};
 use vde_widgets::{Asked, Book, Entry, Icon, TabId, Tabs};
 
 use crate::{
     desk::Desk,
+    desktop::Desktop,
     element::Element,
     error::{Error, Result},
     window::Window,
@@ -22,6 +24,7 @@ pub enum Place {
         thickness: u32,
     },
     Wallpaper,
+    Overlay,
     NoneYet,
 }
 
@@ -35,6 +38,12 @@ pub enum TabAsked {
     LeaveTheSettings,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Asking {
+    pub unless_typed: &'static str,
+    pub nothing: &'static str,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command<M> {
     pub icon: Icon,
@@ -42,6 +51,13 @@ pub struct Command<M> {
     pub about: String,
     pub chord: Option<Chord>,
     pub means: M,
+}
+
+pub struct Ready {
+    wire: Wire,
+    settled: Appearance,
+    renderer: Rc<Renderer>,
+    desktop: Rc<Desktop>,
 }
 
 pub trait App {
@@ -89,6 +105,10 @@ pub trait App {
         Vec::new()
     }
 
+    fn asks_for_a_command_by(&self) -> Option<Asking> {
+        None
+    }
+
     fn has_settings(&self) -> bool {
         false
     }
@@ -112,6 +132,7 @@ impl Place {
             Self::Window => Ok(None),
             Self::Panel { edge, thickness } => Ok(Some(Station::Panel { edge, thickness })),
             Self::Wallpaper => Ok(Some(Station::Wallpaper)),
+            Self::Overlay => Ok(Some(Station::Overlay)),
             Self::NoneYet => Err(Error::NoPlaceYet { title: app.title() }),
         }
     }
@@ -160,19 +181,12 @@ impl<M> From<Command<M>> for Entry<M> {
 
 pub fn run<A: App>(app: A) -> Result<()> {
     let station = app.place().station(&app)?;
-    let settings = Settings::load()?;
-    let wire = reached()?;
 
-    let screen = match station {
-        Some(_) => Some(*wire.screens()?.first().ok_or(Error::NoScreen)?),
-        None => None,
-    };
-
-    opened(app, settings.appearance, &wire, station.zip(screen))
+    Ready::new()?.show(app, station, None)
 }
 
 pub fn run_on_every_screen<A: App + 'static>(made: fn() -> A) -> Result<()> {
-    let settings = Settings::load()?;
+    let settled = Settings::load()?.appearance;
     let wire = reached()?;
     let screens = wire.screens()?;
     let (ends, ended) = channel();
@@ -182,11 +196,10 @@ pub fn run_on_every_screen<A: App + 'static>(made: fn() -> A) -> Result<()> {
 
         thread::spawn(move || {
             let app = made();
-            let done = app.place().station(&app).and_then(|station| {
-                let at = station.map(|station| (station, screen));
-
-                opened(app, settings.appearance, &wire, at)
-            });
+            let done = app
+                .place()
+                .station(&app)
+                .and_then(|station| Ready::over(wire, settled)?.show(app, station, Some(screen)));
 
             ends.send(done)
         });
@@ -196,39 +209,78 @@ pub fn run_on_every_screen<A: App + 'static>(made: fn() -> A) -> Result<()> {
     ended.recv().unwrap_or(Err(Error::NoScreen))
 }
 
+impl Ready {
+    pub fn new() -> Result<Self> {
+        let settled = Settings::load()?.appearance;
+
+        Self::over(reached()?, settled)
+    }
+
+    pub fn run<A: App>(&self, app: A) -> Result<()> {
+        let station = app.place().station(&app)?;
+
+        self.show(app, station, None)
+    }
+
+    fn over(wire: Wire, settled: Appearance) -> Result<Self> {
+        let desktop = Desktop::heard();
+        let card = wire.main_device()?.map(DeviceNumber::of);
+        let renderer = Renderer::open(card)?;
+
+        renderer.letters().measure(1.0);
+
+        Ok(Self {
+            renderer: Rc::new(renderer),
+            desktop: Rc::new(desktop),
+            settled,
+            wire,
+        })
+    }
+
+    fn show<A: App>(&self, app: A, station: Option<Station>, screen: Option<Screen>) -> Result<()> {
+        let name = env::current_exe()
+            .ok()
+            .and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        let title = app.title();
+        let opening = Opening {
+            app_id: &name,
+            title: &title,
+            token: env::var("XDG_ACTIVATION_TOKEN").ok(),
+            hung: None,
+        };
+
+        let window = if let Some(station) = station {
+            let screen = match screen {
+                Some(screen) => screen,
+                None => *self.wire.screens()?.first().ok_or(Error::NoScreen)?,
+            };
+
+            vde_wayland::Window::station(&self.wire, opening, station, screen)?
+        } else {
+            vde_wayland::Window::open(&self.wire, opening)?
+        };
+
+        Window::new(
+            app,
+            self.settled,
+            window,
+            Rc::clone(&self.renderer),
+            Rc::clone(&self.desktop),
+        )?
+        .run()?;
+
+        match station {
+            Some(Station::Panel { .. } | Station::Wallpaper) => Err(Error::ScreenGone { title }),
+            Some(Station::Overlay) | None => Ok(()),
+        }
+    }
+}
+
 fn reached() -> Result<Wire> {
     let wire = Wire::reached(|work| {
         thread::spawn(work);
     })?;
 
     Ok(wire)
-}
-
-fn opened<A: App>(
-    app: A,
-    appearance: Appearance,
-    wire: &Wire,
-    station: Option<(Station, Screen)>,
-) -> Result<()> {
-    let name = env::current_exe()
-        .ok()
-        .and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
-        .unwrap_or_default();
-    let title = app.title();
-    let opening = Opening {
-        app_id: &name,
-        title: &title,
-        token: env::var("XDG_ACTIVATION_TOKEN").ok(),
-        hung: None,
-    };
-
-    let Some((station, screen)) = station else {
-        let window = vde_wayland::Window::open(wire, opening)?;
-
-        return Window::new(app, appearance, window)?.run();
-    };
-    let part = vde_wayland::Window::station(wire, opening, station, screen)?;
-
-    Window::new(app, appearance, part)?.run()?;
-    Err(Error::ScreenGone { title })
 }

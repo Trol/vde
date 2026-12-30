@@ -363,12 +363,23 @@ impl Server {
         for input in heard {
             let command = match input {
                 Input::Key { code, is_pressed } => self.shortcuts.heard(code, is_pressed),
-                _ => None,
+
+                Input::Button { .. } | Input::Scrolled { .. } => {
+                    self.shortcuts.interrupted();
+                    None
+                }
+
+                Input::Moved { .. } | Input::PointedAt { .. } => None,
             };
 
             match command {
                 None => self.wayland.shell.hear(input, now()),
                 Some(Command::Leave) => return Course::Leave,
+
+                Some(Command::OpenTheLauncher) => {
+                    self.wayland.shell.hear(input, now());
+                    self.wayland.shell.open_the_launcher();
+                }
 
                 Some(Command::SwitchTo { console }) => {
                     if let Err(error) = self.control.switch_to(console) {

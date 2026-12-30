@@ -225,6 +225,65 @@ impl App for Bar {
     fn update(&mut self, (): (), _: &mut Desk<()>) {}
 }
 
+#[derive(Default)]
+struct Chooser {
+    taken: Vec<u8>,
+}
+
+impl App for Chooser {
+    type Message = u8;
+
+    fn title(&self) -> String {
+        "Chooser".to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Overlay
+    }
+
+    fn begin(&mut self, desk: &mut Desk<u8>) {
+        desk.show_the_commands();
+    }
+
+    fn view(&self) -> Element<u8> {
+        Element::Spread
+    }
+
+    fn commands(&self) -> Vec<Command<u8>> {
+        vec![
+            Command::new(Icon::Window, "First", 1),
+            Command::new(Icon::Window, "Second", 2),
+        ]
+    }
+
+    fn update(&mut self, message: u8, desk: &mut Desk<u8>) {
+        self.taken.push(message);
+        desk.close();
+    }
+}
+
+fn chooser() -> Face<Chooser> {
+    let mut face = Face::new(
+        Chooser::default(),
+        Appearance::Dark,
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+    let extent = Extent {
+        width: 1000,
+        height: 800,
+        states: States {
+            is_full_screen: true,
+            ..States::default()
+        },
+        ..face.extent
+    };
+
+    face.fits(extent, None);
+    face.settle(Instant::now());
+    face
+}
+
 fn face(app: Sample) -> Face<Sample> {
     let mut face = Face::new(
         app,
@@ -254,7 +313,7 @@ fn click(face: &mut Face<Sample>, at: (f32, f32), button: PointerButton) {
     face.point(Pointed::Released { button }, Instant::now());
 }
 
-fn press(face: &mut Face<Sample>, key: Key, held: Modifiers) {
+fn press<A: App>(face: &mut Face<A>, key: Key, held: Modifiers) {
     let text = match key {
         Key::Letter(letter) if held.is_empty() => letter.to_string(),
         _ => String::new(),
@@ -685,4 +744,44 @@ fn a_panel_is_a_bar_without_a_frame_and_with_its_row_in_the_middle() {
         wear.line
     ));
     assert_eq!(written, [(1000.0 - 12.0 - 3.0 * 8.0, 10.0, "Now")]);
+}
+
+#[test]
+fn an_overlay_shows_nothing_but_its_commands_and_goes_with_them() {
+    let mut face = chooser();
+    let whole = Rect::new(0.0, 0.0, 1000.0, 800.0);
+
+    assert!(
+        !face
+            .shapes
+            .iter()
+            .any(|shape| matches!(shape, Shape::Fill { rect, .. } if *rect == whole))
+    );
+
+    press(&mut face, Key::Down, Modifiers::default());
+    press(&mut face, Key::Enter, Modifiers::default());
+
+    assert_eq!(face.app.taken, [2]);
+    assert_eq!(face.wishes(), [Wish::Close]);
+
+    let mut face = chooser();
+
+    press(&mut face, Key::Escape, Modifiers::default());
+
+    assert_eq!(face.wishes(), [Wish::Close]);
+
+    let mut face = chooser();
+    let now = Instant::now();
+
+    face.point(Pointed::Moved { x: 20.0, y: 700.0 }, now);
+    face.point(
+        Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 0,
+        },
+        now,
+    );
+
+    assert!(face.app.taken.is_empty());
+    assert_eq!(face.wishes(), [Wish::Close]);
 }
