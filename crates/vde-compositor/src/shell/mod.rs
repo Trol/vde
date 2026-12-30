@@ -18,6 +18,7 @@ mod launcher;
 mod layer;
 mod locking;
 mod manners;
+mod moving;
 mod overview;
 mod pacing;
 mod parts;
@@ -57,7 +58,7 @@ use vde_kms::Timelines;
 use vde_protocol::server::{
     vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1, vde_switching_v1::VdeSwitchingV1,
 };
-use vde_wm::{Desktop, Rules, WindowId};
+use vde_wm::{Desktop, Rules, Window, WindowId};
 pub use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_device_v1::Shape;
 use wayland_protocols::{
     ext::{
@@ -142,6 +143,7 @@ use self::{
     launcher::Launchers,
     locking::Locking,
     manners::Tokens,
+    moving::{Cast, Kind, Moving, Who},
     overview::Overview,
     parts::{Layer, ShellPart},
     pointers::Pointers,
@@ -261,6 +263,7 @@ pub struct Shell {
     landing: Option<Landing>,
     switching: Option<Switching>,
     overview: Option<Overview>,
+    moving: Moving,
     switchers: Vec<VdeSwitchingV1>,
     seat: Seat,
     clipboard: Clipboard,
@@ -392,6 +395,7 @@ impl Shell {
             landing: None,
             switching: None,
             overview: None,
+            moving: Moving::default(),
             switchers: Vec::new(),
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),
@@ -466,6 +470,7 @@ impl Shell {
             self.tell_where();
             self.tell_the_preferred_colours();
             self.windows_have_moved();
+            self.set_in_motion();
         }
 
         if self.is_stale || self.stale != Stale::Nowhere {
@@ -496,7 +501,17 @@ impl Shell {
     }
 
     pub fn forgotten(&mut self) -> Vec<SurfaceId> {
-        mem::take(&mut self.forgotten)
+        let (held, gone) = mem::take(&mut self.forgotten).into_iter().partition(|id| {
+            let has_another = self
+                .surfaces
+                .get(id)
+                .is_some_and(|surface| surface.unread.is_some());
+
+            !has_another && self.moving.still_shows(*id)
+        });
+
+        self.forgotten = held;
+        gone
     }
 
     pub fn discarded(&mut self) -> Vec<u64> {
@@ -520,49 +535,114 @@ impl Shell {
     }
 
     fn placed(&self) -> Vec<Placed> {
-        let mut placed = Vec::new();
+        self.cast().placed
+    }
+
+    fn cast(&self) -> Cast {
+        let mut cast = Cast::default();
 
         if self.is_locked() {
-            self.place_parts(Layer::Lock, &mut placed);
-            return placed;
+            self.cast_parts(Layer::Lock, &mut cast);
+            return cast;
         }
 
-        self.place_parts(Layer::Ground, &mut placed);
-        self.place_parts(Layer::Below, &mut placed);
+        self.cast_parts(Layer::Ground, &mut cast);
+        self.cast_parts(Layer::Below, &mut cast);
 
         if self.covers_the_panels() {
-            self.place_parts(Layer::Edge, &mut placed);
+            self.cast_parts(Layer::Edge, &mut cast);
         }
 
         for window in self.desktop.lowest_first() {
-            let Some(toplevel) = self.toplevels.get(&window.id) else {
-                continue;
-            };
-            let at = self.area_of_window(window).origin;
-
-            self.place(
-                toplevel.surface,
-                shifted(at, toplevel.geometry),
-                &mut placed,
-            );
-
-            for popup in self.popups.iter().filter(|popup| popup.is_shown) {
-                if self.window_of(popup.surface) == Some(window.id)
-                    && let Some(at) = self.origin_of(popup.surface)
-                {
-                    self.place(popup.surface, shifted(at, popup.geometry), &mut placed);
-                }
-            }
+            self.cast_a_window(window, &mut cast);
         }
 
         if !self.covers_the_panels() {
-            self.place_parts(Layer::Edge, &mut placed);
+            self.cast_parts(Layer::Edge, &mut cast);
         }
 
-        self.place_parts(Layer::Corner, &mut placed);
-        self.place_parts(Layer::Above, &mut placed);
-        self.place_what_is_dragged(&mut placed);
-        placed
+        self.cast_parts(Layer::Corner, &mut cast);
+        self.cast_parts(Layer::Above, &mut cast);
+
+        if let Some(picture) = self.what_is_dragged() {
+            cast.enters(
+                (Who::Of(picture), Kind::Carried),
+                (Rect::default(), Rect::default()),
+                Rect::default(),
+                |placed| self.place_what_is_dragged(placed),
+            );
+        }
+
+        cast
+    }
+
+    fn cast_a_window(&self, window: &Window, cast: &mut Cast) {
+        const NEARLY: i32 = 64;
+
+        let Some(toplevel) = self.toplevels.get(&window.id) else {
+            return;
+        };
+        let area = self.area_of_window(window);
+        let size = toplevel
+            .geometry
+            .map(|geometry| geometry.size)
+            .or_else(|| self.size_of(toplevel.surface))
+            .unwrap_or(area.size);
+        let lies = Rect {
+            origin: area.origin,
+            size,
+        };
+        let is_nearly_so = (area.size.width - size.width).abs() <= NEARLY
+            && (area.size.height - size.height).abs() <= NEARLY;
+        let kind = Kind::Window {
+            placement: window.placement,
+            is_led_by_hand: self.is_led_by_hand(window.id),
+            has_a_desk: self.desktop.desk_of(window.id).is_some(),
+        };
+        let screen = self.screen_area_below(area);
+
+        cast.enters(
+            (Who::Window(window.id), kind),
+            (lies, if is_nearly_so { lies } else { area }),
+            screen,
+            |placed| {
+                self.place(
+                    toplevel.surface,
+                    shifted(area.origin, toplevel.geometry),
+                    placed,
+                );
+            },
+        );
+
+        for popup in self.popups.iter().filter(|popup| popup.is_shown) {
+            if self.window_of(popup.surface) == Some(window.id) {
+                self.cast_a_popup(popup, screen, cast);
+            }
+        }
+    }
+
+    fn cast_a_popup(&self, popup: &Popup, screen: Rect, cast: &mut Cast) {
+        let Some(at) = self.origin_of(popup.surface) else {
+            return;
+        };
+        let size = popup
+            .geometry
+            .map(|geometry| geometry.size)
+            .or_else(|| self.size_of(popup.surface))
+            .unwrap_or_default();
+        let area = Rect { origin: at, size };
+
+        cast.enters(
+            (Who::Of(popup.surface), Kind::Menu),
+            (area, area),
+            screen,
+            |placed| self.place(popup.surface, shifted(at, popup.geometry), placed),
+        );
+    }
+
+    fn screen_area_below(&self, area: Rect) -> Rect {
+        self.screen_below(area)
+            .map_or_else(|| self.home(), |screen| screen.area)
     }
 
     pub fn seen_of(&self, surface: SurfaceId) -> Option<Seen> {

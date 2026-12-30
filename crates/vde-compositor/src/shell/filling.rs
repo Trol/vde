@@ -46,6 +46,11 @@ impl Shell {
             .any(|window| window.placement == Placement::Fullscreen);
         let is_clear = self.landing_on(screen).is_none() && self.overview.is_none();
         let area = self.area_of(screen).filter(|_| is_filled && is_clear)?;
+
+        if self.is_something_moving_on(area) {
+            return None;
+        }
+
         let highest = self
             .placed()
             .into_iter()

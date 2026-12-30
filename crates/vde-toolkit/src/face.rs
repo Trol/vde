@@ -28,8 +28,6 @@ use crate::{
     page::{AROUND, Deed, Fields, Look, Page, Regions},
 };
 
-const CHANGES_IN: Duration = Duration::from_millis(180);
-
 #[derive(Clone, Debug)]
 enum Over<M> {
     Menu(Menu<M>),
@@ -79,6 +77,7 @@ struct Settled {
     appearance: Appearance,
     dark: Theme,
     light: Theme,
+    changes_in: Duration,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -148,10 +147,13 @@ pub struct Face<A: App> {
 
 impl Settled {
     fn by(settings: &Settings) -> Self {
+        const CHANGES_LAST: u32 = 180;
+
         Self {
             appearance: settings.appearance,
             dark: settings.theme_in(Appearance::Dark),
             light: settings.theme_in(Appearance::Light),
+            changes_in: settings.motion.lasts(CHANGES_LAST),
         }
     }
 
@@ -319,7 +321,7 @@ impl<A: App> Face<A> {
     fn worn(&self, now: Instant) -> Wear {
         self.changing.map_or(self.wear, |changing| {
             let gone = now.saturating_duration_since(changing.began);
-            let share = gone.as_secs_f32() / CHANGES_IN.as_secs_f32();
+            let share = gone.as_secs_f32() / self.settled.changes_in.as_secs_f32();
 
             changing.from.on_the_way_to(&self.wear, share.min(1.0))
         })
@@ -339,7 +341,7 @@ impl<A: App> Face<A> {
         if let Some(changing) = self.changing {
             self.is_stale = true;
 
-            if now.saturating_duration_since(changing.began) >= CHANGES_IN {
+            if now.saturating_duration_since(changing.began) >= self.settled.changes_in {
                 self.changing = None;
             }
         }

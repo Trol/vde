@@ -64,7 +64,8 @@ seen answer sooner goes first.
 - [M] Every key changed but those that get one out of trouble: switching windows, Super alone, the numbers of the panel,
   pictures of the screen, loudness and brightness. Who has a key already is said before it is taken from them.
 - [L] The menus, the search, the lock, the overview and every question in the look of the settings.
-- [M] Everything that opens, closes, moves or changes does so smoothly, as fast as the person wants.
+- [S] A window put away goes into its own button on the panel, not only into the panel.
+- [S] Notifications glide together when one between them goes, and what moves within a program keeps to the speed chosen.
 - [S] The screen or window a program is shown picked by pictures as large as the thing, with the icon of its program.
 - [S] Hidden wireless networks, and those that ask for an account.
 - [S] Networks where no NetworkManager runs.

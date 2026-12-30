@@ -12,6 +12,7 @@ use vde_theme::{Accent, Appearance, Theme, folders_like};
 use crate::{
     bindings::Bindings,
     error::{Error, Result},
+    motion::Motion,
     screens::Screen,
 };
 
@@ -309,6 +310,7 @@ pub struct Settings {
     pub pointer: Pointer,
     pub touchpad: Touchpad,
     pub windows: Windows,
+    pub motion: Motion,
     pub panel: Panel,
     #[serde(rename = "desktops")]
     pub desks: Desks,
@@ -640,6 +642,7 @@ impl Default for Settings {
             pointer: Pointer::default(),
             touchpad: Touchpad::default(),
             windows: Windows::default(),
+            motion: Motion::default(),
             panel: Panel::default(),
             desks: Desks::default(),
             start: Start::default(),

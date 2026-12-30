@@ -385,6 +385,10 @@ impl Shell {
         }
     }
 
+    pub(super) fn what_is_dragged(&self) -> Option<SurfaceId> {
+        self.dragging.now.as_ref()?.picture
+    }
+
     pub(super) fn place_what_is_dragged(&self, placed: &mut Vec<Placed>) {
         let picture = self.dragging.now.as_ref().and_then(|drag| drag.picture);
 

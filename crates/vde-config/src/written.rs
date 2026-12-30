@@ -257,6 +257,54 @@ impl Settings {
                 ),
             ),
             (
+                ["motion", "on"],
+                unless_usual(&self.motion.is_on, &usual.motion.is_on),
+            ),
+            (
+                ["motion", "speed"],
+                unless_usual(&self.motion.speed, &usual.motion.speed),
+            ),
+            (
+                ["motion", "windows"],
+                unless_usual(&self.motion.windows, &usual.motion.windows),
+            ),
+            (
+                ["motion", "windows-last"],
+                unless_usual(&self.motion.windows_last, &usual.motion.windows_last),
+            ),
+            (
+                ["motion", "sizes"],
+                unless_usual(&self.motion.sizes_move, &usual.motion.sizes_move),
+            ),
+            (
+                ["motion", "sizes-last"],
+                unless_usual(&self.motion.sizes_last, &usual.motion.sizes_last),
+            ),
+            (
+                ["motion", "desktops"],
+                unless_usual(&self.motion.desktops, &usual.motion.desktops),
+            ),
+            (
+                ["motion", "desktops-last"],
+                unless_usual(&self.motion.desktops_last, &usual.motion.desktops_last),
+            ),
+            (
+                ["motion", "menus"],
+                unless_usual(&self.motion.menus, &usual.motion.menus),
+            ),
+            (
+                ["motion", "menus-last"],
+                unless_usual(&self.motion.menus_last, &usual.motion.menus_last),
+            ),
+            (
+                ["motion", "notices"],
+                unless_usual(&self.motion.notices, &usual.motion.notices),
+            ),
+            (
+                ["motion", "notices-last"],
+                unless_usual(&self.motion.notices_last, &usual.motion.notices_last),
+            ),
+            (
                 ["notifications", "corner"],
                 unless_usual(&self.notifications.corner, &usual.notifications.corner),
             ),
@@ -506,10 +554,10 @@ mod tests {
     use vde_theme::{Accent, Appearance};
 
     use crate::{
-        Arranged, Bindings, Buttons, Clicks, Clipboard, Corner, Day, Desks, Does, Error, Files,
-        Hours, Icons, Keyboard, Notifications, Opens, Pace, Painted, Panel, Part, Pointer, Rest,
-        Screen, Settings, Sorted, Start, Text, Time, TitleBars, Touchpad, Varies, Wallpaper,
-        Windows,
+        Arranged, Bindings, Buttons, Clicks, Clipboard, Comes, Corner, Crosses, Day, Desks, Does,
+        Error, Files, Hours, Icons, Keyboard, Motion, Notifications, Opens, Pace, Painted, Panel,
+        Part, Pointer, Rest, Screen, Settings, Sorted, Start, Text, Time, TitleBars, Touchpad,
+        Varies, Wallpaper, Windows,
     };
 
     struct Folder(PathBuf);
@@ -601,6 +649,20 @@ mod tests {
             windows: Windows {
                 title_bars: TitleBars::Large,
                 shows_icons: false,
+            },
+            motion: Motion {
+                is_on: false,
+                speed: 1.5,
+                windows: Comes::Rising,
+                windows_last: 90,
+                sizes_move: false,
+                sizes_last: 91,
+                desktops: Crosses::Fading,
+                desktops_last: 92,
+                menus: Comes::AtOnce,
+                menus_last: 93,
+                notices: Crosses::AtOnce,
+                notices_last: 94,
             },
             panel: Panel {
                 edge: Edge::Left,

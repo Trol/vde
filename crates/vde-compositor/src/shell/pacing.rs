@@ -60,6 +60,7 @@ impl Shell {
         self.give_up_on_the_silent();
         self.keep_the_windows();
         self.move_the_overview();
+        self.keep_moving();
     }
 
     pub fn beats_on(&mut self, screen: &str, beat: Beat) {

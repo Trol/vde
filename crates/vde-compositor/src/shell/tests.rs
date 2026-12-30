@@ -14,6 +14,7 @@ mod launcher;
 mod layer;
 mod locking;
 mod manners;
+mod moving;
 mod overview;
 mod pacing;
 mod parts;

@@ -455,6 +455,16 @@ impl Shell {
         self.seat.typed_into
     }
 
+    pub(super) fn is_led_by_hand(&self, window: WindowId) -> bool {
+        let is_grabbed = matches!(
+            self.seat.grab,
+            Some(Grab::Moves { window: grabbed, .. } | Grab::Resizes { window: grabbed, .. })
+                if grabbed == window
+        );
+
+        is_grabbed || self.is_dragging()
+    }
+
     pub(super) const fn grabs(&self) -> Option<Grab> {
         self.seat.grab
     }

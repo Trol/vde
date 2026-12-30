@@ -61,7 +61,7 @@ struct Spot {
 }
 
 impl Laid {
-    fn of(placed: Placed) -> Self {
+    pub(super) fn of(placed: Placed) -> Self {
         Self::Picture(Box::new(placed))
     }
 }
@@ -278,7 +278,11 @@ impl Shell {
             .as_ref()
             .filter(|_| only.is_none() && !self.is_locked())
         else {
-            return self.placed_of(only).into_iter().map(Laid::of).collect();
+            return if only.is_some() {
+                self.placed_of(only).into_iter().map(Laid::of).collect()
+            } else {
+                self.laid_as_it_moves()
+            };
         };
         let share = overview.share(self.now);
         let mut laid = Vec::new();
@@ -563,7 +567,7 @@ fn darkened(share: f64) -> f32 {
     (1.0 - share * (1.0 - LEFT_OVER)) as f32
 }
 
-fn between(from: Rect, to: Rect, share: f64) -> Rect {
+pub(super) fn between(from: Rect, to: Rect, share: f64) -> Rect {
     let at = |from: i32, to: i32| {
         (f64::from(from) + (f64::from(to) - f64::from(from)) * share).round() as i32
     };
@@ -576,7 +580,7 @@ fn between(from: Rect, to: Rect, share: f64) -> Rect {
     )
 }
 
-fn moved(area: Rect, from: Rect, to: Rect) -> Rect {
+pub(super) fn moved(area: Rect, from: Rect, to: Rect) -> Rect {
     let along = |at: i32, from: i32, length: i32, to: i32, long: i32| {
         let share = f64::from(at.saturating_sub(from)) / f64::from(length.max(1));
 
@@ -610,7 +614,7 @@ fn moved(area: Rect, from: Rect, to: Rect) -> Rect {
     )
 }
 
-fn clipped(placed: Placed, within: Rect) -> Option<Placed> {
+pub(super) fn clipped(placed: Placed, within: Rect) -> Option<Placed> {
     let area = placed.area;
     let left = area.origin.x.max(within.origin.x);
     let top = area.origin.y.max(within.origin.y);

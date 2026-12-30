@@ -10,6 +10,7 @@ pub const INTERFACE: &str = "org.gnome.desktop.interface";
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wish {
     Number(u32),
+    Truth(bool),
     Length(i32),
     Share(f64),
     Text(String),
@@ -22,6 +23,7 @@ impl Wish {
     pub fn variant(&self) -> Variant<'static> {
         match self {
             Self::Number(number) => Variant::from(*number),
+            Self::Truth(truth) => Variant::from(*truth),
             Self::Length(length) => Variant::from(*length),
             Self::Share(share) => Variant::from(*share),
             Self::Text(text) => Variant::from(text.clone()),
@@ -64,6 +66,7 @@ pub fn of(settings: &Settings) -> Wishes {
             "monospace-font-name",
             font(settings.text.fixed_font.as_ref(), USUAL_FIXED_FONT),
         ),
+        ("enable-animations", Wish::Truth(settings.motion.is_on)),
         ("text-scaling-factor", Wish::Share(settings.text.share())),
         (
             "cursor-size",
@@ -100,7 +103,10 @@ pub fn of(settings: &Settings) -> Wishes {
                     Wish::Colour((part(accent.red), part(accent.green), part(accent.blue))),
                 ),
                 ("contrast", Wish::Number(0)),
-                ("reduced-motion", Wish::Number(0)),
+                (
+                    "reduced-motion",
+                    Wish::Number(u32::from(!settings.motion.is_on)),
+                ),
             ]),
         ),
         (INTERFACE, interface),

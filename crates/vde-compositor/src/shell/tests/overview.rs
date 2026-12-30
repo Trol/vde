@@ -12,7 +12,7 @@ const ENTER: u16 = 28;
 const OPENED: Duration = Duration::from_secs(1);
 
 impl Desk {
-    fn pictures(&self) -> Vec<Rect> {
+    pub fn pictures(&self) -> Vec<Rect> {
         self.shell
             .laid(None)
             .into_iter()

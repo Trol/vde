@@ -21,8 +21,8 @@ use wayland_server::{
 use super::{
     Placed, Shell,
     layer::{Layered, Wants},
+    moving::{Cast, Kind, Who},
     screens::Screen,
-    shifted,
     surface::{Role, Surface, SurfaceId},
 };
 
@@ -353,22 +353,49 @@ impl Shell {
     }
 
     pub(super) fn place_parts(&self, layer: Layer, placed: &mut Vec<Placed>) {
+        let mut cast = Cast::default();
+
+        self.cast_parts(layer, &mut cast);
+        placed.append(&mut cast.placed);
+    }
+
+    pub(super) fn cast_parts(&self, layer: Layer, cast: &mut Cast) {
         for part in &self.parts {
             if !part.is_shown || part.station.layer() != layer {
                 continue;
             }
 
+            let screen = self.area_of(&part.screen).unwrap_or_default();
+
             if let Some(origin) = self.origin_of_a_part(part.surface) {
-                self.place(part.surface, origin, placed);
+                let area = Rect {
+                    origin,
+                    size: self.size_of(part.surface).unwrap_or_default(),
+                };
+
+                cast.enters(
+                    (Who::Of(part.surface), self.kind_of(part)),
+                    (area, area),
+                    screen,
+                    |placed| self.place(part.surface, origin, placed),
+                );
             }
 
             for popup in self.popups.iter().filter(|popup| popup.is_shown) {
-                if self.root_of(popup.surface) == part.surface
-                    && let Some(at) = self.origin_of(popup.surface)
-                {
-                    self.place(popup.surface, shifted(at, popup.geometry), placed);
+                if self.root_of(popup.surface) == part.surface {
+                    self.cast_a_popup(popup, screen, cast);
                 }
             }
+        }
+    }
+
+    const fn kind_of(&self, part: &ShellPart) -> Kind {
+        match (part.station, part.station.layer()) {
+            (Station::Panel { edge, .. }, _) => Kind::At(edge),
+            (Station::Notices, _) => Kind::in_the(self.corner),
+            (_, Layer::Lock) => Kind::Lock,
+            (_, Layer::Ground | Layer::Below) => Kind::Ground,
+            _ => Kind::Menu,
         }
     }
 

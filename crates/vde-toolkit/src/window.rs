@@ -125,7 +125,7 @@ impl<A: App> Window<A> {
         self.face
             .is_settled(&self.desktop.settings(), Instant::now());
         self.face.looks(self.desktop.looks(), Instant::now());
-        self.face.is_still = self.desktop.is_still();
+        self.face.is_still = self.desktop.is_still() || !self.desktop.settings().motion.is_on;
     }
 
     pub fn run(mut self) -> Result<Ended> {

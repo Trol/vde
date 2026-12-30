@@ -199,6 +199,12 @@ turning the sound with a key or asking about a hung program, the first of them d
 whose screen is in use. A button is dragged to another place with `shuffled`: the toolkit says only where it was taken, and
 the panel keeps the order of what is pinned once it is let go.
 
+**What moves is only drawn as if it moved** (`moving.rs`). Whenever something changes, who was on the screen is
+held against who is now, and the difference takes a short way: from where it was seen last to where it lies. Where
+it lies is settled at once, and clicks and keys go by that, so motion costs no waiting. A program that is gone keeps
+its last picture until it has faded. Under the hand nothing moves by itself, a screen is not lent to a game while
+something moves on it, and a locked screen shows nothing that was still leaving.
+
 **One connection is heard by many threads**, one for each screen and each who waits. Whoever hears
 says so first and looks at what has come afterwards (`Queue` in `vde-wayland`): the other way round
 an answer another thread reads in between is never seen, and the program waits for good. The calls

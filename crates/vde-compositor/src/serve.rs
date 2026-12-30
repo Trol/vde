@@ -681,6 +681,7 @@ impl Server {
         shell.repeats(self.settings.keyboard.repeats());
         shell.has_desks(self.settings.desks.there_are());
         shell.put_notices_in(self.settings.notifications.corner);
+        shell.moves_as(self.settings.motion);
         shell.choose_programs_by(match self.settings.start.opens {
             Opens::Menu => Way::Menu,
             Opens::Search => Way::Search,

@@ -1,4 +1,5 @@
 pub mod accent;
+mod animations;
 pub mod appearance;
 pub mod beginning;
 pub mod connections;
@@ -25,6 +26,7 @@ pub const GROUPS: [(&str, &[Page]); 3] = [
             Page::Panel,
             Page::Start,
             Page::Windows,
+            Page::Animations,
             Page::Notifications,
         ],
     ),
@@ -51,6 +53,7 @@ pub enum Page {
     Panel,
     Start,
     Windows,
+    Animations,
     Notifications,
     Screens,
     Sound,
@@ -93,6 +96,11 @@ impl Page {
                 Icon::Windows,
                 "Windows",
                 "Their title bars, and the desktops they lie on.",
+            ),
+            Self::Animations => (
+                Icon::Play,
+                "Animations",
+                "How things open, close and move, and how fast.",
             ),
             Self::Notifications => (
                 Icon::Bell,
@@ -156,6 +164,7 @@ impl Page {
             Self::Panel => panel::fill(&mut sheet, app),
             Self::Start => start::fill(&mut sheet),
             Self::Windows => windows::fill(&mut sheet),
+            Self::Animations => animations::fill(&mut sheet),
             Self::Notifications => notifications::fill(&mut sheet),
             Self::Screens => screens::fill(&mut sheet, app),
             Self::Keyboard => keyboard::fill(&mut sheet, app),

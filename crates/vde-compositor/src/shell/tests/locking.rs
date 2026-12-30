@@ -82,13 +82,13 @@ impl Dispatch<ExtSessionLockSurfaceV1, ()> for Heard {
 
 delegate_noop!(Heard: ExtSessionLockManagerV1);
 
-struct Locker {
+pub struct Locker {
     program: Program,
     raw: VdeLockerV1,
 }
 
 impl Locker {
-    fn enters(desk: &mut Desk) -> Self {
+    pub fn enters(desk: &mut Desk) -> Self {
         let mut program = desk.let_in(PART);
         let raw = program
             .global::<VdeShellV1>()
