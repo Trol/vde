@@ -34,7 +34,35 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [S] `vde-files`: previews of pictures on shares only where they are small, as each is read whole now.
 - [S] Passwords of the lock, of polkit, of shares and of drives are a `Secret` that is wiped, as those of the login are.
 
-## 2. A window
+## 2. What programs may do
+
+Security comes first here. Today there are parts of the shell, programs, and programs in a sandbox, and each protocol is offered to all of a kind or to none.
+A program without a sandbox runs as the person and can do what the person can, so what it is refused keeps honest programs in bounds and is no wall;
+the settings say so. For one in a sandbox it is a wall.
+
+- [M] Each Wayland protocol turned off: for everybody or for programs in a sandbox alone, in the settings and at once. What VDE's own parts need stays
+  theirs, and what no program can do without, such as `wl_compositor`, cannot be turned off. Who has one bound already gets no further with it.
+- [M] A file of the administrator in `/etc/vde` that turns off protocols and permissions, which the settings of a person show and cannot widen. One that cannot be read
+  refuses what it may have refused.
+- [L] Permissions, one by one, for each program: allowed, asked for or refused. They are to take pictures of the screen, to film it, to read the clipboard unasked, to list
+  windows, to bring up, move and close those of others, to lie over the desktop, to lock it, to arrange the screens, to keep it awake, to take the keys of the desktop, to hold the pointer,
+  to move it and to type for the person, to hear keys everywhere, to notify, to hang up a wallpaper and to run unseen. One table of them, read by the compositor and by `vde-portal` alike.
+- [M] Who a program is: in a sandbox by what `security-context-v1` tells, which is thrown away now, and otherwise by the file the kernel says it runs, held by a
+  pidfd so that no other process takes its number. A program run by an interpreter is told apart from it, or said not to be known.
+- [M] The question for a permission, asked by VDE itself: which program, what for, and whether once, until it ends or for good. Nothing lies over it, it takes no click in
+  the moment it appears, no is what Escape says, and a program that asks again and again is refused without asking.
+- [M] Settings: what each program may, when it last did, taken back at once with what is running ended by it. The permissions that `xdg-desktop-portal` keeps in its
+  `PermissionStore`, such as the camera, the microphone and the place, are among them.
+- [S] While the session is locked nothing is filmed, listed, copied or typed by any program, with a test for each way to do it.
+- [M] What one program may use up: windows, surfaces, buffers, shared memory, files held open and questions waiting. Who goes beyond is cut off alone, and
+  nobody else notices.
+- [M] Every service VDE offers on D-Bus and every helper that is root read as an attacker would: who may call it, how large what it takes may be, what a path may point to, and
+  a test for each hole found.
+- [M] Pictures, icons and documents of others are decoded in a process of their own that may open nothing and reach no network, by Landlock and seccomp, so that a file made to break
+  a decoder gets nowhere.
+- [S] What the parts of the shell, the greeter and the services are started with is cut to what each needs, in their systemd units.
+
+## 3. A window
 
 - [L] Programs that speak X11, by an Xwayland of its own that starts when one is there and takes only those along when it ends.
 - [M] Desktops of each screen on their own, as a choice: the keys, the panel, the view from above and `ext-workspace-v1` follow.
@@ -73,12 +101,12 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [M] `vde-toolkit`: trees, dates, colours, boxes to tick, a spinner and panes with a line to drag, as elements of their own.
 - [M] `vde-toolkit`: only the part of a window that changed is told to the compositor, and nothing is laid out anew where nothing did.
 
-## 3. Nothing brings it down
+## 4. Nothing brings it down
 
 - [M] `xdg-session-management-v1`, with which a program that is started again finds its windows where they were.
 - [S] A lost Vulkan device built anew.
 
-## 4. Right colours, on time
+## 5. Right colours, on time
 
 - [S] Pictures of the toolkit's own programs described by `color-management-v1`, so that a photograph keeps its colours.
 - [S] Colours of programs read from ICC profiles, and films in YUV with `color-representation-v1`.
@@ -112,7 +140,7 @@ Found by reading the code, not by running it: each begins with a test that shows
   tried, and written down what each of them takes.
 - [S] What changed in a film told to who looks (`SPA_META_VideoDamage`), and films of windows with what is see-through.
 
-## 5. A shell
+## 6. A shell
 
 - [M] Keys that programs ask for by the portal `GlobalShortcuts`, told as they are pressed and let go of.
 - [S] The overview in the look of the settings.
@@ -156,7 +184,7 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [M] For those who see or type with difficulty: a magnifier of the screen, high contrast, and keys that stick, wait or do not repeat.
 - [L] VDE in other languages than English, and numbers written and read as `LC_NUMERIC` has them.
 
-## 6. Logging in
+## 7. Logging in
 
 - [M] Passwords checked in `vde-dm`. PAM is a C library and needs an exception to the rule on `unsafe`, or
   a helper process: to be decided.
@@ -165,7 +193,7 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [M] A session started as its person, registered with logind.
 - [S] The desktop to begin chosen at the login screen, among all that are installed (`wayland-sessions`, `xsessions`), KDE and others too. The last one of each person is remembered.
 
-## 7. Applications
+## 8. Applications
 
 - [L] A program to read and write text in.
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
