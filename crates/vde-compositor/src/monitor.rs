@@ -7,27 +7,27 @@ use std::{
 use vde_core::{Rect, Rgba, Scale, Size};
 use vde_kms::{Crtc, Laid, Output, Picture, Pointing};
 use vde_pace::Refresh;
-use vde_render::{Canvas, Half, Picture as Drawn, Quad, Renderer, Scene};
-use wayland_server::protocol::wl_callback::WlCallback;
+use vde_render::{Canvas, Half, Quad, Renderer, Scene};
 
 use crate::{
     above::{Above, Next, Pointed},
-    arrow,
     error::{Error, Result},
     rhythm::Rhythm,
     screen::Screen,
-    shell::{Shown, answer},
+    shapes::{Pointers, Shapes},
+    shell::{Due, Shown},
 };
 
 pub struct Wishes {
     pub ground: Rgba,
     pub scales: HashMap<String, Scale>,
+    pub pointer: Pointers,
 }
 
 pub struct Monitor {
     pub rhythm: Rhythm,
     pub scale: Scale,
-    pub arrow: Drawn,
+    pub shapes: Shapes,
     first: Picture,
     second: Picture,
     front: Half,
@@ -35,7 +35,7 @@ pub struct Monitor {
     fitting: Scale,
     model: Option<String>,
     period: Duration,
-    waiting: Vec<WlCallback>,
+    waiting: Due,
     drawing: Option<OwnedFd>,
     above: Option<Above>,
     is_stale: bool,
@@ -57,8 +57,6 @@ impl Monitor {
             .get(&output.connector.name)
             .copied()
             .unwrap_or(screen.scale);
-        let arrow = arrow_at(scale, renderer)?;
-
         let above =
             Above::on(&output, renderer, &screen.colours.display()).unwrap_or_else(|error| {
                 tracing::warn!(
@@ -72,7 +70,7 @@ impl Monitor {
         Ok(Self {
             rhythm: Rhythm::new(refresh),
             scale,
-            arrow,
+            shapes: Shapes::of(&wishes.pointer, scale),
             first: picture(Half::First)?,
             second: picture(Half::Second)?,
             front: Half::default(),
@@ -80,7 +78,7 @@ impl Monitor {
             fitting: screen.scale,
             model: screen.model,
             period: screen.mode.period,
-            waiting: Vec::new(),
+            waiting: Due::default(),
             drawing: None,
             above,
             is_stale: true,
@@ -90,21 +88,17 @@ impl Monitor {
         })
     }
 
-    pub fn heed(&mut self, wishes: &Wishes, renderer: &Renderer) -> Result<()> {
+    pub fn heed(&mut self, wishes: &Wishes) {
         let scale = wishes
             .scales
             .get(self.name())
             .copied()
             .unwrap_or(self.fitting);
 
-        if scale != self.scale {
-            self.arrow = arrow_at(scale, renderer)?;
-            self.scale = scale;
-        }
-
+        self.shapes.heed(&wishes.pointer, scale);
+        self.scale = scale;
         self.ground = wishes.ground;
         self.has_changed();
-        Ok(())
     }
 
     pub fn has_changed(&mut self) {
@@ -162,8 +156,8 @@ impl Monitor {
         scene
     }
 
-    pub fn wait_with(&mut self, callbacks: Vec<WlCallback>) {
-        self.waiting.extend(callbacks);
+    pub fn wait_with(&mut self, due: Due) {
+        self.waiting.join(due);
     }
 
     pub fn draw(
@@ -239,7 +233,7 @@ impl Monitor {
     pub fn was_shown(&mut self, at: Duration) {
         if self.rhythm.was_shown(at) && std::mem::take(&mut self.comes) {
             self.front = self.front.other();
-            answer(self.waiting.drain(..), at);
+            self.waiting.was_shown(at, self.period);
         }
     }
 
@@ -257,23 +251,9 @@ impl Monitor {
     }
 }
 
-fn arrow_at(scale: Scale, renderer: &Renderer) -> Result<Drawn> {
-    let shape = scale.area(Rect {
-        size: arrow::SIZE,
-        ..Rect::default()
-    });
-    let arrow = renderer.picture(shape.size, true)?;
-
-    arrow.fill(shape.size.width as u32 * 4, |pixels| {
-        arrow::drawn(pixels, scale);
-        Ok(())
-    })?;
-    Ok(arrow)
-}
-
 impl Drop for Monitor {
     fn drop(&mut self) {
-        answer(self.waiting.drain(..), Duration::ZERO);
+        self.waiting.was_never_shown();
     }
 }
 
@@ -285,7 +265,7 @@ mod tests {
     use vde_kms::{Card, cards};
     use vde_render::Renderer;
 
-    use super::{Monitor, Wishes};
+    use super::{Monitor, Pointers, Wishes};
 
     #[test]
     #[ignore = "needs a GPU"]
@@ -299,6 +279,7 @@ mod tests {
                 let wishes = Wishes {
                     ground: Rgba::opaque(0, 0, 0),
                     scales: HashMap::new(),
+                    pointer: Pointers::wished_for(None, None),
                 };
                 let monitor = Monitor::on(output, &renderer, &wishes);
 

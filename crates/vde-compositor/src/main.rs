@@ -9,6 +9,7 @@ mod rhythm;
 mod screen;
 mod serve;
 mod session;
+mod shapes;
 mod shell;
 mod wayland;
 

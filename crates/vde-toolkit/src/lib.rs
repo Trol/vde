@@ -9,6 +9,7 @@ mod page;
 mod raised;
 mod sheets;
 mod stage;
+mod starting;
 mod touch;
 mod window;
 
@@ -27,4 +28,5 @@ pub use crate::{
     },
     error::{Error, Result},
     extent::Extent,
+    starting::said_to_a_new_program,
 };

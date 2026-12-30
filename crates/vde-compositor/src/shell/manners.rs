@@ -1,0 +1,273 @@
+use std::{
+    collections::VecDeque,
+    fs::File,
+    io::Read,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+use wayland_protocols::{
+    wp::single_pixel_buffer::v1::server::wp_single_pixel_buffer_manager_v1::{
+        self, WpSinglePixelBufferManagerV1,
+    },
+    xdg::{
+        activation::v1::server::{
+            xdg_activation_token_v1::{self, XdgActivationTokenV1},
+            xdg_activation_v1::{self, XdgActivationV1},
+        },
+        decoration::zv1::server::{
+            zxdg_decoration_manager_v1::{self, ZxdgDecorationManagerV1},
+            zxdg_toplevel_decoration_v1::{self, Mode, ZxdgToplevelDecorationV1},
+        },
+        xdg_output::zv1::server::{
+            zxdg_output_manager_v1::{self, ZxdgOutputManagerV1},
+            zxdg_output_v1::{self, ZxdgOutputV1},
+        },
+    },
+};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};
+
+use super::{
+    Shell,
+    buffer::Buffer,
+    parts::Guest,
+    screens::{DONE_SINCE, Screen},
+    shm,
+    surface::SurfaceId,
+};
+
+const TOLD_BY_THE_SCREEN_SINCE: u32 = 3;
+const NAMED_SINCE: u32 = 2;
+
+#[derive(Debug, Default)]
+pub struct Tokens {
+    given: VecDeque<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct Token {
+    is_used: AtomicBool,
+}
+
+impl Tokens {
+    const MOST: usize = 64;
+
+    fn give(&mut self, is_trusted: bool) -> String {
+        let mut random = [0; 16];
+        let is_random = File::open("/dev/urandom")
+            .and_then(|mut source| source.read_exact(&mut random))
+            .is_ok();
+        let token = format!("vde-{:032x}", u128::from_ne_bytes(random));
+
+        if is_trusted && is_random {
+            self.given.push_back(token.clone());
+
+            if self.given.len() > Self::MOST {
+                self.given.pop_front();
+            }
+        }
+
+        token
+    }
+
+    fn take(&mut self, token: &str) -> bool {
+        let known = self.given.iter().position(|given| given == token);
+
+        known.is_some_and(|at| self.given.remove(at).is_some())
+    }
+}
+
+impl Shell {
+    fn may_bring_windows(&self, client: &Client) -> bool {
+        let process = |client: &Client| {
+            client
+                .get_credentials(&self.handle)
+                .ok()
+                .map(|known| known.pid)
+        };
+        let typed_into = self
+            .seat
+            .typed_into
+            .and_then(|id| self.surfaces.get(&id))
+            .and_then(|surface| surface.raw.client());
+        let is_a_part = client
+            .get_data::<Guest>()
+            .is_some_and(|guest| guest.is_a_part);
+
+        is_a_part
+            || typed_into.is_some_and(|focused| {
+                focused.id() == client.id()
+                    || process(&focused).is_some_and(|pid| process(client) == Some(pid))
+            })
+    }
+}
+
+pub fn told(output: &ZxdgOutputV1, screen: &Screen) {
+    let area = screen.area;
+
+    output.logical_position(area.origin.x, area.origin.y);
+    output.logical_size(area.size.width, area.size.height);
+
+    if output.version() >= NAMED_SINCE {
+        output.name(screen.shown.name.clone());
+    }
+
+    if output.version() < TOLD_BY_THE_SCREEN_SINCE {
+        output.done();
+    }
+}
+
+impl Dispatch<WpSinglePixelBufferManagerV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WpSinglePixelBufferManagerV1,
+        request: wp_single_pixel_buffer_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let wp_single_pixel_buffer_manager_v1::Request::CreateU32RgbaBuffer { id, r, g, b, a } =
+            request
+        {
+            let pixel = [b, g, r, a].map(|part| (part >> 24) as u8);
+
+            data.init(id, shm::Buffer::of_one(pixel).ok().map(Buffer::Written));
+        }
+    }
+}
+
+impl Dispatch<ZxdgOutputManagerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &ZxdgOutputManagerV1,
+        request: zxdg_output_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let zxdg_output_manager_v1::Request::GetXdgOutput { id, output } = request else {
+            return;
+        };
+        let told_as = data.init(id, ());
+        let screen = shell
+            .screens
+            .iter()
+            .find(|screen| screen.bound.contains(&output));
+
+        if let Some(screen) = screen {
+            told(&told_as, screen);
+
+            if told_as.version() >= TOLD_BY_THE_SCREEN_SINCE && output.version() >= DONE_SINCE {
+                output.done();
+            }
+        }
+    }
+}
+
+impl Dispatch<ZxdgOutputV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ZxdgOutputV1,
+        _: zxdg_output_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<ZxdgDecorationManagerV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ZxdgDecorationManagerV1,
+        request: zxdg_decoration_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let zxdg_decoration_manager_v1::Request::GetToplevelDecoration { id, .. } = request {
+            data.init(id, ()).configure(Mode::ClientSide);
+        }
+    }
+}
+
+impl Dispatch<ZxdgToplevelDecorationV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        decoration: &ZxdgToplevelDecorationV1,
+        request: zxdg_toplevel_decoration_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if !matches!(request, zxdg_toplevel_decoration_v1::Request::Destroy) {
+            decoration.configure(Mode::ClientSide);
+        }
+    }
+}
+
+impl Dispatch<XdgActivationV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &XdgActivationV1,
+        request: xdg_activation_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            xdg_activation_v1::Request::GetActivationToken { id } => {
+                data.init(id, Token::default());
+            }
+
+            xdg_activation_v1::Request::Activate { token, surface } => {
+                let window = surface
+                    .data::<SurfaceId>()
+                    .and_then(|id| shell.window_of(*id));
+
+                if let Some(window) = window
+                    && shell.tokens.take(&token)
+                {
+                    shell.bring(window);
+                }
+            }
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<XdgActivationTokenV1, Token> for Shell {
+    fn request(
+        shell: &mut Self,
+        client: &Client,
+        raw: &XdgActivationTokenV1,
+        request: xdg_activation_token_v1::Request,
+        token: &Token,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if matches!(request, xdg_activation_token_v1::Request::Destroy) {
+            return;
+        }
+
+        let is_committed = matches!(request, xdg_activation_token_v1::Request::Commit);
+        let was_used = token.is_used.fetch_or(is_committed, Ordering::Relaxed);
+
+        if was_used {
+            raw.post_error(
+                xdg_activation_token_v1::Error::AlreadyUsed,
+                "the token was given already",
+            );
+        } else if is_committed {
+            let is_trusted = shell.may_bring_windows(client);
+
+            raw.done(shell.tokens.give(is_trusted));
+        }
+    }
+}

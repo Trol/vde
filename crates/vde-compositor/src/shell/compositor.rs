@@ -1,6 +1,6 @@
 use vde_core::{Point, Rect, Turn, Turned};
 use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+    Client, DataInit, Dispatch, DisplayHandle, Resource,
     backend::ClientId,
     protocol::{
         wl_buffer::WlBuffer,
@@ -22,19 +22,6 @@ use super::{
 
 const DEEPEST: usize = 32;
 const OFFSET_SINCE: u32 = 5;
-
-impl GlobalDispatch<WlCompositor, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<WlCompositor>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
-    }
-}
 
 impl Dispatch<WlCompositor, ()> for Shell {
     fn request(
@@ -220,19 +207,6 @@ impl Dispatch<WlSurface, SurfaceId> for Shell {
 
     fn destroyed(shell: &mut Self, _: ClientId, _: &WlSurface, id: &SurfaceId) {
         shell.forget(*id);
-    }
-}
-
-impl GlobalDispatch<WlSubcompositor, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<WlSubcompositor>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
     }
 }
 

@@ -33,6 +33,8 @@ const FONT: &str = "text.font";
 const FIXED_FONT: &str = "text.fixed-font";
 const SIZE: &str = "text.size";
 const THEME: &str = "icons.theme";
+const POINTER: &str = "pointer.theme";
+const POINTER_SIZE: &str = "pointer.size";
 const CORNER: &str = "notifications.corner";
 const AT_MOST: &str = "notifications.at-most";
 const SECONDS: &str = "notifications.seconds";
@@ -41,6 +43,7 @@ const LAYOUT: &str = "keyboard.layout";
 const VARIANT: &str = "keyboard.variant";
 const OPTIONS: &str = "keyboard.options";
 const SCALE: &str = "scale.";
+const USUAL_POINTER_SIZE: u32 = 24;
 
 const USUAL: &str = "The usual one";
 const LOOKS: [(&str, Appearance); 2] = [("Dark", Appearance::Dark), ("Light", Appearance::Light)];
@@ -75,6 +78,7 @@ struct Choices {
     fonts: Vec<String>,
     fixed_fonts: Vec<String>,
     icon_themes: Vec<String>,
+    pointer_themes: Vec<String>,
 }
 
 struct SettingsApp {
@@ -123,6 +127,11 @@ impl SettingsApp {
                 };
             }
             THEME => settings.icons.theme = unless_usual(text),
+            POINTER => settings.pointer.theme = unless_usual(text),
+            POINTER_SIZE => {
+                settings.pointer.size =
+                    Some(whole(USUAL_POINTER_SIZE)).filter(|size| *size != USUAL_POINTER_SIZE);
+            }
             EDGE => settings.panel.edge = named(&EDGES, text).unwrap_or(usual.panel.edge),
             THICKNESS => settings.panel.thickness = whole(usual.panel.thickness),
             BUTTONS => {
@@ -207,9 +216,9 @@ impl SettingsApp {
                 is_beside: false,
             })
         };
-        let a_theme = |chosen: Option<&String>| {
+        let a_theme = |chosen: Option<&String>, options: &[String]| {
             Control::Pick(Pick {
-                options: with_the_usual(&self.choices.icon_themes),
+                options: with_the_usual(options),
                 chosen: chosen.map_or(USUAL, String::as_str).to_owned(),
                 sought: "Look for a theme",
                 nothing: "No theme is called that",
@@ -219,8 +228,13 @@ impl SettingsApp {
             })
         };
         let Choices {
-            fonts, fixed_fonts, ..
+            fonts,
+            fixed_fonts,
+            icon_themes,
+            pointer_themes,
         } = &self.choices;
+        let pointer = &self.settings.pointer;
+        let pointer_size = |size: u32| number(size, (16, 96), "px");
 
         vec![
             Field {
@@ -279,8 +293,28 @@ impl SettingsApp {
                     THEME,
                     "Icons",
                     "What programs and files are pictured with",
-                    a_theme(icons.theme.as_ref()),
-                    &a_theme(None),
+                    a_theme(icons.theme.as_ref(), icon_themes),
+                    &a_theme(None, icon_themes),
+                )
+            },
+            Field {
+                group: "Pointer",
+                ..Field::new(
+                    POINTER,
+                    "Pointer",
+                    "What the pointer looks like",
+                    a_theme(pointer.theme.as_ref(), pointer_themes),
+                    &a_theme(None, pointer_themes),
+                )
+            },
+            Field {
+                group: "Pointer",
+                ..Field::new(
+                    POINTER_SIZE,
+                    "Size of the pointer",
+                    "How large it is",
+                    pointer_size(pointer.size.unwrap_or(USUAL_POINTER_SIZE)),
+                    &pointer_size(USUAL_POINTER_SIZE),
                 )
             },
         ]
@@ -537,6 +571,7 @@ impl Choices {
             fonts: fonts.families(),
             fixed_fonts: fonts.fixed_families(),
             icon_themes: vde_programs::icon_themes(),
+            pointer_themes: vde_programs::pointer_themes(),
         }
     }
 }
@@ -547,7 +582,7 @@ impl Book for SettingsApp {
             (
                 "Appearance",
                 Icon::Look,
-                vec!["Colours", "Wallpaper", "Text", "Icons"],
+                vec!["Colours", "Wallpaper", "Text", "Icons", "Pointer"],
             ),
             ("Panel", Icon::Window, vec!["Place", "Windows", "Parts"]),
             ("Start menu", Icon::Start, vec!["Menu"]),

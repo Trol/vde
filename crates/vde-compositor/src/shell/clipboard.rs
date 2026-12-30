@@ -18,7 +18,7 @@ use wayland_protocols::{
     },
 };
 use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+    Client, DataInit, Dispatch, DisplayHandle, Resource,
     backend::ClientId,
     protocol::{
         wl_data_device::{self, WlDataDevice},
@@ -306,45 +306,6 @@ impl Shell {
 
     fn is_put_already(&self, source: &Source) -> bool {
         [&self.clipboard.copied, &self.clipboard.selected].contains(&&Some(source.clone()))
-    }
-}
-
-impl GlobalDispatch<WlDataDeviceManager, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<WlDataDeviceManager>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
-    }
-}
-
-impl GlobalDispatch<ZwpPrimarySelectionDeviceManagerV1, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<ZwpPrimarySelectionDeviceManagerV1>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
-    }
-}
-
-impl GlobalDispatch<ExtDataControlManagerV1, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<ExtDataControlManagerV1>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
     }
 }
 

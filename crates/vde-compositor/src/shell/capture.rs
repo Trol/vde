@@ -18,7 +18,7 @@ use wayland_protocols::ext::{
     },
 };
 use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+    Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum,
     backend::ClientId,
     protocol::{wl_buffer::WlBuffer, wl_output::Transform, wl_shm::Format},
 };
@@ -427,19 +427,6 @@ pub(super) fn buffer_of(raw: &WlBuffer) -> Option<Buffer> {
     raw.data::<Option<Buffer>>()?.clone()
 }
 
-impl GlobalDispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<ExtOutputImageCaptureSourceManagerV1>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
-    }
-}
-
 impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Shell {
     fn request(
         _: &mut Self,
@@ -457,19 +444,6 @@ impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Shell {
         {
             data.init(source, output.data::<String>().cloned().map(Source::Screen));
         }
-    }
-}
-
-impl GlobalDispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<ExtForeignToplevelImageCaptureSourceManagerV1>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
     }
 }
 
@@ -509,19 +483,6 @@ impl Dispatch<ExtImageCaptureSourceV1, Option<Source>> for Shell {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-    }
-}
-
-impl GlobalDispatch<ExtImageCopyCaptureManagerV1, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<ExtImageCopyCaptureManagerV1>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
     }
 }
 

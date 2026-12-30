@@ -11,9 +11,7 @@ use wayland_protocols::wp::{
         wp_viewporter::{self, WpViewporter},
     },
 };
-use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, backend::ClientId,
-};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
 
 use super::{
     Placed, Shell,
@@ -134,19 +132,6 @@ impl Shell {
     }
 }
 
-impl GlobalDispatch<WpViewporter, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<WpViewporter>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
-    }
-}
-
 impl Dispatch<WpViewporter, ()> for Shell {
     fn request(
         shell: &mut Self,
@@ -240,19 +225,6 @@ impl Dispatch<WpViewport, SurfaceId> for Shell {
             surface.pending.source = Some(None);
             surface.pending.destination = Some(None);
         }
-    }
-}
-
-impl GlobalDispatch<WpFractionalScaleManagerV1, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<WpFractionalScaleManagerV1>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
     }
 }
 

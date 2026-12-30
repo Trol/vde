@@ -10,7 +10,7 @@ use wayland_server::{
 use super::Shell;
 
 const NAMED_SINCE: u32 = 4;
-const DONE_SINCE: u32 = 2;
+pub const DONE_SINCE: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {

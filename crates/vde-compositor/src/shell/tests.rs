@@ -3,7 +3,9 @@ mod clipboard;
 mod knobs;
 mod launcher;
 mod layer;
+mod manners;
 mod parts;
+mod pointers;
 mod switching;
 mod watcher;
 
@@ -76,9 +78,7 @@ use wayland_protocols::{
 };
 use wayland_server::Display;
 
-use super::{
-    Attached, Buffer, Gpu, Guest, Look, Placed, Shell, Shown, Written, answer, buffer::Fence,
-};
+use super::{Attached, Buffer, Gpu, Guest, Look, Placed, Shell, Shown, Written, buffer::Fence};
 
 const PIXEL: [u8; 4] = [1, 2, 3, 4];
 const LEFT: u16 = 0x110;
@@ -118,6 +118,11 @@ struct Heard {
     dragged: Vec<clipboard::Dragged>,
     dragged_in: Option<WlDataOffer>,
     selected: Vec<Option<clipboard::Selected>>,
+    held: Vec<pointers::Held>,
+    presented: Vec<Option<u64>>,
+    tokens: Vec<String>,
+    decorated: Vec<manners::Decorated>,
+    logical: Vec<(i32, i32)>,
     controlled: [Option<clipboard::Controlled>; 2],
     told: Vec<(u32, u64)>,
     made: Vec<WlBuffer>,
@@ -1011,11 +1016,13 @@ fn a_frame_is_answered_when_it_was_shown() {
 
     pane.surface.frame(&program.handle, ());
     desk.talk(&mut program);
-    assert!(desk.shell.callbacks().is_empty());
+    assert!(desk.shell.due_on("DP-1").is_empty());
 
     pane.surface.commit();
     desk.talk(&mut program);
-    answer(desk.shell.callbacks(), Duration::from_millis(1234));
+    desk.shell
+        .due_on("DP-1")
+        .was_shown(Duration::from_millis(1234), Duration::ZERO);
     desk.talk(&mut program);
 
     assert_eq!(program.heard.done, [1234]);
@@ -1573,7 +1580,7 @@ fn the_pointer_looks_as_the_program_below_it_wants() {
     pointer.set_cursor(0, Some(&look), 3, 4);
     desk.talk(&mut program);
     desk.point_at(410, 360);
-    assert_eq!(desk.shell.pointer().unwrap().look, Look::Arrow);
+    assert_eq!(desk.shell.pointer().unwrap().look, Look::ARROW);
 
     pointer.set_cursor(0, Some(&look), 3, 4);
     desk.talk(&mut program);
@@ -1591,7 +1598,7 @@ fn the_pointer_looks_as_the_program_below_it_wants() {
 
     drop((program, pointer, look, _pane));
     desk.display.dispatch_clients(&mut desk.shell).unwrap();
-    assert_eq!(desk.shell.pointer().unwrap().look, Look::Arrow);
+    assert_eq!(desk.shell.pointer().unwrap().look, Look::ARROW);
 }
 
 #[test]

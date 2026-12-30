@@ -127,6 +127,14 @@ impl Settings {
                 self.icons.theme.as_deref().and_then(said),
             ),
             (
+                ["pointer", "theme"],
+                self.pointer.theme.as_deref().and_then(said),
+            ),
+            (
+                ["pointer", "size"],
+                self.pointer.size.map(|size| i64::from(size).into()),
+            ),
+            (
                 ["notifications", "corner"],
                 unless_usual(&self.notifications.corner, &usual.notifications.corner),
             ),
@@ -269,7 +277,7 @@ mod tests {
 
     use crate::{
         Arranged, Buttons, Corner, Error, Icons, Keyboard, Notifications, Opens, Panel, Part,
-        Screen, Settings, Start, Text, Wallpaper,
+        Pointer, Screen, Settings, Start, Text, Wallpaper,
     };
 
     struct Folder(PathBuf);
@@ -305,6 +313,10 @@ mod tests {
             },
             icons: Icons {
                 theme: Some("breeze".to_owned()),
+            },
+            pointer: Pointer {
+                theme: Some("Adwaita".to_owned()),
+                size: Some(32),
             },
             panel: Panel {
                 edge: Edge::Left,

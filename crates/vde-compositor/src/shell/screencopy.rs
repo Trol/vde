@@ -4,7 +4,7 @@ use wayland_protocols_wlr::screencopy::v1::server::{
     zwlr_screencopy_manager_v1::{self, ZwlrScreencopyManagerV1},
 };
 use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+    Client, DataInit, Dispatch, DisplayHandle, Resource,
     backend::ClientId,
     protocol::{wl_output::WlOutput, wl_shm::Format},
 };
@@ -102,19 +102,6 @@ impl Shell {
 
             raw.buffer_done();
         }
-    }
-}
-
-impl GlobalDispatch<ZwlrScreencopyManagerV1, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<ZwlrScreencopyManagerV1>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
     }
 }
 

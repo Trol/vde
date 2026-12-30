@@ -27,6 +27,7 @@ wayland-backend.workspace = true
 wayland-protocols = { workspace = true, features = ["server", "staging", "unstable"] }
 wayland-protocols-wlr = { workspace = true, features = ["server"] }
 wayland-server.workspace = true
+xcursor.workspace = true
 
 [dev-dependencies]
 vde-protocol = { workspace = true, features = ["client"] }

@@ -6,6 +6,7 @@ use wayland_protocols::{
     wp::{
         fractional_scale::v1::server::wp_fractional_scale_v1::WpFractionalScaleV1,
         linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1,
+        presentation_time::server::wp_presentation_feedback::WpPresentationFeedback,
         viewporter::server::wp_viewport::{self, WpViewport},
     },
     xdg::shell::server::xdg_surface::XdgSurface,
@@ -14,6 +15,7 @@ use wayland_server::protocol::{wl_callback::WlCallback, wl_surface::WlSurface};
 
 use super::{
     buffer::{Attached, Fence},
+    presented::discard,
     timeline::Point as Reached,
 };
 
@@ -112,6 +114,7 @@ pub struct Change {
     pub destination: Option<Option<Size>>,
     pub geometry: Option<Rect>,
     pub callbacks: Vec<WlCallback>,
+    pub feedbacks: Vec<WpPresentationFeedback>,
     pub stack: Option<Vec<SurfaceId>>,
     pub places: Vec<(SurfaceId, Point)>,
     pub touched: Option<Option<Region>>,
@@ -134,6 +137,7 @@ impl Change {
         self.destination = later.destination.or(self.destination);
         self.geometry = later.geometry.or(self.geometry);
         self.callbacks.append(&mut later.callbacks);
+        discard(mem::replace(&mut self.feedbacks, later.feedbacks));
         self.stack = later.stack.or(self.stack.take());
         self.places.append(&mut later.places);
         self.touched = later.touched.or(self.touched.take());
@@ -164,6 +168,7 @@ pub struct Surface {
     pub on: Vec<String>,
     pub unread: Option<Unread>,
     pub callbacks: Vec<WlCallback>,
+    pub feedbacks: Vec<WpPresentationFeedback>,
     pub stack: Vec<SurfaceId>,
     pub moved: Point,
     pixels: Option<Size>,
@@ -190,6 +195,7 @@ impl Surface {
             on: Vec::new(),
             unread: None,
             callbacks: Vec::new(),
+            feedbacks: Vec::new(),
             stack: vec![id],
             moved: Point::default(),
             pixels: None,
@@ -298,6 +304,7 @@ impl Surface {
         }
 
         self.callbacks.extend(change.callbacks);
+        discard(mem::replace(&mut self.feedbacks, change.feedbacks));
         self.moved.x = self.moved.x.saturating_add(change.moved.x);
         self.moved.y = self.moved.y.saturating_add(change.moved.y);
 

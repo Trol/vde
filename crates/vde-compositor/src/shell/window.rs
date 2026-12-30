@@ -5,9 +5,7 @@ use wayland_protocols::xdg::shell::server::{
     xdg_toplevel::{self, State, WmCapabilities, XdgToplevel},
     xdg_wm_base::{self, XdgWmBase},
 };
-use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, backend::ClientId,
-};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
 
 use super::{
     Shell,
@@ -326,19 +324,6 @@ impl Shell {
 
 fn packed(values: impl IntoIterator<Item = u32>) -> Vec<u8> {
     values.into_iter().flat_map(u32::to_ne_bytes).collect()
-}
-
-impl GlobalDispatch<XdgWmBase, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<XdgWmBase>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
-    }
 }
 
 impl Dispatch<XdgWmBase, ()> for Shell {

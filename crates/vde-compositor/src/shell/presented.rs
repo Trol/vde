@@ -1,0 +1,160 @@
+use std::time::Duration;
+
+use wayland_protocols::wp::presentation_time::server::{
+    wp_presentation::{self, WpPresentation},
+    wp_presentation_feedback::{self, Kind, WpPresentationFeedback},
+};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+    protocol::{wl_callback::WlCallback, wl_output::WlOutput},
+};
+
+use super::{Shell, surface::SurfaceId};
+
+#[derive(Debug, Default)]
+pub struct Due {
+    callbacks: Vec<WlCallback>,
+    feedbacks: Vec<(WpPresentationFeedback, Vec<WlOutput>)>,
+}
+
+impl Due {
+    #[cfg(test)]
+    pub const fn is_empty(&self) -> bool {
+        self.callbacks.is_empty() && self.feedbacks.is_empty()
+    }
+
+    pub fn join(&mut self, other: Self) {
+        self.callbacks.extend(other.callbacks);
+        self.feedbacks.extend(other.feedbacks);
+    }
+
+    pub fn was_shown(&mut self, at: Duration, period: Duration) {
+        let (seconds, period) = (at.as_secs(), period.as_nanos() as u32);
+
+        for callback in self.callbacks.drain(..) {
+            callback.done(at.as_millis() as u32);
+        }
+
+        for (feedback, outputs) in self.feedbacks.drain(..) {
+            for output in &outputs {
+                feedback.sync_output(output);
+            }
+
+            feedback.presented(
+                (seconds >> 32) as u32,
+                seconds as u32,
+                at.subsec_nanos(),
+                period,
+                0,
+                0,
+                Kind::Vsync | Kind::HwClock | Kind::HwCompletion,
+            );
+        }
+    }
+
+    pub fn was_never_shown(&mut self) {
+        for callback in self.callbacks.drain(..) {
+            callback.done(0);
+        }
+
+        discard(self.feedbacks.drain(..).map(|(feedback, _)| feedback));
+    }
+}
+
+impl Shell {
+    pub fn due_on(&mut self, screen: &str) -> Due {
+        let put_away: Vec<SurfaceId> = self
+            .surfaces
+            .keys()
+            .copied()
+            .filter(|id| self.is_put_away(*id))
+            .collect();
+        let outputs = self
+            .screens
+            .iter()
+            .find(|known| known.shown.name == screen)
+            .map(|known| known.bound.as_slice())
+            .unwrap_or_default();
+        let mut due = Due::default();
+
+        for (id, surface) in &mut self.surfaces {
+            let is_elsewhere = surface.on.first().is_some_and(|first| first != screen);
+
+            if is_elsewhere || put_away.contains(id) {
+                continue;
+            }
+
+            due.callbacks.append(&mut surface.callbacks);
+
+            for feedback in std::mem::take(&mut surface.feedbacks) {
+                let theirs = outputs
+                    .iter()
+                    .filter(|output| output.id().same_client_as(&feedback.id()))
+                    .cloned()
+                    .collect();
+
+                due.feedbacks.push((feedback, theirs));
+            }
+        }
+
+        due
+    }
+}
+
+pub fn discard(feedbacks: impl IntoIterator<Item = WpPresentationFeedback>) {
+    for feedback in feedbacks {
+        feedback.discarded();
+    }
+}
+
+impl GlobalDispatch<WpPresentation, ()> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<WpPresentation>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        const MONOTONIC: u32 = 1;
+
+        data.init(new, ()).clock_id(MONOTONIC);
+    }
+}
+
+impl Dispatch<WpPresentation, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &WpPresentation,
+        request: wp_presentation::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let wp_presentation::Request::Feedback { surface, callback } = request {
+            let feedback = data.init(callback, ());
+            let surface = surface
+                .data::<SurfaceId>()
+                .and_then(|id| shell.surfaces.get_mut(id));
+
+            match surface {
+                Some(surface) => surface.pending.feedbacks.push(feedback),
+                None => feedback.discarded(),
+            }
+        }
+    }
+}
+
+impl Dispatch<WpPresentationFeedback, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WpPresentationFeedback,
+        _: wp_presentation_feedback::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}

@@ -87,7 +87,7 @@ impl App for Launcher {
             }
         };
 
-        match vde_programs::start(&self.programs[place]) {
+        match vde_programs::start(&self.programs[place], &vde_toolkit::said_to_a_new_program()) {
             Ok(()) => desk.close(),
 
             Err(error) => {

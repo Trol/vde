@@ -8,23 +8,21 @@ use std::{
 };
 
 use rustix::fs::makedev;
-use vde_core::{DeviceNumber, Layout, Point, Rect, Seen, Size};
+use vde_core::{DeviceNumber, Layout, Point, Rect, Size};
 use vde_kms::Card;
 use vde_render::{Framed, Image, Picture, Renderer, Scene};
 use vde_seat::{Control, DeviceId, Taken};
 
 use crate::{
     above::Pointed,
-    arrow,
     captures::Captures,
     error::{Error, Result},
     monitor::{Monitor, Wishes},
+    shapes::Shaped,
     shell::{
         Attached, Buffer, Drawn, Gpu, Look, Placed, Pointer, Rows, Shell, SurfaceId, View, Written,
     },
 };
-
-const ARROW: u64 = 0;
 
 struct Kept {
     number: u64,
@@ -83,12 +81,10 @@ impl Graphics {
             .min()
     }
 
-    pub fn heed(&mut self, wishes: &Wishes) -> Result<()> {
+    pub fn heed(&mut self, wishes: &Wishes) {
         for monitor in &mut self.monitors {
-            monitor.heed(wishes, &self.renderer)?;
+            monitor.heed(wishes);
         }
-
-        Ok(())
     }
 
     pub fn has_changed(&mut self) {
@@ -223,7 +219,7 @@ impl Graphics {
         self.captures.hand_over(now);
     }
 
-    fn take_a_picture(&mut self, monitor: &Monitor, shell: &mut Shell) {
+    fn take_a_picture(&mut self, monitor: &mut Monitor, shell: &mut Shell) {
         for capture in shell.captures_due(monitor.name()) {
             let pointed = self
                 .pointed_on(monitor, shell)
@@ -253,12 +249,12 @@ impl Graphics {
                 .is_some_and(|starts| starts <= now);
 
             let drawn = if is_due {
-                let pointed = self.pointed_on(&monitor, shell);
+                let pointed = self.pointed_on(&mut monitor, shell);
                 let pointed = pointed.as_ref();
                 let scene = monitor.needs_the_whole(pointed).then(|| {
                     let is_above = monitor.is_whole_without_the_pointer(pointed);
 
-                    monitor.wait_with(shell.callbacks());
+                    monitor.wait_with(shell.due_on(monitor.name()));
                     self.scene_on(&monitor, shell, pointed.filter(|_| !is_above))
                 });
 
@@ -268,7 +264,7 @@ impl Graphics {
             };
 
             if is_due || monitor.rhythm.is_at_rest() {
-                self.take_a_picture(&monitor, shell);
+                self.take_a_picture(&mut monitor, shell);
             }
 
             match drawn {
@@ -385,7 +381,7 @@ impl Graphics {
         scene
     }
 
-    fn pointed_on(&self, monitor: &Monitor, shell: &Shell) -> Option<Pointed> {
+    fn pointed_on(&self, monitor: &mut Monitor, shell: &Shell) -> Option<Pointed> {
         let Pointer {
             exactly_at: [x, y],
             look,
@@ -394,49 +390,57 @@ impl Graphics {
         let screen = shell.area_of(monitor.name())?;
         let scale = monitor.scale;
 
-        let (number, tip, size, seen, picture) = match look {
+        let Shaped {
+            number,
+            picture,
+            tip,
+            size,
+            seen,
+        } = match look {
             Look::Nothing => return None,
-            Look::Arrow => (ARROW, arrow::TIP, arrow::SIZE, Seen::WHOLE, &monitor.arrow),
+            Look::Shape(shape) => monitor.shapes.shaped(shape, &self.renderer).ok()?,
 
             Look::Surface { surface, tip } => {
                 let kept = self.kept.get(&surface)?;
+                let area = scale.area(Rect {
+                    size: shell.size_of(surface)?,
+                    ..Rect::default()
+                });
 
-                (
-                    kept.number,
-                    tip,
-                    shell.size_of(surface)?,
-                    shell.seen_of(surface)?,
-                    &kept.picture,
-                )
+                Shaped {
+                    number: kept.number,
+                    picture: kept.picture.clone(),
+                    tip: Point {
+                        x: scale.to_physical(tip.x),
+                        y: scale.to_physical(tip.y),
+                    },
+                    size: area.size,
+                    seen: shell.seen_of(surface)?,
+                }
             }
         };
         let pixel = |place: f64, start: i32, tip: i32| {
             let pixel = ((place - f64::from(start)) * scale.factor()).round() as i32;
 
-            pixel.saturating_sub(scale.to_physical(tip))
+            pixel.saturating_sub(tip)
         };
         let area = Rect {
             origin: Point {
                 x: pixel(x, screen.origin.x, tip.x),
                 y: pixel(y, screen.origin.y, tip.y),
             },
-            size: scale
-                .area(Rect {
-                    size,
-                    ..Rect::default()
-                })
-                .size,
+            size,
         };
         let whole = Rect {
             size: monitor.output().size(),
             ..Rect::default()
         };
 
-        (!area.is_empty() && area.meets(&whole)).then(|| Pointed {
+        (!area.is_empty() && area.meets(&whole)).then_some(Pointed {
             number,
             area,
             seen,
-            picture: picture.clone(),
+            picture,
         })
     }
 
@@ -490,7 +494,7 @@ impl Graphics {
             imported: HashMap::new(),
             captures: Captures::default(),
             is_ours: false,
-            last_number: ARROW,
+            last_number: 0,
         };
 
         if taken.is_active {

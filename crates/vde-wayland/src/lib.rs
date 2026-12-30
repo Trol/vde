@@ -15,6 +15,7 @@ mod screens;
 mod state;
 mod station;
 mod summons;
+mod token;
 mod touch;
 mod transfer;
 mod wake;
@@ -36,6 +37,7 @@ pub use crate::{
     state::{LINES_A_NOTCH, PIXELS_A_LINE},
     station::{Screen, Station},
     summons::{Bell, Choosing, Summons},
+    token::token_to_come_to_the_front,
     transfer::{Arrived, Source},
     wake::Waker,
     window::{Opening, PointerShape, SCALE_ONE, Window, Wire, is_ready},

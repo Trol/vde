@@ -8,6 +8,7 @@ use std::{
     },
 };
 
+use rustix::fs::{MemfdFlags, memfd_create};
 use vde_core::Size;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
@@ -50,6 +51,23 @@ impl Buffer {
             size,
             stride: u32::try_from(stride).ok()?,
             has_alpha,
+        })
+    }
+
+    pub fn of_one(pixel: [u8; 4]) -> io::Result<Self> {
+        let memory = File::from(memfd_create("pixel", MemfdFlags::CLOEXEC)?);
+
+        memory.write_all_at(&pixel, 0)?;
+
+        Ok(Self {
+            memory: Arc::new(memory),
+            offset: 0,
+            size: Size {
+                width: 1,
+                height: 1,
+            },
+            stride: BYTES_OF_A_PIXEL as u32,
+            has_alpha: true,
         })
     }
 

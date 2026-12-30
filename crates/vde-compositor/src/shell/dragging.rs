@@ -7,7 +7,7 @@ use wayland_protocols::xdg::toplevel_drag::v1::server::{
     xdg_toplevel_drag_v1::{self, XdgToplevelDragV1},
 };
 use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+    Client, DataInit, Dispatch, DisplayHandle, Resource,
     backend::ClientId,
     protocol::{
         wl_data_device_manager::DndAction,
@@ -533,19 +533,6 @@ impl Dispatch<WlDataOffer, Offered> for Shell {
         {
             source.cancelled();
         }
-    }
-}
-
-impl GlobalDispatch<XdgToplevelDragManagerV1, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<XdgToplevelDragManagerV1>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
     }
 }
 

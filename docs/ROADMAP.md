@@ -15,7 +15,6 @@ seen answer sooner goes first.
 ## 1. A window
 
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
-- [S] `vde-compositor`: `xdg-output`, for programs that ask how large a scaled screen is.
 - [M] `vde-input`: pointer acceleration, touchpads and their gestures in pure Rust.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] The keyboard layout of the machine's console taken where the settings name none.
@@ -52,9 +51,9 @@ seen answer sooner goes first.
 - [S] What is pinned to the panel put in another order by dragging it.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
 - [S] `ext-idle-notify-v1`, `idle-inhibit-v1` and `ext-session-lock-v1`, for tools of others.
-- [M] `relative-pointer-v1` and `pointer-constraints-v1`, for games, and `cursor-shape-v1`, for everyone.
-- [S] `presentation-time`, `single-pixel-buffer-v1`, `alpha-modifier-v1`, `content-type-v1`, `xdg-activation-v1`
-  and `xdg-decoration-v1`.
+- [S] `alpha-modifier-v1`, `content-type-v1`, `fifo-v1` and `commit-timing-v1`.
+- [S] A window that asks to be seen and may not come to the front, told apart in the panel.
+- [S] Pointers that move, such as the one that waits, moving.
 - [S] A list of the windows, shown while they are switched by the keyboard.
 - [S] The panel's screen, and the day and time as the person's language writes them.
 - [S] What could not be started or done, said beside the panel.

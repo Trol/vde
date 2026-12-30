@@ -7,8 +7,11 @@ mod drawn;
 mod knobs;
 mod launcher;
 mod layer;
+mod manners;
 mod parts;
+mod pointers;
 mod popup;
+mod presented;
 mod scaling;
 mod screencopy;
 mod screens;
@@ -37,6 +40,7 @@ use vde_input::Keys;
 use vde_kms::Timelines;
 use vde_protocol::server::{vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1};
 use vde_wm::{Desktop, Rules, WindowId};
+pub use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_device_v1::Shape;
 use wayland_protocols::{
     ext::{
         data_control::v1::server::ext_data_control_manager_v1::ExtDataControlManagerV1,
@@ -48,15 +52,24 @@ use wayland_protocols::{
         image_copy_capture::v1::server::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1,
     },
     wp::{
+        cursor_shape::v1::server::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
         fractional_scale::v1::server::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
         linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
         linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
+        pointer_constraints::zv1::server::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1,
+        pointer_warp::v1::server::wp_pointer_warp_v1::WpPointerWarpV1,
+        presentation_time::server::wp_presentation::WpPresentation,
         primary_selection::zv1::server::zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
+        relative_pointer::zv1::server::zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
+        single_pixel_buffer::v1::server::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
         viewporter::server::wp_viewporter::WpViewporter,
     },
     xdg::{
+        activation::v1::server::xdg_activation_v1::XdgActivationV1,
+        decoration::zv1::server::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
         shell::server::{xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase},
         toplevel_drag::v1::server::xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1,
+        xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1,
     },
 };
 use wayland_protocols_wlr::{
@@ -64,11 +77,10 @@ use wayland_protocols_wlr::{
     screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
 };
 use wayland_server::{
-    DisplayHandle, Resource,
+    Client, DataInit, DisplayHandle, GlobalDispatch, New, Resource,
     protocol::{
-        wl_callback::WlCallback, wl_compositor::WlCompositor,
-        wl_data_device_manager::WlDataDeviceManager, wl_region::WlRegion, wl_seat::WlSeat,
-        wl_shm::WlShm, wl_subcompositor::WlSubcompositor,
+        wl_compositor::WlCompositor, wl_data_device_manager::WlDataDeviceManager,
+        wl_region::WlRegion, wl_seat::WlSeat, wl_shm::WlShm, wl_subcompositor::WlSubcompositor,
     },
 };
 
@@ -79,7 +91,9 @@ use self::{
     dragging::Dragging,
     drawn::Assembled,
     launcher::Launchers,
+    manners::Tokens,
     parts::{Layer, ShellPart},
+    pointers::Pointers,
     popup::Popup,
     screens::Screen,
     seat::Seat,
@@ -94,11 +108,54 @@ pub use self::{
     capture::{Capture, View},
     drawn::{Drawn, Gpu},
     parts::Guest,
+    presented::Due,
     screens::Shown,
     seat::{Look, Pointer},
     shm::Buffer as Written,
     surface::{Rows, SurfaceId, Unread},
 };
+
+macro_rules! offered_as_they_are {
+    ($($interface:ty),* $(,)?) => {
+        $(impl GlobalDispatch<$interface, ()> for Shell {
+            fn bind(
+                _: &mut Self,
+                _: &DisplayHandle,
+                _: &Client,
+                new: New<$interface>,
+                (): &(),
+                data: &mut DataInit<'_, Self>,
+            ) {
+                data.init(new, ());
+            }
+        })*
+    };
+}
+
+offered_as_they_are!(
+    ExtDataControlManagerV1,
+    ExtForeignToplevelImageCaptureSourceManagerV1,
+    ExtImageCopyCaptureManagerV1,
+    ExtOutputImageCaptureSourceManagerV1,
+    WlCompositor,
+    WlDataDeviceManager,
+    WlSubcompositor,
+    WpCursorShapeManagerV1,
+    WpFractionalScaleManagerV1,
+    WpPointerWarpV1,
+    WpSinglePixelBufferManagerV1,
+    WpViewporter,
+    XdgActivationV1,
+    XdgToplevelDragManagerV1,
+    XdgWmBase,
+    ZwlrLayerShellV1,
+    ZwlrScreencopyManagerV1,
+    ZwpPointerConstraintsV1,
+    ZwpPrimarySelectionDeviceManagerV1,
+    ZwpRelativePointerManagerV1,
+    ZxdgDecorationManagerV1,
+    ZxdgOutputManagerV1,
+);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placed {
@@ -120,6 +177,7 @@ pub struct Shell {
     parts: Vec<ShellPart>,
     watchers: Vec<Watcher>,
     launchers: Launchers,
+    tokens: Tokens,
     knobs: Option<VdeKnobsV1>,
     pub is_left: bool,
     corner: Corner,
@@ -127,6 +185,7 @@ pub struct Shell {
     seat: Seat,
     clipboard: Clipboard,
     dragging: Dragging,
+    pointers: Pointers,
     desktop: Desktop,
     screens: Vec<Screen>,
     assembled: Assembled,
@@ -150,6 +209,11 @@ impl Shell {
         const OLDER_CAPTURES: u32 = 3;
         const CLIPBOARD: u32 = 3;
         const SELECTION: u32 = 1;
+        const POINTERS: u32 = 1;
+        const SHAPES: u32 = 2;
+        const PRESENTATION: u32 = 2;
+        const OUTPUTS: u32 = 3;
+        const MANNERS: u32 = 1;
         const SCALES: u32 = 1;
         const PARTS: u32 = 1;
 
@@ -162,6 +226,15 @@ impl Shell {
         handle.create_global::<Self, ZwpPrimarySelectionDeviceManagerV1, ()>(SELECTION, ());
         handle.create_global::<Self, ExtDataControlManagerV1, ()>(SELECTION, ());
         handle.create_global::<Self, XdgToplevelDragManagerV1, ()>(SELECTION, ());
+        handle.create_global::<Self, ZwpPointerConstraintsV1, ()>(POINTERS, ());
+        handle.create_global::<Self, ZwpRelativePointerManagerV1, ()>(POINTERS, ());
+        handle.create_global::<Self, WpPointerWarpV1, ()>(POINTERS, ());
+        handle.create_global::<Self, WpCursorShapeManagerV1, ()>(SHAPES, ());
+        handle.create_global::<Self, WpPresentation, ()>(PRESENTATION, ());
+        handle.create_global::<Self, WpSinglePixelBufferManagerV1, ()>(MANNERS, ());
+        handle.create_global::<Self, ZxdgOutputManagerV1, ()>(OUTPUTS, ());
+        handle.create_global::<Self, ZxdgDecorationManagerV1, ()>(MANNERS, ());
+        handle.create_global::<Self, XdgActivationV1, ()>(MANNERS, ());
         handle.create_global::<Self, WpViewporter, ()>(SCALES, ());
         handle.create_global::<Self, WpFractionalScaleManagerV1, ()>(SCALES, ());
 
@@ -187,6 +260,7 @@ impl Shell {
             parts: Vec::new(),
             watchers: Vec::new(),
             launchers: Launchers::default(),
+            tokens: Tokens::default(),
             knobs: None,
             is_left: false,
             corner: Corner::default(),
@@ -194,6 +268,7 @@ impl Shell {
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),
             dragging: Dragging::default(),
+            pointers: Pointers::default(),
             desktop: Desktop::default(),
             screens: Vec::new(),
             assembled: HashMap::new(),
@@ -268,21 +343,6 @@ impl Shell {
 
     pub fn discarded(&mut self) -> Vec<u64> {
         mem::take(&mut self.discarded)
-    }
-
-    pub fn callbacks(&mut self) -> Vec<WlCallback> {
-        let put_away: Vec<SurfaceId> = self
-            .surfaces
-            .keys()
-            .copied()
-            .filter(|id| self.is_put_away(*id))
-            .collect();
-
-        self.surfaces
-            .iter_mut()
-            .filter(|(id, _)| !put_away.contains(id))
-            .flat_map(|(_, surface)| mem::take(&mut surface.callbacks))
-            .collect()
     }
 
     fn is_put_away(&self, surface: SurfaceId) -> bool {
@@ -626,8 +686,18 @@ impl Shell {
             }
         }
 
+        presented::discard(
+            [
+                surface.feedbacks,
+                surface.waiting.feedbacks,
+                surface.pending.feedbacks,
+            ]
+            .into_iter()
+            .flatten(),
+        );
         self.is_without(id);
         self.drags_without(id);
+        self.holds_without(id);
         self.forgotten.push(id);
         self.is_stale = true;
     }
@@ -639,11 +709,5 @@ fn shifted(at: Point, geometry: Option<Rect>) -> Point {
     Point {
         x: at.x.saturating_sub(inset.x),
         y: at.y.saturating_sub(inset.y),
-    }
-}
-
-pub fn answer(callbacks: impl IntoIterator<Item = WlCallback>, at: Duration) {
-    for callback in callbacks {
-        callback.done(at.as_millis() as u32);
     }
 }

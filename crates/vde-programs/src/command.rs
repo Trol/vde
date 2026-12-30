@@ -12,8 +12,8 @@ use crate::{
     used::Used,
 };
 
-pub fn start(entry: &Entry) -> Result<()> {
-    let mut child = begun(entry)?;
+pub fn start(entry: &Entry, environment: &[(&str, String)]) -> Result<()> {
+    let mut child = begun(entry, environment)?;
     let id = entry.id.clone();
 
     thread::spawn(move || {
@@ -23,7 +23,7 @@ pub fn start(entry: &Entry) -> Result<()> {
     Ok(())
 }
 
-fn begun(entry: &Entry) -> Result<Child> {
+fn begun(entry: &Entry, environment: &[(&str, String)]) -> Result<Child> {
     let name = || entry.name.clone();
     let mut words = words_of(&entry.command, &entry.name);
 
@@ -41,6 +41,7 @@ fn begun(entry: &Entry) -> Result<Child> {
 
     command
         .args(&words[1..])
+        .envs(environment.iter().map(|(name, said)| (name, said)))
         .stdin(Stdio::null())
         .process_group(0);
 
@@ -162,13 +163,19 @@ mod tests {
 
     #[test]
     fn a_program_that_is_there_starts_and_one_that_is_not_says_so() {
-        assert!(begun(&entry("true %U")).unwrap().wait().unwrap().success());
+        assert!(
+            begun(&entry("true %U"), &[])
+                .unwrap()
+                .wait()
+                .unwrap()
+                .success()
+        );
         assert!(matches!(
-            begun(&entry("/no/such/program")),
+            begun(&entry("/no/such/program"), &[]),
             Err(Error::NotStarted { .. })
         ));
         assert!(matches!(
-            begun(&entry("%U")),
+            begun(&entry("%U"), &[]),
             Err(Error::NothingToStart { .. })
         ));
     }

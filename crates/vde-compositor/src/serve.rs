@@ -24,6 +24,7 @@ use crate::{
     error::{Error, Result},
     graphics::Graphics,
     monitor::{Monitor, Wishes},
+    shapes::Pointers,
     shell::Unread,
     wayland::Wayland,
 };
@@ -365,7 +366,7 @@ impl Server {
         let wishes = wishes_of(&settings);
 
         for graphics in &mut self.graphics {
-            graphics.heed(&wishes)?;
+            graphics.heed(&wishes);
         }
 
         if settings.keyboard != self.settings.keyboard {
@@ -569,6 +570,7 @@ fn wishes_of(settings: &Settings) -> Wishes {
     Wishes {
         ground: Wear::of(Theme::of(settings.appearance)).floor.into(),
         scales,
+        pointer: Pointers::wished_for(settings.pointer.theme.as_deref(), settings.pointer.size),
     }
 }
 

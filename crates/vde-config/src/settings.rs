@@ -124,6 +124,13 @@ pub struct Icons {
     pub theme: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Pointer {
+    pub theme: Option<String>,
+    pub size: Option<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Notifications {
@@ -149,6 +156,7 @@ pub struct Settings {
     pub screens: BTreeMap<String, Screen>,
     pub text: Text,
     pub icons: Icons,
+    pub pointer: Pointer,
     pub panel: Panel,
     pub start: Start,
     pub wallpaper: Wallpaper,
@@ -252,6 +260,7 @@ impl Default for Settings {
             screens: BTreeMap::new(),
             text: Text::default(),
             icons: Icons::default(),
+            pointer: Pointer::default(),
             panel: Panel::default(),
             start: Start::default(),
             wallpaper: Wallpaper::default(),

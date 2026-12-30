@@ -8,7 +8,7 @@ use vde_protocol::client::{
 };
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, event_created_child};
 
-use super::{Desk, Heard, LETTER, Pane, Program, Typed, answer, parts::PART};
+use super::{Desk, Heard, LETTER, Pane, Program, Typed, parts::PART};
 
 pub struct Told {
     raw: VdeWindowV1,
@@ -248,11 +248,13 @@ fn a_minimized_window_is_asked_for_no_picture_until_it_is_back() {
     desk.talk(&mut program);
     desk.talk(&mut panel);
 
-    assert!(desk.shell.callbacks().is_empty());
+    assert!(desk.shell.due_on("DP-1").is_empty());
 
     panel.heard.windows[0].raw.activate();
     desk.talk(&mut panel);
-    answer(desk.shell.callbacks(), Duration::from_millis(7));
+    desk.shell
+        .due_on("DP-1")
+        .was_shown(Duration::from_millis(7), Duration::ZERO);
     desk.talk(&mut program);
 
     assert_eq!(program.heard.done, [7]);

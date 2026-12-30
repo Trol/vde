@@ -4,8 +4,8 @@ use wayland_protocols_wlr::layer_shell::v1::server::{
     zwlr_layer_surface_v1::{self, Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1},
 };
 use wayland_server::{
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
-    backend::ClientId, protocol::wl_output::WlOutput,
+    Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum, backend::ClientId,
+    protocol::wl_output::WlOutput,
 };
 
 use super::{
@@ -181,19 +181,6 @@ fn layer_of(layer: WEnum<zwlr_layer_shell_v1::Layer>) -> Option<Layer> {
         zwlr_layer_shell_v1::Layer::Overlay => Layer::Above,
         _ => return None,
     })
-}
-
-impl GlobalDispatch<ZwlrLayerShellV1, ()> for Shell {
-    fn bind(
-        _: &mut Self,
-        _: &DisplayHandle,
-        _: &Client,
-        new: New<ZwlrLayerShellV1>,
-        (): &(),
-        data: &mut DataInit<'_, Self>,
-    ) {
-        data.init(new, ());
-    }
 }
 
 impl Dispatch<ZwlrLayerShellV1, ()> for Shell {

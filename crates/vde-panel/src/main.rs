@@ -545,7 +545,7 @@ impl Panel {
 }
 
 fn begin(program: &Program, desk: &mut Desk<Message>) {
-    match vde_programs::start(program) {
+    match vde_programs::start(program, &vde_toolkit::said_to_a_new_program()) {
         Ok(()) => desk.leave_the_leaf(),
         Err(error) => desk.say(error.to_string()),
     }

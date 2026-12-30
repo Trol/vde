@@ -1,3 +1,7 @@
+mod pointers;
+
+pub use crate::pointers::names_of_a_pointer;
+
 const _: &[u8] = include_bytes!("../protocols/vde-shell-v1.xml");
 
 #[cfg(feature = "client")]

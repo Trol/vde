@@ -10,7 +10,7 @@ pub use crate::{
     command::{found, start},
     entry::{Entry, Group, Kind},
     error::{Error, Result},
-    icons::{Icons, Shelf, icon_themes},
+    icons::{Icons, Shelf, icon_themes, pointer_themes},
     programs::{all, of_a_window},
     used::Used,
 };

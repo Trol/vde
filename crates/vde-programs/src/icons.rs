@@ -229,6 +229,20 @@ pub fn icon_themes() -> Vec<String> {
     names
 }
 
+pub fn pointer_themes() -> Vec<String> {
+    let mut names: Vec<String> = folders_of_themes()
+        .iter()
+        .filter_map(|folder| fs::read_dir(folder).ok())
+        .flat_map(|themes| themes.flatten())
+        .filter(|theme| theme.path().join("cursors").is_dir())
+        .filter_map(|theme| theme.file_name().into_string().ok())
+        .collect();
+
+    names.sort_by_cached_key(|name| name.to_lowercase());
+    names.dedup();
+    names
+}
+
 fn folders_of_themes() -> Vec<PathBuf> {
     env::home_dir()
         .map(|home| home.join(".icons"))

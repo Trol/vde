@@ -9,7 +9,13 @@ use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 use vde_core::{Point, Rect, Size};
 use vde_input::{Change, Input, Keys};
 use vde_wm::{Placement, WindowId};
-use wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
+use wayland_protocols::{
+    wp::cursor_shape::v1::server::{
+        wp_cursor_shape_device_v1::{self, Shape, WpCursorShapeDeviceV1},
+        wp_cursor_shape_manager_v1::{self, WpCursorShapeManagerV1},
+    },
+    xdg::shell::server::xdg_toplevel::ResizeEdge,
+};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
     backend::ClientId,
@@ -34,7 +40,7 @@ const FINE_SINCE: u32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
-    Arrow,
+    Shape(Shape),
     Nothing,
     Surface { surface: SurfaceId, tip: Point },
 }
@@ -67,6 +73,10 @@ pub struct Edges {
     pub bottom: bool,
     pub left: bool,
     pub right: bool,
+}
+
+impl Look {
+    pub const ARROW: Self = Self::Shape(Shape::Default);
 }
 
 impl Edges {
@@ -121,6 +131,7 @@ pub struct Seat {
     pointers: Vec<WlPointer>,
     buttons: Vec<u16>,
     place: Option<(f64, f64)>,
+    pointed_to: Option<(f64, f64)>,
     look: Look,
     grab: Option<Grab>,
     is_asleep: bool,
@@ -137,6 +148,10 @@ impl Seat {
         self.place
     }
 
+    pub const fn put(&mut self, place: (f64, f64)) {
+        self.place = Some(place);
+    }
+
     pub fn modifiers(&self) -> u32 {
         self.keys.modifiers().pressed
     }
@@ -149,7 +164,8 @@ impl Seat {
             pointers: Vec::new(),
             buttons: Vec::new(),
             place: None,
-            look: Look::Arrow,
+            pointed_to: None,
+            look: Look::ARROW,
             grab: None,
             is_asleep: false,
             typed_into: None,
@@ -219,11 +235,7 @@ impl Shell {
 
             Input::Button { code, is_pressed } => self.click(code, is_pressed, time),
 
-            Input::Moved { right, down } => {
-                let (x, y) = self.seat.place.unwrap_or_else(|| self.middle());
-
-                self.point_at((x + right, y + down), time);
-            }
+            Input::Moved { right, down } => self.move_by((right, down), at),
 
             Input::PointedAt { across, down } => {
                 let home = self.home();
@@ -231,11 +243,37 @@ impl Shell {
                     f64::from(home.origin.x) + across * f64::from(home.size.width),
                     f64::from(home.origin.y) + down * f64::from(home.size.height),
                 );
+                let before = self.seat.pointed_to.replace(place).unwrap_or(place);
 
-                self.point_at(place, time);
+                self.moves_by((place.0 - before.0, place.1 - before.1), at);
+
+                if self.is_the_pointer_locked() {
+                    self.frame_the_pointers();
+                } else {
+                    self.point_at(place, time);
+                }
             }
 
             Input::Scrolled { right, down } => self.scroll(right, down, time),
+        }
+    }
+
+    fn move_by(&mut self, by: (f64, f64), at: Duration) {
+        self.moves_by(by, at);
+
+        if self.is_the_pointer_locked() {
+            self.frame_the_pointers();
+            return;
+        }
+
+        let (x, y) = self.seat.place.unwrap_or_else(|| self.middle());
+
+        self.point_at((x + by.0, y + by.1), at.as_millis() as u32);
+    }
+
+    pub(super) fn point_where_it_is(&mut self) {
+        if let Some(place) = self.seat.place {
+            self.point_at(place, 0);
         }
     }
 
@@ -325,6 +363,8 @@ impl Shell {
                 self.enter(keyboard, serial);
             }
         }
+
+        self.hold_the_pointer();
     }
 
     pub(super) fn holds_the_key(&self, code: u16) -> bool {
@@ -343,7 +383,7 @@ impl Shell {
 
         if self.seat.pointed_at == Some(surface) {
             self.seat.pointed_at = None;
-            self.seat.look = Look::Arrow;
+            self.seat.look = Look::ARROW;
         }
     }
 
@@ -381,7 +421,7 @@ impl Shell {
         }
 
         self.seat.pointed_at = below;
-        self.seat.look = Look::Arrow;
+        self.seat.look = Look::ARROW;
         self.is_stale = true;
 
         if let Some(now) = below.and_then(|id| self.surfaces.get(&id)) {
@@ -393,6 +433,8 @@ impl Shell {
                 finish(pointer);
             }
         }
+
+        self.hold_the_pointer();
     }
 
     pub(super) fn begin_to_move(&mut self, window: WindowId) {
@@ -636,6 +678,7 @@ impl Shell {
         let Some(place) = self.on_a_screen(place) else {
             return;
         };
+        let place = self.confined(self.seat.place.unwrap_or(place), place);
 
         self.seat.place = Some(place);
         self.has_the_pointer_moved = true;
@@ -663,6 +706,8 @@ impl Shell {
                 pointer.motion(time, x, y);
                 finish(pointer);
             }
+
+            self.hold_the_pointer();
         }
     }
 
@@ -781,6 +826,13 @@ impl Shell {
             .is_some_and(|(menu, other)| !menu.raw.id().same_client_as(&other.raw.id()))
     }
 
+    fn is_pointed_at_a_surface_of(&self, program: &impl Resource) -> bool {
+        self.seat
+            .pointed_at
+            .and_then(|id| self.surfaces.get(&id))
+            .is_some_and(|surface| surface.raw.id().same_client_as(&program.id()))
+    }
+
     fn keyboards_of<'a>(&'a self, of: &'a impl Resource) -> impl Iterator<Item = &'a WlKeyboard> {
         self.seat
             .keyboards
@@ -788,7 +840,10 @@ impl Shell {
             .filter(|keyboard| keyboard.id().same_client_as(&of.id()))
     }
 
-    fn pointers_of<'a>(&'a self, of: &'a impl Resource) -> impl Iterator<Item = &'a WlPointer> {
+    pub(super) fn pointers_of<'a>(
+        &'a self,
+        of: &'a impl Resource,
+    ) -> impl Iterator<Item = &'a WlPointer> {
         self.seat
             .pointers
             .iter()
@@ -796,7 +851,7 @@ impl Shell {
     }
 }
 
-fn finish(pointer: &WlPointer) {
+pub fn finish(pointer: &WlPointer) {
     if pointer.version() >= FRAMED_SINCE {
         pointer.frame();
     }
@@ -932,11 +987,7 @@ impl Dispatch<WlPointer, ()> for Shell {
         else {
             return;
         };
-        let is_pointed_at = shell
-            .seat
-            .pointed_at
-            .and_then(|id| shell.surfaces.get(&id))
-            .is_some_and(|surface| surface.raw.id().same_client_as(&pointer.id()));
+        let is_pointed_at = shell.is_pointed_at_a_surface_of(pointer);
         let known = surface.and_then(|surface| surface.data::<SurfaceId>().copied());
 
         if let Some(surface) = known.and_then(|id| shell.surfaces.get_mut(&id)) {
@@ -962,5 +1013,60 @@ impl Dispatch<WlPointer, ()> for Shell {
 
     fn destroyed(shell: &mut Self, _: ClientId, pointer: &WlPointer, (): &()) {
         shell.seat.pointers.retain(|known| known != pointer);
+    }
+}
+
+impl Dispatch<WpCursorShapeManagerV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WpCursorShapeManagerV1,
+        request: wp_cursor_shape_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wp_cursor_shape_manager_v1::Request::GetPointer {
+                cursor_shape_device,
+                ..
+            }
+            | wp_cursor_shape_manager_v1::Request::GetTabletToolV2 {
+                cursor_shape_device,
+                ..
+            } => {
+                data.init(cursor_shape_device, ());
+            }
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WpCursorShapeDeviceV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        device: &WpCursorShapeDeviceV1,
+        request: wp_cursor_shape_device_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let wp_cursor_shape_device_v1::Request::SetShape { shape, .. } = request else {
+            return;
+        };
+        let Ok(shape) = shape.into_result() else {
+            device.post_error(
+                wp_cursor_shape_device_v1::Error::InvalidShape,
+                "there is no such shape",
+            );
+            return;
+        };
+
+        if shell.is_pointed_at_a_surface_of(device) {
+            shell.is_stale = true;
+            shell.seat.look = Look::Shape(shape);
+        }
     }
 }
