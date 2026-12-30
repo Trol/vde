@@ -508,6 +508,13 @@ Its look is vibeterm's, and its parts can be taken one by one.
   its keyboard come from `Panel`.
 - **A dialog is drawn in its window**, not as a surface of its own: `App::dialog` says what it shows, and it has a bar, holds
   the keys and the pointer, and lets menus, popups and questions rise above it. Whatever is behind it hears nothing.
+- **A program puts its own buttons in the title bar** with `App::title_buttons`, before the window buttons. Tabs make way
+  for them, and a press on one never moves the window.
+- **A program says what it is** with `App::about`. A click on its icon then offers all commands and About, which is a
+  dialog of the toolkit, the same in every program. What the computer is (`machine`) is asked on a thread of its own, for
+  it and for the About page of `vde-settings`.
+- **A card may float over the text** (`Element::Floating`). The text stays where it is, and only what is found or typed
+  is scrolled out from under the card, past the top of the file if need be.
 - **`vde-settings` draws its own pages** out of `Frame`, `Rows` and `Setting`. A row is made by a lens, a function to the one
   thing in the settings it changes: from it come what it shows, what it does and whether it can be put back. A page is made
   anew each time, so the search is all pages made and their rows sorted out.
@@ -540,7 +547,9 @@ oldest of 500 forgotten first. The colours are made of the ready accents, for da
 **`vde-editor` never waits for a disk or a search while drawing.** Files are read, saved, looked at again and chosen on other
 threads, and what is sought is sought on one of its own, which gives up on a search once another is asked for. A file is
 saved by writing beside it and renaming, with its rights and attributes, or written over where a rename would take it
-from its owner or from its other names; what somebody else changed meanwhile is never written over unasked.
+from its owner or from its other names; what somebody else changed meanwhile is never written over unasked. The ten
+texts opened last are kept in `$XDG_STATE_HOME/vde/recent-texts`, for the person alone to read, and another thread looks
+up which are still there, their icons and their dates for the start screen and "Open recent".
 
 ## Input
 

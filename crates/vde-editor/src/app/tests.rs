@@ -2,11 +2,11 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process,
-    sync::mpsc::channel,
+    sync::mpsc::{Receiver, channel},
 };
 
 use vde_toolkit::{
-    App, Desk, Element, TabAsked,
+    App, Desk, Element, TabAsked, Tone, Wish,
     config::Settings,
     document::{Action, Encoding, Ending, Indentation, Selection, TabStop},
     syntax::Language,
@@ -54,6 +54,7 @@ impl Trial {
         let mut editor = Editor::opening(Vec::new());
 
         editor.remembered_at = None;
+        editor.recent_at = None;
 
         Self {
             editor,
@@ -118,7 +119,11 @@ impl Trial {
             .tabs
             .open()
             .iter()
-            .map(|tab| tab.title().to_owned())
+            .map(|tab| {
+                let mark = if tab.is_unsaved { "• " } else { "" };
+
+                format!("{mark}{}", tab.title())
+            })
             .collect()
     }
 
@@ -488,6 +493,7 @@ fn how_texts_are_shown_is_chosen_and_stays_within_bounds() {
     trial.say(Message::UsualZoom);
     trial.say(Message::Wrap(false));
     trial.say(Message::Numbers(true));
+    trial.say(Message::New);
 
     let shown = match trial.editor.view() {
         Element::Several(_, parts) => parts.into_iter().find_map(|part| match part {
@@ -748,4 +754,152 @@ fn line_numbers_are_shown_until_they_are_turned_off() {
     trial.say(Message::Numbers(false));
 
     assert!(!trial.editor.choice.is_numbered);
+}
+
+fn titles_of_the_buttons(editor: &Editor) -> Vec<(&'static str, Tone, bool)> {
+    editor
+        .title_buttons()
+        .into_iter()
+        .map(|button| {
+            let is_pressable = button.means.is_some() || button.raises.is_some();
+
+            (button.name, button.tone, is_pressable)
+        })
+        .collect()
+}
+
+#[test]
+fn a_start_without_a_file_shows_no_tab_until_a_text_is_begun_or_opened() {
+    let folder = Folder::new("start");
+    let path = folder.holds("a.txt", "a");
+    let mut trial = Trial::new();
+
+    assert!(trial.editor.is_at_the_start());
+    assert!(trial.editor.hides_the_tabs());
+    assert_eq!(trial.editor.title(), "Text Editor");
+    assert_eq!(
+        titles_of_the_buttons(&trial.editor),
+        [("Open", Tone::Plain, true), ("More", Tone::Plain, true)]
+    );
+
+    trial.say(Message::New);
+
+    assert!(!trial.editor.is_at_the_start());
+    assert_eq!(trial.titles(), ["New text"]);
+
+    trial.say(Message::New);
+
+    assert_eq!(trial.titles(), ["New text", "New text 2"]);
+
+    let mut opened = Trial::new();
+
+    opened.say(Message::OpenLately(path));
+
+    assert!(!opened.editor.is_at_the_start());
+    assert_eq!(opened.titles(), ["a.txt"]);
+
+    let mut pasted = Trial::new();
+
+    pasted.say(Message::Paste);
+
+    assert!(!pasted.editor.is_at_the_start());
+    assert_eq!(pasted.desk.wishes(), [Wish::Paste]);
+}
+
+#[test]
+fn saving_is_marked_in_the_title_bar_only_while_something_is_unsaved() {
+    let folder = Folder::new("marked");
+    let path = folder.holds("a.txt", "a");
+    let mut trial = Trial::opening(&path);
+    let save = |trial: &Trial| titles_of_the_buttons(&trial.editor)[2];
+
+    assert_eq!(save(&trial), ("Save", Tone::Faint, true));
+
+    trial.typed("b");
+
+    assert_eq!(save(&trial), ("Save", Tone::Accent, true));
+    assert_eq!(trial.editor.title(), "• a.txt");
+
+    trial.say(Message::Save);
+
+    assert_eq!(save(&trial), ("Save", Tone::Faint, true));
+    assert_eq!(trial.editor.title(), "a.txt");
+}
+
+#[test]
+fn a_file_that_was_opened_or_saved_is_kept_as_opened_lately() {
+    let folder = Folder::new("lately");
+    let path = folder.holds("a.txt", "a");
+    let (keeps, kept) = channel();
+    let mut trial = Trial::new();
+    let opened = |kept: &Receiver<Keep>| match kept.try_recv() {
+        Ok(Keep::Opened { path, .. }) => Some(path),
+        _ => None,
+    };
+
+    trial.editor.recent_at = Some(folder.0.join("state/recent-texts"));
+    trial.editor.keeper = Some(Keeper::over(keeps));
+    trial.editor.open(path.clone());
+    trial.run();
+
+    assert_eq!(opened(&kept), Some(path.clone()));
+
+    trial.say(Message::Reload);
+
+    assert_eq!(opened(&kept), None);
+
+    trial.editor.open(folder.0.join("not-there.txt"));
+    trial.run();
+
+    assert_eq!(opened(&kept), None);
+
+    trial.typed("x");
+    trial.say(Message::Save);
+
+    assert_eq!(opened(&kept), Some(folder.0.join("not-there.txt")));
+}
+
+#[test]
+fn words_that_run_on_are_passed_over_while_whole_words_are_sought() {
+    let mut trial = Trial::new();
+
+    trial.typed("path paths path");
+    trial.edit(Action::Select {
+        selection: Selection::at(0),
+        follows: true,
+    });
+    trial.say(Message::Find);
+    trial.say(Message::Seek("path".to_owned()));
+
+    let count = |trial: &Trial| trial.editor.finding.tally.map(|tally| tally.count);
+
+    assert_eq!(count(&trial), Some(3));
+
+    trial.say(Message::WholeWords(true));
+
+    assert_eq!(count(&trial), Some(2));
+
+    trial.say(Message::With("way".to_owned()));
+    trial.say(Message::ReplaceEverywhere);
+
+    assert_eq!(trial.text(), "way paths way");
+}
+
+#[test]
+fn replacing_is_shown_and_put_away_while_finding() {
+    let mut trial = Trial::new();
+
+    trial.say(Message::Replaces(true));
+
+    assert_eq!(trial.editor.bar, Bar::None);
+
+    trial.say(Message::New);
+    trial.say(Message::Find);
+    trial.say(Message::Replaces(true));
+
+    assert_eq!(trial.editor.bar, Bar::Find { replaces: true });
+
+    trial.say(Message::Replaces(false));
+
+    assert_eq!(trial.editor.bar, Bar::Find { replaces: false });
 }

@@ -1,0 +1,678 @@
+use std::time::Instant;
+
+use vde_widgets::{Entry, Icon, Menu, Part, Sketch, named};
+
+use super::{Face, Meant, Over};
+use crate::{
+    about::Shown,
+    app::App,
+    element::Tone,
+    page::{Deed, Page},
+};
+
+const ICON: f32 = 16.0;
+const ROUND: f32 = 8.0;
+const BEHIND_THE_ICON: f32 = 30.0;
+const ALL_THE_COMMANDS: &str = "ctrl+shift+p";
+
+impl<A: App> Face<A> {
+    pub(super) fn is_on_the_title_bar(&self) -> bool {
+        self.pointed
+            .zip(self.chrome.as_ref())
+            .is_some_and(|((x, y), chrome)| chrome.whole.holds(x, y))
+    }
+
+    pub(super) fn is_on_the_icon_of_a_program(&self) -> bool {
+        self.part_at() == Some(Part::Icon) && self.app.about().is_some()
+    }
+
+    pub(super) fn take_the_title_bar(&self, page: &mut Page<A::Message>) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+
+        for (place, button) in self.title_buttons.iter().enumerate() {
+            let Some(rect) = chrome.part_rect(Part::Own(place)) else {
+                continue;
+            };
+            let deed = match (button.raises, &button.means, &button.menu) {
+                (Some(leaf), ..) => Deed::Raise(leaf),
+                (None, Some(means), _) => Deed::Say(means.clone()),
+                (None, None, Some(_)) => Deed::OpenTheMenu,
+                (None, None, None) => Deed::Nothing,
+            };
+
+            page.take_a_button(chrome.whole, rect, who_of_a_button(place), deed);
+            page.tell_of_the_last(button.told());
+
+            if let Some(target) = page.targets.last_mut() {
+                target.menu.clone_from(&button.menu);
+            }
+        }
+
+        if let Some(rect) = chrome.part_rect(Part::Icon)
+            && let Some(about) = self.app.about()
+        {
+            let told = if self.app.commands().is_empty() {
+                format!("About {}", about.name)
+            } else {
+                "About, and all commands".to_owned()
+            };
+
+            page.take_a_button(chrome.whole, rect, who_of_the_icon(), Deed::Nothing);
+            page.tell_of_the_last(told);
+        }
+    }
+
+    pub(super) fn draw_what_lies_behind_the_icon(&self, on: &mut Sketch<'_>) {
+        let Some(icon) = self
+            .chrome
+            .as_ref()
+            .and_then(|chrome| chrome.part_rect(Part::Icon))
+        else {
+            return;
+        };
+
+        if self.dialog.is_some() || self.app.about().is_none() {
+            return;
+        }
+
+        let side = on.of(BEHIND_THE_ICON);
+        let around = icon.centered(side, side);
+        let is_open =
+            matches!(self.over, Some(Over::Menu(_))) && self.menu_of == Some(who_of_the_icon());
+        let is_pointed = self.over.is_none() && self.part_at() == Some(Part::Icon);
+        let colour = if is_open {
+            on.wear.lifted
+        } else {
+            on.wear.raised
+        };
+
+        on.glow(
+            "behind the icon",
+            around,
+            colour,
+            on.of(ROUND),
+            is_open || is_pointed,
+        );
+    }
+
+    pub(super) fn draw_the_title_buttons(&self, on: &mut Sketch<'_>) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let wear = *on.wear;
+        let is_behind = self.dialog.is_some()
+            || matches!(self.over, Some(Over::Question(_) | Over::Palette(_)));
+
+        for (place, button) in self.title_buttons.iter().enumerate() {
+            let Some(rect) = chrome.part_rect(Part::Own(place)) else {
+                continue;
+            };
+            let who = who_of_a_button(place);
+            let is_open = match &self.over {
+                Some(Over::Leaf(open)) => button.raises == Some(open.name),
+                Some(Over::Menu(_)) => self.menu_of == Some(who),
+                _ => false,
+            };
+            let is_pressable =
+                button.means.is_some() || button.menu.is_some() || button.raises.is_some();
+            let is_pointed = is_pressable
+                && !is_behind
+                && self.over.is_none()
+                && self.pointed.is_some_and(|(x, y)| rect.holds(x, y));
+            let is_held = is_pointed && self.held() == Some(who);
+
+            let behind = if is_held || is_open {
+                wear.lifted
+            } else if is_pointed {
+                wear.raised
+            } else {
+                wear.bar
+            };
+            let ink = match button.tone {
+                _ if !is_pressable => wear.off,
+                Tone::Plain => wear.text,
+                Tone::Faint => wear.off,
+                Tone::Accent => wear.accent_ink,
+                Tone::Danger => wear.danger,
+                Tone::Warning => wear.warning,
+                Tone::Success => wear.success,
+            };
+
+            on.glow(
+                ("title button", place),
+                rect,
+                behind,
+                on.of(ROUND),
+                behind != wear.bar,
+            );
+            on.icon_within(rect, ICON, button.icon, ink, behind);
+
+            if self.is_led_by_keys && self.focused == Some(who) && self.over.is_none() {
+                on.ring(vde_widgets::Glider::Ring, rect, on.of(ROUND));
+            }
+        }
+    }
+
+    pub(super) fn open_the_menu_of_the_program(&mut self) {
+        let Some(about) = self.app.about() else {
+            return;
+        };
+        let Some(icon) = self
+            .chrome
+            .as_ref()
+            .and_then(|chrome| chrome.part_rect(Part::Icon))
+        else {
+            return;
+        };
+        let entry = |icon, text: String, chords: Vec<String>, means| Entry {
+            means,
+            icon,
+            text,
+            about: String::new(),
+            chords,
+            marked: None,
+        };
+        let commands = (!self.app.commands().is_empty()).then(|| {
+            entry(
+                Icon::Command,
+                "All commands".to_owned(),
+                vec![ALL_THE_COMMANDS.to_owned()],
+                Meant::AllTheCommands,
+            )
+        });
+        let groups = vec![
+            commands.into_iter().collect(),
+            vec![entry(
+                Icon::Info,
+                format!("About {}", about.name),
+                Vec::new(),
+                Meant::TheAbout,
+            )],
+        ];
+        let at = (icon.x, icon.bottom());
+        let Some(menu) = Menu::of(groups, at) else {
+            return;
+        };
+
+        self.begin_to_rise();
+        self.menu_of = Some(who_of_the_icon());
+        self.menu_beside = Some(self.beside(icon));
+        self.menu_at = Some(at);
+        self.menu_owner_at = None;
+        self.menu_takes_the_keys = self.takes_the_keys_now();
+        self.over = Some(Over::Menu(menu));
+        self.is_stale = true;
+    }
+
+    pub(super) fn has_just_closed_the_menu_of_the_program(&mut self, now: Instant) -> bool {
+        self.has_just_closed(who_of_the_icon(), now)
+    }
+
+    pub(super) fn open_the_about(&mut self) {
+        let Some(about) = self.app.about() else {
+            return;
+        };
+
+        self.leave_what_is_raised();
+        self.over = None;
+        self.hint = None;
+        self.about = Some(Shown::opening(
+            about,
+            (
+                self.desk.adapter().map(str::to_owned),
+                self.desk.driver().map(str::to_owned),
+            ),
+            self.desk.waker(),
+        ));
+        self.is_stale = true;
+    }
+
+    pub(super) fn leave_the_about(&mut self, now: Instant) {
+        if self.about.take().is_some() {
+            self.take_back(now);
+        }
+    }
+}
+
+fn who_of_a_button(place: usize) -> u64 {
+    named(("title button", place))
+}
+
+fn who_of_the_icon() -> u64 {
+    named("title icon")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        rc::Rc,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    use vde_config::{Settings, TitleBars};
+    use vde_core::{Chord, Key, KeyEvent, Modifiers, Pixels, Size};
+    use vde_document::{Action, Document, Needle, Selection};
+    use vde_wayland::{Pointed, PointerButton, SCALE_ONE};
+    use vde_widgets::{Icon, Measure, Part, Rect, Shape, Tabs, named};
+
+    use super::{Face, Over};
+    use crate::{
+        about::About,
+        app::{App, Command, TitleButton},
+        desk::{Desk, Wish},
+        element::{Afloat, Element},
+        page::Deed,
+    };
+
+    #[derive(Clone, Debug, PartialEq)]
+    enum Said {
+        Open,
+        New,
+        Written(Action),
+    }
+
+    struct Titled {
+        said: Vec<Said>,
+        tabs: Tabs,
+        is_about_something: bool,
+        has_commands: bool,
+        document: Document,
+        is_finding: bool,
+    }
+
+    impl Default for Titled {
+        fn default() -> Self {
+            Self {
+                said: Vec::new(),
+                tabs: Tabs::with_one("first".to_owned()),
+                is_about_something: true,
+                has_commands: true,
+                document: Document::default(),
+                is_finding: false,
+            }
+        }
+    }
+
+    impl App for Titled {
+        type Message = Said;
+
+        fn title(&self) -> String {
+            "Titled".to_owned()
+        }
+
+        fn tabs(&self) -> Option<&Tabs> {
+            Some(&self.tabs)
+        }
+
+        fn view(&self) -> Element<Said> {
+            let mut editor = Element::editor("text", self.document.snapshot(), |action| {
+                Said::Written(action)
+            });
+
+            if let Element::Editor(shown) = &mut editor {
+                shown.marked = self
+                    .is_finding
+                    .then(|| Needle::of("needle", false))
+                    .flatten();
+            }
+
+            if !self.is_finding {
+                return editor;
+            }
+
+            editor.under(vec![Afloat {
+                place: Rc::new(|over, (width, _), _| (over.right() - width, over.y)),
+                inner: Element::Floating(300.0, Box::new(Element::gap(90.0))),
+            }])
+        }
+
+        fn update(&mut self, message: Said, _: &mut Desk<Said>) {
+            if let Said::Written(action) = &message {
+                self.document.apply(action.clone());
+            }
+
+            self.said.push(message);
+        }
+
+        fn about(&self) -> Option<About> {
+            self.is_about_something.then_some(About {
+                name: "Titled",
+                sentence: "Is tried.",
+                picture: None,
+            })
+        }
+
+        fn icon(&self) -> Option<vde_core::Picture> {
+            Some(
+                Pixels::clear(Size {
+                    width: 1,
+                    height: 1,
+                })
+                .into(),
+            )
+        }
+
+        fn commands(&self) -> Vec<Command<Said>> {
+            if !self.has_commands {
+                return Vec::new();
+            }
+
+            vec![
+                Command::new(Icon::Plus, "New", Said::New)
+                    .on(Chord::new(Modifiers::CONTROL, Key::Letter('n'))),
+            ]
+        }
+
+        fn title_buttons(&self) -> Vec<TitleButton<Said>> {
+            let open = TitleButton {
+                chord: Some(Chord::new(Modifiers::CONTROL, Key::Letter('o'))),
+                means: Some(Said::Open),
+                ..TitleButton::of(Icon::FolderOpen, "Open")
+            };
+            let more = TitleButton {
+                raises: Some("more"),
+                ..TitleButton::of(Icon::More, "More")
+            };
+
+            vec![open, more]
+        }
+
+        fn leaf(&self, name: &str) -> Option<crate::element::Leaf<Said>> {
+            (name == "more").then(|| crate::element::Leaf {
+                view: Element::button("New", Said::New),
+                wide: 200.0,
+                tallest: 200.0,
+            })
+        }
+    }
+
+    fn face_of(app: Titled, settings: &Settings, scale: f32) -> Face<Titled> {
+        let measure = Measure::like(scale, 8.0 * scale, 17.0 * scale);
+        let mut face = Face::new(app, settings, Desk::default(), measure);
+        let extent = crate::extent::Extent {
+            scale: (SCALE_ONE as f32 * scale) as u32,
+            ..face.extent
+        };
+
+        face.is_still = true;
+        face.fits(extent, None);
+        face.settle(Instant::now());
+        face
+    }
+
+    fn face(app: Titled) -> Face<Titled> {
+        face_of(app, &Settings::default(), 1.0)
+    }
+
+    fn middle(rect: Rect) -> (f32, f32) {
+        (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
+    }
+
+    fn part(face: &Face<Titled>, part: Part) -> (f32, f32) {
+        middle(face.chrome.as_ref().unwrap().part_rect(part).unwrap())
+    }
+
+    fn point(face: &mut Face<Titled>, (x, y): (f32, f32)) {
+        let margins = face.extent.margins();
+        let factor = f64::from(face.extent.factor());
+        let moved = Pointed::Moved {
+            x: f64::from(x) / factor + f64::from(margins.left),
+            y: f64::from(y) / factor + f64::from(margins.top),
+        };
+
+        face.point(moved, Instant::now());
+    }
+
+    fn click(face: &mut Face<Titled>, at: (f32, f32), button: PointerButton, when: u32) {
+        point(face, at);
+        face.point(Pointed::Pressed { button, at: when }, Instant::now());
+        face.point(Pointed::Released { button }, Instant::now());
+        face.settle(Instant::now());
+    }
+
+    fn is_written(face: &Face<Titled>, wanted: &str) -> bool {
+        face.shapes
+            .iter()
+            .chain(&face.risen)
+            .any(|shape| matches!(shape, Shape::Text { text, .. } if text == wanted))
+    }
+
+    #[test]
+    fn a_title_bar_button_is_pressed_where_it_lies_and_never_moves_the_window() {
+        for title_bars in [TitleBars::Small, TitleBars::Usual, TitleBars::Large] {
+            for scale in [1.0, 1.5, 2.0] {
+                let mut settings = Settings::default();
+
+                settings.windows.title_bars = title_bars;
+
+                let mut face = face_of(Titled::default(), &settings, scale);
+                let open = part(&face, Part::Own(0));
+
+                point(&mut face, open);
+                face.point(
+                    Pointed::Pressed {
+                        button: PointerButton::Left,
+                        at: 0,
+                    },
+                    Instant::now(),
+                );
+                point(&mut face, (open.0 - 60.0, open.1));
+
+                assert_eq!(face.wishes(), [], "{title_bars:?} {scale}");
+
+                face.point(
+                    Pointed::Released {
+                        button: PointerButton::Left,
+                    },
+                    Instant::now(),
+                );
+
+                assert_eq!(face.app.said, []);
+
+                click(&mut face, open, PointerButton::Left, 1000);
+
+                assert_eq!(face.app.said, [Said::Open], "{title_bars:?} {scale}");
+                assert_eq!(face.wishes(), []);
+
+                let empty = (part(&face, Part::OpenTab).0 + 100.0 * scale, open.1);
+
+                click(&mut face, empty, PointerButton::Left, 2000);
+
+                assert_eq!(face.wishes(), [Wish::Move]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_title_bar_button_tells_its_key_and_opens_its_list_until_pressed_again() {
+        let mut face = face(Titled::default());
+        let start = Instant::now();
+        let (open, more) = (part(&face, Part::Own(0)), part(&face, Part::Own(1)));
+
+        point(&mut face, open);
+        face.go_on(start + Duration::from_secs(1));
+        face.settle(Instant::now());
+
+        assert!(is_written(&face, "Open"));
+        assert!(face.hint.is_some());
+
+        click(&mut face, more, PointerButton::Left, 0);
+
+        assert!(matches!(face.over, Some(Over::Leaf(_))));
+        assert!(is_written(&face, "New"));
+
+        click(&mut face, more, PointerButton::Left, 1000);
+
+        assert!(face.over.is_none());
+    }
+
+    #[test]
+    fn the_programs_icon_opens_what_is_said_of_it_and_two_clicks_still_close_the_window() {
+        let mut face = face(Titled::default());
+        let icon = part(&face, Part::Icon);
+
+        click(&mut face, icon, PointerButton::Left, 0);
+
+        assert!(is_written(&face, "All commands"));
+        assert!(is_written(&face, "About Titled"));
+        assert_eq!(face.wishes(), []);
+
+        click(&mut face, icon, PointerButton::Left, 100);
+
+        assert_eq!(face.wishes(), [Wish::Close]);
+
+        click(&mut face, icon, PointerButton::Left, 2000);
+        click(&mut face, icon, PointerButton::Left, 3000);
+
+        assert!(face.over.is_none());
+
+        click(&mut face, icon, PointerButton::Right, 4000);
+
+        assert_eq!(face.wishes(), [Wish::ShowTheMenu]);
+    }
+
+    #[test]
+    fn a_program_that_says_nothing_of_itself_keeps_the_menu_of_the_window_on_its_icon() {
+        let mut face = face(Titled {
+            is_about_something: false,
+            ..Titled::default()
+        });
+        let icon = part(&face, Part::Icon);
+
+        click(&mut face, icon, PointerButton::Left, 0);
+
+        assert_eq!(face.wishes(), [Wish::ShowTheMenu]);
+    }
+
+    #[test]
+    fn a_program_without_commands_offers_only_what_is_said_of_it() {
+        let mut face = face(Titled {
+            has_commands: false,
+            ..Titled::default()
+        });
+        let icon = part(&face, Part::Icon);
+
+        click(&mut face, icon, PointerButton::Left, 0);
+
+        assert!(is_written(&face, "About Titled"));
+        assert!(!is_written(&face, "All commands"));
+    }
+
+    #[test]
+    fn about_is_found_among_the_commands_copied_for_a_report_and_closed_by_escape() {
+        let mut face = face(Titled::default());
+
+        face.typed(
+            &KeyEvent::pressed(Key::Letter('p'), Modifiers::CONTROL | Modifiers::SHIFT),
+            Instant::now(),
+        );
+
+        let Some(Over::Palette(_)) = &face.over else {
+            panic!("no commands are shown");
+        };
+
+        for letter in "about".chars() {
+            face.typed(
+                &KeyEvent {
+                    text: letter.to_string(),
+                    ..KeyEvent::pressed(Key::Letter(letter), Modifiers::NONE)
+                },
+                Instant::now(),
+            );
+        }
+
+        face.typed(
+            &KeyEvent::pressed(Key::Enter, Modifiers::NONE),
+            Instant::now(),
+        );
+
+        let waits = Instant::now();
+
+        while !is_written(&face, "Kernel") || is_written(&face, "…") {
+            assert!(waits.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(5));
+            face.take_what_is_posted(Instant::now());
+            face.settle(Instant::now());
+        }
+
+        for wanted in ["About", "Titled", "Is tried.", "This computer", "Copy"] {
+            assert!(is_written(&face, wanted), "{wanted}");
+        }
+
+        let copy = face
+            .page
+            .targets
+            .iter()
+            .find(|target| matches!(target.deed, Deed::Copy(_)))
+            .map(|target| middle(target.rect))
+            .unwrap();
+
+        click(&mut face, copy, PointerButton::Left, 0);
+
+        assert!(matches!(
+            &face.wishes()[..],
+            [Wish::Copy(report)] if report.starts_with("Titled ") && report.contains("\nKernel: ")
+        ));
+        assert!(is_written(&face, "Copied"));
+
+        face.typed(
+            &KeyEvent::pressed(Key::Escape, Modifiers::NONE),
+            Instant::now(),
+        );
+        face.settle(Instant::now());
+
+        assert!(!is_written(&face, "This computer"));
+        assert_eq!(face.app.said, []);
+    }
+
+    #[test]
+    fn what_is_found_is_scrolled_out_from_under_the_card_that_lies_over_the_text() {
+        let line = format!("{}needle", " ".repeat(60));
+        let text = format!("{line}\n{}{line}\n{}", "a\n".repeat(60), "a\n".repeat(60));
+        let mut app = Titled {
+            is_finding: true,
+            ..Titled::default()
+        };
+
+        app.document.apply(Action::Paste(text.clone()));
+
+        let mut face = face(app);
+        let first = text.find("needle").unwrap();
+        let second = text.rfind("needle").unwrap();
+
+        for at in [first, second, first] {
+            face.say(
+                Said::Written(Action::Select {
+                    selection: Selection {
+                        anchor: at,
+                        head: at + 6,
+                    },
+                    follows: true,
+                }),
+                Instant::now(),
+            );
+            face.settle(Instant::now());
+
+            let target = face.page.of(named(("editor", "text"))).unwrap();
+            let Deed::Edit { key, board } = &target.deed else {
+                panic!("the text is not there");
+            };
+            let view = face.editors[key.as_str()];
+            let snapshot = face.app.document.snapshot();
+            let caret = board.caret_of(&view, &snapshot.text, at).unwrap();
+            let card = board.covered.unwrap();
+
+            assert!(caret.y >= card.bottom(), "{at} {caret:?} {card:?}");
+            assert!(caret.bottom() <= board.area.bottom(), "{at} {caret:?}");
+        }
+
+        face.app.is_finding = false;
+        face.say(Said::New, Instant::now());
+        face.settle(Instant::now());
+
+        assert_eq!(face.editors["text"].pushed, 0.0);
+    }
+}

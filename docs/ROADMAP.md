@@ -197,6 +197,8 @@ the settings say so. For one in a sandbox it is a wall.
   writes letter after letter into cells now.
 - [S] `vde-editor`: colours past the first 16 KiB of a line, and what such a line opens carried to the lines below.
 - [S] `vde-editor`: files that are not UTF-8 or UTF-16, such as Latin-1, read and written once the person says what they are.
+- [S] `vde-editor`: the start screen when the last tab is closed, where the window closes now.
+- [S] Title bars with the window buttons on the left, as a choice, for the programs' own bars and those of the desktop.
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.
 - [S] `vde-files`: the passwords of shares kept, once a keeper of secrets is spoken to.

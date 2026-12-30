@@ -8,7 +8,10 @@ const RADIUS: f32 = 11.0;
 
 impl<M: Clone> Pen<'_, '_, M> {
     pub(super) fn draw_what_is_afloat(&mut self, afloat: &Afloat<M>, over: Rect, who: u64) {
-        let is_its_own_card = matches!(afloat.inner.bare(), Element::Bar(_) | Element::Zoom(_));
+        let is_its_own_card = matches!(
+            afloat.inner.bare(),
+            Element::Bar(_) | Element::Zoom(_) | Element::Floating(..)
+        );
         let around = if is_its_own_card {
             0.0
         } else {
@@ -32,6 +35,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             size.1,
         );
 
+        if matches!(afloat.inner.bare(), Element::Floating(..)) {
+            self.covers_the_editor(over, card);
+        }
+
         if is_its_own_card {
             self.draw(&afloat.inner, card, who);
             return;
@@ -45,5 +52,21 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.target(named((who, "ground")), card, Deed::Nothing, None);
         self.draw(&afloat.inner, card.inset(around), who);
         self.behind = behind;
+    }
+
+    fn covers_the_editor(&mut self, over: Rect, card: Rect) {
+        let written = self
+            .targets
+            .iter_mut()
+            .rev()
+            .filter(|target| target.rect == over)
+            .find_map(|target| match &mut target.deed {
+                Deed::Edit { board, .. } => Some(board),
+                _ => None,
+            });
+
+        if let Some(board) = written {
+            board.covered = Some(card);
+        }
     }
 }

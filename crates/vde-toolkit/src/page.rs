@@ -1,6 +1,7 @@
 mod afloat;
 mod bars;
 mod canvas;
+mod cards;
 mod editor;
 mod framed;
 mod offers;
@@ -194,6 +195,8 @@ pub enum Deed<M> {
         key: String,
         notches: Option<f32>,
     },
+    Copy(String),
+    LeaveTheAbout,
     Nothing,
 }
 
@@ -218,6 +221,7 @@ pub struct Region {
     pub scrolled: f32,
     pub most: f32,
     pub bar: Option<Bar>,
+    pub is_beside_the_page: bool,
 }
 
 pub struct Page<M> {
@@ -239,6 +243,8 @@ struct Pen<'a, 'b, M> {
     view: Rect,
     behind: Rgb,
     raises: Option<&'static str>,
+    copies: Option<String>,
+    keyed: Option<String>,
     picks: Option<(u64, usize)>,
     opened: Option<u64>,
     region: Option<usize>,
@@ -340,6 +346,8 @@ impl<M: Clone> Page<M> {
             view,
             behind,
             raises: None,
+            copies: None,
+            keyed: None,
             picks: None,
             opened,
             region: None,
@@ -451,18 +459,19 @@ impl<M: Clone> Page<M> {
             .map_or(self.view, |region| region.view)
     }
 
-    pub fn take_a_button(&mut self, within: Rect, rect: Rect, who: u64, means: M) {
+    pub fn take_a_button(&mut self, within: Rect, rect: Rect, who: u64, deed: Deed<M>) {
         self.regions.push(Region {
             key: format!("button {who}"),
             view: within,
             scrolled: 0.0,
             most: 0.0,
             bar: None,
+            is_beside_the_page: true,
         });
         self.targets.push(Target {
             who,
             rect,
-            deed: Deed::Say(means),
+            deed,
             menu: None,
             wheeled: None,
             told: None,
@@ -471,6 +480,12 @@ impl<M: Clone> Page<M> {
             is_a_link: false,
             region: Some(self.regions.len() - 1),
         });
+    }
+
+    pub fn tell_of_the_last(&mut self, told: String) {
+        if let Some(target) = self.targets.last_mut() {
+            target.told = Some(told);
+        }
     }
 
     pub fn first_choice(&self) -> Option<u64> {
@@ -497,7 +512,15 @@ impl<M: Clone> Page<M> {
 
     pub fn visible_of(&self, who: u64) -> Option<Rect> {
         let target = self.of(who)?;
-        let view = self.view_of(target).shared_with(&self.view);
+        let is_beside_the_page = target
+            .region
+            .and_then(|region| self.regions.get(region))
+            .is_some_and(|region| region.is_beside_the_page);
+        let view = if is_beside_the_page {
+            self.view_of(target)
+        } else {
+            self.view_of(target).shared_with(&self.view)
+        };
 
         let seen = target.rect.shared_with(&view);
 
@@ -797,6 +820,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Takes(takes, inner) => {
+                if matches!(inner.bare(), Element::Several(..)) {
+                    self.target(who, rect, Deed::Nothing, None);
+                }
+
                 self.draw(inner, rect, who);
                 self.draw_what_takes(takes, who);
             }
@@ -895,6 +922,31 @@ impl<M: Clone> Pen<'_, '_, M> {
 
                 self.draw(inner, rect, who);
                 self.is_told_beside = outer;
+            }
+
+            Element::Facts(facts) => self.draw_the_facts(facts, rect),
+            Element::Floating(_, inner) => self.draw_a_floating_card(inner, rect, who),
+            Element::Toggled(typing, toggles) => self.draw_toggled(typing, toggles, rect),
+
+            Element::Strip(inner) => self.draw_a_strip(inner, rect, who),
+            Element::Quiet {
+                text,
+                means,
+                is_small,
+            } => self.draw_quiet(text, means.as_ref(), *is_small, rect, who),
+
+            Element::Keyed(key, inner) => {
+                let outer = self.keyed.replace(key.clone());
+
+                self.draw(inner, rect, who);
+                self.keyed = outer;
+            }
+
+            Element::Copies(text, inner) => {
+                let outer = self.copies.replace(text.clone());
+
+                self.draw(inner, rect, who);
+                self.copies = outer;
             }
 
             Element::Spread => {}
@@ -1011,6 +1063,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             };
         }
 
+        if let Some(text) = &self.copies {
+            return Deed::Copy(text.clone());
+        }
+
         match (self.raises, means, menu) {
             (Some(leaf), ..) => Deed::Raise(leaf),
             (None, Some(means), _) => Deed::Say(means.clone()),
@@ -1066,6 +1122,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             scrolled,
             most,
             bar: None,
+            is_beside_the_page: false,
         });
 
         let place = self.regions.len() - 1;
@@ -1496,13 +1553,18 @@ impl<M: Clone> Pen<'_, '_, M> {
         let is_held = is_pointed && self.look.held == Some(who);
 
         let is_an_icon = button.text.is_empty();
+        let is_on_what_is_raised = self.behind == wear.raised;
         let (rest, over, ink) = match (button.is_main, is_an_icon) {
             (true, _) => (
                 wear.accent,
                 mixed(wear.accent, wear.on_accent, 0.12),
                 wear.on_accent,
             ),
+            (false, true) if is_on_what_is_raised => (self.behind, wear.lifted, wear.text),
             (false, true) => (self.behind, wear.raised, wear.text),
+            (false, false) if is_on_what_is_raised => {
+                (wear.lifted, mixed(wear.lifted, wear.text, 0.07), wear.text)
+            }
             (false, false) => (wear.raised, wear.lifted, wear.text),
         };
 
@@ -1548,7 +1610,20 @@ impl<M: Clone> Pen<'_, '_, M> {
                 None => rect,
             };
 
-            self.on.middle(text, &button.text, Ink::of(ink, behind));
+            match self.keyed.clone() {
+                Some(key) => {
+                    let gap = self.on.of(ASIDE_IN_A_SIGN);
+                    let words = self.on.measure.width_of(&button.text).ceil();
+                    let keys = self.on.measure.width_in(Size::Small, &key).ceil();
+                    let whole = text.centered((words + gap + keys).min(text.width), text.height);
+                    let faded = mixed(ink, behind, 0.25);
+
+                    self.on.left(whole, &button.text, Ink::of(ink, behind));
+                    self.on.right(whole, &key, Ink::of(faded, behind).small());
+                }
+
+                None => self.on.middle(text, &button.text, Ink::of(ink, behind)),
+            }
         }
 
         self.ring(who, rect);
@@ -2236,7 +2311,24 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)
+        | Element::Copies(_, inner)
         | Element::Shuffled(.., inner) => wide(inner, measure),
+        Element::Keyed(key, inner) => {
+            let inner = wide(inner, measure);
+
+            if inner < f32::MAX {
+                inner + measure.width_in(Size::Small, key).ceil() + measure.of(ASIDE)
+            } else {
+                inner
+            }
+        }
+        Element::Quiet { text, is_small, .. } => {
+            let size = if *is_small { Size::Small } else { Size::Plain };
+
+            measure.width_in(size, text).ceil() + 2.0 * measure.of(cards::BESIDE_QUIET)
+        }
+        Element::Floating(wide, _) => measure.of(*wide),
+        Element::Toggled(typing, _) if !typing.is_wide => measure.of(220.0),
         Element::Setting { name, control, .. } if name.is_empty() => size_of(control, measure).0,
         Element::Setting { .. } => f32::MAX,
 
@@ -2340,6 +2432,9 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Editor(_)
         | Element::Spread
         | Element::Progress(_)
+        | Element::Facts(_)
+        | Element::Toggled(..)
+        | Element::Strip(_)
         | Element::Parting => f32::MAX,
     }
 }
@@ -2358,7 +2453,21 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)
+        | Element::Copies(_, inner)
+        | Element::Keyed(_, inner)
         | Element::Shuffled(.., inner) => tall(inner, width, measure),
+        Element::Strip(_) => row(cards::STRIP),
+        Element::Quiet { is_small, .. } => row(if *is_small { cards::QUIET } else { cards::BARE }),
+        Element::Facts(facts) => cards::tall_of_a_fact(measure) * facts.len() as f32,
+        Element::Toggled(..) => row(cards::TOGGLED),
+
+        Element::Floating(wide, inner) => {
+            let around = 2.0 * measure.of(cards::AROUND_A_CARD);
+            let within = (measure.of(*wide).min(width) - around).max(1.0);
+
+            tall(inner, within, measure) + around
+        }
+
         Element::Tile(tile) => measure.of(tile.side),
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),
         Element::Scrolled(..) | Element::Framed(_) | Element::Railed(_) => 0.0,
@@ -2573,7 +2682,7 @@ fn is_an_entry<M>(element: &Element<M>) -> bool {
 fn is_a_sign<M>(element: &Element<M>) -> bool {
     match element.bare() {
         Element::Middle(inner) => is_a_sign(inner),
-        bare => matches!(bare, Element::Sign(_)),
+        bare => matches!(bare, Element::Sign(_) | Element::Quiet { .. }),
     }
 }
 

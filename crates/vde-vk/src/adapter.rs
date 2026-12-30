@@ -73,6 +73,7 @@ pub struct Adapter {
     pub uuid: [u8; vk::UUID_SIZE],
     pub card: Option<DeviceNumber>,
     pub render: Option<DeviceNumber>,
+    pub driver: String,
 }
 
 impl Adapter {
@@ -96,6 +97,7 @@ mod tests {
             uuid: [0; 16],
             card: None,
             render: None,
+            driver: String::new(),
         };
         let old = Adapter {
             version: Version { major: 1, minor: 2 },

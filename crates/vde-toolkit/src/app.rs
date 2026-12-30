@@ -8,9 +8,10 @@ use vde_wayland::{Files, Opening, Screen, Station, Wire};
 use vde_widgets::{Asked, Beside, Book, Entry, Icon, Rect, Sketch, TabId, Tabs};
 
 use crate::{
+    about::About,
     desk::Desk,
     desktop::Desktop,
-    element::{Dialog, Element, Leaf},
+    element::{Dialog, Element, Leaf, Menus, Tone},
     error::{Error, Result},
     window::{Ended, Window},
 };
@@ -60,6 +61,17 @@ pub struct Command<M> {
     pub picture: Option<Picture>,
     pub beside: Vec<Beside<M>>,
     pub means: M,
+}
+
+#[derive(Clone)]
+pub struct TitleButton<M> {
+    pub icon: Icon,
+    pub name: &'static str,
+    pub chord: Option<Chord>,
+    pub tone: Tone,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+    pub raises: Option<&'static str>,
 }
 
 pub struct Ready {
@@ -177,6 +189,18 @@ pub trait App {
         false
     }
 
+    fn title_buttons(&self) -> Vec<TitleButton<Self::Message>> {
+        Vec::new()
+    }
+
+    fn about(&self) -> Option<About> {
+        None
+    }
+
+    fn hides_the_tabs(&self) -> bool {
+        false
+    }
+
     fn tabs(&self) -> Option<&Tabs> {
         None
     }
@@ -214,6 +238,27 @@ impl Place {
             Self::Lock => Ok(Some(Station::Lock)),
             Self::Cover => Ok(Some(Station::Cover)),
             Self::NoneYet => Err(Error::NoPlaceYet { title: app.title() }),
+        }
+    }
+}
+
+impl<M> TitleButton<M> {
+    pub const fn of(icon: Icon, name: &'static str) -> Self {
+        Self {
+            icon,
+            name,
+            chord: None,
+            tone: Tone::Plain,
+            means: None,
+            menu: None,
+            raises: None,
+        }
+    }
+
+    pub fn told(&self) -> String {
+        match self.chord {
+            Some(chord) => format!("{}\t{chord}", self.name),
+            None => self.name.to_owned(),
         }
     }
 }

@@ -97,7 +97,10 @@ impl Instance {
 
         let mut identity = vk::PhysicalDeviceIDProperties::default();
         let mut node = vk::PhysicalDeviceDrmPropertiesEXT::default();
-        let mut asked = vk::PhysicalDeviceProperties2::default().push_next(&mut identity);
+        let mut driver = vk::PhysicalDeviceDriverProperties::default();
+        let mut asked = vk::PhysicalDeviceProperties2::default()
+            .push_next(&mut identity)
+            .push_next(&mut driver);
 
         if has_a_node {
             asked = asked.push_next(&mut node);
@@ -108,6 +111,10 @@ impl Instance {
         let properties = asked.properties;
 
         Ok(Adapter {
+            driver: told_of_the_driver(
+                driver.driver_name_as_c_str().unwrap_or_default(),
+                driver.driver_info_as_c_str().unwrap_or_default(),
+            ),
             name: properties
                 .device_name_as_c_str()
                 .unwrap_or_default()
@@ -123,6 +130,16 @@ impl Instance {
             card: number_of(node.has_primary, node.primary_major, node.primary_minor),
             render: number_of(node.has_render, node.render_major, node.render_minor),
         })
+    }
+}
+
+fn told_of_the_driver(name: &CStr, info: &CStr) -> String {
+    let (name, info) = (name.to_string_lossy(), info.to_string_lossy());
+
+    if info.starts_with("Mesa") {
+        info.into_owned()
+    } else {
+        format!("{name} {info}").trim().to_owned()
     }
 }
 

@@ -17,6 +17,7 @@ pub struct Needle {
     sought: String,
     folded: Vec<char>,
     matches_case: bool,
+    is_of_whole_words: bool,
 }
 
 impl Needle {
@@ -31,7 +32,16 @@ impl Needle {
             sought: sought.to_owned(),
             folded,
             matches_case,
+            is_of_whole_words: false,
         })
+    }
+
+    #[must_use]
+    pub fn of_whole_words(self, is_of_whole_words: bool) -> Self {
+        Self {
+            is_of_whole_words,
+            ..self
+        }
     }
 
     pub fn sought(&self) -> &str {
@@ -99,20 +109,60 @@ impl Needle {
         rest.char_indices().find_map(|(at, _)| begins(from + at))
     }
 
-    pub fn matches_in<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Range<usize>> {
+    fn stands_alone(&self, before: Option<char>, found: &str, after: Option<char>) -> bool {
+        let is_of_a_word = |letter: char| letter.is_alphanumeric() || letter == '_';
+        let runs_on = |beside: Option<char>, end: Option<char>| {
+            beside.is_some_and(is_of_a_word) && end.is_some_and(is_of_a_word)
+        };
+
+        !self.is_of_whole_words
+            || !runs_on(before, found.chars().next()) && !runs_on(after, found.chars().next_back())
+    }
+
+    fn stands_alone_in_the_rope(&self, text: &Rope, range: Range<usize>) -> bool {
+        !self.is_of_whole_words
+            || self.stands_alone(
+                text.letters_before(range.start).next(),
+                &text.slice(range.clone()),
+                text.letters_from(range.end).next(),
+            )
+    }
+
+    fn accepted_in<'a>(
+        &'a self,
+        text: &'a str,
+        accepts: impl Fn(&Range<usize>) -> bool + 'a,
+    ) -> impl Iterator<Item = Range<usize>> {
         let mut from = 0;
 
         std::iter::from_fn(move || {
-            let found = self.next_in(text, from)?;
+            loop {
+                let found = self.next_in(text, from)?;
 
-            from = found.end;
-            Some(found)
+                if accepts(&found) {
+                    from = found.end;
+                    return Some(found);
+                }
+
+                from = found.start + text[found.start..].chars().next()?.len_utf8();
+            }
+        })
+    }
+
+    pub fn matches_in<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Range<usize>> {
+        self.accepted_in(text, |found| {
+            self.stands_alone(
+                text[..found.start].chars().next_back(),
+                &text[found.clone()],
+                text[found.end..].chars().next(),
+            )
         })
     }
 
     pub fn is_at(&self, text: &Rope, range: Range<usize>) -> bool {
         range.len() <= self.reach()
             && self.length_at(&text.slice(range.clone())) == Some(range.len())
+            && self.stands_alone_in_the_rope(text, range)
     }
 
     fn scan(
@@ -146,7 +196,11 @@ impl Needle {
                 window.floor_char_boundary(window.len() - self.reach().min(window.len()))
             };
 
-            for here in self.matches_in(&window) {
+            let accepts = |here: &Range<usize>| {
+                self.stands_alone_in_the_rope(text, start + here.start..start + here.end)
+            };
+
+            for here in self.accepted_in(&window, accepts) {
                 if here.start >= kept {
                     break;
                 }
@@ -363,6 +417,34 @@ mod tests {
             assert_eq!(replaced, count);
             assert_eq!(changed.slice(0..changed.len()), "a+=b\n".repeat(count));
         }
+    }
+
+    #[test]
+    fn whole_words_are_found_only_where_no_letter_runs_on_from_them() {
+        let whole = |sought| needle(sought, false).of_whole_words(true);
+        let found = |needle: &Needle, text: &str| -> Vec<Range<usize>> {
+            needle.matches_in(text).collect()
+        };
+        let text = "path paths the_path path.rs PATH";
+
+        assert_eq!(found(&whole("path"), text), [0..4, 20..24, 28..32]);
+        assert_eq!(found(&whole("(a"), "f(a ab(a b(ab"), [1..3, 6..8]);
+        assert_eq!(
+            found(&whole("a a"), "xa a a"),
+            std::iter::once(3..6).collect::<Vec<_>>()
+        );
+
+        let rope = Rope::from(&*format!(
+            "{} path paths {}path",
+            "x".repeat(BLOCK),
+            "y".repeat(BLOCK)
+        ));
+        let needle = whole("path");
+
+        assert_eq!(needle.tally(&rope, 0, &never).unwrap().count, 1);
+        assert_eq!(needle.after(&rope, 0, &never), Some(BLOCK + 1..BLOCK + 5));
+        assert!(needle.is_at(&rope, BLOCK + 1..BLOCK + 5));
+        assert!(!needle.is_at(&rope, BLOCK + 6..BLOCK + 10));
     }
 
     #[test]

@@ -104,6 +104,40 @@ impl Line {
         self.write(&text[reached - along..], row, column, plain)
     }
 
+    fn recolour(&mut self, row: usize, columns: &Range<usize>, colour: Rgb) {
+        for word in std::mem::take(&mut self.words) {
+            if word.row != row {
+                self.words.push(word);
+                continue;
+            }
+
+            let mut column = word.column;
+            let first = self.words.len();
+
+            for letter in word.text.chars() {
+                let colour = if columns.contains(&column) {
+                    colour
+                } else {
+                    word.colour
+                };
+
+                match self.words[first..].last_mut() {
+                    Some(last) if last.colour == colour => last.text.push(letter),
+
+                    _ => self.words.push(Word {
+                        row,
+                        column,
+                        text: letter.to_string(),
+                        colour,
+                        is_bold: word.is_bold,
+                    }),
+                }
+
+                column = advanced(column, letter, self.stop);
+            }
+        }
+    }
+
     fn write(&mut self, text: &str, row: usize, mut column: usize, colour: Rgb) -> usize {
         let mut word = String::new();
 
@@ -160,6 +194,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             .get(&editor.key)
             .copied()
             .unwrap_or_default();
+        let board = board.pushed_down(view.pushed);
 
         let is_focused = self.look.focused == Some(who);
         let behind = self.behind;
@@ -214,6 +249,10 @@ impl<M: Clone> Pen<'_, '_, M> {
         let rows = board.rows(text);
         let selection = snapshot.selection;
         let chosen = selection.range();
+        let is_found = editor
+            .marked
+            .as_ref()
+            .is_some_and(|needle| needle.is_at(text, chosen.clone()));
         let head_line = text.line_of(selection.head);
         let head_row = rows.of(selection.head);
         let composing = if is_focused { self.on.composing } else { "" };
@@ -233,6 +272,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Line::default(),
         );
         let mut fills = Vec::new();
+        let mut lit_words = Vec::new();
         let mut caret = None;
         let mut underline = None;
 
@@ -240,16 +280,11 @@ impl<M: Clone> Pen<'_, '_, M> {
             let y = top + place as f32 * board.row;
             let is_of_the_head = row.line == head_line;
 
-            if is_of_the_head && is_focused && chosen.is_empty() {
+            if is_of_the_head && editor.tall.is_none() {
                 let lit = mixed(self.behind, wear.raised, 0.55);
 
                 self.on.fill(
-                    Rect::new(
-                        board.area.x + board.gutter,
-                        y,
-                        board.area.width - board.gutter,
-                        board.row,
-                    ),
+                    Rect::new(board.area.x, y, board.area.width, board.row),
                     lit,
                     0.0,
                 );
@@ -257,12 +292,12 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             if editor.is_numbered && rows.is_the_first_of_its_line(row) {
                 let number = (row.line + 1).to_string();
-                let ink = if is_of_the_head { wear.text } else { wear.dim };
+                let ink = if is_of_the_head { wear.text } else { wear.off };
 
                 numbers.write(
                     &number,
                     place,
-                    board.digits.saturating_sub(number.len()) + 1,
+                    board.digits.saturating_sub(number.len()) + 2,
                     ink,
                 );
             }
@@ -277,6 +312,14 @@ impl<M: Clone> Pen<'_, '_, M> {
             };
 
             self.lie_below(editor, &laid, &mut fills);
+
+            let lit = chosen.start.max(shown.start)..chosen.end.min(shown.end);
+
+            if is_found && !lit.is_empty() {
+                let column_of = |at| rows.column_of(row, at).saturating_sub(first_column);
+
+                lit_words.push((place, column_of(lit.start)..column_of(lit.end)));
+            }
 
             let base = rows.column_of(row, shown.start);
             let has_the_caret = row.start == head_row.start && row.line == head_row.line;
@@ -340,6 +383,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             );
         }
 
+        for (place, columns) in lit_words {
+            written.recolour(place, &columns, wear.on_accent);
+        }
+
         let text_area = Rect::new(
             board.area.x + board.gutter,
             board.area.y,
@@ -370,20 +417,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.on.clip_to(outer);
 
         if editor.is_numbered {
-            let thin = self.on.thin();
-            let line = wear.line;
-
             self.write_in_cells(numbers.words, board, editor.share, (board.area.x, top));
-            self.on.fill(
-                Rect::new(
-                    board.area.x + board.gutter - thin,
-                    board.area.y,
-                    thin,
-                    board.area.height,
-                ),
-                line,
-                0.0,
-            );
         }
     }
 
@@ -496,13 +530,15 @@ impl<M: Clone> Pen<'_, '_, M> {
             let start = text.floor_to_a_letter(shown.start.saturating_sub(reach).max(line.start));
             let end = text.floor_to_a_letter((shown.end + reach).min(line.end));
             let around = text.slice(start..end);
-            let marked = mixed(self.behind, wear.warning, 0.3);
+            let marked = mixed(self.behind, wear.accent, 0.24);
 
             for found in needle.matches_in(&around) {
+                let is_chosen =
+                    start + found.start == chosen.start && start + found.end == chosen.end;
                 let from = (start + found.start).max(shown.start);
                 let to = (start + found.end).min(shown.end);
 
-                if from < to {
+                if from < to && !is_chosen {
                     lay(column_of(from), column_of(to), marked);
                 }
             }
@@ -512,7 +548,15 @@ impl<M: Clone> Pen<'_, '_, M> {
             return;
         }
 
-        let selected = mixed(self.behind, wear.accent, 0.35);
+        let is_found = editor
+            .marked
+            .as_ref()
+            .is_some_and(|needle| needle.is_at(text, chosen.clone()));
+        let selected = if is_found {
+            wear.accent
+        } else {
+            mixed(self.behind, wear.accent, 0.35)
+        };
         let from = chosen.start.clamp(shown.start, shown.end);
         let to = chosen.end.clamp(shown.start, shown.end);
 

@@ -6,10 +6,11 @@ use std::{
     thread,
 };
 
+use jiff::Timestamp;
 use vde_core::{Chord, Key, Modifiers, Picture, Size};
 use vde_programs::Dress;
 use vde_toolkit::{
-    App, Command, Desk, Element, Leaf, Post, TabAsked,
+    About, App, Command, Desk, Element, Leaf, Post, TabAsked, TitleButton, Tone,
     config::{self, Settings},
     document::{Action, Document, Ending, Format, Indentation, Needle, Rope, TabStop, Tally},
     syntax::{Colouring, Language},
@@ -21,6 +22,7 @@ use vde_work::{Stamp, Unsaved, Watch};
 use crate::{
     disk::{self, Held, Unread},
     keeper::{Keep, Keeper},
+    recent::{self, Lately, Recent},
     remembered::Remembered,
     seeker::{Answer, Request, Seeker, Sought},
     view,
@@ -42,7 +44,16 @@ pub enum Message {
     ToOpen(Vec<PathBuf>),
     ToSaveAs(TabId, Option<PathBuf>),
     NotChosen(Arc<io::Error>),
-    Drawn(Option<Picture>),
+    Drawn(Option<Picture>, Option<Picture>),
+    Lately(Vec<Lately>),
+    ShowLately,
+    ShowTheMenu,
+    OpenLately(PathBuf),
+    FromTheMenu(Box<Message>),
+    AllTheCommands,
+    About,
+    Replaces(bool),
+    WholeWords(bool),
     Found(TabId, u64, Answer),
     NotKept(String),
     Dropped(Vec<PathBuf>),
@@ -142,6 +153,7 @@ pub enum Job {
         name: String,
     },
     Seek(Request),
+    Recall(PathBuf),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -185,7 +197,6 @@ pub enum Bar {
     Find {
         replaces: bool,
     },
-    GoTo(String),
 }
 
 #[derive(Debug, Default)]
@@ -193,6 +204,7 @@ pub struct Finding {
     pub sought: String,
     pub with: String,
     pub matches_case: bool,
+    pub whole_words: bool,
     pub tally: Option<Tally>,
     pub number: u64,
     asked: u64,
@@ -209,6 +221,12 @@ pub struct Editor {
     pub jobs: Vec<Job>,
     pub sought_language: String,
     pub remembered_at: Option<PathBuf>,
+    pub recent_at: Option<PathBuf>,
+    pub typed_line: String,
+    pub lately: Vec<Lately>,
+    pub shows_lately: bool,
+    pub big_icon: Option<Picture>,
+    awaits_a_text: bool,
     post: Option<Post<Message>>,
     kept: config::Editor,
     opening: Vec<PathBuf>,
@@ -288,6 +306,8 @@ impl Job {
 
                 Some(Message::Found(request.tab, request.number, answer))
             }
+
+            Self::Recall(place) => Some(Message::Lately(recent::lately(&place))),
         }
     }
 }
@@ -373,6 +393,12 @@ impl Editor {
             jobs: Vec::new(),
             sought_language: String::new(),
             remembered_at: Remembered::place(),
+            recent_at: Recent::place(),
+            typed_line: String::new(),
+            lately: Vec::new(),
+            shows_lately: false,
+            big_icon: None,
+            awaits_a_text: paths.is_empty(),
             post: None,
             kept: choice,
             opening: paths,
@@ -390,6 +416,10 @@ impl Editor {
         self.tabs.focused().id
     }
 
+    pub fn is_at_the_start(&self) -> bool {
+        self.awaits_a_text && self.tabs.open().len() == 1 && self.sheet().is_blank()
+    }
+
     pub fn sheet(&self) -> &Sheet {
         &self.sheets[&self.focused()]
     }
@@ -401,11 +431,17 @@ impl Editor {
     }
 
     pub fn needle(&self) -> Option<Needle> {
-        matches!(self.bar, Bar::Find { .. })
-            .then(|| Needle::of(&self.finding.sought, self.finding.matches_case))?
+        matches!(self.bar, Bar::Find { .. }).then(|| self.sought())?
+    }
+
+    fn sought(&self) -> Option<Needle> {
+        Needle::of(&self.finding.sought, self.finding.matches_case)
+            .map(|needle| needle.of_whole_words(self.finding.whole_words))
     }
 
     pub fn open(&mut self, path: PathBuf) {
+        self.awaits_a_text = false;
+
         let held = self
             .sheets
             .iter()
@@ -428,6 +464,35 @@ impl Editor {
         sheet.real = path.clone();
         sheet.state = State::Reading;
         self.read(tab, path);
+    }
+
+    fn start_a_text(&mut self) {
+        if self.is_at_the_start() {
+            self.awaits_a_text = false;
+        } else {
+            self.open_an_empty_tab();
+        }
+    }
+
+    fn keep_as_opened(&self, tab: TabId) {
+        let path = self
+            .sheets
+            .get(&tab)
+            .filter(|sheet| sheet.stamp.is_some())
+            .and_then(|sheet| sheet.path.clone());
+
+        if let Some(path) = path.filter(|_| self.recent_at.is_some()) {
+            self.keep(Keep::Opened {
+                path,
+                at: Timestamp::now().as_second(),
+            });
+        }
+    }
+
+    fn recall(&mut self) {
+        if let Some(place) = self.recent_at.clone() {
+            self.jobs.push(Job::Recall(place));
+        }
     }
 
     fn read(&mut self, tab: TabId, path: PathBuf) {
@@ -507,6 +572,10 @@ impl Editor {
 
         self.colour_in(tab);
         self.watch_what_is_open();
+
+        if !is_read_again && read.is_ok() {
+            self.keep_as_opened(tab);
+        }
     }
 
     fn colour_in(&mut self, tab: TabId) {
@@ -783,6 +852,7 @@ impl Editor {
 
                 self.colour_in(tab);
                 self.watch_what_is_open();
+                self.keep_as_opened(tab);
 
                 if is_to_be_kept {
                     self.keep_the_language(tab);
@@ -857,7 +927,7 @@ impl Editor {
     }
 
     fn seek(&mut self, sought: Sought) {
-        let Some(needle) = Needle::of(&self.finding.sought, self.finding.matches_case) else {
+        let Some(needle) = self.sought() else {
             self.finding.tally = None;
             return;
         };
@@ -970,11 +1040,11 @@ impl Editor {
         self.seek_on(false);
     }
 
-    fn go_there(&mut self) {
-        let Bar::GoTo(typed) = &self.bar else {
-            return;
-        };
-        let mut parts = typed.split([':', ',']).map(|part| part.trim().parse());
+    fn go_there(&mut self, desk: &mut Desk<Message>) {
+        let mut parts = self
+            .typed_line
+            .split([':', ','])
+            .map(|part| part.trim().parse());
 
         let Some(Ok(line)) = parts.next() else {
             return;
@@ -982,7 +1052,7 @@ impl Editor {
         let column = parts.next().and_then(Result::ok).unwrap_or(1);
 
         self.sheet_mut().document.go_to(line, column);
-        self.bar = Bar::None;
+        desk.leave_the_leaf();
     }
 
     pub fn can_dismiss(&self) -> bool {
@@ -1070,17 +1140,14 @@ impl Editor {
 
     fn retitle(&mut self) {
         for (tab, sheet) in &self.sheets {
-            let mark = if sheet.has_something_to_lose() {
-                "• "
-            } else {
-                ""
-            };
-            let title = format!("{mark}{}", sheet.name());
+            let name = sheet.name();
 
-            if let Some(tab) = self.tabs.tab_mut(*tab)
-                && tab.title() != title
-            {
-                tab.rename(&title);
+            if let Some(tab) = self.tabs.tab_mut(*tab) {
+                tab.is_unsaved = sheet.has_something_to_lose();
+
+                if tab.title() != name {
+                    tab.rename(&name);
+                }
             }
         }
     }
@@ -1092,7 +1159,35 @@ impl Editor {
             Message::Saved(tab, saved) => self.saved(tab, saved, desk),
             Message::Looked { tab, was, is } => self.looked(tab, was, is),
             Message::Changed(folder) => self.look_again(&folder),
-            Message::Drawn(icon) => self.icon = icon,
+            Message::Drawn(icon, big_icon) => {
+                self.icon = icon;
+                self.big_icon = big_icon;
+            }
+
+            Message::Lately(lately) => self.lately = lately,
+
+            Message::ShowLately => {
+                self.shows_lately = true;
+                self.recall();
+            }
+
+            Message::ShowTheMenu => self.shows_lately = false,
+
+            Message::OpenLately(path) => {
+                self.open(path);
+                self.turned_to_another();
+            }
+
+            Message::FromTheMenu(message) => {
+                if !matches!(*message, Message::ShowLately | Message::ShowTheMenu) {
+                    desk.leave_the_leaf();
+                }
+
+                self.handle(*message, desk);
+            }
+
+            Message::AllTheCommands => desk.show_the_commands(),
+            Message::About => desk.show_the_about(),
             Message::Found(tab, number, answer) => self.found(tab, number, answer, desk),
             Message::NotKept(why) => desk.say(why),
 
@@ -1129,7 +1224,7 @@ impl Editor {
             }
 
             Message::New => {
-                self.open_an_empty_tab();
+                self.start_a_text();
                 self.turned_to_another();
             }
 
@@ -1181,12 +1276,24 @@ impl Editor {
             }
 
             Message::GoTo => {
-                self.finding.number += 1;
-                self.bar = Bar::GoTo(String::new());
+                if self.sheet().state == State::Ready && !self.is_at_the_start() {
+                    desk.raise(view::GO_TO);
+                }
             }
 
-            Message::Line(typed) => self.bar = Bar::GoTo(typed),
-            Message::GoThere => self.go_there(),
+            Message::Line(typed) => self.typed_line = typed,
+            Message::GoThere => self.go_there(desk),
+
+            Message::Replaces(replaces) => {
+                if matches!(self.bar, Bar::Find { .. }) {
+                    self.bar = Bar::Find { replaces };
+                }
+            }
+
+            Message::WholeWords(whole_words) => {
+                self.finding.whole_words = whole_words;
+                self.seek_from_here();
+            }
             Message::Dismiss => self.dismiss(),
             Message::Wrap(wraps) => self.choose(|choice| choice.wraps = wraps),
             Message::Numbers(shown) => self.choose(|choice| choice.is_numbered = shown),
@@ -1195,7 +1302,10 @@ impl Editor {
             Message::Undo => self.act(Action::Undo),
             Message::Redo => self.act(Action::Redo),
             Message::SelectAll => self.act(Action::SelectAll),
-            Message::Paste => desk.paste(),
+            Message::Paste => {
+                self.awaits_a_text = false;
+                desk.paste();
+            }
 
             Message::Copy => {
                 self.copy(desk);
@@ -1316,7 +1426,58 @@ impl App for Editor {
     type Message = Message;
 
     fn title(&self) -> String {
-        self.tabs.focused().title().to_owned()
+        if self.is_at_the_start() {
+            return "Text Editor".to_owned();
+        }
+
+        let tab = self.tabs.focused();
+        let mark = if tab.is_unsaved { "• " } else { "" };
+
+        format!("{mark}{}", tab.title())
+    }
+
+    fn hides_the_tabs(&self) -> bool {
+        self.is_at_the_start()
+    }
+
+    fn about(&self) -> Option<About> {
+        Some(About {
+            name: "Text Editor",
+            sentence: "Reads and writes plain text and code.",
+            picture: self.big_icon.clone(),
+        })
+    }
+
+    fn title_buttons(&self) -> Vec<TitleButton<Message>> {
+        let is_at_the_start = self.is_at_the_start();
+        let is_ready = self.sheet().state == State::Ready;
+        let button = |icon, name, letter, means| TitleButton {
+            chord: Some(Chord::new(Modifiers::CONTROL, Key::Letter(letter))),
+            means,
+            ..TitleButton::of(icon, name)
+        };
+
+        let open = button(Icon::FolderOpen, "Open", 'o', Some(Message::Open));
+        let more = TitleButton {
+            raises: Some(view::MORE),
+            ..TitleButton::of(Icon::More, "More")
+        };
+
+        if is_at_the_start {
+            return vec![open, more];
+        }
+
+        let find = button(Icon::Search, "Find", 'f', is_ready.then_some(Message::Find));
+        let save = TitleButton {
+            tone: if self.sheet().has_something_to_lose() {
+                Tone::Accent
+            } else {
+                Tone::Faint
+            },
+            ..button(Icon::Save, "Save", 's', is_ready.then_some(Message::Save))
+        };
+
+        vec![open, find, save, more]
     }
 
     fn page(&self) -> String {
@@ -1344,6 +1505,7 @@ impl App for Editor {
     fn begin(&mut self, desk: &mut Desk<Message>) {
         const ICON: &str = "accessories-text-editor";
         const SIDE: u32 = 64;
+        const BIG_SIDE: u32 = 96;
 
         let (changed, found, failed, drawn) = (desk.post(), desk.post(), desk.post(), desk.post());
 
@@ -1352,9 +1514,13 @@ impl App for Editor {
         self.seeker = Some(Seeker::started(move |tab, number, answer| {
             found.send(Message::Found(tab, number, answer));
         }));
-        self.keeper = Some(Keeper::started(self.remembered_at.clone(), move |why| {
-            failed.send(Message::NotKept(why));
-        }));
+        self.keeper = Some(Keeper::started(
+            self.remembered_at.clone(),
+            self.recent_at.clone(),
+            move |why| {
+                failed.send(Message::NotKept(why));
+            },
+        ));
 
         thread::spawn(move || {
             let settings = Settings::load().unwrap_or_default();
@@ -1364,11 +1530,18 @@ impl App for Editor {
                 is_on_dark: settings.appearance == Appearance::Dark,
             };
 
-            drawn.send(Message::Drawn(vde_programs::icon_of(ICON, &dress, SIDE)))
+            drawn.send(Message::Drawn(
+                vde_programs::icon_of(ICON, &dress, SIDE),
+                vde_programs::icon_of(ICON, &dress, BIG_SIDE),
+            ))
         });
 
         for path in std::mem::take(&mut self.opening) {
             self.open(path);
+        }
+
+        if self.is_at_the_start() {
+            self.recall();
         }
 
         self.retitle();
@@ -1406,8 +1579,17 @@ impl App for Editor {
         true
     }
 
-    fn leaf_turned(&mut self, _: &'static str, _: bool, _: &mut Desk<Message>) {
+    fn leaf_turned(&mut self, name: &'static str, is_open: bool, _: &mut Desk<Message>) {
         self.sought_language.clear();
+
+        if name == view::GO_TO && is_open {
+            self.typed_line.clear();
+            self.finding.number += 1;
+        }
+
+        if name == view::MORE {
+            self.shows_lately = false;
+        }
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
@@ -1503,6 +1685,22 @@ impl App for Editor {
             )
             .on(Chord::new(Modifiers::ALT, Key::Down)),
         ];
+        if self.is_at_the_start() {
+            commands.retain(|command| {
+                matches!(
+                    command.means,
+                    Message::New
+                        | Message::Open
+                        | Message::Paste
+                        | Message::CloseTheTab
+                        | Message::Wrap(_)
+                        | Message::Numbers(_)
+                        | Message::Zoom(_)
+                        | Message::UsualZoom
+                )
+            });
+        }
+
         if self.can_dismiss() {
             commands.push(
                 new(Icon::Close, "Close the bar", Message::Dismiss)

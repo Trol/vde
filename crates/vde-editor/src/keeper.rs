@@ -10,7 +10,7 @@ use vde_toolkit::{
     syntax::Language,
 };
 
-use crate::remembered::Remembered;
+use crate::{recent::Recent, remembered::Remembered};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Keep {
@@ -18,6 +18,10 @@ pub enum Keep {
     Language {
         path: PathBuf,
         language: Option<Language>,
+    },
+    Opened {
+        path: PathBuf,
+        at: i64,
     },
 }
 
@@ -27,6 +31,7 @@ pub struct Keeper(Sender<Keep>);
 impl Keeper {
     pub fn started(
         remembered_at: Option<PathBuf>,
+        recent_at: Option<PathBuf>,
         failed: impl Fn(String) + Send + 'static,
     ) -> Self {
         let (chosen, to_keep) = channel::<Keep>();
@@ -48,6 +53,19 @@ impl Keeper {
 
                             if let Err(error) = remembered.save_to(place) {
                                 failed(format!("The language was not kept: {error}"));
+                            }
+                        }
+
+                        Keep::Opened { path, at } => {
+                            let Some(place) = &recent_at else {
+                                continue;
+                            };
+                            let mut recent = Recent::load_from(place);
+
+                            recent.add(&path, at);
+
+                            if let Err(error) = recent.save_to(place) {
+                                failed(format!("The recent files were not kept: {error}"));
                             }
                         }
                     }

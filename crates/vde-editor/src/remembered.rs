@@ -16,6 +16,8 @@ const MOST_FILES: usize = 500;
 pub enum Unremembered {
     #[error("the folder {folder:?} cannot be made: {source}")]
     Folder { folder: PathBuf, source: io::Error },
+    #[error("the file {file:?} cannot be kept to yourself: {source}")]
+    Private { file: PathBuf, source: io::Error },
     #[error(transparent)]
     Written(#[from] Unsaved),
 }
@@ -27,15 +29,7 @@ pub struct Remembered {
 
 impl Remembered {
     pub fn place() -> Option<PathBuf> {
-        let absolute = |name| {
-            env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-        };
-
-        absolute("XDG_STATE_HOME")
-            .or_else(|| absolute("HOME").map(|home| home.join(".local/state")))
-            .map(|folder| folder.join("vde/languages"))
+        state_file("vde/languages")
     }
 
     pub fn load_from(place: &Path) -> Self {
@@ -95,6 +89,18 @@ impl Remembered {
         })?;
         Ok(())
     }
+}
+
+pub fn state_file(name: &str) -> Option<PathBuf> {
+    let absolute = |name| {
+        env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+
+    absolute("XDG_STATE_HOME")
+        .or_else(|| absolute("HOME").map(|home| home.join(".local/state")))
+        .map(|folder| folder.join(name))
 }
 
 #[cfg(test)]

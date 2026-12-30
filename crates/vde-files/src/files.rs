@@ -14,7 +14,7 @@ use vde_dates::Dates;
 use vde_programs::{Dress, FOLDER, Mimes, Openers};
 use vde_shares::Address;
 use vde_toolkit::{
-    App, Command, Desk, Dialog, Element, Leaf, Pick, TabAsked, Zoom,
+    About, App, Command, Desk, Dialog, Element, Leaf, Pick, TabAsked, Zoom,
     config::{self, Arranged, Detail, Settings, Sorted},
     theme::Appearance,
     wayland,
@@ -40,6 +40,8 @@ use crate::{
     shares::{Net, Shares},
     sizes, view,
 };
+
+const ICON: &str = "folder";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Arranging {
@@ -829,12 +831,24 @@ impl App for Files {
     }
 
     fn icon(&self) -> Option<Picture> {
-        const NAME: &str = "folder";
         const SIDE: u32 = 64;
 
         self.pictures.of(Wanted::Icon {
-            name: NAME.to_owned(),
+            name: ICON.to_owned(),
             side: SIDE,
+        })
+    }
+
+    fn about(&self) -> Option<About> {
+        const SIDE: u32 = 96;
+
+        self.chooser.is_none().then(|| About {
+            name: "Files",
+            sentence: "Browses your folders, drives and shares.",
+            picture: self.pictures.of(Wanted::Icon {
+                name: ICON.to_owned(),
+                side: SIDE,
+            }),
         })
     }
 

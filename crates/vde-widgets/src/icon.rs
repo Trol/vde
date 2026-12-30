@@ -149,6 +149,10 @@ outlines! {
     MiddleDot => "dot-middle",
     BigDot => "dot-big",
     CornerMark => "corner-mark",
+    FolderOpen => "folder-open",
+    Bend => "arrow-bend-down-right",
+    Warning => "warning",
+    Below => "arrow-down",
 }
 
 impl Icon {
@@ -317,6 +321,10 @@ mod tests {
             Icon::MiddleDot,
             Icon::BigDot,
             Icon::CornerMark,
+            Icon::FolderOpen,
+            Icon::Bend,
+            Icon::Warning,
+            Icon::Below,
         ] {
             for side in [12, 14, 56] {
                 let pixels = icon.drawn(side);

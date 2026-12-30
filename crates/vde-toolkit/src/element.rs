@@ -420,6 +420,15 @@ pub struct Typing<M> {
     pub entered: Option<M>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Toggle<M> {
+    pub text: String,
+    pub is_underlined: bool,
+    pub is_on: bool,
+    pub told: String,
+    pub means: M,
+}
+
 #[derive(Clone)]
 pub struct SecretTyping<M> {
     pub key: String,
@@ -588,6 +597,17 @@ pub enum Element<M> {
     Lettered(Lettered<M>, Box<Self>),
     Editor(Editor<M>),
     Progress(f32),
+    Facts(Vec<(String, String)>),
+    Copies(String, Box<Self>),
+    Floating(f32, Box<Self>),
+    Toggled(Typing<M>, Vec<Toggle<M>>),
+    Strip(Box<Self>),
+    Quiet {
+        text: String,
+        means: Option<M>,
+        is_small: bool,
+    },
+    Keyed(String, Box<Self>),
     Spread,
     Parting,
 }
@@ -708,6 +728,21 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Editor(editor) => named("Editor", &editor.key),
             Self::Progress(share) => formatter.debug_tuple("Progress").field(share).finish(),
+            Self::Facts(facts) => formatter.debug_tuple("Facts").field(facts).finish(),
+            Self::Copies(_, inner) => formatter.debug_tuple("Copies").field(inner).finish(),
+            Self::Floating(wide, inner) => formatter
+                .debug_tuple("Floating")
+                .field(wide)
+                .field(inner)
+                .finish(),
+            Self::Toggled(typing, _) => named("Toggled", &typing.key),
+            Self::Strip(inner) => formatter.debug_tuple("Strip").field(inner).finish(),
+            Self::Quiet { text, .. } => named("Quiet", text),
+            Self::Keyed(key, inner) => formatter
+                .debug_tuple("Keyed")
+                .field(key)
+                .field(inner)
+                .finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
         }
@@ -1000,6 +1035,8 @@ impl<M> Element<M> {
             | Self::Zooms(_, inner)
             | Self::Dimmed(inner)
             | Self::AboutBeside(inner)
+            | Self::Copies(_, inner)
+            | Self::Keyed(_, inner)
             | Self::Shuffled(.., inner) => inner.bare(),
             _ => self,
         }
@@ -1061,6 +1098,10 @@ impl<M> Element<M> {
             | Self::Zooms(_, inner)
             | Self::Dimmed(inner)
             | Self::AboutBeside(inner)
+            | Self::Copies(_, inner)
+            | Self::Floating(_, inner)
+            | Self::Strip(inner)
+            | Self::Keyed(_, inner)
             | Self::Shuffled(.., inner) => inner.each_part(done),
             _ => {}
         }
@@ -1069,6 +1110,7 @@ impl<M> Element<M> {
     pub(crate) fn each_field(&self, done: &mut impl FnMut(ShownField<'_, M>)) {
         self.each_part(&mut |part| match part {
             Self::Typing(typing)
+            | Self::Toggled(typing, _)
             | Self::Setting {
                 control: Setting::Typed(typing),
                 ..

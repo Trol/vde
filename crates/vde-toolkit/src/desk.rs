@@ -48,6 +48,7 @@ pub struct Desk<M> {
     pub(crate) asked: Option<Question<M>>,
     pub(crate) offered: Option<Offered<M>>,
     pub(crate) shows_the_commands: bool,
+    pub(crate) shows_the_about: bool,
     pub(crate) has_new_pictures: bool,
     pub(crate) has_other_commands: bool,
     pub(crate) leaves_the_leaf: bool,
@@ -55,6 +56,7 @@ pub struct Desk<M> {
     pub(crate) posted: Receiver<M>,
     post: Post<M>,
     adapter: Option<String>,
+    driver: Option<String>,
 }
 
 impl<M> Clone for Post<M> {
@@ -94,6 +96,7 @@ impl<M> Desk<M> {
             asked: None,
             offered: None,
             shows_the_commands: false,
+            shows_the_about: false,
             has_new_pictures: false,
             has_other_commands: false,
             leaves_the_leaf: false,
@@ -101,16 +104,26 @@ impl<M> Desk<M> {
             posted,
             post: Post { sender, waker },
             adapter: None,
+            driver: None,
         }
     }
 
-    pub(crate) fn with_adapter(mut self, adapter: String) -> Self {
+    pub(crate) fn with_adapter(mut self, adapter: String, driver: String) -> Self {
         self.adapter = Some(adapter);
+        self.driver = Some(driver);
         self
     }
 
     pub fn adapter(&self) -> Option<&str> {
         self.adapter.as_deref()
+    }
+
+    pub fn driver(&self) -> Option<&str> {
+        self.driver.as_deref()
+    }
+
+    pub(crate) fn waker(&self) -> Option<Waker> {
+        self.post.waker.clone()
     }
 
     pub fn say(&mut self, text: impl Into<String>) {
@@ -171,6 +184,14 @@ impl<M> Desk<M> {
 
     pub const fn show_the_commands(&mut self) {
         self.shows_the_commands = true;
+    }
+
+    pub const fn show_the_about(&mut self) {
+        self.shows_the_about = true;
+    }
+
+    pub const fn asks_for_the_about(&self) -> bool {
+        self.shows_the_about
     }
 
     pub const fn renew_the_commands(&mut self) {

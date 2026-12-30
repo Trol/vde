@@ -2,8 +2,8 @@ use vde_theme::TINTED;
 
 use super::{
     Chrome, ChromeLook, Part, Placed, STATE, Seen, SettingsPlaced, TabStyle, Thickness,
-    draw_closing, draw_host, draw_state, parts_from_the_right, scrolled_to_show, width_of_a_host,
-    window_parts,
+    draw_closing, draw_host, draw_state, own_buttons, parts_from_the_right, scrolled_to_show,
+    width_of_a_host, window_parts,
 };
 use crate::{
     Coming, Entrance, Glider, Host, Icon, Ink, Measure, Moving, Name, Rect, Sketch, State, Tab,
@@ -32,6 +32,7 @@ const LEAST_NAME: f32 = 70.0;
 const LEAST_BESIDE_A_HOST: f32 = 24.0;
 const MAP_WIDE: f32 = 20.0;
 const MAP_TALL: f32 = 14.0;
+const UNSAVED: f32 = 8.0;
 const SETTINGS: &str = "Settings";
 
 pub fn height(measure: &Measure, thickness: Thickness) -> f32 {
@@ -64,12 +65,39 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
     let left = icon.map_or(0.0, |icon| icon.right()) + measure.of(ASIDE);
 
     let (mut parts, right) = parts_from_the_right(
-        window_parts(look).chain([Part::Settings]),
+        window_parts(look).chain((!look.hides_the_tabs).then_some(Part::Settings)),
         window.width - measure.of(6.0),
         button_top,
         button,
         gap,
     );
+    let (own, divider, right) = own_buttons(look, measure, height, right);
+    let body = Rect {
+        y: height,
+        height: (window.height - height).max(1.0),
+        ..window
+    };
+
+    parts.extend(own);
+    parts.extend(icon.map(|icon| (Part::Icon, icon)));
+
+    if look.hides_the_tabs {
+        parts.push((
+            Part::OpenTab,
+            Rect::new(left, button_top, button.0, button.1),
+        ));
+
+        return Chrome {
+            whole: Rect { height, ..window },
+            body,
+            strip: Rect::default(),
+            tabs: Vec::new(),
+            parts,
+            settings: None,
+            held: None,
+            divider,
+        };
+    }
 
     let room = (right - left - button.0 - gap - measure.of(LEAST_TO_MOVE_BY)).max(button.0);
     let widths = widths(tabs, room, measure, look);
@@ -106,7 +134,6 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
         .next()
         .map(|(rect, closing)| SettingsPlaced { rect, closing });
 
-    parts.extend(icon.map(|icon| (Part::Icon, icon)));
     parts.push((
         Part::OpenTab,
         Rect::new(
@@ -119,16 +146,13 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
 
     Chrome {
         whole: Rect { height, ..window },
-        body: Rect {
-            y: height,
-            height: (window.height - height).max(1.0),
-            ..window
-        },
+        body,
         settings,
         held: None,
         strip: Rect::new(left, 0.0, shown, height),
         tabs: placed,
         parts,
+        divider,
     }
 }
 
@@ -218,7 +242,7 @@ fn wanted(tab: &Tab, is_focused: bool, measure: &Measure, look: ChromeLook) -> f
 
         _ => 0.0,
     };
-    let closing = room_to_close(is_focused, measure);
+    let closing = room_to_close(is_focused || tab.is_unsaved, measure);
     let together = if tab.is_typing_in_all() {
         measure.of(14.0 + 5.0)
     } else {
@@ -435,7 +459,16 @@ fn draw_tab(tab: &Tab, placed: &Placed, seen: &Seen<'_>, on: &mut Sketch<'_>) {
 
     let mut right = rect.right() - on.of(RIGHT);
 
-    if let Some(closing) = placed.closing.filter(|_| is_focused || is_pointed) {
+    let closing = placed.closing.filter(|_| is_focused || is_pointed);
+
+    if tab.is_unsaved && !is_pointed {
+        let at = placed
+            .closing
+            .unwrap_or_else(|| closing_in(rect, on.measure));
+
+        on.dot(at, UNSAVED, wear.accent);
+        right = at.x - on.of(3.0);
+    } else if let Some(closing) = closing {
         draw_closing(Part::CloseTab(tab.id), closing, behind, seen, on);
         right = closing.x - on.of(3.0);
     }

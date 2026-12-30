@@ -106,11 +106,11 @@ impl Rope {
         cursor.provide_context(&chunk[..end - start], start);
     }
 
-    fn letters_from(&self, at: usize) -> impl Iterator<Item = char> {
+    pub(crate) fn letters_from(&self, at: usize) -> impl Iterator<Item = char> {
         self.chunks(at..self.len()).flat_map(str::chars)
     }
 
-    fn letters_before(&self, at: usize) -> impl Iterator<Item = char> {
+    pub(crate) fn letters_before(&self, at: usize) -> impl Iterator<Item = char> {
         let mut end = at.min(self.len());
 
         iter::from_fn(move || {

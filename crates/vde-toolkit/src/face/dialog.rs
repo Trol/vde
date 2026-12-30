@@ -2,11 +2,11 @@ use std::time::Instant;
 
 use vde_widgets::{Entrance, Glider, Ink, Menu, Rect, Sketch, mixed, named};
 
-use super::{Face, Over};
+use super::{Face, Over, all_by_the_app};
 use crate::{
     app::App,
-    element::{Dialog, Offers},
-    page::{AROUND, Look, Page},
+    element::{Dialog, Element, Offers},
+    page::{AROUND, Deed, Look, Page},
 };
 
 const BAR: f32 = 40.0;
@@ -21,10 +21,41 @@ const DIM: f32 = 0.55;
 const BELOW_THE_WORD: f32 = 4.0;
 const NARROWEST_LIST_OF_A_WORD: f32 = 180.0;
 const BEFORE_THE_WORD: f32 = 16.0;
+const AS_WIDE_AS_THE_ABOUT: f32 = 440.0;
+
+pub(super) struct Front<M> {
+    title: String,
+    icon: vde_widgets::Icon,
+    pub view: Element<M>,
+    wide: f32,
+    tall: Option<f32>,
+    closing: Deed<M>,
+}
+
+impl<M> From<Dialog<M>> for Front<M> {
+    fn from(dialog: Dialog<M>) -> Self {
+        Self {
+            title: dialog.title,
+            icon: dialog.icon,
+            view: dialog.view,
+            wide: dialog.wide,
+            tall: Some(dialog.tall),
+            closing: Deed::Say(dialog.closed),
+        }
+    }
+}
 
 impl<A: App> Face<A> {
     pub(super) fn take_the_dialog(&mut self) {
-        let dialog = self.app.dialog();
+        let about = self.about.as_ref().map(|about| Front {
+            title: "About".to_owned(),
+            icon: vde_widgets::Icon::Info,
+            view: about.view(),
+            wide: AS_WIDE_AS_THE_ABOUT,
+            tall: None,
+            closing: Deed::LeaveTheAbout,
+        });
+        let dialog = about.or_else(|| self.app.dialog().map(Front::from));
 
         match (self.dialog.is_some(), dialog.is_some()) {
             (false, true) => {
@@ -53,14 +84,25 @@ impl<A: App> Face<A> {
 
     pub(super) fn draw_the_dialog(
         &self,
-        dialog: &Dialog<A::Message>,
+        dialog: &Front<A::Message>,
         on: &mut Sketch<'_>,
     ) -> (Page<A::Message>, Rect) {
         let wear = *on.wear;
         let body = self.room.body;
         let room = body.inset(on.of(FROM_THE_WINDOW));
         let wide = on.of(dialog.wide).min(room.width).max(1.0);
-        let tall = on.of(dialog.tall).min(room.height).max(1.0);
+        let tall = dialog
+            .tall
+            .map_or_else(
+                || {
+                    let around = (AROUND, AROUND);
+
+                    on.of(BAR) + Page::height_of(&dialog.view, wide, around, on.measure)
+                },
+                |tall| on.of(tall),
+            )
+            .min(room.height)
+            .max(1.0);
         let centred = body.centered(wide, tall);
         let card = Rect {
             x: centred.x.round(),
@@ -173,7 +215,7 @@ impl<A: App> Face<A> {
             on,
         );
 
-        page.take_a_button(bar, button, closer, dialog.closed.clone());
+        page.take_a_button(bar, button, closer, dialog.closing.clone());
 
         if self.is_led_by_keys && self.focused == Some(closer) && !is_covered {
             on.ring(Glider::Ring, button, on.of(7.0));
@@ -219,7 +261,7 @@ impl<A: App> Face<A> {
             .iter()
             .map(|offer| offer.picture.clone())
             .collect();
-        let Some(menu) = Menu::of(vec![entries], at) else {
+        let Some(menu) = Menu::of(all_by_the_app(vec![entries]), at) else {
             return;
         };
         let menu = menu.as_a_list(offers.chosen, pictures, wide);
@@ -240,11 +282,15 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn close_the_dialog(&mut self, now: Instant) -> bool {
-        let Some(closed) = self.dialog.as_ref().map(|dialog| dialog.closed.clone()) else {
+        let Some(closing) = self.dialog.as_ref().map(|dialog| dialog.closing.clone()) else {
             return false;
         };
 
-        self.say(closed, now);
+        match closing {
+            Deed::Say(means) => self.say(means, now),
+            _ => self.leave_the_about(now),
+        }
+
         true
     }
 

@@ -6,10 +6,12 @@ use std::{
     thread,
 };
 
-use vde_core::{Chord, Key, Modifiers, Rect, Rgb, Size};
+use vde_core::{Chord, Key, Modifiers, Picture, Rect, Rgb, Size};
+use vde_programs::Dress;
 use vde_toolkit::{
-    Afloat, App, Canvas, Command, Desk, Element, Frame, Leaf, Pen, Stroke, Tone, Written,
+    About, Afloat, App, Canvas, Command, Desk, Element, Frame, Leaf, Pen, Stroke, Tone, Written,
     config::{Afterwards, Pictures, Settings},
+    theme::Appearance,
     widgets::{self, Icon, Question},
 };
 use vde_work::{Asked, name_of};
@@ -57,6 +59,7 @@ pub enum Message {
     Usual,
     Close,
     Discard,
+    Icons(Option<Picture>, Option<Picture>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -80,6 +83,9 @@ pub struct Editor {
     is_asking_where: bool,
     closes_once_done: bool,
     asked: Asked,
+    icon: Option<Picture>,
+    big_icon: Option<Picture>,
+    has_asked_for_the_icon: bool,
 }
 
 impl From<Act> for Message {
@@ -116,6 +122,9 @@ impl Editor {
             is_asking_where: false,
             closes_once_done: false,
             asked: Asked::default(),
+            icon: None,
+            big_icon: None,
+            has_asked_for_the_icon: false,
         }
     }
 
@@ -483,6 +492,44 @@ impl App for Editor {
         }
     }
 
+    fn icon(&self) -> Option<Picture> {
+        self.icon.clone()
+    }
+
+    fn about(&self) -> Option<About> {
+        Some(About {
+            name: "Screenshot",
+            sentence: "Takes pictures of the screen, marks and crops them.",
+            picture: self.big_icon.clone(),
+        })
+    }
+
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
+        const NAME: &str = "accessories-screenshot";
+        const SIDE: u32 = 64;
+        const BIG_SIDE: u32 = 96;
+
+        if self.has_asked_for_the_icon {
+            return;
+        }
+
+        self.has_asked_for_the_icon = true;
+
+        let post = desk.post();
+        let dress = Dress {
+            theme: settings.icons.theme.clone(),
+            folders: None,
+            is_on_dark: settings.appearance == Appearance::Dark,
+        };
+
+        thread::spawn(move || {
+            post.send(Message::Icons(
+                vde_programs::icon_of(NAME, &dress, SIDE),
+                vde_programs::icon_of(NAME, &dress, BIG_SIDE),
+            ))
+        });
+    }
+
     fn pointer(&self) -> &'static str {
         self.over.and_then(|at| self.drawing.pointer(at)).unwrap_or(
             if self.drawing.brush.tool == Tool::Select {
@@ -613,6 +660,11 @@ impl App for Editor {
             Message::Usual => self.usual(desk),
             Message::Close => self.asked_to_close(desk),
             Message::Discard => self.leave(desk),
+
+            Message::Icons(icon, big_icon) => {
+                self.icon = icon;
+                self.big_icon = big_icon;
+            }
         }
     }
 

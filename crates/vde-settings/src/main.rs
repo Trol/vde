@@ -83,6 +83,7 @@ pub struct SettingsApp {
     pub has_a_lid: bool,
     is_kept: bool,
     icon: Option<Picture>,
+    big_icon: Option<Picture>,
     pub faces: Faces,
     alone: Option<Alone>,
     keeping: Option<Child>,
@@ -126,7 +127,7 @@ pub enum Message {
     PowerProfiles(Option<PowerProfiles>),
     ChooseProfile(String),
     CanHibernate(bool),
-    Icon(Option<Picture>),
+    Icons(Option<Picture>, Option<Picture>),
     Faces(Painted),
     Ruled,
     AskedAgain(AskedAgain),
@@ -216,6 +217,7 @@ impl SettingsApp {
     fn look_for_the_icons(&mut self, desk: &Desk<Message>) {
         const NAME: &str = "preferences-system";
         const SIDE: u32 = 64;
+        const BIG_SIDE: u32 = 96;
 
         let post = desk.post();
         let dress = Dress {
@@ -226,7 +228,12 @@ impl SettingsApp {
 
         self.faces = Faces::painted_in(dress.clone(), desk.post());
 
-        thread::spawn(move || post.send(Message::Icon(vde_programs::icon_of(NAME, &dress, SIDE))));
+        thread::spawn(move || {
+            post.send(Message::Icons(
+                vde_programs::icon_of(NAME, &dress, SIDE),
+                vde_programs::icon_of(NAME, &dress, BIG_SIDE),
+            ))
+        });
     }
 
     fn follow_the_administrator(desk: &Desk<Message>) {
@@ -440,6 +447,14 @@ impl App for SettingsApp {
 
     fn icon(&self) -> Option<Picture> {
         self.icon.clone()
+    }
+
+    fn about(&self) -> Option<vde_toolkit::About> {
+        Some(vde_toolkit::About {
+            name: "Settings",
+            sentence: "Changes how VDE looks and works.",
+            picture: self.big_icon.clone(),
+        })
     }
 
     fn size(&self) -> Size {
@@ -753,7 +768,10 @@ impl App for SettingsApp {
 
             Message::Ready => {}
             Message::Pack(theme, pictures) => self.packs.learn(theme, pictures),
-            Message::Icon(icon) => self.icon = icon,
+            Message::Icons(icon, big_icon) => {
+                self.icon = icon;
+                self.big_icon = big_icon;
+            }
             Message::Faces(painted) => self.faces.learn(painted),
             Message::Beginning(asked) => self.beginning.take(asked, desk),
 

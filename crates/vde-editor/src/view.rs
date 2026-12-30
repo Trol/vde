@@ -1,35 +1,36 @@
-use std::rc::Rc;
+use std::{path::PathBuf, rc::Rc};
 
 use vde_toolkit::{
-    Button, Drawn, Element, Leaf, Menus, Sign, Tone, Typing,
+    Afloat, Button, Drawn, Element, End, Leaf, Menus, Plate, Sign, Text, Toggle, Tone, Typing,
     document::{Encoding, Ending, Indentation, Snapshot, TabStop},
     syntax::Language,
-    widgets::{Entry, Icon},
+    widgets::{Entry, Icon, Ink, Size},
 };
 
-use crate::app::{Bar, Editor, Message, Sheet, State, Warning};
+use crate::{
+    app::{Bar, Editor, Message, Sheet, State, Warning},
+    recent::Lately,
+};
 
 pub const LANGUAGES: &str = "language";
 pub const INDENTATION: &str = "indentation";
 pub const ENDINGS: &str = "endings";
-const BESIDE: f32 = 8.0;
-const ABOVE: f32 = 5.0;
+pub const GO_TO: &str = "go to a line";
+pub const MORE: &str = "more";
 
 pub fn of(editor: &Editor) -> Element<Message> {
+    if editor.is_at_the_start() {
+        return start(editor);
+    }
+
     let sheet = editor.sheet();
-    let mut parts = vec![toolbar(editor), line()];
+    let mut parts = Vec::new();
 
     if editor.closing == Some(editor.focused()) {
         parts.push(asks_to_save(sheet));
     }
 
     parts.extend(sheet.warning.as_ref().map(warns));
-
-    match &editor.bar {
-        Bar::None => {}
-        Bar::Find { replaces } => parts.extend(find_bar(editor, *replaces)),
-        Bar::GoTo(typed) => parts.push(go_to_bar(editor, typed)),
-    }
 
     match &sheet.state {
         State::Reading => parts.push(said("reading", "Reading…".to_owned(), None)),
@@ -39,17 +40,13 @@ pub fn of(editor: &Editor) -> Element<Message> {
             Some(Element::button("Close", Message::CloseTheTab)),
         )),
         State::Ready => {
-            parts.push(text(editor, sheet));
+            parts.push(written(editor, sheet));
             parts.push(line());
             parts.push(status(editor, sheet));
         }
     }
 
     Element::stacked(parts)
-}
-
-fn padded(row: Vec<Element<Message>>) -> Element<Message> {
-    Element::around(BESIDE, ABOVE, Element::row(row))
 }
 
 fn line() -> Element<Message> {
@@ -64,15 +61,33 @@ fn line() -> Element<Message> {
     })
 }
 
-fn sign(icon: Icon, text: &str, about: &str, means: Option<Message>) -> Element<Message> {
-    let sign = Element::Sign(Sign {
-        text: text.to_owned(),
-        tone: if means.is_some() {
-            Tone::Plain
-        } else {
-            Tone::Faint
-        },
+fn space(wide: f32) -> Element<Message> {
+    Element::Drawn(Drawn {
+        wide: Some(wide),
+        tall: 1.0,
+        draw: Rc::new(|_, _| {}),
+    })
+}
+
+fn quiet(text: impl Into<String>, means: Option<Message>) -> Element<Message> {
+    Element::Quiet {
+        text: text.into(),
         means,
+        is_small: true,
+    }
+}
+
+fn bare(text: &str, means: Message) -> Element<Message> {
+    Element::Quiet {
+        text: text.to_owned(),
+        means: Some(means),
+        is_small: false,
+    }
+}
+
+fn sign(icon: Icon, about: &str, means: Message) -> Element<Message> {
+    let sign = Element::Sign(Sign {
+        means: Some(means),
         ..Sign::of(icon)
     });
 
@@ -83,84 +98,18 @@ fn sign(icon: Icon, text: &str, about: &str, means: Option<Message>) -> Element<
     }
 }
 
-fn toolbar(editor: &Editor) -> Element<Message> {
-    let sheet = editor.sheet();
-    let is_ready = sheet.state == State::Ready;
-    let ready = |message| is_ready.then_some(message);
-    let document = &sheet.document;
-    let choice = editor.choice;
-    let options: Menus<Message> = Rc::new(move || {
-        let entry = |icon, text: &str, means| Entry {
-            means,
-            icon,
-            text: text.to_owned(),
-            about: String::new(),
-            chords: Vec::new(),
-            marked: None,
-        };
-        let ticked = |is_on: bool| if is_on { Icon::Check } else { Icon::Blank };
-
-        vec![
-            vec![
-                entry(
-                    ticked(choice.wraps),
-                    "Wrap long lines",
-                    Message::Wrap(!choice.wraps),
-                ),
-                entry(
-                    ticked(choice.is_numbered),
-                    "Line numbers",
-                    Message::Numbers(!choice.is_numbered),
-                ),
-            ],
-            vec![
-                entry(Icon::Plus, "Larger text", Message::Zoom(1)),
-                entry(Icon::Minus, "Smaller text", Message::Zoom(-1)),
-                entry(Icon::Font, "Usual size", Message::UsualZoom),
-            ],
-            vec![
-                entry(Icon::Code, "Choose the language", Message::Raise(LANGUAGES)),
-                entry(Icon::Page, "Save under another name", Message::SaveAs),
-                entry(Icon::Pencil, "Find and replace", Message::Replace),
-                entry(Icon::Rows, "Go to a line", Message::GoTo),
-            ],
-        ]
-    });
-
-    padded(vec![
-        sign(Icon::Open, "Open", "Ctrl+O", Some(Message::Open)),
-        sign(Icon::Plus, "New", "Ctrl+N", Some(Message::New)),
-        sign(Icon::Check, "Save", "Ctrl+S", ready(Message::Save)),
-        sign(
-            Icon::Undo,
-            "",
-            "Undo",
-            ready(Message::Undo).filter(|_| document.can_undo()),
-        ),
-        sign(
-            Icon::Restart,
-            "",
-            "Redo",
-            ready(Message::Redo).filter(|_| document.can_redo()),
-        ),
-        Element::Spread,
-        sign(Icon::Search, "", "Find", ready(Message::Find)),
-        Element::Sign(Sign {
-            menu: Some(options),
-            ..Sign::of(Icon::Sliders)
-        })
-        .told("View and more"),
-    ])
+fn strip(row: Vec<Element<Message>>) -> Element<Message> {
+    Element::Strip(Box::new(Element::row(row)))
 }
 
 fn asks_to_save(sheet: &Sheet) -> Element<Message> {
-    padded(vec![
+    strip(vec![
         Element::toned(
             format!("Save what was changed in {}?", sheet.name()),
             Tone::Warning,
         ),
         Element::Spread,
-        Element::button("Do not close", Message::DoNotClose),
+        bare("Do not close", Message::DoNotClose),
         Element::button("Close without saving", Message::CloseWithoutSaving),
         Element::main_button("Save", Message::SaveAndClose),
     ])
@@ -172,8 +121,8 @@ fn warns(warning: &Warning) -> Element<Message> {
         Warning::Changed(_) => (
             "Somebody else changed this file.".to_owned(),
             vec![
+                bare("Keep what is here", Message::KeepWhatIsHere),
                 button("Read it again", Message::Reload),
-                button("Keep what is here", Message::KeepWhatIsHere),
             ],
         ),
         Warning::Gone => (
@@ -183,109 +132,31 @@ fn warns(warning: &Warning) -> Element<Message> {
         Warning::Overwrite => (
             "Not saved: somebody else changed the file.".to_owned(),
             vec![
+                bare("Save over it", Message::SaveOver),
                 button("Read it again", Message::Reload),
-                button("Save over it", Message::SaveOver),
             ],
         ),
         Warning::NotSaved(why) => (
             format!("Not saved: {why}"),
             vec![
-                button("Save elsewhere", Message::SaveAs),
+                bare("Save elsewhere", Message::SaveAs),
                 button("Try again", Message::Save),
             ],
         ),
     };
-    let mut row = vec![Element::toned(told, Tone::Warning), Element::Spread];
+    let sign = Element::Drawn(Drawn {
+        wide: Some(16.0),
+        tall: 16.0,
+        draw: Rc::new(|rect, on| {
+            let (colour, behind) = (on.wear.warning, on.wear.bar);
+
+            on.icon_within(rect, 16.0, Icon::Warning, colour, behind);
+        }),
+    });
+    let mut row = vec![sign, Element::text(told), Element::Spread];
 
     row.extend(offers);
-    padded(row)
-}
-
-fn typing(
-    key: String,
-    text: &str,
-    unless_typed: &str,
-    takes_the_keys: bool,
-    typed: fn(String) -> Message,
-    entered: Message,
-) -> Element<Message> {
-    Element::Typing(Typing {
-        key,
-        text: text.to_owned(),
-        unless_typed: unless_typed.to_owned(),
-        icon: None,
-        takes_the_keys,
-        is_wide: true,
-        selects: Some(text.len()),
-        typed: Rc::new(typed),
-        entered: Some(entered),
-    })
-}
-
-fn find_bar(editor: &Editor, replaces: bool) -> Vec<Element<Message>> {
-    let finding = &editor.finding;
-    let tally = match finding.tally {
-        _ if finding.sought.is_empty() => String::new(),
-        None => "…".to_owned(),
-        Some(tally) if tally.count == 0 => "Not found".to_owned(),
-        Some(tally) => match tally.place {
-            Some(place) => format!("{place} of {}", tally.count),
-            None => format!("{} found", tally.count),
-        },
-    };
-    let mut rows = vec![padded(vec![
-        typing(
-            format!("find-{}", finding.number),
-            &finding.sought,
-            "Find",
-            true,
-            Message::Seek,
-            Message::FindNext,
-        ),
-        Element::toned(tally, Tone::Faint),
-        Element::icon(Icon::Up, Some(Message::FindPrevious)).told("The one before"),
-        Element::icon(Icon::Down, Some(Message::FindNext)).told("The next one"),
-        Element::Button(Button {
-            text: "Aa".to_owned(),
-            icon: None,
-            is_main: finding.matches_case,
-            means: Some(Message::MatchCase(!finding.matches_case)),
-        })
-        .told("Match upper and lower case"),
-        Element::icon(Icon::Close, Some(Message::Dismiss)),
-    ])];
-
-    if replaces {
-        rows.push(padded(vec![
-            typing(
-                format!("with-{}", finding.number),
-                &finding.with,
-                "Replace with",
-                false,
-                Message::With,
-                Message::ReplaceOne,
-            ),
-            Element::button("Replace", Message::ReplaceOne),
-            Element::button("Replace all", Message::ReplaceEverywhere),
-        ]));
-    }
-
-    rows
-}
-
-fn go_to_bar(editor: &Editor, typed: &str) -> Element<Message> {
-    padded(vec![
-        typing(
-            format!("line-{}", editor.finding.number),
-            typed,
-            "Line, or line:column",
-            true,
-            Message::Line,
-            Message::GoThere,
-        ),
-        Element::button("Go", Message::GoThere),
-        Element::icon(Icon::Close, Some(Message::Dismiss)),
-    ])
+    strip(row)
 }
 
 fn said(key: &str, text: String, offer: Option<Element<Message>>) -> Element<Message> {
@@ -293,6 +164,20 @@ fn said(key: &str, text: String, offer: Option<Element<Message>>) -> Element<Mes
 
     parts.extend(offer.map(|offer| Element::row(vec![offer, Element::Spread])));
     Element::scrolled(key, Element::around(24.0, 24.0, Element::column(parts)))
+}
+
+fn entry(icon: Icon, text: &str, key: &str, means: Message) -> Element<Message> {
+    Element::Entry(Entry {
+        means,
+        icon,
+        text: text.to_owned(),
+        about: String::new(),
+        chords: (!key.is_empty())
+            .then(|| key.to_owned())
+            .into_iter()
+            .collect(),
+        marked: None,
+    })
 }
 
 fn context_menu(snapshot: &Snapshot, sheet: &Sheet) -> Menus<Message> {
@@ -357,15 +242,139 @@ fn text(editor: &Editor, sheet: &Sheet) -> Element<Message> {
     element.takes(Message::Dropped)
 }
 
-fn raising(text: impl Into<String>, about: &str, leaf: &'static str) -> Element<Message> {
-    Element::Button(Button {
-        text: text.into(),
+fn written(editor: &Editor, sheet: &Sheet) -> Element<Message> {
+    const FROM_THE_RIGHT: f32 = 16.0;
+    const FROM_ABOVE: f32 = 8.0;
+
+    let text = text(editor, sheet);
+    let Bar::Find { replaces } = editor.bar else {
+        return text;
+    };
+
+    text.under(vec![Afloat {
+        place: Rc::new(|over, (width, _), measure| {
+            (
+                over.right() - width - measure.of(FROM_THE_RIGHT),
+                over.y + measure.of(FROM_ABOVE),
+            )
+        }),
+        inner: find_card(editor, replaces),
+    }])
+}
+
+fn typing(
+    key: String,
+    text: &str,
+    unless_typed: &str,
+    takes_the_keys: bool,
+    typed: fn(String) -> Message,
+    entered: Message,
+) -> Typing<Message> {
+    Typing {
+        key,
+        text: text.to_owned(),
+        unless_typed: unless_typed.to_owned(),
         icon: None,
-        is_main: false,
-        means: None,
-    })
-    .raises(leaf)
-    .told(about)
+        takes_the_keys,
+        is_wide: true,
+        selects: Some(text.len()),
+        typed: Rc::new(typed),
+        entered: Some(entered),
+    }
+}
+
+fn tally_of(editor: &Editor) -> String {
+    let finding = &editor.finding;
+
+    match finding.tally {
+        _ if finding.sought.is_empty() => String::new(),
+        None => "…".to_owned(),
+        Some(tally) if tally.count == 0 => "Not found".to_owned(),
+        Some(tally) => match tally.place {
+            Some(place) => format!("{place} of {}", tally.count),
+            None => format!("{} found", tally.count),
+        },
+    }
+}
+
+fn find_card(editor: &Editor, replaces: bool) -> Element<Message> {
+    const WIDE: f32 = 432.0;
+    const FIELD: f32 = 208.0;
+    const TALLY: f32 = 58.0;
+    const TURN: f32 = 28.0;
+
+    let finding = &editor.finding;
+    let tally = tally_of(editor);
+    let toggles = vec![
+        Toggle {
+            text: "Aa".to_owned(),
+            is_underlined: false,
+            is_on: finding.matches_case,
+            told: "Match upper and lower case".to_owned(),
+            means: Message::MatchCase(!finding.matches_case),
+        },
+        Toggle {
+            text: "ab".to_owned(),
+            is_underlined: true,
+            is_on: finding.whole_words,
+            told: "Whole words only".to_owned(),
+            means: Message::WholeWords(!finding.whole_words),
+        },
+    ];
+    let turn = if replaces { Icon::Down } else { Icon::Right };
+    let sought = typing(
+        format!("find-{}", finding.number),
+        &finding.sought,
+        "Find",
+        true,
+        Message::Seek,
+        Message::FindNext,
+    );
+    let counted = Element::Drawn(Drawn {
+        wide: Some(TALLY),
+        tall: 20.0,
+        draw: Rc::new(move |rect, on| {
+            let ink = Ink::of(on.wear.faint, on.wear.raised).sized(Size::Small);
+
+            on.middle(rect, &tally, ink);
+        }),
+    });
+    let mut rows = vec![Element::around(
+        0.0,
+        1.0,
+        Element::row(vec![
+            sign(turn, "Replace", Message::Replaces(!replaces)),
+            Element::at_most(FIELD, Element::Toggled(sought, toggles)),
+            counted,
+            sign(Icon::Above, "The one before", Message::FindPrevious),
+            sign(Icon::Below, "The next one", Message::FindNext),
+            sign(Icon::Close, "Close", Message::Dismiss),
+        ]),
+    )];
+
+    if replaces {
+        let with = typing(
+            format!("with-{}", finding.number),
+            &finding.with,
+            "Replace with",
+            false,
+            Message::With,
+            Message::ReplaceOne,
+        );
+
+        rows.push(Element::around(
+            0.0,
+            1.0,
+            Element::row(vec![
+                space(TURN),
+                Element::at_most(FIELD, Element::Typing(with)),
+                Element::button("Replace", Message::ReplaceOne),
+                Element::button("All", Message::ReplaceEverywhere).told("Replace all"),
+            ]),
+        ));
+    }
+
+    Element::Floating(WIDE, Box::new(Element::close(rows)))
 }
 
 fn indentation_told(indentation: Indentation) -> String {
@@ -387,6 +396,9 @@ const fn ending_told(ending: Ending) -> &'static str {
 }
 
 fn status(editor: &Editor, sheet: &Sheet) -> Element<Message> {
+    const BESIDE: f32 = 6.0;
+    const ABOVE: f32 = 2.0;
+
     let document = &sheet.document;
     let text = document.text();
     let head = document.selection().head;
@@ -401,42 +413,266 @@ fn status(editor: &Editor, sheet: &Sheet) -> Element<Message> {
         Encoding::Utf16 { is_big: false } => "UTF-16 LE",
         Encoding::Utf16 { is_big: true } => "UTF-16 BE",
     };
-    let is_numbered = editor.choice.is_numbered;
-    let numbers = Element::Sign(Sign {
-        tone: if is_numbered {
-            Tone::Accent
-        } else {
-            Tone::Faint
-        },
-        means: Some(Message::Numbers(!is_numbered)),
-        ..Sign::of(Icon::Rows)
-    })
-    .told("Line numbers");
+    let raising = |text: String, about: &str, leaf| quiet(text, None).raises(leaf).told(about);
 
     Element::around(
-        BESIDE + 4.0,
+        BESIDE,
         ABOVE,
         Element::row(vec![
-            Element::link(place, Message::GoTo),
+            raising(place, "Go to a line", GO_TO),
             Element::Spread,
-            Element::toned(encoding, Tone::Faint),
+            quiet(encoding, None),
             raising(
                 indentation_told(document.indentation()),
                 "Tabs or spaces",
                 INDENTATION,
             ),
-            raising(ending_told(document.ending()), "Line endings", ENDINGS),
-            raising(sheet.language().name(), "Language", LANGUAGES),
-            numbers,
-            Element::link(format!("{} %", editor.choice.zoomed()), Message::UsualZoom),
+            raising(
+                ending_told(document.ending()).to_owned(),
+                "Line endings",
+                ENDINGS,
+            ),
+            raising(sheet.language().name().to_owned(), "Language", LANGUAGES),
+            quiet(
+                format!("{} %", editor.choice.zoomed()),
+                Some(Message::UsualZoom),
+            )
+            .told("Text of the usual size"),
+        ]),
+    )
+}
+
+fn start(editor: &Editor) -> Element<Message> {
+    const PICTURE: f32 = 56.0;
+    const LIST: f32 = 420.0;
+
+    let centred = Element::middle;
+    let keyed = |icon, text: &str, key: &str, is_main, means| {
+        Element::Keyed(
+            key.to_owned(),
+            Box::new(Element::Button(Button {
+                text: text.to_owned(),
+                icon: Some(icon),
+                is_main,
+                means: Some(means),
+            })),
+        )
+    };
+    let mut parts = vec![Element::Spread];
+
+    if let Some(picture) = editor.big_icon.clone() {
+        parts.push(centred(Element::Picture(picture, PICTURE)));
+        parts.push(Element::gap(12.0));
+    }
+
+    parts.extend([
+        centred(Element::Text(Text {
+            text: "Nothing open yet".to_owned(),
+            size: Size::Large,
+            is_bold: true,
+            tone: Tone::Plain,
+        })),
+        Element::gap(2.0),
+        centred(Element::toned(
+            "Open a file, start a new one, or drop a file here.",
+            Tone::Faint,
+        )),
+        Element::gap(16.0),
+        centred(Element::row(vec![
+            keyed(
+                Icon::FolderOpen,
+                "Open a file",
+                "Ctrl+O",
+                true,
+                Message::Open,
+            ),
+            keyed(Icon::Plus, "New text", "Ctrl+N", false, Message::New),
+        ])),
+    ]);
+
+    if !editor.lately.is_empty() {
+        let mut lately = vec![Element::around(12.0, 0.0, Element::label("Recent"))];
+
+        lately.extend(
+            editor
+                .lately
+                .iter()
+                .map(|file| lately_row(file, Message::OpenLately)),
+        );
+        parts.extend([
+            Element::gap(22.0),
+            Element::row(vec![
+                Element::Spread,
+                Element::at_most(LIST, Element::stacked(lately)),
+                Element::Spread,
+            ]),
+        ]);
+    }
+
+    parts.push(Element::Spread);
+
+    Element::stacked(vec![Element::scrolled("start", Element::stacked(parts))])
+        .takes(Message::Dropped)
+}
+
+fn lately_row(file: &Lately, means: impl Fn(PathBuf) -> Message) -> Element<Message> {
+    Element::Plate(Plate {
+        picture: file.picture.clone(),
+        about: file.folder.clone(),
+        end: End::Told(file.when.clone()),
+        means: Some(means(file.path.clone())),
+        ..Plate::of(Icon::Page, file.name.clone())
+    })
+}
+
+fn text_size(zoom: u32) -> Element<Message> {
+    const BESIDE: f32 = 9.0;
+    const WHERE_A_CHECK_WOULD_BE: f32 = 15.0;
+
+    Element::around(
+        BESIDE,
+        1.0,
+        Element::row(vec![
+            space(WHERE_A_CHECK_WOULD_BE),
+            Element::text("Text size"),
+            Element::Spread,
+            sign(Icon::Minus, "Smaller text", Message::Zoom(-1)),
+            quiet(format!("{zoom} %"), Some(Message::UsualZoom)),
+            sign(Icon::Plus, "Larger text", Message::Zoom(1)),
+        ]),
+    )
+}
+
+fn more(editor: &Editor) -> Element<Message> {
+    let is_at_the_start = editor.is_at_the_start();
+    let choice = editor.choice;
+    let from_it = |icon, text: &str, key: &str, means| {
+        entry(icon, text, key, Message::FromTheMenu(Box::new(means)))
+    };
+    let ticked = |is_on: bool| if is_on { Icon::Check } else { Icon::Blank };
+    let mut all = vec![
+        from_it(Icon::Plus, "New text", "Ctrl+N", Message::New),
+        from_it(Icon::FolderOpen, "Open a file…", "Ctrl+O", Message::Open),
+        from_it(
+            Icon::Clock,
+            "Open recent",
+            Entry::<Message>::LEADS_ON,
+            Message::ShowLately,
+        ),
+    ];
+
+    if !is_at_the_start {
+        all.extend([
+            from_it(Icon::Save, "Save", "Ctrl+S", Message::Save),
+            from_it(
+                Icon::SaveAs,
+                "Save under another name…",
+                "Ctrl+Shift+S",
+                Message::SaveAs,
+            ),
+            Element::Rule,
+            from_it(Icon::Undo, "Undo", "Ctrl+Z", Message::Undo),
+            from_it(Icon::Redo, "Redo", "Ctrl+Shift+Z", Message::Redo),
+            Element::Rule,
+            from_it(Icon::Search, "Find and replace", "Ctrl+H", Message::Replace),
+            from_it(Icon::Bend, "Go to a line", "Ctrl+L", Message::GoTo),
+        ]);
+    }
+
+    all.extend([
+        Element::Rule,
+        from_it(
+            ticked(choice.wraps),
+            "Wrap long lines",
+            "Alt+Z",
+            Message::Wrap(!choice.wraps),
+        ),
+        from_it(
+            ticked(choice.is_numbered),
+            "Line numbers",
+            "",
+            Message::Numbers(!choice.is_numbered),
+        ),
+        text_size(choice.zoomed()),
+        Element::Rule,
+        from_it(
+            Icon::Command,
+            "All commands",
+            "Ctrl+Shift+P",
+            Message::AllTheCommands,
+        ),
+        from_it(Icon::Info, "About Text Editor", "", Message::About),
+    ]);
+
+    Element::around(0.0, 0.0, Element::stacked(all))
+}
+
+fn lately_list(editor: &Editor) -> Element<Message> {
+    let back = entry(
+        Icon::Left,
+        "Open recent",
+        "",
+        Message::FromTheMenu(Box::new(Message::ShowTheMenu)),
+    );
+    let mut all = vec![back, Element::Rule];
+
+    if editor.lately.is_empty() {
+        all.push(Element::around(
+            9.0,
+            4.0,
+            Element::toned("Nothing was opened lately", Tone::Faint),
+        ));
+    }
+
+    all.extend(editor.lately.iter().map(|file| {
+        lately_row(file, |path| {
+            Message::FromTheMenu(Box::new(Message::OpenLately(path)))
+        })
+    }));
+
+    Element::around(0.0, 0.0, Element::stacked(all))
+}
+
+fn go_to(editor: &Editor) -> Element<Message> {
+    const FIELD: f32 = 180.0;
+
+    let line = typing(
+        format!("line-{}", editor.finding.number),
+        &editor.typed_line,
+        "Line",
+        true,
+        Message::Line,
+        Message::GoThere,
+    );
+
+    Element::around(
+        2.0,
+        2.0,
+        Element::close(vec![
+            Element::row(vec![
+                Element::at_most(FIELD, Element::Typing(line)),
+                Element::main_button("Go", Message::GoThere),
+            ]),
+            Element::around(
+                6.0,
+                3.0,
+                Element::Text(Text {
+                    text: "A line, or line:column".to_owned(),
+                    size: Size::Small,
+                    tone: Tone::Faint,
+                    is_bold: false,
+                }),
+            ),
         ]),
     )
 }
 
 fn choice(text: impl Into<String>, is_chosen: bool, means: Message) -> Element<Message> {
+    let icon = if is_chosen { Icon::Check } else { Icon::Blank };
+
     Element::Entry(Entry {
         means,
-        icon: if is_chosen { Icon::Check } else { Icon::Blank },
+        icon,
         text: text.into(),
         about: String::new(),
         chords: Vec::new(),
@@ -460,11 +696,12 @@ pub fn languages_found(sought: &str) -> Vec<(&'static str, Option<Language>)> {
 }
 
 fn language_list(editor: &Editor) -> Element<Message> {
-    let chosen = editor.sheet().chosen;
+    let sheet = editor.sheet();
+    let chosen = sheet.chosen;
     let search = Element::Typing(Typing {
         key: "sought language".to_owned(),
         text: editor.sought_language.clone(),
-        unless_typed: "Search".to_owned(),
+        unless_typed: format!("Search {} languages", Language::ALL.len() + 1),
         icon: Some(Icon::Search),
         takes_the_keys: true,
         is_wide: true,
@@ -472,14 +709,28 @@ fn language_list(editor: &Editor) -> Element<Message> {
         typed: Rc::new(Message::SeekLanguage),
         entered: Some(Message::ChooseTheFirstFound),
     });
-    let found = languages_found(&editor.sought_language)
-        .into_iter()
-        .map(|(name, language)| choice(name, chosen == language, Message::Choose(language)))
-        .collect();
+    let mut found = Vec::new();
+
+    for (name, language) in languages_found(&editor.sought_language) {
+        let means = Message::Choose(language);
+
+        if language.is_some() {
+            found.push(choice(name, chosen == language, means));
+        } else {
+            let icon = if chosen.is_none() {
+                Icon::Check
+            } else {
+                Icon::Blank
+            };
+
+            found.push(entry(icon, name, sheet.guessed.name(), means));
+            found.push(Element::Rule);
+        }
+    }
 
     Element::column(vec![
         search,
-        Element::scrolled("languages", Element::column(found)),
+        Element::scrolled("languages", Element::stacked(found)),
     ])
 }
 
@@ -520,19 +771,23 @@ fn ending_list(sheet: &Sheet) -> Element<Message> {
 }
 
 pub fn leaf(editor: &Editor, name: &str) -> Option<Leaf<Message>> {
-    const WIDE: f32 = 210.0;
     const TALLEST: f32 = 420.0;
+    const TALLEST_MENU: f32 = 580.0;
+    const TALLEST_LANGUAGES: f32 = 336.0;
 
-    let view = match name {
-        LANGUAGES => language_list(editor),
-        INDENTATION => indentation_list(editor.sheet()),
-        ENDINGS => ending_list(editor.sheet()),
+    let (view, wide, tallest) = match name {
+        LANGUAGES => (language_list(editor), 220.0, TALLEST_LANGUAGES),
+        INDENTATION => (indentation_list(editor.sheet()), 210.0, TALLEST),
+        ENDINGS => (ending_list(editor.sheet()), 210.0, TALLEST),
+        GO_TO => (go_to(editor), 244.0, TALLEST),
+        MORE if editor.shows_lately => (lately_list(editor), 324.0, TALLEST_MENU),
+        MORE => (more(editor), 324.0, TALLEST_MENU),
         _ => return None,
     };
 
     Some(Leaf {
         view,
-        wide: WIDE,
-        tallest: TALLEST,
+        wide,
+        tallest,
     })
 }

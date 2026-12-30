@@ -43,7 +43,7 @@ pub fn title_bars(sheet: &mut Sheet) -> Vec<Row> {
         }),
         sheet.switch(
             "Program icon in the title bar",
-            "A click on it opens the menu of the window, two close it",
+            "A click on it opens a menu, two close the window",
             |settings| &mut settings.windows.shows_icons,
         ),
     ]

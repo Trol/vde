@@ -1,6 +1,6 @@
-use std::{fs, path::Path, thread};
+use std::{fs, thread};
 
-use vde_toolkit::{Element, Post, Setting};
+use vde_toolkit::{Element, Post, Setting, machine};
 
 use crate::{
     Message, SettingsApp,
@@ -53,19 +53,12 @@ impl About {
             .find_map(|path| fs::read_to_string(path).ok())
             .and_then(|text| system_in(&text))
             .unwrap_or_default();
-        let kernel = kernel_of(
-            &fs::read_to_string("/proc/sys/kernel/ostype").unwrap_or_default(),
-            &fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default(),
-        );
+        let kernel = machine::kernel();
         let processor = fs::read_to_string("/proc/cpuinfo")
             .ok()
             .and_then(|text| processor_in(&text))
             .unwrap_or_default();
-        let graphics = adapter
-            .map(|name| name.trim().to_owned())
-            .filter(|name| !name.is_empty())
-            .or_else(|| graphics_in(Path::new("/sys/class/drm")))
-            .unwrap_or_default();
+        let graphics = machine::graphics(adapter.as_deref());
         let memory = fs::read_to_string("/proc/meminfo")
             .ok()
             .and_then(|text| memory_in(&text))
@@ -204,18 +197,6 @@ fn unquoted(raw: &str) -> String {
         .to_owned()
 }
 
-fn kernel_of(ostype: &str, osrelease: &str) -> String {
-    let ostype = ostype.trim();
-    let osrelease = osrelease.trim();
-
-    match (ostype.is_empty(), osrelease.is_empty()) {
-        (false, false) => format!("{ostype} {osrelease}"),
-        (false, true) => ostype.to_owned(),
-        (true, false) => osrelease.to_owned(),
-        (true, true) => String::new(),
-    }
-}
-
 fn processor_in(text: &str) -> Option<String> {
     let mut model = None;
     let mut fallback = None;
@@ -287,65 +268,11 @@ fn sized_kib(kib: u64) -> String {
     }
 }
 
-fn graphics_in(drm: &Path) -> Option<String> {
-    let mut cards: Vec<_> = fs::read_dir(drm)
-        .ok()?
-        .flatten()
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .and_then(|name| name.strip_prefix("card"))
-                .is_some_and(|rest| {
-                    !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit())
-                })
-        })
-        .collect();
-
-    cards.sort_by_key(|entry| entry.file_name());
-
-    for card in cards {
-        let device = card.path().join("device");
-        let vendor = fs::read_to_string(device.join("vendor")).ok();
-        let product = fs::read_to_string(device.join("device")).ok();
-
-        if let (Some(vendor), Some(product)) = (vendor, product) {
-            let vendor = vendor.trim();
-            let product = product.trim();
-
-            if !vendor.is_empty() && !product.is_empty() {
-                return Some(pci_name(vendor, product));
-            }
-        }
-    }
-
-    None
-}
-
-fn pci_name(vendor: &str, device: &str) -> String {
-    let maker = match vendor.to_ascii_lowercase().as_str() {
-        "0x1002" => Some("AMD"),
-        "0x8086" => Some("Intel"),
-        "0x10de" => Some("NVIDIA"),
-        "0x1af4" => Some("VirtIO"),
-        _ => None,
-    };
-
-    match maker {
-        Some(maker) => format!("{maker} ({device})"),
-        None => format!("{vendor}:{device}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, process, thread};
-
     use vde_config::Settings;
 
-    use super::{
-        About, fill, graphics_in, kernel_of, memory_in, pci_name, processor_in, system_in,
-    };
+    use super::{About, fill, memory_in, processor_in, system_in};
     use crate::{SettingsApp, sheet::Body};
 
     #[test]
@@ -362,42 +289,18 @@ mod tests {
     }
 
     #[test]
-    fn processor_kernel_and_memory_are_read_from_proc_text() {
+    fn processor_and_memory_are_read_from_proc_text() {
         let cpu = "processor\t: 0\nmodel name\t: AMD  Ryzen 7\nSerial\t\t: 0000123456789\n\n\
                    processor\t: 1\nmodel name\t: AMD  Ryzen 7\n";
         let mem = "MemTotal:       32845120 kB\nMemFree:         1000000 kB\n";
 
         assert_eq!(processor_in(cpu), Some("AMD Ryzen 7 × 2".to_owned()));
         assert!(!processor_in(cpu).unwrap().contains("123456789"));
-        assert_eq!(kernel_of("Linux\n", "6.12.1\n"), "Linux 6.12.1");
         assert_eq!(memory_in(mem), Some("31.3 GiB".to_owned()));
         assert_eq!(
             memory_in("MemTotal: 524288 kB\n"),
             Some("512 MiB".to_owned())
         );
-        assert_eq!(pci_name("0x1002", "0x744c"), "AMD (0x744c)");
-    }
-
-    #[test]
-    fn graphics_fallback_reads_pci_ids_from_drm_cards_only() {
-        let folder = env::temp_dir().join(format!(
-            "vde-about-drm-{}-{:?}",
-            process::id(),
-            thread::current().id()
-        ));
-        let connector = folder.join("card0-DP-1/device");
-        let card = folder.join("card0/device");
-
-        fs::create_dir_all(&connector).unwrap();
-        fs::create_dir_all(&card).unwrap();
-        fs::write(connector.join("vendor"), "0x9999\n").unwrap();
-        fs::write(connector.join("device"), "0x1111\n").unwrap();
-        fs::write(card.join("vendor"), "0x1002\n").unwrap();
-        fs::write(card.join("device"), "0x744c\n").unwrap();
-
-        assert_eq!(graphics_in(&folder), Some("AMD (0x744c)".to_owned()));
-
-        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

@@ -126,12 +126,26 @@ impl<A: App> Face<A> {
 
         for (key, shown, board) in there {
             let view = self.editors.entry(key).or_default();
+            let is_followed = view.followed != Some(shown.followed);
+            let is_covered_anew = view.kept_from != board.covered;
+            let mut board = board;
+
+            if is_followed || board.covered.is_none() {
+                has_moved |= view.pushed > 0.0;
+                board = board.pushed_down(-view.pushed);
+                view.pushed = 0.0;
+            }
 
             has_moved |= view.settle(&board, &shown.text);
 
-            if view.followed != Some(shown.followed) {
+            if is_followed {
                 view.followed = Some(shown.followed);
                 has_moved |= view.reveal(&board, &shown.text, shown.selection.head);
+            }
+
+            if is_followed || is_covered_anew {
+                view.kept_from = board.covered;
+                has_moved |= view.keep_uncovered(&board, &shown.text, shown.selection.range());
             }
         }
 

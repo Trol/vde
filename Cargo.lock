@@ -2514,9 +2514,11 @@ dependencies = [
 name = "vde-editor"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
+ "vde-dates",
  "vde-programs",
  "vde-toolkit",
  "vde-work",

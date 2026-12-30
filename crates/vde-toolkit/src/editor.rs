@@ -4,7 +4,7 @@ use vde_document::{Rope, Row, Rows};
 use vde_widgets::{Measure, Rect};
 
 const ASIDE: f32 = 14.0;
-const ABOVE: f32 = 8.0;
+const ABOVE: f32 = 6.0;
 const BAR: f32 = 12.0;
 const LEAST_THUMB: f32 = 24.0;
 
@@ -17,6 +17,8 @@ pub struct Viewport {
     pub across: f32,
     pub goal: Option<usize>,
     pub followed: Option<u64>,
+    pub pushed: f32,
+    pub kept_from: Option<Rect>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,6 +31,7 @@ pub struct Board {
     pub spacing: f32,
     pub columns: Option<usize>,
     pub digits: usize,
+    pub covered: Option<Rect>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +78,19 @@ impl Board {
             spacing,
             columns: wraps.then(|| (text.width / cell).floor().max(1.0) as usize),
             digits,
+            covered: None,
+        }
+    }
+
+    #[must_use]
+    pub fn pushed_down(self, by: f32) -> Self {
+        Self {
+            text: Rect {
+                y: self.text.y + by,
+                height: (self.text.height - by).max(1.0),
+                ..self.text
+            },
+            ..self
         }
     }
 
@@ -293,6 +309,11 @@ impl Viewport {
     }
 
     pub fn scroll_down(&mut self, board: &Board, text: &Rope, by: f32) {
+        let taken_back = by.clamp(0.0, self.pushed);
+        let by = by - taken_back;
+
+        self.pushed -= taken_back;
+
         let rows = board.rows(text);
         let mut row = rows.of(self.top.min(text.len()));
         let mut below = self.below + by;
@@ -354,6 +375,55 @@ impl Viewport {
 
     pub fn drag_across(&mut self, board: &Board, text: &Rope, share: f32) {
         self.across = share.clamp(0.0, 1.0) * board.furthest_across(text);
+    }
+
+    pub fn keep_uncovered(&mut self, board: &Board, text: &Rope, shown: Range<usize>) -> bool {
+        let before = *self;
+        let Some(covered) = board.covered else {
+            return false;
+        };
+        let (Some(first), Some(last)) = (
+            board.caret_of(self, text, shown.start),
+            board.caret_of(self, text, shown.end),
+        ) else {
+            return false;
+        };
+        let (left, right) = if first.y == last.y {
+            (first.x, last.x)
+        } else {
+            (board.text.x, board.text.right())
+        };
+        let hidden = covered.bottom() - first.y;
+
+        if hidden <= 0.0 || right <= covered.x || left >= covered.right() {
+            return false;
+        }
+
+        let scrolled = self.pixels_from_the_top(board, text, hidden);
+
+        if scrolled > 0.0 {
+            self.scroll_down(board, text, -scrolled);
+        }
+
+        self.pushed += (hidden - scrolled).max(0.0);
+        *self != before
+    }
+
+    fn pixels_from_the_top(&self, board: &Board, text: &Rope, most: f32) -> f32 {
+        let rows = board.rows(text);
+        let mut row = rows.of(self.top.min(text.len()));
+        let mut above = self.below;
+
+        while above < most {
+            let Some(before) = rows.before(row) else {
+                break;
+            };
+
+            row = before;
+            above += board.row;
+        }
+
+        above.min(most)
     }
 
     pub fn reveal(&mut self, board: &Board, text: &Rope, at: usize) -> bool {

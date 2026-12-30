@@ -125,6 +125,7 @@ mod tests {
             uuid: [0; 16],
             card: None,
             render: None,
+            driver: String::new(),
         }
     }
 

@@ -6,7 +6,7 @@ use vde_widgets::{
     Answer, Menu, Panel, Part, Picked, TabId, cursor_at, options_in, secret_cursor_at,
 };
 
-use super::{Face, Glide, Holding, Over, Press};
+use super::{Face, Glide, Holding, Meant, Over, Press, all_by_the_app};
 use crate::{
     app::{App, Place, TabAsked},
     desk::Wish,
@@ -840,11 +840,20 @@ impl<A: App> Face<A> {
             return;
         }
 
+        let is_on_the_icon = button == PointerButton::Left && self.is_on_the_icon_of_a_program();
+
+        if is_on_the_icon && self.is_again(at, (x, y)) {
+            self.leave_what_is_raised();
+            self.asks_to_close(now);
+            return;
+        }
+
         if self.press_what_is_over((x, y), button, now) {
             return;
         }
 
-        let is_again = button == PointerButton::Left && self.is_again(at, (x, y));
+        let is_again =
+            button == PointerButton::Left && !is_on_the_icon && self.is_again(at, (x, y));
 
         if let Some(part) = self.part_at() {
             self.press_the_chrome(part, button, is_again, x, now);
@@ -867,7 +876,8 @@ impl<A: App> Face<A> {
 
         if let Some(Over::Palette(palette)) = &self.over
             && button == PointerButton::Left
-            && let Some(means) = palette.beside_at(x, y, &room, &self.measure).cloned()
+            && let Some(Meant::ByTheApp(means)) =
+                palette.beside_at(x, y, &room, &self.measure).cloned()
         {
             self.say(means, now);
             return true;
@@ -906,15 +916,28 @@ impl<A: App> Face<A> {
         true
     }
 
-    pub(super) fn take(&mut self, picked: Picked<A::Message>, now: Instant) {
+    pub(super) fn take(&mut self, picked: Picked<Meant<A::Message>>, now: Instant) {
         self.is_stale = true;
 
         match picked {
-            Picked::Taken(means) => {
+            Picked::Taken(Meant::ByTheApp(means)) => {
                 self.has_just_picked = matches!(self.over.take(), Some(Over::Menu(_)));
                 self.clear_risen_scale();
                 self.say(means, now);
                 self.has_just_picked = false;
+            }
+
+            Picked::Taken(Meant::AllTheCommands) => {
+                self.over = None;
+                self.clear_risen_scale();
+                self.show_the_commands();
+            }
+
+            Picked::Taken(Meant::TheAbout) => {
+                self.over = None;
+                self.clear_risen_scale();
+                self.open_the_about();
+                self.take_back(now);
             }
 
             Picked::Left => {
@@ -959,6 +982,11 @@ impl<A: App> Face<A> {
         match (part, button) {
             (Part::Empty, PointerButton::Left) if is_again => self.wish(Wish::Maximize),
             (Part::Empty, PointerButton::Left) => self.wish(Wish::Move),
+            (Part::Icon, PointerButton::Left) if self.app.about().is_some() => {
+                if !self.has_just_closed_the_menu_of_the_program(now) {
+                    self.open_the_menu_of_the_program();
+                }
+            }
             (Part::Icon, PointerButton::Left) if is_again => self.asks_to_close(now),
             (Part::Icon, PointerButton::Left)
             | (Part::Empty | Part::Icon, PointerButton::Right) => self.wish(Wish::ShowTheMenu),
@@ -1174,7 +1202,7 @@ impl<A: App> Face<A> {
     }
 
     fn opens_its_own_menu(&mut self, at: (f32, f32)) -> bool {
-        let Some(menu) = Menu::of(self.app.menu(), at) else {
+        let Some(menu) = Menu::of(all_by_the_app(self.app.menu()), at) else {
             return false;
         };
 
@@ -1209,7 +1237,7 @@ impl<A: App> Face<A> {
         let menu = self
             .page
             .of(who)
-            .and_then(|target| Menu::of(target.menu.as_ref()?(), window_at));
+            .and_then(|target| Menu::of(all_by_the_app(target.menu.as_ref()?()), window_at));
 
         if was_in_a_leaf {
             self.leave_what_is_raised();
@@ -1332,6 +1360,17 @@ impl<A: App> Face<A> {
             Some(Deed::Offer(offers)) => self.open_the_list(who, &offers),
 
             Some(Deed::Strike(_)) => self.striking = Some(who),
+
+            Some(Deed::Copy(text)) => {
+                self.wish(Wish::Copy(text));
+
+                if let Some(about) = &mut self.about {
+                    about.is_copied();
+                    self.take_back(now);
+                }
+            }
+
+            Some(Deed::LeaveTheAbout) => self.leave_the_about(now),
 
             Some(Deed::Raise(leaf)) => {
                 if let Some(rect) = self.page.of(who).map(|target| target.rect) {

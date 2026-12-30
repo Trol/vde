@@ -4,6 +4,7 @@ mod hanging;
 mod picking;
 mod pointing;
 mod rising;
+mod titlebar;
 mod typing;
 
 use std::{
@@ -18,30 +19,40 @@ use vde_core::{Edge, Modifiers, Picture, Secret};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, States};
 use vde_widgets::{
-    Around, Asked, Beside, Chrome, ChromeLook, Entry, Measure, Menu, Message, Palette, Panel, Part,
-    Question, Rect, Room, SecretField, Seen, Shape, Sketch, TabId, TextField, Thickness, Tiles,
+    Around, Asked, Beside, Chrome, ChromeLook, Entry, Icon, Measure, Menu, Message, Palette, Panel,
+    Part, Question, Rect, Room, SecretField, Seen, Shape, Sketch, TabId, TextField, Thickness,
+    Tiles,
 };
 
 use self::{
+    dialog::Front,
     editor::{Clicked, Unit, is_for_an_editor},
     picking::Laid,
     rising::{Hint, Open},
 };
 pub use self::{picking::Band, rising::Rise};
 use crate::{
-    app::{App, Asking, Command, Place, TabAsked},
+    about::{About, Shown},
+    app::{App, Asking, Command, Place, TabAsked, TitleButton},
     desk::{Desk, Wish},
     editor::Viewports,
-    element::{Dialog, Element, ShownField},
+    element::{Element, ShownField},
     extent::Extent,
     page::{AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions, Widened},
 };
 
+#[derive(Clone, Debug, PartialEq)]
+enum Meant<M> {
+    ByTheApp(M),
+    AllTheCommands,
+    TheAbout,
+}
+
 #[derive(Clone, Debug)]
 enum Over<M> {
-    Menu(Menu<M>),
+    Menu(Menu<Meant<M>>),
     Question(Question<M>),
-    Palette(Palette<M>),
+    Palette(Palette<Meant<M>>),
     Leaf(Box<Open<M>>),
 }
 
@@ -149,7 +160,9 @@ pub struct Face<A: App> {
     pub composing: Secret,
     pub desk: Desk<A::Message>,
     view: Element<A::Message>,
-    dialog: Option<Dialog<A::Message>>,
+    dialog: Option<Front<A::Message>>,
+    about: Option<Shown>,
+    title_buttons: Vec<TitleButton<A::Message>>,
     dialog_card: Option<Rect>,
     scrolled_behind: f32,
     pub(crate) page: Page<A::Message>,
@@ -254,6 +267,8 @@ impl<A: App> Face<A> {
         let mut face = Self {
             view: app.view(),
             dialog: None,
+            about: None,
+            title_buttons: app.title_buttons(),
             dialog_card: None,
             scrolled_behind: 0.0,
             wear: worn_at(app.place(), app.theme(settled.theme_in(app.appearance()))),
@@ -539,6 +554,14 @@ impl<A: App> Face<A> {
             self.say(message, now);
         }
 
+        if self
+            .about
+            .as_mut()
+            .is_some_and(Shown::has_heard_of_the_machine)
+        {
+            self.take_back(now);
+        }
+
         self.is_taking_posted = false;
     }
 
@@ -580,22 +603,21 @@ impl<A: App> Face<A> {
         if let Some(Over::Palette(palette)) = &mut self.over
             && std::mem::take(&mut self.desk.has_new_pictures)
         {
-            palette.picture(
-                self.app
-                    .commands()
-                    .into_iter()
-                    .map(|command| command.picture)
-                    .collect(),
-            );
+            palette.picture(entries_of(self.app.commands(), self.app.about()).1);
         }
 
         if std::mem::take(&mut self.desk.has_other_commands) {
             self.renew_the_commands();
         }
 
+        if std::mem::take(&mut self.desk.shows_the_about) {
+            self.open_the_about();
+        }
+
         self.dress(now);
         self.turn_to(self.app.page());
         self.view = self.app.view();
+        self.title_buttons = self.app.title_buttons();
         self.take_the_dialog();
         self.is_stale = true;
     }
@@ -705,17 +727,17 @@ impl<A: App> Face<A> {
         let Some(Over::Palette(palette)) = &mut self.over else {
             return;
         };
-        let (entries, pictures, beside) = entries_of(self.app.commands());
+        let (entries, pictures, beside) = entries_of(self.app.commands(), self.app.about());
 
         palette.picture(pictures);
         palette.put_beside(beside);
-        palette.put_on_the_head(self.app.asks_to_sweep());
+        palette.put_on_the_head(swept(self.app.asks_to_sweep()));
         palette.renew(entries);
         self.is_stale = true;
     }
 
     fn show_the_commands(&mut self) {
-        let (entries, pictures, beside) = entries_of(self.app.commands());
+        let (entries, pictures, beside) = entries_of(self.app.commands(), self.app.about());
 
         let asking = self.app.asks_for_a_command_by();
 
@@ -742,13 +764,14 @@ impl<A: App> Face<A> {
 
             palette.picture(pictures);
             palette.put_beside(beside);
-            palette.put_on_the_head(self.app.asks_to_sweep());
+            palette.put_on_the_head(swept(self.app.asks_to_sweep()));
 
             if self.app.place() == Place::Overlay {
                 palette = palette.brought_by_the_desktop();
             }
 
             palette.fit(&self.room, &self.measure);
+            self.leave_what_is_raised();
             self.over = Some(Over::Palette(palette));
             self.is_stale = true;
         }
@@ -782,6 +805,8 @@ impl<A: App> Face<A> {
             },
             has_an_icon: self.icon().is_some(),
             has_plain_tabs: true,
+            own_buttons: self.title_buttons.len(),
+            hides_the_tabs: self.app.hides_the_tabs(),
             ..self.extent.chrome_look()
         }
     }
@@ -971,7 +996,10 @@ impl<A: App> Face<A> {
                 .is_some_and(|((x, y), chapter)| chapter.holds(x, y))
         };
 
-        self.is_a_book() && self.dialog.is_none() && !is_in_the_chapter()
+        self.is_a_book()
+            && self.dialog.is_none()
+            && !is_in_the_chapter()
+            && !self.is_on_the_title_bar()
     }
 
     pub(super) const fn is_typing_into_the_panel(&self) -> bool {
@@ -1071,6 +1099,8 @@ impl<A: App> Face<A> {
 
             shown = Some(page);
             self.dialog_card = Some(card);
+        } else if self.chrome.is_some() {
+            self.take_the_title_bar(shown.get_or_insert_default());
         }
 
         if let Some(page) = shown {
@@ -1116,9 +1146,13 @@ impl<A: App> Face<A> {
                 None => chrome.draw_titled(&self.app.title(), part, look, &mut on),
             }
 
+            self.draw_what_lies_behind_the_icon(&mut on);
+
             if let Some(icon) = self.icon() {
                 chrome.draw_the_icon(&icon, &mut on);
             }
+
+            self.draw_the_title_buttons(&mut on);
         }
 
         match &self.over {
@@ -1177,7 +1211,10 @@ impl<A: App> Face<A> {
     fn part_at(&self) -> Option<Part> {
         let (x, y) = self.pointed?;
 
-        self.chrome.as_ref()?.part_at(x, y)
+        self.chrome
+            .as_ref()?
+            .part_at(x, y)
+            .filter(|part| !matches!(part, Part::Own(_)))
     }
 
     fn deed(&self, who: u64) -> Option<Deed<A::Message>> {
@@ -1255,18 +1292,66 @@ fn inner_side(edge: Edge, panel: Rect, thin: f32) -> Rect {
     }
 }
 
-type Commanded<M> = (Vec<Entry<M>>, Vec<Option<Picture>>, Vec<Vec<Beside<M>>>);
+type Commanded<M> = (
+    Vec<Entry<Meant<M>>>,
+    Vec<Option<Picture>>,
+    Vec<Vec<Beside<Meant<M>>>>,
+);
 
-fn entries_of<M>(commands: Vec<Command<M>>) -> Commanded<M> {
-    let mut all: Commanded<M> = Default::default();
+fn entries_of<M>(commands: Vec<Command<M>>, about: Option<About>) -> Commanded<M> {
+    let mut all: Commanded<M> = (Vec::new(), Vec::new(), Vec::new());
 
     for mut command in commands {
+        let beside = std::mem::take(&mut command.beside)
+            .into_iter()
+            .map(|beside| Beside {
+                icon: beside.icon,
+                is_on: beside.is_on,
+                means: Meant::ByTheApp(beside.means),
+            })
+            .collect();
+
         all.1.push(command.picture.take());
-        all.2.push(std::mem::take(&mut command.beside));
-        all.0.push(Entry::from(command));
+        all.2.push(beside);
+        all.0.push(by_the_app(Entry::from(command)));
+    }
+
+    if let Some(about) = about {
+        all.1.push(None);
+        all.2.push(Vec::new());
+        all.0.push(Entry {
+            means: Meant::TheAbout,
+            icon: Icon::Info,
+            text: format!("About {}", about.name),
+            about: String::new(),
+            chords: Vec::new(),
+            marked: None,
+        });
     }
 
     all
+}
+
+fn by_the_app<M>(entry: Entry<M>) -> Entry<Meant<M>> {
+    Entry {
+        means: Meant::ByTheApp(entry.means),
+        icon: entry.icon,
+        text: entry.text,
+        about: entry.about,
+        chords: entry.chords,
+        marked: entry.marked,
+    }
+}
+
+fn all_by_the_app<M>(groups: Vec<Vec<Entry<M>>>) -> Vec<Vec<Entry<Meant<M>>>> {
+    groups
+        .into_iter()
+        .map(|group| group.into_iter().map(by_the_app).collect())
+        .collect()
+}
+
+fn swept<M>(sweep: Option<(&'static str, M)>) -> Option<(&'static str, Meant<M>)> {
+    sweep.map(|(text, means)| (text, Meant::ByTheApp(means)))
 }
 
 #[cfg(test)]

@@ -69,7 +69,9 @@ impl<A: App> Window<A> {
         desktop.wakes(wire.waker());
 
         let format = Sheets::format_for(&wire)?;
-        let desk = Desk::woken_by(Some(wire.waker())).with_adapter(renderer.adapter().name.clone());
+        let adapter = renderer.adapter();
+        let desk = Desk::woken_by(Some(wire.waker()))
+            .with_adapter(adapter.name.clone(), adapter.driver.clone());
 
         renderer
             .letters()

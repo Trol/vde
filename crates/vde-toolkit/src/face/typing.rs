@@ -4,7 +4,7 @@ use vde_core::{Chord, Key, KeyEvent, Keypad, Modifiers, Secret, Stroke};
 use vde_document::Action;
 use vde_widgets::Panel;
 
-use super::{Face, Over, is_for_an_editor};
+use super::{Face, Meant, Over, is_for_an_editor};
 use crate::{
     app::App,
     desk::Wish,
@@ -76,7 +76,7 @@ impl<A: App> Face<A> {
         let raised_measure = self.measure_for_what_is_raised().clone();
 
         if let Some(Over::Palette(palette)) = &self.over
-            && let Some(means) = palette.meant_beside(event).cloned()
+            && let Some(Meant::ByTheApp(means)) = palette.meant_beside(event).cloned()
         {
             self.say(means, now);
             return true;
@@ -423,7 +423,9 @@ impl<A: App> Face<A> {
                     | Deed::Offer(_)
                     | Deed::Raise(_)
                     | Deed::Strike(_)
-                    | Deed::Zoom { .. },
+                    | Deed::Zoom { .. }
+                    | Deed::Copy(_)
+                    | Deed::LeaveTheAbout,
                 ),
                 key,
             ) if is_enter(key) || key == Key::Letter(' ') => {

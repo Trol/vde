@@ -155,6 +155,10 @@ pub enum Icon {
     MiddleDot,
     BigDot,
     CornerMark,
+    FolderOpen,
+    Bend,
+    Warning,
+    Below,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

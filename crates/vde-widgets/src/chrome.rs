@@ -43,6 +43,7 @@ pub enum Part {
     Close,
     Icon,
     Empty,
+    Own(usize),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,6 +60,8 @@ pub struct ChromeLook {
     pub thickness: Thickness,
     pub has_an_icon: bool,
     pub has_plain_tabs: bool,
+    pub own_buttons: usize,
+    pub hides_the_tabs: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +86,7 @@ pub struct Chrome {
     parts: Vec<(Part, Rect)>,
     settings: Option<SettingsPlaced>,
     held: Option<TabId>,
+    divider: Option<Rect>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -96,7 +100,7 @@ struct Seen<'a> {
 impl Thickness {
     pub(super) const fn more(self) -> f32 {
         match self {
-            Self::Small => -8.0,
+            Self::Small => -4.0,
             Self::Usual => 0.0,
             Self::Large => 8.0,
         }
@@ -104,7 +108,7 @@ impl Thickness {
 
     const fn more_of_a_button(self) -> f32 {
         match self {
-            Self::Small => -4.0,
+            Self::Small => -2.0,
             Self::Usual => 0.0,
             Self::Large => 6.0,
         }
@@ -164,7 +168,28 @@ impl Chrome {
 
     #[must_use]
     pub fn without_settings(mut self) -> Self {
+        let freed = self.part_rect(Part::Settings).and_then(|settings| {
+            self.parts
+                .iter()
+                .filter(|(part, _)| matches!(part, Part::Close | Part::Maximize | Part::Minimize))
+                .map(|(_, rect)| rect.x - settings.x)
+                .min_by(f32::total_cmp)
+        });
+
         self.parts.retain(|(part, _)| *part != Part::Settings);
+
+        if let Some(freed) = freed {
+            for (part, rect) in &mut self.parts {
+                if matches!(part, Part::Own(_)) {
+                    rect.x += freed;
+                }
+            }
+
+            if let Some(divider) = &mut self.divider {
+                divider.x += freed;
+            }
+        }
+
         self
     }
 
@@ -324,7 +349,15 @@ impl Chrome {
     }
 
     fn buttons(&self) -> impl Iterator<Item = &(Part, Rect)> {
-        self.parts.iter().filter(|(part, _)| *part != Part::Icon)
+        self.parts
+            .iter()
+            .filter(|(part, _)| !matches!(part, Part::Icon | Part::Own(_)))
+    }
+
+    fn draw_the_divider(&self, on: &mut Sketch<'_>) {
+        if let Some(divider) = self.divider {
+            on.fill(divider, on.wear.line, 0.0);
+        }
     }
 
     fn draw_buttons(&self, radius: f32, ground: Rgb, seen: &Seen<'_>, on: &mut Sketch<'_>) {
@@ -348,6 +381,8 @@ impl Chrome {
                 on.entered();
             }
         }
+
+        self.draw_the_divider(on);
     }
 }
 
@@ -381,6 +416,46 @@ fn parts_from_the_right(
         .collect();
 
     (placed, left)
+}
+
+fn own_buttons(
+    look: ChromeLook,
+    measure: &Measure,
+    height: f32,
+    right: f32,
+) -> (Vec<(Part, Rect)>, Option<Rect>, f32) {
+    const SIDE: f32 = 30.0;
+    const BETWEEN_THEM: f32 = 2.0;
+    const BESIDE_THE_DIVIDER: f32 = 6.0;
+    const DIVIDER_TALL: f32 = 18.0;
+
+    if look.own_buttons == 0 {
+        return (Vec::new(), None, right);
+    }
+
+    let side = measure
+        .of(SIDE + look.thickness.more_of_a_button())
+        .min(height - measure.of(4.0))
+        .round();
+    let thin = measure.of(1.0).round().max(1.0);
+    let beside = measure.of(BESIDE_THE_DIVIDER);
+    let tall = measure.of(DIVIDER_TALL);
+    let divider = Rect::new(
+        (right + measure.of(BETWEEN_THEM) - beside - thin).round(),
+        ((height - tall) / 2.0).round(),
+        thin,
+        tall,
+    );
+
+    let (parts, left) = parts_from_the_right(
+        (0..look.own_buttons).rev().map(Part::Own),
+        divider.x - beside,
+        ((height - side) / 2.0).round(),
+        (side, side),
+        measure.of(BETWEEN_THEM),
+    );
+
+    (parts, Some(divider), left)
 }
 
 fn draw_button(
@@ -514,6 +589,8 @@ mod tests {
         thickness: Thickness::Usual,
         has_an_icon: false,
         has_plain_tabs: false,
+        own_buttons: 0,
+        hides_the_tabs: false,
     };
 
     fn measure() -> Measure {
@@ -698,6 +775,123 @@ mod tests {
         assert_eq!(lines(alone).len(), 2);
         assert_eq!(lines(aside).len(), 3);
         assert_eq!(lines(open).len(), 3);
+    }
+
+    #[test]
+    fn a_programs_own_buttons_stay_beside_the_window_buttons_however_little_room_there_is() {
+        let look = ChromeLook {
+            own_buttons: 4,
+            has_an_icon: true,
+            ..LOOK
+        };
+
+        for thickness in [Thickness::Small, Thickness::Usual, Thickness::Large] {
+            for scale in [1.0, 1.5, 2.0] {
+                for (count, width) in [(1, 1140.0), (40, 1140.0), (6, 600.0)] {
+                    let measure = Measure::like(scale, 8.0 * scale, 17.0 * scale);
+                    let window = Rect::new(0.0, 0.0, width * scale, 400.0 * scale);
+                    let look = ChromeLook { thickness, ..look };
+
+                    let chrome = Chrome::laid_out(&many(count), window, &measure, look);
+
+                    let own: Vec<Rect> = (0..4)
+                        .map(|place| chrome.part_rect(Part::Own(place)).unwrap())
+                        .collect();
+                    let minimize = chrome.part_rect(Part::Minimize).unwrap();
+
+                    for (place, rect) in own.iter().enumerate() {
+                        let (x, y) = middle_of(*rect);
+
+                        assert_eq!(chrome.part_at(x, y), Some(Part::Own(place)));
+                        assert_eq!(rect.width, rect.height);
+                        assert!(rect.y >= 0.0 && rect.bottom() <= chrome.whole.height);
+                    }
+
+                    assert!(own.windows(2).all(|two| two[0].right() <= two[1].x));
+                    assert!(own[3].right() < chrome.divider.unwrap().x);
+                    assert!(chrome.divider.unwrap().right() < minimize.x);
+                    assert!(chrome.strip.right() < own[0].x, "{count} {width} {scale}");
+                    assert!(chrome.part_rect(Part::OpenTab).unwrap().right() <= own[0].x);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_program_without_settings_has_its_own_buttons_right_beside_the_window_buttons() {
+        let look = ChromeLook {
+            own_buttons: 3,
+            ..LOOK
+        };
+
+        for thickness in [Thickness::Small, Thickness::Usual, Thickness::Large] {
+            let look = ChromeLook { thickness, ..look };
+            let tabbed = chrome(&many(2), WINDOW, look).without_settings();
+            let titled = Chrome::titled(WINDOW, &measure(), look);
+            let gap_of = |chrome: &Chrome| {
+                chrome.part_rect(Part::Minimize).unwrap().x - chrome.divider.unwrap().right()
+            };
+
+            assert!(
+                (gap_of(&tabbed) - gap_of(&titled)).abs() <= 1.0,
+                "{thickness:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_window_that_shows_no_tabs_keeps_its_buttons_and_is_moved_by_the_room_between() {
+        let look = ChromeLook {
+            own_buttons: 2,
+            has_an_icon: true,
+            has_the_settings: false,
+            hides_the_tabs: true,
+            ..LOOK
+        };
+
+        let chrome = chrome(&many(1), WINDOW, look);
+        let opens = chrome.part_rect(Part::OpenTab).unwrap();
+        let first = chrome.part_rect(Part::Own(0)).unwrap();
+
+        assert!(chrome.tabs.is_empty());
+        assert!(opens.x > chrome.part_rect(Part::Icon).unwrap().right());
+        assert_eq!(chrome.part_rect(Part::Settings), None);
+        assert_eq!(
+            chrome.part_at((opens.right() + first.x) / 2.0, 20.0),
+            Some(Part::Empty)
+        );
+    }
+
+    #[test]
+    fn a_tab_not_saved_wears_a_dot_where_it_is_closed_until_it_is_pointed_at() {
+        let wear = Wear::of(Theme::of(Appearance::Dark));
+        let measure = measure();
+        let mut tabs = many(3);
+        let marked = tabs.focused().id;
+
+        tabs.tab_mut(marked).unwrap().is_unsaved = true;
+
+        let chrome = Chrome::laid_out(&tabs, WINDOW, &measure, LOOK);
+        let dots = |pointed| {
+            let mut sketch = Sketch::new(&wear, &measure);
+
+            chrome.draw(&tabs, pointed, LOOK, &mut sketch);
+
+            sketch
+                .shapes
+                .iter()
+                .filter(|shape| {
+                    matches!(
+                        shape,
+                        Shape::Fill { rect, tint, .. }
+                            if rect.width == 8.0 && tint.colour == wear.accent
+                    )
+                })
+                .count()
+        };
+
+        assert_eq!(dots(None), 1);
+        assert_eq!(dots(Some(Part::Tab(marked))), 0);
     }
 
     #[test]

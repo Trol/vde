@@ -127,6 +127,7 @@ const ALLOWED: Allowed<'static> = &[
         "vde-editor",
         &[
             "vde-core",
+            "vde-dates",
             "vde-document",
             "vde-programs",
             "vde-toolkit",

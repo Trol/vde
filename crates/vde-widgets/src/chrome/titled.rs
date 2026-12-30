@@ -1,4 +1,6 @@
-use super::{Chrome, ChromeLook, Part, beside, draw_button, parts_from_the_right, window_parts};
+use super::{
+    Chrome, ChromeLook, Part, beside, draw_button, own_buttons, parts_from_the_right, window_parts,
+};
 use crate::{Ink, Measure, Rect, Sketch};
 
 const BUTTON: f32 = 28.0;
@@ -27,7 +29,9 @@ impl Chrome {
             .has_an_icon
             .then(|| look.thickness.icon(height, measure));
         let left = icon.map_or(measure.of(ASIDE), |icon| icon.right() + measure.of(8.0));
+        let (own, divider, right) = own_buttons(look, measure, height, right);
 
+        parts.extend(own);
         parts.extend(icon.map(|icon| (Part::Icon, icon)));
 
         Self {
@@ -42,6 +46,7 @@ impl Chrome {
             parts,
             settings: None,
             held: None,
+            divider,
         }
     }
 
@@ -73,6 +78,8 @@ impl Chrome {
                 on,
             );
         }
+
+        self.draw_the_divider(on);
     }
 }
 
@@ -115,7 +122,7 @@ mod tests {
             chrome.whole.height
         };
 
-        assert_eq!(height(Thickness::Small), 30.0);
+        assert_eq!(height(Thickness::Small), 34.0);
         assert_eq!(height(Thickness::Usual), 38.0);
         assert_eq!(height(Thickness::Large), 46.0);
     }

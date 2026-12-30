@@ -1,3 +1,4 @@
+mod about;
 mod alone;
 mod app;
 mod desk;
@@ -7,6 +8,7 @@ mod element;
 mod error;
 mod extent;
 mod face;
+pub mod machine;
 mod news;
 mod page;
 mod picking;
@@ -27,18 +29,19 @@ pub use vde_wayland as wayland;
 pub use vde_widgets as widgets;
 
 pub use crate::{
+    about::{About, VERSION},
     alone::{Alone, AskedAgain, Started},
     app::{
-        App, Asking, Command, Place, Ready, TabAsked, once_there_is_a_screen, reached, run,
-        run_on_each_named_screen, run_on_each_screen, run_on_every_screen,
+        App, Asking, Command, Place, Ready, TabAsked, TitleButton, once_there_is_a_screen, reached,
+        run, run_on_each_named_screen, run_on_each_screen, run_on_every_screen,
     },
     desk::{Desk, Post, Wish},
     element::{
         Afloat, Aside, BarButton, Button, Canvas, Cell, Choice, Column, Crumb, Dialog, Drawn,
         Drops, Editor, Element, End, Frame, Head, Item, Leads, Leaf, Lettered, Line, Many, Menus,
         Offer, Offers, Pen, Piece, Placing, Plate, Railed, Said, SecretTyping, Setting, Shown,
-        Shuffle, Sight, Sign, Spot, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way, Written,
-        Zoom,
+        Shuffle, Sight, Sign, Spot, Stroke, Takes, Text, Tile, Toggle, Tone, Turned, Typing, Way,
+        Written, Zoom,
     },
     error::{Error, Result},
     extent::Extent,

@@ -3,7 +3,7 @@ use std::time::Instant;
 use vde_wayland::{Arrived, Files, PointerButton, Source};
 use vde_widgets::{Menu, Part};
 
-use super::{Face, Over};
+use super::{Face, Over, all_by_the_app};
 use crate::{
     app::{App, TabAsked},
     desk::{Offered, Wish},
@@ -138,7 +138,7 @@ impl<A: App> Face<A> {
 
         self.menu_at = Some(at);
         self.offered_at = Some(at);
-        self.over = Menu::of(offered.menu, at).map(Over::Menu);
+        self.over = Menu::of(all_by_the_app(offered.menu), at).map(Over::Menu);
     }
 
     pub(super) fn carry_what_is_chosen(&mut self, list: u64, from: (f32, f32), (x, y): (f32, f32)) {
