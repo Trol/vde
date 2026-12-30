@@ -41,6 +41,7 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
     } else {
         "Fill the screen"
     };
+
     let sizes = vec![
         with_a_key(
             Does::Minimize,

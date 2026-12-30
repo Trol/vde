@@ -172,6 +172,7 @@ fn only_parts_of_the_session_are_offered_the_shell() {
 #[test]
 fn a_wallpaper_lies_below_windows_and_a_panel_above_them() {
     let mut desk = Desk::new();
+
     let mut shell = desk.let_in(PART);
     let mut program = desk.enter();
 
@@ -193,6 +194,7 @@ fn a_wallpaper_lies_below_windows_and_a_panel_above_them() {
 #[test]
 fn a_maximized_window_leaves_the_panels_free_and_takes_their_place_once_they_are_gone() {
     let mut desk = Desk::new();
+
     let mut shell = desk.let_in(PART);
     let mut program = desk.enter();
 
@@ -229,6 +231,7 @@ fn a_maximized_window_leaves_the_panels_free_and_takes_their_place_once_they_are
 #[test]
 fn notices_lie_in_the_corner_beside_the_panel_and_take_no_keys_from_a_window() {
     let mut desk = Desk::new();
+
     let mut shell = desk.let_in(PART);
     let mut program = desk.enter();
 
@@ -266,6 +269,7 @@ fn notices_lie_in_the_corner_beside_the_panel_and_take_no_keys_from_a_window() {
 #[test]
 fn a_window_that_fills_the_screen_covers_the_panel() {
     let mut desk = Desk::new();
+
     let mut shell = desk.let_in(PART);
     let mut program = desk.enter();
 
@@ -288,6 +292,7 @@ fn a_window_that_fills_the_screen_covers_the_panel() {
 #[test]
 fn a_panel_is_clicked_without_taking_the_keys_and_an_overlay_takes_them() {
     let mut desk = Desk::new();
+
     let mut shell = desk.let_in(PART);
     let mut program = desk.enter();
 
@@ -338,17 +343,21 @@ fn a_panel_is_clicked_without_taking_the_keys_and_an_overlay_takes_them() {
 #[test]
 fn an_overlay_closes_the_menu_of_a_window_and_takes_the_keys() {
     let mut desk = Desk::new();
+
     let (mut program, mut shell) = (desk.enter(), desk.let_in(PART));
+
     let _keys = (program.seat(), shell.seat());
     let pane = program.opened(&mut desk, 100, 100);
     let _menu = program.opened_menu(&mut desk, &pane.shell, true);
     let _overlay = shell.shown_part(&mut desk, overlay);
 
     desk.talk(&mut program);
+
     assert_eq!(program.heard.dismissed, 1);
 
     desk.key(LETTER, true, 0);
     desk.talk(&mut shell);
+
     assert!(
         shell
             .heard
@@ -361,6 +370,7 @@ fn an_overlay_closes_the_menu_of_a_window_and_takes_the_keys() {
 #[test]
 fn a_menu_of_a_panel_opens_beside_it_has_the_keys_and_goes_with_it() {
     let mut desk = Desk::new();
+
     let mut shell = desk.let_in(PART);
     let mut program = desk.enter();
 
@@ -385,6 +395,7 @@ fn a_menu_of_a_panel_opens_beside_it_has_the_keys_and_goes_with_it() {
     let _another = program.opened(&mut desk, 100, 100);
 
     desk.talk(&mut shell);
+
     assert_eq!(shell.heard.dismissed, 0);
 
     panel.raw.destroy();
@@ -397,7 +408,9 @@ fn a_menu_of_a_panel_opens_beside_it_has_the_keys_and_goes_with_it() {
 #[test]
 fn a_part_is_told_when_its_screen_changes_and_when_it_is_gone() {
     let mut desk = Desk::new();
+
     let mut shell = desk.let_in(PART);
+
     let _wallpaper = shell.shown_part(&mut desk, wallpaper);
 
     desk.shell.show_on(vec![screen("DP-1", 2.0)]);
@@ -451,6 +464,7 @@ fn a_part_that_breaks_the_rules_is_cut_off() {
 
     for (interface, code, broken) in breaks {
         let mut desk = Desk::new();
+
         let mut shell = desk.let_in(PART);
 
         broken(&shell);

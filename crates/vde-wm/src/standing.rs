@@ -41,6 +41,7 @@ pub fn stood(screens: &[Standing<'_>]) -> Vec<Rect> {
             Stand::Beside(side, other) => {
                 place_of(screens, &found, other).map(|area| beside(area, side, screen.size))
             }
+
             _ => None,
         };
 
@@ -48,6 +49,7 @@ pub fn stood(screens: &[Standing<'_>]) -> Vec<Rect> {
     }
 
     let mut areas: Vec<Rect> = found.into_iter().flatten().collect();
+
     let corner = areas
         .iter()
         .map(|area| area.origin)

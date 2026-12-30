@@ -57,6 +57,7 @@ impl Teeth {
             Asked::Heard(Told::State(state)) => self.heard(state),
             Asked::Heard(Told::Asked(question)) => self.question = Some(question),
             Asked::Heard(Told::AskedNoMore) => self.question = None,
+
             Asked::Heard(Told::Failed(why)) => {
                 self.failed = Some(why);
                 self.joining = None;
@@ -121,6 +122,7 @@ impl Teeth {
             .filter(|peer| peer.is_joined)
             .map(|peer| peer.name.as_str())
             .collect();
+
         let told = match (state.is_on, joined.is_empty()) {
             (false, _) => "Bluetooth is off".to_owned(),
             (true, true) => "Bluetooth".to_owned(),
@@ -231,6 +233,7 @@ impl Teeth {
             (true, None) => "Connected".to_owned(),
             (false, _) => String::new(),
         };
+
         let end = match (is_joining, peer.is_joined, peer.is_known) {
             (true, ..) => End::Told("Connecting…".to_owned()),
             (false, true, _) => End::Nothing,

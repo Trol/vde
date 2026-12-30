@@ -114,6 +114,7 @@ impl Station {
             Self::List => shell.get_list(surface, output.as_ref(), queue, ()),
             Self::Overlay => shell.get_overlay(surface, output.as_ref(), queue, ()),
             Self::Lock | Self::Cover => shell.get_lock(surface, named_one()?, queue, ()),
+
             Self::Panel { edge, thickness } => {
                 shell.get_panel(surface, output.as_ref(), named(edge), thickness, queue, ())
             }

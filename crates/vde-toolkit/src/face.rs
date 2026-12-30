@@ -269,6 +269,7 @@ impl<A: App> Face<A> {
             Some(Holding::Target(who) | Holding::Slider(who) | Holding::Shuffled { who, .. }) => {
                 Some(who)
             }
+
             _ => None,
         }
     }
@@ -558,6 +559,7 @@ impl<A: App> Face<A> {
 
     fn lay_out(&mut self) {
         let Rect { width, height, .. } = self.extent.window();
+
         let window = Rect::new(0.0, 0.0, width, height);
         let look = self.look();
 

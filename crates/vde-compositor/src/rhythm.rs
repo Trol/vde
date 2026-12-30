@@ -73,6 +73,7 @@ impl Rhythm {
             Step::Fresh | Step::Stale { can_wait: true } | Step::Planned { can_wait: true, .. } => {
                 self.step = NOW
             }
+
             Step::Awaited { .. } => self.missed = Some(NOW),
             Step::Stale { .. } | Step::Planned { .. } => {}
         }
@@ -187,9 +188,11 @@ mod tests {
         assert_eq!(rhythm.starts(ms(100)), Some(ms(100)));
 
         rhythm.begins(ms(100), Haste::AtTheBeat);
+
         assert_eq!(rhythm.starts(ms(101)), None);
 
         rhythm.was_drawn(ms(102));
+
         assert_eq!(rhythm.was_shown(ms(110)), Some(Haste::AtTheBeat));
         assert_eq!(rhythm.starts(ms(500)), None);
     }
@@ -207,13 +210,16 @@ mod tests {
         assert_eq!(rhythm.starts(ms(101)), None);
 
         rhythm.was_shown(ms(110));
+
         assert!(rhythm.starts(ms(111)).is_some());
 
         rhythm.begins(ms(112), Haste::AtTheBeat);
         rhythm.was_shown(ms(120));
+
         assert_eq!(rhythm.starts(ms(121)), None);
 
         rhythm.has_changed();
+
         assert!(rhythm.starts(ms(122)).is_some());
     }
 
@@ -223,9 +229,11 @@ mod tests {
 
         rhythm.starts(ms(100));
         rhythm.had_nothing_to_show();
+
         assert_eq!(rhythm.starts(ms(200)), None);
 
         rhythm.has_changed();
+
         assert_eq!(rhythm.starts(ms(300)), Some(ms(300)));
     }
 
@@ -241,6 +249,7 @@ mod tests {
         rhythm.begins(ms(100), Haste::AtTheBeat);
         rhythm.turns_to(variable);
         rhythm.has_changed_a_little();
+
         assert_eq!(rhythm.was_shown(ms(110)), Some(Haste::AtTheBeat));
 
         let at_leisure = rhythm.starts(ms(111)).unwrap();
@@ -262,15 +271,19 @@ mod tests {
         rhythm.begins(ms(100), Haste::AtTheBeat);
         rhythm.was_shown(ms(110));
         rhythm.has_changed();
+
         assert!(rhythm.starts(ms(111)).unwrap() > ms(118));
 
         rhythm.hurries(Haste::AtOnce);
+
         assert_eq!(rhythm.starts(ms(112)), Some(ms(112)));
 
         rhythm.begins(ms(112), Haste::AtOnce);
+
         assert_eq!(rhythm.was_shown(ms(113)), Some(Haste::AtOnce));
 
         rhythm.hurries(Haste::AtTheBeat);
+
         assert_eq!(rhythm.next_beat(ms(114)), ms(120));
     }
 
@@ -283,9 +296,11 @@ mod tests {
         rhythm.begins(ms(100), Haste::AtTheBeat);
         rhythm.was_shown(ms(110));
         rhythm.has_changed_a_little();
+
         assert!(rhythm.starts(ms(111)).unwrap() > ms(118));
 
         rhythm.has_changed();
+
         assert_eq!(rhythm.starts(ms(112)), Some(ms(112)));
     }
 

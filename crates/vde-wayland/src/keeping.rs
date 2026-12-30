@@ -30,6 +30,7 @@ impl Wire {
         let (globals, mut queue) = Globals::offered::<Kept>(&self.connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
+
         let manager: ExtDataControlManagerV1 =
             globals
                 .bind(&handle, 1..=1, ())

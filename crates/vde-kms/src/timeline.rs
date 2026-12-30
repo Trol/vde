@@ -41,6 +41,7 @@ impl Timelines {
             .0
             .get_driver_capability(DriverCapability::TimelineSyncObj)
             .is_ok_and(|told| told != 0);
+
         let tells = has_points
             && timelines
                 .started()
@@ -138,13 +139,16 @@ mod tests {
             .find_map(|path| Timelines::of(&Card::open(path).unwrap()).unwrap())
             .unwrap();
         let ours = timelines.started().unwrap();
+
         let theirs = timelines.given(ours.shared().unwrap().as_fd()).unwrap();
         let second = ours.when_reached(2).unwrap();
 
         theirs.reach(1).unwrap();
+
         assert!(!is_reached(&second));
 
         theirs.reach(2).unwrap();
+
         assert!(is_reached(&second));
         assert!(is_reached(&ours.when_reached(1).unwrap()));
     }

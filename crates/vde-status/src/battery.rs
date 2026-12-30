@@ -44,6 +44,7 @@ impl Battery {
                     Ok(uevents) => {
                         uevents.wait_for("power_supply", battery.is_some().then_some(LOOKS_AGAIN))
                     }
+
                     Err(errno) => Err(*errno),
                 };
 

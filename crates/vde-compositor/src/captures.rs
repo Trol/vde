@@ -107,6 +107,7 @@ impl Captures {
     ) -> Result<(Easel, Option<OwnedFd>)> {
         let size = capture.view.area.size;
         let reads_back = matches!(capture.buffer, Buffer::Written(_));
+
         let mut easel = self.easel(size, reads_back, renderer)?;
 
         let done = match &capture.buffer {

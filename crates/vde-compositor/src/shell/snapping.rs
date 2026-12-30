@@ -115,6 +115,7 @@ impl Shell {
         else {
             return;
         };
+
         let fits = placement
             .area(home, free)
             .is_none_or(|area| self.fits(window, area));

@@ -760,13 +760,16 @@ mod tests {
     #[test]
     fn a_part_that_comes_back_to_the_panel_stands_where_it_stood() {
         let mut panel = Panel::default();
+
         let usual = panel.parts.clone();
 
         for part in usual.clone() {
             panel.turn(part);
+
             assert!(!panel.parts.contains(&part));
 
             panel.turn(part);
+
             assert_eq!(panel.parts, usual);
         }
     }

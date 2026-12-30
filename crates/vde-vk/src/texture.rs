@@ -76,6 +76,7 @@ impl Sender {
             Some(sent) if sent.length == length => {
                 (sent, rows.start.min(whole.end)..rows.end.min(whole.end))
             }
+
             _ => (Mapped::of(&self.opened, length, For::Sending)?, whole),
         };
 
@@ -187,9 +188,11 @@ impl Sender {
             raw,
             self.commands,
         );
+
         unsafe {
             raw.cmd_copy_buffer_to_image(self.commands, from, image, written.0, &[part]);
         }
+
         Change::record(
             &[Change {
                 image,
@@ -247,6 +250,7 @@ impl Texture {
         let image = Image::of_a_picture(&pipelines.opened, extent_of(size)?, has_alpha)?;
         let width = image.extent.width;
         let sender = Sender::new(&pipelines.opened).map_err(Op::CreatingAnImage.failed())?;
+
         let texture = Self::of(pipelines, image, Some(sender))?;
 
         texture.fill(width * BYTES_OF_A_PIXEL, |_| Ok(()))?;

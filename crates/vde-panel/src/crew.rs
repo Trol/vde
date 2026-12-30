@@ -46,6 +46,7 @@ impl<M> Default for Crew<M> {
 impl<M> Crew<M> {
     pub fn joined(&self, screen: Option<String>, tell: impl Fn(M) + Send + 'static) -> Seat<M> {
         let mut seats = self.seats.lock();
+
         let who = seats.next;
 
         seats.next += 1;

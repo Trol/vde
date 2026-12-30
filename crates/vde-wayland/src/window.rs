@@ -282,6 +282,7 @@ impl Window {
             Some(waker) => waker,
             None => Waker::new()?,
         };
+
         let mut state = State::new(arrived, waker, wire.set_to, wire.clerk.clone());
 
         let compositor: WlCompositor = globals
@@ -615,6 +616,7 @@ impl Window {
             .and_then(|popup| popup.state.repeat.as_ref())
             .map(|held| held.next);
         let of_its_own = self.state.repeat.as_ref().map(|held| held.next);
+
         let next = [until, of_its_own, of_the_popup]
             .into_iter()
             .flatten()
@@ -696,6 +698,7 @@ impl Window {
         let Ok((globals, _queue)) = Globals::offered::<State>(&self.connection) else {
             return;
         };
+
         let Ok(importer) = globals.bind::<ZxdgImporterV2, _, _>(&handle, 1..=1, ()) else {
             return;
         };
@@ -834,9 +837,11 @@ impl Window {
             (Clipboard::Clipboard, _) => {
                 clerk.copy(&self.data_manager, Given::of_text(text), *serial);
             }
+
             (Clipboard::Primary, Some(manager)) => {
                 clerk.copy_as_primary(manager, Given::of_text(text), *serial);
             }
+
             (Clipboard::Primary, None) => {}
         }
     }

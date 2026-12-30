@@ -84,7 +84,9 @@ impl Program {
 #[test]
 fn a_program_that_knows_fingers_hears_each_of_them() {
     let mut desk = Desk::new();
+
     let mut program = desk.is_touchable();
+
     let _pointer = program.seat();
     let _touch = program.touch();
     let _pane = program.opened(&mut desk, 200, 100);
@@ -129,7 +131,9 @@ fn a_program_that_knows_fingers_hears_each_of_them() {
 #[test]
 fn a_program_that_knows_no_fingers_hears_the_first_as_its_pointer() {
     let mut desk = Desk::new();
+
     let mut program = desk.is_touchable();
+
     let _pointer = program.seat();
     let _pane = program.opened(&mut desk, 200, 100);
     let button = |is_pressed| Pointed::Button {
@@ -157,26 +161,32 @@ fn a_program_that_knows_no_fingers_hears_the_first_as_its_pointer() {
     assert_eq!(desk.shell.pointer().unwrap().look, Look::Nothing);
 
     desk.point_at(420, 360);
+
     assert_ne!(desk.shell.pointer().unwrap().look, Look::Nothing);
 }
 
 #[test]
 fn a_window_is_moved_by_the_finger_on_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.is_touchable();
+
     let _touch = program.touch();
     let pane = program.opened(&mut desk, 200, 100);
 
     desk.lands(2, (410, 360));
     pane.toplevel._move(&program.global(), 0);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.touched.last(), Some(&Touched::Cancel));
 
     desk.slides(2, (310, 380));
+
     assert_eq!(desk.areas(), [Rect::new(300, 370, 200, 100)]);
 
     desk.lifts(2);
     desk.slides(2, (10, 10));
+
     assert_eq!(desk.areas(), [Rect::new(300, 370, 200, 100)]);
     assert!(!desk.shell.seat.is_pressed());
 }
@@ -184,7 +194,9 @@ fn a_window_is_moved_by_the_finger_on_it() {
 #[test]
 fn a_menu_closes_when_a_finger_lands_beside_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.is_touchable();
+
     let _touch = program.touch();
     let pane = program.opened(&mut desk, 200, 100);
     let _menu = program.opened_menu(&mut desk, &pane.shell, true);
@@ -193,13 +205,16 @@ fn a_menu_closes_when_a_finger_lands_beside_it() {
 
     desk.lands(0, (900, 700));
     desk.talk(&mut program);
+
     assert_eq!(program.heard.dismissed, 1);
 }
 
 #[test]
 fn fingers_are_taken_back_when_there_is_no_screen_to_touch() {
     let mut desk = Desk::new();
+
     let mut program = desk.is_touchable();
+
     let _touch = program.touch();
     let _pane = program.opened(&mut desk, 200, 100);
 
@@ -214,7 +229,9 @@ fn fingers_are_taken_back_when_there_is_no_screen_to_touch() {
 #[test]
 fn a_finger_on_a_turned_screen_touches_what_is_seen_below_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.is_touchable();
+
     let _touch = program.touch();
     let _pane = program.opened(&mut desk, 1000, 800);
 

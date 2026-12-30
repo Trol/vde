@@ -80,6 +80,7 @@ impl Seen {
 
         let length = i32::try_from(bytes.len()).ok()?;
         let handle = &canvas.queue;
+
         let pool = shm.create_pool(file.as_fd(), length, handle, ());
         let buffer = pool.create_buffer(
             0,

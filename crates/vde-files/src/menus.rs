@@ -147,6 +147,7 @@ pub fn of_the_folder(files: &Around) -> Menu {
             Message::Arrange(arranging),
         )
     };
+
     let sorted = SORTED.into_iter().map(|(name, sorted)| {
         arrange(
             by.sorted == sorted,

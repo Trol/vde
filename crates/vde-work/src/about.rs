@@ -152,6 +152,7 @@ impl Names {
             text.lines()
                 .filter_map(|line| {
                     let mut parts = line.split(':');
+
                     let name = parts.next()?;
 
                     Some((parts.nth(1)?.parse().ok()?, name.to_owned()))

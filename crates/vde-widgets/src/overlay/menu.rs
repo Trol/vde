@@ -329,6 +329,7 @@ impl<T: Clone> Menu<T> {
                 Line::Told(text) => {
                     let aside = on.of(ASIDE);
                     let left = row.x + aside + on.of(ICON + AFTER_THE_ICON);
+
                     let within = Rect {
                         x: left,
                         width: (row.right() - aside - left).max(0.0),
@@ -512,6 +513,7 @@ mod tests {
             ..item("")
         };
         let mut menu = Menu::of(vec![vec![told, item("Leave")]], (10.0, 10.0)).unwrap();
+
         let (x, y) = middle_of(&menu, 0, WINDOW);
 
         assert_eq!(typed(&mut menu, Key::Down), Picked::Moved);

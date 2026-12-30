@@ -138,6 +138,7 @@ impl Screens {
         let main = main_of(settings, &self.here);
         let areas = self.areas();
         let whole = areas.iter().copied().reduce(joined)?;
+
         let screens = self
             .here
             .iter()
@@ -216,6 +217,7 @@ impl Screens {
 
     fn put(&self, held: Held) -> Change {
         let mut areas = self.areas();
+
         let others: Vec<Area> = areas
             .iter()
             .enumerate()
@@ -268,6 +270,7 @@ impl Map {
             middle(self.whole.origin.x, self.whole.size.width),
             middle(self.whole.origin.y, self.whole.size.height),
         );
+
         let scale_down = scale * down;
 
         Rect::new(
@@ -361,6 +364,7 @@ impl Map {
         };
         let half = (rect.height / 2.0).round();
         let height = on.of(26.0);
+
         let above = Rect {
             y: rect.y + half - height,
             height,
@@ -434,6 +438,7 @@ fn beside(area: Area, others: &[Area]) -> Point {
             .find(|end| (end - inner).abs() < NEAR)
             .unwrap_or(inner)
     };
+
     let overlaps = |at: Point| {
         others.iter().any(|other| {
             at.x < other.right()
@@ -654,6 +659,7 @@ fn of_games(sheet: &mut Sheet, known: &Known) -> Vec<Row> {
         ("Never", Varies::Never),
     ]
     .map(|(name, varies)| (name.to_owned(), varies));
+
     let mut rows = vec![
         sheet.drops(
             "Variable refresh rate",
@@ -721,6 +727,7 @@ fn resolution(known: &Known, wished: Option<WishedMode>, current: ModeHere) -> R
         format!("{} × {}{about}", size.0, size.1)
     };
     let name = known.name().to_owned();
+
     let options = sizes
         .into_iter()
         .map(|size| {
@@ -763,6 +770,7 @@ fn refresh(known: &Known, wished: Option<WishedMode>, current: ModeHere) -> Row 
 
     let hertz = |rate: i32| (f64::from(rate) / 10.0).round() / 100.0;
     let fastest = rates.first().copied();
+
     let named = |rate: i32| {
         let about = if Some(rate) == fastest {
             " (fastest)"
@@ -783,6 +791,7 @@ fn refresh(known: &Known, wished: Option<WishedMode>, current: ModeHere) -> Row 
                 .min_by(|first, second| away(first).total_cmp(&away(second)))
         })
         .or(fastest);
+
     let options = rates
         .iter()
         .map(|rate| {
@@ -925,6 +934,7 @@ mod tests {
                 .is_none()
         );
         assert_eq!(screens.picked(), Some(1));
+
         screens.stroke(
             Stroke::Goes {
                 across: 0.2,

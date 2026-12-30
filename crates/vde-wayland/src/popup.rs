@@ -42,6 +42,7 @@ impl Spot {
             Frame::Popup(raised) => Some(&raised.shell),
             Frame::Part(_) | Frame::Cover(_) => None,
         };
+
         let popup = shell.get_popup(parent, &positioner, queue, ());
 
         if let Frame::Part(part) = of {

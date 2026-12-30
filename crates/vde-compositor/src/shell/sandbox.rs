@@ -155,6 +155,7 @@ impl Dispatch<WpSecurityContextV1, Making> for Shell {
             );
             return;
         };
+
         let was_said = match request {
             wp_security_context_v1::Request::SetSandboxEngine { .. } => &mut said.engine,
             wp_security_context_v1::Request::SetAppId { .. } => &mut said.app,

@@ -135,6 +135,7 @@ impl RollOff {
 
         let along = (signal - knee) / (1.0 - knee);
         let (squared, cubed) = (along * along, along * along * along);
+
         let rolled = (2.0 * cubed - 3.0 * squared + 1.0) * knee
             + (cubed - 2.0 * squared + along) * (1.0 - knee)
             + (3.0 * squared - 2.0 * cubed) * most;
@@ -215,6 +216,7 @@ mod tests {
 
         is_near(light_of(&windows, [2.5375; 3]), 1.0);
         is_near(light_of(&windows, [25.375; 3]), 10.0);
+
         assert!(light_of(&windows, [-0.5, 1.0, 0.0])[0] < 0.1);
         assert!(Signal::Srgb.decoded([-1.0, 0.0, 0.0])[0] < -0.99);
     }
@@ -228,6 +230,7 @@ mod tests {
             let rolled = rolls.rolled(f64::from(step) / 100.0 * 1000.0 / 203.0);
 
             assert!(rolled > before && rolled <= 1.0 + 1e-9, "{step} {rolled}");
+
             before = rolled;
         }
 

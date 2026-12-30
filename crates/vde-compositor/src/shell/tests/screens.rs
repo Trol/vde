@@ -27,6 +27,7 @@ fn point_at_the_second(desk: &mut Desk) {
 #[test]
 fn a_window_opens_where_the_pointer_is_and_fills_that_screen() {
     let mut desk = with_two();
+
     let mut program = desk.enter();
 
     point_at_the_second(&mut desk);
@@ -37,13 +38,16 @@ fn a_window_opens_where_the_pointer_is_and_fills_that_screen() {
 
     pane.toplevel.set_maximized();
     desk.talk(&mut program);
+
     assert_eq!(desk.areas()[0].origin, SECOND.origin);
 }
 
 #[test]
 fn a_window_that_filled_the_screen_goes_back_to_what_it_was() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
     let mut states = |ask: &dyn Fn()| {
         ask();
@@ -52,6 +56,7 @@ fn a_window_that_filled_the_screen_goes_back_to_what_it_was() {
     };
 
     states(&|| pane.toplevel.set_maximized());
+
     assert!(states(&|| pane.toplevel.set_fullscreen(None)).contains(&State::Fullscreen));
     assert!(states(&|| pane.toplevel.unset_fullscreen()).contains(&State::Maximized));
     assert!(!states(&|| pane.toplevel.unset_maximized()).contains(&State::Maximized));
@@ -60,7 +65,9 @@ fn a_window_that_filled_the_screen_goes_back_to_what_it_was() {
 #[test]
 fn a_program_chooses_the_screen_it_fills() {
     let mut desk = with_two();
+
     let mut program = desk.enter();
+
     let screens: [WlOutput; 2] = [program.global(), program.nth_global(1)];
     let pane = program.opened(&mut desk, 200, 100);
 
@@ -68,21 +75,25 @@ fn a_program_chooses_the_screen_it_fills() {
 
     pane.toplevel.set_fullscreen(Some(&screens[1]));
     desk.talk(&mut program);
+
     assert_eq!(desk.areas()[0].origin, SECOND.origin);
 }
 
 #[test]
 fn windows_come_back_to_a_screen_that_was_gone_for_a_while() {
     let mut desk = with_two();
+
     let mut program = desk.enter();
 
     point_at_the_second(&mut desk);
     program.opened(&mut desk, 200, 100);
     desk.shell.show_on(vec![screen("DP-1", 1.0)]);
+
     assert!(FIRST.contains(&desk.areas()[0]));
 
     desk.shell
         .show_on(vec![screen("DP-2", 1.0), screen("DP-1", 1.0)]);
+
     assert_eq!(desk.areas(), [Rect::new(1400, 350, 200, 100)]);
     assert_eq!(desk.shell.area_of("DP-1"), Some(FIRST));
 }
@@ -90,7 +101,9 @@ fn windows_come_back_to_a_screen_that_was_gone_for_a_while() {
 #[test]
 fn a_screen_that_changes_stays_the_same_screen_to_programs() {
     let mut desk = with_two();
+
     let mut program = desk.enter();
+
     let _outputs: [WlOutput; 2] = [program.global(), program.nth_global(1)];
 
     desk.talk(&mut program);
@@ -110,13 +123,16 @@ fn a_screen_that_changes_stays_the_same_screen_to_programs() {
 #[test]
 fn a_panel_put_nowhere_in_particular_moves_to_the_screen_that_is_left() {
     let mut desk = with_two();
+
     let mut program = desk.let_in(Guest::Part);
 
     program.shown_part(&mut desk, parts::free_panel);
+
     assert_eq!(desk.areas(), [Rect::new(0, 0, 1000, 32)]);
 
     desk.shell.show_on(vec![screen("DP-2", 1.25)]);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.closed, 0);
     assert_eq!(
         program.heard.told_sizes.last().map(|told| told.1),
@@ -127,6 +143,7 @@ fn a_panel_put_nowhere_in_particular_moves_to_the_screen_that_is_left() {
 #[test]
 fn a_panel_put_on_a_screen_stays_there_and_goes_with_it() {
     let mut desk = with_two();
+
     let mut program = desk.let_in(Guest::Part);
     let main = || Shown {
         is_main: true,
@@ -145,27 +162,32 @@ fn a_panel_put_on_a_screen_stays_there_and_goes_with_it() {
 
     desk.shell.show_on(vec![main()]);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.closed, 1);
 }
 
 #[test]
 fn an_overlay_put_nowhere_in_particular_comes_where_the_pointer_is() {
     let mut desk = with_two();
+
     let mut program = desk.let_in(Guest::Part);
 
     point_at_the_second(&mut desk);
     program.shown_part(&mut desk, parts::free_overlay);
+
     assert!(SECOND.contains(&desk.areas()[0]));
 
     desk.shell
         .show_on(vec![screen("DP-1", 1.0), screen("DP-2", 1.0)]);
     desk.talk(&mut program);
+
     assert!(SECOND.contains(&desk.areas()[0]));
 }
 
 #[test]
 fn a_program_that_hears_too_late_of_a_lost_screen_is_not_cut_off() {
     let mut desk = with_two();
+
     let mut program = desk.enter();
 
     desk.shell.show_on(vec![screen("DP-1", 1.0)]);
@@ -173,6 +195,8 @@ fn a_program_that_hears_too_late_of_a_lost_screen_is_not_cut_off() {
     let _gone: WlOutput = program.nth_global(1);
 
     assert!(desk.is_heard_by(&mut program));
+
     desk.shell.time_is(Duration::from_secs(60));
+
     assert!(desk.is_heard_by(&mut program));
 }

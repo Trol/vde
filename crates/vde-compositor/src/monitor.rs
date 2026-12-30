@@ -80,6 +80,7 @@ impl Easel {
             depth,
             turn,
         };
+
         let canvas = renderer.canvas_onto(onto, modifiers, display)?;
         let picture = |half| Ok::<_, Error>(output.picture(&canvas.exported(half)?)?);
 
@@ -157,6 +158,7 @@ impl Monitor {
         let hdr = screen
             .hdr
             .filter(|light| light.takes_pq && output.can_glow());
+
         let display = wishes.display_on(&output.connector.name, colours, hdr);
 
         output.glows(glow_of(&display).as_ref())?;
@@ -483,6 +485,7 @@ impl Monitor {
             Some(Whole::Drawn(scene)) => self.easel.canvas.draw(scene, back)?,
             Some(Whole::AsItIs(_)) | None => None,
         };
+
         let laid = whole.as_ref().map(|whole| Laid {
             picture: match (whole, back) {
                 (Whole::AsItIs(theirs), _) => &theirs.picture,

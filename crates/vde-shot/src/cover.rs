@@ -64,6 +64,7 @@ impl Cover {
 
         let (from, to) = (self.from?, self.over?);
         let size = self.picture.size;
+
         let is_large = (from.0 - to.0).abs() * size.width as f32 > LEAST
             || (from.1 - to.1).abs() * size.height as f32 > LEAST;
 
@@ -263,6 +264,7 @@ fn draw_a_hint(screen: Rect, on: &mut Sketch<'_>, text: &str) {
     const FROM_THE_EDGE: f32 = 72.0;
 
     let (width, height) = (on.measure.width_of(text) + on.of(36.0), on.of(34.0));
+
     let at = Rect::new(
         (screen.x + (screen.width - width) / 2.0).round(),
         (screen.bottom() - on.of(FROM_THE_EDGE)).round(),
@@ -277,6 +279,7 @@ fn draw_a_label((screen, part): (Rect, Rect), on: &mut Sketch<'_>, text: &str) {
     let (width, height) = (on.measure.width_of(text) + on.of(24.0), on.of(26.0));
     let away = on.of(8.0);
     let below = part.bottom() + away;
+
     let top = if below + height > screen.bottom() {
         part.bottom() - height - away
     } else {
@@ -309,6 +312,7 @@ fn draw_a_glass(
         screen.x + (x as f32 + 0.5) / size.width as f32 * screen.width,
         screen.y + (y as f32 + 0.5) / size.height as f32 * screen.height,
     );
+
     let left = if at_x + away + across > screen.right() {
         at_x - away - across
     } else {
@@ -319,6 +323,7 @@ fn draw_a_glass(
     } else {
         at_y + away
     };
+
     let glass = Rect::new(left.round(), top.round(), across, across + label);
     let (ground, ink, accent) = (on.wear.raised, on.wear.text, on.wear.accent);
 
@@ -406,6 +411,7 @@ mod tests {
             &mut dragged,
             &[begins(0.5, 0.5), goes(0.1, 0.9), Stroke::Ends],
         );
+
         assert_eq!(
             said.try_recv(),
             part(Share::between((0.1, 0.5), (0.5, 0.9)))
@@ -417,11 +423,13 @@ mod tests {
             &mut clicked,
             &[begins(0.5, 0.5), goes(0.51, 0.5), Stroke::Ends],
         );
+
         assert_eq!(said.try_recv(), part(WINDOW));
 
         let (mut beside, said) = cover(Wanted::APart);
 
         after(&mut beside, &[begins(0.1, 0.1), Stroke::Ends]);
+
         assert_eq!(said.try_recv(), part(Share::WHOLE));
     }
 
@@ -439,9 +447,11 @@ mod tests {
                 Stroke::Ends,
             ],
         );
+
         assert_eq!(said.try_recv(), Ok(Picked::Colour([9, 9, 9])));
 
         clicked.update(Message::Nothing, &mut Desk::default());
+
         assert_eq!(said.try_recv(), Ok(Picked::Nothing));
     }
 }

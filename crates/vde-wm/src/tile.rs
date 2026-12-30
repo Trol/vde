@@ -83,15 +83,18 @@ impl Tile {
     fn stepped(self, toward: Edge) -> Step {
         let Self { across, down } = self;
         let put = |across, down| Step::Put(Placement::Tiled(Self::of(across, down)));
+
         let is_a_quarter = across != Span::Whole && down != Span::Whole;
 
         match (toward, across, down) {
             (Edge::Left, Span::First, _) => {
                 Step::PutBeyond(Placement::Tiled(Self::of(Span::Second, down)))
             }
+
             (Edge::Right, Span::Second, _) => {
                 Step::PutBeyond(Placement::Tiled(Self::of(Span::First, down)))
             }
+
             (Edge::Left, Span::Whole, _) => put(Span::First, down),
             (Edge::Right, Span::Whole, _) => put(Span::Second, down),
             (Edge::Left, Span::Second, _) if is_a_quarter => put(Span::First, down),
@@ -100,9 +103,11 @@ impl Tile {
             (Edge::Top, _, Span::Whole) => put(across, Span::First),
             (Edge::Top, _, Span::First) => Step::Put(Placement::Maximized),
             (Edge::Top, Span::Whole, Span::Second) => Step::Put(Placement::Floating),
+
             (Edge::Top, _, Span::Second) | (Edge::Bottom, _, Span::First) => {
                 put(across, Span::Whole)
             }
+
             (Edge::Bottom, _, Span::Whole) => put(across, Span::Second),
             (Edge::Bottom, _, Span::Second) => Step::Minimize,
         }

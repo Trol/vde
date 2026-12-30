@@ -117,6 +117,7 @@ impl Answer {
 
             match *answer {
                 Some(is_yes) => Poll::Ready(is_yes),
+
                 None => {
                     *waker = Some(context.waker().clone());
                     Poll::Pending
@@ -257,6 +258,7 @@ impl Bluetooth {
             .filter_map(|(path, said)| {
                 let about = said.get(DEVICE)?;
                 let is_known = taken(about, "Paired").unwrap_or(false);
+
                 let name: Option<String> =
                     taken(about, "Name").or_else(|| is_known.then(|| taken(about, "Alias"))?);
 
@@ -360,6 +362,7 @@ fn follow<T: Fn(Told) -> bool + Send + Sync + 'static>(
             match (ask, &state) {
                 (Ask::Lost, _) => return true,
                 (Ask::Changed, _) | (_, None) => {}
+
                 (ask, Some(state)) => {
                     let (connection, told) = (connection.clone(), Arc::clone(told));
                     let adapter = state.adapter.clone();
@@ -455,6 +458,7 @@ fn already(error: zbus::Error) -> zbus::Result<zbus::Message> {
         {
             Ok(message)
         }
+
         error => Err(error),
     }
 }
@@ -468,9 +472,11 @@ fn why(error: &zbus::Error) -> String {
         "AuthenticationFailed" | "AuthenticationRejected" | "AuthenticationCanceled" => {
             "The other device did not agree".to_owned()
         }
+
         "ConnectionAttemptFailed" | "AuthenticationTimeout" | "NotAvailable" => {
             "The other device did not answer".to_owned()
         }
+
         _ => match said.as_deref().map(str::trim) {
             Some(said) if !said.is_empty() => said.to_owned(),
             _ => "That did not work".to_owned(),
@@ -608,7 +614,9 @@ mod tests {
 
             assert_eq!(question.number.as_deref(), Some("012345"));
             assert!(question.wants_an_answer && !asked.is_finished());
+
             question.answer(is_yes);
+
             assert_eq!(asked.join().unwrap().is_ok(), is_yes);
         }
     }

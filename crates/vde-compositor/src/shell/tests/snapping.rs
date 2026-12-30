@@ -22,7 +22,9 @@ impl Program {
 #[test]
 fn a_window_dragged_to_an_edge_takes_half_the_screen_and_is_itself_again_once_pulled_off() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
     let before = desk.areas()[0];
 
@@ -31,12 +33,15 @@ fn a_window_dragged_to_an_edge_takes_half_the_screen_and_is_itself_again_once_pu
     pane.toplevel._move(&program.global(), 0);
     desk.talk(&mut program);
     desk.point_at(300, 300);
+
     assert_eq!(desk.shell.landing_on("DP-1"), None);
 
     desk.point_at(2, 400);
+
     assert_eq!(desk.shell.landing_on("DP-1"), Some(LEFT_HALF));
 
     desk.release(LEFT);
+
     assert_eq!(desk.shell.landing_on("DP-1"), None);
 
     let (width, height, states) = program.follows(&mut desk, &pane);
@@ -51,6 +56,7 @@ fn a_window_dragged_to_an_edge_takes_half_the_screen_and_is_itself_again_once_pu
     pane.toplevel._move(&program.global(), 0);
     desk.talk(&mut program);
     desk.point_at(254, 12);
+
     assert_eq!(desk.areas(), [LEFT_HALF]);
 
     desk.point_at(600, 300);
@@ -64,13 +70,16 @@ fn a_window_dragged_to_an_edge_takes_half_the_screen_and_is_itself_again_once_pu
 #[test]
 fn a_window_that_cannot_be_that_large_does_not_land() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
     let before = desk.areas();
 
     pane.toplevel.set_max_size(300, 300);
     desk.talk(&mut program);
     desk.shell.step_the_focused(Edge::Left);
+
     assert_eq!(desk.areas(), before);
 }
 
@@ -82,27 +91,34 @@ fn the_focused_window_steps_over_to_the_screen_beside() {
         .show_on(vec![screen("DP-1", 1.0), screen("DP-2", 1.0)]);
 
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
 
     desk.shell.step_the_focused(Edge::Right);
     program.follows(&mut desk, &pane);
+
     assert_eq!(desk.areas(), [Rect::new(500, 0, 500, 800)]);
 
     desk.shell.step_the_focused(Edge::Right);
     program.follows(&mut desk, &pane);
+
     assert_eq!(desk.areas(), [Rect::new(1000, 0, 500, 800)]);
 
     desk.shell.send_the_focused(Edge::Left);
+
     assert_eq!(desk.areas(), [LEFT_HALF]);
 
     desk.shell.send_the_focused(Edge::Left);
+
     assert_eq!(desk.areas(), [LEFT_HALF]);
 }
 
 #[test]
 fn a_window_is_moved_and_resized_anywhere_on_it_while_super_is_held() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
     let Rect { origin, .. } = desk.areas()[0];
 
@@ -111,6 +127,7 @@ fn a_window_is_moved_and_resized_anywhere_on_it_while_super_is_held() {
     desk.press(LEFT);
     desk.point_at(origin.x + 170, origin.y + 90);
     desk.release(LEFT);
+
     assert_eq!(
         desk.areas(),
         [Rect::new(origin.x + 20, origin.y + 10, 200, 100)]
@@ -125,5 +142,6 @@ fn a_window_is_moved_and_resized_anywhere_on_it_while_super_is_held() {
 
     desk.release(RIGHT);
     desk.key(SUPER, false, 1);
+
     assert_eq!(desk.areas()[0].origin.x, origin.x + 20);
 }

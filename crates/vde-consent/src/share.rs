@@ -82,6 +82,7 @@ impl Choosing {
         thread::spawn(move || {
             let entries = vde_programs::all();
             let mut shelf = Shelf::default();
+
             let icons = shelf.icons(&dress);
             let signs = programs
                 .into_iter()
@@ -304,6 +305,7 @@ fn seen_small(one: &ToShare) -> Option<Picture> {
 
 fn no_longer_than(pixels: Pixels, most: i32) -> Pixels {
     let Size { width, height } = pixels.size;
+
     let longest = width.max(height);
 
     if longest <= most {
@@ -350,6 +352,7 @@ mod tests {
                 takes_several,
                 ..Sharing::default()
             };
+
             let mut choosing = Choosing::new(asked, move |shared: &Shared| {
                 sender.send(shared.clone()).unwrap();
             });
@@ -360,6 +363,7 @@ mod tests {
             }
 
             choosing.update(Message::Share, &mut desk);
+
             assert_eq!(said.try_recv().unwrap().chosen, shared);
         }
     }

@@ -197,6 +197,7 @@ impl<'a> Sketch<'a> {
             picture.size.width.max(1) as f32,
             picture.size.height.max(1) as f32,
         );
+
         let scale = (within.width / width).min(within.height / height);
 
         self.shapes.push(Shape::Picture {

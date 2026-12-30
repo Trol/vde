@@ -74,6 +74,7 @@ impl Faces {
         for program in programs {
             if !program.is_empty() && !self.known.contains_key(program) {
                 self.known.insert(program.to_owned(), Known::default());
+
                 let _ = self.asks.send(Ask::Program(program.to_owned()));
             }
         }
@@ -83,6 +84,7 @@ impl Faces {
         for drawing in drawings {
             if !self.drawings.contains_key(&drawing) {
                 self.drawings.insert(drawing.clone(), None);
+
                 let _ = self.asks.send(Ask::Drawing(drawing));
             }
         }
@@ -186,8 +188,10 @@ mod tests {
             (program.as_str(), &*known),
             ("no.such.program", &Known::default())
         );
+
         faces.learn(program, *known);
         faces.look_for(["no.such.program"]);
+
         assert!(told.recv_timeout(Duration::from_millis(50)).is_err());
         assert_eq!(faces.id_of("no.such.program"), "no.such.program");
     }

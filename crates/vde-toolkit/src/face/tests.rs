@@ -229,12 +229,15 @@ impl App for Sample {
             TabAsked::Open => {
                 tabs.open_beside_the_focused(Tab::of(Pane::new("new".to_owned())));
             }
+
             TabAsked::Focus(tab) => {
                 tabs.focus(tab);
             }
+
             TabAsked::Close(tab) => {
                 tabs.close(tab);
             }
+
             TabAsked::Move(tab, place) => tabs.move_to(tab, place),
             TabAsked::OpenTheSettings => self.is_a_book = true,
             TabAsked::LeaveTheSettings => self.is_a_book = false,
@@ -386,6 +389,7 @@ fn chooser() -> Face<Chooser> {
         Desk::default(),
         Measure::like(1.0, 8.0, 17.0),
     );
+
     let extent = Extent {
         width: 1000,
         height: 800,
@@ -506,6 +510,7 @@ fn a_field_shows_no_mark_when_another_window_has_the_keys_but_keeps_its_place() 
 #[test]
 fn a_press_counts_where_it_is_let_go() {
     let mut face = face(Sample::default());
+
     let (first, second) = (middle(target(&face, 2)), middle(target(&face, 3)));
 
     click(&mut face, first, PointerButton::Left);
@@ -555,26 +560,31 @@ fn a_section_of_a_book_holds_what_the_program_puts_there_and_is_typed_into() {
 
     press(&mut face, Key::Tab, Modifiers::NONE);
     face.settle(Instant::now());
+
     assert_eq!(face.app.sections, [Some(0), Some(1)]);
 
     let (button, field) = (middle(target(&face, 0)), middle(target(&face, 1)));
 
     click(&mut face, button, PointerButton::Left);
+
     assert_eq!(face.app.pressed, [7]);
 
     click(&mut face, field, PointerButton::Left);
     press(&mut face, Key::Letter('a'), Modifiers::NONE);
+
     assert_eq!(face.app.written, "a");
 }
 
 #[test]
 fn a_stroke_is_told_from_where_it_begins_to_where_it_ends_in_shares_of_the_sheet() {
     let mut face = face(Sheet::default());
+
     let area = face.page.targets[0].rect;
     let button = PointerButton::Left;
     let at = |across: f32, down: f32| (area.x + across * area.width, area.y + down * area.height);
 
     point(&mut face, at(0.25, 0.5));
+
     assert_eq!(Some(face.shape()), PointerShape::named("crosshair"));
 
     face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
@@ -600,6 +610,7 @@ fn a_stroke_is_told_from_where_it_begins_to_where_it_ends_in_shares_of_the_sheet
 #[test]
 fn a_slider_follows_the_pointer_even_past_its_ends() {
     let mut face = face(Sample::default());
+
     let Deed::Slide { track, .. } = face.page.targets[1].deed.clone() else {
         panic!("the second is a slider");
     };
@@ -625,6 +636,7 @@ fn a_slider_follows_the_pointer_even_past_its_ends() {
 #[test]
 fn a_menu_opens_by_the_right_button_and_by_its_key() {
     let mut face = face(Sample::default());
+
     let item = middle(target(&face, 3));
 
     click(&mut face, item, PointerButton::Right);
@@ -674,6 +686,7 @@ fn a_command_is_done_by_its_chord_and_found_by_its_name() {
 #[test]
 fn a_window_is_moved_resized_and_closed_by_its_frame() {
     let mut face = face(Sample::default());
+
     let window = face.room.window;
     let button = PointerButton::Left;
 
@@ -721,6 +734,7 @@ fn a_finger_takes_the_frame_and_leaves_nothing_lit() {
         ((300.0, 200.0), false),
     ] {
         point(&mut face, at);
+
         assert_eq!(face.is_dragged_by_a_finger(), is_dragged);
     }
 
@@ -733,6 +747,7 @@ fn a_finger_takes_the_frame_and_leaves_nothing_lit() {
     }
 
     face.is_let_go_by_the_finger(start + Duration::from_millis(45));
+
     assert!(face.pointed.is_some());
 
     for step in 1..200 {
@@ -755,6 +770,7 @@ fn what_is_shuffled_goes_where_the_hand_takes_it_and_is_pressed_where_it_rests()
         rects.into_iter().map(middle).collect::<Vec<_>>()
     };
     let button = PointerButton::Left;
+
     let (first, wide) = (places(&face)[0], places(&face)[1]);
 
     click(&mut face, first, button);
@@ -787,6 +803,7 @@ fn tabs_are_opened_dragged_and_closed() {
         tabs: Some(Tabs::with_one("first".to_owned())),
         ..Sample::default()
     });
+
     let first = face.app.tabs.as_ref().unwrap().focused().id;
     let open = part(&face, Part::OpenTab);
 
@@ -796,6 +813,7 @@ fn tabs_are_opened_dragged_and_closed() {
     let second = face.app.tabs.as_ref().unwrap().focused().id;
     let chrome = face.chrome.as_ref().unwrap();
     let from = middle(chrome.tab_rect(first).unwrap());
+
     let to = middle(chrome.tab_rect(second).unwrap());
 
     assert_ne!(first, second);
@@ -832,6 +850,7 @@ fn the_settings_of_a_program_with_tabs_are_a_tab_of_their_own() {
         tabs: Some(Tabs::with_one("first".to_owned())),
         ..Sample::default()
     });
+
     let open = part(&face, Part::Settings);
 
     click(&mut face, open, PointerButton::Left);
@@ -855,6 +874,7 @@ fn a_book_is_turned_by_the_pointer() {
         is_a_book: true,
         ..Sample::default()
     });
+
     let window = face.room.window;
     let mut at = (window.right() - 1.0, 0.0);
 
@@ -961,6 +981,7 @@ fn a_page_is_found_again_where_it_was_left() {
 #[test]
 fn what_another_thread_posts_reaches_the_program() {
     let mut face = face(Sample::default());
+
     let post = face.desk.post();
 
     std::thread::spawn(move || post.send(Message::Pressed(7)))
@@ -981,6 +1002,7 @@ fn a_panel_is_a_bar_without_a_frame_and_with_its_row_in_the_middle() {
         Desk::default(),
         Measure::like(1.0, 8.0, 17.0),
     );
+
     let extent = Extent {
         width: 1000,
         height: 36,
@@ -1106,6 +1128,7 @@ fn a_pill_takes_the_keys_at_once_and_is_sent_by_enter_or_by_its_button() {
     }
 
     press(&mut face, Key::Enter, Modifiers::NONE);
+
     assert_eq!(face.app.tried, ["abc"]);
 
     face.settle(Instant::now());
@@ -1126,6 +1149,7 @@ fn a_pill_takes_the_keys_at_once_and_is_sent_by_enter_or_by_its_button() {
         },
         Instant::now(),
     );
+
     assert_eq!(face.app.tried, ["abc", "abc"]);
 }
 
@@ -1248,7 +1272,9 @@ fn text_that_raises_a_popup_is_pressed_like_a_button() {
     );
 
     assert_eq!(text.told.as_deref(), Some("The day"));
+
     press_and_release(&mut face, middle, now);
+
     assert!(face.to_raise().is_some());
 }
 
@@ -1266,9 +1292,11 @@ fn a_stack_opens_its_menu_when_pressed_and_closes_it_when_pressed_again() {
 
     face.close_what_is_raised(now);
     press_and_release(&mut face, stack, now);
+
     assert_eq!(face.to_raise(), None);
 
     press_and_release(&mut face, stack, now + Duration::from_secs(1));
+
     assert!(face.to_raise().is_some());
 }
 
@@ -1282,10 +1310,12 @@ fn what_is_on_a_leaf_is_pressed_where_the_leaf_is_put_and_it_goes_once_it_has_no
 
     face.is_put(Rect::new(40.0, -200.0, rise.card.width, rise.card.height));
     press_and_release(&mut face, (60.0, -175.0), now);
+
     assert_eq!(face.app.said, [1]);
     assert!(face.to_raise().is_some());
 
     press_and_release(&mut face, (60.0, -175.0), now);
+
     assert_eq!(face.app.said, [1, 1]);
     assert_eq!(face.to_raise(), None);
 }
@@ -1295,6 +1325,7 @@ fn what_a_tile_is_called_is_told_after_a_while_and_at_once_beside_it() {
     let (mut face, now) = shelf();
 
     face.point(Pointed::Moved { x: 25.0, y: 20.0 }, now);
+
     assert_eq!(face.to_raise(), None);
 
     let due = face.until(now).unwrap();
@@ -1304,12 +1335,15 @@ fn what_a_tile_is_called_is_told_after_a_while_and_at_once_beside_it() {
     let first = face.to_raise().unwrap();
 
     assert!(!first.takes_the_keys);
+
     face.point(Pointed::Moved { x: 60.0, y: 20.0 }, due);
 
     let second = face.to_raise().unwrap();
 
     assert_ne!(first.number, second.number);
+
     face.point(Pointed::Left, due);
+
     assert_eq!(face.to_raise(), None);
 }
 
@@ -1442,23 +1476,29 @@ fn items_are_picked_with_the_pointer_and_opened_by_a_second_press() {
     let row = |at: usize| (200.0, 30.0 + at as f64 * 32.0);
 
     face.pressed_at(row(1), PointerButton::Left, 0, now);
+
     assert_eq!(face.chosen(), [1]);
 
     face.holds(Modifiers::SHIFT);
     face.pressed_at(row(4), PointerButton::Left, 1000, now);
+
     assert_eq!(face.chosen(), [1, 2, 3, 4]);
 
     face.holds(Modifiers::NONE);
     face.pressed_at(row(3), PointerButton::Left, 2000, now);
+
     assert_eq!(face.chosen(), [3]);
 
     face.pressed_at(row(3), PointerButton::Left, 2100, now);
+
     assert_eq!(face.app.said.last(), Some(&Pick::Open(3)));
 
     face.pressed_at(row(6), PointerButton::Middle, 3000, now);
+
     assert_eq!(face.app.said.last(), Some(&Pick::OpenElsewhere(6)));
 
     face.pressed_at(row(7), PointerButton::Right, 4000, now);
+
     assert_eq!(face.chosen(), [7]);
     assert!(face.is_covered());
 }
@@ -1499,8 +1539,11 @@ fn an_item_that_is_pulled_far_enough_is_carried_away() {
     face.point(Pointed::Moved { x: 200.0, y: 62.0 }, now);
     face.point(Pointed::Pressed { button, at }, now);
     face.point(Pointed::Moved { x: 203.0, y: 62.0 }, now);
+
     assert_eq!(face.wishes(), []);
+
     face.point(Pointed::Moved { x: 230.0, y: 62.0 }, now);
+
     assert_eq!(
         face.wishes(),
         [Wish::Carry(Carried {
@@ -1508,7 +1551,9 @@ fn an_item_that_is_pulled_far_enough_is_carried_away() {
             seen: None,
         })]
     );
+
     face.point(Pointed::Moved { x: 260.0, y: 62.0 }, now);
+
     assert_eq!(face.wishes(), []);
 }
 
@@ -1518,6 +1563,7 @@ fn a_band_is_drawn_from_an_empty_place_over_the_items_it_picks() {
 
     face.struck(Key::End, Modifiers::NONE, now);
     face.settle(now);
+
     assert_eq!(face.chosen(), [99]);
 
     let last = face.page.lists()[0].1.rect_of(99);
@@ -1533,10 +1579,15 @@ fn a_band_is_drawn_from_an_empty_place_over_the_items_it_picks() {
 
     face.press_a_list(list, PointerButton::Left, (300.0, 60.0), now);
     face.move_to(Some((320.0, 130.0)), now);
+
     assert_eq!(face.chosen(), [1, 2, 3]);
+
     face.move_to(Some((320.0, 90.0)), now);
+
     assert_eq!(face.chosen(), [1, 2]);
+
     face.release(PointerButton::Left, now);
+
     assert_eq!(face.chosen(), [1, 2]);
 }
 
@@ -1549,13 +1600,21 @@ fn a_list_is_walked_through_by_keys_without_being_focused_first() {
     }
 
     assert_eq!(face.chosen(), [2]);
+
     face.struck(Key::Down, Modifiers::SHIFT, now);
+
     assert_eq!(face.chosen(), [2, 3]);
+
     face.struck(Key::Enter, Modifiers::NONE, now);
+
     assert_eq!(face.app.said.last(), Some(&Pick::Open(3)));
+
     face.struck(Key::Letter('a'), Modifiers::CONTROL, now);
+
     assert_eq!(face.chosen().len(), Rack::COUNT);
+
     face.struck(Key::Escape, Modifiers::NONE, now);
+
     assert_eq!(face.chosen(), []);
 }
 
@@ -1590,9 +1649,11 @@ fn a_menu_that_goes_on_from_another_opens_where_that_one_was() {
 
     press(&mut face, Key::Down, Modifiers::NONE);
     press(&mut face, Key::Enter, Modifiers::NONE);
+
     assert!(first.is_some());
     assert_eq!(at(&face), first);
 
     face.say(Message::Offers(None), Instant::now());
+
     assert_ne!(at(&face), first);
 }

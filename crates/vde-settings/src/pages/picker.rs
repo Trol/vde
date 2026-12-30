@@ -61,8 +61,10 @@ impl From<Rgb> for Hsv {
     fn from(colour: Rgb) -> Self {
         let [red, green, blue] =
             [colour.red, colour.green, colour.blue].map(|part| f32::from(part) / 255.0);
+
         let bright = red.max(green).max(blue);
         let apart = bright - red.min(green).min(blue);
+
         let hue = if apart == 0.0 {
             0.0
         } else if bright == red {
@@ -137,6 +139,7 @@ impl Own {
         let (Stroke::Begins { across, down } | Stroke::Goes { across, down }) = stroke else {
             return false;
         };
+
         let (across, down) = (across.clamp(0.0, 1.0), down.clamp(0.0, 1.0));
 
         match part {
@@ -250,6 +253,7 @@ fn draw_the_rainbow(colour: Hsv, painted: &Painted, within: Rect, on: &mut Sketc
         strong: 1.0,
         bright: 1.0,
     };
+
     let picture = painted.of(track, 0.0, |across, _| lively(across).into());
 
     on.picture(track, &picture);
@@ -312,6 +316,7 @@ mod tests {
         let mut own = Own::default();
 
         own.open(&Settings::default());
+
         assert!(own.write("12ab34".to_owned()));
         assert_eq!(own.accent(), "#12ab34".parse::<Accent>().unwrap());
         assert!(!own.write("#12".to_owned()));
@@ -336,6 +341,7 @@ mod tests {
                 down: 0.0,
             },
         );
+
         assert!(own.write("#808080".to_owned()));
         assert!((own.colour.hue - 0.5).abs() < 0.01);
     }

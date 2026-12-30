@@ -71,6 +71,7 @@ async fn look_around(told: &impl Fn(Vec<Neighbour>) -> bool) -> zbus::Result<boo
         .sender(AVAHI)
         .interface(BROWSER)
         .build()?;
+
     let mut heard = MessageStream::for_match_rule(rule, &connection, MOST_AT_ONCE).await?;
     let mut around = Around::new();
 
@@ -93,6 +94,7 @@ async fn look_around(told: &impl Fn(Vec<Neighbour>) -> bool) -> zbus::Result<boo
                 None => return Ok(true),
             };
         let header = message.header();
+
         let has_changed = match header.member().map(|member| member.to_string()).as_deref() {
             Some("ItemNew") => {
                 let found: Found = message.body().deserialize()?;
@@ -123,6 +125,7 @@ async fn look_around(told: &impl Fn(Vec<Neighbour>) -> bool) -> zbus::Result<boo
 
 async fn resolved(connection: &Connection, found: &Found) -> zbus::Result<String> {
     let (interface, protocol, name, kind, domain, _) = found;
+
     let answer: Resolved = connection
         .call_method(
             Some(AVAHI),

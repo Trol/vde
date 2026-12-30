@@ -107,6 +107,7 @@ impl Connection {
 
         while !left.is_empty() {
             let mut room = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MOST_FDS))];
+
             let mut beside = SendAncillaryBuffer::new(&mut room);
 
             if let Some(fds) = fds.next() {
@@ -137,7 +138,9 @@ impl Connection {
 
         loop {
             let mut beside = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MOST_FDS))];
+
             let mut beside = RecvAncillaryBuffer::new(&mut beside);
+
             let taken = recvmsg(
                 &self.socket,
                 &mut [IoSliceMut::new(&mut room)],
@@ -149,6 +152,7 @@ impl Connection {
                 Ok(taken) => taken.bytes,
                 Err(Errno::AGAIN) => return self.understood(),
                 Err(Errno::INTR) => continue,
+
                 Err(errno) => {
                     return Err(Error::Lost {
                         source: errno.into(),
@@ -217,6 +221,7 @@ mod tests {
     #[test]
     fn messages_arrive_whole_in_order_and_with_what_was_sent_beside_them() {
         let (ours, theirs) = UnixStream::pair().unwrap();
+
         let (mut ours, mut theirs) = (Connection::over(ours), Connection::over(theirs));
         let mut memory = File::from(memfd_create("test", MemfdFlags::CLOEXEC).unwrap());
 
@@ -236,10 +241,12 @@ mod tests {
 
         lent.rewind().unwrap();
         lent.read_to_string(&mut text).unwrap();
+
         assert_eq!(text, "lent");
         assert!(theirs.hear().unwrap().is_empty());
 
         drop(ours);
+
         assert!(matches!(theirs.hear(), Err(Error::HungUp)));
     }
 
@@ -259,9 +266,11 @@ mod tests {
             .collect();
 
         ours.write_all(&message[..20]).unwrap();
+
         assert!(theirs.hear().unwrap().is_empty());
 
         ours.write_all(&message[20..]).unwrap();
+
         assert_eq!(
             theirs.hear().unwrap()[0].said,
             Pod::Struct(vec![Pod::Int(9)])

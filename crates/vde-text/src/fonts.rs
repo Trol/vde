@@ -122,6 +122,7 @@ impl Default for Fonts {
             .and_then(|told| Some(told.split(['.', '@']).next()?.replace('_', "-")))
             .filter(|told| !matches!(told.as_str(), "" | "C" | "POSIX"))
             .unwrap_or_else(|| "en".to_owned());
+
         let faces = Faces::of(installed.faces, language.clone());
         let interface = PREFERRED
             .into_iter()
@@ -138,6 +139,7 @@ impl Default for Fonts {
         let fixed = installed
             .fixed
             .map_or_else(|| Arc::clone(&interface), Arc::from);
+
         let usual = Families { interface, fixed };
 
         Self {
@@ -295,6 +297,7 @@ impl Fonts {
                 })
                 .collect(),
         };
+
         let shape = Shape {
             area: Rect {
                 origin: Point {
@@ -330,10 +333,12 @@ impl Fonts {
             Family::Interface | Family::Named(_) => &self.chosen.interface,
             Family::Fixed => &self.chosen.fixed,
         };
+
         let Some(look) = self.faces.look(family, weight, &mut self.system) else {
             return Line::default();
         };
         let on_one_line = text.replace(char::is_control, " ");
+
         let line = self.laid_out([(&*on_one_line, look.dresses(plain.clone()))], voice.pixels);
         let missing = missing_in(&line, &on_one_line);
 
@@ -433,7 +438,9 @@ mod tests {
     #[test]
     fn a_longer_line_is_wider_and_an_empty_one_is_nothing() {
         let mut fonts = Fonts::default();
+
         let mut width = |text: &str, voice: &Voice| fonts.line(text, voice).width;
+
         let short = width("VDE", &plain());
 
         assert!(short > 0.0);
@@ -450,6 +457,7 @@ mod tests {
             let voice = Voice::of(Family::Interface, pixels);
             let metrics = fonts.metrics(&voice);
             let line = fonts.line("Hxg", &voice);
+
             let glyphs: Vec<_> = line.glyphs_from(0.0, metrics.baseline).collect();
 
             assert_eq!(glyphs.len(), 3);
@@ -473,6 +481,7 @@ mod tests {
     fn a_capital_is_as_tall_as_the_metrics_say() {
         let mut fonts = Fonts::default();
         let voice = Voice::of(Family::Interface, 26.0);
+
         let metrics = fonts.metrics(&voice);
         let line = fonts.line("H", &voice);
         let glyph = line.glyphs_from(0.0, 0.0).next().unwrap();
@@ -485,6 +494,7 @@ mod tests {
     #[test]
     fn what_breaks_a_line_does_not_make_another() {
         let mut fonts = Fonts::default();
+
         let mut width = |text: &str| fonts.line(text, &plain()).width;
 
         assert_eq!(width("one\ntwo\tthree"), width("one two three"));
@@ -494,6 +504,7 @@ mod tests {
     fn text_is_written_larger_and_in_another_font_once_that_is_asked_for() {
         let mut fonts = Fonts::default();
         let voice = plain();
+
         let (usual, height) = (
             fonts.line("VDE", &voice).width,
             fonts.metrics(&voice).height,
@@ -517,6 +528,7 @@ mod tests {
     #[test]
     fn a_space_has_no_shape() {
         let mut fonts = Fonts::default();
+
         let space = fonts.line(" ", &plain());
 
         assert!(
@@ -529,6 +541,7 @@ mod tests {
     #[test]
     fn a_letter_the_font_lacks_is_taken_from_another_that_is_as_heavy_if_it_can_be() {
         let mut fonts = Fonts::default();
+
         let mut families = |text: &str, voice: &Voice| {
             fonts
                 .line(text, voice)
@@ -571,6 +584,7 @@ mod tests {
     fn letters_of_a_fixed_font_are_all_as_wide_and_a_bold_line_is_heavier() {
         let mut fonts = Fonts::default();
         let fixed = Voice::of(Family::Fixed, 12.0);
+
         let narrow = fonts.line("iiii", &fixed).width;
 
         assert!((narrow - fonts.line("mmmm", &fixed).width).abs() < 0.1);

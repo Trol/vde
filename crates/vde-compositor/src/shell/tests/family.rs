@@ -49,7 +49,9 @@ delegate_noop!(Heard: XdgDialogV1);
 #[test]
 fn a_child_opens_over_its_parent_and_stays_above_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let parent = program.opened(&mut desk, 400, 300);
     let _other = program.opened(&mut desk, 40, 40);
     let child = program.pane();
@@ -68,17 +70,20 @@ fn a_child_opens_over_its_parent_and_stays_above_it() {
     desk.point_at(below.origin.x + 5, below.origin.y + 5);
     desk.press(super::LEFT);
     desk.release(super::LEFT);
+
     assert_eq!(desk.sizes(), [(40, 40), (400, 300), (100, 100)]);
 }
 
 #[test]
 fn a_window_that_must_be_answered_gets_the_keys_of_its_parent() {
     let mut desk = Desk::new();
+
     let mut panel = watching(&mut desk);
     let mut program = desk.enter();
     let mut asking = desk.enter();
     let parent = program.named(&mut desk, "Parent");
     let _keyboard = asking.seat();
+
     let _exported =
         program
             .global::<ZxdgExporterV2>()
@@ -101,6 +106,7 @@ fn a_window_that_must_be_answered_gets_the_keys_of_its_parent() {
     desk.talk(&mut asking);
     asking.show(&child, 50, 50);
     desk.talk(&mut asking);
+
     assert_eq!(desk.active(&mut panel), ["Parent"]);
 
     let area = desk.areas()[0];
@@ -110,11 +116,13 @@ fn a_window_that_must_be_answered_gets_the_keys_of_its_parent() {
     desk.press(super::LEFT);
     desk.release(super::LEFT);
     desk.talk(&mut asking);
+
     assert!(!asking.heard.typed.contains(&Typed::Leave));
 
     parent.toplevel.destroy();
     desk.talk(&mut program);
     desk.talk(&mut asking);
+
     assert!(asking.heard.is_orphaned);
     assert_eq!(desk.sizes(), [(50, 50)]);
 }
@@ -122,10 +130,13 @@ fn a_window_that_must_be_answered_gets_the_keys_of_its_parent() {
 #[test]
 fn a_handle_nobody_gave_belongs_to_nothing() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let importer: ZxdgImporterV2 = program.global();
     let _imported = importer.import_toplevel("made up".to_owned(), &program.handle, ());
 
     desk.talk(&mut program);
+
     assert!(program.heard.is_orphaned);
 }

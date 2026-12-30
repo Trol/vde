@@ -162,6 +162,7 @@ impl Card {
         let events = match self.node.receive_events() {
             Ok(events) => events,
             Err(source) if source.kind() == io::ErrorKind::WouldBlock => return Ok(Vec::new()),
+
             Err(source) => {
                 return Err(Error::Flips {
                     path: self.node.path.clone(),
@@ -213,6 +214,7 @@ impl Card {
             let plane = planes
                 .iter()
                 .position(|(_, lies_on)| crtc.is_some_and(|crtc| lies_on.contains(&crtc)));
+
             let (Some((at, mode)), Some(crtc), Some(plane)) = (mode, crtc, plane) else {
                 dark.push(screen.connector);
                 continue;

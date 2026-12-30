@@ -125,9 +125,11 @@ impl Raw {
 
         match self {
             Self::Own(raw) => raw.post_error(vde_shell_surface_v1::Error::Unconfigured, WHY),
+
             Self::Layered(raw) => {
                 raw.post_error(zwlr_layer_surface_v1::Error::InvalidSurfaceState, WHY);
             }
+
             Self::Locking(raw, _) => {
                 raw.post_error(
                     ext_session_lock_surface_v1::Error::CommitBeforeFirstAck,
@@ -142,9 +144,11 @@ impl Raw {
 
         match self {
             Self::Own(raw) => raw.post_error(vde_shell_surface_v1::Error::Serial, WHY),
+
             Self::Layered(raw) => {
                 raw.post_error(zwlr_layer_surface_v1::Error::InvalidSurfaceState, WHY);
             }
+
             Self::Locking(raw, _) => {
                 raw.post_error(ext_session_lock_surface_v1::Error::InvalidSerial, WHY);
             }
@@ -644,6 +648,7 @@ impl Shell {
         let Some(known) = self.surfaces.get_mut(&id) else {
             return true;
         };
+
         let is_free = matches!(known.role, None | Some(Role::ShellPart))
             && known.shell.is_none()
             && !self.parts.iter().any(|part| part.surface == id);

@@ -78,6 +78,7 @@ impl Board {
 
     pub fn pin(&self, notice: Notice, replaces: u32) -> (u32, u64) {
         let mut pinned = self.pinned.lock();
+
         let notice = pinned.numbered(notice, replaces);
         let (id, edition) = (notice.id, notice.edition);
         let was_missed = pinned.missed.len();
@@ -104,6 +105,7 @@ impl Board {
 
     pub fn miss(&self, notice: Notice, replaces: u32) -> u32 {
         let mut pinned = self.pinned.lock();
+
         let notice = pinned.numbered(notice, replaces);
         let id = notice.id;
 
@@ -115,11 +117,13 @@ impl Board {
 
     pub fn close(&self, ids: &[u32], why: Why) {
         let mut pinned = self.pinned.lock();
+
         let was_missed = pinned.missed.len();
         let is_meant = |notice: &mut Notice| ids.contains(&notice.id);
         let Pinned {
             notices, missed, ..
         } = &mut *pinned;
+
         let gone: Vec<u32> = notices
             .extract_if(.., is_meant)
             .chain(missed.extract_if(.., is_meant))
@@ -143,6 +147,7 @@ impl Board {
 
     pub fn expire(&self, id: u32, edition: u64) {
         let mut pinned = self.pinned.lock();
+
         let gone: Vec<Notice> = pinned
             .notices
             .extract_if(.., |notice| notice.id == id && notice.edition == edition)
@@ -282,6 +287,7 @@ mod tests {
         let (second, _) = board.pin(notice("Second"), 0);
 
         assert_eq!(board.pin(notice("First again"), first).0, first);
+
         board.expire(first, edition);
 
         let shown: Vec<(u32, String)> = board
@@ -359,6 +365,7 @@ mod tests {
             is_passing: true,
             ..notice("Passing")
         };
+
         let (passing, of_passing) = board.pin(passing, 0);
 
         board.expire(first, edition);
@@ -371,9 +378,11 @@ mod tests {
         assert!(said.try_iter().all(|said| said != closed(first)));
 
         board.pin(notice("Second again"), second);
+
         assert_eq!(board.how_many_were_missed(), 1);
 
         board.close(&[first, second], Why::Dismissed);
+
         assert!(board.missed().is_empty() && board.notices().is_empty());
         assert!(said.try_iter().any(|said| {
             said == Said::Closed {
@@ -388,9 +397,11 @@ mod tests {
         let (board, _said) = board();
 
         board.pin(notice("First"), 0);
+
         assert!(board.wait_for_a_notice().is_ok());
 
         board.is_lost();
+
         assert!(matches!(
             board.wait_for_a_notice(),
             Err(Error::CompositorGone)

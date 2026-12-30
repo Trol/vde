@@ -189,6 +189,7 @@ impl<A: App> Face<A> {
                 open.leaf = leaf;
                 self.is_risen_unseen = true;
             }
+
             None => self.leave_what_is_raised(),
         }
     }
@@ -235,6 +236,7 @@ impl<A: App> Face<A> {
                     .hint
                     .as_ref()
                     .is_some_and(|hint| hint.who == who && hint.text == text) => {}
+
             Some((who, text, beside)) if !text.is_empty() => {
                 if was_shown {
                     self.menus += 1;
@@ -250,6 +252,7 @@ impl<A: App> Face<A> {
                     is_shown: was_shown,
                 });
             }
+
             _ => self.hint = None,
         }
     }
@@ -314,6 +317,7 @@ impl<A: App> Face<A> {
         let around = (AROUND_A_LEAF, AROUND_A_LEAF);
         let width = self.measure.of(open.leaf.wide).round();
         let tallest = self.measure.of(open.leaf.tallest);
+
         let height = if stretches(&open.leaf.view) {
             tallest
         } else {
@@ -322,6 +326,7 @@ impl<A: App> Face<A> {
 
         match open.beside {
             Some(beside) => Rect::new(beside.x, beside.bottom(), width, height.ceil()),
+
             None => {
                 let centred = self.room.window.centered(width, height.ceil());
 

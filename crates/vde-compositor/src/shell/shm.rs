@@ -41,6 +41,7 @@ impl Buffer {
         let is_whole = offset >= 0 && size.width > 0 && size.height > 0;
         let row = i64::from(size.width) * BYTES_OF_A_PIXEL;
         let end = i64::from(offset) + i64::from(stride) * i64::from(size.height);
+
         let fits = i64::from(stride) >= row
             && i64::from(stride) % BYTES_OF_A_PIXEL == 0
             && end <= i64::from(pool.length.load(Ordering::Relaxed));

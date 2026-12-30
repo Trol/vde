@@ -15,6 +15,7 @@ fn windows_that_come_back_to_another_compositor_lie_where_they_lay() {
     desk.shell.keeps_the_windows_at(path.clone(), later(0));
 
     let mut program = desk.enter();
+
     let _first = program.named(&mut desk, "First");
     let second = program.named(&mut desk, "Second");
     let third = program.named(&mut desk, "Third");
@@ -47,6 +48,7 @@ fn windows_that_come_back_to_another_compositor_lie_where_they_lay() {
 
     let mut program = desk.enter();
     let names = ["Second", "Third", "First"];
+
     let _panes = names.map(|name| program.named(&mut desk, name));
     let stand: Vec<_> = desk
         .shell

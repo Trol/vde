@@ -51,6 +51,7 @@ impl Pending {
             Self::Look(_, path) => {
                 format!("Only the administrator may look into {}", name_of(path))
             }
+
             Self::Do(_) => "Only the administrator may do that".to_owned(),
         }
     }

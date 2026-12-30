@@ -118,6 +118,7 @@ impl Opened {
         let mut laid_out = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
             .drm_format_modifier(modifier)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
+
         let asked = vk::PhysicalDeviceImageFormatInfo2::default()
             .format(shared.format)
             .ty(vk::ImageType::TYPE_2D)
@@ -126,6 +127,7 @@ impl Opened {
             .push_next(&mut external)
             .push_next(&mut laid_out);
         let mut exported = vk::ExternalImageFormatProperties::default();
+
         let mut told = vk::ImageFormatProperties2::default().push_next(&mut exported);
 
         let answered = unsafe {
@@ -164,6 +166,7 @@ impl Opened {
             vk::DrmFormatModifierPropertiesEXT::default();
             counted.drm_format_modifier_count as usize
         ];
+
         let mut listed = vk::DrmFormatModifierPropertiesListEXT::default()
             .drm_format_modifier_properties(&mut found);
 
@@ -220,6 +223,7 @@ impl Device {
         let mut features = vk::PhysicalDeviceVulkan13Features::default()
             .dynamic_rendering(true)
             .synchronization2(true);
+
         let asked = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queues)
             .enabled_extension_names(&extensions)

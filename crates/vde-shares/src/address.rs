@@ -34,6 +34,7 @@ impl Address {
             None => (None, host),
         };
         let mut parts = path.split('/').filter(|part| !part.is_empty());
+
         let share = parts.next().map(plain);
         let below: PathBuf = parts.map(plain).filter(|part| part != "..").collect();
         let is_a_host = !host.is_empty()

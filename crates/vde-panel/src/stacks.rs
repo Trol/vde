@@ -36,6 +36,7 @@ pub fn stacks<W: Belongs + Clone>(
 
         match last {
             Some(at) if is_joined => stacks[at].windows.push(window.clone()),
+
             _ => {
                 let stack = Stack {
                     is_pinned: last.is_some_and(|at| stacks[at].is_pinned),
@@ -179,6 +180,7 @@ mod tests {
     fn what_is_shuffled_keeps_its_place_and_what_comes_later_stands_at_the_end() {
         let pinned = ["mail".to_owned(), "web".to_owned()];
         let mut stacks = stacks(&OPEN, &pinned, true, str::to_owned);
+
         let order = shuffled(&stacks, "mail", 0, 2);
 
         assert_eq!(order, ["web", "notes", "mail"]);
@@ -195,6 +197,7 @@ mod tests {
     #[test]
     fn windows_that_are_not_stacked_go_with_the_one_that_is_shuffled() {
         let mut stacks = stacks(&OPEN, &[], false, str::to_owned);
+
         let order = shuffled(&stacks, "notes", 1, 2);
 
         assert_eq!(order, ["web", "notes"]);

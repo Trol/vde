@@ -167,6 +167,7 @@ impl Cast {
         let (globals, mut queue) = reached()?;
         let handle = queue.handle();
         let mut heard = Heard::default();
+
         let source = match what {
             ToCast::Screen(name) => source_of_a_screen(&globals, &mut queue, &mut heard, name)?,
             ToCast::Window(named) => source_of_a_window(&globals, &mut queue, &mut heard, named)?,
@@ -180,6 +181,7 @@ impl Cast {
         } else {
             Options::empty()
         };
+
         let session = captures.create_session(&source, options, &handle, ());
         let mut cast = Self {
             captures,
@@ -209,6 +211,7 @@ impl Cast {
         self.session =
             self.captures
                 .create_session(&self.source, self.options, &self.queue.handle(), ());
+
         let _ = self.queue.flush();
     }
 
@@ -247,9 +250,11 @@ impl Cast {
 
             match guard.read() {
                 Ok(_) => {}
+
                 Err(WaylandError::Io(source)) if source.kind() == io::ErrorKind::WouldBlock => {
                     break;
                 }
+
                 Err(source) => return Err(Error::ConnectionLost { source }),
             }
         }
@@ -303,6 +308,7 @@ impl Cast {
         let pool = self
             .shm
             .create_pool(memory, stride.saturating_mul(size.height), &handle, ());
+
         let raw = pool.create_buffer(
             0,
             size.width,
@@ -489,12 +495,15 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for Heard {
         match event {
             ext_foreign_toplevel_handle_v1::Event::Title { title } => window.title = title,
             ext_foreign_toplevel_handle_v1::Event::AppId { app_id } => window.app_id = app_id,
+
             ext_foreign_toplevel_handle_v1::Event::Identifier { identifier } => {
                 window.identifier = identifier;
             }
+
             ext_foreign_toplevel_handle_v1::Event::Closed => {
                 heard.windows.remove(at);
             }
+
             _ => {}
         }
     }

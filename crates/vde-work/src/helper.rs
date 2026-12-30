@@ -57,6 +57,7 @@ pub struct Helper {
 impl Helper {
     pub fn started(told: impl Fn(Answer) -> bool + Send + 'static) -> Result<Self> {
         let (mut child, into, from) = started_with(&["files"])?;
+
         let helper = Self::over(from, into, told);
 
         thread::spawn(move || child.wait());
@@ -182,6 +183,7 @@ fn run(errand: &Errand) -> std::result::Result<PathBuf, Trouble> {
     const REFUSED: i32 = 127;
 
     let (mut child, mut into, mut from) = started_with(&["shares"])?;
+
     let answer = say(&mut into, errand).and_then(|()| hear(&mut from));
     let ended = child.wait().ok().and_then(|ended| ended.code());
 
@@ -240,6 +242,7 @@ fn hear<T: DeserializeOwned>(from: &mut impl Read) -> Result<T> {
     }
 
     let mut bytes = Vec::new();
+
     let read = from.take(length).read_to_end(&mut bytes).map_err(lost)?;
 
     if read as u64 != length {
@@ -272,6 +275,7 @@ mod tests {
             .join(OsString::from_vec(vec![b'a', 0xff, b'b']));
         let (requests, asks) = io::pipe().unwrap();
         let (answers, says) = io::pipe().unwrap();
+
         let serving = thread::spawn(move || serve(requests, says));
         let (says, heard) = channel();
         let helper = Helper::over(answers, asks, move |answer| says.send(answer).is_ok());
@@ -312,8 +316,11 @@ mod tests {
         assert_eq!(folder.entries.len(), 2);
 
         helper.read(3, PathBuf::from("/nonexistent"));
+
         assert!(matches!(next(), Answer::Read(3, Err(_))));
+
         drop(helper);
+
         assert!(serving.join().unwrap().is_ok());
         assert_eq!(next(), Answer::IsGone);
     }

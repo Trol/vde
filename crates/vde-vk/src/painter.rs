@@ -60,6 +60,7 @@ impl<'a> Stroke<'a> {
         match self {
             Self::Quad(quad) => Some(Laid::quad(quad)),
             Self::Within(_) => None,
+
             Self::Picture {
                 area,
                 seen,
@@ -71,6 +72,7 @@ impl<'a> Stroke<'a> {
 
                 Some(Laid::picture(*area, *seen, *opacity, place))
             }
+
             Self::Letter {
                 area,
                 seen,
@@ -92,9 +94,11 @@ impl<'a> Stroke<'a> {
     fn is_laid_with(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Quad(_), Self::Quad(_)) => true,
+
             (Self::Letter { sheet, .. }, Self::Letter { sheet: other, .. }) => {
                 Rc::ptr_eq(sheet, other)
             }
+
             _ => false,
         }
     }
@@ -216,6 +220,7 @@ impl Painter {
         let opened = &pipelines.opened;
         let extent = extent_of(onto.size)?;
         let upright = extent_of(onto.turn.size(onto.size))?;
+
         let half = || Image::to_show(opened, extent, modifiers, onto.depth);
 
         let mut painter = Self {
@@ -314,6 +319,7 @@ impl Painter {
                 .count(),
             known: Vec::new(),
         };
+
         let mut quads: Vec<Laid> = strokes
             .iter()
             .filter_map(|stroke| stroke.laid(&mut colours))
@@ -416,6 +422,7 @@ impl Painter {
             image_view: self.light.view,
             image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
         }];
+
         let writes = [
             vk::WriteDescriptorSet::default()
                 .dst_set(self.set)
@@ -725,6 +732,7 @@ impl Painter {
                 let along = |start: i32, length: i32, whole: u32| {
                     let whole = i32::try_from(whole).unwrap_or(i32::MAX);
                     let first = start.clamp(0, whole);
+
                     let last = start.saturating_add(length).clamp(first, whole);
 
                     (first, last.abs_diff(first))
@@ -767,6 +775,7 @@ impl Painter {
 
         let mut exported = vk::ExportSemaphoreCreateInfo::default()
             .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+
         let asked = vk::SemaphoreCreateInfo::default().push_next(&mut exported);
         let done = unsafe { raw.create_semaphore(&asked, None) }?;
 
@@ -1066,6 +1075,7 @@ mod tests {
     fn a_picture_covers_what_is_below_it_as_far_as_its_alpha_goes() {
         let device = device();
         let pipelines = Pipelines::new(&device).unwrap();
+
         let mut painter = painter_with(&device, &pipelines);
         let solid = texture(&pipelines, false, [255, 255, 255, 0]);
         let clear = texture(&pipelines, true, [0, 0, 0, 0]);
@@ -1118,6 +1128,7 @@ mod tests {
 
         let device = device();
         let pipelines = Pipelines::new(&device).unwrap();
+
         let mut painter = painter_with(&device, &pipelines);
         let texture = Rc::new(Texture::new(&pipelines, SIDE, false).unwrap());
         let [red, green, blue, white] = [[0, 0, 255], [0, 255, 0], [255, 0, 0], [255; 3]]

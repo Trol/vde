@@ -297,6 +297,7 @@ async fn done_after<T: Send + 'static>(
 ) -> T {
     let asked = Asked::default();
     let handle: ObjectPath<'_> = handle.into();
+
     let _ = server
         .at(
             &handle,

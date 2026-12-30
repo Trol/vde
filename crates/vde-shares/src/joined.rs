@@ -60,6 +60,7 @@ fn in_the_table(text: &str) -> Vec<Joined> {
         .filter_map(|line| {
             let (place, kind) = line.split_once(" - ")?;
             let mut kind = kind.split(' ');
+
             let is_a_share = matches!(kind.next()?, "cifs" | "smb3" | "nfs" | "nfs4");
             let source = plain(kind.next()?).to_string_lossy().into_owned();
             let at = PathBuf::from(plain(place.split(' ').nth(4)?));

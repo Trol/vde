@@ -320,6 +320,7 @@ impl Files {
         };
         let login = visit.login_to_try();
         let (domain, name) = login.domain_and_name();
+
         let to_join = ToJoin {
             host,
             share,
@@ -429,6 +430,7 @@ mod tests {
         };
 
         files.update(shut(true), &mut desk);
+
         assert_eq!(at_the_door(&files).stage, Stage::Login);
         assert_eq!(at_the_door(&files).trouble, None);
 
@@ -437,9 +439,11 @@ mod tests {
             &mut desk,
         );
         files.update(shut(true), &mut desk);
+
         assert!(at_the_door(&files).trouble.is_some());
 
         files.update(shut(false), &mut desk);
+
         assert_eq!(at_the_door(&files).stage, Stage::Address);
         assert_eq!(
             at_the_door(&files).trouble.as_deref(),
@@ -453,9 +457,11 @@ mod tests {
         let listed = |number| Message::Net(Net::Listed(number, Ok::<Vec<Share>, _>(Vec::new())));
 
         files.update(listed(7), &mut desk);
+
         assert_eq!(at_the_door(&files).stage, Stage::Asking);
 
         files.update(listed(0), &mut desk);
+
         assert_eq!(at_the_door(&files).stage, Stage::Shares(Vec::new()));
     }
 

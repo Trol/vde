@@ -53,6 +53,7 @@ impl Keys {
         let groups: Option<Vec<_>> =
             layout.map(|layout| Group::from_layouts_and_variants(layout, variant).collect());
         let options = (!options.is_empty()).then_some(options);
+
         let asked = made(&context, groups.as_deref(), options);
         let keymap = asked.unwrap_or_else(|| {
             context.keymap_from_names(Vec::new(), None, None, Some(&[ENGLISH]), None)
@@ -222,6 +223,7 @@ fn made(
     options: Option<&[&str]>,
 ) -> Option<Keymap> {
     let mut faults: Vec<Diagnostic> = Vec::new();
+
     let keymap = context.keymap_from_names(&mut faults, None, None, groups, options);
     let lookup = keymap.to_builder().build_lookup_table();
     let types_something = (0..=u16::from(u8::MAX)).any(|code| {
@@ -265,6 +267,7 @@ mod tests {
 
         keys.heard(CAPS, true);
         keys.heard(CAPS, false);
+
         assert!(keys.lights().capitals);
         assert!(keys.held().is_empty());
     }
@@ -327,6 +330,7 @@ mod tests {
 
         keys.heard(A, true);
         keys.heard(SHIFT, true);
+
         assert_eq!(keys.held(), [30, 42]);
 
         let changes = keys.let_go();

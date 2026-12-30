@@ -32,6 +32,7 @@ impl Person {
     fn numbered(person: u32, known: &str) -> Option<Self> {
         known.lines().find_map(|line| {
             let mut parts = line.split(':');
+
             let name = parts.next()?;
             let number = parts.nth(1)?;
             let called = parts.nth(1)?.split(',').next()?.trim();
@@ -146,6 +147,7 @@ mod tests {
         assert!(checker.is_right("it's me").unwrap());
         assert!(!checker.is_right("it's not").unwrap());
         assert!(!checker.is_right("").unwrap());
+
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -154,6 +156,7 @@ mod tests {
         let (checker, folder) = checker("killed", "kill -9 $$");
 
         assert!(!checker.is_right("it's me").unwrap());
+
         fs::remove_dir_all(folder).unwrap();
     }
 }

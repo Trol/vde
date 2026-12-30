@@ -15,6 +15,7 @@ impl Lender {
         let instance = Instance::open()?;
         let adapters = instance.adapters()?;
         let found = adapters.len();
+
         let adapter = preferred(adapters, card).ok_or(Error::NoAdapter { found })?;
 
         Ok(Self {

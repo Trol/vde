@@ -61,6 +61,7 @@ pub fn shares_of(host: &str, login: &Login) -> Result<Vec<Share>> {
 pub fn try_the_door(host: &str, share: &str, login: &Login) -> Result<()> {
     let opened = smol::block_on(async {
         let mut client = SmbClient::connect(meant(host, login)).await?;
+
         let tree = client.connect_share(share).await?;
 
         client.disconnect_share(&tree).await

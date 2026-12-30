@@ -22,7 +22,9 @@ impl Oklch {
 
     fn parts(self) -> [f32; 3] {
         let (sine, cosine) = self.hue.to_radians().sin_cos();
+
         let (a, b) = (self.chroma * cosine, self.chroma * sine);
+
         let long = (self.light + 0.396_337_78 * a + 0.215_803_76 * b).powi(3);
         let middle = (self.light - 0.105_561_346 * a - 0.063_854_17 * b).powi(3);
         let short = (self.light - 0.089_484_18 * a - 1.291_485_5 * b).powi(3);
@@ -72,9 +74,11 @@ impl From<Oklch> for Rgb {
 impl From<Rgb> for Oklch {
     fn from(colour: Rgb) -> Self {
         let [red, green, blue] = [colour.red, colour.green, colour.blue].map(linear);
+
         let long = (0.412_221_46 * red + 0.536_332_55 * green + 0.051_445_995 * blue).cbrt();
         let middle = (0.211_903_5 * red + 0.680_699_5 * green + 0.107_396_96 * blue).cbrt();
         let short = (0.088_302_46 * red + 0.281_718_85 * green + 0.629_978_7 * blue).cbrt();
+
         let a = 1.977_998_5 * long - 2.428_592_2 * middle + 0.450_593_7 * short;
         let b = 0.025_904_037 * long + 0.782_771_77 * middle - 0.808_675_77 * short;
 

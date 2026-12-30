@@ -41,7 +41,9 @@ delegate_noop!(Heard: WpAlphaModifierSurfaceV1);
 #[test]
 fn pictures_that_follow_a_beat_are_shown_one_a_beat() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
     let fifo = program
         .global::<WpFifoManagerV1>()
@@ -54,14 +56,17 @@ fn pictures_that_follow_a_beat_are_shown_one_a_beat() {
     }
 
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(11, 11)]);
 
     desk.shell.let_through_what_is_drawn();
+
     assert_eq!(desk.sizes(), [(11, 11)]);
 
     for side in [12, 13] {
         desk.shell.due_on("DP-1");
         desk.shell.let_through_what_is_drawn();
+
         assert_eq!(desk.sizes(), [(side, side)]);
     }
 
@@ -71,7 +76,9 @@ fn pictures_that_follow_a_beat_are_shown_one_a_beat() {
 #[test]
 fn a_beat_that_never_comes_is_not_waited_for_forever() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
     let fifo = program
         .global::<WpFifoManagerV1>()
@@ -82,19 +89,23 @@ fn a_beat_that_never_comes_is_not_waited_for_forever() {
     fifo.wait_barrier();
     program.show(&pane, 12, 12);
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(11, 11)]);
 
     let again = desk.shell.has_to_look_at().unwrap();
 
     desk.shell.time_is(again);
     desk.shell.let_through_what_is_drawn();
+
     assert_eq!(desk.sizes(), [(12, 12)]);
 }
 
 #[test]
 fn a_picture_with_a_time_is_shown_by_the_beat_nearest_to_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
     let timer =
         program
@@ -117,6 +128,7 @@ fn a_picture_with_a_time_is_shown_by_the_beat_nearest_to_it() {
     timer.set_timestamp(0, 1, 48_000_000);
     program.show(&pane, 20, 20);
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(10, 10)]);
     assert_eq!(desk.shell.has_to_look_at(), Some(ms(1028)));
 
@@ -131,7 +143,9 @@ fn a_picture_with_a_time_is_shown_by_the_beat_nearest_to_it() {
 fn a_time_is_said_once_and_is_one() {
     for (times, nanos) in [(2, 0), (1, 1_000_000_000)] {
         let mut desk = Desk::new();
+
         let mut program = desk.enter();
+
         let surface = program.surface();
         let timer =
             program
@@ -153,7 +167,9 @@ fn a_time_is_said_once_and_is_one() {
 #[test]
 fn what_a_surface_shows_and_how_clear_it_is_come_with_its_picture() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
     let content = program
         .global::<WpContentTypeManagerV1>()
@@ -166,22 +182,27 @@ fn what_a_surface_shows_and_how_clear_it_is_come_with_its_picture() {
     content.set_content_type(Type::Game);
     clearness.set_multiplier(u32::MAX / 2);
     desk.talk(&mut program);
+
     assert!((desk.shell.placed()[0].opacity - 1.0).abs() < f32::EPSILON);
 
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert!((desk.shell.placed()[0].opacity - 0.5).abs() < 0.001);
 
     clearness.destroy();
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert!((desk.shell.placed()[0].opacity - 1.0).abs() < f32::EPSILON);
 }
 
 #[test]
 fn a_surface_is_in_haste_from_the_picture_that_says_so_until_it_takes_that_back() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
     let surface = desk.shell.placed()[0].surface;
     let tearing = program
@@ -190,22 +211,27 @@ fn a_surface_is_in_haste_from_the_picture_that_says_so_until_it_takes_that_back(
 
     tearing.set_presentation_hint(PresentationHint::Async);
     desk.talk(&mut program);
+
     assert_eq!(desk.shell.haste_of(surface), Haste::AtTheBeat);
 
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.shell.haste_of(surface), Haste::AtOnce);
 
     tearing.destroy();
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.shell.haste_of(surface), Haste::AtTheBeat);
 }
 
 #[test]
 fn a_surface_is_paced_by_one_object_alone() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let surface = program.surface();
     let fifos: WpFifoManagerV1 = program.global();
 

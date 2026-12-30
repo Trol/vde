@@ -158,6 +158,7 @@ impl Taker {
     ) -> Result<Vec<u8>, Box<dyn Error>> {
         let Size { width, height } = self.heard.size;
         let handle = self.queue.handle();
+
         let length = width as usize * height as usize * BYTES_OF_A_PIXEL;
         let memory = File::from(memfd_create("capture", MemfdFlags::CLOEXEC)?);
 
@@ -185,6 +186,7 @@ impl Taker {
         let size = self.heard.size;
         let handle = self.queue.handle();
         let renderer = Renderer::open(None)?;
+
         let canvas = renderer.canvas(size, &self.heard.modifiers, &Display::SRGB)?;
         let memory = canvas.exported(Half::First)?;
         let maker: ZwpLinuxDmabufV1 = self.globals.bind(&handle, 3..=3, ())?;
@@ -232,9 +234,11 @@ fn main() -> Done {
     let connection = Connection::connect_to_env()?;
     let (globals, queue) = registry_queue_init::<Heard>(&connection)?;
     let handle = queue.handle();
+
     let output: WlOutput = globals.bind(&handle, 1..=1, ())?;
     let sources: ExtOutputImageCaptureSourceManagerV1 = globals.bind(&handle, 1..=1, ())?;
     let manager: ExtImageCopyCaptureManagerV1 = globals.bind(&handle, 1..=1, ())?;
+
     let source = sources.create_source(&output, &handle, ());
     let session = manager.create_session(&source, Options::PaintCursors, &handle, ());
     let mut taker = Taker {

@@ -189,12 +189,15 @@ mod tests {
     fn a_menu_without_room_below_opens_above_and_only_if_it_fits_there() {
         let mut rules = menu_below_a_button();
         let low = Point { x: 100, y: 700 };
+
         let as_asked = rules.area(low, SCREEN);
 
         rules.down.flips = true;
+
         assert_eq!(rules.area(low, SCREEN).origin.y, 5 - 300);
 
         rules.down.length = 750;
+
         assert_eq!(rules.area(low, SCREEN).origin.y, as_asked.origin.y);
     }
 
@@ -203,12 +206,14 @@ mod tests {
         let mut rules = menu_below_a_button();
 
         rules.across.slides = true;
+
         assert_eq!(
             rules.area(Point { x: 900, y: 0 }, SCREEN).origin.x + 900,
             800
         );
 
         rules.across.length = 1200;
+
         assert_eq!(rules.area(Point { x: 900, y: 0 }, SCREEN).origin.x + 900, 0);
     }
 

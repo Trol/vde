@@ -112,6 +112,7 @@ mod tests {
 
         screen.touches(true);
         put(&mut screen, 0, (50, 50));
+
         assert_eq!(
             screen.finish(),
             [
@@ -128,6 +129,7 @@ mod tests {
         put(&mut screen, 1, (0, 300));
         screen.touches(true);
         put(&mut screen, 0, (25, 50));
+
         assert_eq!(
             screen.finish(),
             [
@@ -146,6 +148,7 @@ mod tests {
         );
 
         screen.touches(false);
+
         assert_eq!(
             screen.finish(),
             [Touch::Lifts { finger: 0 }, Touch::AllTold]

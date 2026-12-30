@@ -39,6 +39,7 @@ impl Dispatch<ZwpPointerGestureSwipeV1, ()> for Heard {
             zwp_pointer_gesture_swipe_v1::Event::Begin { fingers, .. } => {
                 Gestured::Begins { fingers }
             }
+
             zwp_pointer_gesture_swipe_v1::Event::Update { dx, dy, .. } => Gestured::Swiped {
                 right: dx,
                 down: dy,
@@ -64,6 +65,7 @@ impl Dispatch<ZwpPointerGesturePinchV1, ()> for Heard {
             zwp_pointer_gesture_pinch_v1::Event::Begin { fingers, .. } => {
                 Gestured::Begins { fingers }
             }
+
             zwp_pointer_gesture_pinch_v1::Event::Update {
                 scale, rotation, ..
             } => Gestured::Pinched {
@@ -98,16 +100,20 @@ fn swipe(desk: &mut Desk, fingers: u32, by: &[(f64, f64)]) {
 #[test]
 fn what_fingers_do_on_a_touchpad_is_told_to_the_program_below_the_pointer() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let (_, pointer) = program.seat();
     let _pane = program.opened(&mut desk, 200, 100);
     let gestures: ZwpPointerGesturesV1 = program.global();
+
     let _swipe = gestures.get_swipe_gesture(&pointer, &program.handle, ());
     let _pinch = gestures.get_pinch_gesture(&pointer, &program.handle, ());
 
     desk.talk(&mut program);
     swipe(&mut desk, 3, &[(5.0, 1.0)]);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.gestured, []);
 
     desk.point_at(450, 380);
@@ -146,22 +152,28 @@ fn what_fingers_do_on_a_touchpad_is_told_to_the_program_below_the_pointer() {
 #[test]
 fn four_fingers_go_through_the_windows() {
     let mut desk = Desk::new();
+
     let mut panel = watching(&mut desk);
     let mut program: Program = desk.enter();
+
     let _panes = ["First", "Second", "Third"].map(|name| program.named(&mut desk, name));
 
     swipe(&mut desk, 4, &[(150.0, 0.0), (100.0, 0.0), (220.0, 10.0)]);
+
     assert_eq!(desk.active(&mut panel), ["First"]);
     assert!(desk.shell.switching.is_none());
 
     swipe(&mut desk, 4, &[(100.0, 0.0)]);
+
     assert_eq!(desk.active(&mut panel), ["First"]);
 }
 
 #[test]
 fn fingers_that_scroll_say_so_and_when_they_stop() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _pointer = program.seat();
     let _pane = program.opened(&mut desk, 200, 100);
     let finger = Glided::From(WEnum::Value(AxisSource::Finger));

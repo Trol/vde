@@ -42,7 +42,9 @@ impl FromStr for SeenWindow {
 
     fn from_str(text: &str) -> std::result::Result<Self, ()> {
         let mut parts = text.splitn(6, ' ');
+
         let mut length = || parts.next()?.parse::<i32>().ok();
+
         let area = [length(), length(), length(), length()];
         let [Some(x), Some(y), Some(width), Some(height)] = area else {
             return Err(());
@@ -61,6 +63,7 @@ pub fn windows_seen() -> Result<Vec<SeenWindow>> {
         mut queue, shell, ..
     } = Reached::new()?;
     let mut told = Told::default();
+
     let seen = shell.get_windows_seen(&queue.handle(), ());
 
     while !told.is_all {

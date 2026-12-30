@@ -45,6 +45,7 @@ fn are_hung(panel: &Program) -> Vec<bool> {
 #[test]
 fn a_program_that_leaves_what_is_typed_unanswered_is_hung_until_it_answers() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     program.seat();
@@ -56,15 +57,18 @@ fn a_program_that_leaves_what_is_typed_unanswered_is_hung_until_it_answers() {
     types_a_letter(&mut desk, 100);
     types_a_letter(&mut desk, 103);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.pings.len(), 1);
     assert_eq!(desk.shell.has_to_look_at(), Some(Duration::from_secs(106)));
 
     desk.shell.time_is(Duration::from_secs(105));
     desk.talk(&mut panel);
+
     assert_eq!(are_hung(&panel), [false]);
 
     desk.shell.time_is(Duration::from_secs(106));
     desk.talk(&mut panel);
+
     assert_eq!(are_hung(&panel), [true]);
     assert_eq!(panel.told(), [("Only", State::Active)]);
     assert_eq!(desk.shell.has_to_look_at(), None);
@@ -74,5 +78,6 @@ fn a_program_that_leaves_what_is_typed_unanswered_is_hung_until_it_answers() {
     base.pong(serial);
     desk.talk(&mut program);
     desk.talk(&mut panel);
+
     assert_eq!(are_hung(&panel), [false]);
 }

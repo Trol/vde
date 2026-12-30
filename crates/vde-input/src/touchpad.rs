@@ -251,6 +251,7 @@ impl Touchpad {
             .filter(|finger| finger.is_down && !finger.is_a_palm)
             .copied()
             .collect();
+
         let count = down.len();
 
         if count == 0 {
@@ -337,6 +338,7 @@ impl Touchpad {
         }
 
         let (first, last) = (went(&down[0]), went(&down[down.len() - 1]));
+
         let agree = first.0 * last.0 + first.1 * last.1;
         let fingers = down.len() as u32;
         let (apart, _) = spread(down, |finger| finger.at);
@@ -364,6 +366,7 @@ impl Touchpad {
         };
         let together = steps().fold((0.0, 0.0), |sum, step| (sum.0 + step.0, sum.1 + step.1));
         let share = down.len() as f64;
+
         let mean = (together.0 / share, together.1 / share);
 
         match self.does {
@@ -471,9 +474,11 @@ impl Touchpad {
             Does::Nothing => return,
             Does::Undecided | Does::Moves => {}
             Does::Scrolls => inputs.push(Input::GlideEnds),
+
             Does::Swipes { .. } => {
                 inputs.push(Input::Gesture(Gesture::SwipeEnds { is_cancelled }));
             }
+
             Does::Pinches { .. } => {
                 inputs.push(Input::Gesture(Gesture::PinchEnds { is_cancelled }));
             }
@@ -514,6 +519,7 @@ impl Touchpad {
             self.sheet.size.0 / self.sheet.per_mm.0,
             self.sheet.size.1 / self.sheet.per_mm.1,
         );
+
         let lowest = down()
             .max_by(|first, second| first.at.1.total_cmp(&second.at.1))
             .map(|finger| (finger.at.0 / width, finger.at.1 / height));
@@ -535,6 +541,7 @@ fn length((x, y): (f64, f64)) -> f64 {
 
 fn spread(fingers: &[Finger], place: impl Fn(&Finger) -> (f64, f64)) -> (f64, f64) {
     let (first, last) = (place(&fingers[0]), place(&fingers[fingers.len() - 1]));
+
     let between = (last.0 - first.0, last.1 - first.1);
 
     (length(between), between.1.atan2(between.0).to_degrees())
@@ -680,6 +687,7 @@ mod tests {
         stand
             .slide(&[(400, 300)], (0, 0), 50)
             .put(&[(0, Some((402, 301)))]);
+
         assert_eq!(stand.heard, []);
     }
 
@@ -690,6 +698,7 @@ mod tests {
             let fingers: Vec<(i32, i32)> = (0..count).map(|at| (300 + at * 100, 300)).collect();
 
             stand.slide(&fingers, (0, 0), 3).lift(3).waits(200);
+
             assert_eq!(stand.buttons(), [(code, true), (code, false)]);
             assert_eq!(stand.pad.due(), None);
         }
@@ -700,6 +709,7 @@ mod tests {
         let mut stand = Stand::new();
 
         stand.slide(&[(400, 300)], (0, 0), 30).lift(1);
+
         assert_eq!(stand.heard, []);
     }
 
@@ -708,13 +718,16 @@ mod tests {
         let mut stand = Stand::new();
 
         stand.slide(&[(400, 300)], (0, 0), 3).lift(1);
+
         assert_eq!(stand.buttons(), [(LEFT, true)]);
 
         stand.slide(&[(400, 300)], (20, 0), 10);
+
         assert_eq!(stand.buttons(), [(LEFT, true)]);
         assert!(stand.moved().0 > 50.0);
 
         stand.lift(1);
+
         assert_eq!(stand.buttons(), [(LEFT, true), (LEFT, false)]);
     }
 
@@ -727,6 +740,7 @@ mod tests {
         }
 
         stand.waits(500);
+
         assert_eq!(
             stand.buttons(),
             [(LEFT, true), (LEFT, false), (LEFT, true), (LEFT, false)]
@@ -747,6 +761,7 @@ mod tests {
         stand.heard.clear();
         stand.pad.manner.moves.scrolls_naturally = false;
         stand.slide(&[(300, 200), (500, 200)], (0, 15), 10).lift(2);
+
         assert!(stand.glided().1 > 100.0);
     }
 
@@ -860,12 +875,15 @@ mod tests {
 
         stand.pad.a_key_was_pressed(Duration::from_millis(990));
         stand.slide(&[(400, 300)], (0, 0), 3).lift(1).waits(500);
+
         assert_eq!(stand.heard, []);
 
         stand.slide(&[(10, 300)], (0, 10), 10).lift(1);
+
         assert_eq!(stand.heard, []);
 
         stand.slide(&[(10, 300)], (30, 0), 20).lift(1);
+
         assert!(stand.moved().0 > 50.0);
     }
 }

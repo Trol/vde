@@ -119,6 +119,7 @@ impl Reply {
 
     pub fn answers_as(&self, person: Person) {
         let _ = self.says.send(Said::As(person));
+
         self.end.hang_up();
     }
 
@@ -159,6 +160,7 @@ impl End {
 
             match ending.is_granted {
                 Some(is_granted) => Poll::Ready(is_granted),
+
                 None => {
                     ending.waker = Some(context.waker().clone());
                     Poll::Pending
@@ -187,6 +189,7 @@ impl<T: Fn(Consent) -> bool + Send + Sync + 'static> Agent<T> {
         let end = End::default();
         let (tells, heard) = channel();
         let (says, said) = channel();
+
         let consent = Consent {
             about: message,
             action: action_id,
@@ -272,6 +275,7 @@ impl Helper {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
+
         let (Some(lines), Some(into)) = (child.stdout.take(), child.stdin.take()) else {
             return Err(io::ErrorKind::BrokenPipe.into());
         };
@@ -287,6 +291,7 @@ impl Helper {
         const LONGEST: u64 = 1 << 16;
 
         let mut line = String::new();
+
         let read = (&mut self.lines).take(LONGEST).read_line(&mut line);
 
         read.is_ok_and(|length| length > 0)
@@ -309,6 +314,7 @@ fn talk(first: Person, cookie: &str, tells: &Sender<Heard>, said: &Receiver<Said
 
                 end.comes(true);
             }
+
             Next::Again => {}
             Next::As(other) => person = other,
             Next::Nothing => end.comes(false),
@@ -381,6 +387,7 @@ fn talk_with(mut helper: Helper, tells: &Sender<Heard>, said: &Receiver<Said>, e
         Ok(Said::As(person)) => Next::As(person),
         _ if end.is_there() => Next::Nothing,
         _ if !has_asked => Next::Stuck(last_said),
+
         _ => {
             let _ = tells.send(Heard::Wrong);
 
@@ -501,6 +508,7 @@ fn people_in(identities: &[(String, HashMap<String, OwnedVariant>)]) -> Vec<Pers
 fn name_of(number: u32, known: &str) -> Option<String> {
     let named = known.lines().find_map(|line| {
         let mut parts = line.split(':');
+
         let name = parts.next()?;
 
         (parts.nth(1)?.parse() == Ok(number)).then(|| name.to_owned())

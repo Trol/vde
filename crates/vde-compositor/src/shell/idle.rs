@@ -194,6 +194,7 @@ impl Dispatch<ExtIdleNotifierV1, ()> for Shell {
 
             _ => return,
         };
+
         let notice = Notice {
             raw: data.init(id, ()),
             after: Duration::from_millis(timeout.into()),

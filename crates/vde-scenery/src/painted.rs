@@ -48,6 +48,7 @@ pub fn painted_as(painted: Painted, screen: Size) -> Pixels {
         (sine, -cosine)
     };
     let (width, height) = (size.width as f32, size.height as f32);
+
     let length = (width * across).abs() + (height * down).abs();
     let mut bytes = Vec::with_capacity((size.width * size.height) as usize * Pixels::BYTES_OF_ONE);
 
@@ -66,11 +67,13 @@ pub fn painted_as(painted: Painted, screen: Size) -> Pixels {
 
 fn between(steps: &Steps, along: f32) -> [u8; 3] {
     let [first, middle, last] = *steps;
+
     let ((from, near), (to, far)) = if along < middle.0 {
         (first, middle)
     } else {
         (middle, last)
     };
+
     let share = ((along - from) / (to - from)).clamp(0.0, 1.0);
     let part = |near: u8, far: u8| {
         (f32::from(near) + (f32::from(far) - f32::from(near)) * share).round() as u8

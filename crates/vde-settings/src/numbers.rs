@@ -75,6 +75,7 @@ impl App for Number {
         const TALL: f32 = 150.0;
 
         let (number, name) = (self.number.clone(), self.name.clone());
+
         let card = Element::Drawn(Drawn {
             wide: Some(WIDE),
             tall: TALL,

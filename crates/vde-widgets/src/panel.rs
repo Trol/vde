@@ -530,6 +530,7 @@ impl Panel {
             self.section
         };
         let step = if is_back { last } else { 1 };
+
         let next = (place + step) % (last + 1);
 
         if next < last {

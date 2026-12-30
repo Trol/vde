@@ -134,6 +134,7 @@ fn devices<M: Clone + From<Asked> + 'static>(devices: &[Device], kind: &Kind) ->
         return Vec::new();
     };
     let of = (kind.of)(chosen.index);
+
     let slider = slider(
         of,
         chosen.share,

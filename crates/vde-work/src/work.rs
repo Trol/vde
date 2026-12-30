@@ -356,6 +356,7 @@ impl Worker<'_> {
                     everything: false,
                 };
                 let mut failed = Vec::new();
+
                 let done = brought(path, &to, (overwrites, keeps), self.going, &mut failed);
 
                 self.outcome
@@ -520,6 +521,7 @@ impl Worker<'_> {
             .and_then(|held| held.about())
             .map_err(|source| Error::read(path, source))?;
         let before = about.permissions().mode() & EVERY_MODE;
+
         let mode = allowed.iter().fold(before, |mode, allowed| {
             allowed.applied(mode, about.is_dir())
         });
@@ -531,6 +533,7 @@ impl Worker<'_> {
             Allowed::Owner(owner) => Some(*owner),
             _ => None,
         });
+
         let owners = (owner.unwrap_or(about.uid()), group.unwrap_or(about.gid()));
 
         self.allow_as(path, mode, owners)
@@ -699,7 +702,9 @@ mod tests {
         assert_eq!(desk.said("into/a.txt").as_deref(), Some("old"));
         assert_eq!(desk.said("into/a (2).txt").as_deref(), Some("a"));
         assert_eq!(desk.said("into/b (2)/d.txt").as_deref(), Some("d"));
+
         desk.undoes(outcome);
+
         assert_eq!(desk.said("into/a (2).txt"), None);
         assert_eq!(desk.said("from/a.txt").as_deref(), Some("a"));
     }
@@ -717,6 +722,7 @@ mod tests {
         assert!(!desk.scratch.at("from/a.txt").exists());
 
         desk.undoes(outcome);
+
         assert_eq!(desk.said("into/a.txt").as_deref(), Some("old"));
         assert_eq!(desk.said("into/b/c.txt").as_deref(), Some("old"));
         assert_eq!(desk.said("from/b/d.txt").as_deref(), Some("d"));
@@ -780,6 +786,7 @@ mod tests {
         };
 
         symlink(desk.scratch.at("from"), desk.scratch.at("same")).unwrap();
+
         assert_eq!(
             bring("from", desk.scratch.at("from/b"), Way::Copy)
                 .failed
@@ -793,7 +800,9 @@ mod tests {
         );
         assert_eq!(desk.said("from/a.txt").as_deref(), Some("a"));
         assert_eq!(desk.said("from/a (2).txt").as_deref(), Some("a"));
+
         bring("from/a.txt", desk.scratch.at("from"), Way::Move);
+
         assert_eq!(desk.said("from/a.txt").as_deref(), Some("a"));
     }
 
@@ -833,6 +842,7 @@ mod tests {
             clash: Clash::Replace,
         }
         .done_by(&desk.bin, &going);
+
         assert!(!desk.scratch.at("Empty").exists());
         assert_eq!(fs::read_dir(desk.scratch.at("into")).unwrap().count(), 2);
     }
@@ -875,7 +885,9 @@ mod tests {
         });
 
         assert_eq!((mode_of("from/b"), mode_of("from/b/c.txt")), (0o700, 0o600));
+
         desk.undoes(outcome);
+
         assert_eq!((mode_of("from/b"), mode_of("from/b/c.txt")), before);
     }
 

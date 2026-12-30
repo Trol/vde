@@ -230,6 +230,7 @@ impl Shell {
             Some(stood) if stood.placement != placement && placement == Placement::Floating => {
                 self.put(window, stood.placement);
             }
+
             _ => self.tell_windows(),
         }
     }
@@ -386,6 +387,7 @@ impl Shell {
         let placement = toplevel.wanted;
         let placed = placement.area(home, free).map(|area| area.size);
         let before = toplevel.told.last();
+
         let told = Told {
             serial,
             placement,
@@ -756,6 +758,7 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
 
             xdg_toplevel::Request::SetMinimized => shell.minimize(*window),
             xdg_toplevel::Request::SetMaximized => shell.put(*window, Placement::Maximized),
+
             xdg_toplevel::Request::SetFullscreen { output } => {
                 if let Some(screen) = output.and_then(|output| output.data::<String>().cloned()) {
                     shell.bring_to_a_screen(*window, screen);

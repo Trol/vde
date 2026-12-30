@@ -271,6 +271,7 @@ impl Dispatch<XdgWmDialogV1, ()> for Shell {
         let Some(&window) = toplevel.data::<WindowId>() else {
             return;
         };
+
         let dialog = data.init(id, window);
         let is_one_already = shell
             .families

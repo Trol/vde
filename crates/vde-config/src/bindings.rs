@@ -116,6 +116,7 @@ impl Bindings {
     pub fn change(&mut self, does: Does, chords: Vec<Chord>) {
         for other in Does::ALL.into_iter().filter(|other| *other != does) {
             let mut kept = self.of(other);
+
             let before = kept.len();
 
             kept.retain(|chord| !chords.contains(chord));
@@ -155,6 +156,7 @@ mod tests {
             };
 
             assert!(!seen.contains(&chord), "{does:?}");
+
             seen.push(chord);
         }
     }
@@ -165,11 +167,13 @@ mod tests {
         let lock = Does::Lock.usual();
 
         bindings.change(Does::Close, lock.clone());
+
         assert_eq!(bindings.of(Does::Close), lock);
         assert!(bindings.of(Does::Lock).is_empty());
 
         bindings.change(Does::Lock, lock);
         bindings.change(Does::Close, Does::Close.usual());
+
         assert_eq!(bindings, Bindings::default());
     }
 }

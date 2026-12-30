@@ -211,6 +211,7 @@ impl<T> Question<T> {
             0.0
         };
         let height = 2.0 * line + below + tall + 2.5 * padding;
+
         let (left, top) = match room.from {
             Some(from) => (from.x + from.width / 2.0 - measure.of(60.0), from.bottom()),
             None => (

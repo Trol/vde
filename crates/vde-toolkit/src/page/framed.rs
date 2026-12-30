@@ -47,6 +47,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         );
 
         let (beside, above) = (self.on.of(BESIDE_THE_SPOTS), self.on.of(ABOVE_THE_SPOTS));
+
         let within = Rect::new(
             aside.x + beside,
             aside.y + above,
@@ -94,6 +95,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let (across, down) = (self.on.of(across), self.on.of(down));
         let width = (within.width - 2.0 * across).max(1.0);
         let inner = tall(element, width, self.on.measure);
+
         let height = (inner + 2.0 * down).round();
         let top = if is_above {
             within.y
@@ -101,6 +103,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             within.bottom() - height
         };
         let (thin, line) = (self.on.thin(), self.on.wear.line);
+
         let edge = if is_above { top + height - thin } else { top };
 
         self.on.fill(
@@ -176,6 +179,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(whole);
             let chosen = mixed(self.behind, wear.accent, 0.2);
             let over = mixed(self.behind, wear.raised, 0.8);
+
             let behind = match (spot.is_chosen, is_pointed) {
                 (true, _) => chosen,
                 (false, true) => over,
@@ -196,6 +200,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             let aside = self.on.of(ASIDE);
             let side = self.on.of(SIGN);
+
             let sign = Rect {
                 x: row.x + aside,
                 width: side,
@@ -215,6 +220,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             } else {
                 row.right() - aside
             };
+
             let text = Rect {
                 x: left,
                 width: (right - left).max(0.0),
@@ -235,6 +241,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     (row.right() - aside - left).max(0.0),
                     thick,
                 );
+
                 let taken = Rect {
                     width: (track.width * full.clamp(0.0, 1.0)).max(thick),
                     ..track
@@ -264,6 +271,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             };
             let is_pointed = self.is_pointed(at);
             let wear = *self.on.wear;
+
             let ink = if is_pointed { wear.text } else { wear.faint };
             let ground = self.behind;
 
@@ -287,6 +295,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let corner = self.on.of(4.0);
             let is_pointed = self.is_pointed(rect);
             let raised = mixed(wear.ground, wear.raised, 0.6);
+
             let edge = match (shown.is_chosen, is_pointed) {
                 (true, _) => wear.accent,
                 (false, true) => wear.faint,
@@ -432,6 +441,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let side = self.on.of(CHEVRON);
         let is_pointed = self.is_pointed(rect);
         let lit = mixed(wear.lifted, wear.text, 0.07);
+
         let behind = if is_pointed { lit } else { wear.lifted };
 
         self.on.fill(rect, wear.lifted, radius);

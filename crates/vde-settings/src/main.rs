@@ -264,6 +264,7 @@ impl SettingsApp {
 
                         (!rows.is_empty()).then_some((group.name, rows))
                     }
+
                     Body::Free(_) => None,
                 })
                 .collect();
@@ -440,6 +441,7 @@ impl App for SettingsApp {
             .into_iter()
             .filter(|(name, _)| name.to_lowercase().contains(&sought))
             .partition(|(name, _)| name.to_lowercase().starts_with(&sought));
+
         let found = first
             .into_iter()
             .chain(then)
@@ -585,6 +587,7 @@ fn done() -> Result<()> {
     const PAGE: &str = "--page";
 
     let mut said = env::args().skip(1);
+
     let first = said.next();
 
     match first.as_deref() {

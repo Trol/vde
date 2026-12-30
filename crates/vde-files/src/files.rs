@@ -355,6 +355,7 @@ impl Files {
                     {
                         self.open_in_a_tab(path.clone(), desk);
                     }
+
                     _ => self.open(paths, desk),
                 }
             }
@@ -486,11 +487,13 @@ impl Files {
                 self.by.is_falling = self.by.sorted == sorted && !self.by.is_falling;
                 self.by.sorted = sorted;
             }
+
             Arranging::Falling(is_falling) => self.by.is_falling = is_falling,
             Arranging::FoldersFirst(puts) => self.by.puts_folders_first = puts,
             Arranging::Hidden(shows) => self.by.shows_hidden = shows,
             Arranging::Previews(shows) => self.by.shows_previews = shows,
             Arranging::As(arranged) => self.by.arranged = arranged,
+
             Arranging::IconSize(size) => {
                 self.by.icon_size = size.clamp(config::Files::SMALLEST, config::Files::LARGEST);
             }
@@ -578,6 +581,7 @@ impl Files {
     fn commands_that_do(&self) -> Vec<Command<Message>> {
         let control = |key| Chord::new(Modifiers::CONTROL, key);
         let does = |icon, name: &str, deed| Command::new(icon, name, Message::Do(deed));
+
         let mut commands = vec![
             does(Icon::Plus, "New folder", Deed::Name(Naming::AFolder)).on(Chord::new(
                 Modifiers::CONTROL | Modifiers::SHIFT,
@@ -811,8 +815,10 @@ impl App for Files {
             Message::Net(net) => self.go_about_the_net(net, desk),
             Message::Admin(asking) => self.administer(asking, desk),
             Message::Choose(choice) => self.choose(choice, desk),
+
             Message::NewTab | Message::NextTab | Message::PreviousTab if self.chooser.is_some() => {
             }
+
             Message::Do(deed) => self.does(deed, desk),
             Message::Raise(leaf) => desk.raise(leaf),
             Message::NewTab => self.open_in_a_tab(self.shown().path().to_path_buf(), desk),
@@ -857,6 +863,7 @@ impl App for Files {
         let arrange =
             |icon, name: &str, arranging| Command::new(icon, name, Message::Arrange(arranging));
         let icon = self.by.icon();
+
         let mut commands = vec![
             Command::new(Icon::Left, "Go back", Message::Step(Step::Back)).on(alt(Key::Left)),
             Command::new(Icon::Right, "Go forward", Message::Step(Step::Forward))
@@ -1077,8 +1084,11 @@ mod tests {
         let read = Folder::read(late.path, &files.mimes).map_err(Trouble::from);
 
         files.update(Message::Read(tab, late.number, Arc::new(read)), &mut desk);
+
         assert_eq!(files.title(), "/");
+
         settle(&mut files, &mut desk);
+
         assert_eq!(files.title(), "/etc");
     }
 
@@ -1095,9 +1105,11 @@ mod tests {
         assert_eq!(files.tabs.focused().title(), "usr");
 
         files.tab_asked(TabAsked::Focus(first), &mut desk);
+
         assert_eq!(files.title(), "/");
 
         files.tab_asked(TabAsked::Close(first), &mut desk);
+
         assert_eq!(files.title(), "/usr");
         assert_eq!(files.seen.len(), 1);
     }
@@ -1107,11 +1119,13 @@ mod tests {
         let mut files = files();
 
         after(&mut files, Message::Seek("usr".to_owned()));
+
         assert_eq!(files.shown().listing.order.len(), 1);
         assert_eq!(after(&mut files, Message::Picked(Pick::Open(0))), "/usr");
 
         after(&mut files, Message::TypeAPath);
         after(&mut files, Message::Typed("../etc/passwd".to_owned()));
+
         assert_eq!(after(&mut files, Message::GoToWhatIsTyped), "/etc");
         assert_eq!(files.shown().listing.chosen.count(), 1);
     }
@@ -1122,8 +1136,11 @@ mod tests {
         let by = Arranging::By(vde_toolkit::config::Sorted::Size);
 
         after(&mut files, Message::Arrange(by));
+
         assert!(!files.by.is_falling);
+
         after(&mut files, Message::Arrange(by));
+
         assert!(files.by.is_falling);
     }
 }

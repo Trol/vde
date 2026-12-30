@@ -59,6 +59,7 @@ pub fn best_mode(modes: &[Mode], wished: Option<WishedMode>, refused: &[Mode]) -
             .filter(|(_, mode)| !refused.contains(mode))
     };
     let usual = modes.first()?;
+
     let (size, aim) = wished
         .filter(|wished| usable().any(|(_, mode)| wished.is_asked_of((mode.width, mode.height))))
         .map_or(((usual.width, usual.height), None), |wished| {

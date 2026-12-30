@@ -54,6 +54,7 @@ impl Wire {
         let (globals, mut queue) = Globals::offered::<Told>(&self.connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
+
         let sources: ExtOutputImageCaptureSourceManagerV1 = globals
             .bind(&handle, 1..=1, ())
             .map_err(|_| not_offered::<ExtOutputImageCaptureSourceManagerV1>())?;
@@ -79,6 +80,7 @@ impl Wire {
             let source = sources.create_source(&output, &handle, ());
             let session = captures.create_session(&source, Options::empty(), &handle, ());
             let mut told = Told::default();
+
             let pixels = picture_of(&session, &shm, &mut queue, &mut told)?;
 
             session.destroy();
@@ -118,6 +120,7 @@ fn picture_of(
     };
     let waiting = |source: io::Error| Error::Waiting { source };
     let mut pixels = Pixels::clear(size);
+
     let length = pixels.bytes.len();
     let memory = memfd_create("picture", MemfdFlags::CLOEXEC)
         .map(File::from)
@@ -213,6 +216,7 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for Told {
                     .zip(i32::try_from(height).ok())
                     .map(|(width, height)| Size { width, height });
             }
+
             ext_image_copy_capture_session_v1::Event::Done => told.knows_the_size = true,
             ext_image_copy_capture_session_v1::Event::Stopped => told.has_failed = true,
             _ => {}

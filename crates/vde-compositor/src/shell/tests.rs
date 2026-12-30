@@ -287,6 +287,7 @@ impl Desk {
         let connection = Connection::from_socket(theirs).unwrap();
         let queue = connection.new_event_queue();
         let handle = queue.handle();
+
         let registry = connection.display().get_registry(&handle, ());
         let mut program = Program {
             queue,
@@ -610,9 +611,11 @@ impl Dispatch<WlRegistry, ()> for Heard {
                 interface,
                 version,
             } => heard.globals.push((name, interface, version)),
+
             wl_registry::Event::GlobalRemove { name } => {
                 heard.globals.retain(|(known, ..)| *known != name);
             }
+
             _ => {}
         }
     }
@@ -750,6 +753,7 @@ impl Dispatch<WlKeyboard, ()> for Heard {
                 heard.keymap = Some((fd, size));
                 return;
             }
+
             wl_keyboard::Event::Enter { .. } => Typed::Enter,
             wl_keyboard::Event::Leave { .. } => Typed::Leave,
             wl_keyboard::Event::Key { key, state, .. } => Typed::Key {
@@ -777,12 +781,15 @@ impl Dispatch<WlPointer, ()> for Heard {
             wl_pointer::Event::AxisSource { axis_source } => {
                 heard.glided.push(gestures::Glided::From(axis_source));
             }
+
             wl_pointer::Event::Axis { axis, value, .. } => {
                 heard.glided.push(gestures::Glided::By(axis, value));
             }
+
             wl_pointer::Event::AxisStop { axis, .. } => {
                 heard.glided.push(gestures::Glided::Stops(axis));
             }
+
             _ => {}
         }
 
@@ -840,11 +847,13 @@ impl Dispatch<WlDataOffer, ()> for Heard {
     ) {
         match event {
             wl_data_offer::Event::Offer { mime_type } => heard.offered.push(mime_type),
+
             wl_data_offer::Event::Action { dnd_action } => {
                 heard.dragged.push(clipboard::Dragged::Action(
                     dnd_action.into_result().unwrap(),
                 ));
             }
+
             _ => {}
         }
     }
@@ -863,6 +872,7 @@ impl Dispatch<WlDataSource, ()> for Heard {
             wl_data_source::Event::Send { mime_type, fd } => {
                 File::from(fd).write_all(mime_type.as_bytes()).unwrap();
             }
+
             wl_data_source::Event::Cancelled => heard.is_cancelled = true,
             event => heard.is_dragged_away(event),
         }
@@ -975,9 +985,11 @@ delegate_noop!(Heard: ignore WlShm);
 #[test]
 fn a_window_is_told_its_state_and_then_shown_in_the_middle() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     let pane = program.pane();
+
     desk.talk(&mut program);
 
     assert_eq!(program.heard.configured, [(0, 0, vec![])]);
@@ -997,7 +1009,9 @@ fn a_window_is_told_its_state_and_then_shown_in_the_middle() {
 #[test]
 fn a_picture_is_read_once_and_its_buffer_given_back() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _pane = program.opened(&mut desk, 4, 2);
 
     let unread = desk.shell.unread();
@@ -1018,7 +1032,9 @@ fn a_picture_is_read_once_and_its_buffer_given_back() {
 #[test]
 fn only_what_changed_since_it_was_read_is_read_again() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 40, 40);
     let rows = |desk: &mut Desk| desk.shell.unread().remove(0).1.rows.range();
     let changed = |program: &Program, damage: &dyn Fn(&WlSurface)| {
@@ -1032,6 +1048,7 @@ fn only_what_changed_since_it_was_read_is_read_again() {
     changed(&program, &|surface| surface.damage_buffer(0, 5, 10, 3));
     changed(&program, &|surface| surface.damage(0, 20, 10, 1));
     desk.talk(&mut program);
+
     assert_eq!(rows(&mut desk), 5..21);
 
     changed(&program, &|surface| {
@@ -1039,17 +1056,21 @@ fn only_what_changed_since_it_was_read_is_read_again() {
         surface.damage(0, 3, 10, 2);
     });
     desk.talk(&mut program);
+
     assert_eq!(rows(&mut desk), 6..10);
 
     changed(&program, &|_| {});
     desk.talk(&mut program);
+
     assert_eq!(rows(&mut desk), 0..u32::MAX);
 }
 
 #[test]
 fn memory_taken_away_by_its_program_is_an_error_and_no_crash() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.pane();
 
     desk.talk(&mut program);
@@ -1076,11 +1097,14 @@ fn memory_taken_away_by_its_program_is_an_error_and_no_crash() {
 #[test]
 fn a_frame_is_answered_when_it_was_shown() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 4, 4);
 
     pane.surface.frame(&program.handle, ());
     desk.talk(&mut program);
+
     assert!(desk.shell.due_on("DP-1").is_empty());
 
     pane.surface.commit();
@@ -1098,6 +1122,7 @@ fn a_frame_is_answered_when_it_was_shown() {
 #[test]
 fn a_window_without_a_picture_or_a_program_is_gone() {
     let mut desk = Desk::new();
+
     let mut stays = desk.enter();
     let mut goes = desk.enter();
     let _stays = stays.opened(&mut desk, 10, 10);
@@ -1108,12 +1133,14 @@ fn a_window_without_a_picture_or_a_program_is_gone() {
     pane.surface.attach(None, 0, 0);
     pane.surface.commit();
     desk.talk(&mut goes);
+
     assert_eq!(desk.sizes(), [(10, 10)]);
 
     pane.surface.commit();
     desk.talk(&mut goes);
     goes.show(&pane, 30, 30);
     desk.talk(&mut goes);
+
     assert_eq!(desk.sizes(), [(10, 10), (30, 30)]);
 
     desk.shell.forgotten();
@@ -1131,7 +1158,9 @@ fn a_window_without_a_picture_or_a_program_is_gone() {
 #[test]
 fn a_window_fills_the_screen_and_goes_back_to_the_size_it_had() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
 
     pane.toplevel.set_maximized();
@@ -1144,10 +1173,12 @@ fn a_window_fills_the_screen_and_goes_back_to_the_size_it_had() {
 
     program.show(&pane, 1000, 800);
     desk.talk(&mut program);
+
     assert_eq!(desk.areas(), [Rect::new(0, 0, 1000, 800)]);
 
     pane.toplevel.unset_maximized();
     desk.talk(&mut program);
+
     assert_eq!(
         program.heard.configured.last(),
         Some(&(200, 100, vec![State::Activated]))
@@ -1155,13 +1186,16 @@ fn a_window_fills_the_screen_and_goes_back_to_the_size_it_had() {
 
     program.show(&pane, 200, 100);
     desk.talk(&mut program);
+
     assert_eq!(desk.areas(), [Rect::new(400, 350, 200, 100)]);
 }
 
 #[test]
 fn a_shadow_outside_the_window_is_not_counted_to_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.pane();
 
     desk.talk(&mut program);
@@ -1175,9 +1209,12 @@ fn a_shadow_outside_the_window_is_not_counted_to_it() {
 #[test]
 fn a_part_moves_with_its_window_and_waits_for_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
     let part = program.surface();
+
     let place = program.global::<WlSubcompositor>().get_subsurface(
         &part,
         &pane.surface,
@@ -1189,10 +1226,12 @@ fn a_part_moves_with_its_window_and_waits_for_it() {
     part.attach(Some(&program.buffer(20, 20)), 0, 0);
     part.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(200, 100)]);
 
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(
         desk.areas(),
         [Rect::new(400, 350, 200, 100), Rect::new(395, 360, 20, 20)]
@@ -1201,16 +1240,19 @@ fn a_part_moves_with_its_window_and_waits_for_it() {
     place.place_below(&pane.surface);
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(20, 20), (200, 100)]);
 
     place.set_desync();
     part.attach(Some(&program.buffer(30, 30)), 0, 0);
     part.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(30, 30), (200, 100)]);
 
     place.destroy();
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(200, 100)]);
 }
 
@@ -1319,7 +1361,9 @@ fn a_program_that_breaks_the_rules_is_cut_off_and_the_others_are_not() {
     ];
 
     let mut desk = Desk::new();
+
     let mut stays = desk.enter();
+
     let _pane = stays.opened(&mut desk, 10, 10);
 
     for (object, breaks) in breaks {
@@ -1332,7 +1376,9 @@ fn a_program_that_breaks_the_rules_is_cut_off_and_the_others_are_not() {
             program.fault().map(|(object, _)| object),
             Some(object.to_owned())
         );
+
         desk.talk(&mut stays);
+
         assert_eq!(desk.sizes(), [(10, 10)]);
     }
 }
@@ -1340,10 +1386,13 @@ fn a_program_that_breaks_the_rules_is_cut_off_and_the_others_are_not() {
 #[test]
 fn a_screen_is_told_and_its_loss_too() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _output: WlOutput = program.global();
 
     desk.talk(&mut program);
+
     assert_eq!(program.heard.screens, ["1000x800@100000", "DP-1"]);
 
     desk.shell.show_on(Vec::new());
@@ -1361,8 +1410,10 @@ fn a_screen_is_told_and_its_loss_too() {
 #[test]
 fn keys_go_to_the_highest_window_and_follow_it() {
     let mut desk = Desk::new();
+
     let mut first = desk.enter();
     let mut second = desk.enter();
+
     let _keys = (first.seat(), second.seat());
     let _first = first.opened(&mut desk, 100, 100);
 
@@ -1379,6 +1430,7 @@ fn keys_go_to_the_highest_window_and_follow_it() {
     }
 
     desk.talk(&mut first);
+
     assert_eq!(
         first.heard.typed[2..],
         [
@@ -1398,6 +1450,7 @@ fn keys_go_to_the_highest_window_and_follow_it() {
     let over = second.opened(&mut desk, 50, 50);
 
     desk.talk(&mut first);
+
     assert_eq!(first.heard.typed.last(), Some(&Typed::Leave));
     assert_eq!(
         second.heard.typed,
@@ -1407,13 +1460,16 @@ fn keys_go_to_the_highest_window_and_follow_it() {
     over.toplevel.destroy();
     desk.talk(&mut second);
     desk.talk(&mut first);
+
     assert_eq!(first.heard.typed[6], Typed::Enter);
 }
 
 #[test]
 fn the_keymap_is_one_a_program_reads_and_cannot_change() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _keys = program.seat();
 
     desk.talk(&mut program);
@@ -1433,7 +1489,9 @@ fn the_keymap_is_one_a_program_reads_and_cannot_change() {
 #[test]
 fn no_key_stays_held_while_the_session_sleeps() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _keys = program.seat();
     let _pane = program.opened(&mut desk, 100, 100);
 
@@ -1457,13 +1515,16 @@ fn no_key_stays_held_while_the_session_sleeps() {
 
     desk.shell.wake();
     desk.talk(&mut program);
+
     assert_eq!(program.heard.typed[5], Typed::Enter);
 }
 
 #[test]
 fn the_pointer_is_told_where_it_is_in_the_window_below_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _pointer = program.seat();
     let _pane = program.opened(&mut desk, 200, 100);
 
@@ -1488,13 +1549,16 @@ fn the_pointer_is_told_where_it_is_in_the_window_below_it() {
     assert_eq!(desk.shell.pointer().unwrap().at, Point { x: 10, y: 10 });
 
     desk.hear(Input::moved(-5000.0, 5000.0));
+
     assert_eq!(desk.shell.pointer().unwrap().at, Point { x: 0, y: 799 });
 }
 
 #[test]
 fn a_held_button_keeps_the_pointer_with_its_window() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _pointer = program.seat();
     let _pane = program.opened(&mut desk, 200, 100);
 
@@ -1524,7 +1588,9 @@ fn a_held_button_keeps_the_pointer_with_its_window() {
 #[test]
 fn a_program_that_asks_for_a_pointer_takes_it_from_nobody() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _pointer = program.seat();
     let _pane = program.opened(&mut desk, 200, 100);
 
@@ -1534,9 +1600,11 @@ fn a_program_that_asks_for_a_pointer_takes_it_from_nobody() {
     program.heard.pointed.clear();
 
     let mut other = desk.enter();
+
     let _others_pointer = other.seat();
 
     desk.talk(&mut other);
+
     assert_eq!(other.heard.pointed, []);
 
     let _second_pointer = program.seat();
@@ -1559,7 +1627,9 @@ fn a_program_that_asks_for_a_pointer_takes_it_from_nobody() {
 #[test]
 fn a_click_raises_the_window_below_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _lower = program.opened(&mut desk, 300, 300);
     let _upper = program.opened(&mut desk, 100, 100);
 
@@ -1576,7 +1646,9 @@ fn a_click_raises_the_window_below_it() {
 #[test]
 fn a_window_is_not_touched_where_it_says_so() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _pointer = program.seat();
     let pane = program.opened(&mut desk, 200, 100);
     let region = program
@@ -1592,10 +1664,12 @@ fn a_window_is_not_touched_where_it_says_so() {
 
     desk.point_at(410, 360);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.pointed, []);
 
     desk.point_at(460, 360);
     desk.talk(&mut program);
+
     assert_eq!(
         program.heard.pointed[0],
         Pointed::Enter { x: 60.0, y: 10.0 }
@@ -1605,7 +1679,9 @@ fn a_window_is_not_touched_where_it_says_so() {
 #[test]
 fn a_window_is_moved_by_the_pointer_until_the_button_is_released() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _pointer = program.seat();
     let pane = program.opened(&mut desk, 200, 100);
     let seat: WlSeat = program.global();
@@ -1613,23 +1689,28 @@ fn a_window_is_moved_by_the_pointer_until_the_button_is_released() {
     pane.toplevel._move(&seat, 0);
     desk.talk(&mut program);
     desk.point_at(410, 360);
+
     assert_eq!(desk.areas(), [Rect::new(400, 350, 200, 100)]);
 
     desk.press(LEFT);
     pane.toplevel._move(&seat, 0);
     desk.talk(&mut program);
     desk.point_at(310, 380);
+
     assert_eq!(desk.areas(), [Rect::new(300, 370, 200, 100)]);
 
     desk.release(LEFT);
     desk.point_at(10, 10);
+
     assert_eq!(desk.areas(), [Rect::new(300, 370, 200, 100)]);
 }
 
 #[test]
 fn a_window_resized_at_its_left_keeps_its_right_side_in_place() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _pointer = program.seat();
     let pane = program.opened(&mut desk, 200, 100);
 
@@ -1649,11 +1730,13 @@ fn a_window_resized_at_its_left_keeps_its_right_side_in_place() {
 
     program.show(&pane, 240, 110);
     desk.talk(&mut program);
+
     assert_eq!(desk.areas(), [Rect::new(360, 340, 240, 110)]);
 
     desk.point_at(700, 351);
     desk.release(LEFT);
     desk.talk(&mut program);
+
     assert_eq!(
         program.heard.configured.last(),
         Some(&(150, 100, vec![State::Activated]))
@@ -1661,17 +1744,21 @@ fn a_window_resized_at_its_left_keeps_its_right_side_in_place() {
 
     program.show(&pane, 150, 100);
     desk.talk(&mut program);
+
     assert_eq!(desk.areas(), [Rect::new(450, 350, 150, 100)]);
 
     program.show(&pane, 170, 100);
     desk.talk(&mut program);
+
     assert_eq!(desk.areas(), [Rect::new(450, 350, 170, 100)]);
 }
 
 #[test]
 fn the_pointer_looks_as_the_program_below_it_wants() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let (_, pointer) = program.seat();
     let _pane = program.opened(&mut desk, 200, 100);
     let look = program.surface();
@@ -1679,10 +1766,12 @@ fn the_pointer_looks_as_the_program_below_it_wants() {
     pointer.set_cursor(0, Some(&look), 3, 4);
     desk.talk(&mut program);
     desk.point_at(410, 360);
+
     assert_eq!(desk.shell.pointer().unwrap().look, Look::ARROW);
 
     pointer.set_cursor(0, Some(&look), 3, 4);
     desk.talk(&mut program);
+
     assert!(matches!(
         desk.shell.pointer().unwrap().look,
         Look::Surface {
@@ -1693,17 +1782,21 @@ fn the_pointer_looks_as_the_program_below_it_wants() {
 
     pointer.set_cursor(0, None, 0, 0);
     desk.talk(&mut program);
+
     assert_eq!(desk.shell.pointer().unwrap().look, Look::Nothing);
 
     drop((program, pointer, look, _pane));
     desk.display.dispatch_clients(&mut desk.shell).unwrap();
+
     assert_eq!(desk.shell.pointer().unwrap().look, Look::ARROW);
 }
 
 #[test]
 fn a_menu_opens_beside_its_button_and_above_its_window_alone() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.pane();
 
     desk.talk(&mut program);
@@ -1728,11 +1821,15 @@ fn a_menu_opens_beside_its_button_and_above_its_window_alone() {
 #[test]
 fn a_menu_without_room_below_its_button_opens_above_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 700);
 
     let mut low = BUTTON;
+
     low.origin.y = 680;
+
     let positioner = program.positioner(low, MENU);
 
     positioner.set_reactive();
@@ -1740,18 +1837,22 @@ fn a_menu_without_room_below_its_button_opens_above_it() {
     let menu = program.menu(&pane.shell, &positioner, false);
 
     desk.talk(&mut program);
+
     assert_eq!(program.heard.places, [Rect::new(10, 600, 60, 80)]);
 
     menu.popup
         .reposition(&program.positioner(BUTTON, MENU), 1234);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.places[1..], [Rect::new(10, 20, 60, 80)]);
 }
 
 #[test]
 fn a_menu_has_the_keys_until_it_is_gone() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let _keys = program.seat();
     let pane = program.opened(&mut desk, 200, 100);
     let menu = program.opened_menu(&mut desk, &pane.shell, true);
@@ -1777,8 +1878,10 @@ fn a_menu_has_the_keys_until_it_is_gone() {
 #[test]
 fn a_click_outside_closes_every_menu_and_reaches_what_it_hit() {
     let mut desk = Desk::new();
+
     let mut other = desk.enter();
     let mut program = desk.enter();
+
     let _pointers = (other.seat(), program.seat());
     let _other = other.opened(&mut desk, 600, 600);
     let pane = program.opened(&mut desk, 200, 100);
@@ -1792,10 +1895,12 @@ fn a_click_outside_closes_every_menu_and_reaches_what_it_hit() {
     desk.press(LEFT);
     desk.release(LEFT);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.dismissed, 0);
 
     desk.point_at(210, 110);
     desk.talk(&mut other);
+
     assert_eq!(other.heard.pointed, []);
 
     desk.press(LEFT);
@@ -1813,18 +1918,23 @@ fn a_click_outside_closes_every_menu_and_reaches_what_it_hit() {
 #[test]
 fn a_menu_does_not_outlive_its_window_nor_take_the_keys_from_another() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut other = desk.enter();
     let lower = program.opened(&mut desk, 200, 100);
+
     let _tip = program.opened_menu(&mut desk, &lower.shell, false);
     let _upper = other.opened(&mut desk, 50, 50);
 
     let _denied = program.menu(&lower.shell, &program.positioner(BUTTON, MENU), true);
+
     desk.talk(&mut program);
+
     assert_eq!(program.heard.dismissed, 1);
 
     lower.toplevel.destroy();
     desk.talk(&mut program);
+
     assert_eq!(program.heard.dismissed, 2);
     assert_eq!(desk.sizes(), [(50, 50)]);
 }
@@ -1832,7 +1942,9 @@ fn a_menu_does_not_outlive_its_window_nor_take_the_keys_from_another() {
 #[test]
 fn a_menu_follows_its_window_and_is_told_when_it_no_longer_fits() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
     let positioner = program.positioner(BUTTON, MENU);
 
@@ -1859,18 +1971,22 @@ fn a_menu_follows_its_window_and_is_told_when_it_no_longer_fits() {
     desk.point_at(590, 799);
     desk.release(LEFT);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.places[1..], [Rect::new(10, -80, 60, 80)]);
 
     menu.shell.ack_configure(program.heard.serial.unwrap());
     menu.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.areas()[1], Rect::new(410, 629, 60, 80));
 }
 
 #[test]
 fn a_picture_drawn_by_a_gpu_is_lent_until_it_is_let_go() {
     let mut desk = Desk::with_a_gpu(None);
+
     let mut program = desk.enter();
+
     let pane = program.pane();
 
     desk.talk(&mut program);
@@ -1881,6 +1997,7 @@ fn a_picture_drawn_by_a_gpu_is_lent_until_it_is_let_go() {
     pane.surface.attach(Some(&drawn), 0, 0);
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(8, 4)]);
 
     let unread = desk.shell.unread();
@@ -1895,19 +2012,23 @@ fn a_picture_drawn_by_a_gpu_is_lent_until_it_is_let_go() {
     drop(unread);
     drawn.destroy();
     desk.talk(&mut program);
+
     assert_eq!(desk.shell.discarded(), [number]);
 
     pane.surface.attach(None, 0, 0);
     pane.surface.commit();
     desk.shell.forgotten();
     desk.talk(&mut program);
+
     assert_eq!(desk.shell.forgotten().len(), 1);
 }
 
 #[test]
 fn a_program_is_told_which_layouts_a_gpu_takes_and_refused_others() {
     let mut desk = Desk::with_a_gpu(None);
+
     let mut program = desk.enter();
+
     let gpu: ZwpLinuxDmabufV1 = program.global();
     let _feedback = gpu.get_default_feedback(&program.handle, ());
 
@@ -2006,7 +2127,9 @@ fn timelines() -> Timelines {
 fn a_picture_is_shown_once_it_is_drawn_and_never_before_an_earlier_one() {
     let timelines = timelines();
     let mut desk = Desk::with_a_gpu(Some(timelines.clone()));
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
     let [slow, quick] = [(); 2].map(|()| timelines.started().unwrap());
     let is_free = |timeline: &Timeline| Fence(timeline.when_reached(2).unwrap()).is_reached();
@@ -2042,6 +2165,7 @@ fn a_picture_is_shown_once_it_is_drawn_and_never_before_an_earlier_one() {
     assert!(!is_free(&quick));
 
     drop(desk.shell.unread());
+
     assert!(is_free(&quick));
 }
 
@@ -2050,9 +2174,12 @@ fn a_picture_is_shown_once_it_is_drawn_and_never_before_an_earlier_one() {
 fn a_window_waits_for_its_part_that_is_still_drawn() {
     let timelines = timelines();
     let mut desk = Desk::with_a_gpu(Some(timelines.clone()));
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
     let part = program.surface();
+
     let _place = program.global::<WlSubcompositor>().get_subsurface(
         &part,
         &pane.surface,
@@ -2067,10 +2194,12 @@ fn a_window_waits_for_its_part_that_is_still_drawn() {
     part.commit();
     program.show(&pane, 20, 20);
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(10, 10)]);
 
     timeline.reach(1).unwrap();
     desk.shell.let_through_what_is_drawn();
+
     assert_eq!(desk.sizes(), [(20, 20), (5, 5)]);
 }
 
@@ -2102,6 +2231,7 @@ fn a_picture_without_sound_points_cuts_its_program_off() {
 
     for (code, commits) in breaks {
         let mut program = desk.enter();
+
         let surface = program.surface();
         let points = program.timed(&surface, &timelines.started().unwrap());
 
@@ -2116,13 +2246,16 @@ fn a_picture_without_sound_points_cuts_its_program_off() {
 #[test]
 fn a_surface_is_as_large_as_its_viewport_says() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 8, 4);
     let viewport = program.viewport(&pane.surface);
 
     viewport.set_source(2.0, 1.0, 4.0, 2.0);
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(4, 2)]);
     assert_eq!(
         desk.shell.placed()[0].seen,
@@ -2136,26 +2269,32 @@ fn a_surface_is_as_large_as_its_viewport_says() {
     viewport.set_destination(100, 50);
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(100, 50)]);
 
     viewport.set_source(-1.0, -1.0, -1.0, -1.0);
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.shell.placed()[0].seen, Seen::WHOLE);
 
     viewport.destroy();
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(100, 50)]);
 
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(8, 4)]);
 }
 
 #[test]
 fn a_picture_on_its_side_is_a_surface_upright() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 8, 4);
 
     pane.surface.set_buffer_transform(Transform::_90);
@@ -2175,6 +2314,7 @@ fn a_window_is_told_the_scale_of_the_screen_it_is_on() {
         .show_on(vec![screen("DP-1", 1.25), screen("DP-2", 2.0)]);
 
     let mut program = desk.enter();
+
     let _outputs: [WlOutput; 2] = [program.global(), program.global()];
     let surface = program.surface();
     let _early = program.scaled(&surface);
@@ -2183,6 +2323,7 @@ fn a_window_is_told_the_scale_of_the_screen_it_is_on() {
 
     desk.shell.was_stale(Duration::ZERO);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.scales, [150, 150]);
     assert_eq!(program.heard.whole_scales, [2, 2]);
     assert_eq!(desk.areas(), [Rect::new(300, 270, 200, 100)]);
@@ -2205,7 +2346,9 @@ fn a_window_is_told_the_scale_of_the_screen_it_is_on() {
 #[test]
 fn a_window_enters_and_leaves_the_screens_it_is_moved_over() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 200, 100);
 
     desk.shell.was_stale(Duration::ZERO);
@@ -2213,6 +2356,7 @@ fn a_window_enters_and_leaves_the_screens_it_is_moved_over() {
     let _output: WlOutput = program.global();
 
     desk.talk(&mut program);
+
     assert_eq!(program.heard.crossed, [Crossed::Enter]);
 
     pane.surface.attach(None, 0, 0);
@@ -2220,12 +2364,14 @@ fn a_window_enters_and_leaves_the_screens_it_is_moved_over() {
     desk.talk(&mut program);
     desk.shell.was_stale(Duration::ZERO);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.crossed, [Crossed::Enter, Crossed::Leave]);
 }
 
 #[test]
 fn another_layout_is_told_to_keyboards_that_are_in_use() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     let _keys = program.seat();

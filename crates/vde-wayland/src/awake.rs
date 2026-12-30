@@ -22,6 +22,7 @@ struct Nothing;
 impl Awake {
     pub fn kept(program: &str) -> Result<Self> {
         let Reached { queue, shell, .. } = Reached::new()?;
+
         let held = shell.keep_awake(program.to_owned(), &queue.handle(), ());
         let mut awake = Self { queue, held };
 
@@ -38,6 +39,7 @@ impl Awake {
 impl Drop for Awake {
     fn drop(&mut self) {
         self.held.destroy();
+
         let _ = self.queue.flush();
     }
 }
@@ -49,6 +51,7 @@ pub fn lock_the_session() -> Result<()> {
 
     shell.lock();
     shell.destroy();
+
     let _ = queue.catch_up(&mut Nothing);
     Ok(())
 }

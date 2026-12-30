@@ -166,6 +166,7 @@ pub fn draw_field(
 pub fn cursor_at(field: &TextField, rect: Rect, x: f32, measure: &Measure) -> usize {
     let caret = measure.of(2.0).max(1.0);
     let before = measure.width_of(field.before_the_cursor());
+
     let scrolled = (before + caret - rect.width).max(0.0);
     let across = x - rect.x + scrolled;
 
@@ -174,6 +175,7 @@ pub fn cursor_at(field: &TextField, rect: Rect, x: f32, measure: &Measure) -> us
         .chars()
         .next()
         .map_or(start.len(), |letter| start.len() + letter.len_utf8());
+
     let passes_the_middle =
         2.0 * across > measure.width_of(start) + measure.width_of(&field.text[..after]);
 

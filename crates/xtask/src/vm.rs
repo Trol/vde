@@ -114,6 +114,7 @@ pub fn shown(program: &[String]) -> Result<()> {
     let mut machine = Machine::started(Purpose::Window {
         has_a_program: !program.is_empty(),
     })?;
+
     let status = machine.qemu.0.wait().map_err(|source| Error::Spawn {
         program: "qemu-system-x86_64",
         source,
@@ -133,6 +134,7 @@ pub fn tested() -> Result<()> {
     println!("== a session in a virtual machine");
 
     let mut machine = Machine::started(Purpose::Test)?;
+
     let lines = lines_of(machine.qemu.0.stdout.take());
     let until = Instant::now() + PATIENCE;
 
@@ -141,6 +143,7 @@ pub fn tested() -> Result<()> {
 
         match News::of(&line) {
             News::Press(commands) => machine.press(commands)?,
+
             News::Failed(check) => {
                 return Err(Error::CheckFailed {
                     check: check.to_owned(),
@@ -239,6 +242,7 @@ impl Machine {
 
         let pressed = || {
             let mut keys = UnixStream::connect(self.folder.0.join(KEYS_SOCKET))?;
+
             let mut answers = BufReader::new(keys.try_clone()?).lines();
 
             answers.next().transpose()?;

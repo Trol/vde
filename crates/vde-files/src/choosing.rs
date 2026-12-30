@@ -114,6 +114,7 @@ impl Files {
             .into_iter()
             .chain(asked.folder.take())
             .find(|folder| folder.is_dir());
+
         let path = chosen.or(folder).unwrap_or_else(home);
         let mut files = Self::new(path);
 
@@ -506,6 +507,7 @@ mod tests {
         assert!(!names(&files).contains(&"fstab".to_owned()));
 
         files.update(Message::Choose(Choice::OnlyThe(1)), &mut Desk::default());
+
         assert!(!names(&files).contains(&"passwd".to_owned()));
 
         let folders = choosing(Choosing {
@@ -528,9 +530,11 @@ mod tests {
         assert!(files.wanted_paths().is_empty());
 
         pick(&mut files, "passwd");
+
         assert_eq!(files.wanted_paths(), [PathBuf::from("/etc/passwd")]);
 
         files.update(Message::Picked(Pick::Also(0)), &mut Desk::default());
+
         assert_eq!(files.shown().listing.chosen.count(), 1);
 
         let mut desk = Desk::default();
@@ -538,6 +542,7 @@ mod tests {
         pick(&mut files, "systemd");
         files.update(Message::Choose(Choice::Accept), &mut desk);
         settle(&mut files, &mut desk);
+
         assert_eq!(files.shown().path(), OsStr::new("/etc/systemd"));
     }
 
@@ -554,6 +559,7 @@ mod tests {
         assert_eq!(files.wanted_paths(), [PathBuf::from("/etc/a.txt")]);
 
         pick(&mut files, "passwd");
+
         assert_eq!(files.wanted_paths(), [PathBuf::from("/etc/passwd")]);
 
         for (typed, wanted) in [
@@ -566,6 +572,7 @@ mod tests {
                 Message::Choose(Choice::Named(typed.to_owned())),
                 &mut Desk::default(),
             );
+
             assert_eq!(
                 files.wanted_paths(),
                 wanted.map(PathBuf::from).into_iter().collect::<Vec<_>>()

@@ -141,6 +141,7 @@ impl Asking {
             .wants
             .clone()
             .unwrap_or_else(|| ("Password".to_owned(), true));
+
         let password = Element::Typing(Typing {
             key: "secret".to_owned(),
             text: self.typed.clone(),
@@ -369,6 +370,7 @@ mod tests {
 
         asking.update(Message::Typed("secret".to_owned()), &mut desk);
         asking.update(Message::Answer, &mut desk);
+
         assert_eq!(asking.typed, "secret");
 
         let wants = Heard::Wants {
@@ -379,10 +381,12 @@ mod tests {
         asking.update(Message::Heard(wants), &mut desk);
         asking.update(Message::Typed("secret".to_owned()), &mut desk);
         asking.update(Message::Answer, &mut desk);
+
         assert_eq!(asking.typed, "");
         assert_eq!(asking.wants, None);
 
         asking.update(Message::Heard(Heard::Wrong), &mut desk);
+
         assert!(asking.is_wrong);
     }
 }

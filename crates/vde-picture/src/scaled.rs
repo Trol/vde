@@ -52,6 +52,7 @@ pub fn scaled(pixels: &Pixels, to: Size) -> Pixels {
 
 pub fn covering(pixels: &Pixels, to: Size) -> Pixels {
     let (width, height) = (f64::from(pixels.size.width), f64::from(pixels.size.height));
+
     let scale = (f64::from(to.width) / width).max(f64::from(to.height) / height);
     let seen = (f64::from(to.width) / scale, f64::from(to.height) / scale);
     let from = ((width - seen.0) / 2.0, (height - seen.1) / 2.0);
@@ -118,11 +119,13 @@ fn shares(from: f64, seen: f64, length: i32, to: i32) -> Vec<Share> {
         .map(|place| {
             let middle = from + (f64::from(place) + 0.5) * step - 0.5;
             let first = (middle - reach).ceil().clamp(0.0, last);
+
             let end = (middle + reach).floor().clamp(first, last);
 
             let mut weights: Vec<f32> = (first as usize..=end as usize)
                 .map(|at| (1.0 - (at as f64 - middle).abs() / reach).max(0.0) as f32)
                 .collect();
+
             let whole: f32 = weights.iter().sum();
 
             if whole > 0.0 {

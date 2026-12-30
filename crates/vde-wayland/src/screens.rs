@@ -69,6 +69,7 @@ pub fn screens_here() -> Result<Vec<ScreenHere>> {
     let (globals, mut queue) =
         Globals::offered::<Told>(&connection).map_err(|source| Error::NoRegistry { source })?;
     let mut told = Told::default();
+
     let _manager: ZwlrOutputManagerV1 =
         globals
             .bind(&queue.handle(), 1..=4, ())

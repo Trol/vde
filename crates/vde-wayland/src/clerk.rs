@@ -268,6 +268,7 @@ impl Clerk {
     ) {
         let office = self.office.lock();
         let given = Arc::new(Given::of_files(files));
+
         let source = from.create_data_source(&office.queue.handle(), Arc::clone(&given));
 
         for kind in given.kinds() {
@@ -290,6 +291,7 @@ impl Clerk {
 
         let (offer, offered) = desk.offers.get(&Clipboard::Clipboard)?;
         let (name, kind) = transfer::preferred_for_files(&offered.kinds)?;
+
         let are_cut = (kind == Kind::Files && transfer::says_whether_they_are_cut(&offered.kinds))
             .then(transfer::pipe)
             .flatten()
@@ -398,6 +400,7 @@ impl Desk {
         else {
             return;
         };
+
         let kind = arriving
             .get(&drop.offer.id().protocol_id())
             .and_then(|offered| transfer::preferred_for_a_drop(&offered.kinds))

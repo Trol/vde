@@ -71,9 +71,11 @@ impl<A: App> Face<A> {
 
         match button {
             PointerButton::Left if is_again => self.pick(list, Pick::Open(at), now),
+
             PointerButton::Left if has(Modifiers::CONTROL) => {
                 self.pick(list, Pick::Also(at), now);
             }
+
             PointerButton::Left if has(Modifiers::SHIFT) => self.pick(list, Pick::UpTo(at), now),
 
             PointerButton::Left => {
@@ -172,6 +174,7 @@ impl<A: App> Face<A> {
         let to = (x - listed.rect.x, y - listed.rect.y);
         let has_moved = band.has_moved
             || (to.0 - band.from.0).hypot(to.1 - band.from.1) > self.measure.of(MOVES_A_BAND);
+
         let band = Band {
             to,
             has_moved,
@@ -278,6 +281,7 @@ impl<A: App> Face<A> {
             Some((who, rect)) => {
                 self.open_the_menu(who, (rect.x + aside, rect.y + rect.height / 2.0), true);
             }
+
             None => {
                 self.open_the_menu(list, (listed.rect.x + aside, listed.rect.y + aside), true);
             }
@@ -310,10 +314,12 @@ impl<A: App> Face<A> {
                     self.regions.insert(region.key.clone(), scrolled);
                     has_scrolled = true;
                 }
+
                 None if self.scrolled != scrolled => {
                     self.scrolled = scrolled;
                     has_scrolled = true;
                 }
+
                 _ => {}
             }
         }

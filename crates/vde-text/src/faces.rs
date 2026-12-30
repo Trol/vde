@@ -132,6 +132,7 @@ impl Faces {
             .iter()
             .filter_map(name_of)
             .filter(|name| is_a_picture(letter) && name.contains("Emoji"));
+
         let of_the_script = letter
             .chars()
             .flat_map(|part| written.script_fallback(part.script(), language))
@@ -188,6 +189,7 @@ fn closest<'faces>(
 
 fn read<T>(face: &FaceInfo, with: impl FnOnce(FontRef) -> Option<T>) -> Option<T> {
     let mut alone = Database::new();
+
     let id = alone.push_face_info(face.clone());
 
     alone.with_face_data(id, |bytes, index| {

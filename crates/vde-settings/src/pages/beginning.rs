@@ -176,6 +176,7 @@ mod tests {
         assert!(found(&beginning).is_empty());
 
         beginning.sought = " cha".to_owned();
+
         assert_eq!(found(&beginning), ["Chart"]);
     }
 }

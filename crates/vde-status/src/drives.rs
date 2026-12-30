@@ -142,6 +142,7 @@ impl Drive {
         let known =
             |key| taken::<OwnedObjectPath>(block, key).filter(|path| path.as_str() != NOWHERE);
         let locked_by = known("CryptoBackingDevice");
+
         let whole = known("Drive").or_else(|| {
             let behind = objects.get(locked_by.as_ref()?)?.get(BLOCK)?;
 
@@ -266,6 +267,7 @@ fn follow<T: Fn(OfADrive) -> bool + Send + Sync + 'static>(
             match ask {
                 Ask::Lost => return true,
                 Ask::Changed => {}
+
                 ask => {
                     let (connection, told) = (connection.clone(), Arc::clone(told));
 

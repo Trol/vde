@@ -85,6 +85,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             tall_of_what_is_said(sight, self.on.measure),
         );
         let side = self.on.of(SIGN);
+
         let sign = Rect {
             width: side,
             ..below

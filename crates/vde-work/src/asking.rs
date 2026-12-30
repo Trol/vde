@@ -39,6 +39,7 @@ impl Asked {
         }
 
         let mut child = program.spawn()?;
+
         let pipes = child.stdin.take().zip(child.stdout.take());
 
         asking.child = Some(child);
@@ -62,6 +63,7 @@ fn answered(program: &mut Command, told: &[u8], asked: &Asked) -> io::Result<Opt
     let Some((stdin, stdout)) = asked.begins(program)? else {
         return Ok(None);
     };
+
     let answer = put(stdin, stdout, told);
     let child = asked.0.lock().child.take();
     let is_done = match child {
@@ -98,6 +100,7 @@ mod tests {
         let asked = Asked::default();
 
         asked.stop();
+
         assert_eq!(
             answered(&mut Command::new("no-such-program"), b"", &asked).unwrap(),
             None
@@ -121,6 +124,7 @@ mod tests {
 
             stops.stop();
         });
+
         assert_eq!(
             answered(Command::new("sleep").arg("60"), b"", &asked).unwrap(),
             None

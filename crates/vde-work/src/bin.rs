@@ -158,6 +158,7 @@ impl Bin {
         let shared = top.join(".Trash");
         let is_shared = fs::symlink_metadata(&shared)
             .is_ok_and(|about| about.is_dir() && about.permissions().mode() & STICKY != 0);
+
         let own = if is_shared {
             shared.join(self.person.to_string())
         } else {
@@ -207,6 +208,7 @@ pub fn about(file: &Path) -> Option<About> {
     ))?;
     let is_whole = said("Path")?.starts_with('/');
     let root = file.parent()?.parent()?;
+
     let was_at = if is_whole {
         path
     } else {
@@ -293,6 +295,7 @@ mod tests {
         };
 
         fs::write(&file, "three").unwrap();
+
         assert_eq!(bin.put_back(&binned).unwrap(), scratch.at("a b (2).txt"));
         assert_eq!(
             fs::read_to_string(scratch.at("a b (2).txt")).unwrap(),

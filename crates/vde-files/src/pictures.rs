@@ -181,6 +181,7 @@ fn paint(
                 asked.1.wait(&mut asking);
             }
         };
+
         let picture = match &wanted {
             Wanted::Icon { name, side } => {
                 let icons = icons.icons(&dress);
@@ -220,8 +221,10 @@ fn preview_of(path: &Path, side: u32) -> Option<Picture> {
 
     let pixels = vde_picture::read(path, side).ok()?;
     let Size { width, height } = pixels.size;
+
     let longest = i64::from(width.max(height).max(1));
     let side = i64::from(side);
+
     let fitting = |length: i32| ((i64::from(length) * side / longest) as i32).max(1);
 
     if longest <= side {
@@ -270,12 +273,14 @@ mod tests {
         assert_eq!(pictures.asked.0.lock().icons.len(), 1);
 
         pictures.learn(icon.clone(), Some(drawn.into()));
+
         assert!(pictures.of(icon.clone()).is_some());
 
         pictures.dress(Dress {
             theme: Some("other".to_owned()),
             ..Dress::default()
         });
+
         assert_eq!(pictures.of(icon), None);
     }
 

@@ -37,6 +37,7 @@ mod tests {
     #[test]
     fn what_stays_away_is_asked_for_ever_less_often() {
         let mut patience = Patience::default();
+
         let waits: Vec<Duration> = (0..8).map(|_| patience.waits()).collect();
 
         assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60].map(Duration::from_secs));

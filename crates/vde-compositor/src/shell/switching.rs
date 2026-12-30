@@ -150,6 +150,7 @@ impl Shell {
                 size: place.size,
             };
             let lies = self.area_of_window(window);
+
             let goes = as_large_as_fits(lies.size, within);
 
             placed.extend(

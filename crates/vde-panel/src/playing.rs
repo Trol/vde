@@ -41,6 +41,7 @@ pub fn card(playing: &Playing, faces: Option<&Faces>) -> Element<Message> {
     } else {
         (Icon::Play, "Play")
     };
+
     let row = cover
         .map(|cover| Element::Picture(cover, SIDE))
         .into_iter()

@@ -74,6 +74,7 @@ impl Shell {
         let Some(pulse) = self.pulses.of.get_mut(&client.id()) else {
             return;
         };
+
         let is_fresh = pulse.felt.is_some_and(|felt| now < felt + BETWEEN_TWO);
 
         if pulse.awaited.is_none() && !is_fresh {

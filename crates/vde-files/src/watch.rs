@@ -98,6 +98,7 @@ impl Watch {
 
     fn changed(&self) -> HashSet<PathBuf> {
         let mut room = [MaybeUninit::uninit(); 8192];
+
         let mut reader = inotify::Reader::new(&*self.changes, &mut room);
         let folders = self.folders.lock();
         let mut changed = HashSet::new();
@@ -132,11 +133,14 @@ mod tests {
 
         watch.look_at(std::slice::from_ref(&folder));
         fs::write(folder.join("a"), "a").unwrap();
+
         assert_eq!(told.recv_timeout(LONG), Ok(folder.clone()));
 
         watch.look_at(&[]);
         fs::write(folder.join("b"), "b").unwrap();
+
         assert!(told.recv_timeout(A_WHILE).is_err());
+
         fs::remove_dir_all(&folder).unwrap();
     }
 }

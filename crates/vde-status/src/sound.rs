@@ -554,6 +554,7 @@ fn follow(
                 earlier.clone_from(later);
                 true
             }
+
             _ => false,
         });
 
@@ -627,6 +628,7 @@ fn player_of(player: &SinkInputInfo) -> Player {
     let said = |prop| said(&player.props, prop);
     let name = player.name.to_string_lossy().into_owned();
     let binary = said(Prop::ApplicationProcessBinary);
+
     let program = said(Prop::ApplicationName)
         .or_else(|| binary.clone())
         .unwrap_or_else(|| name.clone());
@@ -826,6 +828,7 @@ mod tests {
 
                     Command::SetCardProfile(asked) => {
                         assert_eq!(asked.card_index, Some(5));
+
                         card.active_profile = Some(asked.profile_name);
                         write_ack_message(to, said).unwrap();
                     }
@@ -841,12 +844,14 @@ mod tests {
 
                     Command::SetSinkInputVolume(asked) => {
                         assert_eq!(asked.index, 3);
+
                         player.cvolume = asked.volume;
                         write_ack_message(to, said).unwrap();
                     }
 
                     Command::SetSinkVolume(asked) => {
                         assert_eq!(asked.device_index, Some(7));
+
                         sink.cvolume = asked.volume;
                         write_ack_message(to, said).unwrap();
                     }
@@ -911,27 +916,35 @@ mod tests {
 
         asks.send(Asked::Lead(Of::Output(7), "headphones".to_owned()))
             .unwrap();
+
         assert!(heard(&told).outputs[0].ways[1].is_taken);
 
         asks.send(Asked::Set(5, "stereo".to_owned())).unwrap();
+
         assert!(heard(&told).cards[0].ways[1].is_taken);
 
         asks.send(Asked::MuteOrNotTheOutput).unwrap();
+
         assert_eq!(out(&heard(&told)), speakers(0.5, true));
 
         asks.send(Asked::Raise(0.25)).unwrap();
+
         assert_eq!(out(&heard(&told)), speakers(0.75, false));
 
         asks.send(Asked::Raise(0.5)).unwrap();
+
         assert_eq!(out(&heard(&told)), speakers(1.0, false));
 
         asks.send(Asked::Put(Of::Player(3), 0.25)).unwrap();
+
         assert_eq!(heard(&told).players[0].share, 0.25);
 
         asks.send(Asked::Lost(4)).unwrap();
+
         assert_eq!(out(&heard(&told)).1, 1.0);
 
         asks.send(Asked::Lost(0)).unwrap();
+
         assert!(follower.join().unwrap().is_err());
 
         let sink = server.join().unwrap();

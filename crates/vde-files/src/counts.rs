@@ -110,6 +110,7 @@ mod tests {
         let (counted, count) = told.recv_timeout(PATIENCE).unwrap();
 
         counts.learn(counted, count);
+
         assert!(counts.of(folder, 1).unwrap().shown >= 2);
         assert!(told.try_recv().is_err());
     }

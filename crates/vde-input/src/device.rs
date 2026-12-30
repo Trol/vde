@@ -160,6 +160,7 @@ impl Reading {
                 AbsoluteAxisCode::ABS_MT_SLOT => {
                     touchpad.turns_to(usize::try_from(value).unwrap_or(MOST_FINGERS));
                 }
+
                 AbsoluteAxisCode::ABS_MT_TRACKING_ID => touchpad.touches(value != LIFTED),
                 AbsoluteAxisCode::ABS_MT_POSITION_X => touchpad.is_across(value),
                 AbsoluteAxisCode::ABS_MT_POSITION_Y => touchpad.is_down(value),
@@ -196,6 +197,7 @@ impl Reading {
                 AbsoluteAxisCode::ABS_MT_SLOT => {
                     screen.turns_to(usize::try_from(value).unwrap_or(MOST_FINGERS));
                 }
+
                 AbsoluteAxisCode::ABS_MT_TRACKING_ID => screen.touches(value != LIFTED),
                 AbsoluteAxisCode::ABS_MT_POSITION_X => screen.is_across(value),
                 AbsoluteAxisCode::ABS_MT_POSITION_Y => screen.is_down(value),
@@ -237,12 +239,15 @@ impl Reading {
                 RelativeAxisCode::REL_Y => gathered.moved.1 += value,
                 RelativeAxisCode::REL_WHEEL_HI_RES => gathered.scrolled.1 -= value,
                 RelativeAxisCode::REL_HWHEEL_HI_RES => gathered.scrolled.0 += value,
+
                 RelativeAxisCode::REL_WHEEL if !self.scrolls_finely => {
                     gathered.scrolled.1 -= value * A_NOTCH;
                 }
+
                 RelativeAxisCode::REL_HWHEEL if !self.scrolls_finely => {
                     gathered.scrolled.0 += value * A_NOTCH;
                 }
+
                 _ => {}
             },
 

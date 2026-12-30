@@ -136,6 +136,7 @@ mod tests {
         let file = Held::new(&without_links_above(&kept.join("folder/a.txt")).unwrap()).unwrap();
 
         file.allow(0o640).unwrap();
+
         assert_eq!(file.about().unwrap().permissions().mode() & 0o777, 0o640);
     }
 }

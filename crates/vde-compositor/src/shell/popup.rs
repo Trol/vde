@@ -66,6 +66,7 @@ impl Shell {
         let parent = of
             .and_then(|of| of.data::<SurfaceId>().copied())
             .filter(|of| self.is_a_window(*of));
+
         let fault = if of.is_some() && parent.is_none() {
             Some((
                 xdg_wm_base::Error::InvalidPopupParent,
@@ -182,6 +183,7 @@ impl Shell {
             .filter(|popup| {
                 let window = self.window_of(popup.surface);
                 let is_of_a_part = self.is_of_a_part(popup.surface);
+
                 let is_open = || {
                     is_of_a_part
                         || self
@@ -375,6 +377,7 @@ impl Shell {
     fn area_for(&self, popup: &Popup) -> Option<Rect> {
         let parent = self.origin_of(popup.of?)?;
         let beside = popup.rules.beside();
+
         let middle = Point {
             x: parent
                 .x

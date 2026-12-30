@@ -119,6 +119,7 @@ async fn notice(path: &Path) -> zbus::Result<()> {
         .interface(NOTIFICATIONS)
         .member("ActionInvoked")
         .build()?;
+
     let mut answers = MessageStream::for_match_rule(chosen, &bus, None).await?;
     let name = path
         .file_name()

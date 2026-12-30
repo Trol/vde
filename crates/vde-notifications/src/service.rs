@@ -224,9 +224,11 @@ fn tell_of(bus: &Connection, said: &Receiver<Said>) {
                 "NotificationClosed",
                 &(id, why as u32),
             )),
+
             Said::Missed { count } => {
                 block_on(bus.emit_signal(None::<&str>, PLACE, CENTRE, "Changed", &(count as u32,)))
             }
+
             Said::Chosen { id, action } => {
                 block_on(bus.emit_signal(None::<&str>, PLACE, NAME, "ActionInvoked", &(id, action)))
             }
@@ -263,6 +265,7 @@ fn laid_out(
 
     let (stride, letters) = (stride as usize, letters as usize);
     let mut pixels = Pixels::clear(Size { width, height });
+
     let rows = pixels
         .bytes
         .chunks_exact_mut(width as usize * Pixels::BYTES_OF_ONE);
@@ -285,6 +288,7 @@ fn laid_out(
 
     let side = SIDE as i32;
     let longest = width.max(height);
+
     let to = Size {
         width: (width * side / longest).max(1),
         height: (height * side / longest).max(1),
@@ -322,6 +326,7 @@ mod tests {
     fn reached(board: &Arc<Board>) -> (Connection, Connection) {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let board = Arc::clone(board);
+
         let server = thread::spawn(move || {
             let builder = Builder::unix_stream(theirs).server(Guid::generate()).p2p();
 
@@ -424,6 +429,7 @@ mod tests {
 
         block_on(client.call_method(None::<&str>, PLACE, Some(CENTRE), "Clear", &(vec![id],)))
             .unwrap();
+
         assert_eq!(board.how_many_were_missed(), 0);
     }
 
@@ -454,6 +460,7 @@ mod tests {
 
         while !board.notices().is_empty() {
             assert!(Instant::now() < until);
+
             thread::sleep(Duration::from_millis(5));
         }
     }

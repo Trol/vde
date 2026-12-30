@@ -80,6 +80,7 @@ impl App for Gallery {
                 typing.entered = Some(Message::Greet);
                 Element::Typing(typing)
             }
+
             element => element,
         };
         let nothing = Element::Button(Button {

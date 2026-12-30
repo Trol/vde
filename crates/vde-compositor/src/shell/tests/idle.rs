@@ -47,6 +47,7 @@ fn told(desk: &mut Desk, program: &mut Program) -> Vec<bool> {
 #[test]
 fn a_program_is_told_when_nobody_is_here_and_when_someone_is_back() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     desk.shell.time_is(ms(1000));
@@ -56,28 +57,34 @@ fn a_program_is_told_when_nobody_is_here_and_when_someone_is_back() {
         &program.handle,
         (),
     );
+
     assert!(told(&mut desk, &mut program).is_empty());
     assert_eq!(desk.shell.has_to_look_at(), Some(ms(1500)));
 
     desk.shell.someone_is_here(ms(1200));
     desk.shell.time_is(ms(1600));
+
     assert!(told(&mut desk, &mut program).is_empty());
     assert_eq!(desk.shell.has_to_look_at(), Some(ms(1700)));
 
     desk.shell.time_is(ms(1700));
     desk.shell.time_is(ms(1800));
+
     assert_eq!(told(&mut desk, &mut program), [true]);
     assert_eq!(desk.shell.has_to_look_at(), None);
 
     desk.shell.someone_is_here(ms(1900));
     desk.shell.someone_is_here(ms(1901));
+
     assert_eq!(told(&mut desk, &mut program), [false]);
 }
 
 #[test]
 fn a_window_that_is_seen_keeps_the_screens_lit_and_one_put_away_does_not() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
 
     desk.shell.rests_after(Some(ms(500)));
@@ -93,29 +100,35 @@ fn a_window_that_is_seen_keeps_the_screens_lit_and_one_put_away_does_not() {
     desk.talk(&mut program);
     desk.shell.was_stale(Duration::ZERO);
     desk.shell.time_is(ms(2000));
+
     assert!(!desk.shell.is_at_rest());
     assert_eq!(told(&mut desk, &mut program), [true]);
 
     pane.toplevel.set_minimized();
     desk.talk(&mut program);
     desk.shell.time_is(ms(2499));
+
     assert!(!desk.shell.is_at_rest());
 
     desk.shell.time_is(ms(2500));
+
     assert!(desk.shell.is_at_rest());
 
     desk.shell.someone_is_here(ms(2600));
+
     assert!(!desk.shell.is_at_rest());
 
     inhibitor.destroy();
     desk.talk(&mut program);
     desk.shell.time_is(ms(3100));
+
     assert!(desk.shell.is_at_rest());
 }
 
 #[test]
 fn a_part_keeps_the_screens_lit_without_a_window_until_it_lets_go() {
     let mut desk = Desk::new();
+
     let mut part = desk.let_in(PART);
 
     desk.shell.rests_after(Some(ms(500)));
@@ -127,15 +140,18 @@ fn a_part_keeps_the_screens_lit_without_a_window_until_it_lets_go() {
 
     desk.talk(&mut part);
     desk.shell.time_is(ms(5000));
+
     assert!(!desk.shell.is_at_rest());
     assert_eq!(desk.shell.idle.kept_lit_by.as_deref(), Some("Film"));
 
     kept.destroy();
     desk.talk(&mut part);
     desk.shell.time_is(ms(5499));
+
     assert!(!desk.shell.is_at_rest());
 
     desk.shell.time_is(ms(5500));
+
     assert!(desk.shell.is_at_rest());
 }
 
@@ -145,6 +161,7 @@ fn screens_that_never_rest_stay_lit() {
 
     desk.shell.time_is(ms(1000));
     desk.shell.time_is(Duration::from_hours(20));
+
     assert!(!desk.shell.is_at_rest());
     assert_eq!(desk.shell.has_to_look_at(), None);
 }

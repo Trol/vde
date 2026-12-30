@@ -99,6 +99,7 @@ impl Agreed {
                 Some(Pod::Fraction(count, seconds)) if *count > 0 && *seconds > 0 => {
                     Some(count.div_ceil(*seconds))
                 }
+
                 _ => None,
             },
         })
@@ -156,6 +157,7 @@ fn format(offer: &Offer, modifier: Option<Field>) -> Pod {
         Field::new(KIND, Pod::Id(RAW)),
         Field::new(COLOURS, Pod::Id(BGRX)),
     ];
+
     let after = [
         Field::new(SIZE, Pod::Rectangle(width, height)),
         Field::new(PACE, Pod::Fraction(0, 1)),

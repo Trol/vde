@@ -194,19 +194,24 @@ fn follow(
             match ask {
                 Ask::Lost => return true,
                 Ask::Changed => {}
+
                 Ask::Say(said) => {
                     said_as = block_on(say(connection, said, said_as))
                         .ok()
                         .flatten()
                         .unwrap_or_default();
                 }
+
                 Ask::Warn(of) => {
                     let _ = block_on(warn(connection, &of));
                 }
+
                 Ask::Look(looks) => *is_looking = looks,
+
                 Ask::Clear(ids) => {
                     let _ = block_on(clear(connection, ids));
                 }
+
                 Ask::Choose(id, action) => {
                     let _ = block_on(choose(connection, id, &action));
                 }
@@ -224,6 +229,7 @@ async fn say(connection: &Connection, said: Said, before: u32) -> zbus::Result<O
         ("x-canonical-private-synchronous", said.icon.into()),
     ]);
     let actions: [&str; 0] = [];
+
     let notice = (
         "VDE",
         before,
@@ -246,6 +252,7 @@ async fn warn(connection: &Connection, of: &str) -> zbus::Result<Option<u32>> {
 
     let hints: HashMap<&str, Variant<'_>> = HashMap::from([("transient", true.into())]);
     let actions: [&str; 0] = [];
+
     let notice = (
         "VDE",
         0_u32,

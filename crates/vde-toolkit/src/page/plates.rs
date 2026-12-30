@@ -24,6 +24,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
         let chosen = mixed(self.behind, wear.accent, 0.2);
         let over = mixed(self.behind, wear.raised, 0.8);
+
         let behind = match (plate.is_chosen, is_pointed) {
             (true, _) => chosen,
             (false, true) => over,
@@ -54,6 +55,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         } else {
             SIGN
         });
+
         let sign = Rect {
             x: rect.x + aside,
             width: side,
@@ -87,6 +89,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let first = line_height(Size::Plain, self.on.measure);
         let second = line_height(Size::Small, self.on.measure);
+
         let top = (row.y + (row.height - first - second) / 2.0).round();
 
         self.on.left(
@@ -149,6 +152,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             End::Switch(is_on, _) => {
                 let (wide, tall) = (self.on.of(SWITCH.0), self.on.of(SWITCH.1));
+
                 let at = Rect {
                     x: edge - wide,
                     width: wide,
@@ -187,6 +191,7 @@ impl<M: Clone> Pen<'_, '_, M> {
     pub(super) fn draw_a_link(&mut self, text: &str, means: &M, rect: Rect, who: u64) {
         let wear = *self.on.wear;
         let is_pointed = self.is_pointed(rect);
+
         let ink = if is_pointed {
             wear.text
         } else {
@@ -213,6 +218,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let round = rect.height / 2.0;
         let field_of = named(("typing", &typing.key));
         let is_focused = self.look.focused == Some(field_of);
+
         let edge = if is_focused {
             mixed(wear.line, wear.accent, 0.5)
         } else {
@@ -220,8 +226,10 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
         let around = self.on.of(AROUND_THE_BUTTON);
         let side = rect.height - 2.0 * around;
+
         let button = Rect::new(rect.right() - around - side, rect.y + around, side, side);
         let aside = self.on.of(ASIDE);
+
         let field = Rect {
             x: rect.x + aside,
             width: (button.x - rect.x - 2.0 * aside).max(0.0),

@@ -162,6 +162,7 @@ impl<A: App> Face<A> {
 
         match event.key {
             Key::Letter('c' | 'x') if is_with_control && is_secret => return true,
+
             Key::Letter('c' | 'x') if is_with_control => {
                 let selected = field.selected_text().map(str::to_owned);
 
@@ -243,6 +244,7 @@ impl<A: App> Face<A> {
                 Some(region) => {
                     self.regions.insert(region.key.clone(), scrolled);
                 }
+
                 None => self.scrolled = scrolled,
             }
         }
@@ -280,11 +282,13 @@ impl<A: App> Face<A> {
 
             (Some(_), Key::Menu) => self.open_a_menu_at(who),
             (Some(_), Key::Function(10)) if held == Modifiers::SHIFT => self.open_a_menu_at(who),
+
             (Some(Deed::Say(_) | Deed::OpenTheMenu | Deed::Raise(_) | Deed::Strike(_)), key)
                 if is_enter(key) || key == Key::Letter(' ') =>
             {
                 self.do_the_deed(who, now);
             }
+
             _ => {}
         }
     }

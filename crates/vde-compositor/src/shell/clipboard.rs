@@ -554,9 +554,11 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for Shell {
             ext_data_control_device_v1::Request::SetSelection { source } => {
                 (Shelf::Copied, source.map(Source::Control))
             }
+
             ext_data_control_device_v1::Request::SetPrimarySelection { source } => {
                 (Shelf::Selected, source.map(Source::Control))
             }
+
             _ => return,
         };
 

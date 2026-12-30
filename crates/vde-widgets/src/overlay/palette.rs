@@ -446,6 +446,7 @@ impl<T: Clone> Palette<T> {
                 ..Coming::from(Entrance::Row(place as u64), (0.0, -on.of(6.0)))
                     .after(A_ROW_AFTER_ANOTHER * row as f32)
             });
+
             let entry = &self.entries[place];
             let picture = self.pictures.get(place).and_then(Option::as_ref);
 
@@ -564,6 +565,7 @@ impl<T> Entry<T> {
         };
         let aside = on.of(ASIDE);
         let side = on.of(PICTURE);
+
         let icon = Rect::new(row.x + aside, row.y, side, row.height);
         let left = icon.right() + on.of(AFTER_IT);
         let within = Rect {
@@ -586,6 +588,7 @@ impl<T> Entry<T> {
             on.measure.letters(Size::Plain).height,
             on.measure.letters(Size::Small).height,
         );
+
         let whole = if self.about.is_empty() {
             name
         } else {

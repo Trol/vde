@@ -91,6 +91,7 @@ impl<A: App> Face<A> {
         let wished = offered
             .at
             .map(|(x, y)| self.extent.within(x.into(), y.into()));
+
         let at = wished
             .or(self.offered_at.filter(|_| self.has_just_picked))
             .or(self.pointed)

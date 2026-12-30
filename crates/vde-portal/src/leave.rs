@@ -48,6 +48,7 @@ pub fn program_for_it(
 
 fn chosen(answer: &str) -> Option<Results> {
     let mut said = answer.lines().map(|line| Variant::from(line.to_owned()));
+
     let choice = said.next()?;
 
     Some(

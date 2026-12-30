@@ -75,6 +75,7 @@ impl Wear {
         let bar = toward_text(0.035);
         let raised = toward_text(0.08);
         let lifted = toward_text(0.14);
+
         let text = legible(theme.foreground, lifted, TEXT);
         let ink = |colour: Rgb| legible(colour, lifted, LETTER);
         let accent = legible(theme.accent, bar, ACCENT);

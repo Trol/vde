@@ -99,6 +99,7 @@ fn press_a_letter(desk: &mut Desk) {
 #[test]
 fn a_bar_of_any_program_keeps_its_place_free_of_windows_and_of_what_comes_after_it() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut other = desk.enter();
 
@@ -124,8 +125,10 @@ fn a_bar_of_any_program_keeps_its_place_free_of_windows_and_of_what_comes_after_
 #[test]
 fn a_launcher_of_another_program_has_the_keys_while_it_is_there() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut other = desk.enter();
+
     let _seats = (program.seat(), other.seat());
 
     let _pane = program.opened(&mut desk, 100, 100);
@@ -155,8 +158,10 @@ fn a_launcher_of_another_program_has_the_keys_while_it_is_there() {
 #[test]
 fn a_surface_that_wants_keys_once_clicked_gives_them_back_to_the_window_clicked_next() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut other = desk.enter();
+
     let _seats = (program.seat(), other.seat());
 
     let _pane = program.opened(&mut desk, 100, 100);
@@ -168,6 +173,7 @@ fn a_surface_that_wants_keys_once_clicked_gives_them_back_to_the_window_clicked_
     desk.talk(&mut other);
     press_a_letter(&mut desk);
     desk.talk(&mut other);
+
     assert!(!has_heard_a_key(&other));
 
     desk.point_at(500, 10);
@@ -175,6 +181,7 @@ fn a_surface_that_wants_keys_once_clicked_gives_them_back_to_the_window_clicked_
     desk.release(LEFT);
     press_a_letter(&mut desk);
     desk.talk(&mut other);
+
     assert!(has_heard_a_key(&other));
 
     program.heard.typed.clear();
@@ -183,13 +190,16 @@ fn a_surface_that_wants_keys_once_clicked_gives_them_back_to_the_window_clicked_
     desk.release(LEFT);
     press_a_letter(&mut desk);
     desk.talk(&mut program);
+
     assert!(has_heard_a_key(&program));
 }
 
 #[test]
 fn a_surface_that_is_nowhere_as_wide_as_it_says_is_cut_off() {
     let mut desk = Desk::new();
+
     let mut other = desk.enter();
+
     let bar = other.layered(Layer::Top);
 
     bar.raw.set_anchor(Anchor::Top | Anchor::Left);

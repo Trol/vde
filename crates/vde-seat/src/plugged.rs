@@ -121,12 +121,15 @@ mod tests {
         let mut plugged = Plugged::default();
 
         plugged.heard(&told_by_udev(b"ACTION=add\0SUBSYSTEM=sound\0"));
+
         assert!(plugged.is_nothing());
 
         plugged.heard(&told_by_udev(b"SUBSYSTEM=input\0DEVNAME=input/event3\0"));
+
         assert_eq!((plugged.inputs, plugged.screens), (true, false));
 
         plugged.heard(b"change@/devices/card1\0ACTION=change\0SUBSYSTEM=drm\0HOTPLUG=1\0");
+
         assert_eq!((plugged.inputs, plugged.screens), (true, true));
     }
 
@@ -138,6 +141,7 @@ mod tests {
             let mut plugged = Plugged::default();
 
             plugged.heard(&whole[..length]);
+
             assert!(plugged.is_nothing(), "{length}");
         }
     }

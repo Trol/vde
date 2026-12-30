@@ -286,6 +286,7 @@ impl Graph {
         let (Some(transport), Some(clock)) = (&self.transport, &self.clock) else {
             return Ok(());
         };
+
         let (record, own) = (&transport.record, clock.word(CLOCK_ID)?);
         let now = nanoseconds();
 
@@ -449,6 +450,7 @@ mod tests {
         let mut two = two(OURS);
 
         assert!(two.graph.is_done().unwrap());
+
         two.graph.show(3).unwrap();
 
         assert!(is_signalled(&two.wakes));
@@ -464,6 +466,7 @@ mod tests {
 
         two.graph.targets[0].trigger(0).unwrap();
         two.graph.was_woken().unwrap();
+
         assert!(two.graph.is_done().unwrap());
     }
 
@@ -475,7 +478,9 @@ mod tests {
         two.graph.show(0).unwrap();
 
         assert!(!is_signalled(&two.wakes));
+
         two.graph.was_woken().unwrap();
+
         assert!(two.graph.is_done().unwrap());
     }
 
@@ -484,6 +489,7 @@ mod tests {
         let mut two = two(THEIRS);
 
         two.graph.show(2).unwrap();
+
         assert_eq!(two.exchange.word(0).unwrap(), 0);
 
         two.graph.targets.remove(0);
@@ -502,9 +508,11 @@ mod tests {
         let mut two = two(OURS);
 
         two.graph.runs(false).unwrap();
+
         assert_eq!(Status::of(two.own.word(STATUS).unwrap()), Status::Inactive);
 
         two.graph.show(1).unwrap();
+
         assert!(!is_signalled(&two.wakes));
     }
 }

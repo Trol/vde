@@ -159,15 +159,19 @@ impl Seen {
 
         match asked.step {
             Step::Again => {}
+
             Step::Onward if is_another => {
                 self.before.push(left);
                 self.after.clear();
             }
+
             Step::Onward => {}
+
             Step::Back => {
                 self.before.pop();
                 self.after.push(left);
             }
+
             Step::Forward => {
                 self.after.pop();
                 self.before.push(left);
@@ -273,6 +277,7 @@ impl Seen {
         let count = self.listing.order.len();
         let is_one_again = {
             let mut letters = self.letters.chars();
+
             let first = letters.next();
 
             letters.clone().next().is_some() && letters.all(|letter| Some(letter) == first)
@@ -283,6 +288,7 @@ impl Seen {
             self.letters.clone()
         };
         let stands_at = self.listing.chosen.stands_at().unwrap_or_default();
+
         let from = if is_going_on && !is_one_again {
             stands_at
         } else {
@@ -341,15 +347,20 @@ mod tests {
         let mut seen = Seen::at(PathBuf::from("/a/b/c"));
 
         go(&mut seen, "/a", &["b", "x"]);
+
         assert_eq!(chosen(&seen), [PathBuf::from("/a/b")]);
 
         go(&mut seen, "/other", &[]);
+
         assert!(seen.step(Step::Back, 1));
+
         seen.take(folder("/a", &["b"]), &Files::default());
+
         assert!(seen.can_go(Step::Back));
         assert!(seen.can_go(Step::Forward));
 
         go(&mut seen, "/third", &[]);
+
         assert!(!seen.can_go(Step::Forward));
     }
 
@@ -359,7 +370,9 @@ mod tests {
 
         go(&mut seen, "/a", &["b", "c", "d"]);
         seen.pick(&Pick::Only(1), Instant::now());
+
         assert!(seen.step(Step::Again, 1));
+
         seen.take(folder("/a", &["a", "b", "c"]), &Files::default());
 
         assert_eq!(chosen(&seen), [PathBuf::from("/a/c")]);

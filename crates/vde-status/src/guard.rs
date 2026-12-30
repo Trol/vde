@@ -49,6 +49,7 @@ async fn watch(told: &impl Fn(Guarded) -> bool) -> zbus::Result<bool> {
         .msg_type(Type::Signal)
         .sender(LOGIND)
         .build()?;
+
     let mut heard = MessageStream::for_match_rule(rule, &connection, None).await?;
 
     while let Some(message) =

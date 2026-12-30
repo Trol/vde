@@ -75,6 +75,7 @@ impl Mimes {
 
     fn learn_a_glob(&mut self, line: &str) {
         let mut parts = line.split(':');
+
         let (Some(weight), Some(mime), Some(glob)) = (
             parts.next().and_then(|weight| weight.parse::<u32>().ok()),
             parts.next(),
@@ -124,6 +125,7 @@ impl Mimes {
         self.of_a_name(&name).map_or_else(
             || {
                 let mut start = Vec::new();
+
                 let read = File::open(path)
                     .and_then(|file| file.take(512).read_to_end(&mut start))
                     .is_ok();
@@ -153,6 +155,7 @@ impl Mimes {
                 || mime.to_owned(),
                 |name| {
                     let mut letters = name.chars();
+
                     let first = letters.next().into_iter().flat_map(char::to_uppercase);
 
                     first.chain(letters.clone()).collect()
@@ -212,6 +215,7 @@ fn of_what_it_holds(start: &[u8]) -> &'static str {
         (b"GIF8", "image/gif"),
         (b"SQLite format 3", "application/vnd.sqlite3"),
     ];
+
     let is_text = match std::str::from_utf8(start) {
         Ok(text) => !text.contains('\0'),
         Err(error) => error.error_len().is_none() && !start.contains(&0),

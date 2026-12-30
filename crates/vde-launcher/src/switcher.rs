@@ -89,6 +89,7 @@ impl Grid {
 
         let most = |length: i32| length * OUT_OF_A_HUNDRED / 100 - AROUND + BETWEEN;
         let count = count.max(1) as i32;
+
         let grid = |wide: i32| Self {
             in_a_row: (most(room.width) / (wide + BETWEEN)).clamp(1, count),
             wide,
@@ -173,6 +174,7 @@ fn draw_a_window(
 
     let wear = *on.wear;
     let ground = mixed(wear.ground, wear.raised, 0.6);
+
     let behind = if is_chosen {
         mixed(ground, wear.accent, 0.2)
     } else {
@@ -194,6 +196,7 @@ fn draw_a_window(
         ..rect
     };
     let side = on.of(SIGN);
+
     let sign = Rect { width: side, ..row };
 
     match picture {
@@ -265,6 +268,7 @@ impl App for Switcher {
 
     fn view(&self) -> Element<Message> {
         let (in_a_row, cells) = self.cells();
+
         let rows = cells.chunks(in_a_row).map(|row| {
             Element::row(
                 [Element::Spread]
@@ -355,6 +359,7 @@ mod tests {
 
         says.send(1).unwrap();
         drop(says);
+
         assert_eq!(held_long_enough(&steps), None);
 
         let (says, steps) = channel();
@@ -365,6 +370,7 @@ mod tests {
         });
 
         assert_eq!(held_long_enough(&steps), Some(2));
+
         holds.join().unwrap();
     }
 

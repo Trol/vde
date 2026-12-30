@@ -62,6 +62,7 @@ impl App for Launcher {
 
         thread::spawn(move || {
             let mut shelf = shelf.lock();
+
             let icons = shelf.icons(&dress);
 
             post.send(Message::Pictured(pictures_of(&programs, icons)))
@@ -157,6 +158,7 @@ fn say_which(program: &Entry) {
 fn offered(ids: &[String]) -> Vec<Entry> {
     let programs = most_used_first(vde_programs::all());
     let place = |entry: &Entry| ids.iter().position(|id| *id == entry.id);
+
     let mut offered: Vec<Entry> = programs
         .iter()
         .filter(|entry| place(entry).is_some())

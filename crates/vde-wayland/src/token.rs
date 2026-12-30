@@ -16,6 +16,7 @@ pub fn token_to_come_to_the_front() -> Option<String> {
     let connection = Connection::connect_to_env().ok()?;
     let (globals, mut queue) = Globals::offered::<Given>(&connection).ok()?;
     let handle = queue.handle();
+
     let activation: XdgActivationV1 = globals.bind(&handle, 1..=1, ()).ok()?;
     let mut given = Given::default();
 

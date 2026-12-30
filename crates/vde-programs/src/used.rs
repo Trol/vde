@@ -62,6 +62,7 @@ impl Used {
         let mut used = Self::load();
 
         used.add(id, now());
+
         let _ = used.keep(&path);
     }
 
@@ -82,6 +83,7 @@ impl Used {
             .lines()
             .filter_map(|line| {
                 let mut words = line.split('\t');
+
                 let id = words.next()?.to_owned();
                 let weight = words
                     .next()?

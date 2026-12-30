@@ -152,6 +152,7 @@ pub fn most_seen_in(pixels: impl IntoIterator<Item = Rgb>) -> Rgb {
     let most = (0..PARTS)
         .max_by(|one, other| around(*one).total_cmp(&around(*other)))
         .unwrap_or_default();
+
     let is_lively = around(most) > count * LEAST_SHARE;
 
     Oklch {
@@ -188,6 +189,7 @@ mod tests {
     fn the_liveliest_colour_of_a_picture_counts_and_not_the_most_common() {
         let night = std::iter::repeat_n(Rgb::new(0x12, 0x12, 0x14), 900);
         let sunset = std::iter::repeat_n(Rgb::new(0xe0, 0x70, 0x30), 100);
+
         let found = Oklch::from(most_seen_in(night.clone().chain(sunset)));
 
         assert!(found.away_from(50.0) < 15.0, "{found:?}");

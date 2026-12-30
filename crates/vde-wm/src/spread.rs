@@ -16,6 +16,7 @@ pub fn spread(windows: &[Rect], within: Rect, gap: i32) -> Vec<Rect> {
         (origin.x + size.width / 2, origin.y + size.height / 2)
     };
     let rows = windows.len().div_ceil(grid.beside) as i32;
+
     let whole = rows * grid.cell.height + (rows - 1) * gap;
     let mut put = vec![Rect::default(); windows.len()];
 
@@ -139,6 +140,7 @@ mod tests {
     fn what_was_on_the_left_stays_on_the_left() {
         let right = Rect::new(900, 100, 600, 600);
         let left = Rect::new(0, 100, 600, 600);
+
         let put = spread(&[right, left], SCREEN, GAP);
 
         assert!(put[1].right() < put[0].origin.x);

@@ -283,6 +283,7 @@ fn option(
             }
         })
     };
+
     let control = Setting::Choice {
         chosen: options.iter().position(|(_, value)| *value == now),
         options: options
@@ -317,11 +318,14 @@ mod tests {
         let mut settings = Settings::default();
 
         assert_eq!(layouts.len(), 3);
+
         added(&named("Italian")).make(&mut settings);
+
         assert_eq!(settings.keyboard.layout.as_deref(), Some("it"));
         assert_eq!(settings.keyboard.variant, "");
 
         added(&named("English (US, intl.)")).make(&mut settings);
+
         assert_eq!(settings.keyboard.layout.as_deref(), Some("it,us"));
         assert_eq!(settings.keyboard.variant, ",intl");
         assert_eq!(used_by(&settings.keyboard).len(), 2);

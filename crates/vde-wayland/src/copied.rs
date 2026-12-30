@@ -94,6 +94,7 @@ impl Copies {
         let (globals, queue) = Globals::offered::<Heard>(&wire.connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
+
         let manager: ExtDataControlManagerV1 =
             globals
                 .bind(&handle, 1..=1, ())
@@ -152,6 +153,7 @@ impl Giver {
 
         source.offer(OURS.to_owned());
         self.device.set_selection(Some(&source));
+
         let _ = self.connection.flush();
     }
 }

@@ -238,11 +238,13 @@ impl Nearby {
 
             match taken::<u32>(&said, "State") {
                 Some(JOINED) => return Ok(()),
+
                 None | Some(LEAVING..) => {
                     return Err(NotJoined::TurnedAway {
                         name: self.name.clone(),
                     });
                 }
+
                 Some(_) => thread::sleep(LOOKS_EVERY),
             }
         }
@@ -272,6 +274,7 @@ impl Tunnel {
                             )
                             .await?
                     }
+
                     None => {
                         connection
                             .call_method(
@@ -315,6 +318,7 @@ impl Around {
 
                 if looked.is_none_or(|at| at.elapsed() >= LOOKS_EVERY) {
                     let _ = block_on(look_again(&connection));
+
                     looked = Some(Instant::now());
                 }
 
@@ -722,6 +726,7 @@ mod tests {
     fn reached(done: &Done) -> (Connection, Connection) {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let done = done.clone();
+
         let server = thread::spawn(move || {
             let point = |name, strength, newer| Point {
                 name,
@@ -793,6 +798,7 @@ mod tests {
 
         done.0.lock().clear();
         block_on(home.joined_over(&client, Some(WORKS))).unwrap();
+
         assert_eq!(*done.0.lock(), [WORKS, "deleted"]);
     }
 

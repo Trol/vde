@@ -28,6 +28,7 @@ impl Settings {
             Err(source) if source.kind() == io::ErrorKind::NotFound => String::new(),
             Err(source) => return Err(Error::Read { path, source }),
         };
+
         let after = self.edited(&path, &before)?;
 
         if after == before {
@@ -45,6 +46,7 @@ impl Settings {
         let usual = Self::default();
         let keyboard = &self.keyboard;
         let said = |text: &str| (!text.is_empty()).then(|| Value::from(text));
+
         let told = [
             (
                 ["", "appearance"],
@@ -437,6 +439,7 @@ impl Settings {
                 .find(|(turn, _)| *turn == screen.turned)
                 .filter(|(turn, _)| *turn != Turn::default())
                 .map(|(_, name)| Value::from(*name));
+
             let told = [
                 ("on", unless_usual(&screen.is_on, &true)),
                 ("main", unless_usual(&screen.is_main, &false)),
@@ -518,6 +521,7 @@ pub(crate) fn replaced(path: &Path, text: &str) -> io::Result<()> {
     fs::create_dir_all(folder)?;
 
     let mut file = File::create(&beside)?;
+
     let done = file
         .write_all(text.as_bytes())
         .and_then(|()| file.sync_all())
@@ -729,6 +733,7 @@ mod tests {
 
         for settings in [everything(), Settings::default(), everything()] {
             settings.write(&path).unwrap();
+
             assert_eq!(Settings::read(&path).unwrap().panel, settings.panel);
             assert_eq!(Settings::read(&path).unwrap().keyboard, settings.keyboard);
             assert_eq!(

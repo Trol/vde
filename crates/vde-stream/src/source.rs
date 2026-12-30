@@ -302,6 +302,7 @@ impl Source {
 
         let (offers, changes) = (self.offers.cast_signed(), self.changes.cast_signed());
         let has_a_format = self.format.is_some();
+
         let kinds = [
             (said::ENUM_FORMAT, CAN_BE_READ | offers),
             (said::META, CAN_BE_READ),
@@ -340,6 +341,7 @@ impl Source {
             Pod::Int(PARAMS | INFO),
             Pod::Int(params.len() as i32),
         ];
+
         let info = Pod::Struct(info.into_iter().chain(kinds).collect());
 
         self.say(
@@ -357,6 +359,7 @@ impl Source {
             mut fds,
         } = heard;
         let mut said = said.into_reader().ok_or(Error::NotUnderstood)?;
+
         let understood = match by {
             said::CORE => self.take_from_the_core(what, &mut said, &mut fds, news)?,
             said::NODE => self.take_of_the_node(what, &mut said, &mut fds, news)?,
@@ -396,6 +399,7 @@ impl Source {
                     .fd()
                     .and_then(|at| fds.get_mut(at))
                     .and_then(Option::take);
+
                 let (Some(id), Some(fd)) = (id, fd) else {
                     return Ok(None);
                 };
@@ -443,6 +447,7 @@ impl Source {
             events::TRANSPORT => {
                 let (woken, tells) = (fd(said.fd()), fd(said.fd()));
                 let record = self.region(said);
+
                 let (Some(woken), Some(tells), Some(record)) = (woken, tells, record) else {
                     return Ok(None);
                 };

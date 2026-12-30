@@ -280,6 +280,7 @@ impl Pipelines {
             offset: 0,
             size: size_of::<Look>() as u32,
         }];
+
         let laid_out = vk::PipelineLayoutCreateInfo::default()
             .set_layouts(&sets)
             .push_constant_ranges(&constants);

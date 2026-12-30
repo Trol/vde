@@ -605,6 +605,7 @@ impl Shell {
             return;
         };
         let area = self.area_of_window(window);
+
         let size = toplevel
             .geometry
             .map(|geometry| geometry.size)
@@ -652,6 +653,7 @@ impl Shell {
             .map(|geometry| geometry.size)
             .or_else(|| self.size_of(popup.surface))
             .unwrap_or_default();
+
         let area = Rect { origin: at, size };
 
         cast.enters(
@@ -730,6 +732,7 @@ impl Shell {
             return;
         };
         let mut change = surface.next();
+
         let fence = match &surface.timed {
             Some(timed) => timeline::agreed(timed, &mut change),
             None => change
@@ -828,6 +831,7 @@ impl Shell {
             return;
         };
         let mut change: Change = mem::take(&mut surface.waiting);
+
         let geometry = change.geometry.take();
         let is_bare = matches!(change.attached, Some(None));
         let moved = change.moved;
@@ -950,6 +954,7 @@ impl Shell {
 
     fn forget(&mut self, id: SurfaceId) {
         self.take_out(id);
+
         let Some(surface) = self.surfaces.remove(&id) else {
             return;
         };

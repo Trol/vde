@@ -78,6 +78,7 @@ impl Dispatch<ExtWorkspaceHandleV1, ()> for Heard {
 #[test]
 fn a_bar_of_any_kind_shows_the_desktops_and_goes_to_another() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut bar = desk.enter();
 
@@ -100,20 +101,24 @@ fn a_bar_of_any_kind_shows_the_desktops_and_goes_to_another() {
 
     desk.shell.has_desks(3);
     desk.talk(&mut bar);
+
     assert_eq!(bar.heard.pages.len(), 3);
 
     bar.heard.pages[2].raw.activate();
     desk.talk(&mut bar);
+
     assert_eq!(desk.areas().len(), 1);
 
     manager.commit();
     desk.talk(&mut bar);
+
     assert!(desk.areas().is_empty());
     assert_eq!(bar.heard.pages[2].state, State::Active);
     assert_eq!(bar.heard.pages[0].state, State::empty());
 
     desk.shell.has_desks(1);
     desk.talk(&mut bar);
+
     assert_eq!(bar.heard.pages.len(), 1);
     assert_eq!(desk.areas().len(), 1);
 }
@@ -142,16 +147,20 @@ fn a_window_goes_along_to_another_desktop_and_the_panel_brings_the_person_back()
 
     panel.heard.windows[0].raw().activate();
     desk.talk(&mut panel);
+
     assert_eq!(panel.heard.desks, [3, 1, 0]);
 
     panel.heard.windows[1].raw().send(0);
     desk.talk(&mut panel);
+
     assert_eq!(desks(&panel), [(1, true), (0, true)]);
     assert_eq!(desk.areas().len(), 2);
 
     let second = desk.shell.desktop.latest_first()[1].0;
 
     assert_ne!(second, WindowId::default());
+
     desk.shell.go_to_the_desk(2);
+
     assert_eq!(desk.areas().len(), 1);
 }

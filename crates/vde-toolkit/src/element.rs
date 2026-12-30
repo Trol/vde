@@ -712,6 +712,7 @@ impl<M> Element<M> {
             Self::Several(_, all) | Self::Rows(all) => {
                 all.iter().for_each(|element| element.each_typing(done))
             }
+
             Self::Card(inner)
             | Self::AtMost(_, inner)
             | Self::Middle(inner)

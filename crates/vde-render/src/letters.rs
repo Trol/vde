@@ -201,6 +201,7 @@ impl Letters {
 
     pub fn measure(&self, scale: f32) -> Measure {
         let mut fonts = self.fonts().lock();
+
         let mut letters = |size| {
             let metrics = fonts.metrics(&voice_of(size, false, scale));
 
@@ -237,6 +238,7 @@ impl Letters {
 
         let mut fonts = self.fonts().lock();
         let mut kept = self.sheet.borrow_mut();
+
         let mut sheet = match kept.take() {
             Some(sheet) => sheet,
             None => Sheet::new(&self.pipelines, Sheet::FIRST_SIDE)?,
@@ -287,6 +289,7 @@ pub(crate) fn voice_of(size: Written, is_bold: bool, scale: f32) -> Voice {
 fn shape_of(mark: Mark, fonts: &mut Fonts) -> Option<Shape> {
     match mark {
         Mark::Glyph(glyph) => fonts.shape(glyph),
+
         Mark::Icon(icon, side) => {
             let length = i32::try_from(side).ok()?;
 

@@ -373,6 +373,7 @@ impl Dispatch<WpColorManagementOutputV1, String> for Shell {
             known.map(|(number, _)| number),
             known.map(|(_, colours)| colours),
         );
+
         let made = shell.describes(image_description, told, true, data);
 
         if known.is_none() {
@@ -523,6 +524,7 @@ impl Dispatch<WpImageDescriptionCreatorParamsV1, Mutex<Said>> for Shell {
         const STEEPEST: f64 = 10.0;
 
         let mut said = said.lock();
+
         let is_first = match request {
             Request::Create { image_description } => {
                 let described = said.described().filter(|_| said.is_whole());

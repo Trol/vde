@@ -91,6 +91,7 @@ pub fn of(files: &Files) -> Element<Message> {
 
     let into = files.shown().path().to_path_buf();
     let is_a_list = files.by.arranged == Arranged::List && !files.shown().listing.order.is_empty();
+
     let body = if is_a_list {
         Element::column(vec![
             Element::around(BESIDE, ABOVE / 2.0, heads(&files.by)),
@@ -194,9 +195,11 @@ fn crumbs(path: &Path, files: &Files) -> Vec<Crumb<Message>> {
         .joined
         .iter()
         .map(|share| (share.at.as_path(), name_of_a_share(files, share)));
+
     let drive = drives.chain(shares).find(|(at, _)| path.starts_with(at));
     let of_the_drive = drive.as_ref().map(|(at, _)| *at);
     let home = env::home_dir().filter(|home| path.starts_with(home));
+
     let mut folders: Vec<&Path> = path
         .ancestors()
         .take_while(|folder| {
@@ -238,6 +241,7 @@ fn places(files: &Files) -> Element<Message> {
         .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
     };
     let Places { own, favourites } = &*files.places;
+
     let groups = [
         (
             "Places",
@@ -336,6 +340,7 @@ fn drive_of(files: &Files, drive: &Drive) -> Element<Message> {
     let of_the_menu = drive.clone();
     let can_be_let_go = drive.at.is_some() && drive.make != Make::BuiltIn;
     let at = drive.at.as_ref();
+
     let spot = Element::Spot(Spot {
         tone: if at.is_some() {
             Tone::Plain
@@ -412,6 +417,7 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
             entered: goes_on.clone(),
         })
     };
+
     let mut parts = match &visit.stage {
         Stage::Address => vec![
             Element::heading("Connect to a share"),
@@ -683,6 +689,7 @@ impl Shown {
         } else {
             sized(entry.size)
         };
+
         let told = [
             (
                 match (entry.is_broken, entry.is_link) {
@@ -747,6 +754,7 @@ fn told_below(files: &Files) -> Element<Message> {
     let seen = files.shown();
     let whole = seen.listing.order.len();
     let chosen: Vec<&Entry> = seen.listing.chosen_entries().collect();
+
     let told = if chosen.is_empty() {
         if seen.asked.is_some() && seen.listing.folder.entries.is_empty() {
             "Reading…".to_owned()
@@ -1078,6 +1086,7 @@ pub fn about(files: &Files) -> Leaf<Message> {
         files.by.icon(),
     );
     let named = kind.as_deref().map(|kind| files.mimes.name_of(kind));
+
     let mut head = vec![Element::column(vec![
         Element::title(title),
         small(

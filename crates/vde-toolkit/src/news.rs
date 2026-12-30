@@ -36,6 +36,7 @@ impl<M: Clone> From<News<M>> for Element<M> {
             tone: Tone::Faint,
             is_bold: false,
         });
+
         let head = Self::beside(vec![
             title,
             told,
@@ -59,6 +60,7 @@ impl<M: Clone> From<News<M>> for Element<M> {
 
             Self::around(0.0, ABOVE_THE_ACTIONS, Self::row(buttons.collect()))
         });
+
         let told = Self::close(
             std::iter::once(head)
                 .chain(body)

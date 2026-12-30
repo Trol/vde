@@ -128,6 +128,7 @@ impl Globals {
     {
         let queue = Queue::on(connection);
         let offers = Offers::default();
+
         let register = Arc::new(Register {
             offers: offers.clone(),
             onward: queue
@@ -349,6 +350,7 @@ mod tests {
                 u32::from_ne_bytes(bytes)
             };
             let (opcode, made) = (word(4) & 0xffff, word(8));
+
             let answer = if opcode == SYNC {
                 [said(made, 0, &[0]), said(DISPLAY, DELETED, &[made])].concat()
             } else {

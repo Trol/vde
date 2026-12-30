@@ -379,6 +379,7 @@ impl Ready {
         let name = own_name();
         let title = app.title();
         let screen = screen.or_else(|| self.wire.screen_named(&app.screen()?));
+
         let opening = Opening {
             app_id: &name,
             title: &title,

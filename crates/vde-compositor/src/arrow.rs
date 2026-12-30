@@ -66,6 +66,7 @@ fn away_from((x, y): (f64, f64)) -> f64 {
     sides()
         .map(|((from_x, from_y), (to_x, to_y))| {
             let (way_x, way_y) = (to_x - from_x, to_y - from_y);
+
             let along =
                 ((x - from_x) * way_x + (y - from_y) * way_y) / way_x.mul_add(way_x, way_y * way_y);
             let along = along.clamp(0.0, 1.0);

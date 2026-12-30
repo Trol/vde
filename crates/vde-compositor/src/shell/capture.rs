@@ -354,6 +354,7 @@ impl Shell {
             Source::Window(id) => {
                 let toplevel = self.toplevels.get(id)?;
                 let area = self.area_of_window(self.desktop.window(*id)?);
+
                 let area = Rect {
                     size: toplevel
                         .geometry
@@ -370,6 +371,7 @@ impl Shell {
                     .iter()
                     .find(|screen| screen.area.holds(middle))
                     .or_else(|| self.screens.first())?;
+
                 let within = Rect {
                     origin: Point {
                         x: area.origin.x.saturating_sub(screen.area.origin.x),
@@ -398,6 +400,7 @@ impl Shell {
             .as_ref()
             .and_then(|source| self.view_of(source))
             .map(|view| view.area.size);
+
         let session = Session {
             number,
             source: source.filter(|_| size.is_some()),
@@ -685,6 +688,7 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for Shell {
         let Some(at) = captures.frames.iter().position(|frame| frame.raw == *raw) else {
             return;
         };
+
         let gone = captures.frames.swap_remove(at);
 
         captures.waiting.retain(

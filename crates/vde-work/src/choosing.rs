@@ -109,6 +109,7 @@ impl Sort {
                 Some(family) => kind
                     .split_once('/')
                     .is_some_and(|(of_a_kind, _)| of_a_kind == family),
+
                 None => {
                     let wanted = mimes.known_as(wanted);
 
@@ -140,6 +141,7 @@ fn matches(pattern: &[char], name: &[char]) -> bool {
                 at += 1;
                 continue;
             }
+
             Some('?') => Some(1),
             Some('[') => one_of(&pattern[at..], name[read]),
             Some(letter) => (*letter == name[read]).then_some(1),
@@ -170,6 +172,7 @@ fn one_of(class: &[char], letter: char) -> Option<usize> {
             .get(first + 1..)?
             .iter()
             .position(|letter| *letter == ']')?;
+
     let within = &class[first..end];
     let mut holds = false;
     let mut at = 0;
@@ -254,6 +257,7 @@ mod tests {
 
         asked.told(&mut first).unwrap();
         chosen.told(&mut second).unwrap();
+
         assert_eq!(Choosing::heard(first.as_slice()).unwrap(), asked);
         assert_eq!(Chosen::heard(second.as_slice()).unwrap(), chosen);
         assert!(Chosen::heard([].as_slice()).is_err());

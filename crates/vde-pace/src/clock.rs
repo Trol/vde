@@ -159,6 +159,7 @@ mod tests {
             shortest: ms(5),
             longest: ms(20),
         });
+
         assert_eq!(clock.next(ms(1001)).shown, ms(1005));
     }
 

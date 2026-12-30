@@ -51,6 +51,7 @@ where
             Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })?;
         let (globals, queue) =
             Globals::offered::<S>(&connection).map_err(|source| Error::NoRegistry { source })?;
+
         let shell = globals
             .bind(&queue.handle(), 1..=1, ())
             .map_err(|_| Error::NotOffered {
@@ -78,21 +79,25 @@ impl From<Choosing> for Way {
 impl Bell {
     pub fn stop_the_films(&self) {
         self.shell.stop_films();
+
         let _ = self.connection.flush();
     }
 
     pub fn ring(&self, choosing: Choosing) {
         self.shell.open_launcher(choosing.into());
+
         let _ = self.connection.flush();
     }
 
     pub fn lock(&self) {
         self.shell.lock();
+
         let _ = self.connection.flush();
     }
 
     pub fn leave(&self) {
         self.shell.leave();
+
         let _ = self.connection.flush();
     }
 }

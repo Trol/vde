@@ -159,6 +159,7 @@ fn row_of(part: Part, shown: &[Part]) -> Row {
             }),
         )
     };
+
     let switch = Element::setting(
         name,
         about,

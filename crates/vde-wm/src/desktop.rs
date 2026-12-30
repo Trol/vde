@@ -522,25 +522,30 @@ mod tests {
         desktop.belongs_to(WindowId(2), Some(WindowId(1)));
         desktop.belongs_to(WindowId(4), Some(WindowId(2)));
         desktop.belongs_to(WindowId(1), Some(WindowId(4)));
+
         assert_eq!(seen(&desktop), [1, 2, 4, 3]);
 
         desktop.raise(WindowId(1));
+
         assert_eq!(seen(&desktop), [3, 1, 2, 4]);
         assert_eq!(focused(&desktop), Some(WindowId(1)));
 
         desktop.raise(WindowId(3));
         desktop.raise(WindowId(4));
+
         assert_eq!(seen(&desktop), [3, 1, 2, 4]);
         assert_eq!(focused(&desktop), Some(WindowId(4)));
         assert_eq!(desktop.head_of(WindowId(4)), WindowId(1));
 
         desktop.window_mut(WindowId(1)).unwrap().is_minimized = true;
+
         assert_eq!(seen(&desktop), [3]);
         assert_eq!(focused(&desktop), Some(WindowId(3)));
 
         desktop.raise(WindowId(1));
         desktop.close(WindowId(1));
         desktop.raise(WindowId(3));
+
         assert_eq!(seen(&desktop), [2, 4, 3]);
     }
 
@@ -551,6 +556,7 @@ mod tests {
         desktop.belongs_to(WindowId(2), Some(WindowId(1)));
         desktop.stays_on_top(WindowId(2), true);
         desktop.raise(WindowId(3));
+
         assert_eq!(seen(&desktop), [3, 1, 2]);
         assert_eq!(focused(&desktop), Some(WindowId(3)));
 
@@ -558,10 +564,12 @@ mod tests {
             id: WindowId(4),
             ..Window::default()
         });
+
         assert_eq!(seen(&desktop), [3, 4, 1, 2]);
 
         desktop.stays_on_top(WindowId(1), false);
         desktop.raise(WindowId(3));
+
         assert_eq!(seen(&desktop), [4, 1, 2, 3]);
     }
 
@@ -601,6 +609,7 @@ mod tests {
     #[test]
     fn a_minimized_window_is_seen_and_focused_again_once_it_is_raised() {
         let mut desktop = with_windows([1, 2]);
+
         desktop.window_mut(WindowId(2)).unwrap().is_minimized = true;
 
         assert_eq!(seen(&desktop), [1]);
@@ -629,6 +638,7 @@ mod tests {
             let floating = desktop.place_for(size, free);
 
             assert_eq!(floating.origin.x, left);
+
             desktop.open(Window {
                 id: WindowId(id),
                 floating,
@@ -701,6 +711,7 @@ mod tests {
         }
 
         desktop.screens_changed(&both, &both[..1], LEFT);
+
         assert_eq!(
             [1, 2, 3].map(|id| at(&desktop, id)),
             [(100, 50), (700, 50), (700, 50)]
@@ -708,15 +719,18 @@ mod tests {
 
         desktop.window_mut(WindowId(3)).unwrap().floating.origin.x = 20;
         desktop.screens_changed(&both[..1], &both, LEFT);
+
         assert_eq!(
             [1, 2, 3].map(|id| at(&desktop, id)),
             [(100, 50), (1100, 50), (20, 50)]
         );
 
         desktop.screens_changed(&both, &[("DP-2", LEFT)], LEFT);
+
         assert_eq!([1, 2].map(|id| at(&desktop, id)), [(100, 50), (100, 50)]);
 
         desktop.screens_changed(&[("DP-2", LEFT)], &both, LEFT);
+
         assert_eq!([1, 2].map(|id| at(&desktop, id)), [(100, 50), (1100, 50)]);
     }
 
@@ -727,6 +741,7 @@ mod tests {
         desktop.has_desks(3);
         desktop.send(WindowId(1), Some(0));
         desktop.send(WindowId(2), Some(1));
+
         assert_eq!(seen(&desktop), [1, 3]);
 
         assert!(desktop.go_to(1));
@@ -734,12 +749,14 @@ mod tests {
         assert!(!desktop.go_to(1) && !desktop.go_to(3));
 
         desktop.raise(WindowId(1));
+
         assert_eq!((desktop.shown(), focused(&desktop)), (0, Some(WindowId(1))));
         assert_eq!(desktop.desk_beside(true), None);
         assert_eq!(desktop.desk_beside(false), Some(1));
 
         desktop.go_to(1);
         desktop.has_desks(1);
+
         assert_eq!(seen(&desktop).len(), 3);
     }
 
@@ -760,6 +777,7 @@ mod tests {
         assert_eq!((desktop.shown(), seen(&desktop)), (0, vec![2]));
 
         desktop.send(WindowId(3), Some(0));
+
         assert_eq!(seen(&desktop).len(), 3);
     }
 }

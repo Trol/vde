@@ -178,6 +178,7 @@ mod tests {
         fn at(door: PathBuf, wayland: &mut Wayland) -> Self {
             let connection = Connection::from_socket(UnixStream::connect(door).unwrap()).unwrap();
             let queue = connection.new_event_queue();
+
             let registry = connection.display().get_registry(&queue.handle(), ());
             let mut program = Self {
                 connection,
@@ -217,6 +218,7 @@ mod tests {
                 .find(|(_, offered)| offered == "wp_security_context_manager_v1")
                 .unwrap()
                 .0;
+
             let manager: WpSecurityContextManagerV1 = self.registry.bind(name, 1, &handle, ());
             let sandbox = manager.create_listener(at.as_fd(), ends.as_fd(), &handle, ());
 
@@ -250,7 +252,9 @@ mod tests {
         let door = OwnedFd::from(UnixListener::bind(doors.at("door")).unwrap());
         let sandbox = UnixListener::bind(doors.at("sandbox")).unwrap();
         let mut wayland = Wayland::over(door, Keys::of(Some("us"), "", &[])).unwrap();
+
         let mut program = Program::at(doors.at("door"), &mut wayland);
+
         let open = program.makes_a_sandbox(&sandbox, &mut wayland);
         let inside = Program::at(doors.at("sandbox"), &mut wayland);
 
@@ -263,10 +267,12 @@ mod tests {
         assert!(!inside.is_offered("vde_shell_v1"));
 
         wayland.shell.shut_the_gates();
+
         assert_eq!(wayland.shell.gates().len(), 1);
 
         drop(open);
         wayland.shell.shut_the_gates();
+
         assert_eq!(wayland.shell.gates().len(), 0);
     }
 }

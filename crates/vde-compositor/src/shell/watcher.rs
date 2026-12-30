@@ -486,6 +486,7 @@ impl Dispatch<VdeWindowV1, WindowId> for Shell {
             }
 
             vde_window_v1::Request::Close => shell.ask_to_close(*window),
+
             vde_window_v1::Request::Send { desk } => {
                 shell.send_to_the_desk(*window, desk.checked_sub(1));
             }

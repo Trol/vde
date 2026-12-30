@@ -110,6 +110,7 @@ impl Watcher {
         let item = item_of(&service, sender.unwrap_or_default());
         let is_known = {
             let mut items = self.items.lock();
+
             let is_known = items.contains(&item);
 
             if !is_known {
@@ -206,6 +207,7 @@ impl Kept {
         let at = key.find('/')?;
         let (bus, path) = key.split_at(at);
         let names = fdo::DBusProxy::new(connection).await.ok()?;
+
         let owner = names.get_name_owner(bus.try_into().ok()?).await.ok()?;
         let mut kept = Self {
             emblem: Emblem {
@@ -271,6 +273,7 @@ impl Kept {
             return;
         };
         let nothing_left_out: [&str; 0] = [];
+
         let read = connection
             .call_method(
                 Some(self.bus.as_str()),
@@ -586,6 +589,7 @@ async fn listen(connection: &Connection, asks: &Sender<Ask>) -> zbus::Result<()>
         .sender("org.freedesktop.DBus")
         .member("NameOwnerChanged")
         .build()?;
+
     let ears = Ears::open(
         connection,
         [from(WATCHER)?, from(ITEM)?, from(MENU)?, owned],

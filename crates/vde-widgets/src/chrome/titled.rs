@@ -87,6 +87,7 @@ mod tests {
             ..ChromeLook::default()
         };
         let window = Rect::new(0.0, 0.0, 400.0, 300.0);
+
         let chrome = Chrome::titled(window, &Measure::like(1.0, 8.0, 17.0), look);
 
         assert_eq!(chrome.part_at(40.0, 10.0), Some(Part::Empty));

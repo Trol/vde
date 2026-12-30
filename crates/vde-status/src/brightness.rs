@@ -101,6 +101,7 @@ mod tests {
         let found = Brightness::found_in(&lights).unwrap();
 
         fs::remove_dir_all(&lights).unwrap();
+
         assert_eq!((found.now, found.most), (480, 1000));
         assert_eq!(found.clone().raised(0.05).now, 530);
         assert_eq!(found.clone().raised(1.0).now, 1000);

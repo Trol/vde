@@ -136,6 +136,7 @@ impl Shell {
 
         let toplevel = self.toplevels.get(&window)?;
         let process = self.process_of(toplevel.surface)?;
+
         let (at, _) = self
             .returning
             .awaited

@@ -107,6 +107,7 @@ mod tests {
                 .collect(),
             ..Settings::default()
         };
+
         let before = with(&[("DP-1", scaled(1.5))]);
 
         before.write(&path).unwrap();
@@ -132,9 +133,12 @@ mod tests {
         );
 
         trial.begin(&BTreeMap::new()).unwrap();
+
         assert!(trial.is_on());
+
         trial.keep().unwrap();
         trial.take_back().unwrap();
+
         assert_eq!(Settings::read(&path).unwrap().screens["DP-1"], scaled(1.5));
 
         let _ = fs::remove_dir_all(&folder);

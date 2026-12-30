@@ -230,6 +230,7 @@ impl Reader {
 
     pub fn dictionary(&mut self) -> Option<Vec<(String, String)>> {
         let mut parts = self.0.next()?.into_reader()?;
+
         let count = parts.number()?;
 
         (0..count).map(|_| parts.text().zip(parts.text())).collect()
@@ -307,6 +308,7 @@ fn understood(kind: u32, body: &[u8], depth: u32) -> Option<Pod> {
         CHOICE => {
             let how = How::of(word(body, 0)?)?;
             let (length, kind) = (word(body, 8)? as usize, word(body, 12)?);
+
             let values = match length {
                 0 => Vec::new(),
                 _ => body[16..]
@@ -356,6 +358,7 @@ mod tests {
         let mut written = Vec::new();
 
         whole.write(&mut written);
+
         assert_eq!(written.len() % 8, 0);
         assert_eq!(Pod::read(&written), Some(whole));
     }
@@ -396,6 +399,7 @@ mod tests {
         }
 
         deep.write(&mut written);
+
         assert_eq!(Pod::read(&written), None);
 
         written.clear();

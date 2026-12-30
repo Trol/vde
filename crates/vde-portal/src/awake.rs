@@ -99,6 +99,7 @@ impl Holds {
 impl Keeper {
     pub fn hold(&self, who: Option<String>, program: String, keeps: Kept) -> u32 {
         let mut holds = self.holds.lock();
+
         let number = (1..=u32::MAX)
             .map(|step| holds.last.wrapping_add(step))
             .find(|number| *number != 0 && !holds.held.contains_key(number))
@@ -519,16 +520,20 @@ mod tests {
         let second = keeper.hold(None, String::new(), MACHINE);
 
         keeper.hold(Some(":1.1".to_owned()), "Film".to_owned(), SCREENS);
+
         assert_ne!(first, second);
 
         keeper.let_go(first);
+
         assert_eq!(keeper.keeps(), SCREENS);
         assert_eq!(keeper.holds.lock().wanted().program, "Film");
 
         keeper.is_gone(":1.1");
+
         assert_eq!(keeper.keeps(), MACHINE);
 
         keeper.let_go(second);
+
         assert_eq!(keeper.keeps(), Kept::default());
     }
 

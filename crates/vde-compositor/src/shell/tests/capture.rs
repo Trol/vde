@@ -52,9 +52,11 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for Heard {
 
         heard.taken.extend(match event {
             Event::BufferSize { width, height } => Some(Taken::Size(width, height)),
+
             Event::DmabufFormat { format, modifiers } => {
                 Some(Taken::Drawable(format, modifiers.len() / 8))
             }
+
             Event::Done => Some(Taken::AllIsSaid),
             Event::Stopped => Some(Taken::Stopped),
             _ => None,
@@ -185,6 +187,7 @@ fn take_what_is_due(desk: &mut Desk) -> usize {
 #[test]
 fn a_screen_is_captured_at_once_and_then_only_when_it_changed() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     desk.shell.captures_with(Some(7), vec![PLAIN; 2]);
@@ -192,6 +195,7 @@ fn a_screen_is_captured_at_once_and_then_only_when_it_changed() {
     let session = program.session_of_the_screen();
 
     desk.talk(&mut program);
+
     assert_eq!(
         program.heard.taken,
         [
@@ -206,8 +210,11 @@ fn a_screen_is_captured_at_once_and_then_only_when_it_changed() {
     let frame = program.capture(&session, (1000, 800));
 
     desk.talk(&mut program);
+
     assert_eq!(take_what_is_due(&mut desk), 1);
+
     desk.talk(&mut program);
+
     assert_eq!(program.heard.taken.last(), Some(&Taken::Ready));
 
     frame.destroy();
@@ -216,35 +223,44 @@ fn a_screen_is_captured_at_once_and_then_only_when_it_changed() {
 
     desk.talk(&mut program);
     desk.shell.was_stale(Duration::ZERO);
+
     assert_eq!(take_what_is_due(&mut desk), 0);
 
     let _pane = program.opened(&mut desk, 100, 100);
 
     desk.shell.was_stale(Duration::ZERO);
+
     assert_eq!(take_what_is_due(&mut desk), 1);
 }
 
 #[test]
 fn a_buffer_of_another_size_is_refused_and_a_session_ends_with_its_screen() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let session = program.session_of_the_screen();
     let _frame = program.capture(&session, (10, 10));
 
     desk.talk(&mut program);
+
     assert_eq!(take_what_is_due(&mut desk), 0);
+
     desk.talk(&mut program);
+
     assert_eq!(program.heard.taken.last(), Some(&Taken::Failed));
 
     desk.shell.show_on(vec![screen("OTHER", 1.0)]);
     desk.shell.was_stale(Duration::ZERO);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.taken.last(), Some(&Taken::Stopped));
 }
 
 #[test]
 fn a_window_is_listed_and_captured_alone_wherever_it_lies() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut other = desk.enter();
     let pane = program.opened(&mut desk, 300, 200);
@@ -255,6 +271,7 @@ fn a_window_is_listed_and_captured_alone_wherever_it_lies() {
     let _list: ExtForeignToplevelListV1 = other.global();
 
     desk.talk(&mut other);
+
     assert_eq!(other.heard.taken, [Taken::Window("Notes".to_owned())]);
 
     let source = other
@@ -264,6 +281,7 @@ fn a_window_is_listed_and_captured_alone_wherever_it_lies() {
     let _frame = other.capture(&session, (300, 200));
 
     desk.talk(&mut other);
+
     assert!(other.heard.taken.contains(&Taken::Size(300, 200)));
 
     let due = desk.shell.captures_due("DP-1");
@@ -275,7 +293,9 @@ fn a_window_is_listed_and_captured_alone_wherever_it_lies() {
 #[test]
 fn an_older_program_captures_a_part_of_the_screen() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let manager: ZwlrScreencopyManagerV1 = program.global();
     let frame = manager.capture_output_region(
         0,
@@ -289,24 +309,30 @@ fn an_older_program_captures_a_part_of_the_screen() {
     );
 
     desk.talk(&mut program);
+
     assert_eq!(program.heard.taken, [Taken::Offered(100, 50, 400)]);
 
     frame.copy(&program.buffer(100, 50));
     desk.talk(&mut program);
+
     assert_eq!(take_what_is_due(&mut desk), 1);
+
     desk.talk(&mut program);
+
     assert_eq!(program.heard.taken.last(), Some(&Taken::Ready));
 
     let again = manager.capture_output(0, &program.global::<WlOutput>(), &program.handle, ());
 
     again.copy_with_damage(&program.buffer(1000, 800));
     desk.talk(&mut program);
+
     assert_eq!(take_what_is_due(&mut desk), 0);
 }
 
 #[test]
 fn a_film_is_told_of_once_it_is_more_than_a_picture_and_ends_when_it_is_stopped() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut panel = watching(&mut desk);
     let session = program.session_of_the_screen();

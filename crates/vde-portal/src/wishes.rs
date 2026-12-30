@@ -152,6 +152,7 @@ mod tests {
             appearance: Appearance::Light,
             ..Settings::default()
         });
+
         let told = changed(&dark, &light);
 
         assert_eq!(told.len(), 4);

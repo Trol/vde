@@ -13,6 +13,7 @@ use crate::{
 
 pub fn all() -> Vec<Entry> {
     let mut entries: Vec<Entry> = beside_this_program().collect();
+
     let installed = within(&of_data(), &Person::here())
         .into_iter()
         .filter(|entry| entries.iter().all(|own| own.id != entry.id))

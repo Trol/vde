@@ -234,6 +234,7 @@ impl Dispatch<WlSubcompositor, ()> for Shell {
         else {
             return;
         };
+
         let (Some(&child), Some(&parent)) =
             (surface.data::<SurfaceId>(), parent.data::<SurfaceId>())
         else {

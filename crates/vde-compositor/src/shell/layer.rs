@@ -159,6 +159,7 @@ fn laid(
     let at = match (is_at_the_start, is_at_the_end) {
         (true, false) => start.saturating_add(before),
         (false, true) => end.saturating_sub(after).saturating_sub(length),
+
         (true, true) => {
             let room = room.saturating_sub(before).saturating_sub(after);
 
@@ -166,6 +167,7 @@ fn laid(
                 .saturating_add(before)
                 .saturating_add(room.saturating_sub(length) / 2)
         }
+
         (false, false) => start.saturating_add(room.saturating_sub(length) / 2),
     };
 
@@ -202,6 +204,7 @@ impl Dispatch<ZwlrLayerShellV1, ()> for Shell {
         else {
             return;
         };
+
         let made = data.init(id, surface.data::<SurfaceId>().copied());
         let Some(layer) = layer_of(layer) else {
             raw.post_error(
@@ -284,6 +287,7 @@ impl Dispatch<ZwlrLayerSurfaceV1, Option<SurfaceId>> for Shell {
                     next.anchor = anchor;
                     None
                 }
+
                 WEnum::Unknown(_) => Some((Error::InvalidAnchor, "there is no such side")),
             },
 
@@ -314,14 +318,17 @@ impl Dispatch<ZwlrLayerSurfaceV1, Option<SurfaceId>> for Shell {
                     next.wants = Wants::NoKeys;
                     None
                 }
+
                 WEnum::Value(KeyboardInteractivity::Exclusive) => {
                     next.wants = Wants::AllKeys;
                     None
                 }
+
                 WEnum::Value(KeyboardInteractivity::OnDemand) => {
                     next.wants = Wants::KeysOnceClicked;
                     None
                 }
+
                 _ => Some((
                     Error::InvalidKeyboardInteractivity,
                     "keys are not given that way",

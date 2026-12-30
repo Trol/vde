@@ -94,6 +94,7 @@ impl Shelf {
 
     fn sign_of(&self, emblem: &Emblem, picture: Option<Picture>) -> Element<Message> {
         let (key, lines, source) = (emblem.key.clone(), emblem.menu.clone(), self.source.clone());
+
         let menu: Menus<Message> = Rc::new(move || {
             if let Some(source) = &source {
                 source.look_at_the_menu(key.clone());
@@ -102,6 +103,7 @@ impl Shelf {
             entries(&key, &lines)
         });
         let turned = emblem.key.clone();
+
         let sign = Sign {
             picture,
             tone: if emblem.asks_to_be_seen {

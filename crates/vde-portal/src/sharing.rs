@@ -91,6 +91,7 @@ impl Sessions {
 
     fn runs(&self, session: &str, running: Vec<Child>) -> bool {
         let mut sessions = self.0.lock();
+
         let (before, is_there) = match sessions.get_mut(session) {
             Some(session) => (mem::replace(&mut session.running, running), true),
             None => (running, false),
@@ -145,6 +146,7 @@ impl Wanted {
                         Some(mode) => {
                             format!("{} · {} × {}", screen.name, mode.width, mode.height)
                         }
+
                         None => screen.name.clone(),
                     },
                     program: String::new(),
@@ -278,6 +280,7 @@ impl ScreenCast {
                 session.wanted = Wanted::of(&options);
                 (Answered::Chosen as u32, Results::new())
             }
+
             None => (Answered::Failed as u32, Results::new()),
         }
     }
@@ -308,6 +311,7 @@ impl ScreenCast {
                     (Answered::Cancelled as u32, Results::new())
                 }
             }
+
             Ok(None) => (Answered::Cancelled as u32, Results::new()),
             Err(error) => answered(Err(error)),
         }
@@ -365,6 +369,7 @@ fn shared(
     let all = wanted.all(screens_here()?, windows_here()?);
     let restored = wanted.restored_from(&all);
     let is_restored = restored.is_some();
+
     let answer = match restored {
         Some(chosen) => Some(Shared {
             chosen,
@@ -444,6 +449,7 @@ fn filmed(what: &ToShare, has_the_pointer: bool) -> Result<(Child, Node), Unshar
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
+
     let line = child
         .stdout
         .take()
@@ -464,6 +470,7 @@ fn first_line(of: impl Read + Send + 'static, patience: Duration) -> Result<Stri
 
     thread::spawn(move || {
         let mut line = String::new();
+
         let read = BufReader::new(of).read_line(&mut line);
 
         says.send(read.map(|_| line))
@@ -588,6 +595,7 @@ mod tests {
         assert!(Path::new(&second_at).exists());
 
         sessions.end("one");
+
         assert!(!Path::new(&second_at).exists());
     }
 
@@ -599,7 +607,9 @@ mod tests {
             first_line(reads, Duration::from_millis(10)),
             Err(Unshared::Silent { .. })
         ));
+
         drop(says);
+
         assert_eq!(
             first_line(&b"31 33\nmore"[..], Duration::from_secs(5)).unwrap(),
             "31 33\n"

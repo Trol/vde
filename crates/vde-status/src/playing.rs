@@ -297,6 +297,7 @@ mod tests {
             ])
         };
         let itself = said(vec![("Identity", "Music".into())]);
+
         let playing =
             Playing::of("org.mpris.MediaPlayer2.music", &itself, &player("Playing")).unwrap();
 

@@ -76,6 +76,7 @@ impl Raised {
             self.at.size.width.unsigned_abs(),
             self.at.size.height.unsigned_abs(),
         );
+
         let extent = Extent {
             width: width + 2 * AROUND,
             height: height + 2 * AROUND,

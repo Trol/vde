@@ -274,6 +274,7 @@ impl<M: Clone> Page<M> {
 
             all().fold(f32::MIN, f32::max) - all().fold(f32::MAX, f32::min)
         };
+
         let is_across = match &others[..] {
             [(other_x, other_y)] => (other_x - x).abs() > (other_y - y).abs(),
             _ => reach(|at| at.0) > reach(|at| at.1),
@@ -379,9 +380,11 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Many(many) => self.draw_many(many, rect, who),
             Element::Line(line) => self.draw_line(line, rect, who),
             Element::Heads(heads) => self.draw_the_heads(heads, rect, who),
+
             Element::Crumbs(crumbs, rest) => {
                 self.draw_the_crumbs(crumbs, rest.as_ref(), rect, who);
             }
+
             Element::Scrolled(key, inner) | Element::Low(_, key, inner) => {
                 self.draw_scrolled(key, inner, rect, who);
             }
@@ -550,6 +553,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Progress(share) => {
                 let tall = self.on.of(PROGRESS);
                 let track = rect.centered(rect.width, tall);
+
                 let full = Rect {
                     width: (track.width * share.clamp(0.0, 1.0)).max(tall),
                     ..track
@@ -696,6 +700,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             .regions
             .get(key)
             .map_or(0.0, |scrolled| scrolled.clamp(0.0, most));
+
         let whole = Rect {
             y: rect.y - scrolled.round(),
             height: height.max(rect.height),
@@ -724,6 +729,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let between = self.on.of(BETWEEN_ITEMS);
         let (columns, wide) = columns_of(many, rect.width, self.on.measure);
         let tall = self.on.of(many.tall);
+
         let step = tall + between;
         let first = ((self.view.y - rect.y) / step).floor().max(1.0) as usize - 1;
         let last = ((self.view.bottom() - rect.y) / step).ceil().max(0.0) as usize + 1;
@@ -807,6 +813,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
             let over = mixed(self.behind, wear.raised, 0.8);
             let chosen = mixed(self.behind, wear.accent, 0.18);
+
             let behind = match (line.is_chosen, is_pointed) {
                 (true, _) => chosen,
                 (false, true) => over,
@@ -831,6 +838,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             } else {
                 self.on.of(PICTURE_OF_A_HIGH_LINE)
             };
+
             let picture = Rect {
                 x: rect.x + aside,
                 width: side,
@@ -942,6 +950,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let edge = self.on.of(3.0);
         let room = rect.width - 2.0 * edge;
         let last = crumbs.len().saturating_sub(1);
+
         let wides: Vec<f32> = crumbs
             .iter()
             .enumerate()
@@ -1032,6 +1041,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
             let over = mixed(self.behind, wear.raised, 0.8);
             let chosen = mixed(self.behind, wear.accent, 0.18);
+
             let behind = match (cell.is_chosen, is_pointed) {
                 (true, _) => chosen,
                 (false, true) => over,
@@ -1054,6 +1064,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             );
 
             let (side, above) = (self.on.of(cell.side), self.on.of(BETWEEN));
+
             let picture = Rect::new(rect.x, rect.y + above, rect.width, side);
 
             if let Some(drawn) = &cell.picture {
@@ -1105,6 +1116,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             wear.accent
         };
         let chosen = mixed(self.behind, light, 0.18);
+
         let behind = match (is_lit, is_pointed) {
             (true, _) => chosen,
             (false, true) => over,
@@ -1138,6 +1150,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 }
             })
             .collect();
+
         let whole = marks.iter().sum::<f32>() + apart * marks.len().saturating_sub(1) as f32;
         let mut left = (rect.x + (rect.width - whole) / 2.0).round();
 
@@ -1193,11 +1206,13 @@ impl<M: Clone> Pen<'_, '_, M> {
         let deed = self.deed_of(sign.means.as_ref(), sign.menu.as_ref());
         let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
         let over = self.on.wear.raised;
+
         let behind = if is_pointed { over } else { self.behind };
 
         self.on.glow(("sign", who), rect, over, radius, is_pointed);
 
         let (aside, side) = (self.on.of(ASIDE_IN_A_SIGN), self.on.of(side_of(sign)));
+
         let icon = Rect {
             x: rect.x + aside,
             width: side,
@@ -1254,6 +1269,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             (false, true) => (self.behind, wear.raised, wear.text),
             (false, false) => (wear.raised, wear.lifted, wear.text),
         };
+
         let over = if is_held {
             mixed(over, rest, 0.5)
         } else {
@@ -1278,6 +1294,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 Some(icon) => {
                     let side = self.on.of(ICON);
                     let aside = self.on.of(ASIDE);
+
                     let at = Rect {
                         x: rect.x + aside,
                         width: side,
@@ -1437,6 +1454,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
         let key = who.to_string();
         let (wide, tall) = size_of(control, self.on.measure);
+
         let at = Rect::new(
             (rect.right() - wide.min(rect.width)).round(),
             (rect.y + (rect.height - tall) / 2.0).round(),
@@ -1769,6 +1787,7 @@ fn in_two_lines<'a>(name: &'a str, width: f32, measure: &Measure) -> (&'a str, &
         .take_while(|at| *at <= most)
         .last()
         .filter(|at| *at * 5 >= most * 2);
+
     let (first, second) = name.split_at(after_a_part.unwrap_or(most));
 
     (first.trim_end(), second.trim_start())
@@ -1802,9 +1821,11 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
         }
 
         Setting::Icons { options, .. } => (measure.of(ICON_OPTION) * options.len() as f32, tall),
+
         Setting::Colours { options, .. } => {
             (measure.of(COLOUR_OPTION) * options.len() as f32, tall)
         }
+
         Setting::Drops { text, .. } => {
             let wanted = measure.width_of(text) + measure.of(5.0 * ASIDE);
 
@@ -1813,14 +1834,17 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
                 tall,
             )
         }
+
         Setting::Press { text, .. } => (measure.width_of(text) + 2.0 * measure.of(16.0), tall),
         Setting::Typed(_) => (measure.of(WIDEST_DROP), tall),
+
         Setting::Chords { chords, .. } => {
             let chords: Vec<String> = chords.iter().map(ToString::to_string).collect();
             let wanted = width_of_chords(&chords, measure) + measure.of(8.0);
 
             (wanted.max(measure.of(NARROWEST_CHORDS)), tall)
         }
+
         Setting::Told(text) => (measure.width_in(Size::Small, text).ceil(), tall),
     }
 }
@@ -1834,6 +1858,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Shuffled(.., inner) => wide(inner, measure),
         Element::Setting { name, control, .. } if name.is_empty() => size_of(control, measure).0,
         Element::Setting { .. } => f32::MAX,
+
         Element::Around((across, _), inner) => {
             let inner = wide(inner, measure);
 
@@ -1843,6 +1868,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
                 inner
             }
         }
+
         Element::Tile(tile) => measure.of(tile.side),
         Element::Cell(cell) => measure.of(cell.side * 2.0),
         Element::Choices(choices, _) => measure.of(CHOICE) * choices.len() as f32,
@@ -1938,11 +1964,13 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),
         Element::Scrolled(..) | Element::Framed(_) => 0.0,
         Element::Low(most, _, inner) => tall(inner, width, measure).min(measure.of(*most)),
+
         Element::Around((across, down), inner) => {
             let within = (width - 2.0 * measure.of(*across)).max(1.0);
 
             tall(inner, within, measure) + 2.0 * measure.of(*down)
         }
+
         Element::Rows(all) => framed::tall_of_rows(all, width, measure),
         Element::Spot(spot) => framed::tall_of_a_spot(spot, measure),
         Element::Shown(shown) => framed::tall_of_what_is_shown(shown, measure),
@@ -1950,10 +1978,12 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Plate(_) => plates::tall_of_a_plate(measure),
         Element::Link(..) => plates::tall_of_a_link(measure),
         Element::Lines(lines) => plates::tall_of_lines(lines, measure),
+
         Element::Cell(cell) => {
             measure.of(cell.side + BETWEEN + 2.0 * BEFORE_THE_TEXT)
                 + 2.0 * line_height(Size::Small, measure)
         }
+
         Element::Many(many) => {
             let (columns, _) = columns_of(many, width, measure);
             let rows = many.count.div_ceil(columns) as f32;
@@ -1961,6 +1991,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
 
             (rows * (measure.of(many.tall) + between) - between).max(0.0)
         }
+
         Element::Text(text) => line_height(text.size, measure),
 
         Element::Prose(text) => {
@@ -1972,6 +2003,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Button(_) | Element::Sign(_) | Element::Slider(..) | Element::Typing(_) => {
             row(CONTROL)
         }
+
         Element::Pill(_) => row(plates::PILL),
         Element::Item(_) => row(ROW),
         Element::Line(_) => row(LINE),
@@ -2025,12 +2057,14 @@ fn gaps<M>(all: &[Element<M>], measure: &Measure) -> Vec<f32> {
         .zip(all)
         .map(|(before, element)| match before {
             None => 0.0,
+
             Some(before)
                 if (is_an_item(before) && is_an_item(element))
                     || (is_a_sign(before) && is_a_sign(element)) =>
             {
                 measure.of(BETWEEN_ITEMS)
             }
+
             Some(_) => measure.of(BETWEEN),
         })
         .collect()
@@ -2064,9 +2098,11 @@ pub fn stretches<M>(element: &Element<M>) -> bool {
     match element.bare() {
         Element::Scrolled(..) | Element::Framed(_) => true,
         Element::Several(_, all) => all.iter().any(stretches),
+
         Element::AtMost(_, inner) | Element::Middle(inner) | Element::Around(_, inner) => {
             stretches(inner)
         }
+
         _ => false,
     }
 }
@@ -2124,6 +2160,7 @@ fn laid_across<M>(
         .flatten()
         .map(|most| most.min(of_the_bounded))
         .sum();
+
     let share = (spare - taken) / (stretched - bounded).max(1) as f32;
     let shrunk = (room / known.max(1.0)).min(1.0);
 
@@ -2146,6 +2183,7 @@ fn laid_across<M>(
         .map(|(element, width)| tall(element, *width, measure))
         .collect();
     let is_stretched = all.iter().any(stretches);
+
     let tallest = if is_stretched {
         within.height
     } else {
@@ -2187,6 +2225,7 @@ fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure, gaps: Vec<f
         .map(|element| {
             let wanted = wide(element, measure);
             let most = most_of(element, measure).unwrap_or(f32::MAX);
+
             let width = wanted.min(within.width).min(most);
 
             (width, tall(element, width, measure))
@@ -2197,6 +2236,7 @@ fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure, gaps: Vec<f
         .iter()
         .filter(|element| takes_what_is_left(element))
         .count();
+
     let share = (within.height - taken).max(0.0) / spreads.max(1) as f32;
     let mut top = within.y;
 
@@ -2232,6 +2272,7 @@ mod tests {
     fn page(root: &Element<u8>, scrolled: f32) -> Page<u8> {
         let wear = Wear::of(Theme::of(Appearance::Dark));
         let measure = Measure::like(1.0, 8.0, 17.0);
+
         let mut sketch = Sketch::new(&wear, &measure);
 
         Page::drawn(
@@ -2344,6 +2385,7 @@ mod tests {
     fn a_long_name_is_broken_after_one_of_its_parts() {
         let measure = Measure::like(1.0, 8.0, 17.0);
         let width = measure.width_in(Size::Small, "0123456789");
+
         let broken = |name| in_two_lines(name, width, &measure);
 
         assert_eq!(broken("short"), ("short", ""));

@@ -147,6 +147,7 @@ fn managed(desk: &mut Desk, heads: Vec<Head>) -> (Program, ZwlrOutputManagerV1) 
 #[test]
 fn every_screen_is_listed_with_its_modes_even_one_that_is_off() {
     let mut desk = Desk::new();
+
     let (mut program, _manager) = managed(&mut desk, vec![head("DP-1", true), head("DP-2", false)]);
 
     assert_eq!(
@@ -158,6 +159,7 @@ fn every_screen_is_listed_with_its_modes_even_one_that_is_off() {
 
     desk.shell.knows_the_heads(vec![head("DP-1", true)]);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.managed.finished, 1);
     assert_eq!(program.heard.managed.heads.len(), 2);
 }
@@ -165,6 +167,7 @@ fn every_screen_is_listed_with_its_modes_even_one_that_is_off() {
 #[test]
 fn a_program_arranges_the_screens_and_is_told_how_it_went() {
     let mut desk = Desk::new();
+
     let (mut program, manager) = managed(&mut desk, vec![head("DP-1", true)]);
     let ask = |program: &Program, serial: u32| {
         let asked = manager.create_configuration(serial, &program.handle, ());
@@ -187,10 +190,12 @@ fn a_program_arranges_the_screens_and_is_told_how_it_went() {
     assert_eq!(wish.mode, Some(SLOW));
     assert_eq!(wish.at, Some(Point { x: -300, y: 20 }));
     assert_eq!(wish.turned, Some(Turn::Quarter));
+
     wished.was_done(true);
 
     ask(&program, serial + 100);
     desk.talk(&mut program);
+
     assert!(desk.shell.wished_heads().is_empty());
     assert_eq!(program.heard.managed.ended, ["succeeded", "cancelled"]);
 }
@@ -198,23 +203,29 @@ fn a_program_arranges_the_screens_and_is_told_how_it_went() {
 #[test]
 fn nobody_turns_every_screen_off() {
     let mut desk = Desk::new();
+
     let (mut program, manager) = managed(&mut desk, vec![head("DP-1", true)]);
+
     let asked = manager.create_configuration(program.heard.managed.serial, &program.handle, ());
 
     asked.disable_head(&program.heard.managed.heads[0]);
     asked.apply();
     desk.talk(&mut program);
+
     assert_eq!(program.heard.managed.ended, ["failed"]);
 }
 
 #[test]
 fn a_screen_left_out_is_a_fault() {
     let mut desk = Desk::new();
+
     let (mut program, manager) = managed(&mut desk, vec![head("DP-1", true), head("DP-2", true)]);
+
     let asked = manager.create_configuration(program.heard.managed.serial, &program.handle, ());
 
     asked.enable_head(&program.heard.managed.heads[0], &program.handle, ());
     asked.apply();
+
     assert!(!desk.is_heard_by(&mut program));
     assert_eq!(
         program.fault(),

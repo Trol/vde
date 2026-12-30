@@ -56,6 +56,7 @@ impl Watch {
 
     pub fn look(&self) -> Result<()> {
         let mut room = [MaybeUninit::uninit(); 4096];
+
         let mut reader = inotify::Reader::new(&self.changes, &mut room);
 
         loop {

@@ -31,6 +31,7 @@ impl Dispatch<VdeKnobsV1, ()> for Heard {
 #[test]
 fn a_knob_is_turned_only_while_a_part_listens() {
     let mut desk = Desk::new();
+
     let mut panel = desk.let_in(PART);
 
     assert!(!desk.shell.is_turned(Knob::Louder, true));
@@ -38,8 +39,10 @@ fn a_knob_is_turned_only_while_a_part_listens() {
     let knobs = panel.global::<VdeShellV1>().get_knobs(&panel.handle, ());
 
     desk.talk(&mut panel);
+
     assert!(desk.shell.is_turned(Knob::Louder, true));
     assert!(desk.shell.is_turned(Knob::Louder, false));
+
     desk.talk(&mut panel);
 
     assert_eq!(
@@ -52,5 +55,6 @@ fn a_knob_is_turned_only_while_a_part_listens() {
 
     knobs.destroy();
     desk.talk(&mut panel);
+
     assert!(!desk.shell.is_turned(Knob::Louder, true));
 }

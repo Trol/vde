@@ -153,6 +153,7 @@ impl Image {
             .try_clone()
             .map_err(|source| Error::Unmeasured { source })?;
         let mut memory = File::from(memory);
+
         let found = memory
             .seek(SeekFrom::End(0))
             .map_err(|source| Error::Unmeasured { source })?;
@@ -162,6 +163,7 @@ impl Image {
         let mut laid_out = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
             .drm_format_modifier(drawn.modifier)
             .plane_layouts(&planes);
+
         let asked = described(extent)
             .format(known.format)
             .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
@@ -170,6 +172,7 @@ impl Image {
             .push_next(&mut laid_out);
 
         let mut image = Self::bare(opened, extent, &asked)?;
+
         let mut needs = image.needs();
 
         if found + needs.alignment <= needs.size {
@@ -237,6 +240,7 @@ impl Image {
             vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(&modifiers);
         let mut exported = vk::ExportMemoryAllocateInfo::default()
             .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+
         let asked = described(extent)
             .format(depth.format())
             .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)

@@ -83,6 +83,7 @@ impl<A: App> Window<A> {
             renderer.letters().measure(1.0),
         );
         let is_see_through = format == vde_core::DmaBuf::ARGB8888;
+
         let extent = Extent {
             is_see_through,
             ..face.extent
@@ -284,9 +285,11 @@ impl<A: App> Window<A> {
 
         match (&mut self.raised, rise) {
             (Some(raised), Some(rise)) => raised.follow(rise, self.face.extent.factor()),
+
             (None, Some(rise)) => {
                 self.raised = Some(Raised::over(&mut self.face, rise, &self.wire, self.format)?);
             }
+
             _ => {}
         }
 
@@ -343,6 +346,7 @@ impl<A: App> Window<A> {
         let extent = self.face.extent;
         let window = extent.window();
         let margins = extent.margins();
+
         let picture = Picture {
             shapes: &self.face.shapes,
             tiles: &self.face.tiles(),
@@ -387,6 +391,7 @@ impl<A: App> Window<A> {
         let (Some((_, most)), Some(height)) = (self.most, self.face.height_of_the_page()) else {
             return;
         };
+
         let height = height.clamp(1, most.max(1));
 
         if height != self.face.extent.height {
@@ -582,6 +587,7 @@ impl<A: App> Window<A> {
 
                 Wish::CopyFiles(files) => self.wire.copy_files(&files),
                 Wish::ForgetTheCut => self.wire.forget_the_cut(),
+
                 Wish::Carry(Carried { paths, seen }) => {
                     let files = Files {
                         paths,

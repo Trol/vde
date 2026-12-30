@@ -97,6 +97,7 @@ impl Icons {
     ) -> Self {
         let [first, second] = if is_on_dark { ON_DARK } else { ON_LIGHT };
         let [papirus, breeze, others] = USUAL;
+
         let usual = [first, papirus, second, breeze, others, FALLBACK];
         let mut names: Vec<String> = chosen.into_iter().map(str::to_owned).collect();
         let mut at = 0;
@@ -163,6 +164,7 @@ impl Icons {
             .folders
             .as_deref()
             .and_then(|colour| coloured(bare, colour));
+
         let known_to = |theme: &Theme| {
             coloured
                 .as_deref()
@@ -532,6 +534,7 @@ fn said_of_the_theme<'text>(text: &'text str, key: &str) -> Option<&'text str> {
 pub(crate) fn picture_of(path: &Path, size: u32) -> Option<Picture> {
     let pixels = vde_picture::read(path, size).ok()?;
     let Size { width, height } = pixels.size;
+
     let longest = width.max(height);
     let side = i32::try_from(size).ok()?;
 
@@ -582,6 +585,7 @@ fn folders_in(text: &str) -> Vec<(String, Fits)> {
                 least: size * scale,
                 most: size * scale,
             },
+
             _ => {
                 let around = number("Threshold").unwrap_or(2);
 
@@ -669,6 +673,7 @@ Type=Scalable
             None,
             true,
         );
+
         let found = |name: &str, size: u32| {
             icons.find(name, size).map(|path| {
                 path.strip_prefix(&folder.0)
@@ -770,6 +775,7 @@ Type=Scalable
         }
 
         icons.colour_folders(None);
+
         assert_eq!(found(&icons, "folder").as_deref(), Some("folder"));
     }
 

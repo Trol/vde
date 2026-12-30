@@ -174,6 +174,7 @@ fn receive_within(
         };
         let are_cut = said_apart || why.trim() == "cut";
         let are_files = reading.kind != Kind::Text;
+
         let files = if are_files {
             files_in(list)
         } else {
@@ -406,6 +407,7 @@ mod tests {
                 send(Arc::from(said), into);
                 from
             });
+
             let reading = Reading {
                 from,
                 are_cut,

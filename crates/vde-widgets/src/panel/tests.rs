@@ -59,6 +59,7 @@ impl Settings {
             are_families: false,
             is_beside: false,
         };
+
         let card = |name: &str, kind| Card {
             name: name.to_owned(),
             kind,
@@ -357,6 +358,7 @@ fn every_setting_is_reached_by_the_keyboard_and_seen_when_it_is() {
                 fields[place].key,
                 page.view
             );
+
             reached.insert(fields[place].key.clone());
         }
     }
@@ -413,7 +415,9 @@ fn a_key_is_found_by_striking_it_and_bound_by_pressing_another() {
 #[test]
 fn a_click_does_what_it_is_on_and_what_is_changed_can_be_put_back() {
     let mut stand = Stand::new();
+
     let mut panel = stand.panel_on("loud");
+
     let (x, y) = stand.middle_of(&panel, "loud");
 
     let asked = panel.pressed(x, y, &stand.around());
@@ -438,7 +442,9 @@ fn a_click_does_what_it_is_on_and_what_is_changed_can_be_put_back() {
 #[test]
 fn a_slider_follows_the_pointer_until_it_lets_go() {
     let mut stand = Stand::new();
+
     let mut panel = stand.panel_on("opacity");
+
     let track = track_of(stand.control(&panel, "opacity"), &stand.measure);
     let y = track.y + 1.0;
 
@@ -465,6 +471,7 @@ fn a_step_held_goes_on_and_is_said_once_it_is_let_go_of() {
     let stand = Stand::new();
     let around = stand.around();
     let mut panel = stand.panel_at(TEXT);
+
     let (_, more) = steps(stand.control(&panel, "size"));
 
     assert_eq!(panel.pressed(more.x + 5.0, more.y + 5.0, &around), []);
@@ -491,6 +498,7 @@ fn a_number_is_written_over_the_one_that_was_there() {
         ("large", Vec::new()),
     ] {
         let mut panel = stand.panel_on("size");
+
         let (x, y) = stand.middle_of(&panel, "size");
 
         assert_eq!(panel.pressed(x, y, &around), []);
@@ -509,6 +517,7 @@ fn an_open_list_is_scrolled_and_never_the_page_behind_it() {
 
     let around = stand.around();
     let mut panel = stand.panel_on("bold");
+
     let was_scrolled = panel.scrolled;
     let (x, y) = stand.middle_of(&panel, "bold");
     let listed = |panel: &Panel| {
@@ -547,6 +556,7 @@ fn an_option_is_sought_beside_the_page_and_taken_with_enter() {
     let stand = Stand::new();
     let around = stand.around();
     let mut panel = stand.panel_at(TEXT);
+
     let search = panel.page(&panel.fields(&around), &around).search.unwrap();
 
     panel.pressed(search.x + 9.0, search.y + 9.0, &around);
@@ -593,8 +603,10 @@ fn only_cards_of_the_kind_asked_for_are_shown() {
 #[test]
 fn a_tick_is_turned_by_a_press_and_several_by_what_is_offered() {
     let mut stand = Stand::new();
+
     let mut panel = stand.panel_on("hides");
     let around = stand.around();
+
     let page = panel.page(&panel.fields(&around), &around);
     let item = page.items[stand.place(&panel, "hides")];
     let row = item.cards.rect(1);
@@ -698,6 +710,7 @@ fn the_focus_is_shown_to_who_uses_the_keys_and_not_after_a_click() {
     let around = stand.around();
     let wear = Wear::of(Theme::of(Appearance::Dark));
     let mut panel = stand.panel_on("loud");
+
     let rings = |panel: &Panel| {
         let mut sketch = Sketch::new(&wear, &stand.measure);
 

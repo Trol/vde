@@ -54,11 +54,13 @@ impl Connections {
     pub fn turn_to(&mut self, connection: Option<Connection>, post: &Post<Message>) {
         match self.open.take() {
             Some(Connection::Network) => self.air.end(),
+
             Some(Connection::Bluetooth) => {
                 if let Some(teeth) = &mut self.teeth {
                     teeth.turned(false);
                 }
             }
+
             Some(Connection::Sound) | None => {}
         }
 
@@ -134,6 +136,7 @@ impl Connections {
 
                 Element::column(whole.into_iter().chain(of_the_cards).collect())
             }
+
             Connection::Network => self.air.view(self.network.as_ref()),
             Connection::Bluetooth => self.teeth.as_ref()?.view(),
         })

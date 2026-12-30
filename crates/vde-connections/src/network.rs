@@ -77,6 +77,7 @@ impl Air {
             Asked::Join(nearby) if nearby.is_known() || nearby.lock == Lock::Open => {
                 self.join(*nearby, None, post);
             }
+
             Asked::Join(nearby) => self.ask_for(Some(*nearby)),
 
             Asked::JoinWithThePassword => {
@@ -377,9 +378,11 @@ mod tests {
         let mut air = Air::default();
 
         air.take(Asked::Ended(Ending::Failed("It broke".to_owned())), &post);
+
         assert_eq!(air.failed.as_deref(), Some("It broke"));
 
         air.take(Asked::NotNow, &post);
+
         assert_eq!(air.failed, None);
     }
 }

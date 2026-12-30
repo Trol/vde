@@ -229,6 +229,7 @@ mod tests {
     fn what_a_program_wants_is_understood() {
         let pictures = sort("Pictures", &[(1, "image/*"), (0, "*.xcf")]);
         let all = sort("All", &[(0, "*")]);
+
         let options = options([
             ("multiple", true.into()),
             ("accept_label", "_Take__it".to_owned().into()),

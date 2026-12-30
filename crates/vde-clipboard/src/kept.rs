@@ -181,6 +181,7 @@ fn seen_in(copied: &Copied) -> Option<(Picture, Size)> {
 
 fn small(whole: &Pixels, side: i32) -> Pixels {
     let Size { width, height } = whole.size;
+
     let longest = width.max(height).max(side);
     let of = |length: i32| (length * side / longest).max(1);
 
@@ -237,6 +238,7 @@ mod tests {
         assert_eq!(shelf.all().len(), 1);
 
         shelf.takes_out(&text("one"));
+
         assert_eq!(shelf.last(), Some(text("one")));
     }
 
@@ -253,6 +255,7 @@ mod tests {
         assert_eq!(kept, [text("three"), text("two")]);
 
         shelf.hears(News::Copied(text("four")), 0);
+
         assert_eq!(shelf.all().len(), 1);
     }
 

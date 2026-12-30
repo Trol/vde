@@ -293,6 +293,7 @@ fn shadow_of(framed: Framed) -> Option<Stroke<'static>> {
         corner,
         shadow,
     } = framed;
+
     let around = window.inset(-shadow).moved(0.0, shadow * FALLS_BY);
 
     (shadow > 0.0).then_some(Stroke::Quad(vde_vk::Quad {
@@ -351,6 +352,7 @@ mod tests {
     fn shown(display: &Display, colour: Rgba) -> [u8; 3] {
         let renderer = Renderer::open(None).unwrap();
         let modifiers = renderer.modifiers(SIZE).unwrap();
+
         let mut canvas = renderer.canvas(SIZE, &modifiers, display).unwrap();
         let mut scene = Scene::default();
 
@@ -382,6 +384,7 @@ mod tests {
     fn a_picture_in_srgb_comes_out_as_it_was() {
         let renderer = Renderer::open(None).unwrap();
         let modifiers = renderer.modifiers(SIZE).unwrap();
+
         let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
         let picture = renderer.picture(SIZE, false).unwrap();
         let mut scene = Scene::default();
@@ -417,6 +420,7 @@ mod tests {
 
         let renderer = Renderer::open(None).unwrap();
         let modifiers = renderer.modifiers(SIZE).unwrap();
+
         let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
         let picture = renderer.picture(SIZE, false).unwrap();
         let mut scene = Scene::default();
@@ -431,6 +435,7 @@ mod tests {
         picture
             .fill_rows(STRIDE, last..u32::MAX, |rows, bytes| {
                 assert_eq!((rows, bytes.len()), (last..last + 1, STRIDE as usize));
+
                 bytes.fill(200);
                 Ok(())
             })
@@ -468,6 +473,7 @@ mod tests {
     fn what_is_drawn_onto_the_paper_of_another_is_the_same_that_is_read_back() {
         let renderer = Renderer::open(None).unwrap();
         let modifiers = renderer.modifiers(SIZE).unwrap();
+
         let theirs = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
         let memory = theirs.exported(Half::First).unwrap();
         let paper = renderer.paper(&memory).unwrap();
@@ -511,6 +517,7 @@ mod tests {
     fn drawn_on(size: Size, shapes: Vec<Shape>, scale: f32) -> Vec<u8> {
         let renderer = Renderer::open(None).unwrap();
         let modifiers = renderer.modifiers(size).unwrap();
+
         let mut canvas = renderer.canvas(size, &modifiers, &Display::SRGB).unwrap();
         let mut scene = Scene::default();
 
@@ -622,6 +629,7 @@ mod tests {
             colour: Rgb::new(255, 255, 255),
             is_bold: true,
         };
+
         let shapes = [
             Shape::Picture {
                 rect,
@@ -733,6 +741,7 @@ mod tests {
         let renderer = Renderer::open(None).unwrap();
         let modifiers = renderer.modifiers(SIZE).unwrap();
         let known = renderer.layouts();
+
         let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
 
         for modifier in modifiers {
@@ -814,6 +823,7 @@ mod tests {
     fn what_was_lent_is_given_back_once_another_frame_is_drawn_without_it() {
         let renderer = Renderer::open(None).unwrap();
         let modifiers = renderer.modifiers(SIZE).unwrap();
+
         let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
         let lender = Rc::new(());
         let mut scene = Scene::default();
@@ -830,9 +840,11 @@ mod tests {
         });
         canvas.draw(&scene, Half::First).unwrap();
         drop(scene);
+
         assert_eq!(Rc::strong_count(&lender), 2);
 
         canvas.draw(&Scene::default(), Half::Second).unwrap();
+
         assert_eq!(Rc::strong_count(&lender), 1);
     }
 

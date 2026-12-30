@@ -91,6 +91,7 @@ impl Rows {
             (Some(ours), Some(theirs)) => {
                 Some(ours.start.min(theirs.start)..ours.end.max(theirs.end))
             }
+
             (ours, theirs) => ours.or_else(|| theirs.clone()),
         };
     }
@@ -263,7 +264,9 @@ impl Surface {
 
     pub fn seen(&self) -> Option<Seen> {
         let Size { width, height } = self.whole()?;
+
         let (width, height) = (f64::from(width), f64::from(height));
+
         let [x, y, across, down] = self.source.unwrap_or([0.0, 0.0, width, height]);
 
         Some(Seen::part(
@@ -311,6 +314,7 @@ impl Surface {
 
     fn whole(&self) -> Option<Size> {
         let Size { width, height } = self.pixels?;
+
         let (width, height) = if self.turned.lies_on_its_side() {
             (height, width)
         } else {
@@ -408,9 +412,11 @@ mod tests {
         let mut rows = Rows::of(4, 6);
 
         rows.join(&Rows::default());
+
         assert_eq!(rows.range(), 4..10);
 
         rows.join(&Rows::of(-3, 5));
+
         assert_eq!(rows.range(), 0..10);
 
         assert_eq!(Rows::of(5, i32::MAX).range(), 5..i32::MAX as u32);

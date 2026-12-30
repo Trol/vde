@@ -56,6 +56,7 @@ impl Desktop {
     pub fn heard(settings: Settings) -> Self {
         let (sender, said) = channel();
         let sleeper = Sleeper::default();
+
         let listener = Listener {
             sender,
             sleeper: Arc::clone(&sleeper),
@@ -169,6 +170,7 @@ impl Listener {
             .interface(SETTINGS)
             .path(PORTAL_AT)
             .build()?;
+
         let mut set = MessageStream::for_match_rule(set, &connection, None).await?;
 
         let is_our_own_desktop = env::var("XDG_CURRENT_DESKTOP")

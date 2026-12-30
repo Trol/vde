@@ -144,7 +144,9 @@ fn film(program: &Program) -> WpImageDescriptionV1 {
 #[test]
 fn a_program_says_what_the_colours_of_its_picture_mean() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
     let coloured =
         program
@@ -153,10 +155,12 @@ fn a_program_says_what_the_colours_of_its_picture_mean() {
 
     coloured.set_image_description(&film(&program), RenderIntent::Perceptual);
     desk.talk(&mut program);
+
     assert_eq!(desk.shell.placed()[0].colours, Described::SRGB);
 
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(
         desk.shell.placed()[0].colours,
         Described {
@@ -172,15 +176,19 @@ fn a_program_says_what_the_colours_of_its_picture_mean() {
     coloured.destroy();
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(desk.shell.placed()[0].colours, Described::SRGB);
 }
 
 #[test]
 fn a_windows_game_says_its_colours_in_one_go() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
     let colours: WpColorManagerV1 = program.global();
+
     let coloured = colours.get_surface(&pane.surface, &program.handle, ());
 
     coloured.set_image_description(
@@ -213,16 +221,20 @@ fn a_windows_game_says_its_colours_in_one_go() {
 #[test]
 fn a_program_is_told_what_its_screen_shows_and_when_that_changes() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
     let colours: WpColorManagerV1 = program.global();
     let screen = colours.get_output(&program.global(), &program.handle, ());
+
     let feedback = colours.get_surface_feedback(&pane.surface, &program.handle, ());
 
     let described = screen.get_image_description(&program.handle, ());
 
     described.get_information(&program.handle, ());
     desk.talk(&mut program);
+
     assert_eq!(program.heard.coloured.named, [Named::Srgb]);
     assert_eq!(program.heard.coloured.luminances, [(2000, 80, 80)]);
 
@@ -231,6 +243,7 @@ fn a_program_is_told_what_its_screen_shows_and_when_that_changes() {
     desk.shell.shows_colours("DP-1", bright);
     desk.shell.shows_colours("DP-1", bright);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.coloured.changed, 1);
     assert_eq!(program.heard.coloured.preferred.len(), 1);
 
@@ -253,7 +266,9 @@ fn a_program_is_told_what_its_screen_shows_and_when_that_changes() {
 #[test]
 fn corners_no_screen_could_have_make_no_description() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let creator = program
         .global::<WpColorManagerV1>()
         .create_parametric_creator(&program.handle, ());
@@ -289,7 +304,9 @@ fn what_is_said_of_colours_has_to_make_sense() {
 
     for (code, says) in faults {
         let mut desk = Desk::new();
+
         let mut program = desk.enter();
+
         let creator = program
             .global::<WpColorManagerV1>()
             .create_parametric_creator(&program.handle, ());

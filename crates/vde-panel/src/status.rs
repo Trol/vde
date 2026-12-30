@@ -117,6 +117,7 @@ fn told_of_the_network(network: &Network) -> String {
         Link::Cut => "No network".to_owned(),
         Link::Joining if is_named => format!("Joining {}", network.name),
         Link::Joining => "Joining a network".to_owned(),
+
         Link::Wired | Link::Wireless { .. } => {
             let name = if is_named { &network.name } else { "Network" };
 

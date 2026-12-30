@@ -368,6 +368,7 @@ mod tests {
             is_backwards: true,
             takes_the_window: false,
         };
+
         let bound = [("super+left", left), ("ctrl+super+left", before)];
 
         assert_eq!(

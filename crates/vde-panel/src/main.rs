@@ -263,6 +263,7 @@ impl App for Panel {
         match name {
             start::NAME => Some(self.start.leaf(&self.settings)),
             bluetooth::NAME => Some(self.teeth.leaf(Message::OpenTheSettings("Bluetooth"))),
+
             missed::NAME => {
                 let now = ZonedDateTime::now();
                 let calendar = self.calendar.view(now.date(), self.dates);
@@ -272,6 +273,7 @@ impl App for Panel {
                         .leaf(self.is_quiet(), &now, &self.dates, calendar),
                 )
             }
+
             network::NAME => Some(
                 self.air
                     .leaf(self.status.network(), Message::OpenTheSettings("Network")),
@@ -300,10 +302,12 @@ impl App for Panel {
             network::NAME if is_open => self.air.begin(&desk.post()),
             network::NAME => self.air.end(),
             bluetooth::NAME => self.teeth.turned(is_open),
+
             missed::NAME => {
                 self.basket.turned(is_open);
                 self.calendar.come_back();
             }
+
             _ => {}
         }
 
@@ -344,6 +348,7 @@ impl App for Panel {
             }
 
             Message::ScreenCame => desk.close(),
+
             Message::Open(open) => {
                 self.open = open.windows;
                 self.kept_lit_by = open.kept_lit_by;
@@ -364,6 +369,7 @@ impl App for Panel {
             }
 
             Message::Found(Found::All(programs)) => self.start.learn(programs),
+
             Message::Found(Found::Program(program, known)) => {
                 if let Some(faces) = &mut self.faces {
                     faces.learn(program, *known);
@@ -430,6 +436,7 @@ impl App for Panel {
             }
 
             Message::Show(desk) => self.desks.show(desk),
+
             Message::Send(windows, desk) => {
                 for window in &windows {
                     window.send(desk);
@@ -445,6 +452,7 @@ impl App for Panel {
             Message::Bluetooth(asked) => self.teeth.take(asked),
             Message::Missed(asked) => self.basket.take(asked),
             Message::TurnTheCalendar(months) => self.calendar.turn(months),
+
             Message::Quiet(is_quiet) => {
                 self.change(|settings| settings.notifications.is_quiet = is_quiet, desk);
             }
@@ -480,6 +488,7 @@ impl App for Panel {
 
                 match ending {
                     Ending::LogOut => self.ring(Bell::leave),
+
                     Ending::Machine(leaving) => {
                         let post = desk.post();
 
@@ -568,6 +577,7 @@ impl Panel {
     fn follow_the_day(&mut self, desk: &mut Desk<Message>) {
         let day = self.settings.day;
         let hour = self.now.hour().unsigned_abs().into();
+
         let appearance = day.appearance_at(hour);
 
         if day.follows && self.settings.appearance != appearance {
@@ -724,6 +734,7 @@ impl Panel {
     fn run(&self, command: &str, desk: &mut Desk<Message>) {
         let environment = vde_toolkit::said_to_a_new_program();
         let own = vde_programs::own(command);
+
         let done = match &own {
             Some(program) => vde_programs::start(program, &environment),
             None => vde_programs::run(command, &environment),
@@ -756,6 +767,7 @@ impl Panel {
             }
 
             ([window], Some(_)) => window.minimize(),
+
             (windows, active) => {
                 let next = active.map_or(0, |at| (at + 1) % windows.len());
 
@@ -795,6 +807,7 @@ impl Panel {
             }
 
             Part::Desks if is_upright => self.pager(),
+
             Part::Desks => {
                 let pager = self.pager();
                 let has_a_neighbour = !self.stacks().is_empty()
@@ -804,6 +817,7 @@ impl Panel {
                         .parts
                         .windows(2)
                         .any(|pair| pair == [Part::Desks, Part::Windows]);
+
                 let fence = (!pager.is_empty() && has_a_neighbour).then_some(Element::Fence(HALF));
 
                 pager.into_iter().chain(fence).collect()
@@ -833,6 +847,7 @@ impl Panel {
             }
 
             Part::Day if is_upright => Vec::new(),
+
             Part::Day => {
                 vec![
                     Element::toned(self.dates.day_in_short(self.now.date()), Tone::Faint)
@@ -990,6 +1005,7 @@ impl Panel {
     fn what_keeps_the_screens_lit(&self) -> Option<(Sign<Message>, String)> {
         let program = self.kept_lit_by.as_deref()?;
         let known = self.faces.as_ref().and_then(|faces| faces.of(program));
+
         let name = known.and_then(Known::name).unwrap_or(program);
         let sign = Sign {
             tone: Tone::Faint,

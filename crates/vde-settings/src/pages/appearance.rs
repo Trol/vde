@@ -182,6 +182,7 @@ impl Packs {
         thread::spawn(move || {
             for theme in wanted {
                 let mut shelf = Shelf::default();
+
                 let icons = shelf.icons(&Dress {
                     theme: Some(theme.clone()),
                     folders: folders.clone(),
@@ -338,6 +339,7 @@ fn walls(app: &SettingsApp) -> Element<Message> {
             menu: None,
         })
     };
+
     let painted = app.walls.painted.iter().zip(WALLS).map(|(scenery, kind)| {
         wall(
             scenery.clone(),
@@ -360,6 +362,7 @@ fn walls(app: &SettingsApp) -> Element<Message> {
             let ground = on.wear.ground;
             let side = on.of(16.0);
             let written = on.measure.width_of(CHOOSE);
+
             let left = within.x + (within.width - written - side * 1.5) / 2.0;
             let sign = Rect {
                 x: left,
@@ -427,6 +430,7 @@ fn packs(app: &SettingsApp) -> Element<Message> {
         })
     };
     let all = packs_of(&app.choices.icon_themes);
+
     let rows = all.chunks(IN_A_ROW).map(|packs| {
         let missing = IN_A_ROW - packs.len();
         let empty = (0..missing).map(|_| Element::Spread);

@@ -141,6 +141,7 @@ impl Basket {
             None,
         );
         let is_kept = self.count.is_some();
+
         let of_notices = is_kept
             .then(|| [quiet, Element::Rule])
             .into_iter()
@@ -321,6 +322,7 @@ mod tests {
     fn a_notice_of_today_is_told_by_its_time_alone() {
         let at = |day, hour| date(2026, 3, day).at(hour, 4, 0, 0).in_tz("UTC").unwrap();
         let now = at(5, 12);
+
         let told = |day, hour| {
             told_when(
                 at(day, hour).timestamp().as_second() as u64,

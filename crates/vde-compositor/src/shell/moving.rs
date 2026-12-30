@@ -161,6 +161,7 @@ impl Actor {
             return false;
         };
         let is_led = self.kind.is_led_by_hand() || before.kind.is_led_by_hand();
+
         let is_put = placement != former
             || placement != Placement::Floating
             || self.goes.size == before.goes.size;
@@ -173,6 +174,7 @@ impl Actor {
         const LOWER: i32 = 28;
 
         let Rect { origin, size } = self.goes;
+
         let (area, opacity) = match way {
             Way::Grows => {
                 let (across, down) = (size.width / SMALLER, size.height / SMALLER);
@@ -331,6 +333,7 @@ impl Moving {
             Crosses::AtOnce => None,
         };
         let Size { width, height } = actor.goes.size;
+
         let (way, lasts) = match (actor.kind, cause) {
             (Kind::Window { .. }, Cause::AnotherDesk { is_backwards }) => {
                 let wide = actor.screen.size.width;
@@ -402,6 +405,7 @@ impl Moving {
         );
         let middle = |start: i32, long: i32| start + long / 2;
         let is_flat = panel.size.width >= panel.size.height;
+
         let (x, y) = if is_flat {
             (
                 middle(actor.goes.origin.x, actor.goes.size.width),
@@ -640,6 +644,7 @@ impl Shell {
         let screens: Vec<Rect> = self.screens.iter().map(|screen| screen.area).collect();
         let (put_away, elsewhere) = self.windows_out_of_sight();
         let mut moving = mem::take(&mut self.moving);
+
         let stage = Stage {
             now: self.now,
             desk: self.desktop.shown(),

@@ -41,6 +41,7 @@ impl Calendar {
             turn(Icon::Left, -1, "The month before"),
             turn(Icon::Right, 1, "The month after"),
         ];
+
         let head = [Element::heading(dates.month(first)), Element::Spread]
             .into_iter()
             .chain(back)
@@ -74,6 +75,7 @@ fn days_of(first: Date, dates: &Dates) -> impl Iterator<Item = Date> + use<> {
 fn draw(rect: Rect, on: &mut Sketch<'_>, first: Date, today: Date, dates: &Dates) {
     let wear = *on.wear;
     let (wide, tall) = (rect.width / A_WEEK as f32, rect.height / (WEEKS + 1) as f32);
+
     let cell = |column: usize, row: usize| {
         Rect::new(
             rect.x + column as f32 * wide,
@@ -141,10 +143,15 @@ mod tests {
         let mut calendar = Calendar::default();
 
         calendar.turn(2);
+
         assert_eq!(calendar.first_of_the_month(today), date(2027, 2, 1));
+
         calendar.turn(-15);
+
         assert_eq!(calendar.first_of_the_month(today), date(2025, 11, 1));
+
         calendar.come_back();
+
         assert_eq!(calendar.first_of_the_month(today), date(2026, 12, 1));
     }
 }

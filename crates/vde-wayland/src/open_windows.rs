@@ -76,51 +76,61 @@ struct Heard {
 impl OpenWindow {
     pub fn activate(&self) {
         self.raw.activate();
+
         let _ = self.connection.flush();
     }
 
     pub fn close(&self) {
         self.raw.close();
+
         let _ = self.connection.flush();
     }
 
     pub fn end(&self) {
         self.raw.end();
+
         let _ = self.connection.flush();
     }
 
     pub fn send(&self, desk: Option<u32>) {
         self.raw.send(desk.unwrap_or_default());
+
         let _ = self.connection.flush();
     }
 
     pub fn maximize(&self) {
         self.raw.maximize();
+
         let _ = self.connection.flush();
     }
 
     pub fn fill(&self) {
         self.raw.fill();
+
         let _ = self.connection.flush();
     }
 
     pub fn stay_on_top(&self, stays_on_top: bool) {
         self.raw.stay_on_top(stays_on_top.into());
+
         let _ = self.connection.flush();
     }
 
     pub fn put(&self, tile: &str) {
         self.raw.put(tile.to_owned());
+
         let _ = self.connection.flush();
     }
 
     pub fn move_to(&self, screen: &str) {
         self.raw.move_to(screen.to_owned());
+
         let _ = self.connection.flush();
     }
 
     pub fn minimize(&self) {
         self.raw.minimize();
+
         let _ = self.connection.flush();
     }
 }
@@ -129,6 +139,7 @@ impl Desks {
     pub fn show(&self, desk: u32) {
         if let Some((raw, connection)) = &self.raw {
             raw.show(desk);
+
             let _ = connection.flush();
         }
     }
@@ -221,6 +232,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 connection: heard.connection.clone(),
             }),
             vde_windows_v1::Event::Films { count } => heard.open.films = count,
+
             vde_windows_v1::Event::Desks {
                 count,
                 shown,
@@ -233,9 +245,11 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                     raw: Some((raw.clone(), heard.connection.clone())),
                 };
             }
+
             vde_windows_v1::Event::KeptLit { program } => {
                 heard.open.kept_lit_by = Some(program).filter(|program| !program.is_empty());
             }
+
             vde_windows_v1::Event::Done => heard.is_all_said = true,
             _ => {}
         }

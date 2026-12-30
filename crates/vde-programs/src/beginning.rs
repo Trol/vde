@@ -119,6 +119,7 @@ impl Beginners {
             Err(source) if source.kind() != io::ErrorKind::NotFound => {
                 Err(Error::NotKept { path: file, source })
             }
+
             _ => Ok(()),
         }
     }
@@ -246,6 +247,7 @@ mod tests {
 
         beginners.add(&chat).unwrap();
         beginners.turn("mail", false).unwrap();
+
         assert_eq!(
             shown(&beginners),
             [("chat".to_owned(), true), ("mail".to_owned(), false)]
@@ -258,13 +260,16 @@ mod tests {
 
         beginners.turn("mail", true).unwrap();
         beginners.turn("chat", false).unwrap();
+
         assert_eq!(
             shown(&beginners),
             [("chat".to_owned(), false), ("mail".to_owned(), true)]
         );
 
         assert!(beginners.can_be_taken_away("chat") && !beginners.can_be_taken_away("mail"));
+
         beginners.take_away("chat").unwrap();
+
         assert_eq!(shown(&beginners), [("mail".to_owned(), true)]);
     }
 

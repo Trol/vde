@@ -92,6 +92,7 @@ impl Screen {
             turned,
             ..
         } = &self.shown;
+
         let native = turned.size(*size);
         let millihertz = 1_000_000_000_000_u128
             .checked_div(period.as_nanos())
@@ -141,6 +142,7 @@ impl Shell {
         let areas = stood(&standing);
 
         let mut before = std::mem::take(&mut self.screens);
+
         let places_before: Vec<(String, Rect)> = before.iter().map(Screen::place).collect();
 
         for (shown, area) in screens.into_iter().zip(areas) {

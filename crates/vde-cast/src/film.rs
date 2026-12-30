@@ -38,6 +38,7 @@ impl Film {
         let lender = Lender::open(cast.device().map(DeviceNumber::of))
             .inspect_err(|error| eprintln!("vde-cast: pictures are not shared by a GPU: {error}"))
             .ok();
+
         let offer = offer_of(&cast, lender.as_ref()).ok_or(Error::NotThere)?;
 
         Ok(Self {
@@ -173,6 +174,7 @@ impl Film {
                     let lent = lender.lend(of.size, &[modifier])?;
                     let plane = lent.planes.first().copied().unwrap_or_default();
                     let sheet = self.cast.sheet_of_the_gpu(&lent).ok_or(Error::NotThere)?;
+
                     let memory = Memory {
                         offset: plane.offset,
                         stride: plane.stride,
@@ -187,6 +189,7 @@ impl Film {
                     let stride = of.size.width.saturating_mul(BYTES_OF_A_PIXEL);
                     let length = stride.saturating_mul(of.size.height).unsigned_abs();
                     let fd = shared(length.into())?;
+
                     let sheet = self.cast.sheet(fd.as_fd(), of.size, stride);
                     let memory = Memory {
                         fd,
@@ -280,6 +283,7 @@ impl Film {
 
         match poll(&mut polled, until.as_ref()) {
             Ok(_) | Err(Errno::INTR) => {}
+
             Err(errno) => {
                 return Err(Error::Waiting {
                     source: errno.into(),

@@ -35,6 +35,7 @@ impl From<Error> for Trouble {
             {
                 Why::Denied
             }
+
             Error::NotBinned { path, .. } => Why::NotBinned(path),
             Error::NotReplaced { by, into, .. } => Why::NotReplaced { by, into },
             _ => Why::Other,

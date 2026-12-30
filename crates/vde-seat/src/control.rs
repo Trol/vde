@@ -23,7 +23,7 @@ use crate::{
     seat::Seat,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct DeviceId {
     major: u32,
     minor: u32,
@@ -213,6 +213,7 @@ fn news_in(signal: &Message) -> Option<Told> {
     match header.member()?.as_str() {
         "PauseDevice" => {
             let (major, minor, how): (u32, u32, &str) = body.deserialize().ok()?;
+
             let device = DeviceId { major, minor };
 
             Some(match how {
@@ -285,6 +286,7 @@ mod tests {
                         .build_message_stream()
                         .await
                         .unwrap();
+
                     let bus = Connection::from(&calls);
 
                     answering.send(bus.clone()).unwrap();
@@ -304,6 +306,7 @@ mod tests {
 
         fn pauses(&self, how: &str) {
             let (major, minor) = numbers();
+
             let signal = Message::signal(SESSION, "org.freedesktop.login1.Session", "PauseDevice")
                 .sender(OWNER)
                 .build(&(major, minor, how))
@@ -315,6 +318,7 @@ mod tests {
         fn resumes(&self) {
             let (major, minor) = numbers();
             let node = File::open(NODE).unwrap();
+
             let signal = Message::signal(SESSION, "org.freedesktop.login1.Session", "ResumeDevice")
                 .sender(OWNER)
                 .build(&(major, minor, Fd::from(node.as_fd())))
@@ -339,23 +343,28 @@ mod tests {
 
             match member.as_str() {
                 "GetNameOwner" => bus.reply(&header, &OWNER).await,
+
                 "GetSession" => {
                     bus.reply(&header, &ObjectPath::try_from(SESSION).unwrap())
                         .await
                 }
+
                 "GetSeat" => {
                     bus.reply(&header, &ObjectPath::try_from(SEAT).unwrap())
                         .await
                 }
+
                 "TakeDevice" => {
                     let node = File::open(NODE).unwrap();
 
                     bus.reply(&header, &(Fd::from(node.as_fd()), false)).await
                 }
+
                 "TakeControl" if !control_is_free => {
                     bus.reply_error(&header, "org.freedesktop.DBus.Error.AccessDenied", &"taken")
                         .await
                 }
+
                 _ => bus.reply(&header, &()).await,
             }
             .unwrap();
@@ -427,15 +436,18 @@ mod tests {
         let (logind, control) = controlled();
 
         logind.pauses("force");
+
         assert!(matches!(
             next(&control).unwrap()[..],
             [Event::GivenUp { .. }]
         ));
 
         logind.pauses("gone");
+
         assert!(matches!(next(&control).unwrap()[..], [Event::Gone { .. }]));
 
         control.switch_to(3).unwrap();
+
         assert_eq!(logind.was_asked(), "SwitchTo");
     }
 

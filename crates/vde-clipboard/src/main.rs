@@ -129,6 +129,7 @@ fn command_of(place: usize, what: &What) -> Command<Message> {
 
     match what {
         What::Text { line, lines: 1 } => Command::new(Icon::Pencil, line, means),
+
         What::Text { line, lines } => {
             Command::new(Icon::Pencil, line, means).about(format!("{lines} lines"))
         }
@@ -138,6 +139,7 @@ fn command_of(place: usize, what: &What) -> Command<Message> {
             others: 0,
             seen,
         } => Command::new(Icon::File, first, means).pictured(seen.clone()),
+
         What::Files { first, others, .. } => {
             Command::new(Icon::File, first, means).about(format!("and {others} more"))
         }

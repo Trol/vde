@@ -97,10 +97,12 @@ impl Lock {
                     way.latch.unlocks();
                     return true;
                 }
+
                 Ok(false) => {
                     way.wrong.fetch_add(1, Ordering::AcqRel);
                     Answer::Wrong
                 }
+
                 Err(error) => Answer::Unknown(error.to_string()),
             };
 
@@ -246,6 +248,7 @@ fn done() -> Result<()> {
     };
     let mut gate = Gate::kept()?;
     let sleeps: Arc<Mutex<Option<Held>>> = Arc::default();
+
     let (latch, held) = (gate.latch(), Arc::clone(&sleeps));
     let is_locked = Arc::new(AtomicBool::new(false));
     let is_covered = Arc::clone(&is_locked);
@@ -299,6 +302,7 @@ fn open_the_lock(checker: Checker, latch: Latch, is_locked: &Arc<AtomicBool>) {
 
         if let Err(error) = shown {
             let _ = vde_core::outcome("vde-lock", Err(error));
+
             process::exit(1);
         }
 

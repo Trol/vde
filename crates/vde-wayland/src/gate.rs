@@ -43,6 +43,7 @@ impl Gate {
             queue,
             shell,
         } = Reached::new()?;
+
         let locker = shell.get_locker(&queue.handle(), ());
 
         Ok(Self {
@@ -76,11 +77,13 @@ impl Gate {
 impl Latch {
     pub fn locks(&self) {
         self.shell.lock();
+
         let _ = self.connection.flush();
     }
 
     pub fn unlocks(&self) {
         self.locker.unlock();
+
         let _ = self.connection.flush();
     }
 }

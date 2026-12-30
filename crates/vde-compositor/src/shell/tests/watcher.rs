@@ -119,13 +119,17 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             vde_window_v1::Event::Answers { is_answering } => told.is_hung = is_answering == 0,
             vde_window_v1::Event::Asks { is_asking } => told.asks_to_be_seen = is_asking == 1,
             vde_window_v1::Event::OnTop { stays_on_top } => told.stays_on_top = stays_on_top == 1,
+
             vde_window_v1::Event::Maximized { is_maximized } => {
                 told.is_maximized = is_maximized == 1;
             }
+
             vde_window_v1::Event::Menu { output, x, y } => told.menus.push((output, x, y)),
+
             vde_window_v1::Event::Closed => {
                 heard.windows.remove(at);
             }
+
             _ => {}
         }
     }
@@ -189,6 +193,7 @@ pub fn watching(desk: &mut Desk) -> Program {
 #[test]
 fn a_panel_hears_of_windows_that_are_open_that_open_and_that_close() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     let first = program.named(&mut desk, "First");
@@ -217,17 +222,20 @@ fn a_panel_hears_of_windows_that_are_open_that_open_and_that_close() {
 #[test]
 fn a_title_bar_asks_the_panel_for_the_menu_of_its_window() {
     let mut desk = Desk::new();
+
     let mut panel = watching(&mut desk);
 
     panel.shown_part(&mut desk, bottom_panel);
 
     let mut program = desk.enter();
+
     let pane = program.named(&mut desk, "First");
     let Rect { origin, .. } = desk.areas()[0];
 
     pane.toplevel.show_window_menu(&program.global(), 0, 10, 5);
     desk.talk(&mut program);
     desk.talk(&mut panel);
+
     assert_eq!(
         panel.heard.windows[0].menus,
         [("DP-1".to_owned(), origin.x + 10, origin.y + 5 - 768)]
@@ -235,10 +243,12 @@ fn a_title_bar_asks_the_panel_for_the_menu_of_its_window() {
 
     panel.heard.windows[0].raw.maximize();
     desk.talk(&mut panel);
+
     assert!(panel.heard.windows[0].is_maximized);
 
     panel.heard.windows[0].raw.maximize();
     desk.talk(&mut panel);
+
     assert!(!panel.heard.windows[0].is_maximized);
 }
 
@@ -250,6 +260,7 @@ fn a_panel_hears_which_screen_a_window_is_dragged_to() {
         .show_on(vec![screen("DP-1", 1.0), screen("DP-2", 1.0)]);
 
     let mut program = desk.enter();
+
     let pane = program.named(&mut desk, "Dragged");
     let mut panel = watching(&mut desk);
 
@@ -276,6 +287,7 @@ fn a_panel_hears_which_screen_a_window_is_dragged_to() {
 #[test]
 fn the_windows_that_are_seen_are_told_highest_first_and_where_they_are() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut panel = desk.let_in(PART);
 
@@ -314,12 +326,14 @@ fn the_windows_that_are_seen_are_told_highest_first_and_where_they_are() {
 #[test]
 fn a_panel_without_windows_is_told_so_and_hears_nothing_while_nothing_changes() {
     let mut desk = Desk::new();
+
     let mut panel = watching(&mut desk);
 
     assert!(panel.told().is_empty());
     assert_eq!(panel.heard.news, 1);
 
     let mut program = desk.enter();
+
     let pane = program.named(&mut desk, "First");
 
     desk.talk(&mut panel);
@@ -337,6 +351,7 @@ fn a_panel_without_windows_is_told_so_and_hears_nothing_while_nothing_changes() 
 #[test]
 fn a_minimized_window_is_neither_seen_nor_typed_into_until_the_panel_brings_it_back() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut panel = watching(&mut desk);
 
@@ -367,6 +382,7 @@ fn a_minimized_window_is_neither_seen_nor_typed_into_until_the_panel_brings_it_b
 #[test]
 fn a_window_is_asked_by_the_panel_to_close_and_no_other_is() {
     let mut desk = Desk::new();
+
     let (mut program, mut other) = (desk.enter(), desk.enter());
     let mut panel = watching(&mut desk);
 
@@ -386,6 +402,7 @@ fn a_window_is_asked_by_the_panel_to_close_and_no_other_is() {
 #[test]
 fn the_last_window_put_away_by_the_panel_leaves_the_keys_to_nobody() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut panel = watching(&mut desk);
 
@@ -420,6 +437,7 @@ fn the_last_window_put_away_by_the_panel_leaves_the_keys_to_nobody() {
 #[test]
 fn a_minimized_window_is_asked_for_no_picture_until_it_is_back() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut panel = watching(&mut desk);
 
@@ -446,6 +464,7 @@ fn a_minimized_window_is_asked_for_no_picture_until_it_is_back() {
 #[test]
 fn a_window_that_may_not_come_to_the_front_asks_until_it_is_looked_at() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut panel = watching(&mut desk);
     let first = program.named(&mut desk, "First");
@@ -462,21 +481,25 @@ fn a_window_that_may_not_come_to_the_front_asks_until_it_is_looked_at() {
     bell.ring(Some(&second.surface));
     desk.talk(&mut program);
     desk.talk(&mut panel);
+
     assert_eq!(asking(&panel), [true, false]);
 
     panel.heard.windows[0].raw.activate();
     desk.talk(&mut panel);
+
     assert_eq!(asking(&panel), [false, false]);
 
     bell.ring(Some(&second.surface));
     desk.talk(&mut program);
     desk.talk(&mut panel);
+
     assert_eq!(asking(&panel), [false, true]);
 }
 
 #[test]
 fn a_window_kept_on_top_by_the_panel_is_above_the_one_that_is_used() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut panel = watching(&mut desk);
     let _first = program.named(&mut desk, "First");
@@ -504,6 +527,7 @@ fn a_window_kept_on_top_by_the_panel_is_above_the_one_that_is_used() {
 fn a_window_is_put_on_half_of_the_screen_and_fills_it_by_the_panel() {
     let placement = |desk: &Desk| desk.shell.desktop.focused().unwrap().placement;
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut panel = watching(&mut desk);
     let _pane = program.named(&mut desk, "Only");
@@ -511,14 +535,17 @@ fn a_window_is_put_on_half_of_the_screen_and_fills_it_by_the_panel() {
     desk.talk(&mut panel);
     panel.heard.windows[0].raw.put("right".to_owned());
     desk.talk(&mut panel);
+
     assert_eq!(placement(&desk), Placement::Tiled(Tile::RIGHT));
 
     panel.heard.windows[0].raw.fill();
     desk.talk(&mut panel);
+
     assert_eq!(placement(&desk), Placement::Fullscreen);
 
     panel.heard.windows[0].raw.fill();
     panel.heard.windows[0].raw.put("nowhere".to_owned());
     desk.talk(&mut panel);
+
     assert_eq!(placement(&desk), Placement::Tiled(Tile::RIGHT));
 }

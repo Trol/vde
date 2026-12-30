@@ -22,6 +22,7 @@ impl<M: Clone> From<Plea<M>> for Element<M> {
 
         let head = Self::asked(plea.icon, plea.picture, plea.title, plea.about);
         let (denies, means) = plea.denies;
+
         let buttons = Self::row(vec![
             Self::button(denies, means),
             Self::Button(Button {
@@ -59,6 +60,7 @@ impl<M> Element<M> {
             .into_iter()
             .filter(|about| !about.is_empty())
             .map(|about| Self::prose(about, Tone::Faint));
+
         let told = Self::close(std::iter::once(title).chain(about).collect());
 
         Self::beside(vec![sign, told])

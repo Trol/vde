@@ -421,6 +421,7 @@ impl Shell {
         };
         let given = self.clipboard.given(&Source::Data(source.clone()));
         let common = given.map_or(DndAction::None, |given| given.actions) & over.takes;
+
         let action = chosen(common, over.prefers, pressed);
 
         if action == over.action {
@@ -521,6 +522,7 @@ impl Dispatch<WlDataOffer, Offered> for Shell {
                 match dropped {
                     Some((source, _)) if source.version() >= ACTS_SINCE => source.dnd_finished(),
                     Some(_) => {}
+
                     None => {
                         offer.post_error(wl_data_offer::Error::InvalidFinish, "nothing was dropped")
                     }

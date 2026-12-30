@@ -151,6 +151,7 @@ impl Installed {
 
             Some((!name.is_empty()).then(|| name.to_owned()))
         };
+
         let plain = family(&mut reader)?;
         let fixed = family(&mut reader)?;
         let watched = reader.several(|reader| {
@@ -425,7 +426,9 @@ mod tests {
         assert!(found.faces.is_empty());
         assert!(found.is_true_of(&folder.settings()));
         assert!(!found.is_true_of(&[PathBuf::from("/elsewhere")]));
+
         folder.install(&a_font());
+
         assert!(!found.is_true_of(&folder.settings()));
     }
 

@@ -30,6 +30,7 @@ pub fn rows(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
     let undo = (accent != Accent::default()).then(|| to(Accent::default()).into());
     let is_taken = accent == Accent::Wallpaper;
     let of_the_wallpaper = app.walls.accent(&app.settings.wallpaper);
+
     let taken = if is_taken {
         to(Accent::default())
     } else {

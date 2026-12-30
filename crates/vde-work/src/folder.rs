@@ -64,6 +64,7 @@ impl Entry {
         let shown = name.to_string_lossy().into_owned();
         let is_folder = about.is_some_and(Metadata::is_dir);
         let can_be_run = about.is_some_and(|about| about.permissions().mode() & EXECUTABLE != 0);
+
         let kind = if is_folder {
             FOLDER
         } else {
@@ -231,6 +232,7 @@ fn entries_of(path: &Path, mimes: &Mimes) -> io::Result<Vec<Entry>> {
         .iter()
         .any(|root| path.starts_with(root));
     let mut looked_into = 0;
+
     let entries = fs::read_dir(path)?
         .flatten()
         .filter(|entry| !is_a_part(&entry.file_name()))

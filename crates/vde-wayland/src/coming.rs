@@ -58,6 +58,7 @@ impl Wire {
         let (globals, mut queue) = Globals::offered::<Named>(&self.connection).ok()?;
         let handle = queue.handle();
         let offered = globals.contents().clone_list();
+
         let outputs: Vec<WlOutput> = offered
             .iter()
             .filter(|global| {

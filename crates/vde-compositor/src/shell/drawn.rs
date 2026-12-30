@@ -138,6 +138,7 @@ impl Parts {
         let count = self.planes.len() as u32;
         let is_whole = count > 0 && self.planes.keys().copied().eq(0..count);
         let mut planes = self.planes.into_values();
+
         let Some(first) = planes.next().filter(|_| is_whole) else {
             return Err((Fault::Incomplete, "a plane is missing"));
         };
@@ -159,6 +160,7 @@ impl Parts {
             .map_err(|_| (Fault::InvalidWlBuffer, "the memory cannot be measured"))?;
         let rows = u64::from(first.laid_out.stride) * u64::from(size.height.unsigned_abs());
         let mut laid_out = vec![first.laid_out];
+
         let mut fits = u64::from(first.laid_out.offset) + rows <= length;
 
         for plane in planes {

@@ -44,6 +44,7 @@ fn a_new_picture_makes_only_the_screens_it_is_on_stale() {
         .show_on(vec![screen("DP-1", 1.0), screen("DP-2", 1.0)]);
 
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
 
     assert_eq!(settle(&mut desk), Stale::Everywhere);
@@ -59,13 +60,16 @@ fn a_new_picture_makes_only_the_screens_it_is_on_stale() {
 
     program.show(&pane, 12, 10);
     desk.talk(&mut program);
+
     assert_eq!(settle(&mut desk), Stale::Everywhere);
 }
 
 #[test]
 fn a_window_put_away_makes_nothing_stale() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 10, 10);
 
     pane.toplevel.set_minimized();
@@ -73,13 +77,16 @@ fn a_window_put_away_makes_nothing_stale() {
     settle(&mut desk);
     program.show(&pane, 10, 10);
     desk.talk(&mut program);
+
     assert_eq!(settle(&mut desk), Stale::Nowhere);
 }
 
 #[test]
 fn what_lies_below_a_window_that_fills_the_screen_makes_nothing_stale() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let below = program.opened(&mut desk, 10, 10);
 
     settle(&mut desk);
@@ -92,16 +99,19 @@ fn what_lies_below_a_window_that_fills_the_screen_makes_nothing_stale() {
     below.surface.attach(Some(&program.buffer(10, 10)), 0, 0);
     below.surface.commit();
     desk.talk(&mut program);
+
     assert!(!settle(&mut desk).is_on("DP-1"));
 
     program.show(&pane, WHOLE.0, WHOLE.1);
     desk.talk(&mut program);
+
     assert!(settle(&mut desk).is_on("DP-1"));
 }
 
 #[test]
 fn what_fills_a_screen_is_told_which_pictures_are_shown_as_they_are() {
     let mut desk = Desk::with_a_gpu(None);
+
     let mut program = desk.enter();
 
     desk.shell
@@ -113,6 +123,7 @@ fn what_fills_a_screen_is_told_which_pictures_are_shown_as_they_are() {
         .global::<ZwpLinuxDmabufV1>()
         .get_surface_feedback(&pane.surface, &program.handle, ());
     desk.talk(&mut program);
+
     assert_eq!(program.heard.is_direct, [false]);
 
     pane.toplevel.set_fullscreen(None);
@@ -124,6 +135,7 @@ fn what_fills_a_screen_is_told_which_pictures_are_shown_as_they_are() {
     desk.talk(&mut program);
     settle(&mut desk);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.is_direct, [false, true, false]);
 
     pane.toplevel.unset_fullscreen();
@@ -132,13 +144,16 @@ fn what_fills_a_screen_is_told_which_pictures_are_shown_as_they_are() {
     desk.talk(&mut program);
     settle(&mut desk);
     desk.talk(&mut program);
+
     assert_eq!(program.heard.is_direct, [false, true, false, false]);
 }
 
 #[test]
 fn a_window_one_can_see_through_fills_a_screen_only_where_it_says_it_is_opaque() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = filled(&mut desk, &mut program);
     let with_a_hole = region(&program, |region| {
         region.add(0, 0, WHOLE.0, WHOLE.1);
@@ -151,6 +166,7 @@ fn a_window_one_can_see_through_fills_a_screen_only_where_it_says_it_is_opaque()
         pane.surface.set_opaque_region(see_through);
         pane.surface.commit();
         desk.talk(&mut program);
+
         assert_eq!(desk.shell.what_fills("DP-1"), None);
 
         let whole = region(&program, |region| region.add(0, 0, WHOLE.0, WHOLE.1));

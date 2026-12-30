@@ -184,6 +184,7 @@ impl<M> Listed<M> {
             return Some(if right > last as isize { last } else { 0 });
         };
         let row = down.saturating_mul(self.columns as isize);
+
         let next = at.saturating_add_signed(right).saturating_add_signed(row);
 
         if next > last {

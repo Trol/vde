@@ -201,6 +201,7 @@ impl Page {
             .shown
             .section()
             .and_then(|section| asked.sections.get(section));
+
         let head = open
             .and_then(|section| section.head)
             .map(|height| Rect::new(left, top, width, measure.of(height)));

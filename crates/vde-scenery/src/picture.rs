@@ -162,7 +162,9 @@ mod tests {
         );
 
         assert_eq!(hung.seen(SCREEN), Seen::NotYet);
+
         ready.recv_timeout(PATIENCE).unwrap();
+
         assert_eq!(hung.seen(SCREEN), Seen::Broken);
     }
 }

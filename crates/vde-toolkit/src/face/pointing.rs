@@ -124,9 +124,11 @@ impl<A: App> Face<A> {
 
         match &mut self.over {
             Some(Over::Menu(menu)) => menu.scroll(by, at, for_menus, &self.measure),
+
             Some(Over::Palette(palette)) => {
                 palette.scroll(by, at, is_by_hand, &room, &self.measure);
             }
+
             Some(Over::Question(_)) => {}
 
             None | Some(Over::Leaf(_)) if let Some(wheeled) = wheeled => {
@@ -254,9 +256,11 @@ impl<A: App> Face<A> {
 
         match holding {
             Holding::Slider(who) => self.slide(who, x, now),
+
             Holding::Stroke(who) => {
                 self.stroke(who, |across, down| Stroke::Goes { across, down }, now);
             }
+
             Holding::Letters(who) => self.put_the_cursor(who, x, true),
 
             Holding::PanelSlider => {
@@ -379,6 +383,7 @@ impl<A: App> Face<A> {
         };
         let share =
             |at: f32, from: f32, length: f32| ((at - from) / length.max(1.0)).clamp(0.0, 1.0);
+
         let stroke = how(share(x, area.x, area.width), share(y, area.y, area.height));
 
         self.say(said(stroke), now);

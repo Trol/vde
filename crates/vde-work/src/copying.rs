@@ -145,6 +145,7 @@ pub fn other_names(folder: &Path, name: &OsStr) -> impl Iterator<Item = PathBuf>
 
     let text = name.to_string_lossy();
     let is_a_folder = folder.join(name).is_dir();
+
     let cut = text
         .find(DOUBLE)
         .or_else(|| text.rfind('.'))
@@ -159,9 +160,11 @@ pub fn other_names(folder: &Path, name: &OsStr) -> impl Iterator<Item = PathBuf>
 pub fn moved(from: &Path, to: &Path) -> io::Result<()> {
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) if !is_there(to) => fs::rename(from, to),
+
         Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) => {
             Err(io::ErrorKind::AlreadyExists.into())
         }
+
         moved => moved.map_err(io::Error::from),
     }
 }
@@ -176,6 +179,7 @@ pub fn brought(
     let from = &without_links_above(from).map_err(|source| Error::read(from, source))?;
     let to = &without_links_above(to).map_err(|source| Error::written(to, source))?;
     let part = part_in(to.parent().unwrap_or(Path::new("/")));
+
     let brought = copied(from, &part, keeps, going, failed).and_then(|()| {
         if overwrites {
             fs::rename(&part, to)
@@ -321,6 +325,7 @@ fn pour_by_the_piece(
                     held.resize(BY_HAND, 0);
                     continue;
                 }
+
                 Err(Errno::INTR) => continue,
                 poured => poured.map_err(|source| Error::written(to, source.into()))?,
             }
@@ -390,6 +395,7 @@ fn is_a_loss(name: &str, errno: Errno) -> bool {
 
 fn held_as(file: &File, name: &str) -> rustix::io::Result<Vec<u8>> {
     let mut held = vec![0; fgetxattr_query(file, name)?];
+
     let length = fgetxattr(file, name, &mut held)?;
 
     held.truncate(length);

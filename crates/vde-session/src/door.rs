@@ -193,6 +193,7 @@ mod tests {
         assert!(!door.is_locked());
 
         fs::remove_file(door.is_open_while_there_is()).unwrap();
+
         assert!(door.is_locked());
     }
 }

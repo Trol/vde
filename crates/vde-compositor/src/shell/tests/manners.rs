@@ -132,7 +132,9 @@ fn token(desk: &mut Desk, program: &mut Program) -> String {
 #[test]
 fn a_program_hears_when_each_of_its_pictures_was_seen_and_which_never_were() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 4, 4);
     let times: WpPresentation = program.global();
 
@@ -142,6 +144,7 @@ fn a_program_hears_when_each_of_its_pictures_was_seen_and_which_never_were() {
     }
 
     desk.talk(&mut program);
+
     assert_eq!(program.heard.presented, [None]);
 
     desk.shell.due_on("DP-1").was_shown(
@@ -150,6 +153,7 @@ fn a_program_hears_when_each_of_its_pictures_was_seen_and_which_never_were() {
         Haste::AtTheBeat,
     );
     desk.talk(&mut program);
+
     assert_eq!(program.heard.presented, [None, Some(1_500_000_000)]);
 }
 
@@ -161,6 +165,7 @@ fn a_window_waits_for_the_screen_it_is_on() {
         .show_on(vec![screen("DP-1", 1.0), screen("DP-2", 1.0)]);
 
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 4, 4);
 
     desk.shell.was_stale(Duration::ZERO);
@@ -175,6 +180,7 @@ fn a_window_waits_for_the_screen_it_is_on() {
 #[test]
 fn a_window_comes_to_the_front_once_with_a_token_that_was_given() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut panel = desk.let_in(PART);
     let behind = program.opened(&mut desk, 10, 10);
@@ -183,24 +189,29 @@ fn a_window_comes_to_the_front_once_with_a_token_that_was_given() {
 
     activation.activate("vde-made-up".to_owned(), &behind.surface);
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(10, 10), (20, 20)]);
 
     let [first, second] = [token(&mut desk, &mut panel), token(&mut desk, &mut panel)];
 
     activation.activate(first.clone(), &behind.surface);
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(20, 20), (10, 10)]);
 
     activation.activate(second, &front.surface);
     activation.activate(first, &behind.surface);
     desk.talk(&mut program);
+
     assert_eq!(desk.sizes(), [(10, 10), (20, 20)]);
 }
 
 #[test]
 fn a_buffer_of_one_pixel_has_its_colour() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let pane = program.pane();
 
     desk.talk(&mut program);
@@ -219,6 +230,7 @@ fn a_buffer_of_one_pixel_has_its_colour() {
     written(&desk.shell.unread()[0].1.attached)
         .read(0, &mut pixel)
         .unwrap();
+
     assert_eq!(pixel, [0, 128, 255, 255]);
 }
 
@@ -229,10 +241,12 @@ fn a_program_is_told_how_large_a_scaled_screen_is_and_draws_its_own_frame() {
     desk.shell.show_on(vec![screen("DP-1", 1.25)]);
 
     let mut program = desk.enter();
+
     let pane = program.pane();
     let outputs: ZxdgOutputManagerV1 = program.global();
     let decorations: ZxdgDecorationManagerV1 = program.global();
     let output: WlOutput = program.global();
+
     let _output = outputs.get_xdg_output(&output, &program.handle, ());
     let decoration = decorations.get_toplevel_decoration(&pane.toplevel, &program.handle, ());
 

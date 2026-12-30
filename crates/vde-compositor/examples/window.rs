@@ -197,6 +197,7 @@ fn drawn(
         height: HEIGHT,
     };
     let renderer = Renderer::open(None)?;
+
     let mut canvas = renderer.canvas(size, &renderer.modifiers(size)?, &Display::SRGB)?;
     let mut scene = Scene::default();
     let [blue, green, red, _] = ACCENT;
@@ -231,6 +232,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let connection = Connection::connect_to_env()?;
     let (globals, mut queue) = registry_queue_init::<Window>(&connection)?;
     let handle = queue.handle();
+
     let compositor: WlCompositor = globals.bind(&handle, 1..=6, ())?;
     let shell: XdgWmBase = globals.bind(&handle, 1..=5, ())?;
 

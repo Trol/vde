@@ -62,30 +62,40 @@ impl Desk {
 #[test]
 fn windows_are_gone_through_from_the_one_used_last_and_the_taken_one_comes_first() {
     let mut desk = Desk::new();
+
     let mut panel = watching(&mut desk);
     let mut program = desk.enter();
 
     let _panes = ["First", "Second", "Third"].map(|name| program.named(&mut desk, name));
 
     desk.shell.switch_windows(false);
+
     assert_eq!(desk.active(&mut panel), ["Second"]);
+
     desk.shell.switch_windows(false);
+
     assert_eq!(desk.active(&mut panel), ["First"]);
+
     desk.shell.stop_switching(true);
 
     desk.shell.switch_windows(false);
     desk.shell.stop_switching(true);
+
     assert_eq!(desk.active(&mut panel), ["Third"]);
 
     desk.shell.switch_windows(true);
+
     assert_eq!(desk.active(&mut panel), ["Second"]);
+
     desk.shell.stop_switching(false);
+
     assert_eq!(desk.active(&mut panel), ["Third"]);
 }
 
 #[test]
 fn a_minimized_window_is_shown_while_it_is_chosen_and_put_away_when_it_is_not_taken() {
     let mut desk = Desk::new();
+
     let mut panel = watching(&mut desk);
     let mut program = desk.enter();
 
@@ -95,9 +105,11 @@ fn a_minimized_window_is_shown_while_it_is_chosen_and_put_away_when_it_is_not_ta
     first.toplevel.set_minimized();
     desk.talk(&mut program);
     desk.shell.switch_windows(false);
+
     assert_eq!(desk.active(&mut panel), ["First"]);
 
     desk.shell.stop_switching(false);
+
     assert_eq!(desk.active(&mut panel), ["Second"]);
     assert_eq!(desk.areas().len(), 1);
 }
@@ -105,6 +117,7 @@ fn a_minimized_window_is_shown_while_it_is_chosen_and_put_away_when_it_is_not_ta
 #[test]
 fn nobody_is_typed_into_until_a_window_is_taken() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     program.seat();
@@ -139,6 +152,7 @@ fn switching_without_windows_does_nothing() {
 #[test]
 fn a_part_hears_what_there_is_to_switch_to_and_what_is_chosen() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut part = desk.let_in(PART);
 
@@ -161,6 +175,7 @@ fn a_part_hears_what_there_is_to_switch_to_and_what_is_chosen() {
 #[test]
 fn windows_are_seen_in_the_list_as_large_as_fits_and_leave_it_with_the_list() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut part = desk.let_in(PART);
 
@@ -188,6 +203,7 @@ fn windows_are_seen_in_the_list_as_large_as_fits_and_leave_it_with_the_list() {
     desk.shell.stop_switching(true);
     list.raw.destroy();
     desk.talk(&mut part);
+
     assert_eq!(desk.areas().len(), before);
 }
 

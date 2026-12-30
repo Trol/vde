@@ -226,6 +226,7 @@ impl Ticks {
 
     pub fn turned_at(&self, place: usize) -> Option<Said> {
         let mut turned = self.clone();
+
         let tick = turned.ticks.get_mut(place)?;
 
         tick.is_on = !tick.is_on;
@@ -280,6 +281,7 @@ impl Control {
     pub fn chosen(&self) -> Option<usize> {
         match self {
             Self::Choice(_, chosen) | Self::Kinds(_, chosen) => Some(*chosen),
+
             Self::Ticks(ticks) => {
                 let left_out = ticks.left_out();
 
@@ -288,6 +290,7 @@ impl Control {
                     .iter()
                     .position(|preset| preset.leaves_out == left_out)
             }
+
             _ => None,
         }
     }

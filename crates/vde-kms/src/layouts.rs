@@ -61,6 +61,7 @@ mod tests {
     fn blob(formats: &[u32], layouts: &[(u64, u32, u64)]) -> Vec<u8> {
         let formats_at = 24;
         let layouts_at = formats_at + formats.len() * 4;
+
         let header = [
             1,
             0,

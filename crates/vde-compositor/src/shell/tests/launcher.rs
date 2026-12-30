@@ -45,6 +45,7 @@ fn launcher_by(desk: &mut Desk, way: Way) -> Program {
 #[test]
 fn a_launcher_is_asked_once_until_it_came_and_closed_when_it_is_asked_for_again() {
     let mut desk = Desk::new();
+
     let mut launcher = launcher(&mut desk);
 
     desk.shell.open_the_launcher();
@@ -91,6 +92,7 @@ impl Desk {
 #[test]
 fn what_is_typed_before_the_launcher_came_is_typed_into_it_and_nowhere_else() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut launcher = launcher(&mut desk);
 
@@ -127,6 +129,7 @@ fn what_is_typed_before_the_launcher_came_is_typed_into_it_and_nowhere_else() {
 #[test]
 fn what_was_typed_for_a_launcher_that_never_comes_is_lost_and_keys_work_again() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
     let mut launcher = launcher(&mut desk);
 
@@ -162,6 +165,7 @@ fn what_was_typed_for_a_launcher_that_never_comes_is_lost_and_keys_work_again() 
 #[test]
 fn another_part_may_ask_for_the_launcher() {
     let mut desk = Desk::new();
+
     let mut launcher = launcher(&mut desk);
     let mut panel = desk.let_in(PART);
 
@@ -195,12 +199,14 @@ fn nothing_happens_while_there_is_no_launcher_and_the_next_one_is_asked_anew() {
 #[test]
 fn a_menu_is_asked_where_the_person_prefers_it_and_the_search_where_there_is_none() {
     let mut desk = Desk::new();
+
     let mut search = launcher(&mut desk);
 
     desk.shell
         .choose_programs_by(vde_protocol::server::vde_shell_v1::Way::Menu);
     desk.shell.open_the_launcher();
     desk.talk(&mut search);
+
     assert_eq!(search.heard.asked, 1);
 
     let mut menu = launcher_by(&mut desk, Way::Menu);
@@ -208,13 +214,16 @@ fn a_menu_is_asked_where_the_person_prefers_it_and_the_search_where_there_is_non
     desk.shell.open_the_launcher();
     desk.talk(&mut menu);
     desk.talk(&mut search);
+
     assert_eq!((menu.heard.asked, search.heard.asked), (1, 1));
 }
 
 #[test]
 fn a_menu_of_a_panel_is_typed_into_from_before_it_came_and_closed_when_asked_for_again() {
     let mut desk = Desk::new();
+
     let mut shell = launcher(&mut desk);
+
     let _keys = shell.seat();
     let part = shell.shown_part(&mut desk, panel);
     let positioner = shell.positioner(BUTTON, MENU);
@@ -238,9 +247,11 @@ fn a_menu_of_a_panel_is_typed_into_from_before_it_came_and_closed_when_asked_for
 
     desk.shell.open_the_launcher();
     desk.talk(&mut shell);
+
     assert_eq!(shell.heard.asked, 1);
 
     desk.shell.open_the_launcher();
     desk.talk(&mut shell);
+
     assert_eq!(shell.heard.asked, 2);
 }

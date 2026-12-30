@@ -239,6 +239,7 @@ impl Start {
                 ..Spot::of(icon, name, Message::Start(Asked::Shown(group)))
             })
         };
+
         let groups = Group::ALL
             .into_iter()
             .filter(is_there)
@@ -536,6 +537,7 @@ mod tests {
         assert_eq!(start.first().unwrap().name, "Brow");
 
         start.take(Asked::Typed("browser notes".to_owned()));
+
         assert_eq!(start.first(), None);
     }
 }

@@ -159,6 +159,7 @@ mod tests {
             }],
             ..Leave::default()
         };
+
         let mut asking = Asking::new(leave, move |granted: &Granted| {
             sender.send(granted.clone()).unwrap();
         });
@@ -166,9 +167,11 @@ mod tests {
 
         asking.update(Message::Answer(0, Ask::YES.to_owned()), &mut desk);
         asking.update(Message::Deny, &mut desk);
+
         assert!(said.try_recv().is_err());
 
         asking.update(Message::Grant, &mut desk);
+
         assert_eq!(
             said.try_recv().unwrap().answers,
             [("sound".to_owned(), Ask::YES.to_owned())]

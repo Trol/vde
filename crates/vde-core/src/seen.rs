@@ -53,6 +53,7 @@ impl Turn {
     pub const fn area(self, Rect { origin, size }: Rect, whole: Size) -> Rect {
         let right = whole.width - origin.x - size.width;
         let bottom = whole.height - origin.y - size.height;
+
         let (x, y) = match self {
             Self::Upright => (origin.x, origin.y),
             Self::Quarter => (origin.y, right),

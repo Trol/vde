@@ -78,6 +78,7 @@ fn of_a_png(bytes: &[u8]) -> Result<Pixels> {
     decoder.set_transformations(Transformations::EXPAND | Transformations::STRIP_16);
 
     let mut reader = decoder.read_info().map_err(failed)?;
+
     let size = sized(reader.info().width as usize, reader.info().height as usize)?;
     let mut raw = vec![
         0;
@@ -85,6 +86,7 @@ fn of_a_png(bytes: &[u8]) -> Result<Pixels> {
             .output_buffer_size()
             .ok_or(Error::TooLarge { size })?
     ];
+
     let info = reader.next_frame(&mut raw).map_err(failed)?;
     let letters = match info.color_type {
         ColorType::Grayscale => Letters::Grey,
@@ -109,6 +111,7 @@ fn of_a_jpeg(bytes: &[u8]) -> Result<Pixels> {
     decoder.decode_headers().map_err(failed)?;
 
     let (width, height) = decoder.dimensions().unwrap_or_default();
+
     let size = sized(width, height)?;
     let raw = decoder.decode().map_err(failed)?;
 
@@ -120,7 +123,9 @@ fn of_a_webp(bytes: &[u8]) -> Result<Pixels> {
         source: Box::new(source),
     };
     let mut decoder = WebPDecoder::new(Cursor::new(bytes)).map_err(failed)?;
+
     let (width, height) = decoder.dimensions();
+
     let size = sized(width as usize, height as usize)?;
     let mut raw = vec![
         0;
@@ -152,7 +157,9 @@ fn of_an_svg(bytes: &[u8], side: u32) -> Result<Pixels> {
     })?;
     let drawn = tree.size();
     let scale = side as f32 / drawn.width().max(drawn.height());
+
     let (width, height) = (drawn.width() * scale, drawn.height() * scale);
+
     let size = sized(width.ceil() as usize, height.ceil() as usize)?;
     let mut map =
         Pixmap::new(size.width as u32, size.height as u32).ok_or(Error::TooLarge { size })?;
@@ -191,6 +198,7 @@ fn sized(width: usize, height: usize) -> Result<Size> {
 
 fn pixels_of(size: Size, raw: &[u8], letters: Letters) -> Pixels {
     let mut pixels = Pixels::clear(size);
+
     let each = pixels.bytes.as_chunks_mut::<4>().0.iter_mut();
 
     match letters {
@@ -203,6 +211,7 @@ fn pixels_of(size: Size, raw: &[u8], letters: Letters) -> Pixels {
         Letters::Rgb => each
             .zip(raw.as_chunks().0)
             .for_each(|(pixel, [red, green, blue])| *pixel = [*blue, *green, *red, u8::MAX]),
+
         Letters::Rgba => {
             each.zip(raw.as_chunks().0)
                 .for_each(|(pixel, [red, green, blue, alpha])| {
@@ -234,6 +243,7 @@ mod tests {
 
     fn png(colour: png::ColorType, raw: &[u8]) -> Vec<u8> {
         let mut bytes = Vec::new();
+
         let mut encoder = png::Encoder::new(&mut bytes, 2, 1);
 
         encoder.set_color(colour);
@@ -291,6 +301,7 @@ mod tests {
         let pixels = decoded(svg.as_bytes(), 8).unwrap();
 
         std::fs::remove_file(&path).unwrap();
+
         assert!(pixels.bytes.iter().all(|byte| *byte == 0));
     }
 

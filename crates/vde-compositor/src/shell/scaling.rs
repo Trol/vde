@@ -148,6 +148,7 @@ impl Dispatch<WpViewporter, ()> for Shell {
         let Some(&known) = surface.data::<SurfaceId>() else {
             return;
         };
+
         let made = data.init(id, known);
 
         if let Some(surface) = shell.surfaces.get_mut(&known) {
@@ -245,6 +246,7 @@ impl Dispatch<WpFractionalScaleManagerV1, ()> for Shell {
         let Some(&known) = surface.data::<SurfaceId>() else {
             return;
         };
+
         let made = data.init(id, known);
         let Some(surface) = shell.surfaces.get_mut(&known) else {
             return;
