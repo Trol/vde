@@ -482,7 +482,7 @@ impl Shell {
             }
 
             laid.push(plate(Fill::AroundADesk {
-                is_shown: desk == self.desktop.shown(),
+                is_shown: desk == self.desktop.shown_on(&screen.shown.name),
             }));
         }
     }
@@ -619,6 +619,7 @@ impl Shell {
         };
         let closes = self.close_from_above(at);
         let (window, desk) = (self.window_from_above(at), self.desk_from_above(at));
+        let screen = self.name_of_the_screen_in_use();
         let Some(overview) = &mut self.overview else {
             return;
         };
@@ -638,7 +639,10 @@ impl Shell {
                 });
 
                 match desk {
-                    Some(desk) if desk != self.desktop.shown() => self.go_to_the_desk(desk),
+                    Some(desk) if desk != self.desktop.shown_on(&screen) => {
+                        self.go_to_the_desk(desk, &screen);
+                    }
+
                     _ if window.is_none() => self.leave_the_overview(),
                     _ => {}
                 }
@@ -648,7 +652,7 @@ impl Shell {
                 self.is_stale = true;
 
                 if let Some(desk) = desk {
-                    self.send_to_the_desk(pressed.window, Some(desk));
+                    self.drop_on_the_desk(pressed.window, desk, &screen);
                 }
             }
 

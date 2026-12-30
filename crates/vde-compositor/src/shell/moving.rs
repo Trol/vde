@@ -107,7 +107,7 @@ struct Gone {
 pub struct Moving {
     wished: Option<Motion>,
     cast: Cast,
-    desk: u32,
+    shown: Vec<u32>,
     screens: Vec<Rect>,
     put_away: HashSet<WindowId>,
     courses: HashMap<Who, Course>,
@@ -118,7 +118,7 @@ pub struct Moving {
 
 struct Stage<'a> {
     now: Duration,
-    desk: u32,
+    turned: Vec<(Rect, bool)>,
     put_away: &'a HashSet<WindowId>,
     elsewhere: &'a HashSet<WindowId>,
     buttons: &'a HashMap<WindowId, Rect>,
@@ -525,12 +525,12 @@ impl Moving {
         const HEAD_START: Duration = Duration::from_millis(6);
 
         let began = stage.now.saturating_sub(HEAD_START);
-        let turned = (stage.desk != self.desk).then_some(stage.desk < self.desk);
 
         for actor in &cast.actors {
-            let within = turned
-                .filter(|_| actor.kind.has_a_desk())
-                .map(|_| actor.screen);
+            let turned = stage
+                .turned_on(actor.screen)
+                .filter(|_| actor.kind.has_a_desk());
+            let within = turned.map(|_| actor.screen);
 
             if let Some(before) = self.cast.of(actor.who) {
                 let lasts = wished.lasts(wished.sizes_last);
@@ -562,7 +562,7 @@ impl Moving {
                 Who::Window(window) => self.put_away.remove(&window),
                 Who::Of(_) => false,
             };
-            let cause = match turned.filter(|_| actor.kind.has_a_desk()) {
+            let cause = match turned {
                 Some(is_backwards) => Cause::AnotherDesk { is_backwards },
                 None if was_put_away => stage.put_away(actor.who),
                 None => Cause::Itself,
@@ -613,12 +613,14 @@ impl Moving {
                     stage.put_away(actor.who)
                 }
 
-                Who::Window(window) if stage.elsewhere.contains(&window) => match turned {
-                    Some(is_backwards) => Cause::AnotherDesk {
-                        is_backwards: !is_backwards,
-                    },
-                    None => Cause::Itself,
-                },
+                Who::Window(window) if stage.elsewhere.contains(&window) => {
+                    match stage.turned_on(actor.screen) {
+                        Some(is_backwards) => Cause::AnotherDesk {
+                            is_backwards: !is_backwards,
+                        },
+                        None => Cause::Itself,
+                    }
+                }
 
                 _ => Cause::Itself,
             };
@@ -765,6 +767,11 @@ impl Shell {
         };
         let mut cast = self.cast();
         let screens: Vec<Rect> = self.screens.iter().map(|screen| screen.area).collect();
+        let shown: Vec<u32> = self
+            .screens
+            .iter()
+            .map(|screen| self.desktop.shown_on(&screen.shown.name))
+            .collect();
         let (put_away, elsewhere) = self.windows_out_of_sight();
         let buttons = self.buttons_of_the_windows();
         let mut moving = mem::take(&mut self.moving);
@@ -773,7 +780,12 @@ impl Shell {
 
         let stage = Stage {
             now: self.now,
-            desk: self.desktop.shown(),
+            turned: screens
+                .iter()
+                .zip(shown.iter().zip(&moving.shown))
+                .filter(|(_, (now, before))| now != before)
+                .map(|(screen, (now, before))| (*screen, now < before))
+                .collect(),
             put_away: &put_away,
             elsewhere: &elsewhere,
             buttons: &buttons,
@@ -789,7 +801,7 @@ impl Shell {
 
         moving.put_away.retain(|window| put_away.contains(window));
         moving.put_away.extend(&put_away);
-        moving.desk = self.desktop.shown();
+        moving.shown = shown;
         moving.screens = screens;
         moving.was_locked = self.is_locked();
         moving.cast = cast;
@@ -847,6 +859,13 @@ impl Shell {
 }
 
 impl Stage<'_> {
+    fn turned_on(&self, screen: Rect) -> Option<bool> {
+        self.turned
+            .iter()
+            .find(|(turned, _)| *turned == screen)
+            .map(|(_, is_backwards)| *is_backwards)
+    }
+
     fn put_away(&self, who: Who) -> Cause {
         Cause::PutAway {
             button: match who {

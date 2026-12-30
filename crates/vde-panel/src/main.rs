@@ -1071,10 +1071,10 @@ impl Panel {
             Message::ShowWhatWasCopied => self.ring(|bell| bell.ring(Choosing::OfWhatWasCopied)),
 
             Message::Open(open) => {
+                self.desks = open.desks_on(self.on.as_deref());
                 self.open = open.windows;
                 self.kept_lit_by = open.kept_lit_by;
                 self.films = open.films;
-                self.desks = open.desks;
 
                 if let Some(menu) = open.menu
                     && self.on.as_ref().is_none_or(|on| *on == menu.screen)

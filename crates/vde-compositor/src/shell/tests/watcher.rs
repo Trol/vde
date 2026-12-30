@@ -90,10 +90,14 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 menus: Vec::new(),
             }),
             vde_windows_v1::Event::Desks {
+                screen,
                 count,
                 shown,
                 asking,
-            } => heard.desks = [count, shown, asking],
+            } => {
+                heard.desks = [count, shown, asking];
+                heard.desks_of.insert(screen, [count, shown, asking]);
+            }
             vde_windows_v1::Event::Done => heard.news += 1,
             _ => {}
         }

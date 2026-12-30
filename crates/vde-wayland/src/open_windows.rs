@@ -45,6 +45,7 @@ pub struct OpenWindow {
 
 #[derive(Clone, Debug, Default)]
 pub struct Desks {
+    pub screen: String,
     pub count: u32,
     pub shown: u32,
     pub asking: u32,
@@ -56,7 +57,7 @@ pub struct Open {
     pub windows: Vec<OpenWindow>,
     pub kept_lit_by: Option<String>,
     pub films: u32,
-    pub desks: Desks,
+    pub desks: Vec<Desks>,
     pub menu: Option<WantedMenu>,
 }
 
@@ -160,9 +161,36 @@ impl OpenWindow {
 impl Desks {
     pub fn show(&self, desk: u32) {
         if let Some((raw, connection)) = &self.raw {
-            raw.show(desk);
+            raw.show(desk, self.screen.clone());
 
             let _ = connection.flush();
+        }
+    }
+}
+
+impl Open {
+    pub fn desks_on(&self, screen: Option<&str>) -> Desks {
+        self.desks
+            .iter()
+            .find(|desks| Some(desks.screen.as_str()) == screen)
+            .or_else(|| self.desks.first())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn hears_of(&mut self, desks: Desks) {
+        let are_told_alike = desks.screen.is_empty();
+
+        self.desks
+            .retain(|known| !are_told_alike && !known.screen.is_empty());
+
+        match self
+            .desks
+            .iter_mut()
+            .find(|known| known.screen == desks.screen)
+        {
+            Some(known) => *known = desks,
+            None => self.desks.push(desks),
         }
     }
 }
@@ -258,16 +286,18 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
             vde_windows_v1::Event::Films { count } => heard.open.films = count,
 
             vde_windows_v1::Event::Desks {
+                screen,
                 count,
                 shown,
                 asking,
             } => {
-                heard.open.desks = Desks {
+                heard.open.hears_of(Desks {
+                    screen,
                     count,
                     shown,
                     asking,
                     raw: Some((raw.clone(), heard.connection.clone())),
-                };
+                });
             }
 
             vde_windows_v1::Event::KeptLit { program } => {

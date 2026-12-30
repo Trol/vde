@@ -878,7 +878,10 @@ impl Server {
 
         shell.rests_after(self.settings.rest.darkens());
         shell.repeats(self.settings.keyboard.repeats());
-        shell.has_desks(self.settings.desks.there_are());
+        shell.has_desks(
+            self.settings.desks.there_are(),
+            self.settings.desks.are_apart,
+        );
         shell.put_notices_in(self.settings.notifications.corner);
         shell.moves_as(self.settings.motion);
 

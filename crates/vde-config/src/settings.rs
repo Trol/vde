@@ -72,6 +72,8 @@ pub struct Time {
 #[serde(default, rename_all = "kebab-case")]
 pub struct Desks {
     pub count: u32,
+    #[serde(rename = "each-screen-its-own")]
+    pub are_apart: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -687,7 +689,10 @@ impl Desks {
 
 impl Default for Desks {
     fn default() -> Self {
-        Self { count: 4 }
+        Self {
+            count: 4,
+            are_apart: false,
+        }
     }
 }
 

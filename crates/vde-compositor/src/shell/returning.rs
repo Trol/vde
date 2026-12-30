@@ -177,16 +177,14 @@ impl Shell {
 
         self.desktop.arrange(order);
 
-        let last = self
+        let seen = self
             .returning
             .returned
             .iter()
-            .rfind(|(.., is_minimized)| !is_minimized)
-            .and_then(|(_, window, _)| self.desktop.desk_of(*window));
+            .filter(|(.., is_minimized)| !is_minimized)
+            .map(|(_, window, _)| *window);
 
-        if let Some(desk) = last {
-            self.desktop.go_to(desk);
-        }
+        self.desktop.go_where_these_are(seen);
     }
 
     pub(super) fn windows_have_moved(&mut self) {

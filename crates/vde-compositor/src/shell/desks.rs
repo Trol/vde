@@ -16,6 +16,8 @@ use super::{
 };
 use crate::words;
 
+pub(super) const EVERYWHERE: &str = "";
+
 #[derive(Debug)]
 struct Told {
     raw: ExtWorkspaceHandleV1,
@@ -26,18 +28,87 @@ struct Told {
 #[derive(Debug)]
 pub struct Pager {
     raw: ExtWorkspaceManagerV1,
-    group: ExtWorkspaceGroupHandleV1,
+    groups: Vec<Group>,
+    wanted: Option<(String, u32)>,
+}
+
+#[derive(Debug)]
+struct Group {
+    screen: String,
+    raw: ExtWorkspaceGroupHandleV1,
     outputs: Vec<WlOutput>,
     told: Vec<Told>,
-    wanted: Option<u32>,
+}
+
+#[derive(Debug)]
+struct Desks {
+    screen: String,
+    states: Vec<State>,
 }
 
 impl Pager {
-    fn hears(&mut self, states: &[State], outputs: Vec<WlOutput>, handle: &DisplayHandle) {
+    fn hears(
+        &mut self,
+        desks: &[Desks],
+        outputs_of: impl Fn(&str) -> Vec<WlOutput>,
+        handle: &DisplayHandle,
+    ) {
+        let is_known = |group: &mut Group| desks.iter().any(|desks| desks.screen == group.screen);
+        let mut is_news = false;
+
+        for mut gone in self.groups.extract_if(.., |group| !is_known(group)) {
+            gone.hears(&self.raw, &[], Vec::new(), handle);
+            gone.raw.removed();
+            is_news = true;
+        }
+
+        for Desks { screen, states } in desks {
+            let known = self.groups.iter().position(|group| group.screen == *screen);
+            let Some(at) = known.or_else(|| self.grouped(screen, handle)) else {
+                continue;
+            };
+
+            is_news |= known.is_none();
+            is_news |= self.groups[at].hears(&self.raw, states, outputs_of(screen), handle);
+        }
+
+        if is_news {
+            self.raw.done();
+        }
+    }
+
+    fn grouped(&mut self, screen: &str, handle: &DisplayHandle) -> Option<usize> {
+        let raw = self
+            .raw
+            .client()?
+            .create_resource::<ExtWorkspaceGroupHandleV1, _, Shell>(handle, self.raw.version(), ())
+            .ok()?;
+
+        self.raw.workspace_group(&raw);
+        raw.capabilities(GroupCapabilities::empty());
+        self.groups.push(Group {
+            screen: screen.to_owned(),
+            raw,
+            outputs: Vec::new(),
+            told: Vec::new(),
+        });
+
+        Some(self.groups.len() - 1)
+    }
+}
+
+impl Group {
+    fn hears(
+        &mut self,
+        manager: &ExtWorkspaceManagerV1,
+        states: &[State],
+        outputs: Vec<WlOutput>,
+        handle: &DisplayHandle,
+    ) -> bool {
         let mut is_news = false;
 
         for gone in self.told.drain(states.len().min(self.told.len())..) {
-            self.group.workspace_leave(&gone.raw);
+            self.raw.workspace_leave(&gone.raw);
             gone.raw.removed();
             is_news = true;
         }
@@ -61,7 +132,7 @@ impl Pager {
         for (desk, state) in (0..).zip(states).skip(self.told.len()) {
             let name = name_of_the_desk(desk);
 
-            if let Some(raw) = self.announced(desk, &name, *state, handle) {
+            if let Some(raw) = self.announced(manager, desk, &name, *state, handle) {
                 self.told.push(Told {
                     raw,
                     state: *state,
@@ -73,42 +144,39 @@ impl Pager {
 
         for gone in self.outputs.iter().filter(|known| !outputs.contains(known)) {
             if gone.is_alive() {
-                self.group.output_leave(gone);
+                self.raw.output_leave(gone);
                 is_news = true;
             }
         }
 
         for come in outputs.iter().filter(|come| !self.outputs.contains(come)) {
-            self.group.output_enter(come);
+            self.raw.output_enter(come);
             is_news = true;
         }
 
         self.outputs = outputs;
-
-        if is_news {
-            self.raw.done();
-        }
+        is_news
     }
 
     fn announced(
         &self,
+        manager: &ExtWorkspaceManagerV1,
         desk: u32,
         name: &str,
         state: State,
         handle: &DisplayHandle,
     ) -> Option<ExtWorkspaceHandleV1> {
-        let raw = self
-            .raw
+        let raw = manager
             .client()?
-            .create_resource::<ExtWorkspaceHandleV1, _, Shell>(handle, self.raw.version(), desk)
+            .create_resource::<ExtWorkspaceHandleV1, _, Shell>(handle, manager.version(), desk)
             .ok()?;
 
-        self.raw.workspace(&raw);
+        manager.workspace(&raw);
         raw.name(name.to_owned());
         raw.coordinates(desk.to_ne_bytes().to_vec());
         raw.capabilities(WorkspaceCapabilities::Activate);
         raw.state(state);
-        self.group.workspace_enter(&raw);
+        self.raw.workspace_enter(&raw);
         Some(raw)
     }
 }
@@ -122,15 +190,21 @@ impl Shell {
         self.tell_windows();
     }
 
-    pub fn has_desks(&mut self, count: u32) {
-        if self.desktop.desks() != count {
+    pub fn has_desks(&mut self, count: u32, are_apart: bool) {
+        if self.desktop.desks() != count || self.desktop.are_apart() != are_apart {
             self.desktop.has_desks(count);
+            self.desktop.stand_apart(are_apart);
             self.is_stale = true;
             self.tell_windows();
         }
     }
 
-    pub fn go_to_the_desk(&mut self, desk: u32) {
+    pub(super) fn name_of_the_screen_in_use(&self) -> String {
+        self.screen_in_use()
+            .map_or_else(String::new, |screen| screen.shown.name.clone())
+    }
+
+    pub fn go_to_the_desk(&mut self, desk: u32, screen: &str) {
         self.stop_switching(false);
         self.close_the_overlay();
 
@@ -138,7 +212,7 @@ impl Shell {
             self.desktop.send(window, Some(desk));
         }
 
-        if self.desktop.go_to(desk) {
+        if self.desktop.go_to(desk, screen) {
             self.dismiss_menus();
             self.is_stale = true;
             self.tell_windows();
@@ -154,23 +228,53 @@ impl Shell {
             return;
         };
 
-        self.go_with(desk, takes_the_window);
+        let (window, screen) = self.what_goes(takes_the_window);
+
+        self.go_with(window, desk, &screen);
     }
 
     pub fn step_the_desk(&mut self, is_backwards: bool, takes_the_window: bool) {
-        let Some(desk) = self.desktop.desk_beside(is_backwards) else {
-            return;
-        };
+        let (window, screen) = self.what_goes(takes_the_window);
 
-        self.go_with(desk, takes_the_window);
+        if let Some(desk) = self.desktop.desk_beside(is_backwards, &screen) {
+            self.go_with(window, desk, &screen);
+        }
     }
 
-    fn go_with(&mut self, desk: u32, takes_the_window: bool) {
-        if takes_the_window && let Some(window) = self.desktop.focused().map(|window| window.id) {
+    fn what_goes(&self, takes_the_window: bool) -> (Option<WindowId>, String) {
+        let window = self.desktop.focused().filter(|_| takes_the_window);
+        let below = window
+            .and_then(|window| self.desktop.window(self.desktop.head_of(window.id)))
+            .and_then(|head| self.screen_below(head.floating))
+            .map(|screen| screen.shown.name.clone());
+
+        (
+            window.map(|window| window.id),
+            below.unwrap_or_else(|| self.name_of_the_screen_in_use()),
+        )
+    }
+
+    fn go_with(&mut self, window: Option<WindowId>, desk: u32, screen: &str) {
+        if let Some(window) = window {
             self.desktop.send(window, Some(desk));
         }
 
-        self.go_to_the_desk(desk);
+        self.go_to_the_desk(desk, screen);
+    }
+
+    pub(super) fn drop_on_the_desk(&mut self, window: WindowId, desk: u32, screen: &str) {
+        let head = self.desktop.head_of(window);
+        let lies_there = self
+            .desktop
+            .window(head)
+            .and_then(|head| self.screen_below(head.floating))
+            .is_some_and(|below| below.shown.name == screen);
+
+        if !lies_there && let Some(known) = self.desktop.window(head) {
+            self.put_there(head, Some(screen.to_owned()), known.placement);
+        }
+
+        self.send_to_the_desk(head, Some(desk));
     }
 
     pub(super) fn send_to_the_desk(&mut self, window: WindowId, desk: Option<u32>) {
@@ -189,43 +293,75 @@ impl Shell {
         self.pagers = kept;
 
         for mut pager in refused {
-            pager.hears(&[], Vec::new(), &self.handle);
-            pager.group.removed();
-            pager.raw.done();
+            pager.hears(&[], |_| Vec::new(), &self.handle);
             self.offering
                 .withdraw(self.now, Withdrawn::Pager(pager.raw));
         }
     }
 
-    pub(super) fn desks_asking(&self) -> impl Iterator<Item = u32> {
+    pub(super) fn desks_asking(&self, screen: &str) -> impl Iterator<Item = u32> {
         self.toplevels
             .iter()
             .filter(|(_, toplevel)| toplevel.asks_to_be_seen)
-            .filter_map(|(window, _)| self.desktop.desk_of(*window))
+            .filter_map(|(window, _)| self.desktop.window(self.desktop.head_of(*window)))
+            .filter(move |window| {
+                screen == EVERYWHERE
+                    || self
+                        .screen_below(window.floating)
+                        .is_some_and(|below| below.shown.name == screen)
+            })
+            .filter_map(|window| window.desk)
+    }
+
+    pub(super) fn screens_with_desks(&self) -> Vec<String> {
+        if self.desktop.are_apart() && !self.screens.is_empty() {
+            self.screens
+                .iter()
+                .map(|screen| screen.shown.name.clone())
+                .collect()
+        } else {
+            vec![EVERYWHERE.to_owned()]
+        }
     }
 
     pub(super) fn tell_the_pagers(&mut self) {
-        let asking: Vec<u32> = self.desks_asking().collect();
-        let states: Vec<State> = (0..self.desktop.desks())
-            .map(|desk| {
-                let mut state = State::empty();
+        if self.pagers.is_empty() {
+            return;
+        }
 
-                state.set(State::Active, desk == self.desktop.shown());
-                state.set(State::Urgent, asking.contains(&desk));
-                state
+        let desks: Vec<Desks> = self
+            .screens_with_desks()
+            .into_iter()
+            .map(|screen| {
+                let asking: Vec<u32> = self.desks_asking(&screen).collect();
+                let shown = self.desktop.shown_on(&screen);
+                let states = (0..self.desktop.desks())
+                    .map(|desk| {
+                        let mut state = State::empty();
+
+                        state.set(State::Active, desk == shown);
+                        state.set(State::Urgent, asking.contains(&desk));
+                        state
+                    })
+                    .collect();
+
+                Desks { screen, states }
             })
             .collect();
 
         for pager in &mut self.pagers {
-            let outputs = self
-                .screens
-                .iter()
-                .flat_map(|screen| &screen.bound)
-                .filter(|output| output.id().same_client_as(&pager.raw.id()))
-                .cloned()
-                .collect();
+            let program = pager.raw.id();
+            let outputs_of = |name: &str| {
+                self.screens
+                    .iter()
+                    .filter(|screen| name == EVERYWHERE || screen.shown.name == name)
+                    .flat_map(|screen| &screen.bound)
+                    .filter(|output| output.id().same_client_as(&program))
+                    .cloned()
+                    .collect()
+            };
 
-            pager.hears(&states, outputs, &self.handle);
+            pager.hears(&desks, outputs_of, &self.handle);
         }
     }
 }
@@ -233,7 +369,7 @@ impl Shell {
 impl GlobalDispatch<ExtWorkspaceManagerV1, Audience> for Shell {
     fn bind(
         shell: &mut Self,
-        handle: &DisplayHandle,
+        _: &DisplayHandle,
         client: &Client,
         new: New<ExtWorkspaceManagerV1>,
         _: &Audience,
@@ -247,19 +383,9 @@ impl GlobalDispatch<ExtWorkspaceManagerV1, Audience> for Shell {
             return;
         }
 
-        let Ok(group) =
-            client.create_resource::<ExtWorkspaceGroupHandleV1, _, Self>(handle, raw.version(), ())
-        else {
-            return;
-        };
-
-        raw.workspace_group(&group);
-        group.capabilities(GroupCapabilities::empty());
         shell.pagers.push(Pager {
             raw,
-            group,
-            outputs: Vec::new(),
-            told: Vec::new(),
+            groups: Vec::new(),
             wanted: None,
         });
         shell.tell_the_pagers();
@@ -288,8 +414,8 @@ impl Dispatch<ExtWorkspaceManagerV1, ()> for Shell {
                     .find(|pager| pager.raw == *raw)
                     .and_then(|pager| pager.wanted.take());
 
-                if let Some(desk) = wanted.filter(|_| !shell.is_locked()) {
-                    shell.go_to_the_desk(desk);
+                if let Some((screen, desk)) = wanted.filter(|_| !shell.is_locked()) {
+                    shell.go_to_the_desk(desk, &screen);
                 }
             }
 
@@ -334,8 +460,13 @@ impl Dispatch<ExtWorkspaceHandleV1, u32> for Shell {
     ) {
         if let ext_workspace_handle_v1::Request::Activate = request {
             for pager in &mut shell.pagers {
-                if pager.told.iter().any(|told| told.raw == *raw) {
-                    pager.wanted = Some(*desk);
+                let group = pager
+                    .groups
+                    .iter()
+                    .find(|group| group.told.iter().any(|told| told.raw == *raw));
+
+                if let Some(group) = group {
+                    pager.wanted = Some((group.screen.clone(), *desk));
                 }
             }
         }

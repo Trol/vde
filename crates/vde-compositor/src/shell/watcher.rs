@@ -43,8 +43,9 @@ struct Known {
     said: Said,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Desks {
+    screen: String,
     count: u32,
     shown: u32,
     asking: u32,
@@ -54,7 +55,7 @@ struct Desks {
 struct Beside<'a> {
     kept_lit_by: Option<&'a String>,
     films: u32,
-    desks: Desks,
+    desks: &'a [Desks],
 }
 
 #[derive(Debug)]
@@ -63,15 +64,7 @@ pub struct Watcher {
     known: Vec<Known>,
     kept_lit_by: Option<String>,
     films: u32,
-    desks: Desks,
-}
-
-impl Desks {
-    const ONE: Self = Self {
-        count: 1,
-        shown: 0,
-        asking: 0,
-    };
+    desks: Vec<Desks>,
 }
 
 impl Known {
@@ -158,8 +151,12 @@ impl Watcher {
         }
 
         if desks != self.desks {
-            self.raw.desks(desks.count, desks.shown + 1, desks.asking);
-            self.desks = desks;
+            for told in desks.iter().filter(|now| !self.desks.contains(now)) {
+                self.raw
+                    .desks(told.screen.clone(), told.count, told.shown + 1, told.asking);
+            }
+
+            self.desks = desks.to_vec();
             is_news = true;
         }
 
@@ -265,20 +262,16 @@ impl Shell {
             known: Vec::new(),
             kept_lit_by: None,
             films: 0,
-            desks: Desks::ONE,
+            desks: Vec::new(),
         };
-        let open = self.said_of_the_windows();
+        let (open, desks) = (self.said_of_the_windows(), self.desks_told());
         let beside = Beside {
             kept_lit_by: self.idle.kept_lit_by.as_ref(),
             films: self.captures.films,
-            desks: self.desks_told(),
+            desks: &desks,
         };
 
         watcher.hears(&open, beside, &self.handle);
-
-        if open.is_empty() {
-            watcher.raw.done();
-        }
 
         self.watchers.push(watcher);
     }
@@ -292,11 +285,11 @@ impl Shell {
             return;
         }
 
-        let open = self.said_of_the_windows();
+        let (open, desks) = (self.said_of_the_windows(), self.desks_told());
         let beside = Beside {
             kept_lit_by: self.idle.kept_lit_by.as_ref(),
             films: self.captures.films,
-            desks: self.desks_told(),
+            desks: &desks,
         };
 
         for watcher in &mut self.watchers {
@@ -332,14 +325,18 @@ impl Shell {
         }
     }
 
-    fn desks_told(&self) -> Desks {
-        Desks {
-            count: self.desktop.desks(),
-            shown: self.desktop.shown(),
-            asking: self
-                .desks_asking()
-                .fold(0, |asking, desk| asking | 1_u32.unbounded_shl(desk)),
-        }
+    fn desks_told(&self) -> Vec<Desks> {
+        self.screens_with_desks()
+            .into_iter()
+            .map(|screen| Desks {
+                count: self.desktop.desks(),
+                shown: self.desktop.shown_on(&screen),
+                asking: self
+                    .desks_asking(&screen)
+                    .fold(0, |asking, desk| asking | 1_u32.unbounded_shl(desk)),
+                screen,
+            })
+            .collect()
     }
 
     pub(super) fn wants_to_be_seen(&mut self, surface: &WlSurface) {
@@ -464,10 +461,10 @@ impl Dispatch<VdeWindowsV1, ()> for Shell {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let vde_windows_v1::Request::Show { desk } = request
+        if let vde_windows_v1::Request::Show { desk, screen } = request
             && let Some(desk) = desk.checked_sub(1)
         {
-            shell.go_to_the_desk(desk);
+            shell.go_to_the_desk(desk, &screen);
         }
     }
 

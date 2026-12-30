@@ -174,6 +174,8 @@ struct Heard {
     turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,
     windows: Vec<watcher::Told>,
     desks: [u32; 3],
+    desks_of: std::collections::BTreeMap<String, [u32; 3]>,
+    groups: Vec<desks::Group>,
     pages: Vec<desks::Page>,
     switched: Vec<String>,
     pings: Vec<(XdgWmBase, u32)>,

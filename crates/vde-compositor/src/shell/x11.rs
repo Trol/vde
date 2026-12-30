@@ -319,11 +319,17 @@ impl Shell {
         );
         let is_in_hand = toplevel.is_resized || self.is_led_by_hand(window);
 
-        if let Some(known) = self.desktop.window_mut(window)
+        if let Some(known) = self.desktop.window(window).copied()
             && known.placement == Placement::Floating
             && !is_in_hand
         {
-            known.floating.origin = wanted.origin;
+            self.desktop.lies_at(
+                window,
+                Rect {
+                    origin: wanted.origin,
+                    ..known.floating
+                },
+            );
             self.is_stale = true;
 
             if let Some(toplevel) = self.toplevels.get_mut(&window) {

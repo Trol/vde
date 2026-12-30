@@ -1,6 +1,6 @@
 use std::os::fd::AsFd;
 
-use vde_core::Point;
+use vde_core::{Point, Rect};
 use vde_wm::WindowId;
 use wayland_protocols::xdg::toplevel_drag::v1::server::{
     xdg_toplevel_drag_manager_v1::{self, XdgToplevelDragManagerV1},
@@ -129,11 +129,19 @@ impl Shell {
             .unwrap_or_default()
             .origin;
 
-        if let Some(known) = self.desktop.window_mut(window) {
-            known.floating.origin = Point {
-                x: pointer.at.x.saturating_sub(at.x).saturating_add(inset.x),
-                y: pointer.at.y.saturating_sub(at.y).saturating_add(inset.y),
-            };
+        let origin = Point {
+            x: pointer.at.x.saturating_sub(at.x).saturating_add(inset.x),
+            y: pointer.at.y.saturating_sub(at.y).saturating_add(inset.y),
+        };
+
+        if let Some(known) = self.desktop.window(window).copied() {
+            self.desktop.lies_at(
+                window,
+                Rect {
+                    origin,
+                    ..known.floating
+                },
+            );
             self.is_stale = true;
         }
     }

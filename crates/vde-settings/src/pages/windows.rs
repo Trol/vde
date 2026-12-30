@@ -27,10 +27,15 @@ pub fn fill(sheet: &mut Sheet) {
         },
         |settings| &mut settings.desks.count,
     );
+    let are_apart = sheet.switch(
+        words::windows_desktops_apart(),
+        words::windows_desktops_apart_about(),
+        |settings| &mut settings.desks.are_apart,
+    );
 
     sheet.group(words::windows_group_title_bars(), bars);
     sheet.group(words::windows_group_switching(), vec![switcher]);
-    sheet.group(words::group_desktops(), vec![desks]);
+    sheet.group(words::group_desktops(), vec![desks, are_apart]);
 }
 
 pub fn title_bars(sheet: &mut Sheet) -> Vec<Row> {

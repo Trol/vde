@@ -652,10 +652,7 @@ impl Shell {
         };
 
         if known.placement != Placement::Floating {
-            if let Some(known) = self.desktop.window_mut(window) {
-                known.floating = floating;
-            }
-
+            self.desktop.lies_at(window, floating);
             self.lies_now(window, Placement::Floating);
         }
 
@@ -1025,7 +1022,8 @@ impl Shell {
         let Some(known) = self.desktop.window(window).filter(|_| is_pulled) else {
             return;
         };
-        let (area, Size { width, height }) = (self.area_of_window(known), known.floating.size);
+        let (area, size) = (self.area_of_window(known), known.floating.size);
+        let Size { width, height } = size;
         let before = known.floating.origin;
         let share = f64::from(started.x - area.origin.x) / f64::from(area.size.width.max(1));
 
@@ -1034,9 +1032,7 @@ impl Shell {
             y: at.y - (started.y - area.origin.y).min(height),
         };
 
-        if let Some(known) = self.desktop.window_mut(window) {
-            known.floating.origin = origin;
-        }
+        self.desktop.lies_at(window, Rect { origin, size });
 
         self.seat.grab = Some(Grab::Moves {
             window,
@@ -1118,17 +1114,19 @@ impl Shell {
                 ..
             } => {
                 let by = by(started);
-                let Some(known) = self.desktop.window_mut(window) else {
+                let Some(before) = self.desktop.window(window).map(|known| known.floating) else {
                     return;
                 };
-                let before = known.floating;
-
-                known.floating.origin = Point {
-                    x: from.x.saturating_add(by.x),
-                    y: from.y.saturating_add(by.y),
+                let now = Rect {
+                    origin: Point {
+                        x: from.x.saturating_add(by.x),
+                        y: from.y.saturating_add(by.y),
+                    },
+                    ..before
                 };
 
-                let now = known.floating;
+                self.desktop.lies_at(window, now);
+
                 let screen = |area| self.screen_below(area).map(|screen| &screen.shown.name);
 
                 if screen(before) != screen(now) {

@@ -261,9 +261,9 @@ impl Shell {
         let placement = toplevel.wanted;
         let held = toplevel.held;
 
-        if let Some(known) = self.desktop.window_mut(window) {
+        if let Some(known) = self.desktop.window(window).copied() {
             if accepted.placement == Placement::Floating {
-                known.floating = held.map_or(
+                let floating = held.map_or(
                     Rect {
                         size,
                         ..known.floating
@@ -273,6 +273,8 @@ impl Shell {
                         size,
                     },
                 );
+
+                self.desktop.lies_at(window, floating);
             }
 
             if toplevel.has_followed() {
@@ -318,7 +320,7 @@ impl Shell {
             opened.parent = toplevel.parent;
             opened.is_modal = toplevel.is_modal;
             opened.desk = Some(stood.as_ref().map_or_else(
-                || self.desktop.shown(),
+                || self.desktop.shown_at(opened.floating),
                 |stood| stood.desk.min(self.desktop.desks() - 1),
             ));
         }
@@ -607,10 +609,14 @@ impl Shell {
             return;
         };
 
-        match self.desktop.window_mut(window) {
-            Some(known) if !area.meets(&known.floating) => {
-                known.floating.origin = area.origin;
-            }
+        match self.desktop.window(window).copied() {
+            Some(known) if !area.meets(&known.floating) => self.desktop.lies_at(
+                window,
+                Rect {
+                    origin: area.origin,
+                    ..known.floating
+                },
+            ),
 
             Some(_) => {}
 

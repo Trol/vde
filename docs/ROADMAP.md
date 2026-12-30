@@ -65,7 +65,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] X11 windows that say when they have drawn a size (`_NET_WM_SYNC_REQUEST`) and are asked whether they still answer (`_NET_WM_PING`).
 - [S] `xwayland-keyboard-grab-v1`, for virtual machines and remote screens that speak X11.
 - [M] Steam, games, Wine and older tools that speak X11 tried for hours in a real session.
-- [M] Desktops of each screen on their own, as a choice: the keys, the panel, the view from above and `ext-workspace-v1` follow.
+- [S] Desktops of each screen on their own seen on two real screens, and which one each screen shows kept for the compositor that comes after one that failed.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
 - [S] Two windows side by side made wider and narrower together, by the line between them.
@@ -208,7 +208,7 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 7. Logging in
 
-- [M] Logging in with a security key or a finger, once passwords work. The keeper of secrets still opens, or asks for the password once.
+- [M] Logging in with a security key or a finger. The keeper of secrets still opens, or asks for the password once.
 - [M] The keeper of secrets (keyring, KWallet) opened by the password of the login.
 - [M] People who are not in `/etc/passwd`, those of a directory or of systemd-homed.
 - [S] A password that has run out changed at the login screen.

@@ -8,9 +8,19 @@ pub type Place<'a> = (&'a str, Rect);
 pub struct Desktop {
     desks: u32,
     shown: u32,
+    are_apart: bool,
+    screens: Vec<Screen>,
+    gone: Vec<Screen>,
     lowest_first: Vec<Window>,
     used_last: Vec<WindowId>,
     away: Vec<Away>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Screen {
+    name: String,
+    area: Rect,
+    shown: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,6 +30,7 @@ struct Away {
     place: Rect,
     origin: Point,
     put_at: Point,
+    desk: Option<u32>,
 }
 
 impl Default for Desktop {
@@ -27,6 +38,9 @@ impl Default for Desktop {
         Self {
             desks: 1,
             shown: 0,
+            are_apart: false,
+            screens: Vec::new(),
+            gone: Vec::new(),
             lowest_first: Vec::new(),
             used_last: Vec::new(),
             away: Vec::new(),
@@ -39,37 +53,115 @@ impl Desktop {
         self.desks
     }
 
-    pub const fn shown(&self) -> u32 {
-        self.shown
+    pub const fn are_apart(&self) -> bool {
+        self.are_apart
+    }
+
+    pub fn shown_on(&self, screen: &str) -> u32 {
+        self.screens
+            .iter()
+            .find(|known| known.name == screen)
+            .map_or(self.shown, |known| known.shown)
+    }
+
+    pub fn shown_at(&self, area: Rect) -> u32 {
+        self.screen_at(area)
+            .map_or(self.shown, |at| self.screens[at].shown)
     }
 
     pub fn has_desks(&mut self, count: u32) {
-        self.desks = count.max(1);
-        self.shown = self.shown.min(self.desks - 1);
+        let count = count.max(1);
+        let last = count - 1;
+        let screens = self.screens.iter_mut().chain(&mut self.gone);
+
+        for shown in screens
+            .map(|screen| &mut screen.shown)
+            .chain([&mut self.shown])
+        {
+            *shown = last.min(*shown);
+        }
 
         for window in &mut self.lowest_first {
-            window.desk = window.desk.map(|desk| desk.min(self.desks - 1));
+            window.desk = window.desk.map(|desk| desk.min(last));
+        }
+
+        self.desks = count;
+    }
+
+    pub fn stand_apart(&mut self, are_apart: bool) {
+        self.are_apart = are_apart;
+
+        if !are_apart {
+            let shown = self.screens.first().map_or(self.shown, |first| first.shown);
+
+            self.show_everywhere(shown);
         }
     }
 
-    pub fn go_to(&mut self, desk: u32) -> bool {
-        let is_another = desk < self.desks && desk != self.shown;
+    pub fn go_to(&mut self, desk: u32, screen: &str) -> bool {
+        let is_another = desk < self.desks && desk != self.shown_on(screen);
 
         if is_another {
-            self.shown = desk;
+            self.show(desk, screen);
         }
 
         is_another
     }
 
-    pub const fn desk_beside(&self, is_backwards: bool) -> Option<u32> {
+    pub fn desk_beside(&self, is_backwards: bool, screen: &str) -> Option<u32> {
+        let shown = self.shown_on(screen);
+
         if is_backwards {
-            self.shown.checked_sub(1)
-        } else if self.shown + 1 < self.desks {
-            Some(self.shown + 1)
+            shown.checked_sub(1)
         } else {
-            None
+            Some(shown + 1).filter(|desk| *desk < self.desks)
         }
+    }
+
+    fn show(&mut self, desk: u32, screen: &str) {
+        let known = self.screens.iter_mut().find(|known| known.name == screen);
+
+        let Some(known) = known.filter(|_| self.are_apart) else {
+            self.show_everywhere(desk);
+            return;
+        };
+
+        known.shown = desk;
+
+        let used_there = self.used_last.iter().rev().copied().find(|id| {
+            self.window(*id).is_some_and(|window| {
+                self.is_seen(window)
+                    && self
+                        .screen_at(window.floating)
+                        .is_some_and(|at| self.screens[at].name == screen)
+            })
+        });
+
+        if let Some(window) = used_there {
+            self.was_used(window);
+        }
+    }
+
+    fn show_everywhere(&mut self, desk: u32) {
+        self.shown = desk;
+
+        for screen in &mut self.screens {
+            screen.shown = desk;
+        }
+    }
+
+    fn screen_at(&self, area: Rect) -> Option<usize> {
+        let middle = middle_of(area);
+
+        self.screens
+            .iter()
+            .position(|screen| screen.area.holds(middle))
+            .or_else(|| {
+                self.screens
+                    .iter()
+                    .position(|screen| screen.area.meets(&area))
+            })
+            .or((!self.screens.is_empty()).then_some(0))
     }
 
     pub fn desk_of(&self, id: WindowId) -> Option<u32> {
@@ -77,7 +169,27 @@ impl Desktop {
     }
 
     pub fn is_here(&self, id: WindowId) -> bool {
-        self.desk_of(id).is_none_or(|desk| desk == self.shown)
+        self.window(self.head_of(id)).is_none_or(|head| {
+            head.desk
+                .is_none_or(|desk| desk == self.shown_at(head.floating))
+        })
+    }
+
+    pub fn lies_at(&mut self, id: WindowId, floating: Rect) {
+        let is_followed = self.is_here(id);
+        let Some(window) = self.window(id).copied() else {
+            return;
+        };
+        let goes_elsewhere = self.screen_at(window.floating) != self.screen_at(floating);
+        let shown = self.shown_at(floating);
+
+        if let Some(window) = self.window_mut(id) {
+            window.floating = floating;
+
+            if is_followed && goes_elsewhere {
+                window.desk = window.desk.map(|_| shown);
+            }
+        }
     }
 
     pub fn send(&mut self, id: WindowId, desk: Option<u32>) {
@@ -170,8 +282,10 @@ impl Desktop {
             return;
         }
 
-        if let Some(desk) = self.desk_of(id) {
-            self.shown = desk;
+        if let Some((desk, screen)) = self.goes_with(id)
+            && desk != self.shown_on(&screen)
+        {
+            self.show(desk, &screen);
         }
 
         let family: Vec<WindowId> = self.elders(id).collect();
@@ -194,6 +308,23 @@ impl Desktop {
 
         self.was_used(asks_first);
         self.keep_the_families_together();
+    }
+
+    fn goes_with(&self, id: WindowId) -> Option<(u32, String)> {
+        let head = self.window(self.head_of(id))?;
+        let screen = self
+            .screen_at(head.floating)
+            .map_or_else(String::new, |at| self.screens[at].name.clone());
+
+        Some((head.desk?, screen))
+    }
+
+    pub fn go_where_these_are(&mut self, windows: impl IntoIterator<Item = WindowId>) {
+        for window in windows {
+            if let Some((desk, screen)) = self.goes_with(window) {
+                self.go_to(desk, &screen);
+            }
+        }
     }
 
     pub fn arrange(&mut self, lowest_first: impl IntoIterator<Item = (WindowId, bool)>) {
@@ -285,6 +416,12 @@ impl Desktop {
     }
 
     pub fn screens_changed(&mut self, before: &[Place<'_>], after: &[Place<'_>], free: Rect) {
+        let were_seen: Vec<(WindowId, Option<String>)> = self
+            .all_here()
+            .map(|window| (window.id, self.name_of_the_screen_below(window)))
+            .collect();
+        let mut came_back = Vec::new();
+
         let windows = &self.lowest_first;
 
         self.away
@@ -305,15 +442,19 @@ impl Desktop {
             let comes_back = away.and_then(|at| {
                 let away = &self.away[at];
 
-                Some(shifted(
-                    away.place,
-                    away.origin,
-                    named(after, &away.screen)?.origin,
-                ))
+                let now = named(after, &away.screen)?;
+
+                Some((shifted(away.place, away.origin, now.origin), away.desk))
             });
 
-            if let Some(place) = comes_back {
+            if let Some((place, desk)) = comes_back {
                 window.floating = place;
+
+                if self.are_apart {
+                    window.desk = desk;
+                    came_back.push(window.id);
+                }
+
                 self.away.retain(|away| away.window != window.id);
                 continue;
             }
@@ -339,6 +480,7 @@ impl Desktop {
                     place: window.floating,
                     origin: area.origin,
                     put_at: window.floating.origin,
+                    desk: window.desk,
                 });
             }
         }
@@ -346,6 +488,53 @@ impl Desktop {
         let areas: Vec<Rect> = after.iter().map(|(_, area)| *area).collect();
 
         self.bring_within(&areas, free);
+        self.stands_on(after);
+
+        if !self.are_apart {
+            return;
+        }
+
+        for (id, screen) in were_seen {
+            let Some(window) = self.window(id).copied() else {
+                continue;
+            };
+            let has_moved = self.name_of_the_screen_below(&window) != screen;
+            let shown = self.shown_at(window.floating);
+
+            if has_moved
+                && !came_back.contains(&id)
+                && let Some(window) = self.window_mut(id)
+            {
+                window.desk = window.desk.map(|_| shown);
+            }
+        }
+    }
+
+    fn stands_on(&mut self, places: &[Place<'_>]) {
+        let mut known = std::mem::take(&mut self.screens);
+
+        known.append(&mut self.gone);
+
+        for (name, area) in places {
+            let shown = known
+                .iter()
+                .position(|screen| screen.name == *name)
+                .map(|at| known.remove(at).shown)
+                .filter(|_| self.are_apart);
+
+            self.screens.push(Screen {
+                name: (*name).to_owned(),
+                area: *area,
+                shown: shown.unwrap_or(self.shown),
+            });
+        }
+
+        self.gone = known;
+    }
+
+    fn name_of_the_screen_below(&self, window: &Window) -> Option<String> {
+        self.screen_at(window.floating)
+            .map(|at| self.screens[at].name.clone())
     }
 
     fn bring_within(&mut self, screens: &[Rect], free: Rect) {
@@ -485,6 +674,10 @@ mod tests {
 
     use super::Desktop;
     use crate::window::{Window, WindowId};
+
+    const LEFT: Rect = Rect::new(0, 0, 1000, 800);
+    const RIGHT: Rect = Rect::new(1000, 0, 1000, 800);
+    const BOTH: [(&str, Rect); 2] = [("DP-1", LEFT), ("DP-2", RIGHT)];
 
     fn with_windows(ids: impl IntoIterator<Item = u64>) -> Desktop {
         let mut desktop = Desktop::default();
@@ -697,10 +890,7 @@ mod tests {
 
     #[test]
     fn a_window_comes_back_with_its_screen_unless_it_was_moved_meanwhile() {
-        const LEFT: Rect = Rect::new(0, 0, 1000, 800);
-        const RIGHT: Rect = Rect::new(1000, 0, 1000, 800);
-
-        let both = [("DP-1", LEFT), ("DP-2", RIGHT)];
+        let both = BOTH;
         let at = |desktop: &Desktop, id: u64| {
             let origin = desktop.window(WindowId(id)).unwrap().floating.origin;
 
@@ -750,17 +940,18 @@ mod tests {
 
         assert_eq!(seen(&desktop), [1, 3]);
 
-        assert!(desktop.go_to(1));
+        assert!(desktop.go_to(1, ""));
         assert_eq!(seen(&desktop), [2, 3]);
-        assert!(!desktop.go_to(1) && !desktop.go_to(3));
+        assert!(!desktop.go_to(1, "") && !desktop.go_to(3, ""));
 
         desktop.raise(WindowId(1));
 
-        assert_eq!((desktop.shown(), focused(&desktop)), (0, Some(WindowId(1))));
-        assert_eq!(desktop.desk_beside(true), None);
-        assert_eq!(desktop.desk_beside(false), Some(1));
+        assert_eq!(desktop.shown_on(""), 0);
+        assert_eq!(focused(&desktop), Some(WindowId(1)));
+        assert_eq!(desktop.desk_beside(true, ""), None);
+        assert_eq!(desktop.desk_beside(false, ""), Some(1));
 
-        desktop.go_to(1);
+        desktop.go_to(1, "");
         desktop.has_desks(1);
 
         assert_eq!(seen(&desktop).len(), 3);
@@ -780,10 +971,98 @@ mod tests {
             ..Window::default()
         });
 
-        assert_eq!((desktop.shown(), seen(&desktop)), (0, vec![2]));
+        assert_eq!((desktop.shown_on(""), seen(&desktop)), (0, vec![2]));
 
         desktop.send(WindowId(3), Some(0));
 
         assert_eq!(seen(&desktop).len(), 3);
+    }
+
+    fn on_two_screens() -> Desktop {
+        let mut desktop = Desktop::default();
+
+        desktop.has_desks(3);
+        desktop.stand_apart(true);
+        desktop.screens_changed(&[], &BOTH, LEFT);
+
+        for (id, x) in [(1, 100), (2, 1100), (3, 1500)] {
+            desktop.open(Window {
+                id: WindowId(id),
+                floating: Rect::new(x, 50, 300, 200),
+                desk: Some(0),
+                ..Window::default()
+            });
+        }
+
+        desktop
+    }
+
+    #[test]
+    fn each_screen_goes_to_another_desk_alone_where_they_stand_apart() {
+        let mut desktop = on_two_screens();
+
+        assert!(desktop.go_to(2, "DP-2"));
+        assert_eq!(seen(&desktop), [1]);
+        assert_eq!(["DP-1", "DP-2"].map(|name| desktop.shown_on(name)), [0, 2]);
+
+        desktop.send(WindowId(2), Some(2));
+        desktop.go_to(1, "DP-1");
+
+        assert_eq!(seen(&desktop), [2]);
+
+        desktop.raise(WindowId(1));
+
+        assert_eq!(seen(&desktop), [2, 1]);
+        assert_eq!(focused(&desktop), Some(WindowId(1)));
+
+        desktop.go_to(0, "DP-2");
+
+        assert_eq!(focused(&desktop), Some(WindowId(3)));
+
+        desktop.stand_apart(false);
+        desktop.go_to(2, "DP-2");
+
+        assert_eq!(seen(&desktop), [2]);
+        assert_eq!(desktop.shown_on("DP-1"), 2);
+    }
+
+    #[test]
+    fn a_window_that_goes_to_another_screen_stays_seen_there() {
+        let mut desktop = on_two_screens();
+
+        desktop.go_to(2, "DP-2");
+        desktop.lies_at(WindowId(1), Rect::new(1200, 50, 300, 200));
+
+        assert_eq!(desktop.desk_of(WindowId(1)), Some(2));
+        assert_eq!(seen(&desktop), [1]);
+
+        desktop.lies_at(WindowId(2), Rect::new(0, 50, 300, 200));
+
+        assert_eq!(desktop.desk_of(WindowId(2)), Some(0));
+        assert_eq!(seen(&desktop), [1, 2]);
+
+        desktop.lies_at(WindowId(3), Rect::new(0, 50, 300, 200));
+        desktop.go_to(1, "DP-1");
+        desktop.lies_at(WindowId(3), Rect::new(1500, 50, 300, 200));
+
+        assert_eq!(desktop.desk_of(WindowId(3)), Some(0));
+    }
+
+    #[test]
+    fn what_was_seen_on_a_screen_that_goes_is_seen_on_the_other_and_goes_back_with_it() {
+        let mut desktop = on_two_screens();
+
+        desktop.go_to(2, "DP-2");
+        desktop.send(WindowId(2), Some(2));
+        desktop.screens_changed(&BOTH, &BOTH[..1], LEFT);
+
+        assert_eq!(seen(&desktop), [1, 2, 3]);
+
+        desktop.go_to(1, "DP-1");
+        desktop.screens_changed(&BOTH[..1], &BOTH, LEFT);
+
+        assert_eq!(desktop.shown_on("DP-2"), 2);
+        assert_eq!(seen(&desktop), [2]);
+        assert_eq!(desktop.desk_of(WindowId(3)), Some(0));
     }
 }

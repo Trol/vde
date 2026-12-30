@@ -326,6 +326,9 @@ opening it tells the program, whose changes are seen as they come. An emblem tha
 family, and a window can be on all of them. All screens go from one to the next together, by Super, Ctrl and an arrow, four
 fingers or a click in the panel. What is brought up brings the person to its desktop. What only asks to be seen marks its desktop
 instead. Panels of any kind hear of them over `ext-workspace-v1`, and VDE's own over `vde-shell-v1`.
+Where the settings say so each screen goes to another desktop alone. The numbers are the same on all, `Desktop` knows which one each screen shows,
+and a window that is seen stays seen when it comes to another screen: it takes on the desktop that is shown there. The keys go by the
+screen the pointer is on, or by that of the window they take along, and `ext-workspace-v1` gets a group for each screen.
 
 **There is one panel, or one on every screen.** All of them live in one process as a `Crew`. What only one may do, such as
 turning the sound with a key, asking about a hung program or answering Bluetooth pairing from outside, the first of them

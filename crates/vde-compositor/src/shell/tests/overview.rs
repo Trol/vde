@@ -49,7 +49,7 @@ impl Desk {
         self.release(LEFT);
     }
 
-    fn focused(&self) -> String {
+    pub fn focused(&self) -> String {
         let focused = self.shell.desktop.focused().unwrap().id;
 
         self.shell.toplevels[&focused].title.clone()
@@ -104,7 +104,7 @@ fn many_desks_on_a_narrow_screen_do_not_panic_from_above() {
         height: 80,
     };
     desk.shell.show_on(vec![narrow]);
-    desk.shell.has_desks(9);
+    desk.shell.has_desks(9, false);
     desk.shell.show_all_windows_or_not();
     desk.shell.time_is(OPENED);
 
@@ -168,7 +168,7 @@ fn a_window_is_carried_to_another_desktop() {
 
     let mut program = desk.enter();
 
-    desk.shell.has_desks(2);
+    desk.shell.has_desks(2, false);
     program.opened(&mut desk, 300, 200);
     desk.shell.show_all_windows_or_not();
     desk.shell.time_is(OPENED);

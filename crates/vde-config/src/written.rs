@@ -141,6 +141,10 @@ impl Settings {
                 unless_usual(&self.desks.count, &usual.desks.count),
             ),
             (
+                ["desktops", "each-screen-its-own"],
+                unless_usual(&self.desks.are_apart, &usual.desks.are_apart),
+            ),
+            (
                 ["start", "opens"],
                 unless_usual(&self.start.opens, &usual.start.opens),
             ),
@@ -1090,7 +1094,10 @@ mod tests {
                 pinned: vec!["org.example.Editor".to_owned()],
                 parts: vec![Part::Windows, Part::Space, Part::Time],
             },
-            desks: Desks { count: 2 },
+            desks: Desks {
+                count: 2,
+                are_apart: true,
+            },
             start: Start {
                 opens: Opens::Search,
                 arranged: Arranged::List,

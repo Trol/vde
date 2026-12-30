@@ -702,7 +702,7 @@ fn whoever_arranges_the_screens_is_finished_once_that_is_turned_off() {
 fn the_desktops_are_gone_from_a_bar_once_they_may_not_be_shown() {
     let mut desk = Desk::new();
 
-    desk.shell.has_desks(3);
+    desk.shell.has_desks(3, false);
 
     let mut bar = desk.enter();
 
@@ -722,7 +722,7 @@ fn the_desktops_are_gone_from_a_bar_once_they_may_not_be_shown() {
     assert!(bar.heard.pages.is_empty());
     assert!(bar.heard.over.is_empty());
 
-    desk.shell.has_desks(2);
+    desk.shell.has_desks(2, false);
     desk.talk(&mut bar);
 
     assert!(bar.heard.pages.is_empty());

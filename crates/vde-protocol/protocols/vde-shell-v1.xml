@@ -402,6 +402,7 @@
     <request name="show">
       <description summary="goes to another desktop"/>
       <arg name="desk" type="uint" summary="1 for the first"/>
+      <arg name="screen" type="string" summary="the output that goes there, as the desktops event names it"/>
     </request>
     <event name="window">
       <description summary="announces a window, of which more is said before the next done"/>
@@ -413,6 +414,7 @@
     </event>
     <event name="desks">
       <description summary="says how many desktops there are and which is shown, when that changes"/>
+      <arg name="screen" type="string" summary="the output it is said of, empty where all go together"/>
       <arg name="count" type="uint" summary="1 until told otherwise"/>
       <arg name="shown" type="uint" summary="1 for the first"/>
       <arg name="asking" type="uint" summary="those with a window that asks to be seen, the first in the lowest bit"/>

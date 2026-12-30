@@ -196,14 +196,25 @@ impl Shell {
 
         self.stop_indicating();
 
-        if let Some(known) = self.desktop.window_mut(window) {
-            known.floating.origin = from;
+        if let Some(known) = self.desktop.window(window).copied() {
+            self.desktop.lies_at(
+                window,
+                Rect {
+                    origin: from,
+                    ..known.floating
+                },
+            );
         }
 
         self.put_there(window, Some(screen), placement);
     }
 
-    fn put_there(&mut self, window: WindowId, screen: Option<String>, placement: Placement) {
+    pub(super) fn put_there(
+        &mut self,
+        window: WindowId,
+        screen: Option<String>,
+        placement: Placement,
+    ) {
         let Some((home, free)) = screen
             .and_then(|name| self.screens.iter().find(|known| known.shown.name == name))
             .map(|screen| (screen.area, self.free_on(screen)))
@@ -224,10 +235,7 @@ impl Shell {
         if !is_there {
             let place = self.desktop.place_for(known.floating.size, free);
 
-            if let Some(known) = self.desktop.window_mut(window) {
-                known.floating = place;
-            }
-
+            self.desktop.lies_at(window, place);
             self.is_stale = true;
         }
 
