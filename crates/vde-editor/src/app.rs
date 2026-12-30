@@ -19,6 +19,7 @@ use vde_toolkit::{
     theme::Appearance,
     widgets::{Icon, Pane, Tab, TabId, Tabs},
 };
+use vde_words::common;
 use vde_work::{Stamp, Unsaved, Watch};
 
 use crate::{
@@ -27,7 +28,7 @@ use crate::{
     recent::{self, Lately, Recent},
     remembered::Remembered,
     seeker::{Answer, Request, Seeker, Sought},
-    view,
+    view, words,
 };
 
 const ZOOM_STEP: u32 = 10;
@@ -363,8 +364,8 @@ impl Sheet {
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy()
                 .into_owned(),
-            None if self.number > 1 => format!("New text {}", self.number),
-            None => "New text".to_owned(),
+            None if self.number > 1 => words::new_text_numbered(self.number),
+            None => words::new_text().to_owned(),
         }
     }
 
@@ -384,7 +385,7 @@ impl Sheet {
 
 impl Editor {
     pub fn opening(paths: Vec<PathBuf>) -> Self {
-        let tab = tab_called("New text");
+        let tab = tab_called(words::new_text());
         let tabs = Tabs::with(tab);
         let choice = config::Editor::default();
 
@@ -570,7 +571,7 @@ impl Editor {
             }
 
             Err(error) if is_read_again => {
-                desk.say(format!("It could not be read again: {}", error.told()));
+                desk.say(words::not_read_again(error.told()));
             }
 
             Err(error) => sheet.state = State::Refused(error.told()),
@@ -677,7 +678,7 @@ impl Editor {
         };
 
         if !sheet.document.text().is_the_same_as(&before) {
-            desk.say("The text changed meanwhile, so the line endings stayed");
+            desk.say(words::endings_stayed());
             return;
         }
 
@@ -999,16 +1000,15 @@ impl Editor {
 
                 self.finding.tally = None;
                 desk.say(match count {
-                    0 => "Nothing was found".to_owned(),
-                    1 => "Replaced once".to_owned(),
-                    count => format!("Replaced {count} times"),
+                    0 => words::nothing_was_found().to_owned(),
+                    count => words::replaced(count),
                 });
             }
 
             Answer::Found { .. } => {}
 
             Answer::Replaced { .. } => {
-                desk.say("The text changed meanwhile, so nothing was replaced");
+                desk.say(words::nothing_replaced());
             }
         }
     }
@@ -1231,7 +1231,7 @@ impl Editor {
             Message::NotChosen(error) => {
                 self.is_choosing = false;
                 self.is_leaving = false;
-                desk.say(format!("No file can be chosen: {error}"));
+                desk.say(words::no_file_chosen(error));
             }
 
             Message::New => {
@@ -1452,7 +1452,7 @@ impl App for Editor {
 
     fn title(&self) -> String {
         if self.is_at_the_start() || self.own.is_open() {
-            return "Text Editor".to_owned();
+            return words::text_editor().to_owned();
         }
 
         let tab = self.tabs.focused();
@@ -1467,8 +1467,8 @@ impl App for Editor {
 
     fn about(&self) -> Option<About> {
         Some(About {
-            name: "Text Editor",
-            sentence: "Reads and writes plain text and code.",
+            name: words::text_editor(),
+            sentence: words::about_sentence(),
             picture: self.big_icon.clone(),
         })
     }
@@ -1490,24 +1490,34 @@ impl App for Editor {
             ..TitleButton::of(icon, name)
         };
 
-        let open = button(Icon::FolderOpen, "Open", 'o', Some(Message::Open));
+        let open = button(Icon::FolderOpen, common::open(), 'o', Some(Message::Open));
         let more = TitleButton {
             raises: Some(view::MORE),
-            ..TitleButton::of(Icon::More, "More")
+            ..TitleButton::of(Icon::More, words::more())
         };
 
         if is_at_the_start {
             return vec![open, more];
         }
 
-        let find = button(Icon::Search, "Find", 'f', is_ready.then_some(Message::Find));
+        let find = button(
+            Icon::Search,
+            words::find(),
+            'f',
+            is_ready.then_some(Message::Find),
+        );
         let save = TitleButton {
             tone: if self.sheet().has_something_to_lose() {
                 Tone::Accent
             } else {
                 Tone::Faint
             },
-            ..button(Icon::Save, "Save", 's', is_ready.then_some(Message::Save))
+            ..button(
+                Icon::Save,
+                common::save(),
+                's',
+                is_ready.then_some(Message::Save),
+            )
         };
 
         vec![open, find, save, more]
@@ -1659,30 +1669,40 @@ impl App for Editor {
         let choice = self.choice;
 
         let mut commands = vec![
-            new(Icon::Plus, "New text", Message::New).on(control(letter('n'))),
-            new(Icon::Open, "Open a file", Message::Open).on(control(letter('o'))),
-            new(Icon::Check, "Save", Message::Save).on(control(letter('s'))),
-            new(Icon::Page, "Save under another name", Message::SaveAs).on(both(letter('s'))),
-            new(Icon::Close, "Close the tab", Message::CloseTheTab).on(control(letter('w'))),
-            new(Icon::Arrow, "Next tab", Message::NextTab).on(control(Key::PageDown)),
-            new(Icon::Left, "Previous tab", Message::PreviousTab).on(control(Key::PageUp)),
-            new(Icon::Search, "Find", Message::Find).on(control(letter('f'))),
-            new(Icon::Pencil, "Find and replace", Message::Replace).on(control(letter('h'))),
-            new(Icon::Down, "Find the next", Message::FindNext).on(control(letter('g'))),
-            new(Icon::Up, "Find the one before", Message::FindPrevious).on(both(letter('g'))),
-            new(Icon::Rows, "Go to a line", Message::GoTo).on(control(letter('l'))),
-            new(Icon::Undo, "Undo", Message::Undo).on(control(letter('z'))),
-            new(Icon::Restart, "Redo", Message::Redo).on(both(letter('z'))),
-            new(Icon::Scissors, "Cut", Message::Cut).on(control(letter('x'))),
-            new(Icon::Copy, "Copy", Message::Copy).on(control(letter('c'))),
-            new(Icon::Paste, "Paste", Message::Paste).on(control(letter('v'))),
-            new(Icon::List, "Select all", Message::SelectAll).on(control(letter('a'))),
+            new(Icon::Plus, words::new_text(), Message::New).on(control(letter('n'))),
+            new(Icon::Open, words::open_a_file(), Message::Open).on(control(letter('o'))),
+            new(Icon::Check, common::save(), Message::Save).on(control(letter('s'))),
+            new(
+                Icon::Page,
+                words::save_under_another_name(),
+                Message::SaveAs,
+            )
+            .on(both(letter('s'))),
+            new(Icon::Close, words::close_the_tab(), Message::CloseTheTab).on(control(letter('w'))),
+            new(Icon::Arrow, words::next_tab(), Message::NextTab).on(control(Key::PageDown)),
+            new(Icon::Left, words::previous_tab(), Message::PreviousTab).on(control(Key::PageUp)),
+            new(Icon::Search, words::find(), Message::Find).on(control(letter('f'))),
+            new(Icon::Pencil, words::find_and_replace(), Message::Replace).on(control(letter('h'))),
+            new(Icon::Down, words::find_the_next(), Message::FindNext).on(control(letter('g'))),
+            new(
+                Icon::Up,
+                words::find_the_one_before(),
+                Message::FindPrevious,
+            )
+            .on(both(letter('g'))),
+            new(Icon::Rows, words::go_to_a_line(), Message::GoTo).on(control(letter('l'))),
+            new(Icon::Undo, common::undo(), Message::Undo).on(control(letter('z'))),
+            new(Icon::Restart, common::redo(), Message::Redo).on(both(letter('z'))),
+            new(Icon::Scissors, common::cut(), Message::Cut).on(control(letter('x'))),
+            new(Icon::Copy, common::copy(), Message::Copy).on(control(letter('c'))),
+            new(Icon::Paste, common::paste(), Message::Paste).on(control(letter('v'))),
+            new(Icon::List, words::select_all(), Message::SelectAll).on(control(letter('a'))),
             new(
                 Icon::Look,
                 if choice.wraps {
-                    "Do not wrap long lines"
+                    words::do_not_wrap()
                 } else {
-                    "Wrap long lines"
+                    words::wrap_long_lines()
                 },
                 Message::Wrap(!choice.wraps),
             )
@@ -1690,42 +1710,43 @@ impl App for Editor {
             new(
                 Icon::Rows,
                 if choice.is_numbered {
-                    "Hide line numbers"
+                    words::hide_line_numbers()
                 } else {
-                    "Show line numbers"
+                    words::show_line_numbers()
                 },
                 Message::Numbers(!choice.is_numbered),
             ),
-            new(Icon::Plus, "Larger text", Message::Zoom(1)).on(control(letter('+'))),
-            new(Icon::Minus, "Smaller text", Message::Zoom(-1)).on(control(letter('-'))),
-            new(Icon::Font, "Text of the usual size", Message::UsualZoom).on(control(letter('0'))),
+            new(Icon::Plus, words::larger_text(), Message::Zoom(1)).on(control(letter('+'))),
+            new(Icon::Minus, words::smaller_text(), Message::Zoom(-1)).on(control(letter('-'))),
+            new(Icon::Font, words::text_of_usual_size(), Message::UsualZoom)
+                .on(control(letter('0'))),
             new(
                 Icon::Code,
-                "Choose the language",
+                words::choose_the_language(),
                 Message::Raise(view::LANGUAGES),
             ),
             new(
                 Icon::Arrow,
-                "Choose tabs or spaces",
+                words::choose_tabs_or_spaces(),
                 Message::Raise(view::INDENTATION),
             ),
             new(
                 Icon::Down,
-                "Choose the line endings",
+                words::choose_the_line_endings(),
                 Message::Raise(view::ENDINGS),
             ),
-            new(Icon::Code, "Comment lines out or in", Message::CommentLines)
-                .on(control(letter('/'))),
-            new(Icon::Copy, "Double the line", Message::DoubleTheLine).on(control(letter('d'))),
+            new(Icon::Code, words::comment_lines(), Message::CommentLines).on(control(letter('/'))),
+            new(Icon::Copy, words::double_the_line(), Message::DoubleTheLine)
+                .on(control(letter('d'))),
             new(
                 Icon::Up,
-                "Move lines up",
+                words::move_lines_up(),
                 Message::MoveLines { is_up: true },
             )
             .on(Chord::new(Modifiers::ALT, Key::Up)),
             new(
                 Icon::Down,
-                "Move lines down",
+                words::move_lines_down(),
                 Message::MoveLines { is_up: false },
             )
             .on(Chord::new(Modifiers::ALT, Key::Down)),
@@ -1751,7 +1772,7 @@ impl App for Editor {
 
         if self.can_dismiss() {
             commands.push(
-                new(Icon::Close, "Close the bar", Message::Dismiss)
+                new(Icon::Close, words::close_the_bar(), Message::Dismiss)
                     .on(Chord::new(Modifiers::NONE, Key::Escape)),
             );
         }

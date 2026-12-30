@@ -7,7 +7,10 @@ use vde_toolkit::{
     widgets::Icon,
 };
 
-use crate::marks::{Brush, Tool};
+use crate::{
+    marks::{Brush, Tool},
+    words,
+};
 
 const GROUPS: [&[Tool]; 8] = [
     &[Tool::Select],
@@ -186,20 +189,20 @@ const fn marking_of(tool: Tool) -> Option<Marking> {
     }
 }
 
-pub const fn told(tool: Tool) -> (Icon, &'static str, char) {
+pub fn told(tool: Tool) -> (Icon, &'static str, char) {
     match tool {
-        Tool::Select => (Icon::Pointer, "Move and change", 'v'),
-        Tool::Crop => (Icon::Crop, "Crop", 'c'),
-        Tool::Pen => (Icon::Pencil, "Pen", 'p'),
-        Tool::Highlighter => (Icon::Marker, "Highlighter", 'h'),
-        Tool::Line => (Icon::Segment, "Line", 'l'),
-        Tool::Arrow => (Icon::Aimed, "Arrow", 'a'),
-        Tool::Box => (Icon::Maximize, "Box", 'b'),
-        Tool::Ellipse => (Icon::Ellipse, "Ellipse", 'e'),
-        Tool::Text => (Icon::Letters, "Text", 't'),
-        Tool::Number => (Icon::Numbered, "Numbered dot", 'n'),
-        Tool::Pixelate => (Icon::Checkers, "Pixelate", 'x'),
-        Tool::Blur => (Icon::Drop, "Blur", 'u'),
+        Tool::Select => (Icon::Pointer, words::tool_select(), 'v'),
+        Tool::Crop => (Icon::Crop, words::tool_crop(), 'c'),
+        Tool::Pen => (Icon::Pencil, words::tool_pen(), 'p'),
+        Tool::Highlighter => (Icon::Marker, words::tool_highlighter(), 'h'),
+        Tool::Line => (Icon::Segment, words::tool_line(), 'l'),
+        Tool::Arrow => (Icon::Aimed, words::tool_arrow(), 'a'),
+        Tool::Box => (Icon::Maximize, words::tool_box(), 'b'),
+        Tool::Ellipse => (Icon::Ellipse, words::tool_ellipse(), 'e'),
+        Tool::Text => (Icon::Letters, words::tool_text(), 't'),
+        Tool::Number => (Icon::Numbered, words::tool_number(), 'n'),
+        Tool::Pixelate => (Icon::Checkers, words::tool_pixelate(), 'x'),
+        Tool::Blur => (Icon::Drop, words::tool_blur(), 'u'),
     }
 }
 

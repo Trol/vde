@@ -14,6 +14,7 @@ use vde_toolkit::{
     theme::Appearance,
     widgets::{self, Icon, Question},
 };
+use vde_words::common;
 use vde_work::{Asked, name_of};
 
 use crate::{
@@ -27,6 +28,7 @@ use crate::{
     outline::{self, Scene},
     placing,
     tools::{self, Keeps, Rack, Turn},
+    words,
 };
 
 const PICTURE: &str = "picture";
@@ -179,7 +181,7 @@ impl Editor {
         if !kept::is_a_png(&self.path) {
             self.ask_where(desk);
         } else if !board.is_unsaved() {
-            desk.say("Nothing new to save");
+            desk.say(words::nothing_new_to_save());
         } else {
             self.keep(self.path.clone(), desk);
         }
@@ -187,7 +189,7 @@ impl Editor {
 
     fn keep(&mut self, path: PathBuf, desk: &mut Desk<Message>) {
         if self.is_saving {
-            desk.say("Still saving, try again in a moment");
+            desk.say(words::still_saving());
             return;
         }
 
@@ -273,9 +275,9 @@ impl Editor {
 
     fn offered(&self) -> Offered {
         let usual = match self.afterwards {
-            Afterwards::SaveAndCopy => (Icon::Check, "Save and copy"),
-            Afterwards::Copy => (Icon::Copy, "Copy"),
-            Afterwards::Save | Afterwards::Edit => (Icon::Save, "Save"),
+            Afterwards::SaveAndCopy => (Icon::Check, words::save_and_copy()),
+            Afterwards::Copy => (Icon::Copy, common::copy()),
+            Afterwards::Save | Afterwards::Edit => (Icon::Save, common::save()),
         };
 
         Offered {
@@ -466,7 +468,7 @@ impl Editor {
 
         let told = match &self.failed {
             Some(why) => Element::toned(why.clone(), Tone::Danger),
-            None => Element::toned("Opening the picture…", Tone::Faint),
+            None => Element::toned(words::opening_the_picture(), Tone::Faint),
         };
 
         Element::stacked(vec![
@@ -486,7 +488,7 @@ impl App for Editor {
         let name = name_of(&self.path);
 
         if self.closing() == Closing::AsksFirst {
-            format!("{name} (not saved)")
+            words::title_not_saved(name)
         } else {
             name
         }
@@ -498,8 +500,8 @@ impl App for Editor {
 
     fn about(&self) -> Option<About> {
         Some(About {
-            name: "Screenshot",
-            sentence: "Takes pictures of the screen, marks and crops them.",
+            name: words::screenshot(),
+            sentence: words::about_sentence(),
             picture: self.big_icon.clone(),
         })
     }
@@ -611,7 +613,7 @@ impl App for Editor {
                     }
 
                     None => {
-                        desk.say("Copied");
+                        desk.say(words::copied());
                         self.close_if_it_was_waiting(desk);
                     }
                 }
@@ -646,7 +648,7 @@ impl App for Editor {
                             board.is_saved_at(number);
                         }
 
-                        desk.say(format!("Saved as {}", name_of(path)));
+                        desk.say(words::saved_as(name_of(path)));
                         self.close_if_it_was_waiting(desk);
                     }
 
@@ -674,17 +676,17 @@ impl App for Editor {
 
             Closing::OnceDone => {
                 self.closes_once_done = true;
-                desk.say("Closing in a moment");
+                desk.say(words::closing_in_a_moment());
             }
 
             Closing::AsksFirst => desk.ask(
                 Question::new(
-                    "Close without saving?".to_owned(),
-                    "What you marked since it was last saved is lost.".to_owned(),
-                    "Close without saving",
+                    words::close_without_saving_question().to_owned(),
+                    words::marks_are_lost().to_owned(),
+                    words::close_without_saving(),
                     Message::Discard,
                 )
-                .or("Keep editing")
+                .or(words::keep_editing())
                 .unless_sure(),
             ),
         }
@@ -695,20 +697,21 @@ impl App for Editor {
         let shifted = |key| Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, key);
 
         let mut commands = vec![
-            Command::new(Icon::Undo, "Undo", Message::Undo).on(control(Key::Letter('z'))),
-            Command::new(Icon::Redo, "Redo", Message::Redo).on(shifted(Key::Letter('z'))),
-            Command::new(Icon::Copy, "Copy the picture", Message::Copy)
+            Command::new(Icon::Undo, common::undo(), Message::Undo).on(control(Key::Letter('z'))),
+            Command::new(Icon::Redo, common::redo(), Message::Redo).on(shifted(Key::Letter('z'))),
+            Command::new(Icon::Copy, words::copy_the_picture(), Message::Copy)
                 .on(control(Key::Letter('c'))),
-            Command::new(Icon::Save, "Save", Message::Save).on(control(Key::Letter('s'))),
-            Command::new(Icon::SaveAs, "Save as", Message::SaveAs).on(shifted(Key::Letter('s'))),
-            Command::new(Icon::Close, "Stop what is being drawn", Message::Cancel)
+            Command::new(Icon::Save, common::save(), Message::Save).on(control(Key::Letter('s'))),
+            Command::new(Icon::SaveAs, words::save_as(), Message::SaveAs)
+                .on(shifted(Key::Letter('s'))),
+            Command::new(Icon::Close, words::stop_drawing(), Message::Cancel)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
         ];
 
         if self.drawing.has_chosen() {
             for key in [Key::Delete, Key::Backspace] {
                 commands.push(
-                    Command::new(Icon::Trash, "Remove what is chosen", Message::Erase)
+                    Command::new(Icon::Trash, words::remove_chosen(), Message::Erase)
                         .on(Chord::new(Modifiers::NONE, key)),
                 );
             }
@@ -719,7 +722,7 @@ impl App for Editor {
         }
 
         commands.push(
-            Command::new(Icon::Check, "Finish", Message::Usual)
+            Command::new(Icon::Check, words::finish(), Message::Usual)
                 .on(Chord::new(Modifiers::NONE, Key::Enter)),
         );
 

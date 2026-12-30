@@ -10,7 +10,7 @@ use vde_toolkit::{
     syntax::Language,
 };
 
-use crate::{recent::Recent, remembered::Remembered};
+use crate::{recent::Recent, remembered::Remembered, words};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Keep {
@@ -53,7 +53,7 @@ impl Keeper {
                             remembered.remember(&path, language);
 
                             if let Err(error) = remembered.save_to(place) {
-                                failed(format!("The language was not kept: {error}"));
+                                failed(words::language_not_kept(error));
                             }
                         }
 
@@ -66,7 +66,7 @@ impl Keeper {
                             recent.add(&path, at);
 
                             if let Err(error) = recent.save_to(place) {
-                                failed(format!("The recent files were not kept: {error}"));
+                                failed(words::recent_not_kept(error));
                             }
                         }
                     }
@@ -76,7 +76,7 @@ impl Keeper {
                     editor.map(|editor| Settings::change(|settings| settings.editor = editor));
 
                 if let Some(Err(error)) = kept {
-                    failed(format!("This was not kept: {error}"));
+                    failed(words::this_not_kept(error));
                 }
             }
         });

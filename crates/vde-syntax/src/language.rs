@@ -1,5 +1,7 @@
 use vde_document::Manners;
 
+use crate::words;
+
 const BRACKETS: &[char] = &['{', '(', '['];
 const BRACKETS_AND_COLON: &[char] = &['{', '(', '[', ':'];
 
@@ -136,6 +138,13 @@ impl Language {
             Self::Xml => "XML",
             Self::Yaml => "YAML",
             Self::Zig => "Zig",
+        }
+    }
+
+    pub fn shown(self) -> &'static str {
+        match self {
+            Self::Plain => words::plain_text(),
+            other => other.name(),
         }
     }
 

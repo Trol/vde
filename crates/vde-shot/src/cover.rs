@@ -6,7 +6,7 @@ use vde_toolkit::{
     widgets::{Icon, Ink, Rect, Sketch},
 };
 
-use crate::{loupe, part::colour_at};
+use crate::{loupe, part::colour_at, words};
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -54,7 +54,7 @@ impl App for Cover {
     type Message = Message;
 
     fn title(&self) -> String {
-        "A picture of the screen".to_owned()
+        words::picture_of_the_screen().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -80,7 +80,7 @@ impl App for Cover {
                     loupe::draw(screen, on, &picture, pixel, pointer);
                 }
 
-                draw_a_hint(screen, on, "Click a colour. Escape takes none");
+                draw_a_hint(screen, on, words::click_a_colour());
             }),
         })
         .stroked(Message::Stroke)
@@ -110,7 +110,7 @@ impl App for Cover {
 
     fn commands(&self) -> Vec<Command<Message>> {
         vec![
-            Command::new(Icon::Close, "Take nothing", Message::Nothing)
+            Command::new(Icon::Close, words::take_nothing(), Message::Nothing)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
         ]
     }

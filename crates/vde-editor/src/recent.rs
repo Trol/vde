@@ -17,7 +17,10 @@ use vde_programs::{Dress, Mimes, Shelf};
 use vde_toolkit::{config::Settings, theme::Appearance};
 use vde_work::saved;
 
-use crate::remembered::{Unremembered, state_file};
+use crate::{
+    remembered::{Unremembered, state_file},
+    words,
+};
 
 const MOST_FILES: usize = 10;
 
@@ -170,9 +173,9 @@ fn when(second: i64, now: &ZonedDateTime, dates: &Dates) -> String {
     let day = then.date();
 
     if day == now.date() {
-        format!("Today, {}", dates.time(then.time()))
+        words::today_at(dates.time(then.time()))
     } else if Some(day) == now.date().yesterday().ok() {
-        format!("Yesterday, {}", dates.time(then.time()))
+        words::yesterday_at(dates.time(then.time()))
     } else if day.year() == now.year() {
         dates.day_in_short(day)
     } else {

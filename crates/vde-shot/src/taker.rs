@@ -14,6 +14,7 @@ use vde_toolkit::{
     config::{Afterwards, Pictures},
     widgets::{self, Icon, Ink, Sketch},
 };
+use vde_words::common;
 
 use crate::{
     bar::{self, Act, Choice, Offered},
@@ -26,6 +27,7 @@ use crate::{
     part::Share,
     placing,
     tools::{self, Keeps, Rack, Turn},
+    words,
 };
 
 const OPTIONS: f32 = 54.0;
@@ -394,13 +396,13 @@ impl Taker {
         const BESIDE_THE_WORDS: f32 = 10.0;
 
         let told = if self.windows.is_empty() {
-            "Drag for a part"
+            words::drag_for_a_part()
         } else {
-            "Drag for a part, or click a window"
+            words::drag_or_click_a_window()
         };
         let named = |delay: u32| match delay {
-            0 => "No delay".to_owned(),
-            _ => format!("{delay} s"),
+            0 => words::no_delay().to_owned(),
+            _ => words::delay_seconds(delay),
         };
         let mut delays = DELAYS.to_vec();
 
@@ -432,7 +434,7 @@ impl Taker {
             bar::separator(),
             worded(
                 Icon::Screen,
-                "Whole screen".to_owned(),
+                words::whole_screen().to_owned(),
                 Leads::Nowhere,
                 Some(Message::Whole),
                 None,
@@ -444,19 +446,20 @@ impl Taker {
                 None,
                 Some(bar::list(delays)),
             )
-            .told("Take it again after a while"),
+            .told(words::take_again_later()),
             bar::separator(),
-            Element::bar_button(Icon::Close, Some(Message::Leave)).told("Take nothing\tEsc"),
+            Element::bar_button(Icon::Close, Some(Message::Leave))
+                .told(format!("{}\tEsc", words::take_nothing())),
         ])
     }
 
     fn offered(&self) -> Offered {
         Offered {
             usual: match self.afterwards {
-                Afterwards::SaveAndCopy => (Icon::Check, "Save and copy"),
-                Afterwards::Copy => (Icon::Copy, "Copy"),
-                Afterwards::Save => (Icon::Save, "Save"),
-                Afterwards::Edit => (Icon::Edit, "Open in the editor"),
+                Afterwards::SaveAndCopy => (Icon::Check, words::save_and_copy()),
+                Afterwards::Copy => (Icon::Copy, common::copy()),
+                Afterwards::Save => (Icon::Save, common::save()),
+                Afterwards::Edit => (Icon::Edit, words::open_in_the_editor()),
             },
             copies: self.afterwards != Afterwards::Copy,
             saves: self.afterwards != Afterwards::Save,
@@ -654,7 +657,7 @@ impl App for Taker {
     type Message = Message;
 
     fn title(&self) -> String {
-        "A picture of the screen".to_owned()
+        words::picture_of_the_screen().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -803,11 +806,46 @@ impl App for Taker {
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
-        const WAYS: [(Key, Icon, &str, (i32, i32)); 4] = [
-            (Key::Left, Icon::Left, "to the left", (-1, 0)),
-            (Key::Right, Icon::Right, "to the right", (1, 0)),
-            (Key::Up, Icon::Up, "up", (0, -1)),
-            (Key::Down, Icon::Down, "down", (0, 1)),
+        type Word = fn() -> &'static str;
+        type Way = (Key, Icon, [Word; 3], (i32, i32));
+
+        const WAYS: [Way; 4] = [
+            (
+                Key::Left,
+                Icon::Left,
+                [
+                    words::move_left,
+                    words::move_far_left,
+                    words::move_corner_left,
+                ],
+                (-1, 0),
+            ),
+            (
+                Key::Right,
+                Icon::Right,
+                [
+                    words::move_right,
+                    words::move_far_right,
+                    words::move_corner_right,
+                ],
+                (1, 0),
+            ),
+            (
+                Key::Up,
+                Icon::Up,
+                [words::move_up, words::move_far_up, words::move_corner_up],
+                (0, -1),
+            ),
+            (
+                Key::Down,
+                Icon::Down,
+                [
+                    words::move_down,
+                    words::move_far_down,
+                    words::move_corner_down,
+                ],
+                (0, 1),
+            ),
         ];
         const FAR: i32 = 10;
 
@@ -817,8 +855,13 @@ impl App for Taker {
         let new = Command::new;
 
         let mut commands = vec![
-            new(Icon::Close, "Back, or take nothing", Message::StepBack).on(plain(Key::Escape)),
-            new(Icon::Check, "Take it", Message::Take(How::AsUsual)).on(plain(Key::Enter)),
+            new(
+                Icon::Close,
+                words::back_or_take_nothing(),
+                Message::StepBack,
+            )
+            .on(plain(Key::Escape)),
+            new(Icon::Check, words::take_it(), Message::Take(How::AsUsual)).on(plain(Key::Enter)),
         ];
 
         if !self.is_adjusted {
@@ -826,20 +869,26 @@ impl App for Taker {
         }
 
         commands.extend([
-            new(Icon::Copy, "Copy", Message::Take(How::Copy)).on(control(Key::Letter('c'))),
-            new(Icon::Save, "Save", Message::Take(How::Save)).on(control(Key::Letter('s'))),
-            new(Icon::SaveAs, "Save as", Message::Take(How::SaveAs)).on(both(Key::Letter('s'))),
-            new(Icon::Edit, "Open in the editor", Message::Take(How::Edit))
-                .on(control(Key::Letter('e'))),
-            new(Icon::Maximize, "The whole screen", Message::Whole).on(control(Key::Letter('a'))),
-            new(Icon::Undo, "Undo", Message::Undo).on(control(Key::Letter('z'))),
-            new(Icon::Redo, "Redo", Message::Redo).on(both(Key::Letter('z'))),
+            new(Icon::Copy, common::copy(), Message::Take(How::Copy)).on(control(Key::Letter('c'))),
+            new(Icon::Save, common::save(), Message::Take(How::Save)).on(control(Key::Letter('s'))),
+            new(Icon::SaveAs, words::save_as(), Message::Take(How::SaveAs))
+                .on(both(Key::Letter('s'))),
+            new(
+                Icon::Edit,
+                words::open_in_the_editor(),
+                Message::Take(How::Edit),
+            )
+            .on(control(Key::Letter('e'))),
+            new(Icon::Maximize, words::the_whole_screen(), Message::Whole)
+                .on(control(Key::Letter('a'))),
+            new(Icon::Undo, common::undo(), Message::Undo).on(control(Key::Letter('z'))),
+            new(Icon::Redo, common::redo(), Message::Redo).on(both(Key::Letter('z'))),
         ]);
 
         if self.drawing.has_chosen() {
             commands.extend([
-                new(Icon::Trash, "Remove what is chosen", Message::Erase).on(plain(Key::Delete)),
-                new(Icon::Trash, "Remove it", Message::Erase).on(plain(Key::Backspace)),
+                new(Icon::Trash, words::remove_chosen(), Message::Erase).on(plain(Key::Delete)),
+                new(Icon::Trash, words::remove_it(), Message::Erase).on(plain(Key::Backspace)),
             ]);
         }
 
@@ -860,22 +909,12 @@ impl App for Taker {
             }
         }
 
-        for (key, icon, way, (across, down)) in WAYS {
+        for (key, icon, [moved, far, corner], (across, down)) in WAYS {
             commands.extend([
-                Command::new(icon, format!("Move {way}"), Message::Move(across, down))
-                    .on(plain(key)),
-                Command::new(
-                    icon,
-                    format!("Move far {way}"),
-                    Message::Move(across * FAR, down * FAR),
-                )
-                .on(Chord::new(Modifiers::SHIFT, key)),
-                Command::new(
-                    icon,
-                    format!("Move the far corner {way}"),
-                    Message::Size(across, down),
-                )
-                .on(control(key)),
+                Command::new(icon, moved(), Message::Move(across, down)).on(plain(key)),
+                Command::new(icon, far(), Message::Move(across * FAR, down * FAR))
+                    .on(Chord::new(Modifiers::SHIFT, key)),
+                Command::new(icon, corner(), Message::Size(across, down)).on(control(key)),
             ]);
         }
 

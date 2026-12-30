@@ -12,15 +12,17 @@ use vde_toolkit::{
 };
 use vde_work::{Asked, Choosing, Chosen, Stamp, Unsaved, Wanted, answered_by, saved};
 
+use crate::words;
+
 const MOST_BYTES: u64 = 1 << 30;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Unread {
-    #[error("it could not be read")]
+    #[error("{}", words::not_read())]
     Read(#[source] io::Error),
-    #[error("it is no file")]
+    #[error("{}", words::not_a_file())]
     NotAFile,
-    #[error("it is larger than the {} MiB that can be held", MOST_BYTES >> 20)]
+    #[error("{}", words::too_large(MOST_BYTES >> 20))]
     TooLarge,
     #[error(transparent)]
     NotText(#[from] document::Error),
@@ -121,7 +123,7 @@ fn chosen(choosing: &Choosing) -> io::Result<Vec<PathBuf>> {
 
 pub fn files_to_open(folder: Option<PathBuf>) -> io::Result<Vec<PathBuf>> {
     chosen(&Choosing {
-        title: "Open a text".to_owned(),
+        title: words::open_a_text().to_owned(),
         wanted: Wanted::Files { several: true },
         folder,
         ..Choosing::default()
@@ -130,7 +132,7 @@ pub fn files_to_open(folder: Option<PathBuf>) -> io::Result<Vec<PathBuf>> {
 
 pub fn place_to_save(folder: Option<PathBuf>, name: String) -> io::Result<Option<PathBuf>> {
     let paths = chosen(&Choosing {
-        title: "Save the text".to_owned(),
+        title: words::save_the_text().to_owned(),
         wanted: Wanted::ANewFile { name },
         folder,
         ..Choosing::default()

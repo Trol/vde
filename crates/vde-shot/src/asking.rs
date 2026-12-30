@@ -1,8 +1,12 @@
 use std::path::{Path, PathBuf};
 
+use vde_words::common;
 use vde_work::{Asked, Choosing, Chosen, Rule, Sort, Wanted, answered_by, name_of};
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    words,
+};
 
 pub fn beside(path: &Path) -> Choosing {
     let name = Path::new(&name_of(path))
@@ -11,12 +15,12 @@ pub fn beside(path: &Path) -> Choosing {
         .to_string();
 
     Choosing {
-        title: "Save the picture as".to_owned(),
-        accept: Some("Save".to_owned()),
+        title: words::save_the_picture_as().to_owned(),
+        accept: Some(common::save().to_owned()),
         wanted: Wanted::ANewFile { name },
         folder: path.parent().map(Path::to_path_buf),
         sorts: vec![Sort {
-            name: "PNG pictures".to_owned(),
+            name: words::png_pictures().to_owned(),
             rules: vec![Rule::Named("*.png".to_owned())],
         }],
         ..Choosing::default()

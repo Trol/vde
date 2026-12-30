@@ -10,13 +10,15 @@ use std::{
 use vde_toolkit::syntax::Language;
 use vde_work::{Unsaved, saved};
 
+use crate::words;
+
 const MOST_FILES: usize = 500;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Unremembered {
-    #[error("the folder {folder:?} cannot be made: {source}")]
+    #[error("{}", words::folder_not_made(folder.display(), source))]
     Folder { folder: PathBuf, source: io::Error },
-    #[error("the file {file:?} cannot be kept to yourself: {source}")]
+    #[error("{}", words::file_not_private(file.display(), source))]
     Private { file: PathBuf, source: io::Error },
     #[error(transparent)]
     Written(#[from] Unsaved),

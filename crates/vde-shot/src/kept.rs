@@ -19,10 +19,14 @@ use jiff::ZonedDateTime;
 use vde_core::{Pixels, address_of};
 use vde_programs::{Mimes, Openers, own_folder};
 use vde_toolkit::config::Pictures;
+use vde_words::common;
 use wayland_client::Connection as Compositor;
 use zbus::{Connection, MatchRule, Message, MessageStream, Variant, block_on, message::Type};
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    words,
+};
 
 const DBUS: &str = "org.freedesktop.DBus";
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
@@ -74,11 +78,11 @@ impl Offer {
         true
     }
 
-    const fn title(self) -> &'static str {
+    fn title(self) -> &'static str {
         match (self.is_saved, self.is_copied) {
-            (true, true) => "Picture saved and copied",
-            (false, true) => "Picture copied",
-            _ => "Picture saved",
+            (true, true) => words::picture_saved_and_copied(),
+            (false, true) => words::picture_copied(),
+            _ => words::picture_saved(),
         }
     }
 }
@@ -101,6 +105,12 @@ fn folder_of(pictures: &Pictures) -> Result<PathBuf> {
 
 fn name_now(pattern: &str) -> String {
     let now = ZonedDateTime::now();
+    let default = words::screen_file_name();
+    let pattern = if pattern == Pictures::NAME {
+        default
+    } else {
+        pattern
+    };
     let named = |pattern: &str| {
         jiff::fmt::strtime::format(pattern, &now)
             .ok()
@@ -110,7 +120,7 @@ fn name_now(pattern: &str) -> String {
     };
 
     named(pattern)
-        .or_else(|| named(Pictures::NAME))
+        .or_else(|| named(default))
         .unwrap_or_default()
 }
 
@@ -337,12 +347,12 @@ async fn notice(path: &Path, offer: Offer) -> zbus::Result<()> {
             .to_string_lossy()
             .into_owned()
     } else {
-        "It can be pasted now.".to_owned()
+        words::can_be_pasted().to_owned()
     };
-    let mut actions = vec![OPENS, "Open", EDITS, "Edit"];
+    let mut actions = vec![OPENS, common::open(), EDITS, words::edit()];
 
     if offer.is_saved {
-        actions.extend([SHOWS, "Show in its folder"]);
+        actions.extend([SHOWS, words::show_in_its_folder()]);
     }
 
     let hints = HashMap::from([
@@ -356,7 +366,7 @@ async fn notice(path: &Path, offer: Offer) -> zbus::Result<()> {
             Some(NOTIFICATIONS),
             "Notify",
             &(
-                "Screenshots",
+                words::screenshots(),
                 0_u32,
                 "",
                 offer.title(),

@@ -5,11 +5,13 @@ use vde_toolkit::{
     config::{Backing, Filling, Stroked},
     widgets::{Entry, Icon},
 };
+use vde_words::common;
 
 use crate::{
     drawing::Drawing,
     marks::{Brush, Tool},
     tools::{self, Group, Rack, Turn},
+    words,
 };
 
 pub const PALETTE: &str = "palette";
@@ -100,23 +102,30 @@ pub fn tools<M: From<Act> + Clone + 'static>(
 
     all.extend([
         separator(),
-        Element::bar_button(Icon::Undo, can_undo.then(|| M::from(Act::Undo))).told("Undo\tCtrl+Z"),
+        Element::bar_button(Icon::Undo, can_undo.then(|| M::from(Act::Undo)))
+            .told(format!("{}\tCtrl+Z", common::undo())),
         Element::bar_button(Icon::Redo, can_redo.then(|| M::from(Act::Redo)))
-            .told("Redo\tCtrl+Shift+Z"),
+            .told(format!("{}\tCtrl+Shift+Z", common::redo())),
         separator(),
     ]);
 
     if offered.copies {
-        all.push(Element::bar_button(Icon::Copy, can(Act::Copy)).told("Copy\tCtrl+C"));
+        all.push(
+            Element::bar_button(Icon::Copy, can(Act::Copy))
+                .told(format!("{}\tCtrl+C", common::copy())),
+        );
     }
 
     if offered.saves {
-        all.push(Element::bar_button(Icon::Save, can(Act::Save)).told("Save\tCtrl+S"));
+        all.push(
+            Element::bar_button(Icon::Save, can(Act::Save))
+                .told(format!("{}\tCtrl+S", common::save())),
+        );
     }
 
     let mut more = vec![Choice {
         icon: Icon::SaveAs,
-        text: "Save as…".to_owned(),
+        text: words::save_as_more().to_owned(),
         chord: Some("ctrl+shift+s".to_owned()),
         means: M::from(Act::SaveAs),
     }];
@@ -124,7 +133,7 @@ pub fn tools<M: From<Act> + Clone + 'static>(
     if offered.opens_the_editor {
         more.push(Choice {
             icon: Icon::Edit,
-            text: "Open in the editor".to_owned(),
+            text: words::open_in_the_editor().to_owned(),
             chord: Some("ctrl+e".to_owned()),
             means: M::from(Act::Edit),
         });
@@ -144,8 +153,9 @@ pub fn tools<M: From<Act> + Clone + 'static>(
             means: None,
             menu: offered.is_ready.then(|| list(more)),
         })
-        .told("More"),
-        Element::bar_button(Icon::Close, Some(M::from(Act::Leave))).told("Close\tEsc"),
+        .told(words::more()),
+        Element::bar_button(Icon::Close, Some(M::from(Act::Leave)))
+            .told(format!("{}\tEsc", common::close())),
         Element::Drawn(vde_toolkit::Drawn {
             wide: Some(2.0),
             tall: 0.0,
@@ -263,7 +273,7 @@ fn thicknesses<M: From<Act>>(brush: &Brush, names: [&'static str; 3]) -> Vec<Ele
 }
 
 fn line_of<M: From<Act> + Clone + 'static>(brush: &Brush) -> Element<M> {
-    let choices = [("Solid line", false), ("Dashed line", true)]
+    let choices = [(words::solid_line(), false), (words::dashed_line(), true)]
         .map(|(name, is_dashed)| {
             Choice::checked(
                 name,
@@ -288,14 +298,14 @@ fn line_of<M: From<Act> + Clone + 'static>(brush: &Brush) -> Element<M> {
         means: None,
         menu: Some(list(choices)),
     })
-    .told("Line")
+    .told(words::line_style())
 }
 
 fn shapes_of<M: From<Act>>(brush: &Brush) -> Vec<Element<M>> {
     let mut all: Vec<Element<M>> = [
-        (Icon::Maximize, "Outline", Filling::Outline),
-        (Icon::Filled, "Filled", Filling::Filled),
-        (Icon::HalfFilled, "Half filled", Filling::Tinted),
+        (Icon::Maximize, words::outline(), Filling::Outline),
+        (Icon::Filled, words::filled(), Filling::Filled),
+        (Icon::HalfFilled, words::half_filled(), Filling::Tinted),
     ]
     .into_iter()
     .map(|(icon, name, filling)| {
@@ -312,8 +322,8 @@ fn shapes_of<M: From<Act>>(brush: &Brush) -> Vec<Element<M>> {
         all.push(separator());
         all.extend(
             [
-                (Icon::SharpCorner, "Sharp corners", false),
-                (Icon::RoundCorner, "Round corners", true),
+                (Icon::SharpCorner, words::sharp_corners(), false),
+                (Icon::RoundCorner, words::round_corners(), true),
             ]
             .into_iter()
             .map(|(icon, name, is_rounded)| {
@@ -334,9 +344,9 @@ fn words_of<M: From<Act> + Clone + 'static>(brush: &Brush) -> Vec<Element<M>> {
     let sized =
         |by| tools::stepped(brush.letters, by).map(|to| M::from(Act::Turn(Turn::Letters(to))));
     let backings = [
-        ("Plain text", Backing::None),
-        ("Outlined", Backing::Outline),
-        ("On a card", Backing::Card),
+        (words::plain_text(), Backing::None),
+        (words::outlined(), Backing::Outline),
+        (words::on_a_card(), Backing::Card),
     ]
     .map(|(name, backing)| {
         Choice::checked(
@@ -349,13 +359,13 @@ fn words_of<M: From<Act> + Clone + 'static>(brush: &Brush) -> Vec<Element<M>> {
 
     vec![
         separator(),
-        small(Icon::Minus, false, sized(-1)).told("Smaller text"),
+        small(Icon::Minus, false, sized(-1)).told(words::smaller_text()),
         Element::around(
             6.0,
             0.0,
             Element::toned(brush.letters.to_string(), Tone::Plain),
         ),
-        small(Icon::Plus, false, sized(1)).told("Larger text"),
+        small(Icon::Plus, false, sized(1)).told(words::larger_text()),
         separator(),
         small(
             Icon::Bold,
@@ -364,7 +374,7 @@ fn words_of<M: From<Act> + Clone + 'static>(brush: &Brush) -> Vec<Element<M>> {
                 is_bold: !brush.is_bold,
             }))),
         )
-        .told("Bold"),
+        .told(words::bold()),
         Element::BarButton(BarButton {
             icon: Some(Icon::Backed),
             swatch: None,
@@ -376,7 +386,7 @@ fn words_of<M: From<Act> + Clone + 'static>(brush: &Brush) -> Vec<Element<M>> {
             means: None,
             menu: Some(list(backings)),
         })
-        .told("Behind the text"),
+        .told(words::behind_the_text()),
     ]
 }
 
@@ -387,16 +397,22 @@ pub fn options<M: From<Act> + Clone + 'static>(drawing: &Drawing) -> Option<Elem
     let mut all: Vec<Element<M>> = match brush.tool {
         Tool::Select | Tool::Crop => return None,
 
-        Tool::Pixelate | Tool::Blur => thicknesses(&brush, ["Fine", "Medium", "Coarse"]),
-        Tool::Number | Tool::Highlighter => vec![swatch(&brush, "Colour and thickness")],
+        Tool::Pixelate | Tool::Blur => {
+            thicknesses(&brush, [words::fine(), words::medium(), words::coarse()])
+        }
+
+        Tool::Number | Tool::Highlighter => vec![swatch(&brush, words::colour_and_thickness())],
 
         Tool::Pen | Tool::Line | Tool::Arrow => {
-            vec![swatch(&brush, "Colour and thickness"), line_of(&brush)]
+            vec![
+                swatch(&brush, words::colour_and_thickness()),
+                line_of(&brush),
+            ]
         }
 
         Tool::Box | Tool::Ellipse => {
             let mut all = vec![
-                swatch(&brush, "Colour and thickness"),
+                swatch(&brush, words::colour_and_thickness()),
                 line_of(&brush),
                 separator(),
             ];
@@ -406,7 +422,7 @@ pub fn options<M: From<Act> + Clone + 'static>(drawing: &Drawing) -> Option<Elem
         }
 
         Tool::Text => {
-            let mut all = vec![swatch(&brush, "Colour")];
+            let mut all = vec![swatch(&brush, words::colour())];
 
             all.extend(words_of(&brush));
             all
@@ -416,12 +432,14 @@ pub fn options<M: From<Act> + Clone + 'static>(drawing: &Drawing) -> Option<Elem
     if is_writing {
         all.extend([
             separator(),
-            small(Icon::Check, false, Some(M::from(Act::Written))).told("Done\tEnter"),
+            small(Icon::Check, false, Some(M::from(Act::Written)))
+                .told(format!("{}\tEnter", words::done())),
         ]);
     } else if drawing.has_chosen() {
         all.extend([
             separator(),
-            small(Icon::Trash, false, Some(M::from(Act::Erase))).told("Remove\tDelete"),
+            small(Icon::Trash, false, Some(M::from(Act::Erase)))
+                .told(format!("{}\tDelete", words::remove())),
         ]);
     }
 
@@ -455,11 +473,11 @@ pub fn palette<M: From<Act> + Clone + 'static>(drawing: &Drawing) -> Leaf<M> {
     };
 
     if let Some(across) = across {
-        let mut row = thicknesses(&brush, ["Thin", "Medium", "Thick"]);
+        let mut row = thicknesses(&brush, [words::thin(), words::medium(), words::thick()]);
 
         row.extend([
             Element::Spread,
-            Element::toned(format!("{} px", across.round()), Tone::Faint),
+            Element::toned(words::pixels(across.round()), Tone::Faint),
         ]);
         all.push(Element::row(row));
     }

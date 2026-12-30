@@ -1,5 +1,7 @@
 use std::{io, path::PathBuf, process::ExitStatus};
 
+use crate::words;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
@@ -12,22 +14,22 @@ pub enum Error {
     NothingChosen,
     #[error("no folder is there to keep it in")]
     NoHome,
-    #[error("the picture could not be kept as {}", path.display())]
+    #[error("{}", words::not_kept_as(path.display()))]
     NotKept {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("the picture could not be copied")]
+    #[error("{}", words::not_copied())]
     NotCopied {
         #[source]
         source: io::Error,
     },
-    #[error("the clipboard could not keep the picture: {status}")]
+    #[error("{}", words::not_held(status))]
     NotHeld { status: ExitStatus },
     #[error("no picture was named to edit")]
     NoFileNamed,
-    #[error("no name for the file could be asked for")]
+    #[error("{}", words::no_name_asked())]
     NotAsked {
         #[source]
         source: io::Error,
