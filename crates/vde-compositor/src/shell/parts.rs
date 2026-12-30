@@ -377,7 +377,7 @@ impl Shell {
                 };
 
                 cast.enters(
-                    (Who::Of(part.surface), self.kind_of(part, origin, screen)),
+                    (Who::Of(part.surface), self.kind_of(part, area, screen)),
                     (area, area),
                     screen,
                     |placed| {
@@ -398,18 +398,19 @@ impl Shell {
         }
     }
 
-    fn kind_of(&self, part: &ShellPart, origin: Point, screen: Rect) -> Kind {
+    fn kind_of(&self, part: &ShellPart, area: Rect, screen: Rect) -> Kind {
         match (part.station, part.station.layer()) {
             (Station::Panel { edge, .. }, _) => Kind::At(edge),
             (Station::Notices, _) => Kind::in_the(self.corner),
             (_, Layer::Lock) => Kind::Lock,
             (_, Layer::Ground | Layer::Below) => Kind::Ground,
+            (Station::Layered(_), _) if area == screen => Kind::Cover,
             _ => Kind::Menu {
                 grows_from: part.card.map(|card| {
                     let card = Rect {
                         origin: Point {
-                            x: origin.x.saturating_add(card.origin.x),
-                            y: origin.y.saturating_add(card.origin.y),
+                            x: area.origin.x.saturating_add(card.origin.x),
+                            y: area.origin.y.saturating_add(card.origin.y),
                         },
                         ..card
                     };

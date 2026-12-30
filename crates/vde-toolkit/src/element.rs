@@ -2,7 +2,7 @@ use std::{fmt, path::PathBuf, rc::Rc, sync::Arc};
 
 use vde_core::{Chord, Picture, Rgb, Secret};
 use vde_document::{Action, Needle, Snapshot};
-use vde_widgets::{Entry, Icon, Measure, Number, Rect, Size, Sketch};
+use vde_widgets::{Entry, Icon, Measure, Number, Rect, Size, Sketch, TextField};
 
 use crate::picking::Picks;
 
@@ -390,6 +390,21 @@ pub struct Canvas<M> {
     pub stroked: Turned<M, Stroke>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+    pub field: TextField,
+    pub composing: String,
+}
+
+#[derive(Clone)]
+pub struct Lettered<M> {
+    pub key: String,
+    pub field: TextField,
+    pub caret: Rc<dyn Fn(Rect) -> Rect>,
+    pub written: Turned<M, Written>,
+    pub entered: M,
+}
+
 #[derive(Clone)]
 pub struct Afloat<M> {
     pub place: Placing,
@@ -448,6 +463,7 @@ pub enum Element<M> {
     Marked(String, Box<Self>),
     Shuffled(String, Turned<M, Shuffle>, Box<Self>),
     Afloat(Box<Self>, Vec<Afloat<M>>),
+    Lettered(Lettered<M>, Box<Self>),
     Editor(Editor<M>),
     Progress(f32),
     Spread,
@@ -534,6 +550,11 @@ impl<M> fmt::Debug for Element<M> {
                 .field(inner)
                 .finish(),
             Self::Takes(_, inner) => formatter.debug_tuple("Takes").field(inner).finish(),
+            Self::Lettered(lettered, inner) => formatter
+                .debug_tuple("Lettered")
+                .field(&lettered.key)
+                .field(inner)
+                .finish(),
             Self::Afloat(below, afloat) => formatter
                 .debug_tuple("Afloat")
                 .field(below)
@@ -806,6 +827,7 @@ impl<M> Element<M> {
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
             | Self::Afloat(inner, _)
+            | Self::Lettered(_, inner)
             | Self::Shuffled(.., inner) => inner.bare(),
             _ => self,
         }
@@ -850,6 +872,7 @@ impl<M> Element<M> {
             | Self::Marked(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
+            | Self::Lettered(_, inner)
             | Self::Shuffled(.., inner) => inner.each_part(done),
             _ => {}
         }

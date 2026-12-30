@@ -167,7 +167,7 @@ impl Raised {
             }
 
             Event::Held(held) => face.holds(held),
-            Event::Composing { text } => face.compose(text),
+            Event::Composing { text } => face.compose(text, now),
 
             Event::Committed { text } => {
                 let text = Secret::new(text);

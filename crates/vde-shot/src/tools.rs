@@ -1,20 +1,31 @@
-use std::{rc::Rc, thread};
+use std::thread;
 
 use vde_core::Rgb;
 use vde_toolkit::{
-    Button, Element, Setting, Typing,
-    config::{Marking, Pictures, Settings, Stroked},
+    Button, Element, Setting,
+    config::{Filling, Marking, Pictures, Settings, Stroked},
     theme::{Accent, Appearance},
     widgets::Icon,
 };
 
 use crate::{
-    drawing::{Drawing, Writing},
+    drawing::Drawing,
     marks::{Brush, Tool},
 };
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Turn {
+    Colour(Rgb),
+    Stroke(Stroked),
+    Filling(Filling),
+    Corners { is_rounded: bool },
+}
+
 pub fn all_of(pictures: &Pictures) -> Vec<Tool> {
-    pictures.tools().into_iter().map(Tool::from).collect()
+    [Tool::Select]
+        .into_iter()
+        .chain(pictures.tools().into_iter().map(Tool::from))
+        .collect()
 }
 
 pub fn button<M>(tool: Tool, is_chosen: bool, means: M) -> Element<M> {
@@ -40,57 +51,80 @@ pub fn undo_and_redo<M>(drawing: &Drawing, undo: M, redo: M) -> [Element<M>; 2] 
     ]
 }
 
-pub fn colours_and_strokes<M>(
+pub fn options<M: Clone + 'static>(
     brush: &Brush,
-    coloured: impl Fn(Rgb) -> M,
-    stroked: impl Fn(Stroked) -> M,
-) -> [Element<M>; 2] {
+    means: impl Fn(Turn) -> M + Copy,
+) -> Vec<Element<M>> {
     const STROKES: [(&str, Stroked); 3] = [
         ("Thin", Stroked::Thin),
         ("Medium", Stroked::Medium),
         ("Thick", Stroked::Thick),
     ];
+    const FILLINGS: [(&str, Filling); 3] = [
+        ("Outline", Filling::Outline),
+        ("Filled", Filling::Filled),
+        ("Tinted", Filling::Tinted),
+    ];
+    const CORNERS: [(&str, bool); 2] = [("Square", false), ("Round", true)];
 
     let colours = colours();
-    let setting = |control| Element::setting("", "", control, None);
-
-    [
-        setting(Setting::Colours {
+    let mut options = vec![Element::setting(
+        "",
+        "",
+        Setting::Colours {
             chosen: colours.iter().position(|colour| *colour == brush.colour),
             options: colours
                 .into_iter()
-                .map(|colour| (colour, coloured(colour)))
+                .map(|colour| (colour, means(Turn::Colour(colour))))
                 .collect(),
-        }),
-        setting(Setting::Choice {
-            chosen: STROKES
-                .iter()
-                .position(|(_, stroke)| *stroke == brush.thickness),
-            options: STROKES
-                .into_iter()
-                .map(|(name, stroke)| (name.to_owned(), stroked(stroke)))
-                .collect(),
-        }),
-    ]
+        },
+        None,
+    )];
+
+    options.push(choice(&STROKES, brush.thickness, |stroke| {
+        means(Turn::Stroke(stroke))
+    }));
+
+    if matches!(brush.tool, Tool::Box | Tool::Ellipse) {
+        options.push(choice(&FILLINGS, brush.filling, |filling| {
+            means(Turn::Filling(filling))
+        }));
+    }
+
+    if brush.tool == Tool::Box {
+        options.push(choice(&CORNERS, brush.is_rounded, |is_rounded| {
+            means(Turn::Corners { is_rounded })
+        }));
+    }
+
+    options
 }
 
-pub fn text_field<M>(
-    writing: &Writing,
-    is_wide: bool,
-    typed: impl Fn(String) -> M + 'static,
-    entered: M,
+fn choice<T: Copy + PartialEq, M>(
+    options: &[(&str, T)],
+    now: T,
+    means: impl Fn(T) -> M,
 ) -> Element<M> {
-    Element::Typing(Typing {
-        key: format!("text-{}", writing.turn),
-        text: writing.text.clone(),
-        unless_typed: "Type, then press Enter".to_owned(),
-        icon: Some(Icon::Font),
-        takes_the_keys: true,
-        is_wide,
-        selects: None,
-        typed: Rc::new(typed),
-        entered: Some(entered),
-    })
+    let control = Setting::Choice {
+        chosen: options.iter().position(|(_, value)| *value == now),
+        options: options
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), means(*value)))
+            .collect(),
+    };
+
+    Element::setting("", "", control, None)
+}
+
+impl Turn {
+    pub fn make(self, brush: &mut Brush) {
+        match self {
+            Self::Colour(colour) => brush.colour = colour,
+            Self::Stroke(stroke) => brush.thickness = stroke,
+            Self::Filling(filling) => brush.filling = filling,
+            Self::Corners { is_rounded } => brush.is_rounded = is_rounded,
+        }
+    }
 }
 
 pub fn remember(brush: Brush) {
@@ -98,12 +132,15 @@ pub fn remember(brush: Brush) {
         let _ = Settings::change(|settings| {
             settings.pictures.colour = brush.colour;
             settings.pictures.stroke = brush.thickness;
+            settings.pictures.filling = brush.filling;
+            settings.pictures.is_rounded = brush.is_rounded;
         });
     });
 }
 
 const fn told(tool: Tool) -> (Icon, &'static str) {
     match tool {
+        Tool::Select => (Icon::Pointer, "Move and change"),
         Tool::Crop => (Icon::Crop, "Crop"),
         Tool::Pen => (Icon::Pencil, "Pen"),
         Tool::Highlighter => (Icon::Marker, "Highlighter"),

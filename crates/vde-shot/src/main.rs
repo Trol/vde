@@ -7,8 +7,10 @@ mod error;
 mod frame;
 mod kept;
 mod marks;
+mod outline;
 mod part;
 mod taker;
+mod things;
 mod tools;
 
 use std::{

@@ -8,7 +8,7 @@ use super::{Face, Over, is_for_an_editor};
 use crate::{
     app::App,
     desk::Wish,
-    element::ShownField,
+    element::{ShownField, Written},
     page::{Deed, Field, Typed},
 };
 
@@ -149,10 +149,54 @@ impl<A: App> Face<A> {
     pub(super) fn is_typing_in_a_field(&self) -> bool {
         let deed = self.focused.and_then(|who| self.deed(who));
 
-        matches!(deed, Some(Deed::Type { .. }))
+        matches!(deed, Some(Deed::Type { .. } | Deed::Letters { .. }))
+    }
+
+    fn type_letters(&mut self, event: &KeyEvent, now: Instant) -> bool {
+        let Some(Deed::Letters {
+            mut field,
+            written,
+            entered,
+        }) = self.focused.and_then(|who| self.deed(who))
+        else {
+            return false;
+        };
+
+        let held = event.modifiers.without_locks();
+
+        if is_enter(event.key) {
+            if held != Modifiers::SHIFT {
+                self.say(entered, now);
+                return true;
+            }
+
+            field.break_the_line();
+        } else if is_pasting(event) {
+            self.wish(Wish::Paste);
+            return true;
+        } else if matches!(event.key, Key::Letter('c' | 'x')) && held == Modifiers::CONTROL {
+            if let Some(selected) = field.selected_text().map(str::to_owned) {
+                self.wish(Wish::Copy(selected));
+            }
+
+            if event.key == Key::Letter('x') {
+                field.delete_selected();
+            }
+        } else if !field.typed(event) {
+            return false;
+        }
+
+        let composing = String::new();
+
+        self.say(written(Written { field, composing }), now);
+        true
     }
 
     fn type_in_a_field(&mut self, event: &KeyEvent, now: Instant) -> bool {
+        if self.type_letters(event, now) {
+            return true;
+        }
+
         let Some((who, Deed::Type { key, entered, .. })) =
             self.focused.and_then(|who| Some((who, self.deed(who)?)))
         else {
@@ -393,10 +437,28 @@ impl<A: App> Face<A> {
             self.tell_what_was_typed(who, now);
         }
 
+        if let Some(Deed::Letters {
+            mut field, written, ..
+        }) = self.deed(who)
+        {
+            let composing = String::new();
+
+            field.insert(text);
+            self.say(written(Written { field, composing }), now);
+        }
+
         self.type_into_the_editor(who, Action::Type(text.to_owned()), now);
     }
 
-    pub fn compose(&mut self, text: String) {
+    pub fn compose(&mut self, text: String, now: Instant) {
+        let deed = self.focused.and_then(|who| self.deed(who));
+
+        if let Some(Deed::Letters { field, written, .. }) = deed {
+            let composing = text.clone();
+
+            self.say(written(Written { field, composing }), now);
+        }
+
         self.composing = Secret::new(text);
         self.is_stale = true;
     }

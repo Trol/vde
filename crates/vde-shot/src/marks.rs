@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use vde_core::{Pixels, Point, Rect, Rgb};
 use vde_toolkit::{
-    config::Stroked,
+    config::{Filling, Stroked},
     render::{Family, Fonts, Voice},
 };
 
@@ -20,8 +20,23 @@ pub struct Stamp {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
-    Round { from: At, to: At, radius: f32 },
+    Round {
+        from: At,
+        to: At,
+        radius: f32,
+    },
     Triangle([At; 3]),
+    Boxed {
+        from: At,
+        to: At,
+        rounding: f32,
+        rim: Option<f32>,
+    },
+    Oval {
+        middle: At,
+        across: f32,
+        down: f32,
+    },
     Stamp(Stamp),
 }
 
@@ -41,6 +56,7 @@ pub enum Mark {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
+    Select,
     Crop,
     Pen,
     Highlighter,
@@ -59,6 +75,8 @@ pub struct Brush {
     pub tool: Tool,
     pub colour: Rgb,
     pub thickness: Stroked,
+    pub filling: Filling,
+    pub is_rounded: bool,
     pub unit: f32,
 }
 
@@ -66,6 +84,7 @@ pub struct Brush {
 pub struct Written {
     pub mark: Mark,
     pub width: f32,
+    pub line: f32,
     pub height: f32,
 }
 
@@ -82,7 +101,7 @@ impl At {
         (to.x - self.x).hypot(to.y - self.y)
     }
 
-    fn moved(self, x: f32, y: f32) -> Self {
+    pub fn moved(self, x: f32, y: f32) -> Self {
         Self::new(self.x + x, self.y + y)
     }
 
@@ -117,11 +136,21 @@ impl Shape {
         match self {
             Self::Round { from, to, radius } => around(&[*from, *to], *radius),
             Self::Triangle(corners) => around(corners, 0.0),
+            Self::Boxed { from, to, rim, .. } => around(&[*from, *to], rim.unwrap_or_default()),
+
+            Self::Oval {
+                middle,
+                across,
+                down,
+            } => around(
+                &[middle.moved(-across, -down), middle.moved(*across, *down)],
+                0.0,
+            ),
             Self::Stamp(stamp) => stamp.area,
         }
     }
 
-    fn distance(&self, at: At) -> f32 {
+    pub fn distance(&self, at: At) -> f32 {
         match self {
             Self::Round { from, to, radius } => at.distance_to_the_line(*from, *to) - radius,
 
@@ -138,6 +167,39 @@ impl Shape {
                     turns.iter().all(|turn| *turn >= 0.0) || turns.iter().all(|turn| *turn <= 0.0);
 
                 if is_within { -nearest } else { nearest }
+            }
+
+            Self::Boxed {
+                from,
+                to,
+                rounding,
+                rim,
+            } => {
+                let half = At::new((to.x - from.x) / 2.0, (to.y - from.y) / 2.0);
+                let rounding = rounding.min(half.x).min(half.y);
+                let across = (at.x - from.x - half.x).abs() - half.x + rounding;
+                let down = (at.y - from.y - half.y).abs() - half.y + rounding;
+                let outside = across.max(0.0).hypot(down.max(0.0));
+                let away = outside + across.max(down).min(0.0) - rounding;
+
+                rim.map_or(away, |rim| away.abs() - rim)
+            }
+
+            Self::Oval {
+                middle,
+                across,
+                down,
+            } => {
+                let (across, down) = (across.max(0.5), down.max(0.5));
+                let (x, y) = (at.x - middle.x, at.y - middle.y);
+                let share = (x / across).hypot(y / down);
+                let steep = (x / (across * across)).hypot(y / (down * down));
+
+                if steep > 0.0 {
+                    share * (share - 1.0) / steep
+                } else {
+                    -across.min(down)
+                }
             }
 
             Self::Stamp(_) => f32::MAX,
@@ -177,6 +239,19 @@ impl Shape {
 }
 
 impl Mark {
+    pub fn bounds(&self) -> Rect {
+        if let Self::Pixelated { area, .. } = self {
+            return *area;
+        }
+
+        self.layers()
+            .iter()
+            .flat_map(|layer| &layer.shapes)
+            .map(Shape::bounds)
+            .reduce(|one, other| joined(&one, &other))
+            .unwrap_or_default()
+    }
+
     pub fn layers(&self) -> &[Layer] {
         match self {
             Self::Painted(layers) | Self::Numbered(layers) => layers,
@@ -250,6 +325,72 @@ impl Brush {
         (cell * self.unit).round() as i32
     }
 
+    fn body(self, from: At, to: At) -> Shape {
+        let area = [
+            At::new(from.x.min(to.x), from.y.min(to.y)),
+            At::new(from.x.max(to.x), from.y.max(to.y)),
+        ];
+        let [from, to] = area;
+
+        if self.tool == Tool::Ellipse {
+            Shape::Oval {
+                middle: At::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0),
+                across: (to.x - from.x) / 2.0,
+                down: (to.y - from.y) / 2.0,
+            }
+        } else {
+            Shape::Boxed {
+                from,
+                to,
+                rounding: self.rounding(),
+                rim: None,
+            }
+        }
+    }
+
+    fn rim(self, from: At, to: At) -> Vec<Shape> {
+        let radius = self.width() / 2.0;
+
+        match self.body(from, to) {
+            Shape::Boxed {
+                from, to, rounding, ..
+            } => vec![Shape::Boxed {
+                from,
+                to,
+                rounding,
+                rim: Some(radius),
+            }],
+
+            _ => ellipse(from, to, radius),
+        }
+    }
+
+    fn rounding(self) -> f32 {
+        const ROUND: f32 = 16.0;
+
+        if self.is_rounded {
+            ROUND * self.unit
+        } else {
+            0.0
+        }
+    }
+
+    fn filled(self, body: Shape, rim: Vec<Shape>) -> Mark {
+        const TINT: f32 = 0.25;
+
+        let layer = |opacity, shapes| Layer {
+            colour: self.colour,
+            opacity,
+            shapes,
+        };
+
+        Mark::Painted(match self.filling {
+            Filling::Outline => vec![layer(1.0, rim)],
+            Filling::Filled => vec![layer(1.0, vec![body])],
+            Filling::Tinted => vec![layer(TINT, vec![body]), layer(1.0, rim)],
+        })
+    }
+
     fn painted(self, opacity: f32, shapes: Vec<Shape>) -> Mark {
         Mark::Painted(vec![Layer {
             colour: self.colour,
@@ -277,13 +418,14 @@ impl Brush {
 
             Tool::Line => dragged(line(from, to, radius)),
             Tool::Arrow => dragged(arrow(from, to, self.width(), self.unit)),
-            Tool::Box => dragged(boxed(from, to, radius)),
-            Tool::Ellipse => dragged(ellipse(from, to, radius)),
+            Tool::Box | Tool::Ellipse => {
+                is_dragged.then(|| self.filled(self.body(from, to), self.rim(from, to)))
+            }
             Tool::Pixelate => is_dragged.then(|| Mark::Pixelated {
                 area: between(from, to),
                 cell: self.cell(),
             }),
-            Tool::Crop | Tool::Text | Tool::Number => None,
+            Tool::Select | Tool::Crop | Tool::Text | Tool::Number => None,
         }
     }
 
@@ -329,15 +471,40 @@ impl Brush {
     pub fn written(self, fonts: &mut Fonts, at: At, text: &str) -> Written {
         let voice = Voice::of(Family::Interface, self.letters()).bold_if(true);
         let metrics = fonts.metrics(&voice);
-        let width = fonts.line(text, &voice).width;
-        let baseline = At::new(at.x, at.y + metrics.capital / 2.0);
+        let mut width: f32 = 0.0;
+        let mut shapes = Vec::new();
+        let mut lines = 0;
+
+        for line in text.split('\n') {
+            let baseline = at.moved(0.0, metrics.capital / 2.0 + lines as f32 * metrics.height);
+
+            width = width.max(fonts.line(line, &voice).width);
+            shapes.extend(stamps(fonts, line, &voice, baseline));
+            lines += 1;
+        }
 
         Written {
-            mark: self.painted(1.0, stamps(fonts, text, &voice, baseline)),
+            mark: self.painted(1.0, shapes),
             width,
-            height: metrics.height,
+            line: metrics.height,
+            height: metrics.height * lines as f32,
         }
     }
+
+    pub fn wide(self, fonts: &mut Fonts, text: &str) -> f32 {
+        let voice = Voice::of(Family::Interface, self.letters()).bold_if(true);
+
+        fonts.line(text, &voice).width
+    }
+}
+
+fn joined(one: &Rect, other: &Rect) -> Rect {
+    let left = one.origin.x.min(other.origin.x);
+    let top = one.origin.y.min(other.origin.y);
+    let right = one.right().max(other.right());
+    let bottom = one.bottom().max(other.bottom());
+
+    Rect::new(left, top, right - left, bottom - top)
 }
 
 pub fn between(from: At, to: At) -> Rect {
@@ -411,15 +578,6 @@ fn arrow(from: At, to: At, width: f32, unit: f32) -> Vec<Shape> {
     shapes
 }
 
-fn boxed(from: At, to: At, radius: f32) -> Vec<Shape> {
-    let (across, down) = (At::new(to.x, from.y), At::new(from.x, to.y));
-
-    [(from, across), (from, down), (across, to), (down, to)]
-        .into_iter()
-        .flat_map(|(from, to)| line(from, to, radius))
-        .collect()
-}
-
 fn ellipse(from: At, to: At, radius: f32) -> Vec<Shape> {
     const FEWEST: f32 = 24.0;
     const MOST: f32 = 720.0;
@@ -486,7 +644,7 @@ mod tests {
     use vde_core::{Pixels, Rect, Rgb, Size};
     use vde_toolkit::render::Fonts;
 
-    use super::{At, Brush, Mark, Stroked, Tool, blend};
+    use super::{At, Brush, Filling, Mark, Stroked, Tool, blend};
 
     const RED: Rgb = Rgb::new(255, 0, 0);
     const SIDE: i32 = 200;
@@ -496,6 +654,8 @@ mod tests {
             tool,
             colour: RED,
             thickness: Stroked::Medium,
+            filling: Filling::Outline,
+            is_rounded: false,
             unit: 1.0,
         }
     }
@@ -575,6 +735,51 @@ mod tests {
         assert_eq!(at(&boxed, 100, 80), BARE);
         assert_eq!(at(&ellipse, 100, 80), BARE);
         assert_eq!(at(&ellipse, 43, 43), BARE);
+    }
+
+    #[test]
+    fn a_box_and_an_ellipse_are_filled_or_tinted_and_corners_are_rounded() {
+        let made = |tool, filling, is_rounded| {
+            let brush = Brush {
+                filling,
+                is_rounded,
+                ..brush(tool)
+            };
+            let points = [At::new(40.0, 40.0), At::new(160.0, 120.0)];
+
+            drawn(&brush.along(&points).unwrap())
+        };
+        let tinted = [255, 191, 191];
+
+        assert_eq!(at(&made(Tool::Box, Filling::Filled, false), 41, 41), INK);
+        assert_eq!(at(&made(Tool::Box, Filling::Filled, true), 41, 41), BARE);
+        assert_eq!(at(&made(Tool::Box, Filling::Filled, true), 100, 80), INK);
+        assert_eq!(at(&made(Tool::Box, Filling::Outline, true), 100, 80), BARE);
+        assert_eq!(at(&made(Tool::Box, Filling::Outline, true), 100, 40), INK);
+        assert_eq!(
+            at(&made(Tool::Box, Filling::Tinted, false), 100, 80),
+            tinted
+        );
+        assert_eq!(
+            at(&made(Tool::Ellipse, Filling::Filled, false), 100, 80),
+            INK
+        );
+        assert_eq!(
+            at(&made(Tool::Ellipse, Filling::Filled, false), 45, 45),
+            BARE
+        );
+        assert_eq!(
+            at(&made(Tool::Ellipse, Filling::Filled, false), 100, 119),
+            INK
+        );
+        assert_eq!(
+            at(&made(Tool::Ellipse, Filling::Filled, false), 100, 122),
+            BARE
+        );
+        assert_eq!(
+            at(&made(Tool::Ellipse, Filling::Tinted, false), 100, 80),
+            tinted
+        );
     }
 
     #[test]

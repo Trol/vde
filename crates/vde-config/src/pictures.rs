@@ -36,6 +36,15 @@ pub enum Stroked {
     Thick,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Filling {
+    #[default]
+    Outline,
+    Filled,
+    Tinted,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Pictures {
@@ -52,6 +61,9 @@ pub struct Pictures {
     pub tools: Vec<Marking>,
     pub colour: Rgb,
     pub stroke: Stroked,
+    pub filling: Filling,
+    #[serde(rename = "rounded")]
+    pub is_rounded: bool,
 }
 
 impl Marking {
@@ -81,6 +93,8 @@ impl Default for Pictures {
             tools: Marking::ALL.to_vec(),
             colour: Self::RED,
             stroke: Stroked::default(),
+            filling: Filling::default(),
+            is_rounded: true,
         }
     }
 }

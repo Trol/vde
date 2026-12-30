@@ -101,6 +101,15 @@ pub fn sized(frame: Rect, sides: Sides, (across, down): (i32, i32), whole: Size)
     Rect::new(left, top, right - left, bottom - top)
 }
 
+pub fn sized_freely((from, to): (At, At), sides: Sides, (across, down): (f32, f32)) -> [At; 2] {
+    let by = |is_held: bool, by: f32| if is_held { by } else { 0.0 };
+
+    [
+        from.moved(by(sides.left, across), by(sides.top, down)),
+        to.moved(by(sides.right, across), by(sides.bottom, down)),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use vde_core::{Rect, Size};

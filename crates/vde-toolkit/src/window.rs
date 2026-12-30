@@ -546,7 +546,7 @@ impl<A: App> Window<A> {
             }
 
             Event::Held(held) => self.face.holds(held),
-            Event::Composing { text } => self.face.compose(text),
+            Event::Composing { text } => self.face.compose(text, now),
 
             Event::Committed { text } => {
                 let text = Secret::new(text);

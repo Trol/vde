@@ -8,8 +8,8 @@ use std::{
 use parking_lot::Mutex;
 use vde_core::{Chord, Key, Modifiers, Picture, Rect, Rgb, Size};
 use vde_toolkit::{
-    Afloat, App, Button, Command, Desk, Drawn, Element, Place, Post, Stroke,
-    config::{Afterwards, Pictures, Stroked},
+    Afloat, App, Button, Command, Desk, Drawn, Element, Place, Post, Stroke, Written,
+    config::{Afterwards, Pictures},
     widgets::{self, Icon, Measure},
 };
 
@@ -19,8 +19,9 @@ use crate::{
     drawing::{Drawing, Opened},
     frame::{Sides, Spot, moved, sized, spot_of},
     marks::{At, Tool, between},
+    outline::{self, Scene},
     part::Share,
-    tools,
+    tools::{self, Turn},
 };
 
 const BESIDE_THE_FRAME: f32 = 12.0;
@@ -53,10 +54,10 @@ pub enum Message {
     Elsewhere,
     Over,
     Pick(Tool),
-    Colour(Rgb),
-    Thick(Stroked),
+    Turn(Turn),
+    Erase,
     Paint,
-    Typed(String),
+    Typed(Written),
     Written,
     Undo,
     Redo,
@@ -88,7 +89,6 @@ pub struct Taker {
     over: Option<At>,
     frame: Option<Rect>,
     held: Option<Held>,
-    tool: Option<Tool>,
     drawing: Drawing,
     is_opening: bool,
     clicked: Option<Instant>,
@@ -119,8 +119,7 @@ impl Taker {
             over: None,
             frame: None,
             held: None,
-            tool: None,
-            drawing: Drawing::by(pictures),
+            drawing: Drawing::by(pictures, Tool::Select),
             is_opening: false,
             clicked: None,
         }
@@ -234,8 +233,13 @@ impl Taker {
     fn begin(&mut self, at: At) {
         let spot = self.spot(at);
 
-        self.held = match (spot, self.frame, self.tool) {
-            (Spot::Edge(sides), Some(was), _) => {
+        let is_in_the_drawing = spot != Spot::Outside && self.drawing.begin(at);
+        let draws = self.drawing.brush.tool != Tool::Select;
+
+        self.held = match (spot, self.frame) {
+            _ if is_in_the_drawing => Some(Held::Marks),
+
+            (Spot::Edge(sides), Some(was)) => {
                 self.drawing.settle();
                 Some(Held::Sizes {
                     sides,
@@ -244,15 +248,15 @@ impl Taker {
                 })
             }
 
-            (Spot::Inside, Some(_), Some(_)) => {
-                self.drawing.begin(at);
-                Some(Held::Marks)
+            (Spot::Inside, Some(was)) => Some(Held::Moves { from: at, was }),
+
+            (Spot::Outside, Some(_)) if draws || self.drawing.is_under_way() => {
+                self.drawing.settle();
+                self.drawing.choose_nothing();
+                None
             }
 
-            (Spot::Inside, Some(was), None) => Some(Held::Moves { from: at, was }),
-            (Spot::Outside, Some(_), Some(_)) => None,
-
-            (_, was, _) => {
+            (_, was) => {
                 self.tell_the_others(&Message::Elsewhere);
                 Some(Held::Draws { from: at, was })
             }
@@ -323,7 +327,7 @@ impl Taker {
                 }
             }
 
-            Some(Held::Marks) => self.drawing.settle_the_drag(),
+            Some(Held::Marks) => self.drawing.end(),
             Some(Held::Moves { .. } | Held::Sizes { .. }) | None => {}
         }
     }
@@ -332,8 +336,10 @@ impl Taker {
         if self.drawing.is_under_way() {
             self.drawing.cancel();
             self.held = None;
-        } else if self.tool.take().is_none() {
+        } else if self.drawing.brush.tool == Tool::Select {
             self.say(None, desk);
+        } else {
+            self.drawing.pick(Tool::Select);
         }
     }
 
@@ -344,7 +350,10 @@ impl Taker {
     }
 
     fn has_options(&self) -> bool {
-        self.tool.is_some_and(|tool| tool != Tool::Pixelate)
+        !matches!(
+            self.drawing.options_for(),
+            Tool::Select | Tool::Crop | Tool::Pixelate
+        )
     }
 
     fn toolbar(&self) -> Element<Message> {
@@ -358,7 +367,13 @@ impl Taker {
         let mut all: Vec<Element<Message>> = self
             .tools
             .iter()
-            .map(|tool| tools::button(*tool, self.tool == Some(*tool), Message::Pick(*tool)))
+            .map(|tool| {
+                tools::button(
+                    *tool,
+                    self.drawing.brush.tool == *tool,
+                    Message::Pick(*tool),
+                )
+            })
             .collect();
 
         if !all.is_empty() {
@@ -402,17 +417,11 @@ impl Taker {
             return bar;
         }
 
-        let mut options =
-            tools::colours_and_strokes(&self.drawing.brush, Message::Colour, Message::Thick)
-                .to_vec();
+        let brush = self.drawing.brush_for_options();
+        let mut options = tools::options(&brush, Message::Turn);
 
-        if let Some(writing) = &self.drawing.writing {
-            options.push(tools::text_field(
-                writing,
-                false,
-                Message::Typed,
-                Message::Written,
-            ));
+        if self.drawing.has_chosen() {
+            options.push(Element::icon(Icon::Trash, Some(Message::Erase)).told("Remove (Delete)"));
         }
 
         Element::column(vec![bar, Element::row(options)])
@@ -463,13 +472,8 @@ impl Taker {
             .as_ref()
             .map(|board| board.marked())
             .unwrap_or_default();
-        let caret = self.drawing.writing.as_ref().map(|writing| {
-            (
-                At::new(writing.at.x + writing.width, writing.at.y),
-                writing.height,
-                self.drawing.brush.colour,
-            )
-        });
+        let shown = self.drawing.shown();
+        let whole = self.whole();
 
         Element::Drawn(Drawn {
             wide: None,
@@ -489,18 +493,12 @@ impl Taker {
 
                 draw_what_is_left_out(screen, part, DIM, on);
 
-                if let Some((at, height, colour)) = caret {
-                    let by = screen.width / size.width.max(1) as f32;
-                    let tall = (height * by).round();
-                    let bar = widgets::Rect::new(
-                        (screen.x + at.x * by).round(),
-                        (screen.y + at.y * by - tall / 2.0).round(),
-                        on.of(2.0).max(1.0),
-                        tall,
-                    );
+                let scene = Scene {
+                    picture: whole,
+                    on_the_screen: screen,
+                };
 
-                    on.fill(bar, colour, 0.0);
-                }
+                outline::draw(&shown, scene, on);
 
                 if has_handles {
                     draw_the_handles(part, on);
@@ -541,9 +539,10 @@ impl App for Taker {
             (Some(_), _) | (None, None) => "crosshair",
 
             (None, Some(at)) => match self.spot(at) {
-                Spot::Edge(sides) => sides.shape(),
-                Spot::Inside if self.tool.is_none() => "grab",
-                Spot::Outside if self.tool.is_some() => "default",
+                Spot::Inside if let Some(shape) = self.drawing.pointer(at) => shape,
+                Spot::Edge(sides) => self.drawing.pointer(at).unwrap_or(sides.shape()),
+                Spot::Inside if self.drawing.brush.tool == Tool::Select => "grab",
+                Spot::Outside if self.drawing.brush.tool != Tool::Select => "default",
                 Spot::Inside | Spot::Outside => "crosshair",
             },
         }
@@ -554,7 +553,20 @@ impl App for Taker {
     }
 
     fn view(&self) -> Element<Message> {
-        self.drawn().under(self.afloat())
+        let whole = self.whole();
+        let scene = move |on_the_screen| Scene {
+            picture: whole,
+            on_the_screen,
+        };
+
+        outline::typed_on(
+            &self.drawing,
+            self.drawn(),
+            scene,
+            Message::Typed,
+            Message::Written,
+        )
+        .under(self.afloat())
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
@@ -589,29 +601,29 @@ impl App for Taker {
                 self.frame = None;
                 self.over = None;
                 self.held = None;
-                self.tool = None;
+                self.drawing.pick(Tool::Select);
             }
 
             Message::Over => desk.close(),
 
             Message::Pick(tool) => {
+                let tool = if self.drawing.brush.tool == tool {
+                    Tool::Select
+                } else {
+                    tool
+                };
+
                 self.drawing.pick(tool);
-                self.tool = (self.tool != Some(tool)).then_some(tool);
             }
 
-            Message::Colour(colour) => {
-                self.drawing.change_the_brush(|brush| brush.colour = colour);
-                tools::remember(self.drawing.brush);
-            }
-
-            Message::Thick(thickness) => {
-                self.drawing
-                    .change_the_brush(|brush| brush.thickness = thickness);
+            Message::Turn(turn) => {
+                self.drawing.change_the_brush(|brush| turn.make(brush));
                 tools::remember(self.drawing.brush);
             }
 
             Message::Paint => self.drawing.paint(),
-            Message::Typed(text) => self.drawing.write(text),
+            Message::Erase => self.drawing.erase(),
+            Message::Typed(Written { field, composing }) => self.drawing.write(field, composing),
             Message::Written => self.drawing.settle(),
             Message::Undo => self.drawing.undo(),
             Message::Redo => self.drawing.redo(),
@@ -681,6 +693,17 @@ impl App for Taker {
             new(Icon::Undo, "Undo", Message::Undo).on(control(Key::Letter('z'))),
             new(Icon::Redo, "Redo", Message::Redo).on(both(Key::Letter('z'))),
         ]);
+
+        if self.drawing.has_chosen() {
+            commands.extend([
+                new(Icon::Trash, "Remove what is chosen", Message::Erase).on(plain(Key::Delete)),
+                new(Icon::Trash, "Remove it", Message::Erase).on(plain(Key::Backspace)),
+            ]);
+        }
+
+        if self.drawing.writing.is_some() {
+            return commands;
+        }
 
         for (key, icon, way, (across, down)) in WAYS {
             commands.extend([
@@ -997,7 +1020,11 @@ mod tests {
 
         told(&mut taker, [Message::StepBack]);
 
-        assert_eq!(taker.tool, None);
+        assert!(said.try_recv().is_err());
+
+        told(&mut taker, [Message::StepBack]);
+
+        assert_eq!(taker.drawing.brush.tool, Tool::Select);
         assert!(said.try_recv().is_err());
 
         told(&mut taker, [Message::Take(How::Copy)]);

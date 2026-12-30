@@ -25,6 +25,7 @@ use crate::{
     element::{
         Button, Cell, Choice, Crumb, Drawn, Drops, Element, Head, Item, Line, Many, Menus,
         SecretTyping, Setting, Shuffle, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
+        Written,
     },
     face::Band,
     picking::Listed,
@@ -140,6 +141,11 @@ pub enum Deed<M> {
         field: Rect,
         typed: Typed<M>,
         entered: Option<M>,
+    },
+    Letters {
+        field: TextField,
+        written: Turned<M, Written>,
+        entered: M,
     },
     Stroke {
         area: Rect,
@@ -695,6 +701,20 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Editor(editor) => self.draw_editor(editor, rect),
+
+            Element::Lettered(lettered, inner) => {
+                self.target(
+                    named(("letters", &lettered.key)),
+                    (lettered.caret)(rect),
+                    Deed::Letters {
+                        field: lettered.field.clone(),
+                        written: lettered.written.clone(),
+                        entered: lettered.entered.clone(),
+                    },
+                    None,
+                );
+                self.draw(inner, rect, who);
+            }
 
             Element::Afloat(below, afloat) => {
                 self.draw(below, rect, who);
@@ -2134,6 +2154,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Takes(_, inner)
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
+        | Element::Lettered(_, inner)
         | Element::Shuffled(.., inner) => wide(inner, measure),
         Element::Setting { name, control, .. } if name.is_empty() => size_of(control, measure).0,
         Element::Setting { .. } => f32::MAX,
@@ -2244,6 +2265,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         | Element::Takes(_, inner)
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
+        | Element::Lettered(_, inner)
         | Element::Shuffled(.., inner) => tall(inner, width, measure),
         Element::Tile(tile) => measure.of(tile.side),
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),

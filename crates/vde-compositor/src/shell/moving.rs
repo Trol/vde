@@ -35,6 +35,7 @@ pub enum Kind {
     At(Edge),
     Ground,
     Lock,
+    Cover,
     Carried,
 }
 
@@ -435,7 +436,7 @@ impl Moving {
 
             (Kind::Ground, _) => (Some(Way::Fades), OF_THE_GROUND),
             (Kind::Lock, _) => (Some(Way::Fades), wished.windows_last),
-            (Kind::Carried, _) => (None, 0),
+            (Kind::Cover | Kind::Carried, _) => (None, 0),
         };
         let lasts = wished.lasts(lasts);
 

@@ -7,8 +7,8 @@ use std::{
 
 use vde_core::{Chord, Key, Modifiers, Rect, Rgb, Size};
 use vde_toolkit::{
-    App, Canvas, Command, Desk, Element, Frame, Pen, Stroke, Tone,
-    config::{Pictures, Settings, Stroked},
+    App, Canvas, Command, Desk, Element, Frame, Pen, Stroke, Tone, Written,
+    config::{Pictures, Settings},
     widgets::{Icon, Question},
 };
 use vde_work::{Asked, name_of};
@@ -20,18 +20,19 @@ use crate::{
     error::{Error, Result},
     kept,
     marks::{At, Tool},
-    tools,
+    outline::{self, Scene},
+    tools::{self, Turn},
 };
 
 #[derive(Clone)]
 pub enum Message {
     Opened(Arc<Result<Opened>>),
     Pick(Tool),
-    Colour(Rgb),
-    Thick(Stroked),
+    Turn(Turn),
+    Erase,
     Stroke(Stroke),
     Paint,
-    Typed(String),
+    Typed(Written),
     Written,
     Cancel,
     Undo,
@@ -60,6 +61,7 @@ pub struct Editor {
     path: PathBuf,
     drawing: Drawing,
     tools: Vec<Tool>,
+    over: Option<At>,
     failed: Option<String>,
     is_saving: bool,
     copies: u32,
@@ -72,11 +74,14 @@ impl Editor {
     pub fn of(path: PathBuf, pictures: &Pictures) -> Self {
         Self {
             path,
-            drawing: Drawing::by(pictures),
-            tools: [Tool::Crop]
-                .into_iter()
-                .chain(tools::all_of(pictures))
-                .collect(),
+            drawing: Drawing::by(pictures, Tool::Arrow),
+            tools: {
+                let mut tools = tools::all_of(pictures);
+
+                tools.insert(1, Tool::Crop);
+                tools
+            },
+            over: None,
             failed: None,
             is_saving: false,
             copies: 0,
@@ -104,11 +109,9 @@ impl Editor {
 
     fn stroke(&mut self, stroke: Stroke, desk: &mut Desk<Message>) {
         match stroke {
-            Stroke::Over { .. } => {}
+            Stroke::Over { across, down } => self.over = self.at(across, down),
 
             Stroke::Begins { across, down } => {
-                self.drawing.settle();
-
                 if let Some(at) = self.at(across, down) {
                     self.drawing.begin(at);
                 }
@@ -120,7 +123,7 @@ impl Editor {
                 }
             }
 
-            Stroke::Ends => self.drawing.settle_the_drag(),
+            Stroke::Ends => self.drawing.end(),
         }
     }
 
@@ -257,27 +260,18 @@ impl Editor {
     }
 
     fn footer(&self) -> Element<Message> {
-        let mut all =
-            tools::colours_and_strokes(&self.drawing.brush, Message::Colour, Message::Thick)
-                .to_vec();
+        let mut all = tools::options(&self.drawing.brush_for_options(), Message::Turn);
 
-        match &self.drawing.writing {
-            Some(writing) => all.push(tools::text_field(
-                writing,
-                true,
-                Message::Typed,
-                Message::Written,
-            )),
+        if self.drawing.has_chosen() {
+            all.push(Element::icon(Icon::Trash, Some(Message::Erase)).told("Remove (Delete)"));
+        }
 
-            None => {
-                all.push(Element::Spread);
+        all.push(Element::Spread);
 
-                if let Some(board) = &self.drawing.board {
-                    let Size { width, height } = board.crop().size;
+        if let Some(board) = &self.drawing.board {
+            let Size { width, height } = board.crop().size;
 
-                    all.push(Element::toned(format!("{width} × {height}"), Tone::Faint));
-                }
-            }
+            all.push(Element::toned(format!("{width} × {height}"), Tone::Faint));
         }
 
         Element::row(all)
@@ -288,13 +282,7 @@ impl Editor {
         let cut = (self.drawing.brush.tool == Tool::Crop)
             .then(|| self.drawing.cut_out())
             .flatten();
-        let caret = self.drawing.writing.as_ref().map(|writing| {
-            (
-                At::new(writing.at.x + writing.width, writing.at.y),
-                writing.height,
-                self.drawing.brush.colour,
-            )
-        });
+        let shown = self.drawing.shown();
 
         Some(Rc::new(move |picture, on| {
             let across = |x: f32| {
@@ -347,18 +335,28 @@ impl Editor {
                 on.border(part, accent, 0.0, width);
             }
 
-            if let Some((at, height, colour)) = caret {
-                let tall = height * picture.width / crop.size.width.max(1) as f32;
-                let rect = vde_toolkit::widgets::Rect::new(
-                    across(at.x).round(),
-                    (down(at.y) - tall / 2.0).round(),
-                    on.of(2.0).max(1.0),
-                    tall.round(),
-                );
+            let scene = Scene {
+                picture: crop,
+                on_the_screen: picture,
+            };
 
-                on.fill(rect, colour, 0.0);
-            }
+            outline::draw(&shown, scene, on);
         }))
+    }
+
+    fn typed_on(&self, canvas: Canvas<Message>, crop: Rect) -> Element<Message> {
+        let scene = move |on_the_screen| Scene {
+            picture: crop,
+            on_the_screen,
+        };
+
+        outline::typed_on(
+            &self.drawing,
+            Element::Canvas(canvas),
+            scene,
+            Message::Typed,
+            Message::Written,
+        )
     }
 
     fn body(&self) -> Element<Message> {
@@ -374,7 +372,7 @@ impl Editor {
                 stroked: Rc::new(Message::Stroke),
             };
 
-            return Element::around(AROUND, AROUND, Element::Canvas(canvas));
+            return Element::around(AROUND, AROUND, self.typed_on(canvas, board.crop()));
         }
 
         let told = match &self.failed {
@@ -401,6 +399,16 @@ impl App for Editor {
         } else {
             name
         }
+    }
+
+    fn pointer(&self) -> &'static str {
+        self.over.and_then(|at| self.drawing.pointer(at)).unwrap_or(
+            if self.drawing.brush.tool == Tool::Select {
+                "default"
+            } else {
+                "crosshair"
+            },
+        )
     }
 
     fn size(&self) -> Size {
@@ -439,20 +447,15 @@ impl App for Editor {
 
             Message::Pick(tool) => self.drawing.pick(tool),
 
-            Message::Colour(colour) => {
-                self.drawing.change_the_brush(|brush| brush.colour = colour);
+            Message::Turn(turn) => {
+                self.drawing.change_the_brush(|brush| turn.make(brush));
                 tools::remember(self.drawing.brush);
             }
 
-            Message::Thick(thickness) => {
-                self.drawing
-                    .change_the_brush(|brush| brush.thickness = thickness);
-                tools::remember(self.drawing.brush);
-            }
-
+            Message::Erase => self.drawing.erase(),
             Message::Stroke(stroke) => self.stroke(stroke, desk),
             Message::Paint => self.drawing.paint(),
-            Message::Typed(text) => self.drawing.write(text),
+            Message::Typed(Written { field, composing }) => self.drawing.write(field, composing),
             Message::Written => self.drawing.settle(),
             Message::Cancel => self.drawing.cancel(),
             Message::Undo => self.drawing.undo(),
@@ -545,7 +548,7 @@ impl App for Editor {
         let control = |key| Chord::new(Modifiers::CONTROL, key);
         let shifted = |key| Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, key);
 
-        vec![
+        let mut commands = vec![
             Command::new(Icon::Undo, "Undo", Message::Undo).on(control(Key::Letter('z'))),
             Command::new(Icon::Redo, "Redo", Message::Redo).on(shifted(Key::Letter('z'))),
             Command::new(Icon::Copy, "Copy the picture", Message::Copy)
@@ -554,7 +557,18 @@ impl App for Editor {
             Command::new(Icon::SaveAs, "Save as", Message::SaveAs).on(shifted(Key::Letter('s'))),
             Command::new(Icon::Close, "Stop what is being drawn", Message::Cancel)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
-        ]
+        ];
+
+        if self.drawing.has_chosen() {
+            for key in [Key::Delete, Key::Backspace] {
+                commands.push(
+                    Command::new(Icon::Trash, "Remove what is chosen", Message::Erase)
+                        .on(Chord::new(Modifiers::NONE, key)),
+                );
+            }
+        }
+
+        commands
     }
 }
 
@@ -576,7 +590,9 @@ mod tests {
 
     use parking_lot::Mutex;
     use vde_core::{Pixels, Rect, Size};
-    use vde_toolkit::{App, Desk, Stroke, config::Pictures, render::Fonts};
+    use vde_toolkit::{
+        App, Desk, Stroke, Written, config::Pictures, render::Fonts, widgets::TextField,
+    };
 
     use super::{Closing, Editor, Message, Opened};
     use crate::{
@@ -607,6 +623,13 @@ mod tests {
         for message in messages {
             editor.update(message, &mut desk);
         }
+    }
+
+    fn typed_in(text: &str) -> Message {
+        Message::Typed(Written {
+            field: TextField::with(text),
+            composing: String::new(),
+        })
     }
 
     fn dragged(editor: &mut Editor, from: (f32, f32), to: (f32, f32)) {
@@ -708,7 +731,7 @@ mod tests {
 
         told(&mut editor, [Message::Pick(Tool::Text)]);
         click(&mut editor);
-        told(&mut editor, [Message::Typed("Hi".to_owned())]);
+        told(&mut editor, [typed_in("Hi")]);
 
         let typed = shown(&editor);
 
@@ -721,10 +744,7 @@ mod tests {
         assert_eq!(editor.closing(), Closing::Now);
 
         click(&mut editor);
-        told(
-            &mut editor,
-            [Message::Typed("Hi".to_owned()), Message::Written],
-        );
+        told(&mut editor, [typed_in("Hi"), Message::Written]);
 
         assert_eq!(shown(&editor), typed);
         assert!(editor.drawing.writing.is_none());

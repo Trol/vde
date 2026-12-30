@@ -1168,7 +1168,7 @@ mod tests {
 
         face.fits(extent, None);
         press(&mut face, Key::Right, Modifiers::NONE);
-        face.compose("ni".to_owned());
+        face.compose("ni".to_owned(), Instant::now());
         face.settle(Instant::now());
 
         assert_eq!(written_on_screen(&face), ["a", "ni", "b"]);

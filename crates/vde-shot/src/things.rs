@@ -1,0 +1,221 @@
+use std::sync::Arc;
+
+use vde_core::Rect;
+use vde_toolkit::render::Fonts;
+
+use crate::{
+    frame::{Sides, sized_freely},
+    marks::{At, Brush, Mark, Tool},
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Area {
+    pub from: At,
+    pub to: At,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum What {
+    Along(Vec<At>),
+    Dot { at: At, number: usize },
+    Words { at: At, text: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grip {
+    End(usize),
+    Sides(Sides),
+}
+
+#[derive(Debug)]
+pub struct Thing {
+    pub brush: Brush,
+    pub what: What,
+    pub mark: Mark,
+    pub bounds: Rect,
+    pub area: Area,
+}
+
+impl Area {
+    pub fn around(rect: Rect) -> Self {
+        Self {
+            from: At::new(rect.origin.x as f32, rect.origin.y as f32),
+            to: At::new(rect.right() as f32, rect.bottom() as f32),
+        }
+    }
+
+    pub fn holds(&self, at: At, reach: f32) -> bool {
+        (self.from.x - reach..=self.to.x + reach).contains(&at.x)
+            && (self.from.y - reach..=self.to.y + reach).contains(&at.y)
+    }
+
+    #[must_use]
+    pub fn grown(self, by: f32) -> Self {
+        Self {
+            from: self.from.moved(-by, -by),
+            to: self.to.moved(by, by),
+        }
+    }
+}
+
+impl Thing {
+    pub fn of(brush: Brush, what: What, fonts: &mut Fonts) -> Option<Arc<Self>> {
+        let (mark, area) = match &what {
+            What::Along(points) => {
+                let mark = brush.along(points)?;
+                let area = Area::around(mark.bounds());
+
+                (mark, area)
+            }
+
+            What::Dot { at, number } => {
+                let mark = brush.numbered(fonts, *at, *number);
+                let area = Area::around(mark.bounds());
+
+                (mark, area)
+            }
+
+            What::Words { at, text } => {
+                let written = brush.written(fonts, *at, text);
+                let from = at.moved(0.0, -written.line / 2.0);
+
+                (
+                    written.mark,
+                    Area {
+                        from,
+                        to: from.moved(written.width, written.height),
+                    },
+                )
+            }
+        };
+
+        Some(Arc::new(Self {
+            brush,
+            what,
+            bounds: mark.bounds(),
+            mark,
+            area,
+        }))
+    }
+
+    pub fn moved(&self, (x, y): (f32, f32), fonts: &mut Fonts) -> Option<Arc<Self>> {
+        let what = match &self.what {
+            What::Along(points) => What::Along(points.iter().map(|at| at.moved(x, y)).collect()),
+            What::Dot { at, number } => What::Dot {
+                at: at.moved(x, y),
+                number: *number,
+            },
+            What::Words { at, text } => What::Words {
+                at: at.moved(x, y),
+                text: text.clone(),
+            },
+        };
+
+        Self::of(self.brush, what, fonts)
+    }
+
+    pub fn drawn_by(&self, brush: Brush, fonts: &mut Fonts) -> Option<Arc<Self>> {
+        let brush = Brush {
+            tool: self.brush.tool,
+            ..brush
+        };
+
+        Self::of(brush, self.what.clone(), fonts)
+    }
+
+    pub fn pulled(&self, grip: Grip, (x, y): (f32, f32), fonts: &mut Fonts) -> Option<Arc<Self>> {
+        let What::Along(points) = &self.what else {
+            return None;
+        };
+        let mut points = points.clone();
+
+        match grip {
+            Grip::End(end) => {
+                let at = points.get_mut(end)?;
+
+                *at = at.moved(x, y);
+            }
+
+            Grip::Sides(sides) => {
+                let (from, to) = self.corners()?;
+
+                points = sized_freely((from, to), sides, (x, y)).into();
+            }
+        }
+
+        Self::of(self.brush, What::Along(points), fonts)
+    }
+
+    fn corners(&self) -> Option<(At, At)> {
+        let What::Along(points) = &self.what else {
+            return None;
+        };
+        let (first, last) = (points.first()?, points.last()?);
+
+        Some((
+            At::new(first.x.min(last.x), first.y.min(last.y)),
+            At::new(first.x.max(last.x), first.y.max(last.y)),
+        ))
+    }
+
+    pub fn grips(&self) -> Vec<(Grip, At)> {
+        let What::Along(points) = &self.what else {
+            return Vec::new();
+        };
+
+        match self.brush.tool {
+            Tool::Line | Tool::Arrow => points
+                .iter()
+                .enumerate()
+                .map(|(end, at)| (Grip::End(end), *at))
+                .collect(),
+
+            Tool::Box | Tool::Ellipse | Tool::Pixelate => {
+                let Some((from, to)) = self.corners() else {
+                    return Vec::new();
+                };
+                let corner = |left: bool, top: bool| {
+                    let sides = Sides {
+                        left,
+                        top,
+                        right: !left,
+                        bottom: !top,
+                    };
+                    let x = if left { from.x } else { to.x };
+                    let y = if top { from.y } else { to.y };
+
+                    (Grip::Sides(sides), At::new(x, y))
+                };
+
+                vec![
+                    corner(true, true),
+                    corner(false, true),
+                    corner(true, false),
+                    corner(false, false),
+                ]
+            }
+
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn is_words(&self) -> bool {
+        matches!(self.what, What::Words { .. })
+    }
+
+    pub fn is_at(&self, at: At, reach: f32) -> bool {
+        match (&self.mark, &self.what) {
+            (Mark::Pixelated { area, .. }, _) => Area::around(*area).holds(at, 0.0),
+            (_, What::Words { .. }) => self.area.holds(at, reach),
+
+            (mark, _) => {
+                self.area.holds(at, reach)
+                    && mark
+                        .layers()
+                        .iter()
+                        .flat_map(|layer| &layer.shapes)
+                        .any(|shape| shape.distance(at) <= reach)
+            }
+        }
+    }
+}

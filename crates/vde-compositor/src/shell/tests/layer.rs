@@ -53,7 +53,7 @@ impl Program {
         Layered { surface, raw }
     }
 
-    fn show_layered(&mut self, desk: &mut Desk, layered: &Layered) {
+    pub fn show_layered(&mut self, desk: &mut Desk, layered: &Layered) {
         layered.surface.commit();
         desk.talk(self);
 

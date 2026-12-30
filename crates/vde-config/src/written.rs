@@ -469,6 +469,14 @@ impl Settings {
                 unless_usual(&self.pictures.stroke, &usual.pictures.stroke),
             ),
             (
+                ["pictures", "filling"],
+                unless_usual(&self.pictures.filling, &usual.pictures.filling),
+            ),
+            (
+                ["pictures", "rounded"],
+                unless_usual(&self.pictures.is_rounded, &usual.pictures.is_rounded),
+            ),
+            (
                 ["pictures", "folder"],
                 self.pictures
                     .folder
@@ -820,8 +828,8 @@ mod tests {
 
     use crate::{
         Afterwards, Arranged, AskedFor, Bindings, Buttons, Clicks, Clipboard, Comes, Corner,
-        Crosses, Day, Desks, Does, Editor, Error, Files, Fitting, Hours, Icons, Keyboard, Lid,
-        Marking, Motion, Notifications, Numbered, Offered, Opens, Pace, Painted, Panel, Part,
+        Crosses, Day, Desks, Does, Editor, Error, Files, Filling, Fitting, Hours, Icons, Keyboard,
+        Lid, Marking, Motion, Notifications, Numbered, Offered, Opens, Pace, Painted, Panel, Part,
         Pictures, Pointer, Rest, Screen, ScreenWallpaper, Settings, Sorted, Start, Stroked,
         SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, WhenEmpty,
         Windows,
@@ -1017,6 +1025,8 @@ mod tests {
                 tools: vec![Marking::Text, Marking::Pen],
                 colour: Rgb::new(1, 2, 3),
                 stroke: Stroked::Thick,
+                filling: Filling::Tinted,
+                is_rounded: false,
             },
             wallpaper: Wallpaper {
                 accent: Some(Rgb::new(1, 2, 3)),

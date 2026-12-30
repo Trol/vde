@@ -2,6 +2,9 @@ use std::time::Duration;
 
 use vde_config::Motion;
 use vde_core::Rect;
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::Anchor,
+};
 
 use super::{Desk, Guest, LEFT, Stale, locking::Locker, parts};
 use crate::shell::{Fill, Laid};
@@ -130,6 +133,22 @@ fn a_locked_screen_shows_nothing_that_was_still_leaving() {
     desk.at(HALF_WAY);
 
     assert_eq!(desk.pictures(), []);
+}
+
+#[test]
+fn what_covers_the_whole_screen_is_there_at_once() {
+    let mut desk = Desk::moving();
+    let mut program = desk.enter();
+
+    let cover = program.layered(Layer::Overlay);
+
+    cover.raw.set_anchor(Anchor::all());
+    cover.raw.set_exclusive_zone(-1);
+    program.show_layered(&mut desk, &cover);
+    desk.at(Duration::ZERO);
+
+    assert_eq!(desk.pictures(), [Rect::new(0, 0, 1000, 800)]);
+    assert_eq!(desk.opacities(), [1.0]);
 }
 
 #[test]

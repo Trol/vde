@@ -849,6 +849,18 @@ impl<A: App> Face<A> {
             there.push(who);
         });
 
+        view.each_part(&mut |part| {
+            if let Element::Lettered(lettered, _) = part {
+                let who = vde_widgets::named(("letters", &lettered.key));
+
+                if !self.was_there.contains(&who) {
+                    taking = Some(who);
+                }
+
+                there.push(who);
+            }
+        });
+
         self.focused = taking.or(self.focused);
 
         let is_lost = self.focused.is_none_or(|who| !there.contains(&who));

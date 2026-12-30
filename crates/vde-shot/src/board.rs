@@ -8,8 +8,9 @@ use vde_core::{Picture, Pixels, Rect, Size};
 use vde_toolkit::Piece;
 
 use crate::{
-    marks::{Mark, Shape, blend},
+    marks::{At, Mark, Shape, blend},
     part::cut,
+    things::{Thing, What},
 };
 
 const TILE: i32 = 256;
@@ -38,33 +39,38 @@ struct Wet {
 
 #[derive(Debug)]
 struct Draft {
-    mark: Mark,
+    thing: Arc<Thing>,
     wet: BTreeMap<usize, Wet>,
     cells: Cells,
 }
 
 #[derive(Debug)]
-enum Change {
-    Painted {
-        tiles: Vec<(usize, Arc<Pixels>)>,
-        is_numbered: bool,
-    },
-    Cropped(Rect),
+struct Lifted {
+    place: usize,
+    thing: Arc<Thing>,
+}
+
+#[derive(Clone, Debug)]
+struct State {
+    things: Vec<Arc<Thing>>,
+    crop: Rect,
 }
 
 #[derive(Debug)]
 struct Step {
     number: u64,
-    change: Change,
+    other: State,
 }
 
 #[derive(Debug)]
 pub struct Board {
     grid: Grid,
-    crop: Rect,
+    state: State,
+    bare: Vec<Arc<Pixels>>,
     kept: Vec<Arc<Pixels>>,
     shown: Vec<Halvings>,
     draft: Option<Draft>,
+    lifted: Option<Lifted>,
     done: Vec<Step>,
     undone: Vec<Step>,
     stepped: u64,
@@ -127,13 +133,18 @@ impl Board {
 
         Self {
             grid,
-            crop: grid.whole(),
+            state: State {
+                things: Vec::new(),
+                crop: grid.whole(),
+            },
             shown: tiles
                 .iter()
                 .map(|tile| halvings(Pixels::clone(tile)))
                 .collect(),
+            bare: tiles.clone(),
             kept: tiles,
             draft: None,
+            lifted: None,
             done: Vec::new(),
             undone: Vec::new(),
             stepped: 0,
@@ -142,7 +153,31 @@ impl Board {
     }
 
     pub const fn crop(&self) -> Rect {
-        self.crop
+        self.state.crop
+    }
+
+    pub fn thing(&self, place: usize) -> Option<&Arc<Thing>> {
+        self.state.things.get(place)
+    }
+
+    pub fn thing_at(&self, at: At, reach: f32) -> Option<usize> {
+        self.state
+            .things
+            .iter()
+            .rposition(|thing| thing.is_at(at, reach))
+    }
+
+    pub fn topmost_like(&self, thing: Option<&Arc<Thing>>) -> Option<usize> {
+        let thing = thing?;
+
+        self.state
+            .things
+            .iter()
+            .rposition(|known| Arc::ptr_eq(known, thing))
+    }
+
+    pub fn topmost(&self) -> Option<usize> {
+        self.state.things.len().checked_sub(1)
     }
 
     pub fn can_undo(&self) -> bool {
@@ -166,30 +201,29 @@ impl Board {
     }
 
     pub fn next_number(&self) -> usize {
-        let numbered = self.done.iter().filter(|step| {
-            matches!(
-                step.change,
-                Change::Painted {
-                    is_numbered: true,
-                    ..
-                }
-            )
-        });
-
-        numbered.count() + 1
+        self.state
+            .things
+            .iter()
+            .filter_map(|thing| match thing.what {
+                What::Dot { number, .. } => Some(number),
+                _ => None,
+            })
+            .max()
+            .unwrap_or_default()
+            + 1
     }
 
     pub fn pieces(&self) -> Vec<Piece> {
         self.grid
-            .meeting(self.crop)
+            .meeting(self.state.crop)
             .map(|tile| {
                 let area = self.grid.area(tile);
 
                 Piece {
                     at: Rect {
                         origin: vde_core::Point {
-                            x: area.origin.x - self.crop.origin.x,
-                            y: area.origin.y - self.crop.origin.y,
+                            x: area.origin.x - self.state.crop.origin.x,
+                            y: area.origin.y - self.state.crop.origin.y,
                         },
                         ..area
                     },
@@ -200,16 +234,26 @@ impl Board {
     }
 
     pub fn look_at(&mut self, area: Rect) {
-        self.crop = area.shared_with(&self.grid.whole()).unwrap_or_default();
+        let area = area.shared_with(&self.grid.whole()).unwrap_or_default();
+
+        self.state.crop = area;
+
+        for step in self.done.iter_mut().chain(&mut self.undone) {
+            step.other.crop = area;
+        }
     }
 
     pub fn marked(&self) -> Vec<(Rect, Picture)> {
-        let painted = self.done.iter().flat_map(|step| match &step.change {
-            Change::Painted { tiles, .. } => tiles.as_slice(),
-            Change::Cropped(_) => &[],
-        });
-        let wet = self.draft.iter().flat_map(|draft| draft.wet.keys());
-        let tiles: BTreeSet<usize> = painted.map(|(tile, _)| tile).chain(wet).copied().collect();
+        let painted = self
+            .state
+            .things
+            .iter()
+            .flat_map(|thing| self.grid.meeting(thing.bounds));
+        let wet = self
+            .draft
+            .iter()
+            .flat_map(|draft| draft.wet.keys().copied());
+        let tiles: BTreeSet<usize> = painted.chain(wet).collect();
 
         tiles
             .into_iter()
@@ -226,29 +270,29 @@ impl Board {
 
         Flat {
             grid: self.grid,
-            crop: self.crop,
+            crop: self.state.crop,
             tiles,
         }
     }
 
-    pub fn draw(&mut self, mark: Mark) {
+    pub fn draw(&mut self, thing: Arc<Thing>) {
         if self
             .draft
             .as_ref()
-            .is_some_and(|draft| !draft.mark.looks_like(&mark))
+            .is_some_and(|draft| !draft.thing.mark.looks_like(&thing.mark))
         {
-            self.drop_the_draft();
+            self.dry();
         }
 
         let mut draft = self.draft.take().unwrap_or_else(|| Draft {
-            mark: mark.clone(),
+            thing: Arc::clone(&thing),
             wet: BTreeMap::new(),
             cells: Cells::new(),
         });
 
-        draft.mark = mark;
+        draft.thing = thing;
 
-        match &draft.mark {
+        match &draft.thing.mark {
             Mark::Pixelated { area, cell } => {
                 let (area, cell) = (*area, *cell);
 
@@ -261,39 +305,72 @@ impl Board {
         self.draft = Some(draft);
     }
 
-    pub fn commit(&mut self) {
+    pub fn commit(&mut self) -> bool {
         let Some(draft) = self.draft.take().filter(|draft| !draft.wet.is_empty()) else {
-            return;
-        };
-        let change = Change::Painted {
-            tiles: draft
-                .wet
-                .into_iter()
-                .map(|(tile, wet)| (tile, mem::replace(&mut self.kept[tile], wet.made)))
-                .collect(),
-            is_numbered: matches!(draft.mark, Mark::Numbered(_)),
+            self.put_down();
+            return false;
         };
 
-        self.step(change);
+        for (tile, wet) in draft.wet {
+            self.kept[tile] = wet.made;
+        }
+
+        let mut before = self.state.clone();
+
+        if let Some(Lifted { place, thing }) = self.lifted.take() {
+            before.things.insert(place.min(before.things.len()), thing);
+        }
+
+        self.state.things.push(draft.thing);
+        self.step(before);
+        true
     }
 
     pub fn drop_the_draft(&mut self) {
-        for (tile, wet) in self.draft.take().into_iter().flat_map(|draft| draft.wet) {
-            self.shown[tile] = wet.before;
+        self.dry();
+        self.put_down();
+    }
+
+    pub fn lift(&mut self, place: usize) -> Option<Arc<Thing>> {
+        self.drop_the_draft();
+
+        if place >= self.state.things.len() {
+            return None;
+        }
+
+        let thing = self.state.things.remove(place);
+
+        self.paint_anew(self.grid.meeting(thing.bounds).collect());
+        self.lifted = Some(Lifted {
+            place,
+            thing: Arc::clone(&thing),
+        });
+        Some(thing)
+    }
+
+    pub fn erase(&mut self, place: usize) {
+        if self.lift(place).is_some()
+            && let Some(Lifted { place, thing }) = self.lifted.take()
+        {
+            let mut before = self.state.clone();
+
+            before.things.insert(place, thing);
+            self.step(before);
         }
     }
 
     pub fn crop_to(&mut self, area: Rect) {
         self.drop_the_draft();
 
-        let Some(area) = area.shared_with(&self.crop) else {
+        let Some(area) = area.shared_with(&self.state.crop) else {
             return;
         };
 
-        if area != self.crop {
-            let before = mem::replace(&mut self.crop, area);
+        if area != self.state.crop {
+            let before = self.state.clone();
 
-            self.step(Change::Cropped(before));
+            self.state.crop = area;
+            self.step(before);
         }
     }
 
@@ -301,7 +378,7 @@ impl Board {
         self.drop_the_draft();
 
         if let Some(mut step) = self.done.pop() {
-            self.turn(&mut step.change);
+            self.turn(&mut step.other);
             self.undone.push(step);
         }
     }
@@ -310,35 +387,99 @@ impl Board {
         self.drop_the_draft();
 
         if let Some(mut step) = self.undone.pop() {
-            self.turn(&mut step.change);
+            self.turn(&mut step.other);
             self.done.push(step);
         }
     }
 
-    fn step(&mut self, change: Change) {
+    fn dry(&mut self) {
+        for (tile, wet) in self.draft.take().into_iter().flat_map(|draft| draft.wet) {
+            self.shown[tile] = wet.before;
+        }
+    }
+
+    fn put_down(&mut self) {
+        if let Some(Lifted { place, thing }) = self.lifted.take() {
+            let tiles = self.grid.meeting(thing.bounds).collect();
+
+            self.state.things.insert(place, thing);
+            self.paint_anew(tiles);
+        }
+    }
+
+    fn step(&mut self, before: State) {
         self.stepped += 1;
         self.undone.clear();
         self.done.push(Step {
             number: self.stepped,
-            change,
+            other: before,
         });
     }
 
-    fn turn(&mut self, change: &mut Change) {
-        match change {
-            Change::Painted { tiles, .. } => {
-                for (tile, other) in tiles {
-                    mem::swap(&mut self.kept[*tile], other);
-                    self.shown[*tile] = halvings(Pixels::clone(&self.kept[*tile]));
+    fn turn(&mut self, other: &mut State) {
+        mem::swap(&mut self.state, other);
+
+        let is_in = |things: &[Arc<Thing>], thing: &Arc<Thing>| {
+            things.iter().any(|known| Arc::ptr_eq(known, thing))
+        };
+        let (ours, theirs) = (&self.state.things, &other.things);
+        let changed = ours
+            .iter()
+            .filter(|thing| !is_in(theirs, thing))
+            .chain(theirs.iter().filter(|thing| !is_in(ours, thing)));
+        let tiles = changed
+            .flat_map(|thing| self.grid.meeting(thing.bounds))
+            .collect();
+
+        self.paint_anew(tiles);
+    }
+
+    fn paint_anew(&mut self, tiles: BTreeSet<usize>) {
+        for tile in tiles {
+            let area = self.grid.area(tile);
+            let mut pixels = None;
+
+            for thing in &self.state.things {
+                if thing.bounds.shared_with(&area).is_some() {
+                    let pixels = pixels.get_or_insert_with(|| Pixels::clone(&self.bare[tile]));
+
+                    self.put_on(pixels, area, &thing.mark);
                 }
             }
 
-            Change::Cropped(other) => mem::swap(&mut self.crop, other),
+            self.kept[tile] = pixels.map_or_else(|| Arc::clone(&self.bare[tile]), Arc::new);
+            self.shown[tile] = halvings(Pixels::clone(&self.kept[tile]));
+        }
+    }
+
+    fn put_on(&self, pixels: &mut Pixels, within: Rect, mark: &Mark) {
+        if let Mark::Pixelated { area, cell } = mark {
+            if let Some(covered) = within.shared_with(area) {
+                for place in cells_of(covered, *cell, self.grid.size) {
+                    let whole = cell_area(place, *cell, self.grid.size);
+
+                    if let Some(part) = whole.shared_with(&covered) {
+                        fill(pixels, within, part, self.average(whole));
+                    }
+                }
+            }
+
+            return;
+        }
+
+        for layer in mark.layers() {
+            let mut mask = vec![0; (within.size.width * within.size.height) as usize];
+
+            for shape in &layer.shapes {
+                shape.cover(within, &mut mask);
+            }
+
+            blend(pixels, &mask, layer.colour, layer.opacity);
         }
     }
 
     fn paint(&mut self, draft: &mut Draft) {
-        let layers = draft.mark.layers();
+        let layers = draft.thing.mark.layers();
         let mut wanted: BTreeMap<usize, Vec<Vec<Shape>>> = BTreeMap::new();
 
         for (place, layer) in layers.iter().enumerate() {
@@ -486,7 +627,7 @@ impl Board {
             let Some(part) = within.shared_with(&area) else {
                 continue;
             };
-            let below = &self.kept[tile];
+            let below = &self.bare[tile];
 
             for y in part.origin.y..part.bottom() {
                 for pixel in &below.bytes.as_chunks::<4>().0[row_of(within, part, y)] {
@@ -615,11 +756,19 @@ fn halved(pixels: &Pixels) -> Pixels {
 
 #[cfg(test)]
 pub mod tests {
+    use std::sync::Arc;
+
     use vde_core::{Pixels, Rect, Rgb, Size};
-    use vde_toolkit::config::Stroked;
+    use vde_toolkit::{
+        config::{Filling, Stroked},
+        render::Fonts,
+    };
 
     use super::{Board, tiled};
-    use crate::marks::{At, Brush, Mark, Tool};
+    use crate::{
+        marks::{At, Brush, Tool},
+        things::{Thing, What},
+    };
 
     const SIZE: Size = Size {
         width: 600,
@@ -649,14 +798,16 @@ pub mod tests {
             tool,
             colour: Rgb::new(255, 0, 0),
             thickness: Stroked::Medium,
+            filling: Filling::Outline,
+            is_rounded: false,
             unit: 1.0,
         }
     }
 
-    fn mark(tool: Tool, points: &[(f32, f32)]) -> Mark {
+    fn mark(tool: Tool, points: &[(f32, f32)]) -> Arc<Thing> {
         let points: Vec<At> = points.iter().map(|&(x, y)| At::new(x, y)).collect();
 
-        brush(tool).along(&points).unwrap()
+        Thing::of(brush(tool), What::Along(points), &mut Fonts::default()).unwrap()
     }
 
     fn at(pixels: &Pixels, x: i32, y: i32) -> [u8; 4] {
@@ -786,6 +937,59 @@ pub mod tests {
     }
 
     #[test]
+    fn what_was_drawn_is_lifted_moved_and_erased_and_what_lay_below_is_as_it_was() {
+        let mut board = board();
+        let line = mark(Tool::Line, &[(10.0, 10.0), (300.0, 10.0)]);
+        let boxed = mark(Tool::Box, &[(50.0, 2.0), (200.0, 100.0)]);
+
+        board.draw(boxed);
+        board.commit();
+
+        let only_the_box = board.flat().pixels();
+
+        board.draw(line);
+        board.commit();
+
+        let both = board.flat().pixels();
+
+        assert_eq!(board.thing_at(At::new(250.0, 12.0), 4.0), Some(1));
+        assert_eq!(board.thing_at(At::new(125.0, 50.0), 4.0), None);
+
+        let lifted = board.lift(1).unwrap();
+
+        assert_eq!(board.flat().pixels(), only_the_box);
+
+        board.draw(Arc::clone(&lifted));
+
+        assert_eq!(board.flat().pixels(), both);
+
+        let moved = lifted.moved((0.0, 200.0), &mut Fonts::default()).unwrap();
+
+        board.draw(moved);
+        board.commit();
+
+        assert_eq!(board.thing_at(At::new(250.0, 212.0), 4.0), Some(1));
+        assert_eq!(board.thing_at(At::new(250.0, 12.0), 4.0), None);
+
+        board.undo();
+
+        assert_eq!(board.flat().pixels(), both);
+
+        board.lift(0);
+        board.drop_the_draft();
+
+        assert_eq!(board.flat().pixels(), both);
+
+        board.erase(1);
+
+        assert_eq!(board.flat().pixels(), only_the_box);
+
+        board.undo();
+
+        assert_eq!(board.flat().pixels(), both);
+    }
+
+    #[test]
     fn what_a_step_keeps_is_never_a_picture_that_is_shown() {
         let mut board = board();
 
@@ -905,13 +1109,16 @@ pub mod tests {
     #[test]
     fn every_dot_has_the_next_number_and_an_undone_one_gives_it_back() {
         let mut board = board();
-        let mut fonts = vde_toolkit::render::Fonts::default();
+        let mut fonts = Fonts::default();
 
         for _ in 0..2 {
             let number = board.next_number();
-            let dot = brush(Tool::Number).numbered(&mut fonts, At::new(50.0, 50.0), number);
+            let what = What::Dot {
+                at: At::new(50.0, 50.0),
+                number,
+            };
 
-            board.draw(dot);
+            board.draw(Thing::of(brush(Tool::Number), what, &mut fonts).unwrap());
             board.commit();
         }
 

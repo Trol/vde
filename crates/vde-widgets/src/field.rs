@@ -37,6 +37,12 @@ impl TextField {
         self.cursor
     }
 
+    pub fn break_the_line(&mut self) {
+        self.delete_selected();
+        self.text.insert(self.cursor, '\n');
+        self.cursor += 1;
+    }
+
     pub fn before_the_cursor(&self) -> &str {
         &self.text[..self.cursor]
     }

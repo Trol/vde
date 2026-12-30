@@ -100,6 +100,11 @@ on the same `Board`. The whole picture is drawn as it came and only the tiles th
 has to be prepared before the first frame. One screen at a time has the frame, and the others are told so. What Enter does, where the
 file goes and what it is called, which tools are offered and whether any of this is wanted stands under `[pictures]`.
 
+**What is marked stays a thing and never becomes paint.** The board holds the bare picture and a list of `Thing`s over it, each with
+the brush and the points it was made of, so it can be picked up, moved, pulled by its ends, given another colour or taken away. A step
+back is the list as it was. What is in the hand is taken out of the list and drawn on top, and only the tiles it touches are made anew.
+Text is typed on the picture itself: `Element::Lettered` gives the keys and the input method to a field that the application draws.
+
 **A picture is marked at its own size, and what is seen is what is saved.** The editor (`vde-shot edit`) holds the picture
 in tiles and draws the marks into them itself, so that the window only shows those very pixels and saving puts them side by
 side. A stroke redraws the tiles it changes and no others. A step keeps what those tiles held before, never as a picture
