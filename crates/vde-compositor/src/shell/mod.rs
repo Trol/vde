@@ -1,5 +1,6 @@
 mod clipboard;
 mod compositor;
+mod popup;
 mod screens;
 mod seat;
 mod shm;
@@ -12,8 +13,10 @@ use std::{collections::HashMap, io, mem, time::Duration};
 
 use vde_core::{Point, Rect, Size};
 use vde_input::Keys;
-use vde_wm::{Desktop, WindowId};
-use wayland_protocols::xdg::shell::server::xdg_wm_base::XdgWmBase;
+use vde_wm::{Desktop, Rules, WindowId};
+use wayland_protocols::xdg::shell::server::{
+    xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase,
+};
 use wayland_server::{
     DisplayHandle,
     protocol::{
@@ -25,6 +28,7 @@ use wayland_server::{
 
 use self::{
     clipboard::Clipboard,
+    popup::Popup,
     screens::Screen,
     seat::Seat,
     surface::{Change, Part, Region, Role, Surface},
@@ -48,6 +52,8 @@ pub struct Shell {
     surfaces: HashMap<SurfaceId, Surface>,
     regions: HashMap<WlRegion, Region>,
     toplevels: HashMap<WindowId, Toplevel>,
+    positions: HashMap<XdgPositioner, Rules>,
+    popups: Vec<Popup>,
     seat: Seat,
     clipboard: Clipboard,
     desktop: Desktop,
@@ -79,6 +85,8 @@ impl Shell {
             surfaces: HashMap::new(),
             regions: HashMap::new(),
             toplevels: HashMap::new(),
+            positions: HashMap::new(),
+            popups: Vec::new(),
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),
             desktop: Desktop::default(),
@@ -125,18 +133,20 @@ impl Shell {
                 continue;
             };
             let at = window.area(home, home).origin;
-            let inset = toplevel
-                .geometry
-                .map_or_else(Point::default, |geometry| geometry.origin);
 
             self.place(
                 toplevel.surface,
-                Point {
-                    x: at.x.saturating_sub(inset.x),
-                    y: at.y.saturating_sub(inset.y),
-                },
+                shifted(at, toplevel.geometry),
                 &mut placed,
             );
+
+            for popup in self.popups.iter().filter(|popup| popup.is_shown) {
+                if self.window_of(popup.surface) == Some(window.id)
+                    && let Some(at) = self.origin_of(popup.surface)
+                {
+                    self.place(popup.surface, shifted(at, popup.geometry), &mut placed);
+                }
+            }
         }
 
         placed
@@ -234,12 +244,22 @@ impl Shell {
             }
         }
 
-        if let Some(Role::Toplevel { window }) = role {
-            if let Some(toplevel) = self.toplevels.get_mut(&window) {
-                toplevel.geometry = geometry.or(toplevel.geometry);
+        match role {
+            Some(Role::Toplevel { window }) => {
+                if let Some(toplevel) = self.toplevels.get_mut(&window) {
+                    toplevel.geometry = geometry.or(toplevel.geometry);
+                }
+
+                self.settle(window);
+                self.adjust_popups();
             }
 
-            self.settle(window);
+            Some(Role::Popup) => {
+                self.settle_popup(id, geometry);
+                self.adjust_popups();
+            }
+
+            _ => {}
         }
 
         self.is_stale = true;
@@ -298,10 +318,12 @@ impl Shell {
 
     fn forget(&mut self, id: SurfaceId) {
         self.take_out(id);
-
         let Some(surface) = self.surfaces.remove(&id) else {
             return;
         };
+
+        self.close_popup(id);
+        self.dismiss_those_of(id);
 
         if let Some(Role::Toplevel { window }) = surface.role
             && self.desktop.close(window).is_some()
@@ -322,6 +344,15 @@ impl Shell {
         self.is_without(id);
         self.forgotten.push(id);
         self.is_stale = true;
+    }
+}
+
+fn shifted(at: Point, geometry: Option<Rect>) -> Point {
+    let inset = geometry.unwrap_or_default().origin;
+
+    Point {
+        x: at.x.saturating_sub(inset.x),
+        y: at.y.saturating_sub(inset.y),
     }
 }
 

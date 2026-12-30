@@ -4,8 +4,8 @@ A desktop environment for Linux: its own Wayland compositor, display manager, se
 and applications, drawn with Vulkan and written in Rust.
 
 > **VDE is a skeleton.** The crates, what may reach what, and the logic that needs no screen are here.
-> The compositor shows the windows of programs that draw in shared memory, with mouse, keyboard and
-> clipboard, but not their menus. Nobody can log in.
+> The compositor shows the windows of programs that draw in shared memory, with their menus, and
+> has mouse, keyboard and clipboard. Nobody can log in.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
 - **One crash is one crash.** Every part of the shell is a process of its own under a small supervisor.

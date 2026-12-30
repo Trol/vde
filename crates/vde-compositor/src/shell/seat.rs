@@ -226,12 +226,15 @@ impl Shell {
     }
 
     pub(super) fn focus(&mut self) {
-        let wanted = self
+        self.dismiss_strays();
+
+        let window = self
             .desktop
             .focused()
             .filter(|_| !self.seat.is_asleep)
             .and_then(|window| self.toplevels.get(&window.id))
             .map(|toplevel| toplevel.surface);
+        let wanted = self.menu().map(|menu| menu.surface).or(window);
 
         if wanted == self.seat.typed_into {
             return;
@@ -260,6 +263,10 @@ impl Shell {
         }
     }
 
+    pub(super) const fn is_asleep(&self) -> bool {
+        self.seat.is_asleep
+    }
+
     pub(super) fn is_without(&mut self, surface: SurfaceId) {
         if self.seat.typed_into == Some(surface) {
             self.seat.typed_into = None;
@@ -282,7 +289,8 @@ impl Shell {
             .place
             .filter(|_| !self.seat.is_asleep && self.seat.grab.is_none())
             .and_then(|place| self.below(place))
-            .map(|placed| placed.surface);
+            .map(|placed| placed.surface)
+            .filter(|below| !self.is_kept_out_by_a_menu(*below));
 
         if below == self.seat.pointed_at {
             return;
@@ -383,6 +391,8 @@ impl Shell {
             toplevel.is_resized = false;
             self.tell_windows();
         }
+
+        self.adjust_popups();
     }
 
     fn type_(&mut self, changes: Vec<Change>, time: u32) {
@@ -442,6 +452,18 @@ impl Shell {
 
     fn click(&mut self, code: u16, is_pressed: bool, time: u32) {
         if is_pressed {
+            let is_outside = self.seat.buttons.is_empty()
+                && self
+                    .seat
+                    .place
+                    .and_then(|place| self.below(place))
+                    .is_none_or(|placed| self.is_kept_out_by_a_menu(placed.surface));
+
+            if is_outside {
+                self.dismiss_menus();
+                self.focus();
+            }
+
             self.look_below_the_pointer(time);
 
             if let Some(window) = self.seat.pointed_at.and_then(|id| self.window_of(id))
@@ -618,8 +640,8 @@ impl Shell {
 
         self.placed().into_iter().rev().find(|placed| {
             let within = Point {
-                x: point.x - placed.area.origin.x,
-                y: point.y - placed.area.origin.y,
+                x: point.x.saturating_sub(placed.area.origin.x),
+                y: point.y.saturating_sub(placed.area.origin.y),
             };
 
             placed.area.holds(point)
@@ -641,13 +663,11 @@ impl Shell {
         (x - f64::from(origin.x), y - f64::from(origin.y))
     }
 
-    fn window_of(&self, surface: SurfaceId) -> Option<WindowId> {
-        let root = self.above(surface).last().copied().unwrap_or(surface);
-
-        match self.surfaces.get(&root)?.role {
-            Some(Role::Toplevel { window }) => Some(window),
-            _ => None,
-        }
+    fn is_kept_out_by_a_menu(&self, id: SurfaceId) -> bool {
+        self.menu()
+            .and_then(|menu| self.surfaces.get(&menu.surface))
+            .zip(self.surfaces.get(&id))
+            .is_some_and(|(menu, other)| !menu.raw.id().same_client_as(&other.raw.id()))
     }
 
     fn keyboards_of<'a>(&'a self, of: &'a impl Resource) -> impl Iterator<Item = &'a WlKeyboard> {

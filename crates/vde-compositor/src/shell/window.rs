@@ -1,8 +1,6 @@
 use vde_core::{Rect, Size};
 use vde_wm::{Placement, Window, WindowId};
 use wayland_protocols::xdg::shell::server::{
-    xdg_popup::{self, XdgPopup},
-    xdg_positioner::{self, XdgPositioner},
     xdg_surface::{self, XdgSurface},
     xdg_toplevel::{self, State, WmCapabilities, XdgToplevel},
     xdg_wm_base::{self, XdgWmBase},
@@ -14,7 +12,7 @@ use wayland_server::{
 use super::{
     Shell,
     seat::Edges,
-    surface::{Role, Surface, SurfaceId},
+    surface::{Role, SurfaceId},
 };
 
 const BOUNDS_SINCE: u32 = 4;
@@ -135,6 +133,7 @@ impl Shell {
             return;
         };
 
+        let surface = toplevel.surface;
         let size = toplevel.geometry.map_or(whole, |geometry| geometry.size);
         let placement = toplevel.wanted;
         let held = toplevel.held;
@@ -166,7 +165,7 @@ impl Shell {
             floating: self.desktop.place_for(size, self.home()),
             placement,
         });
-        self.enter_screens(window);
+        self.enter_screens(surface);
         self.tell_windows();
     }
 
@@ -309,7 +308,7 @@ impl Dispatch<XdgWmBase, ()> for Shell {
     ) {
         match request {
             xdg_wm_base::Request::CreatePositioner { id } => {
-                data.init(id, ());
+                data.init(id, raw.clone());
             }
 
             xdg_wm_base::Request::GetXdgSurface { id, surface } => {
@@ -338,19 +337,6 @@ impl Dispatch<XdgWmBase, ()> for Shell {
 
             _ => {}
         }
-    }
-}
-
-impl Dispatch<XdgPositioner, ()> for Shell {
-    fn request(
-        _: &mut Self,
-        _: &Client,
-        _: &XdgPositioner,
-        _: xdg_positioner::Request,
-        (): &(),
-        _: &DisplayHandle,
-        _: &mut DataInit<'_, Self>,
-    ) {
     }
 }
 
@@ -393,10 +379,14 @@ impl Dispatch<XdgSurface, SurfaceId> for Shell {
                     .insert(window, Toplevel::new(*id, made, raw.clone()));
             }
 
-            xdg_surface::Request::GetPopup { id: new, .. } => {
-                let popup = data.init(new, ());
+            xdg_surface::Request::GetPopup {
+                id: new,
+                parent,
+                positioner,
+            } => {
+                let popup = data.init(new, *id);
 
-                if !matches!(role, None | Some(Role::Popup)) {
+                if !matches!(role, None | Some(Role::Popup)) || shell.popup_mut(*id).is_some() {
                     raw.post_error(
                         xdg_surface::Error::AlreadyConstructed,
                         "the surface is something already",
@@ -408,7 +398,7 @@ impl Dispatch<XdgSurface, SurfaceId> for Shell {
                     surface.role = Some(Role::Popup);
                 }
 
-                popup.popup_done();
+                shell.open_popup(*id, popup, raw.clone(), parent.as_ref(), &positioner);
             }
 
             xdg_surface::Request::SetWindowGeometry {
@@ -428,13 +418,16 @@ impl Dispatch<XdgSurface, SurfaceId> for Shell {
             }
 
             xdg_surface::Request::AckConfigure { serial } => {
-                let Some(Role::Toplevel { window }) = role else {
-                    return;
+                let was_told = match role {
+                    Some(Role::Toplevel { window }) => shell
+                        .toplevels
+                        .get_mut(&window)
+                        .is_none_or(|toplevel| toplevel.accept(serial)),
+                    Some(Role::Popup) => shell
+                        .popup_mut(*id)
+                        .is_none_or(|popup| popup.accept(serial)),
+                    _ => return,
                 };
-                let was_told = shell
-                    .toplevels
-                    .get_mut(&window)
-                    .is_none_or(|toplevel| toplevel.accept(serial));
 
                 if !was_told {
                     raw.post_error(
@@ -445,13 +438,14 @@ impl Dispatch<XdgSurface, SurfaceId> for Shell {
             }
 
             xdg_surface::Request::Destroy => {
-                let is_used = matches!(role, Some(Role::Toplevel { window })
-                    if shell.toplevels.contains_key(&window));
+                let is_used = shell.popup_mut(*id).is_some()
+                    || matches!(role, Some(Role::Toplevel { window })
+                        if shell.toplevels.contains_key(&window));
 
                 if is_used {
                     raw.post_error(
                         xdg_surface::Error::DefunctRoleObject,
-                        "the window goes before what it is made of",
+                        "what the surface is goes before it",
                     );
                 }
             }
@@ -464,19 +458,6 @@ impl Dispatch<XdgSurface, SurfaceId> for Shell {
         if let Some(surface) = shell.surfaces.get_mut(id) {
             surface.shell = None;
         }
-    }
-}
-
-impl Dispatch<XdgPopup, ()> for Shell {
-    fn request(
-        _: &mut Self,
-        _: &Client,
-        _: &XdgPopup,
-        _: xdg_popup::Request,
-        (): &(),
-        _: &DisplayHandle,
-        _: &mut DataInit<'_, Self>,
-    ) {
     }
 }
 
@@ -521,22 +502,5 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
 
     fn destroyed(shell: &mut Self, _: ClientId, _: &XdgToplevel, window: &WindowId) {
         shell.close(*window);
-    }
-}
-
-impl Shell {
-    fn enter_screens(&self, window: WindowId) {
-        let surface = self
-            .toplevels
-            .get(&window)
-            .and_then(|toplevel| self.surfaces.get(&toplevel.surface));
-
-        if let Some(Surface { raw, .. }) = surface {
-            for output in self.screens.iter().take(1).flat_map(|screen| &screen.bound) {
-                if output.client() == raw.client() {
-                    raw.enter(output);
-                }
-            }
-        }
     }
 }

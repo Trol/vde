@@ -67,6 +67,9 @@ is an error and no fault. A program that breaks the protocol is cut off alone.
 copied is offered to that program alone, and only it can copy. Its text goes from one program to the other
 without passing through the compositor.
 
+**A menu holds the keys no longer than its window does.** A program gets them for a menu only while its window has
+them. A click outside, another window or another console closes every menu, whether its program answers or not.
+
 **A crash never unlocks.** That the session is locked is known to the compositor and to the session, never
 only to `vde-lock`. While locked and without a lock screen, a blank one is shown *(open)*.
 
@@ -80,7 +83,7 @@ vde-compositor        bin
   ├── vde-color           primaries, transfer curves, the conversion to a display
   ├── vde-edid            what a display says of itself
   ├── vde-pace            when a frame starts and when it is shown
-  ├── vde-wm              windows, their order and their places; no Wayland, no GPU
+  ├── vde-wm              windows and menus, their order and their places; no Wayland, no GPU
   ├── vde-kms             cards, connectors, modes, and what is shown on them
   ├── vde-input           input devices
   ├── vde-seat            the session's right to the devices, from logind

@@ -1,0 +1,535 @@
+use std::{iter, mem};
+
+use vde_core::{Point, Rect};
+use vde_wm::{Rules, Toward, WindowId};
+use wayland_protocols::xdg::shell::server::{
+    xdg_popup::{self, XdgPopup},
+    xdg_positioner::{self, Anchor, ConstraintAdjustment, Gravity, XdgPositioner},
+    xdg_surface::{self, XdgSurface},
+    xdg_wm_base::{self, XdgWmBase},
+};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum, backend::ClientId,
+};
+
+use super::{
+    Shell,
+    surface::{Role, Surface, SurfaceId},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Told {
+    serial: u32,
+    area: Rect,
+}
+
+#[derive(Debug)]
+pub struct Popup {
+    pub surface: SurfaceId,
+    pub geometry: Option<Rect>,
+    pub is_shown: bool,
+    of: Option<SurfaceId>,
+    raw: XdgPopup,
+    shell: XdgSurface,
+    rules: Rules,
+    told: Vec<Told>,
+    accepted: Option<Rect>,
+    area: Rect,
+    wants_the_keys: bool,
+    is_over: bool,
+}
+
+impl Popup {
+    pub fn accept(&mut self, serial: u32) -> bool {
+        let Some(at) = self.told.iter().position(|told| told.serial == serial) else {
+            return false;
+        };
+
+        self.accepted = Some(self.told[at].area);
+        self.told.drain(..at);
+        true
+    }
+}
+
+impl Shell {
+    pub(super) fn open_popup(
+        &mut self,
+        surface: SurfaceId,
+        raw: XdgPopup,
+        shell: XdgSurface,
+        of: Option<&XdgSurface>,
+        positioner: &XdgPositioner,
+    ) {
+        let rules = self.positions.get(positioner).copied().unwrap_or_default();
+        let of = of
+            .and_then(|of| of.data::<SurfaceId>().copied())
+            .filter(|of| self.is_a_window(*of));
+        let fault = if of.is_none() {
+            Some((
+                xdg_wm_base::Error::InvalidPopupParent,
+                "a popup belongs to a window or another popup",
+            ))
+        } else if rules.are_whole() {
+            None
+        } else {
+            Some((
+                xdg_wm_base::Error::InvalidPositioner,
+                "a popup has a size and something it is beside",
+            ))
+        };
+
+        if let Some((error, why)) = fault {
+            if let Some(base) = positioner.data::<XdgWmBase>() {
+                base.post_error(error, why);
+            }
+
+            return;
+        }
+
+        self.popups.push(Popup {
+            surface,
+            geometry: None,
+            is_shown: false,
+            of,
+            raw,
+            shell,
+            rules,
+            told: Vec::new(),
+            accepted: None,
+            area: Rect::default(),
+            wants_the_keys: false,
+            is_over: false,
+        });
+    }
+
+    pub(super) fn settle_popup(&mut self, id: SurfaceId, geometry: Option<Rect>) {
+        let has_a_picture = self.size_of(id).is_some();
+        let Some(popup) = self.popup_mut(id).filter(|popup| !popup.is_over) else {
+            return;
+        };
+
+        popup.geometry = geometry.or(popup.geometry);
+
+        if !has_a_picture {
+            if mem::replace(&mut popup.is_shown, false) {
+                popup.told.clear();
+                popup.accepted = None;
+                self.dismiss_those_of(id);
+                self.focus();
+            } else if popup.told.is_empty() {
+                self.tell_popup(id);
+            }
+
+            return;
+        }
+
+        let Some(area) = popup.accepted else {
+            popup.shell.post_error(
+                xdg_surface::Error::UnconfiguredBuffer,
+                "a popup has a picture only after it was told its place",
+            );
+            return;
+        };
+
+        popup.area = area;
+
+        if !mem::replace(&mut popup.is_shown, true) {
+            self.enter_screens(id);
+            self.focus();
+        }
+    }
+
+    pub(super) fn adjust_popups(&mut self) {
+        let moved: Vec<SurfaceId> = self
+            .popups
+            .iter()
+            .filter(|popup| popup.rules.is_reactive && popup.is_shown)
+            .filter(|popup| popup.told.last().map(|told| told.area) != self.area_for(popup))
+            .map(|popup| popup.surface)
+            .collect();
+
+        for popup in moved {
+            self.tell_popup(popup);
+        }
+    }
+
+    pub(super) fn dismiss_strays(&mut self) {
+        let focused = self.desktop.focused().map(|window| window.id);
+        let strays: Vec<SurfaceId> = self
+            .popups
+            .iter()
+            .rev()
+            .filter(|popup| {
+                let window = self.window_of(popup.surface);
+                let is_open = || {
+                    self.desktop
+                        .lowest_first()
+                        .iter()
+                        .any(|open| Some(open.id) == window)
+                };
+
+                popup.wants_the_keys && (self.is_asleep() || window != focused)
+                    || popup.is_shown && !is_open()
+            })
+            .map(|popup| popup.surface)
+            .collect();
+
+        for popup in strays {
+            self.dismiss(popup);
+        }
+    }
+
+    pub(super) fn dismiss_menus(&mut self) {
+        while let Some(menu) = self.menu().map(|menu| menu.surface) {
+            self.dismiss(menu);
+        }
+    }
+
+    pub(super) fn close_popup(&mut self, id: SurfaceId) {
+        let Some(at) = self.popups.iter().position(|popup| popup.surface == id) else {
+            return;
+        };
+
+        self.dismiss_those_of(id);
+        self.popups.remove(at);
+        self.is_stale = true;
+        self.focus();
+    }
+
+    pub(super) fn dismiss_those_of(&mut self, id: SurfaceId) {
+        let direct: Vec<SurfaceId> = self
+            .popups
+            .iter()
+            .rev()
+            .filter(|popup| popup.of == Some(id))
+            .map(|popup| popup.surface)
+            .collect();
+
+        for popup in direct {
+            self.dismiss(popup);
+
+            if let Some(popup) = self.popup_mut(popup) {
+                popup.of = None;
+            }
+        }
+    }
+
+    pub(super) fn menu(&self) -> Option<&Popup> {
+        self.popups
+            .iter()
+            .rev()
+            .find(|popup| popup.wants_the_keys && popup.is_shown)
+    }
+
+    pub(super) fn popup_mut(&mut self, id: SurfaceId) -> Option<&mut Popup> {
+        self.popups.iter_mut().find(|popup| popup.surface == id)
+    }
+
+    pub(super) fn origin_of(&self, id: SurfaceId) -> Option<Point> {
+        let home = self.home();
+        let mut origin = Point::default();
+        let mut root = id;
+
+        for id in self.lineage(id) {
+            root = id;
+
+            if let Some(popup) = self.popup(id) {
+                origin.x = origin.x.saturating_add(popup.area.origin.x);
+                origin.y = origin.y.saturating_add(popup.area.origin.y);
+            }
+        }
+
+        let window = self.window_at(root)?;
+        let window = self
+            .desktop
+            .lowest_first()
+            .iter()
+            .find(|open| open.id == window)?
+            .area(home, home);
+
+        Some(Point {
+            x: origin.x.saturating_add(window.origin.x),
+            y: origin.y.saturating_add(window.origin.y),
+        })
+    }
+
+    pub(super) fn window_of(&self, id: SurfaceId) -> Option<WindowId> {
+        let whole = self.above(id).last().copied().unwrap_or(id);
+
+        self.window_at(self.lineage(whole).last()?)
+    }
+
+    fn window_at(&self, root: SurfaceId) -> Option<WindowId> {
+        match self.surfaces.get(&root)?.role {
+            Some(Role::Toplevel { window }) => Some(window),
+            _ => None,
+        }
+    }
+
+    fn is_a_window(&self, id: SurfaceId) -> bool {
+        self.popup(id).is_some()
+            || self
+                .window_at(id)
+                .is_some_and(|window| self.toplevels.contains_key(&window))
+    }
+
+    fn lineage(&self, id: SurfaceId) -> impl Iterator<Item = SurfaceId> {
+        iter::successors(Some(id), |id| self.popup(*id)?.of)
+    }
+
+    fn popup(&self, id: SurfaceId) -> Option<&Popup> {
+        self.popups.iter().find(|popup| popup.surface == id)
+    }
+
+    fn dismiss(&mut self, id: SurfaceId) {
+        let over: Vec<SurfaceId> = self
+            .popups
+            .iter()
+            .rev()
+            .map(|popup| popup.surface)
+            .filter(|popup| self.lineage(*popup).any(|above| above == id))
+            .collect();
+
+        for popup in over {
+            if let Some(popup) = self.popup_mut(popup)
+                && !mem::replace(&mut popup.is_over, true)
+            {
+                popup.is_shown = false;
+                popup.wants_the_keys = false;
+                popup.raw.popup_done();
+            }
+        }
+
+        self.is_stale = true;
+    }
+
+    fn area_for(&self, popup: &Popup) -> Option<Rect> {
+        let parent = self.origin_of(popup.of?)?;
+        let beside = popup.rules.beside();
+        let middle = Point {
+            x: parent
+                .x
+                .saturating_add(beside.origin.x)
+                .saturating_add(beside.size.width / 2),
+            y: parent
+                .y
+                .saturating_add(beside.origin.y)
+                .saturating_add(beside.size.height / 2),
+        };
+        let free = self
+            .screens
+            .iter()
+            .map(|screen| screen.area)
+            .find(|area| area.holds(middle))
+            .unwrap_or_else(|| self.home());
+
+        Some(popup.rules.area(parent, free))
+    }
+
+    fn tell_popup(&mut self, id: SurfaceId) {
+        let area = self.popup(id).and_then(|popup| self.area_for(popup));
+        let Some(area) = area else {
+            self.dismiss(id);
+            return;
+        };
+        let serial = self.next_serial();
+
+        if let Some(popup) = self.popup_mut(id) {
+            popup.raw.configure(
+                area.origin.x,
+                area.origin.y,
+                area.size.width,
+                area.size.height,
+            );
+            popup.shell.configure(serial);
+            popup.told.push(Told { serial, area });
+        }
+    }
+
+    fn give_the_keys_to(&mut self, id: SurfaceId) {
+        let Some(popup) = self.popup(id).filter(|popup| !popup.is_over) else {
+            return;
+        };
+
+        if popup.is_shown {
+            popup.raw.post_error(
+                xdg_popup::Error::InvalidGrab,
+                "a popup asks for the keys before it is shown",
+            );
+            return;
+        }
+
+        let window = self.window_of(id);
+        let is_focused = window.is_some()
+            && window == self.desktop.focused().map(|window| window.id)
+            && !self.is_asleep();
+        let is_of_a_menu = popup
+            .of
+            .and_then(|of| self.popup(of))
+            .is_none_or(|parent| parent.wants_the_keys);
+
+        if !is_focused || !is_of_a_menu {
+            self.dismiss(id);
+        } else if let Some(popup) = self.popup_mut(id) {
+            popup.wants_the_keys = true;
+        }
+    }
+
+    pub(super) fn enter_screens(&self, id: SurfaceId) {
+        if let Some(Surface { raw, .. }) = self.surfaces.get(&id) {
+            for output in self.screens.iter().take(1).flat_map(|screen| &screen.bound) {
+                if output.client() == raw.client() {
+                    raw.enter(output);
+                }
+            }
+        }
+    }
+}
+
+impl Dispatch<XdgPositioner, XdgWmBase> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &XdgPositioner,
+        request: xdg_positioner::Request,
+        _: &XdgWmBase,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let rules = shell.positions.entry(raw.clone()).or_default();
+        let is_sound = match request {
+            xdg_positioner::Request::SetSize { width, height } => {
+                (rules.across.length, rules.down.length) = (width, height);
+                width > 0 && height > 0
+            }
+
+            xdg_positioner::Request::SetAnchorRect {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                (rules.across.beside, rules.down.beside) = (x, y);
+                (rules.across.beside_length, rules.down.beside_length) = (width, height);
+                width >= 0 && height >= 0
+            }
+
+            xdg_positioner::Request::SetAnchor { anchor } => {
+                let sides = sides(match anchor {
+                    WEnum::Value(Anchor::None) => Some(Gravity::None),
+                    WEnum::Value(anchor) => Gravity::try_from(u32::from(anchor)).ok(),
+                    WEnum::Unknown(_) => None,
+                });
+
+                (rules.across.anchor, rules.down.anchor) = sides.unwrap_or_default();
+                sides.is_some()
+            }
+
+            xdg_positioner::Request::SetGravity { gravity } => {
+                let sides = sides(gravity.into_result().ok());
+
+                (rules.across.gravity, rules.down.gravity) = sides.unwrap_or_default();
+                sides.is_some()
+            }
+
+            xdg_positioner::Request::SetConstraintAdjustment {
+                constraint_adjustment: WEnum::Value(adjustment),
+            } => {
+                rules.across.flips = adjustment.contains(ConstraintAdjustment::FlipX);
+                rules.across.slides = adjustment.contains(ConstraintAdjustment::SlideX);
+                rules.across.shrinks = adjustment.contains(ConstraintAdjustment::ResizeX);
+                rules.down.flips = adjustment.contains(ConstraintAdjustment::FlipY);
+                rules.down.slides = adjustment.contains(ConstraintAdjustment::SlideY);
+                rules.down.shrinks = adjustment.contains(ConstraintAdjustment::ResizeY);
+                true
+            }
+
+            xdg_positioner::Request::SetOffset { x, y } => {
+                (rules.across.offset, rules.down.offset) = (x, y);
+                true
+            }
+
+            xdg_positioner::Request::SetReactive => {
+                rules.is_reactive = true;
+                true
+            }
+
+            _ => true,
+        };
+
+        if !is_sound {
+            raw.post_error(
+                xdg_positioner::Error::InvalidInput,
+                "a popup is not placed by that",
+            );
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &XdgPositioner, _: &XdgWmBase) {
+        shell.positions.remove(raw);
+    }
+}
+
+fn sides(gravity: Option<Gravity>) -> Option<(Toward, Toward)> {
+    Some(match gravity? {
+        Gravity::None => (Toward::Middle, Toward::Middle),
+        Gravity::Top => (Toward::Middle, Toward::Start),
+        Gravity::Bottom => (Toward::Middle, Toward::End),
+        Gravity::Left => (Toward::Start, Toward::Middle),
+        Gravity::Right => (Toward::End, Toward::Middle),
+        Gravity::TopLeft => (Toward::Start, Toward::Start),
+        Gravity::BottomLeft => (Toward::Start, Toward::End),
+        Gravity::TopRight => (Toward::End, Toward::Start),
+        Gravity::BottomRight => (Toward::End, Toward::End),
+        _ => return None,
+    })
+}
+
+impl Dispatch<XdgPopup, SurfaceId> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &XdgPopup,
+        request: xdg_popup::Request,
+        id: &SurfaceId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            xdg_popup::Request::Grab { .. } => shell.give_the_keys_to(*id),
+
+            xdg_popup::Request::Reposition { positioner, token } => {
+                let rules = shell
+                    .positions
+                    .get(&positioner)
+                    .copied()
+                    .unwrap_or_default();
+
+                if !rules.are_whole() {
+                    if let Some(base) = positioner.data::<XdgWmBase>() {
+                        base.post_error(
+                            xdg_wm_base::Error::InvalidPositioner,
+                            "a popup has a size and something it is beside",
+                        );
+                    }
+
+                    return;
+                }
+
+                if let Some(popup) = shell.popup_mut(*id).filter(|popup| !popup.is_over) {
+                    popup.rules = rules;
+                    raw.repositioned(token);
+                    shell.tell_popup(*id);
+                }
+            }
+
+            _ => {}
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &XdgPopup, id: &SurfaceId) {
+        if shell.popup(*id).is_some_and(|popup| popup.raw == *raw) {
+            shell.close_popup(*id);
+        }
+    }
+}

@@ -37,6 +37,8 @@ use wayland_client::{
     },
 };
 use wayland_protocols::xdg::shell::client::{
+    xdg_popup::{self, XdgPopup},
+    xdg_positioner::{Anchor, ConstraintAdjustment, Gravity, XdgPositioner},
     xdg_surface::{self, XdgSurface},
     xdg_toplevel::{self, ResizeEdge, State, XdgToplevel},
     xdg_wm_base::XdgWmBase,
@@ -49,6 +51,11 @@ const PIXEL: [u8; 4] = [1, 2, 3, 4];
 const LEFT: u16 = 0x110;
 const LETTER: u16 = 30;
 const SHIFT: u16 = 42;
+const BUTTON: Rect = Rect::new(10, 0, 40, 20);
+const MENU: Size = Size {
+    width: 60,
+    height: 80,
+};
 const TEXT: &str = "text/plain";
 
 type Breaks = fn(&Program);
@@ -66,6 +73,8 @@ struct Heard {
     done: Vec<u32>,
     screens: Vec<String>,
     keymap: Option<(OwnedFd, u32)>,
+    places: Vec<Rect>,
+    dismissed: usize,
     typed: Vec<Typed>,
     pointed: Vec<Pointed>,
     offered: Vec<String>,
@@ -107,6 +116,12 @@ struct Pane {
     surface: WlSurface,
     shell: XdgSurface,
     toplevel: XdgToplevel,
+}
+
+struct Menu {
+    surface: WlSurface,
+    shell: XdgSurface,
+    popup: XdgPopup,
 }
 
 impl Desk {
@@ -298,6 +313,56 @@ impl Program {
         }
     }
 
+    fn positioner(&self, beside: Rect, size: Size) -> XdgPositioner {
+        let positioner = self
+            .global::<XdgWmBase>()
+            .create_positioner(&self.handle, ());
+
+        positioner.set_size(size.width, size.height);
+        positioner.set_anchor_rect(
+            beside.origin.x,
+            beside.origin.y,
+            beside.size.width,
+            beside.size.height,
+        );
+        positioner.set_anchor(Anchor::BottomLeft);
+        positioner.set_gravity(Gravity::BottomRight);
+        positioner.set_constraint_adjustment(ConstraintAdjustment::FlipY);
+        positioner
+    }
+
+    fn menu(&self, of: &XdgSurface, positioner: &XdgPositioner, wants_the_keys: bool) -> Menu {
+        let surface = self.surface();
+        let shell = self
+            .global::<XdgWmBase>()
+            .get_xdg_surface(&surface, &self.handle, ());
+        let popup = shell.get_popup(Some(of), positioner, &self.handle, ());
+
+        if wants_the_keys {
+            popup.grab(&self.global(), 0);
+        }
+
+        surface.commit();
+        Menu {
+            surface,
+            shell,
+            popup,
+        }
+    }
+
+    fn opened_menu(&mut self, desk: &mut Desk, of: &XdgSurface, wants_the_keys: bool) -> Menu {
+        let positioner = self.positioner(BUTTON, MENU);
+        let menu = self.menu(of, &positioner, wants_the_keys);
+
+        desk.talk(self);
+        menu.shell.ack_configure(self.heard.serial.unwrap());
+        menu.surface
+            .attach(Some(&self.buffer(MENU.width, MENU.height)), 0, 0);
+        menu.surface.commit();
+        desk.talk(self);
+        menu
+    }
+
     fn accept(&self, pane: &Pane) {
         pane.shell.ack_configure(self.heard.serial.unwrap());
     }
@@ -379,6 +444,28 @@ impl Dispatch<XdgToplevel, ()> for Heard {
                 .collect();
 
             heard.configured.push((width, height, states));
+        }
+    }
+}
+
+impl Dispatch<XdgPopup, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &XdgPopup,
+        event: xdg_popup::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            xdg_popup::Event::Configure {
+                x,
+                y,
+                width,
+                height,
+            } => heard.places.push(Rect::new(x, y, width, height)),
+            xdg_popup::Event::PopupDone => heard.dismissed += 1,
+            _ => {}
         }
     }
 }
@@ -551,6 +638,7 @@ impl Dispatch<WlDataSource, ()> for Heard {
 
 delegate_noop!(Heard: WlCompositor);
 delegate_noop!(Heard: WlRegion);
+delegate_noop!(Heard: XdgPositioner);
 delegate_noop!(Heard: WlDataDeviceManager);
 delegate_noop!(Heard: ignore WlSeat);
 delegate_noop!(Heard: WlSubcompositor);
@@ -765,7 +853,7 @@ fn a_part_moves_with_its_window_and_waits_for_it() {
 
 #[test]
 fn a_program_that_breaks_the_rules_is_cut_off_and_the_others_are_not() {
-    let breaks: [(&str, Breaks); 6] = [
+    let breaks: [(&str, Breaks); 9] = [
         ("xdg_surface", |program| {
             let pane = program.pane();
 
@@ -815,6 +903,27 @@ fn a_program_that_breaks_the_rules_is_cut_off_and_the_others_are_not() {
         }),
         ("wl_surface", |program| {
             program.surface().set_buffer_scale(0);
+        }),
+        ("xdg_wm_base", |program| {
+            let nothing = program
+                .global::<XdgWmBase>()
+                .create_positioner(&program.handle, ());
+
+            program.menu(&program.pane().shell, &nothing, false);
+        }),
+        ("xdg_wm_base", |program| {
+            let surface = program.surface();
+            let shell =
+                program
+                    .global::<XdgWmBase>()
+                    .get_xdg_surface(&surface, &program.handle, ());
+
+            program.menu(&shell, &program.positioner(BUTTON, MENU), false);
+        }),
+        ("xdg_positioner", |program| {
+            program
+                .positioner(BUTTON, MENU)
+                .set_anchor_rect(0, 0, -1, 1);
         }),
     ];
 
@@ -1207,4 +1316,171 @@ fn what_one_program_copied_another_pastes() {
     drop((copies, manager, device, source, _copies));
     desk.talk(&mut pastes);
     assert!(pastes.heard.copied.is_none());
+}
+
+#[test]
+fn a_menu_opens_beside_its_button_and_above_its_window_alone() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let pane = program.pane();
+
+    desk.talk(&mut program);
+    pane.shell.set_window_geometry(5, 5, 200, 100);
+    program.show(&pane, 210, 110);
+    desk.talk(&mut program);
+
+    let _menu = program.opened_menu(&mut desk, &pane.shell, false);
+
+    assert_eq!(program.heard.places, [Rect::new(10, 20, 60, 80)]);
+    assert_eq!(
+        desk.areas(),
+        [Rect::new(395, 345, 210, 110), Rect::new(410, 370, 60, 80)]
+    );
+
+    let _over = program.opened(&mut desk, 30, 30);
+
+    assert_eq!(desk.sizes(), [(210, 110), (60, 80), (30, 30)]);
+    assert_eq!(program.heard.dismissed, 0);
+}
+
+#[test]
+fn a_menu_without_room_below_its_button_opens_above_it() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let pane = program.opened(&mut desk, 200, 700);
+
+    let mut low = BUTTON;
+    low.origin.y = 680;
+    let positioner = program.positioner(low, MENU);
+
+    positioner.set_reactive();
+
+    let menu = program.menu(&pane.shell, &positioner, false);
+
+    desk.talk(&mut program);
+    assert_eq!(program.heard.places, [Rect::new(10, 600, 60, 80)]);
+
+    menu.popup
+        .reposition(&program.positioner(BUTTON, MENU), 1234);
+    desk.talk(&mut program);
+    assert_eq!(program.heard.places[1..], [Rect::new(10, 20, 60, 80)]);
+}
+
+#[test]
+fn a_menu_has_the_keys_until_it_is_gone() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let _keys = program.seat();
+    let pane = program.opened(&mut desk, 200, 100);
+    let menu = program.opened_menu(&mut desk, &pane.shell, true);
+
+    assert_eq!(
+        program.heard.typed,
+        [
+            Typed::Enter,
+            Typed::Modifiers { pressed: 0 },
+            Typed::Leave,
+            Typed::Enter,
+            Typed::Modifiers { pressed: 0 },
+        ]
+    );
+
+    menu.popup.destroy();
+    desk.talk(&mut program);
+
+    assert_eq!(desk.sizes(), [(200, 100)]);
+    assert_eq!(program.heard.typed[5..7], [Typed::Leave, Typed::Enter]);
+}
+
+#[test]
+fn a_click_outside_closes_every_menu_and_reaches_what_it_hit() {
+    let mut desk = Desk::new();
+    let mut other = desk.enter();
+    let mut program = desk.enter();
+    let _pointers = (other.seat(), program.seat());
+    let _other = other.opened(&mut desk, 600, 600);
+    let pane = program.opened(&mut desk, 200, 100);
+    let menu = program.opened_menu(&mut desk, &pane.shell, true);
+    let _nested = program.opened_menu(&mut desk, &menu.shell, true);
+    let window = desk.areas()[1].origin;
+
+    assert_eq!(desk.areas().len(), 4);
+
+    desk.point_at(window.x + 100, window.y + 5);
+    desk.press(LEFT);
+    desk.release(LEFT);
+    desk.talk(&mut program);
+    assert_eq!(program.heard.dismissed, 0);
+
+    desk.point_at(210, 110);
+    desk.talk(&mut other);
+    assert_eq!(other.heard.pointed, []);
+
+    desk.press(LEFT);
+    desk.talk(&mut program);
+    desk.talk(&mut other);
+
+    assert_eq!(program.heard.dismissed, 2);
+    assert_eq!(desk.sizes(), [(200, 100), (600, 600)]);
+    assert!(other.heard.pointed.contains(&Pointed::Button {
+        code: LEFT.into(),
+        is_pressed: true
+    }));
+}
+
+#[test]
+fn a_menu_does_not_outlive_its_window_nor_take_the_keys_from_another() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut other = desk.enter();
+    let lower = program.opened(&mut desk, 200, 100);
+    let _tip = program.opened_menu(&mut desk, &lower.shell, false);
+    let _upper = other.opened(&mut desk, 50, 50);
+
+    let _denied = program.menu(&lower.shell, &program.positioner(BUTTON, MENU), true);
+    desk.talk(&mut program);
+    assert_eq!(program.heard.dismissed, 1);
+
+    lower.toplevel.destroy();
+    desk.talk(&mut program);
+    assert_eq!(program.heard.dismissed, 2);
+    assert_eq!(desk.sizes(), [(50, 50)]);
+}
+
+#[test]
+fn a_menu_follows_its_window_and_is_told_when_it_no_longer_fits() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let pane = program.opened(&mut desk, 200, 100);
+    let positioner = program.positioner(BUTTON, MENU);
+
+    positioner.set_reactive();
+
+    let menu = program.menu(&pane.shell, &positioner, false);
+
+    desk.talk(&mut program);
+    menu.shell.ack_configure(program.heard.serial.unwrap());
+    menu.surface.attach(Some(&program.buffer(60, 80)), 0, 0);
+    menu.surface.commit();
+    desk.talk(&mut program);
+    desk.point_at(590, 440);
+    desk.press(LEFT);
+    pane.toplevel._move(&program.global(), 0);
+    desk.talk(&mut program);
+    desk.point_at(590, 790);
+
+    assert_eq!(
+        desk.areas(),
+        [Rect::new(400, 700, 200, 100), Rect::new(410, 720, 60, 80)]
+    );
+
+    desk.point_at(590, 799);
+    desk.release(LEFT);
+    desk.talk(&mut program);
+    assert_eq!(program.heard.places[1..], [Rect::new(10, -80, 60, 80)]);
+
+    menu.shell.ack_configure(program.heard.serial.unwrap());
+    menu.surface.commit();
+    desk.talk(&mut program);
+    assert_eq!(desk.areas()[1], Rect::new(410, 629, 60, 80));
 }

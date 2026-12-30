@@ -14,7 +14,6 @@ The milestones are in order, and so are the items within each.
 ## 1. A window
 
 - [M] `vde-compositor`: `linux-dmabuf` and explicit synchronization, for programs that draw with the GPU.
-- [M] `vde-compositor`: popups, which are dismissed at once for now.
 - [S] `vde-compositor`: fractional scale, and pictures cut, scaled and turned by `wp_viewporter` and `wl_surface`.
 - [S] Only what a program says it changed is read anew, not its whole picture.
 - [M] `vde-compositor`: dragging from one program to another, which is refused for now, and the primary selection.
