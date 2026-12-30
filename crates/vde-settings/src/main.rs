@@ -2,7 +2,9 @@ mod error;
 
 use std::{env, path::PathBuf, process::ExitCode};
 
-use vde_config::{Buttons, Corner, Notifications, Panel, Part, Settings, Text};
+use vde_config::{
+    Arranged, Buttons, Corner, Notifications, Opens, Panel, Part, Settings, Start, Text,
+};
 use vde_core::Edge;
 use vde_theme::Appearance;
 use vde_toolkit::{
@@ -20,6 +22,12 @@ const THICKNESS: &str = "panel.thickness";
 const BUTTONS: &str = "panel.buttons";
 const STACKED: &str = "panel.stacked";
 const PARTS: &str = "panel.parts";
+const OPENS: &str = "start.opens";
+const ARRANGED: &str = "start.arranged";
+const KINDS: &str = "start.kinds";
+const MOST_USED: &str = "start.most-used";
+const WIDTH: &str = "start.width";
+const HEIGHT: &str = "start.height";
 const PICTURE: &str = "wallpaper.picture";
 const FONT: &str = "text.font";
 const FIXED_FONT: &str = "text.fixed-font";
@@ -42,6 +50,8 @@ const EDGES: [(&str, Edge); 4] = [
     ("Right", Edge::Right),
 ];
 const SHOWN: [(&str, Buttons); 2] = [("Names", Buttons::Names), ("Icons", Buttons::Icons)];
+const OPENED: [(&str, Opens); 2] = [("The menu", Opens::Menu), ("The search", Opens::Search)];
+const AS: [(&str, Arranged); 2] = [("Icons", Arranged::Grid), ("A list", Arranged::List)];
 const PARTS_BY_NAME: [(&str, Part); 6] = [
     ("start", Part::Start),
     ("windows", Part::Windows),
@@ -130,6 +140,14 @@ impl SettingsApp {
                     parts
                 };
             }
+            OPENS => settings.start.opens = named(&OPENED, text).unwrap_or(usual.start.opens),
+            ARRANGED => {
+                settings.start.arranged = named(&AS, text).unwrap_or(usual.start.arranged);
+            }
+            KINDS => settings.start.shows_kinds = *said != Said::Yes(false),
+            MOST_USED => settings.start.most_used = whole(usual.start.most_used),
+            WIDTH => settings.start.width = whole(usual.start.width),
+            HEIGHT => settings.start.height = whole(usual.start.height),
             CORNER => {
                 settings.notifications.corner =
                     named(&CORNERS, text).unwrap_or(usual.notifications.corner);
@@ -338,6 +356,77 @@ impl SettingsApp {
         .collect()
     }
 
+    fn of_the_menu(&self) -> Vec<Field> {
+        let start = &self.settings.start;
+        let usual = Start::default();
+        let (width, height) = start.size();
+        let length = |length: u32| {
+            let Control::Number(number) = number(length, (Start::SMALLEST, Start::LARGEST), "px")
+            else {
+                return Control::switch(false);
+            };
+
+            Control::Number(Number {
+                step: 20.0,
+                is_said_at_the_end: true,
+                ..number
+            })
+        };
+        let most_used = |count| number(count, (0, 24), "");
+
+        [
+            Field::new(
+                OPENS,
+                "The Super key opens",
+                "The menu of the panel, or a search in the middle of the screen",
+                choice(&OPENED, start.opens),
+                &choice(&OPENED, usual.opens),
+            ),
+            Field::new(
+                ARRANGED,
+                "Programs shown as",
+                "Large icons side by side, or lines that say what each is",
+                choice(&AS, start.arranged),
+                &choice(&AS, usual.arranged),
+            ),
+            Field::new(
+                KINDS,
+                "Kinds of programs",
+                "Listed beside the programs",
+                Control::switch(start.shows_kinds),
+                &Control::switch(usual.shows_kinds),
+            ),
+            Field::new(
+                MOST_USED,
+                "Used most",
+                "How many of those used most are shown first",
+                most_used(start.most_used),
+                &most_used(usual.most_used),
+            ),
+            Field::new(
+                WIDTH,
+                "Width",
+                "How wide the menu is",
+                length(width),
+                &length(usual.width),
+            ),
+            Field::new(
+                HEIGHT,
+                "Height",
+                "How tall the menu is",
+                length(height),
+                &length(usual.height),
+            ),
+        ]
+        .into_iter()
+        .map(|field| Field {
+            section: 2,
+            group: "Menu",
+            ..field
+        })
+        .collect()
+    }
+
     fn of_notifications(&self) -> Vec<Field> {
         let notifications = &self.settings.notifications;
         let usual = Notifications::default();
@@ -369,7 +458,7 @@ impl SettingsApp {
         ]
         .into_iter()
         .map(|field| Field {
-            section: 2,
+            section: 3,
             group: "Shown",
             ..field
         })
@@ -378,7 +467,7 @@ impl SettingsApp {
 
     fn of_the_screens(&self) -> impl Iterator<Item = Field> {
         self.screens.iter().map(|screen| Field {
-            section: 3,
+            section: 4,
             group: "Size",
             ..Field::new(
                 &format!("{SCALE}{}", screen.name),
@@ -418,7 +507,7 @@ impl SettingsApp {
         ]
         .into_iter()
         .map(|(key, label, about, text, unless)| Field {
-            section: 4,
+            section: 5,
             group: "Layout",
             ..Field::new(
                 key,
@@ -451,9 +540,10 @@ impl Book for SettingsApp {
                 Icon::Look,
                 vec!["Colours", "Wallpaper", "Text", "Icons"],
             ),
-            ("Panel", Icon::Start, vec!["Place", "Windows", "Parts"]),
+            ("Panel", Icon::Window, vec!["Place", "Windows", "Parts"]),
+            ("Start menu", Icon::Start, vec!["Menu"]),
             ("Notifications", Icon::Bell, vec!["Shown"]),
-            ("Screens", Icon::Window, vec!["Size"]),
+            ("Screens", Icon::Maximize, vec!["Size"]),
             ("Keyboard", Icon::Keys, vec!["Layout"]),
         ]
         .into_iter()
@@ -470,6 +560,7 @@ impl Book for SettingsApp {
         self.of_the_look()
             .into_iter()
             .chain(self.of_the_panel())
+            .chain(self.of_the_menu())
             .chain(self.of_notifications())
             .chain(self.of_the_screens())
             .chain(self.of_the_keyboard())

@@ -2,25 +2,28 @@ mod clock;
 mod error;
 mod faces;
 mod stacks;
+mod start;
 mod status;
 
-use std::{process::ExitCode, rc::Rc};
+use std::{process::ExitCode, rc::Rc, thread};
 
 use vde_core::Edge;
 use vde_programs::Entry as Program;
+use vde_status::Leaving;
 use vde_toolkit::{
-    App, Desk, Element, Item, Menus, Place, Ready, Text, Tile, Tone,
+    App, Desk, Element, Item, Leaf, Menus, Place, Ready, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
     theme::Appearance,
-    wayland::{Bell, OpenWindow, OpenWindows},
+    wayland::{Bell, Choosing, OpenWindow, OpenWindows, Summons},
     widgets::{Entry, Icon},
 };
 
 use crate::{
     clock::{Clock, Told},
     error::{Error, Result},
-    faces::{Faces, Known},
+    faces::{Faces, Found, Known},
     stacks::{Belongs, Stack, stacks},
+    start::{Asked, Ending, Start},
     status::{News, Status},
 };
 
@@ -40,6 +43,7 @@ struct Panel {
     settings: Settings,
     faces: Option<Faces>,
     status: Status,
+    start: Start,
 }
 
 #[derive(Clone, Debug)]
@@ -48,10 +52,14 @@ enum Message {
     Open(Vec<OpenWindow>),
     Pressed(OpenWindow),
     Close(Vec<OpenWindow>),
-    Start(Box<Program>),
+    Begin(Box<Program>),
     Pin(String, bool),
-    Launch,
-    Found(String, Known),
+    PinToTheMenu(String, bool),
+    Start(Asked),
+    End(Ending),
+    OpenTheMenu,
+    Failed(String),
+    Found(Found),
     Heard(News),
     MuteOrNot,
     Turned(i32),
@@ -89,8 +97,12 @@ impl App for Panel {
             self.faces = Some(Faces::found_by(
                 settings.icons.theme.clone(),
                 is_dark,
-                move |program, known| post.send(Message::Found(program, known)),
+                move |found| post.send(Message::Found(found)),
             ));
+
+            if let Some(faces) = &self.faces {
+                faces.look_for_all();
+            }
         }
 
         self.settings = settings.clone();
@@ -105,6 +117,34 @@ impl App for Panel {
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
         windows.tell(move |open| of_windows.send(Message::Open(open)));
+
+        let of_the_menu = desk.post();
+        let of_ends = desk.post();
+
+        thread::spawn(move || {
+            let Ok(mut summons) = Summons::awaited(Choosing::FromAMenu) else {
+                return;
+            };
+
+            while summons.wait().is_ok() && of_the_menu.send(Message::OpenTheMenu) {}
+        });
+        Leaving::possible(move |ends| {
+            of_ends.send(Message::Start(Asked::CanEnd(ends)));
+        });
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
+        (name == start::NAME).then(|| self.start.leaf(&self.settings))
+    }
+
+    fn leaf_turned(&mut self, name: &'static str, is_open: bool, _: &mut Desk<Message>) {
+        if name == start::NAME {
+            self.start.begin();
+
+            if let Some(faces) = self.faces.as_ref().filter(|_| is_open) {
+                faces.look_for_all();
+            }
+        }
     }
 
     fn view(&self) -> Element<Message> {
@@ -130,9 +170,10 @@ impl App for Panel {
                 self.look_for_faces();
             }
 
-            Message::Found(program, known) => {
+            Message::Found(Found::All(programs)) => self.start.learn(programs),
+            Message::Found(Found::Program(program, known)) => {
                 if let Some(faces) = &mut self.faces {
-                    faces.learn(program, known);
+                    faces.learn(program, *known);
                 }
             }
 
@@ -142,18 +183,49 @@ impl App for Panel {
             Message::Heard(news) => self.status.hear(news),
             Message::MuteOrNot => self.status.mute_or_not(),
             Message::Turned(down) => self.status.turn_the_sound(down),
-            Message::Launch => self.bell.ring(),
+            Message::OpenTheMenu => desk.raise(start::NAME),
+            Message::Failed(why) => desk.say(why),
+            Message::Begin(program) => begin(&program, desk),
 
-            Message::Start(program) => {
-                if let Err(error) = vde_programs::start(&program) {
-                    desk.say(error.to_string());
+            Message::Start(Asked::First) => {
+                if let Some(program) = self.start.first() {
+                    begin(&program, desk);
+                }
+            }
+
+            Message::Start(asked) => self.start.take(asked),
+
+            Message::End(ending) => {
+                desk.leave_the_leaf();
+
+                match ending {
+                    Ending::LogOut => self.bell.leave(),
+                    Ending::Machine(leaving) => {
+                        let post = desk.post();
+
+                        leaving.begin(move |why| {
+                            post.send(Message::Failed(why));
+                        });
+                    }
                 }
             }
 
             Message::Pin(program, is_pinned) => {
-                if let Err(error) = self.pin(&program, is_pinned) {
-                    desk.say(error.to_string());
-                }
+                self.keep(
+                    |settings| &mut settings.panel.pinned,
+                    &program,
+                    is_pinned,
+                    desk,
+                );
+            }
+
+            Message::PinToTheMenu(program, is_pinned) => {
+                self.keep(
+                    |settings| &mut settings.start.pinned,
+                    &program,
+                    is_pinned,
+                    desk,
+                );
             }
         }
     }
@@ -169,20 +241,32 @@ impl Panel {
         }
     }
 
-    fn pin(&mut self, program: &str, is_pinned: bool) -> vde_toolkit::Result<()> {
-        let mut settings = Settings::load()?;
-        let pinned = &mut settings.panel.pinned;
+    fn keep(
+        &mut self,
+        kept: impl FnOnce(&mut Settings) -> &mut Vec<String>,
+        program: &str,
+        is_pinned: bool,
+        desk: &mut Desk<Message>,
+    ) {
+        let done = Settings::load().and_then(|mut settings| {
+            let kept = kept(&mut settings);
 
-        pinned.retain(|known| known != program);
+            kept.retain(|known| known != program);
 
-        if is_pinned {
-            pinned.push(program.to_owned());
+            if is_pinned {
+                kept.push(program.to_owned());
+            }
+
+            settings.save()?;
+            Ok(settings)
+        });
+
+        match done {
+            Ok(settings) => self.settings = settings,
+            Err(error) => desk.say(error.to_string()),
         }
 
-        settings.save()?;
-        self.settings = settings;
         self.look_for_faces();
-        Ok(())
     }
 
     fn shown(&self, part: Part) -> Vec<Element<Message>> {
@@ -198,7 +282,7 @@ impl Panel {
 
         match part {
             Part::Start => {
-                let start = Element::icon(Icon::Start, Some(Message::Launch));
+                let start = Element::icon(Icon::Start, None).raises(start::NAME);
 
                 vec![whole(start.told("Programs"))]
             }
@@ -274,7 +358,7 @@ impl Panel {
         let name = name_of(stack, &known);
         let is_chosen = stack.windows.iter().any(|window| window.is_active);
         let means = match (stack.windows.as_slice(), &known.entry) {
-            ([], Some(program)) => Some(Message::Start(Box::new(program.clone()))),
+            ([], Some(program)) => Some(Message::Begin(Box::new(program.clone()))),
             ([window], _) => Some(Message::Pressed(window.clone())),
             _ => None,
         };
@@ -314,6 +398,13 @@ impl Panel {
         };
 
         Element::at_most(WIDEST, Element::Item(item))
+    }
+}
+
+fn begin(program: &Program, desk: &mut Desk<Message>) {
+    match vde_programs::start(program) {
+        Ok(()) => desk.leave_the_leaf(),
+        Err(error) => desk.say(error.to_string()),
     }
 }
 
@@ -376,7 +467,7 @@ fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>) -> Menus<Message>
             entry(
                 Icon::Plus,
                 text.to_owned(),
-                Message::Start(Box::new(program.clone())),
+                Message::Begin(Box::new(program.clone())),
             )
         });
         let pin = (stack.is_pinned || program.is_some()).then(|| {
@@ -460,6 +551,7 @@ fn done() -> Result<()> {
             settings: ready.settings().as_ref().clone(),
             sources: Some(sources),
             status: Status::default(),
+            start: Start::default(),
         })?;
     }
 }

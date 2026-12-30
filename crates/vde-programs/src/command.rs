@@ -2,16 +2,28 @@ use std::{
     env,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
 };
 
 use crate::{
     entry::Entry,
     error::{Error, Result},
+    used::Used,
 };
 
 pub fn start(entry: &Entry) -> Result<()> {
+    let mut child = begun(entry)?;
+    let id = entry.id.clone();
+
+    thread::spawn(move || {
+        Used::remember(&id);
+        child.wait()
+    });
+    Ok(())
+}
+
+fn begun(entry: &Entry) -> Result<Child> {
     let name = || entry.name.clone();
     let mut words = words_of(&entry.command, &entry.name);
 
@@ -36,13 +48,10 @@ pub fn start(entry: &Entry) -> Result<()> {
         command.current_dir(folder);
     }
 
-    let mut child = command.spawn().map_err(|source| Error::NotStarted {
+    command.spawn().map_err(|source| Error::NotStarted {
         name: name(),
         source,
-    })?;
-
-    thread::spawn(move || child.wait());
-    Ok(())
+    })
 }
 
 pub fn found(program: &str) -> Option<PathBuf> {
@@ -112,9 +121,9 @@ fn words_of(command: &str, name: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{found, start, words_of};
+    use super::{begun, found, words_of};
     use crate::{
-        entry::{Entry, Kind},
+        entry::{Entry, Group, Kind},
         error::Error,
     };
 
@@ -124,6 +133,7 @@ mod tests {
             name: "Sample".to_owned(),
             about: String::new(),
             kind: Kind::Other,
+            group: Group::Other,
             icon: None,
             window: None,
             command: command.to_owned(),
@@ -152,13 +162,13 @@ mod tests {
 
     #[test]
     fn a_program_that_is_there_starts_and_one_that_is_not_says_so() {
-        assert!(start(&entry("true %U")).is_ok());
+        assert!(begun(&entry("true %U")).unwrap().wait().unwrap().success());
         assert!(matches!(
-            start(&entry("/no/such/program")),
+            begun(&entry("/no/such/program")),
             Err(Error::NotStarted { .. })
         ));
         assert!(matches!(
-            start(&entry("%U")),
+            begun(&entry("%U")),
             Err(Error::NothingToStart { .. })
         ));
     }

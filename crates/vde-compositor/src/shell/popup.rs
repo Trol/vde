@@ -147,8 +147,14 @@ impl Shell {
 
         popup.area = area;
 
+        let is_a_menu = popup.wants_the_keys;
+
         if !mem::replace(&mut popup.is_shown, true) {
             self.focus();
+
+            if is_a_menu && self.is_of_a_part(id) {
+                self.type_what_was_typed_ahead();
+            }
         }
     }
 
@@ -199,6 +205,19 @@ impl Shell {
         while let Some(menu) = self.menu().map(|menu| menu.surface) {
             self.dismiss(menu);
         }
+    }
+
+    pub(super) fn close_the_menus_of_parts(&mut self) -> bool {
+        let is_open = self
+            .menu()
+            .is_some_and(|menu| self.is_of_a_part(menu.surface));
+
+        if is_open {
+            self.dismiss_menus();
+            self.focus();
+        }
+
+        is_open
     }
 
     pub(super) fn close_popup(&mut self, id: SurfaceId) {

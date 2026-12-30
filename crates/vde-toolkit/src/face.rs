@@ -23,7 +23,7 @@ use crate::{
     desk::{Desk, Wish},
     element::Element,
     extent::Extent,
-    page::{AROUND, Deed, Fields, Look, Page},
+    page::{AROUND, Deed, Fields, Look, Page, Regions},
 };
 
 const CHANGES_IN: Duration = Duration::from_millis(180);
@@ -89,6 +89,7 @@ pub struct Face<A: App> {
     hint: Option<Hint>,
     message: Option<Message>,
     fields: Fields,
+    regions: Regions,
     was_there: Vec<u64>,
     said: Option<Appearance>,
     settled: Appearance,
@@ -150,6 +151,7 @@ impl<A: App> Face<A> {
             hint: None,
             message: None,
             fields: Fields::new(),
+            regions: Regions::new(),
             was_there: Vec::new(),
             said: None,
             settled,
@@ -317,6 +319,8 @@ impl<A: App> Face<A> {
             self.leave_what_is_raised();
         }
 
+        self.raise_what_is_wished();
+
         if let Some(Over::Palette(palette)) = &mut self.over
             && std::mem::take(&mut self.desk.has_new_pictures)
         {
@@ -347,6 +351,12 @@ impl<A: App> Face<A> {
         self.speed = None;
         self.focused = None;
         self.was_there.clear();
+    }
+
+    fn keep_the_regions(&mut self) {
+        for region in &self.page.regions {
+            self.regions.insert(region.key.clone(), region.scrolled);
+        }
     }
 
     pub fn title(&self) -> String {
@@ -564,6 +574,7 @@ impl<A: App> Face<A> {
                     is_led_by_keys: self.is_led_by_keys,
                     held: self.held().filter(|_| !is_covered),
                     fields: &self.fields,
+                    regions: &self.regions,
                 },
                 &mut on,
             );
@@ -571,6 +582,7 @@ impl<A: App> Face<A> {
             if !self.has_a_leaf() {
                 self.scrolled = page.scrolled;
                 self.page = page;
+                self.keep_the_regions();
             }
         }
 

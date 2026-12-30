@@ -3,13 +3,13 @@ use std::time::Duration;
 use vde_input::Input;
 use vde_protocol::client::{
     vde_launcher_v1::{self, VdeLauncherV1},
-    vde_shell_v1::VdeShellV1,
+    vde_shell_v1::{VdeShellV1, Way},
 };
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
 use super::{
-    Desk, Heard, LETTER, Program, SHIFT, Typed,
-    parts::{PART, overlay},
+    BUTTON, Desk, Heard, LETTER, MENU, Program, SHIFT, Typed,
+    parts::{PART, overlay, panel},
 };
 
 impl Dispatch<VdeLauncherV1, ()> for Heard {
@@ -28,11 +28,15 @@ impl Dispatch<VdeLauncherV1, ()> for Heard {
 }
 
 fn launcher(desk: &mut Desk) -> Program {
+    launcher_by(desk, Way::Search)
+}
+
+fn launcher_by(desk: &mut Desk, way: Way) -> Program {
     let mut launcher = desk.let_in(PART);
 
     launcher
         .global::<VdeShellV1>()
-        .get_launcher(&launcher.handle, ());
+        .get_launcher(way, &launcher.handle, ());
     desk.talk(&mut launcher);
     launcher
 }
@@ -159,7 +163,7 @@ fn another_part_may_ask_for_the_launcher() {
     let mut launcher = launcher(&mut desk);
     let mut panel = desk.let_in(PART);
 
-    panel.global::<VdeShellV1>().open_launcher();
+    panel.global::<VdeShellV1>().open_launcher(Way::Search);
     desk.talk(&mut panel);
     desk.talk(&mut launcher);
 
@@ -184,4 +188,57 @@ fn nothing_happens_while_there_is_no_launcher_and_the_next_one_is_asked_anew() {
     desk.talk(&mut second);
 
     assert_eq!(second.heard.asked, 1);
+}
+
+#[test]
+fn a_menu_is_asked_where_the_person_prefers_it_and_the_search_where_there_is_none() {
+    let mut desk = Desk::new();
+    let mut search = launcher(&mut desk);
+
+    desk.shell
+        .choose_programs_by(vde_protocol::server::vde_shell_v1::Way::Menu);
+    desk.shell.open_the_launcher();
+    desk.talk(&mut search);
+    assert_eq!(search.heard.asked, 1);
+
+    let mut menu = launcher_by(&mut desk, Way::Menu);
+
+    desk.shell.open_the_launcher();
+    desk.talk(&mut menu);
+    desk.talk(&mut search);
+    assert_eq!((menu.heard.asked, search.heard.asked), (1, 1));
+}
+
+#[test]
+fn a_menu_of_a_panel_is_typed_into_from_before_it_came_and_closed_when_asked_for_again() {
+    let mut desk = Desk::new();
+    let mut shell = launcher(&mut desk);
+    let _keys = shell.seat();
+    let part = shell.shown_part(&mut desk, panel);
+    let positioner = shell.positioner(BUTTON, MENU);
+
+    desk.shell.open_the_launcher();
+    desk.key(LETTER, true, 1);
+    desk.key(LETTER, false, 1);
+
+    let menu = shell.menu_of_a_part(&part.raw, &positioner);
+
+    desk.talk(&mut shell);
+    shell.show_the_menu(&menu);
+    desk.talk(&mut shell);
+    desk.talk(&mut shell);
+
+    assert_eq!(
+        typed(&shell),
+        [(LETTER.into(), true), (LETTER.into(), false)]
+    );
+    assert_eq!(shell.heard.asked, 1);
+
+    desk.shell.open_the_launcher();
+    desk.talk(&mut shell);
+    assert_eq!(shell.heard.asked, 1);
+
+    desk.shell.open_the_launcher();
+    desk.talk(&mut shell);
+    assert_eq!(shell.heard.asked, 2);
 }

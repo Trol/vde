@@ -7,7 +7,8 @@ use vde_widgets::{
 };
 
 use crate::element::{
-    Button, Drawn, Element, Item, Menus, Setting, Sign, Text, Tile, Tone, Turned, Typing, Way,
+    Button, Cell, Drawn, Element, Item, Many, Menus, Setting, Sign, Text, Tile, Tone, Turned,
+    Typing, Way,
 };
 
 pub const AROUND: f32 = 16.0;
@@ -25,6 +26,7 @@ const RADIUS: f32 = 7.0;
 const MOST_LINES: usize = 400;
 
 pub type Fields = HashMap<String, TextField>;
+pub type Regions = HashMap<String, f32>;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Look<'a> {
@@ -35,6 +37,7 @@ pub struct Look<'a> {
     pub is_led_by_keys: bool,
     pub held: Option<u64>,
     pub fields: &'a Fields,
+    pub regions: &'a Regions,
 }
 
 #[derive(Clone)]
@@ -69,11 +72,21 @@ pub struct Target<M> {
     pub menu: Option<Menus<M>>,
     pub wheeled: Option<Turned<M, i32>>,
     pub told: Option<String>,
+    pub region: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Region {
+    pub key: String,
+    pub view: Rect,
+    pub scrolled: f32,
+    pub most: f32,
 }
 
 pub struct Page<M> {
     pub view: Rect,
     pub targets: Vec<Target<M>>,
+    pub regions: Vec<Region>,
     pub scrolled: f32,
     pub most: f32,
 }
@@ -84,6 +97,8 @@ struct Pen<'a, 'b, M> {
     view: Rect,
     behind: Rgb,
     raises: Option<&'static str>,
+    region: Option<usize>,
+    regions: Vec<Region>,
     targets: Vec<Target<M>>,
 }
 
@@ -92,6 +107,7 @@ impl<M> Default for Page<M> {
         Self {
             view: Rect::default(),
             targets: Vec::new(),
+            regions: Vec::new(),
             scrolled: 0.0,
             most: 0.0,
         }
@@ -131,12 +147,14 @@ impl<M: Clone> Page<M> {
             view,
             behind,
             raises: None,
+            region: None,
+            regions: Vec::new(),
             targets: Vec::new(),
         };
 
         pen.draw(root, whole, 0);
 
-        let targets = pen.targets;
+        let (targets, regions) = (pen.targets, pen.regions);
 
         on.scrolled("page", view, (scrolled, most), false);
         on.clip_to(outer);
@@ -144,6 +162,7 @@ impl<M: Clone> Page<M> {
         Self {
             view,
             targets,
+            regions,
             scrolled,
             most,
         }
@@ -163,7 +182,24 @@ impl<M: Clone> Page<M> {
     pub fn at(&self, x: f32, y: f32) -> Option<&Target<M>> {
         self.targets
             .iter()
-            .rfind(|target| self.view.holds(x, y) && target.rect.holds(x, y))
+            .rfind(|target| self.view_of(target).holds(x, y) && target.rect.holds(x, y))
+    }
+
+    pub fn region_at(&self, x: f32, y: f32) -> Option<&Region> {
+        self.regions
+            .iter()
+            .rfind(|region| region.most > 0.0 && region.view.holds(x, y))
+    }
+
+    pub fn region_of(&self, who: u64) -> Option<&Region> {
+        self.regions.get(self.of(who)?.region?)
+    }
+
+    fn view_of(&self, target: &Target<M>) -> Rect {
+        target
+            .region
+            .and_then(|region| self.regions.get(region))
+            .map_or(self.view, |region| region.view)
     }
 
     pub fn of(&self, who: u64) -> Option<&Target<M>> {
@@ -190,19 +226,23 @@ impl<M: Clone> Page<M> {
     }
 
     pub fn scrolled_to_show(&self, who: u64, margin: f32) -> f32 {
-        let Some(target) = self.of(who) else {
-            return self.scrolled;
+        let (view, scrolled, most) = match self.region_of(who) {
+            Some(region) => (region.view, region.scrolled, region.most),
+            None => (self.view, self.scrolled, self.most),
         };
-        let above = self.view.y + margin - target.rect.y;
-        let below = target.rect.bottom() + margin - self.view.bottom();
+        let Some(target) = self.of(who) else {
+            return scrolled;
+        };
+        let above = view.y + margin - target.rect.y;
+        let below = target.rect.bottom() + margin - view.bottom();
 
         let wanted = if above > 0.0 {
-            self.scrolled - above
+            scrolled - above
         } else {
-            self.scrolled + below.max(0.0)
+            scrolled + below.max(0.0)
         };
 
-        wanted.clamp(0.0, self.most)
+        wanted.clamp(0.0, most)
     }
 }
 
@@ -221,6 +261,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Item(item) => self.draw_item(item, rect, who),
             Element::Tile(tile) => self.draw_tile(tile, rect, who),
             Element::Sign(sign) => self.draw_sign(sign, rect, who),
+            Element::Cell(cell) => self.draw_cell(cell, rect, who),
+            Element::Many(many) => self.draw_many(many, rect, who),
+            Element::Scrolled(key, inner) => self.draw_scrolled(key, inner, rect, who),
 
             Element::Setting {
                 name,
@@ -331,6 +374,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             menu,
             wheeled: None,
             told: None,
+            region: self.region,
         });
     }
 
@@ -341,6 +385,124 @@ impl<M: Clone> Pen<'_, '_, M> {
             (None, None, Some(_)) => Deed::OpenTheMenu,
             (None, None, None) => Deed::Nothing,
         }
+    }
+
+    fn draw_scrolled(&mut self, key: &str, inner: &Element<M>, rect: Rect, who: u64) {
+        let height = tall(inner, rect.width, self.on.measure);
+        let most = (height - rect.height).max(0.0).round();
+        let scrolled = self
+            .look
+            .regions
+            .get(key)
+            .map_or(0.0, |scrolled| scrolled.clamp(0.0, most));
+        let whole = Rect {
+            y: rect.y - scrolled.round(),
+            height: height.max(rect.height),
+            ..rect
+        };
+
+        self.regions.push(Region {
+            key: key.to_owned(),
+            view: rect,
+            scrolled,
+            most,
+        });
+
+        let region = self.region.replace(self.regions.len() - 1);
+        let view = std::mem::replace(&mut self.view, rect);
+        let outer = self.on.clip_within(rect);
+
+        self.draw(inner, whole, named((who, key)));
+        self.on.scrolled(key, rect, (scrolled, most), false);
+        self.on.clip_to(outer);
+        self.view = view;
+        self.region = region;
+    }
+
+    fn draw_many(&mut self, many: &Many<M>, rect: Rect, who: u64) {
+        let between = self.on.of(BETWEEN_ITEMS);
+        let (columns, wide) = columns_of(many, rect.width, self.on.measure);
+        let tall = self.on.of(many.tall);
+        let step = tall + between;
+        let first = ((self.view.y - rect.y) / step).floor().max(1.0) as usize - 1;
+        let last = ((self.view.bottom() - rect.y) / step).ceil().max(0.0) as usize + 1;
+
+        for place in first * columns..many.count.min(last * columns) {
+            let cell = Rect::new(
+                (rect.x + (place % columns) as f32 * (wide + between)).round(),
+                (rect.y + (place / columns) as f32 * step).round(),
+                wide.floor(),
+                tall,
+            );
+
+            self.draw(&(many.made)(place), cell, named((who, place)));
+        }
+    }
+
+    fn draw_cell(&mut self, cell: &Cell<M>, rect: Rect, who: u64) {
+        const MOST_LINES: usize = 2;
+
+        let wear = *self.on.wear;
+        let radius = self.on.of(RADIUS);
+        let deed = self.deed_of(cell.means.as_ref(), cell.menu.as_ref());
+
+        if self.is_seen(rect) {
+            let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
+            let over = mixed(self.behind, wear.raised, 0.8);
+            let chosen = mixed(self.behind, wear.accent, 0.18);
+            let behind = match (cell.is_chosen, is_pointed) {
+                (true, _) => chosen,
+                (false, true) => over,
+                (false, false) => self.behind,
+            };
+
+            if cell.is_chosen {
+                self.on.fill(rect, chosen, radius);
+            }
+
+            self.on.glow(
+                ("cell", who),
+                rect,
+                over,
+                radius,
+                is_pointed && !cell.is_chosen,
+            );
+
+            let (side, above) = (self.on.of(cell.side), self.on.of(BETWEEN));
+            let picture = Rect::new(rect.x, rect.y + above, rect.width, side);
+
+            if let Some(drawn) = &cell.picture {
+                self.on.picture(picture.centered(side, side), drawn);
+            } else {
+                self.on
+                    .icon_within(picture, cell.side * 0.7, cell.icon, wear.accent_ink, behind);
+            }
+
+            let height = line_height(Size::Small, self.on.measure);
+            let aside = self.on.of(BEFORE_THE_TEXT);
+            let ink = Ink::of(self.colour_of(cell.tone), behind).small();
+            let lines = self.on.measure.wrapped(
+                Size::Small,
+                &cell.name,
+                (rect.width - 2.0 * aside).max(1.0),
+                MOST_LINES,
+            );
+
+            for (place, line) in lines.iter().enumerate() {
+                let row = Rect::new(
+                    rect.x + aside,
+                    picture.bottom() + self.on.of(BEFORE_THE_TEXT) + height * place as f32,
+                    rect.width - 2.0 * aside,
+                    height,
+                );
+
+                self.on.middle(row, line, ink);
+            }
+
+            self.ring(who, rect);
+        }
+
+        self.target(who, rect, deed, cell.menu.clone());
     }
 
     fn draw_tile(&mut self, tile: &Tile<M>, rect: Rect, who: u64) {
@@ -481,6 +643,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             menu: None,
             wheeled: sign.wheeled.clone(),
             told: None,
+            region: self.region,
         });
         self.ring(who, rect);
     }
@@ -837,6 +1000,8 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
     match element {
         Element::Told(_, inner) | Element::Raises(_, inner) => wide(inner, measure),
         Element::Tile(tile) => measure.of(tile.side),
+        Element::Cell(cell) => measure.of(cell.side * 2.0),
+        Element::Scrolled(_, inner) => wide(inner, measure),
 
         Element::Text(text) => measure.width_as(text.size, text.is_bold, &text.text),
 
@@ -863,6 +1028,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         }
 
         Element::Picture(_, side) => measure.of(*side),
+        Element::Typing(typing) if typing.is_wide => f32::MAX,
         Element::Typing(_) => measure.of(220.0),
         Element::Drawn(drawn) => drawn.wide.map_or(f32::MAX, |wide| measure.of(wide)),
 
@@ -891,6 +1057,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
 
         Element::Prose(_)
         | Element::Item(_)
+        | Element::Many(_)
         | Element::Middle(_)
         | Element::Setting { .. }
         | Element::Spread
@@ -904,6 +1071,18 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
     match element {
         Element::Told(_, inner) | Element::Raises(_, inner) => tall(inner, width, measure),
         Element::Tile(tile) => measure.of(tile.side),
+        Element::Scrolled(..) => 0.0,
+        Element::Cell(cell) => {
+            measure.of(cell.side + BETWEEN + 2.0 * BEFORE_THE_TEXT)
+                + 2.0 * line_height(Size::Small, measure)
+        }
+        Element::Many(many) => {
+            let (columns, _) = columns_of(many, width, measure);
+            let rows = many.count.div_ceil(columns) as f32;
+            let between = measure.of(BETWEEN_ITEMS);
+
+            (rows * (measure.of(many.tall) + between) - between).max(0.0)
+        }
         Element::Text(text) => line_height(text.size, measure),
 
         Element::Prose(text) => {
@@ -961,6 +1140,33 @@ fn gaps<M>(all: &[Element<M>], measure: &Measure) -> Vec<f32> {
             Some(_) => measure.of(BETWEEN),
         })
         .collect()
+}
+
+fn columns_of<M>(many: &Many<M>, width: f32, measure: &Measure) -> (usize, f32) {
+    let between = measure.of(BETWEEN_ITEMS);
+    let columns = many.wide.map_or(1.0, |wide| {
+        ((width + between) / (measure.of(wide) + between))
+            .floor()
+            .max(1.0)
+    });
+
+    (
+        columns as usize,
+        ((width - between * (columns - 1.0)) / columns).max(1.0),
+    )
+}
+
+pub fn stretches<M>(element: &Element<M>) -> bool {
+    match element.bare() {
+        Element::Scrolled(..) => true,
+        Element::Several(_, all) => all.iter().any(stretches),
+        Element::AtMost(_, inner) | Element::Middle(inner) => stretches(inner),
+        _ => false,
+    }
+}
+
+fn takes_what_is_left<M>(element: &Element<M>) -> bool {
+    matches!(element.bare(), Element::Spread) || stretches(element)
 }
 
 fn is_an_item<M>(element: &Element<M>) -> bool {
@@ -1028,7 +1234,12 @@ fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Re
         .zip(&widths)
         .map(|(element, width)| tall(element, *width, measure))
         .collect();
-    let tallest = talls.iter().copied().fold(0.0, f32::max);
+    let is_stretched = all.iter().any(stretches);
+    let tallest = if is_stretched {
+        within.height
+    } else {
+        talls.iter().copied().fold(0.0, f32::max)
+    };
 
     let mut left = within.x;
 
@@ -1037,6 +1248,8 @@ fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Re
         .zip(talls)
         .zip(gaps)
         .map(|((width, tall), gap)| {
+            let tall = if is_stretched { tallest } else { tall };
+
             left += gap;
 
             let rect = Rect::new(
@@ -1067,7 +1280,7 @@ fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect
     let taken: f32 = sizes.iter().map(|(_, tall)| tall).chain(&gaps).sum();
     let spreads = all
         .iter()
-        .filter(|element| matches!(element.bare(), Element::Spread))
+        .filter(|element| takes_what_is_left(element))
         .count();
     let share = (within.height - taken).max(0.0) / spreads.max(1) as f32;
     let mut top = within.y;
@@ -1076,8 +1289,8 @@ fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect
         .zip(sizes)
         .zip(gaps)
         .map(|((element, (width, tall)), between)| {
-            let height = if matches!(element.bare(), Element::Spread) {
-                share.floor()
+            let height = if takes_what_is_left(element) {
+                share.floor() + tall
             } else {
                 tall
             };
@@ -1118,6 +1331,7 @@ mod tests {
                 is_led_by_keys: false,
                 held: None,
                 fields: &HashMap::new(),
+                regions: &HashMap::new(),
             },
             &mut sketch,
         )

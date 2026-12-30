@@ -6,7 +6,7 @@ use std::{
 
 use crate::{
     command::found,
-    entry::{Entry, Kind, Person},
+    entry::{Entry, Group, Kind, Person},
     folders::{of_data, said},
 };
 
@@ -80,6 +80,7 @@ fn beside_this_program() -> impl Iterator<Item = Entry> {
             name: name.to_owned(),
             about: about.to_owned(),
             kind,
+            group: Group::System,
             command: format!("\"{}\"", program.display()),
             folder: None,
             needs: None,

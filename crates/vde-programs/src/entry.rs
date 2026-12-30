@@ -10,12 +10,28 @@ pub enum Kind {
     Other,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Group {
+    Internet,
+    Office,
+    Pictures,
+    Media,
+    Games,
+    Building,
+    Learning,
+    Tools,
+    System,
+    #[default]
+    Other,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub id: String,
     pub name: String,
     pub about: String,
     pub kind: Kind,
+    pub group: Group,
     pub icon: Option<String>,
     pub window: Option<String>,
     pub command: String,
@@ -83,16 +99,16 @@ impl Entry {
             return None;
         }
 
+        let categories = listed(said.get("Categories").copied().unwrap_or_default(), ';');
+
         Some(Self {
             id: id.to_owned(),
             name: of_the_person("Name")?,
             about: of_the_person("GenericName")
                 .or_else(|| of_the_person("Comment"))
                 .unwrap_or_default(),
-            kind: Kind::of(&listed(
-                said.get("Categories").copied().unwrap_or_default(),
-                ';',
-            )),
+            kind: Kind::of(&categories),
+            group: Group::of(&categories),
             icon: of_the_person("Icon").filter(|icon| !icon.is_empty()),
             window: plain("StartupWMClass"),
             command: plain("Exec")?,
@@ -117,6 +133,60 @@ impl Kind {
             .into_iter()
             .find(|(category, _)| categories.iter().any(|known| known == category))
             .map_or(Self::Other, |(_, kind)| kind)
+    }
+}
+
+impl Group {
+    pub const ALL: [Self; 10] = [
+        Self::Internet,
+        Self::Office,
+        Self::Pictures,
+        Self::Media,
+        Self::Games,
+        Self::Building,
+        Self::Learning,
+        Self::Tools,
+        Self::System,
+        Self::Other,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Internet => "Internet",
+            Self::Office => "Office",
+            Self::Pictures => "Pictures",
+            Self::Media => "Sound and video",
+            Self::Games => "Games",
+            Self::Building => "Programming",
+            Self::Learning => "Learning",
+            Self::Tools => "Tools",
+            Self::System => "System",
+            Self::Other => "Other",
+        }
+    }
+
+    fn of(categories: &[String]) -> Self {
+        const KNOWN: [(&str, Group); 14] = [
+            ("Game", Group::Games),
+            ("Development", Group::Building),
+            ("Office", Group::Office),
+            ("Graphics", Group::Pictures),
+            ("AudioVideo", Group::Media),
+            ("Audio", Group::Media),
+            ("Video", Group::Media),
+            ("Network", Group::Internet),
+            ("Education", Group::Learning),
+            ("Science", Group::Learning),
+            ("Settings", Group::System),
+            ("System", Group::System),
+            ("Utility", Group::Tools),
+            ("Accessibility", Group::Tools),
+        ];
+
+        KNOWN
+            .into_iter()
+            .find(|(category, _)| categories.iter().any(|known| known == category))
+            .map_or(Self::Other, |(_, group)| group)
     }
 }
 
@@ -170,7 +240,7 @@ fn unescaped(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, Kind, Person};
+    use super::{Entry, Group, Kind, Person};
 
     const EDITOR: &str = "
 [Desktop Entry]
@@ -213,6 +283,7 @@ Exec=editor --new
                 name: "Editor".to_owned(),
                 about: "Text Editor".to_owned(),
                 kind: Kind::Writing,
+                group: Group::Tools,
                 icon: Some("accessories-editor".to_owned()),
                 window: None,
                 command: "editor %F".to_owned(),

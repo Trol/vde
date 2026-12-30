@@ -128,7 +128,14 @@ impl<A: App> Face<A> {
                 let whole = self.unscrolled.trunc();
 
                 self.unscrolled -= whole;
-                self.scrolled = (self.scrolled + whole).clamp(0.0, self.page.most);
+
+                if let Some(region) = self.page.region_at(at.0, at.1) {
+                    let scrolled = (region.scrolled + whole).clamp(0.0, region.most);
+
+                    self.regions.insert(region.key.clone(), scrolled);
+                } else {
+                    self.scrolled = (self.scrolled + whole).clamp(0.0, self.page.most);
+                }
             }
         }
     }

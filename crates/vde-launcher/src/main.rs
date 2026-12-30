@@ -4,10 +4,13 @@ use std::{process::ExitCode, rc::Rc, sync::Arc, thread};
 
 use parking_lot::Mutex;
 use vde_core::Picture;
-use vde_programs::{Entry, Icons, Kind, Shelf};
+use vde_programs::{Entry, Icons, Kind, Shelf, Used};
 use vde_toolkit::{
-    App, Asking, Command, Desk, Element, Place, Ready, config::Settings, theme::Appearance,
-    wayland::Summons, widgets::Icon,
+    App, Asking, Command, Desk, Element, Place, Ready,
+    config::Settings,
+    theme::Appearance,
+    wayland::{Choosing, Summons},
+    widgets::Icon,
 };
 
 use crate::error::Result;
@@ -95,6 +98,16 @@ impl App for Launcher {
     }
 }
 
+fn most_used_first(mut programs: Vec<Entry>) -> Vec<Entry> {
+    let used = Used::load();
+
+    programs.sort_by(|one, other| {
+        used.weight_of(&other.id)
+            .total_cmp(&used.weight_of(&one.id))
+    });
+    programs
+}
+
 fn icons_of(settings: &Settings) -> (Option<String>, bool) {
     (
         settings.icons.theme.clone(),
@@ -127,7 +140,7 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
-    let mut summons = Summons::awaited()?;
+    let mut summons = Summons::awaited(Choosing::BySearch)?;
     let ready = Ready::new()?;
     let shelf = Arc::<Mutex<Shelf>>::default();
     let filled = Arc::clone(&shelf);
@@ -142,7 +155,7 @@ fn done() -> Result<()> {
     loop {
         summons.wait()?;
         ready.run(Launcher {
-            programs: vde_programs::all(),
+            programs: most_used_first(vde_programs::all()),
             pictures: Vec::new(),
             shelf: Arc::clone(&shelf),
             settings: ready.settings(),

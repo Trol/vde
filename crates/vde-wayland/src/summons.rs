@@ -1,6 +1,6 @@
 use vde_protocol::client::{
     vde_launcher_v1::{self, VdeLauncherV1},
-    vde_shell_v1::VdeShellV1,
+    vde_shell_v1::{VdeShellV1, Way},
 };
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop,
@@ -14,6 +14,12 @@ pub(crate) struct Reached<S> {
     pub connection: Connection,
     pub queue: EventQueue<S>,
     pub shell: VdeShellV1,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choosing {
+    BySearch,
+    FromAMenu,
 }
 
 #[derive(Clone, Debug)]
@@ -56,18 +62,32 @@ where
     }
 }
 
+impl From<Choosing> for Way {
+    fn from(choosing: Choosing) -> Self {
+        match choosing {
+            Choosing::BySearch => Self::Search,
+            Choosing::FromAMenu => Self::Menu,
+        }
+    }
+}
+
 impl Bell {
-    pub fn ring(&self) {
-        self.shell.open_launcher();
+    pub fn ring(&self, choosing: Choosing) {
+        self.shell.open_launcher(choosing.into());
+        let _ = self.connection.flush();
+    }
+
+    pub fn leave(&self) {
+        self.shell.leave();
         let _ = self.connection.flush();
     }
 }
 
 impl Summons {
-    pub fn awaited() -> Result<Self> {
+    pub fn awaited(choosing: Choosing) -> Result<Self> {
         let Reached { queue, shell, .. } = Reached::new()?;
 
-        shell.get_launcher(&queue.handle(), ());
+        shell.get_launcher(choosing.into(), &queue.handle(), ());
         shell.destroy();
 
         Ok(Self {

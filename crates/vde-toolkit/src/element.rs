@@ -58,6 +58,26 @@ pub struct Tile<M> {
     pub menu: Option<Menus<M>>,
 }
 
+#[derive(Clone)]
+pub struct Cell<M> {
+    pub name: String,
+    pub icon: Icon,
+    pub picture: Option<Picture>,
+    pub side: f32,
+    pub tone: Tone,
+    pub is_chosen: bool,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+}
+
+#[derive(Clone)]
+pub struct Many<M> {
+    pub count: usize,
+    pub wide: Option<f32>,
+    pub tall: f32,
+    pub made: Rc<dyn Fn(usize) -> Element<M>>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Leaf<M> {
     pub view: Element<M>,
@@ -103,6 +123,7 @@ pub struct Typing<M> {
     pub unless_typed: String,
     pub icon: Option<Icon>,
     pub takes_the_keys: bool,
+    pub is_wide: bool,
     pub typed: Turned<M, String>,
     pub entered: Option<M>,
 }
@@ -122,6 +143,9 @@ pub enum Element<M> {
     Button(Button<M>),
     Item(Item<M>),
     Tile(Tile<M>),
+    Cell(Cell<M>),
+    Many(Many<M>),
+    Scrolled(String, Box<Self>),
     Sign(Sign<M>),
     Setting {
         name: String,
@@ -155,6 +179,13 @@ impl<M> fmt::Debug for Element<M> {
             Self::Button(button) => named("Button", &button.text),
             Self::Item(item) => named("Item", &item.text),
             Self::Tile(tile) => named("Tile", &tile.name),
+            Self::Cell(cell) => named("Cell", &cell.name),
+            Self::Many(many) => formatter.debug_tuple("Many").field(&many.count).finish(),
+            Self::Scrolled(key, inner) => formatter
+                .debug_tuple("Scrolled")
+                .field(key)
+                .field(inner)
+                .finish(),
             Self::Sign(sign) => named("Sign", &sign.text),
             Self::Setting { name, .. } => named("Setting", name),
             Self::Typing(typing) => named("Typing", &typing.key),
@@ -270,6 +301,7 @@ impl<M> Element<M> {
             unless_typed: String::new(),
             icon: None,
             takes_the_keys: false,
+            is_wide: false,
             typed: Rc::new(typed),
             entered: None,
         })
@@ -295,6 +327,10 @@ impl<M> Element<M> {
         Self::Middle(Box::new(inner))
     }
 
+    pub fn scrolled(key: impl Into<String>, inner: Self) -> Self {
+        Self::Scrolled(key.into(), Box::new(inner))
+    }
+
     pub fn told(self, about: impl Into<String>) -> Self {
         Self::Told(about.into(), Box::new(self))
     }
@@ -317,6 +353,7 @@ impl<M> Element<M> {
             Self::Card(inner)
             | Self::AtMost(_, inner)
             | Self::Middle(inner)
+            | Self::Scrolled(_, inner)
             | Self::Told(_, inner)
             | Self::Raises(_, inner) => inner.each_typing(done),
             _ => {}

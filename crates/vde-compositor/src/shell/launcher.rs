@@ -1,47 +1,74 @@
 use std::time::Duration;
 
 use vde_input::Input;
-use vde_protocol::server::vde_launcher_v1::VdeLauncherV1;
+use vde_protocol::server::{vde_launcher_v1::VdeLauncherV1, vde_shell_v1::Way};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
 
 use super::Shell;
 
 #[derive(Debug)]
-pub struct Launcher {
+struct Launcher {
     raw: VdeLauncherV1,
+    way: Way,
+}
+
+#[derive(Debug)]
+pub struct Launchers {
+    pub prefers: Way,
+    all: Vec<Launcher>,
     is_on_its_way: bool,
     typed_ahead: Vec<(Input, Duration)>,
 }
 
+impl Default for Launchers {
+    fn default() -> Self {
+        Self {
+            prefers: Way::Search,
+            all: Vec::new(),
+            is_on_its_way: false,
+            typed_ahead: Vec::new(),
+        }
+    }
+}
+
 impl Shell {
+    pub fn choose_programs_by(&mut self, way: Way) {
+        self.launchers.prefers = way;
+    }
+
     pub fn open_the_launcher(&mut self) {
-        if self.close_the_overlay() {
+        self.open_a_launcher(self.launchers.prefers);
+    }
+
+    pub(super) fn open_a_launcher(&mut self, way: Way) {
+        if self.close_the_overlay() || self.close_the_menus_of_parts() {
             return;
         }
 
-        if let Some(launcher) = &mut self.launcher
-            && !launcher.is_on_its_way
-        {
+        let Launchers {
+            all, is_on_its_way, ..
+        } = &mut self.launchers;
+        let asked = all
+            .iter()
+            .find(|launcher| launcher.way == way)
+            .or_else(|| all.first());
+
+        if let Some(launcher) = asked.filter(|_| !*is_on_its_way) {
             launcher.raw.asked();
-            launcher.is_on_its_way = true;
+            *is_on_its_way = true;
         }
     }
 
-    pub(super) fn let_launch(&mut self, raw: VdeLauncherV1) {
+    pub(super) fn let_launch(&mut self, raw: VdeLauncherV1, way: Way) {
         self.forget_what_was_typed_ahead();
-        self.launcher = Some(Launcher {
-            raw,
-            is_on_its_way: false,
-            typed_ahead: Vec::new(),
-        });
+        self.launchers.all.retain(|launcher| launcher.way != way);
+        self.launchers.all.push(Launcher { raw, way });
     }
 
     pub(super) fn is_typed_ahead(&mut self, input: Input, at: Duration) -> bool {
         const PATIENCE: Duration = Duration::from_secs(3);
 
-        let Some(launcher) = &mut self.launcher else {
-            return false;
-        };
+        let launcher = &mut self.launchers;
 
         if !launcher.is_on_its_way || !matches!(input, Input::Key { .. }) {
             return false;
@@ -81,12 +108,8 @@ impl Shell {
     }
 
     fn taken_from_the_launcher(&mut self) -> Vec<(Input, Duration)> {
-        let Some(launcher) = &mut self.launcher else {
-            return Vec::new();
-        };
-
-        launcher.is_on_its_way = false;
-        std::mem::take(&mut launcher.typed_ahead)
+        self.launchers.is_on_its_way = false;
+        std::mem::take(&mut self.launchers.typed_ahead)
     }
 }
 
@@ -103,13 +126,13 @@ impl Dispatch<VdeLauncherV1, ()> for Shell {
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &VdeLauncherV1, (): &()) {
-        if shell
-            .launcher
-            .as_ref()
-            .is_some_and(|launcher| launcher.raw == *raw)
-        {
+        let launchers = &mut shell.launchers.all;
+        let before = launchers.len();
+
+        launchers.retain(|launcher| launcher.raw != *raw);
+
+        if launchers.len() != before {
             shell.forget_what_was_typed_ahead();
-            shell.launcher = None;
         }
     }
 }

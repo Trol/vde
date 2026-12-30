@@ -46,7 +46,7 @@ impl Dispatch<VdeShellSurfaceV1, ()> for Heard {
 
 delegate_noop!(Heard: VdeShellV1);
 
-fn panel(
+pub fn panel(
     shell: &VdeShellV1,
     surface: &WlSurface,
     output: &WlOutput,

@@ -2,7 +2,7 @@ use vde_config::Corner;
 use vde_core::{Edge, Point, Rect, Scale, Size};
 use vde_protocol::server::{
     vde_shell_surface_v1::{self, VdeShellSurfaceV1},
-    vde_shell_v1::{self, VdeShellV1},
+    vde_shell_v1::{self, VdeShellV1, Way},
 };
 use vde_wm::Placement;
 use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::{
@@ -663,13 +663,17 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 take(made, &surface, &output, Station::Notices);
             }
 
-            vde_shell_v1::Request::GetLauncher { id } => {
+            vde_shell_v1::Request::GetLauncher { id, way } => {
                 let made = data.init(id, ());
 
-                shell.let_launch(made);
+                shell.let_launch(made, way.into_result().unwrap_or(Way::Search));
             }
 
-            vde_shell_v1::Request::OpenLauncher => shell.open_the_launcher(),
+            vde_shell_v1::Request::OpenLauncher { way } => {
+                shell.open_a_launcher(way.into_result().unwrap_or(Way::Search));
+            }
+
+            vde_shell_v1::Request::Leave => shell.is_left = true,
 
             vde_shell_v1::Request::GetWindows { id } => {
                 let made = data.init(id, ());

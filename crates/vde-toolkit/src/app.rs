@@ -74,6 +74,14 @@ pub trait App {
         None
     }
 
+    fn leaf_turned(
+        &mut self,
+        _name: &'static str,
+        _is_open: bool,
+        _desk: &mut Desk<Self::Message>,
+    ) {
+    }
+
     fn page(&self) -> String {
         String::new()
     }

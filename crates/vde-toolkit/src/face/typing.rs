@@ -191,7 +191,14 @@ impl<A: App> Face<A> {
         self.is_led_by_keys = true;
 
         if let Some(who) = self.focused {
-            self.scrolled = self.page.scrolled_to_show(who, self.measure.of(MARGIN));
+            let scrolled = self.page.scrolled_to_show(who, self.measure.of(MARGIN));
+
+            match self.page.region_of(who) {
+                Some(region) => {
+                    self.regions.insert(region.key.clone(), scrolled);
+                }
+                None => self.scrolled = scrolled,
+            }
         }
     }
 

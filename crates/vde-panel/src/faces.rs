@@ -13,10 +13,22 @@ pub struct Known {
     pub picture: Option<Picture>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    Program(String, Box<Known>),
+    All(Vec<Known>),
+}
+
+#[derive(Debug)]
+enum Ask {
+    Program(String),
+    All,
+}
+
 #[derive(Debug)]
 pub struct Faces {
     known: HashMap<String, Known>,
-    asks: Sender<String>,
+    asks: Sender<Ask>,
 }
 
 impl Known {
@@ -29,7 +41,7 @@ impl Faces {
     pub fn found_by(
         theme: Option<String>,
         is_dark: bool,
-        told: impl Fn(String, Known) -> bool + Send + 'static,
+        told: impl Fn(Found) -> bool + Send + 'static,
     ) -> Self {
         let (asks, asked) = channel();
 
@@ -55,9 +67,13 @@ impl Faces {
         for program in programs {
             if !program.is_empty() && !self.known.contains_key(program) {
                 self.known.insert(program.to_owned(), Known::default());
-                let _ = self.asks.send(program.to_owned());
+                let _ = self.asks.send(Ask::Program(program.to_owned()));
             }
         }
+    }
+
+    pub fn look_for_all(&self) {
+        let _ = self.asks.send(Ask::All);
     }
 
     pub fn learn(&mut self, program: String, known: Known) {
@@ -66,29 +82,54 @@ impl Faces {
 }
 
 fn look_up(
-    asked: &Receiver<String>,
+    asked: &Receiver<Ask>,
     theme: Option<&str>,
     is_dark: bool,
-    told: impl Fn(String, Known) -> bool,
+    told: impl Fn(Found) -> bool,
 ) {
     const SIDE: u32 = 64;
 
     let mut shelf = Shelf::default();
     let mut programs: Vec<Entry> = Vec::new();
 
-    for program in asked {
-        if vde_programs::of_a_window(&programs, &program).is_none() {
-            programs = vde_programs::all();
-        }
+    for ask in asked {
+        let found = match ask {
+            Ask::Program(program) => {
+                if vde_programs::of_a_window(&programs, &program).is_none() {
+                    programs = vde_programs::all();
+                }
 
-        let entry = vde_programs::of_a_window(&programs, &program).cloned();
-        let icon = entry
-            .as_ref()
-            .and_then(|entry| entry.icon.as_deref())
-            .unwrap_or(&program);
-        let picture = shelf.icons(theme, is_dark).drawn(icon, SIDE);
+                let entry = vde_programs::of_a_window(&programs, &program).cloned();
+                let icon = entry
+                    .as_ref()
+                    .and_then(|entry| entry.icon.as_deref())
+                    .unwrap_or(&program);
+                let picture = shelf.icons(theme, is_dark).drawn(icon, SIDE);
 
-        if !told(program, Known { entry, picture }) {
+                Found::Program(program, Box::new(Known { entry, picture }))
+            }
+
+            Ask::All => {
+                programs = vde_programs::all();
+
+                let icons = shelf.icons(theme, is_dark);
+
+                Found::All(
+                    programs
+                        .iter()
+                        .map(|entry| Known {
+                            picture: entry
+                                .icon
+                                .as_deref()
+                                .and_then(|icon| icons.drawn(icon, SIDE)),
+                            entry: Some(entry.clone()),
+                        })
+                        .collect(),
+                )
+            }
+        };
+
+        if !told(found) {
             return;
         }
     }
@@ -98,26 +139,26 @@ fn look_up(
 mod tests {
     use std::{sync::mpsc::channel, time::Duration};
 
-    use super::{Faces, Known};
+    use super::{Faces, Found, Known};
 
     #[test]
     fn a_program_is_looked_up_once() {
         const PATIENCE: Duration = Duration::from_secs(10);
 
         let (sender, told) = channel();
-        let mut faces = Faces::found_by(None, true, move |program, known| {
-            sender.send((program, known)).is_ok()
-        });
+        let mut faces = Faces::found_by(None, true, move |found| sender.send(found).is_ok());
 
         faces.look_for(["no.such.program", "", "no.such.program"]);
 
-        let (program, known) = told.recv_timeout(PATIENCE).unwrap();
+        let Found::Program(program, known) = told.recv_timeout(PATIENCE).unwrap() else {
+            panic!("one program was asked for");
+        };
 
         assert_eq!(
-            (program.as_str(), &known),
+            (program.as_str(), &*known),
             ("no.such.program", &Known::default())
         );
-        faces.learn(program, known);
+        faces.learn(program, *known);
         faces.look_for(["no.such.program"]);
         assert!(told.recv_timeout(Duration::from_millis(50)).is_err());
         assert_eq!(faces.id_of("no.such.program"), "no.such.program");

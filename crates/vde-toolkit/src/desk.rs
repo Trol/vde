@@ -30,6 +30,7 @@ pub struct Desk<M> {
     pub(crate) shows_the_commands: bool,
     pub(crate) has_new_pictures: bool,
     pub(crate) leaves_the_leaf: bool,
+    pub(crate) raises: Option<&'static str>,
     pub(crate) posted: Receiver<M>,
     post: Post<M>,
 }
@@ -72,6 +73,7 @@ impl<M> Desk<M> {
             shows_the_commands: false,
             has_new_pictures: false,
             leaves_the_leaf: false,
+            raises: None,
             posted,
             post: Post { sender, waker },
         }
@@ -107,6 +109,10 @@ impl<M> Desk<M> {
 
     pub const fn picture_the_commands(&mut self) {
         self.has_new_pictures = true;
+    }
+
+    pub const fn raise(&mut self, leaf: &'static str) {
+        self.raises = Some(leaf);
     }
 
     pub const fn leave_the_leaf(&mut self) {

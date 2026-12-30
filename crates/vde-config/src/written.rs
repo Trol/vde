@@ -85,6 +85,34 @@ impl Settings {
                 ["panel", "parts"],
                 unless_usual(&self.panel.parts, &usual.panel.parts),
             ),
+            (
+                ["start", "opens"],
+                unless_usual(&self.start.opens, &usual.start.opens),
+            ),
+            (
+                ["start", "arranged"],
+                unless_usual(&self.start.arranged, &usual.start.arranged),
+            ),
+            (
+                ["start", "kinds"],
+                unless_usual(&self.start.shows_kinds, &usual.start.shows_kinds),
+            ),
+            (
+                ["start", "most-used"],
+                unless_usual(&self.start.most_used, &usual.start.most_used),
+            ),
+            (
+                ["start", "pinned"],
+                unless_usual(&self.start.pinned, &usual.start.pinned),
+            ),
+            (
+                ["start", "width"],
+                unless_usual(&self.start.width, &usual.start.width),
+            ),
+            (
+                ["start", "height"],
+                unless_usual(&self.start.height, &usual.start.height),
+            ),
             (["text", "font"], self.text.font.as_deref().and_then(said)),
             (
                 ["text", "fixed-font"],
@@ -236,8 +264,8 @@ mod tests {
     use vde_theme::Appearance;
 
     use crate::{
-        Buttons, Corner, Error, Icons, Keyboard, Notifications, Panel, Part, Screen, Settings,
-        Text, Wallpaper,
+        Arranged, Buttons, Corner, Error, Icons, Keyboard, Notifications, Opens, Panel, Part,
+        Screen, Settings, Start, Text, Wallpaper,
     };
 
     struct Folder(PathBuf);
@@ -281,6 +309,15 @@ mod tests {
                 is_stacked: true,
                 pinned: vec!["org.example.Editor".to_owned()],
                 parts: vec![Part::Windows, Part::Space, Part::Time],
+            },
+            start: Start {
+                opens: Opens::Search,
+                arranged: Arranged::List,
+                shows_kinds: false,
+                most_used: 0,
+                pinned: vec!["org.example.Editor".to_owned()],
+                width: 500,
+                height: 700,
             },
             notifications: Notifications {
                 corner: Corner::BottomLeft,

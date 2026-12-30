@@ -12,10 +12,11 @@ use rustix::{
     net::sockopt::socket_acceptconn,
     time::{ClockId, clock_gettime},
 };
-use vde_config::{Settings, Watch};
+use vde_config::{Opens, Settings, Watch};
 use vde_core::Scale;
 use vde_input::{Command, Device, Input, Keys, Shortcuts};
 use vde_kms::{Timelines, cards};
+use vde_protocol::server::vde_shell_v1::Way;
 use vde_seat::{Control, DeviceId, Event, Seat};
 use vde_theme::{Theme, Wear};
 
@@ -112,10 +113,7 @@ impl Server {
                 .ok(),
         };
 
-        server
-            .wayland
-            .shell
-            .put_notices_in(server.settings.notifications.corner);
+        server.tell_the_shell();
         server.needs_a_screen()?;
         server.tell_screens();
         server.offer_the_gpu()?;
@@ -135,6 +133,10 @@ impl Server {
             if self.hear(source)? == Course::Leave {
                 return Ok(Course::Leave);
             }
+        }
+
+        if self.wayland.shell.is_left {
+            return Ok(Course::Leave);
         }
 
         self.wayland.shell.let_through_what_is_drawn();
@@ -373,16 +375,23 @@ impl Server {
                 .map_err(|source| Error::Clients { source })?;
         }
 
-        self.wayland
-            .shell
-            .put_notices_in(settings.notifications.corner);
-
         if settings.screens != self.settings.screens {
             self.tell_screens();
         }
 
         self.settings = settings;
+        self.tell_the_shell();
         Ok(())
+    }
+
+    fn tell_the_shell(&mut self) {
+        let shell = &mut self.wayland.shell;
+
+        shell.put_notices_in(self.settings.notifications.corner);
+        shell.choose_programs_by(match self.settings.start.opens {
+            Opens::Menu => Way::Menu,
+            Opens::Search => Way::Search,
+        });
     }
 
     fn hear_the_seat(&mut self, event: Event) -> Result<()> {

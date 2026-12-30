@@ -76,7 +76,11 @@ for no more pictures until it is back.
 settings, and so does whether windows are shown by name or by the icons of their programs, and stacked or not. A
 program is known by its desktop entry, so that one kept on the panel and its windows share a button.
 
-**The launcher waits with everything ready**, and is asked for by the Super key alone or by the panel. What is typed
+**Programs are chosen from a menu or by a search**, whichever the person has the Super key open. The menu is a leaf of
+the panel, and the search is `vde-launcher`. The compositor asks for the one that is wanted, and for the other where
+there is none.
+
+**The launcher waits with everything ready**, and is asked for by the Super key alone. What is typed
 before it is shown is kept and typed into it, and is lost if it never comes: it is never typed into the window
 below. What it starts is its own child, and so no part of the shell.
 

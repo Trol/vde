@@ -22,8 +22,8 @@ pub use crate::{
     app::{App, Asking, Command, Place, Ready, TabAsked, run, run_on_every_screen},
     desk::{Desk, Post},
     element::{
-        Button, Drawn, Element, Item, Leaf, Menus, Pen, Setting, Sign, Text, Tile, Tone, Turned,
-        Typing, Way,
+        Button, Cell, Drawn, Element, Item, Leaf, Many, Menus, Pen, Setting, Sign, Text, Tile,
+        Tone, Turned, Typing, Way,
     },
     error::{Error, Result},
     extent::Extent,

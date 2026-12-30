@@ -7,7 +7,7 @@ use super::{Face, Over};
 use crate::{
     app::{App, Place},
     element::{Element, Leaf},
-    page::{Look, Page},
+    page::{Deed, Look, Page, stretches},
 };
 
 const AROUND_A_LEAF: f32 = 14.0;
@@ -108,6 +108,8 @@ impl<A: App> Face<A> {
                 self.focused = open.focused;
                 self.scrolled = open.scrolled;
                 self.was_there.clear();
+                self.app.leaf_turned(open.name, false, &mut self.desk);
+                self.view = self.app.view();
             }
 
             self.is_stale = true;
@@ -130,6 +132,9 @@ impl<A: App> Face<A> {
     pub(super) fn raise_a_leaf(&mut self, name: &'static str, who: u64, beside: Rect) {
         self.leave_what_is_raised();
 
+        self.app.leaf_turned(name, true, &mut self.desk);
+        self.view = self.app.view();
+
         let Some(leaf) = self.app.leaf(name) else {
             return;
         };
@@ -146,6 +151,28 @@ impl<A: App> Face<A> {
         })));
         self.was_there.clear();
         self.speed = None;
+    }
+
+    pub(super) fn raise_what_is_wished(&mut self) {
+        let Some(leaf) = self.desk.raises.take() else {
+            return;
+        };
+
+        if matches!(&self.over, Some(Over::Leaf(open)) if open.name == leaf) {
+            self.leave_what_is_raised();
+            return;
+        }
+
+        let from = self
+            .page
+            .targets
+            .iter()
+            .find(|target| matches!(target.deed, Deed::Raise(name) if name == leaf))
+            .map(|target| (target.who, target.rect));
+
+        if let Some((who, rect)) = from {
+            self.raise_a_leaf(leaf, who, self.beside(rect));
+        }
     }
 
     pub(super) fn turn_the_leaf_over(&mut self) {
@@ -282,11 +309,14 @@ impl<A: App> Face<A> {
     fn card_of(&self, open: &Open<A::Message>) -> Rect {
         let around = (AROUND_A_LEAF, AROUND_A_LEAF);
         let width = self.measure.of(open.leaf.wide).round();
-        let height = Page::height_of(&open.leaf.view, width, around, &self.measure)
-            .min(self.measure.of(open.leaf.tallest))
-            .ceil();
+        let tallest = self.measure.of(open.leaf.tallest);
+        let height = if stretches(&open.leaf.view) {
+            tallest
+        } else {
+            Page::height_of(&open.leaf.view, width, around, &self.measure).min(tallest)
+        };
 
-        Rect::new(open.beside.x, open.beside.bottom(), width, height)
+        Rect::new(open.beside.x, open.beside.bottom(), width, height.ceil())
     }
 
     fn card_of_a_hint(&self, text: &str) -> Rect {
@@ -326,6 +356,7 @@ impl<A: App> Face<A> {
                         is_led_by_keys: self.is_led_by_keys,
                         held: self.held(),
                         fields: &self.fields,
+                        regions: &self.regions,
                     },
                     on,
                 );
@@ -333,6 +364,7 @@ impl<A: App> Face<A> {
                 on.entered();
                 self.scrolled = page.scrolled;
                 self.page = page;
+                self.keep_the_regions();
             }
 
             None => {

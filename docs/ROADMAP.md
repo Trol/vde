@@ -52,8 +52,6 @@ seen answer sooner goes first.
 - [M] Bluetooth: what is paired, what is near, pairing, joining and leaving.
 - [M] The same as pages of `vde-settings`.
 - [S] Networks where no NetworkManager runs.
-- [M] A start menu: programs by kind, those pinned and those used most, a search, and leaving or turning off;
-  what it shows, how large it is and where it opens chosen in the settings.
 - [S] What is pinned to the panel put in another order by dragging it.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
 - [S] `ext-idle-notify-v1`, `idle-inhibit-v1`, `ext-session-lock-v1` and `ext-data-control-v1`, for tools of others.
@@ -64,7 +62,7 @@ seen answer sooner goes first.
 - [S] The panel's screen, and the day and time as the person's language writes them.
 - [M] A notification centre: those that were missed, by program, cleared one by one or all, and quiet while asked
   for it.
-- [S] The programs used most listed first in the launcher.
+- [S] What could not be started or done, said beside the panel.
 - [S] Programs that D-Bus starts told which display they are for.
 - [S] Pictures shown in their own colour space, and turned as their camera was.
 - [M] Portals for screenshots, screen sharing and choosing files.

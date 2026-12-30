@@ -81,6 +81,35 @@ pub struct Panel {
     pub parts: Vec<Part>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Opens {
+    #[default]
+    Menu,
+    Search,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Arranged {
+    #[default]
+    Grid,
+    List,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Start {
+    pub opens: Opens,
+    pub arranged: Arranged,
+    #[serde(rename = "kinds")]
+    pub shows_kinds: bool,
+    pub most_used: u32,
+    pub pinned: Vec<String>,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Text {
@@ -119,6 +148,7 @@ pub struct Settings {
     pub text: Text,
     pub icons: Icons,
     pub panel: Panel,
+    pub start: Start,
     pub wallpaper: Wallpaper,
     pub notifications: Notifications,
 }
@@ -149,6 +179,31 @@ impl Panel {
 
     pub fn thick(&self) -> u32 {
         self.thickness.clamp(Self::THINNEST, Self::THICKEST)
+    }
+}
+
+impl Default for Start {
+    fn default() -> Self {
+        Self {
+            opens: Opens::default(),
+            arranged: Arranged::default(),
+            shows_kinds: true,
+            most_used: 6,
+            pinned: Vec::new(),
+            width: 620,
+            height: 560,
+        }
+    }
+}
+
+impl Start {
+    pub const SMALLEST: u32 = 360;
+    pub const LARGEST: u32 = 1200;
+
+    pub fn size(&self) -> (u32, u32) {
+        let fitting = |length: u32| length.clamp(Self::SMALLEST, Self::LARGEST);
+
+        (fitting(self.width), fitting(self.height))
     }
 }
 
@@ -195,6 +250,7 @@ impl Default for Settings {
             text: Text::default(),
             icons: Icons::default(),
             panel: Panel::default(),
+            start: Start::default(),
             wallpaper: Wallpaper::default(),
             notifications: Notifications::default(),
         }

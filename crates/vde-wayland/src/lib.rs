@@ -33,7 +33,7 @@ pub use crate::{
     screens::{ScreenHere, screens_here},
     state::{LINES_A_NOTCH, PIXELS_A_LINE},
     station::{Screen, Station},
-    summons::{Bell, Summons},
+    summons::{Bell, Choosing, Summons},
     transfer::{Arrived, Source},
     wake::Waker,
     window::{Opening, PointerShape, SCALE_ONE, Window, Wire, is_ready},
