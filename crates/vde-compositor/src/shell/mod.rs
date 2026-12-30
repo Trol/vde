@@ -138,7 +138,10 @@ use wayland_protocols::{
         toplevel_icon::v1::server::xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1,
         xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1,
     },
-    xwayland::shell::v1::server::xwayland_shell_v1::XwaylandShellV1,
+    xwayland::{
+        keyboard_grab::zv1::server::zwp_xwayland_keyboard_grab_manager_v1::ZwpXwaylandKeyboardGrabManagerV1,
+        shell::v1::server::xwayland_shell_v1::XwaylandShellV1,
+    },
 };
 use wayland_protocols_misc::{
     zwp_input_method_v2::server::zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
@@ -274,6 +277,7 @@ offered!(
     ZwlrScreencopyManagerV1,
     ZwlrVirtualPointerManagerV1,
     ZwpKeyboardShortcutsInhibitManagerV1,
+    ZwpXwaylandKeyboardGrabManagerV1,
     XdgToplevelDragManagerV1,
     XdgWmBase,
     XdgWmDialogV1,
@@ -459,6 +463,7 @@ impl Shell {
         offering.offer::<VdeShellV1>(&handle, PARTS);
         offering.offer::<VdeX11V1>(&handle, PARTS);
         offering.offer::<XwaylandShellV1>(&handle, PARTS);
+        offering.offer::<ZwpXwaylandKeyboardGrabManagerV1>(&handle, MANNERS);
         offering.offer::<ZwpKeyboardShortcutsInhibitManagerV1>(&handle, MANNERS);
         offering.offer::<ExtWorkspaceManagerV1>(&handle, PARTS);
         offering.offer::<ExtIdleNotifierV1>(&handle, IDLE);

@@ -53,7 +53,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] An X11 program that draws its pointer with Xlib alone and was started with `XCURSOR_SIZE`, which a chosen pointer size sets for every program, draws
   it small on a scaled screen.
 - [S] Each screen's own scale told to X11 programs that understand one for each output, which now all draw for the densest.
-- [S] `xwayland-keyboard-grab-v1`, for virtual machines and remote screens that speak X11.
+- [S] An X11 program that grabs the keys with a window that places itself, as some old viewers cover a screen with one, keeps the desktop's shortcuts.
 - [M] Steam, games, Wine and older tools that speak X11 tried for hours in a real session.
 - [S] Desktops of each screen on their own seen on two real screens, and which one each screen shows kept for the compositor that comes after one that failed.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.

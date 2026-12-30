@@ -12,12 +12,20 @@ use vde_protocol::x11::client::{
 use vde_widgets::{Measure, Thickness};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
-    protocol::{wl_compositor::WlCompositor, wl_output::WlOutput, wl_surface::WlSurface},
+    protocol::{
+        wl_compositor::WlCompositor, wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface,
+    },
 };
 use wayland_protocols::{
     xdg::xdg_output::zv1::client::zxdg_output_manager_v1::ZxdgOutputManagerV1,
-    xwayland::shell::v1::client::{
-        xwayland_shell_v1::XwaylandShellV1, xwayland_surface_v1::XwaylandSurfaceV1,
+    xwayland::{
+        keyboard_grab::zv1::client::{
+            zwp_xwayland_keyboard_grab_manager_v1::ZwpXwaylandKeyboardGrabManagerV1,
+            zwp_xwayland_keyboard_grab_v1::ZwpXwaylandKeyboardGrabV1,
+        },
+        shell::v1::client::{
+            xwayland_shell_v1::XwaylandShellV1, xwayland_surface_v1::XwaylandSurfaceV1,
+        },
     },
 };
 
@@ -105,8 +113,17 @@ impl Dispatch<VdeX11WindowV1, ()> for Heard {
 
 delegate_noop!(Heard: XwaylandShellV1);
 delegate_noop!(Heard: XwaylandSurfaceV1);
+delegate_noop!(Heard: ZwpXwaylandKeyboardGrabManagerV1);
+delegate_noop!(Heard: ZwpXwaylandKeyboardGrabV1);
 
 impl Old {
+    fn grabs(&self, surface: &WlSurface) -> ZwpXwaylandKeyboardGrabV1 {
+        let manager: ZwpXwaylandKeyboardGrabManagerV1 = self.server.global();
+        let seat: WlSeat = self.server.global();
+
+        manager.grab_keyboard(surface, &seat, &self.server.handle, ())
+    }
+
     fn new() -> Self {
         Self::on(Desk::new())
     }
@@ -644,4 +661,75 @@ fn a_window_of_x11_that_is_ended_is_ended_by_who_manages_it_and_not_by_the_deskt
 
     assert_eq!(old.part.heard.of_x11.ends, 1);
     assert_eq!(old.desk.sizes(), [(300, 200)]);
+}
+
+#[test]
+fn a_grab_of_the_focused_x11_window_takes_all_keys_until_the_person_wants_them_back() {
+    let mut old = Old::new();
+
+    let (_window, surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+
+    assert!(!old.desk.shell.takes_all_keys());
+
+    let grab = old.grabs(&surface);
+
+    old.talk();
+
+    assert!(old.desk.shell.takes_all_keys());
+
+    old.desk.shell.hear_the_shortcuts_again();
+
+    assert!(!old.desk.shell.takes_all_keys());
+
+    let again = old.grabs(&surface);
+
+    grab.destroy();
+    old.talk();
+
+    assert!(old.desk.shell.takes_all_keys());
+
+    again.destroy();
+    old.talk();
+
+    assert!(!old.desk.shell.takes_all_keys());
+}
+
+#[test]
+fn a_grab_of_a_menu_of_x11_leaves_the_keys_of_the_desktop_alone() {
+    let mut old = Old::new();
+
+    let (_window, _surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+    let menu = old.manager.get_loose(&old.part.handle, ());
+
+    describe(
+        &menu,
+        SERIAL + 1,
+        Rect::new(10, 10, 80, 120),
+        Manner::empty(),
+    );
+
+    let surface = old.drawn(SERIAL + 1);
+
+    old.shows(&surface, 80, 120);
+
+    let _grab = old.grabs(&surface);
+
+    old.talk();
+
+    assert!(!old.desk.shell.takes_all_keys());
+}
+
+#[test]
+fn only_the_x_server_can_grab_the_keys() {
+    let mut old = Old::new();
+    let new = old.desk.enter();
+
+    let is_offered = |program: &Program| {
+        program.heard.globals.iter().any(|(_, interface, _)| {
+            interface == ZwpXwaylandKeyboardGrabManagerV1::interface().name
+        })
+    };
+
+    assert!(is_offered(&old.server));
+    assert!(!is_offered(&new));
 }

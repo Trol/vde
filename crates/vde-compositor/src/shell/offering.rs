@@ -5,7 +5,10 @@ use vde_protocol::x11::server::vde_x11_v1::VdeX11V1;
 use wayland_protocols::{
     ext::workspace::v1::server::ext_workspace_manager_v1::ExtWorkspaceManagerV1,
     wp::security_context::v1::server::wp_security_context_manager_v1::WpSecurityContextManagerV1,
-    xwayland::shell::v1::server::xwayland_shell_v1::XwaylandShellV1,
+    xwayland::{
+        keyboard_grab::zv1::server::zwp_xwayland_keyboard_grab_manager_v1::ZwpXwaylandKeyboardGrabManagerV1,
+        shell::v1::server::xwayland_shell_v1::XwaylandShellV1,
+    },
 };
 use wayland_protocols_wlr::{
     foreign_toplevel::v1::server::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1,
@@ -99,7 +102,9 @@ impl Audience {
             Self::Trusted
         } else if interface == VdeX11V1::interface().name {
             Self::Parts
-        } else if interface == XwaylandShellV1::interface().name {
+        } else if interface == XwaylandShellV1::interface().name
+            || interface == ZwpXwaylandKeyboardGrabManagerV1::interface().name
+        {
             Self::X11
         } else if Protocol::named(interface).is_none() {
             Self::Own

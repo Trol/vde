@@ -1,14 +1,26 @@
-use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::server::{
-    zwp_keyboard_shortcuts_inhibit_manager_v1::{self, ZwpKeyboardShortcutsInhibitManagerV1},
-    zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
+use wayland_protocols::{
+    wp::keyboard_shortcuts_inhibit::zv1::server::{
+        zwp_keyboard_shortcuts_inhibit_manager_v1::{self, ZwpKeyboardShortcutsInhibitManagerV1},
+        zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
+    },
+    xwayland::keyboard_grab::zv1::server::{
+        zwp_xwayland_keyboard_grab_manager_v1::{self, ZwpXwaylandKeyboardGrabManagerV1},
+        zwp_xwayland_keyboard_grab_v1::{self, ZwpXwaylandKeyboardGrabV1},
+    },
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
 
 use super::{Shell, surface::SurfaceId};
 
 #[derive(Debug)]
+enum Asked {
+    ByAProgram(ZwpKeyboardShortcutsInhibitorV1),
+    ByAGrab(ZwpXwaylandKeyboardGrabV1),
+}
+
+#[derive(Debug)]
 pub struct Inhibitor {
-    raw: ZwpKeyboardShortcutsInhibitorV1,
+    by: Asked,
     surface: SurfaceId,
     is_active: bool,
 }
@@ -37,7 +49,10 @@ impl Shell {
         for inhibitor in &mut self.inhibitors {
             if inhibitor.is_active && Some(inhibitor.surface) == typed_into {
                 inhibitor.is_active = false;
-                inhibitor.raw.inactive();
+
+                if let Asked::ByAProgram(raw) = &inhibitor.by {
+                    raw.inactive();
+                }
             }
         }
     }
@@ -46,7 +61,10 @@ impl Shell {
         for inhibitor in &mut self.inhibitors {
             if inhibitor.surface == surface && !inhibitor.is_active {
                 inhibitor.is_active = true;
-                inhibitor.raw.active();
+
+                if let Asked::ByAProgram(raw) = &inhibitor.by {
+                    raw.active();
+                }
             }
         }
     }
@@ -88,7 +106,7 @@ impl Dispatch<ZwpKeyboardShortcutsInhibitManagerV1, ()> for Shell {
         }
 
         shell.inhibitors.push(Inhibitor {
-            raw: made,
+            by: Asked::ByAProgram(made),
             surface,
             is_active: false,
         });
@@ -109,6 +127,63 @@ impl Dispatch<ZwpKeyboardShortcutsInhibitorV1, ()> for Shell {
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwpKeyboardShortcutsInhibitorV1, (): &()) {
-        shell.inhibitors.retain(|inhibitor| inhibitor.raw != *raw);
+        shell
+            .inhibitors
+            .retain(|inhibitor| !matches!(&inhibitor.by, Asked::ByAProgram(known) if known == raw));
+    }
+}
+
+impl Dispatch<ZwpXwaylandKeyboardGrabManagerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        client: &Client,
+        _: &ZwpXwaylandKeyboardGrabManagerV1,
+        request: zwp_xwayland_keyboard_grab_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let zwp_xwayland_keyboard_grab_manager_v1::Request::GrabKeyboard { id, surface, .. } =
+            request
+        else {
+            return;
+        };
+        let made = data.init(id, ());
+        let Some(&surface) = surface.data::<SurfaceId>() else {
+            return;
+        };
+
+        if !shell.lets::<ZwpKeyboardShortcutsInhibitManagerV1>(client) {
+            return;
+        }
+
+        shell.inhibitors.push(Inhibitor {
+            by: Asked::ByAGrab(made),
+            surface,
+            is_active: false,
+        });
+
+        if shell.typed_into() == Some(surface) {
+            shell.gives_all_keys_to(surface);
+        }
+    }
+}
+
+impl Dispatch<ZwpXwaylandKeyboardGrabV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ZwpXwaylandKeyboardGrabV1,
+        _: zwp_xwayland_keyboard_grab_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwpXwaylandKeyboardGrabV1, (): &()) {
+        shell
+            .inhibitors
+            .retain(|inhibitor| !matches!(&inhibitor.by, Asked::ByAGrab(known) if known == raw));
     }
 }
