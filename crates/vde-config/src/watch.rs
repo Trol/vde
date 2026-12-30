@@ -6,17 +6,18 @@ use std::{
         fd::{AsFd, BorrowedFd, OwnedFd},
         unix::ffi::OsStrExt,
     },
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 use rustix::{
     event::{PollFd, PollFlags, poll},
-    fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags},
+    fs::inotify::{self, CreateFlags, WatchFlags},
     io::Errno,
 };
 
 use crate::{
     error::{Error, Result},
+    lock::lock_of,
     settings::place,
 };
 
@@ -67,24 +68,19 @@ impl Watch {
         let mut room = [MaybeUninit::uninit(); 4096];
 
         let mut reader = inotify::Reader::new(&self.changes, &mut room);
-        let (files, folders) = self.watched_names();
+        let locks = self.names_of_locks();
         let mut changed = false;
 
         loop {
             match reader.next() {
                 Ok(event) => {
-                    let is_relevant = event.file_name().is_none_or(|name| {
+                    let is_of_a_lock = event.file_name().is_some_and(|name| {
                         let name = OsStr::from_bytes(name.to_bytes());
-                        let list = if event.events().contains(ReadFlags::ISDIR) {
-                            &folders
-                        } else {
-                            &files
-                        };
 
-                        list.iter().any(|known| known.as_os_str() == name)
+                        locks.iter().any(|lock| lock == name)
                     });
 
-                    changed |= is_relevant;
+                    changed |= !is_of_a_lock;
                 }
 
                 Err(Errno::INTR) => {}
@@ -99,29 +95,14 @@ impl Watch {
         }
     }
 
-    fn watched_names(&self) -> (Vec<OsString>, Vec<OsString>) {
+    fn names_of_locks(&self) -> Vec<OsString> {
         let real = fs::canonicalize(&self.path).ok();
-        let mut files = Vec::new();
-        let mut folders = Vec::new();
 
-        for target in [Some(self.path.as_path()), real.as_deref()]
+        [Some(self.path.as_path()), real.as_deref()]
             .into_iter()
             .flatten()
-        {
-            if let Some(name) = target.file_name() {
-                files.push(name.to_os_string());
-            }
-
-            if let Some(parent) = target.parent() {
-                for component in parent.components() {
-                    if let Component::Normal(name) = component {
-                        folders.push(name.to_os_string());
-                    }
-                }
-            }
-        }
-
-        (files, folders)
+            .filter_map(|path| Some(lock_of(path).file_name()?.to_os_string()))
+            .collect()
     }
 
     fn look_again(&self) -> Result<()> {
@@ -159,6 +140,7 @@ fn failed(errno: &Errno) -> Error {
 mod tests {
     use std::{
         env, fs,
+        os::unix::fs::symlink,
         path::PathBuf,
         process,
         sync::mpsc::{Receiver, channel},
@@ -201,6 +183,35 @@ mod tests {
             fs::write(&path, text).unwrap();
             changes.recv_timeout(PATIENCE).unwrap();
         }
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn settings_behind_several_links_are_heard_of_when_any_of_them_leads_elsewhere() {
+        let folder = env::temp_dir().join(format!("vde-watch-links-{}", process::id()));
+        let path = folder.join("home/settings.toml");
+        let between = folder.join("home/of-today");
+
+        for name in ["home", "one", "two"] {
+            fs::create_dir_all(folder.join(name)).unwrap();
+        }
+
+        for name in ["one", "two"] {
+            fs::write(folder.join(name).join("kept.toml"), "version = 1\n").unwrap();
+        }
+
+        symlink(folder.join("one"), &between).unwrap();
+        symlink(between.join("kept.toml"), &path).unwrap();
+
+        let watch = Watch::over(path).unwrap();
+
+        assert!(!watch.look().unwrap());
+
+        fs::remove_file(&between).unwrap();
+        symlink(folder.join("two"), &between).unwrap();
+
+        assert!(watch.look().unwrap());
 
         fs::remove_dir_all(&folder).unwrap();
     }

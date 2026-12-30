@@ -45,7 +45,7 @@ impl Lock {
             source,
         })?;
 
-        let lock = real.with_added_extension("lock");
+        let lock = lock_of(&real);
         let file = open(
             &lock,
             OFlags::RDONLY | OFlags::CREATE | OFlags::CLOEXEC,
@@ -120,6 +120,10 @@ impl Lock {
         self.write(&settings)?;
         Ok(settings)
     }
+}
+
+pub(crate) fn lock_of(settings: &Path) -> PathBuf {
+    settings.with_added_extension("lock")
 }
 
 #[cfg(test)]
