@@ -457,6 +457,7 @@ mod tests {
     #[test]
     fn what_is_held_with_a_number_is_exchanged_and_never_means_two_things() {
         let mut numbers = Bindings::default().numbers;
+
         let (of_buttons, of_desktops) =
             (numbers.of(Numbered::Button), numbers.of(Numbered::Desktop));
 

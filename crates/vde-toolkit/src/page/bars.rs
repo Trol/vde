@@ -57,6 +57,7 @@ impl Bar {
 
         let is_held = look.bar_held == Some(of);
         let is_in = |rect: Rect| look.pointed.is_some_and(|(x, y)| rect.holds(x, y));
+
         let is_wide = is_held || look.bar_held.is_none() && is_in(lane);
         let width = on.of(if is_wide { WIDE } else { THIN });
         let share = if is_wide { CLEAR } else { FAINT };

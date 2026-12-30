@@ -145,6 +145,7 @@ impl Shortcuts {
     fn told(&self, taken: &Taken) -> String {
         match taken {
             Taken::Always(fixed) => told_of_the_fixed(*fixed).0.to_owned(),
+
             Taken::Does(does) if [GROUPS[0], GROUPS[1]].contains(&told(*does).0) => {
                 format!("{}: {}", told(*does).0, told(*does).1)
             }
@@ -346,6 +347,7 @@ fn asked_for(program: &str, id: &str, asked: &AskedFor) -> Row {
         struck: Rc::new(move |chord| Message::Strike(wanted.clone(), chord)),
     };
     let (program, id) = (program.to_owned(), id.to_owned());
+
     let forget = Change::by(move |settings| settings.keys.forget(&program, &id));
 
     Row::of(
@@ -383,6 +385,7 @@ fn with_a_number(keys: &Bindings, numbered: Numbered) -> Row {
     let changed = move |held: Holding| {
         Change::by(move |settings: &mut Settings| settings.keys.numbers.change(numbered, held))
     };
+
     let menu = Rc::new(move || {
         let entries = HELD
             .into_iter()
@@ -512,6 +515,7 @@ mod tests {
         assert!(matches!(struck(&settings, "super+k"), Struck::Free));
 
         wanted.change("super+k".parse().ok()).make(&mut settings);
+
         assert_eq!(settings.keys.programs.len(), 1);
 
         let moved = Wanted::Begins {
@@ -520,10 +524,12 @@ mod tests {
         };
 
         moved.change("super+l".parse().ok()).make(&mut settings);
+
         assert_eq!(settings.keys.programs.len(), 1);
         assert!(settings.keys.of(Does::Lock).is_empty());
 
         shortcuts.was_given(&wanted);
+
         assert!(shortcuts.adding.is_empty());
     }
 }

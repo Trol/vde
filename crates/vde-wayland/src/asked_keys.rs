@@ -59,6 +59,7 @@ impl AskedKeys {
             shell,
             connection,
         } = Reached::new()?;
+
         let raw = shell.get_asked_keys(&queue.handle(), ());
 
         shell.destroy();

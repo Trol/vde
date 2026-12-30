@@ -167,10 +167,12 @@ mod tests {
                 ToStrike::default(),
             ],
         };
+
         let mut giving = Giving::new(wants, Bindings::default(), move |given| {
             sender.send(given.clone()).unwrap();
         });
         let mut desk = Desk::default();
+
         let mut strike = |giving: &mut Giving, chord: &str| {
             giving.update(Message::Strike(1, chord.parse().ok()), &mut desk);
             giving.refused.is_some()
@@ -182,9 +184,11 @@ mod tests {
         assert!(!strike(&mut giving, "super+k"));
 
         giving.update(Message::Deny, &mut Desk::default());
+
         assert!(said.try_recv().is_err());
 
         giving.update(Message::Give, &mut Desk::default());
+
         assert_eq!(
             said.try_recv().unwrap().keys,
             ["ctrl+shift+f9".parse().ok(), "super+k".parse().ok()]

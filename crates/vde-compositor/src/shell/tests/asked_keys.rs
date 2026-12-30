@@ -49,7 +49,9 @@ fn struck(id: &str, is_pressed: bool) -> Asked {
 #[test]
 fn a_key_is_told_only_to_a_program_that_listens_and_is_let_go_of_by_the_lock() {
     let mut desk = Desk::new();
+
     let mut portal = desk.let_in(PART);
+
     let keys = portal
         .global::<VdeShellV1>()
         .get_asked_keys(&portal.handle, ());

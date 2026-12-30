@@ -215,6 +215,7 @@ impl Keys {
 
     fn binds(&self, session: &str, ids: Vec<String>) -> bool {
         let mut heard = self.0.lock();
+
         let Some(session) = heard.sessions.get_mut(session) else {
             return false;
         };
@@ -328,6 +329,7 @@ impl GlobalShortcuts {
                 .unwrap_or_default()
         })
         .await;
+
         let ids = if ids.is_empty() {
             known.keys().cloned().collect()
         } else {
@@ -375,6 +377,7 @@ fn given_to(
         .get(program)
         .cloned()
         .unwrap_or_default();
+
     let unknown = wished_for(shortcuts, &known, &settings.keys);
 
     if unknown.is_empty() {
@@ -533,6 +536,7 @@ mod tests {
             wish("lock", "Lock it", "LOGO+l"),
             wish("letter", "A letter", "k"),
         ];
+
         let wished = wished_for(&shortcuts, &known, &Bindings::default());
         let keys: Vec<_> = wished
             .iter()
