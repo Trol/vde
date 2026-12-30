@@ -3,6 +3,7 @@ mod chord;
 mod colour;
 mod dma_buf;
 mod error;
+mod filmed;
 mod geometry;
 mod keys;
 mod outcome;
@@ -18,6 +19,7 @@ pub use crate::{
     colour::{Rgb, Rgba},
     dma_buf::{DeviceNumber, DmaBuf, Layout, PlaneLayout},
     error::{Error, Result},
+    filmed::door_of_the_film,
     geometry::{Edge, Point, Rect, Size},
     keys::{Held, Key, KeyEvent, Keypad, Media, Modifiers, Stroke},
     outcome::outcome,

@@ -2,6 +2,7 @@ mod adapter;
 mod changed;
 mod device;
 mod error;
+mod filming;
 mod instance;
 mod memory;
 mod painter;
@@ -14,6 +15,7 @@ pub use crate::{
     changed::Content,
     device::{Depth, Device},
     error::{Error, Op, Result},
+    filming::{Filmer, Sheet},
     instance::Instance,
     painter::{Half, Onto, Painter, Paper, Stroke},
     pipelines::{

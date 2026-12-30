@@ -2747,6 +2747,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-film"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-reel",
+ "vde-render",
+ "vde-wayland",
+]
+
+[[package]]
 name = "vde-greet"
 version = "0.1.0"
 dependencies = [
@@ -2996,6 +3008,13 @@ dependencies = [
  "wayland-protocols",
  "wayland-scanner",
  "wayland-server",
+]
+
+[[package]]
+name = "vde-reel"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.27",
 ]
 
 [[package]]

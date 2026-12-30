@@ -15,7 +15,7 @@ const BEFORE_VERSIONS_COULD_BE_ASKED: u32 = vk::API_VERSION_1_0;
 
 pub(crate) struct Loaded {
     pub raw: ash::Instance,
-    _loader: Entry,
+    pub loader: Entry,
 }
 
 impl Drop for Loaded {
@@ -54,10 +54,7 @@ impl Instance {
             .map_err(Op::CreatingTheInstance.failed())?;
 
         Ok(Self {
-            loaded: Rc::new(Loaded {
-                raw,
-                _loader: loader,
-            }),
+            loaded: Rc::new(Loaded { raw, loader }),
         })
     }
 
@@ -69,9 +66,17 @@ impl Instance {
     }
 
     pub fn device(&self, adapter: &Adapter) -> Result<Device> {
+        Device::open(&self.loaded, self.found(adapter)?, adapter)
+    }
+
+    pub fn device_that_films(&self, adapter: &Adapter) -> Result<Device> {
+        Device::open_to_film(&self.loaded, self.found(adapter)?, adapter)
+    }
+
+    fn found(&self, adapter: &Adapter) -> Result<vk::PhysicalDevice> {
         for device in self.devices()? {
             if self.adapter(device)?.uuid == adapter.uuid {
-                return Device::open(&self.loaded, device, adapter);
+                return Ok(device);
             }
         }
 

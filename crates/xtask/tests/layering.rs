@@ -178,6 +178,10 @@ const ALLOWED: Allowed<'static> = &[
         "vde-cast",
         &["vde-core", "vde-render", "vde-stream", "vde-wayland"],
     ),
+    (
+        "vde-film",
+        &["vde-core", "vde-reel", "vde-render", "vde-wayland"],
+    ),
     ("vde-dates", &["vde-config", "vde-words"]),
     (
         "vde-scenery",
@@ -246,6 +250,7 @@ const ALLOWED: Allowed<'static> = &[
         ],
     ),
     ("vde-begin", &[]),
+    ("vde-reel", &[]),
     ("vde-helper", &["vde-core", "vde-work"]),
     (
         "vde-work",
@@ -403,7 +408,7 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 23] = [
+const PROCESSES: [&str; 24] = [
     "vde-begin",
     "vde-cast",
     "vde-clipboard",
@@ -412,6 +417,7 @@ const PROCESSES: [&str; 23] = [
     "vde-dm",
     "vde-editor",
     "vde-files",
+    "vde-film",
     "vde-greeter",
     "vde-helper",
     "vde-keyring",

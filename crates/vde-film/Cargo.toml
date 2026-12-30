@@ -1,0 +1,16 @@
+[package]
+name = "vde-film"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rustix.workspace = true
+thiserror.workspace = true
+vde-core.workspace = true
+vde-reel.workspace = true
+vde-render.workspace = true
+vde-wayland.workspace = true
+
+[lints]
+workspace = true

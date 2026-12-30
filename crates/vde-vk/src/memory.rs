@@ -319,7 +319,7 @@ impl Image {
         })
     }
 
-    fn created(
+    pub fn created(
         opened: &Rc<Opened>,
         extent: vk::Extent2D,
         asked: vk::ImageCreateInfo<'_>,
@@ -331,6 +331,30 @@ impl Image {
         image.back(image.needs(), backed)?;
         image.bind()?;
         image.look(asked.format, alpha)?;
+        Ok(image)
+    }
+
+    pub fn of_layers(
+        opened: &Rc<Opened>,
+        extent: vk::Extent2D,
+        asked: vk::ImageCreateInfo<'_>,
+    ) -> Result<Self> {
+        let mut image = Self::bare(opened, extent, &asked)?;
+
+        image.back(image.needs(), vk::MemoryAllocateInfo::default())?;
+        image.bind()?;
+
+        let viewed = vk::ImageViewCreateInfo::default()
+            .image(image.raw)
+            .view_type(vk::ImageViewType::TYPE_2D_ARRAY)
+            .format(asked.format)
+            .subresource_range(vk::ImageSubresourceRange {
+                layer_count: asked.array_layers,
+                ..WHOLE
+            });
+
+        image.view = unsafe { opened.raw.create_image_view(&viewed, None) }
+            .map_err(Op::CreatingAnImage.failed())?;
         Ok(image)
     }
 
@@ -414,7 +438,7 @@ const fn alpha_of(has_alpha: bool) -> vk::ComponentSwizzle {
     }
 }
 
-fn described(extent: vk::Extent2D) -> vk::ImageCreateInfo<'static> {
+pub(crate) fn described(extent: vk::Extent2D) -> vk::ImageCreateInfo<'static> {
     vk::ImageCreateInfo::default()
         .image_type(vk::ImageType::TYPE_2D)
         .extent(extent.into())
@@ -440,7 +464,6 @@ pub(crate) struct Mapped {
 
 impl Mapped {
     pub fn of(opened: &Rc<Opened>, length: usize, purpose: For) -> Result<Self> {
-        let failed = Op::CreatingABuffer;
         let (usage, wanted) = match purpose {
             For::Quads => (
                 vk::BufferUsageFlags::STORAGE_BUFFER,
@@ -452,9 +475,27 @@ impl Mapped {
                 [READ_BY_US, WRITTEN_BY_US],
             ),
         };
-        let asked = vk::BufferCreateInfo::default()
-            .size(length as u64)
-            .usage(usage);
+        let asked = vk::BufferCreateInfo::default().usage(usage);
+
+        Self::described(opened, length, asked, &wanted)
+    }
+
+    pub fn to_be_read(
+        opened: &Rc<Opened>,
+        length: usize,
+        asked: vk::BufferCreateInfo<'_>,
+    ) -> Result<Self> {
+        Self::described(opened, length, asked, &[READ_BY_US, WRITTEN_BY_US])
+    }
+
+    fn described(
+        opened: &Rc<Opened>,
+        length: usize,
+        asked: vk::BufferCreateInfo<'_>,
+        wanted: &[vk::MemoryPropertyFlags],
+    ) -> Result<Self> {
+        let failed = Op::CreatingABuffer;
+        let asked = asked.size(length as u64);
 
         let raw = unsafe { opened.raw.create_buffer(&asked, None) }.map_err(failed.failed())?;
         let mut mapped = Self {
@@ -467,7 +508,7 @@ impl Mapped {
 
         let needs = unsafe { opened.raw.get_buffer_memory_requirements(raw) };
 
-        mapped.memory = opened.allocated(needs, &wanted, vk::MemoryAllocateInfo::default())?;
+        mapped.memory = opened.allocated(needs, wanted, vk::MemoryAllocateInfo::default())?;
 
         unsafe { opened.raw.bind_buffer_memory(raw, mapped.memory, 0) }.map_err(failed.failed())?;
 

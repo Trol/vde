@@ -16,6 +16,11 @@ pub(crate) const USE_OF_SHOWN: vk::ImageUsageFlags = vk::ImageUsageFlags::from_r
     vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::TRANSFER_SRC.as_raw(),
 );
 
+const TO_FILM: [&CStr; 3] = [
+    khr::video_queue::NAME,
+    khr::video_encode_queue::NAME,
+    khr::video_encode_h264::NAME,
+];
 pub(crate) const USE_OF_PAPER: vk::ImageUsageFlags = USE_OF_SHOWN;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,14 +62,23 @@ impl Depth {
     }
 }
 
+pub(crate) struct Films {
+    pub queue: vk::Queue,
+    pub family: u32,
+    pub asks: khr::video_queue::Instance,
+    pub codes: khr::video_queue::Device,
+    pub encodes: khr::video_encode_queue::Device,
+}
+
 pub(crate) struct Opened {
     pub raw: ash::Device,
     pub queue: vk::Queue,
     pub family: u32,
+    pub films: Option<Films>,
     pub memory_fd: khr::external_memory_fd::Device,
     pub semaphore_fd: khr::external_semaphore_fd::Device,
     pub drm_modifier: ext::image_drm_format_modifier::Device,
-    physical: vk::PhysicalDevice,
+    pub physical: vk::PhysicalDevice,
     memory: vk::PhysicalDeviceMemoryProperties,
     loaded: Rc<Loaded>,
 }
@@ -204,29 +218,76 @@ impl Device {
         physical: vk::PhysicalDevice,
         adapter: &Adapter,
     ) -> Result<Self> {
-        let families = unsafe {
-            loaded
-                .raw
-                .get_physical_device_queue_family_properties(physical)
+        Self::opened(loaded, physical, adapter, None)
+    }
+
+    pub(crate) fn open_to_film(
+        loaded: &Rc<Loaded>,
+        physical: vk::PhysicalDevice,
+        adapter: &Adapter,
+    ) -> Result<Self> {
+        let films_nothing = || Error::FilmsNothing {
+            name: adapter.name.clone(),
         };
+        let offered = unsafe { loaded.raw.enumerate_device_extension_properties(physical) }
+            .map_err(Op::ListingExtensions.failed())?;
+        let is_offered = |wanted: &&CStr| {
+            offered
+                .iter()
+                .any(|offered| offered.extension_name_as_c_str() == Ok(*wanted))
+        };
+
+        if !TO_FILM.iter().all(is_offered) {
+            return Err(films_nothing());
+        }
+
+        let families = families_of(loaded, physical);
         let (family, _) = (0..)
             .zip(&families)
+            .find(|(_, told)| told.queue_flags.contains(vk::QueueFlags::VIDEO_ENCODE_KHR))
+            .ok_or_else(films_nothing)?;
+
+        Self::opened(loaded, physical, adapter, Some(family))
+    }
+
+    fn opened(
+        loaded: &Rc<Loaded>,
+        physical: vk::PhysicalDevice,
+        adapter: &Adapter,
+        films: Option<u32>,
+    ) -> Result<Self> {
+        let (family, _) = (0..)
+            .zip(&families_of(loaded, physical))
             .find(|(_, told)| told.queue_flags.contains(vk::QueueFlags::GRAPHICS))
             .ok_or_else(|| Error::NoQueue {
                 name: adapter.name.clone(),
             })?;
 
-        let queues = [vk::DeviceQueueCreateInfo::default()
-            .queue_family_index(family)
-            .queue_priorities(&[1.0])];
-        let extensions = Extension::NEEDED.map(Extension::name).map(CStr::as_ptr);
+        let queues: Vec<_> = [Some(family), films]
+            .into_iter()
+            .flatten()
+            .map(|family| {
+                vk::DeviceQueueCreateInfo::default()
+                    .queue_family_index(family)
+                    .queue_priorities(&[1.0])
+            })
+            .collect();
+        let extensions: Vec<_> = Extension::NEEDED
+            .map(Extension::name)
+            .into_iter()
+            .chain(TO_FILM.into_iter().filter(|_| films.is_some()))
+            .map(CStr::as_ptr)
+            .collect();
         let mut features = vk::PhysicalDeviceVulkan13Features::default()
             .dynamic_rendering(true)
             .synchronization2(true);
+        let more = vk::PhysicalDeviceFeatures::default()
+            .shader_storage_image_extended_formats(films.is_some());
 
         let asked = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queues)
             .enabled_extension_names(&extensions)
+            .enabled_features(&more)
             .push_next(&mut features);
 
         let raw = unsafe { loaded.raw.create_device(physical, &asked, None) }
@@ -236,6 +297,13 @@ impl Device {
             opened: Rc::new(Opened {
                 queue: unsafe { raw.get_device_queue(family, 0) },
                 family,
+                films: films.map(|family| Films {
+                    queue: unsafe { raw.get_device_queue(family, 0) },
+                    family,
+                    asks: khr::video_queue::Instance::new(&loaded.loader, &loaded.raw),
+                    codes: khr::video_queue::Device::new(&loaded.raw, &raw),
+                    encodes: khr::video_encode_queue::Device::new(&loaded.raw, &raw),
+                }),
                 memory_fd: khr::external_memory_fd::Device::new(&loaded.raw, &raw),
                 semaphore_fd: khr::external_semaphore_fd::Device::new(&loaded.raw, &raw),
                 drm_modifier: ext::image_drm_format_modifier::Device::new(&loaded.raw, &raw),
@@ -315,6 +383,14 @@ impl Device {
                     })
             })
             .collect()
+    }
+}
+
+fn families_of(loaded: &Loaded, physical: vk::PhysicalDevice) -> Vec<vk::QueueFamilyProperties> {
+    unsafe {
+        loaded
+            .raw
+            .get_physical_device_queue_family_properties(physical)
     }
 }
 

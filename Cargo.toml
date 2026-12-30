@@ -16,6 +16,7 @@ members = [
     "crates/vde-edid",
     "crates/vde-editor",
     "crates/vde-files",
+    "crates/vde-film",
     "crates/vde-greet",
     "crates/vde-greeter",
     "crates/vde-helper",
@@ -35,6 +36,7 @@ members = [
     "crates/vde-portal",
     "crates/vde-programs",
     "crates/vde-protocol",
+    "crates/vde-reel",
     "crates/vde-render",
     "crates/vde-scenery",
     "crates/vde-search",
@@ -156,6 +158,7 @@ vde-password = { version = "0.1.0", path = "crates/vde-password" }
 vde-picture = { version = "0.1.0", path = "crates/vde-picture" }
 vde-programs = { version = "0.1.0", path = "crates/vde-programs" }
 vde-protocol = { version = "0.1.0", path = "crates/vde-protocol" }
+vde-reel = { version = "0.1.0", path = "crates/vde-reel" }
 vde-render = { version = "0.1.0", path = "crates/vde-render" }
 vde-scenery = { version = "0.1.0", path = "crates/vde-scenery" }
 vde-search = { version = "0.1.0", path = "crates/vde-search" }

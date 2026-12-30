@@ -6,7 +6,7 @@ use std::{
     process::{Command, ExitCode, ExitStatus},
 };
 
-const SHADER: &str = "shaders/screen.slang";
+const SHADERS: [&str; 2] = ["film", "screen"];
 const COMPILER_VARIABLE: &str = "SLANGC";
 const COMPILER: &str = "slangc";
 const OPTIONS: [&str; 6] = [
@@ -30,15 +30,19 @@ enum Error {
         compiler: OsString,
         source: io::Error,
     },
-    #[error("{SHADER} does not compile: {status}\n{said}")]
-    DoesNotCompile { status: ExitStatus, said: String },
+    #[error("{shader}.slang does not compile: {status}\n{said}")]
+    DoesNotCompile {
+        shader: &'static str,
+        status: ExitStatus,
+        said: String,
+    },
 }
 
 fn main() -> ExitCode {
-    println!("cargo::rerun-if-changed={SHADER}");
+    println!("cargo::rerun-if-changed=shaders");
     println!("cargo::rerun-if-env-changed={COMPILER_VARIABLE}");
 
-    match compiled() {
+    match SHADERS.into_iter().try_for_each(compiled) {
         Ok(()) => ExitCode::SUCCESS,
 
         Err(error) => {
@@ -51,22 +55,23 @@ fn main() -> ExitCode {
     }
 }
 
-fn compiled() -> Result<(), Error> {
+fn compiled(shader: &'static str) -> Result<(), Error> {
     let folder = env::var_os("OUT_DIR")
         .map(PathBuf::from)
         .ok_or(Error::NoFolder)?;
     let compiler = env::var_os(COMPILER_VARIABLE).unwrap_or_else(|| COMPILER.into());
 
     let output = Command::new(&compiler)
-        .arg(SHADER)
+        .arg(format!("shaders/{shader}.slang"))
         .args(OPTIONS)
         .arg("-o")
-        .arg(folder.join("screen.spv"))
+        .arg(folder.join(format!("{shader}.spv")))
         .output()
         .map_err(|source| Error::NotRun { compiler, source })?;
 
     if !output.status.success() {
         return Err(Error::DoesNotCompile {
+            shader,
             status: output.status,
             said: String::from_utf8_lossy(&output.stderr).into_owned(),
         });

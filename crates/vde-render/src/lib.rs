@@ -7,9 +7,10 @@ mod pictures;
 mod renderer;
 mod scene;
 mod sketched;
+mod studio;
 
 pub use vde_text::{Family, Fonts, Voice, Writing};
-pub use vde_vk::{Content, Depth, Half, Onto, Paper};
+pub use vde_vk::{Content, Depth, Filmer, Half, Onto, Paper, Sheet};
 
 pub use crate::{
     canvas::Canvas,
@@ -19,4 +20,5 @@ pub use crate::{
     picture::Picture,
     renderer::Renderer,
     scene::{Framed, Image, Item, Quad, Round, Scene, Sketched},
+    studio::Studio,
 };

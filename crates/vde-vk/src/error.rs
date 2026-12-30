@@ -25,6 +25,14 @@ pub enum Error {
     DeviceGone { name: String },
     #[error("the Vulkan device {name} has no queue that draws")]
     NoQueue { name: String },
+    #[error("the Vulkan device {name} films nothing")]
+    FilmsNothing { name: String },
+    #[error("the Vulkan device films nothing of {width} by {height}")]
+    NotFilmed { width: i32, height: i32 },
+    #[error("the Vulkan device was not opened to film")]
+    NotOpenedToFilm,
+    #[error("a picture that was filmed got lost")]
+    LostPicture,
     #[error("no memory of the Vulkan device suits what is to be kept in it")]
     NoMemoryType,
     #[error("no picture is {width} by {height}")]
@@ -75,6 +83,9 @@ pub enum Op {
     Drawing,
     WaitingForTheGpu,
     ReadingBack,
+    AskingWhatIsFilmed,
+    BeginningAFilm,
+    Filming,
 }
 
 impl Op {
@@ -102,6 +113,9 @@ impl fmt::Display for Op {
             Self::Drawing => "drawing",
             Self::WaitingForTheGpu => "waiting for the GPU",
             Self::ReadingBack => "reading an image back",
+            Self::AskingWhatIsFilmed => "asking what is filmed",
+            Self::BeginningAFilm => "beginning a film",
+            Self::Filming => "filming",
         })
     }
 }
