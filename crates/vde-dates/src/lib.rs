@@ -13,6 +13,10 @@ enum Order {
         between: &'static str,
     },
     MonthFirst,
+    YearFirst {
+        after_the_year: &'static str,
+        after_the_day: &'static str,
+    },
     AllOfIt {
         year: &'static str,
         month: &'static str,
@@ -161,6 +165,7 @@ impl Dates {
         let (month, year) = (self.months_alone[of_the_year(date)], date.year());
 
         match self.order {
+            Order::YearFirst { after_the_year, .. } => format!("{year}{after_the_year} {month}"),
             Order::AllOfIt {
                 year: after, month, ..
             } => format!("{year}{after}{}{month}", date.month()),
@@ -196,6 +201,7 @@ impl Dates {
         let name = self.days[of_the_week(date)];
 
         match self.order {
+            Order::YearFirst { .. } => format!("{told}, {name}"),
             Order::AllOfIt { .. } => format!("{told} {name}"),
             _ => format!("{name}{}{told}", self.after_the_weekday),
         }
@@ -210,6 +216,7 @@ impl Dates {
             }
 
             Order::MonthFirst => format!("{name} {day}"),
+            Order::YearFirst { after_the_day, .. } => format!("{name} {day}{after_the_day}"),
             Order::AllOfIt {
                 month, day: after, ..
             } => format!("{}{month}{day}{after}", date.month()),
@@ -222,6 +229,7 @@ impl Dates {
         match self.order {
             Order::DayFirst { .. } => format!("{day}{between}{year}"),
             Order::MonthFirst => format!("{day}, {year}"),
+            Order::YearFirst { after_the_year, .. } => format!("{year}{after_the_year} {day}"),
             Order::AllOfIt { year: after, .. } => format!("{year}{after}{day}"),
         }
     }
@@ -236,9 +244,9 @@ fn of_the_year(date: Date) -> usize {
 }
 
 fn order_of(language: &str, date: &str) -> Order {
-    const WITH_A_DOT: [&str; 17] = [
+    const WITH_A_DOT: [&str; 16] = [
         "de", "da", "nb", "nn", "fi", "et", "lv", "cs", "sk", "sl", "hr", "bs", "sr", "is", "fo",
-        "hu", "dsb",
+        "dsb",
     ];
     const WITH_OF: [&str; 5] = ["es", "pt", "gl", "ast", "an"];
 
@@ -252,6 +260,14 @@ fn order_of(language: &str, date: &str) -> Order {
             year: "년 ",
             month: "월 ",
             day: "일",
+        },
+        "hu" => Order::YearFirst {
+            after_the_year: ".",
+            after_the_day: ".",
+        },
+        "lt" => Order::YearFirst {
+            after_the_year: " m.",
+            after_the_day: " d.",
         },
         _ if date.starts_with("%m") || date.starts_with("%-m") => Order::MonthFirst,
         "en" if date.starts_with("%Y") => Order::MonthFirst,
@@ -328,6 +344,24 @@ mod tests {
                 "2026年12月3日 木曜日",
                 "2026年12月",
             ),
+            (
+                "hu_HU.UTF-8",
+                "cs dec 3.",
+                "2026. december 3., csütörtök",
+                "2026. december",
+            ),
+            (
+                "lt_LT.UTF-8",
+                "Kt gruod. 3 d.",
+                "2026 m. gruodžio 3 d., Ketvirtadienis",
+                "2026 m. gruodis",
+            ),
+            (
+                "sv_SE.UTF-8",
+                "tor 3 dec",
+                "torsdag 3 december 2026",
+                "december 2026",
+            ),
         ] {
             let dates = of(locale);
 
@@ -335,6 +369,16 @@ mod tests {
             assert_eq!(dates.date(day), long);
             assert_eq!(dates.month(day), month);
         }
+
+        let hungarian = of("hu_HU.UTF-8");
+
+        assert_eq!(hungarian.day(day), "december 3., csütörtök");
+        assert_eq!(hungarian.date_in_short(day), "2026. dec 3.");
+
+        let lithuanian = of("lt_LT.UTF-8");
+
+        assert_eq!(lithuanian.day(day), "gruodžio 3 d., Ketvirtadienis");
+        assert_eq!(lithuanian.date_in_short(day), "2026 m. gruod. 3 d.");
     }
 
     #[test]
