@@ -7,15 +7,16 @@ use vde_config::{OwnText, Settings};
 use vde_core::{Chord, Key, Modifiers};
 use vde_render::Fonts;
 use vde_widgets::{Icon, Size};
+use vde_words::common;
 
 use crate::{
     app::{Command, own_name},
     desk::{Desk, Post},
     element::{Drops, Element, Leaf, Setting, Sign, Text, Tone},
     sheet::{Change, Group, POINTS, Reach, Row, Sheet, ticked, to_choose_from},
+    words,
 };
 
-const AS_THE_DESKTOP: &str = "As the desktop";
 const FONT: &str = "own font";
 const FIXED_FONT: &str = "own fixed font";
 
@@ -172,9 +173,9 @@ impl OwnSettings {
                 means: Some(OwnAsked::Leave.into()),
                 ..Sign::of(Icon::Left)
             })
-            .told("Back\tEsc"),
+            .told(format!("{}\tEsc", words::back())),
             Element::Text(Text {
-                text: format!("Settings of {name}"),
+                text: words::settings_of(name),
                 size: Size::Large,
                 is_bold: true,
                 tone: Tone::Plain,
@@ -220,7 +221,9 @@ impl OwnSettings {
         } else {
             (own.and_then(|own| own.font.as_ref()), &installed.fonts)
         };
-        let options = [(AS_THE_DESKTOP.to_owned(), None)]
+        let as_the_desktop = words::as_the_desktop();
+
+        let options = [(as_the_desktop.to_owned(), None)]
             .into_iter()
             .chain(fonts.iter().map(|font| (font.clone(), Some(font.clone()))))
             .map(|(text, font)| {
@@ -241,7 +244,7 @@ impl OwnSettings {
             &self.sought,
             (fonts.len() > FEW).then_some(|typed| OwnAsked::Seek(typed).into()),
             |text, means| {
-                let is_chosen = chosen.map_or(AS_THE_DESKTOP, String::as_str) == text;
+                let is_chosen = chosen.map_or(as_the_desktop, String::as_str) == text;
 
                 ticked(text, is_chosen, means)
             },
@@ -251,12 +254,16 @@ impl OwnSettings {
     pub fn commands<M: From<OwnAsked>>(&self) -> Vec<Command<M>> {
         if self.is_open {
             vec![
-                Command::new(Icon::Left, "Leave the settings", OwnAsked::Leave.into())
-                    .on(Chord::new(Modifiers::NONE, Key::Escape)),
+                Command::new(
+                    Icon::Left,
+                    words::leave_the_settings(),
+                    OwnAsked::Leave.into(),
+                )
+                .on(Chord::new(Modifiers::NONE, Key::Escape)),
             ]
         } else {
             vec![
-                Command::new(Icon::Settings, "Settings", OwnAsked::Open.into())
+                Command::new(Icon::Settings, common::settings(), OwnAsked::Open.into())
                     .on(Chord::new(Modifiers::CONTROL, Key::Letter(','))),
             ]
         }
@@ -281,8 +288,6 @@ impl OwnSettings {
 
 impl<M: From<OwnAsked> + From<Change> + Clone + 'static> Rows<'_, M> {
     pub fn font(&self) -> Row<M> {
-        const NAME: &str = "Font";
-
         let own = self.own.own();
         let text = &self.own.settings.text;
 
@@ -292,7 +297,9 @@ impl<M: From<OwnAsked> + From<Change> + Clone + 'static> Rows<'_, M> {
             .or(text.font.as_ref())
             .or_else(|| Some(&self.own.installed.as_ref()?.font));
 
-        self.of_a_font(NAME, FONT, shown, own.font.is_some(), |own| own.font = None)
+        self.of_a_font(words::font(), FONT, shown, own.font.is_some(), |own| {
+            own.font = None
+        })
     }
 
     pub fn fixed_font(&self, name: &str) -> Row<M> {
@@ -320,7 +327,7 @@ impl<M: From<OwnAsked> + From<Change> + Clone + 'static> Rows<'_, M> {
         let program = own.program.clone();
 
         Sheet::slid(
-            ("Text size", as_or_unlike_the_desktop(undo.is_some())),
+            (words::text_size(), as_or_unlike_the_desktop(undo.is_some())),
             (value, Reach::OF_LETTERS),
             undo,
             move |points| {
@@ -365,11 +372,11 @@ fn in_the_text_of(
     })
 }
 
-const fn as_or_unlike_the_desktop(is_its_own: bool) -> &'static str {
+fn as_or_unlike_the_desktop(is_its_own: bool) -> &'static str {
     if is_its_own {
-        "For this program alone"
+        words::for_this_program_alone()
     } else {
-        AS_THE_DESKTOP
+        words::as_the_desktop()
     }
 }
 
@@ -386,7 +393,7 @@ fn kept_by<M: From<OwnAsked> + Send + 'static>(post: Post<M>) -> Sender<Change> 
             });
 
             if let Err(error) = kept {
-                post.send(OwnAsked::NotKept(format!("This was not saved: {error}")).into());
+                post.send(OwnAsked::NotKept(words::not_saved(error.to_string())).into());
             }
 
             post.send(OwnAsked::Kept(all.len()).into());

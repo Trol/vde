@@ -1,4 +1,5 @@
 use vde_theme::TINTED;
+use vde_words::{common, numbers};
 
 use super::{
     Chrome, ChromeLook, Part, Placed, STATE, Seen, SettingsPlaced, TabStyle, Thickness,
@@ -7,7 +8,7 @@ use super::{
 };
 use crate::{
     Coming, Entrance, Glider, Host, Icon, Ink, Measure, Moving, Name, Rect, Sketch, State, Tab,
-    Tabs, Tint, mixed,
+    Tabs, Tint, mixed, words,
 };
 
 const HEIGHT: f32 = 38.0;
@@ -33,7 +34,10 @@ const LEAST_BESIDE_A_HOST: f32 = 24.0;
 const MAP_WIDE: f32 = 20.0;
 const MAP_TALL: f32 = 14.0;
 const UNSAVED: f32 = 8.0;
-const SETTINGS: &str = "Settings";
+
+fn running_share(percent: u8) -> String {
+    words::running_share(numbers().whole(u64::from(percent)))
+}
 
 pub fn height(measure: &Measure, thickness: Thickness) -> f32 {
     let more = thickness.more();
@@ -178,7 +182,7 @@ fn place_of_what_is_open(tabs: &Tabs, look: ChromeLook) -> usize {
 fn wanted_by_the_settings(is_open: bool, measure: &Measure) -> f32 {
     let around = measure.of(LEFT + STATE + BETWEEN + RIGHT);
 
-    (around + measure.width_of(SETTINGS) + room_to_close(is_open, measure))
+    (around + measure.width_of(common::settings()) + room_to_close(is_open, measure))
         .max(measure.of(NARROWEST_WITH_ROOM))
         .ceil()
 }
@@ -237,7 +241,7 @@ fn host_told(tab: &Tab, look: ChromeLook) -> Option<&Host> {
 fn wanted(tab: &Tab, is_focused: bool, measure: &Measure, look: ChromeLook) -> f32 {
     let percent = match tab.state() {
         State::Running(percent) => {
-            measure.width_of(&format!("{percent}%")) + measure.of(PERCENT_ASIDE)
+            measure.width_of(&running_share(percent)) + measure.of(PERCENT_ASIDE)
         }
 
         _ => 0.0,
@@ -386,7 +390,7 @@ fn draw_the_settings(
             width: (right - left).max(0.0),
             ..tab
         },
-        SETTINGS,
+        common::settings(),
         Ink::of(colour, behind),
     );
     on.entered();
@@ -474,7 +478,7 @@ fn draw_tab(tab: &Tab, placed: &Placed, seen: &Seen<'_>, on: &mut Sketch<'_>) {
     }
 
     if let State::Running(percent) = state {
-        let told = format!("{percent}%");
+        let told = running_share(percent);
         let width = on.measure.width_of(&told);
 
         if right - left > width * 2.0 {

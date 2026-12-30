@@ -3,6 +3,7 @@ use crate::{
     Sketch, Split, State, Tab, Tint,
     chrome::{draw_host, draw_name, draw_state, width_of_a_host},
     split::Parted,
+    words,
 };
 
 pub const CARD_RADIUS: f32 = 10.0;
@@ -131,7 +132,7 @@ impl PaneBar {
         }
 
         if panes.tab.is_filled_by_one {
-            let told = format!("1 of {}", panes.tab.panes().len());
+            let told = words::found_at(panes.tab.panes().len() as u64, 1);
             let within = Rect {
                 x: left,
                 width: (right - left).max(0.0),

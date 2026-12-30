@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use vde_widgets::{Entry, Icon, Menu, Part, Sketch, named};
+use vde_words::common;
 
 use super::{Face, Meant, Over};
 use crate::{
@@ -8,6 +9,7 @@ use crate::{
     app::App,
     element::Tone,
     page::{Deed, Page},
+    words,
 };
 
 const ICON: f32 = 16.0;
@@ -55,9 +57,9 @@ impl<A: App> Face<A> {
             && let Some(about) = self.app.about()
         {
             let told = if self.app.commands().is_empty() {
-                format!("About {}", about.name)
+                words::about_name(about.name)
             } else {
-                "About, and all commands".to_owned()
+                words::about_and_all_commands().to_owned()
             };
 
             page.take_a_button(chrome.whole, rect, who_of_the_icon(), Deed::Nothing);
@@ -179,7 +181,7 @@ impl<A: App> Face<A> {
         let commands = (!self.app.commands().is_empty()).then(|| {
             entry(
                 Icon::Command,
-                "All commands".to_owned(),
+                words::all_commands().to_owned(),
                 vec![ALL_THE_COMMANDS.to_owned()],
                 Meant::AllTheCommands,
             )
@@ -187,7 +189,7 @@ impl<A: App> Face<A> {
         let settings = self.app.opens_its_settings().map(|means| {
             entry(
                 Icon::Settings,
-                "Settings".to_owned(),
+                common::settings().to_owned(),
                 vec![THE_SETTINGS.to_owned()],
                 Meant::ByTheApp(means),
             )
@@ -197,7 +199,7 @@ impl<A: App> Face<A> {
             settings.into_iter().chain(commands).collect(),
             vec![entry(
                 Icon::Info,
-                format!("About {}", about.name),
+                words::about_name(about.name),
                 Vec::new(),
                 Meant::TheAbout,
             )],

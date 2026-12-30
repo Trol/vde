@@ -7,6 +7,7 @@ use crate::{
     app::App,
     element::{Dialog, Element, Offers},
     page::{AROUND, Deed, Look, Page},
+    words,
 };
 
 const BAR: f32 = 40.0;
@@ -48,7 +49,7 @@ impl<M> From<Dialog<M>> for Front<M> {
 impl<A: App> Face<A> {
     pub(super) fn take_the_dialog(&mut self) {
         let about = self.about.as_ref().map(|about| Front {
-            title: "About".to_owned(),
+            title: words::about().to_owned(),
             icon: vde_widgets::Icon::Info,
             view: about.view(),
             wide: AS_WIDE_AS_THE_ABOUT,

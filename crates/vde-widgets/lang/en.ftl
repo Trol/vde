@@ -1,0 +1,49 @@
+commands = Commands
+menu = Menu
+nothing-found = Nothing found
+nothing-found-in-search = nothing found
+nothing-chosen = Nothing chosen
+either = { $first } or { $second }
+listed = { $first }, { $second }
+not-a-pattern = not a pattern
+found-at = { $shown-count } of { $found-count }
+no-match = none
+match-case-on = match case on
+whole-words-on = whole words on
+regular-expression-on = regular expression on
+tab = Tab
+name-the-tab = Name the tab
+default-title = Default title
+type-what-to-do = Type what to do
+nothing-is-called-that = Nothing is called that
+keep = Keep
+more-not-shown = … and more that is not shown
+running-share = { $share }%
+percent = { $share } %
+press-the-new-keys = press the new keys
+press-the-keys = Press the keys
+find-a-setting = Find a setting
+settings-found =
+    { $count ->
+        [one] { $count } found
+       *[other] { $count } found
+    }
+changed = Changed
+found = Found
+nothing-is-bound-to = Nothing is bound to { $chord }.
+no-setting-has = No setting has “{ $sought }” in it.
+group-of-section = { $section }, { $group }
+named-and-shown = { $name }: { $shown }
+switched-on = on
+switched-off = off
+no-chords = none
+never = never
+ticked-of = { $chosen-count } of { $all-count }
+points = { $value } pt
+pixels = { $value } px
+seconds = { $value } s
+milliseconds = { $value } ms
+hours = { $value } h
+kelvin = { $value } K
+nits = { $value } nits
+per-second = { $value } /s

@@ -1,11 +1,12 @@
-use super::{Around, Doing, Field, Panel, Shown, fields::Control, matching, options_of, pick_of};
-use crate::{Aloud, Kind};
+use vde_words::common;
 
-const SETTINGS: &str = "Settings";
+use super::{Around, Doing, Field, Panel, Shown, fields::Control, matching, options_of, pick_of};
+use crate::{Aloud, Kind, words};
 
 impl Panel {
     pub fn aloud(&self, around: &Around<'_>) -> Aloud {
         let fields = self.fields(around);
+        let settings = common::settings();
         let label = |wanted: &str| {
             fields
                 .iter()
@@ -15,28 +16,29 @@ impl Panel {
 
         match &self.doing {
             Some(Doing::Text { key, field }) => {
-                return Aloud::of(Kind::Entry, SETTINGS, label(key)).holding(field.text.as_str());
+                return Aloud::of(Kind::Entry, settings, label(key)).holding(field.text.as_str());
             }
 
             Some(Doing::Chord { key }) => {
-                return Aloud::of(Kind::Item, SETTINGS, label(key)).about("press the new keys");
+                return Aloud::of(Kind::Item, settings, label(key))
+                    .about(words::press_the_new_keys());
             }
 
             Some(Doing::List { key, typed, at, .. }) => {
                 let options = matching(options_of(&fields, key), &typed.text);
-                let name = options.get(*at).map_or("Nothing found", |name| name);
+                let name = options.get(*at).map_or(words::nothing_found(), |name| name);
 
                 return Aloud::of(Kind::Item, label(key), name);
             }
 
             Some(Doing::Number { key, typed, .. }) => {
-                return Aloud::of(Kind::Entry, SETTINGS, label(key)).holding(typed.text.as_str());
+                return Aloud::of(Kind::Entry, settings, label(key)).holding(typed.text.as_str());
             }
 
             Some(Doing::Beside { key }) if !self.is_among_the_cards => {
                 let sought = pick_of(&fields, key).map_or("", |pick| pick.sought);
 
-                return Aloud::of(Kind::Entry, SETTINGS, sought)
+                return Aloud::of(Kind::Entry, settings, sought)
                     .holding(self.sought_beside.text.as_str());
             }
 
@@ -47,12 +49,12 @@ impl Panel {
             return self.field_aloud(field, around);
         }
 
-        let seeks = Aloud::of(Kind::Entry, SETTINGS, "Find a setting");
+        let seeks = Aloud::of(Kind::Entry, settings, words::find_a_setting());
 
         match self.shown() {
             Shown::Found => seeks
                 .holding(self.seek.text.as_str())
-                .about(format!("{} found", fields.len())),
+                .about(words::settings_found(fields.len() as u64)),
             shown => seeks.about(shown.name(&around.book.sections())),
         }
     }
@@ -99,7 +101,7 @@ impl Panel {
             None => Aloud::of(
                 Kind::Item,
                 within,
-                format!("{}: {}", field.label, field.control.shown()),
+                words::named_and_shown(field.label, field.control.shown()),
             )
             .about(field.needs.unwrap_or(field.about)),
         }

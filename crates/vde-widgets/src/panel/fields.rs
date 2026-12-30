@@ -1,7 +1,8 @@
 use vde_core::{Chord, Rgb};
+use vde_words::{Language, numbers, spoken};
 
 use super::Shown;
-use crate::{Icon, Word};
+use crate::{Icon, Word, words};
 
 const KIND: &str = "kind";
 
@@ -131,34 +132,30 @@ impl Number {
 
     fn shown(&self) -> String {
         match self.unit {
-            "%" => format!("{:.0} %", self.value * 100.0),
-            "s" if self.value == 0.0 => "never".to_owned(),
+            "%" => words::percent(numbers().decimal(self.value * 100.0, 0)),
+            "s" if self.value == 0.0 => words::never().to_owned(),
             "" => grouped(self.value),
-            unit => format!("{} {unit}", self.value),
+            unit => with_unit(&grouped(self.value), unit),
         }
     }
 
     pub fn written(&self) -> String {
         if self.unit == "%" {
-            format!("{:.0}", self.value * 100.0)
+            numbers().decimal(self.value * 100.0, 0)
         } else {
-            self.value.to_string()
+            grouped(self.value)
         }
     }
 
     pub fn read(&self, written: &str) -> Option<f64> {
-        let bare: String = written
+        let shown_unit = with_unit("", self.unit);
+        let bare = written
             .trim()
             .trim_end_matches(self.unit)
-            .chars()
-            .filter(|letter| !letter.is_whitespace())
-            .map(|letter| if letter == ',' { '.' } else { letter })
-            .collect();
+            .trim_end_matches(shown_unit.trim())
+            .trim();
 
-        let number = bare
-            .parse::<f64>()
-            .ok()
-            .filter(|number| number.is_finite())?;
+        let number = typed_number(bare)?;
         let value = if self.unit == "%" {
             number / 100.0
         } else {
@@ -244,9 +241,10 @@ impl Control {
 
     pub fn shown(&self) -> String {
         match self {
-            Self::Switch { is_on, .. } => if *is_on { "on" } else { "off" }.to_owned(),
-            Self::Choice(options, chosen) => options[*chosen].0.to_lowercase(),
-            Self::Kinds(names, chosen) => names[*chosen].to_lowercase(),
+            Self::Switch { is_on: true, .. } => words::switched_on().to_owned(),
+            Self::Switch { .. } => words::switched_off().to_owned(),
+            Self::Choice(options, chosen) => mid_sentence(options[*chosen].0),
+            Self::Kinds(names, chosen) => mid_sentence(names[*chosen]),
             Self::Pick(pick) => pick.chosen.clone(),
             Self::Text(text, unless_said) if text.is_empty() => (*unless_said).to_owned(),
             Self::Text(text, _) => text.clone(),
@@ -257,10 +255,10 @@ impl Control {
             Self::Ticks(Ticks { ticks, .. }) => {
                 let shown = ticks.iter().filter(|tick| tick.is_on).count();
 
-                format!("{shown} of {}", ticks.len())
+                words::ticked_of(ticks.len() as u64, shown as u64)
             }
 
-            Self::Chords(chords) if chords.is_empty() => "none".to_owned(),
+            Self::Chords(chords) if chords.is_empty() => words::no_chords().to_owned(),
             Self::Chords(chords) => chords
                 .iter()
                 .map(ToString::to_string)
@@ -399,14 +397,51 @@ fn rounded(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
-fn grouped(value: f64) -> String {
-    let whole = value as u64;
-
-    if whole < 10_000 {
-        return value.to_string();
+pub(super) fn mid_sentence(name: &str) -> String {
+    if spoken() == Language::German {
+        name.to_owned()
+    } else {
+        name.to_lowercase()
     }
+}
 
-    format!("{} {:03}", whole / 1000, whole % 1000)
+pub(super) fn sample_points() -> String {
+    with_unit(&numbers().decimal(100.5, 1), "pt")
+}
+
+fn grouped(value: f64) -> String {
+    numbers().shortest(value, 2)
+}
+
+fn with_unit(value: &str, unit: &str) -> String {
+    match unit {
+        "pt" => words::points(value),
+        "px" => words::pixels(value),
+        "s" => words::seconds(value),
+        "ms" => words::milliseconds(value),
+        "h" => words::hours(value),
+        "K" => words::kelvin(value),
+        "nits" => words::nits(value),
+        "/s" => words::per_second(value),
+        other => format!("{value} {other}"),
+    }
+}
+
+fn typed_number(typed: &str) -> Option<f64> {
+    let has_a_comma_for_a_mark = typed.split_once(',').is_some_and(|(whole, part)| {
+        part.len() != 3 && !part.contains([',', '.']) && !whole.contains('.')
+    });
+
+    if has_a_comma_for_a_mark {
+        typed
+            .replace(',', ".")
+            .replace(char::is_whitespace, "")
+            .parse()
+            .ok()
+            .filter(|number: &f64| number.is_finite())
+    } else {
+        numbers().read(typed)
+    }
 }
 
 #[cfg(test)]

@@ -1,3 +1,5 @@
+use vde_words::numbers;
+
 use super::{
     Around, Doing, Hit, Panel, Shown,
     controls::{Style, draw_a_card, draw_control, draw_ring, draw_undo},
@@ -6,7 +8,9 @@ use super::{
     page::{Item, Page},
     ticks::draw_a_tick,
 };
-use crate::{Along, Coming, Entrance, Glider, Icon, Ink, Rect, Size, Sketch, draw_field, named};
+use crate::{
+    Along, Coming, Entrance, Glider, Icon, Ink, Rect, Size, Sketch, draw_field, named, words,
+};
 
 const BEFORE_A_NAME: f32 = 35.0;
 
@@ -280,7 +284,7 @@ impl Face<'_> {
         let taken = place.count.filter(|count| *count > 0).map_or(0.0, |count| {
             on.right(
                 within,
-                &count.to_string(),
+                &numbers().whole(count as u64),
                 Ink::of(wear.accent_ink, behind).small(),
             ) + on.of(6.0)
         });
@@ -330,7 +334,7 @@ impl Face<'_> {
         draw_field(
             &self.panel.seek,
             within,
-            "Find a setting",
+            words::find_a_setting(),
             has_the_keys && self.panel.doing.is_none(),
             wear.raised,
             on,
@@ -552,8 +556,8 @@ impl Face<'_> {
 
         let page = self.page;
         let sought = match self.panel.struck {
-            Some(struck) => format!("Nothing is bound to {struck}."),
-            None => format!("No setting has “{}” in it.", self.panel.seek.text.trim()),
+            Some(struck) => words::nothing_is_bound_to(struck),
+            None => words::no_setting_has(self.panel.seek.text.trim()),
         };
 
         on.left(

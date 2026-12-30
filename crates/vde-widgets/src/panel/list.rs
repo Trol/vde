@@ -1,3 +1,5 @@
+use vde_words::numbers;
+
 use super::{
     fields::Pick,
     page::{Rows, SEEK},
@@ -95,7 +97,7 @@ pub fn draw_search(rect: Rect, sought: &Sought<'_>, ground: Wear, on: &mut Sketc
 
     let count = on.right(
         told,
-        &sought.count.to_string(),
+        &numbers().whole(sought.count as u64),
         Ink::of(ground.faint, behind).small(),
     );
 

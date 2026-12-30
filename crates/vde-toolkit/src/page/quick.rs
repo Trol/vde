@@ -2,6 +2,7 @@ use vde_core::Rgb;
 use vde_widgets::{
     Along, Entrance, Glider, Icon, Ink, Measure, Moving, Rect, Size, Tint, Wear, draw_switch, mixed,
 };
+use vde_words::numbers;
 
 use super::{Deed, Pen, line_height, named, tall, wide};
 use crate::{
@@ -10,6 +11,7 @@ use crate::{
         Beside, Blank, Chip, Heed, Lead, Mark, Password, Quick, Row, RowEnd, Seek, Slider, Square,
         Switch, Title,
     },
+    words,
 };
 
 const BETWEEN_PAIRS: f32 = 8.0;
@@ -832,7 +834,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             RowEnd::Charge(share) => {
-                let text = format!("{share} %");
+                let text = words::percent(numbers().whole(u64::from(*share)));
                 let room = Rect {
                     x: rect.x,
                     width: edge - rect.x,
@@ -952,7 +954,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.target(who, at, Deed::Say(back.clone()), None);
 
             if let Some(target) = self.targets.last_mut() {
-                target.told = Some("Back".to_owned());
+                target.told = Some(words::back().to_owned());
             }
 
             self.ring(who, at);
@@ -1299,9 +1301,9 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         if let Some(target) = self.targets.last_mut() {
             target.told = Some(if typing.is_hidden {
-                "Show the password".to_owned()
+                words::show_the_password().to_owned()
             } else {
-                "Hide the password".to_owned()
+                words::hide_the_password().to_owned()
             });
         }
 

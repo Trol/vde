@@ -2,12 +2,12 @@ use vde_core::Rgb;
 
 use super::{
     Doing, Hit,
-    fields::{Card, Control, Field, Number, Pick},
-    page::{Item, PRESS_THE_KEYS},
+    fields::{Card, Control, Field, Number, Pick, sample_points},
+    page::Item,
 };
 use crate::{
     Along, Glider, Icon, Ink, Measure, Moving, Rect, Size, Sketch, TextField, Tint, Wear,
-    draw_chords, draw_field, mixed, named,
+    draw_chords, draw_field, mixed, named, words,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -56,7 +56,7 @@ pub fn steps(rect: Rect) -> (Rect, Rect) {
 }
 
 pub fn track_of(rect: Rect, measure: &Measure) -> Rect {
-    let told = measure.width_of("100.5 pt") + measure.of(18.0);
+    let told = measure.width_of(&sample_points()) + measure.of(18.0);
     let tall = measure.of(4.0);
 
     Rect::new(
@@ -332,7 +332,8 @@ pub fn draw_bound(
     let wear = *on.wear;
 
     if is_waiting {
-        let width = on.measure.width_of(PRESS_THE_KEYS) + on.of(18.0);
+        let press = words::press_the_keys();
+        let width = on.measure.width_of(press) + on.of(18.0);
         let asked = Rect {
             x: rect.right() - width,
             width,
@@ -340,7 +341,7 @@ pub fn draw_bound(
         };
 
         on.fill(asked, wear.accent, style.radius);
-        on.middle(asked, PRESS_THE_KEYS, Ink::of(wear.on_accent, wear.accent));
+        on.middle(asked, press, Ink::of(wear.on_accent, wear.accent));
         return;
     }
 
@@ -353,7 +354,7 @@ pub fn draw_bound(
     if chords.is_empty() {
         on.right(
             padded(rect, on.of(4.0)),
-            "none",
+            words::no_chords(),
             Ink::of(wear.faint, ground).small(),
         );
         return;

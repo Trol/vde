@@ -1,9 +1,8 @@
 use vde_core::{Key, KeyEvent, Modifiers, Rgb, Stroke};
 
 use super::{Room, draw_choice};
-use crate::{Entrance, Ink, Measure, Rect, Size, Sketch};
+use crate::{Entrance, Ink, Measure, Rect, Size, Sketch, words};
 
-const NO: &str = "Keep";
 const WIDTH: f32 = 300.0;
 const PADDING: f32 = 14.0;
 const BUTTON: f32 = 28.0;
@@ -45,7 +44,7 @@ impl<T> Question<T> {
             about,
             yes: yes.to_owned(),
             means,
-            no: NO.to_owned(),
+            no: words::keep().to_owned(),
             lines: Vec::new(),
             says_yes: true,
         }
@@ -63,7 +62,7 @@ impl<T> Question<T> {
 
         if shown.len() > MOST_LINES {
             shown.truncate(MOST_LINES - 1);
-            shown.push("… and more that is not shown".to_owned());
+            shown.push(words::more_not_shown().to_owned());
         }
 
         Self {

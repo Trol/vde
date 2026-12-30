@@ -3,6 +3,7 @@ use std::{fmt, rc::Rc, sync::Arc};
 use vde_config::{Settings, Text};
 use vde_core::Chord;
 use vde_widgets::{Entry, Icon, Number};
+use vde_words::common;
 
 use crate::element::{Drops, Element, Leaf, Setting, Text as Written, Tone, Typing};
 
@@ -370,7 +371,7 @@ pub fn to_choose_from<M: 'static>(
     const WIDE: f32 = 240.0;
     const TALLEST: f32 = 420.0;
 
-    let search = typed.map(|typed| search("sought in the leaf", sought, "Search", typed));
+    let search = typed.map(|typed| search("sought in the leaf", sought, common::search(), typed));
     let sought = sought.trim().to_lowercase();
     let (first, then): (Vec<_>, Vec<_>) = options
         .into_iter()

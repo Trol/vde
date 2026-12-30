@@ -19,7 +19,7 @@ use page::{Asked as Sought, Page};
 use ticks::Preview;
 use vde_core::{Chord, Key, KeyEvent, Modifiers, Stroke};
 
-use crate::{Measure, Rect, Room, Sketch, TextField};
+use crate::{Measure, Rect, Room, Sketch, TextField, words};
 
 const A_PAGE: usize = 9;
 
@@ -41,8 +41,8 @@ impl Shown {
     fn name(self, sections: &[Section]) -> &'static str {
         match self {
             Self::Section(section) => sections.get(section).map_or("", |section| section.name),
-            Self::Changed => "Changed",
-            Self::Found => "Found",
+            Self::Changed => words::changed(),
+            Self::Found => words::found(),
         }
     }
 }

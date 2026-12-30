@@ -1,10 +1,8 @@
 use super::{
     Around, Shown,
-    fields::{Control, Field, Number, Pick, Section},
+    fields::{Control, Field, Number, Pick, Section, mid_sentence, sample_points},
 };
-use crate::{Measure, Rect, Size, width_of_chords};
-
-pub const PRESS_THE_KEYS: &str = "Press the keys";
+use crate::{Measure, Rect, Size, width_of_chords, words};
 
 const NAV: f32 = 204.0;
 const NARROW_NAV: f32 = 148.0;
@@ -502,7 +500,7 @@ fn heading_of(field: &Field, asked: &Asked<'_>) -> String {
         .get(field.section)
         .map_or("", |section| section.name);
 
-    format!("{section}, {}", field.group.to_lowercase())
+    words::group_of_section(mid_sentence(field.group), section)
 }
 
 fn led_to(field: &Field, asked: &Asked<'_>) -> Option<(usize, usize)> {
@@ -660,7 +658,7 @@ pub fn control_size(field: &Field, measure: &Measure) -> (f32, f32) {
         Control::Button(name) => (measure.width_of(name) + 2.0 * measure.of(16.0), tall),
 
         Control::Number(Number { is_slid: true, .. }) => {
-            (measure.of(150.0) + measure.width_of("100.5 pt"), tall)
+            (measure.of(150.0) + measure.width_of(&sample_points()), tall)
         }
 
         Control::Number(_) => {
@@ -674,7 +672,7 @@ pub fn control_size(field: &Field, measure: &Measure) -> (f32, f32) {
 
         Control::Chords(chords) => {
             let chords: Vec<String> = chords.iter().map(ToString::to_string).collect();
-            let least = measure.width_in(Size::Small, "none");
+            let least = measure.width_in(Size::Small, words::no_chords());
 
             let width = width_of_chords(&chords, measure).max(least) + measure.of(8.0);
 

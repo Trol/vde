@@ -1,7 +1,8 @@
 use vde_core::{Key, KeyEvent, Modifiers, Stroke};
+use vde_words::common;
 
 use super::{Room, draw_field};
-use crate::{Entrance, Icon, Ink, Measure, Rect, Size, Sketch, TextField};
+use crate::{Entrance, Icon, Ink, Measure, Rect, Size, Sketch, TextField, words};
 
 const BESIDE: f32 = 440.0;
 const BUTTON: f32 = 26.0;
@@ -171,9 +172,9 @@ impl Search {
         on.entered();
     }
 
-    pub(crate) const fn unless_typed(&self) -> &'static str {
+    pub(crate) fn unless_typed(&self) -> &'static str {
         if self.within.is_empty() {
-            "Search"
+            common::search()
         } else {
             self.within
         }
@@ -183,11 +184,11 @@ impl Search {
         if self.field.text.is_empty() {
             String::new()
         } else if self.is_invalid {
-            "not a pattern".to_owned()
+            words::not_a_pattern().to_owned()
         } else if self.found == 0 {
-            "none".to_owned()
+            words::no_match().to_owned()
         } else {
-            format!("{} of {}", self.shown + 1, self.found)
+            words::found_at(self.found as u64, self.shown as u64 + 1)
         }
     }
 

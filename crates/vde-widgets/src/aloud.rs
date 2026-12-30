@@ -1,4 +1,6 @@
-use crate::{Menu, Palette, Question, Search};
+use vde_words::common;
+
+use crate::{Menu, Palette, Question, Search, words};
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Kind {
@@ -45,16 +47,16 @@ impl Aloud {
 
 impl<T: Clone> Palette<T> {
     pub fn aloud(&self) -> Aloud {
-        const WHAT: &str = "Commands";
+        let what = words::commands();
 
         self.picked().map_or_else(
-            || Aloud::of(Kind::Item, WHAT, "Nothing found"),
+            || Aloud::of(Kind::Item, what, words::nothing_found()),
             |entry| {
-                let chords = entry.chords.join(" or ");
+                let chords = either_of(&entry.chords);
                 let about = [entry.about.as_str(), chords.as_str()];
-                let about: Vec<&str> = about.into_iter().filter(|part| !part.is_empty()).collect();
+                let about = listed(about.into_iter().filter(|part| !part.is_empty()));
 
-                Aloud::of(Kind::Item, WHAT, entry.text.as_str()).about(about.join(", "))
+                Aloud::of(Kind::Item, what, entry.text.as_str()).about(about)
             },
         )
     }
@@ -62,11 +64,11 @@ impl<T: Clone> Palette<T> {
 
 impl<T: Clone> Menu<T> {
     pub fn aloud(&self) -> Aloud {
-        const WHAT: &str = "Menu";
+        let what = words::menu();
 
         self.picked().map_or_else(
-            || Aloud::of(Kind::Item, WHAT, "Nothing chosen"),
-            |item| Aloud::of(Kind::Item, WHAT, item.text.as_str()).about(item.chords.join(" or ")),
+            || Aloud::of(Kind::Item, what, words::nothing_chosen()),
+            |item| Aloud::of(Kind::Item, what, item.text.as_str()).about(either_of(&item.chords)),
         )
     }
 }
@@ -92,11 +94,11 @@ impl Search {
         let status = if self.field.text.is_empty() {
             String::new()
         } else if self.is_invalid {
-            "not a pattern".to_owned()
+            words::not_a_pattern().to_owned()
         } else if self.found == 0 {
-            "nothing found".to_owned()
+            words::nothing_found_in_search().to_owned()
         } else {
-            format!("{} of {}", self.shown + 1, self.found)
+            words::found_at(self.found as u64, self.shown as u64 + 1)
         };
         let mut parts = Vec::new();
 
@@ -104,20 +106,35 @@ impl Search {
             parts.push(status);
         }
 
-        for (is_on, name) in [
-            (self.minds_case, "match case"),
-            (self.whole_words, "whole words"),
-            (self.is_regex, "regular expression"),
+        for (is_on, told) in [
+            (self.minds_case, words::match_case_on()),
+            (self.whole_words, words::whole_words_on()),
+            (self.is_regex, words::regular_expression_on()),
         ] {
             if is_on {
-                parts.push(format!("{name} on"));
+                parts.push(told.to_owned());
             }
         }
 
-        Aloud::of(Kind::Entry, "Search", self.unless_typed())
+        Aloud::of(Kind::Entry, common::search(), self.unless_typed())
             .holding(self.field.text.as_str())
-            .about(parts.join(", "))
+            .about(listed(parts.iter().map(String::as_str)))
     }
+}
+
+fn either_of(chords: &[String]) -> String {
+    chords
+        .iter()
+        .cloned()
+        .reduce(words::either)
+        .unwrap_or_default()
+}
+
+fn listed<'a>(parts: impl Iterator<Item = &'a str>) -> String {
+    parts
+        .map(str::to_owned)
+        .reduce(words::listed)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

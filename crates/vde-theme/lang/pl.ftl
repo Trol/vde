@@ -1,0 +1,11 @@
+accent-purple = Fioletowy
+accent-blue = Niebieski
+accent-teal = Morski
+accent-green = Zielony
+accent-yellow = Żółty
+accent-orange = Pomarańczowy
+accent-red = Czerwony
+accent-pink = Różowy
+accent-grey = Szary
+accent-own = Własny
+accent-wallpaper = Jak tapeta

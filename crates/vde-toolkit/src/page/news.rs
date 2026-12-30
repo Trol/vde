@@ -3,11 +3,13 @@ use vde_widgets::{
     Coming, Entrance, Icon, Ink, Measure, Moving, Rect, Size, TextField, Tint, Wear, contrast,
     draw_field, mixed, named, wrapped,
 };
+use vde_words::numbers;
 
 use super::{Deed, Field, MOST_LINES, Pen, Typed};
 use crate::{
     element::{Element, Way},
     news::{Act, Caption, Cut, Left, Level, Lies, News, Weight},
+    words,
 };
 
 pub const CARD_WIDE: f32 = 360.0;
@@ -414,7 +416,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             named(("close", news.key)),
             at,
             news.dismissed.clone(),
-            "Clear it",
+            words::clear_it(),
             paper,
         );
     }
@@ -581,10 +583,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             (Some(more), _) => (more.as_str(), Icon::Up, news.pressed.clone()),
 
             (None, Some(unfolds)) if news.is_whole => {
-                ("Show less", Icon::Up, Some(unfolds.clone()))
+                (words::show_less(), Icon::Up, Some(unfolds.clone()))
             }
 
-            (None, Some(unfolds)) => ("Show all", Icon::Down, Some(unfolds.clone())),
+            (None, Some(unfolds)) => (words::show_all(), Icon::Down, Some(unfolds.clone())),
             (None, None) => return,
         };
 
@@ -709,7 +711,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.target(who, end, Deed::Say(sent.clone()), None);
 
             if let Some(target) = self.targets.last_mut() {
-                target.told = Some("Send".to_owned());
+                target.told = Some(words::send().to_owned());
             }
         }
     }
@@ -1004,7 +1006,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
 
         if caption.is_silenced {
-            let word = "silenced";
+            let word = words::silenced();
             let wide = self.on.measure.width_in(Size::Small, word).ceil();
             let sign = self.on.of(13.0);
 
@@ -1036,7 +1038,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             right -= apart;
         }
 
-        let count = (caption.count > 0).then(|| caption.count.to_string());
+        let count = (caption.count > 0).then(|| numbers().whole(caption.count as u64));
         let taken = count.as_ref().map_or(0.0, |count| {
             self.on.measure.width_in(Size::Small, count).ceil() + apart
         });

@@ -1,13 +1,12 @@
 use vde_core::{Key, KeyEvent, Stroke};
 
 use super::{Room, draw_field};
-use crate::{Aloud, Entrance, Ink, Kind, Measure, Rect, Sketch, TabId, TextField};
+use crate::{Aloud, Entrance, Ink, Kind, Measure, Rect, Sketch, TabId, TextField, words};
 
 const WIDTH: f32 = 300.0;
 const PADDING: f32 = 12.0;
 const FIELD: f32 = 32.0;
 const INSET: f32 = 8.0;
-const UNLESS_TYPED: &str = "Default title";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rename {
@@ -64,7 +63,8 @@ impl Rename {
     }
 
     pub fn aloud(&self) -> Aloud {
-        Aloud::of(Kind::Entry, "Tab", "Name the tab").holding(self.field.text.as_str())
+        Aloud::of(Kind::Entry, words::tab(), words::name_the_tab())
+            .holding(self.field.text.as_str())
     }
 
     pub fn draw(&self, room: &Room, on: &mut Sketch<'_>) {
@@ -80,12 +80,15 @@ impl Rename {
         on.card(laid.card, wear.raised, on.of(10.0));
         on.left(
             laid.heading,
-            "Name the tab",
+            words::name_the_tab(),
             Ink::of(wear.faint, wear.raised).small(),
         );
         on.fill(laid.box_rect, wear.ground, on.of(6.0));
         on.border(laid.box_rect, wear.accent, on.of(6.0), on.thin());
-        draw_field(&self.field, laid.field, UNLESS_TYPED, true, wear.ground, on);
+
+        let unless_typed = words::default_title();
+
+        draw_field(&self.field, laid.field, unless_typed, true, wear.ground, on);
         on.entered();
     }
 

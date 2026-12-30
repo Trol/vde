@@ -7,6 +7,7 @@ use crate::{
     Along, Coming, Entrance, Glider, Icon, Ink, Measure, Moving, Rect, Size, Sketch, TextField,
     Tint,
     keycaps::{draw_chords, width_of_chords},
+    words,
 };
 
 const WIDTH: f32 = 560.0;
@@ -22,8 +23,6 @@ const WITHIN_THE_SWEEP: f32 = 9.0;
 const MOST_ROWS: usize = 9;
 const BESIDE_THE_ROWS: f32 = 6.0;
 const A_ROW_AFTER_ANOTHER: f32 = 0.022;
-const UNLESS_TYPED: &str = "Type what to do";
-const NOTHING: &str = "Nothing is called that";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry<T> {
@@ -112,8 +111,8 @@ impl<T: Clone> Palette<T> {
     pub fn of(entries: Vec<Entry<T>>) -> Self {
         Self {
             field: TextField::default(),
-            unless_typed: UNLESS_TYPED,
-            nothing: NOTHING,
+            unless_typed: words::type_what_to_do(),
+            nothing: words::nothing_is_called_that(),
             told: String::new(),
             is_answered: false,
             shown: (0..entries.len()).collect(),

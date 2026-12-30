@@ -40,6 +40,7 @@ use crate::{
     extent::Extent,
     news::Lies,
     page::{AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions, Widened},
+    words,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1424,7 +1425,7 @@ fn entries_of<M>(commands: Vec<Command<M>>, about: Option<About>) -> Commanded<M
         all.0.push(Entry {
             means: Meant::TheAbout,
             icon: Icon::Info,
-            text: format!("About {}", about.name),
+            text: words::about_name(about.name),
             about: String::new(),
             chords: Vec::new(),
             marked: None,

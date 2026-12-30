@@ -1,0 +1,11 @@
+accent-purple = Purple
+accent-blue = Blue
+accent-teal = Teal
+accent-green = Green
+accent-yellow = Yellow
+accent-orange = Orange
+accent-red = Red
+accent-pink = Pink
+accent-grey = Grey
+accent-own = Your own
+accent-wallpaper = As the wallpaper

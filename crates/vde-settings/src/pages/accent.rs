@@ -23,8 +23,9 @@ pub fn rows(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
         .map(|(_, ready)| (ready.seen_in(appearance, None), to(*ready).into()))
         .collect();
     let chosen = Accent::READY.iter().position(|(_, ready)| *ready == accent);
+
     let about = match (accent, chosen) {
-        (_, Some(chosen)) => Accent::READY[chosen].0,
+        (_, Some(_)) => accent.name(),
         (Accent::Wallpaper, None) => "As the wallpaper",
         (_, None) => "Your own",
     };

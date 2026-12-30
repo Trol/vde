@@ -3,7 +3,7 @@ use std::{fmt, str::FromStr};
 use serde::{Deserialize, Serialize};
 use vde_core::Rgb;
 
-use crate::{Appearance, oklch::Oklch};
+use crate::{Appearance, oklch::Oklch, words};
 
 const WALLPAPER: &str = "wallpaper";
 
@@ -36,6 +36,22 @@ impl Accent {
         ("Pink", Self::Pink),
         ("Grey", Self::Grey),
     ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Purple => words::accent_purple(),
+            Self::Blue => words::accent_blue(),
+            Self::Teal => words::accent_teal(),
+            Self::Green => words::accent_green(),
+            Self::Yellow => words::accent_yellow(),
+            Self::Orange => words::accent_orange(),
+            Self::Red => words::accent_red(),
+            Self::Pink => words::accent_pink(),
+            Self::Grey => words::accent_grey(),
+            Self::Own(_) => words::accent_own(),
+            Self::Wallpaper => words::accent_wallpaper(),
+        }
+    }
 
     pub fn seen_in(self, appearance: Appearance, of_the_wallpaper: Option<Rgb>) -> Rgb {
         let (dark, light) = match self {

@@ -1,7 +1,11 @@
 use vde_widgets::{Icon, Ink, Measure, Rect, mixed, named};
+use vde_words::numbers;
 
 use super::{Deed, Pen, tall, wide};
-use crate::element::{BarButton, Element, Leads};
+use crate::{
+    element::{BarButton, Element, Leads},
+    words,
+};
 
 const AROUND: f32 = 6.0;
 const BETWEEN_IN_A_BAR: f32 = 2.0;
@@ -190,7 +194,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             .easels
             .iter()
             .find(|(_, easel)| easel.key == key)
-            .map(|(_, easel)| format!("{} %", (easel.scale() * 100.0).round()));
+            .map(|(_, easel)| {
+                words::percent(numbers().decimal(f64::from((easel.scale() * 100.0).round()), 0))
+            });
 
         self.on.card(rect, wear.bar, radius);
         self.target(named((who, "ground")), rect, Deed::Nothing, None);

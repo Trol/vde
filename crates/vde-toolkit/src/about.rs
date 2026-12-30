@@ -6,10 +6,11 @@ use std::{
 use vde_core::Picture;
 use vde_wayland::Waker;
 use vde_widgets::{Icon, Size};
+use vde_words::common;
 
 use crate::{
     element::{Button, Element, Text, Tone},
-    machine,
+    machine, words,
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -124,7 +125,7 @@ impl Shown {
             )
         };
         let unknown = if self.machine.is_some() {
-            "Unknown"
+            words::unknown()
         } else {
             "…"
         };
@@ -135,7 +136,7 @@ impl Shown {
                 is_bold: true,
                 tone: Tone::Plain,
             }),
-            small(format!("Version {VERSION}")),
+            small(words::version(VERSION)),
         ]);
         let picture = self
             .about
@@ -143,9 +144,9 @@ impl Shown {
             .clone()
             .map(|picture| Element::Picture(picture, PICTURE));
         let (icon, text) = if self.is_copied {
-            (Icon::Check, "Copied")
+            (Icon::Check, words::copied())
         } else {
-            (Icon::Copy, "Copy")
+            (Icon::Copy, common::copy())
         };
 
         let copy = Element::Copies(
@@ -164,7 +165,7 @@ impl Shown {
                 value
             };
 
-            (name, value)
+            (shown_name_of(name), value)
         });
 
         Element::close(vec![
@@ -173,15 +174,15 @@ impl Shown {
             Element::prose(self.about.sentence, Tone::Plain),
             Element::gap(12.0),
             facts(vec![
-                ("Part of", "VDE".to_owned()),
-                ("Licence", "GNU AGPL 3.0 or later".to_owned()),
-                ("Built with", "Rust, Vulkan, Wayland".to_owned()),
+                (words::part_of(), "VDE".to_owned()),
+                (words::licence(), words::gnu_agpl().to_owned()),
+                (words::built_with(), "Rust, Vulkan, Wayland".to_owned()),
             ]),
             Element::gap(12.0),
             Element::row(vec![
                 Element::stacked(vec![
-                    Element::heading("This computer"),
-                    small("For a bug report".to_owned()),
+                    Element::heading(words::this_computer()),
+                    small(words::for_a_bug_report().to_owned()),
                 ]),
                 Element::Spread,
                 copy,
@@ -189,6 +190,16 @@ impl Shown {
             Element::gap(6.0),
             facts(this_computer.collect()),
         ])
+    }
+}
+
+fn shown_name_of(fact: &str) -> &str {
+    match fact {
+        "Desktop" => words::desktop(),
+        "Graphics" => words::graphics(),
+        "Driver" => words::driver(),
+        "Kernel" => words::kernel(),
+        other => other,
     }
 }
 
