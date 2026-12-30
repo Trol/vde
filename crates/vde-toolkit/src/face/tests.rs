@@ -5,7 +5,7 @@ use std::{
 };
 
 use vde_config::Settings;
-use vde_core::{Chord, Edge, Key, KeyEvent, Keypad, Modifiers, Rgb};
+use vde_core::{Chord, Edge, Key, KeyEvent, Keypad, Modifiers, Rgb, Size};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{
     Arrived, Bearing, LINES_A_NOTCH, Pointed, PointerButton, PointerShape, Sides, Source, States,
@@ -22,7 +22,8 @@ use crate::{
     dock::{Dock, Docked, Half, Knob, Tile, Told as Words},
     element::{
         Area, Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Head, Item, Leads,
-        Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tone, Zoom,
+        Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tone,
+        Typing, Zoom,
     },
     extent::Extent,
     mirror::Mirror,
@@ -4025,6 +4026,54 @@ fn a_search_tells_its_program_what_is_typed_and_closes_when_its_question_is_answ
 
     assert!(face.app.taken.is_empty());
     assert!(face.desk.wishes().contains(&Wish::Close));
+}
+
+struct Narrow;
+
+impl App for Narrow {
+    type Message = u8;
+
+    fn title(&self) -> String {
+        "Narrow".to_owned()
+    }
+
+    fn size(&self) -> Size {
+        Size {
+            width: 340,
+            height: 200,
+        }
+    }
+
+    fn view(&self) -> Element<u8> {
+        let field = Typing {
+            key: "full name".to_owned(),
+            text: String::new(),
+            unless_typed: String::new(),
+            icon: None,
+            takes_the_keys: false,
+            is_wide: false,
+            selects: None,
+            typed: Rc::new(|_| 0),
+            entered: None,
+        };
+
+        Element::setting("Full name", "", Setting::Typed(field), None)
+    }
+
+    fn update(&mut self, _: u8, _: &mut Desk<u8>) {}
+}
+
+#[test]
+fn a_row_with_a_field_keeps_its_name_where_there_is_little_room() {
+    let mut face = face(Narrow);
+
+    face.settle(Instant::now());
+
+    assert!(
+        face.shapes
+            .iter()
+            .any(|shape| matches!(shape, Shape::Text { text, .. } if text == "Full name"))
+    );
 }
 
 struct Broad {

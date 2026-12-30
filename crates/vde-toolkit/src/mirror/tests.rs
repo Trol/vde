@@ -481,6 +481,26 @@ fn a_popup_beside_a_button_opens_on_the_mirrored_side() {
 }
 
 #[test]
+fn a_clip_given_back_within_a_field_is_that_of_the_page_again() {
+    let mut mirror = Mirror::for_window(true, 400.0);
+    let page = Rect::new(100.0, 0.0, 300.0, 200.0);
+    let field = Rect::new(120.0, 50.0, 100.0, 30.0);
+    let shapes = vec![
+        Shape::ClipTo(Some(page)),
+        Shape::Island(Some(field)),
+        Shape::ClipTo(Some(field)),
+        Shape::ClipTo(Some(page)),
+        Shape::Island(None),
+    ];
+
+    let turned = mirror.shapes(&shapes, &measure());
+
+    assert_eq!(turned[2], Shape::ClipTo(Some(mirror.rect(field))));
+    assert_eq!(turned[3], turned[0]);
+    assert_eq!(turned[3], Shape::ClipTo(Some(mirror.rect(page))));
+}
+
+#[test]
 fn a_click_inside_a_mirrored_field_sets_the_cursor_where_it_is_seen() {
     let mut mirror = Mirror::for_window(true, 400.0);
     let field = Rect::new(20.0, 50.0, 160.0, 30.0);

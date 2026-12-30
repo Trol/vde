@@ -87,6 +87,7 @@ impl Mirror {
         let axis = self.axis();
 
         let mut clip: Option<Rect> = None;
+        let mut clip_of_the_mainland: Option<Rect> = None;
         let mut island: Option<Rect> = None;
         let mut turned = Vec::with_capacity(shapes.len());
 
@@ -107,16 +108,24 @@ impl Mirror {
                 }
 
                 Shape::Mainland(rect) => self.grounds.push(Ground::Mainland(shown(*rect))),
-                Shape::ClipTo(next) => clip = *next,
+                Shape::ClipTo(next) => {
+                    clip = *next;
+
+                    if island.is_none() {
+                        clip_of_the_mainland = *next;
+                    }
+                }
+
                 _ => {}
             }
 
-            turned.push(turn_shape(
-                shape,
-                axis,
-                island.map(|island| self.shift_of(island)),
-                measure,
-            ));
+            let is_clip_given_back =
+                matches!(shape, Shape::ClipTo(next) if *next == clip_of_the_mainland);
+            let shift = island
+                .filter(|_| !is_clip_given_back)
+                .map(|island| self.shift_of(island));
+
+            turned.push(turn_shape(shape, axis, shift, measure));
         }
 
         turned

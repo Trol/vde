@@ -1997,7 +1997,7 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn room_of_the_control(&self, control: &Setting<M>, name: &str, rect: Rect) -> Rect {
         let (wanted, tall) = size_of(control, self.on.measure);
         let room = match control {
-            Setting::Said(_) | Setting::Offers(_) if !name.is_empty() => {
+            Setting::Said(_) | Setting::Offers(_) | Setting::Typed(_) if !name.is_empty() => {
                 let taken = self.on.measure.width_of(name).ceil() + self.on.of(ASIDE);
 
                 (rect.width - taken).max(0.0)
