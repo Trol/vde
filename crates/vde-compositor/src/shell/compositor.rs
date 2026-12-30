@@ -157,7 +157,9 @@ impl Dispatch<WlSurface, SurfaceId> for Shell {
 
         match request {
             wl_surface::Request::Attach { buffer, x, y } => {
-                if raw.version() >= OFFSET_SINCE && (x, y) != (0, 0) {
+                if raw.version() < OFFSET_SINCE {
+                    surface.pending.moved = Point { x, y };
+                } else if (x, y) != (0, 0) {
                     raw.post_error(
                         wl_surface::Error::InvalidOffset,
                         "an offset has a request of its own",
@@ -166,6 +168,8 @@ impl Dispatch<WlSurface, SurfaceId> for Shell {
 
                 surface.pending.attached = Some(buffer.and_then(attached));
             }
+
+            wl_surface::Request::Offset { x, y } => surface.pending.moved = Point { x, y },
 
             wl_surface::Request::Damage { y, height, .. } => {
                 surface.pending.damage.in_lengths.join(&Rows::of(y, height));

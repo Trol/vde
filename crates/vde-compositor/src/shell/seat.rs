@@ -26,6 +26,7 @@ use super::{
     surface::{Role, SurfaceId},
 };
 
+const ESCAPE: u16 = 1;
 const NAMED_SINCE: u32 = 2;
 const REPEATS_SINCE: u32 = 4;
 const FRAMED_SINCE: u32 = 5;
@@ -128,6 +129,18 @@ pub struct Seat {
 }
 
 impl Seat {
+    pub const fn is_pressed(&self) -> bool {
+        !self.buttons.is_empty()
+    }
+
+    pub const fn place(&self) -> Option<(f64, f64)> {
+        self.place
+    }
+
+    pub fn modifiers(&self) -> u32 {
+        self.keys.modifiers().pressed
+    }
+
     pub fn with(keys: Keys) -> io::Result<Self> {
         Ok(Self {
             keymap: sealed(&keys)?,
@@ -192,6 +205,15 @@ impl Shell {
             Input::Key { code, is_pressed } => {
                 let changes = self.seat.keys.heard(code, is_pressed);
 
+                if self.is_dragging() {
+                    if code == ESCAPE && is_pressed {
+                        self.stop_dragging();
+                        return;
+                    }
+
+                    self.agree_on_an_action();
+                }
+
                 self.type_(changes, time);
             }
 
@@ -237,6 +259,7 @@ impl Shell {
         let changes = self.seat.keys.let_go();
 
         self.type_(changes, 0);
+        self.stop_dragging();
         self.seat.is_asleep = true;
         self.seat.buttons.clear();
         self.drop_the_grab();
@@ -325,14 +348,16 @@ impl Shell {
     }
 
     pub(super) fn look_below_the_pointer(&mut self, time: u32) {
-        if !self.seat.buttons.is_empty() && self.seat.grab.is_none() {
+        let is_taken = self.seat.grab.is_some() || self.is_dragging();
+
+        if self.seat.is_pressed() && !is_taken {
             return;
         }
 
         let below = self
             .seat
             .place
-            .filter(|_| !self.seat.is_asleep && self.seat.grab.is_none())
+            .filter(|_| !self.seat.is_asleep && !is_taken)
             .and_then(|place| self.below(place))
             .map(|placed| placed.surface)
             .filter(|below| !self.is_kept_out_by_a_menu(*below));
@@ -495,7 +520,35 @@ impl Shell {
         );
     }
 
+    pub(super) fn shift_the_look(&mut self, of: SurfaceId, by: Point) {
+        if let Look::Surface { surface, tip } = &mut self.seat.look
+            && *surface == of
+        {
+            tip.x = tip.x.saturating_sub(by.x);
+            tip.y = tip.y.saturating_sub(by.y);
+        }
+    }
+
+    fn click_while_dragging(&mut self, code: u16, is_pressed: bool, time: u32) {
+        if is_pressed {
+            self.seat.buttons.push(code);
+            return;
+        }
+
+        self.seat.buttons.retain(|button| *button != code);
+
+        if !self.seat.is_pressed() {
+            self.drop_what_is_dragged();
+            self.look_below_the_pointer(time);
+        }
+    }
+
     fn click(&mut self, code: u16, is_pressed: bool, time: u32) {
+        if self.is_dragging() {
+            self.click_while_dragging(code, is_pressed, time);
+            return;
+        }
+
         if is_pressed {
             self.stop_switching(true);
 
@@ -586,6 +639,11 @@ impl Shell {
 
         self.seat.place = Some(place);
         self.has_the_pointer_moved = true;
+
+        if self.is_dragging() {
+            self.drag_over(time);
+            return;
+        }
 
         if self.seat.grab.is_some() {
             self.follow_the_pointer();
@@ -679,13 +737,19 @@ impl Shell {
         )
     }
 
-    fn below(&self, (x, y): (f64, f64)) -> Option<Placed> {
+    pub(super) fn below(&self, (x, y): (f64, f64)) -> Option<Placed> {
         let point = Point {
             x: x.floor() as i32,
             y: y.floor() as i32,
         };
 
-        self.placed().into_iter().rev().find(|placed| {
+        let mut placed = self.placed();
+
+        if self.is_dragging() {
+            placed.retain(|placed| !self.is_dragged_itself(placed.surface));
+        }
+
+        placed.into_iter().rev().find(|placed| {
             let within = Point {
                 x: point.x.saturating_sub(placed.area.origin.x),
                 y: point.y.saturating_sub(placed.area.origin.y),
@@ -699,7 +763,7 @@ impl Shell {
         })
     }
 
-    fn place_within(&self, surface: Option<SurfaceId>) -> (f64, f64) {
+    pub(super) fn place_within(&self, surface: Option<SurfaceId>) -> (f64, f64) {
         let (x, y) = self.seat.place.unwrap_or_default();
         let origin = self
             .placed()

@@ -2,6 +2,7 @@ mod buffer;
 mod capture;
 mod clipboard;
 mod compositor;
+mod dragging;
 mod drawn;
 mod knobs;
 mod launcher;
@@ -38,6 +39,7 @@ use vde_protocol::server::{vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1};
 use vde_wm::{Desktop, Rules, WindowId};
 use wayland_protocols::{
     ext::{
+        data_control::v1::server::ext_data_control_manager_v1::ExtDataControlManagerV1,
         foreign_toplevel_list::v1::server::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1,
         image_capture_source::v1::server::{
             ext_foreign_toplevel_image_capture_source_manager_v1::ExtForeignToplevelImageCaptureSourceManagerV1,
@@ -49,9 +51,13 @@ use wayland_protocols::{
         fractional_scale::v1::server::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
         linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
         linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
+        primary_selection::zv1::server::zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
         viewporter::server::wp_viewporter::WpViewporter,
     },
-    xdg::shell::server::{xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase},
+    xdg::{
+        shell::server::{xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase},
+        toplevel_drag::v1::server::xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1,
+    },
 };
 use wayland_protocols_wlr::{
     layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1,
@@ -70,6 +76,7 @@ use self::{
     buffer::Fence,
     capture::Captures,
     clipboard::Clipboard,
+    dragging::Dragging,
     drawn::Assembled,
     launcher::Launchers,
     parts::{Layer, ShellPart},
@@ -119,6 +126,7 @@ pub struct Shell {
     switching: Option<Switching>,
     seat: Seat,
     clipboard: Clipboard,
+    dragging: Dragging,
     desktop: Desktop,
     screens: Vec<Screen>,
     assembled: Assembled,
@@ -141,6 +149,7 @@ impl Shell {
         const CAPTURES: u32 = 1;
         const OLDER_CAPTURES: u32 = 3;
         const CLIPBOARD: u32 = 3;
+        const SELECTION: u32 = 1;
         const SCALES: u32 = 1;
         const PARTS: u32 = 1;
 
@@ -150,6 +159,9 @@ impl Shell {
         handle.create_global::<Self, XdgWmBase, ()>(WINDOWS, ());
         handle.create_global::<Self, WlSeat, ()>(SEAT, ());
         handle.create_global::<Self, WlDataDeviceManager, ()>(CLIPBOARD, ());
+        handle.create_global::<Self, ZwpPrimarySelectionDeviceManagerV1, ()>(SELECTION, ());
+        handle.create_global::<Self, ExtDataControlManagerV1, ()>(SELECTION, ());
+        handle.create_global::<Self, XdgToplevelDragManagerV1, ()>(SELECTION, ());
         handle.create_global::<Self, WpViewporter, ()>(SCALES, ());
         handle.create_global::<Self, WpFractionalScaleManagerV1, ()>(SCALES, ());
 
@@ -181,6 +193,7 @@ impl Shell {
             switching: None,
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),
+            dragging: Dragging::default(),
             desktop: Desktop::default(),
             screens: Vec::new(),
             assembled: HashMap::new(),
@@ -325,6 +338,7 @@ impl Shell {
 
         self.place_parts(Layer::Corner, &mut placed);
         self.place_parts(Layer::Above, &mut placed);
+        self.place_what_is_dragged(&mut placed);
         placed
     }
 
@@ -476,6 +490,7 @@ impl Shell {
         let mut change: Change = mem::take(&mut surface.waiting);
         let geometry = change.geometry.take();
         let is_bare = matches!(change.attached, Some(None));
+        let moved = change.moved;
         let places = surface.take_on(change);
         let role = surface.role;
 
@@ -527,6 +542,7 @@ impl Shell {
             }
 
             Some(Role::ShellPart) => self.settle_part(id),
+            Some(Role::Pointer) => self.shift_the_look(id, moved),
             _ => {}
         }
 
@@ -611,6 +627,7 @@ impl Shell {
         }
 
         self.is_without(id);
+        self.drags_without(id);
         self.forgotten.push(id);
         self.is_stale = true;
     }

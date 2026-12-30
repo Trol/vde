@@ -173,6 +173,7 @@ impl Shell {
             placement,
             is_minimized: false,
         });
+        self.move_the_dragged_window();
         self.tell_windows();
     }
 

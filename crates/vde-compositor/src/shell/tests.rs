@@ -1,4 +1,5 @@
 mod capture;
+mod clipboard;
 mod knobs;
 mod launcher;
 mod layer;
@@ -8,7 +9,7 @@ mod watcher;
 
 use std::{
     fs::File,
-    io::{Read, Write},
+    io::Write,
     os::{
         fd::{AsFd, OwnedFd},
         unix::{fs::FileExt, net::UnixStream},
@@ -114,6 +115,10 @@ struct Heard {
     offered: Vec<String>,
     copied: Option<WlDataOffer>,
     is_cancelled: bool,
+    dragged: Vec<clipboard::Dragged>,
+    dragged_in: Option<WlDataOffer>,
+    selected: Vec<Option<clipboard::Selected>>,
+    controlled: [Option<clipboard::Controlled>; 2],
     told: Vec<(u32, u64)>,
     made: Vec<WlBuffer>,
     failed: usize,
@@ -750,7 +755,7 @@ impl Dispatch<WlDataDevice, ()> for Heard {
         match event {
             wl_data_device::Event::DataOffer { .. } => heard.offered.clear(),
             wl_data_device::Event::Selection { id } => heard.copied = id,
-            _ => {}
+            event => heard.is_dragged_over(event),
         }
     }
 
@@ -768,8 +773,14 @@ impl Dispatch<WlDataOffer, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_data_offer::Event::Offer { mime_type } = event {
-            heard.offered.push(mime_type);
+        match event {
+            wl_data_offer::Event::Offer { mime_type } => heard.offered.push(mime_type),
+            wl_data_offer::Event::Action { dnd_action } => {
+                heard.dragged.push(clipboard::Dragged::Action(
+                    dnd_action.into_result().unwrap(),
+                ));
+            }
+            _ => {}
         }
     }
 }
@@ -788,7 +799,7 @@ impl Dispatch<WlDataSource, ()> for Heard {
                 File::from(fd).write_all(mime_type.as_bytes()).unwrap();
             }
             wl_data_source::Event::Cancelled => heard.is_cancelled = true,
-            _ => {}
+            event => heard.is_dragged_away(event),
         }
     }
 }
@@ -1581,47 +1592,6 @@ fn the_pointer_looks_as_the_program_below_it_wants() {
     drop((program, pointer, look, _pane));
     desk.display.dispatch_clients(&mut desk.shell).unwrap();
     assert_eq!(desk.shell.pointer().unwrap().look, Look::Arrow);
-}
-
-#[test]
-fn what_one_program_copied_another_pastes() {
-    let mut desk = Desk::new();
-    let mut copies = desk.enter();
-    let mut pastes = desk.enter();
-    let (manager, device) = copies.clipboard();
-    let (others, other) = pastes.clipboard();
-    let _copies = copies.opened(&mut desk, 100, 100);
-
-    let ignored = others.create_data_source(&pastes.handle, ());
-    other.set_selection(Some(&ignored), 0);
-    desk.talk(&mut pastes);
-    assert!(pastes.heard.is_cancelled);
-
-    let source = manager.create_data_source(&copies.handle, ());
-    source.offer(TEXT.to_owned());
-    device.set_selection(Some(&source), 0);
-    desk.talk(&mut copies);
-    assert!(pastes.heard.copied.is_none());
-
-    let _pastes = pastes.opened(&mut desk, 100, 100);
-    assert_eq!(pastes.heard.offered, [TEXT]);
-
-    let (mut read, write) = std::io::pipe().unwrap();
-    let offer = pastes.heard.copied.clone().unwrap();
-
-    offer.receive(TEXT.to_owned(), write.as_fd());
-    desk.talk(&mut pastes);
-    drop(write);
-    desk.talk(&mut copies);
-
-    let mut pasted = String::new();
-
-    read.read_to_string(&mut pasted).unwrap();
-    assert_eq!(pasted, TEXT);
-
-    drop((copies, manager, device, source, _copies));
-    desk.talk(&mut pastes);
-    assert!(pastes.heard.copied.is_none());
 }
 
 #[test]

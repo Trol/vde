@@ -26,6 +26,7 @@ pub enum Role {
     Popup,
     ShellPart,
     Pointer,
+    Dragged,
     Part(Part),
 }
 
@@ -114,6 +115,7 @@ pub struct Change {
     pub stack: Option<Vec<SurfaceId>>,
     pub places: Vec<(SurfaceId, Point)>,
     pub touched: Option<Option<Region>>,
+    pub moved: Point,
     pub acquire: Option<Reached>,
     pub release: Option<Reached>,
 }
@@ -135,6 +137,8 @@ impl Change {
         self.stack = later.stack.or(self.stack.take());
         self.places.append(&mut later.places);
         self.touched = later.touched.or(self.touched.take());
+        self.moved.x = self.moved.x.saturating_add(later.moved.x);
+        self.moved.y = self.moved.y.saturating_add(later.moved.y);
     }
 }
 
@@ -161,6 +165,7 @@ pub struct Surface {
     pub unread: Option<Unread>,
     pub callbacks: Vec<WlCallback>,
     pub stack: Vec<SurfaceId>,
+    pub moved: Point,
     pixels: Option<Size>,
     scale: i32,
     turned: Turned,
@@ -186,6 +191,7 @@ impl Surface {
             unread: None,
             callbacks: Vec::new(),
             stack: vec![id],
+            moved: Point::default(),
             pixels: None,
             scale: 1,
             turned: Turned::default(),
@@ -292,6 +298,8 @@ impl Surface {
         }
 
         self.callbacks.extend(change.callbacks);
+        self.moved.x = self.moved.x.saturating_add(change.moved.x);
+        self.moved.y = self.moved.y.saturating_add(change.moved.y);
 
         if let Some(stack) = change.stack {
             self.stack = stack;

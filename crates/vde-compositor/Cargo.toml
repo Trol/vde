@@ -24,14 +24,14 @@ vde-theme.workspace = true
 vde-vk.workspace = true
 vde-wm.workspace = true
 wayland-backend.workspace = true
-wayland-protocols = { workspace = true, features = ["server", "staging"] }
+wayland-protocols = { workspace = true, features = ["server", "staging", "unstable"] }
 wayland-protocols-wlr = { workspace = true, features = ["server"] }
 wayland-server.workspace = true
 
 [dev-dependencies]
 vde-protocol = { workspace = true, features = ["client"] }
 wayland-client.workspace = true
-wayland-protocols = { workspace = true, features = ["client", "staging"] }
+wayland-protocols = { workspace = true, features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { workspace = true, features = ["client"] }
 
 [lints]

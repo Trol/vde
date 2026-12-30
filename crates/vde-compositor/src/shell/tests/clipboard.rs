@@ -1,0 +1,471 @@
+use std::{
+    fs::File,
+    io::{PipeReader, Read, Write},
+    os::fd::AsFd,
+};
+
+use vde_core::Rect;
+use vde_input::Input;
+use wayland_client::{
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop, event_created_child,
+    protocol::{
+        wl_data_device,
+        wl_data_device_manager::DndAction,
+        wl_data_source::{self, WlDataSource},
+    },
+};
+use wayland_protocols::{
+    ext::data_control::v1::client::{
+        ext_data_control_device_v1::{self, ExtDataControlDeviceV1},
+        ext_data_control_manager_v1::ExtDataControlManagerV1,
+        ext_data_control_offer_v1::ExtDataControlOfferV1,
+        ext_data_control_source_v1::{self, ExtDataControlSourceV1},
+    },
+    wp::primary_selection::zv1::client::{
+        zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
+        zwp_primary_selection_device_v1::{self, ZwpPrimarySelectionDeviceV1},
+        zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1,
+        zwp_primary_selection_source_v1::{self, ZwpPrimarySelectionSourceV1},
+    },
+    xdg::toplevel_drag::v1::client::{
+        xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1,
+        xdg_toplevel_drag_v1::XdgToplevelDragV1,
+    },
+};
+
+use super::{Desk, Heard, LEFT, Pane, Program, TEXT};
+
+pub type Selected = ZwpPrimarySelectionOfferV1;
+pub type Controlled = ExtDataControlOfferV1;
+
+const CONTROL: u16 = 29;
+const ESCAPE: u16 = 1;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Dragged {
+    Enter { x: f64, y: f64 },
+    Motion { x: f64, y: f64 },
+    Leave,
+    Drop,
+    Target(Option<String>),
+    Action(DndAction),
+    Performed,
+    Finished,
+}
+
+impl Heard {
+    pub fn is_dragged_over(&mut self, event: wl_data_device::Event) {
+        let dragged = match event {
+            wl_data_device::Event::Enter { x, y, id, .. } => {
+                self.dragged_in = id;
+                Dragged::Enter { x, y }
+            }
+            wl_data_device::Event::Motion { x, y, .. } => Dragged::Motion { x, y },
+            wl_data_device::Event::Leave => Dragged::Leave,
+            wl_data_device::Event::Drop => Dragged::Drop,
+            _ => return,
+        };
+
+        self.dragged.push(dragged);
+    }
+
+    pub fn is_dragged_away(&mut self, event: wl_data_source::Event) {
+        self.dragged.push(match event {
+            wl_data_source::Event::Target { mime_type } => Dragged::Target(mime_type),
+            wl_data_source::Event::Action { dnd_action } => {
+                Dragged::Action(dnd_action.into_result().unwrap())
+            }
+            wl_data_source::Event::DndDropPerformed => Dragged::Performed,
+            wl_data_source::Event::DndFinished => Dragged::Finished,
+            _ => return,
+        });
+    }
+}
+
+impl Dispatch<ZwpPrimarySelectionDeviceV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ZwpPrimarySelectionDeviceV1,
+        event: zwp_primary_selection_device_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwp_primary_selection_device_v1::Event::Selection { id } = event {
+            heard.selected.push(id);
+        }
+    }
+
+    event_created_child!(Self, ZwpPrimarySelectionDeviceV1, [
+        zwp_primary_selection_device_v1::EVT_DATA_OFFER_OPCODE => (ZwpPrimarySelectionOfferV1, ()),
+    ]);
+}
+
+impl Dispatch<ExtDataControlDeviceV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ExtDataControlDeviceV1,
+        event: ext_data_control_device_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            ext_data_control_device_v1::Event::Selection { id } => heard.controlled[0] = id,
+            ext_data_control_device_v1::Event::PrimarySelection { id } => heard.controlled[1] = id,
+            _ => {}
+        }
+    }
+
+    event_created_child!(Self, ExtDataControlDeviceV1, [
+        ext_data_control_device_v1::EVT_DATA_OFFER_OPCODE => (ExtDataControlOfferV1, ()),
+    ]);
+}
+
+impl Dispatch<ZwpPrimarySelectionSourceV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ZwpPrimarySelectionSourceV1,
+        event: zwp_primary_selection_source_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwp_primary_selection_source_v1::Event::Send { mime_type, fd } => {
+                File::from(fd).write_all(mime_type.as_bytes()).unwrap();
+            }
+            zwp_primary_selection_source_v1::Event::Cancelled => heard.is_cancelled = true,
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ExtDataControlSourceV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ExtDataControlSourceV1,
+        event: ext_data_control_source_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            ext_data_control_source_v1::Event::Send { mime_type, fd } => {
+                File::from(fd).write_all(mime_type.as_bytes()).unwrap();
+            }
+            ext_data_control_source_v1::Event::Cancelled => heard.is_cancelled = true,
+            _ => {}
+        }
+    }
+}
+
+delegate_noop!(Heard: ZwpPrimarySelectionDeviceManagerV1);
+delegate_noop!(Heard: ignore ZwpPrimarySelectionOfferV1);
+delegate_noop!(Heard: ExtDataControlManagerV1);
+delegate_noop!(Heard: XdgToplevelDragManagerV1);
+delegate_noop!(Heard: XdgToplevelDragV1);
+delegate_noop!(Heard: ignore ExtDataControlOfferV1);
+
+#[test]
+fn what_one_program_copied_another_pastes() {
+    let mut desk = Desk::new();
+    let mut copies = desk.enter();
+    let mut pastes = desk.enter();
+    let (manager, device) = copies.clipboard();
+    let (others, other) = pastes.clipboard();
+    let _copies = copies.opened(&mut desk, 100, 100);
+
+    let ignored = others.create_data_source(&pastes.handle, ());
+    other.set_selection(Some(&ignored), 0);
+    desk.talk(&mut pastes);
+    assert!(pastes.heard.is_cancelled);
+
+    let source = manager.create_data_source(&copies.handle, ());
+    source.offer(TEXT.to_owned());
+    device.set_selection(Some(&source), 0);
+    desk.talk(&mut copies);
+    assert!(pastes.heard.copied.is_none());
+
+    let _pastes = pastes.opened(&mut desk, 100, 100);
+    assert_eq!(pastes.heard.offered, [TEXT]);
+
+    let (mut read, write) = std::io::pipe().unwrap();
+    let offer = pastes.heard.copied.clone().unwrap();
+
+    offer.receive(TEXT.to_owned(), write.as_fd());
+    desk.talk(&mut pastes);
+    drop(write);
+    desk.talk(&mut copies);
+
+    let mut pasted = String::new();
+
+    read.read_to_string(&mut pasted).unwrap();
+    assert_eq!(pasted, TEXT);
+
+    drop((copies, manager, device, source, _copies));
+    desk.talk(&mut pastes);
+    assert!(pastes.heard.copied.is_none());
+}
+
+fn read(mut from: PipeReader) -> String {
+    let mut text = String::new();
+
+    from.read_to_string(&mut text).unwrap();
+    text
+}
+
+#[test]
+fn what_is_selected_is_pasted_apart_from_what_was_copied() {
+    let mut desk = Desk::new();
+    let mut selects = desk.enter();
+    let mut pastes = desk.enter();
+    let manager: ZwpPrimarySelectionDeviceManagerV1 = selects.global();
+    let device = manager.get_device(&selects.global(), &selects.handle, ());
+    let others: ZwpPrimarySelectionDeviceManagerV1 = pastes.global();
+    let _other = others.get_device(&pastes.global(), &pastes.handle, ());
+    let _clipboard = pastes.clipboard();
+    let _selects = selects.opened(&mut desk, 100, 100);
+    let source = manager.create_source(&selects.handle, ());
+
+    source.offer(TEXT.to_owned());
+    device.set_selection(Some(&source), 0);
+    desk.talk(&mut selects);
+
+    let _pastes = pastes.opened(&mut desk, 100, 100);
+    let offer = pastes.heard.selected.last().cloned().flatten().unwrap();
+    let (from, to) = std::io::pipe().unwrap();
+
+    assert!(pastes.heard.copied.is_none());
+    offer.receive(TEXT.to_owned(), to.as_fd());
+    desk.talk(&mut pastes);
+    drop(to);
+    desk.talk(&mut selects);
+    assert_eq!(read(from), TEXT);
+
+    source.destroy();
+    desk.talk(&mut selects);
+    desk.talk(&mut pastes);
+    assert!(pastes.heard.selected.last().unwrap().is_none());
+}
+
+#[test]
+fn a_program_that_keeps_the_clipboard_needs_no_window() {
+    let mut desk = Desk::new();
+    let mut copies = desk.enter();
+    let mut keeps = desk.enter();
+    let (manager, device) = copies.clipboard();
+    let keeper: ExtDataControlManagerV1 = keeps.global();
+    let kept = keeper.get_data_device(&keeps.global(), &keeps.handle, ());
+    let _copies = copies.opened(&mut desk, 100, 100);
+    let source = manager.create_data_source(&copies.handle, ());
+
+    source.offer(TEXT.to_owned());
+    device.set_selection(Some(&source), 0);
+    desk.talk(&mut copies);
+    desk.talk(&mut keeps);
+    assert!(keeps.heard.controlled[0].is_some());
+    assert!(keeps.heard.controlled[1].is_none());
+
+    let ours = keeper.create_data_source(&keeps.handle, ());
+
+    ours.offer(TEXT.to_owned());
+    kept.set_selection(Some(&ours));
+    desk.talk(&mut keeps);
+    desk.talk(&mut copies);
+    assert!(copies.heard.is_cancelled);
+    assert!(copies.heard.copied.is_some());
+
+    kept.set_primary_selection(Some(&ours));
+    assert!(!desk.is_heard_by(&mut keeps));
+}
+
+struct Dragging {
+    desk: Desk,
+    gives: Program,
+    takes: Program,
+    source: WlDataSource,
+    _held: (Pane, Pane, [Box<dyn std::any::Any>; 4]),
+}
+
+fn dragging() -> Dragging {
+    let mut desk = Desk::new();
+    let mut gives = desk.enter();
+    let mut takes = desk.enter();
+    let seats = (gives.seat(), takes.seat());
+    let (manager, device) = gives.clipboard();
+    let others = takes.clipboard();
+    let below = takes.opened(&mut desk, 400, 400);
+    let above = gives.opened(&mut desk, 100, 100);
+    let source = manager.create_data_source(&gives.handle, ());
+    let picture = gives.surface();
+
+    desk.point_at(500, 400);
+    desk.press(LEFT);
+    source.offer(TEXT.to_owned());
+    source.set_actions(DndAction::Copy | DndAction::Move);
+    device.start_drag(Some(&source), &above.surface, Some(&picture), 0);
+    picture.offset(4, 6);
+    picture.attach(Some(&gives.buffer(20, 10)), 0, 0);
+    picture.commit();
+    desk.talk(&mut gives);
+    desk.talk(&mut takes);
+
+    Dragging {
+        desk,
+        gives,
+        takes,
+        source,
+        _held: (
+            above,
+            below,
+            [
+                Box::new(seats),
+                Box::new((manager, device)),
+                Box::new(others),
+                Box::new(picture),
+            ],
+        ),
+    }
+}
+
+#[test]
+fn what_is_dragged_from_one_program_is_dropped_into_another() {
+    let Dragging {
+        mut desk,
+        mut gives,
+        mut takes,
+        source: _source,
+        _held,
+    } = dragging();
+
+    assert_eq!(desk.areas().last(), Some(&Rect::new(504, 406, 20, 10)));
+
+    desk.point_at(350, 300);
+    desk.talk(&mut takes);
+    desk.point_at(360, 300);
+    desk.talk(&mut takes);
+    assert_eq!(
+        takes.heard.dragged,
+        [
+            Dragged::Enter { x: 50.0, y: 100.0 },
+            Dragged::Motion { x: 60.0, y: 100.0 }
+        ]
+    );
+    assert_eq!(takes.heard.offered, [TEXT]);
+
+    let offer = takes.heard.dragged_in.clone().unwrap();
+
+    offer.accept(0, Some(TEXT.to_owned()));
+    offer.set_actions(DndAction::Copy | DndAction::Move, DndAction::Move);
+    desk.talk(&mut takes);
+    desk.hear(Input::Key {
+        code: CONTROL,
+        is_pressed: true,
+    });
+    desk.release(LEFT);
+    desk.talk(&mut takes);
+
+    let (from, to) = std::io::pipe().unwrap();
+
+    offer.receive(TEXT.to_owned(), to.as_fd());
+    offer.finish();
+    offer.destroy();
+    desk.talk(&mut takes);
+    drop(to);
+    desk.talk(&mut gives);
+    assert_eq!(read(from), TEXT);
+    assert_eq!(
+        takes.heard.dragged[2..],
+        [
+            Dragged::Action(DndAction::Move),
+            Dragged::Action(DndAction::Copy),
+            Dragged::Drop
+        ]
+    );
+
+    let told = &gives.heard.dragged;
+    let end = [
+        Dragged::Target(Some(TEXT.to_owned())),
+        Dragged::Action(DndAction::Move),
+        Dragged::Action(DndAction::Copy),
+        Dragged::Performed,
+        Dragged::Finished,
+    ];
+
+    assert_eq!(told[told.len() - end.len()..], end);
+    assert!(!gives.heard.is_cancelled);
+    assert_eq!(desk.areas().len(), 2);
+}
+
+#[test]
+fn what_nobody_takes_or_what_is_escaped_from_is_dragged_in_vain() {
+    let ends: [fn(&mut Desk); 2] = [
+        |desk| desk.release(LEFT),
+        |desk| {
+            desk.hear(Input::Key {
+                code: ESCAPE,
+                is_pressed: true,
+            });
+        },
+    ];
+
+    for end in ends {
+        let Dragging {
+            mut desk,
+            mut gives,
+            mut takes,
+            source: _source,
+            _held,
+        } = dragging();
+
+        desk.point_at(350, 300);
+        end(&mut desk);
+        desk.talk(&mut takes);
+        desk.talk(&mut gives);
+        assert!(gives.heard.is_cancelled);
+        assert_eq!(takes.heard.dragged.last(), Some(&Dragged::Leave));
+        assert_eq!(desk.areas().len(), 2);
+    }
+}
+
+#[test]
+fn a_window_that_is_attached_follows_the_pointer_and_is_dropped_through() {
+    let Dragging {
+        mut desk,
+        mut gives,
+        mut takes,
+        source,
+        _held,
+    } = dragging();
+    let drags: XdgToplevelDragManagerV1 = gives.global();
+    let drag = drags.get_xdg_toplevel_drag(&source, &gives.handle, ());
+    let torn = gives.opened(&mut desk, 200, 150);
+
+    drag.attach(&torn.toplevel, 30, 10);
+    desk.talk(&mut gives);
+    desk.point_at(350, 300);
+    desk.talk(&mut takes);
+    assert!(desk.areas().contains(&Rect::new(320, 290, 200, 150)));
+    assert_eq!(takes.heard.dragged, [Dragged::Enter { x: 50.0, y: 100.0 }]);
+
+    desk.release(LEFT);
+    desk.talk(&mut gives);
+    desk.point_at(100, 100);
+    assert!(gives.heard.is_cancelled);
+    assert!(desk.areas().contains(&Rect::new(320, 290, 200, 150)));
+}
+
+#[test]
+fn nothing_is_dragged_by_a_program_that_is_not_pressed() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let (manager, device) = program.clipboard();
+    let pane = program.opened(&mut desk, 100, 100);
+    let source = manager.create_data_source(&program.handle, ());
+
+    device.start_drag(Some(&source), &pane.surface, None, 0);
+    desk.talk(&mut program);
+    assert!(program.heard.is_cancelled);
+    assert!(device.is_alive());
+}

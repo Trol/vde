@@ -1,0 +1,640 @@
+use std::os::fd::AsFd;
+
+use vde_core::Point;
+use vde_wm::WindowId;
+use wayland_protocols::xdg::toplevel_drag::v1::server::{
+    xdg_toplevel_drag_manager_v1::{self, XdgToplevelDragManagerV1},
+    xdg_toplevel_drag_v1::{self, XdgToplevelDragV1},
+};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+    backend::ClientId,
+    protocol::{
+        wl_data_device_manager::DndAction,
+        wl_data_offer::{self, WlDataOffer},
+        wl_data_source::WlDataSource,
+        wl_surface::WlSurface,
+    },
+};
+
+use super::{
+    Placed, Shell,
+    clipboard::Source,
+    surface::{Role, SurfaceId},
+};
+
+const ACTS_SINCE: u32 = 3;
+const SHIFT: u32 = 1;
+const CONTROL: u32 = 1 << 2;
+
+#[derive(Clone, Debug)]
+pub struct Offered {
+    pub source: Source,
+    is_dragged: bool,
+}
+
+#[derive(Debug)]
+struct Over {
+    surface: SurfaceId,
+    offers: Vec<WlDataOffer>,
+    is_accepted: bool,
+    takes: DndAction,
+    prefers: DndAction,
+    action: DndAction,
+}
+
+#[derive(Debug)]
+pub struct Drag {
+    source: Option<WlDataSource>,
+    origin: WlSurface,
+    pub picture: Option<SurfaceId>,
+    over: Option<Over>,
+}
+
+#[derive(Clone, Debug)]
+struct Attached {
+    source: WlDataSource,
+    window: WindowId,
+    at: Point,
+}
+
+#[derive(Debug, Default)]
+pub struct Dragging {
+    attached: Vec<Attached>,
+    pub now: Option<Drag>,
+    dropped: Option<(WlDataSource, Over)>,
+}
+
+impl Offered {
+    pub const fn copied(source: Source) -> Self {
+        Self {
+            source,
+            is_dragged: false,
+        }
+    }
+}
+
+impl Over {
+    const fn on(surface: SurfaceId, offers: Vec<WlDataOffer>) -> Self {
+        Self {
+            surface,
+            offers,
+            is_accepted: false,
+            takes: DndAction::None,
+            prefers: DndAction::None,
+            action: DndAction::None,
+        }
+    }
+
+    fn may_be_dropped(&self, source: &WlDataSource) -> bool {
+        let agrees = |offer: &WlDataOffer| offer.version() >= ACTS_SINCE;
+        let is_agreed_on = source.version() >= ACTS_SINCE && self.offers.iter().all(agrees);
+
+        self.is_accepted && (!is_agreed_on || self.action != DndAction::None)
+    }
+}
+
+impl Shell {
+    pub(super) const fn is_dragging(&self) -> bool {
+        self.dragging.now.is_some()
+    }
+
+    fn dragged_window(&self) -> Option<&Attached> {
+        let source = self.dragging.now.as_ref()?.source.as_ref()?;
+
+        self.dragging
+            .attached
+            .iter()
+            .find(|attached| attached.source == *source)
+    }
+
+    pub(super) fn is_dragged_itself(&self, surface: SurfaceId) -> bool {
+        let drag = self.dragging.now.as_ref();
+        let window = self.dragged_window().map(|attached| attached.window);
+
+        drag.is_some_and(|drag| drag.picture == Some(surface))
+            || (window.is_some() && self.window_of(surface) == window)
+    }
+
+    pub(super) fn move_the_dragged_window(&mut self) {
+        let (Some(Attached { window, at, .. }), Some(pointer)) =
+            (self.dragged_window().cloned(), self.pointer())
+        else {
+            return;
+        };
+        let inset = self
+            .toplevels
+            .get(&window)
+            .and_then(|toplevel| toplevel.geometry)
+            .unwrap_or_default()
+            .origin;
+
+        if let Some(known) = self.desktop.window_mut(window) {
+            known.floating.origin = Point {
+                x: pointer.at.x.saturating_sub(at.x).saturating_add(inset.x),
+                y: pointer.at.y.saturating_sub(at.y).saturating_add(inset.y),
+            };
+            self.is_stale = true;
+        }
+    }
+
+    fn attach(&mut self, source: &WlDataSource, window: WindowId, at: Point) {
+        self.dragging
+            .attached
+            .retain(|attached| attached.source != *source);
+        self.dragging.attached.push(Attached {
+            source: source.clone(),
+            window,
+            at,
+        });
+
+        if self.dragged_window().is_some() {
+            self.bring(window);
+            self.move_the_dragged_window();
+            self.drag_over(0);
+        }
+    }
+
+    pub(super) fn is_a_dragged_picture(&self, surface: SurfaceId) -> bool {
+        self.surfaces.get(&surface).is_some_and(|surface| {
+            matches!(surface.role, None | Some(Role::Dragged)) && surface.shell.is_none()
+        })
+    }
+
+    pub(super) fn begin_to_drag(
+        &mut self,
+        source: Option<WlDataSource>,
+        origin: SurfaceId,
+        picture: Option<SurfaceId>,
+    ) {
+        let origin = self
+            .surfaces
+            .get(&origin)
+            .map(|surface| surface.raw.clone());
+        let pointed_at = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id));
+        let is_held = self.seat.is_pressed()
+            && !self.is_dragging()
+            && pointed_at
+                .zip(origin.as_ref())
+                .is_some_and(|(at, origin)| at.raw.id().same_client_as(&origin.id()));
+        let Some(origin) = origin.filter(|_| is_held) else {
+            if let Some(source) = source {
+                source.cancelled();
+            }
+
+            return;
+        };
+
+        if let Some(surface) = picture.and_then(|id| self.surfaces.get_mut(&id)) {
+            surface.role = Some(Role::Dragged);
+        }
+
+        self.dragging.now = Some(Drag {
+            source,
+            origin,
+            picture,
+            over: None,
+        });
+        self.look_below_the_pointer(0);
+        self.drag_over(0);
+    }
+
+    pub(super) fn drag_over(&mut self, time: u32) {
+        self.move_the_dragged_window();
+
+        let below = self
+            .seat
+            .place()
+            .and_then(|place| self.below(place))
+            .map(|placed| placed.surface);
+        let Some(drag) = &self.dragging.now else {
+            return;
+        };
+
+        self.is_stale |= drag.picture.is_some();
+
+        let below = below.filter(|id| {
+            drag.source.is_some()
+                || self
+                    .surfaces
+                    .get(id)
+                    .is_some_and(|surface| surface.raw.id().same_client_as(&drag.origin.id()))
+        });
+
+        if drag.over.as_ref().map(|over| over.surface) != below {
+            self.leave_what_is_dragged_over();
+            self.enter_what_is_dragged_over(below);
+        } else if let Some(surface) = below.and_then(|id| self.surfaces.get(&id)) {
+            let (x, y) = self.place_within(below);
+
+            for device in self.clipboard.devices_of(&surface.raw) {
+                device.motion(time, x, y);
+            }
+        }
+    }
+
+    fn enter_what_is_dragged_over(&mut self, below: Option<SurfaceId>) {
+        let serial = self.next_serial();
+        let (Some(drag), Some((id, surface))) = (
+            &self.dragging.now,
+            below.and_then(|id| Some((id, self.surfaces.get(&id)?))),
+        ) else {
+            return;
+        };
+        let (x, y) = self.place_within(below);
+        let mut offers = Vec::new();
+
+        for device in self.clipboard.devices_of(&surface.raw) {
+            let offered = drag.source.clone().map(|source| Offered {
+                source: Source::Data(source),
+                is_dragged: true,
+            });
+            let actions = offered
+                .as_ref()
+                .and_then(|offered| self.clipboard.given(&offered.source))
+                .map_or(DndAction::None, |given| given.actions);
+            let offer = offered.and_then(|offered| self.data_offer(device, offered));
+
+            if let Some(offer) = offer.as_ref().filter(|offer| offer.version() >= ACTS_SINCE) {
+                offer.source_actions(actions);
+            }
+
+            device.enter(serial, &surface.raw, x, y, offer.as_ref());
+            offers.extend(offer);
+        }
+
+        if let Some(drag) = &mut self.dragging.now {
+            drag.over = Some(Over::on(id, offers));
+        }
+    }
+
+    fn leave_what_is_dragged_over(&mut self) {
+        let Some(drag) = &mut self.dragging.now else {
+            return;
+        };
+        let (Some(over), source) = (drag.over.take(), &drag.source) else {
+            return;
+        };
+
+        if let Some(surface) = self.surfaces.get(&over.surface) {
+            for device in self.clipboard.devices_of(&surface.raw) {
+                device.leave();
+            }
+        }
+
+        if let Some(source) = source {
+            source.target(None);
+
+            if source.version() >= ACTS_SINCE {
+                source.action(DndAction::None);
+            }
+        }
+    }
+
+    pub(super) fn drop_what_is_dragged(&mut self) {
+        let is_taken = self.dragging.now.as_ref().is_some_and(|drag| {
+            drag.over.as_ref().is_some_and(|over| {
+                drag.source
+                    .as_ref()
+                    .is_none_or(|source| over.may_be_dropped(source))
+            })
+        });
+
+        if !is_taken {
+            self.stop_dragging();
+            return;
+        }
+
+        let Some(Drag {
+            source,
+            over: Some(over),
+            ..
+        }) = self.dragging.now.take()
+        else {
+            return;
+        };
+
+        if let Some(surface) = self.surfaces.get(&over.surface) {
+            for device in self.clipboard.devices_of(&surface.raw) {
+                device.drop();
+            }
+        }
+
+        if let Some(source) = source {
+            if source.version() >= ACTS_SINCE {
+                source.dnd_drop_performed();
+            }
+
+            self.dragging.dropped = Some((source, over));
+        }
+
+        self.is_stale = true;
+    }
+
+    pub(super) fn stop_dragging(&mut self) {
+        self.leave_what_is_dragged_over();
+
+        if let Some(drag) = self.dragging.now.take() {
+            if let Some(source) = drag.source {
+                source.cancelled();
+            }
+
+            self.is_stale = true;
+            self.look_below_the_pointer(0);
+        }
+    }
+
+    pub(super) fn is_dragged_no_more(&mut self, gone: &Source) {
+        let is_gone = |source: &WlDataSource| Source::Data(source.clone()) == *gone;
+
+        self.dragging.dropped.take_if(|(source, _)| is_gone(source));
+        self.dragging
+            .attached
+            .retain(|attached| !is_gone(&attached.source));
+
+        let is_dragged = self
+            .dragging
+            .now
+            .as_ref()
+            .and_then(|drag| drag.source.as_ref())
+            .is_some_and(is_gone);
+
+        if is_dragged {
+            self.stop_dragging();
+        }
+    }
+
+    pub(super) fn drags_without(&mut self, gone: SurfaceId) {
+        if let Some(drag) = &mut self.dragging.now {
+            drag.over.take_if(|over| over.surface == gone);
+            drag.picture.take_if(|picture| *picture == gone);
+
+            if drag.source.is_none() && !drag.origin.is_alive() {
+                self.stop_dragging();
+            }
+        }
+    }
+
+    pub(super) fn place_what_is_dragged(&self, placed: &mut Vec<Placed>) {
+        let picture = self.dragging.now.as_ref().and_then(|drag| drag.picture);
+
+        if let (Some(picture), Some(pointer)) = (picture, self.pointer()) {
+            let from = self
+                .surfaces
+                .get(&picture)
+                .map_or_else(Point::default, |surface| surface.moved);
+
+            self.place(
+                picture,
+                Point {
+                    x: pointer.at.x.saturating_add(from.x),
+                    y: pointer.at.y.saturating_add(from.y),
+                },
+                placed,
+            );
+        }
+    }
+
+    pub(super) fn agree_on_an_action(&mut self) {
+        let pressed = self.seat.modifiers();
+        let Some(Drag {
+            source: Some(source),
+            over: Some(over),
+            ..
+        }) = &mut self.dragging.now
+        else {
+            return;
+        };
+        let given = self.clipboard.given(&Source::Data(source.clone()));
+        let common = given.map_or(DndAction::None, |given| given.actions) & over.takes;
+        let action = chosen(common, over.prefers, pressed);
+
+        if action == over.action {
+            return;
+        }
+
+        over.action = action;
+
+        for offer in &over.offers {
+            if offer.version() >= ACTS_SINCE {
+                offer.action(action);
+            }
+        }
+
+        if source.version() >= ACTS_SINCE {
+            source.action(action);
+        }
+    }
+
+    fn over_of(&mut self, offer: &WlDataOffer) -> Option<(&WlDataSource, &mut Over)> {
+        let drag = self.dragging.now.as_mut()?;
+        let over = drag.over.as_mut()?;
+
+        over.offers
+            .contains(offer)
+            .then_some((drag.source.as_ref()?, over))
+    }
+}
+
+fn chosen(common: DndAction, prefers: DndAction, pressed: u32) -> DndAction {
+    let wanted = match pressed & (SHIFT | CONTROL) {
+        SHIFT => DndAction::Move,
+        CONTROL => DndAction::Copy,
+        _ => prefers,
+    };
+
+    [
+        wanted,
+        prefers,
+        DndAction::Copy,
+        DndAction::Move,
+        DndAction::Ask,
+    ]
+    .into_iter()
+    .find(|action| *action != DndAction::None && common.contains(*action))
+    .unwrap_or(DndAction::None)
+}
+
+impl Dispatch<WlDataOffer, Offered> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        offer: &WlDataOffer,
+        request: wl_data_offer::Request,
+        offered: &Offered,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_data_offer::Request::Receive { mime_type, fd } => {
+                offered.source.send(mime_type, fd.as_fd());
+            }
+
+            wl_data_offer::Request::Accept { mime_type, .. } => {
+                if let Some((source, over)) = shell.over_of(offer) {
+                    over.is_accepted = mime_type.is_some();
+                    source.target(mime_type);
+                }
+            }
+
+            wl_data_offer::Request::SetActions {
+                dnd_actions,
+                preferred_action,
+            } => {
+                let (Ok(takes), Ok(prefers)) =
+                    (dnd_actions.into_result(), preferred_action.into_result())
+                else {
+                    offer.post_error(
+                        wl_data_offer::Error::InvalidActionMask,
+                        "there is no such action",
+                    );
+                    return;
+                };
+
+                if let Some((_, over)) = shell.over_of(offer) {
+                    over.takes = takes;
+                    over.prefers = prefers;
+                    shell.agree_on_an_action();
+                }
+            }
+
+            wl_data_offer::Request::Finish => {
+                let dropped = shell
+                    .dragging
+                    .dropped
+                    .take_if(|(_, over)| over.offers.contains(offer));
+
+                match dropped {
+                    Some((source, _)) if source.version() >= ACTS_SINCE => source.dnd_finished(),
+                    Some(_) => {}
+                    None => {
+                        offer.post_error(wl_data_offer::Error::InvalidFinish, "nothing was dropped")
+                    }
+                }
+            }
+
+            _ => {}
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, offer: &WlDataOffer, offered: &Offered) {
+        if !offered.is_dragged {
+            return;
+        }
+
+        let dropped = shell
+            .dragging
+            .dropped
+            .take_if(|(_, over)| over.offers.contains(offer));
+
+        if let Some((source, _)) = dropped
+            && source.version() >= ACTS_SINCE
+            && offer.version() >= ACTS_SINCE
+        {
+            source.cancelled();
+        }
+    }
+}
+
+impl GlobalDispatch<XdgToplevelDragManagerV1, ()> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<XdgToplevelDragManagerV1>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+}
+
+impl Dispatch<XdgToplevelDragManagerV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &XdgToplevelDragManagerV1,
+        request: xdg_toplevel_drag_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let xdg_toplevel_drag_manager_v1::Request::GetXdgToplevelDrag { id, data_source } =
+            request
+        {
+            data.init(id, data_source);
+        }
+    }
+}
+
+impl Dispatch<XdgToplevelDragV1, WlDataSource> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &XdgToplevelDragV1,
+        request: xdg_toplevel_drag_v1::Request,
+        source: &WlDataSource,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            xdg_toplevel_drag_v1::Request::Attach {
+                toplevel,
+                x_offset: x,
+                y_offset: y,
+            } => {
+                if let Some(window) = toplevel.data::<WindowId>() {
+                    shell.attach(source, *window, Point { x, y });
+                }
+            }
+
+            xdg_toplevel_drag_v1::Request::Destroy => {
+                let is_ongoing = shell
+                    .dragging
+                    .now
+                    .as_ref()
+                    .is_some_and(|drag| drag.source.as_ref() == Some(source));
+
+                if is_ongoing {
+                    raw.post_error(
+                        xdg_toplevel_drag_v1::Error::OngoingDrag,
+                        "the window is dragged still",
+                    );
+                }
+            }
+
+            _ => {}
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, _: &XdgToplevelDragV1, source: &WlDataSource) {
+        shell
+            .dragging
+            .attached
+            .retain(|attached| attached.source != *source);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use wayland_server::protocol::wl_data_device_manager::DndAction;
+
+    use super::{CONTROL, SHIFT, chosen};
+
+    #[test]
+    fn the_keys_choose_what_becomes_of_what_is_dragged_if_both_sides_can_do_it() {
+        let both = DndAction::Copy | DndAction::Move;
+
+        assert_eq!(chosen(both, DndAction::Move, 0), DndAction::Move);
+        assert_eq!(chosen(both, DndAction::Move, CONTROL), DndAction::Copy);
+        assert_eq!(chosen(both, DndAction::Copy, SHIFT), DndAction::Move);
+        assert_eq!(
+            chosen(DndAction::Copy, DndAction::Move, SHIFT),
+            DndAction::Copy
+        );
+        assert_eq!(
+            chosen(DndAction::None, DndAction::Move, SHIFT),
+            DndAction::None
+        );
+    }
+}
