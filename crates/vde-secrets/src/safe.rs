@@ -1,0 +1,1007 @@
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::PathBuf,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use smol::channel::{Receiver, Sender, bounded, unbounded};
+use vde_vault::{
+    Attributes, By, Bytes, Closed, Content, Error as VaultError, Id, Index, Item, Key, Listed, May,
+    Outcome, PASSING, Place, Recipe, Ring, Stands, Vault,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Asker {
+    pub name: String,
+    pub program: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum News {
+    Came(Place),
+    Changed(Place),
+    Went(Place),
+    RingCame(String),
+    RingChanged(String),
+    RingWent(String),
+    Opened,
+    Closed,
+    Else,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opened {
+    Open,
+    WrongKey,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Refusal {
+    #[error("the keyring is locked")]
+    Closed,
+
+    #[error("the person has to be asked first")]
+    MustAsk,
+
+    #[error("the person does not want this program to read it")]
+    Never,
+
+    #[error("nothing is kept there")]
+    NotThere,
+
+    #[error("the keyring cannot be read, and is left as it is")]
+    Unreadable,
+
+    #[error(transparent)]
+    Vault(VaultError),
+}
+
+enum State {
+    New,
+    Closed(Closed),
+    Open(Vault),
+    Unreadable,
+}
+
+#[derive(Default)]
+struct Answers {
+    once: HashSet<Place>,
+    refused: HashSet<Place>,
+}
+
+pub struct Safe {
+    path: PathBuf,
+    state: State,
+    index: Index,
+    fresh: Recipe,
+    newer: Option<(Recipe, Key)>,
+    passing: Content,
+    answers: HashMap<String, Answers>,
+    waiting: Vec<Sender<()>>,
+    listeners: Vec<Sender<News>>,
+    is_shut_for_now: bool,
+    is_unsaved: bool,
+    used: Instant,
+    pub asks: bool,
+    pub rests_for: Option<Duration>,
+}
+
+impl From<VaultError> for Refusal {
+    fn from(error: VaultError) -> Self {
+        match error {
+            VaultError::NotKept { .. } | VaultError::NoRing { .. } => Self::NotThere,
+            other => Self::Vault(other),
+        }
+    }
+}
+
+impl Safe {
+    pub fn at(path: PathBuf) -> Result<Self, VaultError> {
+        let state = match Closed::read(&path) {
+            Ok(closed) => State::Closed(closed),
+            Err(error) if !path.exists() => Closed::former(&path).map_or_else(
+                |_| {
+                    let _ = error;
+
+                    State::New
+                },
+                State::Closed,
+            ),
+
+            Err(error) => {
+                eprintln!("vde-secrets: {error}");
+
+                match error {
+                    VaultError::NoVault | VaultError::HeadNotUnderstood { .. } => {
+                        Closed::former(&path).map_or(State::Unreadable, State::Closed)
+                    }
+
+                    _ => State::Unreadable,
+                }
+            }
+        };
+        let index = match &state {
+            State::Closed(closed) => closed.index().clone(),
+            _ => Index::of(&Content::default())?,
+        };
+
+        Ok(Self {
+            path,
+            state,
+            index,
+            fresh: Recipe::fresh()?,
+            newer: None,
+            passing: Content::with_one_ring(PASSING),
+            answers: HashMap::new(),
+            waiting: Vec::new(),
+            listeners: Vec::new(),
+            is_shut_for_now: false,
+            is_unsaved: false,
+            used: Instant::now(),
+            asks: true,
+            rests_for: None,
+        })
+    }
+
+    pub fn stands(&self) -> Stands {
+        Stands {
+            recipe: self.recipe(),
+            is_new: matches!(self.state, State::New),
+            is_open: self.is_open(),
+            wants_the_former_password: self.newer.is_some() && !self.is_open(),
+        }
+    }
+
+    pub const fn is_open(&self) -> bool {
+        matches!(self.state, State::Open(_))
+    }
+
+    pub const fn is_unreadable(&self) -> bool {
+        matches!(self.state, State::Unreadable)
+    }
+
+    pub const fn is_shut_for_now(&self) -> bool {
+        self.is_shut_for_now
+    }
+
+    pub fn shuts_for_now(&mut self, is_shut: bool) {
+        self.is_shut_for_now = is_shut;
+        self.wakes_who_waits();
+    }
+
+    pub fn waits_for_a_change(&mut self) -> Receiver<()> {
+        let (sender, receiver) = bounded(1);
+
+        self.waiting.retain(|waiting| !waiting.is_closed());
+        self.waiting.push(sender);
+        receiver
+    }
+
+    pub fn listens(&mut self) -> Receiver<News> {
+        let (sender, receiver) = unbounded();
+
+        self.listeners.push(sender);
+        receiver
+    }
+
+    pub fn opens(
+        &mut self,
+        recipe: Recipe,
+        key: &Key,
+        is_checked: bool,
+    ) -> Result<Opened, Refusal> {
+        let opened = match &mut self.state {
+            State::Unreadable => return Err(Refusal::Unreadable),
+            State::New => Vault::new(By::Login, recipe, key)?,
+
+            State::Open(vault) => {
+                if is_checked && !vault.is_opened_by(By::Login, key)? {
+                    vault.is_locked_by(By::Login, recipe, key)?;
+                    self.is_unsaved = true;
+                    self.saves()?;
+                }
+
+                return Ok(Opened::Open);
+            }
+
+            State::Closed(closed) => match closed.opened(By::Login, key) {
+                Ok(vault) => vault,
+
+                Err(VaultError::WrongKey) => {
+                    if is_checked {
+                        self.newer = Some((recipe, key.clone()));
+                    }
+
+                    return Ok(Opened::WrongKey);
+                }
+
+                Err(error @ (VaultError::Damaged | VaultError::NotUnderstood { .. })) => {
+                    let former = Closed::former(&self.path)
+                        .and_then(|former| former.opened(By::Login, key))
+                        .map_err(|_| error)?;
+
+                    self.puts_aside("damaged");
+                    former
+                }
+
+                Err(error) => return Err(error.into()),
+            },
+        };
+        let is_new = matches!(self.state, State::New);
+
+        self.state = State::Open(opened);
+
+        if is_new {
+            for ring in &mut self.vault_mut()?.rings {
+                ring.made = now();
+            }
+        }
+
+        self.used = Instant::now();
+
+        if let (State::Open(vault), Some((recipe, key))) = (&mut self.state, self.newer.take()) {
+            vault.is_locked_by(By::Login, recipe, &key)?;
+            self.is_unsaved = true;
+        }
+
+        self.is_unsaved |= is_new;
+
+        let saved = self.saves();
+
+        self.is_shut_for_now = false;
+        self.wakes_who_waits();
+        self.tells(News::Opened);
+        saved.map(|()| Opened::Open)
+    }
+
+    pub fn begins_anew(&mut self) -> Result<Opened, Refusal> {
+        let Some((recipe, key)) = self.newer.take() else {
+            return Err(Refusal::Closed);
+        };
+
+        self.puts_aside("forgotten");
+        self.state = State::New;
+        self.opens(recipe, &key, true)
+    }
+
+    pub fn closes(&mut self) -> Result<(), Refusal> {
+        self.saves()?;
+
+        let State::Open(vault) = &self.state else {
+            return Ok(());
+        };
+        let (bytes, index) = vault.closed()?;
+
+        self.state = State::Closed(Closed::understood(&bytes)?);
+        self.index = index;
+        self.answers.clear();
+        self.tells(News::Closed);
+        Ok(())
+    }
+
+    pub fn has_rested_for(&self) -> Duration {
+        self.used.elapsed()
+    }
+
+    pub fn rings(&self) -> Vec<String> {
+        let kept: Vec<String> = match &self.state {
+            State::Open(vault) => vault
+                .content
+                .rings
+                .iter()
+                .map(|ring| ring.id.clone())
+                .collect(),
+
+            _ => self.index.rings.clone(),
+        };
+
+        kept.into_iter().chain([PASSING.to_owned()]).collect()
+    }
+
+    pub fn has_the_ring(&self, ring: &str) -> bool {
+        self.rings().iter().any(|known| known == ring)
+    }
+
+    pub fn usual(&self) -> Option<&str> {
+        let usual = match &self.state {
+            State::Open(vault) => &vault.content.usual,
+            _ => &self.index.usual,
+        };
+
+        Some(usual.as_str()).filter(|usual| !usual.is_empty())
+    }
+
+    pub fn ring(&self, ring: &str) -> Result<&Ring, Refusal> {
+        Ok(self.content_with(ring)?.ring(ring)?)
+    }
+
+    pub fn is_ring_closed(&self, ring: &str) -> bool {
+        ring != PASSING && !self.is_open()
+    }
+
+    pub fn within(&self, ring: &str) -> Vec<Place> {
+        match self.ring(ring) {
+            Ok(known) => known
+                .items
+                .iter()
+                .map(|item| placed(ring, item.id))
+                .collect(),
+
+            Err(_) => self
+                .index
+                .known
+                .iter()
+                .filter(|known| known.ring == ring)
+                .map(|known| placed(ring, known.id))
+                .collect(),
+        }
+    }
+
+    pub fn knows(&self, place: &Place) -> bool {
+        self.within(&place.ring).contains(place)
+    }
+
+    pub fn item(&self, place: &Place) -> Result<&Item, Refusal> {
+        self.ring(&place.ring)?
+            .items
+            .iter()
+            .find(|item| item.id == place.item)
+            .ok_or(Refusal::NotThere)
+    }
+
+    pub fn with_all(&self, wanted: &Attributes) -> Vec<Place> {
+        let kept: Vec<Place> = match &self.state {
+            State::Open(vault) => vault
+                .content
+                .with_all(wanted)
+                .map(|(ring, item)| placed(&ring.id, item.id))
+                .collect(),
+
+            _ => self
+                .index
+                .with_all(wanted)
+                .map(|known| placed(&known.ring, known.id))
+                .collect(),
+        };
+
+        kept.into_iter()
+            .chain(
+                self.passing
+                    .with_all(wanted)
+                    .map(|(ring, item)| placed(&ring.id, item.id)),
+            )
+            .collect()
+    }
+
+    pub fn may(&self, place: &Place, asker: &Asker) -> Result<(), Refusal> {
+        let item = self.item(place)?;
+        let answers = self.answers.get(&asker.name);
+        let has = |answered: fn(&Answers) -> &HashSet<Place>| {
+            answers.is_some_and(|answers| answered(answers).contains(place))
+        };
+
+        match self.content_with(&place.ring)?.may(&asker.program, item) {
+            May::Never => Err(Refusal::Never),
+            May::Read => Ok(()),
+            May::Ask if !self.asks || has(|answers| &answers.once) => Ok(()),
+            May::Ask if has(|answers| &answers.refused) => Err(Refusal::Never),
+            May::Ask => Err(Refusal::MustAsk),
+        }
+    }
+
+    pub fn reads(&mut self, place: &Place, asker: &Asker) -> Result<(Bytes, String), Refusal> {
+        let may = self.may(place, asker);
+
+        self.used = Instant::now();
+
+        let came_of_it = match may {
+            Ok(()) => Some(Outcome::Read),
+            Err(Refusal::Never) => Some(self.why_never(place, asker)?),
+            Err(_) => None,
+        };
+
+        if let Some(came_of_it) = came_of_it {
+            self.content_mut(&place.ring)?.was_asked_for(
+                place.item,
+                &asker.program,
+                came_of_it,
+                now(),
+            )?;
+            self.is_unsaved |= place.ring != PASSING;
+            self.tells(News::Else);
+        }
+
+        may?;
+
+        let item = self.item(place)?;
+
+        Ok((item.value.clone(), item.content.clone()))
+    }
+
+    fn why_never(&self, place: &Place, asker: &Asker) -> Result<Outcome, Refusal> {
+        let content = self.content_with(&place.ring)?;
+
+        Ok(match content.may(&asker.program, self.item(place)?) {
+            May::Never => Outcome::IsSetToNever,
+            May::Read | May::Ask => Outcome::PersonSaidNo,
+        })
+    }
+
+    pub fn keeps(
+        &mut self,
+        ring: &str,
+        item: Item,
+        replaces: bool,
+        asker: &Asker,
+    ) -> Result<Place, Refusal> {
+        let known = self
+            .ring(ring)?
+            .the_same_as(&item)
+            .filter(|_| replaces)
+            .map(|known| placed(ring, known.id));
+
+        if let Some(known) = &known {
+            self.may(known, asker)?;
+        }
+
+        let id = self.content_mut(ring)?.keeps(ring, item, replaces, now())?;
+        let place = placed(ring, id);
+
+        self.has_changed(ring)?;
+        self.tells(if known.is_some() {
+            News::Changed(place.clone())
+        } else {
+            News::Came(place.clone())
+        });
+        Ok(place)
+    }
+
+    pub fn changes(
+        &mut self,
+        place: &Place,
+        change: impl FnOnce(&mut Item),
+    ) -> Result<(), Refusal> {
+        self.item(place)?;
+
+        let item = self.content_mut(&place.ring)?.item_mut(place.item)?;
+
+        change(item);
+        item.changed = now();
+        self.has_changed(&place.ring)?;
+        self.tells(News::Changed(place.clone()));
+        Ok(())
+    }
+
+    pub fn moves(&mut self, place: &Place, to: &str) -> Result<(), Refusal> {
+        self.item(place)?;
+
+        if (place.ring == PASSING) != (to == PASSING) {
+            return Err(Refusal::NotThere);
+        }
+
+        self.content_mut(to)?.moves(place.item, to, now())?;
+        self.has_changed(to)?;
+        self.tells(News::Went(place.clone()));
+        self.tells(News::Came(placed(to, place.item)));
+        Ok(())
+    }
+
+    pub fn forgets(&mut self, place: &Place) -> Result<(), Refusal> {
+        self.item(place)?;
+        self.content_mut(&place.ring)?.forgets(place.item, now())?;
+        self.has_changed(&place.ring)?;
+        self.tells(News::Went(place.clone()));
+        Ok(())
+    }
+
+    pub fn adds_a_ring(&mut self, label: &str, is_usual: bool) -> Result<String, Refusal> {
+        let content = self.vault_mut()?;
+        let id = content.adds_a_ring(label.to_owned(), now()).id.clone();
+
+        if is_usual {
+            content.usual.clone_from(&id);
+        }
+
+        self.has_changed(&id)?;
+        self.tells(News::RingCame(id.clone()));
+        Ok(id)
+    }
+
+    pub fn names_the_ring(&mut self, ring: &str, label: &str) -> Result<(), Refusal> {
+        label.clone_into(&mut self.content_mut(ring)?.ring_mut(ring)?.label);
+        self.has_changed(ring)?;
+        self.tells(News::RingChanged(ring.to_owned()));
+        Ok(())
+    }
+
+    pub fn makes_usual(&mut self, ring: &str) -> Result<(), Refusal> {
+        let content = self.vault_mut()?;
+
+        content.ring(ring)?;
+        ring.clone_into(&mut content.usual);
+        self.has_changed(ring)?;
+        self.tells(News::RingChanged(ring.to_owned()));
+        Ok(())
+    }
+
+    pub fn removes_the_ring(&mut self, ring: &str) -> Result<(), Refusal> {
+        self.vault_mut()?.removes_the_ring(ring)?;
+        self.has_changed(ring)?;
+        self.tells(News::RingWent(ring.to_owned()));
+        Ok(())
+    }
+
+    pub fn was_answered(&mut self, places: &[Place], asker: &Asker, is_allowed: bool) {
+        let answers = self.answers.entry(asker.name.clone()).or_default();
+        let answered = if is_allowed {
+            &mut answers.once
+        } else {
+            &mut answers.refused
+        };
+
+        answered.extend(places.iter().cloned());
+
+        if !is_allowed {
+            for place in places {
+                let _ = self.reads(place, asker);
+            }
+        }
+    }
+
+    pub fn is_always_read_by(&mut self, places: &[Place], program: &str) -> Result<(), Refusal> {
+        for place in places {
+            self.content_mut(&place.ring)?
+                .item_mut(place.item)?
+                .readers
+                .insert(program.to_owned(), now());
+        }
+
+        self.is_unsaved = true;
+        self.saves()?;
+        self.tells(News::Else);
+        Ok(())
+    }
+
+    pub fn is_gone(&mut self, name: &str) {
+        self.answers.remove(name);
+    }
+
+    pub fn own_of(&mut self, program: &str) -> Result<Bytes, Refusal> {
+        const LONG: usize = 64;
+
+        if let Some(own) = self.vault_mut()?.own.get(program) {
+            return Ok(own.clone());
+        }
+
+        let mut own = vec![0; LONG];
+
+        vde_vault::fill(&mut own)?;
+
+        let own = Bytes::owned(own);
+
+        self.vault_mut()?
+            .own
+            .insert(program.to_owned(), own.clone());
+        self.is_unsaved = true;
+        self.saves()?;
+        self.tells(News::Else);
+        Ok(own)
+    }
+
+    pub fn rules(&mut self, change: impl FnOnce(&mut Content)) -> Result<(), Refusal> {
+        change(self.vault_mut()?);
+        self.is_unsaved = true;
+        self.saves()?;
+        self.tells(News::Else);
+        Ok(())
+    }
+
+    pub fn listed(&self) -> Result<Listed, Refusal> {
+        let State::Open(Vault { content, .. }) = &self.state else {
+            return Err(Refusal::Closed);
+        };
+        let without_values = |ring: &Ring| Ring {
+            items: ring
+                .items
+                .iter()
+                .map(|item| Item {
+                    value: Bytes::default(),
+                    ..item.clone()
+                })
+                .collect(),
+            ..ring.clone()
+        };
+
+        Ok(Listed {
+            rings: content
+                .rings
+                .iter()
+                .chain(&self.passing.rings)
+                .map(without_values)
+                .collect(),
+            usual: content.usual.clone(),
+            rules: content.rules.clone(),
+            lately: content.lately.iter().cloned().collect(),
+            own: content.own.keys().cloned().collect(),
+        })
+    }
+
+    pub fn copied(&self, recipe: Recipe, key: &Key) -> Result<Bytes, Refusal> {
+        let State::Open(vault) = &self.state else {
+            return Err(Refusal::Closed);
+        };
+
+        Ok(Bytes::owned(vault.copied(By::Password, recipe, key)?))
+    }
+
+    pub fn brings_back(&mut self, copy: &Bytes, key: &Key) -> Result<usize, Refusal> {
+        let copy = Closed::understood(copy.reveal())?;
+        let by = [By::Password, By::Login]
+            .into_iter()
+            .find(|by| copy.recipe(*by).is_some())
+            .unwrap_or(By::Password);
+        let copy = copy.opened(by, key)?;
+        let before = self.rings();
+        let many = self.vault_mut()?.takes_in(copy.content, now());
+
+        self.is_unsaved = true;
+        self.saves()?;
+
+        for ring in self.rings() {
+            self.tells(if before.contains(&ring) {
+                News::RingChanged(ring)
+            } else {
+                News::RingCame(ring)
+            });
+        }
+
+        Ok(many)
+    }
+
+    pub fn saves(&mut self) -> Result<(), Refusal> {
+        if let State::Open(vault) = &self.state
+            && self.is_unsaved
+        {
+            self.index = vault.is_kept_at(&self.path)?;
+            self.is_unsaved = false;
+        }
+
+        Ok(())
+    }
+
+    pub fn tells(&mut self, news: News) {
+        self.listeners
+            .retain(|listener| listener.try_send(news.clone()).is_ok());
+    }
+
+    fn recipe(&self) -> Recipe {
+        match &self.state {
+            State::Closed(closed) => closed.recipe(By::Login),
+            State::Open(vault) => vault.recipe(By::Login),
+            State::New | State::Unreadable => None,
+        }
+        .unwrap_or(self.fresh)
+    }
+
+    fn content_with(&self, ring: &str) -> Result<&Content, Refusal> {
+        match &self.state {
+            _ if ring == PASSING => Ok(&self.passing),
+            State::Open(vault) => Ok(&vault.content),
+            State::Unreadable => Err(Refusal::Unreadable),
+            State::New | State::Closed(_) => Err(Refusal::Closed),
+        }
+    }
+
+    fn content_mut(&mut self, ring: &str) -> Result<&mut Content, Refusal> {
+        if ring == PASSING {
+            Ok(&mut self.passing)
+        } else {
+            self.vault_mut()
+        }
+    }
+
+    fn vault_mut(&mut self) -> Result<&mut Content, Refusal> {
+        self.used = Instant::now();
+
+        match &mut self.state {
+            State::Open(vault) => Ok(&mut vault.content),
+            State::Unreadable => Err(Refusal::Unreadable),
+            State::New | State::Closed(_) => Err(Refusal::Closed),
+        }
+    }
+
+    fn has_changed(&mut self, ring: &str) -> Result<(), Refusal> {
+        self.is_unsaved |= ring != PASSING;
+        self.saves()
+    }
+
+    fn wakes_who_waits(&mut self) {
+        for waiting in self.waiting.drain(..) {
+            let _ = waiting.try_send(());
+        }
+    }
+
+    fn puts_aside(&self, named: &str) {
+        let aside = self.path.with_added_extension(format!("{named}-{}", now()));
+
+        if let Err(error) = fs::rename(&self.path, &aside) {
+            eprintln!(
+                "vde-secrets: {} is not put aside: {error}",
+                self.path.display()
+            );
+        }
+    }
+}
+
+fn placed(ring: &str, item: Id) -> Place {
+    Place {
+        ring: ring.to_owned(),
+        item,
+    }
+}
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs, path::PathBuf, process};
+
+    use vde_core::Secret;
+    use vde_vault::{Attributes, Bytes, Item, Key, Outcome, PASSING, Place, Recipe, Rule, USUAL};
+
+    use super::{Asker, News, Opened, Refusal, Safe};
+
+    fn at(name: &str) -> PathBuf {
+        let folder = env::temp_dir().join(format!("vde-safe-{name}-{}", process::id()));
+
+        let _ = fs::remove_dir_all(&folder);
+
+        fs::create_dir_all(&folder).unwrap();
+        folder.join("secrets")
+    }
+
+    fn key(recipe: &Recipe, password: &str) -> Key {
+        recipe.makes(&Secret::of(password)).unwrap()
+    }
+
+    fn opens(safe: &mut Safe, password: &str, is_checked: bool) -> Result<Opened, Refusal> {
+        let recipe = safe.stands().recipe;
+
+        safe.opens(recipe, &key(&recipe, password), is_checked)
+    }
+
+    fn asker(program: &str) -> Asker {
+        Asker {
+            name: format!(":1.{}", program.len()),
+            program: program.to_owned(),
+        }
+    }
+
+    fn wanted(user: &str) -> Attributes {
+        [("user".to_owned(), user.to_owned())].into()
+    }
+
+    fn item(user: &str, by: &str) -> Item {
+        Item {
+            label: user.to_owned(),
+            attributes: wanted(user),
+            value: Bytes::of(b"hunter2"),
+            by: by.to_owned(),
+            ..Item::default()
+        }
+    }
+
+    #[test]
+    fn what_is_kept_is_found_while_locked_and_read_only_once_it_is_open() {
+        let path = at("locked");
+        let mut safe = Safe::at(path.clone()).unwrap();
+        let git = asker("git");
+
+        assert!(safe.stands().is_new);
+        assert!(matches!(
+            safe.keeps(USUAL, item("ada", "git"), true, &git),
+            Err(Refusal::Closed)
+        ));
+        assert_eq!(opens(&mut safe, "open", true).unwrap(), Opened::Open);
+
+        let place = safe.keeps(USUAL, item("ada", "git"), true, &git).unwrap();
+
+        safe.closes().unwrap();
+
+        let mut safe = Safe::at(path.clone()).unwrap();
+
+        assert!(!safe.is_open());
+        assert_eq!(safe.with_all(&wanted("ada")), std::slice::from_ref(&place));
+        assert!(safe.with_all(&wanted("ben")).is_empty());
+        assert!(matches!(safe.reads(&place, &git), Err(Refusal::Closed)));
+        assert_eq!(opens(&mut safe, "shut", false).unwrap(), Opened::WrongKey);
+        assert_eq!(opens(&mut safe, "open", true).unwrap(), Opened::Open);
+        assert_eq!(safe.reads(&place, &git).unwrap().0.reveal(), b"hunter2");
+
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn another_program_is_told_nothing_until_the_person_was_asked() {
+        let path = at("asks");
+        let mut safe = Safe::at(path.clone()).unwrap();
+        let (git, other) = (asker("git"), asker("other"));
+
+        opens(&mut safe, "open", true).unwrap();
+
+        let place = safe.keeps(USUAL, item("ada", "git"), true, &git).unwrap();
+        let places = [place.clone()];
+
+        assert!(matches!(safe.reads(&place, &other), Err(Refusal::MustAsk)));
+        assert!(matches!(
+            safe.keeps(USUAL, item("ada", "other"), true, &other),
+            Err(Refusal::MustAsk)
+        ));
+
+        safe.was_answered(&places, &other, true);
+
+        assert!(safe.reads(&place, &other).is_ok());
+
+        safe.is_gone(&other.name);
+
+        assert!(matches!(safe.reads(&place, &other), Err(Refusal::MustAsk)));
+
+        safe.was_answered(&places, &other, false);
+
+        assert!(matches!(safe.reads(&place, &other), Err(Refusal::Never)));
+
+        safe.is_gone(&other.name);
+        safe.is_always_read_by(&places, &other.program).unwrap();
+
+        assert!(safe.reads(&place, &other).is_ok());
+
+        safe.rules(|content| {
+            content.rules.insert(other.program.clone(), Rule::Never);
+        })
+        .unwrap();
+
+        assert!(matches!(safe.reads(&place, &other), Err(Refusal::Never)));
+        assert!(
+            safe.listed()
+                .unwrap()
+                .lately
+                .iter()
+                .any(|read| read.came_of_it == Outcome::IsSetToNever)
+        );
+
+        safe.rules(|content| content.rules.clear()).unwrap();
+        safe.asks = false;
+
+        assert!(safe.reads(&place, &asker("third")).is_ok());
+
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_new_password_of_the_login_opens_it_once_the_former_was_said() {
+        let path = at("former");
+        let mut safe = Safe::at(path.clone()).unwrap();
+
+        opens(&mut safe, "old", true).unwrap();
+        safe.closes().unwrap();
+
+        assert_eq!(opens(&mut safe, "new", true).unwrap(), Opened::WrongKey);
+        assert!(safe.stands().wants_the_former_password);
+        assert_eq!(opens(&mut safe, "guess", false).unwrap(), Opened::WrongKey);
+        assert_eq!(opens(&mut safe, "old", false).unwrap(), Opened::Open);
+        assert!(!safe.stands().wants_the_former_password);
+
+        safe.closes().unwrap();
+
+        assert_eq!(opens(&mut safe, "old", false).unwrap(), Opened::WrongKey);
+        assert_eq!(opens(&mut safe, "new", true).unwrap(), Opened::Open);
+        assert_eq!(opens(&mut safe, "newer", true).unwrap(), Opened::Open);
+
+        safe.closes().unwrap();
+
+        assert_eq!(opens(&mut safe, "newer", true).unwrap(), Opened::Open);
+
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn who_forgot_the_former_password_begins_anew_and_the_old_file_stays() {
+        let path = at("anew");
+        let mut safe = Safe::at(path.clone()).unwrap();
+        let git = asker("git");
+
+        assert!(safe.begins_anew().is_err());
+
+        opens(&mut safe, "old", true).unwrap();
+        safe.keeps(USUAL, item("ada", "git"), true, &git).unwrap();
+        safe.closes().unwrap();
+        opens(&mut safe, "new", true).unwrap();
+
+        assert_eq!(safe.begins_anew().unwrap(), Opened::Open);
+        assert!(safe.with_all(&wanted("ada")).is_empty());
+        assert!(
+            fs::read_dir(path.parent().unwrap())
+                .unwrap()
+                .flatten()
+                .any(|file| file.file_name().to_string_lossy().contains("forgotten"))
+        );
+
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_is_no_vault_is_never_written_over() {
+        let path = at("odd");
+
+        fs::write(&path, b"VDEVAULT\x07 of a newer VDE").unwrap();
+
+        let mut safe = Safe::at(path.clone()).unwrap();
+
+        assert!(safe.is_unreadable());
+        assert!(matches!(
+            opens(&mut safe, "open", true),
+            Err(Refusal::Unreadable)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), b"VDEVAULT\x07 of a newer VDE");
+
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn what_lasts_for_the_session_needs_no_password_and_reaches_no_disk() {
+        let path = at("passing");
+        let mut safe = Safe::at(path.clone()).unwrap();
+        let git = asker("git");
+        let place = safe.keeps(PASSING, item("ada", "git"), true, &git).unwrap();
+
+        assert!(safe.reads(&place, &git).is_ok());
+        assert!(!path.exists());
+
+        opens(&mut safe, "open", true).unwrap();
+        safe.closes().unwrap();
+
+        assert!(safe.reads(&place, &git).is_ok());
+        assert!(safe.moves(&place, USUAL).is_err());
+
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn who_listens_hears_what_came_and_went_and_who_waits_is_woken_by_opening() {
+        let path = at("news");
+        let mut safe = Safe::at(path.clone()).unwrap();
+        let (news, opened) = (safe.listens(), safe.waits_for_a_change());
+        let git = asker("git");
+
+        assert!(opened.try_recv().is_err());
+
+        opens(&mut safe, "open", true).unwrap();
+
+        assert!(opened.try_recv().is_ok());
+
+        let place: Place = safe.keeps(USUAL, item("ada", "git"), true, &git).unwrap();
+
+        safe.keeps(USUAL, item("ada", "git"), true, &git).unwrap();
+        safe.forgets(&place).unwrap();
+
+        let heard: Vec<News> = std::iter::from_fn(|| news.try_recv().ok()).collect();
+
+        assert_eq!(
+            heard,
+            [
+                News::Opened,
+                News::Came(place.clone()),
+                News::Changed(place.clone()),
+                News::Went(place)
+            ]
+        );
+
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+}

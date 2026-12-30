@@ -1,0 +1,602 @@
+use std::{collections::BTreeMap, rc::Rc, sync::Arc, thread};
+
+use parking_lot::Mutex;
+use vde_core::{Chord, Key as Pressed, Modifiers, Picture, Secret};
+use vde_password::{Checker, People, waits_after};
+use vde_toolkit::{
+    App, Command, Desk, Element, Item, Place, Plea, Post, SecretTyping, Tone,
+    config::Settings,
+    darkened,
+    widgets::{Icon, Rect, Sketch},
+};
+use vde_vault::{Line, Reply, Request, Stands};
+use vde_words::common;
+use vde_work::{GivenSecrets, KeptSecret, WantsSecrets, WantsTheKeyring};
+
+use crate::{dress_of, words};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Known {
+    name: Option<String>,
+    picture: Option<Picture>,
+}
+
+type Programs = BTreeMap<String, Known>;
+
+pub struct Reading {
+    wants: WantsSecrets,
+    programs: Programs,
+    says: Box<dyn Fn(GivenSecrets)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Known(Programs),
+    Give(GivenSecrets),
+    Deny,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typed {
+    TheLogin,
+    TheFormer,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Came {
+    Opened,
+    Wrong,
+    WantsTheFormer,
+    Failed(String),
+}
+
+#[derive(Debug)]
+pub enum Try {
+    Password(Typed, Secret),
+    Anew,
+}
+
+type Opens = fn(&Mutex<Option<Line>>, Try) -> Came;
+
+pub struct Opening {
+    wants: WantsTheKeyring,
+    programs: Programs,
+    line: Arc<Mutex<Option<Line>>>,
+    opens: Opens,
+    asks_for: Typed,
+    is_new: bool,
+    typed: Secret,
+    is_tried: bool,
+    wrong: u32,
+    trouble: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    Known(Programs),
+    Stands(Stands),
+    Typed(Secret),
+    Try,
+    Anew,
+    Came(Came),
+    NotNow,
+}
+
+impl Known {
+    fn called(&self) -> &str {
+        self.name.as_deref().unwrap_or_else(|| words::a_program())
+    }
+}
+
+impl Reading {
+    pub fn new(wants: WantsSecrets, says: impl Fn(GivenSecrets) + 'static) -> Self {
+        Self {
+            wants,
+            programs: Programs::new(),
+            says: Box::new(says),
+        }
+    }
+
+    fn asked(&self) -> Element<Answer> {
+        let known = |program: &str| self.programs.get(program).cloned().unwrap_or_default();
+        let asker = known(&self.wants.program);
+        let title = match self.wants.kept.as_slice() {
+            [KeptSecret { by, .. }] => words::read_one(known(by).called(), asker.called()),
+            several => words::read_several(several.len(), asker.called()),
+        };
+        let kept = self.wants.kept.iter().map(|kept| {
+            let owner = known(&kept.by);
+
+            Element::Item(Item {
+                icon: owner.picture.is_none().then_some(Icon::Lock),
+                about: words::kept_by(owner.called()),
+                picture: owner.picture,
+                text: kept.label.clone(),
+                tone: Tone::Plain,
+                is_chosen: false,
+                means: None,
+                menu: None,
+            })
+        });
+
+        Plea {
+            icon: Icon::Lock,
+            title,
+            about: vec![words::would_see_the_secret().to_owned()],
+            within: kept.collect(),
+            denies: (words::do_not_allow().to_owned(), Answer::Deny),
+            also: Some((
+                words::always_allow().to_owned(),
+                Answer::Give(GivenSecrets::Always),
+            )),
+            grants: (
+                words::allow_once().to_owned(),
+                Some(Answer::Give(GivenSecrets::Once)),
+            ),
+            picture: asker.picture,
+        }
+        .into()
+    }
+}
+
+impl App for Reading {
+    type Message = Answer;
+
+    fn title(&self) -> String {
+        words::consent().to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Overlay
+    }
+
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Answer>) {
+        let programs = self
+            .wants
+            .kept
+            .iter()
+            .map(|kept| kept.by.clone())
+            .chain([self.wants.program.clone()])
+            .collect();
+
+        looked_up(programs, settings, desk.post(), Answer::Known);
+    }
+
+    fn draw_what_is_behind(&self, whole: Rect, on: &mut Sketch<'_>) {
+        darkened(whole, on);
+    }
+
+    fn view(&self) -> Element<Answer> {
+        in_the_middle(self.asked())
+    }
+
+    fn commands(&self) -> Vec<Command<Answer>> {
+        vec![
+            Command::new(Icon::Close, words::do_not_allow(), Answer::Deny)
+                .on(Chord::new(Modifiers::NONE, Pressed::Escape)),
+        ]
+    }
+
+    fn update(&mut self, message: Answer, desk: &mut Desk<Answer>) {
+        match message {
+            Answer::Known(programs) => self.programs = programs,
+            Answer::Deny => desk.close(),
+
+            Answer::Give(given) => {
+                (self.says)(given);
+                desk.close();
+            }
+        }
+    }
+}
+
+impl Opening {
+    pub fn new(wants: WantsTheKeyring, opens: Opens) -> Self {
+        Self {
+            wants,
+            programs: Programs::new(),
+            line: Arc::default(),
+            opens,
+            asks_for: Typed::TheLogin,
+            is_new: false,
+            typed: Secret::default(),
+            is_tried: false,
+            wrong: 0,
+            trouble: None,
+        }
+    }
+
+    fn tries(&mut self, what: Try, desk: &Desk<Message>) {
+        if self.is_tried {
+            return;
+        }
+
+        self.is_tried = true;
+        self.trouble = None;
+
+        let (line, opens, post) = (Arc::clone(&self.line), self.opens, desk.post());
+        let waits = waits_after(self.wrong);
+
+        thread::spawn(move || {
+            let came = opens(&line, what);
+
+            if came == Came::Wrong {
+                thread::sleep(waits);
+            }
+
+            post.send(Message::Came(came))
+        });
+    }
+
+    fn came(&mut self, came: Came, desk: &mut Desk<Message>) {
+        self.is_tried = false;
+
+        match came {
+            Came::Opened => desk.close(),
+
+            Came::Wrong => {
+                self.wrong += 1;
+                self.trouble = Some(
+                    match self.asks_for {
+                        Typed::TheLogin => words::not_this_computers_password(),
+                        Typed::TheFormer => words::not_the_former_password(),
+                    }
+                    .to_owned(),
+                );
+            }
+
+            Came::WantsTheFormer => {
+                self.asks_for = Typed::TheFormer;
+                self.wrong = 0;
+            }
+
+            Came::Failed(why) => self.trouble = Some(words::keyring_cannot_be_opened(why)),
+        }
+    }
+
+    fn asked(&self) -> Element<Message> {
+        let asker = self
+            .programs
+            .get(&self.wants.program)
+            .cloned()
+            .unwrap_or_default();
+        let wants_the_former = self.asks_for == Typed::TheFormer;
+        let (title, about, unless_typed) = if wants_the_former {
+            (
+                words::password_has_changed().to_owned(),
+                words::type_the_former_one(),
+                words::former_password(),
+            )
+        } else {
+            (
+                words::needs_the_keyring(asker.called()),
+                if self.is_new {
+                    words::keyring_is_new()
+                } else {
+                    words::keyring_opens_with_the_login()
+                },
+                words::password(),
+            )
+        };
+        let may_try = !self.is_tried && !self.typed.is_empty();
+        let password = Element::Secret(SecretTyping {
+            key: "secret".to_owned(),
+            text: self.typed.clone(),
+            unless_typed: unless_typed.to_owned(),
+            icon: Some(Icon::Lock),
+            takes_the_keys: true,
+            is_wide: true,
+            is_hidden: true,
+            typed: Rc::new(Message::Typed),
+            entered: may_try.then_some(Message::Try),
+        });
+        let trouble = self
+            .trouble
+            .iter()
+            .map(|trouble| Element::prose(trouble.clone(), Tone::Danger));
+
+        Plea {
+            icon: Icon::Lock,
+            picture: asker.picture,
+            title,
+            about: vec![about.to_owned()],
+            within: [password].into_iter().chain(trouble).collect(),
+            denies: (common::not_now().to_owned(), Message::NotNow),
+            also: wants_the_former
+                .then(|| (words::start_a_new_keyring().to_owned(), Message::Anew)),
+            grants: (common::open().to_owned(), may_try.then_some(Message::Try)),
+        }
+        .into()
+    }
+}
+
+impl App for Opening {
+    type Message = Message;
+
+    fn title(&self) -> String {
+        words::consent().to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Overlay
+    }
+
+    fn begin(&mut self, desk: &mut Desk<Message>) {
+        let (line, post) = (Arc::clone(&self.line), desk.post());
+
+        thread::spawn(move || {
+            let mut here = line.lock();
+
+            match Line::here().and_then(|mut line| {
+                let reply = line.asks(&Request::Stands)?;
+
+                Ok((line, reply))
+            }) {
+                Ok((line, Reply::Stands(stands))) => {
+                    *here = Some(line);
+                    post.send(Message::Stands(stands))
+                }
+
+                Ok(_) => false,
+                Err(error) => post.send(Message::Came(Came::Failed(error.to_string()))),
+            }
+        });
+    }
+
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
+        looked_up(
+            vec![self.wants.program.clone()],
+            settings,
+            desk.post(),
+            Message::Known,
+        );
+    }
+
+    fn draw_what_is_behind(&self, whole: Rect, on: &mut Sketch<'_>) {
+        darkened(whole, on);
+    }
+
+    fn view(&self) -> Element<Message> {
+        in_the_middle(self.asked())
+    }
+
+    fn commands(&self) -> Vec<Command<Message>> {
+        vec![
+            Command::new(Icon::Close, common::not_now(), Message::NotNow)
+                .on(Chord::new(Modifiers::NONE, Pressed::Escape)),
+        ]
+    }
+
+    fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
+        match message {
+            Message::Known(programs) => self.programs = programs,
+            Message::Stands(stands) if stands.is_open => desk.close(),
+
+            Message::Stands(stands) => {
+                self.is_new = stands.is_new;
+
+                if stands.wants_the_former_password {
+                    self.asks_for = Typed::TheFormer;
+                }
+            }
+
+            Message::Typed(typed) => self.typed = typed,
+
+            Message::Try => {
+                let typed = std::mem::take(&mut self.typed);
+
+                self.tries(Try::Password(self.asks_for, typed), desk);
+            }
+
+            Message::Anew => self.tries(Try::Anew, desk),
+            Message::Came(came) => self.came(came, desk),
+
+            Message::NotNow => {
+                self.typed.clear();
+                desk.close();
+            }
+        }
+    }
+}
+
+pub fn opened_here(line: &Mutex<Option<Line>>, what: Try) -> Came {
+    let mut line = line.lock();
+    let Some(line) = line.as_mut() else {
+        return Came::Failed(String::new());
+    };
+
+    match what {
+        Try::Anew => told(line, &Request::BeginsAnew),
+
+        Try::Password(typed, password) => {
+            let is_checked = typed == Typed::TheLogin;
+
+            if is_checked {
+                match is_the_login(&password) {
+                    Ok(true) => {}
+                    Ok(false) => return Came::Wrong,
+                    Err(error) => return Came::Failed(error.to_string()),
+                }
+            }
+
+            let recipe = match line.asks(&Request::Stands) {
+                Ok(Reply::Stands(stands)) => stands.recipe,
+                Ok(_) => return Came::Failed(String::new()),
+                Err(error) => return Came::Failed(error.to_string()),
+            };
+
+            match recipe.makes(&password) {
+                Ok(key) => match told(
+                    line,
+                    &Request::Opens {
+                        recipe,
+                        key,
+                        is_checked,
+                    },
+                ) {
+                    Came::Wrong if is_checked => Came::WantsTheFormer,
+                    came => came,
+                },
+
+                Err(error) => Came::Failed(error.to_string()),
+            }
+        }
+    }
+}
+
+fn told(line: &mut Line, request: &Request) -> Came {
+    match line.asks(request) {
+        Ok(Reply::Done) => Came::Opened,
+        Ok(Reply::WrongKey) => Came::Wrong,
+        Ok(Reply::Failed { why }) => Came::Failed(why),
+        Ok(_) => Came::Failed(String::new()),
+        Err(error) => Came::Failed(error.to_string()),
+    }
+}
+
+fn is_the_login(password: &Secret) -> vde_password::Result<bool> {
+    Checker::found()?.is_right(&People::who_runs_this()?.name, password)
+}
+
+fn looked_up<M: Send + 'static>(
+    programs: Vec<String>,
+    settings: &Settings,
+    post: Post<M>,
+    means: fn(Programs) -> M,
+) {
+    const SIDE: u32 = 76;
+
+    let dress = dress_of(settings);
+
+    thread::spawn(move || {
+        let entries = vde_programs::all();
+        let known = programs
+            .into_iter()
+            .map(|program| {
+                let (entry, name) = vde_programs::kept_by(&entries, &program);
+                let picture = entry
+                    .and_then(|entry| entry.icon.as_deref())
+                    .and_then(|icon| vde_programs::icon_of(icon, &dress, SIDE));
+
+                (program, Known { name, picture })
+            })
+            .collect();
+
+        post.send(means(known))
+    });
+}
+
+fn in_the_middle<M>(asked: Element<M>) -> Element<M> {
+    const WIDE: f32 = 420.0;
+
+    Element::column(vec![
+        Element::Spread,
+        Element::row(vec![
+            Element::Spread,
+            Element::at_most(WIDE, Element::card(asked)),
+            Element::Spread,
+        ]),
+        Element::Spread,
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::mpsc::channel, time::Duration};
+
+    use vde_core::Secret;
+    use vde_toolkit::{App, Desk, Wish};
+    use vde_work::{GivenSecrets, KeptSecret, WantsSecrets, WantsTheKeyring};
+
+    use super::{Answer, Came, Message, Opening, Reading, Try, Typed};
+
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    fn opening() -> Opening {
+        Opening::new(WantsTheKeyring::default(), |_, what| match what {
+            Try::Anew => Came::Opened,
+            Try::Password(typed, password) => match (typed, password.reveal()) {
+                (Typed::TheLogin, "changed") => Came::WantsTheFormer,
+                (Typed::TheLogin, "right") | (Typed::TheFormer, "former") => Came::Opened,
+                _ => Came::Wrong,
+            },
+        })
+    }
+
+    fn types(opening: &mut Opening, password: &str, desk: &mut Desk<Message>) {
+        opening.update(Message::Typed(Secret::of(password)), desk);
+        opening.update(Message::Try, desk);
+
+        assert!(opening.typed.is_empty());
+
+        let came = desk.next_posted(PATIENCE).expect("an answer");
+
+        opening.update(came, desk);
+    }
+
+    #[test]
+    fn leave_to_read_is_said_once_and_only_when_it_is_given() {
+        let (sender, said) = channel();
+        let wants = WantsSecrets {
+            program: "/usr/bin/gh".to_owned(),
+            kept: vec![KeptSecret::default()],
+        };
+        let mut reading = Reading::new(wants, move |given| sender.send(given).unwrap());
+        let mut desk = Desk::default();
+
+        reading.update(Answer::Deny, &mut desk);
+
+        assert!(said.try_recv().is_err());
+
+        reading.update(Answer::Give(GivenSecrets::Always), &mut desk);
+
+        assert_eq!(said.try_recv(), Ok(GivenSecrets::Always));
+        assert_eq!(desk.wishes(), [Wish::Close, Wish::Close]);
+    }
+
+    #[test]
+    fn a_wrong_password_is_told_and_the_right_one_opens_and_closes_the_window() {
+        let (mut opening, mut desk) = (opening(), Desk::default());
+
+        types(&mut opening, "wrong", &mut desk);
+
+        assert_eq!(
+            opening.trouble.as_deref(),
+            Some("That is not this computer’s password.")
+        );
+        assert!(desk.wishes().is_empty());
+
+        types(&mut opening, "right", &mut desk);
+
+        assert_eq!(opening.trouble, None);
+        assert_eq!(desk.wishes(), [Wish::Close]);
+    }
+
+    #[test]
+    fn after_a_new_password_the_former_one_is_asked_for_or_a_new_keyring_begun() {
+        let (mut opening, mut desk) = (opening(), Desk::default());
+
+        types(&mut opening, "changed", &mut desk);
+
+        assert_eq!(opening.asks_for, Typed::TheFormer);
+        assert!(desk.wishes().is_empty());
+
+        types(&mut opening, "changed", &mut desk);
+
+        assert_eq!(
+            opening.trouble.as_deref(),
+            Some("That was not the former password.")
+        );
+
+        types(&mut opening, "former", &mut desk);
+
+        assert_eq!(desk.wishes(), [Wish::Close]);
+    }
+
+    #[test]
+    fn debug_of_a_message_says_nothing_of_the_password() {
+        let shown = format!("{:?}", Message::Typed(Secret::of("hunter2")));
+
+        assert!(!shown.contains("hunter2"));
+    }
+}

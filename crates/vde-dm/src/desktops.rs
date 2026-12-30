@@ -73,6 +73,10 @@ impl Found {
         })
     }
 
+    pub fn has_our_keyring(&self) -> bool {
+        self.desktop.id == OWN
+    }
+
     pub fn stem(&self) -> &str {
         self.desktop
             .id

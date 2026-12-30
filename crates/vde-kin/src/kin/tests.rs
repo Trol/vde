@@ -12,8 +12,7 @@ use rustix::process::{
     DumpableBehavior, Pid, Signal, getpid, getppid, kill_process, set_dumpable_behavior,
 };
 
-use super::{Held, Session, parent_in, parent_of, still_stands};
-use crate::shell::Guest;
+use super::{Held, Kin, Session, parent_in, parent_of, still_stands};
 
 const STARTS_AND_WAITS: &str = r#""$0" 30 & echo $!; wait"#;
 const RUNS_ANOTHER_AND_WAITS: &str = r#""$0" -c '"$0" 30 & echo $!; wait' "$1" & echo $!; wait"#;
@@ -21,16 +20,16 @@ const LEAVES_IT_BEHIND: &str = r#""$0" -c '"$0" 30 >/dev/null & echo $!' "$1"; s
 const IN_OTHER_MOUNTS: &str = r#"unshare --user --map-root-user --mount "$0" 30 & echo $!; wait"#;
 const PASSES_ITS_WORDS_ON: &str = r#"exec 3<&0; "$0" "$@" <&3 & echo $!; wait"#;
 const SLEEPER: &str = "VDE_TEST_SLEEPER";
-const HIDES: &str = "session::tests::a_helper_that_hides_itself_before_it_starts_another";
+const HIDES: &str = "kin::tests::a_helper_that_hides_itself_before_it_starts_another";
 
-pub struct Home {
+struct Home {
     folder: PathBuf,
     started: Vec<Child>,
     named: Vec<Pid>,
 }
 
 impl Home {
-    pub fn new(name: &str) -> Self {
+    fn new(name: &str) -> Self {
         let folder = env::temp_dir().join(format!("vde-{name}-{}", process::id()));
         let home = Self {
             folder,
@@ -44,15 +43,15 @@ impl Home {
         home
     }
 
-    pub fn ours(&self) -> PathBuf {
+    fn ours(&self) -> PathBuf {
         self.folder.join("ours")
     }
 
-    pub fn at(&self, name: &str) -> PathBuf {
+    fn at(&self, name: &str) -> PathBuf {
         self.ours().join(name)
     }
 
-    pub fn takes(&self, program: impl AsRef<Path>, name: &str) -> PathBuf {
+    fn takes(&self, program: impl AsRef<Path>, name: &str) -> PathBuf {
         let taken = self.at(name);
 
         fs::copy(program, &taken).unwrap();
@@ -144,14 +143,14 @@ fn a_process_is_not_taken_for_another_by_its_name() {
 fn who_was_started_beside_is_known_and_nobody_is_without_a_session() {
     let (one, _other) = UnixStream::pair().unwrap();
 
-    assert_eq!(Session::of_this_process().knows(&one), Guest::Part);
+    assert_eq!(Session::of_this_process().knows(&one), Kin::Part);
     assert_eq!(
         Session::led_by(None, Some(env::temp_dir())).knows(&one),
-        Guest::Program
+        Kin::Stranger
     );
     assert_eq!(
         Session::led_by(Some(getpid()), None).knows(&one),
-        Guest::Program
+        Kin::Stranger
     );
 }
 
@@ -187,14 +186,14 @@ fn what_the_session_started_is_a_part_and_nobody_is_once_it_is_gone() {
     let foreign = home.starts(Command::new("/usr/bin/sleep").arg("30"));
     let mut session = home.session();
 
-    assert_eq!(session.knows_the_process(ours), Guest::Part);
-    assert_eq!(session.knows_the_process(foreign), Guest::Part);
-    assert_eq!(of_another.knows_the_process(ours), Guest::Program);
+    assert_eq!(session.knows_the_process(ours), Kin::Part);
+    assert_eq!(session.knows_the_process(foreign), Kin::Part);
+    assert_eq!(of_another.knows_the_process(ours), Kin::Stranger);
 
     leader.kill().unwrap();
     leader.wait().unwrap();
 
-    assert_eq!(of_another.knows_the_process(ours), Guest::Program);
+    assert_eq!(of_another.knows_the_process(ours), Kin::Stranger);
 }
 
 #[test]
@@ -207,10 +206,10 @@ fn what_a_part_starts_of_our_own_programs_helps_it_however_far_down() {
     let (top, [helper]) = home.runs(&bash, STARTS_AND_WAITS, slice::from_ref(&sleep));
     let (_, [between, below]) = home.runs(&bash, RUNS_ANOTHER_AND_WAITS, &[bash.clone(), sleep]);
 
-    assert_eq!(session.knows_the_process(top), Guest::Part);
-    assert_eq!(session.knows_the_process(helper), Guest::Helper);
-    assert_eq!(session.knows_the_process(between), Guest::Helper);
-    assert_eq!(session.knows_the_process(below), Guest::Helper);
+    assert_eq!(session.knows_the_process(top), Kin::Part);
+    assert_eq!(session.knows_the_process(helper), Kin::Helper);
+    assert_eq!(session.knows_the_process(between), Kin::Helper);
+    assert_eq!(session.knows_the_process(below), Kin::Helper);
 }
 
 #[test]
@@ -232,12 +231,12 @@ fn a_copy_that_a_program_started_and_a_program_that_a_part_started_help_nobody()
         &[bash, sleep],
     );
 
-    assert_eq!(session.knows_the_process(program), Guest::Program);
-    assert_eq!(session.knows_the_process(between), Guest::Program);
-    assert_eq!(session.knows_the_process(copy), Guest::Program);
+    assert_eq!(session.knows_the_process(program), Kin::Stranger);
+    assert_eq!(session.knows_the_process(between), Kin::Stranger);
+    assert_eq!(session.knows_the_process(copy), Kin::Stranger);
     assert_eq!(
         session.knows_the_process(under_a_foreign_part),
-        Guest::Program
+        Kin::Stranger
     );
 }
 
@@ -260,7 +259,7 @@ fn what_lost_its_parent_is_no_part_and_helps_nobody() {
                 .success()
     });
 
-    assert_eq!(session.knows_the_process(orphan), Guest::Program);
+    assert_eq!(session.knows_the_process(orphan), Kin::Stranger);
 }
 
 #[test]
@@ -276,7 +275,7 @@ fn a_program_that_put_another_file_where_ours_lie_is_not_believed() {
         runs_from(elsewhere, &sleep)
     });
 
-    assert_eq!(session.knows_the_process(elsewhere), Guest::Program);
+    assert_eq!(session.knows_the_process(elsewhere), Kin::Stranger);
 }
 
 #[test]
@@ -293,13 +292,10 @@ fn a_process_that_cannot_be_looked_at_counts_only_as_a_part_or_if_it_was_seen_be
     let (_, [_, below_a_hidden_stranger]) =
         home.runs(&bash, RUNS_ANOTHER_AND_WAITS, &[hidden, sleep]);
 
-    assert_eq!(
-        session.knows_the_process(below_a_hidden_part),
-        Guest::Helper
-    );
+    assert_eq!(session.knows_the_process(below_a_hidden_part), Kin::Helper);
     assert_eq!(
         session.knows_the_process(below_a_hidden_stranger),
-        Guest::Program
+        Kin::Stranger
     );
 }
 
@@ -348,7 +344,7 @@ fn a_helper_that_hides_itself_still_vouches_for_what_it_starts() {
         runs_from(helper, &home.at("vde-tests"))
     });
 
-    assert_eq!(session.knows_the_process(helper), Guest::Helper);
+    assert_eq!(session.knows_the_process(helper), Kin::Helper);
 
     words.write_all(b"hide\n").unwrap();
 
@@ -359,8 +355,8 @@ fn a_helper_that_hides_itself_still_vouches_for_what_it_starts() {
         runs_from(started, &home.at("sleep"))
     });
 
-    assert_eq!(session.knows_the_process(started), Guest::Helper);
-    assert_eq!(home.session().knows_the_process(started), Guest::Program);
+    assert_eq!(session.knows_the_process(started), Kin::Helper);
+    assert_eq!(home.session().knows_the_process(started), Kin::Stranger);
 }
 
 #[test]

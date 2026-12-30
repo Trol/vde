@@ -61,6 +61,7 @@ impl Asking {
                 label(&self.leave.denies, words::do_not_allow()),
                 Message::Deny,
             ),
+            also: None,
             grants: (
                 label(&self.leave.grants, common::allow()),
                 Some(Message::Grant),

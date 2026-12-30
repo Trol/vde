@@ -1,0 +1,480 @@
+use std::collections::{BTreeMap, VecDeque};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    bytes::Bytes,
+    error::{Error, Result},
+    item::{Attributes, Id, Item},
+};
+
+pub const USUAL: &str = "login";
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Content {
+    pub rings: Vec<Ring>,
+    pub usual: String,
+    pub rules: BTreeMap<String, Rule>,
+    pub lately: VecDeque<Read>,
+    pub own: BTreeMap<String, Bytes>,
+    next: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Ring {
+    pub id: String,
+    pub label: String,
+    pub made: u64,
+    pub changed: u64,
+    pub items: Vec<Item>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub enum Rule {
+    #[default]
+    Ask,
+    Always,
+    Never,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub enum Outcome {
+    #[default]
+    Read,
+    PersonSaidNo,
+    IsSetToNever,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum May {
+    Read,
+    Ask,
+    Never,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Read {
+    pub at: u64,
+    pub program: String,
+    pub item: Id,
+    pub label: String,
+    pub came_of_it: Outcome,
+}
+
+impl Ring {
+    pub fn the_same_as(&self, item: &Item) -> Option<&Item> {
+        self.items
+            .iter()
+            .find(|known| known.attributes == item.attributes)
+    }
+}
+
+impl Default for Content {
+    fn default() -> Self {
+        Self::with_one_ring(USUAL)
+    }
+}
+
+impl Content {
+    pub fn with_one_ring(id: &str) -> Self {
+        Self {
+            rings: vec![Ring {
+                id: id.to_owned(),
+                ..Ring::default()
+            }],
+            usual: id.to_owned(),
+            rules: BTreeMap::new(),
+            lately: VecDeque::new(),
+            own: BTreeMap::new(),
+            next: 1,
+        }
+    }
+
+    pub fn items(&self) -> impl Iterator<Item = (&Ring, &Item)> {
+        self.rings
+            .iter()
+            .flat_map(|ring| ring.items.iter().map(move |item| (ring, item)))
+    }
+
+    pub fn item(&self, id: Id) -> Result<&Item> {
+        self.items()
+            .map(|(_, item)| item)
+            .find(|item| item.id == id)
+            .ok_or(Error::NotKept { id: id.0 })
+    }
+
+    pub fn item_mut(&mut self, id: Id) -> Result<&mut Item> {
+        self.rings
+            .iter_mut()
+            .flat_map(|ring| &mut ring.items)
+            .find(|item| item.id == id)
+            .ok_or(Error::NotKept { id: id.0 })
+    }
+
+    pub fn ring(&self, id: &str) -> Result<&Ring> {
+        self.rings
+            .iter()
+            .find(|ring| ring.id == id)
+            .ok_or_else(|| Error::NoRing {
+                ring: id.to_owned(),
+            })
+    }
+
+    pub fn ring_mut(&mut self, id: &str) -> Result<&mut Ring> {
+        self.rings
+            .iter_mut()
+            .find(|ring| ring.id == id)
+            .ok_or_else(|| Error::NoRing {
+                ring: id.to_owned(),
+            })
+    }
+
+    pub fn adds_a_ring(&mut self, label: String, now: u64) -> &Ring {
+        let id = format!("ring{}", self.numbered().0);
+
+        self.rings.push(Ring {
+            id,
+            label,
+            made: now,
+            changed: now,
+            items: Vec::new(),
+        });
+        &self.rings[self.rings.len() - 1]
+    }
+
+    pub fn removes_the_ring(&mut self, id: &str) -> Result<Ring> {
+        let at = self
+            .rings
+            .iter()
+            .position(|ring| ring.id == id)
+            .ok_or_else(|| Error::NoRing {
+                ring: id.to_owned(),
+            })?;
+        let removed = self.rings.remove(at);
+
+        if self.usual == id {
+            self.usual.clear();
+        }
+
+        Ok(removed)
+    }
+
+    pub fn keeps(&mut self, ring: &str, item: Item, replaces: bool, now: u64) -> Result<Id> {
+        let known = self
+            .ring(ring)?
+            .the_same_as(&item)
+            .filter(|_| replaces)
+            .map(|known| known.id);
+
+        let id = match known {
+            Some(id) => {
+                let known = self.item_mut(id)?;
+
+                known.label = item.label;
+                known.value = item.value;
+                known.content = item.content;
+                known.changed = now;
+                id
+            }
+
+            None => {
+                let id = self.numbered();
+
+                self.ring_mut(ring)?.items.push(Item {
+                    id,
+                    made: now,
+                    changed: now,
+                    ..item
+                });
+                id
+            }
+        };
+
+        self.ring_mut(ring)?.changed = now;
+        Ok(id)
+    }
+
+    pub fn forgets(&mut self, id: Id, now: u64) -> Result<Item> {
+        for ring in &mut self.rings {
+            if let Some(at) = ring.items.iter().position(|item| item.id == id) {
+                ring.changed = now;
+                return Ok(ring.items.remove(at));
+            }
+        }
+
+        Err(Error::NotKept { id: id.0 })
+    }
+
+    pub fn moves(&mut self, id: Id, to: &str, now: u64) -> Result<()> {
+        self.ring(to)?;
+
+        let item = self.forgets(id, now)?;
+        let ring = self.ring_mut(to)?;
+
+        ring.items.push(item);
+        ring.changed = now;
+        Ok(())
+    }
+
+    pub fn takes_in(&mut self, other: Self, now: u64) -> usize {
+        let mut taken = 0;
+
+        for ring in other.rings {
+            let to = match self.rings.iter().find(|known| {
+                known.id == ring.id && ring.id == USUAL
+                    || !ring.label.is_empty() && known.label == ring.label
+            }) {
+                Some(known) => known.id.clone(),
+                None => self.adds_a_ring(ring.label.clone(), now).id.clone(),
+            };
+
+            for item in ring.items {
+                let is_there = self
+                    .ring(&to)
+                    .is_ok_and(|ring| ring.the_same_as(&item).is_some());
+
+                if !is_there && self.keeps(&to, item, false, now).is_ok() {
+                    taken += 1;
+                }
+            }
+        }
+
+        for (program, own) in other.own {
+            self.own.entry(program).or_insert(own);
+        }
+
+        for (program, rule) in other.rules {
+            self.rules.entry(program).or_insert(rule);
+        }
+
+        taken
+    }
+
+    pub fn with_all<'a>(
+        &'a self,
+        wanted: &'a Attributes,
+    ) -> impl Iterator<Item = (&'a Ring, &'a Item)> {
+        self.items().filter(|(_, item)| item.has_all(wanted))
+    }
+
+    pub fn may(&self, program: &str, item: &Item) -> May {
+        let rule = self.rules.get(program).copied().unwrap_or_default();
+
+        match rule {
+            Rule::Never => May::Never,
+            Rule::Always => May::Read,
+            Rule::Ask if item.by == program || item.readers.contains_key(program) => May::Read,
+            Rule::Ask => May::Ask,
+        }
+    }
+
+    pub fn was_asked_for(
+        &mut self,
+        id: Id,
+        program: &str,
+        came_of_it: Outcome,
+        now: u64,
+    ) -> Result<()> {
+        const MOST: usize = 500;
+        const THE_SAME_WITHIN: u64 = 60;
+
+        let item = self.item_mut(id)?;
+
+        if came_of_it == Outcome::Read {
+            item.read = Some(now);
+        }
+
+        let label = item.label.clone();
+        let is_known = self
+            .lately
+            .iter()
+            .take_while(|read| now.saturating_sub(read.at) < THE_SAME_WITHIN)
+            .any(|read| {
+                read.item == id && read.program == program && read.came_of_it == came_of_it
+            });
+
+        if !is_known {
+            self.lately.push_front(Read {
+                at: now,
+                program: program.to_owned(),
+                item: id,
+                label,
+                came_of_it,
+            });
+            self.lately.truncate(MOST);
+        }
+
+        Ok(())
+    }
+
+    fn numbered(&mut self) -> Id {
+        let id = Id(self.next);
+
+        self.next += 1;
+        id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Content, May, Outcome, Rule, USUAL};
+    use crate::{
+        bytes::Bytes,
+        error::Error,
+        item::{Attributes, Id, Item},
+    };
+
+    fn attributes(user: &str) -> Attributes {
+        [("server", "example.org"), ("user", user)]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .into()
+    }
+
+    fn item(user: &str, value: &[u8]) -> Item {
+        Item {
+            attributes: attributes(user),
+            value: Bytes::of(value),
+            by: "/usr/bin/git".to_owned(),
+            ..Item::default()
+        }
+    }
+
+    #[test]
+    fn an_item_takes_the_place_of_one_with_its_attributes_only_when_it_is_told_to() {
+        let mut content = Content::default();
+
+        let first = content.keeps(USUAL, item("ada", b"1"), true, 10).unwrap();
+        let second = content.keeps(USUAL, item("ben", b"2"), true, 11).unwrap();
+        let third = content.keeps(USUAL, item("ada", b"3"), false, 12).unwrap();
+
+        assert_eq!(content.items().count(), 3);
+        assert!(first != second && second != third);
+        assert_eq!(
+            content.keeps(USUAL, item("ben", b"4"), true, 13).unwrap(),
+            second
+        );
+
+        let changed = content.item(second).unwrap();
+
+        assert_eq!(changed.value.reveal(), b"4");
+        assert_eq!((changed.made, changed.changed), (11, 13));
+        assert_eq!(content.with_all(&attributes("ada")).count(), 2);
+        assert_eq!(content.with_all(&Attributes::new()).count(), 3);
+    }
+
+    #[test]
+    fn a_number_is_never_given_twice() {
+        let mut content = Content::default();
+        let first = content.keeps(USUAL, item("ada", b"1"), true, 1).unwrap();
+
+        content.forgets(first, 2).unwrap();
+
+        let second = content.keeps(USUAL, item("ada", b"1"), true, 3).unwrap();
+
+        assert_ne!(first, second);
+        assert!(matches!(
+            content.forgets(first, 4),
+            Err(Error::NotKept { .. })
+        ));
+    }
+
+    #[test]
+    fn a_program_reads_its_own_and_what_it_was_allowed_and_a_rule_goes_before_both() {
+        let mut content = Content::default();
+        let id = content.keeps(USUAL, item("ada", b"1"), true, 1).unwrap();
+        let may =
+            |content: &Content, program: &str| content.may(program, content.item(id).unwrap());
+
+        assert_eq!(may(&content, "/usr/bin/git"), May::Read);
+        assert_eq!(may(&content, "/usr/bin/gh"), May::Ask);
+
+        content
+            .item_mut(id)
+            .unwrap()
+            .readers
+            .insert("/usr/bin/gh".to_owned(), 2);
+
+        assert_eq!(may(&content, "/usr/bin/gh"), May::Read);
+
+        content.rules.insert("/usr/bin/gh".to_owned(), Rule::Never);
+        content
+            .rules
+            .insert("/usr/bin/kio".to_owned(), Rule::Always);
+
+        assert_eq!(may(&content, "/usr/bin/gh"), May::Never);
+        assert_eq!(may(&content, "/usr/bin/kio"), May::Read);
+    }
+
+    #[test]
+    fn what_was_read_is_told_once_a_minute_and_a_refusal_is_no_reading() {
+        let mut content = Content::default();
+        let id = content.keeps(USUAL, item("ada", b"1"), true, 1).unwrap();
+
+        for (now, came_of_it) in [
+            (100, Outcome::PersonSaidNo),
+            (110, Outcome::Read),
+            (120, Outcome::Read),
+            (200, Outcome::Read),
+        ] {
+            content
+                .was_asked_for(id, "/usr/bin/gh", came_of_it, now)
+                .unwrap();
+        }
+
+        let lately: Vec<(u64, Outcome)> = content
+            .lately
+            .iter()
+            .map(|read| (read.at, read.came_of_it))
+            .collect();
+
+        assert_eq!(
+            lately,
+            [
+                (200, Outcome::Read),
+                (110, Outcome::Read),
+                (100, Outcome::PersonSaidNo)
+            ]
+        );
+        assert_eq!(content.item(id).unwrap().read, Some(200));
+        assert!(
+            content
+                .was_asked_for(Id(99), "x", Outcome::Read, 1)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_copy_brings_back_what_is_gone_and_leaves_what_is_there_as_it_is() {
+        let mut content = Content::default();
+        let kept = content.keeps(USUAL, item("ada", b"new"), true, 1).unwrap();
+        let mut copy = Content::default();
+        let work = copy.adds_a_ring("Work".to_owned(), 1).id.clone();
+
+        copy.keeps(USUAL, item("ada", b"old"), true, 1).unwrap();
+        copy.keeps(USUAL, item("ben", b"2"), true, 1).unwrap();
+        copy.keeps(&work, item("ada", b"3"), true, 1).unwrap();
+
+        assert_eq!(content.takes_in(copy.clone(), 5), 2);
+        assert_eq!(content.takes_in(copy, 6), 0);
+        assert_eq!(content.item(kept).unwrap().value.reveal(), b"new");
+        assert_eq!(content.rings.len(), 2);
+        assert_eq!(content.rings[1].label, "Work");
+    }
+
+    #[test]
+    fn a_ring_goes_with_all_it_holds_and_is_the_usual_one_no_more() {
+        let mut content = Content::default();
+        let work = content.adds_a_ring("Work".to_owned(), 5).id.clone();
+
+        content.keeps(&work, item("ada", b"1"), true, 6).unwrap();
+        content.usual = work.clone();
+
+        assert_ne!(work, USUAL);
+        assert_eq!(content.removes_the_ring(&work).unwrap().items.len(), 1);
+        assert_eq!(content.usual, "");
+        assert!(content.keeps(&work, item("ada", b"1"), true, 7).is_err());
+    }
+}

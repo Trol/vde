@@ -1,0 +1,525 @@
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+use parking_lot::Mutex;
+use smol::channel::{Receiver, Sender, bounded};
+use vde_vault::{Attributes, Bytes, Item, Place};
+use vde_work::{Asked, GivenSecrets};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant};
+
+use crate::{
+    askers::{self, Askers},
+    error::{NotAsked, Refused},
+    line::Line,
+    paths::{self, PROMPTS, SESSIONS},
+    safe::{Asker, Refusal, Safe},
+};
+
+pub struct Wants {
+    pub program: String,
+    pub items: Vec<Item>,
+}
+
+pub trait Asks: Send + Sync {
+    fn to_open(&self, program: &str, asked: &Asked) -> Result<(), NotAsked>;
+
+    fn for_leave(&self, wants: &Wants, asked: &Asked) -> Result<Option<GivenSecrets>, NotAsked>;
+}
+
+pub enum Wish {
+    Unlocks(Vec<OwnedObjectPath>),
+    Keeps {
+        ring: String,
+        item: Box<Item>,
+        replaces: bool,
+    },
+    Forgets(Place),
+    AddsARing {
+        label: String,
+        is_usual: bool,
+    },
+    RemovesTheRing(String),
+}
+
+struct Waits {
+    asker: Asker,
+    wish: Option<Wish>,
+    asked: Asked,
+    ends: Sender<()>,
+    ended: Receiver<()>,
+}
+
+struct Session {
+    of: String,
+    line: Line,
+}
+
+pub struct Host {
+    safe: Arc<Mutex<Safe>>,
+    questions: Arc<dyn Asks>,
+    askers: Askers,
+    sessions: Mutex<HashMap<u64, Session>>,
+    prompts: Mutex<HashMap<u64, Waits>>,
+    last: AtomicU64,
+    turn: smol::lock::Mutex<()>,
+}
+
+impl Host {
+    pub fn new(safe: Arc<Mutex<Safe>>, questions: Arc<dyn Asks>) -> Self {
+        Self {
+            safe,
+            questions,
+            askers: Askers::default(),
+            sessions: Mutex::default(),
+            prompts: Mutex::default(),
+            last: AtomicU64::new(0),
+            turn: smol::lock::Mutex::new(()),
+        }
+    }
+
+    pub fn looks<T>(&self, at: impl FnOnce(&Safe) -> T) -> T {
+        at(&self.safe.lock())
+    }
+
+    pub fn looks_and_marks(
+        &self,
+        place: &Place,
+        asker: &Asker,
+    ) -> Result<(Bytes, String), Refusal> {
+        self.safe.lock().reads(place, asker)
+    }
+
+    pub async fn does<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Safe) -> T + Send + 'static,
+    ) -> T {
+        let safe = Arc::clone(&self.safe);
+
+        smol::unblock(move || work(&mut safe.lock())).await
+    }
+
+    pub async fn who(self: &Arc<Self>, name: Option<&str>, bus: &Connection) -> Asker {
+        let (asker, is_new) = self.askers.who(name, bus).await;
+
+        if is_new {
+            let (host, name, bus) = (Arc::clone(self), asker.name.clone(), bus.clone());
+
+            smol::spawn(async move {
+                let _ = askers::is_gone(&name, &bus).await;
+
+                host.is_gone(&name);
+            })
+            .detach();
+        }
+
+        asker
+    }
+
+    fn is_gone(&self, name: &str) {
+        self.askers.is_gone(name);
+        self.safe.lock().is_gone(name);
+        self.sessions.lock().retain(|_, session| session.of != name);
+        self.prompts.lock().retain(|_, waits| {
+            let stays = waits.asker.name != name;
+
+            if !stays {
+                waits.stops();
+            }
+
+            stays
+        });
+    }
+
+    pub fn begins_a_session(&self, of: &Asker, line: Line) -> OwnedObjectPath {
+        let number = self.numbered();
+
+        self.sessions.lock().insert(
+            number,
+            Session {
+                of: of.name.clone(),
+                line,
+            },
+        );
+        paths::numbered(SESSIONS, number)
+    }
+
+    pub fn line_of(&self, session: &str, asker: &Asker) -> Result<Line, Refused> {
+        paths::number_at(session, SESSIONS)
+            .and_then(|number| {
+                self.sessions
+                    .lock()
+                    .get(&number)
+                    .filter(|known| known.of == asker.name)
+                    .map(|known| known.line.clone())
+            })
+            .ok_or_else(|| Refused::NoSession(format!("no session was begun at {session}")))
+    }
+
+    pub fn ends_the_session(&self, session: &str, asker: &Asker) {
+        if let Some(number) = paths::number_at(session, SESSIONS) {
+            self.sessions
+                .lock()
+                .retain(|known, session| *known != number || session.of != asker.name);
+        }
+    }
+
+    pub fn puts_off(&self, asker: &Asker, wish: Wish) -> OwnedObjectPath {
+        let number = self.numbered();
+        let (ends, ended) = bounded(1);
+
+        self.prompts.lock().insert(
+            number,
+            Waits {
+                asker: asker.clone(),
+                wish: Some(wish),
+                asked: Asked::default(),
+                ends,
+                ended,
+            },
+        );
+        paths::numbered(PROMPTS, number)
+    }
+
+    pub fn dismisses(&self, prompt: &str, asker: &Asker) -> Result<bool, Refused> {
+        let number = self.number_of(prompt, asker)?;
+        let mut prompts = self.prompts.lock();
+        let has_not_begun = prompts
+            .get(&number)
+            .is_some_and(|waits| waits.wish.is_some());
+
+        if let Some(waits) = prompts.get(&number) {
+            waits.stops();
+        }
+
+        if has_not_begun {
+            prompts.remove(&number);
+        }
+
+        Ok(has_not_begun)
+    }
+
+    pub fn takes_up(&self, prompt: &str, asker: &Asker) -> Result<(u64, Wish), Refused> {
+        let number = self.number_of(prompt, asker)?;
+        let wish = self
+            .prompts
+            .lock()
+            .get_mut(&number)
+            .and_then(|waits| waits.wish.take())
+            .ok_or_else(|| Refused::nothing_at(prompt))?;
+
+        Ok((number, wish))
+    }
+
+    pub async fn fulfils(&self, number: u64, asker: &Asker, wish: Wish) -> Option<OwnedVariant> {
+        let (asked, ended) = {
+            let prompts = self.prompts.lock();
+            let waits = prompts.get(&number)?;
+
+            (waits.asked.clone(), waits.ended.clone())
+        };
+        let done = self.does_what_was_wished(asker, wish, &asked, &ended).await;
+
+        self.prompts.lock().remove(&number);
+        done
+    }
+
+    async fn does_what_was_wished(
+        &self,
+        asker: &Asker,
+        wish: Wish,
+        asked: &Asked,
+        ended: &Receiver<()>,
+    ) -> Option<OwnedVariant> {
+        let told = |refusal: Refusal| eprintln!("vde-secrets: {refusal}");
+        let path = |path: OwnedObjectPath| OwnedVariant::try_from(Variant::from(path)).ok();
+
+        if self.needs_the_vault(&wish) && !self.is_opened(&asker.program, asked, ended).await {
+            return None;
+        }
+
+        match wish {
+            Wish::Unlocks(paths) => {
+                let places: Vec<Place> = paths
+                    .iter()
+                    .filter_map(|path| paths::place_at(path.as_str()))
+                    .collect();
+                let refused = self.are_allowed(asker, &places, asked).await;
+                let unlocked: Vec<OwnedObjectPath> = paths
+                    .into_iter()
+                    .filter(|path| {
+                        paths::place_at(path.as_str()).is_none_or(|place| !refused.contains(&place))
+                    })
+                    .collect();
+
+                (!unlocked.is_empty())
+                    .then(|| OwnedVariant::try_from(Variant::from(unlocked)).ok())?
+            }
+
+            Wish::Keeps {
+                ring,
+                item,
+                replaces,
+            } => {
+                let same = self.looks(|safe| {
+                    safe.ring(&ring)
+                        .ok()
+                        .and_then(|known| known.the_same_as(&item))
+                        .map(|known| Place {
+                            ring: ring.clone(),
+                            item: known.id,
+                        })
+                });
+                let same: Vec<Place> = same.into_iter().filter(|_| replaces).collect();
+
+                if !self.are_allowed(asker, &same, asked).await.is_empty() {
+                    return None;
+                }
+
+                let asker = asker.clone();
+
+                self.does(move |safe| safe.keeps(&ring, *item, replaces, &asker))
+                    .await
+                    .map_err(told)
+                    .ok()
+                    .and_then(|place| path(paths::of(&place)))
+            }
+
+            Wish::Forgets(place) => {
+                if !self
+                    .are_allowed(asker, std::slice::from_ref(&place), asked)
+                    .await
+                    .is_empty()
+                {
+                    return None;
+                }
+
+                self.does(move |safe| safe.forgets(&place))
+                    .await
+                    .map_err(told)
+                    .ok()
+                    .and_then(|()| path(paths::nowhere()))
+            }
+
+            Wish::AddsARing { label, is_usual } => self
+                .does(move |safe| safe.adds_a_ring(&label, is_usual))
+                .await
+                .map_err(told)
+                .ok()
+                .and_then(|ring| path(paths::of_a_ring(&ring))),
+
+            Wish::RemovesTheRing(ring) => {
+                let within = self.looks(|safe| safe.within(&ring));
+
+                if !self.are_allowed(asker, &within, asked).await.is_empty() {
+                    return None;
+                }
+
+                self.does(move |safe| safe.removes_the_ring(&ring))
+                    .await
+                    .map_err(told)
+                    .ok()
+                    .and_then(|()| path(paths::nowhere()))
+            }
+        }
+    }
+
+    fn needs_the_vault(&self, wish: &Wish) -> bool {
+        self.looks(|safe| match wish {
+            Wish::Keeps { ring, .. } | Wish::RemovesTheRing(ring) => safe.is_ring_closed(ring),
+            Wish::Forgets(place) => safe.is_ring_closed(&place.ring),
+            Wish::AddsARing { .. } => !safe.is_open(),
+
+            Wish::Unlocks(paths) => paths.iter().any(|path| {
+                let place = paths::place_at(path.as_str());
+                let ring = place
+                    .as_ref()
+                    .map(|place| place.ring.as_str())
+                    .or_else(|| paths::ring_at(path.as_str()));
+
+                ring.is_none_or(|ring| safe.is_ring_closed(ring))
+            }),
+        })
+    }
+
+    async fn is_opened(&self, program: &str, asked: &Asked, ended: &Receiver<()>) -> bool {
+        loop {
+            let (is_shut_for_now, opens) = {
+                let mut safe = self.safe.lock();
+
+                if safe.is_open() {
+                    return true;
+                }
+
+                if safe.is_unreadable() || asked.is_stopped() {
+                    return false;
+                }
+
+                (safe.is_shut_for_now(), safe.waits_for_a_change())
+            };
+
+            if is_shut_for_now {
+                smol::future::race(
+                    async {
+                        let _ = opens.recv().await;
+                    },
+                    async {
+                        let _ = ended.recv().await;
+                    },
+                )
+                .await;
+                continue;
+            }
+
+            let turn = self.turn.lock().await;
+
+            if self.safe.lock().is_open() {
+                return true;
+            }
+
+            if asked.is_stopped() {
+                return false;
+            }
+
+            let (questions, question) = (Arc::clone(&self.questions), Asked::default());
+            let (stops, program) = (question.clone(), program.to_owned());
+            let shown = smol::unblock(move || questions.to_open(&program, &question));
+            let is_answered = smol::future::race(
+                async {
+                    if let Err(error) = shown.await {
+                        eprintln!("vde-secrets: {error}");
+                    }
+
+                    true
+                },
+                async {
+                    smol::future::race(
+                        async {
+                            let _ = opens.recv().await;
+                        },
+                        async {
+                            let _ = ended.recv().await;
+                        },
+                    )
+                    .await;
+                    false
+                },
+            )
+            .await;
+
+            drop(turn);
+            stops.stop();
+
+            let safe = self.safe.lock();
+
+            if is_answered && !safe.is_shut_for_now() {
+                return safe.is_open();
+            }
+        }
+    }
+
+    async fn are_allowed(&self, asker: &Asker, places: &[Place], asked: &Asked) -> Vec<Place> {
+        let (mut refused, mut open_ones) = (Vec::new(), Vec::new());
+        let turn = self.turn.lock().await;
+
+        self.looks(|safe| {
+            for place in places {
+                match safe.may(place, asker) {
+                    Ok(()) => {}
+
+                    Err(Refusal::MustAsk) => {
+                        if let Ok(item) = safe.item(place) {
+                            open_ones.push((place.clone(), item.clone()));
+                        }
+                    }
+
+                    Err(_) => refused.push(place.clone()),
+                }
+            }
+        });
+
+        if open_ones.is_empty() {
+            return refused;
+        }
+
+        let (places, items): (Vec<Place>, Vec<Item>) = open_ones.into_iter().unzip();
+        let wants = Wants {
+            program: asker.program.clone(),
+            items,
+        };
+        let (questions, question) = (Arc::clone(&self.questions), asked.clone());
+        let leave = smol::unblock(move || questions.for_leave(&wants, &question)).await;
+
+        drop(turn);
+
+        let leave = leave.unwrap_or_else(|error| {
+            eprintln!("vde-secrets: {error}");
+            None
+        });
+        let (who, about) = (asker.clone(), places.clone());
+        let is_kept = self
+            .does(move |safe| match leave {
+                Some(GivenSecrets::Always) => safe.is_always_read_by(&about, &who.program),
+
+                _ => {
+                    safe.was_answered(&about, &who, leave.is_some());
+                    Ok(())
+                }
+            })
+            .await;
+
+        if let Err(error) = &is_kept {
+            eprintln!("vde-secrets: {error}");
+        }
+
+        if leave.is_none() || is_kept.is_err() {
+            refused.extend(places);
+        }
+
+        refused
+    }
+
+    pub async fn waits_until_open(&self, program: &str) -> bool {
+        let (_ends, ended) = bounded(1);
+
+        self.is_opened(program, &Asked::default(), &ended).await
+    }
+
+    pub fn searched(&self, wanted: &Attributes, asker: &Asker) -> [Vec<OwnedObjectPath>; 2] {
+        self.looks(|safe| {
+            let (open, locked): (Vec<Place>, Vec<Place>) = safe
+                .with_all(wanted)
+                .into_iter()
+                .partition(|place| safe.may(place, asker).is_ok());
+
+            [open, locked].map(|places| places.iter().map(paths::of).collect())
+        })
+    }
+
+    fn number_of(&self, prompt: &str, asker: &Asker) -> Result<u64, Refused> {
+        paths::number_at(prompt, PROMPTS)
+            .filter(|number| {
+                self.prompts
+                    .lock()
+                    .get(number)
+                    .is_some_and(|waits| waits.asker == *asker)
+            })
+            .ok_or_else(|| Refused::nothing_at(prompt))
+    }
+
+    fn numbered(&self) -> u64 {
+        self.last.fetch_add(1, Ordering::Relaxed) + 1
+    }
+}
+
+impl Waits {
+    fn stops(&self) {
+        self.asked.stop();
+
+        let _ = self.ends.try_send(());
+    }
+}

@@ -170,7 +170,11 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Which parts the session starts, from the settings.
 - [M] A click on a notification brings up its window, by a token told with `ActivationToken`, and notices with a sound.
 - [M] The portals `Notification` and `Background`, so that programs in a sandbox need no portal of another desktop for them.
-- [L] A keeper of secrets of VDE's own (`org.freedesktop.secrets`) and the portal `Secret`, with no keyring of others.
+- [M] The keyring: what a program kept in KWallet or the keyring of GNOME brought over, once and when the person asks for it.
+- [S] The keyring told by hand that a program moved to another place, whose entries it is asked about now, and scripts told apart, which all are the
+  program that runs them.
+- [S] Chromium and programs built on it take the keyring only of desktops they know by name: what they need to be told, and whether VDE says it for them.
+- [M] An agent for SSH, and the key phrases of its keys in the keyring.
 - [L] Passkeys for browsers and programs, those in a sandbox too: making one and signing in with it, asked by VDE in a window that names the program and
   the site. By `credentialsd` and `libwebauthn` of Credentials for Linux if they hold, whose portal is still a proposal: to be decided.
 - [M] Passkeys on a security key over USB and NFC: which key to touch, its PIN, how many tries are left, and which account where it holds several.
@@ -211,8 +215,7 @@ the settings say so. For one in a sandbox it is a wall.
 ## 7. Logging in
 
 - [S] A session that cannot be locked, as its account has run out or is not in `/etc/passwd`, says so where the person sees it, and not only in the journal.
-- [M] Logging in with a security key or a finger, by VDE itself. The keeper of secrets still opens, or asks for the password once.
-- [M] The keeper of secrets opened by the password of the login.
+- [M] Logging in with a security key or a finger, by VDE itself. The keyring still opens, or asks for the password once.
 - [M] People who are not in `/etc/passwd`, those of a directory or of systemd-homed.
 - [S] A password that has run out changed at the login screen.
 - [M] Another person logs in while the session of the first one stays open, and one goes from one to the other.
@@ -234,7 +237,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Title bars with the window buttons on the left, as a choice, for the programs' own bars and those of the desktop.
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.
-- [S] `vde-files`: the passwords of shares kept, once a keeper of secrets is spoken to.
+- [S] `vde-files`: the passwords of shares kept, in the keyring.
 - [S] `vde-files`: Windows computers found on the network, which do not tell of themselves over mDNS.
 - [M] `vde-files`: shares over NFS and SFTP.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.

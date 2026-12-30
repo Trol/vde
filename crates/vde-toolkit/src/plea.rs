@@ -13,6 +13,7 @@ pub struct Plea<M> {
     pub about: Vec<String>,
     pub within: Vec<Element<M>>,
     pub denies: (String, M),
+    pub also: Option<(String, M)>,
     pub grants: (String, Option<M>),
 }
 
@@ -23,15 +24,19 @@ impl<M: Clone> From<Plea<M>> for Element<M> {
         let head = Self::asked(plea.icon, plea.picture, plea.title, plea.about);
         let (denies, means) = plea.denies;
 
-        let buttons = Self::row(vec![
-            Self::button(denies, means),
-            Self::Button(Button {
-                text: plea.grants.0,
-                icon: None,
-                is_main: true,
-                means: plea.grants.1,
-            }),
-        ]);
+        let grants = Self::Button(Button {
+            text: plea.grants.0,
+            icon: None,
+            is_main: true,
+            means: plea.grants.1,
+        });
+        let buttons = Self::row(
+            [Self::button(denies, means)]
+                .into_iter()
+                .chain(plea.also.map(|(also, means)| Self::button(also, means)))
+                .chain([grants])
+                .collect(),
+        );
 
         Self::column(
             [head]

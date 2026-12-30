@@ -20,6 +20,6 @@ pub use crate::{
     icons::{Dress, Icons, Shelf, icon_of, icon_themes, picture_of, pointer_themes},
     mimes::{FOLDER, Mimes},
     openers::Openers,
-    programs::{all, of_a_file, of_a_window, own},
+    programs::{APP_IMAGE, FLATPAK, all, behind, kept_by, of_a_file, of_a_window, own},
     used::Used,
 };

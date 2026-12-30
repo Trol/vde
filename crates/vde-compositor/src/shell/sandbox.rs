@@ -8,6 +8,7 @@ use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     net::{AddressFamily, sockopt},
 };
+use vde_kin::Kin;
 use wayland_protocols::wp::security_context::v1::server::{
     wp_security_context_manager_v1::{self, WpSecurityContextManagerV1},
     wp_security_context_v1::{self, WpSecurityContextV1},
@@ -48,6 +49,16 @@ enum Stage {
 }
 
 impl ClientData for Guest {}
+
+impl From<Kin> for Guest {
+    fn from(kin: Kin) -> Self {
+        match kin {
+            Kin::Part => Self::Part,
+            Kin::Helper => Self::Helper,
+            Kin::Stranger => Self::Program,
+        }
+    }
+}
 
 impl Guest {
     pub fn is_a_part(client: &Client) -> bool {

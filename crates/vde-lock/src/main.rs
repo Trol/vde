@@ -1,4 +1,5 @@
 mod error;
+mod keyring;
 mod words;
 
 use std::{
@@ -35,6 +36,7 @@ struct Way {
     checker: Checker,
     person: Person,
     unlocks: Arc<dyn Fn() + Send + Sync>,
+    opens_the_keyring: fn(&Secret),
     is_open: Arc<AtomicBool>,
     is_being_checked: Arc<AtomicBool>,
     wrong: Arc<AtomicU32>,
@@ -95,14 +97,11 @@ impl Lock {
 
         self.answer = Answer::Checked;
         thread::spawn(move || {
-            let checked = way.checker.is_right(&way.person.name, &typed);
-
-            drop(typed);
-
-            let answer = match checked {
+            let answer = match way.checker.is_right(&way.person.name, &typed) {
                 Ok(true) => {
                     way.is_open.store(true, Ordering::Release);
                     (way.unlocks)();
+                    (way.opens_the_keyring)(&typed);
                     return true;
                 }
 
@@ -117,6 +116,7 @@ impl Lock {
                 }
             };
 
+            drop(typed);
             thread::sleep(waits);
             way.is_being_checked.store(false, Ordering::Release);
             post.send(Message::Tried(answer))
@@ -296,6 +296,7 @@ fn done() -> Result<()> {
                 Gated::IsCovered => {
                     is_locked.store(true, Ordering::Release);
                     sleeps.lock().take();
+                    thread::spawn(keyring::is_told_of_the_lock);
                     Guard::is_locked(true);
                 }
             }
@@ -325,6 +326,7 @@ fn open_the_lock(checker: Checker, person: Person, latch: Latch, is_locked: &Arc
         checker,
         person,
         unlocks: Arc::new(move || latch.unlocks()),
+        opens_the_keyring: keyring::opens_with,
         is_open: Arc::default(),
         is_being_checked: Arc::default(),
         wrong: Arc::default(),
@@ -392,6 +394,7 @@ mod tests {
                 .unwrap()
                 .clone(),
             unlocks: Arc::new(move || opens.store(true, Ordering::Release)),
+            opens_the_keyring: |_| {},
             is_open: Arc::default(),
             is_being_checked: Arc::default(),
             wrong: Arc::default(),

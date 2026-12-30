@@ -1,6 +1,7 @@
 use std::{net::Shutdown, os::unix::net::UnixStream, sync::Arc};
 
 use parking_lot::Mutex;
+use vde_core::Secret;
 use vde_password::Person;
 
 use crate::desktops::Found;
@@ -9,6 +10,7 @@ use crate::desktops::Found;
 pub struct Chosen {
     pub person: Person,
     pub found: Found,
+    pub password: Secret,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -71,6 +73,7 @@ impl Threshold {
 mod tests {
     use std::{io::Read, os::unix::net::UnixStream};
 
+    use vde_core::Secret;
     use vde_greet::Desktop;
     use vde_password::People;
 
@@ -92,6 +95,7 @@ mod tests {
                 begins_with: "/usr/bin/vde-session".to_owned(),
                 names: "VDE".to_owned(),
             },
+            password: Secret::of("right"),
         }
     }
 

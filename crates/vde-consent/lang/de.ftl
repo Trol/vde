@@ -14,3 +14,25 @@ share = Teilen
 key-needed-to-write = Diese Taste wird zum Schreiben gebraucht. Halte dabei Strg, Alt oder Super.
 chord-is-used = { $chord } wird bereits verwendet.
 keys-work-everywhere = Sie wirken in jedem Fenster. Klicke auf eines, um andere Tasten zu wählen.
+read-one = { $program } möchte lesen, was { $owner } aufbewahrt
+read-several =
+    { $count ->
+        [one] { $program } möchte ein Geheimnis eines anderen Programms lesen
+       *[other] { $program } möchte { $count } Geheimnisse anderer Programme lesen
+    }
+
+would-see-the-secret = Es würde das Passwort selbst sehen.
+kept-by = Aufbewahrt von { $owner }
+allow-once = Einmal erlauben
+always-allow = Immer erlauben
+a-program = Ein Programm
+needs-the-keyring = { $program } braucht den Schlüsselbund
+keyring-opens-with-the-login = Er ist gesperrt. Öffne ihn mit dem Passwort, mit dem du dich anmeldest.
+keyring-is-new = Er lässt sich mit dem Passwort öffnen, mit dem du dich anmeldest.
+password-has-changed = Dein Passwort hat sich geändert
+type-the-former-one = Gib einmal das frühere ein. Danach öffnet das neue den Schlüsselbund.
+former-password = Früheres Passwort
+not-this-computers-password = Das ist nicht das Passwort dieses Computers.
+not-the-former-password = Das war nicht das frühere Passwort.
+start-a-new-keyring = Neuen Schlüsselbund beginnen
+keyring-cannot-be-opened = Der Schlüsselbund lässt sich nicht öffnen. { $why }

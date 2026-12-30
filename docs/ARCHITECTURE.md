@@ -17,6 +17,7 @@ vde-dm                root: checks passwords, starts sessions
   │     └── vde-greeter         vital: the login screen
   └── vde-session         one for each login: holds the display's socket, supervises
         ├── vde-compositor      vital: screens, input, windows
+        ├── vde-secrets         replaceable: the keyring
         ├── vde-wallpaper       replaceable
         ├── vde-panel           replaceable
         ├── vde-notifications   replaceable
@@ -456,6 +457,7 @@ vde-compositor        bin
   ├── vde-edid            what a display says of itself
   ├── vde-pace            when a frame starts and when it is shown
   ├── vde-wm              windows and menus, their order and their places; no Wayland, no GPU
+  ├── vde-kin             who began a process: the session, a program of ours, or another
   ├── vde-kms             cards, connectors, modes, and what is shown on them
   ├── vde-input           input devices
   ├── vde-seat            the session's right to the devices, from logind
@@ -467,6 +469,8 @@ vde-x11               bin: the window manager of programs that speak X11
 vde-dm, vde-greeter   bins
   ├── vde-greet           what they say to each other, and the order it goes in
   └── vde-password        a password checked by PAM's helper, how long a guess must wait, who may log in
+vde-secrets           bin: the keyring, for programs and for VDE's own
+  └── vde-vault           the sealed file, who may read what, and the words spoken at its door
 the shell and applications    bins
   └── vde-toolkit         elements, layout, the loop of an application
         ├── vde-render
@@ -753,6 +757,29 @@ keys from the keyboard.
 - **A serial is not looked at**, as most programs hand on any they have. What it would prove is known better: a window is moved, resized or dragged from only while
   a button or a finger is down on it, and only the program that is typed into copies, opens menus or gets a token that brings a window up.
 
+## The keyring
+
+Programs keep passwords and keys with `vde-secrets`, which speaks `org.freedesktop.secrets` as `libsecret` knows it, and the portal `Secret` for
+those in a sandbox. No keyring of another desktop is started or asked.
+
+- **It is one sealed file**, `~/.local/share/vde/secrets`: XChaCha20-Poly1305 under a key of chance, and that key under one made from the password by
+  Argon2id. All keyrings in it open and lock together. In front of what is sealed stand only numbers and keyed marks of what the entries are
+  found by, so that a program that looks for its password while all is locked learns that it is there and waits, and does not make a new one.
+- **It is written whole beside the old one**, brought to the disk and then put in its place. The file of the day before stays next to it. One that is
+  damaged, or of a newer VDE, is never written over.
+- **The password of the login opens it.** `vde-dm` holds that password for two minutes at most and hands over not it but the key made of it, once,
+  to a process that the session itself began. `vde-lock` does the same after a right password, and the screen locks the keyring too unless the
+  settings say otherwise. Under another login screen the first program that needs it has `vde-consent` ask. Once the password was changed the
+  former one is asked for a single time.
+- **A program reads what it kept itself.** Another one is locked out of it, as the interface has it, until the person was asked: once, always or
+  not. A program can be allowed all or nothing for good, and who read what is kept.
+- **This holds back the curious and not the wicked.** A program is known by the file the kernel says it runs from, or by its sandbox. Outside a sandbox,
+  one that runs as the person can start another's program and borrow its name. Only a sandbox is a wall.
+- **`vde-kin` tells the programs of VDE from all others** by who started them, for the compositor, the keyring and `vde-dm` alike. Only they may change
+  who reads what, or see everything.
+- What is told to last for the session is held in memory alone. Every secret is wiped when it is let go of, and other programs cannot look into
+  `vde-secrets`.
+
 ## Installed
 
 Every program lies in `/usr/lib/vde` beside the others, since they find each other there; only `vde-session` is on the path.
@@ -779,6 +806,8 @@ Pure Rust, and few. What was chosen:
 - **`toml_edit`** changes the settings file and keeps what else is in it.
 - **`jiff`** reads the system's time zones, for the clock.
 - **`zbus`** speaks to logind and to the settings portal, to NetworkManager, and serves notifications, without libdbus or libsystemd.
+- **`argon2`**, **`chacha20poly1305`**, **`sha2`** and **`hmac`** seal the keyring; **`aes`**, **`cbc`** and **`crypto-bigint`** speak the sealed line that
+  `libsecret` asks for.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
 
 - **`cosmic-text`** lays text out and shapes letters, without fontconfig, FreeType or HarfBuzz. It is given only the
@@ -799,7 +828,7 @@ The EDID, the colour conversions and the frame clock are VDE's own.
   anything, so this bounds its mistakes and not somebody who took it over.
 - **Only the password is asked for**: `unix_chkpwd` is PAM's helper and not PAM. What an administrator put into the `auth` part of PAM, such as a
   second factor or `pam_faillock`, is not asked, neither at the login screen nor by the lock. Whether the account may log in at all is, by systemd.
-  That is meant so: libpam is C, and fingers, keys and the keeper of secrets are to be VDE's own.
+  That is meant so: libpam is C, and fingers and keys are to be VDE's own, as the keyring is.
 - `Login` starts a session only after a password was granted, once for each grant; anything out of turn puts it
   back to the start.
 - Every password in the desktop (login, lock, polkit, shares, drives, Wi-Fi and Bluetooth) is held in `Secret`

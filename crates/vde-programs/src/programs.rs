@@ -14,6 +14,8 @@ use crate::{
     own_icons, words,
 };
 
+pub const FLATPAK: &str = "flatpak:";
+pub const APP_IMAGE: &str = "appimage:";
 pub(crate) const ENDING: &str = ".desktop";
 pub(crate) const MARKS_PICTURES: &str = "vde-shot";
 
@@ -102,6 +104,40 @@ pub fn of_a_window<'a>(entries: &'a [Entry], app_id: &str) -> Option<&'a Entry> 
                 .find(|entry| entry.window.as_deref().is_some_and(is_named))
         })
         .or_else(|| entries.iter().find(|entry| is_named(&end_of(&entry.id))))
+}
+
+pub fn kept_by<'a>(entries: &'a [Entry], program: &str) -> (Option<&'a Entry>, Option<String>) {
+    let entry = match program.strip_prefix(FLATPAK) {
+        Some(id) => of_a_window(entries, id),
+        None => behind(entries, Path::new(program.trim_start_matches(APP_IMAGE))),
+    };
+    let name = entry.map(|entry| entry.name.clone()).or_else(|| {
+        program
+            .rsplit(['/', ':'])
+            .next()
+            .filter(|name| !name.is_empty() && *name != "?")
+            .map(str::to_owned)
+    });
+
+    (entry, name)
+}
+
+pub fn behind<'a>(entries: &'a [Entry], program: &Path) -> Option<&'a Entry> {
+    let name = program.file_name()?.to_str()?;
+    let begins_with = |entry: &&Entry| {
+        entry
+            .command
+            .split_whitespace()
+            .map(|word| word.trim_matches('"'))
+            .find(|word| !word.contains('=') && *word != "env")
+            .and_then(|word| Path::new(word).file_name())
+            .is_some_and(|word| word == name)
+    };
+
+    entries
+        .iter()
+        .find(begins_with)
+        .or_else(|| of_a_window(entries, name))
 }
 
 pub fn of_a_file(name: &str) -> Option<Entry> {
@@ -208,10 +244,14 @@ fn find(folder: &Path, before: &str, files: &mut BTreeMap<String, PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, path::PathBuf, process};
+    use std::{
+        env, fs,
+        path::{Path, PathBuf},
+        process,
+    };
 
-    use super::{of_a_window, own_programs, within};
-    use crate::entry::Person;
+    use super::{behind, kept_by, of_a_window, own_programs, within};
+    use crate::entry::{Entry, Person};
 
     struct Folder(PathBuf);
 
@@ -297,5 +337,42 @@ mod tests {
         assert_eq!(name("viewer-window"), Some("Viewer"));
         assert_eq!(name("other"), None);
         assert_eq!(name(""), None);
+    }
+
+    #[test]
+    fn the_program_behind_a_process_is_found_by_what_its_entry_begins() {
+        let entry = |id: &str, command: &str| Entry {
+            id: id.to_owned(),
+            ..Entry::of_a_command(id.to_owned(), command.to_owned())
+        };
+        let entries = [
+            entry(
+                "org.mozilla.firefox",
+                "env MOZ=1 /usr/lib/firefox/firefox %u",
+            ),
+            entry("org.gnome.Geary", "geary-wrapped"),
+        ];
+        let found =
+            |program: &str| behind(&entries, Path::new(program)).map(|entry| entry.id.as_str());
+
+        assert_eq!(
+            found("/usr/lib/firefox/firefox"),
+            Some("org.mozilla.firefox")
+        );
+        assert_eq!(found("/usr/bin/geary"), Some("org.gnome.Geary"));
+        assert_eq!(found("/usr/bin/env"), None);
+        assert_eq!(found("/"), None);
+
+        let called = |program: &str| kept_by(&entries, program).1;
+
+        assert_eq!(
+            called("flatpak:org.gnome.Geary").as_deref(),
+            Some("org.gnome.Geary")
+        );
+        assert_eq!(
+            called("appimage:Cursor/usr/bin/cursor").as_deref(),
+            Some("cursor")
+        );
+        assert_eq!(called("?"), None);
     }
 }

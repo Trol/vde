@@ -10,7 +10,6 @@ mod rhythm;
 mod rules;
 mod screen;
 mod serve;
-mod session;
 mod shapes;
 mod shell;
 mod titles;

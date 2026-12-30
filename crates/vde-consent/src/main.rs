@@ -1,4 +1,5 @@
 mod error;
+mod keyring;
 mod keys;
 mod leave;
 mod share;
@@ -23,7 +24,10 @@ use vde_toolkit::{
     widgets::{Icon, Rect, Sketch},
 };
 use vde_words::common;
-use vde_work::{GivenKeys, Granted, Leave, Shared, Sharing, WantsKeys};
+use vde_work::{
+    GivenKeys, GivenSecrets, Granted, Leave, Shared, Sharing, WantsKeys, WantsSecrets,
+    WantsTheKeyring,
+};
 
 use crate::error::{Error, Result};
 
@@ -183,6 +187,7 @@ impl Asking {
                 .chain(said)
                 .collect(),
             denies: (words::do_not_allow().to_owned(), Message::NotNow),
+            also: None,
             grants: (
                 common::allow().to_owned(),
                 self.wants.is_some().then_some(Message::Answer),
@@ -296,7 +301,7 @@ impl Drop for Asking {
     }
 }
 
-fn dress_of(settings: &Settings) -> Dress {
+pub fn dress_of(settings: &Settings) -> Dress {
     Dress {
         theme: settings.icons.theme.clone(),
         folders: settings.folders(),
@@ -346,6 +351,28 @@ fn done() -> Result<()> {
         };
 
         return Ok(vde_toolkit::run(keys::Giving::new(wants, taken, says))?);
+    }
+
+    if env::args().nth(1).as_deref() == Some(WantsSecrets::ASKED_BY) {
+        let wants =
+            WantsSecrets::heard(io::stdin().lock()).map_err(|source| Error::NotAsked { source })?;
+        let says = |given: GivenSecrets| {
+            if let Err(error) = given.told(io::stdout().lock()) {
+                eprintln!("vde-consent: nobody heard that leave was given: {error}");
+            }
+        };
+
+        return Ok(vde_toolkit::run(keyring::Reading::new(wants, says))?);
+    }
+
+    if env::args().nth(1).as_deref() == Some(WantsTheKeyring::ASKED_BY) {
+        let wants = WantsTheKeyring::heard(io::stdin().lock())
+            .map_err(|source| Error::NotAsked { source })?;
+
+        return Ok(vde_toolkit::run(keyring::Opening::new(
+            wants,
+            keyring::opened_here,
+        ))?);
     }
 
     let (asks, asked) = channel();

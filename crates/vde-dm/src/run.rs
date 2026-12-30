@@ -163,18 +163,23 @@ pub fn is_open(unit: &str) -> bool {
     is_done_by_systemctl(["is-active", unit])
 }
 
-pub fn wait_for_the_open(unit: &str) -> Result<()> {
-    let not_awaited = |source| Error::NotAwaited { source };
+pub fn leader_of(unit: &str) -> Result<Option<Pid>> {
     let told = Command::new("systemctl")
         .args(["show", "--property=MainPID", "--value", unit])
         .stdin(Stdio::null())
         .output()
-        .map_err(not_awaited)?;
-    let process = String::from_utf8_lossy(&told.stdout)
+        .map_err(|source| Error::NotAwaited { source })?;
+
+    Ok(String::from_utf8_lossy(&told.stdout)
         .trim()
         .parse()
         .ok()
-        .and_then(Pid::from_raw);
+        .and_then(Pid::from_raw))
+}
+
+pub fn wait_for_the_open(unit: &str) -> Result<()> {
+    let not_awaited = |source| Error::NotAwaited { source };
+    let process = leader_of(unit)?;
 
     let Some(process) = process else {
         return Ok(());

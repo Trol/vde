@@ -132,7 +132,7 @@ pub fn writing(
     lock: impl Fn() -> vde_config::Result<Lock> + Send + 'static,
     post: Post<Message>,
 ) -> Resting<Write> {
-    const AT_REST: Duration = Duration::from_millis(300);
+    const PACE: Duration = Duration::from_millis(30);
 
     let mut writer = Writer {
         lock,
@@ -140,7 +140,7 @@ pub fn writing(
         post,
     };
 
-    Resting::after(AT_REST, move |waiting| writer.write(waiting))
+    Resting::paced(PACE, move |waiting| writer.write(waiting))
 }
 
 fn keep_under(lock: &Lock, change: &Change) -> vde_config::Result<(Settings, Option<Trial>)> {

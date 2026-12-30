@@ -19,6 +19,7 @@ members = [
     "crates/vde-greeter",
     "crates/vde-helper",
     "crates/vde-input",
+    "crates/vde-kin",
     "crates/vde-kms",
     "crates/vde-launcher",
     "crates/vde-lock",
@@ -34,6 +35,7 @@ members = [
     "crates/vde-render",
     "crates/vde-scenery",
     "crates/vde-seat",
+    "crates/vde-secrets",
     "crates/vde-session",
     "crates/vde-shares",
     "crates/vde-shot",
@@ -45,6 +47,7 @@ members = [
     "crates/vde-text",
     "crates/vde-theme",
     "crates/vde-toolkit",
+    "crates/vde-vault",
     "crates/vde-vk",
     "crates/vde-wallpaper",
     "crates/vde-wayland",
@@ -70,19 +73,30 @@ result_large_err = "deny"
 disallowed_types = "deny"
 
 [workspace.dependencies]
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+aes = { version = "0.9.4", default-features = false, features = ["zeroize"] }
 ash = { version = "0.38.0", default-features = false, features = ["loaded", "std"] }
 bitflags = { version = "2.13.3", default-features = false }
+cbc = {
+    version = "0.2.1",
+    default-features = false,
+    features = ["alloc", "block-padding", "zeroize"]
+}
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
 clap = {
     version = "4.6.10",
     default-features = false,
     features = ["derive", "error-context", "help", "std", "suggestions", "usage"]
 }
 cosmic-text = { version = "0.19.0", default-features = false, features = ["std", "swash"] }
+crypto-bigint = { version = "0.7.12", default-features = false, features = ["zeroize"] }
 drm = { version = "0.15.0", default-features = false }
 evdev = { version = "0.13.2", default-features = false }
 fluent-syntax = { version = "0.12.0", default-features = false }
 fontconfig-parser = { version = "0.5.8", default-features = false }
 futures-core = { version = "0.3.31", default-features = false, features = ["std"] }
+getrandom = { version = "0.4.4", default-features = false, features = ["std"] }
+hmac = { version = "0.13.0", default-features = false, features = ["zeroize"] }
 image-webp = { version = "0.2.5", default-features = false }
 jiff = {
     version = "1.1.1",
@@ -102,6 +116,8 @@ rustix = {
     features = ["event", "fs", "mount", "net", "pipe", "process", "std", "time"]
 }
 serde = { version = "1.0.230", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1.0.149", default-features = false, features = ["std"] }
+sha2 = { version = "0.11.3", default-features = false }
 signal-hook = { version = "0.4.7", default-features = false }
 smb2 = { version = "0.46.1", default-features = false, features = ["smol"] }
 smol = { version = "2.0.2", default-features = false }
@@ -126,6 +142,7 @@ vde-document = { version = "0.1.0", path = "crates/vde-document" }
 vde-edid = { version = "0.1.0", path = "crates/vde-edid" }
 vde-greet = { version = "0.1.0", path = "crates/vde-greet" }
 vde-input = { version = "0.1.0", path = "crates/vde-input" }
+vde-kin = { version = "0.1.0", path = "crates/vde-kin" }
 vde-kms = { version = "0.1.0", path = "crates/vde-kms" }
 vde-pace = { version = "0.1.0", path = "crates/vde-pace" }
 vde-password = { version = "0.1.0", path = "crates/vde-password" }
@@ -143,6 +160,7 @@ vde-syntax = { version = "0.1.0", path = "crates/vde-syntax" }
 vde-text = { version = "0.1.0", path = "crates/vde-text" }
 vde-theme = { version = "0.1.0", path = "crates/vde-theme" }
 vde-toolkit = { version = "0.1.0", path = "crates/vde-toolkit" }
+vde-vault = { version = "0.1.0", path = "crates/vde-vault" }
 vde-vk = { version = "0.1.0", path = "crates/vde-vk" }
 vde-wayland = { version = "0.1.0", path = "crates/vde-wayland" }
 vde-widgets = { version = "0.1.0", path = "crates/vde-widgets" }

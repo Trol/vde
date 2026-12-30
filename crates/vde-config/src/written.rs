@@ -396,6 +396,21 @@ impl Settings {
                 unless_usual(&self.clipboard.pastes, &usual.clipboard.pastes),
             ),
             (
+                ["keyring", "asks"],
+                unless_usual(&self.keyring.asks, &usual.keyring.asks),
+            ),
+            (
+                ["keyring", "locks-with-the-screen"],
+                unless_usual(
+                    &self.keyring.locks_with_the_screen,
+                    &usual.keyring.locks_with_the_screen,
+                ),
+            ),
+            (
+                ["keyring", "locks-after"],
+                unless_usual(&self.keyring.locks_after, &usual.keyring.locks_after),
+            ),
+            (
                 ["files", "arranged"],
                 unless_usual(&self.files.arranged, &usual.files.arranged),
             ),
@@ -949,10 +964,10 @@ mod tests {
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Clicks, Clipboard, Comes,
         Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting, Hours,
-        Icons, Keyboard, Lid, Marking, Motion, NightLight, Notifications, Numbered, Offered, Opens,
-        OwnText, Pace, Painted, Panel, Part, Pictures, Pointer, Preferences, Rest, Screen,
-        ScreenWallpaper, Settings, Sorted, Start, Stroked, SuperAlone, Switcher, Text, Time,
-        TitleBars, Touchpad, Varies, Wallpaper, When, WhenEmpty, Windows,
+        Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight, Notifications, Numbered,
+        Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures, Pointer, Preferences, Rest,
+        Screen, ScreenWallpaper, Settings, Sorted, Start, Stroked, SuperAlone, Switcher, Text,
+        Time, TitleBars, Touchpad, Varies, Wallpaper, When, WhenEmpty, Windows,
     };
 
     struct Folder(PathBuf);
@@ -1130,6 +1145,11 @@ mod tests {
             clipboard: Clipboard {
                 keeps: 7,
                 pastes: false,
+            },
+            keyring: Keyring {
+                asks: false,
+                locks_with_the_screen: false,
+                locks_after: 15,
             },
             files: Files {
                 arranged: Arranged::List,

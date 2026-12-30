@@ -17,7 +17,8 @@ const TELLS_OF_THE_LOCK: &str = "vde-portal";
 const LETS_IN: &str = "vde-greeter";
 const SPEAKS_X11: &str = "vde-x11";
 const OPEN_WHILE: &str = "VDE_OPEN_WHILE_THERE_IS";
-const SHELL: [&str; 8] = [
+const SHELL: [&str; 9] = [
+    "vde-secrets",
     "vde-wallpaper",
     "vde-panel",
     "vde-launcher",

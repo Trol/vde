@@ -8,7 +8,7 @@ use xtask::{Error, Result};
 
 use crate::run::lay_the_pointers;
 
-const PROGRAMS: [&str; 19] = [
+const PROGRAMS: [&str; 20] = [
     "vde-cast",
     "vde-clipboard",
     "vde-compositor",
@@ -23,13 +23,14 @@ const PROGRAMS: [&str; 19] = [
     "vde-notifications",
     "vde-panel",
     "vde-portal",
+    "vde-secrets",
     "vde-session",
     "vde-settings",
     "vde-shot",
     "vde-wallpaper",
     "vde-x11",
 ];
-const PLACES: [(&str, &str); 13] = [
+const PLACES: [(&str, &str); 14] = [
     ("LICENSE", "usr/share/licenses/vde"),
     (
         "crates/vde-widgets/assets/phosphor/LICENSE",
@@ -43,6 +44,10 @@ const PLACES: [(&str, &str); 13] = [
     ("packaging/vde-mimeapps.list", "usr/share/applications"),
     (
         "packaging/vde.portal",
+        "usr/share/xdg-desktop-portal/portals",
+    ),
+    (
+        "packaging/vde-secrets.portal",
         "usr/share/xdg-desktop-portal/portals",
     ),
     ("packaging/vde-portals.conf", "usr/share/xdg-desktop-portal"),

@@ -9,11 +9,11 @@ use std::{
 
 use vde_config::Permitted;
 use vde_input::Keys;
+use vde_kin::Session;
 use wayland_server::{Display, DisplayHandle};
 
 use crate::{
     error::{Error, Result},
-    session::Session,
     shell::{Guest, Shell},
 };
 
@@ -58,7 +58,7 @@ impl Wayland {
         } = self;
         let mut handle = display.handle();
 
-        let_in_through(&mut handle, door, |client| session.knows(client));
+        let_in_through(&mut handle, door, |client| session.knows(client).into());
 
         for gate in shell.gates() {
             let_in_through(&mut handle, gate.listener(), |_| Guest::Sandboxed);
@@ -132,6 +132,7 @@ mod tests {
     use rustix::process::getpid;
     use vde_config::{Offered, PROTOCOLS, Permitted};
     use vde_input::Keys;
+    use vde_kin::Session;
     use wayland_client::{
         Connection, Dispatch, EventQueue, QueueHandle, delegate_noop,
         protocol::wl_registry::{self, WlRegistry},
@@ -142,10 +143,7 @@ mod tests {
     };
 
     use super::Wayland;
-    use crate::{
-        rules::Rules,
-        session::{Session, tests::Home},
-    };
+    use crate::rules::Rules;
 
     const DOOR: &str = "VDE_TEST_DOOR";
     const ASKS: &str = "wayland::tests::a_program_that_says_what_it_is_offered";
@@ -364,6 +362,36 @@ mod tests {
             .collect()
     }
 
+    struct Home(PathBuf);
+
+    impl Home {
+        fn new(name: &str) -> Self {
+            let folder = env::temp_dir().join(format!("vde-{name}-{}", process::id()));
+            let home = Self(folder);
+
+            fs::create_dir_all(&home.0).unwrap();
+            home.takes("/usr/bin/bash", "bash");
+            home
+        }
+
+        fn at(&self, name: &str) -> PathBuf {
+            self.0.join(name)
+        }
+
+        fn takes(&self, program: impl AsRef<Path>, name: &str) -> PathBuf {
+            let taken = self.at(name);
+
+            fs::copy(program, &taken).unwrap();
+            taken
+        }
+    }
+
+    impl Drop for Home {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
     struct Comers {
         home: Home,
         tests: PathBuf,
@@ -397,7 +425,7 @@ mod tests {
 
             let open = maker.makes_a_sandbox(&inside, &mut wayland);
 
-            wayland.session = Session::led_by(Some(getpid()), Some(home.ours()));
+            wayland.session = Session::led_by(Some(getpid()), Some(home.0.clone()));
 
             Self {
                 home,
@@ -500,7 +528,7 @@ mod tests {
 
         let folder = comers.home.at("etc");
         let path = folder.join("protocols.toml");
-        let mine = fs::metadata(comers.home.ours()).unwrap().uid();
+        let mine = fs::metadata(&comers.home.0).unwrap().uid();
         let allows = "[protocols]\nwp_viewporter = \"outside-sandboxes\"\n";
         let mode_of = |path: &Path, mode| {
             fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();

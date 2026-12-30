@@ -1,6 +1,7 @@
 mod desktops;
 mod door;
 mod error;
+mod handing;
 mod keeper;
 mod memory;
 mod run;
@@ -22,6 +23,7 @@ use vde_password::{Checker, People};
 use crate::{
     door::{Door, Host},
     error::{Error, Result},
+    handing::Handing,
     memory::Memory,
     run::{CONSOLE, Run, SCREEN, SESSION},
     threshold::{Chosen, Threshold},
@@ -80,7 +82,7 @@ fn done() -> Result<()> {
         let shown = until_somebody_is_in(&begins, screen, &threshold);
 
         match shown {
-            Ok(chosen) => *last.lock() = Some(lived(&chosen)?),
+            Ok(chosen) => *last.lock() = Some(lived(chosen)?),
 
             Err(error) => {
                 run::show_the_console(FIRST_CONSOLE);
@@ -123,16 +125,25 @@ fn until_somebody_is_in(begins: &Path, screen: u32, threshold: &Threshold) -> Re
     Err(Error::ScreenGaveUp)
 }
 
-fn lived(chosen: &Chosen) -> Result<Ending> {
+fn lived(chosen: Chosen) -> Result<Ending> {
     const AT_ONCE: Duration = Duration::from_secs(5);
 
-    let Chosen { person, found } = chosen;
+    let Chosen {
+        person,
+        found,
+        password,
+    } = chosen;
     let began = Instant::now();
 
     run::show_the_console(CONSOLE);
     tracing::info!(desktop = found.desktop.id, "a session begins");
 
-    let status = Run::session(person, found)?.ended()?;
+    let handed = found
+        .has_our_keyring()
+        .then(|| Handing::begun(&person, password));
+    let status = Run::session(&person, &found)?.ended()?;
+
+    drop(handed);
 
     tracing::info!(%status, "the session ended");
 

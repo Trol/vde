@@ -380,9 +380,9 @@ fn as_or_unlike_the_desktop(is_its_own: bool) -> &'static str {
 }
 
 fn kept_by<M: From<OwnAsked> + Send + 'static>(post: Post<M>) -> Resting<Change> {
-    const AT_REST: Duration = Duration::from_millis(300);
+    const PACE: Duration = Duration::from_millis(30);
 
-    Resting::after(AT_REST, move |all: Vec<Change>| {
+    Resting::paced(PACE, move |all: Vec<Change>| {
         let kept = Settings::change(|settings| {
             for change in &all {
                 change.make(settings);

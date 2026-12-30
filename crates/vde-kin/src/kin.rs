@@ -13,9 +13,14 @@ use rustix::{
     process::{Pid, PidfdFlags, getppid, pidfd_open},
 };
 
-use crate::shell::Guest;
-
 const FURTHEST: usize = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kin {
+    Part,
+    Helper,
+    Stranger,
+}
 
 #[derive(Debug)]
 struct Held {
@@ -105,23 +110,23 @@ impl Session {
         }
     }
 
-    pub fn knows(&mut self, client: &UnixStream) -> Guest {
-        socket_peercred(client).map_or(Guest::Program, |peer| self.knows_the_process(peer.pid))
+    pub fn knows(&mut self, client: &UnixStream) -> Kin {
+        socket_peercred(client).map_or(Kin::Stranger, |peer| self.knows_the_process(peer.pid))
     }
 
-    fn knows_the_process(&mut self, process: Pid) -> Guest {
+    fn knows_the_process(&mut self, process: Pid) -> Kin {
         self.helpers.retain(Held::is_alive);
-        self.looks_up_from(process).unwrap_or(Guest::Program)
+        self.looks_up_from(process).unwrap_or(Kin::Stranger)
     }
 
-    fn looks_up_from(&mut self, process: Pid) -> Option<Guest> {
+    fn looks_up_from(&mut self, process: Pid) -> Option<Kin> {
         let leader = self.leader.as_ref().filter(|leader| leader.is_alive())?.pid;
         let mut chain = up_to(leader, process)?;
 
         let top = chain.pop()?;
 
         if chain.is_empty() {
-            return still_stands(leader, &[top]).then_some(Guest::Part);
+            return still_stands(leader, &[top]).then_some(Kin::Part);
         }
 
         let is_top_ours = self
@@ -138,7 +143,7 @@ impl Session {
 
         chain.pop();
         self.remembers(chain);
-        Some(Guest::Helper)
+        Some(Kin::Helper)
     }
 
     fn is_ours(&self, process: Pid) -> bool {
@@ -198,4 +203,4 @@ fn parent_in(told: &str) -> Option<i32> {
 }
 
 #[cfg(test)]
-pub mod tests;
+mod tests;

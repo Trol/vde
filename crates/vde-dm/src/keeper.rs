@@ -1,9 +1,11 @@
 use std::{
     collections::HashMap,
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
 
+use parking_lot::Mutex;
 use vde_greet::{Authenticator, Refusal, Secret, Step};
 use vde_password::{Checker, People, Standing, waits_after};
 
@@ -13,12 +15,22 @@ struct Guesses {
     again_at: Instant,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct Granted(Arc<Mutex<Secret>>);
+
 pub struct Keeper {
     checker: Checker,
     known: fn() -> People,
     asked_for: Option<String>,
     guesses: HashMap<Option<String>, Guesses>,
     wrong_takes: Duration,
+    granted_by: Granted,
+}
+
+impl Granted {
+    pub fn taken(&self) -> Secret {
+        std::mem::take(&mut self.0.lock())
+    }
 }
 
 impl Keeper {
@@ -31,7 +43,12 @@ impl Keeper {
             asked_for: None,
             guesses: HashMap::new(),
             wrong_takes: WRONG_TAKES,
+            granted_by: Granted::default(),
         }
+    }
+
+    pub fn granted_by(&self) -> Granted {
+        self.granted_by.clone()
     }
 
     fn guessed_wrong(&mut self, who: Option<String>, now: Instant) -> Refusal {
@@ -92,6 +109,7 @@ impl Keeper {
 impl Authenticator for Keeper {
     fn begin(&mut self, user: &str) -> Step {
         self.asked_for = Some(user.to_owned());
+        self.granted_by.taken();
 
         Step::Ask {
             prompt: "Password".to_owned(),
@@ -104,7 +122,10 @@ impl Authenticator for Keeper {
         let name = self.asked_for.take().unwrap_or_default();
 
         match self.is_granted(&name, secret, began) {
-            Ok(()) => Step::Granted,
+            Ok(()) => {
+                *self.granted_by.0.lock() = secret.clone();
+                Step::Granted
+            }
 
             Err(refusal) => {
                 if matches!(refusal, Refusal::Wrong { .. }) {
@@ -118,6 +139,7 @@ impl Authenticator for Keeper {
 
     fn cancel(&mut self) {
         self.asked_for = None;
+        self.granted_by.taken();
     }
 }
 
@@ -139,7 +161,7 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use vde_greet::{Refusal, Secret};
+    use vde_greet::{Authenticator, Refusal, Secret};
     use vde_password::{Checker, People};
 
     use super::Keeper;
@@ -238,6 +260,31 @@ esac
         }
 
         assert_eq!(keeper.guesses.len(), 1);
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_password_that_let_somebody_in_is_handed_on_once_and_never_a_wrong_one() {
+        let (mut keeper, folder) = keeper("handed");
+        let granted_by = keeper.granted_by();
+
+        keeper.wrong_takes = Duration::ZERO;
+
+        for (typed, handed_on) in [("left", ""), ("right", "right")] {
+            keeper.begin("ada");
+            keeper.answer(&Secret::of(typed));
+
+            assert_eq!(granted_by.taken().reveal(), handed_on);
+        }
+
+        assert!(granted_by.taken().is_empty());
+
+        keeper.begin("ada");
+        keeper.answer(&Secret::of("right"));
+        keeper.cancel();
+
+        assert!(granted_by.taken().is_empty());
 
         fs::remove_dir_all(folder).unwrap();
     }

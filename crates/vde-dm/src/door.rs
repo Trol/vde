@@ -19,7 +19,7 @@ use vde_password::{Checker, People, Person};
 use crate::{
     desktops::Desktops,
     error::{Error, Result},
-    keeper::Keeper,
+    keeper::{Granted, Keeper},
     memory::Memory,
     run::{self, SCREEN},
     threshold::{Chosen, Threshold, Turn},
@@ -42,6 +42,7 @@ struct Chooses {
     desktops: Desktops,
     threshold: Threshold,
     turn: Turn,
+    granted_by: Granted,
 }
 
 impl Launcher for Chooses {
@@ -50,9 +51,14 @@ impl Launcher for Chooses {
         let found = self.desktops.named(desktop).cloned();
 
         match (person, found) {
-            (Some(person), Some(found)) => {
-                self.threshold.crossed(self.turn, Chosen { person, found })
-            }
+            (Some(person), Some(found)) => self.threshold.crossed(
+                self.turn,
+                Chosen {
+                    person,
+                    found,
+                    password: self.granted_by.taken(),
+                },
+            ),
 
             _ => false,
         }
@@ -144,12 +150,14 @@ impl Host {
             self.last.lock().take(),
         ))?;
 
+        let granted_by = keeper.granted_by();
         let mut login = Login::new(
             keeper,
             Chooses {
                 desktops,
                 threshold: self.threshold.clone(),
                 turn,
+                granted_by,
             },
         );
         let mut whose = String::new();

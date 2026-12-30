@@ -85,6 +85,7 @@ impl Giving {
             about: vec![words::keys_work_everywhere().to_owned()],
             within: keys.chain(refused).collect(),
             denies: (words::do_not_allow().to_owned(), Message::Deny),
+            also: None,
             grants: (common::allow().to_owned(), Some(Message::Give)),
         }
         .into()

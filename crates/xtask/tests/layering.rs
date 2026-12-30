@@ -17,6 +17,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-dates",
             "vde-edid",
             "vde-input",
+            "vde-kin",
             "vde-kms",
             "vde-pace",
             "vde-protocol",
@@ -34,7 +35,16 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-session", &["vde-core", "vde-supervisor"]),
     ("vde-x11", &["vde-core", "vde-protocol"]),
     ("vde-pointers", &["vde-core", "vde-picture"]),
-    ("vde-dm", &["vde-core", "vde-greet", "vde-password"]),
+    (
+        "vde-dm",
+        &[
+            "vde-core",
+            "vde-greet",
+            "vde-kin",
+            "vde-password",
+            "vde-vault",
+        ],
+    ),
     ("vde-password", &["vde-core"]),
     (
         "vde-greeter",
@@ -60,6 +70,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-scenery",
             "vde-status",
             "vde-toolkit",
+            "vde-vault",
             "vde-words",
             "vde-words-build",
         ],
@@ -113,10 +124,12 @@ const ALLOWED: Allowed<'static> = &[
         "vde-consent",
         &[
             "vde-core",
+            "vde-password",
             "vde-picture",
             "vde-programs",
             "vde-status",
             "vde-toolkit",
+            "vde-vault",
             "vde-words",
             "vde-words-build",
             "vde-work",
@@ -141,6 +154,17 @@ const ALLOWED: Allowed<'static> = &[
             "vde-toolkit",
             "vde-words",
             "vde-words-build",
+        ],
+    ),
+    (
+        "vde-secrets",
+        &[
+            "vde-config",
+            "vde-core",
+            "vde-kin",
+            "vde-programs",
+            "vde-vault",
+            "vde-work",
         ],
     ),
     ("vde-stream", &["vde-core"]),
@@ -282,6 +306,7 @@ const ALLOWED: Allowed<'static> = &[
     ),
     ("vde-wm", &["vde-core"]),
     ("vde-input", &["vde-core"]),
+    ("vde-kin", &[]),
     ("vde-kms", &["vde-core"]),
     ("vde-vk", &["vde-core"]),
     ("vde-color", &[]),
@@ -290,6 +315,7 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-picture", &["vde-core"]),
     ("vde-seat", &[]),
     ("vde-greet", &["vde-core"]),
+    ("vde-vault", &["vde-core"]),
     (
         "vde-programs",
         &["vde-core", "vde-picture", "vde-words", "vde-words-build"],
@@ -335,7 +361,7 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 20] = [
+const PROCESSES: [&str; 21] = [
     "vde-cast",
     "vde-clipboard",
     "vde-compositor",
@@ -351,6 +377,7 @@ const PROCESSES: [&str; 20] = [
     "vde-panel",
     "vde-pointers",
     "vde-portal",
+    "vde-secrets",
     "vde-session",
     "vde-settings",
     "vde-shot",

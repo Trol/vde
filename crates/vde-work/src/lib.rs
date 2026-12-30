@@ -7,6 +7,7 @@ mod error;
 mod folder;
 mod held;
 mod helper;
+mod keyring;
 mod keys;
 mod leave;
 mod said;
@@ -29,6 +30,7 @@ pub use crate::{
     error::{Error, Result},
     folder::{Entry, Folder, Space, UNKNOWN, is_far_away, name_of, title_of},
     helper::{Answer, Helper, join, part_with, serve, serve_shares},
+    keyring::{GivenSecrets, KeptSecret, WantsSecrets, WantsTheKeyring},
     keys::{GivenKeys, ToStrike, WantsKeys},
     leave::{Granted, Leave},
     saving::{Stamp, Unsaved, saved},

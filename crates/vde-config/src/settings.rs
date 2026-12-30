@@ -357,6 +357,14 @@ pub struct Clipboard {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
+pub struct Keyring {
+    pub asks: bool,
+    pub locks_with_the_screen: bool,
+    pub locks_after: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
 pub struct Day {
     pub follows: bool,
     pub light_from: u32,
@@ -439,6 +447,7 @@ pub struct Settings {
     pub rest: Rest,
     pub time: Time,
     pub clipboard: Clipboard,
+    pub keyring: Keyring,
     pub files: Files,
     pub editor: Editor,
     pub pictures: Pictures,
@@ -864,6 +873,16 @@ impl Default for Clipboard {
     }
 }
 
+impl Default for Keyring {
+    fn default() -> Self {
+        Self {
+            asks: true,
+            locks_with_the_screen: true,
+            locks_after: 0,
+        }
+    }
+}
+
 impl Default for Rest {
     fn default() -> Self {
         Self {
@@ -921,6 +940,7 @@ impl Default for Settings {
             rest: Rest::default(),
             time: Time::default(),
             clipboard: Clipboard::default(),
+            keyring: Keyring::default(),
             files: Files::default(),
             editor: Editor::default(),
             pictures: Pictures::default(),
