@@ -66,6 +66,7 @@ pub fn fitting(pixels: &Pixels, to: Size) -> Pixels {
     }
 
     let (width, height) = (f64::from(pixels.size.width), f64::from(pixels.size.height));
+
     let scale = (f64::from(to.width) / width).min(f64::from(to.height) / height);
     let inner = Size {
         width: ((width * scale).round() as i32).clamp(1, to.width),
@@ -93,6 +94,7 @@ pub fn centred(pixels: &Pixels, to: Size) -> Pixels {
     let src_y = (-dy).max(0) as usize;
     let dst_x = dx.max(0) as usize;
     let dst_y = dy.max(0) as usize;
+
     let copy_w = (pixels.size.width - src_x as i32)
         .min(to.width - dst_x as i32)
         .max(0) as usize;
@@ -374,6 +376,7 @@ mod tests {
     fn a_picture_that_is_centred_keeps_its_size_or_crops_symmetrically() {
         let small = pixels(2, &[WHITE; 4]);
         let in_large = centred(&small, size(4, 4));
+
         fn at(img: &Pixels, x: usize, y: usize) -> &[u8] {
             &img.bytes[(y * img.size.width as usize + x) * 4..][..4]
         }

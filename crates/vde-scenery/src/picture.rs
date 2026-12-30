@@ -200,6 +200,7 @@ mod tests {
 
             (picture, hung.accent())
         };
+
         fn at(picture: &vde_core::Picture, x: usize, y: usize) -> &[u8] {
             &picture.bytes[(y * picture.size.width as usize + x) * 4..][..4]
         }

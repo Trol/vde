@@ -670,6 +670,7 @@ async fn read_upower_on(connection: &Connection) -> zbus::Result<PowerSnapshot> 
     let is_battery = matches!(kind, KIND_BATTERY | KIND_UPS);
     let is_present = is_battery && taken::<bool>(&dev, "IsPresent").unwrap_or(false);
     let state = taken::<u32>(&dev, "State").unwrap_or(0);
+
     let is_draining = is_present
         && on_battery
         && matches!(
@@ -822,6 +823,7 @@ async fn send_battery_notice_on(
     let body = battery_notice_body(warning, percentage, time_to_empty);
     let hints: HashMap<&str, Variant<'_>> = HashMap::from([("urgency", Variant::from(urgency))]);
     let actions: [&str; 0] = [];
+
     let notice = (
         "VDE",
         replaces_id,
@@ -865,9 +867,11 @@ fn battery_notice_body(
     match (warning, remaining) {
         (BatteryWarning::Low, Some(left)) => format!("{percentage}% left, about {left} remaining"),
         (BatteryWarning::Low, None) => format!("{percentage}% left"),
+
         (BatteryWarning::VeryLow, Some(left)) => {
             format!("{percentage}% left, about {left} remaining. Plug in now.")
         }
+
         (BatteryWarning::VeryLow, None) => format!("{percentage}% left. Plug in now."),
     }
 }
@@ -1050,6 +1054,7 @@ mod tests {
             expire_timeout: i32,
         ) -> u32 {
             let mut next = self.next_id.lock();
+
             let id = if replaces_id != 0 {
                 replaces_id
             } else {
@@ -1384,6 +1389,7 @@ mod tests {
             hibernated: Arc::clone(&hibernated),
         };
         let (ours, theirs) = UnixStream::pair().unwrap();
+
         let server = thread::spawn(move || {
             let served = Builder::unix_stream(theirs)
                 .server(Guid::generate())
@@ -1428,12 +1434,14 @@ mod tests {
     fn battery_notices_are_sent_with_expected_urgency_and_closed_when_cleared() {
         let sent = Arc::new(Mutex::new(Vec::new()));
         let closed = Arc::new(Mutex::new(Vec::new()));
+
         let mock = MockNotifications {
             next_id: Mutex::new(0),
             sent: Arc::clone(&sent),
             closed: Arc::clone(&closed),
         };
         let (ours, theirs) = UnixStream::pair().unwrap();
+
         let server = thread::spawn(move || {
             let served = Builder::unix_stream(theirs)
                 .server(Guid::generate())

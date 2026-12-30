@@ -338,6 +338,7 @@ fn walls(app: &SettingsApp) -> Element<Message> {
 
     let settings = &app.settings;
     let screen = app.wallpaper_screen.clone();
+
     let shown = settings.wallpaper.for_screen(screen.as_deref());
     let is_own = shown.picture.is_some();
     let wall = |scenery: Scenery, is_chosen, means| {
@@ -776,6 +777,7 @@ mod tests {
             ..SettingsApp::default()
         };
         let mut sheet = Sheet::of(&app.settings);
+
         let rows = of_the_wallpaper(&mut sheet, &app);
 
         assert_eq!(rows.len(), 1);
@@ -798,6 +800,7 @@ mod tests {
             ..SettingsApp::default()
         };
         let mut sheet = Sheet::of(&per_screen.settings);
+
         let rows = of_the_wallpaper(&mut sheet, &per_screen);
 
         assert_eq!(rows.len(), 3);

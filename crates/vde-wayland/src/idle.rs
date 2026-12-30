@@ -59,6 +59,7 @@ impl Idle {
 
     pub fn after(&self, after: Option<Duration>) {
         let _ = self.asks.send(after);
+
         self.waker.wake();
     }
 }
@@ -128,9 +129,11 @@ fn watch_once(
 ) -> Option<bool> {
     let connection = Connection::connect_to_env().ok()?;
     let (globals, mut queue) = Globals::offered::<Heard>(&connection).ok()?;
+
     let notifier: ExtIdleNotifierV1 = globals.bind(&queue.handle(), 1..=2, ()).ok()?;
     let seat: WlSeat = globals.bind(&queue.handle(), 1..=8, ()).ok()?;
     let mut heard = Heard::default();
+
     let mut notice = arm(&notifier, &seat, &queue.handle(), *wanted);
 
     loop {
@@ -138,6 +141,7 @@ fn watch_once(
             Drained::Closed => {
                 if let Some(notice) = notice.take() {
                     notice.destroy();
+
                     let _ = queue.flush();
                 }
 
@@ -163,6 +167,7 @@ fn watch_once(
             if !told(is_idle) {
                 if let Some(notice) = notice.take() {
                     notice.destroy();
+
                     let _ = queue.flush();
                 }
 

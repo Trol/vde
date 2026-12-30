@@ -35,6 +35,7 @@ enum Message {
 impl Primary {
     fn join(&self, screen: Option<String>) -> Seat {
         let mut shown = self.shown.lock();
+
         let who = shown.next;
 
         shown.next += 1;
