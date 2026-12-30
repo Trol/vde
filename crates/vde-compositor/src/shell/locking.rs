@@ -167,6 +167,7 @@ impl Shell {
         self.let_go_of_keys();
         self.stop_dragging();
         self.let_go_of_the_pointer();
+        self.clear_virtual_pointers();
         self.close_the_overlay();
         self.is_stale = true;
         self.focus();

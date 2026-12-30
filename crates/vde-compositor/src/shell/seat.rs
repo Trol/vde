@@ -36,8 +36,8 @@ pub const LEFT: u16 = 0x110;
 const ESCAPE: u16 = 1;
 const NAMED_SINCE: u32 = 2;
 const REPEATS_SINCE: u32 = 4;
-const FRAMED_SINCE: u32 = 5;
-const FINE_SINCE: u32 = 8;
+pub(super) const FRAMED_SINCE: u32 = 5;
+pub(super) const FINE_SINCE: u32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
@@ -320,7 +320,7 @@ impl Shell {
         }
     }
 
-    fn show_the_pointer(&mut self) {
+    pub(super) fn show_the_pointer(&mut self) {
         if self.seat.is_hidden && !self.touches.is_steering() {
             self.seat.is_hidden = false;
             self.has_the_pointer_moved = true;
@@ -328,7 +328,7 @@ impl Shell {
         }
     }
 
-    fn move_by(&mut self, by: (f64, f64), bare: (f64, f64), at: Duration) {
+    pub(super) fn move_by(&mut self, by: (f64, f64), bare: (f64, f64), at: Duration) {
         self.moves_by(by, bare, at);
 
         if self.is_the_pointer_locked() {
@@ -339,6 +339,23 @@ impl Shell {
         let (x, y) = self.seat.place.unwrap_or_else(|| self.middle());
 
         self.point_at((x + by.0, y + by.1), at.as_millis() as u32);
+    }
+
+    pub(super) fn point_at_absolute(&mut self, area: Rect, (across, down): (f64, f64), time: u32) {
+        let place = (
+            f64::from(area.origin.x) + across * f64::from(area.size.width),
+            f64::from(area.origin.y) + down * f64::from(area.size.height),
+        );
+        let before = self.seat.pointed_to.replace(place).unwrap_or(place);
+        let by = (place.0 - before.0, place.1 - before.1);
+
+        self.moves_by(by, by, Duration::from_millis(u64::from(time)));
+
+        if self.is_the_pointer_locked() {
+            self.frame_the_pointers();
+        } else {
+            self.point_at(place, time);
+        }
     }
 
     pub(super) fn point_where_it_is(&mut self) {

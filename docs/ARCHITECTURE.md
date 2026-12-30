@@ -439,7 +439,9 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **`vde-input` reads the devices itself**, without libinput. `Device` turns what the kernel says into `Input`, once for each
   report, and the compositor alone decides what it means.
 - **A mouse goes as far as the hand** unless the settings ask for one that goes farther with haste. A program that
-  asks for relative movement is told both, so a game reads the hand and not the curve.
+  asks for relative movement is told both, so a game reads the hand and not the curve. Programs outside a sandbox may
+  also steer the pointer over `wlr-virtual-pointer-v1` while the session is unlocked, and buttons they held are let go
+  of if they leave.
 - **A `Touchpad` is a state of fingers, in millimetres.** What they do is decided once they moved far enough and kept
   until their number changes: one moves, two scroll or pinch, three or more swipe. A hand that types or lies on the edge
   is not heard. It holds no clock: `due` says when it wants to be asked again.

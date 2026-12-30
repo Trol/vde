@@ -125,6 +125,7 @@ use wayland_protocols_wlr::{
     output_management::v1::server::zwlr_output_manager_v1::ZwlrOutputManagerV1,
     output_power_management::v1::server::zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1,
     screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
+    virtual_pointer::v1::server::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
 };
 use wayland_server::{
     Client, DataInit, DisplayHandle, GlobalDispatch, New, Resource,
@@ -255,6 +256,7 @@ offered!(
     ZwlrLayerShellV1,
     ZwlrOutputPowerManagerV1,
     ZwlrScreencopyManagerV1,
+    ZwlrVirtualPointerManagerV1,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -350,6 +352,7 @@ impl Shell {
         const SELECTION: u32 = 1;
         const OLDER_CONTROL: u32 = 2;
         const POINTERS: u32 = 1;
+        const VIRTUAL_POINTER: u32 = 2;
         const GESTURES: u32 = 3;
         const SHAPES: u32 = 2;
         const PRESENTATION: u32 = 2;
@@ -378,6 +381,7 @@ impl Shell {
         handle.create_global::<Self, ZwpPointerConstraintsV1, ()>(POINTERS, ());
         handle.create_global::<Self, ZwpRelativePointerManagerV1, ()>(POINTERS, ());
         handle.create_global::<Self, WpPointerWarpV1, ()>(POINTERS, ());
+        handle.create_global::<Self, ZwlrVirtualPointerManagerV1, ()>(VIRTUAL_POINTER, ());
         handle.create_global::<Self, ZwpPointerGesturesV1, ()>(GESTURES, ());
         handle.create_global::<Self, WpCursorShapeManagerV1, ()>(SHAPES, ());
         handle.create_global::<Self, WpPresentation, ()>(PRESENTATION, ());

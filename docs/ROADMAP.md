@@ -87,8 +87,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Windows that are put away or on another desktop told so (`xdg-shell` 6, `suspended`), so that browsers rest, and the way a wheel is
   turned told by `wl_seat` 9.
 - [S] The room there is told to a window again when it comes to another screen (`configure_bounds`).
-- [M] A pointer moved by programs of others (`wlr-virtual-pointer-v1`), not
-  for programs in a sandbox.
 - [S] The window below the pointer typed into without a click, as a choice.
 - [M] `vde-toolkit`: text fields that go by whole letters as they are seen, such as an emoji of several parts, undo and do again, and put the cursor right in
   text from right to left.

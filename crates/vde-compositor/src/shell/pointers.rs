@@ -13,17 +13,28 @@ use wayland_protocols::wp::{
         zwp_relative_pointer_v1::{self, ZwpRelativePointerV1},
     },
 };
+use wayland_protocols_wlr::virtual_pointer::v1::server::{
+    zwlr_virtual_pointer_manager_v1::{self, ZwlrVirtualPointerManagerV1},
+    zwlr_virtual_pointer_v1::{self, ZwlrVirtualPointerV1},
+};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum,
     backend::ClientId,
-    protocol::{wl_region::WlRegion, wl_surface::WlSurface},
+    protocol::{
+        wl_pointer::{Axis, AxisSource, ButtonState},
+        wl_region::WlRegion,
+        wl_surface::WlSurface,
+    },
 };
 
 use super::{
     Shell,
-    seat::finish,
+    seat::{FINE_SINCE, FRAMED_SINCE, finish},
     surface::{Region, SurfaceId},
 };
+
+const MOST_BUTTONS: usize = 16;
+const MOST_AXES: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Holder {
@@ -42,10 +53,29 @@ struct Hold {
     left_at: Option<(f64, f64)>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct AxisStep {
+    time: u32,
+    axis: Axis,
+    value: f64,
+    discrete: Option<i32>,
+}
+
+#[derive(Debug)]
+struct VirtualPointer {
+    raw: ZwlrVirtualPointerV1,
+    output: Option<String>,
+    pressed: Vec<u16>,
+    axis_source: Option<AxisSource>,
+    axes: Vec<AxisStep>,
+    stops: Vec<(u32, Axis)>,
+}
+
 #[derive(Debug, Default)]
 pub struct Pointers {
     relatives: Vec<ZwpRelativePointerV1>,
     holds: Vec<Hold>,
+    virtuals: Vec<VirtualPointer>,
 }
 
 impl Holder {
@@ -155,6 +185,86 @@ impl Shell {
         }
     }
 
+    pub(super) fn clear_virtual_pointers(&mut self) {
+        for virtual_pointer in &mut self.pointers.virtuals {
+            virtual_pointer.pressed.clear();
+            virtual_pointer.axis_source = None;
+            virtual_pointer.axes.clear();
+            virtual_pointer.stops.clear();
+        }
+    }
+
+    fn whole_desk(&self) -> Option<Rect> {
+        let first = self.screens.first()?.area;
+
+        let (left, top, right, bottom) = self.screens.iter().fold(
+            (
+                first.origin.x,
+                first.origin.y,
+                first.right(),
+                first.bottom(),
+            ),
+            |(left, top, right, bottom), screen| {
+                (
+                    left.min(screen.area.origin.x),
+                    top.min(screen.area.origin.y),
+                    right.max(screen.area.right()),
+                    bottom.max(screen.area.bottom()),
+                )
+            },
+        );
+
+        Some(Rect::new(
+            left,
+            top,
+            right.saturating_sub(left),
+            bottom.saturating_sub(top),
+        ))
+    }
+
+    fn send_virtual_axes(
+        &self,
+        source: Option<AxisSource>,
+        axes: &[AxisStep],
+        stops: &[(u32, Axis)],
+    ) {
+        const A_NOTCH: i32 = 120;
+
+        let Some(surface) = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id)) else {
+            return;
+        };
+
+        for pointer in self.pointers_of(&surface.raw) {
+            if let Some(source) = source
+                && pointer.version() >= FRAMED_SINCE
+            {
+                pointer.axis_source(source);
+            }
+
+            for step in axes {
+                if let Some(discrete) = step.discrete
+                    && discrete != 0
+                {
+                    if pointer.version() >= FINE_SINCE {
+                        pointer.axis_value120(step.axis, discrete.saturating_mul(A_NOTCH));
+                    } else if pointer.version() >= FRAMED_SINCE {
+                        pointer.axis_discrete(step.axis, discrete);
+                    }
+                }
+
+                pointer.axis(step.time, step.axis, step.value);
+            }
+
+            if pointer.version() >= FRAMED_SINCE {
+                for &(time, axis) in stops {
+                    pointer.axis_stop(time, axis);
+                }
+            }
+
+            finish(pointer);
+        }
+    }
+
     fn put_the_pointer(&mut self, surface: SurfaceId, (x, y): (f64, f64)) {
         let Some(area) = self.where_is(surface) else {
             return;
@@ -231,10 +341,6 @@ impl Shell {
             self.put_the_pointer(hold.surface, at);
         }
     }
-}
-
-fn id_of(surface: &WlSurface) -> Option<SurfaceId> {
-    surface.data::<SurfaceId>().copied()
 }
 
 impl Dispatch<ZwpPointerConstraintsV1, ()> for Shell {
@@ -405,6 +511,304 @@ impl Dispatch<WpPointerWarpV1, ()> for Shell {
             shell.point_where_it_is();
         }
     }
+}
+
+impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &ZwlrVirtualPointerManagerV1,
+        request: zwlr_virtual_pointer_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let (id, output) = match request {
+            zwlr_virtual_pointer_manager_v1::Request::CreateVirtualPointer { id, .. } => (id, None),
+
+            zwlr_virtual_pointer_manager_v1::Request::CreateVirtualPointerWithOutput {
+                output,
+                id,
+                ..
+            } => (
+                id,
+                output.and_then(|output| output.data::<String>().cloned()),
+            ),
+
+            _ => return,
+        };
+
+        shell.pointers.virtuals.push(VirtualPointer {
+            raw: data.init(id, ()),
+            output,
+            pressed: Vec::new(),
+            axis_source: None,
+            axes: Vec::new(),
+            stops: Vec::new(),
+        });
+    }
+}
+
+impl Dispatch<ZwlrVirtualPointerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &ZwlrVirtualPointerV1,
+        request: zwlr_virtual_pointer_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            zwlr_virtual_pointer_v1::Request::Motion { time, dx, dy } => {
+                if shell.is_locked() || !dx.is_finite() || !dy.is_finite() {
+                    return;
+                }
+
+                shell.show_the_pointer();
+                shell.someone_is_here(shell.now);
+                shell.move_by((dx, dy), (dx, dy), Duration::from_millis(u64::from(time)));
+            }
+
+            zwlr_virtual_pointer_v1::Request::MotionAbsolute {
+                time,
+                x,
+                y,
+                x_extent,
+                y_extent,
+            } => {
+                if shell.is_locked() || x_extent == 0 || y_extent == 0 {
+                    return;
+                }
+
+                let output = shell
+                    .pointers
+                    .virtuals
+                    .iter()
+                    .find(|known| known.raw == *raw)
+                    .and_then(|known| known.output.clone());
+                let area = match output {
+                    Some(name) => shell.area_of(&name),
+                    None => shell.whole_desk(),
+                };
+                let Some(area) = area else {
+                    return;
+                };
+                let across = f64::from(x.min(x_extent)) / f64::from(x_extent);
+                let down = f64::from(y.min(y_extent)) / f64::from(y_extent);
+
+                shell.show_the_pointer();
+                shell.someone_is_here(shell.now);
+                shell.point_at_absolute(area, (across, down), time);
+            }
+
+            zwlr_virtual_pointer_v1::Request::Button {
+                time,
+                button,
+                state,
+            } => {
+                if shell.is_locked() {
+                    return;
+                }
+
+                let Ok(code) = u16::try_from(button) else {
+                    return;
+                };
+                let Ok(state) = state.into_result() else {
+                    return;
+                };
+                let Some(pointer) = shell
+                    .pointers
+                    .virtuals
+                    .iter_mut()
+                    .find(|known| known.raw == *raw)
+                else {
+                    return;
+                };
+
+                match state {
+                    ButtonState::Pressed => {
+                        if pointer.pressed.contains(&code) || pointer.pressed.len() >= MOST_BUTTONS
+                        {
+                            return;
+                        }
+
+                        pointer.pressed.push(code);
+                        shell.show_the_pointer();
+                        shell.someone_is_here(shell.now);
+                        shell.click(code, true, time);
+                    }
+
+                    ButtonState::Released => {
+                        let Some(at) = pointer.pressed.iter().position(|held| *held == code) else {
+                            return;
+                        };
+
+                        pointer.pressed.swap_remove(at);
+                        shell.someone_is_here(shell.now);
+                        shell.click(code, false, time);
+                    }
+
+                    _ => {}
+                }
+            }
+
+            zwlr_virtual_pointer_v1::Request::AxisSource { axis_source } => {
+                let Ok(source) = axis_source.into_result() else {
+                    raw.post_error(
+                        zwlr_virtual_pointer_v1::Error::InvalidAxisSource,
+                        "the axis source is not known",
+                    );
+                    return;
+                };
+
+                if shell.is_locked() {
+                    return;
+                }
+
+                if let Some(pointer) = shell
+                    .pointers
+                    .virtuals
+                    .iter_mut()
+                    .find(|known| known.raw == *raw)
+                {
+                    pointer.axis_source = Some(source);
+                }
+            }
+
+            zwlr_virtual_pointer_v1::Request::Axis { time, axis, value } => {
+                let Ok(axis) = axis.into_result() else {
+                    raw.post_error(
+                        zwlr_virtual_pointer_v1::Error::InvalidAxis,
+                        "the axis is not known",
+                    );
+                    return;
+                };
+
+                if shell.is_locked() || !value.is_finite() {
+                    return;
+                }
+
+                if let Some(pointer) = shell
+                    .pointers
+                    .virtuals
+                    .iter_mut()
+                    .find(|known| known.raw == *raw)
+                    && pointer.axes.len() < MOST_AXES
+                {
+                    pointer.axes.push(AxisStep {
+                        time,
+                        axis,
+                        value,
+                        discrete: None,
+                    });
+                }
+            }
+
+            zwlr_virtual_pointer_v1::Request::AxisDiscrete {
+                time,
+                axis,
+                value,
+                discrete,
+            } => {
+                let Ok(axis) = axis.into_result() else {
+                    raw.post_error(
+                        zwlr_virtual_pointer_v1::Error::InvalidAxis,
+                        "the axis is not known",
+                    );
+                    return;
+                };
+
+                if shell.is_locked() || !value.is_finite() {
+                    return;
+                }
+
+                if let Some(pointer) = shell
+                    .pointers
+                    .virtuals
+                    .iter_mut()
+                    .find(|known| known.raw == *raw)
+                    && pointer.axes.len() < MOST_AXES
+                {
+                    pointer.axes.push(AxisStep {
+                        time,
+                        axis,
+                        value,
+                        discrete: Some(discrete),
+                    });
+                }
+            }
+
+            zwlr_virtual_pointer_v1::Request::AxisStop { time, axis } => {
+                let Ok(axis) = axis.into_result() else {
+                    raw.post_error(
+                        zwlr_virtual_pointer_v1::Error::InvalidAxis,
+                        "the axis is not known",
+                    );
+                    return;
+                };
+
+                if shell.is_locked() {
+                    return;
+                }
+
+                if let Some(pointer) = shell
+                    .pointers
+                    .virtuals
+                    .iter_mut()
+                    .find(|known| known.raw == *raw)
+                    && pointer.stops.len() < MOST_AXES
+                {
+                    pointer.stops.push((time, axis));
+                }
+            }
+
+            zwlr_virtual_pointer_v1::Request::Frame => {
+                let Some(pointer) = shell
+                    .pointers
+                    .virtuals
+                    .iter_mut()
+                    .find(|known| known.raw == *raw)
+                else {
+                    return;
+                };
+                let source = pointer.axis_source.take();
+                let axes = std::mem::take(&mut pointer.axes);
+                let stops = std::mem::take(&mut pointer.stops);
+
+                if shell.is_locked() || (axes.is_empty() && stops.is_empty()) {
+                    return;
+                }
+
+                shell.someone_is_here(shell.now);
+                shell.send_virtual_axes(source, &axes, &stops);
+            }
+
+            _ => {}
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwlrVirtualPointerV1, (): &()) {
+        let Some(at) = shell
+            .pointers
+            .virtuals
+            .iter()
+            .position(|known| known.raw == *raw)
+        else {
+            return;
+        };
+        let gone = shell.pointers.virtuals.swap_remove(at);
+
+        if !shell.is_locked() {
+            for code in gone.pressed {
+                shell.click(code, false, 0);
+            }
+        }
+    }
+}
+
+fn id_of(surface: &WlSurface) -> Option<SurfaceId> {
+    surface.data::<SurfaceId>().copied()
 }
 
 fn kept_within(area: Rect, (x, y): (f64, f64)) -> (f64, f64) {

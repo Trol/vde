@@ -1,8 +1,12 @@
 use vde_input::Input;
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, delegate_noop,
+    Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     protocol::{
-        wl_compositor::WlCompositor, wl_pointer::WlPointer, wl_region::WlRegion, wl_seat::WlSeat,
+        wl_compositor::WlCompositor,
+        wl_output::WlOutput,
+        wl_pointer::{Axis, AxisSource, ButtonState, WlPointer},
+        wl_region::WlRegion,
+        wl_seat::WlSeat,
     },
 };
 use wayland_protocols::wp::{
@@ -21,8 +25,15 @@ use wayland_protocols::wp::{
         zwp_relative_pointer_v1::{self, ZwpRelativePointerV1},
     },
 };
+use wayland_protocols_wlr::virtual_pointer::v1::client::{
+    zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
+    zwlr_virtual_pointer_v1::{self, ZwlrVirtualPointerV1},
+};
 
-use super::{Desk, Heard, LEFT, Look, Pane, Pointed, Program};
+use super::{
+    Desk, Guest, Heard, LEFT, Look, Pane, Pointed, Program, gestures::Glided, locking::Locker,
+    screen,
+};
 use crate::shell::Shape;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,6 +95,8 @@ delegate_noop!(Heard: ZwpRelativePointerManagerV1);
 delegate_noop!(Heard: WpPointerWarpV1);
 delegate_noop!(Heard: WpCursorShapeManagerV1);
 delegate_noop!(Heard: WpCursorShapeDeviceV1);
+delegate_noop!(Heard: ZwlrVirtualPointerManagerV1);
+delegate_noop!(Heard: ZwlrVirtualPointerV1);
 
 struct Game {
     desk: Desk,
@@ -313,5 +326,207 @@ fn asking_for_a_pointer_never_takes_it_from_another_program() {
     assert_eq!(
         game.program.heard.pointed,
         [Pointed::Enter { x: 205.0, y: 203.0 }]
+    );
+}
+
+#[test]
+fn a_virtual_pointer_moves_clicks_and_scrolls_across_screens() {
+    let mut game = game();
+
+    game.desk
+        .shell
+        .show_on(vec![screen("DP-1", 1.0), screen("HDMI-1", 1.0)]);
+
+    let mut driver = game.desk.enter();
+    let manager: ZwlrVirtualPointerManagerV1 = driver.global();
+    let pointer = manager.create_virtual_pointer(None, &driver.handle, ());
+
+    game.program.heard.pointed.clear();
+    game.program.heard.glided.clear();
+
+    pointer.motion(1, 12.5, -4.0);
+    pointer.frame();
+    game.desk.talk(&mut driver);
+    game.desk.talk(&mut game.program);
+
+    assert_eq!(game.place(), [512.5, 396.0]);
+
+    pointer.button(2, u32::from(LEFT), ButtonState::Pressed);
+    pointer.button(3, u32::from(LEFT), ButtonState::Pressed);
+    pointer.button(4, u32::from(LEFT), ButtonState::Released);
+    pointer.frame();
+    game.desk.talk(&mut driver);
+    game.desk.talk(&mut game.program);
+
+    let buttons: Vec<Pointed> = game
+        .program
+        .heard
+        .pointed
+        .iter()
+        .copied()
+        .filter(|event| matches!(event, Pointed::Button { .. }))
+        .collect();
+
+    assert_eq!(
+        buttons,
+        [
+            Pointed::Button {
+                code: u32::from(LEFT),
+                is_pressed: true,
+            },
+            Pointed::Button {
+                code: u32::from(LEFT),
+                is_pressed: false,
+            },
+        ]
+    );
+
+    pointer.axis_source(AxisSource::Wheel);
+    pointer.axis_discrete(5, Axis::VerticalScroll, 15.0, 2);
+    pointer.axis_stop(6, Axis::VerticalScroll);
+    pointer.frame();
+    game.desk.talk(&mut driver);
+    game.desk.talk(&mut game.program);
+
+    assert_eq!(
+        game.program.heard.glided,
+        [
+            Glided::From(WEnum::Value(AxisSource::Wheel)),
+            Glided::By(WEnum::Value(Axis::VerticalScroll), 15.0),
+            Glided::Stops(WEnum::Value(Axis::VerticalScroll)),
+        ]
+    );
+    assert!(
+        game.program
+            .heard
+            .pointed
+            .contains(&Pointed::Turned { by: 240 })
+    );
+
+    pointer.motion_absolute(7, 1, 1, 0, 100);
+    game.desk.talk(&mut driver);
+
+    assert_eq!(game.place(), [512.5, 396.0]);
+
+    let second: WlOutput = driver.nth_global(1);
+    let bound = manager.create_virtual_pointer_with_output(None, Some(&second), &driver.handle, ());
+
+    bound.motion_absolute(8, 25, 50, 100, 100);
+    bound.frame();
+    game.desk.talk(&mut driver);
+
+    assert_eq!(game.place(), [1250.0, 400.0]);
+
+    pointer.motion_absolute(9, 25, 50, 100, 100);
+    pointer.frame();
+    game.desk.talk(&mut driver);
+
+    assert_eq!(game.place(), [500.0, 400.0]);
+
+    game.desk.shell.show_on(vec![screen("DP-1", 1.0)]);
+    bound.motion_absolute(10, 50, 50, 100, 100);
+    bound.frame();
+    game.desk.talk(&mut driver);
+
+    assert_eq!(game.place(), [500.0, 400.0]);
+}
+
+#[test]
+fn a_virtual_pointer_is_refused_in_sandboxes_while_locked_on_bad_enums_and_releases_on_death() {
+    let mut game = game();
+
+    let sandboxed = game.desk.let_in(Guest::Sandboxed);
+
+    assert!(
+        !sandboxed
+            .heard
+            .globals
+            .iter()
+            .any(|(_, name, _)| name == "zwlr_virtual_pointer_manager_v1")
+    );
+
+    let mut locker = Locker::enters(&mut game.desk);
+    let mut driver = game.desk.enter();
+    let pointer = driver
+        .global::<ZwlrVirtualPointerManagerV1>()
+        .create_virtual_pointer(None, &driver.handle, ());
+
+    game.desk.shell.ask_to_lock();
+
+    pointer.motion(1, 40.0, 40.0);
+    pointer.motion_absolute(2, 10, 10, 100, 100);
+    pointer.button(3, u32::from(LEFT), ButtonState::Pressed);
+    pointer.axis(4, Axis::VerticalScroll, 15.0);
+    pointer.frame();
+    game.desk.talk(&mut driver);
+
+    assert_eq!(
+        game.desk.shell.pointer().unwrap().exactly_at,
+        [500.0, 400.0]
+    );
+    assert!(!game.desk.shell.seat.is_pressed());
+
+    locker.unlock(&mut game.desk);
+
+    pointer.button(5, u32::from(LEFT), ButtonState::Pressed);
+    game.desk.talk(&mut driver);
+
+    assert!(game.desk.shell.seat.is_pressed());
+
+    let mut other = game.desk.enter();
+    let other_pointer = other
+        .global::<ZwlrVirtualPointerManagerV1>()
+        .create_virtual_pointer(None, &other.handle, ());
+
+    other_pointer.button(6, u32::from(LEFT), ButtonState::Released);
+    game.desk.talk(&mut other);
+
+    assert!(game.desk.shell.seat.is_pressed());
+
+    drop((driver, pointer));
+    game.desk.talk(&mut game.program);
+
+    assert!(!game.desk.shell.seat.is_pressed());
+
+    let mut bad_axis = game.desk.enter();
+    let bad_pointer = bad_axis
+        .global::<ZwlrVirtualPointerManagerV1>()
+        .create_virtual_pointer(None, &bad_axis.handle, ());
+
+    bad_pointer
+        .send_request(zwlr_virtual_pointer_v1::Request::Axis {
+            time: 1,
+            axis: WEnum::Unknown(99),
+            value: 1.0,
+        })
+        .unwrap();
+
+    assert!(!game.desk.is_heard_by(&mut bad_axis));
+    assert_eq!(
+        bad_axis.fault(),
+        Some((
+            "zwlr_virtual_pointer_v1".to_owned(),
+            zwlr_virtual_pointer_v1::Error::InvalidAxis as u32
+        ))
+    );
+
+    let mut bad_source = game.desk.enter();
+    let bad_pointer = bad_source
+        .global::<ZwlrVirtualPointerManagerV1>()
+        .create_virtual_pointer(None, &bad_source.handle, ());
+
+    bad_pointer
+        .send_request(zwlr_virtual_pointer_v1::Request::AxisSource {
+            axis_source: WEnum::Unknown(99),
+        })
+        .unwrap();
+
+    assert!(!game.desk.is_heard_by(&mut bad_source));
+    assert_eq!(
+        bad_source.fault(),
+        Some((
+            "zwlr_virtual_pointer_v1".to_owned(),
+            zwlr_virtual_pointer_v1::Error::InvalidAxisSource as u32
+        ))
     );
 }
