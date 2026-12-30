@@ -2,6 +2,7 @@ mod answering;
 mod capture;
 mod clipboard;
 mod colours;
+mod desks;
 mod family;
 mod filling;
 mod gestures;
@@ -154,6 +155,8 @@ struct Heard {
     asked_on: String,
     turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,
     windows: Vec<watcher::Told>,
+    desks: [u32; 3],
+    pages: Vec<desks::Page>,
     switched: Vec<String>,
     pings: Vec<(XdgWmBase, u32)>,
     seen: Vec<(String, [i32; 4], bool)>,

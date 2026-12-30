@@ -211,11 +211,15 @@ impl Shell {
             toplevel.wanted_on = None;
             opened.parent = toplevel.parent;
             opened.is_modal = toplevel.is_modal;
+            opened.desk = Some(stood.as_ref().map_or_else(
+                || self.desktop.shown(),
+                |stood| stood.desk.min(self.desktop.desks() - 1),
+            ));
         }
 
         self.desktop.open(opened);
 
-        if opened.is_modal {
+        if opened.is_modal && self.desktop.is_here(window) {
             self.desktop.raise(self.desktop.head_of(window));
         }
 

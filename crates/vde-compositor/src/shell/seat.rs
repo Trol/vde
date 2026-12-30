@@ -54,7 +54,7 @@ pub struct Pointer {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Grab {
+pub enum Grab {
     Moves {
         window: WindowId,
         from: Point,
@@ -440,6 +440,10 @@ impl Shell {
         }
 
         self.hold_the_pointer();
+    }
+
+    pub(super) const fn grabs(&self) -> Option<Grab> {
+        self.seat.grab
     }
 
     pub(super) fn holds_the_key(&self, code: u16) -> bool {

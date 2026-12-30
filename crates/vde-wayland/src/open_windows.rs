@@ -21,6 +21,8 @@ pub struct OpenWindow {
     pub title: String,
     pub app_id: String,
     pub screen: String,
+    pub desk: Option<u32>,
+    pub is_here: bool,
     pub is_active: bool,
     pub is_minimized: bool,
     pub is_hung: bool,
@@ -30,10 +32,19 @@ pub struct OpenWindow {
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct Desks {
+    pub count: u32,
+    pub shown: u32,
+    pub asking: u32,
+    raw: Option<(VdeWindowsV1, Connection)>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct Open {
     pub windows: Vec<OpenWindow>,
     pub kept_lit_by: Option<String>,
     pub films: u32,
+    pub desks: Desks,
 }
 
 #[derive(Debug)]
@@ -66,9 +77,23 @@ impl OpenWindow {
         let _ = self.connection.flush();
     }
 
+    pub fn send(&self, desk: Option<u32>) {
+        self.raw.send(desk.unwrap_or_default());
+        let _ = self.connection.flush();
+    }
+
     pub fn minimize(&self) {
         self.raw.minimize();
         let _ = self.connection.flush();
+    }
+}
+
+impl Desks {
+    pub fn show(&self, desk: u32) {
+        if let Some((raw, connection)) = &self.raw {
+            raw.show(desk);
+            let _ = connection.flush();
+        }
     }
 }
 
@@ -128,7 +153,7 @@ delegate_noop!(Heard: VdeShellV1);
 impl Dispatch<VdeWindowsV1, ()> for Heard {
     fn event(
         heard: &mut Self,
-        _: &VdeWindowsV1,
+        raw: &VdeWindowsV1,
         event: vde_windows_v1::Event,
         (): &(),
         _: &Connection,
@@ -139,6 +164,8 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 title: String::new(),
                 app_id: String::new(),
                 screen: String::new(),
+                desk: None,
+                is_here: true,
                 is_active: false,
                 is_minimized: false,
                 is_hung: false,
@@ -147,6 +174,18 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 connection: heard.connection.clone(),
             }),
             vde_windows_v1::Event::Films { count } => heard.open.films = count,
+            vde_windows_v1::Event::Desks {
+                count,
+                shown,
+                asking,
+            } => {
+                heard.open.desks = Desks {
+                    count,
+                    shown,
+                    asking,
+                    raw: Some((raw.clone(), heard.connection.clone())),
+                };
+            }
             vde_windows_v1::Event::KeptLit { program } => {
                 heard.open.kept_lit_by = Some(program).filter(|program| !program.is_empty());
             }
@@ -183,6 +222,11 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             vde_window_v1::Event::Title { title } => window.title = title,
             vde_window_v1::Event::AppId { app_id } => window.app_id = app_id,
             vde_window_v1::Event::Screen { name } => window.screen = name,
+
+            vde_window_v1::Event::Desk { number, is_here } => {
+                window.desk = Some(number).filter(|number| *number > 0);
+                window.is_here = is_here == 1;
+            }
 
             vde_window_v1::Event::State {
                 state: WEnum::Value(state),

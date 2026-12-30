@@ -16,8 +16,8 @@ seen answer sooner goes first.
 
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
-- [M] Several desktops to spread windows over, told to panels by `ext-workspace-v1`.
 - [S] The keys that do something chosen in the settings, and programs of one's own begun by them.
+- [S] The menu of a window opened by its title bar, which programs ask for by `show_window_menu`.
 - [S] Two windows side by side made wider and narrower together, by the line between them.
 - [M] All windows seen at once, to choose from and to carry to another desktop.
 - [S] Drawing tablets by `tablet-v2`, with pressure and tilt.

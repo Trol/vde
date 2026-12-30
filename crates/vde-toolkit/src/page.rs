@@ -8,8 +8,8 @@ use vde_widgets::{
 
 use crate::{
     element::{
-        Button, Cell, Crumb, Drawn, Element, Head, Item, Line, Many, Menus, Setting, Shuffle, Sign,
-        Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
+        Button, Cell, Choice, Crumb, Drawn, Element, Head, Item, Line, Many, Menus, Setting,
+        Shuffle, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
     },
     face::Band,
     picking::Listed,
@@ -28,6 +28,7 @@ const PICTURE: f32 = 20.0;
 const ASIDE: f32 = 11.0;
 const ASIDE_IN_A_SIGN: f32 = 7.0;
 const BEFORE_THE_TEXT: f32 = 6.0;
+const CHOICE: f32 = 24.0;
 const RADIUS: f32 = 7.0;
 const MOST_LINES: usize = 400;
 
@@ -369,6 +370,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             } => self.draw_setting((name, about), control, rect, who),
 
             Element::Slider(number, slid) => self.draw_slider(number, slid, rect, who),
+            Element::Choices(choices, chosen) => self.draw_choices(choices, *chosen, rect, who),
             Element::Typing(typing) => self.draw_typing(typing, rect),
 
             Element::Stroked(said, inner) => {
@@ -1387,6 +1389,42 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.target(who, rect, deed, None);
     }
 
+    fn draw_choices(&mut self, choices: &[Choice<M>], chosen: Option<usize>, rect: Rect, who: u64) {
+        let radius = self.on.of(RADIUS);
+        let (raised, accent) = (self.on.wear.raised, self.on.wear.accent);
+        let lit = mixed(self.behind, accent, 0.18);
+
+        for (place, (choice, part)) in choices
+            .iter()
+            .zip(options_in(choices.len(), rect))
+            .enumerate()
+        {
+            let is_chosen = chosen == Some(place);
+            let is_pointed = self.is_pointed(part) && !is_chosen;
+
+            if is_chosen {
+                self.on.fill(part, lit, radius);
+            }
+
+            self.on
+                .glow(("choice", who, place), part, raised, radius, is_pointed);
+
+            let behind = if is_chosen { lit } else { self.behind };
+            let ink = Ink::of(self.colour_of(choice.tone), behind).small();
+
+            self.on.middle(part, &choice.text, ink);
+        }
+
+        let deed = Deed::Choose {
+            means: choices.iter().map(|choice| choice.means.clone()).collect(),
+            chosen,
+            within: rect,
+        };
+
+        self.target(who, rect, deed, None);
+        self.ring(who, rect);
+    }
+
     fn draw_told(&mut self, (name, about): (&str, &str), rect: Rect, until: f32) {
         let wear = *self.on.wear;
         let width = (until - rect.x - self.on.of(ASIDE)).max(0.0);
@@ -1544,6 +1582,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Shuffled(.., inner) => wide(inner, measure),
         Element::Tile(tile) => measure.of(tile.side),
         Element::Cell(cell) => measure.of(cell.side * 2.0),
+        Element::Choices(choices, _) => measure.of(CHOICE) * choices.len() as f32,
         Element::Scrolled(_, inner) => wide(inner, measure),
 
         Element::Text(text) => measure.width_as(text.size, text.is_bold, &text.text),
@@ -1623,6 +1662,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         | Element::Stroked(_, inner)
         | Element::Shuffled(.., inner) => tall(inner, width, measure),
         Element::Tile(tile) => measure.of(tile.side),
+        Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),
         Element::Scrolled(..) => 0.0,
         Element::Cell(cell) => {
             measure.of(cell.side + BETWEEN + 2.0 * BEFORE_THE_TEXT)

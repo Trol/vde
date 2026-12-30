@@ -95,7 +95,7 @@ impl Shell {
 
     fn swipe_the_desktop(&mut self, by_right: f64, by_down: f64) {
         const OPENS_THE_LAUNCHER: f64 = -150.0;
-        const TO_THE_NEXT_WINDOW: f64 = 200.0;
+        const TO_THE_NEXT: f64 = 200.0;
 
         let Some(Made::OfTheDesktop {
             right,
@@ -119,13 +119,19 @@ impl Shell {
             if !self.is_locked() {
                 self.open_the_launcher();
             }
-        } else if right.abs() > TO_THE_NEXT_WINDOW {
+        } else if right.abs() > TO_THE_NEXT {
             let is_backwards = *right < 0.0;
 
             *right = 0.0;
             *down = 0.0;
 
-            if !self.is_locked() {
+            if self.is_locked() {
+                return;
+            }
+
+            if self.desktop.desks() > 1 {
+                self.step_the_desk(!is_backwards, false);
+            } else {
                 self.switch_windows(is_backwards);
             }
         }

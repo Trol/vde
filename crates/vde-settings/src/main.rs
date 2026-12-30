@@ -6,8 +6,8 @@ mod screens;
 use std::{env, path::PathBuf, process::ExitCode};
 
 use vde_config::{
-    Arranged, Buttons, Clipboard, Corner, Hours, Keyboard, Notifications, Opens, Panel, Part, Rest,
-    Settings, Start, Text,
+    Arranged, Buttons, Clipboard, Corner, Desks, Hours, Keyboard, Notifications, Opens, Panel,
+    Part, Rest, Settings, Start, Text,
 };
 use vde_connections::{bluetooth, network, sound};
 use vde_core::Edge;
@@ -35,6 +35,7 @@ const THICKNESS: &str = "panel.thickness";
 const BUTTONS: &str = "panel.buttons";
 const STACKED: &str = "panel.stacked";
 const PARTS: &str = "panel.parts";
+const DESKS: &str = "desktops.count";
 const OPENS: &str = "start.opens";
 const ARRANGED: &str = "start.arranged";
 const KINDS: &str = "start.kinds";
@@ -80,8 +81,9 @@ const COUNTED: [(&str, Hours); 3] = [
 const SHOWN: [(&str, Buttons); 2] = [("Names", Buttons::Names), ("Icons", Buttons::Icons)];
 const OPENED: [(&str, Opens); 2] = [("The menu", Opens::Menu), ("The search", Opens::Search)];
 const AS: [(&str, Arranged); 2] = [("Icons", Arranged::Grid), ("A list", Arranged::List)];
-const PARTS_BY_NAME: [(&str, Part); 6] = [
+const PARTS_BY_NAME: [(&str, Part); 7] = [
     ("start", Part::Start),
+    ("desktops", Part::Desks),
     ("windows", Part::Windows),
     ("space", Part::Space),
     ("signs", Part::Signs),
@@ -170,6 +172,7 @@ impl SettingsApp {
             ITS_WINDOWS => {
                 settings.panel.shows_only_its_windows = *said == Said::Yes(true);
             }
+            DESKS => settings.desks.count = whole(usual.desks.count),
             STACKED => settings.panel.is_stacked = *said == Said::Yes(true),
             PARTS => {
                 let parts: Vec<Part> = text
@@ -360,7 +363,10 @@ impl SettingsApp {
                 .map(|part| name_of(&PARTS_BY_NAME, *part))
                 .collect();
 
-            Control::Text(names.join(", "), "start, windows, space, signs, day, time")
+            Control::Text(
+                names.join(", "),
+                "start, desktops, windows, space, signs, day, time",
+            )
         };
 
         [
@@ -435,11 +441,21 @@ impl SettingsApp {
                 )
             },
             Field {
+                group: "Desktops",
+                ..Field::new(
+                    DESKS,
+                    "How many",
+                    "Places to spread windows over. Super, Ctrl and an arrow go from one to the next",
+                    desks(self.settings.desks.there_are()),
+                    &desks(Desks::default().count),
+                )
+            },
+            Field {
                 group: "Parts",
                 ..Field::new(
                     PARTS,
                     "Parts",
-                    "What it holds, in this order: start, windows, space, signs, day, time",
+                    "What it holds, in this order: start, desktops, windows, space, signs, day, time",
                     parts(&panel.parts),
                     &parts(&usual.parts),
                 )
@@ -887,6 +903,10 @@ fn number(value: u32, (least, most): (u32, u32), unit: &'static str) -> Control 
         is_slid: true,
         is_said_at_the_end: false,
     })
+}
+
+fn desks(count: u32) -> Control {
+    number(count, (1, Desks::MOST), "")
 }
 
 fn thickness(value: u32) -> Control {

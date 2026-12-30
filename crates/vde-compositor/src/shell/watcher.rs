@@ -2,7 +2,7 @@ use vde_core::{Point, Rect};
 use vde_protocol::server::{
     vde_window_v1::{self, State, VdeWindowV1},
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
-    vde_windows_v1::VdeWindowsV1,
+    vde_windows_v1::{self, VdeWindowsV1},
 };
 use vde_wm::WindowId;
 use wayland_server::{
@@ -17,6 +17,7 @@ struct Said {
     title: String,
     app_id: String,
     screen: String,
+    desk: (u32, bool),
     state: State,
     is_hung: bool,
     asks_to_be_seen: bool,
@@ -29,12 +30,35 @@ struct Known {
     said: Said,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Desks {
+    count: u32,
+    shown: u32,
+    asking: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Beside<'a> {
+    kept_lit_by: Option<&'a String>,
+    films: u32,
+    desks: Desks,
+}
+
 #[derive(Debug)]
 pub struct Watcher {
     raw: VdeWindowsV1,
     known: Vec<Known>,
     kept_lit_by: Option<String>,
     films: u32,
+    desks: Desks,
+}
+
+impl Desks {
+    const ONE: Self = Self {
+        count: 1,
+        shown: 0,
+        asking: 0,
+    };
 }
 
 impl Known {
@@ -49,6 +73,10 @@ impl Known {
 
         if self.said.screen != now.screen {
             self.raw.screen(now.screen.clone());
+        }
+
+        if self.said.desk != now.desk {
+            self.raw.desk(now.desk.0, now.desk.1.into());
         }
 
         if self.said.state != now.state {
@@ -71,7 +99,11 @@ impl Watcher {
     fn hears(
         &mut self,
         open: &[(WindowId, Said)],
-        (kept_lit_by, films): (Option<&String>, u32),
+        Beside {
+            kept_lit_by,
+            films,
+            desks,
+        }: Beside<'_>,
         handle: &DisplayHandle,
     ) {
         let mut is_news = kept_lit_by != self.kept_lit_by.as_ref();
@@ -89,6 +121,12 @@ impl Watcher {
 
             self.raw.kept_lit(program.unwrap_or_default());
             self.kept_lit_by = kept_lit_by.cloned();
+        }
+
+        if desks != self.desks {
+            self.raw.desks(desks.count, desks.shown + 1, desks.asking);
+            self.desks = desks;
+            is_news = true;
         }
 
         if films != self.films {
@@ -149,6 +187,7 @@ impl Watcher {
         made.title(now.title.clone());
         made.app_id(now.app_id.clone());
         made.screen(now.screen.clone());
+        made.desk(now.desk.0, now.desk.1.into());
         made.state(now.state);
 
         if now.is_hung {
@@ -170,9 +209,14 @@ impl Shell {
             known: Vec::new(),
             kept_lit_by: None,
             films: 0,
+            desks: Desks::ONE,
         };
         let open = self.said_of_the_windows();
-        let beside = (self.idle.kept_lit_by.as_ref(), self.captures.films);
+        let beside = Beside {
+            kept_lit_by: self.idle.kept_lit_by.as_ref(),
+            films: self.captures.films,
+            desks: self.desks_told(),
+        };
 
         watcher.hears(&open, beside, &self.handle);
 
@@ -186,17 +230,31 @@ impl Shell {
     pub(super) fn tell_the_watchers(&mut self) {
         self.tell_the_listeners();
         self.see_the_one_that_is_typed_into();
+        self.tell_the_pagers();
 
         if self.watchers.is_empty() {
             return;
         }
 
         let open = self.said_of_the_windows();
-
-        let beside = (self.idle.kept_lit_by.as_ref(), self.captures.films);
+        let beside = Beside {
+            kept_lit_by: self.idle.kept_lit_by.as_ref(),
+            films: self.captures.films,
+            desks: self.desks_told(),
+        };
 
         for watcher in &mut self.watchers {
             watcher.hears(&open, beside, &self.handle);
+        }
+    }
+
+    fn desks_told(&self) -> Desks {
+        Desks {
+            count: self.desktop.desks(),
+            shown: self.desktop.shown(),
+            asking: self
+                .desks_asking()
+                .fold(0, |asking, desk| asking | 1_u32.unbounded_shl(desk)),
         }
     }
 
@@ -284,6 +342,10 @@ impl Shell {
                     Said {
                         title: toplevel.title.clone(),
                         app_id: toplevel.app_id.clone(),
+                        desk: (
+                            window.desk.map_or(0, |desk| desk + 1),
+                            self.desktop.is_here(*id),
+                        ),
                         screen: screen.map_or_else(String::new, |screen| screen.shown.name.clone()),
                         state,
                         is_hung,
@@ -300,14 +362,19 @@ impl Shell {
 
 impl Dispatch<VdeWindowsV1, ()> for Shell {
     fn request(
-        _: &mut Self,
+        shell: &mut Self,
         _: &Client,
         _: &VdeWindowsV1,
-        _: <VdeWindowsV1 as Resource>::Request,
+        request: vde_windows_v1::Request,
         (): &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if let vde_windows_v1::Request::Show { desk } = request
+            && let Some(desk) = desk.checked_sub(1)
+        {
+            shell.go_to_the_desk(desk);
+        }
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &VdeWindowsV1, (): &()) {
@@ -347,6 +414,10 @@ impl Dispatch<VdeWindowV1, WindowId> for Shell {
             vde_window_v1::Request::Minimize => shell.minimize(*window),
 
             vde_window_v1::Request::Close => shell.ask_to_close(*window),
+            vde_window_v1::Request::Send { desk } => {
+                shell.send_to_the_desk(*window, desk.checked_sub(1));
+            }
+
             vde_window_v1::Request::End => shell.end(*window),
 
             _ => {}

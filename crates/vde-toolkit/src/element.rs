@@ -182,6 +182,13 @@ pub enum Shuffle {
     LetGo,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice<M> {
+    pub text: String,
+    pub tone: Tone,
+    pub means: M,
+}
+
 #[derive(Clone)]
 pub struct Drawn {
     pub wide: Option<f32>,
@@ -210,6 +217,7 @@ pub enum Element<M> {
         control: Setting<M>,
     },
     Slider(Number, Turned<M, f64>),
+    Choices(Vec<Choice<M>>, Option<usize>),
     Typing(Typing<M>),
     Drawn(Drawn),
     Several(Way, Vec<Self>),
@@ -257,6 +265,10 @@ impl<M> fmt::Debug for Element<M> {
             Self::Sign(sign) => named("Sign", &sign.text),
             Self::Setting { name, .. } => named("Setting", name),
             Self::Slider(number, _) => formatter.debug_tuple("Slider").field(number).finish(),
+            Self::Choices(choices, _) => formatter
+                .debug_tuple("Choices")
+                .field(&choices.len())
+                .finish(),
             Self::Typing(typing) => named("Typing", &typing.key),
             Self::Drawn(_) => formatter.write_str("Drawn"),
             Self::Several(way, all) => formatter

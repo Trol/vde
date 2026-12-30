@@ -23,12 +23,21 @@ pub struct Told {
     title: String,
     app_id: String,
     screen: String,
+    desk: (u32, bool),
     state: State,
     is_hung: bool,
     asks_to_be_seen: bool,
 }
 
 impl Told {
+    pub const fn raw(&self) -> &VdeWindowV1 {
+        &self.raw
+    }
+
+    pub const fn desk(&self) -> (u32, bool) {
+        self.desk
+    }
+
     pub const fn is_hung(&self) -> bool {
         self.is_hung
     }
@@ -51,10 +60,16 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 title: String::new(),
                 app_id: String::new(),
                 screen: String::new(),
+                desk: (0, true),
                 state: State::Behind,
                 is_hung: false,
                 asks_to_be_seen: false,
             }),
+            vde_windows_v1::Event::Desks {
+                count,
+                shown,
+                asking,
+            } => heard.desks = [count, shown, asking],
             vde_windows_v1::Event::Done => heard.news += 1,
             _ => {}
         }
@@ -88,6 +103,7 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             vde_window_v1::Event::State {
                 state: WEnum::Value(state),
             } => told.state = state,
+            vde_window_v1::Event::Desk { number, is_here } => told.desk = (number, is_here == 1),
             vde_window_v1::Event::Answers { is_answering } => told.is_hung = is_answering == 0,
             vde_window_v1::Event::Asks { is_asking } => told.asks_to_be_seen = is_asking == 1,
             vde_window_v1::Event::Closed => {

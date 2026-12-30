@@ -4,6 +4,7 @@ mod capture;
 mod clipboard;
 mod colours;
 mod compositor;
+mod desks;
 mod dragging;
 mod drawn;
 mod family;
@@ -67,6 +68,7 @@ use wayland_protocols::{
         },
         image_copy_capture::v1::server::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1,
         session_lock::v1::server::ext_session_lock_manager_v1::ExtSessionLockManagerV1,
+        workspace::v1::server::ext_workspace_manager_v1::ExtWorkspaceManagerV1,
     },
     wp::{
         alpha_modifier::v1::server::wp_alpha_modifier_v1::WpAlphaModifierV1,
@@ -125,6 +127,7 @@ use self::{
     capture::Captures,
     clipboard::Clipboard,
     colours::Preferring,
+    desks::Pager,
     dragging::Dragging,
     drawn::{Advised, Assembled},
     family::Families,
@@ -238,6 +241,7 @@ pub struct Shell {
     listeners: Vec<Listener>,
     parts: Vec<ShellPart>,
     watchers: Vec<Watcher>,
+    pagers: Vec<Pager>,
     launchers: Launchers,
     tokens: Tokens,
     knobs: Option<VdeKnobsV1>,
@@ -339,6 +343,7 @@ impl Shell {
         handle.create_global::<Self, WpColorManagerV1, ()>(COLOURS, ());
         handle.create_global::<Self, ZwlrOutputManagerV1, ()>(HEADS, ());
         handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
+        handle.create_global::<Self, ExtWorkspaceManagerV1, ()>(PARTS, ());
         handle.create_global::<Self, ExtIdleNotifierV1, ()>(IDLE, ());
         handle.create_global::<Self, ExtSessionLockManagerV1, ()>(LOCKS, ());
         handle.create_global::<Self, ZwpIdleInhibitManagerV1, ()>(INHIBITS, ());
@@ -362,6 +367,7 @@ impl Shell {
             listeners: Vec::new(),
             parts: Vec::new(),
             watchers: Vec::new(),
+            pagers: Vec::new(),
             launchers: Launchers::default(),
             tokens: Tokens::default(),
             knobs: None,
@@ -483,7 +489,7 @@ impl Shell {
     fn is_put_away(&self, surface: SurfaceId) -> bool {
         self.window_of(surface)
             .and_then(|window| self.desktop.window(window))
-            .is_some_and(|window| window.is_minimized)
+            .is_some_and(|window| window.is_minimized || !self.desktop.is_here(window.id))
     }
 
     pub fn placed_of(&self, only: Option<WindowId>) -> Vec<Placed> {

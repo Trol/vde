@@ -144,6 +144,11 @@ let go of, and where it will land is shown until then. Super and an arrow step i
 screen, `Placement::stepped` says how. One pulled off its place is itself again below the pointer. A window that cannot be as large
 as the tile stays where it is. While Super is held a window is moved and resized by the mouse anywhere on it.
 
+**Windows are spread over several desktops**, as many as the settings say. Which one a window is on is told by the head of its
+family, and a window can be on all of them. All screens go from one to the next together, by Super, Ctrl and an arrow, four
+fingers or a click in the panel. What is brought up brings the person to its desktop. What only asks to be seen marks its desktop
+instead. Panels of any kind hear of them over `ext-workspace-v1`, and VDE's own over `vde-shell-v1`.
+
 **There is one panel, or one on every screen.** All of them live in one process as a `Crew`. What only one may do, such as
 turning the sound with a key or asking about a hung program, the first of them does, and the start menu opens on the one
 whose screen is in use. A button is dragged to another place with `shuffled`: the toolkit says only where it was taken, and

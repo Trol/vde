@@ -20,16 +20,31 @@ pub enum Knob {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
-    Turn { knob: Knob, is_pressed: bool },
-    SwitchTo { console: u32 },
+    Turn {
+        knob: Knob,
+        is_pressed: bool,
+    },
+    SwitchTo {
+        console: u32,
+    },
     Leave,
     OpenTheLauncher,
     ShowWhatWasCopied,
     Lock,
     CloseTheWindow,
-    StepTheWindow { toward: Edge },
-    SendTheWindow { toward: Edge },
-    SwitchWindows { is_backwards: bool },
+    StepTheWindow {
+        toward: Edge,
+    },
+    SendTheWindow {
+        toward: Edge,
+    },
+    StepTheDesk {
+        is_backwards: bool,
+        takes_the_window: bool,
+    },
+    SwitchWindows {
+        is_backwards: bool,
+    },
     TakeTheWindow,
     KeepTheWindow,
 }
@@ -131,6 +146,17 @@ impl Shortcuts {
         }
 
         let has_control = self.controls.contains(&true);
+
+        if is_pressed
+            && has_control
+            && self.supers.contains(&true)
+            && let Some(Edge::Left | Edge::Right) = edge_of(key)
+        {
+            return Some(Command::StepTheDesk {
+                is_backwards: key == KeyCode::KEY_LEFT,
+                takes_the_window: self.shifts.contains(&true),
+            });
+        }
 
         if is_pressed
             && !has_control
@@ -284,6 +310,30 @@ mod tests {
             [
                 Command::StepTheWindow { toward: Edge::Left },
                 Command::SendTheWindow { toward: Edge::Top },
+            ]
+        );
+    }
+
+    #[test]
+    fn super_control_and_an_arrow_go_to_the_desktop_beside() {
+        assert_eq!(
+            typed(&[
+                (KeyCode::KEY_RIGHTMETA, 1),
+                (KeyCode::KEY_LEFTCTRL, 1),
+                (KeyCode::KEY_RIGHT, 1),
+                (KeyCode::KEY_LEFTSHIFT, 1),
+                (KeyCode::KEY_LEFT, 1),
+                (KeyCode::KEY_UP, 1),
+            ]),
+            [
+                Command::StepTheDesk {
+                    is_backwards: false,
+                    takes_the_window: false,
+                },
+                Command::StepTheDesk {
+                    is_backwards: true,
+                    takes_the_window: true,
+                },
             ]
         );
     }

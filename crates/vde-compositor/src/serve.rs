@@ -664,6 +664,7 @@ impl Server {
 
         shell.rests_after(self.settings.rest.darkens());
         shell.repeats(self.settings.keyboard.repeats());
+        shell.has_desks(self.settings.desks.there_are());
         shell.put_notices_in(self.settings.notifications.corner);
         shell.choose_programs_by(match self.settings.start.opens {
             Opens::Menu => Way::Menu,
@@ -860,6 +861,14 @@ impl Server {
                 Some(Command::SendTheWindow { toward }) => {
                     self.wayland.shell.send_the_focused(toward);
                 }
+
+                Some(Command::StepTheDesk {
+                    is_backwards,
+                    takes_the_window,
+                }) => self
+                    .wayland
+                    .shell
+                    .step_the_desk(is_backwards, takes_the_window),
 
                 Some(Command::CloseTheWindow) => self.wayland.shell.close_the_focused(),
                 Some(Command::KeepTheWindow) => self.wayland.shell.stop_switching(false),

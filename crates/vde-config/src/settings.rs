@@ -62,10 +62,18 @@ pub struct Time {
     pub hours: Hours,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Desks {
+    pub count: u32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Part {
     Start,
+    #[serde(rename = "desktops")]
+    Desks,
     Windows,
     Space,
     Signs,
@@ -259,6 +267,8 @@ pub struct Settings {
     pub pointer: Pointer,
     pub touchpad: Touchpad,
     pub panel: Panel,
+    #[serde(rename = "desktops")]
+    pub desks: Desks,
     pub start: Start,
     pub wallpaper: Wallpaper,
     pub notifications: Notifications,
@@ -348,6 +358,20 @@ impl Files {
     }
 }
 
+impl Desks {
+    pub const MOST: u32 = 9;
+
+    pub fn there_are(&self) -> u32 {
+        self.count.clamp(1, Self::MOST)
+    }
+}
+
+impl Default for Desks {
+    fn default() -> Self {
+        Self { count: 4 }
+    }
+}
+
 impl Default for Panel {
     fn default() -> Self {
         Self {
@@ -361,6 +385,7 @@ impl Default for Panel {
             pinned: Vec::new(),
             parts: vec![
                 Part::Start,
+                Part::Desks,
                 Part::Windows,
                 Part::Space,
                 Part::Signs,
@@ -479,6 +504,7 @@ impl Default for Settings {
             pointer: Pointer::default(),
             touchpad: Touchpad::default(),
             panel: Panel::default(),
+            desks: Desks::default(),
             start: Start::default(),
             wallpaper: Wallpaper::default(),
             notifications: Notifications::default(),

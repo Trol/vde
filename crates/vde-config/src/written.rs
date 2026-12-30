@@ -102,6 +102,10 @@ impl Settings {
                 unless_usual(&self.panel.parts, &usual.panel.parts),
             ),
             (
+                ["desktops", "count"],
+                unless_usual(&self.desks.count, &usual.desks.count),
+            ),
+            (
                 ["start", "opens"],
                 unless_usual(&self.start.opens, &usual.start.opens),
             ),
@@ -451,7 +455,7 @@ mod tests {
     use vde_theme::Appearance;
 
     use crate::{
-        Arranged, Buttons, Clicks, Clipboard, Corner, Error, Files, Hours, Icons, Keyboard,
+        Arranged, Buttons, Clicks, Clipboard, Corner, Desks, Error, Files, Hours, Icons, Keyboard,
         Notifications, Opens, Pace, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start,
         Text, Time, Touchpad, Varies, Wallpaper,
     };
@@ -538,6 +542,7 @@ mod tests {
                 pinned: vec!["org.example.Editor".to_owned()],
                 parts: vec![Part::Windows, Part::Space, Part::Time],
             },
+            desks: Desks { count: 2 },
             start: Start {
                 opens: Opens::Search,
                 arranged: Arranged::List,

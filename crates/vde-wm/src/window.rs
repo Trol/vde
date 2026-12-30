@@ -22,6 +22,7 @@ pub struct Window {
     pub is_minimized: bool,
     pub parent: Option<WindowId>,
     pub is_modal: bool,
+    pub desk: Option<u32>,
 }
 
 impl Placement {

@@ -31,7 +31,7 @@ impl Shell {
         let has_a_focus = self.desktop.focused().is_some();
         let begins = self.switching.is_none();
         let switching = self.switching.get_or_insert_with(|| Switching {
-            latest_first: self.desktop.latest_first(),
+            latest_first: self.desktop.latest_first_here(),
             at: 0,
         });
         let count = switching.latest_first.len();

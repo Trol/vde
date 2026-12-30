@@ -4,8 +4,10 @@ use crate::window::{Window, WindowId};
 
 pub type Place<'a> = (&'a str, Rect);
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Desktop {
+    desks: u32,
+    shown: u32,
     lowest_first: Vec<Window>,
     used_last: Vec<WindowId>,
     away: Vec<Away>,
@@ -20,13 +22,80 @@ struct Away {
     put_at: Point,
 }
 
+impl Default for Desktop {
+    fn default() -> Self {
+        Self {
+            desks: 1,
+            shown: 0,
+            lowest_first: Vec::new(),
+            used_last: Vec::new(),
+            away: Vec::new(),
+        }
+    }
+}
+
 impl Desktop {
+    pub const fn desks(&self) -> u32 {
+        self.desks
+    }
+
+    pub const fn shown(&self) -> u32 {
+        self.shown
+    }
+
+    pub fn has_desks(&mut self, count: u32) {
+        self.desks = count.max(1);
+        self.shown = self.shown.min(self.desks - 1);
+
+        for window in &mut self.lowest_first {
+            window.desk = window.desk.map(|desk| desk.min(self.desks - 1));
+        }
+    }
+
+    pub fn go_to(&mut self, desk: u32) -> bool {
+        let is_another = desk < self.desks && desk != self.shown;
+
+        if is_another {
+            self.shown = desk;
+        }
+
+        is_another
+    }
+
+    pub const fn desk_beside(&self, is_backwards: bool) -> Option<u32> {
+        if is_backwards {
+            self.shown.checked_sub(1)
+        } else if self.shown + 1 < self.desks {
+            Some(self.shown + 1)
+        } else {
+            None
+        }
+    }
+
+    pub fn desk_of(&self, id: WindowId) -> Option<u32> {
+        self.window(self.head_of(id))?.desk
+    }
+
+    pub fn is_here(&self, id: WindowId) -> bool {
+        self.desk_of(id).is_none_or(|desk| desk == self.shown)
+    }
+
+    pub fn send(&mut self, id: WindowId, desk: Option<u32>) {
+        let head = self.head_of(id);
+
+        if desk.is_none_or(|desk| desk < self.desks)
+            && let Some(window) = self.window_mut(head)
+        {
+            window.desk = desk;
+        }
+    }
+
     pub fn open(&mut self, window: Window) {
         self.close(window.id);
         self.lowest_first.push(window);
         self.used_last.push(window.id);
 
-        if window.parent.is_some() {
+        if window.parent.is_some() && self.is_here(window.id) {
             self.raise(window.id);
         }
     }
@@ -94,6 +163,10 @@ impl Desktop {
     pub fn raise(&mut self, id: WindowId) {
         if self.at(id).is_none() {
             return;
+        }
+
+        if let Some(desk) = self.desk_of(id) {
+            self.shown = desk;
         }
 
         let family: Vec<WindowId> = self.elders(id).collect();
@@ -307,6 +380,13 @@ impl Desktop {
             .collect()
     }
 
+    pub fn latest_first_here(&self) -> Vec<(WindowId, bool)> {
+        let mut here = self.latest_first();
+
+        here.retain(|(window, _)| self.is_here(*window));
+        here
+    }
+
     pub fn window_mut(&mut self, id: WindowId) -> Option<&mut Window> {
         let at = self.at(id)?;
 
@@ -326,9 +406,11 @@ impl Desktop {
     }
 
     fn is_seen(&self, window: &Window) -> bool {
-        self.elders(window.id)
-            .filter_map(|elder| self.window(elder))
-            .all(|elder| !elder.is_minimized)
+        self.is_here(window.id)
+            && self
+                .elders(window.id)
+                .filter_map(|elder| self.window(elder))
+                .all(|elder| !elder.is_minimized)
     }
 
     pub fn lowest_first(&self) -> impl DoubleEndedIterator<Item = &Window> {
@@ -583,5 +665,48 @@ mod tests {
 
         desktop.screens_changed(&[("DP-2", LEFT)], &both, LEFT);
         assert_eq!([1, 2].map(|id| at(&desktop, id)), [(100, 50), (1100, 50)]);
+    }
+
+    #[test]
+    fn a_window_is_seen_on_its_own_desk_and_brought_up_there() {
+        let mut desktop = with_windows([1, 2, 3]);
+
+        desktop.has_desks(3);
+        desktop.send(WindowId(1), Some(0));
+        desktop.send(WindowId(2), Some(1));
+        assert_eq!(seen(&desktop), [1, 3]);
+
+        assert!(desktop.go_to(1));
+        assert_eq!(seen(&desktop), [2, 3]);
+        assert!(!desktop.go_to(1) && !desktop.go_to(3));
+
+        desktop.raise(WindowId(1));
+        assert_eq!((desktop.shown(), focused(&desktop)), (0, Some(WindowId(1))));
+        assert_eq!(desktop.desk_beside(true), None);
+        assert_eq!(desktop.desk_beside(false), Some(1));
+
+        desktop.go_to(1);
+        desktop.has_desks(1);
+        assert_eq!(seen(&desktop).len(), 3);
+    }
+
+    #[test]
+    fn a_child_is_where_its_parent_is_and_does_not_take_the_person_there() {
+        let mut desktop = with_windows([1, 2]);
+
+        desktop.has_desks(2);
+        desktop.send(WindowId(1), Some(1));
+        desktop.send(WindowId(2), Some(0));
+        desktop.open(Window {
+            id: WindowId(3),
+            parent: Some(WindowId(1)),
+            desk: Some(0),
+            ..Window::default()
+        });
+
+        assert_eq!((desktop.shown(), seen(&desktop)), (0, vec![2]));
+
+        desktop.send(WindowId(3), Some(0));
+        assert_eq!(seen(&desktop).len(), 3);
     }
 }

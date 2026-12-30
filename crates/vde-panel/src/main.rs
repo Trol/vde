@@ -22,10 +22,10 @@ use vde_dates::Dates;
 use vde_programs::Entry as Program;
 use vde_status::{Clock, Leaving, Mixer, Of, Play, Sound};
 use vde_toolkit::{
-    App, Desk, Element, Item, Leaf, Menus, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
+    App, Choice, Desk, Element, Item, Leaf, Menus, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
     theme::Appearance,
-    wayland::{Bell, Choosing, Knob, Open, OpenWindow, OpenWindows, Summons},
+    wayland::{Bell, Choosing, Desks, Knob, Open, OpenWindow, OpenWindows, Summons},
     widgets::{Entry, Icon},
 };
 
@@ -61,6 +61,7 @@ struct Panel {
     order: Vec<String>,
     kept_lit_by: Option<String>,
     films: u32,
+    desks: Desks,
     sources: Option<Sources>,
     bell: Option<Bell>,
     settings: Settings,
@@ -82,6 +83,8 @@ enum Message {
     Open(Open),
     Pressed(OpenWindow),
     Close(Vec<OpenWindow>),
+    Show(u32),
+    Send(Vec<OpenWindow>, Option<u32>),
     Begin(Box<Program>),
     Pin(String, bool),
     Shuffled(String, usize, Shuffle),
@@ -276,6 +279,7 @@ impl App for Panel {
                 self.open = open.windows;
                 self.kept_lit_by = open.kept_lit_by;
                 self.films = open.films;
+                self.desks = open.desks;
                 self.look_for_faces();
                 self.look_for_the_hung();
             }
@@ -296,6 +300,13 @@ impl App for Panel {
                     } else {
                         window.close();
                     }
+                }
+            }
+
+            Message::Show(desk) => self.desks.show(desk),
+            Message::Send(windows, desk) => {
+                for window in &windows {
+                    window.send(desk);
                 }
             }
 
@@ -404,6 +415,7 @@ impl Panel {
             order: Vec::new(),
             kept_lit_by: None,
             films: 0,
+            desks: Desks::default(),
             bell: sources.as_ref().map(|sources| sources.windows.bell()),
             faces: None,
             settings,
@@ -578,6 +590,7 @@ impl Panel {
                 vec![whole(start.told("Programs"))]
             }
 
+            Part::Desks => self.pager(),
             Part::Windows => self.buttons(),
             Part::Space => vec![Element::Spread],
 
@@ -624,6 +637,53 @@ impl Panel {
                 vec![whole(time.told(self.dates.date(self.now.date())))]
             }
         }
+    }
+
+    fn pager(&self) -> Vec<Element<Message>> {
+        const BESIDE_ONE_ANOTHER: usize = 2;
+
+        let Desks {
+            count,
+            shown,
+            asking,
+            ..
+        } = self.desks;
+
+        if count < 2 {
+            return Vec::new();
+        }
+
+        let choices: Vec<Choice<Message>> = (1..=count)
+            .map(|number| Choice {
+                text: number.to_string(),
+                tone: if asking & 1_u32.unbounded_shl(number - 1) != 0 {
+                    Tone::Warning
+                } else if number == shown {
+                    Tone::Plain
+                } else {
+                    Tone::Faint
+                },
+                means: Message::Show(number),
+            })
+            .collect();
+        let chosen = shown.saturating_sub(1) as usize;
+
+        if !is_upright(&self.settings) {
+            return vec![Element::Choices(choices, Some(chosen))];
+        }
+
+        let rows = choices
+            .chunks(BESIDE_ONE_ANOTHER)
+            .zip(0..)
+            .map(|(row, place)| {
+                let is_in_it = chosen / BESIDE_ONE_ANOTHER == place;
+                let chosen = is_in_it.then_some(chosen % BESIDE_ONE_ANOTHER);
+
+                Element::middle(Element::Choices(row.to_vec(), chosen))
+            })
+            .collect();
+
+        vec![Element::column(rows)]
     }
 
     fn buttons(&self) -> Vec<Element<Message>> {
@@ -707,9 +767,11 @@ impl Panel {
         let panel = &self.settings.panel;
 
         let is_shown = |window: &&OpenWindow| {
-            !panel.is_everywhere
+            let is_on_the_screen = !panel.is_everywhere
                 || !panel.shows_only_its_windows
-                || self.on.as_ref() == Some(&window.screen)
+                || self.on.as_ref() == Some(&window.screen);
+
+            window.is_here && is_on_the_screen
         };
         let shown: Vec<OpenWindow> = self.open.iter().filter(is_shown).cloned().collect();
         let mut all = stacks(&shown, &panel.pinned, panel.is_stacked, |program| {
@@ -747,7 +809,7 @@ impl Panel {
             ([window], _) => Some(Message::Pressed(window.clone())),
             _ => None,
         };
-        let menu = menu_of(stack.clone(), known.entry.clone());
+        let menu = menu_of(stack.clone(), known.entry.clone(), self.desks.count);
 
         if stack.windows.is_empty() || !self.shows_names() {
             return Element::Tile(Tile {
@@ -815,7 +877,7 @@ fn place_for(settings: &Settings) -> Place {
     }
 }
 
-fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>) -> Menus<Message> {
+fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>, desks: u32) -> Menus<Message> {
     Rc::new(move || {
         let entry = |icon, text: String, means| Entry {
             means,
@@ -864,6 +926,20 @@ fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>) -> Menus<Message>
                 Message::Pin(stack.program.clone(), !stack.is_pinned),
             )
         });
+        let on = stack.windows.first().and_then(|window| window.desk);
+        let places = (1..=desks)
+            .filter(|desk| Some(*desk) != on)
+            .map(|desk| (format!("To desktop {desk}"), Some(desk)))
+            .chain(on.map(|_| ("To all desktops".to_owned(), None)))
+            .filter(|_| desks > 1 && !stack.windows.is_empty())
+            .map(|(text, desk)| {
+                entry(
+                    Icon::Arrow,
+                    text,
+                    Message::Send(stack.windows.clone(), desk),
+                )
+            })
+            .collect();
         let close = (!stack.windows.is_empty()).then(|| {
             let text = match stack.windows.as_slice() {
                 [window] if window.is_hung => "End it",
@@ -881,6 +957,7 @@ fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>) -> Menus<Message>
         [
             windows,
             start.chain(pin).collect(),
+            places,
             close.into_iter().collect(),
         ]
         .into_iter()

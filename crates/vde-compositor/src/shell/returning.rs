@@ -21,6 +21,7 @@ pub struct Stood {
     pub floating: Rect,
     pub placement: Placement,
     pub is_minimized: bool,
+    pub desk: u32,
     app_id: String,
     title: String,
 }
@@ -51,13 +52,14 @@ impl fmt::Display for Stood {
 
         write!(
             formatter,
-            "{}\t{}\t{}\t{}\t{}\t{placement}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{placement}\t{}\t{}\t{}\t{}",
             self.process,
             origin.x,
             origin.y,
             size.width,
             size.height,
             self.is_minimized,
+            self.desk,
             on_one_line(&self.app_id),
             on_one_line(&self.title),
         )
@@ -77,6 +79,7 @@ impl FromStr for Stood {
             height,
             placement,
             is_minimized,
+            desk,
             app_id,
             title,
         ] = parts.as_slice()
@@ -95,6 +98,7 @@ impl FromStr for Stood {
                 tile => Placement::Tiled(tile.parse().map_err(|NoTile| NoWindow)?),
             },
             is_minimized: is_minimized == "true",
+            desk: desk.parse().map_err(|_| NoWindow)?,
             app_id: app_id.to_owned(),
             title: title.to_owned(),
         })
@@ -171,6 +175,17 @@ impl Shell {
             .map(|(_, window, is_minimized)| (*window, *is_minimized));
 
         self.desktop.arrange(order);
+
+        let last = self
+            .returning
+            .returned
+            .iter()
+            .rfind(|(.., is_minimized)| !is_minimized)
+            .and_then(|(_, window, _)| self.desktop.desk_of(*window));
+
+        if let Some(desk) = last {
+            self.desktop.go_to(desk);
+        }
     }
 
     pub(super) fn windows_have_moved(&mut self) {
@@ -214,6 +229,7 @@ impl Shell {
                     floating: window.floating,
                     placement: window.placement,
                     is_minimized: window.is_minimized,
+                    desk: self.desktop.desk_of(id).unwrap_or_default(),
                     app_id: toplevel.app_id.clone(),
                     title: toplevel.title.clone(),
                 })
@@ -275,6 +291,7 @@ mod tests {
             floating: Rect::new(-3, 4, 500, 600),
             placement: Placement::Maximized,
             is_minimized: true,
+            desk: 2,
             app_id: "program".to_owned(),
             title: "A title\twith a gap".to_owned(),
         };
