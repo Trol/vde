@@ -182,6 +182,10 @@ the system.
 **Which program opens a kind of file is kept in the person's own `mimeapps.list`**, read and edited by `Openers` in `vde-programs`
 for both the file manager and the settings, leaving everything else in the file untouched.
 
+**What the machine is made of is read from `/proc`, `/sys` and `/etc` on another thread**, never by starting programs, with the
+graphics card's name taken from the Vulkan adapter `vde-render` already opened; copying those details leaves out the machine's name
+and anything private.
+
 **Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a
 gap a pointer cannot cross or a part shown twice, and from then on all of them are written down by where they stand.
 

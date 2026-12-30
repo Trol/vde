@@ -51,6 +51,7 @@ pub struct Desk<M> {
     pub(crate) raises: Option<&'static str>,
     pub(crate) posted: Receiver<M>,
     post: Post<M>,
+    adapter: Option<String>,
 }
 
 impl<M> Clone for Post<M> {
@@ -96,7 +97,17 @@ impl<M> Desk<M> {
             raises: None,
             posted,
             post: Post { sender, waker },
+            adapter: None,
         }
+    }
+
+    pub(crate) fn with_adapter(mut self, adapter: String) -> Self {
+        self.adapter = Some(adapter);
+        self
+    }
+
+    pub fn adapter(&self) -> Option<&str> {
+        self.adapter.as_deref()
     }
 
     pub fn say(&mut self, text: impl Into<String>) {

@@ -179,7 +179,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The wallpaper fitted, centred or tiled, and another one on each screen.
 - [M] Settings: language, region, time zone and the clock set by the network.
 - [M] Settings: addresses, DNS and proxy of a network, and a VPN made or read from a file.
-- [S] Settings: a page about the machine and the version of VDE.
 - [M] Settings: people, their names, pictures and passwords.
 - [M] Settings: printers.
 - [M] For those who see or type with difficulty: a magnifier of the screen, high contrast, and keys that stick, wait or do not repeat.

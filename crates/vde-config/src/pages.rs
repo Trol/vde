@@ -17,6 +17,7 @@ pub enum Page {
     Beginning,
     Defaults,
     Shortcuts,
+    About,
 }
 
 impl Page {
@@ -50,6 +51,7 @@ impl Page {
                 Self::Beginning,
                 Self::Defaults,
                 Self::Shortcuts,
+                Self::About,
             ],
         ),
     ];
@@ -115,6 +117,7 @@ impl Page {
                 "Shortcuts",
                 "Click one and press the new keys. Backspace leaves it without.",
             ),
+            Self::About => ("About", "This machine and the version of VDE."),
         }
     }
 }

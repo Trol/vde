@@ -1,3 +1,4 @@
+pub mod about;
 pub mod accent;
 mod animations;
 pub mod appearance;
@@ -38,6 +39,7 @@ pub const fn icon_of(page: Page) -> Icon {
         Page::Beginning => Icon::Power,
         Page::Defaults => Icon::Open,
         Page::Shortcuts => Icon::Command,
+        Page::About => Icon::Drive,
     }
 }
 
@@ -65,6 +67,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Pointing => pointing::fill(&mut sheet),
         Page::Rest => rest::fill(&mut sheet),
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),
+        Page::About => about::fill(&mut sheet, app),
         Page::Defaults => defaults::fill(&mut sheet, app),
         Page::Beginning => sheet.free("", app.beginning.view()),
 

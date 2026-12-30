@@ -24,6 +24,7 @@ use vde_work::{Asked, Choosing, Chosen, Rule, Sort, answered_by};
 use crate::{
     error::Result,
     pages::{
+        about::About,
         accent,
         appearance::{self, Packs, Walls},
         beginning::{self, Beginning},
@@ -56,6 +57,7 @@ pub struct SettingsApp {
     sought_in_the_leaf: String,
     beginning: Beginning,
     defaults: Defaults,
+    about: About,
     connections: Connections,
     settings: Settings,
     choices: Choices,
@@ -98,6 +100,8 @@ pub enum Message {
     Heard(Heard),
     Beginning(beginning::Asked),
     Defaults(defaults::Asked),
+    About(Box<About>),
+    CopyAbout,
     Icon(Option<Picture>),
 }
 
@@ -399,6 +403,7 @@ impl App for SettingsApp {
     fn begin(&mut self, desk: &mut Desk<Message>) {
         self.look_for_the_icon(desk);
         Self::look_for_the_programs(desk);
+        About::look(desk.adapter().map(str::to_owned), &desk.post());
 
         if self.page != Page::Defaults {
             self.defaults.look(&desk.post());
@@ -582,6 +587,12 @@ impl App for SettingsApp {
             Message::Icon(icon) => self.icon = icon,
             Message::Beginning(asked) => self.beginning.take(asked, desk),
             Message::Defaults(asked) => self.defaults.take(asked, desk),
+            Message::About(about) => self.about = *about,
+
+            Message::CopyAbout => {
+                desk.copy(self.about.copied());
+                desk.say("Copied");
+            }
             Message::Network(asked) => self.connections.of_the_network(asked, &desk.post()),
             Message::Bluetooth(asked) => self.connections.of_bluetooth(asked),
             Message::Sound(asked) => self.connections.of_sound(asked),
