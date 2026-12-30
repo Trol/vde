@@ -84,6 +84,7 @@ impl Shell {
                 continue;
             }
 
+            surface.awaits_a_beat = None;
             due.callbacks.append(&mut surface.callbacks);
 
             for feedback in std::mem::take(&mut surface.feedbacks) {

@@ -7,7 +7,7 @@ pub use crate::{
     error::{Error, Result},
     settings::{
         Arranged, Buttons, Corner, Files, Icons, Keyboard, Notifications, Opens, Panel, Part,
-        Pointer, Screen, Settings, Sorted, Start, Text, VERSION, Wallpaper,
+        Pointer, Rest, Screen, Settings, Sorted, Start, Text, VERSION, Wallpaper,
     },
     watch::Watch,
 };

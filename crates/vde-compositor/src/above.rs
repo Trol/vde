@@ -54,6 +54,7 @@ impl Pointed {
             area: self.area,
             seen: self.seen,
             picture: self.picture.clone(),
+            opacity: 1.0,
         }
     }
 }

@@ -134,6 +134,10 @@ impl Monitor {
         &self.output.connector.name
     }
 
+    pub const fn period(&self) -> Duration {
+        self.period
+    }
+
     pub fn shown(&self) -> Shown {
         Shown {
             name: self.name().to_owned(),
@@ -235,6 +239,12 @@ impl Monitor {
             self.front = self.front.other();
             self.waiting.was_shown(at, self.period);
         }
+    }
+
+    pub fn darken(&mut self) -> Result<()> {
+        self.output.darken()?;
+        self.was_taken_away();
+        Ok(())
     }
 
     pub fn was_taken_away(&mut self) {

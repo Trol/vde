@@ -15,6 +15,7 @@ pub struct Image {
     pub area: Rect,
     pub seen: Seen,
     pub picture: Picture,
+    pub opacity: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -62,7 +63,7 @@ impl Scene {
     }
 
     pub fn image(&mut self, image: Image) {
-        if !image.area.is_empty() {
+        if !image.area.is_empty() && image.opacity > 0.0 {
             self.items.push(Item::Image(image));
         }
     }

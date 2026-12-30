@@ -3,7 +3,7 @@ mod error;
 use std::{env, path::PathBuf, process::ExitCode};
 
 use vde_config::{
-    Arranged, Buttons, Corner, Notifications, Opens, Panel, Part, Settings, Start, Text,
+    Arranged, Buttons, Corner, Notifications, Opens, Panel, Part, Rest, Settings, Start, Text,
 };
 use vde_core::Edge;
 use vde_theme::Appearance;
@@ -39,6 +39,7 @@ const CORNER: &str = "notifications.corner";
 const AT_MOST: &str = "notifications.at-most";
 const SECONDS: &str = "notifications.seconds";
 const QUIET: &str = "notifications.quiet";
+const DARKENS: &str = "rest.darkens-after";
 const LAYOUT: &str = "keyboard.layout";
 const VARIANT: &str = "keyboard.variant";
 const OPTIONS: &str = "keyboard.options";
@@ -165,6 +166,7 @@ impl SettingsApp {
             AT_MOST => settings.notifications.at_most = whole(usual.notifications.at_most),
             QUIET => settings.notifications.is_quiet = *said == Said::Yes(true),
             SECONDS => settings.notifications.seconds = whole(usual.notifications.seconds),
+            DARKENS => settings.rest.darkens_after = whole(usual.rest.darkens_after),
             LAYOUT => settings.keyboard.layout = (!text.is_empty()).then(|| text.to_owned()),
             VARIANT => text.clone_into(&mut settings.keyboard.variant),
             OPTIONS => {
@@ -522,6 +524,22 @@ impl SettingsApp {
         })
     }
 
+    fn of_rest(&self) -> Field {
+        let minutes = |count: u32| number(count, (0, 60), "min");
+
+        Field {
+            section: 4,
+            group: "Rest",
+            ..Field::new(
+                DARKENS,
+                "Dark after",
+                "How long nobody is here before the screens go dark. With 0 they stay lit",
+                minutes(self.settings.rest.darkens_after),
+                &minutes(Rest::default().darkens_after),
+            )
+        }
+    }
+
     fn of_the_keyboard(&self) -> impl Iterator<Item = Field> {
         let keyboard = &self.settings.keyboard;
 
@@ -587,7 +605,7 @@ impl Book for SettingsApp {
             ("Panel", Icon::Window, vec!["Place", "Windows", "Parts"]),
             ("Start menu", Icon::Start, vec!["Menu"]),
             ("Notifications", Icon::Bell, vec!["Shown"]),
-            ("Screens", Icon::Maximize, vec!["Size"]),
+            ("Screens", Icon::Maximize, vec!["Size", "Rest"]),
             ("Keyboard", Icon::Keys, vec!["Layout"]),
         ]
         .into_iter()
@@ -607,6 +625,7 @@ impl Book for SettingsApp {
             .chain(self.of_the_menu())
             .chain(self.of_notifications())
             .chain(self.of_the_screens())
+            .chain([self.of_rest()])
             .chain(self.of_the_keyboard())
             .collect()
     }

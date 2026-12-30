@@ -219,6 +219,7 @@ impl Taker {
             area: Rect::new(0, 0, size.width, size.height),
             seen: Seen::WHOLE,
             picture: renderer.imported(&memory)?,
+            opacity: 1.0,
         });
         seen.draw(&scene, Half::First)?;
         Ok(seen.pixels()?.ok_or("nothing was drawn")?)

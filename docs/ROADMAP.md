@@ -50,8 +50,8 @@ seen answer sooner goes first.
 - [S] Networks where no NetworkManager runs.
 - [S] What is pinned to the panel put in another order by dragging it.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
-- [S] `ext-idle-notify-v1`, `idle-inhibit-v1` and `ext-session-lock-v1`, for tools of others.
-- [S] `alpha-modifier-v1`, `content-type-v1`, `fifo-v1` and `commit-timing-v1`.
+- [S] `ext-session-lock-v1`, for the lockers of others.
+- [S] Programs that ask over D-Bus that the screens stay lit, as some browsers and games do.
 - [S] A window that asks to be seen and may not come to the front, told apart in the panel.
 - [S] Pointers that move, such as the one that waits, moving.
 - [S] A list of the windows, shown while they are switched by the keyboard.

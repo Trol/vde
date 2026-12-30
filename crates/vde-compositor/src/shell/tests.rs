@@ -1,9 +1,11 @@
 mod capture;
 mod clipboard;
+mod idle;
 mod knobs;
 mod launcher;
 mod layer;
 mod manners;
+mod pacing;
 mod parts;
 mod pointers;
 mod switching;
@@ -137,6 +139,7 @@ struct Heard {
     turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,
     windows: Vec<watcher::Told>,
     taken: Vec<capture::Taken>,
+    idled: Vec<bool>,
     listed: Vec<ExtForeignToplevelHandleV1>,
 }
 

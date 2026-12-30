@@ -1,9 +1,10 @@
-use std::{collections::VecDeque, mem, ops::Range};
+use std::{collections::VecDeque, mem, ops::Range, time::Duration};
 
 use vde_core::{Point, Rect, Scale, Seen, Size, Turned};
 use vde_wm::WindowId;
 use wayland_protocols::{
     wp::{
+        content_type::v1::server::wp_content_type_v1::Type,
         fractional_scale::v1::server::wp_fractional_scale_v1::WpFractionalScaleV1,
         linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1,
         presentation_time::server::wp_presentation_feedback::WpPresentationFeedback,
@@ -15,6 +16,7 @@ use wayland_server::protocol::{wl_callback::WlCallback, wl_surface::WlSurface};
 
 use super::{
     buffer::{Attached, Fence},
+    pacing::Paced,
     presented::discard,
     timeline::Point as Reached,
 };
@@ -121,6 +123,11 @@ pub struct Change {
     pub moved: Point,
     pub acquire: Option<Reached>,
     pub release: Option<Reached>,
+    pub sets_a_beat: bool,
+    pub follows_a_beat: bool,
+    pub not_before: Option<Duration>,
+    pub content: Option<Type>,
+    pub opacity: Option<f32>,
 }
 
 impl Change {
@@ -143,6 +150,9 @@ impl Change {
         self.touched = later.touched.or(self.touched.take());
         self.moved.x = self.moved.x.saturating_add(later.moved.x);
         self.moved.y = self.moved.y.saturating_add(later.moved.y);
+        self.sets_a_beat |= later.sets_a_beat;
+        self.content = later.content.or(self.content);
+        self.opacity = later.opacity.or(self.opacity);
     }
 }
 
@@ -171,6 +181,10 @@ pub struct Surface {
     pub feedbacks: Vec<WpPresentationFeedback>,
     pub stack: Vec<SurfaceId>,
     pub moved: Point,
+    pub paced: Paced,
+    pub awaits_a_beat: Option<Duration>,
+    pub content: Type,
+    pub opacity: f32,
     pixels: Option<Size>,
     scale: i32,
     turned: Turned,
@@ -198,6 +212,10 @@ impl Surface {
             feedbacks: Vec::new(),
             stack: vec![id],
             moved: Point::default(),
+            paced: Paced::default(),
+            awaits_a_beat: None,
+            content: Type::None,
+            opacity: 1.0,
             pixels: None,
             scale: 1,
             turned: Turned::default(),
@@ -291,6 +309,8 @@ impl Surface {
         self.turned = change.turned.unwrap_or(self.turned);
         self.source = change.source.unwrap_or(self.source);
         self.destination = change.destination.unwrap_or(self.destination);
+        self.content = change.content.unwrap_or(self.content);
+        self.opacity = change.opacity.unwrap_or(self.opacity);
 
         if let Some(attached) = change.attached {
             let mut rows = self.damaged(&change.damage);

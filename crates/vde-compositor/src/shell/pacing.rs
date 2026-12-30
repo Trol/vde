@@ -1,0 +1,330 @@
+use std::time::Duration;
+
+use wayland_protocols::wp::{
+    alpha_modifier::v1::server::{
+        wp_alpha_modifier_surface_v1::{self, WpAlphaModifierSurfaceV1},
+        wp_alpha_modifier_v1::{self, WpAlphaModifierV1},
+    },
+    commit_timing::v1::server::{
+        wp_commit_timer_v1::{self, WpCommitTimerV1},
+        wp_commit_timing_manager_v1::{self, WpCommitTimingManagerV1},
+    },
+    content_type::v1::server::{
+        wp_content_type_manager_v1::{self, WpContentTypeManagerV1},
+        wp_content_type_v1::{self, Type, WpContentTypeV1},
+    },
+    fifo::v1::server::{
+        wp_fifo_manager_v1::{self, WpFifoManagerV1},
+        wp_fifo_v1::{self, WpFifoV1},
+    },
+};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
+
+use super::{
+    Shell,
+    surface::{Change, Surface, SurfaceId},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Beat {
+    pub shown: Duration,
+    pub period: Duration,
+}
+
+#[derive(Debug, Default)]
+pub struct Paced {
+    fifo: Option<WpFifoV1>,
+    timer: Option<WpCommitTimerV1>,
+    content: Option<WpContentTypeV1>,
+    clearness: Option<WpAlphaModifierSurfaceV1>,
+}
+
+impl Shell {
+    pub fn time_is(&mut self, now: Duration) {
+        self.now = now;
+        self.grow_idle();
+    }
+
+    pub fn beats_on(&mut self, screen: &str, beat: Beat) {
+        if let Some(known) = self
+            .screens
+            .iter_mut()
+            .find(|known| known.shown.name == screen)
+        {
+            known.beat = Some(beat);
+        }
+    }
+
+    pub fn has_to_look_at(&self) -> Option<Duration> {
+        self.surfaces
+            .iter()
+            .filter_map(|(id, surface)| {
+                let first = surface.queued.front()?;
+
+                self.held_until(*id, surface, &first.change)
+            })
+            .chain(self.grows_idle_at())
+            .min()
+    }
+
+    pub(super) fn is_held(&self, id: SurfaceId) -> bool {
+        self.surfaces.get(&id).is_some_and(|surface| {
+            surface
+                .queued
+                .front()
+                .is_some_and(|first| self.held_until(id, surface, &first.change).is_some())
+        })
+    }
+
+    fn held_until(&self, id: SurfaceId, surface: &Surface, change: &Change) -> Option<Duration> {
+        const LONGEST_BEAT: Duration = Duration::from_millis(200);
+
+        if !change.follows_a_beat && change.not_before.is_none() || self.waits(id) {
+            return None;
+        }
+
+        let until_the_beat = surface
+            .awaits_a_beat
+            .filter(|_| change.follows_a_beat)
+            .map(|since| since + LONGEST_BEAT)
+            .filter(|until| *until > self.now);
+
+        until_the_beat.or_else(|| self.too_soon_until(surface, change.not_before?))
+    }
+
+    fn too_soon_until(&self, surface: &Surface, wanted: Duration) -> Option<Duration> {
+        const AGAIN: Duration = Duration::from_millis(1);
+
+        let beat = surface
+            .on
+            .first()
+            .and_then(|name| self.screens.iter().find(|known| known.shown.name == *name))
+            .or(self.screens.first())
+            .and_then(|screen| screen.beat);
+        let Some(Beat { shown, period }) = beat else {
+            return (self.now < wanted).then_some(wanted);
+        };
+
+        (shown + period / 2 < wanted).then(|| {
+            shown
+                .max(wanted.saturating_sub(period * 2))
+                .max(self.now + AGAIN)
+        })
+    }
+}
+
+macro_rules! given_once {
+    ($manager:ident, $requests:ident, $get:ident, $kept:ident, $exists:ident) => {
+        impl Dispatch<$manager, ()> for Shell {
+            fn request(
+                shell: &mut Self,
+                _: &Client,
+                raw: &$manager,
+                request: $requests::Request,
+                (): &(),
+                _: &DisplayHandle,
+                data: &mut DataInit<'_, Self>,
+            ) {
+                let $requests::Request::$get { id, surface } = request else {
+                    return;
+                };
+                let Some(&known) = surface.data::<SurfaceId>() else {
+                    return;
+                };
+                let made = data.init(id, known);
+
+                if let Some(surface) = shell.surfaces.get_mut(&known) {
+                    if surface.paced.$kept.is_some() {
+                        raw.post_error($requests::Error::$exists, "the surface has one already");
+                    } else {
+                        surface.paced.$kept = Some(made);
+                    }
+                }
+            }
+        }
+    };
+}
+
+given_once!(
+    WpFifoManagerV1,
+    wp_fifo_manager_v1,
+    GetFifo,
+    fifo,
+    AlreadyExists
+);
+given_once!(
+    WpCommitTimingManagerV1,
+    wp_commit_timing_manager_v1,
+    GetTimer,
+    timer,
+    CommitTimerExists
+);
+given_once!(
+    WpContentTypeManagerV1,
+    wp_content_type_manager_v1,
+    GetSurfaceContentType,
+    content,
+    AlreadyConstructed
+);
+given_once!(
+    WpAlphaModifierV1,
+    wp_alpha_modifier_v1,
+    GetSurface,
+    clearness,
+    AlreadyConstructed
+);
+
+impl Dispatch<WpFifoV1, SurfaceId> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &WpFifoV1,
+        request: wp_fifo_v1::Request,
+        id: &SurfaceId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if matches!(request, wp_fifo_v1::Request::Destroy) {
+            return;
+        }
+
+        let Some(surface) = shell.surfaces.get_mut(id) else {
+            raw.post_error(wp_fifo_v1::Error::SurfaceDestroyed, "the surface is gone");
+            return;
+        };
+
+        match request {
+            wp_fifo_v1::Request::SetBarrier => surface.pending.sets_a_beat = true,
+            wp_fifo_v1::Request::WaitBarrier => surface.pending.follows_a_beat = true,
+            _ => {}
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &WpFifoV1, id: &SurfaceId) {
+        if let Some(surface) = shell.surfaces.get_mut(id) {
+            surface.paced.fifo.take_if(|known| known == raw);
+        }
+    }
+}
+
+impl Dispatch<WpCommitTimerV1, SurfaceId> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &WpCommitTimerV1,
+        request: wp_commit_timer_v1::Request,
+        id: &SurfaceId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        const NANOS_OF_A_SECOND: u32 = 1_000_000_000;
+
+        let wp_commit_timer_v1::Request::SetTimestamp {
+            tv_sec_hi,
+            tv_sec_lo,
+            tv_nsec,
+        } = request
+        else {
+            return;
+        };
+        let Some(surface) = shell.surfaces.get_mut(id) else {
+            raw.post_error(
+                wp_commit_timer_v1::Error::SurfaceDestroyed,
+                "the surface is gone",
+            );
+            return;
+        };
+
+        if tv_nsec >= NANOS_OF_A_SECOND {
+            raw.post_error(
+                wp_commit_timer_v1::Error::InvalidTimestamp,
+                "a second has fewer nanoseconds",
+            );
+        } else if surface.pending.not_before.is_some() {
+            raw.post_error(
+                wp_commit_timer_v1::Error::TimestampExists,
+                "the time was said already",
+            );
+        } else {
+            surface.pending.not_before = Some(Duration::new(
+                u64::from(tv_sec_hi) << 32 | u64::from(tv_sec_lo),
+                tv_nsec,
+            ));
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &WpCommitTimerV1, id: &SurfaceId) {
+        if let Some(surface) = shell.surfaces.get_mut(id) {
+            surface.paced.timer.take_if(|known| known == raw);
+        }
+    }
+}
+
+impl Dispatch<WpContentTypeV1, SurfaceId> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &WpContentTypeV1,
+        request: wp_content_type_v1::Request,
+        id: &SurfaceId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if let wp_content_type_v1::Request::SetContentType { content_type } = request
+            && let Some(surface) = shell.surfaces.get_mut(id)
+        {
+            surface.pending.content = content_type.into_result().ok();
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &WpContentTypeV1, id: &SurfaceId) {
+        if let Some(surface) = shell.surfaces.get_mut(id)
+            && surface
+                .paced
+                .content
+                .take_if(|known| known == raw)
+                .is_some()
+        {
+            surface.pending.content = Some(Type::None);
+        }
+    }
+}
+
+impl Dispatch<WpAlphaModifierSurfaceV1, SurfaceId> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &WpAlphaModifierSurfaceV1,
+        request: wp_alpha_modifier_surface_v1::Request,
+        id: &SurfaceId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let wp_alpha_modifier_surface_v1::Request::SetMultiplier { factor } = request else {
+            return;
+        };
+
+        match shell.surfaces.get_mut(id) {
+            Some(surface) => {
+                surface.pending.opacity = Some((f64::from(factor) / f64::from(u32::MAX)) as f32);
+            }
+
+            None => raw.post_error(
+                wp_alpha_modifier_surface_v1::Error::NoSurface,
+                "the surface is gone",
+            ),
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &WpAlphaModifierSurfaceV1, id: &SurfaceId) {
+        if let Some(surface) = shell.surfaces.get_mut(id)
+            && surface
+                .paced
+                .clearness
+                .take_if(|known| known == raw)
+                .is_some()
+        {
+            surface.pending.opacity = Some(1.0);
+        }
+    }
+}

@@ -173,10 +173,11 @@ impl Canvas {
                     area,
                     seen,
                     picture,
+                    opacity,
                 }) => steps.push(Step::Stroke(Stroke::Picture {
                     area: sides_of(area),
                     seen: *seen,
-                    opacity: 1.0,
+                    opacity: *opacity,
                     texture: &picture.texture,
                 })),
 
@@ -359,6 +360,7 @@ mod tests {
             area: Rect::new(0, 0, SIZE.width, SIZE.height),
             seen: Seen::WHOLE,
             picture,
+            opacity: 1.0,
         });
         canvas.draw(&scene, Half::First).unwrap();
 
@@ -396,6 +398,7 @@ mod tests {
             area: Rect::new(0, 0, SIZE.width, SIZE.height),
             seen: Seen::WHOLE,
             picture,
+            opacity: 1.0,
         });
         canvas.draw(&scene, Half::First).unwrap();
 
@@ -453,6 +456,7 @@ mod tests {
             area: Rect::new(0, 0, SIZE.width, SIZE.height),
             seen: Seen::WHOLE,
             picture: seen,
+            opacity: 1.0,
         });
         canvas.draw(&again, Half::Second).unwrap();
 
@@ -705,6 +709,7 @@ mod tests {
                     area: Rect::new(0, y, SIZE.width, SIZE.height),
                     seen: Seen::WHOLE,
                     picture: picture.clone(),
+                    opacity: 1.0,
                 });
             }
 
@@ -776,6 +781,7 @@ mod tests {
                 .picture(SIZE, true)
                 .unwrap()
                 .lent_by(Rc::clone(&lender) as Rc<dyn Any>),
+            opacity: 1.0,
         });
         canvas.draw(&scene, Half::First).unwrap();
         drop(scene);

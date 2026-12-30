@@ -20,7 +20,8 @@ use crate::{
     monitor::{Monitor, Wishes},
     shapes::Shaped,
     shell::{
-        Attached, Buffer, Drawn, Gpu, Look, Placed, Pointer, Rows, Shell, SurfaceId, View, Written,
+        Attached, Beat, Buffer, Drawn, Gpu, Look, Placed, Pointer, Rows, Shell, SurfaceId, View,
+        Written,
     },
 };
 
@@ -39,6 +40,7 @@ pub struct Graphics {
     imported: HashMap<u64, Option<Picture>>,
     captures: Captures,
     is_ours: bool,
+    rests: bool,
     last_number: u64,
 }
 
@@ -65,13 +67,33 @@ impl Graphics {
         }
     }
 
+    pub fn rest(&mut self, rests: bool) {
+        if self.rests == rests || !self.is_ours {
+            return;
+        }
+
+        self.rests = rests;
+
+        for monitor in &mut self.monitors {
+            if !rests {
+                monitor.has_changed();
+            } else if let Err(error) = monitor.darken() {
+                tracing::warn!(
+                    screen = monitor.name(),
+                    error = &error as &dyn std::error::Error,
+                    "a screen does not go dark"
+                );
+            }
+        }
+    }
+
     pub fn came_back(&mut self) -> Result<()> {
         self.was_given_up();
         self.clear()
     }
 
     pub fn next_start(&mut self, now: Duration) -> Option<Duration> {
-        if !self.is_ours {
+        if !self.is_ours || self.rests {
             return None;
         }
 
@@ -79,6 +101,17 @@ impl Graphics {
             .iter_mut()
             .filter_map(|monitor| monitor.rhythm.starts(now))
             .min()
+    }
+
+    pub fn beats(&self, now: Duration) -> impl Iterator<Item = (&str, Beat)> {
+        self.monitors.iter().map(move |monitor| {
+            let beat = Beat {
+                shown: monitor.rhythm.next_beat(now),
+                period: monitor.period(),
+            };
+
+            (monitor.name(), beat)
+        })
     }
 
     pub fn heed(&mut self, wishes: &Wishes) {
@@ -235,7 +268,7 @@ impl Graphics {
     }
 
     pub fn draw(&mut self, shell: &mut Shell, now: Duration) -> Result<()> {
-        if !self.is_ours {
+        if !self.is_ours || self.rests {
             return Ok(());
         }
 
@@ -350,6 +383,7 @@ impl Graphics {
             surface,
             area,
             seen,
+            opacity,
         } in shell.placed_of(view.only)
         {
             if let Some(kept) = self.kept.get(&surface) {
@@ -365,6 +399,7 @@ impl Graphics {
                     area: moved(scale.area(within)),
                     seen,
                     picture: kept.picture.clone(),
+                    opacity,
                 });
             }
         }
@@ -494,6 +529,7 @@ impl Graphics {
             imported: HashMap::new(),
             captures: Captures::default(),
             is_ours: false,
+            rests: false,
             last_number: 0,
         };
 

@@ -7,7 +7,7 @@ use wayland_server::{
     protocol::wl_output::{self, Mode, Subpixel, Transform, WlOutput},
 };
 
-use super::Shell;
+use super::{Shell, pacing::Beat};
 
 const NAMED_SINCE: u32 = 4;
 pub const DONE_SINCE: u32 = 2;
@@ -26,6 +26,7 @@ pub struct Screen {
     pub shown: Shown,
     pub area: Rect,
     pub bound: Vec<WlOutput>,
+    pub beat: Option<Beat>,
     global: GlobalId,
 }
 
@@ -56,6 +57,7 @@ impl Shell {
                     shown,
                     area,
                     bound: Vec::new(),
+                    beat: None,
                 },
             };
 

@@ -2,6 +2,7 @@ use std::{
     collections::BTreeMap,
     env, fs, io,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
@@ -141,6 +142,12 @@ pub struct Notifications {
     pub is_quiet: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Rest {
+    pub darkens_after: u32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Sorted {
@@ -187,6 +194,7 @@ pub struct Settings {
     pub start: Start,
     pub wallpaper: Wallpaper,
     pub notifications: Notifications,
+    pub rest: Rest,
     pub files: Files,
 }
 
@@ -301,6 +309,21 @@ impl Default for Notifications {
     }
 }
 
+impl Default for Rest {
+    fn default() -> Self {
+        Self { darkens_after: 10 }
+    }
+}
+
+impl Rest {
+    pub fn darkens(&self) -> Option<Duration> {
+        const SECONDS_OF_A_MINUTE: u64 = 60;
+
+        (self.darkens_after > 0)
+            .then(|| Duration::from_secs(u64::from(self.darkens_after) * SECONDS_OF_A_MINUTE))
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -315,6 +338,7 @@ impl Default for Settings {
             start: Start::default(),
             wallpaper: Wallpaper::default(),
             notifications: Notifications::default(),
+            rest: Rest::default(),
             files: Files::default(),
         }
     }

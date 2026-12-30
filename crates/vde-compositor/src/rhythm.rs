@@ -6,7 +6,7 @@ use vde_pace::{Clock, Frame, Refresh};
 enum Step {
     Stale,
     Planned(Frame),
-    Awaited,
+    Awaited { shown: Duration },
     Fresh,
 }
 
@@ -36,7 +36,7 @@ impl Rhythm {
     pub fn has_changed(&mut self) {
         match self.step {
             Step::Fresh => self.step = Step::Stale,
-            Step::Awaited => self.has_changed = true,
+            Step::Awaited { .. } => self.has_changed = true,
             Step::Stale | Step::Planned(_) => {}
         }
     }
@@ -52,9 +52,19 @@ impl Rhythm {
         }
     }
 
-    pub const fn begins(&mut self, now: Duration) {
+    pub fn next_beat(&self, now: Duration) -> Duration {
+        match self.step {
+            Step::Planned(frame) => frame.shown,
+            Step::Awaited { shown } => self.clock.next(now.max(shown)).shown,
+            Step::Stale | Step::Fresh => self.clock.next(now).shown,
+        }
+    }
+
+    pub fn begins(&mut self, now: Duration) {
         self.began = Some(now);
-        self.step = Step::Awaited;
+        self.step = Step::Awaited {
+            shown: self.next_beat(now),
+        };
     }
 
     pub const fn had_nothing_to_show(&mut self) {
@@ -68,7 +78,7 @@ impl Rhythm {
     }
 
     pub fn was_shown(&mut self, at: Duration) -> bool {
-        let was_awaited = self.step == Step::Awaited;
+        let was_awaited = matches!(self.step, Step::Awaited { .. });
 
         if was_awaited {
             self.clock.was_shown(at);

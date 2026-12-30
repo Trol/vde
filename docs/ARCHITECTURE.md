@@ -75,6 +75,13 @@ or a device. Every program sees the files, and the file manager needs no second 
 **What a program hands over is never trusted.** Its shared memory is read, not mapped, so memory it takes back
 is an error and no fault. A program that breaks the protocol is cut off alone.
 
+**A picture is shown when its program wants it**: one that follows a beat (`fifo-v1`) waits until the one before it was
+taken onto a screen, and one with a time (`commit-timing-v1`) until the beat nearest to that time. No picture is held for
+longer than a fifth of a second by a screen that shows nothing.
+
+**Screens go dark once nobody is here**, unless a window that can be seen asks that they stay lit. Nothing is drawn
+meanwhile, and the first key or move lights them again.
+
 **The parts of the shell have places of their own**, asked for over `vde-shell-v1`: the wallpaper below every
 window, panels above them, notifications in a corner, overlays on top. A maximized window leaves a panel free, and one that fills the screen
 covers it. Only an overlay is given the keys. A part whose screen goes ends, and the session starts it again on

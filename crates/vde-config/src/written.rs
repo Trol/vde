@@ -151,6 +151,10 @@ impl Settings {
                 unless_usual(&self.notifications.is_quiet, &usual.notifications.is_quiet),
             ),
             (
+                ["rest", "darkens-after"],
+                unless_usual(&self.rest.darkens_after, &usual.rest.darkens_after),
+            ),
+            (
                 ["files", "arranged"],
                 unless_usual(&self.files.arranged, &usual.files.arranged),
             ),
@@ -308,7 +312,7 @@ mod tests {
 
     use crate::{
         Arranged, Buttons, Corner, Error, Files, Icons, Keyboard, Notifications, Opens, Panel,
-        Part, Pointer, Screen, Settings, Sorted, Start, Text, Wallpaper,
+        Part, Pointer, Rest, Screen, Settings, Sorted, Start, Text, Wallpaper,
     };
 
     struct Folder(PathBuf);
@@ -372,6 +376,7 @@ mod tests {
                 seconds: 12,
                 is_quiet: true,
             },
+            rest: Rest { darkens_after: 0 },
             files: Files {
                 arranged: Arranged::List,
                 sorted: Sorted::Changed,

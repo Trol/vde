@@ -130,7 +130,12 @@ impl Server {
             .filter_map(|graphics| graphics.next_start(now))
             .min();
 
-        for source in self.wait(start.map(|start| start.saturating_sub(now)))? {
+        let looks = self.wayland.shell.has_to_look_at();
+        let next = start.into_iter().chain(looks).min();
+        let sources = self.wait(next.map(|next| next.saturating_sub(now)))?;
+
+        self.tell_the_time();
+        for source in sources {
             if self.hear(source)? == Course::Leave {
                 return Ok(Course::Leave);
             }
@@ -141,10 +146,34 @@ impl Server {
         }
 
         self.wayland.shell.let_through_what_is_drawn();
+        self.rest_or_wake();
         self.take_pictures();
         self.draw()?;
         self.wayland.answer();
         Ok(Course::Stay)
+    }
+
+    fn tell_the_time(&mut self) {
+        let now = now();
+        let shell = &mut self.wayland.shell;
+
+        shell.time_is(now);
+
+        for (screen, beat) in self
+            .graphics
+            .iter()
+            .flat_map(|graphics| graphics.beats(now))
+        {
+            shell.beats_on(screen, beat);
+        }
+    }
+
+    fn rest_or_wake(&mut self) {
+        let rests = self.wayland.shell.is_at_rest();
+
+        for graphics in &mut self.graphics {
+            graphics.rest(rests);
+        }
     }
 
     fn take_pictures(&mut self) {
@@ -388,6 +417,7 @@ impl Server {
     fn tell_the_shell(&mut self) {
         let shell = &mut self.wayland.shell;
 
+        shell.rests_after(self.settings.rest.darkens());
         shell.put_notices_in(self.settings.notifications.corner);
         shell.choose_programs_by(match self.settings.start.opens {
             Opens::Menu => Way::Menu,
@@ -416,6 +446,7 @@ impl Server {
 
             Event::Back { device, fd } => {
                 self.wayland.shell.wake();
+                self.wayland.shell.someone_is_here(now());
 
                 match self.graphics_of(device) {
                     Some(graphics) => graphics.came_back()?,
@@ -453,6 +484,10 @@ impl Server {
             self.wayland.shell.let_go_of_keys();
             Vec::new()
         });
+
+        if !heard.is_empty() {
+            self.wayland.shell.someone_is_here(now());
+        }
 
         for input in heard {
             let command = match input {

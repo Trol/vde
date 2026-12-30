@@ -4,10 +4,12 @@ mod clipboard;
 mod compositor;
 mod dragging;
 mod drawn;
+mod idle;
 mod knobs;
 mod launcher;
 mod layer;
 mod manners;
+mod pacing;
 mod parts;
 mod pointers;
 mod popup;
@@ -45,6 +47,7 @@ use wayland_protocols::{
     ext::{
         data_control::v1::server::ext_data_control_manager_v1::ExtDataControlManagerV1,
         foreign_toplevel_list::v1::server::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1,
+        idle_notify::v1::server::ext_idle_notifier_v1::ExtIdleNotifierV1,
         image_capture_source::v1::server::{
             ext_foreign_toplevel_image_capture_source_manager_v1::ExtForeignToplevelImageCaptureSourceManagerV1,
             ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
@@ -52,8 +55,13 @@ use wayland_protocols::{
         image_copy_capture::v1::server::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1,
     },
     wp::{
+        alpha_modifier::v1::server::wp_alpha_modifier_v1::WpAlphaModifierV1,
+        commit_timing::v1::server::wp_commit_timing_manager_v1::WpCommitTimingManagerV1,
+        content_type::v1::server::wp_content_type_manager_v1::WpContentTypeManagerV1,
         cursor_shape::v1::server::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
+        fifo::v1::server::wp_fifo_manager_v1::WpFifoManagerV1,
         fractional_scale::v1::server::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+        idle_inhibit::zv1::server::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
         linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
         linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
         pointer_constraints::zv1::server::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1,
@@ -90,6 +98,7 @@ use self::{
     clipboard::Clipboard,
     dragging::Dragging,
     drawn::Assembled,
+    idle::Idle,
     launcher::Launchers,
     manners::Tokens,
     parts::{Layer, ShellPart},
@@ -107,6 +116,7 @@ pub use self::{
     buffer::{Attached, Buffer},
     capture::{Capture, View},
     drawn::{Drawn, Gpu},
+    pacing::Beat,
     parts::Guest,
     presented::Due,
     screens::Shown,
@@ -135,12 +145,17 @@ macro_rules! offered_as_they_are {
 offered_as_they_are!(
     ExtDataControlManagerV1,
     ExtForeignToplevelImageCaptureSourceManagerV1,
+    ExtIdleNotifierV1,
     ExtImageCopyCaptureManagerV1,
     ExtOutputImageCaptureSourceManagerV1,
     WlCompositor,
     WlDataDeviceManager,
     WlSubcompositor,
+    WpAlphaModifierV1,
+    WpCommitTimingManagerV1,
+    WpContentTypeManagerV1,
     WpCursorShapeManagerV1,
+    WpFifoManagerV1,
     WpFractionalScaleManagerV1,
     WpPointerWarpV1,
     WpSinglePixelBufferManagerV1,
@@ -150,6 +165,7 @@ offered_as_they_are!(
     XdgWmBase,
     ZwlrLayerShellV1,
     ZwlrScreencopyManagerV1,
+    ZwpIdleInhibitManagerV1,
     ZwpPointerConstraintsV1,
     ZwpPrimarySelectionDeviceManagerV1,
     ZwpRelativePointerManagerV1,
@@ -162,6 +178,7 @@ pub struct Placed {
     pub surface: SurfaceId,
     pub area: Rect,
     pub seen: Seen,
+    pub opacity: f32,
 }
 
 pub struct Shell {
@@ -193,6 +210,8 @@ pub struct Shell {
     discarded: Vec<u64>,
     last_number: u64,
     last_serial: u32,
+    now: Duration,
+    idle: Idle,
     is_stale: bool,
     has_the_pointer_moved: bool,
 }
@@ -212,10 +231,13 @@ impl Shell {
         const POINTERS: u32 = 1;
         const SHAPES: u32 = 2;
         const PRESENTATION: u32 = 2;
+        const PACES: u32 = 1;
         const OUTPUTS: u32 = 3;
         const MANNERS: u32 = 1;
         const SCALES: u32 = 1;
         const PARTS: u32 = 1;
+        const IDLE: u32 = 2;
+        const INHIBITS: u32 = 1;
 
         handle.create_global::<Self, WlCompositor, ()>(COMPOSITOR, ());
         handle.create_global::<Self, WlSubcompositor, ()>(SUBCOMPOSITOR, ());
@@ -231,6 +253,10 @@ impl Shell {
         handle.create_global::<Self, WpPointerWarpV1, ()>(POINTERS, ());
         handle.create_global::<Self, WpCursorShapeManagerV1, ()>(SHAPES, ());
         handle.create_global::<Self, WpPresentation, ()>(PRESENTATION, ());
+        handle.create_global::<Self, WpFifoManagerV1, ()>(PACES, ());
+        handle.create_global::<Self, WpCommitTimingManagerV1, ()>(PACES, ());
+        handle.create_global::<Self, WpContentTypeManagerV1, ()>(PACES, ());
+        handle.create_global::<Self, WpAlphaModifierV1, ()>(PACES, ());
         handle.create_global::<Self, WpSinglePixelBufferManagerV1, ()>(MANNERS, ());
         handle.create_global::<Self, ZxdgOutputManagerV1, ()>(OUTPUTS, ());
         handle.create_global::<Self, ZxdgDecorationManagerV1, ()>(MANNERS, ());
@@ -239,6 +265,8 @@ impl Shell {
         handle.create_global::<Self, WpFractionalScaleManagerV1, ()>(SCALES, ());
 
         handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
+        handle.create_global::<Self, ExtIdleNotifierV1, ()>(IDLE, ());
+        handle.create_global::<Self, ZwpIdleInhibitManagerV1, ()>(INHIBITS, ());
         handle.create_global::<Self, ZwlrLayerShellV1, ()>(LAYERS, ());
         handle.create_global::<Self, ExtImageCopyCaptureManagerV1, ()>(CAPTURES, ());
         handle.create_global::<Self, ExtOutputImageCaptureSourceManagerV1, ()>(CAPTURES, ());
@@ -276,6 +304,8 @@ impl Shell {
             discarded: Vec::new(),
             last_number: 0,
             last_serial: 0,
+            now: Duration::ZERO,
+            idle: Idle::default(),
             is_stale: false,
             has_the_pointer_moved: false,
         })
@@ -425,6 +455,7 @@ impl Shell {
                     surface: id,
                     area: Rect { origin, size },
                     seen,
+                    opacity: surface.opacity,
                 });
             } else if let Some(Part { at, .. }) = self.surfaces.get(part).and_then(Surface::part) {
                 let origin = Point {
@@ -506,6 +537,10 @@ impl Shell {
     }
 
     fn may_pass(&mut self, id: SurfaceId) -> bool {
+        if self.is_held(id) {
+            return false;
+        }
+
         let Some(surface) = self.surfaces.get_mut(&id) else {
             return false;
         };
@@ -551,6 +586,11 @@ impl Shell {
         let geometry = change.geometry.take();
         let is_bare = matches!(change.attached, Some(None));
         let moved = change.moved;
+
+        if change.sets_a_beat {
+            surface.awaits_a_beat = Some(self.now);
+        }
+
         let places = surface.take_on(change);
         let role = surface.role;
 

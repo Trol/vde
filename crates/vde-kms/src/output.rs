@@ -184,6 +184,20 @@ impl Output {
         Ok(())
     }
 
+    pub fn darken(&mut self) -> Result<()> {
+        if !self.is_lit {
+            return Ok(());
+        }
+
+        let mut request = AtomicModeReq::new();
+
+        self.of_crtc.set(&mut request, &[("ACTIVE", NOTHING)])?;
+        self.node
+            .commit(AtomicCommitFlags::ALLOW_MODESET, request)?;
+        self.is_lit = false;
+        Ok(())
+    }
+
     fn light(&self, request: &mut AtomicModeReq, crtc: u64) -> Result<()> {
         self.of_connector.set(request, &[("CRTC_ID", crtc)])?;
         self.of_connector.set_if_known(
