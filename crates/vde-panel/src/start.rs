@@ -1,6 +1,8 @@
 use std::{env, rc::Rc};
 
 use vde_connections::heading;
+use vde_core::Picture;
+use vde_password::{People, picture_of};
 use vde_programs::{Entry as Program, Group, Used};
 use vde_search::{Does, Ending, Finding, Learned, Search, away_from};
 use vde_toolkit::{
@@ -17,12 +19,19 @@ pub const NAME: &str = "start";
 
 const ASIDE: f32 = 12.0;
 const ROW: f32 = 34.0;
+const FACE: f32 = 28.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
     Pinned,
     All,
     Of(Group),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Who {
+    pub called: String,
+    pub picture: Option<Picture>,
 }
 
 #[derive(Clone, Debug)]
@@ -34,12 +43,14 @@ pub enum Asked {
     End(Option<Ending>),
     Learned(Learned),
     Used(Used),
+    Who(Who),
 }
 
 #[derive(Debug, Default)]
 pub struct Start {
     programs: Rc<Vec<Known>>,
     used: Used,
+    who: Who,
     known: Vec<Program>,
     pub search: Search,
     pane: Option<Pane>,
@@ -68,6 +79,7 @@ impl Start {
     pub fn take(&mut self, asked: Asked) {
         match asked {
             Asked::Used(used) => self.used = used,
+            Asked::Who(who) => self.who = who,
 
             Asked::Typed(_) => {
                 self.narrowed = None;
@@ -570,15 +582,51 @@ impl Start {
             };
         }
 
-        let person = env::var("USER").unwrap_or_default();
+        let person = if self.who.called.is_empty() {
+            env::var("USER").unwrap_or_default()
+        } else {
+            self.who.called.clone()
+        };
+        let face = self.who.picture.clone().map_or_else(
+            || avatar(initial(&person)),
+            |picture| Element::Picture(picture, FACE),
+        );
 
         Element::row(vec![
-            avatar(initial(&person)),
+            face,
             Element::heading(person),
             Element::Spread,
             Element::toned(today, Tone::Faint),
             Element::icon(Icon::Lock, Some(Message::Lock)).told(common::lock()),
         ])
+    }
+}
+
+impl Who {
+    pub fn here() -> Self {
+        const SIDE: u32 = 56;
+
+        let me = match People::who_runs_this() {
+            Ok(me) => me,
+
+            Err(error) => {
+                eprintln!("vde-panel: who is here is not known: {error}");
+                return Self::default();
+            }
+        };
+        let picture = picture_of(&me.name).and_then(|path| {
+            vde_picture::round(&path, SIDE)
+                .inspect_err(|error| {
+                    eprintln!("vde-panel: the picture of who is here is not shown: {error}");
+                })
+                .ok()
+                .map(Into::into)
+        });
+
+        Self {
+            called: me.called,
+            picture,
+        }
     }
 }
 
@@ -606,16 +654,15 @@ fn margin(letter: Option<char>) -> Element<Message> {
 }
 
 fn avatar(letter: char) -> Element<Message> {
-    const SIDE: f32 = 28.0;
     const TINTED: f32 = 0.2;
 
     let letter = String::from(letter);
 
     Element::Drawn(Drawn {
-        wide: Some(SIDE),
-        tall: SIDE,
+        wide: Some(FACE),
+        tall: FACE,
         draw: Rc::new(move |within, on| {
-            let side = on.of(SIDE);
+            let side = on.of(FACE);
             let circle = within.centered(side, side);
             let ground = mixed(on.wear.ground, on.wear.accent, TINTED);
             let ink = Ink::of(on.wear.accent_ink, ground).bold_if(true);
@@ -838,12 +885,13 @@ fn menu_of(program: &Program, settings: &Settings) -> Menus<Message> {
 
 #[cfg(test)]
 mod tests {
+    use vde_core::{Pixels, Size};
     use vde_programs::{Action, Entry, Group, Kind};
     use vde_search::{Does, Ending, Learned, OwnFile};
     use vde_status::Leaving;
     use vde_toolkit::{config::Settings, widgets::Icon};
 
-    use super::{Asked, Pane, Start, menu_of};
+    use super::{Asked, Pane, Start, Who, menu_of};
     use crate::{Message, faces::Known};
 
     fn entry(name: &str, about: &str, group: Group) -> Entry {
@@ -897,6 +945,29 @@ mod tests {
             place: "Documents".to_owned(),
             path: format!("/home/alex/Documents/{name}").into(),
         }
+    }
+
+    #[test]
+    fn the_foot_names_who_is_here_and_shows_their_picture_once_it_is_read() {
+        let mut start = Start::default();
+        let foot =
+            |start: &Start| format!("{:?}", start.foot(&Settings::default(), "today".to_owned()));
+
+        assert!(!foot(&start).contains("Picture("));
+
+        start.take(Asked::Who(Who {
+            called: "Ada Nowak".to_owned(),
+            picture: Some(
+                Pixels::clear(Size {
+                    width: 2,
+                    height: 2,
+                })
+                .into(),
+            ),
+        }));
+
+        assert!(foot(&start).contains("Ada Nowak"));
+        assert!(foot(&start).contains("Picture("));
     }
 
     #[test]

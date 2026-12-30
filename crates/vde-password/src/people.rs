@@ -1,4 +1,7 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use crate::error::{Error, Result};
 
@@ -45,6 +48,32 @@ impl Person {
     }
 }
 
+pub fn picture_of(name: &str) -> Option<PathBuf> {
+    const PICTURES: &str = "/var/lib/AccountsService/icons";
+
+    let is_a_name = !name.is_empty() && !name.contains('/') && !name.starts_with('.');
+    let picture = Path::new(PICTURES).join(name);
+
+    (is_a_name && picture.is_file()).then_some(picture)
+}
+
+pub fn administrators(groups: &str) -> impl Iterator<Item = &str> {
+    const OF_ADMINISTRATORS: [&str; 2] = ["wheel", "sudo"];
+
+    groups.lines().flat_map(|line| {
+        let mut parts = line.split(':');
+        let is_of_them = parts
+            .next()
+            .is_some_and(|group| OF_ADMINISTRATORS.contains(&group));
+        let members = parts.nth(2).filter(|_| is_of_them).unwrap_or_default();
+
+        members
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+    })
+}
+
 impl People {
     pub fn here() -> Result<Self> {
         fs::read("/etc/passwd")
@@ -77,7 +106,24 @@ impl People {
 
 #[cfg(test)]
 mod tests {
-    use super::People;
+    use super::{People, administrators, picture_of};
+
+    #[test]
+    fn administrators_are_those_of_the_groups_that_may_do_anything() {
+        let groups = "root:x:0:\nwheel:x:998:someone, other\nsudo:x:27:third\naudio:x:29:guest\n";
+
+        assert_eq!(
+            administrators(groups).collect::<Vec<_>>(),
+            ["someone", "other", "third"]
+        );
+    }
+
+    #[test]
+    fn a_picture_is_looked_for_by_a_name_and_never_by_a_path() {
+        for name in ["", "..", "../../etc/passwd", "a/b"] {
+            assert_eq!(picture_of(name), None, "{name}");
+        }
+    }
 
     const KNOWN: &str = "root:x:0:0::/root:/bin/sh\n\
                          someone:x:1000:1000:Some One,,,:/home/someone:/bin/fish\n\

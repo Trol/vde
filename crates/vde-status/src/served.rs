@@ -5,8 +5,9 @@ use std::{
 };
 
 use zbus::{
-    Connection, DBusError as _, MatchRule, Proxy, block_on, proxy::MethodFlags,
-    zvariant::DynamicType,
+    Connection, DBusError as _, MatchRule, Proxy, block_on,
+    proxy::MethodFlags,
+    zvariant::{DynamicType, Type},
 };
 
 use crate::{signals::Ears, words};
@@ -126,16 +127,30 @@ pub(crate) fn served<S: Served>(
 
 pub(crate) async fn called<B: serde::Serialize + DynamicType>(
     connection: &Connection,
-    (service, path, interface): (&str, &str, &str),
+    service: (&str, &str, &str),
     method: &str,
     body: &B,
 ) -> Result<(), NotDone> {
-    let proxy = Proxy::new(connection, service, path, interface).await?;
-    let _: Option<()> = proxy
-        .call_with_flags(method, MethodFlags::ALLOW_INTERACTIVE_AUTH, body)
-        .await?;
+    let _: Option<()> = answered(connection, service, method, body).await?;
 
     Ok(())
+}
+
+pub(crate) async fn answered<B, R>(
+    connection: &Connection,
+    (service, path, interface): (&str, &str, &str),
+    method: &str,
+    body: &B,
+) -> Result<Option<R>, NotDone>
+where
+    B: serde::Serialize + DynamicType,
+    R: for<'a> serde::Deserialize<'a> + Type,
+{
+    let proxy = Proxy::new(connection, service, path, interface).await?;
+
+    Ok(proxy
+        .call_with_flags(method, MethodFlags::ALLOW_INTERACTIVE_AUTH, body)
+        .await?)
 }
 
 fn keep_up<S: Served>(

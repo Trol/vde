@@ -333,6 +333,10 @@ and anything private.
 starts it for nothing: polkit asks the person where the service wants it, and a page whose service does not answer offers
 nothing that cannot work.
 
+**A password that is set leaves the settings only as a hash** of `yescrypt`, made on a thread of its own and handed to
+AccountsService, never on a command line and never to a log. The picture of a person is the one AccountsService keeps,
+which the login screen, the start menu and the settings all read.
+
 **Which programs have sent notifications is remembered in `$XDG_STATE_HOME/vde/notifiers`** so the settings can offer a switch for
 each; a silenced program's notices wait in the notification centre without appearing on the screen, except urgent ones.
 

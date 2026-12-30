@@ -12,6 +12,7 @@ mod language;
 mod night_light;
 mod notifications;
 mod panel;
+pub mod people;
 pub mod picker;
 pub mod pictures;
 mod pointing;
@@ -45,6 +46,7 @@ pub const fn icon_of(page: Page) -> Icon {
         Page::Network => Icon::Strong,
         Page::Security => Icon::Shield,
         Page::Rest => Icon::Lock,
+        Page::People => Icon::Person,
         Page::DateAndTime => Icon::Clock,
         Page::Language => Icon::Globe,
         Page::Ease => Icon::Reaching,
@@ -85,6 +87,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Pointing => pointing::fill(&mut sheet),
         Page::Security => security::fill(&mut sheet, app),
         Page::Rest => rest::fill(&mut sheet, app),
+        Page::People => people::fill(&mut sheet, app),
         Page::DateAndTime => date_and_time::fill(&mut sheet, app),
         Page::Ease => ease::fill(&mut sheet),
         Page::Language => {

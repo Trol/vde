@@ -5,7 +5,7 @@ use std::{
         fs::{PermissionsExt, chown},
         net::{UnixListener, UnixStream},
     },
-    path::{Path, PathBuf},
+    path::Path,
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -14,7 +14,7 @@ use std::{
 use parking_lot::Mutex;
 use rustix::net::sockopt::socket_peercred;
 use vde_greet::{Ending, Error as NotHeard, Guest, Launcher, Login, Reply, Request, Welcome, Wire};
-use vde_password::{Checker, People, Person};
+use vde_password::{Checker, People, Person, picture_of};
 
 use crate::{
     desktops::Desktops,
@@ -240,14 +240,6 @@ fn welcome(people: &People, desktops: &Desktops, memory: &Memory, last: Option<E
         desktops: desktops.all().cloned().collect(),
         last,
     }
-}
-
-fn picture_of(name: &str) -> Option<PathBuf> {
-    const PICTURES: &str = "/var/lib/AccountsService/icons";
-
-    let picture = Path::new(PICTURES).join(name);
-
-    picture.is_file().then_some(picture)
 }
 
 #[cfg(test)]

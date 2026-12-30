@@ -5,6 +5,7 @@ mod installed;
 mod keeping;
 mod numbers;
 mod pages;
+mod password;
 mod places;
 mod sheet;
 mod words;
@@ -30,8 +31,8 @@ use vde_programs::{Dress, own_icons};
 use vde_status::{Battery, Leaving, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
-    Alone, App, Aside, AskedAgain, Desk, Element, Frame, Item, Leaf, Resting, Spot, Started,
-    Stroke, Text, Tone, render::Fonts, widgets,
+    Alone, App, Aside, AskedAgain, Desk, Dialog, Element, Frame, Item, Leaf, Resting, Spot,
+    Started, Stroke, Text, Tone, render::Fonts, widgets,
 };
 use vde_words::common;
 use vde_work::{Asked, Choosing, OneSetting, Rule, Sort};
@@ -49,6 +50,7 @@ use crate::{
         date_and_time::{self, DateAndTime},
         defaults::{self, Defaults},
         icon_of, keyboard,
+        people::{self, People},
         picker::{self, Own},
         region::{self, Regions, Written},
         screens::{Known, Screens},
@@ -82,6 +84,7 @@ pub struct SettingsApp {
     defaults: Defaults,
     date_and_time: DateAndTime,
     regions: Regions,
+    people: People,
     about: About,
     notifiers: Notifiers,
     connections: Connections,
@@ -147,6 +150,7 @@ pub enum Message {
     Defaults(defaults::Asked),
     DateAndTime(date_and_time::Asked),
     Region(region::Asked),
+    People(people::Asked),
     About(Box<About>),
     CopyAbout,
     Notifiers(Notifiers),
@@ -349,6 +353,7 @@ impl SettingsApp {
     }
 
     fn turn_to(&mut self, page: Page, desk: &mut Desk<Message>) {
+        self.people.leave();
         self.page = page;
         self.marked = None;
         self.sought.clear();
@@ -358,6 +363,7 @@ impl SettingsApp {
             Page::Defaults => self.defaults.look(&desk.post()),
             Page::Notifications => Self::look_for_notifiers(desk),
             Page::Language => self.regions.look(&desk.post()),
+            Page::People => self.people.look(&desk.post()),
             Page::Appearance => self.look_at_what_is_shown(desk),
             _ => {}
         }
@@ -681,6 +687,10 @@ impl App for SettingsApp {
         self.settings.theme()
     }
 
+    fn dialog(&self) -> Option<Dialog<Message>> {
+        self.people.dialog()
+    }
+
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
         const FEW: usize = 10;
 
@@ -767,6 +777,7 @@ impl App for SettingsApp {
                 if self.sought.is_empty() && !sought.is_empty() {
                     self.date_and_time.look(&desk.post());
                     self.regions.look(&desk.post());
+                    self.people.look(&desk.post());
                 }
 
                 self.sought = sought;
@@ -815,12 +826,9 @@ impl App for SettingsApp {
             Message::ShowTheNumbers => self.show_the_numbers(desk),
 
             Message::ChooseAWallpaper => {
-                Self::choose(
-                    desk,
-                    words::no_picture_chosen,
-                    Message::Wallpaper,
-                    a_picture_chosen,
-                );
+                Self::choose(desk, words::no_picture_chosen, Message::Wallpaper, || {
+                    a_picture_chosen(words::choose_wallpaper())
+                });
             }
 
             Message::ChooseAFolderForPictures => {
@@ -907,6 +915,7 @@ impl App for SettingsApp {
             }
 
             Message::Region(asked) => self.regions.take(asked, desk),
+            Message::People(asked) => self.people.take(asked, desk),
 
             Message::About(about) => self.about = *about,
 
@@ -953,9 +962,9 @@ fn a_folder_chosen(folder: Option<PathBuf>) -> std::io::Result<Option<PathBuf>> 
     })
 }
 
-fn a_picture_chosen() -> std::io::Result<Option<PathBuf>> {
+fn a_picture_chosen(title: &str) -> std::io::Result<Option<PathBuf>> {
     chosen_by(&Choosing {
-        title: words::choose_wallpaper().to_owned(),
+        title: title.to_owned(),
         accept: Some(words::use_it().to_owned()),
         folder: env::home_dir()
             .map(|home| home.join("Pictures"))

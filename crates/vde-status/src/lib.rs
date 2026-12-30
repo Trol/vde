@@ -1,3 +1,4 @@
+mod accounts;
 mod around;
 mod battery;
 mod bluetooth;
@@ -27,6 +28,7 @@ mod uevent;
 mod words;
 
 pub use crate::{
+    accounts::{Account, AccountDeed, accounts},
     around::{Around, Lock, Nearby, NotJoined, Tunnel},
     battery::{Battery, Power, has_a_lid},
     bluetooth::{Answer, Asking, Bluetooth, Peer, Question, Radio, Sort, Told},

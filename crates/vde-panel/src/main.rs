@@ -63,7 +63,7 @@ use crate::{
     missed::Basket,
     quick::{Night, Page, Quick, Seen},
     stacks::{Belongs, Stack, put_in_order, shuffled, stacks},
-    start::{Asked, Start},
+    start::{Asked, Start, Who},
     status::{News, Status},
 };
 
@@ -387,6 +387,10 @@ impl App for Panel {
                 post.send(Message::Start(Asked::Learned(learned)));
             });
             read_what_was_used(desk.post());
+
+            if is_open {
+                read_who_is_here(desk.post());
+            }
 
             if let Some(faces) = self.faces.as_ref().filter(|_| is_open) {
                 faces.look_for_all();
@@ -1277,6 +1281,10 @@ impl Panel {
 
 fn read_what_was_used(post: vde_toolkit::Post<Message>) {
     thread::spawn(move || post.send(Message::Start(Asked::Used(Used::load()))));
+}
+
+fn read_who_is_here(post: vde_toolkit::Post<Message>) {
+    thread::spawn(move || post.send(Message::Start(Asked::Who(Who::here()))));
 }
 
 fn begin_the(program: Program, desk: &mut Desk<Message>) {

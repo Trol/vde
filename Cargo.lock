@@ -1408,6 +1408,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcf"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2044bdbade272ded4a1529324f4f30ca7b0c5b496541f2a9095bbd1c9d03cb06"
+dependencies = [
+ "base64ct",
+]
+
+[[package]]
 name = "md-5"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1920,6 +1929,16 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "salsa20"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f874456e72520ff1375a06c588eaf074b0f01f9e9e1aada45bd9b7954a6e42c"
+dependencies = [
+ "cfg-if",
+ "cipher",
+]
 
 [[package]]
 name = "scopeguard"
@@ -2976,6 +2995,8 @@ dependencies = [
  "vde-connections",
  "vde-core",
  "vde-dates",
+ "vde-password",
+ "vde-picture",
  "vde-programs",
  "vde-search",
  "vde-status",
@@ -3154,6 +3175,7 @@ dependencies = [
 name = "vde-settings"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "jiff",
  "parking_lot",
  "rustix",
@@ -3164,6 +3186,8 @@ dependencies = [
  "vde-core",
  "vde-dates",
  "vde-edid",
+ "vde-password",
+ "vde-picture",
  "vde-programs",
  "vde-scenery",
  "vde-status",
@@ -3172,6 +3196,7 @@ dependencies = [
  "vde-words",
  "vde-words-build",
  "vde-work",
+ "yescrypt",
 ]
 
 [[package]]
@@ -3693,6 +3718,21 @@ name = "yazi"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac366ea532fa8ee6a992cec9dea525b1dc284e69702f36c2ab5fbebadc81ec86"
+
+[[package]]
+name = "yescrypt"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f02bbacd58fdb2f95e4f18bb76819d9a9bfa9b2df0774ae294428652782862a6"
+dependencies = [
+ "ctutils",
+ "hmac",
+ "mcf",
+ "password-hash",
+ "pbkdf2",
+ "salsa20",
+ "sha2",
+]
 
 [[package]]
 name = "yoke"
