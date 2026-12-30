@@ -52,10 +52,10 @@ impl Default for Dates {
 
 impl Dates {
     pub fn of_the_person(hours: Hours) -> Self {
-        Self::named(&vde_words::locale_for("LC_TIME"), hours)
+        Self::in_the_region(&vde_words::locale_for("LC_TIME"), hours)
     }
 
-    fn named(locale: &str, hours: Hours) -> Self {
+    pub fn in_the_region(locale: &str, hours: Hours) -> Self {
         let (whole, variant) = locale
             .split_once('@')
             .map_or((locale, None), |(whole, variant)| (whole, Some(variant)));
@@ -137,6 +137,42 @@ impl Dates {
         } else {
             (format!("{hour:02}"), minutes, None)
         }
+    }
+
+    pub fn read_time(&self, typed: &str) -> Option<Time> {
+        const NOON: i8 = 12;
+
+        let typed = typed.trim().to_lowercase();
+        let halves = [
+            [self.halves[0], "am", "a.m."],
+            [self.halves[1], "pm", "p.m."],
+        ];
+        let (clock, half) = halves
+            .iter()
+            .enumerate()
+            .find_map(|(half, names)| {
+                names
+                    .iter()
+                    .filter(|name| !name.is_empty())
+                    .find_map(|name| typed.strip_suffix(&name.to_lowercase()))
+                    .map(|clock| (clock.trim_end(), Some(half)))
+            })
+            .unwrap_or((&typed, None));
+        let (hour, minute) = clock.split_once([':', self.before_the_minutes])?;
+        let number = |text: &str| {
+            let is_written =
+                matches!(text.len(), 1 | 2) && text.bytes().all(|b| b.is_ascii_digit());
+
+            is_written.then(|| text.parse::<i8>().ok()).flatten()
+        };
+        let (hour, minute) = (number(hour)?, number(minute)?);
+        let hour = match half {
+            Some(half) if (1..=NOON).contains(&hour) => hour % NOON + half as i8 * NOON,
+            Some(_) => return None,
+            None => hour,
+        };
+
+        Time::new(hour, minute, 0, 0).ok()
     }
 
     pub fn day_in_short(&self, date: Date) -> String {
@@ -305,7 +341,7 @@ mod tests {
     use super::Dates;
 
     fn of(locale: &str) -> Dates {
-        Dates::named(locale, Hours::Language)
+        Dates::in_the_region(locale, Hours::Language)
     }
 
     #[test]
@@ -401,11 +437,40 @@ mod tests {
         assert_eq!(of("en_US").time(noon), "12:30 PM");
         assert_eq!(of("fi_FI").time(noon), "12.30");
 
-        assert_eq!(Dates::named("it_IT", Hours::Twelve).time(night), "12:05 AM");
         assert_eq!(
-            Dates::named("en_US", Hours::TwentyFour).time(night),
+            Dates::in_the_region("it_IT", Hours::Twelve).time(night),
+            "12:05 AM"
+        );
+        assert_eq!(
+            Dates::in_the_region("en_US", Hours::TwentyFour).time(night),
             "00:05"
         );
+    }
+
+    #[test]
+    fn a_time_that_was_typed_is_read_in_either_way_of_counting() {
+        let (italian, american) = (of("it_IT"), of("en_US"));
+
+        for (dates, typed, read) in [
+            (italian, "14:05", Some(time(14, 5, 0, 0))),
+            (italian, " 7:30 ", Some(time(7, 30, 0, 0))),
+            (of("fi_FI"), "12.30", Some(time(12, 30, 0, 0))),
+            (american, "12:05 AM", Some(time(0, 5, 0, 0))),
+            (american, "12:05 pm", Some(time(12, 5, 0, 0))),
+            (american, "2:05p.m.", Some(time(14, 5, 0, 0))),
+            (american, "14:05", Some(time(14, 5, 0, 0))),
+            (american, "13:05 PM", None),
+            (italian, "24:00", None),
+            (italian, "14", None),
+            (italian, "14:5x", None),
+            (italian, "", None),
+        ] {
+            assert_eq!(dates.read_time(typed), read, "{typed}");
+        }
+
+        let written = american.time(time(23, 59, 0, 0));
+
+        assert_eq!(american.read_time(&written), Some(time(23, 59, 0, 0)));
     }
 
     #[test]

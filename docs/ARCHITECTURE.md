@@ -328,6 +328,11 @@ for both the file manager and the settings, leaving everything else in the file 
 graphics card's name taken from the Vulkan adapter `vde-render` already opened; copying those details leaves out the machine's name
 and anything private.
 
+**What belongs to the whole machine is asked of the services of the system**, such as the clock and its time zone of
+`timedate1`. `vde-status` speaks to each on a thread of its own, hears what it says of changes (`served.rs`) and never
+starts it for nothing: polkit asks the person where the service wants it, and a page whose service does not answer offers
+nothing that cannot work.
+
 **Which programs have sent notifications is remembered in `$XDG_STATE_HOME/vde/notifiers`** so the settings can offer a switch for
 each; a silenced program's notices wait in the notification centre without appearing on the screen, except urgent ones.
 

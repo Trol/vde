@@ -4,6 +4,7 @@ mod animations;
 pub mod appearance;
 pub mod beginning;
 pub mod connections;
+pub mod date_and_time;
 pub mod defaults;
 mod ease;
 pub mod keyboard;
@@ -43,6 +44,7 @@ pub const fn icon_of(page: Page) -> Icon {
         Page::Network => Icon::Strong,
         Page::Security => Icon::Shield,
         Page::Rest => Icon::Lock,
+        Page::DateAndTime => Icon::Clock,
         Page::Language => Icon::Globe,
         Page::Ease => Icon::Reaching,
         Page::Beginning => Icon::Power,
@@ -82,6 +84,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Pointing => pointing::fill(&mut sheet),
         Page::Security => security::fill(&mut sheet, app),
         Page::Rest => rest::fill(&mut sheet, app),
+        Page::DateAndTime => date_and_time::fill(&mut sheet, app),
         Page::Language => language::fill(&mut sheet),
         Page::Ease => ease::fill(&mut sheet),
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),

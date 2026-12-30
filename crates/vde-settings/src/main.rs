@@ -1,8 +1,10 @@
+mod catalogue;
 mod error;
 mod faces;
 mod keeping;
 mod numbers;
 mod pages;
+mod places;
 mod sheet;
 mod words;
 mod writing;
@@ -43,6 +45,7 @@ use crate::{
         beginning::{self, Beginning},
         connection_of,
         connections::{Connections, Heard},
+        date_and_time::{self, DateAndTime},
         defaults::{self, Defaults},
         icon_of, keyboard,
         picker::{self, Own},
@@ -75,6 +78,7 @@ pub struct SettingsApp {
     sought_in_the_leaf: String,
     beginning: Beginning,
     defaults: Defaults,
+    date_and_time: DateAndTime,
     about: About,
     notifiers: Notifiers,
     connections: Connections,
@@ -138,6 +142,7 @@ pub enum Message {
     Heard(Heard),
     Beginning(beginning::Asked),
     Defaults(defaults::Asked),
+    DateAndTime(date_and_time::Asked),
     About(Box<About>),
     CopyAbout,
     Notifiers(Notifiers),
@@ -352,6 +357,8 @@ impl SettingsApp {
             _ => {}
         }
 
+        self.date_and_time
+            .turn_to(page == Page::DateAndTime, &desk.post());
         self.connections.turn_to(connection_of(page), &desk.post());
     }
 
@@ -676,6 +683,12 @@ impl App for SettingsApp {
             return Some(self.own_colour.leaf());
         }
 
+        if name == date_and_time::ZONES {
+            let hours = self.settings.time.hours;
+
+            return Some(self.date_and_time.leaf(&self.sought_in_the_leaf, hours));
+        }
+
         let sought = &self.sought_in_the_leaf;
         let options = self.options_of(name);
 
@@ -741,7 +754,13 @@ impl App for SettingsApp {
                 );
             }
 
-            Message::Seek(sought) => self.sought = sought,
+            Message::Seek(sought) => {
+                if self.sought.is_empty() && !sought.is_empty() {
+                    self.date_and_time.look(&desk.post());
+                }
+
+                self.sought = sought;
+            }
             Message::SeekInTheLeaf(sought) => self.sought_in_the_leaf = sought,
             Message::Ruled(administrator) => self.administrator = administrator,
             Message::Kept(count, kept) => self.kept(count, kept, desk),
@@ -867,6 +886,14 @@ impl App for SettingsApp {
                 }
 
                 self.defaults.take(asked, self.keeper.as_ref());
+            }
+
+            Message::DateAndTime(asked) => {
+                let hours = self.settings.time.hours;
+
+                if let Some(zone) = self.date_and_time.take(asked, hours, desk) {
+                    self.place = Place::of_the_zone(&zone);
+                }
             }
 
             Message::About(about) => self.about = *about,

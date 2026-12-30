@@ -1,4 +1,4 @@
-use vde_config::{Buttons, Hiding, Hours, Panel, Part};
+use vde_config::{Buttons, Hiding, Panel, Part};
 use vde_core::Edge;
 use vde_toolkit::{Element, Setting, widgets::Icon};
 
@@ -58,12 +58,6 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         (words::icons(), Buttons::Icons),
         (words::panel_names(), Buttons::Names),
     ];
-    let hours = [
-        (words::panel_hours_language(), Hours::Language),
-        (words::panel_hours_twelve(), Hours::Twelve),
-        (words::panel_hours_twenty_four(), Hours::TwentyFour),
-    ];
-
     let hidings = [
         (words::panel_hides_never(), Hiding::Never),
         (words::panel_hides_when_touched(), Hiding::WhenTouched),
@@ -157,15 +151,11 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         );
     }
 
-    let clock = vec![sheet.choice(words::panel_hours(), "", &hours, |settings| {
-        &mut settings.time.hours
-    })];
     let parts = parts_of(&app.settings.panel.parts);
 
     sheet.group(words::place(), place);
     sheet.group(words::panel_what_is_on_it(), parts);
     sheet.group(words::panel_windows_on_it(), windows);
-    sheet.group(words::panel_part_time(), clock);
 }
 
 fn parts_of(shown: &[Part]) -> Vec<Row> {

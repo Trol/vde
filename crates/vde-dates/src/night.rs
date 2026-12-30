@@ -12,13 +12,14 @@ pub struct Place {
 
 impl Place {
     pub fn of_the_time_zone() -> Option<Self> {
+        Self::of_the_zone(TimeZone::system().iana_name()?)
+    }
+
+    pub fn of_the_zone(zone: &str) -> Option<Self> {
         const TABLES: [&str; 2] = [
             "/usr/share/zoneinfo/zone.tab",
             "/usr/share/zoneinfo/zone1970.tab",
         ];
-
-        let system = TimeZone::system();
-        let zone = system.iana_name()?;
 
         TABLES
             .iter()

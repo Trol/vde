@@ -180,8 +180,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-shot`: the window under the pointer tagged with its icon and name, and windows still found after a wait: `vde_windows_seen_v1` says neither title nor program,
   and a helper of the shell is not told the windows at all.
 - [S] `vde-shot`: the seconds counted down on the screen while it waits, and Escape to stop, on a surface that takes neither keys nor clicks and is gone at once.
-- [M] Settings: the region where it differs from the language, the time zone and the clock set by the network. The language chosen for VDE handed to the
-  other programs of the session too.
+- [M] Settings: the region where it differs from the language. The language chosen for VDE handed to the other programs of the session too.
+- [S] A time zone chosen in the settings is shown by the panel, the lock and the other parts at once. They take up to five minutes to see it now.
 - [M] Settings: addresses, DNS and proxy of a network, and a VPN made or read from a file.
 - [M] Settings: people, their names, pictures and passwords.
 - [M] Settings: printers.
