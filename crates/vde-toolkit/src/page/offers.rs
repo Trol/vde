@@ -1,7 +1,7 @@
 use vde_core::Rgb;
 use vde_widgets::{Along, Glider, Icon, Ink, Measure, Rect, Size, mixed, named, options_in};
 
-use super::{ASIDE, Deed, Pen, RADIUS, line_height};
+use super::{ASIDE, Deed, LANE, Pen, RADIUS, line_height};
 use crate::element::{Choice, Offers, Said, Setting};
 
 pub const SWITCHER: f32 = 34.0;
@@ -199,6 +199,35 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.ring(who, around);
     }
 
+    fn draw_what_is_said_sideways(
+        &mut self,
+        text: &str,
+        width: f32,
+        view: Rect,
+        ink: Ink,
+        who: u64,
+    ) {
+        let key = format!("said {}", named((who, text)));
+        let lane = Rect {
+            y: view.bottom() - self.on.of(LANE) / 2.0,
+            height: self.on.of(LANE),
+            ..view
+        };
+
+        self.draw_sideways(&key, (width, view, lane), |pen, whole| {
+            if whole.x < view.x {
+                pen.on.left(whole, text, ink);
+            } else {
+                let fitted = pen
+                    .on
+                    .measure
+                    .fitted_at_both_ends(text, view.width, ink.is_bold);
+
+                pen.on.left(view, &fitted, ink);
+            }
+        });
+    }
+
     pub(super) fn draw_what_is_said(&mut self, said: &Said<M>, rect: Rect, who: u64) {
         let wear = *self.on.wear;
         let size = if said.is_code {
@@ -238,19 +267,38 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
 
         let room = (right - rect.x - self.orbit_room(said)).max(0.0);
-        let text = if self.on.measure.width_as(size, false, &said.text) > room {
-            self.on.measure.fitted_at_both_ends(&said.text, room, false)
+        let width = self.on.measure.width_as(size, false, &said.text);
+        let ink = Ink::of(ink, self.behind).sized(size);
+
+        let written = if width > room && !said.is_working {
+            self.draw_what_is_said_sideways(
+                &said.text,
+                width,
+                Rect {
+                    x: right - room,
+                    width: room,
+                    ..rect
+                },
+                ink,
+                who,
+            );
+            room
         } else {
-            said.text.clone()
+            let text = if width > room {
+                self.on.measure.fitted_at_both_ends(&said.text, room, false)
+            } else {
+                said.text.clone()
+            };
+
+            self.on.right(
+                Rect {
+                    width: (right - rect.x).max(0.0),
+                    ..rect
+                },
+                &text,
+                ink,
+            )
         };
-        let written = self.on.right(
-            Rect {
-                width: (right - rect.x).max(0.0),
-                ..rect
-            },
-            &text,
-            Ink::of(ink, self.behind).sized(size),
-        );
 
         if said.is_working {
             let side = self.on.of(ORBIT);

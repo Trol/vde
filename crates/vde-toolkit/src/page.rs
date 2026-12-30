@@ -239,6 +239,8 @@ pub struct Region {
     pub most: f32,
     pub bar: Option<Bar>,
     pub is_beside_the_page: bool,
+    pub is_sideways: bool,
+    pub within: Option<usize>,
 }
 
 pub type Carded<M> = (u64, Rect, Option<Turned<M, bool>>);
@@ -452,9 +454,17 @@ impl<M: Clone> Page<M> {
     }
 
     pub fn region_at(&self, x: f32, y: f32) -> Option<&Region> {
-        self.regions
-            .iter()
-            .rfind(|region| region.most > 0.0 && region.view.holds(x, y))
+        self.scrolled_at((x, y), false)
+    }
+
+    pub fn sideways_at(&self, x: f32, y: f32) -> Option<&Region> {
+        self.scrolled_at((x, y), true)
+    }
+
+    fn scrolled_at(&self, (x, y): (f32, f32), is_sideways: bool) -> Option<&Region> {
+        self.regions.iter().rfind(|region| {
+            region.is_sideways == is_sideways && region.most > 0.0 && region.view.holds(x, y)
+        })
     }
 
     pub fn easel_at(&self, x: f32, y: f32) -> Option<(u64, &Easel)> {
@@ -479,7 +489,33 @@ impl<M: Clone> Page<M> {
     }
 
     pub fn region_of(&self, who: u64) -> Option<&Region> {
-        self.regions.get(self.of(who)?.region?)
+        self.scrolled_around(who, false)
+    }
+
+    pub fn shifted_to_show(&self, who: u64, margin: f32) -> Option<(&Region, f32)> {
+        let region = self.scrolled_around(who, true)?;
+        let rect = self.of(who)?.rect;
+
+        let before = region.view.x + margin - rect.x;
+        let after = rect.right() + margin - region.view.right();
+
+        let wanted = if before > 0.0 {
+            region.scrolled - before
+        } else {
+            region.scrolled + after.max(0.0)
+        };
+
+        Some((region, wanted.clamp(0.0, region.most)))
+    }
+
+    fn scrolled_around(&self, who: u64, is_sideways: bool) -> Option<&Region> {
+        let innermost = self.of(who)?.region;
+
+        std::iter::successors(
+            innermost.and_then(|place| self.regions.get(place)),
+            |region| self.regions.get(region.within?),
+        )
+        .find(|region| region.is_sideways == is_sideways)
     }
 
     fn view_of(&self, target: &Target<M>) -> Rect {
@@ -497,6 +533,8 @@ impl<M: Clone> Page<M> {
             most: 0.0,
             bar: None,
             is_beside_the_page: true,
+            is_sideways: false,
+            within: None,
         });
         self.targets.push(Target {
             who,
@@ -702,6 +740,10 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             Element::Scrolled(key, inner) | Element::Low(_, key, inner) => {
                 self.draw_scrolled(key, inner, rect, who);
+            }
+
+            Element::Sideways(key, inner) => {
+                self.draw_scrolled_sideways(key, inner, rect, who);
             }
 
             Element::Setting {
@@ -1172,6 +1214,8 @@ impl<M: Clone> Pen<'_, '_, M> {
             most,
             bar: None,
             is_beside_the_page: false,
+            is_sideways: false,
+            within: self.region,
         });
 
         let place = self.regions.len() - 1;
@@ -1190,6 +1234,87 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on,
         );
         self.view = view;
+        self.region = region;
+    }
+
+    fn draw_scrolled_sideways(&mut self, key: &str, inner: &Element<M>, rect: Rect, who: u64) {
+        let width = natural_width(inner, rect.width, self.on.measure);
+        let has_a_bar = width > rect.width;
+        let view = Rect {
+            height: if has_a_bar {
+                (rect.height - self.on.of(LANE)).max(0.0)
+            } else {
+                rect.height
+            },
+            ..rect
+        };
+        let lane = Rect {
+            y: view.bottom(),
+            height: self.on.of(LANE),
+            ..rect
+        };
+
+        self.draw_sideways(key, (width, view, lane), |pen, whole| {
+            pen.draw(inner, whole, named((who, key)));
+        });
+    }
+
+    pub(super) fn draw_sideways(
+        &mut self,
+        key: &str,
+        (width, view, lane): (f32, Rect, Rect),
+        draw: impl FnOnce(&mut Self, Rect),
+    ) {
+        let most = (width - view.width).max(0.0).round();
+        let scrolled = self
+            .look
+            .regions
+            .get(key)
+            .map_or(0.0, |scrolled| scrolled.clamp(0.0, most));
+        let whole = Rect {
+            x: view.x - scrolled.round(),
+            width: width.max(view.width),
+            ..view
+        };
+        let seen = view.shared_with(&self.view);
+
+        self.regions.push(Region {
+            key: key.to_owned(),
+            view: seen,
+            scrolled,
+            most,
+            bar: None,
+            is_beside_the_page: false,
+            is_sideways: true,
+            within: self.region,
+        });
+
+        let place = self.regions.len() - 1;
+        let region = self.region.replace(place);
+        let outer_view = std::mem::replace(&mut self.view, seen);
+        let with_the_bar = Rect {
+            height: lane.bottom() - view.y,
+            ..view
+        };
+        let island = self.on.island_within(with_the_bar);
+        let clip = self.on.clip_within(view);
+
+        draw(self, whole);
+        self.on.clip_to(clip);
+
+        if outer_view.holds(lane.x, lane.y + lane.height / 2.0) {
+            self.regions[place].bar = Bar::drawn_across(
+                BarOf::Region(place),
+                view,
+                lane,
+                (scrolled, most),
+                self.look,
+                self.on,
+            );
+        }
+
+        self.on.island_to(island);
+        self.view = outer_view;
         self.region = region;
     }
 
@@ -2468,6 +2593,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Facts(_)
         | Element::Toggled(..)
         | Element::Strip(_)
+        | Element::Sideways(..)
         | Element::Hollow(..)
         | Element::Pile(..)
         | Element::Dock(_)
@@ -2476,6 +2602,16 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         Element::Quick(quick) => quick::wide_of(quick, measure),
         Element::Greeting(greeting) => greeting::wide_of(greeting, measure),
         Element::Area(area) => areas::wide_of_an_area(area, measure),
+    }
+}
+
+fn natural_width<M>(element: &Element<M>, room: f32, measure: &Measure) -> f32 {
+    let wanted = wide(element, measure);
+
+    if wanted < f32::MAX {
+        wanted.ceil().max(room)
+    } else {
+        room
     }
 }
 
@@ -2511,6 +2647,13 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Scrolled(..) | Element::Framed(_) | Element::Railed(_) => 0.0,
         Element::Editor(editor) => editor.tall.map_or(0.0, |tall| measure.of(tall)),
         Element::Low(most, _, inner) => tall(inner, width, measure).min(measure.of(*most)),
+
+        Element::Sideways(_, inner) => {
+            let wide = natural_width(inner, width, measure);
+            let bar = if wide > width { measure.of(LANE) } else { 0.0 };
+
+            tall(inner, wide, measure) + bar
+        }
 
         Element::Around((across, down), inner) => {
             let within = (width - 2.0 * measure.of(*across)).max(1.0);

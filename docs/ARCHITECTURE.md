@@ -150,6 +150,10 @@ the wheel, and tells where it was drawn on in shares of the picture.
 session. Started again, it says there which page is wanted and hands over the token that lets a window come to the front,
 and ends as soon as the first has heard it, before anything is loaded. `Started::as_the_only` of the toolkit does it for any program.
 
+**What is wider than its place is scrolled sideways** (`Element::sideways`, and a value of a row that is cut with "…" until it is
+scrolled): by a sideways wheel, a touchpad, a finger, Shift and the wheel, and a thin bar below it, gliding and coasting as up and down do. It
+keeps its own order where the language runs from right to left, as a field and a text do.
+
 **What is scrolled follows the hand at once.** A finger on a touchpad moves the page by just what it moved, and lifted it lets the page
 run out. The notches of a wheel are glided over instead of jumped: the first part is gone in the very frame the notch came in, and
 the rest within about a fifth of a second. It ends at once at the end of a page, and is as fast as the person has animations, or not at all.

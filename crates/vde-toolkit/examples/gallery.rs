@@ -332,6 +332,15 @@ impl App for Gallery {
             Element::heading("Many of which some are chosen"),
             self.many(),
             Element::Progress(level_drawn),
+            Element::heading("A row wider than its place"),
+            Element::sideways(
+                "shades of the row",
+                Element::row(
+                    (1..=24)
+                        .map(|place| Element::button(format!("Number {place}"), Message::Greet))
+                        .collect(),
+                ),
+            ),
             Element::Parting,
             Element::row(vec![
                 Element::toned("Well", Tone::Success),

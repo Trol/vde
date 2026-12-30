@@ -25,6 +25,7 @@ use crate::{
         Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tone, Zoom,
     },
     extent::Extent,
+    mirror::Mirror,
     news::{Lies, News},
     page::{Deed, Widened},
     picking::{Carried, Chosen, Pick, Picks},
@@ -1068,7 +1069,7 @@ fn a_finger_takes_the_frame_and_leaves_nothing_lit() {
     face.is_still = false;
 
     for step in 0..5 {
-        face.remember(20.0, start + Duration::from_millis(step * 10));
+        face.remember((0.0, 20.0), start + Duration::from_millis(step * 10));
     }
 
     face.is_let_go_by_the_finger(start + Duration::from_millis(45));
@@ -4024,4 +4025,274 @@ fn a_search_tells_its_program_what_is_typed_and_closes_when_its_question_is_answ
 
     assert!(face.app.taken.is_empty());
     assert!(face.desk.wishes().contains(&Wish::Close));
+}
+
+struct Broad {
+    is_shown_beside: bool,
+}
+
+impl App for Broad {
+    type Message = u8;
+
+    fn title(&self) -> String {
+        "Broad".to_owned()
+    }
+
+    fn view(&self) -> Element<u8> {
+        let buttons = (0..30)
+            .map(|place| Element::button(format!("Button {place}"), place))
+            .collect();
+        let value = Element::setting("Where", "", Setting::Said(Value::of(LONG_PATH)), None);
+        let below = (0..40).map(|place| Element::button(format!("Below {place}"), place));
+        let first = if self.is_shown_beside {
+            value
+        } else {
+            Element::sideways("strip", Element::row(buttons))
+        };
+
+        Element::scrolled(
+            "page",
+            Element::column(std::iter::once(first).chain(below).collect()),
+        )
+    }
+
+    fn update(&mut self, _: u8, _: &mut Desk<u8>) {}
+}
+
+const LONG_PATH: &str = "/home/somebody/Projects/a-very-long-folder-name/and-another-one-inside-it/\
+                         then-one-more-that-is-long-as-well/the-folder-of-the-pictures/\
+                         of-the-summer-before-the-last-one/at-the-sea";
+
+fn broad(is_shown_beside: bool) -> Face<Broad> {
+    face(Broad { is_shown_beside })
+}
+
+fn sideways(face: &mut Face<Broad>) -> (f32, f32, Rect) {
+    face.settle(Instant::now());
+
+    let region = face
+        .page
+        .regions
+        .iter()
+        .find(|region| region.is_sideways)
+        .unwrap();
+
+    (region.scrolled, region.most, region.view)
+}
+
+fn down_the_page(face: &mut Face<Broad>) -> f32 {
+    face.settle(Instant::now());
+    face.page
+        .regions
+        .iter()
+        .find(|region| !region.is_sideways)
+        .unwrap()
+        .scrolled
+}
+
+fn turn(face: &mut Face<Broad>, (across, down): (f64, f64), is_smooth: bool, now: Instant) {
+    face.point(
+        Pointed::Scrolled {
+            across,
+            down,
+            is_smooth,
+        },
+        now,
+    );
+}
+
+#[test]
+fn what_is_wider_than_its_place_is_scrolled_sideways_by_wheel_touchpad_and_shift() {
+    let now = Instant::now();
+    let mut face = broad(false);
+
+    let (at_first, most, view) = sideways(&mut face);
+
+    assert_eq!(at_first, 0.0);
+    assert!(most > 0.0);
+
+    point(&mut face, middle(view));
+    turn(&mut face, (1.0, 0.0), true, now);
+
+    let (after_touchpad, ..) = sideways(&mut face);
+
+    assert!(after_touchpad > 0.0);
+    assert_eq!(down_the_page(&mut face), 0.0);
+
+    turn(&mut face, (0.0, 1.0), true, now);
+
+    assert_eq!(sideways(&mut face).0, after_touchpad);
+    assert!(down_the_page(&mut face) > 0.0);
+
+    face.regions.clear();
+    face.is_stale = true;
+    face.is_told_what_is_held(Modifiers::SHIFT, now);
+    point(&mut face, middle(view));
+    turn(&mut face, (0.0, 1.0), true, now);
+
+    assert!(sideways(&mut face).0 > 0.0);
+    assert_eq!(down_the_page(&mut face), 0.0);
+
+    turn(&mut face, (0.0, 1000.0), true, now);
+
+    assert_eq!(sideways(&mut face).0, most);
+}
+
+#[test]
+fn a_notch_of_a_wheel_glides_sideways_and_a_flick_of_the_fingers_coasts() {
+    let start = Instant::now();
+    let mut face = broad(false);
+
+    face.is_still = false;
+
+    let (_, most, view) = sideways(&mut face);
+
+    point(&mut face, middle(view));
+    turn(&mut face, (1.0, 0.0), false, start);
+
+    let first = sideways(&mut face).0;
+
+    for step in 1..40 {
+        face.glide_on(start + Duration::from_millis(step * 16));
+    }
+
+    let glided = sideways(&mut face).0;
+
+    assert!(
+        first > 0.0 && glided > first && glided < most,
+        "{first} {glided}"
+    );
+
+    for step in 0..4 {
+        let now = start + Duration::from_secs(1) + Duration::from_millis(step * 10);
+
+        turn(&mut face, (1.0, 0.0), true, now);
+    }
+
+    let by_hand = sideways(&mut face).0;
+
+    face.point(Pointed::Lifted, start + Duration::from_millis(1031));
+    face.coast(start + Duration::from_millis(1047));
+
+    assert!(sideways(&mut face).0 > by_hand);
+}
+
+#[test]
+fn the_bar_below_what_is_scrolled_sideways_is_dragged() {
+    let mut face = broad(false);
+
+    let (_, most, view) = sideways(&mut face);
+
+    let bar = face
+        .page
+        .regions
+        .iter()
+        .find_map(|region| region.bar.filter(|_| region.is_sideways))
+        .unwrap();
+
+    assert!(bar.lane.y >= view.bottom() - 0.5 && bar.thumb.width < view.width);
+
+    point(&mut face, middle(bar.thumb));
+    face.point(
+        Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 0,
+        },
+        Instant::now(),
+    );
+    point(&mut face, (view.right() + 500.0, view.bottom() + 100.0));
+
+    assert_eq!(sideways(&mut face).0, most);
+
+    face.point(
+        Pointed::Released {
+            button: PointerButton::Left,
+        },
+        Instant::now(),
+    );
+    point(&mut face, middle(view));
+
+    assert_eq!(sideways(&mut face).0, most);
+}
+
+#[test]
+fn what_is_scrolled_sideways_keeps_its_order_and_its_bar_where_all_else_is_turned() {
+    let mut face = broad(false);
+
+    let (_, _, view) = sideways(&mut face);
+
+    let bar = face
+        .page
+        .regions
+        .iter()
+        .find_map(|region| region.bar.filter(|_| region.is_sideways))
+        .unwrap();
+    let mut mirror = Mirror::for_window(true, face.extent.window().width);
+
+    mirror.shapes(&face.shapes, &face.measure);
+
+    let turned = mirror.rect(view);
+
+    let window = f64::from(face.extent.window().width);
+
+    for x in [turned.x + 3.0, turned.right() - 3.0] {
+        for y in [middle(view).1, middle(bar.lane).1] {
+            let seen = mirror.x_in(f64::from(x), f64::from(y), window, 1.0) as f32;
+
+            assert_eq!(seen - view.x, x - turned.x, "{x} {y}");
+        }
+    }
+}
+
+#[test]
+fn the_keys_bring_what_lies_off_to_the_side_into_view() {
+    let mut face = broad(false);
+
+    for _ in 0..30 {
+        press(&mut face, Key::Tab, Modifiers::NONE);
+    }
+
+    let (scrolled, most, view) = sideways(&mut face);
+    let last = face.page.of(face.focused.unwrap()).unwrap().rect;
+
+    assert_eq!(scrolled, most);
+    assert!(last.x >= view.x && last.right() <= view.right() + 0.5);
+
+    for _ in 0..29 {
+        press(&mut face, Key::Tab, Modifiers::SHIFT);
+    }
+
+    assert_eq!(sideways(&mut face).0, 0.0);
+}
+
+#[test]
+fn a_value_too_long_for_its_row_is_cut_until_it_is_scrolled_sideways() {
+    let mut face = broad(true);
+
+    let (_, most, view) = sideways(&mut face);
+
+    let written = |face: &Face<Broad>| {
+        face.shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Text { x, text, .. } if text.starts_with("/home") => {
+                    Some((*x, text.clone()))
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (_, cut) = written(&face);
+
+    assert!(most > 0.0);
+    assert!(cut.contains('…') && cut.ends_with("at-the-sea"));
+
+    point(&mut face, middle(view));
+    turn(&mut face, (2.0, 0.0), true, Instant::now());
+
+    let (scrolled, ..) = sideways(&mut face);
+    let (x, whole) = written(&face);
+
+    assert_eq!(whole, LONG_PATH);
+    assert_eq!(x, (view.x - scrolled.round()).round());
 }

@@ -185,7 +185,7 @@ impl Touch {
 
                 face.scroll_across(aside, now);
                 face.scroll(by, true, now);
-                face.remember(by, now);
+                face.remember((aside, by), now);
             }
 
             Finger::Tapped { x, y, at } => {

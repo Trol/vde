@@ -61,12 +61,18 @@ impl<A: App> Face<A> {
 
                 let aside = across * PIXELS_A_LINE * f64::from(self.extent.factor());
 
+                let (aside, by) = if self.is_shifted_over_what_goes_sideways() {
+                    (aside + by, 0.0)
+                } else {
+                    (aside, by)
+                };
+
                 if !is_smooth && self.can_glide() {
                     self.glide_by(((aside * FASTER) as f32, (by * FASTER) as f32), now);
                 } else {
                     let faster = if is_smooth { 1.0 } else { FASTER };
 
-                    if across != 0.0 {
+                    if aside != 0.0 {
                         self.scroll_across((aside * faster) as f32, now);
                     }
 
@@ -74,7 +80,7 @@ impl<A: App> Face<A> {
                 }
 
                 if is_smooth {
-                    self.remember(by as f32, now);
+                    self.remember((aside as f32, by as f32), now);
                 }
 
                 if let (Some(Holding::Band(band)), Some(at)) = (self.holding, self.pointed) {
@@ -85,6 +91,14 @@ impl<A: App> Face<A> {
 
             Pointed::Lifted => self.let_it_coast(now),
         }
+    }
+
+    fn is_shifted_over_what_goes_sideways(&self) -> bool {
+        self.keys_held.without_locks() == Modifiers::SHIFT
+            && self
+                .pointed
+                .filter(|_| !self.is_covered())
+                .is_some_and(|(x, y)| self.page.sideways_at(x, y).is_some())
     }
 
     fn turns_a_canvas(
@@ -157,7 +171,7 @@ impl<A: App> Face<A> {
         true
     }
 
-    pub fn remember(&mut self, by: f32, now: Instant) {
+    pub fn remember(&mut self, by: (f32, f32), now: Instant) {
         self.moves
             .retain(|(at, _)| now.saturating_duration_since(*at) <= REMEMBERED);
         self.moves.push((now, by));
@@ -178,9 +192,14 @@ impl<A: App> Face<A> {
 
         if moves.len() >= LEAST_MOVES && !is_wheeled && took > 0.0 && !has_rested && !self.is_still
         {
-            let went: f32 = moves.iter().skip(1).map(|(_, by)| by).sum();
+            let (across, down) = moves
+                .iter()
+                .skip(1)
+                .fold((0.0, 0.0), |(across, down), (_, by)| {
+                    (across + by.0, down + by.1)
+                });
 
-            self.speed = Some((went / took, now));
+            self.speed = Some(((across / took, down / took), now));
         }
     }
 
@@ -195,16 +214,27 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn coast(&mut self, now: Instant) {
-        let Some((speed, last)) = self.speed.take() else {
+        let Some(((across, down), last)) = self.speed.take() else {
             return;
         };
         let step = now.saturating_duration_since(last).as_secs_f32().min(0.05);
 
-        self.scroll(speed * step, true, now);
+        if across != 0.0 {
+            self.scroll_across(across * step, now);
+        }
 
-        let speed = speed * (-step * SLOWS_BY).exp();
+        if down != 0.0 {
+            self.scroll(down * step, true, now);
+        }
 
-        self.speed = (speed.abs() > SLOWEST).then_some((speed, now));
+        let slowed = |speed: f32| {
+            let speed = speed * (-step * SLOWS_BY).exp();
+
+            if speed.abs() > SLOWEST { speed } else { 0.0 }
+        };
+        let (across, down) = (slowed(across), slowed(down));
+
+        self.speed = (across != 0.0 || down != 0.0).then_some(((across, down), now));
 
         if self.speed.is_none() && std::mem::take(&mut self.is_let_go) {
             self.move_to(None, now);
@@ -234,6 +264,26 @@ impl<A: App> Face<A> {
         self.page.region_at(x, y).map(|region| region.key.as_str())
     }
 
+    fn sideways_below(&self) -> Option<&str> {
+        let (x, y) = self.pointed?;
+
+        self.page
+            .sideways_at(x, y)
+            .map(|region| region.key.as_str())
+    }
+
+    fn shifted_below(&self) -> Option<f32> {
+        let (x, y) = self.pointed.filter(|_| self.over.is_none())?;
+        let region = self.page.sideways_at(x, y)?;
+
+        Some(
+            self.regions
+                .get(&region.key)
+                .copied()
+                .unwrap_or(region.scrolled),
+        )
+    }
+
     fn scrolled_below(&self) -> Option<f32> {
         let at = self.pointed.filter(|_| self.over.is_none())?;
 
@@ -256,10 +306,10 @@ impl<A: App> Face<A> {
                 before + more
             }
         };
-        let before = self
-            .glide
-            .take()
-            .filter(|glide| glide.region.as_deref() == self.region_below());
+        let before = self.glide.take().filter(|glide| {
+            glide.region.as_deref() == self.region_below()
+                && glide.strip.as_deref() == self.sideways_below()
+        });
 
         self.glide = Some(match before {
             Some(glide) => Glide {
@@ -273,6 +323,7 @@ impl<A: App> Face<A> {
                 down,
                 last: now.checked_sub(FIRST_STEP).unwrap_or(now),
                 region: self.region_below().map(str::to_owned),
+                strip: self.sideways_below().map(str::to_owned),
             },
         });
         self.glide_on(now);
@@ -286,7 +337,9 @@ impl<A: App> Face<A> {
             return;
         };
 
-        if glide.region.as_deref() != self.region_below() {
+        if glide.down != 0.0 && glide.region.as_deref() != self.region_below()
+            || glide.across != 0.0 && glide.strip.as_deref() != self.sideways_below()
+        {
             return;
         }
 
@@ -303,10 +356,15 @@ impl<A: App> Face<A> {
 
         self.settle(now);
 
+        let shifted_before = self.shifted_below();
+
         if across != 0.0 {
             self.scroll_across(across, now);
         }
 
+        let is_at_the_side = across.abs() >= CERTAINLY_SEEN
+            && shifted_before.is_some()
+            && shifted_before == self.shifted_below();
         let before = self.scrolled_below();
 
         if down != 0.0 {
@@ -316,7 +374,11 @@ impl<A: App> Face<A> {
         let is_at_the_end =
             down.abs() >= CERTAINLY_SEEN && before.is_some() && before == self.scrolled_below();
         let left = Glide {
-            across: glide.across - across,
+            across: if is_at_the_side {
+                0.0
+            } else {
+                glide.across - across
+            },
             down: if is_at_the_end {
                 0.0
             } else {
@@ -327,6 +389,32 @@ impl<A: App> Face<A> {
         };
 
         self.glide = (left.across != 0.0 || left.down != 0.0).then_some(left);
+    }
+
+    pub(super) fn scroll_what_goes_sideways(&mut self, (x, y): (f32, f32), by: f32) {
+        if !matches!(self.over, None | Some(Over::Leaf(_))) || self.is_on_the_panel() {
+            return;
+        }
+
+        let Some(region) = self.page.sideways_at(x, y) else {
+            return;
+        };
+
+        self.unscrolled_across += by;
+
+        let whole = self.unscrolled_across.trunc();
+
+        self.unscrolled_across -= whole;
+
+        let before = self
+            .regions
+            .get(&region.key)
+            .copied()
+            .unwrap_or(region.scrolled);
+        let scrolled = (before + whole).clamp(0.0, region.most);
+
+        self.regions.insert(region.key.clone(), scrolled);
+        self.is_stale = true;
     }
 
     pub fn scroll(&mut self, by: f32, is_by_hand: bool, now: Instant) {
@@ -669,7 +757,7 @@ impl<A: App> Face<A> {
 
             Holding::Band(band) => self.stretch(band, (x, y), now),
             Holding::Widen { .. } => self.widen(x),
-            Holding::Bar { of, aside } => self.scroll_by_the_bar(of, y - aside),
+            Holding::Bar { of, aside } => self.scroll_by_the_bar(of, (x, y), aside),
             Holding::Item { list, from, .. } => self.carry_what_is_chosen(list, from, (x, y)),
             Holding::Shuffled { .. } => self.shuffle((x, y), now),
 
@@ -787,21 +875,21 @@ impl<A: App> Face<A> {
             return false;
         };
         let aside = if bar.thumb.holds(x, y) {
-            y - bar.thumb.y
+            bar.along((x, y)) - bar.along((bar.thumb.x, bar.thumb.y))
         } else {
-            bar.thumb.height / 2.0
+            bar.length_of_the_thumb() / 2.0
         };
 
         self.holding = Some(Holding::Bar { of, aside });
-        self.scroll_by_the_bar(of, y - aside);
+        self.scroll_by_the_bar(of, (x, y), aside);
         true
     }
 
-    fn scroll_by_the_bar(&mut self, of: BarOf, top: f32) {
+    fn scroll_by_the_bar(&mut self, of: BarOf, at: (f32, f32), aside: f32) {
         let Some(bar) = self.page.bar(of) else {
             return;
         };
-        let scrolled = bar.scrolled_to(top);
+        let scrolled = bar.scrolled_to(bar.along(at) - aside);
 
         match of {
             BarOf::Page => self.scrolled = scrolled,

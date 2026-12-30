@@ -704,10 +704,14 @@ impl<A: App> Face<A> {
     }
 
     pub fn scroll_across(&mut self, by: f32, now: Instant) {
-        if let Some(at) = self.pointed
-            && self.scroll_the_editor(at, (by, 0.0), now)
-        {
+        let Some(at) = self.pointed else {
+            return;
+        };
+
+        if self.scroll_the_editor(at, (by, 0.0), now) {
             self.is_stale = true;
+        } else {
+            self.scroll_what_goes_sideways(at, by);
         }
     }
 

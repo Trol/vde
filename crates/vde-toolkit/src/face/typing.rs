@@ -461,9 +461,10 @@ impl<A: App> Face<A> {
         self.is_led_by_keys = true;
 
         if let Some(who) = self.focused {
-            let scrolled = self
-                .page
-                .scrolled_to_show(who, self.measure_for_the_page().of(MARGIN));
+            let margin = self.measure_for_the_page().of(MARGIN);
+            let scrolled = self.page.scrolled_to_show(who, margin);
+
+            self.shift_to_show(who, margin);
 
             match self.page.region_of(who) {
                 Some(region) => {

@@ -575,6 +575,7 @@ pub enum Element<M> {
     Crumbs(Vec<Crumb<M>>, Option<M>),
     Scrolled(String, Box<Self>),
     Low(f32, String, Box<Self>),
+    Sideways(String, Box<Self>),
     Sign(Sign<M>),
     Setting {
         name: String,
@@ -700,6 +701,11 @@ impl<M> fmt::Debug for Element<M> {
             Self::Many(many) => formatter.debug_tuple("Many").field(&many.count).finish(),
             Self::Scrolled(key, inner) => formatter
                 .debug_tuple("Scrolled")
+                .field(key)
+                .field(inner)
+                .finish(),
+            Self::Sideways(key, inner) => formatter
+                .debug_tuple("Sideways")
                 .field(key)
                 .field(inner)
                 .finish(),
@@ -1071,6 +1077,10 @@ impl<M> Element<M> {
         Self::Low(most, key.into(), Box::new(inner))
     }
 
+    pub fn sideways(key: impl Into<String>, inner: Self) -> Self {
+        Self::Sideways(key.into(), Box::new(inner))
+    }
+
     pub fn told(self, about: impl Into<String>) -> Self {
         Self::Told(about.into(), Box::new(self))
     }
@@ -1164,6 +1174,7 @@ impl<M> Element<M> {
             | Self::Middle(inner)
             | Self::Around(_, inner)
             | Self::Scrolled(_, inner)
+            | Self::Sideways(_, inner)
             | Self::Low(.., inner)
             | Self::Told(_, inner)
             | Self::Raises(_, inner)

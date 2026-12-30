@@ -15,10 +15,34 @@ pub struct Bar {
     pub lane: Rect,
     pub thumb: Rect,
     most: f32,
+    is_across: bool,
 }
 
 impl Bar {
     pub fn drawn(
+        of: BarOf,
+        view: Rect,
+        lane: Rect,
+        scrolled: (f32, f32),
+        look: &Look<'_>,
+        on: &mut Sketch<'_>,
+    ) -> Option<Self> {
+        Self::drawn_along(false, of, view, lane, scrolled, look, on)
+    }
+
+    pub fn drawn_across(
+        of: BarOf,
+        view: Rect,
+        lane: Rect,
+        scrolled: (f32, f32),
+        look: &Look<'_>,
+        on: &mut Sketch<'_>,
+    ) -> Option<Self> {
+        Self::drawn_along(true, of, view, lane, scrolled, look, on)
+    }
+
+    fn drawn_along(
+        is_across: bool,
         of: BarOf,
         view: Rect,
         lane: Rect,
@@ -39,21 +63,24 @@ impl Bar {
         }
 
         let away = on.of(FROM_THE_ENDS);
-        let lane = Rect {
-            y: lane.y + away,
-            height: (lane.height - 2.0 * away).max(1.0),
-            ..lane
+        let upright = turned(lane, is_across);
+        let upright = Rect {
+            y: upright.y + away,
+            height: (upright.height - 2.0 * away).max(1.0),
+            ..upright
         };
 
-        let height = (lane.height * view.height / (view.height + most))
+        let shown = turned(view, is_across).height;
+        let height = (upright.height * shown / (shown + most))
             .max(on.of(SHORTEST))
-            .min(lane.height)
+            .min(upright.height)
             .round();
         let thumb = Rect {
-            y: (lane.y + (lane.height - height) * scrolled / most).round(),
+            y: (upright.y + (upright.height - height) * scrolled / most).round(),
             height,
-            ..lane
+            ..upright
         };
+        let lane = turned(upright, is_across);
 
         let is_held = look.bar_held == Some(of);
         let is_in = |rect: Rect| look.pointed.is_some_and(|(x, y)| rect.holds(x, y));
@@ -62,25 +89,44 @@ impl Bar {
         let width = on.of(if is_wide { WIDE } else { THIN });
         let share = if is_wide { CLEAR } else { FAINT };
 
-        on.glow(
-            ("scrolled", format!("{of:?}")),
+        let drawn = turned(
             Rect {
-                x: (lane.x + (lane.width - width) / 2.0).round(),
+                x: (upright.x + (upright.width - width) / 2.0).round(),
                 width,
                 ..thumb
             },
+            is_across,
+        );
+
+        on.glow(
+            ("scrolled", format!("{of:?}")),
+            drawn,
             mixed(on.wear.ground, on.wear.text, share),
             width / 2.0,
             is_wide || look.bar_held.is_none() && is_in(view),
         );
 
-        Some(Self { lane, thumb, most })
+        Some(Self {
+            lane,
+            thumb: turned(thumb, is_across),
+            most,
+            is_across,
+        })
     }
 
-    pub fn scrolled_to(&self, top: f32) -> f32 {
-        let room = (self.lane.height - self.thumb.height).max(1.0);
+    pub const fn along(&self, (x, y): (f32, f32)) -> f32 {
+        if self.is_across { x } else { y }
+    }
 
-        ((top - self.lane.y) / room).clamp(0.0, 1.0) * self.most
+    pub fn length_of_the_thumb(&self) -> f32 {
+        turned(self.thumb, self.is_across).height
+    }
+
+    pub fn scrolled_to(&self, start: f32) -> f32 {
+        let lane = turned(self.lane, self.is_across);
+        let room = (lane.height - self.length_of_the_thumb()).max(1.0);
+
+        ((start - lane.y) / room).clamp(0.0, 1.0) * self.most
     }
 }
 
@@ -98,6 +144,14 @@ impl<M> Page<M> {
             .map(BarOf::Region)
             .chain([BarOf::Page])
             .find(|of| self.bar(*of).is_some_and(|bar| bar.lane.holds(x, y)))
+    }
+}
+
+fn turned(rect: Rect, is_across: bool) -> Rect {
+    if is_across {
+        Rect::new(rect.y, rect.x, rect.height, rect.width)
+    } else {
+        rect
     }
 }
 

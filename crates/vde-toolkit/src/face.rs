@@ -159,6 +159,7 @@ struct Glide {
     down: f32,
     last: Instant,
     region: Option<String>,
+    strip: Option<String>,
 }
 
 pub struct Face<A: App> {
@@ -237,10 +238,11 @@ pub struct Face<A: App> {
     left_at: HashMap<String, f32>,
     shown: String,
     unscrolled: f32,
-    speed: Option<(f32, Instant)>,
+    unscrolled_across: f32,
+    speed: Option<((f32, f32), Instant)>,
     glide: Option<Glide>,
     is_let_go: bool,
-    moves: Vec<(Instant, f32)>,
+    moves: Vec<(Instant, (f32, f32))>,
     steps_at: Option<Instant>,
     edge_due: Option<Instant>,
     zoomed_by: f64,
@@ -363,6 +365,7 @@ impl<A: App> Face<A> {
             left_at: HashMap::new(),
             shown: String::new(),
             unscrolled: 0.0,
+            unscrolled_across: 0.0,
             speed: None,
             glide: None,
             is_let_go: false,
@@ -700,6 +703,7 @@ impl<A: App> Face<A> {
         };
         let margin = self.measure_for_the_page().of(AROUND_WHAT_IS_SHOWN);
         let wanted = self.page.scrolled_to_show(who, margin);
+        let is_shifted = self.shift_to_show(who, margin);
 
         match self.page.region_of(who) {
             Some(region) if region.scrolled != wanted => {
@@ -709,6 +713,17 @@ impl<A: App> Face<A> {
 
             None if self.scrolled != wanted => {
                 self.scrolled = wanted;
+                true
+            }
+
+            _ => is_shifted,
+        }
+    }
+
+    fn shift_to_show(&mut self, who: u64, margin: f32) -> bool {
+        match self.page.shifted_to_show(who, margin) {
+            Some((region, wanted)) if region.scrolled != wanted => {
+                self.regions.insert(region.key.clone(), wanted);
                 true
             }
 
