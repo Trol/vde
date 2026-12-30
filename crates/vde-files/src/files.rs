@@ -839,6 +839,7 @@ impl App for Files {
                     .map(|path| path.display().to_string())
                     .collect();
 
+                self.doing.note_copied();
                 desk.copy(lines.join("\n"));
             }
         }

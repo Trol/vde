@@ -59,24 +59,44 @@ pub enum Naming {
     AFile,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Cut {
+    paths: Vec<PathBuf>,
+    number: u64,
+}
+
+pub struct Clashing {
+    work: Work,
+    cut: Option<Cut>,
+}
+
+impl Clashing {
+    pub fn clashes(&self) -> Vec<PathBuf> {
+        self.work.clashes()
+    }
+}
+
 pub struct Running {
     pub number: u64,
     pub name: &'static str,
     pub told: Option<Told>,
     work: Work,
     going: Option<Arc<Going>>,
+    cut: Option<Cut>,
+    was_stopped: bool,
 }
 
 #[derive(Default)]
 pub struct Doing {
     pub running: Vec<Running>,
-    pub clashing: Option<Work>,
+    pub clashing: Option<Clashing>,
     pub naming: Option<Naming>,
     pub typed: String,
     pub troubles: Vec<String>,
     pub cut: Rc<HashSet<PathBuf>>,
     pub about: About,
     pub shows_the_groups: bool,
+    cut_number: u64,
     counting: Option<Arc<Going>>,
     undone: Vec<Vec<Done>>,
     last: u64,
@@ -130,6 +150,11 @@ impl Doing {
 
         self.running.retain(|running| running.going.is_some());
         self.running.len() < before
+    }
+
+    pub fn note_copied(&mut self) {
+        self.cut_number += 1;
+        self.cut = Rc::default();
     }
 }
 
@@ -321,22 +346,47 @@ impl Files {
     }
 
     pub fn bring(&mut self, files: wayland::Files, desk: &mut Desk<Message>) {
-        let way = if files.are_cut { Way::Move } else { Way::Copy };
-
-        if files.are_cut {
-            desk.forget_the_cut();
-            self.doing.cut = Rc::default();
+        if files.paths.is_empty() {
+            return;
         }
 
-        self.start_work(
+        if files.are_cut && self.is_bringing_cut(&files.paths) {
+            return;
+        }
+
+        let way = if files.are_cut { Way::Move } else { Way::Copy };
+        let cut = files.are_cut.then(|| Cut {
+            paths: files.paths.clone(),
+            number: self.doing.cut_number,
+        });
+
+        self.start_work_for(
             Work::Bring {
                 paths: files.paths,
                 into: self.shown().path().to_path_buf(),
                 way,
                 clash: Clash::KeepBoth,
             },
+            cut,
             desk,
         );
+    }
+
+    fn is_bringing_cut(&self, paths: &[PathBuf]) -> bool {
+        let matches = |cut: &Option<Cut>| {
+            cut.as_ref()
+                .is_some_and(|cut| same_paths(&cut.paths, paths))
+        };
+
+        self.doing
+            .clashing
+            .as_ref()
+            .is_some_and(|clashing| matches(&clashing.cut))
+            || self
+                .doing
+                .running
+                .iter()
+                .any(|running| matches(&running.cut))
     }
 
     fn running(&mut self, number: u64) -> Option<&mut Running> {
@@ -347,41 +397,52 @@ impl Files {
     }
 
     fn start_work(&mut self, work: Work, desk: &mut Desk<Message>) {
+        self.start_work_for(work, None, desk);
+    }
+
+    fn start_work_for(&mut self, work: Work, cut: Option<Cut>, desk: &mut Desk<Message>) {
         if !work.clashes().is_empty() {
-            self.doing.clashing = Some(work);
+            self.doing.clashing = Some(Clashing { work, cut });
             desk.raise(view::CLASHING);
             return;
         }
 
-        self.start_now(work, desk);
+        self.start_now_for(work, cut, desk);
     }
 
     fn decide(&mut self, clash: Clash, desk: &mut Desk<Message>) {
         desk.leave_the_leaf();
 
-        if let Some(Work::Bring {
-            paths, into, way, ..
+        if let Some(Clashing {
+            work: Work::Bring {
+                paths, into, way, ..
+            },
+            cut,
         }) = self.doing.clashing.take()
         {
-            self.start_now(
+            self.start_now_for(
                 Work::Bring {
                     paths,
                     into,
                     way,
                     clash,
                 },
+                cut,
                 desk,
             );
         }
     }
 
-    fn stop(&self, number: u64) {
+    fn stop(&mut self, number: u64) {
         let going = self
             .doing
             .running
-            .iter()
+            .iter_mut()
             .find(|running| running.number == number)
-            .and_then(|running| running.going.as_ref());
+            .and_then(|running| {
+                running.was_stopped = true;
+                running.going.clone()
+            });
 
         match (going, self.admin.helper()) {
             (Some(going), _) => going.stop(),
@@ -391,6 +452,10 @@ impl Files {
     }
 
     pub fn start_now(&mut self, work: Work, desk: &Desk<Message>) {
+        self.start_now_for(work, None, desk);
+    }
+
+    pub(crate) fn start_now_for(&mut self, work: Work, cut: Option<Cut>, desk: &Desk<Message>) {
         self.doing.last += 1;
 
         let number = self.doing.last;
@@ -403,6 +468,8 @@ impl Files {
                 told: None,
                 work,
                 going: None,
+                cut,
+                was_stopped: false,
             });
             return;
         }
@@ -418,6 +485,8 @@ impl Files {
             told: None,
             work: work.clone(),
             going: Some(Arc::clone(&going)),
+            cut,
+            was_stopped: false,
         });
 
         thread::spawn(move || {
@@ -436,12 +505,22 @@ impl Files {
     fn is_done(&mut self, number: u64, outcome: &Outcome, desk: &mut Desk<Message>) {
         const REMEMBERED: usize = 50;
 
-        let work = self
+        let finished = self
             .doing
             .running
             .extract_if(.., |running| running.number == number)
-            .map(|running| running.work)
             .next();
+        let was_stopped = finished.as_ref().is_some_and(|running| {
+            running.was_stopped
+                || running
+                    .going
+                    .as_ref()
+                    .is_some_and(|going| going.is_stopped())
+        });
+        let (work, cut) = match finished {
+            Some(running) => (Some(running.work), running.cut),
+            None => (None, None),
+        };
         let bringing = work.clone();
         let is_denied = outcome.done.is_empty()
             && !outcome.failed.is_empty()
@@ -472,9 +551,13 @@ impl Files {
         if let Some(work) =
             work.filter(|_| is_denied && !is_on_a_share && self.admin.helper().is_none())
         {
-            self.offer_an_administrator(Pending::Do(work), desk);
+            self.offer_an_administrator(Pending::Do(work, cut), desk);
             self.leave_once_done(desk);
             return;
+        }
+
+        if let Some(cut) = cut {
+            self.finish_cut(cut, outcome, was_stopped, desk);
         }
 
         if !outcome.done.is_empty() {
@@ -494,6 +577,50 @@ impl Files {
         }
 
         self.leave_once_done(desk);
+    }
+
+    fn finish_cut(
+        &mut self,
+        cut: Cut,
+        outcome: &Outcome,
+        was_stopped: bool,
+        desk: &mut Desk<Message>,
+    ) {
+        if cut.number != self.doing.cut_number {
+            return;
+        }
+
+        if !was_stopped && outcome.failed.is_empty() {
+            self.doing.cut = Rc::default();
+            desk.forget_the_cut();
+            return;
+        }
+
+        let moved: HashSet<&Path> = outcome
+            .done
+            .iter()
+            .filter_map(|done| match done {
+                Done::Moved { from, .. } => Some(from.as_path()),
+                Done::Emptied { path, .. } => Some(path.as_path()),
+                _ => None,
+            })
+            .collect();
+        let remaining: Vec<PathBuf> = cut
+            .paths
+            .iter()
+            .filter(|path| !moved.contains(path.as_path()))
+            .cloned()
+            .collect();
+
+        if !remaining.is_empty() && remaining.len() < cut.paths.len() && !self.doing.cut.is_empty()
+        {
+            self.doing.cut_number += 1;
+            self.doing.cut = Rc::new(remaining.iter().cloned().collect());
+            desk.copy_files(wayland::Files {
+                paths: remaining,
+                are_cut: true,
+            });
+        }
     }
 
     fn show_what_came(&mut self, outcome: &Outcome, desk: &Desk<Message>) {
@@ -587,10 +714,20 @@ impl Files {
     fn take_with(&mut self, are_cut: bool, desk: &mut Desk<Message>) {
         let paths = self.shown().listing.chosen_paths();
 
+        self.take_paths(paths, are_cut, desk);
+    }
+
+    pub(crate) fn take_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        are_cut: bool,
+        desk: &mut Desk<Message>,
+    ) {
         if paths.is_empty() {
             return;
         }
 
+        self.doing.cut_number += 1;
         self.doing.cut = Rc::new(if are_cut {
             paths.iter().cloned().collect()
         } else {
@@ -697,6 +834,12 @@ impl Files {
     }
 }
 
+fn same_paths(one: &[PathBuf], other: &[PathBuf]) -> bool {
+    one == other
+        || (one.len() == other.len()
+            && one.iter().collect::<HashSet<_>>() == other.iter().collect::<HashSet<_>>())
+}
+
 pub fn typed_name(was: &OsStr, typed: &str) -> OsString {
     const REPLACEMENT: char = '\u{FFFD}';
 
@@ -766,20 +909,25 @@ fn ask_whether_to_replace_for_good(way: Way, failed: &[Trouble], desk: &mut Desk
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::HashSet,
         env,
         ffi::{OsStr, OsString},
         fs,
         os::unix::ffi::{OsStrExt, OsStringExt},
         path::PathBuf,
         process,
-        sync::atomic::{AtomicU64, Ordering},
+        rc::Rc,
+        sync::{
+            Arc,
+            atomic::{AtomicU64, Ordering},
+        },
     };
 
-    use vde_toolkit::Desk;
-    use vde_work::Work;
+    use vde_toolkit::{App, Desk, Wish, wayland};
+    use vde_work::{Clash, Done, Outcome, Trouble, Why, Work};
 
     use super::{Deed, Naming, typed_name};
-    use crate::files::Files;
+    use crate::{files::Files, view};
 
     struct Temp(PathBuf);
 
@@ -895,6 +1043,284 @@ mod tests {
             files.does(Deed::Named(too_long.clone()), &mut desk);
             files.does(Deed::TakeTheName, &mut desk);
         }
+
+        assert_eq!(files.doing.running.len(), 1);
+    }
+
+    fn cut_files(paths: Vec<PathBuf>) -> wayland::Files {
+        wayland::Files {
+            paths,
+            are_cut: true,
+        }
+    }
+
+    #[test]
+    fn calling_off_a_clashing_cut_keeps_it_cut_and_never_forgets_it() {
+        let folder = Temp::new("cut-called-off");
+        let (src, dst) = (folder.0.join("src"), folder.0.join("dst"));
+
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+
+        let a = src.join("a.txt");
+
+        fs::write(&a, "new").unwrap();
+        fs::write(dst.join("a.txt"), "old").unwrap();
+
+        let mut files = Files::new(dst);
+        let mut desk = Desk::default();
+
+        files.doing.cut = Rc::new(HashSet::from([a.clone()]));
+        files.bring(cut_files(vec![a.clone()]), &mut desk);
+
+        assert!(files.doing.clashing.is_some());
+        assert!(files.doing.cut.contains(&a));
+        assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
+
+        files.does(Deed::NotNow, &mut desk);
+
+        assert!(files.doing.clashing.is_none());
+        assert!(files.doing.cut.contains(&a));
+        assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
+
+        files.bring(cut_files(vec![a.clone()]), &mut desk);
+        files.leaf_turned(view::CLASHING, false, &mut desk);
+
+        assert!(files.doing.clashing.is_none());
+        assert!(files.doing.cut.contains(&a));
+        assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
+    }
+
+    #[test]
+    fn a_cut_is_forgotten_only_when_the_move_ends_cleanly() {
+        let folder = Temp::new("cut-done");
+        let (src, dst) = (folder.0.join("src"), folder.0.join("dst"));
+
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+
+        let a = src.join("a.txt");
+
+        fs::write(&a, "a").unwrap();
+
+        let mut files = Files::new(dst.clone());
+        let mut desk = Desk::default();
+
+        files.doing.cut = Rc::new(HashSet::from([a.clone()]));
+        files.bring(cut_files(vec![a.clone()]), &mut desk);
+
+        assert_eq!(files.doing.running.len(), 1);
+        assert!(files.doing.cut.contains(&a));
+        assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
+
+        let number = files.doing.running[0].number;
+        let outcome = Outcome {
+            done: vec![Done::Moved {
+                from: a.clone(),
+                to: dst.join("a.txt"),
+            }],
+            shows: vec![dst.join("a.txt")],
+            failed: Vec::new(),
+        };
+
+        files.does(Deed::IsDone(number, Arc::new(outcome)), &mut desk);
+
+        assert!(files.doing.cut.is_empty());
+        assert!(desk.wishes().contains(&Wish::ForgetTheCut));
+    }
+
+    #[test]
+    fn a_partly_failed_cut_keeps_only_what_did_not_move() {
+        let folder = Temp::new("cut-partly-failed");
+        let (src, dst) = (folder.0.join("src"), folder.0.join("dst"));
+
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+
+        let (a, b) = (src.join("a.txt"), src.join("b.txt"));
+
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+
+        let mut files = Files::new(dst.clone());
+        let mut desk = Desk::default();
+
+        files.doing.cut = Rc::new(HashSet::from([a.clone(), b.clone()]));
+        files.bring(cut_files(vec![a.clone(), b.clone()]), &mut desk);
+
+        let number = files.doing.running[0].number;
+        let outcome = Outcome {
+            done: vec![Done::Moved {
+                from: a.clone(),
+                to: dst.join("a.txt"),
+            }],
+            shows: vec![dst.join("a.txt")],
+            failed: vec![Trouble {
+                told: "could not move b".to_owned(),
+                why: Why::Other,
+            }],
+        };
+
+        files.does(Deed::IsDone(number, Arc::new(outcome)), &mut desk);
+
+        assert!(!files.doing.cut.contains(&a));
+        assert!(files.doing.cut.contains(&b));
+        assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
+        assert!(desk.wishes().contains(&Wish::CopyFiles(cut_files(vec![b]))));
+    }
+
+    #[test]
+    fn a_stopped_cut_is_not_forgotten() {
+        let folder = Temp::new("cut-stopped");
+        let (src, dst) = (folder.0.join("src"), folder.0.join("dst"));
+
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+
+        let (a, b) = (src.join("a.txt"), src.join("b.txt"));
+
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+
+        let mut files = Files::new(dst.clone());
+        let mut desk = Desk::default();
+
+        files.doing.cut = Rc::new(HashSet::from([a.clone(), b.clone()]));
+        files.bring(cut_files(vec![a.clone(), b.clone()]), &mut desk);
+
+        let number = files.doing.running[0].number;
+
+        files.does(Deed::Stop(number), &mut desk);
+        files.does(
+            Deed::IsDone(number, Arc::new(Outcome::default())),
+            &mut desk,
+        );
+
+        assert!(files.doing.cut.contains(&a));
+        assert!(files.doing.cut.contains(&b));
+        assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
+
+        files.bring(cut_files(vec![a.clone(), b.clone()]), &mut desk);
+
+        let second = files.doing.running[0].number;
+
+        files.does(Deed::Stop(second), &mut desk);
+        files.does(
+            Deed::IsDone(
+                second,
+                Arc::new(Outcome {
+                    done: vec![Done::Moved {
+                        from: a.clone(),
+                        to: dst.join("a.txt"),
+                    }],
+                    shows: vec![dst.join("a.txt")],
+                    failed: Vec::new(),
+                }),
+            ),
+            &mut desk,
+        );
+
+        assert!(!files.doing.cut.contains(&a));
+        assert!(files.doing.cut.contains(&b));
+        assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
+    }
+
+    #[test]
+    fn a_cut_or_copy_made_meanwhile_is_not_forgotten_by_an_older_move() {
+        let folder = Temp::new("cut-replaced");
+        let (src, dst) = (folder.0.join("src"), folder.0.join("dst"));
+
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+
+        let (a, b) = (src.join("a.txt"), src.join("b.txt"));
+
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+
+        let mut files = Files::new(dst.clone());
+        let mut desk = Desk::default();
+
+        files.doing.cut = Rc::new(HashSet::from([a.clone()]));
+        files.bring(cut_files(vec![a.clone()]), &mut desk);
+
+        let number = files.doing.running[0].number;
+
+        files.take_paths(vec![b.clone()], true, &mut desk);
+        desk.take_wishes();
+
+        let outcome = Outcome {
+            done: vec![Done::Moved {
+                from: a,
+                to: dst.join("a.txt"),
+            }],
+            shows: vec![dst.join("a.txt")],
+            failed: Vec::new(),
+        };
+
+        files.does(Deed::IsDone(number, Arc::new(outcome)), &mut desk);
+
+        assert!(files.doing.cut.contains(&b));
+        assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
+
+        let c = src.join("c.txt");
+
+        fs::write(&c, "c").unwrap();
+        files.take_paths(vec![b.clone()], true, &mut desk);
+        files.bring(cut_files(vec![b.clone()]), &mut desk);
+
+        let second = files.doing.running[0].number;
+
+        files.take_paths(vec![c], false, &mut desk);
+        desk.take_wishes();
+
+        let second_outcome = Outcome {
+            done: vec![Done::Moved {
+                from: b,
+                to: dst.join("b.txt"),
+            }],
+            shows: vec![dst.join("b.txt")],
+            failed: Vec::new(),
+        };
+
+        files.does(Deed::IsDone(second, Arc::new(second_outcome)), &mut desk);
+
+        assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
+    }
+
+    #[test]
+    fn pasting_the_same_cut_twice_while_asking_or_running_starts_no_second_move() {
+        let folder = Temp::new("cut-twice");
+        let (src, dst) = (folder.0.join("src"), folder.0.join("dst"));
+
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+
+        let a = src.join("a.txt");
+
+        fs::write(&a, "new").unwrap();
+        fs::write(dst.join("a.txt"), "old").unwrap();
+
+        let mut files = Files::new(dst);
+        let mut desk = Desk::default();
+        let pasted = cut_files(vec![a]);
+
+        files.bring(pasted.clone(), &mut desk);
+
+        assert!(files.doing.clashing.is_some());
+        assert!(files.doing.running.is_empty());
+
+        files.bring(pasted.clone(), &mut desk);
+
+        assert!(files.doing.clashing.is_some());
+        assert!(files.doing.running.is_empty());
+
+        files.does(Deed::Decide(Clash::KeepBoth), &mut desk);
+
+        assert!(files.doing.clashing.is_none());
+        assert_eq!(files.doing.running.len(), 1);
+
+        files.bring(pasted, &mut desk);
 
         assert_eq!(files.doing.running.len(), 1);
     }

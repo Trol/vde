@@ -162,4 +162,12 @@ impl<M> Desk<M> {
     pub fn post(&self) -> Post<M> {
         self.post.clone()
     }
+
+    pub fn wishes(&self) -> &[Wish] {
+        &self.wishes
+    }
+
+    pub fn take_wishes(&mut self) -> Vec<Wish> {
+        std::mem::take(&mut self.wishes)
+    }
 }

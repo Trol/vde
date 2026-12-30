@@ -27,7 +27,7 @@ pub use crate::{
         App, Asking, Command, Place, Ready, TabAsked, once_there_is_a_screen, reached, run,
         run_on_each_named_screen, run_on_each_screen, run_on_every_screen,
     },
-    desk::{Desk, Post},
+    desk::{Desk, Post, Wish},
     element::{
         Button, Cell, Choice, Column, Crumb, Drawn, Drops, Element, End, Frame, Head, Item, Leaf,
         Line, Many, Menus, Pen, Plate, Setting, Shown, Shuffle, Sight, Sign, Spot, Stroke, Takes,

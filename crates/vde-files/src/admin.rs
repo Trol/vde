@@ -7,7 +7,7 @@ use vde_toolkit::{
 use vde_work::{Answer, Helper, Work, name_of};
 
 use crate::{
-    doing::Deed,
+    doing::{Cut, Deed},
     files::{Files, Message},
 };
 
@@ -21,7 +21,7 @@ pub enum Asking {
 #[derive(Clone, Debug)]
 pub enum Pending {
     Look(TabId, PathBuf),
-    Do(Work),
+    Do(Work, Option<Cut>),
 }
 
 #[derive(Debug, Default)]
@@ -52,7 +52,7 @@ impl Pending {
                 format!("Only the administrator may look into {}", name_of(path))
             }
 
-            Self::Do(_) => "Only the administrator may do that".to_owned(),
+            Self::Do(..) => "Only the administrator may do that".to_owned(),
         }
     }
 }
@@ -156,7 +156,7 @@ impl Files {
     fn go_on_with_what_waited(&mut self, desk: &mut Desk<Message>) {
         match self.admin.pending.take() {
             None => {}
-            Some(Pending::Do(work)) => self.start_now(work, desk),
+            Some(Pending::Do(work, cut)) => self.start_now_for(work, cut, desk),
 
             Some(Pending::Look(tab, path)) => {
                 self.tabs.focus(tab);
