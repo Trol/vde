@@ -93,6 +93,7 @@ impl App for Sample {
         let item = |place: u8| {
             Element::Item(Item {
                 icon: None,
+                picture: None,
                 text: format!("Item {place}"),
                 tone: Tone::Plain,
                 about: String::new(),

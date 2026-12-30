@@ -1,12 +1,14 @@
 mod clock;
 mod error;
+mod faces;
 
 use std::process::ExitCode;
 
-use vde_core::Edge;
+use vde_core::{Edge, Picture};
 use vde_toolkit::{
     App, Desk, Element, Item, Place, Ready, Tone,
     config::Settings,
+    theme::Appearance,
     wayland::{Bell, OpenWindow, OpenWindows},
     widgets::Icon,
 };
@@ -14,6 +16,7 @@ use vde_toolkit::{
 use crate::{
     clock::{Clock, Told},
     error::{Error, Result},
+    faces::Faces,
 };
 
 struct Sources {
@@ -27,6 +30,8 @@ struct Panel {
     sources: Option<Sources>,
     bell: Bell,
     edge: Edge,
+    faces: Option<Faces>,
+    appearance: Appearance,
 }
 
 #[derive(Clone, Debug)]
@@ -35,6 +40,7 @@ enum Message {
     Open(Vec<OpenWindow>),
     Pressed(OpenWindow),
     Launch,
+    Found(String, Option<Picture>),
 }
 
 impl App for Panel {
@@ -55,6 +61,17 @@ impl App for Panel {
         if settings.panel.edge != self.edge {
             desk.close();
         }
+
+        if self.faces.is_none() || settings.appearance != self.appearance {
+            let post = desk.post();
+            let is_dark = settings.appearance == Appearance::Dark;
+
+            self.appearance = settings.appearance;
+            self.faces = Some(Faces::found_by(is_dark, move |app_id, face| {
+                post.send(Message::Found(app_id, face))
+            }));
+            self.look_for_faces();
+        }
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
@@ -62,7 +79,6 @@ impl App for Panel {
             return;
         };
         let (of_the_clock, of_windows) = (desk.post(), desk.post());
-
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         windows.tell(move |open| of_windows.send(Message::Open(open)));
     }
@@ -75,7 +91,7 @@ impl App for Panel {
 
         let launcher = Element::icon(Icon::Search, Some(Message::Launch));
 
-        let windows = self.open.iter().map(button_of);
+        let windows = self.open.iter().map(|window| self.button_of(window));
 
         if self.is_upright() {
             Element::column(
@@ -98,7 +114,17 @@ impl App for Panel {
     fn update(&mut self, message: Message, _: &mut Desk<Message>) {
         match message {
             Message::Told(told) => self.told = told,
-            Message::Open(open) => self.open = open,
+            Message::Open(open) => {
+                self.open = open;
+                self.look_for_faces();
+            }
+
+            Message::Found(app_id, face) => {
+                if let Some(faces) = &mut self.faces {
+                    faces.learn(app_id, face);
+                }
+            }
+
             Message::Pressed(window) if window.is_active => window.minimize(),
             Message::Pressed(window) => window.activate(),
             Message::Launch => self.bell.ring(),
@@ -107,29 +133,39 @@ impl App for Panel {
 }
 
 impl Panel {
+    fn look_for_faces(&mut self) {
+        if let Some(faces) = &mut self.faces {
+            faces.look_for(self.open.iter().map(|window| window.app_id.as_str()));
+        }
+    }
+
     const fn is_upright(&self) -> bool {
         matches!(self.edge, Edge::Left | Edge::Right)
     }
-}
 
-fn button_of(window: &OpenWindow) -> Element<Message> {
-    const WIDEST: f32 = 200.0;
+    fn button_of(&self, window: &OpenWindow) -> Element<Message> {
+        const WIDEST: f32 = 200.0;
 
-    let item = Item {
-        icon: None,
-        text: name_of(&window.title, &window.app_id).to_owned(),
-        tone: if window.is_minimized {
-            Tone::Faint
-        } else {
-            Tone::Plain
-        },
-        about: String::new(),
-        is_chosen: window.is_active,
-        means: Some(Message::Pressed(window.clone())),
-        menu: None,
-    };
+        let item = Item {
+            icon: None,
+            picture: self
+                .faces
+                .as_ref()
+                .and_then(|faces| faces.of(&window.app_id)),
+            text: name_of(&window.title, &window.app_id).to_owned(),
+            tone: if window.is_minimized {
+                Tone::Faint
+            } else {
+                Tone::Plain
+            },
+            about: String::new(),
+            is_chosen: window.is_active,
+            means: Some(Message::Pressed(window.clone())),
+            menu: None,
+        };
 
-    Element::at_most(WIDEST, Element::Item(item))
+        Element::at_most(WIDEST, Element::Item(item))
+    }
 }
 
 fn name_of<'a>(title: &'a str, app_id: &'a str) -> &'a str {
@@ -157,6 +193,8 @@ fn done() -> Result<()> {
             told: Told::now(),
             open: Vec::new(),
             bell: sources.windows.bell(),
+            faces: None,
+            appearance: ready.settings().appearance,
             edge: ready.settings().panel.edge,
             sources: Some(sources),
         })?;

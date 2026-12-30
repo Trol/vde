@@ -12,9 +12,12 @@ pub enum Kind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
+    pub id: String,
     pub name: String,
     pub about: String,
     pub kind: Kind,
+    pub icon: Option<String>,
+    pub window: Option<String>,
     pub command: String,
     pub folder: Option<String>,
     pub needs: Option<String>,
@@ -51,7 +54,7 @@ impl Person {
 }
 
 impl Entry {
-    pub fn read(text: &str, person: &Person) -> Option<Self> {
+    pub fn read(id: &str, text: &str, person: &Person) -> Option<Self> {
         let said = said_in(text);
         let plain = |key: &str| said.get(key).map(|value| unescaped(value));
         let is_so = |key: &str| said.get(key).is_some_and(|value| *value == "true");
@@ -81,6 +84,7 @@ impl Entry {
         }
 
         Some(Self {
+            id: id.to_owned(),
             name: of_the_person("Name")?,
             about: of_the_person("GenericName")
                 .or_else(|| of_the_person("Comment"))
@@ -89,6 +93,8 @@ impl Entry {
                 said.get("Categories").copied().unwrap_or_default(),
                 ';',
             )),
+            icon: of_the_person("Icon").filter(|icon| !icon.is_empty()),
+            window: plain("StartupWMClass"),
             command: plain("Exec")?,
             folder: plain("Path").filter(|folder| !folder.is_empty()),
             needs: plain("TryExec"),
@@ -175,6 +181,7 @@ Name[pt_BR]=Editor de Texto
 GenericName=Text Editor
 Comment=Writes text
 Exec=editor %F
+Icon=accessories-editor
 Categories=Utility;TextEditor;
 Path=/srv
 
@@ -188,19 +195,26 @@ Exec=editor --new
     }
 
     fn with(line: &str) -> Option<Entry> {
-        Entry::read(&EDITOR.replace("Path=/srv", line), &person("en_GB.UTF-8"))
+        Entry::read(
+            "editor",
+            &EDITOR.replace("Path=/srv", line),
+            &person("en_GB.UTF-8"),
+        )
     }
 
     #[test]
     fn a_program_is_read_without_what_else_it_can_do() {
-        let entry = Entry::read(EDITOR, &person("en_GB.UTF-8")).unwrap();
+        let entry = Entry::read("editor", EDITOR, &person("en_GB.UTF-8")).unwrap();
 
         assert_eq!(
             entry,
             Entry {
+                id: "editor".to_owned(),
                 name: "Editor".to_owned(),
                 about: "Text Editor".to_owned(),
                 kind: Kind::Writing,
+                icon: Some("accessories-editor".to_owned()),
+                window: None,
                 command: "editor %F".to_owned(),
                 folder: Some("/srv".to_owned()),
                 needs: None,
@@ -211,7 +225,7 @@ Exec=editor --new
 
     #[test]
     fn a_program_is_named_in_the_language_of_the_person() {
-        let named = |locale: &str| Entry::read(EDITOR, &person(locale)).unwrap().name;
+        let named = |locale: &str| Entry::read("editor", EDITOR, &person(locale)).unwrap().name;
 
         assert_eq!(named("it_IT.UTF-8"), "Redattore");
         assert_eq!(named("pt_BR.UTF-8@latin"), "Editor de Texto");
@@ -247,7 +261,7 @@ Exec=editor --new
             "[Desktop Entry]\nType=Application\nName=A",
             "[Desktop Entry]\nType=Application\nExec=a",
         ] {
-            assert_eq!(Entry::read(text, &reader), None, "{text}");
+            assert_eq!(Entry::read("a", text, &reader), None, "{text}");
         }
     }
 }

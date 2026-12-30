@@ -1,4 +1,4 @@
-use std::{any::Any, os::fd::OwnedFd, rc::Rc};
+use std::{any::Any, collections::HashMap, os::fd::OwnedFd, rc::Rc};
 
 use vde_color::{Display, Matrix, Primaries, Transfer};
 use vde_core::{DmaBuf, Rect, Rgba, Size};
@@ -7,6 +7,8 @@ use vde_vk::{Correction, Curve, Cut, Half, Paint, Painter, Pipelines, Stroke, Te
 use crate::{
     error::{Error, Result},
     letters::{Letters, Mark, Sheet},
+    picture::Picture,
+    pictures::Pictures,
     scene::{Framed, Image, Item, Quad, Scene},
     sketched::{Drawing, Inked, Step},
 };
@@ -17,12 +19,15 @@ pub struct Canvas {
     into_light: Matrix,
     borrowed: Vec<Rc<dyn Any>>,
     letters: Rc<Letters>,
+    pictures: Rc<Pictures>,
+    shown: HashMap<usize, Picture>,
 }
 
 impl Canvas {
     pub(crate) fn new(
         pipelines: &Rc<Pipelines>,
         letters: &Rc<Letters>,
+        pictures: &Rc<Pictures>,
         size: Size,
         modifiers: &[u64],
         display: &Display,
@@ -47,6 +52,8 @@ impl Canvas {
             into_light,
             borrowed: Vec::new(),
             letters: Rc::clone(letters),
+            pictures: Rc::clone(pictures),
+            shown: HashMap::new(),
         })
     }
 
@@ -55,7 +62,8 @@ impl Canvas {
     }
 
     pub fn draw(&mut self, scene: &Scene, onto: Half) -> Result<Option<OwnedFd>> {
-        let steps = self.steps_of(scene);
+        let pictures = self.pictures.of(scene)?;
+        let steps = self.steps_of(scene, &pictures);
         let marks: Vec<Mark> = steps
             .iter()
             .filter_map(|step| match step {
@@ -94,6 +102,8 @@ impl Canvas {
             }
         };
 
+        drop(steps);
+        self.shown = pictures;
         self.borrowed = scene
             .items()
             .iter()
@@ -110,7 +120,11 @@ impl Canvas {
         Ok(self.painter.pixels()?)
     }
 
-    fn steps_of<'a>(&self, scene: &'a Scene) -> Vec<Step<'a>> {
+    fn steps_of<'a>(
+        &self,
+        scene: &'a Scene,
+        pictures: &'a HashMap<usize, Picture>,
+    ) -> Vec<Step<'a>> {
         let mut steps: Vec<Step<'_>> = scene
             .framed
             .and_then(shadow_of)
@@ -137,6 +151,7 @@ impl Canvas {
                     steps: &mut steps,
                     fonts: &mut self.letters.fonts().lock(),
                     into_light: &self.into_light,
+                    pictures,
                 }
                 .draw(sketched),
             }
@@ -434,6 +449,18 @@ mod tests {
             is_bold: true,
         };
         let shapes = [
+            Shape::Picture {
+                rect,
+                picture: vde_core::Pixels {
+                    size: Size {
+                        width: 2,
+                        height: 2,
+                    },
+                    bytes: vec![255; 16],
+                }
+                .into(),
+                opacity: 1.0,
+            },
             Shape::Fill {
                 rect,
                 tint: white,

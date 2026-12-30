@@ -116,11 +116,18 @@ fn card_of(notice: &Notice) -> Element<Message> {
         )
     });
 
+    let picture = notice
+        .picture
+        .clone()
+        .map(|picture| Element::Picture(picture, 32.0));
+
     Element::card(Element::column(
-        std::iter::once(Element::row(vec![heading, dismiss]))
-            .chain(body)
-            .chain(actions)
-            .collect(),
+        std::iter::once(Element::row(
+            picture.into_iter().chain([heading, dismiss]).collect(),
+        ))
+        .chain(body)
+        .chain(actions)
+        .collect(),
     ))
 }
 

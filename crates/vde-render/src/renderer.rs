@@ -9,12 +9,14 @@ use crate::{
     error::{Error, Result},
     letters::Letters,
     picture::Picture,
+    pictures::Pictures,
 };
 
 pub struct Renderer {
     adapter: Adapter,
     device: Device,
     letters: Rc<Letters>,
+    pictures: Rc<Pictures>,
     pipelines: Rc<Pipelines>,
 }
 
@@ -30,6 +32,7 @@ impl Renderer {
         let pipelines = Pipelines::new(&device)?;
 
         Ok(Self {
+            pictures: Rc::new(Pictures::new(Rc::clone(&pipelines))),
             letters: Rc::new(Letters::new(Rc::clone(&pipelines))),
             pipelines,
             adapter,
@@ -62,7 +65,14 @@ impl Renderer {
     }
 
     pub fn canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {
-        Canvas::new(&self.pipelines, &self.letters, size, modifiers, display)
+        Canvas::new(
+            &self.pipelines,
+            &self.letters,
+            &self.pictures,
+            size,
+            modifiers,
+            display,
+        )
     }
 }
 

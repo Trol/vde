@@ -5,6 +5,7 @@ mod error;
 mod geometry;
 mod keys;
 mod outcome;
+mod pixels;
 mod scale;
 mod seen;
 
@@ -16,6 +17,7 @@ pub use crate::{
     geometry::{Edge, Point, Rect, Size},
     keys::{Held, Key, KeyEvent, Keypad, Media, Modifiers, Stroke},
     outcome::outcome,
+    pixels::{Picture, Pixels},
     scale::Scale,
     seen::{Seen, Turn, Turned},
 };

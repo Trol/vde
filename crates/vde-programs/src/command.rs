@@ -120,9 +120,12 @@ mod tests {
 
     fn entry(command: &str) -> Entry {
         Entry {
+            id: "sample".to_owned(),
             name: "Sample".to_owned(),
             about: String::new(),
             kind: Kind::Other,
+            icon: None,
+            window: None,
             command: command.to_owned(),
             folder: None,
             needs: None,

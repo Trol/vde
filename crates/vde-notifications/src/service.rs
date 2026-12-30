@@ -4,6 +4,10 @@ use std::{
     thread,
 };
 
+use parking_lot::Mutex;
+use vde_core::{Picture, Pixels, Size};
+use vde_programs::Icons;
+use vde_toolkit::{config::Settings, theme::Appearance};
 use zbus::{Connection, OwnedVariant, block_on, connection::Builder, interface};
 
 use crate::{
@@ -15,10 +19,47 @@ use crate::{
 const NAME: &str = "org.freedesktop.Notifications";
 const PLACE: &str = "/org/freedesktop/Notifications";
 
+const SIDE: u32 = 64;
+
 type Hints = HashMap<String, OwnedVariant>;
 
 struct Service {
     board: Arc<Board>,
+    icons: Mutex<Option<(bool, Icons)>>,
+}
+
+impl Service {
+    fn picture_for(&self, app_icon: &str, hints: &Hints) -> Option<Picture> {
+        ["image-data", "image_data", "icon_data"]
+            .into_iter()
+            .find_map(|name| sent(hints, name))
+            .or_else(|| {
+                let named = ["image-path", "image_path"]
+                    .into_iter()
+                    .find_map(|name| said::<String>(hints, name));
+
+                self.icon(&named?)
+            })
+            .or_else(|| self.icon(app_icon))
+            .or_else(|| self.icon(&said::<String>(hints, "desktop-entry")?))
+    }
+
+    fn icon(&self, name: &str) -> Option<Picture> {
+        let name = name.strip_prefix("file://").unwrap_or(name);
+
+        if name.is_empty() {
+            return None;
+        }
+
+        let is_dark = Settings::load().unwrap_or_default().appearance == Appearance::Dark;
+        let mut icons = self.icons.lock();
+        let (_, icons) = match icons.take_if(|(of_the_dark, _)| *of_the_dark == is_dark) {
+            Some(known) => icons.insert(known),
+            None => icons.insert((is_dark, Icons::here(is_dark))),
+        };
+
+        icons.drawn(name, SIDE)
+    }
 }
 
 #[interface(name = "org.freedesktop.Notifications")]
@@ -36,7 +77,7 @@ impl Service {
         &self,
         app_name: &str,
         replaces_id: u32,
-        _app_icon: &str,
+        app_icon: &str,
         summary: &str,
         body: &str,
         actions: Vec<String>,
@@ -46,6 +87,7 @@ impl Service {
         let urgency = Urgency::of(said::<u8>(&hints, "urgency").unwrap_or(1));
         let notice = Notice {
             urgency,
+            picture: self.picture_for(app_icon, &hints),
             stays_after_an_action: said(&hints, "resident").unwrap_or(false),
             ..Notice::new(app_name, summary, body, &actions)
         };
@@ -83,6 +125,7 @@ fn served<'a>(builder: Builder<'a>, board: &Arc<Board>) -> Builder<'a> {
         PLACE,
         Service {
             board: Arc::clone(board),
+            icons: Mutex::new(None),
         },
     )
 }
@@ -104,6 +147,69 @@ fn tell_of(bus: &Connection, said: &Receiver<Said>) {
     }
 }
 
+fn sent(hints: &Hints, name: &str) -> Option<Picture> {
+    type Sent = (i32, i32, i32, bool, i32, i32, Vec<u8>);
+
+    let (width, height, stride, _, bits, letters, bytes) =
+        Sent::try_from(hints.get(name)?.try_clone().ok()?).ok()?;
+
+    laid_out((width, height), stride, (bits, letters), &bytes)
+}
+
+fn laid_out(
+    (width, height): (i32, i32),
+    stride: i32,
+    (bits, letters): (i32, i32),
+    bytes: &[u8],
+) -> Option<Picture> {
+    const MOST_ACROSS: i32 = 4096;
+
+    let is_known = bits == 8
+        && matches!(letters, 3 | 4)
+        && (1..=MOST_ACROSS).contains(&width)
+        && (1..=MOST_ACROSS).contains(&height)
+        && stride >= width * letters;
+
+    if !is_known {
+        return None;
+    }
+
+    let (stride, letters) = (stride as usize, letters as usize);
+    let mut pixels = Pixels::clear(Size { width, height });
+    let rows = pixels
+        .bytes
+        .chunks_exact_mut(width as usize * Pixels::BYTES_OF_ONE);
+
+    for (at, row) in rows.enumerate() {
+        let from = bytes.get(at * stride..)?.get(..width as usize * letters)?;
+
+        for (pixel, said) in row
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(from.chunks_exact(letters))
+        {
+            let alpha = said.get(3).copied().unwrap_or(u8::MAX);
+            let laid = |part: u8| (u16::from(part) * u16::from(alpha) / 255) as u8;
+
+            *pixel = [laid(said[2]), laid(said[1]), laid(said[0]), alpha];
+        }
+    }
+
+    let side = SIDE as i32;
+    let longest = width.max(height);
+    let to = Size {
+        width: (width * side / longest).max(1),
+        height: (height * side / longest).max(1),
+    };
+
+    Some(if longest > side {
+        vde_picture::scaled(&pixels, to).into()
+    } else {
+        pixels.into()
+    })
+}
+
 fn said<T: TryFrom<OwnedVariant>>(hints: &Hints, name: &str) -> Option<T> {
     T::try_from(hints.get(name)?.try_clone().ok()?).ok()
 }
@@ -120,7 +226,7 @@ mod tests {
 
     use zbus::{Connection, Guid, Variant, block_on, connection::Builder};
 
-    use super::{Board, NAME, PLACE, served};
+    use super::{Board, NAME, PLACE, laid_out, served};
     use crate::notice::Urgency;
 
     const PATIENCE: Duration = Duration::from_secs(5);
@@ -187,6 +293,22 @@ mod tests {
             .unwrap();
 
         assert!(board.notices().is_empty());
+    }
+
+    #[test]
+    fn a_picture_that_is_sent_is_shown_and_one_that_lies_about_its_size_is_not() {
+        let red = [255, 0, 0, 0, 0, 0, 9, 9].repeat(2);
+        let picture = laid_out((2, 2), 8, (8, 3), &red).unwrap();
+
+        assert_eq!(picture.bytes[..8], [0, 0, 255, 255, 0, 0, 0, 255]);
+        assert!(laid_out((2, 3), 8, (8, 3), &red).is_none());
+        assert!(laid_out((3, 2), 8, (8, 3), &red).is_none());
+        assert!(laid_out((-1, 2), 8, (8, 3), &red).is_none());
+        assert!(laid_out((2, 2), 8, (16, 3), &red).is_none());
+
+        let large = laid_out((256, 128), 1024, (8, 4), &vec![200; 1024 * 128]).unwrap();
+
+        assert_eq!((large.size.width, large.size.height), (64, 32));
     }
 
     #[test]

@@ -2,6 +2,7 @@ mod canvas;
 mod error;
 mod letters;
 mod picture;
+mod pictures;
 mod renderer;
 mod scene;
 mod sketched;

@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Instant};
 
-use vde_core::Rgb;
+use vde_core::{Picture, Rgb};
 
 use crate::{PaneId, Rect, Size, TabId};
 
@@ -255,6 +255,11 @@ pub enum Moving {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
+    Picture {
+        rect: Rect,
+        picture: Picture,
+        opacity: f32,
+    },
     Fill {
         rect: Rect,
         tint: Tint,

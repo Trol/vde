@@ -96,6 +96,7 @@ impl App for Gallery {
         let item = |icon, text: &str, about: &str, is_chosen| {
             Element::Item(Item {
                 icon: Some(icon),
+                picture: None,
                 text: text.to_owned(),
                 tone: Tone::Plain,
                 about: about.to_owned(),

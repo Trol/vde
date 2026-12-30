@@ -115,6 +115,7 @@ impl App for Files {
                 } else {
                     Icon::File
                 }),
+                picture: None,
                 text: entry.name.to_string_lossy().into_owned(),
                 tone: Tone::Plain,
                 about: String::new(),

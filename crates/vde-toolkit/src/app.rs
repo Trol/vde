@@ -1,7 +1,7 @@
 use std::{env, rc::Rc, sync::mpsc::channel, thread};
 
 use vde_config::Settings;
-use vde_core::{Chord, DeviceNumber, Edge, Size};
+use vde_core::{Chord, DeviceNumber, Edge, Picture, Size};
 use vde_render::Renderer;
 use vde_theme::{Appearance, Theme};
 use vde_wayland::{Opening, Screen, Station, Wire};
@@ -51,6 +51,7 @@ pub struct Command<M> {
     pub name: String,
     pub about: String,
     pub chord: Option<Chord>,
+    pub picture: Option<Picture>,
     pub means: M,
 }
 
@@ -148,6 +149,7 @@ impl<M> Command<M> {
             name: name.into(),
             about: String::new(),
             chord: None,
+            picture: None,
             means,
         }
     }
@@ -158,6 +160,11 @@ impl<M> Command<M> {
             chord: Some(chord),
             ..self
         }
+    }
+
+    #[must_use]
+    pub fn pictured(self, picture: Option<Picture>) -> Self {
+        Self { picture, ..self }
     }
 
     #[must_use]

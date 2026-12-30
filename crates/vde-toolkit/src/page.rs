@@ -17,6 +17,7 @@ const ROW: f32 = 34.0;
 const TOLD_ROW: f32 = 50.0;
 const CONTROL: f32 = 28.0;
 const ICON: f32 = 14.0;
+const PICTURE: f32 = 20.0;
 const ASIDE: f32 = 11.0;
 const RADIUS: f32 = 7.0;
 const MOST_LINES: usize = 400;
@@ -207,6 +208,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Prose(text) => self.draw_prose(text, rect),
+            Element::Picture(picture, _) => self.on.picture(rect, picture),
             Element::Button(button) => self.draw_button(button, rect, who),
             Element::Item(item) => self.draw_item(item, rect, who),
 
@@ -428,7 +430,20 @@ impl<M: Clone> Pen<'_, '_, M> {
             let aside = self.on.of(ASIDE);
             let mut left = rect.x + aside;
 
-            if let Some(icon) = item.icon {
+            if let Some(picture) = &item.picture {
+                let side = self.on.of(PICTURE);
+
+                self.on.picture(
+                    Rect {
+                        x: left,
+                        width: side,
+                        ..rect
+                    }
+                    .centered(side, side),
+                    picture,
+                );
+                left += side + aside * 0.7;
+            } else if let Some(icon) = item.icon {
                 let side = self.on.of(ICON);
                 let ink = if can_be_pressed {
                     wear.accent_ink
@@ -682,6 +697,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
             icon + measure.width_of(&button.text) + 2.0 * measure.of(16.0)
         }
 
+        Element::Picture(_, side) => measure.of(*side),
         Element::Typing(_) => measure.of(220.0),
         Element::Drawn(drawn) => drawn.wide.map_or(f32::MAX, |wide| measure.of(wide)),
 
@@ -733,6 +749,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Setting { about, .. } if about.is_empty() => row(ROW),
         Element::Setting { .. } => row(TOLD_ROW),
         Element::Drawn(Drawn { tall, .. }) => measure.of(*tall),
+        Element::Picture(_, side) => measure.of(*side),
 
         Element::Several(way, all) => {
             let whole = Rect::new(0.0, 0.0, width, 0.0);
@@ -920,6 +937,7 @@ mod tests {
     fn item(place: u8) -> Element<u8> {
         Element::Item(Item {
             icon: Some(Icon::Folder),
+            picture: None,
             text: place.to_string(),
             tone: Tone::Plain,
             about: String::new(),

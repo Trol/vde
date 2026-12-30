@@ -17,6 +17,8 @@ members = [
     "crates/vde-notifications",
     "crates/vde-pace",
     "crates/vde-panel",
+    "crates/vde-picture",
+    "crates/vde-programs",
     "crates/vde-protocol",
     "crates/vde-render",
     "crates/vde-seat",
@@ -61,6 +63,7 @@ cosmic-text = {
 drm = { version = "0.15.0", default-features = false }
 evdev = { version = "0.13.2", default-features = false }
 futures-core = { version = "0.3.31", default-features = false, features = ["std"] }
+image-webp = { version = "0.2.5", default-features = false }
 jiff = {
     version = "1.1.1",
     default-features = false,
@@ -68,6 +71,8 @@ jiff = {
 }
 kbvm = { version = "0.2.0", default-features = false }
 parking_lot = { version = "0.13.0", default-features = false }
+png = { version = "0.18.1", default-features = false }
+resvg = { version = "0.51.0", default-features = false }
 rustix = {
     version = "1.1.7",
     default-features = false,
@@ -88,6 +93,8 @@ vde-edid = { version = "0.1.0", path = "crates/vde-edid" }
 vde-input = { version = "0.1.0", path = "crates/vde-input" }
 vde-kms = { version = "0.1.0", path = "crates/vde-kms" }
 vde-pace = { version = "0.1.0", path = "crates/vde-pace" }
+vde-picture = { version = "0.1.0", path = "crates/vde-picture" }
+vde-programs = { version = "0.1.0", path = "crates/vde-programs" }
 vde-protocol = { version = "0.1.0", path = "crates/vde-protocol" }
 vde-render = { version = "0.1.0", path = "crates/vde-render" }
 vde-seat = { version = "0.1.0", path = "crates/vde-seat" }
@@ -107,11 +114,16 @@ wayland-scanner = { version = "0.31.11", default-features = false }
 wayland-server = { version = "0.31.14", default-features = false }
 zbus = { version = "6.11.0", default-features = false, features = ["default-rt", "proxy"] }
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+zune-core = { version = "0.5.1", default-features = false }
+zune-jpeg = { version = "0.5.19", default-features = false, features = ["neon", "std", "x86"] }
 
 [profile.dev]
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.vde-picture]
 opt-level = 2
 
 [profile.release]

@@ -1,26 +1,30 @@
-mod command;
-mod entry;
 mod error;
-mod programs;
 
-use std::process::ExitCode;
+use std::{process::ExitCode, sync::Arc, thread};
 
+use parking_lot::Mutex;
+use vde_core::Picture;
+use vde_programs::{Entry, Icons, Kind};
 use vde_toolkit::{
-    App, Asking, Command, Desk, Element, Place, Ready, wayland::Summons, widgets::Icon,
+    App, Asking, Command, Desk, Element, Place, Ready, theme::Appearance, wayland::Summons,
+    widgets::Icon,
 };
 
-use crate::{
-    entry::{Entry, Kind},
-    error::Result,
-};
+use crate::error::Result;
+
+type Shelf = Arc<Mutex<Option<(bool, Icons)>>>;
 
 struct Launcher {
     programs: Vec<Entry>,
+    pictures: Vec<Option<Picture>>,
+    shelf: Shelf,
+    is_dark: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Message {
     Start(usize),
+    Pictured(Vec<Option<Picture>>),
 }
 
 impl App for Launcher {
@@ -35,6 +39,12 @@ impl App for Launcher {
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
+        let (post, shelf) = (desk.post(), Arc::clone(&self.shelf));
+        let (programs, is_dark) = (self.programs.clone(), self.is_dark);
+
+        thread::spawn(move || {
+            post.send(Message::Pictured(pictures_of(&programs, &shelf, is_dark)))
+        });
         desk.show_the_commands();
     }
 
@@ -56,14 +66,23 @@ impl App for Launcher {
             .map(|(place, entry)| {
                 Command::new(icon_of(entry.kind), &entry.name, Message::Start(place))
                     .about(&entry.about)
+                    .pictured(self.pictures.get(place).cloned().flatten())
             })
             .collect()
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
-        let Message::Start(place) = message;
+        let place = match message {
+            Message::Start(place) => place,
 
-        match command::start(&self.programs[place]) {
+            Message::Pictured(pictures) => {
+                self.pictures = pictures;
+                desk.picture_the_commands();
+                return;
+            }
+        };
+
+        match vde_programs::start(&self.programs[place]) {
             Ok(()) => desk.close(),
 
             Err(error) => {
@@ -72,6 +91,21 @@ impl App for Launcher {
             }
         }
     }
+}
+
+fn pictures_of(programs: &[Entry], shelf: &Shelf, is_dark: bool) -> Vec<Option<Picture>> {
+    const SIDE: u32 = 48;
+
+    let mut shelf = shelf.lock();
+    let (_, icons) = match shelf.take_if(|(of_the_dark, _)| *of_the_dark == is_dark) {
+        Some(known) => shelf.insert(known),
+        None => shelf.insert((is_dark, Icons::here(is_dark))),
+    };
+
+    programs
+        .iter()
+        .map(|entry| icons.drawn(entry.icon.as_deref()?, SIDE))
+        .collect()
 }
 
 const fn icon_of(kind: Kind) -> Icon {
@@ -92,11 +126,20 @@ fn main() -> ExitCode {
 fn done() -> Result<()> {
     let mut summons = Summons::awaited()?;
     let ready = Ready::new()?;
+    let shelf = Shelf::default();
+    let filled = Arc::clone(&shelf);
+    let is_dark = || ready.settings().appearance == Appearance::Dark;
+    let was_dark = is_dark();
+
+    thread::spawn(move || pictures_of(&vde_programs::all(), &filled, was_dark));
 
     loop {
         summons.wait()?;
         ready.run(Launcher {
-            programs: programs::all(),
+            programs: vde_programs::all(),
+            pictures: Vec::new(),
+            shelf: Arc::clone(&shelf),
+            is_dark: is_dark(),
         })?;
     }
 }

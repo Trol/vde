@@ -7,37 +7,57 @@ use std::{
 use crate::{
     command::found,
     entry::{Entry, Kind, Person},
+    folders::{of_data, said},
 };
 
 pub fn all() -> Vec<Entry> {
-    let said = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .find_map(said)
         .unwrap_or_default();
     let desktops = said("XDG_CURRENT_DESKTOP").unwrap_or_default();
 
-    let own = said("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(env::home_dir()?.join(".local/share")));
-    let shared = said("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
-
-    let folders: Vec<PathBuf> = own.into_iter().chain(env::split_paths(&shared)).collect();
-
-    let mut entries = within(&folders, &Person::of(&locale, &desktops));
+    let mut entries = within(&of_data(), &Person::of(&locale, &desktops));
 
     entries.extend(beside_this_program());
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
 }
 
+pub fn of_a_window<'a>(entries: &'a [Entry], app_id: &str) -> Option<&'a Entry> {
+    let wanted = app_id.to_lowercase();
+    let is_named = |name: &str| name.to_lowercase() == wanted;
+    let end_of = |id: &str| id.rsplit('.').next().unwrap_or_default().to_owned();
+
+    if wanted.is_empty() {
+        return None;
+    }
+
+    entries
+        .iter()
+        .find(|entry| is_named(&entry.id))
+        .or_else(|| {
+            entries
+                .iter()
+                .find(|entry| entry.window.as_deref().is_some_and(is_named))
+        })
+        .or_else(|| entries.iter().find(|entry| is_named(&end_of(&entry.id))))
+}
+
 fn beside_this_program() -> impl Iterator<Item = Entry> {
-    const OWN: [(&str, &str, &str, Kind); 2] = [
-        ("vde-files", "Files", "File Manager", Kind::Files),
+    const OWN: [(&str, &str, &str, &str, Kind); 2] = [
+        (
+            "vde-files",
+            "Files",
+            "File Manager",
+            "system-file-manager",
+            Kind::Files,
+        ),
         (
             "vde-settings",
             "Settings",
             "Desktop Settings",
+            "preferences-system",
             Kind::Settings,
         ),
     ];
@@ -45,9 +65,18 @@ fn beside_this_program() -> impl Iterator<Item = Entry> {
     let this = env::current_exe().unwrap_or_default();
 
     OWN.into_iter()
-        .map(move |(program, name, about, kind)| (this.with_file_name(program), name, about, kind))
+        .map(move |(program, name, about, icon, kind)| {
+            (this.with_file_name(program), name, about, icon, kind)
+        })
         .filter(|(program, ..)| program.is_file())
-        .map(|(program, name, about, kind)| Entry {
+        .map(|(program, name, about, icon, kind)| Entry {
+            id: program
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            icon: Some(icon.to_owned()),
+            window: None,
             name: name.to_owned(),
             about: about.to_owned(),
             kind,
@@ -66,8 +95,12 @@ fn within(folders: &[PathBuf], person: &Person) -> Vec<Entry> {
     }
 
     files
-        .into_values()
-        .filter_map(|path| Entry::read(&fs::read_to_string(path).ok()?, person))
+        .into_iter()
+        .filter_map(|(file, path)| {
+            let id = file.strip_suffix(".desktop")?;
+
+            Entry::read(id, &fs::read_to_string(path).ok()?, person)
+        })
         .filter(|entry| {
             entry
                 .needs
@@ -98,7 +131,7 @@ fn find(folder: &Path, before: &str, files: &mut BTreeMap<String, PathBuf>) {
 mod tests {
     use std::{env, fs, path::PathBuf, process};
 
-    use super::within;
+    use super::{of_a_window, within};
     use crate::entry::Person;
 
     struct Folder(PathBuf);
@@ -149,5 +182,22 @@ mod tests {
         names.sort();
 
         assert_eq!(names, ["Apple", "Kit", "mine"]);
+    }
+
+    #[test]
+    fn the_program_of_a_window_is_found_by_its_file_its_class_or_the_end_of_its_name() {
+        let own = Folder::new("windows");
+
+        own.holds("org.example.Editor.desktop", "Editor", "");
+        own.holds("viewer.desktop", "Viewer", "StartupWMClass=Viewer-Window");
+
+        let entries = within(std::slice::from_ref(&own.0), &Person::default());
+        let name = |app_id: &str| of_a_window(&entries, app_id).map(|entry| entry.name.as_str());
+
+        assert_eq!(name("org.example.editor"), Some("Editor"));
+        assert_eq!(name("editor"), Some("Editor"));
+        assert_eq!(name("viewer-window"), Some("Viewer"));
+        assert_eq!(name("other"), None);
+        assert_eq!(name(""), None);
     }
 }

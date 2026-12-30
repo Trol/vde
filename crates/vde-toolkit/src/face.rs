@@ -269,6 +269,18 @@ impl<A: App> Face<A> {
             self.show_the_commands();
         }
 
+        if let Some(Over::Palette(palette)) = &mut self.over
+            && std::mem::take(&mut self.desk.has_new_pictures)
+        {
+            palette.picture(
+                self.app
+                    .commands()
+                    .into_iter()
+                    .map(|command| command.picture)
+                    .collect(),
+            );
+        }
+
         self.dress(now);
         self.turn_to(self.app.page());
         self.view = self.app.view();
@@ -325,8 +337,12 @@ impl<A: App> Face<A> {
     }
 
     fn show_the_commands(&mut self) {
-        let entries: Vec<Entry<A::Message>> =
-            self.app.commands().into_iter().map(Entry::from).collect();
+        let commands = self.app.commands();
+        let pictures = commands
+            .iter()
+            .map(|command| command.picture.clone())
+            .collect();
+        let entries: Vec<Entry<A::Message>> = commands.into_iter().map(Entry::from).collect();
 
         if !entries.is_empty() {
             let mut palette = Palette::of(entries);
@@ -339,6 +355,7 @@ impl<A: App> Face<A> {
                 palette = palette.saying(unless_typed, nothing);
             }
 
+            palette.picture(pictures);
             palette.fit(&self.room, &self.measure);
             self.over = Some(Over::Palette(palette));
             self.is_stale = true;

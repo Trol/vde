@@ -1,6 +1,6 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use vde_core::Rgb;
+use vde_core::{Picture, Rgb};
 
 use crate::{
     Along, Coming, Entrance, Glider, Icon, Measure, Moving, Rect, Shape, Size, Tint, Wear, mixed,
@@ -190,6 +190,20 @@ impl<'a> Sketch<'a> {
         let side = self.of(side);
 
         self.icon(rect.centered(side, side), icon, colour, behind);
+    }
+
+    pub fn picture(&mut self, within: Rect, picture: &Picture) {
+        let (width, height) = (
+            picture.size.width.max(1) as f32,
+            picture.size.height.max(1) as f32,
+        );
+        let scale = (within.width / width).min(within.height / height);
+
+        self.shapes.push(Shape::Picture {
+            rect: within.centered((width * scale).round(), (height * scale).round()),
+            picture: picture.clone(),
+            opacity: 1.0,
+        });
     }
 
     pub fn dot(&mut self, within: Rect, side: f32, colour: Rgb) {

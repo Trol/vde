@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use vde_core::{Key, KeyEvent, Modifiers, Stroke};
+use vde_core::{Key, KeyEvent, Modifiers, Picture, Stroke};
 
 use super::{Room, draw_field};
 use crate::{
@@ -44,6 +44,7 @@ pub struct Palette<T> {
     told: String,
     is_answered: bool,
     entries: Vec<Entry<T>>,
+    pictures: Vec<Option<Picture>>,
     shown: Vec<usize>,
     chosen: usize,
     scrolled: f32,
@@ -73,6 +74,7 @@ impl<T: Clone> Palette<T> {
             is_answered: false,
             shown: (0..entries.len()).collect(),
             entries,
+            pictures: Vec::new(),
             chosen: 0,
             scrolled: 0.0,
             rows: MOST_ROWS,
@@ -90,6 +92,10 @@ impl<T: Clone> Palette<T> {
         }
     }
 
+    pub fn picture(&mut self, pictures: Vec<Option<Picture>>) {
+        self.pictures = pictures;
+    }
+
     pub fn answered(unless_typed: &'static str) -> Self {
         Self {
             unless_typed,
@@ -102,6 +108,7 @@ impl<T: Clone> Palette<T> {
     pub fn answer(&mut self, entries: Vec<Entry<T>>, told: String, nothing: &'static str) {
         self.shown = (0..entries.len()).collect();
         self.entries = entries;
+        self.pictures.clear();
         self.told = told;
         self.nothing = nothing;
         self.chosen = 0;
@@ -403,7 +410,12 @@ impl<T: Clone> Palette<T> {
                 ..Coming::from(Entrance::Row(place as u64), (0.0, -on.of(6.0)))
                     .after(A_ROW_AFTER_ANOTHER * row as f32)
             });
-            self.entries[place].draw(within(row), row == self.chosen, on);
+            self.entries[place].draw(
+                within(row),
+                row == self.chosen,
+                self.pictures.get(place).and_then(Option::as_ref),
+                on,
+            );
             on.entered();
         }
 
@@ -457,7 +469,7 @@ impl<T> Entry<T> {
             .or_else(|| runs_through(&text, words).then_some(5))
     }
 
-    fn draw(&self, row: Rect, is_chosen: bool, on: &mut Sketch<'_>) {
+    fn draw(&self, row: Rect, is_chosen: bool, picture: Option<&Picture>, on: &mut Sketch<'_>) {
         let wear = *on.wear;
         let behind = if is_chosen { wear.lifted } else { wear.raised };
         let aside = on.of(ASIDE);
@@ -470,7 +482,13 @@ impl<T> Entry<T> {
             ..row
         };
 
-        on.icon_within(icon, 14.0, self.icon, wear.faint, behind);
+        if let Some(picture) = picture {
+            let side = on.of(20.0);
+
+            on.picture(icon.centered(side, side), picture);
+        } else {
+            on.icon_within(icon, 14.0, self.icon, wear.faint, behind);
+        }
 
         let taken = if self.chords.is_empty() {
             on.right(within, &self.about, Ink::of(wear.faint, behind).small())

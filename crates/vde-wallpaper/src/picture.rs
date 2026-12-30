@@ -1,0 +1,129 @@
+use std::{path::PathBuf, sync::Arc, thread};
+
+use parking_lot::Mutex;
+use vde_core::{Picture, Size};
+use vde_toolkit::widgets::Rect;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Seen {
+    Whole(Picture),
+    NotYet,
+    Broken,
+}
+
+struct Wall {
+    size: Size,
+    seen: Seen,
+}
+
+#[derive(Clone)]
+pub struct Hung {
+    path: PathBuf,
+    wall: Arc<Mutex<Wall>>,
+    tells: Arc<dyn Fn() -> bool + Send + Sync>,
+}
+
+impl Hung {
+    pub fn from(path: PathBuf, tells: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self {
+            path,
+            wall: Arc::new(Mutex::new(Wall {
+                size: Size::default(),
+                seen: Seen::NotYet,
+            })),
+            tells: Arc::new(tells),
+        }
+    }
+
+    pub fn seen(&self, screen: Rect) -> Seen {
+        let size = Size {
+            width: screen.width.round() as i32,
+            height: screen.height.round() as i32,
+        };
+        let mut wall = self.wall.lock();
+
+        if wall.size != size {
+            wall.size = size;
+            self.fetch(size);
+        }
+
+        wall.seen.clone()
+    }
+
+    fn fetch(&self, size: Size) {
+        let hung = self.clone();
+
+        thread::spawn(move || {
+            let longest = size.width.max(size.height).unsigned_abs();
+            let seen = match vde_picture::read(&hung.path, longest) {
+                Ok(pixels) => Seen::Whole(vde_picture::covering(&pixels, size).into()),
+
+                Err(error) => {
+                    eprintln!("vde-wallpaper: {}: {error}", hung.path.display());
+                    Seen::Broken
+                }
+            };
+            let mut wall = hung.wall.lock();
+
+            if wall.size == size {
+                wall.seen = seen;
+                drop(wall);
+                (hung.tells)();
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs, path::PathBuf, process, sync::mpsc::channel, time::Duration};
+
+    use vde_toolkit::widgets::Rect;
+
+    use super::{Hung, Seen};
+
+    const PATIENCE: Duration = Duration::from_secs(10);
+    const SCREEN: Rect = Rect::new(0.0, 0.0, 30.0, 20.0);
+
+    #[test]
+    fn a_picture_is_fitted_to_the_screen_and_to_the_next_one_too() {
+        let path = env::temp_dir().join(format!("vde-wallpaper-{}.svg", process::id()));
+
+        fs::write(
+            &path,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">
+            <rect width="9" height="9" fill="#0000ff"/></svg>"##,
+        )
+        .unwrap();
+
+        let (sender, ready) = channel();
+        let hung = Hung::from(path.clone(), move || sender.send(()).is_ok());
+
+        for screen in [SCREEN, Rect::new(0.0, 0.0, 10.0, 40.0)] {
+            hung.seen(screen);
+            ready.recv_timeout(PATIENCE).unwrap();
+
+            let Seen::Whole(picture) = hung.seen(screen) else {
+                panic!("no picture");
+            };
+
+            assert_eq!(picture.size.width, screen.width as i32);
+            assert_eq!(picture.size.height, screen.height as i32);
+            assert_eq!(picture.bytes[..4], [255, 0, 0, 255]);
+        }
+
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_picture_that_is_not_there_is_broken() {
+        let (sender, ready) = channel();
+        let hung = Hung::from(PathBuf::from("/no/such/picture.png"), move || {
+            sender.send(()).is_ok()
+        });
+
+        assert_eq!(hung.seen(SCREEN), Seen::NotYet);
+        ready.recv_timeout(PATIENCE).unwrap();
+        assert_eq!(hung.seen(SCREEN), Seen::Broken);
+    }
+}

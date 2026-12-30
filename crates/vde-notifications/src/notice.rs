@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use vde_core::Picture;
+
 const LONGEST_SUMMARY: usize = 160;
 const LONGEST_BODY: usize = 480;
 
@@ -27,6 +29,7 @@ pub struct Notice {
     pub urgency: Urgency,
     pub stays_after_an_action: bool,
     pub edition: u64,
+    pub picture: Option<Picture>,
 }
 
 impl Urgency {

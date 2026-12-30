@@ -1,6 +1,6 @@
 mod error;
 
-use std::process::ExitCode;
+use std::{env, path::PathBuf, process::ExitCode};
 
 use vde_config::Settings;
 use vde_core::Edge;
@@ -15,6 +15,7 @@ use crate::error::Result;
 
 const APPEARANCE: &str = "appearance";
 const EDGE: &str = "panel.edge";
+const PICTURE: &str = "wallpaper.picture";
 const LAYOUT: &str = "keyboard.layout";
 const VARIANT: &str = "keyboard.variant";
 const OPTIONS: &str = "keyboard.options";
@@ -47,6 +48,9 @@ impl SettingsApp {
                 self.settings.appearance = named(&looks(), text).unwrap_or(usual.appearance);
             }
             EDGE => self.settings.panel.edge = named(&edges(), text).unwrap_or(usual.panel.edge),
+            PICTURE => {
+                self.settings.wallpaper.picture = (!text.is_empty()).then(|| whole_path(text));
+            }
             LAYOUT => {
                 self.settings.keyboard.layout = (!text.is_empty()).then(|| text.to_owned());
             }
@@ -82,7 +86,11 @@ impl SettingsApp {
 impl Book for SettingsApp {
     fn sections(&self) -> Vec<Section> {
         [
-            ("Appearance", Icon::Look, vec!["Colours", "Panel"]),
+            (
+                "Appearance",
+                Icon::Look,
+                vec!["Colours", "Wallpaper", "Panel"],
+            ),
             ("Screens", Icon::Window, vec!["Size"]),
             ("Keyboard", Icon::Keys, vec!["Layout"]),
         ]
@@ -108,6 +116,24 @@ impl Book for SettingsApp {
                     "Whether windows are dark or light",
                     choice(&looks(), self.settings.appearance),
                     &choice(&looks(), usual.appearance),
+                ),
+            ),
+            (
+                "Wallpaper",
+                Field::new(
+                    PICTURE,
+                    "Picture",
+                    "A PNG, JPEG, WebP or SVG file. Without one there are hills",
+                    Control::Text(
+                        self.settings
+                            .wallpaper
+                            .picture
+                            .as_ref()
+                            .map(|path| path.display().to_string())
+                            .unwrap_or_default(),
+                        "~/Pictures/a.jpg",
+                    ),
+                    &Control::Text(String::new(), "~/Pictures/a.jpg"),
                 ),
             ),
             (
@@ -209,6 +235,13 @@ impl App for SettingsApp {
             Asked::Change { key, said } => {
                 self.change(&key, &said);
 
+                if key == PICTURE
+                    && let Some(path) = &self.settings.wallpaper.picture
+                    && !path.is_file()
+                {
+                    desk.say(format!("There is no file {}", path.display()));
+                }
+
                 if self.is_kept
                     && let Err(error) = self.settings.save()
                 {
@@ -234,6 +267,15 @@ impl Named {
             name: screen.name,
             label: Box::leak(label.into_boxed_str()),
         }
+    }
+}
+
+fn whole_path(text: &str) -> PathBuf {
+    let text = text.strip_prefix("file://").unwrap_or(text);
+
+    match (text.strip_prefix("~/"), env::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(text),
     }
 }
 

@@ -48,13 +48,14 @@ The milestones are in order, and so are the items within each.
 ## 4. A shell
 
 - [M] `vde-panel`: sound, network, battery.
-- [M] A program's icon on the button of its window, and a menu to close it from there.
+- [M] A menu on the button of a window in the panel, to close it from there.
 - [S] A list of the windows, shown while they are switched by the keyboard.
 - [S] The panel's screen, and the day and time as the person's language writes them.
-- [S] Notifications: the picture a program sends with one, those that were missed, and quiet while asked for it.
-- [M] The icons of programs in the launcher, and those used most listed first.
+- [S] Notifications: those that were missed, and quiet while asked for it.
+- [S] The programs used most listed first in the launcher.
+- [S] The theme of icons chosen in the settings.
 - [S] Programs that D-Bus starts told which display they are for.
-- [S] `vde-wallpaper`: a picture of the person's, in its own colour space.
+- [S] Pictures shown in their own colour space, and turned as their camera was.
 - [M] Portals for screenshots, screen sharing and choosing files.
 - [S] Which parts the session starts, from the settings.
 

@@ -1,5 +1,6 @@
 use std::{fmt, rc::Rc};
 
+use vde_core::Picture;
 use vde_widgets::{Entry, Icon, Number, Rect, Size, Sketch};
 
 pub type Menus<M> = Rc<dyn Fn() -> Vec<Vec<Entry<M>>>>;
@@ -36,6 +37,7 @@ pub struct Button<M> {
 #[derive(Clone)]
 pub struct Item<M> {
     pub icon: Option<Icon>,
+    pub picture: Option<Picture>,
     pub text: String,
     pub tone: Tone,
     pub about: String,
@@ -88,6 +90,7 @@ pub struct Drawn {
 pub enum Element<M> {
     Text(Text),
     Prose(Text),
+    Picture(Picture, f32),
     Button(Button<M>),
     Item(Item<M>),
     Setting {
@@ -111,6 +114,11 @@ impl<M> fmt::Debug for Element<M> {
         match self {
             Self::Text(text) => named("Text", &text.text),
             Self::Prose(text) => named("Prose", &text.text),
+            Self::Picture(picture, side) => formatter
+                .debug_tuple("Picture")
+                .field(picture)
+                .field(side)
+                .finish(),
             Self::Button(button) => named("Button", &button.text),
             Self::Item(item) => named("Item", &item.text),
             Self::Setting { name, .. } => named("Setting", name),

@@ -1,14 +1,25 @@
-use std::{process::ExitCode, rc::Rc};
+mod picture;
+
+use std::{path::PathBuf, process::ExitCode, rc::Rc};
 
 use vde_toolkit::{
     App, Desk, Drawn, Element, Place,
+    config::Settings,
     widgets::{Rect, Sketch, mixed},
 };
 
-struct Wallpaper;
+use crate::picture::{Hung, Seen};
+
+#[derive(Default)]
+struct Wallpaper {
+    path: Option<PathBuf>,
+    hung: Option<Hung>,
+}
 
 #[derive(Clone, Copy, Debug)]
-enum Message {}
+enum Message {
+    Ready,
+}
 
 impl App for Wallpaper {
     type Message = Message;
@@ -21,16 +32,39 @@ impl App for Wallpaper {
         Place::Wallpaper
     }
 
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
+        let path = &settings.wallpaper.picture;
+
+        if *path != self.path {
+            let post = desk.post();
+
+            self.path.clone_from(path);
+            self.hung = path
+                .clone()
+                .map(|path| Hung::from(path, move || post.send(Message::Ready)));
+        }
+    }
+
     fn view(&self) -> Element<Message> {
+        let hung = self.hung.clone();
+
         Element::Drawn(Drawn {
             wide: None,
             tall: 0.0,
-            draw: Rc::new(draw_the_hills),
+            draw: Rc::new(
+                move |screen, on| match hung.as_ref().map(|hung| hung.seen(screen)) {
+                    Some(Seen::Whole(picture)) => on.picture(screen, &picture),
+                    Some(Seen::NotYet) => {}
+                    Some(Seen::Broken) | None => draw_the_hills(screen, on),
+                },
+            ),
         })
     }
 
     fn update(&mut self, message: Message, _: &mut Desk<Message>) {
-        match message {}
+        match message {
+            Message::Ready => {}
+        }
     }
 }
 
@@ -60,6 +94,6 @@ fn draw_the_hills(screen: Rect, on: &mut Sketch<'_>) {
 fn main() -> ExitCode {
     vde_core::outcome(
         "vde-wallpaper",
-        vde_toolkit::run_on_every_screen(|| Wallpaper),
+        vde_toolkit::run_on_every_screen(Wallpaper::default),
     )
 }

@@ -112,6 +112,8 @@ the shell and applications    bins
         ├── vde-wayland       a client's window, input, clipboard and input methods
         ├── vde-config        the settings file
         └── vde-theme         colours, light and dark
+vde-programs          desktop entries, icon themes, starting programs
+  └── vde-picture         PNG, JPEG, WebP and SVG read and scaled
 vde-core              geometry, scale, colour, shared memory, how a program ends
 xtask                 the checks
 ```
@@ -226,6 +228,8 @@ Pure Rust, and few. What was chosen:
   libwayland is not linked.
 - **`drm`** and **`evdev`**: the kernel's own interfaces, without libdrm or libinput.
 - **`kbvm`** reads the machine's XKB layouts and says what a key does, without libxkbcommon.
+- **`png`**, **`zune-jpeg`**, **`image-webp`** and **`resvg`** read pictures. An SVG reaches no other file.
+- **`toml_edit`** changes the settings file and keeps what else is in it.
 - **`jiff`** reads the system's time zones, for the clock.
 - **`zbus`** speaks to logind and to the settings portal, and serves notifications, without libdbus or libsystemd.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.

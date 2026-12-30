@@ -28,6 +28,7 @@ pub struct Desk<M> {
     pub(crate) said: Option<String>,
     pub(crate) asked: Option<Question<M>>,
     pub(crate) shows_the_commands: bool,
+    pub(crate) has_new_pictures: bool,
     pub(crate) posted: Receiver<M>,
     post: Post<M>,
 }
@@ -68,6 +69,7 @@ impl<M> Desk<M> {
             said: None,
             asked: None,
             shows_the_commands: false,
+            has_new_pictures: false,
             posted,
             post: Post { sender, waker },
         }
@@ -99,6 +101,10 @@ impl<M> Desk<M> {
 
     pub const fn show_the_commands(&mut self) {
         self.shows_the_commands = true;
+    }
+
+    pub const fn picture_the_commands(&mut self) {
+        self.has_new_pictures = true;
     }
 
     pub fn post(&self) -> Post<M> {

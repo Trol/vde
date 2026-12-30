@@ -9,6 +9,7 @@ jiff.workspace = true
 rustix.workspace = true
 thiserror.workspace = true
 vde-core.workspace = true
+vde-programs.workspace = true
 vde-toolkit.workspace = true
 
 [lints]

@@ -1,5 +1,7 @@
+use std::collections::HashMap;
+
 use vde_color::Matrix;
-use vde_core::{Point, Rgb, Rgba};
+use vde_core::{Point, Rgb, Rgba, Seen};
 use vde_text::{Family, Fonts, Line, Voice};
 use vde_vk::{Paint, Quad, Stroke};
 use vde_widgets::{Icon, Lettered, Rect, Shape, Size, Tint, Word, columns};
@@ -7,6 +9,7 @@ use vde_widgets::{Icon, Lettered, Rect, Shape, Size, Tint, Word, columns};
 use crate::{
     canvas::light_of,
     letters::{Mark, voice_of},
+    picture::Picture,
     scene::Sketched,
 };
 
@@ -34,9 +37,10 @@ pub(crate) struct Drawing<'s, 'a> {
     pub steps: &'s mut Vec<Step<'a>>,
     pub fonts: &'s mut Fonts,
     pub into_light: &'s Matrix,
+    pub pictures: &'a HashMap<usize, Picture>,
 }
 
-impl Drawing<'_, '_> {
+impl<'a> Drawing<'_, 'a> {
     pub fn draw(&mut self, sketched: &Sketched) {
         let Sketched {
             shapes,
@@ -48,6 +52,23 @@ impl Drawing<'_, '_> {
         for shape in shapes {
             match shape {
                 Shape::Moving(_) => {}
+
+                Shape::Picture {
+                    rect,
+                    picture,
+                    opacity,
+                } => {
+                    let rect = placed(rect);
+
+                    if let Some(picture) = self.pictures.get(&picture.number()) {
+                        self.steps.push(Step::Stroke(Stroke::Picture {
+                            area: [rect.x, rect.y, rect.width, rect.height],
+                            seen: Seen::WHOLE,
+                            opacity: *opacity,
+                            texture: &picture.texture,
+                        }));
+                    }
+                }
 
                 Shape::ClipTo(within) => {
                     self.steps
