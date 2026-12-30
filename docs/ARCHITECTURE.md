@@ -200,7 +200,15 @@ kernel mount the share below `/run/vde/shares`, for that person alone and with n
 or a device. Every program sees the files, and the file manager needs no second way to copy them.
 A guest knocks only where no name was said: one that was typed, or stands before the address, is tried as it is, with no password
 too. The kernel takes one address for a mount, so of a computer with several `vde-helper` asks each in turn and gives the kernel the first that answers.
-A preview is made of the whole picture, so of one that lies far away, on a share or through FUSE, only up to 4 MiB.
+Of a picture that lies far away, on a share or through FUSE, the preview is the small one a camera wrote into the JPEG, read
+from its head, or from where the head says a larger one lies (MPF). It is taken only where it has the shape of the picture, which one
+with black bars or one left over from before a crop has not, and is large enough for the size shown. Otherwise the preview is made of
+the whole picture, and only up to 4 MiB of it. Either is turned as the camera was held.
+
+**What hangs holds up only itself.** Previews and counts are queued apart for each filesystem (`apart.rs` of `vde-files`), each
+with threads of its own, three for previews and one for counts, so a share that stops answering keeps those waiting and no
+others, and none are added while it does. Which filesystem a path is on is looked up in `/proc/self/mountinfo`, with links followed
+only where the disk is the machine's own, so that the share is asked nothing. What waits and is no longer shown is dropped.
 
 **A program in a sandbox is offered less.** What runs a sandbox, such as Flatpak, opens a door of its own for it by
 `security-context-v1`. Who comes in there is not even told of what takes pictures of the screen, lists windows, reads the

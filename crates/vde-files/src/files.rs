@@ -333,6 +333,7 @@ impl Files {
 
                 if is_another {
                     self.pictures.forget_what_waits();
+                    self.counts.forget_what_waits();
                 }
 
                 let is_out_of_order = seen.take(folder, ready.map(Arc::unwrap_or_clone), &by);

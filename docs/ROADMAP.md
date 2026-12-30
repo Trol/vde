@@ -16,9 +16,6 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [S] `vde-files`: a preview of a large picture on a share from the small one a camera writes into it, read from its head alone.
-- [S] `vde-files`: a share that stops answering holds up the previews and the counts of every other folder, as the few threads that make them wait
-  for it.
 
 ## 2. What programs may do
 
@@ -160,7 +157,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Networks where no NetworkManager runs.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
 - [M] The lock and the questions of polkit answered with a finger, a card or a security key (FIDO2) instead of a password, which always works too.
-- [S] Pictures shown in their own colour space, and turned as their camera was.
+- [S] Pictures shown in their own colour space, and turned as their camera was, which only the previews of `vde-files` do.
 - [M] Films of the screen, taken as pictures of it are.
 - [M] Marks on a picture picked up again after they were made: moved, resized, recoloured or thrown away one by one, and lines, boxes and ellipses held
   straight or square with Shift.
@@ -236,6 +233,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Title bars with the window buttons on the left, as a choice, for the programs' own bars and those of the desktop.
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.
+- [M] `vde-files`: previews of the raw files of cameras, from the picture they carry.
+- [S] `vde-files`: on a drive of the machine too, the small picture a camera wrote shown first, until the whole one is drawn.
 - [S] `vde-files`: the passwords of shares kept, in the keyring.
 - [S] `vde-keyring`: a saved copy brought back over a file that cannot be read, which the keeper refuses now, and such a file told of
   before a password is tried.

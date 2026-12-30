@@ -30,33 +30,36 @@ enum Letters {
 }
 
 pub fn read(path: &Path, side: u32) -> Result<Pixels> {
-    let failed = |source| Error::Read {
-        path: path.to_path_buf(),
-        source,
-    };
     let (file, size) = opened(path)?;
+    let bytes = whole(file, path, size, MOST_BYTES)?;
 
-    if size > MOST_BYTES {
-        return Err(Error::TooBig {
-            path: path.to_path_buf(),
-            most: MOST_BYTES,
-        });
+    decoded(&bytes, side)
+}
+
+pub(crate) fn whole(file: File, path: &Path, size: u64, most: u64) -> Result<Vec<u8>> {
+    let too_big = || Error::TooBig {
+        path: path.to_path_buf(),
+        most,
+    };
+
+    if size > most {
+        return Err(too_big());
     }
 
     let mut bytes = Vec::new();
 
-    file.take(MOST_BYTES + 1)
+    file.take(most + 1)
         .read_to_end(&mut bytes)
-        .map_err(failed)?;
-
-    if bytes.len() as u64 > MOST_BYTES {
-        return Err(Error::TooBig {
+        .map_err(|source| Error::Read {
             path: path.to_path_buf(),
-            most: MOST_BYTES,
-        });
+            source,
+        })?;
+
+    if bytes.len() as u64 > most {
+        return Err(too_big());
     }
 
-    decoded(&bytes, side)
+    Ok(bytes)
 }
 
 pub fn opened(path: &Path) -> Result<(File, u64)> {
@@ -138,15 +141,11 @@ fn of_a_png(bytes: &[u8]) -> Result<Pixels> {
     Ok(pixels_of(size, &raw, letters))
 }
 
-fn of_a_jpeg(bytes: &[u8]) -> Result<Pixels> {
+pub(crate) fn of_a_jpeg(bytes: &[u8]) -> Result<Pixels> {
     let failed = |source| Error::Jpeg {
         source: Box::new(source),
     };
-    let options = DecoderOptions::default()
-        .jpeg_set_out_colorspace(ColorSpace::RGB)
-        .set_max_width(MOST_ACROSS)
-        .set_max_height(MOST_ACROSS);
-    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    let mut decoder = jpeg_decoder(bytes);
 
     decoder.decode_headers().map_err(failed)?;
 
@@ -156,6 +155,25 @@ fn of_a_jpeg(bytes: &[u8]) -> Result<Pixels> {
     let raw = decoder.decode().map_err(failed)?;
 
     Ok(pixels_of(size, &raw, Letters::Rgb))
+}
+
+pub(crate) fn jpeg_size(bytes: &[u8]) -> Option<Size> {
+    let mut decoder = jpeg_decoder(bytes);
+
+    decoder.decode_headers().ok()?;
+
+    let (width, height) = decoder.dimensions()?;
+
+    sized(width, height).ok()
+}
+
+fn jpeg_decoder(bytes: &[u8]) -> JpegDecoder<ZCursor<&[u8]>> {
+    let options = DecoderOptions::default()
+        .jpeg_set_out_colorspace(ColorSpace::RGB)
+        .set_max_width(MOST_ACROSS)
+        .set_max_height(MOST_ACROSS);
+
+    JpegDecoder::new_with_options(ZCursor::new(bytes), options)
 }
 
 fn of_a_webp(bytes: &[u8]) -> Result<Pixels> {

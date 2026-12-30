@@ -222,7 +222,7 @@ pub fn mounted_at(mounts: &str, at: &Path) -> Option<Mounted> {
     })
 }
 
-fn unescaped(field: &str) -> PathBuf {
+pub fn unescaped(field: &str) -> PathBuf {
     let bytes = field.as_bytes();
     let mut plain = Vec::with_capacity(bytes.len());
     let mut at = 0;

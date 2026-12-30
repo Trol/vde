@@ -4,11 +4,13 @@ use std::{
     fs, io,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
-    sync::mpsc::{Sender, channel},
-    thread,
 };
 
-use crate::telling::counted;
+use crate::{
+    apart::{Apart, Next},
+    mounts,
+    telling::counted,
+};
 
 const HIDES: &[u8] = b".";
 
@@ -27,7 +29,7 @@ pub struct Counted {
 #[derive(Debug, Default)]
 pub struct Counts {
     known: RefCell<HashMap<Counted, Option<Count>>>,
-    asks: Option<Sender<Counted>>,
+    asks: Apart<Counted>,
 }
 
 impl Count {
@@ -37,21 +39,16 @@ impl Count {
 }
 
 impl Counts {
-    pub fn made_by(told: impl Fn(Counted, Option<Count>) -> bool + Send + 'static) -> Self {
-        let (asks, asked) = channel::<Counted>();
-
-        thread::spawn(move || {
-            for wanted in asked {
-                let count = count_in(&wanted.path).ok();
-
-                if !told(wanted, count) {
-                    return;
-                }
-            }
-        });
+    pub fn made_by(told: impl Fn(Counted, Option<Count>) -> bool + Clone + Send + 'static) -> Self {
+        const MOST_HANDS_FOR_A_FILESYSTEM: usize = 1;
 
         Self {
-            asks: Some(asks),
+            asks: Apart::worked(
+                MOST_HANDS_FOR_A_FILESYSTEM,
+                Next::Oldest,
+                mounts::looked_up,
+                move |path, wanted| told(wanted, count_in(path).ok()),
+            ),
             ..Self::default()
         }
     }
@@ -59,16 +56,28 @@ impl Counts {
     pub fn of(&self, path: PathBuf, changed: i64) -> Option<Count> {
         let wanted = Counted { path, changed };
 
-        if let Some(known) = self.known.borrow().get(&wanted) {
-            return *known;
+        let mut known = self.known.borrow_mut();
+
+        if let Some(count) = known.get(&wanted) {
+            return *count;
         }
 
-        if let Some(asks) = &self.asks {
-            let _ = asks.send(wanted.clone());
+        known.insert(wanted.clone(), None);
+
+        if let Some(passed) = self.asks.ask(wanted.path.clone(), wanted) {
+            known.remove(&passed);
         }
 
-        self.known.borrow_mut().insert(wanted, None);
         None
+    }
+
+    pub fn forget_what_waits(&self) {
+        let passed = self.asks.forget();
+        let mut known = self.known.borrow_mut();
+
+        for counted in passed {
+            known.remove(&counted);
+        }
     }
 
     pub fn learn(&self, counted: Counted, count: Option<Count>) {
@@ -113,6 +122,19 @@ mod tests {
 
         assert!(counts.of(folder, 1).unwrap().shown >= 2);
         assert!(told.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_count_that_is_no_longer_waited_for_is_dropped_and_asked_again() {
+        let counts = Counts::default();
+        let folder = PathBuf::from("/a");
+
+        counts.of(folder.clone(), 1);
+        counts.forget_what_waits();
+        counts.of(folder.clone(), 1);
+        counts.of(folder, 1);
+
+        assert_eq!(counts.asks.forget().len(), 1);
     }
 
     #[test]

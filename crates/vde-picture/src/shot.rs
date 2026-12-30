@@ -1,15 +1,16 @@
 use std::{
     io::{Read, Seek, SeekFrom},
+    ops::ControlFlow,
     path::Path,
 };
 
-use crate::{error::Result, read::opened};
+use crate::{error::Result, read::opened, turn::Turn};
 
+pub(crate) const EXIF: &[u8] = b"Exif\0\0";
 const MOST_PARTS: usize = 1024;
 const MOST_EXIF: u64 = 256 << 10;
 const MOST_TAGS: u16 = 512;
 const MOST_LETTERS: usize = 128;
-const EXIF: &[u8] = b"Exif\0\0";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Taken {
@@ -30,20 +31,20 @@ pub struct Shot {
     pub f_number: Option<(u32, u32)>,
     pub iso: Option<u32>,
     pub taken: Option<Taken>,
-    is_turned: bool,
+    pub(crate) turn: Turn,
 }
 
 #[derive(Clone, Copy)]
-struct Tiff<'a> {
+pub(crate) struct Tiff<'a> {
     bytes: &'a [u8],
     is_little: bool,
 }
 
 #[derive(Clone, Copy)]
-struct Tag {
-    number: u16,
+pub(crate) struct Tag {
+    pub(crate) number: u16,
     kind: u16,
-    count: u32,
+    pub(crate) count: u32,
     value: [u8; 4],
 }
 
@@ -68,7 +69,7 @@ impl Shot {
         }
     }
 
-    fn read_exif(&mut self, bytes: &[u8]) {
+    pub(crate) fn read_exif(&mut self, bytes: &[u8]) {
         const MAKE: u16 = 0x010f;
         const MODEL: u16 = 0x0110;
         const ORIENTATION: u16 = 0x0112;
@@ -105,9 +106,10 @@ impl Shot {
         self.taken = text(&more, TAKEN)
             .or_else(|| text(&main, CHANGED))
             .and_then(|taken| Taken::of(&taken));
-        self.is_turned = find(&main, ORIENTATION)
+        self.turn = find(&main, ORIENTATION)
             .and_then(|tag| tiff.whole(&tag))
-            .is_some_and(|way| (5..=8).contains(&way));
+            .map(Turn::of)
+            .unwrap_or_default();
     }
 
     fn settled(mut self) -> Self {
@@ -115,7 +117,7 @@ impl Shot {
             .size
             .filter(|(width, height)| *width > 0 && *height > 0)
             .map(|(width, height)| {
-                if self.is_turned {
+                if self.turn.swaps_sides {
                     (height, width)
                 } else {
                     (width, height)
@@ -154,7 +156,7 @@ impl Taken {
 }
 
 impl<'a> Tiff<'a> {
-    fn of(bytes: &'a [u8]) -> Option<(Self, u32)> {
+    pub(crate) fn of(bytes: &'a [u8]) -> Option<(Self, u32)> {
         let is_little = match bytes.get(..2)? {
             b"II" => true,
             b"MM" => false,
@@ -180,7 +182,7 @@ impl<'a> Tiff<'a> {
         })
     }
 
-    fn long(&self, at: usize) -> Option<u32> {
+    pub(crate) fn long(&self, at: usize) -> Option<u32> {
         let bytes = self.at(at)?;
 
         Some(if self.is_little {
@@ -190,7 +192,15 @@ impl<'a> Tiff<'a> {
         })
     }
 
-    fn tags(&self, at: u32) -> Vec<Tag> {
+    pub(crate) fn after(&self, at: u32) -> Option<u32> {
+        let at = at as usize;
+        let count = usize::from(self.short(at)?);
+
+        self.long(at.checked_add(2 + count * 12)?)
+            .filter(|next| *next > 0)
+    }
+
+    pub(crate) fn tags(&self, at: u32) -> Vec<Tag> {
         const EACH: usize = 12;
 
         let at = at as usize;
@@ -210,7 +220,17 @@ impl<'a> Tiff<'a> {
             .collect()
     }
 
-    fn whole(&self, tag: &Tag) -> Option<u32> {
+    pub(crate) fn value_at(&self, tag: &Tag) -> Option<usize> {
+        let at = Tiff {
+            bytes: &tag.value,
+            ..*self
+        }
+        .long(0)?;
+
+        Some(at as usize)
+    }
+
+    pub(crate) fn whole(&self, tag: &Tag) -> Option<u32> {
         const SHORT: u16 = 3;
         const LONG: u16 = 4;
 
@@ -231,11 +251,7 @@ impl<'a> Tiff<'a> {
 
         (tag.kind == RATIONAL && tag.count > 0).then_some(())?;
 
-        let at = Tiff {
-            bytes: &tag.value,
-            ..*self
-        }
-        .long(0)? as usize;
+        let at = self.value_at(tag)?;
         let (top, bottom) = (self.long(at)?, self.long(at.checked_add(4)?)?);
 
         (top > 0 && bottom > 0).then_some((top, bottom))
@@ -250,11 +266,7 @@ impl<'a> Tiff<'a> {
         let bytes = if count <= tag.value.len() {
             tag.value.get(..count)?
         } else {
-            let at = Tiff {
-                bytes: &tag.value,
-                ..*self
-            }
-            .long(0)? as usize;
+            let at = self.value_at(tag)?;
             let end = at.checked_add(count.min(MOST_LETTERS))?;
 
             self.bytes.get(at..end)?
@@ -299,7 +311,7 @@ pub fn shot_in(from: &mut (impl Read + Seek)) -> Shot {
     shot.settled()
 }
 
-fn exactly<const N: usize>(from: &mut (impl Read + Seek), at: u64) -> Option<[u8; N]> {
+pub(crate) fn exactly<const N: usize>(from: &mut (impl Read + Seek), at: u64) -> Option<[u8; N]> {
     let mut bytes = [0; N];
 
     from.seek(SeekFrom::Start(at)).ok()?;
@@ -307,7 +319,7 @@ fn exactly<const N: usize>(from: &mut (impl Read + Seek), at: u64) -> Option<[u8
     Some(bytes)
 }
 
-fn whole_part(from: &mut (impl Read + Seek), at: u64, length: u64) -> Option<Vec<u8>> {
+pub(crate) fn whole_part(from: &mut (impl Read + Seek), at: u64, length: u64) -> Option<Vec<u8>> {
     (length <= MOST_EXIF).then_some(())?;
 
     let mut bytes = Vec::new();
@@ -317,13 +329,14 @@ fn whole_part(from: &mut (impl Read + Seek), at: u64, length: u64) -> Option<Vec
     (bytes.len() as u64 == length).then_some(bytes)
 }
 
-fn of_a_jpeg(from: &mut (impl Read + Seek), shot: &mut Shot) {
-    const EXIF_HOLDER: u8 = 0xe1;
+pub(crate) fn walk_a_jpeg<R: Read + Seek>(
+    from: &mut R,
+    mut met: impl FnMut(&mut R, u8, u64, u64) -> ControlFlow<()>,
+) {
     const PICTURE_BEGINS: u8 = 0xda;
     const PICTURE_ENDS: u8 = 0xd9;
 
     let mut at = 2_u64;
-    let mut has_exif = false;
 
     for _ in 0..MOST_PARTS {
         let Some([mark, kind, high, low]) = exactly::<4>(from, at) else {
@@ -340,22 +353,43 @@ fn of_a_jpeg(from: &mut (impl Read + Seek), shot: &mut Shot) {
         }
 
         let length = u64::from(u16::from_be_bytes([high, low]));
-        let is_a_frame = matches!(kind, 0xc0..=0xcf) && !matches!(kind, 0xc4 | 0xc8 | 0xcc);
 
-        if length < 2 {
+        if length < 2 || met(from, kind, at + 4, length - 2).is_break() {
             return;
         }
 
-        if is_a_frame && let Some([_, a, b, c, d]) = exactly::<5>(from, at + 4) {
-            shot.size = Some((
-                u32::from(u16::from_be_bytes([c, d])),
-                u32::from(u16::from_be_bytes([a, b])),
-            ));
+        at += 2 + length;
+    }
+}
+
+pub(crate) const fn is_a_frame(kind: u8) -> bool {
+    matches!(kind, 0xc0..=0xcf) && !matches!(kind, 0xc4 | 0xc8 | 0xcc)
+}
+
+pub(crate) fn frame_size(from: &mut (impl Read + Seek), at: u64) -> Option<(u32, u32)> {
+    let [_, a, b, c, d] = exactly::<5>(from, at)?;
+
+    Some((
+        u32::from(u16::from_be_bytes([c, d])),
+        u32::from(u16::from_be_bytes([a, b])),
+    ))
+}
+
+fn of_a_jpeg(from: &mut (impl Read + Seek), shot: &mut Shot) {
+    const EXIF_HOLDER: u8 = 0xe1;
+
+    let mut has_exif = false;
+
+    walk_a_jpeg(from, |from, kind, at, length| {
+        let is_a_frame = is_a_frame(kind);
+
+        if is_a_frame && let Some(size) = frame_size(from, at) {
+            shot.size = Some(size);
         }
 
         if kind == EXIF_HOLDER
             && !has_exif
-            && let Some(bytes) = whole_part(from, at + 4, length - 2)
+            && let Some(bytes) = whole_part(from, at, length)
             && bytes.starts_with(EXIF)
         {
             has_exif = true;
@@ -363,11 +397,11 @@ fn of_a_jpeg(from: &mut (impl Read + Seek), shot: &mut Shot) {
         }
 
         if is_a_frame && has_exif {
-            return;
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
         }
-
-        at += 2 + length;
-    }
+    });
 }
 
 fn of_a_png(from: &mut (impl Read + Seek), shot: &mut Shot) {

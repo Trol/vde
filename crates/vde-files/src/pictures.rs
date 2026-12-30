@@ -1,18 +1,21 @@
 use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
-    fs,
     path::{Path, PathBuf},
     sync::Arc,
     thread,
 };
 
 use parking_lot::{Condvar, Mutex};
-use vde_core::{Picture, Size};
+use vde_core::Picture;
 use vde_programs::{Dress, FOLDER, Mimes, Shelf};
 use vde_work::is_far_away;
 
-use crate::files::Kinds;
+use crate::{
+    apart::{Apart, Next},
+    files::Kinds,
+    mounts,
+};
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum Wanted {
@@ -30,7 +33,6 @@ pub enum Wanted {
 #[derive(Debug, Default)]
 struct Asked {
     icons: Vec<Wanted>,
-    previews: Vec<Wanted>,
     dress: Dress,
 }
 
@@ -48,28 +50,20 @@ struct Kept {
     bytes: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Painter {
-    OfIcons,
-    OfPreviews,
-}
-
 #[derive(Debug, Default)]
 pub struct Pictures {
     kept: RefCell<Kept>,
     asked: Arc<(Mutex<Asked>, Condvar)>,
-}
-
-impl Asked {
-    const fn of(&mut self, painter: Painter) -> &mut Vec<Wanted> {
-        match painter {
-            Painter::OfIcons => &mut self.icons,
-            Painter::OfPreviews => &mut self.previews,
-        }
-    }
+    previews: Apart<Wanted>,
 }
 
 impl Wanted {
+    const fn side(&self) -> u32 {
+        match self {
+            Self::Icon { side, .. } | Self::Preview { side, .. } => *side,
+        }
+    }
+
     fn subject(&self) -> Subject {
         match self {
             Self::Icon { name, .. } => Subject::Icon(name.clone()),
@@ -102,22 +96,25 @@ impl Pictures {
         mimes: &Arc<Kinds>,
         told: impl Fn(Wanted, Option<Picture>) -> bool + Clone + Send + 'static,
     ) -> Self {
-        const PAINTERS: [Painter; 4] = [
-            Painter::OfIcons,
-            Painter::OfPreviews,
-            Painter::OfPreviews,
-            Painter::OfPreviews,
-        ];
+        const MOST_HANDS_FOR_A_FILESYSTEM: usize = 3;
 
-        let pictures = Self::default();
+        let previews = told.clone();
+        let pictures = Self {
+            previews: Apart::worked(
+                MOST_HANDS_FOR_A_FILESYSTEM,
+                Next::Newest,
+                mounts::looked_up,
+                move |path, wanted: Wanted| {
+                    let picture = preview_of(path, wanted.side(), is_far_away);
 
-        for painter in PAINTERS {
-            let (asked, mimes, told) =
-                (Arc::clone(&pictures.asked), Arc::clone(mimes), told.clone());
+                    previews(wanted, picture)
+                },
+            ),
+            ..Self::default()
+        };
+        let (asked, mimes) = (Arc::clone(&pictures.asked), Arc::clone(mimes));
 
-            thread::spawn(move || paint(painter, &asked, &mimes, &told));
-        }
-
+        thread::spawn(move || draw_icons(&asked, &mimes, &told));
         pictures
     }
 
@@ -137,8 +134,6 @@ impl Pictures {
     }
 
     pub fn of(&self, wanted: Wanted) -> Option<Picture> {
-        const MOST_WAITING: usize = 300;
-
         let mut kept = self.kept.borrow_mut();
 
         if let Some(picture) = kept.known.get(&wanted) {
@@ -149,21 +144,19 @@ impl Pictures {
 
         kept.known.insert(wanted.clone(), None);
 
-        let mut asked = self.asked.0.lock();
+        match &wanted {
+            Wanted::Icon { .. } => {
+                self.asked.0.lock().icons.push(wanted);
+                self.asked.1.notify_one();
+            }
 
-        if matches!(wanted, Wanted::Icon { .. }) {
-            asked.icons.push(wanted);
-        } else {
-            asked.previews.push(wanted);
+            Wanted::Preview { path, .. } => {
+                if let Some(passed) = self.previews.ask(path.clone(), wanted) {
+                    kept.known.remove(&passed);
+                }
+            }
         }
 
-        if asked.previews.len() > MOST_WAITING {
-            let passed = asked.previews.remove(0);
-
-            kept.known.remove(&passed);
-        }
-
-        self.asked.1.notify_all();
         meanwhile
     }
 
@@ -186,7 +179,7 @@ impl Pictures {
     }
 
     pub fn forget_what_waits(&self) {
-        let passed = std::mem::take(&mut self.asked.0.lock().previews);
+        let passed = self.previews.forget();
         let mut kept = self.kept.borrow_mut();
 
         for wanted in passed {
@@ -195,8 +188,7 @@ impl Pictures {
     }
 }
 
-fn paint(
-    painter: Painter,
+fn draw_icons(
     asked: &(Mutex<Asked>, Condvar),
     mimes: &Mimes,
     told: &impl Fn(Wanted, Option<Picture>) -> bool,
@@ -208,7 +200,7 @@ fn paint(
             let mut asking = asked.0.lock();
 
             loop {
-                if let Some(wanted) = asking.of(painter).pop() {
+                if let Some(wanted) = asking.icons.pop() {
                     break (wanted, asking.dress.clone());
                 }
 
@@ -225,7 +217,7 @@ fn paint(
                     .find_map(|name| icons.drawn(name, *side))
             }
 
-            Wanted::Preview { path, side, .. } => preview_of(path, *side, is_far_away),
+            Wanted::Preview { .. } => None,
         };
 
         if !told(wanted, picture) {
@@ -245,38 +237,9 @@ fn names_of(name: &str, mimes: &Mimes) -> Vec<String> {
 }
 
 fn preview_of(path: &Path, side: u32, is_far_away: impl Fn(&Path) -> bool) -> Option<Picture> {
-    const MOST_BYTES: u64 = 64 << 20;
-    const MOST_BYTES_FAR_AWAY: u64 = 4 << 20;
-
-    let about = fs::metadata(path).ok()?;
-    let most = if is_far_away(path) {
-        MOST_BYTES_FAR_AWAY
-    } else {
-        MOST_BYTES
-    };
-
-    if !about.is_file() || about.len() > most {
-        return None;
-    }
-
-    let pixels = vde_picture::read(path, side).ok()?;
-    let Size { width, height } = pixels.size;
-
-    let longest = i64::from(width.max(height).max(1));
-    let side = i64::from(side);
-
-    let fitting = |length: i32| ((i64::from(length) * side / longest) as i32).max(1);
-
-    if longest <= side {
-        return Some(pixels.into());
-    }
-
-    let to = Size {
-        width: fitting(width),
-        height: fitting(height),
-    };
-
-    Some(vde_core::scaled(&pixels, to).into())
+    vde_picture::preview(path, side, is_far_away(path))
+        .ok()
+        .map(Into::into)
 }
 
 #[cfg(test)]
@@ -286,6 +249,8 @@ mod tests {
         fs::{self, File},
         path::{Path, PathBuf},
         process,
+        sync::{Arc, mpsc::channel},
+        time::Duration,
     };
 
     use vde_core::{Pixels, Size};
@@ -336,6 +301,34 @@ mod tests {
             changed,
             side: 1,
         }
+    }
+
+    #[test]
+    fn a_preview_that_is_asked_for_is_made_and_told() {
+        const PATIENCE: Duration = Duration::from_secs(10);
+
+        let path = env::temp_dir().join(format!("vde-files-told-{}", process::id()));
+
+        vde_picture::write_a_png(&noise(16), File::create(&path).unwrap()).unwrap();
+
+        let (sender, told) = channel();
+        let pictures = Pictures::drawn_by(&Arc::default(), move |wanted, picture| {
+            sender.send((wanted, picture)).is_ok()
+        });
+        let wanted = Wanted::Preview {
+            path: path.clone(),
+            changed: 1,
+            side: 8,
+        };
+
+        assert_eq!(pictures.of(wanted.clone()), None);
+
+        let (what, picture) = told.recv_timeout(PATIENCE).unwrap();
+
+        fs::remove_file(&path).unwrap();
+        pictures.learn(what, picture);
+
+        assert_eq!(pictures.of(wanted).unwrap().size.width, 8);
     }
 
     #[test]
