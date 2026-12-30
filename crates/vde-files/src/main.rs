@@ -13,7 +13,7 @@ mod view;
 mod watch;
 mod words;
 
-use std::{env, io, path::PathBuf, process::ExitCode};
+use std::{env, ffi::OsString, io, path::PathBuf, process::ExitCode};
 
 use vde_work::Choosing;
 
@@ -39,13 +39,25 @@ fn done() -> Result<()> {
         return Ok(vde_toolkit::run(Files::choosing(asked))?);
     }
 
-    let said = said.map(|said| {
-        said.to_str()
-            .and_then(vde_core::path_of)
-            .unwrap_or_else(|| PathBuf::from(said))
-    });
+    let tells_about = said.as_deref().is_some_and(|said| said == "--about");
+
+    if tells_about || said.as_deref().is_some_and(|said| said == "--show") {
+        let paths: Vec<PathBuf> = env::args_os().skip(2).map(path_said).collect();
+
+        return Ok(vde_toolkit::run(Files::showing(&paths, tells_about))?);
+    }
+
+    let said = said.map(path_said);
     let path = said.or_else(env::home_dir).ok_or(Error::NoHome)?;
-    let path = std::path::absolute(&path).unwrap_or(path);
 
     Ok(vde_toolkit::run(Files::new(path))?)
+}
+
+fn path_said(said: OsString) -> PathBuf {
+    let path = said
+        .to_str()
+        .and_then(vde_core::path_of)
+        .unwrap_or_else(|| PathBuf::from(&said));
+
+    std::path::absolute(&path).unwrap_or(path)
 }

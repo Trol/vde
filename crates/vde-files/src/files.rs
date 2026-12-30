@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     env,
+    ffi::OsString,
     path::{Component, Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -105,19 +106,35 @@ pub struct Files {
     pub shares: Shares,
     pub admin: Admin,
     pub chooser: Option<Chooser>,
-    chooses: Option<std::ffi::OsString>,
+    chooses: Vec<OsString>,
+    tells_about: Option<Vec<PathBuf>>,
     watch: Option<Watch>,
     asked: u64,
 }
 
 impl Files {
     pub fn new(path: PathBuf) -> Self {
-        let (path, chooses) = match path.parent() {
-            Some(folder) if path.is_file() => {
-                (folder.to_path_buf(), path.file_name().map(Into::into))
-            }
-            _ => (path, None),
-        };
+        if path.is_file() {
+            Self::showing(&[path], false)
+        } else {
+            Self::at(path)
+        }
+    }
+
+    pub fn showing(paths: &[PathBuf], tells_about: bool) -> Self {
+        let folder = paths.first().and_then(|path| path.parent());
+
+        Self {
+            chooses: paths
+                .iter()
+                .filter_map(|path| path.file_name().map(Into::into))
+                .collect(),
+            tells_about: tells_about.then(|| paths.to_vec()),
+            ..Self::at(folder.map_or_else(|| PathBuf::from("/"), Into::into))
+        }
+    }
+
+    fn at(path: PathBuf) -> Self {
         let tabs = Tabs::with(tab_of(&path));
 
         Self {
@@ -137,7 +154,8 @@ impl Files {
             shares: Shares::default(),
             admin: Admin::default(),
             chooser: None,
-            chooses,
+            chooses: Vec::new(),
+            tells_about: None,
             watch: None,
             asked: 0,
         }
@@ -226,6 +244,10 @@ impl Files {
                 }
 
                 self.watch_what_is_shown();
+
+                if let Some(paths) = self.tells_about.take() {
+                    self.update(Message::Do(Deed::TellAbout(paths)), desk);
+                }
             }
 
             Err(trouble) => {
@@ -672,8 +694,10 @@ impl App for Files {
         thread::spawn(move || programs.send(Message::Programs(Arc::new(Openers::load()))));
         self.step(self.tabs.focused().id, Step::Again, desk);
 
-        if let Some(name) = self.chooses.take() {
-            self.shown_mut().choose_once_read(vec![name]);
+        let chooses = std::mem::take(&mut self.chooses);
+
+        if !chooses.is_empty() {
+            self.shown_mut().choose_once_read(chooses);
         }
     }
 

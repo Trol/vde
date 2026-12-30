@@ -74,7 +74,6 @@ seen answer sooner goes first.
 
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.
-- [S] `vde-files`: what opens a folder for other programs, and shows a file in it when they ask.
 - [S] `vde-files`: the passwords of shares kept, once a keeper of secrets is spoken to.
 - [S] `vde-files`: Windows computers found on the network, which do not tell of themselves over mDNS.
 - [M] `vde-files`: shares over NFS and SFTP.

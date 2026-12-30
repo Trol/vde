@@ -5,6 +5,7 @@ mod leave;
 mod service;
 mod sharing;
 mod shots;
+mod shown;
 mod surroundings;
 mod wall;
 mod wishes;
@@ -26,6 +27,7 @@ fn done() -> Result<()> {
         eprintln!("vde-portal: what the bus starts does not know this display: {error}");
     }
 
+    block_on(service::shows_files(&bus))?;
     block_on(service::keeps_awake(&bus))?;
     service::tells_of_changes(&bus, &wishes)
 }

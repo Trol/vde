@@ -17,6 +17,7 @@ use crate::{
     leave,
     sharing::ScreenCast,
     shots::{self, Shot},
+    shown::{FileManager, MANAGER, MANAGER_AT},
     wall,
     wishes::{self, Wishes},
 };
@@ -372,6 +373,25 @@ pub fn offered(bus: Builder<'_>) -> Result<(Connection, Arc<Mutex<Wishes>>)> {
     Ok((bus, wishes))
 }
 
+pub async fn shows_files(bus: &Connection) -> Result<()> {
+    bus.object_server()
+        .at(MANAGER_AT, FileManager)
+        .await
+        .map_err(|source| Error::NotOffered {
+            source: Box::new(source),
+        })?;
+    answers_to(bus, MANAGER).await;
+    Ok(())
+}
+
+async fn answers_to(bus: &Connection, name: &'static str) {
+    let taken = bus.request_name_with_flags(name, RequestNameFlags::DO_NOT_QUEUE);
+
+    if let Err(error) = taken.await {
+        eprintln!("vde-portal: {name} is answered by another: {error}");
+    }
+}
+
 pub async fn keeps_awake(bus: &Connection) -> Result<()> {
     let keeper = Arc::<Keeper>::default();
     let server = bus.object_server();
@@ -398,11 +418,7 @@ pub async fn keeps_awake(bus: &Connection) -> Result<()> {
     keeper.works();
 
     for name in [SAVER, POWER] {
-        let taken = bus.request_name_with_flags(name, RequestNameFlags::DO_NOT_QUEUE);
-
-        if let Err(error) = taken.await {
-            eprintln!("vde-portal: {name} is answered by another: {error}");
-        }
+        answers_to(bus, name).await;
     }
 
     Ok(())
