@@ -1,4 +1,7 @@
+mod faces;
 mod fonts;
+mod installed;
+mod shelf;
 mod voice;
 
 pub use crate::{

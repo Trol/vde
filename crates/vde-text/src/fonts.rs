@@ -1,13 +1,16 @@
-use std::{collections::HashMap, env, sync::Arc};
+use std::{collections::HashMap, env, ops::Range, sync::Arc};
 
 use cosmic_text::{
     Attrs, Buffer, CacheKey, CacheKeyFlags, FeatureTag, FontFeatures, FontSystem, LayoutGlyph,
-    Metrics as Lines, Shaping, SwashCache, SwashContent, Weight, Wrap,
-    fontdb::{Database, Family as Asked, Query},
+    Metrics as Lines, Shaping, SwashCache, SwashContent, Weight, Wrap, fontdb::Database,
 };
 use vde_core::{Point, Rect, Size};
 
-use crate::voice::{Family, Metrics, Voice};
+use crate::{
+    faces::{Faces, Look},
+    installed::Installed,
+    voice::{Family, Metrics, Voice},
+};
 
 const PREFERRED: [&str; 7] = [
     "Inter",
@@ -52,7 +55,9 @@ struct Spoken {
 pub struct Fonts {
     system: FontSystem,
     scaler: SwashCache,
-    interface: String,
+    faces: Faces,
+    interface: Arc<str>,
+    fixed: Arc<str>,
     lines: HashMap<Spoken, HashMap<Box<str>, Arc<Line>>>,
     measured: HashMap<Spoken, Metrics>,
     kept: usize,
@@ -87,34 +92,30 @@ impl Line {
 
 impl Default for Fonts {
     fn default() -> Self {
-        let mut installed = Database::new();
-
-        installed.load_system_fonts();
-
-        let family = PREFERRED
-            .into_iter()
-            .find(|name| {
-                let wanted = Query {
-                    families: &[Asked::Name(name)],
-                    ..Query::default()
-                };
-
-                installed.query(&wanted).is_some()
-            })
-            .map_or_else(
-                || installed.family_name(&Asked::SansSerif).to_owned(),
-                str::to_owned,
-            );
+        let installed = Installed::known();
         let language = env::var("LANG")
             .ok()
             .and_then(|told| Some(told.split(['.', '@']).next()?.replace('_', "-")))
             .filter(|told| !matches!(told.as_str(), "" | "C" | "POSIX"))
             .unwrap_or_else(|| "en".to_owned());
+        let faces = Faces::of(installed.faces, language.clone());
+        let interface = PREFERRED
+            .into_iter()
+            .find(|family| faces.has(family))
+            .map(Arc::from)
+            .or_else(|| installed.plain.map(Arc::from))
+            .or_else(|| faces.families().first().map(|family| Arc::from(&**family)))
+            .unwrap_or_default();
+        let fixed = installed
+            .fixed
+            .map_or_else(|| Arc::clone(&interface), Arc::from);
 
         Self {
-            system: FontSystem::new_with_locale_and_db(language, installed),
+            system: FontSystem::new_with_locale_and_db(language, Database::new()),
             scaler: SwashCache::new(),
-            interface: family,
+            faces,
+            interface,
+            fixed,
             lines: HashMap::new(),
             measured: HashMap::new(),
             kept: 0,
@@ -124,25 +125,11 @@ impl Default for Fonts {
 
 impl Fonts {
     pub fn is_installed(&self, family: &str) -> bool {
-        let wanted = Query {
-            families: &[Asked::Name(family)],
-            ..Query::default()
-        };
-
-        self.system.db().query(&wanted).is_some()
+        self.faces.has(family)
     }
 
     pub fn families(&self) -> Vec<String> {
-        let mut families: Vec<String> = self
-            .system
-            .db()
-            .faces()
-            .filter_map(|face| Some(face.families.first()?.0.clone()))
-            .collect();
-
-        families.sort_unstable();
-        families.dedup();
-        families
+        self.faces.families()
     }
 
     pub fn line(&mut self, text: &str, voice: &Voice) -> Arc<Line> {
@@ -278,21 +265,74 @@ impl Fonts {
             features.set(FeatureTag::new(tag), u32::from(*value));
         }
 
-        let look = Attrs::new()
-            .family(match &voice.family {
-                Family::Interface => Asked::Name(&self.interface),
-                Family::Fixed => Asked::Monospace,
-                Family::Named(name) => Asked::Name(name),
-            })
-            .weight(Weight(voice.weight.max(1)))
+        let plain = Attrs::new()
             .cache_key_flags(CacheKeyFlags::DISABLE_HINTING)
             .font_features(features);
+        let weight = voice.weight.max(1);
+        let family = match &voice.family {
+            Family::Named(name) if self.faces.has(name) => name,
+            Family::Interface | Family::Named(_) => &self.interface,
+            Family::Fixed => &self.fixed,
+        };
+        let Some(look) = self.faces.look(family, weight, &mut self.system) else {
+            return Line::default();
+        };
         let on_one_line = text.replace(char::is_control, " ");
-        let lines = Lines::new(voice.pixels.max(1.0), voice.pixels.max(1.0));
+        let line = self.laid_out([(&*on_one_line, look.dresses(plain.clone()))], voice.pixels);
+        let missing = missing_in(&line, &on_one_line);
+
+        if missing.is_empty() {
+            return line;
+        }
+
+        let mut parts: Vec<(Range<usize>, Look)> = Vec::new();
+        let mut end = 0;
+
+        for letter in missing {
+            let Some(other) = self
+                .faces
+                .stand_in(&on_one_line[letter.clone()])
+                .and_then(|family| self.faces.look(&family, weight, &mut self.system))
+            else {
+                continue;
+            };
+
+            if end < letter.start {
+                parts.push((end..letter.start, look.clone()));
+            }
+
+            end = letter.end;
+
+            match parts.last_mut() {
+                Some((before, same)) if *same == other => before.end = letter.end,
+                _ => parts.push((letter, other)),
+            }
+        }
+
+        if parts.is_empty() {
+            return line;
+        }
+
+        parts.push((end..on_one_line.len(), look));
+
+        self.laid_out(
+            parts
+                .iter()
+                .map(|(part, look)| (&on_one_line[part.clone()], look.dresses(plain.clone()))),
+            voice.pixels,
+        )
+    }
+
+    fn laid_out<'text>(
+        &mut self,
+        parts: impl IntoIterator<Item = (&'text str, Attrs<'text>)>,
+        pixels: f32,
+    ) -> Line {
+        let lines = Lines::new(pixels.max(1.0), pixels.max(1.0));
         let mut buffer = Buffer::new(&mut self.system, lines);
 
         buffer.set_wrap(Wrap::None);
-        buffer.set_text(&on_one_line, &look, Shaping::Advanced, None);
+        buffer.set_rich_text(parts, &Attrs::new(), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.system, false);
 
         buffer
@@ -303,6 +343,25 @@ impl Fonts {
                 glyphs: run.glyphs.to_vec(),
             })
     }
+}
+
+fn missing_in(line: &Line, text: &str) -> Vec<Range<usize>> {
+    const NO_GLYPH: u16 = 0;
+
+    let mut missing: Vec<Range<usize>> = line
+        .glyphs
+        .iter()
+        .filter(|glyph| glyph.glyph_id == NO_GLYPH)
+        .map(|glyph| glyph.start..glyph.end)
+        .filter(|letter| {
+            text.get(letter.clone())
+                .is_some_and(|part| !part.is_empty())
+        })
+        .collect();
+
+    missing.sort_unstable_by_key(|letter| letter.start);
+    missing.dedup();
+    missing
 }
 
 #[cfg(test)]
@@ -383,6 +442,47 @@ mod tests {
             space
                 .glyphs_from(0.0, 0.0)
                 .all(|glyph| fonts.shape(glyph.id).is_none())
+        );
+    }
+
+    #[test]
+    fn a_letter_the_font_lacks_is_taken_from_another_that_is_as_heavy_if_it_can_be() {
+        let mut fonts = Fonts::default();
+        let mut families = |text: &str, voice: &Voice| {
+            fonts
+                .line(text, voice)
+                .glyphs
+                .iter()
+                .map(|glyph| {
+                    let face = fonts.system.db().face(glyph.font_id).unwrap();
+
+                    (face.families[0].0.clone(), glyph.glyph_id)
+                })
+                .collect::<Vec<_>>()
+        };
+
+        for voice in [
+            plain(),
+            plain().bold_if(true),
+            Voice::of(Family::Fixed, 13.0),
+        ] {
+            let own = families("a", &voice)[0].0.clone();
+            let mixed = families("a\u{1f389}b", &voice);
+
+            assert_eq!(mixed.len(), 3);
+            assert_eq!((&mixed[0].0, &mixed[2].0), (&own, &own));
+            assert!(mixed[1].1 == 0 || mixed[1].0 != own);
+        }
+    }
+
+    #[test]
+    fn a_font_that_is_not_installed_is_read_as_the_plain_one() {
+        let mut fonts = Fonts::default();
+        let unknown = Voice::of(Family::Named("No Such Font".into()), 13.0);
+
+        assert_eq!(
+            fonts.line("VDE", &unknown).width,
+            fonts.line("VDE", &plain()).width
         );
     }
 

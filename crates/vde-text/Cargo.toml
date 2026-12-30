@@ -9,6 +9,8 @@ doctest = false
 
 [dependencies]
 cosmic-text.workspace = true
+fontconfig-parser.workspace = true
+unicode-script.workspace = true
 vde-core.workspace = true
 
 [lints]

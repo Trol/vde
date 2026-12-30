@@ -250,7 +250,10 @@ Pure Rust, and few. What was chosen:
 - **`zbus`** speaks to logind and to the settings portal, to NetworkManager, and serves notifications, without libdbus or libsystemd.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
 
-- **`cosmic-text`** finds fonts, lays text out and shapes letters, without fontconfig, FreeType or HarfBuzz.
+- **`cosmic-text`** lays text out and shapes letters, without fontconfig, FreeType or HarfBuzz. It is given only the
+  faces in use, since it opens every one it knows for each weight asked for. Which are installed is written down
+  in the person's cache and read anew once a folder of fonts or a setting of fontconfig has changed; a letter that
+  a font lacks is looked for in the others by `vde-text`.
 
 **`slangc`** compiles the shaders while VDE is built, and is no part of what is built.
 
