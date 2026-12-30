@@ -395,6 +395,7 @@ vde-compositor        bin
   │     ├── vde-vk            Vulkan behind a safe API; the one crate with `unsafe`
   │     └── vde-text          fonts found, text laid out, and letters shaped
   ├── vde-color           primaries, transfer curves, the conversion to a display
+  ├── vde-dates           when the night light is warm, by the hour or the sun
   ├── vde-edid            what a display says of itself
   ├── vde-pace            when a frame starts and when it is shown
   ├── vde-wm              windows and menus, their order and their places; no Wayland, no GPU
@@ -418,7 +419,7 @@ the shell and applications    bins
 vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
 vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
 vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
-vde-dates             days and times in the words of the person's language
+vde-dates             days and times in the words of the person's language, and when a night is warm
 vde-programs          desktop entries, icon themes, starting programs
   └── vde-picture         PNG, JPEG, WebP and SVG read and scaled
 vde-stream            pictures handed to other programs over PipeWire
@@ -643,6 +644,15 @@ keys from the keyboard.
 - **White is the panel's own.** Its white point is adapted to by Bradford, so white stays as bright as the
   panel goes.
 - **A measured profile wins over the EDID** where the person has one *(open)*.
+- **The night light is warm light, not a tint over the signal.** The screen's white moves to that of a black body
+  of so many kelvin, black stays black. It is laid into the screen's own table (`GAMMA_LUT`), which decodes, dims each
+  channel in light and encodes again, the same for SDR and PQ: nothing is drawn, a program's picture is still shown as
+  it is, and the pointer's plane and variable refresh go on. Where a card has no table or refuses one, the last pass
+  adapts by Bradford in the working space, and pictures are drawn while it is warm. A fade steps thirty times a second
+  and then rests; an alarm of the wall clock wakes the next change, after sleep and a clock that was set too. Pictures
+  taken of the screen are drawn apart and keep true colours. Sunset is that of the city of the time zone, as the machine's
+  zone table places it, and nothing is asked of the network. `wlr-gamma-control-v1` is not offered, so nothing else
+  writes the table.
 
 ## Frames
 

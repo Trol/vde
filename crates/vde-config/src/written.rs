@@ -553,6 +553,26 @@ impl Settings {
                 unless_usual(&self.day.dark_from, &usual.day.dark_from),
             ),
             (
+                ["night-light", "on"],
+                unless_usual(&self.night_light.is_on, &usual.night_light.is_on),
+            ),
+            (
+                ["night-light", "when"],
+                unless_usual(&self.night_light.when, &usual.night_light.when),
+            ),
+            (
+                ["night-light", "from"],
+                unless_usual(&self.night_light.from, &usual.night_light.from),
+            ),
+            (
+                ["night-light", "to"],
+                unless_usual(&self.night_light.to, &usual.night_light.to),
+            ),
+            (
+                ["night-light", "warmth"],
+                unless_usual(&self.night_light.warmth, &usual.night_light.warmth),
+            ),
+            (
                 ["wallpaper", "picture"],
                 self.wallpaper
                     .picture
@@ -907,10 +927,10 @@ mod tests {
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Clicks, Clipboard, Comes,
         Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting, Hours,
-        Icons, Keyboard, Lid, Marking, Motion, Notifications, Numbered, Offered, Opens, OwnText,
-        Pace, Painted, Panel, Part, Pictures, Pointer, Preferences, Rest, Screen, ScreenWallpaper,
-        Settings, Sorted, Start, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad,
-        Varies, Wallpaper, WhenEmpty, Windows,
+        Icons, Keyboard, Lid, Marking, Motion, NightLight, Notifications, Numbered, Offered, Opens,
+        OwnText, Pace, Painted, Panel, Part, Pictures, Pointer, Preferences, Rest, Screen,
+        ScreenWallpaper, Settings, Sorted, Start, Stroked, SuperAlone, Switcher, Text, Time,
+        TitleBars, Touchpad, Varies, Wallpaper, When, WhenEmpty, Windows,
     };
 
     struct Folder(PathBuf);
@@ -939,6 +959,13 @@ mod tests {
                 follows: true,
                 light_from: 6,
                 dark_from: 21,
+            },
+            night_light: NightLight {
+                is_on: true,
+                when: When::Sunset,
+                from: 21,
+                to: 6,
+                warmth: 2800,
             },
             keyboard: Keyboard {
                 layout: Some("us,it".to_owned()),

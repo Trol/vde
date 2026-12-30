@@ -21,6 +21,7 @@ const METADATA: &str = "HDR_OUTPUT_METADATA";
 const SPACE: &str = "Colorspace";
 const LINK: &str = "link-status";
 const BITS_OF_A_COLOUR: &str = "max bpc";
+const TABLE: &str = "GAMMA_LUT";
 const LIT: u64 = 1;
 const WHOLE_LINK: u64 = 0;
 const UPRIGHT: u64 = 1;
@@ -89,6 +90,8 @@ pub struct Output {
     varies: Option<bool>,
     pointer: Option<PointerPlane>,
     bright: Option<Bright>,
+    table: u64,
+    has_new_table: bool,
     node: Rc<Node>,
 }
 
@@ -118,6 +121,8 @@ impl Output {
             varies: None,
             pointer,
             bright: None,
+            table: NOTHING,
+            has_new_table: false,
             route,
             node: Rc::clone(node),
         })
@@ -218,6 +223,71 @@ impl Output {
         self.of_connector.choice(&self.node, SPACE, c"BT2020_RGB")
     }
 
+    pub fn table_length(&self) -> Option<usize> {
+        const LENGTH: &str = "GAMMA_LUT_SIZE";
+
+        usize::try_from(self.of_crtc.value(LENGTH))
+            .ok()
+            .filter(|length| *length > 1 && self.of_crtc.knows(TABLE))
+    }
+
+    pub fn tints(&mut self, table: Option<&[[u16; 3]]>) -> Result<()> {
+        let blob = match table {
+            None if self.table == NOTHING => return Ok(()),
+            None => NOTHING,
+
+            Some(table) => {
+                let entries: Vec<[u16; 4]> = table
+                    .iter()
+                    .map(|[red, green, blue]| [*red, *green, *blue, 0])
+                    .collect();
+
+                self.node
+                    .create_property_blob(entries.as_slice())
+                    .map_err(|source| Error::Table {
+                        path: self.node.path.clone(),
+                        source,
+                    })?
+                    .into()
+            }
+        };
+
+        let before = mem::replace(&mut self.table, blob);
+
+        if before != NOTHING {
+            let _ = self.node.destroy_property_blob(before);
+        }
+
+        self.has_new_table = true;
+        Ok(())
+    }
+
+    pub const fn has_new_table(&self) -> bool {
+        self.has_new_table
+    }
+
+    pub fn forgets_the_table(&mut self) {
+        if self.table != NOTHING {
+            let _ = self.node.destroy_property_blob(self.table);
+        }
+
+        self.table = NOTHING;
+        self.has_new_table = false;
+    }
+
+    pub fn takes_the_table_off(&mut self) -> Result<()> {
+        if self.table == NOTHING || !self.is_lit {
+            return Ok(());
+        }
+
+        let mut request = AtomicModeReq::new();
+
+        self.of_crtc.set_if_known(&mut request, &[(TABLE, NOTHING)]);
+        self.node.commit(AtomicCommitFlags::empty(), request)?;
+        self.forgets_the_table();
+        Ok(())
+    }
+
     pub fn is_the_same_as(&self, other: &Self) -> bool {
         const LOST: u64 = 1;
 
@@ -275,6 +345,11 @@ impl Output {
             (None, _) | (_, Pointing::AsBefore) => {}
         }
 
+        if self.has_new_table && self.is_lit {
+            self.of_crtc
+                .set_if_known(&mut request, &[(TABLE, self.table)]);
+        }
+
         if let Some(varies) = self.varies {
             self.of_crtc
                 .set_if_known(&mut request, &[("VRR_ENABLED", varies.into())]);
@@ -291,6 +366,7 @@ impl Output {
             .commit(how | AtomicCommitFlags::PAGE_FLIP_EVENT, request)?;
         self.is_lit = true;
         self.varies = None;
+        self.has_new_table = false;
 
         Ok(())
     }
@@ -300,7 +376,7 @@ impl Output {
     }
 
     pub const fn has_only_the_picture_to_change(&self) -> bool {
-        self.is_lit && self.varies.is_none()
+        self.is_lit && self.varies.is_none() && !self.has_new_table
     }
 
     pub fn show_at_once(&self, Laid { picture, ready }: Laid<'_>) -> Result<()> {
@@ -355,7 +431,7 @@ impl Output {
             &[
                 ("CTM", NOTHING),
                 ("DEGAMMA_LUT", NOTHING),
-                ("GAMMA_LUT", NOTHING),
+                (TABLE, self.table),
             ],
         );
 
@@ -411,6 +487,8 @@ fn change(
 
 impl Drop for Output {
     fn drop(&mut self) {
+        self.forgets_the_table();
+
         let _ = self.node.destroy_property_blob(self.mode);
 
         if let Some(bright) = &self.bright {

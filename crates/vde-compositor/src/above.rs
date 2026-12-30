@@ -100,8 +100,8 @@ impl Above {
         }))
     }
 
-    pub fn corrects_for(&mut self, display: &Display) -> Result<()> {
-        self.canvas.corrects_for(display)?;
+    pub fn corrects_for(&mut self, display: &Display, warmth: Option<f64>) -> Result<()> {
+        self.canvas.corrects_for(display, warmth)?;
         self.drawn = None;
         Ok(())
     }

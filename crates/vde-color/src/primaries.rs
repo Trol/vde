@@ -9,6 +9,7 @@ const D65: Chromaticity = Chromaticity {
     x: 0.3127,
     y: 0.3290,
 };
+pub(crate) const UNTINTED_KELVIN: f64 = 6500.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chromaticity {
@@ -23,6 +24,16 @@ impl Chromaticity {
 
     fn at_full_light(self) -> [f64; 3] {
         [self.x / self.y, 1.0, (1.0 - self.x - self.y) / self.y]
+    }
+
+    fn warmed(self, kelvin: f64) -> Self {
+        let from = of_a_black_body(UNTINTED_KELVIN);
+        let to = of_a_black_body(kelvin.min(UNTINTED_KELVIN));
+
+        Self {
+            x: self.x + to.x - from.x,
+            y: self.y + to.y - from.y,
+        }
     }
 }
 
@@ -109,6 +120,12 @@ impl Primaries {
             && turn(self.blue, self.red, colour) > 0.0
     }
 
+    pub fn warming(&self, kelvin: f64) -> Option<Matrix> {
+        let to_xyz = self.to_xyz()?;
+
+        Some(to_xyz.inverse()? * adaptation(self.white, self.white.warmed(kelvin))? * to_xyz)
+    }
+
     pub fn conversion_to(&self, other: &Self) -> Option<Matrix> {
         let adapted = adaptation(self.white, other.white)?;
 
@@ -132,6 +149,32 @@ fn adaptation(from: Chromaticity, to: Chromaticity) -> Option<Matrix> {
     let gains = [0, 1, 2].map(|cone| to[cone] / from[cone]);
 
     Some(BRADFORD.inverse()? * Matrix::diagonal(gains) * BRADFORD)
+}
+
+fn of_a_black_body(kelvin: f64) -> Chromaticity {
+    let inverse = 1000.0 / kelvin.clamp(1667.0, 25_000.0);
+    let cubic = |[a, b, c, d]: [f64; 4], at: f64| ((a * at + b) * at + c) * at + d;
+
+    let x = if kelvin <= 4000.0 {
+        cubic(
+            [-0.266_123_9, -0.234_358_9, 0.877_695_6, 0.179_910],
+            inverse,
+        )
+    } else {
+        cubic([-3.025_846_9, 2.107_037_9, 0.222_634_7, 0.240_390], inverse)
+    };
+    let y = if kelvin <= 2222.0 {
+        cubic([-1.106_381_4, -1.348_110_2, 2.185_558_32, -0.202_196_83], x)
+    } else if kelvin <= 4000.0 {
+        cubic(
+            [-0.954_947_6, -1.374_185_93, 2.091_370_15, -0.167_488_67],
+            x,
+        )
+    } else {
+        cubic([3.081_758_0, -5.873_386_70, 3.751_129_97, -0.370_014_83], x)
+    };
+
+    Chromaticity { x, y }
 }
 
 fn turn(first: Chromaticity, second: Chromaticity, third: Chromaticity) -> f64 {

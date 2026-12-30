@@ -177,7 +177,15 @@ impl Graphics {
 
     pub fn pointer_has_moved(&mut self) {
         for monitor in &mut self.monitors {
-            monitor.pointer_has_moved();
+            monitor.has_changed_over_the_pictures();
+        }
+    }
+
+    pub fn warm(&mut self, warmth: Option<f64>, shell: &mut Shell) {
+        for monitor in &mut self.monitors {
+            if monitor.warm(warmth) {
+                tell_of(monitor, shell);
+            }
         }
     }
 
@@ -351,7 +359,9 @@ impl Graphics {
                 Ok(())
             };
 
-            if monitor.goes_without_hdr(&self.renderer) {
+            let went_without_hdr = monitor.goes_without_hdr(&self.renderer);
+
+            if monitor.takes_otherwise() || went_without_hdr {
                 tell_of(&monitor, shell);
             }
 

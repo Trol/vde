@@ -1,0 +1,242 @@
+use std::{f64::consts::TAU, fs};
+
+use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
+use vde_config::{NightLight, When};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub city: String,
+    latitude: f64,
+    longitude: f64,
+}
+
+impl Place {
+    pub fn of_the_time_zone() -> Option<Self> {
+        const TABLES: [&str; 2] = [
+            "/usr/share/zoneinfo/zone.tab",
+            "/usr/share/zoneinfo/zone1970.tab",
+        ];
+
+        let system = TimeZone::system();
+        let zone = system.iana_name()?;
+
+        TABLES
+            .iter()
+            .find_map(|table| Self::named(zone, &fs::read_to_string(table).ok()?))
+    }
+
+    fn named(zone: &str, table: &str) -> Option<Self> {
+        let coordinates = table
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .find_map(|line| {
+                let mut columns = line.split('\t').skip(1);
+                let coordinates = columns.next()?;
+
+                (columns.next()? == zone).then_some(coordinates)
+            })?;
+        let longitude_at = coordinates.rfind(['+', '-'])?;
+        let (latitude, longitude) = coordinates.split_at_checked(longitude_at)?;
+
+        Some(Self {
+            city: zone.rsplit('/').next()?.replace('_', " "),
+            latitude: degrees(latitude, 2)?,
+            longitude: degrees(longitude, 3)?,
+        })
+    }
+
+    pub fn is_dark_at(&self, at: Timestamp) -> bool {
+        const SUN_HAS_SET_BELOW: f64 = -0.833;
+        const MINUTES_OF_A_DAY: f64 = 1440.0;
+
+        let utc = at.to_zoned_datetime(TimeZone::UTC);
+        let minutes = f64::from(utc.hour()) * 60.0 + f64::from(utc.minute());
+        let days = f64::from(utc.day_of_year() - 1) + minutes / MINUTES_OF_A_DAY - 0.5;
+        let year = TAU * days / 365.0;
+
+        let ahead_of_the_clock = 229.18
+            * (0.000_075 + 0.001_868 * year.cos()
+                - 0.032_077 * year.sin()
+                - 0.014_615 * (2.0 * year).cos()
+                - 0.040_849 * (2.0 * year).sin());
+        let declination = 0.006_918 - 0.399_912 * year.cos() + 0.070_257 * year.sin()
+            - 0.006_758 * (2.0 * year).cos()
+            + 0.000_907 * (2.0 * year).sin()
+            - 0.002_697 * (3.0 * year).cos()
+            + 0.001_48 * (3.0 * year).sin();
+
+        let by_the_sun = minutes + ahead_of_the_clock + 4.0 * self.longitude;
+        let from_noon = (by_the_sun / 4.0 - 180.0).to_radians();
+        let latitude = self.latitude.to_radians();
+        let height = latitude.sin() * declination.sin()
+            + latitude.cos() * declination.cos() * from_noon.cos();
+
+        height < SUN_HAS_SET_BELOW.to_radians().sin()
+    }
+}
+
+pub fn is_warm_at(night_light: &NightLight, place: Option<&Place>, at: &ZonedDateTime) -> bool {
+    night_light.is_on
+        && match (night_light.when, place) {
+            (When::Always, _) => true,
+            (When::Sunset, Some(place)) => place.is_dark_at(at.timestamp()),
+            (When::Sunset, None) | (When::Hours, _) => {
+                night_light.is_in_its_hours(at.hour().unsigned_abs().into())
+            }
+        }
+}
+
+pub fn warmth_changes_after(
+    night_light: &NightLight,
+    place: Option<&Place>,
+    at: &ZonedDateTime,
+) -> Option<Timestamp> {
+    const MINUTE: i64 = 60;
+    const LOOKS_AHEAD: i64 = 2 * 24 * 60;
+
+    if !night_light.is_on || night_light.when == When::Always {
+        return None;
+    }
+
+    let is_warm = is_warm_at(night_light, place, at);
+    let this_minute = at.timestamp().as_second().div_euclid(MINUTE) * MINUTE;
+    let minute = |ahead: i64| Timestamp::from_second(this_minute + ahead * MINUTE).ok();
+
+    (1..=LOOKS_AHEAD)
+        .filter_map(minute)
+        .find(|later| {
+            let later = later.to_zoned_datetime(at.time_zone().clone());
+
+            is_warm_at(night_light, place, &later) != is_warm
+        })
+        .or_else(|| minute(LOOKS_AHEAD))
+}
+
+fn degrees(written: &str, whole_digits: usize) -> Option<f64> {
+    let (sign, digits) = written.split_at_checked(1)?;
+    let (whole, parts) = digits.split_at_checked(whole_digits)?;
+    let part = |from: usize, of: f64| {
+        parts
+            .get(from..from + 2)
+            .map_or(Some(0.0), |part| part.parse::<f64>().ok())
+            .map(|part| part / of)
+    };
+
+    let degrees = whole.parse::<f64>().ok()? + part(0, 60.0)? + part(2, 3600.0)?;
+
+    Some(if sign == "-" { -degrees } else { degrees })
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
+    use vde_config::{NightLight, When};
+
+    use super::{Place, is_warm_at, warmth_changes_after};
+
+    const TABLE: &str = "# a table\n\
+        IT\t+4154+01229\tEurope/Rome\n\
+        SJ\t+7800+01600\tArctic/Longyearbyen\n\
+        US\t+404251-0740023\tAmerica/New_York\tEastern\n";
+
+    fn at(written: &str) -> Timestamp {
+        written.parse().unwrap()
+    }
+
+    fn in_utc(written: &str) -> ZonedDateTime {
+        at(written).to_zoned_datetime(TimeZone::UTC)
+    }
+
+    fn rome() -> Place {
+        Place::named("Europe/Rome", TABLE).unwrap()
+    }
+
+    #[test]
+    fn the_city_of_a_time_zone_and_where_it_lies_are_read_from_the_table() {
+        let new_york = Place::named("America/New_York", TABLE).unwrap();
+
+        assert_eq!(new_york.city, "New York");
+        assert!((new_york.latitude - 40.714).abs() < 1e-3);
+        assert!((new_york.longitude + 74.006).abs() < 1e-3);
+        assert!((rome().latitude - 41.9).abs() < 1e-9);
+        assert_eq!(Place::named("Etc/UTC", TABLE), None);
+    }
+
+    #[test]
+    fn the_sun_sets_over_rome_when_the_almanac_says() {
+        for (moment, is_dark) in [
+            ("2026-06-21T03:20:00Z", true),
+            ("2026-06-21T03:50:00Z", false),
+            ("2026-06-21T18:35:00Z", false),
+            ("2026-06-21T19:05:00Z", true),
+            ("2026-12-21T06:20:00Z", true),
+            ("2026-12-21T06:50:00Z", false),
+            ("2026-12-21T15:25:00Z", false),
+            ("2026-12-21T15:55:00Z", true),
+        ] {
+            assert_eq!(rome().is_dark_at(at(moment)), is_dark, "{moment}");
+        }
+    }
+
+    #[test]
+    fn a_summer_night_never_comes_far_up_north() {
+        let north = Place::named("Arctic/Longyearbyen", TABLE).unwrap();
+
+        for hour in 0..24 {
+            assert!(!north.is_dark_at(at(&format!("2026-06-21T{hour:02}:00:00Z"))));
+            assert!(north.is_dark_at(at(&format!("2026-12-21T{hour:02}:00:00Z"))));
+        }
+    }
+
+    #[test]
+    fn a_night_light_is_warm_only_while_it_is_on_and_its_time_has_come() {
+        let off = NightLight::default();
+        let hours = NightLight { is_on: true, ..off };
+        let always = NightLight {
+            when: When::Always,
+            ..hours
+        };
+        let sunset = NightLight {
+            when: When::Sunset,
+            ..hours
+        };
+        let noon = in_utc("2026-12-21T12:00:00Z");
+        let dusk = in_utc("2026-12-21T17:00:00Z");
+
+        assert!(!is_warm_at(&off, None, &in_utc("2026-12-21T23:00:00Z")));
+        assert!(is_warm_at(&always, None, &noon));
+        assert!(!is_warm_at(&hours, None, &dusk));
+        assert!(is_warm_at(&sunset, Some(&rome()), &dusk));
+        assert!(!is_warm_at(&sunset, Some(&rome()), &noon));
+        assert!(!is_warm_at(&sunset, None, &dusk));
+    }
+
+    #[test]
+    fn the_next_change_is_found_over_midnight_and_at_sunset() {
+        let hours = NightLight {
+            is_on: true,
+            ..NightLight::default()
+        };
+        let sunset = NightLight {
+            when: When::Sunset,
+            ..hours
+        };
+        let changes = |night_light, moment| {
+            warmth_changes_after(&night_light, Some(&rome()), &in_utc(moment))
+        };
+
+        assert_eq!(
+            changes(hours, "2026-12-21T12:34:56Z"),
+            Some(at("2026-12-21T20:00:00Z"))
+        );
+        assert_eq!(
+            changes(hours, "2026-12-21T23:00:00Z"),
+            Some(at("2026-12-22T07:00:00Z"))
+        );
+
+        let sets = changes(sunset, "2026-12-21T12:00:00Z").unwrap();
+
+        assert!(at("2026-12-21T15:25:00Z") < sets && sets < at("2026-12-21T15:55:00Z"));
+        assert_eq!(changes(NightLight::default(), "2026-12-21T12:00:00Z"), None);
+    }
+}

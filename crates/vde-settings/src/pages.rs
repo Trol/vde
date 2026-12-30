@@ -6,6 +6,7 @@ pub mod beginning;
 pub mod connections;
 pub mod defaults;
 pub mod keyboard;
+mod night_light;
 mod notifications;
 mod panel;
 pub mod picker;
@@ -67,7 +68,10 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Animations => animations::fill(&mut sheet),
         Page::Notifications => notifications::fill(&mut sheet, app),
         Page::Pictures => pictures::fill(&mut sheet, app),
-        Page::Screens => screens::fill(&mut sheet, app),
+        Page::Screens => {
+            screens::fill(&mut sheet, app);
+            night_light::fill(&mut sheet, app);
+        }
         Page::Keyboard => keyboard::fill(&mut sheet, app),
         Page::Pointing => pointing::fill(&mut sheet),
         Page::Security => security::fill(&mut sheet, &app.administrator),

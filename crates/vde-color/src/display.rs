@@ -1,7 +1,7 @@
 use crate::{
     described::{Described, Nits, Signal},
     matrix::Matrix,
-    primaries::{Chromaticity, Primaries},
+    primaries::{Chromaticity, Primaries, UNTINTED_KELVIN},
     transfer::Transfer,
 };
 
@@ -60,6 +60,41 @@ impl Display {
         Primaries::WORKING.conversion_to(&self.primaries)
     }
 
+    pub fn correction_warmed(&self, warmth: Option<f64>) -> Option<Matrix> {
+        let correction = self.correction()?;
+        let Some(kelvin) = warmth.filter(|kelvin| *kelvin < UNTINTED_KELVIN) else {
+            return Some(correction);
+        };
+
+        let warmed = correction * Primaries::WORKING.warming(kelvin)?;
+        let brightest = warmed
+            .applied_to([1.0; 3])
+            .into_iter()
+            .fold(f64::MIN_POSITIVE, f64::max);
+
+        Some(Matrix::diagonal([brightest.recip(); 3]) * warmed)
+    }
+
+    pub fn warm_table(&self, kelvin: f64, length: usize) -> Option<Vec<[u16; 3]>> {
+        const FULL: f64 = u16::MAX as f64;
+
+        let gains = self
+            .correction_warmed(Some(kelvin))?
+            .applied_to([1.0; 3])
+            .map(|gain| gain.clamp(0.0, 1.0));
+        let last = length.saturating_sub(1).max(1) as f64;
+
+        Some(
+            (0..length)
+                .map(|step| {
+                    let light = self.transfer.decoded(step as f64 / last);
+
+                    gains.map(|gain| (self.transfer.encoded(light * gain) * FULL).round() as u16)
+                })
+                .collect(),
+        )
+    }
+
     pub const fn is_hdr(&self) -> bool {
         matches!(self.transfer, Transfer::Pq { .. })
     }
@@ -107,6 +142,95 @@ fn is_the_gamma_of_srgb(gamma: f64) -> bool {
 mod tests {
     use super::Display;
     use crate::{Chromaticity, Primaries, Transfer};
+
+    const WHITE_NITS: f64 = 203.0;
+    const LENGTH: usize = 1024;
+
+    fn displays() -> [Display; 3] {
+        [
+            Display::SRGB,
+            Display {
+                primaries: Primaries::DISPLAY_P3,
+                transfer: Transfer::Gamma(2.4),
+                ..Display::SRGB
+            },
+            Display::hdr(Primaries::DISPLAY_P3, WHITE_NITS, 0.0, 600.0),
+        ]
+    }
+
+    fn white_on(display: &Display, warmth: Option<f64>) -> [f64; 3] {
+        display
+            .correction_warmed(warmth)
+            .unwrap()
+            .applied_to([1.0; 3])
+    }
+
+    #[test]
+    fn a_warm_white_keeps_its_red_and_loses_more_blue_than_green_the_warmer_it_is() {
+        for display in displays() {
+            let [red, green, blue] = white_on(&display, Some(3400.0));
+            let [_, warmer_green, warmer_blue] = white_on(&display, Some(2500.0));
+
+            assert!((red - 1.0).abs() < 1e-9, "{display:?} {red}");
+            assert!(blue < green && green < 1.0, "{display:?} {green} {blue}");
+            assert!(warmer_green < green && warmer_blue < blue);
+        }
+    }
+
+    #[test]
+    fn a_warm_white_has_the_colour_of_a_black_body_of_that_heat_beside_the_usual_white() {
+        let [red, green, blue] = white_on(&Display::SRGB, Some(3400.0));
+
+        assert!((red - 1.0).abs() < 1e-9);
+        assert!((green - 0.54).abs() < 0.04, "{green}");
+        assert!((blue - 0.23).abs() < 0.04, "{blue}");
+    }
+
+    #[test]
+    fn the_coolest_warmth_changes_nothing() {
+        for display in displays() {
+            assert_eq!(
+                display.correction_warmed(Some(6500.0)),
+                display.correction()
+            );
+            assert_eq!(display.correction_warmed(None), display.correction());
+        }
+    }
+
+    #[test]
+    fn a_table_keeps_black_black_and_takes_white_where_the_matrix_takes_it() {
+        for display in displays() {
+            let table = display.warm_table(3400.0, LENGTH).unwrap();
+            let white = match display.transfer {
+                Transfer::Pq { .. } => display.transfer.encoded(1.0),
+                Transfer::Srgb | Transfer::Gamma(_) => 1.0,
+            };
+            let at = (white * (LENGTH - 1) as f64).round() as usize;
+            let gains = white_on(&display, Some(3400.0));
+
+            assert_eq!(table.len(), LENGTH);
+            assert_eq!(table[0], [0; 3], "{display:?}");
+
+            for (found, gain) in table[at].into_iter().zip(gains) {
+                let light = display
+                    .transfer
+                    .decoded(f64::from(found) / f64::from(u16::MAX));
+                let as_shown = display.transfer.decoded(at as f64 / (LENGTH - 1) as f64);
+
+                assert!(
+                    (light / as_shown - gain).abs() < 2e-3,
+                    "{display:?} {light} {as_shown} {gain}"
+                );
+            }
+
+            assert!(table.is_sorted_by(|before, after| {
+                before
+                    .iter()
+                    .zip(after)
+                    .all(|(before, after)| before <= after)
+            }));
+        }
+    }
 
     #[test]
     fn a_screen_that_says_srgb_in_the_steps_of_an_edid_is_one() {

@@ -3,6 +3,7 @@ mod bindings;
 mod error;
 mod lock;
 mod motion;
+mod night_light;
 mod notifiers;
 mod pages;
 mod pictures;
@@ -19,6 +20,7 @@ pub use crate::{
     error::{Error, Result},
     lock::Lock,
     motion::{Comes, Crosses, Motion},
+    night_light::{NightLight, When},
     notifiers::Notifiers,
     pages::Page,
     pictures::{Afterwards, Backing, Filling, Marking, Pictures, Stroked},

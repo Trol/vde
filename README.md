@@ -90,6 +90,13 @@ size = 1.1
 
 [notifications]
 corner = "bottom-right"
+
+[night-light]
+on = true
+when = "hours"
+from = 20
+to = 7
+warmth = 3400
 ```
 
 All of it is in `vde-settings` too, and is worn as soon as it is changed.

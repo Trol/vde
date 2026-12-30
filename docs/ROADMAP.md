@@ -111,7 +111,11 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Pictures shown without waiting for the beat, seen with games on real screens. The virtual machine has no such flips.
 - [S] A picture shown as it is on a plane that lies above the rest, where it does not fill the screen.
 - [S] A measure of latency and missed beats on real hardware.
-- [M] Warmer light in the evening, by the hour or by the sun, and `wlr-gamma-control-v1` for programs that do it themselves.
+- [S] The night light seen on real screens: its table on AMD, Intel and NVIDIA cards, with HDR, the pointer's plane and variable refresh, and that a
+  console or another desktop gets its own colours back.
+- [S] `wlr-gamma-control-v1` for programs that set the colours of a screen themselves: while one holds a screen its table is shown, and the night
+  light rests there.
+- [S] The night light goes by a new time zone at once, not only from its next change on.
 - [M] One screen shown on another too, for talks.
 - [S] Eight bits dithered, so that dark gradients show no steps.
 - [M] The brightness of screens on a cable, over DDC/CI, and the range of colours over HDMI where a television gets it wrong.

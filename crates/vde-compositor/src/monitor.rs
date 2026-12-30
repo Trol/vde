@@ -147,6 +147,9 @@ pub struct Monitor {
     display: Display,
     hdr: Option<HdrLight>,
     was_hdr_refused: bool,
+    warmth: Option<f64>,
+    was_table_refused: bool,
+    takes_otherwise: bool,
     output: Output,
 }
 
@@ -208,6 +211,9 @@ impl Monitor {
             display,
             hdr,
             was_hdr_refused: false,
+            warmth: None,
+            was_table_refused: false,
+            takes_otherwise: false,
             output,
         })
     }
@@ -250,7 +256,10 @@ impl Monitor {
         }
 
         match self.corrected_for(&display, renderer) {
-            Ok(()) => self.display = display,
+            Ok(()) => {
+                self.display = display;
+                self.lay_the_table();
+            }
 
             Err(error) => tracing::warn!(
                 screen = self.name(),
@@ -261,11 +270,14 @@ impl Monitor {
     }
 
     fn corrected_for(&mut self, display: &Display, renderer: &Renderer) -> Result<()> {
-        if display.is_hdr() == self.display.is_hdr() {
-            self.easel.canvas.corrects_for(display)?;
-        } else {
-            let easel = Easel::on(&self.output, renderer, display, self.turn)?;
+        let warmth = self.warmth_to_draw();
 
+        if display.is_hdr() == self.display.is_hdr() {
+            self.easel.canvas.corrects_for(display, warmth)?;
+        } else {
+            let mut easel = Easel::on(&self.output, renderer, display, self.turn)?;
+
+            easel.canvas.corrects_for(display, warmth)?;
             self.darken()?;
             self.easel = easel;
         }
@@ -277,7 +289,7 @@ impl Monitor {
         }
 
         match &mut self.above {
-            Some(above) => above.corrects_for(display),
+            Some(above) => above.corrects_for(display, warmth),
             None => Ok(()),
         }
     }
@@ -287,7 +299,83 @@ impl Monitor {
     }
 
     pub fn takes_pictures_as_they_are(&self) -> bool {
-        self.turn == Turn::Upright && (self.display == Display::SRGB || self.display.is_hdr())
+        self.turn == Turn::Upright
+            && (self.display == Display::SRGB || self.display.is_hdr())
+            && self.warmth_to_draw().is_none()
+    }
+
+    pub fn warm(&mut self, warmth: Option<f64>) -> bool {
+        if self.warmth == warmth {
+            return false;
+        }
+
+        let took_them_as_they_are = self.takes_pictures_as_they_are();
+        let drawn = self.warmth_to_draw();
+
+        self.warmth = warmth;
+        self.lay_the_table();
+
+        if self.warmth_to_draw() != drawn {
+            self.draw_it_warm();
+        } else if self.output.has_new_table() {
+            self.has_changed_over_the_pictures();
+        }
+
+        took_them_as_they_are != self.takes_pictures_as_they_are()
+    }
+
+    pub fn takes_otherwise(&mut self) -> bool {
+        std::mem::take(&mut self.takes_otherwise)
+    }
+
+    fn table_length(&self) -> Option<usize> {
+        self.output
+            .table_length()
+            .filter(|_| !self.was_table_refused)
+    }
+
+    fn warmth_to_draw(&self) -> Option<f64> {
+        self.warmth.filter(|_| self.table_length().is_none())
+    }
+
+    fn lay_the_table(&mut self) {
+        let table = self
+            .table_length()
+            .zip(self.warmth)
+            .and_then(|(length, warmth)| self.display.warm_table(warmth, length));
+
+        if let Err(error) = self.output.tints(table.as_deref()) {
+            tracing::warn!(
+                screen = self.name(),
+                error = &error as &dyn std::error::Error,
+                "the night light is drawn with the pictures from now on"
+            );
+            self.was_table_refused = true;
+        }
+    }
+
+    fn draw_it_warm(&mut self) {
+        let warmth = self.warmth_to_draw();
+
+        let drawn = self
+            .easel
+            .canvas
+            .corrects_for(&self.display, warmth)
+            .map_err(Error::from)
+            .and_then(|()| match &mut self.above {
+                Some(above) => above.corrects_for(&self.display, warmth),
+                None => Ok(()),
+            });
+
+        if let Err(error) = drawn {
+            tracing::warn!(
+                screen = self.name(),
+                error = &error as &dyn std::error::Error,
+                "the colours stay as they were"
+            );
+        }
+
+        self.has_changed();
     }
 
     pub fn is_filled(&mut self, filled: Option<Haste>) {
@@ -299,7 +387,7 @@ impl Monitor {
         self.choose_a_refresh();
     }
 
-    pub fn pointer_has_moved(&mut self) {
+    pub fn has_changed_over_the_pictures(&mut self) {
         if self.filled.is_some() {
             self.rhythm.has_changed_a_little();
         } else {
@@ -444,7 +532,7 @@ impl Monitor {
         };
         let has_moved = next.as_ref().is_some_and(Next::has_changed);
 
-        if whole.is_none() && !has_moved {
+        if whole.is_none() && !has_moved && !self.output.has_new_table() {
             self.rhythm.had_nothing_to_show();
             return Ok(Course::Taken);
         }
@@ -500,6 +588,19 @@ impl Monitor {
                     && !error.is_for_want_of_the_screen() =>
             {
                 return Ok(Course::Refused);
+            }
+
+            Err(error) if self.output.has_new_table() && !error.is_for_want_of_the_screen() => {
+                tracing::warn!(
+                    screen = self.name(),
+                    error = &error as &dyn std::error::Error,
+                    "the night light is drawn with the pictures from now on"
+                );
+                self.was_table_refused = true;
+                self.takes_otherwise = true;
+                self.output.forgets_the_table();
+                self.draw_it_warm();
+                return Ok(Course::Taken);
             }
 
             Err(error) if self.display.is_hdr() && !error.is_for_want_of_the_screen() => {
@@ -630,6 +731,14 @@ fn glow_of(display: &Display) -> Option<Glow> {
 impl Drop for Monitor {
     fn drop(&mut self) {
         self.waiting.was_never_shown();
+
+        if let Err(error) = self.output.takes_the_table_off() {
+            tracing::debug!(
+                screen = self.name(),
+                error = &error as &dyn std::error::Error,
+                "the warm colours stay on a screen that is let go of"
+            );
+        }
     }
 }
 

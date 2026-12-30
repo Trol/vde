@@ -13,6 +13,7 @@ use crate::{
     bindings::Bindings,
     error::{Error, Result},
     motion::Motion,
+    night_light::NightLight,
     pictures::Pictures,
     protocols::Offered,
     screens::Screen,
@@ -413,6 +414,7 @@ pub struct Settings {
     #[serde(rename = "colours-for-all")]
     pub dresses_others: bool,
     pub day: Day,
+    pub night_light: NightLight,
     pub keyboard: Keyboard,
     pub keys: Bindings,
     pub screens: BTreeMap<String, Screen>,
@@ -452,13 +454,7 @@ impl Default for Day {
 
 impl Day {
     pub const fn appearance_at(&self, hour: u32) -> Appearance {
-        let is_light = if self.light_from <= self.dark_from {
-            self.light_from <= hour && hour < self.dark_from
-        } else {
-            self.light_from <= hour || hour < self.dark_from
-        };
-
-        if is_light {
+        if is_between(self.light_from, self.dark_from, hour) {
             Appearance::Light
         } else {
             Appearance::Dark
@@ -893,6 +889,7 @@ impl Default for Settings {
             accent: Accent::default(),
             dresses_others: true,
             day: Day::default(),
+            night_light: NightLight::default(),
             keyboard: Keyboard::default(),
             keys: Bindings::default(),
             screens: BTreeMap::new(),
@@ -971,6 +968,14 @@ pub(crate) fn place() -> Result<PathBuf> {
         .or_else(|| absolute("HOME").map(|home| home.join(".config")))
         .map(|folder| folder.join(FILE))
         .ok_or(Error::NoHome)
+}
+
+pub(crate) const fn is_between(from: u32, until: u32, hour: u32) -> bool {
+    if from <= until {
+        from <= hour && hour < until
+    } else {
+        from <= hour || hour < until
+    }
 }
 
 #[cfg(test)]

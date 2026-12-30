@@ -50,6 +50,12 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("{} did not keep the colour table of a screen", path.display())]
+    Table {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("a graphics card did not keep a timeline")]
     Timeline {
         #[source]

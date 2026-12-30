@@ -18,6 +18,7 @@ use vde_config::{
 };
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Picture, Size};
+use vde_dates::Place;
 use vde_programs::Dress;
 use vde_status::{Battery, Leaving, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
@@ -74,6 +75,7 @@ pub struct SettingsApp {
     administrator: Administrator,
     choices: Choices,
     screens: Screens,
+    place: Option<Place>,
     own_colour: Own,
     walls: Walls,
     pub wallpaper_screen: Option<String>,
@@ -890,6 +892,7 @@ fn done() -> Result<()> {
         settings: Settings::load()?,
         choices: Choices::here(),
         screens: Screens::of(Known::all()),
+        place: Place::of_the_time_zone(),
         is_kept: true,
         page: page.and_then(|name| Page::named(&name)).unwrap_or_default(),
         ..SettingsApp::default()

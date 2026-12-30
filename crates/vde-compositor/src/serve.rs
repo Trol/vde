@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use jiff::ZonedDateTime;
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
@@ -14,10 +15,11 @@ use rustix::{
     time::{ClockId, clock_gettime},
 };
 use vde_config::{
-    Bindings, Clicks, Does, Keyboard, Numbered, Opens, Pace, Pointer, Settings, Stands, SuperAlone,
-    Text, TitleBars, Trial, Varies, Watch, WishedMode,
+    Bindings, Clicks, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer, Settings, Stands,
+    SuperAlone, Text, TitleBars, Trial, Varies, Watch, When, WishedMode,
 };
 use vde_core::{Edge, Scale};
+use vde_dates::{Place, warmth_changes_after};
 use vde_input::{
     Chords, Command, Console, Device, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts,
     TouchManner,
@@ -31,6 +33,7 @@ use vde_widgets::Thickness;
 use vde_wm::Placement;
 
 use crate::{
+    dusk::{Alarm, Dusk},
     error::{Error, Result},
     graphics::Graphics,
     monitor::{Monitor, Wishes},
@@ -51,6 +54,7 @@ enum Source {
     Clients,
     Settings,
     Rules,
+    Alarm,
     Fence,
     Plugs,
     Card { device: DeviceId },
@@ -77,6 +81,8 @@ struct Server {
     plugs: Option<Plugs>,
     seen: HashSet<DeviceId>,
     looks_at: Option<Duration>,
+    dusk: Dusk,
+    alarm: Option<Alarm>,
 }
 
 pub fn served() -> Result<()> {
@@ -141,6 +147,8 @@ impl Server {
         let mut rules = Rules::of_this_machine();
 
         let permitted = rules.permit(&settings.protocols);
+        let place = place_for(&settings.night_light);
+        let dusk = Dusk::over(settings.night_light, place.as_ref(), &ZonedDateTime::now());
         let mut server = Self {
             graphics,
             inputs: HashMap::new(),
@@ -161,7 +169,18 @@ impl Server {
                 .ok(),
             seen: HashSet::new(),
             looks_at: None,
+            dusk,
+            alarm: Alarm::new()
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        error = error as &dyn std::error::Error,
+                        "the night light does not begin or end by itself"
+                    );
+                })
+                .ok(),
         };
+
+        server.set_the_alarm(place.as_ref());
 
         if let Some(path) = env::var_os("VDE_WINDOWS_KEPT_AT") {
             server
@@ -196,6 +215,7 @@ impl Server {
             .chain(looks)
             .chain(self.inputs.values().filter_map(Device::due))
             .chain(self.looks_at.filter(|_| self.may_look()))
+            .chain(self.dusk.due())
             .min();
         let sources = self.wait(next.map(|next| next.saturating_sub(now)))?;
 
@@ -220,6 +240,7 @@ impl Server {
         self.heed_the_wished_heads()?;
         self.look_at_the_screens();
         self.take_pictures();
+        self.warm_the_screens();
         self.draw()?;
         self.wayland.answer();
         Ok(Course::Stay)
@@ -257,6 +278,51 @@ impl Server {
 
         if self.wayland.shell.are_all_screens_at_rest() {
             self.wayland.shell.nothing_is_seen();
+        }
+    }
+
+    fn warm_the_screens(&mut self) {
+        self.dusk.step(now());
+
+        let warmth = self.dusk.warmth();
+
+        for graphics in &mut self.graphics {
+            graphics.warm(warmth, &mut self.wayland.shell);
+        }
+    }
+
+    fn heed_the_night_light(&mut self) {
+        let wished = self.settings.night_light;
+        let place = place_for(&wished);
+
+        self.dusk
+            .heed(wished, place.as_ref(), &ZonedDateTime::now(), now());
+        self.set_the_alarm(place.as_ref());
+    }
+
+    fn strike_the_hour(&mut self) {
+        if let Some(Err(error)) = self.alarm.as_ref().map(Alarm::has_rung) {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "the alarm of the night light was not heard"
+            );
+        }
+
+        let place = place_for(&self.settings.night_light);
+
+        self.dusk
+            .strikes(place.as_ref(), &ZonedDateTime::now(), now());
+        self.set_the_alarm(place.as_ref());
+    }
+
+    fn set_the_alarm(&self, place: Option<&Place>) {
+        let rings = warmth_changes_after(&self.settings.night_light, place, &ZonedDateTime::now());
+
+        if let Some(Err(error)) = self.alarm.as_ref().map(|alarm| alarm.set(rings)) {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "the night light does not begin or end by itself"
+            );
         }
     }
 
@@ -579,6 +645,10 @@ impl Server {
             sources.push((Source::Rules, watch.as_fd()));
         }
 
+        if let Some(alarm) = &self.alarm {
+            sources.push((Source::Alarm, alarm.as_fd()));
+        }
+
         if let Some(plugs) = &self.plugs {
             sources.push((Source::Plugs, plugs.as_fd()));
         }
@@ -645,6 +715,7 @@ impl Server {
             Source::Clients => self.wayland.hear()?,
             Source::Settings => self.heed_the_settings()?,
             Source::Rules => self.heed_the_rules(),
+            Source::Alarm => self.strike_the_hour(),
             Source::Plugs => self.hear_what_is_plugged_in()?,
             Source::Fence => {}
 
@@ -756,7 +827,13 @@ impl Server {
         let are_others = settings.screens != self.settings.screens;
         let are_offered_otherwise = settings.protocols != self.settings.protocols;
 
+        let is_the_night_otherwise = settings.night_light != self.settings.night_light;
+
         self.settings = settings;
+
+        if is_the_night_otherwise {
+            self.heed_the_night_light();
+        }
 
         if are_offered_otherwise {
             self.offer_what_holds();
@@ -1366,6 +1443,12 @@ const fn command_of(does: Does) -> Command {
         Does::PictureOfTheScreen => turned(Knob::PictureOfTheScreen),
         Does::PictureOfTheWindow => turned(Knob::PictureOfTheWindow),
     }
+}
+
+fn place_for(night_light: &NightLight) -> Option<Place> {
+    let asks_for_one = night_light.is_on && night_light.when == When::Sunset;
+
+    asks_for_one.then(Place::of_the_time_zone).flatten()
 }
 
 fn keys_of(settings: &Settings) -> Keys {

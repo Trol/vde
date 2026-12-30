@@ -2,6 +2,7 @@ mod above;
 mod arrow;
 mod captures;
 mod doctor;
+mod dusk;
 mod error;
 mod graphics;
 mod monitor;

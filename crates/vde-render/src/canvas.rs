@@ -41,7 +41,7 @@ impl Canvas {
 
         Ok(Self {
             painter: Painter::new(pipelines, onto, modifiers)?,
-            correction: correction_for(display)?,
+            correction: correction_for(display, None)?,
             room: display.room(),
             into_light,
             borrowed: Vec::new(),
@@ -51,8 +51,8 @@ impl Canvas {
         })
     }
 
-    pub fn corrects_for(&mut self, display: &Display) -> Result<()> {
-        self.correction = correction_for(display)?;
+    pub fn corrects_for(&mut self, display: &Display, warmth: Option<f64>) -> Result<()> {
+        self.correction = correction_for(display, warmth)?;
         self.room = display.room();
         Ok(())
     }
@@ -248,8 +248,10 @@ impl Canvas {
     }
 }
 
-fn correction_for(display: &Display) -> Result<Correction> {
-    let correction = display.correction().ok_or(Error::NoCorrection)?;
+fn correction_for(display: &Display, warmth: Option<f64>) -> Result<Correction> {
+    let correction = display
+        .correction_warmed(warmth)
+        .ok_or(Error::NoCorrection)?;
 
     Ok(Correction {
         rows: narrowed(&correction),
@@ -376,12 +378,17 @@ mod tests {
     ];
 
     fn shown(display: &Display, colour: Rgba) -> [u8; 3] {
+        shown_warmed(display, colour, None)
+    }
+
+    fn shown_warmed(display: &Display, colour: Rgba, warmth: Option<f64>) -> [u8; 3] {
         let renderer = Renderer::open(None).unwrap();
         let modifiers = renderer.modifiers(SIZE).unwrap();
 
         let mut canvas = renderer.canvas(SIZE, &modifiers, display).unwrap();
         let mut scene = Scene::default();
 
+        canvas.corrects_for(display, warmth).unwrap();
         scene.quad(Quad {
             area: Rect::new(0, 0, SIZE.width, SIZE.height),
             colour,
@@ -403,6 +410,77 @@ mod tests {
                 [colour.red, colour.green, colour.blue]
             );
         }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_warmed_screen_shows_white_as_warm_as_asked_and_black_as_black() {
+        const KELVIN: f64 = 3400.0;
+
+        let hdr = Display::hdr(Primaries::DISPLAY_P3, 203.0, 0.0, 600.0);
+
+        for display in [Display::SRGB, hdr] {
+            let gains = display
+                .correction_warmed(Some(KELVIN))
+                .unwrap()
+                .applied_to([1.0; 3]);
+            let wanted = gains.map(|gain| (display.transfer.encoded(gain) * 255.0).round() as i32);
+
+            let white = shown_warmed(&display, Rgba::opaque(255, 255, 255), Some(KELVIN));
+            let black = shown_warmed(&display, Rgba::opaque(0, 0, 0), Some(KELVIN));
+
+            for (found, wanted) in white.into_iter().zip(wanted) {
+                assert!((i32::from(found) - wanted).abs() <= 1, "{white:?}");
+            }
+
+            assert_eq!(black, [0; 3], "{display:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn greys_warmed_by_drawing_are_those_a_table_of_the_screen_makes() {
+        const KELVIN: f64 = 3400.0;
+
+        let table = Display::SRGB.warm_table(KELVIN, 256).unwrap();
+
+        for grey in [0, 1, 32, 128, 200, 255] {
+            let colour = Rgba::opaque(grey, grey, grey);
+
+            let drawn = shown_warmed(&Display::SRGB, colour, Some(KELVIN));
+
+            for (channel, found) in drawn.into_iter().enumerate() {
+                let looked_up = i32::from(table[usize::from(grey)][channel] >> 8);
+
+                assert!(
+                    (i32::from(found) - looked_up).abs() <= 1,
+                    "{grey} {drawn:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_picture_taken_beside_a_warmed_screen_keeps_its_true_colours() {
+        let renderer = Renderer::open(None).unwrap();
+        let modifiers = renderer.modifiers(SIZE).unwrap();
+
+        let mut screen = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
+        let mut taken = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
+        let mut scene = Scene::default();
+
+        screen.corrects_for(&Display::SRGB, Some(3400.0)).unwrap();
+        scene.quad(Quad {
+            area: Rect::new(0, 0, SIZE.width, SIZE.height),
+            colour: Rgba::opaque(255, 255, 255),
+            corner: 0,
+        });
+        screen.draw(&scene, Half::First).unwrap();
+        taken.draw(&scene, Half::First).unwrap();
+
+        assert!(screen.pixels().unwrap().unwrap()[0] < 200);
+        assert_eq!(taken.pixels().unwrap().unwrap()[..3], [255; 3]);
     }
 
     #[test]
