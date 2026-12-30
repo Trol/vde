@@ -113,7 +113,7 @@ impl Shell {
 impl Dispatch<ZwlrScreencopyManagerV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ZwlrScreencopyManagerV1,
         request: zwlr_screencopy_manager_v1::Request,
         (): &(),
@@ -147,6 +147,7 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Shell {
             _ => return,
         };
 
+        let framed = framed.filter(|_| shell.lets::<ZwlrScreencopyManagerV1>(client));
         let made = data.init(frame, framed.clone());
 
         shell.offer_a_frame(&made, framed.as_ref());
@@ -171,6 +172,12 @@ impl Dispatch<ZwlrScreencopyFrameV1, Option<Framed>> for Shell {
         let Some(framed) = framed else {
             return;
         };
+
+        if !shell.lets::<ZwlrScreencopyManagerV1>(client) {
+            raw.failed();
+            return;
+        }
+
         let fits = |buffer: &Buffer| buffer.size() == framed.region.size;
 
         let Some(buffer) = buffer_of(&buffer).filter(fits) else {

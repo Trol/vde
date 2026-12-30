@@ -9,7 +9,7 @@ use wayland_server::{
     protocol::{wl_callback::WlCallback, wl_output::WlOutput},
 };
 
-use super::{Shell, locking::Told, pacing::Haste, surface::SurfaceId};
+use super::{Shell, locking::Told, offering::Audience, pacing::Haste, surface::SurfaceId};
 
 #[derive(Debug, Default)]
 pub struct Due {
@@ -120,18 +120,22 @@ pub fn discard(feedbacks: impl IntoIterator<Item = WpPresentationFeedback>) {
     }
 }
 
-impl GlobalDispatch<WpPresentation, ()> for Shell {
+impl GlobalDispatch<WpPresentation, Audience> for Shell {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         new: New<WpPresentation>,
-        (): &(),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
         const MONOTONIC: u32 = 1;
 
         data.init(new, ()).clock_id(MONOTONIC);
+    }
+
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
     }
 }
 

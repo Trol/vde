@@ -185,6 +185,27 @@ impl Shell {
         }
     }
 
+    pub(super) fn take_back_the_virtual_pointers(&mut self) {
+        let virtuals = std::mem::take(&mut self.pointers.virtuals);
+        let (kept, refused): (Vec<VirtualPointer>, Vec<VirtualPointer>) = virtuals
+            .into_iter()
+            .partition(|known| self.still_lets::<ZwlrVirtualPointerManagerV1>(&known.raw));
+
+        self.pointers.virtuals = kept;
+
+        for gone in refused {
+            self.let_go_of_the_buttons(gone.pressed);
+        }
+    }
+
+    fn let_go_of_the_buttons(&mut self, pressed: Vec<u16>) {
+        if !self.is_locked() {
+            for code in pressed {
+                self.click(code, false, 0);
+            }
+        }
+    }
+
     pub(super) fn clear_virtual_pointers(&mut self) {
         for virtual_pointer in &mut self.pointers.virtuals {
             virtual_pointer.pressed.clear();
@@ -516,7 +537,7 @@ impl Dispatch<WpPointerWarpV1, ()> for Shell {
 impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ZwlrVirtualPointerManagerV1,
         request: zwlr_virtual_pointer_manager_v1::Request,
         (): &(),
@@ -538,8 +559,14 @@ impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for Shell {
             _ => return,
         };
 
+        let raw = data.init(id, ());
+
+        if !shell.lets::<ZwlrVirtualPointerManagerV1>(client) {
+            return;
+        }
+
         shell.pointers.virtuals.push(VirtualPointer {
-            raw: data.init(id, ()),
+            raw,
             output,
             pressed: Vec::new(),
             axis_source: None,
@@ -552,13 +579,17 @@ impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for Shell {
 impl Dispatch<ZwlrVirtualPointerV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         raw: &ZwlrVirtualPointerV1,
         request: zwlr_virtual_pointer_v1::Request,
         (): &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if !shell.lets::<ZwlrVirtualPointerManagerV1>(client) {
+            return;
+        }
+
         match request {
             zwlr_virtual_pointer_v1::Request::Motion { time, dx, dy } => {
                 if shell.is_locked() || !dx.is_finite() || !dy.is_finite() {
@@ -799,11 +830,7 @@ impl Dispatch<ZwlrVirtualPointerV1, ()> for Shell {
         };
         let gone = shell.pointers.virtuals.swap_remove(at);
 
-        if !shell.is_locked() {
-            for code in gone.pressed {
-                shell.click(code, false, 0);
-            }
-        }
+        shell.let_go_of_the_buttons(gone.pressed);
     }
 }
 

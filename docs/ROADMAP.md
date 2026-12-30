@@ -31,14 +31,10 @@ Found by reading the code, not by running it: each begins with a test that shows
 
 ## 2. What programs may do
 
-Security comes first here. Today there are parts of the shell, programs, and programs in a sandbox, and each protocol is offered to all of a kind or to none.
+Security comes first here. Each protocol is offered to everybody, to programs outside a sandbox or to nobody but VDE's own, and not yet to one program and not another.
 A program without a sandbox runs as the person and can do what the person can, so what it is refused keeps honest programs in bounds and is no wall;
 the settings say so. For one in a sandbox it is a wall.
 
-- [M] Each Wayland protocol turned off: for everybody or for programs in a sandbox alone, in the settings and at once. What VDE's own parts need stays
-  theirs, and what no program can do without, such as `wl_compositor`, cannot be turned off. Who has one bound already gets no further with it.
-- [M] A file of the administrator in `/etc/vde` that turns off protocols and permissions, which the settings of a person show and cannot widen. One that cannot be read
-  refuses what it may have refused.
 - [L] Permissions, one by one, for each program: allowed, asked for or refused. They are to take pictures of the screen, to film it, to read the clipboard unasked, to list
   windows, to bring up, move and close those of others, to lie over the desktop, to lock it, to arrange the screens, to keep it awake, to take the keys of the desktop, to hold the pointer,
   to move it and to type for the person, to hear keys everywhere, to notify, to hang up a wallpaper and to run unseen. One table of them, read by the compositor and by `vde-portal` alike.
@@ -46,10 +42,13 @@ the settings say so. For one in a sandbox it is a wall.
   the settings. Being asked the first time instead is a choice there, off as VDE comes. What comes through a portal is asked for as it is now.
 - [M] Who a program is: in a sandbox by what `security-context-v1` tells, which is thrown away now, and otherwise by the file the kernel says it runs, held by a
   pidfd so that no other process takes its number. A program run by an interpreter is told apart from it, or said not to be known.
+- [S] The administrator's file in `/etc/vde` turns off permissions too, as it does protocols now, and the settings of a person show it and cannot widen it.
 - [M] The question for a permission, for who chose to be asked, by VDE itself: which program, what for, and whether once, until it ends or for good. Nothing lies over it, it takes no click in
   the moment it appears, no is what Escape says, and a program that asks again and again is refused without asking.
 - [M] Settings: what each program may, when it last did, taken back at once with what is running ended by it. The permissions that `xdg-desktop-portal` keeps in its
   `PermissionStore`, such as the camera, the microphone and the place, are among them.
+- [S] `vde-shot`: the window that marks a picture, opened from the notice, is no child of a part any more and counts as an ordinary program, so it cannot copy where the clipboard at
+  any time is turned off.
 - [S] While the session is locked nothing is filmed, listed, copied or typed by any program, with a test for each way to do it.
 - [M] What one program may use up: windows, surfaces, buffers, shared memory, files held open and questions waiting. Who goes beyond is cut off alone, and
   nobody else notices.

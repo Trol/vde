@@ -13,7 +13,7 @@ use super::{Desk, Heard, watcher::watching};
 
 #[derive(Debug)]
 pub struct Page {
-    raw: ExtWorkspaceHandleV1,
+    pub raw: ExtWorkspaceHandleV1,
     name: String,
     state: State,
 }
@@ -29,12 +29,15 @@ impl Dispatch<ExtWorkspaceManagerV1, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let ext_workspace_manager_v1::Event::Workspace { workspace } = event {
-            heard.pages.push(Page {
+        match event {
+            ext_workspace_manager_v1::Event::Workspace { workspace } => heard.pages.push(Page {
                 raw: workspace,
                 name: String::new(),
                 state: State::empty(),
-            });
+            }),
+
+            ext_workspace_manager_v1::Event::Finished => heard.over.push("desktops"),
+            _ => {}
         }
     }
 

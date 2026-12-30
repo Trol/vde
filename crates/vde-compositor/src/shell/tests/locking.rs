@@ -125,7 +125,7 @@ impl Locker {
     }
 }
 
-fn shown(desk: &mut Desk) {
+pub fn shown(desk: &mut Desk) {
     desk.shell.due_on("DP-1").was_shown(
         Duration::ZERO,
         Duration::from_millis(10),
@@ -144,7 +144,7 @@ fn a_window(desk: &mut Desk) -> (Program, Pane) {
     (program, pane)
 }
 
-fn lock_with(
+pub fn lock_with(
     program: &mut Program,
     desk: &mut Desk,
 ) -> (ExtSessionLockV1, WlSurface, ExtSessionLockSurfaceV1) {

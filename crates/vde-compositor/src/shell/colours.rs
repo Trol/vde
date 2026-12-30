@@ -16,7 +16,7 @@ use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, backend::ClientId,
 };
 
-use super::{Shell, screens::DONE_SINCE, surface::SurfaceId};
+use super::{Shell, offering::Audience, screens::DONE_SINCE, surface::SurfaceId};
 
 const CLEAR_SRGB_SINCE: u32 = 2;
 const LONG_NUMBERS_SINCE: u32 = 2;
@@ -201,13 +201,13 @@ impl Shell {
     }
 }
 
-impl GlobalDispatch<WpColorManagerV1, ()> for Shell {
+impl GlobalDispatch<WpColorManagerV1, Audience> for Shell {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         new: New<WpColorManagerV1>,
-        (): &(),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
         const FEATURES: [Feature; 7] = [
@@ -244,6 +244,10 @@ impl GlobalDispatch<WpColorManagerV1, ()> for Shell {
         }
 
         raw.done();
+    }
+
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
     }
 }
 

@@ -17,6 +17,7 @@ mod layer;
 mod locking;
 mod manners;
 mod moving;
+mod offering;
 mod overview;
 mod pacing;
 mod parts;
@@ -41,6 +42,7 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
+use vde_config::Permitted;
 use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Scale, Seen, Size, Turn};
 use vde_input::{Input, Keys};
 use vde_kms::{Card, Timeline, Timelines, cards};
@@ -160,6 +162,7 @@ struct Heard {
     is_orphaned: bool,
     news: usize,
     asked: usize,
+    over: Vec<&'static str>,
     asked_keys: Vec<asked_keys::Asked>,
     is_given_all_keys: Option<bool>,
     asked_on: String,
@@ -267,15 +270,20 @@ fn screen(name: &str, factor: f64) -> Shown {
 
 impl Desk {
     fn new() -> Self {
+        Self::over(Permitted::default())
+    }
+
+    fn over(permitted: Permitted) -> Self {
         let display = Display::new().unwrap();
-        let mut shell = Shell::new(display.handle(), Keys::of(Some("us"), "", &[])).unwrap();
+        let mut shell =
+            Shell::new(display.handle(), Keys::of(Some("us"), "", &[]), permitted).unwrap();
 
         shell.show_on(vec![screen("DP-1", 1.0)]);
         Self { display, shell }
     }
 
     fn with_a_gpu(timelines: Option<Timelines>) -> Self {
-        let desk = Self::new();
+        let mut desk = Self::new();
         let device = DeviceNumber {
             major: 226,
             minor: 128,

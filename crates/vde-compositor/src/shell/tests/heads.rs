@@ -28,14 +28,14 @@ const SLOW: HeadMode = HeadMode {
 
 #[derive(Debug, Default)]
 pub struct Managed {
-    heads: Vec<ZwlrOutputHeadV1>,
-    modes: Vec<ZwlrOutputModeV1>,
+    pub heads: Vec<ZwlrOutputHeadV1>,
+    pub modes: Vec<ZwlrOutputModeV1>,
     refreshes: Vec<i32>,
     places: Vec<(i32, i32)>,
     is_on: Vec<bool>,
-    finished: usize,
-    serial: u32,
-    ended: Vec<&'static str>,
+    pub finished: usize,
+    pub serial: u32,
+    pub ended: Vec<&'static str>,
 }
 
 impl Dispatch<ZwlrOutputManagerV1, ()> for Heard {
@@ -50,6 +50,7 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Heard {
         match event {
             zwlr_output_manager_v1::Event::Head { head } => heard.managed.heads.push(head),
             zwlr_output_manager_v1::Event::Done { serial } => heard.managed.serial = serial,
+            zwlr_output_manager_v1::Event::Finished => heard.over.push("arranging"),
             _ => {}
         }
     }
@@ -118,7 +119,7 @@ impl Dispatch<ZwlrOutputConfigurationV1, ()> for Heard {
 
 delegate_noop!(Heard: ZwlrOutputConfigurationHeadV1);
 
-fn head(name: &str, is_on: bool) -> Head {
+pub fn head(name: &str, is_on: bool) -> Head {
     Head {
         name: name.to_owned(),
         model: None,
@@ -133,7 +134,7 @@ fn head(name: &str, is_on: bool) -> Head {
     }
 }
 
-fn managed(desk: &mut Desk, heads: Vec<Head>) -> (Program, ZwlrOutputManagerV1) {
+pub fn managed(desk: &mut Desk, heads: Vec<Head>) -> (Program, ZwlrOutputManagerV1) {
     let mut program = desk.enter();
 
     desk.shell.knows_the_heads(heads);

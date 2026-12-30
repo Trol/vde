@@ -40,6 +40,7 @@ impl Easel {
             (seeing.size.width as f32 * scale).round(),
             (seeing.size.height as f32 * scale).round(),
         );
+
         let picture = Rect::new(
             along(view.x, view.width, width, seeing.middle.0),
             along(view.y, view.height, height, seeing.middle.1),
@@ -62,9 +63,11 @@ impl Easel {
         let fitted = fitted(self.view, self.seeing.size);
         let most = (LARGEST_SCALE / fitted).max(1.0);
         let zoom = (self.seeing.zoom * A_NOTCH.powf(notches)).clamp(1.0, most);
+
         let kept = |at: f32, from: f32, length: f32, view: (f32, f32), size: i32| {
             let share = ((at - from) / length.max(1.0)).clamp(0.0, 1.0);
             let longer = size as f32 * fitted * zoom;
+
             let middle = (view.0 + view.1 / 2.0 - (at - share * longer)) / longer.max(1.0);
 
             within(middle, view.1, longer)
@@ -124,6 +127,7 @@ impl Easel {
         let down = |at: i32| {
             (self.picture.y + at as f32 * self.picture.height / height.max(1) as f32).round()
         };
+
         let (left, top) = (across(piece.origin.x), down(piece.origin.y));
 
         Rect::new(

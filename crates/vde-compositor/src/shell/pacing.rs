@@ -55,6 +55,7 @@ impl Shell {
     pub fn time_is(&mut self, now: Duration) {
         self.now = now;
         self.forget_the_screens_long_gone();
+        self.forget_what_was_withdrawn();
         self.grow_idle();
         self.count_the_films();
         self.give_up_on_the_silent();
@@ -91,6 +92,7 @@ impl Shell {
             .chain(self.grows_idle_at())
             .chain(self.pulses.gives_up_at())
             .chain(self.keeps_the_windows_next())
+            .chain(self.offering.forgets_next())
             .min()
     }
 

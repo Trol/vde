@@ -7,8 +7,9 @@ use std::{
     sync::Arc,
 };
 
+use vde_config::Permitted;
 use vde_input::Keys;
-use wayland_server::Display;
+use wayland_server::{Display, DisplayHandle};
 
 use crate::{
     error::{Error, Result},
@@ -24,7 +25,7 @@ pub struct Wayland {
 }
 
 impl Wayland {
-    pub fn over(door: OwnedFd, keys: Keys) -> Result<Self> {
+    pub fn over(door: OwnedFd, keys: Keys, permitted: Permitted) -> Result<Self> {
         let door = UnixListener::from(door);
         let display = Display::new().map_err(|source| Error::NoDisplay { source })?;
 
@@ -32,7 +33,8 @@ impl Wayland {
             .map_err(|source| Error::Clients { source })?;
 
         Ok(Self {
-            shell: Shell::new(display.handle(), keys).map_err(|source| Error::Keymap { source })?,
+            shell: Shell::new(display.handle(), keys, permitted)
+                .map_err(|source| Error::Keymap { source })?,
             display,
             door,
             session: Session::of_this_process(),
@@ -48,41 +50,18 @@ impl Wayland {
     }
 
     pub fn let_in(&mut self) {
-        let of = |client: &UnixStream| {
-            if self.session.started(client) {
-                Guest::Part
-            } else {
-                Guest::Program
-            }
-        };
+        let Self {
+            shell,
+            display,
+            door,
+            session,
+        } = self;
+        let mut handle = display.handle();
 
-        self.let_in_through(&self.door, of);
+        let_in_through(&mut handle, door, |client| session.knows(client));
 
-        for gate in self.shell.gates() {
-            self.let_in_through(gate.listener(), |_| Guest::Sandboxed);
-        }
-    }
-
-    fn let_in_through(&self, door: &UnixListener, who: impl Fn(&UnixStream) -> Guest) {
-        loop {
-            let entered = door.accept().and_then(|(client, _)| {
-                let guest = who(&client);
-
-                self.display.handle().insert_client(client, Arc::new(guest))
-            });
-
-            match entered {
-                Ok(_) => {}
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
-
-                Err(error) => {
-                    tracing::warn!(
-                        error = &error as &dyn std::error::Error,
-                        "a program was not let in"
-                    );
-                    return;
-                }
-            }
+        for gate in shell.gates() {
+            let_in_through(&mut handle, gate.listener(), |_| Guest::Sandboxed);
         }
     }
 
@@ -104,19 +83,54 @@ impl Wayland {
     }
 }
 
+fn let_in_through(
+    handle: &mut DisplayHandle,
+    door: &UnixListener,
+    mut who: impl FnMut(&UnixStream) -> Guest,
+) {
+    loop {
+        let entered = door.accept().and_then(|(client, _)| {
+            let guest = who(&client);
+
+            handle.insert_client(client, Arc::new(guest))
+        });
+
+        match entered {
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
+
+            Err(error) => {
+                tracing::warn!(
+                    error = &error as &dyn std::error::Error,
+                    "a program was not let in"
+                );
+                return;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::{BTreeMap, BTreeSet},
         env, fs,
-        io::{PipeWriter, pipe},
+        io::{PipeWriter, Read, pipe},
         os::{
             fd::{AsFd, OwnedFd},
-            unix::net::{UnixListener, UnixStream},
+            unix::{
+                fs::{MetadataExt, PermissionsExt},
+                net::{UnixListener, UnixStream},
+            },
         },
-        path::PathBuf,
-        process,
+        path::{Path, PathBuf},
+        process::{self, Command, Stdio},
+        thread,
+        time::Duration,
     };
 
+    use rustix::process::getpid;
+    use vde_config::{Offered, PROTOCOLS, Permitted};
     use vde_input::Keys;
     use wayland_client::{
         Connection, Dispatch, EventQueue, QueueHandle, delegate_noop,
@@ -128,6 +142,21 @@ mod tests {
     };
 
     use super::Wayland;
+    use crate::{
+        rules::Rules,
+        session::{Session, tests::Home},
+    };
+
+    const DOOR: &str = "VDE_TEST_DOOR";
+    const ASKS: &str = "wayland::tests::a_program_that_says_what_it_is_offered";
+    const PASSES_ITS_WORDS_ON: &str = r#""$0" "$@" & wait"#;
+    const POWERS_SHOWN: [&str; 4] = [
+        "ext_data_control_manager_v1",
+        "ext_image_copy_capture_manager_v1",
+        "ext_session_lock_manager_v1",
+        "zwlr_layer_shell_v1",
+    ];
+    const HARMLESS_SHOWN: &str = "wp_viewporter";
 
     #[derive(Default)]
     struct Heard(Vec<(u32, String)>);
@@ -159,6 +188,10 @@ mod tests {
         fn at(&self, name: &str) -> PathBuf {
             self.0.join(name)
         }
+    }
+
+    fn over(door: OwnedFd) -> Wayland {
+        Wayland::over(door, Keys::of(Some("us"), "", &[]), Permitted::default()).unwrap()
     }
 
     impl Drop for Doors {
@@ -251,7 +284,7 @@ mod tests {
 
         let door = OwnedFd::from(UnixListener::bind(doors.at("door")).unwrap());
         let sandbox = UnixListener::bind(doors.at("sandbox")).unwrap();
-        let mut wayland = Wayland::over(door, Keys::of(Some("us"), "", &[])).unwrap();
+        let mut wayland = over(door);
 
         let mut program = Program::at(doors.at("door"), &mut wayland);
 
@@ -274,5 +307,237 @@ mod tests {
         wayland.shell.shut_the_gates();
 
         assert_eq!(wayland.shell.gates().len(), 0);
+    }
+
+    #[test]
+    fn a_program_that_says_what_it_is_offered() {
+        let Some(door) = env::var_os(DOOR) else {
+            return;
+        };
+        let connection = Connection::from_socket(UnixStream::connect(door).unwrap()).unwrap();
+        let mut queue = connection.new_event_queue();
+
+        let _registry = connection.display().get_registry(&queue.handle(), ());
+        let mut heard = Heard::default();
+
+        queue.roundtrip(&mut heard).unwrap();
+
+        for (_, interface) in heard.0 {
+            println!("\noffered {interface}");
+        }
+    }
+
+    fn offered_to_a_process(
+        wayland: &mut Wayland,
+        command: &mut Command,
+        door: &Path,
+    ) -> BTreeSet<String> {
+        let mut child = command
+            .args(["--exact", ASKS, "--nocapture"])
+            .env(DOOR, door)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = String::new();
+
+        for _ in 0..5000 {
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+
+            wayland.let_in();
+            wayland.hear().unwrap();
+            wayland.answer();
+            thread::sleep(Duration::from_millis(2));
+        }
+
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut said)
+            .unwrap();
+
+        said.lines()
+            .filter_map(|line| line.strip_prefix("offered "))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    struct Comers {
+        home: Home,
+        tests: PathBuf,
+        door: PathBuf,
+        sandbox: PathBuf,
+        wayland: Wayland,
+        _maker: Program,
+        _open: PipeWriter,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Comer {
+        Part,
+        Helper,
+        Program,
+        StartedByAPart,
+        Sandboxed,
+    }
+
+    impl Comers {
+        fn at(name: &str) -> Self {
+            let home = Home::new(name);
+            let tests = home.takes(env::current_exe().unwrap(), "vde-tests");
+            let door = home.at("door");
+            let sandbox = home.at("sandbox");
+            let listener = OwnedFd::from(UnixListener::bind(&door).unwrap());
+            let inside = UnixListener::bind(&sandbox).unwrap();
+            let mut wayland = over(listener);
+
+            let mut maker = Program::at(door.clone(), &mut wayland);
+
+            let open = maker.makes_a_sandbox(&inside, &mut wayland);
+
+            wayland.session = Session::led_by(Some(getpid()), Some(home.ours()));
+
+            Self {
+                home,
+                tests,
+                door,
+                sandbox,
+                wayland,
+                _maker: maker,
+                _open: open,
+            }
+        }
+
+        fn offered_to(&mut self, comer: Comer) -> BTreeSet<String> {
+            let through = |shell: &Path, program: &Path| {
+                let mut command = Command::new(shell);
+
+                command.arg("-c").arg(PASSES_ITS_WORDS_ON).arg(program);
+                command
+            };
+            let foreign = Path::new("/usr/bin/bash");
+
+            let (mut command, door) = match comer {
+                Comer::Part => (Command::new(&self.tests), &self.door),
+                Comer::Helper => (through(&self.home.at("bash"), &self.tests), &self.door),
+                Comer::Program => (through(foreign, &self.tests), &self.door),
+                Comer::StartedByAPart => (
+                    through(&self.home.at("bash"), &env::current_exe().unwrap()),
+                    &self.door,
+                ),
+                Comer::Sandboxed => (Command::new(&self.tests), &self.sandbox),
+            };
+
+            let offered = offered_to_a_process(&mut self.wayland, &mut command, door);
+
+            assert!(offered.contains("wl_compositor"), "{comer:?}: {offered:?}");
+
+            offered
+        }
+
+        fn assert_offered(&mut self, said: &str, harmless: [bool; 2], powers: bool) {
+            let [to_programs, to_sandboxes] = harmless;
+
+            let cases = [
+                (Comer::Part, true, true),
+                (Comer::Helper, true, true),
+                (Comer::Program, to_programs, powers),
+                (Comer::StartedByAPart, to_programs, powers),
+                (Comer::Sandboxed, to_sandboxes, false),
+            ];
+
+            for (comer, gets_the_harmless, gets_the_powers) in cases {
+                let offered = self.offered_to(comer);
+
+                assert_eq!(
+                    offered.contains(HARMLESS_SHOWN),
+                    gets_the_harmless,
+                    "{said}, to {comer:?}"
+                );
+
+                for power in POWERS_SHOWN {
+                    assert_eq!(
+                        offered.contains(power),
+                        gets_the_powers,
+                        "{said}, {power} to {comer:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    fn said_of_every_protocol(offered: Offered) -> BTreeMap<String, Offered> {
+        PROTOCOLS
+            .iter()
+            .map(|protocol| (protocol.interface.to_owned(), offered))
+            .collect()
+    }
+
+    #[test]
+    fn parts_helpers_programs_and_sandboxes_are_each_offered_what_holds_for_them() {
+        let mut comers = Comers::at("comers");
+
+        comers.assert_offered("nothing said", [true, true], true);
+
+        for (offered, harmless, powers) in [
+            (Offered::Nobody, [false, false], false),
+            (Offered::OutsideSandboxes, [true, false], true),
+            (Offered::Everybody, [true, true], true),
+        ] {
+            comers.wayland.shell.offers(Permitted {
+                person: said_of_every_protocol(offered),
+                ..Permitted::default()
+            });
+            comers.assert_offered(&format!("{offered:?}"), harmless, powers);
+        }
+    }
+
+    #[test]
+    fn an_administrators_file_that_cannot_be_believed_keeps_every_power_from_programs() {
+        let mut comers = Comers::at("believed");
+
+        let folder = comers.home.at("etc");
+        let path = folder.join("protocols.toml");
+        let mine = fs::metadata(comers.home.ours()).unwrap().uid();
+        let allows = "[protocols]\nwp_viewporter = \"outside-sandboxes\"\n";
+        let mode_of = |path: &Path, mode| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        };
+
+        fs::create_dir_all(&folder).unwrap();
+        mode_of(&folder, 0o755);
+
+        let settles = |comers: &mut Comers, owner| {
+            let permitted = Rules::at(path.clone(), owner).permit(&BTreeMap::new());
+
+            comers.wayland.shell.offers(permitted);
+        };
+
+        settles(&mut comers, mine);
+        comers.assert_offered("no file", [true, true], true);
+
+        fs::write(&path, allows).unwrap();
+        mode_of(&path, 0o644);
+        settles(&mut comers, mine);
+        comers.assert_offered("a good file", [true, false], true);
+
+        settles(&mut comers, mine + 1);
+        comers.assert_offered("a file of another", [true, true], false);
+
+        mode_of(&path, 0o666);
+        settles(&mut comers, mine);
+        comers.assert_offered("a file others may write", [true, true], false);
+
+        mode_of(&path, 0o644);
+        mode_of(&folder, 0o777);
+        settles(&mut comers, mine);
+        comers.assert_offered("a folder others may write", [true, true], false);
+
+        mode_of(&folder, 0o755);
+        fs::write(&path, "[protocols\n").unwrap();
+        settles(&mut comers, mine);
+        comers.assert_offered("a broken file", [true, true], false);
     }
 }

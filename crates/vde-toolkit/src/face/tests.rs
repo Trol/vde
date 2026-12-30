@@ -2434,6 +2434,7 @@ fn a_canvas_is_zoomed_by_control_and_the_wheel_and_dragged_by_the_middle_button(
     face.point(Pointed::Released { button }, Instant::now());
 
     let (across, down) = (0.5, 0.5);
+
     let near = |stroke: &Stroke| {
         matches!(stroke, Stroke::Begins { across: a, down: d }
             if (a - across).abs() < 0.01 && (d - down).abs() < 0.01)
@@ -2449,6 +2450,7 @@ fn the_wheel_goes_on_to_the_page_over_a_picture_that_is_seen_whole() {
         lines_below: 200,
         ..Drawing::default()
     });
+
     let view = face.page.easels[0].1.view;
 
     point(&mut face, (view.x + 2.0, view.y + 2.0));

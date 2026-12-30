@@ -82,6 +82,7 @@ impl<A: App> Face<A> {
         let Some((x, y)) = self.pointed.filter(|_| !self.is_covered()) else {
             return false;
         };
+
         let Some((_, easel)) = self.page.easel_at(x, y) else {
             return false;
         };

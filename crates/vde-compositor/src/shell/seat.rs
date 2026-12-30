@@ -28,6 +28,7 @@ use wayland_server::{
 
 use super::{
     Placed, Shell,
+    offering::Audience,
     surface::{Role, SurfaceId},
 };
 
@@ -1210,13 +1211,13 @@ pub fn finish(pointer: &WlPointer) {
     }
 }
 
-impl GlobalDispatch<WlSeat, ()> for Shell {
+impl GlobalDispatch<WlSeat, Audience> for Shell {
     fn bind(
         shell: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         new: New<WlSeat>,
-        (): &(),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
         let seat = data.init(new, ());
@@ -1226,6 +1227,10 @@ impl GlobalDispatch<WlSeat, ()> for Shell {
         }
 
         shell.touches.is_offered_to(seat);
+    }
+
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
     }
 }
 

@@ -89,6 +89,7 @@ impl At {
 
     fn distance_to_the_line(self, from: Self, to: Self) -> f32 {
         let (along_x, along_y) = (to.x - from.x, to.y - from.y);
+
         let length = along_x * along_x + along_y * along_y;
 
         let share = if length > 0.0 {
@@ -263,15 +264,18 @@ impl Brush {
         const LEAST: f32 = 3.0;
 
         let (&from, &to) = (points.first()?, points.last()?);
+
         let is_dragged = (to.x - from.x).abs() >= LEAST || (to.y - from.y).abs() >= LEAST;
         let radius = self.width() / 2.0;
         let dragged = |shapes: Vec<Shape>| is_dragged.then(|| self.painted(1.0, shapes));
 
         match self.tool {
             Tool::Pen => Some(self.painted(1.0, stroke(points, radius))),
+
             Tool::Highlighter => {
                 Some(self.painted(SEEN_THROUGH, stroke(points, self.marker() / 2.0)))
             }
+
             Tool::Line => dragged(line(from, to, radius)),
             Tool::Arrow => dragged(arrow(from, to, self.width(), self.unit)),
             Tool::Box => dragged(boxed(from, to, radius)),
@@ -292,10 +296,12 @@ impl Brush {
         let voice = Voice::of(Family::Interface, radius * LETTERS_BY_RADIUS).bold_if(true);
         let text = number.to_string();
         let metrics = fonts.metrics(&voice);
+
         let width = fonts.line(&text, &voice).width;
         let left = At::new(at.x - width / 2.0, at.y + metrics.capital / 2.0);
 
         let Rgb { red, green, blue } = self.colour;
+
         let brightness = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue);
         let ink = if brightness > BRIGHT {
             Rgb::new(0, 0, 0)
@@ -349,6 +355,7 @@ fn line(from: At, to: At, radius: f32) -> Vec<Shape> {
 
     let length = from.distance(to);
     let pieces = (length / LONGEST_PIECE).ceil().max(1.0) as usize;
+
     let along = |place: usize| {
         let share = if place == pieces {
             1.0
@@ -387,6 +394,7 @@ fn arrow(from: At, to: At, width: f32, unit: f32) -> Vec<Shape> {
     let length = from.distance(to).max(f32::EPSILON);
     let head = (width * HEAD_BY_WIDTH).max(LEAST_HEAD * unit).min(length);
     let (x, y) = ((to.x - from.x) / length, (to.y - from.y) / length);
+
     let base = to.moved(-x * head, -y * head);
     let half = head * HALF_AS_WIDE;
 
@@ -420,6 +428,7 @@ fn ellipse(from: At, to: At, radius: f32) -> Vec<Shape> {
 
     let middle = At::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
     let (wide, tall) = ((to.x - from.x).abs() / 2.0, (to.y - from.y).abs() / 2.0);
+
     let sides = (wide.max(tall).sqrt() * PER_ROOT_OF_A_RADIUS)
         .ceil()
         .clamp(FEWEST, MOST) as usize;
@@ -620,9 +629,11 @@ mod tests {
     #[test]
     fn a_number_is_written_in_a_dot_of_its_colour() {
         let mut fonts = Fonts::default();
+
         let mut numbered = |number| {
             drawn(&brush(Tool::Number).numbered(&mut fonts, At::new(100.0, 100.0), number))
         };
+
         let (one, eight) = (numbered(1), numbered(8));
         let white_within = |pixels: &Pixels| {
             (90..110)
@@ -640,6 +651,7 @@ mod tests {
     #[test]
     fn text_is_drawn_in_its_colour_from_where_it_was_put() {
         let mut fonts = Fonts::default();
+
         let written = brush(Tool::Text).written(&mut fonts, At::new(20.0, 100.0), "HH");
         let pixels = drawn(&written.mark);
         let inked: Vec<(i32, i32)> = (0..SIDE)

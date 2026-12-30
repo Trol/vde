@@ -6,6 +6,7 @@ mod error;
 mod graphics;
 mod monitor;
 mod rhythm;
+mod rules;
 mod screen;
 mod serve;
 mod session;

@@ -24,6 +24,36 @@ struct Own {
     opens: &'static [&'static str],
 }
 
+const OWN: [Own; 3] = [
+    Own {
+        program: "vde-files",
+        name: "Files",
+        about: "File Manager",
+        icon: "folder",
+        kind: Kind::Files,
+        group: Group::System,
+        opens: &[FOLDER],
+    },
+    Own {
+        program: "vde-settings",
+        name: "Settings",
+        about: "Desktop Settings",
+        icon: "preferences-system",
+        kind: Kind::Settings,
+        group: Group::System,
+        opens: &[],
+    },
+    Own {
+        program: MARKS_PICTURES,
+        name: "Screenshot",
+        about: "Pictures of the Screen",
+        icon: "accessories-screenshot",
+        kind: Kind::Other,
+        group: Group::Pictures,
+        opens: &["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
+    },
+];
+
 pub fn all() -> Vec<Entry> {
     let mut entries: Vec<Entry> = beside_this_program().collect();
 
@@ -80,37 +110,14 @@ pub fn own(id: &str) -> Option<Entry> {
     beside_this_program().find(|entry| entry.id == id)
 }
 
-fn beside_this_program() -> impl Iterator<Item = Entry> {
-    const OWN: [Own; 3] = [
-        Own {
-            program: "vde-files",
-            name: "Files",
-            about: "File Manager",
-            icon: "folder",
-            kind: Kind::Files,
-            group: Group::System,
-            opens: &[FOLDER],
-        },
-        Own {
-            program: "vde-settings",
-            name: "Settings",
-            about: "Desktop Settings",
-            icon: "preferences-system",
-            kind: Kind::Settings,
-            group: Group::System,
-            opens: &[],
-        },
-        Own {
-            program: MARKS_PICTURES,
-            name: "Screenshot",
-            about: "Pictures of the Screen",
-            icon: "accessories-screenshot",
-            kind: Kind::Other,
-            group: Group::Pictures,
-            opens: &["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
-        },
-    ];
+pub fn is_own(program: &Path) -> bool {
+    let this = env::current_exe().unwrap_or_default();
 
+    OWN.iter()
+        .any(|own| this.with_file_name(own.program) == program)
+}
+
+fn beside_this_program() -> impl Iterator<Item = Entry> {
     let this = env::current_exe().unwrap_or_default();
 
     OWN.into_iter()

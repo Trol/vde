@@ -118,9 +118,13 @@ impl Watch {
                 &self.changes,
                 folder,
                 WatchFlags::CLOSE_WRITE
+                    | WatchFlags::ATTRIB
+                    | WatchFlags::MOVED_FROM
                     | WatchFlags::MOVED_TO
                     | WatchFlags::CREATE
                     | WatchFlags::DELETE
+                    | WatchFlags::DELETE_SELF
+                    | WatchFlags::MOVE_SELF
                     | WatchFlags::ONLYDIR,
             )
             .map_err(|errno| failed(&errno))?;
@@ -140,7 +144,7 @@ fn failed(errno: &Errno) -> Error {
 mod tests {
     use std::{
         env, fs,
-        os::unix::fs::symlink,
+        os::unix::fs::{PermissionsExt, symlink},
         path::PathBuf,
         process,
         sync::mpsc::{Receiver, channel},
@@ -212,6 +216,49 @@ mod tests {
         symlink(folder.join("two"), &between).unwrap();
 
         assert!(watch.look().unwrap());
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn rules_that_are_taken_away_or_given_to_others_are_heard_of() {
+        let folder = env::temp_dir().join(format!("vde-watch-rules-{}", process::id()));
+        let rules = folder.join("vde");
+        let path = rules.join("protocols.toml");
+
+        fs::create_dir_all(&rules).unwrap();
+        fs::write(&path, "").unwrap();
+
+        let watch = Watch::over(path.clone()).unwrap();
+        let heard = |what: &str| assert!(watch.look().unwrap(), "{what}");
+
+        assert!(!watch.look().unwrap());
+
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
+        heard("others may write the file");
+
+        fs::set_permissions(&rules, fs::Permissions::from_mode(0o777)).unwrap();
+        heard("others may write the folder");
+
+        fs::rename(&path, folder.join("elsewhere")).unwrap();
+        heard("the file is moved away");
+
+        fs::rename(folder.join("elsewhere"), &path).unwrap();
+        heard("the file comes back");
+
+        fs::rename(&rules, folder.join("aside")).unwrap();
+        heard("the folder is moved away");
+
+        fs::rename(folder.join("aside"), &rules).unwrap();
+        heard("the folder comes back");
+
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(&rules).unwrap();
+        heard("the folder is removed");
+
+        fs::create_dir(&rules).unwrap();
+        fs::write(&path, "").unwrap();
+        heard("both are made anew");
 
         fs::remove_dir_all(&folder).unwrap();
     }

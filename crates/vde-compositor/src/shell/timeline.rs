@@ -13,6 +13,7 @@ use wayland_server::{
 use super::{
     Shell,
     buffer::Fence,
+    offering::Audience,
     surface::{Change, SurfaceId},
 };
 
@@ -102,16 +103,20 @@ pub fn agreed(raw: &WpLinuxDrmSyncobjSurfaceV1, change: &mut Change) -> Option<F
     }
 }
 
-impl GlobalDispatch<WpLinuxDrmSyncobjManagerV1, Timelines> for Shell {
+impl GlobalDispatch<WpLinuxDrmSyncobjManagerV1, (Audience, Timelines)> for Shell {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         new: New<WpLinuxDrmSyncobjManagerV1>,
-        timelines: &Timelines,
+        (_, timelines): &(Audience, Timelines),
         data: &mut DataInit<'_, Self>,
     ) {
         data.init(new, timelines.clone());
+    }
+
+    fn can_view(client: Client, (audience, _): &(Audience, Timelines)) -> bool {
+        audience.holds(&client)
     }
 }
 

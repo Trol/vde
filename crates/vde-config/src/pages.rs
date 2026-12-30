@@ -13,6 +13,7 @@ pub enum Page {
     Pointing,
     Bluetooth,
     Network,
+    Security,
     Rest,
     Beginning,
     Defaults,
@@ -47,6 +48,7 @@ impl Page {
             "System",
             &[
                 Self::Network,
+                Self::Security,
                 Self::Rest,
                 Self::Beginning,
                 Self::Defaults,
@@ -104,6 +106,7 @@ impl Page {
             Self::Pointing => ("Mouse and touchpad", "How the pointer and scrolling feel."),
             Self::Bluetooth => ("Bluetooth", "Headphones, controllers and phones."),
             Self::Network => ("Network", "Wi-Fi, cable and VPN."),
+            Self::Security => ("Security", "What programs may do, and who is offered it."),
             Self::Rest => ("Power and lock", "Sleep, battery, lid and locking."),
             Self::Beginning => (
                 "Start-up programs",

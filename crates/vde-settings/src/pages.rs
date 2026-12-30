@@ -12,6 +12,7 @@ pub mod picker;
 mod pointing;
 mod rest;
 pub mod screens;
+mod security;
 pub mod shortcuts;
 mod start;
 mod windows;
@@ -35,6 +36,7 @@ pub const fn icon_of(page: Page) -> Icon {
         Page::Pointing => Icon::Mouse,
         Page::Bluetooth => Icon::Bluetooth,
         Page::Network => Icon::Strong,
+        Page::Security => Icon::Shield,
         Page::Rest => Icon::Lock,
         Page::Beginning => Icon::Power,
         Page::Defaults => Icon::Open,
@@ -65,6 +67,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Screens => screens::fill(&mut sheet, app),
         Page::Keyboard => keyboard::fill(&mut sheet, app),
         Page::Pointing => pointing::fill(&mut sheet),
+        Page::Security => security::fill(&mut sheet, &app.administrator),
         Page::Rest => rest::fill(&mut sheet, app),
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),
         Page::About => about::fill(&mut sheet, app),

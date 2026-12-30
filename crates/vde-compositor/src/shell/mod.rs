@@ -22,6 +22,7 @@ mod layer;
 mod locking;
 mod manners;
 mod moving;
+mod offering;
 mod overview;
 mod pacing;
 mod parts;
@@ -55,7 +56,7 @@ use std::{
 };
 
 use vde_color::Described;
-use vde_config::Corner;
+use vde_config::{Corner, Permitted};
 use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
 use vde_kms::Timelines;
@@ -157,6 +158,7 @@ use self::{
     locking::Locking,
     manners::Tokens,
     moving::{Cast, Kind, Moving, Who},
+    offering::{Audience, Offering},
     overview::Overview,
     parts::{Layer, ShellPart},
     pointers::Pointers,
@@ -191,29 +193,33 @@ pub use self::{
 };
 
 macro_rules! offered {
-    ($who:path: $($interface:ty),* $(,)?) => {
-        $(impl GlobalDispatch<$interface, ()> for Shell {
+    ($($interface:ty),* $(,)?) => {
+        $(impl GlobalDispatch<$interface, Audience> for Shell {
             fn bind(
                 _: &mut Self,
                 _: &DisplayHandle,
                 _: &Client,
                 new: New<$interface>,
-                (): &(),
+                _: &Audience,
                 data: &mut DataInit<'_, Self>,
             ) {
                 data.init(new, ());
             }
 
-            fn can_view(client: Client, (): &()) -> bool {
-                $who(&client)
+            fn can_view(client: Client, audience: &Audience) -> bool {
+                audience.holds(&client)
             }
         })*
     };
 }
 
 offered!(
-    anybody:
+    ExtDataControlManagerV1,
+    ExtForeignToplevelImageCaptureSourceManagerV1,
     ExtIdleNotifierV1,
+    ExtImageCopyCaptureManagerV1,
+    ExtOutputImageCaptureSourceManagerV1,
+    ExtSessionLockManagerV1,
     WlCompositor,
     WlDataDeviceManager,
     WlSubcompositor,
@@ -225,10 +231,16 @@ offered!(
     WpFifoManagerV1,
     WpFractionalScaleManagerV1,
     WpPointerWarpV1,
+    WpSecurityContextManagerV1,
     WpSinglePixelBufferManagerV1,
     WpViewporter,
     XdgActivationV1,
     XdgSystemBellV1,
+    ZwlrDataControlManagerV1,
+    ZwlrLayerShellV1,
+    ZwlrOutputPowerManagerV1,
+    ZwlrScreencopyManagerV1,
+    ZwlrVirtualPointerManagerV1,
     ZwpKeyboardShortcutsInhibitManagerV1,
     XdgToplevelDragManagerV1,
     XdgWmBase,
@@ -242,21 +254,6 @@ offered!(
     ZxdgExporterV2,
     ZxdgImporterV2,
     ZxdgOutputManagerV1,
-);
-
-offered!(
-    Guest::is_trusted:
-    ExtDataControlManagerV1,
-    ExtForeignToplevelImageCaptureSourceManagerV1,
-    ExtImageCopyCaptureManagerV1,
-    ExtOutputImageCaptureSourceManagerV1,
-    ExtSessionLockManagerV1,
-    WpSecurityContextManagerV1,
-    ZwlrDataControlManagerV1,
-    ZwlrLayerShellV1,
-    ZwlrOutputPowerManagerV1,
-    ZwlrScreencopyManagerV1,
-    ZwlrVirtualPointerManagerV1,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -291,6 +288,7 @@ pub struct Shell {
     knobs: Option<VdeKnobsV1>,
     asked_keys: Option<AskedKeys>,
     gates: Vec<Gate>,
+    offering: Offering,
     pub is_left: bool,
     corner: Corner,
     landing: Option<Landing>,
@@ -336,12 +334,8 @@ pub struct Shell {
     asked_of_colours: Vec<(WpImageDescriptionInfoV1, Described)>,
 }
 
-const fn anybody(_: &Client) -> bool {
-    true
-}
-
 impl Shell {
-    pub fn new(handle: DisplayHandle, keys: Keys) -> io::Result<Self> {
+    pub fn new(handle: DisplayHandle, keys: Keys, permitted: Permitted) -> io::Result<Self> {
         const COMPOSITOR: u32 = 6;
         const SUBCOMPOSITOR: u32 = 1;
         const SHM: u32 = 1;
@@ -370,58 +364,58 @@ impl Shell {
         const HEADS: u32 = 4;
         const FOREIGN_TOPLEVELS: u32 = 3;
 
-        handle.create_global::<Self, WlCompositor, ()>(COMPOSITOR, ());
-        handle.create_global::<Self, WlSubcompositor, ()>(SUBCOMPOSITOR, ());
-        handle.create_global::<Self, WlShm, ()>(SHM, ());
-        handle.create_global::<Self, XdgWmBase, ()>(WINDOWS, ());
-        handle.create_global::<Self, WlSeat, ()>(SEAT, ());
-        handle.create_global::<Self, WlDataDeviceManager, ()>(CLIPBOARD, ());
-        handle.create_global::<Self, ZwpPrimarySelectionDeviceManagerV1, ()>(SELECTION, ());
-        handle.create_global::<Self, ExtDataControlManagerV1, ()>(SELECTION, ());
-        handle.create_global::<Self, ZwlrDataControlManagerV1, ()>(OLDER_CONTROL, ());
-        handle.create_global::<Self, XdgToplevelDragManagerV1, ()>(SELECTION, ());
-        handle.create_global::<Self, ZwpPointerConstraintsV1, ()>(POINTERS, ());
-        handle.create_global::<Self, ZwpRelativePointerManagerV1, ()>(POINTERS, ());
-        handle.create_global::<Self, WpPointerWarpV1, ()>(POINTERS, ());
-        handle.create_global::<Self, ZwlrVirtualPointerManagerV1, ()>(VIRTUAL_POINTER, ());
-        handle.create_global::<Self, ZwpPointerGesturesV1, ()>(GESTURES, ());
-        handle.create_global::<Self, WpCursorShapeManagerV1, ()>(SHAPES, ());
-        handle.create_global::<Self, WpPresentation, ()>(PRESENTATION, ());
-        handle.create_global::<Self, WpFifoManagerV1, ()>(PACES, ());
-        handle.create_global::<Self, WpCommitTimingManagerV1, ()>(PACES, ());
-        handle.create_global::<Self, WpContentTypeManagerV1, ()>(PACES, ());
-        handle.create_global::<Self, WpAlphaModifierV1, ()>(PACES, ());
-        handle.create_global::<Self, WpTearingControlManagerV1, ()>(PACES, ());
-        handle.create_global::<Self, WpSinglePixelBufferManagerV1, ()>(MANNERS, ());
-        handle.create_global::<Self, ZxdgOutputManagerV1, ()>(OUTPUTS, ());
-        handle.create_global::<Self, ZxdgDecorationManagerV1, ()>(MANNERS, ());
-        handle.create_global::<Self, XdgActivationV1, ()>(MANNERS, ());
-        handle.create_global::<Self, XdgSystemBellV1, ()>(MANNERS, ());
-        handle.create_global::<Self, XdgToplevelIconManagerV1, ()>(MANNERS, ());
-        handle.create_global::<Self, XdgWmDialogV1, ()>(MANNERS, ());
-        handle.create_global::<Self, ZxdgExporterV2, ()>(MANNERS, ());
-        handle.create_global::<Self, ZxdgImporterV2, ()>(MANNERS, ());
-        handle.create_global::<Self, WpViewporter, ()>(SCALES, ());
-        handle.create_global::<Self, WpFractionalScaleManagerV1, ()>(SCALES, ());
+        let mut offering = Offering::over(permitted);
 
-        handle.create_global::<Self, WpColorManagerV1, ()>(COLOURS, ());
-        handle.create_global::<Self, ZwlrOutputManagerV1, ()>(HEADS, ());
-        handle.create_global::<Self, ZwlrOutputPowerManagerV1, ()>(INHIBITS, ());
-        handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
-        handle.create_global::<Self, ZwpKeyboardShortcutsInhibitManagerV1, ()>(MANNERS, ());
-        handle.create_global::<Self, ExtWorkspaceManagerV1, ()>(PARTS, ());
-        handle.create_global::<Self, ExtIdleNotifierV1, ()>(IDLE, ());
-        handle.create_global::<Self, ExtSessionLockManagerV1, ()>(LOCKS, ());
-        handle.create_global::<Self, WpSecurityContextManagerV1, ()>(MANNERS, ());
-        handle.create_global::<Self, ZwpIdleInhibitManagerV1, ()>(INHIBITS, ());
-        handle.create_global::<Self, ZwlrLayerShellV1, ()>(LAYERS, ());
-        handle.create_global::<Self, ExtImageCopyCaptureManagerV1, ()>(CAPTURES, ());
-        handle.create_global::<Self, ExtOutputImageCaptureSourceManagerV1, ()>(CAPTURES, ());
-        handle
-            .create_global::<Self, ExtForeignToplevelImageCaptureSourceManagerV1, ()>(CAPTURES, ());
-        handle.create_global::<Self, ExtForeignToplevelListV1, ()>(CAPTURES, ());
-        handle.create_global::<Self, ZwlrForeignToplevelManagerV1, ()>(FOREIGN_TOPLEVELS, ());
-        handle.create_global::<Self, ZwlrScreencopyManagerV1, ()>(OLDER_CAPTURES, ());
+        offering.offer::<WlCompositor>(&handle, COMPOSITOR);
+        offering.offer::<WlSubcompositor>(&handle, SUBCOMPOSITOR);
+        offering.offer::<WlShm>(&handle, SHM);
+        offering.offer::<XdgWmBase>(&handle, WINDOWS);
+        offering.offer::<WlSeat>(&handle, SEAT);
+        offering.offer::<WlDataDeviceManager>(&handle, CLIPBOARD);
+        offering.offer::<ZwpPrimarySelectionDeviceManagerV1>(&handle, SELECTION);
+        offering.offer::<ExtDataControlManagerV1>(&handle, SELECTION);
+        offering.offer::<ZwlrDataControlManagerV1>(&handle, OLDER_CONTROL);
+        offering.offer::<XdgToplevelDragManagerV1>(&handle, SELECTION);
+        offering.offer::<ZwpPointerConstraintsV1>(&handle, POINTERS);
+        offering.offer::<ZwpRelativePointerManagerV1>(&handle, POINTERS);
+        offering.offer::<WpPointerWarpV1>(&handle, POINTERS);
+        offering.offer::<ZwlrVirtualPointerManagerV1>(&handle, VIRTUAL_POINTER);
+        offering.offer::<ZwpPointerGesturesV1>(&handle, GESTURES);
+        offering.offer::<WpCursorShapeManagerV1>(&handle, SHAPES);
+        offering.offer::<WpPresentation>(&handle, PRESENTATION);
+        offering.offer::<WpFifoManagerV1>(&handle, PACES);
+        offering.offer::<WpCommitTimingManagerV1>(&handle, PACES);
+        offering.offer::<WpContentTypeManagerV1>(&handle, PACES);
+        offering.offer::<WpAlphaModifierV1>(&handle, PACES);
+        offering.offer::<WpTearingControlManagerV1>(&handle, PACES);
+        offering.offer::<WpSinglePixelBufferManagerV1>(&handle, MANNERS);
+        offering.offer::<ZxdgOutputManagerV1>(&handle, OUTPUTS);
+        offering.offer::<ZxdgDecorationManagerV1>(&handle, MANNERS);
+        offering.offer::<XdgActivationV1>(&handle, MANNERS);
+        offering.offer::<XdgSystemBellV1>(&handle, MANNERS);
+        offering.offer::<XdgToplevelIconManagerV1>(&handle, MANNERS);
+        offering.offer::<XdgWmDialogV1>(&handle, MANNERS);
+        offering.offer::<ZxdgExporterV2>(&handle, MANNERS);
+        offering.offer::<ZxdgImporterV2>(&handle, MANNERS);
+        offering.offer::<WpViewporter>(&handle, SCALES);
+        offering.offer::<WpFractionalScaleManagerV1>(&handle, SCALES);
+        offering.offer::<WpColorManagerV1>(&handle, COLOURS);
+        offering.offer::<ZwlrOutputManagerV1>(&handle, HEADS);
+        offering.offer::<ZwlrOutputPowerManagerV1>(&handle, INHIBITS);
+        offering.offer::<VdeShellV1>(&handle, PARTS);
+        offering.offer::<ZwpKeyboardShortcutsInhibitManagerV1>(&handle, MANNERS);
+        offering.offer::<ExtWorkspaceManagerV1>(&handle, PARTS);
+        offering.offer::<ExtIdleNotifierV1>(&handle, IDLE);
+        offering.offer::<ExtSessionLockManagerV1>(&handle, LOCKS);
+        offering.offer::<WpSecurityContextManagerV1>(&handle, MANNERS);
+        offering.offer::<ZwpIdleInhibitManagerV1>(&handle, INHIBITS);
+        offering.offer::<ZwlrLayerShellV1>(&handle, LAYERS);
+        offering.offer::<ExtImageCopyCaptureManagerV1>(&handle, CAPTURES);
+        offering.offer::<ExtOutputImageCaptureSourceManagerV1>(&handle, CAPTURES);
+        offering.offer::<ExtForeignToplevelImageCaptureSourceManagerV1>(&handle, CAPTURES);
+        offering.offer::<ExtForeignToplevelListV1>(&handle, CAPTURES);
+        offering.offer::<ZwlrForeignToplevelManagerV1>(&handle, FOREIGN_TOPLEVELS);
+        offering.offer::<ZwlrScreencopyManagerV1>(&handle, OLDER_CAPTURES);
 
         Ok(Self {
             handle,
@@ -444,6 +438,7 @@ impl Shell {
             knobs: None,
             asked_keys: None,
             gates: Vec::new(),
+            offering,
             is_left: false,
             corner: Corner::default(),
             landing: None,
@@ -490,7 +485,7 @@ impl Shell {
         })
     }
 
-    pub fn draws_with(&self, gpu: Gpu, timelines: Option<Timelines>) {
+    pub fn draws_with(&mut self, gpu: Gpu, timelines: Option<Timelines>) {
         const DRAWN: u32 = 5;
         const TIMELINES: u32 = 1;
 
@@ -498,8 +493,11 @@ impl Shell {
             .create_global::<Self, ZwpLinuxDmabufV1, _>(DRAWN, Arc::new(gpu));
 
         if let Some(timelines) = timelines {
-            self.handle
-                .create_global::<Self, WpLinuxDrmSyncobjManagerV1, _>(TIMELINES, timelines);
+            self.offering.offer_with::<WpLinuxDrmSyncobjManagerV1, _>(
+                &self.handle,
+                TIMELINES,
+                move |audience| (audience, timelines.clone()),
+            );
         }
     }
 

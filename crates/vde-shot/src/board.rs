@@ -111,6 +111,7 @@ impl Grid {
     fn meeting(self, area: Rect) -> impl Iterator<Item = usize> {
         let part = area.shared_with(&self.whole()).unwrap_or_default();
         let span = |from: i32, to: i32| from / TILE..(to + TILE - 1) / TILE;
+
         let across = span(part.origin.x, part.right());
 
         span(part.origin.y, part.bottom())
@@ -570,6 +571,7 @@ fn halvings(pixels: Pixels) -> Halvings {
 
 fn halved(pixels: &Pixels) -> Pixels {
     let Size { width, height } = pixels.size;
+
     let mut half = Pixels::clear(Size {
         width: (width + 1) / 2,
         height: (height + 1) / 2,
@@ -580,6 +582,7 @@ fn halved(pixels: &Pixels) -> Pixels {
     for (place, pixel) in half.bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = ((place % across) as i32 * 2, (place / across) as i32 * 2);
         let at = |x: i32, y: i32| all[(y.min(height - 1) * width + x.min(width - 1)) as usize];
+
         let four = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
 
         *pixel = std::array::from_fn(|part| {
@@ -692,6 +695,7 @@ pub mod tests {
     #[test]
     fn every_step_is_undone_and_done_again() {
         let mut board = board();
+
         let mut seen = vec![board.flat().pixels()];
 
         for mark in [
@@ -736,6 +740,7 @@ pub mod tests {
     #[test]
     fn what_a_step_keeps_is_never_a_picture_that_is_shown() {
         let mut board = board();
+
         let shown_at_first = board.pieces();
 
         board.draw(mark(Tool::Line, &[(10.0, 10.0), (50.0, 10.0)]));

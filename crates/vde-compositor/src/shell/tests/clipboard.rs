@@ -123,6 +123,7 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for Heard {
         match event {
             ext_data_control_device_v1::Event::Selection { id } => heard.controlled[0] = id,
             ext_data_control_device_v1::Event::PrimarySelection { id } => heard.controlled[1] = id,
+            ext_data_control_device_v1::Event::Finished => heard.over.push("clipboard"),
             _ => {}
         }
     }
@@ -187,6 +188,8 @@ impl Dispatch<ZwlrDataControlDeviceV1, ()> for Heard {
             zwlr_data_control_device_v1::Event::PrimarySelection { id } => {
                 heard.older_controlled[1] = id;
             }
+
+            zwlr_data_control_device_v1::Event::Finished => heard.over.push("older clipboard"),
 
             _ => {}
         }
@@ -275,7 +278,7 @@ fn what_one_program_copied_another_pastes() {
     assert!(pastes.heard.copied.is_none());
 }
 
-fn read(mut from: PipeReader) -> String {
+pub fn read(mut from: PipeReader) -> String {
     let mut text = String::new();
 
     from.read_to_string(&mut text).unwrap();

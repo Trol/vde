@@ -18,7 +18,8 @@ use wayland_server::{
 };
 
 use super::{
-    Shell, buffer::Buffer, overview::SIDE_OF_AN_ICON, shm, surface::SurfaceId, window::Toplevel,
+    Shell, buffer::Buffer, offering::Audience, overview::SIDE_OF_AN_ICON, shm, surface::SurfaceId,
+    window::Toplevel,
 };
 
 type Wanted = (String, u32);
@@ -273,13 +274,13 @@ impl Shell {
     }
 }
 
-impl GlobalDispatch<XdgToplevelIconManagerV1, ()> for Shell {
+impl GlobalDispatch<XdgToplevelIconManagerV1, Audience> for Shell {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         new: New<XdgToplevelIconManagerV1>,
-        (): &(),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
         const SIZES: [i32; 5] = [16, 24, 32, 48, 64];
@@ -291,6 +292,10 @@ impl GlobalDispatch<XdgToplevelIconManagerV1, ()> for Shell {
         }
 
         manager.done();
+    }
+
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
     }
 }
 

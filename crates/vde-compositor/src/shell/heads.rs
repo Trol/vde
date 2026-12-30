@@ -14,7 +14,10 @@ use wayland_server::{
     protocol::wl_output::Transform,
 };
 
-use super::{Shell, sandbox::Guest};
+use super::{
+    Shell,
+    offering::{Audience, Withdrawn},
+};
 
 const NAMED_SINCE: u32 = 2;
 const VARIES_SINCE: u32 = 4;
@@ -120,6 +123,40 @@ impl Shell {
 
     pub fn wished_heads(&mut self) -> Vec<WishedHeads> {
         std::mem::take(&mut self.heads.wished)
+    }
+
+    pub(super) fn take_back_the_arranging(&mut self) {
+        let managers = std::mem::take(&mut self.heads.managers);
+        let (kept, refused): (Vec<Manager>, Vec<Manager>) = managers
+            .into_iter()
+            .partition(|manager| self.still_lets::<ZwlrOutputManagerV1>(&manager.raw));
+
+        self.heads.managers = kept;
+
+        for manager in refused {
+            for told in &manager.heads {
+                for mode in &told.modes {
+                    mode.finished();
+                }
+
+                told.raw.finished();
+            }
+
+            manager.raw.done(self.heads.serial);
+            self.offering
+                .withdraw(self.now, Withdrawn::Arranger(manager.raw));
+        }
+
+        let wished = std::mem::take(&mut self.heads.wished);
+        let (kept, refused): (Vec<WishedHeads>, Vec<WishedHeads>) = wished
+            .into_iter()
+            .partition(|wished| self.still_lets::<ZwlrOutputManagerV1>(&wished.asked));
+
+        self.heads.wished = kept;
+
+        for wished in refused {
+            wished.was_done(false);
+        }
     }
 
     fn tell_a_manager(&self, manager: &mut Manager) {
@@ -254,17 +291,25 @@ impl Shell {
     }
 }
 
-impl GlobalDispatch<ZwlrOutputManagerV1, ()> for Shell {
+impl GlobalDispatch<ZwlrOutputManagerV1, Audience> for Shell {
     fn bind(
         shell: &mut Self,
         _: &DisplayHandle,
-        _: &Client,
+        client: &Client,
         new: New<ZwlrOutputManagerV1>,
-        (): &(),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
+        let raw = data.init(new, ());
+
+        if !shell.lets::<ZwlrOutputManagerV1>(client) {
+            raw.done(shell.heads.serial);
+            shell.offering.withdraw(shell.now, Withdrawn::Arranger(raw));
+            return;
+        }
+
         let mut manager = Manager {
-            raw: data.init(new, ()),
+            raw,
             heads: Vec::new(),
         };
 
@@ -272,8 +317,8 @@ impl GlobalDispatch<ZwlrOutputManagerV1, ()> for Shell {
         shell.heads.managers.push(manager);
     }
 
-    fn can_view(client: Client, (): &()) -> bool {
-        Guest::is_trusted(&client)
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
     }
 }
 
@@ -300,6 +345,7 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Shell {
 
             zwlr_output_manager_v1::Request::Stop => {
                 shell.heads.managers.retain(|manager| manager.raw != *raw);
+                shell.offering.keeps_back(raw);
                 raw.finished();
             }
 
@@ -309,6 +355,7 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Shell {
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwlrOutputManagerV1, (): &()) {
         shell.heads.managers.retain(|manager| manager.raw != *raw);
+        shell.offering.keeps_back(raw);
     }
 }
 
@@ -341,7 +388,7 @@ impl Dispatch<ZwlrOutputModeV1, HeadMode> for Shell {
 impl Dispatch<ZwlrOutputConfigurationV1, Mutex<Drafted>> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         raw: &ZwlrOutputConfigurationV1,
         request: zwlr_output_configuration_v1::Request,
         drafted: &Mutex<Drafted>,
@@ -399,7 +446,9 @@ impl Dispatch<ZwlrOutputConfigurationV1, Mutex<Drafted>> for Shell {
 
                 drafted.is_used = true;
 
-                if drafted.serial != shell.heads.serial {
+                let is_refused = !shell.lets::<ZwlrOutputManagerV1>(client);
+
+                if is_refused || drafted.serial != shell.heads.serial {
                     raw.cancelled();
                 } else if !is_complete {
                     raw.post_error(Error::UnconfiguredHead, "a head was left out");

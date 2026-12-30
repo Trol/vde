@@ -477,6 +477,7 @@ impl Settings {
         self.write_the_programs(file.as_table_mut());
         self.write_what_was_asked_for(file.as_table_mut());
         self.write_the_wallpapers(file.as_table_mut());
+        self.write_the_protocols(file.as_table_mut());
 
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
@@ -521,6 +522,30 @@ impl Settings {
         }
 
         Ok(file.to_string())
+    }
+
+    fn write_the_protocols(&self, file: &mut Table) {
+        let is_needed = !self.protocols.is_empty();
+        let Some(protocols) = table_in(file, "protocols", is_needed) else {
+            return;
+        };
+        let taken_back: Vec<String> = protocols
+            .iter()
+            .map(|(interface, _)| interface.to_owned())
+            .filter(|interface| !self.protocols.contains_key(interface))
+            .collect();
+
+        for interface in taken_back {
+            protocols.remove(&interface);
+        }
+
+        for (interface, offered) in &self.protocols {
+            put(
+                protocols,
+                interface,
+                offered.serialize(ValueSerializer::new()).ok(),
+            );
+        }
     }
 
     fn write_the_numbers(&self, file: &mut Table) {
@@ -737,9 +762,9 @@ mod tests {
     use crate::{
         Arranged, AskedFor, Bindings, Buttons, Clicks, Clipboard, Comes, Corner, Crosses, Day,
         Desks, Does, Error, Files, Fitting, Hours, Icons, Keyboard, Lid, Motion, Notifications,
-        Numbered, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Screen, ScreenWallpaper,
-        Settings, Sorted, Start, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies,
-        Wallpaper, WhenEmpty, Windows,
+        Numbered, Offered, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Screen,
+        ScreenWallpaper, Settings, Sorted, Start, SuperAlone, Switcher, Text, Time, TitleBars,
+        Touchpad, Varies, Wallpaper, WhenEmpty, Windows,
     };
 
     struct Folder(PathBuf);
@@ -940,6 +965,11 @@ mod tests {
                     ),
                 ]),
             },
+            protocols: BTreeMap::from([
+                ("zwlr_layer_shell_v1".to_owned(), Offered::Nobody),
+                ("wp_fifo_manager_v1".to_owned(), Offered::OutsideSandboxes),
+                ("of_the_future_v1".to_owned(), Offered::Everybody),
+            ]),
             ..Settings::default()
         }
     }
@@ -980,6 +1010,60 @@ mod tests {
 
         assert!(text.contains("# mine\nappearance = \"light\" # at night\nof-the-future = 3"));
         assert_eq!(Settings::read(&path).unwrap(), everything());
+    }
+
+    #[test]
+    fn who_is_offered_a_protocol_is_written_by_its_name_and_taken_back() {
+        let folder = Folder::new("protocols");
+        let path = folder.0.join("settings.toml");
+        let before =
+            "[protocols]\nof_the_future_v1 = \"nobody\" # later\nwl_compositor = \"nobody\"\n";
+
+        fs::write(&path, before).unwrap();
+
+        let changed = Settings::change_at(&path, |settings| {
+            settings
+                .protocols
+                .insert("zwlr_layer_shell_v1".to_owned(), Offered::OutsideSandboxes);
+        })
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert!(text.starts_with(before), "{text}");
+        assert!(
+            text.contains("zwlr_layer_shell_v1 = \"outside-sandboxes\""),
+            "{text}"
+        );
+        assert_eq!(Settings::read(&path).unwrap(), changed);
+
+        Settings::change_at(&path, |settings| {
+            settings.protocols.remove("zwlr_layer_shell_v1");
+            settings.protocols.remove("wl_compositor");
+        })
+        .unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert_eq!(text, "[protocols]\nof_the_future_v1 = \"nobody\" # later\n");
+    }
+
+    #[test]
+    fn a_settings_file_from_before_protocols_loads_as_it_did_and_gains_nothing() {
+        let folder = Folder::new("older");
+        let path = folder.0.join("settings.toml");
+        let before = "version = 1\nappearance = \"light\"\n\n[desktops]\ncount = 3\n";
+
+        fs::write(&path, before).unwrap();
+
+        let settings = Settings::read(&path).unwrap();
+
+        assert!(settings.protocols.is_empty());
+        assert_eq!(settings.appearance, Appearance::Light);
+        assert_eq!(settings.desks.count, 3);
+
+        settings.write(&path).unwrap();
+
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
     }
 
     #[test]

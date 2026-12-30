@@ -14,7 +14,11 @@ use wayland_server::{
     protocol::wl_output::WlOutput,
 };
 
-use super::{Shell, sandbox::Guest, screens::Screen};
+use super::{
+    Shell,
+    offering::{Audience, Withdrawn},
+    screens::Screen,
+};
 
 const FULLSCREEN_SINCE: u32 = 2;
 const PARENT_SINCE: u32 = 3;
@@ -272,6 +276,39 @@ impl ForeignManager {
 }
 
 impl Shell {
+    pub(super) fn take_back_the_lists_of_windows(&mut self) {
+        let listeners = std::mem::take(&mut self.listeners);
+        let (kept, refused): (Vec<Listener>, Vec<Listener>) = listeners
+            .into_iter()
+            .partition(|listener| self.still_lets::<ExtForeignToplevelListV1>(&listener.raw));
+
+        self.listeners = kept;
+
+        for listener in refused {
+            for known in &listener.known {
+                known.raw.closed();
+            }
+
+            listener.raw.finished();
+        }
+
+        let managers = std::mem::take(&mut self.foreign_managers);
+        let (kept, refused): (Vec<ForeignManager>, Vec<ForeignManager>) = managers
+            .into_iter()
+            .partition(|manager| self.still_lets::<ZwlrForeignToplevelManagerV1>(&manager.raw));
+
+        self.foreign_managers = kept;
+
+        for manager in refused {
+            for raw in manager.shown.into_iter().filter_map(|shown| shown.raw) {
+                raw.closed();
+            }
+
+            self.offering
+                .withdraw(self.now, Withdrawn::WindowManager(manager.raw));
+        }
+    }
+
     pub(super) fn tell_the_listeners(&mut self) {
         if !self.listeners.is_empty() {
             let mut open: Vec<(WindowId, String, String)> = self
@@ -338,16 +375,21 @@ impl Shell {
     }
 }
 
-impl GlobalDispatch<ExtForeignToplevelListV1, ()> for Shell {
+impl GlobalDispatch<ExtForeignToplevelListV1, Audience> for Shell {
     fn bind(
         shell: &mut Self,
         _: &DisplayHandle,
-        _: &Client,
+        client: &Client,
         new: New<ExtForeignToplevelListV1>,
-        (): &(),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
         let raw = data.init(new, ());
+
+        if !shell.lets::<ExtForeignToplevelListV1>(client) {
+            raw.finished();
+            return;
+        }
 
         shell.listeners.push(Listener {
             raw,
@@ -356,8 +398,8 @@ impl GlobalDispatch<ExtForeignToplevelListV1, ()> for Shell {
         shell.tell_the_listeners();
     }
 
-    fn can_view(client: Client, (): &()) -> bool {
-        Guest::is_trusted(&client)
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
     }
 }
 
@@ -371,7 +413,9 @@ impl Dispatch<ExtForeignToplevelListV1, ()> for Shell {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if matches!(request, ext_foreign_toplevel_list_v1::Request::Stop) {
+        let is_listening = shell.listeners.iter().any(|listener| listener.raw == *raw);
+
+        if is_listening && matches!(request, ext_foreign_toplevel_list_v1::Request::Stop) {
             shell.listeners.retain(|listener| listener.raw != *raw);
             raw.finished();
         }
@@ -395,16 +439,23 @@ impl Dispatch<ExtForeignToplevelHandleV1, WindowId> for Shell {
     }
 }
 
-impl GlobalDispatch<ZwlrForeignToplevelManagerV1, ()> for Shell {
+impl GlobalDispatch<ZwlrForeignToplevelManagerV1, Audience> for Shell {
     fn bind(
         shell: &mut Self,
         _: &DisplayHandle,
-        _: &Client,
+        client: &Client,
         new: New<ZwlrForeignToplevelManagerV1>,
-        (): &(),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
         let raw = data.init(new, ());
+
+        if !shell.lets::<ZwlrForeignToplevelManagerV1>(client) {
+            shell
+                .offering
+                .withdraw(shell.now, Withdrawn::WindowManager(raw));
+            return;
+        }
 
         shell.foreign_managers.push(ForeignManager {
             raw,
@@ -413,8 +464,8 @@ impl GlobalDispatch<ZwlrForeignToplevelManagerV1, ()> for Shell {
         shell.tell_the_foreign_managers();
     }
 
-    fn can_view(client: Client, (): &()) -> bool {
-        Guest::is_trusted(&client)
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
     }
 }
 
@@ -430,19 +481,21 @@ impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for Shell {
     ) {
         if matches!(request, zwlr_foreign_toplevel_manager_v1::Request::Stop) {
             shell.foreign_managers.retain(|manager| manager.raw != *raw);
+            shell.offering.keeps_back(raw);
             raw.finished();
         }
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwlrForeignToplevelManagerV1, (): &()) {
         shell.foreign_managers.retain(|manager| manager.raw != *raw);
+        shell.offering.keeps_back(raw);
     }
 }
 
 impl Dispatch<ZwlrForeignToplevelHandleV1, WindowId> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         raw: &ZwlrForeignToplevelHandleV1,
         request: zwlr_foreign_toplevel_handle_v1::Request,
         window: &WindowId,
@@ -453,7 +506,7 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, WindowId> for Shell {
             return;
         }
 
-        if shell.is_locked() {
+        if shell.is_locked() || !shell.lets::<ZwlrForeignToplevelManagerV1>(client) {
             return;
         }
 

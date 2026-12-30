@@ -136,8 +136,8 @@ or a device. Every program sees the files, and the file manager needs no second 
 
 **A program in a sandbox is offered less.** What runs a sandbox, such as Flatpak, opens a door of its own for it by
 `security-context-v1`. Who comes in there is not even told of what takes pictures of the screen, lists windows, reads the
-clipboard unasked, lays itself over the desktop, locks it or arranges the screens. It asks `vde-portal`, which asks the
-person. Every such global is offered through `Guest::is_trusted`.
+clipboard unasked, lays itself over the desktop, locks it or arranges the screens and desktops. It asks `vde-portal`,
+which asks the person. What else is kept from whom is under [Security](#security).
 
 **What a program hands over is never trusted.** Its shared memory is read, not mapped, so memory it takes back
 is an error and no fault. A program that breaks the protocol is cut off alone.
@@ -292,26 +292,32 @@ there is none.
 
 **The launcher waits with everything ready**, and is asked for by the Super key alone. What is typed
 before it is shown is kept and typed into it, and is lost if it never comes: it is never typed into the window
-below. What it starts is its own child, and so no part of the shell.
+below.
+
+**What is started for the person is nobody's child.** `vde-programs` starts every program that is not one of VDE's two
+applications through `setsid --fork`, so it loses its parent at once. It is no part of the shell, and no program of
+VDE stands above it that could make a helper of it.
 
 **Keys go to one program**, that of the highest window, and to nobody while another console is shown. What was
 copied is offered to that program alone, and only it can copy. Its text goes from one program to the other
 without passing through the compositor.
 
-**Bars and launchers of others are placed like VDE's own.** `wlr-layer-shell-v1` is offered to every program, and what
-it places goes through the same rules as the panel. Panels and docks of others may also list, raise, minimize, maximize,
-fill the screen with and close windows over `wlr-foreign-toplevel-management-v1`, outside sandboxes and while the session
-is unlocked. Only VDE's own protocol is kept to the parts of the session.
+**Bars and launchers of others are placed like VDE's own.** `wlr-layer-shell-v1` is offered to every program outside a
+sandbox unless that was turned off, and what it places goes through the same rules as the panel. Panels and docks of
+others may also list, raise, minimize, maximize, fill the screen with and close windows over
+`wlr-foreign-toplevel-management-v1`, outside sandboxes and while the session is unlocked. Only VDE's own protocol is
+kept to the parts of the session.
 
 **Screens and windows are captured without holding anything up.** `ext-image-copy-capture-v1` and
 `wlr-screencopy-v1` have the GPU draw the scene once more, straight into the memory the program brought, or into
 memory of the compositor's that is copied once it is done. A frame of the screen never waits for either. What is
 captured is in sRGB, before the correction made for the screen, and a window is captured whole even where others
-cover it. Every program may capture.
+cover it. Every program outside a sandbox may capture, unless the person or the administrator turned that off.
 
 **A screen is shared by a process of its own.** A program asks `vde-portal` for it, `vde-consent` shows the screens and windows
-there are, and `vde-cast` films what was chosen until the program lets go. It takes pictures from the compositor as any
-program may, straight into memory of the GPU that the other program reads, so none is copied. It asks for the next picture once
+there are, and `vde-cast` films what was chosen until the program lets go. It takes pictures from the compositor as a
+helper of the portal, so that turning captures off does not end a share the person agreed to, straight into memory of
+the GPU that the other program reads, so none is copied. It asks for the next picture once
 there is a change to see, no sooner than the other wants one, and a still screen costs nothing. PipeWire hands them over:
 `vde-stream` speaks its protocol, and drives the graph so that who looks is woken by the picture and not by a clock. Its records
 are shared memory, read and written as a file, which needs no `unsafe`. What is filmed is told to the panel, where a click
@@ -361,7 +367,7 @@ the shell and applications    bins
         ├── vde-render
         ├── vde-widgets       tabs, menus, settings and the rest, as shapes; no Wayland, no GPU
         ├── vde-wayland       a client's window, input, clipboard and input methods
-        ├── vde-config        the settings file
+        ├── vde-config        the settings file, the administrator's rules and the table of protocols
         └── vde-theme         colours, light and dark
 vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
 vde-dates             days and times in the words of the person's language
@@ -523,6 +529,7 @@ Every program lies in `/usr/lib/vde` beside the others, since they find each oth
 `packaging` holds what the rest of a system reads: the entry of the login screen, that of the portal, the entries of the
 two applications, the policy and `vde-session.target`, by which services of the person that belong to a graphical session
 begin and end with it. `cargo xtask pack` puts all of that in place below a folder, and nothing else knows where it lies.
+`/etc/vde/protocols.toml` is the administrator's to write; VDE ships none. `setsid` of util-linux has to be there.
 
 Who sits at the machine opens a share without a password: `vde-helper` mounts it for that person alone, in a folder of
 theirs, without devices and without programs that gain rights. Work in the folders of the system asks for one.
@@ -565,3 +572,71 @@ The EDID, the colour conversions and the frame clock are VDE's own.
   are `Zeroizing` and sized before they are filled.
 - `vde-shell-v1` is offered only to processes the session started. The kernel says which process connected and who
   its parent is, and that must be the compositor's own parent. A program started by a part of the shell is none.
+
+### Who is offered what
+
+**One table names every global** (`PROTOCOLS` in `vde-config`): its interface, a plain name, what it is for and what
+kind it is. A test fails when the compositor offers one the table does not name, and a global the table does not name is
+offered to VDE's own programs alone.
+
+- *Needed*, and never turned off: what GTK, Qt, SDL, browsers without Xwayland and VDE's toolkit cannot start without
+  (`wl_compositor`, `wl_subcompositor`, `wl_shm`, `zwp_linux_dmabuf_v1`, `xdg_wm_base`, `wl_seat`, `wl_output`,
+  `wl_data_device_manager`), `vde_shell_v1`, and `wp_security_context_manager_v1`, without which a sandbox would come
+  in by the ordinary door and gain rights.
+- *Powers*, which a sandbox never has: pictures of the screen and of windows, the list of windows, the clipboard
+  unasked, control of windows, steering the pointer, lying over the desktop, locking, arranging and darkening screens,
+  desktops.
+- *Harmless*: all the rest, offered to everybody as long as nothing else is said.
+
+**The person says it in the settings**, on the page "Security" or in the file. A word can only narrow: `everybody`,
+`outside-sandboxes` or `nobody`. What is not named is as above, and no word gives a sandbox a power. Names that are not
+known, and needed ones, stay in the file, do nothing and are warned about.
+
+```toml
+[protocols]
+zwlr_layer_shell_v1 = "nobody"
+zwp_primary_selection_device_manager_v1 = "outside-sandboxes"
+```
+
+**The administrator says it in `/etc/vde/protocols.toml`**, in the same words, and the stricter of the two holds. It is
+watched like the settings.
+
+```toml
+[protocols]
+ext_data_control_manager_v1 = "nobody"
+zwlr_data_control_manager_v1 = "nobody"
+ext_image_copy_capture_manager_v1 = "nobody"
+zwlr_screencopy_manager_v1 = "nobody"
+wp_viewporter = "outside-sandboxes"
+```
+
+Pictures and the clipboard are each reached over a newer and an older protocol, so both are named.
+
+Where there is no file there are no rules. It counts only if it and its folder belong to root and nobody else may write
+to them. If it is there and cannot be read, parsed or trusted, or names anything beside `[protocols]`, every power is
+kept from everybody but VDE's own, and the log and the settings say so. Where it lies is never taken from the
+environment.
+
+**VDE's own keep everything**: the parts of the shell, and the programs they start, such as `vde-cast`, `vde-shot` and
+the windows of `vde-settings` that ask over the screens. The compositor knows such a helper by the kernel's word alone
+(`session.rs`). Every process from it up to the session must run a program from the folder the compositor runs from
+(`/proc/<pid>/exe`), in the compositor's mounts, so that no other file can be put in that place. Each is held by a pidfd
+while it is looked at, and looked at again afterwards. A process that made itself unreadable, as one does once a
+password was typed into it, cannot be looked at: a child of the session is a part all the same, and one further down
+counts only if it was seen to be ours before.
+
+**Nothing that lost its parent becomes a part or a helper.** `vde-session` takes no orphans in, even where what started
+it did, and what is started for the person is made an orphan on purpose. `vde-shot` therefore stays until the keeper of
+its clipboard has been let in.
+
+**A change holds at once.** Each switchable protocol has a global of its own for programs, one for sandboxes and one for
+VDE, which never goes. What is refused is announced as removed, and what is allowed again as new. A removed global is
+kept for ten seconds, so that a program which binds it just then is not cut off; a power bound that late answers as
+one taken back does. Who holds a power already gets no further: capture sessions are stopped and waiting frames fail, layer surfaces are closed, clipboard devices and lists of
+windows are finished, the desktops are removed, the arranging of screens and the control of windows are finished, a steered
+pointer lets go of its buttons and rests, and the hold on a screen's light fails. A new request for any of them
+is answered the same way. A lock that holds the session stays. What is harmless counts for who binds from then on; who
+has it keeps it.
+
+**This is no wall against a program without a sandbox.** It runs as the person and can do what the person can, such as
+starting VDE's own programs or changing the settings. The table keeps honest programs within bounds, and sandboxes out.

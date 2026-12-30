@@ -10,9 +10,9 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 
 use super::{Desk, Heard, LEFT, LETTER, Program, Typed};
 
-struct Layered {
-    surface: WlSurface,
-    raw: ZwlrLayerSurfaceV1,
+pub struct Layered {
+    pub surface: WlSurface,
+    pub raw: ZwlrLayerSurfaceV1,
 }
 
 impl Dispatch<ZwlrLayerSurfaceV1, ()> for Heard {
@@ -39,7 +39,7 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for Heard {
 delegate_noop!(Heard: ZwlrLayerShellV1);
 
 impl Program {
-    fn layered(&self, layer: Layer) -> Layered {
+    pub fn layered(&self, layer: Layer) -> Layered {
         let surface = self.surface();
         let raw = self.global::<ZwlrLayerShellV1>().get_layer_surface(
             &surface,
@@ -67,7 +67,7 @@ impl Program {
         desk.talk(self);
     }
 
-    fn bar(&mut self, desk: &mut Desk) -> Layered {
+    pub fn bar(&mut self, desk: &mut Desk) -> Layered {
         let bar = self.layered(Layer::Top);
 
         bar.raw.set_size(0, 30);

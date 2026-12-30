@@ -9,7 +9,11 @@ use wayland_server::{
     protocol::wl_output::WlOutput,
 };
 
-use super::{Shell, sandbox::Guest, seat::Grab};
+use super::{
+    Shell,
+    offering::{Audience, Withdrawn},
+    seat::Grab,
+};
 
 #[derive(Debug)]
 struct Told {
@@ -151,6 +155,23 @@ impl Shell {
         self.look_below_the_pointer(0);
     }
 
+    pub(super) fn take_back_the_desktops(&mut self) {
+        let pagers = std::mem::take(&mut self.pagers);
+        let (kept, refused): (Vec<Pager>, Vec<Pager>) = pagers
+            .into_iter()
+            .partition(|pager| self.still_lets::<ExtWorkspaceManagerV1>(&pager.raw));
+
+        self.pagers = kept;
+
+        for mut pager in refused {
+            pager.hears(&[], Vec::new(), &self.handle);
+            pager.group.removed();
+            pager.raw.done();
+            self.offering
+                .withdraw(self.now, Withdrawn::Pager(pager.raw));
+        }
+    }
+
     pub(super) fn desks_asking(&self) -> impl Iterator<Item = u32> {
         self.toplevels
             .iter()
@@ -184,16 +205,23 @@ impl Shell {
     }
 }
 
-impl GlobalDispatch<ExtWorkspaceManagerV1, ()> for Shell {
+impl GlobalDispatch<ExtWorkspaceManagerV1, Audience> for Shell {
     fn bind(
         shell: &mut Self,
         handle: &DisplayHandle,
         client: &Client,
         new: New<ExtWorkspaceManagerV1>,
-        (): &(),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
         let raw = data.init(new, ());
+
+        if !shell.lets::<ExtWorkspaceManagerV1>(client) {
+            raw.done();
+            shell.offering.withdraw(shell.now, Withdrawn::Pager(raw));
+            return;
+        }
+
         let Ok(group) =
             client.create_resource::<ExtWorkspaceGroupHandleV1, _, Self>(handle, raw.version(), ())
         else {
@@ -212,8 +240,8 @@ impl GlobalDispatch<ExtWorkspaceManagerV1, ()> for Shell {
         shell.tell_the_pagers();
     }
 
-    fn can_view(client: Client, (): &()) -> bool {
-        Guest::is_trusted(&client)
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
     }
 }
 
@@ -242,6 +270,7 @@ impl Dispatch<ExtWorkspaceManagerV1, ()> for Shell {
 
             ext_workspace_manager_v1::Request::Stop => {
                 shell.pagers.retain(|pager| pager.raw != *raw);
+                shell.offering.keeps_back(raw);
                 raw.finished();
             }
 
@@ -251,6 +280,7 @@ impl Dispatch<ExtWorkspaceManagerV1, ()> for Shell {
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &ExtWorkspaceManagerV1, (): &()) {
         shell.pagers.retain(|pager| pager.raw != *raw);
+        shell.offering.keeps_back(raw);
     }
 }
 

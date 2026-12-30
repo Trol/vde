@@ -270,6 +270,7 @@ impl Editor {
         else {
             return;
         };
+
         let written = self
             .brush
             .written(&mut fonts.lock(), writing.at, &writing.text);
@@ -565,6 +566,7 @@ impl Editor {
                 let top = down(area.origin.y as f32).round();
                 let right = across(area.right() as f32).round();
                 let bottom = down(area.bottom() as f32).round();
+
                 let part = vde_toolkit::widgets::Rect::new(left, top, right - left, bottom - top);
 
                 for left_out in [
@@ -732,6 +734,7 @@ impl App for Editor {
             }
 
             Message::Copy => self.copy(desk),
+
             Message::Copied(failed) => {
                 self.copies = self.copies.saturating_sub(1);
 

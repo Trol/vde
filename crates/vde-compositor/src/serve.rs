@@ -34,6 +34,7 @@ use crate::{
     error::{Error, Result},
     graphics::Graphics,
     monitor::{Monitor, Wishes},
+    rules::Rules,
     shapes::Pointers,
     shell::{Bars, Stale, Unread},
     titles::Letterhead,
@@ -49,6 +50,7 @@ enum Source {
     Leaving,
     Clients,
     Settings,
+    Rules,
     Fence,
     Plugs,
     Card { device: DeviceId },
@@ -71,6 +73,7 @@ struct Server {
     control: Control,
     settings: Settings,
     watch: Option<Watch>,
+    rules: Rules,
     plugs: Option<Plugs>,
     seen: HashSet<DeviceId>,
     looks_at: Option<Duration>,
@@ -135,15 +138,19 @@ impl Server {
             graphics.extend(graphics_on(&control, &path, &wishes));
         }
 
+        let mut rules = Rules::of_this_machine();
+
+        let permitted = rules.permit(&settings.protocols);
         let mut server = Self {
             graphics,
             inputs: HashMap::new(),
             shortcuts: Shortcuts::default(),
             lit: Lights::default(),
-            wayland: Wayland::over(door, keys_of(&settings))?,
+            wayland: Wayland::over(door, keys_of(&settings), permitted)?,
             control,
             settings,
             watch,
+            rules,
             plugs: Plugs::watched()
                 .inspect_err(|error| {
                     tracing::warn!(
@@ -568,6 +575,10 @@ impl Server {
             sources.push((Source::Settings, watch.as_fd()));
         }
 
+        if let Some(watch) = self.rules.watch() {
+            sources.push((Source::Rules, watch.as_fd()));
+        }
+
         if let Some(plugs) = &self.plugs {
             sources.push((Source::Plugs, plugs.as_fd()));
         }
@@ -633,6 +644,7 @@ impl Server {
             Source::Leaving => self.wayland.shell.shut_the_gates(),
             Source::Clients => self.wayland.hear()?,
             Source::Settings => self.heed_the_settings()?,
+            Source::Rules => self.heed_the_rules(),
             Source::Plugs => self.hear_what_is_plugged_in()?,
             Source::Fence => {}
 
@@ -711,6 +723,18 @@ impl Server {
         self.settle_on(settings)
     }
 
+    fn heed_the_rules(&mut self) {
+        if self.rules.may_have_changed() {
+            self.offer_what_holds();
+        }
+    }
+
+    fn offer_what_holds(&mut self) {
+        let permitted = self.rules.permit(&self.settings.protocols);
+
+        self.wayland.shell.offers(permitted);
+    }
+
     fn settle_on(&mut self, settings: Settings) -> Result<()> {
         if settings == self.settings {
             return Ok(());
@@ -730,8 +754,13 @@ impl Server {
         }
 
         let are_others = settings.screens != self.settings.screens;
+        let are_offered_otherwise = settings.protocols != self.settings.protocols;
 
         self.settings = settings;
+
+        if are_offered_otherwise {
+            self.offer_what_holds();
+        }
 
         if are_others {
             for graphics in &mut self.graphics {

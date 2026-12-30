@@ -150,6 +150,26 @@ impl Clipboard {
 }
 
 impl Shell {
+    pub(super) fn take_back_the_clipboard(&mut self) {
+        let devices = std::mem::take(&mut self.clipboard.devices);
+        let (kept, refused): (Vec<Device>, Vec<Device>) =
+            devices.into_iter().partition(|device| match device {
+                Device::Control(raw) => self.still_lets::<ExtDataControlManagerV1>(raw),
+                Device::OlderControl(raw) => self.still_lets::<ZwlrDataControlManagerV1>(raw),
+                Device::Data(_) | Device::Primary(_) => true,
+            });
+
+        self.clipboard.devices = kept;
+
+        for device in refused {
+            match device {
+                Device::Control(raw) => raw.finished(),
+                Device::OlderControl(raw) => raw.finished(),
+                Device::Data(_) | Device::Primary(_) => {}
+            }
+        }
+    }
+
     pub(super) fn offer_what_was_copied(&self) {
         let Some(focused) = self.seat.typed_into.and_then(|id| self.surfaces.get(&id)) else {
             return;
@@ -444,7 +464,7 @@ impl Dispatch<ZwpPrimarySelectionDeviceManagerV1, ()> for Shell {
 impl Dispatch<ExtDataControlManagerV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ExtDataControlManagerV1,
         request: ext_data_control_manager_v1::Request,
         (): &(),
@@ -457,7 +477,13 @@ impl Dispatch<ExtDataControlManagerV1, ()> for Shell {
             }
 
             ext_data_control_manager_v1::Request::GetDataDevice { id, .. } => {
-                shell.is_known_now(Device::Control(data.init(id, ())));
+                let device = data.init(id, ());
+
+                if shell.lets::<ExtDataControlManagerV1>(client) {
+                    shell.is_known_now(Device::Control(device));
+                } else {
+                    device.finished();
+                }
             }
 
             _ => {}
@@ -468,7 +494,7 @@ impl Dispatch<ExtDataControlManagerV1, ()> for Shell {
 impl Dispatch<ZwlrDataControlManagerV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ZwlrDataControlManagerV1,
         request: zwlr_data_control_manager_v1::Request,
         (): &(),
@@ -481,7 +507,13 @@ impl Dispatch<ZwlrDataControlManagerV1, ()> for Shell {
             }
 
             zwlr_data_control_manager_v1::Request::GetDataDevice { id, .. } => {
-                shell.is_known_now(Device::OlderControl(data.init(id, ())));
+                let device = data.init(id, ());
+
+                if shell.lets::<ZwlrDataControlManagerV1>(client) {
+                    shell.is_known_now(Device::OlderControl(device));
+                } else {
+                    device.finished();
+                }
             }
 
             _ => {}
@@ -671,7 +703,7 @@ impl Dispatch<ZwpPrimarySelectionDeviceV1, ()> for Shell {
 impl Dispatch<ExtDataControlDeviceV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         device: &ExtDataControlDeviceV1,
         request: ext_data_control_device_v1::Request,
         (): &(),
@@ -690,7 +722,11 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for Shell {
             _ => return,
         };
 
-        if !shell.set_from_control(shelf, source) {
+        if !shell.lets::<ExtDataControlManagerV1>(client) {
+            if let Some(source) = source {
+                source.cancelled();
+            }
+        } else if !shell.set_from_control(shelf, source) {
             device.post_error(
                 ext_data_control_device_v1::Error::UsedSource,
                 "the source is in use already",
@@ -708,7 +744,7 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for Shell {
 impl Dispatch<ZwlrDataControlDeviceV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         device: &ZwlrDataControlDeviceV1,
         request: zwlr_data_control_device_v1::Request,
         (): &(),
@@ -727,7 +763,11 @@ impl Dispatch<ZwlrDataControlDeviceV1, ()> for Shell {
             _ => return,
         };
 
-        if !shell.set_from_control(shelf, source) {
+        if !shell.lets::<ZwlrDataControlManagerV1>(client) {
+            if let Some(source) = source {
+                source.cancelled();
+            }
+        } else if !shell.set_from_control(shelf, source) {
             device.post_error(
                 zwlr_data_control_device_v1::Error::UsedSource,
                 "the source is in use already",
@@ -761,14 +801,16 @@ impl Dispatch<ZwpPrimarySelectionOfferV1, Source> for Shell {
 impl Dispatch<ExtDataControlOfferV1, Source> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ExtDataControlOfferV1,
         request: ext_data_control_offer_v1::Request,
         source: &Source,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let ext_data_control_offer_v1::Request::Receive { mime_type, fd } = request {
+        if let ext_data_control_offer_v1::Request::Receive { mime_type, fd } = request
+            && shell.lets::<ExtDataControlManagerV1>(client)
+        {
             shell.receive_from_control(source, mime_type, fd);
         }
     }
@@ -777,14 +819,16 @@ impl Dispatch<ExtDataControlOfferV1, Source> for Shell {
 impl Dispatch<ZwlrDataControlOfferV1, Source> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ZwlrDataControlOfferV1,
         request: zwlr_data_control_offer_v1::Request,
         source: &Source,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let zwlr_data_control_offer_v1::Request::Receive { mime_type, fd } = request {
+        if let zwlr_data_control_offer_v1::Request::Receive { mime_type, fd } = request
+            && shell.lets::<ZwlrDataControlManagerV1>(client)
+        {
             shell.receive_from_control(source, mime_type, fd);
         }
     }

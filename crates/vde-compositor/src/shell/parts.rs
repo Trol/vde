@@ -11,8 +11,9 @@ use wayland_protocols::ext::session_lock::v1::server::{
     ext_session_lock_surface_v1::{self, ExtSessionLockSurfaceV1},
     ext_session_lock_v1::ExtSessionLockV1,
 };
-use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::{
-    self, ZwlrLayerSurfaceV1,
+use wayland_protocols_wlr::layer_shell::v1::server::{
+    zwlr_layer_shell_v1::ZwlrLayerShellV1,
+    zwlr_layer_surface_v1::{self, ZwlrLayerSurfaceV1},
 };
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
@@ -25,7 +26,7 @@ use super::{
     asked_keys::AskedKeys,
     layer::{Layered, Wants},
     moving::{Cast, Kind, Who},
-    sandbox::Guest,
+    offering::Audience,
     screens::Screen,
     surface::{Role, Surface, SurfaceId},
 };
@@ -428,6 +429,7 @@ impl Shell {
                 let panel = self.parts.iter().find(|part| {
                     matches!(part.station, Station::Panel { .. }) && part.screen == *on
                 })?;
+
                 let origin = self
                     .origin_of_a_part(panel.surface)
                     .filter(|_| screen == on || screen.is_empty())?;
@@ -566,6 +568,25 @@ impl Shell {
 
         if has_come {
             self.type_what_was_typed_ahead();
+        }
+    }
+
+    pub(super) fn take_back_the_layers(&mut self) {
+        let refused: Vec<SurfaceId> = self
+            .parts
+            .iter()
+            .filter(|part| {
+                matches!(&part.raw, Raw::Layered(raw) if !self.still_lets::<ZwlrLayerShellV1>(raw))
+            })
+            .map(|part| part.surface)
+            .collect();
+
+        for id in refused {
+            if let Some(part) = self.parts.iter().find(|part| part.surface == id) {
+                part.raw.close();
+            }
+
+            self.leave_a_part(id);
         }
     }
 
@@ -808,20 +829,20 @@ const fn edge_of(edge: vde_shell_v1::Edge) -> Option<Edge> {
     }
 }
 
-impl GlobalDispatch<VdeShellV1, ()> for Shell {
+impl GlobalDispatch<VdeShellV1, Audience> for Shell {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         new: New<VdeShellV1>,
-        (): &(),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
         data.init(new, ());
     }
 
-    fn can_view(client: Client, (): &()) -> bool {
-        Guest::is_a_part(&client)
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
     }
 }
 

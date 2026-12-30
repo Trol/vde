@@ -829,6 +829,7 @@ fn within_the_button(button: Rect, window: Size) -> Rect {
     const OF_THE_BUTTON: f64 = 0.7;
 
     let Size { width, height } = button.size;
+
     let short = width.min(height);
 
     let across = if width > LONGER_THAN_AN_ICON * height {

@@ -6,8 +6,10 @@ use std::{
         unix::net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
+    process,
 };
 
+use rustix::process::{Pid, Signal, getpid, kill_process, set_child_subreaper};
 use vde_supervisor::{Ended, Importance, Part, Supervisor};
 
 fn scratch_folder(name: &str) -> PathBuf {
@@ -192,4 +194,35 @@ fn serves_one_client_when_started_as_a_compositor() {
     let (mut client, _) = UnixListener::from(inherited).accept().expect("a client");
 
     client.write_all(b"served").expect("a greeting");
+}
+
+#[test]
+fn what_a_part_leaves_behind_never_becomes_a_child_of_the_session() {
+    let folder = scratch_folder("orphans");
+    let compositor = part(
+        "compositor",
+        Importance::Vital,
+        &folder,
+        r#"sh -c 'sleep 30 >/dev/null 2>&1 & echo $! > "$FOLDER/orphan"'
+           sleep 0.1
+           cut -d ' ' -f 4 "/proc/$(cat "$FOLDER/orphan")/stat" > "$FOLDER/taken_in_by""#,
+    );
+
+    set_child_subreaper(Some(getpid())).expect("to stand for a session that takes orphans in");
+
+    let ended = Supervisor::new(vec![compositor])
+        .expect("a supervisor")
+        .run()
+        .expect("to run");
+    let orphan: i32 = lines_of(&folder.join("orphan"))[0]
+        .parse()
+        .expect("a process");
+    let taken_in_by: u32 = lines_of(&folder.join("taken_in_by"))[0]
+        .parse()
+        .expect("a process");
+
+    kill_process(Pid::from_raw(orphan).expect("a process"), Signal::KILL).expect("to end it");
+
+    assert_eq!(ended, Ended::LoggedOut);
+    assert_ne!(taken_in_by, process::id());
 }

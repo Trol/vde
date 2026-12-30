@@ -65,6 +65,7 @@ impl Titles {
     ) {
         match placed.piece {
             Piece::Picture => {}
+
             Piece::Shadow => {
                 scene.shadow((area.size.width - whole.size.width).max(0) as f32 / 4.0);
             }

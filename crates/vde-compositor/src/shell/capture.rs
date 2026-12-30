@@ -17,6 +17,7 @@ use wayland_protocols::ext::{
         ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
     },
 };
+use wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum,
     backend::ClientId,
@@ -176,6 +177,64 @@ impl Shell {
     pub fn captures_with(&mut self, device: Option<u64>, layouts: Vec<Layout>) {
         self.captures.device = device;
         self.captures.layouts = layouts;
+    }
+
+    fn may_capture(&self, client: &Client, source: &Source) -> bool {
+        let may_name = match source {
+            Source::Screen(_) => self.lets::<ExtOutputImageCaptureSourceManagerV1>(client),
+            Source::Window(_) => self.lets::<ExtForeignToplevelImageCaptureSourceManagerV1>(client),
+        };
+
+        may_name && self.lets::<ExtImageCopyCaptureManagerV1>(client)
+    }
+
+    fn may_still_be_answered(&self, asks: &Asks, source: &Source) -> bool {
+        match asks {
+            Asks::Session { frame, .. } => frame
+                .client()
+                .is_some_and(|client| self.may_capture(&client, source)),
+
+            Asks::Older(older) => self.still_lets::<ZwlrScreencopyManagerV1>(&older.frame),
+        }
+    }
+
+    pub(super) fn take_back_the_captures(&mut self) {
+        let refused: Vec<u64> = self
+            .captures
+            .sessions
+            .iter()
+            .filter(|session| {
+                session.source.as_ref().is_some_and(|source| {
+                    !session
+                        .raw
+                        .client()
+                        .is_some_and(|client| self.may_capture(&client, source))
+                })
+            })
+            .map(|session| session.number)
+            .collect();
+
+        for session in &mut self.captures.sessions {
+            if refused.contains(&session.number) {
+                session.source = None;
+                session.told = None;
+                session.pictures = 0;
+                session.raw.stopped();
+            }
+        }
+
+        let waiting = std::mem::take(&mut self.captures.waiting);
+        let (kept, refused): (Vec<Waiting>, Vec<Waiting>) = waiting
+            .into_iter()
+            .partition(|waiting| self.may_still_be_answered(&waiting.asks, &waiting.source));
+
+        self.captures.waiting = kept;
+
+        for waiting in refused {
+            waiting.asks.refuse(FailureReason::Stopped);
+        }
+
+        self.count_the_films();
     }
 
     pub(super) fn can_draw_on(&self, format: u32) -> bool {
@@ -468,8 +527,8 @@ pub(super) fn buffer_of(raw: &WlBuffer) -> Option<Buffer> {
 
 impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Shell {
     fn request(
-        _: &mut Self,
-        _: &Client,
+        shell: &mut Self,
+        client: &Client,
         _: &ExtOutputImageCaptureSourceManagerV1,
         request: ext_output_image_capture_source_manager_v1::Request,
         (): &(),
@@ -481,15 +540,21 @@ impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Shell {
             output,
         } = request
         {
-            data.init(source, output.data::<String>().cloned().map(Source::Screen));
+            let named = output
+                .data::<String>()
+                .filter(|_| shell.lets::<ExtOutputImageCaptureSourceManagerV1>(client))
+                .cloned()
+                .map(Source::Screen);
+
+            data.init(source, named);
         }
     }
 }
 
 impl Dispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for Shell {
     fn request(
-        _: &mut Self,
-        _: &Client,
+        shell: &mut Self,
+        client: &Client,
         _: &ExtForeignToplevelImageCaptureSourceManagerV1,
         request: ext_foreign_toplevel_image_capture_source_manager_v1::Request,
         (): &(),
@@ -501,13 +566,13 @@ impl Dispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for Shell {
             toplevel_handle,
         } = request
         {
-            data.init(
-                source,
-                toplevel_handle
-                    .data::<WindowId>()
-                    .copied()
-                    .map(Source::Window),
-            );
+            let named = toplevel_handle
+                .data::<WindowId>()
+                .filter(|_| shell.lets::<ExtForeignToplevelImageCaptureSourceManagerV1>(client))
+                .copied()
+                .map(Source::Window);
+
+            data.init(source, named);
         }
     }
 }
@@ -528,7 +593,7 @@ impl Dispatch<ExtImageCaptureSourceV1, Option<Source>> for Shell {
 impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         raw: &ExtImageCopyCaptureManagerV1,
         request: ext_image_copy_capture_manager_v1::Request,
         (): &(),
@@ -549,7 +614,11 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Shell {
                     );
                     return;
                 };
-                let source = source.data::<Option<Source>>().cloned().flatten();
+                let source = source
+                    .data::<Option<Source>>()
+                    .cloned()
+                    .flatten()
+                    .filter(|source| shell.may_capture(client, source));
 
                 shell.begin_a_session(made, source, options.contains(Options::PaintCursors));
             }

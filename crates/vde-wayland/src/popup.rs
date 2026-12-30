@@ -92,10 +92,12 @@ impl Spot {
             size,
             ..
         } = self;
+
         let (anchor, gravity) = match (toward, along) {
             (None, _) | (Some(Edge::Bottom), Along::Start) => {
                 (Anchor::BottomLeft, Gravity::BottomRight)
             }
+
             (Some(Edge::Bottom), Along::End) => (Anchor::BottomRight, Gravity::BottomLeft),
             (Some(Edge::Top), Along::Start) => (Anchor::TopLeft, Gravity::TopRight),
             (Some(Edge::Top), Along::End) => (Anchor::TopRight, Gravity::TopLeft),

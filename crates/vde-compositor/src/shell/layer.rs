@@ -187,7 +187,7 @@ fn layer_of(layer: WEnum<zwlr_layer_shell_v1::Layer>) -> Option<Layer> {
 impl Dispatch<ZwlrLayerShellV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         raw: &ZwlrLayerShellV1,
         request: zwlr_layer_shell_v1::Request,
         (): &(),
@@ -222,6 +222,11 @@ impl Dispatch<ZwlrLayerShellV1, ()> for Shell {
                 zwlr_layer_shell_v1::Error::AlreadyConstructed,
                 "the surface has a picture already",
             );
+            return;
+        }
+
+        if !shell.lets::<ZwlrLayerShellV1>(client) {
+            made.closed();
             return;
         }
 

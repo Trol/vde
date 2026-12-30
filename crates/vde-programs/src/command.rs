@@ -1,7 +1,8 @@
 use std::{
     env,
-    ffi::OsString,
-    os::unix::process::CommandExt,
+    ffi::{OsStr, OsString},
+    fs, io,
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
@@ -12,8 +13,11 @@ use vde_core::address_of;
 use crate::{
     entry::Entry,
     error::{Error, Result},
+    programs,
     used::Used,
 };
+
+const APART: [&str; 3] = ["/usr/bin/setsid", "--fork", "--"];
 
 pub fn start(entry: &Entry, environment: &[(&str, String)]) -> Result<()> {
     open(entry, &[], environment)
@@ -70,6 +74,16 @@ fn begun(entry: &Entry, files: &[PathBuf], environment: &[(&str, String)]) -> Re
         words.splice(0..0, terminal.into_iter().map(OsString::from));
     }
 
+    let folder = folder_for(entry);
+
+    if !programs::is_own(Path::new(&words[0])) {
+        can_be_run(&words[0], folder.as_deref()).map_err(|source| Error::NotStarted {
+            name: name(),
+            source,
+        })?;
+        words.splice(0..0, APART.map(OsString::from));
+    }
+
     let mut command = Command::new(&words[0]);
 
     command
@@ -78,7 +92,7 @@ fn begun(entry: &Entry, files: &[PathBuf], environment: &[(&str, String)]) -> Re
         .stdin(Stdio::null())
         .process_group(0);
 
-    if let Some(folder) = folder_for(entry) {
+    if let Some(folder) = folder {
         command.current_dir(folder);
     }
 
@@ -93,9 +107,37 @@ pub fn found(program: &str) -> Option<PathBuf> {
         return Some(PathBuf::from(program)).filter(|path| path.is_file());
     }
 
-    env::split_paths(&env::var_os("PATH")?)
+    on_the_path(OsStr::new(program)).into_iter().next()
+}
+
+fn on_the_path(program: &OsStr) -> Vec<PathBuf> {
+    let path = env::var_os("PATH").unwrap_or_default();
+
+    env::split_paths(&path)
         .map(|folder| folder.join(program))
-        .find(|path| path.is_file())
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+fn can_be_run(program: &OsStr, folder: Option<&Path>) -> io::Result<()> {
+    let is_run = |path: &Path| {
+        fs::metadata(path)
+            .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+    };
+    let is_a_path = program.as_bytes().contains(&b'/');
+    let places: Vec<PathBuf> = if is_a_path {
+        vec![folder.map_or_else(|| PathBuf::from(program), |folder| folder.join(program))]
+    } else {
+        on_the_path(program)
+    };
+
+    if places.iter().any(|place| is_run(place)) {
+        Ok(())
+    } else if places.iter().any(|place| place.exists()) {
+        Err(io::ErrorKind::PermissionDenied.into())
+    } else {
+        Err(io::ErrorKind::NotFound.into())
+    }
 }
 
 fn a_terminal() -> Option<String> {
@@ -177,7 +219,10 @@ fn words_of(command: &str, name: &str, files: &[PathBuf]) -> Vec<OsString> {
 
 #[cfg(test)]
 mod tests {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
+    use std::{
+        env, ffi::OsString, fs, os::unix::ffi::OsStringExt, path::PathBuf, process, thread,
+        time::Duration,
+    };
 
     use super::{begun, found, words_of};
     use crate::{
@@ -273,6 +318,42 @@ mod tests {
             begun(&entry("%U"), &[], &[]),
             Err(Error::NothingToStart { .. })
         ));
+    }
+
+    #[test]
+    fn what_is_started_for_the_person_is_no_child_of_who_started_it() {
+        let told = env::temp_dir().join(format!("vde-apart-{}", process::id()));
+        let command = format!(
+            "sh -c \"cut -d ' ' -f 4 /proc/$$/stat > '{}.new'; mv '{0}.new' '{0}'\"",
+            told.display()
+        );
+
+        begun(&entry(&command), &[], &[]).unwrap().wait().unwrap();
+
+        let taken_in_by = (0..500)
+            .find_map(|_| {
+                thread::sleep(Duration::from_millis(10));
+                fs::read_to_string(&told).ok()
+            })
+            .unwrap();
+
+        fs::remove_file(told).unwrap();
+
+        assert_ne!(taken_in_by.trim(), process::id().to_string());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_run_is_said_not_to_have_started() {
+        let file = env::temp_dir().join(format!("vde-no-program-{}", process::id()));
+
+        fs::write(&file, "").unwrap();
+
+        assert!(matches!(
+            begun(&entry(file.to_str().unwrap()), &[], &[]),
+            Err(Error::NotStarted { .. })
+        ));
+
+        fs::remove_file(file).unwrap();
     }
 
     #[test]

@@ -18,7 +18,7 @@ use wayland_server::{
     },
 };
 
-use super::{Shell, buffer};
+use super::{Shell, buffer, offering::Audience};
 
 const BYTES_OF_A_PIXEL: i64 = 4;
 
@@ -95,19 +95,23 @@ impl Buffer {
     }
 }
 
-impl GlobalDispatch<WlShm, ()> for Shell {
+impl GlobalDispatch<WlShm, Audience> for Shell {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         new: New<WlShm>,
-        (): &(),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
         let shm = data.init(new, ());
 
         shm.format(Format::Argb8888);
         shm.format(Format::Xrgb8888);
+    }
+
+    fn can_view(client: Client, audience: &Audience) -> bool {
+        audience.holds(&client)
     }
 }
 

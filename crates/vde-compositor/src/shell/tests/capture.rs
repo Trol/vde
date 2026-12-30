@@ -37,6 +37,7 @@ pub enum Taken {
     Failed,
     Offered(u32, u32, u32),
     Window(String),
+    Closed,
 }
 
 impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for Heard {
@@ -115,8 +116,13 @@ impl Dispatch<ExtForeignToplevelListV1, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } = event {
-            heard.listed.push(toplevel);
+        match event {
+            ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } => {
+                heard.listed.push(toplevel);
+            }
+
+            ext_foreign_toplevel_list_v1::Event::Finished => heard.over.push("windows"),
+            _ => {}
         }
     }
 
@@ -134,8 +140,13 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let ext_foreign_toplevel_handle_v1::Event::Title { title } = event {
-            heard.taken.push(Taken::Window(title));
+        match event {
+            ext_foreign_toplevel_handle_v1::Event::Title { title } => {
+                heard.taken.push(Taken::Window(title));
+            }
+
+            ext_foreign_toplevel_handle_v1::Event::Closed => heard.taken.push(Taken::Closed),
+            _ => {}
         }
     }
 }
@@ -147,12 +158,12 @@ delegate_noop!(Heard: ExtForeignToplevelImageCaptureSourceManagerV1);
 delegate_noop!(Heard: ZwlrScreencopyManagerV1);
 
 impl Program {
-    fn session(&self, source: &ExtImageCaptureSourceV1) -> ExtImageCopyCaptureSessionV1 {
+    pub fn session(&self, source: &ExtImageCaptureSourceV1) -> ExtImageCopyCaptureSessionV1 {
         self.global::<ExtImageCopyCaptureManagerV1>()
             .create_session(source, Options::empty(), &self.handle, ())
     }
 
-    fn session_of_the_screen(&self) -> ExtImageCopyCaptureSessionV1 {
+    pub fn session_of_the_screen(&self) -> ExtImageCopyCaptureSessionV1 {
         let source = self
             .global::<ExtOutputImageCaptureSourceManagerV1>()
             .create_source(&self.global::<WlOutput>(), &self.handle, ());
@@ -160,7 +171,7 @@ impl Program {
         self.session(&source)
     }
 
-    fn capture(
+    pub fn capture(
         &self,
         session: &ExtImageCopyCaptureSessionV1,
         (width, height): (i32, i32),
@@ -173,7 +184,7 @@ impl Program {
     }
 }
 
-fn take_what_is_due(desk: &mut Desk) -> usize {
+pub fn take_what_is_due(desk: &mut Desk) -> usize {
     let due = desk.shell.captures_due("DP-1");
     let count = due.len();
 

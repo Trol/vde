@@ -19,6 +19,7 @@ use super::Shell;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Guest {
     Part,
+    Helper,
     Program,
     Sandboxed,
 }
@@ -50,12 +51,6 @@ impl ClientData for Guest {}
 impl Guest {
     pub fn is_a_part(client: &Client) -> bool {
         client.get_data::<Self>() == Some(&Self::Part)
-    }
-
-    pub fn is_trusted(client: &Client) -> bool {
-        client
-            .get_data::<Self>()
-            .is_some_and(|guest| *guest != Self::Sandboxed)
     }
 }
 

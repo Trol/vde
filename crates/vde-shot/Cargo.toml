@@ -14,6 +14,7 @@ vde-picture.workspace = true
 vde-programs.workspace = true
 vde-toolkit.workspace = true
 vde-work.workspace = true
+wayland-client.workspace = true
 zbus.workspace = true
 
 [lints]

@@ -228,7 +228,7 @@ impl Dispatch<VdeLockerV1, ()> for Shell {
 impl Dispatch<ExtSessionLockManagerV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ExtSessionLockManagerV1,
         request: ext_session_lock_manager_v1::Request,
         (): &(),
@@ -238,7 +238,9 @@ impl Dispatch<ExtSessionLockManagerV1, ()> for Shell {
         if let ext_session_lock_manager_v1::Request::Lock { id } = request {
             let lock = data.init(id, ());
 
-            if shell.locking.may_be_locked_by_another() {
+            if shell.lets::<ExtSessionLockManagerV1>(client)
+                && shell.locking.may_be_locked_by_another()
+            {
                 shell.lock(Holder::Another(lock));
             } else {
                 lock.finished();

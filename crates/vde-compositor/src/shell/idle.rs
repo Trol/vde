@@ -133,6 +133,19 @@ impl Shell {
                     .all(|screen| self.idle.dark.contains(&screen.shown.name)))
     }
 
+    pub(super) fn take_back_the_power(&mut self) {
+        let power = std::mem::take(&mut self.idle.power);
+        let (kept, refused): (Vec<PowerControl>, Vec<PowerControl>) = power
+            .into_iter()
+            .partition(|control| self.still_lets::<ZwlrOutputPowerManagerV1>(&control.raw));
+
+        self.idle.power = kept;
+
+        for control in refused {
+            control.raw.failed();
+        }
+    }
+
     pub(super) fn power_without_gone_screens(&mut self) {
         self.idle
             .dark
@@ -369,7 +382,7 @@ impl Dispatch<VdeAwakeV1, ()> for Shell {
 impl Dispatch<ZwlrOutputPowerManagerV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ZwlrOutputPowerManagerV1,
         request: zwlr_output_power_manager_v1::Request,
         (): &(),
@@ -382,6 +395,7 @@ impl Dispatch<ZwlrOutputPowerManagerV1, ()> for Shell {
         let raw = data.init(id, ());
         let screen = output
             .data::<String>()
+            .filter(|_| shell.lets::<ZwlrOutputPowerManagerV1>(client))
             .filter(|name| {
                 shell
                     .screens

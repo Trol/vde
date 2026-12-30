@@ -13,7 +13,7 @@ use std::{
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
-    process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open},
+    process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open, set_child_subreaper},
 };
 use signal_hook::{
     SigId,
@@ -57,6 +57,8 @@ pub struct Supervisor {
 
 impl Supervisor {
     pub fn new(parts: Vec<Part>) -> Result<Self> {
+        set_child_subreaper(None).map_err(Op::LeavingOrphansToOthers.failed())?;
+
         let failed = || Op::ListeningForSignals;
         let (signals, told) = UnixStream::pair().map_err(failed().failed())?;
         let now = Instant::now();

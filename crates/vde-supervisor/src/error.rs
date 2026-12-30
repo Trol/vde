@@ -15,6 +15,7 @@ pub enum Error {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
     ListeningForSignals,
+    LeavingOrphansToOthers,
     Waiting,
 }
 
@@ -31,6 +32,7 @@ impl fmt::Display for Op {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::ListeningForSignals => "listening for signals",
+            Self::LeavingOrphansToOthers => "leaving what loses its parent to others",
             Self::Waiting => "waiting for its parts",
         })
     }

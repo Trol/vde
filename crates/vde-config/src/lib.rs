@@ -1,9 +1,11 @@
+mod administrator;
 mod bindings;
 mod error;
 mod lock;
 mod motion;
 mod notifiers;
 mod pages;
+mod protocols;
 mod screens;
 mod settings;
 mod trial;
@@ -11,12 +13,14 @@ mod watch;
 mod written;
 
 pub use crate::{
+    administrator::{ADMINISTRATORS_FILE, Administrator, Unusable},
     bindings::{AskedFor, Bindings, Does, Fixed, Numbered, Numbers, SuperAlone, Taken},
     error::{Error, Result},
     lock::Lock,
     motion::{Comes, Crosses, Motion},
     notifiers::Notifiers,
     pages::Page,
+    protocols::{Kind, Offered, PROTOCOLS, Permitted, Protocol, WithoutEffect, without_effect},
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{
         Arranged, Buttons, Clicks, Clipboard, Corner, Day, Desks, Files, Fitting, Hours, Icons,

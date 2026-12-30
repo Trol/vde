@@ -11,7 +11,9 @@ use std::{
     thread,
 };
 
-use vde_config::{Lock, Notifiers, Page, Screen, Settings, Trial};
+use vde_config::{
+    ADMINISTRATORS_FILE, Administrator, Lock, Notifiers, Page, Screen, Settings, Trial, Watch,
+};
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Picture, Size};
 use vde_programs::Dress;
@@ -62,6 +64,7 @@ pub struct SettingsApp {
     notifiers: Notifiers,
     connections: Connections,
     settings: Settings,
+    administrator: Administrator,
     choices: Choices,
     screens: Screens,
     own_colour: Own,
@@ -115,6 +118,7 @@ pub enum Message {
     ChooseProfile(String),
     CanHibernate(bool),
     Icon(Option<Picture>),
+    Ruled,
 }
 
 impl Choices {
@@ -210,6 +214,24 @@ impl SettingsApp {
         };
 
         thread::spawn(move || post.send(Message::Icon(vde_programs::icon_of(NAME, &dress, SIDE))));
+    }
+
+    fn follow_the_administrator(desk: &Desk<Message>) {
+        let post = desk.post();
+        let watch = match Watch::over(PathBuf::from(ADMINISTRATORS_FILE)) {
+            Ok(watch) => watch,
+
+            Err(error) => {
+                eprintln!("vde-settings: changed rules of the administrator are not seen: {error}");
+                return;
+            }
+        };
+
+        thread::spawn(move || {
+            while watch.wait().is_ok() {
+                post.send(Message::Ruled);
+            }
+        });
     }
 
     fn strike(&mut self, wanted: Wanted, chord: Option<Chord>, desk: &mut Desk<Message>) {
@@ -429,6 +451,9 @@ impl App for SettingsApp {
             Self::look_for_notifiers(desk);
         }
 
+        Self::follow_the_administrator(desk);
+        self.administrator = Administrator::read();
+
         self.has_a_battery = Battery::is_here();
         self.has_a_lid = has_a_lid();
 
@@ -579,6 +604,7 @@ impl App for SettingsApp {
             Message::Turn(page) => self.turn_to(page, desk),
             Message::Seek(sought) => self.sought = sought,
             Message::SeekInTheLeaf(sought) => self.sought_in_the_leaf = sought,
+            Message::Ruled => self.administrator = Administrator::read(),
             Message::Change(change) => self.change(&change, desk),
 
             Message::Take(change) => {
@@ -616,6 +642,7 @@ impl App for SettingsApp {
                 let screen = self.wallpaper_screen.clone();
                 let change = Change::by(move |settings| match &screen {
                     None => settings.wallpaper.picture = Some(path.clone()),
+
                     Some(name) => {
                         let entry = settings.wallpaper.screens.entry(name.clone()).or_default();
 

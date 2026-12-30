@@ -9,9 +9,10 @@ mod part;
 use std::{
     env,
     ffi::{OsStr, OsString},
+    io::{self, Read},
     os::unix::ffi::OsStrExt,
     path::{self, PathBuf},
-    process::{self, Command, ExitCode},
+    process::{Command, ExitCode},
     sync::{Arc, mpsc::channel},
     thread,
 };
@@ -188,12 +189,19 @@ fn keep(pixels: &Pixels, is_told: bool) -> Result<()> {
         source,
     };
 
-    Command::new(env::current_exe().map_err(not_kept)?)
-        .arg(KEEP)
-        .arg(&path)
-        .stdin(process::Stdio::null())
-        .spawn()
-        .map_err(not_kept)?;
+    let mut keeper = Command::new(env::current_exe().map_err(not_kept)?);
+
+    keeper.arg(KEEP).arg(&path);
+    once_it_is_in(keeper).map_err(not_kept)
+}
+
+fn once_it_is_in(mut keeper: Command) -> io::Result<()> {
+    let (mut heard, told) = io::pipe()?;
+
+    keeper.stdin(told).spawn()?;
+    drop(keeper);
+
+    let _ = heard.read_exact(&mut [0; 1]);
     Ok(())
 }
 
@@ -260,11 +268,38 @@ fn chosen(shown: &[Shown], wanted: Wanted) -> Result<Picked> {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        env, fs,
+        process::{self, Command},
+    };
+
     use vde_core::Rect;
     use vde_toolkit::wayland::SeenWindow;
 
-    use super::{Asked, Error, SEES, TELL, Wish};
+    use super::{Asked, Error, SEES, TELL, Wish, once_it_is_in};
     use crate::cover::Wanted;
+
+    #[test]
+    fn the_keeper_is_waited_for_until_it_says_that_it_is_in() {
+        let told = env::temp_dir().join(format!("vde-keeper-{}", process::id()));
+        let script = format!(
+            "sleep 0.2; : > '{}'; echo >&0; exec sleep 1 >/dev/null 2>&1",
+            told.display()
+        );
+        let mut keeper = Command::new("sh");
+
+        keeper.args(["-c", &script]);
+        once_it_is_in(keeper).unwrap();
+
+        assert!(told.exists());
+
+        fs::remove_file(told).unwrap();
+    }
+
+    #[test]
+    fn a_keeper_that_ends_without_a_word_is_not_waited_for() {
+        once_it_is_in(Command::new("true")).unwrap();
+    }
 
     #[test]
     fn what_is_asked_for_is_read_from_the_command() {

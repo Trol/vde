@@ -5,6 +5,7 @@ use std::{
     fs::{self, File},
     future::poll_fn,
     io::{self, BufWriter, Read, Write},
+    os::fd::AsFd,
     path::{Path, PathBuf},
     pin::Pin,
     process::{self, Child, Command, Stdio},
@@ -17,6 +18,7 @@ use futures_core::Stream;
 use jiff::ZonedDateTime;
 use vde_core::{Pixels, address_of};
 use vde_programs::{Mimes, Openers, own_folder};
+use wayland_client::Connection as Compositor;
 use zbus::{Connection, MatchRule, Message, MessageStream, Variant, block_on, message::Type};
 
 use crate::error::{Error, Result};
@@ -221,7 +223,10 @@ pub fn offer(path: &Path) -> Result<()> {
 }
 
 fn keep_in_the_clipboard(bytes: Vec<u8>, address: &str) -> Result<()> {
-    vde_toolkit::reached()?.keep_in_the_clipboard(vec![
+    let wire = vde_toolkit::reached()?;
+
+    lets_who_waits_go();
+    wire.keep_in_the_clipboard(vec![
         ("image/png".to_owned(), bytes),
         (
             "text/uri-list".to_owned(),
@@ -229,6 +234,14 @@ fn keep_in_the_clipboard(bytes: Vec<u8>, address: &str) -> Result<()> {
         ),
     ])?;
     Ok(())
+}
+
+fn lets_who_waits_go() {
+    let _ = Compositor::connect_to_env().map(|probe| probe.roundtrip());
+    let _ = io::stdin()
+        .as_fd()
+        .try_clone_to_owned()
+        .and_then(|told| File::from(told).write_all(b"\n"));
 }
 
 async fn notice(path: &Path) -> zbus::Result<()> {
@@ -338,7 +351,7 @@ fn follow(action: &str, path: &Path) {
         let files = env::current_exe()
             .map(|program| program.with_file_name("vde-files"))
             .unwrap_or_default();
-        let _ = Command::new(files).arg(path).spawn();
+        let _ = Command::new(files).arg(path).stdin(Stdio::null()).spawn();
 
         return;
     }

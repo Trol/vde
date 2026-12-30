@@ -534,6 +534,7 @@ impl<A: App> Face<A> {
 
                 Some(self.extent.on_the_surface(card))
             }
+
             _ => None,
         }
     }
@@ -649,6 +650,7 @@ impl<A: App> Face<A> {
             palette.picture(pictures);
             palette.put_beside(beside);
             palette.put_on_the_head(self.app.asks_to_sweep());
+
             if self.app.place() == Place::Overlay {
                 palette = palette.brought_by_the_desktop();
             }

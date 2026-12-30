@@ -13,6 +13,7 @@ use crate::{
     bindings::Bindings,
     error::{Error, Result},
     motion::Motion,
+    protocols::Offered,
     screens::Screen,
 };
 
@@ -370,6 +371,7 @@ pub struct Settings {
     pub keyboard: Keyboard,
     pub keys: Bindings,
     pub screens: BTreeMap<String, Screen>,
+    pub protocols: BTreeMap<String, Offered>,
     pub text: Text,
     pub icons: Icons,
     pub pointer: Pointer,
@@ -777,6 +779,7 @@ impl Default for Settings {
             keyboard: Keyboard::default(),
             keys: Bindings::default(),
             screens: BTreeMap::new(),
+            protocols: BTreeMap::new(),
             text: Text::default(),
             icons: Icons::default(),
             pointer: Pointer::default(),
