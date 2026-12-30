@@ -17,7 +17,7 @@ use wayland_server::{
 use super::{
     Shell,
     buffer::{Attached, Buffer},
-    surface::{Part, Role, Surface, SurfaceId},
+    surface::{Part, Role, Rows, Surface, SurfaceId},
 };
 
 const DEEPEST: usize = 32;
@@ -165,6 +165,14 @@ impl Dispatch<WlSurface, SurfaceId> for Shell {
                 }
 
                 surface.pending.attached = Some(buffer.and_then(attached));
+            }
+
+            wl_surface::Request::Damage { y, height, .. } => {
+                surface.pending.damage.in_lengths.join(&Rows::of(y, height));
+            }
+
+            wl_surface::Request::DamageBuffer { y, height, .. } => {
+                surface.pending.damage.in_pixels.join(&Rows::of(y, height));
             }
 
             wl_surface::Request::Frame { callback } => {

@@ -16,7 +16,6 @@ seen answer sooner goes first.
 
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] `vde-compositor`: `xdg-output`, for programs that ask how large a scaled screen is.
-- [S] Only what a program says it changed is read anew, not its whole picture.
 - [M] `vde-compositor`: dragging from one program to another, which is refused for now, and the primary selection.
 - [M] `vde-input`: pointer acceleration, touchpads and their gestures in pure Rust.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.

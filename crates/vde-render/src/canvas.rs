@@ -334,6 +334,57 @@ mod tests {
         }
     }
 
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn only_the_rows_that_changed_are_read_and_the_others_stay() {
+        const STRIDE: u32 = SIZE.width as u32 * 4;
+
+        let renderer = Renderer::open(None).unwrap();
+        let modifiers = renderer.modifiers(SIZE).unwrap();
+        let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
+        let picture = renderer.picture(SIZE, false).unwrap();
+        let mut scene = Scene::default();
+        let last = SIZE.height as u32 - 1;
+
+        picture
+            .fill(STRIDE, |bytes| {
+                bytes.fill(40);
+                Ok(())
+            })
+            .unwrap();
+        picture
+            .fill_rows(STRIDE, last..u32::MAX, |rows, bytes| {
+                assert_eq!((rows, bytes.len()), (last..last + 1, STRIDE as usize));
+                bytes.fill(200);
+                Ok(())
+            })
+            .unwrap();
+        scene.image(Image {
+            area: Rect::new(0, 0, SIZE.width, SIZE.height),
+            seen: Seen::WHOLE,
+            picture,
+        });
+        canvas.draw(&scene, Half::First).unwrap();
+
+        let shown = canvas.pixels().unwrap().unwrap();
+        let (above, below) = shown.split_at(last as usize * STRIDE as usize);
+
+        assert!(
+            above
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[0].abs_diff(40) <= 1)
+        );
+        assert!(
+            below
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[0].abs_diff(200) <= 1)
+        );
+    }
+
     fn drawn_on(size: Size, shapes: Vec<Shape>, scale: f32) -> Vec<u8> {
         let renderer = Renderer::open(None).unwrap();
         let modifiers = renderer.modifiers(size).unwrap();

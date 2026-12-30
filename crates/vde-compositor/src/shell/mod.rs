@@ -69,7 +69,7 @@ pub use self::{
     screens::Shown,
     seat::{Look, Pointer},
     shm::Buffer as Written,
-    surface::SurfaceId,
+    surface::{Rows, SurfaceId, Unread},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -196,7 +196,7 @@ impl Shell {
         mem::take(&mut self.has_the_pointer_moved)
     }
 
-    pub fn unread(&mut self) -> Vec<(SurfaceId, Attached)> {
+    pub fn unread(&mut self) -> Vec<(SurfaceId, Unread)> {
         self.surfaces
             .iter_mut()
             .filter_map(|(id, surface)| Some((*id, surface.unread.take()?)))

@@ -23,6 +23,7 @@ use crate::{
     error::{Error, Result},
     graphics::Graphics,
     monitor::{Monitor, Wishes},
+    shell::Unread,
     wayland::Wayland,
 };
 
@@ -148,11 +149,11 @@ impl Server {
             }
         }
 
-        for (surface, attached) in shell.unread() {
+        for (surface, Unread { attached, rows }) in shell.unread() {
             let attached = Rc::new(attached);
 
             for graphics in &mut self.graphics {
-                if let Err(error) = graphics.keep(surface, &attached) {
+                if let Err(error) = graphics.keep(surface, &attached, &rows) {
                     graphics.forget(surface);
                     tracing::warn!(
                         error = &error as &dyn std::error::Error,

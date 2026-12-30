@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, mem};
+use std::{collections::VecDeque, mem, ops::Range};
 
 use vde_core::{Point, Rect, Scale, Seen, Size, Turned};
 use vde_wm::WindowId;
@@ -51,9 +51,60 @@ impl Region {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rows(Option<Range<u32>>);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Damage {
+    pub in_pixels: Rows,
+    pub in_lengths: Rows,
+}
+
+impl Rows {
+    pub const ALL: Self = Self(Some(0..u32::MAX));
+
+    pub fn of(top: i32, height: i32) -> Self {
+        let bottom = top.saturating_add(height.max(0));
+
+        Self(Some(
+            top.max(0).unsigned_abs()..bottom.max(0).unsigned_abs(),
+        ))
+    }
+
+    pub fn join(&mut self, other: &Self) {
+        self.0 = match (self.0.take(), &other.0) {
+            (Some(ours), Some(theirs)) => {
+                Some(ours.start.min(theirs.start)..ours.end.max(theirs.end))
+            }
+            (ours, theirs) => ours.or_else(|| theirs.clone()),
+        };
+    }
+
+    pub fn range(&self) -> Range<u32> {
+        self.0.clone().unwrap_or(0..u32::MAX)
+    }
+
+    fn scaled(&self, scale: i32) -> Self {
+        let scale = scale.unsigned_abs();
+
+        Self(
+            self.0
+                .as_ref()
+                .map(|rows| rows.start.saturating_mul(scale)..rows.end.saturating_mul(scale)),
+        )
+    }
+}
+
+#[derive(Debug)]
+pub struct Unread {
+    pub attached: Attached,
+    pub rows: Rows,
+}
+
 #[derive(Debug, Default)]
 pub struct Change {
     pub attached: Option<Option<Attached>>,
+    pub damage: Damage,
     pub scale: Option<i32>,
     pub turned: Option<Turned>,
     pub source: Option<Option<[f64; 4]>>,
@@ -73,6 +124,8 @@ impl Change {
             self.attached = later.attached;
         }
 
+        self.damage.in_pixels.join(&later.damage.in_pixels);
+        self.damage.in_lengths.join(&later.damage.in_lengths);
         self.scale = later.scale.or(self.scale);
         self.turned = later.turned.or(self.turned);
         self.source = later.source.or(self.source);
@@ -105,7 +158,7 @@ pub struct Surface {
     pub scaled: Option<WpFractionalScaleV1>,
     pub told_scale: Option<Scale>,
     pub on: Vec<String>,
-    pub unread: Option<Attached>,
+    pub unread: Option<Unread>,
     pub callbacks: Vec<WlCallback>,
     pub stack: Vec<SurfaceId>,
     pixels: Option<Size>,
@@ -182,6 +235,24 @@ impl Surface {
         }
     }
 
+    fn damaged(&self, damage: &Damage) -> Rows {
+        let is_plain =
+            self.turned == Turned::default() && self.source.is_none() && self.destination.is_none();
+        let mut rows = damage.in_pixels.clone();
+
+        match &damage.in_lengths {
+            Rows(None) if rows == Rows::default() => Rows::ALL,
+            Rows(None) => rows,
+
+            lengths if is_plain => {
+                rows.join(&lengths.scaled(self.scale));
+                rows
+            }
+
+            Rows(Some(_)) => Rows::ALL,
+        }
+    }
+
     fn whole(&self) -> Option<Size> {
         let Size { width, height } = self.pixels?;
         let (width, height) = if self.turned.lies_on_its_side() {
@@ -204,15 +275,22 @@ impl Surface {
     }
 
     pub fn take_on(&mut self, change: Change) -> Vec<(SurfaceId, Point)> {
-        if let Some(attached) = change.attached {
-            self.pixels = attached.as_ref().map(|attached| attached.buffer.size());
-            self.unread = attached;
-        }
-
         self.scale = change.scale.unwrap_or(self.scale);
         self.turned = change.turned.unwrap_or(self.turned);
         self.source = change.source.unwrap_or(self.source);
         self.destination = change.destination.unwrap_or(self.destination);
+
+        if let Some(attached) = change.attached {
+            let mut rows = self.damaged(&change.damage);
+
+            if let Some(before) = &self.unread {
+                rows.join(&before.rows);
+            }
+
+            self.pixels = attached.as_ref().map(|attached| attached.buffer.size());
+            self.unread = attached.map(|attached| Unread { attached, rows });
+        }
+
         self.callbacks.extend(change.callbacks);
 
         if let Some(stack) = change.stack {
@@ -240,5 +318,25 @@ impl Surface {
         let before = self.waiting.stack.as_ref().unwrap_or(&self.stack);
 
         self.pending.stack.get_or_insert_with(|| before.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rows;
+
+    #[test]
+    fn rows_joined_hold_both_and_none_are_everything() {
+        let mut rows = Rows::of(4, 6);
+
+        rows.join(&Rows::default());
+        assert_eq!(rows.range(), 4..10);
+
+        rows.join(&Rows::of(-3, 5));
+        assert_eq!(rows.range(), 0..10);
+
+        assert_eq!(Rows::of(5, i32::MAX).range(), 5..i32::MAX as u32);
+        assert_eq!(Rows::default().range(), Rows::ALL.range());
+        assert_eq!(Rows::of(5, -9).range(), 5..5);
     }
 }

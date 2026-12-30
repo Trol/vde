@@ -1,4 +1,4 @@
-use std::{any::Any, io, rc::Rc};
+use std::{any::Any, io, ops::Range, rc::Rc};
 
 use vde_core::{DmaBuf, Size};
 use vde_vk::{Pipelines, Texture};
@@ -43,5 +43,14 @@ impl Picture {
 
     pub fn fill(&self, stride: u32, read: impl FnOnce(&mut [u8]) -> io::Result<()>) -> Result<()> {
         Ok(self.texture.fill(stride, read)?)
+    }
+
+    pub fn fill_rows(
+        &self,
+        stride: u32,
+        rows: Range<u32>,
+        read: impl FnOnce(Range<u32>, &mut [u8]) -> io::Result<()>,
+    ) -> Result<()> {
+        Ok(self.texture.fill_rows(stride, rows, read)?)
     }
 }

@@ -16,7 +16,7 @@ use crate::{
     arrow,
     error::{Error, Result},
     monitor::{Monitor, Wishes},
-    shell::{Attached, Buffer, Drawn, Gpu, Look, Placed, Pointer, Shell, SurfaceId, Written},
+    shell::{Attached, Buffer, Drawn, Gpu, Look, Placed, Pointer, Rows, Shell, SurfaceId, Written},
 };
 
 const ARROW: u64 = 0;
@@ -97,11 +97,11 @@ impl Graphics {
         }
     }
 
-    pub fn keep(&mut self, surface: SurfaceId, attached: &Rc<Attached>) -> Result<()> {
+    pub fn keep(&mut self, surface: SurfaceId, attached: &Rc<Attached>, rows: &Rows) -> Result<()> {
         self.last_number += 1;
 
         match &attached.buffer {
-            Buffer::Written(buffer) => self.keep_a_copy(surface, buffer)?,
+            Buffer::Written(buffer) => self.keep_a_copy(surface, buffer, rows)?,
             Buffer::Drawn(drawn) => self.keep_as_it_is(surface, drawn, attached)?,
         }
 
@@ -112,7 +112,7 @@ impl Graphics {
         Ok(())
     }
 
-    fn keep_a_copy(&mut self, surface: SurfaceId, buffer: &Written) -> Result<()> {
+    fn keep_a_copy(&mut self, surface: SurfaceId, buffer: &Written, rows: &Rows) -> Result<()> {
         let written = Some((buffer.size, buffer.has_alpha));
 
         if self
@@ -123,19 +123,24 @@ impl Graphics {
             self.kept.remove(&surface);
         }
 
-        let kept = match self.kept.entry(surface) {
-            Entry::Occupied(kept) => kept.into_mut(),
+        let (kept, rows) = match self.kept.entry(surface) {
+            Entry::Occupied(kept) => (kept.into_mut(), rows),
 
-            Entry::Vacant(free) => free.insert(Kept {
-                number: self.last_number,
-                picture: self.renderer.picture(buffer.size, buffer.has_alpha)?,
-                written,
-            }),
+            Entry::Vacant(free) => (
+                free.insert(Kept {
+                    number: self.last_number,
+                    picture: self.renderer.picture(buffer.size, buffer.has_alpha)?,
+                    written,
+                }),
+                &Rows::ALL,
+            ),
         };
 
         Ok(kept
             .picture
-            .fill(buffer.stride, |bytes| buffer.read(bytes))?)
+            .fill_rows(buffer.stride, rows.range(), |rows, bytes| {
+                buffer.read(rows.start, bytes)
+            })?)
     }
 
     fn keep_as_it_is(

@@ -1,4 +1,4 @@
-use std::{cell::RefCell, fmt, io, rc::Rc, slice};
+use std::{cell::RefCell, fmt, io, ops::Range, rc::Rc, slice};
 
 use ash::{prelude::VkResult, vk};
 use vde_core::{DmaBuf, Size};
@@ -57,9 +57,11 @@ impl Sender {
         &self,
         image: &Image,
         stride: u32,
-        read: impl FnOnce(&mut [u8]) -> io::Result<()>,
+        rows: Range<u32>,
+        read: impl FnOnce(Range<u32>, &mut [u8]) -> io::Result<()>,
     ) -> Result<()> {
         let extent = image.extent;
+        let whole = 0..extent.height;
 
         if !stride.is_multiple_of(BYTES_OF_A_PIXEL) || stride / BYTES_OF_A_PIXEL < extent.width {
             return Err(Error::Stride { stride });
@@ -70,15 +72,28 @@ impl Sender {
         self.wait(&mut sending)?;
 
         let length = stride as usize * extent.height as usize;
-        let mut sent = match sending.sent.take() {
-            Some(sent) if sent.length == length => sent,
-            _ => Mapped::of(&self.opened, length, For::Sending)?,
+        let (mut sent, rows) = match sending.sent.take() {
+            Some(sent) if sent.length == length => {
+                (sent, rows.start.min(whole.end)..rows.end.min(whole.end))
+            }
+            _ => (Mapped::of(&self.opened, length, For::Sending)?, whole),
         };
 
-        read(sent.bytes_mut()).map_err(|source| Error::Unreadable { source })?;
+        if !rows.is_empty() {
+            let bytes = rows.start as usize * stride as usize..rows.end as usize * stride as usize;
 
-        self.send(&mut sending, image, sent.raw, stride / BYTES_OF_A_PIXEL)
+            read(rows.clone(), &mut sent.bytes_mut()[bytes])
+                .map_err(|source| Error::Unreadable { source })?;
+            self.send(
+                &mut sending,
+                image,
+                sent.raw,
+                stride / BYTES_OF_A_PIXEL,
+                rows,
+            )
             .map_err(Op::SendingAPicture.failed())?;
+        }
+
         sending.sent = Some(sent);
 
         Ok(())
@@ -105,6 +120,7 @@ impl Sender {
         image: &Image,
         from: vk::Buffer,
         pixels_of_a_row: u32,
+        rows: Range<u32>,
     ) -> VkResult<()> {
         let opened = &self.opened;
         let raw = &opened.raw;
@@ -134,9 +150,20 @@ impl Sender {
         };
         let once = vk::CommandBufferBeginInfo::default()
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-        let whole = vk::BufferImageCopy::default()
+        let part = vk::BufferImageCopy::default()
+            .buffer_offset(
+                u64::from(rows.start) * u64::from(pixels_of_a_row) * u64::from(BYTES_OF_A_PIXEL),
+            )
             .buffer_row_length(pixels_of_a_row)
-            .image_extent(extent.into())
+            .image_offset(vk::Offset3D {
+                y: rows.start as i32,
+                ..vk::Offset3D::default()
+            })
+            .image_extent(vk::Extent3D {
+                width: extent.width,
+                height: rows.end - rows.start,
+                depth: 1,
+            })
             .image_subresource(vk::ImageSubresourceLayers {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
                 mip_level: 0,
@@ -161,7 +188,7 @@ impl Sender {
             self.commands,
         );
         unsafe {
-            raw.cmd_copy_buffer_to_image(self.commands, from, image, written.0, &[whole]);
+            raw.cmd_copy_buffer_to_image(self.commands, from, image, written.0, &[part]);
         }
         Turn::record(
             &[Turn {
@@ -233,10 +260,19 @@ impl Texture {
     }
 
     pub fn fill(&self, stride: u32, read: impl FnOnce(&mut [u8]) -> io::Result<()>) -> Result<()> {
+        self.fill_rows(stride, 0..self.image.extent.height, |_, bytes| read(bytes))
+    }
+
+    pub fn fill_rows(
+        &self,
+        stride: u32,
+        rows: Range<u32>,
+        read: impl FnOnce(Range<u32>, &mut [u8]) -> io::Result<()>,
+    ) -> Result<()> {
         self.sender
             .as_ref()
             .ok_or(Error::NotOurs)?
-            .fill(&self.image, stride, read)
+            .fill(&self.image, stride, rows, read)
     }
 
     pub(crate) fn of_a_program(&self) -> Option<vk::Image> {

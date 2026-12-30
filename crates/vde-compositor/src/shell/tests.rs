@@ -915,7 +915,7 @@ fn a_picture_is_read_once_and_its_buffer_given_back() {
     let unread = desk.shell.unread();
     let mut read = vec![0; 4 * 2 * 4];
 
-    written(&unread[0].1).read(&mut read).unwrap();
+    written(&unread[0].1.attached).read(0, &mut read).unwrap();
 
     assert_eq!(read, PIXEL.repeat(8));
     assert_eq!(program.heard.released, 0);
@@ -925,6 +925,37 @@ fn a_picture_is_read_once_and_its_buffer_given_back() {
 
     assert_eq!(program.heard.released, 1);
     assert!(desk.shell.unread().is_empty());
+}
+
+#[test]
+fn only_what_changed_since_it_was_read_is_read_again() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let pane = program.opened(&mut desk, 40, 40);
+    let rows = |desk: &mut Desk| desk.shell.unread().remove(0).1.rows.range();
+    let changed = |program: &Program, damage: &dyn Fn(&WlSurface)| {
+        pane.surface.attach(Some(&program.buffer(40, 40)), 0, 0);
+        damage(&pane.surface);
+        pane.surface.commit();
+    };
+
+    assert_eq!(rows(&mut desk), 0..u32::MAX);
+
+    changed(&program, &|surface| surface.damage_buffer(0, 5, 10, 3));
+    changed(&program, &|surface| surface.damage(0, 20, 10, 1));
+    desk.talk(&mut program);
+    assert_eq!(rows(&mut desk), 5..21);
+
+    changed(&program, &|surface| {
+        surface.set_buffer_scale(2);
+        surface.damage(0, 3, 10, 2);
+    });
+    desk.talk(&mut program);
+    assert_eq!(rows(&mut desk), 6..10);
+
+    changed(&program, &|_| {});
+    desk.talk(&mut program);
+    assert_eq!(rows(&mut desk), 0..u32::MAX);
 }
 
 #[test]
@@ -948,8 +979,8 @@ fn memory_taken_away_by_its_program_is_an_error_and_no_crash() {
     File::from(memory).set_len(0).unwrap();
 
     assert!(
-        written(&desk.shell.unread()[0].1)
-            .read(&mut [0; 64])
+        written(&desk.shell.unread()[0].1.attached)
+            .read(0, &mut [0; 64])
             .is_err()
     );
 }
@@ -1770,7 +1801,7 @@ fn a_picture_drawn_by_a_gpu_is_lent_until_it_is_let_go() {
     assert_eq!(desk.sizes(), [(8, 4)]);
 
     let unread = desk.shell.unread();
-    let Buffer::Drawn(known) = &unread[0].1.buffer else {
+    let Buffer::Drawn(known) = &unread[0].1.attached.buffer else {
         panic!("the picture is taken for one in shared memory");
     };
     let number = known.number;

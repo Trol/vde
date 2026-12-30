@@ -53,8 +53,10 @@ impl Buffer {
         })
     }
 
-    pub fn read(&self, into: &mut [u8]) -> io::Result<()> {
-        self.memory.read_exact_at(into, self.offset)
+    pub fn read(&self, from_row: u32, into: &mut [u8]) -> io::Result<()> {
+        let row = u64::from(from_row) * u64::from(self.stride);
+
+        self.memory.read_exact_at(into, self.offset + row)
     }
 }
 
