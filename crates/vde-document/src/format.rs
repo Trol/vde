@@ -1,6 +1,9 @@
 use std::io::{self, Write};
 
-use crate::rope::Rope;
+use crate::{
+    one_byte::{Bytes, OneByte},
+    rope::Rope,
+};
 
 const MARK: [u8; 3] = [0xef, 0xbb, 0xbf];
 const LITTLE_MARK: [u8; 2] = [0xff, 0xfe];
@@ -16,12 +19,15 @@ pub enum Error {
     NotUtf8 { at: usize },
     #[error("it says it is UTF-16, and what is at byte {at} is no letter of it")]
     NotUtf16 { at: usize },
+    #[error("{} has no {letter:?}", encoding.name())]
+    NoSuchLetter { letter: char, encoding: OneByte },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoding {
     Utf8 { has_a_mark: bool },
     Utf16 { is_big: bool },
+    OneByte(OneByte),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,7 +109,7 @@ impl Ending {
 pub fn decoded(mut bytes: Vec<u8>) -> Result<(Rope, Format)> {
     let big = bytes.starts_with(&BIG_MARK);
 
-    let (mut text, encoding) = if big || bytes.starts_with(&LITTLE_MARK) {
+    let (text, encoding) = if big || bytes.starts_with(&LITTLE_MARK) {
         (of_utf16(&bytes, big)?, Encoding::Utf16 { is_big: big })
     } else {
         let has_a_mark = bytes.starts_with(&MARK);
@@ -118,6 +124,49 @@ pub fn decoded(mut bytes: Vec<u8>) -> Result<(Rope, Format)> {
         (text, Encoding::Utf8 { has_a_mark })
     };
 
+    held(text, encoding)
+}
+
+pub fn decoded_as(bytes: &[u8], encoding: OneByte) -> Result<(Rope, Format)> {
+    held(encoding.read(bytes), Encoding::OneByte(encoding))
+}
+
+pub fn is_of_another_encoding(bytes: &[u8]) -> bool {
+    let has_a_mark = [&MARK[..], &LITTLE_MARK, &BIG_MARK]
+        .iter()
+        .any(|mark| bytes.starts_with(mark));
+
+    if has_a_mark || bytes.contains(&0) || str::from_utf8(bytes).is_ok() {
+        return false;
+    }
+
+    let controls = bytes
+        .iter()
+        .filter(|byte| byte.is_ascii_control() && !b"\t\n\r\x0c\x1b".contains(byte))
+        .count();
+
+    controls <= bytes.len() / 100
+}
+
+pub fn first_unwritable(text: &Rope, encoding: Encoding) -> Option<(usize, char)> {
+    let Encoding::OneByte(one_byte) = encoding else {
+        return None;
+    };
+    let bytes = one_byte.bytes();
+    let mut before = 0;
+
+    text.chunks(0..text.len()).find_map(|chunk| {
+        let found = chunk
+            .char_indices()
+            .find(|(_, letter)| bytes.of(*letter).is_none())
+            .map(|(at, letter)| (before + at, letter));
+
+        before += chunk.len();
+        found
+    })
+}
+
+fn held(mut text: String, encoding: Encoding) -> Result<(Rope, Format)> {
     if let Some(at) = text.find('\0') {
         return Err(Error::NotText { at });
     }
@@ -136,16 +185,38 @@ pub fn encoded(text: &Rope, format: Format, into: &mut impl Write) -> io::Result
         Encoding::Utf8 { has_a_mark: true } => into.write_all(&MARK)?,
         Encoding::Utf16 { is_big: true } => into.write_all(&BIG_MARK)?,
         Encoding::Utf16 { is_big: false } => into.write_all(&LITTLE_MARK)?,
-        Encoding::Utf8 { has_a_mark: false } => {}
+        Encoding::Utf8 { has_a_mark: false } | Encoding::OneByte(_) => {}
     }
 
     let mut bytes = Vec::new();
+    let table: Option<(OneByte, Bytes)> = match format.encoding {
+        Encoding::OneByte(one_byte) => Some((one_byte, one_byte.bytes())),
+        _ => None,
+    };
 
     for chunk in text.chunks(0..text.len()) {
         bytes.clear();
 
         match format.encoding {
             Encoding::Utf8 { .. } => bytes.extend_from_slice(chunk.as_bytes()),
+
+            Encoding::OneByte(_) => {
+                if let Some((encoding, table)) = &table {
+                    for letter in chunk.chars() {
+                        let byte = table.of(letter).ok_or_else(|| {
+                            io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                Error::NoSuchLetter {
+                                    letter,
+                                    encoding: *encoding,
+                                },
+                            )
+                        })?;
+
+                        bytes.push(byte);
+                    }
+                }
+            }
 
             Encoding::Utf16 { is_big } => {
                 for unit in chunk.encode_utf16() {
@@ -160,11 +231,11 @@ pub fn encoded(text: &Rope, format: Format, into: &mut impl Write) -> io::Result
 
         if format.ending == Ending::Cr {
             let width = match format.encoding {
-                Encoding::Utf8 { .. } => 1,
+                Encoding::Utf8 { .. } | Encoding::OneByte(_) => 1,
                 Encoding::Utf16 { .. } => 2,
             };
             let (old, new): (&[u8], &[u8]) = match format.encoding {
-                Encoding::Utf8 { .. } => (b"\n", b"\r"),
+                Encoding::Utf8 { .. } | Encoding::OneByte(_) => (b"\n", b"\r"),
                 Encoding::Utf16 { is_big: true } => (&[0, b'\n'], &[0, b'\r']),
                 Encoding::Utf16 { is_big: false } => (&[b'\n', 0], &[b'\r', 0]),
             };
@@ -214,8 +285,11 @@ fn of_utf16(bytes: &[u8], is_big: bool) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Encoding, Ending, Error, Format, decoded, encoded};
-    use crate::rope::Rope;
+    use super::{
+        Encoding, Ending, Error, Format, decoded, decoded_as, encoded, first_unwritable,
+        is_of_another_encoding,
+    };
+    use crate::{one_byte::OneByte, rope::Rope};
 
     fn utf16(text: &str, is_big: bool) -> Vec<u8> {
         std::iter::once(0xfeff)
@@ -269,6 +343,55 @@ mod tests {
             held(&mixed).replace("\r\n", "\n").replace('\n', "\r\n")
         );
         assert_eq!(held(&without), held(&mixed).replace("\r\n", "\n"));
+    }
+
+    #[test]
+    fn a_file_of_one_byte_a_letter_is_written_back_as_it_was_read() {
+        let kinds: [(&[u8], OneByte, Ending); 3] = [
+            (b"caf\xe9\r\n\x80 5\r\n", OneByte::Windows1252, Ending::CrLf),
+            (b"za\xbf\xf3\xb3\xe6\ngo", OneByte::Windows1250, Ending::Lf),
+            (b"\xc7\xc8\rold\r", OneByte::Windows1256, Ending::Cr),
+        ];
+
+        for (bytes, one_byte, ending) in kinds {
+            assert!(is_of_another_encoding(bytes), "{bytes:?}");
+
+            let (text, format) = decoded_as(bytes, one_byte).unwrap();
+            let mut written = Vec::new();
+
+            encoded(&text, format, &mut written).unwrap();
+
+            assert_eq!(format.ending, ending, "{bytes:?}");
+            assert_eq!(format.encoding, Encoding::OneByte(one_byte));
+            assert_eq!(written, bytes, "{bytes:?}");
+        }
+    }
+
+    #[test]
+    fn a_letter_that_the_encoding_lacks_is_found_and_never_written_as_another() {
+        let text = Rope::from(&*format!("{}é and then ł and ą", "line\n".repeat(900)));
+        let format = Format {
+            encoding: Encoding::OneByte(OneByte::Latin1),
+            ending: Ending::Lf,
+        };
+        let at = text.slice(0..text.len()).find('ł').unwrap();
+
+        assert_eq!(first_unwritable(&text, format.encoding), Some((at, 'ł')));
+        assert_eq!(
+            first_unwritable(&text, Encoding::OneByte(OneByte::Windows1250)),
+            None
+        );
+        assert_eq!(first_unwritable(&text, Format::default().encoding), None);
+        assert!(encoded(&text, format, &mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn only_a_text_is_taken_to_be_of_another_encoding() {
+        assert!(!is_of_another_encoding("zażółć".as_bytes()));
+        assert!(!is_of_another_encoding(b"\xff\xfea\0"));
+        assert!(!is_of_another_encoding(b"\xef\xbb\xbfcaf\xe9"));
+        assert!(!is_of_another_encoding(b"\x7fELF\0\xe9"));
+        assert!(!is_of_another_encoding(b"\x01\x02\x03\xe9 binary"));
     }
 
     #[test]

@@ -155,3 +155,14 @@ kept-put-aside =
         [few] { $count } نصوص محتفظ بها تالفة. توجد في { $folder }
        *[other] { $count } نصًا محتفظًا به تالفًا. توجد في { $folder }
     }
+not-utf8-or-utf16 = ليس UTF-8 ولا UTF-16
+not-utf8-or-utf16-choose = الملف ليس UTF-8 ولا UTF-16. اختر الترميز الذي يُقرأ به على نحو صحيح.
+what-is-it-written-in = بأي ترميز كُتب { $name }؟
+how-it-would-read = كيف سيظهر
+guessed = تخمين
+western-european = { $name } (أوروبا الغربية)
+central-european = { $name } (أوروبا الوسطى)
+arabic = { $name } (العربية)
+not-saved-no-letter = لم يُحفظ: «{ $letter }» غير موجود في { $encoding }.
+show-it = إظهاره
+save-as-utf8 = الحفظ بترميز UTF-8

@@ -12,7 +12,7 @@ use vde_core::{Key, KeyEvent, Modifiers};
 use vde_toolkit::{
     App, Desk, Element, Heeded, Input, OwnAsked, SettingsTab, TabAsked, Tone, Wish,
     config::Settings,
-    document::{Action, Encoding, Ending, Indentation, Selection, TabStop},
+    document::{Action, Encoding, Ending, Indentation, OneByte, Selection, TabStop},
     syntax::Language,
     widgets::{Measure, Rect, TabId},
 };
@@ -24,6 +24,8 @@ use crate::{
     remembered::Remembered,
     view,
 };
+
+const POLISH: &[u8] = b"Za\xbf\xf3\xb3\xe6 g\xea\x9cl\xb9 ja\x9f\xf1\r\n";
 
 struct Folder(PathBuf);
 
@@ -49,6 +51,13 @@ impl Folder {
 
     fn unsaved(&self) -> PathBuf {
         self.0.join("unsaved")
+    }
+
+    fn holds_bytes(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.0.join(name);
+
+        fs::write(&path, bytes).unwrap();
+        path
     }
 }
 
@@ -1389,4 +1398,126 @@ fn nothing_typed_into_a_menu_or_the_settings_begins_a_text() {
 
     assert_eq!(trial.hears(Input::Text("a")), Heeded::Not);
     assert!(trial.editor.is_at_the_start());
+}
+
+#[test]
+fn a_file_of_another_encoding_is_opened_once_it_is_said_what_it_is_and_saved_as_that() {
+    let folder = Folder::new("foreign");
+    let path = folder.holds_bytes("a.txt", POLISH);
+    let mut trial = Trial::opening(&path);
+
+    let State::Asking { foreign, chosen } = &trial.editor.sheet().state else {
+        panic!("{:?}", trial.editor.sheet().state);
+    };
+
+    assert_eq!(*chosen, OneByte::Windows1250);
+    assert_eq!(foreign.would_read(*chosen), "Zażółć gęślą jaźń");
+
+    view::of(&trial.editor);
+    trial.typed("x");
+    trial.say(Message::Save);
+    trial.say(Message::ChooseEncoding(OneByte::Windows1252));
+
+    assert!(matches!(
+        &trial.editor.sheet().state,
+        State::Asking {
+            chosen: OneByte::Windows1252,
+            ..
+        }
+    ));
+
+    trial.say(Message::ChooseEncoding(OneByte::Windows1250));
+    trial.say(Message::OpenInTheChosen);
+
+    assert_eq!(trial.editor.sheet().state, State::Ready);
+    assert_eq!(trial.text(), "Zażółć gęślą jaźń\r\n");
+    assert_eq!(trial.titles(), ["a.txt"]);
+    assert_eq!(
+        trial.editor.sheet().format.encoding,
+        Encoding::OneByte(OneByte::Windows1250)
+    );
+
+    trial.typed("Łódź ");
+    trial.say(Message::Save);
+
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        [&b"\xa3\xf3d\x9f "[..], POLISH].concat()
+    );
+
+    trial.say(Message::Reload);
+
+    assert_eq!(trial.text(), "Łódź Zażółć gęślą jaźń\r\n");
+    assert_eq!(trial.editor.sheet().warning, None);
+}
+
+#[test]
+fn a_letter_the_encoding_lacks_is_told_of_before_anything_is_written() {
+    let folder = Folder::new("lacks");
+    let path = folder.holds_bytes("a.txt", b"caf\xe9\n");
+    let mut trial = Trial::opening(&path);
+
+    trial.say(Message::ChooseEncoding(OneByte::Latin1));
+    trial.say(Message::OpenInTheChosen);
+    trial.edit(Action::Select {
+        selection: Selection { anchor: 6, head: 6 },
+        follows: false,
+    });
+    trial.typed("5 €");
+    trial.say(Message::CloseTheTab);
+    trial.say(Message::SaveAndClose);
+
+    assert_eq!(fs::read(&path).unwrap(), b"caf\xe9\n");
+    assert!(!trial.editor.is_at_the_start());
+    assert_eq!(
+        trial.editor.sheet().warning,
+        Some(Warning::NoSuchLetter {
+            letter: '€',
+            at: 8,
+            encoding: OneByte::Latin1,
+        })
+    );
+
+    view::of(&trial.editor);
+    trial.say(Message::ShowTheLetter);
+
+    assert_eq!(
+        trial.selection(),
+        Selection {
+            anchor: 8,
+            head: 11
+        }
+    );
+
+    trial.say(Message::SaveAsUtf8);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "café\n5 €");
+    assert_eq!(trial.editor.sheet().warning, None);
+    assert_eq!(trial.titles(), ["a.txt"]);
+}
+
+#[test]
+fn what_was_not_saved_of_a_file_of_another_encoding_comes_back_in_it() {
+    let folder = Folder::new("foreign-kept");
+    let path = folder.holds_bytes("a.txt", POLISH);
+    let (mut trial, _hears) = Trial::keeping_in(folder.unsaved());
+
+    trial.say(Message::Dropped(vec![path.clone()]));
+    trial.say(Message::OpenInTheChosen);
+    trial.typed("Łódź ");
+    trial.ends();
+
+    let mut again = Trial::started_again(folder.unsaved());
+
+    assert_eq!(
+        again.editor.sheet().format.encoding,
+        Encoding::OneByte(OneByte::Windows1250)
+    );
+
+    again.say(Message::Save);
+
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        [&b"\xa3\xf3d\x9f "[..], POLISH].concat()
+    );
 }

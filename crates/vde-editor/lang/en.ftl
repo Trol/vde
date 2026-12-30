@@ -135,3 +135,14 @@ kept-put-aside =
         [one] A kept text is damaged. It lies in { $folder }
        *[other] { $count } kept texts are damaged. They lie in { $folder }
     }
+not-utf8-or-utf16 = it is neither UTF-8 nor UTF-16
+not-utf8-or-utf16-choose = It is neither UTF-8 nor UTF-16. Choose the encoding under which it reads right.
+what-is-it-written-in = What is { $name } written in?
+how-it-would-read = How it would read
+guessed = Guess
+western-european = { $name } (Western European)
+central-european = { $name } (Central European)
+arabic = { $name } (Arabic)
+not-saved-no-letter = Not saved: “{ $letter }” is not in { $encoding }.
+show-it = Show it
+save-as-utf8 = Save as UTF-8

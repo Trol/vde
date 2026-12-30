@@ -3,7 +3,7 @@ use std::{path::PathBuf, rc::Rc};
 use vde_toolkit::{
     Afloat, Button, Drawn, Element, End, Leaf, Menus, OwnAsked, Plate, Rows, Sign, Text, Toggle,
     Tone, Typing, config,
-    document::{Encoding, Ending, Indentation, Snapshot, TabStop},
+    document::{Encoding, Ending, Indentation, OneByte, Snapshot, TabStop},
     sheet::{Change, POINTS, Reach, Sheet as Page},
     syntax::Language,
     widgets::{Entry, Icon, Ink, Size},
@@ -12,6 +12,7 @@ use vde_words::common;
 
 use crate::{
     app::{Bar, Editor, Message, Sheet, State, Warning},
+    disk::Foreign,
     recent::Lately,
     words,
 };
@@ -42,6 +43,10 @@ pub fn of(editor: &Editor) -> Element<Message> {
 
     match &sheet.state {
         State::Reading => parts.push(said("reading", words::reading().to_owned(), None)),
+        State::Asking { foreign, chosen } => {
+            parts.push(asks_the_encoding(sheet, foreign, *chosen));
+        }
+
         State::Refused(why) => parts.push(said(
             "refused",
             words::cannot_be_opened(sheet.name(), why),
@@ -169,6 +174,58 @@ fn asks_to_save(sheet: &Sheet) -> Element<Message> {
     ])
 }
 
+fn asks_the_encoding(sheet: &Sheet, foreign: &Foreign, chosen: OneByte) -> Element<Message> {
+    let others = OneByte::ALL
+        .into_iter()
+        .filter(|encoding| *encoding != foreign.guessed);
+    let choices = [foreign.guessed]
+        .into_iter()
+        .chain(others)
+        .map(|encoding| {
+            let icon = if encoding == chosen {
+                Icon::Check
+            } else {
+                Icon::Blank
+            };
+            let guess = (encoding == foreign.guessed).then(|| words::guessed().to_owned());
+
+            Element::Entry(Entry {
+                means: Message::ChooseEncoding(encoding),
+                icon,
+                text: encoding_told(encoding),
+                about: String::new(),
+                chords: guess.into_iter().collect(),
+                marked: None,
+            })
+        })
+        .collect();
+    let asked = Element::column(vec![
+        Element::prose(words::what_is_it_written_in(sheet.name()), Tone::Plain),
+        Element::prose(words::not_utf8_or_utf16_choose(), Tone::Faint),
+        Element::stacked(choices),
+        Element::label(words::how_it_would_read()),
+        Element::prose(foreign.would_read(chosen), Tone::Plain),
+    ]);
+    let answers = Element::answers(vec![
+        bare(common::close(), Message::CloseTheTab),
+        Element::main_button(common::open(), Message::OpenInTheChosen),
+    ]);
+
+    Element::stacked(vec![
+        Element::scrolled("encoding", Element::around(24.0, 18.0, asked)),
+        line(),
+        Element::around(12.0, 8.0, answers),
+    ])
+}
+
+fn encoding_told(encoding: OneByte) -> String {
+    match encoding {
+        OneByte::Windows1252 | OneByte::Latin1 => words::western_european(encoding.name()),
+        OneByte::Windows1250 | OneByte::Latin2 => words::central_european(encoding.name()),
+        OneByte::Windows1256 => words::arabic(encoding.name()),
+    }
+}
+
 fn warns(warning: &Warning) -> Element<Message> {
     let button = |text: &str, means| Element::button(text, means);
     let (told, offers) = match warning {
@@ -182,6 +239,15 @@ fn warns(warning: &Warning) -> Element<Message> {
         Warning::Gone => (
             words::file_gone().to_owned(),
             vec![button(words::understood(), Message::KeepWhatIsHere)],
+        ),
+        Warning::NoSuchLetter {
+            letter, encoding, ..
+        } => (
+            words::not_saved_no_letter(encoding.name(), letter),
+            vec![
+                bare(words::show_it(), Message::ShowTheLetter),
+                button(words::save_as_utf8(), Message::SaveAsUtf8),
+            ],
         ),
         Warning::Overwrite => (
             words::not_saved_changed().to_owned(),
@@ -465,6 +531,7 @@ fn status(editor: &Editor, sheet: &Sheet) -> Element<Message> {
         Encoding::Utf8 { has_a_mark: true } => words::utf8_with_bom(),
         Encoding::Utf16 { is_big: false } => "UTF-16 LE",
         Encoding::Utf16 { is_big: true } => "UTF-16 BE",
+        Encoding::OneByte(encoding) => encoding.name(),
     };
     let raising = |text: String, about: &str, leaf| quiet(text, None).raises(leaf).told(about);
 

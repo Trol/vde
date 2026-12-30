@@ -19,7 +19,7 @@ use std::{
 
 use rustix::process::geteuid;
 use vde_toolkit::{
-    document::{Encoding, Ending, Format, Rope},
+    document::{Encoding, Ending, Format, OneByte, Rope},
     syntax::Language,
 };
 use vde_work::Stamp;
@@ -639,6 +639,7 @@ const fn encoding_name(encoding: Encoding) -> &'static str {
         Encoding::Utf8 { has_a_mark: true } => "utf-8-mark",
         Encoding::Utf16 { is_big: false } => "utf-16-le",
         Encoding::Utf16 { is_big: true } => "utf-16-be",
+        Encoding::OneByte(encoding) => encoding.name(),
     }
 }
 
@@ -650,6 +651,7 @@ fn encoding_named(name: &str) -> Option<Encoding> {
         Encoding::Utf16 { is_big: true },
     ]
     .into_iter()
+    .chain(OneByte::ALL.map(Encoding::OneByte))
     .find(|encoding| encoding_name(*encoding) == name)
 }
 

@@ -3,11 +3,15 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use rustix::fs::OFlags;
 use vde_toolkit::{
-    document::{self, Format, Rope, decoded, encoded},
+    document::{
+        self, Format, OneByte, Rope, decoded, decoded_as, encoded, first_unwritable,
+        is_of_another_encoding,
+    },
     syntax::Language,
 };
 use vde_work::{Asked, Choosing, Chosen, Stamp, Unsaved, Wanted, answered_by, saved};
@@ -26,6 +30,30 @@ pub enum Unread {
     TooLarge,
     #[error(transparent)]
     NotText(#[from] document::Error),
+    #[error("{}", words::not_utf8_or_utf16())]
+    OfAnotherEncoding(Box<Foreign>),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Unwritten {
+    #[error(transparent)]
+    Saving(#[from] Unsaved),
+    #[error("{}", words::not_saved_no_letter(encoding.name(), letter))]
+    NoSuchLetter {
+        letter: char,
+        at: usize,
+        encoding: OneByte,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Foreign {
+    bytes: Arc<[u8]>,
+    sample: Vec<u8>,
+    pub guessed: OneByte,
+    pub stamp: Stamp,
+    pub real: PathBuf,
+    pub chosen: Option<Language>,
 }
 
 #[derive(Debug, Default)]
@@ -37,6 +65,35 @@ pub struct Held {
     pub chosen: Option<Language>,
 }
 
+impl Foreign {
+    fn of(bytes: Vec<u8>, stamp: Stamp, real: PathBuf) -> Self {
+        Self {
+            sample: telling_lines(&bytes),
+            guessed: OneByte::guessed(&bytes),
+            bytes: bytes.into(),
+            stamp,
+            real,
+            chosen: None,
+        }
+    }
+
+    pub fn would_read(&self, encoding: OneByte) -> String {
+        encoding.read(&self.sample)
+    }
+
+    pub fn read_as(&self, encoding: OneByte) -> Result<Held, Unread> {
+        let (text, format) = decoded_as(&self.bytes, encoding)?;
+
+        Ok(Held {
+            text,
+            format,
+            stamp: Some(self.stamp),
+            real: self.real.clone(),
+            chosen: self.chosen,
+        })
+    }
+}
+
 impl Unread {
     pub fn told(&self) -> String {
         match std::error::Error::source(self) {
@@ -46,7 +103,7 @@ impl Unread {
     }
 }
 
-pub fn read(path: &Path) -> Result<Held, Unread> {
+pub fn read(path: &Path, known: Option<OneByte>) -> Result<Held, Unread> {
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let opened = OpenOptions::new()
         .read(true)
@@ -86,7 +143,19 @@ pub fn read(path: &Path) -> Result<Held, Unread> {
         return Err(Unread::TooLarge);
     }
 
-    let (text, format) = decoded(bytes)?;
+    let (text, format) = match known {
+        Some(encoding) if bytes.is_ascii() || is_of_another_encoding(&bytes) => {
+            decoded_as(&bytes, encoding)?
+        }
+
+        None if is_of_another_encoding(&bytes) => {
+            let foreign = Foreign::of(bytes, stamp, real);
+
+            return Err(Unread::OfAnotherEncoding(Box::new(foreign)));
+        }
+
+        _ => decoded(bytes)?,
+    };
 
     Ok(Held {
         text,
@@ -102,10 +171,39 @@ pub fn write(
     text: &Rope,
     format: Format,
     expected: Option<Option<Stamp>>,
-) -> Result<Stamp, Unsaved> {
-    saved(path, expected, |mut into: &mut dyn Write| {
+) -> Result<Stamp, Unwritten> {
+    if let document::Encoding::OneByte(encoding) = format.encoding
+        && let Some((at, letter)) = first_unwritable(text, format.encoding)
+    {
+        return Err(Unwritten::NoSuchLetter {
+            letter,
+            at,
+            encoding,
+        });
+    }
+
+    Ok(saved(path, expected, |mut into: &mut dyn Write| {
         encoded(text, format, &mut into)
-    })
+    })?)
+}
+
+fn telling_lines(bytes: &[u8]) -> Vec<u8> {
+    const MOST_LINES: usize = 8;
+    const BEFORE_THE_FIRST: usize = 40;
+    const LONGEST: usize = 120;
+
+    let lines: Vec<&[u8]> = bytes
+        .split(|byte| matches!(byte, b'\n' | b'\r'))
+        .filter_map(|line| {
+            let first = line.iter().position(|byte| !byte.is_ascii())?;
+            let from = first.saturating_sub(BEFORE_THE_FIRST);
+
+            Some(&line[from..line.len().min(from + LONGEST)])
+        })
+        .take(MOST_LINES)
+        .collect();
+
+    lines.join(&b'\n')
 }
 
 fn chosen(choosing: &Choosing) -> io::Result<Vec<PathBuf>> {
@@ -145,9 +243,9 @@ pub fn place_to_save(folder: Option<PathBuf>, name: String) -> io::Result<Option
 mod tests {
     use std::{env, fs, path::PathBuf, process};
 
-    use vde_toolkit::document::{self, Ending};
+    use vde_toolkit::document::{self, Encoding, Ending, OneByte, Rope};
 
-    use super::{Unread, read, write};
+    use super::{Unread, Unwritten, read, write};
 
     fn folder(name: &str) -> PathBuf {
         let folder = env::temp_dir().join(format!("vde-editor-disk-{name}-{}", process::id()));
@@ -164,7 +262,7 @@ mod tests {
 
         fs::write(&path, bytes).unwrap();
 
-        let held = read(&path).unwrap();
+        let held = read(&path, None).unwrap();
 
         assert_eq!(held.format.ending, Ending::CrLf);
 
@@ -182,15 +280,81 @@ mod tests {
 
         fs::write(&program, b"\x7fELF\0\0").unwrap();
 
-        let new = read(&folder.join("new.txt")).unwrap();
+        let new = read(&folder.join("new.txt"), None).unwrap();
 
         assert_eq!((new.text.len(), new.stamp), (0, None));
         assert!(matches!(
-            read(&program),
+            read(&program, None),
             Err(Unread::NotText(document::Error::NotText { at: 4 }))
         ));
-        assert!(matches!(read(&folder), Err(Unread::NotAFile)));
-        assert!(matches!(read("/dev/zero".as_ref()), Err(Unread::NotAFile)));
+        assert!(matches!(read(&folder, None), Err(Unread::NotAFile)));
+        assert!(matches!(
+            read("/dev/zero".as_ref(), None),
+            Err(Unread::NotAFile)
+        ));
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_file_of_another_encoding_is_read_as_said_and_written_back_in_it_or_not_at_all() {
+        let folder = folder("foreign");
+        let path = folder.join("a.txt");
+        let bytes = b"plain\r\nZa\xbf\xf3\xb3\xe6 g\xea\x9cl\xb9 ja\x9f\xf1\r\n";
+
+        fs::write(&path, bytes).unwrap();
+
+        let Err(Unread::OfAnotherEncoding(foreign)) = read(&path, None) else {
+            panic!("it was not asked what the file is written in");
+        };
+
+        assert_eq!(foreign.guessed, OneByte::Windows1250);
+        assert_eq!(
+            foreign.would_read(OneByte::Windows1250),
+            "Zażółć gęślą jaźń"
+        );
+
+        let held = foreign.read_as(foreign.guessed).unwrap();
+
+        assert_eq!(
+            held.format.encoding,
+            Encoding::OneByte(OneByte::Windows1250)
+        );
+
+        let stamp = write(&path, &held.text, held.format, Some(held.stamp)).unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+
+        let with_arabic = Rope::from("ب");
+
+        assert!(matches!(
+            write(&path, &with_arabic, held.format, Some(Some(stamp))),
+            Err(Unwritten::NoSuchLetter {
+                letter: 'ب',
+                at: 0,
+                ..
+            })
+        ));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+
+        let again = read(&path, Some(OneByte::Windows1250)).unwrap();
+
+        assert_eq!(again.format.encoding, held.format.encoding);
+
+        fs::write(&path, "plain").unwrap();
+
+        let plain = read(&path, Some(OneByte::Windows1250)).unwrap();
+
+        assert_eq!(plain.format.encoding, held.format.encoding);
+
+        fs::write(&path, "zażółć").unwrap();
+
+        let made_over = read(&path, Some(OneByte::Windows1250)).unwrap();
+
+        assert_eq!(
+            made_over.format.encoding,
+            Encoding::Utf8 { has_a_mark: false }
+        );
 
         fs::remove_dir_all(&folder).unwrap();
     }

@@ -139,3 +139,14 @@ kept-put-aside =
         [few] { $count } przechowane teksty są uszkodzone. Leżą w { $folder }
        *[other] { $count } przechowanych tekstów jest uszkodzonych. Leżą w { $folder }
     }
+not-utf8-or-utf16 = to nie jest ani UTF-8, ani UTF-16
+not-utf8-or-utf16-choose = Ten plik nie jest ani w UTF-8, ani w UTF-16. Wybierz kodowanie, w którym czyta się poprawnie.
+what-is-it-written-in = W jakim kodowaniu zapisano { $name }?
+how-it-would-read = Tak będzie wyglądać
+guessed = Przypuszczenie
+western-european = { $name } (zachodnioeuropejskie)
+central-european = { $name } (środkowoeuropejskie)
+arabic = { $name } (arabskie)
+not-saved-no-letter = Nie zapisano: znaku „{ $letter }” nie ma w { $encoding }.
+show-it = Pokaż
+save-as-utf8 = Zapisz jako UTF-8

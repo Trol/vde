@@ -299,6 +299,11 @@ folder of its own there and holds a lock of the kernel on it, so only what a pro
 one editor alone. A text over 32 MiB is not kept, nor anything by an editor that runs as root, and a file that cannot be read
 is put aside in `unsaved/damaged`.
 
+**A file that is neither UTF-8 nor UTF-16 is not guessed at silently.** `vde-editor` shows how its telling lines would read in
+Latin-1, Windows-1252, Windows-1250, ISO 8859-2 or Windows-1256, with the likeliest chosen first, and writes it back in the one the
+person said. A letter which that one lacks stops the save before anything is written. Such files are offered only where no byte is
+empty and next to none is a control, so that programs are still refused.
+
 **What is told about a file is read on another thread**, such as what a camera wrote into a picture (`vde-picture`) or how
 long a film is (`media.rs` of `vde-files`). Files are not trusted: these readers take only as many parts and bytes as they
 are set to, follow no place that lies outside the file, and leave out what they cannot make out.

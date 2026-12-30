@@ -98,6 +98,7 @@ clap = {
 cosmic-text = { version = "0.19.0", default-features = false, features = ["std", "swash"] }
 crypto-bigint = { version = "0.7.12", default-features = false, features = ["zeroize"] }
 drm = { version = "0.15.0", default-features = false }
+encoding_rs = { version = "0.8.35", default-features = false, features = ["alloc"] }
 evdev = { version = "0.13.2", default-features = false }
 fluent-syntax = { version = "0.12.0", default-features = false }
 fontconfig-parser = { version = "0.5.8", default-features = false }

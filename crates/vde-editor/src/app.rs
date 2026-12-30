@@ -14,7 +14,8 @@ use vde_toolkit::{
     Post, SettingsTab, TabAsked, TitleButton, Tone,
     config::{self, Settings},
     document::{
-        Action, Document, Ending, Format, Indentation, Needle, Rope, Selection, TabStop, Tally,
+        Action, Document, Encoding, Ending, Format, Indentation, Needle, OneByte, Rope, Selection,
+        TabStop, Tally,
     },
     sheet::Change,
     syntax::{Colouring, Language},
@@ -25,7 +26,7 @@ use vde_words::common;
 use vde_work::{Stamp, Unsaved, Watch};
 
 use crate::{
-    disk::{self, Held, Unread},
+    disk::{self, Foreign, Held, Unread, Unwritten},
     keeper::{Keep, Keeper},
     kept::{self, Heard, KeptText, KeptWriter, MOST_KEPT, Pace, Position, Restored, TakenBack},
     recent::{self, Lately, Recent},
@@ -104,6 +105,10 @@ pub enum Message {
     Reload,
     KeepWhatIsHere,
     SaveOver,
+    SaveAsUtf8,
+    ShowTheLetter,
+    ChooseEncoding(OneByte),
+    OpenInTheChosen,
     SaveAndClose,
     CloseWithoutSaving,
     DoNotClose,
@@ -133,7 +138,7 @@ pub struct Saved {
     pub real: PathBuf,
     pub text: Rope,
     pub ending: Ending,
-    pub outcome: Arc<Result<Stamp, Unsaved>>,
+    pub outcome: Arc<Result<Stamp, Unwritten>>,
 }
 
 #[derive(Debug)]
@@ -141,7 +146,13 @@ pub enum Job {
     Read {
         tab: TabId,
         path: PathBuf,
+        known: Option<OneByte>,
         remembered_at: Option<PathBuf>,
+    },
+    Decode {
+        tab: TabId,
+        foreign: Box<Foreign>,
+        encoding: OneByte,
     },
     Convert {
         tab: TabId,
@@ -178,6 +189,10 @@ pub enum Job {
 #[derive(Debug, PartialEq, Eq)]
 pub enum State {
     Reading,
+    Asking {
+        foreign: Box<Foreign>,
+        chosen: OneByte,
+    },
     Ready,
     Refused(String),
 }
@@ -188,6 +203,11 @@ pub enum Warning {
     Gone,
     Overwrite,
     NotSaved(String),
+    NoSuchLetter {
+        letter: char,
+        at: usize,
+        encoding: OneByte,
+    },
 }
 
 #[derive(Debug)]
@@ -276,16 +296,36 @@ impl Job {
             Self::Read {
                 tab,
                 path,
+                known,
                 remembered_at,
             } => {
-                let read = disk::read(&path).map(|held| Held {
-                    chosen: remembered_at
-                        .and_then(|place| Remembered::load_from(&place).of(&held.real)),
-                    ..held
-                });
+                let chosen = |real: &Path| {
+                    remembered_at
+                        .as_deref()
+                        .and_then(|place| Remembered::load_from(place).of(real))
+                };
+                let read = match disk::read(&path, known) {
+                    Ok(held) => Ok(Held {
+                        chosen: chosen(&held.real),
+                        ..held
+                    }),
+
+                    Err(Unread::OfAnotherEncoding(mut foreign)) => {
+                        foreign.chosen = chosen(&foreign.real);
+                        Err(Unread::OfAnotherEncoding(foreign))
+                    }
+
+                    Err(error) => Err(error),
+                };
 
                 Some(Message::Read(tab, Arc::new(read)))
             }
+
+            Self::Decode {
+                tab,
+                foreign,
+                encoding,
+            } => Some(Message::Read(tab, Arc::new(foreign.read_as(encoding)))),
 
             Self::Convert { tab, text, ending } => Some(Message::Converted {
                 tab,
@@ -592,12 +632,37 @@ impl Editor {
 
     fn read(&mut self, tab: TabId, path: PathBuf) {
         let remembered_at = self.remembered_at.clone();
+        let known = self
+            .sheets
+            .get(&tab)
+            .filter(|sheet| sheet.state == State::Ready)
+            .and_then(|sheet| match sheet.format.encoding {
+                Encoding::OneByte(encoding) => Some(encoding),
+                _ => None,
+            });
 
         self.jobs.push(Job::Read {
             tab,
             path,
+            known,
             remembered_at,
         });
+    }
+
+    fn open_in_the_chosen(&mut self) {
+        let tab = self.focused();
+        let sheet = self.sheet_mut();
+
+        if let State::Asking { foreign, chosen } = &sheet.state {
+            let (foreign, encoding) = (foreign.clone(), *chosen);
+
+            sheet.state = State::Reading;
+            self.jobs.push(Job::Decode {
+                tab,
+                foreign,
+                encoding,
+            });
+        }
     }
 
     fn open_a_tab(&mut self, sheet: Sheet) {
@@ -660,6 +725,14 @@ impl Editor {
 
             Err(error) if is_read_again => {
                 desk.say(words::not_read_again(error.told()));
+            }
+
+            Err(Unread::OfAnotherEncoding(foreign)) => {
+                sheet.real = foreign.real.clone();
+                sheet.state = State::Asking {
+                    chosen: foreign.guessed,
+                    foreign: foreign.clone(),
+                };
             }
 
             Err(error) => sheet.state = State::Refused(error.told()),
@@ -1119,8 +1192,17 @@ impl Editor {
             Err(error) => {
                 sheet.closes_once_saved = false;
                 sheet.warning = Some(match error {
-                    Unsaved::Changed { .. } => Warning::Overwrite,
-                    error => Warning::NotSaved(told(error)),
+                    Unwritten::Saving(Unsaved::Changed { .. }) => Warning::Overwrite,
+                    Unwritten::Saving(error) => Warning::NotSaved(told(error)),
+                    Unwritten::NoSuchLetter {
+                        letter,
+                        at,
+                        encoding,
+                    } => Warning::NoSuchLetter {
+                        letter: *letter,
+                        at: *at,
+                        encoding: *encoding,
+                    },
                 });
                 self.is_leaving = false;
                 self.turn_to(tab);
@@ -1642,6 +1724,30 @@ impl Editor {
                     self.write(tab, path, None);
                 }
             }
+
+            Message::SaveAsUtf8 => {
+                let sheet = self.sheet_mut();
+
+                sheet.format.encoding = Encoding::Utf8 { has_a_mark: false };
+                sheet.warning = None;
+                self.save(self.focused());
+            }
+
+            Message::ShowTheLetter => {
+                let sheet = self.sheet_mut();
+
+                if let Some(Warning::NoSuchLetter { letter, at, .. }) = sheet.warning {
+                    sheet.document.show(&(at..at + letter.len_utf8()));
+                }
+            }
+
+            Message::ChooseEncoding(encoding) => {
+                if let State::Asking { chosen, .. } = &mut self.sheet_mut().state {
+                    *chosen = encoding;
+                }
+            }
+
+            Message::OpenInTheChosen => self.open_in_the_chosen(),
 
             Message::SaveAndClose => {
                 if let Some(tab) = self.closing.take()
