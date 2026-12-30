@@ -112,7 +112,7 @@ fn game() -> Game {
 
 impl Game {
     fn moves(&mut self, right: f64, down: f64) {
-        self.desk.hear(Input::Moved { right, down });
+        self.desk.hear(Input::moved(right, down));
         self.desk.talk(&mut self.program);
     }
 

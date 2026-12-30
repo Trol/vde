@@ -171,6 +171,16 @@ impl Shell {
             .surfaces
             .get(&origin)
             .map(|surface| surface.raw.clone());
+
+        if let Some(origin) = &origin {
+            self.steer_with_the_finger_on(|shell, surface| {
+                shell
+                    .surfaces
+                    .get(&surface)
+                    .is_some_and(|surface| surface.raw.id().same_client_as(&origin.id()))
+            });
+        }
+
         let pointed_at = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id));
         let is_held = self.seat.is_pressed()
             && !self.is_dragging()

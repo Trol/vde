@@ -48,8 +48,8 @@ cannot name its layouts of memory in a virtual machine.
 `vde-session`, started from a console of your own, lights the real screens. Ctrl+Alt+F1 to F12 go to another
 console, and Ctrl+Alt+Backspace ends it.
 
-The keyboard is an English one, and a screen is scaled by how dense it is, unless `~/.config/vde/settings.toml`
-says otherwise. `cargo xtask vm` reads that file too, and takes the layout of your console where it names none.
+The keyboard is that of the machine's console, and a screen is scaled by how dense it is, unless
+`~/.config/vde/settings.toml` says otherwise. `cargo xtask vm` reads that file too.
 `doctor` names the screens; the one of the virtual machine is `Virtual-1`.
 
 ```toml
@@ -58,6 +58,12 @@ layout = "it"
 
 [screens.DP-1]
 scale = 1.5
+
+[pointer]
+speed = -0.5
+
+[touchpad]
+clicks = "by-place"
 
 [panel]
 edge = "bottom"

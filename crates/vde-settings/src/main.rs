@@ -1,10 +1,12 @@
 mod error;
+mod pointing;
 mod screens;
 
 use std::{env, path::PathBuf, process::ExitCode};
 
 use vde_config::{
-    Arranged, Buttons, Corner, Notifications, Opens, Panel, Part, Rest, Settings, Start, Text,
+    Arranged, Buttons, Corner, Keyboard, Notifications, Opens, Panel, Part, Rest, Settings, Start,
+    Text,
 };
 use vde_core::Edge;
 use vde_theme::Appearance;
@@ -45,6 +47,9 @@ const LOCKS: &str = "rest.locks";
 const LAYOUT: &str = "keyboard.layout";
 const VARIANT: &str = "keyboard.variant";
 const OPTIONS: &str = "keyboard.options";
+const REPEATS_AFTER: &str = "keyboard.repeats-after";
+const REPEATS_A_SECOND: &str = "keyboard.repeats-a-second";
+const NUMBERS: &str = "keyboard.numbers";
 const USUAL_POINTER_SIZE: u32 = 24;
 
 const USUAL: &str = "The usual one";
@@ -174,6 +179,12 @@ impl SettingsApp {
                     .map(str::to_owned)
                     .collect();
             }
+            REPEATS_AFTER => settings.keyboard.repeats_after = whole(usual.keyboard.repeats_after),
+            REPEATS_A_SECOND => {
+                settings.keyboard.repeats_a_second = whole(usual.keyboard.repeats_a_second);
+            }
+            NUMBERS => settings.keyboard.locks_numbers = *said == Said::Yes(true),
+            _ if pointing::is_changed(settings, key, said) => {}
             _ => screens::changed(settings, &self.screens, key, said),
         }
     }
@@ -569,6 +580,57 @@ impl SettingsApp {
     }
 }
 
+fn of_what_keys_do(keyboard: &Keyboard) -> Vec<Field> {
+    let usual = Keyboard::default();
+    let (a_second, after) = keyboard.repeats();
+    let waits = |after: u32| {
+        let Control::Number(number) = number(
+            after,
+            (Keyboard::SHORTEST_WAIT, Keyboard::LONGEST_WAIT),
+            "ms",
+        ) else {
+            return Control::switch(false);
+        };
+
+        Control::Number(Number {
+            step: 50.0,
+            ..number
+        })
+    };
+    let times = |count: u32| number(count, (0, Keyboard::FASTEST), "/s");
+
+    [
+        Field::new(
+            REPEATS_AFTER,
+            "Repeats after",
+            "How long a key is held before it types again",
+            waits(after),
+            &waits(usual.repeats_after),
+        ),
+        Field::new(
+            REPEATS_A_SECOND,
+            "Repeats",
+            "How often it types from then on. With 0 it types once",
+            times(a_second),
+            &times(usual.repeats_a_second),
+        ),
+        Field::new(
+            NUMBERS,
+            "Num Lock from the start",
+            "The keys on the right type numbers",
+            Control::switch(keyboard.locks_numbers),
+            &Control::switch(usual.locks_numbers),
+        ),
+    ]
+    .into_iter()
+    .map(|field| Field {
+        section: 5,
+        group: "Keys",
+        ..field
+    })
+    .collect()
+}
+
 impl Choices {
     fn here() -> Self {
         let fonts = Fonts::default();
@@ -594,7 +656,12 @@ impl Book for SettingsApp {
             ("Start menu", Icon::Start, vec!["Menu"]),
             ("Notifications", Icon::Bell, vec!["Shown"]),
             ("Screens", Icon::Maximize, screens::groups(&self.screens)),
-            ("Keyboard", Icon::Keys, vec!["Layout"]),
+            ("Keyboard", Icon::Keys, vec!["Layout", "Keys"]),
+            (
+                "Mouse and touchpad",
+                Icon::Pointer,
+                pointing::GROUPS.to_vec(),
+            ),
         ]
         .into_iter()
         .map(|(name, icon, groups)| Section {
@@ -615,6 +682,8 @@ impl Book for SettingsApp {
             .chain(screens::fields(&self.settings, &self.screens))
             .chain(self.of_rest())
             .chain(self.of_the_keyboard())
+            .chain(of_what_keys_do(&self.settings.keyboard))
+            .chain(pointing::fields(&self.settings))
             .collect()
     }
 }
@@ -851,6 +920,8 @@ mod tests {
         app.change("scale.DP-1", &Said::Fraction(1.5));
         app.change(LAYOUT, &text(" us,it "));
         app.change(OPTIONS, &text("ctrl:nocaps, ,compose:ralt"));
+        app.change("pointer.speed", &Said::Fraction(-0.5));
+        app.change("touchpad.taps", &Said::Yes(false));
 
         assert_eq!(app.settings.screens["DP-1"].scale, Some(1.5));
         assert_eq!(app.settings.keyboard.layout.as_deref(), Some("us,it"));
@@ -859,11 +930,18 @@ mod tests {
             ["ctrl:nocaps", "compose:ralt"]
         );
 
+        assert_eq!(app.settings.pointer.speed, -0.5);
+        assert!(!app.settings.touchpad.taps);
+
+        app.change("pointer.speed", &Said::AsMade);
+        app.change("touchpad.taps", &Said::AsMade);
         app.change("scale.DP-1", &Said::Fraction(0.0));
         app.change(LAYOUT, &Said::AsMade);
         app.change(OPTIONS, &text(""));
 
         assert_eq!(app.settings.screens["DP-1"].scale, None);
         assert_eq!(app.settings.keyboard, Settings::default().keyboard);
+        assert_eq!(app.settings.pointer, Settings::default().pointer);
+        assert_eq!(app.settings.touchpad, Settings::default().touchpad);
     }
 }

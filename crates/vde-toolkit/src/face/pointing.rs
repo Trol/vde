@@ -83,6 +83,16 @@ impl<A: App> Face<A> {
         }
     }
 
+    pub fn is_let_go_by_the_finger(&mut self, now: Instant) {
+        self.let_it_coast(now);
+
+        if self.speed.is_none() {
+            self.move_to(None, now);
+        } else {
+            self.is_let_go = true;
+        }
+    }
+
     pub(super) fn coast(&mut self, now: Instant) {
         let Some((speed, last)) = self.speed.take() else {
             return;
@@ -94,6 +104,10 @@ impl<A: App> Face<A> {
         let speed = speed * (-step * SLOWS_BY).exp();
 
         self.speed = (speed.abs() > SLOWEST).then_some((speed, now));
+
+        if self.speed.is_none() && std::mem::take(&mut self.is_let_go) {
+            self.move_to(None, now);
+        }
     }
 
     pub fn scroll(&mut self, by: f32, is_by_hand: bool, now: Instant) {
@@ -162,6 +176,7 @@ impl<A: App> Face<A> {
 
     pub fn move_to(&mut self, surface: Option<(f64, f64)>, now: Instant) {
         self.settle(now);
+        self.is_let_go = false;
 
         let before = self.under();
 
@@ -714,6 +729,14 @@ impl<A: App> Face<A> {
             return false;
         }
 
+        let is_on_an_edge = self
+            .surface
+            .is_some_and(|(x, y)| self.extent.edges_at(x, y).is_some());
+
+        if is_on_an_edge || self.part_at().is_some() {
+            return true;
+        }
+
         if self.is_a_book() {
             return self
                 .app
@@ -732,10 +755,8 @@ impl<A: App> Face<A> {
                 });
         }
 
-        self.part_at().is_some()
-            || self
-                .page
-                .at(x, y)
-                .is_some_and(|target| matches!(target.deed, Deed::Slide { .. }))
+        self.page
+            .at(x, y)
+            .is_some_and(|target| matches!(target.deed, Deed::Slide { .. }))
     }
 }

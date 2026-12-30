@@ -20,6 +20,25 @@ impl Turn {
         matches!(self, Self::Quarter | Self::ThreeQuarters)
     }
 
+    #[must_use]
+    pub const fn back(self) -> Self {
+        match self {
+            Self::Upright => Self::Upright,
+            Self::Quarter => Self::ThreeQuarters,
+            Self::Half => Self::Half,
+            Self::ThreeQuarters => Self::Quarter,
+        }
+    }
+
+    pub fn found(self, [across, down]: [f64; 2]) -> [f64; 2] {
+        match self {
+            Self::Upright => [across, down],
+            Self::Quarter => [down, 1.0 - across],
+            Self::Half => [1.0 - across, 1.0 - down],
+            Self::ThreeQuarters => [1.0 - down, across],
+        }
+    }
+
     pub const fn size(self, Size { width, height }: Size) -> Size {
         if self.lies_on_its_side() {
             Size {
@@ -60,12 +79,7 @@ impl Turned {
             across
         };
 
-        match self.turn {
-            Turn::Upright => [across, down],
-            Turn::Quarter => [down, 1.0 - across],
-            Turn::Half => [1.0 - across, 1.0 - down],
-            Turn::ThreeQuarters => [1.0 - down, across],
-        }
+        self.turn.found([across, down])
     }
 }
 

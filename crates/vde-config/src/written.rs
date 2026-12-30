@@ -136,6 +136,89 @@ impl Settings {
                 self.pointer.size.map(|size| i64::from(size).into()),
             ),
             (
+                ["keyboard", "repeats-after"],
+                unless_usual(&self.keyboard.repeats_after, &usual.keyboard.repeats_after),
+            ),
+            (
+                ["keyboard", "repeats-a-second"],
+                unless_usual(
+                    &self.keyboard.repeats_a_second,
+                    &usual.keyboard.repeats_a_second,
+                ),
+            ),
+            (
+                ["keyboard", "numbers"],
+                unless_usual(&self.keyboard.locks_numbers, &usual.keyboard.locks_numbers),
+            ),
+            (
+                ["pointer", "speed"],
+                unless_usual(&self.pointer.speed, &usual.pointer.speed),
+            ),
+            (
+                ["pointer", "pace"],
+                unless_usual(&self.pointer.pace, &usual.pointer.pace),
+            ),
+            (
+                ["pointer", "scroll-speed"],
+                unless_usual(&self.pointer.scroll_speed, &usual.pointer.scroll_speed),
+            ),
+            (
+                ["pointer", "natural-scrolling"],
+                unless_usual(
+                    &self.pointer.scrolls_naturally,
+                    &usual.pointer.scrolls_naturally,
+                ),
+            ),
+            (
+                ["pointer", "left-handed"],
+                unless_usual(&self.pointer.is_left_handed, &usual.pointer.is_left_handed),
+            ),
+            (
+                ["touchpad", "on"],
+                unless_usual(&self.touchpad.is_on, &usual.touchpad.is_on),
+            ),
+            (
+                ["touchpad", "speed"],
+                unless_usual(&self.touchpad.speed, &usual.touchpad.speed),
+            ),
+            (
+                ["touchpad", "pace"],
+                unless_usual(&self.touchpad.pace, &usual.touchpad.pace),
+            ),
+            (
+                ["touchpad", "scroll-speed"],
+                unless_usual(&self.touchpad.scroll_speed, &usual.touchpad.scroll_speed),
+            ),
+            (
+                ["touchpad", "natural-scrolling"],
+                unless_usual(
+                    &self.touchpad.scrolls_naturally,
+                    &usual.touchpad.scrolls_naturally,
+                ),
+            ),
+            (
+                ["touchpad", "taps"],
+                unless_usual(&self.touchpad.taps, &usual.touchpad.taps),
+            ),
+            (
+                ["touchpad", "drags-after-a-tap"],
+                unless_usual(
+                    &self.touchpad.drags_after_a_tap,
+                    &usual.touchpad.drags_after_a_tap,
+                ),
+            ),
+            (
+                ["touchpad", "clicks"],
+                unless_usual(&self.touchpad.clicks, &usual.touchpad.clicks),
+            ),
+            (
+                ["touchpad", "rests-while-typing"],
+                unless_usual(
+                    &self.touchpad.rests_while_typing,
+                    &usual.touchpad.rests_while_typing,
+                ),
+            ),
+            (
                 ["notifications", "corner"],
                 unless_usual(&self.notifications.corner, &usual.notifications.corner),
             ),
@@ -345,8 +428,9 @@ mod tests {
     use vde_theme::Appearance;
 
     use crate::{
-        Arranged, Buttons, Corner, Error, Files, Icons, Keyboard, Notifications, Opens, Panel,
-        Part, Pointer, Rest, Screen, Settings, Sorted, Start, Text, Varies, Wallpaper,
+        Arranged, Buttons, Clicks, Corner, Error, Files, Icons, Keyboard, Notifications, Opens,
+        Pace, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start, Text, Touchpad, Varies,
+        Wallpaper,
     };
 
     struct Folder(PathBuf);
@@ -373,6 +457,9 @@ mod tests {
                 layout: Some("us,it".to_owned()),
                 variant: "intl".to_owned(),
                 options: vec!["ctrl:nocaps".to_owned()],
+                repeats_after: 300,
+                repeats_a_second: 40,
+                locks_numbers: true,
             },
             screens: BTreeMap::from([(
                 "DP-1".to_owned(),
@@ -400,6 +487,22 @@ mod tests {
             pointer: Pointer {
                 theme: Some("Adwaita".to_owned()),
                 size: Some(32),
+                speed: -0.5,
+                pace: Pace::Grows,
+                scroll_speed: 1.5,
+                scrolls_naturally: true,
+                is_left_handed: true,
+            },
+            touchpad: Touchpad {
+                is_on: false,
+                speed: 0.25,
+                pace: Pace::Even,
+                scroll_speed: 0.5,
+                scrolls_naturally: false,
+                taps: false,
+                drags_after_a_tap: false,
+                clicks: Clicks::ByPlace,
+                rests_while_typing: false,
             },
             panel: Panel {
                 edge: Edge::Left,

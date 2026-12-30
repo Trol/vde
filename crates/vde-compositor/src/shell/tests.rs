@@ -2,6 +2,7 @@ mod capture;
 mod clipboard;
 mod colours;
 mod filling;
+mod gestures;
 mod heads;
 mod idle;
 mod knobs;
@@ -14,6 +15,7 @@ mod parts;
 mod pointers;
 mod screens;
 mod switching;
+mod touching;
 mod watcher;
 
 use std::{
@@ -152,6 +154,9 @@ struct Heard {
     listed: Vec<ExtForeignToplevelHandleV1>,
     coloured: colours::Coloured,
     managed: heads::Managed,
+    touched: Vec<touching::Touched>,
+    gestured: Vec<gestures::Gestured>,
+    glided: Vec<gestures::Glided>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -752,6 +757,19 @@ impl Dispatch<WlPointer, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        match event {
+            wl_pointer::Event::AxisSource { axis_source } => {
+                heard.glided.push(gestures::Glided::From(axis_source));
+            }
+            wl_pointer::Event::Axis { axis, value, .. } => {
+                heard.glided.push(gestures::Glided::By(axis, value));
+            }
+            wl_pointer::Event::AxisStop { axis, .. } => {
+                heard.glided.push(gestures::Glided::Stops(axis));
+            }
+            _ => {}
+        }
+
         heard.pointed.push(match event {
             wl_pointer::Event::Enter {
                 surface_x: x,
@@ -1452,10 +1470,7 @@ fn the_pointer_is_told_where_it_is_in_the_window_below_it() {
     );
     assert_eq!(desk.shell.pointer().unwrap().at, Point { x: 10, y: 10 });
 
-    desk.hear(Input::Moved {
-        right: -5000.0,
-        down: 5000.0,
-    });
+    desk.hear(Input::moved(-5000.0, 5000.0));
     assert_eq!(desk.shell.pointer().unwrap().at, Point { x: 0, y: 799 });
 }
 
@@ -2127,10 +2142,7 @@ fn a_window_is_told_the_scale_of_the_screen_it_is_on() {
     desk.press(LEFT);
     pane.toplevel._move(&program.global(), 0);
     desk.talk(&mut program);
-    desk.hear(Input::Moved {
-        right: 600.0,
-        down: 0.0,
-    });
+    desk.hear(Input::moved(600.0, 0.0));
     desk.shell.was_stale(Duration::ZERO);
     desk.talk(&mut program);
 

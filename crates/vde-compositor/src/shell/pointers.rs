@@ -76,7 +76,7 @@ impl Hold {
 }
 
 impl Shell {
-    pub(super) fn moves_by(&self, (right, down): (f64, f64), at: Duration) {
+    pub(super) fn moves_by(&self, (right, down): (f64, f64), bare: (f64, f64), at: Duration) {
         let Some(surface) = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id)) else {
             return;
         };
@@ -84,7 +84,7 @@ impl Shell {
 
         for relative in &self.pointers.relatives {
             if relative.id().same_client_as(&surface.raw.id()) {
-                relative.relative_motion((at >> 32) as u32, at as u32, right, down, right, down);
+                relative.relative_motion((at >> 32) as u32, at as u32, right, down, bare.0, bare.1);
             }
         }
     }

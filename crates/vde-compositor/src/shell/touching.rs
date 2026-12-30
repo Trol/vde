@@ -1,0 +1,331 @@
+use vde_core::Turn;
+use vde_input::Touch;
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, Resource,
+    backend::ClientId,
+    protocol::{
+        wl_seat::{Capability, WlSeat},
+        wl_touch::{self, WlTouch},
+    },
+};
+
+use super::{Shell, seat::LEFT, surface::SurfaceId};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Finger {
+    number: i32,
+    surface: SurfaceId,
+    at: (f64, f64),
+}
+
+#[derive(Debug, Default)]
+pub struct Touches {
+    pub is_possible: bool,
+    seats: Vec<WlSeat>,
+    raws: Vec<WlTouch>,
+    fingers: Vec<Finger>,
+    steers: Option<i32>,
+    unframed: Vec<WlTouch>,
+}
+
+impl Touches {
+    pub fn is_offered_to(&mut self, seat: WlSeat) {
+        seat.capabilities(self.capabilities());
+        self.seats.push(seat);
+    }
+
+    pub fn is_heard_by(&mut self, touch: WlTouch) {
+        self.raws.push(touch);
+    }
+
+    pub const fn is_steering(&self) -> bool {
+        self.steers.is_some()
+    }
+
+    fn capabilities(&self) -> Capability {
+        let always = Capability::Pointer | Capability::Keyboard;
+
+        if self.is_possible {
+            always | Capability::Touch
+        } else {
+            always
+        }
+    }
+
+    fn of<'a>(&'a self, of: &'a impl Resource) -> impl Iterator<Item = &'a WlTouch> {
+        self.raws
+            .iter()
+            .filter(|touch| touch.id().same_client_as(&of.id()))
+    }
+}
+
+impl Shell {
+    pub fn can_be_touched(&mut self, is_possible: bool) {
+        if self.touches.is_possible == is_possible {
+            return;
+        }
+
+        self.touches.is_possible = is_possible;
+
+        for seat in &self.touches.seats {
+            seat.capabilities(self.touches.capabilities());
+        }
+
+        if !is_possible {
+            self.lift_every_finger();
+        }
+    }
+
+    pub(super) fn touched(&mut self, touch: Touch, time: u32) {
+        match touch {
+            Touch::Lands {
+                finger,
+                across,
+                down,
+            } => {
+                let at = self.touched_place([across, down]);
+
+                self.a_finger_lands(finger, at, time);
+            }
+
+            Touch::Moves {
+                finger,
+                across,
+                down,
+            } => {
+                let at = self.touched_place([across, down]);
+
+                self.a_finger_moves(finger, at, time);
+            }
+
+            Touch::Lifts { finger } => self.a_finger_lifts(finger, time),
+
+            Touch::AllTold => {
+                for touch in self.touches.unframed.drain(..) {
+                    touch.frame();
+                }
+            }
+        }
+    }
+
+    fn touched_place(&self, share: [f64; 2]) -> (f64, f64) {
+        const BUILT_IN: [&str; 3] = ["eDP", "LVDS", "DSI"];
+
+        let screen = self
+            .screens
+            .iter()
+            .find(|screen| {
+                BUILT_IN
+                    .iter()
+                    .any(|kind| screen.shown.name.starts_with(kind))
+            })
+            .or_else(|| self.screens.first());
+        let (area, turned) = screen.map_or_else(
+            || (self.home(), Turn::Upright),
+            |screen| (screen.area, screen.shown.turned),
+        );
+        let [across, down] = turned.back().found(share);
+        let along = |from: i32, length: i32, share: f64| {
+            (f64::from(from) + share * f64::from(length)).min(f64::from(from + length) - 1.0)
+        };
+
+        (
+            along(area.origin.x, area.size.width, across),
+            along(area.origin.y, area.size.height, down),
+        )
+    }
+
+    fn a_finger_lands(&mut self, number: i32, at: (f64, f64), time: u32) {
+        self.hide_the_pointer();
+
+        if self.is_dragging() || self.touches.is_steering() {
+            return;
+        }
+
+        self.stop_switching(true);
+        self.dismiss_menus_away_from(at);
+
+        let touched = self.below(at).map(|placed| placed.surface);
+        let understands = touched
+            .and_then(|id| self.surfaces.get(&id))
+            .is_some_and(|surface| self.touches.of(&surface.raw).next().is_some());
+
+        let Some(surface) = touched.filter(|_| understands) else {
+            if self.touches.fingers.is_empty() {
+                self.touches.steers = Some(number);
+                self.point_at(at, time);
+                self.click(LEFT, true, time);
+            }
+
+            return;
+        };
+
+        self.click_a_part(touched);
+
+        if let Some(window) = self.window_of(surface) {
+            self.bring(window);
+        }
+
+        let serial = self.next_serial();
+        let (x, y) = self.place_on(touched, at);
+
+        self.touches.fingers.push(Finger {
+            number,
+            surface,
+            at,
+        });
+        self.tell_the_touched(surface, |touch, raw| {
+            touch.down(serial, time, raw, number, x, y);
+        });
+    }
+
+    fn a_finger_moves(&mut self, number: i32, at: (f64, f64), time: u32) {
+        if self.touches.steers == Some(number) {
+            self.point_at(at, time);
+            return;
+        }
+
+        let Some(finger) = self
+            .touches
+            .fingers
+            .iter_mut()
+            .find(|finger| finger.number == number)
+        else {
+            return;
+        };
+
+        finger.at = at;
+
+        let surface = finger.surface;
+        let (x, y) = self.place_on(Some(surface), at);
+
+        self.tell_the_touched(surface, |touch, _| touch.motion(time, number, x, y));
+    }
+
+    fn a_finger_lifts(&mut self, number: i32, time: u32) {
+        if self.touches.steers == Some(number) {
+            self.click(LEFT, false, time);
+            self.touches.steers = None;
+            self.look_below_the_pointer(time);
+            return;
+        }
+
+        let Some(place) = self
+            .touches
+            .fingers
+            .iter()
+            .position(|finger| finger.number == number)
+        else {
+            return;
+        };
+        let finger = self.touches.fingers.remove(place);
+        let serial = self.next_serial();
+
+        self.tell_the_touched(finger.surface, |touch, _| touch.up(serial, time, number));
+    }
+
+    fn tell_the_touched(
+        &mut self,
+        surface: SurfaceId,
+        tell: impl Fn(&WlTouch, &wayland_server::protocol::wl_surface::WlSurface),
+    ) {
+        let Some(surface) = self.surfaces.get(&surface) else {
+            return;
+        };
+        let told: Vec<WlTouch> = self.touches.of(&surface.raw).cloned().collect();
+
+        for touch in told {
+            tell(&touch, &surface.raw);
+
+            if !self.touches.unframed.contains(&touch) {
+                self.touches.unframed.push(touch);
+            }
+        }
+    }
+
+    pub(super) fn steer_with_the_finger_on(&mut self, is_on: impl Fn(&Self, SurfaceId) -> bool) {
+        if self.seat.is_pressed() || self.touches.is_steering() {
+            return;
+        }
+
+        let Some(finger) = self
+            .touches
+            .fingers
+            .iter()
+            .find(|finger| is_on(self, finger.surface))
+            .copied()
+        else {
+            return;
+        };
+
+        self.take_the_fingers_from(finger.surface);
+        self.touches.steers = Some(finger.number);
+        self.point_at(finger.at, 0);
+        self.seat.is_held_by_a_finger();
+    }
+
+    fn take_the_fingers_from(&mut self, surface: SurfaceId) {
+        let Some(program) = self
+            .surfaces
+            .get(&surface)
+            .map(|surface| surface.raw.clone())
+        else {
+            return;
+        };
+
+        for touch in self.touches.of(&program) {
+            touch.cancel();
+        }
+
+        self.touches
+            .unframed
+            .retain(|touch| !touch.id().same_client_as(&program.id()));
+
+        let surfaces = &self.surfaces;
+
+        self.touches.fingers.retain(|finger| {
+            surfaces
+                .get(&finger.surface)
+                .is_some_and(|surface| !surface.raw.id().same_client_as(&program.id()))
+        });
+    }
+
+    pub(super) fn lift_every_finger(&mut self) {
+        while let Some(finger) = self.touches.fingers.first().copied() {
+            self.take_the_fingers_from(finger.surface);
+            self.touches
+                .fingers
+                .retain(|left| left.number != finger.number);
+        }
+
+        if let Some(finger) = self.touches.steers {
+            self.a_finger_lifts(finger, 0);
+        }
+    }
+
+    pub(super) fn is_touched_without(&mut self, gone: SurfaceId) {
+        self.touches.fingers.retain(|finger| finger.surface != gone);
+    }
+
+    pub(super) fn forget_the_seat(&mut self, seat: &WlSeat) {
+        self.touches.seats.retain(|known| known != seat);
+    }
+}
+
+impl Dispatch<WlTouch, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlTouch,
+        _: wl_touch::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &WlTouch, (): &()) {
+        shell.touches.raws.retain(|known| known != raw);
+        shell.touches.unframed.retain(|known| known != raw);
+    }
+}

@@ -7,7 +7,7 @@ use std::{
 
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 use vde_core::{Point, Rect, Size};
-use vde_input::{Change, Input, Keys};
+use vde_input::{Change, Input, Keys, Lights};
 use vde_wm::{Placement, WindowId};
 use wayland_protocols::{
     wp::cursor_shape::v1::server::{
@@ -22,8 +22,7 @@ use wayland_server::{
     protocol::{
         wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard},
         wl_pointer::{self, Axis, AxisSource, ButtonState, WlPointer},
-        wl_seat::{self, Capability, WlSeat},
-        wl_touch::{self, WlTouch},
+        wl_seat::{self, WlSeat},
     },
 };
 
@@ -31,6 +30,8 @@ use super::{
     Placed, Shell,
     surface::{Role, SurfaceId},
 };
+
+pub const LEFT: u16 = 0x110;
 
 const ESCAPE: u16 = 1;
 const NAMED_SINCE: u32 = 2;
@@ -135,6 +136,8 @@ pub struct Seat {
     look: Look,
     grab: Option<Grab>,
     is_asleep: bool,
+    is_hidden: bool,
+    repeats: (u32, u32),
     pub typed_into: Option<SurfaceId>,
     pub pointed_at: Option<SurfaceId>,
 }
@@ -150,6 +153,10 @@ impl Seat {
 
     pub const fn put(&mut self, place: (f64, f64)) {
         self.place = Some(place);
+    }
+
+    pub fn is_held_by_a_finger(&mut self) {
+        self.buttons.push(LEFT);
     }
 
     pub fn modifiers(&self) -> u32 {
@@ -168,6 +175,8 @@ impl Seat {
             look: Look::ARROW,
             grab: None,
             is_asleep: false,
+            is_hidden: false,
+            repeats: (25, 600),
             typed_into: None,
             pointed_at: None,
         })
@@ -199,7 +208,32 @@ impl Shell {
             self.tell_the_keymap(keyboard);
         }
 
+        self.type_(vec![Change::Modifiers], 0);
         Ok(())
+    }
+
+    pub fn repeats(&mut self, repeats: (u32, u32)) {
+        if self.seat.repeats == repeats {
+            return;
+        }
+
+        self.seat.repeats = repeats;
+
+        for keyboard in &self.seat.keyboards {
+            self.tell_how_it_repeats(keyboard);
+        }
+    }
+
+    fn tell_how_it_repeats(&self, keyboard: &WlKeyboard) {
+        let (a_second, after) = self.seat.repeats;
+
+        if keyboard.version() >= REPEATS_SINCE {
+            keyboard.repeat_info(a_second as i32, after as i32);
+        }
+    }
+
+    pub const fn lights(&self) -> Lights {
+        self.seat.keys.lights()
     }
 
     fn tell_the_keymap(&self, keyboard: &WlKeyboard) {
@@ -215,6 +249,10 @@ impl Shell {
 
         if self.is_typed_ahead(input, at) {
             return;
+        }
+
+        if !matches!(input, Input::Key { .. } | Input::Touch(_)) {
+            self.show_the_pointer();
         }
 
         match input {
@@ -235,7 +273,7 @@ impl Shell {
 
             Input::Button { code, is_pressed } => self.click(code, is_pressed, time),
 
-            Input::Moved { right, down } => self.move_by((right, down), at),
+            Input::Moved { right, down, bare } => self.move_by((right, down), bare, at),
 
             Input::PointedAt { across, down } => {
                 let home = self.home();
@@ -245,7 +283,9 @@ impl Shell {
                 );
                 let before = self.seat.pointed_to.replace(place).unwrap_or(place);
 
-                self.moves_by((place.0 - before.0, place.1 - before.1), at);
+                let by = (place.0 - before.0, place.1 - before.1);
+
+                self.moves_by(by, by, at);
 
                 if self.is_the_pointer_locked() {
                     self.frame_the_pointers();
@@ -255,11 +295,31 @@ impl Shell {
             }
 
             Input::Scrolled { right, down } => self.scroll(right, down, time),
+            Input::Glided { right, down } => self.glide(right, down, time),
+            Input::GlideEnds => self.stop_gliding(time),
+            Input::Gesture(gesture) => self.gestured(gesture, time),
+            Input::Touch(touch) => self.touched(touch, time),
         }
     }
 
-    fn move_by(&mut self, by: (f64, f64), at: Duration) {
-        self.moves_by(by, at);
+    pub(super) fn hide_the_pointer(&mut self) {
+        if !self.seat.is_hidden {
+            self.seat.is_hidden = true;
+            self.has_the_pointer_moved = true;
+            self.look_below_the_pointer(0);
+        }
+    }
+
+    fn show_the_pointer(&mut self) {
+        if self.seat.is_hidden && !self.touches.is_steering() {
+            self.seat.is_hidden = false;
+            self.has_the_pointer_moved = true;
+            self.look_below_the_pointer(0);
+        }
+    }
+
+    fn move_by(&mut self, by: (f64, f64), bare: (f64, f64), at: Duration) {
+        self.moves_by(by, bare, at);
 
         if self.is_the_pointer_locked() {
             self.frame_the_pointers();
@@ -286,11 +346,17 @@ impl Shell {
                 y: y as i32,
             },
             exactly_at: [x, y],
-            look: self.seat.look,
+            look: if self.seat.is_hidden {
+                Look::Nothing
+            } else {
+                self.seat.look
+            },
         })
     }
 
     pub fn sleep(&mut self) {
+        self.stop_gesturing();
+        self.lift_every_finger();
         self.stop_switching(true);
         self.forget_what_was_typed_ahead();
 
@@ -313,6 +379,8 @@ impl Shell {
     }
 
     pub fn let_go_of_keys(&mut self) {
+        self.stop_gesturing();
+        self.lift_every_finger();
         self.stop_switching(true);
         self.forget_what_was_typed_ahead();
 
@@ -377,6 +445,8 @@ impl Shell {
     }
 
     pub(super) fn is_without(&mut self, surface: SurfaceId) {
+        self.is_touched_without(surface);
+
         if self.seat.typed_into == Some(surface) {
             self.seat.typed_into = None;
             self.focus();
@@ -399,6 +469,7 @@ impl Shell {
             .seat
             .place
             .filter(|_| !self.seat.is_asleep && !is_taken)
+            .filter(|_| !self.seat.is_hidden || self.touches.is_steering())
             .and_then(|place| self.below(place))
             .map(|placed| placed.surface)
             .filter(|below| !self.is_kept_out_by_a_menu(*below));
@@ -477,6 +548,8 @@ impl Shell {
     }
 
     fn grabbed(&mut self, window: WindowId) -> Option<(Point, Rect)> {
+        self.steer_with_the_finger_on(|shell, surface| shell.window_of(surface) == Some(window));
+
         let pointed_at = self.seat.pointed_at?;
         let is_held = !self.seat.buttons.is_empty() && self.window_of(pointed_at) == Some(window);
         let started = self.pointer().filter(|_| is_held)?.at;
@@ -591,7 +664,7 @@ impl Shell {
         }
     }
 
-    fn click(&mut self, code: u16, is_pressed: bool, time: u32) {
+    pub(super) fn click(&mut self, code: u16, is_pressed: bool, time: u32) {
         if self.is_dragging() {
             self.click_while_dragging(code, is_pressed, time);
             return;
@@ -600,16 +673,10 @@ impl Shell {
         if is_pressed {
             self.stop_switching(true);
 
-            let is_outside = self.seat.buttons.is_empty()
-                && self
-                    .seat
-                    .place
-                    .and_then(|place| self.below(place))
-                    .is_none_or(|placed| self.is_kept_out_by_a_menu(placed.surface));
-
-            if is_outside {
-                self.dismiss_menus();
-                self.focus();
+            if self.seat.buttons.is_empty()
+                && let Some(place) = self.seat.place
+            {
+                self.dismiss_menus_away_from(place);
             }
 
             self.look_below_the_pointer(time);
@@ -643,6 +710,55 @@ impl Shell {
         if self.seat.buttons.is_empty() {
             self.drop_the_grab();
             self.look_below_the_pointer(time);
+        }
+    }
+
+    pub(super) fn dismiss_menus_away_from(&mut self, place: (f64, f64)) {
+        let is_outside = self
+            .below(place)
+            .is_none_or(|placed| self.is_kept_out_by_a_menu(placed.surface));
+
+        if is_outside {
+            self.dismiss_menus();
+            self.focus();
+        }
+    }
+
+    fn glide(&self, right: f64, down: f64, time: u32) {
+        let Some(surface) = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id)) else {
+            return;
+        };
+
+        for pointer in self.pointers_of(&surface.raw) {
+            if pointer.version() >= FRAMED_SINCE {
+                pointer.axis_source(AxisSource::Finger);
+            }
+
+            for (axis, by) in [
+                (Axis::HorizontalScroll, right),
+                (Axis::VerticalScroll, down),
+            ] {
+                if by != 0.0 {
+                    pointer.axis(time, axis, by);
+                }
+            }
+
+            finish(pointer);
+        }
+    }
+
+    fn stop_gliding(&self, time: u32) {
+        let Some(surface) = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id)) else {
+            return;
+        };
+
+        for pointer in self.pointers_of(&surface.raw) {
+            if pointer.version() >= FRAMED_SINCE {
+                pointer.axis_source(AxisSource::Finger);
+                pointer.axis_stop(time, Axis::HorizontalScroll);
+                pointer.axis_stop(time, Axis::VerticalScroll);
+                pointer.frame();
+            }
         }
     }
 
@@ -680,7 +796,7 @@ impl Shell {
         }
     }
 
-    fn point_at(&mut self, place: (f64, f64), time: u32) {
+    pub(super) fn point_at(&mut self, place: (f64, f64), time: u32) {
         let Some(place) = self.on_a_screen(place) else {
             return;
         };
@@ -815,7 +931,10 @@ impl Shell {
     }
 
     pub(super) fn place_within(&self, surface: Option<SurfaceId>) -> (f64, f64) {
-        let (x, y) = self.seat.place.unwrap_or_default();
+        self.place_on(surface, self.seat.place.unwrap_or_default())
+    }
+
+    pub(super) fn place_on(&self, surface: Option<SurfaceId>, (x, y): (f64, f64)) -> (f64, f64) {
         let origin = self
             .placed()
             .iter()
@@ -865,7 +984,7 @@ pub fn finish(pointer: &WlPointer) {
 
 impl GlobalDispatch<WlSeat, ()> for Shell {
     fn bind(
-        _: &mut Self,
+        shell: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         new: New<WlSeat>,
@@ -874,11 +993,11 @@ impl GlobalDispatch<WlSeat, ()> for Shell {
     ) {
         let seat = data.init(new, ());
 
-        seat.capabilities(Capability::Pointer | Capability::Keyboard);
-
         if seat.version() >= NAMED_SINCE {
             seat.name("seat0".to_owned());
         }
+
+        shell.touches.is_offered_to(seat);
     }
 }
 
@@ -886,15 +1005,12 @@ impl Dispatch<WlSeat, ()> for Shell {
     fn request(
         shell: &mut Self,
         _: &Client,
-        seat: &WlSeat,
+        _: &WlSeat,
         request: wl_seat::Request,
         (): &(),
         _: &DisplayHandle,
         data: &mut DataInit<'_, Self>,
     ) {
-        const PAUSE: i32 = 600;
-        const A_SECOND: i32 = 25;
-
         match request {
             wl_seat::Request::GetPointer { id } => {
                 let pointer = data.init(id, ());
@@ -912,9 +1028,7 @@ impl Dispatch<WlSeat, ()> for Shell {
 
                 shell.tell_the_keymap(&keyboard);
 
-                if keyboard.version() >= REPEATS_SINCE {
-                    keyboard.repeat_info(A_SECOND, PAUSE);
-                }
+                shell.tell_how_it_repeats(&keyboard);
 
                 let is_focused = shell
                     .seat
@@ -932,28 +1046,15 @@ impl Dispatch<WlSeat, ()> for Shell {
             }
 
             wl_seat::Request::GetTouch { id } => {
-                data.init(id, ());
-                seat.post_error(
-                    wl_seat::Error::MissingCapability,
-                    "there is nothing here to touch",
-                );
+                shell.touches.is_heard_by(data.init(id, ()));
             }
 
             _ => {}
         }
     }
-}
 
-impl Dispatch<WlTouch, ()> for Shell {
-    fn request(
-        _: &mut Self,
-        _: &Client,
-        _: &WlTouch,
-        _: wl_touch::Request,
-        (): &(),
-        _: &DisplayHandle,
-        _: &mut DataInit<'_, Self>,
-    ) {
+    fn destroyed(shell: &mut Self, _: ClientId, seat: &WlSeat, (): &()) {
+        shell.forget_the_seat(seat);
     }
 }
 

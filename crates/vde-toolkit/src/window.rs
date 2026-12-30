@@ -468,8 +468,9 @@ impl<A: App> Window<A> {
             Finger::Lifted | Finger::Cancelled => {
                 if std::mem::take(&mut self.is_dragging) {
                     self.face.release(PointerButton::Left, now);
+                    self.face.move_to(None, now);
                 } else {
-                    self.face.let_it_coast(now);
+                    self.face.is_let_go_by_the_finger(now);
                 }
             }
         }

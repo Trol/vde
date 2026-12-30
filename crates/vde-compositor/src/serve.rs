@@ -13,9 +13,13 @@ use rustix::{
     net::sockopt::socket_acceptconn,
     time::{ClockId, clock_gettime},
 };
-use vde_config::{Opens, Settings, Stands, Varies, Watch, WishedMode};
+use vde_config::{
+    Clicks, Keyboard, Opens, Pace, Pointer, Settings, Stands, Varies, Watch, WishedMode,
+};
 use vde_core::Scale;
-use vde_input::{Command, Device, Input, Keys, Shortcuts};
+use vde_input::{
+    Command, Console, Device, Input, Keys, Lights, Manner, Manners, Shortcuts, TouchManner,
+};
 use vde_kms::{Found, Timelines, cards};
 use vde_protocol::server::vde_shell_v1::Way;
 use vde_seat::{Control, DeviceId, Event, Plugs, Seat};
@@ -55,6 +59,7 @@ struct Server {
     graphics: Vec<Graphics>,
     inputs: HashMap<DeviceId, Device>,
     shortcuts: Shortcuts,
+    lit: Lights,
     wayland: Wayland,
     control: Control,
     settings: Settings,
@@ -100,6 +105,7 @@ impl Server {
             graphics,
             inputs: HashMap::new(),
             shortcuts: Shortcuts::default(),
+            lit: Lights::default(),
             wayland: Wayland::over(door, keys_of(&settings))?,
             control,
             settings,
@@ -147,6 +153,7 @@ impl Server {
         let next = start
             .into_iter()
             .chain(looks)
+            .chain(self.inputs.values().filter_map(Device::due))
             .chain(self.looks_at.filter(|_| self.may_look()))
             .min();
         let sources = self.wait(next.map(|next| next.saturating_sub(now)))?;
@@ -156,6 +163,10 @@ impl Server {
             if self.hear(source)? == Course::Leave {
                 return Ok(Course::Leave);
             }
+        }
+
+        if self.hear_what_is_due() == Course::Leave {
+            return Ok(Course::Leave);
         }
 
         if self.wayland.shell.is_left {
@@ -609,7 +620,7 @@ impl Server {
             graphics.heed(&wishes);
         }
 
-        if settings.keyboard != self.settings.keyboard {
+        if types_otherwise(&settings.keyboard, &self.settings.keyboard) {
             self.wayland
                 .shell
                 .type_with(keys_of(&settings))
@@ -630,6 +641,14 @@ impl Server {
         }
 
         self.tell_the_shell();
+        self.light_the_locks();
+
+        let manners = manners_of(&self.settings);
+
+        for input in self.inputs.values_mut() {
+            input.behaves(&manners);
+        }
+
         Ok(())
     }
 
@@ -637,6 +656,7 @@ impl Server {
         let shell = &mut self.wayland.shell;
 
         shell.rests_after(self.settings.rest.darkens());
+        shell.repeats(self.settings.keyboard.repeats());
         shell.put_notices_in(self.settings.notifications.corner);
         shell.choose_programs_by(match self.settings.start.opens {
             Opens::Menu => Way::Menu,
@@ -647,7 +667,7 @@ impl Server {
     fn hear_the_seat(&mut self, event: Event) -> Result<()> {
         match event {
             Event::GivenUp { device } => {
-                self.inputs.remove(&device);
+                self.forget_an_input(device);
                 self.shortcuts = Shortcuts::default();
                 self.wayland.shell.sleep();
 
@@ -657,7 +677,7 @@ impl Server {
             }
 
             Event::Gone { device } => {
-                self.inputs.remove(&device);
+                self.forget_an_input(device);
                 self.seen.remove(&device);
                 self.shortcuts = Shortcuts::default();
                 self.wayland.shell.let_go_of_keys();
@@ -679,9 +699,7 @@ impl Server {
                     }
 
                     None => match Device::over(fd) {
-                        Ok(Some(input)) => {
-                            self.inputs.insert(device, input);
-                        }
+                        Ok(Some(input)) => self.use_an_input(device, input),
 
                         Ok(None) => {}
                         Err(error) => tracing::warn!(
@@ -701,31 +719,100 @@ impl Server {
             return Course::Stay;
         };
 
-        let heard = input.inputs().unwrap_or_else(|error| {
+        let heard = input.inputs(now()).unwrap_or_else(|error| {
             tracing::debug!(
                 error = &error as &dyn std::error::Error,
                 "an input device is no longer read"
             );
-            self.inputs.remove(&device);
+            self.forget_an_input(device);
             self.shortcuts = Shortcuts::default();
             self.wayland.shell.let_go_of_keys();
             Vec::new()
         });
+
+        self.heed_the_inputs(heard)
+    }
+
+    fn hear_what_is_due(&mut self) -> Course {
+        let now = now();
+        let due: Vec<Input> = self
+            .inputs
+            .values_mut()
+            .filter(|input| input.due().is_some_and(|due| due <= now))
+            .flat_map(|input| input.inputs_due(now))
+            .collect();
+
+        self.heed_the_inputs(due)
+    }
+
+    fn use_an_input(&mut self, device: DeviceId, mut input: Device) {
+        input.behaves(&manners_of(&self.settings));
+        input.lights_up(self.wayland.shell.lights());
+        self.inputs.insert(device, input);
+        self.tell_whether_it_can_be_touched();
+    }
+
+    fn forget_an_input(&mut self, device: DeviceId) {
+        self.inputs.remove(&device);
+        self.tell_whether_it_can_be_touched();
+    }
+
+    fn tell_whether_it_can_be_touched(&mut self) {
+        self.wayland
+            .shell
+            .can_be_touched(self.inputs.values().any(Device::is_a_touchscreen));
+    }
+
+    fn light_the_locks(&mut self) {
+        let lights = self.wayland.shell.lights();
+
+        if lights != self.lit {
+            self.lit = lights;
+
+            for input in self.inputs.values_mut() {
+                input.lights_up(lights);
+            }
+        }
+    }
+
+    fn rest_the_touchpads(&mut self) {
+        let now = now();
+
+        for input in self.inputs.values_mut() {
+            input.a_key_was_pressed(now);
+        }
+    }
+
+    fn heed_the_inputs(&mut self, heard: Vec<Input>) -> Course {
+        const HELD_WITH_OTHERS: [u16; 8] = [29, 42, 54, 56, 97, 100, 125, 126];
 
         if !heard.is_empty() {
             self.wayland.shell.someone_is_here(now());
         }
 
         for input in heard {
+            if let Input::Key {
+                code,
+                is_pressed: true,
+            } = input
+                && !HELD_WITH_OTHERS.contains(&code)
+            {
+                self.rest_the_touchpads();
+            }
+
             let command = match input {
                 Input::Key { code, is_pressed } => self.shortcuts.heard(code, is_pressed),
 
-                Input::Button { .. } | Input::Scrolled { .. } => {
+                Input::Button { .. }
+                | Input::Scrolled { .. }
+                | Input::Glided { .. }
+                | Input::Gesture(_)
+                | Input::Touch(_) => {
                     self.shortcuts.interrupted();
                     None
                 }
 
-                Input::Moved { .. } | Input::PointedAt { .. } => None,
+                Input::Moved { .. } | Input::PointedAt { .. } | Input::GlideEnds => None,
             };
 
             let is_barred = self.wayland.shell.is_locked()
@@ -779,6 +866,7 @@ impl Server {
             }
         }
 
+        self.light_the_locks();
         Course::Stay
     }
 
@@ -824,7 +912,7 @@ impl Server {
                         name = input.name(),
                         "an input device is found"
                     );
-                    self.inputs.insert(taken.id, input);
+                    self.use_an_input(taken.id, input);
                 }
 
                 Err(_) if !taken.is_active => {}
@@ -888,18 +976,93 @@ fn wishes_of(settings: &Settings) -> Wishes {
 }
 
 fn keys_of(settings: &Settings) -> Keys {
-    let options: Vec<&str> = settings
-        .keyboard
-        .options
-        .iter()
-        .map(String::as_str)
-        .collect();
+    let keyboard = &settings.keyboard;
+    let options: Vec<&str> = keyboard.options.iter().map(String::as_str).collect();
 
-    Keys::of(
-        settings.keyboard.layout.as_deref(),
-        &settings.keyboard.variant,
-        &options,
-    )
+    let is_told = keyboard.layout.is_some() || env::var_os("XKB_DEFAULT_LAYOUT").is_some();
+    let keys = if is_told {
+        Keys::of(keyboard.layout.as_deref(), &keyboard.variant, &options)
+    } else {
+        let console = Console::here();
+        let of_the_console = console
+            .options
+            .split(',')
+            .filter(|option| !option.is_empty());
+        let options: Vec<&str> = if options.is_empty() {
+            of_the_console.collect()
+        } else {
+            options
+        };
+
+        Keys::of(console.layout.as_deref(), &console.variant, &options)
+    };
+
+    if keyboard.locks_numbers {
+        keys.with_numbers()
+    } else {
+        keys
+    }
+}
+
+fn types_otherwise(wished: &Keyboard, before: &Keyboard) -> bool {
+    wished.layout != before.layout
+        || wished.variant != before.variant
+        || wished.options != before.options
+        || wished.locks_numbers != before.locks_numbers
+}
+
+fn manners_of(settings: &Settings) -> Manners {
+    const SLOWEST_SCROLL: f64 = 0.1;
+    const FASTEST_SCROLL: f64 = 10.0;
+
+    let Pointer {
+        speed,
+        pace,
+        scroll_speed,
+        scrolls_naturally,
+        is_left_handed,
+        ..
+    } = settings.pointer;
+    let speed_of = |speed: f64| if speed.is_finite() { speed } else { 0.0 };
+    let scrolls_by = |speed: f64| {
+        if speed.is_finite() {
+            speed.clamp(SLOWEST_SCROLL, FASTEST_SCROLL)
+        } else {
+            1.0
+        }
+    };
+    let touchpad = &settings.touchpad;
+    let pace_of = |pace: Pace| match pace {
+        Pace::Even => vde_input::Pace::Even,
+        Pace::Grows => vde_input::Pace::Grows,
+    };
+
+    Manners {
+        pointer: Manner {
+            speed: speed_of(speed),
+            pace: pace_of(pace),
+            scrolls_naturally,
+            scroll_speed: scrolls_by(scroll_speed),
+            is_left_handed,
+        },
+        touchpad: TouchManner {
+            is_on: touchpad.is_on,
+            moves: Manner {
+                speed: speed_of(touchpad.speed),
+                pace: pace_of(touchpad.pace),
+                scrolls_naturally: touchpad.scrolls_naturally,
+                scroll_speed: scrolls_by(touchpad.scroll_speed),
+                is_left_handed: false,
+            },
+            taps: touchpad.taps,
+            drags_after_a_tap: touchpad.drags_after_a_tap,
+            clicks: match touchpad.clicks {
+                Clicks::ByFingers => vde_input::Clicks::ByFingers,
+                Clicks::ByPlace => vde_input::Clicks::ByPlace,
+            },
+            rests_while_typing: touchpad.rests_while_typing,
+        },
+    }
 }
 
 fn now() -> Duration {

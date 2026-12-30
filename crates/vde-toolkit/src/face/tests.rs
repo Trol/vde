@@ -573,6 +573,42 @@ fn a_window_is_moved_resized_and_closed_by_its_frame() {
 }
 
 #[test]
+fn a_finger_takes_the_frame_and_leaves_nothing_lit() {
+    let mut face = face(Sample {
+        is_a_book: true,
+        ..Sample::default()
+    });
+
+    face.settle(Instant::now());
+
+    for (at, is_dragged) in [
+        ((100.0, 10.0), true),
+        ((-3.0, 200.0), true),
+        ((300.0, 200.0), false),
+    ] {
+        point(&mut face, at);
+        assert_eq!(face.is_dragged_by_a_finger(), is_dragged);
+    }
+
+    let start = Instant::now();
+
+    face.is_still = false;
+
+    for step in 0..5 {
+        face.remember(20.0, start + Duration::from_millis(step * 10));
+    }
+
+    face.is_let_go_by_the_finger(start + Duration::from_millis(45));
+    assert!(face.pointed.is_some());
+
+    for step in 1..200 {
+        face.go_on(start + Duration::from_millis(45 + step * 20));
+    }
+
+    assert_eq!(face.pointed, None);
+}
+
+#[test]
 fn tabs_are_opened_dragged_and_closed() {
     let mut face = face(Sample {
         tabs: Some(Tabs::with_one("first".to_owned())),

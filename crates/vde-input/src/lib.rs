@@ -1,17 +1,25 @@
+mod console;
 mod device;
 mod error;
 mod keys;
+mod motion;
 mod shortcut;
+mod touchpad;
+mod touchscreen;
 
 use std::{fs, path::PathBuf};
 
 use evdev::{AbsoluteAxisCode, KeyCode, PropType, RelativeAxisCode};
 
 pub use crate::{
-    device::{Device, Input},
+    console::Console,
+    device::{Device, Gesture, Input, Lights, Manners},
     error::{Error, Result},
     keys::{Change, Keys, Modifiers},
+    motion::{Manner, Pace},
     shortcut::{Command, Knob, Shortcuts},
+    touchpad::{Clicks, TouchManner},
+    touchscreen::Touch,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

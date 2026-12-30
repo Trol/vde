@@ -14,7 +14,7 @@ fn names(panel: &Program) -> Vec<String> {
 }
 
 impl Desk {
-    fn active(&mut self, panel: &mut Program) -> Vec<String> {
+    pub fn active(&mut self, panel: &mut Program) -> Vec<String> {
         self.talk(panel);
         names(panel)
     }

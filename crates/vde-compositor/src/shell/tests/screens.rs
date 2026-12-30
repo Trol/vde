@@ -21,13 +21,7 @@ fn with_two() -> Desk {
 
 fn point_at_the_second(desk: &mut Desk) {
     desk.point_at(500, 400);
-    desk.shell.hear(
-        Input::Moved {
-            right: 1000.0,
-            down: 0.0,
-        },
-        Duration::ZERO,
-    );
+    desk.shell.hear(Input::moved(1000.0, 0.0), Duration::ZERO);
 }
 
 #[test]

@@ -18,12 +18,16 @@ pub const VERSION: u32 = 1;
 
 const FILE: &str = "vde/settings.toml";
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Keyboard {
     pub layout: Option<String>,
     pub variant: String,
     pub options: Vec<String>,
+    pub repeats_after: u32,
+    pub repeats_a_second: u32,
+    #[serde(rename = "numbers")]
+    pub locks_numbers: bool,
 }
 
 #[derive(Deserialize)]
@@ -122,11 +126,50 @@ pub struct Icons {
     pub theme: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Pace {
+    #[default]
+    Even,
+    Grows,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Pointer {
     pub theme: Option<String>,
     pub size: Option<u32>,
+    pub speed: f64,
+    pub pace: Pace,
+    pub scroll_speed: f64,
+    #[serde(rename = "natural-scrolling")]
+    pub scrolls_naturally: bool,
+    #[serde(rename = "left-handed")]
+    pub is_left_handed: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Clicks {
+    #[default]
+    ByFingers,
+    ByPlace,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Touchpad {
+    #[serde(rename = "on")]
+    pub is_on: bool,
+    pub speed: f64,
+    pub pace: Pace,
+    pub scroll_speed: f64,
+    #[serde(rename = "natural-scrolling")]
+    pub scrolls_naturally: bool,
+    pub taps: bool,
+    pub drags_after_a_tap: bool,
+    pub clicks: Clicks,
+    pub rests_while_typing: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -188,12 +231,70 @@ pub struct Settings {
     pub text: Text,
     pub icons: Icons,
     pub pointer: Pointer,
+    pub touchpad: Touchpad,
     pub panel: Panel,
     pub start: Start,
     pub wallpaper: Wallpaper,
     pub notifications: Notifications,
     pub rest: Rest,
     pub files: Files,
+}
+
+impl Default for Keyboard {
+    fn default() -> Self {
+        Self {
+            layout: None,
+            variant: String::new(),
+            options: Vec::new(),
+            repeats_after: 600,
+            repeats_a_second: 25,
+            locks_numbers: false,
+        }
+    }
+}
+
+impl Keyboard {
+    pub const LONGEST_WAIT: u32 = 2000;
+    pub const SHORTEST_WAIT: u32 = 100;
+    pub const FASTEST: u32 = 100;
+
+    pub fn repeats(&self) -> (u32, u32) {
+        (
+            self.repeats_a_second.min(Self::FASTEST),
+            self.repeats_after
+                .clamp(Self::SHORTEST_WAIT, Self::LONGEST_WAIT),
+        )
+    }
+}
+
+impl Default for Pointer {
+    fn default() -> Self {
+        Self {
+            theme: None,
+            size: None,
+            speed: 0.0,
+            pace: Pace::Even,
+            scroll_speed: 1.0,
+            scrolls_naturally: false,
+            is_left_handed: false,
+        }
+    }
+}
+
+impl Default for Touchpad {
+    fn default() -> Self {
+        Self {
+            is_on: true,
+            speed: 0.0,
+            pace: Pace::Grows,
+            scroll_speed: 1.0,
+            scrolls_naturally: true,
+            taps: true,
+            drags_after_a_tap: true,
+            clicks: Clicks::ByFingers,
+            rests_while_typing: true,
+        }
+    }
 }
 
 impl Default for Files {
@@ -335,6 +436,7 @@ impl Default for Settings {
             text: Text::default(),
             icons: Icons::default(),
             pointer: Pointer::default(),
+            touchpad: Touchpad::default(),
             panel: Panel::default(),
             start: Start::default(),
             wallpaper: Wallpaper::default(),

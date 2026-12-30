@@ -8,8 +8,8 @@ pub use crate::{
     error::{Error, Result},
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{
-        Arranged, Buttons, Corner, Files, Icons, Keyboard, Notifications, Opens, Panel, Part,
-        Pointer, Rest, Settings, Sorted, Start, Text, VERSION, Wallpaper,
+        Arranged, Buttons, Clicks, Corner, Files, Icons, Keyboard, Notifications, Opens, Pace,
+        Panel, Part, Pointer, Rest, Settings, Sorted, Start, Text, Touchpad, VERSION, Wallpaper,
     },
     watch::Watch,
 };

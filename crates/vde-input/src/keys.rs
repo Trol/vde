@@ -6,6 +6,8 @@ use kbvm::{
     xkb::{Context, Keymap, diagnostic::Diagnostic, rmlvo::Group},
 };
 
+use crate::device::Lights;
+
 const ENGLISH: Group<'static> = Group {
     layout: "us",
     variant: "",
@@ -52,6 +54,27 @@ impl Keys {
             components: Components::default(),
             held: Vec::new(),
             keymap: keymap.format().to_string(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_numbers(mut self) -> Self {
+        const NUM_LOCK: u16 = 69;
+
+        self.heard(NUM_LOCK, true);
+        self.heard(NUM_LOCK, false);
+        self
+    }
+
+    pub const fn lights(&self) -> Lights {
+        const CAPITALS: u32 = 1 << 1;
+        const NUMBERS: u32 = 1 << 4;
+
+        let locked = self.components.mods_locked.0;
+
+        Lights {
+            capitals: locked & CAPITALS != 0,
+            numbers: locked & NUMBERS != 0,
         }
     }
 
@@ -153,7 +176,7 @@ fn made(
 
 #[cfg(test)]
 mod tests {
-    use super::{Change, Keys, Modifiers};
+    use super::{Change, Keys, Lights, Modifiers};
 
     const A: u16 = 30;
     const SHIFT: u16 = 42;
@@ -162,6 +185,24 @@ mod tests {
 
     fn keys(layout: &str) -> Keys {
         Keys::of(Some(layout), "", &[])
+    }
+
+    #[test]
+    fn what_is_locked_is_lit() {
+        let mut keys = keys("us").with_numbers();
+
+        assert_eq!(
+            keys.lights(),
+            Lights {
+                capitals: false,
+                numbers: true
+            }
+        );
+
+        keys.heard(CAPS, true);
+        keys.heard(CAPS, false);
+        assert!(keys.lights().capitals);
+        assert!(keys.held().is_empty());
     }
 
     #[test]

@@ -15,9 +15,12 @@ seen answer sooner goes first.
 ## 1. A window
 
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
-- [M] `vde-input`: pointer acceleration, touchpads and their gestures in pure Rust.
+- [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
+- [S] Drawing tablets by `tablet-v2`, with pressure and tilt.
+- [S] A wheel of a mouse held down to scroll, and the stick of a laptop's keyboard.
+- [S] The screen a touchscreen belongs to chosen in the settings, where it is not the built-in one.
+- [S] Fingers that rest on a touchpad told to programs, which stop a page that coasts by it.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
-- [S] The keyboard layout of the machine's console taken where the settings name none.
 - [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
 - [S] Screens arranged by dragging them, and what cannot be seen on one taken back by itself after a while.
 - [M] `vde-toolkit`: what is dragged between programs, taken and given by an application.

@@ -6,6 +6,7 @@ mod compositor;
 mod dragging;
 mod drawn;
 mod filling;
+mod gestures;
 mod heads;
 mod idle;
 mod knobs;
@@ -29,6 +30,7 @@ mod switching;
 mod tests;
 mod timeline;
 mod toplevels;
+mod touching;
 mod watcher;
 mod window;
 
@@ -76,6 +78,7 @@ use wayland_protocols::{
         linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
         linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
         pointer_constraints::zv1::server::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1,
+        pointer_gestures::zv1::server::zwp_pointer_gestures_v1::ZwpPointerGesturesV1,
         pointer_warp::v1::server::wp_pointer_warp_v1::WpPointerWarpV1,
         presentation_time::server::wp_presentation::WpPresentation,
         primary_selection::zv1::server::zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
@@ -112,6 +115,7 @@ use self::{
     colours::Preferring,
     dragging::Dragging,
     drawn::{Advised, Assembled},
+    gestures::Gestures,
     heads::Heads,
     idle::Idle,
     launcher::Launchers,
@@ -125,6 +129,7 @@ use self::{
     surface::{Change, Part, Queued, Region, Role, Surface},
     switching::Switching,
     toplevels::Listener,
+    touching::Touches,
     watcher::Watcher,
     window::Toplevel,
 };
@@ -186,6 +191,7 @@ offered_as_they_are!(
     ZwlrScreencopyManagerV1,
     ZwpIdleInhibitManagerV1,
     ZwpPointerConstraintsV1,
+    ZwpPointerGesturesV1,
     ZwpPrimarySelectionDeviceManagerV1,
     ZwpRelativePointerManagerV1,
     ZxdgDecorationManagerV1,
@@ -223,6 +229,8 @@ pub struct Shell {
     clipboard: Clipboard,
     dragging: Dragging,
     pointers: Pointers,
+    gestures: Gestures,
+    touches: Touches,
     desktop: Desktop,
     screens: Vec<Screen>,
     arranged: Vec<String>,
@@ -260,6 +268,7 @@ impl Shell {
         const CLIPBOARD: u32 = 3;
         const SELECTION: u32 = 1;
         const POINTERS: u32 = 1;
+        const GESTURES: u32 = 3;
         const SHAPES: u32 = 2;
         const PRESENTATION: u32 = 2;
         const PACES: u32 = 1;
@@ -285,6 +294,7 @@ impl Shell {
         handle.create_global::<Self, ZwpPointerConstraintsV1, ()>(POINTERS, ());
         handle.create_global::<Self, ZwpRelativePointerManagerV1, ()>(POINTERS, ());
         handle.create_global::<Self, WpPointerWarpV1, ()>(POINTERS, ());
+        handle.create_global::<Self, ZwpPointerGesturesV1, ()>(GESTURES, ());
         handle.create_global::<Self, WpCursorShapeManagerV1, ()>(SHAPES, ());
         handle.create_global::<Self, WpPresentation, ()>(PRESENTATION, ());
         handle.create_global::<Self, WpFifoManagerV1, ()>(PACES, ());
@@ -334,6 +344,8 @@ impl Shell {
             clipboard: Clipboard::default(),
             dragging: Dragging::default(),
             pointers: Pointers::default(),
+            gestures: Gestures::default(),
+            touches: Touches::default(),
             desktop: Desktop::default(),
             screens: Vec::new(),
             arranged: Vec::new(),
