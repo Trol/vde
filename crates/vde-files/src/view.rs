@@ -17,11 +17,12 @@ use vde_toolkit::{
 };
 
 use crate::{
+    about::{Allowed, May, Weight, Whose, can_be_run, spelled},
     bin,
     copying::{Clash, is_a_name},
     doing::{Deed, Running},
     files::{Arranging, Files, Message},
-    folder::{Entry, name_of, title_of},
+    folder::{Entry, UNKNOWN, name_of, title_of},
     menus::{self, Around, Menu, SORTED},
     pictures::{Pictures, Wanted},
     places::Place,
@@ -31,6 +32,7 @@ use crate::{
 
 pub const ARRANGING: &str = "arranging";
 pub const OPENING: &str = "opening";
+pub const ABOUT: &str = "about";
 pub const NAMING: &str = "naming";
 pub const CLASHING: &str = "clashing";
 pub const TROUBLES: &str = "troubles";
@@ -725,6 +727,248 @@ pub fn opening(files: &Files) -> Leaf<Message> {
         wide: 400.0,
         tallest: 480.0,
     }
+}
+
+pub fn about(files: &Files) -> Leaf<Message> {
+    const SIDE: u32 = 48;
+
+    let about = &files.doing.about;
+    let first = about.all.first();
+    let title = match about.all.as_slice() {
+        [one] => title_of(&one.path),
+        several => format!("{} things", several.len()),
+    };
+    let kind = about.shared(|one| files.kind_of(&one.path));
+    let picture = icon(
+        &files.pictures,
+        kind.as_deref().unwrap_or(UNKNOWN),
+        files.by.icon(),
+    );
+    let named = kind.as_deref().map(|kind| files.mimes.name_of(kind));
+    let mut head = vec![Element::column(vec![
+        Element::title(title),
+        small(
+            named
+                .clone()
+                .unwrap_or_else(|| "Of several kinds".to_owned()),
+        ),
+    ])];
+
+    if let Some(picture) = picture {
+        head.insert(0, Element::Picture(picture, SIDE as f32));
+    }
+
+    let mut parts = vec![Element::row(head), Element::Parting];
+
+    parts.extend(facts(files).into_iter().map(|(name, said)| {
+        Element::Item(Item {
+            icon: None,
+            picture: None,
+            text: name.to_owned(),
+            tone: Tone::Faint,
+            about: said,
+            is_chosen: false,
+            means: None,
+            menu: None,
+        })
+    }));
+
+    if let (Some(kind), Some(one)) = (&kind, first)
+        && !one.is_folder
+    {
+        parts.push(opened_with(files, kind));
+    }
+
+    parts.push(heading("Who may do what"));
+    parts.extend(allowed(files));
+
+    Leaf {
+        view: Element::column(parts),
+        wide: 520.0,
+        tallest: 640.0,
+    }
+}
+
+fn facts(files: &Files) -> Vec<(&'static str, String)> {
+    let about = &files.doing.about;
+    let now = ZonedDateTime::now();
+    let mut facts = Vec::new();
+
+    if let Some(folder) = about
+        .shared(|one| one.path.parent().map(Path::to_path_buf))
+        .flatten()
+    {
+        facts.push(("In", folder.display().to_string()));
+    }
+
+    let Weight {
+        files: count,
+        folders,
+        bytes,
+        on_the_drive,
+    } = about.weight;
+    let still = if about.is_counted { "" } else { "…" };
+
+    facts.push((
+        "Size",
+        format!(
+            "{}, {} on the drive{still}",
+            sized(bytes),
+            sized(on_the_drive)
+        ),
+    ));
+
+    if about.all.iter().any(|one| one.is_folder) {
+        let themselves = about.all.iter().filter(|one| one.is_folder).count() as u64;
+        let inside = folders.saturating_sub(themselves);
+
+        facts.push(("Holds", format!("{count} files, {inside} folders{still}")));
+    }
+
+    if let [one] = about.all.as_slice() {
+        facts.extend(
+            one.points_to
+                .as_ref()
+                .map(|aim| ("Points to", aim.display().to_string())),
+        );
+        facts.push(("Changed", when(one.changed, &now)));
+        facts.push(("Read", when(one.read, &now)));
+        facts.extend(one.made.map(|made| ("Made", when(made, &now))));
+    }
+
+    facts
+}
+
+fn opened_with(files: &Files, kind: &str) -> Element<Message> {
+    let programs = files.openers.of(kind, &files.mimes);
+    let usual = programs.first().map(|program| program.name.clone());
+
+    Element::Item(Item {
+        icon: None,
+        picture: None,
+        text: "Opens with".to_owned(),
+        tone: Tone::Faint,
+        about: usual.unwrap_or_else(|| "Nothing yet".to_owned()),
+        is_chosen: false,
+        means: Some(Message::ChooseAProgram(files.doing.about.paths())),
+        menu: None,
+    })
+}
+
+fn allowed(files: &Files) -> Vec<Element<Message>> {
+    let about = &files.doing.about;
+    let are_folders = about.shared(|one| one.is_folder);
+    let mode = about.shared(|one| one.mode);
+    let owner = about.shared(|one| one.owner).map_or_else(
+        || "Several people".to_owned(),
+        |owner| about.people.of(owner),
+    );
+    let group = about.shared(|one| one.group);
+    let spelled = mode.map(spelled).unwrap_or_default();
+    let mut parts = Vec::new();
+
+    if !about.are_theirs() {
+        let group = group
+            .map(|group| about.groups.of(group))
+            .unwrap_or_default();
+
+        for (name, said) in [("Owner", owner), ("Group", group), ("Allowed", spelled)] {
+            parts.push(Element::Item(Item {
+                icon: None,
+                picture: None,
+                text: name.to_owned(),
+                tone: Tone::Faint,
+                about: said,
+                is_chosen: false,
+                means: None,
+                menu: None,
+            }));
+        }
+
+        return parts;
+    }
+
+    for (name, whose) in Whose::ALL {
+        let options = May::ALL
+            .into_iter()
+            .map(|may| {
+                (
+                    may.name(are_folders == Some(true)).to_owned(),
+                    Message::Do(Deed::Allow(Allowed::To(whose, may))),
+                )
+            })
+            .collect();
+        let chosen = mode
+            .and_then(|mode| May::of(mode, whose))
+            .and_then(|may| May::ALL.iter().position(|known| *known == may));
+
+        parts.push(Element::Setting {
+            name: name.to_owned(),
+            about: match whose {
+                Whose::Owner => owner.clone(),
+                Whose::Group => group
+                    .map(|group| about.groups.of(group))
+                    .unwrap_or_default(),
+                Whose::Others => String::new(),
+            },
+            control: Setting::Choice { options, chosen },
+        });
+    }
+
+    if are_folders == Some(false) {
+        let is_run = mode.is_some_and(can_be_run);
+
+        parts.push(Element::switch(
+            "May be run as a program",
+            is_run,
+            Message::Do(Deed::Allow(Allowed::ToBeRun(!is_run))),
+        ));
+    }
+
+    parts.push(Element::Item(Item {
+        icon: None,
+        picture: None,
+        text: "Group".to_owned(),
+        tone: Tone::Plain,
+        about: group.map_or_else(
+            || "Several groups".to_owned(),
+            |group| about.groups.of(group),
+        ),
+        is_chosen: files.doing.shows_the_groups,
+        means: Some(Message::Do(Deed::ShowTheGroups)),
+        menu: None,
+    }));
+
+    if files.doing.shows_the_groups {
+        parts.extend(about.groups_to_choose().into_iter().map(|(name, other)| {
+            Element::Item(Item {
+                icon: Some(if group == Some(other) {
+                    Icon::Check
+                } else {
+                    Icon::Minus
+                }),
+                picture: None,
+                text: name,
+                tone: Tone::Plain,
+                about: String::new(),
+                is_chosen: false,
+                means: Some(Message::Do(Deed::Allow(Allowed::Group(other)))),
+                menu: None,
+            })
+        }));
+    }
+
+    let mut foot = vec![small(spelled), Element::Spread];
+
+    if are_folders == Some(true) {
+        foot.push(Element::button(
+            "The same for everything inside",
+            Message::Do(Deed::AllowInside),
+        ));
+    }
+
+    parts.push(Element::row(foot));
+    parts
 }
 
 fn in_a_square(picture: &Pixels, side: i32) -> Pixels {

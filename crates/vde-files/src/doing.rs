@@ -5,6 +5,7 @@ use std::{
     rc::Rc,
     sync::Arc,
     thread,
+    time::{Duration, Instant},
 };
 
 use vde_toolkit::{
@@ -13,6 +14,7 @@ use vde_toolkit::{
 };
 
 use crate::{
+    about::{About, Allowed, May, Weight, Whose},
     bin::{self, Bin},
     copying::{Clash, Going, Told},
     error::Error,
@@ -40,6 +42,11 @@ pub enum Deed {
     Delete,
     EmptyTheBin,
     Undo,
+    TellAbout(Vec<PathBuf>),
+    Weighs(u64, Weight, bool),
+    Allow(Allowed),
+    AllowInside,
+    ShowTheGroups,
     LeaveAnyway,
     NotNow,
 }
@@ -66,6 +73,9 @@ pub struct Doing {
     pub typed: String,
     pub troubles: Vec<String>,
     pub cut: Rc<HashSet<PathBuf>>,
+    pub about: About,
+    pub shows_the_groups: bool,
+    counting: Option<Arc<Going>>,
     undone: Vec<Vec<Done>>,
     last: u64,
     leaves: bool,
@@ -123,6 +133,23 @@ impl Files {
             Deed::Delete => self.ask_to_delete(self.shown().listing.chosen_paths(), desk),
             Deed::Undo => self.undo(desk),
 
+            Deed::TellAbout(paths) => self.tell_about(&paths, desk),
+            Deed::ShowTheGroups => self.doing.shows_the_groups = !self.doing.shows_the_groups,
+
+            Deed::Allow(allowed) => {
+                self.doing.shows_the_groups = false;
+                self.allow(vec![allowed], false, desk);
+            }
+
+            Deed::AllowInside => self.allow_inside(desk),
+
+            Deed::Weighs(number, weight, is_counted) => {
+                if self.doing.about.number == number {
+                    self.doing.about.weight = weight;
+                    self.doing.about.is_counted = is_counted;
+                }
+            }
+
             Deed::Stop(number) => {
                 if let Some(running) = self.running(number) {
                     running.going.stop();
@@ -164,6 +191,70 @@ impl Files {
                 desk.leave_the_leaf();
             }
         }
+    }
+
+    fn tell_about(&mut self, paths: &[PathBuf], desk: &mut Desk<Message>) {
+        const EVERY: Duration = Duration::from_millis(150);
+
+        self.stop_counting();
+        self.doing.last += 1;
+
+        let number = self.doing.last;
+        let going = Arc::new(Going::new(|_| {}));
+        let (post, all, still) = (desk.post(), paths.to_vec(), Arc::clone(&going));
+
+        self.doing.about = About::of(paths, number);
+        self.doing.shows_the_groups = false;
+        self.doing.counting = Some(going);
+        desk.raise(view::ABOUT);
+
+        thread::spawn(move || {
+            let mut whole = Weight::default();
+            let mut said_at = Instant::now();
+
+            for path in all {
+                let one = Weight::of(&path, &still, &mut |so_far| {
+                    if said_at.elapsed() > EVERY {
+                        said_at = Instant::now();
+                        post.send(Message::Do(Deed::Weighs(number, whole.and(so_far), false)));
+                    }
+                });
+
+                whole = whole.and(&one);
+            }
+
+            post.send(Message::Do(Deed::Weighs(number, whole, true)))
+        });
+    }
+
+    pub fn stop_counting(&mut self) {
+        if let Some(going) = self.doing.counting.take() {
+            going.stop();
+        }
+    }
+
+    fn allow(&mut self, allowed: Vec<Allowed>, goes_inside: bool, desk: &mut Desk<Message>) {
+        self.start_now(
+            Work::Allow {
+                paths: self.doing.about.paths(),
+                allowed,
+                goes_inside,
+            },
+            desk,
+        );
+    }
+
+    fn allow_inside(&mut self, desk: &mut Desk<Message>) {
+        let Some(mode) = self.doing.about.shared(|one| one.mode) else {
+            return;
+        };
+        let allowed = Whose::ALL
+            .into_iter()
+            .filter_map(|(_, whose)| Some(Allowed::To(whose, May::of(mode, whose)?)))
+            .chain(self.doing.about.shared(|one| one.group).map(Allowed::Group))
+            .collect();
+
+        self.allow(allowed, true, desk);
     }
 
     pub fn leave(&mut self, desk: &mut Desk<Message>) {
@@ -285,6 +376,7 @@ impl Files {
             }
         }
 
+        self.doing.about.look_again();
         self.show_what_came(outcome, desk);
         self.tell_what_failed(&outcome.failed, desk);
         self.leave_once_done(desk);

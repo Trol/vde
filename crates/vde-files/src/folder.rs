@@ -18,7 +18,7 @@ use crate::{
     error::{Error, Result},
 };
 
-const UNKNOWN: &str = "application/octet-stream";
+pub const UNKNOWN: &str = "application/octet-stream";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {

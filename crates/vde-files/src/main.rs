@@ -1,3 +1,4 @@
+mod about;
 mod bin;
 mod copying;
 mod doing;

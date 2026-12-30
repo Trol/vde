@@ -117,6 +117,7 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
 
     changed.push(does(Icon::Trash, "Move to the bin", Deed::ThrowAway));
 
+    let told_about = paths.clone();
     let mut kept = vec![entry(
         Icon::Copy,
         if paths.len() > 1 {
@@ -127,9 +128,11 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
         Message::CopyThePaths(paths),
     )];
 
+    let about = does(Icon::Look, "Properties", Deed::TellAbout(told_about));
+
     kept.extend(folder.map(|folder| favourite(files, folder)));
 
-    vec![opened, changed, kept]
+    vec![opened, changed, kept, vec![about]]
 }
 
 pub fn of_the_folder(files: &Around) -> Menu {
@@ -182,7 +185,7 @@ pub fn of_the_folder(files: &Around) -> Menu {
                 "Copy the path of this folder",
                 Message::CopyThePaths(vec![path.clone()]),
             ),
-            favourite(files, path),
+            favourite(files, path.clone()),
         ],
         sorted.collect(),
         vec![
@@ -210,6 +213,11 @@ pub fn of_the_folder(files: &Around) -> Menu {
                 Message::Raise(view::ARRANGING),
             ),
         ],
+        vec![entry(
+            Icon::Look,
+            "Properties",
+            Message::Do(Deed::TellAbout(vec![path])),
+        )],
     ]
 }
 

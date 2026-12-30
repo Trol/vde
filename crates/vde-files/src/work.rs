@@ -2,17 +2,20 @@ use std::{
     ffi::OsString,
     fs::{self, File},
     io,
-    os::unix::fs::{MetadataExt, symlink},
+    os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink},
     path::{Path, PathBuf},
 };
 
 use rustix::fs::syncfs;
 
 use crate::{
+    about::Allowed,
     bin::{self, Bin, Binned},
     copying::{Clash, Going, another_name, brought, gone, is_a_name, is_there, moved, weight_of},
     error::{Error, Result},
 };
+
+const EVERY_MODE: u32 = 0o7777;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -38,14 +41,27 @@ pub enum Work {
     },
     MakeAFolder(PathBuf),
     MakeAFile(PathBuf),
+    Allow {
+        paths: Vec<PathBuf>,
+        allowed: Vec<Allowed>,
+        goes_inside: bool,
+    },
     Undo(Vec<Done>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Done {
     Made(PathBuf),
-    Moved { from: PathBuf, to: PathBuf },
+    Moved {
+        from: PathBuf,
+        to: PathBuf,
+    },
     Binned(Binned),
+    Allowed {
+        path: PathBuf,
+        mode: u32,
+        group: u32,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -72,6 +88,7 @@ impl Work {
             Self::Delete(_) => "Deleting",
             Self::Rename { .. } => "Renaming",
             Self::MakeAFolder(_) | Self::MakeAFile(_) => "Making",
+            Self::Allow { .. } => "Changing what is allowed",
             Self::Undo(_) => "Undoing",
         }
     }
@@ -107,6 +124,16 @@ impl Work {
             Self::PutBack(paths) => worker.each(&paths, Worker::put_back),
             Self::Delete(paths) => worker.each(&paths, Worker::delete),
             Self::Undo(done) => worker.undo(done),
+
+            Self::Allow {
+                paths,
+                allowed,
+                goes_inside,
+            } => {
+                for path in paths {
+                    worker.allow(&path, &allowed, goes_inside);
+                }
+            }
 
             Self::Rename { path, name } => {
                 let renamed = worker.rename(&path, &name);
@@ -371,6 +398,68 @@ impl Worker<'_> {
         Ok(())
     }
 
+    fn allow(&mut self, path: &Path, allowed: &[Allowed], goes_inside: bool) {
+        if self.going.is_stopped() {
+            return;
+        }
+
+        self.going.expect(1);
+        self.going.at(path.file_name().unwrap_or_default());
+
+        let done = self.allow_one(path, allowed);
+
+        self.note(done);
+        self.going.advance(1);
+
+        if goes_inside && is_a_folder(path) {
+            let entries = match fs::read_dir(path) {
+                Ok(entries) => entries.flatten(),
+                Err(source) => return self.note(Err(Error::read(path, source))),
+            };
+
+            for entry in
+                entries.filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_symlink()))
+            {
+                self.allow(&entry.path(), allowed, goes_inside);
+            }
+        }
+    }
+
+    fn allow_one(&mut self, path: &Path, allowed: &[Allowed]) -> Result<()> {
+        let about = fs::metadata(path).map_err(|source| Error::read(path, source))?;
+        let before = about.permissions().mode() & EVERY_MODE;
+        let mode = allowed.iter().fold(before, |mode, allowed| {
+            allowed.applied(mode, about.is_dir())
+        });
+        let group = allowed.iter().find_map(|allowed| match allowed {
+            Allowed::Group(group) => Some(*group),
+            _ => None,
+        });
+
+        self.allow_as(path, mode, group.unwrap_or(about.gid()))
+    }
+
+    fn allow_as(&mut self, path: &Path, mode: u32, group: u32) -> Result<()> {
+        let about = fs::metadata(path).map_err(|source| Error::read(path, source))?;
+        let before = about.permissions().mode() & EVERY_MODE;
+
+        if group != about.gid() {
+            chown(path, None, Some(group)).map_err(|source| Error::written(path, source))?;
+        }
+
+        if mode != before || group != about.gid() {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode))
+                .map_err(|source| Error::written(path, source))?;
+            self.outcome.done.push(Done::Allowed {
+                path: path.to_path_buf(),
+                mode: before,
+                group: about.gid(),
+            });
+        }
+
+        Ok(())
+    }
+
     fn undo(&mut self, done: Vec<Done>) {
         self.going.expect(done.len() as u64);
 
@@ -380,6 +469,7 @@ impl Worker<'_> {
                 Done::Binned(binned) => self.bin.put_back(&binned).map(|to| {
                     self.outcome.shows.push(to);
                 }),
+                Done::Allowed { path, mode, group } => self.allow_as(&path, mode, group),
                 Done::Moved { from, to } => self.move_there(&to, &from, false).map(|()| {
                     self.outcome.shows.push(from);
                 }),
@@ -428,8 +518,11 @@ mod tests {
         sync::Arc,
     };
 
-    use super::{Bin, Clash, Going, Outcome, Way, Work};
-    use crate::scratch::Scratch;
+    use super::{Allowed, Bin, Clash, Going, Outcome, Way, Work};
+    use crate::{
+        about::{May, Whose},
+        scratch::Scratch,
+    };
 
     struct Desk {
         scratch: Scratch,
@@ -611,6 +704,31 @@ mod tests {
         assert_eq!(outcome.failed.len(), 1);
         assert_eq!(desk.said("into/b (2)/d.txt").as_deref(), Some("d"));
         assert!(!desk.scratch.at("into/b (2)/c.txt").exists());
+    }
+
+    #[test]
+    fn what_is_allowed_goes_inside_and_comes_back() {
+        let desk = Desk::new("allow");
+        let mode_of = |file: &str| {
+            fs::metadata(desk.scratch.at(file))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        let before = (mode_of("from/b"), mode_of("from/b/c.txt"));
+        let outcome = desk.does(Work::Allow {
+            paths: vec![desk.scratch.at("from/b")],
+            allowed: vec![
+                Allowed::To(Whose::Group, May::Nothing),
+                Allowed::To(Whose::Others, May::Nothing),
+            ],
+            goes_inside: true,
+        });
+
+        assert_eq!((mode_of("from/b"), mode_of("from/b/c.txt")), (0o700, 0o600));
+        desk.undoes(outcome);
+        assert_eq!((mode_of("from/b"), mode_of("from/b/c.txt")), before);
     }
 
     #[test]

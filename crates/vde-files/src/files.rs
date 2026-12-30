@@ -509,6 +509,16 @@ impl Files {
         }
 
         let chosen = self.shown().listing.chosen_paths();
+        let told_about = if chosen.is_empty() {
+            vec![self.shown().path().to_path_buf()]
+        } else {
+            chosen.clone()
+        };
+
+        commands.push(
+            does(Icon::Look, "Properties", Deed::TellAbout(told_about))
+                .on(Chord::new(Modifiers::ALT, Key::Enter)),
+        );
 
         if chosen.is_empty() {
             return commands;
@@ -609,6 +619,7 @@ impl App for Files {
             view::OPENING => Some(view::opening(self)),
             view::NAMING => view::naming(self),
             view::CLASHING => view::clashing(self),
+            view::ABOUT => Some(view::about(self)),
             view::TROUBLES => Some(view::troubles(self)),
             _ => None,
         }
@@ -620,6 +631,7 @@ impl App for Files {
             view::ARRANGING => self.save(desk),
             view::NAMING => self.doing.naming = None,
             view::CLASHING => self.doing.clashing = None,
+            view::ABOUT => self.stop_counting(),
             _ => {}
         }
     }
