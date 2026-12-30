@@ -152,6 +152,7 @@ pub enum Element<M> {
         about: String,
         control: Setting<M>,
     },
+    Slider(Number, Turned<M, f64>),
     Typing(Typing<M>),
     Drawn(Drawn),
     Several(Way, Vec<Self>),
@@ -188,6 +189,7 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Sign(sign) => named("Sign", &sign.text),
             Self::Setting { name, .. } => named("Setting", name),
+            Self::Slider(number, _) => formatter.debug_tuple("Slider").field(number).finish(),
             Self::Typing(typing) => named("Typing", &typing.key),
             Self::Drawn(_) => formatter.write_str("Drawn"),
             Self::Several(way, all) => formatter

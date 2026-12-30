@@ -6,19 +6,24 @@ const LAST: Duration = Duration::from_secs(60);
 #[derive(Debug)]
 pub struct Patience {
     next: Duration,
+    last: Duration,
 }
 
 impl Default for Patience {
     fn default() -> Self {
-        Self { next: FIRST }
+        Self::up_to(LAST)
     }
 }
 
 impl Patience {
+    pub const fn up_to(last: Duration) -> Self {
+        Self { next: FIRST, last }
+    }
+
     pub fn waits(&mut self) -> Duration {
         let now = self.next;
 
-        self.next = (now * 2).min(LAST);
+        self.next = (now * 2).min(self.last);
         now
     }
 }

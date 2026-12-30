@@ -47,7 +47,7 @@ seen answer sooner goes first.
 ## 4. A shell
 
 - [S] The keys of a keyboard that make it louder, quieter, silent and brighter.
-- [M] What opens from the sound's sign in the panel: how loud each program is, where sound goes and comes from.
+- [S] The ports and profiles of a sound card, such as headphones and what is plugged in by HDMI, to choose from.
 - [M] What opens from the network's: the wireless networks here, joining one and leaving it.
 - [M] Bluetooth: what is paired, what is near, pairing, joining and leaving.
 - [M] The same as pages of `vde-settings`.

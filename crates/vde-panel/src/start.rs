@@ -3,12 +3,12 @@ use std::{env, rc::Rc};
 use vde_programs::{Entry as Program, Group, Used};
 use vde_status::Leaving;
 use vde_toolkit::{
-    Cell, Element, Item, Leaf, Many, Menus, Text, Tone, Typing,
+    Cell, Element, Item, Leaf, Many, Menus, Tone, Typing,
     config::{Arranged, Settings},
     widgets::{Entry, Icon},
 };
 
-use crate::{Message, faces::Known};
+use crate::{Message, faces::Known, sound::heading};
 
 pub const NAME: &str = "start";
 
@@ -330,15 +330,6 @@ impl Start {
                 .collect(),
         )
     }
-}
-
-fn heading(name: &str) -> Element<Message> {
-    Element::Text(Text {
-        text: name.to_owned(),
-        size: vde_toolkit::widgets::Size::Small,
-        tone: Tone::Faint,
-        is_bold: true,
-    })
 }
 
 fn cell(known: &Known, side: f32, settings: &Settings) -> Element<Message> {

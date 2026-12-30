@@ -1,6 +1,7 @@
 mod clock;
 mod error;
 mod faces;
+mod sound;
 mod stacks;
 mod start;
 mod status;
@@ -9,7 +10,7 @@ use std::{process::ExitCode, rc::Rc, thread};
 
 use vde_core::Edge;
 use vde_programs::Entry as Program;
-use vde_status::Leaving;
+use vde_status::{Leaving, Mixer, Of};
 use vde_toolkit::{
     App, Desk, Element, Item, Leaf, Menus, Place, Ready, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
@@ -61,7 +62,9 @@ enum Message {
     Failed(String),
     Found(Found),
     Heard(News),
-    MuteOrNot,
+    Mute(Of),
+    PutSound(Of, f32),
+    ChooseSound(Of),
     Turned(i32),
 }
 
@@ -134,7 +137,17 @@ impl App for Panel {
     }
 
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
-        (name == start::NAME).then(|| self.start.leaf(&self.settings))
+        match name {
+            start::NAME => Some(self.start.leaf(&self.settings)),
+            sound::NAME => Some(sound::leaf(self.status.sound(), |player| {
+                self.faces
+                    .as_ref()?
+                    .of(player.icon.as_deref()?)?
+                    .picture
+                    .clone()
+            })),
+            _ => None,
+        }
     }
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, _: &mut Desk<Message>) {
@@ -180,8 +193,14 @@ impl App for Panel {
             Message::Pressed(window) if window.is_active => window.minimize(),
             Message::Pressed(window) => window.activate(),
             Message::Close(windows) => windows.iter().for_each(OpenWindow::close),
-            Message::Heard(news) => self.status.hear(news),
-            Message::MuteOrNot => self.status.mute_or_not(),
+            Message::Heard(news) => {
+                self.status.hear(news);
+                self.look_for_faces();
+            }
+
+            Message::Mute(of) => self.mix(|mixer| mixer.mute_or_not(of)),
+            Message::PutSound(of, share) => self.mix(|mixer| mixer.put(of, share)),
+            Message::ChooseSound(of) => self.mix(|mixer| mixer.choose(of)),
             Message::Turned(down) => self.status.turn_the_sound(down),
             Message::OpenTheMenu => desk.raise(start::NAME),
             Message::Failed(why) => desk.say(why),
@@ -232,12 +251,24 @@ impl App for Panel {
 }
 
 impl Panel {
+    fn mix(&self, done: impl FnOnce(&Mixer)) {
+        if let Some(mixer) = self.status.mixer() {
+            done(mixer);
+        }
+    }
+
     fn look_for_faces(&mut self) {
         if let Some(faces) = &mut self.faces {
+            let players = self
+                .status
+                .sound()
+                .into_iter()
+                .flat_map(|sound| &sound.players)
+                .filter_map(|player| player.icon.as_deref());
             let open = self.open.iter().map(|window| window.app_id.as_str());
             let pinned = self.settings.panel.pinned.iter().map(String::as_str);
 
-            faces.look_for(pinned.chain(open));
+            faces.look_for(pinned.chain(open).chain(players));
         }
     }
 

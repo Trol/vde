@@ -10,27 +10,67 @@ use std::{
 };
 
 use pulseaudio::protocol::{
-    AuthParams, AuthReply, ChannelVolume, Command, CommandReply, GetSinkInfo, MAX_VERSION, Prop,
-    Props, ProtocolError, SetClientNameReply, SetDeviceMuteParams, SetDeviceVolumeParams, SinkInfo,
-    SubscriptionMask, Volume, read_ack_message, read_command_message, read_reply_message,
-    write_command_message,
+    AuthParams, AuthReply, ChannelVolume, Command, CommandReply, MAX_VERSION, MoveStreamParams,
+    Prop, Props, ProtocolError, ServerInfo, SetClientNameReply, SetDeviceMuteParams,
+    SetDeviceVolumeParams, SetStreamMuteParams, SetStreamVolumeParams, SinkInfo, SinkInputInfo,
+    SourceInfo, SubscriptionMask, Volume, read_ack_message, read_command_message,
+    read_reply_message, write_command_message,
 };
 
 use crate::patience::Patience;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Sound {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Of {
+    Output(u32),
+    Input(u32),
+    Player(u32),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Device {
+    pub index: u32,
+    pub name: String,
+    pub share: f32,
+    pub is_muted: bool,
+    pub is_chosen: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Player {
+    pub index: u32,
+    pub program: String,
+    pub about: String,
+    pub icon: Option<String>,
+    pub output: u32,
     pub share: f32,
     pub is_muted: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sound {
+    pub outputs: Vec<Device>,
+    pub inputs: Vec<Device>,
+    pub players: Vec<Player>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Asked {
-    Put(f32),
+    Put(Of, f32),
     Raise(f32),
-    MuteOrNot,
+    MuteOrNot(Of),
+    MuteOrNotTheOutput,
+    Choose(Of),
     Changed(u32),
     Lost(u32),
+}
+
+#[derive(Debug, Default)]
+struct Known {
+    sinks: Vec<SinkInfo>,
+    sources: Vec<SourceInfo>,
+    players: Vec<SinkInputInfo>,
+    sink: Option<CString>,
+    source: Option<CString>,
 }
 
 #[derive(Clone, Debug)]
@@ -69,25 +109,36 @@ impl Mixer {
         mixer
     }
 
-    pub fn put(&self, share: f32) {
-        let _ = self.asks.send(Asked::Put(share));
+    pub fn put(&self, of: Of, share: f32) {
+        let _ = self.asks.send(Asked::Put(of, share));
+    }
+
+    pub fn choose(&self, of: Of) {
+        let _ = self.asks.send(Asked::Choose(of));
     }
 
     pub fn raise(&self, by: f32) {
         let _ = self.asks.send(Asked::Raise(by));
     }
 
-    pub fn mute_or_not(&self) {
-        let _ = self.asks.send(Asked::MuteOrNot);
+    pub fn mute_or_not(&self, of: Of) {
+        let _ = self.asks.send(Asked::MuteOrNot(of));
+    }
+
+    pub fn mute_or_not_the_output(&self) {
+        let _ = self.asks.send(Asked::MuteOrNotTheOutput);
     }
 }
 
 impl Line {
     fn reached() -> Result<Self, Error> {
+        const LENGTH_OF_A_COOKIE: usize = 256;
+
         let path = pulseaudio::socket_path_from_env().ok_or(Error::NoServer)?;
         let cookie = pulseaudio::cookie_path_from_env()
             .and_then(|path| fs::read(path).ok())
-            .unwrap_or_default();
+            .filter(|cookie| cookie.len() == LENGTH_OF_A_COOKIE)
+            .unwrap_or_else(|| vec![0; LENGTH_OF_A_COOKIE]);
 
         Self::greeted(UnixStream::connect(path)?, cookie)
     }
@@ -133,58 +184,135 @@ impl Line {
         read_ack_message(&mut self.stream).map(|_| ())
     }
 
-    fn sink(&mut self) -> Result<Option<SinkInfo>, ProtocolError> {
-        let asked = self.asked(&Command::GetSinkInfo(GetSinkInfo {
-            index: None,
-            name: Some(CString::from(c"@DEFAULT_SINK@")),
-        }));
+    fn known(&mut self) -> Result<Known, ProtocolError> {
+        let server: ServerInfo = self.asked(&Command::GetServerInfo)?;
 
-        match asked {
-            Ok(sink) => Ok(Some(sink)),
-            Err(ProtocolError::ServerError(_)) => Ok(None),
-            Err(error) => Err(error),
-        }
+        Ok(Known {
+            sinks: self.asked(&Command::GetSinkInfoList)?,
+            sources: self.asked(&Command::GetSourceInfoList)?,
+            players: self.asked(&Command::GetSinkInputInfoList)?,
+            sink: server.default_sink_name,
+            source: server.default_source_name,
+        })
     }
 
     fn do_what_is(&mut self, asked: Asked) -> Result<(), ProtocolError> {
-        let Some(sink) = self.sink()? else {
+        let known = self.known()?;
+        let output = known.output().map(|sink| Of::Output(sink.index));
+
+        match asked {
+            Asked::Put(of, share) => self.put(&known, of, share),
+            Asked::MuteOrNot(of) => self.mute(&known, of, |is_muted| !is_muted),
+            Asked::Choose(of) => self.choose(&known, of),
+
+            Asked::Raise(by) => {
+                let loudest = known.output().map_or(0.0, |sink| share_of(&sink.cvolume));
+
+                output.map_or(Ok(()), |of| {
+                    self.put(&known, of, (loudest + by).min(loudest.max(1.0)))
+                })
+            }
+
+            Asked::MuteOrNotTheOutput => {
+                output.map_or(Ok(()), |of| self.mute(&known, of, |is_muted| !is_muted))
+            }
+
+            Asked::Changed(_) | Asked::Lost(_) => Ok(()),
+        }
+    }
+
+    fn put(&mut self, known: &Known, of: Of, share: f32) -> Result<(), ProtocolError> {
+        let Some((volume, is_muted)) = known.volume_of(of) else {
             return Ok(());
         };
-        let loudest = share_of(&sink.cvolume);
-
-        let share = match asked {
-            Asked::Put(share) => share,
-            Asked::Raise(by) => (loudest + by).min(loudest.max(1.0)),
-            Asked::MuteOrNot => return self.mute(&sink, !sink.muted),
-            Asked::Changed(_) | Asked::Lost(_) => return Ok(()),
+        let louder = as_loud_as(volume, share);
+        let command = match of {
+            Of::Output(index) => Command::SetSinkVolume(SetDeviceVolumeParams {
+                device_index: Some(index),
+                device_name: None,
+                volume: louder,
+            }),
+            Of::Input(index) => Command::SetSourceVolume(SetDeviceVolumeParams {
+                device_index: Some(index),
+                device_name: None,
+                volume: louder,
+            }),
+            Of::Player(index) => Command::SetSinkInputVolume(SetStreamVolumeParams {
+                index,
+                volume: louder,
+            }),
         };
 
-        let done = self.told(&Command::SetSinkVolume(SetDeviceVolumeParams {
-            device_index: Some(sink.index),
-            device_name: None,
-            volume: as_loud_as(&sink.cvolume, share),
-        }));
+        heeded(self.told(&command))?;
 
-        heeded(done)?;
-
-        if sink.muted && share > loudest {
-            self.mute(&sink, false)?;
+        if is_muted && share > share_of(volume) {
+            self.mute(known, of, |_| false)?;
         }
 
         Ok(())
     }
 
-    fn mute(&mut self, sink: &SinkInfo, is_muted: bool) -> Result<(), ProtocolError> {
-        heeded(self.told(&Command::SetSinkMute(SetDeviceMuteParams {
-            device_index: Some(sink.index),
+    fn mute(
+        &mut self,
+        known: &Known,
+        of: Of,
+        turned: impl FnOnce(bool) -> bool,
+    ) -> Result<(), ProtocolError> {
+        let Some((_, is_muted)) = known.volume_of(of) else {
+            return Ok(());
+        };
+        let mute = turned(is_muted);
+        let of_a_device = |index| SetDeviceMuteParams {
+            device_index: Some(index),
             device_name: None,
-            mute: is_muted,
-        })))
+            mute,
+        };
+
+        heeded(self.told(&match of {
+            Of::Output(index) => Command::SetSinkMute(of_a_device(index)),
+            Of::Input(index) => Command::SetSourceMute(of_a_device(index)),
+            Of::Player(index) => Command::SetSinkInputMute(SetStreamMuteParams { index, mute }),
+        }))
+    }
+
+    fn choose(&mut self, known: &Known, of: Of) -> Result<(), ProtocolError> {
+        match of {
+            Of::Output(index) => {
+                let Some(sink) = known.sinks.iter().find(|sink| sink.index == index) else {
+                    return Ok(());
+                };
+
+                heeded(self.told(&Command::SetDefaultSink(sink.name.clone())))?;
+
+                for player in &known.players {
+                    heeded(self.told(&Command::MoveSinkInput(MoveStreamParams {
+                        index: Some(player.index),
+                        device_index: Some(index),
+                        device_name: None,
+                    })))?;
+                }
+
+                Ok(())
+            }
+
+            Of::Input(index) => {
+                let Some(source) = known.sources.iter().find(|source| source.index == index) else {
+                    return Ok(());
+                };
+
+                heeded(self.told(&Command::SetDefaultSource(source.name.clone())))
+            }
+
+            Of::Player(_) => Ok(()),
+        }
     }
 
     fn hear(mut self, told: impl Fn() -> bool) -> Result<(), Error> {
         self.told(&Command::Subscribe(
-            SubscriptionMask::SINK | SubscriptionMask::SERVER,
+            SubscriptionMask::SINK
+                | SubscriptionMask::SOURCE
+                | SubscriptionMask::SINK_INPUT
+                | SubscriptionMask::SERVER,
         ))?;
         self.stream.get_ref().set_read_timeout(None)?;
 
@@ -193,6 +321,97 @@ impl Line {
         }
 
         Ok(())
+    }
+}
+
+impl Sound {
+    pub fn output(&self) -> Option<&Device> {
+        self.outputs.iter().find(|device| device.is_chosen)
+    }
+
+    pub fn input(&self) -> Option<&Device> {
+        self.inputs.iter().find(|device| device.is_chosen)
+    }
+}
+
+impl Known {
+    fn output(&self) -> Option<&SinkInfo> {
+        self.sinks
+            .iter()
+            .find(|sink| Some(&sink.name) == self.sink.as_ref())
+            .or_else(|| self.sinks.first())
+    }
+
+    fn inputs(&self) -> impl Iterator<Item = &SourceInfo> {
+        self.sources
+            .iter()
+            .filter(|source| source.monitor_of_sink_index.is_none())
+    }
+
+    fn input(&self) -> Option<&SourceInfo> {
+        self.inputs()
+            .find(|source| Some(&source.name) == self.source.as_ref())
+            .or_else(|| self.inputs().next())
+    }
+
+    fn volume_of(&self, of: Of) -> Option<(&ChannelVolume, bool)> {
+        match of {
+            Of::Output(index) => self
+                .sinks
+                .iter()
+                .find(|sink| sink.index == index)
+                .map(|sink| (&sink.cvolume, sink.muted)),
+            Of::Input(index) => self
+                .sources
+                .iter()
+                .find(|source| source.index == index)
+                .map(|source| (&source.cvolume, source.muted)),
+            Of::Player(index) => self
+                .players
+                .iter()
+                .find(|player| player.index == index)
+                .map(|player| (&player.cvolume, player.muted)),
+        }
+    }
+}
+
+impl From<&Known> for Sound {
+    fn from(known: &Known) -> Self {
+        let called = |about: Option<&CString>, name: &CString| {
+            about.unwrap_or(name).to_string_lossy().into_owned()
+        };
+        let output = known.output().map(|sink| sink.index);
+        let input = known.input().map(|source| source.index);
+
+        Self {
+            outputs: known
+                .sinks
+                .iter()
+                .map(|sink| Device {
+                    index: sink.index,
+                    name: called(sink.description.as_ref(), &sink.name),
+                    share: share_of(&sink.cvolume),
+                    is_muted: sink.muted,
+                    is_chosen: Some(sink.index) == output,
+                })
+                .collect(),
+            inputs: known
+                .inputs()
+                .map(|source| Device {
+                    index: source.index,
+                    name: called(source.description.as_ref(), &source.name),
+                    share: share_of(&source.cvolume),
+                    is_muted: source.muted,
+                    is_chosen: Some(source.index) == input,
+                })
+                .collect(),
+            players: known
+                .players
+                .iter()
+                .filter(|player| player.has_volume)
+                .map(player_of)
+                .collect(),
+        }
     }
 }
 
@@ -218,11 +437,13 @@ impl Drop for Server {
 }
 
 fn keep_up(asks: &Sender<Asked>, asked: &Receiver<Asked>, told: impl Fn(Option<Sound>) -> bool) {
-    let mut patience = Patience::default();
+    const LONGEST_WAIT: Duration = Duration::from_secs(4);
+
+    let mut patience = Patience::up_to(LONGEST_WAIT);
 
     for round in 0.. {
         if let Ok(mut server) = Server::reached(asks, round) {
-            patience = Patience::default();
+            patience = Patience::up_to(LONGEST_WAIT);
 
             if matches!(follow(&mut server.asks, asked, round, &told), Ok(())) {
                 return;
@@ -254,12 +475,9 @@ fn follow(
     told: &impl Fn(Option<Sound>) -> bool,
 ) -> Result<(), Error> {
     loop {
-        let sound = line.sink()?.map(|sink| Sound {
-            share: share_of(&sink.cvolume),
-            is_muted: sink.muted,
-        });
+        let sound = Sound::from(&line.known()?);
 
-        if !told(sound) {
+        if !told((!sound.outputs.is_empty()).then_some(sound)) {
             return Ok(());
         }
 
@@ -267,13 +485,54 @@ fn follow(
             return Ok(());
         };
 
-        for asked in std::iter::once(first).chain(asked.try_iter()) {
+        let mut waiting: Vec<Asked> = std::iter::once(first).chain(asked.try_iter()).collect();
+
+        waiting.dedup_by(|later, earlier| match (*later, *earlier) {
+            (Asked::Put(of, _), Asked::Put(before, _)) if of == before => {
+                *earlier = *later;
+                true
+            }
+            _ => false,
+        });
+
+        for asked in waiting {
             match asked {
                 Asked::Lost(of) if of == round => return Err(Error::NoServer),
                 Asked::Lost(_) | Asked::Changed(_) => {}
                 asked => line.do_what_is(asked)?,
             }
         }
+    }
+}
+
+fn player_of(player: &SinkInputInfo) -> Player {
+    let said = |prop| {
+        let bytes = player.props.get(prop)?;
+        let text = String::from_utf8_lossy(bytes);
+        let text = text.trim_end_matches('\0').trim();
+
+        (!text.is_empty()).then(|| text.to_owned())
+    };
+    let name = player.name.to_string_lossy().into_owned();
+    let binary = said(Prop::ApplicationProcessBinary);
+    let program = said(Prop::ApplicationName)
+        .or_else(|| binary.clone())
+        .unwrap_or_else(|| name.clone());
+
+    Player {
+        index: player.index,
+        about: said(Prop::MediaName)
+            .unwrap_or(name)
+            .trim_matches(|letter: char| letter.is_control())
+            .to_owned(),
+        icon: said(Prop::ApplicationId)
+            .or_else(|| said(Prop::ApplicationIconName))
+            .or(binary)
+            .or_else(|| Some(program.to_lowercase())),
+        program,
+        output: player.sink_index,
+        share: share_of(&player.cvolume),
+        is_muted: player.muted,
     }
 }
 
@@ -318,11 +577,12 @@ mod tests {
     };
 
     use pulseaudio::protocol::{
-        AuthReply, ChannelVolume, Command, MAX_VERSION, SetClientNameReply, SinkInfo, Volume,
-        read_command_message, write_ack_message, write_reply_message,
+        AuthReply, ChannelVolume, Command, MAX_VERSION, Prop, ServerInfo, SetClientNameReply,
+        SinkInfo, SinkInputInfo, SourceInfo, Volume, read_command_message, write_ack_message,
+        write_reply_message,
     };
 
-    use super::{Asked, Line, Sound, as_loud_as, follow, share_of};
+    use super::{Asked, Line, Of, Sound, as_loud_as, follow, share_of};
 
     const PATIENCE: Duration = Duration::from_secs(5);
     const HALF: u32 = 0x8000;
@@ -343,9 +603,20 @@ mod tests {
             let mut stream = BufReader::new(stream);
             let mut sink = SinkInfo {
                 index: 7,
+                name: c"speakers".into(),
+                description: Some(c"Speakers".into()),
                 cvolume: volume(&[HALF, QUARTER]),
                 ..SinkInfo::default()
             };
+            let mut player = SinkInputInfo {
+                index: 3,
+                sink_index: 7,
+                cvolume: volume(&[HALF]),
+                has_volume: true,
+                ..SinkInputInfo::default()
+            };
+
+            player.props.set(Prop::ApplicationName, c"Music");
 
             while let Ok((said, command)) = read_command_message(&mut stream, MAX_VERSION) {
                 let to = stream.get_mut();
@@ -366,8 +637,36 @@ mod tests {
                         write_reply_message(to, said, &known, MAX_VERSION).unwrap();
                     }
 
-                    Command::GetSinkInfo(_) => {
-                        write_reply_message(to, said, &sink, MAX_VERSION).unwrap();
+                    Command::GetServerInfo => {
+                        let server = ServerInfo {
+                            default_sink_name: Some(c"speakers".into()),
+                            ..ServerInfo::default()
+                        };
+
+                        write_reply_message(to, said, &server, MAX_VERSION).unwrap();
+                    }
+
+                    Command::GetSinkInfoList => {
+                        write_reply_message(to, said, &vec![sink.clone()], MAX_VERSION).unwrap();
+                    }
+
+                    Command::GetSourceInfoList => {
+                        let sources = vec![SourceInfo {
+                            monitor_of_sink_index: Some(7),
+                            ..SourceInfo::default()
+                        }];
+
+                        write_reply_message(to, said, &sources, MAX_VERSION).unwrap();
+                    }
+
+                    Command::GetSinkInputInfoList => {
+                        write_reply_message(to, said, &vec![player.clone()], MAX_VERSION).unwrap();
+                    }
+
+                    Command::SetSinkInputVolume(asked) => {
+                        assert_eq!(asked.index, 3);
+                        player.cvolume = asked.volume;
+                        write_ack_message(to, said).unwrap();
                     }
 
                     Command::SetSinkVolume(asked) => {
@@ -406,36 +705,32 @@ mod tests {
             follow(&mut line, &asked, 0, &|sound| says.send(sound).is_ok())
         });
 
-        let half = Sound {
-            share: 0.5,
-            is_muted: false,
+        let out = |sound: &Sound| {
+            let device = sound.output().unwrap();
+
+            (device.name.clone(), device.share, device.is_muted)
         };
+        let speakers = |share, is_muted| ("Speakers".to_owned(), share, is_muted);
+        let first = heard(&told);
 
-        assert_eq!(heard(&told), half);
+        assert_eq!(out(&first), speakers(0.5, false));
+        assert!(first.inputs.is_empty());
+        assert_eq!(first.players[0].program, "Music");
 
-        asks.send(Asked::MuteOrNot).unwrap();
-        assert_eq!(
-            heard(&told),
-            Sound {
-                is_muted: true,
-                ..half
-            }
-        );
+        asks.send(Asked::MuteOrNotTheOutput).unwrap();
+        assert_eq!(out(&heard(&told)), speakers(0.5, true));
 
         asks.send(Asked::Raise(0.25)).unwrap();
-        assert_eq!(
-            heard(&told),
-            Sound {
-                share: 0.75,
-                is_muted: false,
-            }
-        );
+        assert_eq!(out(&heard(&told)), speakers(0.75, false));
 
         asks.send(Asked::Raise(0.5)).unwrap();
-        assert_eq!(heard(&told).share, 1.0);
+        assert_eq!(out(&heard(&told)), speakers(1.0, false));
+
+        asks.send(Asked::Put(Of::Player(3), 0.25)).unwrap();
+        assert_eq!(heard(&told).players[0].share, 0.25);
 
         asks.send(Asked::Lost(4)).unwrap();
-        assert_eq!(heard(&told).share, 1.0);
+        assert_eq!(out(&heard(&told)).1, 1.0);
 
         asks.send(Asked::Lost(0)).unwrap();
         assert!(follower.join().unwrap().is_err());

@@ -271,6 +271,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 control,
             } => self.draw_setting((name, about), control, rect, who),
 
+            Element::Slider(number, slid) => self.draw_slider(number, slid, rect, who),
             Element::Typing(typing) => self.draw_typing(typing, rect),
 
             Element::Drawn(drawn) => {
@@ -883,6 +884,24 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.target(who, reached, deed, None);
     }
 
+    fn draw_slider(&mut self, number: &Number, slid: &Turned<M, f64>, rect: Rect, who: u64) {
+        let wear = *self.on.wear;
+        let style = Style {
+            ground: self.behind,
+            is_slid: self.look.held == Some(who),
+            ..Style::of(&wear, self.on.measure)
+        };
+        let deed = Deed::Slide {
+            number: *number,
+            track: track_of(rect, self.on.measure),
+            slid: slid.clone(),
+        };
+
+        draw_slider(&who.to_string(), number, rect, true, &style, self.on);
+        self.ring(who, rect);
+        self.target(who, rect, deed, None);
+    }
+
     fn draw_told(&mut self, (name, about): (&str, &str), rect: Rect, until: f32) {
         let wear = *self.on.wear;
         let width = (until - rect.x - self.on.of(ASIDE)).max(0.0);
@@ -1060,6 +1079,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Many(_)
         | Element::Middle(_)
         | Element::Setting { .. }
+        | Element::Slider(..)
         | Element::Spread
         | Element::Parting => f32::MAX,
     }
@@ -1091,7 +1111,9 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
             line_height(text.size, measure) * lines.len() as f32
         }
 
-        Element::Button(_) | Element::Sign(_) | Element::Typing(_) => row(CONTROL),
+        Element::Button(_) | Element::Sign(_) | Element::Slider(..) | Element::Typing(_) => {
+            row(CONTROL)
+        }
         Element::Item(_) => row(ROW),
         Element::Setting { about, .. } if about.is_empty() => row(ROW),
         Element::Setting { .. } => row(TOLD_ROW),

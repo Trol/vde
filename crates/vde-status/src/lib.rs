@@ -9,5 +9,5 @@ pub use crate::{
     battery::{Battery, Power},
     leaving::Leaving,
     network::{Link, Network},
-    sound::{Mixer, Sound},
+    sound::{Device, Mixer, Of, Player, Sound},
 };

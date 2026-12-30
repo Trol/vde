@@ -1,7 +1,7 @@
-use vde_status::{Battery, Link, Mixer, Network, Power, Sound};
+use vde_status::{Battery, Device, Link, Mixer, Network, Power, Sound};
 use vde_toolkit::{Element, Post, Sign, Tone, widgets::Icon};
 
-use crate::Message;
+use crate::{Message, sound};
 
 const A_NOTCH: f32 = 0.05;
 
@@ -39,10 +39,12 @@ impl Status {
         }
     }
 
-    pub fn mute_or_not(&self) {
-        if let Some(mixer) = &self.mixer {
-            mixer.mute_or_not();
-        }
+    pub const fn sound(&self) -> Option<&Sound> {
+        self.sound.as_ref()
+    }
+
+    pub const fn mixer(&self) -> Option<&Mixer> {
+        self.mixer.as_ref()
     }
 
     pub fn turn_the_sound(&self, down: i32) {
@@ -57,7 +59,9 @@ impl Status {
                 .as_ref()
                 .map(|network| (sign_of_the_network(network), told_of_the_network(network))),
             self.sound
-                .map(|sound| (sign_of_the_sound(sound), told_of_the_sound(sound))),
+                .as_ref()
+                .and_then(Sound::output)
+                .map(|output| (sign_of_the_sound(output), told_of_the_sound(output))),
             self.battery
                 .map(|battery| (sign_of_the_battery(battery), told_of_the_battery(battery))),
         ]
@@ -66,7 +70,14 @@ impl Status {
         .map(|(sign, told)| {
             let text = if are_brief { String::new() } else { sign.text };
 
-            Element::Sign(Sign { text, ..sign }).told(told)
+            let is_of_the_sound = sign.wheeled.is_some();
+            let sign = Element::Sign(Sign { text, ..sign }).told(told);
+
+            if is_of_the_sound {
+                sign.raises(sound::NAME)
+            } else {
+                sign
+            }
         })
         .collect()
     }
@@ -91,13 +102,13 @@ fn told_of_the_network(network: &Network) -> String {
     }
 }
 
-fn told_of_the_sound(sound: Sound) -> String {
+fn told_of_the_sound(sound: &Device) -> String {
     let share = percent(sound.share);
 
     if sound.is_muted {
-        format!("Sound {share}, muted")
+        format!("{} {share}, muted", sound.name)
     } else {
-        format!("Sound {share}")
+        format!("{} {share}", sound.name)
     }
 }
 
@@ -119,24 +130,16 @@ fn told_of_the_battery(battery: Battery) -> String {
     }
 }
 
-fn sign_of_the_sound(sound: Sound) -> Sign<Message> {
-    let icon = if sound.is_muted || sound.share <= 0.0 {
-        Icon::Silent
-    } else if sound.share < 0.5 {
-        Icon::Quiet
-    } else {
-        Icon::Loud
-    };
-
+fn sign_of_the_sound(sound: &Device) -> Sign<Message> {
     Sign {
-        icon,
+        icon: sound::icon_of(sound.share, sound.is_muted),
         text: percent(sound.share),
         tone: if sound.is_muted {
             Tone::Faint
         } else {
             Tone::Plain
         },
-        means: Some(Message::MuteOrNot),
+        means: None,
         wheeled: Some(std::rc::Rc::new(Message::Turned)),
     }
 }
@@ -199,7 +202,7 @@ fn percent(share: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use vde_status::{Battery, Link, Network, Power, Sound};
+    use vde_status::{Battery, Device, Link, Network, Power};
     use vde_toolkit::{Tone, widgets::Icon};
 
     use super::{sign_of_the_battery, sign_of_the_network, sign_of_the_sound};
@@ -236,9 +239,10 @@ mod tests {
 
     #[test]
     fn sound_that_is_muted_keeps_its_number() {
-        let sign = sign_of_the_sound(Sound {
+        let sign = sign_of_the_sound(&Device {
             share: 0.45,
             is_muted: true,
+            ..Device::default()
         });
 
         assert_eq!(sign.icon, Icon::Silent);
