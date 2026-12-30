@@ -15,7 +15,7 @@ use super::Face;
 use crate::{
     app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
-    element::{Element, Item, Setting, Tone},
+    element::{Element, Item, Setting, Sign, Tone},
     extent::Extent,
     page::Deed,
 };
@@ -227,6 +227,39 @@ impl App for Bar {
 }
 
 #[derive(Default)]
+struct Loudness {
+    turned: Vec<i32>,
+}
+
+impl App for Loudness {
+    type Message = i32;
+
+    fn title(&self) -> String {
+        "Loudness".to_owned()
+    }
+
+    fn view(&self) -> Element<i32> {
+        let sign = Element::Sign(Sign {
+            icon: Icon::Loud,
+            text: "50%".to_owned(),
+            tone: Tone::Plain,
+            means: None,
+            wheeled: Some(Rc::new(|down| down)),
+        });
+
+        Element::column(
+            std::iter::once(sign)
+                .chain((0..200).map(|_| Element::text("Song")))
+                .collect(),
+        )
+    }
+
+    fn update(&mut self, down: i32, _: &mut Desk<i32>) {
+        self.turned.push(down);
+    }
+}
+
+#[derive(Default)]
 struct Chooser {
     taken: Vec<u8>,
 }
@@ -285,7 +318,7 @@ fn chooser() -> Face<Chooser> {
     face
 }
 
-fn face(app: Sample) -> Face<Sample> {
+fn face<A: App>(app: A) -> Face<A> {
     let mut face = Face::new(
         app,
         Appearance::Dark,
@@ -298,7 +331,7 @@ fn face(app: Sample) -> Face<Sample> {
     face
 }
 
-fn point(face: &mut Face<Sample>, (x, y): (f32, f32)) {
+fn point<A: App>(face: &mut Face<A>, (x, y): (f32, f32)) {
     let margins = face.extent.margins();
     let moved = Pointed::Moved {
         x: f64::from(x) + f64::from(margins.left),
@@ -660,6 +693,36 @@ fn the_program_then_the_desktop_then_the_settings_say_how_it_looks() {
 }
 
 #[test]
+fn a_sign_hears_the_wheel_by_whole_notches_and_the_page_stays() {
+    let mut face = face(Loudness::default());
+    let now = Instant::now();
+    let sign = face.page.targets[0].rect;
+
+    point(&mut face, (sign.x + 5.0, sign.y + 5.0));
+
+    for down in [1.5, 1.5, 6.0, -3.0] {
+        face.point(
+            Pointed::Scrolled {
+                across: 0.0,
+                down,
+                is_smooth: false,
+            },
+            now,
+        );
+        face.settle(now);
+    }
+
+    assert_eq!(face.app.turned, [1, 2, -1]);
+    assert_eq!(face.scrolled, 0.0);
+
+    point(&mut face, (sign.x + 5.0, sign.bottom() + 100.0));
+    face.scroll(120.0, true, now);
+
+    assert_eq!(face.app.turned.len(), 3);
+    assert_eq!(face.scrolled, 120.0);
+}
+
+#[test]
 fn a_page_is_found_again_where_it_was_left() {
     let mut face = face(Sample::default());
     let now = Instant::now();
@@ -670,7 +733,7 @@ fn a_page_is_found_again_where_it_was_left() {
     };
 
     point(&mut face, (200.0, 200.0));
-    face.scroll(120.0, true);
+    face.scroll(120.0, true, now);
     face.settle(now);
 
     assert_eq!(face.scrolled, 120.0);

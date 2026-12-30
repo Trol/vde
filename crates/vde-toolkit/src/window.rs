@@ -408,7 +408,7 @@ impl<A: App> Window<A> {
             Finger::Moved { down, .. } => {
                 let by = (-down * f64::from(self.face.extent.factor())) as f32;
 
-                self.face.scroll(by, true);
+                self.face.scroll(by, true, now);
                 self.face.remember(by, now);
             }
 

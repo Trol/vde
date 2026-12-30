@@ -19,7 +19,9 @@ pub use vde_widgets as widgets;
 pub use crate::{
     app::{App, Asking, Command, Place, Ready, TabAsked, run, run_on_every_screen},
     desk::{Desk, Post},
-    element::{Button, Drawn, Element, Item, Menus, Pen, Setting, Text, Tone, Turned, Typing, Way},
+    element::{
+        Button, Drawn, Element, Item, Menus, Pen, Setting, Sign, Text, Tone, Turned, Typing, Way,
+    },
     error::{Error, Result},
     extent::Extent,
 };

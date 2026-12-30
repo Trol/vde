@@ -1,0 +1,213 @@
+use vde_status::{Battery, Link, Mixer, Network, Power, Sound};
+use vde_toolkit::{Element, Post, Sign, Tone, widgets::Icon};
+
+use crate::Message;
+
+const A_NOTCH: f32 = 0.05;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum News {
+    Sound(Option<Sound>),
+    Network(Option<Network>),
+    Battery(Option<Battery>),
+}
+
+#[derive(Debug, Default)]
+pub struct Status {
+    sound: Option<Sound>,
+    network: Option<Network>,
+    battery: Option<Battery>,
+    mixer: Option<Mixer>,
+}
+
+impl Status {
+    pub fn watch(&mut self, post: &Post<Message>) {
+        let (of_sound, of_network, of_battery) = (post.clone(), post.clone(), post.clone());
+
+        self.mixer = Some(Mixer::watched(move |sound| {
+            of_sound.send(Message::Heard(News::Sound(sound)))
+        }));
+        Network::watched(move |network| of_network.send(Message::Heard(News::Network(network))));
+        Battery::watched(move |battery| of_battery.send(Message::Heard(News::Battery(battery))));
+    }
+
+    pub fn hear(&mut self, news: News) {
+        match news {
+            News::Sound(sound) => self.sound = sound,
+            News::Network(network) => self.network = network,
+            News::Battery(battery) => self.battery = battery,
+        }
+    }
+
+    pub fn mute_or_not(&self) {
+        if let Some(mixer) = &self.mixer {
+            mixer.mute_or_not();
+        }
+    }
+
+    pub fn turn_the_sound(&self, down: i32) {
+        if let Some(mixer) = &self.mixer {
+            mixer.raise(-down as f32 * A_NOTCH);
+        }
+    }
+
+    pub fn signs(&self) -> Vec<Element<Message>> {
+        [
+            self.network.as_ref().map(sign_of_the_network),
+            self.sound.map(sign_of_the_sound),
+            self.battery.map(sign_of_the_battery),
+        ]
+        .into_iter()
+        .flatten()
+        .map(Element::Sign)
+        .collect()
+    }
+}
+
+fn sign_of_the_sound(sound: Sound) -> Sign<Message> {
+    let icon = if sound.is_muted || sound.share <= 0.0 {
+        Icon::Silent
+    } else if sound.share < 0.5 {
+        Icon::Quiet
+    } else {
+        Icon::Loud
+    };
+
+    Sign {
+        icon,
+        text: percent(sound.share),
+        tone: if sound.is_muted {
+            Tone::Faint
+        } else {
+            Tone::Plain
+        },
+        means: Some(Message::MuteOrNot),
+        wheeled: Some(std::rc::Rc::new(Message::Turned)),
+    }
+}
+
+fn sign_of_the_network(network: &Network) -> Sign<Message> {
+    let icon = match network.link {
+        Link::Cut | Link::Joining => Icon::Cut,
+        Link::Wired => Icon::Cable,
+        Link::Wireless { strength: ..=33 } => Icon::Faint,
+        Link::Wireless { strength: ..=66 } => Icon::Fair,
+        Link::Wireless { .. } => Icon::Strong,
+    };
+
+    let tone = match network.link {
+        Link::Cut | Link::Joining => Tone::Faint,
+        Link::Wired | Link::Wireless { .. } if !network.reaches_the_internet => Tone::Warning,
+        Link::Wired | Link::Wireless { .. } => Tone::Plain,
+    };
+
+    Sign {
+        icon,
+        text: String::new(),
+        tone,
+        means: None,
+        wheeled: None,
+    }
+}
+
+fn sign_of_the_battery(battery: Battery) -> Sign<Message> {
+    const LOW: f32 = 0.2;
+    const ALL_BUT_EMPTY: f32 = 0.1;
+
+    let icon = match battery.share {
+        _ if battery.power == Power::Fills => Icon::Charging,
+        ..=ALL_BUT_EMPTY => Icon::Empty,
+        ..0.4 => Icon::Low,
+        ..0.8 => Icon::Half,
+        _ => Icon::Full,
+    };
+
+    let tone = match battery.share {
+        _ if battery.power != Power::Drains => Tone::Plain,
+        ..=ALL_BUT_EMPTY => Tone::Danger,
+        ..=LOW => Tone::Warning,
+        _ => Tone::Plain,
+    };
+
+    Sign {
+        icon,
+        text: percent(battery.share),
+        tone,
+        means: None,
+        wheeled: None,
+    }
+}
+
+fn percent(share: f32) -> String {
+    format!("{:.0}%", share * 100.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_status::{Battery, Link, Network, Power, Sound};
+    use vde_toolkit::{Tone, widgets::Icon};
+
+    use super::{sign_of_the_battery, sign_of_the_network, sign_of_the_sound};
+
+    #[test]
+    fn a_battery_warns_only_while_it_drains() {
+        let of = |share, power| {
+            let sign = sign_of_the_battery(Battery {
+                share,
+                power,
+                lasts: None,
+            });
+
+            (sign.icon, sign.text, sign.tone)
+        };
+
+        assert_eq!(
+            of(0.08, Power::Drains),
+            (Icon::Empty, "8%".to_owned(), Tone::Danger)
+        );
+        assert_eq!(
+            of(0.2, Power::Drains),
+            (Icon::Low, "20%".to_owned(), Tone::Warning)
+        );
+        assert_eq!(
+            of(0.08, Power::Fills),
+            (Icon::Charging, "8%".to_owned(), Tone::Plain)
+        );
+        assert_eq!(
+            of(1.0, Power::Rests),
+            (Icon::Full, "100%".to_owned(), Tone::Plain)
+        );
+    }
+
+    #[test]
+    fn sound_that_is_muted_keeps_its_number() {
+        let sign = sign_of_the_sound(Sound {
+            share: 0.45,
+            is_muted: true,
+        });
+
+        assert_eq!(sign.icon, Icon::Silent);
+        assert_eq!(sign.text, "45%");
+        assert_eq!(sign.tone, Tone::Faint);
+    }
+
+    #[test]
+    fn a_network_that_leads_nowhere_warns() {
+        let of = |link, reaches_the_internet| {
+            let sign = sign_of_the_network(&Network {
+                link,
+                name: "Home".to_owned(),
+                reaches_the_internet,
+            });
+
+            (sign.icon, sign.tone)
+        };
+
+        assert_eq!(
+            of(Link::Wireless { strength: 80 }, true),
+            (Icon::Strong, Tone::Plain)
+        );
+        assert_eq!(of(Link::Wired, false), (Icon::Cable, Tone::Warning));
+        assert_eq!(of(Link::Cut, false), (Icon::Cut, Tone::Faint));
+    }
+}

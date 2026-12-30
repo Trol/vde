@@ -7,7 +7,7 @@ use vde_widgets::{
 };
 
 use crate::element::{
-    Button, Drawn, Element, Item, Menus, Setting, Text, Tone, Turned, Typing, Way,
+    Button, Drawn, Element, Item, Menus, Setting, Sign, Text, Tone, Turned, Typing, Way,
 };
 
 pub const AROUND: f32 = 16.0;
@@ -19,6 +19,8 @@ const CONTROL: f32 = 28.0;
 const ICON: f32 = 14.0;
 const PICTURE: f32 = 20.0;
 const ASIDE: f32 = 11.0;
+const ASIDE_IN_A_SIGN: f32 = 7.0;
+const BEFORE_THE_TEXT: f32 = 6.0;
 const RADIUS: f32 = 7.0;
 const MOST_LINES: usize = 400;
 
@@ -63,6 +65,7 @@ pub struct Target<M> {
     pub rect: Rect,
     pub deed: Deed<M>,
     pub menu: Option<Menus<M>>,
+    pub wheeled: Option<Turned<M, i32>>,
 }
 
 pub struct Page<M> {
@@ -211,6 +214,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Picture(picture, _) => self.on.picture(rect, picture),
             Element::Button(button) => self.draw_button(button, rect, who),
             Element::Item(item) => self.draw_item(item, rect, who),
+            Element::Sign(sign) => self.draw_sign(sign, rect, who),
 
             Element::Setting {
                 name,
@@ -298,6 +302,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             rect,
             deed,
             menu,
+            wheeled: None,
         });
     }
 
@@ -330,6 +335,45 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.on.left(row, line, ink);
             }
         }
+    }
+
+    fn draw_sign(&mut self, sign: &Sign<M>, rect: Rect, who: u64) {
+        let ink = self.colour_of(sign.tone);
+        let radius = self.on.of(RADIUS);
+        let is_pointed = sign.means.is_some() && self.is_pointed(rect);
+        let over = self.on.wear.raised;
+        let behind = if is_pointed { over } else { self.behind };
+
+        self.on.glow(("sign", who), rect, over, radius, is_pointed);
+
+        let (aside, side) = (self.on.of(ASIDE_IN_A_SIGN), self.on.of(ICON));
+        let icon = Rect {
+            x: rect.x + aside,
+            width: side,
+            ..rect
+        };
+        let left = icon.right() + self.on.of(BEFORE_THE_TEXT);
+
+        self.on.icon_within(icon, ICON, sign.icon, ink, behind);
+
+        if !sign.text.is_empty() {
+            let text = Rect {
+                x: left,
+                width: (rect.right() - aside - left).max(0.0),
+                ..rect
+            };
+
+            self.on.left(text, &sign.text, Ink::of(ink, behind));
+        }
+
+        self.targets.push(Target {
+            who,
+            rect,
+            deed: sign.means.clone().map_or(Deed::Nothing, Deed::Say),
+            menu: None,
+            wheeled: sign.wheeled.clone(),
+        });
+        self.ring(who, rect);
     }
 
     fn draw_button(&mut self, button: &Button<M>, rect: Rect, who: u64) {
@@ -697,6 +741,16 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
             icon + measure.width_of(&button.text) + 2.0 * measure.of(16.0)
         }
 
+        Element::Sign(sign) => {
+            let icon = 2.0 * measure.of(ASIDE_IN_A_SIGN) + measure.of(ICON);
+
+            if sign.text.is_empty() {
+                icon
+            } else {
+                icon + measure.of(BEFORE_THE_TEXT) + measure.width_of(&sign.text).ceil()
+            }
+        }
+
         Element::Picture(_, side) => measure.of(*side),
         Element::Typing(_) => measure.of(220.0),
         Element::Drawn(drawn) => drawn.wide.map_or(f32::MAX, |wide| measure.of(wide)),
@@ -744,7 +798,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
             line_height(text.size, measure) * lines.len() as f32
         }
 
-        Element::Button(_) | Element::Typing(_) => row(CONTROL),
+        Element::Button(_) | Element::Sign(_) | Element::Typing(_) => row(CONTROL),
         Element::Item(_) => row(ROW),
         Element::Setting { about, .. } if about.is_empty() => row(ROW),
         Element::Setting { .. } => row(TOLD_ROW),
@@ -784,7 +838,12 @@ fn gaps<M>(all: &[Element<M>], measure: &Measure) -> Vec<f32> {
         .zip(all)
         .map(|(before, element)| match before {
             None => 0.0,
-            Some(before) if is_an_item(before) && is_an_item(element) => measure.of(BETWEEN_ITEMS),
+            Some(before)
+                if (is_an_item(before) && is_an_item(element))
+                    || (is_a_sign(before) && is_a_sign(element)) =>
+            {
+                measure.of(BETWEEN_ITEMS)
+            }
             Some(_) => measure.of(BETWEEN),
         })
         .collect()
@@ -796,6 +855,10 @@ fn is_an_item<M>(element: &Element<M>) -> bool {
         Element::AtMost(_, inner) => is_an_item(inner),
         _ => false,
     }
+}
+
+const fn is_a_sign<M>(element: &Element<M>) -> bool {
+    matches!(element, Element::Sign(_))
 }
 
 fn most_of<M>(element: &Element<M>, measure: &Measure) -> Option<f32> {

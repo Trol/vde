@@ -1,6 +1,7 @@
 mod clock;
 mod error;
 mod faces;
+mod status;
 
 use std::process::ExitCode;
 
@@ -17,6 +18,7 @@ use crate::{
     clock::{Clock, Told},
     error::{Error, Result},
     faces::Faces,
+    status::{News, Status},
 };
 
 struct Sources {
@@ -32,6 +34,7 @@ struct Panel {
     edge: Edge,
     faces: Option<Faces>,
     appearance: Appearance,
+    status: Status,
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +44,9 @@ enum Message {
     Pressed(OpenWindow),
     Launch,
     Found(String, Option<Picture>),
+    Heard(News),
+    MuteOrNot,
+    Turned(i32),
 }
 
 impl App for Panel {
@@ -80,6 +86,7 @@ impl App for Panel {
         };
         let (of_the_clock, of_windows) = (desk.post(), desk.post());
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
+        self.status.watch(&desk.post());
         windows.tell(move |open| of_windows.send(Message::Open(open)));
     }
 
@@ -95,16 +102,21 @@ impl App for Panel {
 
         if self.is_upright() {
             Element::column(
-                [launcher, Element::row(clock.into())]
-                    .into_iter()
-                    .chain(windows)
-                    .collect(),
+                [
+                    launcher,
+                    Element::row(clock.into()),
+                    Element::row(self.status.signs()),
+                ]
+                .into_iter()
+                .chain(windows)
+                .collect(),
             )
         } else {
             Element::row(
                 std::iter::once(launcher)
                     .chain(windows)
                     .chain([Element::Spread])
+                    .chain(self.status.signs())
                     .chain(clock)
                     .collect(),
             )
@@ -127,6 +139,9 @@ impl App for Panel {
 
             Message::Pressed(window) if window.is_active => window.minimize(),
             Message::Pressed(window) => window.activate(),
+            Message::Heard(news) => self.status.hear(news),
+            Message::MuteOrNot => self.status.mute_or_not(),
+            Message::Turned(down) => self.status.turn_the_sound(down),
             Message::Launch => self.bell.ring(),
         }
     }
@@ -197,6 +212,7 @@ fn done() -> Result<()> {
             appearance: ready.settings().appearance,
             edge: ready.settings().panel.edge,
             sources: Some(sources),
+            status: Status::default(),
         })?;
     }
 }

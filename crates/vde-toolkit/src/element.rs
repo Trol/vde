@@ -46,6 +46,15 @@ pub struct Item<M> {
     pub menu: Option<Menus<M>>,
 }
 
+#[derive(Clone)]
+pub struct Sign<M> {
+    pub icon: Icon,
+    pub text: String,
+    pub tone: Tone,
+    pub means: Option<M>,
+    pub wheeled: Option<Turned<M, i32>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
     Across,
@@ -93,6 +102,7 @@ pub enum Element<M> {
     Picture(Picture, f32),
     Button(Button<M>),
     Item(Item<M>),
+    Sign(Sign<M>),
     Setting {
         name: String,
         about: String,
@@ -121,6 +131,7 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Button(button) => named("Button", &button.text),
             Self::Item(item) => named("Item", &item.text),
+            Self::Sign(sign) => named("Sign", &sign.text),
             Self::Setting { name, .. } => named("Setting", name),
             Self::Typing(typing) => named("Typing", &typing.key),
             Self::Drawn(_) => formatter.write_str("Drawn"),

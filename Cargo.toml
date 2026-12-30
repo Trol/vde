@@ -24,6 +24,7 @@ members = [
     "crates/vde-seat",
     "crates/vde-session",
     "crates/vde-settings",
+    "crates/vde-status",
     "crates/vde-supervisor",
     "crates/vde-text",
     "crates/vde-theme",
@@ -72,6 +73,7 @@ jiff = {
 kbvm = { version = "0.2.0", default-features = false }
 parking_lot = { version = "0.13.0", default-features = false }
 png = { version = "0.18.1", default-features = false }
+pulseaudio = { version = "0.3.2", default-features = false }
 resvg = { version = "0.51.0", default-features = false }
 rustix = {
     version = "1.1.7",
@@ -98,6 +100,7 @@ vde-programs = { version = "0.1.0", path = "crates/vde-programs" }
 vde-protocol = { version = "0.1.0", path = "crates/vde-protocol" }
 vde-render = { version = "0.1.0", path = "crates/vde-render" }
 vde-seat = { version = "0.1.0", path = "crates/vde-seat" }
+vde-status = { version = "0.1.0", path = "crates/vde-status" }
 vde-supervisor = { version = "0.1.0", path = "crates/vde-supervisor" }
 vde-text = { version = "0.1.0", path = "crates/vde-text" }
 vde-theme = { version = "0.1.0", path = "crates/vde-theme" }

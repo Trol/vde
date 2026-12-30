@@ -1,12 +1,13 @@
 use std::time::{Duration, Instant};
 
-use vde_wayland::{PIXELS_A_LINE, Pointed, PointerButton, PointerShape};
+use vde_wayland::{LINES_A_NOTCH, PIXELS_A_LINE, Pointed, PointerButton, PointerShape};
 use vde_widgets::{Answer, Menu, Panel, Part, Picked, TabId, cursor_at, options_in};
 
 use super::{Face, Holding, Over, Press};
 use crate::{
     app::{App, Place, TabAsked},
     desk::Wish,
+    element::Turned,
     page::Deed,
 };
 
@@ -16,8 +17,10 @@ const REMEMBERED: Duration = Duration::from_millis(90);
 const AGAIN_WITHIN: u32 = 400;
 const AGAIN_AS_NEAR_AS: f32 = 6.0;
 const MOVES_A_TAB: f32 = 6.0;
+const FASTER: f64 = 1.25;
 const SLOWS_BY: f32 = 4.0;
 const SLOWEST: f32 = 30.0;
+const PIXELS_A_NOTCH: f32 = (LINES_A_NOTCH * PIXELS_A_LINE * FASTER) as f32;
 
 impl<A: App> Face<A> {
     pub fn point(&mut self, pointed: Pointed, now: Instant) {
@@ -36,11 +39,13 @@ impl<A: App> Face<A> {
             Pointed::Scrolled {
                 down, is_smooth, ..
             } => {
-                const FASTER: f64 = 1.25;
-
                 let by = down * PIXELS_A_LINE * f64::from(self.extent.factor());
 
-                self.scroll(if is_smooth { by } else { by * FASTER } as f32, is_smooth);
+                self.scroll(
+                    if is_smooth { by } else { by * FASTER } as f32,
+                    is_smooth,
+                    now,
+                );
 
                 if is_smooth {
                     self.remember(by as f32, now);
@@ -68,7 +73,10 @@ impl<A: App> Face<A> {
         let took = last.saturating_duration_since(*first).as_secs_f32();
         let has_rested = now.saturating_duration_since(*last) > REMEMBERED / 2;
 
-        if moves.len() >= LEAST_MOVES && took > 0.0 && !has_rested && !self.is_still {
+        let is_wheeled = self.wheeled().is_some();
+
+        if moves.len() >= LEAST_MOVES && !is_wheeled && took > 0.0 && !has_rested && !self.is_still
+        {
             let went: f32 = moves.iter().skip(1).map(|(_, by)| by).sum();
 
             self.speed = Some((went / took, now));
@@ -81,19 +89,20 @@ impl<A: App> Face<A> {
         };
         let step = now.saturating_duration_since(last).as_secs_f32().min(0.05);
 
-        self.scroll(speed * step, true);
+        self.scroll(speed * step, true, now);
 
         let speed = speed * (-step * SLOWS_BY).exp();
 
         self.speed = (speed.abs() > SLOWEST).then_some((speed, now));
     }
 
-    pub fn scroll(&mut self, by: f32, is_by_hand: bool) {
+    pub fn scroll(&mut self, by: f32, is_by_hand: bool, now: Instant) {
         let Some(at) = self.pointed else {
             return;
         };
         let (room, window) = (self.room, self.room.window);
         let is_a_book = self.is_a_book();
+        let wheeled = self.wheeled();
 
         self.speed = None;
         self.is_stale = true;
@@ -109,6 +118,10 @@ impl<A: App> Face<A> {
                 self.with_the_panel(|panel, around| panel.scroll(by, at, is_by_hand, around));
             }
 
+            None if let Some(wheeled) = wheeled => {
+                self.wheel(&wheeled, by, now);
+            }
+
             None => {
                 self.unscrolled += by;
 
@@ -117,6 +130,26 @@ impl<A: App> Face<A> {
                 self.unscrolled -= whole;
                 self.scrolled = (self.scrolled + whole).clamp(0.0, self.page.most);
             }
+        }
+    }
+
+    fn wheeled(&self) -> Option<Turned<A::Message, i32>> {
+        let (x, y) = self.pointed.filter(|_| self.over.is_none())?;
+
+        self.page.at(x, y)?.wheeled.clone()
+    }
+
+    fn wheel(&mut self, wheeled: &Turned<A::Message, i32>, by: f32, now: Instant) {
+        const PARTS: f32 = 120.0;
+
+        let turned = self.unscrolled + by / self.measure.of(PIXELS_A_NOTCH);
+        let turned = (turned * PARTS).round() / PARTS;
+        let notches = turned.trunc();
+
+        self.unscrolled = turned - notches;
+
+        if notches != 0.0 {
+            self.say(wheeled(notches as i32), now);
         }
     }
 

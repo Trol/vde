@@ -47,7 +47,10 @@ The milestones are in order, and so are the items within each.
 
 ## 4. A shell
 
-- [M] `vde-panel`: sound, network, battery.
+- [S] The keys of a keyboard that make it louder, quieter, silent and brighter.
+- [M] What opens from a sign in the panel: how loud each program is, where sound goes, and the wireless networks
+  to join.
+- [S] Networks where no NetworkManager runs.
 - [M] A menu on the button of a window in the panel, to close it from there.
 - [S] A list of the windows, shown while they are switched by the keyboard.
 - [S] The panel's screen, and the day and time as the person's language writes them.
