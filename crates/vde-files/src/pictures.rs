@@ -9,12 +9,11 @@ use std::{
 use parking_lot::{Condvar, Mutex};
 use vde_core::Picture;
 use vde_programs::{Dress, FOLDER, Mimes, Shelf};
-use vde_work::is_far_away;
+use vde_work::{Mounts, is_far_away};
 
 use crate::{
     apart::{Apart, Next},
     files::Kinds,
-    mounts,
 };
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -103,7 +102,7 @@ impl Pictures {
             previews: Apart::worked(
                 MOST_HANDS_FOR_A_FILESYSTEM,
                 Next::Newest,
-                mounts::looked_up,
+                Mounts::looked_up,
                 move |path, wanted: Wanted| {
                     let picture = preview_of(path, wanted.side(), is_far_away);
 

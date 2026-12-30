@@ -18,6 +18,7 @@ use crate::{
     bin::{self, About, Bin},
     copying::is_a_part,
     error::{Error, Result},
+    mounts::Mounts,
     said, words,
 };
 
@@ -99,6 +100,19 @@ impl Entry {
             shown,
             name,
         }
+    }
+
+    fn unasked(name: OsString, mimes: &Mimes) -> Self {
+        Self {
+            kind: FOLDER.to_owned(),
+            is_folder: true,
+            is_broken: false,
+            ..Self::new(name, None, false, mimes)
+        }
+    }
+
+    pub fn has_no_details(&self) -> bool {
+        self.is_folder && self.mode == 0 && self.changed == 0 && self.created.is_none()
     }
 
     fn is_in_the_bin(&mut self, about: About) {
@@ -307,25 +321,31 @@ pub fn is_far_away(path: &Path) -> bool {
 }
 
 fn entries_of(path: &Path, mimes: &Mimes) -> io::Result<Vec<Entry>> {
-    entries_of_with(path, mimes, is_a_part)
+    entries_of_with(path, mimes, is_a_part, &Mounts::now())
 }
 
 fn entries_of_with(
     path: &Path,
     mimes: &Mimes,
     is_live_part: impl Fn(&OsStr) -> bool,
+    mounts: &Mounts,
 ) -> io::Result<Vec<Entry>> {
     const MOST_LOOKED_INTO: usize = 400;
 
     let is_made_up = ["/proc", "/sys", "/dev"]
         .iter()
         .any(|root| path.starts_with(root));
+    let unasked = mounts.that_may_not_answer_in(path);
     let mut looked_into = 0;
 
     let entries = fs::read_dir(path)?
         .flatten()
         .filter(|entry| !is_live_part(&entry.file_name()))
         .map(|entry| {
+            if unasked.contains(&entry.file_name()) {
+                return Entry::unasked(entry.file_name(), mimes);
+            }
+
             let is_link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
             let about = if is_link {
                 fs::metadata(entry.path())
@@ -387,19 +407,56 @@ fn parts_of(name: &str) -> Vec<Part> {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, fs, path::PathBuf, process};
+    use std::{
+        collections::HashMap, ffi::OsStr, fs, os::unix::fs::symlink, path::PathBuf, process,
+    };
 
     use vde_config::{Files, Sorted};
-    use vde_programs::Mimes;
+    use vde_programs::{FOLDER, Mimes};
 
     use super::{Entry, Folder, entries_of_with, title_of};
     use crate::{
         about::Names,
         bin::Bin,
         copying::{Clash, Going, is_a_part_of},
+        mounts::Mounts,
         scratch::Scratch,
         work::{Way, Work},
     };
+
+    #[test]
+    fn a_share_mounted_inside_a_folder_is_shown_as_a_folder_without_being_asked() {
+        let scratch = Scratch::new("share-inside");
+        let dir = scratch.at("dir");
+        let link = scratch.at("link");
+
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("photos"), "not asked").unwrap();
+        symlink(&dir, &link).unwrap();
+
+        let table = format!(
+            "22 1 0:20 / / rw - btrfs /dev/a rw\n50 22 0:44 / {} rw - cifs //box/photos rw\n",
+            fs::canonicalize(&dir).unwrap().join("photos").display()
+        );
+        let read = |folder: &PathBuf, table: &str| {
+            entries_of_with(folder, &Mimes::default(), |_| false, &Mounts::read(table))
+                .unwrap()
+                .remove(0)
+        };
+
+        let asked = read(&dir, "");
+
+        assert!(!asked.is_folder && !asked.has_no_details());
+        assert_eq!(asked.size, 9);
+
+        for folder in [&dir, &link] {
+            let share = read(folder, &table);
+
+            assert!(share.is_folder && share.has_no_details());
+            assert!(!share.is_broken && !share.is_link);
+            assert_eq!((share.size, share.kind.as_str()), (0, FOLDER));
+        }
+    }
 
     #[test]
     fn a_leftover_of_a_dead_process_is_seen_hidden_deletable_and_copied() {
@@ -490,14 +547,14 @@ mod tests {
         fs::write(dir.join("normal.txt"), "ok").unwrap();
 
         let own_comm = fs::read_to_string(format!("/proc/{live_pid}/comm")).unwrap();
-        let entries = entries_of_with(&dir, &Mimes::default(), |name| {
+        let is_live = |name: &OsStr| {
             is_a_part_of(name, |pid| {
                 fs::read_to_string(format!("/proc/{pid}/comm"))
                     .ok()
                     .is_some_and(|comm| comm == own_comm)
             })
-        })
-        .unwrap();
+        };
+        let entries = entries_of_with(&dir, &Mimes::default(), is_live, &Mounts::read("")).unwrap();
         let names: Vec<String> = entries
             .iter()
             .map(|entry| entry.name.to_string_lossy().into_owned())

@@ -10,6 +10,7 @@ mod helper;
 mod keyring;
 mod keys;
 mod leave;
+mod mounts;
 mod said;
 mod saving;
 #[cfg(test)]
@@ -35,6 +36,7 @@ pub use crate::{
     keyring::{Given, KeptSecret, WantsSecrets, WantsTheKeyring},
     keys::{GivenKeys, ToStrike, WantsKeys},
     leave::{Granted, Leave},
+    mounts::{Filesystem, MOUNTED, Mounts, unescaped},
     saving::{Stamp, Unsaved, saved},
     seeing::WantsToSee,
     setting::OneSetting,

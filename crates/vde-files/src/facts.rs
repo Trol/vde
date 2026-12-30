@@ -2,10 +2,10 @@ use std::fs;
 
 use vde_picture::Shot;
 use vde_programs::Mimes;
-use vde_work::{One, Space};
+use vde_work::{MOUNTED, One, Space};
 
 use crate::{
-    drive::{MOUNTED, called, mounted_at},
+    drive::{called, mounted_at},
     media::{self, Media},
 };
 

@@ -799,6 +799,9 @@ impl Shown {
 
     fn told_of(&self, entry: &Entry, detail: Detail) -> String {
         match detail {
+            Detail::Changed | Detail::Permissions | Detail::Owner if entry.has_no_details() => {
+                String::new()
+            }
             Detail::Size if entry.is_broken => String::new(),
             Detail::Size if entry.is_folder => self.count_of(entry),
             Detail::Size => sized(entry.size),

@@ -187,17 +187,77 @@ fn fitting(bytes: &[u8], of: Size, side: u32) -> Option<Pixels> {
     const MOST_ACROSS: i32 = 4096;
 
     let small = jpeg_size(bytes)?;
+    let bars = bars_around(small, of);
+    let within = Size {
+        width: small.width - 2 * bars.width,
+        height: small.height - 2 * bars.height,
+    };
 
     let longest = |size: Size| size.width.max(size.height);
     let needed = longest(of).min(i32::try_from(side).unwrap_or(i32::MAX));
-    let is_large_enough = (needed..=MOST_ACROSS).contains(&longest(small));
+    let is_large_enough = longest(within) >= needed && longest(small) <= MOST_ACROSS;
 
-    let off = i64::from(small.height) * i64::from(of.width)
+    (is_large_enough && within.width > 0 && within.height > 0).then_some(())?;
+
+    let pixels = of_a_jpeg(bytes).ok()?;
+
+    if bars == Size::default() {
+        return Some(pixels);
+    }
+
+    are_black(&pixels, bars).then(|| vde_core::centred(&pixels, within))
+}
+
+fn bars_around(small: Size, of: Size) -> Size {
+    let too_tall = i64::from(small.height) * i64::from(of.width)
         - i64::from(small.width) * i64::from(of.height);
-    let is_of_the_same_shape = off.abs() <= i64::from(longest(of));
 
-    (is_large_enough && is_of_the_same_shape).then_some(())?;
-    of_a_jpeg(bytes).ok()
+    if too_tall.abs() <= i64::from(of.width.max(of.height)) {
+        return Size::default();
+    }
+
+    let each_edge = |excess: i64, across: i32| {
+        let twice = 2 * i64::from(across);
+
+        i32::try_from((excess + twice - 1) / twice).unwrap_or(i32::MAX / 2)
+    };
+
+    if too_tall > 0 {
+        Size {
+            width: 0,
+            height: each_edge(too_tall, of.width),
+        }
+    } else {
+        Size {
+            width: each_edge(-too_tall, of.height),
+            height: 0,
+        }
+    }
+}
+
+fn are_black(pixels: &Pixels, bars: Size) -> bool {
+    const BRIGHTEST_OF_BLACK: u8 = 32;
+
+    let Size { width, height } = pixels.size;
+
+    let without_the_blurred_edge = |bar: i32| if bar == 0 { 0 } else { (bar - 1).max(1) };
+    let (across, down) = (
+        without_the_blurred_edge(bars.width),
+        without_the_blurred_edge(bars.height),
+    );
+
+    pixels
+        .bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(0..)
+        .all(|([blue, green, red, _], place)| {
+            let (x, y) = (place % width, place / width);
+            let is_in_a_bar = x < across || x >= width - across || y < down || y >= height - down;
+
+            !is_in_a_bar || *blue.max(green).max(red) <= BRIGHTEST_OF_BLACK
+        })
 }
 
 fn shrunk(pixels: Pixels, side: u32) -> Pixels {
@@ -264,27 +324,21 @@ mod tests {
         [&[0xff, kind], &length[..], body].concat()
     }
 
-    fn data_of(blocks: usize) -> Vec<u8> {
+    fn data_of(levels: &[u8]) -> Vec<u8> {
         let mut bits = Vec::new();
-        let mut put = |value: u32, length: u32| {
+        let mut put = |value: i32, length: u32| {
             bits.extend((0..length).rev().map(|place| value >> place & 1 == 1));
         };
+        let mut last = 0;
 
-        for block in 0..blocks {
-            match block {
-                0 => {
-                    put(0b10, 2);
-                    put(800, 10);
-                }
+        for level in levels {
+            let value = (i32::from(*level) - i32::from(GREY)) * 8;
+            let step = value - last;
+            let length = 32 - step.unsigned_abs().leading_zeros();
 
-                1 => {
-                    put(0b10, 2);
-                    put(1023 - 800, 10);
-                }
-
-                _ => put(0, 1),
-            }
-
+            last = value;
+            put(length.cast_signed(), 4);
+            put(if step < 0 { step - 1 } else { step }, length);
             put(0, 1);
         }
 
@@ -305,13 +359,26 @@ mod tests {
             .collect()
     }
 
-    fn jpeg(width: u16, height: u16, before: &[Vec<u8>]) -> Vec<u8> {
+    fn painted(
+        width: u16,
+        height: u16,
+        before: &[Vec<u8>],
+        level: impl Fn(u16, u16) -> u8,
+    ) -> Vec<u8> {
         let [high, low] = height.to_be_bytes();
         let [wide_high, wide_low] = width.to_be_bytes();
-        let blocks = usize::from(width.div_ceil(8)) * usize::from(height.div_ceil(8));
 
-        let table = |class: u8, counts: [u8; 2], symbols: &[u8]| {
-            segment(0xc4, &[&[class][..], &counts, &[0; 14], symbols].concat())
+        let across = width.div_ceil(8);
+        let levels: Vec<u8> = (0..height.div_ceil(8))
+            .flat_map(|row| (0..across).map(move |column| (column, row)))
+            .map(|(column, row)| level(column * 8, row * 8))
+            .collect();
+
+        let table = |class: u8, length: usize, symbols: &[u8]| {
+            let mut counts = [0; 16];
+
+            counts[length - 1] = symbols.len() as u8;
+            segment(0xc4, &[&[class][..], &counts, symbols].concat())
         };
 
         [
@@ -319,13 +386,35 @@ mod tests {
             before.concat(),
             segment(0xdb, &[&[0][..], &[1; 64]].concat()),
             segment(0xc0, &[8, high, low, wide_high, wide_low, 1, 1, 0x11, 0]),
-            table(0x00, [1, 1], &[0, 10]),
-            table(0x10, [1, 0], &[0]),
+            table(0x00, 4, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+            table(0x10, 1, &[0]),
             segment(0xda, &[1, 1, 0, 0, 63, 0]),
-            data_of(blocks),
+            data_of(&levels),
             vec![0xff, 0xd9],
         ]
         .concat()
+    }
+
+    fn jpeg(width: u16, height: u16, before: &[Vec<u8>]) -> Vec<u8> {
+        painted(width, height, before, |x, y| {
+            if (x, y) == (0, 0) { BRIGHT } else { GREY }
+        })
+    }
+
+    fn barred_above_and_below(top: u8, bottom: u8) -> Vec<u8> {
+        painted(160, 120, &[], |_, y| match y {
+            0 => top,
+            112 => bottom,
+            _ => BRIGHT,
+        })
+    }
+
+    fn barred_left_and_right(left: u8, right: u8) -> Vec<u8> {
+        painted(160, 120, &[], |x, _| match x {
+            0 => left,
+            152 => right,
+            _ => BRIGHT,
+        })
     }
 
     fn tag(number: u16, kind: u16, count: u32, value: u32) -> Vec<u8> {
@@ -417,6 +506,10 @@ mod tests {
         pixels.bytes[(y * pixels.size.width + x) as usize * 4]
     }
 
+    fn with_a_thumbnail(width: u16, height: u16, thumbnail: &[u8]) -> Vec<u8> {
+        jpeg(width, height, &[exif(NOT_TURNED, thumbnail)])
+    }
+
     fn small(bytes: &[u8], side: u32) -> Option<Pixels> {
         embedded(&mut Cursor::new(bytes), side)
     }
@@ -442,15 +535,54 @@ mod tests {
 
     #[test]
     fn a_small_picture_of_another_shape_or_too_small_for_the_size_shown_is_left() {
-        let with = |width, height, small: &[u8]| jpeg(width, height, &[exif(NOT_TURNED, small)]);
-        let barred = jpeg(160, 120, &[]);
+        let stale = jpeg(160, 120, &[]);
 
-        assert!(small(&with(600, 400, &barred), 128).is_none());
-        assert!(small(&with(480, 640, &barred), 128).is_none());
-        assert!(small(&with(600, 400, &jpeg(160, 107, &[])), 128).is_some());
-        assert!(small(&with(640, 480, &barred), 192).is_none());
-        assert!(small(&with(96, 72, &jpeg(96, 72, &[])), 192).is_some());
+        assert!(small(&with_a_thumbnail(600, 400, &stale), 128).is_none());
+        assert!(small(&with_a_thumbnail(480, 640, &stale), 128).is_none());
+        assert!(small(&with_a_thumbnail(600, 400, &jpeg(160, 107, &[])), 128).is_some());
+        assert!(small(&with_a_thumbnail(640, 480, &stale), 192).is_none());
+        assert!(small(&with_a_thumbnail(96, 72, &jpeg(96, 72, &[])), 192).is_some());
         assert!(small(&jpeg(640, 480, &[]), 128).is_none());
+    }
+
+    #[test]
+    fn black_bars_above_and_below_are_cut_off() {
+        let thumbnail = barred_above_and_below(0, 0);
+
+        let exact = small(&with_a_thumbnail(800, 520, &thumbnail), 160).unwrap();
+        let between_two_rows = small(&with_a_thumbnail(600, 400, &thumbnail), 160).unwrap();
+
+        assert_eq!(size_of(&exact), (160, 104));
+        assert!(exact.bytes.iter().step_by(4).all(|level| *level == BRIGHT));
+        assert_eq!(size_of(&between_two_rows), (160, 106));
+    }
+
+    #[test]
+    fn black_bars_left_and_right_are_cut_off_and_what_is_left_has_to_be_large_enough() {
+        let bytes = with_a_thumbnail(720, 600, &barred_left_and_right(0, 0));
+
+        let pixels = small(&bytes, 144).unwrap();
+
+        assert_eq!(size_of(&pixels), (144, 120));
+        assert!(pixels.bytes.iter().step_by(4).all(|level| *level == BRIGHT));
+        assert!(small(&bytes, 150).is_none());
+    }
+
+    #[test]
+    fn only_bars_that_are_nearly_black_on_both_edges_are_cut() {
+        let cut = |thumbnail: Vec<u8>| small(&with_a_thumbnail(800, 520, &thumbnail), 128);
+
+        assert!(cut(barred_above_and_below(24, 24)).is_some());
+        assert!(cut(barred_above_and_below(48, 48)).is_none());
+        assert!(cut(barred_above_and_below(0, BRIGHT)).is_none());
+        assert!(cut(barred_above_and_below(BRIGHT, 0)).is_none());
+        assert!(cut(barred_left_and_right(0, 0)).is_none());
+
+        let at_the_sides = |thumbnail: Vec<u8>| small(&with_a_thumbnail(720, 600, &thumbnail), 128);
+
+        assert!(at_the_sides(barred_left_and_right(0, BRIGHT)).is_none());
+        assert!(at_the_sides(barred_left_and_right(BRIGHT, 0)).is_none());
+        assert!(at_the_sides(barred_above_and_below(0, 0)).is_none());
     }
 
     #[test]

@@ -6,9 +6,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use vde_work::Mounts;
+
 use crate::{
     apart::{Apart, Next},
-    mounts,
     telling::counted,
 };
 
@@ -46,7 +47,7 @@ impl Counts {
             asks: Apart::worked(
                 MOST_HANDS_FOR_A_FILESYSTEM,
                 Next::Oldest,
-                mounts::looked_up,
+                Mounts::looked_up,
                 move |path, wanted| told(wanted, count_in(path).ok()),
             ),
             ..Self::default()

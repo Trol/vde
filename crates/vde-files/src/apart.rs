@@ -7,8 +7,7 @@ use std::{
 };
 
 use parking_lot::{Condvar, Mutex};
-
-use crate::mounts::Filesystem;
+use vde_work::Filesystem;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
@@ -252,9 +251,9 @@ mod tests {
     };
 
     use parking_lot::{Condvar, Mutex};
+    use vde_work::Filesystem;
 
     use super::{Apart, Next};
-    use crate::mounts::Filesystem;
 
     const PATIENCE: Duration = Duration::from_secs(10);
 

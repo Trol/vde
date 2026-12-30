@@ -10,7 +10,6 @@ mod files;
 mod keeper;
 mod media;
 mod menus;
-mod mounts;
 mod orders;
 mod pictures;
 mod places;

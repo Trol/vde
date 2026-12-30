@@ -1,7 +1,5 @@
 use std::{
-    ffi::OsString,
     fs,
-    os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
     rc::Rc,
     thread,
@@ -13,7 +11,7 @@ use vde_toolkit::{
     widgets::{Icon, Size},
 };
 use vde_words::{common, sized};
-use vde_work::Space;
+use vde_work::{MOUNTED, Space, unescaped};
 
 use crate::{
     files::{Files, Message},
@@ -22,8 +20,6 @@ use crate::{
     properties::{how_full, said},
     words,
 };
-
-pub const MOUNTED: &str = "/proc/self/mountinfo";
 
 #[derive(Clone, Debug)]
 pub enum Subject {
@@ -220,24 +216,6 @@ pub fn mounted_at(mounts: &str, at: &Path) -> Option<Mounted> {
             is_read_only: mount.get(OPTIONS)?.split(',').any(|option| option == "ro"),
         })
     })
-}
-
-pub fn unescaped(field: &str) -> PathBuf {
-    let bytes = field.as_bytes();
-    let mut plain = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-
-    while at < bytes.len() {
-        let code = field
-            .get(at + 1..at + 4)
-            .filter(|_| bytes[at] == b'\\')
-            .and_then(|octal| u8::from_str_radix(octal, 8).ok());
-
-        plain.push(code.unwrap_or(bytes[at]));
-        at += if code.is_some() { 4 } else { 1 };
-    }
-
-    PathBuf::from(OsString::from_vec(plain))
 }
 
 pub fn called(format: &str) -> String {

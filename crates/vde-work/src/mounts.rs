@@ -1,11 +1,12 @@
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     ffi::OsString,
     fs,
+    os::unix::ffi::OsStringExt,
     path::{Component, Path, PathBuf},
 };
 
-use crate::drive::{MOUNTED, unescaped};
+pub const MOUNTED: &str = "/proc/self/mountinfo";
 
 #[derive(Clone, Debug, Default, Hash, PartialEq, Eq)]
 pub struct Filesystem(String);
@@ -14,21 +15,41 @@ pub struct Filesystem(String);
 struct Mount {
     at: PathBuf,
     filesystem: Filesystem,
-    may_not_answer: bool,
+    format: String,
 }
 
 #[derive(Debug)]
-struct Mounts(Vec<Mount>);
+pub struct Mounts(Vec<Mount>);
 
 impl Filesystem {
-    #[cfg(test)]
     pub fn called(name: &str) -> Self {
         Self(name.to_owned())
     }
 }
 
+impl Mount {
+    fn may_not_answer(&self) -> bool {
+        const OF_ANOTHER: [&str; 14] = [
+            "9p", "afs", "autofs", "ceph", "cifs", "coda", "fuse", "lustre", "ncpfs", "nfs",
+            "nfs4", "smb3", "smbfs", "virtiofs",
+        ];
+
+        self.format.starts_with("fuse.") || OF_ANOTHER.contains(&self.format.as_str())
+    }
+}
+
 impl Mounts {
-    fn read(table: &str) -> Self {
+    pub fn now() -> Self {
+        Self::read(&fs::read_to_string(MOUNTED).unwrap_or_default())
+    }
+
+    pub fn looked_up() -> impl Fn(&Path) -> Filesystem {
+        let mounts = Self::now();
+
+        move |path| mounts.filesystem_of(path, link_at)
+    }
+
+    pub(crate) fn read(table: &str) -> Self {
         const DEVICE: usize = 2;
         const PLACE: usize = 4;
 
@@ -43,11 +64,29 @@ impl Mounts {
                     Some(Mount {
                         at: unescaped(mount.get(PLACE)?),
                         filesystem: Filesystem((*mount.get(DEVICE)?).to_owned()),
-                        may_not_answer: may_not_answer(format),
+                        format: format.to_owned(),
                     })
                 })
                 .collect(),
         )
+    }
+
+    pub(crate) fn that_may_not_answer_in(&self, folder: &Path) -> HashSet<OsString> {
+        if !self.0.iter().any(Mount::may_not_answer) {
+            return HashSet::new();
+        }
+
+        let folder = self.settled(folder, link_at);
+
+        self.0
+            .iter()
+            .filter(|mount| mount.at.parent() == Some(folder.as_path()))
+            .filter(|mount| {
+                self.holding(&mount.at)
+                    .is_some_and(|last| last.may_not_answer() && last.format != "autofs")
+            })
+            .filter_map(|mount| mount.at.file_name().map(Into::into))
+            .collect()
     }
 
     fn holding(&self, path: &Path) -> Option<&Mount> {
@@ -62,6 +101,12 @@ impl Mounts {
         path: &Path,
         read_link: impl Fn(&Path) -> Option<PathBuf>,
     ) -> Filesystem {
+        self.holding(&self.settled(path, read_link))
+            .map(|mount| mount.filesystem.clone())
+            .unwrap_or_default()
+    }
+
+    fn settled(&self, path: &Path, read_link: impl Fn(&Path) -> Option<PathBuf>) -> PathBuf {
         const MOST_LINKS: usize = 40;
 
         let mut ahead = parts_of(path);
@@ -76,10 +121,7 @@ impl Mounts {
 
             let next = settled.join(part);
 
-            if self
-                .holding(&next)
-                .is_some_and(|mount| mount.may_not_answer)
-            {
+            if self.holding(&next).is_some_and(Mount::may_not_answer) {
                 settled = next;
                 settled.extend(ahead);
                 break;
@@ -103,25 +145,30 @@ impl Mounts {
             }
         }
 
-        self.holding(&settled)
-            .map(|mount| mount.filesystem.clone())
-            .unwrap_or_default()
+        settled
     }
 }
 
-pub fn looked_up() -> impl Fn(&Path) -> Filesystem {
-    let mounts = Mounts::read(&fs::read_to_string(MOUNTED).unwrap_or_default());
+pub fn unescaped(field: &str) -> PathBuf {
+    let bytes = field.as_bytes();
+    let mut plain = Vec::with_capacity(bytes.len());
+    let mut at = 0;
 
-    move |path| mounts.filesystem_of(path, |link| fs::read_link(link).ok())
+    while at < bytes.len() {
+        let code = field
+            .get(at + 1..at + 4)
+            .filter(|_| bytes[at] == b'\\')
+            .and_then(|octal| u8::from_str_radix(octal, 8).ok());
+
+        plain.push(code.unwrap_or(bytes[at]));
+        at += if code.is_some() { 4 } else { 1 };
+    }
+
+    PathBuf::from(OsString::from_vec(plain))
 }
 
-fn may_not_answer(format: &str) -> bool {
-    const OF_ANOTHER: [&str; 13] = [
-        "9p", "afs", "autofs", "ceph", "cifs", "coda", "lustre", "ncpfs", "nfs", "nfs4", "smb3",
-        "smbfs", "virtiofs",
-    ];
-
-    format.starts_with("fuse") || OF_ANOTHER.contains(&format)
+fn link_at(path: &Path) -> Option<PathBuf> {
+    fs::read_link(path).ok()
 }
 
 fn parts_of(path: &Path) -> VecDeque<OsString> {
@@ -194,6 +241,27 @@ mod tests {
         let links = [("/a", "/b"), ("/b", "/a")];
 
         assert_eq!(of("/a/file", &links), Filesystem::called("0:20"));
+    }
+
+    #[test]
+    fn only_shares_mounted_right_inside_a_folder_are_left_unasked() {
+        let table = "\
+22 1 0:20 / / rw shared:1 - btrfs /dev/nvme0n1p2 rw\n\
+50 22 0:44 / /mnt/photos rw shared:20 - cifs //box/photos rw\n\
+51 22 0:45 / /mnt/sshfs rw shared:21 - fuse.sshfs box: rw\n\
+52 22 8:1 / /mnt/windows rw shared:22 - fuseblk /dev/sda1 rw\n\
+53 22 8:2 / /mnt/disk rw shared:23 - ext4 /dev/sdb1 rw\n\
+54 22 0:46 / /mnt/later rw shared:24 - autofs systemd-1 rw\n\
+55 22 0:47 / /mnt/disk/deeper rw shared:25 - nfs box:/export rw\n";
+
+        let mut names: Vec<_> = Mounts::read(table)
+            .that_may_not_answer_in(Path::new("/mnt"))
+            .into_iter()
+            .collect();
+
+        names.sort();
+
+        assert_eq!(names, ["photos", "sshfs"]);
     }
 
     #[test]
