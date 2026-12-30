@@ -81,7 +81,7 @@ edge = "bottom"
 buttons = "icons"
 stacked = true
 pinned = ["vde-files"]
-parts = ["start", "windows", "space", "signs", "day", "time"]
+parts = ["start", "windows", "space", "clipboard", "signs", "day", "time"]
 
 [text]
 font = "Inter"

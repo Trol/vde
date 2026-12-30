@@ -84,7 +84,17 @@ impl Shell {
         }
     }
 
+    pub(super) fn asks_for_a_sign_of_life(&mut self, surface: SurfaceId) -> Option<u32> {
+        let client = self.surfaces.get(&surface)?.raw.client()?;
+        let serial = self.next_serial();
+
+        self.pulses.of.get(&client.id())?.base.ping(serial);
+        Some(serial)
+    }
+
     pub(super) fn has_answered(&mut self, client: &Client, serial: u32) {
+        self.paste_once_it_is_awake(serial);
+
         let Some(pulse) = self
             .pulses
             .of

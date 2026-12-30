@@ -182,6 +182,7 @@ impl<A: App> Face<A> {
         self.is_let_go = false;
 
         let before = self.under();
+        let has_moved = self.surface.is_some() && self.surface != surface;
 
         self.surface = surface;
         self.pointed = surface.map(|(x, y)| self.extent.within(x, y));
@@ -199,7 +200,7 @@ impl<A: App> Face<A> {
                 self.is_stale |= menu.point(x, y, for_menus, &self.measure);
             }
 
-            (Some(Over::Palette(palette)), Some((x, y))) => {
+            (Some(Over::Palette(palette)), Some((x, y))) if has_moved => {
                 self.is_stale |= palette.point(x, y, &room, &self.measure);
             }
 
@@ -463,6 +464,14 @@ impl<A: App> Face<A> {
         now: Instant,
     ) -> bool {
         let (room, for_menus) = (self.room, self.room_for_menus());
+
+        if let Some(Over::Palette(palette)) = &self.over
+            && button == PointerButton::Left
+            && let Some(means) = palette.beside_at(x, y, &room, &self.measure).cloned()
+        {
+            self.say(means, now);
+            return true;
+        }
 
         let picked = match &mut self.over {
             None => return false,

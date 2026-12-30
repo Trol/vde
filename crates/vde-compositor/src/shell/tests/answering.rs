@@ -22,6 +22,16 @@ impl Dispatch<XdgWmBase, ()> for Heard {
     }
 }
 
+impl Program {
+    pub fn answers(&mut self, desk: &mut Desk) {
+        for (base, serial) in self.heard.pings.drain(..) {
+            base.pong(serial);
+        }
+
+        desk.talk(self);
+    }
+}
+
 fn types_a_letter(desk: &mut Desk, at: u64) {
     desk.shell.time_is(Duration::from_secs(at));
     desk.shell.hear(

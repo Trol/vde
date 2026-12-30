@@ -1,21 +1,25 @@
 mod error;
 mod kept;
+mod pinned;
 
 use std::{process::ExitCode, sync::Arc, thread, time::Duration};
 
 use parking_lot::Mutex;
+use vde_programs::Kind;
 use vde_toolkit::{
     App, Asking, Command, Desk, Element, Place, Ready,
     config::Settings,
     reached,
-    wayland::{Choosing, Copied, Copies, Giver, Summons},
+    wayland::{Choosing, Copied, Copies, Giver, Pasting, Summons},
     widgets::Icon,
 };
 
 use crate::{
     error::Result,
-    kept::{Kept, Shelf, What},
+    kept::{Heard, Kept, Shelf, What},
 };
+
+const SHOWN_AT_MOST: usize = 3;
 
 #[derive(Default)]
 struct Keeper {
@@ -26,12 +30,16 @@ struct Keeper {
 struct History {
     kept: Vec<Kept>,
     keeper: Arc<Keeper>,
+    pastes: Option<Pasting>,
+    hangs_at: (i32, i32),
 }
 
 #[derive(Clone, Debug)]
 enum Message {
     Take(usize),
-    Forget,
+    TurnThePin(usize),
+    TakeAway(usize),
+    Clear,
 }
 
 impl Keeper {
@@ -41,11 +49,24 @@ impl Keeper {
         }
     }
 
+    fn paste(&self, pasting: Pasting) {
+        if let Some(giver) = &*self.giver.lock() {
+            giver.paste(pasting);
+        }
+    }
+
+    fn give_nothing(&self) {
+        if let Some(giver) = &*self.giver.lock() {
+            giver.give_nothing();
+        }
+    }
+
     fn keeps(self: &Arc<Self>) -> Result<()> {
         let keeper = Arc::clone(self);
         let copies = Copies::heard(&reached()?, move |news| {
             let most = Settings::load().unwrap_or_default().clipboard.keeps;
-            let again = keeper.shelf.lock().hears(news, most as usize);
+            let heard = Heard::of(news);
+            let again = keeper.shelf.lock().hears(heard, most as usize);
 
             if let Some(copied) = again {
                 keeper.give(&copied);
@@ -85,42 +106,93 @@ impl App for History {
 
     fn asks_for_a_command_by(&self) -> Option<Asking> {
         Some(Asking {
-            unless_typed: "What was copied. Choose it to paste it again",
-            nothing: "Nothing of the kind was copied",
+            unless_typed: "Search what you copied",
+            nothing: "Nothing here",
             is_in_two_lines: true,
+            hangs_at: Some(self.hangs_at),
         })
     }
 
-    fn commands(&self) -> Vec<Command<Message>> {
-        let forget = (self.kept.len() > 1).then(|| {
-            Command::new(
-                Icon::Trash,
-                "Forget all of it but the last",
-                Message::Forget,
-            )
-        });
+    fn asks_to_sweep(&self) -> Option<(&'static str, Message)> {
+        self.kept
+            .iter()
+            .any(|kept| !kept.is_pinned)
+            .then_some(("Clear all", Message::Clear))
+    }
 
+    fn commands(&self) -> Vec<Command<Message>> {
         self.kept
             .iter()
             .enumerate()
-            .map(|(place, kept)| command_of(place, &kept.what))
-            .chain(forget)
+            .map(|(place, kept)| {
+                command_of(place, &kept.what)
+                    .beside(Icon::Pin, kept.is_pinned, Message::TurnThePin(place))
+                    .beside(Icon::Trash, false, Message::TakeAway(place))
+            })
             .collect()
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
-        match message {
-            Message::Forget => self.keeper.shelf.lock().forget(),
+        let done = match message {
+            Message::Clear => {
+                self.keeper.shelf.lock().clear();
+                self.keeper.give_nothing();
+                Ok(())
+            }
 
             Message::Take(place) => {
                 let copied = &self.kept[place].copied;
 
                 self.keeper.shelf.lock().takes_out(copied);
                 self.keeper.give(copied);
+
+                if let Some(pasting) = self.pastes {
+                    self.keeper.paste(pasting);
+                }
+
+                desk.close();
+                Ok(())
             }
+
+            Message::TurnThePin(place) => self
+                .keeper
+                .shelf
+                .lock()
+                .turn_the_pin(&self.kept[place].copied),
+
+            Message::TakeAway(place) => {
+                let done = self
+                    .keeper
+                    .shelf
+                    .lock()
+                    .takes_away(&self.kept[place].copied);
+
+                if matches!(done, Ok(true)) {
+                    self.keeper.give_nothing();
+                }
+
+                done.map(drop)
+            }
+        };
+
+        if let Err(error) = done {
+            eprintln!("vde-clipboard: what is pinned is not written down: {error}");
         }
 
-        desk.close();
+        self.kept = self.keeper.shelf.lock().all();
+        desk.renew_the_commands();
+    }
+}
+
+fn pasting_into(app_id: &str) -> Pasting {
+    let programs = vde_programs::all();
+    let is_a_terminal = vde_programs::of_a_window(&programs, app_id)
+        .is_some_and(|program| program.kind == Kind::Terminal);
+
+    if is_a_terminal {
+        Pasting::AsInATerminal
+    } else {
+        Pasting::Usual
     }
 }
 
@@ -128,23 +200,29 @@ fn command_of(place: usize, what: &What) -> Command<Message> {
     let means = Message::Take(place);
 
     match what {
-        What::Text { line, lines: 1 } => Command::new(Icon::Pencil, line, means),
+        What::Text { start, lines } => {
+            let command = Command::new(Icon::Pencil, start, means);
 
-        What::Text { line, lines } => {
-            Command::new(Icon::Pencil, line, means).about(format!("{lines} lines"))
+            if *lines > SHOWN_AT_MOST {
+                command.about(format!("{lines} lines"))
+            } else {
+                command
+            }
         }
 
         What::Files {
             first,
-            others: 0,
+            others,
             seen,
-        } => Command::new(Icon::File, first, means).pictured(seen.clone()),
+        } => Command::new(Icon::File, first, means)
+            .about(match others {
+                0 => "File".to_owned(),
+                1 => "and 1 more file".to_owned(),
+                _ => format!("and {others} more files"),
+            })
+            .pictured(seen.clone()),
 
-        What::Files { first, others, .. } => {
-            Command::new(Icon::File, first, means).about(format!("and {others} more"))
-        }
-
-        What::Picture { seen, size } => Command::new(Icon::Look, "A picture", means)
+        What::Picture { seen, size } => Command::new(Icon::Image, "Picture", means)
             .about(format!("{} × {}", size.width, size.height))
             .pictured(seen.clone()),
 
@@ -197,9 +275,13 @@ fn shown_when_asked(keeper: &Arc<Keeper>) -> Result<()> {
         let kept = keeper.shelf.lock().all();
 
         if let Some(ready) = &ready {
+            let is_pasted = ready.settings().clipboard.pastes;
+
             ready.run(History {
                 kept,
                 keeper: Arc::clone(keeper),
+                pastes: is_pasted.then(|| pasting_into(summons.over())),
+                hangs_at: summons.pointed(),
             })?;
         }
     }

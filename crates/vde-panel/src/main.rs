@@ -97,6 +97,7 @@ struct Stand {
 enum Message {
     Told(ZonedDateTime),
     ScreenCame,
+    ShowWhatWasCopied,
     Open(Open),
     Pressed(OpenWindow),
     Close(Vec<OpenWindow>),
@@ -359,6 +360,7 @@ impl App for Panel {
             }
 
             Message::ScreenCame => desk.close(),
+            Message::ShowWhatWasCopied => self.ring(|bell| bell.ring(Choosing::OfWhatWasCopied)),
 
             Message::Open(open) => {
                 self.open = open.windows;
@@ -856,6 +858,12 @@ impl Panel {
 
             Part::Windows => self.buttons(),
             Part::Space => vec![Element::Spread],
+
+            Part::Clipboard => {
+                let clipboard = Element::icon(Icon::Paste, Some(Message::ShowWhatWasCopied));
+
+                vec![whole(clipboard.told("What you copied (Super+V)"))]
+            }
 
             Part::Signs => {
                 let of_programs = self

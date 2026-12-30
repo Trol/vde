@@ -1,15 +1,26 @@
 use std::time::Duration;
 
+use vde_core::{Key, Point};
 use vde_input::Input;
-use vde_protocol::server::{vde_launcher_v1::VdeLauncherV1, vde_shell_v1::Way};
+use vde_protocol::server::{
+    vde_launcher_v1::VdeLauncherV1,
+    vde_shell_v1::{Pasting, Way},
+};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
 
-use super::Shell;
+use super::{Shell, surface::SurfaceId};
 
 #[derive(Debug)]
 struct Launcher {
     raw: VdeLauncherV1,
     way: Way,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Paste {
+    pasting: Pasting,
+    since: Duration,
+    awaited: Option<(SurfaceId, u32)>,
 }
 
 #[derive(Debug)]
@@ -18,6 +29,7 @@ pub struct Launchers {
     all: Vec<Launcher>,
     is_on_its_way: bool,
     typed_ahead: Vec<(Input, Duration)>,
+    pastes: Option<Paste>,
 }
 
 impl Default for Launchers {
@@ -27,6 +39,7 @@ impl Default for Launchers {
             all: Vec::new(),
             is_on_its_way: false,
             typed_ahead: Vec::new(),
+            pastes: None,
         }
     }
 }
@@ -58,6 +71,16 @@ impl Shell {
         let screen = self
             .screen_in_use()
             .map_or_else(String::new, |screen| screen.shown.name.clone());
+        let over = self
+            .desktop
+            .focused()
+            .and_then(|window| self.toplevels.get(&window.id))
+            .map_or_else(String::new, |toplevel| toplevel.app_id.clone());
+        let free = self.free_in_use();
+        let pointed = self.pointer().map_or_else(Point::default, |pointer| Point {
+            x: (pointer.at.x - free.origin.x).clamp(0, free.size.width.max(0)),
+            y: (pointer.at.y - free.origin.y).clamp(0, free.size.height.max(0)),
+        });
         let Launchers {
             all, is_on_its_way, ..
         } = &mut self.launchers;
@@ -67,9 +90,76 @@ impl Shell {
         });
 
         if let Some(launcher) = asked.filter(|_| !*is_on_its_way) {
+            launcher.raw.over(over);
+            launcher.raw.pointed(pointed.x, pointed.y);
             launcher.raw.asked(screen);
             *is_on_its_way = true;
         }
+    }
+
+    pub(super) fn pastes_once_it_is_typed_into(&mut self, pasting: Pasting) {
+        self.launchers.pastes = Some(Paste {
+            pasting,
+            since: self.now,
+            awaited: None,
+        });
+        self.paste_where_it_is_typed();
+    }
+
+    pub(super) fn paste_where_it_is_typed(&mut self) {
+        let Some(window) = self.window_to_paste_into() else {
+            return;
+        };
+
+        if self.launchers.pastes.is_none() {
+            return;
+        }
+
+        let awaited = self.asks_for_a_sign_of_life(window);
+
+        if let Some(paste) = &mut self.launchers.pastes {
+            paste.awaited = awaited.map(|serial| (window, serial));
+        }
+    }
+
+    fn window_to_paste_into(&self) -> Option<SurfaceId> {
+        self.typed_into().filter(|surface| {
+            self.window_of(*surface).is_some() && self.overlay().is_none() && !self.is_locked()
+        })
+    }
+
+    pub(super) fn paste_once_it_is_awake(&mut self, serial: u32) {
+        const PATIENCE: Duration = Duration::from_secs(1);
+        const CONTROL: u16 = 29;
+        const SHIFT: u16 = 42;
+
+        let window = self.window_to_paste_into();
+        let Some(Paste {
+            pasting,
+            since,
+            awaited,
+        }) = self
+            .launchers
+            .pastes
+            .take_if(|paste| paste.awaited.is_some_and(|(_, awaited)| awaited == serial))
+        else {
+            return;
+        };
+        let is_there = window.is_some() && window == awaited.map(|(window, _)| window);
+
+        if !is_there || self.now.saturating_sub(since) > PATIENCE {
+            return;
+        }
+
+        let Some(letter) = self.code_of(Key::Letter('v')) else {
+            return;
+        };
+        let held: &[u16] = match pasting {
+            Pasting::AsInATerminal => &[CONTROL, SHIFT],
+            _ => &[CONTROL],
+        };
+
+        self.strike(held, letter);
     }
 
     pub(super) fn let_launch(&mut self, raw: VdeLauncherV1, way: Way) {

@@ -347,6 +347,10 @@ impl Settings {
                 unless_usual(&self.clipboard.keeps, &usual.clipboard.keeps),
             ),
             (
+                ["clipboard", "pastes"],
+                unless_usual(&self.clipboard.pastes, &usual.clipboard.pastes),
+            ),
+            (
                 ["files", "arranged"],
                 unless_usual(&self.files.arranged, &usual.files.arranged),
             ),
@@ -712,7 +716,10 @@ mod tests {
                 darkens_after: 0,
                 locks: false,
             },
-            clipboard: Clipboard { keeps: 7 },
+            clipboard: Clipboard {
+                keeps: 7,
+                pastes: false,
+            },
             files: Files {
                 arranged: Arranged::List,
                 sorted: Sorted::Changed,

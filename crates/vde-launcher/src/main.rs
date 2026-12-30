@@ -88,6 +88,7 @@ impl App for Launcher {
                 "Nothing is called that"
             },
             is_in_two_lines: true,
+            hangs_at: None,
         })
     }
 

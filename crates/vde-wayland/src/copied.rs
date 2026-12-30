@@ -8,6 +8,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
+use vde_protocol::client::vde_shell_v1::{self, VdeShellV1};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle,
     backend::ObjectId,
@@ -37,6 +38,12 @@ pub struct Copied {
     pub kinds: Vec<(String, Vec<u8>)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pasting {
+    Usual,
+    AsInATerminal,
+}
+
 #[derive(Clone, Debug)]
 pub enum News {
     Copied(Arc<Copied>),
@@ -54,6 +61,7 @@ pub struct Copies {
 
 #[derive(Clone, Debug)]
 pub struct Giver {
+    shell: Option<VdeShellV1>,
     manager: ExtDataControlManagerV1,
     device: ExtDataControlDeviceV1,
     handle: QueueHandle<Heard>,
@@ -107,6 +115,7 @@ impl Copies {
 
         Ok(Self {
             giver: Giver {
+                shell: globals.bind(&handle, 1..=1, ()).ok(),
                 device: manager.get_data_device(&seat, &handle, ()),
                 manager,
                 handle,
@@ -153,6 +162,23 @@ impl Giver {
         self.device.set_selection(Some(&source));
 
         let _ = self.connection.flush();
+    }
+
+    pub fn give_nothing(&self) {
+        self.device.set_selection(None);
+
+        let _ = self.connection.flush();
+    }
+
+    pub fn paste(&self, pasting: Pasting) {
+        if let Some(shell) = &self.shell {
+            shell.paste(match pasting {
+                Pasting::Usual => vde_shell_v1::Pasting::Usual,
+                Pasting::AsInATerminal => vde_shell_v1::Pasting::AsInATerminal,
+            });
+
+            let _ = self.connection.flush();
+        }
     }
 }
 
@@ -350,6 +376,7 @@ impl Dispatch<ExtDataControlSourceV1, Arc<Copied>> for Heard {
     }
 }
 
+delegate_noop!(Heard: VdeShellV1);
 delegate_noop!(Heard: ExtDataControlManagerV1);
 delegate_noop!(Heard: ignore WlSeat);
 

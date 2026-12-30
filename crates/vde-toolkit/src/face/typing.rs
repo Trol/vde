@@ -61,6 +61,13 @@ impl<A: App> Face<A> {
     fn type_over(&mut self, event: &KeyEvent, now: Instant) -> bool {
         let window = self.room_for_menus();
 
+        if let Some(Over::Palette(palette)) = &self.over
+            && let Some(means) = palette.meant_beside(event).cloned()
+        {
+            self.say(means, now);
+            return true;
+        }
+
         let picked = match &mut self.over {
             None => return false,
 

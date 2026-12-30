@@ -1083,6 +1083,34 @@ fn an_overlay_shows_nothing_but_its_commands_and_goes_with_them() {
     assert_eq!(face.wishes(), [Wish::Close]);
 }
 
+#[test]
+fn an_overlay_that_opens_below_the_pointer_chooses_by_it_only_once_it_moves() {
+    let of_the_second = |face: &Face<Chooser>| {
+        face.shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Text { text, x, y, .. } if text == "Second" => Some((*x, *y)),
+                _ => None,
+            })
+            .unwrap()
+    };
+
+    for (steps, taken) in [(1, 1), (2, 2)] {
+        let mut face = chooser();
+        let (x, y) = of_the_second(&face);
+
+        for step in 0..steps {
+            for _ in 0..2 {
+                point(&mut face, (x + step as f32, y));
+            }
+        }
+
+        press(&mut face, Key::Enter, Modifiers::default());
+
+        assert_eq!(face.app.taken, [taken]);
+    }
+}
+
 #[derive(Default)]
 struct Gate {
     typed: String,

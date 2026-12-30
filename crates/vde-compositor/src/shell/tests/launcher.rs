@@ -1,15 +1,16 @@
 use std::time::Duration;
 
+use vde_core::Size;
 use vde_input::Input;
 use vde_protocol::client::{
     vde_launcher_v1::{self, VdeLauncherV1},
-    vde_shell_v1::{VdeShellV1, Way},
+    vde_shell_v1::{Pasting, VdeShellV1, Way},
 };
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
 use super::{
     BUTTON, Desk, Heard, LETTER, MENU, Program, SHIFT, Typed,
-    parts::{PART, overlay, panel},
+    parts::{PART, bottom_panel, overlay, panel},
 };
 
 impl Dispatch<VdeLauncherV1, ()> for Heard {
@@ -21,9 +22,15 @@ impl Dispatch<VdeLauncherV1, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let vde_launcher_v1::Event::Asked { screen } = event {
-            heard.asked += 1;
-            heard.asked_on = screen;
+        match event {
+            vde_launcher_v1::Event::Asked { screen } => {
+                heard.asked += 1;
+                heard.asked_on = screen;
+            }
+
+            vde_launcher_v1::Event::Over { app_id } => heard.asked_over = app_id,
+            vde_launcher_v1::Event::Pointed { x, y } => heard.asked_at = (x, y),
+            _ => {}
         }
     }
 }
@@ -160,6 +167,118 @@ fn what_was_typed_for_a_launcher_that_never_comes_is_lost_and_keys_work_again() 
     desk.talk(&mut launcher);
 
     assert_eq!(launcher.heard.asked, 2);
+}
+
+#[test]
+fn what_was_chosen_is_pasted_into_the_window_below_once_the_launcher_is_gone() {
+    const CONTROL: u32 = 29;
+    const V: u32 = 47;
+
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut launcher = launcher(&mut desk);
+
+    let _keys = (program.seat(), launcher.seat());
+
+    desk.talk(&mut program);
+
+    let pane = program.opened(&mut desk, 100, 100);
+
+    pane.toplevel.set_app_id("org.kde.konsole".to_owned());
+    desk.talk(&mut program);
+    desk.shell.open_the_launcher();
+    desk.talk(&mut launcher);
+
+    assert_eq!(launcher.heard.asked_over, "org.kde.konsole");
+
+    let part = launcher.shown_part(&mut desk, overlay);
+
+    launcher
+        .global::<VdeShellV1>()
+        .paste(Pasting::AsInATerminal);
+    desk.talk(&mut launcher);
+    desk.talk(&mut program);
+
+    assert_eq!(typed(&program), []);
+
+    part.raw.destroy();
+    desk.talk(&mut launcher);
+    desk.talk(&mut program);
+
+    assert_eq!(typed(&program), []);
+
+    program.answers(&mut desk);
+
+    let struck = [
+        (CONTROL, true),
+        (SHIFT.into(), true),
+        (V, true),
+        (V, false),
+        (SHIFT.into(), false),
+        (CONTROL, false),
+    ];
+
+    assert_eq!(typed(&program), struck);
+    assert_eq!(typed(&launcher), []);
+
+    launcher.global::<VdeShellV1>().paste(Pasting::Usual);
+    desk.talk(&mut launcher);
+    desk.talk(&mut program);
+    program.answers(&mut desk);
+
+    let struck = [(CONTROL, true), (V, true), (V, false), (CONTROL, false)];
+
+    assert_eq!(typed(&program)[6..], struck);
+}
+
+#[test]
+fn nothing_is_pasted_into_a_window_that_is_typed_into_much_later() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut launcher = launcher(&mut desk);
+
+    let _keys = (program.seat(), launcher.seat());
+
+    desk.talk(&mut program);
+
+    let _pane = program.opened(&mut desk, 100, 100);
+    let part = launcher.shown_part(&mut desk, overlay);
+
+    launcher.global::<VdeShellV1>().paste(Pasting::Usual);
+    desk.talk(&mut launcher);
+    desk.shell.time_is(Duration::from_secs(5));
+    part.raw.destroy();
+    desk.talk(&mut launcher);
+    desk.talk(&mut program);
+    program.answers(&mut desk);
+
+    assert_eq!(typed(&program), []);
+}
+
+#[test]
+fn a_launcher_is_told_where_the_pointer_is_beside_the_panels() {
+    let mut desk = Desk::new();
+
+    let mut launcher = launcher(&mut desk);
+    let _panel = launcher.shown_part(&mut desk, bottom_panel);
+    let free = desk.shell.free_in_use();
+    let (left, top) = (free.origin.x, free.origin.y);
+    let Size { width, height } = free.size;
+
+    for ((x, y), told) in [
+        ((left + 30, top + 20), (30, 20)),
+        ((left + width - 1, top + height + 5), (width - 1, height)),
+    ] {
+        desk.point_at(x, y);
+        desk.shell.open_the_launcher();
+        desk.talk(&mut launcher);
+
+        assert_eq!(launcher.heard.asked_at, told);
+
+        desk.shell.forget_what_was_typed_ahead();
+    }
 }
 
 #[test]

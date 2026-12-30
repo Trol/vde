@@ -78,6 +78,7 @@ pub enum Part {
     Desks,
     Windows,
     Space,
+    Clipboard,
     Signs,
     Day,
     Time,
@@ -276,6 +277,7 @@ pub struct Files {
 #[serde(default, rename_all = "kebab-case")]
 pub struct Clipboard {
     pub keeps: u32,
+    pub pastes: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -519,6 +521,7 @@ impl Default for Panel {
                 Part::Desks,
                 Part::Windows,
                 Part::Space,
+                Part::Clipboard,
                 Part::Signs,
                 Part::Day,
                 Part::Time,
@@ -617,7 +620,10 @@ impl Clipboard {
 
 impl Default for Clipboard {
     fn default() -> Self {
-        Self { keeps: 25 }
+        Self {
+            keeps: 25,
+            pastes: true,
+        }
     }
 }
 

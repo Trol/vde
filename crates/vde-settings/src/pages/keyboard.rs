@@ -205,17 +205,24 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             |settings| &mut settings.keyboard.repeats_a_second,
         ),
     ];
-    let clipboard = vec![sheet.number(
-        "Remember copied things",
-        "Super and V shows them again. Passwords are never kept",
-        Reach {
-            least: 0,
-            most: Clipboard::MOST,
-            step: 1.0,
-            unit: "",
-        },
-        |settings| &mut settings.clipboard.keeps,
-    )];
+    let clipboard = vec![
+        sheet.number(
+            "Remember copied things",
+            "Super and V shows them again. Passwords are never kept",
+            Reach {
+                least: 0,
+                most: Clipboard::MOST,
+                step: 1.0,
+                unit: "",
+            },
+            |settings| &mut settings.clipboard.keeps,
+        ),
+        sheet.switch(
+            "Paste at once",
+            "What is chosen among them goes straight into the window",
+            |settings| &mut settings.clipboard.pastes,
+        ),
+    ];
 
     sheet.group("Layouts", layouts);
     sheet.group("Special keys", special);

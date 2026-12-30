@@ -40,6 +40,8 @@ pub struct Summons {
 #[derive(Debug, Default)]
 struct Asked {
     on: Option<String>,
+    over: String,
+    pointed: (i32, i32),
 }
 
 impl<S> Reached<S>
@@ -115,6 +117,14 @@ impl Summons {
         })
     }
 
+    pub fn over(&self) -> &str {
+        &self.asked.over
+    }
+
+    pub const fn pointed(&self) -> (i32, i32) {
+        self.asked.pointed
+    }
+
     pub fn wait(&mut self) -> Result<String> {
         loop {
             if let Some(screen) = self.asked.on.take() {
@@ -153,8 +163,11 @@ impl Dispatch<VdeLauncherV1, ()> for Asked {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let vde_launcher_v1::Event::Asked { screen } = event {
-            asked.on = Some(screen);
+        match event {
+            vde_launcher_v1::Event::Over { app_id } => asked.over = app_id,
+            vde_launcher_v1::Event::Pointed { x, y } => asked.pointed = (x, y),
+            vde_launcher_v1::Event::Asked { screen } => asked.on = Some(screen),
+            _ => {}
         }
     }
 }

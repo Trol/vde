@@ -5,7 +5,7 @@ use vde_core::{Chord, DeviceNumber, Edge, Picture, Size};
 use vde_render::Renderer;
 use vde_theme::{Appearance, Theme};
 use vde_wayland::{Files, Opening, Screen, Station, Wire};
-use vde_widgets::{Asked, Book, Entry, Icon, Rect, Sketch, TabId, Tabs};
+use vde_widgets::{Asked, Beside, Book, Entry, Icon, Rect, Sketch, TabId, Tabs};
 
 use crate::{
     desk::Desk,
@@ -47,6 +47,7 @@ pub struct Asking {
     pub unless_typed: &'static str,
     pub nothing: &'static str,
     pub is_in_two_lines: bool,
+    pub hangs_at: Option<(i32, i32)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +58,7 @@ pub struct Command<M> {
     pub sort: Option<&'static str>,
     pub chord: Option<Chord>,
     pub picture: Option<Picture>,
+    pub beside: Vec<Beside<M>>,
     pub means: M,
 }
 
@@ -149,6 +151,10 @@ pub trait App {
         None
     }
 
+    fn asks_to_sweep(&self) -> Option<(&'static str, Self::Message)> {
+        None
+    }
+
     fn menu(&self) -> Vec<Vec<Entry<Self::Message>>> {
         Vec::new()
     }
@@ -207,6 +213,7 @@ impl<M> Command<M> {
             sort: None,
             chord: None,
             picture: None,
+            beside: Vec::new(),
             means,
         }
     }
@@ -222,6 +229,12 @@ impl<M> Command<M> {
     #[must_use]
     pub fn pictured(self, picture: Option<Picture>) -> Self {
         Self { picture, ..self }
+    }
+
+    #[must_use]
+    pub fn beside(mut self, icon: Icon, is_on: bool, means: M) -> Self {
+        self.beside.push(Beside { icon, is_on, means });
+        self
     }
 
     #[must_use]

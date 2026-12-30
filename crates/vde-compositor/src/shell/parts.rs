@@ -2,7 +2,7 @@ use vde_config::Corner;
 use vde_core::{Edge, Point, Rect, Scale, Size};
 use vde_protocol::server::{
     vde_shell_surface_v1::{self, VdeShellSurfaceV1},
-    vde_shell_v1::{self, VdeShellV1, Way},
+    vde_shell_v1::{self, Pasting, VdeShellV1, Way},
 };
 use vde_wm::Placement;
 use wayland_protocols::ext::session_lock::v1::server::{
@@ -914,6 +914,10 @@ impl Dispatch<VdeShellV1, ()> for Shell {
             }
 
             vde_shell_v1::Request::StopFilms => shell.stop_the_films(),
+
+            vde_shell_v1::Request::Paste { how } => {
+                shell.pastes_once_it_is_typed_into(how.into_result().unwrap_or(Pasting::Usual));
+            }
 
             vde_shell_v1::Request::KeepAwake { id, program } => {
                 shell.keep_awake(data.init(id, ()), program);

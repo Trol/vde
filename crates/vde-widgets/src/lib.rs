@@ -29,8 +29,8 @@ pub use crate::{
     mover::{COMES, Moment, Mover, Seen, Spring, Stand, Tile, Tiled, Tiles},
     naming::Name,
     overlay::{
-        Answer, Entry, Menu, Message, Palette, Picked, Question, Rename, Renamed, Room, Search,
-        Searched, cursor_at, draw_field,
+        Answer, Beside, Entry, Menu, Message, Palette, Picked, Question, Rename, Renamed, Room,
+        Search, Searched, cursor_at, draw_field,
     },
     panel::{
         Around, Asked, Book, Card, Cards, Control, Field, Kinds, Knob, Number, Panel, Pick, Preset,

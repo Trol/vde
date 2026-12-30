@@ -16,14 +16,14 @@ use vde_core::{Edge, Modifiers, Picture};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, States};
 use vde_widgets::{
-    Around, Asked, Chrome, ChromeLook, Entry, Measure, Menu, Message, Palette, Panel, Part,
+    Around, Asked, Beside, Chrome, ChromeLook, Entry, Measure, Menu, Message, Palette, Panel, Part,
     Question, Rect, Room, Seen, Shape, Sketch, TabId, TextField, Thickness, Tiles,
 };
 
 use self::rising::{Hint, Open};
 pub use self::{picking::Band, rising::Rise};
 use crate::{
-    app::{App, Asking, Place, TabAsked},
+    app::{App, Asking, Command, Place, TabAsked},
     desk::{Desk, Wish},
     element::Element,
     extent::Extent,
@@ -415,6 +415,10 @@ impl<A: App> Face<A> {
             );
         }
 
+        if std::mem::take(&mut self.desk.has_other_commands) {
+            self.renew_the_commands();
+        }
+
         self.dress(now);
         self.turn_to(self.app.page());
         self.view = self.app.view();
@@ -490,31 +494,48 @@ impl<A: App> Face<A> {
         }
     }
 
-    fn show_the_commands(&mut self) {
-        let commands = self.app.commands();
-        let pictures = commands
-            .iter()
-            .map(|command| command.picture.clone())
-            .collect();
-        let entries: Vec<Entry<A::Message>> = commands.into_iter().map(Entry::from).collect();
+    fn renew_the_commands(&mut self) {
+        let Some(Over::Palette(palette)) = &mut self.over else {
+            return;
+        };
+        let (entries, pictures, beside) = entries_of(self.app.commands());
 
-        if !entries.is_empty() {
+        palette.picture(pictures);
+        palette.put_beside(beside);
+        palette.put_on_the_head(self.app.asks_to_sweep());
+        palette.renew(entries);
+        self.is_stale = true;
+    }
+
+    fn show_the_commands(&mut self) {
+        let (entries, pictures, beside) = entries_of(self.app.commands());
+
+        let asking = self.app.asks_for_a_command_by();
+
+        if !entries.is_empty() || asking.is_some() {
             let mut palette = Palette::of(entries);
 
             if let Some(Asking {
                 unless_typed,
                 nothing,
                 is_in_two_lines,
-            }) = self.app.asks_for_a_command_by()
+                hangs_at,
+            }) = asking
             {
                 palette = palette.saying(unless_typed, nothing);
 
                 if is_in_two_lines {
                     palette = palette.in_two_lines();
                 }
+
+                if let Some((x, y)) = hangs_at {
+                    palette = palette.hung_at((x as f32, y as f32));
+                }
             }
 
             palette.picture(pictures);
+            palette.put_beside(beside);
+            palette.put_on_the_head(self.app.asks_to_sweep());
             palette.fit(&self.room, &self.measure);
             self.over = Some(Over::Palette(palette));
             self.is_stale = true;
@@ -917,6 +938,20 @@ fn inner_side(edge: Edge, panel: Rect, thin: f32) -> Rect {
         Edge::Left => Rect::new(panel.right() - thin, panel.y, thin, panel.height),
         Edge::Right => Rect::new(panel.x, panel.y, thin, panel.height),
     }
+}
+
+type Commanded<M> = (Vec<Entry<M>>, Vec<Option<Picture>>, Vec<Vec<Beside<M>>>);
+
+fn entries_of<M>(commands: Vec<Command<M>>) -> Commanded<M> {
+    let mut all: Commanded<M> = Default::default();
+
+    for mut command in commands {
+        all.1.push(command.picture.take());
+        all.2.push(std::mem::take(&mut command.beside));
+        all.0.push(Entry::from(command));
+    }
+
+    all
 }
 
 #[cfg(test)]

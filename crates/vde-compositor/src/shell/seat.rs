@@ -6,7 +6,7 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
-use vde_core::{Point, Rect, Size};
+use vde_core::{Key, Point, Rect, Size};
 use vde_input::{Change, Input, Keys, Lights};
 use vde_wm::{Placement, Window, WindowId};
 use wayland_protocols::{
@@ -450,6 +450,25 @@ impl Shell {
         }
 
         self.hold_the_pointer();
+        self.paste_where_it_is_typed();
+    }
+
+    pub(super) fn code_of(&self, key: Key) -> Option<u16> {
+        self.seat.keys.code_of(key)
+    }
+
+    pub(super) fn strike(&mut self, held: &[u16], code: u16) {
+        let strokes = held
+            .iter()
+            .map(|held| (*held, true))
+            .chain([(code, true), (code, false)])
+            .chain(held.iter().rev().map(|held| (*held, false)));
+
+        for (code, is_pressed) in strokes {
+            let changes = self.seat.keys.heard(code, is_pressed);
+
+            self.type_(changes, self.now.as_millis() as u32);
+        }
     }
 
     pub(super) const fn typed_into(&self) -> Option<SurfaceId> {

@@ -10,7 +10,7 @@ use vde_core::Rgb;
 pub use self::{
     menu::Menu,
     message::Message,
-    palette::{Entry, Palette, Picked},
+    palette::{Beside, Entry, Palette, Picked},
     question::{Answer, Question},
     rename::{Rename, Renamed},
     search::{Search, Searched},
@@ -53,6 +53,36 @@ impl Room {
         });
 
         Self { from, ..self }
+    }
+
+    pub(crate) fn hung_at(
+        &self,
+        (x, y): (f32, f32),
+        (width, height): (f32, f32),
+        at_its_tallest: f32,
+        measure: &Measure,
+    ) -> Rect {
+        const FROM_THE_EDGE: f32 = 8.0;
+
+        let edge = measure.of(FROM_THE_EDGE);
+        let (right, bottom) = (self.window.width - edge, self.window.height - edge);
+        let width = measure.of(width).min(right - edge).round();
+        let below = measure.of(y);
+        let above = below.min(bottom) - at_its_tallest;
+        let top = if below + at_its_tallest <= bottom {
+            below
+        } else if above >= edge {
+            above
+        } else {
+            bottom - at_its_tallest
+        };
+
+        Rect::new(
+            measure.of(x).min(right - width).max(edge),
+            top.max(edge),
+            width,
+            height,
+        )
     }
 
     pub(crate) fn palette(&self, width: f32, height: f32, measure: &Measure) -> Rect {

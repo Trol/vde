@@ -7,7 +7,7 @@ use crate::{
     sheet::{Change, Reach, Row, Sheet},
 };
 
-const PARTS: [(Part, &str, &str); 7] = [
+const PARTS: [(Part, &str, &str); 8] = [
     (Part::Start, "Start button", ""),
     (
         Part::Desks,
@@ -20,6 +20,7 @@ const PARTS: [(Part, &str, &str); 7] = [
         "Room between",
         "Pushes what comes after it to the end",
     ),
+    (Part::Clipboard, "Clipboard", "What you copied before"),
     (
         Part::Signs,
         "Signs",

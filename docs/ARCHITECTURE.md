@@ -84,7 +84,10 @@ unless another desktop is on the same bus. What a program asks for that the pers
 
 **What was copied outlives its program**, and the compositor too: `vde-clipboard` reads it as soon as it is copied, gives it
 again once nobody else does, and shows what was copied before for Super+V. What a password manager marks as a secret is
-never read, and files that were cut are not offered twice. All of it is held in memory alone.
+never read, and files that were cut are not offered twice. All of it is held in memory alone but what is pinned, which lies
+unencrypted in the state folder of the person, where nobody else can read it. What is chosen is pasted by the compositor:
+once the overlay is gone it strikes the keys for the window below, as soon as that has answered a ping, since many programs
+hear no key before they know that they are typed into.
 
 **A picture of the screen is taken before it is chosen from**, so what is about to vanish can still be taken: `vde-shot`
 captures every screen as any program could, lays each picture over its own screen and cuts out what is dragged over or

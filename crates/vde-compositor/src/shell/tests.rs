@@ -159,6 +159,8 @@ struct Heard {
     asked: usize,
     is_given_all_keys: Option<bool>,
     asked_on: String,
+    asked_over: String,
+    asked_at: (i32, i32),
     turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,
     windows: Vec<watcher::Told>,
     desks: [u32; 3],
