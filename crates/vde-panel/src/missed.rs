@@ -44,6 +44,10 @@ impl Basket {
         }));
     }
 
+    pub fn says(&self) -> Option<Notices> {
+        self.notices.clone()
+    }
+
     pub fn turned(&mut self, is_open: bool) {
         if let Some(notices) = &self.notices {
             notices.look(is_open);

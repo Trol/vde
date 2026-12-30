@@ -13,6 +13,9 @@ pub enum Urgency {
     Critical,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Share(u8);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Action {
     pub key: String,
@@ -32,6 +35,22 @@ pub struct Notice {
     pub picture: Option<Picture>,
     pub came: u64,
     pub is_passing: bool,
+    pub share: Option<Share>,
+    pub icon: String,
+}
+
+impl Share {
+    pub fn of(percent: i32) -> Self {
+        Self(percent.clamp(0, 100) as u8)
+    }
+
+    pub fn part(self) -> f32 {
+        f32::from(self.0) / 100.0
+    }
+
+    pub fn told(self) -> String {
+        format!("{}%", self.0)
+    }
 }
 
 impl Urgency {

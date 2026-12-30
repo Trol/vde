@@ -63,6 +63,12 @@
       <description summary="asks for the launcher, or closes the overlay or the menu that is open"/>
       <arg name="way" type="uint" enum="way"/>
     </request>
+    <request name="get_knobs">
+      <description summary="becomes the part that hears the keys that turn something louder, brighter or on">
+        While no part does, the window that is typed into is given them.
+      </description>
+      <arg name="id" type="new_id" interface="vde_knobs_v1"/>
+    </request>
     <request name="leave">
       <description summary="ends the session"/>
     </request>
@@ -108,6 +114,32 @@
     </request>
     <event name="asked">
       <description summary="asks for an overlay or a menu, and does not ask again before there was one"/>
+    </event>
+  </interface>
+  <interface name="vde_knobs_v1" version="1">
+    <description summary="the part that hears the keys that turn something"/>
+    <enum name="knob">
+      <entry name="louder" value="0"/>
+      <entry name="quieter" value="1"/>
+      <entry name="silent" value="2"/>
+      <entry name="microphone" value="3" summary="turns the microphone off or on"/>
+      <entry name="brighter" value="4"/>
+      <entry name="darker" value="5"/>
+      <entry name="play_or_pause" value="6"/>
+      <entry name="stop" value="7"/>
+      <entry name="next" value="8"/>
+      <entry name="previous" value="9"/>
+    </enum>
+    <request name="destroy" type="destructor">
+      <description summary="hears them no more"/>
+    </request>
+    <event name="pressed">
+      <description summary="says that a key is held, once"/>
+      <arg name="knob" type="uint" enum="knob"/>
+    </event>
+    <event name="released">
+      <description summary="says that a key was let go of"/>
+      <arg name="knob" type="uint" enum="knob"/>
     </event>
   </interface>
   <interface name="vde_windows_v1" version="1">

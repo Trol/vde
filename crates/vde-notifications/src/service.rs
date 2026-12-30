@@ -14,7 +14,7 @@ use zbus::{Connection, OwnedVariant, block_on, connection::Builder, interface};
 use crate::{
     board::{Board, Said, Why},
     error::{Error, Result},
-    notice::{Notice, Urgency},
+    notice::{Notice, Share, Urgency},
 };
 
 const NAME: &str = "org.freedesktop.Notifications";
@@ -106,11 +106,15 @@ impl Service {
             stays_after_an_action: said(&hints, "resident").unwrap_or(false),
             is_passing: said(&hints, "transient").unwrap_or(false),
             came: now(),
+            share: said(&hints, "value").map(Share::of),
+            icon: app_icon.to_owned(),
             ..Notice::new(app_name, summary, body, &actions)
         };
         let wanted = Settings::load().unwrap_or_default().notifications;
 
-        if wanted.is_quiet && urgency != Urgency::Critical {
+        let answers_the_person = notice.is_passing && notice.share.is_some();
+
+        if wanted.is_quiet && urgency != Urgency::Critical && !answers_the_person {
             return self.board.miss(notice, replaces_id);
         }
 

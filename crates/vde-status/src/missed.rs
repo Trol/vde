@@ -1,10 +1,11 @@
 use std::{
+    collections::HashMap,
     iter::once,
     sync::mpsc::{Receiver, Sender, channel},
     thread,
 };
 
-use zbus::{Connection, MatchRule, Proxy, block_on, message::Type, proxy::MethodFlags};
+use zbus::{Connection, MatchRule, Proxy, Variant, block_on, message::Type, proxy::MethodFlags};
 
 use crate::{patience::Patience, signals::heard};
 
@@ -54,8 +55,16 @@ pub struct Notices {
     asks: Sender<Ask>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub icon: &'static str,
+    pub text: String,
+    pub share: f32,
+}
+
 #[derive(Clone, Debug)]
 enum Ask {
+    Say(Said),
     Look(bool),
     Clear(Vec<u32>),
     Choose(u32, String),
@@ -78,6 +87,10 @@ impl Notices {
 
     pub fn clear(&self, ids: Vec<u32>) {
         let _ = self.asks.send(Ask::Clear(ids));
+    }
+
+    pub fn say(&self, said: Said) {
+        let _ = self.asks.send(Ask::Say(said));
     }
 
     pub fn choose(&self, id: u32, action: String) {
@@ -161,6 +174,8 @@ fn follow(
     told: &impl Fn(Option<Missed>) -> bool,
     is_looking: &mut bool,
 ) -> bool {
+    let mut said_as = 0;
+
     loop {
         if !told(block_on(Missed::read(connection, *is_looking)).ok()) {
             return false;
@@ -174,6 +189,12 @@ fn follow(
             match ask {
                 Ask::Lost => return true,
                 Ask::Changed => {}
+                Ask::Say(said) => {
+                    said_as = block_on(say(connection, said, said_as))
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                }
                 Ask::Look(looks) => *is_looking = looks,
                 Ask::Clear(ids) => {
                     let _ = block_on(clear(connection, ids));
@@ -184,6 +205,32 @@ fn follow(
             }
         }
     }
+}
+
+async fn say(connection: &Connection, said: Said, before: u32) -> zbus::Result<Option<u32>> {
+    const LASTS: i32 = 1500;
+
+    let hints: HashMap<&str, Variant<'_>> = HashMap::from([
+        ("value", ((said.share * 100.0).round() as i32).into()),
+        ("transient", true.into()),
+        ("x-canonical-private-synchronous", said.icon.into()),
+    ]);
+    let actions: [&str; 0] = [];
+    let notice = (
+        "VDE",
+        before,
+        said.icon,
+        said.text.as_str(),
+        "",
+        actions.as_slice(),
+        hints,
+        LASTS,
+    );
+
+    Proxy::new(connection, SERVICE, AT, SERVICE)
+        .await?
+        .call_with_flags("Notify", UNASKED, &notice)
+        .await
 }
 
 async fn clear(connection: &Connection, ids: Vec<u32>) -> zbus::Result<Option<()>> {

@@ -3,6 +3,7 @@ mod capture;
 mod clipboard;
 mod compositor;
 mod drawn;
+mod knobs;
 mod launcher;
 mod layer;
 mod parts;
@@ -33,7 +34,7 @@ use vde_config::Corner;
 use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
 use vde_kms::Timelines;
-use vde_protocol::server::vde_shell_v1::VdeShellV1;
+use vde_protocol::server::{vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1};
 use vde_wm::{Desktop, Rules, WindowId};
 use wayland_protocols::{
     ext::{
@@ -112,6 +113,7 @@ pub struct Shell {
     parts: Vec<ShellPart>,
     watchers: Vec<Watcher>,
     launchers: Launchers,
+    knobs: Option<VdeKnobsV1>,
     pub is_left: bool,
     corner: Corner,
     switching: Option<Switching>,
@@ -173,6 +175,7 @@ impl Shell {
             parts: Vec::new(),
             watchers: Vec::new(),
             launchers: Launchers::default(),
+            knobs: None,
             is_left: false,
             corner: Corner::default(),
             switching: None,

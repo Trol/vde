@@ -11,7 +11,7 @@ pub use crate::{
     device::{Device, Input},
     error::{Error, Result},
     keys::{Change, Keys, Modifiers},
-    shortcut::{Command, Shortcuts},
+    shortcut::{Command, Knob, Shortcuts},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

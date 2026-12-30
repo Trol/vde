@@ -13,6 +13,7 @@ use crate::element::{
 
 pub const AROUND: f32 = 16.0;
 const BETWEEN: f32 = 10.0;
+const PROGRESS: f32 = 6.0;
 const BETWEEN_ITEMS: f32 = 2.0;
 const ROW: f32 = 34.0;
 const TOLD_ROW: f32 = 50.0;
@@ -330,6 +331,22 @@ impl<M: Clone> Pen<'_, '_, M> {
 
                 self.draw(inner, rect, who);
                 self.raises = outer;
+            }
+
+            Element::Progress(share) => {
+                let tall = self.on.of(PROGRESS);
+                let track = rect.centered(rect.width, tall);
+                let full = Rect {
+                    width: (track.width * share.clamp(0.0, 1.0)).max(tall),
+                    ..track
+                };
+                let (off, accent) = (self.on.wear.off, self.on.wear.accent);
+
+                self.on.fill(track, off, tall / 2.0);
+
+                if *share > 0.0 {
+                    self.on.fill(full, accent, tall / 2.0);
+                }
             }
 
             Element::Parting => {
@@ -1105,6 +1122,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Setting { .. }
         | Element::Slider(..)
         | Element::Spread
+        | Element::Progress(_)
         | Element::Parting => f32::MAX,
     }
 }
@@ -1160,6 +1178,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::AtMost(_, inner) | Element::Middle(inner) => tall(inner, width, measure),
         Element::Spread => 0.0,
         Element::Parting => measure.of(BETWEEN),
+        Element::Progress(_) => measure.of(2.0 * PROGRESS),
     }
 }
 

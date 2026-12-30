@@ -1,7 +1,22 @@
 use evdev::KeyCode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Knob {
+    Louder,
+    Quieter,
+    Silent,
+    Microphone,
+    Brighter,
+    Darker,
+    PlayOrPause,
+    Stop,
+    Next,
+    Previous,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
+    Turn { knob: Knob, is_pressed: bool },
     SwitchTo { console: u32 },
     Leave,
     OpenTheLauncher,
@@ -18,6 +33,24 @@ pub struct Shortcuts {
     shifts: [bool; 2],
     is_tapped: bool,
     is_switching: bool,
+}
+
+impl Knob {
+    const fn of(key: KeyCode) -> Option<Self> {
+        Some(match key {
+            KeyCode::KEY_VOLUMEUP => Self::Louder,
+            KeyCode::KEY_VOLUMEDOWN => Self::Quieter,
+            KeyCode::KEY_MUTE => Self::Silent,
+            KeyCode::KEY_MICMUTE => Self::Microphone,
+            KeyCode::KEY_BRIGHTNESSUP => Self::Brighter,
+            KeyCode::KEY_BRIGHTNESSDOWN => Self::Darker,
+            KeyCode::KEY_PLAYPAUSE => Self::PlayOrPause,
+            KeyCode::KEY_STOPCD => Self::Stop,
+            KeyCode::KEY_NEXTSONG => Self::Next,
+            KeyCode::KEY_PREVIOUSSONG => Self::Previous,
+            _ => return None,
+        })
+    }
 }
 
 impl Shortcuts {
@@ -62,6 +95,10 @@ impl Shortcuts {
         if is_pressed {
             self.is_tapped =
                 is_super && !self.controls.contains(&true) && !self.alts.contains(&true);
+        }
+
+        if let Some(knob) = Knob::of(key) {
+            return Some(Command::Turn { knob, is_pressed });
         }
 
         let has_control = self.controls.contains(&true);
@@ -113,7 +150,7 @@ impl Shortcuts {
 mod tests {
     use evdev::KeyCode;
 
-    use super::{Command, Shortcuts};
+    use super::{Command, Knob, Shortcuts};
 
     fn typed(keys: &[(KeyCode, i32)]) -> Vec<Command> {
         let mut held = Shortcuts::default();
@@ -195,6 +232,23 @@ mod tests {
         assert_eq!(
             typed(&[(ALT, 1), (KeyCode::KEY_F4, 1)]),
             [Command::CloseTheWindow]
+        );
+    }
+
+    #[test]
+    fn a_knob_is_turned_whatever_else_is_held() {
+        let turned = |is_pressed| Command::Turn {
+            knob: Knob::Louder,
+            is_pressed,
+        };
+
+        assert_eq!(
+            typed(&[
+                (KeyCode::KEY_LEFTALT, 1),
+                (KeyCode::KEY_VOLUMEUP, 1),
+                (KeyCode::KEY_VOLUMEUP, 0),
+            ]),
+            [turned(true), turned(false)]
         );
     }
 

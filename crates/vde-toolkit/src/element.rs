@@ -162,6 +162,7 @@ pub enum Element<M> {
     Middle(Box<Self>),
     Told(String, Box<Self>),
     Raises(&'static str, Box<Self>),
+    Progress(f32),
     Spread,
     Parting,
 }
@@ -215,6 +216,7 @@ impl<M> fmt::Debug for Element<M> {
                 .field(name)
                 .field(inner)
                 .finish(),
+            Self::Progress(share) => formatter.debug_tuple("Progress").field(share).finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
         }

@@ -673,6 +673,10 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 shell.open_a_launcher(way.into_result().unwrap_or(Way::Search));
             }
 
+            vde_shell_v1::Request::GetKnobs { id } => {
+                shell.knobs = Some(data.init(id, ()));
+            }
+
             vde_shell_v1::Request::Leave => shell.is_left = true,
 
             vde_shell_v1::Request::GetWindows { id } => {

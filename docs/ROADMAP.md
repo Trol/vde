@@ -46,7 +46,6 @@ seen answer sooner goes first.
 
 ## 4. A shell
 
-- [S] The keys of a keyboard that make it louder, quieter, silent and brighter.
 - [S] The ports and profiles of a sound card, such as headphones and what is plugged in by HDMI, to choose from.
 - [S] Hidden wireless networks, and those that ask for an account.
 - [M] The same as pages of `vde-settings`.

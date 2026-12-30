@@ -83,6 +83,8 @@ pub enum Icon {
     Start,
     Bell,
     Hushed,
+    Microphone,
+    Sun,
     Power,
     Bluetooth,
     Phone,

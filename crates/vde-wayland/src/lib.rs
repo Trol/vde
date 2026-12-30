@@ -6,6 +6,7 @@ mod compositor;
 mod error;
 mod event;
 mod keyboard;
+mod knobs;
 mod main_device;
 mod open_windows;
 mod pointer;
@@ -28,6 +29,7 @@ pub use crate::{
     error::{Error, Result},
     event::{Can, Clipboard, Configured, Event, Pointed, PointerButton, Sides, States, Touched},
     keyboard::{Keyboard, SetTo},
+    knobs::{Knob, Knobs},
     open_windows::{OpenWindow, OpenWindows},
     popup::Spot,
     screens::{ScreenHere, screens_here},

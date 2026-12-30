@@ -10,12 +10,14 @@ use std::{
 };
 
 use vde_core::Size;
-use vde_toolkit::{App, Desk, Element, Place, Ready, Text, Tone, config::Settings, widgets::Icon};
+use vde_toolkit::{
+    App, Desk, Element, Place, Ready, Sign, Text, Tone, config::Settings, widgets::Icon,
+};
 
 use crate::{
     board::{Board, Why},
     error::Result,
-    notice::{Notice, Urgency},
+    notice::{Notice, Share, Urgency},
 };
 
 struct Notifications {
@@ -94,7 +96,37 @@ fn at_most(settings: &Settings) -> usize {
     settings.notifications.at_most.clamp(1, 20) as usize
 }
 
+fn answer_of(notice: &Notice, share: Share) -> Element<Message> {
+    let icon = match notice.icon.as_str() {
+        "audio-volume-muted" => Icon::Silent,
+        "audio-volume-low" => Icon::Quiet,
+        "audio-volume-high" => Icon::Loud,
+        "microphone-sensitivity-muted" | "microphone-sensitivity-high" => Icon::Microphone,
+        "display-brightness" => Icon::Sun,
+        _ => Icon::Bell,
+    };
+    let sign = Element::Sign(Sign {
+        icon,
+        text: String::new(),
+        tone: Tone::Plain,
+        means: None,
+        wheeled: None,
+    });
+    let named = Element::row(vec![
+        Element::at_most(260.0, Element::text(&notice.summary)),
+        Element::Spread,
+        Element::toned(share.told(), Tone::Faint),
+    ]);
+    let told = Element::column(vec![named, Element::Progress(share.part())]);
+
+    Element::card(Element::row(vec![sign, told]))
+}
+
 fn card_of(notice: &Notice) -> Element<Message> {
+    if let Some(share) = notice.share.filter(|_| notice.is_passing) {
+        return answer_of(notice, share);
+    }
+
     let heading = Element::Prose(Text {
         text: if notice.summary.is_empty() {
             notice.program.clone()
@@ -128,11 +160,14 @@ fn card_of(notice: &Notice) -> Element<Message> {
         .clone()
         .map(|picture| Element::Picture(picture, 32.0));
 
+    let progress = notice.share.map(|share| Element::Progress(share.part()));
+
     Element::card(Element::column(
         std::iter::once(Element::row(
             picture.into_iter().chain([heading, dismiss]).collect(),
         ))
         .chain(body)
+        .chain(progress)
         .chain(actions)
         .collect(),
     ))

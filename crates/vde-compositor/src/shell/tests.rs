@@ -1,4 +1,5 @@
 mod capture;
+mod knobs;
 mod launcher;
 mod layer;
 mod parts;
@@ -123,6 +124,7 @@ struct Heard {
     closed: usize,
     news: usize,
     asked: usize,
+    turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,
     windows: Vec<watcher::Told>,
     taken: Vec<capture::Taken>,
     listed: Vec<ExtForeignToplevelHandleV1>,

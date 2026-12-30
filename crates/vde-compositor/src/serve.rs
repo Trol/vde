@@ -467,6 +467,13 @@ impl Server {
 
             match command {
                 None => self.wayland.shell.hear(input, now()),
+
+                Some(Command::Turn { knob, is_pressed }) => {
+                    if !self.wayland.shell.is_turned(knob, is_pressed) {
+                        self.wayland.shell.hear(input, now());
+                    }
+                }
+
                 Some(Command::Leave) => return Course::Leave,
 
                 Some(Command::OpenTheLauncher) => {

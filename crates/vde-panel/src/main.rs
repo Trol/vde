@@ -3,6 +3,7 @@ mod calendar;
 mod clock;
 mod error;
 mod faces;
+mod knobs;
 mod missed;
 mod network;
 mod sound;
@@ -15,12 +16,12 @@ use std::{process::ExitCode, rc::Rc, thread};
 use jiff::ZonedDateTime;
 use vde_core::Edge;
 use vde_programs::Entry as Program;
-use vde_status::{Leaving, Mixer, Of};
+use vde_status::{Leaving, Mixer, Of, Play, Sound};
 use vde_toolkit::{
     App, Desk, Element, Item, Leaf, Menus, Place, Ready, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
     theme::Appearance,
-    wayland::{Bell, Choosing, OpenWindow, OpenWindows, Summons},
+    wayland::{Bell, Choosing, Knob, OpenWindow, OpenWindows, Summons},
     widgets::{Entry, Icon},
 };
 
@@ -30,6 +31,7 @@ use crate::{
     clock::{Clock, Told},
     error::{Error, Result},
     faces::{Faces, Found, Known},
+    knobs::Turning,
     missed::Basket,
     network::Air,
     stacks::{Belongs, Stack, stacks},
@@ -58,6 +60,7 @@ struct Panel {
     teeth: Teeth,
     basket: Basket,
     calendar: Calendar,
+    turning: Turning,
 }
 
 #[derive(Clone, Debug)]
@@ -80,6 +83,7 @@ enum Message {
     Missed(missed::Asked),
     Quiet(bool),
     TurnTheCalendar(i32),
+    Knob(Knob),
     Mute(Of),
     PutSound(Of, f32),
     ChooseSound(Of),
@@ -139,6 +143,7 @@ impl App for Panel {
         self.status.watch(&desk.post());
         self.teeth.watch(&desk.post());
         self.basket.watch(&desk.post());
+        knobs::watch(&desk.post());
         windows.tell(move |open| of_windows.send(Message::Open(open)));
 
         let of_the_menu = desk.post();
@@ -228,6 +233,7 @@ impl App for Panel {
             Message::Close(windows) => windows.iter().for_each(OpenWindow::close),
             Message::Heard(news) => {
                 self.status.hear(news);
+                self.say_what_was_turned();
                 self.look_for_faces();
             }
 
@@ -238,6 +244,7 @@ impl App for Panel {
                 self.change(|settings| settings.notifications.is_quiet = is_quiet, desk);
             }
 
+            Message::Knob(knob) => self.turn(knob),
             Message::Network(asked) => self.air.take(asked, &desk.post()),
             Message::Mute(of) => self.mix(|mixer| mixer.mute_or_not(of)),
             Message::PutSound(of, share) => self.mix(|mixer| mixer.put(of, share)),
@@ -295,6 +302,49 @@ impl Panel {
     fn mix(&self, done: impl FnOnce(&Mixer)) {
         if let Some(mixer) = self.status.mixer() {
             done(mixer);
+        }
+    }
+
+    fn turn(&mut self, knob: Knob) {
+        const A_NOTCH: f32 = 0.05;
+
+        let brighten = |by| {
+            if let Some(says) = self.basket.says() {
+                knobs::brighten(by, move |said| says.say(said));
+            }
+        };
+        let input = self.status.sound().and_then(Sound::input);
+
+        match knob {
+            Knob::Louder => self.mix(|mixer| mixer.raise(A_NOTCH)),
+            Knob::Quieter => self.mix(|mixer| mixer.raise(-A_NOTCH)),
+            Knob::Silent => self.mix(Mixer::mute_or_not_the_output),
+            Knob::Brighter => brighten(A_NOTCH),
+            Knob::Darker => brighten(-A_NOTCH),
+            Knob::PlayOrPause => Play::PlayOrPause.begin(),
+            Knob::Stop => Play::Stop.begin(),
+            Knob::Next => Play::Next.begin(),
+            Knob::Previous => Play::Previous.begin(),
+
+            Knob::Microphone => {
+                if let Some(input) = input {
+                    self.mix(|mixer| mixer.mute_or_not(Of::Input(input.index)));
+                }
+            }
+        }
+
+        self.turning.turned(knob);
+        self.say_what_was_turned();
+    }
+
+    fn say_what_was_turned(&mut self) {
+        let sound = self.status.sound();
+        let said = self
+            .turning
+            .told_of(sound.and_then(Sound::output), sound.and_then(Sound::input));
+
+        if let (Some(said), Some(says)) = (said, self.basket.says()) {
+            says.say(said);
         }
     }
 
@@ -649,6 +699,7 @@ fn done() -> Result<()> {
             teeth: Teeth::default(),
             basket: Basket::default(),
             calendar: Calendar::default(),
+            turning: Turning::default(),
         })?;
     }
 }
