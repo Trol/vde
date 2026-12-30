@@ -1,6 +1,7 @@
 use std::{
     collections::HashSet,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -14,7 +15,7 @@ use vde_toolkit::{
 };
 use vde_work::{
     About, Allowed, Bin, Clash, Done, Going, May, Outcome, Told, Trouble, Way, Weight, Whose, Why,
-    Work, is_a_bin, is_on_the_same_drive, name_of,
+    Work, checked_name, is_a_bin, is_on_the_same_drive, name_of,
 };
 
 use crate::{
@@ -96,6 +97,15 @@ impl Naming {
             Self::Anew(path) => name_of(path),
             Self::AFolder => "New folder".to_owned(),
             Self::AFile => "New file.txt".to_owned(),
+        }
+    }
+
+    pub fn name_for(&self, typed: &str) -> OsString {
+        match self {
+            Self::Anew(path) => path
+                .file_name()
+                .map_or_else(|| OsString::from(typed), |was| typed_name(was, typed)),
+            Self::AFolder | Self::AFile => OsString::from(typed),
         }
     }
 
@@ -506,7 +516,7 @@ impl Files {
             .iter()
             .filter_map(|trouble| match &trouble.why {
                 Why::NotBinned(path) => Some(path.clone()),
-                Why::Denied | Why::NotReplaced { .. } | Why::Other => None,
+                Why::Denied | Why::TooLong | Why::NotReplaced { .. } | Why::Other => None,
             })
             .collect();
         let troubles: Vec<String> = failed
@@ -547,13 +557,25 @@ impl Files {
         let Some(naming) = self.doing.naming.take() else {
             return;
         };
-        let name = OsString::from(std::mem::take(&mut self.doing.typed));
+        let typed = std::mem::take(&mut self.doing.typed);
+
+        let name = naming.name_for(&typed);
 
         desk.leave_the_leaf();
 
+        if let Naming::Anew(path) = &naming
+            && path.file_name() == Some(name.as_os_str())
+        {
+            return;
+        }
+
+        if let Err(error) = checked_name(&name) {
+            desk.say(error.told());
+            return;
+        }
+
         let folder = self.shown().path().to_path_buf();
         let work = match naming {
-            Naming::Anew(path) if path.file_name() == Some(&name) => return,
             Naming::Anew(path) => Work::Rename { path, name },
             Naming::AFolder => Work::MakeAFolder(folder.join(name)),
             Naming::AFile => Work::MakeAFile(folder.join(name)),
@@ -675,6 +697,44 @@ impl Files {
     }
 }
 
+pub fn typed_name(was: &OsStr, typed: &str) -> OsString {
+    const REPLACEMENT: char = '\u{FFFD}';
+
+    let mut pieces: Vec<&[u8]> = Vec::new();
+
+    for chunk in was.as_bytes().utf8_chunks() {
+        for _ in chunk.valid().matches(REPLACEMENT) {
+            pieces.push("\u{FFFD}".as_bytes());
+        }
+
+        if !chunk.invalid().is_empty() {
+            pieces.push(chunk.invalid());
+        }
+    }
+
+    if pieces.is_empty() || typed.matches(REPLACEMENT).count() != pieces.len() {
+        return OsString::from(typed);
+    }
+
+    let mut bytes = Vec::with_capacity(typed.len());
+    let mut pieces = pieces.into_iter();
+    let mut parts = typed.split(REPLACEMENT);
+
+    if let Some(first) = parts.next() {
+        bytes.extend_from_slice(first.as_bytes());
+    }
+
+    for part in parts {
+        if let Some(piece) = pieces.next() {
+            bytes.extend_from_slice(piece);
+        }
+
+        bytes.extend_from_slice(part.as_bytes());
+    }
+
+    OsString::from_vec(bytes)
+}
+
 fn ask_whether_to_replace_for_good(way: Way, failed: &[Trouble], desk: &mut Desk<Message>) {
     let all: Vec<(PathBuf, PathBuf)> = failed
         .iter()
@@ -701,4 +761,141 @@ fn ask_whether_to_replace_for_good(way: Way, failed: &[Trouble], desk: &mut Desk
         )
         .unless_sure(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        env,
+        ffi::{OsStr, OsString},
+        fs,
+        os::unix::ffi::{OsStrExt, OsStringExt},
+        path::PathBuf,
+        process,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    use vde_toolkit::Desk;
+    use vde_work::Work;
+
+    use super::{Deed, Naming, typed_name};
+    use crate::files::Files;
+
+    struct Temp(PathBuf);
+
+    impl Temp {
+        fn new(name: &str) -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+
+            let path = env::temp_dir().join(format!(
+                "vde-files-doing-{name}-{}-{}",
+                process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn typed_name_keeps_non_utf8_pieces_in_order_or_takes_what_was_typed() {
+        let single = OsString::from_vec(vec![b'a', 0xff, b'b']);
+        let two = OsString::from_vec(vec![b'a', 0xff, b'b', 0xfe, b'c']);
+        let multi_byte = OsString::from_vec(vec![b'a', 0xe2, 0x82, b'b']);
+        let with_literal = OsString::from_vec(b"a\xef\xbf\xbdb\xffc".to_vec());
+
+        assert_eq!(typed_name(&single, "a\u{FFFD}b").as_bytes(), b"a\xffb");
+        assert_eq!(
+            typed_name(&single, "new-\u{FFFD}.txt").as_bytes(),
+            b"new-\xff.txt"
+        );
+        assert_eq!(
+            typed_name(&two, "x\u{FFFD}y\u{FFFD}z").as_bytes(),
+            b"x\xffy\xfez"
+        );
+        assert_eq!(
+            typed_name(&multi_byte, "x\u{FFFD}y").as_bytes(),
+            b"x\xe2\x82y"
+        );
+        assert_eq!(
+            typed_name(&with_literal, "a\u{FFFD}b\u{FFFD}c").as_bytes(),
+            b"a\xef\xbf\xbdb\xffc"
+        );
+        assert_eq!(typed_name(&two, "x\u{FFFD}z"), OsString::from("x\u{FFFD}z"));
+        assert_eq!(
+            typed_name(&single, "clean.txt"),
+            OsString::from("clean.txt")
+        );
+        assert_eq!(
+            typed_name(&single, "a\u{FFFD}\u{FFFD}b"),
+            OsString::from("a\u{FFFD}\u{FFFD}b")
+        );
+        assert_eq!(
+            typed_name(OsStr::new("plain.txt"), "plain.txt"),
+            OsString::from("plain.txt")
+        );
+        assert_eq!(
+            typed_name(OsStr::new("plain.txt"), "has\u{FFFD}mark"),
+            OsString::from("has\u{FFFD}mark")
+        );
+    }
+
+    #[test]
+    fn leaving_a_non_utf8_name_as_shown_renames_nothing() {
+        let folder = Temp::new("non-utf8-unchanged");
+        let name = OsString::from_vec(vec![b'a', 0xff, b'b', b'.', b't', b'x', b't']);
+
+        let path = folder.0.join(&name);
+
+        fs::write(&path, "hi").unwrap();
+
+        let mut files = Files::new(folder.0.clone());
+        let mut desk = Desk::default();
+
+        files.does(Deed::Name(Naming::Anew(path.clone())), &mut desk);
+        files.does(Deed::TakeTheName, &mut desk);
+
+        assert!(files.doing.running.is_empty());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn editing_a_non_utf8_name_keeps_its_raw_bytes_and_refuses_too_long_names() {
+        let folder = Temp::new("non-utf8-edited");
+        let name = OsString::from_vec(vec![b'a', 0xff, b'b', b'.', b't', b'x', b't']);
+
+        let path = folder.0.join(&name);
+
+        fs::write(&path, "hi").unwrap();
+
+        let mut files = Files::new(folder.0.clone());
+        let mut desk = Desk::default();
+
+        files.does(Deed::Name(Naming::Anew(path.clone())), &mut desk);
+        files.does(Deed::Named("x\u{FFFD}y.txt".to_owned()), &mut desk);
+        files.does(Deed::TakeTheName, &mut desk);
+
+        assert_eq!(files.doing.running.len(), 1);
+        assert!(matches!(
+            &files.doing.running[0].work,
+            Work::Rename { name, .. } if name.as_bytes() == b"x\xffy.txt"
+        ));
+
+        let too_long = "a".repeat(256);
+
+        for naming in [Naming::Anew(path.clone()), Naming::AFile, Naming::AFolder] {
+            files.does(Deed::Name(naming), &mut desk);
+            files.does(Deed::Named(too_long.clone()), &mut desk);
+            files.does(Deed::TakeTheName, &mut desk);
+        }
+
+        assert_eq!(files.doing.running.len(), 1);
+    }
 }

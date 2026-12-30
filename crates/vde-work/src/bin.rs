@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use vde_core::{address_of, path_of};
 
 use crate::{
+    copying::{LONGEST_NAME, fitted_name, numbered_names},
     error::{Error, Result},
     held::{Held, opened, without_links_above},
     said,
@@ -27,6 +28,8 @@ use crate::{
 
 const FILES: &str = "files";
 const INFO: &str = "info";
+const INFO_ENDING: &str = ".trashinfo";
+const IN_THE_BIN: usize = LONGEST_NAME - INFO_ENDING.len();
 const ONLY_THEIRS: Mode = Mode::RWXU;
 const FILE_MODE: Mode = Mode::RUSR.union(Mode::WUSR);
 const DIR_FLAGS: OFlags = OFlags::RDONLY
@@ -248,7 +251,7 @@ impl Bin {
             .is_ok_and(|about| FileType::from_raw_mode(about.st_mode) == FileType::Directory);
 
         let target_name = if statat(&dest_fd, orig_name, AtFlags::SYMLINK_NOFOLLOW).is_ok() {
-            numbered_names(orig_name, is_a_folder)
+            numbered_names(orig_name, is_a_folder, LONGEST_NAME)
                 .find(|candidate| statat(&dest_fd, candidate, AtFlags::SYMLINK_NOFOLLOW).is_err())
                 .unwrap_or_else(|| orig_name.to_os_string())
         } else {
@@ -294,9 +297,11 @@ impl Bin {
         let when = ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S");
         let text = format!("[Trash Info]\nPath={said}\nDeletionDate={when}\n");
 
-        for candidate in [name.to_os_string()]
+        let first = fitted_name(name, is_a_folder, IN_THE_BIN);
+
+        for candidate in [first]
             .into_iter()
-            .chain(numbered_names(name, is_a_folder))
+            .chain(numbered_names(name, is_a_folder, IN_THE_BIN))
         {
             if statat(files_fd, &candidate, AtFlags::SYMLINK_NOFOLLOW).is_ok() {
                 continue;
@@ -752,21 +757,6 @@ fn move_between(
     }
 }
 
-fn numbered_names(name: &OsStr, is_a_folder: bool) -> impl Iterator<Item = OsString> {
-    const DOUBLE: &str = ".tar.";
-
-    let text = name.to_string_lossy();
-    let cut = text
-        .find(DOUBLE)
-        .or_else(|| text.rfind('.'))
-        .filter(|at| *at > 0 && !is_a_folder)
-        .unwrap_or(text.len());
-
-    let (stem, ending) = (text[..cut].to_owned(), text[cut..].to_owned());
-
-    (2_u32..).map(move |number| OsString::from(format!("{stem} ({number}){ending}")))
-}
-
 fn is_unsafe_errno(errno: Errno) -> bool {
     matches!(errno, Errno::LOOP | Errno::NOTDIR | Errno::XDEV)
 }
@@ -813,7 +803,7 @@ fn top_of(root: &Path) -> Option<&Path> {
 fn info_name_of(name: &OsStr) -> OsString {
     let mut info = name.to_os_string();
 
-    info.push(".trashinfo");
+    info.push(INFO_ENDING);
     info
 }
 
@@ -830,8 +820,12 @@ fn info_of(file: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use std::{
+        ffi::OsString,
         fs,
-        os::unix::fs::{PermissionsExt, symlink},
+        os::unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::{PermissionsExt, symlink},
+        },
         path::PathBuf,
     };
 
@@ -839,6 +833,82 @@ mod tests {
 
     use super::{Bin, Binned, about, holds};
     use crate::{error::Error, scratch::Scratch};
+
+    #[test]
+    fn non_utf8_names_are_binned_twice_and_put_back_with_their_bytes() {
+        let scratch = Scratch::new("bin-non-utf8");
+        let bin = Bin::at(scratch.at("Trash"));
+        let name = OsString::from_vec(vec![b'a', 0xff, b'b', b'.', b't', b'x', b't']);
+
+        let file = scratch.at(".").join(&name);
+
+        fs::write(&file, "one").unwrap();
+
+        let first = bin.take(&file).unwrap();
+
+        fs::write(&file, "two").unwrap();
+
+        let second = bin.take(&file).unwrap();
+
+        assert_eq!(first.file.file_name().unwrap().as_bytes(), b"a\xffb.txt");
+        assert_eq!(
+            second.file.file_name().unwrap().as_bytes(),
+            b"a\xffb (2).txt"
+        );
+        assert_eq!(bin.about(&second.file).unwrap().was_at, file);
+        assert_eq!(bin.put_back(&first).unwrap(), file);
+        assert_eq!(
+            bin.put_back(&second)
+                .unwrap()
+                .file_name()
+                .unwrap()
+                .as_bytes(),
+            b"a\xffb (2).txt"
+        );
+    }
+
+    #[test]
+    fn longest_names_are_shortened_for_the_bin_and_put_back_whole() {
+        let scratch = Scratch::new("bin-long");
+        let bin = Bin::at(scratch.at("Trash"));
+        let cases = [
+            OsString::from(format!("{}.txt", "a".repeat(251))),
+            OsString::from(format!("{}a.txt", "é".repeat(125))),
+            OsString::from(format!("{}ab.txt", "漢".repeat(83))),
+        ];
+
+        for name in cases {
+            assert_eq!(name.as_bytes().len(), 255);
+
+            let file = scratch.at(".").join(&name);
+
+            fs::write(&file, "one").unwrap();
+
+            let first = bin.take(&file).unwrap();
+
+            fs::write(&file, "two").unwrap();
+
+            let second = bin.take(&file).unwrap();
+
+            for binned in [&first, &second] {
+                let in_bin = binned.file.file_name().unwrap();
+
+                assert!(in_bin.as_bytes().len() <= 245);
+                assert!(in_bin.to_str().is_some());
+                assert_eq!(bin.about(&binned.file).unwrap().was_at, file);
+            }
+
+            let restored = bin.put_back(&first).unwrap();
+
+            assert_eq!(restored, file);
+            assert_eq!(fs::read_to_string(&file).unwrap(), "one");
+
+            let restored_second = bin.put_back(&second).unwrap();
+
+            assert!(restored_second.file_name().unwrap().as_bytes().len() <= 255);
+            assert_eq!(fs::read_to_string(&restored_second).unwrap(), "two");
+        }
+    }
 
     #[test]
     fn what_is_put_in_the_bin_says_where_it_was_and_goes_back_there() {

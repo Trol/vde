@@ -1,7 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
     env,
-    ffi::OsStr,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -19,8 +18,8 @@ use vde_toolkit::{
     widgets::{Icon, Number, Size},
 };
 use vde_work::{
-    Allowed, Clash, Entry, May, UNKNOWN, Weight, Whose, can_be_run, is_a_bin, is_a_name,
-    is_far_away, name_of, spelled, title_of,
+    Allowed, Clash, Entry, Error as WorkError, May, UNKNOWN, Weight, Whose, can_be_run,
+    checked_name, is_a_bin, is_far_away, name_of, spelled, title_of,
 };
 
 use crate::{
@@ -828,35 +827,42 @@ fn what_is_carried(files: &Files, listing: &Listing) -> Rc<dyn Fn() -> Carried> 
 
 pub fn naming(files: &Files) -> Option<Leaf<Message>> {
     let naming = files.doing.naming.as_ref()?;
-    let can_be = is_a_name(OsStr::new(&files.doing.typed));
-    let done = can_be.then_some(Message::Do(Deed::TakeTheName));
+    let checked = checked_name(&naming.name_for(&files.doing.typed));
+    let done = checked.is_ok().then_some(Message::Do(Deed::TakeTheName));
+
+    let mut parts = vec![
+        Element::heading(naming.asked()),
+        Element::Typing(Typing {
+            key: "naming".to_owned(),
+            text: files.doing.typed.clone(),
+            unless_typed: "A name".to_owned(),
+            icon: None,
+            takes_the_keys: true,
+            is_wide: true,
+            is_secret: false,
+            selects: Some(naming.selects()),
+            typed: Rc::new(|name| Message::Do(Deed::Named(name))),
+            entered: done.clone(),
+        }),
+    ];
+
+    if matches!(checked, Err(WorkError::TooLong { .. })) {
+        parts.push(Element::toned("That name is too long", Tone::Danger));
+    }
+
+    parts.push(Element::row(vec![
+        Element::Spread,
+        Element::button("Not now", Message::Do(Deed::NotNow)),
+        Element::Button(Button {
+            text: "Done".to_owned(),
+            icon: None,
+            is_main: true,
+            means: done,
+        }),
+    ]));
 
     Some(Leaf {
-        view: Element::column(vec![
-            Element::heading(naming.asked()),
-            Element::Typing(Typing {
-                key: "naming".to_owned(),
-                text: files.doing.typed.clone(),
-                unless_typed: "A name".to_owned(),
-                icon: None,
-                takes_the_keys: true,
-                is_wide: true,
-                is_secret: false,
-                selects: Some(naming.selects()),
-                typed: Rc::new(|name| Message::Do(Deed::Named(name))),
-                entered: done.clone(),
-            }),
-            Element::row(vec![
-                Element::Spread,
-                Element::button("Not now", Message::Do(Deed::NotNow)),
-                Element::Button(Button {
-                    text: "Done".to_owned(),
-                    icon: None,
-                    is_main: true,
-                    means: done,
-                }),
-            ]),
-        ]),
+        view: Element::column(parts),
         wide: 400.0,
         tallest: 240.0,
     })

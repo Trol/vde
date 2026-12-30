@@ -21,7 +21,7 @@ pub use crate::{
     asking::{Asked, answered_by},
     bin::{Bin, Binned, holds as is_a_bin},
     choosing::{Ask, Choosing, Chosen, Rule, Sort, Wanted},
-    copying::{Clash, Going, Told, is_a_name},
+    copying::{Clash, Going, Told, checked_name, is_a_name},
     error::{Error, Result},
     folder::{Entry, Folder, Space, UNKNOWN, is_far_away, name_of, title_of},
     helper::{Answer, Helper, join, part_with, serve, serve_shares},

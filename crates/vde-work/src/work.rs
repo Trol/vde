@@ -13,7 +13,7 @@ use crate::{
     about::Allowed,
     bin::{self, Bin, Binned},
     copying::{
-        Clash, Going, Keeps, another_name, brought, gone, is_a_name, is_there, moved, weight_of,
+        Clash, Going, Keeps, another_name, brought, checked_name, gone, is_there, moved, weight_of,
     },
     error::{Error, Result},
     held::{Held, Owner, without_links_above},
@@ -235,9 +235,7 @@ impl Worker<'_> {
     }
 
     fn rename(&mut self, path: &Path, name: &OsString) -> Result<()> {
-        if !is_a_name(name) {
-            return Err(Error::NotAName { name: name.clone() });
-        }
+        checked_name(name)?;
 
         let to = path.with_file_name(name);
 
@@ -253,11 +251,7 @@ impl Worker<'_> {
     fn make(&mut self, wanted: &Path, made: fn(&Path) -> io::Result<()>) -> Result<()> {
         let name = wanted.file_name().unwrap_or_default();
 
-        if !is_a_name(name) {
-            return Err(Error::NotAName {
-                name: name.to_os_string(),
-            });
-        }
+        checked_name(name)?;
 
         let path = if is_there(wanted) {
             another_name(wanted.parent().unwrap_or(Path::new("/")), name)
@@ -626,8 +620,12 @@ fn is_within(folder: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use std::{
+        ffi::OsString,
         fs,
-        os::unix::fs::{PermissionsExt, symlink},
+        os::unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::{PermissionsExt, symlink},
+        },
         path::PathBuf,
         sync::Arc,
     };
@@ -635,6 +633,8 @@ mod tests {
     use super::{Allowed, Bin, Clash, Going, Outcome, Way, Work};
     use crate::{
         about::{May, Whose},
+        copying::checked_name,
+        error::Error,
         scratch::Scratch,
         trouble::Why,
     };
@@ -906,5 +906,85 @@ mod tests {
         assert_eq!(rename(".."), 1);
         assert_eq!(rename("new.txt"), 0);
         assert_eq!(desk.said("from/new.txt").as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn non_utf8_file_is_doubled_and_renamed_with_its_raw_bytes() {
+        let desk = Desk::new("work-non-utf8");
+        let name = OsString::from_vec(vec![b'f', 0xfe, b'.', b't', b'x', b't']);
+
+        let path = desk.scratch.at("from").join(&name);
+
+        fs::write(&path, "raw").unwrap();
+
+        let doubled = desk.does(Work::Bring {
+            paths: vec![path.clone()],
+            into: desk.scratch.at("from"),
+            way: Way::Copy,
+            clash: Clash::KeepBoth,
+        });
+
+        assert!(doubled.failed.is_empty());
+
+        let copy = desk
+            .scratch
+            .at("from")
+            .join(OsString::from_vec(b"f\xfe (2).txt".to_vec()));
+
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "raw");
+
+        let renamed_to = OsString::from_vec(b"g\xfe.txt".to_vec());
+        let renamed = desk.does(Work::Rename {
+            path: copy.clone(),
+            name: renamed_to.clone(),
+        });
+
+        assert!(renamed.failed.is_empty());
+        assert!(!copy.exists());
+        assert_eq!(
+            fs::read_to_string(desk.scratch.at("from").join(&renamed_to)).unwrap(),
+            "raw"
+        );
+    }
+
+    #[test]
+    fn a_name_that_is_too_long_is_refused_before_anything_is_touched() {
+        let desk = Desk::new("too-long");
+        let too_long = OsString::from("a".repeat(256));
+        let invalid = OsString::from("x/y");
+
+        assert!(matches!(
+            checked_name(&too_long),
+            Err(Error::TooLong { .. })
+        ));
+        assert!(matches!(
+            checked_name(&invalid),
+            Err(Error::NotAName { .. })
+        ));
+
+        let renamed = desk.does(Work::Rename {
+            path: desk.scratch.at("from/a.txt"),
+            name: too_long.clone(),
+        });
+        let made_file = desk.does(Work::MakeAFile(desk.scratch.at("from").join(&too_long)));
+        let made_folder = desk.does(Work::MakeAFolder(desk.scratch.at("from").join(&too_long)));
+
+        for outcome in [renamed, made_file, made_folder] {
+            assert_eq!(outcome.failed.len(), 1);
+            assert_eq!(outcome.failed[0].why, Why::TooLong);
+            assert!(outcome.done.is_empty());
+        }
+
+        assert_eq!(desk.said("from/a.txt").as_deref(), Some("a"));
+        assert_eq!(
+            desk.scratch
+                .at("from")
+                .read_dir()
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name.as_bytes().len() > 255)
+                .count(),
+            0
+        );
     }
 }

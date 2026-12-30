@@ -26,6 +26,8 @@ pub enum Error {
     IntoItself { path: PathBuf },
     #[error("{} is no name for a file", name.display())]
     NotAName { name: OsString },
+    #[error("{} is too long for a file name", name.display())]
+    TooLong { name: OsString },
     #[error("{} could not be put in the bin", path.display())]
     NotBinned {
         path: PathBuf,

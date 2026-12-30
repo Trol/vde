@@ -7,6 +7,7 @@ use crate::{error::Error, said};
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Why {
     Denied,
+    TooLong,
     NotBinned(#[serde(with = "said::path")] PathBuf),
     NotReplaced {
         #[serde(with = "said::path")]
@@ -36,6 +37,7 @@ impl From<Error> for Trouble {
                 Why::Denied
             }
 
+            Error::TooLong { .. } => Why::TooLong,
             Error::NotBinned { path, .. } => Why::NotBinned(path),
             Error::NotReplaced { by, into, .. } => Why::NotReplaced { by, into },
             _ => Why::Other,

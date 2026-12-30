@@ -2,7 +2,10 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, Permissions},
     io::{self, Read, Write},
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::{PermissionsExt, symlink},
+    },
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
@@ -25,6 +28,8 @@ use crate::{
 };
 
 const PART: &str = ".vde-part-";
+pub(crate) const LONGEST_NAME: usize = 255;
+const LONGEST_ENDING: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Clash {
@@ -135,26 +140,105 @@ pub fn weight_of(path: &Path, going: &Going) -> u64 {
 }
 
 pub fn another_name(folder: &Path, name: &OsStr) -> PathBuf {
-    other_names(folder, name)
+    let is_a_folder = fs::symlink_metadata(folder.join(name)).is_ok_and(|about| about.is_dir());
+
+    numbered_names(name, is_a_folder, LONGEST_NAME)
+        .map(|candidate| folder.join(candidate))
         .find(|path| !is_there(path))
         .unwrap_or_else(|| folder.join(name))
 }
 
-pub fn other_names(folder: &Path, name: &OsStr) -> impl Iterator<Item = PathBuf> {
-    const DOUBLE: &str = ".tar.";
+pub(crate) fn fitted_name(name: &OsStr, is_a_folder: bool, longest: usize) -> OsString {
+    let bytes = name.as_bytes();
 
-    let text = name.to_string_lossy();
-    let is_a_folder = folder.join(name).is_dir();
+    if bytes.len() <= longest {
+        return name.to_os_string();
+    }
 
-    let cut = text
-        .find(DOUBLE)
-        .or_else(|| text.rfind('.'))
-        .filter(|at| *at > 0 && !is_a_folder)
-        .unwrap_or(text.len());
-    let (stem, ending) = (text[..cut].to_owned(), text[cut..].to_owned());
-    let folder = folder.to_path_buf();
+    let (stem, ending) = split_name(bytes, is_a_folder, longest);
 
-    (2_u32..).map(move |number| folder.join(format!("{stem} ({number}){ending}")))
+    let kept = shortened(stem, longest.saturating_sub(ending.len()));
+    let mut fitted = Vec::with_capacity(kept.len() + ending.len());
+
+    fitted.extend_from_slice(kept);
+    fitted.extend_from_slice(ending);
+    OsString::from_vec(fitted)
+}
+
+pub(crate) fn numbered_names(
+    name: &OsStr,
+    is_a_folder: bool,
+    longest: usize,
+) -> impl Iterator<Item = OsString> {
+    let (stem, ending) = split_name(name.as_bytes(), is_a_folder, longest);
+
+    let (stem, ending) = (stem.to_vec(), ending.to_vec());
+
+    (2_u32..).map(move |number| {
+        let suffix = format!(" ({number})");
+        let room = longest.saturating_sub(suffix.len() + ending.len());
+        let kept = shortened(&stem, room);
+
+        let mut built = Vec::with_capacity(kept.len() + suffix.len() + ending.len());
+
+        built.extend_from_slice(kept);
+        built.extend_from_slice(suffix.as_bytes());
+        built.extend_from_slice(&ending);
+        OsString::from_vec(built)
+    })
+}
+
+fn split_name(bytes: &[u8], is_a_folder: bool, longest: usize) -> (&[u8], &[u8]) {
+    const DOUBLE: &[u8] = b".tar.";
+
+    if is_a_folder {
+        return (bytes, &[]);
+    }
+
+    let most = LONGEST_ENDING.min(longest / 2);
+    let fits = |at: &usize| *at > 0 && bytes.len() - *at <= most;
+    let cut = bytes
+        .windows(DOUBLE.len())
+        .position(|part| part == DOUBLE)
+        .filter(fits)
+        .or_else(|| bytes.iter().rposition(|byte| *byte == b'.').filter(fits))
+        .unwrap_or(bytes.len());
+
+    (&bytes[..cut], &bytes[cut..])
+}
+
+fn shortened(bytes: &[u8], limit: usize) -> &[u8] {
+    if bytes.len() <= limit {
+        return bytes;
+    }
+
+    let mut kept = 0;
+
+    for chunk in bytes.utf8_chunks() {
+        let valid = chunk.valid();
+
+        if kept + valid.len() > limit {
+            let mut end = limit - kept;
+
+            while !valid.is_char_boundary(end) {
+                end -= 1;
+            }
+
+            return &bytes[..kept + end];
+        }
+
+        kept += valid.len();
+
+        let invalid = chunk.invalid();
+
+        if kept + invalid.len() > limit {
+            return &bytes[..limit];
+        }
+
+        kept += invalid.len();
+    }
+
+    &bytes[..kept]
 }
 
 pub fn moved(from: &Path, to: &Path) -> io::Result<()> {
@@ -422,26 +506,88 @@ fn names_of_attributes(file: &File, keeps: Keeps) -> Vec<String> {
     }
 }
 
+pub fn checked_name(name: &OsStr) -> Result<()> {
+    let bytes = name.as_bytes();
+
+    if bytes.is_empty()
+        || bytes.contains(&b'/')
+        || bytes.contains(&0)
+        || matches!(bytes, b"." | b"..")
+    {
+        return Err(Error::NotAName {
+            name: name.to_os_string(),
+        });
+    }
+
+    if bytes.len() > LONGEST_NAME {
+        return Err(Error::TooLong {
+            name: name.to_os_string(),
+        });
+    }
+
+    Ok(())
+}
+
 pub fn is_a_name(name: &OsStr) -> bool {
-    const LONGEST: usize = 255;
-
-    let bytes = name.as_encoded_bytes();
-
-    !bytes.is_empty()
-        && bytes.len() <= LONGEST
-        && !bytes.contains(&b'/')
-        && !bytes.contains(&0)
-        && ![OsString::from("."), OsString::from("..")].contains(&name.to_os_string())
+    checked_name(name).is_ok()
 }
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{self, File};
+    use std::{
+        ffi::OsString,
+        fs::{self, File},
+        os::unix::ffi::{OsStrExt, OsStringExt},
+    };
 
     use rustix::fs::{XattrFlags, fgetxattr, fsetxattr};
 
-    use super::{Going, Keeps, brought};
+    use super::{Going, Keeps, another_name, brought};
     use crate::{held::Owner, scratch::Scratch};
+
+    #[test]
+    fn non_utf8_names_keep_their_bytes_when_doubled() {
+        let scratch = Scratch::new("non-utf8-doubled");
+        let name = OsString::from_vec(vec![b'a', 0xff, b'.', b't', b'a', b'r', b'.', b'g', b'z']);
+
+        fs::write(scratch.at(".").join(&name), "x").unwrap();
+
+        let doubled = another_name(&scratch.at("."), &name);
+
+        assert_eq!(doubled.file_name().unwrap().as_bytes(), b"a\xff (2).tar.gz");
+    }
+
+    #[test]
+    fn longest_names_shorten_the_stem_without_splitting_utf8_or_losing_the_ending() {
+        let scratch = Scratch::new("long-doubled");
+
+        let ascii = OsString::from(format!("{}.tar.gz", "a".repeat(248)));
+        let two_byte = OsString::from(format!("{}a.txt", "é".repeat(125)));
+        let three_byte = OsString::from(format!("{}ab.txt", "漢".repeat(83)));
+        let long_ending = OsString::from(format!("1.{}", "b".repeat(253)));
+
+        for (name, ending) in [
+            (&ascii, ".tar.gz"),
+            (&two_byte, ".txt"),
+            (&three_byte, ".txt"),
+            (&long_ending, ""),
+        ] {
+            assert_eq!(name.as_bytes().len(), 255);
+
+            let path = scratch.at(".").join(name);
+
+            fs::write(&path, "x").unwrap();
+
+            let doubled = another_name(&scratch.at("."), name);
+            let doubled_name = doubled.file_name().unwrap();
+            let text = doubled_name.to_str().expect("valid UTF-8");
+
+            assert!(doubled_name.as_bytes().len() <= 255);
+            assert!(text.ends_with(&format!(" (2){ending}")), "{text}");
+
+            fs::write(&doubled, "y").unwrap();
+        }
+    }
 
     #[test]
     fn what_goes_to_another_drive_takes_the_rights_of_single_people_along() {
