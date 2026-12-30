@@ -397,7 +397,7 @@ impl Shell {
         self.tell_windows();
     }
 
-    fn stop_filling(&mut self, window: WindowId) {
+    pub(super) fn stop_filling(&mut self, window: WindowId) {
         let before = self
             .toplevels
             .get(&window)
@@ -525,7 +525,7 @@ impl Shell {
             .find(|screen| screen.shown.name == *wanted)
     }
 
-    fn bring_to_a_screen(&mut self, window: WindowId, screen: String) {
+    pub(super) fn bring_to_a_screen(&mut self, window: WindowId, screen: String) {
         let area = self.area_of(&screen);
         let Some(area) = area else {
             return;

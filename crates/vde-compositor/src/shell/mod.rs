@@ -120,6 +120,7 @@ use wayland_protocols::{
 };
 use wayland_protocols_wlr::{
     data_control::v1::server::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
+    foreign_toplevel::v1::server::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1,
     layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1,
     output_management::v1::server::zwlr_output_manager_v1::ZwlrOutputManagerV1,
     screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
@@ -165,7 +166,7 @@ use self::{
     snapping::Landing,
     surface::{Change, Part, Queued, Region, Role, Surface},
     switching::Switching,
-    toplevels::Listener,
+    toplevels::{ForeignManager, Listener},
     touching::Touches,
     watcher::Watcher,
     window::Toplevel,
@@ -275,6 +276,7 @@ pub struct Shell {
     clicked: Option<SurfaceId>,
     captures: Captures,
     listeners: Vec<Listener>,
+    foreign_managers: Vec<ForeignManager>,
     parts: Vec<ShellPart>,
     watchers: Vec<Watcher>,
     pagers: Vec<Pager>,
@@ -359,6 +361,7 @@ impl Shell {
         const LOCKS: u32 = 1;
         const COLOURS: u32 = 3;
         const HEADS: u32 = 4;
+        const FOREIGN_TOPLEVELS: u32 = 3;
 
         handle.create_global::<Self, WlCompositor, ()>(COMPOSITOR, ());
         handle.create_global::<Self, WlSubcompositor, ()>(SUBCOMPOSITOR, ());
@@ -408,6 +411,7 @@ impl Shell {
         handle
             .create_global::<Self, ExtForeignToplevelImageCaptureSourceManagerV1, ()>(CAPTURES, ());
         handle.create_global::<Self, ExtForeignToplevelListV1, ()>(CAPTURES, ());
+        handle.create_global::<Self, ZwlrForeignToplevelManagerV1, ()>(FOREIGN_TOPLEVELS, ());
         handle.create_global::<Self, ZwlrScreencopyManagerV1, ()>(OLDER_CAPTURES, ());
 
         Ok(Self {
@@ -420,6 +424,7 @@ impl Shell {
             clicked: None,
             captures: Captures::default(),
             listeners: Vec::new(),
+            foreign_managers: Vec::new(),
             parts: Vec::new(),
             watchers: Vec::new(),
             pagers: Vec::new(),

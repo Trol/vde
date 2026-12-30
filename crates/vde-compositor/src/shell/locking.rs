@@ -182,6 +182,7 @@ impl Shell {
         self.is_stale = true;
         self.focus();
         self.tell_the_controllers();
+        self.tell_the_listeners();
         self.look_below_the_pointer(0);
     }
 

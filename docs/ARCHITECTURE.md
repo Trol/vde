@@ -279,8 +279,9 @@ copied is offered to that program alone, and only it can copy. Its text goes fro
 without passing through the compositor.
 
 **Bars and launchers of others are placed like VDE's own.** `wlr-layer-shell-v1` is offered to every program, and what
-it places goes through the same rules as the panel. Only VDE's own protocol, which lists windows and closes them, is
-kept to the parts of the session.
+it places goes through the same rules as the panel. Panels and docks of others may also list, raise, minimize, maximize,
+fill the screen with and close windows over `wlr-foreign-toplevel-management-v1`, outside sandboxes and while the session
+is unlocked. Only VDE's own protocol is kept to the parts of the session.
 
 **Screens and windows are captured without holding anything up.** `ext-image-copy-capture-v1` and
 `wlr-screencopy-v1` have the GPU draw the scene once more, straight into the memory the program brought, or into

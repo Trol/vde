@@ -25,6 +25,7 @@ mod returning;
 mod screens;
 mod snapping;
 mod switching;
+mod toplevels;
 mod touching;
 mod watcher;
 
@@ -175,6 +176,8 @@ struct Heard {
     idled: Vec<bool>,
     locks: Vec<locking::Locked>,
     listed: Vec<ExtForeignToplevelHandleV1>,
+    foreign_toplevels: Vec<toplevels::Managed>,
+    foreign_finished: usize,
     coloured: colours::Coloured,
     managed: heads::Managed,
     touched: Vec<touching::Touched>,

@@ -282,6 +282,7 @@ impl GlobalDispatch<WlOutput, String> for Shell {
 
         screen.bound.push(output);
         shell.tell_the_pagers();
+        shell.tell_the_listeners();
     }
 }
 
