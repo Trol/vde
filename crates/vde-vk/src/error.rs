@@ -51,6 +51,8 @@ pub enum Error {
     },
     #[error("a picture is kept by another Vulkan device than the one that draws")]
     ForeignPicture,
+    #[error("a picture is not drawn onto one of another size")]
+    OtherSize,
     #[error("the Vulkan device draws none of the layouts the screen takes")]
     NoCommonLayout,
 }

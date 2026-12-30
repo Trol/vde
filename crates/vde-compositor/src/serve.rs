@@ -188,6 +188,7 @@ impl Server {
 
         for graphics in &mut self.graphics {
             graphics.draw(&mut self.wayland.shell, now)?;
+            graphics.hand_over_pictures(now);
         }
 
         if self.screens() < before {
@@ -198,7 +199,7 @@ impl Server {
         Ok(())
     }
 
-    fn offer_the_gpu(&self) -> Result<()> {
+    fn offer_the_gpu(&mut self) -> Result<()> {
         let Some(graphics) = self.graphics.first() else {
             return Ok(());
         };
@@ -210,9 +211,13 @@ impl Server {
             None
         });
 
+        let (device, layouts) = graphics.takes_pictures_with();
+
         if let Some(gpu) = graphics.offered()? {
             self.wayland.shell.draws_with(gpu, timelines);
         }
+
+        self.wayland.shell.captures_with(device, layouts);
 
         Ok(())
     }
@@ -256,6 +261,10 @@ impl Server {
                     sources.push((Source::Drawing { card, monitor }, drawing));
                 }
             }
+        }
+
+        for fence in self.graphics.iter().flat_map(Graphics::taking) {
+            sources.push((Source::Fence, fence));
         }
 
         for fence in self.wayland.shell.fences() {

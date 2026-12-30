@@ -7,7 +7,7 @@ mod renderer;
 mod scene;
 mod sketched;
 
-pub use vde_vk::Half;
+pub use vde_vk::{Half, Paper};
 
 pub use crate::{
     canvas::Canvas,

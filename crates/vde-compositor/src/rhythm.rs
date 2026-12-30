@@ -29,6 +29,10 @@ impl Rhythm {
         }
     }
 
+    pub fn is_at_rest(&self) -> bool {
+        self.step == Step::Fresh
+    }
+
     pub fn has_changed(&mut self) {
         match self.step {
             Step::Fresh => self.step = Step::Stale,

@@ -2,7 +2,7 @@ use std::{any::Any, collections::HashMap, os::fd::OwnedFd, rc::Rc};
 
 use vde_color::{Display, Matrix, Primaries, Transfer};
 use vde_core::{DmaBuf, Rect, Rgba, Size};
-use vde_vk::{Correction, Curve, Cut, Half, Paint, Painter, Pipelines, Stroke, Texture};
+use vde_vk::{Correction, Curve, Cut, Half, Paint, Painter, Paper, Pipelines, Stroke, Texture};
 
 use crate::{
     error::{Error, Result},
@@ -62,6 +62,35 @@ impl Canvas {
     }
 
     pub fn draw(&mut self, scene: &Scene, onto: Half) -> Result<Option<OwnedFd>> {
+        self.draw_with(scene, |painter, strokes, correction, cut| {
+            painter.paint(strokes, correction, cut, onto)
+        })
+    }
+
+    pub fn draw_onto(&mut self, scene: &Scene, paper: &Rc<Paper>) -> Result<Option<OwnedFd>> {
+        self.draw_with(scene, |painter, strokes, correction, cut| {
+            painter.paint_onto(strokes, correction, cut, paper)
+        })
+    }
+
+    pub fn reads_back(&mut self) -> Result<()> {
+        Ok(self.painter.reads_back()?)
+    }
+
+    pub fn read(&mut self) -> Result<Option<&[u8]>> {
+        Ok(self.painter.read()?)
+    }
+
+    fn draw_with(
+        &mut self,
+        scene: &Scene,
+        paint: impl Fn(
+            &mut Painter,
+            &[Stroke<'_>],
+            &Correction,
+            &Cut,
+        ) -> vde_vk::Result<Option<OwnedFd>>,
+    ) -> Result<Option<OwnedFd>> {
         let pictures = self.pictures.of(scene)?;
         let steps = self.steps_of(scene, &pictures);
         let marks: Vec<Mark> = steps
@@ -83,8 +112,12 @@ impl Canvas {
 
         let letters = Rc::clone(&self.letters);
         let inked = letters.sheet_with(&marks, |sheet| {
-            self.painter
-                .paint(&with_ink(&steps, sheet), &self.correction, &cut, onto)
+            paint(
+                &mut self.painter,
+                &with_ink(&steps, sheet),
+                &self.correction,
+                &cut,
+            )
         })?;
         let done = match inked {
             Some(done) => done?,
@@ -98,7 +131,7 @@ impl Canvas {
                     })
                     .collect();
 
-                self.painter.paint(&strokes, &self.correction, &cut, onto)?
+                paint(&mut self.painter, &strokes, &self.correction, &cut)?
             }
         };
 
@@ -383,6 +416,49 @@ mod tests {
                 .iter()
                 .all(|pixel| pixel[0].abs_diff(200) <= 1)
         );
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn what_is_drawn_onto_the_paper_of_another_is_the_same_that_is_read_back() {
+        let renderer = Renderer::open(None).unwrap();
+        let modifiers = renderer.modifiers(SIZE).unwrap();
+        let theirs = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
+        let memory = theirs.exported(Half::First).unwrap();
+        let paper = renderer.paper(&memory).unwrap();
+        let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
+        let mut scene = Scene::default();
+        let colour = COLOURS[1];
+
+        scene.quad(Quad {
+            area: Rect::new(0, 0, SIZE.width, SIZE.height),
+            colour,
+            corner: 0,
+        });
+        canvas.reads_back().unwrap();
+        canvas.draw_onto(&scene, &paper).unwrap();
+
+        let read = canvas.read().unwrap().unwrap().to_vec();
+        let seen = renderer.imported(&memory).unwrap();
+        let mut again = Scene::default();
+
+        assert!(
+            read.as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[..3] == [colour.blue, colour.green, colour.red])
+        );
+
+        again.image(Image {
+            area: Rect::new(0, 0, SIZE.width, SIZE.height),
+            seen: Seen::WHOLE,
+            picture: seen,
+        });
+        canvas.draw(&again, Half::Second).unwrap();
+
+        for (found, wanted) in canvas.read().unwrap().unwrap().iter().zip(&read) {
+            assert!(found.abs_diff(*wanted) <= 1, "{found} is not {wanted}");
+        }
     }
 
     fn drawn_on(size: Size, shapes: Vec<Shape>, scale: f32) -> Vec<u8> {

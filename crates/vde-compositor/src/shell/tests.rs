@@ -1,3 +1,4 @@
+mod capture;
 mod launcher;
 mod layer;
 mod parts;
@@ -45,6 +46,7 @@ use wayland_client::{
     },
 };
 use wayland_protocols::{
+    ext::foreign_toplevel_list::v1::client::ext_foreign_toplevel_handle_v1::ExtForeignToplevelHandleV1,
     wp::{
         fractional_scale::v1::client::{
             wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
@@ -122,6 +124,8 @@ struct Heard {
     news: usize,
     asked: usize,
     windows: Vec<watcher::Told>,
+    taken: Vec<capture::Taken>,
+    listed: Vec<ExtForeignToplevelHandleV1>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

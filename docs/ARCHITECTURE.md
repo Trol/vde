@@ -84,6 +84,12 @@ without passing through the compositor.
 it places goes through the same rules as the panel. Only VDE's own protocol, which lists windows and closes them, is
 kept to the parts of the session.
 
+**Screens and windows are captured without holding anything up.** `ext-image-copy-capture-v1` and
+`wlr-screencopy-v1` have the GPU draw the scene once more, straight into the memory the program brought, or into
+memory of the compositor's that is copied once it is done. A frame of the screen never waits for either. What is
+captured is in sRGB, before the correction made for the screen, and a window is captured whole even where others
+cover it. Every program may capture.
+
 **A menu holds the keys no longer than its window does.** A program gets them for a menu only while its window has
 them. A click outside, another window or another console closes every menu, whether its program answers or not.
 A part of the shell has no keys of its own, and its menus get them all the same. The toolkit gives each menu a

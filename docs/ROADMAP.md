@@ -56,10 +56,8 @@ seen answer sooner goes first.
   what it shows, how large it is and where it opens chosen in the settings.
 - [S] What the panel shows, in which order, and how thick it is, chosen in the settings.
 - [S] The corner notifications appear in, how many and for how long, chosen in the settings.
-- [M] Screen capture for programs: `ext-image-copy-capture-v1` with outputs and windows as its sources, and
-  `wlr-screencopy-v1` for older ones.
-- [S] `ext-foreign-toplevel-list-v1`, `ext-idle-notify-v1`, `idle-inhibit-v1`, `ext-session-lock-v1` and
-  `ext-data-control-v1`, for tools of others.
+- [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
+- [S] `ext-idle-notify-v1`, `idle-inhibit-v1`, `ext-session-lock-v1` and `ext-data-control-v1`, for tools of others.
 - [M] `relative-pointer-v1` and `pointer-constraints-v1`, for games, and `cursor-shape-v1`, for everyone.
 - [S] `presentation-time`, `single-pixel-buffer-v1`, `alpha-modifier-v1`, `content-type-v1`, `xdg-activation-v1`
   and `xdg-decoration-v1`.

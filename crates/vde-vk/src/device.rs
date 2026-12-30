@@ -15,6 +15,8 @@ pub(crate) const USE_OF_SHOWN: vk::ImageUsageFlags = vk::ImageUsageFlags::from_r
     vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::TRANSFER_SRC.as_raw(),
 );
 
+pub(crate) const USE_OF_PAPER: vk::ImageUsageFlags = USE_OF_SHOWN;
+
 const TO_SHOW: Shared = Shared {
     format: SHOWN,
     usage: USE_OF_SHOWN,
@@ -228,6 +230,28 @@ impl Device {
     }
 
     pub fn layouts(&self) -> Vec<Layout> {
+        self.layouts_for(
+            vk::ImageUsageFlags::SAMPLED,
+            vk::FormatFeatureFlags::SAMPLED_IMAGE,
+        )
+    }
+
+    pub fn layouts_to_draw_on(&self) -> Vec<Layout> {
+        let mut layouts = self.layouts_for(USE_OF_PAPER, vk::FormatFeatureFlags::COLOR_ATTACHMENT);
+
+        layouts.retain(|layout| {
+            Drawn::ALL
+                .iter()
+                .any(|drawn| drawn.code == layout.format && drawn.format == SHOWN)
+        });
+        layouts
+    }
+
+    fn layouts_for(
+        &self,
+        usage: vk::ImageUsageFlags,
+        features: vk::FormatFeatureFlags,
+    ) -> Vec<Layout> {
         const SMALLEST: vk::Extent2D = vk::Extent2D {
             width: 1,
             height: 1,
@@ -238,8 +262,8 @@ impl Device {
             .flat_map(|drawn| {
                 let shared = Shared {
                     format: drawn.format,
-                    usage: vk::ImageUsageFlags::SAMPLED,
-                    features: vk::FormatFeatureFlags::SAMPLED_IMAGE,
+                    usage,
+                    features,
                     external: vk::ExternalMemoryFeatureFlags::IMPORTABLE,
                 };
 

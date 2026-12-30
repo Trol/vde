@@ -131,6 +131,24 @@ impl Turn {
     }
 }
 
+pub struct Paper {
+    image: Image,
+}
+
+impl Paper {
+    pub fn over(pipelines: &Rc<Pipelines>, memory: &DmaBuf) -> Result<Rc<Self>> {
+        Ok(Rc::new(Self {
+            image: Image::to_draw_on(&pipelines.opened, memory)?,
+        }))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Onto<'a> {
+    Half(Half),
+    Paper(&'a Rc<Paper>),
+}
+
 pub struct Painter {
     pool: vk::CommandPool,
     commands: vk::CommandBuffer,
@@ -144,6 +162,8 @@ pub struct Painter {
     painted: Option<Half>,
     is_drawing: bool,
     held: Vec<Rc<Texture>>,
+    paper: Option<Rc<Paper>>,
+    read: Option<Mapped>,
     size: Size,
     pipelines: Rc<Pipelines>,
 }
@@ -167,6 +187,8 @@ impl Painter {
             painted: None,
             is_drawing: false,
             held: Vec::new(),
+            paper: None,
+            read: None,
             size,
             pipelines: Rc::clone(pipelines),
         };
@@ -188,6 +210,46 @@ impl Painter {
         cut: &Cut,
         onto: Half,
     ) -> Result<Option<OwnedFd>> {
+        let done = self.paint_on(strokes, correction, cut, Onto::Half(onto))?;
+
+        self.painted = Some(onto);
+        Ok(done)
+    }
+
+    pub fn paint_onto(
+        &mut self,
+        strokes: &[Stroke<'_>],
+        correction: &Correction,
+        cut: &Cut,
+        paper: &Rc<Paper>,
+    ) -> Result<Option<OwnedFd>> {
+        if paper.image.extent != self.light.extent {
+            return Err(Error::OtherSize);
+        }
+
+        self.paint_on(strokes, correction, cut, Onto::Paper(paper))
+    }
+
+    pub fn reads_back(&mut self) -> Result<()> {
+        let extent = self.light.extent;
+        let length = extent.width as usize * extent.height as usize * BYTES_OF_A_PIXEL;
+
+        self.read = Some(Mapped::of(self.opened(), length, For::ReadingBack)?);
+        Ok(())
+    }
+
+    pub fn read(&mut self) -> Result<Option<&[u8]>> {
+        self.wait()?;
+        Ok(self.read.as_ref().map(Mapped::bytes))
+    }
+
+    fn paint_on(
+        &mut self,
+        strokes: &[Stroke<'_>],
+        correction: &Correction,
+        cut: &Cut,
+        onto: Onto<'_>,
+    ) -> Result<Option<OwnedFd>> {
         let pictures = strokes.iter().filter_map(Stroke::texture);
 
         if pictures
@@ -206,13 +268,13 @@ impl Painter {
         self.wait()?;
         self.hold(&quads)?;
         self.held = held;
+        self.paper = match onto {
+            Onto::Half(_) => None,
+            Onto::Paper(paper) => Some(Rc::clone(paper)),
+        };
 
-        let done = self
-            .draw(strokes, correction, cut, onto)
-            .map_err(Op::Drawing.failed())?;
-
-        self.painted = Some(onto);
-        Ok(done)
+        self.draw(strokes, correction, cut, onto)
+            .map_err(Op::Drawing.failed())
     }
 
     pub fn pixels(&mut self) -> Result<Option<Vec<u8>>> {
@@ -346,7 +408,7 @@ impl Painter {
         strokes: &[Stroke<'_>],
         correction: &Correction,
         cut: &Cut,
-        onto: Half,
+        onto: Onto<'_>,
     ) -> VkResult<Option<OwnedFd>> {
         let family = self.opened().family;
         let nothing = (
@@ -373,7 +435,17 @@ impl Painter {
             vk::AccessFlags2::NONE,
             vk::QUEUE_FAMILY_FOREIGN_EXT,
         );
-        let (light, shown) = (self.light.raw, self.half(onto).raw);
+        let sent = (
+            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            vk::PipelineStageFlags2::COPY,
+            vk::AccessFlags2::TRANSFER_READ,
+            family,
+        );
+        let (shown, seen) = match onto {
+            Onto::Half(half) => (self.half(half).raw, self.half(half).view),
+            Onto::Paper(paper) => (paper.image.raw, paper.image.view),
+        };
+        let light = self.light.raw;
 
         let mut borrowed: Vec<_> = strokes
             .iter()
@@ -390,7 +462,7 @@ impl Painter {
         }];
         let mut ends = vec![Turn {
             image: shown,
-            from: drawn,
+            from: if self.read.is_some() { sent } else { drawn },
             to: handed_over,
         }];
 
@@ -426,12 +498,19 @@ impl Painter {
                 to: drawn,
             },
         ]);
-        self.pass(
-            self.half(onto).view,
-            vk::AttachmentLoadOp::DONT_CARE,
-            1.0,
-            || self.fill(self.pipelines.screen, 3, 0..1),
-        );
+        self.pass(seen, vk::AttachmentLoadOp::DONT_CARE, 1.0, || {
+            self.fill(self.pipelines.screen, 3, 0..1)
+        });
+
+        if let Some(read) = &self.read {
+            self.turn(&[Turn {
+                image: shown,
+                from: drawn,
+                to: sent,
+            }]);
+            self.send_back(shown, read);
+        }
+
         self.turn(&ends);
 
         self.submit_and_export()
@@ -637,6 +716,27 @@ impl Painter {
         Ok(())
     }
 
+    fn send_back(&self, image: vk::Image, into: &Mapped) {
+        let whole = vk::BufferImageCopy::default()
+            .image_extent(self.light.extent.into())
+            .image_subresource(vk::ImageSubresourceLayers {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            });
+
+        unsafe {
+            self.opened().raw.cmd_copy_image_to_buffer(
+                self.commands,
+                image,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                into.raw,
+                &[whole],
+            );
+        }
+    }
+
     fn copy(&mut self, half: Half, into: &Mapped) -> VkResult<()> {
         let opened = self.opened();
         let image = self.half(half).raw;
@@ -652,14 +752,6 @@ impl Painter {
             vk::AccessFlags2::TRANSFER_READ,
             opened.family,
         );
-        let whole = vk::BufferImageCopy::default()
-            .image_extent(self.light.extent.into())
-            .image_subresource(vk::ImageSubresourceLayers {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
-                mip_level: 0,
-                base_array_layer: 0,
-                layer_count: 1,
-            });
 
         self.begin()?;
         self.turn(&[Turn {
@@ -668,12 +760,7 @@ impl Painter {
             to: read,
         }]);
 
-        unsafe {
-            opened
-                .raw
-                .cmd_copy_image_to_buffer(self.commands, image, read.0, into.raw, &[whole]);
-        }
-
+        self.send_back(image, into);
         self.turn(&[Turn {
             image,
             from: read,

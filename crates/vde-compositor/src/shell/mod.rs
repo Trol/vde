@@ -1,4 +1,5 @@
 mod buffer;
+mod capture;
 mod clipboard;
 mod compositor;
 mod drawn;
@@ -7,6 +8,7 @@ mod layer;
 mod parts;
 mod popup;
 mod scaling;
+mod screencopy;
 mod screens;
 mod seat;
 mod shm;
@@ -15,6 +17,7 @@ mod switching;
 #[cfg(test)]
 mod tests;
 mod timeline;
+mod toplevels;
 mod watcher;
 mod window;
 
@@ -32,6 +35,14 @@ use vde_kms::Timelines;
 use vde_protocol::server::vde_shell_v1::VdeShellV1;
 use vde_wm::{Desktop, Rules, WindowId};
 use wayland_protocols::{
+    ext::{
+        foreign_toplevel_list::v1::server::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1,
+        image_capture_source::v1::server::{
+            ext_foreign_toplevel_image_capture_source_manager_v1::ExtForeignToplevelImageCaptureSourceManagerV1,
+            ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
+        },
+        image_copy_capture::v1::server::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1,
+    },
     wp::{
         fractional_scale::v1::server::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
         linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
@@ -40,7 +51,10 @@ use wayland_protocols::{
     },
     xdg::shell::server::{xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase},
 };
-use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1;
+use wayland_protocols_wlr::{
+    layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1,
+    screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
+};
 use wayland_server::{
     DisplayHandle, Resource,
     protocol::{
@@ -52,6 +66,7 @@ use wayland_server::{
 
 use self::{
     buffer::Fence,
+    capture::Captures,
     clipboard::Clipboard,
     drawn::Assembled,
     launcher::Launcher,
@@ -61,11 +76,13 @@ use self::{
     seat::Seat,
     surface::{Change, Part, Queued, Region, Role, Surface},
     switching::Switching,
+    toplevels::Listener,
     watcher::Watcher,
     window::Toplevel,
 };
 pub use self::{
     buffer::{Attached, Buffer},
+    capture::{Capture, View},
     drawn::{Drawn, Gpu},
     parts::Guest,
     screens::Shown,
@@ -89,6 +106,8 @@ pub struct Shell {
     positions: HashMap<XdgPositioner, Rules>,
     popups: Vec<Popup>,
     clicked: Option<SurfaceId>,
+    captures: Captures,
+    listeners: Vec<Listener>,
     parts: Vec<ShellPart>,
     watchers: Vec<Watcher>,
     launcher: Option<Launcher>,
@@ -114,6 +133,8 @@ impl Shell {
         const WINDOWS: u32 = 5;
         const SEAT: u32 = 8;
         const LAYERS: u32 = 5;
+        const CAPTURES: u32 = 1;
+        const OLDER_CAPTURES: u32 = 3;
         const CLIPBOARD: u32 = 3;
         const SCALES: u32 = 1;
         const PARTS: u32 = 1;
@@ -129,6 +150,12 @@ impl Shell {
 
         handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
         handle.create_global::<Self, ZwlrLayerShellV1, ()>(LAYERS, ());
+        handle.create_global::<Self, ExtImageCopyCaptureManagerV1, ()>(CAPTURES, ());
+        handle.create_global::<Self, ExtOutputImageCaptureSourceManagerV1, ()>(CAPTURES, ());
+        handle
+            .create_global::<Self, ExtForeignToplevelImageCaptureSourceManagerV1, ()>(CAPTURES, ());
+        handle.create_global::<Self, ExtForeignToplevelListV1, ()>(CAPTURES, ());
+        handle.create_global::<Self, ZwlrScreencopyManagerV1, ()>(OLDER_CAPTURES, ());
 
         Ok(Self {
             handle,
@@ -138,6 +165,8 @@ impl Shell {
             positions: HashMap::new(),
             popups: Vec::new(),
             clicked: None,
+            captures: Captures::default(),
+            listeners: Vec::new(),
             parts: Vec::new(),
             watchers: Vec::new(),
             launcher: None,
@@ -193,12 +222,15 @@ impl Shell {
         if self.is_stale {
             self.look_below_the_pointer(at.as_millis() as u32);
             self.tell_where();
+            self.captures.version.pictures += 1;
+            self.tell_the_captures();
         }
 
         mem::take(&mut self.is_stale)
     }
 
     pub fn has_the_pointer_moved(&mut self) -> bool {
+        self.captures.version.moves += u64::from(self.has_the_pointer_moved);
         mem::take(&mut self.has_the_pointer_moved)
     }
 
@@ -238,7 +270,17 @@ impl Shell {
             .is_some_and(|window| window.is_minimized)
     }
 
-    pub fn placed(&self) -> Vec<Placed> {
+    pub fn placed_of(&self, only: Option<WindowId>) -> Vec<Placed> {
+        let mut placed = self.placed();
+
+        if let Some(window) = only {
+            placed.retain(|placed| self.window_of(placed.surface) == Some(window));
+        }
+
+        placed
+    }
+
+    fn placed(&self) -> Vec<Placed> {
         let mut placed = Vec::new();
 
         self.place_parts(Layer::Ground, &mut placed);

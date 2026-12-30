@@ -1,5 +1,6 @@
 mod above;
 mod arrow;
+mod captures;
 mod doctor;
 mod error;
 mod graphics;

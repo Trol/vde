@@ -11,7 +11,7 @@ use ash::vk;
 use vde_core::{DmaBuf, PlaneLayout, Size};
 
 use crate::{
-    device::{Opened, SHOWN, USE_OF_SHOWN, extent_of},
+    device::{Opened, SHOWN, USE_OF_PAPER, USE_OF_SHOWN, extent_of},
     error::{Error, Op, Result},
 };
 
@@ -111,6 +111,24 @@ impl Image {
     }
 
     pub fn of_a_program(opened: &Rc<Opened>, drawn: &DmaBuf) -> Result<Self> {
+        Self::imported(opened, drawn, vk::ImageUsageFlags::SAMPLED)
+    }
+
+    pub fn to_draw_on(opened: &Rc<Opened>, drawn: &DmaBuf) -> Result<Self> {
+        let is_shown = Drawn::ALL
+            .iter()
+            .any(|known| known.code == drawn.format && known.format == SHOWN);
+
+        if !is_shown {
+            return Err(Error::Format {
+                format: drawn.format,
+            });
+        }
+
+        Self::imported(opened, drawn, USE_OF_PAPER)
+    }
+
+    fn imported(opened: &Rc<Opened>, drawn: &DmaBuf, usage: vk::ImageUsageFlags) -> Result<Self> {
         let failed = Op::ImportingAnImage;
         let extent = extent_of(drawn.size)?;
         let known = Drawn::ALL
@@ -145,7 +163,7 @@ impl Image {
         let asked = described(extent)
             .format(known.format)
             .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-            .usage(vk::ImageUsageFlags::SAMPLED)
+            .usage(usage)
             .push_next(&mut external)
             .push_next(&mut laid_out);
 
@@ -184,7 +202,14 @@ impl Image {
         let _ = memory.into_raw_fd();
 
         image.bind()?;
-        image.look(known.format, alpha_of(known.has_alpha))?;
+        image.look(
+            known.format,
+            if usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
+                vk::ComponentSwizzle::IDENTITY
+            } else {
+                alpha_of(known.has_alpha)
+            },
+        )?;
         Ok(image)
     }
 

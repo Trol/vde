@@ -1,22 +1,27 @@
 use std::{
     any::Any,
     collections::{HashMap, hash_map::Entry},
+    os::fd::BorrowedFd,
     path::Path,
     rc::Rc,
     time::Duration,
 };
 
-use vde_core::{Point, Rect, Seen, Size};
+use rustix::fs::makedev;
+use vde_core::{DeviceNumber, Layout, Point, Rect, Seen, Size};
 use vde_kms::Card;
-use vde_render::{Image, Picture, Renderer, Scene};
+use vde_render::{Framed, Image, Picture, Renderer, Scene};
 use vde_seat::{Control, DeviceId, Taken};
 
 use crate::{
     above::Pointed,
     arrow,
+    captures::Captures,
     error::{Error, Result},
     monitor::{Monitor, Wishes},
-    shell::{Attached, Buffer, Drawn, Gpu, Look, Placed, Pointer, Rows, Shell, SurfaceId, Written},
+    shell::{
+        Attached, Buffer, Drawn, Gpu, Look, Placed, Pointer, Rows, Shell, SurfaceId, View, Written,
+    },
 };
 
 const ARROW: u64 = 0;
@@ -34,6 +39,7 @@ pub struct Graphics {
     renderer: Renderer,
     kept: HashMap<SurfaceId, Kept>,
     imported: HashMap<u64, Option<Picture>>,
+    captures: Captures,
     is_ours: bool,
     last_number: u64,
 }
@@ -180,6 +186,7 @@ impl Graphics {
 
     pub fn discard(&mut self, drawn: u64) {
         self.imported.remove(&drawn);
+        self.captures.forget(drawn);
     }
 
     pub fn offered(&self) -> Result<Option<Gpu>> {
@@ -196,6 +203,35 @@ impl Graphics {
         Gpu::new(device, layouts)
             .map(Some)
             .map_err(|source| Error::Formats { source })
+    }
+
+    pub fn takes_pictures_with(&self) -> (Option<u64>, Vec<Layout>) {
+        let adapter = self.renderer.adapter();
+        let device = adapter
+            .render
+            .or(adapter.card)
+            .map(|device: DeviceNumber| makedev(device.major, device.minor));
+
+        (device, self.renderer.layouts_to_draw_on())
+    }
+
+    pub fn taking(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
+        self.captures.drawing()
+    }
+
+    pub fn hand_over_pictures(&mut self, now: Duration) {
+        self.captures.hand_over(now);
+    }
+
+    fn take_a_picture(&mut self, monitor: &Monitor, shell: &mut Shell) {
+        for capture in shell.captures_due(monitor.name()) {
+            let pointed = self
+                .pointed_on(monitor, shell)
+                .filter(|_| capture.has_the_pointer);
+            let scene = self.scene_of(monitor, shell, pointed.as_ref(), &capture.view);
+
+            self.captures.take(capture, &scene, &self.renderer);
+        }
     }
 
     pub fn forget(&mut self, surface: SurfaceId) {
@@ -230,6 +266,10 @@ impl Graphics {
             } else {
                 Ok(())
             };
+
+            if is_due || monitor.rhythm.is_at_rest() {
+                self.take_a_picture(&monitor, shell);
+            }
 
             match drawn {
                 Ok(()) => kept.push(monitor),
@@ -273,15 +313,48 @@ impl Graphics {
     }
 
     fn scene_on(&self, monitor: &Monitor, shell: &Shell, pointed: Option<&Pointed>) -> Scene {
-        let mut scene = monitor.ground();
+        let whole = View {
+            screen: monitor.name().to_owned(),
+            area: Rect {
+                size: monitor.output().size(),
+                ..Rect::default()
+            },
+            only: None,
+        };
+
+        self.scene_of(monitor, shell, pointed, &whole)
+    }
+
+    fn scene_of(
+        &self,
+        monitor: &Monitor,
+        shell: &Shell,
+        pointed: Option<&Pointed>,
+        view: &View,
+    ) -> Scene {
+        let mut scene = if view.only.is_some() {
+            let mut scene = Scene::default();
+
+            scene.framed = Some(Framed::see_through(view.area.size));
+            scene
+        } else {
+            monitor.ground()
+        };
         let screen = shell.area_of(monitor.name()).unwrap_or_default();
         let scale = monitor.scale;
+        let moved = |area: Rect| Rect {
+            origin: Point {
+                x: area.origin.x.saturating_sub(view.area.origin.x),
+                y: area.origin.y.saturating_sub(view.area.origin.y),
+            },
+            ..area
+        };
 
         for Placed {
             surface,
             area,
             seen,
-        } in shell.placed()
+        } in shell.placed_of(view.only)
         {
             if let Some(kept) = self.kept.get(&surface) {
                 let within = Rect {
@@ -293,7 +366,7 @@ impl Graphics {
                 };
 
                 scene.image(Image {
-                    area: scale.area(within),
+                    area: moved(scale.area(within)),
                     seen,
                     picture: kept.picture.clone(),
                 });
@@ -301,7 +374,12 @@ impl Graphics {
         }
 
         if let Some(pointed) = pointed {
-            scene.image(pointed.image());
+            let image = pointed.image();
+
+            scene.image(Image {
+                area: moved(image.area),
+                ..image
+            });
         }
 
         scene
@@ -410,6 +488,7 @@ impl Graphics {
             renderer,
             kept: HashMap::new(),
             imported: HashMap::new(),
+            captures: Captures::default(),
             is_ours: false,
             last_number: ARROW,
         };

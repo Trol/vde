@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use vde_color::Display;
 use vde_core::{DeviceNumber, DmaBuf, Layout, Size};
-use vde_vk::{Adapter, Device, Instance, Kind, Pipelines};
+use vde_vk::{Adapter, Device, Instance, Kind, Paper, Pipelines};
 
 use crate::{
     canvas::Canvas,
@@ -62,6 +62,14 @@ impl Renderer {
 
     pub fn imported(&self, memory: &DmaBuf) -> Result<Picture> {
         Picture::over(&self.pipelines, memory)
+    }
+
+    pub fn layouts_to_draw_on(&self) -> Vec<Layout> {
+        self.device.layouts_to_draw_on()
+    }
+
+    pub fn paper(&self, memory: &DmaBuf) -> Result<Rc<Paper>> {
+        Ok(Paper::over(&self.pipelines, memory)?)
     }
 
     pub fn canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {

@@ -53,6 +53,22 @@ impl Buffer {
         })
     }
 
+    pub fn write(&self, rows: &[u8]) -> io::Result<()> {
+        let row = self.size.width.unsigned_abs() as usize * BYTES_OF_A_PIXEL as usize;
+
+        if self.stride as usize == row {
+            return self.memory.write_all_at(rows, self.offset);
+        }
+
+        for (at, pixels) in rows.chunks_exact(row).enumerate() {
+            let start = self.offset + at as u64 * u64::from(self.stride);
+
+            self.memory.write_all_at(pixels, start)?;
+        }
+
+        Ok(())
+    }
+
     pub fn read(&self, from_row: u32, into: &mut [u8]) -> io::Result<()> {
         let row = u64::from(from_row) * u64::from(self.stride);
 

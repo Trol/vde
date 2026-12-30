@@ -1,0 +1,713 @@
+use std::time::Duration;
+
+use vde_core::{DmaBuf, Layout, Point, Rect, Size};
+use vde_wm::WindowId;
+use wayland_protocols::ext::{
+    image_capture_source::v1::server::{
+        ext_foreign_toplevel_image_capture_source_manager_v1::{
+            self, ExtForeignToplevelImageCaptureSourceManagerV1,
+        },
+        ext_image_capture_source_v1::{self, ExtImageCaptureSourceV1},
+        ext_output_image_capture_source_manager_v1::{self, ExtOutputImageCaptureSourceManagerV1},
+    },
+    image_copy_capture::v1::server::{
+        ext_image_copy_capture_cursor_session_v1::{self, ExtImageCopyCaptureCursorSessionV1},
+        ext_image_copy_capture_frame_v1::{self, ExtImageCopyCaptureFrameV1, FailureReason},
+        ext_image_copy_capture_manager_v1::{self, ExtImageCopyCaptureManagerV1, Options},
+        ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
+    },
+};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+    backend::ClientId,
+    protocol::{wl_buffer::WlBuffer, wl_output::Transform, wl_shm::Format},
+};
+
+use super::{Shell, buffer::Buffer, screencopy::Older};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    Screen(String),
+    Window(WindowId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    pub screen: String,
+    pub area: Rect,
+    pub only: Option<WindowId>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Version {
+    pub pictures: u64,
+    pub moves: u64,
+}
+
+#[derive(Debug)]
+pub enum Asks {
+    Session {
+        frame: ExtImageCopyCaptureFrameV1,
+        session: u64,
+    },
+    Older(Older),
+}
+
+#[derive(Debug)]
+pub struct Capture {
+    pub view: View,
+    pub has_the_pointer: bool,
+    pub buffer: Buffer,
+    asks: Asks,
+}
+
+#[derive(Debug)]
+struct Waiting {
+    source: Source,
+    region: Option<Rect>,
+    has_the_pointer: bool,
+    seen: Option<Version>,
+    buffer: Buffer,
+    asks: Asks,
+}
+
+#[derive(Debug)]
+struct Session {
+    number: u64,
+    raw: ExtImageCopyCaptureSessionV1,
+    source: Option<Source>,
+    has_the_pointer: bool,
+    has_a_frame: bool,
+    told: Option<Size>,
+    seen: Option<Version>,
+}
+
+#[derive(Debug)]
+struct Frame {
+    session: u64,
+    raw: ExtImageCopyCaptureFrameV1,
+    buffer: Option<Buffer>,
+    is_asked_for: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct Captures {
+    pub(super) version: Version,
+    pub(super) older_seen: Vec<(ClientId, Version)>,
+    device: Option<u64>,
+    layouts: Vec<Layout>,
+    sessions: Vec<Session>,
+    frames: Vec<Frame>,
+    waiting: Vec<Waiting>,
+}
+
+impl Version {
+    const fn differs(self, seen: Self, has_the_pointer: bool) -> bool {
+        self.pictures != seen.pictures || has_the_pointer && self.moves != seen.moves
+    }
+}
+
+impl Asks {
+    fn refuse(&self, reason: FailureReason) {
+        match self {
+            Self::Session { frame, .. } => frame.failed(reason),
+            Self::Older(older) => older.frame.failed(),
+        }
+    }
+}
+
+impl Capture {
+    pub fn was_taken(self, at: Duration) {
+        let Size { width, height } = self.view.area.size;
+        let seconds = at.as_secs();
+        let (high, low) = ((seconds >> 32) as u32, seconds as u32);
+
+        match self.asks {
+            Asks::Session { frame, .. } => {
+                frame.transform(Transform::Normal);
+                frame.damage(0, 0, width, height);
+                frame.presentation_time(high, low, at.subsec_nanos());
+                frame.ready();
+            }
+
+            Asks::Older(older) => older.was_taken((width, height), (high, low, at.subsec_nanos())),
+        }
+    }
+
+    pub fn has_failed(self) {
+        self.asks.refuse(FailureReason::Unknown);
+    }
+}
+
+impl Session {
+    fn tell(&self, captures: (Option<u64>, &[Layout]), size: Size) {
+        let (device, layouts) = captures;
+
+        self.raw
+            .buffer_size(size.width.unsigned_abs(), size.height.unsigned_abs());
+
+        for format in [Format::Xrgb8888, Format::Argb8888] {
+            self.raw.shm_format(format);
+        }
+
+        if let Some(device) = device {
+            self.raw.dmabuf_device(device.to_ne_bytes().to_vec());
+
+            for format in [DmaBuf::XRGB8888, DmaBuf::ARGB8888] {
+                let modifiers: Vec<u8> = layouts
+                    .iter()
+                    .filter(|layout| layout.format == format)
+                    .flat_map(|layout| layout.modifier.to_ne_bytes())
+                    .collect();
+
+                if !modifiers.is_empty() {
+                    self.raw.dmabuf_format(format, modifiers);
+                }
+            }
+        }
+
+        self.raw.done();
+    }
+}
+
+impl Shell {
+    pub fn captures_with(&mut self, device: Option<u64>, layouts: Vec<Layout>) {
+        self.captures.device = device;
+        self.captures.layouts = layouts;
+    }
+
+    pub(super) fn can_draw_on(&self, format: u32) -> bool {
+        self.captures.device.is_some()
+            && self
+                .captures
+                .layouts
+                .iter()
+                .any(|layout| layout.format == format)
+    }
+
+    pub(super) fn capture_later(
+        &mut self,
+        source: Source,
+        region: Option<Rect>,
+        has_the_pointer: bool,
+        seen: Option<Version>,
+        buffer: Buffer,
+        asks: Asks,
+    ) {
+        self.captures.waiting.push(Waiting {
+            source,
+            region,
+            has_the_pointer,
+            seen,
+            buffer,
+            asks,
+        });
+    }
+
+    pub fn captures_due(&mut self, screen: &str) -> Vec<Capture> {
+        let version = self.captures.version;
+        let mut due = Vec::new();
+
+        for waiting in std::mem::take(&mut self.captures.waiting) {
+            let Some(mut view) = self.view_of(&waiting.source) else {
+                waiting.asks.refuse(FailureReason::Stopped);
+                continue;
+            };
+
+            if let Some(region) = waiting.region {
+                view.area = region;
+            }
+
+            let is_early = waiting
+                .seen
+                .is_some_and(|seen| !version.differs(seen, waiting.has_the_pointer));
+
+            if view.screen != screen || is_early {
+                self.captures.waiting.push(waiting);
+                continue;
+            }
+
+            if waiting.buffer.size() != view.area.size {
+                waiting.asks.refuse(FailureReason::BufferConstraints);
+                continue;
+            }
+
+            self.was_seen_by(&waiting.asks, version);
+            due.push(Capture {
+                view,
+                has_the_pointer: waiting.has_the_pointer,
+                buffer: waiting.buffer,
+                asks: waiting.asks,
+            });
+        }
+
+        due
+    }
+
+    fn was_seen_by(&mut self, asks: &Asks, version: Version) {
+        match asks {
+            Asks::Session { session, .. } => {
+                if let Some(session) = self
+                    .captures
+                    .sessions
+                    .iter_mut()
+                    .find(|known| known.number == *session)
+                {
+                    session.seen = Some(version);
+                }
+            }
+
+            Asks::Older(older) => {
+                if let Some(client) = older.frame.client() {
+                    let known = &mut self.captures.older_seen;
+
+                    known.retain(|(id, _)| *id != client.id());
+                    known.push((client.id(), version));
+                }
+            }
+        }
+    }
+
+    pub(super) fn tell_the_captures(&mut self) {
+        for at in 0..self.captures.sessions.len() {
+            let source = self.captures.sessions[at].source.clone();
+            let Some(source) = source else {
+                continue;
+            };
+            let size = self.view_of(&source).map(|view| view.area.size);
+            let told = (self.captures.device, self.captures.layouts.as_slice());
+            let session = &self.captures.sessions[at];
+
+            if session.told == size {
+                continue;
+            }
+
+            match size {
+                Some(size) => session.tell(told, size),
+                None => session.raw.stopped(),
+            }
+
+            let session = &mut self.captures.sessions[at];
+
+            session.told = size;
+            session.seen = None;
+
+            if size.is_none() {
+                session.source = None;
+            }
+        }
+    }
+
+    pub(super) fn view_of(&self, source: &Source) -> Option<View> {
+        match source {
+            Source::Screen(name) => {
+                let screen = self
+                    .screens
+                    .iter()
+                    .find(|screen| screen.shown.name == *name)?;
+
+                Some(View {
+                    screen: name.clone(),
+                    area: Rect {
+                        size: screen.shown.size,
+                        ..Rect::default()
+                    },
+                    only: None,
+                })
+            }
+
+            Source::Window(id) => {
+                let toplevel = self.toplevels.get(id)?;
+                let area = self.area_of_window(self.desktop.window(*id)?);
+                let area = Rect {
+                    size: toplevel
+                        .geometry
+                        .map(|geometry| geometry.size)
+                        .or_else(|| self.size_of(toplevel.surface))?,
+                    ..area
+                };
+                let middle = Point {
+                    x: area.origin.x.saturating_add(area.size.width / 2),
+                    y: area.origin.y.saturating_add(area.size.height / 2),
+                };
+                let screen = self
+                    .screens
+                    .iter()
+                    .find(|screen| screen.area.holds(middle))
+                    .or_else(|| self.screens.first())?;
+                let within = Rect {
+                    origin: Point {
+                        x: area.origin.x.saturating_sub(screen.area.origin.x),
+                        y: area.origin.y.saturating_sub(screen.area.origin.y),
+                    },
+                    ..area
+                };
+
+                Some(View {
+                    screen: screen.shown.name.clone(),
+                    area: screen.shown.scale.area(within),
+                    only: Some(*id),
+                })
+            }
+        }
+    }
+
+    fn begin_a_session(
+        &mut self,
+        raw: ExtImageCopyCaptureSessionV1,
+        source: Option<Source>,
+        has_the_pointer: bool,
+    ) {
+        let number = self.next_number();
+        let size = source
+            .as_ref()
+            .and_then(|source| self.view_of(source))
+            .map(|view| view.area.size);
+        let session = Session {
+            number,
+            source: source.filter(|_| size.is_some()),
+            has_the_pointer,
+            has_a_frame: false,
+            told: size,
+            seen: None,
+            raw,
+        };
+
+        match size {
+            Some(size) => session.tell((self.captures.device, &self.captures.layouts), size),
+            None => session.raw.stopped(),
+        }
+
+        self.captures.sessions.push(session);
+    }
+
+    fn capture_a_frame(&mut self, raw: &ExtImageCopyCaptureFrameV1) {
+        use ext_image_copy_capture_frame_v1::Error;
+
+        let Some(frame) = self
+            .captures
+            .frames
+            .iter_mut()
+            .find(|frame| frame.raw == *raw)
+        else {
+            return;
+        };
+
+        if std::mem::replace(&mut frame.is_asked_for, true) {
+            raw.post_error(Error::AlreadyCaptured, "the frame was asked for already");
+            return;
+        }
+
+        let Some(buffer) = frame.buffer.clone() else {
+            raw.post_error(Error::NoBuffer, "there is nothing to capture into");
+            return;
+        };
+        let session = self
+            .captures
+            .sessions
+            .iter()
+            .find(|session| session.number == frame.session);
+        let asks = Asks::Session {
+            frame: raw.clone(),
+            session: frame.session,
+        };
+        let Some((session, source)) =
+            session.and_then(|session| Some((session, session.source.clone()?)))
+        else {
+            asks.refuse(FailureReason::Stopped);
+            return;
+        };
+        let (has_the_pointer, seen) = (session.has_the_pointer, session.seen);
+
+        self.capture_later(source, None, has_the_pointer, seen, buffer, asks);
+    }
+}
+
+pub(super) fn buffer_of(raw: &WlBuffer) -> Option<Buffer> {
+    raw.data::<Option<Buffer>>()?.clone()
+}
+
+impl GlobalDispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<ExtOutputImageCaptureSourceManagerV1>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+}
+
+impl Dispatch<ExtOutputImageCaptureSourceManagerV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ExtOutputImageCaptureSourceManagerV1,
+        request: ext_output_image_capture_source_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let ext_output_image_capture_source_manager_v1::Request::CreateSource {
+            source,
+            output,
+        } = request
+        {
+            data.init(source, output.data::<String>().cloned().map(Source::Screen));
+        }
+    }
+}
+
+impl GlobalDispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<ExtForeignToplevelImageCaptureSourceManagerV1>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+}
+
+impl Dispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ExtForeignToplevelImageCaptureSourceManagerV1,
+        request: ext_foreign_toplevel_image_capture_source_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let ext_foreign_toplevel_image_capture_source_manager_v1::Request::CreateSource {
+            source,
+            toplevel_handle,
+        } = request
+        {
+            data.init(
+                source,
+                toplevel_handle
+                    .data::<WindowId>()
+                    .copied()
+                    .map(Source::Window),
+            );
+        }
+    }
+}
+
+impl Dispatch<ExtImageCaptureSourceV1, Option<Source>> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ExtImageCaptureSourceV1,
+        _: ext_image_capture_source_v1::Request,
+        _: &Option<Source>,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl GlobalDispatch<ExtImageCopyCaptureManagerV1, ()> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<ExtImageCopyCaptureManagerV1>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+}
+
+impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &ExtImageCopyCaptureManagerV1,
+        request: ext_image_copy_capture_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            ext_image_copy_capture_manager_v1::Request::CreateSession {
+                session,
+                source,
+                options,
+            } => {
+                let made = data.init(session, ());
+                let WEnum::Value(options) = options else {
+                    raw.post_error(
+                        ext_image_copy_capture_manager_v1::Error::InvalidOption,
+                        "there is no such option",
+                    );
+                    return;
+                };
+                let source = source.data::<Option<Source>>().cloned().flatten();
+
+                shell.begin_a_session(made, source, options.contains(Options::PaintCursors));
+            }
+
+            ext_image_copy_capture_manager_v1::Request::CreatePointerCursorSession {
+                session,
+                ..
+            } => {
+                data.init(session, ());
+            }
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ExtImageCopyCaptureCursorSessionV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &ExtImageCopyCaptureCursorSessionV1,
+        request: ext_image_copy_capture_cursor_session_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let ext_image_copy_capture_cursor_session_v1::Request::GetCaptureSession { session } =
+            request
+        {
+            let made = data.init(session, ());
+
+            shell.begin_a_session(made, None, false);
+        }
+    }
+}
+
+impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &ExtImageCopyCaptureSessionV1,
+        request: ext_image_copy_capture_session_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let ext_image_copy_capture_session_v1::Request::CreateFrame { frame } = request else {
+            return;
+        };
+        let made = data.init(frame, ());
+        let Some(session) = shell
+            .captures
+            .sessions
+            .iter_mut()
+            .find(|session| session.raw == *raw)
+        else {
+            return;
+        };
+
+        if std::mem::replace(&mut session.has_a_frame, true) {
+            raw.post_error(
+                ext_image_copy_capture_session_v1::Error::DuplicateFrame,
+                "one frame is captured after the other",
+            );
+            return;
+        }
+
+        shell.captures.frames.push(Frame {
+            session: session.number,
+            raw: made,
+            buffer: None,
+            is_asked_for: false,
+        });
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &ExtImageCopyCaptureSessionV1, (): &()) {
+        shell
+            .captures
+            .sessions
+            .retain(|session| session.raw != *raw);
+    }
+}
+
+impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &ExtImageCopyCaptureFrameV1,
+        request: ext_image_copy_capture_frame_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        use ext_image_copy_capture_frame_v1::{Error, Request};
+
+        let frame = shell
+            .captures
+            .frames
+            .iter_mut()
+            .find(|frame| frame.raw == *raw);
+
+        match request {
+            Request::AttachBuffer { buffer } => {
+                let Some(frame) = frame else {
+                    return;
+                };
+
+                if frame.is_asked_for {
+                    raw.post_error(Error::AlreadyCaptured, "the frame was asked for already");
+                } else {
+                    frame.buffer = buffer_of(&buffer);
+                }
+            }
+
+            Request::DamageBuffer {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                if x < 0 || y < 0 || width <= 0 || height <= 0 {
+                    raw.post_error(
+                        Error::InvalidBufferDamage,
+                        "nothing of the buffer lies there",
+                    );
+                }
+            }
+
+            Request::Capture => shell.capture_a_frame(raw),
+            _ => {}
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &ExtImageCopyCaptureFrameV1, (): &()) {
+        let captures = &mut shell.captures;
+        let Some(at) = captures.frames.iter().position(|frame| frame.raw == *raw) else {
+            return;
+        };
+        let gone = captures.frames.swap_remove(at);
+
+        captures.waiting.retain(
+            |waiting| !matches!(&waiting.asks, Asks::Session { frame, .. } if *frame == *raw),
+        );
+
+        if let Some(session) = captures
+            .sessions
+            .iter_mut()
+            .find(|session| session.number == gone.session)
+        {
+            session.has_a_frame = false;
+        }
+    }
+}
+
+impl Shell {
+    pub(super) fn forget_the_older(&mut self, raw: &impl Resource) {
+        self.captures.waiting.retain(
+            |waiting| !matches!(&waiting.asks, Asks::Older(older) if older.frame.id() == raw.id()),
+        );
+    }
+}

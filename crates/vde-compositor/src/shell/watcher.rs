@@ -123,6 +123,8 @@ impl Shell {
     }
 
     pub(super) fn tell_the_watchers(&mut self) {
+        self.tell_the_listeners();
+
         if self.watchers.is_empty() {
             return;
         }
