@@ -140,6 +140,7 @@ toml_edit = {
 }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["ansi", "fmt"] }
+unicode-normalization = { version = "0.1.25", default-features = false, features = ["std"] }
 unicode-segmentation = { version = "1.14.0", default-features = false }
 unicode-script = { version = "0.5.9", default-features = false }
 unicode-width = { version = "0.2.3", default-features = false }

@@ -19,7 +19,9 @@ use crate::{
     copying::is_a_part,
     error::{Error, Result},
     mounts::Mounts,
-    said, words,
+    said,
+    sought::Sought,
+    words,
 };
 
 pub const UNKNOWN: &str = "application/octet-stream";
@@ -102,7 +104,7 @@ impl Entry {
         }
     }
 
-    fn unasked(name: OsString, mimes: &Mimes) -> Self {
+    pub(crate) fn unasked(name: OsString, mimes: &Mimes) -> Self {
         Self {
             kind: FOLDER.to_owned(),
             is_folder: true,
@@ -203,13 +205,13 @@ impl Folder {
     }
 
     pub fn order(&self, by: &Files, sought: &str) -> Vec<usize> {
-        let sought = sought.to_lowercase();
+        let sought = Sought::of(sought);
         let mut order: Vec<usize> = self
             .entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| by.shows_hidden || !entry.is_hidden)
-            .filter(|(_, entry)| sought.is_empty() || entry.shown.to_lowercase().contains(&sought))
+            .filter(|(_, entry)| sought.is_in(&entry.shown))
             .map(|(at, _)| at)
             .collect();
 

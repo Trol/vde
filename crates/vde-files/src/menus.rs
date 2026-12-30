@@ -32,6 +32,7 @@ pub struct Around {
     mimes: Arc<Kinds>,
     places: Rc<Places>,
     is_on_its_own: bool,
+    is_found: bool,
 }
 
 type Label = fn() -> &'static str;
@@ -63,6 +64,7 @@ impl Around {
             listing: files.shown().listing.clone(),
             by: files.by_for(files.shown().path()),
             is_on_its_own: files.orders.of(files.shown().path()).is_some(),
+            is_found: files.shown().search.is_some(),
             openers: Arc::clone(&files.openers),
             mimes: Arc::clone(&files.mimes),
             places: Rc::clone(&files.places),
@@ -113,6 +115,16 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
     }
 
     let does = |icon, text: &str, deed| entry(icon, text, Message::Do(deed));
+
+    if let [path] = paths.as_slice()
+        && files.is_found
+    {
+        opened.push(entry(
+            Icon::Folder,
+            words::menu_show_in_folder(),
+            Message::ShowInItsFolder(path.clone()),
+        ));
+    }
 
     if files.listing.folder.is_a_bin() {
         return vec![

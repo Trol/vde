@@ -23,7 +23,7 @@ use vde_toolkit::{
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
 };
 use vde_words::common;
-use vde_work::{Folder, Trouble, Watch, Why, title_of};
+use vde_work::{Folder, Found, Trouble, Watch, Why, title_of};
 
 use crate::{
     admin::{Admin, Asking, Pending},
@@ -32,6 +32,7 @@ use crate::{
     doing::{Deed, Doing, Naming},
     drive,
     error::Error,
+    finding::{self, Scope},
     keeper::{Keeper, Kept},
     menus,
     orders::{Orders, Sorting},
@@ -93,6 +94,11 @@ pub enum Message {
     GoToWhatIsTyped,
     Seek(String),
     StopTyping,
+    Found(TabId, u64, Arc<Found>),
+    SearchIn(Scope),
+    FindInside,
+    SortByFolder,
+    ShowInItsFolder(PathBuf),
     Keep(PathBuf, bool),
     CopyThePaths(Vec<PathBuf>),
     Do(Deed),
@@ -137,10 +143,11 @@ pub struct Files {
     pub shares: Shares,
     pub admin: Admin,
     pub chooser: Option<Chooser>,
+    pub scope: Scope,
+    pub(crate) asked: u64,
     chooses: Vec<OsString>,
     tells_about: Option<Vec<PathBuf>>,
     watch: Option<Watch>,
-    asked: u64,
     in_the_settings: config::Files,
     keeper: Option<Keeper>,
 }
@@ -184,6 +191,7 @@ impl Files {
             shares: Shares::default(),
             admin: Admin::default(),
             chooser: None,
+            scope: Scope::default(),
             chooses: Vec::new(),
             tells_about: None,
             watch: None,
@@ -271,7 +279,7 @@ impl Files {
         });
     }
 
-    fn arrange_a_tab(&mut self, tab: TabId, desk: &Desk<Message>) {
+    pub(crate) fn arrange_a_tab(&mut self, tab: TabId, desk: &Desk<Message>) {
         let Some(path) = self.seen.get(&tab).map(|seen| seen.path().to_path_buf()) else {
             return;
         };
@@ -299,7 +307,17 @@ impl Files {
         let tabs: Vec<TabId> = self.seen.keys().copied().collect();
 
         for tab in tabs {
-            self.arrange_a_tab(tab, desk);
+            let is_searched_anew = self.seen.get(&tab).is_some_and(|seen| {
+                seen.search.as_ref().is_some_and(|search| {
+                    search.shows_hidden != self.by_for(seen.path()).shows_hidden
+                })
+            });
+
+            if is_searched_anew {
+                self.look(tab, desk);
+            } else {
+                self.arrange_a_tab(tab, desk);
+            }
         }
     }
 
@@ -344,7 +362,14 @@ impl Files {
                     tab.rename(&title);
                 }
 
-                if is_out_of_order {
+                let is_outdated = seen
+                    .search
+                    .as_ref()
+                    .is_some_and(|search| search.is_outdated);
+
+                if is_outdated {
+                    self.look(tab, desk);
+                } else if is_out_of_order {
                     self.arrange_a_tab(tab, desk);
                 }
 
@@ -624,6 +649,10 @@ impl Files {
 
         match arranging {
             Arranging::By(sorted) => {
+                if let Some(search) = &mut self.shown_mut().search {
+                    search.by_folder = None;
+                }
+
                 let is_falling = shown.sorted == sorted && !shown.is_falling;
 
                 self.sort(&folder, Sorting { sorted, is_falling });
@@ -731,7 +760,18 @@ impl Files {
 
     fn seek(&mut self, sought: Option<String>, desk: &Desk<Message>) {
         self.shown_mut().sought = sought;
-        self.arrange_a_tab(self.tabs.focused().id, desk);
+        self.look(self.tabs.focused().id, desk);
+    }
+
+    fn take_what_was_found(&mut self, tab: TabId, number: u64, found: &Found) {
+        let Some(path) = self.seen.get(&tab).map(|seen| seen.path().to_path_buf()) else {
+            return;
+        };
+        let by = self.by_for(&path);
+
+        if let Some(seen) = self.seen.get_mut(&tab) {
+            seen.take_what_was_found(number, found, &by);
+        }
     }
 
     fn keep(&mut self, path: &Path, is_kept: bool) {
@@ -785,6 +825,17 @@ impl Files {
                 words::status_empty_bin(),
                 Deed::EmptyTheBin,
             ));
+        }
+
+        if let Some(path) = finding::chosen_one(self.shown()) {
+            commands.push(
+                Command::new(
+                    Icon::Folder,
+                    words::menu_show_in_folder(),
+                    Message::ShowInItsFolder(path),
+                )
+                .on(control(Key::Enter)),
+            );
         }
 
         let listing = &self.shown().listing;
@@ -1038,7 +1089,13 @@ impl App for Files {
             Message::Begun(orders) => self.read_the_first_folder(orders, desk),
             Message::Go(path) => self.go(path, desk),
             Message::GoInATab(path) => self.open_in_a_tab(path, desk),
-            Message::Step(step) => self.step(self.tabs.focused().id, step, desk),
+            Message::Step(step) => {
+                self.step(self.tabs.focused().id, step, desk);
+
+                if step == Step::Again {
+                    self.look_again(self.tabs.focused().id, desk);
+                }
+            }
             Message::Up => self.go_up(desk),
             Message::Read(tab, number, read, ready) => self.take(tab, number, read, ready, desk),
 
@@ -1076,6 +1133,24 @@ impl App for Files {
             Message::Typed(typed) => self.typed = Some(typed),
             Message::GoToWhatIsTyped => self.go_to_what_is_typed(desk),
             Message::Seek(sought) => self.seek(Some(sought), desk),
+            Message::Found(tab, number, found) => self.take_what_was_found(tab, number, &found),
+            Message::SearchIn(scope) => self.search_in(scope, desk),
+
+            Message::FindInside => {
+                if self.shown().sought.is_none() {
+                    self.shown_mut().sought = Some(String::new());
+                }
+
+                self.typed = None;
+                self.search_in(Scope::Inside, desk);
+            }
+
+            Message::SortByFolder => {
+                self.shown_mut().sort_by_folder();
+                self.arrange_a_tab(self.tabs.focused().id, desk);
+            }
+
+            Message::ShowInItsFolder(path) => self.show_in_its_folder(&path, desk),
             Message::Keep(path, is_kept) => self.keep(&path, is_kept),
             Message::Plug(plug) => self.plug(plug, desk),
             Message::Net(net) => self.go_about_the_net(net, desk),
@@ -1157,6 +1232,15 @@ impl App for Files {
                 Message::Seek(self.shown().sought.clone().unwrap_or_default()),
             )
             .on(control(Key::Letter('f'))),
+            Command::new(
+                Icon::Search,
+                words::command_find_inside(),
+                Message::FindInside,
+            )
+            .on(Chord::new(
+                Modifiers::CONTROL | Modifiers::SHIFT,
+                Key::Letter('f'),
+            )),
             Command::new(
                 Icon::Restart,
                 words::command_read_again(),

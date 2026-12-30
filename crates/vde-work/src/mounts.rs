@@ -89,6 +89,29 @@ impl Mounts {
             .collect()
     }
 
+    pub(crate) fn of_another_filesystem_below(&self, root: &Path) -> HashSet<PathBuf> {
+        let settled = self.settled(root, link_at);
+        let Some(own) = self.holding(&settled).map(|mount| &mount.filesystem) else {
+            return HashSet::new();
+        };
+
+        self.0
+            .iter()
+            .filter_map(|mount| mount.at.strip_prefix(&settled).ok())
+            .filter(|below| !below.as_os_str().is_empty())
+            .filter(|below| {
+                self.holding(&settled.join(below))
+                    .is_some_and(|last| last.filesystem != *own)
+            })
+            .map(Path::to_path_buf)
+            .collect()
+    }
+
+    pub(crate) fn can_be_asked(&self, path: &Path) -> bool {
+        self.holding(&self.settled(path, link_at))
+            .is_none_or(|mount| !mount.may_not_answer())
+    }
+
     fn holding(&self, path: &Path) -> Option<&Mount> {
         self.0
             .iter()

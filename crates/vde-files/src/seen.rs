@@ -1,4 +1,5 @@
 use std::{
+    cmp::Reverse,
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
@@ -9,9 +10,12 @@ use std::{
 
 use vde_programs::{FOLDER, Mimes};
 use vde_toolkit::{Chosen, Pick, config};
-use vde_work::{Entry, Folder, UNKNOWN};
+use vde_work::{Entry, Folder, UNKNOWN, folded};
 
-use crate::choosing::Only;
+use crate::{
+    choosing::Only,
+    finding::{Search, lies_in},
+};
 
 pub const ORDERED_AT_ONCE: usize = 4000;
 
@@ -44,6 +48,7 @@ pub struct Recipe {
     by: config::Files,
     sought: String,
     only: Option<Arc<Only>>,
+    by_folder: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -65,6 +70,7 @@ pub struct Seen {
     pub sought: Option<String>,
     pub asked: Option<Asked>,
     pub only: Option<Arc<Only>>,
+    pub search: Option<Search>,
     pub otherwise: Vec<PathBuf>,
     pub is_read: bool,
     arranging: u64,
@@ -105,13 +111,9 @@ impl Listing {
     }
 
     pub fn entry_at(&self, path: &Path) -> Option<&Entry> {
-        let name = path.file_name();
+        let name = path.strip_prefix(&self.folder.path).ok()?.as_os_str();
 
-        self.folder
-            .entries
-            .iter()
-            .filter(|_| path.parent() == Some(&self.folder.path))
-            .find(|entry| Some(entry.name.as_os_str()) == name)
+        self.folder.entries.iter().find(|entry| entry.name == name)
     }
 }
 
@@ -137,7 +139,10 @@ impl PartialEq for Recipe {
             (one, other) => one.is_none() && other.is_none(),
         };
 
-        self.by == other.by && self.sought == other.sought && is_only_alike
+        self.by == other.by
+            && self.sought == other.sought
+            && self.by_folder == other.by_folder
+            && is_only_alike
     }
 }
 
@@ -147,6 +152,14 @@ impl Recipe {
 
         if let Some(only) = &self.only {
             order.retain(|at| only.takes(&folder.entries[*at]));
+        }
+
+        let lies = |at: &usize| folded(&lies_in(&folder.entries[*at].name));
+
+        match self.by_folder {
+            Some(false) => order.sort_by_cached_key(lies),
+            Some(true) => order.sort_by_cached_key(|at| Reverse(lies(at))),
+            None => {}
         }
 
         order
@@ -173,6 +186,7 @@ impl Seen {
             sought: None,
             asked: None,
             only: None,
+            search: None,
             otherwise: Vec::new(),
             is_read: false,
             arranging: 0,
@@ -248,6 +262,18 @@ impl Seen {
 
         self.is_read = true;
 
+        if self.search.is_some() && self.path() == folder.path {
+            let recipe = self.recipe(by, &folder.path);
+            let order = match ready {
+                Some(ready) if ready.recipe == recipe => ready.order,
+                _ => recipe.order(&folder),
+            };
+
+            self.read_while_searching(folder, order);
+            self.choose(&asked.chooses);
+            return false;
+        }
+
         let left = self.listing.folder.path.clone();
         let is_another = left != folder.path;
 
@@ -274,6 +300,7 @@ impl Seen {
 
         if is_another {
             self.sought = None;
+            self.search = None;
             self.listing = Listing::default();
         }
 
@@ -306,9 +333,14 @@ impl Seen {
             sought: self
                 .sought
                 .clone()
-                .filter(|_| is_the_same)
+                .filter(|_| is_the_same && self.search.is_none())
                 .unwrap_or_default(),
             only: self.only.clone(),
+            by_folder: self
+                .search
+                .as_ref()
+                .filter(|_| is_the_same)
+                .and_then(|search| search.by_folder),
         }
     }
 
@@ -338,7 +370,7 @@ impl Seen {
 
         self.arranging += 1;
 
-        if folder.entries.len() > ORDERED_AT_ONCE {
+        if folder.entries.len() > ORDERED_AT_ONCE && self.search.is_none() {
             return Some(Job {
                 number: self.arranging,
                 folder,
@@ -356,6 +388,13 @@ impl Seen {
         if number == self.arranging {
             self.lay(Arc::clone(&self.listing.folder), order);
         }
+    }
+
+    pub fn lay_what_was_found(&mut self, folder: Folder, by: &config::Files) {
+        let order = self.recipe(by, &folder.path).order(&folder);
+
+        self.arranging += 1;
+        self.lay(Arc::new(folder), order);
     }
 
     fn lay(&mut self, folder: Arc<Folder>, order: Vec<usize>) {

@@ -98,6 +98,13 @@ impl Chooser {
             })
     }
 
+    pub const fn saves(&self) -> bool {
+        matches!(
+            self.asked.wanted,
+            Wanted::ANewFile { .. } | Wanted::AFolderFor { .. }
+        )
+    }
+
     const fn takes_several(&self) -> bool {
         matches!(
             self.asked.wanted,

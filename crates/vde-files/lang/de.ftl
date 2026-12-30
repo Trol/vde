@@ -343,3 +343,17 @@ media-lang-tr = Türkisch
 media-lang-uk = Ukrainisch
 media-lang-vi = Vietnamesisch
 media-lang-zh = Chinesisch
+
+scope-here = Nur dieser Ordner
+scope-below = Auch Unterordner
+scope-inside = Auch in Dateien
+column-folder = Ordner
+menu-show-in-folder = In seinem Ordner zeigen
+command-find-inside = Auch in Dateien suchen
+found-count = { $found-count } gefunden
+found-looking = Suche läuft … { $found-count } gefunden
+found-most = Die ersten { $found-count } Funde werden gezeigt. Tippe mehr, um sie einzugrenzen.
+found-in = In { $folder }
+folder-looking = Suche läuft …
+folder-none-found-below = Nichts hier oder darunter heißt so
+folder-none-found-inside = Nichts hier oder darunter heißt so oder enthält es

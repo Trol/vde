@@ -368,3 +368,17 @@ media-lang-tr = Turecki
 media-lang-uk = Ukraiński
 media-lang-vi = Wietnamski
 media-lang-zh = Chiński
+
+scope-here = Tylko ten folder
+scope-below = Także podfoldery
+scope-inside = Także w plikach
+column-folder = Folder
+menu-show-in-folder = Pokaż w jego folderze
+command-find-inside = Szukaj także w plikach
+found-count = Znaleziono: { $found-count }
+found-looking = Szukanie… Znaleziono: { $found-count }
+found-most = Widać pierwsze znalezione: { $found-count }. Wpisz więcej, aby zawęzić.
+found-in = W: { $folder }
+folder-looking = Szukanie…
+folder-none-found-below = Nic tutaj ani niżej się tak nie nazywa
+folder-none-found-inside = Nic tutaj ani niżej się tak nie nazywa ani tego nie zawiera

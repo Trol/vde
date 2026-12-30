@@ -27,6 +27,7 @@ use crate::{
     counts::Counts,
     doing::{Deed, Running},
     files::{Arranging, Files, Message},
+    finding::{Scope, chosen_one, lies_in},
     menus::{self, Around, DETAILS, Menu, SORTED},
     pictures::{Pictures, Wanted},
     places::{Place, Places},
@@ -47,6 +48,7 @@ pub const VISITING: &str = "visiting";
 pub const TROUBLES: &str = "troubles";
 
 const FINER: u32 = 2;
+const FOLDER_WIDE: f32 = 220.0;
 
 struct Shown {
     listing: Listing,
@@ -59,6 +61,7 @@ struct Shown {
     cut: Rc<HashSet<PathBuf>>,
     counts: Option<Rc<Counts>>,
     columns: Vec<(Detail, f32)>,
+    is_found: bool,
 }
 
 pub fn of(files: &Files) -> Element<Message> {
@@ -71,6 +74,14 @@ pub fn of(files: &Files) -> Element<Message> {
 
     let is_admin = files.admin.helper().is_some();
     let mut head = vec![toolbar(files)];
+    let searched = files.shown().sought.as_ref();
+
+    head.extend(
+        files
+            .scope_in(files.shown())
+            .filter(|_| searched.is_some())
+            .map(scope_of),
+    );
     let mut foot: Vec<Element<Message>> = files.doing.running.iter().filter_map(going).collect();
 
     if is_admin {
@@ -247,6 +258,30 @@ fn toolbar(files: &Files) -> Element<Message> {
         Element::icon(Icon::Sliders, None)
             .told(words::menu_how_shown())
             .raises(ARRANGING),
+    ])
+}
+
+fn scope_of(chosen: Scope) -> Element<Message> {
+    let named = |scope| match scope {
+        Scope::Here => words::scope_here(),
+        Scope::Below => words::scope_below(),
+        Scope::Inside => words::scope_inside(),
+    };
+
+    Element::row(vec![
+        Element::setting(
+            "",
+            "",
+            Setting::Choice {
+                options: Scope::ALL
+                    .into_iter()
+                    .map(|scope| (named(scope).to_owned(), Message::SearchIn(scope)))
+                    .collect(),
+                chosen: Scope::ALL.iter().position(|scope| *scope == chosen),
+            },
+            None,
+        ),
+        Element::Spread,
     ])
 }
 
@@ -617,11 +652,13 @@ fn heads(files: &Files) -> Element<Message> {
     let by = files.by_for(files.shown().path());
     let menu = menu_from(files, menus::of_the_columns);
 
+    let search = files.shown().search.as_ref();
+    let by_folder = search.and_then(|search| search.by_folder);
     let head = |text: &str, sorted, wide: Option<(Detail, f32)>| Head {
         text: text.to_owned(),
         wide: wide.map(|(_, wide)| wide),
         is_at_the_end: wide.is_some_and(|(detail, _)| detail == Detail::Size),
-        is_falling: (by.sorted == sorted).then_some(by.is_falling),
+        is_falling: (by.sorted == sorted && by_folder.is_none()).then_some(by.is_falling),
         means: Message::Arrange(Arranging::By(sorted)),
         resized: wide.map(|(detail, _)| -> Rc<dyn Fn(Option<f32>) -> Message> {
             Rc::new(move |wide| Message::Arrange(Arranging::ColumnWide(detail, wide)))
@@ -635,8 +672,19 @@ fn heads(files: &Files) -> Element<Message> {
         Some(head(text(), *sorted, Some((detail, wide))))
     });
 
+    let folder = search.map(|_| Head {
+        text: words::column_folder().to_owned(),
+        wide: Some(FOLDER_WIDE),
+        is_at_the_end: false,
+        is_falling: by_folder,
+        means: Message::SortByFolder,
+        resized: None,
+        menu: Some(Rc::clone(&menu)),
+    });
+
     Element::Heads(
         std::iter::once(head(name(), by_name, None))
+            .chain(folder)
             .chain(details)
             .collect(),
     )
@@ -648,12 +696,17 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
     const TWO_LINES: f32 = 36.0;
 
     let seen = files.shown();
-    let key = format!("{:?} {}", files.tabs.focused().id, seen.path().display());
+    let key = format!(
+        "{:?} {} {}",
+        files.tabs.focused().id,
+        seen.path().display(),
+        seen.search.is_some()
+    );
 
     if seen.listing.order.is_empty() {
         let told = match (&seen.asked, &seen.sought) {
             (Some(_), _) => "",
-            (None, Some(_)) => words::folder_none_found(),
+            (None, Some(_)) => none_found(files),
             (None, None) if seen.listing.folder.entries.is_empty() => words::folder_empty(),
             (None, None) => words::folder_only_hidden(),
         };
@@ -685,6 +738,7 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
         cut: Rc::clone(&files.doing.cut),
         counts: (!seen.listing.folder.is_far_away).then(|| Rc::clone(&files.counts)),
         columns: columns_shown(&files.by),
+        is_found: seen.search.is_some(),
     };
     let text = files.text.max(1.0);
 
@@ -712,6 +766,17 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
     .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())));
 
     Element::scrolled(key, Element::around(beside, above, many))
+}
+
+fn none_found(files: &Files) -> &'static str {
+    let seen = files.shown();
+
+    match &seen.search {
+        Some(search) if search.is_going => words::folder_looking(),
+        Some(_) if files.scope_in(seen) == Some(Scope::Inside) => words::folder_none_found_inside(),
+        Some(_) => words::folder_none_found_below(),
+        None => words::folder_none_found(),
+    }
 }
 
 fn menu_from(files: &Files, menu: fn(&Around) -> Menu) -> Menus<Message> {
@@ -769,6 +834,12 @@ impl Shown {
         } else {
             shown
         };
+        let shown = match lies_in(&entry.name) {
+            folder if self.by.arranged == Arranged::Grid && !folder.is_empty() => {
+                shown.told(folder)
+            }
+            _ => shown,
+        };
 
         if entry.is_folder {
             let into = self.listing.folder.path.join(&entry.name);
@@ -787,13 +858,19 @@ impl Shown {
     }
 
     fn columns_of(&self, entry: &Entry) -> Vec<Column> {
-        self.columns
-            .iter()
-            .map(|(detail, wide)| Column {
+        let folder = self.is_found.then(|| Column {
+            text: lies_in(&entry.name),
+            wide: FOLDER_WIDE,
+            is_at_the_end: false,
+        });
+
+        folder
+            .into_iter()
+            .chain(self.columns.iter().map(|(detail, wide)| Column {
                 text: self.told_of(entry, *detail),
                 wide: *wide,
                 is_at_the_end: *detail == Detail::Size,
-            })
+            }))
             .collect()
     }
 
@@ -882,7 +959,15 @@ fn told_below(files: &Files) -> Element<Message> {
     let whole = seen.listing.order.len();
     let chosen: Vec<&Entry> = seen.listing.chosen_entries().collect();
 
-    let told = if chosen.is_empty() {
+    let told = if chosen.is_empty()
+        && let Some(search) = &seen.search
+    {
+        match search {
+            search if search.is_cut_short => words::found_most(whole as u64),
+            search if search.is_going => words::found_looking(whole as u64),
+            _ => words::found_count(whole as u64),
+        }
+    } else if chosen.is_empty() {
         if seen.asked.is_some() && seen.listing.folder.entries.is_empty() {
             words::folder_reading().to_owned()
         } else {
@@ -898,15 +983,25 @@ fn told_below(files: &Files) -> Element<Message> {
             words::status_chosen_size(chosen.len() as u64, sized(size), whole as u64)
         }
     };
+    let lies = chosen_one(seen).and_then(|path| {
+        let folder = path.parent()?;
+        let below = folder.strip_prefix(seen.path()).ok()?;
+
+        Some(words::found_in(if below.as_os_str().is_empty() {
+            seen.title()
+        } else {
+            below.display().to_string()
+        }))
+    });
     let free = seen
         .listing
         .folder
         .space
         .filter(|space| space.whole > 0)
-        .map(|space| words::status_free(sized(space.free)))
-        .unwrap_or_default();
+        .map(|space| words::status_free(sized(space.free)));
+    let at_the_end = lies.or(free).unwrap_or_default();
 
-    let mut parts = vec![small(told), Element::Spread, small(free)];
+    let mut parts = vec![small(told), Element::Spread, small(at_the_end)];
 
     if files.is_in_the_bin() && !seen.listing.order.is_empty() {
         parts.push(Element::button(

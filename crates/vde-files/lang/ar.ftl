@@ -399,3 +399,17 @@ media-lang-tr = التركية
 media-lang-uk = الأوكرانية
 media-lang-vi = الفيتنامية
 media-lang-zh = الصينية
+
+scope-here = هذا المجلد فقط
+scope-below = والمجلدات الفرعية
+scope-inside = وداخل الملفات
+column-folder = المجلد
+menu-show-in-folder = إظهار في مجلده
+command-find-inside = البحث داخل الملفات أيضًا
+found-count = تم العثور على { $found-count }
+found-looking = جارٍ البحث… تم العثور على { $found-count }
+found-most = تُعرض أول { $found-count } من النتائج. اكتب المزيد لتضييق البحث.
+found-in = في { $folder }
+folder-looking = جارٍ البحث…
+folder-none-found-below = لا شيء هنا أو أسفله بهذا الاسم
+folder-none-found-inside = لا شيء هنا أو أسفله بهذا الاسم أو يحتويه

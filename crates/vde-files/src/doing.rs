@@ -801,6 +801,8 @@ impl Files {
         if !names.is_empty() {
             self.shown_mut().choose_once_read(names);
         }
+
+        self.look_again(self.tabs.focused().id, desk);
     }
 
     fn tell_what_failed(&mut self, failed: &[Trouble], desk: &mut Desk<Message>) {

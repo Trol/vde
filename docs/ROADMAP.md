@@ -234,7 +234,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-files`: Windows computers found on the network, which do not tell of themselves over mDNS.
 - [M] `vde-files`: shares over NFS and SFTP.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.
-- [M] `vde-files`: files found in the folders below too, and by what is in them.
+- [S] `vde-files`: what is written in documents (ODT, DOCX, PDF) found by the search, which reads plain text only.
 - [L] `vde-archive`: archives looked into, unpacked and made, as Ark does: ZIP, 7z, tar with gzip, xz, zstd and bzip2, and RAR read. Files are dragged out
   without unpacking the rest, passwords are asked for, and nothing is written outside the folder it is unpacked into. `vde-files` unpacks and packs
   from its menu by the same crate.

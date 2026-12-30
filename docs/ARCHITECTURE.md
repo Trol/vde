@@ -292,6 +292,12 @@ read last, and reads them anew meanwhile. What is changed is shown at once and w
 is not believed, as some turn a thing over and would do so twice; it is read again once they are written. Tests hold this with a
 FIFO, which nobody can open until the test says so.
 
+**A search in `vde-files` goes below the folder** on a few threads of its own, at low priority (`finding.rs` of `vde-work`). It walks
+level by level, the folders that programs fill last, follows no link and enters no other filesystem than the one it began on,
+as `/proc/self/mountinfo` tells it, and stops at 5,000 results. Names are folded for case and accents (`sought.rs`), and files
+up to 8 MiB that are text are read where the person asks for it. What is found is an ordinary listing whose names are the way
+from the folder, so that all that can be done with a file can be done with a result.
+
 **What is written and not saved is not lost.** `vde-editor` keeps the text of every changed tab, with its file, language and
 cursor, in `unsaved` below `$XDG_STATE_HOME/vde`, for the person alone. A thread of its own writes it a second after the last
 key, and at least every ten seconds while somebody types without pause, each file whole and then renamed. Every editor has a

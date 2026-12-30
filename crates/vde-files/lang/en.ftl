@@ -351,3 +351,17 @@ media-lang-tr = Turkish
 media-lang-uk = Ukrainian
 media-lang-vi = Vietnamese
 media-lang-zh = Chinese
+
+scope-here = This folder only
+scope-below = Folders below too
+scope-inside = Inside files too
+column-folder = Folder
+menu-show-in-folder = Show in its folder
+command-find-inside = Find inside files too
+found-count = { $found-count } found
+found-looking = Looking… { $found-count } found
+found-most = The first { $found-count } found are shown. Type more to narrow it down.
+found-in = In { $folder }
+folder-looking = Looking…
+folder-none-found-below = Nothing here or below is called that
+folder-none-found-inside = Nothing here or below is called that or says it

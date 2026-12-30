@@ -4,6 +4,7 @@ mod bin;
 mod choosing;
 mod copying;
 mod error;
+mod finding;
 mod folder;
 mod held;
 mod helper;
@@ -19,6 +20,7 @@ mod seeing;
 mod setting;
 mod share;
 mod sharing;
+mod sought;
 mod trouble;
 mod watch;
 mod words;
@@ -31,6 +33,7 @@ pub use crate::{
     choosing::{Ask, Choosing, Chosen, Rule, Sort, Wanted},
     copying::{Clash, Going, Told, checked_name, is_a_name},
     error::{Error, Result},
+    finding::{Finding, Found, MOST_FOUND, MOST_LOOKED_INSIDE, Stop, find},
     folder::{Entry, Folder, Space, UNKNOWN, is_far_away, name_of, title_of},
     helper::{Answer, Helper, join, part_with, serve, serve_shares},
     keyring::{Given, KeptSecret, WantsSecrets, WantsTheKeyring},
@@ -42,6 +45,7 @@ pub use crate::{
     setting::OneSetting,
     share::{ToJoin, is_a_joined_share},
     sharing::{Seen, Shared, Sharing, ToShare},
+    sought::{Sought, folded},
     trouble::{Trouble, Why},
     watch::Watch,
     work::{Done, Outcome, Way, Work, is_on_the_same_drive},
