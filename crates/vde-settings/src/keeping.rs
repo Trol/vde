@@ -13,12 +13,14 @@ const SECONDS: u32 = 15;
 struct Keeping {
     trial: Trial,
     left: u32,
+    is_keeping: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Message {
     Passed,
     Keep,
+    Kept(Option<String>),
     TakeBack,
 }
 
@@ -27,6 +29,7 @@ pub fn ask() -> Result<()> {
     let done = vde_toolkit::run(Keeping {
         trial: trial.clone(),
         left: SECONDS,
+        is_keeping: false,
     });
 
     trial.take_back()?;
@@ -102,13 +105,62 @@ impl App for Keeping {
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
+            Message::Kept(None) => desk.close(),
+
+            Message::Kept(Some(why)) => {
+                self.is_keeping = false;
+                desk.say(why);
+            }
+
+            _ if self.is_keeping => {}
             Message::Passed if self.left > 1 => self.left -= 1,
             Message::Passed | Message::TakeBack => desk.close(),
 
-            Message::Keep => match self.trial.keep() {
-                Ok(()) => desk.close(),
-                Err(error) => desk.say(error.to_string()),
-            },
+            Message::Keep => {
+                let (trial, post) = (self.trial.clone(), desk.post());
+
+                self.is_keeping = true;
+                thread::spawn(move || {
+                    let why = trial.keep().err().map(|error| error.to_string());
+
+                    post.send(Message::Kept(why))
+                });
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, process, time::Duration};
+
+    use vde_config::Trial;
+    use vde_toolkit::{App, Desk, Wish};
+
+    use super::{Keeping, Message};
+
+    #[test]
+    fn what_is_kept_is_written_off_the_thread_that_draws_and_nothing_takes_it_back_meanwhile() {
+        let path = env::temp_dir().join(format!("vde-settings-asks-{}", process::id()));
+        let mut keeping = Keeping {
+            trial: Trial::of(&path),
+            left: 1,
+            is_keeping: false,
+        };
+        let mut desk = Desk::default();
+
+        keeping.update(Message::Keep, &mut desk);
+        keeping.update(Message::Passed, &mut desk);
+        keeping.update(Message::TakeBack, &mut desk);
+
+        assert!(desk.wishes().is_empty());
+
+        let kept = desk
+            .next_posted(Duration::from_secs(10))
+            .expect("what was kept");
+
+        keeping.update(kept, &mut desk);
+
+        assert_eq!(desk.wishes(), [Wish::Close]);
     }
 }

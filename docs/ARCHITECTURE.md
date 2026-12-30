@@ -236,6 +236,15 @@ desktops only. The panel starts them, once: the session names a file that says s
 comes back after a crash finds it. The settings turn an entry off by a copy of one's own that hides it, and never change one of
 the system.
 
+**Nothing in `vde-files`, `vde-settings` or `vde-launcher` looks at a disk while it draws or takes keys**, since one on a share may
+never answer. Who needs an answer sends for it and goes on: what a typed path is, what is there already under the names that are
+pasted, what Properties tells of, whether a program chosen for a file starts. What a folder is comes with its reading, such as
+whether it lies far away or in a bin, so that drawing asks nothing. What is opened shows what it knows, the launcher the programs it
+read last, and reads them anew meanwhile. What is changed is shown at once and written by one thread once it has rested
+(`Resting` of the toolkit), which writes what still waits before the program ends. While changes of the settings wait, the file
+is not believed, as some turn a thing over and would do so twice; it is read again once they are written. Tests hold this with a
+FIFO, which nobody can open until the test says so.
+
 **What is told about a file is read on another thread**, such as what a camera wrote into a picture (`vde-picture`) or how
 long a film is (`media.rs` of `vde-files`). Files are not trusted: these readers take only as many parts and bytes as they
 are set to, follow no place that lies outside the file, and leave out what they cannot make out.

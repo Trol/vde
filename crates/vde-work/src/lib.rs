@@ -27,7 +27,7 @@ pub use crate::{
     choosing::{Ask, Choosing, Chosen, Rule, Sort, Wanted},
     copying::{Clash, Going, Told, checked_name, is_a_name},
     error::{Error, Result},
-    folder::{Entry, Folder, Space, UNKNOWN, is_far_away, name_of, title_of},
+    folder::{Entry, Folder, Space, UNKNOWN, name_of, title_of},
     helper::{Answer, Helper, join, part_with, serve, serve_shares},
     keys::{GivenKeys, ToStrike, WantsKeys},
     leave::{Granted, Leave},

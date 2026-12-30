@@ -17,7 +17,7 @@ use crate::{
 pub enum Asking {
     Begin(Option<Box<Pending>>),
     Stop,
-    Said(u64, Answer),
+    Said(u64, Box<Answer>),
 }
 
 #[derive(Clone, Debug)]
@@ -80,12 +80,18 @@ impl Files {
                 self.lose_what_the_helper_did(desk);
             }
 
-            Asking::Said(_, Answer::IsReady) => {
+            Asking::Said(_, answer) => self.hear_the_helper(*answer, desk),
+        }
+    }
+
+    fn hear_the_helper(&mut self, answer: Answer, desk: &mut Desk<Message>) {
+        match answer {
+            Answer::IsReady => {
                 self.admin.is_ready = true;
                 self.go_on_with_what_waited(desk);
             }
 
-            Asking::Said(_, Answer::Read(number, read)) => {
+            Answer::Read(number, read) => {
                 let tab = self
                     .seen
                     .iter()
@@ -113,15 +119,13 @@ impl Files {
                 }
             }
 
-            Asking::Said(_, Answer::GoesOn(number, told)) => {
-                self.does(Deed::GoesOn(number, told), desk);
-            }
+            Answer::GoesOn(number, told) => self.does(Deed::GoesOn(number, told), desk),
 
-            Asking::Said(_, Answer::IsDone(number, outcome)) => {
+            Answer::IsDone(number, outcome) => {
                 self.does(Deed::IsDone(number, Arc::new(outcome)), desk);
             }
 
-            Asking::Said(_, Answer::IsGone) => {
+            Answer::IsGone => {
                 self.admin.ends();
                 self.lose_what_the_helper_did(desk);
             }
@@ -146,8 +150,9 @@ impl Files {
 
         let number = self.admin.number;
 
-        match Helper::started(move |answer| post.send(Message::Admin(Asking::Said(number, answer))))
-        {
+        match Helper::started(move |answer| {
+            post.send(Message::Admin(Asking::Said(number, Box::new(answer))))
+        }) {
             Ok(helper) => self.admin.helper = Some(helper),
             Err(error) => desk.say(error.told()),
         }

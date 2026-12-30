@@ -9,7 +9,7 @@ use vde_toolkit::{
     widgets::{Entry, Icon},
 };
 use vde_words::common;
-use vde_work::{Work, is_a_bin};
+use vde_work::Work;
 
 use crate::{
     doing::{Deed, Naming},
@@ -114,7 +114,7 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
 
     let does = |icon, text: &str, deed| entry(icon, text, Message::Do(deed));
 
-    if is_a_bin(&files.listing.folder.path) {
+    if files.listing.folder.is_a_bin() {
         return vec![
             vec![does(
                 Icon::Undo,
@@ -167,7 +167,7 @@ pub fn of_the_folder(files: &Around) -> Menu {
     let by = &files.by;
     let path = files.listing.folder.path.clone();
 
-    let made = if is_a_bin(&path) {
+    let made = if files.listing.folder.is_a_bin() {
         vec![entry(
             Icon::Trash,
             words::menu_empty_bin_more(),

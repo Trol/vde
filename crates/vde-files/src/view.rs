@@ -19,10 +19,7 @@ use vde_toolkit::{
     widgets::{Icon, Number, Size},
 };
 use vde_words::{common, mid_sentence, numbers, sized};
-use vde_work::{
-    Clash, Entry, Error as WorkError, checked_name, is_a_bin, is_far_away, name_of, spelled,
-    title_of,
-};
+use vde_work::{Clash, Entry, Error as WorkError, checked_name, name_of, spelled};
 
 use crate::{
     admin::Asking,
@@ -199,7 +196,7 @@ fn toolbar(files: &Files) -> Element<Message> {
         Element::Typing(Typing {
             key: "sought".to_owned(),
             text: sought.clone(),
-            unless_typed: words::toolbar_find_in(title_of(seen.path())),
+            unless_typed: words::toolbar_find_in(seen.title()),
             icon: Some(Icon::Search),
             takes_the_keys: true,
             is_wide: true,
@@ -254,7 +251,8 @@ fn toolbar(files: &Files) -> Element<Message> {
 }
 
 fn crumbs(path: &Path, files: &Files) -> Vec<Crumb<Message>> {
-    let bin = path.ancestors().find(|folder| is_a_bin(folder));
+    let shown = &files.shown().listing.folder;
+    let bin = shown.bin.as_deref().filter(|bin| path.starts_with(bin));
     let drives = files
         .plugged
         .drives
@@ -289,7 +287,7 @@ fn crumbs(path: &Path, files: &Files) -> Vec<Crumb<Message>> {
                 text: drive
                     .as_ref()
                     .filter(|(at, _)| *at == folder)
-                    .map_or_else(|| title_of(folder), |(_, name)| name.clone()),
+                    .map_or_else(|| shown.title_of(folder), |(_, name)| name.clone()),
                 means: Message::Go(path.clone()),
                 menu: Some(Rc::new(move || menus::of_a_place(path.clone(), false))),
             }
@@ -686,7 +684,7 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
         now: ZonedDateTime::now(),
         dates: files.dates,
         cut: Rc::clone(&files.doing.cut),
-        counts: (!is_far_away(seen.path())).then(|| Rc::clone(&files.counts)),
+        counts: (!seen.listing.folder.is_far_away).then(|| Rc::clone(&files.counts)),
         columns: columns_shown(&files.by),
     };
     let text = files.text.max(1.0);
@@ -966,7 +964,7 @@ pub fn naming(files: &Files) -> Option<Leaf<Message>> {
             icon: None,
             takes_the_keys: true,
             is_wide: true,
-            selects: Some(naming.selects()),
+            selects: Some(files.doing.selects),
             typed: Rc::new(|name| Message::Do(Deed::Named(name))),
             entered: done.clone(),
         }),
@@ -997,7 +995,7 @@ pub fn naming(files: &Files) -> Option<Leaf<Message>> {
 pub fn clashing(files: &Files) -> Option<Leaf<Message>> {
     const SHOWN: usize = 6;
 
-    let there = files.doing.clashing.as_ref()?.clashes();
+    let there = &files.doing.clashing.as_ref()?.there;
     let asked = match there.as_slice() {
         [path] => words::clashing_one(name_of(path)),
         several => words::clashing_many(several.len() as u64),
@@ -1194,7 +1192,8 @@ pub fn opening(files: &Files) -> Leaf<Message> {
         .programs()
         .iter()
         .filter(|program| !is_able.contains_key(program.id.as_str()));
-    let kind = files.mimes.name_of(&opening.kind);
+    let listed = &files.shown().listing.folder.kinds;
+    let kind = listed.get(&opening.kind).unwrap_or(&opening.kind);
     let asked = match opening.files.as_slice() {
         [file] => words::opening_one_with(name_of(file)),
         several => words::opening_many_with(several.len() as u64),
@@ -1218,7 +1217,7 @@ pub fn opening(files: &Files) -> Leaf<Message> {
                 if opening.kind == FOLDER {
                     words::opening_always_folders().to_owned()
                 } else {
-                    words::opening_always_kind(mid_sentence(&kind))
+                    words::opening_always_kind(mid_sentence(kind))
                 },
                 opening.is_usual,
                 Message::MakeItUsual(!opening.is_usual),

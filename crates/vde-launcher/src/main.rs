@@ -1,9 +1,11 @@
 mod error;
 mod icons;
+mod programs;
 mod switcher;
 mod words;
 
 use std::{
+    collections::HashMap,
     env,
     process::ExitCode,
     rc::Rc,
@@ -12,7 +14,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use vde_core::Picture;
+use vde_core::{Chord, Key, Modifiers, Picture};
 use vde_programs::{Dress, Entry, Icons, Kind, Shelf, Used};
 use vde_toolkit::{
     App, Asking, Command, Desk, Element, Place, Ready,
@@ -21,15 +23,19 @@ use vde_toolkit::{
     wayland::{Choosing, Summons, Switches, Switching, token_to_come_to_the_front},
     widgets::Icon,
 };
+use vde_words::common;
 
-use crate::{error::Result, switcher::Pictures};
+use crate::{error::Result, programs::Programs, switcher::Pictures};
 
 const CHOOSES: &str = "--choose";
 
 struct Launcher {
     is_choosing: bool,
+    is_starting: bool,
+    wanted: Vec<String>,
+    kept: Programs,
     programs: Vec<Entry>,
-    pictures: Vec<Option<Picture>>,
+    pictures: HashMap<String, Picture>,
     shelf: Arc<Mutex<Shelf>>,
     settings: Rc<Settings>,
 }
@@ -41,9 +47,68 @@ enum Wish {
 
 #[derive(Clone, Debug)]
 enum Message {
-    Start(usize),
+    Start(String),
     OpenThePage(Page),
-    Pictured(Vec<Option<Picture>>),
+    Read(Arc<Vec<Entry>>),
+    Pictured(HashMap<String, Picture>),
+    Started(Option<String>),
+    Leave,
+}
+
+impl Launcher {
+    fn new(
+        is_choosing: bool,
+        wanted: Vec<String>,
+        kept: Programs,
+        shelf: Arc<Mutex<Shelf>>,
+        settings: Rc<Settings>,
+    ) -> Self {
+        let programs = offered(&wanted, &kept.known());
+
+        Self {
+            is_choosing,
+            is_starting: false,
+            wanted,
+            kept,
+            programs,
+            pictures: HashMap::new(),
+            shelf,
+            settings,
+        }
+    }
+
+    fn draw_the_pictures(&self, desk: &Desk<Message>) {
+        let (post, shelf) = (desk.post(), Arc::clone(&self.shelf));
+        let programs = self.programs.clone();
+        let dress = dress_of(&self.settings);
+
+        thread::spawn(move || {
+            let mut shelf = shelf.lock();
+
+            let icons = shelf.icons(&dress);
+
+            post.send(Message::Pictured(pictures_of(&programs, icons)))
+        });
+    }
+
+    fn start(
+        &mut self,
+        program: impl FnOnce() -> Option<Entry> + Send + 'static,
+        desk: &Desk<Message>,
+    ) {
+        let post = desk.post();
+
+        self.is_starting = true;
+        thread::spawn(move || {
+            let why = program().and_then(|program| {
+                vde_programs::start(&program, &vde_toolkit::said_to_a_new_program())
+                    .err()
+                    .map(|error| error.to_string())
+            });
+
+            post.send(Message::Started(why))
+        });
+    }
 }
 
 impl App for Launcher {
@@ -58,17 +123,12 @@ impl App for Launcher {
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
-        let (post, shelf) = (desk.post(), Arc::clone(&self.shelf));
-        let programs = self.programs.clone();
-        let dress = dress_of(&self.settings);
+        let post = desk.post();
 
-        thread::spawn(move || {
-            let mut shelf = shelf.lock();
-
-            let icons = shelf.icons(&dress);
-
-            post.send(Message::Pictured(pictures_of(&programs, icons)))
+        self.kept.read_anew(move |all| {
+            post.send(Message::Read(all));
         });
+        self.draw_the_pictures(desk);
         desk.show_the_commands();
     }
 
@@ -94,6 +154,13 @@ impl App for Launcher {
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
+        if self.is_starting {
+            return vec![
+                Command::new(Icon::Close, common::close(), Message::Leave)
+                    .on(Chord::new(Modifiers::NONE, Key::Escape)),
+            ];
+        }
+
         let pages = Page::all().filter(|_| !self.is_choosing).map(|page| {
             Command::new(Icon::Settings, page.name(), Message::OpenThePage(page))
                 .about(page.about())
@@ -102,48 +169,69 @@ impl App for Launcher {
 
         self.programs
             .iter()
-            .enumerate()
-            .map(|(place, entry)| {
-                Command::new(icon_of(entry.kind), &entry.name, Message::Start(place))
-                    .about(&entry.about)
-                    .pictured(self.pictures.get(place).cloned().flatten())
-                    .sorted_as(words::sort_program())
+            .map(|entry| {
+                Command::new(
+                    icon_of(entry.kind),
+                    &entry.name,
+                    Message::Start(entry.id.clone()),
+                )
+                .about(&entry.about)
+                .pictured(self.pictures.get(&entry.id).cloned())
+                .sorted_as(words::sort_program())
             })
             .chain(pages)
             .collect()
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
-        let program = match message {
-            Message::Start(place) => self.programs[place].clone(),
+        match message {
+            Message::Start(_) | Message::OpenThePage(_) if self.is_starting => {}
 
-            Message::OpenThePage(page) => {
-                let Some(mut settings) = vde_programs::own("vde-settings") else {
+            Message::Start(id) => {
+                let Some(program) = self.programs.iter().find(|entry| entry.id == id).cloned()
+                else {
                     return;
                 };
 
-                settings.command = format!("{} --page \"{}\"", settings.command, page.id());
-                settings
+                if self.is_choosing {
+                    say_which(&program);
+                    desk.close();
+                    return;
+                }
+
+                self.start(move || Some(program), desk);
+            }
+
+            Message::OpenThePage(page) => self.start(
+                move || {
+                    let mut settings = vde_programs::own("vde-settings")?;
+
+                    settings.command = format!("{} --page \"{}\"", settings.command, page.id());
+                    Some(settings)
+                },
+                desk,
+            ),
+
+            Message::Read(all) => {
+                let programs = offered(&self.wanted, &all);
+
+                if programs != self.programs {
+                    self.programs = programs;
+                    self.draw_the_pictures(desk);
+                    desk.renew_the_commands();
+                }
             }
 
             Message::Pictured(pictures) => {
-                self.pictures = pictures;
+                self.pictures.extend(pictures);
                 desk.picture_the_commands();
-                return;
             }
-        };
 
-        if self.is_choosing {
-            say_which(&program);
-            desk.close();
-            return;
-        }
+            Message::Started(None) | Message::Leave => desk.close(),
 
-        match vde_programs::start(&program, &vde_toolkit::said_to_a_new_program()) {
-            Ok(()) => desk.close(),
-
-            Err(error) => {
-                desk.say(error.to_string());
+            Message::Started(Some(why)) => {
+                self.is_starting = false;
+                desk.say(why);
                 desk.show_the_commands();
             }
         }
@@ -158,8 +246,7 @@ fn say_which(program: &Entry) {
     }
 }
 
-fn offered(ids: &[String]) -> Vec<Entry> {
-    let programs = most_used_first(vde_programs::all());
+fn offered(ids: &[String], programs: &[Entry]) -> Vec<Entry> {
     let place = |entry: &Entry| ids.iter().position(|id| *id == entry.id);
 
     let mut offered: Vec<Entry> = programs
@@ -171,10 +258,14 @@ fn offered(ids: &[String]) -> Vec<Entry> {
     offered.sort_by_key(place);
 
     if offered.is_empty() {
-        programs
+        programs.to_vec()
     } else {
         offered
     }
+}
+
+fn programs_here() -> Vec<Entry> {
+    most_used_first(vde_programs::all())
 }
 
 fn most_used_first(mut programs: Vec<Entry>) -> Vec<Entry> {
@@ -196,12 +287,16 @@ fn dress_of(settings: &Settings) -> Dress {
     }
 }
 
-fn pictures_of(programs: &[Entry], icons: &mut Icons) -> Vec<Option<Picture>> {
+fn pictures_of(programs: &[Entry], icons: &mut Icons) -> HashMap<String, Picture> {
     const SIDE: u32 = 48;
 
     programs
         .iter()
-        .map(|entry| icons.drawn(entry.icon.as_deref()?, SIDE))
+        .filter_map(|entry| {
+            let picture = icons.drawn(entry.icon.as_deref()?, SIDE)?;
+
+            Some((entry.id.clone(), picture))
+        })
         .collect()
 }
 
@@ -227,13 +322,13 @@ fn done() -> Result<()> {
     if said.next().as_deref() == Some(CHOOSES) {
         let ready = Ready::new()?;
 
-        return Ok(ready.run(Launcher {
-            is_choosing: true,
-            programs: offered(&said.collect::<Vec<_>>()),
-            pictures: Vec::new(),
-            shelf: Arc::default(),
-            settings: ready.settings(),
-        })?);
+        return Ok(ready.run(Launcher::new(
+            true,
+            said.collect(),
+            Programs::read_by(programs_here),
+            Arc::default(),
+            ready.settings(),
+        ))?);
     }
 
     let mut summons = Summons::awaited(Choosing::BySearch)?;
@@ -258,42 +353,134 @@ fn done() -> Result<()> {
     let shelf = Arc::<Mutex<Shelf>>::default();
     let filled = Arc::clone(&shelf);
     let dress = dress_of(&ready.settings());
-    let mut pictures = Pictures::default();
+    let kept = Programs::read_by(programs_here);
+    let pictures = Pictures::default();
 
-    icons::are_found(Arc::clone(&shelf))?;
-    thread::spawn(move || {
-        let mut shelf = filled.lock();
+    icons::are_found(Arc::clone(&shelf), kept.clone())?;
+    kept.read_anew(move |all| {
+        thread::spawn(move || {
+            let mut shelf = filled.lock();
 
-        pictures_of(&vde_programs::all(), shelf.icons(&dress))
+            pictures_of(&all, shelf.icons(&dress))
+        });
     });
 
     for wish in wishes {
         match wish? {
-            Wish::Start => {
-                pictures.forget();
-                ready.run(Launcher {
-                    is_choosing: false,
-                    programs: most_used_first(vde_programs::all()),
-                    pictures: Vec::new(),
+            Wish::Start => ready.run(Launcher::new(
+                false,
+                Vec::new(),
+                kept.clone(),
+                Arc::clone(&shelf),
+                ready.settings(),
+            ))?,
+
+            Wish::Switch(switching) => switcher::show(
+                switching,
+                ready.settings().windows.switcher,
+                switcher::Faces {
+                    pictures: pictures.clone(),
+                    programs: kept.clone(),
                     shelf: Arc::clone(&shelf),
-                    settings: ready.settings(),
-                })?;
-            }
-
-            Wish::Switch(switching) => {
-                let dress = dress_of(&ready.settings());
-                let mut shelf = shelf.lock();
-
-                switcher::show(
-                    switching,
-                    ready.settings().windows.switcher,
-                    &mut pictures,
-                    shelf.icons(&dress),
-                    &ready,
-                )?;
-            }
+                    dress: dress_of(&ready.settings()),
+                },
+                &ready,
+            )?,
         }
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        rc::Rc,
+        sync::{Arc, mpsc::channel},
+        thread,
+        time::Duration,
+    };
+
+    use vde_programs::Entry;
+    use vde_toolkit::{App, Desk, Wish, config::Settings};
+
+    use super::{Launcher, Message, Programs};
+
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    fn told(launcher: &Launcher) -> Vec<String> {
+        launcher
+            .commands()
+            .into_iter()
+            .filter(|command| matches!(command.means, Message::Start(_)))
+            .map(|command| command.name)
+            .collect()
+    }
+
+    #[test]
+    fn it_opens_with_what_it_knows_while_the_programs_are_read_anew() {
+        let (go_on, waits) = channel::<()>();
+        let kept = Programs::read_by(move || {
+            let _ = waits.recv();
+
+            vec![Entry::of_a_command("Mail".to_owned(), "mail".to_owned())]
+        });
+        let (opened, is_open) = channel();
+
+        thread::spawn(move || {
+            let mut launcher = Launcher::new(
+                false,
+                Vec::new(),
+                kept,
+                Arc::default(),
+                Rc::new(Settings::default()),
+            );
+            let mut desk = Desk::default();
+
+            launcher.begin(&mut desk);
+            opened.send(told(&launcher)).unwrap();
+
+            while told(&launcher).is_empty() {
+                let message = desk.next_posted(PATIENCE).expect("the programs");
+
+                launcher.update(message, &mut desk);
+            }
+
+            opened.send(told(&launcher)).unwrap();
+        });
+
+        assert_eq!(is_open.recv_timeout(PATIENCE), Ok(Vec::new()));
+
+        go_on.send(()).unwrap();
+
+        assert_eq!(is_open.recv_timeout(PATIENCE), Ok(vec!["Mail".to_owned()]));
+    }
+
+    #[test]
+    fn a_program_is_started_off_the_thread_that_takes_the_keys() {
+        let program = Entry::of_a_command("Gone".to_owned(), "/no/such/program".to_owned());
+        let id = program.id.clone();
+        let mut launcher = Launcher::new(
+            false,
+            Vec::new(),
+            Programs::read_by(Vec::new),
+            Arc::default(),
+            Rc::new(Settings::default()),
+        );
+        let mut desk = Desk::default();
+
+        launcher.programs = vec![program];
+        launcher.update(Message::Start(id), &mut desk);
+
+        assert!(launcher.is_starting);
+
+        let started = desk.next_posted(PATIENCE).expect("how it went");
+
+        assert!(matches!(started, Message::Started(Some(_))));
+
+        launcher.update(started, &mut desk);
+
+        assert!(!launcher.is_starting);
+        assert!(!desk.wishes().contains(&Wish::Close));
+    }
 }

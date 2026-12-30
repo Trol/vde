@@ -1,10 +1,10 @@
-use std::rc::Rc;
+use std::{rc::Rc, thread};
 
 use vde_programs::{Beginner, Beginners, Entry};
-use vde_toolkit::{Desk, Element, Setting, Tone, Typing, widgets::Icon};
+use vde_toolkit::{Desk, Element, Post, Resting, Setting, Tone, Typing, widgets::Icon};
 use vde_words::common;
 
-use crate::{Message, faces::Faces, sheet::heading, words};
+use crate::{Message, faces::Faces, sheet::heading, words, writing::Write};
 
 #[derive(Clone, Debug)]
 pub enum Asked {
@@ -12,6 +12,15 @@ pub enum Asked {
     TakeAway(String),
     Look(String),
     Add(Box<Entry>),
+    Found(Box<Found>),
+    Done(Vec<Beginner>, Option<String>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Found {
+    kept: Option<Beginners>,
+    all: Vec<Beginner>,
+    programs: Vec<Entry>,
 }
 
 #[derive(Default)]
@@ -20,44 +29,88 @@ pub struct Beginning {
     programs: Vec<Entry>,
     sought: String,
     kept: Option<Beginners>,
+    under_way: usize,
 }
 
 impl Beginning {
-    pub fn look(&mut self) {
-        self.kept = Beginners::of_the_person();
-        self.programs = vde_programs::all();
+    pub fn look(&mut self, post: &Post<Message>) {
         self.sought.clear();
-        self.read();
+        Self::look_in(Beginners::of_the_person, post);
     }
 
-    fn read(&mut self) {
-        self.all = self.kept.as_ref().map(Beginners::all).unwrap_or_default();
+    fn look_in(kept: impl FnOnce() -> Option<Beginners> + Send + 'static, post: &Post<Message>) {
+        let post = post.clone();
+
+        thread::spawn(move || {
+            let kept = kept();
+            let found = Found {
+                all: kept.as_ref().map(Beginners::all).unwrap_or_default(),
+                programs: vde_programs::all(),
+                kept,
+            };
+
+            post.send(Message::Beginning(Asked::Found(Box::new(found))))
+        });
     }
 
-    pub fn take(&mut self, asked: Asked, desk: &mut Desk<Message>) {
-        let Some(kept) = &self.kept else {
-            return;
-        };
-        let done = match asked {
-            Asked::Turn(id, is_on) => kept.turn(&id, is_on),
-            Asked::TakeAway(id) => kept.take_away(&id),
+    pub fn take(
+        &mut self,
+        asked: Asked,
+        keeper: Option<&Resting<Write>>,
+        desk: &mut Desk<Message>,
+    ) {
+        match &asked {
+            Asked::Found(found) => {
+                self.kept.clone_from(&found.kept);
+                self.programs.clone_from(&found.programs);
 
-            Asked::Look(sought) => {
-                self.sought = sought;
+                if self.under_way == 0 {
+                    self.all.clone_from(&found.all);
+                }
+
                 return;
             }
 
+            Asked::Done(all, why) => {
+                self.under_way = self.under_way.saturating_sub(1);
+
+                if self.under_way == 0 {
+                    self.all.clone_from(all);
+                }
+
+                if let Some(why) = why {
+                    desk.say(why.clone());
+                }
+
+                return;
+            }
+
+            Asked::Look(sought) => {
+                self.sought.clone_from(sought);
+                return;
+            }
+
+            Asked::Turn(id, is_on) => {
+                if let Some(one) = self.all.iter_mut().find(|one| one.entry.id == *id) {
+                    one.is_on = *is_on;
+                }
+            }
+
+            Asked::TakeAway(id) => self.all.retain(|one| one.entry.id != *id),
+
             Asked::Add(entry) => {
                 self.sought.clear();
-                kept.add(&entry)
+                self.all.push(Beginner {
+                    entry: (**entry).clone(),
+                    is_on: true,
+                });
             }
-        };
-
-        if let Err(error) = done {
-            desk.say(error.to_string());
         }
 
-        self.read();
+        if let Some((kept, keeper)) = self.kept.clone().zip(keeper) {
+            self.under_way += 1;
+            keeper.keep(Write::Beginning(kept, asked));
+        }
     }
 
     pub fn view(&self, faces: &Faces) -> Element<Message> {
@@ -160,9 +213,74 @@ impl Beginning {
 
 #[cfg(test)]
 mod tests {
-    use vde_programs::{Beginner, Entry};
+    use std::{env, fs, process, sync::mpsc::channel, thread, time::Duration};
 
-    use super::Beginning;
+    use rustix::fs::{CWD, FileType, Mode, mknodat};
+    use vde_programs::{Beginner, Beginners, Entry};
+    use vde_toolkit::{Desk, Resting};
+
+    use super::{Asked, Beginning};
+    use crate::{Message, writing::Write};
+
+    #[test]
+    fn what_begins_is_read_and_written_off_the_thread_that_draws() {
+        const PATIENCE: Duration = Duration::from_secs(10);
+
+        let folder = env::temp_dir().join(format!("vde-settings-begins-{}", process::id()));
+        let file = folder.join("chat.desktop");
+        let entry = "[Desktop Entry]\nType=Application\nName=Chat\nExec=true\n";
+
+        fs::create_dir_all(&folder).unwrap();
+        mknodat(CWD, &file, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).unwrap();
+
+        let mut desk = Desk::<Message>::default();
+        let post = desk.post();
+        let kept = Beginners::in_folders(folder.clone(), Vec::new());
+        let (done, is_done) = channel();
+
+        thread::spawn(move || {
+            Beginning::look_in(|| Some(kept), &post);
+            done.send(())
+        });
+
+        assert_eq!(is_done.recv_timeout(PATIENCE), Ok(()));
+
+        fs::write(&file, entry).unwrap();
+
+        let mut beginning = Beginning::default();
+        let Some(Message::Beginning(found @ Asked::Found(_))) = desk.next_posted(PATIENCE) else {
+            panic!("nothing was found");
+        };
+
+        fs::remove_file(&file).unwrap();
+        fs::write(&file, entry).unwrap();
+        beginning.take(found, None, &mut desk);
+
+        assert_eq!(beginning.all.len(), 1);
+
+        let keeper = Resting::after(PATIENCE * 60, |waiting: Vec<Write>| {
+            for write in waiting {
+                if let Write::Beginning(kept, Asked::Turn(id, is_on)) = write {
+                    kept.turn(&id, is_on).unwrap();
+                }
+            }
+        });
+
+        beginning.take(
+            Asked::Turn("chat".to_owned(), false),
+            Some(&keeper),
+            &mut desk,
+        );
+
+        assert!(!beginning.all[0].is_on);
+        assert_eq!(fs::read_to_string(&file).unwrap(), entry);
+
+        drop(keeper);
+
+        assert_ne!(fs::read_to_string(&file).unwrap(), entry);
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn a_program_is_found_by_its_name_unless_it_begins_already() {

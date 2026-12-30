@@ -55,6 +55,9 @@ pub struct Folder {
     pub kinds: HashMap<String, String>,
     pub owners: Names,
     pub space: Option<Space>,
+    #[serde(with = "said::maybe_path")]
+    pub bin: Option<PathBuf>,
+    pub is_far_away: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -169,6 +172,11 @@ impl Folder {
 
                 Ok(Self {
                     space: Space::at(&path),
+                    bin: path
+                        .ancestors()
+                        .find(|folder| bin::holds(folder))
+                        .map(Path::to_path_buf),
+                    is_far_away: is_far_away(&path),
                     path,
                     entries,
                     kinds,
@@ -198,6 +206,22 @@ impl Folder {
             self.entries[*one].against(&self.entries[*other], by, (rank(*one), rank(*other)))
         });
         order
+    }
+
+    pub fn is_a_bin(&self) -> bool {
+        self.bin.as_deref() == Some(self.path.as_path())
+    }
+
+    pub fn title(&self) -> String {
+        self.title_of(&self.path)
+    }
+
+    pub fn title_of(&self, path: &Path) -> String {
+        if self.bin.as_deref() == Some(path) {
+            words::title_bin().to_owned()
+        } else {
+            title_of(path)
+        }
     }
 
     pub fn kind_of(&self, entry: &Entry) -> &str {
@@ -240,7 +264,7 @@ pub fn name_of(path: &Path) -> String {
 }
 
 pub fn title_of(path: &Path) -> String {
-    if bin::holds(path) {
+    if bin::is_named_as_one(path) {
         words::title_bin().to_owned()
     } else if path.parent().is_none() {
         words::title_this_computer().to_owned()
@@ -268,7 +292,7 @@ impl Space {
     }
 }
 
-pub fn is_far_away(path: &Path) -> bool {
+fn is_far_away(path: &Path) -> bool {
     const FAR: [i64; 7] = [
         0x6969,
         0xff53_4d42,
@@ -368,7 +392,7 @@ mod tests {
     use vde_config::{Files, Sorted};
     use vde_programs::Mimes;
 
-    use super::{Entry, Folder, entries_of_with};
+    use super::{Entry, Folder, entries_of_with, title_of};
     use crate::{
         about::Names,
         bin::Bin,
@@ -428,6 +452,28 @@ mod tests {
         assert!(deleted.failed.is_empty(), "{:?}", deleted.failed);
         assert!(!dead.exists());
         assert!(!dead_dir.exists());
+    }
+
+    #[test]
+    fn what_is_read_says_in_which_bin_it_lies_so_that_nobody_has_to_look_again() {
+        let scratch = Scratch::new("in-a-bin");
+        let bin = scratch.at("Trash");
+
+        fs::create_dir_all(bin.join("files/kept")).unwrap();
+        fs::create_dir_all(bin.join("info")).unwrap();
+
+        let read = |path| Folder::read(path, &Mimes::default()).unwrap();
+        let (the_bin, inside) = (read(bin.join("files")), read(bin.join("files/kept")));
+
+        assert!(the_bin.is_a_bin());
+        assert_eq!(the_bin.title(), "Bin");
+        assert!(!inside.is_a_bin());
+        assert_eq!(inside.bin, Some(bin.join("files")));
+        assert_eq!(inside.title_of(&bin.join("files")), "Bin");
+        assert!(!read(scratch.at(".")).is_a_bin());
+        assert_eq!(title_of(&bin.join("files")), "files");
+        assert_eq!(title_of(&PathBuf::from("/mnt/a/.Trash-1000/files")), "Bin");
+        assert_eq!(title_of(&PathBuf::from("/mnt/a/.Trash/1000/files")), "Bin");
     }
 
     #[test]
@@ -492,6 +538,8 @@ mod tests {
             kinds: HashMap::new(),
             owners: Names::default(),
             space: None,
+            bin: None,
+            is_far_away: false,
         };
 
         folder

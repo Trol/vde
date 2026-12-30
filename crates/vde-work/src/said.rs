@@ -21,6 +21,25 @@ pub mod path {
     }
 }
 
+pub mod maybe_path {
+    use std::{
+        ffi::{OsStr, OsString},
+        path::PathBuf,
+    };
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(path: &Option<PathBuf>, into: S) -> Result<S::Ok, S::Error> {
+        path.as_deref()
+            .map(|path| -> &OsStr { path.as_os_str() })
+            .serialize(into)
+    }
+
+    pub fn deserialize<'a, D: Deserializer<'a>>(from: D) -> Result<Option<PathBuf>, D::Error> {
+        Ok(Option::<OsString>::deserialize(from)?.map(PathBuf::from))
+    }
+}
+
 pub mod paths {
     use std::{
         ffi::{OsStr, OsString},

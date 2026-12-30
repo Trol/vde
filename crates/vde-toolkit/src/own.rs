@@ -1,7 +1,4 @@
-use std::{
-    sync::mpsc::{Sender, channel},
-    thread,
-};
+use std::{sync::Arc, thread, time::Duration};
 
 use vde_config::{OwnText, Settings};
 use vde_core::{Chord, Key, Modifiers};
@@ -13,6 +10,7 @@ use crate::{
     app::{Command, own_name},
     desk::{Desk, Post},
     element::{Drops, Element, Leaf, Setting, Sign, Text, Tone},
+    resting::Resting,
     sheet::{Change, Group, POINTS, Reach, Row, Sheet, ticked, to_choose_from},
     words,
 };
@@ -45,7 +43,7 @@ pub struct OwnSettings {
     program: String,
     settings: Settings,
     on_their_way: Vec<Change>,
-    keeper: Option<Sender<Change>>,
+    keeper: Option<Arc<Resting<Change>>>,
     installed: Option<Installed>,
     sought: String,
     is_open: bool,
@@ -146,11 +144,12 @@ impl OwnSettings {
     fn change<M: From<OwnAsked> + Send + 'static>(&mut self, change: Change, post: &Post<M>) {
         change.make(&mut self.settings);
 
-        let keeper = self.keeper.get_or_insert_with(|| kept_by(post.clone()));
+        let keeper = self
+            .keeper
+            .get_or_insert_with(|| Arc::new(kept_by(post.clone())));
 
-        if keeper.send(change.clone()).is_ok() {
-            self.on_their_way.push(change);
-        }
+        keeper.keep(change.clone());
+        self.on_their_way.push(change);
     }
 
     pub fn view<M>(&self, name: &str, fill: impl FnOnce(&mut Rows<'_, M>)) -> Element<M>
@@ -380,27 +379,22 @@ fn as_or_unlike_the_desktop(is_its_own: bool) -> &'static str {
     }
 }
 
-fn kept_by<M: From<OwnAsked> + Send + 'static>(post: Post<M>) -> Sender<Change> {
-    let (sender, changes) = channel::<Change>();
+fn kept_by<M: From<OwnAsked> + Send + 'static>(post: Post<M>) -> Resting<Change> {
+    const AT_REST: Duration = Duration::from_millis(300);
 
-    thread::spawn(move || {
-        while let Ok(first) = changes.recv() {
-            let all: Vec<Change> = [first].into_iter().chain(changes.try_iter()).collect();
-            let kept = Settings::change(|settings| {
-                for change in &all {
-                    change.make(settings);
-                }
-            });
-
-            if let Err(error) = kept {
-                post.send(OwnAsked::NotKept(words::not_saved(error.to_string())).into());
+    Resting::after(AT_REST, move |all: Vec<Change>| {
+        let kept = Settings::change(|settings| {
+            for change in &all {
+                change.make(settings);
             }
+        });
 
-            post.send(OwnAsked::Kept(all.len()).into());
+        if let Err(error) = kept {
+            post.send(OwnAsked::NotKept(words::not_saved(error.to_string())).into());
         }
-    });
 
-    sender
+        post.send(OwnAsked::Kept(all.len()).into());
+    })
 }
 
 #[cfg(test)]

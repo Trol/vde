@@ -23,6 +23,8 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error(transparent)]
+    UsualNotKept { source: vde_programs::Error },
     #[error("{}", words::error_not_asked())]
     NotAsked {
         #[source]

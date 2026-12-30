@@ -1,8 +1,7 @@
 use std::{sync::Arc, thread};
 
-use parking_lot::Mutex;
 use vde_programs::{Entry as Program, FOLDER, Mimes, Openers};
-use vde_toolkit::{Desk, Element, Offer, Offers, Post, Setting};
+use vde_toolkit::{Element, Offer, Offers, Post, Resting, Setting};
 use vde_words::common;
 
 use crate::{
@@ -10,6 +9,7 @@ use crate::{
     faces::Faces,
     sheet::{Row, Sheet},
     words,
+    writing::Write,
 };
 
 const WEB_SOUGHT: [&str; 2] = ["x-scheme-handler/http", "x-scheme-handler/https"];
@@ -57,7 +57,6 @@ pub struct Defaults {
     openers: Openers,
     mimes: Arc<Mimes>,
     is_loaded: bool,
-    saving: Arc<Mutex<()>>,
 }
 
 impl Kind {
@@ -113,15 +112,14 @@ impl Defaults {
     pub fn look(&self, post: &Post<Message>) {
         let post = post.clone();
 
-        thread::spawn(move || {
-            post.send(Message::Defaults(Asked::Loaded(
-                Arc::new(Openers::load()),
-                Arc::new(Mimes::load()),
-            )));
-        });
+        thread::spawn(move || post.send(Message::Defaults(Self::loaded())));
     }
 
-    pub fn take(&mut self, asked: Asked, desk: &mut Desk<Message>) {
+    pub fn loaded() -> Asked {
+        Asked::Loaded(Arc::new(Openers::load()), Arc::new(Mimes::load()))
+    }
+
+    pub fn take(&mut self, asked: Asked, keeper: Option<&Resting<Write>>) {
         match asked {
             Asked::Loaded(openers, mimes) => {
                 self.openers = Arc::unwrap_or_clone(openers);
@@ -132,21 +130,9 @@ impl Defaults {
             Asked::Choose(kind, id) => {
                 self.openers.remember_usual(kind.written(), &id);
 
-                let saving = Arc::clone(&self.saving);
-                let mut openers = self.openers.clone();
-                let post = desk.post();
-
-                thread::spawn(move || {
-                    let _guard = saving.lock();
-
-                    if let Err(error) = openers.make_usual_for(kind.written(), &id) {
-                        post.send(Message::Failed(words::not_saved(error)));
-                        post.send(Message::Defaults(Asked::Loaded(
-                            Arc::new(Openers::load()),
-                            Arc::new(Mimes::load()),
-                        )));
-                    }
-                });
+                if let Some(keeper) = keeper {
+                    keeper.keep(Write::Usual(kind, id));
+                }
             }
         }
     }
@@ -284,7 +270,6 @@ mod tests {
             openers,
             mimes: Arc::new(Mimes::default()),
             is_loaded: true,
-            ..Defaults::default()
         };
 
         assert!(defaults.openers_of(Kind::Web).is_empty());

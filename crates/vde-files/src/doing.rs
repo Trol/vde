@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
@@ -9,14 +9,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use vde_programs::FOLDER;
 use vde_toolkit::{
     Desk, wayland,
     widgets::{Entry, Icon, Question},
 };
 use vde_words::common;
 use vde_work::{
-    About, Allowed, Bin, Clash, Done, Going, May, Outcome, Told, Trouble, Way, Weight, Whose, Why,
-    Work, checked_name, is_a_bin, is_on_the_same_drive, name_of,
+    About, Allowed, Bin, Clash, Done, Going, May, One, Outcome, Told, Trouble, Way, Weight, Whose,
+    Why, Work, checked_name, is_a_bin, is_on_the_same_drive, name_of,
 };
 
 use crate::{
@@ -41,6 +42,10 @@ pub enum Deed {
     Take(bool),
     Paste,
     Drop(Vec<PathBuf>, PathBuf),
+    LookedAt(u64, Work, Vec<PathBuf>),
+    Dropped(Vec<PathBuf>, PathBuf, Between),
+    Found(Box<About>, Vec<String>),
+    FoundAnew(u64, Vec<One>),
     ThrowAway,
     Delete,
     EmptyTheBin,
@@ -61,6 +66,12 @@ pub enum Naming {
     AFile,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Between {
+    into_a_bin: bool,
+    is_one_drive: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Cut {
     paths: Vec<PathBuf>,
@@ -70,12 +81,12 @@ pub(crate) struct Cut {
 pub struct Clashing {
     work: Work,
     cut: Option<Cut>,
+    pub there: Vec<PathBuf>,
 }
 
-impl Clashing {
-    pub fn clashes(&self) -> Vec<PathBuf> {
-        self.work.clashes()
-    }
+pub struct Looking {
+    number: u64,
+    cut: Option<Cut>,
 }
 
 pub struct Running {
@@ -90,8 +101,10 @@ pub struct Running {
 #[derive(Default)]
 pub struct Doing {
     pub running: Vec<Running>,
+    pub looking: Vec<Looking>,
     pub clashing: Option<Clashing>,
     pub naming: Option<Naming>,
+    pub selects: usize,
     pub typed: String,
     pub troubles: Vec<String>,
     pub cut: Rc<HashSet<PathBuf>>,
@@ -130,13 +143,8 @@ impl Naming {
         }
     }
 
-    pub fn selects(&self) -> usize {
+    fn selects(&self, is_a_folder: bool) -> usize {
         let name = self.at_first();
-        let is_a_folder = match self {
-            Self::Anew(path) => path.is_dir(),
-            Self::AFolder => true,
-            Self::AFile => false,
-        };
 
         name.find(".tar.")
             .or_else(|| name.rfind('.'))
@@ -146,6 +154,10 @@ impl Naming {
 }
 
 impl Doing {
+    fn is_at_work(&self) -> bool {
+        !self.running.is_empty() || !self.looking.is_empty()
+    }
+
     pub fn lose_what_the_helper_did(&mut self) -> bool {
         let before = self.running.len();
 
@@ -161,7 +173,7 @@ impl Doing {
 
 impl Files {
     pub fn is_in_the_bin(&self) -> bool {
-        is_a_bin(self.shown().path())
+        self.shown().listing.folder.is_a_bin()
     }
 
     pub fn does(&mut self, deed: Deed, desk: &mut Desk<Message>) {
@@ -189,7 +201,18 @@ impl Files {
             Deed::TakeTheName => self.take_the_name(desk),
             Deed::Take(are_cut) => self.take_with(are_cut, desk),
             Deed::Paste => desk.paste_files(),
-            Deed::Drop(paths, into) => self.offer_what_to_do(paths, &into, desk),
+            Deed::Drop(paths, into) => Self::look_between(paths, into, desk),
+            Deed::LookedAt(number, work, there) => self.looked_at(number, work, there, desk),
+            Deed::Dropped(paths, into, between) => {
+                self.offer_what_to_do(paths, &into, between, desk);
+            }
+            Deed::Found(about, kinds) => self.show_what_was_found(*about, kinds, desk),
+
+            Deed::FoundAnew(number, all) => {
+                if self.doing.about.number == number {
+                    self.doing.about.all = all;
+                }
+            }
             Deed::ThrowAway => self.throw_away(desk),
             Deed::Delete => self.ask_to_delete(self.shown().listing.chosen_paths(), desk),
             Deed::Undo => self.undo(desk),
@@ -211,7 +234,14 @@ impl Files {
             }
 
             Deed::Name(naming) => {
+                let is_a_folder = match &naming {
+                    Naming::Anew(path) => self.kind_of(path) == FOLDER,
+                    Naming::AFolder => true,
+                    Naming::AFile => false,
+                };
+
                 self.doing.typed = naming.at_first();
+                self.doing.selects = naming.selects(is_a_folder);
                 self.doing.naming = Some(naming);
                 desk.raise(view::NAMING);
             }
@@ -231,6 +261,7 @@ impl Files {
 
             Deed::LeaveAnyway => {
                 self.doing.leaves = true;
+                self.doing.looking.clear();
 
                 let numbers: Vec<u64> = self
                     .doing
@@ -257,23 +288,61 @@ impl Files {
     }
 
     fn tell_about(&mut self, paths: &[PathBuf], desk: &mut Desk<Message>) {
-        const EVERY: Duration = Duration::from_millis(150);
-
         self.stop_counting();
         self.doing.last += 1;
+        self.doing.properties = None;
+        self.doing.about = About {
+            number: self.doing.last,
+            ..About::default()
+        };
 
-        let number = self.doing.last;
-        let about = About::of(paths, number);
+        let listed: Vec<(PathBuf, Option<String>)> = paths
+            .iter()
+            .map(|path| {
+                let entry = self.shown().listing.entry_at(path);
+
+                (path.clone(), entry.map(|entry| entry.kind.clone()))
+            })
+            .collect();
+        let (number, mimes, post) = (self.doing.last, Arc::clone(&self.mimes), desk.post());
+
+        thread::spawn(move || {
+            let paths: Vec<PathBuf> = listed.iter().map(|(path, _)| path.clone()).collect();
+            let about = About::of(&paths, number);
+            let listed: HashMap<PathBuf, Option<String>> = listed.into_iter().collect();
+
+            let kinds = about
+                .all
+                .iter()
+                .map(|one| {
+                    listed
+                        .get(&one.path)
+                        .cloned()
+                        .flatten()
+                        .unwrap_or_else(|| mimes.of_a_file(&one.path))
+                })
+                .collect();
+
+            post.send(Message::Do(Deed::Found(Box::new(about), kinds)))
+        });
+    }
+
+    fn show_what_was_found(&mut self, about: About, kinds: Vec<String>, desk: &mut Desk<Message>) {
+        const EVERY: Duration = Duration::from_millis(150);
+
+        let number = about.number;
+
+        if number != self.doing.about.number {
+            return;
+        }
 
         if about.all.is_empty() {
-            self.doing.properties = None;
             desk.say(words::gone_now());
             return;
         }
 
         let going = Arc::new(Going::new(|_| {}));
         let (post, all, still) = (desk.post(), about.paths(), Arc::clone(&going));
-        let kinds = all.iter().map(|path| self.kind_of(path)).collect();
 
         self.doing.about = about;
         self.doing.properties = Some(Properties {
@@ -299,6 +368,19 @@ impl Files {
             }
 
             post.send(Message::Do(Deed::Weighs(number, whole, true)))
+        });
+    }
+
+    fn look_at_the_told_again(&self, desk: &Desk<Message>) {
+        if self.doing.about.all.is_empty() {
+            return;
+        }
+
+        let (mut about, post) = (self.doing.about.clone(), desk.post());
+
+        thread::spawn(move || {
+            about.look_again();
+            post.send(Message::Do(Deed::FoundAnew(about.number, about.all)))
         });
     }
 
@@ -333,7 +415,7 @@ impl Files {
     }
 
     pub fn leave(&mut self, desk: &mut Desk<Message>) {
-        if self.doing.running.is_empty() {
+        if !self.doing.is_at_work() {
             desk.close();
             return;
         }
@@ -350,7 +432,7 @@ impl Files {
     }
 
     fn leave_once_done(&self, desk: &mut Desk<Message>) {
-        if self.doing.leaves && self.doing.running.is_empty() {
+        if self.doing.leaves && !self.doing.is_at_work() {
             desk.close();
         }
     }
@@ -394,6 +476,11 @@ impl Files {
             .is_some_and(|clashing| matches(&clashing.cut))
             || self
                 .doing
+                .looking
+                .iter()
+                .any(|looking| matches(&looking.cut))
+            || self
+                .doing
                 .running
                 .iter()
                 .any(|running| matches(&running.cut))
@@ -411,13 +498,47 @@ impl Files {
     }
 
     fn start_work_for(&mut self, work: Work, cut: Option<Cut>, desk: &mut Desk<Message>) {
-        if !work.clashes().is_empty() {
-            self.doing.clashing = Some(Clashing { work, cut });
-            desk.raise(view::CLASHING);
+        if !matches!(work, Work::Bring { .. }) {
+            self.start_now_for(work, cut, desk);
             return;
         }
 
-        self.start_now_for(work, cut, desk);
+        self.doing.last += 1;
+
+        let (number, post) = (self.doing.last, desk.post());
+
+        self.doing.looking.push(Looking { number, cut });
+        thread::spawn(move || {
+            let there = work.clashes();
+
+            post.send(Message::Do(Deed::LookedAt(number, work, there)))
+        });
+    }
+
+    fn looked_at(
+        &mut self,
+        number: u64,
+        work: Work,
+        there: Vec<PathBuf>,
+        desk: &mut Desk<Message>,
+    ) {
+        let Some(at) = self
+            .doing
+            .looking
+            .iter()
+            .position(|looking| looking.number == number)
+        else {
+            return;
+        };
+        let Looking { cut, .. } = self.doing.looking.remove(at);
+
+        if there.is_empty() {
+            self.start_now_for(work, cut, desk);
+            return;
+        }
+
+        self.doing.clashing = Some(Clashing { work, cut, there });
+        desk.raise(view::CLASHING);
     }
 
     fn decide(&mut self, clash: Clash, desk: &mut Desk<Message>) {
@@ -428,6 +549,7 @@ impl Files {
                 paths, into, way, ..
             },
             cut,
+            ..
         }) = self.doing.clashing.take()
         {
             self.start_now_for(
@@ -576,7 +698,7 @@ impl Files {
             }
         }
 
-        self.doing.about.look_again();
+        self.look_at_the_told_again(desk);
         self.show_what_came(outcome, desk);
         self.tell_what_failed(&outcome.failed, desk);
 
@@ -740,16 +862,34 @@ impl Files {
         desk.copy_files(wayland::Files { paths, are_cut });
     }
 
-    fn offer_what_to_do(&mut self, paths: Vec<PathBuf>, into: &Path, desk: &mut Desk<Message>) {
+    fn look_between(paths: Vec<PathBuf>, into: PathBuf, desk: &Desk<Message>) {
         let paths: Vec<PathBuf> = paths
             .into_iter()
-            .filter(|path| path != into && path.parent() != Some(into))
+            .filter(|path| *path != into && path.parent() != Some(&into))
             .collect();
-        let Some(first) = paths.first() else {
+        let Some(first) = paths.first().cloned() else {
             return;
         };
+        let post = desk.post();
 
-        if is_a_bin(into) {
+        thread::spawn(move || {
+            let between = Between {
+                into_a_bin: is_a_bin(&into),
+                is_one_drive: is_on_the_same_drive(&first, &into),
+            };
+
+            post.send(Message::Do(Deed::Dropped(paths, into, between)))
+        });
+    }
+
+    fn offer_what_to_do(
+        &mut self,
+        paths: Vec<PathBuf>,
+        into: &Path,
+        between: Between,
+        desk: &mut Desk<Message>,
+    ) {
+        if between.into_a_bin {
             self.start_now(Work::Bin(paths), desk);
             return;
         }
@@ -772,7 +912,7 @@ impl Files {
             entry(Icon::Copy, words::drop_copy(), Way::Copy),
         ];
 
-        if !is_on_the_same_drive(first, into) {
+        if !between.is_one_drive {
             ways.reverse();
         }
 
@@ -922,13 +1062,17 @@ mod tests {
             Arc,
             atomic::{AtomicU64, Ordering},
         },
+        time::Duration,
     };
 
     use vde_toolkit::{App, Desk, Wish, wayland};
     use vde_work::{Clash, Done, Outcome, Trouble, Why, Work};
 
     use super::{Deed, Naming, typed_name};
-    use crate::{files::Files, view};
+    use crate::{
+        files::{Files, Message},
+        view,
+    };
 
     struct Temp(PathBuf);
 
@@ -950,6 +1094,18 @@ mod tests {
     impl Drop for Temp {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn looked(files: &mut Files, desk: &mut Desk<Message>) {
+        const PATIENCE: Duration = Duration::from_secs(10);
+
+        while !files.doing.looking.is_empty() {
+            let message = desk.next_posted(PATIENCE).expect("an answer");
+
+            if matches!(message, Message::Do(Deed::LookedAt(..))) {
+                files.update(message, desk);
+            }
         }
     }
 
@@ -1073,6 +1229,7 @@ mod tests {
 
         files.doing.cut = Rc::new(HashSet::from([a.clone()]));
         files.bring(cut_files(vec![a.clone()]), &mut desk);
+        looked(&mut files, &mut desk);
 
         assert!(files.doing.clashing.is_some());
         assert!(files.doing.cut.contains(&a));
@@ -1085,6 +1242,7 @@ mod tests {
         assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
 
         files.bring(cut_files(vec![a.clone()]), &mut desk);
+        looked(&mut files, &mut desk);
         files.leaf_turned(view::CLASHING, false, &mut desk);
 
         assert!(files.doing.clashing.is_none());
@@ -1109,6 +1267,7 @@ mod tests {
 
         files.doing.cut = Rc::new(HashSet::from([a.clone()]));
         files.bring(cut_files(vec![a.clone()]), &mut desk);
+        looked(&mut files, &mut desk);
 
         assert_eq!(files.doing.running.len(), 1);
         assert!(files.doing.cut.contains(&a));
@@ -1148,6 +1307,7 @@ mod tests {
 
         files.doing.cut = Rc::new(HashSet::from([a.clone(), b.clone()]));
         files.bring(cut_files(vec![a.clone(), b.clone()]), &mut desk);
+        looked(&mut files, &mut desk);
 
         let number = files.doing.running[0].number;
         let outcome = Outcome {
@@ -1185,6 +1345,7 @@ mod tests {
 
         files.doing.cut = Rc::new(HashSet::from([a.clone(), b.clone()]));
         files.bring(cut_files(vec![a.clone(), b.clone()]), &mut desk);
+        looked(&mut files, &mut desk);
 
         let number = files.doing.running[0].number;
 
@@ -1199,6 +1360,7 @@ mod tests {
         assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
 
         files.bring(cut_files(vec![a.clone(), b.clone()]), &mut desk);
+        looked(&mut files, &mut desk);
 
         let second = files.doing.running[0].number;
 
@@ -1223,6 +1385,7 @@ mod tests {
         assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
 
         files.bring(cut_files(vec![b.clone()]), &mut desk);
+        looked(&mut files, &mut desk);
 
         let third = files.doing.running[0].number;
 
@@ -1264,6 +1427,7 @@ mod tests {
 
         files.doing.cut = Rc::new(HashSet::from([a.clone()]));
         files.bring(cut_files(vec![a.clone()]), &mut desk);
+        looked(&mut files, &mut desk);
 
         let number = files.doing.running[0].number;
 
@@ -1289,6 +1453,7 @@ mod tests {
         fs::write(&c, "c").unwrap();
         files.take_paths(vec![b.clone()], true, &mut desk);
         files.bring(cut_files(vec![b.clone()]), &mut desk);
+        looked(&mut files, &mut desk);
 
         let second = files.doing.running[0].number;
 
@@ -1327,11 +1492,17 @@ mod tests {
         let pasted = cut_files(vec![a]);
 
         files.bring(pasted.clone(), &mut desk);
+        files.bring(pasted.clone(), &mut desk);
+
+        assert_eq!(files.doing.looking.len(), 1);
+
+        looked(&mut files, &mut desk);
 
         assert!(files.doing.clashing.is_some());
         assert!(files.doing.running.is_empty());
 
         files.bring(pasted.clone(), &mut desk);
+        looked(&mut files, &mut desk);
 
         assert!(files.doing.clashing.is_some());
         assert!(files.doing.running.is_empty());
@@ -1342,6 +1513,7 @@ mod tests {
         assert_eq!(files.doing.running.len(), 1);
 
         files.bring(pasted, &mut desk);
+        looked(&mut files, &mut desk);
 
         assert_eq!(files.doing.running.len(), 1);
     }

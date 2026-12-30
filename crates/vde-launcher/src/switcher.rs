@@ -1,13 +1,17 @@
 use std::{
     collections::HashMap,
     rc::Rc,
-    sync::mpsc::{Receiver, RecvTimeoutError},
+    sync::{
+        Arc,
+        mpsc::{Receiver, RecvTimeoutError},
+    },
     thread,
     time::{Duration, Instant},
 };
 
+use parking_lot::Mutex;
 use vde_core::{Picture, Size};
-use vde_programs::Icons;
+use vde_programs::{Dress, Entry, Shelf};
 use vde_toolkit::{
     App, Cell, Desk, Drawn, Element, Place, Ready, Tone,
     config::Switcher as SwitchedBy,
@@ -15,7 +19,7 @@ use vde_toolkit::{
     widgets::{Icon, Ink, Rect, Sketch, mixed},
 };
 
-use crate::{error::Result, words};
+use crate::{error::Result, programs::Programs, words};
 
 const SIDE: u32 = 48;
 const WIDE: i32 = 112;
@@ -25,9 +29,16 @@ const BETWEEN: i32 = 10;
 const NAME: i32 = 36;
 const WITHIN: i32 = 10;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Pictures {
-    known: HashMap<String, Option<Picture>>,
+    known: Arc<Mutex<HashMap<String, Option<Picture>>>>,
+}
+
+pub struct Faces {
+    pub pictures: Pictures,
+    pub programs: Programs,
+    pub shelf: Arc<Mutex<Shelf>>,
+    pub dress: Dress,
 }
 
 struct Switcher {
@@ -35,6 +46,7 @@ struct Switcher {
     at: usize,
     steps: Option<Receiver<usize>>,
     looks: Looks,
+    faces: Faces,
 }
 
 enum Looks {
@@ -52,33 +64,44 @@ struct Grid {
 #[derive(Clone, Copy, Debug)]
 enum Message {
     Chosen(usize),
+    Pictured,
     Over,
 }
 
 impl Pictures {
-    pub fn forget(&mut self) {
-        self.known.clear();
+    fn of(&self, window: &ToSwitchTo) -> Option<Picture> {
+        self.known.lock().get(&window.app_id).cloned().flatten()
     }
+}
 
-    fn of(&mut self, windows: &[ToSwitchTo], icons: &mut Icons) -> Vec<Option<Picture>> {
-        let is_known = |app_id: &str| self.known.contains_key(app_id);
+impl Faces {
+    fn draw(&self, app_ids: Vec<String>, told: impl FnOnce() + Send + 'static) {
+        let pictures = self.pictures.clone();
+        let (shelf, dress) = (Arc::clone(&self.shelf), self.dress.clone());
 
-        if windows.iter().any(|window| !is_known(&window.app_id)) {
-            let programs = vde_programs::all();
+        let draw = move |programs: Arc<Vec<Entry>>| {
+            thread::spawn(move || {
+                let mut shelf = shelf.lock();
 
-            for window in windows {
-                self.known.entry(window.app_id.clone()).or_insert_with(|| {
-                    let program = vde_programs::of_a_window(&programs, &window.app_id)?;
+                let icons = shelf.icons(&dress);
 
-                    icons.drawn(program.icon.as_deref()?, SIDE)
-                });
-            }
+                for app_id in app_ids {
+                    let picture = vde_programs::of_a_window(&programs, &app_id)
+                        .and_then(|program| icons.drawn(program.icon.as_deref()?, SIDE));
+
+                    pictures.known.lock().insert(app_id, picture);
+                }
+
+                told();
+            });
+        };
+        let known = self.programs.known();
+
+        if known.is_empty() {
+            self.programs.read_anew(draw);
+        } else {
+            draw(known);
         }
-
-        windows
-            .iter()
-            .map(|window| self.known.get(&window.app_id).cloned().flatten())
-            .collect()
     }
 }
 
@@ -251,7 +274,16 @@ impl App for Switcher {
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
-        let post = desk.post();
+        let (post, pictured) = (desk.post(), desk.post());
+        let app_ids = self
+            .windows
+            .iter()
+            .map(|(window, _)| window.app_id.clone())
+            .collect();
+
+        self.faces.draw(app_ids, move || {
+            pictured.send(Message::Pictured);
+        });
 
         if let Some(steps) = self.steps.take() {
             thread::spawn(move || {
@@ -285,6 +317,13 @@ impl App for Switcher {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Chosen(at) => self.at = at,
+
+            Message::Pictured => {
+                for (window, picture) in &mut self.windows {
+                    *picture = self.faces.pictures.of(window);
+                }
+            }
+
             Message::Over => desk.close(),
         }
     }
@@ -306,14 +345,12 @@ pub fn show(
         steps,
     }: Switching,
     by: SwitchedBy,
-    pictures: &mut Pictures,
-    icons: &mut Icons,
+    faces: Faces,
     ready: &Ready,
 ) -> Result<()> {
     let Some(at) = held_long_enough(&steps) else {
         return Ok(());
     };
-    let pictures = pictures.of(&windows, icons);
     let looks = match by {
         SwitchedBy::Icons => Looks::Icons,
         SwitchedBy::Pictures => Looks::Pictures {
@@ -322,11 +359,21 @@ pub fn show(
         },
     };
 
+    let windows = windows
+        .into_iter()
+        .map(|window| {
+            let picture = faces.pictures.of(&window);
+
+            (window, picture)
+        })
+        .collect();
+
     Ok(ready.run(Switcher {
-        windows: windows.into_iter().zip(pictures).collect(),
+        windows,
         at,
         steps: Some(steps),
         looks,
+        faces,
     })?)
 }
 
@@ -347,11 +394,63 @@ fn held_long_enough(steps: &Receiver<usize>) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use std::{sync::mpsc::channel, thread, time::Duration};
+    use std::{
+        sync::{Arc, mpsc::channel},
+        thread,
+        time::Duration,
+    };
 
+    use parking_lot::Mutex;
     use vde_core::Size;
+    use vde_programs::{Dress, Entry, Shelf};
+    use vde_toolkit::{App, Desk, wayland::ToSwitchTo};
 
-    use super::{Grid, held_long_enough};
+    use super::{Faces, Grid, Looks, Message, Pictures, Programs, Switcher, held_long_enough};
+
+    #[test]
+    fn windows_are_switched_while_the_icons_are_still_being_read() {
+        const PATIENCE: Duration = Duration::from_secs(10);
+
+        let shelf = Arc::<Mutex<Shelf>>::default();
+        let faces = Faces {
+            pictures: Pictures::default(),
+            programs: Programs::read_by(|| {
+                vec![Entry::of_a_command("Mail".to_owned(), "mail".to_owned())]
+            }),
+            shelf: Arc::clone(&shelf),
+            dress: Dress::default(),
+        };
+        let held = shelf.lock();
+        let (shown, is_shown) = channel();
+
+        thread::spawn(move || {
+            let window = ToSwitchTo {
+                title: "Mail".to_owned(),
+                app_id: "Mail".to_owned(),
+            };
+            let mut switcher = Switcher {
+                windows: vec![(window, None)],
+                at: 0,
+                steps: None,
+                looks: Looks::Icons,
+                faces,
+            };
+            let mut desk = Desk::default();
+
+            switcher.begin(&mut desk);
+            shown.send(None).unwrap();
+            shown.send(desk.next_posted(PATIENCE)).unwrap();
+        });
+
+        assert!(matches!(is_shown.recv_timeout(PATIENCE), Ok(None)));
+
+        drop(held);
+
+        assert!(matches!(
+            is_shown.recv_timeout(PATIENCE),
+            Ok(Some(Message::Pictured))
+        ));
+    }
 
     #[test]
     fn a_quick_switch_shows_no_list_and_a_longer_one_begins_where_it_stands() {

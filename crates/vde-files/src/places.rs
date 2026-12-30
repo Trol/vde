@@ -25,12 +25,16 @@ pub struct Places {
 }
 
 impl Places {
-    pub fn here() -> Self {
-        let home = env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let said = own_folders();
-
+    pub fn known() -> Self {
         Self {
-            own: own(&home, &said),
+            own: own(&home(), "", |_| false),
+            favourites: Vec::new(),
+        }
+    }
+
+    pub fn here() -> Self {
+        Self {
+            own: own(&home(), &own_folders(), Path::is_dir),
             favourites: favourites_in(&fs::read_to_string(bookmarks()).unwrap_or_default()),
         }
     }
@@ -46,38 +50,59 @@ impl Places {
         self.favourites.iter().any(|place| place.path == path)
     }
 
-    pub fn keep(&mut self, path: &Path, is_kept: bool) -> io::Result<()> {
+    pub fn keep(&mut self, path: &Path, is_kept: bool) {
         self.favourites.retain(|place| place.path != path);
 
         if is_kept {
-            self.favourites.push(Place {
-                path: path.to_path_buf(),
-                name: name_of(path),
-                icon: "folder",
-                sign: Icon::Folder,
-            });
+            self.favourites.push(favourite(path.to_path_buf(), ""));
         }
+    }
+}
 
-        let lines: String = self
-            .favourites
-            .iter()
-            .map(|place| {
-                let address = address_of(&place.path);
+pub fn write_a_favourite(path: &Path, is_kept: bool) -> io::Result<()> {
+    write_into(&bookmarks(), path, is_kept)
+}
 
-                if place.name == name_of(&place.path) {
-                    format!("{address}\n")
-                } else {
-                    format!("{address} {}\n", place.name)
-                }
-            })
-            .collect();
-        let file = bookmarks();
+fn write_into(file: &Path, path: &Path, is_kept: bool) -> io::Result<()> {
+    let before = match fs::read_to_string(file) {
+        Ok(before) => before,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error),
+    };
+    let is_of_it = |line: &str| {
+        let address = line.split_once(' ').map_or(line, |(address, _)| address);
 
-        if let Some(folder) = file.parent() {
-            fs::create_dir_all(folder)?;
-        }
+        path_of(address).is_some_and(|known| known == path)
+    };
+    let after: String = before
+        .lines()
+        .filter(|line| !is_of_it(line))
+        .map(str::to_owned)
+        .chain(is_kept.then(|| address_of(path)))
+        .map(|line| format!("{line}\n"))
+        .collect();
 
-        fs::write(file, lines)
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+
+    fs::write(file, after)
+}
+
+fn home() -> PathBuf {
+    env::home_dir().unwrap_or_else(|| PathBuf::from("/"))
+}
+
+fn favourite(path: PathBuf, name: &str) -> Place {
+    Place {
+        name: if name.is_empty() {
+            name_of(&path)
+        } else {
+            name.to_owned()
+        },
+        path,
+        icon: "folder",
+        sign: Icon::Folder,
     }
 }
 
@@ -92,7 +117,7 @@ fn bookmarks() -> PathBuf {
     of_settings().join("gtk-3.0/bookmarks")
 }
 
-fn own(home: &Path, said: &str) -> Vec<Place> {
+fn own(home: &Path, said: &str, is_there: impl Fn(&Path) -> bool) -> Vec<Place> {
     type Label = fn() -> &'static str;
 
     const KNOWN: [(&str, &str, Label, &str, Icon); 7] = [
@@ -158,7 +183,7 @@ fn own(home: &Path, said: &str) -> Vec<Place> {
         .filter_map(|(key, usual, name, icon, sign)| {
             let path = own_folder_said_in(said, home, key, usual);
 
-            (path != home && path.is_dir()).then(|| place(path, name(), icon, sign))
+            (path != home && is_there(&path)).then(|| place(path, name(), icon, sign))
         });
 
     std::iter::once(place(
@@ -181,27 +206,41 @@ fn favourites_in(text: &str) -> Vec<Place> {
     text.lines()
         .filter_map(|line| {
             let (address, name) = line.split_once(' ').unwrap_or((line, ""));
-            let path = path_of(address)?;
 
-            Some(Place {
-                name: if name.is_empty() {
-                    name_of(&path)
-                } else {
-                    name.to_owned()
-                },
-                path,
-                icon: "folder",
-                sign: Icon::Folder,
-            })
+            Some(favourite(path_of(address)?, name))
         })
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::{
+        env, fs,
+        path::{Path, PathBuf},
+        process,
+    };
 
-    use super::{favourites_in, own};
+    use super::{favourites_in, own, write_into};
+
+    #[test]
+    fn a_favourite_is_kept_and_dropped_without_touching_what_others_wrote() {
+        let folder = env::temp_dir().join(format!("vde-files-places-{}", process::id()));
+        let file = folder.join("bookmarks");
+
+        write_into(&file, Path::new("/a b"), true).unwrap();
+
+        assert_eq!(fs::read_to_string(&file).unwrap(), "file:///a%20b\n");
+
+        fs::write(&file, "smb://host/x\nfile:///srv/c Work\nfile:///a%20b\n").unwrap();
+        write_into(&file, Path::new("/a b"), false).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "smb://host/x\nfile:///srv/c Work\n"
+        );
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn favourites_are_those_of_every_other_program() {
@@ -225,6 +264,7 @@ mod tests {
         let places = own(
             Path::new("/"),
             "# made up\nXDG_DOWNLOAD_DIR=\"/usr\"\nXDG_MUSIC_DIR=\"$HOME/etc\"\nXDG_VIDEOS_DIR=\"/none\"\n",
+            Path::is_dir,
         );
         let of = |name: &str| {
             places

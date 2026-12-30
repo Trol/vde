@@ -19,6 +19,7 @@ use rustix::{
 pub struct Watch {
     changes: Arc<OwnedFd>,
     folders: Arc<Mutex<HashMap<i32, PathBuf>>>,
+    wanted: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
 impl Watch {
@@ -27,6 +28,7 @@ impl Watch {
         let watch = Self {
             changes: Arc::new(changes),
             folders: Arc::default(),
+            wanted: Arc::default(),
         };
         let watched = watch.clone();
 
@@ -35,38 +37,63 @@ impl Watch {
     }
 
     pub fn look_at(&self, folders: &[PathBuf]) {
-        let wanted: HashSet<&PathBuf> = folders.iter().collect();
-        let mut known = self.folders.lock();
+        self.want(folders);
+        self.catch_up();
+    }
 
-        known.retain(|number, folder| {
-            let stays = wanted.contains(folder);
+    pub fn look_at_soon(&self, folders: &[PathBuf]) {
+        let watch = self.clone();
 
-            if !stays {
-                let _ = inotify::remove_watch(&*self.changes, *number);
-            }
+        self.want(folders);
+        thread::spawn(move || watch.catch_up());
+    }
 
-            stays
-        });
+    fn want(&self, folders: &[PathBuf]) {
+        *self.wanted.lock() = folders.iter().cloned().collect();
+    }
 
-        for folder in wanted {
-            let is_known = known.values().any(|known| known == folder);
-            let watched = (!is_known).then(|| {
-                inotify::add_watch(
-                    &*self.changes,
-                    folder,
-                    WatchFlags::CREATE
-                        | WatchFlags::DELETE
-                        | WatchFlags::MOVED_FROM
-                        | WatchFlags::MOVED_TO
-                        | WatchFlags::CLOSE_WRITE
-                        | WatchFlags::ATTRIB
-                        | WatchFlags::DELETE_SELF
-                        | WatchFlags::MOVE_SELF,
-                )
+    fn catch_up(&self) {
+        let unknown: Vec<PathBuf> = {
+            let mut known = self.folders.lock();
+            let wanted = self.wanted.lock().clone();
+
+            known.retain(|number, folder| {
+                let stays = wanted.contains(folder);
+
+                if !stays {
+                    let _ = inotify::remove_watch(&*self.changes, *number);
+                }
+
+                stays
             });
+            wanted
+                .into_iter()
+                .filter(|folder| !known.values().any(|known| known == folder))
+                .collect()
+        };
 
-            if let Some(Ok(number)) = watched {
-                known.insert(number, folder.clone());
+        for folder in unknown {
+            let watched = inotify::add_watch(
+                &*self.changes,
+                &folder,
+                WatchFlags::CREATE
+                    | WatchFlags::DELETE
+                    | WatchFlags::MOVED_FROM
+                    | WatchFlags::MOVED_TO
+                    | WatchFlags::CLOSE_WRITE
+                    | WatchFlags::ATTRIB
+                    | WatchFlags::DELETE_SELF
+                    | WatchFlags::MOVE_SELF,
+            );
+            let Ok(number) = watched else {
+                continue;
+            };
+            let mut known = self.folders.lock();
+
+            if self.wanted.lock().contains(&folder) {
+                known.insert(number, folder);
+            } else {
+                let _ = inotify::remove_watch(&*self.changes, number);
             }
         }
     }

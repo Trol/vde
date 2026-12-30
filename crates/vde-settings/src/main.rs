@@ -5,18 +5,19 @@ mod numbers;
 mod pages;
 mod sheet;
 mod words;
+mod writing;
 
 use std::{
     env,
     path::PathBuf,
-    process::{Child, Command, ExitCode},
+    process::{Child, ExitCode},
     rc::Rc,
+    sync::Arc,
     thread,
 };
 
 use vde_config::{
-    ADMINISTRATORS_FILE, Administrator, Layout, Lock, Notifiers, Page, Screen, Settings, Trial,
-    Watch,
+    ADMINISTRATORS_FILE, Administrator, Layout, Lock, Notifiers, Page, Settings, Watch,
 };
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Picture, Size};
@@ -25,8 +26,8 @@ use vde_programs::{Dress, own_icons};
 use vde_status::{Battery, Leaving, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
-    Alone, App, Aside, AskedAgain, Desk, Element, Frame, Item, Leaf, Spot, Started, Stroke, Text,
-    Tone, render::Fonts, widgets,
+    Alone, App, Aside, AskedAgain, Desk, Element, Frame, Item, Leaf, Resting, Spot, Started,
+    Stroke, Text, Tone, render::Fonts, widgets,
 };
 use vde_words::common;
 use vde_work::{Asked, Choosing, Chosen, Rule, Sort, answered_by};
@@ -49,6 +50,7 @@ use crate::{
         shortcuts::{self, Shortcuts, Struck, Wanted},
     },
     sheet::{Body, Change, Group},
+    writing::{Write, end, writing},
 };
 
 #[derive(Default)]
@@ -74,7 +76,7 @@ pub struct SettingsApp {
     notifiers: Notifiers,
     connections: Connections,
     settings: Settings,
-    administrator: Administrator,
+    administrator: Arc<Administrator>,
     choices: Choices,
     screens: Screens,
     place: Option<Place>,
@@ -89,11 +91,14 @@ pub struct SettingsApp {
     pub has_a_battery: bool,
     pub has_a_lid: bool,
     is_kept: bool,
+    keeper: Option<Resting<Write>>,
+    on_their_way: usize,
+    has_missed_a_change: bool,
+    moves_screens: bool,
     icon: Option<Picture>,
     big_icon: Option<Picture>,
     pub faces: Faces,
     alone: Option<Alone>,
-    keeping: Option<Child>,
     numbers: Option<Child>,
 }
 
@@ -121,6 +126,7 @@ pub enum Message {
     Strike(Wanted, Option<Chord>),
     Bind(Wanted, Option<Chord>),
     Ready,
+    Kept(usize, std::result::Result<Box<Settings>, String>),
     Pack(String, Vec<Picture>),
     Network(network::Asked),
     Bluetooth(bluetooth::Asked),
@@ -136,7 +142,7 @@ pub enum Message {
     CanHibernate(bool),
     Icons(Option<Picture>, Option<Picture>),
     Faces(Painted),
-    Ruled,
+    Ruled(Arc<Administrator>),
     AskedAgain(AskedAgain),
 }
 
@@ -163,50 +169,80 @@ impl SettingsApp {
         let before = self.settings.screens.clone();
         let folders = self.settings.folders();
 
-        if !self.is_kept {
-            change.make(&mut self.settings);
-            self.look_at_the_folders(folders.as_deref(), desk);
-            return;
+        change.make(&mut self.settings);
+        self.look_at_the_folders(folders.as_deref(), desk);
+
+        if let Some(keeper) = &self.keeper {
+            self.moves_screens |= self.settings.screens != before;
+            self.on_their_way += 1;
+            keeper.keep(Write::Change(change.clone()));
         }
+    }
 
-        match self.keep(change) {
-            Ok(settings) => self.settings = settings,
+    fn keep_by(
+        &mut self,
+        lock: impl Fn() -> vde_config::Result<Lock> + Send + 'static,
+        desk: &Desk<Message>,
+    ) {
+        self.keeper = Some(writing(lock, desk.post()));
+    }
 
-            Err(error) => {
-                change.make(&mut self.settings);
-                desk.say(words::not_saved(error));
+    fn kept(
+        &mut self,
+        count: usize,
+        kept: std::result::Result<Box<Settings>, String>,
+        desk: &mut Desk<Message>,
+    ) {
+        self.on_their_way = self.on_their_way.saturating_sub(count);
+
+        let is_all_kept = self.on_their_way == 0;
+
+        match kept {
+            Ok(settings) if is_all_kept => {
+                self.wear(&settings, desk);
+
+                if std::mem::take(&mut self.has_missed_a_change)
+                    && let Some(keeper) = &self.keeper
+                {
+                    keeper.keep(Write::ReadAgain);
+                }
+            }
+
+            Ok(_) => {}
+
+            Err(told) => {
+                self.has_missed_a_change = false;
+                desk.say(told);
             }
         }
 
-        self.look_at_the_folders(folders.as_deref(), desk);
-
-        if self.settings.screens != before {
+        if is_all_kept && std::mem::take(&mut self.moves_screens) {
             Known::looked_for_later(&desk.post());
         }
     }
 
-    fn keep(&mut self, change: &Change) -> vde_config::Result<Settings> {
-        let (settings, trial) = keep_under(Lock::on_settings()?, change)?;
-        let Some(trial) = trial else {
-            return Ok(settings);
-        };
+    fn wear(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
+        let looks = |settings: &Settings| (settings.icons.theme.clone(), settings.appearance);
+        let looks_else = looks(&self.settings) != looks(settings);
+        let wall_is_another = !self.settings.wallpaper.is_the_same_as(&settings.wallpaper);
+        let folders = self.settings.folders();
+        let screens_are_others = self.settings.screens != settings.screens;
 
-        end(self.keeping.take());
+        self.settings = settings.clone();
 
-        let asking =
-            env::current_exe().and_then(|own| Command::new(own).arg(keeping::ASKED_BY).spawn());
+        if looks_else {
+            self.look_for_the_icons(desk);
+        }
 
-        match asking {
-            Ok(asking) => {
-                self.keeping = Some(asking);
-                Ok(settings)
-            }
+        self.look_at_the_folders(folders.as_deref(), desk);
 
-            Err(error) => {
-                eprintln!("vde-settings: nobody asks about the screens: {error}");
-                trial.take_back()?;
-                Settings::load()
-            }
+        if wall_is_another {
+            self.walls
+                .look(settings, self.wallpaper_screen.as_deref(), &desk.post());
+        }
+
+        if screens_are_others {
+            Known::looked_for_later(&desk.post());
         }
     }
 
@@ -260,7 +296,7 @@ impl SettingsApp {
 
         thread::spawn(move || {
             while watch.wait().is_ok() {
-                post.send(Message::Ruled);
+                post.send(Message::Ruled(Arc::new(Administrator::read())));
             }
         });
     }
@@ -293,7 +329,7 @@ impl SettingsApp {
         self.sought.clear();
 
         match page {
-            Page::Beginning => self.beginning.look(),
+            Page::Beginning => self.beginning.look(&desk.post()),
             Page::Defaults => self.defaults.look(&desk.post()),
             Page::Notifications => Self::look_for_notifiers(desk),
             Page::Appearance => self.look_at_what_is_shown(desk),
@@ -489,6 +525,10 @@ impl App for SettingsApp {
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
+        if self.is_kept {
+            self.keep_by(Lock::on_settings, desk);
+        }
+
         self.look_for_the_icons(desk);
         About::look(desk.adapter().map(str::to_owned), &desk.post());
 
@@ -501,7 +541,7 @@ impl App for SettingsApp {
         }
 
         Self::follow_the_administrator(desk);
-        self.administrator = Administrator::read();
+        self.administrator = Arc::new(Administrator::read());
 
         self.has_a_battery = Battery::is_here();
         self.has_a_lid = has_a_lid();
@@ -527,28 +567,12 @@ impl App for SettingsApp {
     }
 
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
-        let looks = |settings: &Settings| (settings.icons.theme.clone(), settings.appearance);
-        let looks_else = looks(&self.settings) != looks(settings);
-        let wall_is_another = !self.settings.wallpaper.is_the_same_as(&settings.wallpaper);
-        let folders = self.settings.folders();
-        let screens_are_others = self.settings.screens != settings.screens;
-
-        self.settings = settings.clone();
-
-        if looks_else {
-            self.look_for_the_icons(desk);
+        if self.on_their_way > 0 {
+            self.has_missed_a_change = true;
+            return;
         }
 
-        self.look_at_the_folders(folders.as_deref(), desk);
-
-        if wall_is_another {
-            self.walls
-                .look(settings, self.wallpaper_screen.as_deref(), &desk.post());
-        }
-
-        if screens_are_others {
-            Known::looked_for_later(&desk.post());
-        }
+        self.wear(settings, desk);
     }
 
     fn view(&self) -> Element<Message> {
@@ -658,7 +682,8 @@ impl App for SettingsApp {
 
             Message::Seek(sought) => self.sought = sought,
             Message::SeekInTheLeaf(sought) => self.sought_in_the_leaf = sought,
-            Message::Ruled => self.administrator = Administrator::read(),
+            Message::Ruled(administrator) => self.administrator = administrator,
+            Message::Kept(count, kept) => self.kept(count, kept, desk),
             Message::Change(change) => self.change(&change, desk),
 
             Message::Take(change) => {
@@ -763,14 +788,16 @@ impl App for SettingsApp {
             }
 
             Message::Faces(painted) => self.faces.learn(painted),
-            Message::Beginning(asked) => self.beginning.take(asked, desk),
+            Message::Beginning(asked) => {
+                self.beginning.take(asked, self.keeper.as_ref(), desk);
+            }
 
             Message::Defaults(asked) => {
                 if let defaults::Asked::Loaded(openers, _) = &asked {
                     self.shortcuts.programs = openers.programs().to_vec();
                 }
 
-                self.defaults.take(asked, desk);
+                self.defaults.take(asked, self.keeper.as_ref());
             }
 
             Message::About(about) => self.about = *about,
@@ -806,38 +833,6 @@ fn large(text: &str) -> Element<Message> {
         tone: Tone::Plain,
         is_bold: true,
     })
-}
-
-fn keep_under(lock: Lock, change: &Change) -> vde_config::Result<(Settings, Option<Trial>)> {
-    let mut settings = lock.read()?;
-
-    let before = settings.screens.clone();
-
-    change.make(&mut settings);
-
-    let usual = Screen::default();
-    let may_not_be_seen = settings
-        .screens
-        .iter()
-        .any(|(name, screen)| screen.may_not_be_seen_as(before.get(name).unwrap_or(&usual)));
-    let trial = if may_not_be_seen {
-        let trial = lock.trial();
-
-        trial.begin(&before)?;
-        Some(trial)
-    } else {
-        None
-    };
-
-    lock.write(&settings)?;
-    Ok((settings, trial))
-}
-
-fn end(child: Option<Child>) {
-    if let Some(mut child) = child {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
 }
 
 fn a_folder_chosen(folder: Option<PathBuf>) -> std::io::Result<Option<PathBuf>> {
@@ -921,15 +916,102 @@ fn done() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, process};
+    use std::{
+        env,
+        fs::{self, OpenOptions},
+        path::PathBuf,
+        process,
+        sync::mpsc::channel,
+        thread,
+        time::Duration,
+    };
 
-    use vde_config::{Lock, Screen, Settings};
+    use rustix::fs::{CWD, FileType, Mode, mknodat};
+    use vde_config::{Lock, Settings};
     use vde_core::Edge;
-    use vde_theme::Appearance;
     use vde_toolkit::{App, Desk};
 
-    use super::{Message, SettingsApp, keep_under};
+    use super::{Message, SettingsApp};
     use crate::sheet::Change;
+
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    fn scratch(name: &str) -> PathBuf {
+        let folder = env::temp_dir().join(format!("vde-settings-{name}-{}", process::id()));
+
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn a_change_is_written_once_it_rests_and_never_on_the_thread_that_draws() {
+        let folder = scratch("pipe");
+        let path = folder.join("settings.toml");
+
+        mknodat(CWD, &path, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).unwrap();
+
+        let (done, is_done) = channel();
+        let of_the_app = path.clone();
+        let app = thread::spawn(move || {
+            let mut app = SettingsApp::default();
+            let mut desk = Desk::default();
+
+            app.keep_by(move || Lock::on(&of_the_app), &desk);
+
+            for wide in [300.0, 301.0, 302.0] {
+                app.update(Message::Widen(Some(wide)), &mut desk);
+            }
+
+            done.send(app.settings.preferences.sidebar).unwrap();
+        });
+
+        assert_eq!(is_done.recv_timeout(PATIENCE), Ok(Some(302)));
+
+        let held = OpenOptions::new().write(true).open(&path).unwrap();
+
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "").unwrap();
+        drop(held);
+        app.join().unwrap();
+
+        assert_eq!(
+            Settings::read(&path).unwrap().preferences.sidebar,
+            Some(302)
+        );
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn what_another_changed_while_ones_own_waited_is_not_lost() {
+        let folder = scratch("another");
+        let path = folder.join("settings.toml");
+        let of_the_app = path.clone();
+        let mut app = SettingsApp::default();
+        let mut desk = Desk::default();
+
+        app.keep_by(move || Lock::on(&of_the_app), &desk);
+        app.update(
+            Message::Change(Change::by(|settings| settings.desks.count = 6)),
+            &mut desk,
+        );
+        Settings::change_at(&path, |settings| settings.panel.edge = Edge::Top).unwrap();
+        app.settled(&Settings::read(&path).unwrap(), &mut desk);
+
+        assert_eq!(app.settings.desks.count, 6);
+
+        while app.on_their_way > 0 {
+            let message = desk.next_posted(PATIENCE).expect("what was kept");
+
+            app.update(message, &mut desk);
+        }
+
+        assert_eq!(app.settings.desks.count, 6);
+        assert_eq!(app.settings.panel.edge, Edge::Top);
+        assert_eq!(Settings::read(&path).unwrap(), app.settings);
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn the_width_of_the_side_is_remembered_and_put_back() {
@@ -943,60 +1025,5 @@ mod tests {
         settings.update(Message::Widen(None), &mut desk);
 
         assert_eq!(settings.settings.preferences.sidebar, None);
-    }
-
-    #[test]
-    fn a_change_by_another_between_two_changes_survives() {
-        let folder = env::temp_dir().join(format!("vde-settings-keep-{}", process::id()));
-        let path = folder.join("settings.toml");
-        let first = Change::by(|settings| settings.appearance = Appearance::Light);
-        let second = Change::by(|settings| settings.desks.count = 6);
-
-        let (after_first, trial) = keep_under(Lock::on(&path).unwrap(), &first).unwrap();
-
-        assert!(trial.is_none());
-        assert_eq!(after_first.appearance, Appearance::Light);
-
-        Settings::change_at(&path, |settings| settings.panel.edge = Edge::Top).unwrap();
-
-        let (after_second, trial) = keep_under(Lock::on(&path).unwrap(), &second).unwrap();
-
-        assert!(trial.is_none());
-        assert_eq!(after_second.appearance, Appearance::Light);
-        assert_eq!(after_second.panel.edge, Edge::Top);
-        assert_eq!(after_second.desks.count, 6);
-        assert_eq!(Settings::read(&path).unwrap(), after_second);
-
-        let _ = fs::remove_dir_all(&folder);
-    }
-
-    #[test]
-    fn a_trial_keeps_the_screens_from_the_file_not_an_older_copy() {
-        let folder = env::temp_dir().join(format!("vde-settings-trial-{}", process::id()));
-        let path = folder.join("settings.toml");
-        let scaled = Screen {
-            scale: Some(1.5),
-            ..Screen::default()
-        };
-
-        Settings::change_at(&path, |settings| {
-            settings.screens.insert("DP-1".to_owned(), scaled.clone());
-        })
-        .unwrap();
-
-        let turn_off = Change::by(|settings| {
-            settings.screens.entry("DP-1".to_owned()).or_default().is_on = false;
-        });
-        let (after, trial) = keep_under(Lock::on(&path).unwrap(), &turn_off).unwrap();
-        let trial = trial.expect("a trial for turning off a screen");
-
-        assert!(!after.screens["DP-1"].is_on);
-        assert!(trial.is_on());
-
-        trial.take_back().unwrap();
-
-        assert_eq!(Settings::read(&path).unwrap().screens["DP-1"], scaled);
-
-        let _ = fs::remove_dir_all(&folder);
     }
 }

@@ -20,6 +20,9 @@ vde-toolkit.workspace = true
 vde-words.workspace = true
 vde-work.workspace = true
 
+[dev-dependencies]
+rustix.workspace = true
+
 [build-dependencies]
 vde-words-build.workspace = true
 

@@ -1149,10 +1149,24 @@ mod tests {
         send(files, Message::Do(Deed::Properties(asked)));
     }
 
+    fn tell_about(files: &mut Files, paths: &[PathBuf]) {
+        let mut desk = Desk::default();
+
+        files.update(Message::Do(Deed::TellAbout(paths.to_vec())), &mut desk);
+
+        let found = desk
+            .next_posted(Duration::from_secs(10))
+            .expect("what was found");
+
+        assert!(matches!(found, Message::Do(Deed::Found(..))));
+
+        files.update(found, &mut desk);
+    }
+
     fn told_about(folder: &Path, paths: &[PathBuf], kinds: &[&str]) -> Files {
         let mut files = Files::new(folder.to_path_buf());
 
-        send(&mut files, Message::Do(Deed::TellAbout(paths.to_vec())));
+        tell_about(&mut files, paths);
 
         let shown = files.doing.properties.as_mut().unwrap();
 
@@ -1659,11 +1673,9 @@ mod tests {
 
         choose(&mut files, "Opens with", "Second");
 
-        assert!(
-            fs::read_to_string(list)
-                .unwrap()
-                .contains("text/plain=Second.desktop")
-        );
+        wait_until(|| {
+            fs::read_to_string(&list).is_ok_and(|text| text.contains("text/plain=Second.desktop"))
+        });
         assert_eq!(
             row(&shown(&files), "Opens with"),
             Some("Opens with: Second ▾")
@@ -1714,10 +1726,7 @@ mod tests {
         let scratch = Scratch::new("gone");
         let mut files = Files::new(scratch.0.clone());
 
-        send(
-            &mut files,
-            Message::Do(Deed::TellAbout(vec![scratch.at("never")])),
-        );
+        tell_about(&mut files, &[scratch.at("never")]);
 
         assert!(files.dialog().is_none());
     }

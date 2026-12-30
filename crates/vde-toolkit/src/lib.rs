@@ -19,6 +19,7 @@ mod picking;
 mod plea;
 mod quick;
 mod raised;
+mod resting;
 pub mod sheet;
 mod sheets;
 mod stage;
@@ -63,5 +64,6 @@ pub use crate::{
         Beside, Blank, Chip, Heed, Lead, Mark, Password, Quick, Row, RowEnd, Seek, Slider, Square,
         Switch, Title,
     },
+    resting::Resting,
     starting::said_to_a_new_program,
 };

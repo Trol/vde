@@ -1,6 +1,7 @@
 use std::{
     path::PathBuf,
     sync::mpsc::{Receiver, Sender, channel},
+    time::Duration,
 };
 
 use vde_wayland::{Files, Sides, Waker};
@@ -217,6 +218,10 @@ impl<M> Desk<M> {
 
     pub fn post(&self) -> Post<M> {
         self.post.clone()
+    }
+
+    pub fn next_posted(&self, within: Duration) -> Option<M> {
+        self.posted.recv_timeout(within).ok()
     }
 
     pub fn wishes(&self) -> &[Wish] {

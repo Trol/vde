@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
+    thread,
 };
 
 use vde_programs::Mimes;
@@ -31,12 +32,21 @@ pub enum Choice {
     Over,
     OnlyThe(usize),
     Answer(usize, String),
+    Looked(Vec<PathBuf>, There),
     Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum There {
+    Folder,
+    File,
+    Nothing,
 }
 
 pub struct Chooser {
     pub asked: Choosing,
     name: String,
+    looks_at: Option<Vec<PathBuf>>,
 }
 
 #[derive(Clone, Debug)]
@@ -44,6 +54,18 @@ pub struct Only {
     are_folders: bool,
     sort: Option<Sort>,
     mimes: Arc<Mimes>,
+}
+
+impl There {
+    fn at(path: &Path) -> Self {
+        if path.is_dir() {
+            Self::Folder
+        } else if path.exists() {
+            Self::File
+        } else {
+            Self::Nothing
+        }
+    }
 }
 
 impl Only {
@@ -107,20 +129,28 @@ impl Files {
                 .map_or_else(|| name.clone(), name_of),
             _ => String::new(),
         };
-        let chosen = asked.chosen.clone().filter(|path| path.is_file());
-        let folder = asked
+        let otherwise: Vec<PathBuf> = asked
             .chosen
             .as_deref()
             .and_then(Path::parent)
             .map(Path::to_path_buf)
             .into_iter()
             .chain(asked.folder.take())
-            .find(|folder| folder.is_dir());
+            .chain([home()])
+            .collect();
+        let path = asked.chosen.as_ref().unwrap_or(&otherwise[0]).clone();
 
-        let path = chosen.or(folder).unwrap_or_else(home);
         let mut files = Self::new(path);
 
-        files.chooser = Some(Chooser { asked, name });
+        for seen in files.seen.values_mut() {
+            seen.otherwise.clone_from(&otherwise);
+        }
+
+        files.chooser = Some(Chooser {
+            asked,
+            name,
+            looks_at: None,
+        });
         files.look_only_for_what_is_wanted();
         files
     }
@@ -167,6 +197,7 @@ impl Files {
             Choice::Cancel => desk.close(),
             Choice::Accept => self.accept(desk),
             Choice::Over => self.answer(self.wanted_paths(), desk),
+            Choice::Looked(paths, there) => self.looked(paths, there, desk),
 
             Choice::OnlyThe(sort) => {
                 chooser.asked.sort = sort;
@@ -185,14 +216,71 @@ impl Files {
 
     fn accept(&mut self, desk: &mut Desk<Message>) {
         let paths = self.wanted_paths();
+        let Some(chooser) = &mut self.chooser else {
+            return;
+        };
+        let Some(first) = paths.first().cloned() else {
+            return;
+        };
+
+        if matches!(
+            chooser.asked.wanted,
+            Wanted::Folders { .. } | Wanted::AFolderFor { .. }
+        ) {
+            self.answer(paths, desk);
+            return;
+        }
+
+        if chooser.looks_at.as_ref() == Some(&paths) {
+            return;
+        }
+
+        chooser.looks_at = None;
+
+        let listing = &self.shown().listing;
+
+        if first.parent() == Some(&listing.folder.path) {
+            let there = match listing.entry_at(&first) {
+                Some(entry) if entry.is_folder => There::Folder,
+                Some(_) => There::File,
+                None => There::Nothing,
+            };
+
+            self.accept_what_is(paths, there, desk);
+            return;
+        }
+
+        if let Some(chooser) = &mut self.chooser {
+            chooser.looks_at = Some(paths.clone());
+        }
+
+        let post = desk.post();
+
+        thread::spawn(move || {
+            let there = There::at(&first);
+
+            post.send(Message::Choose(Choice::Looked(paths, there)))
+        });
+    }
+
+    fn looked(&mut self, paths: Vec<PathBuf>, there: There, desk: &mut Desk<Message>) {
+        let is_still_wanted = self.wanted_paths() == paths;
+        let Some(chooser) = &mut self.chooser else {
+            return;
+        };
+
+        if chooser.looks_at.take().as_ref() == Some(&paths) && is_still_wanted {
+            self.accept_what_is(paths, there, desk);
+        }
+    }
+
+    fn accept_what_is(&mut self, paths: Vec<PathBuf>, there: There, desk: &mut Desk<Message>) {
         let Some(chooser) = &self.chooser else {
             return;
         };
 
-        match (&chooser.asked.wanted, paths.as_slice()) {
-            (_, []) => {}
-
-            (Wanted::Files { .. } | Wanted::ANewFile { .. }, [folder]) if folder.is_dir() => {
+        match (&chooser.asked.wanted, paths.as_slice(), there) {
+            (_, [_], There::Folder) => {
                 if let Some(chooser) = &mut self.chooser
                     && chooser.name.contains('/')
                 {
@@ -202,7 +290,7 @@ impl Files {
                 self.go(paths[0].clone(), desk);
             }
 
-            (Wanted::ANewFile { .. }, [path]) if path.exists() => desk.ask(
+            (Wanted::ANewFile { .. }, [path], There::File) => desk.ask(
                 Question::new(
                     words::choose_write_over_title(name_of(path)),
                     words::choose_write_over_about().to_owned(),
@@ -241,6 +329,10 @@ impl Files {
         let Some(chooser) = &self.chooser else {
             return Vec::new();
         };
+        if !self.shown().is_read {
+            return Vec::new();
+        }
+
         let listing = &self.shown().listing;
         let here = || listing.folder.path.clone();
 
@@ -446,7 +538,7 @@ pub fn asked(files: &Files) -> Option<Leaf<Message>> {
 
 #[cfg(test)]
 mod tests {
-    use std::{ffi::OsStr, path::PathBuf, sync::Arc};
+    use std::{ffi::OsStr, path::PathBuf, sync::Arc, time::Duration};
 
     use vde_toolkit::{App, Desk, Pick};
     use vde_work::{Choosing, Folder, Rule, Sort, Trouble, Wanted};
@@ -463,7 +555,7 @@ mod tests {
                 None => return,
             }
         };
-        let read = Folder::read(asked.path, &files.mimes).map_err(Trouble::from);
+        let read = Folder::read(asked.found(), &files.mimes).map_err(Trouble::from);
 
         files.update(Message::Read(tab, asked.number, Arc::new(read), None), desk);
     }
@@ -545,6 +637,51 @@ mod tests {
         settle(&mut files, &mut desk);
 
         assert_eq!(files.shown().path(), OsStr::new("/etc/systemd"));
+    }
+
+    #[test]
+    fn a_folder_typed_as_a_name_is_looked_at_off_the_thread_that_takes_the_keys() {
+        let mut files = choosing(Choosing {
+            folder: Some(PathBuf::from("/etc")),
+            wanted: Wanted::ANewFile {
+                name: "/usr".to_owned(),
+            },
+            ..Choosing::default()
+        });
+        let mut desk = Desk::default();
+
+        files.update(Message::Choose(Choice::Accept), &mut desk);
+
+        assert!(files.shown().asked.is_none());
+
+        let message = desk
+            .next_posted(Duration::from_secs(10))
+            .expect("an answer");
+
+        files.update(message, &mut desk);
+        settle(&mut files, &mut desk);
+
+        assert_eq!(files.shown().path(), OsStr::new("/usr"));
+    }
+
+    #[test]
+    fn what_was_chosen_before_is_shown_or_else_the_folder_that_was_asked_for() {
+        let at = |chosen: &str| {
+            let files = choosing(Choosing {
+                folder: Some(PathBuf::from("/usr")),
+                chosen: Some(PathBuf::from(chosen)),
+                ..Choosing::default()
+            });
+            let shown = files.shown();
+
+            (shown.path().to_path_buf(), shown.listing.chosen_paths())
+        };
+
+        assert_eq!(
+            at("/etc/passwd"),
+            (PathBuf::from("/etc"), vec![PathBuf::from("/etc/passwd")])
+        );
+        assert_eq!(at("/no/such/file").0, PathBuf::from("/usr"));
     }
 
     #[test]

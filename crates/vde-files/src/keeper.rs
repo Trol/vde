@@ -1,88 +1,97 @@
 use std::{
-    path::PathBuf,
-    sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
-    thread::{self, JoinHandle},
+    path::{Path, PathBuf},
     time::Duration,
 };
 
-use vde_toolkit::config::{self, Lock};
+use vde_programs::Openers;
+use vde_toolkit::{
+    Resting,
+    config::{self, Lock},
+};
 
-use crate::{error::Error, orders::Orders};
+use crate::{error::Error, orders::Orders, places};
 
 #[derive(Clone, Debug)]
 pub enum Kept {
     Settings(config::Files),
     Orders(Orders),
+    Favourite {
+        path: PathBuf,
+        is_kept: bool,
+    },
+    Usual {
+        kind: String,
+        program: String,
+        list: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug)]
 pub struct Keeper {
-    keeps: Option<Sender<Kept>>,
-    writer: Option<JoinHandle<()>>,
+    resting: Resting<Kept>,
 }
 
 impl Keeper {
     pub fn writing(orders: Option<PathBuf>, told: impl Fn(Error) + Send + 'static) -> Self {
-        let (keeps, kept) = channel();
-        let writer = thread::spawn(move || write_once_at_rest(&kept, orders, &told));
+        const AT_REST: Duration = Duration::from_millis(300);
 
         Self {
-            keeps: Some(keeps),
-            writer: Some(writer),
+            resting: Resting::after(AT_REST, move |waiting| {
+                write(waiting, orders.as_deref(), &told);
+            }),
         }
     }
 
     pub fn keep(&self, kept: Kept) {
-        if let Some(keeps) = &self.keeps {
-            let _ = keeps.send(kept);
-        }
+        self.resting.keep(kept);
     }
 }
 
-impl Drop for Keeper {
-    fn drop(&mut self) {
-        self.keeps = None;
+fn write(waiting: Vec<Kept>, orders: Option<&Path>, told: &impl Fn(Error)) {
+    let mut settings = None;
+    let mut of_folders = None;
 
-        if let Some(writer) = self.writer.take() {
-            let _ = writer.join();
-        }
-    }
-}
+    for kept in waiting {
+        match kept {
+            Kept::Settings(files) => settings = Some(files),
+            Kept::Orders(now) => of_folders = Some(now),
 
-fn write_once_at_rest(kept: &Receiver<Kept>, orders: Option<PathBuf>, told: &impl Fn(Error)) {
-    const AT_REST: Duration = Duration::from_millis(300);
-
-    while let Ok(first) = kept.recv() {
-        let mut settings = None;
-        let mut of_folders = None;
-        let mut next = Ok(first);
-
-        while let Ok(now) = next {
-            match now {
-                Kept::Settings(files) => settings = Some(files),
-                Kept::Orders(now) => of_folders = Some(now),
+            Kept::Favourite { path, is_kept } => {
+                if let Err(source) = places::write_a_favourite(&path, is_kept) {
+                    told(Error::NotKept { source });
+                }
             }
 
-            next = kept.recv_timeout(AT_REST);
-        }
+            Kept::Usual {
+                kind,
+                program,
+                list,
+            } => {
+                let mut openers = Openers::default();
+                let made = match list {
+                    Some(list) => openers.make_usual_in(&list, &[&kind], &program),
+                    None => openers.make_usual(&kind, &program),
+                };
 
-        if let Some(files) = settings
-            && let Err(error) = Lock::on_settings().and_then(|lock| keep_files(&lock, &files))
-        {
-            told(Error::ViewNotKept {
-                source: Box::new(error),
-            });
+                if let Err(source) = made {
+                    told(Error::UsualNotKept { source });
+                }
+            }
         }
+    }
 
-        if let Some((changed, path)) = of_folders.zip(orders.as_ref())
-            && let Err(source) = changed.write_to(path)
-        {
-            told(Error::OrdersNotKept { source });
-        }
+    if let Some(files) = settings
+        && let Err(error) = Lock::on_settings().and_then(|lock| keep_files(&lock, &files))
+    {
+        told(Error::ViewNotKept {
+            source: Box::new(error),
+        });
+    }
 
-        if matches!(next, Err(RecvTimeoutError::Disconnected)) {
-            return;
-        }
+    if let Some((changed, path)) = of_folders.zip(orders)
+        && let Err(source) = changed.write_to(path)
+    {
+        told(Error::OrdersNotKept { source });
     }
 }
 

@@ -7,9 +7,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use vde_programs::Mimes;
+use vde_programs::{FOLDER, Mimes};
 use vde_toolkit::{Chosen, Pick, config};
-use vde_work::{Entry, Folder, title_of};
+use vde_work::{Entry, Folder, UNKNOWN};
 
 use crate::choosing::Only;
 
@@ -29,6 +29,7 @@ pub struct Asked {
     pub number: u64,
     step: Step,
     chooses: Vec<OsString>,
+    otherwise: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -64,6 +65,8 @@ pub struct Seen {
     pub sought: Option<String>,
     pub asked: Option<Asked>,
     pub only: Option<Arc<Only>>,
+    pub otherwise: Vec<PathBuf>,
+    pub is_read: bool,
     arranging: u64,
     before: Vec<PathBuf>,
     after: Vec<PathBuf>,
@@ -87,6 +90,21 @@ impl Listing {
     }
 
     pub fn kind_of(&self, path: &Path, mimes: &Mimes) -> String {
+        if path == self.folder.path {
+            return FOLDER.to_owned();
+        }
+
+        self.entry_at(path).map_or_else(
+            || {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+
+                mimes.of_a_name(&name).unwrap_or(UNKNOWN).to_owned()
+            },
+            |entry| entry.kind.clone(),
+        )
+    }
+
+    pub fn entry_at(&self, path: &Path) -> Option<&Entry> {
         let name = path.file_name();
 
         self.folder
@@ -94,7 +112,21 @@ impl Listing {
             .iter()
             .filter(|_| path.parent() == Some(&self.folder.path))
             .find(|entry| Some(entry.name.as_os_str()) == name)
-            .map_or_else(|| mimes.of_a_file(path), |entry| entry.kind.clone())
+    }
+}
+
+impl Asked {
+    pub fn found(&self) -> PathBuf {
+        match self.path.parent() {
+            Some(above) if self.path.is_file() => above.to_path_buf(),
+
+            _ => self
+                .otherwise
+                .iter()
+                .find(|folder| folder.is_dir())
+                .unwrap_or(&self.path)
+                .clone(),
+        }
     }
 }
 
@@ -141,6 +173,8 @@ impl Seen {
             sought: None,
             asked: None,
             only: None,
+            otherwise: Vec::new(),
+            is_read: false,
             arranging: 0,
             before: Vec::new(),
             after: Vec::new(),
@@ -176,6 +210,7 @@ impl Seen {
             number,
             step,
             chooses,
+            otherwise: std::mem::take(&mut self.otherwise),
         });
     }
 
@@ -201,9 +236,18 @@ impl Seen {
 
     #[must_use]
     pub fn take(&mut self, folder: Folder, ready: Option<Ready>, by: &config::Files) -> bool {
-        let Some(asked) = self.asked.take() else {
+        let Some(mut asked) = self.asked.take() else {
             return false;
         };
+
+        if asked.path.parent() == Some(&folder.path)
+            && let Some(name) = asked.path.file_name()
+        {
+            asked.chooses = vec![name.to_owned()];
+        }
+
+        self.is_read = true;
+
         let left = self.listing.folder.path.clone();
         let is_another = left != folder.path;
 
@@ -416,7 +460,7 @@ impl Seen {
     }
 
     pub fn title(&self) -> String {
-        title_of(self.path())
+        self.listing.folder.title()
     }
 }
 

@@ -16,8 +16,10 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [M] `vde-files`, `vde-settings` and `vde-launcher`: no disk or share is waited for while drawing or typing: what a file is, whether a folder is far away,
-  settings saved with every step of a slider in `vde-settings`, programs read anew each time.
+- [S] `vde-panel` and `vde-editor`: no disk or share is waited for while drawing or typing: the start menu reads what was used, and the editor watches
+  folders, on the thread that draws.
+- [S] `vde-files`, `vde-settings` and `vde-launcher` begin without waiting for the home folder: the settings, the kinds of files, the orders of folders,
+  fonts, themes and keyboard layouts are read before the first window.
 - [S] `vde-files`: previews of pictures on shares only where they are small, as each is read whole now.
 
 ## 2. What programs may do

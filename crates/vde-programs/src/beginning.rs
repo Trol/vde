@@ -41,6 +41,10 @@ impl Beginners {
         })
     }
 
+    pub fn in_folders(own: PathBuf, shared: Vec<PathBuf>) -> Self {
+        Self { own, shared }
+    }
+
     pub fn all(&self) -> Vec<Beginner> {
         self.for_the(&Person::here())
     }

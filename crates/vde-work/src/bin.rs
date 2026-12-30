@@ -673,6 +673,18 @@ pub fn holds(folder: &Path) -> bool {
             .is_some_and(|root| root.join(INFO).is_dir() && is_a_root(root))
 }
 
+pub(crate) fn is_named_as_one(folder: &Path) -> bool {
+    let is_of_a_drive = folder.ends_with(FILES)
+        && folder.parent().is_some_and(|root| {
+            let name = root.file_name().unwrap_or_default().to_string_lossy();
+            let above = root.parent().and_then(Path::file_name);
+
+            name.starts_with(".Trash-") || above.is_some_and(|above| above == ".Trash")
+        });
+
+    is_of_a_drive || folder == Bin::of_the_person().files()
+}
+
 pub fn about(file: &Path) -> Option<About> {
     let text = fs::read_to_string(info_of(file)).ok()?;
 

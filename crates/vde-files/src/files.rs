@@ -77,6 +77,7 @@ pub enum Message {
     Counted(Counted, Option<Count>),
     Drawn(Wanted, Option<Picture>),
     Programs(Arc<Openers>),
+    Placed(Arc<Places>),
     Picked(Pick),
     Open(Vec<PathBuf>),
     ChooseAProgram(Vec<PathBuf>),
@@ -141,14 +142,6 @@ pub struct Files {
 }
 
 impl Files {
-    pub fn new(path: PathBuf) -> Self {
-        if path.is_file() {
-            Self::showing(&[path], false)
-        } else {
-            Self::at(path)
-        }
-    }
-
     pub fn showing(paths: &[PathBuf], tells_about: bool) -> Self {
         let folder = paths.first().and_then(|path| path.parent());
 
@@ -158,11 +151,11 @@ impl Files {
                 .filter_map(|path| path.file_name().map(Into::into))
                 .collect(),
             tells_about: tells_about.then(|| paths.to_vec()),
-            ..Self::at(folder.map_or_else(|| PathBuf::from("/"), Into::into))
+            ..Self::new(folder.map_or_else(|| PathBuf::from("/"), Into::into))
         }
     }
 
-    fn at(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf) -> Self {
         let tabs = Tabs::with(tab_of(&path));
 
         Self {
@@ -253,7 +246,7 @@ impl Files {
         let (mimes, post) = (Arc::clone(&self.mimes), desk.post());
 
         thread::spawn(move || {
-            let read = Folder::read(asked.path, &mimes).map_err(Trouble::from);
+            let read = Folder::read(asked.found(), &mimes).map_err(Trouble::from);
             let ready = read
                 .as_ref()
                 .ok()
@@ -378,7 +371,7 @@ impl Files {
                 .map(|seen| seen.path().to_path_buf())
                 .collect();
 
-            watch.look_at(&paths);
+            watch.look_at_soon(&paths);
         }
     }
 
@@ -552,24 +545,31 @@ impl Files {
             .iter()
             .find(|program| program.id == id);
 
-        if let Some(program) = program
-            && let Err(error) =
-                vde_programs::open(program, files, &vde_toolkit::said_to_a_new_program())
-        {
-            desk.say(told(&error));
+        if let Some(program) = program {
+            let (program, files, post) = (program.clone(), files.to_vec(), desk.post());
+
+            thread::spawn(move || {
+                let environment = vde_toolkit::said_to_a_new_program();
+
+                if let Err(error) = vde_programs::open(&program, &files, &environment) {
+                    post.send(Message::Say(told(&error)));
+                }
+            });
         }
     }
 
     pub fn make_usual(&mut self, kind: &str, id: &str, desk: &mut Desk<Message>) {
-        let openers = Arc::make_mut(&mut self.openers);
-        let kept = match &self.usual_kept_in {
-            Some(path) => openers.make_usual_in(path, &[kind], id),
-            None => openers.make_usual(kind, id),
+        Arc::make_mut(&mut self.openers).remember_usual(&[kind], id);
+
+        let usual = Kept::Usual {
+            kind: kind.to_owned(),
+            program: id.to_owned(),
+            list: self.usual_kept_in.clone(),
         };
 
-        if let Err(error) = kept {
-            desk.say(told(&error));
-        }
+        self.keeper
+            .get_or_insert_with(|| kept_by(None, desk))
+            .keep(usual);
     }
 
     fn open_with(&mut self, id: &str, files: &[PathBuf], desk: &mut Desk<Message>) {
@@ -656,9 +656,7 @@ impl Files {
             self.arrange_every_tab(desk);
         }
 
-        if let Some(keeper) = &self.keeper {
-            keeper.keep(Kept::Settings(self.by.clone()));
-        }
+        self.keep_later(Kept::Settings(self.by.clone()));
     }
 
     fn sort(&mut self, folder: &Path, sorting: Sorting) {
@@ -671,8 +669,12 @@ impl Files {
     }
 
     fn keep_the_orders(&self) {
+        self.keep_later(Kept::Orders(self.orders.clone()));
+    }
+
+    fn keep_later(&self, kept: Kept) {
         if let Some(keeper) = &self.keeper {
-            keeper.keep(Kept::Orders(self.orders.clone()));
+            keeper.keep(kept);
         }
     }
 
@@ -697,17 +699,7 @@ impl Files {
         } else {
             self.shown().path().join(typed)
         };
-        let path = tidied(&path);
-
-        if !path.is_file() {
-            self.go(path, desk);
-        } else if let Some(folder) = path.parent() {
-            self.go(folder.to_path_buf(), desk);
-
-            if let Some(name) = path.file_name() {
-                self.shown_mut().choose_once_read(vec![name.to_owned()]);
-            }
-        }
+        self.go(tidied(&path), desk);
     }
 
     fn seek(&mut self, sought: Option<String>, desk: &Desk<Message>) {
@@ -715,10 +707,12 @@ impl Files {
         self.arrange_a_tab(self.tabs.focused().id, desk);
     }
 
-    fn keep(&mut self, path: &Path, is_kept: bool, desk: &mut Desk<Message>) {
-        if let Err(source) = Rc::make_mut(&mut self.places).keep(path, is_kept) {
-            desk.say(told(&Error::NotKept { source }));
-        }
+    fn keep(&mut self, path: &Path, is_kept: bool) {
+        Rc::make_mut(&mut self.places).keep(path, is_kept);
+        self.keep_later(Kept::Favourite {
+            path: path.to_path_buf(),
+            is_kept,
+        });
     }
 
     fn commands_that_do(&self) -> Vec<Command<Message>> {
@@ -910,18 +904,19 @@ impl App for Files {
             counted.send(Message::Counted(what, count))
         }));
         self.watch = Watch::new(move |folder| changed.send(Message::Changed(folder)));
-        self.places = Rc::new(Places::here());
+        self.places = Rc::new(Places::known());
+
+        let placed = desk.post();
+
+        thread::spawn(move || placed.send(Message::Placed(Arc::new(Places::here()))));
 
         let kept_at = Orders::place();
-        let troubled = desk.post();
 
         self.orders = kept_at
             .as_deref()
             .map(Orders::load_from)
             .unwrap_or_default();
-        self.keeper = Some(Keeper::writing(kept_at, move |error: Error| {
-            troubled.send(Message::Say(told(&error)));
-        }));
+        self.keeper = Some(kept_by(kept_at, desk));
         self.plugged = Plugged::watched(desk);
         self.shares = Shares::watched(desk);
 
@@ -1041,6 +1036,7 @@ impl App for Files {
             Message::Counted(what, count) => self.counts.learn(what, count),
             Message::Drawn(wanted, picture) => self.pictures.learn(wanted, picture),
             Message::Programs(openers) => self.openers = openers,
+            Message::Placed(places) => self.places = Rc::new(Arc::unwrap_or_clone(places)),
             Message::Picked(pick) => self.pick(pick, desk),
             Message::Open(paths) => self.open_now(paths, desk),
             Message::ChooseAProgram(files) => self.choose_a_program(files, desk),
@@ -1050,7 +1046,7 @@ impl App for Files {
             Message::Typed(typed) => self.typed = Some(typed),
             Message::GoToWhatIsTyped => self.go_to_what_is_typed(desk),
             Message::Seek(sought) => self.seek(Some(sought), desk),
-            Message::Keep(path, is_kept) => self.keep(&path, is_kept, desk),
+            Message::Keep(path, is_kept) => self.keep(&path, is_kept),
             Message::Plug(plug) => self.plug(plug, desk),
             Message::Net(net) => self.go_about_the_net(net, desk),
             Message::Admin(asking) => self.administer(asking, desk),
@@ -1273,6 +1269,14 @@ impl App for Files {
     }
 }
 
+fn kept_by(orders: Option<PathBuf>, desk: &Desk<Message>) -> Keeper {
+    let troubled = desk.post();
+
+    Keeper::writing(orders, move |error: Error| {
+        troubled.send(Message::Say(told(&error)));
+    })
+}
+
 fn tab_of(path: &Path) -> Tab {
     let mut tab = Tab::of(Pane::new(String::new()));
 
@@ -1303,14 +1307,150 @@ pub fn told(error: &dyn std::error::Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::{path::PathBuf, sync::Arc};
+    use std::{
+        env, fs,
+        path::{Path, PathBuf},
+        process,
+        sync::{Arc, mpsc::channel},
+        thread,
+        time::Duration,
+    };
 
+    use rustix::fs::{CWD, FileType, Mode, mknodat};
     use vde_toolkit::{
         App, Desk, Pick, TabAsked, Zoom,
         config::{Arranged, Detail},
+        wayland,
     };
 
     use super::{Arranging, Files, Folder, Message, Trouble};
+    use crate::doing::Deed;
+
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let folder = env::temp_dir().join(format!("vde-files-{name}-{}", process::id()));
+
+            fs::create_dir_all(&folder).unwrap();
+            Self(folder)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn pipe_at(path: &Path) {
+        mknodat(CWD, path, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).unwrap();
+    }
+
+    fn answers_in_time<T: Send + 'static>(what: impl FnOnce() -> T + Send + 'static) -> T {
+        let (done, is_done) = channel();
+
+        thread::spawn(move || done.send(what()));
+        is_done
+            .recv_timeout(PATIENCE)
+            .expect("the thread that takes the keys waits for what never answers")
+    }
+
+    fn heard_until(files: &mut Files, desk: &mut Desk<Message>, is_so: impl Fn(&Files) -> bool) {
+        while !is_so(files) {
+            let message = desk.next_posted(PATIENCE).expect("an answer");
+
+            files.update(message, desk);
+        }
+    }
+
+    #[test]
+    fn what_a_file_is_is_never_asked_by_the_thread_that_takes_the_keys() {
+        let scratch = Scratch::new("pipe");
+        let pipe = scratch.0.join("pipe");
+
+        pipe_at(&pipe);
+
+        answers_in_time(move || {
+            let mut files = Files::new(PathBuf::from("/"));
+
+            files.update(
+                Message::Do(Deed::TellAbout(vec![pipe])),
+                &mut Desk::default(),
+            );
+        });
+    }
+
+    #[test]
+    fn what_a_typed_path_is_is_asked_by_the_thread_that_reads() {
+        let mut files = Files::new(PathBuf::from("/"));
+        let mut desk = Desk::default();
+
+        files.update(Message::Typed("/etc/passwd".to_owned()), &mut desk);
+        files.update(Message::GoToWhatIsTyped, &mut desk);
+
+        assert_eq!(
+            files.shown().asked.as_ref().map(|asked| asked.path.clone()),
+            Some(PathBuf::from("/etc/passwd"))
+        );
+
+        heard_until(&mut files, &mut desk, |files| files.shown().asked.is_none());
+
+        assert_eq!(files.title(), "/etc");
+        assert_eq!(
+            files.shown().listing.chosen_paths(),
+            [PathBuf::from("/etc/passwd")]
+        );
+    }
+
+    #[test]
+    fn what_is_there_already_is_looked_for_off_the_thread_that_takes_the_keys() {
+        let scratch = Scratch::new("clash");
+        let (from, into) = (scratch.0.join("from"), scratch.0.join("into"));
+
+        for folder in [&from, &into] {
+            fs::create_dir(folder).unwrap();
+            fs::write(folder.join("a"), "a").unwrap();
+        }
+
+        let mut files = Files::new(into);
+        let mut desk = Desk::default();
+
+        files.pasted(
+            wayland::Files {
+                paths: vec![from.join("a")],
+                are_cut: false,
+            },
+            &mut desk,
+        );
+
+        assert!(files.doing.clashing.is_none());
+
+        heard_until(&mut files, &mut desk, |files| {
+            files.doing.clashing.is_some()
+        });
+    }
+
+    #[test]
+    fn what_is_told_about_is_looked_at_off_the_thread_that_takes_the_keys() {
+        let mut files = Files::new(PathBuf::from("/"));
+        let mut desk = Desk::default();
+
+        files.update(
+            Message::Do(Deed::TellAbout(vec![PathBuf::from("/usr")])),
+            &mut desk,
+        );
+
+        assert!(files.doing.about.all.is_empty());
+
+        heard_until(&mut files, &mut desk, |files| {
+            files.doing.properties.is_some()
+        });
+
+        assert_eq!(files.doing.about.all.len(), 1);
+    }
 
     fn read_of(path: PathBuf, files: &Files) -> Arc<Result<Folder, Trouble>> {
         Arc::new(Folder::read(path, &files.mimes).map_err(Trouble::from))
@@ -1324,7 +1464,7 @@ mod tests {
             .collect();
 
         for (tab, asked) in asked {
-            let read = read_of(asked.path, files);
+            let read = read_of(asked.found(), files);
 
             files.update(Message::Read(tab, asked.number, read, None), desk);
         }
