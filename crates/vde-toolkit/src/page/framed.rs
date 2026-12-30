@@ -12,8 +12,9 @@ const AROUND_THE_FOOT: (f32, f32) = (18.0, 6.0);
 const LEAST_ROW: f32 = 54.0;
 const BESIDE_A_ROW: f32 = 16.0;
 const ABOVE_A_ROW: f32 = 8.0;
-const FULL: f32 = 4.0;
-const BELOW_A_SPOT: f32 = 10.0;
+const FULL: f32 = 3.0;
+const BELOW_A_SPOT: f32 = 11.0;
+const BELOW_THE_TRACK: f32 = 10.0;
 const SIGN: f32 = 18.0;
 
 impl<M: Clone> Pen<'_, '_, M> {
@@ -160,6 +161,10 @@ impl<M: Clone> Pen<'_, '_, M> {
 
     pub(super) fn draw_a_spot(&mut self, spot: &Spot<M>, rect: Rect, who: u64) {
         let deed = self.deed_of(spot.means.as_ref(), spot.menu.as_ref());
+        let whole = Rect {
+            height: tall_of_a_spot(spot, self.on.measure),
+            ..rect
+        };
         let row = Rect {
             height: self.on.of(ROW).max(self.on.measure.plain.height),
             ..rect
@@ -168,7 +173,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         if self.is_seen(rect) {
             let wear = *self.on.wear;
             let radius = self.on.of(RADIUS + 1.0);
-            let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(row);
+            let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(whole);
             let chosen = mixed(self.behind, wear.accent, 0.2);
             let over = mixed(self.behind, wear.raised, 0.8);
             let behind = match (spot.is_chosen, is_pointed) {
@@ -178,12 +183,12 @@ impl<M: Clone> Pen<'_, '_, M> {
             };
 
             if spot.is_chosen {
-                self.on.fill(row, chosen, radius);
+                self.on.fill(whole, chosen, radius);
             }
 
             self.on.glow(
                 ("spot", who),
-                row,
+                whole,
                 over,
                 radius,
                 is_pointed && !spot.is_chosen,
@@ -226,7 +231,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 let thick = self.on.of(FULL);
                 let track = Rect::new(
                     left,
-                    row.bottom() - thick / 2.0,
+                    whole.bottom() - self.on.of(BELOW_THE_TRACK) - thick,
                     (row.right() - aside - left).max(0.0),
                     thick,
                 );
@@ -240,14 +245,15 @@ impl<M: Clone> Pen<'_, '_, M> {
                     wear.accent
                 };
 
-                self.on.fill(track, wear.off, thick / 2.0);
+                self.on
+                    .fill(track, mixed(behind, wear.text, 0.14), thick / 2.0);
                 self.on.fill(taken, ink, thick / 2.0);
             }
 
-            self.ring(who, row);
+            self.ring(who, whole);
         }
 
-        self.target(who, row, deed, spot.menu.clone());
+        self.target(who, whole, deed, spot.menu.clone());
 
         if let Some((icon, means)) = &spot.end {
             let who = named((who, "end"));
