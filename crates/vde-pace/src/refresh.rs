@@ -12,10 +12,8 @@ pub enum Refresh {
 }
 
 impl Refresh {
-    pub fn fixed(hertz: u32) -> Option<Self> {
-        Some(Self::Fixed {
-            period: period_of(hertz)?,
-        })
+    pub fn fixed(period: Duration) -> Option<Self> {
+        (!period.is_zero()).then_some(Self::Fixed { period })
     }
 
     pub fn variable(least_hertz: u32, most_hertz: u32) -> Option<Self> {
@@ -66,6 +64,6 @@ mod tests {
     fn a_range_that_is_none_is_no_variable_refresh() {
         assert_eq!(Refresh::variable(60, 60), None);
         assert_eq!(Refresh::variable(0, 60), None);
-        assert_eq!(Refresh::fixed(0), None);
+        assert_eq!(Refresh::fixed(Duration::ZERO), None);
     }
 }

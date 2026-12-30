@@ -64,7 +64,7 @@ impl Screen {
 
         Some(Self {
             mode,
-            refresh: variable.or_else(|| Refresh::fixed(mode.hertz))?,
+            refresh: variable.or_else(|| Refresh::fixed(mode.period))?,
             colours,
             hdr: edid.as_ref().and_then(|edid| edid.hdr),
             model: edid.and_then(|edid| edid.name),
@@ -74,11 +74,15 @@ impl Screen {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use vde_color::Display;
     use vde_kms::{Connector, Mode};
     use vde_pace::Refresh;
 
     use super::{Assumption, Colours, Screen};
+
+    const PERIOD: Duration = Duration::from_nanos(16_683_350);
 
     fn connector(edid: Option<Vec<u8>>) -> Connector {
         Connector {
@@ -88,6 +92,7 @@ mod tests {
                 width: 1920,
                 height: 1080,
                 hertz: 60,
+                period: PERIOD,
             }],
             edid,
             has_variable_refresh: true,
@@ -106,7 +111,7 @@ mod tests {
 
             assert_eq!(screen.colours, Colours::Assumed(assumption));
             assert_eq!(screen.colours.display(), Display::SRGB);
-            assert_eq!(Some(screen.refresh), Refresh::fixed(60));
+            assert_eq!(Some(screen.refresh), Refresh::fixed(PERIOD));
         }
     }
 }

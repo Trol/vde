@@ -1,9 +1,11 @@
-use std::ffi::CStr;
+use std::{ffi::CStr, rc::Rc};
 
 use ash::{Entry, vk};
+use vde_core::DeviceNumber;
 
 use crate::{
     adapter::{Adapter, Extension, Kind},
+    device::Device,
     error::{Error, Op, Result},
     version::{BASELINE, Version},
 };
@@ -11,9 +13,19 @@ use crate::{
 const NAME: &CStr = c"vde";
 const BEFORE_VERSIONS_COULD_BE_ASKED: u32 = vk::API_VERSION_1_0;
 
-pub struct Instance {
-    raw: ash::Instance,
+pub(crate) struct Loaded {
+    pub raw: ash::Instance,
     _loader: Entry,
+}
+
+impl Drop for Loaded {
+    fn drop(&mut self) {
+        unsafe { self.raw.destroy_instance(None) };
+    }
+}
+
+pub struct Instance {
+    loaded: Rc<Loaded>,
 }
 
 impl Instance {
@@ -42,29 +54,58 @@ impl Instance {
             .map_err(Op::CreatingTheInstance.failed())?;
 
         Ok(Self {
-            raw,
-            _loader: loader,
+            loaded: Rc::new(Loaded {
+                raw,
+                _loader: loader,
+            }),
         })
     }
 
     pub fn adapters(&self) -> Result<Vec<Adapter>> {
-        unsafe { self.raw.enumerate_physical_devices() }
-            .map_err(Op::ListingDevices.failed())?
+        self.devices()?
             .into_iter()
             .map(|device| self.adapter(device))
             .collect()
     }
 
-    fn adapter(&self, device: vk::PhysicalDevice) -> Result<Adapter> {
-        let properties = unsafe { self.raw.get_physical_device_properties(device) };
-        let offered = unsafe { self.raw.enumerate_device_extension_properties(device) }
-            .map_err(Op::ListingExtensions.failed())?;
+    pub fn device(&self, adapter: &Adapter) -> Result<Device> {
+        for device in self.devices()? {
+            if self.adapter(device)?.uuid == adapter.uuid {
+                return Device::open(&self.loaded, device, adapter);
+            }
+        }
 
+        Err(Error::DeviceGone {
+            name: adapter.name.clone(),
+        })
+    }
+
+    fn devices(&self) -> Result<Vec<vk::PhysicalDevice>> {
+        unsafe { self.loaded.raw.enumerate_physical_devices() }.map_err(Op::ListingDevices.failed())
+    }
+
+    fn adapter(&self, device: vk::PhysicalDevice) -> Result<Adapter> {
+        let raw = &self.loaded.raw;
+        let offered = unsafe { raw.enumerate_device_extension_properties(device) }
+            .map_err(Op::ListingExtensions.failed())?;
         let is_offered = |wanted: &Extension| {
             offered
                 .iter()
                 .any(|offered| offered.extension_name_as_c_str() == Ok(wanted.name()))
         };
+        let has_a_node = is_offered(&Extension::DrmNode);
+
+        let mut identity = vk::PhysicalDeviceIDProperties::default();
+        let mut node = vk::PhysicalDeviceDrmPropertiesEXT::default();
+        let mut asked = vk::PhysicalDeviceProperties2::default().push_next(&mut identity);
+
+        if has_a_node {
+            asked = asked.push_next(&mut node);
+        }
+
+        unsafe { raw.get_physical_device_properties2(device, &mut asked) };
+
+        let properties = asked.properties;
 
         Ok(Adapter {
             name: properties
@@ -78,12 +119,19 @@ impl Instance {
                 .into_iter()
                 .filter(|wanted| !is_offered(wanted))
                 .collect(),
+            uuid: identity.device_uuid,
+            card: card_of(&node),
         })
     }
 }
 
-impl Drop for Instance {
-    fn drop(&mut self) {
-        unsafe { self.raw.destroy_instance(None) };
+fn card_of(node: &vk::PhysicalDeviceDrmPropertiesEXT<'_>) -> Option<DeviceNumber> {
+    if node.has_primary == vk::FALSE {
+        return None;
     }
+
+    Some(DeviceNumber {
+        major: node.primary_major.try_into().ok()?,
+        minor: node.primary_minor.try_into().ok()?,
+    })
 }

@@ -1,6 +1,7 @@
 use std::{ffi::CStr, fmt};
 
 use ash::{ext, khr, vk};
+use vde_core::DeviceNumber;
 
 use crate::version::{BASELINE, Version};
 
@@ -69,6 +70,8 @@ pub struct Adapter {
     pub kind: Kind,
     pub version: Version,
     pub missing: Vec<Extension>,
+    pub uuid: [u8; vk::UUID_SIZE],
+    pub card: Option<DeviceNumber>,
 }
 
 impl Adapter {
@@ -89,6 +92,8 @@ mod tests {
             kind: Kind::Integrated,
             version: BASELINE,
             missing: Vec::new(),
+            uuid: [0; 16],
+            card: None,
         };
         let old = Adapter {
             version: Version { major: 1, minor: 2 },

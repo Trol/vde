@@ -1,16 +1,26 @@
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io,
-    os::fd::{AsFd, BorrowedFd},
+    os::fd::{AsFd, BorrowedFd, OwnedFd},
     path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
 };
 
-use drm::control::{
-    Device as ControlDevice,
-    connector::{Handle, State},
+use drm::{
+    ClientCapability, Device as _, DriverCapability,
+    control::{Device as ControlDevice, Event, ModeFlags, PlaneType, connector, crtc, plane},
 };
+use rustix::fs::{fstat, major, minor};
+use vde_core::{DeviceNumber, DmaBuf};
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    layouts::modifiers_of,
+    node::{NOTHING, Node, Properties},
+    output::{Output, Route, clear_for},
+    pairing::paired,
+};
 
 const FOLDER: &str = "/dev/dri";
 const PRIMARY_NODE: &str = "card";
@@ -20,6 +30,20 @@ pub struct Mode {
     pub width: u16,
     pub height: u16,
     pub hertz: u32,
+    pub period: Duration,
+}
+
+impl Mode {
+    fn of(mode: &drm::control::Mode) -> Self {
+        let (width, height) = mode.size();
+
+        Self {
+            width,
+            height,
+            hertz: mode.vrefresh(),
+            period: period_of(mode),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,15 +55,20 @@ pub struct Connector {
     pub has_variable_refresh: bool,
 }
 
-#[derive(Default)]
-struct Told {
-    edid: Option<Vec<u8>>,
-    has_variable_refresh: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flip {
+    pub crtc: crtc::Handle,
+    pub at: Duration,
+}
+
+struct Screen {
+    info: connector::Info,
+    connector: Connector,
+    possible: Vec<usize>,
 }
 
 pub struct Card {
-    path: PathBuf,
-    node: File,
+    node: Rc<Node>,
 }
 
 impl AsFd for Card {
@@ -47,10 +76,6 @@ impl AsFd for Card {
         self.node.as_fd()
     }
 }
-
-impl drm::Device for Card {}
-
-impl ControlDevice for Card {}
 
 impl Card {
     pub fn open(path: &Path) -> Result<Self> {
@@ -63,65 +88,217 @@ impl Card {
                 source,
             })?;
 
-        Ok(Self {
-            path: path.to_path_buf(),
-            node,
+        Ok(Self::given(path, node.into()))
+    }
+
+    pub fn given(path: &Path, fd: OwnedFd) -> Self {
+        Self {
+            node: Rc::new(Node {
+                path: path.to_path_buf(),
+                fd,
+            }),
+        }
+    }
+
+    pub fn number(&self) -> Result<DeviceNumber> {
+        let told = fstat(&self.node.fd).map_err(|errno| Error::Open {
+            path: self.node.path.clone(),
+            source: errno.into(),
+        })?;
+
+        Ok(DeviceNumber {
+            major: major(told.st_rdev),
+            minor: minor(told.st_rdev),
         })
     }
 
     pub fn connectors(&self) -> Result<Vec<Connector>> {
-        self.asked().map_err(|source| Error::Connectors {
-            path: self.path.clone(),
-            source,
-        })
-    }
-
-    fn asked(&self) -> io::Result<Vec<Connector>> {
         const PROBES_THE_CABLE: bool = false;
 
-        self.resource_handles()?
+        let failed = self.node.connectors_failed();
+
+        self.node
+            .resource_handles()
+            .map_err(&failed)?
             .connectors()
             .iter()
             .map(|handle| {
-                let found = self.get_connector(*handle, PROBES_THE_CABLE)?;
-                let told = self.told_by(*handle)?;
+                let info = self.node.get_connector(*handle, PROBES_THE_CABLE)?;
+                let told = Properties::of(&self.node, *handle)?;
 
-                Ok(Connector {
-                    name: found.to_string(),
-                    is_connected: found.state() == State::Connected,
-                    modes: found
-                        .modes()
-                        .iter()
-                        .map(|mode| Mode {
-                            width: mode.size().0,
-                            height: mode.size().1,
-                            hertz: mode.vrefresh(),
-                        })
-                        .collect(),
-                    edid: told.edid,
-                    has_variable_refresh: told.has_variable_refresh,
-                })
+                self.described(&info, &told)
             })
-            .collect()
+            .collect::<io::Result<_>>()
+            .map_err(failed)
     }
 
-    fn told_by(&self, connector: Handle) -> io::Result<Told> {
-        const NO_BLOB: u64 = 0;
+    pub fn outputs(&self) -> Result<Vec<Output>> {
+        for wanted in [ClientCapability::UniversalPlanes, ClientCapability::Atomic] {
+            self.node
+                .set_client_capability(wanted, true)
+                .map_err(|source| Error::NotAtomic {
+                    path: self.node.path.clone(),
+                    source,
+                })?;
+        }
 
-        let mut told = Told::default();
+        self.found_outputs().map_err(self.node.connectors_failed())
+    }
 
-        for (property, value) in &self.get_properties(connector)? {
-            match self.get_property(*property)?.name().to_bytes() {
-                b"EDID" if *value != NO_BLOB => {
-                    told.edid = Some(self.get_property_blob(*value)?);
-                }
+    pub fn clear_for(&self, outputs: &[&Output]) -> Result<()> {
+        clear_for(&self.node, outputs)
+    }
 
-                b"vrr_capable" => told.has_variable_refresh = *value != 0,
-                _ => {}
+    pub fn flips(&self) -> Result<Vec<Flip>> {
+        let events = match self.node.receive_events() {
+            Ok(events) => events,
+            Err(source) if source.kind() == io::ErrorKind::WouldBlock => return Ok(Vec::new()),
+            Err(source) => {
+                return Err(Error::Flips {
+                    path: self.node.path.clone(),
+                    source,
+                });
+            }
+        };
+
+        Ok(events
+            .filter_map(|event| match event {
+                Event::PageFlip(flip) => Some(Flip {
+                    crtc: flip.crtc,
+                    at: flip.duration,
+                }),
+                _ => None,
+            })
+            .collect())
+    }
+
+    fn found_outputs(&self) -> io::Result<Vec<Output>> {
+        let handles = self.node.resource_handles()?;
+        let crtcs = handles.crtcs();
+        let screens = self.screens(&handles)?;
+        let possible: Vec<_> = screens
+            .iter()
+            .map(|screen| screen.possible.clone())
+            .collect();
+
+        let mut planes = self.primary_planes(&handles)?;
+        let mut outputs = Vec::new();
+
+        for (screen, place) in screens.into_iter().zip(paired(&possible)) {
+            let (Some(place), Some(mode)) = (place, screen.info.modes().first()) else {
+                continue;
+            };
+            let crtc = crtcs[place];
+            let Some(plane) = planes
+                .iter()
+                .position(|(_, lies_on)| lies_on.contains(&crtc))
+            else {
+                continue;
+            };
+            let (plane, _) = planes.swap_remove(plane);
+
+            outputs.push(Output::on(
+                &self.node,
+                Route {
+                    connector: screen.info.handle(),
+                    crtc,
+                    plane,
+                },
+                screen.connector,
+                mode,
+                self.layouts_of(plane)?,
+            )?);
+        }
+
+        Ok(outputs)
+    }
+
+    fn screens(&self, handles: &drm::control::ResourceHandles) -> io::Result<Vec<Screen>> {
+        const PROBES_THE_CABLE: bool = true;
+
+        let mut screens = Vec::new();
+
+        for handle in handles.connectors() {
+            let info = self.node.get_connector(*handle, PROBES_THE_CABLE)?;
+            let told = Properties::of(&self.node, *handle)?;
+
+            if info.state() != connector::State::Connected || told.value("non-desktop") != NOTHING {
+                continue;
+            }
+
+            let mut reachable = Vec::new();
+
+            for encoder in info.encoders() {
+                let encoder = self.node.get_encoder(*encoder)?;
+
+                reachable.extend(handles.filter_crtcs(encoder.possible_crtcs()));
+            }
+
+            let lit = told.value("CRTC_ID");
+            let mut possible: Vec<usize> = (0..handles.crtcs().len())
+                .filter(|place| reachable.contains(&handles.crtcs()[*place]))
+                .collect();
+
+            possible.sort_by_key(|place| u64::from(u32::from(handles.crtcs()[*place])) != lit);
+
+            screens.push(Screen {
+                connector: self.described(&info, &told)?,
+                info,
+                possible,
+            });
+        }
+
+        Ok(screens)
+    }
+
+    fn primary_planes(
+        &self,
+        handles: &drm::control::ResourceHandles,
+    ) -> io::Result<Vec<(plane::Handle, Vec<crtc::Handle>)>> {
+        let mut found = Vec::new();
+
+        for plane in self.node.plane_handles()? {
+            let kind = Properties::of(&self.node, plane)?.value("type");
+
+            if kind == PlaneType::Primary as u64 {
+                let lies_on = self.node.get_plane(plane)?.possible_crtcs();
+
+                found.push((plane, handles.filter_crtcs(lies_on)));
             }
         }
 
-        Ok(told)
+        Ok(found)
+    }
+
+    fn layouts_of(&self, plane: plane::Handle) -> io::Result<Option<Vec<u64>>> {
+        let takes_modifiers = self
+            .node
+            .get_driver_capability(DriverCapability::AddFB2Modifiers)
+            .is_ok_and(|takes| takes != NOTHING);
+        let told = Properties::of(&self.node, plane)?.value("IN_FORMATS");
+
+        if !takes_modifiers || told == NOTHING {
+            return Ok(None);
+        }
+
+        let blob = self.node.get_property_blob(told)?;
+
+        Ok(modifiers_of(DmaBuf::XRGB8888, &blob))
+    }
+
+    fn described(&self, info: &connector::Info, told: &Properties) -> io::Result<Connector> {
+        let edid = match told.value("EDID") {
+            NOTHING => None,
+            blob => Some(self.node.get_property_blob(blob)?),
+        };
+
+        Ok(Connector {
+            name: info.to_string(),
+            is_connected: info.state() == connector::State::Connected,
+            modes: info.modes().iter().map(Mode::of).collect(),
+            edid,
+            has_variable_refresh: told.value("vrr_capable") != NOTHING,
+        })
     }
 }
 
@@ -142,6 +319,27 @@ pub fn cards() -> Result<Vec<PathBuf>> {
 
     found.sort();
     Ok(found)
+}
+
+fn period_of(mode: &drm::control::Mode) -> Duration {
+    const NANOS_OF_A_KILOHERTZ: u64 = 1_000_000;
+
+    let pixels = u64::from(mode.hsync().2) * u64::from(mode.vsync().2);
+    let scans = u64::from(mode.vscan().max(1));
+    let doubled = if mode.flags().contains(ModeFlags::DBLSCAN) {
+        2
+    } else {
+        1
+    };
+    let halved = if mode.flags().contains(ModeFlags::INTERLACE) {
+        2
+    } else {
+        1
+    };
+
+    (pixels * scans * doubled * NANOS_OF_A_KILOHERTZ)
+        .checked_div(u64::from(mode.clock()) * halved)
+        .map_or(Duration::ZERO, Duration::from_nanos)
 }
 
 fn is_primary_node(name: &str) -> bool {

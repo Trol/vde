@@ -8,6 +8,8 @@ license.workspace = true
 clap.workspace = true
 rustix.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 vde-color.workspace = true
 vde-core.workspace = true
 vde-edid.workspace = true
@@ -16,6 +18,7 @@ vde-kms.workspace = true
 vde-pace.workspace = true
 vde-render.workspace = true
 vde-seat.workspace = true
+vde-theme.workspace = true
 vde-vk.workspace = true
 
 [lints]

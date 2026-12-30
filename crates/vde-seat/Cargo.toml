@@ -8,7 +8,13 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+futures-core.workspace = true
+rustix.workspace = true
 thiserror.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+zbus = { workspace = true, features = ["p2p", "service"] }
 
 [lints]
 workspace = true

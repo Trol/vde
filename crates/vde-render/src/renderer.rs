@@ -1,31 +1,58 @@
-use vde_vk::{Adapter, Instance, Kind};
+use std::rc::Rc;
 
-use crate::error::{Error, Result};
+use vde_color::Display;
+use vde_core::{DeviceNumber, Size};
+use vde_vk::{Adapter, Device, Instance, Kind, Pipelines};
+
+use crate::{
+    canvas::Canvas,
+    error::{Error, Result},
+};
 
 pub struct Renderer {
     adapter: Adapter,
+    device: Device,
+    pipelines: Rc<Pipelines>,
 }
 
 impl Renderer {
-    pub fn open() -> Result<Self> {
-        let adapters = Instance::open()?.adapters()?;
+    pub fn open(card: Option<DeviceNumber>) -> Result<Self> {
+        let instance = Instance::open()?;
+        let adapters = instance.adapters()?;
         let found = adapters.len();
 
-        preferred(adapters)
-            .map(|adapter| Self { adapter })
-            .ok_or(Error::NoAdapter { found })
+        let adapter = preferred(adapters, card).ok_or(Error::NoAdapter { found })?;
+        let device = instance.device(&adapter)?;
+
+        Ok(Self {
+            pipelines: Pipelines::new(&device)?,
+            adapter,
+            device,
+        })
     }
 
     pub const fn adapter(&self) -> &Adapter {
         &self.adapter
     }
+
+    pub fn modifiers(&self, size: Size) -> Result<Vec<u64>> {
+        Ok(self.device.modifiers(size)?)
+    }
+
+    pub fn canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {
+        Canvas::new(&self.pipelines, size, modifiers, display)
+    }
 }
 
-fn preferred(adapters: Vec<Adapter>) -> Option<Adapter> {
+fn preferred(adapters: Vec<Adapter>, card: Option<DeviceNumber>) -> Option<Adapter> {
     adapters
         .into_iter()
         .filter(Adapter::can_draw_the_desktop)
-        .min_by_key(|adapter| woken_last(adapter.kind))
+        .min_by_key(|adapter| {
+            let is_another_card = card.is_some() && adapter.card != card;
+
+            (is_another_card, woken_last(adapter.kind))
+        })
 }
 
 const fn woken_last(kind: Kind) -> u8 {
@@ -40,6 +67,7 @@ const fn woken_last(kind: Kind) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use vde_core::DeviceNumber;
     use vde_vk::{Adapter, BASELINE, Extension, Kind};
 
     use super::preferred;
@@ -50,6 +78,8 @@ mod tests {
             kind,
             version: BASELINE,
             missing,
+            uuid: [0; 16],
+            card: None,
         }
     }
 
@@ -60,13 +90,39 @@ mod tests {
         let lacking = adapter(Kind::Integrated, vec![Extension::DmaBuf]);
 
         assert_eq!(
-            preferred(vec![discrete.clone(), integrated.clone()]),
+            preferred(vec![discrete.clone(), integrated.clone()], None),
             Some(integrated)
         );
         assert_eq!(
-            preferred(vec![lacking.clone(), discrete.clone()]),
+            preferred(vec![lacking.clone(), discrete.clone()], None),
             Some(discrete)
         );
-        assert_eq!(preferred(vec![lacking]), None);
+        assert_eq!(preferred(vec![lacking], None), None);
+    }
+
+    #[test]
+    fn a_card_is_drawn_for_by_its_own_gpu_when_it_can() {
+        let card = Some(DeviceNumber {
+            major: 226,
+            minor: 1,
+        });
+        let integrated = adapter(Kind::Integrated, Vec::new());
+        let beside_the_screen = Adapter {
+            card,
+            ..adapter(Kind::Discrete, Vec::new())
+        };
+        let lacking = Adapter {
+            missing: vec![Extension::DmaBuf],
+            ..beside_the_screen.clone()
+        };
+
+        assert_eq!(
+            preferred(vec![integrated.clone(), beside_the_screen.clone()], card),
+            Some(beside_the_screen)
+        );
+        assert_eq!(
+            preferred(vec![integrated.clone(), lacking], card),
+            Some(integrated)
+        );
     }
 }

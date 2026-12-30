@@ -9,6 +9,7 @@ doctest = false
 
 [dependencies]
 thiserror.workspace = true
+vde-color.workspace = true
 vde-core.workspace = true
 vde-text.workspace = true
 vde-vk.workspace = true

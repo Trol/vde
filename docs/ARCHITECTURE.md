@@ -49,6 +49,12 @@ neither the GPU, nor Wayland, nor the toolkit.
 - Where windows were is kept outside the compositor and given to the next *(open)*.
 - A lost Vulkan device is built anew inside the process that lost it *(open)*.
 
+**A screen that fails is one screen.** Where a card refuses what is to be shown on one, that one goes dark and
+the others go on. The compositor fails when none is left.
+
+**There is always a way out.** With logind in control the kernel no longer switches consoles, so the compositor
+hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session.
+
 **A crash never unlocks.** That the session is locked is known to the compositor and to the session, never
 only to `vde-lock`. While locked and without a lock screen, a blank one is shown *(open)*.
 
@@ -63,9 +69,9 @@ vde-compositor        bin
   ├── vde-edid            what a display says of itself
   ├── vde-pace            when a frame starts and when it is shown
   ├── vde-wm              windows, their order and their places; no Wayland, no GPU
-  ├── vde-kms             cards, connectors, modes
+  ├── vde-kms             cards, connectors, modes, and what is shown on them
   ├── vde-input           input devices
-  ├── vde-seat            the session's right to the devices
+  ├── vde-seat            the session's right to the devices, from logind
   └── vde-protocol        VDE's own Wayland protocol, both ends
 vde-session           bin
   └── vde-supervisor      keeps processes running
@@ -77,7 +83,7 @@ the shell and applications    bins
         ├── vde-wayland       the connection of a client
         ├── vde-config        the settings file
         └── vde-theme         colours, light and dark
-vde-core              geometry, scale, colour, how a program ends
+vde-core              geometry, scale, colour, shared memory, how a program ends
 xtask                 the checks
 ```
 
@@ -94,9 +100,17 @@ An edge the table allows need not be declared until code uses it.
 One renderer serves the compositor and every client.
 
 **There is no swapchain.** Images are allocated by Vulkan with a DRM format modifier and exported as
-dma-bufs *(open)*. The compositor puts them on a plane through KMS, a client attaches them through
-`linux-dmabuf`, and both are synchronized by explicit timelines. So neither GBM, nor EGL, nor libwayland is
-linked, and VDE decides when a frame is shown rather than a driver's queue.
+dma-bufs. The compositor puts them on a plane through KMS, with a fence that says when the GPU is done, and a
+client attaches them through `linux-dmabuf`, synchronized by explicit timelines *(open)*. So neither GBM, nor
+EGL, nor libwayland is linked, and VDE decides when a frame is shown rather than a driver's queue.
+
+**A card is drawn for by its own GPU**, and by the one that wakes least where that GPU cannot draw.
+
+**A screen has two images**: one is shown while the other is drawn. What the KMS state held before VDE, a colour
+table or a cursor of another desktop among it, is cleared when a card is taken.
+
+**A frame is two passes.** Quads are laid over each other in light, in an image of half floats, and then the whole
+is corrected for the display. Mixing colours after they are encoded would give wrong ones.
 
 ## Colour
 
@@ -105,8 +119,8 @@ linked, and VDE decides when a frame is shown rather than a driver's queue.
 - **Every surface has a colour space**: what the client says over `color-management-v1`, sRGB where it says
   nothing *(open)*.
 - **The last step knows the display.** `Display::correction` takes the working space to the primaries the EDID
-  gives, and `Transfer` encodes by its curve. It runs once, in one shader or in the display hardware
-  where the plane or CRTC can do it *(open)*.
+  gives, and `Transfer` encodes by its curve. It runs once, in one shader, or in the display hardware
+  where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.
 - **An EDID is not trusted, it is checked.** Many are wrong. One that is damaged, or whose colours no panel
   could have, is taken for sRGB, and `Assumption` says why, so that `doctor` and the settings can show it.
 - **White is the panel's own.** Its white point is adapted to by Bradford, so white stays as bright as the
@@ -118,11 +132,11 @@ linked, and VDE decides when a frame is shown rather than a driver's queue.
 - **Each screen has its own `Clock`.** A 60 Hz screen never slows one of 144 Hz beside it.
 - **A frame starts as late as it safely can**: the time it is shown, less the slowest of the last 32 frames, less
   a margin. Input is read then, so what is shown is as fresh as it can be.
-- **What was shown when comes from the kernel's page flip**, never from a guess, and is told to clients over
+- **What was shown when comes from the kernel's page flip**, never from a guess. It is told to clients over
   `presentation-time` *(open)*.
 - **Variable refresh** needs both the connector's word and a range in the EDID. A frame is then shown when it is
   ready. One slower than the panel's longest period is shown several times (`times_shown`), so the panel never
-  leaves its range.
+  leaves its range. The compositor keeps to a fixed refresh until windows can ask for another *(open)*.
 - **Nothing is drawn when nothing changed.**
 - **A fullscreen surface goes to a plane directly** when it needs no change of colour the hardware cannot make
   *(open)*.
@@ -135,7 +149,10 @@ Pure Rust, and few. What was chosen:
 - **`wayland-server`** and **`wayland-client`**, with their Rust backend: the wire format and nothing above it.
   libwayland is not linked.
 - **`drm`** and **`evdev`**: the kernel's own interfaces, without libdrm or libinput.
+- **`zbus`** speaks to logind, without libdbus or libsystemd.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
+
+**`slangc`** compiles the shaders while VDE is built, and is no part of what is built.
 
 The EDID, the colour conversions and the frame clock are VDE's own.
 

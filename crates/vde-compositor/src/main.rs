@@ -1,5 +1,8 @@
 mod doctor;
 mod error;
+mod graphics;
+mod monitor;
+mod rhythm;
 mod screen;
 mod serve;
 
@@ -25,6 +28,10 @@ enum Task {
 }
 
 fn main() -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .init();
+
     vde_core::outcome("vde-compositor", done(Arguments::parse().task))
 }
 

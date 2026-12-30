@@ -9,7 +9,9 @@ doctest = false
 
 [dependencies]
 drm.workspace = true
+rustix.workspace = true
 thiserror.workspace = true
+vde-core.workspace = true
 
 [lints]
 workspace = true

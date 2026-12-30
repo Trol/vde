@@ -4,7 +4,7 @@ A desktop environment for Linux: its own Wayland compositor, display manager, se
 and applications, drawn with Vulkan and written in Rust.
 
 > **VDE is a skeleton.** The crates, what may reach what, and the logic that needs no screen are here.
-> The compositor shows nothing yet and nobody can log in.
+> The compositor lights every screen, shows no window yet, and nobody can log in.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
 - **One crash is one crash.** Every part of the shell is a process of its own under a small supervisor.
@@ -17,7 +17,8 @@ and applications, drawn with Vulkan and written in Rust.
 
 ## Build
 
-VDE needs a current stable Rust and a Vulkan 1.3 driver.
+VDE needs a current stable Rust, [`slangc`](https://shader-slang.org) to compile its shaders (Arch has it as
+`shader-slang`) and a Vulkan 1.3 driver. Where `slangc` is not on the path, `SLANGC` names it.
 
 ```sh
 cargo build
@@ -27,8 +28,15 @@ cargo run -p vde-compositor -- doctor
 `doctor` says what this machine offers: its GPUs, its screens with their colours and refresh, and its
 input devices. Run in a desktop or on a console of your own.
 
+`vde-session`, started from a console of your own, lights the screens. Ctrl+Alt+F1 to F12 go to another
+console, and Ctrl+Alt+Backspace ends it.
+
 `cargo xtask check` is the gate before a push. It needs `rust-formatter`, `cargo-nextest` and
-`cargo-audit`.
+`cargo-audit`. The tests that need a GPU are left out of it:
+
+```sh
+cargo nextest run -p vde-vk -p vde-render -p vde-compositor --run-ignored all
+```
 
 ## Licence
 

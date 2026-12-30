@@ -1,6 +1,14 @@
-use std::path::PathBuf;
+mod error;
+mod keyboard;
+
+use std::{fs, path::PathBuf};
 
 use evdev::{AbsoluteAxisCode, Device, KeyCode, PropType, RelativeAxisCode};
+
+pub use crate::{
+    error::{Error, Result},
+    keyboard::{Command, Keyboard},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -71,6 +79,28 @@ pub fn openable() -> Vec<Found> {
             kind: Traits::of(&device).kind(),
         })
         .collect()
+}
+
+pub fn nodes() -> Result<Vec<PathBuf>> {
+    const FOLDER: &str = "/dev/input";
+    const NODE: &str = "event";
+
+    let listing = |source| Error::Listing {
+        path: PathBuf::from(FOLDER),
+        source,
+    };
+    let mut found = Vec::new();
+
+    for entry in fs::read_dir(FOLDER).map_err(listing)? {
+        let entry = entry.map_err(listing)?;
+
+        if entry.file_name().to_string_lossy().starts_with(NODE) {
+            found.push(entry.path());
+        }
+    }
+
+    found.sort();
+    Ok(found)
 }
 
 #[cfg(test)]

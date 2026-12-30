@@ -1,0 +1,184 @@
+use std::{os::fd::OwnedFd, rc::Rc};
+
+use vde_color::{Display, Matrix, Primaries, Transfer};
+use vde_core::{DmaBuf, Rgba, Size};
+use vde_vk::{Correction, Curve, Half, Painter, Pipelines};
+
+use crate::{
+    error::{Error, Result},
+    scene::{Item, Quad, Scene},
+};
+
+pub struct Canvas {
+    painter: Painter,
+    correction: Correction,
+    into_light: Matrix,
+}
+
+impl Canvas {
+    pub(crate) fn new(
+        pipelines: &Rc<Pipelines>,
+        size: Size,
+        modifiers: &[u64],
+        display: &Display,
+    ) -> Result<Self> {
+        let correction = display.correction().ok_or(Error::NoCorrection)?;
+        let into_light = Primaries::BT709
+            .conversion_to(&Primaries::WORKING)
+            .ok_or(Error::NoCorrection)?;
+
+        Ok(Self {
+            painter: Painter::new(pipelines, size, modifiers)?,
+            correction: Correction {
+                rows: correction.0.map(|row| row.map(|value| value as f32)),
+                curve: match display.transfer {
+                    Transfer::Srgb => Curve::Srgb,
+                    Transfer::Gamma(gamma) => Curve::Gamma(gamma as f32),
+                    Transfer::Pq { white_nits } => Curve::Pq {
+                        white_nits: white_nits as f32,
+                    },
+                },
+            },
+            into_light,
+        })
+    }
+
+    pub fn exported(&self, half: Half) -> Result<DmaBuf> {
+        Ok(self.painter.exported(half)?)
+    }
+
+    pub fn draw(&mut self, scene: &Scene, onto: Half) -> Result<Option<OwnedFd>> {
+        let quads: Vec<_> = scene
+            .items()
+            .iter()
+            .filter_map(|item| match item {
+                Item::Quad(quad) => Some(self.lit(quad)),
+                Item::Words(_) => None,
+            })
+            .collect();
+
+        Ok(self.painter.paint(&quads, &self.correction, onto)?)
+    }
+
+    pub fn pixels(&mut self) -> Result<Option<Vec<u8>>> {
+        Ok(self.painter.pixels()?)
+    }
+
+    fn lit(&self, quad: &Quad) -> vde_vk::Quad {
+        let Quad {
+            area,
+            colour,
+            corner,
+        } = quad;
+        let [red, green, blue] = light_of(&self.into_light, *colour);
+
+        vde_vk::Quad {
+            area: [
+                area.origin.x,
+                area.origin.y,
+                area.size.width,
+                area.size.height,
+            ]
+            .map(|side| side as f32),
+            colour: [red, green, blue, f32::from(colour.alpha) / 255.0],
+            corner: f32::from(*corner),
+        }
+    }
+}
+
+fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
+    let shown = [colour.red, colour.green, colour.blue]
+        .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0));
+
+    into_light.applied_to(shown).map(|value| value as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_color::{Chromaticity, Display, Primaries, Transfer};
+    use vde_core::{Rect, Rgba, Size};
+    use vde_vk::Half;
+
+    use crate::{Quad, Renderer, Scene};
+
+    const SIZE: Size = Size {
+        width: 16,
+        height: 16,
+    };
+    const COLOURS: [Rgba; 6] = [
+        Rgba::opaque(0x16, 0x18, 0x1d),
+        Rgba::opaque(0x7a, 0xa2, 0xf7),
+        Rgba::opaque(0xff, 0x00, 0x00),
+        Rgba::opaque(0x00, 0xff, 0x00),
+        Rgba::opaque(0x01, 0x02, 0x03),
+        Rgba::opaque(0xff, 0xff, 0xff),
+    ];
+
+    fn shown(display: &Display, colour: Rgba) -> [u8; 3] {
+        let renderer = Renderer::open(None).unwrap();
+        let modifiers = renderer.modifiers(SIZE).unwrap();
+        let mut canvas = renderer.canvas(SIZE, &modifiers, display).unwrap();
+        let mut scene = Scene::default();
+
+        scene.quad(Quad {
+            area: Rect::new(0, 0, SIZE.width, SIZE.height),
+            colour,
+            corner: 0,
+        });
+        canvas.draw(&scene, Half::First).unwrap();
+
+        let pixels = canvas.pixels().unwrap().unwrap();
+
+        [pixels[2], pixels[1], pixels[0]]
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_colour_goes_to_an_srgb_display_and_comes_out_as_it_was() {
+        for colour in COLOURS {
+            assert_eq!(
+                shown(&Display::SRGB, colour),
+                [colour.red, colour.green, colour.blue]
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_shader_corrects_as_vde_color_does() {
+        let panel = Primaries {
+            red: Chromaticity { x: 0.664, y: 0.329 },
+            green: Chromaticity { x: 0.279, y: 0.672 },
+            blue: Chromaticity { x: 0.152, y: 0.044 },
+            white: Chromaticity { x: 0.313, y: 0.329 },
+        };
+        let curves = [
+            Transfer::Srgb,
+            Transfer::Gamma(2.2),
+            Transfer::Pq { white_nits: 203.0 },
+        ];
+
+        for transfer in curves {
+            let display = Display {
+                primaries: panel,
+                transfer,
+            };
+            let conversion = Primaries::BT709.conversion_to(&panel).unwrap();
+
+            for colour in COLOURS {
+                let light = conversion.applied_to(
+                    [colour.red, colour.green, colour.blue]
+                        .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0)),
+                );
+                let wanted = light.map(|light| (transfer.encoded(light) * 255.0).round() as u8);
+
+                for (found, wanted) in shown(&display, colour).into_iter().zip(wanted) {
+                    assert!(
+                        found.abs_diff(wanted) <= 1,
+                        "{transfer:?} {colour:?}: {found} is not {wanted}"
+                    );
+                }
+            }
+        }
+    }
+}

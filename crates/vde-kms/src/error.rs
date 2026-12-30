@@ -22,6 +22,43 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("{} is no graphics card with changes made whole", path.display())]
+    NotAtomic {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("the graphics card has no property {name}")]
+    NoProperty { name: &'static str },
+    #[error("a picture in the format {format:#010x} is not known")]
+    Format { format: u32 },
+    #[error("{} did not take a picture", path.display())]
+    Picture {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{} refused what was to be shown", path.display())]
+    Commit {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{} did not say what it has shown", path.display())]
+    Flips {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+}
+
+impl Error {
+    pub fn is_for_want_of_the_screen(&self) -> bool {
+        matches!(
+            self,
+            Self::Commit { source, .. } if source.kind() == io::ErrorKind::PermissionDenied
+        )
+    }
 }
 
 #[cfg(test)]

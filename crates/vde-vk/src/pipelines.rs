@@ -1,0 +1,222 @@
+use std::{ffi::CStr, io::Cursor, rc::Rc};
+
+use ash::vk;
+
+use crate::{
+    device::{Device, Opened, SHOWN},
+    error::{Op, Result},
+    memory::LIGHT,
+};
+
+pub(crate) const SEEN_BY_BOTH: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
+    vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
+);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C, align(16))]
+pub struct Quad {
+    pub area: [f32; 4],
+    pub colour: [f32; 4],
+    pub corner: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Curve {
+    Srgb,
+    Gamma(f32),
+    Pq { white_nits: f32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Correction {
+    pub rows: [[f32; 3]; 3],
+    pub curve: Curve,
+}
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct Look {
+    rows: [[f32; 4]; 3],
+    size: [f32; 2],
+    curve: u32,
+    parameter: f32,
+}
+
+impl Look {
+    pub const fn new(extent: vk::Extent2D, correction: &Correction) -> Self {
+        let [[a, b, c], [d, e, f], [g, h, i]] = correction.rows;
+        let (curve, parameter) = match correction.curve {
+            Curve::Srgb => (0, 0.0),
+            Curve::Gamma(gamma) => (1, gamma),
+            Curve::Pq { white_nits } => (2, white_nits),
+        };
+
+        Self {
+            rows: [[a, b, c, 0.0], [d, e, f, 0.0], [g, h, i, 0.0]],
+            size: [extent.width as f32, extent.height as f32],
+            curve,
+            parameter,
+        }
+    }
+
+    pub const fn bytes(&self) -> &[u8; size_of::<Self>()] {
+        unsafe { &*std::ptr::from_ref(self).cast() }
+    }
+}
+
+pub struct Pipelines {
+    pub(crate) opened: Rc<Opened>,
+    pub(crate) set_layout: vk::DescriptorSetLayout,
+    pub(crate) layout: vk::PipelineLayout,
+    pub(crate) quads: vk::Pipeline,
+    pub(crate) screen: vk::Pipeline,
+}
+
+impl Pipelines {
+    pub fn new(device: &Device) -> Result<Rc<Self>> {
+        let mut pipelines = Self {
+            opened: Rc::clone(&device.opened),
+            set_layout: vk::DescriptorSetLayout::null(),
+            layout: vk::PipelineLayout::null(),
+            quads: vk::Pipeline::null(),
+            screen: vk::Pipeline::null(),
+        };
+
+        pipelines
+            .build()
+            .map_err(Op::CreatingThePipelines.failed())?;
+
+        Ok(Rc::new(pipelines))
+    }
+
+    fn build(&mut self) -> ash::prelude::VkResult<()> {
+        const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/screen.spv"));
+
+        let binding = |binding, kind| {
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(binding)
+                .descriptor_type(kind)
+                .descriptor_count(1)
+                .stage_flags(SEEN_BY_BOTH)
+        };
+        let bindings = [
+            binding(0, vk::DescriptorType::STORAGE_BUFFER),
+            binding(1, vk::DescriptorType::SAMPLED_IMAGE),
+        ];
+        let set = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
+        let raw = &self.opened.raw;
+
+        self.set_layout = unsafe { raw.create_descriptor_set_layout(&set, None) }?;
+
+        let sets = [self.set_layout];
+        let constants = [vk::PushConstantRange {
+            stage_flags: SEEN_BY_BOTH,
+            offset: 0,
+            size: size_of::<Look>() as u32,
+        }];
+        let laid_out = vk::PipelineLayoutCreateInfo::default()
+            .set_layouts(&sets)
+            .push_constant_ranges(&constants);
+
+        self.layout = unsafe { raw.create_pipeline_layout(&laid_out, None) }?;
+
+        let code = ash::util::read_spv(&mut Cursor::new(SPIRV))
+            .map_err(|_| vk::Result::ERROR_INITIALIZATION_FAILED)?;
+        let module = unsafe {
+            raw.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)
+        }?;
+
+        let laid_over = vk::PipelineColorBlendAttachmentState::default()
+            .blend_enable(true)
+            .src_color_blend_factor(vk::BlendFactor::ONE)
+            .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+            .color_blend_op(vk::BlendOp::ADD)
+            .src_alpha_blend_factor(vk::BlendFactor::ONE)
+            .dst_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
+            .alpha_blend_op(vk::BlendOp::ADD)
+            .color_write_mask(vk::ColorComponentFlags::RGBA);
+        let replaced = vk::PipelineColorBlendAttachmentState::default()
+            .color_write_mask(vk::ColorComponentFlags::RGBA);
+
+        let quads = self.built(module, [c"quad_corner", c"quad_pixel"], LIGHT, laid_over);
+        let screen = self.built(module, [c"screen_corner", c"screen_pixel"], SHOWN, replaced);
+
+        unsafe { raw.destroy_shader_module(module, None) };
+
+        self.quads = quads.unwrap_or_default();
+        self.screen = screen.unwrap_or_default();
+
+        quads.and(screen).map(drop)
+    }
+
+    fn built(
+        &self,
+        module: vk::ShaderModule,
+        [vertex, fragment]: [&CStr; 2],
+        format: vk::Format,
+        blended: vk::PipelineColorBlendAttachmentState,
+    ) -> ash::prelude::VkResult<vk::Pipeline> {
+        let stage = |stage, name| {
+            vk::PipelineShaderStageCreateInfo::default()
+                .stage(stage)
+                .module(module)
+                .name(name)
+        };
+        let stages = [
+            stage(vk::ShaderStageFlags::VERTEX, vertex),
+            stage(vk::ShaderStageFlags::FRAGMENT, fragment),
+        ];
+        let vertices = vk::PipelineVertexInputStateCreateInfo::default();
+        let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
+            .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
+        let viewport = vk::PipelineViewportStateCreateInfo::default()
+            .viewport_count(1)
+            .scissor_count(1);
+        let raster = vk::PipelineRasterizationStateCreateInfo::default()
+            .polygon_mode(vk::PolygonMode::FILL)
+            .cull_mode(vk::CullModeFlags::NONE)
+            .line_width(1.0);
+        let samples = vk::PipelineMultisampleStateCreateInfo::default()
+            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+        let blended = [blended];
+        let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blended);
+        let dynamic = vk::PipelineDynamicStateCreateInfo::default()
+            .dynamic_states(&[vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR]);
+        let formats = [format];
+        let mut rendering =
+            vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats);
+
+        let asked = vk::GraphicsPipelineCreateInfo::default()
+            .stages(&stages)
+            .vertex_input_state(&vertices)
+            .input_assembly_state(&assembly)
+            .viewport_state(&viewport)
+            .rasterization_state(&raster)
+            .multisample_state(&samples)
+            .color_blend_state(&blend)
+            .dynamic_state(&dynamic)
+            .layout(self.layout)
+            .push_next(&mut rendering);
+
+        unsafe {
+            self.opened
+                .raw
+                .create_graphics_pipelines(vk::PipelineCache::null(), &[asked], None)
+        }
+        .map(|built| built[0])
+        .map_err(|(_, error)| error)
+    }
+}
+
+impl Drop for Pipelines {
+    fn drop(&mut self) {
+        let raw = &self.opened.raw;
+
+        unsafe {
+            raw.destroy_pipeline(self.quads, None);
+            raw.destroy_pipeline(self.screen, None);
+            raw.destroy_pipeline_layout(self.layout, None);
+            raw.destroy_descriptor_set_layout(self.set_layout, None);
+        }
+    }
+}

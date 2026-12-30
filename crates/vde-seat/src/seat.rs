@@ -1,6 +1,9 @@
 use std::env;
 
-use crate::error::{Error, Result};
+use crate::{
+    control::Control,
+    error::{Error, Result},
+};
 
 const SESSION: &str = "XDG_SESSION_ID";
 const SEAT: &str = "XDG_SEAT";
@@ -14,6 +17,10 @@ pub struct Seat {
 impl Seat {
     pub fn current() -> Result<Self> {
         Self::told_by(|variable| env::var(variable).ok())
+    }
+
+    pub fn controlled(&self) -> Result<Control> {
+        Control::of(self)
     }
 
     fn told_by(ask: impl Fn(&'static str) -> Option<String>) -> Result<Self> {

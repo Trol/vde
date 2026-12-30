@@ -4,6 +4,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("no Vulkan device can draw the desktop, of {found} found")]
     NoAdapter { found: usize },
+    #[error("the colours of the display cannot be converted to")]
+    NoCorrection,
     #[error(transparent)]
     Vulkan(#[from] vde_vk::Error),
 }

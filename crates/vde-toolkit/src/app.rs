@@ -26,7 +26,7 @@ pub fn run<A: App>(app: A) -> Result<()> {
         return Err(Error::CompositorLacks { missing });
     }
 
-    let _renderer = Renderer::open()?;
+    let _renderer = Renderer::open(None)?;
 
     Err(Error::NoWindowsYet { title: app.title() })
 }

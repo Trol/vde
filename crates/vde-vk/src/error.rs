@@ -21,6 +21,16 @@ pub enum Error {
         #[source]
         source: vk::Result,
     },
+    #[error("the Vulkan device {name} is no longer there")]
+    DeviceGone { name: String },
+    #[error("the Vulkan device {name} has no queue that draws")]
+    NoQueue { name: String },
+    #[error("no memory of the Vulkan device suits what is to be kept in it")]
+    NoMemoryType,
+    #[error("no picture is {width} by {height}")]
+    NoSuchSize { width: i32, height: i32 },
+    #[error("the Vulkan device draws none of the layouts the screen takes")]
+    NoCommonLayout,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +39,16 @@ pub enum Op {
     CreatingTheInstance,
     ListingDevices,
     ListingExtensions,
+    CreatingTheDevice,
+    CreatingThePipelines,
+    CreatingAPainter,
+    CreatingAnImage,
+    CreatingABuffer,
+    Allocating,
+    ExportingAnImage,
+    Drawing,
+    WaitingForTheGpu,
+    ReadingBack,
 }
 
 impl Op {
@@ -44,6 +64,16 @@ impl fmt::Display for Op {
             Self::CreatingTheInstance => "creating the instance",
             Self::ListingDevices => "listing devices",
             Self::ListingExtensions => "listing a device's extensions",
+            Self::CreatingTheDevice => "creating the device",
+            Self::CreatingThePipelines => "creating the pipelines",
+            Self::CreatingAPainter => "creating a painter",
+            Self::CreatingAnImage => "creating an image",
+            Self::CreatingABuffer => "creating a buffer",
+            Self::Allocating => "allocating memory",
+            Self::ExportingAnImage => "exporting an image",
+            Self::Drawing => "drawing",
+            Self::WaitingForTheGpu => "waiting for the GPU",
+            Self::ReadingBack => "reading an image back",
         })
     }
 }
