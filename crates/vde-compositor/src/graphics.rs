@@ -22,8 +22,8 @@ use crate::{
     screen::best_mode,
     shapes::Shaped,
     shell::{
-        Attached, Beat, Buffer, Drawn, Gpu, Head, HeadMode, HeadShown, Look, Placed, Pointer, Rows,
-        Shell, Stale, SurfaceId, View, Written,
+        Attached, Beat, Buffer, Drawn, Gpu, Head, HeadMode, HeadShown, Laid, Look, Placed, Pointer,
+        Rows, Shell, Stale, SurfaceId, View, Written,
     },
 };
 
@@ -499,14 +499,30 @@ impl Graphics {
             ..area
         };
 
-        for Placed {
-            surface,
-            area,
-            seen,
-            opacity,
-            colours,
-        } in shell.placed_of(view.only)
-        {
+        for laid in shell.laid(view.only) {
+            let Placed {
+                surface,
+                area,
+                seen,
+                opacity,
+                colours,
+            } = match laid {
+                Laid::Picture(placed) => *placed,
+
+                Laid::Plate(plate) => {
+                    let within = Rect {
+                        origin: Point {
+                            x: plate.area.origin.x.saturating_sub(screen.origin.x),
+                            y: plate.area.origin.y.saturating_sub(screen.origin.y),
+                        },
+                        size: plate.area.size,
+                    };
+
+                    scene.quad(monitor.plate(moved(scale.area(within)), &plate));
+                    continue;
+                }
+            };
+
             if let Some(kept) = self.kept.get(&surface) {
                 let within = Rect {
                     origin: Point {

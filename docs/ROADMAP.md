@@ -20,7 +20,7 @@ seen answer sooner goes first.
 - [S] Keys that programs ask for by the portal `GlobalShortcuts`.
 - [S] The menu of a window opened by its title bar, which programs ask for by `show_window_menu`.
 - [S] Two windows side by side made wider and narrower together, by the line between them.
-- [M] All windows seen at once, to choose from and to carry to another desktop.
+- [S] The titles of windows seen from above, and those put away among them.
 - [S] Drawing tablets by `tablet-v2`, with pressure and tilt.
 - [S] A wheel of a mouse held down to scroll, and the stick of a laptop's keyboard.
 - [S] The screen a touchscreen belongs to chosen in the settings, where it is not the built-in one.

@@ -156,6 +156,12 @@ desktops only. The panel starts them, once: the session names a file that says s
 comes back after a crash finds it. The settings turn an entry off by a copy of one's own that hides it, and never change one of
 the system.
 
+**All windows are seen at once from above**: beside one another, made smaller, live, with the desktops in a row over them. The
+compositor draws that itself from the pictures it has, so that no program draws anything for it and none knows of it; where windows
+lie does not change. How they are spread is worked out anew for every picture, which keeps up with windows that come and go
+meanwhile. A click or the keys take one, and one dragged onto a desktop goes there. Four fingers up open it and once more the
+menu, four fingers down leave.
+
 **Emblems of programs lie in the panel** (`StatusNotifierItem`), which is also the watcher they ask for. One thread for all panels
 speaks with them and waits two seconds at most for any. Their menus are read before they are asked for, so that one opens at once;
 opening it tells the program, whose changes are seen as they come. An emblem that has only a menu opens it by either button.
@@ -340,7 +346,7 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **A `Touchpad` is a state of fingers, in millimetres.** What they do is decided once they moved far enough and kept
   until their number changes: one moves, two scroll or pinch, three or more swipe. A hand that types or lies on the edge
   is not heard. It holds no clock: `due` says when it wants to be asked again.
-- **Three fingers belong to the program below the pointer**, over `pointer-gestures-v1`. Four belong to the desktop: up opens the menu,
+- **Three fingers belong to the program below the pointer**, over `pointer-gestures-v1`. Four belong to the desktop: up shows all windows,
   and to the side goes through the windows.
 - **A finger on a screen is a finger** to a program that knows them, and the pointer to one that does not. One
   that moves a window or drags something is taken from its program and steers the pointer, so that there is one way

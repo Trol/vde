@@ -97,6 +97,21 @@ impl Seen {
         down: [0.0, 1.0],
     };
 
+    #[must_use]
+    pub fn cut(self, [left, right]: [f32; 2], [top, bottom]: [f32; 2]) -> Self {
+        let along = |way: [f32; 2], share: f32| way.map(|length| length * share);
+        let (from_the_left, from_the_top) = (along(self.across, left), along(self.down, top));
+
+        Self {
+            origin: [
+                self.origin[0] + from_the_left[0] + from_the_top[0],
+                self.origin[1] + from_the_left[1] + from_the_top[1],
+            ],
+            across: along(self.across, right - left),
+            down: along(self.down, bottom - top),
+        }
+    }
+
     pub fn part(turned: Turned, [x, y, width, height]: [f64; 4]) -> Self {
         let origin = turned.found([x, y]);
         let from_the_origin = |place| {
@@ -117,6 +132,20 @@ impl Seen {
 mod tests {
     use super::{Seen, Turn, Turned};
     use crate::{Rect, Size};
+
+    #[test]
+    fn a_part_is_cut_out_of_a_part() {
+        assert_eq!(
+            Seen::WHOLE
+                .cut([0.25, 0.75], [0.5, 1.0])
+                .cut([0.5, 1.0], [0.0, 0.5]),
+            Seen {
+                origin: [0.5, 0.5],
+                across: [0.25, 0.0],
+                down: [0.0, 0.25],
+            }
+        );
+    }
 
     #[test]
     fn a_place_on_a_turned_screen_is_found_where_its_picture_is() {

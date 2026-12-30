@@ -18,6 +18,7 @@ mod launcher;
 mod layer;
 mod locking;
 mod manners;
+mod overview;
 mod pacing;
 mod parts;
 mod pointers;
@@ -141,6 +142,7 @@ use self::{
     launcher::Launchers,
     locking::Locking,
     manners::Tokens,
+    overview::Overview,
     parts::{Layer, ShellPart},
     pointers::Pointers,
     popup::Popup,
@@ -161,6 +163,7 @@ pub use self::{
     drawn::{Drawn, Gpu},
     filling::Stale,
     heads::{Head, HeadMode, HeadShown},
+    overview::{Fill, Laid, Plate},
     pacing::{Beat, Haste},
     parts::Guest,
     presented::Due,
@@ -257,6 +260,7 @@ pub struct Shell {
     corner: Corner,
     landing: Option<Landing>,
     switching: Option<Switching>,
+    overview: Option<Overview>,
     switchers: Vec<VdeSwitchingV1>,
     seat: Seat,
     clipboard: Clipboard,
@@ -387,6 +391,7 @@ impl Shell {
             corner: Corner::default(),
             landing: None,
             switching: None,
+            overview: None,
             switchers: Vec::new(),
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),

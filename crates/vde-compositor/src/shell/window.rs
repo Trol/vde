@@ -251,6 +251,8 @@ impl Shell {
     }
 
     pub(super) fn bring(&mut self, window: WindowId) {
+        self.leave_the_overview();
+
         if self.desktop.focused().map(|focused| focused.id) != Some(window) {
             self.desktop.raise(window);
             self.is_stale = true;

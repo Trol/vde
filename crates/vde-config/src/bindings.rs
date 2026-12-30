@@ -23,6 +23,7 @@ pub enum Does {
     TakeToTheDesktopBefore,
     TakeToTheDesktopAfter,
     ShowTheDesktop,
+    ShowAllWindows,
     Search,
     Clipboard,
     Lock,
@@ -40,7 +41,7 @@ pub struct Bindings {
 }
 
 impl Does {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Close,
         Self::Minimize,
         Self::Maximize,
@@ -58,6 +59,7 @@ impl Does {
         Self::TakeToTheDesktopBefore,
         Self::TakeToTheDesktopAfter,
         Self::ShowTheDesktop,
+        Self::ShowAllWindows,
         Self::Search,
         Self::Clipboard,
         Self::Lock,
@@ -85,6 +87,7 @@ impl Does {
             Self::TakeToTheDesktopBefore => "ctrl+shift+super+left",
             Self::TakeToTheDesktopAfter => "ctrl+shift+super+right",
             Self::ShowTheDesktop => "super+d",
+            Self::ShowAllWindows => "super+w",
             Self::Search => "alt+space",
             Self::Clipboard => "super+v",
             Self::Lock => "super+l",

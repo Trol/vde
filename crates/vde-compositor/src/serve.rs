@@ -901,6 +901,7 @@ impl Server {
                 }
 
                 Some(Command::ShowTheDesk) => self.wayland.shell.show_the_desk_or_the_windows(),
+                Some(Command::ShowAllWindows) => self.wayland.shell.show_all_windows_or_not(),
                 Some(Command::OpenTheFiles) => self.wayland.shell.begin_a_program("vde-files"),
                 Some(Command::OpenATerminal) => self.wayland.shell.begin_a_program(""),
 
@@ -1109,6 +1110,7 @@ const fn command_of(does: Does) -> Command {
             takes_the_window: true,
         },
         Does::ShowTheDesktop => Command::ShowTheDesk,
+        Does::ShowAllWindows => Command::ShowAllWindows,
         Does::Search => Command::Search,
         Does::Clipboard => Command::ShowWhatWasCopied,
         Does::Lock => Command::Lock,

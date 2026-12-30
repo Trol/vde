@@ -19,7 +19,7 @@ use crate::{
     rhythm::Rhythm,
     screen::Screen,
     shapes::{Pointers, Shapes},
-    shell::{Attached, Due, Haste, HeadShown, Shown},
+    shell::{Attached, Due, Fill, Haste, HeadShown, Plate, Shown},
 };
 
 pub struct Wishes {
@@ -426,6 +426,24 @@ impl Monitor {
             colour: Rgba {
                 alpha: OPACITY,
                 ..self.accent
+            },
+            corner: self.scale.to_physical(CORNER) as u16,
+        }
+    }
+
+    pub fn plate(&self, area: Rect, plate: &Plate) -> Quad {
+        const CORNER: i32 = 8;
+
+        let (colour, alpha) = match plate.fill {
+            Fill::Desk => (self.accent, 0.15),
+            Fill::ShownDesk | Fill::Chosen => (self.accent, 1.0),
+        };
+
+        Quad {
+            area,
+            colour: Rgba {
+                alpha: (f32::from(u8::MAX) * alpha * plate.opacity).round() as u8,
+                ..colour
             },
             corner: self.scale.to_physical(CORNER) as u16,
         }

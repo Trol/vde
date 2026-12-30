@@ -39,6 +39,7 @@ pub enum Command {
     MaximizeTheWindow,
     FillTheScreen,
     ShowTheDesk,
+    ShowAllWindows,
     OpenTheFiles,
     OpenTheSettings,
     OpenATerminal,

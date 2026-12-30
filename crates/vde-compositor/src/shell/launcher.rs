@@ -49,6 +49,8 @@ impl Shell {
     }
 
     pub(super) fn open_a_launcher(&mut self, way: Way) {
+        self.leave_the_overview();
+
         if self.close_the_overlay() || self.close_the_menus_of_parts() {
             return;
         }

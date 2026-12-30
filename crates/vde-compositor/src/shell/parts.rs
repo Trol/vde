@@ -372,6 +372,14 @@ impl Shell {
         }
     }
 
+    pub(super) fn lies_above_the_windows(&self, surface: SurfaceId) -> bool {
+        let root = self.root_of(surface);
+
+        self.parts.iter().any(|part| {
+            part.surface == root && !matches!(part.station.layer(), Layer::Ground | Layer::Below)
+        })
+    }
+
     pub(super) fn origin_of_a_part(&self, id: SurfaceId) -> Option<Point> {
         let part = self
             .parts

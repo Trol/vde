@@ -148,6 +148,7 @@ impl Shell {
         self.locking.is_locked = true;
         self.locking.keep();
 
+        self.overview = None;
         self.let_go_of_keys();
         self.stop_dragging();
         self.let_go_of_the_pointer();

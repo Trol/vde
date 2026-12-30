@@ -413,6 +413,16 @@ impl Desktop {
                 .all(|elder| !elder.is_minimized)
     }
 
+    pub fn on_the_desk(&self, desk: u32) -> impl Iterator<Item = &Window> {
+        self.lowest_first.iter().filter(move |window| {
+            self.desk_of(window.id).is_none_or(|on| on == desk)
+                && self
+                    .elders(window.id)
+                    .filter_map(|elder| self.window(elder))
+                    .all(|elder| !elder.is_minimized)
+        })
+    }
+
     pub fn lowest_first(&self) -> impl DoubleEndedIterator<Item = &Window> {
         self.lowest_first
             .iter()

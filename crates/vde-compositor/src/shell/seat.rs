@@ -265,6 +265,10 @@ impl Shell {
 
                 let changes = self.seat.keys.heard(code, is_pressed);
 
+                if is_pressed && self.is_seen_from_above() {
+                    self.type_from_above(code);
+                }
+
                 if self.is_dragging() {
                     if code == ESCAPE && is_pressed {
                         self.stop_dragging();
@@ -411,7 +415,7 @@ impl Shell {
             .map(|menu| menu.surface)
             .or(overlay)
             .or(window)
-            .filter(|_| self.switching.is_none());
+            .filter(|_| self.switching.is_none() && !self.is_seen_from_above());
 
         if wanted == self.seat.typed_into {
             return;
@@ -726,6 +730,15 @@ impl Shell {
             return;
         }
 
+        if self.is_seen_from_above() {
+            self.look_below_the_pointer(time);
+
+            if self.seat.pointed_at.is_none() {
+                self.click_from_above(code, is_pressed);
+                return;
+            }
+        }
+
         if is_pressed {
             self.stop_switching(true);
 
@@ -883,6 +896,7 @@ impl Shell {
         let before = self.seat.pointed_at;
 
         self.look_below_the_pointer(time);
+        self.point_from_above();
 
         if before == self.seat.pointed_at
             && let Some(surface) = before.and_then(|id| self.surfaces.get(&id))
@@ -1071,6 +1085,10 @@ impl Shell {
 
         if self.is_dragging() {
             placed.retain(|placed| !self.is_dragged_itself(placed.surface));
+        }
+
+        if self.is_seen_from_above() {
+            placed.retain(|placed| self.lies_above_the_windows(placed.surface));
         }
 
         placed.into_iter().rev().find(|placed| {

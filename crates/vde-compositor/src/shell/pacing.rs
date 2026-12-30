@@ -59,6 +59,7 @@ impl Shell {
         self.count_the_films();
         self.give_up_on_the_silent();
         self.keep_the_windows();
+        self.move_the_overview();
     }
 
     pub fn beats_on(&mut self, screen: &str, beat: Beat) {

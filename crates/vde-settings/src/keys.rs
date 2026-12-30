@@ -63,6 +63,7 @@ const fn told(does: Does) -> (&'static str, &'static str) {
         Does::DesktopAfter => (desktops, "The next one"),
         Does::TakeToTheDesktopBefore => (desktops, "The one before, with the window"),
         Does::TakeToTheDesktopAfter => (desktops, "The next one, with the window"),
+        Does::ShowAllWindows => (desktops, "Show all windows at once, or not"),
         Does::ShowTheDesktop => (desktops, "Put all windows away, or back"),
         Does::Search => (programs, "Search"),
         Does::Clipboard => (programs, "What was copied"),
