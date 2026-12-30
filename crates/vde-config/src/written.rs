@@ -55,6 +55,10 @@ impl Settings {
             ),
             (["", "accent"], unless_usual(&self.accent, &usual.accent)),
             (
+                ["", "colours-for-all"],
+                unless_usual(&self.dresses_others, &usual.dresses_others),
+            ),
+            (
                 ["wallpaper", "accent"],
                 self.wallpaper
                     .accent
@@ -589,6 +593,7 @@ mod tests {
         Settings {
             appearance: Appearance::Light,
             accent: Accent::Own(Rgb::new(0x12, 0xab, 0x34)),
+            dresses_others: false,
             day: Day {
                 follows: true,
                 light_from: 6,

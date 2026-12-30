@@ -418,7 +418,7 @@ impl Shell {
         match (code, spot) {
             (LEFT, Spot::Edge(edges)) => self.resize_by(window, edges),
             (LEFT, Spot::Part(Part::Empty)) => self.press_the_bar_of(window),
-            (LEFT, Spot::Part(Part::Icon)) => self.show_the_menu_where_it_is_pointed(window),
+            (LEFT, Spot::Part(Part::Icon)) => self.press_the_icon_of(window),
             (LEFT, Spot::Part(part)) => self.frames.pressed = Some((window, part)),
             (RIGHT, Spot::Part(_)) => self.show_the_menu_where_it_is_pointed(window),
             _ => {}
@@ -427,12 +427,12 @@ impl Shell {
         true
     }
 
-    fn press_the_bar_of(&mut self, window: WindowId) {
+    fn is_clicked_again(&mut self, window: WindowId) -> bool {
         const AGAIN_WITHIN: Duration = Duration::from_millis(400);
         const AS_NEAR_AS: i32 = 5;
 
         let Some(place) = self.pointer().map(|pointer| pointer.at) else {
-            return;
+            return false;
         };
         let now = self.now;
 
@@ -442,15 +442,30 @@ impl Shell {
                 && (last.place.x - place.x).abs() + (last.place.y - place.y).abs() < AS_NEAR_AS
         });
 
-        if is_again {
-            self.turn_if_it_can(window);
-        } else {
+        if !is_again {
             self.frames.clicked = Some(Click {
                 window,
                 at: now,
                 place,
             });
+        }
+
+        is_again
+    }
+
+    fn press_the_bar_of(&mut self, window: WindowId) {
+        if self.is_clicked_again(window) {
+            self.turn_if_it_can(window);
+        } else {
             self.begin_to_move(window);
+        }
+    }
+
+    fn press_the_icon_of(&mut self, window: WindowId) {
+        if self.is_clicked_again(window) {
+            self.ask_to_close(window);
+        } else {
+            self.show_the_menu_where_it_is_pointed(window);
         }
     }
 
@@ -481,12 +496,7 @@ impl Shell {
             Part::Minimize => self.minimize(window),
             Part::Maximize => self.turn_if_it_can(window),
 
-            Part::Close => {
-                if let Some(toplevel) = self.toplevels.get(&window) {
-                    toplevel.ask_to_close();
-                }
-            }
-
+            Part::Close => self.ask_to_close(window),
             _ => {}
         }
     }

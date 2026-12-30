@@ -4,8 +4,11 @@ use vde_config::Settings;
 use vde_theme::Appearance;
 use zbus::Variant;
 
+use crate::looks;
+
 pub const APPEARANCE: &str = "org.freedesktop.appearance";
 pub const INTERFACE: &str = "org.gnome.desktop.interface";
+pub const OF_WINDOWS: &str = "org.gnome.desktop.wm.preferences";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wish {
@@ -57,10 +60,7 @@ pub fn of(settings: &Settings) -> Wishes {
                 "prefer-light"
             }),
         ),
-        (
-            "gtk-theme",
-            text(if is_dark { "Adwaita-dark" } else { "Adwaita" }),
-        ),
+        ("gtk-theme", Wish::Text(looks::theme_for_gtk(settings))),
         ("font-name", font(settings.text.font.as_ref(), USUAL_FONT)),
         (
             "monospace-font-name",
@@ -110,6 +110,17 @@ pub fn of(settings: &Settings) -> Wishes {
             ]),
         ),
         (INTERFACE, interface),
+        (
+            OF_WINDOWS,
+            BTreeMap::from([(
+                "button-layout",
+                text(if settings.windows.shows_icons {
+                    "icon:minimize,maximize,close"
+                } else {
+                    ":minimize,maximize,close"
+                }),
+            )]),
+        ),
     ])
 }
 

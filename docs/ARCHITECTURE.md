@@ -192,6 +192,13 @@ shadow and edges to resize it by, but for one that is maximized or tiled. All of
 with them, and is drawn in the same pass, by what each stroke is told of the window it is cut by. What a bar shows is worked out once for each change.
 Icons are found by `vde-launcher` (`vde_icons_v1`), as the compositor reads no pictures itself.
 
+**Programs of others wear our colours and keep their own style.** `vde-portal` writes them down for the session alone, in a folder beside
+its display that goes with it: a `kdeglobals` for Qt and KDE's programs whose colours cannot be overruled, and a theme for GTK 3 that lies
+over Adwaita. What `vde-session` starts looks into that folder before the ones of the machine (`XDG_CONFIG_DIRS`,
+`XDG_DATA_DIRS`); what systemd and the bus start is not told of it, so that another desktop never meets it. The files a person keeps for
+KDE and GTK are neither read nor changed. Programs that are open follow a change at once: KDE's by its signal, GTK's by the portal, which
+names a theme after what is in it, as GTK reads one of the same name only once.
+
 **The menu of a window is the panel's**, wherever it opens. A title bar asks the compositor for it, which tells the panel nearest to it
 which window and where, and the popup of the panel is put there. What it offers is asked of the compositor, but for the picture of
 the window, which `vde-shot` takes of the window alone, whatever lies over it.

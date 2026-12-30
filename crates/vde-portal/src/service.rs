@@ -15,6 +15,7 @@ use crate::{
     error::{Error, Result},
     files::{self, How, Options, Results},
     leave,
+    looks::{self, Changed, Looks},
     sharing::ScreenCast,
     shots::{self, Shot},
     shown::{FileManager, MANAGER, MANAGER_AT},
@@ -435,12 +436,32 @@ pub async fn keeps_awake(bus: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub fn tells_of_changes(bus: &Connection, wishes: &Mutex<Wishes>) -> Result<()> {
+pub fn dresses_others(looks: &mut Option<Looks>, settings: &Settings) -> Vec<Changed> {
+    let followed = looks
+        .as_mut()
+        .map_or_else(|| Ok(Vec::new()), |looks| looks.follow(settings));
+
+    followed.unwrap_or_else(|error| {
+        eprintln!("vde-portal: programs of others keep the colours they have: {error}");
+        Vec::new()
+    })
+}
+
+pub fn tells_of_changes(
+    bus: &Connection,
+    wishes: &Mutex<Wishes>,
+    mut looks: Option<Looks>,
+) -> Result<()> {
     let watch = Watch::new().map_err(|source| Error::NotWatched { source })?;
 
     loop {
-        let after = Settings::load()
-            .map_or_else(|_| wishes.lock().clone(), |settings| wishes::of(&settings));
+        let settings = Settings::load();
+        let changed = settings
+            .as_ref()
+            .map(|settings| dresses_others(&mut looks, settings))
+            .unwrap_or_default();
+        let after =
+            settings.map_or_else(|_| wishes.lock().clone(), |settings| wishes::of(&settings));
         let before = std::mem::replace(&mut *wishes.lock(), after.clone());
 
         for (namespace, key, wish) in wishes::changed(&before, &after) {
@@ -452,6 +473,8 @@ pub fn tells_of_changes(bus: &Connection, wishes: &Mutex<Wishes>) -> Result<()> 
                 &(namespace, key, wish.variant()),
             ));
         }
+
+        block_on(looks::tell_kde(bus, &changed));
 
         watch
             .wait()
@@ -512,7 +535,8 @@ mod tests {
         .deserialize()
         .unwrap();
 
-        assert_eq!(all.len(), 1);
+        assert_eq!(all.len(), 2);
+        assert!(all[wishes::OF_WINDOWS].contains_key("button-layout"));
         assert!(all[wishes::INTERFACE].contains_key("font-name"));
     }
 }

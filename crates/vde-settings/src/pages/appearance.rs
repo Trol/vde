@@ -247,7 +247,13 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         sheet.group("Day and night", rows);
     }
 
-    let colours = accent::rows(sheet, app);
+    let mut colours = accent::rows(sheet, app);
+
+    colours.push(sheet.switch(
+        "Other programs in these colours",
+        "Those made with Qt, KDE's and older ones for GNOME, in a style of their own",
+        |settings| &mut settings.dresses_others,
+    ));
 
     sheet.group("", colours);
     sheet.free("Wallpaper", walls(app));

@@ -54,8 +54,6 @@ Found by reading the code, not by running it: each begins with a test that shows
 
 ## 2. A window
 
-- [M] Programs made with Qt, KDE's and GTK 3 in the colours of the desktop, their own style kept and nothing of KDE's settings
-  changed, with a switch for it.
 - [L] Programs that speak X11, by an Xwayland of its own that starts when one is there and takes only those along when it ends.
 - [M] Desktops of each screen on their own, as a choice: the keys, the panel, the view from above and `ext-workspace-v1` follow.
 - [S] The icons programs give their own windows by `xdg-toplevel-icon-v1`.
@@ -198,7 +196,6 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [S] `vde-files`: the passwords of shares kept, once a keeper of secrets is spoken to.
 - [S] `vde-files`: Windows computers found on the network, which do not tell of themselves over mDNS.
 - [M] `vde-files`: shares over NFS and SFTP.
-- [S] Programs with GTK 3, which ask no portal, told whether VDE is dark or light.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.
 - [M] `vde-files`: files found in the folders below too, and by what is in them.
 - [M] `vde-files`: archives opened, unpacked and made.

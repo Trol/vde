@@ -65,6 +65,10 @@ impl Door {
         began_of(&self.path)
     }
 
+    pub fn keeps_the_looks_at(&self) -> PathBuf {
+        looks_of(&self.path)
+    }
+
     pub fn handed_over(&self) -> Result<OwnedFd> {
         self.listener
             .as_fd()
@@ -96,6 +100,8 @@ impl Door {
             }
         }
 
+        without(&looks_of(path))?;
+
         OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -116,6 +122,7 @@ impl Drop for Door {
         let _ = fs::remove_file(self.is_open_while_there_is());
         let _ = fs::remove_file(self.keeps_the_windows_at());
         let _ = fs::remove_file(self.keeps_what_began_at());
+        let _ = without(&self.keeps_the_looks_at());
 
         if let Err(error) = fs::remove_file(&self.path) {
             tracing::warn!(
@@ -136,6 +143,17 @@ fn windows_of(path: &Path) -> PathBuf {
 
 fn began_of(path: &Path) -> PathBuf {
     path.with_added_extension("began")
+}
+
+fn looks_of(path: &Path) -> PathBuf {
+    path.with_added_extension("looks")
+}
+
+fn without(folder: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 pub fn runtime_folder() -> Result<PathBuf> {

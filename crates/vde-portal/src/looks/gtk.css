@@ -1,0 +1,546 @@
+@define-color theme_fg_color @vde_text;
+@define-color theme_text_color @vde_text;
+@define-color theme_bg_color @vde_bar;
+@define-color theme_base_color @vde_ground;
+@define-color theme_selected_bg_color @vde_accent;
+@define-color theme_selected_fg_color @vde_on_accent;
+@define-color insensitive_bg_color @vde_bar;
+@define-color insensitive_fg_color @vde_off;
+@define-color insensitive_base_color @vde_ground;
+@define-color theme_unfocused_fg_color @vde_text;
+@define-color theme_unfocused_text_color @vde_text;
+@define-color theme_unfocused_bg_color @vde_bar;
+@define-color theme_unfocused_base_color @vde_ground;
+@define-color theme_unfocused_selected_bg_color @vde_accent;
+@define-color theme_unfocused_selected_fg_color @vde_on_accent;
+@define-color unfocused_insensitive_color @vde_off;
+@define-color borders @vde_line;
+@define-color unfocused_borders @vde_line;
+@define-color warning_color @vde_warning;
+@define-color error_color @vde_danger;
+@define-color success_color @vde_success;
+@define-color content_view_bg @vde_ground;
+@define-color text_view_bg @vde_ground;
+
+.background,
+.background:backdrop {
+  background-color: @vde_bar;
+  color: @vde_text;
+}
+
+*:disabled,
+*:disabled:backdrop {
+  color: @vde_off;
+}
+
+.view,
+.view:backdrop,
+iconview,
+iconview:backdrop,
+textview text,
+textview text:backdrop,
+textview border,
+list,
+list:backdrop,
+row,
+row:backdrop,
+treeview.view,
+treeview.view:backdrop,
+calendar,
+calendar:backdrop {
+  background-color: @vde_ground;
+  color: @vde_text;
+}
+
+row:hover,
+row.activatable:hover,
+treeview.view:hover,
+flowboxchild:hover {
+  background-color: @vde_raised;
+}
+
+.view:selected,
+.view:selected:backdrop,
+iconview:selected,
+iconview:selected:backdrop,
+textview text selection,
+textview text selection:backdrop,
+row:selected,
+row:selected:backdrop,
+row.activatable:selected,
+treeview.view:selected,
+treeview.view:selected:backdrop,
+calendar:selected,
+calendar:selected:backdrop,
+flowboxchild:selected,
+flowboxchild:selected:backdrop,
+entry selection,
+entry selection:backdrop,
+label selection,
+label selection:backdrop {
+  background-color: @vde_accent;
+  background-image: none;
+  color: @vde_on_accent;
+}
+
+row:selected label,
+row:selected image {
+  color: @vde_on_accent;
+}
+
+headerbar,
+headerbar:backdrop,
+.titlebar:not(headerbar),
+.titlebar:not(headerbar):backdrop {
+  background-color: @vde_bar;
+  background-image: none;
+  border-color: @vde_line;
+  box-shadow: none;
+  color: @vde_text;
+}
+
+headerbar .title,
+headerbar:backdrop .title {
+  color: @vde_text;
+}
+
+headerbar .subtitle,
+headerbar:backdrop .subtitle,
+headerbar:backdrop label {
+  color: @vde_faint;
+}
+
+decoration {
+  border-radius: 12px 12px 0 0;
+  box-shadow: 0 3px 14px 2px rgba(0, 0, 0, 0.45), 0 0 0 1px @vde_line;
+}
+
+decoration:backdrop {
+  box-shadow: 0 3px 14px 2px rgba(0, 0, 0, 0.3), 0 0 0 1px @vde_line;
+}
+
+.maximized decoration,
+.fullscreen decoration,
+.tiled decoration {
+  border-radius: 0;
+}
+
+headerbar,
+.titlebar {
+  border-radius: 12px 12px 0 0;
+}
+
+.maximized headerbar,
+.maximized .titlebar,
+.fullscreen headerbar,
+.tiled headerbar,
+.tiled .titlebar {
+  border-radius: 0;
+}
+
+menubar,
+menubar:backdrop,
+toolbar,
+toolbar:backdrop,
+.inline-toolbar,
+.inline-toolbar:backdrop,
+searchbar > revealer > box,
+actionbar > revealer > box,
+actionbar > revealer > box:backdrop,
+statusbar {
+  background-color: @vde_bar;
+  background-image: none;
+  border-color: @vde_line;
+  color: @vde_text;
+}
+
+menubar > menuitem:hover {
+  background-color: @vde_lifted;
+  box-shadow: none;
+  color: @vde_text;
+}
+
+button,
+button:backdrop {
+  background-color: @vde_raised;
+  background-image: none;
+  border-color: @vde_line;
+  border-radius: 7px;
+  box-shadow: none;
+  color: @vde_text;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+button:hover {
+  background-image: none;
+  background-color: @vde_lifted;
+}
+
+button:active,
+button:active:hover,
+button:checked,
+button:checked:hover,
+button:checked:backdrop {
+  background-image: none;
+  background-color: @vde_lifted;
+  border-color: @vde_accent;
+  color: @vde_accent_ink;
+}
+
+button:disabled,
+button:disabled:backdrop {
+  background-image: none;
+  background-color: @vde_bar;
+  color: @vde_off;
+}
+
+button.flat,
+button.flat:backdrop,
+button.titlebutton,
+button.titlebutton:backdrop,
+headerbar button.titlebutton {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+button.flat:hover,
+button.titlebutton:hover {
+  background-color: @vde_lifted;
+}
+
+button.titlebutton {
+  color: @vde_faint;
+}
+
+button.titlebutton:hover {
+  color: @vde_text;
+}
+
+button.titlebutton.close:hover {
+  background-color: @vde_danger;
+  color: @vde_bar;
+}
+
+button.suggested-action,
+button.suggested-action:active,
+button.suggested-action:checked,
+button.suggested-action:backdrop {
+  background-image: none;
+  background-color: @vde_accent;
+  border-color: @vde_accent;
+  color: @vde_on_accent;
+}
+
+button.suggested-action:hover {
+  background-image: none;
+  background-color: @vde_accent_lit;
+}
+
+button.destructive-action,
+button.destructive-action:hover,
+button.destructive-action:active,
+button.destructive-action:backdrop {
+  background-image: none;
+  background-color: @vde_danger;
+  border-color: @vde_danger;
+  color: @vde_bar;
+}
+
+button.suggested-action:disabled,
+button.suggested-action:disabled:backdrop,
+button.destructive-action:disabled,
+button.destructive-action:disabled:backdrop {
+  background-color: @vde_bar;
+  border-color: @vde_line;
+  color: @vde_off;
+}
+
+button.link,
+button.link:hover,
+*:link,
+*:link:backdrop {
+  color: @vde_accent_ink;
+}
+
+.linked:not(.vertical) > button {
+  border-radius: 0;
+}
+
+.linked:not(.vertical) > button:first-child {
+  border-radius: 7px 0 0 7px;
+}
+
+.linked:not(.vertical) > button:last-child {
+  border-radius: 0 7px 7px 0;
+}
+
+.linked:not(.vertical) > button:only-child {
+  border-radius: 7px;
+}
+
+entry,
+entry:backdrop,
+spinbutton:not(.vertical),
+spinbutton:not(.vertical):backdrop {
+  background-color: @vde_ground;
+  background-image: none;
+  border-color: @vde_line;
+  border-radius: 7px;
+  box-shadow: none;
+  caret-color: @vde_text;
+  color: @vde_text;
+}
+
+entry:focus,
+spinbutton:not(.vertical):focus {
+  border-color: @vde_accent;
+  box-shadow: inset 0 0 0 1px @vde_accent;
+}
+
+entry:disabled,
+entry:disabled:backdrop {
+  background-color: @vde_bar;
+  color: @vde_off;
+}
+
+spinbutton:not(.vertical) entry,
+spinbutton:not(.vertical) button {
+  background-color: transparent;
+  border-color: @vde_line;
+  box-shadow: none;
+}
+
+check,
+check:backdrop,
+radio,
+radio:backdrop {
+  background-color: @vde_ground;
+  background-image: none;
+  border-color: @vde_faint;
+  box-shadow: none;
+}
+
+check:checked,
+check:checked:backdrop,
+check:indeterminate,
+check:indeterminate:backdrop,
+radio:checked,
+radio:checked:backdrop,
+radio:indeterminate,
+radio:indeterminate:backdrop {
+  background-image: none;
+  box-shadow: none;
+  background-color: @vde_accent;
+  border-color: @vde_accent;
+  color: @vde_on_accent;
+}
+
+switch,
+switch:backdrop {
+  background-color: @vde_lifted;
+  background-image: none;
+  border-color: @vde_line;
+}
+
+switch:checked,
+switch:checked:backdrop {
+  background-color: @vde_accent;
+  border-color: @vde_accent;
+}
+
+switch slider,
+switch slider:backdrop {
+  background-color: @vde_knob;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+switch:checked slider,
+switch:checked slider:backdrop {
+  background-color: @vde_on_accent;
+}
+
+scale trough,
+scale trough:backdrop,
+progressbar trough,
+progressbar trough:backdrop,
+levelbar trough,
+levelbar trough:backdrop {
+  background-color: @vde_lifted;
+  background-image: none;
+  border-color: transparent;
+}
+
+scale highlight,
+scale highlight:backdrop,
+progressbar progress,
+progressbar progress:backdrop,
+levelbar block.filled,
+levelbar block.filled:backdrop {
+  background-color: @vde_accent;
+  background-image: none;
+  border-color: @vde_accent;
+}
+
+scale slider,
+scale slider:backdrop {
+  background-color: @vde_knob;
+  background-image: none;
+  border-color: @vde_line;
+  box-shadow: none;
+}
+
+notebook > header,
+notebook > header:backdrop {
+  background-color: @vde_bar;
+  border-color: @vde_line;
+}
+
+notebook > header > tabs > tab,
+notebook > header > tabs > tab:backdrop {
+  color: @vde_faint;
+}
+
+notebook > header > tabs > tab:hover {
+  background-color: @vde_raised;
+  box-shadow: none;
+}
+
+notebook > header > tabs > tab:checked,
+notebook > header > tabs > tab:checked:backdrop {
+  background-color: @vde_raised;
+  color: @vde_text;
+}
+
+notebook > header.top > tabs > tab:checked {
+  box-shadow: inset 0 -2px @vde_accent;
+}
+
+notebook > header.bottom > tabs > tab:checked {
+  box-shadow: inset 0 2px @vde_accent;
+}
+
+notebook > header.left > tabs > tab:checked {
+  box-shadow: inset -2px 0 @vde_accent;
+}
+
+notebook > header.right > tabs > tab:checked {
+  box-shadow: inset 2px 0 @vde_accent;
+}
+
+notebook > stack:not(:only-child),
+notebook > stack:not(:only-child):backdrop {
+  background-color: @vde_bar;
+}
+
+menu,
+.menu,
+.context-menu,
+popover.background,
+popover.background:backdrop {
+  background-color: @vde_raised;
+  background-image: none;
+  border: 1px solid @vde_line;
+  color: @vde_text;
+}
+
+menu menuitem:hover,
+.menu menuitem:hover,
+modelbutton.flat:hover,
+popover list row:hover {
+  background-color: @vde_lifted;
+  color: @vde_text;
+}
+
+menuitem accelerator {
+  color: @vde_faint;
+}
+
+popover .view,
+popover list {
+  background-color: transparent;
+}
+
+tooltip.background,
+tooltip.background:backdrop {
+  background-color: @vde_raised;
+  border: 1px solid @vde_line;
+}
+
+tooltip label {
+  color: @vde_text;
+}
+
+scrollbar,
+scrollbar:backdrop {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+scrollbar slider,
+scrollbar slider:backdrop {
+  background-color: @vde_off;
+}
+
+scrollbar slider:hover {
+  background-color: @vde_faint;
+}
+
+scrollbar slider:active {
+  background-color: @vde_accent;
+}
+
+separator,
+separator:backdrop,
+paned > separator,
+paned > separator:backdrop {
+  background-color: @vde_line;
+  background-image: none;
+}
+
+frame > border,
+scrolledwindow.frame,
+.frame {
+  border-color: @vde_line;
+}
+
+.sidebar,
+.sidebar:backdrop,
+placessidebar list,
+placessidebar list:backdrop,
+stacksidebar list,
+.sidebar row,
+.sidebar row:backdrop {
+  background-color: @vde_bar;
+}
+
+.sidebar row:hover {
+  background-color: @vde_raised;
+}
+
+.sidebar row:selected,
+.sidebar row:selected:backdrop {
+  background-color: @vde_accent;
+}
+
+treeview.view header button,
+treeview.view header button:backdrop {
+  background-color: @vde_bar;
+  border-color: @vde_line;
+  border-radius: 0;
+  color: @vde_faint;
+}
+
+.dim-label,
+.dim-label:backdrop,
+entry image,
+placeholder {
+  color: @vde_faint;
+}
+
+infobar > revealer > box {
+  background-color: @vde_raised;
+  color: @vde_text;
+}

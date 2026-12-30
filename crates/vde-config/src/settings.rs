@@ -310,6 +310,8 @@ pub struct Settings {
     pub version: u32,
     pub appearance: Appearance,
     pub accent: Accent,
+    #[serde(rename = "colours-for-all")]
+    pub dresses_others: bool,
     pub day: Day,
     pub keyboard: Keyboard,
     pub keys: Bindings,
@@ -643,6 +645,7 @@ impl Default for Settings {
             version: VERSION,
             appearance: Appearance::default(),
             accent: Accent::default(),
+            dresses_others: true,
             day: Day::default(),
             keyboard: Keyboard::default(),
             keys: Bindings::default(),
