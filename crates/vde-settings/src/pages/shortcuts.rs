@@ -163,13 +163,29 @@ impl Shortcuts {
         }
     }
 
-    fn name_of(&self, command: &str) -> String {
-        let id = command.strip_suffix(".desktop").unwrap_or(command);
+    pub fn program_of(&self, asked: &Message) -> Option<&Entry> {
+        match asked {
+            Message::AddAKeyFor(command) => self.program_begun_by(command),
+            _ => None,
+        }
+    }
 
+    pub fn program_called(&self, name: &str) -> Option<&Entry> {
         self.programs
             .iter()
-            .find(|entry| entry.id == id)
-            .map_or_else(|| id.to_owned(), |entry| entry.name.clone())
+            .find(|entry| entry.name.eq_ignore_ascii_case(name))
+            .or_else(|| vde_programs::of_a_window(&self.programs, name))
+    }
+
+    fn program_begun_by(&self, command: &str) -> Option<&Entry> {
+        let id = id_of(command);
+
+        self.programs.iter().find(|entry| entry.id == id)
+    }
+
+    fn name_of(&self, command: &str) -> String {
+        self.program_begun_by(command)
+            .map_or_else(|| id_of(command).to_owned(), |entry| entry.name.clone())
     }
 
     fn name_of_a_window(&self, program: &str) -> String {
@@ -197,6 +213,10 @@ impl Shortcuts {
     }
 }
 
+fn id_of(command: &str) -> &str {
+    command.strip_suffix(".desktop").unwrap_or(command)
+}
+
 pub fn why_needed() -> &'static str {
     "That key is needed to write. Hold Ctrl, Alt or Super with it."
 }
@@ -210,12 +230,12 @@ pub fn why_always(fixed: Fixed) -> String {
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let keys = sheet.now(|settings| &mut settings.keys);
 
-    sheet.group("Your own", own(&keys, &app.shortcuts));
+    sheet.group("Your own", own(&keys, app));
 
     for (program, asked) in &keys.asked {
         let rows = asked
             .iter()
-            .map(|(id, asked)| asked_for(program, id, asked))
+            .map(|(id, asked)| asked_for(program, id, asked, app))
             .collect();
 
         sheet.group(app.shortcuts.name_of_a_window(program), rows);
@@ -289,7 +309,10 @@ fn back_to_the_usual(does: Does) -> Change {
     Change::by(move |settings| settings.keys.change(does, does.usual()))
 }
 
-fn own(keys: &Bindings, shortcuts: &Shortcuts) -> Vec<Row> {
+fn own(keys: &Bindings, app: &SettingsApp) -> Vec<Row> {
+    let SettingsApp {
+        shortcuts, faces, ..
+    } = app;
     let row = |command: &str, before: Option<Chord>| {
         let name = shortcuts.name_of(command);
         let about = if before.is_some() {
@@ -310,10 +333,14 @@ fn own(keys: &Bindings, shortcuts: &Shortcuts) -> Vec<Row> {
         Row::of(
             &name,
             command,
-            Element::row(vec![
-                Element::setting(name.clone(), about, chords, None),
-                Element::icon(Icon::Trash, Some(Message::Bind(wanted, None))).told("Take it away"),
-            ]),
+            faces.beside(
+                shortcuts.program_begun_by(command),
+                Element::row(vec![
+                    Element::setting(name.clone(), about, chords, None),
+                    Element::icon(Icon::Trash, Some(Message::Bind(wanted, None)))
+                        .told("Take it away"),
+                ]),
+            ),
         )
     };
     let add = Row::of(
@@ -338,7 +365,8 @@ fn own(keys: &Bindings, shortcuts: &Shortcuts) -> Vec<Row> {
         .collect()
 }
 
-fn asked_for(program: &str, id: &str, asked: &AskedFor) -> Row {
+fn asked_for(program: &str, id: &str, asked: &AskedFor, app: &SettingsApp) -> Row {
+    let entry = vde_programs::of_a_window(&app.shortcuts.programs, program);
     let wanted = Wanted::AskedFor {
         program: program.to_owned(),
         id: id.to_owned(),
@@ -355,11 +383,14 @@ fn asked_for(program: &str, id: &str, asked: &AskedFor) -> Row {
     Row::of(
         &asked.about,
         "",
-        Element::row(vec![
-            Element::setting(asked.about.clone(), "", chords, None),
-            Element::icon(Icon::Trash, Some(forget.into()))
-                .told("Forget it, so that it asks again"),
-        ]),
+        app.faces.beside(
+            entry,
+            Element::row(vec![
+                Element::setting(asked.about.clone(), "", chords, None),
+                Element::icon(Icon::Trash, Some(forget.into()))
+                    .told("Forget it, so that it asks again"),
+            ]),
+        ),
     )
 }
 

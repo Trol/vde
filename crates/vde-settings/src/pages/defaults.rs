@@ -1,14 +1,12 @@
-use std::{rc::Rc, sync::Arc, thread};
+use std::{sync::Arc, thread};
 
 use parking_lot::Mutex;
 use vde_programs::{Entry as Program, FOLDER, Mimes, Openers};
-use vde_toolkit::{
-    Desk, Drops, Element, Post, Setting,
-    widgets::{Entry, Icon},
-};
+use vde_toolkit::{Desk, Element, Offer, Offers, Post, Setting};
 
 use crate::{
     Message, SettingsApp,
+    faces::Faces,
     sheet::{Row, Sheet},
 };
 
@@ -159,13 +157,13 @@ impl Defaults {
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let rows = Kind::ALL
         .into_iter()
-        .map(|kind| row_of(kind, &app.defaults))
+        .map(|kind| row_of(kind, &app.defaults, &app.faces))
         .collect();
 
     sheet.group("", rows);
 }
 
-fn row_of(kind: Kind, defaults: &Defaults) -> Row {
+fn row_of(kind: Kind, defaults: &Defaults, faces: &Faces) -> Row {
     let name = kind.name();
 
     if !defaults.is_loaded {
@@ -184,32 +182,15 @@ fn row_of(kind: Kind, defaults: &Defaults) -> Row {
             Element::setting(name, "", Setting::Told("None".to_owned()), None),
         );
     };
-    let chosen_id = first.id.clone();
     let chosen_name = first.name.clone();
-    let options: Vec<(String, String)> = found
-        .into_iter()
-        .map(|program| (program.name.clone(), program.id.clone()))
+    let all = found
+        .iter()
+        .map(|program| Offer {
+            text: program.name.clone(),
+            picture: faces.of(Some(program)),
+            means: Message::Defaults(Asked::Choose(kind, program.id.clone())),
+        })
         .collect();
-
-    let menu = Rc::new(move || {
-        let entries = options
-            .iter()
-            .map(|(text, id)| Entry {
-                means: Message::Defaults(Asked::Choose(kind, id.clone())),
-                icon: if *id == chosen_id {
-                    Icon::Check
-                } else {
-                    Icon::Blank
-                },
-                text: text.clone(),
-                about: String::new(),
-                chords: Vec::new(),
-                marked: None,
-            })
-            .collect();
-
-        vec![entries]
-    });
 
     Row::of(
         name,
@@ -217,10 +198,11 @@ fn row_of(kind: Kind, defaults: &Defaults) -> Row {
         Element::setting(
             name,
             "",
-            Setting::Drops {
-                text: chosen_name.clone(),
-                drops: Drops::Menu(menu),
-            },
+            Setting::Offers(Offers {
+                all,
+                chosen: Some(0),
+                unless_chosen: String::new(),
+            }),
             None,
         ),
     )

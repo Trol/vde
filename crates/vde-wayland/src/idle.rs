@@ -77,7 +77,7 @@ impl Dispatch<WlRegistry, Offers> for Heard {
 }
 
 delegate_noop!(Heard: ExtIdleNotifierV1);
-delegate_noop!(Heard: WlSeat);
+delegate_noop!(Heard: ignore WlSeat);
 
 impl Dispatch<ExtIdleNotificationV1, ()> for Heard {
     fn event(

@@ -67,7 +67,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     } else {
         programs
             .into_iter()
-            .map(|program| row_of(program, &app.settings.notifications))
+            .map(|program| row_of(program, app))
             .collect()
     };
 
@@ -85,8 +85,8 @@ fn programs_of(notifiers: &Notifiers, silenced: &[String]) -> Vec<String> {
     programs.all().to_vec()
 }
 
-fn row_of(program: String, notifications: &vde_config::Notifications) -> Row {
-    let is_silenced = notifications.is_silenced(&program);
+fn row_of(program: String, app: &SettingsApp) -> Row {
+    let is_silenced = app.settings.notifications.is_silenced(&program);
     let about = if is_silenced {
         "Only urgent ones are shown, the others wait in the panel"
     } else {
@@ -111,14 +111,17 @@ fn row_of(program: String, notifications: &vde_config::Notifications) -> Row {
     Row::of(
         &program,
         about,
-        Element::setting(
-            &program,
-            about,
-            Setting::Switch {
-                is_on: !is_silenced,
-                turned: turned.into(),
-            },
-            undo,
+        app.faces.beside(
+            app.shortcuts.program_called(&program),
+            Element::setting(
+                &program,
+                about,
+                Setting::Switch {
+                    is_on: !is_silenced,
+                    turned: turned.into(),
+                },
+                undo,
+            ),
         ),
     )
 }

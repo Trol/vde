@@ -3,7 +3,7 @@ use std::rc::Rc;
 use vde_programs::{Beginner, Beginners, Entry};
 use vde_toolkit::{Desk, Element, Setting, Tone, Typing, widgets::Icon};
 
-use crate::{Message, sheet::heading};
+use crate::{Message, faces::Faces, sheet::heading};
 
 #[derive(Clone, Debug)]
 pub enum Asked {
@@ -59,7 +59,7 @@ impl Beginning {
         self.read();
     }
 
-    pub fn view(&self) -> Element<Message> {
+    pub fn view(&self, faces: &Faces) -> Element<Message> {
         let search = Element::Typing(Typing {
             key: "beginning".to_owned(),
             text: self.sought.clone(),
@@ -76,7 +76,7 @@ impl Beginning {
             .map(|entry| {
                 let means = Message::Beginning(Asked::Add(Box::new(entry.clone())));
 
-                Element::setting(
+                let row = Element::setting(
                     &entry.name,
                     &entry.about,
                     Setting::Press {
@@ -84,7 +84,9 @@ impl Beginning {
                         means: Some(means),
                     },
                     None,
-                )
+                );
+
+                faces.beside(Some(entry), row)
             })
             .collect();
         let mut parts = vec![search];
@@ -97,12 +99,17 @@ impl Beginning {
         parts.push(if self.all.is_empty() {
             Element::toned("None", Tone::Faint)
         } else {
-            Element::Rows(self.all.iter().map(|one| self.line_of(one)).collect())
+            Element::Rows(
+                self.all
+                    .iter()
+                    .map(|one| self.line_of(one, faces))
+                    .collect(),
+            )
         });
         Element::column(parts)
     }
 
-    fn line_of(&self, Beginner { entry, is_on }: &Beginner) -> Element<Message> {
+    fn line_of(&self, Beginner { entry, is_on }: &Beginner, faces: &Faces) -> Element<Message> {
         let turned = Message::Beginning(Asked::Turn(entry.id.clone(), !is_on));
         let switch = Element::setting(
             &entry.name,
@@ -118,7 +125,7 @@ impl Beginning {
             .as_ref()
             .is_some_and(|kept| kept.can_be_taken_away(&entry.id));
 
-        if is_ones_own {
+        let row = if is_ones_own {
             let means = Message::Beginning(Asked::TakeAway(entry.id.clone()));
 
             Element::row(vec![
@@ -127,7 +134,9 @@ impl Beginning {
             ])
         } else {
             switch
-        }
+        };
+
+        faces.beside(Some(entry), row)
     }
 
     fn found(&self) -> impl Iterator<Item = &Entry> {

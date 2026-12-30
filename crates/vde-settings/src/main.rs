@@ -1,4 +1,5 @@
 mod error;
+mod faces;
 mod keeping;
 mod numbers;
 mod pages;
@@ -21,12 +22,13 @@ use vde_programs::Dress;
 use vde_status::{Battery, Leaving, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
-    App, Aside, Desk, Element, Frame, Leaf, Spot, Stroke, Text, Tone, render::Fonts, widgets,
+    App, Aside, Desk, Element, Frame, Item, Leaf, Spot, Stroke, Text, Tone, render::Fonts, widgets,
 };
 use vde_work::{Asked, Choosing, Chosen, Rule, Sort, answered_by};
 
 use crate::{
     error::Result,
+    faces::{Faces, Painted},
     pages::{
         about::About,
         accent,
@@ -80,6 +82,7 @@ pub struct SettingsApp {
     pub has_a_lid: bool,
     is_kept: bool,
     icon: Option<Picture>,
+    pub faces: Faces,
     keeping: Option<Child>,
     numbers: Option<Child>,
 }
@@ -122,6 +125,7 @@ pub enum Message {
     ChooseProfile(String),
     CanHibernate(bool),
     Icon(Option<Picture>),
+    Faces(Painted),
     Ruled,
 }
 
@@ -206,7 +210,7 @@ impl SettingsApp {
         }
     }
 
-    fn look_for_the_icon(&self, desk: &Desk<Message>) {
+    fn look_for_the_icons(&mut self, desk: &Desk<Message>) {
         const NAME: &str = "preferences-system";
         const SIDE: u32 = 64;
 
@@ -216,6 +220,8 @@ impl SettingsApp {
             folders: None,
             is_on_dark: self.settings.appearance == Appearance::Dark,
         };
+
+        self.faces = Faces::painted_in(dress.clone(), desk.post());
 
         thread::spawn(move || post.send(Message::Icon(vde_programs::icon_of(NAME, &dress, SIDE))));
     }
@@ -449,7 +455,7 @@ impl App for SettingsApp {
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
-        self.look_for_the_icon(desk);
+        self.look_for_the_icons(desk);
         About::look(desk.adapter().map(str::to_owned), &desk.post());
 
         if self.page != Page::Defaults {
@@ -490,7 +496,7 @@ impl App for SettingsApp {
         self.settings = settings.clone();
 
         if looks_else {
-            self.look_for_the_icon(desk);
+            self.look_for_the_icons(desk);
         }
 
         self.look_at_the_folders(folders.as_deref(), desk);
@@ -571,6 +577,21 @@ impl App for SettingsApp {
             .take(MOST)
             .map(|(text, means)| {
                 let is_chosen = chosen == Some(text.as_str());
+
+                if name == shortcuts::PROGRAM {
+                    let program = self.shortcuts.program_of(&means);
+
+                    return Element::Item(Item {
+                        icon: None,
+                        picture: self.faces.of(program),
+                        text,
+                        tone: Tone::Plain,
+                        about: String::new(),
+                        is_chosen,
+                        means: Some(means),
+                        menu: None,
+                    });
+                }
 
                 Element::Entry(widgets::Entry {
                     means,
@@ -716,6 +737,7 @@ impl App for SettingsApp {
             Message::Ready => {}
             Message::Pack(theme, pictures) => self.packs.learn(theme, pictures),
             Message::Icon(icon) => self.icon = icon,
+            Message::Faces(painted) => self.faces.learn(painted),
             Message::Beginning(asked) => self.beginning.take(asked, desk),
 
             Message::Defaults(asked) => {

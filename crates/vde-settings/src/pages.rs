@@ -75,7 +75,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),
         Page::About => about::fill(&mut sheet, app),
         Page::Defaults => defaults::fill(&mut sheet, app),
-        Page::Beginning => sheet.free("", app.beginning.view()),
+        Page::Beginning => sheet.free("", app.beginning.view(&app.faces)),
 
         Page::Sound | Page::Network | Page::Bluetooth => {
             let view = connection_of(page).and_then(|connection| app.connections.view(connection));
