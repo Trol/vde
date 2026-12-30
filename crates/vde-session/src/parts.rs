@@ -8,11 +8,12 @@ use crate::{
 };
 
 const COMPOSITOR: &str = "vde-compositor";
-const SHELL: [&str; 4] = [
+const SHELL: [&str; 5] = [
     "vde-wallpaper",
     "vde-panel",
     "vde-launcher",
     "vde-notifications",
+    "vde-consent",
 ];
 
 pub fn all(door: &Door) -> Result<Vec<Part>> {

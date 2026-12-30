@@ -1,0 +1,14 @@
+[package]
+name = "vde-consent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+vde-core.workspace = true
+vde-status.workspace = true
+vde-toolkit.workspace = true
+
+[lints]
+workspace = true

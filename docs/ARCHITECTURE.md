@@ -17,7 +17,8 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-compositor      vital: screens, input, windows
         ├── vde-wallpaper       replaceable
         ├── vde-panel           replaceable
-        └── vde-notifications   replaceable
+        ├── vde-notifications   replaceable
+        └── vde-consent         replaceable
 
 vde-launcher, vde-lock          started when wanted
 vde-files, vde-settings         applications like any other
@@ -59,6 +60,10 @@ there too. While windows are switched nobody is typed into.
 **It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine and kills every part in
 turn. Parts of the shell and programs die alone. A dead compositor is replaced and the shell's parts are started
 again, but other programs are lost with it until they can connect anew *(open)*.
+
+**Nothing of VDE runs as root to change the machine.** What needs more than the person may do is asked of services that
+ask polkit, and `vde-consent` is where polkit asks the person: it shows what is wanted over every window, and hands the
+password to polkit's own helper. It is a process of its own that opens nothing until it is asked.
 
 **What a program hands over is never trusted.** Its shared memory is read, not mapped, so memory it takes back
 is an error and no fault. A program that breaks the protocol is cut off alone.

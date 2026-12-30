@@ -4,6 +4,7 @@ members = [
     "crates/vde-color",
     "crates/vde-compositor",
     "crates/vde-config",
+    "crates/vde-consent",
     "crates/vde-core",
     "crates/vde-dm",
     "crates/vde-edid",

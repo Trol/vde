@@ -1752,6 +1752,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-consent"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-status",
+ "vde-toolkit",
+]
+
+[[package]]
 name = "vde-core"
 version = "0.1.0"
 dependencies = [

@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 
-parts="vde-compositor vde-wallpaper vde-panel vde-launcher vde-notifications"
+parts="vde-compositor vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent"
 
 soon() {
     for _ in $(seq 100); do
@@ -54,6 +54,7 @@ everyone_is_up() {
 
 everyone_is_another() {
     for part in $parts; do
+        [ "$part" = vde-consent ] && continue
         is_another "$part" "$(echo "$1" | sed -n "s/^$part //p")" || return 1
     done
 }
@@ -118,7 +119,7 @@ check "another console is given the screen" is_shown_by '\[fbcon\]'
 chvt 1
 check "the screen is taken back" is_shown_by vde-compositor
 
-for part in vde-wallpaper vde-panel vde-launcher vde-notifications; do
+for part in vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent; do
     before=$(process "$part")
     others=$(others_than "$part")
 
@@ -132,7 +133,7 @@ before=$(process vde-compositor)
 everyone=$(others_than nobody)
 kill -KILL "$before"
 check "the compositor comes back after it is killed" is_another vde-compositor "$before"
-check "every part is started again" everyone_is_another "$everyone"
+check "every part that is shown is started again" everyone_is_another "$everyone"
 check "the screen is lit by the next compositor" is_shown_by vde-compositor
 
 before=$(others_than nobody)

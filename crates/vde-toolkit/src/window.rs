@@ -153,6 +153,7 @@ impl<A: App> Window<A> {
             }
 
             self.face.take_what_is_posted(now);
+            self.do_what_is_wished();
         }
     }
 
