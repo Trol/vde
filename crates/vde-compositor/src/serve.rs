@@ -189,6 +189,7 @@ impl Server {
         let sources = self.wait(next.map(|next| next.saturating_sub(now)))?;
 
         self.tell_the_time();
+
         for source in sources {
             if self.hear(source)? == Course::Leave {
                 return Ok(Course::Leave);
@@ -206,7 +207,7 @@ impl Server {
         self.wayland.shell.let_through_what_is_drawn();
         self.rest_or_wake();
         self.heed_the_wished_heads()?;
-        self.look_at_the_screens()?;
+        self.look_at_the_screens();
         self.take_pictures();
         self.draw()?;
         self.wayland.answer();
@@ -324,17 +325,18 @@ impl Server {
         !self.wayland.shell.is_at_rest() && self.graphics.iter().all(Graphics::is_ours)
     }
 
-    fn look_at_the_screens(&mut self) -> Result<()> {
+    fn look_at_the_screens(&mut self) {
         let is_due = self.looks_at.is_some_and(|at| at <= now());
 
         if !is_due || !self.may_look() {
-            return Ok(());
+            return;
         }
 
         self.looks_at = None;
 
         let mut wishes = wishes_of(&self.settings);
-        let mut has_changed = self.take_new_cards(&wishes)?;
+
+        let mut has_changed = self.take_new_cards(&wishes);
 
         let mut found = self.find_the_screens(&wishes);
 
@@ -345,15 +347,13 @@ impl Server {
 
         for (graphics, found) in self.graphics.iter_mut().zip(found) {
             if let Some(found) = found {
-                has_changed |= graphics.take_up(found, &wishes)?;
+                has_changed |= graphics.take_up(found, &wishes);
             }
         }
 
         if has_changed {
             self.tell_screens();
         }
-
-        Ok(())
     }
 
     fn find_the_screens(&self, wishes: &Wishes) -> Vec<Option<Found>> {
@@ -373,8 +373,34 @@ impl Server {
             .collect()
     }
 
-    fn take_new_cards(&mut self, wishes: &Wishes) -> Result<bool> {
-        let new: Vec<PathBuf> = cards()?
+    fn take_a_card_anew(&mut self, device: DeviceId) {
+        self.graphics.retain(|graphics| graphics.id != device);
+        self.seen.remove(&device);
+
+        if let Err(error) = self.control.let_go(device) {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "a graphics card was not let go"
+            );
+        }
+
+        self.looks_at = Some(now() + UNTIL_SCREENS_WOKE);
+        self.tell_screens();
+    }
+
+    fn take_new_cards(&mut self, wishes: &Wishes) -> bool {
+        let paths = match cards() {
+            Ok(paths) => paths,
+
+            Err(error) => {
+                tracing::warn!(
+                    error = &error as &dyn std::error::Error,
+                    "new graphics cards are not looked for"
+                );
+                return false;
+            }
+        };
+        let new: Vec<PathBuf> = paths
             .into_iter()
             .filter(|path| {
                 DeviceId::of(path).is_ok_and(|id| {
@@ -391,7 +417,7 @@ impl Server {
                 .extend(graphics_on(&self.control, &path, wishes));
         }
 
-        Ok(self.graphics.len() > before)
+        self.graphics.len() > before
     }
 
     fn take_pictures(&mut self) {
@@ -575,6 +601,7 @@ impl Server {
         match poll(&mut polled, patience.as_ref()) {
             Ok(_) => {}
             Err(Errno::INTR) => return Ok(Vec::new()),
+
             Err(errno) => {
                 return Err(Error::Waiting {
                     source: errno.into(),
@@ -594,7 +621,7 @@ impl Server {
         match source {
             Source::Seat => {
                 for event in self.control.events()? {
-                    self.hear_the_seat(event)?;
+                    self.hear_the_seat(event);
                 }
             }
 
@@ -606,8 +633,28 @@ impl Server {
             Source::Fence => {}
 
             Source::Card { device } => {
-                if let Some(graphics) = self.graphics_of(device) {
-                    graphics.hear_flips()?;
+                let failed =
+                    self.graphics_of(device)
+                        .is_some_and(|graphics| match graphics.hear_flips() {
+                            Ok(()) => false,
+
+                            Err(Error::Kms(vde_kms::Error::Flips { source, .. }))
+                                if source.kind() == io::ErrorKind::Interrupted =>
+                            {
+                                false
+                            }
+
+                            Err(error) => {
+                                tracing::warn!(
+                                    error = &error as &dyn std::error::Error,
+                                    "a graphics card stopped saying what it has shown"
+                                );
+                                true
+                            }
+                        });
+
+                if failed {
+                    self.take_a_card_anew(device);
                 }
             }
 
@@ -708,7 +755,7 @@ impl Server {
         });
     }
 
-    fn hear_the_seat(&mut self, event: Event) -> Result<()> {
+    fn hear_the_seat(&mut self, event: Event) {
         match event {
             Event::GivenUp { device } => {
                 self.forget_an_input(device);
@@ -738,7 +785,7 @@ impl Server {
 
                 match self.graphics_of(device) {
                     Some(graphics) => {
-                        graphics.came_back()?;
+                        graphics.came_back();
                         self.looks_at = self.looks_at.map(|_| now() + UNTIL_SCREENS_WOKE);
                     }
 
@@ -754,8 +801,6 @@ impl Server {
                 }
             }
         }
-
-        Ok(())
     }
 
     fn hear_an_input(&mut self, device: DeviceId) -> Course {

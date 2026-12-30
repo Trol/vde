@@ -90,6 +90,7 @@ pub struct Locker {
 impl Locker {
     pub fn enters(desk: &mut Desk) -> Self {
         let mut program = desk.let_in(PART);
+
         let raw = program
             .global::<VdeShellV1>()
             .get_locker(&program.handle, ());
@@ -101,6 +102,7 @@ impl Locker {
     fn covers_the_screen(&mut self, desk: &mut Desk) -> VdeShellSurfaceV1 {
         let output: WlOutput = self.program.global();
         let surface = self.program.surface();
+
         let part = self.program.global::<VdeShellV1>().get_lock(
             &surface,
             &output,
@@ -145,6 +147,7 @@ fn lock_with(
         .global::<ExtSessionLockManagerV1>()
         .lock(&program.handle, ());
     let surface = program.surface();
+
     let cover = lock.get_lock_surface(&surface, &program.global(), &program.handle, ());
 
     desk.talk(program);
@@ -154,15 +157,18 @@ fn lock_with(
 #[test]
 fn nothing_of_a_locked_session_is_seen_or_typed_into_until_it_is_unlocked() {
     let mut desk = Desk::new();
+
     let (mut program, _pane) = a_window(&mut desk);
     let mut locker = Locker::enters(&mut desk);
 
     locker.program.seat();
     desk.shell.ask_to_lock();
+
     assert!(desk.shell.is_locked());
     assert_eq!(desk.areas(), []);
 
     desk.talk(&mut locker.program);
+
     assert_eq!(locker.program.heard.locks, [Locked::Asked]);
 
     let _cover = locker.covers_the_screen(&mut desk);
@@ -176,6 +182,7 @@ fn nothing_of_a_locked_session_is_seen_or_typed_into_until_it_is_unlocked() {
     });
     desk.talk(&mut locker.program);
     desk.talk(&mut program);
+
     assert_eq!(locker.program.heard.locks, [Locked::Asked, Locked::Covered]);
     assert!(matches!(
         locker.program.heard.typed.last(),
@@ -186,6 +193,7 @@ fn nothing_of_a_locked_session_is_seen_or_typed_into_until_it_is_unlocked() {
     locker.raw.unlock();
     desk.talk(&mut locker.program);
     desk.talk(&mut program);
+
     assert!(!desk.shell.is_locked());
     assert_eq!(locker.program.heard.closed, 1);
     assert_eq!(desk.sizes(), [(100, 80)]);
@@ -195,6 +203,7 @@ fn nothing_of_a_locked_session_is_seen_or_typed_into_until_it_is_unlocked() {
 #[test]
 fn a_locker_that_dies_opens_nothing_and_the_next_one_is_asked() {
     let mut desk = Desk::new();
+
     let (_program, _pane) = a_window(&mut desk);
     let mut locker = Locker::enters(&mut desk);
 
@@ -207,6 +216,7 @@ fn a_locker_that_dies_opens_nothing_and_the_next_one_is_asked() {
     let mut other = desk.enter();
 
     desk.talk(&mut other);
+
     assert!(desk.shell.is_locked());
     assert_eq!(desk.areas(), []);
 
@@ -220,6 +230,7 @@ fn a_session_nobody_could_unlock_is_locked_once_somebody_can() {
     let mut desk = Desk::new();
 
     desk.shell.ask_to_lock();
+
     assert!(!desk.shell.is_locked());
 
     let locker = Locker::enters(&mut desk);
@@ -231,6 +242,7 @@ fn a_session_nobody_could_unlock_is_locked_once_somebody_can() {
 #[test]
 fn a_stranger_never_takes_over_a_lock_that_ours_let_fall() {
     let mut desk = Desk::new();
+
     let locker = Locker::enters(&mut desk);
 
     desk.shell.ask_to_lock();
@@ -239,6 +251,7 @@ fn a_stranger_never_takes_over_a_lock_that_ours_let_fall() {
     let mut stranger = desk.enter();
 
     lock_with(&mut stranger, &mut desk);
+
     assert_eq!(stranger.heard.locks, [Locked::Finished]);
     assert!(desk.shell.is_locked());
 
@@ -250,6 +263,7 @@ fn a_stranger_never_takes_over_a_lock_that_ours_let_fall() {
 #[test]
 fn a_lock_of_others_that_died_is_taken_up_by_the_next_where_there_is_none_of_ours() {
     let mut desk = Desk::new();
+
     let mut first = desk.enter();
 
     lock_with(&mut first, &mut desk);
@@ -258,6 +272,7 @@ fn a_lock_of_others_that_died_is_taken_up_by_the_next_where_there_is_none_of_our
     let mut second = desk.enter();
 
     lock_with(&mut second, &mut desk);
+
     assert!(desk.shell.is_locked());
     assert_eq!(second.heard.locks, []);
 }
@@ -265,6 +280,7 @@ fn a_lock_of_others_that_died_is_taken_up_by_the_next_where_there_is_none_of_our
 #[test]
 fn a_program_that_is_no_locker_unlocks_nothing() {
     let mut desk = Desk::new();
+
     let _locker = Locker::enters(&mut desk);
     let mut intruder = Locker::enters(&mut desk);
 
@@ -274,11 +290,13 @@ fn a_program_that_is_no_locker_unlocks_nothing() {
 
     drop(other);
     desk.talk(&mut intruder.program);
+
     assert!(desk.shell.is_locked());
 
     let mut stranger = desk.let_in(Guest::Program);
 
     desk.talk(&mut stranger);
+
     assert!(
         stranger
             .heard
@@ -296,6 +314,7 @@ fn a_compositor_that_comes_after_one_that_died_is_locked_if_that_was() {
     fs::write(&path, "").unwrap();
 
     desk.shell.is_open_while_there_is(path.clone());
+
     assert!(!desk.shell.is_locked());
 
     let locker = Locker::enters(&mut desk);
@@ -306,6 +325,7 @@ fn a_compositor_that_comes_after_one_that_died_is_locked_if_that_was() {
     let mut desk = Desk::new();
 
     desk.shell.is_open_while_there_is(path.clone());
+
     assert!(desk.shell.is_locked());
 
     let mut locker = Locker::enters(&mut desk);
@@ -314,16 +334,20 @@ fn a_compositor_that_comes_after_one_that_died_is_locked_if_that_was() {
 
     locker.raw.unlock();
     desk.talk(&mut locker.program);
+
     assert!(!desk.shell.is_locked());
     assert!(path.exists());
+
     fs::remove_file(path).unwrap();
 }
 
 #[test]
 fn a_locker_of_others_locks_and_unlocks_and_a_second_one_is_turned_away() {
     let mut desk = Desk::new();
+
     let (_program, _pane) = a_window(&mut desk);
     let mut theirs = desk.enter();
+
     let (lock, surface, cover) = lock_with(&mut theirs, &mut desk);
 
     assert!(desk.shell.is_locked());
@@ -334,6 +358,7 @@ fn a_locker_of_others_locks_and_unlocks_and_a_second_one_is_turned_away() {
     desk.talk(&mut theirs);
     shown(&mut desk);
     desk.talk(&mut theirs);
+
     assert_eq!(theirs.heard.locks, [Locked::Covered]);
     assert_eq!(desk.areas(), [WHOLE]);
 
@@ -347,24 +372,78 @@ fn a_locker_of_others_locks_and_unlocks_and_a_second_one_is_turned_away() {
     surface.attach(Some(&second.buffer(1000, 800)), 0, 0);
     surface.commit();
     desk.talk(&mut second);
+
     assert_eq!(desk.areas(), [WHOLE]);
 
     lock.unlock_and_destroy();
     desk.talk(&mut theirs);
+
     assert!(!desk.shell.is_locked());
 }
 
 #[test]
 fn a_locker_of_others_that_unlocks_too_soon_or_leaves_opens_nothing() {
     let mut desk = Desk::new();
+
     let mut ours = Locker::enters(&mut desk);
     let mut theirs = desk.enter();
+
     let (lock, ..) = lock_with(&mut theirs, &mut desk);
 
     lock.unlock_and_destroy();
+
     assert!(!desk.is_heard_by(&mut theirs));
+
     drop(theirs);
     desk.talk(&mut ours.program);
+
     assert!(desk.shell.is_locked());
     assert_eq!(ours.program.heard.locks, [Locked::Asked]);
+}
+
+#[test]
+fn a_lock_that_lost_its_hold_leaves_nothing_over_the_next_one() {
+    let mut desk = Desk::new();
+
+    let mut first = desk.enter();
+
+    first.seat();
+
+    let (lock, surface, cover) = lock_with(&mut first, &mut desk);
+
+    cover.ack_configure(first.heard.told_sizes[0].0);
+    surface.attach(Some(&first.buffer(1000, 800)), 0, 0);
+    surface.commit();
+    desk.talk(&mut first);
+
+    assert_eq!(desk.areas(), [WHOLE]);
+
+    lock.destroy();
+    desk.talk(&mut first);
+    first.heard.typed.clear();
+
+    assert_eq!(desk.areas(), []);
+
+    let mut second = desk.enter();
+
+    second.seat();
+
+    let (_second_lock, second_surface, second_cover) = lock_with(&mut second, &mut desk);
+
+    second_cover.ack_configure(second.heard.told_sizes[0].0);
+    second_surface.attach(Some(&second.buffer(1000, 800)), 0, 0);
+    second_surface.commit();
+    desk.talk(&mut second);
+    second.heard.typed.clear();
+
+    desk.hear(vde_input::Input::Key {
+        code: LETTER,
+        is_pressed: true,
+    });
+    desk.talk(&mut first);
+    desk.talk(&mut second);
+
+    assert_eq!(desk.areas(), [WHOLE]);
+    assert!(first.heard.typed.is_empty());
+    assert!(matches!(second.heard.typed.last(), Some(Typed::Key { .. })));
 }

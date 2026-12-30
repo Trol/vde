@@ -191,6 +191,10 @@ impl Shell {
 
         self.locking.holder = None;
         self.locking.untold.clear();
+        self.close_the_locks();
+        self.is_stale = true;
+        self.focus();
+        self.look_below_the_pointer(0);
         self.give_the_lock_to_ours();
     }
 }

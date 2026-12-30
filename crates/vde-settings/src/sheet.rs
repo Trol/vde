@@ -199,6 +199,7 @@ impl Sheet {
             .map(|(name, _)| name.clone())
             .unwrap_or_default();
         let changed = lens.clone();
+
         let menu = Rc::new(move || {
             let entries = options
                 .iter()
@@ -274,7 +275,13 @@ impl Sheet {
         reach: Reach<f64>,
         lens: impl Lens<f64>,
     ) -> Row {
-        let value = self.now(lens.clone()).clamp(reach.least, reach.most);
+        let current = self.now(lens.clone());
+        let value = if current.is_finite() {
+            current
+        } else {
+            *lens(&mut self.usual)
+        }
+        .clamp(reach.least, reach.most);
         let changed = lens.clone();
         let control = Setting::Slider {
             number: Number {
@@ -364,6 +371,7 @@ mod tests {
     #[test]
     fn a_row_changes_what_it_shows_and_offers_the_usual_once_it_is_another() {
         let mut settings = Settings::default();
+
         let before = settings.panel.is_stacked;
 
         assert!(
@@ -371,11 +379,13 @@ mod tests {
                 .undo(|settings| &mut settings.panel.is_stacked)
                 .is_none()
         );
+
         Change::to(
             |settings: &mut Settings| &mut settings.panel.is_stacked,
             !before,
         )
         .make(&mut settings);
+
         assert_eq!(settings.panel.is_stacked, !before);
         assert!(
             Sheet::of(&settings)

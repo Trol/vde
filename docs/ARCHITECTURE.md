@@ -58,7 +58,8 @@ neither the GPU, nor Wayland, nor the toolkit.
 - A lost Vulkan device is built anew inside the process that lost it *(open)*.
 
 **A screen that fails is one screen.** Where a card refuses what is to be shown on one, that one goes dark and
-the others go on.
+the others go on. A card that refuses to be cleared of what it showed before is drawn on all the same and asked a few times more, and
+one that no longer says what it has shown is let go of and looked for anew.
 
 **What is plugged in is taken as it comes**: `Plugs` hears udev, and mice, keyboards, screens and cards are looked for
 anew. A screen that only changed stays the same one to programs. Its windows go to a screen that is left and come back

@@ -17,8 +17,6 @@ seen answer sooner goes first.
 Found by reading the code, not by running it: each begins with a test that shows it.
 
 - [S] `vde-helper`: what the administrator throws away goes to root's own bin, where the person never finds it.
-- [S] The compositor lives on where a card refuses to be cleared, on coming back to the console, on waking or as a screen goes: the
-  error of `clear_for` ends it now, against "a screen that fails is one screen".
 - [S] What was copied is read from all its pipes at once: one kind after the other loses kinds of a program that writes them in another order, and
   has files that were cut taken for copied. All kinds together get one limit, where each has 64 MiB now.
 - [S] `vde-clipboard`: a program that asks for what was copied and never reads it holds a thread and a pipe for good. It is given up on as

@@ -48,6 +48,7 @@ impl Desk {
 #[test]
 fn all_windows_are_seen_beside_one_another_and_one_is_taken_by_a_click() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     for name in ["First", "Second"] {
@@ -74,15 +75,35 @@ fn all_windows_are_seen_beside_one_another_and_one_is_taken_by_a_click() {
     assert_eq!(desk.areas(), lie);
 
     desk.click_on(seen[0]);
+
     assert_eq!(desk.focused(), "First");
 
     desk.shell.time_is(OPENED * 2);
+
     assert_eq!(desk.pictures(), desk.areas());
+}
+
+#[test]
+fn many_desks_on_a_narrow_screen_do_not_panic_from_above() {
+    let mut desk = Desk::new();
+    let mut narrow = super::screen("DP-1", 1.0);
+
+    narrow.size = vde_core::Size {
+        width: 80,
+        height: 80,
+    };
+    desk.shell.show_on(vec![narrow]);
+    desk.shell.has_desks(9);
+    desk.shell.show_all_windows_or_not();
+    desk.shell.time_is(OPENED);
+
+    assert!(!desk.shell.laid(None).is_empty());
 }
 
 #[test]
 fn what_moves_is_drawn_until_it_is_there() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     program.opened(&mut desk, 980, 780);
@@ -109,6 +130,7 @@ fn what_moves_is_drawn_until_it_is_there() {
 #[test]
 fn keys_choose_a_window_or_leave_everything_as_it_was() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     for name in ["First", "Second"] {
@@ -118,18 +140,21 @@ fn keys_choose_a_window_or_leave_everything_as_it_was() {
     desk.shell.show_all_windows_or_not();
     desk.strike(ESCAPE);
     desk.shell.time_is(OPENED);
+
     assert_eq!(desk.focused(), "Second");
 
     desk.shell.show_all_windows_or_not();
     desk.strike(LEFT_ARROW);
     desk.strike(LEFT_ARROW);
     desk.strike(ENTER);
+
     assert_eq!(desk.focused(), "First");
 }
 
 #[test]
 fn a_window_is_carried_to_another_desktop() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
 
     desk.shell.has_desks(2);
@@ -152,10 +177,12 @@ fn a_window_is_carried_to_another_desktop() {
     desk.press(LEFT);
     desk.point_at(plates[1].origin.x + 30, plates[1].origin.y + 20);
     desk.release(LEFT);
+
     assert!(desk.areas().is_empty());
 
     desk.click_on(plates[1]);
     desk.shell.leave_the_overview();
+
     assert_eq!(desk.areas().len(), 1);
 }
 
@@ -175,8 +202,10 @@ fn four_fingers_up_show_all_windows_and_down_go_back() {
     };
 
     swipe(&mut desk, -200.0);
+
     assert!(desk.shell.is_seen_from_above());
 
     swipe(&mut desk, 200.0);
+
     assert!(!desk.shell.is_seen_from_above());
 }

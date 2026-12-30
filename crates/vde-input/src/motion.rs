@@ -42,8 +42,13 @@ impl Manner {
 
     pub fn scrolled(&self, by: f64) -> f64 {
         let along = if self.scrolls_naturally { -by } else { by };
+        let speed = if self.scroll_speed.is_finite() {
+            self.scroll_speed
+        } else {
+            1.0
+        };
 
-        along * self.scroll_speed
+        along * speed
     }
 }
 
@@ -89,7 +94,11 @@ pub fn mouse_factor(manner: &Manner, counts_per_ms: f64) -> f64 {
     const USUAL_THRESHOLD: f64 = 0.4;
     const LOWEST_THRESHOLD: f64 = 0.2;
 
-    let speed = manner.speed.clamp(-1.0, 1.0);
+    let speed = if manner.speed.is_finite() {
+        manner.speed.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
 
     match manner.pace {
         Pace::Even => (1.0 + speed).max(0.05),
@@ -98,6 +107,7 @@ pub fn mouse_factor(manner: &Manner, counts_per_ms: f64) -> f64 {
             let threshold = (USUAL_THRESHOLD - speed * 0.25).max(LOWEST_THRESHOLD);
             let most = 2.0 + speed * 1.5;
             let incline = 1.1 + speed * 0.75;
+
             let factor = if counts_per_ms < CREEPS_BELOW {
                 10.0 * counts_per_ms + 0.3
             } else if counts_per_ms < threshold {
@@ -116,7 +126,11 @@ pub fn touchpad_factor(manner: &Manner, mm_per_s: f64) -> f64 {
     const CREEPS_BELOW: f64 = 7.0;
     const USUAL_THRESHOLD: f64 = 130.0;
 
-    let speed = manner.speed.clamp(-1.0, 1.0);
+    let speed = if manner.speed.is_finite() {
+        manner.speed.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
     let whole = 2.0_f64.powf(speed);
 
     if manner.pace == Pace::Even {
@@ -197,5 +211,20 @@ mod tests {
 
         assert!((now - 45.0 / 22.0).abs() < 0.01, "{now}");
         assert!((haste.after(8.0, ms(5000)) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_speed_that_is_no_number_counts_as_the_usual() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let manner = Manner {
+                speed: bad,
+                scroll_speed: bad,
+                ..Manner::default()
+            };
+
+            assert_eq!(mouse_factor(&manner, 0.5), 1.0);
+            assert_eq!(touchpad_factor(&manner, 50.0), 1.0);
+            assert_eq!(manner.scrolled(2.0), 2.0);
+        }
     }
 }

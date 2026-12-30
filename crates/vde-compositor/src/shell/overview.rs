@@ -205,8 +205,10 @@ impl Shell {
 
         let free = self.free_on(screen);
         let whole = screen.area.size;
-        let most = (free.size.width - 2 * FROM_THE_EDGE - BETWEEN * (count as i32 - 1)).max(1)
-            / count as i32;
+        let most = ((free.size.width - 2 * FROM_THE_EDGE - BETWEEN * (count as i32 - 1))
+            / count as i32)
+            .max(1);
+
         let width = (free.size.height / PART_OF_THE_SCREEN * whole.width / whole.height.max(1))
             .clamp(1, most);
         let height = (width * whole.height / whole.width.max(1)).max(1);
@@ -551,6 +553,7 @@ fn away_from(from: Rect, to: Rect, toward: Edge) -> Option<i64> {
         )
     };
     let ((x, y), (to_x, to_y)) = (middle(from), middle(to));
+
     let (ahead, aside) = match toward {
         Edge::Left => (x - to_x, to_y - y),
         Edge::Right => (to_x - x, to_y - y),
@@ -604,6 +607,7 @@ pub(super) fn moved(area: Rect, from: Rect, to: Rect) -> Rect {
             to.size.height,
         )
     };
+
     let (left, top) = (across(area.origin.x), down(area.origin.y));
 
     Rect::new(

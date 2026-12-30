@@ -64,16 +64,20 @@ impl Shell {
             size: screen.shown.size,
             ..Rect::default()
         };
+
         let region = region.map_or(whole, |region| {
             let wanted = screen.shown.scale.area(region);
-            let left = wanted.origin.x.clamp(0, whole.size.width);
-            let top = wanted.origin.y.clamp(0, whole.size.height);
+            let width = whole.size.width.max(0);
+            let height = whole.size.height.max(0);
+
+            let left = wanted.origin.x.clamp(0, width);
+            let top = wanted.origin.y.clamp(0, height);
 
             Rect {
                 origin: Point { x: left, y: top },
                 size: Size {
-                    width: wanted.right().clamp(left, whole.size.width) - left,
-                    height: wanted.bottom().clamp(top, whole.size.height) - top,
+                    width: wanted.right().clamp(left, width) - left,
+                    height: wanted.bottom().clamp(top, height) - top,
                 },
             }
         });
@@ -91,6 +95,7 @@ impl Shell {
             return;
         };
         let Size { width, height } = framed.region.size;
+
         let (width, height) = (width.unsigned_abs(), height.unsigned_abs());
 
         raw.buffer(Format::Xrgb8888, width, height, width * BYTES_OF_A_PIXEL);
@@ -141,6 +146,7 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Shell {
 
             _ => return,
         };
+
         let made = data.init(frame, framed.clone());
 
         shell.offer_a_frame(&made, framed.as_ref());
@@ -166,6 +172,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, Option<Framed>> for Shell {
             return;
         };
         let fits = |buffer: &Buffer| buffer.size() == framed.region.size;
+
         let Some(buffer) = buffer_of(&buffer).filter(fits) else {
             raw.post_error(
                 zwlr_screencopy_frame_v1::Error::InvalidBuffer,

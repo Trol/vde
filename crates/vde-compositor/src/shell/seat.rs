@@ -409,6 +409,7 @@ impl Shell {
             .and_then(|window| self.toplevels.get(&window.id))
             .map(|toplevel| toplevel.surface);
         let overlay = self.overlay().filter(|_| !self.seat.is_asleep);
+
         let wanted = self
             .menu()
             .filter(|_| !self.is_locked())
@@ -932,6 +933,7 @@ impl Shell {
         let (area, Size { width, height }) = (self.area_of_window(known), known.floating.size);
         let before = known.floating.origin;
         let share = f64::from(started.x - area.origin.x) / f64::from(area.size.width.max(1));
+
         let origin = Point {
             x: at.x - (share * f64::from(width)) as i32,
             y: at.y - (started.y - area.origin.y).min(height),
@@ -1057,9 +1059,11 @@ impl Shell {
 
     fn on_a_screen(&self, (x, y): (f64, f64)) -> Option<(f64, f64)> {
         let within = |area: &Rect, (x, y): (f64, f64)| {
+            let (left, top) = (f64::from(area.origin.x), f64::from(area.origin.y));
+
             (
-                x.clamp(area.origin.x.into(), f64::from(area.right()) - 1.0),
-                y.clamp(area.origin.y.into(), f64::from(area.bottom()) - 1.0),
+                x.clamp(left, (f64::from(area.right()) - 1.0).max(left)),
+                y.clamp(top, (f64::from(area.bottom()) - 1.0).max(top)),
             )
         };
         let away = |area: &Rect| {

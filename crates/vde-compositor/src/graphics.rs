@@ -48,6 +48,8 @@ pub struct Graphics {
     dark: Vec<Connector>,
     refused: HashMap<String, Vec<Mode>>,
     looks_again: bool,
+    needs_clear: bool,
+    clear_tries: usize,
     is_ours: bool,
     rests: bool,
     last_number: u64,
@@ -100,9 +102,10 @@ impl Graphics {
         }
     }
 
-    pub fn came_back(&mut self) -> Result<()> {
+    pub fn came_back(&mut self) {
         self.was_given_up();
-        self.clear()
+        self.clear_tries = 0;
+        self.clear();
     }
 
     pub fn next_start(&mut self, now: Duration) -> Option<Duration> {
@@ -369,7 +372,8 @@ impl Graphics {
         if !self.is_ours {
             self.was_given_up();
         } else if self.monitors.len() < before {
-            self.clear()?;
+            self.clear_tries = 0;
+            self.clear();
         }
 
         Ok(())
@@ -613,6 +617,7 @@ impl Graphics {
 
             pixel.saturating_sub(tip)
         };
+
         let area = Rect {
             origin: Point {
                 x: pixel(x, screen.origin.x, tip.x),
@@ -638,7 +643,7 @@ impl Graphics {
         Ok(found_on(&self.card, wishes, &self.refused)?)
     }
 
-    pub fn take_up(&mut self, Found { outputs, dark }: Found, wishes: &Wishes) -> Result<bool> {
+    pub fn take_up(&mut self, Found { outputs, dark }: Found, wishes: &Wishes) -> bool {
         let mut before = std::mem::take(&mut self.monitors);
         let mut has_changed = false;
 
@@ -666,10 +671,13 @@ impl Graphics {
 
         if has_changed {
             self.as_they_are.clear();
-            self.clear()?;
+            self.clear_tries = 0;
+            self.clear();
+        } else if self.needs_clear {
+            self.clear();
         }
 
-        Ok(has_changed)
+        has_changed
     }
 
     pub fn looks_again(&mut self) -> bool {
@@ -687,16 +695,49 @@ impl Graphics {
             .chain(self.dark.iter().map(|dark| head_of(dark, None)))
     }
 
-    fn clear(&mut self) -> Result<()> {
+    fn clear(&mut self) {
         let outputs: Vec<_> = self.monitors.iter().map(Monitor::output).collect();
+        let outcome = self.card.clear_for(&outputs);
 
-        match self.card.clear_for(&outputs) {
-            Ok(()) => self.is_ours = true,
-            Err(error) if error.is_for_want_of_the_screen() => self.was_given_up(),
-            Err(error) => return Err(error.into()),
+        match after_clear(&outcome, self.clear_tries) {
+            AfterClear::Cleared => {
+                self.is_ours = true;
+                self.clear_tries = 0;
+                self.needs_clear = false;
+            }
+
+            AfterClear::GivenUp => {
+                self.clear_tries = 0;
+                self.needs_clear = false;
+                self.was_given_up();
+            }
+
+            AfterClear::TryAgain => {
+                if let Err(error) = &outcome {
+                    tracing::warn!(
+                        error = error as &dyn std::error::Error,
+                        "what the card showed before is not cleared yet"
+                    );
+                }
+
+                self.is_ours = true;
+                self.clear_tries += 1;
+                self.needs_clear = true;
+                self.looks_again = true;
+            }
+
+            AfterClear::LetBe => {
+                if let Err(error) = &outcome {
+                    tracing::warn!(
+                        error = error as &dyn std::error::Error,
+                        "what the card showed before stays"
+                    );
+                }
+
+                self.is_ours = true;
+                self.needs_clear = false;
+            }
         }
-
-        Ok(())
     }
 
     fn over(taken: Taken, path: &Path, wishes: &Wishes) -> Result<Self> {
@@ -727,13 +768,15 @@ impl Graphics {
             dark,
             refused: HashMap::new(),
             looks_again: false,
+            needs_clear: false,
+            clear_tries: 0,
             is_ours: false,
             rests: false,
             last_number: 0,
         };
 
         if taken.is_active {
-            graphics.came_back()?;
+            graphics.came_back();
         }
 
         Ok(graphics)
@@ -812,4 +855,62 @@ fn tell_of(monitor: &Monitor, shell: &mut Shell) {
 
     shell.shows_as_they_are(monitor.name(), layouts);
     shell.shows_colours(monitor.name(), monitor.described());
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterClear {
+    Cleared,
+    GivenUp,
+    TryAgain,
+    LetBe,
+}
+
+fn after_clear(outcome: &vde_kms::Result<()>, tries: usize) -> AfterClear {
+    match outcome {
+        Ok(()) => AfterClear::Cleared,
+        Err(error) if error.is_for_want_of_the_screen() => AfterClear::GivenUp,
+        Err(_) if tries < MOST_TRIES => AfterClear::TryAgain,
+        Err(_) => AfterClear::LetBe,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{io, path::PathBuf};
+
+    use vde_kms::Error;
+
+    use super::{AfterClear, MOST_TRIES, after_clear};
+
+    fn refused(kind: io::ErrorKind) -> vde_kms::Result<()> {
+        Err(Error::Commit {
+            path: PathBuf::from("/dev/dri/card0"),
+            source: io::Error::from(kind),
+        })
+    }
+
+    #[test]
+    fn a_refused_clear_gives_up_only_for_want_of_the_screen_and_tries_a_bounded_number_of_times() {
+        assert_eq!(after_clear(&Ok(()), 0), AfterClear::Cleared);
+        assert_eq!(after_clear(&Ok(()), MOST_TRIES), AfterClear::Cleared);
+
+        for tries in 0..=MOST_TRIES {
+            assert_eq!(
+                after_clear(&refused(io::ErrorKind::PermissionDenied), tries),
+                AfterClear::GivenUp
+            );
+        }
+
+        for tries in 0..MOST_TRIES {
+            assert_eq!(
+                after_clear(&refused(io::ErrorKind::InvalidInput), tries),
+                AfterClear::TryAgain
+            );
+        }
+
+        assert_eq!(
+            after_clear(&refused(io::ErrorKind::InvalidInput), MOST_TRIES),
+            AfterClear::LetBe
+        );
+    }
 }

@@ -351,6 +351,7 @@ impl Dispatch<ZwlrOutputConfigurationV1, Mutex<Drafted>> for Shell {
         use zwlr_output_configuration_v1::{Error, Request};
 
         let mut drafted = drafted.lock();
+
         let is_over = drafted.is_used && !matches!(request, Request::Destroy);
         let mut said = |head: &ZwlrOutputHeadV1, is_on| {
             let name = head.data::<String>().cloned().unwrap_or_default();
@@ -436,6 +437,7 @@ impl Dispatch<ZwlrOutputConfigurationHeadV1, Arc<Mutex<HeadWish>>> for Shell {
         use zwlr_output_configuration_head_v1::{Error, Request};
 
         let mut wish = wish.lock();
+
         let is_first = match request {
             Request::SetMode { mode } => match mode.data::<HeadMode>() {
                 Some(mode) => wish.mode.replace(*mode).is_none(),
@@ -465,7 +467,7 @@ impl Dispatch<ZwlrOutputConfigurationHeadV1, Arc<Mutex<HeadWish>>> for Shell {
                 wish.turned.replace(turn).is_none()
             }
 
-            Request::SetScale { scale } if scale <= 0.0 => {
+            Request::SetScale { scale } if !scale.is_finite() || scale <= 0.0 => {
                 raw.post_error(Error::InvalidScale, "nothing would be seen");
                 return;
             }
@@ -477,6 +479,7 @@ impl Dispatch<ZwlrOutputConfigurationHeadV1, Arc<Mutex<HeadWish>>> for Shell {
                     .varies
                     .replace(state == AdaptiveSyncState::Enabled)
                     .is_none(),
+
                 Err(_) => {
                     raw.post_error(Error::InvalidAdaptiveSyncState, "it varies or it does not");
                     return;
