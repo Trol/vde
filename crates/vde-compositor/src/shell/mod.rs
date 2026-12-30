@@ -5,6 +5,7 @@ mod colours;
 mod compositor;
 mod dragging;
 mod drawn;
+mod family;
 mod filling;
 mod gestures;
 mod heads;
@@ -89,6 +90,10 @@ use wayland_protocols::{
     xdg::{
         activation::v1::server::xdg_activation_v1::XdgActivationV1,
         decoration::zv1::server::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
+        dialog::v1::server::xdg_wm_dialog_v1::XdgWmDialogV1,
+        foreign::zv2::server::{
+            zxdg_exporter_v2::ZxdgExporterV2, zxdg_importer_v2::ZxdgImporterV2,
+        },
         shell::server::{xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase},
         toplevel_drag::v1::server::xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1,
         xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1,
@@ -115,6 +120,7 @@ use self::{
     colours::Preferring,
     dragging::Dragging,
     drawn::{Advised, Assembled},
+    family::Families,
     gestures::Gestures,
     heads::Heads,
     idle::Idle,
@@ -187,6 +193,7 @@ offered_as_they_are!(
     XdgActivationV1,
     XdgToplevelDragManagerV1,
     XdgWmBase,
+    XdgWmDialogV1,
     ZwlrLayerShellV1,
     ZwlrScreencopyManagerV1,
     ZwpIdleInhibitManagerV1,
@@ -195,6 +202,8 @@ offered_as_they_are!(
     ZwpPrimarySelectionDeviceManagerV1,
     ZwpRelativePointerManagerV1,
     ZxdgDecorationManagerV1,
+    ZxdgExporterV2,
+    ZxdgImporterV2,
     ZxdgOutputManagerV1,
 );
 
@@ -231,6 +240,7 @@ pub struct Shell {
     pointers: Pointers,
     gestures: Gestures,
     touches: Touches,
+    families: Families,
     desktop: Desktop,
     screens: Vec<Screen>,
     arranged: Vec<String>,
@@ -305,6 +315,9 @@ impl Shell {
         handle.create_global::<Self, ZxdgOutputManagerV1, ()>(OUTPUTS, ());
         handle.create_global::<Self, ZxdgDecorationManagerV1, ()>(MANNERS, ());
         handle.create_global::<Self, XdgActivationV1, ()>(MANNERS, ());
+        handle.create_global::<Self, XdgWmDialogV1, ()>(MANNERS, ());
+        handle.create_global::<Self, ZxdgExporterV2, ()>(MANNERS, ());
+        handle.create_global::<Self, ZxdgImporterV2, ()>(MANNERS, ());
         handle.create_global::<Self, WpViewporter, ()>(SCALES, ());
         handle.create_global::<Self, WpFractionalScaleManagerV1, ()>(SCALES, ());
 
@@ -346,6 +359,7 @@ impl Shell {
             pointers: Pointers::default(),
             gestures: Gestures::default(),
             touches: Touches::default(),
+            families: Families::default(),
             desktop: Desktop::default(),
             screens: Vec::new(),
             arranged: Vec::new(),

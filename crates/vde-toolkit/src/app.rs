@@ -101,6 +101,10 @@ pub trait App {
         Place::Window
     }
 
+    fn parent(&self) -> Option<String> {
+        None
+    }
+
     fn size(&self) -> Size {
         Size {
             width: 800,

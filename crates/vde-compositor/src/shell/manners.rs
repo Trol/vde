@@ -52,13 +52,11 @@ impl Tokens {
     const MOST: usize = 64;
 
     fn give(&mut self, is_trusted: bool) -> String {
-        let mut random = [0; 16];
-        let is_random = File::open("/dev/urandom")
-            .and_then(|mut source| source.read_exact(&mut random))
-            .is_ok();
-        let token = format!("vde-{:032x}", u128::from_ne_bytes(random));
+        let Some(token) = made_up() else {
+            return String::new();
+        };
 
-        if is_trusted && is_random {
+        if is_trusted {
             self.given.push_back(token.clone());
 
             if self.given.len() > Self::MOST {
@@ -99,6 +97,16 @@ impl Shell {
                     || process(&focused).is_some_and(|pid| process(client) == Some(pid))
             })
     }
+}
+
+pub fn made_up() -> Option<String> {
+    let mut random = [0; 16];
+
+    File::open("/dev/urandom")
+        .and_then(|mut source| source.read_exact(&mut random))
+        .ok()?;
+
+    Some(format!("vde-{:032x}", u128::from_ne_bytes(random)))
 }
 
 pub fn told(output: &ZxdgOutputV1, screen: &Screen, is_new: bool) {

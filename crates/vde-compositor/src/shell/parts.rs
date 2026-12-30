@@ -224,6 +224,7 @@ impl Shell {
     pub(super) fn covers_the_panels(&self) -> bool {
         self.desktop
             .focused()
+            .and_then(|window| self.desktop.window(self.desktop.head_of(window.id)))
             .is_some_and(|window| window.placement == Placement::Fullscreen)
     }
 

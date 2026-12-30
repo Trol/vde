@@ -1,6 +1,7 @@
 mod capture;
 mod clipboard;
 mod colours;
+mod family;
 mod filling;
 mod gestures;
 mod heads;
@@ -144,6 +145,7 @@ struct Heard {
     crossed: Vec<Crossed>,
     told_sizes: Vec<(u32, u32, u32)>,
     closed: usize,
+    is_orphaned: bool,
     news: usize,
     asked: usize,
     turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,

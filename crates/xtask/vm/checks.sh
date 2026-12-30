@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 
-parts="vde-compositor vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent vde-lock"
+parts="vde-compositor vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent vde-lock vde-portal"
 
 soon() {
     for _ in $(seq 100); do
@@ -54,7 +54,7 @@ everyone_is_up() {
 
 everyone_is_another() {
     for part in $parts; do
-        [ "$part" = vde-consent ] && continue
+        [ "$part" = vde-consent ] || [ "$part" = vde-portal ] && continue
         is_another "$part" "$(echo "$1" | sed -n "s/^$part //p")" || return 1
     done
 }
@@ -127,7 +127,7 @@ check "another console is given the screen" is_shown_by '\[fbcon\]'
 chvt 1
 check "the screen is taken back" is_shown_by vde-compositor
 
-for part in vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent vde-lock; do
+for part in vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent vde-lock vde-portal; do
     before=$(process "$part")
     others=$(others_than "$part")
 

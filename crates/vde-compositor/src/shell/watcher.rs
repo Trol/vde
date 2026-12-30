@@ -137,10 +137,14 @@ impl Shell {
     }
 
     fn said_of_the_windows(&self) -> Vec<(WindowId, Said)> {
-        let focused = self.desktop.focused().map(|window| window.id);
+        let focused = self
+            .desktop
+            .focused()
+            .map(|window| self.desktop.head_of(window.id));
         let mut open: Vec<(WindowId, Said)> = self
             .toplevels
             .iter()
+            .filter(|(id, _)| self.desktop.head_of(**id) == **id)
             .filter_map(|(id, toplevel)| {
                 let state = if self.desktop.window(*id)?.is_minimized {
                     State::Minimized

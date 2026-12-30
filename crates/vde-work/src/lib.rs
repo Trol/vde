@@ -1,5 +1,6 @@
 mod about;
 mod bin;
+mod choosing;
 mod copying;
 mod error;
 mod folder;
@@ -14,6 +15,7 @@ mod work;
 pub use crate::{
     about::{About, Allowed, May, One, Weight, Whose, can_be_run, spelled},
     bin::{Bin, Binned, holds as is_a_bin},
+    choosing::{Ask, Choosing, Chosen, Rule, Sort, Wanted},
     copying::{Clash, Going, Told, is_a_name},
     error::{Error, Result},
     folder::{Entry, Folder, Space, UNKNOWN, name_of, title_of},

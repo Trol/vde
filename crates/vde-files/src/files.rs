@@ -22,6 +22,7 @@ use vde_work::{Folder, Trouble, Why, title_of};
 
 use crate::{
     admin::{Admin, Asking, Pending},
+    choosing::{self, Choice, Chooser},
     doing::{Deed, Doing, Naming},
     error::Error,
     pictures::{Pictures, Wanted},
@@ -71,6 +72,7 @@ pub enum Message {
     Plug(Plug),
     Net(Net),
     Admin(Asking),
+    Choose(Choice),
     Raise(&'static str),
     NewTab,
     CloseTheTab,
@@ -100,6 +102,7 @@ pub struct Files {
     pub plugged: Plugged,
     pub shares: Shares,
     pub admin: Admin,
+    pub chooser: Option<Chooser>,
     chooses: Option<std::ffi::OsString>,
     watch: Option<Watch>,
     asked: u64,
@@ -130,6 +133,7 @@ impl Files {
             plugged: Plugged::default(),
             shares: Shares::default(),
             admin: Admin::default(),
+            chooser: None,
             chooses,
             watch: None,
             asked: 0,
@@ -270,6 +274,11 @@ impl Files {
     }
 
     fn open_in_a_tab(&mut self, path: PathBuf, desk: &Desk<Message>) {
+        if self.chooser.is_some() {
+            self.go(path, desk);
+            return;
+        }
+
         self.typed = None;
         self.asked += 1;
 
@@ -284,7 +293,7 @@ impl Files {
     }
 
     fn close(&mut self, tab: TabId, desk: &mut Desk<Message>) {
-        if self.tabs.open().len() == 1 {
+        if self.tabs.open().len() == 1 || self.chooser.is_some() {
             self.leave(desk);
             return;
         }
@@ -322,6 +331,8 @@ impl Files {
 
             pick => self.shown_mut().pick(&pick, Instant::now()),
         }
+
+        self.takes_a_choice_from_the_list();
     }
 
     fn go_up(&mut self, desk: &Desk<Message>) {
@@ -341,6 +352,11 @@ impl Files {
             && self.kind_of(path) == FOLDER
         {
             self.go(path.clone(), desk);
+            return;
+        }
+
+        if self.chooser.is_some() {
+            self.choose(Choice::Accept, desk);
             return;
         }
 
@@ -607,11 +623,22 @@ impl App for Files {
     type Message = Message;
 
     fn title(&self) -> String {
-        self.shown().path().display().to_string()
+        self.chooser.as_ref().map_or_else(
+            || self.shown().path().display().to_string(),
+            |chooser| chooser.title().to_owned(),
+        )
     }
 
     fn page(&self) -> String {
-        format!("{:?} {}", self.tabs.focused().id, self.title())
+        format!(
+            "{:?} {}",
+            self.tabs.focused().id,
+            self.shown().path().display()
+        )
+    }
+
+    fn parent(&self) -> Option<String> {
+        self.chooser.as_ref()?.asked.parent.clone()
     }
 
     fn size(&self) -> Size {
@@ -670,6 +697,8 @@ impl App for Files {
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
         match name {
             view::ARRANGING => Some(view::arranging(self)),
+            choosing::SORTS => choosing::sorts(self),
+            choosing::ASKED => choosing::asked(self),
             view::OPENING => Some(view::opening(self)),
             view::NAMING => view::naming(self),
             view::CLASHING => view::clashing(self),
@@ -725,6 +754,9 @@ impl App for Files {
             Message::Plug(plug) => self.plug(plug, desk),
             Message::Net(net) => self.go_about_the_net(net, desk),
             Message::Admin(asking) => self.administer(asking, desk),
+            Message::Choose(choice) => self.choose(choice, desk),
+            Message::NewTab | Message::NextTab | Message::PreviousTab if self.chooser.is_some() => {
+            }
             Message::Do(deed) => self.does(deed, desk),
             Message::Raise(leaf) => desk.raise(leaf),
             Message::NewTab => self.open_in_a_tab(self.shown().path().to_path_buf(), desk),
@@ -845,11 +877,31 @@ impl App for Files {
             );
         }
 
+        if self.chooser.is_some() {
+            commands.retain(|command| {
+                !matches!(
+                    command.means,
+                    Message::NewTab | Message::NextTab | Message::PreviousTab
+                )
+            });
+
+            if !self.is_typing() {
+                commands.push(
+                    Command::new(
+                        Icon::Close,
+                        "Choose nothing",
+                        Message::Choose(Choice::Cancel),
+                    )
+                    .on(plain(Key::Escape)),
+                );
+            }
+        }
+
         commands
     }
 
     fn tabs(&self) -> Option<&Tabs> {
-        Some(&self.tabs)
+        self.chooser.is_none().then_some(&self.tabs)
     }
 
     fn tab_asked(&mut self, asked: TabAsked, desk: &mut Desk<Message>) {

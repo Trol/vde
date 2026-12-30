@@ -24,6 +24,7 @@ use vde_work::{
 
 use crate::{
     admin::Asking,
+    choosing,
     doing::{Deed, Running},
     files::{Arranging, Files, Message},
     menus::{self, Around, Menu, SORTED},
@@ -83,7 +84,11 @@ pub fn of(files: &Files) -> Element<Message> {
 
     parts.push(contents(files, into));
     parts.extend(files.doing.running.iter().filter_map(going));
-    parts.push(foot(files));
+
+    match &files.chooser {
+        Some(chooser) => parts.extend(choosing::foot(files, chooser)),
+        None => parts.push(foot(files)),
+    }
 
     Element::row(vec![
         Element::at_most(ASIDE, Element::scrolled("places", places(files))),

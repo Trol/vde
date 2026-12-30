@@ -54,6 +54,10 @@ const ALLOWED: Allowed<'static> = &[
             "vde-work",
         ],
     ),
+    (
+        "vde-portal",
+        &["vde-config", "vde-core", "vde-theme", "vde-work"],
+    ),
     ("vde-shares", &["vde-core"]),
     ("vde-helper", &["vde-core", "vde-work"]),
     ("vde-work", &["vde-config", "vde-core", "vde-programs"]),
@@ -140,7 +144,7 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 13] = [
+const PROCESSES: [&str; 14] = [
     "vde-compositor",
     "vde-consent",
     "vde-dm",
@@ -151,6 +155,7 @@ const PROCESSES: [&str; 13] = [
     "vde-lock",
     "vde-notifications",
     "vde-panel",
+    "vde-portal",
     "vde-session",
     "vde-settings",
     "vde-wallpaper",

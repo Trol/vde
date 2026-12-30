@@ -11,6 +11,16 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("what is to be chosen was not understood")]
+    NotAsked {
+        #[source]
+        source: io::Error,
+    },
+    #[error("what was chosen could not be told")]
+    NotAnswered {
+        #[source]
+        source: io::Error,
+    },
     #[error(transparent)]
     Toolkit(#[from] vde_toolkit::Error),
 }

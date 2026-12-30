@@ -1,6 +1,6 @@
 use vde_core::Rect;
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub struct WindowId(pub u64);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11,12 +11,14 @@ pub enum Placement {
     Fullscreen,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
     pub id: WindowId,
     pub floating: Rect,
     pub placement: Placement,
     pub is_minimized: bool,
+    pub parent: Option<WindowId>,
+    pub is_modal: bool,
 }
 
 impl Window {
@@ -42,8 +44,7 @@ mod tests {
         let floating = Window {
             id: WindowId(1),
             floating: Rect::new(100, 100, 640, 480),
-            placement: Placement::Floating,
-            is_minimized: false,
+            ..Window::default()
         };
         let maximized = Window {
             placement: Placement::Maximized,

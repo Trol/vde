@@ -61,6 +61,10 @@ impl<A: App> Window<A> {
 
         wire.set_least_size(least.width.unsigned_abs(), least.height.unsigned_abs());
 
+        if let Some(parent) = app.parent() {
+            wire.belongs_to(&parent);
+        }
+
         desktop.wakes(wire.waker());
 
         let format = Sheets::format_for(&wire)?;

@@ -10,6 +10,8 @@ use vde_programs::Mimes;
 use vde_toolkit::{Chosen, Pick, config};
 use vde_work::{Entry, Folder, title_of};
 
+use crate::choosing::Only;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Onward,
@@ -38,6 +40,7 @@ pub struct Seen {
     pub listing: Listing,
     pub sought: Option<String>,
     pub asked: Option<Asked>,
+    pub only: Option<Rc<Only>>,
     before: Vec<PathBuf>,
     after: Vec<PathBuf>,
     letters: String,
@@ -89,6 +92,7 @@ impl Seen {
             },
             sought: None,
             asked: None,
+            only: None,
             before: Vec::new(),
             after: Vec::new(),
             letters: String::new(),
@@ -208,10 +212,15 @@ impl Seen {
     }
 
     fn arrange_keeping(&mut self, names: &[OsString], by: &config::Files) {
-        let order = self
+        let mut order = self
             .listing
             .folder
             .order(by, self.sought.as_deref().unwrap_or_default());
+
+        if let Some(only) = &self.only {
+            order.retain(|at| only.takes(&self.listing.folder.entries[*at]));
+        }
+
         let places: HashMap<&OsStr, usize> = if self.listing.chosen.stands_at().is_none() {
             HashMap::new()
         } else {
@@ -228,6 +237,10 @@ impl Seen {
 
         self.listing.chosen = Rc::new(chosen);
         self.listing.order = Rc::new(order);
+    }
+
+    pub fn keep_only(&mut self, place: Option<usize>) {
+        self.listing.chosen = Rc::new(place.map_or_else(Chosen::default, Chosen::only));
     }
 
     pub fn pick(&mut self, pick: &Pick, now: Instant) {

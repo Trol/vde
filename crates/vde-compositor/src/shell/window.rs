@@ -39,6 +39,8 @@ pub struct Toplevel {
     most: Size,
     raw: XdgToplevel,
     shell: XdgSurface,
+    pub parent: Option<WindowId>,
+    pub is_modal: bool,
     wanted: Placement,
     wanted_on: Option<String>,
     before_it_filled: Placement,
@@ -66,6 +68,8 @@ impl Toplevel {
             },
             raw,
             shell,
+            parent: None,
+            is_modal: false,
             wanted: Placement::Floating,
             wanted_on: None,
             before_it_filled: Placement::Floating,
@@ -174,16 +178,36 @@ impl Shell {
             .wanted_on(window)
             .map_or_else(|| self.free_in_use(), |screen| self.free_on(screen));
 
+        let over = self.area_of_the_parent(window);
+        let floating = over.map_or_else(
+            || self.desktop.place_for(size, free),
+            |parent| {
+                let free = self
+                    .screen_below(parent)
+                    .map_or(free, |screen| self.free_on(screen));
+
+                self.desktop.place_over(size, parent, free)
+            },
+        );
+        let mut opened = Window {
+            id: window,
+            floating,
+            placement,
+            ..Window::default()
+        };
+
         if let Some(toplevel) = self.toplevels.get_mut(&window) {
             toplevel.wanted_on = None;
+            opened.parent = toplevel.parent;
+            opened.is_modal = toplevel.is_modal;
         }
 
-        self.desktop.open(Window {
-            id: window,
-            floating: self.desktop.place_for(size, free),
-            placement,
-            is_minimized: false,
-        });
+        self.desktop.open(opened);
+
+        if opened.is_modal {
+            self.desktop.raise(self.desktop.head_of(window));
+        }
+
         self.move_the_dragged_window();
         self.tell_windows();
     }
@@ -213,6 +237,8 @@ impl Shell {
     }
 
     pub(super) fn minimize(&mut self, window: WindowId) {
+        let window = self.desktop.head_of(window);
+
         self.let_go_of(window);
 
         if let Some(known) = self.desktop.window_mut(window) {
@@ -369,6 +395,7 @@ impl Shell {
     }
 
     fn close(&mut self, window: WindowId) {
+        self.family_without(window);
         self.toplevels.remove(&window);
 
         if self.desktop.close(window).is_some() {
@@ -571,6 +598,12 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
                 if let Some(toplevel) = shell.toplevels.get_mut(window) {
                     toplevel.most = Size { width, height };
                 }
+            }
+
+            xdg_toplevel::Request::SetParent { parent } => {
+                let parent = parent.and_then(|parent| parent.data::<WindowId>().copied());
+
+                shell.belongs_to(*window, parent);
             }
 
             xdg_toplevel::Request::SetTitle { title } => {

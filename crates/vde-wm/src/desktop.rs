@@ -7,6 +7,7 @@ pub type Place<'a> = (&'a str, Rect);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Desktop {
     lowest_first: Vec<Window>,
+    used_last: Vec<WindowId>,
     away: Vec<Away>,
 }
 
@@ -23,6 +24,29 @@ impl Desktop {
     pub fn open(&mut self, window: Window) {
         self.close(window.id);
         self.lowest_first.push(window);
+        self.used_last.push(window.id);
+
+        if window.parent.is_some() {
+            self.raise(window.id);
+        }
+    }
+
+    pub fn place_over(&self, size: Size, parent: Rect, free: Rect) -> Rect {
+        let within = |least: i32, most: i32, at: i32| at.min(most).max(least);
+        let origin = Point {
+            x: within(
+                free.origin.x,
+                free.right() - size.width,
+                parent.origin.x + (parent.size.width - size.width) / 2,
+            ),
+            y: within(
+                free.origin.y,
+                free.bottom() - size.height,
+                parent.origin.y + (parent.size.height - size.height) / 2,
+            ),
+        };
+
+        Rect { origin, size }
     }
 
     pub fn place_for(&self, size: Size, free: Rect) -> Rect {
@@ -58,25 +82,109 @@ impl Desktop {
     pub fn close(&mut self, id: WindowId) -> Option<Window> {
         let at = self.at(id)?;
 
+        for window in &mut self.lowest_first {
+            window.parent.take_if(|parent| *parent == id);
+        }
+
+        self.used_last.retain(|used| *used != id);
+
         Some(self.lowest_first.remove(at))
     }
 
     pub fn raise(&mut self, id: WindowId) {
-        if let Some(window) = self.close(id) {
+        if self.at(id).is_none() {
+            return;
+        }
+
+        let family: Vec<WindowId> = self.elders(id).collect();
+
+        for id in family.into_iter().rev() {
+            self.put_on_top(id, false);
+        }
+
+        let asks_first = self
+            .used_last
+            .iter()
+            .rev()
+            .copied()
+            .find(|other| {
+                self.window(*other)
+                    .is_some_and(|window| window.is_modal && !window.is_minimized)
+                    && self.elders(*other).skip(1).any(|elder| elder == id)
+            })
+            .unwrap_or(id);
+
+        self.was_used(asks_first);
+        self.keep_the_families_together();
+    }
+
+    pub fn arrange(&mut self, lowest_first: impl IntoIterator<Item = (WindowId, bool)>) {
+        for (id, is_minimized) in lowest_first {
+            if self.at(id).is_some() {
+                self.put_on_top(id, is_minimized);
+                self.was_used(id);
+            }
+        }
+
+        self.keep_the_families_together();
+    }
+
+    pub fn belongs_to(&mut self, id: WindowId, parent: Option<WindowId>) {
+        let is_its_own_elder =
+            parent.is_some_and(|parent| self.elders(parent).any(|elder| elder == id));
+
+        if !is_its_own_elder && let Some(window) = self.window_mut(id) {
+            window.parent = parent;
+            self.keep_the_families_together();
+        }
+    }
+
+    pub fn head_of(&self, id: WindowId) -> WindowId {
+        self.elders(id).last().unwrap_or(id)
+    }
+
+    fn elders(&self, id: WindowId) -> impl Iterator<Item = WindowId> {
+        std::iter::successors(Some(id), |id| self.window(*id)?.parent)
+    }
+
+    fn put_on_top(&mut self, id: WindowId, is_minimized: bool) {
+        if let Some(at) = self.at(id) {
+            let window = self.lowest_first.remove(at);
+
             self.lowest_first.push(Window {
-                is_minimized: false,
+                is_minimized,
                 ..window
             });
         }
     }
 
-    pub fn arrange(&mut self, lowest_first: impl IntoIterator<Item = (WindowId, bool)>) {
-        for (id, is_minimized) in lowest_first {
-            if let Some(window) = self.close(id) {
-                self.lowest_first.push(Window {
-                    is_minimized,
-                    ..window
-                });
+    fn was_used(&mut self, id: WindowId) {
+        self.used_last.retain(|used| *used != id);
+        self.used_last.push(id);
+    }
+
+    fn keep_the_families_together(&mut self) {
+        let mut left = std::mem::take(&mut self.lowest_first);
+
+        while !left.is_empty() {
+            let is_waiting = |window: &Window| {
+                window
+                    .parent
+                    .is_some_and(|parent| left.iter().any(|other| other.id == parent))
+            };
+            let first = left
+                .iter()
+                .position(|window| !is_waiting(window))
+                .unwrap_or_default();
+            let mut placed = vec![left.remove(first)];
+
+            while let Some(window) = placed.pop() {
+                let children: Vec<Window> = left
+                    .extract_if(.., |child| child.parent == Some(window.id))
+                    .collect();
+
+                self.lowest_first.push(window);
+                placed.extend(children.into_iter().rev());
             }
         }
     }
@@ -186,9 +294,10 @@ impl Desktop {
 
     pub fn latest_first(&self) -> Vec<(WindowId, bool)> {
         let (minimized, shown): (Vec<&Window>, Vec<&Window>) = self
-            .lowest_first
+            .used_last
             .iter()
             .rev()
+            .filter_map(|id| self.window(*id))
             .partition(|window| window.is_minimized);
 
         shown
@@ -209,13 +318,23 @@ impl Desktop {
     }
 
     pub fn focused(&self) -> Option<&Window> {
-        self.lowest_first().next_back()
+        self.used_last
+            .iter()
+            .rev()
+            .filter_map(|id| self.window(*id))
+            .find(|window| self.is_seen(window))
+    }
+
+    fn is_seen(&self, window: &Window) -> bool {
+        self.elders(window.id)
+            .filter_map(|elder| self.window(elder))
+            .all(|elder| !elder.is_minimized)
     }
 
     pub fn lowest_first(&self) -> impl DoubleEndedIterator<Item = &Window> {
         self.lowest_first
             .iter()
-            .filter(|window| !window.is_minimized)
+            .filter(|window| self.is_seen(window))
     }
 
     fn at(&self, id: WindowId) -> Option<usize> {
@@ -245,7 +364,7 @@ mod tests {
     use vde_core::{Rect, Size};
 
     use super::Desktop;
-    use crate::window::{Placement, Window, WindowId};
+    use crate::window::{Window, WindowId};
 
     fn with_windows(ids: impl IntoIterator<Item = u64>) -> Desktop {
         let mut desktop = Desktop::default();
@@ -254,8 +373,7 @@ mod tests {
             desktop.open(Window {
                 id: WindowId(id),
                 floating: Rect::new(0, 0, 10, 10),
-                placement: Placement::Floating,
-                is_minimized: false,
+                ..Window::default()
             });
         }
 
@@ -279,13 +397,75 @@ mod tests {
         assert_eq!(focused(&desktop), Some(WindowId(3)));
     }
 
+    fn seen(desktop: &Desktop) -> Vec<u64> {
+        desktop.lowest_first().map(|window| window.id.0).collect()
+    }
+
+    #[test]
+    fn a_child_stays_above_its_parent_and_the_parent_can_still_be_used() {
+        let mut desktop = with_windows([1, 2, 3, 4]);
+
+        desktop.belongs_to(WindowId(2), Some(WindowId(1)));
+        desktop.belongs_to(WindowId(4), Some(WindowId(2)));
+        desktop.belongs_to(WindowId(1), Some(WindowId(4)));
+        assert_eq!(seen(&desktop), [1, 2, 4, 3]);
+
+        desktop.raise(WindowId(1));
+        assert_eq!(seen(&desktop), [3, 1, 2, 4]);
+        assert_eq!(focused(&desktop), Some(WindowId(1)));
+
+        desktop.raise(WindowId(3));
+        desktop.raise(WindowId(4));
+        assert_eq!(seen(&desktop), [3, 1, 2, 4]);
+        assert_eq!(focused(&desktop), Some(WindowId(4)));
+        assert_eq!(desktop.head_of(WindowId(4)), WindowId(1));
+
+        desktop.window_mut(WindowId(1)).unwrap().is_minimized = true;
+        assert_eq!(seen(&desktop), [3]);
+        assert_eq!(focused(&desktop), Some(WindowId(3)));
+
+        desktop.raise(WindowId(1));
+        desktop.close(WindowId(1));
+        desktop.raise(WindowId(3));
+        assert_eq!(seen(&desktop), [2, 4, 3]);
+    }
+
+    #[test]
+    fn a_child_that_has_to_be_answered_first_is_used_instead_of_its_parent() {
+        let mut desktop = with_windows([1, 2, 3]);
+
+        desktop.belongs_to(WindowId(2), Some(WindowId(1)));
+        desktop.window_mut(WindowId(2)).unwrap().is_modal = true;
+        desktop.raise(WindowId(1));
+
+        assert_eq!(focused(&desktop), Some(WindowId(2)));
+        assert_eq!(seen(&desktop), [3, 1, 2]);
+    }
+
+    #[test]
+    fn a_child_opens_in_the_middle_of_its_parent_and_within_the_screen() {
+        let desktop = Desktop::default();
+        let free = Rect::new(0, 0, 1000, 700);
+        let size = Size {
+            width: 200,
+            height: 100,
+        };
+
+        for (parent, x, y) in [
+            (Rect::new(300, 200, 400, 300), 400, 300),
+            (Rect::new(900, 650, 90, 40), 800, 600),
+            (Rect::new(-300, -200, 300, 200), 0, 0),
+        ] {
+            assert_eq!(
+                desktop.place_over(size, parent, free),
+                Rect::new(x, y, 200, 100)
+            );
+        }
+    }
+
     #[test]
     fn a_minimized_window_is_seen_and_focused_again_once_it_is_raised() {
         let mut desktop = with_windows([1, 2]);
-        let seen = |desktop: &Desktop| -> Vec<u64> {
-            desktop.lowest_first().map(|window| window.id.0).collect()
-        };
-
         desktop.window_mut(WindowId(2)).unwrap().is_minimized = true;
 
         assert_eq!(seen(&desktop), [1]);
@@ -317,8 +497,7 @@ mod tests {
             desktop.open(Window {
                 id: WindowId(id),
                 floating,
-                placement: Placement::Floating,
-                is_minimized: false,
+                ..Window::default()
             });
         }
 
@@ -339,8 +518,7 @@ mod tests {
             desktop.open(Window {
                 id: WindowId(id),
                 floating,
-                placement: Placement::Floating,
-                is_minimized: false,
+                ..Window::default()
             });
         }
 
@@ -383,8 +561,7 @@ mod tests {
             desktop.open(Window {
                 id: WindowId(id),
                 floating: Rect::new(x, 50, 300, 200),
-                placement: Placement::Floating,
-                is_minimized: false,
+                ..Window::default()
             });
         }
 

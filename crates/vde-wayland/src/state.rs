@@ -67,6 +67,10 @@ use wayland_protocols::{
             xdg_activation_token_v1::{self, XdgActivationTokenV1},
             xdg_activation_v1::XdgActivationV1,
         },
+        dialog::v1::client::{xdg_dialog_v1::XdgDialogV1, xdg_wm_dialog_v1::XdgWmDialogV1},
+        foreign::zv2::client::{
+            zxdg_imported_v2::ZxdgImportedV2, zxdg_importer_v2::ZxdgImporterV2,
+        },
         shell::client::{
             xdg_surface::{self, XdgSurface},
             xdg_toplevel::{self, XdgToplevel},
@@ -944,6 +948,10 @@ impl Dispatch<XdgActivationTokenV1, ()> for State {
     }
 }
 
+delegate_noop!(State: XdgWmDialogV1);
+delegate_noop!(State: XdgDialogV1);
+delegate_noop!(State: ZxdgImporterV2);
+delegate_noop!(State: ignore ZxdgImportedV2);
 delegate_noop!(State: WlCompositor);
 delegate_noop!(State: WlRegion);
 delegate_noop!(State: ignore WlShm);

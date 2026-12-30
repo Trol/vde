@@ -2563,6 +2563,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-portal"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "smol",
+ "thiserror 2.0.27",
+ "vde-config",
+ "vde-core",
+ "vde-theme",
+ "vde-work",
+ "zbus",
+]
+
+[[package]]
 name = "vde-programs"
 version = "0.1.0"
 dependencies = [

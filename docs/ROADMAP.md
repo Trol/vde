@@ -61,9 +61,10 @@ seen answer sooner goes first.
 - [S] A list of the windows, shown while they are switched by the keyboard.
 - [S] The panel's screen, and the day and time as the person's language writes them.
 - [S] What could not be started or done, said beside the panel.
-- [S] Programs that D-Bus starts told which display they are for.
 - [S] Pictures shown in their own colour space, and turned as their camera was.
-- [M] Portals for screenshots, screen sharing and choosing files.
+- [M] Portals for screenshots and for what a program may do, and a program chosen by portal.
+- [L] A screen or a window shared by portal, which programs take over PipeWire.
+- [S] The files that tell `xdg-desktop-portal` of VDE put in place. They are in `crates/vde-portal/data` and come with packaging.
 - [S] Which parts the session starts, from the settings.
 
 ## 5. Logging in
@@ -83,5 +84,5 @@ seen answer sooner goes first.
 - [M] `vde-files`: shares over NFS and SFTP.
 - [S] A policy for polkit that lets who sits at the machine open shares without a password. It comes with packaging.
 - [S] `vde-settings`: the layouts of keyboards to choose from by name.
-- [M] Programs of others told whether VDE is dark or light.
+- [S] Programs with GTK 3, which ask no portal, told whether VDE is dark or light.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.

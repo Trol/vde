@@ -38,6 +38,8 @@ use wayland_protocols::{
     },
     xdg::{
         activation::v1::client::xdg_activation_v1::XdgActivationV1,
+        dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1,
+        foreign::zv2::client::zxdg_importer_v2::ZxdgImporterV2,
         shell::client::{
             xdg_toplevel::{ResizeEdge, XdgToplevel},
             xdg_wm_base::XdgWmBase,
@@ -640,6 +642,27 @@ impl Window {
             Err(WaylandError::Io(error)) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
             Err(source) => Err(Error::ConnectionLost { source }),
         }
+    }
+
+    pub fn belongs_to(&self, parent: &str) {
+        let handle = self.queue.handle();
+        let Some(top) = &self.top else {
+            return;
+        };
+        let Ok((globals, _queue)) = registry_queue_init::<State>(&self.connection) else {
+            return;
+        };
+        let Ok(importer) = globals.bind::<ZxdgImporterV2, _, _>(&handle, 1..=1, ()) else {
+            return;
+        };
+
+        if let Ok(dialogs) = globals.bind::<XdgWmDialogV1, _, _>(&handle, 1..=1, ()) {
+            dialogs.get_xdg_dialog(top, &handle, ()).set_modal();
+        }
+
+        importer
+            .import_toplevel(parent.to_owned(), &handle, ())
+            .set_parent_of(&self.canvas.surface);
     }
 
     pub fn set_title(&self, title: &str) {

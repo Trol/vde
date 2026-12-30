@@ -1,4 +1,5 @@
 mod admin;
+mod choosing;
 mod doing;
 mod error;
 mod files;
@@ -12,7 +13,9 @@ mod view;
 mod watch;
 mod words;
 
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{env, io, path::PathBuf, process::ExitCode};
+
+use vde_work::Choosing;
 
 use crate::{
     error::{Error, Result},
@@ -24,7 +27,19 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
-    let said = env::args_os().nth(1).map(|said| {
+    let said = env::args_os().nth(1);
+
+    if said
+        .as_deref()
+        .is_some_and(|said| said == Choosing::ASKED_BY)
+    {
+        let asked =
+            Choosing::heard(io::stdin().lock()).map_err(|source| Error::NotAsked { source })?;
+
+        return Ok(vde_toolkit::run(Files::choosing(asked))?);
+    }
+
+    let said = said.map(|said| {
         said.to_str()
             .and_then(vde_core::path_of)
             .unwrap_or_else(|| PathBuf::from(said))

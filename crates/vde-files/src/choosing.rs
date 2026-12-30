@@ -1,0 +1,574 @@
+use std::{
+    env,
+    ffi::OsStr,
+    io,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
+
+use vde_programs::Mimes;
+use vde_toolkit::{
+    Button, Desk, Element, Leaf, Setting, Tone, Typing,
+    widgets::{Icon, Question},
+};
+use vde_work::{Ask, Choosing, Chosen, Entry, Sort, Wanted, is_a_name, name_of};
+
+use crate::{
+    error::Error,
+    files::{Files, Message, told},
+};
+
+pub const SORTS: &str = "sorts";
+pub const ASKED: &str = "asked";
+
+#[derive(Clone, Debug)]
+pub enum Choice {
+    Named(String),
+    Accept,
+    Over,
+    OnlyThe(usize),
+    Answer(usize, String),
+    Cancel,
+}
+
+pub struct Chooser {
+    pub asked: Choosing,
+    name: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Only {
+    are_folders: bool,
+    sort: Option<Sort>,
+    mimes: Arc<Mimes>,
+}
+
+impl Only {
+    pub fn takes(&self, entry: &Entry) -> bool {
+        entry.is_folder
+            || !self.are_folders
+                && self
+                    .sort
+                    .as_ref()
+                    .is_none_or(|sort| sort.takes(&entry.shown, &entry.kind, &self.mimes))
+    }
+}
+
+impl Chooser {
+    pub fn title(&self) -> &str {
+        if self.asked.title.is_empty() {
+            self.accepts()
+        } else {
+            &self.asked.title
+        }
+    }
+
+    fn accepts(&self) -> &str {
+        self.asked
+            .accept
+            .as_deref()
+            .unwrap_or(match self.asked.wanted {
+                Wanted::Files { .. } => "Open",
+                Wanted::Folders { .. } => "Choose",
+                Wanted::ANewFile { .. } | Wanted::AFolderFor { .. } => "Save",
+            })
+    }
+
+    const fn takes_several(&self) -> bool {
+        matches!(
+            self.asked.wanted,
+            Wanted::Files { several: true } | Wanted::Folders { several: true }
+        )
+    }
+
+    fn only(&self, mimes: &Arc<Mimes>) -> Only {
+        Only {
+            are_folders: matches!(
+                self.asked.wanted,
+                Wanted::Folders { .. } | Wanted::AFolderFor { .. }
+            ),
+            sort: self.asked.sorts.get(self.asked.sort).cloned(),
+            mimes: Arc::clone(mimes),
+        }
+    }
+}
+
+impl Files {
+    pub fn choosing(mut asked: Choosing) -> Self {
+        let home = || env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        let name = match &asked.wanted {
+            Wanted::ANewFile { name } => asked
+                .chosen
+                .as_deref()
+                .filter(|_| name.is_empty())
+                .map_or_else(|| name.clone(), name_of),
+            _ => String::new(),
+        };
+        let chosen = asked.chosen.clone().filter(|path| path.is_file());
+        let folder = asked
+            .chosen
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .into_iter()
+            .chain(asked.folder.take())
+            .find(|folder| folder.is_dir());
+        let path = chosen.or(folder).unwrap_or_else(home);
+        let mut files = Self::new(path);
+
+        files.chooser = Some(Chooser { asked, name });
+        files.look_only_for_what_is_wanted();
+        files
+    }
+
+    pub fn look_only_for_what_is_wanted(&mut self) {
+        let Some(chooser) = &self.chooser else {
+            return;
+        };
+        let only = Rc::new(chooser.only(&self.mimes));
+
+        for seen in self.seen.values_mut() {
+            seen.only = Some(Rc::clone(&only));
+            seen.arrange(&self.by);
+        }
+    }
+
+    pub fn takes_a_choice_from_the_list(&mut self) {
+        let Some(chooser) = &mut self.chooser else {
+            return;
+        };
+        let listing = &self.seen[&self.tabs.focused().id].listing;
+
+        if let Wanted::ANewFile { .. } = chooser.asked.wanted {
+            let picked = listing.chosen_entries().find(|entry| !entry.is_folder);
+
+            if let Some(entry) = picked {
+                chooser.name.clone_from(&entry.shown);
+            }
+        }
+
+        if !chooser.takes_several() && listing.chosen.count() > 1 {
+            let last = listing.chosen.stands_at();
+
+            self.shown_mut().keep_only(last);
+        }
+    }
+
+    pub fn choose(&mut self, choice: Choice, desk: &mut Desk<Message>) {
+        let Some(chooser) = &mut self.chooser else {
+            return;
+        };
+
+        match choice {
+            Choice::Named(name) => chooser.name = name,
+            Choice::Cancel => desk.close(),
+            Choice::Accept => self.accept(desk),
+            Choice::Over => self.answer(self.wanted_paths(), desk),
+
+            Choice::OnlyThe(sort) => {
+                chooser.asked.sort = sort;
+                self.look_only_for_what_is_wanted();
+                desk.leave_the_leaf();
+            }
+
+            Choice::Answer(place, answer) => {
+                if let Some(ask) = chooser.asked.asks.get_mut(place) {
+                    ask.answer = answer;
+                }
+            }
+        }
+    }
+
+    fn accept(&mut self, desk: &mut Desk<Message>) {
+        let paths = self.wanted_paths();
+        let Some(chooser) = &self.chooser else {
+            return;
+        };
+
+        match (&chooser.asked.wanted, paths.as_slice()) {
+            (_, []) => {}
+
+            (Wanted::Files { .. } | Wanted::ANewFile { .. }, [folder]) if folder.is_dir() => {
+                if let Some(chooser) = &mut self.chooser
+                    && chooser.name.contains('/')
+                {
+                    chooser.name.clear();
+                }
+
+                self.go(paths[0].clone(), desk);
+            }
+
+            (Wanted::ANewFile { .. }, [path]) if path.exists() => desk.ask(
+                Question::new(
+                    format!("Write over {}?", name_of(path)),
+                    "What it holds now is lost.".to_owned(),
+                    "Write over it",
+                    Message::Choose(Choice::Over),
+                )
+                .or("Not now"),
+            ),
+
+            _ => self.answer(paths, desk),
+        }
+    }
+
+    fn answer(&self, paths: Vec<PathBuf>, desk: &mut Desk<Message>) {
+        let Some(chooser) = &self.chooser else {
+            return;
+        };
+        let chosen = Chosen {
+            paths,
+            sort: (!chooser.asked.sorts.is_empty()).then_some(chooser.asked.sort),
+            answers: chooser
+                .asked
+                .asks
+                .iter()
+                .map(|ask| (ask.id.clone(), ask.answer.clone()))
+                .collect(),
+        };
+
+        match chosen.told(io::stdout().lock()) {
+            Ok(()) => desk.close(),
+            Err(source) => desk.say(told(&Error::NotAnswered { source })),
+        }
+    }
+
+    fn wanted_paths(&self) -> Vec<PathBuf> {
+        let Some(chooser) = &self.chooser else {
+            return Vec::new();
+        };
+        let listing = &self.shown().listing;
+        let here = || listing.folder.path.clone();
+
+        match &chooser.asked.wanted {
+            Wanted::Files { .. } => {
+                let files: Vec<PathBuf> = listing
+                    .chosen_entries()
+                    .filter(|entry| !entry.is_folder)
+                    .map(|entry| listing.folder.path.join(&entry.name))
+                    .collect();
+
+                if files.is_empty() {
+                    listing.chosen_paths().into_iter().take(1).collect()
+                } else {
+                    files
+                }
+            }
+
+            Wanted::Folders { .. } if listing.chosen.is_empty() => vec![here()],
+            Wanted::Folders { .. } => listing.chosen_paths(),
+
+            Wanted::ANewFile { .. } => {
+                let name = chooser.name.trim();
+                let path = Path::new(name);
+                let can_be = path.file_name().is_some_and(is_a_name) && path.parent().is_some();
+
+                if can_be {
+                    vec![here().join(path)]
+                } else {
+                    Vec::new()
+                }
+            }
+
+            Wanted::AFolderFor { .. } => listing
+                .chosen_paths()
+                .into_iter()
+                .take(1)
+                .chain([here()])
+                .take(1)
+                .collect(),
+        }
+    }
+}
+
+pub fn foot(files: &Files, chooser: &Chooser) -> Vec<Element<Message>> {
+    let accept = (!files.wanted_paths().is_empty()).then_some(Message::Choose(Choice::Accept));
+    let mut parts = Vec::new();
+
+    if let Wanted::ANewFile { .. } = chooser.asked.wanted {
+        parts.push(Element::Typing(Typing {
+            key: "saving".to_owned(),
+            text: chooser.name.clone(),
+            unless_typed: "A name for the file".to_owned(),
+            icon: Some(Icon::Pencil),
+            takes_the_keys: files.typed.is_none() && files.shown().sought.is_none(),
+            is_wide: true,
+            is_secret: false,
+            selects: Some(stem_of(&chooser.name)),
+            typed: Rc::new(|name| Message::Choose(Choice::Named(name))),
+            entered: accept.clone(),
+        }));
+    }
+
+    let mut answers = Vec::new();
+
+    if let Some(sort) = chooser.asked.sorts.get(chooser.asked.sort) {
+        answers.push(
+            Element::Button(Button {
+                text: sort.name.clone(),
+                icon: Some(Icon::Down),
+                is_main: false,
+                means: None,
+            })
+            .raises(SORTS),
+        );
+    }
+
+    if !chooser.asked.asks.is_empty() {
+        answers.push(
+            Element::icon(Icon::Settings, None)
+                .told("What else is asked")
+                .raises(ASKED),
+        );
+    }
+
+    answers.push(match &chooser.asked.wanted {
+        Wanted::AFolderFor { names } => {
+            let told = match names.as_slice() {
+                [name] => name.display().to_string(),
+                names => format!("{} files", names.len()),
+            };
+
+            Element::toned(told, Tone::Faint)
+        }
+
+        Wanted::Files { several: true } => {
+            let count = files.wanted_paths().len();
+
+            Element::toned(
+                if count > 1 {
+                    format!("{count} files")
+                } else {
+                    String::new()
+                },
+                Tone::Faint,
+            )
+        }
+
+        _ => Element::toned(String::new(), Tone::Faint),
+    });
+    answers.extend([
+        Element::Spread,
+        Element::button("Not now", Message::Choose(Choice::Cancel)),
+        Element::Button(Button {
+            text: chooser.accepts().to_owned(),
+            icon: None,
+            is_main: true,
+            means: accept,
+        }),
+    ]);
+    parts.push(Element::row(answers));
+    parts
+}
+
+fn stem_of(name: &str) -> usize {
+    Path::new(name)
+        .file_stem()
+        .and_then(OsStr::to_str)
+        .map_or(name.len(), str::len)
+}
+
+pub fn sorts(files: &Files) -> Option<Leaf<Message>> {
+    let asked = &files.chooser.as_ref()?.asked;
+    let items = asked
+        .sorts
+        .iter()
+        .enumerate()
+        .map(|(place, sort)| {
+            Element::Item(vde_toolkit::Item {
+                icon: Some(if place == asked.sort {
+                    Icon::Check
+                } else {
+                    Icon::File
+                }),
+                picture: None,
+                text: sort.name.clone(),
+                tone: Tone::Plain,
+                about: String::new(),
+                is_chosen: place == asked.sort,
+                means: Some(Message::Choose(Choice::OnlyThe(place))),
+                menu: None,
+            })
+        })
+        .collect();
+
+    Some(Leaf {
+        view: Element::column(items),
+        wide: 320.0,
+        tallest: 360.0,
+    })
+}
+
+pub fn asked(files: &Files) -> Option<Leaf<Message>> {
+    let asks = &files.chooser.as_ref()?.asked.asks;
+    let items = asks
+        .iter()
+        .enumerate()
+        .map(|(place, ask)| {
+            let answer =
+                move |answer: &str| Message::Choose(Choice::Answer(place, answer.to_owned()));
+
+            if ask.is_yes_or_no() {
+                let is_so = ask.answer == Ask::YES;
+
+                return Element::switch(
+                    &ask.text,
+                    is_so,
+                    answer(if is_so { Ask::NO } else { Ask::YES }),
+                );
+            }
+
+            Element::Setting {
+                name: ask.text.clone(),
+                about: String::new(),
+                control: Setting::Choice {
+                    options: ask
+                        .options
+                        .iter()
+                        .map(|(id, text)| (text.clone(), answer(id)))
+                        .collect(),
+                    chosen: ask.options.iter().position(|(id, _)| *id == ask.answer),
+                },
+            }
+        })
+        .collect();
+
+    Some(Leaf {
+        view: Element::column(items),
+        wide: 460.0,
+        tallest: 420.0,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{ffi::OsStr, path::PathBuf, sync::Arc};
+
+    use vde_toolkit::{App, Desk, Pick};
+    use vde_work::{Choosing, Folder, Rule, Sort, Trouble, Wanted};
+
+    use super::Choice;
+    use crate::files::{Files, Message};
+
+    fn settle(files: &mut Files, desk: &mut Desk<Message>) {
+        let (tab, asked) = {
+            let (tab, seen) = files.seen.iter().next().unwrap();
+
+            match seen.asked.clone() {
+                Some(asked) => (*tab, asked),
+                None => return,
+            }
+        };
+        let read = Folder::read(asked.path, &files.mimes).map_err(Trouble::from);
+
+        files.update(Message::Read(tab, asked.number, Arc::new(read)), desk);
+    }
+
+    fn choosing(asked: Choosing) -> Files {
+        let mut files = Files::choosing(asked);
+        let mut desk = Desk::default();
+
+        files.update(Message::Step(crate::seen::Step::Again), &mut desk);
+        settle(&mut files, &mut desk);
+        files
+    }
+
+    fn names(files: &Files) -> Vec<String> {
+        let listing = &files.shown().listing;
+
+        (0..listing.order.len())
+            .map(|place| listing.entry(place).unwrap().shown.clone())
+            .collect()
+    }
+
+    fn pick(files: &mut Files, name: &str) {
+        let place = names(files).iter().position(|known| known == name).unwrap();
+
+        files.update(Message::Picked(Pick::Only(place)), &mut Desk::default());
+    }
+
+    #[test]
+    fn only_what_is_wanted_is_shown_and_folders_always() {
+        let sort = |pattern: &str| Sort {
+            name: pattern.to_owned(),
+            rules: vec![Rule::Named(pattern.to_owned())],
+        };
+        let mut files = choosing(Choosing {
+            folder: Some(PathBuf::from("/etc")),
+            sorts: vec![sort("pass*"), sort("nothing")],
+            ..Choosing::default()
+        });
+
+        assert!(names(&files).contains(&"passwd".to_owned()));
+        assert!(names(&files).contains(&"systemd".to_owned()));
+        assert!(!names(&files).contains(&"fstab".to_owned()));
+
+        files.update(Message::Choose(Choice::OnlyThe(1)), &mut Desk::default());
+        assert!(!names(&files).contains(&"passwd".to_owned()));
+
+        let folders = choosing(Choosing {
+            folder: Some(PathBuf::from("/etc")),
+            wanted: Wanted::Folders { several: false },
+            ..Choosing::default()
+        });
+
+        assert!(!names(&folders).contains(&"passwd".to_owned()));
+        assert_eq!(folders.wanted_paths(), [PathBuf::from("/etc")]);
+    }
+
+    #[test]
+    fn a_file_is_chosen_and_a_folder_is_gone_into() {
+        let mut files = choosing(Choosing {
+            folder: Some(PathBuf::from("/etc")),
+            ..Choosing::default()
+        });
+
+        assert!(files.wanted_paths().is_empty());
+
+        pick(&mut files, "passwd");
+        assert_eq!(files.wanted_paths(), [PathBuf::from("/etc/passwd")]);
+
+        files.update(Message::Picked(Pick::Also(0)), &mut Desk::default());
+        assert_eq!(files.shown().listing.chosen.count(), 1);
+
+        let mut desk = Desk::default();
+
+        pick(&mut files, "systemd");
+        files.update(Message::Choose(Choice::Accept), &mut desk);
+        settle(&mut files, &mut desk);
+        assert_eq!(files.shown().path(), OsStr::new("/etc/systemd"));
+    }
+
+    #[test]
+    fn a_new_file_is_named_by_hand_or_by_one_that_is_there() {
+        let mut files = choosing(Choosing {
+            folder: Some(PathBuf::from("/etc")),
+            wanted: Wanted::ANewFile {
+                name: "a.txt".to_owned(),
+            },
+            ..Choosing::default()
+        });
+
+        assert_eq!(files.wanted_paths(), [PathBuf::from("/etc/a.txt")]);
+
+        pick(&mut files, "passwd");
+        assert_eq!(files.wanted_paths(), [PathBuf::from("/etc/passwd")]);
+
+        for (typed, wanted) in [
+            ("", None),
+            ("..", None),
+            ("/usr/b", Some("/usr/b")),
+            ("systemd/c", Some("/etc/systemd/c")),
+        ] {
+            files.update(
+                Message::Choose(Choice::Named(typed.to_owned())),
+                &mut Desk::default(),
+            );
+            assert_eq!(
+                files.wanted_paths(),
+                wanted.map(PathBuf::from).into_iter().collect::<Vec<_>>()
+            );
+        }
+    }
+}
