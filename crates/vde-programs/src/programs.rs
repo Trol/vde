@@ -116,6 +116,11 @@ pub fn of_a_window<'a>(entries: &'a [Entry], app_id: &str) -> Option<&'a Entry> 
         .or_else(|| entries.iter().find(|entry| is_named(&end_of(&entry.id))))
 }
 
+pub fn is_the_window_of(entries: &[Entry], app_id: &str, program: &str) -> bool {
+    app_id.eq_ignore_ascii_case(program)
+        || of_a_window(entries, app_id).is_some_and(|entry| entry.id.eq_ignore_ascii_case(program))
+}
+
 pub fn kept_by<'a>(entries: &'a [Entry], program: &str) -> (Option<&'a Entry>, Option<String>) {
     let entry = match program.strip_prefix(FLATPAK) {
         Some(id) => of_a_window(entries, id),

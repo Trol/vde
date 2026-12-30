@@ -1,9 +1,11 @@
 mod awake;
+mod background;
 mod error;
 mod files;
 mod keys;
 mod leave;
 mod looks;
+mod notification;
 mod power;
 mod seeing;
 mod service;
@@ -34,13 +36,15 @@ fn done() -> Result<()> {
     service::dresses_others(&mut looks, &settings);
 
     let keys = Arc::<Keys>::default();
-    let (bus, wishes) = service::offered(Builder::session(), &keys)?;
+    let windows = background::Windows::default();
+    let (bus, wishes) = service::offered(Builder::session(), &keys, &windows)?;
 
     if let Err(error) = block_on(surroundings::told_to_what_the_bus_starts(&bus)) {
         eprintln!("vde-portal: what the bus starts does not know this display: {error}");
     }
 
     block_on(service::shows_files(&bus))?;
+    background::watches(&bus, &windows);
 
     let sight = Arc::<Sight>::default();
 

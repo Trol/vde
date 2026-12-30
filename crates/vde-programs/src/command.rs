@@ -210,7 +210,7 @@ fn folder_for(entry: &Entry) -> Option<PathBuf> {
         .filter(|folder: &PathBuf| Path::is_dir(folder))
 }
 
-fn words_of(command: &str, name: &str, files: &[PathBuf]) -> Vec<OsString> {
+pub(crate) fn words_of(command: &str, name: &str, files: &[PathBuf]) -> Vec<OsString> {
     let mut words: Vec<OsString> = Vec::new();
     let mut word: Option<String> = None;
     let mut is_quoted = false;
@@ -224,6 +224,11 @@ fn words_of(command: &str, name: &str, files: &[PathBuf]) -> Vec<OsString> {
             }
 
             '\\' if is_quoted => word.get_or_insert_default().extend(letters.next()),
+
+            '%' if is_quoted && letters.as_str().starts_with('%') => {
+                letters.next();
+                word.get_or_insert_default().push('%');
+            }
             ' ' | '\t' | '\n' if !is_quoted => words.extend(word.take().map(OsString::from)),
 
             '%' if !is_quoted => match letters.next() {

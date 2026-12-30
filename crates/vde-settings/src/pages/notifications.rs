@@ -26,6 +26,11 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             words::notifications_quiet_about(),
             |settings| &mut settings.notifications.is_quiet,
         ),
+        sheet.switch(
+            words::notifications_sounds(),
+            words::notifications_sounds_about(),
+            |settings| &mut settings.notifications.sounds,
+        ),
         sheet.drops(words::place(), "", corners, |settings| {
             &mut settings.notifications.corner
         }),

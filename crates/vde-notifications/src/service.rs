@@ -7,19 +7,25 @@ use std::{
 };
 
 use parking_lot::Mutex;
+use rustix::process::Pid;
 use vde_core::{Picture, Pixels, Size, path_of};
+use vde_kin::{Kin, Session};
 use vde_programs::{Dress, Shelf, picture_of};
 use vde_toolkit::{
     Art,
     config::{Notifiers, Settings},
     theme::Appearance,
 };
-use zbus::{Connection, OwnedVariant, block_on, connection::Builder, interface};
+use zbus::{
+    Connection, OwnedVariant, block_on, connection::Builder, fdo::DBusProxy, interface,
+    message::Header,
+};
 
 use crate::{
     board::{Board, Said, Why, ends_at},
+    chime::{LARGEST_FILE, Speaker, Wanted, is_a_sound_name},
     error::{Error, Result},
-    notice::{Notice, Share, Urgency},
+    notice::{DEFAULT, LONGEST_PROGRAM, Notice, Share, Urgency, shortened},
     picture::{self, BADGE, LARGEST, art_of, face_of},
 };
 
@@ -27,6 +33,7 @@ const NAME: &str = "org.freedesktop.Notifications";
 const PLACE: &str = "/org/freedesktop/Notifications";
 const CENTRE: &str = "vde.Notifications1";
 
+const LONGEST_ICON: usize = 4096;
 const WITH_ICONS: u32 = 1;
 const NEVER_SHOWN: u32 = 2;
 
@@ -52,16 +59,29 @@ enum SettingsFrom {
     Fixed(Box<Settings>),
 }
 
+enum Callers {
+    PartsOf(Box<Mutex<Session>>),
+    #[cfg(test)]
+    Anybody,
+}
+
 struct Service {
     board: Arc<Board>,
     icons: Mutex<Shelf>,
     known: Mutex<HashSet<String>>,
     notifiers: Option<PathBuf>,
     settings: SettingsFrom,
+    rings: Box<dyn Fn(Wanted) + Send + Sync>,
 }
 
 struct Centre {
     board: Arc<Board>,
+    callers: Callers,
+}
+
+struct Desktop {
+    token: Box<dyn Fn() -> Option<String> + Send>,
+    raises: Box<dyn Fn(&str) -> bool + Send>,
 }
 
 impl Service {
@@ -81,9 +101,18 @@ impl Service {
             }
         };
 
+        let encoded = || {
+            let bytes = said::<Vec<u8>>(hints, "x-vde-image-bytes")
+                .filter(|bytes| bytes.len() <= LARGEST_FILE)?;
+            let pixels = vde_picture::decoded(&bytes, LARGEST).ok()?;
+
+            Some(art_of(&no_larger(pixels), is_round))
+        };
+
         ["image-data", "image_data"]
             .into_iter()
             .find_map(drawn)
+            .or_else(encoded)
             .or_else(named)
             .or_else(|| drawn("icon_data"))
     }
@@ -154,6 +183,41 @@ impl Service {
     }
 }
 
+impl Centre {
+    async fn admits(&self, header: &Header<'_>, bus: &Connection) -> zbus::fdo::Result<()> {
+        let is_admitted = match &self.callers {
+            Callers::PartsOf(session) => {
+                let process = async {
+                    DBusProxy::new(bus)
+                        .await
+                        .ok()?
+                        .get_connection_unix_process_id(header.sender()?.clone().into())
+                        .await
+                        .ok()
+                };
+
+                process
+                    .await
+                    .and_then(|process| Pid::from_raw(i32::try_from(process).ok()?))
+                    .is_some_and(|process| {
+                        session.lock().knows_the_process(process) != Kin::Stranger
+                    })
+            }
+
+            #[cfg(test)]
+            Callers::Anybody => true,
+        };
+
+        if is_admitted {
+            Ok(())
+        } else {
+            Err(zbus::fdo::Error::AccessDenied(
+                "only the parts of VDE look through the notifications".to_owned(),
+            ))
+        }
+    }
+}
+
 #[interface(name = "org.freedesktop.Notifications")]
 impl Service {
     fn get_capabilities(&self) -> Vec<&'static str> {
@@ -164,6 +228,7 @@ impl Service {
             "icon-static",
             "inline-reply",
             "persistence",
+            "sound",
         ]
     }
 
@@ -182,6 +247,7 @@ impl Service {
         actions: Vec<String>,
         hints: Hints,
         expire_timeout: i32,
+        #[zbus(header)] header: Header<'_>,
     ) -> u32 {
         let urgency = Urgency::of(said::<u8>(&hints, "urgency").unwrap_or(1));
         let plain = Notice::new(app_name, summary, body, &actions);
@@ -198,6 +264,11 @@ impl Service {
         let share = said(&hints, "value").map(Share::of);
 
         let answers_the_person = is_passing && share.is_some();
+        let window_of = (!plain.has_a_default_action())
+            .then(|| said::<String>(&hints, "desktop-entry"))
+            .flatten()
+            .filter(|program| is_a_program(program))
+            .unwrap_or_default();
         let notice = Notice {
             urgency,
             picture: self.picture_for(&hints, is_of_a_person),
@@ -210,8 +281,10 @@ impl Service {
             is_passing,
             came: now(),
             share,
-            icon: app_icon.to_owned(),
+            icon: shortened(app_icon, LONGEST_ICON),
             program: sender.clone(),
+            from: header.sender().map(ToString::to_string),
+            window_of,
             ..plain
         };
 
@@ -219,14 +292,24 @@ impl Service {
             self.remember(&sender);
         }
 
-        let wanted = self.settings().notifications;
-        let is_silenced = wanted.is_quiet || wanted.is_silenced(&sender);
+        let settings = self.settings().notifications;
+        let is_silenced = settings.is_quiet || settings.is_silenced(&sender);
+        let is_kept_back = is_silenced && urgency != Urgency::Critical && !answers_the_person;
 
-        if is_silenced && urgency != Urgency::Critical && !answers_the_person {
+        if is_kept_back || said(&hints, "x-vde-tray").unwrap_or(false) {
             return self.board.miss(notice, replaces_id);
         }
 
-        let usual = (wanted.seconds > 0).then(|| Duration::from_secs(wanted.seconds.into()));
+        let is_heard = settings.sounds && (!is_silenced || urgency == Urgency::Critical);
+
+        if let Some(sound) = is_heard
+            .then(|| sound_of(&hints, settings.sound_theme.clone()))
+            .flatten()
+        {
+            (self.rings)(sound);
+        }
+
+        let usual = (settings.seconds > 0).then(|| Duration::from_secs(settings.seconds.into()));
         let ends = ends_at(Instant::now(), urgency.lasts(expire_timeout, usual));
 
         self.board.pin(notice, replaces_id, ends)
@@ -243,16 +326,37 @@ impl Centre {
         self.board.how_many_were_missed() as u32
     }
 
-    fn missed(&self) -> Vec<Sent> {
-        self.board.missed().into_iter().map(Sent::from).collect()
+    async fn missed(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<Vec<Sent>> {
+        self.admits(&header, bus).await?;
+
+        Ok(self.board.missed().into_iter().map(Sent::from).collect())
     }
 
-    fn clear(&self, ids: Vec<u32>) {
+    async fn clear(
+        &self,
+        ids: Vec<u32>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        self.admits(&header, bus).await?;
         self.board.close(&ids, Why::Dismissed);
+        Ok(())
     }
 
-    fn choose(&self, id: u32, action: &str) {
+    async fn choose(
+        &self,
+        id: u32,
+        action: &str,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        self.admits(&header, bus).await?;
         self.board.choose(id, action);
+        Ok(())
     }
 }
 
@@ -270,6 +374,14 @@ impl From<Notice> for Sent {
         let marks = u32::from(notice.has_action_icons) * WITH_ICONS
             + u32::from(notice.was_never_shown) * NEVER_SHOWN;
 
+        let raises = (!notice.window_of.is_empty()).then(|| (DEFAULT.to_owned(), String::new()));
+        let actions = notice
+            .actions
+            .into_iter()
+            .map(|action| (action.key, action.name))
+            .chain(raises)
+            .collect();
+
         (
             notice.id,
             notice.program,
@@ -277,11 +389,7 @@ impl From<Notice> for Sent {
             notice.body,
             notice.came,
             notice.urgency == Urgency::Critical,
-            notice
-                .actions
-                .into_iter()
-                .map(|action| (action.key, action.name))
-                .collect(),
+            actions,
             pixels(notice.picture.as_ref().map(|art| &art.picture)),
             pixels(notice.badge.as_ref()),
             marks,
@@ -296,14 +404,30 @@ fn now() -> u64 {
 }
 
 pub fn offered(board: &Arc<Board>, said: Receiver<Said>) -> Result<()> {
-    let builder = Builder::session().name(NAME);
-    let bus =
-        block_on(served_with(builder, board, SettingsFrom::Person, Notifiers::place()).build())
-            .map_err(|source| Error::NotOffered {
-                source: Box::new(source),
-            })?;
+    let folders = vde_programs::of_data();
+    let speaker = Speaker::new(folders, |clip| {
+        if let Err(error) = vde_status::play(clip) {
+            eprintln!("vde-notifications: no sound: {error}");
+        }
+    });
+    let builder = served_with(
+        Builder::session().name(NAME),
+        board,
+        SettingsFrom::Person,
+        Notifiers::place(),
+        move |sound| speaker.ring(sound),
+        Callers::PartsOf(Box::new(Mutex::new(Session::of_this_process()))),
+    );
+    let bus = block_on(builder.build()).map_err(|source| Error::NotOffered {
+        source: Box::new(source),
+    })?;
+    let desktop = Desktop {
+        token: Box::new(vde_toolkit::wayland::token_to_come_to_the_front),
+        raises: Box::new(brought_up),
+    };
+    let watched = Arc::clone(board);
 
-    thread::spawn(move || tell_of(&bus, &said));
+    thread::spawn(move || tell_of(&bus, &said, &watched, &desktop));
     Ok(())
 }
 
@@ -312,6 +436,8 @@ fn served_with<'a>(
     board: &Arc<Board>,
     settings: SettingsFrom,
     notifiers: Option<PathBuf>,
+    rings: impl Fn(Wanted) + Send + Sync + 'static,
+    callers: Callers,
 ) -> Builder<'a> {
     let clock = Arc::clone(board);
 
@@ -331,9 +457,11 @@ fn served_with<'a>(
         known: Mutex::new(known),
         notifiers,
         settings,
+        rings: Box::new(rings),
     };
     let centre = Centre {
         board: Arc::clone(board),
+        callers,
     };
 
     builder.serve_at(PLACE, service).serve_at(PLACE, centre)
@@ -345,15 +473,75 @@ fn sender_of(program: &str, hints: &Hints) -> String {
     }
 
     said::<String>(hints, "desktop-entry")
-        .map(|name| name.trim().to_owned())
+        .map(|name| shortened(name.trim(), LONGEST_PROGRAM))
         .unwrap_or_default()
 }
 
-fn tell_of(bus: &Connection, said: &Receiver<Said>) {
+fn is_a_program(name: &str) -> bool {
+    const LONGEST: usize = 255;
+
+    (1..=LONGEST).contains(&name.len())
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|letter| letter.is_alphanumeric() || matches!(letter, '.' | '_' | '-' | ' '))
+}
+
+fn sound_of(hints: &Hints, theme: Option<String>) -> Option<Wanted> {
+    const LONGEST_PATH: usize = 4096;
+
+    if said(hints, "suppress-sound").unwrap_or(false) {
+        return None;
+    }
+
+    let data =
+        said::<Vec<u8>>(hints, "x-vde-sound-bytes").filter(|bytes| bytes.len() <= LARGEST_FILE);
+    let file = said::<String>(hints, "sound-file")
+        .filter(|file| file.len() <= LONGEST_PATH && is_a_file(file))
+        .and_then(|file| {
+            if file.starts_with('/') {
+                Some(PathBuf::from(file))
+            } else {
+                path_of(&file)
+            }
+        });
+    let name = said::<String>(hints, "sound-name").filter(|name| is_a_sound_name(name));
+
+    (data.is_some() || file.is_some() || name.is_some()).then_some(Wanted {
+        data,
+        file,
+        name,
+        theme,
+    })
+}
+
+fn brought_up(program: &str) -> bool {
+    let windows = match vde_toolkit::wayland::open_windows_now() {
+        Ok(windows) => windows,
+
+        Err(error) => {
+            eprintln!("vde-notifications: the windows are not known: {error}");
+            return false;
+        }
+    };
+    let entries = vde_programs::all();
+    let wanted = windows
+        .iter()
+        .filter(|window| vde_programs::is_the_window_of(&entries, &window.app_id, program))
+        .max_by_key(|window| window.asks_to_be_seen);
+
+    if let Some(window) = wanted {
+        window.activate_and_wait();
+    }
+
+    wanted.is_some()
+}
+
+fn tell_of(bus: &Connection, said: &Receiver<Said>, board: &Board, desktop: &Desktop) {
     for said in said {
         let _ = match said {
-            Said::Closed { id, why } => block_on(bus.emit_signal(
-                None::<&str>,
+            Said::Closed { id, why, to } => block_on(bus.emit_signal(
+                to.as_deref(),
                 PLACE,
                 NAME,
                 "NotificationClosed",
@@ -364,17 +552,45 @@ fn tell_of(bus: &Connection, said: &Receiver<Said>) {
                 block_on(bus.emit_signal(None::<&str>, PLACE, CENTRE, "Changed", &(count as u32,)))
             }
 
-            Said::Chosen { id, action } => {
-                block_on(bus.emit_signal(None::<&str>, PLACE, NAME, "ActionInvoked", &(id, action)))
+            Said::Chosen { id, action, to } => {
+                if let Some(token) = (desktop.token)() {
+                    let _ = block_on(bus.emit_signal(
+                        to.as_deref(),
+                        PLACE,
+                        NAME,
+                        "ActivationToken",
+                        &(id, token),
+                    ));
+                }
+
+                block_on(bus.emit_signal(
+                    to.as_deref(),
+                    PLACE,
+                    NAME,
+                    "ActionInvoked",
+                    &(id, action),
+                ))
             }
 
-            Said::Replied { id, text } => block_on(bus.emit_signal(
-                None::<&str>,
+            Said::Replied { id, text, to } => block_on(bus.emit_signal(
+                to.as_deref(),
                 PLACE,
                 NAME,
                 "NotificationReplied",
                 &(id, text),
             )),
+
+            Said::Raise {
+                id,
+                program,
+                closes,
+            } => {
+                if (desktop.raises)(&program) && closes {
+                    board.close(&[id], Why::Dismissed);
+                }
+
+                Ok(())
+            }
         };
     }
 }
@@ -435,19 +651,26 @@ fn laid_out(
         }
     }
 
-    let largest = picture::LARGEST as i32;
-    let longest = width.max(height);
+    Some(no_larger(pixels))
+}
 
+fn no_larger(pixels: Pixels) -> Pixels {
+    let Size { width, height } = pixels.size;
+
+    let largest = i64::from(picture::LARGEST);
+    let longest = i64::from(width.max(height));
+
+    if longest <= largest {
+        return pixels;
+    }
+
+    let narrowed = |length: i32| (i64::from(length) * largest / longest).max(1) as i32;
     let to = Size {
-        width: (width * largest / longest).max(1),
-        height: (height * largest / longest).max(1),
+        width: narrowed(width),
+        height: narrowed(height),
     };
 
-    Some(if longest > largest {
-        vde_core::scaled(&pixels, to)
-    } else {
-        pixels
-    })
+    vde_core::scaled(&pixels, to)
 }
 
 fn said<T: TryFrom<OwnedVariant>>(hints: &Hints, name: &str) -> Option<T> {
@@ -459,24 +682,54 @@ mod tests {
     use std::{
         collections::HashMap,
         env, fs,
+        future::poll_fn,
         os::unix::net::UnixStream,
+        path::Path,
+        pin::Pin,
         process::{self, Command},
-        sync::{Arc, mpsc::channel},
+        sync::{
+            Arc,
+            mpsc::{Receiver, channel},
+        },
         thread,
         time::{Duration, Instant},
     };
 
+    use futures_core::Stream;
+    use parking_lot::Mutex;
+    use rustix::process::Pid;
     use vde_core::{Pixels, Size, address_of};
+    use vde_kin::Session;
     use vde_toolkit::{
         Art,
         config::{Notifiers, Settings},
     };
-    use zbus::{Connection, Guid, OwnedVariant, Variant, block_on, connection::Builder};
+    use zbus::{
+        Connection, Guid, Message, MessageStream, OwnedVariant, Variant, block_on,
+        connection::Builder, interface, message::Type,
+    };
 
-    use super::{Board, CENTRE, NAME, PLACE, Sent, SettingsFrom, laid_out, sent, served_with};
-    use crate::notice::{Notice, Urgency};
+    use super::{
+        Board, CENTRE, Callers, Desktop, NAME, PLACE, Sent, SettingsFrom, laid_out, sent,
+        served_with, tell_of,
+    };
+    use crate::{
+        board::Said,
+        chime::Wanted,
+        notice::{Notice, Urgency},
+    };
 
     const PATIENCE: Duration = Duration::from_secs(5);
+
+    struct Bus;
+
+    #[interface(name = "org.freedesktop.DBus")]
+    impl Bus {
+        #[zbus(name = "GetConnectionUnixProcessID")]
+        fn process_of(&self, name: &str) -> u32 {
+            name.rsplit('.').next().unwrap().parse().unwrap()
+        }
+    }
 
     fn reached(board: &Arc<Board>) -> (Connection, Connection) {
         reached_with(board, SettingsFrom::Fixed(Box::default()), None)
@@ -487,15 +740,30 @@ mod tests {
         settings: SettingsFrom,
         notifiers: Option<std::path::PathBuf>,
     ) -> (Connection, Connection) {
+        connected(board, settings, notifiers, |_| {}, Callers::Anybody)
+    }
+
+    fn connected(
+        board: &Arc<Board>,
+        settings: SettingsFrom,
+        notifiers: Option<std::path::PathBuf>,
+        rings: impl Fn(Wanted) + Send + Sync + 'static,
+        callers: Callers,
+    ) -> (Connection, Connection) {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let board = Arc::clone(board);
 
         let server = thread::spawn(move || {
             let builder = Builder::unix_stream(theirs).server(Guid::generate()).p2p();
 
-            block_on(served_with(builder, &board, settings, notifiers).build()).unwrap()
+            let served = served_with(builder, &board, settings, notifiers, rings, callers);
+
+            block_on(served.build()).unwrap()
         });
-        let client = block_on(Builder::unix_stream(ours).p2p().build()).unwrap();
+        let client = Builder::unix_stream(ours)
+            .p2p()
+            .serve_at("/org/freedesktop/DBus", Bus);
+        let client = block_on(client.build()).unwrap();
 
         (client, server.join().unwrap())
     }
@@ -772,5 +1040,333 @@ mod tests {
         );
 
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    fn heard_as(settings: Settings) -> (Arc<Board>, Connection, Connection, Receiver<Wanted>) {
+        let (says, _said) = channel();
+        let board = Arc::new(Board::new(says));
+        let (rings, rung) = channel();
+        let (client, server) = connected(
+            &board,
+            SettingsFrom::Fixed(Box::new(settings)),
+            None,
+            move |sound| {
+                let _ = rings.send(sound);
+            },
+            Callers::Anybody,
+        );
+
+        (board, client, server, rung)
+    }
+
+    fn named(sound: &str, urgency: u8) -> HashMap<&'static str, Variant<'_>> {
+        HashMap::from([
+            ("sound-name", Variant::from(sound)),
+            ("urgency", Variant::from(urgency)),
+        ])
+    }
+
+    #[test]
+    fn a_notice_sounds_as_its_program_asks() {
+        let mut settings = Settings::default();
+
+        settings.notifications.sound_theme = Some("ocean".to_owned());
+
+        let (_board, client, _server, rung) = heard_as(settings);
+        let asked = HashMap::from([
+            (
+                "sound-file",
+                Variant::from("file:///usr/share/my%20bell.oga"),
+            ),
+            ("sound-name", Variant::from("message-new-email")),
+        ]);
+        let hushed = HashMap::from([
+            ("sound-name", Variant::from("bell")),
+            ("suppress-sound", Variant::from(true)),
+        ]);
+        let odd = HashMap::from([
+            ("sound-name", Variant::from("../../etc/passwd")),
+            ("sound-file", Variant::from("relative.oga")),
+        ]);
+
+        notify(&client, 0, &HashMap::new(), 0);
+        notify(&client, 0, &hushed, 0);
+        notify(&client, 0, &odd, 0);
+        notify(&client, 0, &asked, 0);
+
+        assert_eq!(
+            rung.try_iter().collect::<Vec<_>>(),
+            [Wanted {
+                data: None,
+                file: Some("/usr/share/my bell.oga".into()),
+                name: Some("message-new-email".to_owned()),
+                theme: Some("ocean".to_owned()),
+            }]
+        );
+
+        let capabilities: Vec<String> =
+            block_on(client.call_method(None::<&str>, PLACE, Some(NAME), "GetCapabilities", &()))
+                .unwrap()
+                .body()
+                .deserialize()
+                .unwrap();
+
+        assert!(capabilities.iter().any(|known| known == "sound"));
+    }
+
+    #[test]
+    fn nothing_sounds_while_not_to_be_disturbed_but_what_is_urgent() {
+        let mut quiet = Settings::default();
+        let mut mute = Settings::default();
+
+        quiet.notifications.is_quiet = true;
+        mute.notifications.sounds = false;
+
+        let (board, client, _server, rung) = heard_as(quiet);
+        let mut osd = named("volume", 1);
+
+        osd.insert("transient", Variant::from(true));
+        osd.insert("value", Variant::from(50_i32));
+
+        notify(&client, 0, &named("missed", 1), 0);
+        notify(&client, 0, &osd, 0);
+        notify(&client, 0, &named("urgent", 2), 0);
+
+        let heard: Vec<Option<String>> = rung.try_iter().map(|wanted| wanted.name).collect();
+
+        assert_eq!(heard, [Some("urgent".to_owned())]);
+        assert_eq!(board.how_many_were_missed(), 1);
+
+        let (_board, client, _server, rung) = heard_as(mute);
+
+        notify(&client, 0, &named("urgent", 2), 0);
+
+        assert!(rung.try_recv().is_err());
+    }
+
+    #[test]
+    fn what_is_meant_for_the_centre_is_put_there_unheard_and_pictures_and_sounds_come_as_bytes() {
+        const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="10">
+            <rect width="4000" height="10" fill="#00ff00"/></svg>"##;
+
+        let (board, client, _server, rung) = heard_as(Settings::default());
+        let tray = HashMap::from([
+            ("x-vde-tray", Variant::from(true)),
+            ("sound-name", Variant::from("bell")),
+        ]);
+        let sent = HashMap::from([
+            ("x-vde-image-bytes", Variant::from(SVG.as_bytes().to_vec())),
+            ("x-vde-sound-bytes", Variant::from(vec![1_u8, 2, 3])),
+        ]);
+
+        notify(&client, 0, &tray, 0);
+        notify(&client, 0, &sent, 0);
+
+        assert_eq!(board.how_many_were_missed(), 1);
+        assert!(board.notices()[0].picture.is_some());
+
+        let heard: Vec<Option<Vec<u8>>> = rung.try_iter().map(|wanted| wanted.data).collect();
+
+        assert_eq!(heard, [Some(vec![1, 2, 3])]);
+    }
+
+    fn following(stream: &mut MessageStream) -> Option<zbus::Result<Message>> {
+        block_on(poll_fn(|context| Pin::new(&mut *stream).poll_next(context)))
+    }
+
+    fn signals(client: &Connection) -> Receiver<Message> {
+        let (hears, heard) = channel();
+        let mut stream = MessageStream::from(client);
+
+        thread::spawn(move || {
+            while let Some(Ok(message)) = following(&mut stream) {
+                if message.message_type() == Type::Signal && hears.send(message).is_err() {
+                    return;
+                }
+            }
+        });
+
+        heard
+    }
+
+    fn next(heard: &Receiver<Message>) -> (String, Option<String>, Message) {
+        let message = heard.recv_timeout(PATIENCE).unwrap();
+        let header = message.header();
+        let member = header.member().unwrap().to_string();
+        let to = header.destination().map(ToString::to_string);
+
+        (member, to, message)
+    }
+
+    fn sent_by(client: &Connection, sender: &str, hints: &HashMap<&str, Variant<'_>>) -> u32 {
+        let actions = vec!["open", "Open"];
+        let said = ("Mail", 0_u32, "", "New", "", actions, hints, 0);
+        let message = Message::method_call(PLACE, "Notify")
+            .interface(NAME)
+            .sender(sender)
+            .build(&said)
+            .unwrap();
+        let mut stream = MessageStream::from(client);
+
+        block_on(client.send(&message)).unwrap();
+
+        loop {
+            let reply = following(&mut stream).unwrap().unwrap();
+
+            if reply.header().reply_serial() == Some(message.primary_header().serial_num()) {
+                return reply.body().deserialize().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_tells_the_sender_alone_a_token_and_then_the_action() {
+        let (says, said) = channel();
+        let board = Arc::new(Board::new(says));
+        let (client, server) = reached(&board);
+        let id = sent_by(&client, ":1.42", &HashMap::new());
+        let heard = signals(&client);
+        let watched = Arc::clone(&board);
+        let desktop = Desktop {
+            token: Box::new(|| Some("vde-token".to_owned())),
+            raises: Box::new(|_| false),
+        };
+
+        thread::spawn(move || tell_of(&server, &said, &watched, &desktop));
+
+        board.choose(id, "open");
+
+        let to = Some(":1.42".to_owned());
+        let (member, told, message) = next(&heard);
+
+        assert_eq!((member.as_str(), &told), ("ActivationToken", &to));
+        assert_eq!(
+            message.body().deserialize::<(u32, String)>().unwrap(),
+            (id, "vde-token".to_owned())
+        );
+
+        let (member, told, message) = next(&heard);
+
+        assert_eq!((member.as_str(), &told), ("ActionInvoked", &to));
+        assert_eq!(
+            message.body().deserialize::<(u32, String)>().unwrap(),
+            (id, "open".to_owned())
+        );
+
+        let (member, told, _) = next(&heard);
+
+        assert_eq!((member.as_str(), &told), ("NotificationClosed", &to));
+    }
+
+    #[test]
+    fn a_notice_without_an_action_brings_up_the_window_and_stays_if_there_is_none() {
+        let (says, said) = channel();
+        let board = Arc::new(Board::new(says));
+        let (client, server) = reached(&board);
+        let of = |program| HashMap::from([("desktop-entry", Variant::from(program))]);
+        let notify_without_actions = |program| -> u32 {
+            let hints = of(program);
+            let said = ("Mail", 0_u32, "", "New", "", Vec::<&str>::new(), &hints, 0);
+
+            block_on(client.call_method(None::<&str>, PLACE, Some(NAME), "Notify", &said))
+                .unwrap()
+                .body()
+                .deserialize()
+                .unwrap()
+        };
+        let there = notify_without_actions("org.example.There");
+        let gone = notify_without_actions("org.example.Gone");
+        let odd = notify_without_actions("../odd");
+
+        let sent: Vec<bool> = board
+            .notices()
+            .into_iter()
+            .map(|notice| !Sent::from(notice).6.is_empty())
+            .collect();
+
+        assert_eq!(sent, [true, true, false]);
+
+        let (raises, raised) = channel();
+        let watched = Arc::clone(&board);
+        let desktop = Desktop {
+            token: Box::new(|| None),
+            raises: Box::new(move |program| {
+                raises.send(program.to_owned()).unwrap();
+                program.ends_with("There")
+            }),
+        };
+        let heard = signals(&client);
+
+        thread::spawn(move || tell_of(&server, &said, &watched, &desktop));
+
+        board.choose(gone, "default");
+        board.choose(there, "default");
+
+        assert_eq!(raised.recv_timeout(PATIENCE).unwrap(), "org.example.Gone");
+        assert_eq!(raised.recv_timeout(PATIENCE).unwrap(), "org.example.There");
+
+        let (member, _, message) = next(&heard);
+
+        assert_eq!(member, "NotificationClosed");
+        assert_eq!(
+            message.body().deserialize::<(u32, u32)>().unwrap(),
+            (there, 2)
+        );
+
+        let left: Vec<u32> = board.notices().iter().map(|notice| notice.id).collect();
+
+        assert_eq!(left, [gone, odd]);
+    }
+
+    fn asked_as(client: &Connection, sender: &str) -> Option<String> {
+        let message = Message::method_call(PLACE, "Choose")
+            .interface(CENTRE)
+            .sender(sender)
+            .build(&(1_u32, "open"))
+            .unwrap();
+        let mut stream = MessageStream::from(client);
+
+        block_on(client.send(&message)).unwrap();
+
+        loop {
+            let reply = following(&mut stream).unwrap().unwrap();
+            let header = reply.header();
+
+            if header.reply_serial() == Some(message.primary_header().serial_num()) {
+                return header.error_name().map(ToString::to_string);
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_part_of_the_session_chooses_from_the_centre() {
+        let (says, said) = channel();
+        let board = Arc::new(Board::new(says));
+        let folder = env::current_exe()
+            .ok()
+            .and_then(|program| program.parent().map(Path::to_path_buf));
+        let leader = Pid::from_raw(process::id() as i32);
+        let session = Session::led_by(leader, folder);
+        let callers = Callers::PartsOf(Box::new(Mutex::new(session)));
+        let (client, _server) = connected(
+            &board,
+            SettingsFrom::Fixed(Box::default()),
+            None,
+            |_| {},
+            callers,
+        );
+        let mut part = Command::new("sleep").arg("30").spawn().unwrap();
+        let refused = Some("org.freedesktop.DBus.Error.AccessDenied".to_owned());
+
+        board.pin(Notice::new("Mail", "New", "", &[]), 0, None);
+
+        assert_eq!(asked_as(&client, &format!(":1.{}", process::id())), refused);
+        assert_eq!(asked_as(&client, ":1.1"), refused);
+        assert!(said.try_recv().is_err());
+        assert_eq!(asked_as(&client, &format!(":1.{}", part.id())), None);
+        assert!(matches!(said.try_recv(), Ok(Said::Chosen { id: 1, .. })));
+
+        part.kill().unwrap();
+        part.wait().unwrap();
     }
 }

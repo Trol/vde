@@ -19,6 +19,7 @@ pub fn to_do(title: String, about: String, more: String, options: &Options) -> L
         picture: None,
         grants: label("grant_label"),
         denies: label("deny_label"),
+        also: String::new(),
         asks: said::<Vec<SentAsk>>(options, "choices")
             .unwrap_or_default()
             .into_iter()

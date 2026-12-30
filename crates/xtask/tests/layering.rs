@@ -143,7 +143,10 @@ const ALLOWED: Allowed<'static> = &[
         "vde-notifications",
         &[
             "vde-core",
+            "vde-kin",
+            "vde-picture",
             "vde-programs",
+            "vde-status",
             "vde-toolkit",
             "vde-words",
             "vde-words-build",

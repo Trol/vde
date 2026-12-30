@@ -20,6 +20,10 @@ pub enum Error {
     },
     #[error("{}", words::no_folder_for_settings())]
     NoFolderForSettings,
+    #[error("{id:?} is no name of a program")]
+    NotAnAppId { id: String },
+    #[error("{id} is to begin with no command or one too long")]
+    NotACommand { id: String },
     #[error("{}", words::not_written(path.display(), source))]
     NotKept {
         path: PathBuf,

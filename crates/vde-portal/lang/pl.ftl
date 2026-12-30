@@ -13,3 +13,7 @@ battery-left = Pozostało { $percentage }%
 battery-left-for = Pozostało { $percentage }%, czyli około { $left }
 battery-left-plug-in = Pozostało { $percentage }%. Podłącz teraz zasilanie.
 battery-left-for-plug-in = Pozostało { $percentage }%, czyli około { $left }. Podłącz teraz zasilanie.
+runs-in-background = { $name } działa w tle
+has-no-window = Nie ma otwartego okna.
+only-this-time = Tylko tym razem
+stop-it = Zakończ

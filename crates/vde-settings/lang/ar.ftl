@@ -202,6 +202,8 @@ night-light-warmth-about = الأقل أدفأ. يُعرض للحظة عند ت�
 night-light-no-place = الغروب يحتاج مكانًا، والمنطقة الزمنية لا تسمي أي مكان
 night-light-sunset-city = الغروب كما هو في { $city }، مدينة المنطقة الزمنية
 
+notifications-sounds = الأصوات
+notifications-sounds-about = يمكن للبرامج إصدار صوت مع إشعاراتها، وللعاجلة فقط عند عدم الإزعاج
 notifications-quiet-about = تظهر الإشعارات العاجلة فقط، وتنتظر الأخرى في الشريط
 notifications-at-once = في الوقت نفسه
 notifications-at-once-about = عدد الإشعارات الظاهرة قبل انتظار البقية

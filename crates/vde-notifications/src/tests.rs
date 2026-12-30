@@ -151,7 +151,8 @@ fn what_is_typed_into_a_notice_is_sent_to_who_asked_and_the_keys_are_given_back(
         said.try_iter().next(),
         Some(Said::Replied {
             id,
-            text: "Yes, I did".to_owned()
+            text: "Yes, I did".to_owned(),
+            to: None
         })
     );
     assert!(left(&app).is_empty());

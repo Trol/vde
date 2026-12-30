@@ -18,6 +18,7 @@ pub struct Asking {
 pub enum Message {
     Answer(usize, String),
     Grant,
+    Otherwise,
     Deny,
 }
 
@@ -61,7 +62,8 @@ impl Asking {
                 label(&self.leave.denies, words::do_not_allow()),
                 Message::Deny,
             ),
-            also: None,
+            also: (!self.leave.also.is_empty())
+                .then(|| (self.leave.also.clone(), Message::Otherwise)),
             grants: (
                 label(&self.leave.grants, common::allow()),
                 Some(Message::Grant),
@@ -113,6 +115,11 @@ impl App for Asking {
 
             Message::Grant => {
                 (self.says)(&Granted::to(&self.leave.asks));
+                desk.close();
+            }
+
+            Message::Otherwise => {
+                (self.says)(&Granted::otherwise());
                 desk.close();
             }
 
@@ -186,5 +193,24 @@ mod tests {
             said.try_recv().unwrap().answers,
             [("sound".to_owned(), Ask::YES.to_owned())]
         );
+    }
+
+    #[test]
+    fn a_third_way_is_told_apart_from_leave_and_from_saying_no() {
+        let (sender, said) = channel();
+        let leave = Leave {
+            also: "Stop it".to_owned(),
+            ..Leave::default()
+        };
+        let mut asking = Asking::new(leave, move |granted: &Granted| {
+            sender.send(granted.clone()).unwrap();
+        });
+        let mut desk = Desk::default();
+
+        asking.update(Message::Otherwise, &mut desk);
+        asking.update(Message::Grant, &mut desk);
+
+        assert!(said.try_recv().unwrap().is_otherwise());
+        assert!(!said.try_recv().unwrap().is_otherwise());
     }
 }

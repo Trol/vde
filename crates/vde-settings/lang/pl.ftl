@@ -199,6 +199,8 @@ night-light-warmth-about = Niższa wartość jest cieplejsza. Pokazywane na chwi
 night-light-no-place = Zachód wymaga miejsca, a strefa czasowa żadnego nie podaje
 night-light-sunset-city = Zachód słońca w mieście { $city } (strefa czasowa)
 
+notifications-sounds = Dźwięki
+notifications-sounds-about = Programy mogą odzywać się przy powiadomieniach, w trybie „Nie przeszkadzać” tylko pilne
 notifications-quiet-about = Pokazywane są tylko pilne, pozostałe czekają w panelu
 notifications-at-once = Naraz
 notifications-at-once-about = Ile jest pokazywanych, zanim pozostałe poczekają

@@ -269,6 +269,8 @@ pub struct Notifications {
     #[serde(rename = "quiet")]
     pub is_quiet: bool,
     pub silenced: Vec<String>,
+    pub sounds: bool,
+    pub sound_theme: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -856,6 +858,8 @@ impl Default for Notifications {
             seconds: 7,
             is_quiet: false,
             silenced: Vec::new(),
+            sounds: true,
+            sound_theme: None,
         }
     }
 }

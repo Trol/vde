@@ -1,5 +1,6 @@
 mod board;
 mod cards;
+mod chime;
 mod error;
 mod notice;
 mod picture;

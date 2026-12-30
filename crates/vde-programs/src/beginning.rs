@@ -26,6 +26,15 @@ pub struct Beginners {
     shared: Vec<PathBuf>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Sandboxed<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub icon: Option<&'a str>,
+    pub command: &'a [String],
+    pub is_activatable: bool,
+}
+
 impl Beginners {
     pub fn of_the_person() -> Option<Self> {
         let own = said("XDG_CONFIG_HOME")
@@ -128,6 +137,74 @@ impl Beginners {
         }
     }
 
+    pub fn begins_a_sandbox(&self, program: &Sandboxed<'_>) -> Result<bool> {
+        const MOST_WORDS: usize = 64;
+        const MOST_BYTES: usize = 8 << 10;
+
+        let Sandboxed {
+            id, name, command, ..
+        } = *program;
+
+        let bytes: usize = command.iter().map(String::len).sum();
+        let is_a_command = command.len() <= MOST_WORDS
+            && bytes <= MOST_BYTES
+            && command.first().is_some_and(|word| !word.is_empty())
+            && !command.iter().any(|word| word.contains(char::is_control));
+
+        if !is_an_app_id(id) {
+            return Err(Error::NotAnAppId { id: id.to_owned() });
+        }
+
+        if !is_a_command {
+            return Err(Error::NotACommand { id: id.to_owned() });
+        }
+
+        let file = self.file_of(id);
+        let before = fs::read_to_string(&file).ok();
+        let is_off = before.as_deref().is_some_and(is_put_away);
+
+        if before
+            .as_deref()
+            .is_some_and(|text| !is_written_for(text, id))
+        {
+            return Ok(!is_off);
+        }
+
+        let exec: Vec<String> = command.iter().map(|word| quoted(word)).collect();
+        let entry = Entry {
+            icon: program.icon.map(str::to_owned),
+            ..Entry::of_a_command(name.to_owned(), exec.join(" "))
+        };
+        let activatable = if program.is_activatable {
+            "DBusActivatable=true\n"
+        } else {
+            ""
+        };
+        let text = format!("{}X-Flatpak={id}\n{activatable}", entry.written());
+        let text = if is_off { put_away(&text, true) } else { text };
+
+        let unfinished = self.own.join(format!("{id}.desktop.new"));
+
+        self.write(&unfinished, &text)?;
+        fs::rename(&unfinished, &file).map_err(|source| Error::NotKept { path: file, source })?;
+        Ok(!is_off)
+    }
+
+    pub fn ends_a_sandbox(&self, id: &str) -> Result<()> {
+        if !is_an_app_id(id) {
+            return Err(Error::NotAnAppId { id: id.to_owned() });
+        }
+
+        let is_its_own = fs::read_to_string(self.file_of(id))
+            .is_ok_and(|text| is_written_for(&text, id) && !is_put_away(&text));
+
+        if is_its_own {
+            self.take_away(id)
+        } else {
+            Ok(())
+        }
+    }
+
     fn write(&self, file: &Path, text: &str) -> Result<()> {
         fs::create_dir_all(&self.own)
             .and_then(|()| fs::write(file, text))
@@ -136,6 +213,44 @@ impl Beginners {
                 source,
             })
     }
+}
+
+pub fn is_an_app_id(id: &str) -> bool {
+    const LONGEST: usize = 255;
+
+    let is_a_part = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    };
+
+    id.len() <= LONGEST && id.contains('.') && id.split('.').all(is_a_part)
+}
+
+fn is_written_for(text: &str, id: &str) -> bool {
+    lines_of_the_entry(text).any(|line| line.strip_prefix("X-Flatpak=") == Some(id))
+}
+
+fn quoted(word: &str) -> String {
+    const RESERVED: &str = " \t\"'\\><~|&;$*?#()`";
+
+    let plain = word.replace('%', "%%");
+
+    if !word.is_empty() && !word.contains(|letter| RESERVED.contains(letter)) {
+        return plain;
+    }
+
+    let within: String = plain
+        .chars()
+        .flat_map(|letter| {
+            let escape = matches!(letter, '"' | '`' | '$' | '\\').then_some('\\');
+
+            escape.into_iter().chain([letter])
+        })
+        .collect();
+
+    format!("\"{within}\"")
 }
 
 fn is_put_away(text: &str) -> bool {
@@ -189,8 +304,11 @@ fn lines_of_the_entry(text: &str) -> impl Iterator<Item = &str> {
 mod tests {
     use std::{env, fs, path::PathBuf, process};
 
-    use super::{Beginners, put_away};
-    use crate::entry::{Entry, Person};
+    use super::{Beginners, Sandboxed, is_an_app_id, put_away};
+    use crate::{
+        entry::{Entry, Person},
+        error::Error,
+    };
 
     struct Folder(PathBuf);
 
@@ -289,5 +407,134 @@ mod tests {
             put_away(text, false),
             "[Desktop Entry]\nName=A\n[Desktop Action b]\nHidden=false\n"
         );
+    }
+
+    #[test]
+    fn only_a_well_formed_name_is_a_program_of_a_sandbox() {
+        for id in ["org.example.Mail", "io.github.some_one.a-b"] {
+            assert!(is_an_app_id(id), "{id}");
+        }
+
+        for id in [
+            "",
+            "mail",
+            "..",
+            "../org.example",
+            "org..example",
+            ".org.example",
+            "org.example.",
+            "org/example.Mail",
+            "org.example Mail",
+            "org.example\nExec=sh",
+        ] {
+            assert!(!is_an_app_id(id), "{id}");
+        }
+
+        assert!(!is_an_app_id(&format!("org.{}", "a".repeat(300))));
+    }
+
+    #[test]
+    fn a_program_of_a_sandbox_begins_by_words_that_stay_as_they_were_and_ends_again() {
+        let (folder, beginners) = folder("sandbox", &[]);
+        let command: Vec<String> = [
+            "flatpak",
+            "run",
+            "--command=a b",
+            "100%",
+            "say \"$HOME\" `now` \\ then",
+            "",
+        ]
+        .map(str::to_owned)
+        .into();
+        let program = Sandboxed {
+            id: "org.example.Mail",
+            name: "Mail",
+            icon: Some("org.example.Mail"),
+            command: &command,
+            is_activatable: true,
+        };
+        let file = folder.0.join("own/org.example.Mail.desktop");
+
+        assert!(beginners.begins_a_sandbox(&program).unwrap());
+
+        let text = fs::read_to_string(&file).unwrap();
+        let shown = beginners.for_the(&Person::of("en_GB", "VDE"));
+
+        assert!(text.contains("X-Flatpak=org.example.Mail\nDBusActivatable=true\n"));
+        assert_eq!(shown[0].entry.name, "Mail");
+        let words: Vec<String> = crate::command::words_of(&shown[0].entry.command, "", &[])
+            .into_iter()
+            .map(|word| word.into_string().unwrap())
+            .collect();
+
+        assert_eq!(words, command);
+
+        beginners.turn("org.example.Mail", false).unwrap();
+
+        assert!(!beginners.begins_a_sandbox(&program).unwrap());
+
+        beginners.ends_a_sandbox("org.example.Mail").unwrap();
+
+        assert!(!beginners.for_the(&Person::of("en_GB", "VDE"))[0].is_on);
+
+        beginners.turn("org.example.Mail", true).unwrap();
+
+        assert!(beginners.begins_a_sandbox(&program).unwrap());
+
+        beginners.ends_a_sandbox("org.example.Mail").unwrap();
+
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn what_the_person_wrote_and_what_is_outside_are_never_touched() {
+        let (folder, beginners) = folder("guarded", &[]);
+        let command = ["mail".to_owned()];
+        let program = |id| Sandboxed {
+            id,
+            name: "Mail",
+            icon: None,
+            command: &command,
+            is_activatable: false,
+        };
+        let own = "[Desktop Entry]\nType=Application\nName=Mine\nExec=mine\n";
+        let file = folder.0.join("own/org.example.Mail.desktop");
+
+        fs::create_dir_all(folder.0.join("own")).unwrap();
+        fs::write(&file, own).unwrap();
+
+        assert!(
+            beginners
+                .begins_a_sandbox(&program("org.example.Mail"))
+                .unwrap()
+        );
+
+        beginners.ends_a_sandbox("org.example.Mail").unwrap();
+
+        assert_eq!(fs::read_to_string(&file).unwrap(), own);
+
+        for id in ["../org.example", "/etc/passwd.d", "a.b/../../c.d"] {
+            assert!(matches!(
+                beginners.begins_a_sandbox(&program(id)),
+                Err(Error::NotAnAppId { .. })
+            ));
+            assert!(beginners.ends_a_sandbox(id).is_err());
+        }
+
+        let two_lines = ["mail\nExec=sh".to_owned()];
+
+        for command in [&two_lines[..], &[], &[String::new()]] {
+            let program = Sandboxed {
+                command,
+                ..program("org.example.Other")
+            };
+
+            assert!(matches!(
+                beginners.begins_a_sandbox(&program),
+                Err(Error::NotACommand { .. })
+            ));
+        }
+
+        assert!(!folder.0.join("own/org.example.Other.desktop").exists());
     }
 }

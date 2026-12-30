@@ -2,6 +2,7 @@ mod around;
 mod battery;
 mod bluetooth;
 mod brightness;
+mod chime;
 mod clock;
 mod consent;
 mod drives;
@@ -25,6 +26,7 @@ pub use crate::{
     battery::{Battery, Power, has_a_lid},
     bluetooth::{Answer, Asking, Bluetooth, Peer, Question, Radio, Sort, Told},
     brightness::Brightness,
+    chime::{Clip, play},
     clock::Clock,
     consent::{Consent, Heard, Person, Reply},
     drives::{Drive, Drives, Make, OfADrive},
@@ -35,6 +37,6 @@ pub use crate::{
     network::{Link, Network, Radios},
     playing::{Play, Players, Playing, Timeline},
     profiles::{PowerProfiles, Profiles},
-    sound::{Card, Device, Listener, Mixer, Of, Player, Sound, Way},
+    sound::{Card, Device, Error as SoundError, Listener, Mixer, Of, Player, Sound, Way},
     tallies::{Tallies, Tally},
 };

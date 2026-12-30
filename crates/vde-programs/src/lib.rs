@@ -13,15 +13,17 @@ mod used;
 mod words;
 
 pub use crate::{
-    beginning::{Beginner, Beginners},
+    beginning::{Beginner, Beginners, Sandboxed, is_an_app_id},
     command::{begin, can_run, found, open, run, start, visit},
     entry::{Action, Entry, Group, Kind},
     error::{Error, Result},
-    folders::{own_folder, own_folder_said_in, own_folders},
+    folders::{of_data, own_folder, own_folder_said_in, own_folders},
     icons::{Dress, Icons, Shelf, icon_of, icon_themes, picture_of, pointer_themes},
     mimes::{FOLDER, Mimes},
     openers::Openers,
-    programs::{APP_IMAGE, FLATPAK, all, behind, kept_by, of_a_file, of_a_window, own},
+    programs::{
+        APP_IMAGE, FLATPAK, all, behind, is_the_window_of, kept_by, of_a_file, of_a_window, own,
+    },
     running::of_a_process,
     used::Used,
 };

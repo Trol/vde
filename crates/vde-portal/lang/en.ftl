@@ -13,3 +13,7 @@ battery-left = { $percentage }% left
 battery-left-for = { $percentage }% left, about { $left } remaining
 battery-left-plug-in = { $percentage }% left. Plug in now.
 battery-left-for-plug-in = { $percentage }% left, about { $left } remaining. Plug in now.
+runs-in-background = { $name } is running in the background
+has-no-window = It has no window open.
+only-this-time = Only this time
+stop-it = Stop it

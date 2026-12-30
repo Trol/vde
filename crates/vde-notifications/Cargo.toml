@@ -5,10 +5,15 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+lewton.workspace = true
 parking_lot.workspace = true
+rustix.workspace = true
 thiserror.workspace = true
 vde-core.workspace = true
+vde-kin.workspace = true
+vde-picture.workspace = true
 vde-programs.workspace = true
+vde-status.workspace = true
 vde-toolkit.workspace = true
 vde-words.workspace = true
 zbus = { workspace = true, features = ["service"] }
@@ -17,6 +22,7 @@ zbus = { workspace = true, features = ["service"] }
 vde-words-build.workspace = true
 
 [dev-dependencies]
+futures-core.workspace = true
 zbus = { workspace = true, features = ["p2p"] }
 
 [lints]

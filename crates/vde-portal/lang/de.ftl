@@ -13,3 +13,7 @@ battery-left = Noch { $percentage } %
 battery-left-for = Noch { $percentage } %, etwa { $left } verbleibend
 battery-left-plug-in = Noch { $percentage } %. Jetzt an den Strom anschließen.
 battery-left-for-plug-in = Noch { $percentage } %, etwa { $left } verbleibend. Jetzt an den Strom anschließen.
+runs-in-background = { $name } läuft im Hintergrund
+has-no-window = Es hat kein Fenster offen.
+only-this-time = Nur dieses Mal
+stop-it = Beenden

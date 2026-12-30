@@ -17,7 +17,7 @@ use wayland_client::{
 };
 
 use crate::{
-    Result,
+    Error, Result,
     hearing::{Offers, Queue},
     summons::{Bell, Reached},
 };
@@ -87,6 +87,12 @@ impl OpenWindow {
         self.raw.activate();
 
         let _ = self.connection.flush();
+    }
+
+    pub fn activate_and_wait(&self) {
+        self.raw.activate();
+
+        let _ = self.connection.roundtrip();
     }
 
     pub fn close(&self) {
@@ -238,6 +244,21 @@ impl OpenWindows {
             }
         });
     }
+}
+
+pub fn open_windows_now() -> Result<Vec<OpenWindow>> {
+    let mut watched = OpenWindows::watched()?;
+
+    while !watched.heard.is_all_said {
+        watched
+            .queue
+            .hear(&mut watched.heard)
+            .map_err(|source| Error::NotUnderstood {
+                source: Box::new(source),
+            })?;
+    }
+
+    Ok(watched.heard.open.windows)
 }
 
 impl Dispatch<WlRegistry, Offers> for Heard {

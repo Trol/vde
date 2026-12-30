@@ -223,7 +223,7 @@ fn news_of(one: &Seen, seen: &[Seen], looked: &Looked<'_>) -> News<Message> {
     let notice = &one.notice;
     let id = notice.id;
     let is_untitled = notice.summary.is_empty();
-    let has_default = notice.actions.iter().any(|action| action.key == DEFAULT);
+    let opens_something = notice.has_a_default_action() || !notice.window_of.is_empty();
 
     let title = if is_untitled {
         &notice.program
@@ -245,7 +245,7 @@ fn news_of(one: &Seen, seen: &[Seen], looked: &Looked<'_>) -> News<Message> {
         acts: acts_of(notice),
         reply: reply_of(notice, looked.draft),
         left: one.left,
-        pressed: has_default.then(|| Message::Choose(id, DEFAULT.to_owned())),
+        pressed: opens_something.then(|| Message::Choose(id, DEFAULT.to_owned())),
         unfolds: Some(Message::Unfold(id)),
         hovered: Some(Rc::new(move |is_there| {
             Message::Rests(rested.clone(), is_there)

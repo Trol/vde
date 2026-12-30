@@ -13,3 +13,7 @@ battery-left = بقي { $percentage }٪
 battery-left-for = بقي { $percentage }٪، نحو { $left }
 battery-left-plug-in = بقي { $percentage }٪. صِل الشاحن الآن.
 battery-left-for-plug-in = بقي { $percentage }٪، نحو { $left }. صِل الشاحن الآن.
+runs-in-background = { $name } يعمل في الخلفية
+has-no-window = ليست له نافذة مفتوحة.
+only-this-time = هذه المرة فقط
+stop-it = إيقافه

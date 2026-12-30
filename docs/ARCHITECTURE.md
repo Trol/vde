@@ -93,6 +93,12 @@ chooser that fails takes no other with it. It also tells D-Bus and systemd the d
 unless another desktop is on the same bus. What a program asks for that the person has not allowed yet is put to them by
 `vde-consent`, one question after the other. No key grants it, as one may be under way to a window when a question comes.
 
+**A program in a sandbox notifies and begins with the session by `vde-portal` too.** Its notifications are shown by
+`vde-notifications`, and the portal keeps its own names for them, a set for each program, so that none reaches those of
+another. What is pressed goes back with the token, to the program or to the action it offers over D-Bus. Which programs have
+a window is told as the compositor tells it. Stopping one that runs without a window is only ever what was pressed, never
+what Escape says. Autostart is a file named after the program, and one that the person wrote is left as it is.
+
 **What was copied outlives its program**, and the compositor too: `vde-clipboard` reads it as soon as it is copied, gives it
 again once nobody else does, and shows what was copied before for Super+V. Older clipboard tools speak `wlr-data-control-v1` beside `ext-data-control-v1`, both kept from sandboxes and silent while the session is locked. What a password manager marks as a secret is
 never read, and files that were cut are not offered twice. All of it is held in memory alone but what is pinned, which lies
@@ -285,6 +291,15 @@ notification centre. The surface of the cards takes the pointer only where one l
 is on it or its stack, and the line of that time is drawn again no more than twenty times a second. Pictures are scaled down
 as they come in, and only the few newest keep a wide one. An answer is asked for by the action `inline-reply` and sent back
 by `NotificationReplied`, as KDE does it.
+
+**A click on a notification brings its window up by a token.** The compositor gives `vde-notifications` one as it is a part
+of the shell, and it is told with `ActivationToken` before `ActionInvoked`, both to the sender alone. Only the parts of VDE
+may choose from the notification centre, as whoever could would get such a token at will. Where a notice has no `default`
+action and names a program by `desktop-entry`, its window is brought up instead.
+
+**A notice sounds where its program asks for it**, by `sound-name` or `sound-file`, and while not to be disturbed only if it
+is urgent. A name is looked up in the chosen sound theme and in `freedesktop`. A thread of its own finds, reads and decodes
+the sound and hands it to the sound server as an event; what comes while one plays, or just after, is let go.
 
 **Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a
 gap a pointer cannot cross or a part shown twice, and from then on all of them are written down by where they stand.
@@ -876,7 +891,8 @@ those in a sandbox. No keyring of another desktop is started or asked.
   not. A program can be allowed all or nothing for good, and who read what is kept.
 - **This holds back the curious and not the wicked.** A program is known by the file the kernel says it runs from, or by its sandbox. Outside a sandbox,
   one that runs as the person can start another's program and borrow its name. Only a sandbox is a wall.
-- **`vde-kin` tells the programs of VDE from all others** by who started them, for the compositor, the keyring and `vde-dm` alike. Only they may change
+- **`vde-kin` tells the programs of VDE from all others** by who started them, for the compositor, the keyring,
+  `vde-notifications` and `vde-dm` alike. Only they may change
   who reads what, or see everything.
 - What is told to last for the session is held in memory alone. Every secret is wiped when it is let go of, and other programs cannot look into
   `vde-secrets`.
@@ -904,6 +920,7 @@ Pure Rust, and few. What was chosen:
 - **`kbvm`** reads the machine's XKB layouts and says what a key does, without libxkbcommon.
 - **`png`**, **`zune-jpeg`**, **`image-webp`** and **`resvg`** read pictures. An SVG reaches no other file.
 - **`pulseaudio`** speaks the sound server's protocol, which PipeWire speaks too, without libpulse.
+- **`lewton`** decodes the Ogg Vorbis of sound themes, without libvorbis. It is small and has no `unsafe`.
 - **`toml_edit`** changes the settings file and keeps what else is in it.
 - **`jiff`** reads the system's time zones, for the clock.
 - **`zbus`** speaks to logind and to the settings portal, to NetworkManager, and serves notifications, without libdbus or libsystemd.

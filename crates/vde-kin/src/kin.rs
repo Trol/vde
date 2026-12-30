@@ -114,7 +114,7 @@ impl Session {
         socket_peercred(client).map_or(Kin::Stranger, |peer| self.knows_the_process(peer.pid))
     }
 
-    fn knows_the_process(&mut self, process: Pid) -> Kin {
+    pub fn knows_the_process(&mut self, process: Pid) -> Kin {
         self.helpers.retain(Held::is_alive);
         self.looks_up_from(process).unwrap_or(Kin::Stranger)
     }

@@ -198,6 +198,8 @@ night-light-warmth-about = Lower is warmer. Shown for a moment when changed by d
 night-light-no-place = Sunset needs a place, and the time zone names none
 night-light-sunset-city = Sunset as it is in { $city }, the city of the time zone
 
+notifications-sounds = Sounds
+notifications-sounds-about = Programs may sound as they notify, only urgent ones while not disturbed
 notifications-quiet-about = Only urgent ones are shown, the others wait in the panel
 notifications-at-once = At once
 notifications-at-once-about = How many are shown before the others wait

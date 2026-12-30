@@ -11,7 +11,7 @@ use std::{
 
 use pulseaudio::protocol::{
     AuthParams, AuthReply, CardInfo, ChannelVolume, Command, CommandReply, MAX_VERSION,
-    MoveStreamParams, Prop, Props, ProtocolError, ServerInfo, SetCardProfileParams,
+    MoveStreamParams, Prop, Props, ProtocolError, PulseError, ServerInfo, SetCardProfileParams,
     SetClientNameReply, SetDeviceMuteParams, SetDeviceVolumeParams, SetPortParams,
     SetStreamMuteParams, SetStreamVolumeParams, SinkInfo, SinkInputInfo, SourceInfo,
     SourceOutputInfo, SubscriptionMask, Volume,
@@ -109,20 +109,24 @@ pub struct Mixer {
 }
 
 #[derive(Debug, thiserror::Error)]
-enum Error {
+pub enum Error {
     #[error("no sound server is running")]
     NoServer,
     #[error("the sound server could not be reached")]
     NotReached(#[from] std::io::Error),
     #[error("the sound server was not understood")]
     NotUnderstood(#[from] ProtocolError),
+    #[error("the sound server would not play it: {why:?}")]
+    NotPlayed { why: PulseError },
+    #[error("a sound of {channels} channels cannot be played")]
+    Channels { channels: u8 },
 }
 
 #[derive(Debug)]
-struct Line {
-    stream: BufReader<UnixStream>,
-    version: u16,
-    said: u32,
+pub(crate) struct Line {
+    pub(crate) stream: BufReader<UnixStream>,
+    pub(crate) version: u16,
+    pub(crate) said: u32,
 }
 
 struct Server {
@@ -169,7 +173,7 @@ impl Mixer {
 }
 
 impl Line {
-    fn reached() -> Result<Self, Error> {
+    pub(crate) fn reached() -> Result<Self, Error> {
         const LENGTH_OF_A_COOKIE: usize = 256;
 
         let path = pulseaudio::socket_path_from_env().ok_or(Error::NoServer)?;
@@ -181,7 +185,7 @@ impl Line {
         Self::greeted(UnixStream::connect(path)?, cookie)
     }
 
-    fn greeted(stream: UnixStream, cookie: Vec<u8>) -> Result<Self, Error> {
+    pub(crate) fn greeted(stream: UnixStream, cookie: Vec<u8>) -> Result<Self, Error> {
         const PATIENCE: Duration = Duration::from_secs(5);
 
         stream.set_read_timeout(Some(PATIENCE))?;
@@ -207,12 +211,12 @@ impl Line {
         Ok(line)
     }
 
-    fn say(&mut self, command: &Command) -> Result<(), ProtocolError> {
+    pub(crate) fn say(&mut self, command: &Command) -> Result<(), ProtocolError> {
         self.said = self.said.wrapping_add(1);
         write_command_message(self.stream.get_mut(), self.said, command, self.version)
     }
 
-    fn asked<R: CommandReply>(&mut self, command: &Command) -> Result<R, ProtocolError> {
+    pub(crate) fn asked<R: CommandReply>(&mut self, command: &Command) -> Result<R, ProtocolError> {
         self.say(command)?;
         read_reply_message(&mut self.stream, self.version).map(|(_, reply)| reply)
     }

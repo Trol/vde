@@ -8,7 +8,7 @@ use vde_toolkit::Left;
 
 use crate::{
     error::{Error, Result},
-    notice::{Notice, Urgency},
+    notice::{DEFAULT, Notice, Urgency},
     picture,
 };
 
@@ -24,10 +24,29 @@ pub enum Why {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
-    Closed { id: u32, why: Why },
-    Chosen { id: u32, action: String },
-    Replied { id: u32, text: String },
-    Missed { count: usize },
+    Closed {
+        id: u32,
+        why: Why,
+        to: Option<String>,
+    },
+    Chosen {
+        id: u32,
+        action: String,
+        to: Option<String>,
+    },
+    Replied {
+        id: u32,
+        text: String,
+        to: Option<String>,
+    },
+    Raise {
+        id: u32,
+        program: String,
+        closes: bool,
+    },
+    Missed {
+        count: usize,
+    },
 }
 
 type Tells = Box<dyn Fn() + Send>;
@@ -274,22 +293,19 @@ impl Board {
             notices, missed, ..
         } = &mut *pinned;
 
-        let gone: Vec<u32> = notices
+        let gone: Vec<(u32, Option<String>)> = notices
             .extract_if(.., |shown| ids.contains(&shown.notice.id))
-            .map(|shown| shown.notice.id)
-            .chain(
-                missed
-                    .extract_if(.., |notice| ids.contains(&notice.id))
-                    .map(|notice| notice.id),
-            )
+            .map(|shown| shown.notice)
+            .chain(missed.extract_if(.., |notice| ids.contains(&notice.id)))
+            .map(|notice| (notice.id, notice.from))
             .collect();
 
         if gone.is_empty() {
             return;
         }
 
-        for id in gone {
-            self.say(Said::Closed { id, why });
+        for (id, to) in gone {
+            self.say(Said::Closed { id, why, to });
         }
 
         if pinned.missed.len() != was_missed {
@@ -393,11 +409,10 @@ impl Board {
     }
 
     pub fn reply(&self, id: u32, text: &str) {
-        let Some(stays) = self
+        let Some(notice) = self
             .notices()
-            .iter()
+            .into_iter()
             .find(|notice| notice.id == id && notice.reply.is_some())
-            .map(|notice| notice.stays_after_an_action)
         else {
             return;
         };
@@ -405,9 +420,10 @@ impl Board {
         self.say(Said::Replied {
             id,
             text: text.to_owned(),
+            to: notice.from,
         });
 
-        if !stays {
+        if !notice.stays_after_an_action {
             self.close(&[id], Why::Dismissed);
         }
     }
@@ -428,19 +444,32 @@ impl Board {
     }
 
     pub fn choose(&self, id: u32, action: &str) {
-        let stays = self
+        let Some(notice) = self
             .notices()
-            .iter()
-            .chain(&self.missed())
+            .into_iter()
+            .chain(self.missed())
             .find(|notice| notice.id == id)
-            .is_none_or(|notice| notice.stays_after_an_action);
+        else {
+            return;
+        };
+        let closes = !notice.stays_after_an_action;
+
+        if action == DEFAULT && !notice.has_a_default_action() && !notice.window_of.is_empty() {
+            self.say(Said::Raise {
+                id,
+                program: notice.window_of,
+                closes,
+            });
+            return;
+        }
 
         self.say(Said::Chosen {
             id,
             action: action.to_owned(),
+            to: notice.from,
         });
 
-        if !stays {
+        if closes {
             self.close(&[id], Why::Dismissed);
         }
     }
@@ -510,6 +539,7 @@ impl Board {
             self.say(Said::Closed {
                 id: gone.id,
                 why: Why::Expired,
+                to: gone.from,
             });
         }
 
@@ -566,6 +596,7 @@ mod tests {
         Said::Closed {
             id,
             why: Why::Expired,
+            to: None,
         }
     }
 
@@ -676,11 +707,13 @@ mod tests {
             [
                 Said::Replied {
                     id: asking,
-                    text: "Hello".to_owned()
+                    text: "Hello".to_owned(),
+                    to: None
                 },
                 Said::Closed {
                     id: asking,
-                    why: Why::Dismissed
+                    why: Why::Dismissed,
+                    to: None
                 }
             ]
         );
@@ -701,7 +734,8 @@ mod tests {
             said.try_iter().collect::<Vec<_>>(),
             [Said::Closed {
                 id,
-                why: Why::Withdrawn
+                why: Why::Withdrawn,
+                to: None
             }]
         );
     }
@@ -724,6 +758,49 @@ mod tests {
 
         assert_eq!(board.notices().len(), 1);
         assert_eq!(said.try_iter().count(), 3);
+    }
+
+    #[test]
+    fn what_has_no_action_of_its_own_brings_up_the_window_of_its_program_from_the_centre_too() {
+        let (board, said) = board();
+        let of_a_program = |stays_after_an_action| Notice {
+            window_of: "org.example.Mail".to_owned(),
+            from: Some(":1.7".to_owned()),
+            stays_after_an_action,
+            ..notice("Mail")
+        };
+
+        let shown = board.pin(of_a_program(true), 0, None);
+        let missed = board.miss(of_a_program(false), 0);
+
+        board.choose(shown, "default");
+        board.choose(missed, "default");
+        board.choose(shown, "reply");
+        board.choose(999, "default");
+
+        let raised = |id, closes| Said::Raise {
+            id,
+            program: "org.example.Mail".to_owned(),
+            closes,
+        };
+        let told: Vec<Said> = said
+            .try_iter()
+            .filter(|said| !matches!(said, Said::Missed { .. }))
+            .collect();
+
+        assert_eq!(
+            told,
+            [
+                raised(shown, false),
+                raised(missed, true),
+                Said::Chosen {
+                    id: shown,
+                    action: "reply".to_owned(),
+                    to: Some(":1.7".to_owned()),
+                }
+            ]
+        );
+        assert_eq!(board.how_many_were_missed(), 1);
     }
 
     #[test]
@@ -803,6 +880,7 @@ mod tests {
             said == Said::Closed {
                 id: first,
                 why: Why::Dismissed,
+                to: None,
             }
         }));
         assert_ne!(passing, 0);

@@ -8,7 +8,7 @@ use crate::words;
 
 const LONGEST_SUMMARY: usize = 160;
 const LONGEST_BODY: usize = 480;
-const LONGEST_PROGRAM: usize = 64;
+pub const LONGEST_PROGRAM: usize = 64;
 const LONGEST_PLACEHOLDER: usize = 80;
 
 pub const DEFAULT: &str = "default";
@@ -49,6 +49,8 @@ pub struct Notice {
     pub is_passing: bool,
     pub share: Option<Share>,
     pub icon: String,
+    pub from: Option<String>,
+    pub window_of: String,
 }
 
 impl Share {
@@ -113,6 +115,10 @@ impl Notice {
         }
     }
 
+    pub fn has_a_default_action(&self) -> bool {
+        self.actions.iter().any(|action| action.key == DEFAULT)
+    }
+
     pub fn answered_by(&self, placeholder: Option<&str>) -> Option<String> {
         let asks = self.actions.iter().any(|action| action.key == REPLY);
         let named = placeholder.map(str::trim).filter(|text| !text.is_empty());
@@ -128,7 +134,7 @@ impl Notice {
     }
 }
 
-fn shortened(text: &str, longest: usize) -> String {
+pub fn shortened(text: &str, longest: usize) -> String {
     match text.char_indices().nth(longest) {
         Some((end, _)) => format!("{}…", text[..end].trim_end()),
         None => text.to_owned(),

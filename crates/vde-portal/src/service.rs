@@ -2,6 +2,7 @@ use std::{collections::HashMap, future::ready, sync::Arc};
 
 use parking_lot::Mutex;
 use vde_config::{Settings, Watch};
+use vde_programs::Beginners;
 use vde_work::Asked;
 use zbus::{
     Connection, ObjectPath, ObjectServer, OwnedObjectPath, OwnedVariant, block_on,
@@ -12,11 +13,13 @@ use crate::{
     awake::{
         self, Inhibit, Keeper, POWER, POWER_AT, PowerManagement, SAVER, SAVER_AT, ScreenSaver,
     },
+    background::{Background, Windows},
     error::{Error, Result},
     files::{self, How, Options, Results},
     keys::{GlobalShortcuts, Keys},
     leave,
     looks::{self, Changed, Looks},
+    notification::{self, Notification, Posted},
     power::Power,
     seeing::Sight,
     sharing::ScreenCast,
@@ -362,7 +365,13 @@ async fn chosen(
     answered(done.map(|chosen| chosen.map(|chosen| files::told(&chosen, &choosing, &options))))
 }
 
-fn served<'a>(builder: Builder<'a>, wishes: &Arc<Mutex<Wishes>>, keys: &Arc<Keys>) -> Builder<'a> {
+fn served<'a>(
+    builder: Builder<'a>,
+    wishes: &Arc<Mutex<Wishes>>,
+    keys: &Arc<Keys>,
+    posted: &Arc<Posted>,
+    background: Background,
+) -> Builder<'a> {
     let told = Told {
         wishes: Arc::clone(wishes),
     };
@@ -376,17 +385,25 @@ fn served<'a>(builder: Builder<'a>, wishes: &Arc<Mutex<Wishes>>, keys: &Arc<Keys
         .serve_at(PLACE, Wallpaper)
         .serve_at(PLACE, ScreenCast(Arc::default()))
         .serve_at(PLACE, GlobalShortcuts(Arc::clone(keys)))
+        .serve_at(PLACE, Notification(Arc::clone(posted)))
+        .serve_at(PLACE, background)
 }
 
-pub fn offered(bus: Builder<'_>, keys: &Arc<Keys>) -> Result<(Connection, Arc<Mutex<Wishes>>)> {
+pub fn offered(
+    bus: Builder<'_>,
+    keys: &Arc<Keys>,
+    windows: &Windows,
+) -> Result<(Connection, Arc<Mutex<Wishes>>)> {
     let settings = Settings::load().unwrap_or_default();
     let wishes = Arc::new(Mutex::new(wishes::of(&settings)));
-    let bus = block_on(served(bus.name(NAME), &wishes, keys).build()).map_err(|source| {
-        Error::NotOffered {
-            source: Box::new(source),
-        }
+    let posted = Posted::raising_windows();
+    let background = Background::of(Beginners::of_the_person(), Arc::clone(windows));
+    let builder = served(bus.name(NAME), &wishes, keys, &posted, background);
+    let bus = block_on(builder.build()).map_err(|source| Error::NotOffered {
+        source: Box::new(source),
     })?;
 
+    notification::listens(&bus, &posted)?;
     Ok((bus, wishes))
 }
 
@@ -512,9 +529,11 @@ mod tests {
 
     use parking_lot::Mutex;
     use vde_config::Settings;
-    use zbus::{Connection, Guid, OwnedVariant, block_on, connection::Builder};
+    use zbus::{
+        Connection, Guid, OwnedVariant, block_on, connection::Builder, object_server::Interface,
+    };
 
-    use super::{PLACE, SETTINGS, served};
+    use super::{Background, Inhibit, PLACE, Posted, SETTINGS, Windows, served};
     use crate::wishes;
 
     fn reached() -> (Connection, Connection) {
@@ -523,7 +542,15 @@ mod tests {
             let builder = Builder::unix_stream(theirs).server(Guid::generate()).p2p();
             let wishes = Arc::new(Mutex::new(wishes::of(&Settings::default())));
 
-            block_on(served(builder, &wishes, &Arc::default()).build()).unwrap()
+            let served = served(
+                builder,
+                &wishes,
+                &Arc::default(),
+                &Posted::new(|_| {}),
+                Background::of(None, Windows::default()),
+            );
+
+            block_on(served.build()).unwrap()
         });
         let client = block_on(Builder::unix_stream(ours).p2p().build()).unwrap();
 
@@ -562,5 +589,47 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert!(all[wishes::OF_WINDOWS].contains_key("button-layout"));
         assert!(all[wishes::INTERFACE].contains_key("font-name"));
+    }
+
+    #[test]
+    fn every_portal_said_to_be_here_is_served_and_named_in_the_configuration() {
+        const PORTAL: &str = include_str!("../../../packaging/vde.portal");
+        const PREFERRED: &str = include_str!("../../../packaging/vde-portals.conf");
+
+        let (client, _server) = reached();
+        let seen: String = block_on(client.call_method(
+            None::<&str>,
+            PLACE,
+            Some("org.freedesktop.DBus.Introspectable"),
+            "Introspect",
+            &(),
+        ))
+        .unwrap()
+        .body()
+        .deserialize()
+        .unwrap();
+        let listed: Vec<&str> = PORTAL
+            .lines()
+            .find_map(|line| line.strip_prefix("Interfaces="))
+            .unwrap()
+            .split(';')
+            .collect();
+        let apart = <Inhibit as Interface>::name();
+
+        for interface in &listed {
+            let is_served = seen.contains(&format!("<interface name=\"{interface}\">"));
+
+            assert!(is_served || *interface == apart.as_str(), "{interface}");
+        }
+
+        for portal in ["Background", "Notification"] {
+            let interface = format!("org.freedesktop.impl.portal.{portal}");
+
+            assert!(listed.contains(&interface.as_str()), "{interface}");
+            assert!(
+                PREFERRED.contains(&format!("{interface}=vde\n")),
+                "{interface}"
+            );
+        }
     }
 }

@@ -55,7 +55,7 @@ pub use crate::{
     idle::Idle,
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs, Struck},
-    open_windows::{Desks, Open, OpenWindow, OpenWindows},
+    open_windows::{Desks, Open, OpenWindow, OpenWindows, open_windows_now},
     popup::{Along, Spot},
     screens::{ModeHere, ScreenHere, screens_here},
     seeing::{Answering, Seer, Seers},

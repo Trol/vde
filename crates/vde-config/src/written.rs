@@ -369,6 +369,14 @@ impl Settings {
                 unless_usual(&self.notifications.silenced, &usual.notifications.silenced),
             ),
             (
+                ["notifications", "sounds"],
+                unless_usual(&self.notifications.sounds, &usual.notifications.sounds),
+            ),
+            (
+                ["notifications", "sound-theme"],
+                self.notifications.sound_theme.as_deref().and_then(said),
+            ),
+            (
                 ["rest", "darkens-after"],
                 unless_usual(&self.rest.darkens_after, &usual.rest.darkens_after),
             ),
@@ -1168,6 +1176,8 @@ mod tests {
                 seconds: 12,
                 is_quiet: true,
                 silenced: vec!["Chat".to_owned(), "Mail".to_owned()],
+                sounds: false,
+                sound_theme: Some("ocean".to_owned()),
             },
             language: Some(Language::German),
             time: Time {

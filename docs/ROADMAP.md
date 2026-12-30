@@ -171,8 +171,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
 - [S] `vde-files` tells how far a copy is over `com.canonical.Unity.LauncherEntry`, as other programs do.
 - [S] Which parts the session starts, from the settings.
-- [M] A click on a notification brings up its window, by a token told with `ActivationToken`, and notices with a sound.
-- [M] The portals `Notification` and `Background`, so that programs in a sandbox need no portal of another desktop for them.
+- [S] A sound of a notification in Opus, as a program in a sandbox may hand one over, or of more than two channels is not played.
+- [S] Settings → Notifications: the sound theme chosen from those installed. Now only `sound-theme` in the settings file names one.
 - [M] The keyring: what a program kept in KWallet or the keyring of GNOME brought over, once and when the person asks for it.
 - [S] The keyring told by hand that a program moved to another place, whose entries it is asked about now, and scripts told apart, which all are the
   program that runs them.

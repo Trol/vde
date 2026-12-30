@@ -16,6 +16,7 @@ pub struct Leave {
     pub picture: Option<PathBuf>,
     pub grants: String,
     pub denies: String,
+    pub also: String,
     pub asks: Vec<Ask>,
 }
 
@@ -49,6 +50,18 @@ impl Leave {
 }
 
 impl Granted {
+    const OTHERWISE: &str = "otherwise";
+
+    pub fn otherwise() -> Self {
+        Self {
+            answers: vec![(Self::OTHERWISE.to_owned(), Ask::YES.to_owned())],
+        }
+    }
+
+    pub fn is_otherwise(&self) -> bool {
+        *self == Self::otherwise()
+    }
+
     pub fn to(asks: &[Ask]) -> Self {
         Self {
             answers: asks
