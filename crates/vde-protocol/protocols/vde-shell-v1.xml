@@ -125,6 +125,17 @@
     <request name="destroy" type="destructor">
       <description summary="hears no more of it"/>
     </request>
+    <request name="show">
+      <description summary="lays the picture of a window over the list that is shown">
+        The window is drawn as it is at that moment, as large as fits and in the middle of the place, for as long as the
+        list is there.
+      </description>
+      <arg name="window" type="uint" summary="its place among those told"/>
+      <arg name="x" type="int" summary="in dots of the list"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
     <event name="window">
       <description summary="tells one of the windows to choose from"/>
       <arg name="title" type="string"/>
@@ -132,6 +143,8 @@
     </event>
     <event name="begins">
       <description summary="says that all windows were told, and that one is chosen next"/>
+      <arg name="width" type="int" summary="how wide a list may be on this screen, in points"/>
+      <arg name="height" type="int" summary="how tall"/>
     </event>
     <event name="chosen">
       <description summary="says which window is chosen for now"/>

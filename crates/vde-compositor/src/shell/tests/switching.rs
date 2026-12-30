@@ -2,10 +2,14 @@ use std::time::Duration;
 
 use vde_input::Input;
 use vde_protocol::client::{
+    vde_shell_surface_v1::VdeShellSurfaceV1,
     vde_shell_v1::VdeShellV1,
     vde_switching_v1::{self, VdeSwitchingV1},
 };
-use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle,
+    protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+};
 
 use super::{Desk, Heard, LETTER, Program, Typed, parts::PART, watcher::watching};
 
@@ -20,7 +24,7 @@ impl Dispatch<VdeSwitchingV1, ()> for Heard {
     ) {
         heard.switched.push(match event {
             vde_switching_v1::Event::Window { title, .. } => title,
-            vde_switching_v1::Event::Begins => "begins".to_owned(),
+            vde_switching_v1::Event::Begins { .. } => "begins".to_owned(),
             vde_switching_v1::Event::Chosen { window } => window.to_string(),
             _ => "ends".to_owned(),
         });
@@ -152,4 +156,46 @@ fn a_part_hears_what_there_is_to_switch_to_and_what_is_chosen() {
         part.heard.switched,
         ["Second", "First", "begins", "1", "0", "ends"]
     );
+}
+
+#[test]
+fn windows_are_seen_in_the_list_as_large_as_fits_and_leave_it_with_the_list() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut part = desk.let_in(PART);
+
+    let _panes = ["First", "Second"].map(|name| program.named(&mut desk, name));
+    let switching = part.global::<VdeShellV1>().get_switching(&part.handle, ());
+
+    desk.talk(&mut part);
+    desk.shell.switch_windows(false);
+
+    let before = desk.areas().len();
+    let list = part.shown_part(&mut desk, listed);
+
+    switching.show(1, 50, 40, 200, 100);
+    desk.talk(&mut part);
+
+    let areas = desk.areas();
+    let (list_lies, seen) = (areas[before], areas[before + 1]);
+
+    assert_eq!(areas.len(), before + 2);
+    assert!(seen.size.width <= 200 && seen.size.height <= 100);
+    assert!(seen.size.width == 200 || seen.size.height == 100);
+    assert!(seen.origin.x >= list_lies.origin.x + 50);
+    assert!(seen.origin.y >= list_lies.origin.y + 40);
+
+    desk.shell.stop_switching(true);
+    list.raw.destroy();
+    desk.talk(&mut part);
+    assert_eq!(desk.areas().len(), before);
+}
+
+fn listed(
+    shell: &VdeShellV1,
+    surface: &WlSurface,
+    _: &WlOutput,
+    handle: &QueueHandle<Heard>,
+) -> VdeShellSurfaceV1 {
+    shell.get_list(surface, None, handle, ())
 }

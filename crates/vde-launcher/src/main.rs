@@ -276,7 +276,13 @@ fn done() -> Result<()> {
                 let dress = dress_of(&ready.settings());
                 let mut shelf = shelf.lock();
 
-                switcher::show(switching, &mut pictures, shelf.icons(&dress), &ready)?;
+                switcher::show(
+                    switching,
+                    ready.settings().windows.switcher,
+                    &mut pictures,
+                    shelf.icons(&dress),
+                    &ready,
+                )?;
             }
         }
     }

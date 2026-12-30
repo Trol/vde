@@ -122,12 +122,21 @@ pub enum TitleBars {
     Large,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Switcher {
+    #[default]
+    Pictures,
+    Icons,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Windows {
     pub title_bars: TitleBars,
     #[serde(rename = "icons")]
     pub shows_icons: bool,
+    pub switcher: Switcher,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -393,6 +402,7 @@ impl Default for Windows {
         Self {
             title_bars: TitleBars::Usual,
             shows_icons: true,
+            switcher: Switcher::Pictures,
         }
     }
 }

@@ -1,4 +1,4 @@
-use vde_core::{Key, KeyEvent, Modifiers, Stroke};
+use vde_core::{Key, KeyEvent, Modifiers, Rgb, Stroke};
 
 use super::{Room, draw_choice};
 use crate::{Entrance, Ink, Measure, Rect, Size, Sketch};
@@ -118,6 +118,9 @@ impl<T> Question<T> {
     }
 
     pub fn draw(&self, room: &Room, on: &mut Sketch<'_>) {
+        const BLACK: Rgb = Rgb::new(0, 0, 0);
+        const DIM: f32 = 0.35;
+
         let laid = self.laid_out(room, on.measure);
         let wear = *on.wear;
 
@@ -127,10 +130,16 @@ impl<T> Question<T> {
 
         if let Some(from) = room.from {
             draw_the_hook(from, laid.card, on);
+        } else {
+            on.faded(room.window, BLACK, DIM, 0.0);
         }
 
         on.card(laid.card, wear.raised, on.of(10.0));
-        on.left(laid.asked, &self.asked, Ink::of(wear.text, wear.raised));
+        on.left(
+            laid.asked,
+            &self.asked,
+            Ink::of(wear.text, wear.raised).bold(),
+        );
         on.left(
             laid.about,
             &self.about,
@@ -168,6 +177,8 @@ impl<T> Question<T> {
     }
 
     fn laid_out(&self, room: &Room, measure: &Measure) -> Laid {
+        const ABOVE: f32 = 0.38;
+
         let padding = measure.of(PADDING);
         let line = measure.plain.height + measure.of(3.0);
         let button = |text: &str| measure.width_of(text) + 2.0 * measure.of(BESIDE);
@@ -190,6 +201,7 @@ impl<T> Question<T> {
         let width = measure
             .of(WIDTH)
             .max(measure.width_in(Size::Small, &self.about) + 2.0 * padding)
+            .max(measure.width_as(Size::Plain, true, &self.asked) + 2.0 * padding)
             .max(widest + 2.0 * padding)
             .min(room.window.width - 2.0 * gap)
             .round();
@@ -199,19 +211,18 @@ impl<T> Question<T> {
             0.0
         };
         let height = 2.0 * line + below + tall + 2.5 * padding;
-        let middle = room
-            .from
-            .map_or(room.window.width / 2.0, |from| from.x + from.width / 2.0);
-
-        let left = (middle - measure.of(60.0))
-            .min(room.window.width - gap - width)
-            .max(gap)
-            .round();
-        let top = room.from.map_or(room.body.y, |from| from.bottom());
+        let (left, top) = match room.from {
+            Some(from) => (from.x + from.width / 2.0 - measure.of(60.0), from.bottom()),
+            None => (
+                (room.window.width - width) / 2.0,
+                room.body.y + (room.body.height - height) * ABOVE,
+            ),
+        };
+        let left = left.min(room.window.width - gap - width).max(gap).round();
 
         let card = Rect::new(
             left,
-            top.max(room.body.y) + measure.of(5.0),
+            (top.max(room.body.y) + measure.of(5.0)).round(),
             width,
             height.round(),
         );
@@ -227,8 +238,8 @@ impl<T> Question<T> {
             asked: Rect::new(inner, first, across, line),
             about: Rect::new(inner, first + line, across, line),
             lines: Rect::new(inner, told, across, lines),
-            yes: Rect::new(inner, buttons, yes, tall),
-            no: Rect::new(inner + yes + (tall / 4.0).round(), buttons, no, tall),
+            yes: Rect::new(inner + no + (tall / 4.0).round(), buttons, yes, tall),
+            no: Rect::new(inner, buttons, no, tall),
         }
     }
 }

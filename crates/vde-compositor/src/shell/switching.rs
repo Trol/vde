@@ -1,8 +1,12 @@
+use vde_core::{Point, Rect, Size};
 use vde_protocol::server::vde_switching_v1::{self, VdeSwitchingV1};
 use vde_wm::WindowId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, backend::ClientId};
 
-use super::Shell;
+use super::{
+    Placed, Shell,
+    overview::{clipped, moved},
+};
 
 #[derive(Debug)]
 pub struct Switching {
@@ -64,10 +68,15 @@ impl Shell {
         self.rearrange(arranged);
     }
 
-    fn tell_what_there_is_to_switch_to(&self) {
+    fn tell_what_there_is_to_switch_to(&mut self) {
+        self.listed.clear();
+
         let Some(switching) = &self.switching else {
             return;
         };
+        let room = self.screen_in_use().map_or(Size::default(), |screen| {
+            screen.shown.scale.covered(self.free_on(screen).size)
+        });
 
         for switcher in &self.switchers {
             for (window, _) in &switching.latest_first {
@@ -80,7 +89,7 @@ impl Shell {
                 switcher.window(title, app_id);
             }
 
-            switcher.begins();
+            switcher.begins(room.width, room.height);
         }
     }
 
@@ -115,6 +124,46 @@ impl Shell {
         }
     }
 
+    fn lists(&mut self, at: usize, place: Rect) {
+        let window = self
+            .switching
+            .as_ref()
+            .and_then(|switching| switching.latest_first.get(at));
+
+        if let Some((window, _)) = window {
+            self.listed.retain(|(listed, _)| listed != window);
+            self.listed.push((*window, place));
+            self.is_stale = true;
+        }
+    }
+
+    pub(super) fn place_the_listed(&self, origin: Point, placed: &mut Vec<Placed>) {
+        for (window, place) in &self.listed {
+            let Some(window) = self.desktop.window(*window) else {
+                continue;
+            };
+            let within = Rect {
+                origin: Point {
+                    x: origin.x + place.origin.x,
+                    y: origin.y + place.origin.y,
+                },
+                size: place.size,
+            };
+            let lies = self.area_of_window(window);
+            let goes = as_large_as_fits(lies.size, within);
+
+            placed.extend(
+                self.pictures_of(window)
+                    .into_iter()
+                    .map(|placed| Placed {
+                        area: moved(placed.area, lies, goes),
+                        ..placed
+                    })
+                    .filter_map(|placed| clipped(placed, within)),
+            );
+        }
+    }
+
     fn rearrange(&mut self, lowest_first: Vec<(WindowId, bool)>) {
         self.desktop.arrange(lowest_first);
         self.is_stale = true;
@@ -122,16 +171,47 @@ impl Shell {
     }
 }
 
+fn as_large_as_fits(size: Size, within: Rect) -> Rect {
+    let share = |most: i32, length: i32| f64::from(most) / f64::from(length.max(1));
+    let share = share(within.size.width, size.width).min(share(within.size.height, size.height));
+    let long = |length: i32| ((f64::from(length) * share).round() as i32).max(1);
+    let size = Size {
+        width: long(size.width),
+        height: long(size.height),
+    };
+
+    Rect {
+        origin: Point {
+            x: within.origin.x + (within.size.width - size.width) / 2,
+            y: within.origin.y + (within.size.height - size.height) / 2,
+        },
+        size,
+    }
+}
+
 impl Dispatch<VdeSwitchingV1, ()> for Shell {
     fn request(
-        _: &mut Self,
+        shell: &mut Self,
         _: &Client,
         _: &VdeSwitchingV1,
-        _: vde_switching_v1::Request,
+        request: vde_switching_v1::Request,
         (): &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if let vde_switching_v1::Request::Show {
+            window,
+            x,
+            y,
+            width,
+            height,
+        } = request
+        {
+            shell.lists(
+                window as usize,
+                Rect::new(x, y, width.max(1), height.max(1)),
+            );
+        }
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &VdeSwitchingV1, (): &()) {

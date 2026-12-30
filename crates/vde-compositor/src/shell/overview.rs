@@ -386,7 +386,7 @@ impl Shell {
         }));
     }
 
-    fn pictures_of(&self, window: &Window) -> Vec<Placed> {
+    pub(super) fn pictures_of(&self, window: &Window) -> Vec<Placed> {
         let mut placed = Vec::new();
 
         if let Some(toplevel) = self.toplevels.get(&window.id) {

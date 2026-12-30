@@ -55,7 +55,7 @@ pub use crate::{
     state::{LINES_A_NOTCH, PIXELS_A_LINE},
     station::{Screen, Station},
     summons::{Bell, Choosing, Summons},
-    switching::{Switches, Switching, ToSwitchTo},
+    switching::{Shows, Switches, Switching, ToSwitchTo},
     taking::Taken,
     token::token_to_come_to_the_front,
     transfer::{Arrived, Source},

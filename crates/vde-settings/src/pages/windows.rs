@@ -1,9 +1,18 @@
-use vde_config::{Desks, TitleBars};
+use vde_config::{Desks, Switcher, TitleBars};
 
 use crate::sheet::{Reach, Row, Sheet};
 
 pub fn fill(sheet: &mut Sheet) {
     let bars = title_bars(sheet);
+    let switcher = sheet.choice(
+        "Alt and Tab show",
+        "What the windows are chosen by",
+        &[
+            ("Pictures", Switcher::Pictures),
+            ("Icons and names", Switcher::Icons),
+        ],
+        |settings| &mut settings.windows.switcher,
+    );
     let desks = sheet.number(
         "How many",
         "Super, Ctrl and an arrow go from one to the next",
@@ -17,6 +26,7 @@ pub fn fill(sheet: &mut Sheet) {
     );
 
     sheet.group("Title bars", bars);
+    sheet.group("Going from window to window", vec![switcher]);
     sheet.group("Desktops", vec![desks]);
 }
 

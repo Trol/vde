@@ -1,8 +1,14 @@
 use std::{
-    sync::mpsc::{Receiver, Sender, channel},
+    collections::HashMap,
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender, channel},
+    },
     thread,
 };
 
+use parking_lot::Mutex;
+use vde_core::Size;
 use vde_protocol::client::{
     vde_shell_v1::VdeShellV1,
     vde_switching_v1::{self, VdeSwitchingV1},
@@ -24,9 +30,18 @@ pub struct ToSwitchTo {
     pub app_id: String,
 }
 
+#[derive(Clone, Debug)]
+pub struct Shows {
+    raw: VdeSwitchingV1,
+    connection: Connection,
+    told: Arc<Mutex<HashMap<usize, [i32; 4]>>>,
+}
+
 #[derive(Debug)]
 pub struct Switching {
     pub windows: Vec<ToSwitchTo>,
+    pub room: Size,
+    pub shows: Shows,
     pub steps: Receiver<usize>,
 }
 
@@ -39,6 +54,18 @@ struct Heard {
     begins: Box<dyn Fn(Switching) + Send>,
     windows: Vec<ToSwitchTo>,
     steps: Option<Sender<usize>>,
+}
+
+impl Shows {
+    pub fn show(&self, window: usize, place @ [x, y, width, height]: [i32; 4]) {
+        if self.told.lock().insert(window, place) == Some(place) {
+            return;
+        }
+
+        self.raw.show(window as u32, x, y, width, height);
+
+        let _ = self.connection.flush();
+    }
 }
 
 impl Switches {
@@ -87,10 +114,10 @@ delegate_noop!(Heard: VdeShellV1);
 impl Dispatch<VdeSwitchingV1, ()> for Heard {
     fn event(
         heard: &mut Self,
-        _: &VdeSwitchingV1,
+        raw: &VdeSwitchingV1,
         event: vde_switching_v1::Event,
         (): &(),
-        _: &Connection,
+        connection: &Connection,
         _: &QueueHandle<Self>,
     ) {
         match event {
@@ -98,12 +125,18 @@ impl Dispatch<VdeSwitchingV1, ()> for Heard {
                 heard.windows.push(ToSwitchTo { title, app_id });
             }
 
-            vde_switching_v1::Event::Begins => {
+            vde_switching_v1::Event::Begins { width, height } => {
                 let (steps, taken) = channel();
 
                 heard.steps = Some(steps);
                 (heard.begins)(Switching {
                     windows: std::mem::take(&mut heard.windows),
+                    room: Size { width, height },
+                    shows: Shows {
+                        raw: raw.clone(),
+                        connection: connection.clone(),
+                        told: Arc::default(),
+                    },
                     steps: taken,
                 });
             }

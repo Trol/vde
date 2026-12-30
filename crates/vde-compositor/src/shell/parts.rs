@@ -371,7 +371,13 @@ impl Shell {
                     (Who::Of(part.surface), self.kind_of(part)),
                     (area, area),
                     screen,
-                    |placed| self.place(part.surface, origin, placed),
+                    |placed| {
+                        self.place(part.surface, origin, placed);
+
+                        if part.station == Station::List {
+                            self.place_the_listed(origin, placed);
+                        }
+                    },
                 );
             }
 

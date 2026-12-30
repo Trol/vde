@@ -98,6 +98,8 @@ else waits for it, and what it showed last stays on the screen.
 hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session. Alt+Tab and the Super key are heard
 there too. While windows are switched nobody is typed into. The windows change at once with each
 press, and `vde-launcher` lays a list of them over the screen once Alt is held for longer than a moment.
+It only leaves room for their pictures and says where: the compositor draws the windows there itself, as they are at that
+moment, so none is copied and none is late.
 
 **It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine and kills every part in
 turn. Parts of the shell and programs die alone. A dead compositor is replaced, the shell's parts are started

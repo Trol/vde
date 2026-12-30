@@ -17,7 +17,7 @@ pub use crate::{
     settings::{
         Arranged, Buttons, Clicks, Clipboard, Corner, Day, Desks, Files, Hours, Icons, Keyboard,
         Notifications, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Settings, Sorted, Start,
-        Text, Time, TitleBars, Touchpad, VERSION, Wallpaper, Windows,
+        Switcher, Text, Time, TitleBars, Touchpad, VERSION, Wallpaper, Windows,
     },
     trial::Trial,
     watch::Watch,

@@ -16,6 +16,9 @@ seen answer sooner goes first.
 
 - [M] The windows switched by the keyboard shown by icons and names, or by pictures of them, as one chooses.
 - [M] Title bars drawn by the compositor for programs that ask for them, as the toolkit draws its own.
+- [S] Corners of windows that have none of their own rounded by the compositor.
+- [M] Programs made with Qt, KDE's and GTK 3 in the colours of the desktop, their own style kept and nothing of KDE's settings
+  changed, with a switch for it.
 - [L] Programs that speak X11, by an Xwayland of its own that starts when one is there and takes only those along when it ends.
 - [M] Desktops of each screen on their own, as a choice: the keys, the panel, the view from above and `ext-workspace-v1` follow.
 - [S] The icons programs give their own windows by `xdg-toplevel-icon-v1`.
@@ -63,7 +66,7 @@ seen answer sooner goes first.
 - [S] Keys that go straight to a desktop, with the window or without.
 - [M] Every key changed but those that get one out of trouble: switching windows, Super alone, the numbers of the panel,
   pictures of the screen, loudness and brightness. Who has a key already is said before it is taken from them.
-- [M] The overview, and the questions within a window, in the look of the settings.
+- [S] The overview in the look of the settings.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] A window put away goes into its own button on the panel, not only into the panel.
 - [S] Notifications glide together when one between them goes, and what moves within a program keeps to the speed chosen.

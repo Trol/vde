@@ -77,6 +77,10 @@ impl Settings {
                 unless_usual(&self.windows.shows_icons, &usual.windows.shows_icons),
             ),
             (
+                ["windows", "switcher"],
+                unless_usual(&self.windows.switcher, &usual.windows.switcher),
+            ),
+            (
                 ["panel", "edge"],
                 (self.panel.edge != usual.panel.edge)
                     .then(|| Value::from(name_of_an_edge(self.panel.edge))),
@@ -556,8 +560,8 @@ mod tests {
     use crate::{
         Arranged, Bindings, Buttons, Clicks, Clipboard, Comes, Corner, Crosses, Day, Desks, Does,
         Error, Files, Hours, Icons, Keyboard, Motion, Notifications, Opens, Pace, Painted, Panel,
-        Part, Pointer, Rest, Screen, Settings, Sorted, Start, Text, Time, TitleBars, Touchpad,
-        Varies, Wallpaper, Windows,
+        Part, Pointer, Rest, Screen, Settings, Sorted, Start, Switcher, Text, Time, TitleBars,
+        Touchpad, Varies, Wallpaper, Windows,
     };
 
     struct Folder(PathBuf);
@@ -649,6 +653,7 @@ mod tests {
             windows: Windows {
                 title_bars: TitleBars::Large,
                 shows_icons: false,
+                switcher: Switcher::Icons,
             },
             motion: Motion {
                 is_on: false,
