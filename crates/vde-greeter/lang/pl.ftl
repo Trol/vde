@@ -1,0 +1,2 @@
+greeter = Logowanie
+welcome = Witaj

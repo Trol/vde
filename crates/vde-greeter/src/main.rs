@@ -1,3 +1,5 @@
+mod words;
+
 use std::process::ExitCode;
 
 use vde_toolkit::{App, Desk, Element, Place};
@@ -11,7 +13,7 @@ impl App for Greeter {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Greeter".to_owned()
+        words::greeter().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -19,7 +21,7 @@ impl App for Greeter {
     }
 
     fn view(&self) -> Element<Message> {
-        Element::title("Welcome")
+        Element::title(words::welcome())
     }
 
     fn update(&mut self, message: Message, _: &mut Desk<Message>) {
@@ -28,5 +30,7 @@ impl App for Greeter {
 }
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
+
     vde_core::outcome("vde-greeter", vde_toolkit::run(Greeter))
 }

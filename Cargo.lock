@@ -2582,6 +2582,8 @@ version = "0.1.0"
 dependencies = [
  "vde-core",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]

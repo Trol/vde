@@ -35,7 +35,16 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-x11", &["vde-core", "vde-protocol"]),
     ("vde-pointers", &["vde-core", "vde-picture"]),
     ("vde-dm", &["vde-core", "vde-greet", "vde-supervisor"]),
-    ("vde-greeter", &["vde-core", "vde-greet", "vde-toolkit"]),
+    (
+        "vde-greeter",
+        &[
+            "vde-core",
+            "vde-greet",
+            "vde-toolkit",
+            "vde-words",
+            "vde-words-build",
+        ],
+    ),
     (
         "vde-lock",
         &[

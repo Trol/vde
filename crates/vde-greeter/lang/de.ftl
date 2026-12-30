@@ -1,0 +1,2 @@
+greeter = Anmeldung
+welcome = Willkommen
