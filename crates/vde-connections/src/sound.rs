@@ -1,20 +1,22 @@
 use std::rc::Rc;
 
 use vde_core::Picture;
-use vde_status::{Device, Mixer, Of, Player, Sound};
+use vde_status::{Card, Device, Mixer, Of, Player, Sound, Way};
 use vde_toolkit::{
-    Element, Item, Leaf, Text, Tone,
-    widgets::{Icon, Number, Size},
+    Element, Item, Leaf, Menus, Text, Tone,
+    widgets::{Entry, Icon, Number, Size},
 };
 
 pub const NAME: &str = "sound";
 const FULL: f32 = 1.0;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Asked {
     Choose(Of),
     Mute(Of),
     Put(Of, f32),
+    Lead(Of, String),
+    Set(u32, String),
 }
 
 impl Asked {
@@ -23,6 +25,8 @@ impl Asked {
             Self::Choose(of) => mixer.choose(of),
             Self::Mute(of) => mixer.mute_or_not(of),
             Self::Put(of, share) => mixer.put(of, share),
+            Self::Lead(of, way) => mixer.lead(of, way),
+            Self::Set(card, way) => mixer.set_the_card(card, way),
         }
     }
 }
@@ -64,6 +68,23 @@ pub fn view<M: Clone + From<Asked> + 'static>(
     }
 
     Element::column(parts)
+}
+
+pub fn cards<M: Clone + From<Asked> + 'static>(cards: &[Card]) -> Vec<Element<M>> {
+    let several: Vec<Element<M>> = cards
+        .iter()
+        .filter_map(|card| {
+            let index = card.index;
+
+            ways(&card.name, &card.ways, move |way| Asked::Set(index, way))
+        })
+        .collect();
+
+    if several.is_empty() {
+        return Vec::new();
+    }
+
+    vec![Element::Parting, heading("Cards"), Element::column(several)]
 }
 
 pub fn icon_of(share: f32, is_muted: bool) -> Icon {
@@ -115,8 +136,53 @@ fn devices<M: Clone + From<Asked> + 'static>(
         parts.push(Element::text(&chosen.name));
     }
 
-    parts.push(slider(of(chosen.index), chosen.share, chosen.is_muted));
+    let of = of(chosen.index);
+
+    parts.push(slider(of, chosen.share, chosen.is_muted));
+    parts.extend(ways("Through", &chosen.ways, move |way| {
+        Asked::Lead(of, way)
+    }));
     parts
+}
+
+fn ways<M: Clone + From<Asked> + 'static>(
+    name: &str,
+    ways: &[Way],
+    asked: impl Fn(String) -> Asked + 'static,
+) -> Option<Element<M>> {
+    if ways.len() < 2 {
+        return None;
+    }
+
+    let taken = ways.iter().find(|way| way.is_taken);
+    let ways = ways.to_vec();
+    let menu: Menus<M> = Rc::new(move || {
+        let entry = |way: &Way| Entry {
+            means: M::from(asked(way.id.clone())),
+            icon: if way.is_taken {
+                Icon::Check
+            } else {
+                Icon::Loud
+            },
+            text: way.name.clone(),
+            about: String::new(),
+            chords: Vec::new(),
+            marked: None,
+        };
+
+        vec![ways.iter().map(entry).collect()]
+    });
+
+    Some(Element::Item(Item {
+        icon: None,
+        picture: None,
+        text: name.to_owned(),
+        tone: Tone::Plain,
+        about: taken.map_or_else(String::new, |way| way.name.clone()),
+        is_chosen: false,
+        means: None,
+        menu: Some(menu),
+    }))
 }
 
 fn of_a_player<M: Clone + From<Asked> + 'static>(

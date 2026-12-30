@@ -132,7 +132,15 @@ impl Connections {
 
     pub fn view(&self, connection: Connection) -> Option<Element<Message>> {
         Some(match connection {
-            Connection::Sound => sound::view(self.sound.as_ref(), |_| None),
+            Connection::Sound => {
+                let of_the_cards = self
+                    .sound
+                    .as_ref()
+                    .map_or_else(Vec::new, |sound| sound::cards(&sound.cards));
+                let whole = [sound::view(self.sound.as_ref(), |_| None)];
+
+                Element::column(whole.into_iter().chain(of_the_cards).collect())
+            }
             Connection::Network => self.air.view(self.network.as_ref()),
             Connection::Bluetooth => self.teeth.as_ref()?.view(),
         })

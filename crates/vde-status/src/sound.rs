@@ -10,11 +10,13 @@ use std::{
 };
 
 use pulseaudio::protocol::{
-    AuthParams, AuthReply, ChannelVolume, Command, CommandReply, MAX_VERSION, MoveStreamParams,
-    Prop, Props, ProtocolError, ServerInfo, SetClientNameReply, SetDeviceMuteParams,
-    SetDeviceVolumeParams, SetStreamMuteParams, SetStreamVolumeParams, SinkInfo, SinkInputInfo,
-    SourceInfo, SubscriptionMask, Volume, read_ack_message, read_command_message,
-    read_reply_message, write_command_message,
+    AuthParams, AuthReply, CardInfo, ChannelVolume, Command, CommandReply, MAX_VERSION,
+    MoveStreamParams, Prop, Props, ProtocolError, ServerInfo, SetCardProfileParams,
+    SetClientNameReply, SetDeviceMuteParams, SetDeviceVolumeParams, SetPortParams,
+    SetStreamMuteParams, SetStreamVolumeParams, SinkInfo, SinkInputInfo, SourceInfo,
+    SubscriptionMask, Volume,
+    port_info::{PortAvailable, PortInfo},
+    read_ack_message, read_command_message, read_reply_message, write_command_message,
 };
 
 use crate::patience::Patience;
@@ -26,6 +28,20 @@ pub enum Of {
     Player(u32),
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Way {
+    pub id: String,
+    pub name: String,
+    pub is_taken: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Card {
+    pub index: u32,
+    pub name: String,
+    pub ways: Vec<Way>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Device {
     pub index: u32,
@@ -33,6 +49,7 @@ pub struct Device {
     pub share: f32,
     pub is_muted: bool,
     pub is_chosen: bool,
+    pub ways: Vec<Way>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -51,15 +68,18 @@ pub struct Sound {
     pub outputs: Vec<Device>,
     pub inputs: Vec<Device>,
     pub players: Vec<Player>,
+    pub cards: Vec<Card>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Asked {
     Put(Of, f32),
     Raise(f32),
     MuteOrNot(Of),
     MuteOrNotTheOutput,
     Choose(Of),
+    Lead(Of, String),
+    Set(u32, String),
     Changed(u32),
     Lost(u32),
 }
@@ -69,6 +89,7 @@ struct Known {
     sinks: Vec<SinkInfo>,
     sources: Vec<SourceInfo>,
     players: Vec<SinkInputInfo>,
+    cards: Vec<CardInfo>,
     sink: Option<CString>,
     source: Option<CString>,
 }
@@ -115,6 +136,14 @@ impl Mixer {
 
     pub fn choose(&self, of: Of) {
         let _ = self.asks.send(Asked::Choose(of));
+    }
+
+    pub fn lead(&self, of: Of, way: String) {
+        let _ = self.asks.send(Asked::Lead(of, way));
+    }
+
+    pub fn set_the_card(&self, card: u32, way: String) {
+        let _ = self.asks.send(Asked::Set(card, way));
     }
 
     pub fn raise(&self, by: f32) {
@@ -191,6 +220,7 @@ impl Line {
             sinks: self.asked(&Command::GetSinkInfoList)?,
             sources: self.asked(&Command::GetSourceInfoList)?,
             players: self.asked(&Command::GetSinkInputInfoList)?,
+            cards: self.asked(&Command::GetCardInfoList)?,
             sink: server.default_sink_name,
             source: server.default_source_name,
         })
@@ -204,6 +234,8 @@ impl Line {
             Asked::Put(of, share) => self.put(&known, of, share),
             Asked::MuteOrNot(of) => self.mute(&known, of, |is_muted| !is_muted),
             Asked::Choose(of) => self.choose(&known, of),
+            Asked::Lead(of, way) => self.lead(of, &way),
+            Asked::Set(card, way) => self.set(card, &way),
 
             Asked::Raise(by) => {
                 let loudest = known.output().map_or(0.0, |sink| share_of(&sink.cvolume));
@@ -307,11 +339,41 @@ impl Line {
         }
     }
 
+    fn lead(&mut self, of: Of, way: &str) -> Result<(), ProtocolError> {
+        let Ok(port_name) = CString::new(way) else {
+            return Ok(());
+        };
+        let of_a_device = |index| SetPortParams {
+            index: Some(index),
+            name: None,
+            port_name,
+        };
+
+        match of {
+            Of::Output(index) => heeded(self.told(&Command::SetSinkPort(of_a_device(index)))),
+            Of::Input(index) => heeded(self.told(&Command::SetSourcePort(of_a_device(index)))),
+            Of::Player(_) => Ok(()),
+        }
+    }
+
+    fn set(&mut self, card: u32, way: &str) -> Result<(), ProtocolError> {
+        let Ok(profile_name) = CString::new(way) else {
+            return Ok(());
+        };
+
+        heeded(self.told(&Command::SetCardProfile(SetCardProfileParams {
+            card_index: Some(card),
+            card_name: None,
+            profile_name,
+        })))
+    }
+
     fn hear(mut self, told: impl Fn() -> bool) -> Result<(), Error> {
         self.told(&Command::Subscribe(
             SubscriptionMask::SINK
                 | SubscriptionMask::SOURCE
                 | SubscriptionMask::SINK_INPUT
+                | SubscriptionMask::CARD
                 | SubscriptionMask::SERVER,
         ))?;
         self.stream.get_ref().set_read_timeout(None)?;
@@ -377,9 +439,6 @@ impl Known {
 
 impl From<&Known> for Sound {
     fn from(known: &Known) -> Self {
-        let called = |about: Option<&CString>, name: &CString| {
-            about.unwrap_or(name).to_string_lossy().into_owned()
-        };
         let output = known.output().map(|sink| sink.index);
         let input = known.input().map(|source| source.index);
 
@@ -393,6 +452,7 @@ impl From<&Known> for Sound {
                     share: share_of(&sink.cvolume),
                     is_muted: sink.muted,
                     is_chosen: Some(sink.index) == output,
+                    ways: ways_of(&sink.ports, sink.active_port),
                 })
                 .collect(),
             inputs: known
@@ -403,6 +463,7 @@ impl From<&Known> for Sound {
                     share: share_of(&source.cvolume),
                     is_muted: source.muted,
                     is_chosen: Some(source.index) == input,
+                    ways: ways_of(&source.ports, source.active_port),
                 })
                 .collect(),
             players: known
@@ -411,6 +472,7 @@ impl From<&Known> for Sound {
                 .filter(|player| player.has_volume)
                 .map(player_of)
                 .collect(),
+            cards: known.cards.iter().map(card_of).collect(),
         }
     }
 }
@@ -477,7 +539,7 @@ fn follow(
     loop {
         let sound = Sound::from(&line.known()?);
 
-        if !told((!sound.outputs.is_empty()).then_some(sound)) {
+        if !told((!sound.outputs.is_empty() || !sound.cards.is_empty()).then_some(sound)) {
             return Ok(());
         }
 
@@ -487,9 +549,9 @@ fn follow(
 
         let mut waiting: Vec<Asked> = std::iter::once(first).chain(asked.try_iter()).collect();
 
-        waiting.dedup_by(|later, earlier| match (*later, *earlier) {
+        waiting.dedup_by(|later, earlier| match (&*later, &*earlier) {
             (Asked::Put(of, _), Asked::Put(before, _)) if of == before => {
-                *earlier = *later;
+                earlier.clone_from(later);
                 true
             }
             _ => false,
@@ -505,14 +567,64 @@ fn follow(
     }
 }
 
-fn player_of(player: &SinkInputInfo) -> Player {
-    let said = |prop| {
-        let bytes = player.props.get(prop)?;
-        let text = String::from_utf8_lossy(bytes);
-        let text = text.trim_end_matches('\0').trim();
+fn ways_of(ports: &[PortInfo], taken: usize) -> Vec<Way> {
+    ports
+        .iter()
+        .enumerate()
+        .filter(|(at, port)| *at == taken || port.available != PortAvailable::No)
+        .map(|(at, port)| Way {
+            id: port.name.to_string_lossy().into_owned(),
+            name: called(port.description.as_ref(), &port.name),
+            is_taken: at == taken,
+        })
+        .collect()
+}
 
-        (!text.is_empty()).then(|| text.to_owned())
-    };
+fn card_of(card: &CardInfo) -> Card {
+    Card {
+        index: card.index,
+        name: said(&card.props, Prop::DeviceDescription)
+            .unwrap_or_else(|| card.name.to_string_lossy().into_owned()),
+        ways: card
+            .profiles
+            .iter()
+            .map(|profile| {
+                let is_taken = Some(&profile.name) == card.active_profile.as_ref();
+
+                (profile, is_taken)
+            })
+            .filter(|(profile, is_taken)| *is_taken || profile.available != 0)
+            .map(|(profile, is_taken)| {
+                let name = called(profile.description.as_ref(), &profile.name);
+                let end = card
+                    .ports
+                    .iter()
+                    .filter(|port| port.profiles.contains(&profile.name))
+                    .find_map(|port| said(&port.props, Prop::DeviceProductName));
+
+                Way {
+                    id: profile.name.to_string_lossy().into_owned(),
+                    name: end.map_or_else(|| name.clone(), |end| format!("{name}, {end}")),
+                    is_taken,
+                }
+            })
+            .collect(),
+    }
+}
+
+fn called(about: Option<&CString>, name: &CString) -> String {
+    about.unwrap_or(name).to_string_lossy().into_owned()
+}
+
+fn said(props: &Props, prop: Prop) -> Option<String> {
+    let text = String::from_utf8_lossy(props.get(prop)?);
+    let text = text.trim_end_matches('\0').trim();
+
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+fn player_of(player: &SinkInputInfo) -> Player {
+    let said = |prop| said(&player.props, prop);
     let name = player.name.to_string_lossy().into_owned();
     let binary = said(Prop::ApplicationProcessBinary);
     let program = said(Prop::ApplicationName)
@@ -569,6 +681,7 @@ fn as_loud_as(volume: &ChannelVolume, share: f32) -> ChannelVolume {
 #[cfg(test)]
 mod tests {
     use std::{
+        ffi::CStr,
         io::BufReader,
         os::unix::net::UnixStream,
         sync::mpsc::{Receiver, channel},
@@ -577,12 +690,13 @@ mod tests {
     };
 
     use pulseaudio::protocol::{
-        AuthReply, ChannelVolume, Command, MAX_VERSION, Prop, ServerInfo, SetClientNameReply,
-        SinkInfo, SinkInputInfo, SourceInfo, Volume, read_command_message, write_ack_message,
-        write_reply_message,
+        AuthReply, CardInfo, CardProfileInfo, ChannelVolume, Command, MAX_VERSION, Prop, Props,
+        ServerInfo, SetClientNameReply, SinkInfo, SinkInputInfo, SourceInfo, Volume,
+        port_info::{PortAvailable, PortDirection, PortInfo, PortType},
+        read_command_message, write_ack_message, write_reply_message,
     };
 
-    use super::{Asked, Line, Of, Sound, as_loud_as, follow, share_of};
+    use super::{Asked, Line, Of, Sound, Way, as_loud_as, follow, share_of};
 
     const PATIENCE: Duration = Duration::from_secs(5);
     const HALF: u32 = 0x8000;
@@ -598,6 +712,29 @@ mod tests {
         volume
     }
 
+    fn port(name: &CStr, available: PortAvailable) -> PortInfo {
+        PortInfo {
+            name: name.into(),
+            port_type: PortType::Unknown,
+            description: None,
+            dir: PortDirection::Output,
+            priority: 0,
+            available,
+            availability_group: None,
+        }
+    }
+
+    fn profile(name: &CStr, available: u32) -> CardProfileInfo {
+        CardProfileInfo {
+            name: name.into(),
+            description: None,
+            priority: 0,
+            available,
+            num_sinks: 1,
+            num_sources: 0,
+        }
+    }
+
     fn serve(stream: UnixStream) -> JoinHandle<SinkInfo> {
         thread::spawn(move || {
             let mut stream = BufReader::new(stream);
@@ -606,6 +743,11 @@ mod tests {
                 name: c"speakers".into(),
                 description: Some(c"Speakers".into()),
                 cvolume: volume(&[HALF, QUARTER]),
+                ports: vec![
+                    port(c"back", PortAvailable::Unknown),
+                    port(c"headphones", PortAvailable::Yes),
+                    port(c"digital", PortAvailable::No),
+                ],
                 ..SinkInfo::default()
             };
             let mut player = SinkInputInfo {
@@ -614,6 +756,21 @@ mod tests {
                 cvolume: volume(&[HALF]),
                 has_volume: true,
                 ..SinkInputInfo::default()
+            };
+
+            let mut card = CardInfo {
+                index: 5,
+                name: c"card".into(),
+                props: Props::new(),
+                owner_module_index: None,
+                driver: None,
+                ports: Vec::new(),
+                profiles: vec![
+                    profile(c"off", 1),
+                    profile(c"stereo", 1),
+                    profile(c"many", 0),
+                ],
+                active_profile: Some(c"off".into()),
             };
 
             player.props.set(Prop::ApplicationName, c"Music");
@@ -661,6 +818,25 @@ mod tests {
 
                     Command::GetSinkInputInfoList => {
                         write_reply_message(to, said, &vec![player.clone()], MAX_VERSION).unwrap();
+                    }
+
+                    Command::GetCardInfoList => {
+                        write_reply_message(to, said, &vec![card.clone()], MAX_VERSION).unwrap();
+                    }
+
+                    Command::SetCardProfile(asked) => {
+                        assert_eq!(asked.card_index, Some(5));
+                        card.active_profile = Some(asked.profile_name);
+                        write_ack_message(to, said).unwrap();
+                    }
+
+                    Command::SetSinkPort(asked) => {
+                        sink.active_port = sink
+                            .ports
+                            .iter()
+                            .position(|port| port.name == asked.port_name)
+                            .unwrap();
+                        write_ack_message(to, said).unwrap();
                     }
 
                     Command::SetSinkInputVolume(asked) => {
@@ -716,6 +892,29 @@ mod tests {
         assert_eq!(out(&first), speakers(0.5, false));
         assert!(first.inputs.is_empty());
         assert_eq!(first.players[0].program, "Music");
+
+        let ways = |ways: &[Way]| {
+            ways.iter()
+                .map(|way| (way.id.clone(), way.is_taken))
+                .collect::<Vec<_>>()
+        };
+        let known = |id: &str, is_taken| (id.to_owned(), is_taken);
+
+        assert_eq!(
+            ways(&first.outputs[0].ways),
+            [known("back", true), known("headphones", false)]
+        );
+        assert_eq!(
+            ways(&first.cards[0].ways),
+            [known("off", true), known("stereo", false)]
+        );
+
+        asks.send(Asked::Lead(Of::Output(7), "headphones".to_owned()))
+            .unwrap();
+        assert!(heard(&told).outputs[0].ways[1].is_taken);
+
+        asks.send(Asked::Set(5, "stereo".to_owned())).unwrap();
+        assert!(heard(&told).cards[0].ways[1].is_taken);
 
         asks.send(Asked::MuteOrNotTheOutput).unwrap();
         assert_eq!(out(&heard(&told)), speakers(0.5, true));

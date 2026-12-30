@@ -1182,6 +1182,8 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 
     fn draw_item(&mut self, item: &Item<M>, rect: Rect, who: u64) {
+        const CHEVRON: f32 = 12.0;
+
         let deed = self.deed_of(item.means.as_ref(), item.menu.as_ref());
 
         if self.is_seen(rect) {
@@ -1249,6 +1251,24 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             let mut right = rect.right() - aside;
+
+            if matches!(deed, Deed::OpenTheMenu) {
+                let side = self.on.of(CHEVRON);
+
+                right -= side;
+                self.on.icon_within(
+                    Rect {
+                        x: right,
+                        width: side,
+                        ..rect
+                    },
+                    CHEVRON,
+                    Icon::Down,
+                    wear.faint,
+                    behind,
+                );
+                right -= aside * 0.7;
+            }
 
             if !item.about.is_empty() {
                 let told = Rect {

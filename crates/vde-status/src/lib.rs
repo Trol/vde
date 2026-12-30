@@ -28,5 +28,5 @@ pub use crate::{
     missed::{Image, Missed, Notice, Notices, Said},
     network::{Link, Network},
     playing::Play,
-    sound::{Device, Mixer, Of, Player, Sound},
+    sound::{Card, Device, Mixer, Of, Player, Sound, Way},
 };
