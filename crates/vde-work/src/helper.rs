@@ -12,7 +12,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rustix::process::{DumpableBehavior, set_dumpable_behavior};
+use rustix::process::{DumpableBehavior, geteuid, set_dumpable_behavior};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use vde_programs::Mimes;
 
@@ -107,10 +107,21 @@ impl Helper {
 }
 
 pub fn serve(from: impl Read, into: impl Write + Send + 'static) -> Result<()> {
+    let bin = if geteuid().is_root() {
+        Bin::of_the_asker()
+    } else {
+        Bin::of_the_person()
+    };
+
+    serve_with(from, into, bin)
+}
+
+fn serve_with(from: impl Read, into: impl Write + Send + 'static, bin: Bin) -> Result<()> {
     let mut from = BufReader::new(from);
     let into = Arc::new(Mutex::new(into));
     let going: Arc<Mutex<HashMap<u64, Arc<Going>>>> = Arc::default();
     let mimes = Arc::new(Mimes::load());
+    let bin = Arc::new(bin);
 
     say(&mut *into.lock(), &Answer::IsReady)?;
 
@@ -120,12 +131,17 @@ pub fn serve(from: impl Read, into: impl Write + Send + 'static) -> Result<()> {
             Err(Error::NotHelped { .. }) => break,
             Err(error) => return Err(error),
         };
-        let (into, mimes, all) = (Arc::clone(&into), Arc::clone(&mimes), Arc::clone(&going));
+        let (into, mimes, all, bin) = (
+            Arc::clone(&into),
+            Arc::clone(&mimes),
+            Arc::clone(&going),
+            Arc::clone(&bin),
+        );
 
         match request {
             Request::Read(number, path) => {
                 thread::spawn(move || {
-                    let read = Folder::read(path, &mimes).map_err(Trouble::from);
+                    let read = Folder::read_with(path, &mimes, &bin).map_err(Trouble::from);
 
                     say(&mut *into.lock(), &Answer::Read(number, read))
                 });
@@ -139,7 +155,7 @@ pub fn serve(from: impl Read, into: impl Write + Send + 'static) -> Result<()> {
 
                 all.lock().insert(number, Arc::clone(&going));
                 thread::spawn(move || {
-                    let outcome = work.done_by(&Bin::of_the_person(), &going);
+                    let outcome = work.done_by(&bin, &going);
 
                     all.lock().remove(&number);
                     say(&mut *into.lock(), &Answer::IsDone(number, outcome))
@@ -259,8 +275,11 @@ mod tests {
         thread, time::Duration,
     };
 
-    use super::{Answer, Helper, serve};
+    use rustix::process::{getgid, getuid};
+
+    use super::{Answer, Helper, serve, serve_with};
     use crate::{
+        bin::Bin,
         scratch::Scratch,
         work::{Done, Work},
     };
@@ -323,5 +342,109 @@ mod tests {
 
         assert!(serving.join().unwrap().is_ok());
         assert_eq!(next(), Answer::IsGone);
+    }
+
+    #[test]
+    fn a_helper_bins_puts_back_and_undoes_in_the_askers_bin() {
+        const LONG: Duration = Duration::from_secs(10);
+
+        let scratch = Scratch::new("helper-bin");
+        let home = scratch.at("home");
+        let file = scratch.at("a.txt");
+        let (person, group) = (getuid().as_raw(), getgid().as_raw());
+
+        fs::create_dir(&home).unwrap();
+        fs::write(&file, "hello").unwrap();
+
+        let bin = Bin::in_their_home(home.clone(), person, group);
+        let (requests, asks) = io::pipe().unwrap();
+        let (answers, says) = io::pipe().unwrap();
+
+        let serving = thread::spawn(move || serve_with(requests, says, bin));
+        let (says, heard) = channel();
+        let helper = Helper::over(answers, asks, move |answer| says.send(answer).is_ok());
+        let next = || heard.recv_timeout(LONG).unwrap();
+
+        assert_eq!(next(), Answer::IsReady);
+
+        helper.does(1, Work::Bin(vec![file.clone()]));
+
+        let Answer::IsDone(1, binned) = next() else {
+            panic!("nothing was binned");
+        };
+
+        assert!(binned.failed.is_empty());
+        assert!(!file.exists());
+
+        let in_bin = home.join(".local/share/Trash/files/a.txt");
+
+        assert!(in_bin.is_file());
+
+        helper.does(2, Work::PutBack(vec![in_bin.clone()]));
+
+        let Answer::IsDone(2, put_back) = next() else {
+            panic!("nothing was put back");
+        };
+
+        assert!(put_back.failed.is_empty());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "hello");
+        assert!(!in_bin.exists());
+
+        helper.does(3, Work::Undo(put_back.done));
+
+        let Answer::IsDone(3, rebinned) = next() else {
+            panic!("nothing was undone");
+        };
+
+        assert!(rebinned.failed.is_empty());
+        assert!(!file.exists());
+        assert!(in_bin.is_file());
+
+        helper.does(4, Work::Undo(binned.done));
+
+        let Answer::IsDone(4, undone) = next() else {
+            panic!("nothing was undone again");
+        };
+
+        assert!(undone.failed.is_empty());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "hello");
+
+        drop(helper);
+
+        assert!(serving.join().unwrap().is_ok());
+    }
+
+    #[test]
+    fn a_helper_without_an_asker_refuses_to_bin_anything() {
+        const LONG: Duration = Duration::from_secs(10);
+
+        let scratch = Scratch::new("helper-nobody");
+        let file = scratch.at("a.txt");
+
+        fs::write(&file, "keep").unwrap();
+
+        let (requests, asks) = io::pipe().unwrap();
+        let (answers, says) = io::pipe().unwrap();
+
+        let serving = thread::spawn(move || serve_with(requests, says, Bin::nobody()));
+        let (says, heard) = channel();
+        let helper = Helper::over(answers, asks, move |answer| says.send(answer).is_ok());
+        let next = || heard.recv_timeout(LONG).unwrap();
+
+        assert_eq!(next(), Answer::IsReady);
+
+        helper.does(1, Work::Bin(vec![file.clone()]));
+
+        let Answer::IsDone(1, outcome) = next() else {
+            panic!("nothing was returned");
+        };
+
+        assert_eq!(outcome.failed.len(), 1);
+        assert!(outcome.done.is_empty());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "keep");
+
+        drop(helper);
+
+        assert!(serving.join().unwrap().is_ok());
     }
 }

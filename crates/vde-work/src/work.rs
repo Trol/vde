@@ -214,9 +214,7 @@ impl Worker<'_> {
     }
 
     fn put_back(&mut self, path: &Path) -> Result<()> {
-        let about = bin::about(path).ok_or_else(|| Error::NotKnownWhere {
-            path: path.to_path_buf(),
-        })?;
+        let about = self.bin.about(path)?;
         let to = self.bin.put_back(&Binned {
             file: path.to_path_buf(),
             was_at: about.was_at,
@@ -230,7 +228,7 @@ impl Worker<'_> {
         gone(path).map_err(|source| Error::written(path, source))?;
 
         if path.parent().is_some_and(bin::holds) {
-            bin::forget(path);
+            self.bin.forget(path);
         }
 
         Ok(())

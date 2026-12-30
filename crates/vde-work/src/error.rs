@@ -59,6 +59,10 @@ pub enum Error {
     NotAShare { path: PathBuf },
     #[error("nobody asks for this")]
     NobodyAsks,
+    #[error("nobody in /etc/passwd has the number {person}")]
+    NotKnownPerson { person: u32 },
+    #[error("the bin at {} cannot be used safely", path.display())]
+    UnsafeBin { path: PathBuf },
     #[error("it was not allowed")]
     NotAllowed,
     #[error("the helper could not be started")]

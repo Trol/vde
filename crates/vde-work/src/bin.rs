@@ -1,30 +1,56 @@
 use std::{
     env,
-    ffi::OsStr,
-    fs::{self, DirBuilder, OpenOptions},
-    io::{self, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt},
-    path::{Path, PathBuf},
+    ffi::{OsStr, OsString},
+    fs::{self, File},
+    io::{self, Read, Write},
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::{Component, Path, PathBuf},
 };
 
 use jiff::{ZonedDateTime, civil::DateTime, tz::TimeZone};
-use rustix::process::getuid;
+use rustix::{
+    fs::{
+        AtFlags, FileType, Gid, Mode, OFlags, RenameFlags, ResolveFlags, Uid, chownat, mkdirat,
+        openat2, renameat, renameat_with, statat, unlinkat,
+    },
+    io::Errno,
+    process::{geteuid, getuid},
+};
 use serde::{Deserialize, Serialize};
 use vde_core::{address_of, path_of};
 
 use crate::{
-    copying::{another_name, is_there, moved, other_names},
     error::{Error, Result},
+    held::{Held, opened, without_links_above},
     said,
 };
 
 const FILES: &str = "files";
 const INFO: &str = "info";
-const ONLY_THEIRS: u32 = 0o700;
+const ONLY_THEIRS: Mode = Mode::RWXU;
+const FILE_MODE: Mode = Mode::RUSR.union(Mode::WUSR);
+const DIR_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::CLOEXEC);
+const BENEATH: ResolveFlags = ResolveFlags::NO_SYMLINKS.union(ResolveFlags::BENEATH);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Place {
+    Own {
+        home: PathBuf,
+    },
+    Theirs {
+        home: PathBuf,
+        trash: PathBuf,
+        group: u32,
+    },
+    Nobody,
+    NotKnown,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bin {
-    home: PathBuf,
+    place: Place,
     person: u32,
 }
 
@@ -55,19 +81,70 @@ impl Bin {
 
     pub fn at(home: PathBuf) -> Self {
         Self {
-            home,
+            place: Place::Own { home },
             person: getuid().as_raw(),
         }
     }
 
-    pub fn files(&self) -> PathBuf {
-        self.home.join(FILES)
+    pub fn in_their_home(home: PathBuf, person: u32, group: u32) -> Self {
+        let trash = home.join(".local/share/Trash");
+
+        Self {
+            place: Place::Theirs { home, trash, group },
+            person,
+        }
     }
 
-    pub fn prepare(&self) -> io::Result<()> {
-        [FILES, INFO]
-            .iter()
-            .try_for_each(|part| make_a_folder(&self.home.join(part)))
+    pub fn in_passwd(person: u32, known: &str) -> Self {
+        match person_in(person, known) {
+            Some((group, home)) => Self::in_their_home(home, person, group),
+            None => Self::not_known(person),
+        }
+    }
+
+    pub fn of_the_asker() -> Self {
+        let Some(person) = env::var("PKEXEC_UID")
+            .ok()
+            .and_then(|person| person.parse().ok())
+        else {
+            return Self::nobody();
+        };
+        let known = fs::read_to_string("/etc/passwd").unwrap_or_default();
+
+        Self::in_passwd(person, &known)
+    }
+
+    pub fn nobody() -> Self {
+        Self {
+            place: Place::Nobody,
+            person: 0,
+        }
+    }
+
+    fn not_known(person: u32) -> Self {
+        Self {
+            place: Place::NotKnown,
+            person,
+        }
+    }
+
+    pub fn files(&self) -> PathBuf {
+        match &self.place {
+            Place::Own { home } => home.join(FILES),
+            Place::Theirs { trash, .. } => trash.join(FILES),
+            Place::Nobody | Place::NotKnown => PathBuf::new(),
+        }
+    }
+
+    pub fn prepare(&self) -> Result<()> {
+        match &self.place {
+            Place::Own { home } => self.open_own_bin(home, true).map(|_| ()),
+            Place::Theirs { home, .. } => self.open_theirs_home_bin(home, true).map(|_| ()),
+            Place::Nobody => Err(Error::NobodyAsks),
+            Place::NotKnown => Err(Error::NotKnownPerson {
+                person: self.person,
+            }),
+        }
     }
 
     pub fn take(&self, path: &Path) -> Result<Binned> {
@@ -75,117 +152,512 @@ impl Bin {
             path: path.to_path_buf(),
             source,
         };
-        let name = path
+        let settled = without_links_above(path).map_err(refused)?;
+
+        let name = settled
             .file_name()
             .ok_or_else(|| refused(io::ErrorKind::InvalidInput.into()))?;
-        let (root, below) = self.root_for(path).map_err(refused)?;
+        let is_a_folder = fs::symlink_metadata(&settled).map_err(refused)?.is_dir();
+        let (root, below, files_fd, info_fd) = self.root_for(&settled, path)?;
 
-        for part in [FILES, INFO] {
-            make_a_folder(&root.join(part)).map_err(refused)?;
-        }
+        let (target_name, info_name) = self
+            .claimed(&files_fd, &info_fd, name, is_a_folder, path, below)
+            .map_err(refused)?;
+        let parent = settled.parent().unwrap_or(Path::new("/"));
 
-        let (file, info) = self.claimed(&root, name, path, below).map_err(refused)?;
+        let source_dir = match opened(parent, OFlags::RDONLY | OFlags::DIRECTORY) {
+            Ok(dir) => dir,
 
-        if let Err(source) = moved(path, &file) {
-            let _ = fs::remove_file(info);
+            Err(source) => {
+                let _ = unlinkat(&info_fd, &info_name, AtFlags::empty());
+
+                return Err(refused(source));
+            }
+        };
+
+        if let Err(source) = move_between(&source_dir, name, &files_fd, &target_name) {
+            let _ = unlinkat(&info_fd, &info_name, AtFlags::empty());
 
             return Err(refused(source));
         }
 
         Ok(Binned {
-            file,
+            file: root.join(FILES).join(target_name),
             was_at: path.to_path_buf(),
         })
     }
 
+    pub fn about(&self, file: &Path) -> Result<About> {
+        let (_, info_fd) = self.existing_root_for(file)?;
+        let name = file.file_name().ok_or_else(|| Error::NotKnownWhere {
+            path: file.to_path_buf(),
+        })?;
+        let info_name = info_name_of(name);
+
+        let mut opened = match openat2(
+            &info_fd,
+            &info_name,
+            OFlags::RDONLY | OFlags::CLOEXEC,
+            Mode::empty(),
+            BENEATH,
+        ) {
+            Ok(fd) => File::from(fd),
+
+            Err(errno) if self.is_theirs() && is_unsafe_errno(errno) => {
+                return Err(Error::UnsafeBin {
+                    path: info_of(file),
+                });
+            }
+
+            Err(_) => {
+                return Err(Error::NotKnownWhere {
+                    path: file.to_path_buf(),
+                });
+            }
+        };
+        let mut text = String::new();
+
+        opened
+            .read_to_string(&mut text)
+            .map_err(|_| Error::NotKnownWhere {
+                path: file.to_path_buf(),
+            })?;
+        parse_about(file, &text).ok_or_else(|| Error::NotKnownWhere {
+            path: file.to_path_buf(),
+        })
+    }
+
+    pub fn put_back(&self, binned: &Binned) -> Result<PathBuf> {
+        let refused = |source| Error::written(&binned.was_at, source);
+        let (files_fd, info_fd) = self.existing_root_for(&binned.file)?;
+        let binned_name = binned
+            .file
+            .file_name()
+            .ok_or_else(|| refused(io::ErrorKind::InvalidInput.into()))?;
+        let orig_name = binned
+            .was_at
+            .file_name()
+            .ok_or_else(|| refused(io::ErrorKind::InvalidInput.into()))?;
+        let folder = binned.was_at.parent().unwrap_or(Path::new("/"));
+
+        fs::create_dir_all(folder).map_err(refused)?;
+
+        let dest_folder = fs::canonicalize(folder).map_err(refused)?;
+        let dest_fd = opened(&dest_folder, OFlags::RDONLY | OFlags::DIRECTORY).map_err(refused)?;
+        let is_a_folder = statat(&files_fd, binned_name, AtFlags::SYMLINK_NOFOLLOW)
+            .is_ok_and(|about| FileType::from_raw_mode(about.st_mode) == FileType::Directory);
+
+        let target_name = if statat(&dest_fd, orig_name, AtFlags::SYMLINK_NOFOLLOW).is_ok() {
+            numbered_names(orig_name, is_a_folder)
+                .find(|candidate| statat(&dest_fd, candidate, AtFlags::SYMLINK_NOFOLLOW).is_err())
+                .unwrap_or_else(|| orig_name.to_os_string())
+        } else {
+            orig_name.to_os_string()
+        };
+
+        move_between(&files_fd, binned_name, &dest_fd, &target_name).map_err(refused)?;
+
+        let _ = unlinkat(&info_fd, info_name_of(binned_name), AtFlags::empty());
+
+        Ok(folder.join(target_name))
+    }
+
+    pub fn forget(&self, file: &Path) {
+        if let Ok((_, info_fd)) = self.existing_root_for(file)
+            && let Some(name) = file.file_name()
+        {
+            let _ = unlinkat(&info_fd, info_name_of(name), AtFlags::empty());
+        }
+    }
+
+    fn is_theirs(&self) -> bool {
+        matches!(self.place, Place::Theirs { .. })
+    }
+
+    fn group_to_give(&self) -> Option<u32> {
+        match self.place {
+            Place::Theirs { group, .. } if geteuid().as_raw() != self.person => Some(group),
+            _ => None,
+        }
+    }
+
     fn claimed(
         &self,
-        root: &Path,
+        files_fd: &File,
+        info_fd: &File,
         name: &OsStr,
+        is_a_folder: bool,
         path: &Path,
         below: Option<&Path>,
-    ) -> io::Result<(PathBuf, PathBuf)> {
+    ) -> io::Result<(OsString, OsString)> {
         let said = address_of(below.unwrap_or(path)).split_off("file://".len());
         let when = ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S");
         let text = format!("[Trash Info]\nPath={said}\nDeletionDate={when}\n");
-        let files = root.join(FILES);
 
-        for file in [files.join(name)]
+        for candidate in [name.to_os_string()]
             .into_iter()
-            .chain(other_names(&files, name))
+            .chain(numbered_names(name, is_a_folder))
         {
-            let info = info_of(&file);
-
-            if is_there(&file) {
+            if statat(files_fd, &candidate, AtFlags::SYMLINK_NOFOLLOW).is_ok() {
                 continue;
             }
 
-            match OpenOptions::new().write(true).create_new(true).open(&info) {
-                Ok(mut opened) => {
-                    opened.write_all(text.as_bytes())?;
-                    return Ok((file, info));
+            let info_name = info_name_of(&candidate);
+
+            match openat2(
+                info_fd,
+                &info_name,
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+                FILE_MODE,
+                BENEATH,
+            ) {
+                Ok(fd) => {
+                    let mut opened = File::from(fd);
+
+                    if let Err(source) = self.finish_info(&mut opened, text.as_bytes()) {
+                        let _ = unlinkat(info_fd, &info_name, AtFlags::empty());
+
+                        return Err(source);
+                    }
+
+                    return Ok((candidate, info_name));
                 }
 
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
+                Err(Errno::EXIST) => {}
+                Err(error) => return Err(error.into()),
             }
         }
 
         Err(io::ErrorKind::AlreadyExists.into())
     }
 
-    fn root_for<'a>(&self, path: &'a Path) -> io::Result<(PathBuf, Option<&'a Path>)> {
-        const STICKY: u32 = 0o1000;
+    fn finish_info(&self, opened: &mut File, bytes: &[u8]) -> io::Result<()> {
+        opened.write_all(bytes)?;
 
-        let folder = path.parent().unwrap_or(path);
-        let device = fs::symlink_metadata(path)?.dev();
-        let of_home = self
-            .home
-            .ancestors()
-            .find_map(|folder| fs::metadata(folder).ok())
-            .map(|about| about.dev());
-
-        if of_home == Some(device) {
-            return Ok((self.home.clone(), None));
+        if let Some(group) = self.group_to_give() {
+            chownat(
+                opened,
+                "",
+                Some(Uid::from_raw(self.person)),
+                Some(Gid::from_raw(group)),
+                AtFlags::EMPTY_PATH,
+            )?;
         }
 
-        let top = folder
-            .ancestors()
-            .take_while(|folder| fs::metadata(folder).is_ok_and(|about| about.dev() == device))
-            .last()
-            .ok_or(io::ErrorKind::CrossesDevices)?;
-        let below = path.strip_prefix(top).ok();
-        let shared = top.join(".Trash");
-        let is_shared = fs::symlink_metadata(&shared)
-            .is_ok_and(|about| about.is_dir() && about.permissions().mode() & STICKY != 0);
-
-        let own = if is_shared {
-            shared.join(self.person.to_string())
-        } else {
-            top.join(format!(".Trash-{}", self.person))
-        };
-
-        make_a_folder(&own)?;
-        Ok((own, below))
+        Ok(())
     }
 
-    pub fn put_back(&self, binned: &Binned) -> Result<PathBuf> {
-        let folder = binned.was_at.parent().unwrap_or(Path::new("/"));
-        let refused = |source| Error::written(&binned.was_at, source);
-
-        fs::create_dir_all(folder).map_err(refused)?;
-
-        let to = if is_there(&binned.was_at) {
-            another_name(folder, binned.was_at.file_name().unwrap_or_default())
-        } else {
-            binned.was_at.clone()
+    fn root_for<'a>(
+        &self,
+        settled: &'a Path,
+        path: &Path,
+    ) -> Result<(PathBuf, Option<&'a Path>, File, File)> {
+        let refused = |source| Error::NotBinned {
+            path: path.to_path_buf(),
+            source,
+        };
+        let device = fs::symlink_metadata(settled).map_err(refused)?.dev();
+        let wrap = |error: Error| match error {
+            Error::Written { source, .. } => refused(source),
+            other => other,
         };
 
-        moved(&binned.file, &to).map_err(refused)?;
+        match &self.place {
+            Place::Nobody => Err(Error::NobodyAsks),
 
-        let _ = fs::remove_file(info_of(&binned.file));
+            Place::NotKnown => Err(Error::NotKnownPerson {
+                person: self.person,
+            }),
 
-        Ok(to)
+            Place::Own { home } => {
+                let of_home = home
+                    .ancestors()
+                    .find_map(|folder| fs::metadata(folder).ok())
+                    .map(|about| about.dev());
+
+                if of_home == Some(device) {
+                    let (files_fd, info_fd) = self.open_own_bin(home, true).map_err(wrap)?;
+
+                    return Ok((home.clone(), None, files_fd, info_fd));
+                }
+
+                let (top, below) = mount_of(settled, device).map_err(refused)?;
+                let (root, files_fd, info_fd) = self.open_mount_bin(top, true).map_err(wrap)?;
+
+                Ok((root, below, files_fd, info_fd))
+            }
+
+            Place::Theirs { home, trash, .. } => {
+                let home_fd = self.open_home_dir(home)?;
+                let of_home = home_fd
+                    .metadata()
+                    .map_err(|_| Error::UnsafeBin { path: home.clone() })?
+                    .dev();
+
+                if of_home == device {
+                    let (files_fd, info_fd) =
+                        self.open_theirs_below(&home_fd, home, true).map_err(wrap)?;
+
+                    return Ok((trash.clone(), None, files_fd, info_fd));
+                }
+
+                let (top, below) = mount_of(settled, device).map_err(refused)?;
+                let (root, files_fd, info_fd) = self.open_mount_bin(top, true).map_err(wrap)?;
+
+                Ok((root, below, files_fd, info_fd))
+            }
+        }
+    }
+
+    fn existing_root_for(&self, file: &Path) -> Result<(File, File)> {
+        let bad = || {
+            if self.is_theirs() {
+                Error::UnsafeBin {
+                    path: file.to_path_buf(),
+                }
+            } else {
+                Error::NotKnownWhere {
+                    path: file.to_path_buf(),
+                }
+            }
+        };
+
+        let files_dir = file.parent().filter(|parent| parent.ends_with(FILES));
+        let root = files_dir.and_then(Path::parent).ok_or_else(bad);
+
+        match &self.place {
+            Place::Nobody => Err(Error::NobodyAsks),
+
+            Place::NotKnown => Err(Error::NotKnownPerson {
+                person: self.person,
+            }),
+
+            Place::Own { .. } => self.open_own_bin(root?, false).map_err(|_| bad()),
+
+            Place::Theirs { home, trash, .. } => {
+                let root = root?;
+
+                if root == trash {
+                    return self.open_theirs_home_bin(home, false);
+                }
+
+                if is_a_mount_root_for(root, self.person) {
+                    let top = top_of(root).ok_or_else(bad)?;
+
+                    return self.open_existing_mount_bin(top, root);
+                }
+
+                Err(Error::UnsafeBin {
+                    path: root.to_path_buf(),
+                })
+            }
+        }
+    }
+
+    fn open_home_dir(&self, home: &Path) -> Result<File> {
+        let unsafe_bin = || Error::UnsafeBin {
+            path: home.to_path_buf(),
+        };
+        let dir = opened(home, OFlags::RDONLY | OFlags::DIRECTORY).map_err(|_| unsafe_bin())?;
+
+        let about = dir.metadata().map_err(|_| unsafe_bin())?;
+
+        if about.uid() != self.person {
+            return Err(unsafe_bin());
+        }
+
+        Ok(dir)
+    }
+
+    fn open_theirs_home_bin(&self, home: &Path, create: bool) -> Result<(File, File)> {
+        let home_fd = self.open_home_dir(home)?;
+
+        self.open_theirs_below(&home_fd, home, create)
+    }
+
+    fn open_theirs_below(&self, home_fd: &File, home: &Path, create: bool) -> Result<(File, File)> {
+        let local = self.step_dir(home_fd, home, OsStr::new(".local"), create)?;
+        let local_path = home.join(".local");
+
+        let share = self.step_dir(&local, &local_path, OsStr::new("share"), create)?;
+        let share_path = local_path.join("share");
+
+        let trash = self.step_dir(&share, &share_path, OsStr::new("Trash"), create)?;
+        let trash_path = share_path.join("Trash");
+
+        let files_fd = self.step_dir(&trash, &trash_path, OsStr::new(FILES), create)?;
+        let info_fd = self.step_dir(&trash, &trash_path, OsStr::new(INFO), create)?;
+
+        Ok((files_fd, info_fd))
+    }
+
+    fn open_own_bin(&self, root: &Path, create: bool) -> Result<(File, File)> {
+        let ancestor = root
+            .ancestors()
+            .find(|folder| fs::symlink_metadata(folder).is_ok())
+            .ok_or_else(|| Error::written(root, io::ErrorKind::NotFound.into()))?;
+        let mut dir = fs::canonicalize(ancestor)
+            .and_then(|settled| opened(&settled, OFlags::RDONLY | OFlags::DIRECTORY))
+            .map_err(|source| Error::written(ancestor, source))?;
+        let mut current = ancestor.to_path_buf();
+
+        if let Ok(rest) = root.strip_prefix(ancestor) {
+            for part in rest.components() {
+                let Component::Normal(name) = part else {
+                    return Err(Error::written(root, io::ErrorKind::InvalidInput.into()));
+                };
+
+                dir = self.step_dir(&dir, &current, name, create)?;
+                current.push(name);
+            }
+        }
+
+        let files_fd = self.step_dir(&dir, &current, OsStr::new(FILES), create)?;
+        let info_fd = self.step_dir(&dir, &current, OsStr::new(INFO), create)?;
+
+        Ok((files_fd, info_fd))
+    }
+
+    fn open_mount_bin(&self, top: &Path, create: bool) -> Result<(PathBuf, File, File)> {
+        const STICKY: u32 = 0o1000;
+
+        let top_fd = opened(top, OFlags::RDONLY | OFlags::DIRECTORY).map_err(|source| {
+            if self.is_theirs() {
+                Error::UnsafeBin {
+                    path: top.to_path_buf(),
+                }
+            } else {
+                Error::written(top, source)
+            }
+        })?;
+        let shared = openat2(&top_fd, ".Trash", DIR_FLAGS, Mode::empty(), BENEATH)
+            .ok()
+            .map(File::from)
+            .filter(|dir| {
+                dir.metadata()
+                    .is_ok_and(|about| about.permissions().mode() & STICKY != 0)
+            });
+
+        let (own_fd, root) = if let Some(shared_fd) = shared {
+            let shared_path = top.join(".Trash");
+            let name = self.person.to_string();
+
+            let own_fd = self.step_dir(&shared_fd, &shared_path, OsStr::new(&name), create)?;
+
+            (own_fd, shared_path.join(name))
+        } else {
+            let name = format!(".Trash-{}", self.person);
+            let own_fd = self.step_dir(&top_fd, top, OsStr::new(&name), create)?;
+
+            (own_fd, top.join(name))
+        };
+
+        let files_fd = self.step_dir(&own_fd, &root, OsStr::new(FILES), create)?;
+        let info_fd = self.step_dir(&own_fd, &root, OsStr::new(INFO), create)?;
+
+        Ok((root, files_fd, info_fd))
+    }
+
+    fn open_existing_mount_bin(&self, top: &Path, root: &Path) -> Result<(File, File)> {
+        const STICKY: u32 = 0o1000;
+
+        let unsafe_bin = || Error::UnsafeBin {
+            path: root.to_path_buf(),
+        };
+        let top_fd = opened(top, OFlags::RDONLY | OFlags::DIRECTORY).map_err(|_| unsafe_bin())?;
+
+        let own_fd = if root.parent().is_some_and(|above| above.ends_with(".Trash")) {
+            let shared_fd = openat2(&top_fd, ".Trash", DIR_FLAGS, Mode::empty(), BENEATH)
+                .map(File::from)
+                .map_err(|_| unsafe_bin())?;
+            let is_sticky = shared_fd
+                .metadata()
+                .is_ok_and(|about| about.permissions().mode() & STICKY != 0);
+
+            if !is_sticky {
+                return Err(unsafe_bin());
+            }
+
+            let name = self.person.to_string();
+
+            self.step_dir(&shared_fd, &top.join(".Trash"), OsStr::new(&name), false)?
+        } else {
+            let name = format!(".Trash-{}", self.person);
+
+            self.step_dir(&top_fd, top, OsStr::new(&name), false)?
+        };
+        let files_fd = self.step_dir(&own_fd, root, OsStr::new(FILES), false)?;
+        let info_fd = self.step_dir(&own_fd, root, OsStr::new(INFO), false)?;
+
+        Ok((files_fd, info_fd))
+    }
+
+    fn step_dir(
+        &self,
+        parent: &File,
+        parent_path: &Path,
+        name: &OsStr,
+        create: bool,
+    ) -> Result<File> {
+        let path = parent_path.join(name);
+        let is_theirs = self.is_theirs();
+
+        let map_open_err = |errno: Errno| {
+            if is_theirs && is_unsafe_errno(errno) {
+                Error::UnsafeBin { path: path.clone() }
+            } else {
+                Error::written(&path, errno.into())
+            }
+        };
+
+        match openat2(parent, name, DIR_FLAGS, Mode::empty(), BENEATH) {
+            Ok(fd) => {
+                let dir = File::from(fd);
+
+                if is_theirs && !is_owned_by(&dir, self.person) {
+                    return Err(Error::UnsafeBin { path });
+                }
+
+                Ok(dir)
+            }
+
+            Err(Errno::NOENT) if create => {
+                let created = match mkdirat(parent, name, ONLY_THEIRS) {
+                    Ok(()) => true,
+                    Err(Errno::EXIST) => false,
+                    Err(errno) => return Err(Error::written(&path, errno.into())),
+                };
+                let dir = openat2(parent, name, DIR_FLAGS, Mode::empty(), BENEATH)
+                    .map(File::from)
+                    .map_err(map_open_err)?;
+
+                if created && is_theirs && !is_empty(&dir) {
+                    return Err(Error::UnsafeBin { path });
+                }
+
+                if created {
+                    if let Some(group) = self.group_to_give()
+                        && let Err(errno) = chownat(
+                            &dir,
+                            "",
+                            Some(Uid::from_raw(self.person)),
+                            Some(Gid::from_raw(group)),
+                            AtFlags::EMPTY_PATH,
+                        )
+                    {
+                        let _ = unlinkat(parent, name, AtFlags::REMOVEDIR);
+
+                        return Err(Error::written(&path, errno.into()));
+                    }
+                } else if is_theirs && !is_owned_by(&dir, self.person) {
+                    return Err(Error::UnsafeBin { path });
+                }
+
+                Ok(dir)
+            }
+
+            Err(errno) => Err(map_open_err(errno)),
+        }
     }
 }
 
@@ -198,6 +670,11 @@ pub fn holds(folder: &Path) -> bool {
 
 pub fn about(file: &Path) -> Option<About> {
     let text = fs::read_to_string(info_of(file)).ok()?;
+
+    parse_about(file, &text)
+}
+
+fn parse_about(file: &Path, text: &str) -> Option<About> {
     let said = |key: &str| {
         text.lines()
             .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
@@ -222,8 +699,98 @@ pub fn about(file: &Path) -> Option<About> {
     Some(About { was_at, since })
 }
 
-pub fn forget(file: &Path) {
-    let _ = fs::remove_file(info_of(file));
+fn person_in(person: u32, known: &str) -> Option<(u32, PathBuf)> {
+    known.lines().find_map(|line| {
+        let mut parts = line.split(':');
+
+        let _name = parts.next()?;
+        let _password = parts.next()?;
+        let uid: u32 = parts.next()?.parse().ok()?;
+        let group: u32 = parts.next()?.parse().ok()?;
+        let _gecos = parts.next()?;
+        let home = parts.next()?;
+        let path = Path::new(home);
+        let is_clean = path.is_absolute()
+            && !path
+                .components()
+                .any(|part| matches!(part, Component::ParentDir));
+
+        (uid == person && is_clean).then(|| (group, path.to_path_buf()))
+    })
+}
+
+fn mount_of(path: &Path, device: u64) -> io::Result<(&Path, Option<&Path>)> {
+    let folder = path.parent().unwrap_or(path);
+    let top = folder
+        .ancestors()
+        .take_while(|folder| fs::metadata(folder).is_ok_and(|about| about.dev() == device))
+        .last()
+        .ok_or(io::ErrorKind::CrossesDevices)?;
+    let below = path.strip_prefix(top).ok();
+
+    Ok((top, below))
+}
+
+fn move_between(
+    from_dir: &File,
+    from_name: &OsStr,
+    to_dir: &File,
+    to_name: &OsStr,
+) -> io::Result<()> {
+    match renameat_with(from_dir, from_name, to_dir, to_name, RenameFlags::NOREPLACE) {
+        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP)
+            if statat(to_dir, to_name, AtFlags::SYMLINK_NOFOLLOW).is_err() =>
+        {
+            renameat(from_dir, from_name, to_dir, to_name).map_err(io::Error::from)
+        }
+
+        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) => {
+            Err(io::ErrorKind::AlreadyExists.into())
+        }
+
+        moved => moved.map_err(io::Error::from),
+    }
+}
+
+fn numbered_names(name: &OsStr, is_a_folder: bool) -> impl Iterator<Item = OsString> {
+    const DOUBLE: &str = ".tar.";
+
+    let text = name.to_string_lossy();
+    let cut = text
+        .find(DOUBLE)
+        .or_else(|| text.rfind('.'))
+        .filter(|at| *at > 0 && !is_a_folder)
+        .unwrap_or(text.len());
+
+    let (stem, ending) = (text[..cut].to_owned(), text[cut..].to_owned());
+
+    (2_u32..).map(move |number| OsString::from(format!("{stem} ({number}){ending}")))
+}
+
+fn is_unsafe_errno(errno: Errno) -> bool {
+    matches!(errno, Errno::LOOP | Errno::NOTDIR | Errno::XDEV)
+}
+
+fn is_empty(dir: &File) -> bool {
+    Held::from(dir)
+        .and_then(|held| held.entries())
+        .is_ok_and(|mut entries| entries.next().is_none())
+}
+
+fn is_owned_by(dir: &File, person: u32) -> bool {
+    dir.metadata().is_ok_and(|about| about.uid() == person)
+}
+
+fn is_a_mount_root_for(root: &Path, person: u32) -> bool {
+    let has_parent = root
+        .components()
+        .any(|part| matches!(part, Component::ParentDir));
+    let name = root.file_name().unwrap_or_default().to_string_lossy();
+    let above = root.parent().and_then(Path::file_name);
+
+    !has_parent
+        && (name == format!(".Trash-{person}")
+            || (above.is_some_and(|above| above == ".Trash") && name == person.to_string()))
 }
 
 fn is_a_root(root: &Path) -> bool {
@@ -243,10 +810,16 @@ fn top_of(root: &Path) -> Option<&Path> {
     }
 }
 
-fn info_of(file: &Path) -> PathBuf {
-    let mut name = file.file_name().unwrap_or_default().to_os_string();
+fn info_name_of(name: &OsStr) -> OsString {
+    let mut info = name.to_os_string();
 
-    name.push(".trashinfo");
+    info.push(".trashinfo");
+    info
+}
+
+fn info_of(file: &Path) -> PathBuf {
+    let name = info_name_of(file.file_name().unwrap_or_default());
+
     file.parent()
         .and_then(Path::parent)
         .unwrap_or(Path::new("/"))
@@ -254,19 +827,18 @@ fn info_of(file: &Path) -> PathBuf {
         .join(name)
 }
 
-fn make_a_folder(path: &Path) -> io::Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(ONLY_THEIRS)
-        .create(path)
-}
-
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{
+        fs,
+        os::unix::fs::{PermissionsExt, symlink},
+        path::PathBuf,
+    };
 
-    use super::{Bin, about, holds};
-    use crate::scratch::Scratch;
+    use rustix::process::{getgid, getuid};
+
+    use super::{Bin, Binned, about, holds};
+    use crate::{error::Error, scratch::Scratch};
 
     #[test]
     fn what_is_put_in_the_bin_says_where_it_was_and_goes_back_there() {
@@ -289,7 +861,7 @@ mod tests {
         assert_eq!(known.was_at, file);
         assert!(known.since.is_some());
 
-        let binned = super::Binned {
+        let binned = Binned {
             file: second.clone(),
             was_at: known.was_at,
         };
@@ -302,6 +874,26 @@ mod tests {
             "two"
         );
         assert_eq!(about(&second), None);
+    }
+
+    #[test]
+    fn a_persons_own_bin_may_lie_behind_a_link() {
+        let scratch = Scratch::new("own-behind-a-link");
+        let file = scratch.at("a.txt");
+
+        fs::create_dir(scratch.at("real")).unwrap();
+        symlink(scratch.at("real"), scratch.at("share")).unwrap();
+        fs::write(&file, "a").unwrap();
+
+        let bin = Bin::at(scratch.at("share/Trash"));
+
+        for _ in 0..2 {
+            let binned = bin.take(&file).unwrap();
+
+            assert!(scratch.at("real/Trash/files/a.txt").is_file());
+            assert_eq!(bin.about(&binned.file).unwrap().was_at, file);
+            assert_eq!(bin.put_back(&binned).unwrap(), file);
+        }
     }
 
     #[test]
@@ -320,5 +912,199 @@ mod tests {
             fs::read_to_string(scratch.at("Trash/info/a.txt.trashinfo")).unwrap(),
             "of another"
         );
+    }
+
+    #[test]
+    fn a_link_in_the_bin_is_not_followed() {
+        let scratch = Scratch::new("bin-link");
+        let outside = scratch.at("outside");
+        let trash = scratch.at("Trash");
+        let file = scratch.at("a.txt");
+
+        fs::create_dir(&outside).unwrap();
+        fs::create_dir(&trash).unwrap();
+        symlink(&outside, trash.join("info")).unwrap();
+        fs::write(&file, "a").unwrap();
+
+        let bin = Bin::at(trash);
+
+        assert!(bin.take(&file).is_err());
+        assert!(file.exists());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_persons_bin_uses_their_home_and_puts_files_back_with_their_mode() {
+        let scratch = Scratch::new("person-bin");
+        let home = scratch.at("home");
+        let file = scratch.at("secret.txt");
+        let (person, group) = (getuid().as_raw(), getgid().as_raw());
+
+        fs::create_dir(&home).unwrap();
+        fs::write(&file, "secret").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let bin = Bin::in_their_home(home.clone(), person, group);
+        let binned = bin.take(&file).unwrap();
+
+        assert!(!file.exists());
+        assert_eq!(
+            binned.file,
+            home.join(".local/share/Trash/files/secret.txt")
+        );
+        assert_eq!(
+            fs::metadata(&binned.file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(bin.about(&binned.file).unwrap().was_at, file);
+
+        let restored = bin.put_back(&binned).unwrap();
+
+        assert_eq!(restored, file);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "secret");
+        assert!(bin.about(&binned.file).is_err());
+    }
+
+    #[test]
+    fn the_persons_home_is_found_in_passwd_and_unknown_ones_are_refused() {
+        let scratch = Scratch::new("passwd-bin");
+        let home = scratch.at("alice");
+        let file = scratch.at("note.txt");
+        let (person, group) = (getuid().as_raw(), getgid().as_raw());
+        let known = format!(
+            "root:x:0:0::/root:/bin/sh\n\
+             alice:x:{person}:{group}:Alice:/{}:/bin/sh\n\
+             relative:x:2000:2000::home/rel:/bin/sh\n\
+             empty:x:2001:2001:::/bin/sh\n\
+             climbing:x:2002:2002::/home/../root:/bin/sh\n",
+            home.to_string_lossy().trim_start_matches('/')
+        );
+
+        fs::create_dir(&home).unwrap();
+        fs::write(&file, "hi").unwrap();
+
+        let bin = Bin::in_passwd(person, &known);
+        let binned = bin.take(&file).unwrap();
+
+        assert_eq!(binned.file, home.join(".local/share/Trash/files/note.txt"));
+
+        fs::write(&file, "still here").unwrap();
+
+        for missing in [9999, 2000, 2001, 2002] {
+            let refused = Bin::in_passwd(missing, &known).take(&file);
+
+            assert!(
+                matches!(refused, Err(Error::NotKnownPerson { person }) if person == missing),
+                "{missing}: {refused:?}"
+            );
+            assert!(file.exists());
+        }
+
+        assert!(matches!(Bin::nobody().take(&file), Err(Error::NobodyAsks)));
+        assert!(file.exists());
+    }
+
+    #[test]
+    fn links_inside_a_persons_home_are_never_followed_and_nothing_behind_them_changes() {
+        let (person, group) = (getuid().as_raw(), getgid().as_raw());
+
+        for (case, link_at) in [
+            ("home", ""),
+            ("local", ".local"),
+            ("share", ".local/share"),
+            ("trash", ".local/share/Trash"),
+            ("files", ".local/share/Trash/files"),
+            ("info", ".local/share/Trash/info"),
+        ] {
+            let scratch = Scratch::new(&format!("link-{case}"));
+            let outside = scratch.at("outside");
+            let home = scratch.at("home");
+            let file = scratch.at("a.txt");
+
+            fs::create_dir(&outside).unwrap();
+            fs::write(&file, "a").unwrap();
+
+            let target = if link_at.is_empty() {
+                home.clone()
+            } else {
+                let target = home.join(link_at);
+
+                fs::create_dir_all(target.parent().unwrap()).unwrap();
+                target
+            };
+
+            symlink(&outside, &target).unwrap();
+
+            let bin = Bin::in_their_home(home, person, group);
+            let outcome = bin.take(&file);
+
+            assert!(
+                matches!(outcome, Err(Error::UnsafeBin { .. })),
+                "{case}: {outcome:?}"
+            );
+            assert!(file.exists());
+            assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn a_link_standing_in_for_a_trashinfo_is_neither_written_nor_read() {
+        let scratch = Scratch::new("link-info-file");
+        let home = scratch.at("home");
+        let outside = scratch.at("outside.txt");
+        let file = scratch.at("a.txt");
+        let (person, group) = (getuid().as_raw(), getgid().as_raw());
+
+        let bin = Bin::in_their_home(home.clone(), person, group);
+
+        fs::create_dir(&home).unwrap();
+        bin.prepare().unwrap();
+        fs::write(&outside, "untouched").unwrap();
+        symlink(
+            &outside,
+            home.join(".local/share/Trash/info/a.txt.trashinfo"),
+        )
+        .unwrap();
+        fs::write(&file, "a").unwrap();
+
+        let binned = bin.take(&file).unwrap();
+
+        assert_eq!(binned.file, home.join(".local/share/Trash/files/a (2).txt"));
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "untouched");
+        assert!(matches!(
+            bin.about(&home.join(".local/share/Trash/files/a.txt")),
+            Err(Error::UnsafeBin { .. })
+        ));
+    }
+
+    #[test]
+    fn an_absent_or_foreign_home_is_refused_and_never_uses_another_bin() {
+        let scratch = Scratch::new("unsafe-home");
+        let missing = scratch.at("absent");
+        let home = scratch.at("home");
+        let file = scratch.at("a.txt");
+        let (person, group) = (getuid().as_raw(), getgid().as_raw());
+
+        fs::create_dir(&home).unwrap();
+        fs::write(&file, "a").unwrap();
+
+        let absent = Bin::in_their_home(missing.clone(), person, group).take(&file);
+
+        assert!(matches!(absent, Err(Error::UnsafeBin { path }) if path == missing));
+        assert!(!missing.exists());
+        assert!(file.exists());
+
+        let foreign = Bin::in_their_home(home.clone(), person.wrapping_add(1), group).take(&file);
+
+        assert!(matches!(foreign, Err(Error::UnsafeBin { path }) if path == home));
+        assert!(!home.join(".local").exists());
+        assert!(file.exists());
+
+        let stranger = Bin::in_their_home(home, person, group).put_back(&Binned {
+            file: PathBuf::from("/tmp/not-theirs/files/a.txt"),
+            was_at: file,
+        });
+
+        assert!(matches!(stranger, Err(Error::UnsafeBin { .. })));
     }
 }

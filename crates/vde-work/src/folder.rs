@@ -122,11 +122,12 @@ impl Entry {
 
 impl Folder {
     pub fn read(path: PathBuf, mimes: &Mimes) -> Result<Self> {
-        let bin = Bin::of_the_person();
+        Self::read_with(path, mimes, &Bin::of_the_person())
+    }
 
-        if path == bin.files() && !path.exists() {
-            bin.prepare()
-                .map_err(|source| Error::written(&path, source))?;
+    pub(crate) fn read_with(path: PathBuf, mimes: &Mimes, bin: &Bin) -> Result<Self> {
+        if !bin.files().as_os_str().is_empty() && path == bin.files() && !path.exists() {
+            bin.prepare()?;
         }
 
         match entries_of(&path, mimes) {

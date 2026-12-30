@@ -112,7 +112,9 @@ password to polkit's own helper. It is a process of its own that opens nothing u
 Files of the machine itself are read and changed by `vde-helper`, which `pkexec` starts once the person agreed and which
 ends with the window that asked. It does what `vde-work` does for the window otherwise, and nothing else. A path is
 settled once and then opened without following a link anywhere on it, so that nobody whose folder is worked in leads the
-machine to a file of its own.
+machine to a file of its own. What the administrator throws away goes to the bin of the person who asked (`PKEXEC_UID`),
+below the home named in `/etc/passwd` (or that drive's own bin), never to root's: its folders and notes are opened
+without following links and given to that person, while the thrown-away file keeps its own owner and permissions.
 
 **A program that holds a secret is closed to the others.** Once a password is typed into a program of the toolkit, or it
 holds the line to `vde-helper`, the kernel lets no other program of the same person read its memory or take its files.
