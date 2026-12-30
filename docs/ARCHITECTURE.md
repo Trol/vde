@@ -92,25 +92,36 @@ hear no key before they know that they are typed into.
 **A picture of the screen is taken before it is chosen from**, so what is about to vanish can still be taken: `vde-shot`
 captures every screen as any program could, lays each picture over its own screen and cuts out what is dragged over or
 the window that is clicked. Where the windows are only parts of the shell are told, and they hand it on. The picture is
-a file and lies in the clipboard, which a process of its own keeps until something else is copied.
+a file and lies in the clipboard, which a process of its own keeps until something else is copied. A wait chosen in the
+tool takes it off the screens, waits and captures them anew. The windows were told once, at its start, so after a wait
+only parts are dragged.
 
 **What is dragged over stays until it is taken.** `Taker` lies over every screen with the picture that was taken. The frame can
 be moved and sized by its handles or the arrows, and what the editor marks with is there too, drawn by the same `Drawing`
 on the same `Board`. The whole picture is drawn as it came and only the tiles that were marked lie over it, so nothing
 has to be prepared before the first frame. One screen at a time has the frame, and the others are told so. What Enter does, where the
-file goes and what it is called, which tools are offered and whether any of this is wanted stands under `[pictures]`.
+file goes and what it is called, which tools are offered and whether any of this is wanted stands under `[pictures]`. The
+colour, the line and the tool last taken of each group are written there too, by the tool itself, on a thread of its own.
+
+**There is one bar, and what can be changed hangs by the thing it changes.** `Element::Bar` of the toolkit is a row of
+buttons, one for each group of tools, and its lists are the menus of every other program. What is offered for the chosen
+mark floats beside it, off the mark and on the screen (`placing.rs`), and at the bar while there is only a tool in the
+hand. A bar wider than the screen leaves the words off its buttons and keeps the signs. The loupe beside the pointer is
+drawn from the pixels that were captured, the few around the pointer and no others. A list of a surface that covers a
+screen is a popup handed to that surface by `get_popup` of `wlr-layer-shell`.
 
 **What is marked stays a thing and never becomes paint.** The board holds the bare picture and a list of `Thing`s over it, each with
 the brush and the points it was made of, so it can be picked up, moved, pulled by its ends, given another colour or taken away. A step
 back is the list as it was. What is in the hand is taken out of the list and drawn on top, and only the tiles it touches are made anew.
 Text is typed on the picture itself: `Element::Lettered` gives the keys and the input method to a field that the application draws.
 
-**A picture is marked at its own size, and what is seen is what is saved.** The editor (`vde-shot edit`) holds the picture
-in tiles and draws the marks into them itself, so that the window only shows those very pixels and saving puts them side by
-side. A stroke redraws the tiles it changes and no others. A step keeps what those tiles held before, never as a picture
-that was shown, so that the screen's memory holds nothing of it. What is pixelated is replaced by the mean of squares no
-smaller than a set size, so that nothing finer than that is left in the file. The toolkit's `Canvas` is what shows it: it
-fits the picture, zooms it by Ctrl and the wheel, and tells where it was drawn on in shares of the picture.
+**A picture is marked at its own size, and what is seen is what is saved.** The editor (`vde-shot edit`) holds the
+picture in tiles and draws the marks into them itself, so that the window only shows those very pixels and saving puts
+them side by side. A stroke redraws the tiles it changes and no others. A step keeps what those tiles held before, never
+as a picture that was shown, so that the screen's memory holds nothing of it. What is pixelated is replaced by the mean
+of squares no smaller than a set size, and what is blurred by those means run smoothly into one another, so that nothing
+finer than that is left in the file. The toolkit's `Canvas` is what shows it: it fits the picture, zooms it by Ctrl and
+the wheel, and tells where it was drawn on in shares of the picture.
 
 **A program that hangs is noticed when it matters**: once it is clicked, written to or asked to close it is pinged, at most
 once a second. One that says nothing for six seconds is hung until it does, and the panel asks whether to end it. Nothing

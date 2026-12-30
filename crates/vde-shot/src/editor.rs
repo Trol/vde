@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -7,22 +8,28 @@ use std::{
 
 use vde_core::{Chord, Key, Modifiers, Rect, Rgb, Size};
 use vde_toolkit::{
-    App, Canvas, Command, Desk, Element, Frame, Pen, Stroke, Tone, Written,
-    config::{Pictures, Settings},
-    widgets::{Icon, Question},
+    Afloat, App, Canvas, Command, Desk, Element, Frame, Leaf, Pen, Stroke, Tone, Written,
+    config::{Afterwards, Pictures, Settings},
+    widgets::{self, Icon, Question},
 };
 use vde_work::{Asked, name_of};
 
 use crate::{
     asking,
+    bar::{self, Act, Offered},
     board::Board,
     drawing::{Drawing, Opened},
     error::{Error, Result},
     kept,
     marks::{At, Tool},
     outline::{self, Scene},
-    tools::{self, Turn},
+    placing,
+    tools::{self, Keeps, Rack, Turn},
 };
+
+const PICTURE: &str = "picture";
+const BELOW_THE_BAR: f32 = 10.0;
+const BAR: f32 = 48.0;
 
 #[derive(Clone)]
 pub enum Message {
@@ -47,6 +54,8 @@ pub enum Message {
         number: u64,
         kept: Arc<Result<PathBuf>>,
     },
+    Usual,
+    Close,
     Discard,
 }
 
@@ -60,7 +69,10 @@ enum Closing {
 pub struct Editor {
     path: PathBuf,
     drawing: Drawing,
-    tools: Vec<Tool>,
+    rack: Rack,
+    keeps: Keeps,
+    afterwards: Afterwards,
+    picture_at: Rc<Cell<widgets::Rect>>,
     over: Option<At>,
     failed: Option<String>,
     is_saving: bool,
@@ -70,17 +82,33 @@ pub struct Editor {
     asked: Asked,
 }
 
+impl From<Act> for Message {
+    fn from(act: Act) -> Self {
+        match act {
+            Act::Use(tool) => Self::Pick(tool),
+            Act::Turn(turn) => Self::Turn(turn),
+            Act::Erase => Self::Erase,
+            Act::Written => Self::Written,
+            Act::Undo => Self::Undo,
+            Act::Redo => Self::Redo,
+            Act::Copy => Self::Copy,
+            Act::Save => Self::Save,
+            Act::SaveAs => Self::SaveAs,
+            Act::Edit | Act::Usual => Self::Usual,
+            Act::Leave => Self::Close,
+        }
+    }
+}
+
 impl Editor {
     pub fn of(path: PathBuf, pictures: &Pictures) -> Self {
         Self {
             path,
             drawing: Drawing::by(pictures, Tool::Arrow),
-            tools: {
-                let mut tools = tools::all_of(pictures);
-
-                tools.insert(1, Tool::Crop);
-                tools
-            },
+            rack: Rack::of(pictures).with_the_crop(),
+            keeps: tools::keeps_nothing,
+            afterwards: pictures.afterwards,
+            picture_at: Rc::default(),
             over: None,
             failed: None,
             is_saving: false,
@@ -89,6 +117,11 @@ impl Editor {
             closes_once_done: false,
             asked: Asked::default(),
         }
+    }
+
+    #[must_use]
+    pub fn kept_by(self, keeps: Keeps) -> Self {
+        Self { keeps, ..self }
     }
 
     fn take(&mut self, opened: &Result<Opened>) {
@@ -229,52 +262,85 @@ impl Editor {
         desk.close();
     }
 
-    fn toolbar(&self) -> Element<Message> {
-        let can = |means: Message| self.drawing.board.is_some().then_some(means);
-        let mut all: Vec<Element<Message>> = self
-            .tools
-            .iter()
-            .map(|tool| {
-                tools::button(
-                    *tool,
-                    self.drawing.brush.tool == *tool,
-                    Message::Pick(*tool),
-                )
-            })
-            .collect();
+    fn offered(&self) -> Offered {
+        let usual = match self.afterwards {
+            Afterwards::SaveAndCopy => (Icon::Check, "Save and copy"),
+            Afterwards::Copy => (Icon::Copy, "Copy"),
+            Afterwards::Save | Afterwards::Edit => (Icon::Save, "Save"),
+        };
 
-        all.push(Element::Spread);
-        all.extend(tools::undo_and_redo(
-            &self.drawing,
-            Message::Undo,
-            Message::Redo,
-        ));
-        all.extend([
-            Element::Fence(0.5),
-            Element::icon(Icon::Copy, can(Message::Copy)).told("Copy (Ctrl+C)"),
-            Element::icon(Icon::Save, can(Message::Save)).told("Save (Ctrl+S)"),
-            Element::icon(Icon::SaveAs, can(Message::SaveAs)).told("Save as (Ctrl+Shift+S)"),
-        ]);
-
-        Element::row(all)
+        Offered {
+            usual,
+            copies: self.afterwards != Afterwards::Copy,
+            saves: !matches!(self.afterwards, Afterwards::Save | Afterwards::Edit),
+            opens_the_editor: false,
+            is_ready: self.drawing.board.is_some(),
+        }
     }
 
-    fn footer(&self) -> Element<Message> {
-        let mut all = tools::options(&self.drawing.brush_for_options(), Message::Turn);
+    fn usual(&mut self, desk: &mut Desk<Message>) {
+        match self.afterwards {
+            Afterwards::SaveAndCopy => {
+                self.save(desk);
+                self.copy(desk);
+            }
 
-        if self.drawing.has_chosen() {
-            all.push(Element::icon(Icon::Trash, Some(Message::Erase)).told("Remove (Delete)"));
+            Afterwards::Copy => self.copy(desk),
+            Afterwards::Save | Afterwards::Edit => self.save(desk),
+        }
+    }
+
+    fn afloat(&self, crop: Rect) -> Vec<Afloat<Message>> {
+        const FROM_THE_CORNER: (f32, f32) = (14.0, 4.0);
+        const BESIDE_THE_BAR: f32 = 8.0;
+
+        let mut all = vec![Afloat {
+            place: Rc::new(|over, (width, _), measure| {
+                let (beside, below) = FROM_THE_CORNER;
+
+                (
+                    over.right() - width - measure.of(beside),
+                    over.y + measure.of(below),
+                )
+            }),
+            inner: Element::Zoom(PICTURE.to_owned()),
+        }];
+        let mark = self.drawing.chosen_area();
+        let is_being_moved = mark.is_none() && self.drawing.has_chosen();
+
+        if !is_being_moved && let Some(options) = bar::options(&self.drawing) {
+            let picture_at = Rc::clone(&self.picture_at);
+
+            all.push(Afloat {
+                place: Rc::new(move |over, size, measure| {
+                    let bar = widgets::Rect::new(
+                        over.x,
+                        over.bottom() - measure.of(BELOW_THE_BAR + BAR),
+                        over.width,
+                        measure.of(BAR),
+                    );
+
+                    match mark {
+                        Some(mark) => {
+                            let scene = Scene {
+                                picture: crop,
+                                on_the_screen: picture_at.get(),
+                            };
+
+                            placing::of_the_options(scene.area(mark), bar, over, size, measure)
+                        }
+
+                        None => (
+                            (over.x + (over.width - size.0) / 2.0).round(),
+                            bar.y - measure.of(BESIDE_THE_BAR) - size.1,
+                        ),
+                    }
+                }),
+                inner: options,
+            });
         }
 
-        all.push(Element::Spread);
-
-        if let Some(board) = &self.drawing.board {
-            let Size { width, height } = board.crop().size;
-
-            all.push(Element::toned(format!("{width} × {height}"), Tone::Faint));
-        }
-
-        Element::row(all)
+        all
     }
 
     fn over(&self) -> Option<Pen> {
@@ -283,8 +349,11 @@ impl Editor {
             .then(|| self.drawing.cut_out())
             .flatten();
         let shown = self.drawing.shown();
+        let picture_at = Rc::clone(&self.picture_at);
 
         Some(Rc::new(move |picture, on| {
+            picture_at.set(picture);
+
             let across = |x: f32| {
                 picture.x
                     + (x - crop.origin.x as f32) * picture.width / crop.size.width.max(1) as f32
@@ -360,19 +429,30 @@ impl Editor {
     }
 
     fn body(&self) -> Element<Message> {
-        const AROUND: f32 = 14.0;
+        const AROUND: (f32, f32) = (14.0, 4.0);
+        const ABOVE_THE_PICTURE: f32 = 30.0;
+
+        let bar = Element::middle(bar::tools(&self.rack, &self.drawing, self.offered()));
 
         if let Some(board) = &self.drawing.board {
+            let crop = board.crop();
             let canvas = Canvas {
-                key: "picture".to_owned(),
-                size: board.crop().size,
+                key: PICTURE.to_owned(),
+                size: crop.size,
                 tall: 0.0,
                 pieces: board.pieces().into(),
                 over: self.over(),
                 stroked: Rc::new(Message::Stroke),
             };
+            let (beside, above) = AROUND;
 
-            return Element::around(AROUND, AROUND, self.typed_on(canvas, board.crop()));
+            return Element::stacked(vec![
+                Element::gap(ABOVE_THE_PICTURE),
+                Element::around(beside, above, self.typed_on(canvas, crop)),
+                bar,
+                Element::gap(BELOW_THE_BAR),
+            ])
+            .under(self.afloat(crop));
         }
 
         let told = match &self.failed {
@@ -380,10 +460,12 @@ impl Editor {
             None => Element::toned("Opening the picture…", Tone::Faint),
         };
 
-        Element::column(vec![
+        Element::stacked(vec![
             Element::Spread,
             Element::middle(told),
             Element::Spread,
+            bar,
+            Element::gap(BELOW_THE_BAR),
         ])
     }
 }
@@ -428,10 +510,14 @@ impl App for Editor {
     fn view(&self) -> Element<Message> {
         Element::framed(Frame {
             aside: None,
-            head: Some(self.toolbar()),
+            head: None,
             body: self.body(),
-            foot: Some(self.footer()),
+            foot: None,
         })
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
+        (name == bar::PALETTE && self.drawing.board.is_some()).then(|| bar::palette(&self.drawing))
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
@@ -445,11 +531,17 @@ impl App for Editor {
         match message {
             Message::Opened(opened) => self.take(&opened),
 
-            Message::Pick(tool) => self.drawing.pick(tool),
+            Message::Pick(tool) => {
+                self.drawing.pick(tool);
+
+                if self.rack.used(tool) {
+                    (self.keeps)(self.drawing.brush, self.rack.recent());
+                }
+            }
 
             Message::Turn(turn) => {
                 self.drawing.change_the_brush(|brush| turn.make(brush));
-                tools::remember(self.drawing.brush);
+                (self.keeps)(self.drawing.brush, self.rack.recent());
             }
 
             Message::Erase => self.drawing.erase(),
@@ -518,6 +610,8 @@ impl App for Editor {
                 }
             }
 
+            Message::Usual => self.usual(desk),
+            Message::Close => self.asked_to_close(desk),
             Message::Discard => self.leave(desk),
         }
     }
@@ -568,6 +662,29 @@ impl App for Editor {
             }
         }
 
+        if self.drawing.writing.is_some() {
+            return commands;
+        }
+
+        commands.push(
+            Command::new(Icon::Check, "Finish", Message::Usual)
+                .on(Chord::new(Modifiers::NONE, Key::Enter)),
+        );
+
+        for tool in self
+            .rack
+            .groups(self.drawing.brush.tool)
+            .into_iter()
+            .flat_map(|group| group.members)
+        {
+            let (icon, name, key) = tools::told(tool);
+
+            commands.push(
+                Command::new(icon, name, Message::Pick(tool))
+                    .on(Chord::new(Modifiers::NONE, Key::Letter(key))),
+            );
+        }
+
         commands
     }
 }
@@ -575,7 +692,9 @@ impl App for Editor {
 pub fn run(path: PathBuf) -> Result<()> {
     let pictures = Settings::load().unwrap_or_default().pictures;
 
-    Ok(vde_toolkit::run(Editor::of(path, &pictures))?)
+    let editor = Editor::of(path, &pictures).kept_by(tools::remember);
+
+    Ok(vde_toolkit::run(editor)?)
 }
 
 fn opened(path: &Path) -> Result<Opened> {

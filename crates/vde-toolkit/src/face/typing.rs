@@ -422,7 +422,8 @@ impl<A: App> Face<A> {
                     | Deed::OpenTheMenu
                     | Deed::Offer(_)
                     | Deed::Raise(_)
-                    | Deed::Strike(_),
+                    | Deed::Strike(_)
+                    | Deed::Zoom { .. },
                 ),
                 key,
             ) if is_enter(key) || key == Key::Letter(' ') => {

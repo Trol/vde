@@ -11,13 +11,14 @@ use crate::{
     app::{App, Place, TabAsked},
     desk::Wish,
     element::{Shuffle, Stroke, Turned, Zoom},
-    page::{BarOf, Deed, Field, Typed, Widening},
+    page::{BarOf, Deed, Field, Seeing, Typed, Widening},
 };
 
 const STEPS_AFTER: Duration = Duration::from_millis(400);
 const STEPS_EVERY: Duration = Duration::from_millis(45);
 const REMEMBERED: Duration = Duration::from_millis(90);
 const AGAIN_WITHIN: u32 = 400;
+const HOLDS_FOR: Duration = Duration::from_millis(400);
 const AGAIN_AS_NEAR_AS: f32 = 6.0;
 const MOVES_A_TAB: f32 = 6.0;
 const SHUFFLES_AFTER: f32 = 8.0;
@@ -932,7 +933,12 @@ impl<A: App> Face<A> {
 
             (PointerButton::Right, _) => {
                 self.focused = Some(who);
-                self.open_the_menu(who, (x, y), false);
+
+                if self.page.holds.contains(&who) {
+                    self.open_the_menu_beside(who, false);
+                } else {
+                    self.open_the_menu(who, (x, y), false);
+                }
             }
 
             (PointerButton::Left, Deed::Slide { .. }) => {
@@ -979,9 +985,37 @@ impl<A: App> Face<A> {
                 }
 
                 self.holding = Some(Holding::Target(who));
+
+                if self.page.holds.contains(&who) {
+                    self.holds_at = Some((now + HOLDS_FOR, who));
+                }
             }
 
             _ => {}
+        }
+    }
+
+    fn open_the_menu_beside(&mut self, who: u64, is_led_by_keys: bool) {
+        if let Some(rect) = self.page.of(who).map(|target| target.rect) {
+            self.open_the_menu(who, (rect.x, rect.bottom()), is_led_by_keys);
+            self.menu_beside = Some(self.beside(rect));
+        }
+    }
+
+    pub(super) fn open_what_is_held(&mut self, now: Instant) {
+        let Some((_, who)) = self.holds_at.take_if(|(due, _)| *due <= now) else {
+            return;
+        };
+
+        if self.holding != Some(Holding::Target(who)) {
+            return;
+        }
+
+        self.holding = None;
+
+        if self.under().1.is_some_and(|(under, _)| under == who) {
+            self.settle(now);
+            self.open_the_menu_beside(who, false);
         }
     }
 
@@ -1043,6 +1077,23 @@ impl<A: App> Face<A> {
         self.is_stale = true;
     }
 
+    fn zoom_a_canvas(&mut self, key: &str, notches: Option<f32>) {
+        let Some((_, easel)) = self.page.easels.iter().find(|(_, easel)| easel.key == key) else {
+            return;
+        };
+        let middle = (
+            easel.view.x + easel.view.width / 2.0,
+            easel.view.y + easel.view.height / 2.0,
+        );
+        let seeing = notches.map_or_else(
+            || Seeing::fitted(easel.seeing.size),
+            |notches| easel.zoomed(middle, notches),
+        );
+
+        self.canvases.insert(easel.key.clone(), seeing);
+        self.is_stale = true;
+    }
+
     pub fn release(&mut self, button: PointerButton, now: Instant) {
         self.settle(now);
         self.is_stale = true;
@@ -1066,6 +1117,7 @@ impl<A: App> Face<A> {
         }
 
         self.steps_at = None;
+        self.holds_at = None;
 
         match self.holding.take() {
             Some(Holding::Shuffled {
@@ -1120,12 +1172,8 @@ impl<A: App> Face<A> {
         match self.deed(who) {
             Some(Deed::Say(means)) => self.say(means, now),
 
-            Some(Deed::OpenTheMenu) => {
-                if let Some(rect) = self.page.of(who).map(|target| target.rect) {
-                    self.open_the_menu(who, (rect.x, rect.bottom()), self.is_led_by_keys);
-                    self.menu_beside = Some(self.beside(rect));
-                }
-            }
+            Some(Deed::OpenTheMenu) => self.open_the_menu_beside(who, self.is_led_by_keys),
+            Some(Deed::Zoom { key, notches }) => self.zoom_a_canvas(&key, notches),
 
             Some(Deed::Offer(offers)) => self.open_the_list(who, &offers),
 

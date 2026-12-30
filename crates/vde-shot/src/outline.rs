@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use vde_core::{Rect, Size};
+use vde_core::{Rect, Rgb, Size};
 use vde_toolkit::{
     Element, Lettered, Written,
     widgets::{self, Sketch},
@@ -11,8 +11,6 @@ use crate::{
     marks::At,
     things::Area,
 };
-
-const RIM: f32 = 1.5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Scene {
@@ -32,7 +30,7 @@ impl Scene {
         )
     }
 
-    fn area(&self, area: Area) -> widgets::Rect {
+    pub fn area(&self, area: Area) -> widgets::Rect {
         let (left, top) = self.point(area.from);
         let (right, bottom) = self.point(area.to);
 
@@ -46,43 +44,108 @@ impl Scene {
 }
 
 pub fn draw(shown: &Shown, scene: Scene, on: &mut Sketch<'_>) {
-    const HANDLE: f32 = 9.0;
+    const GRIP: f32 = 4.0;
     const SEEN_THROUGH: f32 = 0.35;
 
     let accent = on.wear.accent;
-    let ground = on.wear.ground;
-    let rim = on.of(RIM).max(1.0);
 
     for area in &shown.selected {
         on.faded(scene.area(*area), accent, SEEN_THROUGH, 0.0);
     }
 
     if let Some(around) = shown.around {
-        let radius = if shown.grips.is_empty() {
-            on.of(4.0)
-        } else {
-            0.0
-        };
-
-        on.border(scene.area(around), accent, radius, rim);
+        dashed_around(scene.area(around), on);
     }
 
     for grip in &shown.grips {
-        let (x, y) = scene.point(*grip);
-        let side = on.of(HANDLE).round();
-        let handle = widgets::Rect::new(
-            (x - side / 2.0).round(),
-            (y - side / 2.0).round(),
-            side,
-            side,
-        );
-
-        on.fill(handle, ground, side / 2.0);
-        on.fill(handle.inset(rim), accent, side / 2.0 - rim);
+        handle(scene.point(*grip), GRIP, on);
     }
 
     if let Some(caret) = shown.caret {
         on.fill(caret_of(caret, scene, on.of(2.0).max(1.0)), accent, 0.0);
+    }
+}
+
+pub fn handle((x, y): (f32, f32), radius: f32, on: &mut Sketch<'_>) {
+    const RING: f32 = 1.75;
+    const HALO: f32 = 1.5;
+    const SHADE: f32 = 0.3;
+
+    let wear = *on.wear;
+    let around = |radius: f32| {
+        let side = (2.0 * radius).round();
+
+        widgets::Rect::new(
+            (x - side / 2.0).round(),
+            (y - side / 2.0).round(),
+            side,
+            side,
+        )
+    };
+    let outer = around(on.of(radius + RING / 2.0));
+    let inner = around(on.of(radius - RING / 2.0));
+    let halo = around(on.of(radius + HALO));
+
+    on.faded(halo, Rgb::new(0, 0, 0), SHADE, halo.width / 2.0);
+    on.fill(outer, light_of(wear.text, wear.ground), outer.width / 2.0);
+    on.fill(inner, wear.accent, inner.width / 2.0);
+}
+
+fn light_of(one: Rgb, other: Rgb) -> Rgb {
+    let brightness = |colour: Rgb| {
+        299 * u32::from(colour.red) + 587 * u32::from(colour.green) + 114 * u32::from(colour.blue)
+    };
+
+    if brightness(one) > brightness(other) {
+        one
+    } else {
+        other
+    }
+}
+
+fn dashed_around(around: widgets::Rect, on: &mut Sketch<'_>) {
+    const DASH: f32 = 5.0;
+
+    let wear = *on.wear;
+    let light = light_of(wear.text, wear.ground);
+    let thin = on.of(1.5).max(1.0).round();
+    let dash = on.of(DASH).round().max(1.0);
+    let sides = [
+        (
+            widgets::Rect::new(around.x, around.y, around.width, thin),
+            true,
+        ),
+        (
+            widgets::Rect::new(around.x, around.bottom() - thin, around.width, thin),
+            true,
+        ),
+        (
+            widgets::Rect::new(around.x, around.y, thin, around.height),
+            false,
+        ),
+        (
+            widgets::Rect::new(around.right() - thin, around.y, thin, around.height),
+            false,
+        ),
+    ];
+
+    for (side, is_across) in sides {
+        on.fill(side, light, 0.0);
+
+        let length = if is_across { side.width } else { side.height };
+        let mut from = 0.0;
+
+        while from < length {
+            let long = dash.min(length - from);
+            let part = if is_across {
+                widgets::Rect::new(side.x + from, side.y, long, thin)
+            } else {
+                widgets::Rect::new(side.x, side.y + from, thin, long)
+            };
+
+            on.fill(part, wear.accent, 0.0);
+            from += 2.0 * dash;
+        }
     }
 }
 

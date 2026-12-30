@@ -54,8 +54,10 @@ impl Spot {
 
         let popup = shell.get_popup(parent, &positioner, queue, ());
 
-        if let Frame::Part(part) = of {
-            part.get_popup(&popup);
+        match of {
+            Frame::Part(part) => part.get_popup(&popup),
+            Frame::Cover(cover) => cover.get_popup(&popup),
+            Frame::Window(_) | Frame::Popup(_) => {}
         }
 
         if self.takes_the_keys {

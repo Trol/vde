@@ -1,12 +1,12 @@
 use std::{rc::Rc, sync::mpsc::Sender};
 
-use vde_core::{Chord, Key, Modifiers, Picture, Rgb};
+use vde_core::{Chord, Key, Modifiers, Picture};
 use vde_toolkit::{
     App, Command, Desk, Drawn, Element, Place, Stroke,
     widgets::{Icon, Ink, Rect, Sketch},
 };
 
-use crate::part::colour_at;
+use crate::{loupe, part::colour_at};
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -63,7 +63,7 @@ impl App for Cover {
 
     fn view(&self) -> Element<Message> {
         let picture = self.picture.clone();
-        let (pixel, colour) = (self.pixel(), self.colour());
+        let (over, pixel) = (self.over, self.pixel());
 
         Element::Drawn(Drawn {
             wide: None,
@@ -71,8 +71,13 @@ impl App for Cover {
             draw: Rc::new(move |screen, on| {
                 on.picture(screen, &picture);
 
-                if let (Some(pixel), Some(colour)) = (pixel, colour) {
-                    draw_a_glass((screen, on), &picture, pixel, colour);
+                if let (Some((across, down)), Some(pixel)) = (over, pixel) {
+                    let pointer = (
+                        screen.x + across * screen.width,
+                        screen.y + down * screen.height,
+                    );
+
+                    loupe::draw(screen, on, &picture, pixel, pointer);
                 }
 
                 draw_a_hint(screen, on, "Click a colour. Escape takes none");
@@ -131,72 +136,6 @@ pub fn draw_a_hint(screen: Rect, on: &mut Sketch<'_>, text: &str) {
     );
 
     draw_a_pill(at, on, text);
-}
-
-fn draw_a_glass(
-    (screen, on): (Rect, &mut Sketch<'_>),
-    picture: &Picture,
-    (x, y): (i32, i32),
-    [red, green, blue]: [u8; 3],
-) {
-    const REACH: i32 = 5;
-    const SIDE: f32 = 11.0;
-
-    let side = on.of(SIDE).round();
-    let across = side * (2 * REACH + 1) as f32;
-    let (label, away) = (on.of(30.0), on.of(20.0));
-    let size = picture.size;
-    let (at_x, at_y) = (
-        screen.x + (x as f32 + 0.5) / size.width as f32 * screen.width,
-        screen.y + (y as f32 + 0.5) / size.height as f32 * screen.height,
-    );
-
-    let left = if at_x + away + across > screen.right() {
-        at_x - away - across
-    } else {
-        at_x + away
-    };
-    let top = if at_y + away + across + label > screen.bottom() {
-        at_y - away - across - label
-    } else {
-        at_y + away
-    };
-
-    let glass = Rect::new(left.round(), top.round(), across, across + label);
-    let (ground, ink, accent) = (on.wear.raised, on.wear.text, on.wear.accent);
-
-    on.card(glass, ground, 0.0);
-
-    for down in -REACH..=REACH {
-        for right in -REACH..=REACH {
-            if let Some([red, green, blue]) = colour_at(picture, (x + right, y + down)) {
-                let cell = Rect::new(
-                    glass.x + (right + REACH) as f32 * side,
-                    glass.y + (down + REACH) as f32 * side,
-                    side,
-                    side,
-                );
-
-                on.fill(cell, Rgb::new(red, green, blue), 0.0);
-            }
-        }
-    }
-
-    let middle = Rect::new(
-        glass.x + REACH as f32 * side,
-        glass.y + REACH as f32 * side,
-        side,
-        side,
-    );
-    let named = Rect::new(glass.x, glass.y + across, across, label);
-    let width = on.of(2.0);
-
-    on.border(middle, accent, 0.0, width);
-    on.middle(
-        named,
-        &format!("#{red:02x}{green:02x}{blue:02x}"),
-        Ink::of(ink, ground),
-    );
 }
 
 #[cfg(test)]

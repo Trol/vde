@@ -77,13 +77,14 @@ impl Thing {
 
             What::Words { at, text } => {
                 let written = brush.written(fonts, *at, text);
-                let from = at.moved(0.0, -written.line / 2.0);
+                let beside = brush.beside_the_words();
+                let from = at.moved(-beside, -written.line / 2.0);
 
                 (
                     written.mark,
                     Area {
                         from,
-                        to: from.moved(written.width, written.height),
+                        to: from.moved(written.width + 2.0 * beside, written.height),
                     },
                 )
             }
@@ -170,7 +171,9 @@ impl Thing {
                 .map(|(end, at)| (Grip::End(end), *at))
                 .collect(),
 
-            Tool::Box | Tool::Ellipse | Tool::Pixelate => {
+            Tool::Box | Tool::Ellipse | Tool::Pixelate | Tool::Blur => {
+                const LEAST_FOR_THE_MIDDLE: f32 = 40.0;
+
                 let Some((from, to)) = self.corners() else {
                     return Vec::new();
                 };
@@ -187,12 +190,40 @@ impl Thing {
                     (Grip::Sides(sides), At::new(x, y))
                 };
 
-                vec![
+                let mut grips = vec![
                     corner(true, true),
                     corner(false, true),
                     corner(true, false),
                     corner(false, false),
-                ]
+                ];
+                let middle = At::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+                let side = |left, top, right, bottom, at| {
+                    let sides = Sides {
+                        left,
+                        top,
+                        right,
+                        bottom,
+                    };
+
+                    (Grip::Sides(sides), at)
+                };
+                let least = LEAST_FOR_THE_MIDDLE * self.brush.unit;
+
+                if to.x - from.x >= least {
+                    grips.extend([
+                        side(false, true, false, false, At::new(middle.x, from.y)),
+                        side(false, false, false, true, At::new(middle.x, to.y)),
+                    ]);
+                }
+
+                if to.y - from.y >= least {
+                    grips.extend([
+                        side(true, false, false, false, At::new(from.x, middle.y)),
+                        side(false, false, true, false, At::new(to.x, middle.y)),
+                    ]);
+                }
+
+                grips
             }
 
             _ => Vec::new(),
@@ -205,7 +236,9 @@ impl Thing {
 
     pub fn is_at(&self, at: At, reach: f32) -> bool {
         match (&self.mark, &self.what) {
-            (Mark::Pixelated { area, .. }, _) => Area::around(*area).holds(at, 0.0),
+            (Mark::Pixelated { area, .. } | Mark::Blurred { area, .. }, _) => {
+                Area::around(*area).holds(at, 0.0)
+            }
             (_, What::Words { .. }) => self.area.holds(at, reach),
 
             (mark, _) => {

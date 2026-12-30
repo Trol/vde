@@ -6,7 +6,7 @@ use std::{
 use parking_lot::Mutex;
 use vde_core::{Pixels, Rect, Size};
 use vde_toolkit::{
-    config::{Filling, Pictures, Stroked},
+    config::{Backing, Filling, Pictures, Stroked},
     render::Fonts,
     widgets::TextField,
 };
@@ -84,6 +84,10 @@ impl Opened {
             thickness: Stroked::Medium,
             filling: Filling::Outline,
             is_rounded: false,
+            is_dashed: false,
+            letters: Pictures::TEXT_SIZE,
+            is_bold: true,
+            backing: Backing::None,
             unit: 1.0,
         };
 
@@ -159,6 +163,10 @@ impl Drawing {
                 thickness: pictures.stroke,
                 filling: pictures.filling,
                 is_rounded: pictures.is_rounded,
+                is_dashed: pictures.is_dashed,
+                letters: pictures.text_size,
+                is_bold: pictures.is_bold,
+                backing: pictures.backing,
                 unit: 1.0,
             },
             writing: None,
@@ -211,10 +219,6 @@ impl Drawing {
             (None, Some(thing)) => thing.brush,
             (None, None) => self.brush,
         }
-    }
-
-    pub fn options_for(&self) -> Tool {
-        self.brush_for_options().tool
     }
 
     fn reach(&self) -> f32 {
@@ -611,7 +615,7 @@ impl Drawing {
             return;
         };
 
-        writing.line = 2.0 * (writing.at.y - thing.area.from.y);
+        writing.line = writing.brush.line_height(&mut fonts.lock());
         writing.area = thing.area;
         board.draw(thing);
     }
@@ -682,6 +686,28 @@ impl Drawing {
         if let Some(board) = &mut self.board {
             board.redo();
         }
+    }
+
+    pub fn chosen_area(&self) -> Option<Area> {
+        if let Some(writing) = &self.writing {
+            return Some(writing.area.grown(self.reach()));
+        }
+
+        if matches!(
+            self.hand,
+            Some(
+                Hand::Draws(_)
+                    | Hand::Carries {
+                        is_lifted: true,
+                        ..
+                    }
+            )
+        ) {
+            return None;
+        }
+
+        self.chosen_thing()
+            .map(|thing| thing.area.grown(self.reach()))
     }
 
     pub fn shown(&self) -> Shown {
@@ -875,7 +901,7 @@ mod tests {
 
         assert!(drawing.has_chosen());
 
-        drag(&mut drawing, (150.0, 100.0), (160.0, 120.0));
+        drag(&mut drawing, (125.0, 100.0), (135.0, 120.0));
 
         assert_eq!(
             ends(&drawing),
@@ -887,6 +913,13 @@ mod tests {
         assert_eq!(
             ends(&drawing),
             Some((At::new(110.0, 120.0), At::new(240.0, 200.0)))
+        );
+
+        drag(&mut drawing, (175.0, 200.0), (175.0, 230.0));
+
+        assert_eq!(
+            ends(&drawing),
+            Some((At::new(110.0, 120.0), At::new(240.0, 230.0)))
         );
 
         let unit = drawing.brush.unit;

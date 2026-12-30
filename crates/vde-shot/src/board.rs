@@ -27,7 +27,20 @@ struct Grid {
 #[derive(Debug)]
 enum Drawn {
     Layers(Vec<(Vec<Shape>, Vec<u8>)>),
-    Pixelated(Rect),
+    Coarse(Rect),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Coarse {
+    InSquares,
+    Smoothly,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Between {
+    lower: i32,
+    upper: i32,
+    share: u32,
 }
 
 #[derive(Debug)]
@@ -296,7 +309,13 @@ impl Board {
             Mark::Pixelated { area, cell } => {
                 let (area, cell) = (*area, *cell);
 
-                self.pixelate(&mut draft, area, cell);
+                self.coarsen(&mut draft, area, cell, Coarse::InSquares);
+            }
+
+            Mark::Blurred { area, cell } => {
+                let (area, cell) = (*area, *cell);
+
+                self.coarsen(&mut draft, area, cell, Coarse::Smoothly);
             }
 
             Mark::Painted(_) | Mark::Numbered(_) => self.paint(&mut draft),
@@ -453,15 +472,17 @@ impl Board {
     }
 
     fn put_on(&self, pixels: &mut Pixels, within: Rect, mark: &Mark) {
-        if let Mark::Pixelated { area, cell } = mark {
-            if let Some(covered) = within.shared_with(area) {
-                for place in cells_of(covered, *cell, self.grid.size) {
-                    let whole = cell_area(place, *cell, self.grid.size);
+        let coarse = match mark {
+            Mark::Pixelated { area, cell } => Some((area, *cell, Coarse::InSquares)),
+            Mark::Blurred { area, cell } => Some((area, *cell, Coarse::Smoothly)),
+            Mark::Painted(_) | Mark::Numbered(_) => None,
+        };
 
-                    if let Some(part) = whole.shared_with(&covered) {
-                        fill(pixels, within, part, self.average(whole));
-                    }
-                }
+        if let Some((area, cell, coarse)) = coarse {
+            if let Some(covered) = within.shared_with(area) {
+                let mut cells = Cells::new();
+
+                self.lay_coarsely(pixels, (within, covered), (cell, coarse), &mut cells);
             }
 
             return;
@@ -554,7 +575,7 @@ impl Board {
         }
     }
 
-    fn pixelate(&mut self, draft: &mut Draft, area: Rect, cell: i32) {
+    fn coarsen(&mut self, draft: &mut Draft, area: Rect, cell: i32, coarse: Coarse) {
         let area = area.shared_with(&self.grid.whole()).unwrap_or_default();
         let wanted: BTreeMap<usize, Rect> = self
             .grid
@@ -573,9 +594,10 @@ impl Board {
         });
 
         for (tile, covered) in wanted {
-            let is_as_it_was = draft.wet.get(&tile).is_some_and(
-                |wet| matches!(wet.drawn, Drawn::Pixelated(known) if known == covered),
-            );
+            let is_as_it_was = draft
+                .wet
+                .get(&tile)
+                .is_some_and(|wet| matches!(wet.drawn, Drawn::Coarse(known) if known == covered));
 
             if is_as_it_was {
                 continue;
@@ -584,23 +606,12 @@ impl Board {
             let within = self.grid.area(tile);
             let mut pixels = Pixels::clone(&self.kept[tile]);
 
-            for (column, row) in cells_of(covered, cell, self.grid.size) {
-                let whole = cell_area((column, row), cell, self.grid.size);
-                let colour = match draft.cells.get(&(column, row)) {
-                    Some(colour) => *colour,
-
-                    None => {
-                        let colour = self.average(whole);
-
-                        draft.cells.insert((column, row), colour);
-                        colour
-                    }
-                };
-
-                if let Some(part) = whole.shared_with(&covered) {
-                    fill(&mut pixels, within, part, colour);
-                }
-            }
+            self.lay_coarsely(
+                &mut pixels,
+                (within, covered),
+                (cell, coarse),
+                &mut draft.cells,
+            );
 
             let before = draft
                 .wet
@@ -612,10 +623,62 @@ impl Board {
                 Wet {
                     before,
                     made: Arc::new(pixels.clone()),
-                    drawn: Drawn::Pixelated(covered),
+                    drawn: Drawn::Coarse(covered),
                 },
             );
             self.shown[tile] = halvings(pixels);
+        }
+    }
+
+    fn colour_of_the_cell(&self, place: (i32, i32), cell: i32, cells: &mut Cells) -> [u8; 4] {
+        *cells
+            .entry(place)
+            .or_insert_with(|| self.average(cell_area(place, cell, self.grid.size)))
+    }
+
+    fn lay_coarsely(
+        &self,
+        pixels: &mut Pixels,
+        (within, covered): (Rect, Rect),
+        (cell, coarse): (i32, Coarse),
+        cells: &mut Cells,
+    ) {
+        let size = self.grid.size;
+
+        if coarse == Coarse::InSquares {
+            for place in cells_of(covered, cell, size) {
+                if let Some(part) = cell_area(place, cell, size).shared_with(&covered) {
+                    fill(
+                        pixels,
+                        within,
+                        part,
+                        self.colour_of_the_cell(place, cell, cells),
+                    );
+                }
+            }
+
+            return;
+        }
+
+        let across: Vec<Between> = (covered.origin.x..covered.right())
+            .map(|x| between_cells(x, cell, size.width))
+            .collect();
+
+        for y in covered.origin.y..covered.bottom() {
+            let down = between_cells(y, cell, size.height);
+            let row = &mut pixels.bytes.as_chunks_mut::<4>().0[row_of(within, covered, y)];
+
+            for (pixel, along) in row.iter_mut().zip(&across) {
+                let corners = [
+                    (along.lower, down.lower),
+                    (along.upper, down.lower),
+                    (along.lower, down.upper),
+                    (along.upper, down.upper),
+                ]
+                .map(|place| self.colour_of_the_cell(place, cell, cells));
+
+                *pixel = mixed_between(corners, along.share, down.share);
+            }
         }
     }
 
@@ -673,6 +736,54 @@ pub fn tiled(pixels: &Pixels) -> Vec<Arc<Pixels>> {
     grid.all()
         .map(|tile| Arc::new(cut(pixels, grid.area(tile))))
         .collect()
+}
+
+fn between_cells(at: i32, cell: i32, length: i32) -> Between {
+    let last = cells_in(length, cell) - 1;
+    let doubled_middle = |place: i32| {
+        let to = if place < last {
+            (place + 1) * cell
+        } else {
+            length
+        };
+
+        place * cell + to
+    };
+    let doubled = 2 * at + 1;
+    let mut lower = (at / cell.max(1)).min(last);
+
+    if lower > 0 && doubled_middle(lower) > doubled {
+        lower -= 1;
+    }
+
+    if lower == last || doubled <= doubled_middle(lower) {
+        return Between {
+            lower,
+            upper: lower,
+            share: 0,
+        };
+    }
+
+    let (from, to) = (doubled_middle(lower), doubled_middle(lower + 1));
+
+    Between {
+        lower,
+        upper: lower + 1,
+        share: ((doubled - from).min(to - from) * 256 / (to - from).max(1)) as u32,
+    }
+}
+
+fn mixed_between(corners: [[u8; 4]; 4], across: u32, down: u32) -> [u8; 4] {
+    let [first, second, third, fourth] = corners;
+
+    std::array::from_fn(|part| {
+        let mixed =
+            |one: u8, other: u8| u32::from(one) * (256 - across) + u32::from(other) * across;
+        let sum = mixed(first[part], second[part]) * (256 - down)
+            + mixed(third[part], fourth[part]) * down;
+
+        ((sum + 32768) >> 16) as u8
+    })
 }
 
 fn row_of(within: Rect, part: Rect, y: i32) -> std::ops::Range<usize> {
@@ -760,7 +871,7 @@ pub mod tests {
 
     use vde_core::{Pixels, Rect, Rgb, Size};
     use vde_toolkit::{
-        config::{Filling, Stroked},
+        config::{Backing, Filling, Stroked},
         render::Fonts,
     };
 
@@ -800,6 +911,10 @@ pub mod tests {
             thickness: Stroked::Medium,
             filling: Filling::Outline,
             is_rounded: false,
+            is_dashed: false,
+            letters: 24,
+            is_bold: true,
+            backing: Backing::None,
             unit: 1.0,
         }
     }
@@ -1069,6 +1184,47 @@ pub mod tests {
 
         assert_eq!(at(&one, 99, 60), at(&striped(SIZE), 99, 60));
         assert_eq!(at(&one, 100, 59), at(&striped(SIZE), 100, 59));
+    }
+
+    #[test]
+    fn what_is_blurred_keeps_nothing_finer_than_the_squares_and_changes_smoothly() {
+        let marked = |fill: u8, at_once: bool| {
+            let mut pixels = striped(SIZE);
+            let secret = |x: i32, y: i32| (120..360).contains(&x) && (80..240).contains(&y);
+
+            for (place, pixel) in pixels.bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let (x, y) = (place as i32 % SIZE.width, place as i32 / SIZE.width);
+
+                if secret(x, y) {
+                    let ink = if (x + y) % 2 == 0 { fill } else { 255 - fill };
+
+                    *pixel = [ink, ink, ink, 255];
+                }
+            }
+
+            let mut board = Board::new(SIZE, tiled(&pixels));
+
+            if !at_once {
+                board.draw(mark(Tool::Blur, &[(100.0, 60.0), (200.0, 120.0)]));
+            }
+
+            board.draw(mark(Tool::Blur, &[(100.0, 60.0), (400.0, 260.0)]));
+            board.commit();
+            board.flat().pixels()
+        };
+        let blurred = marked(0, true);
+
+        assert_eq!(blurred, marked(255, true));
+        assert_eq!(blurred, marked(0, false));
+
+        for x in 101..399 {
+            let [before, here] = [x - 1, x].map(|x| at(&blurred, x, 150)[0]);
+
+            assert!(before.abs_diff(here) <= 8, "{x}: {before} {here}");
+        }
+
+        assert_eq!(at(&blurred, 99, 60), at(&striped(SIZE), 99, 60));
+        assert_eq!(at(&blurred, 100, 59), at(&striped(SIZE), 100, 59));
     }
 
     #[test]

@@ -22,6 +22,7 @@ wayland-protocols-wlr = { workspace = true, features = ["client"] }
 [dev-dependencies]
 vde-protocol = { workspace = true, features = ["client", "server"] }
 wayland-protocols = { workspace = true, features = ["client", "server", "staging", "unstable"] }
+wayland-protocols-wlr = { workspace = true, features = ["client", "server"] }
 wayland-server.workspace = true
 
 [lints]

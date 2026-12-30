@@ -2,16 +2,25 @@ use std::thread;
 
 use vde_core::Rgb;
 use vde_toolkit::{
-    Button, Element, Setting,
-    config::{Filling, Marking, Pictures, Settings, Stroked},
+    config::{Backing, Filling, Marking, Pictures, Settings, Stroked},
     theme::{Accent, Appearance},
     widgets::Icon,
 };
 
-use crate::{
-    drawing::Drawing,
-    marks::{Brush, Tool},
-};
+use crate::marks::{Brush, Tool};
+
+const GROUPS: [&[Tool]; 8] = [
+    &[Tool::Select],
+    &[Tool::Crop],
+    &[Tool::Pen, Tool::Highlighter],
+    &[Tool::Arrow, Tool::Line],
+    &[Tool::Box, Tool::Ellipse],
+    &[Tool::Text],
+    &[Tool::Number],
+    &[Tool::Pixelate, Tool::Blur],
+];
+
+pub type Keeps = fn(Brush, Vec<Marking>);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Turn {
@@ -19,101 +28,22 @@ pub enum Turn {
     Stroke(Stroked),
     Filling(Filling),
     Corners { is_rounded: bool },
+    Line { is_dashed: bool },
+    Letters(u32),
+    Weight { is_bold: bool },
+    Backing(Backing),
 }
 
-pub fn all_of(pictures: &Pictures) -> Vec<Tool> {
-    [Tool::Select]
-        .into_iter()
-        .chain(pictures.tools().into_iter().map(Tool::from))
-        .collect()
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    pub shown: Tool,
+    pub members: Vec<Tool>,
 }
 
-pub fn button<M>(tool: Tool, is_chosen: bool, means: M) -> Element<M> {
-    let (icon, name) = told(tool);
-
-    Element::Button(Button {
-        text: String::new(),
-        icon: Some(icon),
-        is_main: is_chosen,
-        means: Some(means),
-    })
-    .told(name)
-}
-
-pub fn undo_and_redo<M>(drawing: &Drawing, undo: M, redo: M) -> [Element<M>; 2] {
-    let board = drawing.board.as_ref();
-    let can_undo = board.is_some_and(|board| board.can_undo());
-    let can_redo = board.is_some_and(|board| board.can_redo());
-
-    [
-        Element::icon(Icon::Undo, can_undo.then_some(undo)).told("Undo (Ctrl+Z)"),
-        Element::icon(Icon::Redo, can_redo.then_some(redo)).told("Redo (Ctrl+Shift+Z)"),
-    ]
-}
-
-pub fn options<M: Clone + 'static>(
-    brush: &Brush,
-    means: impl Fn(Turn) -> M + Copy,
-) -> Vec<Element<M>> {
-    const STROKES: [(&str, Stroked); 3] = [
-        ("Thin", Stroked::Thin),
-        ("Medium", Stroked::Medium),
-        ("Thick", Stroked::Thick),
-    ];
-    const FILLINGS: [(&str, Filling); 3] = [
-        ("Outline", Filling::Outline),
-        ("Filled", Filling::Filled),
-        ("Tinted", Filling::Tinted),
-    ];
-    const CORNERS: [(&str, bool); 2] = [("Square", false), ("Round", true)];
-
-    let colours = colours();
-    let mut options = vec![Element::setting(
-        "",
-        "",
-        Setting::Colours {
-            chosen: colours.iter().position(|colour| *colour == brush.colour),
-            options: colours
-                .into_iter()
-                .map(|colour| (colour, means(Turn::Colour(colour))))
-                .collect(),
-        },
-        None,
-    )];
-
-    options.push(choice(&STROKES, brush.thickness, |stroke| {
-        means(Turn::Stroke(stroke))
-    }));
-
-    if matches!(brush.tool, Tool::Box | Tool::Ellipse) {
-        options.push(choice(&FILLINGS, brush.filling, |filling| {
-            means(Turn::Filling(filling))
-        }));
-    }
-
-    if brush.tool == Tool::Box {
-        options.push(choice(&CORNERS, brush.is_rounded, |is_rounded| {
-            means(Turn::Corners { is_rounded })
-        }));
-    }
-
-    options
-}
-
-fn choice<T: Copy + PartialEq, M>(
-    options: &[(&str, T)],
-    now: T,
-    means: impl Fn(T) -> M,
-) -> Element<M> {
-    let control = Setting::Choice {
-        chosen: options.iter().position(|(_, value)| *value == now),
-        options: options
-            .iter()
-            .map(|(name, value)| ((*name).to_owned(), means(*value)))
-            .collect(),
-    };
-
-    Element::setting("", "", control, None)
+#[derive(Clone, Debug)]
+pub struct Rack {
+    offered: Vec<Tool>,
+    recent: Vec<Tool>,
 }
 
 impl Turn {
@@ -123,38 +53,167 @@ impl Turn {
             Self::Stroke(stroke) => brush.thickness = stroke,
             Self::Filling(filling) => brush.filling = filling,
             Self::Corners { is_rounded } => brush.is_rounded = is_rounded,
+            Self::Line { is_dashed } => brush.is_dashed = is_dashed,
+            Self::Letters(letters) => brush.letters = letters,
+            Self::Weight { is_bold } => brush.is_bold = is_bold,
+            Self::Backing(backing) => brush.backing = backing,
         }
     }
 }
 
-pub fn remember(brush: Brush) {
-    thread::spawn(move || {
-        let _ = Settings::change(|settings| {
-            settings.pictures.colour = brush.colour;
-            settings.pictures.stroke = brush.thickness;
-            settings.pictures.filling = brush.filling;
-            settings.pictures.is_rounded = brush.is_rounded;
-        });
-    });
-}
+impl Rack {
+    pub fn of(pictures: &Pictures) -> Self {
+        Self {
+            offered: [Tool::Select]
+                .into_iter()
+                .chain(pictures.tools().into_iter().map(Tool::from))
+                .collect(),
+            recent: pictures.recent.iter().copied().map(Tool::from).collect(),
+        }
+    }
 
-const fn told(tool: Tool) -> (Icon, &'static str) {
-    match tool {
-        Tool::Select => (Icon::Pointer, "Move and change"),
-        Tool::Crop => (Icon::Crop, "Crop"),
-        Tool::Pen => (Icon::Pencil, "Pen"),
-        Tool::Highlighter => (Icon::Marker, "Highlighter"),
-        Tool::Line => (Icon::Segment, "Line"),
-        Tool::Arrow => (Icon::Arrow, "Arrow"),
-        Tool::Box => (Icon::Maximize, "Box"),
-        Tool::Ellipse => (Icon::Ellipse, "Ellipse"),
-        Tool::Text => (Icon::Font, "Text"),
-        Tool::Number => (Icon::Numbered, "Numbered dot"),
-        Tool::Pixelate => (Icon::Grid, "Pixelate"),
+    #[must_use]
+    pub fn with_the_crop(mut self) -> Self {
+        self.offered.push(Tool::Crop);
+        self
+    }
+
+    pub fn offers(&self, tool: Tool) -> bool {
+        self.offered.contains(&tool)
+    }
+
+    pub fn groups(&self, in_hand: Tool) -> Vec<Group> {
+        let mut groups: Vec<Group> = GROUPS
+            .iter()
+            .filter_map(|group| {
+                let mut members: Vec<Tool> = group
+                    .iter()
+                    .copied()
+                    .filter(|tool| self.offers(*tool))
+                    .collect();
+
+                members.sort_by_key(|tool| self.place_of(*tool));
+
+                let shown = members
+                    .iter()
+                    .copied()
+                    .find(|tool| *tool == in_hand)
+                    .or_else(|| {
+                        self.recent
+                            .iter()
+                            .copied()
+                            .find(|tool| members.contains(tool))
+                    })
+                    .or_else(|| members.first().copied())?;
+
+                Some(Group { shown, members })
+            })
+            .collect();
+
+        groups.sort_by_key(|group| {
+            group
+                .members
+                .first()
+                .map_or(0, |first| self.place_of(*first))
+        });
+        groups
+    }
+
+    fn place_of(&self, tool: Tool) -> usize {
+        match tool {
+            Tool::Select => 0,
+            Tool::Crop => 1,
+            _ => self
+                .offered
+                .iter()
+                .position(|offered| *offered == tool)
+                .map_or(usize::MAX, |place| place + 2),
+        }
+    }
+
+    pub fn used(&mut self, tool: Tool) -> bool {
+        let Some(group) = GROUPS
+            .iter()
+            .find(|group| group.len() > 1 && group.contains(&tool))
+        else {
+            return false;
+        };
+
+        if self.recent.contains(&tool) {
+            return false;
+        }
+
+        self.recent.retain(|known| !group.contains(known));
+        self.recent.push(tool);
+        true
+    }
+
+    pub fn recent(&self) -> Vec<Marking> {
+        self.recent.iter().copied().filter_map(marking_of).collect()
     }
 }
 
-fn colours() -> [Rgb; 9] {
+impl From<Marking> for Tool {
+    fn from(marking: Marking) -> Self {
+        match marking {
+            Marking::Pen => Self::Pen,
+            Marking::Highlighter => Self::Highlighter,
+            Marking::Line => Self::Line,
+            Marking::Arrow => Self::Arrow,
+            Marking::Box => Self::Box,
+            Marking::Ellipse => Self::Ellipse,
+            Marking::Text => Self::Text,
+            Marking::Number => Self::Number,
+            Marking::Pixelate => Self::Pixelate,
+            Marking::Blur => Self::Blur,
+        }
+    }
+}
+
+const fn marking_of(tool: Tool) -> Option<Marking> {
+    match tool {
+        Tool::Pen => Some(Marking::Pen),
+        Tool::Highlighter => Some(Marking::Highlighter),
+        Tool::Line => Some(Marking::Line),
+        Tool::Arrow => Some(Marking::Arrow),
+        Tool::Box => Some(Marking::Box),
+        Tool::Ellipse => Some(Marking::Ellipse),
+        Tool::Text => Some(Marking::Text),
+        Tool::Number => Some(Marking::Number),
+        Tool::Pixelate => Some(Marking::Pixelate),
+        Tool::Blur => Some(Marking::Blur),
+        Tool::Select | Tool::Crop => None,
+    }
+}
+
+pub const fn told(tool: Tool) -> (Icon, &'static str, char) {
+    match tool {
+        Tool::Select => (Icon::Pointer, "Move and change", 'v'),
+        Tool::Crop => (Icon::Crop, "Crop", 'c'),
+        Tool::Pen => (Icon::Pencil, "Pen", 'p'),
+        Tool::Highlighter => (Icon::Marker, "Highlighter", 'h'),
+        Tool::Line => (Icon::Segment, "Line", 'l'),
+        Tool::Arrow => (Icon::Aimed, "Arrow", 'a'),
+        Tool::Box => (Icon::Maximize, "Box", 'b'),
+        Tool::Ellipse => (Icon::Ellipse, "Ellipse", 'e'),
+        Tool::Text => (Icon::Letters, "Text", 't'),
+        Tool::Number => (Icon::Numbered, "Numbered dot", 'n'),
+        Tool::Pixelate => (Icon::Checkers, "Pixelate", 'x'),
+        Tool::Blur => (Icon::Drop, "Blur", 'u'),
+    }
+}
+
+pub fn stepped(letters: u32, by: isize) -> Option<u32> {
+    const SIZES: [u32; 12] = [12, 14, 16, 20, 24, 28, 32, 40, 48, 64, 80, 96];
+
+    if by < 0 {
+        SIZES.iter().rev().copied().find(|size| *size < letters)
+    } else {
+        SIZES.iter().copied().find(|size| *size > letters)
+    }
+}
+
+pub fn colours() -> [Rgb; 9] {
     let accent = |accent: Accent| accent.seen_in(Appearance::Light, None);
 
     [
@@ -170,18 +229,95 @@ fn colours() -> [Rgb; 9] {
     ]
 }
 
-impl From<Marking> for Tool {
-    fn from(marking: Marking) -> Self {
-        match marking {
-            Marking::Pen => Self::Pen,
-            Marking::Highlighter => Self::Highlighter,
-            Marking::Line => Self::Line,
-            Marking::Arrow => Self::Arrow,
-            Marking::Box => Self::Box,
-            Marking::Ellipse => Self::Ellipse,
-            Marking::Text => Self::Text,
-            Marking::Number => Self::Number,
-            Marking::Pixelate => Self::Pixelate,
-        }
+pub fn keeps_nothing(_: Brush, _: Vec<Marking>) {}
+
+pub fn remember(brush: Brush, recent: Vec<Marking>) {
+    thread::spawn(move || {
+        let _ = Settings::change(|settings| {
+            settings.pictures.colour = brush.colour;
+            settings.pictures.stroke = brush.thickness;
+            settings.pictures.filling = brush.filling;
+            settings.pictures.is_rounded = brush.is_rounded;
+            settings.pictures.is_dashed = brush.is_dashed;
+            settings.pictures.text_size = brush.letters;
+            settings.pictures.is_bold = brush.is_bold;
+            settings.pictures.backing = brush.backing;
+            settings.pictures.recent = recent;
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_toolkit::config::{Marking, Pictures};
+
+    use super::{Rack, stepped};
+    use crate::marks::Tool;
+
+    fn shown(rack: &Rack, in_hand: Tool) -> Vec<Tool> {
+        rack.groups(in_hand)
+            .iter()
+            .map(|group| group.shown)
+            .collect()
+    }
+
+    #[test]
+    fn tools_that_are_related_share_a_button_that_shows_the_one_used_last() {
+        let mut rack = Rack::of(&Pictures::default());
+
+        assert_eq!(
+            shown(&rack, Tool::Select),
+            [
+                Tool::Select,
+                Tool::Pen,
+                Tool::Arrow,
+                Tool::Box,
+                Tool::Text,
+                Tool::Number,
+                Tool::Pixelate,
+            ]
+        );
+        assert_eq!(shown(&rack, Tool::Ellipse)[3], Tool::Ellipse);
+        assert!(rack.used(Tool::Ellipse));
+        assert!(rack.used(Tool::Line));
+        assert!(!rack.used(Tool::Line));
+        assert!(!rack.used(Tool::Text));
+        assert_eq!(
+            shown(&rack, Tool::Select)[2..4],
+            [Tool::Line, Tool::Ellipse]
+        );
+        assert_eq!(rack.recent(), [Marking::Ellipse, Marking::Line]);
+    }
+
+    #[test]
+    fn only_the_tools_that_the_settings_name_are_shown() {
+        let rack = Rack::of(&Pictures {
+            tools: vec![Marking::Blur, Marking::Ellipse, Marking::Text],
+            ..Pictures::default()
+        })
+        .with_the_crop();
+        let groups = rack.groups(Tool::Select);
+
+        assert_eq!(
+            shown(&rack, Tool::Select),
+            [
+                Tool::Select,
+                Tool::Crop,
+                Tool::Blur,
+                Tool::Ellipse,
+                Tool::Text
+            ]
+        );
+        assert!(groups.iter().all(|group| group.members.len() == 1));
+        assert!(!rack.offers(Tool::Pen));
+    }
+
+    #[test]
+    fn text_grows_and_shrinks_by_the_usual_sizes() {
+        assert_eq!(stepped(24, 1), Some(28));
+        assert_eq!(stepped(24, -1), Some(20));
+        assert_eq!(stepped(25, -1), Some(24));
+        assert_eq!(stepped(96, 1), None);
+        assert_eq!(stepped(12, -1), None);
     }
 }

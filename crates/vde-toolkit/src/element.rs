@@ -40,6 +40,27 @@ pub struct Button<M> {
     pub means: Option<M>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Leads {
+    #[default]
+    Nowhere,
+    ToOthers,
+    ToAList,
+}
+
+#[derive(Clone)]
+pub struct BarButton<M> {
+    pub icon: Option<Icon>,
+    pub swatch: Option<Rgb>,
+    pub text: String,
+    pub is_chosen: bool,
+    pub is_main: bool,
+    pub is_small: bool,
+    pub leads: Leads,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+}
+
 #[derive(Clone)]
 pub struct Item<M> {
     pub icon: Option<Icon>,
@@ -497,6 +518,9 @@ pub enum Element<M> {
     Prose(Text),
     Picture(Picture, f32),
     Button(Button<M>),
+    Bar(Vec<Self>),
+    BarButton(BarButton<M>),
+    Zoom(String),
     Item(Item<M>),
     Entry(Entry<M>),
     Tile(Tile<M>),
@@ -572,6 +596,9 @@ impl<M> fmt::Debug for Element<M> {
                 .field(side)
                 .finish(),
             Self::Button(button) => named("Button", &button.text),
+            Self::Bar(all) => formatter.debug_tuple("Bar").field(all).finish(),
+            Self::BarButton(button) => named("BarButton", &button.text),
+            Self::Zoom(key) => named("Zoom", key),
             Self::Item(item) => named("Item", &item.text),
             Self::Entry(entry) => named("Entry", &entry.text),
             Self::Tile(tile) => named("Tile", &tile.name),
@@ -752,6 +779,20 @@ impl<M> Element<M> {
             icon: Some(icon),
             is_main: false,
             means,
+        })
+    }
+
+    pub fn bar_button(icon: Icon, means: Option<M>) -> Self {
+        Self::BarButton(BarButton {
+            icon: Some(icon),
+            swatch: None,
+            text: String::new(),
+            is_chosen: false,
+            is_main: false,
+            is_small: false,
+            leads: Leads::Nowhere,
+            means,
+            menu: None,
         })
     }
 
@@ -965,7 +1006,7 @@ impl<M> Element<M> {
                 }
             }
 
-            Self::Several(_, all) | Self::Rows(all) | Self::Snug(all) => {
+            Self::Several(_, all) | Self::Rows(all) | Self::Snug(all) | Self::Bar(all) => {
                 all.iter().for_each(|element| element.each_part(done))
             }
 

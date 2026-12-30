@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use vde_core::Edge;
 use vde_wayland::Along;
-use vde_widgets::{Entrance, Ink, Menu, Rect, Size, Sketch};
+use vde_widgets::{Entrance, Ink, Menu, Rect, Size, Sketch, draw_chords, width_of_chords};
 
 use super::{Face, Over};
 use crate::{
@@ -14,6 +14,8 @@ use crate::{
 const AROUND_A_LEAF: f32 = 14.0;
 const TELLS_AFTER: Duration = Duration::from_millis(450);
 const AGAIN_WITHIN: Duration = Duration::from_millis(200);
+const BEFORE_THE_CHORD: f32 = 10.0;
+const TALL_AS_A_KEY: f32 = 18.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rise {
@@ -477,10 +479,17 @@ impl<A: App> Face<A> {
         }
     }
 
-    fn card_of_a_hint(&self, text: &str) -> Rect {
+    fn card_of_a_hint(&self, hint: &str) -> Rect {
         let measure = self.measure_for_what_is_raised();
-        let width = measure.width_in(Size::Small, text) + 2.0 * measure.of(9.0);
-        let height = measure.small.height + 2.0 * measure.of(5.0);
+        let (text, chord) = told_and_chord(hint);
+        let beside = chord.map_or(0.0, |chord| {
+            width_of_chords(&[chord], measure) + measure.of(BEFORE_THE_CHORD)
+        });
+        let width = measure.width_in(Size::Small, text) + beside + 2.0 * measure.of(9.0);
+        let tallest = chord.map_or(measure.small.height, |_| {
+            measure.small.height.max(measure.of(TALL_AS_A_KEY))
+        });
+        let height = tallest + 2.0 * measure.of(5.0);
 
         Rect::new(0.0, 0.0, width.min(measure.of(420.0)).ceil(), height.ceil())
     }
@@ -545,11 +554,31 @@ impl<A: App> Face<A> {
 
                     on.fill(card, wear.raised, radius);
                     on.border(card, wear.line, radius, thin);
-                    on.middle(card, &hint.text, ink);
+
+                    match told_and_chord(&hint.text) {
+                        (text, None) => on.middle(card, text, ink),
+
+                        (text, Some(chord)) => {
+                            let within = card.inset(on.of(9.0));
+                            let row = Rect {
+                                y: card.y,
+                                height: card.height,
+                                ..within
+                            };
+
+                            on.left(row, text, ink);
+                            draw_chords(&[chord], row, wear.lifted, on.of(4.0), on);
+                        }
+                    }
                 }
             }
 
             Some(_) => {}
         }
     }
+}
+
+fn told_and_chord(hint: &str) -> (&str, Option<&str>) {
+    hint.split_once('\t')
+        .map_or((hint, None), |(text, chord)| (text, Some(chord)))
 }

@@ -20,8 +20,8 @@ use crate::{
     app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
     element::{
-        Aside, Canvas, Choice, Column, Dialog, Element, Frame, Head, Item, Leaf, Line, Many, Offer,
-        Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tile, Tone, Zoom,
+        Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Head, Item, Leads, Leaf,
+        Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tile, Tone, Zoom,
     },
     extent::Extent,
     page::{Deed, Widened},
@@ -3182,4 +3182,207 @@ fn ctrl_with_plus_minus_and_nought_zooms_too() {
             OfATable::Zoomed(Zoom::Usual),
         ]
     );
+}
+
+#[derive(Default)]
+struct Workbench {
+    pressed: Vec<&'static str>,
+}
+
+impl App for Workbench {
+    type Message = &'static str;
+
+    fn title(&self) -> String {
+        "Workbench".to_owned()
+    }
+
+    fn view(&self) -> Element<&'static str> {
+        let tools = || {
+            vec![vec![Entry {
+                means: "Ellipse",
+                icon: Icon::Blank,
+                text: "Ellipse".to_owned(),
+                about: String::new(),
+                chords: vec!["e".to_owned()],
+                marked: None,
+            }]]
+        };
+        let shapes = |means: Option<&'static str>| {
+            Element::BarButton(BarButton {
+                icon: Some(Icon::Maximize),
+                swatch: None,
+                text: String::new(),
+                is_chosen: means.is_none(),
+                is_main: false,
+                is_small: false,
+                leads: Leads::ToOthers,
+                means,
+                menu: Some(Rc::new(tools)),
+            })
+        };
+
+        let usual = Element::BarButton(BarButton {
+            icon: Some(Icon::Check),
+            swatch: None,
+            text: "Save and copy".to_owned(),
+            is_chosen: false,
+            is_main: true,
+            is_small: false,
+            leads: Leads::Nowhere,
+            means: Some("Usual"),
+            menu: None,
+        });
+
+        Element::column(vec![
+            Element::Bar(vec![shapes(Some("Box")), shapes(None), usual]).told("Shapes\tB"),
+            Element::Zoom("picture".to_owned()),
+            Element::Canvas(Canvas {
+                key: "picture".to_owned(),
+                size: vde_core::Size {
+                    width: 4000,
+                    height: 2000,
+                },
+                tall: 200.0,
+                pieces: Rc::from([]),
+                over: None,
+                stroked: Rc::new(|_| "Stroked"),
+            }),
+        ])
+    }
+
+    fn update(&mut self, means: &'static str, _: &mut Desk<&'static str>) {
+        self.pressed.push(means);
+    }
+}
+
+fn buttons_of_the_workbench(face: &Face<Workbench>) -> Vec<Rect> {
+    face.page
+        .targets
+        .iter()
+        .filter(|target| target.menu.is_some())
+        .map(|target| target.rect)
+        .collect()
+}
+
+fn pressed_on_the_workbench(
+    face: &mut Face<Workbench>,
+    rect: Rect,
+    button: PointerButton,
+    now: Instant,
+) {
+    point(
+        face,
+        (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0),
+    );
+    face.settle(now);
+    face.point(Pointed::Pressed { button, at: 0 }, now);
+}
+
+#[test]
+fn a_bar_button_is_pressed_at_once_and_opens_its_list_when_it_is_held_or_clicked_with_the_right_button()
+ {
+    let mut face = face(Workbench::default());
+    let now = Instant::now();
+    let [first, chosen] = buttons_of_the_workbench(&face)[..] else {
+        panic!("two buttons");
+    };
+    let button = PointerButton::Left;
+
+    pressed_on_the_workbench(&mut face, first, button, now);
+    face.go_on(now + Duration::from_millis(100));
+    face.point(Pointed::Released { button }, now);
+
+    assert_eq!(face.app.pressed, ["Box"]);
+    assert!(face.over.is_none());
+
+    pressed_on_the_workbench(&mut face, first, button, now);
+    face.go_on(now + Duration::from_secs(1));
+    face.point(Pointed::Released { button }, now);
+
+    assert!(matches!(face.over, Some(Over::Menu(_))));
+    assert_eq!(face.app.pressed, ["Box"]);
+
+    face.close_what_is_raised(now);
+
+    let later = now + Duration::from_secs(5);
+
+    pressed_on_the_workbench(&mut face, first, PointerButton::Right, later);
+
+    assert!(matches!(face.over, Some(Over::Menu(_))));
+
+    face.close_what_is_raised(later);
+
+    let later = later + Duration::from_secs(5);
+
+    pressed_on_the_workbench(&mut face, chosen, button, later);
+    face.point(Pointed::Released { button }, later);
+
+    assert!(matches!(face.over, Some(Over::Menu(_))));
+    assert_eq!(face.app.pressed, ["Box"]);
+}
+
+#[test]
+fn a_zoom_says_how_large_the_picture_is_seen_and_makes_it_larger_or_fits_it_again() {
+    let mut face = face(Workbench::default());
+    let now = Instant::now();
+    let parts: Vec<Rect> = face
+        .page
+        .targets
+        .iter()
+        .filter(|target| matches!(target.deed, Deed::Zoom { .. }))
+        .map(|target| target.rect)
+        .collect();
+    let [_, share, more] = parts[..] else {
+        panic!("three parts");
+    };
+    let scale = |face: &Face<Workbench>| face.page.easels[0].1.scale();
+    let click = |face: &mut Face<Workbench>, rect: Rect| {
+        let button = PointerButton::Left;
+
+        pressed_on_the_workbench(face, rect, button, now);
+        face.point(Pointed::Released { button }, now);
+        face.settle(now);
+    };
+    let fitted = scale(&face);
+
+    click(&mut face, more);
+
+    assert!(scale(&face) > fitted * 1.2);
+
+    click(&mut face, share);
+
+    assert_eq!(scale(&face).to_bits(), fitted.to_bits());
+}
+
+#[test]
+fn a_bar_too_wide_for_its_room_keeps_every_button_and_drops_the_words_beside_the_signs() {
+    let mut face = face(Workbench::default());
+    let now = Instant::now();
+    let usual = |face: &mut Face<Workbench>, width: u32| {
+        let extent = Extent {
+            width,
+            ..face.extent
+        };
+
+        face.fits(extent, None);
+        face.settle(now);
+
+        face.page
+            .targets
+            .iter()
+            .find(|target| matches!(target.deed, Deed::Say("Usual")))
+            .map(|target| target.rect.width)
+            .unwrap()
+    };
+
+    assert!(usual(&mut face, 600) > 100.0);
+    assert!(is_written_on_the_workbench(&face, "Save and copy"));
+    assert_eq!(usual(&mut face, 160).to_bits(), 36.0_f32.to_bits());
+    assert!(!is_written_on_the_workbench(&face, "Save and copy"));
+}
+
+fn is_written_on_the_workbench(face: &Face<Workbench>, wanted: &str) -> bool {
+    face.shapes
+        .iter()
+        .any(|shape| matches!(shape, Shape::Text { text, .. } if text == wanted))
 }

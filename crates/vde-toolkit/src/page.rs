@@ -7,6 +7,7 @@ mod offers;
 mod plates;
 mod sights;
 mod table;
+mod tools;
 
 use std::collections::HashMap;
 
@@ -19,7 +20,7 @@ use vde_widgets::{
 
 pub use self::{
     bars::{Bar, BarOf},
-    canvas::{Canvases, Easel},
+    canvas::{Canvases, Easel, Seeing},
     offers::TALL_DROP_DOWN,
 };
 use self::{
@@ -188,6 +189,10 @@ pub enum Deed<M> {
     OpenTheMenu,
     Offer(Offers<M>),
     Raise(&'static str),
+    Zoom {
+        key: String,
+        notches: Option<f32>,
+    },
     Nothing,
 }
 
@@ -221,6 +226,7 @@ pub struct Page<M> {
     pub easels: Vec<(u64, Easel)>,
     pub marks: Vec<(String, Rect)>,
     pub zooms: Vec<(Rect, Turned<M, Zoom>)>,
+    pub holds: Vec<u64>,
     pub scrolled: f32,
     pub most: f32,
     pub bar: Option<Bar>,
@@ -243,6 +249,7 @@ struct Pen<'a, 'b, M> {
     zooms: Vec<(Rect, Turned<M, Zoom>)>,
     is_in_a_table: bool,
     is_dimmed: bool,
+    holds: Vec<u64>,
     targets: Vec<Target<M>>,
 }
 
@@ -255,6 +262,7 @@ impl<M> Default for Page<M> {
             easels: Vec::new(),
             marks: Vec::new(),
             zooms: Vec::new(),
+            holds: Vec::new(),
             scrolled: 0.0,
             most: 0.0,
             bar: None,
@@ -339,13 +347,14 @@ impl<M: Clone> Page<M> {
             zooms: Vec::new(),
             is_in_a_table: false,
             is_dimmed: false,
+            holds: Vec::new(),
             targets: Vec::new(),
         };
 
         pen.draw(root, whole, 0);
 
         let (targets, regions) = (pen.targets, pen.regions);
-        let (easels, marks, zooms) = (pen.easels, pen.marks, pen.zooms);
+        let (easels, marks, zooms, holds) = (pen.easels, pen.marks, pen.zooms, pen.holds);
 
         on.clip_to(outer);
 
@@ -364,6 +373,7 @@ impl<M: Clone> Page<M> {
             easels,
             marks,
             zooms,
+            holds,
             scrolled,
             most,
             bar,
@@ -615,6 +625,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Prose(text) => self.draw_prose(text, rect),
             Element::Picture(picture, _) => self.on.picture(rect, picture),
             Element::Button(button) => self.draw_button(button, rect, who),
+            Element::Bar(all) => self.draw_a_bar_of_buttons(all, rect, who),
+            Element::BarButton(button) => self.draw_a_bar_button(button, rect, who),
+            Element::Zoom(key) => self.draw_a_zoom(key, rect, who),
             Element::Item(item) => self.draw_item(item, rect, who),
             Element::Entry(entry) => self.draw_an_entry(entry, rect, who),
             Element::Tile(tile) => self.draw_tile(tile, rect, who),
@@ -2220,6 +2233,10 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
 
         Element::Text(text) => measure.width_as(text.size, text.is_bold, &text.text),
 
+        Element::Bar(all) => tools::wide_of_a_bar(all, measure),
+        Element::BarButton(button) => tools::wide_of_a_button(button, measure),
+        Element::Zoom(_) => tools::wide_of_a_zoom(measure),
+
         Element::Button(button) => {
             let tall = tall(element, 0.0, measure);
 
@@ -2402,6 +2419,9 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Canvas(canvas) => measure.of(canvas.tall),
         Element::Parting | Element::Rule => measure.of(BETWEEN),
         Element::Fence(_) => row(ROW),
+        Element::Bar(all) => tools::tall_of_a_bar(all, width, measure),
+        Element::BarButton(button) => tools::side_of_a_button(button, measure),
+        Element::Zoom(_) => row(CONTROL),
         Element::Progress(_) => measure.of(2.0 * PROGRESS),
     }
 }

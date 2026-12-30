@@ -54,6 +54,10 @@ use wayland_protocols::{
         xdg_wm_base::{self, XdgWmBase},
     },
 };
+use wayland_protocols_wlr::layer_shell::v1::server::{
+    zwlr_layer_shell_v1::{self, ZwlrLayerShellV1},
+    zwlr_layer_surface_v1::{self, ZwlrLayerSurfaceV1},
+};
 use wayland_server::{
     Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
     backend::{ClientData, ClientId, DisconnectReason, ObjectId},
@@ -111,6 +115,8 @@ struct Server {
     window_menus: Vec<u32>,
     drags: Vec<(usize, u32)>,
     repositioned: Vec<Positioned>,
+    covers: HashMap<ObjectId, (ZwlrLayerSurfaceV1, bool)>,
+    covering_popups: usize,
     shapes: Vec<(u32, Shape)>,
     cursor_rects: Vec<(i32, i32, i32, i32)>,
     enables: usize,
@@ -276,6 +282,7 @@ fn run_server(stream: UnixStream, wake: OwnedFd, incoming: Receiver<Command>, xd
     handle.create_global::<Server, WpFractionalScaleManagerV1, _>(1, ());
     handle.create_global::<Server, ZwpTextInputManagerV3, _>(1, ());
     handle.create_global::<Server, VdeShellV1, _>(1, ());
+    handle.create_global::<Server, ZwlrLayerShellV1, _>(4, ());
     handle.insert_client(stream, Arc::new(Guest)).unwrap();
 
     let mut server = Server::default();
@@ -446,6 +453,18 @@ impl Dispatch<WlSurface, ()> for Server {
 
             server.next_serial = serial;
             part.configure(serial, 800, 42);
+            return;
+        }
+
+        if let Some((cover, configured)) = server.covers.get_mut(&id)
+            && !*configured
+        {
+            *configured = true;
+
+            let serial = server.next_serial + 1;
+
+            server.next_serial = serial;
+            cover.configure(serial, 800, 560);
         }
     }
 }
@@ -1096,6 +1115,70 @@ impl Dispatch<VdeShellSurfaceV1, ObjectId> for Server {
         _: &mut DataInit<'_, Self>,
     ) {
     }
+}
+
+impl GlobalDispatch<ZwlrLayerShellV1, ()> for Server {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<ZwlrLayerShellV1>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+}
+
+impl Dispatch<ZwlrLayerShellV1, ()> for Server {
+    fn request(
+        server: &mut Self,
+        _: &Client,
+        _: &ZwlrLayerShellV1,
+        request: zwlr_layer_shell_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let zwlr_layer_shell_v1::Request::GetLayerSurface { id, surface, .. } = request {
+            let cover = data.init(id, ());
+
+            server.covers.insert(surface.id(), (cover, false));
+        }
+    }
+}
+
+impl Dispatch<ZwlrLayerSurfaceV1, ()> for Server {
+    fn request(
+        server: &mut Self,
+        _: &Client,
+        _: &ZwlrLayerSurfaceV1,
+        request: zwlr_layer_surface_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if let zwlr_layer_surface_v1::Request::GetPopup { .. } = request {
+            server.covering_popups += 1;
+        }
+    }
+}
+
+#[test]
+fn a_popup_of_a_surface_that_covers_the_screen_is_handed_to_it() {
+    let (desk, wire) = Desk::new();
+    let mut cover = Window::station(&wire, Opening::default(), Station::Cover, None).unwrap();
+
+    sync(&mut cover);
+
+    assert_eq!(desk.on(|server| server.covering_popups), 0);
+
+    let list = cover.popup(spot(10, 20, true)).unwrap();
+
+    sync(&mut cover);
+    drop(list);
+
+    assert_eq!(desk.on(|server| server.covering_popups), 1);
 }
 
 #[test]

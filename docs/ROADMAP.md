@@ -162,6 +162,10 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] People who are not in `/etc/passwd`, such as those of `systemd-homed` or a company, unlock the session and are offered as administrators.
 - [M] The search does sums, runs a command, finds single settings and files, and locks, sleeps and turns off.
 - [S] Pictures of the screen after a few seconds, only into the clipboard, and into a folder and a format one chooses.
+- [S] `vde-shot`: with or without the pointer, chosen in the tool before anything is taken, once the pointer can be captured apart from the screen.
+- [S] `vde-shot`: the window under the pointer tagged with its icon and name, and windows still found after a wait: `vde_windows_seen_v1` says neither title nor program,
+  and a helper of the shell is not told the windows at all.
+- [S] `vde-shot`: the seconds counted down on the screen while it waits, and Escape to stop, on a surface that takes neither keys nor clicks and is gone at once.
 - [M] Settings: language, region, time zone and the clock set by the network.
 - [M] Settings: addresses, DNS and proxy of a network, and a VPN made or read from a file.
 - [M] Settings: people, their names, pictures and passwords.

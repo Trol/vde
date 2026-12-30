@@ -25,6 +25,7 @@ pub enum Marking {
     Text,
     Number,
     Pixelate,
+    Blur,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -43,6 +44,15 @@ pub enum Filling {
     Outline,
     Filled,
     Tinted,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Backing {
+    #[default]
+    None,
+    Outline,
+    Card,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -64,19 +74,27 @@ pub struct Pictures {
     pub filling: Filling,
     #[serde(rename = "rounded")]
     pub is_rounded: bool,
+    #[serde(rename = "dashed")]
+    pub is_dashed: bool,
+    pub text_size: u32,
+    #[serde(rename = "bold")]
+    pub is_bold: bool,
+    pub backing: Backing,
+    pub recent: Vec<Marking>,
 }
 
 impl Marking {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Pen,
         Self::Highlighter,
-        Self::Line,
         Self::Arrow,
+        Self::Line,
         Self::Box,
         Self::Ellipse,
         Self::Text,
         Self::Number,
         Self::Pixelate,
+        Self::Blur,
     ];
 }
 
@@ -95,12 +113,18 @@ impl Default for Pictures {
             stroke: Stroked::default(),
             filling: Filling::default(),
             is_rounded: true,
+            is_dashed: false,
+            text_size: Self::TEXT_SIZE,
+            is_bold: true,
+            backing: Backing::default(),
+            recent: Vec::new(),
         }
     }
 }
 
 impl Pictures {
     pub const LONGEST_DELAY: u32 = 60;
+    pub const TEXT_SIZE: u32 = 24;
     pub const NAME: &str = "Screen %Y-%m-%d %H.%M.%S";
     pub const RED: Rgb = Rgb::new(0xe0, 0x1b, 0x24);
 

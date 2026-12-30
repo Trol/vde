@@ -505,6 +505,26 @@ impl Settings {
                 unless_usual(&self.pictures.is_rounded, &usual.pictures.is_rounded),
             ),
             (
+                ["pictures", "dashed"],
+                unless_usual(&self.pictures.is_dashed, &usual.pictures.is_dashed),
+            ),
+            (
+                ["pictures", "text-size"],
+                unless_usual(&self.pictures.text_size, &usual.pictures.text_size),
+            ),
+            (
+                ["pictures", "bold"],
+                unless_usual(&self.pictures.is_bold, &usual.pictures.is_bold),
+            ),
+            (
+                ["pictures", "backing"],
+                unless_usual(&self.pictures.backing, &usual.pictures.backing),
+            ),
+            (
+                ["pictures", "recent"],
+                unless_usual(&self.pictures.recent, &usual.pictures.recent),
+            ),
+            (
                 ["pictures", "folder"],
                 self.pictures
                     .folder
@@ -855,12 +875,12 @@ mod tests {
     use vde_theme::{Accent, Appearance};
 
     use crate::{
-        Afterwards, Arranged, AskedFor, Bindings, Buttons, Clicks, Clipboard, Comes, Corner,
-        Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting, Hours, Icons,
-        Keyboard, Lid, Marking, Motion, Notifications, Numbered, Offered, Opens, Pace, Painted,
-        Panel, Part, Pictures, Pointer, Preferences, Rest, Screen, ScreenWallpaper, Settings,
-        Sorted, Start, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies,
-        Wallpaper, WhenEmpty, Windows,
+        Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Clicks, Clipboard, Comes,
+        Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting, Hours,
+        Icons, Keyboard, Lid, Marking, Motion, Notifications, Numbered, Offered, Opens, Pace,
+        Painted, Panel, Part, Pictures, Pointer, Preferences, Rest, Screen, ScreenWallpaper,
+        Settings, Sorted, Start, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad,
+        Varies, Wallpaper, WhenEmpty, Windows,
     };
 
     struct Folder(PathBuf);
@@ -1061,6 +1081,11 @@ mod tests {
                 stroke: Stroked::Thick,
                 filling: Filling::Tinted,
                 is_rounded: false,
+                is_dashed: true,
+                text_size: 32,
+                is_bold: false,
+                backing: Backing::Card,
+                recent: vec![Marking::Ellipse],
             },
             preferences: Preferences { sidebar: Some(280) },
             wallpaper: Wallpaper {

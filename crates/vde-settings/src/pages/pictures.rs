@@ -205,6 +205,7 @@ const fn told(tool: Marking) -> &'static str {
         Marking::Text => "Text",
         Marking::Number => "Numbered dot",
         Marking::Pixelate => "Pixelate",
+        Marking::Blur => "Blur",
     }
 }
 
@@ -233,7 +234,8 @@ mod tests {
             panic!("tools are rows");
         };
 
-        assert_eq!(rows.len(), 9);
+        assert_eq!(rows.len(), 10);
         assert!(rows[8].is_about(&["pixelate".to_owned()]));
+        assert!(rows[9].is_about(&["blur".to_owned()]));
     }
 }

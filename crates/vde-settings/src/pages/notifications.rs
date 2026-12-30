@@ -177,11 +177,14 @@ mod tests {
         );
 
         for row in programs {
-            let Element::Setting {
+            let Element::Several(_, parts) = &row.element else {
+                panic!("each program row must begin with its icon");
+            };
+            let Some(Element::Setting {
                 name,
                 control: Setting::Switch { is_on, turned },
                 ..
-            } = &row.element
+            }) = parts.last()
             else {
                 panic!("each program row must hold a switch");
             };

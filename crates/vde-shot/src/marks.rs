@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use vde_core::{Pixels, Point, Rect, Rgb};
 use vde_toolkit::{
-    config::{Filling, Stroked},
+    config::{Backing, Filling, Stroked},
     render::{Family, Fonts, Voice},
 };
 
@@ -52,6 +52,7 @@ pub enum Mark {
     Painted(Vec<Layer>),
     Numbered(Vec<Layer>),
     Pixelated { area: Rect, cell: i32 },
+    Blurred { area: Rect, cell: i32 },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,6 +69,7 @@ pub enum Tool {
     Text,
     Number,
     Pixelate,
+    Blur,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,6 +79,10 @@ pub struct Brush {
     pub thickness: Stroked,
     pub filling: Filling,
     pub is_rounded: bool,
+    pub is_dashed: bool,
+    pub letters: u32,
+    pub is_bold: bool,
+    pub backing: Backing,
     pub unit: f32,
 }
 
@@ -240,7 +246,7 @@ impl Shape {
 
 impl Mark {
     pub fn bounds(&self) -> Rect {
-        if let Self::Pixelated { area, .. } = self {
+        if let Self::Pixelated { area, .. } | Self::Blurred { area, .. } = self {
             return *area;
         }
 
@@ -255,14 +261,17 @@ impl Mark {
     pub fn layers(&self) -> &[Layer] {
         match self {
             Self::Painted(layers) | Self::Numbered(layers) => layers,
-            Self::Pixelated { .. } => &[],
+            Self::Pixelated { .. } | Self::Blurred { .. } => &[],
         }
     }
 
     pub fn looks_like(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Pixelated { cell, .. }, Self::Pixelated { cell: known, .. }) => cell == known,
-            (Self::Pixelated { .. }, _) | (_, Self::Pixelated { .. }) => false,
+            (Self::Pixelated { cell, .. }, Self::Pixelated { cell: known, .. })
+            | (Self::Blurred { cell, .. }, Self::Blurred { cell: known, .. }) => cell == known,
+
+            (Self::Pixelated { .. } | Self::Blurred { .. }, _)
+            | (_, Self::Pixelated { .. } | Self::Blurred { .. }) => false,
 
             _ => {
                 let looks = |mark: &Self| {
@@ -279,7 +288,7 @@ impl Mark {
 }
 
 impl Brush {
-    const fn width(self) -> f32 {
+    pub const fn width(self) -> f32 {
         self.unit
             * match self.thickness {
                 Stroked::Thin => 3.0,
@@ -288,7 +297,7 @@ impl Brush {
             }
     }
 
-    const fn marker(self) -> f32 {
+    pub const fn marker(self) -> f32 {
         self.unit
             * match self.thickness {
                 Stroked::Thin => 14.0,
@@ -297,16 +306,11 @@ impl Brush {
             }
     }
 
-    const fn letters(self) -> f32 {
-        self.unit
-            * match self.thickness {
-                Stroked::Thin => 16.0,
-                Stroked::Medium => 24.0,
-                Stroked::Thick => 40.0,
-            }
+    const fn height_of_letters(self) -> f32 {
+        self.unit * self.letters as f32
     }
 
-    const fn dot(self) -> f32 {
+    pub const fn dot(self) -> f32 {
         self.unit
             * match self.thickness {
                 Stroked::Thin => 12.0,
@@ -315,7 +319,7 @@ impl Brush {
             }
     }
 
-    fn cell(self) -> i32 {
+    pub fn cell(self) -> i32 {
         let cell = match self.thickness {
             Stroked::Thin => 24.0,
             Stroked::Medium => 36.0,
@@ -348,8 +352,24 @@ impl Brush {
         }
     }
 
+    fn line_of(self, path: &[At]) -> Vec<Shape> {
+        const DASH_BY_WIDTH: f32 = 2.5;
+
+        let radius = self.width() / 2.0;
+
+        if self.is_dashed {
+            dashed(path, radius, self.width() * DASH_BY_WIDTH)
+        } else {
+            stroke(path, radius)
+        }
+    }
+
     fn rim(self, from: At, to: At) -> Vec<Shape> {
         let radius = self.width() / 2.0;
+
+        if self.is_dashed {
+            return self.line_of(&self.outline(from, to));
+        }
 
         match self.body(from, to) {
             Shape::Boxed {
@@ -361,8 +381,46 @@ impl Brush {
                 rim: Some(radius),
             }],
 
-            _ => ellipse(from, to, radius),
+            _ => stroke(&self.outline(from, to), radius),
         }
+    }
+
+    fn outline(self, from: At, to: At) -> Vec<At> {
+        const STEPS_OF_A_CORNER: usize = 8;
+
+        let (from, to) = (
+            At::new(from.x.min(to.x), from.y.min(to.y)),
+            At::new(from.x.max(to.x), from.y.max(to.y)),
+        );
+
+        if self.tool == Tool::Ellipse {
+            return ellipse(from, to);
+        }
+
+        let rounding = self
+            .rounding()
+            .min((to.x - from.x) / 2.0)
+            .min((to.y - from.y) / 2.0);
+        let corners = [
+            (At::new(to.x - rounding, from.y + rounding), 3),
+            (At::new(to.x - rounding, to.y - rounding), 0),
+            (At::new(from.x + rounding, to.y - rounding), 1),
+            (At::new(from.x + rounding, from.y + rounding), 2),
+        ];
+        let mut outline: Vec<At> = corners
+            .into_iter()
+            .flat_map(|(middle, quarter)| {
+                (0..=STEPS_OF_A_CORNER).map(move |step| {
+                    let turns = quarter as f32 + step as f32 / STEPS_OF_A_CORNER as f32;
+                    let angle = turns * std::f32::consts::FRAC_PI_2;
+
+                    middle.moved(rounding * angle.cos(), rounding * angle.sin())
+                })
+            })
+            .collect();
+
+        outline.extend(outline.first().copied());
+        outline
     }
 
     fn rounding(self) -> f32 {
@@ -406,18 +464,17 @@ impl Brush {
         let (&from, &to) = (points.first()?, points.last()?);
 
         let is_dragged = (to.x - from.x).abs() >= LEAST || (to.y - from.y).abs() >= LEAST;
-        let radius = self.width() / 2.0;
         let dragged = |shapes: Vec<Shape>| is_dragged.then(|| self.painted(1.0, shapes));
 
         match self.tool {
-            Tool::Pen => Some(self.painted(1.0, stroke(points, radius))),
+            Tool::Pen => Some(self.painted(1.0, self.line_of(points))),
 
             Tool::Highlighter => {
                 Some(self.painted(SEEN_THROUGH, stroke(points, self.marker() / 2.0)))
             }
 
-            Tool::Line => dragged(line(from, to, radius)),
-            Tool::Arrow => dragged(arrow(from, to, self.width(), self.unit)),
+            Tool::Line => dragged(self.line_of(&[from, to])),
+            Tool::Arrow => dragged(self.arrow(from, to)),
             Tool::Box | Tool::Ellipse => {
                 is_dragged.then(|| self.filled(self.body(from, to), self.rim(from, to)))
             }
@@ -425,13 +482,46 @@ impl Brush {
                 area: between(from, to),
                 cell: self.cell(),
             }),
+            Tool::Blur => is_dragged.then(|| Mark::Blurred {
+                area: between(from, to),
+                cell: self.cell(),
+            }),
             Tool::Select | Tool::Crop | Tool::Text | Tool::Number => None,
         }
     }
 
+    fn arrow(self, from: At, to: At) -> Vec<Shape> {
+        const HEAD_BY_WIDTH: f32 = 4.0;
+        const LEAST_HEAD: f32 = 16.0;
+        const HALF_AS_WIDE: f32 = 0.5;
+        const INTO_THE_HEAD: f32 = 0.8;
+
+        let length = from.distance(to).max(f32::EPSILON);
+        let head = (self.width() * HEAD_BY_WIDTH)
+            .max(LEAST_HEAD * self.unit)
+            .min(length);
+        let (x, y) = ((to.x - from.x) / length, (to.y - from.y) / length);
+
+        let base = to.moved(-x * head, -y * head);
+        let half = head * HALF_AS_WIDE;
+
+        let mut shapes = vec![Shape::Triangle([
+            to,
+            base.moved(-y * half, x * half),
+            base.moved(y * half, -x * half),
+        ])];
+        let shaft = length - head * INTO_THE_HEAD;
+
+        if shaft > 0.0 {
+            shapes.extend(self.line_of(&[from, from.moved(x * shaft, y * shaft)]));
+        }
+
+        shapes
+    }
+
     pub fn numbered(self, fonts: &mut Fonts, at: At, number: usize) -> Mark {
         const LETTERS_BY_RADIUS: f32 = 1.15;
-        const BRIGHT: u32 = 150_000;
+        const RING_BY_RADIUS: f32 = 0.12;
 
         let radius = self.dot();
         let voice = Voice::of(Family::Interface, radius * LETTERS_BY_RADIUS).bold_if(true);
@@ -440,26 +530,20 @@ impl Brush {
 
         let width = fonts.line(&text, &voice).width;
         let left = At::new(at.x - width / 2.0, at.y + metrics.capital / 2.0);
-
-        let Rgb { red, green, blue } = self.colour;
-
-        let brightness = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue);
-        let ink = if brightness > BRIGHT {
-            Rgb::new(0, 0, 0)
-        } else {
-            Rgb::new(255, 255, 255)
+        let ink = ink_on(self.colour);
+        let disc = |colour, radius| Layer {
+            colour,
+            opacity: 1.0,
+            shapes: vec![Shape::Round {
+                from: at,
+                to: at,
+                radius,
+            }],
         };
 
         Mark::Numbered(vec![
-            Layer {
-                colour: self.colour,
-                opacity: 1.0,
-                shapes: vec![Shape::Round {
-                    from: at,
-                    to: at,
-                    radius,
-                }],
-            },
+            disc(ink, radius),
+            disc(self.colour, radius * (1.0 - RING_BY_RADIUS)),
             Layer {
                 colour: ink,
                 opacity: 1.0,
@@ -468,8 +552,14 @@ impl Brush {
         ])
     }
 
+    fn voice(self) -> Voice {
+        Voice::of(Family::Interface, self.height_of_letters()).bold_if(self.is_bold)
+    }
+
     pub fn written(self, fonts: &mut Fonts, at: At, text: &str) -> Written {
-        let voice = Voice::of(Family::Interface, self.letters()).bold_if(true);
+        const ROUND_OF_A_CARD: f32 = 0.25;
+
+        let voice = self.voice();
         let metrics = fonts.metrics(&voice);
         let mut width: f32 = 0.0;
         let mut shapes = Vec::new();
@@ -483,18 +573,102 @@ impl Brush {
             lines += 1;
         }
 
+        let height = metrics.height * lines as f32;
+        let beside = self.beside_the_words();
+        let letters = |shapes| Layer {
+            colour: self.colour,
+            opacity: 1.0,
+            shapes,
+        };
+        let below = |shapes| Layer {
+            colour: ink_on(self.colour),
+            opacity: 1.0,
+            shapes,
+        };
+        let layers = match self.backing {
+            Backing::None => vec![letters(shapes)],
+            Backing::Outline => vec![below(self.around(&shapes)), letters(shapes)],
+
+            Backing::Card => {
+                let from = at.moved(-beside, -metrics.height / 2.0);
+                let card = Shape::Boxed {
+                    from,
+                    to: from.moved(width + 2.0 * beside, height),
+                    rounding: self.height_of_letters() * ROUND_OF_A_CARD,
+                    rim: None,
+                };
+
+                vec![below(vec![card]), letters(shapes)]
+            }
+        };
+
         Written {
-            mark: self.painted(1.0, shapes),
+            mark: Mark::Painted(layers),
             width,
             line: metrics.height,
-            height: metrics.height * lines as f32,
+            height,
         }
     }
 
-    pub fn wide(self, fonts: &mut Fonts, text: &str) -> f32 {
-        let voice = Voice::of(Family::Interface, self.letters()).bold_if(true);
+    pub fn beside_the_words(self) -> f32 {
+        const BY_LETTERS: f32 = 0.3;
 
-        fonts.line(text, &voice).width
+        match self.backing {
+            Backing::Card => (self.height_of_letters() * BY_LETTERS).round(),
+            Backing::None | Backing::Outline => 0.0,
+        }
+    }
+
+    fn around(self, letters: &[Shape]) -> Vec<Shape> {
+        const BY_LETTERS: f32 = 0.08;
+        const DIRECTIONS: usize = 16;
+
+        let reach = (self.height_of_letters() * BY_LETTERS).max(1.0);
+
+        (0..DIRECTIONS)
+            .flat_map(|direction| {
+                let angle = direction as f32 / DIRECTIONS as f32 * std::f32::consts::TAU;
+                let (across, down) = (
+                    (reach * angle.cos()).round() as i32,
+                    (reach * angle.sin()).round() as i32,
+                );
+
+                letters.iter().filter_map(move |shape| match shape {
+                    Shape::Stamp(stamp) => Some(Shape::Stamp(Stamp {
+                        area: Rect {
+                            origin: Point {
+                                x: stamp.area.origin.x + across,
+                                y: stamp.area.origin.y + down,
+                            },
+                            size: stamp.area.size,
+                        },
+                        covered: Arc::clone(&stamp.covered),
+                    })),
+                    _ => None,
+                })
+            })
+            .collect()
+    }
+
+    pub fn wide(self, fonts: &mut Fonts, text: &str) -> f32 {
+        fonts.line(text, &self.voice()).width
+    }
+
+    pub fn line_height(self, fonts: &mut Fonts) -> f32 {
+        fonts.metrics(&self.voice()).height
+    }
+}
+
+fn ink_on(colour: Rgb) -> Rgb {
+    const BRIGHT: u32 = 150_000;
+
+    let Rgb { red, green, blue } = colour;
+    let brightness = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue);
+
+    if brightness > BRIGHT {
+        Rgb::new(0, 0, 0)
+    } else {
+        Rgb::new(255, 255, 255)
     }
 }
 
@@ -551,34 +725,7 @@ fn stroke(points: &[At], radius: f32) -> Vec<Shape> {
     }
 }
 
-fn arrow(from: At, to: At, width: f32, unit: f32) -> Vec<Shape> {
-    const HEAD_BY_WIDTH: f32 = 4.0;
-    const LEAST_HEAD: f32 = 16.0;
-    const HALF_AS_WIDE: f32 = 0.5;
-    const INTO_THE_HEAD: f32 = 0.8;
-
-    let length = from.distance(to).max(f32::EPSILON);
-    let head = (width * HEAD_BY_WIDTH).max(LEAST_HEAD * unit).min(length);
-    let (x, y) = ((to.x - from.x) / length, (to.y - from.y) / length);
-
-    let base = to.moved(-x * head, -y * head);
-    let half = head * HALF_AS_WIDE;
-
-    let mut shapes = vec![Shape::Triangle([
-        to,
-        base.moved(-y * half, x * half),
-        base.moved(y * half, -x * half),
-    ])];
-    let shaft = length - head * INTO_THE_HEAD;
-
-    if shaft > 0.0 {
-        shapes.extend(line(from, from.moved(x * shaft, y * shaft), width / 2.0));
-    }
-
-    shapes
-}
-
-fn ellipse(from: At, to: At, radius: f32) -> Vec<Shape> {
+fn ellipse(from: At, to: At) -> Vec<At> {
     const FEWEST: f32 = 24.0;
     const MOST: f32 = 720.0;
     const PER_ROOT_OF_A_RADIUS: f32 = 5.0;
@@ -589,15 +736,55 @@ fn ellipse(from: At, to: At, radius: f32) -> Vec<Shape> {
     let sides = (wide.max(tall).sqrt() * PER_ROOT_OF_A_RADIUS)
         .ceil()
         .clamp(FEWEST, MOST) as usize;
-    let on_it = |place: usize| {
-        let angle = (place % sides) as f32 / sides as f32 * std::f32::consts::TAU;
 
-        middle.moved(wide * angle.cos(), tall * angle.sin())
-    };
+    (0..=sides)
+        .map(|place| {
+            let angle = (place % sides) as f32 / sides as f32 * std::f32::consts::TAU;
 
-    (0..sides)
-        .flat_map(|place| line(on_it(place), on_it(place + 1), radius))
+            middle.moved(wide * angle.cos(), tall * angle.sin())
+        })
         .collect()
+}
+
+fn dashed(path: &[At], radius: f32, long: f32) -> Vec<Shape> {
+    let mut shapes = Vec::new();
+    let mut gone = 0.0;
+
+    for pair in path.windows(2) {
+        let (from, to) = (pair[0], pair[1]);
+        let length = from.distance(to);
+        let on_it = |along: f32| {
+            let share = along / length;
+
+            from.moved((to.x - from.x) * share, (to.y - from.y) * share)
+        };
+        let mut along = 0.0;
+
+        while along < length {
+            let in_the_beat: f32 = (gone + along) % (2.0 * long);
+            let is_inked = in_the_beat < long;
+            let until = if is_inked { long } else { 2.0 * long };
+            let next = (along + (until - in_the_beat).max(0.01)).min(length);
+
+            if is_inked {
+                shapes.extend(line(on_it(along), on_it(next), radius));
+            }
+
+            along = next;
+        }
+
+        gone += length;
+    }
+
+    if shapes.is_empty() {
+        shapes.extend(path.first().map(|at| Shape::Round {
+            from: *at,
+            to: *at,
+            radius,
+        }));
+    }
+
+    shapes
 }
 
 fn stamps(fonts: &mut Fonts, text: &str, voice: &Voice, baseline: At) -> Vec<Shape> {
@@ -644,7 +831,7 @@ mod tests {
     use vde_core::{Pixels, Rect, Rgb, Size};
     use vde_toolkit::render::Fonts;
 
-    use super::{At, Brush, Filling, Mark, Stroked, Tool, blend};
+    use super::{At, Backing, Brush, Filling, Mark, Stroked, Tool, blend};
 
     const RED: Rgb = Rgb::new(255, 0, 0);
     const SIDE: i32 = 200;
@@ -656,6 +843,10 @@ mod tests {
             thickness: Stroked::Medium,
             filling: Filling::Outline,
             is_rounded: false,
+            is_dashed: false,
+            letters: 24,
+            is_bold: true,
+            backing: Backing::None,
             unit: 1.0,
         }
     }
@@ -871,5 +1062,76 @@ mod tests {
                 && x as f32 <= 21.0 + written.width
                 && (y as f32 - 100.0).abs() < written.height / 2.0 + 2.0
         }));
+    }
+
+    #[test]
+    fn a_dashed_line_leaves_gaps_and_a_dashed_box_goes_all_the_way_round() {
+        let made = |tool, is_dashed| {
+            let brush = Brush {
+                is_dashed,
+                ..brush(tool)
+            };
+            let points = [At::new(20.0, 50.0), At::new(180.0, 150.0)];
+
+            drawn(&brush.along(&points).unwrap())
+        };
+        let inked = |pixels: &Pixels| {
+            pixels
+                .bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| pixel[1] < 128)
+                .count()
+        };
+
+        for tool in [Tool::Line, Tool::Arrow, Tool::Box, Tool::Ellipse, Tool::Pen] {
+            let (whole, dashed) = (inked(&made(tool, false)), inked(&made(tool, true)));
+
+            assert!(dashed < whole * 9 / 10, "{tool:?} {dashed} {whole}");
+            assert!(dashed > whole / 3, "{tool:?} {dashed} {whole}");
+        }
+
+        let boxed = made(Tool::Box, true);
+
+        for (across, down) in [(20..60, 45..56), (175..186, 100..150), (100..180, 145..156)] {
+            let is_there = down
+                .flat_map(|y| across.clone().map(move |x| (x, y)))
+                .any(|(x, y)| at(&boxed, x, y) == INK);
+
+            assert!(is_there);
+        }
+    }
+
+    #[test]
+    fn text_is_as_large_as_asked_and_may_lie_on_a_card_or_have_an_outline() {
+        let mut fonts = Fonts::default();
+        let mut made = |letters, backing| {
+            let brush = Brush {
+                letters,
+                backing,
+                ..brush(Tool::Text)
+            };
+
+            brush.written(&mut fonts, At::new(40.0, 100.0), "HH")
+        };
+        let count = |pixels: &Pixels, colour: [u8; 3]| {
+            (0..SIDE)
+                .flat_map(|y| (0..SIDE).map(move |x| (x, y)))
+                .filter(|&(x, y)| at(pixels, x, y) == colour)
+                .count()
+        };
+        let small = made(16, Backing::None);
+        let large = made(48, Backing::None);
+
+        assert!(large.width > 2.0 * small.width && large.line > 2.0 * small.line);
+
+        let outlined = made(48, Backing::Outline);
+        let carded = made(48, Backing::Card);
+
+        assert!(outlined.mark.bounds().size.width > large.mark.bounds().size.width);
+        assert!(carded.mark.bounds().size.width > outlined.mark.bounds().size.width);
+        assert!(count(&drawn(&carded.mark), INK) > 50);
+        assert!(carded.mark.layers().len() == 2 && outlined.mark.layers().len() == 2);
     }
 }

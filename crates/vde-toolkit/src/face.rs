@@ -169,6 +169,7 @@ pub struct Face<A: App> {
     editors: Viewports,
     clicked: Option<Clicked>,
     drags_at: Option<Instant>,
+    holds_at: Option<(Instant, u64)>,
     regions: Regions,
     canvases: Canvases,
     marks: Vec<(String, vde_core::Rect)>,
@@ -280,6 +281,7 @@ impl<A: App> Face<A> {
             editors: Viewports::new(),
             clicked: None,
             drags_at: None,
+            holds_at: None,
             regions: Regions::new(),
             canvases: Canvases::new(),
             marks: Vec::new(),
@@ -474,12 +476,15 @@ impl<A: App> Face<A> {
         let moving = (self.changing.is_some() || self.speed.is_some()).then_some(now);
         let said = self.message.as_ref().map(|message| message.until);
 
+        let held = self.holds_at.map(|(due, _)| due);
+
         [
             moving,
             said,
             self.steps_at,
             self.drags_at,
             self.edge_due,
+            held,
             self.hint_due(),
         ]
         .into_iter()
@@ -509,6 +514,7 @@ impl<A: App> Face<A> {
         self.step_on(now);
         self.drag_on(now);
         self.scroll_at_the_edge(now);
+        self.open_what_is_held(now);
     }
 
     pub fn take_what_is_posted(&mut self, now: Instant) {

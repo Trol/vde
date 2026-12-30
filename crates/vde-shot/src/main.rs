@@ -1,4 +1,5 @@
 mod asking;
+mod bar;
 mod board;
 mod cover;
 mod drawing;
@@ -6,9 +7,11 @@ mod editor;
 mod error;
 mod frame;
 mod kept;
+mod loupe;
 mod marks;
 mod outline;
 mod part;
+mod placing;
 mod taker;
 mod things;
 mod tools;
@@ -24,7 +27,8 @@ use std::{
         Arc,
         mpsc::{Sender, channel},
     },
-    thread,
+    thread::{self, JoinHandle},
+    time::Duration,
 };
 
 use vde_core::{Picture, Pixels, address_of};
@@ -40,7 +44,8 @@ use crate::{
     error::{Error, Result},
     kept::Offer,
     part::{Share, cut, windows_on},
-    taker::{How, Others, Take, Taker},
+    taker::{Answer, How, Others, Take, Taker},
+    tools::remember,
 };
 
 const KEEP: &str = "keep";
@@ -141,33 +146,53 @@ fn done() -> Result<()> {
         return keep(&pixels, How::AsUsual, &pictures, asked.is_told);
     }
 
-    let shown: Vec<Shown> = reached()?
-        .pictures_of_the_screens(pictures.shows_the_pointer && asked.wish != Wish::AColour)?
-        .into_iter()
-        .map(|taken| Shown {
-            windows: windows_on(&taken, &asked.seen),
-            picture: taken.pixels.clone().into(),
-            taken,
-        })
-        .collect();
+    let mut pictures_to_take = pictures.clone();
+    let mut seen = asked.seen;
 
-    if shown.is_empty() {
-        return Err(Error::NothingTaken);
-    }
+    let (shown, take) = loop {
+        let shown: Vec<Shown> = reached()?
+            .pictures_of_the_screens(pictures.shows_the_pointer && asked.wish != Wish::AColour)?
+            .into_iter()
+            .map(|taken| Shown {
+                windows: windows_on(&taken, &seen),
+                picture: taken.pixels.clone().into(),
+                taken,
+            })
+            .collect();
 
-    let take = match asked.wish {
-        Wish::AColour => {
-            if let Some(colour) = colour_chosen(&shown)? {
-                let [red, green, blue] = colour.map(|part| f64::from(part) / f64::from(u8::MAX));
-
-                println!("{red} {green} {blue}");
-            }
-
-            return Ok(());
+        if shown.is_empty() {
+            return Err(Error::NothingTaken);
         }
 
-        Wish::APart => part_chosen(&shown, &pictures)?,
-        Wish::TheScreen | Wish::TheWindow => Some(at_once(&shown, asked.wish)),
+        let take = match asked.wish {
+            Wish::AColour => {
+                if let Some(colour) = colour_chosen(&shown)? {
+                    let [red, green, blue] =
+                        colour.map(|part| f64::from(part) / f64::from(u8::MAX));
+
+                    println!("{red} {green} {blue}");
+                }
+
+                return Ok(());
+            }
+
+            Wish::APart => match part_chosen(&shown, &pictures_to_take)? {
+                Some(Answer::Take(take)) => Some(take),
+
+                Some(Answer::Again { delay }) => {
+                    pictures_to_take.delay = delay;
+                    seen.clear();
+                    thread::sleep(wait_of(delay));
+                    continue;
+                }
+
+                None => None,
+            },
+
+            Wish::TheScreen | Wish::TheWindow => Some(at_once(&shown, asked.wish)),
+        };
+
+        break (shown, take);
     };
     let Some(take) = take else {
         return Ok(());
@@ -179,6 +204,12 @@ fn done() -> Result<()> {
     };
 
     keep(&pixels, take.how, &pictures, asked.is_told)
+}
+
+fn wait_of(delay: u32) -> Duration {
+    const UNTIL_THE_COVER_IS_GONE: Duration = Duration::from_millis(200);
+
+    Duration::from_secs(delay.min(Pictures::LONGEST_DELAY).into()).max(UNTIL_THE_COVER_IS_GONE)
 }
 
 fn is_a_file(said: &OsStr) -> bool {
@@ -232,7 +263,7 @@ fn keep(pixels: &Pixels, how: How, pictures: &Pictures, is_told: bool) -> Result
     };
     let mut next = Command::new(env::current_exe().map_err(not_kept)?);
 
-    if how == How::AsUsual && pictures.afterwards == Afterwards::Edit {
+    if how == How::Edit || how == How::AsUsual && pictures.afterwards == Afterwards::Edit {
         return next
             .arg(EDIT)
             .arg(&path)
@@ -288,7 +319,7 @@ fn at_once(shown: &[Shown], wish: Wish) -> Take {
     }
 }
 
-fn part_chosen(shown: &[Shown], pictures: &Pictures) -> Result<Option<Take>> {
+fn part_chosen(shown: &[Shown], pictures: &Pictures) -> Result<Option<Answer>> {
     let pictures = pictures.clone();
     let others = Others::default();
     let covers: Vec<_> = shown
@@ -300,7 +331,7 @@ fn part_chosen(shown: &[Shown], pictures: &Pictures) -> Result<Option<Take>> {
         })
         .collect();
 
-    answered(move |says| {
+    let (answer, covering) = answered(move |says| {
         run_on_each_screen(move |screen| {
             let place = place_of(screen, covers.iter().map(|(known, ..)| *known));
             let (_, picture, windows) = &covers[place];
@@ -312,8 +343,15 @@ fn part_chosen(shown: &[Shown], pictures: &Pictures) -> Result<Option<Take>> {
                 says.clone(),
                 Arc::clone(&others),
             )
+            .kept_by(remember)
         })
-    })
+    })?;
+
+    if matches!(answer, Some(Answer::Again { .. })) {
+        let _ = covering.join();
+    }
+
+    Ok(answer)
 }
 
 fn colour_chosen(shown: &[Shown]) -> Result<Option<[u8; 3]>> {
@@ -329,6 +367,7 @@ fn colour_chosen(shown: &[Shown]) -> Result<Option<[u8; 3]>> {
             Cover::over(covers[place].1.clone(), says.clone())
         })
     })
+    .map(|(colour, _)| colour)
 }
 
 fn place_of(screen: Screen, mut known: impl Iterator<Item = Screen>) -> usize {
@@ -337,19 +376,21 @@ fn place_of(screen: Screen, mut known: impl Iterator<Item = Screen>) -> usize {
 
 fn answered<T: Send + 'static>(
     shows: impl FnOnce(Sender<Option<T>>) -> vde_toolkit::Result<()> + Send + 'static,
-) -> Result<Option<T>> {
+) -> Result<(Option<T>, JoinHandle<()>)> {
     let (says, said) = channel();
     let (failed, fails) = channel();
 
-    thread::spawn(move || {
+    let shown = thread::spawn(move || {
         if let Err(error) = shows(says) {
             let _ = failed.send(error);
         }
     });
 
     match said.recv() {
-        Ok(answer) => Ok(answer),
-        Err(_) => fails.recv().map_or(Ok(None), |error| Err(error.into())),
+        Ok(answer) => Ok((answer, shown)),
+        Err(_) => fails
+            .recv()
+            .map_or_else(|_| Ok((None, shown)), |error| Err(error.into())),
     }
 }
 
