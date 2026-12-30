@@ -1,11 +1,14 @@
 use std::{collections::VecDeque, mem, ops::Range, time::Duration};
 
-use vde_color::Described;
+use vde_color::{Alpha, Described, Stored};
 use vde_core::{Point, Rect, Scale, Seen, Size, Turned};
 use vde_wm::WindowId;
 use wayland_protocols::{
     wp::{
         color_management::v1::server::wp_color_management_surface_v1::WpColorManagementSurfaceV1,
+        color_representation::v1::server::wp_color_representation_surface_v1::{
+            self, WpColorRepresentationSurfaceV1,
+        },
         content_type::v1::server::wp_content_type_v1::Type,
         fractional_scale::v1::server::wp_fractional_scale_v1::WpFractionalScaleV1,
         linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1,
@@ -14,7 +17,10 @@ use wayland_protocols::{
     },
     xdg::shell::server::xdg_surface::XdgSurface,
 };
-use wayland_server::protocol::{wl_callback::WlCallback, wl_surface::WlSurface};
+use wayland_server::{
+    Resource,
+    protocol::{wl_callback::WlCallback, wl_surface::WlSurface},
+};
 
 use super::{
     buffer::{Attached, Fence},
@@ -167,11 +173,20 @@ pub struct Change {
     pub haste: Option<Haste>,
     pub opacity: Option<f32>,
     pub colours: Option<Described>,
+    pub alpha: Option<Alpha>,
+    pub range: Option<vde_color::Range>,
     pub icon: Option<Option<WindowIcon>>,
     pub serial: Option<u64>,
 }
 
 impl Change {
+    pub fn stored_over(&self, before: Stored) -> Stored {
+        Stored {
+            alpha: self.alpha.unwrap_or(before.alpha),
+            range: self.range.unwrap_or(before.range),
+        }
+    }
+
     pub fn followed_by(&mut self, mut later: Self) {
         if later.attached.is_some() {
             self.attached = later.attached;
@@ -197,6 +212,8 @@ impl Change {
         self.haste = later.haste.or(self.haste);
         self.opacity = later.opacity.or(self.opacity);
         self.colours = later.colours.or(self.colours);
+        self.alpha = later.alpha.or(self.alpha);
+        self.range = later.range.or(self.range);
         self.icon = later.icon.or(self.icon.take());
         self.serial = later.serial.or(self.serial);
     }
@@ -234,9 +251,12 @@ pub struct Surface {
     pub opacity: f32,
     pub coloured: Option<WpColorManagementSurfaceV1>,
     pub colours: Described,
+    pub represented: Option<WpColorRepresentationSurfaceV1>,
+    pub stored: Stored,
     pub opaque: Option<Region>,
     pixels: Option<Size>,
     has_alpha: bool,
+    is_in_floats: bool,
     scale: i32,
     turned: Turned,
     source: Option<[f64; 4]>,
@@ -270,9 +290,12 @@ impl Surface {
             opacity: 1.0,
             coloured: None,
             colours: Described::SRGB,
+            represented: None,
+            stored: Stored::default(),
             opaque: None,
             pixels: None,
             has_alpha: false,
+            is_in_floats: false,
             scale: 1,
             turned: Turned::default(),
             source: None,
@@ -380,6 +403,7 @@ impl Surface {
         self.haste = change.haste.unwrap_or(self.haste);
         self.opacity = change.opacity.unwrap_or(self.opacity);
         self.colours = change.colours.unwrap_or(self.colours);
+        self.stored = change.stored_over(self.stored);
 
         if let Some(attached) = change.attached {
             let mut rows = self.damaged(&change.damage);
@@ -391,6 +415,9 @@ impl Surface {
             self.has_alpha = attached
                 .as_ref()
                 .is_some_and(|attached| attached.buffer.has_alpha());
+            self.is_in_floats = attached
+                .as_ref()
+                .is_some_and(|attached| attached.buffer.is_in_floats());
             self.pixels = attached.as_ref().map(|attached| attached.buffer.size());
             self.unread = attached.map(|attached| Unread { attached, rows });
         }
@@ -413,6 +440,18 @@ impl Surface {
         }
 
         change.places
+    }
+
+    pub fn refuses_what_cannot_be_read(&self) {
+        if let Some(represented) = &self.represented
+            && self.is_in_floats
+            && self.stored.range == vde_color::Range::Limited
+        {
+            represented.post_error(
+                wp_color_representation_surface_v1::Error::PixelFormat,
+                "numbers with a point have no limited range",
+            );
+        }
     }
 
     pub fn opaque_parts(&self) -> Vec<Rect> {

@@ -6,7 +6,7 @@ use vde_core::{DmaBuf, Size};
 use crate::{
     device::{Opened, extent_of},
     error::{Error, Op, Result},
-    memory::{For, Image, Mapped},
+    memory::{Drawn, For, Image, Mapped},
     painter::Change,
     pipelines::Pipelines,
 };
@@ -232,6 +232,7 @@ pub struct Texture {
     sets: vk::DescriptorPool,
     sender: Option<Sender>,
     image: Image,
+    bits: Option<u32>,
     pipelines: Rc<Pipelines>,
 }
 
@@ -251,7 +252,7 @@ impl Texture {
         let width = image.extent.width;
         let sender = Sender::new(&pipelines.opened).map_err(Op::CreatingAnImage.failed())?;
 
-        let texture = Self::of(pipelines, image, Some(sender))?;
+        let texture = Self::of(pipelines, image, Some(8), Some(sender))?;
 
         texture.fill(width * BYTES_OF_A_PIXEL, |_| Ok(()))?;
         Ok(texture)
@@ -260,7 +261,11 @@ impl Texture {
     pub fn over(pipelines: &Rc<Pipelines>, drawn: &DmaBuf) -> Result<Self> {
         let image = Image::of_a_program(&pipelines.opened, drawn)?;
 
-        Self::of(pipelines, image, None)
+        Self::of(pipelines, image, Drawn::bits_of_a_code(drawn.format), None)
+    }
+
+    pub const fn bits_of_a_code(&self) -> Option<u32> {
+        self.bits
     }
 
     pub fn fill(&self, stride: u32, read: impl FnOnce(&mut [u8]) -> io::Result<()>) -> Result<()> {
@@ -287,12 +292,18 @@ impl Texture {
         Rc::ptr_eq(&self.pipelines.opened, opened)
     }
 
-    fn of(pipelines: &Rc<Pipelines>, image: Image, sender: Option<Sender>) -> Result<Self> {
+    fn of(
+        pipelines: &Rc<Pipelines>,
+        image: Image,
+        bits: Option<u32>,
+        sender: Option<Sender>,
+    ) -> Result<Self> {
         let mut texture = Self {
             set: vk::DescriptorSet::null(),
             sets: vk::DescriptorPool::null(),
             sender,
             image,
+            bits,
             pipelines: Rc::clone(pipelines),
         };
 

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use vde_color::Described;
+use vde_color::{Described, Stored};
 use vde_core::{Point, Rect, Seen, Size};
 use vde_widgets::{Chrome, ChromeLook, Measure, Part, Thickness};
 use vde_wm::{Placement, Window, WindowId};
@@ -97,6 +97,7 @@ impl Placed {
             seen: Seen::WHOLE,
             opacity: 1.0,
             colours: Described::SRGB,
+            stored: Stored::AS_USUAL,
             round: Some(round),
         }
     }

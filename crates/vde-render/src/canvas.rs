@@ -1,6 +1,6 @@
 use std::{any::Any, collections::HashMap, os::fd::OwnedFd, rc::Rc};
 
-use vde_color::{Described, Display, Matrix, Primaries, RollOff, Signal, Transfer};
+use vde_color::{Alpha, Described, Display, Matrix, Primaries, RollOff, Signal, Stored, Transfer};
 use vde_core::{DmaBuf, Rect, Rgba};
 use vde_vk::{
     Colours, Correction, Curve, Cut, Half, Onto, Paint, Painter, Paper, Pipelines, Stroke, Texture,
@@ -178,6 +178,7 @@ impl Canvas {
                     area: sides_of(&image.area),
                     seen: image.seen,
                     opacity: image.opacity,
+                    stored: stored_in(&image.picture.texture, image.stored),
                     colours: self.colours_of(&image.colours),
                     texture: &image.picture.texture,
                 })),
@@ -289,6 +290,7 @@ fn stroke_of<'a>(inked: &Inked, sheet: &'a Sheet) -> Option<Stroke<'a>> {
             area,
             seen: letter.seen,
             opacity: inked.colour[3],
+            stored: vde_vk::Stored::AS_USUAL,
             colours: None,
             texture,
         }
@@ -301,6 +303,22 @@ fn stroke_of<'a>(inked: &Inked, sheet: &'a Sheet) -> Option<Stroke<'a>> {
             sheet: texture,
         }
     })
+}
+
+fn stored_in(texture: &Texture, Stored { alpha, range }: Stored) -> vde_vk::Stored {
+    let (black, stretch) = texture
+        .bits_of_a_code()
+        .map_or((0.0, 1.0), |bits| range.black_and_stretch(bits));
+
+    vde_vk::Stored {
+        alpha: match alpha {
+            Alpha::Electrical => vde_vk::Alpha::Electrical,
+            Alpha::Optical => vde_vk::Alpha::Optical,
+            Alpha::Straight => vde_vk::Alpha::Straight,
+        },
+        black: black as f32,
+        stretch: stretch as f32,
+    }
 }
 
 const fn round_of(round: Round) -> vde_vk::Round {
@@ -357,7 +375,10 @@ pub(crate) fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
 mod tests {
     use std::{any::Any, rc::Rc, sync::Arc};
 
-    use vde_color::{Chromaticity, Described, Display, Nits, Primaries, RollOff, Signal, Transfer};
+    use vde_color::{
+        Alpha, Chromaticity, Described, Display, Nits, Primaries, Range, RollOff, Signal, Stored,
+        Transfer,
+    };
     use vde_core::{DmaBuf, Rect, Rgb, Rgba, Seen, Size};
     use vde_vk::{Depth, Half, Onto};
     use vde_widgets::{Gaps, Icon, Lettered, Shape, Size as Written, Tint, Word};
@@ -509,6 +530,7 @@ mod tests {
             picture,
             opacity: 1.0,
             colours: Described::SRGB,
+            stored: Stored::default(),
         });
         canvas.draw(&scene, Half::First).unwrap();
 
@@ -550,6 +572,7 @@ mod tests {
             picture,
             opacity: 1.0,
             colours: Described::SRGB,
+            stored: Stored::default(),
         });
         canvas.draw(&scene, Half::First).unwrap();
 
@@ -610,6 +633,7 @@ mod tests {
             picture: seen,
             opacity: 1.0,
             colours: Described::SRGB,
+            stored: Stored::default(),
         });
         canvas.draw(&again, Half::Second).unwrap();
 
@@ -869,6 +893,7 @@ mod tests {
                     picture: picture.clone(),
                     opacity: 1.0,
                     colours: Described::SRGB,
+                    stored: Stored::default(),
                 });
             }
 
@@ -943,6 +968,7 @@ mod tests {
                 .lent_by(Rc::clone(&lender) as Rc<dyn Any>),
             opacity: 1.0,
             colours: Described::SRGB,
+            stored: Stored::default(),
         });
         canvas.draw(&scene, Half::First).unwrap();
         drop(scene);
@@ -994,6 +1020,146 @@ mod tests {
         }
     }
 
+    fn shown_stored(described: Described, stored: Stored, texels: &[[u8; 4]]) -> Vec<[u8; 3]> {
+        const LINEAR: &[u64] = &[DmaBuf::LINEAR];
+
+        let renderer = Renderer::open(None).unwrap();
+        let mut canvas = renderer.canvas(SIZE, LINEAR, &Display::SRGB).unwrap();
+        let size = Size {
+            width: texels.len() as i32,
+            height: 1,
+        };
+        let picture = renderer.picture(size, true).unwrap();
+        let mut scene = Scene::default();
+
+        picture
+            .fill(size.width as u32 * 4, |bytes| {
+                for (pixel, [red, green, blue, alpha]) in
+                    bytes.as_chunks_mut::<4>().0.iter_mut().zip(texels)
+                {
+                    *pixel = [*blue, *green, *red, *alpha];
+                }
+
+                Ok(())
+            })
+            .unwrap();
+        scene.image(Image {
+            area: Rect::new(0, 0, SIZE.width, SIZE.height),
+            seen: Seen::WHOLE,
+            picture,
+            opacity: 1.0,
+            colours: described,
+            stored,
+        });
+        canvas.draw(&scene, Half::First).unwrap();
+
+        let pixels = canvas.pixels().unwrap().unwrap();
+
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .take(SIZE.width as usize)
+            .map(|[blue, green, red, _]| [*red, *green, *blue])
+            .collect()
+    }
+
+    fn is_close(found: [u8; 3], wanted: [u8; 3]) -> bool {
+        found
+            .into_iter()
+            .zip(wanted)
+            .all(|(found, wanted)| found.abs_diff(wanted) <= 2)
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_shader_shows_the_same_colour_however_its_clearness_was_written() {
+        const COLOUR: [u8; 3] = [0xc0, 0x80, 0x40];
+        const COVERS: u8 = 0x80;
+
+        let gamma = Described {
+            signal: Signal::Gamma(2.2),
+            ..Described::SRGB
+        };
+        let covers = f64::from(COVERS) / 255.0;
+        let written = |share: fn(f64, f64) -> f64| {
+            let [red, green, blue] =
+                COLOUR.map(|value| (share(f64::from(value) / 255.0, covers) * 255.0).round() as u8);
+
+            [[red, green, blue, COVERS]]
+        };
+
+        for (described, optical) in [
+            (
+                Described::SRGB,
+                (|value, covers| Transfer::Srgb.encoded(Transfer::Srgb.decoded(value) * covers))
+                    as fn(f64, f64) -> f64,
+            ),
+            (gamma, |value, covers: f64| value * covers.powf(1.0 / 2.2)),
+        ] {
+            let found = |alpha, texels: [[u8; 4]; 1]| {
+                let stored = Stored {
+                    alpha,
+                    ..Stored::AS_USUAL
+                };
+
+                shown_stored(described, stored, &texels)[8]
+            };
+            let electrical = found(Alpha::Electrical, written(|value, covers| value * covers));
+            let straight = found(Alpha::Straight, written(|value, _| value));
+            let optical = found(Alpha::Optical, written(optical));
+            let taken_wrongly = found(Alpha::Straight, written(|value, covers| value * covers));
+
+            assert!(
+                is_close(straight, electrical),
+                "{straight:?} {electrical:?}"
+            );
+            assert!(is_close(optical, electrical), "{optical:?} {electrical:?}");
+            assert!(!is_close(taken_wrongly, electrical), "{taken_wrongly:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn straight_colours_that_are_stretched_take_nothing_from_what_is_clear() {
+        let straight = Stored {
+            alpha: Alpha::Straight,
+            ..Stored::AS_USUAL
+        };
+        let texels = [[255, 0, 0, 255], [0, 255, 0, 0]];
+
+        let found = shown_stored(Described::SRGB, straight, &texels);
+
+        assert_eq!(found[0], [255, 0, 0]);
+        assert_eq!(found[15], [0, 0, 0]);
+        assert!(
+            found
+                .iter()
+                .all(|[_, green, blue]| *green == 0 && *blue == 0)
+        );
+        assert!((1..255).contains(&found[8][0]), "{:?}", found[8]);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_limited_range_is_shown_from_its_black_to_its_white() {
+        let limited = Stored {
+            range: Range::Limited,
+            ..Stored::AS_USUAL
+        };
+
+        for (written, wanted) in [(0, 0), (16, 0), (126, 128), (235, 255), (255, 255)] {
+            let texels = [[written, written, written, 255]];
+
+            let found = shown_stored(Described::SRGB, limited, &texels)[8];
+
+            assert!(
+                is_close(found, [wanted; 3]),
+                "{written}: {found:?} is not {wanted}"
+            );
+        }
+    }
+
     fn shown_as_described(display: &Display, described: Described, value: Rgba) -> [f64; 3] {
         const LINEAR: &[u64] = &[DmaBuf::LINEAR];
 
@@ -1026,6 +1192,7 @@ mod tests {
             picture,
             opacity: 1.0,
             colours: described,
+            stored: Stored::default(),
         });
         canvas.draw(&scene, Half::First).unwrap();
 

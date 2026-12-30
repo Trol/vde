@@ -1,6 +1,6 @@
 use std::os::fd::{AsFd, OwnedFd};
 
-use vde_color::{Described, Display};
+use vde_color::{Described, Display, Stored};
 use vde_core::{DmaBuf, Point, Rect, Seen, Size, Turn};
 use vde_render::{Canvas, Framed, Half, Image, Onto, Picture as Drawn, Renderer, Scene};
 
@@ -16,6 +16,7 @@ pub struct Pointed {
     pub seen: Seen,
     pub picture: Drawn,
     pub colours: Described,
+    pub stored: Stored,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,6 +24,7 @@ struct Kind {
     number: u64,
     size: Size,
     seen: Seen,
+    stored: Stored,
 }
 
 pub struct Above {
@@ -51,6 +53,7 @@ impl Pointed {
             number: self.number,
             size: self.area.size,
             seen: self.seen,
+            stored: self.stored,
         }
     }
 
@@ -61,6 +64,7 @@ impl Pointed {
             picture: self.picture.clone(),
             opacity: 1.0,
             colours: self.colours,
+            stored: self.stored,
         }
     }
 }

@@ -79,7 +79,7 @@ const fn needed(
     }
 }
 
-pub const PROTOCOLS: [Protocol; 60] = [
+pub const PROTOCOLS: [Protocol; 61] = [
     power(
         "ext_image_copy_capture_manager_v1",
         words::protocol_pictures_of_the_screen,
@@ -279,6 +279,11 @@ pub const PROTOCOLS: [Protocol; 60] = [
         "wp_color_manager_v1",
         words::protocol_colours_and_hdr,
         words::protocol_colours_and_hdr_about,
+    ),
+    harmless(
+        "wp_color_representation_manager_v1",
+        words::protocol_how_colours_are_written,
+        words::protocol_how_colours_are_written_about,
     ),
     harmless(
         "wp_presentation",

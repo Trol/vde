@@ -33,6 +33,7 @@ mod parts;
 mod pointers;
 mod popup;
 mod presented;
+mod representation;
 mod returning;
 mod sandbox;
 mod scaling;
@@ -65,7 +66,7 @@ use std::{
     time::Duration,
 };
 
-use vde_color::Described;
+use vde_color::{Described, Stored};
 use vde_config::{Corner, Permitted};
 use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
@@ -99,6 +100,7 @@ use wayland_protocols::{
             wp_color_manager_v1::WpColorManagerV1,
             wp_image_description_info_v1::WpImageDescriptionInfoV1,
         },
+        color_representation::v1::server::wp_color_representation_manager_v1::WpColorRepresentationManagerV1,
         commit_timing::v1::server::wp_commit_timing_manager_v1::WpCommitTimingManagerV1,
         content_type::v1::server::wp_content_type_manager_v1::WpContentTypeManagerV1,
         cursor_shape::v1::server::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
@@ -296,6 +298,7 @@ pub struct Placed {
     pub seen: Seen,
     pub opacity: f32,
     pub colours: Described,
+    pub stored: Stored,
     pub piece: Piece,
     pub round: Option<Round>,
 }
@@ -448,6 +451,7 @@ impl Shell {
         offering.offer::<WpViewporter>(&handle, SCALES);
         offering.offer::<WpFractionalScaleManagerV1>(&handle, SCALES);
         offering.offer::<WpColorManagerV1>(&handle, COLOURS);
+        offering.offer::<WpColorRepresentationManagerV1>(&handle, MANNERS);
         offering.offer::<ZwlrOutputManagerV1>(&handle, HEADS);
         offering.offer::<ZwlrOutputPowerManagerV1>(&handle, INHIBITS);
         offering.offer::<VdeShellV1>(&handle, PARTS);
@@ -823,6 +827,10 @@ impl Shell {
         Some(self.surfaces.get(&surface)?.colours)
     }
 
+    pub fn stored_of(&self, surface: SurfaceId) -> Option<Stored> {
+        Some(self.surfaces.get(&surface)?.stored)
+    }
+
     pub fn size_of(&self, surface: SurfaceId) -> Option<Size> {
         self.surfaces.get(&surface)?.size()
     }
@@ -844,6 +852,7 @@ impl Shell {
                     seen,
                     opacity: surface.opacity,
                     colours: surface.colours,
+                    stored: surface.stored,
                     piece: Piece::Picture,
                     round: None,
                 });
@@ -1016,6 +1025,8 @@ impl Shell {
         }
 
         let places = surface.take_on(change);
+
+        surface.refuses_what_cannot_be_read();
 
         if let (Some(viewport), Some((fault, why))) = (&surface.viewport, surface.fault()) {
             viewport.post_error(fault, why);

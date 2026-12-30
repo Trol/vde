@@ -63,6 +63,10 @@ impl DmaBuf {
     pub const fn has_alpha(&self) -> bool {
         self.format.to_le_bytes()[0] == b'A'
     }
+
+    pub const fn is_in_floats(&self) -> bool {
+        matches!(self.format.to_le_bytes(), [.., b'4', b'H'])
+    }
 }
 
 #[cfg(test)]

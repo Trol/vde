@@ -1,4 +1,4 @@
-use vde_color::Described;
+use vde_color::{Described, Stored};
 use vde_core::{Rect, Rgba, Seen, Size};
 use vde_widgets::Shape;
 
@@ -18,6 +18,7 @@ pub struct Image {
     pub picture: Picture,
     pub opacity: f32,
     pub colours: Described,
+    pub stored: Stored,
 }
 
 #[derive(Clone, Debug, PartialEq)]

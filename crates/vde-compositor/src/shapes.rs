@@ -1,6 +1,6 @@
 use std::{collections::HashMap, env, fs, time::Duration};
 
-use vde_color::Described;
+use vde_color::{Described, Stored};
 use vde_core::{Point, Rect, Scale, Seen, Size};
 use vde_protocol::names_of_a_pointer;
 use vde_render::{Picture, Renderer};
@@ -25,6 +25,7 @@ pub struct Shaped {
     pub size: Size,
     pub seen: Seen,
     pub colours: Described,
+    pub stored: Stored,
 }
 
 struct Step {
@@ -247,6 +248,7 @@ fn themed(image: &Image, wanted: i32, number: u64, renderer: &Renderer) -> Resul
             height: grown(image.height).max(1),
         },
         colours: Described::SRGB,
+        stored: Stored::default(),
         seen: Seen::WHOLE,
     })
 }
@@ -275,6 +277,7 @@ fn ours(scale: Scale, number: u64, renderer: &Renderer) -> Result<Shaped> {
         size,
         seen: Seen::WHOLE,
         colours: Described::SRGB,
+        stored: Stored::default(),
     })
 }
 

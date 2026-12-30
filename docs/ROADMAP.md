@@ -108,7 +108,9 @@ the settings say so. For one in a sandbox it is a wall.
 ## 5. Right colours, on time
 
 - [S] Pictures of the toolkit's own programs described by `color-management-v1`, so that a photograph keeps its colours.
-- [S] Colours of programs read from ICC profiles, and films in YUV with `color-representation-v1`.
+- [S] Colours of programs read from ICC profiles.
+- [M] Films in YUV (NV12 and P010) taken from programs as they are and converted by the shader, their coefficients, range and the place of
+  their colour told by `color-representation-v1`, which so far says only how RGB pictures are written.
 - [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
 - [S] A screen's colours, a measured ICC profile and its white chosen in the settings.

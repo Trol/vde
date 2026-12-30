@@ -2,6 +2,7 @@ mod described;
 mod display;
 mod matrix;
 mod primaries;
+mod stored;
 mod transfer;
 
 pub use crate::{
@@ -9,5 +10,6 @@ pub use crate::{
     display::Display,
     matrix::Matrix,
     primaries::{Chromaticity, Primaries},
+    stored::{Alpha, Range, Stored},
     transfer::Transfer,
 };

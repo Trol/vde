@@ -7,7 +7,7 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use vde_color::{Described, Display};
+use vde_color::{Described, Display, Stored};
 use vde_core::{DmaBuf, Rect, Seen, Size};
 use vde_render::{Half, Image, Renderer, Scene};
 use wayland_client::{
@@ -223,6 +223,7 @@ impl Taker {
             picture: renderer.imported(&memory)?,
             opacity: 1.0,
             colours: Described::SRGB,
+            stored: Stored::default(),
         });
         seen.draw(&scene, Half::First)?;
         Ok(seen.pixels()?.ok_or("nothing was drawn")?)

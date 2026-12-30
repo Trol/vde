@@ -13,6 +13,21 @@ pub(crate) const SEEN_BY_BOTH: vk::ShaderStageFlags = vk::ShaderStageFlags::from
     vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
 );
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Alpha {
+    #[default]
+    Electrical,
+    Optical,
+    Straight,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stored {
+    pub alpha: Alpha,
+    pub black: f32,
+    pub stretch: f32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Paint {
     #[default]
@@ -64,6 +79,14 @@ pub(crate) struct Laid {
     origin: [f32; 2],
     corner: f32,
     round: f32,
+}
+
+impl Stored {
+    pub const AS_USUAL: Self = Self {
+        alpha: Alpha::Electrical,
+        black: 0.0,
+        stretch: 1.0,
+    };
 }
 
 impl Laid {
@@ -146,14 +169,26 @@ impl Laid {
         Self {
             colour,
             corner: behind,
-            ..Self::picture(area, seen, 1.0, 0)
+            ..Self::picture(area, seen, 1.0, Stored::AS_USUAL, 0)
         }
     }
 
-    pub const fn picture(area: [f32; 4], seen: Seen, opacity: f32, colours: usize) -> Self {
+    pub const fn picture(
+        area: [f32; 4],
+        seen: Seen,
+        opacity: f32,
+        stored: Stored,
+        colours: usize,
+    ) -> Self {
+        let alpha = match stored.alpha {
+            Alpha::Electrical => 0.0,
+            Alpha::Optical => 1.0,
+            Alpha::Straight => 2.0,
+        };
+
         Self {
             area,
-            colour: [0.0, 0.0, 0.0, opacity],
+            colour: [alpha, stored.black, stored.stretch, opacity],
             across_and_down: [seen.across, seen.down],
             origin: seen.origin,
             corner: colours as f32,

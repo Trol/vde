@@ -27,6 +27,10 @@ impl Buffer {
         }
     }
 
+    pub fn is_in_floats(&self) -> bool {
+        matches!(self, Self::Drawn(drawn) if drawn.memory.is_in_floats())
+    }
+
     pub fn has_alpha(&self) -> bool {
         match self {
             Self::Written(buffer) => buffer.has_alpha,

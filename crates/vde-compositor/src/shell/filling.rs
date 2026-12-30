@@ -119,6 +119,7 @@ impl Surface {
             && change.opaque.is_none()
             && change.opacity.is_none()
             && change.colours.is_none_or(|colours| colours == self.colours)
+            && change.stored_over(self.stored) == self.stored
             && change.moved == Point::default()
     }
 

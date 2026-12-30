@@ -12,7 +12,9 @@ use crate::{
     device::{Depth, Opened, extent_of},
     error::{Error, Op, Result},
     memory::{For, Image, Mapped, WHOLE},
-    pipelines::{Colours, Correction, Cut, Laid, Look, Pipelines, Quad, Round, SEEN_BY_BOTH},
+    pipelines::{
+        Colours, Correction, Cut, Laid, Look, Pipelines, Quad, Round, SEEN_BY_BOTH, Stored,
+    },
     texture::Texture,
 };
 
@@ -44,6 +46,7 @@ pub enum Stroke<'a> {
         area: [f32; 4],
         seen: Seen,
         opacity: f32,
+        stored: Stored,
         colours: Option<Colours>,
         texture: &'a Rc<Texture>,
     },
@@ -75,12 +78,13 @@ impl<'a> Stroke<'a> {
                 area,
                 seen,
                 opacity,
+                stored,
                 colours: theirs,
                 ..
             } => {
                 let place = theirs.map_or(0, |theirs| beside.place_of(Told::Colours(theirs)));
 
-                Laid::picture(*area, *seen, *opacity, place)
+                Laid::picture(*area, *seen, *opacity, *stored, place)
             }
 
             Self::Letter {
@@ -919,7 +923,7 @@ mod tests {
     use super::{Half, Onto, Painter, Stroke};
     use crate::{
         Adapter, Correction, Curve, Cut, Depth, Device, Error, Instance, Paint, Pipelines, Quad,
-        Round, Texture,
+        Round, Stored, Texture,
     };
 
     const SIZE: Size = Size {
@@ -1113,6 +1117,7 @@ mod tests {
             area: [x, 8.0, 4.0, 4.0],
             seen: Seen::WHOLE,
             opacity: 1.0,
+            stored: Stored::AS_USUAL,
             colours: None,
             texture,
         };
@@ -1183,6 +1188,7 @@ mod tests {
             area: [x, 0.0, 16.0, 16.0],
             seen,
             opacity: 1.0,
+            stored: Stored::AS_USUAL,
             colours: None,
             texture: &texture,
         };
@@ -1258,6 +1264,7 @@ mod tests {
                     area: [0.0; 4],
                     seen: Seen::WHOLE,
                     opacity: 1.0,
+                    stored: Stored::AS_USUAL,
                     colours: None,
                     texture: &elsewhere,
                 }],

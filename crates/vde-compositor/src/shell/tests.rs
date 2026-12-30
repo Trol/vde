@@ -24,6 +24,7 @@ mod pacing;
 mod panels;
 mod parts;
 mod pointers;
+mod representation;
 mod returning;
 mod screens;
 mod sessions;
@@ -206,6 +207,7 @@ struct Heard {
     written: writing::Notes,
     of_x11: x11::Notes,
     sessions: Vec<sessions::Told>,
+    representable: Vec<representation::Offered>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

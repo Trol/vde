@@ -787,6 +787,10 @@ keys from the keyboard.
 - **Every surface has a colour space**: what the client says over `color-management-v1`, sRGB where it says
   nothing. `Described` holds the corners, the curve and how bright white is, and takes a picture to the working space
   so that white is 1 in all of them. A plain sRGB picture takes a shorter way through the shader.
+- **How the numbers of a picture are written is said over `color-representation-v1`**: clearness already multiplied into the
+  colours before or after their curve, or not at all, and a full or a limited range. The shader that draws pictures undoes it, and
+  multiplies straight colours in before it mixes neighbours, so that what is clear lends none. A limited range is not shown as it
+  is on a plane. Only RGB pictures are taken, so no other coefficients are offered *(open)*.
 - **HDR is a signal, not another way to draw.** The working space holds light past white anyway. A screen that takes
   PQ, and for which the settings ask, is given BT.2020 in ten bits with white at the nits the person chose. What is
   brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets, and

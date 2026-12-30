@@ -502,7 +502,9 @@ impl Graphics {
         let is_too_bright = shell.haste_of(filling) == Haste::AtTheBeat
             && written.is_said_to_be_brighter_than(&screen);
 
-        if !written.is_written_like(&screen) || is_too_bright {
+        let is_stretched = shell.stored_of(filling)?.range != vde_color::Range::Full;
+
+        if !written.is_written_like(&screen) || is_too_bright || is_stretched {
             return None;
         }
 
@@ -616,6 +618,7 @@ impl Graphics {
                 seen,
                 opacity,
                 colours,
+                stored,
                 piece,
                 round,
             } = placed;
@@ -646,6 +649,7 @@ impl Graphics {
                     picture: kept.picture.clone(),
                     opacity,
                     colours,
+                    stored,
                 });
             }
         }
@@ -682,6 +686,7 @@ impl Graphics {
             size,
             seen,
             colours,
+            stored,
         } = match look {
             Look::Nothing => return None,
             Look::Shape(shape) => monitor.shapes.shaped(shape, now, &self.renderer).ok()?,
@@ -703,6 +708,7 @@ impl Graphics {
                     size: area.size,
                     seen: shell.seen_of(surface)?,
                     colours: shell.colours_of(surface)?,
+                    stored: shell.stored_of(surface)?,
                 }
             }
         };
@@ -735,6 +741,7 @@ impl Graphics {
             seen,
             picture,
             colours,
+            stored,
         })
     }
 

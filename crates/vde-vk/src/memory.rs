@@ -60,6 +60,18 @@ impl Drawn {
         Self::new(*b"XB4H", LIGHT, false),
     ];
 
+    pub fn bits_of_a_code(code: u32) -> Option<u32> {
+        let known = Self::ALL.iter().find(|known| known.code == code)?;
+
+        match known.format {
+            LIGHT => None,
+
+            vk::Format::A2R10G10B10_UNORM_PACK32 | vk::Format::A2B10G10R10_UNORM_PACK32 => Some(10),
+
+            _ => Some(8),
+        }
+    }
+
     const fn new(code: [u8; 4], format: vk::Format, has_alpha: bool) -> Self {
         Self {
             code: u32::from_le_bytes(code),
@@ -500,6 +512,25 @@ impl Drop for Mapped {
         unsafe {
             self.opened.raw.destroy_buffer(self.raw, None);
             self.opened.raw.free_memory(self.memory, None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::DmaBuf;
+
+    use super::Drawn;
+
+    #[test]
+    fn a_code_has_the_bits_of_its_format_and_numbers_with_a_point_have_none() {
+        for (format, bits) in [
+            (DmaBuf::ARGB8888, Some(8)),
+            (DmaBuf::XBGR2101010, Some(10)),
+            (DmaBuf::XRGB16161616F, None),
+            (0, None),
+        ] {
+            assert_eq!(Drawn::bits_of_a_code(format), bits, "{format:#x}");
         }
     }
 }

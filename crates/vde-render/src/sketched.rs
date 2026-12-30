@@ -132,6 +132,7 @@ impl<'a> Drawing<'_, 'a> {
                             area: [rect.x, rect.y, rect.width, rect.height],
                             seen: Seen::WHOLE,
                             opacity: *opacity,
+                            stored: vde_vk::Stored::AS_USUAL,
                             colours: None,
                             texture: &picture.texture,
                         }));

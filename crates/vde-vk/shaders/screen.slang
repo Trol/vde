@@ -22,6 +22,9 @@ struct Look
 
 static const float3 BRIGHTNESS = float3(0.2627, 0.6780, 0.0593);
 
+static const uint PREMULTIPLIED_OPTICAL = 1;
+static const uint STRAIGHT = 2;
+
 static const uint FLAT = 0;
 static const uint EDGE = 1;
 static const uint SHADE = 2;
@@ -83,7 +86,7 @@ float3 pq_decoded(float3 signal)
     return pow(max(rooted - PQ_C1, 0.0) / (PQ_C2 - PQ_C3 * rooted), 1.0 / PQ_M1);
 }
 
-float3 hlg_decoded(float3 signal)
+float3 hlg_decoded(float3 signal, float covered)
 {
     static const float A = 0.17883277;
     static const float B = 0.28466892;
@@ -92,29 +95,29 @@ float3 hlg_decoded(float3 signal)
 
     float3 clipped = saturate(signal);
     float3 scene = select(
-        clipped <= 0.5, clipped * clipped / 3.0, (exp((clipped - C) / A) + B) / 12.0);
+        clipped <= 0.5, clipped * clipped / 3.0, (exp((clipped - C) / A) + B) / 12.0) / covered;
 
     return scene * pow(dot(scene, BRIGHTNESS), OOTF_GAMMA - 1.0);
 }
 
-float3 decoded(float3 signal, uint kind, float parameter)
+float3 decoded(float3 signal, uint kind, float parameter, float covered)
 {
     if (kind == LINEAR)
-        return signal;
+        return signal / covered;
 
     if (kind == PQ)
-        return pq_decoded(signal);
+        return pq_decoded(signal) / covered;
 
     if (kind == HLG)
-        return hlg_decoded(signal);
+        return hlg_decoded(signal, covered);
 
     float3 bare = abs(signal);
 
     if (kind == GAMMA)
-        return sign(signal) * pow(bare, parameter);
+        return sign(signal) * pow(bare, parameter) / covered;
 
     return sign(signal)
-        * select(bare <= 0.04045, bare / 12.92, pow((bare + 0.055) / 1.055, 2.4));
+        * select(bare <= 0.04045, bare / 12.92, pow((bare + 0.055) / 1.055, 2.4)) / covered;
 }
 
 float3 rolled_off(float3 light, float from, float to)
@@ -138,9 +141,9 @@ float3 rolled_off(float3 light, float from, float to)
     return light * (pq_decoded(float3(rolled * from)).r / TO_FRACTIONS / brightest);
 }
 
-float3 light_as_described(float3 signal, Quad colours)
+float3 light_as_described(float3 signal, Quad colours, float covered)
 {
-    float3 light = decoded(signal, uint(colours.area.w), colours.colour.w);
+    float3 light = decoded(signal, uint(colours.area.w), colours.colour.w, covered);
     float3 row = float3(colours.across_and_down.xyz);
     float3 working = float3(
         dot(colours.area.xyz, light), dot(colours.colour.xyz, light), dot(row, light));
@@ -282,6 +285,31 @@ float4 quad_pixel(Corner corner) : SV_Target
     return float4(quad.colour.rgb * shown, shown);
 }
 
+float4 covered_texel(int2 at, int2 last, float black, float stretch)
+{
+    float4 texel = picture.Load(int3(clamp(at, int2(0), last), 0));
+
+    return float4((texel.rgb - black) * stretch * texel.a, texel.a);
+}
+
+float4 filtered_straight(float2 place, float2 texels, float black, float stretch)
+{
+    float2 exact = place * texels - 0.5;
+    float2 share = frac(exact);
+    int2 first = int2(floor(exact));
+    int2 last = int2(texels) - 1;
+    float4 upper = lerp(
+        covered_texel(first, last, black, stretch),
+        covered_texel(first + int2(1, 0), last, black, stretch),
+        share.x);
+    float4 lower = lerp(
+        covered_texel(first + int2(0, 1), last, black, stretch),
+        covered_texel(first + int2(1, 1), last, black, stretch),
+        share.x);
+
+    return lerp(upper, lower, share.y);
+}
+
 [shader("fragment")]
 float4 picture_pixel(Corner corner) : SV_Target
 {
@@ -294,7 +322,21 @@ float4 picture_pixel(Corner corner) : SV_Target
 
     float2 half_a_texel = min(0.5 / float2(length(across * texels), length(down * texels)), 0.5);
     float2 place = clamp((corner.pixel - quad.area.xy) / quad.area.zw, half_a_texel, 1.0 - half_a_texel);
-    float4 found = picture.SampleLevel(quad.origin + place.x * across + place.y * down, 0.0);
+    float2 at = quad.origin + place.x * across + place.y * down;
+    uint alpha = uint(quad.colour.x);
+    float black = quad.colour.y;
+    float stretch = quad.colour.z;
+    float4 found;
+
+    if (alpha == STRAIGHT)
+    {
+        found = filtered_straight(at, texels, black, stretch);
+    }
+    else
+    {
+        found = picture.SampleLevel(at, 0.0);
+        found.rgb = (found.rgb - black) * stretch;
+    }
 
     if (found.a <= 0.0)
         return float4(0.0);
@@ -302,10 +344,11 @@ float4 picture_pixel(Corner corner) : SV_Target
     uint round = uint(quad.round);
     float shown = found.a * quad.colour.a * within_the_window(corner.pixel, round) * opacity_of(round);
 
-    float3 signal = found.rgb / found.a;
+    float covered = alpha == PREMULTIPLIED_OPTICAL ? found.a : 1.0;
+    float3 signal = alpha == PREMULTIPLIED_OPTICAL ? found.rgb : found.rgb / found.a;
     uint colours = uint(quad.corner);
-    float3 light = colours > 0 ? light_as_described(signal, quads[colours])
-                               : working_light(saturate(signal));
+    float3 light = colours > 0 ? light_as_described(signal, quads[colours], covered)
+                               : working_light(saturate(signal)) / covered;
 
     return float4(light * shown, shown);
 }
