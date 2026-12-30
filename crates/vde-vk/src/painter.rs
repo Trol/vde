@@ -6,13 +6,13 @@ use std::{
 };
 
 use ash::{prelude::VkResult, vk};
-use vde_core::{DmaBuf, Size};
+use vde_core::{DmaBuf, Seen, Size};
 
 use crate::{
     device::{Opened, extent_of},
     error::{Error, Op, Result},
     memory::{For, Image, Mapped, WHOLE},
-    pipelines::{Correction, Look, Pipelines, Quad, SEEN_BY_BOTH},
+    pipelines::{Correction, Laid, Look, Pipelines, Quad, SEEN_BY_BOTH},
     texture::Texture,
 };
 
@@ -40,19 +40,16 @@ pub enum Stroke<'a> {
     Quad(Quad),
     Picture {
         area: [f32; 4],
+        seen: Seen,
         texture: &'a Rc<Texture>,
     },
 }
 
 impl Stroke<'_> {
-    const fn quad(&self) -> Quad {
+    const fn laid(&self) -> Laid {
         match self {
-            Self::Quad(quad) => *quad,
-            Self::Picture { area, .. } => Quad {
-                area: *area,
-                colour: [0.0; 4],
-                corner: 0.0,
-            },
+            Self::Quad(quad) => Laid::quad(quad),
+            Self::Picture { area, seen, .. } => Laid::picture(*area, *seen),
         }
     }
 }
@@ -124,7 +121,7 @@ impl Painter {
             set: vk::DescriptorSet::null(),
             finished: vk::Fence::null(),
             done: vk::Semaphore::null(),
-            quads: Mapped::of(opened, FIRST_QUADS * size_of::<Quad>(), For::Quads)?,
+            quads: Mapped::of(opened, FIRST_QUADS * size_of::<Laid>(), For::Quads)?,
             light: Image::of_light(opened, extent)?,
             halves: [half()?, half()?],
             painted: None,
@@ -163,7 +160,7 @@ impl Painter {
         }
 
         let held = pictures.cloned().collect();
-        let quads: Vec<Quad> = strokes.iter().map(Stroke::quad).collect();
+        let quads: Vec<Laid> = strokes.iter().map(Stroke::laid).collect();
 
         self.wait()?;
         self.hold(&quads)?;
@@ -291,9 +288,9 @@ impl Painter {
         Ok(())
     }
 
-    fn hold(&mut self, quads: &[Quad]) -> Result<()> {
+    fn hold(&mut self, quads: &[Laid]) -> Result<()> {
         if size_of_val(quads) > self.quads.length {
-            let length = quads.len().next_power_of_two() * size_of::<Quad>();
+            let length = quads.len().next_power_of_two() * size_of::<Laid>();
 
             self.quads = Mapped::of(self.opened(), length, For::Quads)?;
             self.read_from_the_set();
@@ -622,7 +619,7 @@ impl Drop for Painter {
 mod tests {
     use std::{io, rc::Rc};
 
-    use vde_core::{DmaBuf, Size};
+    use vde_core::{DmaBuf, Seen, Size, Turn, Turned};
 
     use super::{Half, Painter, Stroke};
     use crate::{Adapter, Correction, Curve, Device, Error, Instance, Pipelines, Quad, Texture};
@@ -805,6 +802,7 @@ mod tests {
         let half = texture(&pipelines, true, [128, 128, 128, 128]);
         let picture = |x, texture| Stroke::Picture {
             area: [x, 8.0, 4.0, 4.0],
+            seen: Seen::WHOLE,
             texture,
         };
 
@@ -831,6 +829,81 @@ mod tests {
         assert_eq!(pixel(&pixels, 17, 9), [0; 3]);
         assert!(pixel(&pixels, 25, 9)[0].abs_diff(128) <= 1);
         assert_eq!(pixel(&pixels, 33, 9), [255; 3]);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_part_of_a_picture_is_shown_turned_without_what_is_beside_it() {
+        const SIDE: Size = Size {
+            width: 4,
+            height: 2,
+        };
+        const RED: [u8; 3] = [160, 18, 4];
+        const GREEN: [u8; 3] = [84, 234, 22];
+        const BLUE: [u8; 3] = [11, 3, 228];
+        const WHITE: [u8; 3] = [255; 3];
+
+        let device = device();
+        let pipelines = Pipelines::new(&device).unwrap();
+        let mut painter = painter_with(&device, &pipelines);
+        let texture = Rc::new(Texture::new(&pipelines, SIDE, false).unwrap());
+        let [red, green, blue, white] = [[0, 0, 255], [0, 255, 0], [255, 0, 0], [255; 3]]
+            .map(|[blue, green, red]: [u8; 3]| [blue, green, red, 255]);
+
+        texture
+            .fill(16, |bytes| {
+                bytes.copy_from_slice(&[red, red, green, green, blue, blue, white, white].concat());
+                Ok(())
+            })
+            .unwrap();
+
+        let seen = |turn, part| {
+            Seen::part(
+                Turned {
+                    is_mirrored: false,
+                    turn,
+                },
+                part,
+            )
+        };
+        let picture = |x, seen| Stroke::Picture {
+            area: [x, 0.0, 16.0, 16.0],
+            seen,
+            texture: &texture,
+        };
+
+        painter
+            .paint(
+                &[
+                    picture(0.0, seen(Turn::Upright, [0.5, 0.0, 0.5, 0.5])),
+                    picture(16.0, seen(Turn::Quarter, [0.0, 0.0, 1.0, 1.0])),
+                ],
+                &AS_IT_IS,
+                Half::First,
+            )
+            .unwrap();
+
+        let pixels = painter.pixels().unwrap().unwrap();
+        let is = |x, y, wanted: [u8; 3]| {
+            let found = pixel(&pixels, x, y);
+
+            assert!(
+                found
+                    .iter()
+                    .zip(wanted)
+                    .all(|(found, wanted)| found.abs_diff(wanted) <= 1),
+                "{x} {y}: {found:?} is not {wanted:?}"
+            );
+        };
+
+        for (x, y) in [(0, 0), (15, 0), (0, 15), (15, 15)] {
+            is(x, y, GREEN);
+        }
+
+        is(17, 1, BLUE);
+        is(30, 1, RED);
+        is(17, 14, WHITE);
+        is(30, 14, GREEN);
     }
 
     #[test]
@@ -867,6 +940,7 @@ mod tests {
             painter_with(&device, &pipelines).paint(
                 &[Stroke::Picture {
                     area: [0.0; 4],
+                    seen: Seen::WHOLE,
                     texture: &elsewhere,
                 }],
                 &AS_IT_IS,

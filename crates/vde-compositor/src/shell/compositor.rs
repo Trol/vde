@@ -1,4 +1,4 @@
-use vde_core::{Point, Rect};
+use vde_core::{Point, Rect, Turn, Turned};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
     backend::ClientId,
@@ -6,6 +6,7 @@ use wayland_server::{
         wl_buffer::WlBuffer,
         wl_callback::{self, WlCallback},
         wl_compositor::{self, WlCompositor},
+        wl_output::Transform,
         wl_region::{self, WlRegion},
         wl_subcompositor::{self, WlSubcompositor},
         wl_subsurface::{self, WlSubsurface},
@@ -114,6 +115,22 @@ impl Dispatch<WlCallback, ()> for Shell {
     }
 }
 
+const fn turned_by(transform: Transform) -> Option<Turned> {
+    let (is_mirrored, turn) = match transform {
+        Transform::Normal => (false, Turn::Upright),
+        Transform::_90 => (false, Turn::Quarter),
+        Transform::_180 => (false, Turn::Half),
+        Transform::_270 => (false, Turn::ThreeQuarters),
+        Transform::Flipped => (true, Turn::Upright),
+        Transform::Flipped90 => (true, Turn::Quarter),
+        Transform::Flipped180 => (true, Turn::Half),
+        Transform::Flipped270 => (true, Turn::ThreeQuarters),
+        _ => return None,
+    };
+
+    Some(Turned { is_mirrored, turn })
+}
+
 fn attached(raw: WlBuffer) -> Option<Attached> {
     let buffer = raw.data::<Option<Buffer>>()?.clone()?;
 
@@ -163,6 +180,17 @@ impl Dispatch<WlSurface, SurfaceId> for Shell {
                     raw.post_error(
                         wl_surface::Error::InvalidScale,
                         "nothing is scaled to nothing",
+                    );
+                }
+            }
+
+            wl_surface::Request::SetBufferTransform { transform } => {
+                surface.pending.turned = transform.into_result().ok().and_then(turned_by);
+
+                if surface.pending.turned.is_none() {
+                    raw.post_error(
+                        wl_surface::Error::InvalidTransform,
+                        "nothing is turned that way",
                     );
                 }
             }

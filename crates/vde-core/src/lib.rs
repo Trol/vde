@@ -3,6 +3,7 @@ mod dma_buf;
 mod geometry;
 mod outcome;
 mod scale;
+mod seen;
 
 pub use crate::{
     colour::Rgba,
@@ -10,4 +11,5 @@ pub use crate::{
     geometry::{Edge, Point, Rect, Size},
     outcome::outcome,
     scale::Scale,
+    seen::{Seen, Turn, Turned},
 };

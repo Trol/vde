@@ -14,7 +14,7 @@ use wayland_server::{
 
 use super::{
     Shell,
-    surface::{Role, Surface, SurfaceId},
+    surface::{Role, SurfaceId},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,7 +134,6 @@ impl Shell {
         popup.area = area;
 
         if !mem::replace(&mut popup.is_shown, true) {
-            self.enter_screens(id);
             self.focus();
         }
     }
@@ -334,6 +333,8 @@ impl Shell {
         };
         let serial = self.next_serial();
 
+        self.tell_likely_scale(id);
+
         if let Some(popup) = self.popup_mut(id) {
             popup.raw.configure(
                 area.origin.x,
@@ -372,16 +373,6 @@ impl Shell {
             self.dismiss(id);
         } else if let Some(popup) = self.popup_mut(id) {
             popup.wants_the_keys = true;
-        }
-    }
-
-    pub(super) fn enter_screens(&self, id: SurfaceId) {
-        if let Some(Surface { raw, .. }) = self.surfaces.get(&id) {
-            for output in self.screens.iter().take(1).flat_map(|screen| &screen.bound) {
-                if output.client() == raw.client() {
-                    raw.enter(output);
-                }
-            }
         }
     }
 }

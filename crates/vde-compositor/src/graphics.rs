@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use vde_core::{Point, Rect, Rgba, Size};
+use vde_core::{Point, Rect, Seen, Size};
 use vde_kms::Card;
 use vde_render::{Image, Picture, Renderer, Scene};
 use vde_seat::{Control, DeviceId, Taken};
@@ -14,7 +14,7 @@ use vde_seat::{Control, DeviceId, Taken};
 use crate::{
     arrow,
     error::{Error, Result},
-    monitor::Monitor,
+    monitor::{Monitor, Wishes},
     shell::{Attached, Buffer, Drawn, Gpu, Look, Placed, Pointer, Shell, SurfaceId, Written},
 };
 
@@ -30,16 +30,15 @@ pub struct Graphics {
     renderer: Renderer,
     kept: HashMap<SurfaceId, Kept>,
     imported: HashMap<u64, Option<Picture>>,
-    arrow: Picture,
     is_ours: bool,
 }
 
 impl Graphics {
-    pub fn open(control: &Control, path: &Path, ground: Rgba) -> Result<Self> {
+    pub fn open(control: &Control, path: &Path, wishes: &Wishes) -> Result<Self> {
         let taken = control.take(path)?;
         let id = taken.id;
 
-        Self::over(taken, path, ground).inspect_err(|_| {
+        Self::over(taken, path, wishes).inspect_err(|_| {
             if let Err(error) = control.let_go(id) {
                 tracing::warn!(
                     error = &error as &dyn std::error::Error,
@@ -236,39 +235,71 @@ impl Graphics {
     fn scene_on(&self, monitor: &Monitor, shell: &Shell) -> Scene {
         let mut scene = monitor.ground();
         let screen = shell.area_of(monitor.name()).unwrap_or_default();
-        let mut show = |origin: Point, size, picture: &Picture| {
+        let scale = monitor.scale;
+        let mut show = |area, seen, picture: &Picture| {
             scene.image(Image {
-                area: Rect {
-                    origin: Point {
-                        x: origin.x.saturating_sub(screen.origin.x),
-                        y: origin.y.saturating_sub(screen.origin.y),
-                    },
-                    size,
-                },
+                area,
+                seen,
                 picture: picture.clone(),
             });
         };
 
-        for Placed { surface, area } in shell.placed() {
+        for Placed {
+            surface,
+            area,
+            seen,
+        } in shell.placed()
+        {
             if let Some(kept) = self.kept.get(&surface) {
-                show(area.origin, area.size, &kept.picture);
+                let within = Rect {
+                    origin: Point {
+                        x: area.origin.x.saturating_sub(screen.origin.x),
+                        y: area.origin.y.saturating_sub(screen.origin.y),
+                    },
+                    size: area.size,
+                };
+
+                show(scale.area(within), seen, &kept.picture);
             }
         }
 
-        if let Some(Pointer { at, look }) = shell.pointer() {
-            let beside = |tip: Point| Point {
-                x: at.x.saturating_sub(tip.x),
-                y: at.y.saturating_sub(tip.y),
+        if let Some(Pointer {
+            exactly_at: [x, y],
+            look,
+            ..
+        }) = shell.pointer()
+        {
+            let pixel = |place: f64, start: i32, tip: i32| {
+                let pixel = ((place - f64::from(start)) * scale.factor()).round() as i32;
+
+                pixel.saturating_sub(scale.to_physical(tip))
+            };
+            let beside = |tip: Point, size: Size| Rect {
+                origin: Point {
+                    x: pixel(x, screen.origin.x, tip.x),
+                    y: pixel(y, screen.origin.y, tip.y),
+                },
+                size: scale
+                    .area(Rect {
+                        size,
+                        ..Rect::default()
+                    })
+                    .size,
             };
 
             match look {
                 Look::Nothing => {}
-                Look::Arrow => show(beside(arrow::TIP), arrow::SIZE, &self.arrow),
+                Look::Arrow => show(beside(arrow::TIP, arrow::SIZE), Seen::WHOLE, &monitor.arrow),
 
                 Look::Surface { surface, tip } => {
-                    if let Some((kept, size)) = self.kept.get(&surface).zip(shell.size_of(surface))
-                    {
-                        show(beside(tip), size, &kept.picture);
+                    let shown = self
+                        .kept
+                        .get(&surface)
+                        .zip(shell.size_of(surface))
+                        .zip(shell.seen_of(surface));
+
+                    if let Some(((kept, size), seen)) = shown {
+                        show(beside(tip, size), seen, &kept.picture);
                     }
                 }
             }
@@ -289,7 +320,7 @@ impl Graphics {
         Ok(())
     }
 
-    fn over(taken: Taken, path: &Path, ground: Rgba) -> Result<Self> {
+    fn over(taken: Taken, path: &Path, wishes: &Wishes) -> Result<Self> {
         let card = Card::given(path, taken.fd);
         let outputs = card.outputs()?;
         let renderer = Renderer::open(Some(card.number()?))?;
@@ -304,7 +335,7 @@ impl Graphics {
         for output in outputs {
             let name = output.connector.name.clone();
 
-            match Monitor::on(output, &renderer, ground) {
+            match Monitor::on(output, &renderer, wishes) {
                 Ok(monitor) => {
                     tracing::info!(screen = name, "a screen is found");
                     monitors.push(monitor);
@@ -318,18 +349,10 @@ impl Graphics {
             }
         }
 
-        let arrow = renderer.picture(arrow::SIZE, true)?;
-
-        arrow.fill(arrow::SIZE.width as u32 * 4, |pixels| {
-            arrow::drawn(pixels);
-            Ok(())
-        })?;
-
         let mut graphics = Self {
             id: taken.id,
             card,
             monitors,
-            arrow,
             renderer,
             kept: HashMap::new(),
             imported: HashMap::new(),

@@ -38,9 +38,10 @@ pub enum Look {
     Surface { surface: SurfaceId, tip: Point },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pointer {
     pub at: Point,
+    pub exactly_at: [f64; 2],
     pub look: Look,
 }
 
@@ -197,6 +198,7 @@ impl Shell {
                 x: x as i32,
                 y: y as i32,
             },
+            exactly_at: [x, y],
             look: self.seat.look,
         })
     }

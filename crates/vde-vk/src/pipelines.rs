@@ -1,6 +1,7 @@
 use std::{ffi::CStr, io::Cursor, rc::Rc};
 
 use ash::vk;
+use vde_core::Seen;
 
 use crate::{
     device::{Device, Opened, SHOWN},
@@ -13,11 +14,42 @@ pub(crate) const SEEN_BY_BOTH: vk::ShaderStageFlags = vk::ShaderStageFlags::from
 );
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(C, align(16))]
 pub struct Quad {
     pub area: [f32; 4],
     pub colour: [f32; 4],
     pub corner: f32,
+}
+
+#[derive(Clone, Copy)]
+#[repr(C, align(16))]
+pub(crate) struct Laid {
+    area: [f32; 4],
+    colour: [f32; 4],
+    across_and_down: [[f32; 2]; 2],
+    origin: [f32; 2],
+    corner: f32,
+}
+
+impl Laid {
+    pub const fn quad(quad: &Quad) -> Self {
+        Self {
+            area: quad.area,
+            colour: quad.colour,
+            across_and_down: [[0.0; 2]; 2],
+            origin: [0.0; 2],
+            corner: quad.corner,
+        }
+    }
+
+    pub const fn picture(area: [f32; 4], seen: Seen) -> Self {
+        Self {
+            area,
+            colour: [0.0; 4],
+            across_and_down: [seen.across, seen.down],
+            origin: seen.origin,
+            corner: 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

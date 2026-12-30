@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     env, fs, io,
     path::{Path, PathBuf},
 };
@@ -20,12 +21,19 @@ pub struct Keyboard {
     pub options: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Screen {
+    pub scale: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Settings {
     pub version: u32,
     pub appearance: Appearance,
     pub keyboard: Keyboard,
+    pub screens: BTreeMap<String, Screen>,
 }
 
 impl Default for Settings {
@@ -34,6 +42,7 @@ impl Default for Settings {
             version: VERSION,
             appearance: Appearance::default(),
             keyboard: Keyboard::default(),
+            screens: BTreeMap::new(),
         }
     }
 }
@@ -118,6 +127,14 @@ mod tests {
         assert_eq!(settings.keyboard.layout.as_deref(), Some("us,it"));
         assert_eq!(settings.keyboard.variant, "");
         assert_eq!(settings.keyboard.options, ["ctrl:nocaps"]);
+    }
+
+    #[test]
+    fn a_screen_has_the_scale_it_is_given_by_name() {
+        let settings = parsed("[screens.DP-1]\nscale = 1.5\n[screens.eDP-1]\nscale = 2").unwrap();
+
+        assert_eq!(settings.screens["DP-1"].scale, Some(1.5));
+        assert_eq!(settings.screens["eDP-1"].scale, Some(2.0));
     }
 
     #[test]

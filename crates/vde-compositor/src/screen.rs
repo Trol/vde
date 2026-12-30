@@ -1,4 +1,5 @@
 use vde_color::{Chromaticity, Display};
+use vde_core::{Scale, Size};
 use vde_edid::{Edid, HdrLight};
 use vde_kms::{Connector, Mode};
 use vde_pace::Refresh;
@@ -9,6 +10,7 @@ pub struct Screen {
     pub refresh: Refresh,
     pub colours: Colours,
     pub hdr: Option<HdrLight>,
+    pub scale: Scale,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,6 +70,13 @@ impl Screen {
             colours,
             hdr: edid.as_ref().and_then(|edid| edid.hdr),
             model: edid.and_then(|edid| edid.name),
+            scale: Scale::fitting(
+                Size {
+                    width: mode.width.into(),
+                    height: mode.height.into(),
+                },
+                connector.millimetres,
+            ),
         })
     }
 }
@@ -77,6 +86,7 @@ mod tests {
     use std::time::Duration;
 
     use vde_color::Display;
+    use vde_core::{Scale, Size};
     use vde_kms::{Connector, Mode};
     use vde_pace::Refresh;
 
@@ -95,6 +105,10 @@ mod tests {
                 period: PERIOD,
             }],
             edid,
+            millimetres: Size {
+                width: 160,
+                height: 90,
+            },
             has_variable_refresh: true,
         }
     }
@@ -111,6 +125,7 @@ mod tests {
 
             assert_eq!(screen.colours, Colours::Assumed(assumption));
             assert_eq!(screen.colours.display(), Display::SRGB);
+            assert_eq!(screen.scale, Scale::ONE);
             assert_eq!(Some(screen.refresh), Refresh::fixed(PERIOD));
         }
     }

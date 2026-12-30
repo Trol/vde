@@ -1,4 +1,4 @@
-use vde_core::{Point, Size};
+use vde_core::{Point, Scale, Size};
 
 const CORNERS: [(f64, f64); 7] = [
     (0.0, 0.0),
@@ -17,19 +17,21 @@ pub const SIZE: Size = Size {
 };
 pub const TIP: Point = Point { x: 2, y: 2 };
 
-pub fn drawn(pixels: &mut [u8]) {
+pub fn drawn(pixels: &mut [u8], scale: Scale) {
     const SAMPLES: u32 = 4;
 
+    let width = scale.to_physical(SIZE.width) as usize;
+
     for (at, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (x, y) = (at % SIZE.width as usize, at / SIZE.width as usize);
+        let (x, y) = (at % width, at / width);
         let mut covered = 0;
         let mut white = 0;
 
         for sample in 0..SAMPLES * SAMPLES {
             let within = |step: u32| (f64::from(step) + 0.5) / f64::from(SAMPLES);
             let place = (
-                x as f64 + within(sample % SAMPLES) - f64::from(TIP.x),
-                y as f64 + within(sample / SAMPLES) - f64::from(TIP.y),
+                (x as f64 + within(sample % SAMPLES)) / scale.factor() - f64::from(TIP.x),
+                (y as f64 + within(sample / SAMPLES)) / scale.factor() - f64::from(TIP.y),
             );
             let is_inside = holds(place);
 
@@ -75,16 +77,21 @@ fn away_from((x, y): (f64, f64)) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use vde_core::Scale;
+
     use super::{SIZE, TIP, drawn};
 
     #[test]
     fn the_arrow_is_dark_in_a_white_rim_and_clear_around_it() {
-        let mut pixels = vec![0x77; (SIZE.width * SIZE.height * 4) as usize];
+        const TWICE: i32 = 2;
 
-        drawn(&mut pixels);
+        let scale = Scale::nearest(TWICE.into()).unwrap();
+        let mut pixels = vec![0x77; (SIZE.width * SIZE.height * 4 * TWICE * TWICE) as usize];
+
+        drawn(&mut pixels, scale);
 
         let pixel = |x: i32, y: i32| {
-            let at = ((y * SIZE.width + x) * 4) as usize;
+            let at = ((y * TWICE * SIZE.width * TWICE + x * TWICE) * 4) as usize;
 
             [pixels[at], pixels[at + 3]]
         };

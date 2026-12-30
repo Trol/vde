@@ -13,6 +13,7 @@ use rustix::{
     time::{ClockId, clock_gettime},
 };
 use vde_config::Settings;
+use vde_core::Scale;
 use vde_input::{Command, Device, Input, Keys, Shortcuts};
 use vde_kms::{Timelines, cards};
 use vde_seat::{Control, DeviceId, Event, Seat};
@@ -21,7 +22,7 @@ use vde_theme::Theme;
 use crate::{
     error::{Error, Result},
     graphics::Graphics,
-    monitor::Monitor,
+    monitor::{Monitor, Wishes},
     wayland::Wayland,
 };
 
@@ -75,11 +76,11 @@ impl Server {
             );
             Settings::default()
         });
-        let ground = Theme::of(settings.appearance).ground;
+        let wishes = wishes_of(&settings);
         let mut graphics = Vec::new();
 
         for path in cards()? {
-            match Graphics::open(&control, &path, ground) {
+            match Graphics::open(&control, &path, &wishes) {
                 Ok(opened) => graphics.push(opened),
 
                 Err(error) => tracing::warn!(
@@ -423,6 +424,28 @@ impl Server {
             .any(|graphics| !graphics.monitors.is_empty())
             .then_some(())
             .ok_or(Error::NoScreen)
+    }
+}
+
+fn wishes_of(settings: &Settings) -> Wishes {
+    let scales = settings
+        .screens
+        .iter()
+        .filter_map(|(name, screen)| {
+            let factor = screen.scale?;
+            let scale = Scale::nearest(factor);
+
+            if scale.is_none() {
+                tracing::warn!(screen = name, factor, "no screen is scaled by that");
+            }
+
+            Some((name.clone(), scale?))
+        })
+        .collect();
+
+    Wishes {
+        ground: Theme::of(settings.appearance).ground,
+        scales,
     }
 }
 

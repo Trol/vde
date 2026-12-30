@@ -2,6 +2,8 @@ struct Quad
 {
     float4 area;
     float4 colour;
+    float4 across_and_down;
+    float2 origin;
     float corner;
 };
 
@@ -112,7 +114,15 @@ float4 quad_pixel(Corner corner) : SV_Target
 float4 picture_pixel(Corner corner) : SV_Target
 {
     Quad quad = quads[corner.quad];
-    float4 found = picture.SampleLevel((corner.pixel - quad.area.xy) / quad.area.zw, 0.0);
+    float2 across = quad.across_and_down.xy;
+    float2 down = quad.across_and_down.zw;
+    float2 texels;
+
+    picture.GetDimensions(texels.x, texels.y);
+
+    float2 half_a_texel = min(0.5 / float2(length(across * texels), length(down * texels)), 0.5);
+    float2 place = clamp((corner.pixel - quad.area.xy) / quad.area.zw, half_a_texel, 1.0 - half_a_texel);
+    float4 found = picture.SampleLevel(quad.origin + place.x * across + place.y * down, 0.0);
 
     if (found.a <= 0.0)
         return float4(0.0);

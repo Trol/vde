@@ -1,4 +1,4 @@
-use vde_core::{Point, Rect, Rgba};
+use vde_core::{Point, Rect, Rgba, Seen};
 use vde_text::Style;
 
 use crate::picture::Picture;
@@ -18,20 +18,21 @@ pub struct Words {
     pub colour: Rgba,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Image {
     pub area: Rect,
+    pub seen: Seen,
     pub picture: Picture,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Quad(Quad),
     Image(Image),
     Words(Words),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
     items: Vec<Item>,
 }

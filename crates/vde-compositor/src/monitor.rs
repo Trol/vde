@@ -1,23 +1,32 @@
 use std::{
+    collections::HashMap,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     time::Duration,
 };
 
-use vde_core::{Rect, Rgba, Size};
+use vde_core::{Rect, Rgba, Scale, Size};
 use vde_kms::{Crtc, Output, Picture};
 use vde_pace::Refresh;
-use vde_render::{Canvas, Half, Quad, Renderer, Scene};
+use vde_render::{Canvas, Half, Picture as Pointed, Quad, Renderer, Scene};
 use wayland_server::protocol::wl_callback::WlCallback;
 
 use crate::{
+    arrow,
     error::{Error, Result},
     rhythm::Rhythm,
     screen::Screen,
     shell::{Shown, answer},
 };
 
+pub struct Wishes {
+    pub ground: Rgba,
+    pub scales: HashMap<String, Scale>,
+}
+
 pub struct Monitor {
     pub rhythm: Rhythm,
+    pub scale: Scale,
+    pub arrow: Pointed,
     first: Picture,
     second: Picture,
     front: Half,
@@ -31,19 +40,37 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    pub fn on(output: Output, renderer: &Renderer, ground: Rgba) -> Result<Self> {
+    pub fn on(output: Output, renderer: &Renderer, wishes: &Wishes) -> Result<Self> {
         let screen = Screen::on(&output.connector).ok_or(Error::NoRefresh)?;
         let refresh = Refresh::fixed(screen.mode.period).ok_or(Error::NoRefresh)?;
         let size = output.size();
         let canvas = renderer.canvas(size, &output.modifiers, &screen.colours.display())?;
         let picture = |half| Ok::<_, Error>(output.picture(&canvas.exported(half)?)?);
 
+        let scale = wishes
+            .scales
+            .get(&output.connector.name)
+            .copied()
+            .unwrap_or(screen.scale);
+        let shape = scale.area(Rect {
+            size: arrow::SIZE,
+            ..Rect::default()
+        });
+        let arrow = renderer.picture(shape.size, true)?;
+
+        arrow.fill(shape.size.width as u32 * 4, |pixels| {
+            arrow::drawn(pixels, scale);
+            Ok(())
+        })?;
+
         Ok(Self {
             rhythm: Rhythm::new(refresh),
+            scale,
+            arrow,
             first: picture(Half::First)?,
             second: picture(Half::Second)?,
             front: Half::default(),
-            ground,
+            ground: wishes.ground,
             model: screen.model,
             period: screen.mode.period,
             waiting: Vec::new(),
@@ -74,6 +101,7 @@ impl Monitor {
             name: self.name().to_owned(),
             model: self.model.clone(),
             size: self.output.size(),
+            scale: self.scale,
             period: self.period,
         }
     }
@@ -137,11 +165,13 @@ impl Drop for Monitor {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use vde_core::Rgba;
     use vde_kms::{Card, cards};
     use vde_render::Renderer;
 
-    use super::Monitor;
+    use super::{Monitor, Wishes};
 
     #[test]
     #[ignore = "needs a GPU"]
@@ -152,7 +182,11 @@ mod tests {
 
             for output in card.outputs().unwrap() {
                 let name = output.connector.name.clone();
-                let monitor = Monitor::on(output, &renderer, Rgba::opaque(0, 0, 0));
+                let wishes = Wishes {
+                    ground: Rgba::opaque(0, 0, 0),
+                    scales: HashMap::new(),
+                };
+                let monitor = Monitor::on(output, &renderer, &wishes);
 
                 assert!(monitor.is_ok(), "{name}: {:?}", monitor.err());
             }

@@ -14,7 +14,7 @@ The milestones are in order, and so are the items within each.
 ## 1. A window
 
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
-- [S] `vde-compositor`: fractional scale, and pictures cut, scaled and turned by `wp_viewporter` and `wl_surface`.
+- [S] `vde-compositor`: `xdg-output`, for programs that ask how large a scaled screen is.
 - [S] Only what a program says it changed is read anew, not its whole picture.
 - [M] `vde-compositor`: dragging from one program to another, which is refused for now, and the primary selection.
 - [M] `vde-input`: pointer acceleration, touchpads and their gestures in pure Rust.

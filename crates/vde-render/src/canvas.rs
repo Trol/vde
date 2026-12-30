@@ -55,8 +55,13 @@ impl Canvas {
             .iter()
             .filter_map(|item| match item {
                 Item::Quad(quad) => Some(Stroke::Quad(self.lit(quad))),
-                Item::Image(Image { area, picture }) => Some(Stroke::Picture {
+                Item::Image(Image {
+                    area,
+                    seen,
+                    picture,
+                }) => Some(Stroke::Picture {
                     area: sides_of(area),
+                    seen: *seen,
                     texture: &picture.texture,
                 }),
                 Item::Words(_) => None,
@@ -119,7 +124,7 @@ mod tests {
     use std::{any::Any, rc::Rc};
 
     use vde_color::{Chromaticity, Display, Primaries, Transfer};
-    use vde_core::{DmaBuf, Rect, Rgba, Size};
+    use vde_core::{DmaBuf, Rect, Rgba, Seen, Size};
     use vde_vk::Half;
 
     use crate::{Error, Image, Quad, Renderer, Scene};
@@ -187,6 +192,7 @@ mod tests {
             .unwrap();
         scene.image(Image {
             area: Rect::new(0, 0, SIZE.width, SIZE.height),
+            seen: Seen::WHOLE,
             picture,
         });
         canvas.draw(&scene, Half::First).unwrap();
@@ -236,6 +242,7 @@ mod tests {
             for y in [0, 1] {
                 scene.image(Image {
                     area: Rect::new(0, y, SIZE.width, SIZE.height),
+                    seen: Seen::WHOLE,
                     picture: picture.clone(),
                 });
             }
@@ -303,6 +310,7 @@ mod tests {
 
         scene.image(Image {
             area: Rect::new(0, 0, 4, 4),
+            seen: Seen::WHOLE,
             picture: renderer
                 .picture(SIZE, true)
                 .unwrap()

@@ -49,6 +49,15 @@ impl Rect {
             && (self.origin.y..self.bottom()).contains(&point.y)
     }
 
+    pub const fn meets(&self, other: &Self) -> bool {
+        !self.is_empty()
+            && !other.is_empty()
+            && self.origin.x < other.right()
+            && other.origin.x < self.right()
+            && self.origin.y < other.bottom()
+            && other.origin.y < self.bottom()
+    }
+
     pub const fn inset(&self, by: i32) -> Self {
         Self::new(
             self.origin.x.saturating_add(by),
@@ -97,6 +106,15 @@ mod tests {
 
         assert!(area.holds(Point { x: 10, y: 20 }));
         assert!(!area.holds(Point { x: 40, y: 60 }));
+    }
+
+    #[test]
+    fn rectangles_meet_where_they_share_more_than_an_edge() {
+        let area = Rect::new(0, 0, 10, 10);
+
+        assert!(area.meets(&Rect::new(9, 9, 10, 10)));
+        assert!(!area.meets(&Rect::new(10, 0, 10, 10)));
+        assert!(!area.meets(&Rect::new(5, 5, 0, 10)));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use vde_core::{Rect, Size};
+use vde_core::{Rect, Scale, Size};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
     backend::{ClientId, GlobalId},
@@ -17,6 +17,7 @@ pub struct Shown {
     pub name: String,
     pub model: Option<String>,
     pub size: Size,
+    pub scale: Scale,
     pub period: Duration,
 }
 
@@ -36,7 +37,8 @@ impl Shell {
         let mut left = 0;
 
         for shown in screens {
-            let area = Rect::new(left, 0, shown.size.width, shown.size.height);
+            let Size { width, height } = shown.scale.covered(shown.size);
+            let area = Rect::new(left, 0, width, height);
             let known = before.iter().position(|screen| screen.shown == shown);
 
             left = area.right();
@@ -98,6 +100,7 @@ impl GlobalDispatch<WlOutput, String> for Shell {
             model,
             size,
             period,
+            scale,
             ..
         } = &screen.shown;
         let millihertz = 1_000_000_000_000_u128
@@ -127,8 +130,14 @@ impl GlobalDispatch<WlOutput, String> for Shell {
         }
 
         if output.version() >= DONE_SINCE {
-            output.scale(1);
+            output.scale(scale.whole());
             output.done();
+        }
+
+        for surface in shell.surfaces.values() {
+            if surface.on.contains(name) && surface.raw.id().same_client_as(&output.id()) {
+                surface.raw.enter(&output);
+            }
         }
 
         screen.bound.push(output);

@@ -3,6 +3,7 @@ mod clipboard;
 mod compositor;
 mod drawn;
 mod popup;
+mod scaling;
 mod screens;
 mod seat;
 mod shm;
@@ -20,19 +21,21 @@ use std::{
     time::Duration,
 };
 
-use vde_core::{Point, Rect, Size};
+use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
 use vde_kms::Timelines;
 use vde_wm::{Desktop, Rules, WindowId};
 use wayland_protocols::{
     wp::{
+        fractional_scale::v1::server::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
         linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
         linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
+        viewporter::server::wp_viewporter::WpViewporter,
     },
     xdg::shell::server::{xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase},
 };
 use wayland_server::{
-    DisplayHandle,
+    DisplayHandle, Resource,
     protocol::{
         wl_callback::WlCallback, wl_compositor::WlCompositor,
         wl_data_device_manager::WlDataDeviceManager, wl_region::WlRegion, wl_seat::WlSeat,
@@ -59,10 +62,11 @@ pub use self::{
     surface::SurfaceId,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placed {
     pub surface: SurfaceId,
     pub area: Rect,
+    pub seen: Seen,
 }
 
 pub struct Shell {
@@ -92,6 +96,7 @@ impl Shell {
         const WINDOWS: u32 = 5;
         const SEAT: u32 = 8;
         const CLIPBOARD: u32 = 3;
+        const SCALES: u32 = 1;
 
         handle.create_global::<Self, WlCompositor, ()>(COMPOSITOR, ());
         handle.create_global::<Self, WlSubcompositor, ()>(SUBCOMPOSITOR, ());
@@ -99,6 +104,8 @@ impl Shell {
         handle.create_global::<Self, XdgWmBase, ()>(WINDOWS, ());
         handle.create_global::<Self, WlSeat, ()>(SEAT, ());
         handle.create_global::<Self, WlDataDeviceManager, ()>(CLIPBOARD, ());
+        handle.create_global::<Self, WpViewporter, ()>(SCALES, ());
+        handle.create_global::<Self, WpFractionalScaleManagerV1, ()>(SCALES, ());
 
         Ok(Self {
             handle,
@@ -156,6 +163,7 @@ impl Shell {
     pub fn was_stale(&mut self, at: Duration) -> bool {
         if self.is_stale {
             self.look_below_the_pointer(at.as_millis() as u32);
+            self.tell_where();
         }
 
         mem::take(&mut self.is_stale)
@@ -211,15 +219,19 @@ impl Shell {
         placed
     }
 
+    pub fn seen_of(&self, surface: SurfaceId) -> Option<Seen> {
+        self.surfaces.get(&surface)?.seen()
+    }
+
     pub fn size_of(&self, surface: SurfaceId) -> Option<Size> {
         self.surfaces.get(&surface)?.size()
     }
 
     fn place(&self, id: SurfaceId, origin: Point, placed: &mut Vec<Placed>) {
-        let Some((surface, size)) = self
+        let Some((surface, size, seen)) = self
             .surfaces
             .get(&id)
-            .and_then(|surface| Some((surface, surface.size()?)))
+            .and_then(|surface| Some((surface, surface.size()?, surface.seen()?)))
         else {
             return;
         };
@@ -229,6 +241,7 @@ impl Shell {
                 placed.push(Placed {
                     surface: id,
                     area: Rect { origin, size },
+                    seen,
                 });
             } else if let Some(Part { at, .. }) = self.surfaces.get(part).and_then(Surface::part) {
                 let origin = Point {
@@ -356,6 +369,11 @@ impl Shell {
         let is_bare = matches!(change.attached, Some(None));
         let places = surface.take_on(change);
         let role = surface.role;
+
+        if let (Some(viewport), Some((fault, why))) = (&surface.viewport, surface.fault()) {
+            viewport.post_error(fault, why);
+        }
+
         let parts = surface.stack.clone();
 
         if is_bare {

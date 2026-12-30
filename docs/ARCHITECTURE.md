@@ -134,6 +134,11 @@ back once no frame that shows it is under way. The layouts offered are those the
 timeline of the program's or by the memory itself. Until then the window shows what it showed, and later commits
 wait behind it. A window waits for the parts that were committed before it.
 
+**Places and sizes are the same on every screen**, and `Scale` turns them into pixels last. It is kept in parts of
+120, as programs are told it. A window is as many pixels large wherever it is, so what a program drew for its scale
+is shown pixel for pixel. A screen takes the scale the settings name, or one by its real size: larger for a dense
+screen, and less so for one that is looked at from closer by.
+
 **The pointer is drawn as a window is**, last and by VDE itself until the program below it brings a picture of
 its own, so there is one to see where no program runs.
 

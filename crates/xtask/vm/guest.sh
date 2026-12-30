@@ -18,6 +18,7 @@ said() {
 scripts=$(dirname "$0")
 programs=$(said programs)
 task=$(said task)
+settings=$(said settings)
 owner=$(stat -c %u "$programs")
 home=$(getent passwd "$owner" | cut -d: -f6)
 layout=$(. /etc/vconsole.conf 2> /dev/null; echo "${XKBLAYOUT:-${KEYMAP%%-*}}")
@@ -34,6 +35,12 @@ mkdir -p $root/{usr,etc,var,run,proc,sys,dev,tmp,root,home,upper,work,vde/script
 chmod 1777 $root/tmp
 mkdir -p "$root$home"
 chown "$owner" "$root$home"
+
+if [ -n "$settings" ]; then
+    mkdir -p $root/vde/settings/vde
+    cp "$settings" $root/vde/settings/vde/settings.toml
+    chmod -R a+rX $root/vde/settings
+fi
 
 for link in bin lib lib64 sbin; do
     ln -s "$(readlink /$link)" $root/$link
@@ -83,6 +90,7 @@ StandardOutput=file:/dev/ttyS1
 StandardError=file:/dev/ttyS1
 WorkingDirectory=/
 Environment=XDG_SEAT=seat0 XDG_VTNR=1 XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user-light XKB_DEFAULT_LAYOUT=${layout:-us}
+${settings:+Environment=XDG_CONFIG_HOME=/vde/settings}
 ExecStart=/vde/programs/vde-session
 END
 

@@ -133,7 +133,6 @@ impl Shell {
             return;
         };
 
-        let surface = toplevel.surface;
         let size = toplevel.geometry.map_or(whole, |geometry| geometry.size);
         let placement = toplevel.wanted;
         let held = toplevel.held;
@@ -165,7 +164,6 @@ impl Shell {
             floating: self.desktop.place_for(size, self.home()),
             placement,
         });
-        self.enter_screens(surface);
         self.tell_windows();
     }
 
@@ -248,6 +246,10 @@ impl Shell {
         );
         toplevel.shell.configure(serial);
         toplevel.told.push(told);
+
+        let surface = toplevel.surface;
+
+        self.tell_likely_scale(surface);
     }
 
     fn put(&mut self, window: WindowId, placement: Placement) {

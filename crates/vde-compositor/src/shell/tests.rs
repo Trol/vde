@@ -10,7 +10,7 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Size};
+use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Scale, Seen, Size};
 use vde_input::{Input, Keys};
 use vde_kms::{Card, Timeline, Timelines, cards};
 use wayland_client::{
@@ -25,7 +25,7 @@ use wayland_client::{
         wl_data_offer::{self, WlDataOffer},
         wl_data_source::{self, WlDataSource},
         wl_keyboard::{self, KeyState, WlKeyboard},
-        wl_output::{self, WlOutput},
+        wl_output::{self, Transform, WlOutput},
         wl_pointer::{self, ButtonState, WlPointer},
         wl_region::WlRegion,
         wl_registry::{self, WlRegistry},
@@ -34,11 +34,15 @@ use wayland_client::{
         wl_shm_pool::WlShmPool,
         wl_subcompositor::WlSubcompositor,
         wl_subsurface::WlSubsurface,
-        wl_surface::WlSurface,
+        wl_surface::{self, WlSurface},
     },
 };
 use wayland_protocols::{
     wp::{
+        fractional_scale::v1::client::{
+            wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+            wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+        },
         linux_dmabuf::zv1::client::{
             zwp_linux_buffer_params_v1::{self, Flags, ZwpLinuxBufferParamsV1},
             zwp_linux_dmabuf_feedback_v1::{self, ZwpLinuxDmabufFeedbackV1},
@@ -49,6 +53,7 @@ use wayland_protocols::{
             wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1,
             wp_linux_drm_syncobj_timeline_v1::WpLinuxDrmSyncobjTimelineV1,
         },
+        viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
     },
     xdg::shell::client::{
         xdg_popup::{self, XdgPopup},
@@ -104,6 +109,15 @@ struct Heard {
     told: Vec<(u32, u64)>,
     made: Vec<WlBuffer>,
     failed: usize,
+    scales: Vec<u32>,
+    whole_scales: Vec<i32>,
+    crossed: Vec<Crossed>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Crossed {
+    Enter,
+    Leave,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,20 +174,25 @@ struct Menu {
     popup: XdgPopup,
 }
 
+fn screen(name: &str, factor: f64) -> Shown {
+    Shown {
+        name: name.to_owned(),
+        model: None,
+        size: Size {
+            width: 1000,
+            height: 800,
+        },
+        scale: Scale::nearest(factor).unwrap(),
+        period: Duration::from_millis(10),
+    }
+}
+
 impl Desk {
     fn new() -> Self {
         let display = Display::new().unwrap();
         let mut shell = Shell::new(display.handle(), Keys::of(Some("us"), "", &[])).unwrap();
 
-        shell.show_on(vec![Shown {
-            name: "DP-1".to_owned(),
-            model: None,
-            size: Size {
-                width: 1000,
-                height: 800,
-            },
-            period: Duration::from_millis(10),
-        }]);
+        shell.show_on(vec![screen("DP-1", 1.0)]);
         Self { display, shell }
     }
 
@@ -344,6 +363,16 @@ impl Program {
         let device = manager.get_data_device(&self.global(), &self.handle, ());
 
         (manager, device)
+    }
+
+    fn viewport(&self, surface: &WlSurface) -> WpViewport {
+        self.global::<WpViewporter>()
+            .get_viewport(surface, &self.handle, ())
+    }
+
+    fn scaled(&self, surface: &WlSurface) -> WpFractionalScaleV1 {
+        self.global::<WpFractionalScaleManagerV1>()
+            .get_fractional_scale(surface, &self.handle, ())
     }
 
     fn params(&self, length: usize, offset: u32, modifier: u64) -> ZwpLinuxBufferParamsV1 {
@@ -721,6 +750,43 @@ impl Dispatch<WlDataSource, ()> for Heard {
     }
 }
 
+impl Dispatch<WlSurface, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &WlSurface,
+        event: wl_surface::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_surface::Event::Enter { .. } => heard.crossed.push(Crossed::Enter),
+            wl_surface::Event::Leave { .. } => heard.crossed.push(Crossed::Leave),
+            wl_surface::Event::PreferredBufferScale { factor } => heard.whole_scales.push(factor),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WpFractionalScaleV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+            heard.scales.push(scale);
+        }
+    }
+}
+
+delegate_noop!(Heard: WpFractionalScaleManagerV1);
+delegate_noop!(Heard: WpViewporter);
+delegate_noop!(Heard: WpViewport);
+
 impl Dispatch<ZwpLinuxBufferParamsV1, ()> for Heard {
     fn event(
         heard: &mut Self,
@@ -780,7 +846,6 @@ delegate_noop!(Heard: WlSubcompositor);
 delegate_noop!(Heard: WlSubsurface);
 delegate_noop!(Heard: WlShmPool);
 delegate_noop!(Heard: ignore WlShm);
-delegate_noop!(Heard: ignore WlSurface);
 delegate_noop!(Heard: ignore XdgWmBase);
 
 #[test]
@@ -992,7 +1057,7 @@ fn a_part_moves_with_its_window_and_waits_for_it() {
 
 #[test]
 fn a_program_that_breaks_the_rules_is_cut_off_and_the_others_are_not() {
-    let breaks: [(&str, Breaks); 9] = [
+    let breaks: [(&str, Breaks); 14] = [
         ("xdg_surface", |program| {
             let pane = program.pane();
 
@@ -1058,6 +1123,34 @@ fn a_program_that_breaks_the_rules_is_cut_off_and_the_others_are_not() {
                     .get_xdg_surface(&surface, &program.handle, ());
 
             program.menu(&shell, &program.positioner(BUTTON, MENU), false);
+        }),
+        ("wp_viewport", |program| {
+            program
+                .viewport(&program.surface())
+                .set_source(0.0, 0.0, 0.0, 1.0);
+        }),
+        ("wp_viewport", |program| {
+            program.viewport(&program.surface()).set_destination(-1, 5);
+        }),
+        ("wp_viewport", |program| {
+            let surface = program.surface();
+
+            program.viewport(&surface).set_source(2.0, 0.0, 3.0, 1.0);
+            surface.attach(Some(&program.buffer(4, 4)), 0, 0);
+            surface.commit();
+        }),
+        ("wp_viewport", |program| {
+            let surface = program.surface();
+
+            program.viewport(&surface).set_source(0.0, 0.0, 1.5, 1.0);
+            surface.attach(Some(&program.buffer(4, 4)), 0, 0);
+            surface.commit();
+        }),
+        ("wp_viewporter", |program| {
+            let surface = program.surface();
+
+            program.viewport(&surface);
+            program.viewport(&surface);
         }),
         ("xdg_positioner", |program| {
             program
@@ -1868,4 +1961,117 @@ fn a_picture_without_sound_points_cuts_its_program_off() {
         assert!(!desk.is_heard_by(&mut program), "{code}");
         assert_eq!(program.fault().map(|(_, code)| code), Some(code));
     }
+}
+
+#[test]
+fn a_surface_is_as_large_as_its_viewport_says() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let pane = program.opened(&mut desk, 8, 4);
+    let viewport = program.viewport(&pane.surface);
+
+    viewport.set_source(2.0, 1.0, 4.0, 2.0);
+    pane.surface.commit();
+    desk.talk(&mut program);
+    assert_eq!(desk.sizes(), [(4, 2)]);
+    assert_eq!(
+        desk.shell.placed()[0].seen,
+        Seen {
+            origin: [0.25, 0.25],
+            across: [0.5, 0.0],
+            down: [0.0, 0.5],
+        }
+    );
+
+    viewport.set_destination(100, 50);
+    pane.surface.commit();
+    desk.talk(&mut program);
+    assert_eq!(desk.sizes(), [(100, 50)]);
+
+    viewport.set_source(-1.0, -1.0, -1.0, -1.0);
+    pane.surface.commit();
+    desk.talk(&mut program);
+    assert_eq!(desk.shell.placed()[0].seen, Seen::WHOLE);
+
+    viewport.destroy();
+    desk.talk(&mut program);
+    assert_eq!(desk.sizes(), [(100, 50)]);
+
+    pane.surface.commit();
+    desk.talk(&mut program);
+    assert_eq!(desk.sizes(), [(8, 4)]);
+}
+
+#[test]
+fn a_picture_on_its_side_is_a_surface_upright() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let pane = program.opened(&mut desk, 8, 4);
+
+    pane.surface.set_buffer_transform(Transform::_90);
+    pane.surface.set_buffer_scale(2);
+    pane.surface.commit();
+    desk.talk(&mut program);
+
+    assert_eq!(desk.sizes(), [(2, 4)]);
+    assert_eq!(desk.shell.placed()[0].seen.origin, [0.0, 1.0]);
+}
+
+#[test]
+fn a_window_is_told_the_scale_of_the_screen_it_is_on() {
+    let mut desk = Desk::new();
+
+    desk.shell
+        .show_on(vec![screen("DP-1", 1.25), screen("DP-2", 2.0)]);
+
+    let mut program = desk.enter();
+    let _outputs: [WlOutput; 2] = [program.global(), program.global()];
+    let surface = program.surface();
+    let _early = program.scaled(&surface);
+    let pane = program.opened(&mut desk, 200, 100);
+    let _scaled = program.scaled(&pane.surface);
+
+    desk.shell.was_stale(Duration::ZERO);
+    desk.talk(&mut program);
+    assert_eq!(program.heard.scales, [150, 150]);
+    assert_eq!(program.heard.whole_scales, [2, 2]);
+    assert_eq!(desk.areas(), [Rect::new(300, 270, 200, 100)]);
+
+    desk.hear(Input::PointedAt {
+        across: 310.0 / 800.0,
+        down: 280.0 / 640.0,
+    });
+    desk.press(LEFT);
+    pane.toplevel._move(&program.global(), 0);
+    desk.talk(&mut program);
+    desk.hear(Input::Moved {
+        right: 600.0,
+        down: 0.0,
+    });
+    desk.shell.was_stale(Duration::ZERO);
+    desk.talk(&mut program);
+
+    assert_eq!(desk.areas(), [Rect::new(900, 270, 200, 100)]);
+    assert_eq!(program.heard.scales, [150, 150, 240]);
+}
+
+#[test]
+fn a_window_enters_and_leaves_the_screens_it_is_moved_over() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let pane = program.opened(&mut desk, 200, 100);
+
+    desk.shell.was_stale(Duration::ZERO);
+
+    let _output: WlOutput = program.global();
+
+    desk.talk(&mut program);
+    assert_eq!(program.heard.crossed, [Crossed::Enter]);
+
+    pane.surface.attach(None, 0, 0);
+    pane.surface.commit();
+    desk.talk(&mut program);
+    desk.shell.was_stale(Duration::ZERO);
+    desk.talk(&mut program);
+    assert_eq!(program.heard.crossed, [Crossed::Enter, Crossed::Leave]);
 }

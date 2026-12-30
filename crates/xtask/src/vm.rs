@@ -174,6 +174,7 @@ impl Machine {
             Purpose::Window { .. } => "window",
             Purpose::Test => "test",
         };
+        let settings = settings().filter(|_| purpose != Purpose::Test);
         let mut qemu = Command::new("qemu-system-x86_64");
 
         qemu.current_dir(&folder.0)
@@ -185,9 +186,13 @@ impl Machine {
             .arg("-append")
             .arg(format!(
                 "console=ttyS0 quiet panic=-1 rootfstype=virtiofs root=root ro init={} \
-                 vde.programs={} vde.task={task}",
+                 vde.programs={} vde.task={task}{}",
                 guest.display(),
-                programs.display()
+                programs.display(),
+                settings.map_or_else(String::new, |path| format!(
+                    " vde.settings={}",
+                    path.display()
+                ))
             ))
             .args(["-chardev", &format!("socket,id=files,path={FILES_SOCKET}")])
             .args(["-device", "vhost-user-fs-pci,chardev=files,tag=root"])
@@ -242,6 +247,15 @@ impl Machine {
 
         pressed().map_err(|source| Error::Keys { source })
     }
+}
+
+fn settings() -> Option<PathBuf> {
+    let folder = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".config")))?;
+    let path = folder.join("vde/settings.toml");
+
+    (path.is_file() && !path.to_string_lossy().contains(char::is_whitespace)).then_some(path)
 }
 
 fn programs() -> Result<PathBuf> {

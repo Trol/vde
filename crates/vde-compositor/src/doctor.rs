@@ -86,12 +86,15 @@ fn describe(connector: &str, screen: &Screen) {
         refresh,
         colours,
         hdr,
+        scale,
     } = screen;
     let model = model.as_deref().unwrap_or("unnamed");
 
     println!(
-        "screen    {connector} {model} {}x{}",
-        mode.width, mode.height
+        "screen    {connector} {model} {}x{}, scale {}",
+        mode.width,
+        mode.height,
+        scale.factor()
     );
 
     match refresh {

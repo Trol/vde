@@ -12,7 +12,7 @@ use drm::{
     control::{Device as ControlDevice, Event, ModeFlags, PlaneType, connector, crtc, plane},
 };
 use rustix::fs::{fstat, major, minor};
-use vde_core::{DeviceNumber, DmaBuf};
+use vde_core::{DeviceNumber, DmaBuf, Size};
 
 use crate::{
     error::{Error, Result},
@@ -52,6 +52,7 @@ pub struct Connector {
     pub is_connected: bool,
     pub modes: Vec<Mode>,
     pub edid: Option<Vec<u8>>,
+    pub millimetres: Size,
     pub has_variable_refresh: bool,
 }
 
@@ -297,6 +298,12 @@ impl Card {
             is_connected: info.state() == connector::State::Connected,
             modes: info.modes().iter().map(Mode::of).collect(),
             edid,
+            millimetres: info
+                .size()
+                .map_or_else(Size::default, |(width, height)| Size {
+                    width: i32::try_from(width).unwrap_or_default(),
+                    height: i32::try_from(height).unwrap_or_default(),
+                }),
             has_variable_refresh: told.value("vrr_capable") != NOTHING,
         })
     }
