@@ -215,6 +215,12 @@ pub struct Files {
     pub icon_size: u32,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Clipboard {
+    pub keeps: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Wallpaper {
@@ -237,6 +243,7 @@ pub struct Settings {
     pub wallpaper: Wallpaper,
     pub notifications: Notifications,
     pub rest: Rest,
+    pub clipboard: Clipboard,
     pub files: Files,
 }
 
@@ -408,6 +415,16 @@ impl Default for Notifications {
     }
 }
 
+impl Clipboard {
+    pub const MOST: u32 = 100;
+}
+
+impl Default for Clipboard {
+    fn default() -> Self {
+        Self { keeps: 25 }
+    }
+}
+
 impl Default for Rest {
     fn default() -> Self {
         Self {
@@ -442,6 +459,7 @@ impl Default for Settings {
             wallpaper: Wallpaper::default(),
             notifications: Notifications::default(),
             rest: Rest::default(),
+            clipboard: Clipboard::default(),
             files: Files::default(),
         }
     }

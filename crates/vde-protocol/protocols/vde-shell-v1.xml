@@ -66,6 +66,7 @@
       <description summary="how a program is chosen"/>
       <entry name="search" value="0" summary="by typing its name into an overlay"/>
       <entry name="menu" value="1" summary="from a menu of a panel"/>
+      <entry name="copied" value="2" summary="no program, but what was copied before"/>
     </enum>
     <request name="get_launcher">
       <description summary="becomes the part that is asked when a program is to be chosen">

@@ -21,6 +21,7 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-launcher        replaceable
         ├── vde-consent         replaceable
         ├── vde-lock            replaceable
+        ├── vde-clipboard       replaceable
         └── vde-portal          replaceable
 
 vde-files, vde-settings         applications like any other
@@ -78,6 +79,10 @@ the screen, the wallpaper, what a program may do, and how the desktop looks. It 
 chooser that fails takes no other with it. It also tells D-Bus and systemd the display, for the programs they start,
 unless another desktop is on the same bus. What a program asks for that the person has not allowed yet is put to them by
 `vde-consent`, one question after the other. No key grants it, as one may be under way to a window when a question comes.
+
+**What was copied outlives its program**, and the compositor too: `vde-clipboard` reads it as soon as it is copied, gives it
+again once nobody else does, and shows what was copied before for Super+V. What a password manager marks as a secret is
+never read, and files that were cut are not offered twice. All of it is held in memory alone.
 
 **A picture of the screen is taken before it is chosen from**, so what is about to vanish can still be taken: `vde-shot`
 captures every screen as any program could, lays each picture over its own screen and cuts out what is dragged over or

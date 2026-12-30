@@ -198,6 +198,10 @@ fn receive_within(
     })
 }
 
+pub(crate) fn whole(from: OwnedFd) -> io::Result<Vec<u8>> {
+    all_of(from, Bounds::default())
+}
+
 fn all_of(from: OwnedFd, bounds: Bounds) -> io::Result<Vec<u8>> {
     let mut file = File::from(from);
     let mut bytes = Vec::new();

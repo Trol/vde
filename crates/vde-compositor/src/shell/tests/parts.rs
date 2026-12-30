@@ -309,6 +309,29 @@ fn a_panel_is_clicked_without_taking_the_keys_and_an_overlay_takes_them() {
 }
 
 #[test]
+fn an_overlay_closes_the_menu_of_a_window_and_takes_the_keys() {
+    let mut desk = Desk::new();
+    let (mut program, mut shell) = (desk.enter(), desk.let_in(PART));
+    let _keys = (program.seat(), shell.seat());
+    let pane = program.opened(&mut desk, 100, 100);
+    let _menu = program.opened_menu(&mut desk, &pane.shell, true);
+    let _overlay = shell.shown_part(&mut desk, overlay);
+
+    desk.talk(&mut program);
+    assert_eq!(program.heard.dismissed, 1);
+
+    desk.key(LETTER, true, 0);
+    desk.talk(&mut shell);
+    assert!(
+        shell
+            .heard
+            .typed
+            .iter()
+            .any(|typed| matches!(typed, Typed::Key { .. }))
+    );
+}
+
+#[test]
 fn a_menu_of_a_panel_opens_beside_it_has_the_keys_and_goes_with_it() {
     let mut desk = Desk::new();
     let mut shell = desk.let_in(PART);

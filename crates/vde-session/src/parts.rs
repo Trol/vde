@@ -8,10 +8,11 @@ use crate::{
 };
 
 const COMPOSITOR: &str = "vde-compositor";
-const SHELL: [&str; 7] = [
+const SHELL: [&str; 8] = [
     "vde-wallpaper",
     "vde-panel",
     "vde-launcher",
+    "vde-clipboard",
     "vde-notifications",
     "vde-consent",
     "vde-lock",

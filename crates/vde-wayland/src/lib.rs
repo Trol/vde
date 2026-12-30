@@ -5,6 +5,7 @@ mod carrying;
 mod clerk;
 mod coming;
 mod compositor;
+mod copied;
 mod error;
 mod event;
 mod gate;
@@ -36,6 +37,7 @@ pub use crate::{
     clerk::Writes,
     coming::{Enough, ScreensToCome},
     compositor::{Compositor, Need, Protocol},
+    copied::{Copied, Copies, Giver, News},
     error::{Error, Result},
     event::{Can, Clipboard, Configured, Event, Pointed, PointerButton, Sides, States, Touched},
     gate::{Gate, Gated, Latch},

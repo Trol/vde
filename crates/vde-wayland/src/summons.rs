@@ -20,6 +20,7 @@ pub(crate) struct Reached<S> {
 pub enum Choosing {
     BySearch,
     FromAMenu,
+    OfWhatWasCopied,
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +68,7 @@ impl From<Choosing> for Way {
         match choosing {
             Choosing::BySearch => Self::Search,
             Choosing::FromAMenu => Self::Menu,
+            Choosing::OfWhatWasCopied => Self::Copied,
         }
     }
 }

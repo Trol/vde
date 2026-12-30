@@ -80,7 +80,7 @@ fn typed(program: &Program) -> Vec<(u32, bool)> {
 }
 
 impl Desk {
-    fn key(&mut self, code: u16, is_pressed: bool, second: u64) {
+    pub fn key(&mut self, code: u16, is_pressed: bool, second: u64) {
         self.shell
             .hear(Input::Key { code, is_pressed }, Duration::from_secs(second));
     }

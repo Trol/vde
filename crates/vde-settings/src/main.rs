@@ -5,8 +5,8 @@ mod screens;
 use std::{env, path::PathBuf, process::ExitCode};
 
 use vde_config::{
-    Arranged, Buttons, Corner, Keyboard, Notifications, Opens, Panel, Part, Rest, Settings, Start,
-    Text,
+    Arranged, Buttons, Clipboard, Corner, Keyboard, Notifications, Opens, Panel, Part, Rest,
+    Settings, Start, Text,
 };
 use vde_core::Edge;
 use vde_theme::Appearance;
@@ -50,6 +50,7 @@ const OPTIONS: &str = "keyboard.options";
 const REPEATS_AFTER: &str = "keyboard.repeats-after";
 const REPEATS_A_SECOND: &str = "keyboard.repeats-a-second";
 const NUMBERS: &str = "keyboard.numbers";
+const KEEPS: &str = "clipboard.keeps";
 const USUAL_POINTER_SIZE: u32 = 24;
 
 const USUAL: &str = "The usual one";
@@ -184,6 +185,7 @@ impl SettingsApp {
                 settings.keyboard.repeats_a_second = whole(usual.keyboard.repeats_a_second);
             }
             NUMBERS => settings.keyboard.locks_numbers = *said == Said::Yes(true),
+            KEEPS => settings.clipboard.keeps = whole(usual.clipboard.keeps),
             _ if pointing::is_changed(settings, key, said) => {}
             _ => screens::changed(settings, &self.screens, key, said),
         }
@@ -580,6 +582,22 @@ impl SettingsApp {
     }
 }
 
+fn of_what_is_copied(clipboard: &Clipboard) -> Field {
+    let kept = |count: u32| number(count, (0, Clipboard::MOST), "");
+
+    Field {
+        section: 5,
+        group: "Clipboard",
+        ..Field::new(
+            KEEPS,
+            "Remembered",
+            "How much of what was copied Super and V offer again. Passwords never are",
+            kept(clipboard.keeps),
+            &kept(Clipboard::default().keeps),
+        )
+    }
+}
+
 fn of_what_keys_do(keyboard: &Keyboard) -> Vec<Field> {
     let usual = Keyboard::default();
     let (a_second, after) = keyboard.repeats();
@@ -656,7 +674,7 @@ impl Book for SettingsApp {
             ("Start menu", Icon::Start, vec!["Menu"]),
             ("Notifications", Icon::Bell, vec!["Shown"]),
             ("Screens", Icon::Maximize, screens::groups(&self.screens)),
-            ("Keyboard", Icon::Keys, vec!["Layout", "Keys"]),
+            ("Keyboard", Icon::Keys, vec!["Layout", "Keys", "Clipboard"]),
             (
                 "Mouse and touchpad",
                 Icon::Pointer,
@@ -683,6 +701,7 @@ impl Book for SettingsApp {
             .chain(self.of_rest())
             .chain(self.of_the_keyboard())
             .chain(of_what_keys_do(&self.settings.keyboard))
+            .chain([of_what_is_copied(&self.settings.clipboard)])
             .chain(pointing::fields(&self.settings))
             .collect()
     }

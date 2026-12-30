@@ -2356,6 +2356,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-clipboard"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-picture",
+ "vde-toolkit",
+]
+
+[[package]]
 name = "vde-color"
 version = "0.1.0"
 

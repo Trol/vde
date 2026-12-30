@@ -28,7 +28,6 @@ seen answer sooner goes first.
 
 ## 2. Nothing brings it down
 
-- [S] What was copied kept for as long as the session, also once its program or the compositor is gone.
 - [M] `xdg-session-management-v1`, with which a program that is started again finds its windows where they were.
 - [S] A lost Vulkan device built anew.
 

@@ -844,6 +844,10 @@ impl Server {
                     self.wayland.shell.open_the_launcher();
                 }
 
+                Some(Command::ShowWhatWasCopied) => {
+                    self.wayland.shell.show_what_was_copied();
+                }
+
                 Some(Command::Lock) => {
                     self.shortcuts = Shortcuts::default();
                     self.wayland.shell.ask_to_lock();

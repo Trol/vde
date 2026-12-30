@@ -23,6 +23,7 @@ pub enum Command {
     SwitchTo { console: u32 },
     Leave,
     OpenTheLauncher,
+    ShowWhatWasCopied,
     Lock,
     CloseTheWindow,
     SwitchWindows { is_backwards: bool },
@@ -120,6 +121,10 @@ impl Shortcuts {
 
         if is_pressed && locks {
             return Some(Command::Lock);
+        }
+
+        if is_pressed && key == KeyCode::KEY_V && self.supers.contains(&true) {
+            return Some(Command::ShowWhatWasCopied);
         }
 
         let has_control = self.controls.contains(&true);
@@ -298,6 +303,17 @@ mod tests {
                 (KeyCode::KEY_VOLUMEUP, 0),
             ]),
             [turned(true), turned(false)]
+        );
+    }
+
+    #[test]
+    fn super_and_v_show_what_was_copied_and_not_the_launcher() {
+        const SUPER: KeyCode = KeyCode::KEY_LEFTMETA;
+        const V: KeyCode = KeyCode::KEY_V;
+
+        assert_eq!(
+            typed(&[(SUPER, 1), (V, 1), (V, 0), (SUPER, 0), (V, 1)]),
+            [Command::ShowWhatWasCopied]
         );
     }
 

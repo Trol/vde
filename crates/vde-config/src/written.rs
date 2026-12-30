@@ -243,6 +243,10 @@ impl Settings {
                 unless_usual(&self.rest.locks, &usual.rest.locks),
             ),
             (
+                ["clipboard", "keeps"],
+                unless_usual(&self.clipboard.keeps, &usual.clipboard.keeps),
+            ),
+            (
                 ["files", "arranged"],
                 unless_usual(&self.files.arranged, &usual.files.arranged),
             ),
@@ -428,9 +432,9 @@ mod tests {
     use vde_theme::Appearance;
 
     use crate::{
-        Arranged, Buttons, Clicks, Corner, Error, Files, Icons, Keyboard, Notifications, Opens,
-        Pace, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start, Text, Touchpad, Varies,
-        Wallpaper,
+        Arranged, Buttons, Clicks, Clipboard, Corner, Error, Files, Icons, Keyboard, Notifications,
+        Opens, Pace, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start, Text, Touchpad,
+        Varies, Wallpaper,
     };
 
     struct Folder(PathBuf);
@@ -531,6 +535,7 @@ mod tests {
                 darkens_after: 0,
                 locks: false,
             },
+            clipboard: Clipboard { keeps: 7 },
             files: Files {
                 arranged: Arranged::List,
                 sorted: Sorted::Changed,

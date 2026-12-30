@@ -42,6 +42,7 @@ const ALLOWED: Allowed<'static> = &[
         ],
     ),
     ("vde-launcher", &["vde-core", "vde-programs", "vde-toolkit"]),
+    ("vde-clipboard", &["vde-core", "vde-picture", "vde-toolkit"]),
     (
         "vde-consent",
         &[
@@ -169,7 +170,8 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 15] = [
+const PROCESSES: [&str; 16] = [
+    "vde-clipboard",
     "vde-compositor",
     "vde-consent",
     "vde-dm",

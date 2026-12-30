@@ -40,6 +40,10 @@ impl Shell {
         self.open_a_launcher(self.launchers.prefers);
     }
 
+    pub fn show_what_was_copied(&mut self) {
+        self.open_a_launcher(Way::Copied);
+    }
+
     pub(super) fn open_a_launcher(&mut self, way: Way) {
         if self.close_the_overlay() || self.close_the_menus_of_parts() {
             return;
@@ -48,10 +52,10 @@ impl Shell {
         let Launchers {
             all, is_on_its_way, ..
         } = &mut self.launchers;
-        let asked = all
-            .iter()
-            .find(|launcher| launcher.way == way)
-            .or_else(|| all.first());
+        let asked = all.iter().find(|launcher| launcher.way == way).or_else(|| {
+            all.iter()
+                .find(|launcher| way != Way::Copied && launcher.way != Way::Copied)
+        });
 
         if let Some(launcher) = asked.filter(|_| !*is_on_its_way) {
             launcher.raw.asked();

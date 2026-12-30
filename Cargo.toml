@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/vde-clipboard",
     "crates/vde-color",
     "crates/vde-compositor",
     "crates/vde-config",

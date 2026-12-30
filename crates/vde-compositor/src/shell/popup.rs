@@ -174,6 +174,7 @@ impl Shell {
 
     pub(super) fn dismiss_strays(&mut self) {
         let focused = self.desktop.focused().map(|window| window.id);
+        let overlay = self.overlay();
         let strays: Vec<SurfaceId> = self
             .popups
             .iter()
@@ -188,7 +189,10 @@ impl Shell {
                             .lowest_first()
                             .any(|open| Some(open.id) == window)
                 };
-                let is_in_front = is_of_a_part || window == focused;
+                let is_in_front = match overlay {
+                    Some(overlay) => self.root_of(popup.surface) == overlay,
+                    None => is_of_a_part || window == focused,
+                };
 
                 popup.wants_the_keys && (self.is_asleep() || !is_in_front)
                     || popup.is_shown && !is_open()

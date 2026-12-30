@@ -4,6 +4,7 @@ use vde_core::address_of;
 
 pub(crate) const FILES: &str = "text/uri-list";
 pub(crate) const FILES_AND_WHY: &str = "x-special/gnome-copied-files";
+pub(crate) const SECRET: &str = "x-kde-passwordManagerHint";
 pub(crate) const ARE_CUT: &str = "application/x-kde-cutselection";
 pub(crate) const TEXT: [&str; 5] = [
     "text/plain;charset=utf-8",
