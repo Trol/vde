@@ -33,6 +33,10 @@ impl Numbers {
             })
     }
 
+    pub const fn decimal_mark(&self) -> &'static str {
+        self.decimal_mark
+    }
+
     pub fn whole(&self, number: u64) -> String {
         self.grouped(&number.to_string())
     }

@@ -79,6 +79,18 @@ impl From<Choosing> for Way {
 }
 
 impl Bell {
+    pub fn found() -> Result<Self> {
+        let Reached {
+            shell, connection, ..
+        } = Reached::<Asked>::new()?;
+
+        Ok(Self { shell, connection })
+    }
+
+    pub fn is_heard(&self) {
+        let _ = self.connection.roundtrip();
+    }
+
     pub fn stop_the_films(&self) {
         self.shell.stop_films();
 

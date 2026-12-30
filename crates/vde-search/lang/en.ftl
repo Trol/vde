@@ -1,0 +1,14 @@
+cannot-open = no program opens { $path }
+close-and-log-out = Close every program and log out?
+put-to-sleep = Put this computer to sleep?
+close-and-restart = Close every program and restart?
+close-and-turn-off = Close every program and turn off?
+run = Run { $command }
+in-a-terminal = In a terminal
+without-a-terminal = Without a terminal
+lock-also = lock the screen, lock screen
+log-out-also = log off, logout, sign out, sign off
+sleep-also = suspend, standby, stand by
+restart-also = reboot, start again
+turn-off-also = shut down, shutdown, power off, poweroff, switch off, halt
+enter-copies-it = Enter copies it

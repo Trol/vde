@@ -1,0 +1,14 @@
+cannot-open = Kein Programm öffnet { $path }
+close-and-log-out = Alle Programme schließen und abmelden?
+put-to-sleep = Diesen Computer in Bereitschaft versetzen?
+close-and-restart = Alle Programme schließen und neu starten?
+close-and-turn-off = Alle Programme schließen und ausschalten?
+run = { $command } ausführen
+in-a-terminal = In einem Terminal
+without-a-terminal = Ohne Terminal
+lock-also = Bildschirm sperren, sperren
+log-out-also = ausloggen, logout, Sitzung beenden
+sleep-also = Energie sparen, Standby, schlafen
+restart-also = Neustart, reboot, Computer neu starten
+turn-off-also = herunterfahren, abschalten, shutdown, runterfahren, Computer ausschalten
+enter-copies-it = Enter kopiert es

@@ -202,6 +202,7 @@ impl<T> Question<T> {
             .max(measure.width_in(Size::Small, &self.about) + 2.0 * padding)
             .max(measure.width_as(Size::Plain, true, &self.asked) + 2.0 * padding)
             .max(widest + 2.0 * padding)
+            .max(no + (tall / 4.0).round() + yes + 2.0 * padding)
             .min(room.window.width - 2.0 * gap)
             .round();
         let below = if lines > 0.0 {
@@ -209,7 +210,8 @@ impl<T> Question<T> {
         } else {
             0.0
         };
-        let height = 2.0 * line + below + tall + 2.5 * padding;
+        let about = if self.about.is_empty() { 0.0 } else { line };
+        let height = line + about + below + tall + 2.5 * padding;
 
         let (left, top) = match room.from {
             Some(from) => (from.x + from.width / 2.0 - measure.of(60.0), from.bottom()),
@@ -230,16 +232,17 @@ impl<T> Question<T> {
         let first = card.y + padding;
         let across = width - 2.0 * padding;
 
-        let told = (first + 2.0 * line + padding * 0.5).round();
+        let told = (first + line + about + padding * 0.5).round();
         let buttons = (told + below).round();
+        let (right, between) = (card.right() - padding, (tall / 4.0).round());
 
         Laid {
             card,
             asked: Rect::new(inner, first, across, line),
-            about: Rect::new(inner, first + line, across, line),
+            about: Rect::new(inner, first + line, across, about),
             lines: Rect::new(inner, told, across, lines),
-            yes: Rect::new(inner + no + (tall / 4.0).round(), buttons, yes, tall),
-            no: Rect::new(inner, buttons, no, tall),
+            yes: Rect::new(right - yes, buttons, yes, tall),
+            no: Rect::new(right - yes - between - no, buttons, no, tall),
         }
     }
 }
@@ -301,6 +304,8 @@ mod tests {
             assert_eq!(answer(laid.yes.x, laid.yes.y), Some(Answer::Yes));
             assert_eq!(answer(laid.no.x, laid.no.y), Some(Answer::No));
             assert_eq!(answer(laid.asked.x, laid.asked.y), None);
+            assert!(laid.no.right() < laid.yes.x);
+            assert_eq!(laid.yes.right(), laid.asked.right());
             assert_eq!(laid.yes.shared_with(&WINDOW), laid.yes);
             assert_eq!(laid.no.shared_with(&WINDOW), laid.no);
             assert!(laid.asked.width >= measure.width_of("Close?"));

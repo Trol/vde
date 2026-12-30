@@ -15,6 +15,7 @@ mod saving;
 #[cfg(test)]
 mod scratch;
 mod seeing;
+mod setting;
 mod share;
 mod sharing;
 mod trouble;
@@ -36,6 +37,7 @@ pub use crate::{
     leave::{Granted, Leave},
     saving::{Stamp, Unsaved, saved},
     seeing::WantsToSee,
+    setting::OneSetting,
     share::{ToJoin, is_a_joined_share},
     sharing::{Seen, Shared, Sharing, ToShare},
     trouble::{Trouble, Why},

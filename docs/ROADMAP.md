@@ -185,7 +185,6 @@ the settings say so. For one in a sandbox it is a wall.
   beside them.
 - [M] Settings: passkeys and security keys: what is kept, taken away one by one, the PIN of a key set and changed, a key emptied, and fingers added.
 - [M] People who are not in `/etc/passwd`, such as those of `systemd-homed` or a company, unlock the session and are offered as administrators.
-- [M] The search does sums by the crate of `vde-calculator`, runs a command, finds single settings and files, and locks, sleeps and turns off.
 - [M] What plays is shown and paused on the lock screen. The cover is a file another program wrote, so it must be read and made
   small outside the process that takes the password, and only the title, the artist and the buttons may be given away.
 - [S] Pictures of the screen after a few seconds, only into the clipboard, and into a folder and a format one chooses.
@@ -259,8 +258,10 @@ the settings say so. For one in a sandbox it is a wall.
   over time, ended or killed from there, and services of the session. It opens at once on a machine that hardly answers.
 - [M] `vde-camera`: pictures and films from a webcam over the camera portal and PipeWire: which camera, its size and rate, a timer, the picture mirrored
   or not, light and focus where the camera has them, and a microphone chosen for films.
-- [M] `vde-calculator`: sums typed as they are written, with what was reckoned before kept, a scientific and a programmer's side, units and currencies. The
-  sums are a crate of their own, exact where they can be, that the search uses too.
+- [M] `vde-calculator`: sums typed as they are written, with what was reckoned before kept, a scientific and a programmer's side, units and currencies. What
+  is typed is reckoned by `vde-sums`, which knows units and no currencies.
+- [S] `vde-sums`: an answer is grouped as its language groups numbers, with a space in Polish, and not always by the mark that
+  does not mark the decimals.
 - [S] `vde-files`: what was undone done again.
 - [S] `vde-files`: a terminal opened in a folder.
 - [M] `vde-files`: two folders beside each other, and several files renamed at once.

@@ -41,6 +41,14 @@ pub struct Beside<T> {
     pub means: T,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Standing {
+    First,
+    #[default]
+    AsSought,
+    Last,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Sweep<T> {
     name: &'static str,
@@ -72,6 +80,7 @@ pub struct Palette<T> {
     entries: Vec<Entry<T>>,
     pictures: Vec<Option<Picture>>,
     beside: Vec<Vec<Beside<T>>>,
+    standings: Vec<Standing>,
     sweep: Option<Sweep<T>>,
     hung: Option<Hung>,
     shown: Vec<usize>,
@@ -119,6 +128,7 @@ impl<T: Clone> Palette<T> {
             entries,
             pictures: Vec::new(),
             beside: Vec::new(),
+            standings: Vec::new(),
             sweep: None,
             hung: None,
             chosen: 0,
@@ -192,6 +202,10 @@ impl<T: Clone> Palette<T> {
         self.beside = beside;
     }
 
+    pub fn stand(&mut self, standings: Vec<Standing>) {
+        self.standings = standings;
+    }
+
     pub fn renew(&mut self, entries: Vec<Entry<T>>) {
         let (chosen, scrolled) = (self.chosen, self.scrolled);
 
@@ -215,6 +229,7 @@ impl<T: Clone> Palette<T> {
         self.entries = entries;
         self.pictures.clear();
         self.beside.clear();
+        self.standings.clear();
         self.told = told;
         self.nothing = nothing;
         self.chosen = 0;
@@ -351,7 +366,15 @@ impl<T: Clone> Palette<T> {
             .entries
             .iter()
             .enumerate()
-            .filter_map(|(place, entry)| Some((entry.distance_from(&words)?, place)))
+            .filter_map(|(place, entry)| {
+                let distance = match self.standings.get(place).copied().unwrap_or_default() {
+                    Standing::First => 0,
+                    Standing::AsSought => entry.distance_from(&words)? + 1,
+                    Standing::Last => usize::MAX,
+                };
+
+                Some((distance, place))
+            })
             .collect();
 
         found.sort_by_key(|(distance, _)| *distance);
@@ -1006,7 +1029,7 @@ mod tests {
     use vde_core::{Key, KeyEvent, Modifiers};
     use vde_theme::{Appearance, Theme};
 
-    use super::{Beside, Entry, Palette, Picked, places_beside};
+    use super::{Beside, Entry, Palette, Picked, Standing, places_beside};
     use crate::{
         Entrance, Icon, Moving, Rect, Room, Shape, Sketch, Tabs, Wear,
         overlay::tests::{WINDOW, measure, room},
@@ -1057,6 +1080,27 @@ mod tests {
         assert_eq!(found("theme plum"), ["ruby-plum"]);
         assert_eq!(found("cmdmk"), ["Command marks"]);
         assert!(found("zzz").is_empty());
+    }
+
+    #[test]
+    fn what_was_found_elsewhere_stands_before_or_after_what_is_called_so() {
+        let mut palette = palette();
+
+        palette.stand(vec![
+            Standing::Last,
+            Standing::AsSought,
+            Standing::AsSought,
+            Standing::First,
+        ]);
+        palette.insert("tab");
+
+        let shown: Vec<&str> = palette
+            .shown
+            .iter()
+            .map(|place| palette.entries[*place].text.as_str())
+            .collect();
+
+        assert_eq!(shown, ["ruby-plum", "Close the tab", "Open a tab"]);
     }
 
     #[test]

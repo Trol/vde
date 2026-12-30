@@ -16,12 +16,13 @@ use std::{
 use parking_lot::Mutex;
 use vde_core::{Chord, Key, Modifiers, Picture};
 use vde_programs::{Dress, Entry, Icons, Kind, Shelf, Used};
+use vde_search::{Does, Ending, Finding, Learned, Search};
 use vde_toolkit::{
     App, Asking, Command, Desk, Element, Place, Ready,
-    config::{Page, Settings},
+    config::Settings,
     theme::Appearance,
-    wayland::{Choosing, Summons, Switches, Switching, token_to_come_to_the_front},
-    widgets::Icon,
+    wayland::{Bell, Choosing, Summons, Switches, Switching, token_to_come_to_the_front},
+    widgets::{Icon, Question, Standing},
 };
 use vde_words::common;
 
@@ -38,6 +39,9 @@ struct Launcher {
     pictures: HashMap<String, Picture>,
     shelf: Arc<Mutex<Shelf>>,
     settings: Rc<Settings>,
+    search: Search,
+    sum: Option<Finding>,
+    found: Vec<Finding>,
 }
 
 enum Wish {
@@ -48,7 +52,9 @@ enum Wish {
 #[derive(Clone, Debug)]
 enum Message {
     Start(String),
-    OpenThePage(Page),
+    Does(Does),
+    Ends(Ending),
+    Learned(Learned),
     Read(Arc<Vec<Entry>>),
     Pictured(HashMap<String, Picture>),
     Started(Option<String>),
@@ -74,6 +80,80 @@ impl Launcher {
             pictures: HashMap::new(),
             shelf,
             settings,
+            search: Search::default(),
+            sum: None,
+            found: Vec::new(),
+        }
+    }
+
+    fn look_again(&mut self, desk: &mut Desk<Message>) {
+        self.sum = self.search.sum();
+        self.found = self.search.found(&self.programs);
+        desk.renew_the_commands();
+    }
+
+    fn do_what_was_found(&mut self, does: Does, desk: &mut Desk<Message>) {
+        match does {
+            Does::Copies(text) => {
+                desk.copy(text);
+                desk.close();
+            }
+
+            Does::Locks => self.begin_by(|| rung(Bell::lock), desk),
+
+            Does::Ends(ending) => desk.ask(
+                Question::new(
+                    ending.question().to_owned(),
+                    String::new(),
+                    ending.name(),
+                    Message::Ends(ending),
+                )
+                .or(common::not_now()),
+            ),
+
+            Does::OpensAPage(page) => {
+                self.start(move || vde_search::settings_at(page.id(), None), desk);
+            }
+
+            Does::ShowsASetting(setting) => self.start(
+                move || vde_search::settings_at(&setting.page, Some(&setting.id())),
+                desk,
+            ),
+
+            Does::OpensAFile(path) => self.begin_by(
+                move || {
+                    vde_search::open(&path, &vde_toolkit::said_to_a_new_program())
+                        .err()
+                        .map(|error| error.to_string())
+                },
+                desk,
+            ),
+
+            Does::Runs(typed) => self.begin_by(
+                move || {
+                    vde_programs::begin(&typed.entry(), &vde_toolkit::said_to_a_new_program())
+                        .err()
+                        .map(|error| error.to_string())
+                },
+                desk,
+            ),
+        }
+    }
+
+    fn end(&mut self, ending: Ending, desk: &Desk<Message>) {
+        match ending {
+            Ending::LogOut => self.begin_by(|| rung(Bell::leave), desk),
+            Ending::Machine(leaving) => self.begin_by(
+                move || {
+                    let (failed, failure) = channel();
+
+                    leaving.begin(move |why| {
+                        let _ = failed.send(why);
+                    });
+                    failure.recv().ok()
+                },
+                desk,
+            ),
         }
     }
 
@@ -96,18 +176,25 @@ impl Launcher {
         program: impl FnOnce() -> Option<Entry> + Send + 'static,
         desk: &Desk<Message>,
     ) {
+        self.begin_by(
+            || {
+                vde_programs::start(&program()?, &vde_toolkit::said_to_a_new_program())
+                    .err()
+                    .map(|error| error.to_string())
+            },
+            desk,
+        );
+    }
+
+    fn begin_by(
+        &mut self,
+        begun: impl FnOnce() -> Option<String> + Send + 'static,
+        desk: &Desk<Message>,
+    ) {
         let post = desk.post();
 
         self.is_starting = true;
-        thread::spawn(move || {
-            let why = program().and_then(|program| {
-                vde_programs::start(&program, &vde_toolkit::said_to_a_new_program())
-                    .err()
-                    .map(|error| error.to_string())
-            });
-
-            post.send(Message::Started(why))
-        });
+        thread::spawn(move || post.send(Message::Started(begun())));
     }
 }
 
@@ -130,6 +217,27 @@ impl App for Launcher {
         });
         self.draw_the_pictures(desk);
         desk.show_the_commands();
+
+        if !self.is_choosing {
+            let post = desk.post();
+
+            self.search.begin(move |learned| {
+                post.send(Message::Learned(learned));
+            });
+        }
+    }
+
+    fn is_asked_for_a_command(&mut self, typed: &str, desk: &mut Desk<Message>) {
+        if self.is_choosing {
+            return;
+        }
+
+        let post = desk.post();
+
+        self.search.seek(typed.to_owned(), move |learned| {
+            post.send(Message::Learned(learned));
+        });
+        self.look_again(desk);
     }
 
     fn view(&self) -> Element<Message> {
@@ -161,10 +269,30 @@ impl App for Launcher {
             ];
         }
 
-        let pages = Page::all().filter(|_| !self.is_choosing).map(|page| {
-            Command::new(Icon::Settings, page.name(), Message::OpenThePage(page))
-                .about(page.about())
-                .sorted_as(words::sort_setting())
+        let command_of = |finding: &Finding, standing| {
+            Command::new(
+                finding.icon,
+                &finding.text,
+                Message::Does(finding.does.clone()),
+            )
+            .about(&finding.about)
+            .standing(standing)
+        };
+        let sum = self
+            .sum
+            .as_ref()
+            .map(|sum| command_of(sum, Standing::First));
+        let found = self.found.iter().map(|finding| {
+            let command = command_of(finding, Standing::Last);
+
+            match &finding.does {
+                Does::OpensAPage(_) | Does::ShowsASetting(_) => {
+                    command.sorted_as(words::sort_setting())
+                }
+                Does::OpensAFile(_) => command.sorted_as(words::sort_file()),
+                Does::Runs(_) => command.sorted_as(words::sort_command()),
+                Does::Copies(_) | Does::Locks | Does::Ends(_) => command,
+            }
         });
 
         self.programs
@@ -179,13 +307,14 @@ impl App for Launcher {
                 .pictured(self.pictures.get(&entry.id).cloned())
                 .sorted_as(words::sort_program())
             })
-            .chain(pages)
+            .chain(found)
+            .chain(sum)
             .collect()
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
-            Message::Start(_) | Message::OpenThePage(_) if self.is_starting => {}
+            Message::Start(_) | Message::Does(_) | Message::Ends(_) if self.is_starting => {}
 
             Message::Start(id) => {
                 let Some(program) = self.programs.iter().find(|entry| entry.id == id).cloned()
@@ -202,15 +331,13 @@ impl App for Launcher {
                 self.start(move || Some(program), desk);
             }
 
-            Message::OpenThePage(page) => self.start(
-                move || {
-                    let mut settings = vde_programs::own("vde-settings")?;
+            Message::Does(does) => self.do_what_was_found(does, desk),
+            Message::Ends(ending) => self.end(ending, desk),
 
-                    settings.command = format!("{} --page \"{}\"", settings.command, page.id());
-                    Some(settings)
-                },
-                desk,
-            ),
+            Message::Learned(learned) => {
+                self.search.learn(learned);
+                self.look_again(desk);
+            }
 
             Message::Read(all) => {
                 let programs = offered(&self.wanted, &all);
@@ -235,6 +362,18 @@ impl App for Launcher {
                 desk.show_the_commands();
             }
         }
+    }
+}
+
+fn rung(rings: impl FnOnce(&Bell)) -> Option<String> {
+    match Bell::found() {
+        Ok(bell) => {
+            rings(&bell);
+            bell.is_heard();
+            None
+        }
+
+        Err(error) => Some(error.to_string()),
     }
 }
 

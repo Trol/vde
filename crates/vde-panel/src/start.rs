@@ -2,32 +2,21 @@ use std::{env, rc::Rc};
 
 use vde_connections::heading;
 use vde_programs::{Entry as Program, Group, Used};
-use vde_status::Leaving;
+use vde_search::{Does, Ending, Finding, Learned, Search, away_from};
 use vde_toolkit::{
     BarButton, Cell, Drawn, Element, End, Item, Leads, Leaf, Many, Menus, Plate, Railed, Setting,
     Tone, Typing,
-    config::{Arranged, Page, Settings},
+    config::{Arranged, Settings},
     widgets::{Entry, Icon, Ink, mixed},
 };
 use vde_words::common;
 
-use crate::{
-    Message,
-    faces::Known,
-    files::{OwnFile, Seeker, words_of},
-    words,
-};
+use crate::{Message, faces::Known, words};
 
 pub const NAME: &str = "start";
 
 const ASIDE: f32 = 12.0;
 const ROW: f32 = 34.0;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ending {
-    LogOut,
-    Machine(Leaving),
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
@@ -43,73 +32,42 @@ pub enum Asked {
     Power(bool),
     First,
     End(Option<Ending>),
-    CanEnd(Vec<Leaving>),
-    Found(Vec<OwnFile>),
+    Learned(Learned),
 }
 
 #[derive(Debug, Default)]
 pub struct Start {
     programs: Rc<Vec<Known>>,
     used: Used,
-    typed: String,
+    known: Vec<Program>,
+    pub search: Search,
     pane: Option<Pane>,
     narrowed: Option<Group>,
-    files: Vec<OwnFile>,
-    seeker: Seeker,
-    ends: Vec<Leaving>,
     ending: Option<Ending>,
     shows_power: bool,
 }
 
-impl Ending {
-    const fn icon(self) -> Icon {
-        match self {
-            Self::LogOut => Icon::Open,
-            Self::Machine(Leaving::Sleep) => Icon::Moon,
-            Self::Machine(Leaving::Restart) => Icon::Restart,
-            Self::Machine(Leaving::TurnOff) => Icon::Power,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::LogOut => common::log_out(),
-            Self::Machine(Leaving::Sleep) => common::sleep(),
-            Self::Machine(Leaving::Restart) => common::restart(),
-            Self::Machine(Leaving::TurnOff) => common::turn_off(),
-        }
-    }
-
-    fn question(self) -> &'static str {
-        match self {
-            Self::LogOut => words::close_and_log_out(),
-            Self::Machine(Leaving::Sleep) => words::put_to_sleep(),
-            Self::Machine(Leaving::Restart) => words::close_and_restart(),
-            Self::Machine(Leaving::TurnOff) => words::close_and_turn_off(),
-        }
-    }
-}
-
 impl Start {
     pub fn learn(&mut self, programs: Vec<Known>) {
+        self.known = programs
+            .iter()
+            .filter_map(|known| known.entry.clone())
+            .collect();
         self.programs = Rc::new(programs);
     }
 
-    pub fn begin(&mut self) {
+    pub fn begin(&mut self, told: impl Fn(Learned) + Clone + Send + 'static) {
         self.used = Used::load();
-        self.typed.clear();
+        self.search.begin(told);
         self.pane = None;
         self.narrowed = None;
-        self.files.clear();
-        self.seeker.stop();
         self.ending = None;
         self.shows_power = false;
     }
 
     pub fn take(&mut self, asked: Asked) {
         match asked {
-            Asked::Typed(typed) => {
-                self.typed = typed;
+            Asked::Typed(_) => {
                 self.narrowed = None;
                 self.shows_power = false;
             }
@@ -123,10 +81,8 @@ impl Start {
                     }
 
                     pane => {
-                        self.typed.clear();
+                        self.search.clear();
                         self.narrowed = None;
-                        self.files.clear();
-                        self.seeker.stop();
                         self.pane = Some(pane);
                     }
                 }
@@ -139,34 +95,23 @@ impl Start {
                 self.shows_power = false;
             }
 
-            Asked::CanEnd(ends) => self.ends = ends,
-            Asked::Found(files) => self.files = files,
+            Asked::Learned(learned) => self.search.learn(learned),
             Asked::First => {}
         }
     }
 
-    pub fn seek(&self, told: impl FnOnce(Vec<OwnFile>) + Send + 'static) {
-        self.seeker.seek(self.typed.clone(), told);
-    }
-
     pub fn first(&self) -> Option<Message> {
+        if let Some(sum) = self.sum() {
+            return Some(meant_by(sum.does));
+        }
+
         let program = self
             .found_programs()
             .first()
             .and_then(|place| self.programs[*place].entry.clone())
             .map(|entry| Message::Begin(Box::new(entry)));
 
-        program
-            .or_else(|| {
-                let page = *self.found_pages().first()?;
-
-                Some(Message::OpenTheSettings(page.id()))
-            })
-            .or_else(|| {
-                let file = self.found_files().first().copied()?;
-
-                Some(Message::OpenTheFile(file.path.clone()))
-            })
+        program.or_else(|| Some(meant_by(self.found_besides().into_iter().next()?.does)))
     }
 
     pub fn leaf(&self, settings: &Settings, today: String) -> Leaf<Message> {
@@ -184,7 +129,7 @@ impl Start {
     }
 
     fn is_searching(&self) -> bool {
-        !self.typed.trim().is_empty()
+        self.search.is_going_on()
     }
 
     fn pane(&self, settings: &Settings) -> Pane {
@@ -240,7 +185,6 @@ impl Start {
     }
 
     fn sought(&self) -> Vec<usize> {
-        let words = words_of(&self.typed);
         let mut found: Vec<(u32, f64, usize)> = self
             .programs
             .iter()
@@ -249,7 +193,7 @@ impl Start {
                 let entry = known.entry.as_ref()?;
 
                 Some((
-                    away_from((&entry.name, &entry.about, &entry.id), &words)?,
+                    away_from((&entry.name, &entry.about, &entry.id), self.search.sought())?,
                     -self.used.weight_of(&entry.id),
                     place,
                 ))
@@ -272,33 +216,16 @@ impl Start {
         found
     }
 
-    fn found_pages(&self) -> Vec<Page> {
-        const MOST: usize = 4;
-
-        if !self.is_searching() || self.narrowed.is_some() {
-            return Vec::new();
-        }
-
-        let words = words_of(&self.typed);
-        let mut found: Vec<(u32, Page)> = Page::all()
-            .filter_map(|page| Some((away_from((page.name(), page.about(), ""), &words)?, page)))
-            .collect();
-
-        found.sort_by_key(|(away, _)| *away);
-        found.into_iter().take(MOST).map(|(_, page)| page).collect()
+    fn sum(&self) -> Option<Finding> {
+        self.search.sum().filter(|_| self.narrowed.is_none())
     }
 
-    fn found_files(&self) -> Vec<&OwnFile> {
-        if !self.is_searching() || self.narrowed.is_some() {
-            return Vec::new();
+    fn found_besides(&self) -> Vec<Finding> {
+        if self.narrowed.is_some() {
+            Vec::new()
+        } else {
+            self.search.found(&self.known)
         }
-
-        let words = words_of(&self.typed);
-
-        self.files
-            .iter()
-            .filter(|file| file.is_called(&words))
-            .collect()
     }
 
     fn rail(&self, settings: &Settings) -> Element<Message> {
@@ -378,7 +305,7 @@ impl Start {
 
         let search = Element::Typing(Typing {
             key: "start".to_owned(),
-            text: self.typed.clone(),
+            text: self.search.typed().to_owned(),
             unless_typed: words::type_to_search().to_owned(),
             icon: Some(Icon::Search),
             takes_the_keys: true,
@@ -479,22 +406,21 @@ impl Start {
 
     fn found(&self, settings: &Settings) -> Element<Message> {
         let programs = self.found_programs();
-        let (pages, files) = (self.found_pages(), self.found_files());
+        let (sum, others) = (self.sum(), self.found_besides());
         let title = Element::around(ASIDE, 0.0, Element::heading(words::results()));
-        let key = format!("found {} {:?}", self.typed, self.narrowed);
+        let key = format!("found {} {:?}", self.search.typed(), self.narrowed);
 
-        if programs.is_empty() && pages.is_empty() && files.is_empty() {
+        if sum.is_none() && programs.is_empty() && others.is_empty() {
             let nothing = Element::toned(words::nothing_called_that(), Tone::Faint);
 
             return Element::stacked(vec![title, scrolled(&key, vec![nothing])]);
         }
 
-        let mut is_first = programs.is_empty();
+        let (has_a_sum, has_programs) = (sum.is_some(), !programs.is_empty());
+        let mut parts: Vec<Element<Message>> =
+            sum.into_iter().map(|sum| told_of(sum, true)).collect();
 
-        let mut first = || std::mem::take(&mut is_first);
-        let mut parts = Vec::new();
-
-        if !programs.is_empty() {
+        if has_programs {
             let plates = programs
                 .into_iter()
                 .enumerate()
@@ -502,34 +428,30 @@ impl Start {
                     let group = self.group_of(place).unwrap_or_default();
                     let end = End::Told(group.name().to_owned());
 
-                    plate(&self.programs[place], order == 0, end, settings)
+                    plate(
+                        &self.programs[place],
+                        order == 0 && !has_a_sum,
+                        end,
+                        settings,
+                    )
                 })
                 .collect();
 
             parts.push(Element::column(plates));
         }
 
-        if !pages.is_empty() || !files.is_empty() {
-            let pages = pages.into_iter().map(|page| {
-                let means = Message::OpenTheSettings(page.id());
+        if !others.is_empty() {
+            let rows = others
+                .into_iter()
+                .enumerate()
+                .map(|(order, finding)| told_of(finding, order == 0 && !has_programs && !has_a_sum))
+                .collect();
 
-                told_of(
-                    Icon::Settings,
-                    page.name(),
-                    common::settings(),
-                    first(),
-                    means,
-                )
-            });
-            let mut others: Vec<Element<Message>> = pages.collect();
+            if has_programs || has_a_sum {
+                parts.push(heading(words::everything_else()));
+            }
 
-            others.extend(files.into_iter().map(|file| {
-                let means = Message::OpenTheFile(file.path.clone());
-
-                told_of(Icon::File, &file.name, &file.place, first(), means)
-            }));
-            parts.push(heading(words::settings_and_files()));
-            parts.push(Element::column(others));
+            parts.push(Element::column(rows));
         }
 
         Element::stacked(vec![title, scrolled(&key, parts)])
@@ -598,9 +520,16 @@ impl Start {
             ending(Ending::LogOut),
         ];
 
-        if !self.ends.is_empty() {
+        if !self.search.ends().is_empty() {
             all.push(Element::Parting);
-            all.extend(self.ends.iter().copied().map(Ending::Machine).map(ending));
+            all.extend(
+                self.search
+                    .ends()
+                    .iter()
+                    .copied()
+                    .map(Ending::Machine)
+                    .map(ending),
+            );
         }
 
         Element::close(all)
@@ -752,23 +681,29 @@ fn entry(icon: Icon, text: &str, means: Message) -> Entry<Message> {
     }
 }
 
-fn told_of(
-    icon: Icon,
-    text: &str,
-    about: &str,
-    is_chosen: bool,
-    means: Message,
-) -> Element<Message> {
+fn told_of(finding: Finding, is_chosen: bool) -> Element<Message> {
     Element::Item(Item {
-        icon: Some(icon),
+        icon: Some(finding.icon),
         picture: None,
-        text: text.to_owned(),
+        text: finding.text,
         tone: Tone::Plain,
-        about: about.to_owned(),
+        about: finding.about,
         is_chosen,
-        means: Some(means),
+        means: Some(meant_by(finding.does)),
         menu: None,
     })
+}
+
+fn meant_by(does: Does) -> Message {
+    match does {
+        Does::Copies(text) => Message::Copy(text),
+        Does::Locks => Message::Lock,
+        Does::Ends(ending) => Message::Start(Asked::End(Some(ending))),
+        Does::OpensAPage(page) => Message::OpenTheSettings(page.id()),
+        Does::ShowsASetting(setting) => Message::ShowTheSetting(setting),
+        Does::OpensAFile(path) => Message::OpenTheFile(path),
+        Does::Runs(typed) => Message::RunTyped(typed),
+    }
 }
 
 fn cell(known: &Known, side: f32, settings: &Settings) -> Element<Message> {
@@ -884,40 +819,15 @@ fn menu_of(program: &Program, settings: &Settings) -> Menus<Message> {
     })
 }
 
-fn away_from((name, about, id): (&str, &str, &str), words: &[String]) -> Option<u32> {
-    let name = name.to_lowercase();
-    let about = about.to_lowercase();
-    let id = id.to_lowercase();
-
-    words
-        .iter()
-        .map(|word| {
-            if name.starts_with(word) {
-                Some(0)
-            } else if name
-                .split(|letter: char| !letter.is_alphanumeric())
-                .any(|part| part.starts_with(word))
-            {
-                Some(1)
-            } else if name.contains(word) {
-                Some(2)
-            } else if about.contains(word) || id.contains(word) {
-                Some(4)
-            } else {
-                None
-            }
-        })
-        .sum()
-}
-
 #[cfg(test)]
 mod tests {
     use vde_programs::{Action, Entry, Group, Kind};
+    use vde_search::{Does, Ending, Learned, OwnFile};
     use vde_status::Leaving;
     use vde_toolkit::{config::Settings, widgets::Icon};
 
-    use super::{Asked, Ending, Pane, Start, menu_of};
-    use crate::{Message, faces::Known, files::OwnFile};
+    use super::{Asked, Pane, Start, menu_of};
+    use crate::{Message, faces::Known};
 
     fn entry(name: &str, about: &str, group: Group) -> Entry {
         Entry {
@@ -960,6 +870,7 @@ mod tests {
     }
 
     fn typed(start: &mut Start, text: &str) {
+        start.search.seek(text.to_owned(), |_| {});
         start.take(Asked::Typed(text.to_owned()));
     }
 
@@ -1021,17 +932,21 @@ mod tests {
         ]);
 
         typed(&mut start, "fi");
-        start.take(Asked::Found(vec![file("field notes.md")]));
+        start.take(Asked::Learned(Learned::Files(vec![file("field notes.md")])));
         start.take(Asked::Shown(Pane::Of(Group::Internet)));
 
         assert_eq!(names(&start, start.found_programs()), ["Firefox"]);
-        assert!(start.found_files().is_empty());
-        assert!(start.found_pages().is_empty());
+        assert!(start.found_besides().is_empty());
 
         start.take(Asked::Shown(Pane::Of(Group::Internet)));
 
         assert_eq!(start.found_programs().len(), 2);
-        assert_eq!(start.found_files().len(), 1);
+        assert!(
+            start
+                .found_besides()
+                .iter()
+                .any(|finding| matches!(finding.does, Does::OpensAFile(_)))
+        );
 
         start.take(Asked::Shown(Pane::All));
 
@@ -1050,7 +965,7 @@ mod tests {
         ));
 
         typed(&mut start, "firewood");
-        start.take(Asked::Found(vec![file("firewood.ods")]));
+        start.take(Asked::Learned(Learned::Files(vec![file("firewood.ods")])));
 
         assert!(matches!(
             start.first(),
@@ -1111,7 +1026,7 @@ mod tests {
         assert!(!start.shows_power);
         assert_eq!(start.ending, Some(Ending::Machine(Leaving::Restart)));
 
-        start.begin();
+        start.begin(|_| {});
 
         assert_eq!(start.ending, None);
     }

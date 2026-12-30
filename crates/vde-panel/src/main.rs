@@ -3,7 +3,6 @@ mod calendar;
 mod emblems;
 mod error;
 mod faces;
-mod files;
 mod flight;
 mod hung;
 mod knobs;
@@ -28,9 +27,9 @@ use vde_connections::{
 use vde_core::{Edge, Picture, Rect};
 use vde_dates::{Dates, Place as OnEarth};
 use vde_programs::{Dress, Entry as Program};
+use vde_search::{Ending, Typed};
 use vde_status::{
-    Around, Brightness, Clock, Emblems, Leaving, Mixer, Of, OfEmblems, Play, Players, Playing,
-    Sound, Told,
+    Around, Brightness, Clock, Emblems, Mixer, Of, OfEmblems, Play, Players, Playing, Sound, Told,
 };
 use vde_toolkit::{
     App, Choice, Crew, Desk, Element, Item, Leaf, Place, Ready, Seat, Shuffle, Sign, Text, Tile,
@@ -40,6 +39,7 @@ use vde_toolkit::{
     wayland::{Bell, Choosing, Desks, Knob, Open, OpenWindow, OpenWindows, Summons},
     widgets::{Entry, Icon},
 };
+use vde_work::OneSetting;
 
 use crate::{
     calendar::Calendar,
@@ -54,7 +54,7 @@ use crate::{
     playing::capsule,
     quick::{Night, Page, Quick, Seen},
     stacks::{Belongs, Stack, put_in_order, shuffled, stacks},
-    start::{Asked, Ending, Start},
+    start::{Asked, Start},
     status::{News, Status},
 };
 
@@ -144,6 +144,9 @@ enum Message {
     Quiet(bool),
     TurnTheCalendar(i32),
     OpenTheSettings(&'static str),
+    ShowTheSetting(OneSetting),
+    RunTyped(Typed),
+    Copy(String),
     Knob(Knob),
     Run(String),
     Strike(usize),
@@ -295,12 +298,6 @@ impl App for Panel {
                 eprintln!("vde-panel: no word of screens to come: {error}");
             }
         }
-
-        let of_ends = desk.post();
-
-        Leaving::possible(move |ends| {
-            of_ends.send(Message::Start(Asked::CanEnd(ends)));
-        });
     }
 
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
@@ -359,7 +356,11 @@ impl App for Panel {
         }
 
         if name == start::NAME {
-            self.start.begin();
+            let post = desk.post();
+
+            self.start.begin(move |learned| {
+                post.send(Message::Start(Asked::Learned(learned)));
+            });
 
             if let Some(faces) = self.faces.as_ref().filter(|_| is_open) {
                 faces.look_for_all();
@@ -629,12 +630,8 @@ impl Panel {
         }
     }
 
-    fn open_the_settings(&self, page: &str, desk: &mut Desk<Message>) {
-        if let Some(mut settings) = vde_programs::own("vde-settings") {
-            if !page.is_empty() {
-                settings.command = format!("{} --page \"{page}\"", settings.command);
-            }
-
+    fn open_the_settings(&self, page: &str, setting: Option<&str>, desk: &mut Desk<Message>) {
+        if let Some(settings) = vde_search::settings_at(page, setting) {
             self.begin_the(&settings, desk);
         }
     }
@@ -664,7 +661,13 @@ impl Panel {
     }
 
     fn begin_the(&self, program: &Program, desk: &mut Desk<Message>) {
-        match vde_programs::start(program, &vde_toolkit::said_to_a_new_program()) {
+        let begun = vde_programs::start(program, &vde_toolkit::said_to_a_new_program());
+
+        self.has_begun(begun, desk);
+    }
+
+    fn has_begun(&self, begun: vde_programs::Result<()>, desk: &mut Desk<Message>) {
+        match begun {
             Ok(()) => desk.leave_the_leaf(),
             Err(error) => self.warn(error.to_string(), desk),
         }
@@ -1202,7 +1205,22 @@ impl Panel {
 
             Message::Knob(knob) => self.turn(knob),
             Message::Run(command) => self.run(&command, desk),
-            Message::OpenTheSettings(page) => self.open_the_settings(page, desk),
+            Message::OpenTheSettings(page) => self.open_the_settings(page, None, desk),
+            Message::ShowTheSetting(setting) => {
+                self.open_the_settings(&setting.page, Some(&setting.id()), desk);
+            }
+            Message::Copy(text) => {
+                desk.copy(text);
+                desk.leave_the_leaf();
+            }
+
+            Message::RunTyped(typed) => {
+                let begun =
+                    vde_programs::begin(&typed.entry(), &vde_toolkit::said_to_a_new_program());
+
+                self.has_begun(begun, desk);
+            }
+
             Message::Strike(place) => self.strike(place, desk),
 
             Message::Network(asked) => {
@@ -1231,10 +1249,10 @@ impl Panel {
             Message::Start(Asked::Typed(typed)) => {
                 let post = desk.post();
 
-                self.start.take(Asked::Typed(typed));
-                self.start.seek(move |files| {
-                    post.send(Message::Start(Asked::Found(files)));
+                self.start.search.seek(typed.clone(), move |learned| {
+                    post.send(Message::Start(Asked::Learned(learned)));
                 });
+                self.start.take(Asked::Typed(typed));
             }
 
             Message::Arrange(arranged) => {
@@ -1490,7 +1508,7 @@ fn open_the_file(path: PathBuf, desk: &mut Desk<Message>) {
 
     desk.leave_the_leaf();
     thread::spawn(move || {
-        if let Err(error) = files::open(&path, &environment) {
+        if let Err(error) = vde_search::open(&path, &environment) {
             post.send(Message::Failed(error.to_string()));
         }
     });

@@ -104,7 +104,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.areas.push((who, area.key.clone()));
 
-        if can_be_pressed {
+        if can_be_pressed || area.is_chosen {
             let deed = self.deed_of(area.means.as_ref(), area.menu.as_ref());
 
             self.target(who, rect, deed, area.menu.clone());

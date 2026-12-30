@@ -94,6 +94,8 @@ impl<A: App> Face<A> {
             return true;
         }
 
+        let asked_before = self.what_is_asked_for().map(str::to_owned);
+
         let picked = match &mut self.over {
             None => return false,
 
@@ -127,6 +129,7 @@ impl<A: App> Face<A> {
             }
         };
 
+        self.tell_what_is_asked_for(asked_before.as_deref(), now);
         self.take(picked, now);
         true
     }
@@ -515,7 +518,10 @@ impl<A: App> Face<A> {
         self.is_stale = true;
 
         if let Some(Over::Palette(palette)) = &mut self.over {
+            let before = palette.field.text.clone();
+
             palette.insert(text);
+            self.tell_what_is_asked_for(Some(&before), now);
             return;
         }
 

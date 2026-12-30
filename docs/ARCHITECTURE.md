@@ -505,6 +505,7 @@ the shell and applications    bins
 vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
 vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
 vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
+vde-sums              a sum as a person types it, with units, reckoned exactly where it can be; no drawing
 vde-words             the language that is spoken, its numbers and plurals, and the words crates share
   └── vde-words-build     Fluent catalogues turned into functions while a crate is built
 vde-dates             days and times in the words of the person's language, and when a night is warm
@@ -522,6 +523,28 @@ xtask                 the checks
 - the compositor never reaches the toolkit.
 
 An edge the table allows need not be declared until code uses it.
+
+## Sums
+
+`vde-sums` reckons what a person typed, for the search and a calculator. It draws, reads and waits for nothing: `reckoned`
+takes the text and the `Ways` it is written in (the mark for decimals, degrees or radians), and `looks_like_a_sum` says
+whether there is anything to show at all, so that a name, a number or a word one searches for shows none.
+
+- **Exact where it can be.** Whole numbers and fractions are kept as such, with arithmetic of its own, so `0.1 + 0.2` is
+  `0.3`. Roots, powers and logarithms stay exact where the result is a ratio. All else, and what would pass 16,384 bits,
+  is reckoned as `f64`, and the answer says so.
+- **It never takes long.** A sum is at most 1000 bytes and 64 brackets or signs deep, and large numbers draw on an
+  allowance of work. What passes a bound is a typed `Trouble` that says where in the text it is.
+- **What binds first**: brackets; `!`, `%` and `²`; `^`, from the right; a unit; a sign in front; `*`, `/`, `mod`, `of`
+  and what merely stands beside; `+` and `-`; `<<` and `>>`; `and`; `xor`; `or`; and `in` or `to` once, at the end.
+  So `-2^2` is -4, `2^3^2` is 512, and `6/2(1+2)` is 9: what stands beside a bracket is multiplied like any other.
+- A function without brackets takes the number after it and the constants that follow (`sin 2pi`); `√` takes the
+  number alone.
+- `200 + 10%` adds a tenth of 200. Anywhere else `10%` is a tenth.
+- A comma between the brackets of `max`, `min`, `gcd`, `lcm` or `root` parts their numbers where the point marks the
+  decimals. Where the comma does, `;` or a comma before a space parts them.
+- A sum with units answers in the first one. Temperatures that are added count as degrees of the second scale, a month is
+  a twelfth of a year of 365.2425 days, and a volume over a length (`l/100km`) is refused.
 
 ## Drawing
 

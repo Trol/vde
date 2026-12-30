@@ -52,6 +52,7 @@ pub enum Icon {
     Keys,
     Called,
     NotEqual,
+    Equals,
     Arrow,
     Lock,
     Together,

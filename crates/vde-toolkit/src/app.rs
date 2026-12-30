@@ -5,7 +5,7 @@ use vde_core::{Chord, DeviceNumber, Edge, KeyEvent, Modifiers, Picture, Size};
 use vde_render::Renderer;
 use vde_theme::{Appearance, Theme};
 use vde_wayland::{Files, Opening, PointerButton, Screen, Station, Wire};
-use vde_widgets::{Asked, Beside, Book, Entry, Icon, Measure, Rect, Sketch, TabId, Tabs};
+use vde_widgets::{Asked, Beside, Book, Entry, Icon, Measure, Rect, Sketch, Standing, TabId, Tabs};
 
 use crate::{
     about::About,
@@ -80,6 +80,7 @@ pub struct Command<M> {
     pub chord: Option<Chord>,
     pub picture: Option<Picture>,
     pub beside: Vec<Beside<M>>,
+    pub standing: Standing,
     pub means: M,
 }
 
@@ -226,6 +227,8 @@ pub trait App {
         None
     }
 
+    fn is_asked_for_a_command(&mut self, _typed: &str, _desk: &mut Desk<Self::Message>) {}
+
     fn asks_to_sweep(&self) -> Option<(&'static str, Self::Message)> {
         None
     }
@@ -318,6 +321,11 @@ impl<M> TitleButton<M> {
 }
 
 impl<M> Command<M> {
+    #[must_use]
+    pub fn standing(self, standing: Standing) -> Self {
+        Self { standing, ..self }
+    }
+
     pub fn new(icon: Icon, name: impl Into<String>, means: M) -> Self {
         Self {
             icon,
@@ -327,6 +335,7 @@ impl<M> Command<M> {
             chord: None,
             picture: None,
             beside: Vec::new(),
+            standing: Standing::AsSought,
             means,
         }
     }

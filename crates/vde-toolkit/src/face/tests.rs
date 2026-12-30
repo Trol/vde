@@ -17,11 +17,12 @@ use vde_widgets::{
 
 use super::{Face, Over};
 use crate::{
-    app::{App, Command, Heeded, Input, Place, TabAsked},
+    app::{App, Asking, Command, Heeded, Input, Place, TabAsked},
     desk::{Desk, Wish},
     element::{
-        Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Head, Item, Leads, Leaf,
-        Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tile, Tone, Zoom,
+        Area, Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Head, Item, Leads,
+        Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tile, Tone,
+        Zoom,
     },
     extent::Extent,
     news::{Lies, News},
@@ -329,6 +330,7 @@ impl App for Loudness {
 #[derive(Default)]
 struct Chooser {
     taken: Vec<u8>,
+    asked: Vec<String>,
 }
 
 impl App for Chooser {
@@ -355,6 +357,28 @@ impl App for Chooser {
             Command::new(Icon::Window, "First", 1),
             Command::new(Icon::Window, "Second", 2),
         ]
+    }
+
+    fn asks_for_a_command_by(&self) -> Option<Asking> {
+        Some(Asking {
+            unless_typed: "Search",
+            nothing: "Nothing",
+            is_in_two_lines: false,
+            hangs_at: None,
+        })
+    }
+
+    fn is_asked_for_a_command(&mut self, typed: &str, desk: &mut Desk<u8>) {
+        self.asked.push(typed.to_owned());
+
+        if typed == "turn off" {
+            desk.ask(Question::new(
+                "Turn off?".to_owned(),
+                String::new(),
+                "Turn off",
+                9,
+            ));
+        }
     }
 
     fn update(&mut self, message: u8, desk: &mut Desk<u8>) {
@@ -674,6 +698,58 @@ fn the_keys_walk_the_page_and_bring_what_they_reach_into_view() {
     press(&mut face, Key::Letter(' '), Modifiers::NONE);
 
     assert_eq!(face.app.pressed, [39, 38]);
+}
+
+#[test]
+fn what_is_brought_into_view_leaves_the_keys_where_they_are() {
+    struct Long;
+
+    impl App for Long {
+        type Message = String;
+
+        fn title(&self) -> String {
+            "Long".to_owned()
+        }
+
+        fn view(&self) -> Element<String> {
+            let marked = Area {
+                is_chosen: true,
+                ..Area::of("marked", Element::text("Marked"))
+            };
+
+            Element::column(vec![
+                Element::typing("name", "", std::convert::identity),
+                Element::gap(4000.0),
+                Element::from(marked),
+            ])
+        }
+
+        fn update(&mut self, _: String, _: &mut Desk<String>) {}
+    }
+
+    let mut face = Face::new(
+        Long,
+        &Settings::default(),
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+
+    face.settle(Instant::now());
+    face.typed(
+        &KeyEvent::pressed(Key::Tab, Modifiers::NONE),
+        Instant::now(),
+    );
+
+    let focused = face.focused;
+
+    face.desk.bring_into_view("marked");
+    face.take_back(Instant::now());
+    face.is_stale = true;
+    face.settle(Instant::now());
+
+    assert!(focused.is_some());
+    assert_eq!(face.focused, focused);
+    assert!(face.scrolled > 3000.0);
 }
 
 #[test]
@@ -3756,4 +3832,28 @@ fn the_pointer_is_taken_only_where_cards_lie() {
     let taken = face.takes_input_at().map(<[vde_core::Rect]>::len);
 
     assert_eq!(taken, Some(2));
+}
+
+#[test]
+fn a_search_tells_its_program_what_is_typed_and_closes_when_its_question_is_answered_with_no() {
+    let (mut face, now) = (chooser(), Instant::now());
+
+    for letter in "turn off".chars() {
+        face.typed(
+            &KeyEvent {
+                text: letter.to_string(),
+                ..KeyEvent::pressed(Key::Letter(letter), Modifiers::NONE)
+            },
+            now,
+        );
+    }
+
+    assert_eq!(face.app.asked.first().map(String::as_str), Some("t"));
+    assert_eq!(face.app.asked.last().map(String::as_str), Some("turn off"));
+    assert!(matches!(face.over, Some(Over::Question(_))));
+
+    face.typed(&KeyEvent::pressed(Key::Escape, Modifiers::NONE), now);
+
+    assert!(face.app.taken.is_empty());
+    assert!(face.desk.wishes().contains(&Wish::Close));
 }

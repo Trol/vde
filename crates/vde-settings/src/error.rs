@@ -1,9 +1,16 @@
+use std::io;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
     Config(#[from] vde_config::Error),
+    #[error("the settings are not listed: {source}")]
+    NotListed {
+        #[source]
+        source: io::Error,
+    },
     #[error(transparent)]
     Toolkit(#[from] vde_toolkit::Error),
 }

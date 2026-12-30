@@ -14,7 +14,7 @@ mod words;
 
 pub use crate::{
     beginning::{Beginner, Beginners},
-    command::{begin, found, open, run, start, visit},
+    command::{begin, can_run, found, open, run, start, visit},
     entry::{Action, Entry, Group, Kind},
     error::{Error, Result},
     folders::{own_folder, own_folder_said_in, own_folders},

@@ -5,9 +5,10 @@ use vde_core::Chord;
 use vde_widgets::{Entry, Icon, Number};
 use vde_words::common;
 
-use crate::element::{Drops, Element, Leaf, Setting, Text as Written, Tone, Typing};
+use crate::element::{Area, Drops, Element, Leaf, Setting, Text as Written, Tone, Typing};
 
 pub const POINTS: f64 = 10.0;
+pub const MARKED: &str = "marked setting";
 
 pub trait Lens<T>:
     for<'a> Fn(&'a mut Settings) -> &'a mut T + Clone + Send + Sync + 'static
@@ -35,7 +36,8 @@ pub struct Reach<T> {
 }
 
 pub struct Row<M> {
-    words: String,
+    pub name: String,
+    pub about: String,
     pub element: Element<M>,
 }
 
@@ -78,17 +80,45 @@ impl Change {
 impl<M> Row<M> {
     pub fn of(name: &str, about: &str, element: Element<M>) -> Self {
         Self {
-            words: format!("{name} {about}").to_lowercase(),
+            name: name.to_owned(),
+            about: about.to_owned(),
             element,
         }
     }
 
     pub fn is_about(&self, sought: &[String]) -> bool {
-        sought.iter().all(|word| self.words.contains(word))
+        let words = format!("{} {}", self.name, self.about).to_lowercase();
+
+        sought.iter().all(|word| words.contains(word))
     }
 }
 
 impl<M> Group<M> {
+    #[must_use]
+    pub fn with_one_marked(self, name: &str) -> Self {
+        let mark = |row: Row<M>| {
+            if row.name != name {
+                return row;
+            }
+
+            Row {
+                element: Element::from(Area {
+                    is_chosen: true,
+                    ..Area::of(MARKED, row.element)
+                }),
+                ..row
+            }
+        };
+
+        Self {
+            body: match self.body {
+                Body::Rows(rows) => Body::Rows(rows.into_iter().map(mark).collect()),
+                free @ Body::Free(_) => free,
+            },
+            ..self
+        }
+    }
+
     pub fn view(self) -> Element<M> {
         const ABOVE_A_NAME: f32 = 4.0;
 

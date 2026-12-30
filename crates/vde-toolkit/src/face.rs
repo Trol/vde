@@ -20,8 +20,8 @@ use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, Sides, States};
 use vde_widgets::{
     Around, Asked, Beside, Chrome, ChromeLook, Entry, Icon, Measure, Menu, Message, Palette, Panel,
-    Part, Question, Rect, Room, SecretField, Seen, Shape, Sketch, TabId, TextField, Thickness,
-    Tiles,
+    Part, Question, Rect, Room, SecretField, Seen, Shape, Sketch, Standing, TabId, TextField,
+    Thickness, Tiles,
 };
 
 use self::{
@@ -197,6 +197,7 @@ pub struct Face<A: App> {
     has_closed: Option<(u64, Instant)>,
     hint: Option<Hint>,
     shows_the_focused: bool,
+    brings_into_view: Option<u64>,
     rests_at: Option<Instant>,
     rests_on: Option<(u64, Turned<A::Message, bool>)>,
     came_under: Option<(f64, f64)>,
@@ -320,6 +321,7 @@ impl<A: App> Face<A> {
             has_closed: None,
             hint: None,
             shows_the_focused: false,
+            brings_into_view: None,
             rests_at: None,
             rests_on: None,
             came_under: None,
@@ -651,6 +653,10 @@ impl<A: App> Face<A> {
     }
 
     fn hand_the_keys_over(&mut self) {
+        if let Some(key) = self.desk.brings_into_view.take() {
+            self.brings_into_view = Some(who_of_an_area(&key));
+        }
+
         match self.desk.wanted.take() {
             Some(Keys::Area(key)) => {
                 self.focused = Some(who_of_an_area(&key));
@@ -674,11 +680,10 @@ impl<A: App> Face<A> {
     fn shows_who_has_the_keys(&mut self) -> bool {
         const AROUND_WHAT_IS_SHOWN: f32 = 16.0;
 
-        if !std::mem::take(&mut self.shows_the_focused) {
-            return false;
-        }
+        let shows_the_focused = std::mem::take(&mut self.shows_the_focused);
+        let brought = self.brings_into_view.take();
 
-        let Some(who) = self.focused else {
+        let Some(who) = brought.or(self.focused.filter(|_| shows_the_focused)) else {
             return false;
         };
         let margin = self.measure_for_the_page().of(AROUND_WHAT_IS_SHOWN);
@@ -868,17 +873,40 @@ impl<A: App> Face<A> {
         let Some(Over::Palette(palette)) = &mut self.over else {
             return;
         };
-        let (entries, pictures, beside) = entries_of(self.app.commands(), self.app.about());
+        let (entries, pictures, beside, standings) =
+            entries_of(self.app.commands(), self.app.about());
 
         palette.picture(pictures);
         palette.put_beside(beside);
+        palette.stand(standings);
         palette.put_on_the_head(swept(self.app.asks_to_sweep()));
         palette.renew(entries);
         self.is_stale = true;
     }
 
+    fn what_is_asked_for(&self) -> Option<&str> {
+        match &self.over {
+            Some(Over::Palette(palette)) => Some(&palette.field.text),
+            _ => None,
+        }
+    }
+
+    fn tell_what_is_asked_for(&mut self, before: Option<&str>, now: Instant) {
+        let Some(asked) = self
+            .what_is_asked_for()
+            .filter(|asked| before.is_some_and(|before| before != *asked))
+            .map(str::to_owned)
+        else {
+            return;
+        };
+
+        self.app.is_asked_for_a_command(&asked, &mut self.desk);
+        self.take_back(now);
+    }
+
     fn show_the_commands(&mut self) {
-        let (entries, pictures, beside) = entries_of(self.app.commands(), self.app.about());
+        let (entries, pictures, beside, standings) =
+            entries_of(self.app.commands(), self.app.about());
 
         let asking = self.app.asks_for_a_command_by();
 
@@ -905,6 +933,7 @@ impl<A: App> Face<A> {
 
             palette.picture(pictures);
             palette.put_beside(beside);
+            palette.stand(standings);
             palette.put_on_the_head(swept(self.app.asks_to_sweep()));
 
             if self.app.place() == Place::Overlay {
@@ -1498,10 +1527,11 @@ type Commanded<M> = (
     Vec<Entry<Meant<M>>>,
     Vec<Option<Picture>>,
     Vec<Vec<Beside<Meant<M>>>>,
+    Vec<Standing>,
 );
 
 fn entries_of<M>(commands: Vec<Command<M>>, about: Option<About>) -> Commanded<M> {
-    let mut all: Commanded<M> = (Vec::new(), Vec::new(), Vec::new());
+    let mut all: Commanded<M> = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
 
     for mut command in commands {
         let beside = std::mem::take(&mut command.beside)
@@ -1515,12 +1545,14 @@ fn entries_of<M>(commands: Vec<Command<M>>, about: Option<About>) -> Commanded<M
 
         all.1.push(command.picture.take());
         all.2.push(beside);
+        all.3.push(command.standing);
         all.0.push(by_the_app(Entry::from(command)));
     }
 
     if let Some(about) = about {
         all.1.push(None);
         all.2.push(Vec::new());
+        all.3.push(Standing::AsSought);
         all.0.push(Entry {
             means: Meant::TheAbout,
             icon: Icon::Info,

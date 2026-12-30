@@ -1,8 +1,10 @@
 launcher = مشغّل البرامج
 which-program = بأي برنامج يُفتح؟
-search-programs = ابحث في البرامج والإعدادات
+search-programs = ابحث في البرامج والإعدادات والملفات
 no-program = لا يوجد برنامج بهذا الاسم
 nothing-called-that = لا يوجد شيء بهذا الاسم
 sort-setting = إعداد
 sort-program = برنامج
 windows = النوافذ
+sort-file = ملف
+sort-command = أمر

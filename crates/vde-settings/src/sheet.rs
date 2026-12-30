@@ -1,5 +1,5 @@
 pub use vde_toolkit::sheet::{
-    Change, Lens, POINTS, Reach, field, heading, search, ticked, to_choose_from,
+    Change, Lens, MARKED, POINTS, Reach, field, heading, search, ticked, to_choose_from,
 };
 
 use crate::Message;

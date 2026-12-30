@@ -69,6 +69,7 @@ pub struct Desk<M> {
     pub(crate) answers_a_press: bool,
     pub(crate) raises: Option<&'static str>,
     pub(crate) wanted: Option<Keys>,
+    pub(crate) brings_into_view: Option<String>,
     pub(crate) keys: Keys,
     pub(crate) posted: Receiver<M>,
     post: Post<M>,
@@ -120,6 +121,7 @@ impl<M> Desk<M> {
             answers_a_press: false,
             raises: None,
             wanted: None,
+            brings_into_view: None,
             keys: Keys::Nowhere,
             posted,
             post: Post { sender, waker },
@@ -208,6 +210,10 @@ impl<M> Desk<M> {
 
     pub fn give_the_keys_to_a_field(&mut self, key: impl Into<String>) {
         self.wanted = Some(Keys::Field(key.into()));
+    }
+
+    pub fn bring_into_view(&mut self, area: impl Into<String>) {
+        self.brings_into_view = Some(area.into());
     }
 
     pub const fn wanted_keys(&self) -> Option<&Keys> {

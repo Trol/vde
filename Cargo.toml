@@ -36,6 +36,7 @@ members = [
     "crates/vde-protocol",
     "crates/vde-render",
     "crates/vde-scenery",
+    "crates/vde-search",
     "crates/vde-seat",
     "crates/vde-secrets",
     "crates/vde-session",
@@ -44,6 +45,7 @@ members = [
     "crates/vde-settings",
     "crates/vde-status",
     "crates/vde-stream",
+    "crates/vde-sums",
     "crates/vde-supervisor",
     "crates/vde-syntax",
     "crates/vde-text",
@@ -154,10 +156,12 @@ vde-programs = { version = "0.1.0", path = "crates/vde-programs" }
 vde-protocol = { version = "0.1.0", path = "crates/vde-protocol" }
 vde-render = { version = "0.1.0", path = "crates/vde-render" }
 vde-scenery = { version = "0.1.0", path = "crates/vde-scenery" }
+vde-search = { version = "0.1.0", path = "crates/vde-search" }
 vde-seat = { version = "0.1.0", path = "crates/vde-seat" }
 vde-shares = { version = "0.1.0", path = "crates/vde-shares" }
 vde-status = { version = "0.1.0", path = "crates/vde-status" }
 vde-stream = { version = "0.1.0", path = "crates/vde-stream" }
+vde-sums = { version = "0.1.0", path = "crates/vde-sums" }
 vde-supervisor = { version = "0.1.0", path = "crates/vde-supervisor" }
 vde-syntax = { version = "0.1.0", path = "crates/vde-syntax" }
 vde-text = { version = "0.1.0", path = "crates/vde-text" }

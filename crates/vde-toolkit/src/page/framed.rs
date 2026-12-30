@@ -232,6 +232,19 @@ impl<M: Clone> Pen<'_, '_, M> {
             let inner = tall(element, width, self.on.measure);
             let height = tall_of_a_row(element, spacing, width, self.on.measure);
 
+            let is_marked = matches!(element, Element::Area(area) if area.is_chosen);
+            let marked = mixed(self.on.wear.ground, self.on.wear.accent, 0.2);
+
+            self.behind = if is_marked { marked } else { raised };
+
+            if is_marked {
+                self.on.fill(
+                    Rect::new(rect.x, top, rect.width, height).inset(thin),
+                    marked,
+                    radius,
+                );
+            }
+
             if place > 0 {
                 self.on
                     .fill(Rect::new(rect.x, top, rect.width, thin), line, 0.0);

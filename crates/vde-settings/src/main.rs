@@ -9,6 +9,7 @@ mod writing;
 
 use std::{
     env,
+    io::stdout,
     path::PathBuf,
     process::{Child, ExitCode},
     rc::Rc,
@@ -30,10 +31,10 @@ use vde_toolkit::{
     Stroke, Text, Tone, render::Fonts, widgets,
 };
 use vde_words::common;
-use vde_work::{Asked, Choosing, Chosen, Rule, Sort, answered_by};
+use vde_work::{Asked, Choosing, Chosen, OneSetting, Rule, Sort, answered_by};
 
 use crate::{
-    error::Result,
+    error::{Error, Result},
     faces::{Faces, Painted},
     pages::{
         about::About,
@@ -68,6 +69,8 @@ struct Choices {
 #[derive(Default)]
 pub struct SettingsApp {
     page: Page,
+    marked: Option<String>,
+    shown_first: String,
     sought: String,
     sought_in_the_leaf: String,
     beginning: Beginning,
@@ -326,6 +329,7 @@ impl SettingsApp {
 
     fn turn_to(&mut self, page: Page, desk: &mut Desk<Message>) {
         self.page = page;
+        self.marked = None;
         self.sought.clear();
 
         match page {
@@ -337,6 +341,46 @@ impl SettingsApp {
         }
 
         self.connections.turn_to(connection_of(page), &desk.post());
+    }
+
+    fn show(&mut self, said: &str, desk: &mut Desk<Message>) {
+        let (page, marked) = said
+            .split_once('\n')
+            .map_or((said, None), |(page, marked)| (page, Some(marked)));
+
+        if let Some(page) = Page::named(page) {
+            self.turn_to(page, desk);
+        }
+
+        if let Some(marked) = marked {
+            self.marked = Some(marked.to_owned());
+            desk.bring_into_view(sheet::MARKED);
+        }
+    }
+
+    fn all_single_settings(&self) -> Vec<OneSetting> {
+        let of_a_page = |page: Page| {
+            sheet_of(page, self)
+                .groups
+                .into_iter()
+                .flat_map(move |group| {
+                    let rows = match group.body {
+                        Body::Rows(rows) => rows,
+                        Body::Free(_) => Vec::new(),
+                    };
+
+                    rows.into_iter()
+                        .filter(|row| !row.name.is_empty())
+                        .map(move |row| OneSetting {
+                            page: page.id().to_owned(),
+                            group: group.name.clone(),
+                            name: row.name,
+                            about: row.about,
+                        })
+                })
+        };
+
+        Page::all().flat_map(of_a_page).collect()
     }
 
     fn look_at_what_is_shown(&mut self, desk: &Desk<Message>) {
@@ -382,9 +426,14 @@ impl SettingsApp {
             large(self.page.name()),
             Element::prose(self.page.about(), Tone::Faint),
         ];
+        let marked = self.marked.as_deref().and_then(|id| id.split_once('\t'));
         let groups = sheet_of(self.page, self)
             .groups
             .into_iter()
+            .map(|group| match marked {
+                Some((of, name)) if of == group.name => group.with_one_marked(name),
+                _ => group,
+            })
             .map(Group::view);
 
         Element::column(head.into_iter().chain(groups).collect())
@@ -557,7 +606,10 @@ impl App for SettingsApp {
         Leaving::can_hibernate(move |can| {
             of_hibernate.send(Message::CanHibernate(can));
         });
+        let shown = std::mem::take(&mut self.shown_first);
+
         self.turn_to(self.page, desk);
+        self.show(&shown, desk);
 
         if let Some(alone) = self.alone.take() {
             let post = desk.post();
@@ -664,10 +716,7 @@ impl App for SettingsApp {
             Message::Turn(page) => self.turn_to(page, desk),
 
             Message::AskedAgain(AskedAgain { said, token }) => {
-                if let Some(page) = Page::named(&said) {
-                    self.turn_to(page, desk);
-                }
-
+                self.show(&said, desk);
                 desk.come_forward(token.unwrap_or_default());
             }
 
@@ -880,6 +929,7 @@ fn main() -> ExitCode {
 
 fn done() -> Result<()> {
     const PAGE: &str = "--page";
+    const SETTING: &str = "--setting";
 
     let mut said = env::args().skip(1);
 
@@ -888,11 +938,21 @@ fn done() -> Result<()> {
     match first.as_deref() {
         Some(keeping::ASKED_BY) => return keeping::ask(),
         Some(numbers::ASKED_BY) => return numbers::show(),
+        Some(OneSetting::LISTED_BY) => return list(),
         _ => {}
     }
 
     let page = said.next().filter(|_| first.as_deref() == Some(PAGE));
-    let alone = match Started::as_the_only("vde-settings", page.as_deref().unwrap_or_default()) {
+    let marked = said
+        .next()
+        .filter(|word| word == SETTING)
+        .and_then(|_| said.next());
+    let shown_first = [page.unwrap_or_default()]
+        .into_iter()
+        .chain(marked)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let alone = match Started::as_the_only("vde-settings", &shown_first) {
         Ok(Started::Already) => return Ok(()),
         Ok(Started::Alone(alone)) => Some(alone),
 
@@ -909,9 +969,19 @@ fn done() -> Result<()> {
         screens: Screens::of(Known::all()),
         place: Place::of_the_time_zone(),
         is_kept: true,
-        page: page.and_then(|name| Page::named(&name)).unwrap_or_default(),
+        shown_first,
         ..SettingsApp::default()
     })?)
+}
+
+fn list() -> Result<()> {
+    let app = SettingsApp {
+        settings: Settings::load()?,
+        ..SettingsApp::default()
+    };
+
+    OneSetting::tell(&app.all_single_settings(), stdout().lock())
+        .map_err(|source| Error::NotListed { source })
 }
 
 #[cfg(test)]

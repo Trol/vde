@@ -12,7 +12,10 @@ use std::{
 
 use vde_programs::{Mimes, Openers, own_folder};
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    sought::words_of,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnFile {
@@ -87,14 +90,6 @@ pub fn open(path: &Path, environment: &[(&str, String)]) -> Result<()> {
         &[path.to_path_buf()],
         environment,
     )?)
-}
-
-pub fn words_of(sought: &str) -> Vec<String> {
-    sought
-        .to_lowercase()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect()
 }
 
 fn own_roots() -> Vec<PathBuf> {

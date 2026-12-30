@@ -2811,6 +2811,8 @@ dependencies = [
  "thiserror 2.0.27",
  "vde-core",
  "vde-programs",
+ "vde-search",
+ "vde-status",
  "vde-toolkit",
  "vde-words",
  "vde-words-build",
@@ -2878,6 +2880,7 @@ dependencies = [
  "vde-core",
  "vde-dates",
  "vde-programs",
+ "vde-search",
  "vde-status",
  "vde-toolkit",
  "vde-words",
@@ -2983,6 +2986,20 @@ dependencies = [
  "vde-toolkit",
  "vde-words",
  "vde-words-build",
+]
+
+[[package]]
+name = "vde-search"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.27",
+ "vde-programs",
+ "vde-status",
+ "vde-sums",
+ "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
+ "vde-work",
 ]
 
 [[package]]
@@ -3113,6 +3130,13 @@ dependencies = [
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
+]
+
+[[package]]
+name = "vde-sums"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.27",
 ]
 
 [[package]]

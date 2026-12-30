@@ -12,7 +12,7 @@ use vde_core::{Rgb, Secret};
 pub use self::{
     menu::Menu,
     message::Message,
-    palette::{Beside, Entry, Palette, Picked},
+    palette::{Beside, Entry, Palette, Picked, Standing},
     question::{Answer, Question},
     rename::{Rename, Renamed},
     search::{Search, Searched},

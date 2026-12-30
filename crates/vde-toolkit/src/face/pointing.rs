@@ -1097,10 +1097,14 @@ impl<A: App> Face<A> {
 
         self.is_stale = true;
 
-        if let Some(Over::Question(question)) = self.over.take()
-            && answer == Answer::Yes
-        {
-            self.say(question.means, now);
+        let was_asked = self.over.take();
+
+        if answer == Answer::Yes {
+            if let Some(Over::Question(question)) = was_asked {
+                self.say(question.means, now);
+            }
+        } else if self.app.place() == Place::Overlay && self.app.asks_for_a_command_by().is_some() {
+            self.wish(Wish::Close);
         }
     }
 

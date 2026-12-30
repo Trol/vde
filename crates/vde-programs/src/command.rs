@@ -140,6 +140,10 @@ pub fn found(program: &str) -> Option<PathBuf> {
     on_the_path(OsStr::new(program)).into_iter().next()
 }
 
+pub fn can_run(program: &str) -> bool {
+    can_be_run(OsStr::new(program), None).is_ok()
+}
+
 fn on_the_path(program: &OsStr) -> Vec<PathBuf> {
     let path = env::var_os("PATH").unwrap_or_default();
 

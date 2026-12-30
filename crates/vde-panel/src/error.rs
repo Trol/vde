@@ -1,6 +1,4 @@
-use std::{io, path::PathBuf};
-
-use crate::words;
+use std::io;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -11,10 +9,6 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
-    #[error("{}", words::cannot_open(path.display()))]
-    NothingOpens { path: PathBuf },
-    #[error(transparent)]
-    Programs(#[from] vde_programs::Error),
     #[error(transparent)]
     Toolkit(#[from] vde_toolkit::Error),
 }

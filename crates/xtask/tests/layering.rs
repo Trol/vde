@@ -83,6 +83,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-core",
             "vde-dates",
             "vde-programs",
+            "vde-search",
             "vde-status",
             "vde-toolkit",
             "vde-words",
@@ -95,6 +96,8 @@ const ALLOWED: Allowed<'static> = &[
         &[
             "vde-core",
             "vde-programs",
+            "vde-search",
+            "vde-status",
             "vde-toolkit",
             "vde-words",
             "vde-words-build",
@@ -282,6 +285,18 @@ const ALLOWED: Allowed<'static> = &[
         ],
     ),
     (
+        "vde-search",
+        &[
+            "vde-programs",
+            "vde-status",
+            "vde-sums",
+            "vde-toolkit",
+            "vde-words",
+            "vde-words-build",
+            "vde-work",
+        ],
+    ),
+    (
         "vde-toolkit",
         &[
             "vde-color",
@@ -338,6 +353,7 @@ const ALLOWED: Allowed<'static> = &[
     ),
     ("vde-protocol", &[]),
     ("vde-status", &["vde-core", "vde-words", "vde-words-build"]),
+    ("vde-sums", &[]),
     ("vde-supervisor", &[]),
     ("vde-words", &["vde-words-build"]),
     ("vde-words-build", &[]),
