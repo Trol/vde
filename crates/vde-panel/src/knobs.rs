@@ -7,7 +7,7 @@ use std::{
 };
 
 use vde_status::{Brightness, Device, Said};
-use vde_toolkit::wayland::{Knob, Knobs, Struck, windows_seen};
+use vde_toolkit::wayland::{Knob, Knobs, OpenWindow, Struck, windows_seen};
 
 use crate::{Message, crew::Crew};
 
@@ -70,21 +70,32 @@ pub fn watch(crew: Crew<Message>) {
 }
 
 pub fn take_a_picture(what: &'static str) {
-    const SHOT: &str = "vde-shot";
-
     thread::spawn(move || {
-        let Ok(program) = env::current_exe().map(|program| program.with_file_name(SHOT)) else {
-            return;
-        };
         let seen = windows_seen().unwrap_or_default();
         let seen = seen
             .iter()
             .flat_map(|window| ["--sees".to_owned(), window.to_string()]);
 
-        if let Ok(mut child) = Command::new(program).arg(what).args(seen).spawn() {
-            let _ = child.wait();
-        }
+        shoot([what.to_owned()].into_iter().chain(seen));
     });
+}
+
+pub fn take_a_picture_of(window: &OpenWindow) {
+    let identifier = window.identifier.clone();
+
+    thread::spawn(move || shoot(["of".to_owned(), identifier]));
+}
+
+fn shoot(arguments: impl IntoIterator<Item = String>) {
+    const SHOT: &str = "vde-shot";
+
+    let begun = env::current_exe()
+        .map(|program| program.with_file_name(SHOT))
+        .and_then(|program| Command::new(program).args(arguments).spawn());
+
+    if let Ok(mut child) = begun {
+        let _ = child.wait();
+    }
 }
 
 pub fn brighten(by: f32, told: impl FnOnce(Said) + Send + 'static) {

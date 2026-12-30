@@ -62,6 +62,14 @@ impl Settings {
                     .then(|| Value::Array(Array::from_iter(&keyboard.options))),
             ),
             (
+                ["windows", "title-bars"],
+                unless_usual(&self.windows.title_bars, &usual.windows.title_bars),
+            ),
+            (
+                ["windows", "icons"],
+                unless_usual(&self.windows.shows_icons, &usual.windows.shows_icons),
+            ),
+            (
                 ["panel", "edge"],
                 (self.panel.edge != usual.panel.edge)
                     .then(|| Value::from(name_of_an_edge(self.panel.edge))),
@@ -473,7 +481,7 @@ mod tests {
     use crate::{
         Arranged, Bindings, Buttons, Clicks, Clipboard, Corner, Desks, Does, Error, Files, Hours,
         Icons, Keyboard, Notifications, Opens, Pace, Panel, Part, Pointer, Rest, Screen, Settings,
-        Sorted, Start, Text, Time, Touchpad, Varies, Wallpaper,
+        Sorted, Start, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, Windows,
     };
 
     struct Folder(PathBuf);
@@ -554,6 +562,10 @@ mod tests {
                 drags_after_a_tap: false,
                 clicks: Clicks::ByPlace,
                 rests_while_typing: false,
+            },
+            windows: Windows {
+                title_bars: TitleBars::Large,
+                shows_icons: false,
             },
             panel: Panel {
                 edge: Edge::Left,

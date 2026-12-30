@@ -538,7 +538,9 @@ impl<A: App> Face<A> {
         match (part, button) {
             (Part::Empty, PointerButton::Left) if is_again => self.wish(Wish::Maximize),
             (Part::Empty, PointerButton::Left) => self.wish(Wish::Move),
-            (Part::Empty, PointerButton::Right) => self.wish(Wish::ShowTheMenu),
+            (Part::Icon, PointerButton::Left) if is_again => self.asks_to_close(now),
+            (Part::Icon, PointerButton::Left)
+            | (Part::Empty | Part::Icon, PointerButton::Right) => self.wish(Wish::ShowTheMenu),
 
             (Part::Tab(tab), PointerButton::Left) => {
                 let left = self

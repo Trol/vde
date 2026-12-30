@@ -69,6 +69,10 @@ pub trait App {
 
     fn title(&self) -> String;
 
+    fn icon(&self) -> Option<Picture> {
+        None
+    }
+
     fn screen(&self) -> Option<String> {
         None
     }

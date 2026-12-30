@@ -12,7 +12,7 @@ pub use crate::{
     settings::{
         Arranged, Buttons, Clicks, Clipboard, Corner, Desks, Files, Hours, Icons, Keyboard,
         Notifications, Opens, Pace, Panel, Part, Pointer, Rest, Settings, Sorted, Start, Text,
-        Time, Touchpad, VERSION, Wallpaper,
+        Time, TitleBars, Touchpad, VERSION, Wallpaper, Windows,
     },
     watch::Watch,
 };

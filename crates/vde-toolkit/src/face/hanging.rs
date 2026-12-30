@@ -92,6 +92,7 @@ impl<A: App> Face<A> {
             .at
             .map(|(x, y)| self.extent.within(x.into(), y.into()));
         let at = wished
+            .or(self.offered_at.filter(|_| self.has_just_picked))
             .or(self.pointed)
             .unwrap_or((window.width / 2.0, window.height / 2.0));
 
@@ -106,6 +107,7 @@ impl<A: App> Face<A> {
 
         let at = goes_on_from.map_or(at, |(_, rect)| (rect.x, rect.bottom()));
 
+        self.offered_at = Some(at);
         self.over = Menu::of(offered.menu, at).map(Over::Menu);
     }
 

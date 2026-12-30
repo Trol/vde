@@ -1,8 +1,9 @@
 use vde_theme::TINTED;
 
 use super::{
-    Chrome, ChromeLook, Part, Placed, STATE, Seen, SettingsPlaced, TabStyle, draw_closing,
-    draw_host, draw_state, parts_from_the_right, scrolled_to_show, width_of_a_host, window_parts,
+    Chrome, ChromeLook, Part, Placed, STATE, Seen, SettingsPlaced, TabStyle, Thickness,
+    draw_closing, draw_host, draw_state, parts_from_the_right, scrolled_to_show, width_of_a_host,
+    window_parts,
 };
 use crate::{
     Coming, Entrance, Glider, Host, Icon, Ink, Measure, Moving, Name, Rect, Sketch, State, Tab,
@@ -33,27 +34,34 @@ const MAP_WIDE: f32 = 20.0;
 const MAP_TALL: f32 = 14.0;
 const SETTINGS: &str = "Settings";
 
-pub fn height(measure: &Measure) -> f32 {
+pub fn height(measure: &Measure, thickness: Thickness) -> f32 {
+    let more = thickness.more();
+
     measure
-        .of(HEIGHT)
-        .max(measure.plain.height + measure.of(10.0))
+        .of(HEIGHT + more)
+        .max(measure.plain.height + measure.of(10.0 + more.min(0.0)))
 }
 
 pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) -> Chrome {
-    let height = height(measure);
-    let tall = measure.of(TALL).max(measure.plain.height + measure.of(4.0));
+    let height = height(measure, look.thickness);
+    let tall = measure
+        .of(TALL + look.thickness.more())
+        .max(measure.plain.height + measure.of(4.0));
 
     let top = height - tall;
 
     let button = (
-        measure.of(BUTTON),
+        measure.of(BUTTON + look.thickness.more_of_a_button()),
         measure
-            .of(BUTTON_TALL)
+            .of(BUTTON_TALL + look.thickness.more_of_a_button())
             .max(measure.plain.height + measure.of(2.0)),
     );
     let button_top = ((height - button.1) / 2.0).round();
     let gap = measure.of(GAP);
-    let left = measure.of(ASIDE);
+    let icon = look
+        .has_an_icon
+        .then(|| look.thickness.icon(height, measure));
+    let left = icon.map_or(0.0, |icon| icon.right()) + measure.of(ASIDE);
 
     let (mut parts, right) = parts_from_the_right(
         window_parts(look).chain([Part::Settings]),
@@ -98,6 +106,7 @@ pub fn laid_out(tabs: &Tabs, window: Rect, measure: &Measure, look: ChromeLook) 
         .next()
         .map(|(rect, closing)| SettingsPlaced { rect, closing });
 
+    parts.extend(icon.map(|icon| (Part::Icon, icon)));
     parts.push((
         Part::OpenTab,
         Rect::new(

@@ -101,6 +101,8 @@ pub enum Icon {
     Pause,
     Next,
     Previous,
+    Fill,
+    Camera,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

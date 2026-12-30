@@ -51,9 +51,7 @@ impl Listener {
                     raw,
                 };
 
-                known
-                    .raw
-                    .identifier(format!("vde-{}-{}", process::id(), window.0));
+                known.raw.identifier(identifier_of(*window));
                 known.tell();
                 self.known.push(known);
             }
@@ -160,4 +158,8 @@ impl Dispatch<ExtForeignToplevelHandleV1, WindowId> for Shell {
         _: &mut DataInit<'_, Self>,
     ) {
     }
+}
+
+pub(super) fn identifier_of(window: WindowId) -> String {
+    format!("vde-{}-{}", process::id(), window.0)
 }

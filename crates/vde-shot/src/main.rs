@@ -14,7 +14,7 @@ use std::{
 use vde_core::{Picture, Pixels, address_of};
 use vde_toolkit::{
     reached, run_on_each_screen,
-    wayland::{SeenWindow, Taken},
+    wayland::{SeenWindow, Taken, ToCast, picture_of},
 };
 
 use crate::{
@@ -38,6 +38,7 @@ enum Wish {
 struct Asked {
     wish: Wish,
     is_told: bool,
+    window: Option<String>,
     seen: Vec<SeenWindow>,
 }
 
@@ -53,6 +54,7 @@ impl Asked {
         let mut asked = Self {
             wish: Wish::Choose(Wanted::APart),
             is_told: false,
+            window: None,
             seen: Vec::new(),
         };
 
@@ -62,6 +64,7 @@ impl Asked {
                 "colour" => asked.wish = Wish::Choose(Wanted::AColour),
                 "screen" => asked.wish = Wish::TheScreen,
                 "window" => asked.wish = Wish::TheWindow,
+                "of" => asked.window = Some(arguments.next().ok_or(Error::NothingChosen)?),
                 TELL => asked.is_told = true,
                 SEES => asked
                     .seen
@@ -88,6 +91,13 @@ fn done() -> Result<()> {
     }
 
     let asked = Asked::by(arguments)?;
+
+    if let Some(identifier) = asked.window {
+        let pixels = picture_of(&ToCast::Window(identifier))?.ok_or(Error::NothingTaken)?;
+
+        return keep(&pixels, asked.is_told);
+    }
+
     let shown: Vec<Shown> = reached()?
         .pictures_of_the_screens()?
         .into_iter()

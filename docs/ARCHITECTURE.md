@@ -157,7 +157,11 @@ comes back after a crash finds it. The settings turn an entry off by a copy of o
 the system.
 
 **The menu of a window is the panel's**, wherever it opens. A title bar asks the compositor for it, which tells the panel nearest to it
-which window and where, and the popup of the panel is put there.
+which window and where, and the popup of the panel is put there. What it offers is asked of the compositor, but for the picture of
+the window, which `vde-shot` takes of the window alone, whatever lies over it.
+
+**A window that stays on top** is above all that do not, those that fill the screen among them. Which one is typed into has nothing
+to do with it.
 
 **All windows are seen at once from above**: beside one another, made smaller, live, with the desktops in a row over them. The
 compositor draws that itself from the pictures it has, so that no program draws anything for it and none knows of it; where windows

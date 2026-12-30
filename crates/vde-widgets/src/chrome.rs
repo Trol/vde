@@ -2,7 +2,7 @@ mod beside;
 mod titled;
 
 pub(crate) use beside::draw_name;
-use vde_core::Rgb;
+use vde_core::{Picture, Rgb};
 
 use crate::{
     Coming, Entrance, Host, Icon, Ink, Measure, Moving, Rect, Size, Sketch, State, Tab, TabId,
@@ -22,6 +22,14 @@ pub enum TabStyle {
     Lines,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Thickness {
+    Small,
+    #[default]
+    Usual,
+    Large,
+}
+
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Part {
     Tab(TabId),
@@ -33,6 +41,7 @@ pub enum Part {
     Minimize,
     Maximize,
     Close,
+    Icon,
     Empty,
 }
 
@@ -47,6 +56,8 @@ pub struct ChromeLook {
     pub has_cards: bool,
     pub tells_hosts: bool,
     pub style: TabStyle,
+    pub thickness: Thickness,
+    pub has_an_icon: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,6 +90,32 @@ struct Seen<'a> {
     pointed: Option<Part>,
     look: ChromeLook,
     held: Option<TabId>,
+}
+
+impl Thickness {
+    pub(super) const fn more(self) -> f32 {
+        match self {
+            Self::Small => -8.0,
+            Self::Usual => 0.0,
+            Self::Large => 8.0,
+        }
+    }
+
+    const fn more_of_a_button(self) -> f32 {
+        match self {
+            Self::Small => -4.0,
+            Self::Usual => 0.0,
+            Self::Large => 6.0,
+        }
+    }
+
+    fn icon(self, height: f32, measure: &Measure) -> Rect {
+        const SIDE: f32 = 18.0;
+
+        let side = measure.of(SIDE + self.more() / 4.0);
+
+        Rect::new(measure.of(10.0), 0.0, side, height).centered(side, side)
+    }
 }
 
 impl Seen<'_> {
@@ -127,7 +164,13 @@ impl Chrome {
     }
 
     pub fn height(measure: &Measure) -> f32 {
-        beside::height(measure)
+        beside::height(measure, Thickness::Usual)
+    }
+
+    pub fn draw_the_icon(&self, picture: &Picture, on: &mut Sketch<'_>) {
+        if let Some(rect) = self.part_rect(Part::Icon) {
+            on.picture(rect, picture);
+        }
     }
 
     pub fn part_at(&self, x: f32, y: f32) -> Option<Part> {
@@ -275,8 +318,12 @@ impl Chrome {
         })
     }
 
+    fn buttons(&self) -> impl Iterator<Item = &(Part, Rect)> {
+        self.parts.iter().filter(|(part, _)| *part != Part::Icon)
+    }
+
     fn draw_buttons(&self, radius: f32, ground: Rgb, seen: &Seen<'_>, on: &mut Sketch<'_>) {
-        for (part, rect) in &self.parts {
+        for (part, rect) in self.buttons() {
             if *part == Part::OpenTab {
                 let at = (rect.x, rect.y);
 
@@ -443,7 +490,7 @@ fn scrolled_to_show(focused: (f32, f32), shown: f32, whole: f32) -> f32 {
 mod tests {
     use vde_theme::{Appearance, Hue, Theme};
 
-    use super::{Chrome, ChromeLook, Part, TabStyle};
+    use super::{Chrome, ChromeLook, Part, TabStyle, Thickness};
     use crate::{
         Host, Measure, Moving, Name, Pane, Rect, Shape, Sketch, Tab, TabId, Tabs, Wear, Working,
     };
@@ -459,6 +506,8 @@ mod tests {
         has_cards: false,
         tells_hosts: true,
         style: TabStyle::Filled,
+        thickness: Thickness::Usual,
+        has_an_icon: false,
     };
 
     fn measure() -> Measure {

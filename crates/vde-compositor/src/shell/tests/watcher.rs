@@ -8,6 +8,7 @@ use vde_protocol::client::{
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
     vde_windows_v1::{self, VdeWindowsV1},
 };
+use vde_wm::{Placement, Tile};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum, delegate_noop, event_created_child,
 };
@@ -33,6 +34,7 @@ pub struct Told {
     is_hung: bool,
     asks_to_be_seen: bool,
     is_maximized: bool,
+    stays_on_top: bool,
     menus: Vec<(String, i32, i32)>,
 }
 
@@ -72,6 +74,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 is_hung: false,
                 asks_to_be_seen: false,
                 is_maximized: false,
+                stays_on_top: false,
                 menus: Vec::new(),
             }),
             vde_windows_v1::Event::Desks {
@@ -115,6 +118,7 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             vde_window_v1::Event::Desk { number, is_here } => told.desk = (number, is_here == 1),
             vde_window_v1::Event::Answers { is_answering } => told.is_hung = is_answering == 0,
             vde_window_v1::Event::Asks { is_asking } => told.asks_to_be_seen = is_asking == 1,
+            vde_window_v1::Event::OnTop { stays_on_top } => told.stays_on_top = stays_on_top == 1,
             vde_window_v1::Event::Maximized { is_maximized } => {
                 told.is_maximized = is_maximized == 1;
             }
@@ -468,4 +472,53 @@ fn a_window_that_may_not_come_to_the_front_asks_until_it_is_looked_at() {
     desk.talk(&mut program);
     desk.talk(&mut panel);
     assert_eq!(asking(&panel), [false, true]);
+}
+
+#[test]
+fn a_window_kept_on_top_by_the_panel_is_above_the_one_that_is_used() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut panel = watching(&mut desk);
+    let _first = program.named(&mut desk, "First");
+    let _second = program.named(&mut desk, "Second");
+
+    desk.talk(&mut panel);
+
+    let below = desk.areas();
+
+    panel.heard.windows[0].raw.stay_on_top(1);
+    panel.heard.windows[1].raw.activate();
+    desk.talk(&mut panel);
+
+    let above = desk.areas();
+
+    assert_eq!(above, [below[1], below[0]]);
+    assert!(panel.heard.windows[0].stays_on_top);
+    assert_eq!(
+        panel.told(),
+        [("First", State::Behind), ("Second", State::Active)]
+    );
+}
+
+#[test]
+fn a_window_is_put_on_half_of_the_screen_and_fills_it_by_the_panel() {
+    let placement = |desk: &Desk| desk.shell.desktop.focused().unwrap().placement;
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut panel = watching(&mut desk);
+    let _pane = program.named(&mut desk, "Only");
+
+    desk.talk(&mut panel);
+    panel.heard.windows[0].raw.put("right".to_owned());
+    desk.talk(&mut panel);
+    assert_eq!(placement(&desk), Placement::Tiled(Tile::RIGHT));
+
+    panel.heard.windows[0].raw.fill();
+    desk.talk(&mut panel);
+    assert_eq!(placement(&desk), Placement::Fullscreen);
+
+    panel.heard.windows[0].raw.fill();
+    panel.heard.windows[0].raw.put("nowhere".to_owned());
+    desk.talk(&mut panel);
+    assert_eq!(placement(&desk), Placement::Tiled(Tile::RIGHT));
 }

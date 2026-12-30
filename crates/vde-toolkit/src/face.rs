@@ -9,13 +9,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use vde_config::Settings;
-use vde_core::{Edge, Modifiers};
+use vde_config::{Settings, TitleBars, Windows};
+use vde_core::{Edge, Modifiers, Picture};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, States};
 use vde_widgets::{
     Around, Asked, Chrome, ChromeLook, Entry, Measure, Menu, Message, Palette, Panel, Part,
-    Question, Rect, Room, Seen, Shape, Sketch, TabId, TextField, Tiles,
+    Question, Rect, Room, Seen, Shape, Sketch, TabId, TextField, Thickness, Tiles,
 };
 
 use self::rising::{Hint, Open};
@@ -102,6 +102,7 @@ pub struct Face<A: App> {
     menus: u64,
     menu_of: Option<u64>,
     menu_beside: Option<Rect>,
+    offered_at: Option<(f32, f32)>,
     has_just_picked: bool,
     put: Option<Rect>,
     has_closed: Option<(u64, Instant)>,
@@ -114,6 +115,7 @@ pub struct Face<A: App> {
     keys_held: Modifiers,
     said: Option<Appearance>,
     settled: Appearance,
+    windows: Windows,
     wear: Wear,
     changing: Option<Changing>,
     surface: Option<(f64, f64)>,
@@ -171,6 +173,7 @@ impl<A: App> Face<A> {
             menus: 0,
             menu_of: None,
             menu_beside: None,
+            offered_at: None,
             has_just_picked: false,
             put: None,
             has_closed: None,
@@ -183,6 +186,7 @@ impl<A: App> Face<A> {
             keys_held: Modifiers::NONE,
             said: None,
             settled,
+            windows: Windows::default(),
             changing: None,
             surface: None,
             pointed: None,
@@ -257,6 +261,7 @@ impl<A: App> Face<A> {
 
     pub fn is_settled(&mut self, settings: &Settings, now: Instant) {
         self.settled = settings.appearance;
+        self.windows = settings.windows;
         self.app.settled(settings, &mut self.desk);
         self.take_back(now);
     }
@@ -497,8 +502,18 @@ impl<A: App> Face<A> {
         ChromeLook {
             has_the_settings: is_in_the_settings,
             is_in_the_settings,
+            thickness: match self.windows.title_bars {
+                TitleBars::Small => Thickness::Small,
+                TitleBars::Usual => Thickness::Usual,
+                TitleBars::Large => Thickness::Large,
+            },
+            has_an_icon: self.icon().is_some(),
             ..self.extent.chrome_look()
         }
+    }
+
+    fn icon(&self) -> Option<Picture> {
+        self.app.icon().filter(|_| self.windows.shows_icons)
     }
 
     fn lay_out(&mut self) {
@@ -715,6 +730,10 @@ impl<A: App> Face<A> {
             match self.app.tabs() {
                 Some(tabs) => chrome.draw(tabs, part, look, &mut on),
                 None => chrome.draw_titled(&self.app.title(), part, look, &mut on),
+            }
+
+            if let Some(icon) = self.icon() {
+                chrome.draw_the_icon(&icon, &mut on);
             }
         }
 

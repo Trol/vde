@@ -51,6 +51,7 @@ const fn told(does: Does) -> (&'static str, &'static str) {
         Does::Minimize => (windows, "Minimize"),
         Does::Maximize => (windows, "Maximize, or as it was"),
         Does::FillTheScreen => (windows, "Fill the whole screen, or as it was"),
+        Does::StayOnTop => (windows, "Stay on top, or no longer"),
         Does::StepLeft => (windows, "To the left half"),
         Does::StepRight => (windows, "To the right half"),
         Does::StepUp => (windows, "Larger, or to the upper quarter"),

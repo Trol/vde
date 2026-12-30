@@ -680,6 +680,16 @@ impl App for Files {
         }
     }
 
+    fn icon(&self) -> Option<Picture> {
+        const NAME: &str = "system-file-manager";
+        const SIDE: u32 = 64;
+
+        self.pictures.of(Wanted::Icon {
+            name: NAME.to_owned(),
+            side: SIDE,
+        })
+    }
+
     fn begin(&mut self, desk: &mut Desk<Message>) {
         let (drawn, changed, programs) = (desk.post(), desk.post(), desk.post());
 

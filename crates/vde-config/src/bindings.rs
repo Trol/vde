@@ -10,6 +10,7 @@ pub enum Does {
     Minimize,
     Maximize,
     FillTheScreen,
+    StayOnTop,
     StepLeft,
     StepRight,
     StepUp,
@@ -41,11 +42,12 @@ pub struct Bindings {
 }
 
 impl Does {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Close,
         Self::Minimize,
         Self::Maximize,
         Self::FillTheScreen,
+        Self::StayOnTop,
         Self::StepLeft,
         Self::StepRight,
         Self::StepUp,
@@ -74,6 +76,7 @@ impl Does {
             Self::Minimize => "super+page-down",
             Self::Maximize => "super+page-up",
             Self::FillTheScreen => "super+f",
+            Self::StayOnTop => "super+t",
             Self::StepLeft => "super+left",
             Self::StepRight => "super+right",
             Self::StepUp => "super+up",

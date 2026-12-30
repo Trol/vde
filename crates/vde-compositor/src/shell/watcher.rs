@@ -10,7 +10,7 @@ use wayland_server::{
     protocol::wl_surface::WlSurface,
 };
 
-use super::{Shell, surface::SurfaceId};
+use super::{Shell, surface::SurfaceId, toplevels::identifier_of};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Said {
@@ -20,6 +20,8 @@ struct Said {
     desk: (u32, bool),
     state: State,
     is_maximized: bool,
+    is_filling: bool,
+    stays_on_top: bool,
     is_hung: bool,
     asks_to_be_seen: bool,
 }
@@ -86,6 +88,14 @@ impl Known {
 
         if self.said.is_maximized != now.is_maximized {
             self.raw.maximized(now.is_maximized.into());
+        }
+
+        if self.said.is_filling != now.is_filling {
+            self.raw.fills(now.is_filling.into());
+        }
+
+        if self.said.stays_on_top != now.stays_on_top {
+            self.raw.on_top(now.stays_on_top.into());
         }
 
         if self.said.is_hung != now.is_hung {
@@ -189,6 +199,7 @@ impl Watcher {
             .ok()?;
 
         self.raw.window(&made);
+        made.identifier(identifier_of(window));
         made.title(now.title.clone());
         made.app_id(now.app_id.clone());
         made.screen(now.screen.clone());
@@ -197,6 +208,14 @@ impl Watcher {
 
         if now.is_maximized {
             made.maximized(1);
+        }
+
+        if now.is_filling {
+            made.fills(1);
+        }
+
+        if now.stays_on_top {
+            made.on_top(1);
         }
 
         if now.is_hung {
@@ -386,6 +405,8 @@ impl Shell {
                         screen: screen.map_or_else(String::new, |screen| screen.shown.name.clone()),
                         state,
                         is_maximized: window.placement == Placement::Maximized,
+                        is_filling: window.placement == Placement::Fullscreen,
+                        stays_on_top: window.stays_on_top,
                         is_hung,
                         asks_to_be_seen: toplevel.asks_to_be_seen,
                     },
@@ -450,8 +471,20 @@ impl Dispatch<VdeWindowV1, WindowId> for Shell {
             }
 
             vde_window_v1::Request::Minimize => shell.minimize(*window),
+            vde_window_v1::Request::Maximize => shell.turn(*window, Placement::Maximized),
+            vde_window_v1::Request::Fill => shell.turn(*window, Placement::Fullscreen),
+            vde_window_v1::Request::MoveTo { output } => shell.move_to(*window, output),
 
-            vde_window_v1::Request::Maximize => shell.maximize_or_not(*window),
+            vde_window_v1::Request::StayOnTop { stays_on_top } => {
+                shell.stays_on_top(*window, stays_on_top > 0);
+            }
+
+            vde_window_v1::Request::Put { tile } => {
+                if let Ok(tile) = tile.parse() {
+                    shell.tile(*window, tile);
+                }
+            }
+
             vde_window_v1::Request::Close => shell.ask_to_close(*window),
             vde_window_v1::Request::Send { desk } => {
                 shell.send_to_the_desk(*window, desk.checked_sub(1));

@@ -128,7 +128,7 @@ impl Connections {
                 }
             }
 
-            Message::Beginning(_) => {}
+            Message::Beginning(_) | Message::Icon(_) => {}
         }
     }
 

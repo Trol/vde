@@ -21,7 +21,7 @@ pub use vde_theme::{Wear, contrast, mixed};
 
 pub use crate::{
     aloud::{Aloud, Kind},
-    chrome::{Chrome, ChromeLook, Part, TabStyle},
+    chrome::{Chrome, ChromeLook, Part, TabStyle, Thickness},
     field::TextField,
     geometry::{HUGE_BY_LARGE, Letters, Measure, Rect, Ruler, Size, columns},
     host::Host,

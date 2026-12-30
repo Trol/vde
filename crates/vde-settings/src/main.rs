@@ -5,14 +5,14 @@ mod keys;
 mod pointing;
 mod screens;
 
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{env, path::PathBuf, process::ExitCode, thread};
 
 use vde_config::{
     Arranged, Buttons, Clipboard, Corner, Desks, Hours, Keyboard, Notifications, Opens, Panel,
-    Part, Rest, Settings, Start, Text,
+    Part, Rest, Settings, Start, Text, TitleBars,
 };
 use vde_connections::{bluetooth, network, sound};
-use vde_core::Edge;
+use vde_core::{Edge, Picture};
 use vde_theme::Appearance;
 use vde_toolkit::{
     App, Desk, Element,
@@ -29,6 +29,8 @@ use crate::{
 };
 
 const APPEARANCE: &str = "appearance";
+const TITLE_BARS: &str = "windows.title-bars";
+const BAR_ICONS: &str = "windows.icons";
 const EDGE: &str = "panel.edge";
 const ON: &str = "panel.screen";
 const EVERYWHERE: &str = "panel.everywhere";
@@ -69,6 +71,11 @@ const USUAL_POINTER_SIZE: u32 = 24;
 
 const USUAL: &str = "The usual one";
 const LOOKS: [(&str, Appearance); 2] = [("Dark", Appearance::Dark), ("Light", Appearance::Light)];
+const THICK: [(&str, TitleBars); 3] = [
+    ("Small", TitleBars::Small),
+    ("Usual", TitleBars::Usual),
+    ("Large", TitleBars::Large),
+];
 const EDGES: [(&str, Edge); 4] = [
     ("Bottom", Edge::Bottom),
     ("Top", Edge::Top),
@@ -117,6 +124,7 @@ struct SettingsApp {
     choices: Choices,
     screens: Vec<Named>,
     is_kept: bool,
+    icon: Option<Picture>,
 }
 
 #[derive(Clone, Debug)]
@@ -126,9 +134,28 @@ enum Message {
     Sound(sound::Asked),
     Heard(Heard),
     Beginning(beginning::Asked),
+    Icon(Option<Picture>),
 }
 
 impl SettingsApp {
+    fn look_for_the_icon(&self, desk: &Desk<Message>) {
+        const NAME: &str = "preferences-system";
+        const SIDE: u32 = 64;
+
+        let post = desk.post();
+        let theme = self.settings.icons.theme.clone();
+        let is_on_dark = self.settings.appearance == Appearance::Dark;
+
+        thread::spawn(move || {
+            post.send(Message::Icon(vde_programs::icon_of(
+                NAME,
+                theme.as_deref(),
+                is_on_dark,
+                SIDE,
+            )))
+        });
+    }
+
     fn change(&mut self, key: &str, said: &Said) {
         let usual = Settings::default();
         let settings = &mut self.settings;
@@ -164,6 +191,11 @@ impl SettingsApp {
                 settings.pointer.size =
                     Some(whole(USUAL_POINTER_SIZE)).filter(|size| *size != USUAL_POINTER_SIZE);
             }
+            TITLE_BARS => {
+                settings.windows.title_bars =
+                    named(&THICK, text).unwrap_or(usual.windows.title_bars);
+            }
+            BAR_ICONS => settings.windows.shows_icons = *said != Said::Yes(false),
             EDGE => settings.panel.edge = named(&EDGES, text).unwrap_or(usual.panel.edge),
             ON => {
                 settings.panel.screen = unless_usual(text).filter(|screen| screen != THE_FIRST);
@@ -236,6 +268,7 @@ impl SettingsApp {
             wallpaper,
             text,
             icons,
+            windows,
             ..
         } = &self.settings;
         let usual = Settings::default();
@@ -355,6 +388,26 @@ impl SettingsApp {
                     "How large it is",
                     pointer_size(pointer.size.unwrap_or(USUAL_POINTER_SIZE)),
                     &pointer_size(USUAL_POINTER_SIZE),
+                )
+            },
+            Field {
+                group: "Title bars",
+                ..Field::new(
+                    TITLE_BARS,
+                    "Size",
+                    "How thick the upper edge of windows is",
+                    choice(&THICK, windows.title_bars),
+                    &choice(&THICK, usual.windows.title_bars),
+                )
+            },
+            Field {
+                group: "Title bars",
+                ..Field::new(
+                    BAR_ICONS,
+                    "Icon",
+                    "The icon of the program before the title. A click on it opens the menu of the window, two close it",
+                    Control::switch(windows.shows_icons),
+                    &Control::switch(usual.windows.shows_icons),
                 )
             },
         ]
@@ -838,6 +891,7 @@ impl App for SettingsApp {
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
+            Message::Icon(icon) => self.icon = icon,
             Message::Beginning(asked) => self.beginning.take(asked, desk),
             message => self.connections.take(message, &desk.post()),
         }
@@ -860,8 +914,23 @@ impl App for SettingsApp {
             .turn_to(section.and_then(Connection::at), &desk.post());
     }
 
-    fn settled(&mut self, settings: &Settings, _: &mut Desk<Message>) {
+    fn icon(&self) -> Option<Picture> {
+        self.icon.clone()
+    }
+
+    fn begin(&mut self, desk: &mut Desk<Message>) {
+        self.look_for_the_icon(desk);
+    }
+
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
+        let looks = |settings: &Settings| (settings.icons.theme.clone(), settings.appearance);
+        let looks_else = looks(&self.settings) != looks(settings);
+
         self.settings = settings.clone();
+
+        if looks_else {
+            self.look_for_the_icon(desk);
+        }
     }
 
     fn appearance(&self) -> Option<Appearance> {
@@ -996,6 +1065,7 @@ fn done() -> Result<()> {
         choices: Choices::here(),
         screens: screens.into_iter().map(Named::of).collect(),
         is_kept: true,
+        icon: None,
     })?)
 }
 
@@ -1026,6 +1096,7 @@ mod tests {
                 ..ScreenHere::default()
             })],
             is_kept: false,
+            icon: None,
         };
         let mut desk = Desk::default();
         let light = app.fields()[0].control.said_by(1).unwrap();
@@ -1054,6 +1125,7 @@ mod tests {
             choices: Choices::default(),
             screens: Vec::new(),
             is_kept: false,
+            icon: None,
         };
         let text = |text: &str| Said::Text(text.to_owned());
 
@@ -1084,6 +1156,7 @@ mod tests {
             choices: Choices::default(),
             screens: Vec::new(),
             is_kept: false,
+            icon: None,
         };
         let text = |text: &str| Said::Text(text.to_owned());
 

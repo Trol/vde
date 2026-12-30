@@ -8,20 +8,27 @@ const ASIDE: f32 = 14.0;
 
 impl Chrome {
     pub fn titled(window: Rect, measure: &Measure, look: ChromeLook) -> Self {
-        let height = beside::height(measure);
+        let height = beside::height(measure, look.thickness);
         let button = (
-            measure.of(BUTTON),
-            measure.of(TALL).max(measure.plain.height + measure.of(2.0)),
+            measure.of(BUTTON + look.thickness.more_of_a_button()),
+            measure
+                .of(TALL + look.thickness.more_of_a_button())
+                .max(measure.plain.height + measure.of(2.0)),
         );
 
-        let (parts, right) = parts_from_the_right(
+        let (mut parts, right) = parts_from_the_right(
             window_parts(look),
             window.width - measure.of(6.0),
             ((height - button.1) / 2.0).round(),
             button,
             measure.of(GAP),
         );
-        let left = measure.of(ASIDE);
+        let icon = look
+            .has_an_icon
+            .then(|| look.thickness.icon(height, measure));
+        let left = icon.map_or(measure.of(ASIDE), |icon| icon.right() + measure.of(8.0));
+
+        parts.extend(icon.map(|icon| (Part::Icon, icon)));
 
         Self {
             whole: Rect { height, ..window },
@@ -56,7 +63,7 @@ impl Chrome {
         on.fill(self.whole, ground, 0.0);
         on.left(self.strip, title, Ink::of(colour, ground).bold());
 
-        for (part, rect) in &self.parts {
+        for (part, rect) in self.buttons() {
             draw_button(
                 *part,
                 *rect,
@@ -71,7 +78,7 @@ impl Chrome {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Chrome, ChromeLook, Measure, Part, Rect};
+    use crate::{Chrome, ChromeLook, Measure, Part, Rect, Thickness};
 
     #[test]
     fn a_window_without_tabs_is_moved_by_its_title_and_closed_at_its_end() {
@@ -88,5 +95,27 @@ mod tests {
         assert_eq!(chrome.part_rect(Part::Minimize), None);
         assert_eq!(chrome.part_at(40.0, 60.0), None);
         assert_eq!(chrome.body.bottom(), 300.0);
+    }
+
+    #[test]
+    fn a_title_bar_is_as_thick_as_is_wanted_and_begins_with_the_icon() {
+        let window = Rect::new(0.0, 0.0, 400.0, 300.0);
+        let height = |thickness| {
+            let look = ChromeLook {
+                thickness,
+                has_an_icon: true,
+                ..ChromeLook::default()
+            };
+            let chrome = Chrome::titled(window, &Measure::like(1.0, 8.0, 17.0), look);
+            let icon = chrome.part_rect(Part::Icon).unwrap();
+
+            assert_eq!(chrome.part_at(icon.x + 2.0, icon.y + 2.0), Some(Part::Icon));
+            assert!(icon.y >= 4.0 && icon.bottom() <= chrome.whole.height - 4.0);
+            chrome.whole.height
+        };
+
+        assert_eq!(height(Thickness::Small), 30.0);
+        assert_eq!(height(Thickness::Usual), 38.0);
+        assert_eq!(height(Thickness::Large), 46.0);
     }
 }

@@ -900,6 +900,7 @@ impl Server {
                     self.wayland.shell.turn_the_focused(Placement::Fullscreen);
                 }
 
+                Some(Command::StayOnTop) => self.wayland.shell.keep_the_focused_on_top_or_not(),
                 Some(Command::ShowTheDesk) => self.wayland.shell.show_the_desk_or_the_windows(),
                 Some(Command::ShowAllWindows) => self.wayland.shell.show_all_windows_or_not(),
                 Some(Command::OpenTheFiles) => self.wayland.shell.begin_a_program("vde-files"),
@@ -1077,6 +1078,7 @@ const fn command_of(does: Does) -> Command {
         Does::Minimize => Command::MinimizeTheWindow,
         Does::Maximize => Command::MaximizeTheWindow,
         Does::FillTheScreen => Command::FillTheScreen,
+        Does::StayOnTop => Command::StayOnTop,
         Does::StepLeft => Command::StepTheWindow { toward: Edge::Left },
         Does::StepRight => Command::StepTheWindow {
             toward: Edge::Right,

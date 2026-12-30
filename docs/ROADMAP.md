@@ -14,6 +14,13 @@ seen answer sooner goes first.
 
 ## 1. A window
 
+- [S] A setting that leaves a screen black taken back by itself after a while, whether or not the settings are still there.
+- [S] Screens arranged by dragging them.
+- [M] Title bars drawn by the compositor for programs that ask for them, as the toolkit draws its own.
+- [L] Programs that speak X11, by an Xwayland of its own that starts when one is there and takes only those along when it ends.
+- [M] Desktops of each screen on their own, as a choice: the keys, the panel, the view from above and `ext-workspace-v1` follow.
+- [S] The session tested with two lit screens in the virtual machine.
+- [S] The icons programs give their own windows by `xdg-toplevel-icon-v1`.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
 - [S] Programs of one's own given keys in the settings. The file has them under `[keys.programs]` already.
@@ -26,7 +33,6 @@ seen answer sooner goes first.
 - [S] Fingers that rest on a touchpad told to programs, which stop a page that coasts by it.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
-- [S] Screens arranged by dragging them, and what cannot be seen on one taken back by itself after a while.
 - [M] `vde-toolkit`: what is dragged between programs, taken and given by an application.
 - [S] `vde-toolkit`: text fields of several lines.
 
@@ -72,6 +78,7 @@ seen answer sooner goes first.
 
 ## 6. Applications
 
+- [L] A program to read and write text in.
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.
 - [S] `vde-files`: the passwords of shares kept, once a keeper of secrets is spoken to.

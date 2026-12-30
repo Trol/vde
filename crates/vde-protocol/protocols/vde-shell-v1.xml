@@ -319,6 +319,21 @@
     <request name="maximize">
       <description summary="makes the window as large as it can be, or as it was before"/>
     </request>
+    <request name="fill">
+      <description summary="lets the window fill its output, above all panels, or be as it was before"/>
+    </request>
+    <request name="stay_on_top">
+      <description summary="keeps the window above those that do not stay on top, or no longer"/>
+      <arg name="stays_on_top" type="uint"/>
+    </request>
+    <request name="put">
+      <description summary="puts the window on a part of its output"/>
+      <arg name="tile" type="string" summary="left, right, top or bottom, or a corner like top-left"/>
+    </request>
+    <request name="move_to">
+      <description summary="puts the window on another output, as large as it is"/>
+      <arg name="output" type="string"/>
+    </request>
     <request name="send">
       <description summary="puts it on another desktop"/>
       <arg name="desk" type="uint" summary="1 for the first, 0 for all of them"/>
@@ -355,6 +370,18 @@
     <event name="maximized">
       <description summary="says whether the window is as large as it can be, which it is not until told otherwise"/>
       <arg name="is_maximized" type="uint"/>
+    </event>
+    <event name="fills">
+      <description summary="says whether the window fills its output, which it does not until told otherwise"/>
+      <arg name="is_filling" type="uint"/>
+    </event>
+    <event name="on_top">
+      <description summary="says whether the window stays on top, which it does not until told otherwise"/>
+      <arg name="stays_on_top" type="uint"/>
+    </event>
+    <event name="identifier">
+      <description summary="says once under which name the window is found in ext_foreign_toplevel_list_v1"/>
+      <arg name="identifier" type="string"/>
     </event>
     <event name="menu">
       <description summary="asks a panel to open the menu of the window"/>

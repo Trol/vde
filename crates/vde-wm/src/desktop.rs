@@ -97,6 +97,8 @@ impl Desktop {
 
         if window.parent.is_some() && self.is_here(window.id) {
             self.raise(window.id);
+        } else {
+            self.keep_the_families_together();
         }
     }
 
@@ -212,6 +214,15 @@ impl Desktop {
         }
     }
 
+    pub fn stays_on_top(&mut self, id: WindowId, stays_on_top: bool) {
+        let head = self.head_of(id);
+
+        if let Some(window) = self.window_mut(head) {
+            window.stays_on_top = stays_on_top;
+            self.keep_the_families_together();
+        }
+    }
+
     pub fn head_of(&self, id: WindowId) -> WindowId {
         self.elders(id).last().unwrap_or(id)
     }
@@ -260,6 +271,14 @@ impl Desktop {
                 placed.extend(children.into_iter().rev());
             }
         }
+
+        let (on_top, below): (Vec<Window>, Vec<Window>) =
+            self.lowest_first.iter().partition(|window| {
+                self.window(self.head_of(window.id))
+                    .is_some_and(|head| head.stays_on_top)
+            });
+
+        self.lowest_first = [below, on_top].concat();
     }
 
     pub fn screens_changed(&mut self, before: &[Place<'_>], after: &[Place<'_>], free: Rect) {
@@ -520,6 +539,27 @@ mod tests {
         desktop.close(WindowId(1));
         desktop.raise(WindowId(3));
         assert_eq!(seen(&desktop), [2, 4, 3]);
+    }
+
+    #[test]
+    fn a_window_that_stays_on_top_is_above_those_used_and_opened_after_it() {
+        let mut desktop = with_windows([1, 2, 3]);
+
+        desktop.belongs_to(WindowId(2), Some(WindowId(1)));
+        desktop.stays_on_top(WindowId(2), true);
+        desktop.raise(WindowId(3));
+        assert_eq!(seen(&desktop), [3, 1, 2]);
+        assert_eq!(focused(&desktop), Some(WindowId(3)));
+
+        desktop.open(Window {
+            id: WindowId(4),
+            ..Window::default()
+        });
+        assert_eq!(seen(&desktop), [3, 4, 1, 2]);
+
+        desktop.stays_on_top(WindowId(1), false);
+        desktop.raise(WindowId(3));
+        assert_eq!(seen(&desktop), [4, 1, 2, 3]);
     }
 
     #[test]

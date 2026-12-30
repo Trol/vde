@@ -114,6 +114,23 @@ pub struct Panel {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
+pub enum TitleBars {
+    Small,
+    #[default]
+    Usual,
+    Large,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Windows {
+    pub title_bars: TitleBars,
+    #[serde(rename = "icons")]
+    pub shows_icons: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Opens {
     #[default]
     Menu,
@@ -268,6 +285,7 @@ pub struct Settings {
     pub icons: Icons,
     pub pointer: Pointer,
     pub touchpad: Touchpad,
+    pub windows: Windows,
     pub panel: Panel,
     #[serde(rename = "desktops")]
     pub desks: Desks,
@@ -278,6 +296,15 @@ pub struct Settings {
     pub time: Time,
     pub clipboard: Clipboard,
     pub files: Files,
+}
+
+impl Default for Windows {
+    fn default() -> Self {
+        Self {
+            title_bars: TitleBars::Usual,
+            shows_icons: true,
+        }
+    }
 }
 
 impl Default for Keyboard {
@@ -506,6 +533,7 @@ impl Default for Settings {
             icons: Icons::default(),
             pointer: Pointer::default(),
             touchpad: Touchpad::default(),
+            windows: Windows::default(),
             panel: Panel::default(),
             desks: Desks::default(),
             start: Start::default(),

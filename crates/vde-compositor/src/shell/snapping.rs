@@ -1,5 +1,5 @@
 use vde_core::{Edge, Point, Rect};
-use vde_wm::{Placement, Step, WindowId};
+use vde_wm::{Placement, Step, Tile, WindowId};
 
 use super::{Shell, screens::Screen};
 
@@ -47,6 +47,24 @@ impl Shell {
 
         if let Some(screen) = self.screen_beyond(known.floating, toward).map(name_of) {
             self.put_there(window, Some(screen), known.placement);
+        }
+    }
+
+    pub(super) fn tile(&mut self, window: WindowId, tile: Tile) {
+        let screen = self
+            .desktop
+            .window(window)
+            .and_then(|known| self.screen_below(known.floating))
+            .map(name_of);
+
+        self.put_there(window, screen, Placement::Tiled(tile));
+        self.bring(window);
+    }
+
+    pub(super) fn move_to(&mut self, window: WindowId, screen: String) {
+        if let Some(placement) = self.desktop.window(window).map(|known| known.placement) {
+            self.put_there(window, Some(screen), placement);
+            self.bring(window);
         }
     }
 

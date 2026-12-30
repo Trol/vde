@@ -38,6 +38,7 @@ pub enum Command {
     MinimizeTheWindow,
     MaximizeTheWindow,
     FillTheScreen,
+    StayOnTop,
     ShowTheDesk,
     ShowAllWindows,
     OpenTheFiles,

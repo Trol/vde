@@ -279,34 +279,47 @@ impl Shell {
     }
 
     pub fn turn_the_focused(&mut self, placement: Placement) {
-        let Some(focused) = self.desktop.focused().copied() else {
-            return;
-        };
-
-        if focused.placement != placement {
-            self.put(focused.id, placement);
-        } else if placement == Placement::Fullscreen {
-            self.stop_filling(focused.id);
-        } else {
-            self.put(focused.id, Placement::Floating);
+        if let Some(window) = self.desktop.focused().map(|window| window.id) {
+            self.turn(window, placement);
         }
     }
 
-    pub(super) fn maximize_or_not(&mut self, window: WindowId) {
-        let is_maximized = self
+    pub(super) fn turn(&mut self, window: WindowId, placement: Placement) {
+        let Some(known) = self.desktop.window(window) else {
+            return;
+        };
+
+        if known.placement != placement {
+            self.put(window, placement);
+        } else if placement == Placement::Fullscreen {
+            self.stop_filling(window);
+        } else {
+            self.put(window, Placement::Floating);
+        }
+
+        self.bring(window);
+    }
+
+    pub fn keep_the_focused_on_top_or_not(&mut self) {
+        let Some(window) = self
+            .desktop
+            .focused()
+            .map(|window| self.desktop.head_of(window.id))
+        else {
+            return;
+        };
+        let stays_on_top = self
             .desktop
             .window(window)
-            .is_some_and(|window| window.placement == Placement::Maximized);
+            .is_some_and(|window| window.stays_on_top);
 
-        self.put(
-            window,
-            if is_maximized {
-                Placement::Floating
-            } else {
-                Placement::Maximized
-            },
-        );
-        self.bring(window);
+        self.stays_on_top(window, !stays_on_top);
+    }
+
+    pub(super) fn stays_on_top(&mut self, window: WindowId, stays_on_top: bool) {
+        self.desktop.stays_on_top(window, stays_on_top);
+        self.is_stale = true;
+        self.tell_windows();
     }
 
     pub fn show_the_desk_or_the_windows(&mut self) {

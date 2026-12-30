@@ -285,6 +285,10 @@ fn inked(picture: &Picture, is_on_dark: bool) -> Picture {
     .into()
 }
 
+pub fn icon_of(name: &str, theme: Option<&str>, is_on_dark: bool, size: u32) -> Option<Picture> {
+    Icons::of(theme, is_on_dark).drawn(name, size)
+}
+
 pub fn icon_themes() -> Vec<String> {
     let mut names: Vec<String> = folders_of_themes()
         .iter()

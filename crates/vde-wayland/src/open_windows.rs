@@ -18,6 +18,7 @@ use crate::{
 
 #[derive(Clone, Debug)]
 pub struct OpenWindow {
+    pub identifier: String,
     pub title: String,
     pub app_id: String,
     pub screen: String,
@@ -26,6 +27,8 @@ pub struct OpenWindow {
     pub is_active: bool,
     pub is_minimized: bool,
     pub is_maximized: bool,
+    pub is_filling: bool,
+    pub stays_on_top: bool,
     pub is_hung: bool,
     pub asks_to_be_seen: bool,
     raw: VdeWindowV1,
@@ -93,6 +96,26 @@ impl OpenWindow {
 
     pub fn maximize(&self) {
         self.raw.maximize();
+        let _ = self.connection.flush();
+    }
+
+    pub fn fill(&self) {
+        self.raw.fill();
+        let _ = self.connection.flush();
+    }
+
+    pub fn stay_on_top(&self, stays_on_top: bool) {
+        self.raw.stay_on_top(stays_on_top.into());
+        let _ = self.connection.flush();
+    }
+
+    pub fn put(&self, tile: &str) {
+        self.raw.put(tile.to_owned());
+        let _ = self.connection.flush();
+    }
+
+    pub fn move_to(&self, screen: &str) {
+        self.raw.move_to(screen.to_owned());
         let _ = self.connection.flush();
     }
 
@@ -181,6 +204,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
     ) {
         match event {
             vde_windows_v1::Event::Window { id } => heard.open.windows.push(OpenWindow {
+                identifier: String::new(),
                 title: String::new(),
                 app_id: String::new(),
                 screen: String::new(),
@@ -189,6 +213,8 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 is_active: false,
                 is_minimized: false,
                 is_maximized: false,
+                is_filling: false,
+                stays_on_top: false,
                 is_hung: false,
                 asks_to_be_seen: false,
                 raw: id,
@@ -262,6 +288,14 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             vde_window_v1::Event::Maximized { is_maximized } => {
                 window.is_maximized = is_maximized == 1;
             }
+
+            vde_window_v1::Event::Fills { is_filling } => window.is_filling = is_filling == 1,
+
+            vde_window_v1::Event::OnTop { stays_on_top } => {
+                window.stays_on_top = stays_on_top == 1;
+            }
+
+            vde_window_v1::Event::Identifier { identifier } => window.identifier = identifier,
 
             vde_window_v1::Event::Menu { output, x, y } => {
                 heard.open.menu = Some(WantedMenu {

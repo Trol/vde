@@ -6,13 +6,14 @@ mod error;
 mod faces;
 mod hung;
 mod knobs;
+mod menus;
 mod missed;
 mod playing;
 mod stacks;
 mod start;
 mod status;
 
-use std::{collections::HashMap, process::ExitCode, rc::Rc, thread};
+use std::{collections::HashMap, process::ExitCode, thread};
 
 use jiff::ZonedDateTime;
 use vde_connections::{
@@ -25,7 +26,7 @@ use vde_dates::Dates;
 use vde_programs::Entry as Program;
 use vde_status::{Clock, Emblems, Leaving, Mixer, Of, OfEmblems, Play, Players, Playing, Sound};
 use vde_toolkit::{
-    App, Choice, Desk, Element, Item, Leaf, Menus, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
+    App, Choice, Desk, Element, Item, Leaf, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
     theme::Appearance,
     wayland::{Bell, Choosing, Desks, Knob, Open, OpenWindow, OpenWindows, Summons},
@@ -40,6 +41,7 @@ use crate::{
     faces::{Faces, Found, Known},
     hung::Hung,
     knobs::Turning,
+    menus::{menu_of, menu_of_a_window},
     missed::Basket,
     stacks::{Belongs, Stack, put_in_order, shuffled, stacks},
     start::{Asked, Ending, Start},
@@ -92,6 +94,13 @@ enum Message {
     Close(Vec<OpenWindow>),
     Maximize(OpenWindow),
     Minimize(OpenWindow),
+    Fill(OpenWindow),
+    StayOnTop(OpenWindow),
+    TakeAPicture(OpenWindow),
+    Put(OpenWindow, &'static str),
+    MoveTo(OpenWindow, String),
+    More(OpenWindow),
+    Offer(Vec<Vec<Entry<Message>>>),
     Show(u32),
     Send(Vec<OpenWindow>, Option<u32>),
     Begin(Box<Program>),
@@ -318,7 +327,10 @@ impl App for Panel {
                 if let Some(menu) = open.menu
                     && self.on.as_ref().is_none_or(|on| *on == menu.screen)
                 {
-                    desk.offer_at(menu_of_a_window(&menu.of, self.desks.count), menu.at);
+                    desk.offer_at(
+                        menu_of_a_window(&menu.of, self.desks.count, &self.settings.keys),
+                        menu.at,
+                    );
                 }
 
                 self.look_for_faces();
@@ -366,6 +378,21 @@ impl App for Panel {
             Message::Pressed(window) => window.activate(),
             Message::Minimize(window) => window.minimize(),
             Message::Maximize(window) => window.maximize(),
+            Message::Fill(window) => window.fill(),
+            Message::StayOnTop(window) => window.stay_on_top(!window.stays_on_top),
+            Message::TakeAPicture(window) => knobs::take_a_picture_of(&window),
+            Message::Put(window, tile) => window.put(tile),
+            Message::MoveTo(window, screen) => window.move_to(&screen),
+            Message::Offer(menu) => desk.offer(menu),
+
+            Message::More(window) => {
+                desk.offer(menu_of_a_window(
+                    &window,
+                    self.desks.count,
+                    &self.settings.keys,
+                ));
+            }
+
             Message::Close(windows) => {
                 for window in &windows {
                     if window.is_hung {
@@ -1014,129 +1041,6 @@ fn place_for(settings: &Settings) -> Place {
         edge: panel.edge,
         thickness: panel.thick().max(least),
     }
-}
-
-const fn entry(icon: Icon, text: String, means: Message) -> Entry<Message> {
-    Entry {
-        means,
-        icon,
-        text,
-        about: String::new(),
-        chords: Vec::new(),
-        marked: None,
-    }
-}
-
-fn menu_of_a_window(window: &OpenWindow, desks: u32) -> Vec<Vec<Entry<Message>>> {
-    let sizes = vec![
-        entry(
-            Icon::Minimize,
-            "Minimize".to_owned(),
-            Message::Minimize(window.clone()),
-        ),
-        maximize(window),
-    ];
-    let windows = vec![window.clone()];
-    let close = vec![entry(
-        Icon::Close,
-        "Close".to_owned(),
-        Message::Close(windows.clone()),
-    )];
-
-    [sizes, places(&windows, desks), close].into()
-}
-
-fn maximize(window: &OpenWindow) -> Entry<Message> {
-    let (icon, text) = if window.is_maximized {
-        (Icon::Restore, "As it was")
-    } else {
-        (Icon::Maximize, "Maximize")
-    };
-
-    entry(icon, text.to_owned(), Message::Maximize(window.clone()))
-}
-
-fn places(windows: &[OpenWindow], desks: u32) -> Vec<Entry<Message>> {
-    let on = windows.first().and_then(|window| window.desk);
-
-    (1..=desks)
-        .filter(|desk| Some(*desk) != on)
-        .map(|desk| (format!("To desktop {desk}"), Some(desk)))
-        .chain(on.map(|_| ("To all desktops".to_owned(), None)))
-        .filter(|_| desks > 1 && !windows.is_empty())
-        .map(|(text, desk)| entry(Icon::Arrow, text, Message::Send(windows.to_vec(), desk)))
-        .collect()
-}
-
-fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>, desks: u32) -> Menus<Message> {
-    Rc::new(move || {
-        let windows = stack
-            .windows
-            .iter()
-            .map(|window| {
-                let (icon, text) = match stack.windows.as_slice() {
-                    [_] if window.is_active => (Icon::Minimize, "Minimize".to_owned()),
-                    [_] => (Icon::Window, "Bring to the front".to_owned()),
-                    _ => (Icon::Window, title_of(window).to_owned()),
-                };
-
-                entry(icon, text, Message::Pressed(window.clone()))
-            })
-            .chain(match stack.windows.as_slice() {
-                [window] => Some(maximize(window)),
-                _ => None,
-            })
-            .collect();
-        let start = program.iter().map(|program| {
-            let text = if stack.windows.is_empty() {
-                "Open"
-            } else {
-                "Open another"
-            };
-
-            entry(
-                Icon::Plus,
-                text.to_owned(),
-                Message::Begin(Box::new(program.clone())),
-            )
-        });
-        let pin = (stack.is_pinned || program.is_some()).then(|| {
-            let text = if stack.is_pinned {
-                "Take off the panel"
-            } else {
-                "Keep on the panel"
-            };
-
-            entry(
-                Icon::Pin,
-                text.to_owned(),
-                Message::Pin(stack.program.clone(), !stack.is_pinned),
-            )
-        });
-        let close = (!stack.windows.is_empty()).then(|| {
-            let text = match stack.windows.as_slice() {
-                [window] if window.is_hung => "End it",
-                [_] => "Close",
-                _ => "Close all",
-            };
-
-            entry(
-                Icon::Close,
-                text.to_owned(),
-                Message::Close(stack.windows.clone()),
-            )
-        });
-
-        [
-            windows,
-            start.chain(pin).collect(),
-            places(&stack.windows, desks),
-            close.into_iter().collect(),
-        ]
-        .into_iter()
-        .filter(|group: &Vec<Entry<Message>>| !group.is_empty())
-        .collect()
-    })
 }
 
 fn name_of(stack: &Stack<OpenWindow>, known: &Known) -> String {
