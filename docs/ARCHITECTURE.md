@@ -614,6 +614,14 @@ its own, so there is one to see where no program runs.
 **A frame is two passes.** Quads are laid over each other in light, in an image of half floats, and then the
 whole is corrected for the display. Mixing colours after they are encoded would give wrong ones.
 
+**Only what changed is drawn.** The painter remembers what it laid down for the last picture and compares: what moved, came,
+went or shows something else makes up at most four areas, and only those are cleared and laid anew, in the picture of light and
+in the half that is shown, which also catches up with what it missed while the other was. That is one place for all: a screen and
+a window of the toolkit go through it alike, of a client the rows are known that it damaged in each of its last eight commits
+(`Content`), and the toolkit tells the compositor its areas. A picture drawn in part is the same, to the bit, as one drawn as a
+whole, which a test does with 160 made up ones. At 3840 by 2160 a line that changes takes a ninth of the time of the whole. Laying
+out a window is not worth saving: it takes 0.1 to 0.3 ms.
+
 ## The toolkit
 
 Its look is vibeterm's, and its parts can be taken one by one.

@@ -1,3 +1,4 @@
+use vde_core::Rect;
 use wayland_client::{
     Connection, Proxy, QueueHandle,
     protocol::{wl_region::WlRegion, wl_surface::WlSurface},
@@ -201,6 +202,28 @@ impl Canvas {
                 .damage_buffer(0, 0, buffer.size.width, buffer.size.height);
         } else {
             self.surface.damage(0, 0, i32::MAX, i32::MAX);
+        }
+
+        self.surface.commit();
+    }
+
+    pub fn show_changed(&self, buffer: &Buffer, changed: &[Rect]) {
+        const DAMAGED_IN_PIXELS_SINCE: u32 = 4;
+
+        if self.surface.version() < DAMAGED_IN_PIXELS_SINCE {
+            self.show(buffer);
+            return;
+        }
+
+        self.surface.attach(Some(&buffer.raw), 0, 0);
+
+        if changed.is_empty() {
+            self.surface.damage_buffer(0, 0, 0, 0);
+        }
+
+        for Rect { origin, size } in changed {
+            self.surface
+                .damage_buffer(origin.x, origin.y, size.width, size.height);
         }
 
         self.surface.commit();

@@ -135,6 +135,7 @@ impl<'a> Drawing<'_, 'a> {
                             stored: vde_vk::Stored::AS_USUAL,
                             colours: None,
                             texture: &picture.texture,
+                            content: None,
                         }));
                     }
                 }

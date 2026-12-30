@@ -10,7 +10,7 @@ use std::{
 use rustix::fs::makedev;
 use vde_core::{DeviceNumber, Layout, Point, Rect, Size};
 use vde_edid::Edid;
-use vde_render::{Framed, Image, Picture, Renderer, Scene};
+use vde_render::{Content, Framed, Image, Picture, Renderer, Scene};
 use vde_widgets::Measure;
 
 use crate::{
@@ -38,6 +38,14 @@ struct Kept {
     picture: Picture,
     written: Option<(Size, bool)>,
     attached: Option<Rc<Attached>>,
+    content: Rc<Content>,
+    kind: PictureKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PictureKind {
+    Written { size: Size, has_alpha: bool },
+    Drawn { size: Size, format: u32 },
 }
 
 #[derive(Debug, Default)]
@@ -65,6 +73,21 @@ pub struct Graphics {
     is_ours: bool,
     darkened: HashSet<String>,
     last_number: u64,
+}
+
+impl PictureKind {
+    fn of(buffer: &Buffer) -> Self {
+        match buffer {
+            Buffer::Written(written) => Self::Written {
+                size: written.size,
+                has_alpha: written.has_alpha,
+            },
+            Buffer::Drawn(drawn) => Self::Drawn {
+                size: drawn.memory.size,
+                format: drawn.memory.format,
+            },
+        }
+    }
 }
 
 impl Failures {
@@ -223,6 +246,9 @@ impl Graphics {
     pub fn keep(&mut self, surface: SurfaceId, attached: &Rc<Attached>, rows: &Rows) -> Result<()> {
         self.last_number += 1;
 
+        let kind = PictureKind::of(&attached.buffer);
+        let content = Rc::new(self.content_of(surface, kind, rows));
+
         match &attached.buffer {
             Buffer::Written(buffer) => self.keep_a_copy(surface, buffer, rows)?,
             Buffer::Drawn(drawn) => self.keep_as_it_is(surface, drawn, attached)?,
@@ -230,9 +256,25 @@ impl Graphics {
 
         if let Some(kept) = self.kept.get_mut(&surface) {
             kept.number = self.last_number;
+            kept.picture = kept.picture.clone().holding(Rc::clone(&content));
+            kept.content = content;
+            kept.kind = kind;
         }
 
         Ok(())
+    }
+
+    fn content_of(&self, surface: SurfaceId, kind: PictureKind, rows: &Rows) -> Content {
+        let before = self.kept.get(&surface).filter(|kept| kept.kind == kind);
+
+        before.map_or_else(
+            || Content {
+                source: self.last_number,
+                version: self.last_number,
+                rows: Vec::new(),
+            },
+            |kept| kept.content.followed_by(self.last_number, rows.range()),
+        )
     }
 
     fn keep_a_copy(&mut self, surface: SurfaceId, buffer: &Written, rows: &Rows) -> Result<()> {
@@ -255,6 +297,11 @@ impl Graphics {
                     picture: self.renderer.picture(buffer.size, buffer.has_alpha)?,
                     written,
                     attached: None,
+                    content: Rc::default(),
+                    kind: PictureKind::Written {
+                        size: buffer.size,
+                        has_alpha: buffer.has_alpha,
+                    },
                 }),
                 &Rows::ALL,
             ),
@@ -294,6 +341,8 @@ impl Graphics {
                     picture: picture.lent_by(lender),
                     written: None,
                     attached: Some(Rc::clone(attached)),
+                    content: Rc::default(),
+                    kind: PictureKind::of(&attached.buffer),
                 },
             );
         } else {

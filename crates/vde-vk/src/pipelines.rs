@@ -70,7 +70,7 @@ pub struct Round {
     pub opacity: f32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C, align(16))]
 pub(crate) struct Laid {
     area: [f32; 4],

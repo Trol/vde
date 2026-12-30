@@ -71,6 +71,10 @@ impl Canvas {
         })
     }
 
+    pub fn changed(&self) -> &[Rect] {
+        self.painter.changed()
+    }
+
     pub fn draw_onto(&mut self, scene: &Scene, paper: &Rc<Paper>) -> Result<Option<OwnedFd>> {
         self.draw_with(scene, |painter, strokes, correction, cut| {
             painter.paint_onto(strokes, correction, cut, paper)
@@ -181,6 +185,7 @@ impl Canvas {
                     stored: stored_in(&image.picture.texture, image.stored),
                     colours: self.colours_of(&image.colours),
                     texture: &image.picture.texture,
+                    content: image.picture.content.as_deref(),
                 })),
 
                 Item::Sketched(sketched) => Drawing {
@@ -293,6 +298,7 @@ fn stroke_of<'a>(inked: &Inked, sheet: &'a Sheet) -> Option<Stroke<'a>> {
             stored: vde_vk::Stored::AS_USUAL,
             colours: None,
             texture,
+            content: None,
         }
     } else {
         Stroke::Letter {

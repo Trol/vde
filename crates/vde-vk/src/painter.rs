@@ -6,9 +6,10 @@ use std::{
 };
 
 use ash::{prelude::VkResult, vk};
-use vde_core::{DmaBuf, Seen, Size, Turn};
+use vde_core::{DmaBuf, Rect, Seen, Size, Turn};
 
 use crate::{
+    changed::{Areas, Content, Print, part_of},
     device::{Depth, Opened, extent_of},
     error::{Error, Op, Result},
     memory::{For, Image, Mapped, WHOLE},
@@ -49,6 +50,7 @@ pub enum Stroke<'a> {
         stored: Stored,
         colours: Option<Colours>,
         texture: &'a Rc<Texture>,
+        content: Option<&'a Content>,
     },
     Letter {
         area: [f32; 4],
@@ -60,7 +62,7 @@ pub enum Stroke<'a> {
 }
 
 impl<'a> Stroke<'a> {
-    const fn is_drawn(&self) -> bool {
+    pub(crate) const fn is_drawn(&self) -> bool {
         !matches!(self, Self::Within(_) | Self::Round(_))
     }
 
@@ -97,6 +99,46 @@ impl<'a> Stroke<'a> {
         };
 
         Some(laid.within(beside.round))
+    }
+
+    pub(crate) const fn area(&self) -> [f32; 4] {
+        match self {
+            Self::Within(_) | Self::Round(_) => [0.0; 4],
+            Self::Quad(quad) => quad.area,
+            Self::Picture { area, .. } | Self::Letter { area, .. } => *area,
+        }
+    }
+
+    pub(crate) fn shown(&self) -> Option<(u64, u64)> {
+        match self {
+            Self::Quad(_) | Self::Within(_) | Self::Round(_) => None,
+            Self::Letter { sheet, .. } => Some((sheet.number, 0)),
+
+            Self::Picture {
+                texture, content, ..
+            } => Some(content.map_or_else(
+                || (texture.number, texture.version()),
+                |content| (content.source, content.version),
+            )),
+        }
+    }
+
+    pub(crate) fn part_since(&self, version: u64) -> Option<Rect> {
+        match self {
+            Self::Picture {
+                area,
+                seen,
+                texture,
+                content: Some(content),
+                ..
+            } => part_of(
+                *area,
+                *seen,
+                &content.rows_since(version)?,
+                texture.height(),
+            ),
+            _ => None,
+        }
     }
 
     const fn texture(&self) -> Option<&'a Rc<Texture>> {
@@ -228,6 +270,26 @@ impl Onto {
     }
 }
 
+struct Known {
+    prints: Vec<Print>,
+    cut: Cut,
+}
+
+#[derive(Default)]
+struct Behind {
+    areas: Areas,
+    correction: Option<Correction>,
+}
+
+struct Drawn<'a> {
+    strokes: &'a [Stroke<'a>],
+    prints: &'a [Print],
+    changed: &'a Areas,
+    shown: &'a Areas,
+    is_whole: bool,
+    keeps_the_shown: bool,
+}
+
 pub struct Painter {
     pool: vk::CommandPool,
     commands: vk::CommandBuffer,
@@ -239,6 +301,9 @@ pub struct Painter {
     light: Image,
     halves: [Image; 2],
     painted: Option<Half>,
+    known: Option<Known>,
+    behind: [Behind; 2],
+    changed: Areas,
     is_drawing: bool,
     held: Vec<Rc<Texture>>,
     paper: Option<Rc<Paper>>,
@@ -266,6 +331,9 @@ impl Painter {
             light: Image::of_light(opened, upright)?,
             halves: [half()?, half()?],
             painted: None,
+            known: None,
+            behind: [Behind::default(), Behind::default()],
+            changed: Areas::default(),
             is_drawing: false,
             held: Vec::new(),
             paper: None,
@@ -365,8 +433,72 @@ impl Painter {
             Target::Paper(paper) => Some(Rc::clone(paper)),
         };
 
-        self.draw(strokes, correction, cut, onto)
-            .map_err(Op::Drawing.failed())
+        let prints = Print::all_of(strokes, whole_of(self.light.extent));
+        let whole = Areas::just(whole_of(self.light.extent));
+        let known = self.known.take().filter(|known| known.cut == *cut);
+        let is_whole = known.is_none();
+        let changed = known.map_or_else(
+            || whole.clone(),
+            |known| Areas::between(&known.prints, &prints, strokes),
+        );
+
+        for behind in &mut self.behind {
+            behind.areas.add_all(&changed);
+        }
+
+        let has_kept_it = match onto {
+            Target::Paper(_) => false,
+
+            Target::Half(half) => {
+                let behind = &self.behind[half as usize];
+
+                self.onto.turn == Turn::Upright && behind.correction == Some(*correction)
+            }
+        };
+        let shown = match onto {
+            Target::Half(half) if has_kept_it => self.behind[half as usize].areas.clone(),
+            _ => Areas::just(whole_of(self.shown_extent())),
+        };
+        let done = self
+            .draw(
+                &Drawn {
+                    strokes,
+                    prints: &prints,
+                    changed: &changed,
+                    shown: &shown,
+                    is_whole,
+                    keeps_the_shown: has_kept_it,
+                },
+                correction,
+                cut,
+                onto,
+            )
+            .map_err(|error| {
+                self.behind = [Behind::default(), Behind::default()];
+                Op::Drawing.failed()(error)
+            })?;
+
+        if let Target::Half(half) = onto {
+            let is_corrected_anew =
+                self.behind[half.other() as usize].correction != Some(*correction);
+
+            self.changed = if is_whole || is_corrected_anew || self.onto.turn != Turn::Upright {
+                Areas::just(whole_of(self.shown_extent()))
+            } else {
+                changed
+            };
+            self.behind[half as usize] = Behind {
+                areas: Areas::default(),
+                correction: Some(*correction),
+            };
+        }
+
+        self.known = Some(Known { prints, cut: *cut });
+        Ok(done)
+    }
+
+    pub fn changed(&self) -> &[Rect] {
+        self.changed.all()
     }
 
     pub fn pixels(&mut self) -> Result<Option<Vec<u8>>> {
@@ -498,11 +630,12 @@ impl Painter {
 
     fn draw(
         &mut self,
-        strokes: &[Stroke<'_>],
+        drawn_now: &Drawn<'_>,
         correction: &Correction,
         cut: &Cut,
         onto: Target<'_>,
     ) -> VkResult<Option<OwnedFd>> {
+        let strokes = drawn_now.strokes;
         let family = self.opened().family;
         let nothing = (
             vk::ImageLayout::UNDEFINED,
@@ -550,7 +683,7 @@ impl Painter {
 
         let mut begins = vec![Change {
             image: light,
-            from: nothing,
+            from: if drawn_now.is_whole { nothing } else { read },
             to: drawn,
         }];
         let mut ends = vec![Change {
@@ -574,12 +707,15 @@ impl Painter {
         self.constants(correction, cut);
         self.look_at(self.light.extent);
         self.turn(&begins);
-        self.pass(
-            (self.light.view, self.light.extent),
-            vk::AttachmentLoadOp::CLEAR,
-            if cut.is_see_through { 0.0 } else { 1.0 },
-            || self.stroke(strokes),
-        );
+        for area in drawn_now.changed.all() {
+            self.pass(
+                (self.light.view, *area),
+                vk::AttachmentLoadOp::CLEAR,
+                if cut.is_see_through { 0.0 } else { 1.0 },
+                || self.stroke(strokes, drawn_now.prints, *area),
+            );
+        }
+
         self.turn(&[
             Change {
                 image: light,
@@ -588,21 +724,24 @@ impl Painter {
             },
             Change {
                 image: shown,
-                from: nothing,
+                from: if drawn_now.keeps_the_shown {
+                    handed_over
+                } else {
+                    nothing
+                },
                 to: drawn,
             },
         ]);
         self.look_at(self.shown_extent());
-        self.pass(
-            (seen, self.shown_extent()),
-            vk::AttachmentLoadOp::DONT_CARE,
-            1.0,
-            || {
+
+        for area in drawn_now.shown.all() {
+            self.pass((seen, *area), vk::AttachmentLoadOp::DONT_CARE, 1.0, || {
                 let depth = match onto {
                     Target::Half(_) => self.onto.depth,
                     Target::Paper(_) => Depth::Eight,
                 };
 
+                self.keep_within(*area);
                 self.fill(
                     match depth {
                         Depth::Eight => self.pipelines.screen,
@@ -610,9 +749,9 @@ impl Painter {
                     },
                     3,
                     0..1,
-                )
-            },
-        );
+                );
+            });
+        }
 
         if let Some(read) = &self.read {
             self.turn(&[Change {
@@ -688,7 +827,7 @@ impl Painter {
 
     fn pass(
         &self,
-        (onto, extent): (vk::ImageView, vk::Extent2D),
+        (onto, area): (vk::ImageView, Rect),
         begins: vk::AttachmentLoadOp,
         alpha: f32,
         draws: impl FnOnce(),
@@ -707,7 +846,7 @@ impl Painter {
             .store_op(vk::AttachmentStoreOp::STORE)
             .clear_value(black)];
         let asked = vk::RenderingInfo::default()
-            .render_area(extent.into())
+            .render_area(scissor_of(area))
             .layer_count(1)
             .color_attachments(&attached);
 
@@ -716,21 +855,43 @@ impl Painter {
         unsafe { raw.cmd_end_rendering(self.commands) };
     }
 
-    fn stroke(&self, strokes: &[Stroke<'_>]) {
+    fn stroke(&self, strokes: &[Stroke<'_>], prints: &[Print], area: Rect) {
         let mut at = 0;
+
+        self.keep_within(area);
 
         for alike in strokes.chunk_by(Stroke::is_laid_with) {
             if let Stroke::Within(within) = alike[0] {
-                self.keep_within(within);
+                let within = within.map_or(Some(area), |[x, y, width, height]| {
+                    Rect::new(x, y, width, height).shared_with(&area)
+                });
+
+                self.keep_within(within.unwrap_or_default());
             }
 
             if !alike[0].is_drawn() {
                 continue;
             }
 
-            let instances = at..at + alike.len() as u32;
+            let first = at;
 
-            at = instances.end;
+            at += alike.len();
+
+            let is_seen = |print: &Print| print.lies().meets(&area);
+            let mut runs = prints[first..at]
+                .chunk_by(|one, other| is_seen(one) == is_seen(other))
+                .scan(first, |start, run| {
+                    let from = *start;
+
+                    *start += run.len();
+                    Some((from..*start, is_seen(&run[0])))
+                })
+                .filter_map(|(run, is_seen)| is_seen.then_some(run))
+                .peekable();
+
+            if runs.peek().is_none() {
+                continue;
+            }
 
             if let Some(texture) = alike[0].texture() {
                 unsafe {
@@ -751,39 +912,17 @@ impl Painter {
                 Stroke::Letter { .. } => self.pipelines.letters,
             };
 
-            self.fill(pipeline, 6, instances);
+            for run in runs {
+                self.fill(pipeline, 6, run.start as u32..run.end as u32);
+            }
         }
-
-        self.keep_within(None);
     }
 
-    fn keep_within(&self, within: Option<[i32; 4]>) {
-        let whole = self.light.extent;
-        let scissor = within.map_or_else(
-            || whole.into(),
-            |[x, y, width, height]| {
-                let along = |start: i32, length: i32, whole: u32| {
-                    let whole = i32::try_from(whole).unwrap_or(i32::MAX);
-                    let first = start.clamp(0, whole);
-
-                    let last = start.saturating_add(length).clamp(first, whole);
-
-                    (first, last.abs_diff(first))
-                };
-                let (x, width) = along(x, width, whole.width);
-                let (y, height) = along(y, height, whole.height);
-
-                vk::Rect2D {
-                    offset: vk::Offset2D { x, y },
-                    extent: vk::Extent2D { width, height },
-                }
-            },
-        );
-
+    fn keep_within(&self, area: Rect) {
         unsafe {
             self.opened()
                 .raw
-                .cmd_set_scissor(self.commands, 0, &[scissor]);
+                .cmd_set_scissor(self.commands, 0, &[scissor_of(area)]);
         }
     }
 
@@ -914,6 +1053,25 @@ impl Drop for Painter {
     }
 }
 
+fn whole_of(extent: vk::Extent2D) -> Rect {
+    let side = |length| i32::try_from(length).unwrap_or(i32::MAX);
+
+    Rect::new(0, 0, side(extent.width), side(extent.height))
+}
+
+fn scissor_of(area: Rect) -> vk::Rect2D {
+    vk::Rect2D {
+        offset: vk::Offset2D {
+            x: area.origin.x.max(0),
+            y: area.origin.y.max(0),
+        },
+        extent: vk::Extent2D {
+            width: area.size.width.max(0).unsigned_abs(),
+            height: area.size.height.max(0).unsigned_abs(),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{io, rc::Rc};
@@ -922,8 +1080,8 @@ mod tests {
 
     use super::{Half, Onto, Painter, Stroke};
     use crate::{
-        Adapter, Correction, Curve, Cut, Depth, Device, Error, Instance, Paint, Pipelines, Quad,
-        Round, Stored, Texture,
+        Adapter, Content, Correction, Curve, Cut, Depth, Device, Error, Instance, Paint, Pipelines,
+        Quad, Round, Stored, Texture,
     };
 
     const SIZE: Size = Size {
@@ -1120,6 +1278,7 @@ mod tests {
             stored: Stored::AS_USUAL,
             colours: None,
             texture,
+            content: None,
         };
 
         painter
@@ -1191,6 +1350,7 @@ mod tests {
             stored: Stored::AS_USUAL,
             colours: None,
             texture: &texture,
+            content: None,
         };
 
         painter
@@ -1267,6 +1427,7 @@ mod tests {
                     stored: Stored::AS_USUAL,
                     colours: None,
                     texture: &elsewhere,
+                    content: None,
                 }],
                 &AS_IT_IS,
                 &WHOLE,
@@ -1489,5 +1650,158 @@ mod tests {
                 }
             }
         }
+    }
+
+    struct Dice(u32);
+
+    impl Dice {
+        fn below(&mut self, most: u32) -> u32 {
+            self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (self.0 >> 8) % most
+        }
+
+        fn share(&mut self) -> f32 {
+            self.below(1000) as f32 / 1000.0
+        }
+
+        fn stroke(&mut self) -> Stroke<'static> {
+            let area = [
+                self.below(70) as f32 - 4.0 + self.share(),
+                self.below(36) as f32 - 2.0,
+                self.below(24) as f32,
+                self.below(20) as f32 + self.share(),
+            ];
+
+            match self.below(8) {
+                0 => Stroke::Within(Some([
+                    self.below(40) as i32,
+                    self.below(20) as i32 - 4,
+                    self.below(50) as i32,
+                    self.below(30) as i32,
+                ])),
+                1 => Stroke::Within(None),
+                2 => Stroke::Round(Some(Round {
+                    window: area,
+                    corner: 4.0,
+                    opacity: self.share(),
+                })),
+                3 => Stroke::Round(None),
+                4 => made(area, 3.0, Paint::Edge { width: 1.0 }),
+                _ => quad(
+                    area,
+                    [self.share(), self.share(), self.share(), self.share()],
+                    self.below(6) as f32,
+                ),
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn what_is_drawn_in_part_is_what_is_drawn_as_a_whole() {
+        const WARM: Correction = Correction {
+            rows: [[1.0, 0.0, 0.0], [0.0, 0.8, 0.0], [0.0, 0.0, 0.5]],
+            ..AS_IT_IS
+        };
+        const FRAMED: Cut = Cut {
+            window: [4.0, 4.0, 50.0, 20.0],
+            corner: 6.0,
+            is_see_through: true,
+        };
+
+        let device = device();
+        let pipelines = Pipelines::new(&device).unwrap();
+
+        let mut kept = painter_with(&device, &pipelines);
+        let mut dice = Dice(7);
+        let mut strokes: Vec<Stroke<'_>> = (0..14).map(|_| dice.stroke()).collect();
+        let mut half = Half::First;
+        let mut parts = 0;
+
+        for round in 0..160 {
+            match dice.below(6) {
+                0 => {}
+                1 => strokes.insert(dice.below(strokes.len() as u32 + 1) as usize, dice.stroke()),
+                2 if strokes.len() > 4 => {
+                    strokes.remove(dice.below(strokes.len() as u32) as usize);
+                }
+                _ => {
+                    let at = dice.below(strokes.len() as u32) as usize;
+
+                    strokes[at] = dice.stroke();
+                }
+            }
+
+            let correction = if round % 40 > 30 { &WARM } else { &AS_IT_IS };
+            let cut = if round % 50 > 40 { &FRAMED } else { &WHOLE };
+
+            if dice.below(4) > 0 {
+                half = half.other();
+            }
+
+            let mut anew = painter_with(&device, &pipelines);
+
+            kept.paint(&strokes, correction, cut, half).unwrap();
+            anew.paint(&strokes, correction, cut, half).unwrap();
+            parts += usize::from(
+                !kept
+                    .changed()
+                    .contains(&super::whole_of(kept.shown_extent())),
+            );
+
+            let (found, wanted) = (kept.pixels().unwrap(), anew.pixels().unwrap());
+
+            assert!(found == wanted, "round {round} is not the same");
+        }
+
+        assert!(parts > 80, "{parts}");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn only_the_rows_of_a_picture_that_changed_are_drawn_anew() {
+        let device = device();
+        let pipelines = Pipelines::new(&device).unwrap();
+
+        let mut painter = painter_with(&device, &pipelines);
+        let (before, after) = (
+            texture(&pipelines, false, [255, 255, 255, 0]),
+            texture(&pipelines, false, [0, 0, 255, 0]),
+        );
+        let content = Content {
+            source: 1,
+            version: 1,
+            rows: Vec::new(),
+        };
+        let later = content.followed_by(2, 2..4);
+        let mut paint = |texture, content, half| {
+            let picture = Stroke::Picture {
+                area: [0.0, 0.0, 4.0, 4.0],
+                seen: Seen::WHOLE,
+                opacity: 1.0,
+                stored: Stored::AS_USUAL,
+                colours: None,
+                texture,
+                content: Some(content),
+            };
+
+            painter.paint(&[picture], &AS_IT_IS, &WHOLE, half).unwrap();
+            (
+                painter.changed().to_vec(),
+                painter.pixels().unwrap().unwrap(),
+            )
+        };
+
+        paint(&before, &content, Half::First);
+
+        let (changed, pixels) = paint(&after, &later, Half::Second);
+
+        assert_eq!(changed, [Rect::new(0, 1, 4, 3)]);
+        assert_eq!(pixel(&pixels, 0, 0), [255; 3]);
+        assert_ne!(pixel(&pixels, 0, 3), [255; 3]);
+
+        let (changed, _) = paint(&after, &later, Half::First);
+
+        assert_eq!(changed, []);
     }
 }

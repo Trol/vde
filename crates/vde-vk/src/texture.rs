@@ -1,4 +1,11 @@
-use std::{cell::RefCell, fmt, io, ops::Range, rc::Rc, slice};
+use std::{
+    cell::{Cell, RefCell},
+    fmt, io,
+    ops::Range,
+    rc::Rc,
+    slice,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 use ash::{prelude::VkResult, vk};
 use vde_core::{DmaBuf, Size};
@@ -228,6 +235,8 @@ impl Drop for Sender {
 }
 
 pub struct Texture {
+    pub(crate) number: u64,
+    filled: Cell<u64>,
     pub(crate) set: vk::DescriptorSet,
     sets: vk::DescriptorPool,
     sender: Option<Sender>,
@@ -278,10 +287,19 @@ impl Texture {
         rows: Range<u32>,
         read: impl FnOnce(Range<u32>, &mut [u8]) -> io::Result<()>,
     ) -> Result<()> {
+        self.filled.set(self.filled.get() + 1);
         self.sender
             .as_ref()
             .ok_or(Error::NotOurs)?
             .fill(&self.image, stride, rows, read)
+    }
+
+    pub(crate) const fn height(&self) -> u32 {
+        self.image.extent.height
+    }
+
+    pub(crate) const fn version(&self) -> u64 {
+        self.filled.get()
     }
 
     pub(crate) fn of_a_program(&self) -> Option<vk::Image> {
@@ -298,7 +316,11 @@ impl Texture {
         bits: Option<u32>,
         sender: Option<Sender>,
     ) -> Result<Self> {
+        static LAST_NUMBER: AtomicU64 = AtomicU64::new(1 << 63);
+
         let mut texture = Self {
+            number: LAST_NUMBER.fetch_add(1, Ordering::Relaxed),
+            filled: Cell::default(),
             set: vk::DescriptorSet::null(),
             sets: vk::DescriptorPool::null(),
             sender,

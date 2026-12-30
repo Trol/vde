@@ -1,7 +1,7 @@
 use std::{any::Any, io, ops::Range, rc::Rc};
 
 use vde_core::{DmaBuf, Size};
-use vde_vk::{Pipelines, Texture};
+use vde_vk::{Content, Pipelines, Texture};
 
 use crate::error::Result;
 
@@ -9,6 +9,7 @@ use crate::error::Result;
 pub struct Picture {
     pub(crate) texture: Rc<Texture>,
     pub(crate) lent: Option<Rc<dyn Any>>,
+    pub(crate) content: Option<Rc<Content>>,
 }
 
 impl PartialEq for Picture {
@@ -24,6 +25,7 @@ impl Picture {
         Ok(Self {
             texture: Rc::new(Texture::new(pipelines, size, has_alpha)?),
             lent: None,
+            content: None,
         })
     }
 
@@ -31,6 +33,7 @@ impl Picture {
         Ok(Self {
             texture: Rc::new(Texture::over(pipelines, memory)?),
             lent: None,
+            content: None,
         })
     }
 
@@ -38,6 +41,15 @@ impl Picture {
         Self {
             texture: Rc::clone(&self.texture),
             lent: Some(lender),
+            content: self.content.clone(),
+        }
+    }
+
+    #[must_use]
+    pub fn holding(self, content: Rc<Content>) -> Self {
+        Self {
+            content: Some(content),
+            ..self
         }
     }
 

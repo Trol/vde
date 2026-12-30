@@ -1,4 +1,5 @@
 mod adapter;
+mod changed;
 mod device;
 mod error;
 mod instance;
@@ -10,6 +11,7 @@ mod version;
 
 pub use crate::{
     adapter::{Adapter, Extension, Kind},
+    changed::Content,
     device::{Depth, Device},
     error::{Error, Op, Result},
     instance::Instance,

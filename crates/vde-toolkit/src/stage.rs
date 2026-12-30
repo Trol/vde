@@ -161,7 +161,8 @@ impl Stage {
                 },
                 false,
             );
-            self.canvas.show(sheets.buffer(at));
+            self.canvas
+                .show_changed(sheets.buffer(at), sheets.changed());
             self.awaits_a_frame = true;
         }
     }

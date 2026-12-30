@@ -9,7 +9,7 @@ mod scene;
 mod sketched;
 
 pub use vde_text::{Family, Fonts, Voice, Writing};
-pub use vde_vk::{Depth, Half, Onto, Paper};
+pub use vde_vk::{Content, Depth, Half, Onto, Paper};
 
 pub use crate::{
     canvas::Canvas,

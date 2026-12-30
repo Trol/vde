@@ -1,7 +1,7 @@
 use std::os::fd::OwnedFd;
 
 use vde_color::Display;
-use vde_core::{DmaBuf, Size};
+use vde_core::{DmaBuf, Rect, Size};
 use vde_render::{Canvas, Half, Renderer, Scene};
 use vde_wayland::{Buffer, Window};
 
@@ -74,6 +74,10 @@ impl Sheets {
 
         self.sheets[at].is_free = false;
         Ok(Some((at, done)))
+    }
+
+    pub fn changed(&self) -> &[Rect] {
+        self.canvas.changed()
     }
 
     pub fn buffer(&self, at: usize) -> &Buffer {
