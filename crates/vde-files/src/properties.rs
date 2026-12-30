@@ -13,7 +13,7 @@ use vde_toolkit::{
     Choice, Desk, Dialog, Drawn, Element, Offer, Offers, Said, Setting, Text, Tone,
     widgets::{Icon, Question, Rect, Size, Sketch},
 };
-use vde_words::{common, sized};
+use vde_words::{common, mid_sentence, sized};
 use vde_work::{Allowed, May, One, Space, UNKNOWN, Whose, can_be_run, spelled, title_of};
 
 use crate::{
@@ -282,7 +282,7 @@ impl Told<'_> {
             }
 
             return match (named, &one.points_to) {
-                (Some(named), Some(_)) => words::kind_link_to(named.to_lowercase()),
+                (Some(named), Some(_)) => words::kind_link_to(mid_sentence(&named)),
                 (named, _) => named.unwrap_or_default(),
             };
         }

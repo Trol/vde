@@ -134,7 +134,7 @@ status-free = Wolne: { $size }
 status-used-of = { $used } z { $whole }
 properties-used = Użyte
 status-empty-bin = Opróżnij kosz
-status-percent = { $percent } %
+status-percent = { $percent }%
 
 command-new-folder = Nowy folder
 command-new-file = Nowy plik
@@ -155,11 +155,19 @@ command-usual-size = Zwykły rozmiar
 command-stop-typing = Przestań pisać
 command-choose-nothing = Nie wybieraj nic
 
-open-many-title = Otworzyć { $count } elementów naraz?
+open-many-title =
+    { $count ->
+        [few] Otworzyć { $count } elementy naraz?
+       *[other] Otworzyć { $count } elementów naraz?
+    }
 open-many-accept = Otwórz je
 
 opening-one-with = Otwórz { $name } za pomocą
-opening-many-with = Otwórz { $count } plików za pomocą
+opening-many-with =
+    { $count ->
+        [few] Otwórz { $count } pliki za pomocą
+       *[other] Otwórz { $count } plików za pomocą
+    }
 opening-made-for-it = Do tego przeznaczone
 opening-all-programs = Wszystkie programy
 opening-always-folders = Zawsze otwieraj foldery tym programem
@@ -175,7 +183,11 @@ naming-too-long = Ta nazwa jest za długa
 naming-done = Gotowe
 
 clashing-one = { $name } już istnieje
-clashing-many = { $count } z nich już istnieje
+clashing-many =
+    { $count ->
+        [few] { $count } z nich już istnieją
+       *[other] { $count } z nich już istnieje
+    }
 clashing-and-more = i jeszcze { $count }
 clashing-about = Foldery są łączone, chyba że oba zostaną zachowane. Zastąpione elementy trafiają do kosza.
 clashing-leave =
@@ -195,7 +207,11 @@ drop-link = Utwórz dowiązanie tutaj
 drop-nothing = Nic
 
 delete-one = Usunąć { $name } na zawsze?
-delete-many = Usunąć { $count } elementów na zawsze?
+delete-many =
+    { $count ->
+        [few] Usunąć { $count } elementy na zawsze?
+       *[other] Usunąć { $count } elementów na zawsze?
+    }
 delete-about = Tego nie można cofnąć.
 undo-nothing = Nie ma czego cofnąć
 gone-now = Tego już nie ma
@@ -233,7 +249,11 @@ short-date-at = { $date } { $time }
 properties-tab-general = Ogólne
 properties-tab-permissions = Uprawnienia
 properties-tab-details = Szczegóły
-properties-things = { $count } elementów
+properties-things =
+    { $count ->
+        [few] { $count } elementy
+       *[other] { $count } elementów
+    }
 properties-folders-and-files =
     { $folder-count ->
         [one] { $folder-count } folder

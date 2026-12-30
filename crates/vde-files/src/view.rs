@@ -18,7 +18,7 @@ use vde_toolkit::{
     sheet::Reach,
     widgets::{Icon, Number, Size},
 };
-use vde_words::{common, numbers, sized};
+use vde_words::{common, mid_sentence, numbers, sized};
 use vde_work::{
     Clash, Entry, Error as WorkError, checked_name, is_a_bin, is_far_away, name_of, spelled,
     title_of,
@@ -811,7 +811,7 @@ impl Shown {
 
                 match (entry.is_broken, entry.is_link) {
                     (true, _) => words::kind_broken_link().to_owned(),
-                    (false, true) => words::kind_link_to(kind.to_lowercase()),
+                    (false, true) => words::kind_link_to(mid_sentence(kind)),
                     (false, false) => kind.to_owned(),
                 }
             }
@@ -1218,7 +1218,7 @@ pub fn opening(files: &Files) -> Leaf<Message> {
                 if opening.kind == FOLDER {
                     words::opening_always_folders().to_owned()
                 } else {
-                    words::opening_always_kind(kind.to_lowercase())
+                    words::opening_always_kind(mid_sentence(&kind))
                 },
                 opening.is_usual,
                 Message::MakeItUsual(!opening.is_usual),

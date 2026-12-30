@@ -134,7 +134,7 @@ status-free = { $size } فارغ
 status-used-of = { $used } من { $whole }
 properties-used = المستخدَم
 status-empty-bin = إفراغ سلة المهملات
-status-percent = { $percent } %
+status-percent = { $percent }٪
 
 command-new-folder = مجلد جديد
 command-new-file = ملف جديد
@@ -155,11 +155,23 @@ command-usual-size = الحجم المعتاد
 command-stop-typing = إيقاف الكتابة
 command-choose-nothing = إلغاء التحديد
 
-open-many-title = فتح { $count } عناصر دفعة واحدة؟
+open-many-title =
+    { $count ->
+        [two] فتح عنصرين دفعة واحدة؟
+        [few] فتح { $count } عناصر دفعة واحدة؟
+        [many] فتح { $count } عنصرًا دفعة واحدة؟
+       *[other] فتح { $count } عنصر دفعة واحدة؟
+    }
 open-many-accept = فتحها
 
 opening-one-with = فتح { $name } باستخدام
-opening-many-with = فتح { $count } ملفات باستخدام
+opening-many-with =
+    { $count ->
+        [two] فتح ملفين باستخدام
+        [few] فتح { $count } ملفات باستخدام
+        [many] فتح { $count } ملفًا باستخدام
+       *[other] فتح { $count } ملف باستخدام
+    }
 opening-made-for-it = مناسبة له
 opening-all-programs = جميع البرامج
 opening-always-folders = فتح المجلدات دائمًا باستخدامه
@@ -186,7 +198,13 @@ clashing-leave =
 clashing-replace = استبدال
 clashing-keep-both = الاحتفاظ بكليهما
 
-troubles-heading = تعذر إتمام { $count } أشياء
+troubles-heading =
+    { $count ->
+        [two] تعذر إتمام أمرين
+        [few] تعذر إتمام { $count } أمور
+        [many] تعذر إتمام { $count } أمرًا
+       *[other] تعذر إتمام { $count } أمر
+    }
 troubles-well = حسنًا
 
 drop-move = نقل إلى هنا
@@ -195,7 +213,13 @@ drop-link = ربط هنا
 drop-nothing = لا شيء
 
 delete-one = حذف { $name } نهائيًا؟
-delete-many = حذف { $count } عناصر نهائيًا؟
+delete-many =
+    { $count ->
+        [two] حذف عنصرين نهائيًا؟
+        [few] حذف { $count } عناصر نهائيًا؟
+        [many] حذف { $count } عنصرًا نهائيًا؟
+       *[other] حذف { $count } عنصر نهائيًا؟
+    }
 delete-about = لا يمكن التراجع عن ذلك.
 undo-nothing = لا يوجد ما يمكن التراجع عنه
 gone-now = لم يعد هذا موجودًا
@@ -205,7 +229,13 @@ leave-about = يُتراجع عما أُنجز جزئيًا.
 leave-accept = إيقاف وإغلاق
 
 unbinned-one = لا يمكن نقل { $name } إلى سلة المهملات
-unbinned-many = لا يمكن نقل { $count } عناصر إلى سلة المهملات
+unbinned-many =
+    { $count ->
+        [two] لا يمكن نقل عنصرين إلى سلة المهملات
+        [few] لا يمكن نقل { $count } عناصر إلى سلة المهملات
+        [many] لا يمكن نقل { $count } عنصرًا إلى سلة المهملات
+       *[other] لا يمكن نقل { $count } عنصر إلى سلة المهملات
+    }
 unbinned-about = هل تريد حذفه نهائيًا بدلًا من ذلك؟ لا يمكن التراجع عن ذلك.
 
 no-bin-one = لا توجد سلة مهملات لـ { $name } الموجود هناك
@@ -236,7 +266,13 @@ short-date-at = { $date } { $time }
 properties-tab-general = عام
 properties-tab-permissions = الأذونات
 properties-tab-details = التفاصيل
-properties-things = { $count } عناصر
+properties-things =
+    { $count ->
+        [two] عنصران
+        [few] { $count } عناصر
+        [many] { $count } عنصرًا
+       *[other] { $count } عنصر
+    }
 properties-folders-and-files =
     { $folder-count ->
         [zero] لا مجلدات
