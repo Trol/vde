@@ -2,7 +2,7 @@ use std::{
     cmp::{Ordering, Reverse},
     collections::HashMap,
     env,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::{self, Metadata},
     io,
     os::unix::fs::{MetadataExt, PermissionsExt},
@@ -227,6 +227,14 @@ pub fn is_far_away(path: &Path) -> bool {
 }
 
 fn entries_of(path: &Path, mimes: &Mimes) -> io::Result<Vec<Entry>> {
+    entries_of_with(path, mimes, is_a_part)
+}
+
+fn entries_of_with(
+    path: &Path,
+    mimes: &Mimes,
+    is_live_part: impl Fn(&OsStr) -> bool,
+) -> io::Result<Vec<Entry>> {
     const MOST_LOOKED_INTO: usize = 400;
 
     let is_made_up = ["/proc", "/sys", "/dev"]
@@ -236,7 +244,7 @@ fn entries_of(path: &Path, mimes: &Mimes) -> io::Result<Vec<Entry>> {
 
     let entries = fs::read_dir(path)?
         .flatten()
-        .filter(|entry| !is_a_part(&entry.file_name()))
+        .filter(|entry| !is_live_part(&entry.file_name()))
         .map(|entry| {
             let is_link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
             let about = if is_link {
@@ -293,12 +301,112 @@ fn parts_of(name: &str) -> Vec<Part> {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, path::PathBuf};
+    use std::{collections::HashMap, fs, path::PathBuf, process};
 
     use vde_config::{Files, Sorted};
     use vde_programs::Mimes;
 
-    use super::{Entry, Folder};
+    use super::{Entry, Folder, entries_of_with};
+    use crate::{
+        bin::Bin,
+        copying::{Clash, Going, is_a_part_of},
+        scratch::Scratch,
+        work::{Way, Work},
+    };
+
+    #[test]
+    fn a_leftover_of_a_dead_process_is_seen_hidden_deletable_and_copied() {
+        let scratch = Scratch::new("dead-part");
+        let dir = scratch.at("dir");
+        let into = scratch.at("into");
+        let dead = dir.join(".vde-part-4294967295-0");
+        let dead_dir = dir.join(".vde-part-4294967295-1");
+
+        fs::create_dir_all(&dead_dir).unwrap();
+        fs::create_dir_all(&into).unwrap();
+        fs::write(&dead, "half").unwrap();
+        fs::write(dead_dir.join("inside.txt"), "part").unwrap();
+        fs::write(dir.join("good.txt"), "ok").unwrap();
+
+        let folder = Folder::read(dir.clone(), &Mimes::default()).unwrap();
+        let seen = folder
+            .entries
+            .iter()
+            .find(|entry| entry.name == ".vde-part-4294967295-0");
+
+        assert!(seen.is_some());
+        assert!(seen.unwrap().is_hidden);
+        assert!(
+            folder
+                .entries
+                .iter()
+                .any(|entry| entry.name == ".vde-part-4294967295-1")
+        );
+
+        let bin = Bin::at(scratch.at("Trash"));
+        let copied = Work::Bring {
+            paths: vec![dir],
+            into: into.clone(),
+            way: Way::Copy,
+            clash: Clash::KeepBoth,
+        }
+        .done_by(&bin, &Going::new(|_| {}));
+
+        assert!(copied.failed.is_empty(), "{:?}", copied.failed);
+        assert_eq!(fs::read_to_string(into.join("dir/good.txt")).unwrap(), "ok");
+        assert_eq!(
+            fs::read_to_string(into.join("dir/.vde-part-4294967295-0")).unwrap(),
+            "half"
+        );
+
+        let deleted =
+            Work::Delete(vec![dead.clone(), dead_dir.clone()]).done_by(&bin, &Going::new(|_| {}));
+
+        assert!(deleted.failed.is_empty(), "{:?}", deleted.failed);
+        assert!(!dead.exists());
+        assert!(!dead_dir.exists());
+    }
+
+    #[test]
+    fn a_part_of_a_living_process_is_hidden_while_a_dead_or_other_process_is_seen() {
+        let scratch = Scratch::new("live-part");
+        let dir = scratch.at("dir");
+        let live_pid = process::id();
+        let live_name = format!(".vde-part-{live_pid}-0");
+        let dead_name = ".vde-part-4294967295-0";
+
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(&live_name), "active").unwrap();
+        fs::write(dir.join(dead_name), "stale").unwrap();
+        fs::write(dir.join("normal.txt"), "ok").unwrap();
+
+        let own_comm = fs::read_to_string(format!("/proc/{live_pid}/comm")).unwrap();
+        let entries = entries_of_with(&dir, &Mimes::default(), |name| {
+            is_a_part_of(name, |pid| {
+                fs::read_to_string(format!("/proc/{pid}/comm"))
+                    .ok()
+                    .is_some_and(|comm| comm == own_comm)
+            })
+        })
+        .unwrap();
+        let names: Vec<String> = entries
+            .iter()
+            .map(|entry| entry.name.to_string_lossy().into_owned())
+            .collect();
+
+        assert!(!names.contains(&live_name));
+        assert!(names.contains(&dead_name.to_owned()));
+        assert!(names.contains(&"normal.txt".to_owned()));
+
+        let real = Folder::read(dir, &Mimes::default()).unwrap();
+
+        assert!(
+            real.entries
+                .iter()
+                .any(|entry| entry.name == live_name.as_str())
+        );
+        assert!(real.entries.iter().any(|entry| entry.name == dead_name));
+    }
 
     fn entry(name: &str, size: u64, is_folder: bool) -> Entry {
         Entry {

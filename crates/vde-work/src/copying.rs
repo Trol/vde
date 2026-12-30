@@ -371,13 +371,45 @@ pub fn gone(path: &Path) -> io::Result<()> {
 fn part_in(folder: &Path) -> PathBuf {
     static NUMBER: AtomicU64 = AtomicU64::new(0);
 
-    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+    let pid = process::id();
 
-    folder.join(format!("{PART}{}-{number}", process::id()))
+    loop {
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        let path = folder.join(format!("{PART}{pid}-{number}"));
+
+        if !is_there(&path) {
+            return path;
+        }
+    }
 }
 
 pub fn is_a_part(name: &OsStr) -> bool {
-    name.as_encoded_bytes().starts_with(PART.as_bytes())
+    is_a_part_of(name, is_one_of_ours)
+}
+
+pub(crate) fn is_a_part_of(name: &OsStr, is_ours: impl FnOnce(u32) -> bool) -> bool {
+    part_owner(name).is_some_and(is_ours)
+}
+
+fn part_owner(name: &OsStr) -> Option<u32> {
+    let rest = name.to_str()?.strip_prefix(PART)?;
+    let (pid, number) = rest.split_once('-')?;
+
+    if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+
+    pid.parse::<u32>().ok().filter(|pid| *pid > 0)
+}
+
+fn is_one_of_ours(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/comm"))
+        .ok()
+        .is_some_and(|comm| is_our_comm(&comm))
+}
+
+fn is_our_comm(comm: &str) -> bool {
+    comm.starts_with("vde-")
 }
 
 fn pour(from: &Path, to: &Path, about: &Metadata, keeps: Keeps, going: &Going) -> Result<()> {
@@ -709,7 +741,7 @@ pub fn is_a_name(name: &OsStr) -> bool {
 #[cfg(test)]
 mod tests {
     use std::{
-        ffi::OsString,
+        ffi::{OsStr, OsString},
         fs::{self, File},
         os::unix::{
             ffi::{OsStrExt, OsStringExt},
@@ -720,7 +752,10 @@ mod tests {
 
     use rustix::fs::{SeekFrom, XattrFlags, fgetxattr, fsetxattr, seek};
 
-    use super::{Going, Keeps, another_name, brought, pour_pieces};
+    use super::{
+        Going, Keeps, another_name, brought, is_a_part_of, is_our_comm, part_in, part_owner,
+        pour_pieces,
+    };
     use crate::{held::Owner, scratch::Scratch};
 
     fn make_sparse(path: &Path) {
@@ -1000,5 +1035,37 @@ mod tests {
             Ok(SOMEONE_READS.len())
         );
         assert_eq!(held, SOMEONE_READS);
+    }
+
+    #[test]
+    fn only_living_parts_of_our_processes_count_as_parts() {
+        assert_eq!(part_owner(OsStr::new(".vde-part-42-0")), Some(42));
+        assert_eq!(part_owner(OsStr::new(".vde-part-0-0")), None);
+        assert_eq!(part_owner(OsStr::new(".vde-part-42-")), None);
+        assert_eq!(part_owner(OsStr::new(".vde-part-42-x")), None);
+        assert_eq!(part_owner(OsStr::new(".vde-part-x-0")), None);
+        assert_eq!(part_owner(OsStr::new("plain.txt")), None);
+
+        assert!(is_our_comm("vde-files\n"));
+        assert!(is_our_comm("vde-helper\n"));
+        assert!(!is_our_comm("vde_work-test\n"));
+        assert!(!is_our_comm("bash\n"));
+
+        assert!(is_a_part_of(OsStr::new(".vde-part-42-0"), |pid| pid == 42));
+        assert!(!is_a_part_of(OsStr::new(".vde-part-42-0"), |pid| pid == 99));
+        assert!(!is_a_part_of(OsStr::new(".vde-part-not-a-pid"), |_| true));
+    }
+
+    #[test]
+    fn part_names_skip_leftovers_already_in_the_folder() {
+        let scratch = Scratch::new("part-skip");
+        let first = part_in(&scratch.at("."));
+
+        fs::write(&first, "leftover").unwrap();
+
+        let second = part_in(&scratch.at("."));
+
+        assert_ne!(first, second);
+        assert!(first.exists());
     }
 }
