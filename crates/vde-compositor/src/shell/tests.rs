@@ -26,6 +26,7 @@ mod parts;
 mod pointers;
 mod returning;
 mod screens;
+mod sight;
 mod snapping;
 mod switching;
 mod tablets;

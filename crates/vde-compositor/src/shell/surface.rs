@@ -69,6 +69,26 @@ impl Region {
             .find(|(_, area)| area.meets(&whole))
             .is_some_and(|(is_added, area)| *is_added && area.contains(&whole))
     }
+
+    pub fn parts(&self) -> Vec<Rect> {
+        const MOST_STEPS: usize = 32;
+
+        if self.steps.len() > MOST_STEPS {
+            return Vec::new();
+        }
+
+        let mut parts = Vec::new();
+
+        for (is_added, area) in &self.steps {
+            cut_away(&mut parts, *area);
+
+            if *is_added && !area.is_empty() {
+                parts.push(*area);
+            }
+        }
+
+        parts
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -395,6 +415,19 @@ impl Surface {
         change.places
     }
 
+    pub fn opaque_parts(&self) -> Vec<Rect> {
+        let whole = self.size().map(|size| Rect {
+            size,
+            ..Rect::default()
+        });
+
+        match (self.has_alpha(), &self.opaque) {
+            (false, _) => whole.into_iter().collect(),
+            (true, Some(region)) => region.parts(),
+            (true, None) => Vec::new(),
+        }
+    }
+
     pub fn is_touched_at(&self, point: Point) -> bool {
         self.touched
             .as_ref()
@@ -412,9 +445,82 @@ impl Surface {
     }
 }
 
+pub fn cut_away(pieces: &mut Vec<Rect>, away: Rect) {
+    for piece in mem::take(pieces) {
+        let Some(shared) = piece.shared_with(&away) else {
+            pieces.push(piece);
+            continue;
+        };
+
+        let (left, top) = (piece.origin.x, piece.origin.y);
+        let around = [
+            Rect::new(left, top, piece.size.width, shared.origin.y - top),
+            Rect::new(
+                left,
+                shared.bottom(),
+                piece.size.width,
+                piece.bottom() - shared.bottom(),
+            ),
+            Rect::new(
+                left,
+                shared.origin.y,
+                shared.origin.x - left,
+                shared.size.height,
+            ),
+            Rect::new(
+                shared.right(),
+                shared.origin.y,
+                piece.right() - shared.right(),
+                shared.size.height,
+            ),
+        ];
+
+        pieces.extend(around.into_iter().filter(|part| !part.is_empty()));
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Rows;
+    use vde_core::Rect;
+
+    use super::{Region, Rows, cut_away};
+
+    #[test]
+    fn what_is_cut_out_of_a_piece_leaves_what_is_around_it() {
+        let mut pieces = vec![Rect::new(0, 0, 10, 10)];
+
+        cut_away(&mut pieces, Rect::new(2, 3, 4, 5));
+
+        assert_eq!(
+            pieces,
+            [
+                Rect::new(0, 0, 10, 3),
+                Rect::new(0, 8, 10, 2),
+                Rect::new(0, 3, 2, 5),
+                Rect::new(6, 3, 4, 5),
+            ]
+        );
+
+        cut_away(&mut pieces, Rect::new(-1, -1, 12, 12));
+
+        assert_eq!(pieces, []);
+    }
+
+    #[test]
+    fn a_region_is_the_parts_that_are_left_after_every_step() {
+        let region = Region {
+            steps: vec![
+                (true, Rect::new(0, 0, 10, 10)),
+                (false, Rect::new(0, 0, 10, 4)),
+                (true, Rect::new(2, 2, 2, 2)),
+            ],
+        };
+
+        assert_eq!(
+            region.parts(),
+            [Rect::new(0, 4, 10, 6), Rect::new(2, 2, 2, 2)]
+        );
+    }
 
     #[test]
     fn rows_joined_hold_both_and_none_are_everything() {

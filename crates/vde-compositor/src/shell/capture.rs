@@ -154,6 +154,12 @@ impl Captures {
             .map(|film| film.seen)
     }
 
+    pub(super) fn watches(&self, window: WindowId) -> bool {
+        self.sessions
+            .iter()
+            .any(|session| !session.awaits_leave && session.source == Some(Source::Window(window)))
+    }
+
     pub fn older_films_end_at(&self) -> Option<Duration> {
         self.older
             .iter()
@@ -295,6 +301,7 @@ impl Shell {
         }
 
         self.count_the_films();
+        self.look_who_is_seen();
     }
 
     pub(super) fn can_draw_on(&self, format: u32) -> bool {
@@ -495,6 +502,7 @@ impl Shell {
         }
 
         self.count_the_films();
+        self.look_who_is_seen();
     }
 
     pub(super) fn view_of(&self, source: &Source) -> Option<View> {
@@ -585,6 +593,7 @@ impl Shell {
         }
 
         self.captures.sessions.push(session);
+        self.look_who_is_seen();
     }
 
     fn capture_a_frame(&mut self, raw: &ExtImageCopyCaptureFrameV1) {
@@ -817,6 +826,7 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for Shell {
             .captures
             .sessions
             .retain(|session| session.raw != *raw);
+        shell.look_who_is_seen();
     }
 }
 
@@ -914,6 +924,7 @@ impl Shell {
 
         self.tell_the_captures();
         self.offer_the_awaited_frames();
+        self.look_who_is_seen();
     }
 
     pub(super) fn forget_the_older(&mut self, raw: &impl Resource) {

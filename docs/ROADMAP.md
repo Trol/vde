@@ -87,8 +87,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
 - [M] `vde-toolkit`: what is dragged between programs, taken and given by an application.
-- [S] Windows that are put away or on another desktop told so (`xdg-shell` 6, `suspended`), so that browsers rest, and the way a wheel is
-  turned told by `wl_seat` 9.
+- [S] The way a wheel is turned told by `wl_seat` 9.
+- [S] Windows told to rest (`suspended`) while the session is on another console too.
 - [S] The room there is told to a window again when it comes to another screen (`configure_bounds`).
 - [S] The window below the pointer typed into without a click, as a choice.
 - [M] `vde-toolkit`: text fields that go by whole letters as they are seen, such as an emoji of several parts, undo and do again, and put the cursor right in

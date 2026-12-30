@@ -172,6 +172,7 @@ impl Shell {
         self.is_stale = true;
         self.focus();
         self.look_below_the_pointer(0);
+        self.look_who_is_seen();
     }
 
     fn unlock(&mut self) {
@@ -185,6 +186,7 @@ impl Shell {
         self.tell_the_controllers();
         self.tell_the_listeners();
         self.look_below_the_pointer(0);
+        self.look_who_is_seen();
     }
 
     fn lose_the_holder(&mut self, holder: &Holder) {

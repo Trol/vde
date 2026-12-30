@@ -98,8 +98,9 @@ impl Shell {
         self.idle.rests_after = after;
     }
 
-    pub const fn rest_the_screens(&mut self) {
+    pub fn rest_the_screens(&mut self) {
         self.idle.is_resting = true;
+        self.tell_the_power();
     }
 
     pub fn wake_the_screens(&mut self) {
@@ -183,6 +184,10 @@ impl Shell {
                 control.told = mode;
                 control.raw.mode(mode);
             }
+        }
+
+        if std::mem::replace(&mut self.was_at_rest, is_at_rest) != is_at_rest {
+            self.look_who_is_seen();
         }
     }
 
@@ -464,6 +469,7 @@ impl Dispatch<ZwlrOutputPowerV1, ()> for Shell {
         }
 
         shell.tell_the_power();
+        shell.look_who_is_seen();
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwlrOutputPowerV1, (): &()) {

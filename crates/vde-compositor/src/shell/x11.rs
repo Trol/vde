@@ -294,6 +294,7 @@ impl Shell {
             self.tell(window);
             self.frame_the_window(window);
             self.is_stale = true;
+            self.look_who_is_seen();
         }
 
         if before.lies != now.lies {
@@ -339,6 +340,7 @@ impl Shell {
 
         self.tell(window);
         self.configure(window, true);
+        self.look_who_is_seen();
     }
 
     pub(super) fn x11_is_drawn(&mut self, window: WindowId) {

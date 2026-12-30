@@ -143,6 +143,7 @@ impl Shell {
                 },
             );
             self.is_stale = true;
+            self.look_who_is_seen();
         }
     }
 

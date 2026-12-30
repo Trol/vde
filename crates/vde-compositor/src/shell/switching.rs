@@ -101,6 +101,7 @@ impl Shell {
 
         if takes_the_window {
             self.focus();
+            self.look_who_is_seen();
         } else {
             self.rearrange(switching.arranged(None));
         }
@@ -131,6 +132,7 @@ impl Shell {
             self.listed.retain(|(listed, _)| listed != window);
             self.listed.push((*window, place));
             self.is_stale = true;
+            self.look_who_is_seen();
         }
     }
 

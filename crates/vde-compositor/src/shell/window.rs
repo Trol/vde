@@ -16,6 +16,7 @@ use super::{
     icons::WindowIcon,
     screens::Screen,
     seat::Edges,
+    sight::Sight,
     surface::{Role, SurfaceId},
     x11::Margins,
 };
@@ -23,6 +24,7 @@ use super::{
 const BOUNDS_SINCE: u32 = 4;
 const CAPABILITIES_SINCE: u32 = 5;
 const TILED_SINCE: u32 = 2;
+const SUSPENDED_SINCE: u32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Told {
@@ -32,6 +34,7 @@ struct Told {
     bar: i32,
     is_focused: bool,
     is_resized: bool,
+    is_suspended: bool,
 }
 
 #[derive(Debug)]
@@ -52,6 +55,7 @@ pub struct Toplevel {
     pub asked: Option<Size>,
     pub held: Option<(Edges, Rect)>,
     pub is_resized: bool,
+    pub sight: Sight,
     pub title: String,
     pub app_id: String,
     pub icon: Option<WindowIcon>,
@@ -97,6 +101,7 @@ impl Toplevel {
             asked: None,
             held: None,
             is_resized: false,
+            sight: Sight::Seen,
             title: String::new(),
             app_id: String::new(),
             icon: None,
@@ -130,6 +135,10 @@ impl Toplevel {
 
     pub const fn is_of_x11(&self) -> bool {
         matches!(self.voice, Voice::X11(_))
+    }
+
+    pub fn hears_when_unseen(&self) -> bool {
+        matches!(&self.voice, Voice::Wayland { raw, .. } if raw.version() >= SUSPENDED_SINCE)
     }
 
     pub const fn is_bounded(&mut self, least: Size, most: Size) {
@@ -213,6 +222,7 @@ impl Toplevel {
         self.accepted = None;
         self.asked = None;
         self.held = None;
+        self.sight = Sight::Seen;
     }
 }
 
@@ -344,6 +354,8 @@ impl Shell {
     }
 
     pub(super) fn tell_windows(&mut self) {
+        self.decide_who_is_seen();
+
         let known: Vec<WindowId> = self
             .toplevels
             .iter()
@@ -515,6 +527,7 @@ impl Shell {
             },
             is_focused,
             is_resized: toplevel.is_resized,
+            is_suspended: toplevel.sight == Sight::Unseen,
         };
 
         if before.is_some_and(|before| Told { serial, ..*before } == told) {
@@ -562,6 +575,7 @@ impl Shell {
             (touches(Edge::Right), State::TiledRight),
             (touches(Edge::Top), State::TiledTop),
             (touches(Edge::Bottom), State::TiledBottom),
+            (told.is_suspended, State::Suspended),
         ];
 
         let height = if size.height > 0 {

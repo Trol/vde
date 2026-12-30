@@ -1144,6 +1144,7 @@ impl Shell {
                 }
 
                 self.look_where_it_lands(window, at);
+                self.look_who_is_seen();
             }
 
             Grab::Resizes {

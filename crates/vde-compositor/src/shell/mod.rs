@@ -39,6 +39,7 @@ mod screencopy;
 mod screens;
 mod seat;
 mod shm;
+mod sight;
 mod snapping;
 mod surface;
 mod switching;
@@ -356,6 +357,7 @@ pub struct Shell {
     last_serial: u32,
     now: Duration,
     idle: Idle,
+    was_at_rest: bool,
     returning: Returning,
     pulses: Pulses,
     locking: Locking,
@@ -375,7 +377,7 @@ impl Shell {
         const COMPOSITOR: u32 = 6;
         const SUBCOMPOSITOR: u32 = 1;
         const SHM: u32 = 1;
-        const WINDOWS: u32 = 5;
+        const WINDOWS: u32 = 6;
         const SEAT: u32 = 8;
         const LAYERS: u32 = 5;
         const CAPTURES: u32 = 1;
@@ -523,6 +525,7 @@ impl Shell {
             last_serial: 0,
             now: Duration::ZERO,
             idle: Idle::default(),
+            was_at_rest: false,
             returning: Returning::default(),
             pulses: Pulses::default(),
             locking: Locking::default(),
@@ -978,6 +981,16 @@ impl Shell {
             .get(&id)
             .map(|surface| self.stale_once_applied(id, &surface.waiting))
             .unwrap_or_default();
+        let covered = self
+            .surfaces
+            .get(&id)
+            .and_then(|surface| match surface.role {
+                Some(Role::Toplevel { window }) if stale == Stale::Everywhere => {
+                    Some((window, self.cover_of(window)))
+                }
+
+                _ => None,
+            });
         let Some(surface) = self.surfaces.get_mut(&id) else {
             return;
         };
@@ -1074,6 +1087,10 @@ impl Shell {
 
         self.is_stale |= self.origin_of(id) != before;
         self.stale.join(stale);
+
+        if covered.is_some_and(|(window, before)| self.cover_of(window) != before) {
+            self.look_who_is_seen();
+        }
     }
 
     fn above(&self, id: SurfaceId) -> Vec<SurfaceId> {

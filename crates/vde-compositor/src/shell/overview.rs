@@ -204,6 +204,7 @@ impl Shell {
         self.focus();
         self.look_below_the_pointer(0);
         self.point_from_above();
+        self.look_who_is_seen();
     }
 
     pub(super) fn leave_the_overview(&mut self) {
@@ -246,6 +247,7 @@ impl Shell {
 
         if overview.is_closing && !overview.is_turning(self.now) {
             self.overview = None;
+            self.look_who_is_seen();
         }
     }
 
