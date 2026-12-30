@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     env, fs, io,
     path::{Path, PathBuf},
+    process,
 };
 
 use crate::{
@@ -30,7 +31,7 @@ impl Openers {
         Self::with(all(), &lists())
     }
 
-    fn with(entries: Vec<Entry>, lists: &[PathBuf]) -> Self {
+    pub fn with(entries: Vec<Entry>, lists: &[PathBuf]) -> Self {
         let mut openers = Self {
             entries,
             ..Self::default()
@@ -98,28 +99,79 @@ impl Openers {
         found
     }
 
+    pub fn of_any(&self, wanted: &[&str], mimes: &Mimes) -> Vec<&Entry> {
+        let mut found: Vec<&Entry> = Vec::new();
+
+        for mime in wanted {
+            for kind in mimes.lineage(mime) {
+                let Some(ids) = self.usual.get(&kind) else {
+                    continue;
+                };
+
+                for id in ids {
+                    if let Some(entry) = self.entries.iter().find(|entry| entry.id == *id)
+                        && !found.iter().any(|known| known.id == entry.id)
+                    {
+                        found.push(entry);
+                    }
+                }
+            }
+        }
+
+        for mime in wanted {
+            for entry in self.of(mime, mimes) {
+                if !found.iter().any(|known| known.id == entry.id) {
+                    found.push(entry);
+                }
+            }
+        }
+
+        found
+    }
+
     pub fn programs(&self) -> &[Entry] {
         &self.entries
     }
 
+    pub fn remember_usual(&mut self, mimes: &[&str], id: &str) {
+        for mime in mimes {
+            let known = self.usual.entry((*mime).to_owned()).or_default();
+
+            known.retain(|known| known != id);
+            known.insert(0, id.to_owned());
+        }
+    }
+
     pub fn make_usual(&mut self, mime: &str, id: &str) -> Result<()> {
-        let path = lists()
-            .into_iter()
-            .next()
-            .ok_or(Error::NoFolderForSettings)?;
+        self.make_usual_for(&[mime], id)
+    }
+
+    pub fn make_usual_for(&mut self, mimes: &[&str], id: &str) -> Result<()> {
+        let path = own_list().ok_or(Error::NoFolderForSettings)?;
+
+        self.make_usual_in(&path, mimes, id)
+    }
+
+    pub fn make_usual_in(&mut self, path: &Path, mimes: &[&str], id: &str) -> Result<()> {
+        if mimes.is_empty() {
+            return Ok(());
+        }
+
+        let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let before = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
             Err(source) => return Err(Error::NotKept { path, source }),
         };
+        let after = mimes
+            .iter()
+            .fold(before.clone(), |text, mime| with_the_usual(&text, mime, id));
 
-        kept(&path, &with_the_usual(&before, mime, id))
-            .map_err(|source| Error::NotKept { path, source })?;
+        if after != before {
+            kept(&path, &after).map_err(|source| Error::NotKept { path, source })?;
+        }
 
-        let known = self.usual.entry(mime.to_owned()).or_default();
-
-        known.retain(|known| known != id);
-        known.insert(0, id.to_owned());
+        self.remember_usual(mimes, id);
         Ok(())
     }
 }
@@ -129,26 +181,36 @@ fn kept(path: &Path, text: &str) -> io::Result<()> {
         fs::create_dir_all(folder)?;
     }
 
-    let beside = path.with_extension("list.new");
+    let beside = path.with_added_extension(format!("{}.new", process::id()));
 
-    fs::write(&beside, text)?;
-    fs::rename(&beside, path)
+    fs::write(&beside, text)
+        .and_then(|()| fs::rename(&beside, path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&beside);
+        })
+}
+
+fn own_list() -> Option<PathBuf> {
+    said("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(env::home_dir()?.join(".config")))
+        .map(|folder| folder.join(FILE))
 }
 
 fn lists() -> Vec<PathBuf> {
-    let own = said("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(env::home_dir()?.join(".config")));
     let shared = said("XDG_CONFIG_DIRS").unwrap_or_else(|| "/etc/xdg".to_owned());
 
-    own.into_iter()
-        .chain(env::split_paths(&shared))
+    own_list()
+        .into_iter()
         .chain(
-            of_data()
-                .into_iter()
-                .map(|folder| folder.join("applications")),
+            env::split_paths(&shared)
+                .chain(
+                    of_data()
+                        .into_iter()
+                        .map(|folder| folder.join("applications")),
+                )
+                .map(|folder| folder.join(FILE)),
         )
-        .map(|folder| folder.join(FILE))
         .collect()
 }
 
@@ -214,6 +276,8 @@ fn with_the_usual(text: &str, mime: &str, id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs, process, thread};
+
     use super::{Openers, with_the_usual};
     use crate::{
         entry::{Entry, Person},
@@ -282,5 +346,93 @@ mod tests {
             "[Default Applications]\ntext/plain=c.desktop\nimage/png=viewer.desktop;\n\n\
              [Added Associations]\n"
         );
+    }
+
+    #[test]
+    fn several_kinds_are_set_together_without_disturbing_the_rest_of_the_file() {
+        let folder = env::temp_dir().join(format!(
+            "vde-openers-{}-{:?}",
+            process::id(),
+            thread::current().id()
+        ));
+        let path = folder.join("mimeapps.list");
+        let before = "# kept\n[Added Associations]\ntext/plain=notes.desktop;\n\n\
+                      [Default Applications]\ntext/plain=notes.desktop;\n";
+
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(&path, before).unwrap();
+
+        let entries = vec![
+            entry(
+                "fox",
+                "x-scheme-handler/http;x-scheme-handler/https;text/html;",
+            ),
+            entry("bird", "x-scheme-handler/http;x-scheme-handler/https;"),
+            entry("notes", "text/plain;"),
+        ];
+        let mut openers = Openers::with(entries, std::slice::from_ref(&path));
+        let web = [
+            "x-scheme-handler/http",
+            "x-scheme-handler/https",
+            "text/html",
+        ];
+
+        openers.make_usual_in(&path, &[], "fox").unwrap();
+
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+        openers.make_usual_in(&path, &web, "bird").unwrap();
+
+        let after = fs::read_to_string(&path).unwrap();
+
+        assert!(after.starts_with("# kept\n[Added Associations]\ntext/plain=notes.desktop;\n"));
+        assert!(after.contains("text/plain=notes.desktop;\n"));
+        assert!(after.contains("x-scheme-handler/http=bird.desktop;\n"));
+        assert!(after.contains("x-scheme-handler/https=bird.desktop;\n"));
+        assert!(after.contains("text/html=bird.desktop;\n"));
+
+        let chosen: Vec<&str> = openers
+            .of_any(&web[..2], &Mimes::default())
+            .into_iter()
+            .map(|entry| entry.id.as_str())
+            .collect();
+
+        assert_eq!(chosen, ["bird", "fox"]);
+
+        let reread = Openers::with(openers.programs().to_vec(), std::slice::from_ref(&path));
+        let reread_chosen: Vec<&str> = reread
+            .of_any(&web[..2], &Mimes::default())
+            .into_iter()
+            .map(|entry| entry.id.as_str())
+            .collect();
+
+        assert_eq!(reread_chosen, ["bird", "fox"]);
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_default_for_any_of_the_kinds_comes_first_without_duplicates() {
+        let mut openers = Openers::with(
+            vec![
+                entry("first", "image/png;image/jpeg;"),
+                entry("second", "image/jpeg;image/webp;"),
+                entry("third", "image/png;"),
+            ],
+            &[],
+        );
+
+        openers.learn("[Default Applications]\nimage/jpeg=second.desktop;\n");
+
+        let found: Vec<&str> = openers
+            .of_any(
+                &["image/png", "image/jpeg", "image/webp"],
+                &Mimes::default(),
+            )
+            .into_iter()
+            .map(|entry| entry.id.as_str())
+            .collect();
+
+        assert_eq!(found, ["second", "first", "third"]);
     }
 }

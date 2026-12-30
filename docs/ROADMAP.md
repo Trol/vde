@@ -177,7 +177,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] The search does sums, runs a command, finds single settings and files, and locks, sleeps and turns off.
 - [S] Pictures of the screen after a few seconds, only into the clipboard, and into a folder and a format one chooses.
 - [S] The wallpaper fitted, centred or tiled, and another one on each screen.
-- [M] Settings: the programs that open the web, mail, text, pictures and films by default.
 - [M] Settings: language, region, time zone and the clock set by the network.
 - [M] Settings: addresses, DNS and proxy of a network, and a VPN made or read from a file.
 - [S] Settings: a page about the machine and the version of VDE.

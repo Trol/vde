@@ -15,6 +15,7 @@ pub enum Page {
     Network,
     Rest,
     Beginning,
+    Defaults,
     Shortcuts,
 }
 
@@ -43,7 +44,13 @@ impl Page {
         ),
         (
             "System",
-            &[Self::Network, Self::Rest, Self::Beginning, Self::Shortcuts],
+            &[
+                Self::Network,
+                Self::Rest,
+                Self::Beginning,
+                Self::Defaults,
+                Self::Shortcuts,
+            ],
         ),
     ];
 
@@ -99,6 +106,10 @@ impl Page {
             Self::Beginning => (
                 "Start-up programs",
                 "What starts by itself when you log in.",
+            ),
+            Self::Defaults => (
+                "Default programs",
+                "Which program opens web pages, mail, files and the rest.",
             ),
             Self::Shortcuts => (
                 "Shortcuts",

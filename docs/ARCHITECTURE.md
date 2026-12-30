@@ -179,6 +179,9 @@ desktops only. The panel starts them, once: the session names a file that says s
 comes back after a crash finds it. The settings turn an entry off by a copy of one's own that hides it, and never change one of
 the system.
 
+**Which program opens a kind of file is kept in the person's own `mimeapps.list`**, read and edited by `Openers` in `vde-programs`
+for both the file manager and the settings, leaving everything else in the file untouched.
+
 **Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a
 gap a pointer cannot cross or a part shown twice, and from then on all of them are written down by where they stand.
 

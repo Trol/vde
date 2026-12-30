@@ -29,6 +29,7 @@ use crate::{
         beginning::{self, Beginning},
         connection_of,
         connections::{Connections, Heard},
+        defaults::{self, Defaults},
         icon_of,
         keyboard::{self, Layout},
         picker::{self, Own},
@@ -54,6 +55,7 @@ pub struct SettingsApp {
     sought: String,
     sought_in_the_leaf: String,
     beginning: Beginning,
+    defaults: Defaults,
     connections: Connections,
     settings: Settings,
     choices: Choices,
@@ -95,6 +97,7 @@ pub enum Message {
     Sound(sound::Asked),
     Heard(Heard),
     Beginning(beginning::Asked),
+    Defaults(defaults::Asked),
     Icon(Option<Picture>),
 }
 
@@ -222,6 +225,7 @@ impl SettingsApp {
 
         match page {
             Page::Beginning => self.beginning.look(),
+            Page::Defaults => self.defaults.look(&desk.post()),
             Page::Appearance => self.look_at_what_is_shown(desk),
             _ => {}
         }
@@ -395,6 +399,11 @@ impl App for SettingsApp {
     fn begin(&mut self, desk: &mut Desk<Message>) {
         self.look_for_the_icon(desk);
         Self::look_for_the_programs(desk);
+
+        if self.page != Page::Defaults {
+            self.defaults.look(&desk.post());
+        }
+
         self.turn_to(self.page, desk);
     }
 
@@ -572,6 +581,7 @@ impl App for SettingsApp {
             Message::Pack(theme, pictures) => self.packs.learn(theme, pictures),
             Message::Icon(icon) => self.icon = icon,
             Message::Beginning(asked) => self.beginning.take(asked, desk),
+            Message::Defaults(asked) => self.defaults.take(asked, desk),
             Message::Network(asked) => self.connections.of_the_network(asked, &desk.post()),
             Message::Bluetooth(asked) => self.connections.of_bluetooth(asked),
             Message::Sound(asked) => self.connections.of_sound(asked),

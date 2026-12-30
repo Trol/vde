@@ -3,6 +3,7 @@ mod animations;
 pub mod appearance;
 pub mod beginning;
 pub mod connections;
+pub mod defaults;
 pub mod keyboard;
 mod notifications;
 mod panel;
@@ -35,6 +36,7 @@ pub const fn icon_of(page: Page) -> Icon {
         Page::Network => Icon::Strong,
         Page::Rest => Icon::Lock,
         Page::Beginning => Icon::Power,
+        Page::Defaults => Icon::Open,
         Page::Shortcuts => Icon::Command,
     }
 }
@@ -63,6 +65,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Pointing => pointing::fill(&mut sheet),
         Page::Rest => rest::fill(&mut sheet),
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),
+        Page::Defaults => defaults::fill(&mut sheet, app),
         Page::Beginning => sheet.free("", app.beginning.view()),
 
         Page::Sound | Page::Network | Page::Bluetooth => {
