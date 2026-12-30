@@ -5,6 +5,7 @@ pub mod connections;
 pub mod keyboard;
 mod notifications;
 mod panel;
+pub mod picker;
 mod pointing;
 mod rest;
 pub mod screens;

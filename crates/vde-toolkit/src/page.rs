@@ -28,6 +28,8 @@ const TOLD_ROW: f32 = 50.0;
 const CONTROL: f32 = 28.0;
 const ICON: f32 = 14.0;
 const PICTURE: f32 = 20.0;
+const HIGH_LINE: f32 = 40.0;
+const PICTURE_OF_A_HIGH_LINE: f32 = 26.0;
 const ASIDE: f32 = 11.0;
 const ASIDE_IN_A_SIGN: f32 = 7.0;
 const BEFORE_THE_TEXT: f32 = 6.0;
@@ -470,7 +472,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Told(told, inner) => {
                 self.draw(inner, rect, who);
 
-                if let Some(target) = self.targets.last_mut().filter(|target| target.who == who) {
+                if let Some(target) = self.targets.iter_mut().rfind(|target| target.who == who) {
                     target.told = Some(told.clone());
                 }
             }
@@ -703,13 +705,21 @@ impl<M: Clone> Pen<'_, '_, M> {
             let whole = Rect {
                 y: top,
                 height: (self.view.bottom() - top).max(0.0),
-                ..rect
+                ..self.view
             };
 
             self.target(who, whole, Deed::Picks(listed), picks.menu.clone());
         }
 
         let outer = self.picks;
+        let is_lit = |place: usize, cell: Rect, pen: &Self| {
+            let is_chosen = many
+                .picks
+                .as_ref()
+                .is_some_and(|picks| picks.chosen.holds(place));
+
+            is_chosen || pen.is_pointed(cell)
+        };
 
         for place in first * columns..many.count.min(last * columns) {
             let cell = Rect::new(
@@ -719,7 +729,11 @@ impl<M: Clone> Pen<'_, '_, M> {
                 tall,
             );
 
-            if many.is_ruled && place + columns < many.count {
+            let is_beside_a_lit_one = || {
+                is_lit(place, cell, self) || is_lit(place + columns, cell.moved(0.0, step), self)
+            };
+
+            if many.is_ruled && place + columns < many.count && !is_beside_a_lit_one() {
                 let (thin, line) = (self.on.thin(), self.on.wear.line);
                 let below = Rect {
                     y: cell.bottom() + (between / 2.0).floor(),
@@ -776,7 +790,11 @@ impl<M: Clone> Pen<'_, '_, M> {
             );
 
             let aside = self.on.of(ASIDE);
-            let side = self.on.of(PICTURE);
+            let side = if rect.height < self.on.of(HIGH_LINE) {
+                self.on.of(PICTURE)
+            } else {
+                self.on.of(PICTURE_OF_A_HIGH_LINE)
+            };
             let picture = Rect {
                 x: rect.x + aside,
                 width: side,
@@ -825,6 +843,17 @@ impl<M: Clone> Pen<'_, '_, M> {
         let aside = self.on.of(ASIDE);
         let radius = self.on.of(RADIUS);
         let mut right = rect.right() - aside;
+        let thin = self.on.thin();
+
+        self.on.fill(
+            Rect {
+                y: rect.bottom() + self.on.of(BETWEEN) / 2.0,
+                height: thin,
+                ..rect
+            },
+            wear.line,
+            0.0,
+        );
 
         for (place, head) in heads.iter().enumerate().rev() {
             let who = named((who, place));
@@ -960,7 +989,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
     fn draw_cell(&mut self, cell: &Cell<M>, rect: Rect, who: u64) {
         let wear = *self.on.wear;
-        let radius = self.on.of(RADIUS);
+        let radius = self.on.of(RADIUS + 3.0);
         let deed = self.deed_of(cell.means.as_ref(), cell.menu.as_ref());
 
         if self.is_seen(rect) {
@@ -974,7 +1003,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             };
 
             if cell.is_chosen {
+                let (edge, thin) = (mixed(chosen, wear.accent, 0.45), self.on.thin());
+
                 self.on.fill(rect, chosen, radius);
+                self.on.border(rect, edge, radius, thin);
             }
 
             self.on.glow(
@@ -1748,6 +1780,8 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Takes(_, inner)
         | Element::Stroked(_, inner)
         | Element::Shuffled(.., inner) => wide(inner, measure),
+        Element::Setting { name, control, .. } if name.is_empty() => size_of(control, measure).0,
+        Element::Setting { .. } => f32::MAX,
         Element::Around((across, _), inner) => {
             let inner = wide(inner, measure);
 
@@ -1821,7 +1855,6 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Crumbs(..)
         | Element::Many(_)
         | Element::Middle(_)
-        | Element::Setting { .. }
         | Element::Framed(_)
         | Element::Rows(_)
         | Element::Spot(_)

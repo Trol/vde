@@ -161,6 +161,7 @@ pub struct Frame<M> {
 pub struct Spot<M> {
     pub icon: Icon,
     pub text: String,
+    pub tone: Tone,
     pub is_chosen: bool,
     pub full: Option<f32>,
     pub end: Option<(Icon, M)>,
@@ -190,6 +191,7 @@ impl<M> Spot<M> {
         Self {
             icon,
             text: text.into(),
+            tone: Tone::Plain,
             is_chosen: false,
             full: None,
             end: None,

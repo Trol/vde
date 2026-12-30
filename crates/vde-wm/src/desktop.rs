@@ -147,6 +147,9 @@ impl Desktop {
             origin = free.origin;
         }
 
+        origin.x = origin.x.min(free.right() - size.width).max(free.origin.x);
+        origin.y = origin.y.min(free.bottom() - size.height).max(free.origin.y);
+
         Rect { origin, size }
     }
 

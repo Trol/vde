@@ -219,7 +219,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on.left(
                 text,
                 &spot.text,
-                Ink::of(wear.text, behind).bold_if(spot.is_chosen),
+                Ink::of(self.colour_of(spot.tone), behind).bold_if(spot.is_chosen),
             );
 
             if let Some(full) = spot.full {

@@ -33,8 +33,8 @@ pub struct Around {
 
 pub const SORTED: [(&str, Sorted); 4] = [
     ("Name", Sorted::Name),
-    ("Size", Sorted::Size),
     ("Kind", Sorted::Kind),
+    ("Size", Sorted::Size),
     ("Changed", Sorted::Changed),
 ];
 

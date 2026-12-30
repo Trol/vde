@@ -1,5 +1,6 @@
 mod admin;
 mod choosing;
+mod counts;
 mod doing;
 mod error;
 mod files;

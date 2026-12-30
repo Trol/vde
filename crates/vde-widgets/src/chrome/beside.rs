@@ -230,7 +230,7 @@ fn wanted(tab: &Tab, is_focused: bool, measure: &Measure, look: ChromeLook) -> f
     });
     let name = host.map_or_else(|| tab.name().clone(), |host| tab.name_beside(host));
 
-    let around = measure.of(LEFT + width_of_a_sign(tab) + BETWEEN + RIGHT) + together + chip;
+    let around = measure.of(LEFT + width_of_a_sign(tab, look) + BETWEEN + RIGHT) + together + chip;
     let folder = name.folder.as_ref().map_or(0.0, |folder| {
         measure.width_of(folder) + measure.of(BEFORE_A_FOLDER)
     });
@@ -415,14 +415,14 @@ fn draw_tab(tab: &Tab, placed: &Placed, seen: &Seen<'_>, on: &mut Sketch<'_>) {
     let glyph = Rect::new(
         rect.x + on.of(LEFT),
         rect.y,
-        on.of(width_of_a_sign(tab)),
+        on.of(width_of_a_sign(tab, seen.look)),
         rect.height,
     );
     let mut left = glyph.right() + on.of(BETWEEN);
 
     if tab.is_split() {
         draw_map(tab, glyph, on);
-    } else {
+    } else if !seen.look.has_plain_tabs {
         draw_state(state, glyph, behind, on);
     }
 
@@ -518,6 +518,12 @@ fn draw_map(tab: &Tab, within: Rect, on: &mut Sketch<'_>) {
     }
 }
 
-fn width_of_a_sign(tab: &Tab) -> f32 {
-    if tab.is_split() { MAP_WIDE } else { STATE }
+fn width_of_a_sign(tab: &Tab, look: ChromeLook) -> f32 {
+    if tab.is_split() {
+        MAP_WIDE
+    } else if look.has_plain_tabs {
+        0.0
+    } else {
+        STATE
+    }
 }

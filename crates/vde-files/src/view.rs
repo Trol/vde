@@ -13,19 +13,20 @@ use vde_programs::{Entry as Program, FOLDER};
 use vde_shares::{Address, Joined, Neighbour};
 use vde_status::{Drive, Make};
 use vde_toolkit::{
-    Button, Carried, Cell, Column, Crumb, Element, Head, Item, Leaf, Line, Many, Menus, Picks,
-    Setting, Text, Tone, Typing,
+    Button, Carried, Cell, Column, Crumb, Element, Frame, Head, Item, Leaf, Line, Many, Menus,
+    Picks, Setting, Spot, Text, Tone, Typing,
     config::{self, Arranged, Sorted},
     widgets::{Icon, Number, Size},
 };
 use vde_work::{
-    Allowed, Clash, Entry, May, UNKNOWN, Weight, Whose, can_be_run, is_a_bin, is_a_name, name_of,
-    spelled, title_of,
+    Allowed, Clash, Entry, May, UNKNOWN, Weight, Whose, can_be_run, is_a_bin, is_a_name,
+    is_far_away, name_of, spelled, title_of,
 };
 
 use crate::{
     admin::Asking,
     choosing,
+    counts::Counts,
     doing::{Deed, Running},
     files::{Arranging, Files, Message},
     menus::{self, Around, Menu, SORTED},
@@ -46,11 +47,11 @@ pub const UNLOCKING: &str = "unlocking";
 pub const VISITING: &str = "visiting";
 pub const TROUBLES: &str = "troubles";
 
-const SIZE: f32 = 86.0;
-const KIND: f32 = 170.0;
-const CHANGED: f32 = 140.0;
+const SIZE: f32 = 110.0;
+const KIND: f32 = 180.0;
+const CHANGED: f32 = 170.0;
 const FINER: u32 = 2;
-const IN_A_LINE: u32 = 20;
+const IN_A_LINE: u32 = 26;
 
 struct Shown {
     listing: Listing,
@@ -61,15 +62,19 @@ struct Shown {
     now: ZonedDateTime,
     dates: Dates,
     cut: Rc<HashSet<PathBuf>>,
+    counts: Option<Rc<Counts>>,
 }
 
 pub fn of(files: &Files) -> Element<Message> {
-    const ASIDE: f32 = 176.0;
+    const BESIDE: f32 = 10.0;
+    const ABOVE: f32 = 8.0;
 
-    let mut parts = vec![toolbar(files)];
+    let is_admin = files.admin.helper().is_some();
+    let mut head = vec![toolbar(files)];
+    let mut foot: Vec<Element<Message>> = files.doing.running.iter().filter_map(going).collect();
 
-    if files.admin.helper().is_some() {
-        parts.push(Element::row(vec![
+    if is_admin {
+        head.push(Element::row(vec![
             Element::toned(
                 "You are the administrator: what you change here may break this computer",
                 Tone::Warning,
@@ -79,24 +84,28 @@ pub fn of(files: &Files) -> Element<Message> {
         ]));
     }
 
-    if files.by.arranged == Arranged::List && !files.shown().listing.order.is_empty() {
-        parts.push(heads(&files.by));
+    match &files.chooser {
+        Some(chooser) => foot.extend(choosing::foot(files, chooser)),
+        None => foot.push(told_below(files)),
     }
 
     let into = files.shown().path().to_path_buf();
+    let is_a_list = files.by.arranged == Arranged::List && !files.shown().listing.order.is_empty();
+    let body = if is_a_list {
+        Element::column(vec![
+            Element::around(BESIDE, ABOVE / 2.0, heads(&files.by)),
+            contents(files, into, (BESIDE, 0.0)),
+        ])
+    } else {
+        contents(files, into, (BESIDE, ABOVE))
+    };
 
-    parts.push(contents(files, into));
-    parts.extend(files.doing.running.iter().filter_map(going));
-
-    match &files.chooser {
-        Some(chooser) => parts.extend(choosing::foot(files, chooser)),
-        None => parts.push(foot(files)),
-    }
-
-    Element::row(vec![
-        Element::at_most(ASIDE, Element::scrolled("places", places(files))),
-        Element::column(parts),
-    ])
+    Element::framed(Frame {
+        aside: Element::scrolled("places", places(files)),
+        head: Some(Element::column(head)),
+        body,
+        foot: Some(Element::column(foot)),
+    })
 }
 
 fn toolbar(files: &Files) -> Element<Message> {
@@ -143,23 +152,31 @@ fn toolbar(files: &Files) -> Element<Message> {
             "Find in this folder",
         ),
     };
-    let arranged = match files.by.arranged {
-        Arranged::Grid => (Icon::Rows, Arranged::List, "Show a list"),
-        Arranged::List => (Icon::Grid, Arranged::Grid, "Show icons"),
-    };
+    let arranged = |icon, arranged| (icon, Message::Arrange(Arranging::As(arranged)));
+    let shown_as = Element::setting(
+        "",
+        "",
+        Setting::Icons {
+            options: vec![
+                arranged(Icon::Grid, Arranged::Grid),
+                arranged(Icon::List, Arranged::List),
+            ],
+            chosen: Some(match files.by.arranged {
+                Arranged::Grid => 0,
+                Arranged::List => 1,
+            }),
+        },
+        None,
+    );
 
     Element::row(vec![
-        step(Icon::Left, Step::Back, "Back"),
-        step(Icon::Right, Step::Forward, "Forward"),
-        Element::icon(Icon::Up, above).told("The folder above"),
+        step(Icon::Back, Step::Back, "Back"),
+        step(Icon::Arrow, Step::Forward, "Forward"),
+        Element::icon(Icon::Above, above).told("The folder above"),
         path,
         Element::icon(seeking.0, Some(seeking.1)).told(seeking.2),
-        Element::icon(
-            arranged.0,
-            Some(Message::Arrange(Arranging::As(arranged.1))),
-        )
-        .told(arranged.2),
-        Element::icon(Icon::Settings, None)
+        shown_as,
+        Element::icon(Icon::Sliders, None)
             .told("How files are shown")
             .raises(ARRANGING),
     ])
@@ -208,110 +225,137 @@ fn crumbs(path: &Path, files: &Files) -> Vec<Crumb<Message>> {
 }
 
 fn places(files: &Files) -> Element<Message> {
-    let item = |place: &Place, is_a_favourite: bool| {
+    let of_a_place = |place: &Place, is_a_favourite: bool| {
         let (path, into) = (place.path.clone(), place.path.clone());
 
-        Element::Item(Item {
-            icon: Some(Icon::Folder),
-            picture: icon(&files.pictures, place.icon, 20),
-            text: place.name.clone(),
-            tone: Tone::Plain,
-            about: String::new(),
+        Element::Spot(Spot {
             is_chosen: files.shown().path() == place.path,
-            means: Some(Message::Go(path.clone())),
             menu: Some(Rc::new(move || {
                 menus::of_a_place(path.clone(), is_a_favourite)
             })),
+            ..Spot::of(place.sign, &place.name, Message::Go(place.path.clone()))
         })
         .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
     };
-    let mut parts: Vec<Element<Message>> = files
+    let Places { own, favourites } = &*files.places;
+    let groups = [
+        (
+            "Places",
+            own.iter().map(|place| of_a_place(place, false)).collect(),
+        ),
+        (
+            "Favourites",
+            favourites
+                .iter()
+                .map(|place| of_a_place(place, true))
+                .collect(),
+        ),
+        (
+            "Drives",
+            [this_computer(files)]
+                .into_iter()
+                .chain(
+                    files
+                        .plugged
+                        .drives
+                        .iter()
+                        .map(|drive| drive_of(files, drive)),
+                )
+                .collect(),
+        ),
+        (
+            "Network",
+            files
+                .shares
+                .joined
+                .iter()
+                .map(|share| share_of(files, share))
+                .chain(files.shares.around.iter().map(neighbour_of))
+                .chain([Element::Spot(Spot::of(
+                    Icon::Plus,
+                    "Connect to a share",
+                    Message::Net(Net::Connect),
+                ))])
+                .collect::<Vec<_>>(),
+        ),
+    ];
+
+    Element::column(
+        groups
+            .into_iter()
+            .filter(|(_, spots)| !spots.is_empty())
+            .flat_map(|(name, spots)| [heading(name)].into_iter().chain(spots))
+            .collect(),
+    )
+}
+
+fn heading(name: &str) -> Element<Message> {
+    const BESIDE: f32 = 11.0;
+    const ABOVE: f32 = 2.0;
+
+    Element::around(BESIDE, ABOVE, Element::label(name))
+}
+
+fn is_a_part_of_the_computer(files: &Files) -> bool {
+    let path = files.shown().path();
+    let is_below = |at: &Path| path.starts_with(at);
+    let is_a_place = files
         .places
         .own
         .iter()
-        .map(|place| item(place, false))
-        .collect();
+        .chain(&files.places.favourites)
+        .any(|place| is_below(&place.path));
+    let is_a_drive = files
+        .plugged
+        .drives
+        .iter()
+        .filter_map(|drive| drive.at.as_deref())
+        .any(is_below);
+    let is_a_share = files.shares.joined.iter().any(|share| is_below(&share.at));
 
-    if !files.plugged.drives.is_empty() {
-        parts.push(heading("Drives"));
-        parts.extend(
-            files
-                .plugged
-                .drives
-                .iter()
-                .map(|drive| drive_of(files, drive)),
-        );
-    }
+    !is_a_place && !is_a_drive && !is_a_share
+}
 
-    parts.push(heading("Network"));
-    parts.extend(
-        files
-            .shares
-            .joined
-            .iter()
-            .map(|share| share_of(files, share)),
-    );
-    parts.extend(files.shares.around.iter().map(neighbour_of));
-    parts.push(plain_item(
-        Icon::Plus,
-        "Connect to a share".to_owned(),
-        Tone::Faint,
-        Message::Net(Net::Connect),
-    ));
+fn this_computer(files: &Files) -> Element<Message> {
+    let root = PathBuf::from(plugged::THIS_COMPUTER);
+    let (full, into) = (files.plugged.full.get(&root).copied(), root.clone());
+    let of_the_menu = root.clone();
 
-    if !files.places.favourites.is_empty() {
-        parts.push(heading("Favourites"));
-        parts.extend(
-            files
-                .places
-                .favourites
-                .iter()
-                .map(|place| item(place, true)),
-        );
-    }
-
-    Element::column(parts)
+    Element::Spot(Spot {
+        full,
+        is_chosen: is_a_part_of_the_computer(files),
+        menu: Some(Rc::new(move || {
+            menus::of_a_place(of_the_menu.clone(), false)
+        })),
+        ..Spot::of(Icon::Drive, "This computer", Message::Go(root))
+    })
+    .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
 }
 
 fn drive_of(files: &Files, drive: &Drive) -> Element<Message> {
     let of_the_menu = drive.clone();
-    let is_shown = drive
-        .at
-        .as_ref()
-        .is_some_and(|at| files.shown().path().starts_with(at));
-    let item = Element::Item(Item {
-        icon: Some(if drive.is_locked {
-            Icon::Lock
-        } else {
-            Icon::Drive
-        }),
-        picture: (!drive.is_locked)
-            .then(|| icon(&files.pictures, plugged::icon_of(drive), 20))
-            .flatten(),
-        text: plugged::name_of(drive),
-        tone: if drive.at.is_some() {
+    let can_be_let_go = drive.at.is_some() && drive.make != Make::BuiltIn;
+    let at = drive.at.as_ref();
+    let spot = Element::Spot(Spot {
+        tone: if at.is_some() {
             Tone::Plain
         } else {
             Tone::Faint
         },
-        about: String::new(),
-        is_chosen: is_shown,
-        means: Some(Message::Plug(Plug::Open(drive.clone()))),
+        full: at.and_then(|at| files.plugged.full.get(at)).copied(),
+        is_chosen: at.is_some_and(|at| files.shown().path().starts_with(at)),
+        end: can_be_let_go.then(|| (Icon::Eject, Message::Plug(Plug::LetGo(drive.clone())))),
         menu: Some(Rc::new(move || menus::of_a_drive(&of_the_menu))),
+        ..Spot::of(
+            plugged::sign_of(drive),
+            plugged::name_of(drive),
+            Message::Plug(Plug::Open(drive.clone())),
+        )
     });
-    let item = match drive.at.clone() {
-        Some(into) => item.takes(move |paths| Message::Do(Deed::Drop(paths, into.clone()))),
-        None => item,
-    };
 
-    if drive.at.is_some() && drive.make != Make::BuiltIn {
-        Element::row(vec![
-            item,
-            Element::icon(Icon::Eject, Some(Message::Plug(Plug::LetGo(drive.clone()))))
-                .told("Take it out safely"),
-        ])
-    } else {
-        item
+    match drive.at.clone() {
+        Some(into) => spot.takes(move |paths| Message::Do(Deed::Drop(paths, into.clone()))),
+        None => spot,
     }
 }
 
@@ -321,53 +365,24 @@ fn name_of_a_share(files: &Files, share: &Joined) -> String {
 
 fn share_of(files: &Files, share: &Joined) -> Element<Message> {
     let (into, of_the_menu) = (share.at.clone(), share.clone());
-    let item = Element::Item(Item {
-        icon: Some(Icon::Folder),
-        picture: icon(&files.pictures, "folder-remote", 20),
-        text: share.share.clone(),
-        tone: Tone::Plain,
-        about: String::new(),
+
+    Element::Spot(Spot {
         is_chosen: files.shown().path().starts_with(&share.at),
-        means: Some(Message::Go(share.at.clone())),
+        end: is_let_go_here(share)
+            .then(|| (Icon::Eject, Message::Net(Net::LetGo(share.at.clone())))),
         menu: Some(Rc::new(move || menus::of_a_share(&of_the_menu))),
+        ..Spot::of(Icon::Network, &share.share, Message::Go(share.at.clone()))
     })
     .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
-    .told(name_of_a_share(files, share));
-
-    if !is_let_go_here(share) {
-        return item;
-    }
-
-    Element::row(vec![
-        item,
-        Element::icon(
-            Icon::Eject,
-            Some(Message::Net(Net::LetGo(share.at.clone()))),
-        )
-        .told("Let it go"),
-    ])
+    .told(name_of_a_share(files, share))
 }
 
 fn neighbour_of(neighbour: &Neighbour) -> Element<Message> {
-    plain_item(
-        Icon::Network,
-        neighbour.name.clone(),
-        Tone::Plain,
+    Element::Spot(Spot::of(
+        Icon::Screen,
+        &neighbour.name,
         Message::Net(Net::Visit(Address::of_a_host(&neighbour.address))),
-    )
-}
-
-fn plain_item(icon: Icon, text: String, tone: Tone, means: Message) -> Element<Message> {
-    Element::Item(Item {
-        icon: Some(icon),
-        picture: None,
-        text,
-        tone,
-        about: String::new(),
-        is_chosen: false,
-        means: Some(means),
-        menu: None,
-    })
+    ))
 }
 
 pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
@@ -519,8 +534,8 @@ fn heads(by: &config::Files) -> Element<Message> {
     )
 }
 
-fn contents(files: &Files, into: PathBuf) -> Element<Message> {
-    const LINE: f32 = 30.0;
+fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Element<Message> {
+    const LINE: f32 = 42.0;
     const AROUND: f32 = 22.0;
     const TWO_LINES: f32 = 36.0;
 
@@ -560,6 +575,7 @@ fn contents(files: &Files, into: PathBuf) -> Element<Message> {
         now: ZonedDateTime::now(),
         dates: files.dates,
         cut: Rc::clone(&files.doing.cut),
+        counts: (!is_far_away(seen.path())).then(|| Rc::clone(&files.counts)),
     };
     let (wide, tall) = match files.by.arranged {
         Arranged::Grid => (
@@ -569,23 +585,22 @@ fn contents(files: &Files, into: PathBuf) -> Element<Message> {
         Arranged::List => (None, LINE * files.text.max(1.0)),
     };
 
-    Element::scrolled(
-        key,
-        Element::Many(Many {
-            is_ruled: false,
-            count: seen.listing.order.len(),
-            wide,
-            tall,
-            made: Rc::new(move |place| shown.element(place)),
-            picks: Some(Picks {
-                chosen: Rc::clone(&seen.listing.chosen),
-                said: Rc::new(Message::Picked),
-                menu: Some(menu_from(files, menus::of_the_folder)),
-                gives: Some(what_is_carried(files, &seen.listing)),
-            }),
-        })
-        .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone()))),
-    )
+    let many = Element::Many(Many {
+        is_ruled: files.by.arranged == Arranged::List,
+        count: seen.listing.order.len(),
+        wide,
+        tall,
+        made: Rc::new(move |place| shown.element(place)),
+        picks: Some(Picks {
+            chosen: Rc::clone(&seen.listing.chosen),
+            said: Rc::new(Message::Picked),
+            menu: Some(menu_from(files, menus::of_the_folder)),
+            gives: Some(what_is_carried(files, &seen.listing)),
+        }),
+    })
+    .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())));
+
+    Element::scrolled(key, Element::around(beside, above, many))
 }
 
 fn menu_from(files: &Files, menu: fn(&Around) -> Menu) -> Menus<Message> {
@@ -661,15 +676,14 @@ impl Shown {
             .get(&entry.kind)
             .cloned()
             .unwrap_or_default();
+        let size = if entry.is_broken {
+            String::new()
+        } else if entry.is_folder {
+            self.count_of(entry)
+        } else {
+            sized(entry.size)
+        };
         let told = [
-            (
-                if entry.is_folder || entry.is_broken {
-                    String::new()
-                } else {
-                    sized(entry.size)
-                },
-                SIZE,
-            ),
             (
                 match (entry.is_broken, entry.is_link) {
                     (true, _) => "Broken link".to_owned(),
@@ -678,12 +692,22 @@ impl Shown {
                 },
                 KIND,
             ),
+            (size, SIZE),
             (when(entry.changed, &self.now, &self.dates), CHANGED),
         ];
 
         told.into_iter()
             .map(|(text, wide)| Column { text, wide })
             .collect()
+    }
+
+    fn count_of(&self, entry: &Entry) -> String {
+        self.counts
+            .as_ref()
+            .filter(|_| !entry.is_link)
+            .and_then(|counts| counts.of(self.listing.folder.path.join(&entry.name), entry.changed))
+            .map(|count| count.told(self.by.shows_hidden))
+            .unwrap_or_default()
     }
 
     fn picture_of(&self, entry: &Entry, side: u32) -> Option<Picture> {
@@ -719,24 +743,25 @@ fn icon(pictures: &Pictures, name: &str, side: u32) -> Option<Picture> {
     })
 }
 
-fn foot(files: &Files) -> Element<Message> {
+fn told_below(files: &Files) -> Element<Message> {
     let seen = files.shown();
+    let whole = seen.listing.order.len();
     let chosen: Vec<&Entry> = seen.listing.chosen_entries().collect();
-    let told = match chosen.as_slice() {
-        [] if seen.asked.is_some() && seen.listing.folder.entries.is_empty() => {
+    let told = if chosen.is_empty() {
+        if seen.asked.is_some() && seen.listing.folder.entries.is_empty() {
             "Reading…".to_owned()
+        } else {
+            counted(whole)
         }
-        [] => counted(seen.listing.order.len()),
-        [entry] if entry.is_folder => entry.shown.clone(),
-        [entry] => format!("{}, {}", entry.shown, sized(entry.size)),
-        several => {
-            let size = several
-                .iter()
-                .filter(|entry| !entry.is_folder)
-                .map(|entry| entry.size)
-                .sum();
+    } else {
+        let files_alone = || chosen.iter().filter(|entry| !entry.is_folder);
+        let size = files_alone().map(|entry| entry.size).sum();
+        let of_all = format!("{} of {whole} chosen", chosen.len());
 
-            format!("{} chosen, {}", several.len(), sized(size))
+        if files_alone().next().is_none() {
+            of_all
+        } else {
+            format!("{of_all} · {}", sized(size))
         }
     };
     let free = seen
@@ -1329,15 +1354,6 @@ fn in_a_square(picture: &Pixels, side: i32) -> Pixels {
     }
 
     square
-}
-
-fn heading(text: &str) -> Element<Message> {
-    Element::Text(Text {
-        text: text.to_owned(),
-        size: Size::Small,
-        tone: Tone::Faint,
-        is_bold: true,
-    })
 }
 
 fn small(text: String) -> Element<Message> {

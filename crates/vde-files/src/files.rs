@@ -25,6 +25,7 @@ use vde_work::{Folder, Trouble, Why, title_of};
 use crate::{
     admin::{Admin, Asking, Pending},
     choosing::{self, Choice, Chooser},
+    counts::{Count, Counted, Counts},
     doing::{Deed, Doing, Naming},
     error::Error,
     pictures::{Pictures, Wanted},
@@ -55,6 +56,7 @@ pub enum Message {
     Up,
     Read(TabId, u64, Arc<Result<Folder, Trouble>>),
     Changed(PathBuf),
+    Counted(Counted, Option<Count>),
     Drawn(Wanted, Option<Picture>),
     Programs(Arc<Openers>),
     Picked(Pick),
@@ -98,6 +100,7 @@ pub struct Files {
     pub mimes: Arc<Mimes>,
     pub openers: Arc<Openers>,
     pub pictures: Rc<Pictures>,
+    pub counts: Rc<Counts>,
     pub places: Rc<Places>,
     pub typed: Option<String>,
     pub opening: Opening,
@@ -146,6 +149,7 @@ impl Files {
             mimes: Arc::new(Mimes::load()),
             openers: Arc::default(),
             pictures: Rc::default(),
+            counts: Rc::default(),
             places: Rc::default(),
             typed: None,
             opening: Opening::default(),
@@ -244,6 +248,7 @@ impl Files {
                 }
 
                 self.watch_what_is_shown();
+                self.plugged.measure(desk);
 
                 if let Some(paths) = self.tells_about.take() {
                     self.update(Message::Do(Deed::TellAbout(paths)), desk);
@@ -667,9 +672,16 @@ impl App for Files {
     }
 
     fn size(&self) -> Size {
+        if self.chooser.is_some() {
+            return Size {
+                width: 940,
+                height: 620,
+            };
+        }
+
         Size {
-            width: 960,
-            height: 640,
+            width: 1100,
+            height: 720,
         }
     }
 
@@ -692,9 +704,13 @@ impl App for Files {
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
         let (drawn, changed, programs) = (desk.post(), desk.post(), desk.post());
+        let counted = desk.post();
 
         self.pictures = Rc::new(Pictures::drawn_by(&self.mimes, move |wanted, picture| {
             drawn.send(Message::Drawn(wanted, picture))
+        }));
+        self.counts = Rc::new(Counts::made_by(move |what, count| {
+            counted.send(Message::Counted(what, count))
         }));
         self.watch = Watch::new(move |folder| changed.send(Message::Changed(folder)));
         self.places = Rc::new(Places::here());
@@ -778,6 +794,7 @@ impl App for Files {
             Message::Up => self.go_up(desk),
             Message::Read(tab, number, read) => self.take(tab, number, &read, desk),
             Message::Changed(folder) => self.read_again(&folder, desk),
+            Message::Counted(what, count) => self.counts.learn(what, count),
             Message::Drawn(wanted, picture) => self.pictures.learn(wanted, picture),
             Message::Programs(openers) => self.openers = openers,
             Message::Picked(pick) => self.pick(pick, desk),

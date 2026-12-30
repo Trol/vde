@@ -25,12 +25,12 @@ use vde_work::{Asked, Choosing, Chosen, Rule, Sort, answered_by};
 use crate::{
     error::Result,
     pages::{
-        GROUPS, Page,
-        accent::{self, Own},
+        GROUPS, Page, accent,
         appearance::{self, Packs, Walls},
         beginning::{self, Beginning},
         connections::{Connections, Heard},
         keyboard::{self, Layout},
+        picker::{self, Own},
         screens::{Known, Screens},
     },
     sheet::{Body, Change, Group},
@@ -71,7 +71,7 @@ pub enum Message {
     SeekInTheLeaf(String),
     Change(Change),
     Take(Change),
-    OwnColour(accent::Part, Stroke),
+    OwnColour(picker::Part, Stroke),
     WriteAColour(String),
     PickAScreen(String),
     Stroke(Stroke),

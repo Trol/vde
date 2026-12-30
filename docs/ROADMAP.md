@@ -86,7 +86,6 @@ seen answer sooner goes first.
 
 ## 6. Applications
 
-- [M] `vde-files` in the look of the settings: the same side, rows and foot.
 - [L] A program to read and write text in.
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.

@@ -58,6 +58,7 @@ pub struct ChromeLook {
     pub style: TabStyle,
     pub thickness: Thickness,
     pub has_an_icon: bool,
+    pub has_plain_tabs: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -508,6 +509,7 @@ mod tests {
         style: TabStyle::Filled,
         thickness: Thickness::Usual,
         has_an_icon: false,
+        has_plain_tabs: false,
     };
 
     fn measure() -> Measure {

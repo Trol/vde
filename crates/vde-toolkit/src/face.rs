@@ -306,7 +306,9 @@ impl<A: App> Face<A> {
             return;
         }
 
-        self.changing = (!self.is_still).then(|| Changing {
+        let is_led = matches!(self.holding, Some(Holding::Stroke(_)));
+
+        self.changing = (!self.is_still && !is_led).then(|| Changing {
             from: self.worn(now),
             began: now,
         });
@@ -536,6 +538,7 @@ impl<A: App> Face<A> {
                 TitleBars::Large => Thickness::Large,
             },
             has_an_icon: self.icon().is_some(),
+            has_plain_tabs: true,
             ..self.extent.chrome_look()
         }
     }

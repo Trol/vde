@@ -147,7 +147,7 @@ impl Folder {
                 }
 
                 Ok(Self {
-                    space: space_at(&path),
+                    space: Space::at(&path),
                     path,
                     entries,
                     kinds,
@@ -193,13 +193,35 @@ pub fn title_of(path: &Path) -> String {
     }
 }
 
-fn space_at(path: &Path) -> Option<Space> {
-    let about = rustix::fs::statvfs(path).ok()?;
+impl Space {
+    pub fn at(path: &Path) -> Option<Self> {
+        let about = rustix::fs::statvfs(path).ok()?;
 
-    Some(Space {
-        free: about.f_bavail * about.f_frsize,
-        whole: about.f_blocks * about.f_frsize,
-    })
+        Some(Self {
+            free: about.f_bavail * about.f_frsize,
+            whole: about.f_blocks * about.f_frsize,
+        })
+    }
+
+    pub fn full(&self) -> f32 {
+        let taken = self.whole.saturating_sub(self.free);
+
+        (taken as f64 / self.whole.max(1) as f64) as f32
+    }
+}
+
+pub fn is_far_away(path: &Path) -> bool {
+    const FAR: [i64; 7] = [
+        0x6969,
+        0xff53_4d42,
+        0xfe53_4d42,
+        0x517b,
+        0x6573_5546,
+        0x0102_1997,
+        0x00c3_6400,
+    ];
+
+    rustix::fs::statfs(path).is_ok_and(|about| FAR.contains(&(about.f_type & 0xffff_ffff)))
 }
 
 fn entries_of(path: &Path, mimes: &Mimes) -> io::Result<Vec<Entry>> {

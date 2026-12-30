@@ -35,9 +35,9 @@ pub fn when(second: i64, now: &ZonedDateTime, dates: &Dates) -> String {
     let (day, time) = (then.date(), dates.time(then.time()));
 
     if day == now.date() {
-        format!("Today {time}")
+        format!("Today, {time}")
     } else if Some(day) == now.date().yesterday().ok() {
-        format!("Yesterday {time}")
+        format!("Yesterday, {time}")
     } else if day.year() == now.year() {
         format!("{} {time}", dates.day_and_month_in_short(day))
     } else {
@@ -79,8 +79,8 @@ mod tests {
         let told =
             |then: jiff::ZonedDateTime| when(then.timestamp().as_second(), &now, &Dates::default());
 
-        assert_eq!(told(at(2026, 3, 5)), "Today 14:03");
-        assert_eq!(told(at(2026, 3, 4)), "Yesterday 14:03");
+        assert_eq!(told(at(2026, 3, 5)), "Today, 14:03");
+        assert_eq!(told(at(2026, 3, 4)), "Yesterday, 14:03");
         assert_eq!(told(at(2026, 1, 9)), "9 Jan 14:03");
         assert_eq!(told(at(2024, 12, 9)), "9 Dec 2024");
     }

@@ -1,10 +1,14 @@
 use std::{
+    collections::HashMap,
     env,
     path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
 };
 
 use vde_status::{Drive, Drives, Make, OfADrive};
-use vde_toolkit::Desk;
+use vde_toolkit::{Desk, widgets::Icon};
+use vde_work::Space;
 
 use crate::{
     files::{Files, Message},
@@ -13,9 +17,12 @@ use crate::{
     words::sized,
 };
 
+pub const THIS_COMPUTER: &str = "/";
+
 #[derive(Clone, Debug)]
 pub enum Plug {
     Told(OfADrive),
+    Filled(HashMap<PathBuf, f32>),
     Open(Drive),
     LetGo(Drive),
     Typed(String),
@@ -27,6 +34,8 @@ pub struct Plugged {
     pub drives: Vec<Drive>,
     pub locked: Option<Drive>,
     pub secret: String,
+    pub full: HashMap<PathBuf, f32>,
+    measured: Option<Instant>,
     asks: Option<Drives>,
 }
 
@@ -42,6 +51,32 @@ impl Plugged {
         }
     }
 
+    pub fn measure(&mut self, desk: &Desk<Message>) {
+        const EVERY: Duration = Duration::from_secs(3);
+
+        if self.measured.is_some_and(|last| last.elapsed() < EVERY) {
+            return;
+        }
+
+        let post = desk.post();
+        let places: Vec<PathBuf> = self
+            .drives
+            .iter()
+            .filter_map(|drive| drive.at.clone())
+            .chain([PathBuf::from(THIS_COMPUTER)])
+            .collect();
+
+        self.measured = Some(Instant::now());
+        thread::spawn(move || {
+            let full = places
+                .into_iter()
+                .filter_map(|at| Space::at(&at).map(|space| (at, space.full())))
+                .collect();
+
+            post.send(Message::Plug(Plug::Filled(full)))
+        });
+    }
+
     pub fn close_the_lock(&mut self) {
         self.locked = None;
         self.secret.clear();
@@ -51,7 +86,13 @@ impl Plugged {
 impl Files {
     pub fn plug(&mut self, plug: Plug, desk: &mut Desk<Message>) {
         match plug {
-            Plug::Told(OfADrive::All(drives)) => self.plugged.drives = drives,
+            Plug::Told(OfADrive::All(drives)) => {
+                self.plugged.drives = drives;
+                self.plugged.measured = None;
+                self.plugged.measure(desk);
+            }
+
+            Plug::Filled(full) => self.plugged.full = full,
             Plug::Told(OfADrive::Opened(path)) => self.go(path, desk),
             Plug::Told(OfADrive::Failed(why)) if why.is_empty() => {}
             Plug::Told(OfADrive::Failed(why)) => desk.say(why),
@@ -128,10 +169,10 @@ pub fn name_of(drive: &Drive) -> String {
     }
 }
 
-pub const fn icon_of(drive: &Drive) -> &'static str {
-    match drive.make {
-        Make::BuiltIn => "drive-harddisk",
-        Make::Stick => "drive-removable-media-usb",
-        Make::Disc => "media-optical",
+pub const fn sign_of(drive: &Drive) -> Icon {
+    match (drive.is_locked, drive.make) {
+        (true, _) => Icon::Lock,
+        (false, Make::BuiltIn | Make::Disc) => Icon::Drive,
+        (false, Make::Stick) => Icon::Usb,
     }
 }
