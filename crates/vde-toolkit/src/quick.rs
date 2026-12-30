@@ -131,6 +131,12 @@ pub struct Password<M> {
 }
 
 #[derive(Clone)]
+pub struct Unlock<M> {
+    pub typing: SecretTyping<M>,
+    pub is_wrong: bool,
+}
+
+#[derive(Clone)]
 pub enum Quick<M> {
     Pairs(Vec<Element<M>>),
     Cluster(Element<M>),
@@ -153,6 +159,7 @@ pub enum Quick<M> {
     Digits(String),
     Centred(String),
     Password(Password<M>),
+    Unlock(Unlock<M>),
 }
 
 impl<M> Row<M> {
@@ -207,6 +214,7 @@ impl<M> Quick<M> {
             Self::Digits(digits) => digits,
             Self::Centred(text) => text,
             Self::Password(password) => &password.typing.key,
+            Self::Unlock(unlock) => &unlock.typing.key,
         }
     }
 

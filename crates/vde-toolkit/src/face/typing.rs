@@ -27,7 +27,7 @@ impl<A: App> Face<A> {
 
         if self.strike(event, now)
             || self.type_over(event, now)
-            || self.tell_the_app(Input::Key(event), now)
+            || self.tell_the_app_of_a_key(event, now)
             || self.is_a_shortcut(event, now)
             || self.zooms_by_a_key(event, now)
         {
@@ -44,6 +44,15 @@ impl<A: App> Face<A> {
         {
             self.walk(event, now);
         }
+    }
+
+    fn tell_the_app_of_a_key(&mut self, event: &KeyEvent, now: Instant) -> bool {
+        self.is_telling_of_a_key = true;
+
+        let is_heeded = self.tell_the_app(Input::Key(event), now);
+
+        self.is_telling_of_a_key = false;
+        is_heeded
     }
 
     fn strike(&mut self, event: &KeyEvent, now: Instant) -> bool {

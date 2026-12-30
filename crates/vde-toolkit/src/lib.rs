@@ -13,6 +13,7 @@ mod greeting;
 pub mod machine;
 mod mirror;
 mod news;
+mod offscreen;
 mod own;
 mod page;
 mod picking;
@@ -45,24 +46,25 @@ pub use crate::{
         run_on_each_screen, run_on_every_screen,
     },
     crew::{Crew, Seat},
-    desk::{Desk, Post, Wish},
+    desk::{Desk, Keys, Post, Wish},
     element::{
-        Afloat, Aside, BarButton, Button, Canvas, Cell, Choice, Column, Crumb, Dialog, Drawn,
-        Drops, Editor, Element, End, Frame, Head, Item, Leads, Leaf, Lettered, Line, Many, Menus,
-        Offer, Offers, Pen, Piece, Placing, Plate, Railed, Said, SecretTyping, Setting, Shown,
-        Shuffle, Sight, Sign, Spot, Stroke, Takes, Text, Tile, Toggle, Tone, Turned, Typing, Way,
-        Written, Zoom,
+        Afloat, Area, Aside, BarButton, Button, Canvas, Cell, Choice, Column, Crumb, Dialog, Drawn,
+        Drops, Editor, Element, End, Frame, Ground, Head, Item, Leads, Leaf, Lettered, Line, Many,
+        Menus, Offer, Offers, Pen, Piece, Placing, Plate, Railed, Said, SecretTyping, Setting,
+        Shown, Shuffle, Sight, Sign, Spot, Stroke, Takes, Text, Tile, Toggle, Tone, Turned, Typing,
+        Way, Wide, Written, Zoom,
     },
     error::{Error, Result},
     extent::Extent,
     greeting::{Face, Greeting, Guest, Hangs, Hung, PasswordPill, Tag, Tried, Word},
     news::{Act, Art, Caption, Cut, Left, Level, Lies, News, Reply, Weight},
+    offscreen::Offscreen,
     own::{OwnAsked, OwnSettings, Rows},
     picking::{Carried, Chosen, Pick, Picks},
     plea::{Plea, darkened},
     quick::{
         Beside, Blank, Chip, Heed, Lead, Mark, Password, Quick, Row, RowEnd, Seek, Slider, Square,
-        Switch, Title,
+        Switch, Title, Unlock,
     },
     resting::Resting,
     starting::said_to_a_new_program,

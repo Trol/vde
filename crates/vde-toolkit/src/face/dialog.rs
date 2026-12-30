@@ -40,7 +40,7 @@ impl<M> From<Dialog<M>> for Front<M> {
             icon: dialog.icon,
             view: dialog.view,
             wide: dialog.wide,
-            tall: Some(dialog.tall),
+            tall: Some(dialog.tall).filter(|tall| *tall > 0.0),
             closing: Deed::Say(dialog.closed),
         }
     }

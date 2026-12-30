@@ -269,6 +269,16 @@ impl Clerk {
         self.office.lock().desk.has_a_cut()
     }
 
+    pub fn takes_back_the_secret(&self, serial: u32) {
+        let desk = &mut self.office.lock().desk;
+
+        if desk.forgets_the_secret()
+            && let Some(data) = &desk.data
+        {
+            data.set_selection(None, serial);
+        }
+    }
+
     pub fn forget_the_cut(&self, serial: u32) {
         let desk = &mut self.office.lock().desk;
 
@@ -348,7 +358,7 @@ impl Clerk {
         let desk = &self.office.lock().desk;
 
         if let Some(given) = desk.copied.get(&clipboard) {
-            return Some(given.text.to_string());
+            return Some(given.text.reveal().to_owned());
         }
 
         let (offer, offered) = desk.offers.get(&clipboard)?;
@@ -400,6 +410,19 @@ impl Desk {
             .get(&Clipboard::Clipboard)
             .and_then(|given| given.files.as_ref())
             .is_some_and(|files| files.are_cut)
+    }
+
+    fn forgets_the_secret(&mut self) -> bool {
+        let is_still_ours = self
+            .copied
+            .get(&Clipboard::Clipboard)
+            .is_some_and(|given| given.is_a_secret());
+
+        if is_still_ours {
+            self.copied.remove(&Clipboard::Clipboard);
+        }
+
+        is_still_ours
     }
 
     fn accept_the_drag(&mut self, from: &WlSurface, accepts: bool) {
@@ -895,5 +918,36 @@ impl Dispatch<ZwpPrimarySelectionSourceV1, Arc<Given>> for Desk {
 
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use vde_core::Secret;
+
+    use super::Desk;
+    use crate::{Clipboard, given::Given};
+
+    #[test]
+    fn a_secret_is_taken_back_only_while_the_clipboard_still_holds_it() {
+        let holding = |given: Given| {
+            let mut desk = Desk::default();
+
+            desk.copied.insert(Clipboard::Clipboard, Arc::new(given));
+            desk
+        };
+        let mut ours = holding(Given::of_a_secret(&Secret::of("hunter2")));
+        let mut text = holding(Given::of_text("hello"));
+        let mut taken_over = holding(Given::of_a_secret(&Secret::of("hunter2")));
+
+        taken_over.offer(Clipboard::Clipboard, None);
+
+        assert!(ours.forgets_the_secret());
+        assert!(!ours.forgets_the_secret());
+        assert!(!text.forgets_the_secret());
+        assert!(text.copied.contains_key(&Clipboard::Clipboard));
+        assert!(!taken_over.forgets_the_secret());
     }
 }

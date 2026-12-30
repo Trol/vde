@@ -1,0 +1,169 @@
+use vde_core::Rgb;
+use vde_widgets::{Entrance, Measure, Rect, Wear, mixed};
+
+use super::{Pen, RADIUS, named, tall, wide};
+use crate::element::{Area, Ground, Wide};
+
+const CARD: f32 = 10.0;
+const BUTTON: f32 = 7.0;
+const WELL: f32 = 8.0;
+const INSIDE_A_ROW: f32 = 3.0;
+
+fn ground_of(ground: Ground, wear: &Wear, behind: Rgb) -> Rgb {
+    match ground {
+        Ground::Clear => behind,
+        Ground::Button => {
+            if behind == wear.raised {
+                wear.lifted
+            } else {
+                wear.raised
+            }
+        }
+        Ground::Bar => wear.bar,
+        Ground::Card | Ground::Strip => wear.raised,
+        Ground::Well => wear.ground,
+        Ground::Warning => mixed(wear.ground, wear.warning, 0.13),
+    }
+}
+
+impl<M: Clone> Pen<'_, '_, M> {
+    pub(super) fn draw_an_area(&mut self, area: &Area<M>, rect: Rect) {
+        const RISES_BY: f32 = 8.0;
+
+        if area.ground != Ground::Strip {
+            self.draw_an_area_where_it_lies(area, rect);
+            return;
+        }
+
+        self.on
+            .enter(Entrance::Of(named(("area", &area.key))), (0.0, RISES_BY));
+        self.draw_an_area_where_it_lies(area, rect);
+        self.on.entered();
+    }
+
+    fn draw_an_area_where_it_lies(&mut self, area: &Area<M>, rect: Rect) {
+        let wear = *self.on.wear;
+        let who = who_of_an_area(&area.key);
+        let can_be_pressed = area.means.is_some() || area.menu.is_some();
+        let is_pointed = can_be_pressed && self.is_pointed(rect);
+        let is_held = is_pointed && self.look.held == Some(who);
+        let radius = self.on.of(match area.ground {
+            Ground::Clear => RADIUS + 1.0,
+            Ground::Bar => 0.0,
+            Ground::Card | Ground::Strip => CARD,
+            Ground::Well | Ground::Warning => WELL,
+            Ground::Button => BUTTON,
+        });
+
+        let rest = if area.is_chosen {
+            mixed(wear.ground, wear.accent, 0.2)
+        } else {
+            ground_of(area.ground, &wear, self.behind)
+        };
+        let over = if rest == wear.raised {
+            mixed(rest, wear.text, 0.06)
+        } else {
+            mixed(rest, wear.text, 0.07)
+        };
+        let behind = if is_held {
+            mixed(rest, wear.text, 0.13)
+        } else if is_pointed && !area.is_chosen {
+            over
+        } else {
+            rest
+        };
+
+        if rest != self.behind {
+            self.on.fill(rect, rest, radius);
+        }
+
+        if can_be_pressed {
+            self.on.glow(
+                ("area", who),
+                rect,
+                over,
+                radius,
+                is_pointed && !area.is_chosen && !is_held,
+            );
+        }
+
+        if is_held {
+            self.on.fill(rect, behind, radius);
+        }
+
+        if area.ground == Ground::Bar {
+            let (thin, line) = (self.on.thin(), wear.line);
+            let edge = Rect {
+                x: rect.right() - thin,
+                width: thin,
+                ..rect
+            };
+
+            self.on.fill(edge, line, 0.0);
+        }
+
+        self.areas.push((who, area.key.clone()));
+
+        if can_be_pressed {
+            let deed = self.deed_of(area.means.as_ref(), area.menu.as_ref());
+
+            self.target(who, rect, deed, area.menu.clone());
+
+            if let (Some(told), Some(target)) = (&area.told, self.targets.last_mut()) {
+                target.told = Some(told.clone());
+            }
+        }
+
+        let (across, down) = (self.on.of(area.around.0), self.on.of(area.around.1));
+        let width = (rect.width - 2.0 * across).max(1.0);
+        let height = (rect.height - 2.0 * down).max(0.0);
+        let inner = if super::stretches(&area.inner) {
+            height
+        } else {
+            tall(&area.inner, width, self.on.measure).min(height)
+        };
+        let within = Rect::new(
+            rect.x + across,
+            (rect.y + (rect.height - inner) / 2.0).round(),
+            width,
+            inner,
+        );
+        let outer = std::mem::replace(&mut self.behind, behind);
+
+        self.draw(&area.inner, within, named((who, "within")));
+        self.behind = outer;
+
+        if can_be_pressed {
+            let ring = self.on.of(INSIDE_A_ROW);
+
+            self.ring(who, rect.inset(ring));
+        }
+    }
+}
+
+pub fn who_of_an_area(key: &str) -> u64 {
+    named(("area", key))
+}
+
+pub fn wide_of_an_area<M>(area: &Area<M>, measure: &Measure) -> f32 {
+    match area.wide {
+        Wide::Stretched => f32::MAX,
+        Wide::Fixed(wide_as) => measure.of(wide_as),
+        Wide::Snug => {
+            let inner = wide(&area.inner, measure);
+
+            if inner < f32::MAX {
+                inner + 2.0 * measure.of(area.around.0)
+            } else {
+                inner
+            }
+        }
+    }
+}
+
+pub fn tall_of_an_area<M>(area: &Area<M>, width: f32, measure: &Measure) -> f32 {
+    let within = (width - 2.0 * measure.of(area.around.0)).max(1.0);
+
+    (tall(&area.inner, within, measure) + 2.0 * measure.of(area.around.1))
+        .max(measure.of(area.least))
+}

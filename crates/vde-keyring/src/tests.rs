@@ -1,0 +1,1157 @@
+use std::{
+    collections::VecDeque,
+    env, fs,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    process,
+    sync::mpsc::{Receiver, Sender, channel},
+    time::{Duration, Instant},
+};
+
+use vde_core::{Key, KeyEvent, Modifiers, Secret, Stroke};
+use vde_password::Checker;
+use vde_toolkit::{Offscreen, Wish, config::Settings, widgets::Measure};
+use vde_vault::{
+    Bytes, Change, Id, Item, Listed, Outcome, PASSING, Place, Read, Recipe, Reply, Request, Ring,
+    RingChange, Rule, Stands, USUAL,
+};
+
+use crate::{
+    app::{Asks, CLIPBOARD_KEEPS, Editing, Keyring, Message, Page, Stage, UNDO_LASTS, Unlocking},
+    error::{NotBroughtBack, Refusal},
+    keeper::{Answer, Errand, Hands, Keeper, Purpose, Reach, Who, written_for_the_person_alone},
+};
+
+const MAIL_SECRET: &str = "correct-horse-mail";
+const TOKEN_SECRET: &str = "ghp-made-up-token";
+const THUNDERBIRD: &str = "/usr/bin/thunderbird";
+const GH: &str = "/usr/bin/gh";
+const FIREFOX: &str = "/usr/bin/firefox";
+
+struct Window {
+    face: Offscreen<Keyring>,
+}
+
+struct Scripted {
+    replies: VecDeque<Reply>,
+    told: Sender<String>,
+}
+
+struct Scripts {
+    lines: VecDeque<Vec<Reply>>,
+    told: Sender<String>,
+}
+
+impl Window {
+    fn of_nothing() -> Self {
+        let face = Offscreen::of(
+            Keyring::default(),
+            &Settings::default(),
+            Measure::like(1.0, 8.0, 17.0),
+        );
+
+        let mut window = Self { face };
+
+        assert_eq!(window.errands(), [Errand::Looks]);
+
+        window
+    }
+
+    fn with(listed: Listed) -> Self {
+        let mut window = Self::of_nothing();
+
+        window.answers(Answer::Listed(listed));
+        window.wishes();
+        window
+    }
+
+    fn app(&self) -> &Keyring {
+        self.face.app()
+    }
+
+    fn says(&mut self, message: Message) {
+        self.face.says(message);
+    }
+
+    fn answers(&mut self, answer: Answer) {
+        self.says(Message::Answered(answer));
+    }
+
+    fn strikes(&mut self, key: Key, modifiers: Modifiers) {
+        let text = match key {
+            Key::Letter(letter) if modifiers.is_empty() => letter.to_string(),
+            _ => String::new(),
+        };
+        let event = KeyEvent {
+            key,
+            on_a_latin_layout: None,
+            modifiers,
+            text,
+            shifted: None,
+            stroke: Stroke::Press,
+        };
+
+        self.face.types(&event);
+    }
+
+    fn errands(&mut self) -> Vec<Errand> {
+        std::mem::take(&mut self.face.app_mut().errands)
+    }
+
+    fn wishes(&mut self) -> Vec<Wish> {
+        self.face.wishes()
+    }
+
+    fn drawn(&self) -> String {
+        format!("{:?}", self.face.shapes())
+    }
+
+    fn reveals(&mut self, place: &Place, value: &str) {
+        self.says(Message::Shows(place.clone()));
+        self.answers(Answer::Revealed(
+            place.clone(),
+            Purpose::Show,
+            Bytes::of(value.as_bytes()),
+        ));
+    }
+}
+
+impl Keeper for Scripted {
+    fn asks(&mut self, request: &Request) -> vde_vault::Result<Reply> {
+        let asked = match request {
+            Request::Opens { is_checked, .. } => format!("opens checked={is_checked}"),
+            other => format!("{other:?}"),
+        };
+
+        self.told.send(asked).unwrap();
+        self.replies.pop_front().ok_or(vde_vault::Error::NoVault)
+    }
+}
+
+impl Reach for Scripts {
+    fn opens_the_door(&mut self) -> vde_vault::Result<Box<dyn Keeper>> {
+        self.told.send("connects".to_owned()).unwrap();
+
+        let replies = self.lines.pop_front().ok_or(vde_vault::Error::NoVault)?;
+
+        Ok(Box::new(Scripted {
+            replies: replies.into(),
+            told: self.told.clone(),
+        }))
+    }
+
+    fn shuts_out_the_others(&mut self) {
+        self.told.send("shuts out".to_owned()).unwrap();
+    }
+}
+
+fn item(id: u64, label: &str, by: &str) -> Item {
+    Item {
+        id: Id(id),
+        label: label.to_owned(),
+        by: by.to_owned(),
+        content: "text/plain".to_owned(),
+        attributes: [("server".to_owned(), "imap.example.org".to_owned())].into(),
+        made: 1_700_000_000,
+        changed: 1_700_000_000 + id,
+        ..Item::default()
+    }
+}
+
+fn listed() -> Listed {
+    let mut mail = item(1, "Mail password", THUNDERBIRD);
+
+    mail.readers = [(FIREFOX.to_owned(), 1_700_000_000)].into();
+
+    Listed {
+        rings: vec![
+            Ring {
+                id: USUAL.to_owned(),
+                items: vec![
+                    mail,
+                    item(2, "Calendar", THUNDERBIRD),
+                    item(3, "Token for github.com", GH),
+                ],
+                ..Ring::default()
+            },
+            Ring {
+                id: "work".to_owned(),
+                label: "Work".to_owned(),
+                items: vec![item(4, "Office door", THUNDERBIRD)],
+                ..Ring::default()
+            },
+            Ring {
+                id: PASSING.to_owned(),
+                ..Ring::default()
+            },
+        ],
+        usual: USUAL.to_owned(),
+        lately: vec![Read {
+            at: 1_700_000_500,
+            program: FIREFOX.to_owned(),
+            item: Id(1),
+            label: "Mail password".to_owned(),
+            came_of_it: Outcome::PersonSaidNo,
+        }],
+        ..Listed::default()
+    }
+}
+
+fn place(ring: &str, id: u64) -> Place {
+    Place {
+        ring: ring.to_owned(),
+        item: Id(id),
+    }
+}
+
+fn mail() -> Place {
+    place(USUAL, 1)
+}
+
+fn calendar() -> Place {
+    place(USUAL, 2)
+}
+
+fn forgets(places: &[Place]) -> Errand {
+    Errand::Tells(
+        places
+            .iter()
+            .map(|place| Request::Changes {
+                place: place.clone(),
+                change: Change::IsForgotten,
+            })
+            .collect(),
+    )
+}
+
+fn stands(is_open: bool, wants_the_former_password: bool) -> Stands {
+    Stands {
+        recipe: Recipe::fresh().unwrap(),
+        is_new: false,
+        is_open,
+        wants_the_former_password,
+    }
+}
+
+fn hands(lines: Vec<Vec<Reply>>) -> (Hands, Receiver<String>) {
+    let (told, heard) = channel();
+    let hands = Hands::over(Scripts {
+        lines: lines.into(),
+        told,
+    });
+
+    (hands, heard)
+}
+
+fn checker_that_takes(right: &str, name: &str) -> (Checker, PathBuf) {
+    let folder = env::temp_dir().join(format!("vde-keyring-{name}-{}", process::id()));
+    let program = folder.join("checker");
+
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        &program,
+        format!("#!/bin/sh\n[ \"$(tr -d '\\0')\" = '{right}' ]\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+
+    (Checker::with(program), folder)
+}
+
+#[test]
+fn the_window_opens_on_the_program_used_first_and_lists_what_it_keeps() {
+    let window = Window::with(listed());
+
+    assert_eq!(window.app().stage, Stage::Open);
+    assert_eq!(window.app().page(), Page::Program(THUNDERBIRD.to_owned()));
+    assert_eq!(window.app().rows(), [mail(), calendar(), place("work", 4)]);
+    assert!(window.drawn().contains("Mail password"));
+    assert!(!window.drawn().contains("Token for github.com"));
+}
+
+#[test]
+fn a_secret_that_is_shown_is_dropped_when_it_is_hidden_or_something_else_is_in_hand() {
+    let mut window = Window::with(listed());
+
+    window.says(Message::Pressed(mail()));
+    window.reveals(&mail(), MAIL_SECRET);
+
+    assert_eq!(window.errands(), [Errand::Reveals(mail(), Purpose::Show)]);
+    assert!(window.drawn().contains(MAIL_SECRET));
+
+    window.says(Message::Shows(mail()));
+
+    assert!(window.app().shown.is_none());
+    assert!(!window.drawn().contains(MAIL_SECRET));
+
+    window.reveals(&mail(), MAIL_SECRET);
+    window.says(Message::Pressed(calendar()));
+
+    assert!(window.app().shown.is_none());
+
+    window.reveals(&calendar(), MAIL_SECRET);
+    window.says(Message::Folds);
+
+    assert!(window.app().shown.is_none());
+
+    window.reveals(&calendar(), MAIL_SECRET);
+    window.says(Message::Goes(Page::Lately));
+
+    assert!(window.app().shown.is_none());
+    assert!(!window.drawn().contains(MAIL_SECRET));
+}
+
+#[test]
+fn a_secret_that_is_shown_is_dropped_when_the_window_loses_the_keys_and_when_the_keyring_locks() {
+    let mut window = Window::with(listed());
+
+    window.reveals(&mail(), MAIL_SECRET);
+    window.face.loses_the_keys();
+
+    assert!(window.app().shown.is_none());
+    assert!(!window.drawn().contains(MAIL_SECRET));
+
+    window.reveals(&mail(), MAIL_SECRET);
+    window.errands();
+    window.says(Message::LocksNow);
+
+    assert!(window.app().shown.is_none());
+    assert!(window.app().listed.rings.is_empty());
+    assert_eq!(window.errands(), [Errand::Closes]);
+
+    window.answers(Answer::Stands(stands(false, false)));
+
+    assert_eq!(
+        window.app().stage,
+        Stage::Locked {
+            has_a_former_password: false
+        }
+    );
+    assert!(!window.drawn().contains(MAIL_SECRET));
+    assert!(!window.drawn().contains("Mail password"));
+}
+
+#[test]
+fn a_lock_from_outside_drops_everything_that_was_listed() {
+    let mut window = Window::with(listed());
+
+    window.reveals(&mail(), MAIL_SECRET);
+    window.says(Message::Changes(calendar()));
+    window.says(Message::Typed(Secret::of("half typed")));
+    window.answers(Answer::Stands(stands(false, false)));
+
+    assert!(window.app().shown.is_none());
+    assert!(window.app().editing.is_none());
+    assert!(window.app().listed.rings.is_empty());
+}
+
+#[test]
+fn a_secret_that_comes_late_is_not_kept() {
+    let mut window = Window::with(listed());
+
+    window.says(Message::Shows(mail()));
+    window.says(Message::Pressed(calendar()));
+    window.answers(Answer::Revealed(
+        mail(),
+        Purpose::Show,
+        Bytes::of(MAIL_SECRET.as_bytes()),
+    ));
+
+    assert!(window.app().shown.is_none());
+
+    window.answers(Answer::Revealed(
+        calendar(),
+        Purpose::Copy,
+        Bytes::of(MAIL_SECRET.as_bytes()),
+    ));
+
+    assert_eq!(window.wishes(), []);
+}
+
+#[test]
+fn a_copied_secret_is_taken_back_after_half_a_minute_or_at_once_when_asked() {
+    let mut window = Window::with(listed());
+    let copied = |window: &mut Window| {
+        window.says(Message::Copies(mail()));
+        window.answers(Answer::Revealed(
+            mail(),
+            Purpose::Copy,
+            Bytes::of(MAIL_SECRET.as_bytes()),
+        ));
+        window.wishes()
+    };
+
+    assert_eq!(
+        copied(&mut window),
+        [Wish::CopySecret(Secret::of(MAIL_SECRET))]
+    );
+    assert!(window.app().shown.is_none());
+    assert!(!window.drawn().contains(MAIL_SECRET));
+
+    let until = window.app().clipboard_until.unwrap();
+
+    window.says(Message::Tick(until - Duration::from_secs(1)));
+
+    assert_eq!(window.wishes(), []);
+
+    window.says(Message::Tick(until));
+
+    assert_eq!(window.wishes(), [Wish::TakeBackTheSecret]);
+    assert!(window.app().clipboard_until.is_none());
+    assert!(until <= Instant::now() + CLIPBOARD_KEEPS);
+
+    copied(&mut window);
+    window.says(Message::ClearsTheClipboard);
+
+    assert_eq!(window.wishes(), [Wish::TakeBackTheSecret]);
+
+    copied(&mut window);
+    window.says(Message::LocksNow);
+
+    assert_eq!(window.wishes(), [Wish::TakeBackTheSecret]);
+}
+
+#[test]
+fn what_is_not_text_is_not_copied() {
+    let mut window = Window::with(listed());
+
+    window.says(Message::Copies(mail()));
+    window.answers(Answer::Revealed(
+        mail(),
+        Purpose::Copy,
+        Bytes::of(&[0xff, 0x00, 0xfe]),
+    ));
+
+    assert_eq!(window.wishes(), []);
+    assert!(window.app().clipboard_until.is_none());
+}
+
+#[test]
+fn closing_the_window_takes_the_secret_back_and_carries_out_what_waits() {
+    let mut window = Window::with(listed());
+
+    window.says(Message::Copies(mail()));
+    window.answers(Answer::Revealed(
+        mail(),
+        Purpose::Copy,
+        Bytes::of(MAIL_SECRET.as_bytes()),
+    ));
+    window.says(Message::Removes(vec![calendar()]));
+    window.wishes();
+    window.errands();
+    window.face.is_asked_to_close();
+
+    assert_eq!(window.wishes(), [Wish::TakeBackTheSecret, Wish::Close]);
+    assert_eq!(window.errands(), [forgets(&[calendar()])]);
+}
+
+#[test]
+fn what_is_removed_can_be_brought_back_until_the_time_is_over() {
+    let mut window = Window::with(listed());
+
+    window.says(Message::Removes(vec![calendar()]));
+
+    assert_eq!(window.app().rows(), [mail(), place("work", 4)]);
+    assert_eq!(window.errands(), []);
+    assert!(window.drawn().contains("Removed “Calendar”"));
+
+    window.strikes(Key::Letter('z'), Modifiers::CONTROL);
+
+    assert_eq!(window.app().rows(), [mail(), calendar(), place("work", 4)]);
+    assert_eq!(window.errands(), []);
+
+    window.says(Message::Removes(vec![calendar()]));
+
+    let until = window.app().removal.as_ref().unwrap().until;
+
+    assert!(until <= Instant::now() + UNDO_LASTS);
+
+    window.answers(Answer::Listed(listed()));
+
+    assert_eq!(window.app().rows(), [mail(), place("work", 4)]);
+
+    window.says(Message::Tick(until - Duration::from_secs(1)));
+
+    assert_eq!(window.errands(), []);
+
+    window.says(Message::Tick(until));
+
+    assert_eq!(window.errands(), [forgets(&[calendar()])]);
+    assert!(window.app().removal.is_none());
+    assert_eq!(window.app().rows(), [mail(), place("work", 4)]);
+}
+
+#[test]
+fn a_removal_is_carried_out_before_the_next_one_and_before_the_keyring_locks() {
+    let mut window = Window::with(listed());
+
+    window.says(Message::Removes(vec![mail()]));
+    window.says(Message::Removes(vec![calendar()]));
+
+    assert_eq!(window.errands(), [forgets(&[mail()])]);
+
+    window.says(Message::LocksNow);
+
+    assert_eq!(window.errands(), [forgets(&[calendar()]), Errand::Closes]);
+}
+
+#[test]
+fn typing_searches_every_keyring_and_escape_goes_back_a_step_at_a_time() {
+    let mut window = Window::with(listed());
+
+    for letter in "office".chars() {
+        window.strikes(Key::Letter(letter), Modifiers::NONE);
+    }
+
+    assert_eq!(window.app().query, "office");
+    assert_eq!(window.app().rows(), [place("work", 4)]);
+    assert!(window.drawn().contains("1 found"));
+
+    window.strikes(Key::Escape, Modifiers::NONE);
+
+    assert_eq!(window.app().query, "");
+    assert_eq!(window.app().rows().len(), 3);
+
+    window.says(Message::Searched("github".to_owned()));
+    window.says(Message::Unfolds(place(USUAL, 3)));
+
+    assert_eq!(window.app().page(), Page::Program(GH.to_owned()));
+    assert_eq!(window.app().open, Some(place(USUAL, 3)));
+    assert_eq!(window.app().query, "");
+
+    window.says(Message::Searched("nothing like this".to_owned()));
+
+    assert!(window.app().rows().is_empty());
+    assert!(
+        window
+            .drawn()
+            .contains("Nothing called “nothing like this”")
+    );
+}
+
+#[test]
+fn the_keyboard_walks_the_list_opens_an_entry_and_reaches_what_can_be_done_with_it() {
+    let mut window = Window::with(listed());
+
+    window.strikes(Key::Down, Modifiers::NONE);
+    window.strikes(Key::Down, Modifiers::NONE);
+
+    assert_eq!(window.app().cursor, Some(calendar()));
+    assert_eq!(window.app().open, None);
+
+    window.strikes(Key::Right, Modifiers::NONE);
+
+    assert_eq!(window.app().open, Some(calendar()));
+
+    window.errands();
+    window.strikes(Key::Letter('h'), Modifiers::CONTROL);
+
+    assert_eq!(
+        window.errands(),
+        [Errand::Reveals(calendar(), Purpose::Show)]
+    );
+
+    window.strikes(Key::Letter('c'), Modifiers::CONTROL);
+
+    assert_eq!(
+        window.errands(),
+        [Errand::Reveals(calendar(), Purpose::Copy)]
+    );
+
+    window.strikes(Key::Function(2), Modifiers::NONE);
+
+    assert!(matches!(window.app().editing, Some(Editing::Name { .. })));
+
+    window.strikes(Key::Escape, Modifiers::NONE);
+
+    assert!(window.app().editing.is_none());
+    assert_eq!(window.app().open, Some(calendar()));
+
+    window.strikes(Key::Left, Modifiers::NONE);
+
+    assert_eq!(window.app().open, None);
+
+    window.strikes(Key::Down, Modifiers::SHIFT);
+
+    assert_eq!(window.app().chosen, [calendar(), place("work", 4)]);
+    assert!(window.drawn().contains("2 chosen"));
+
+    window.strikes(Key::Delete, Modifiers::NONE);
+
+    assert_eq!(window.app().rows(), [mail()]);
+
+    window.strikes(Key::Letter('l'), Modifiers::CONTROL);
+
+    assert_eq!(
+        window.errands(),
+        [forgets(&[calendar(), place("work", 4)]), Errand::Closes]
+    );
+}
+
+#[test]
+fn the_ring_of_the_keyboard_shows_only_once_a_key_was_used() {
+    let mut window = Window::with(listed());
+
+    window.says(Message::Pressed(mail()));
+    window.face.is_sized(900, 760);
+
+    assert!(!window.drawn().contains("Ring {"));
+
+    window.strikes(Key::Down, Modifiers::NONE);
+
+    assert!(window.drawn().contains("Ring {"));
+}
+
+#[test]
+fn a_new_name_and_a_new_secret_are_sent_and_an_empty_one_is_not() {
+    let mut window = Window::with(listed());
+
+    window.says(Message::Renames(mail()));
+    window.says(Message::Renamed("  ".to_owned()));
+    window.says(Message::KeepsTheName);
+
+    assert_eq!(window.errands(), []);
+
+    window.says(Message::Renames(mail()));
+    window.says(Message::Renamed("Post".to_owned()));
+    window.says(Message::KeepsTheName);
+
+    assert_eq!(
+        window.errands(),
+        [Errand::Tells(vec![Request::Changes {
+            place: mail(),
+            change: Change::Label("Post".to_owned())
+        }])]
+    );
+
+    window.says(Message::Changes(mail()));
+    window.says(Message::Saves);
+
+    assert!(window.app().editing.is_some());
+    assert_eq!(window.errands(), []);
+
+    window.says(Message::Typed(Secret::of("new one")));
+
+    assert!(!window.drawn().contains("new one"));
+
+    window.says(Message::Saves);
+
+    assert!(window.app().editing.is_none());
+    assert_eq!(
+        window.errands(),
+        [Errand::Tells(vec![Request::Changes {
+            place: mail(),
+            change: Change::Value(Bytes::of(b"new one"))
+        }])]
+    );
+}
+
+#[test]
+fn a_program_is_told_how_to_be_treated_and_a_reader_is_taken_back() {
+    let mut window = Window::with(listed());
+    let rules = |rule| {
+        Errand::Tells(vec![Request::Rules {
+            program: THUNDERBIRD.to_owned(),
+            rule,
+        }])
+    };
+
+    window.says(Message::Rules(THUNDERBIRD.to_owned(), Rule::Never));
+
+    assert_eq!(
+        window.app().listed.rules.get(THUNDERBIRD),
+        Some(&Rule::Never)
+    );
+    assert_eq!(window.errands(), [rules(Rule::Never)]);
+
+    window.says(Message::Rules(THUNDERBIRD.to_owned(), Rule::Ask));
+
+    assert!(window.app().listed.rules.is_empty());
+    assert_eq!(window.errands(), [rules(Rule::Ask)]);
+
+    window.says(Message::TakesBack(mail(), FIREFOX.to_owned()));
+
+    assert_eq!(
+        window.errands(),
+        [Errand::Tells(vec![Request::Changes {
+            place: mail(),
+            change: Change::IsNoLongerReadBy(FIREFOX.to_owned())
+        }])]
+    );
+}
+
+#[test]
+fn keyrings_are_made_renamed_made_usual_and_removed_only_after_a_question() {
+    let mut window = Window::with(listed());
+    let ring = |change| {
+        Errand::Tells(vec![Request::ChangesTheRing {
+            ring: "work".to_owned(),
+            change,
+        }])
+    };
+
+    window.says(Message::AsksForARing);
+    window.says(Message::NamedTheNewRing("  Club ".to_owned()));
+    window.says(Message::MakesTheRing);
+
+    assert_eq!(
+        window.errands(),
+        [Errand::Tells(vec![Request::AddsARing {
+            label: "Club".to_owned()
+        }])]
+    );
+
+    window.says(Message::RenamesTheRing("work".to_owned()));
+    window.says(Message::RingNamed("Office".to_owned()));
+    window.says(Message::NamesTheRing("work".to_owned()));
+    window.says(Message::MakesUsual("work".to_owned()));
+
+    assert_eq!(
+        window.errands(),
+        [
+            ring(RingChange::Label("Office".to_owned())),
+            ring(RingChange::IsTheUsual)
+        ]
+    );
+
+    window.says(Message::AsksToRemoveTheRing("work".to_owned()));
+
+    assert_eq!(window.errands(), []);
+    assert!(window.app().asking.is_some());
+
+    window.strikes(Key::Escape, Modifiers::NONE);
+
+    assert!(window.app().asking.is_none());
+
+    window.says(Message::AsksToRemoveTheRing("work".to_owned()));
+    window.says(Message::RemovesTheRing);
+
+    assert_eq!(window.errands(), [ring(RingChange::IsRemoved)]);
+}
+
+#[test]
+fn entries_move_only_between_keyrings_that_last_alike() {
+    let window = Window::with(listed());
+
+    assert_eq!(window.app().rings_to_move_to(&[mail()]), ["work"]);
+    assert_eq!(
+        window.app().rings_to_move_to(&[mail(), place("work", 4)]),
+        [USUAL, "work"]
+    );
+    assert!(
+        window
+            .app()
+            .rings_to_move_to(&[place(PASSING, 9)])
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_locked_keyring_is_opened_with_the_password_and_says_when_it_is_wrong() {
+    let mut window = Window::of_nothing();
+    let standing = stands(false, false);
+
+    window.answers(Answer::Stands(standing));
+    window.says(Message::Unlocks);
+
+    assert_eq!(window.errands(), []);
+
+    window.says(Message::PasswordTyped(Secret::of("guess")));
+    window.says(Message::Unlocks);
+    window.says(Message::Unlocks);
+
+    assert_eq!(
+        window.errands(),
+        [Errand::Opens {
+            recipe: standing.recipe,
+            password: Secret::of("guess"),
+            is_former: false
+        }]
+    );
+
+    window.answers(Answer::NotThePassword);
+
+    assert_eq!(window.app().unlocking, Unlocking::NotThePassword);
+    assert_eq!(window.app().password, Secret::of("guess"));
+    assert!(
+        window
+            .drawn()
+            .contains("That is not this computer’s password.")
+    );
+
+    window.says(Message::PasswordTyped(Secret::of("right")));
+
+    assert_eq!(window.app().unlocking, Unlocking::Awaited);
+
+    window.answers(Answer::Opened);
+
+    assert!(window.app().password.is_empty());
+}
+
+#[test]
+fn after_a_password_change_the_former_one_is_asked_for_or_a_new_keyring_is_begun() {
+    let mut window = Window::of_nothing();
+    let standing = stands(false, true);
+
+    window.answers(Answer::Stands(standing));
+
+    assert!(window.drawn().contains("Your password has changed"));
+
+    window.says(Message::PasswordTyped(Secret::of("former")));
+    window.says(Message::Unlocks);
+
+    assert_eq!(
+        window.errands(),
+        [Errand::Opens {
+            recipe: standing.recipe,
+            password: Secret::of("former"),
+            is_former: true
+        }]
+    );
+
+    window.answers(Answer::WrongKey);
+
+    assert_eq!(window.app().unlocking, Unlocking::NotTheFormer);
+    assert!(window.drawn().contains("That is not the former password."));
+
+    window.says(Message::BeginsAnew);
+
+    assert!(window.app().password.is_empty());
+    assert_eq!(window.errands(), [Errand::BeginsAnew]);
+}
+
+#[test]
+fn a_keyring_that_will_not_open_says_so_and_stays_so_while_it_stays_closed() {
+    let mut window = Window::of_nothing();
+
+    window.answers(Answer::Stands(stands(false, false)));
+    window.answers(Answer::WillNotOpen);
+    window.answers(Answer::Stands(stands(false, false)));
+
+    assert_eq!(window.app().stage, Stage::WillNotOpen);
+    assert!(window.drawn().contains("Its file is damaged."));
+
+    window.says(Message::AsksToBringBack);
+
+    assert_eq!(window.errands(), [Errand::ChoosesACopy]);
+}
+
+#[test]
+fn a_keyring_with_nothing_in_it_says_so() {
+    let mut window = Window::with(Listed {
+        rings: vec![Ring {
+            id: USUAL.to_owned(),
+            ..Ring::default()
+        }],
+        ..Listed::default()
+    });
+
+    assert!(window.app().is_empty());
+    assert!(window.drawn().contains("Nothing is kept yet"));
+
+    window.answers(Answer::Listed(listed()));
+
+    assert!(!window.app().is_empty());
+}
+
+#[test]
+fn a_keeper_that_goes_away_is_told_of_and_asked_for_again() {
+    let mut window = Window::with(listed());
+
+    window.reveals(&mail(), MAIL_SECRET);
+    window.errands();
+    window.answers(Answer::Lost);
+
+    assert_eq!(window.app().stage, Stage::Unreachable);
+    assert!(window.app().shown.is_none());
+    assert!(window.app().listed.rings.is_empty());
+    assert!(window.drawn().contains("The keyring cannot be reached"));
+
+    window.says(Message::TriesAgain);
+
+    assert_eq!(window.app().stage, Stage::Reaching);
+    assert_eq!(window.errands(), [Errand::Reconnects]);
+}
+
+#[test]
+fn a_locked_copy_needs_its_password_twice_before_a_place_is_chosen() {
+    let mut window = Window::with(listed());
+
+    window.says(Message::AsksToSaveACopy);
+    window.says(Message::TypedTheFirst(Secret::of("one")));
+    window.says(Message::TypedTheSecond(Secret::of("two")));
+    window.says(Message::SavesTheCopy);
+
+    assert_eq!(window.errands(), []);
+    assert!(window.drawn().contains("The two passwords differ."));
+
+    window.says(Message::TypedTheSecond(Secret::of("one")));
+    window.says(Message::SavesTheCopy);
+
+    assert!(window.app().asking.is_none());
+    assert_eq!(
+        window.errands(),
+        [Errand::ChoosesWhereToSave(Secret::of("one"))]
+    );
+
+    let to = PathBuf::from("/nowhere/copy");
+
+    window.answers(Answer::ChoseWhere(to.clone(), Secret::of("one")));
+
+    assert_eq!(
+        window.errands(),
+        [Errand::SavesACopy {
+            to,
+            password: Secret::of("one")
+        }]
+    );
+}
+
+#[test]
+fn a_saved_copy_is_brought_back_with_its_own_password() {
+    let mut window = Window::with(listed());
+    let from = PathBuf::from("/nowhere/Keyring copy.vde-keyring");
+
+    window.answers(Answer::ChoseACopy(from.clone()));
+    window.says(Message::TypedTheCopyPassword(Secret::of("wrong")));
+    window.says(Message::BringsTheCopyBack);
+    window.says(Message::BringsTheCopyBack);
+
+    assert_eq!(
+        window.errands(),
+        [Errand::BringsBack {
+            from,
+            password: Secret::of("wrong")
+        }]
+    );
+
+    window.answers(Answer::BroughtBack(Err(NotBroughtBack::NotThePassword)));
+
+    assert!(matches!(
+        window.app().asking,
+        Some(Asks::BringBack {
+            problem: Some(NotBroughtBack::NotThePassword),
+            is_working: false,
+            ..
+        })
+    ));
+
+    window.answers(Answer::BroughtBack(Ok(2)));
+
+    assert!(window.app().asking.is_none());
+}
+
+#[test]
+fn no_debug_output_shows_a_value() {
+    let mut window = Window::with(listed());
+
+    window.reveals(&mail(), MAIL_SECRET);
+    window.says(Message::Changes(calendar()));
+    window.says(Message::Typed(Secret::of(TOKEN_SECRET)));
+    window.says(Message::Saves);
+    window.says(Message::Copies(mail()));
+
+    let answer = Message::Answered(Answer::Revealed(
+        mail(),
+        Purpose::Copy,
+        Bytes::of(MAIL_SECRET.as_bytes()),
+    ));
+    let told = format!("{answer:?}");
+
+    window.says(answer);
+
+    let wishes = window.wishes();
+    let told = format!("{told}{:?}{wishes:?}", window.app());
+
+    assert!(!told.contains(MAIL_SECRET), "{told}");
+    assert!(!told.contains(TOKEN_SECRET), "{told}");
+}
+
+#[test]
+fn the_window_narrows_by_moving_the_right_column_under_and_folding_the_sidebar() {
+    let mut window = Window::with(listed());
+    let is_drawn_at = |window: &mut Window, width: u32| {
+        window.face.is_sized(width, 760);
+        (window.app().width, window.drawn().contains("Programs"))
+    };
+
+    assert_eq!(is_drawn_at(&mut window, 1180), (1180.0, true));
+    assert_eq!(is_drawn_at(&mut window, 800), (800.0, true));
+    assert_eq!(is_drawn_at(&mut window, 640), (640.0, false));
+}
+
+#[test]
+fn the_others_are_shut_out_only_once_the_keeper_has_answered_this_program() {
+    let standing = stands(false, false);
+    let (mut hands, heard) = hands(vec![
+        vec![Reply::Stands(standing), Reply::Stands(standing)],
+        vec![Reply::Stands(standing)],
+    ]);
+
+    assert_eq!(hands.does(Errand::Looks), [Answer::Stands(standing)]);
+    hands.does(Errand::Looks);
+    hands.does(Errand::Reconnects);
+
+    assert_eq!(
+        heard.try_iter().collect::<Vec<_>>(),
+        [
+            "connects",
+            "Stands",
+            "shuts out",
+            "Stands",
+            "connects",
+            "Stands",
+            "shuts out"
+        ]
+    );
+}
+
+#[test]
+fn a_line_that_broke_and_was_opened_anew_shuts_the_others_out_again() {
+    let standing = stands(false, false);
+    let (mut hands, heard) = hands(vec![
+        vec![Reply::Stands(standing)],
+        vec![Reply::Stands(standing)],
+    ]);
+
+    hands.does(Errand::Looks);
+
+    assert_eq!(hands.does(Errand::Looks), [Answer::Lost]);
+
+    hands.does(Errand::Looks);
+
+    assert_eq!(
+        heard.try_iter().collect::<Vec<_>>(),
+        [
+            "connects",
+            "Stands",
+            "shuts out",
+            "Stands",
+            "connects",
+            "Stands",
+            "shuts out"
+        ]
+    );
+}
+
+#[test]
+fn a_keeper_that_cannot_be_reached_or_stops_answering_is_told_of() {
+    let (mut hands, _heard) = hands(vec![vec![]]);
+
+    assert_eq!(hands.does(Errand::Looks), [Answer::Lost]);
+    assert_eq!(hands.does(Errand::Looks), [Answer::Lost]);
+}
+
+#[test]
+fn the_password_of_this_computer_is_checked_before_the_keeper_is_asked_to_open() {
+    let (checker, folder) = checker_that_takes("right", "checked");
+    let standing = stands(false, false);
+    let open = Stands {
+        is_open: true,
+        ..standing
+    };
+    let (hands, heard) = hands(vec![vec![
+        Reply::Done,
+        Reply::Stands(open),
+        Reply::Listed(listed()),
+    ]]);
+    let mut hands = hands.checking(
+        move || {
+            Some(Who {
+                checker: checker.clone(),
+                name: "someone".to_owned(),
+            })
+        },
+        |_| Duration::ZERO,
+    );
+    let opens = |password: &str| Errand::Opens {
+        recipe: standing.recipe,
+        password: Secret::of(password),
+        is_former: false,
+    };
+
+    assert_eq!(hands.does(opens("wrong")), [Answer::NotThePassword]);
+    assert_eq!(heard.try_iter().count(), 0);
+
+    assert_eq!(
+        hands.does(opens("right")),
+        [
+            Answer::Opened,
+            Answer::Stands(open),
+            Answer::Listed(listed())
+        ]
+    );
+    assert_eq!(
+        heard.try_iter().collect::<Vec<_>>(),
+        [
+            "connects",
+            "opens checked=true",
+            "shuts out",
+            "Stands",
+            "Lists"
+        ]
+    );
+
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_former_password_is_given_to_the_keeper_as_it_is() {
+    let standing = stands(false, true);
+    let (hands, heard) = hands(vec![vec![Reply::WrongKey, Reply::Stands(standing)]]);
+    let mut hands_that_cannot_check = hands.checking(|| None, |_| Duration::ZERO);
+
+    let answers = hands_that_cannot_check.does(Errand::Opens {
+        recipe: standing.recipe,
+        password: Secret::of("former"),
+        is_former: true,
+    });
+
+    assert_eq!(answers, [Answer::WrongKey, Answer::Stands(standing)]);
+    assert_eq!(
+        heard.try_iter().nth(1),
+        Some("opens checked=false".to_owned())
+    );
+}
+
+#[test]
+fn a_refused_change_is_told_and_the_rest_is_left() {
+    let open = stands(true, false);
+    let (mut hands, heard) = hands(vec![vec![
+        Reply::IsNotThere,
+        Reply::Stands(open),
+        Reply::Listed(Listed::default()),
+    ]]);
+
+    let answers = hands.does(forgets(&[mail(), calendar()]));
+
+    assert_eq!(answers[0], Answer::Refused(Refusal::Gone));
+    assert_eq!(answers.len(), 3);
+    assert_eq!(
+        heard
+            .try_iter()
+            .filter(|asked| asked.starts_with("Changes"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_saved_copy_is_written_for_the_person_alone_and_takes_the_place_of_what_was_there() {
+    let folder = env::temp_dir().join(format!("vde-keyring-copy-{}", process::id()));
+    let to = folder.join("copy.vde-keyring");
+
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(&to, "what was there").unwrap();
+    fs::set_permissions(&to, fs::Permissions::from_mode(0o644)).unwrap();
+    written_for_the_person_alone(&to, b"closed").unwrap();
+
+    assert_eq!(fs::read(&to).unwrap(), b"closed");
+    assert_eq!(
+        fs::metadata(&to).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+
+    fs::remove_dir_all(folder).unwrap();
+}

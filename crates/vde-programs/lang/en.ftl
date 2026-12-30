@@ -1,5 +1,7 @@
 text-editor = Text Editor
 file-manager = File Manager
+keyring = Keyring
+passwords-and-keys = Passwords and Keys
 desktop-settings = Desktop Settings
 screenshot = Screenshot
 pictures-of-the-screen = Pictures of the Screen

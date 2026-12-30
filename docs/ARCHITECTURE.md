@@ -28,7 +28,7 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-portal          replaceable
         └── vde-x11             replaceable; starts Xwayland once a program wants it
 
-vde-editor, vde-files           applications like any other, as is vde-settings
+vde-editor, vde-files           applications like any other, as are vde-settings and vde-keyring
 vde-shot                        started for each picture of the screen, and to mark one
 vde-cast                        started for each screen or window that a program is shown
 ```
@@ -174,6 +174,12 @@ without following links and given to that person, while the thrown-away file kee
 
 **A program that holds a secret is closed to the others.** Once a password is typed into a program of the toolkit, or it
 holds the line to `vde-helper`, the kernel lets no other program of the same person read its memory or take its files.
+
+**`vde-keyring` shows what `vde-secrets` keeps, and holds no more of it than is seen.** It asks for a value only to show or
+copy it and drops it once it is hidden, something else is chosen, the window loses the keys or the keyring locks. What it
+copies is marked as a secret and taken back after half a minute. The service knows VDE's own by their program file, which it
+can read only of a process that may be dumped, so this window closes itself to the others once the service has answered it,
+not before. What is removed is held back in the window while Undo is offered, and carried out when it closes or locks.
 
 **Shares of the network are folders like any other.** `vde-shares` finds computers over mDNS, lists what they share and
 tries the door without any right over the machine; only then does `vde-helper`, started for that one errand, have the

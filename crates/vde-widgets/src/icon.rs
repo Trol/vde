@@ -172,6 +172,13 @@ outlines! {
     Paused => "pause-fill",
     Backward => "skip-back-fill",
     Forward => "skip-forward-fill",
+    Key => "key",
+    Hourglass => "hourglass",
+    Unlocked => "lock-simple-open",
+    History => "clock-counter-clockwise",
+    Prohibited => "prohibit",
+    Upload => "upload-simple",
+    Exchange => "arrows-left-right",
 }
 
 impl Icon {
@@ -363,6 +370,13 @@ mod tests {
             Icon::Paused,
             Icon::Backward,
             Icon::Forward,
+            Icon::Key,
+            Icon::Hourglass,
+            Icon::Unlocked,
+            Icon::History,
+            Icon::Prohibited,
+            Icon::Upload,
+            Icon::Exchange,
         ] {
             for side in [12, 14, 56] {
                 let pixels = icon.drawn(side);

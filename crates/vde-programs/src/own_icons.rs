@@ -3,6 +3,7 @@ use vde_picture::decoded;
 
 pub const EDITOR: &str = "vde-editor";
 pub const FILES: &str = "vde-files";
+pub const KEYRING: &str = "vde-keyring";
 pub const SETTINGS: &str = "vde-settings";
 pub const SHOT: &str = "vde-shot";
 
@@ -39,9 +40,10 @@ macro_rules! own {
     };
 }
 
-static ALL: [OwnIcon; 4] = [
+static ALL: [OwnIcon; 5] = [
     own!(EDITOR, "vde-editor"),
     own!(FILES, "vde-files"),
+    own!(KEYRING, "vde-keyring"),
     own!(SETTINGS, "vde-settings"),
     own!(SHOT, "vde-shot"),
 ];

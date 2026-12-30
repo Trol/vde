@@ -366,6 +366,41 @@ pub enum Way {
     Down,
     Close,
     Flush,
+    Joined,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ground {
+    #[default]
+    Clear,
+    Bar,
+    Card,
+    Well,
+    Strip,
+    Warning,
+    Button,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Wide {
+    #[default]
+    Stretched,
+    Snug,
+    Fixed(f32),
+}
+
+#[derive(Clone)]
+pub struct Area<M> {
+    pub key: String,
+    pub ground: Ground,
+    pub wide: Wide,
+    pub least: f32,
+    pub around: (f32, f32),
+    pub is_chosen: bool,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+    pub told: Option<String>,
+    pub inner: Element<M>,
 }
 
 #[derive(Clone)]
@@ -537,6 +572,7 @@ pub struct Afloat<M> {
 pub enum Element<M> {
     Text(Text),
     Prose(Text),
+    Centred(Text),
     Picture(Picture, f32),
     Button(Button<M>),
     Bar(Vec<Self>),
@@ -621,8 +657,32 @@ pub enum Element<M> {
         is_small: bool,
     },
     Keyed(String, Box<Self>),
+    Area(Box<Area<M>>),
     Spread,
     Parting,
+}
+
+impl<M> Area<M> {
+    pub fn of(key: impl Into<String>, inner: Element<M>) -> Self {
+        Self {
+            key: key.into(),
+            ground: Ground::Clear,
+            wide: Wide::Stretched,
+            least: 0.0,
+            around: (0.0, 0.0),
+            is_chosen: false,
+            means: None,
+            menu: None,
+            told: None,
+            inner,
+        }
+    }
+}
+
+impl<M> From<Area<M>> for Element<M> {
+    fn from(area: Area<M>) -> Self {
+        Self::Area(Box::new(area))
+    }
 }
 
 impl<M> fmt::Debug for Element<M> {
@@ -632,6 +692,7 @@ impl<M> fmt::Debug for Element<M> {
         match self {
             Self::Text(text) => named("Text", &text.text),
             Self::Prose(text) => named("Prose", &text.text),
+            Self::Centred(text) => named("Centred", &text.text),
             Self::Picture(picture, side) => formatter
                 .debug_tuple("Picture")
                 .field(picture)
@@ -767,6 +828,11 @@ impl<M> fmt::Debug for Element<M> {
                 .debug_tuple("Keyed")
                 .field(key)
                 .field(inner)
+                .finish(),
+            Self::Area(area) => formatter
+                .debug_tuple("Area")
+                .field(&area.key)
+                .field(&area.inner)
                 .finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
@@ -1135,6 +1201,7 @@ impl<M> Element<M> {
             | Self::Keyed(_, inner)
             | Self::Shuffled(.., inner) => inner.each_part(done),
             Self::Quick(quick) => quick.each_inner(&mut |element| element.each_part(done)),
+            Self::Area(area) => area.inner.each_part(done),
             Self::Greeting(greeting) => {
                 greeting.each_inner(&mut |element| element.each_part(done));
             }
@@ -1159,11 +1226,11 @@ impl<M> Element<M> {
                 }
             }
 
-            Self::Quick(quick) => {
-                if let Quick::Password(password) = &**quick {
-                    done(ShownField::Secret(&password.typing));
-                }
-            }
+            Self::Quick(quick) => match &**quick {
+                Quick::Password(password) => done(ShownField::Secret(&password.typing)),
+                Quick::Unlock(unlock) => done(ShownField::Secret(&unlock.typing)),
+                _ => {}
+            },
 
             Self::Greeting(greeting) => {
                 if let Greeting::Password(password) = &**greeting {

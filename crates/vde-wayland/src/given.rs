@@ -1,6 +1,8 @@
 use std::{path::PathBuf, process, sync::Arc};
 
-use vde_core::address_of;
+use vde_core::{Secret, address_of};
+
+use crate::transfer;
 
 pub(crate) const FILES: &str = "text/uri-list";
 pub(crate) const FILES_AND_WHY: &str = "x-special/gnome-copied-files";
@@ -20,22 +22,60 @@ pub struct Files {
     pub are_cut: bool,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum Said {
+    Open(Arc<str>),
+    Secret(Arc<Secret>),
+}
+
 #[derive(Debug)]
 pub(crate) struct Given {
-    pub text: Arc<str>,
+    pub text: Said,
     pub files: Option<Files>,
-    kinds: Vec<(String, Arc<str>)>,
+    kinds: Vec<(String, Said)>,
+}
+
+impl Said {
+    pub fn reveal(&self) -> &str {
+        match self {
+            Self::Open(text) => text,
+            Self::Secret(secret) => secret.reveal(),
+        }
+    }
+}
+
+impl transfer::Bytes for Said {
+    fn as_bytes(&self) -> &[u8] {
+        self.reveal().as_bytes()
+    }
 }
 
 impl Given {
     pub fn of_text(text: &str) -> Self {
-        let text: Arc<str> = Arc::from(text);
+        let text = Said::Open(Arc::from(text));
 
         Self {
             kinds: of_text(&text).collect(),
             text,
             files: None,
         }
+    }
+
+    pub fn of_a_secret(secret: &Secret) -> Self {
+        const SAYS_SO: &str = "secret";
+
+        let text = Said::Secret(Arc::new(secret.clone()));
+        let mark = (SECRET.to_owned(), Said::Open(Arc::from(SAYS_SO)));
+
+        Self {
+            kinds: of_text(&text).chain([mark]).collect(),
+            text,
+            files: None,
+        }
+    }
+
+    pub const fn is_a_secret(&self) -> bool {
+        matches!(self.text, Said::Secret(_))
     }
 
     pub fn of_files(files: &Files) -> Self {
@@ -47,7 +87,7 @@ impl Given {
             .collect();
         let why = if files.are_cut { "cut" } else { "copy" };
         let said: Arc<str> = Arc::from(if files.are_cut { "1" } else { "0" });
-        let text: Arc<str> = Arc::from(paths.join("\n"));
+        let text = Said::Open(Arc::from(paths.join("\n")));
         let list: String = addresses
             .iter()
             .map(|address| format!("{address}\r\n"))
@@ -65,7 +105,7 @@ impl Given {
         Self {
             kinds: of_files
                 .into_iter()
-                .map(|(kind, said)| (kind.to_owned(), said))
+                .map(|(kind, said)| (kind.to_owned(), Said::Open(said)))
                 .chain(of_text(&text))
                 .collect(),
             text,
@@ -80,11 +120,11 @@ impl Given {
             .chain([kind_of_ours()])
     }
 
-    pub fn said_as(&self, kind: &str) -> Option<Arc<str>> {
+    pub fn said_as(&self, kind: &str) -> Option<Said> {
         self.kinds
             .iter()
             .find(|(known, _)| known == kind)
-            .map(|(_, said)| Arc::clone(said))
+            .map(|(_, said)| said.clone())
     }
 }
 
@@ -92,16 +132,34 @@ pub(crate) fn kind_of_ours() -> String {
     format!("application/x-vde-copy-{}", process::id())
 }
 
-fn of_text(text: &Arc<str>) -> impl Iterator<Item = (String, Arc<str>)> {
-    TEXT.into_iter()
-        .map(|kind| (kind.to_owned(), Arc::clone(text)))
+fn of_text(text: &Said) -> impl Iterator<Item = (String, Said)> {
+    TEXT.into_iter().map(|kind| (kind.to_owned(), text.clone()))
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
-    use super::{ARE_CUT, FILES, FILES_AND_WHY, Files, Given};
+    use vde_core::Secret;
+
+    use super::{ARE_CUT, FILES, FILES_AND_WHY, Files, Given, SECRET, TEXT};
+
+    #[test]
+    fn a_secret_is_given_as_text_with_the_mark_that_keeps_it_out_of_the_history() {
+        let given = Given::of_a_secret(&Secret::of("hunter2"));
+        let said = |kind: &str| given.said_as(kind).map(|said| said.reveal().to_owned());
+
+        assert!(given.is_a_secret());
+        assert!(!Given::of_text("hunter2").is_a_secret());
+        assert_eq!(said(SECRET).as_deref(), Some("secret"));
+        assert!(
+            TEXT.iter()
+                .all(|kind| said(kind).as_deref() == Some("hunter2"))
+        );
+        assert!(given.kinds().any(|kind| kind == SECRET));
+        assert!(!Given::of_text("hunter2").kinds().any(|kind| kind == SECRET));
+        assert!(!format!("{given:?}").contains("hunter2"));
+    }
 
     #[test]
     fn files_are_given_as_every_kind_other_file_managers_read() {
@@ -109,7 +167,7 @@ mod tests {
             paths: vec![PathBuf::from("/a b"), PathBuf::from("/c")],
             are_cut: true,
         });
-        let said = |kind| given.said_as(kind).map(|said| said.to_string());
+        let said = |kind| given.said_as(kind).map(|said| said.reveal().to_owned());
 
         assert_eq!(
             said(FILES).as_deref(),

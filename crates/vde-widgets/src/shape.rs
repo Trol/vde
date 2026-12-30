@@ -178,6 +178,13 @@ pub enum Icon {
     Paused,
     Backward,
     Forward,
+    Key,
+    Hourglass,
+    Unlocked,
+    History,
+    Prohibited,
+    Upload,
+    Exchange,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

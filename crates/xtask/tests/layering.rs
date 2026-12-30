@@ -199,6 +199,21 @@ const ALLOWED: Allowed<'static> = &[
         ],
     ),
     (
+        "vde-keyring",
+        &[
+            "vde-core",
+            "vde-dates",
+            "vde-password",
+            "vde-picture",
+            "vde-programs",
+            "vde-toolkit",
+            "vde-vault",
+            "vde-words",
+            "vde-words-build",
+            "vde-work",
+        ],
+    ),
+    (
         "vde-portal",
         &[
             "vde-config",
@@ -362,7 +377,7 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 21] = [
+const PROCESSES: [&str; 22] = [
     "vde-cast",
     "vde-clipboard",
     "vde-compositor",
@@ -372,6 +387,7 @@ const PROCESSES: [&str; 21] = [
     "vde-files",
     "vde-greeter",
     "vde-helper",
+    "vde-keyring",
     "vde-launcher",
     "vde-lock",
     "vde-notifications",

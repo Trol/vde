@@ -95,7 +95,7 @@ mod tests {
             .keeps(
                 USUAL,
                 Item {
-                    attributes: attributes([("server", "example.org"), ("user", "ada")]),
+                    attributes: attributes([("server", "example.org"), ("user", "nora")]),
                     ..Item::default()
                 },
                 true,
@@ -110,13 +110,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        assert_eq!(found(&attributes([("user", "ada")])), [id]);
+        assert_eq!(found(&attributes([("user", "nora")])), [id]);
         assert_eq!(found(&Attributes::new()), [id]);
         assert_eq!(found(&attributes([("user", "ben")])), []);
-        assert_eq!(found(&attributes([("usera", "da")])), []);
+        assert_eq!(found(&attributes([("usern", "ora")])), []);
 
         let told = serde_json::to_string(&index).unwrap();
 
-        assert!(!told.contains("example") && !told.contains("ada"));
+        assert!(!told.contains("example") && !told.contains("nora"));
     }
 }

@@ -1,5 +1,7 @@
 text-editor = محرر النصوص
 file-manager = مدير الملفات
+keyring = حلقة المفاتيح
+passwords-and-keys = كلمات المرور والمفاتيح
 desktop-settings = إعدادات سطح المكتب
 screenshot = لقطة شاشة
 pictures-of-the-screen = صور للشاشة

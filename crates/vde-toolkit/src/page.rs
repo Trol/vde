@@ -1,4 +1,5 @@
 mod afloat;
+mod areas;
 mod bars;
 mod canvas;
 mod cards;
@@ -24,6 +25,7 @@ use vde_widgets::{
 };
 
 pub use self::{
+    areas::who_of_an_area,
     bars::{Bar, BarOf},
     canvas::{Canvases, Easel, Seeing},
     news::ground_of_cards,
@@ -248,6 +250,7 @@ pub struct Page<M> {
     pub marks: Vec<(String, Rect)>,
     pub zooms: Vec<(Rect, Turned<M, Zoom>)>,
     pub holds: Vec<u64>,
+    pub areas: Vec<(u64, String)>,
     pub scrolled: f32,
     pub most: f32,
     pub bar: Option<Bar>,
@@ -270,6 +273,7 @@ struct Pen<'a, 'b, M> {
     easels: Vec<(u64, Easel)>,
     marks: Vec<(String, Rect)>,
     zooms: Vec<(Rect, Turned<M, Zoom>)>,
+    areas: Vec<(u64, String)>,
     is_in_a_table: bool,
     is_dimmed: bool,
     is_told_beside: bool,
@@ -292,6 +296,7 @@ impl<M> Default for Page<M> {
             marks: Vec::new(),
             zooms: Vec::new(),
             holds: Vec::new(),
+            areas: Vec::new(),
             scrolled: 0.0,
             most: 0.0,
             bar: None,
@@ -372,6 +377,7 @@ impl<M: Clone> Page<M> {
             easels: Vec::new(),
             marks: Vec::new(),
             zooms: Vec::new(),
+            areas: Vec::new(),
             is_in_a_table: false,
             is_dimmed: false,
             is_told_beside: false,
@@ -387,6 +393,7 @@ impl<M: Clone> Page<M> {
         let (targets, regions) = (pen.targets, pen.regions);
         let (easels, marks, zooms, holds) = (pen.easels, pen.marks, pen.zooms, pen.holds);
         let (cards, begins) = (pen.cards, pen.begins);
+        let areas = pen.areas;
 
         on.clip_to(outer);
 
@@ -408,6 +415,7 @@ impl<M: Clone> Page<M> {
             marks,
             zooms,
             holds,
+            areas,
             scrolled,
             most,
             bar,
@@ -673,6 +681,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Prose(text) => self.draw_prose(text, rect),
+            Element::Centred(text) => self.draw_centred_prose(text, rect),
             Element::Picture(picture, _) => self.on.picture(rect, picture),
             Element::Button(button) => self.draw_button(button, rect, who),
             Element::Bar(all) => self.draw_a_bar_of_buttons(all, rect, who),
@@ -993,6 +1002,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.copies = outer;
             }
 
+            Element::Area(area) => self.draw_an_area(area, rect),
             Element::Spread => {}
         }
     }
@@ -1533,6 +1543,27 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             if self.is_seen(row) {
                 self.on.left(row, line, ink);
+            }
+        }
+    }
+
+    fn draw_centred_prose(&mut self, text: &Text, rect: Rect) {
+        let ink = self.ink_of(text);
+        let height = line_height(text.size, self.on.measure);
+        let lines = self
+            .on
+            .measure
+            .wrapped(text.size, &text.text, rect.width, MOST_LINES);
+
+        for (place, line) in lines.iter().enumerate() {
+            let row = Rect {
+                y: rect.y + height * place as f32,
+                height,
+                ..rect
+            };
+
+            if self.is_seen(row) {
+                self.on.middle(row, line, ink);
             }
         }
     }
@@ -2273,7 +2304,7 @@ pub fn around_of<M>(root: &Element<M>, around: (f32, f32)) -> (f32, f32) {
         Element::Framed(_)
             | Element::Railed(_)
             | Element::Greeting(_)
-            | Element::Several(Way::Flush, _)
+            | Element::Several(Way::Flush | Way::Joined, _)
     ) {
         (0.0, 0.0)
     } else {
@@ -2467,6 +2498,10 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
             .chain(gaps(all, measure))
             .sum(),
 
+        Element::Several(Way::Joined, all) => {
+            all.iter().map(|element| wide(element, measure)).sum()
+        }
+
         Element::Several(Way::Down | Way::Close | Way::Flush, all) => all
             .iter()
             .map(|element| wide(element, measure))
@@ -2489,6 +2524,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         }
 
         Element::Prose(_)
+        | Element::Centred(_)
         | Element::Item(_)
         | Element::Entry(_)
         | Element::Line(_)
@@ -2521,6 +2557,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
 
         Element::Quick(quick) => quick::wide_of(quick, measure),
         Element::Greeting(greeting) => greeting::wide_of(greeting, measure),
+        Element::Area(area) => areas::wide_of_an_area(area, measure),
     }
 }
 
@@ -2595,7 +2632,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
 
         Element::Text(text) => line_height(text.size, measure),
 
-        Element::Prose(text) => {
+        Element::Prose(text) | Element::Centred(text) => {
             let lines = measure.wrapped(text.size, &text.text, width, MOST_LINES);
 
             line_height(text.size, measure) * lines.len() as f32
@@ -2667,6 +2704,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Progress(_) => measure.of(2.0 * PROGRESS),
         Element::Quick(quick) => quick::tall_of(quick, width, measure),
         Element::Greeting(greeting) => greeting::tall_of(greeting, width, measure),
+        Element::Area(area) => areas::tall_of_an_area(area, width, measure),
     }
 }
 
@@ -2676,6 +2714,7 @@ fn laid_out<M>(way: Way, all: &[Element<M>], within: Rect, measure: &Measure) ->
         Way::Beside => laid_across(all, within, measure, true),
         Way::Down => laid_down(all, within, measure, gaps(all, measure)),
         Way::Flush => laid_down(all, within, measure, vec![0.0; all.len()]),
+        Way::Joined => laid_joined(all, within, measure),
 
         Way::Close => {
             let gaps = (0..all.len())
@@ -2764,6 +2803,8 @@ pub fn stretches<M>(element: &Element<M>) -> bool {
             stretches(inner)
         }
 
+        Element::Area(area) => stretches(&area.inner),
+
         _ => false,
     }
 }
@@ -2802,6 +2843,25 @@ fn most_of<M>(element: &Element<M>, measure: &Measure) -> Option<f32> {
         Element::AtMost(most, _) => Some(measure.of(*most)),
         _ => None,
     }
+}
+
+fn laid_joined<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
+    let wanted: Vec<f32> = all.iter().map(|element| wide(element, measure)).collect();
+    let known: f32 = wanted.iter().filter(|wide| **wide < f32::MAX).sum();
+    let stretched = wanted.iter().filter(|wide| **wide >= f32::MAX).count();
+    let share = (within.width - known).max(0.0) / stretched.max(1) as f32;
+    let mut left = within.x;
+
+    wanted
+        .into_iter()
+        .map(|wide| {
+            let width = if wide >= f32::MAX { share } else { wide }.round();
+            let rect = Rect::new(left, within.y, width, within.height);
+
+            left += width;
+            rect
+        })
+        .collect()
 }
 
 fn laid_across<M>(

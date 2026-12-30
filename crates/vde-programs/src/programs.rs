@@ -30,7 +30,7 @@ struct Own {
     files: &'static str,
 }
 
-const OWN: [Own; 4] = [
+const OWN: [Own; 5] = [
     Own {
         program: "vde-editor",
         name: words::text_editor,
@@ -49,6 +49,16 @@ const OWN: [Own; 4] = [
         kind: Kind::Files,
         group: Group::System,
         opens: &[FOLDER],
+        files: "",
+    },
+    Own {
+        program: "vde-keyring",
+        name: words::keyring,
+        about: words::passwords_and_keys,
+        icon: own_icons::KEYRING,
+        kind: Kind::Other,
+        group: Group::System,
+        opens: &[],
         files: "",
     },
     Own {
@@ -318,7 +328,7 @@ mod tests {
             )
         );
         assert_eq!(own[1].1, "\"/usr/lib/vde/vde-files\"");
-        assert_eq!(own.len(), 4);
+        assert_eq!(own.len(), 5);
         assert_eq!(own_programs(|_| None).count(), 0);
     }
 

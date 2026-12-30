@@ -92,6 +92,7 @@ pub struct TitleButton<M> {
     pub means: Option<M>,
     pub menu: Option<Menus<M>>,
     pub raises: Option<&'static str>,
+    pub said: Option<&'static str>,
 }
 
 pub struct Ready {
@@ -142,6 +143,10 @@ pub trait App {
     }
 
     fn keys_left(&mut self, _desk: &mut Desk<Self::Message>) {}
+
+    fn is_fitted(&mut self, _width: f32, _height: f32) -> bool {
+        false
+    }
 
     fn is_of_cards(&self, _leaf: &str) -> bool {
         false
@@ -300,6 +305,7 @@ impl<M> TitleButton<M> {
             means: None,
             menu: None,
             raises: None,
+            said: None,
         }
     }
 

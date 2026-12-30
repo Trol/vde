@@ -34,12 +34,14 @@ pub use self::{picking::Band, rising::Rise};
 use crate::{
     about::{About, Shown},
     app::{App, Asking, Command, Heeded, Input, Place, TabAsked, TitleButton},
-    desk::{Desk, Wish},
+    desk::{Desk, Keys, Wish},
     editor::Viewports,
     element::{Element, ShownField, Turned},
     extent::Extent,
     news::Lies,
-    page::{AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions, Widened},
+    page::{
+        AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions, Widened, who_of_an_area,
+    },
     words,
 };
 
@@ -194,6 +196,7 @@ pub struct Face<A: App> {
     risen_measure: Option<Measure>,
     has_closed: Option<(u64, Instant)>,
     hint: Option<Hint>,
+    shows_the_focused: bool,
     rests_at: Option<Instant>,
     rests_on: Option<(u64, Turned<A::Message, bool>)>,
     came_under: Option<(f64, f64)>,
@@ -219,6 +222,7 @@ pub struct Face<A: App> {
     pointed: Option<(f32, f32)>,
     focused: Option<u64>,
     is_led_by_keys: bool,
+    is_telling_of_a_key: bool,
     holding: Option<Holding>,
     hung: Option<u64>,
     striking: Option<u64>,
@@ -315,6 +319,7 @@ impl<A: App> Face<A> {
             risen_measure: None,
             has_closed: None,
             hint: None,
+            shows_the_focused: false,
             rests_at: None,
             rests_on: None,
             came_under: None,
@@ -339,6 +344,7 @@ impl<A: App> Face<A> {
             pointed: None,
             focused: None,
             is_led_by_keys: false,
+            is_telling_of_a_key: false,
             holding: None,
             hung: None,
             striking: None,
@@ -488,6 +494,12 @@ impl<A: App> Face<A> {
         self.measure = measure.unwrap_or_else(|| self.measure.clone());
         self.is_stale = true;
         self.is_unseen = true;
+
+        let (window, one) = (extent.window(), self.measure.of(1.0));
+
+        if self.app.is_fitted(window.width / one, window.height / one) {
+            self.take_back(Instant::now());
+        }
     }
 
     pub fn is_settled(&mut self, settings: &Settings, now: Instant) {
@@ -599,6 +611,8 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn tell_the_app(&mut self, input: Input<'_>, now: Instant) -> bool {
+        self.desk.keys = self.who_has_the_keys();
+
         let heeded = self
             .app
             .hears(input, self.room.window, &self.measure, &mut self.desk);
@@ -620,7 +634,73 @@ impl<A: App> Face<A> {
         }
     }
 
+    fn who_has_the_keys(&self) -> Keys {
+        let Some(who) = self.focused else {
+            return Keys::Nowhere;
+        };
+
+        if let Some((_, key)) = self.page.areas.iter().find(|(known, _)| *known == who) {
+            return Keys::Area(key.clone());
+        }
+
+        match self.page.of(who).map(|target| &target.deed) {
+            Some(Deed::Type { key, .. }) => Keys::Field(key.clone()),
+            Some(_) => Keys::Elsewhere,
+            None => Keys::Nowhere,
+        }
+    }
+
+    fn hand_the_keys_over(&mut self) {
+        match self.desk.wanted.take() {
+            Some(Keys::Area(key)) => {
+                self.focused = Some(who_of_an_area(&key));
+                self.is_led_by_keys |= self.is_telling_of_a_key;
+                self.shows_the_focused = true;
+            }
+
+            Some(Keys::Field(key)) => {
+                self.focused = Some(vde_widgets::named(("typing", &key)));
+            }
+
+            Some(Keys::Nowhere) => {
+                self.focused = None;
+                self.is_led_by_keys = false;
+            }
+
+            Some(Keys::Elsewhere) | None => {}
+        }
+    }
+
+    fn shows_who_has_the_keys(&mut self) -> bool {
+        const AROUND_WHAT_IS_SHOWN: f32 = 16.0;
+
+        if !std::mem::take(&mut self.shows_the_focused) {
+            return false;
+        }
+
+        let Some(who) = self.focused else {
+            return false;
+        };
+        let margin = self.measure_for_the_page().of(AROUND_WHAT_IS_SHOWN);
+        let wanted = self.page.scrolled_to_show(who, margin);
+
+        match self.page.region_of(who) {
+            Some(region) if region.scrolled != wanted => {
+                self.regions.insert(region.key.clone(), wanted);
+                true
+            }
+
+            None if self.scrolled != wanted => {
+                self.scrolled = wanted;
+                true
+            }
+
+            _ => false,
+        }
+    }
+
     pub fn say(&mut self, message: A::Message, now: Instant) {
+        self.desk.keys = self.who_has_the_keys();
         self.app.update(message, &mut self.desk);
         self.take_back(now);
     }
@@ -630,7 +710,7 @@ impl<A: App> Face<A> {
         self.take_back(now);
     }
 
-    fn take_back(&mut self, now: Instant) {
+    pub(crate) fn take_back(&mut self, now: Instant) {
         if let Some(text) = self.desk.said.take() {
             self.message = Some(Message::new(&text, now));
         }
@@ -674,6 +754,7 @@ impl<A: App> Face<A> {
         self.view = self.app.view();
         self.title_buttons = self.app.title_buttons();
         self.take_the_dialog();
+        self.hand_the_keys_over();
         self.is_stale = true;
     }
 
@@ -865,7 +946,11 @@ impl<A: App> Face<A> {
             },
             has_an_icon: self.icon().is_some(),
             has_plain_tabs: true,
-            own_buttons: self.title_buttons.len(),
+            own_buttons: self
+                .title_buttons
+                .iter()
+                .map(|button| titlebar::slots_of(button, &self.measure))
+                .sum(),
             hides_the_tabs: self.app.hides_the_tabs(),
             ..self.extent.chrome_look()
         }
@@ -1183,7 +1268,7 @@ impl<A: App> Face<A> {
                 self.tell_what_was_marked();
                 self.keep_where_input_is_taken();
 
-                let has_been_followed = self.follow_the_cursor();
+                let has_been_followed = self.follow_the_cursor() | self.shows_who_has_the_keys();
                 let has_been_kept = self.keeps_what_is_under_the_pointer();
 
                 if has_been_kept || self.shows_where_it_stands() || has_been_followed {
@@ -1307,11 +1392,14 @@ impl<A: App> Face<A> {
     }
 
     pub fn left_the_keys(&mut self, now: Instant) {
-        if self.app.place() == Place::Notices {
-            self.focused = None;
-            self.app.keys_left(&mut self.desk);
-            self.take_back(now);
+        match self.app.place() {
+            Place::Notices => self.focused = None,
+            Place::Window => {}
+            _ => return,
         }
+
+        self.app.keys_left(&mut self.desk);
+        self.take_back(now);
     }
 
     fn part_shown(&self) -> Option<Part> {

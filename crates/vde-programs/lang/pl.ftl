@@ -1,5 +1,7 @@
 text-editor = Edytor tekstu
 file-manager = Menedżer plików
+keyring = Pęk kluczy
+passwords-and-keys = Hasła i klucze
 desktop-settings = Ustawienia pulpitu
 screenshot = Zrzut ekranu
 pictures-of-the-screen = Obrazy ekranu

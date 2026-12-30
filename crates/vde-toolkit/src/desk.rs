@@ -4,6 +4,7 @@ use std::{
     time::Duration,
 };
 
+use vde_core::Secret;
 use vde_wayland::{Files, Sides, Waker};
 use vde_widgets::{Entry, Question};
 
@@ -17,6 +18,8 @@ pub enum Wish {
     LeaveCut(Vec<PathBuf>),
     Carry(Carried),
     Paste,
+    CopySecret(Secret),
+    TakeBackTheSecret,
     CopyPrimary(String),
     PastePrimary,
     PasteFiles,
@@ -29,6 +32,15 @@ pub enum Wish {
     ComeForward(String),
     FillTheScreen(bool),
     TakeTheKeys(bool),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Keys {
+    #[default]
+    Nowhere,
+    Area(String),
+    Field(String),
+    Elsewhere,
 }
 
 #[derive(Debug)]
@@ -56,6 +68,8 @@ pub struct Desk<M> {
     pub(crate) leaves_the_leaf: bool,
     pub(crate) answers_a_press: bool,
     pub(crate) raises: Option<&'static str>,
+    pub(crate) wanted: Option<Keys>,
+    pub(crate) keys: Keys,
     pub(crate) posted: Receiver<M>,
     post: Post<M>,
     adapter: Option<String>,
@@ -105,6 +119,8 @@ impl<M> Desk<M> {
             leaves_the_leaf: false,
             answers_a_press: false,
             raises: None,
+            wanted: None,
+            keys: Keys::Nowhere,
             posted,
             post: Post { sender, waker },
             adapter: None,
@@ -172,6 +188,30 @@ impl<M> Desk<M> {
 
     pub fn paste(&mut self) {
         self.wishes.push(Wish::Paste);
+    }
+
+    pub fn copy_a_secret(&mut self, secret: Secret) {
+        self.wishes.push(Wish::CopySecret(secret));
+    }
+
+    pub fn take_back_the_secret(&mut self) {
+        self.wishes.push(Wish::TakeBackTheSecret);
+    }
+
+    pub const fn who_has_the_keys(&self) -> &Keys {
+        &self.keys
+    }
+
+    pub fn give_the_keys_to_an_area(&mut self, key: impl Into<String>) {
+        self.wanted = Some(Keys::Area(key.into()));
+    }
+
+    pub fn give_the_keys_to_a_field(&mut self, key: impl Into<String>) {
+        self.wanted = Some(Keys::Field(key.into()));
+    }
+
+    pub const fn wanted_keys(&self) -> Option<&Keys> {
+        self.wanted.as_ref()
     }
 
     pub fn close(&mut self) {

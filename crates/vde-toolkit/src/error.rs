@@ -12,6 +12,8 @@ pub enum Error {
     NoCommonLayout,
     #[error("the compositor takes no pictures drawn by a GPU")]
     NoPictures,
+    #[error("the GPU gave nothing back of what it drew")]
+    NothingWasDrawn,
     #[error(transparent)]
     Config(#[from] vde_config::Error),
     #[error(transparent)]

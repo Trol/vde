@@ -9,7 +9,7 @@ use crate::{
     element::{Element, Tone},
     quick::{
         Beside, Blank, Chip, Heed, Lead, Mark, Password, Quick, Row, RowEnd, Seek, Slider, Square,
-        Switch, Title,
+        Switch, Title, Unlock,
     },
     words,
 };
@@ -94,6 +94,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Quick::Digits(digits) => self.draw_the_digits(digits, rect),
             Quick::Centred(text) => self.draw_what_is_centred(text, rect),
             Quick::Password(password) => self.draw_a_password(password, rect, who),
+            Quick::Unlock(unlock) => self.draw_an_unlock(unlock, rect, who),
         }
     }
 
@@ -1311,6 +1312,71 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 }
 
+impl<M: Clone> Pen<'_, '_, M> {
+    fn draw_an_unlock(&mut self, unlock: &Unlock<M>, rect: Rect, who: u64) {
+        const ARROW: f32 = 26.0;
+        const SIGN: f32 = 14.0;
+
+        let wear = *self.on.wear;
+        let radius = self.on.of(RADIUS);
+        let thin = self.on.thin();
+        let ground = self.ground_of_a_field();
+        let typing = &unlock.typing;
+        let field_of = named(("typing", &typing.key));
+        let is_focused = self.look.focused == Some(field_of);
+        let side = self.on.of(ARROW);
+        let button = Rect {
+            x: rect.right() - self.on.of(4.0) - side,
+            width: side,
+            ..rect
+        }
+        .centered(side, side);
+        let icon = Rect {
+            x: rect.x + self.on.of(10.0),
+            width: self.on.of(SIGN),
+            ..rect
+        };
+        let left = icon.right() + self.on.of(9.0);
+        let field = Rect {
+            x: left,
+            width: (button.x - self.on.of(4.0) - left).max(0.0),
+            ..rect
+        };
+        let edge = if unlock.is_wrong {
+            wear.danger
+        } else if is_focused {
+            wear.accent_ink
+        } else {
+            wear.line
+        };
+
+        self.on.fill(rect, ground, radius);
+        self.on.border(rect, edge, radius, thin);
+        self.on
+            .icon_within(icon, SIGN, Icon::Lock, wear.faint, ground);
+        self.write_secret_in(typing, field, is_focused);
+        self.take_what_is_secret(typing, rect, field);
+
+        let press = named((who, "go"));
+        let is_ready = typing.entered.is_some() && !typing.text.is_empty();
+        let is_pointed = is_ready && self.is_pointed(button);
+        let behind = match (is_ready, is_pointed) {
+            (true, false) => wear.accent,
+            (true, true) => mixed(wear.accent, wear.on_accent, 0.12),
+            (false, _) => ground,
+        };
+        let ink = if is_ready { wear.on_accent } else { wear.faint };
+
+        self.on.fill(button, behind, self.on.of(6.0));
+        self.on.icon_within(button, SIGN, Icon::Arrow, ink, behind);
+
+        if let Some(entered) = typing.entered.clone().filter(|_| is_ready) {
+            self.target(press, button, Deed::Say(entered), None);
+            self.ring(press, button);
+        }
+    }
+}
+
 pub const fn is_a_sign<M>(quick: &Quick<M>) -> bool {
     matches!(
         quick,
@@ -1402,6 +1468,6 @@ pub fn tall_of<M>(quick: &Quick<M>, width: f32, measure: &Measure) -> f32 {
             line_height(Size::Small, measure) * lines.len() as f32
         }
 
-        Quick::Password(_) => measure.of(PASSWORD),
+        Quick::Password(_) | Quick::Unlock(_) => measure.of(PASSWORD),
     }
 }

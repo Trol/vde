@@ -884,6 +884,8 @@ impl<A: App> Window<A> {
         for wish in self.face.wishes() {
             match wish {
                 Wish::Copy(text) => self.wire.copy(Clipboard::Clipboard, &text),
+                Wish::CopySecret(secret) => self.wire.copy_a_secret(&secret),
+                Wish::TakeBackTheSecret => self.wire.takes_back_the_secret(),
                 Wish::Close => self.ended = Some(Ended::ByItself),
                 Wish::Move => self.wire.start_moving(),
                 Wish::Resize(sides) => self.wire.start_resizing(if self.mirror.is_leftward {
@@ -988,7 +990,7 @@ fn to_face_surface(mirror: &Mirror, extent: Extent, x: f64, y: f64) -> (f64, f64
     (turned_x + f64::from(face.left), wy + f64::from(face.top))
 }
 
-fn writing_of(settings: &Settings) -> Writing {
+pub(crate) fn writing_of(settings: &Settings) -> Writing {
     let text = settings.text_of(&own_name());
 
     Writing {

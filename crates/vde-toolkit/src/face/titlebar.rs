@@ -1,18 +1,21 @@
 use std::time::Instant;
 
-use vde_widgets::{Entry, Icon, Menu, Part, Sketch, named};
+use vde_widgets::{Chrome, Entry, Icon, Ink, Measure, Menu, Part, Rect, Size, Sketch, named};
 use vde_words::common;
 
 use super::{Face, Meant, Over};
 use crate::{
     about::Shown,
-    app::App,
+    app::{App, TitleButton},
     element::Tone,
     page::{Deed, Page},
     words,
 };
 
 const ICON: f32 = 16.0;
+const BEFORE_WHAT_IS_SAID: f32 = 7.0;
+const SLOT: f32 = 30.0;
+const BETWEEN_SLOTS: f32 = 2.0;
 const ROUND: f32 = 8.0;
 const BEHIND_THE_ICON: f32 = 30.0;
 const ALL_THE_COMMANDS: &str = "ctrl+shift+p";
@@ -35,7 +38,7 @@ impl<A: App> Face<A> {
         };
 
         for (place, button) in self.title_buttons.iter().enumerate() {
-            let Some(rect) = chrome.part_rect(Part::Own(place)) else {
+            let Some(rect) = self.room_of_a_title_button(chrome, place) else {
                 continue;
             };
             let deed = match (button.raises, &button.means, &button.menu) {
@@ -65,6 +68,21 @@ impl<A: App> Face<A> {
             page.take_a_button(chrome.whole, rect, who_of_the_icon(), Deed::Nothing);
             page.tell_of_the_last(told);
         }
+    }
+
+    fn room_of_a_title_button(&self, chrome: &Chrome, place: usize) -> Option<Rect> {
+        let before: usize = self.title_buttons[..place]
+            .iter()
+            .map(|button| slots_of(button, &self.measure))
+            .sum();
+        let last = before + slots_of(&self.title_buttons[place], &self.measure) - 1;
+        let first = chrome.part_rect(Part::Own(before))?;
+        let last = chrome.part_rect(Part::Own(last))?;
+
+        Some(Rect {
+            width: last.right() - first.x,
+            ..first
+        })
     }
 
     pub(super) fn draw_what_lies_behind_the_icon(&self, on: &mut Sketch<'_>) {
@@ -109,7 +127,7 @@ impl<A: App> Face<A> {
             || matches!(self.over, Some(Over::Question(_) | Over::Palette(_)));
 
         for (place, button) in self.title_buttons.iter().enumerate() {
-            let Some(rect) = chrome.part_rect(Part::Own(place)) else {
+            let Some(rect) = self.room_of_a_title_button(chrome, place) else {
                 continue;
             };
             let who = who_of_a_button(place);
@@ -151,7 +169,26 @@ impl<A: App> Face<A> {
                 on.of(ROUND),
                 behind != wear.bar,
             );
-            on.icon_within(rect, ICON, button.icon, ink, behind);
+            match button.said {
+                Some(said) => {
+                    let sign = Rect {
+                        x: rect.x + on.of(BEFORE_WHAT_IS_SAID),
+                        width: on.of(ICON),
+                        ..rect
+                    };
+                    let left = sign.right() + on.of(BEFORE_WHAT_IS_SAID);
+                    let words = Rect {
+                        x: left,
+                        width: (rect.right() - left).max(0.0),
+                        ..rect
+                    };
+
+                    on.icon_within(sign, ICON, button.icon, ink, behind);
+                    on.left(words, said, Ink::of(wear.text, behind).small());
+                }
+
+                None => on.icon_within(rect, ICON, button.icon, ink, behind),
+            }
 
             if self.is_led_by_keys && self.focused == Some(who) && self.over.is_none() {
                 on.ring(vde_widgets::Glider::Ring, rect, on.of(ROUND));
@@ -248,6 +285,18 @@ impl<A: App> Face<A> {
             self.take_back(now);
         }
     }
+}
+
+pub(super) fn slots_of<M>(button: &TitleButton<M>, measure: &Measure) -> usize {
+    let Some(said) = button.said else {
+        return 1;
+    };
+    let wanted = measure.of(2.0 * BEFORE_WHAT_IS_SAID + ICON)
+        + measure.width_in(Size::Small, said).ceil()
+        + measure.of(BEFORE_WHAT_IS_SAID);
+    let (slot, between) = (measure.of(SLOT).round(), measure.of(BETWEEN_SLOTS));
+
+    ((wanted + between) / (slot + between)).ceil().max(1.0) as usize
 }
 
 fn who_of_a_button(place: usize) -> u64 {

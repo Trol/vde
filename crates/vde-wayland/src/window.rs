@@ -10,7 +10,7 @@ use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
 };
-use vde_core::{DmaBuf, Pixels, Rect};
+use vde_core::{DmaBuf, Pixels, Rect, Secret};
 use wayland_client::{
     Connection,
     backend::WaylandError,
@@ -888,6 +888,20 @@ impl Window {
             }
 
             (Clipboard::Primary, None) => {}
+        }
+    }
+
+    pub fn copy_a_secret(&mut self, secret: &Secret) {
+        if let Some(serial) = self.state.pressed.any() {
+            self.state
+                .clerk
+                .copy(&self.data_manager, Given::of_a_secret(secret), serial);
+        }
+    }
+
+    pub fn takes_back_the_secret(&mut self) {
+        if let Some(serial) = self.state.pressed.any() {
+            self.state.clerk.takes_back_the_secret(serial);
         }
     }
 

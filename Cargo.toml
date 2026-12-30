@@ -19,6 +19,7 @@ members = [
     "crates/vde-greeter",
     "crates/vde-helper",
     "crates/vde-input",
+    "crates/vde-keyring",
     "crates/vde-kin",
     "crates/vde-kms",
     "crates/vde-nested",
