@@ -10,6 +10,7 @@ use std::{
 use parking_lot::{Condvar, Mutex};
 use vde_core::{Picture, Size};
 use vde_programs::{Dress, FOLDER, Mimes, Shelf};
+use vde_work::is_far_away;
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum Wanted {
@@ -222,7 +223,7 @@ fn paint(
                     .find_map(|name| icons.drawn(name, *side))
             }
 
-            Wanted::Preview { path, side, .. } => preview_of(path, *side),
+            Wanted::Preview { path, side, .. } => preview_of(path, *side, is_far_away),
         };
 
         if !told(wanted, picture) {
@@ -241,12 +242,18 @@ fn names_of(name: &str, mimes: &Mimes) -> Vec<String> {
     }
 }
 
-fn preview_of(path: &Path, side: u32) -> Option<Picture> {
+fn preview_of(path: &Path, side: u32, is_far_away: impl Fn(&Path) -> bool) -> Option<Picture> {
     const MOST_BYTES: u64 = 64 << 20;
+    const MOST_BYTES_FAR_AWAY: u64 = 4 << 20;
 
     let about = fs::metadata(path).ok()?;
+    let most = if is_far_away(path) {
+        MOST_BYTES_FAR_AWAY
+    } else {
+        MOST_BYTES
+    };
 
-    if !about.is_file() || about.len() > MOST_BYTES {
+    if !about.is_file() || about.len() > most {
         return None;
     }
 
@@ -272,12 +279,54 @@ fn preview_of(path: &Path, side: u32) -> Option<Picture> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::{
+        env,
+        fs::{self, File},
+        path::{Path, PathBuf},
+        process,
+    };
 
     use vde_core::{Pixels, Size};
     use vde_programs::Dress;
 
-    use super::{Pictures, Wanted};
+    use super::{Pictures, Wanted, preview_of};
+
+    fn noise(side: i32) -> Pixels {
+        let mut state = 1_u32;
+        let mut pixels = Pixels::clear(Size {
+            width: side,
+            height: side,
+        });
+
+        for byte in &mut pixels.bytes {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *byte = (state >> 24) as u8;
+        }
+
+        pixels
+    }
+
+    #[test]
+    fn a_large_picture_that_lies_far_away_is_not_read_for_a_preview() {
+        let folder = env::temp_dir().join(format!("vde-files-far-{}", process::id()));
+        let (small, large) = (folder.join("small.png"), folder.join("large.png"));
+
+        fs::create_dir_all(&folder).unwrap();
+
+        for (path, side) in [(&small, 16), (&large, 1200)] {
+            vde_picture::write_a_png(&noise(side), File::create(path).unwrap()).unwrap();
+        }
+
+        assert!(fs::metadata(&large).unwrap().len() > 4 << 20);
+
+        let (near, far) = (|_: &Path| false, |_: &Path| true);
+
+        assert!(preview_of(&large, 32, near).is_some());
+        assert!(preview_of(&large, 32, far).is_none());
+        assert!(preview_of(&small, 32, far).is_some());
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
 
     fn preview(changed: i64) -> Wanted {
         Wanted::Preview {

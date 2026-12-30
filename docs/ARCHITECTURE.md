@@ -174,6 +174,7 @@ kernel mount the share below `/run/vde/shares`, for that person alone and with n
 or a device. Every program sees the files, and the file manager needs no second way to copy them.
 A guest knocks only where no name was said: one that was typed, or stands before the address, is tried as it is, with no password
 too. The kernel takes one address for a mount, so of a computer with several `vde-helper` asks each in turn and gives the kernel the first that answers.
+A preview is made of the whole picture, so of one that lies far away, on a share or through FUSE, only up to 4 MiB.
 
 **A program in a sandbox is offered less.** What runs a sandbox, such as Flatpak, opens a door of its own for it by
 `security-context-v1`. Who comes in there is not even told of what takes pictures of the screen, lists windows, reads the

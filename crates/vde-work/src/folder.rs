@@ -292,7 +292,7 @@ impl Space {
     }
 }
 
-fn is_far_away(path: &Path) -> bool {
+pub fn is_far_away(path: &Path) -> bool {
     const FAR: [i64; 7] = [
         0x6969,
         0xff53_4d42,
