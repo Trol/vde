@@ -18,6 +18,7 @@ and applications, drawn with Vulkan and written in Rust.
   program needs it.
 
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) says how it is built and why.
+[`docs/DESIGN.md`](docs/DESIGN.md) says how it looks, moves and speaks.
 
 ## Build
 

@@ -1,0 +1,186 @@
+# How VDE looks, moves and speaks
+
+This is what every surface of VDE keeps to: the panel, menus, dialogs, notifications, settings and each program of its own. It is written for
+whoever adds one, a person or an agent. [ARCHITECTURE.md](ARCHITECTURE.md) says how it is built. The numbers here are those in the code. Where
+the two differ, the code is right and this file is to be mended in the same change.
+
+`cargo run -p vde-toolkit --example gallery` shows every element there is.
+
+## In one breath
+
+A calm, dark, dense desktop. Flat surfaces a shade apart, one accent, thin outlined icons, small bold titles over quieter second lines.
+Nothing decorates. Colour means something, movement says where a thing came from, and what looks alike behaves alike.
+
+## Ten rules
+
+1. **Answer first.** What is pressed changes in the next frame. No surface waits for a disk, a program or the network to be drawn: it opens
+   with what is known and fills in.
+2. **Use what exists.** An element of `vde-toolkit` before a new one, a part it already has before a second one of the same kind. Two things
+   that do the same look the same everywhere.
+3. **One accent, used little.** For what is chosen, what is on, the one main button and where the keys go. Never for decoration.
+4. **Depth is a shade, not a line.** Blocks are told apart by their ground. A line is drawn only between a head or foot and what scrolls, between a
+   sidebar and its page, and round what floats.
+5. **Compact, never cramped.** Rows are 34 high, bars are slim, and what is empty is left out, not shown greyed or with a dash.
+6. **Everything fits.** Long names end in "…", long lists scroll inside their card, and nothing is cut off, laid over something else or
+   pushed out of its card. Try it with a very long name, a name in another script and text at 1.5 times its size.
+7. **What moves comes from where it belongs** and goes back there. It never follows the pointer.
+8. **Settings hang by the thing they change**, or lie on a page of their own. They are never piled into one long drop-down.
+9. **Plain words, real names.** Say "Inter", not "the usual one"; "Wi-Fi is off", not "Interface disabled".
+10. **Dark, light, any accent, any size.** A design is done when it holds in all of them.
+
+## Colour
+
+Nothing is painted with a colour written in the code. A surface takes its colours from `Wear`, which works them out from the theme and the accent and
+keeps every text legible.
+
+| In `Wear` | For |
+| --- | --- |
+| `floor` | what lies beneath cards |
+| `ground` | the page of a window, a card that floats |
+| `bar` | title bars, the panel, a head or foot |
+| `raised` | a menu, a hint, a block on the ground, a field, a tile that is off |
+| `lifted` | a quiet button, what lies on `raised` |
+| `line` | the outline of what floats, the few lines there are |
+| `text` | what is read first |
+| `faint` | second lines, labels, icons at rest |
+| `dim` | what is there and hardly matters, such as a hidden file |
+| `accent` | a filled button, a switch that is on, the filled part of a slider |
+| `accent_ink` | text and icons in the accent, the ring round what has the keys |
+| `on_accent` | text and icons on the accent |
+| `danger`, `warning`, `success`, `info` | only for what they say |
+
+The usual theme, for a drawing made outside the program:
+
+| | Ground | Text | Faint | Accent | Danger | Warning | Success |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Dark | `#0f0f11` | `#dcdce0` | `#6e6e7a` | `#c4a7e7` | `#e5737f` | `#e0b872` | `#8fc98b` |
+| Light | `#fafafb` | `#26262b` | `#55555f` | `#7a4fb5` | `#b3303f` | `#8a5d00` | `#2f7a34` |
+
+`bar`, `raised`, `lifted` and `line` are the ground mixed with 3.5, 8, 14 and 16 % of the text.
+
+States are mixed from these too:
+
+- **Pointed at:** the ground under it with a little of `raised` or 5 to 8 % of the text. Never an outline.
+- **Held down:** the same with about 13 % of the text.
+- **Chosen or on:** the ground with 18 to 20 % of the accent, icon and text in `accent_ink`. A tile that is on has its icon on a filled dot.
+- **Has the keys:** a ring of 2 in `accent_ink`, 3 away from the thing. Only once the keyboard is used.
+- **Cannot be used now:** half way to the ground. Not shown at all if it can never be used on this computer.
+- **Needs heed:** a strip of the ground with 13 % of `warning`, its text in `warning`, and the button that settles it at the end.
+- **Dangerous:** `danger` on the text or icon of the last action, away from the others. The main button is never the one that destroys.
+
+Colour never says something alone. An icon, a word or a place says it as well.
+
+## Letters
+
+The font is the person's (`[text] font`, usually Inter), and every length goes through `Measure::of`, so that a surface grows with the text.
+
+| Size | For |
+| --- | --- |
+| `Plain` (1.0) | nearly everything: rows, buttons, names, titles of a card in bold |
+| `Small` (0.9) | second lines, headings of groups, times, hints |
+| `Large` (1.6) | the title of a page, a number to compare |
+| `Huge` | one thing on a whole screen, such as the time on the lock screen |
+| `Fixed`, `Code` | what a program reads: paths, commands, text files |
+
+- Weight and tone make order, not size. A row is a plain or bold name with a small faint line below it.
+- A heading over a group is small, bold and faint, with only its first letter large.
+- Numbers that change stand at a fixed width, so that nothing beside them jumps.
+- Text begins on the same line down a card. Icons have a column of their own in front.
+
+## Space and shape
+
+Lengths are in logical pixels at a scale of 1.
+
+| Thing | Length |
+| --- | --- |
+| Between parts of a page | 10, between cards 8 |
+| Around a page | 16 |
+| Around the inside of a leaf | 14, with cards in it 10, of a list or menu 5 |
+| Between a leaf and the panel, and the edge of the screen | 6 |
+| A row with one line, with two | 34, 46 to 50 |
+| A field or drop-down | 30 to 34 |
+| A button | 28 |
+| A title bar | 34 |
+| Icon in a row, of a program in a row | 14, 20 |
+| Width of a leaf of the panel | 360 to 390 |
+
+| Corner | For |
+| --- | --- |
+| 12 | what floats: a leaf, a dialog, a notification |
+| 9 to 10 | a menu, a card or a tile |
+| 7 to 8 | a row, a button, a field |
+| 5 to 6 | the smallest things: a chip, a key, a button inside a field |
+
+A corner within a corner is smaller by about the space between them. What floats has an outline of 1 in `line` and one soft shadow, both from
+`Sketch::card`. What does not float has neither.
+
+Scrollbars are thin (4, and 7 when pointed at), keep clear of what they scroll and are gone once left alone. Sliders and progress are
+thin rails, and lie flat.
+
+## Icons
+
+- Signs are [Phosphor](https://phosphoricons.com): `regular`, and `bold` where they are small. `Icon` in `vde-widgets` names them. Look there for
+  one that fits before adding one, and use one sign for one meaning. A filled sign is only for play, pause and skipping.
+- A sign that is off is the crossed out one of the same family, not the same one paler.
+- Programs, folders and kinds of files have the icons of the person's theme (Papirus first). Wherever a program is named, its icon stands in front.
+- Our own programs (`crates/vde-programs/assets/own`) are a dark tile (`#111111`, outline `#666666`) with one thick, round, near white drawing
+  (`#f5f5f5`) and one part of it in the accent. `#c4a7e7` is what is replaced. Each is drawn again for 16, 20, 24 and 32 on whole pixels, not made smaller.
+- The pointers (`crates/vde-pointers`) are a dark violet with a near white edge and one soft shadow, fitted to each size as well.
+- An icon that stands alone has a hint (`told`) that says what it does.
+
+## Parts and when to use them
+
+- **A row** is the usual part: an icon, a name, a quiet second line, and one thing at its end (a tick, a number, a switch, a chevron). The whole of it is pressed.
+- **A tile** turns one thing on and off, two beside one another. Its chevron leads deeper, to a page that slides in at the same place.
+- **A switch** acts at once. There is no "Apply" where a change can simply be taken back.
+- **Buttons**: one main button at most, last in the row, named after what it does ("Connect"). The way out stands before it and is quiet ("Not now").
+- **A menu** is for actions on the one thing it was opened on. Groups lie apart, keys stand at the end, dangerous ones come last.
+- **A drop-down** is for one choice among a few names. Fonts are shown in themselves, colours as dots, places as small pictures.
+- **A dialog** asks one question. What can be undone is done without asking, with a way to undo it.
+- **Settings** of a program are a page of its own (`OwnSettings`), which follows the system until something in it is changed. A changed row has an arrow back.
+- **Nothing here yet**: an icon, a bold line, and a quiet one that says what will come here or what to do.
+- **What went wrong** is said where it happened, in one sentence and with what to do, and leaves what was typed as it was.
+
+A right click opens a menu wherever something can be done. What a right click offers can be reached in another way as well.
+
+The pointer stays an arrow. It is a hand only over a link, a bar over text and a double arrow over an edge that can be dragged.
+
+## Movement
+
+- Inside a window the toolkit moves things by springs (`Mover`): give a thing a lasting name and it glides, comes and goes by itself. There
+  are no timers and no curves of one's own.
+- The compositor moves windows (200 ms), sizes (220), desktops (260), menus (130) and notifications (220). The person can change or turn off each.
+- Coming is a little slower than going. Nothing takes longer than a quarter of a second, nothing bounces, and nothing can only be done once it rests.
+- A menu grows out of the button that opened it, and returns there wherever the pointer is by then. A window put away goes into its button.
+- What is dragged or slid is under the finger in the same frame, without a spring. The place it would take is shown and glides.
+- Only what works moves by itself (`Working`), and only while it is seen. At rest nothing draws.
+
+## Words
+
+- Short, plain English that anybody understands, as one would say it. No jargon, no codes, no "successfully", no "please", no exclamation marks.
+- Only the first letter of a label is large: "Do not disturb". A label has no full stop, a sentence has one.
+- Say what is and what it does for the person: "Networks are shown once it is on."
+- Buttons are verbs. A question can be answered by the words on its buttons.
+- Numbers as people write them: "68 %", "3 h 40 min", "From 20:00", in the person's own hours and dates.
+- Real names of programs, devices and fonts. Never a number, path or bus name where a name is known.
+
+## Keys and reach
+
+- Everything is reached with the keyboard: Tab goes on, arrows move within, Enter does, Esc goes one step back and then closes.
+- What is opened to be typed in has the keys at once.
+- Everything that is pressed is at least 28 high and as wide as it looks, up to the edge of the screen where it lies there.
+- Contrast is held by `Wear` (7 for text, 4.6 for quiet text). Mixing a tone by hand gives that up, so try it in light as well.
+
+## Before it is done
+
+- [ ] Built from elements of the toolkit; a new one is in the gallery too.
+- [ ] No colour, length or font of its own that is not from `Wear` and `Measure`.
+- [ ] Looked at in dark and light, with another accent, at 1, 1.25 and 2, and with text at 1.5.
+- [ ] Looked at with nothing in it, with one thing, with very many, with very long names, while it works and after it failed.
+- [ ] Pointed at, held down, chosen, used with the keyboard alone.
+- [ ] Opened and closed while the pointer moved elsewhere.
+- [ ] Every sentence read once as if by somebody who never saw a computer from inside.
+- [ ] A picture of it beside the panel, the settings and a notification: it could be by the same hand.
+
+A new surface, or a new look for one, is drawn first and chosen by the person: two or three designs that truly differ, as pictures at their real
+size in dark and light with believable names in them, and the same states in each.
