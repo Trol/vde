@@ -334,6 +334,8 @@ fn places(files: &Files) -> Element<Message> {
     let of_a_place = |place: &Place, is_a_favourite: bool| {
         let (path, into) = (place.path.clone(), place.path.clone());
 
+        let held = Message::OpenWhileCarrying(place.path.clone());
+
         Element::Spot(Spot {
             is_chosen: files.shown().path() == place.path,
             menu: Some(Rc::new(move || {
@@ -342,6 +344,7 @@ fn places(files: &Files) -> Element<Message> {
             ..Spot::of(place.sign, &place.name, Message::Go(place.path.clone()))
         })
         .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
+        .opens_when_held(held)
     };
     let Places { own, favourites } = &*files.places;
 
@@ -426,6 +429,7 @@ fn is_a_part_of_the_computer(files: &Files) -> bool {
 fn this_computer(files: &Files) -> Element<Message> {
     let root = PathBuf::from(plugged::THIS_COMPUTER);
     let (full, into) = (files.plugged.full.get(&root).copied(), root.clone());
+    let held = Message::OpenWhileCarrying(root.clone());
 
     Element::Spot(Spot {
         full,
@@ -434,6 +438,7 @@ fn this_computer(files: &Files) -> Element<Message> {
         ..Spot::of(Icon::Drive, words::place_this_computer(), Message::Go(root))
     })
     .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
+    .opens_when_held(held)
 }
 
 fn drive_of(files: &Files, drive: &Drive) -> Element<Message> {
@@ -459,7 +464,12 @@ fn drive_of(files: &Files, drive: &Drive) -> Element<Message> {
     });
 
     match drive.at.clone() {
-        Some(into) => spot.takes(move |paths| Message::Do(Deed::Drop(paths, into.clone()))),
+        Some(into) => {
+            let held = Message::OpenWhileCarrying(into.clone());
+
+            spot.takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
+                .opens_when_held(held)
+        }
         None => spot,
     }
 }
@@ -470,6 +480,7 @@ fn name_of_a_share(files: &Files, share: &Joined) -> String {
 
 fn share_of(files: &Files, share: &Joined) -> Element<Message> {
     let (into, of_the_menu) = (share.at.clone(), share.clone());
+    let held = Message::OpenWhileCarrying(share.at.clone());
 
     Element::Spot(Spot {
         is_chosen: files.shown().path().starts_with(&share.at),
@@ -479,6 +490,7 @@ fn share_of(files: &Files, share: &Joined) -> Element<Message> {
         ..Spot::of(Icon::Network, &share.share, Message::Go(share.at.clone()))
     })
     .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
+    .opens_when_held(held)
     .told(name_of_a_share(files, share))
 }
 
@@ -848,8 +860,11 @@ impl Shown {
 
         if entry.is_folder {
             let into = self.listing.folder.path.join(&entry.name);
+            let held = Message::OpenWhileCarrying(into.clone());
 
-            shown.takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
+            shown
+                .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
+                .opens_when_held(held)
         } else {
             shown
         }

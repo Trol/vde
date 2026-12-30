@@ -301,6 +301,10 @@ as `/proc/self/mountinfo` tells it, and stops at 5,000 results. Names are folded
 up to 8 MiB that are text are read where the person asks for it. What is found is an ordinary listing whose names are the way
 from the folder, so that all that can be done with a file can be done with a result.
 
+**A folder opens once something dragged is held over it** for 0.7 s, as do tabs (`opens_when_held` of the toolkit), and
+`App::carrying_ends` says whether the drag ended in a drop. Where it did not, `vde-files` goes back to the folder, selection
+and history it had before the first one opened, and the toolkit turns back to the tab.
+
 **What is written and not saved is not lost.** `vde-editor` keeps the text of every changed tab, with its file, language and
 cursor, in `unsaved` below `$XDG_STATE_HOME/vde`, for the person alone. A thread of its own writes it a second after the last
 key, and at least every ten seconds while somebody types without pause, each file whole and then renamed. Every editor has a

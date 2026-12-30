@@ -629,6 +629,7 @@ pub enum Element<M> {
     Told(String, Box<Self>),
     Raises(&'static str, Box<Self>),
     Takes(Takes<M>, Box<Self>),
+    OpensWhenHeld(M, Box<Self>),
     Zooms(Turned<M, Zoom>, Box<Self>),
     Dimmed(Box<Self>),
     AboutBeside(Box<Self>),
@@ -786,6 +787,9 @@ impl<M> fmt::Debug for Element<M> {
                 .field(inner)
                 .finish(),
             Self::Takes(_, inner) => formatter.debug_tuple("Takes").field(inner).finish(),
+            Self::OpensWhenHeld(_, inner) => {
+                formatter.debug_tuple("OpensWhenHeld").field(inner).finish()
+            }
             Self::Lettered(lettered, inner) => formatter
                 .debug_tuple("Lettered")
                 .field(&lettered.key)
@@ -1125,6 +1129,11 @@ impl<M> Element<M> {
     }
 
     #[must_use]
+    pub fn opens_when_held(self, means: M) -> Self {
+        Self::OpensWhenHeld(means, Box::new(self))
+    }
+
+    #[must_use]
     pub fn zooms(self, zoomed: impl Fn(Zoom) -> M + 'static) -> Self {
         Self::Zooms(Rc::new(zoomed), Box::new(self))
     }
@@ -1144,6 +1153,7 @@ impl<M> Element<M> {
             Self::Told(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
+            | Self::OpensWhenHeld(_, inner)
             | Self::Afloat(inner, _)
             | Self::Lettered(_, inner)
             | Self::Zooms(_, inner)
@@ -1211,6 +1221,7 @@ impl<M> Element<M> {
             | Self::Told(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
+            | Self::OpensWhenHeld(_, inner)
             | Self::Lettered(_, inner)
             | Self::Zooms(_, inner)
             | Self::Dimmed(inner)

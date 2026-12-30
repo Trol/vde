@@ -125,6 +125,7 @@ pub(crate) struct Desk {
     offers: HashMap<Clipboard, (AnyOffer, Offered)>,
     arriving: HashMap<u32, Offered>,
     drop: Option<Drop>,
+    dropped_on: Option<WlSurface>,
 }
 
 #[derive(Debug)]
@@ -389,6 +390,15 @@ impl Clerk {
 
     pub fn take_what_hangs(&self, on: &WlSurface, takes: bool) {
         self.office.lock().desk.take_what_hangs(on, takes);
+    }
+
+    pub fn took_a_drop(&self, on: &WlSurface) -> bool {
+        self.office
+            .lock()
+            .desk
+            .dropped_on
+            .take_if(|surface| surface == on)
+            .is_some()
     }
 
     pub fn work(&self) -> Result<usize> {
@@ -766,6 +776,7 @@ impl Desk {
             return;
         }
 
+        self.dropped_on = Some(surface.clone());
         self.tell(&surface, Event::Offered { at: None });
 
         let kind = offered

@@ -986,6 +986,10 @@ impl Window {
         self.state.clerk.take_what_hangs(self.surface(), takes);
     }
 
+    pub fn took_a_drop(&self) -> bool {
+        self.state.clerk.took_a_drop(self.surface())
+    }
+
     pub fn compose_at(&self, x: i32, y: i32, width: i32, height: i32) {
         self.state
             .clerk

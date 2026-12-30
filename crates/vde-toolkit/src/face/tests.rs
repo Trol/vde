@@ -4296,3 +4296,160 @@ fn a_value_too_long_for_its_row_is_cut_until_it_is_scrolled_sideways() {
     assert_eq!(whole, LONG_PATH);
     assert_eq!(x, (view.x - scrolled.round()).round());
 }
+
+#[derive(Default)]
+struct Porch {
+    tabs: Option<Tabs>,
+    opened: Vec<&'static str>,
+    ended: Vec<bool>,
+}
+
+impl App for Porch {
+    type Message = &'static str;
+
+    fn title(&self) -> String {
+        "Porch".to_owned()
+    }
+
+    fn view(&self) -> Element<&'static str> {
+        let folder = |name: &'static str| {
+            Element::button(name, "pressed")
+                .takes(|_| "dropped")
+                .opens_when_held(name)
+        };
+
+        Element::column(vec![
+            folder("a"),
+            folder("b"),
+            Element::button("file", "pressed").takes(|_| "dropped"),
+        ])
+    }
+
+    fn update(&mut self, message: &'static str, _: &mut Desk<&'static str>) {
+        self.opened.push(message);
+    }
+
+    fn tabs(&self) -> Option<&Tabs> {
+        self.tabs.as_ref()
+    }
+
+    fn tab_asked(&mut self, asked: TabAsked, _: &mut Desk<&'static str>) {
+        if let (Some(tabs), TabAsked::Focus(tab)) = (&mut self.tabs, asked) {
+            tabs.focus(tab);
+        }
+    }
+
+    fn carrying_ends(&mut self, is_dropped: bool, _: &mut Desk<&'static str>) {
+        self.ended.push(is_dropped);
+    }
+}
+
+fn porch(tabs: Option<Tabs>) -> (Face<Porch>, Instant, Vec<(f64, f64)>) {
+    let now = Instant::now();
+    let mut face = Face::new(
+        Porch {
+            tabs,
+            ..Porch::default()
+        },
+        &Settings::default(),
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+
+    face.settle(now);
+
+    let margins = face.extent.margins();
+    let rows = face
+        .page
+        .targets
+        .iter()
+        .filter(|target| target.takes.is_some())
+        .map(|target| middle_of(target.rect, margins))
+        .collect();
+
+    (face, now, rows)
+}
+
+#[test]
+fn a_folder_that_something_is_held_over_opens_after_a_moment_and_only_once() {
+    let (mut face, now, rows) = porch(None);
+    let after = |millis| now + Duration::from_millis(millis);
+
+    assert!(face.hangs(Some(rows[0]), now));
+
+    face.go_on(after(600));
+    face.hangs(Some((rows[0].0 + 4.0, rows[0].1)), after(600));
+
+    assert!(face.app.opened.is_empty());
+    assert_eq!(face.held_due(), Some(after(700)));
+
+    face.go_on(after(700));
+
+    assert_eq!(face.app.opened, ["a"]);
+    assert_eq!(face.held_due(), None);
+
+    face.go_on(after(3000));
+    face.hangs(Some(rows[0]), after(3000));
+    face.go_on(after(9000));
+
+    assert_eq!(face.app.opened, ["a"]);
+}
+
+#[test]
+fn moving_on_begins_the_wait_again_and_a_file_never_opens() {
+    let (mut face, now, rows) = porch(None);
+    let after = |millis| now + Duration::from_millis(millis);
+
+    face.hangs(Some(rows[0]), now);
+    face.hangs(Some(rows[1]), after(500));
+    face.go_on(after(900));
+
+    assert!(face.app.opened.is_empty());
+
+    face.go_on(after(1200));
+
+    assert_eq!(face.app.opened, ["b"]);
+
+    face.hangs(Some(rows[2]), after(2000));
+
+    assert_eq!(face.held_due(), None);
+
+    face.hangs(Some(rows[0]), after(3000));
+    face.hangs(None, after(3100));
+    face.carrying_ends(false, after(3100));
+    face.go_on(after(9000));
+
+    assert_eq!(face.app.opened, ["b"]);
+    assert_eq!(face.app.ended, [false]);
+}
+
+#[test]
+fn a_tab_is_turned_to_once_held_over_and_back_again_when_the_drag_is_given_up() {
+    let mut tabs = Tabs::with_one("first".to_owned());
+    let first = tabs.focused().id;
+    let second = tabs.open_beside_the_focused(Tab::of(Pane::new("second".to_owned())));
+
+    tabs.focus(first);
+
+    for is_dropped in [false, true] {
+        let (mut face, now, _) = porch(Some(tabs.clone()));
+        let after = |millis| now + Duration::from_millis(millis);
+        let margins = face.extent.margins();
+        let strip = face.chrome.as_ref().unwrap().tab_rect(second).unwrap();
+        let over = middle_of(strip, margins);
+        let focused = |face: &Face<Porch>| face.app.tabs.as_ref().unwrap().focused().id;
+
+        assert!(!face.hangs(Some(over), now));
+        assert_eq!(focused(&face), first);
+
+        face.go_on(after(700));
+
+        assert_eq!(focused(&face), second);
+
+        face.hangs(None, after(800));
+        face.carrying_ends(is_dropped, after(800));
+
+        assert_eq!(focused(&face), if is_dropped { second } else { first });
+        assert_eq!(face.app.ended, [is_dropped]);
+    }
+}

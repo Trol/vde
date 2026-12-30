@@ -1,7 +1,7 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use vde_wayland::{Arrived, Files, PointerButton, Source};
-use vde_widgets::{Menu, Part};
+use vde_widgets::{Menu, Part, TabId};
 
 use super::{Face, Over, all_by_the_app};
 use crate::{
@@ -11,6 +11,13 @@ use crate::{
 };
 
 const CARRIES_AFTER: f32 = 8.0;
+const HELD_FOR: Duration = Duration::from_millis(700);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HeldOver {
+    Tab(TabId),
+    Place(u64),
+}
 
 impl<A: App> Face<A> {
     pub fn hangs(&mut self, at: Option<(f64, f64)>, now: Instant) -> bool {
@@ -18,20 +25,14 @@ impl<A: App> Face<A> {
         self.surface = at;
         self.pointed = at.map(|(x, y)| self.within_surface(x, y));
 
-        if !self.has_a_leaf() && self.dialog.is_none() {
-            let tab = match self.part_at() {
-                Some(Part::Tab(tab)) => Some(tab),
-                _ => None,
-            };
-            let is_another = self
-                .app
-                .tabs()
-                .is_some_and(|tabs| tab.is_some_and(|tab| tabs.focused().id != tab));
-
-            if let Some(tab) = tab.filter(|_| is_another) {
-                self.ask_for_a_tab(TabAsked::Focus(tab), now);
-            }
-        }
+        let tab = match self.part_at() {
+            Some(Part::Tab(tab)) if !self.has_a_leaf() && self.dialog.is_none() => Some(tab),
+            _ => None,
+        };
+        let is_another = self
+            .app
+            .tabs()
+            .is_some_and(|tabs| tab.is_some_and(|tab| tabs.focused().id != tab));
 
         let hung = self
             .pointed
@@ -43,7 +44,64 @@ impl<A: App> Face<A> {
             self.is_stale = true;
         }
 
+        let over = tab.filter(|_| is_another).map(HeldOver::Tab).or_else(|| {
+            hung.filter(|who| {
+                self.page
+                    .of(*who)
+                    .is_some_and(|target| target.opens.is_some())
+            })
+            .map(HeldOver::Place)
+        });
+
+        if over != self.held_over.map(|(over, _)| over) {
+            self.held_over = over.map(|over| (over, Some(now + HELD_FOR)));
+        }
+
         hung.is_some()
+    }
+
+    pub fn held_due(&self) -> Option<Instant> {
+        self.held_over.and_then(|(_, due)| due)
+    }
+
+    pub(super) fn open_what_is_held_over(&mut self, now: Instant) {
+        let Some((over, Some(due))) = self.held_over else {
+            return;
+        };
+
+        if due > now {
+            return;
+        }
+
+        self.held_over = Some((over, None));
+
+        match over {
+            HeldOver::Tab(tab) => {
+                let focused = self.app.tabs().map(|tabs| tabs.focused().id);
+
+                self.tab_before_carrying = self.tab_before_carrying.or(focused);
+                self.ask_for_a_tab(TabAsked::Focus(tab), now);
+            }
+
+            HeldOver::Place(who) => {
+                if let Some(means) = self.page.of(who).and_then(|target| target.opens.clone()) {
+                    self.say(means, now);
+                }
+            }
+        }
+    }
+
+    pub fn carrying_ends(&mut self, is_dropped: bool, now: Instant) {
+        self.held_over = None;
+
+        let before = self.tab_before_carrying.take();
+
+        self.app.carrying_ends(is_dropped, &mut self.desk);
+        self.take_back(now);
+
+        if let Some(tab) = before.filter(|_| !is_dropped) {
+            self.ask_for_a_tab(TabAsked::Focus(tab), now);
+        }
     }
 
     pub fn dropped(&mut self, arrived: Arrived, now: Instant) {
@@ -52,6 +110,7 @@ impl<A: App> Face<A> {
         };
 
         self.hangs(Some((x.into(), y.into())), now);
+        self.held_over = None;
 
         let Some(who) = self.hung.take() else {
             return;

@@ -34,6 +34,16 @@ pub struct Asked {
     step: Step,
     chooses: Vec<OsString>,
     otherwise: Vec<PathBuf>,
+    sought: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Stood {
+    path: PathBuf,
+    before: Vec<PathBuf>,
+    after: Vec<PathBuf>,
+    chosen: Vec<OsString>,
+    sought: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -225,7 +235,39 @@ impl Seen {
             step,
             chooses,
             otherwise: std::mem::take(&mut self.otherwise),
+            sought: None,
         });
+    }
+
+    pub fn where_it_stands(&self) -> Stood {
+        Stood {
+            path: self.path().to_path_buf(),
+            before: self.before.clone(),
+            after: self.after.clone(),
+            chosen: self
+                .listing
+                .chosen_entries()
+                .map(|entry| entry.name.clone())
+                .collect(),
+            sought: self.sought.clone(),
+        }
+    }
+
+    pub fn come_back(&mut self, stood: Stood, number: u64) {
+        self.before = stood.before;
+        self.after = stood.after;
+
+        if stood.path == self.path() {
+            self.asked = None;
+            return;
+        }
+
+        self.ask(stood.path, Step::Again, number);
+
+        if let Some(asked) = &mut self.asked {
+            asked.chooses = stood.chosen;
+            asked.sought = stood.sought;
+        }
     }
 
     pub fn step(&mut self, step: Step, number: u64) -> bool {
@@ -299,7 +341,7 @@ impl Seen {
         }
 
         if is_another {
-            self.sought = None;
+            self.sought = asked.sought.take();
             self.search = None;
             self.listing = Listing::default();
         }

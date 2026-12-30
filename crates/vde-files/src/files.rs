@@ -40,7 +40,7 @@ use crate::{
     places::Places,
     plugged::{Plug, Plugged},
     properties,
-    seen::{Job, Ready, Seen, Step},
+    seen::{Job, Ready, Seen, Step, Stood},
     shares::{Net, Shares},
     sizes, view, words,
 };
@@ -99,6 +99,7 @@ pub enum Message {
     FindInside,
     SortByFolder,
     ShowInItsFolder(PathBuf),
+    OpenWhileCarrying(PathBuf),
     Keep(PathBuf, bool),
     CopyThePaths(Vec<PathBuf>),
     Do(Deed),
@@ -144,6 +145,7 @@ pub struct Files {
     pub admin: Admin,
     pub chooser: Option<Chooser>,
     pub scope: Scope,
+    stood: HashMap<TabId, Stood>,
     pub(crate) asked: u64,
     chooses: Vec<OsString>,
     tells_about: Option<Vec<PathBuf>>,
@@ -192,6 +194,7 @@ impl Files {
             admin: Admin::default(),
             chooser: None,
             scope: Scope::default(),
+            stood: HashMap::new(),
             chooses: Vec::new(),
             tells_about: None,
             watch: None,
@@ -362,12 +365,12 @@ impl Files {
                     tab.rename(&title);
                 }
 
-                let is_outdated = seen
-                    .search
-                    .as_ref()
-                    .is_some_and(|search| search.is_outdated);
+                let is_to_be_searched = match &seen.search {
+                    Some(search) => search.is_outdated,
+                    None => is_another && seen.sought.is_some(),
+                };
 
-                if is_outdated {
+                if is_to_be_searched {
                     self.look(tab, desk);
                 } else if is_out_of_order {
                     self.arrange_a_tab(tab, desk);
@@ -501,6 +504,33 @@ impl Files {
         }
 
         self.takes_a_choice_from_the_list();
+    }
+
+    fn open_while_carrying(&mut self, folder: PathBuf, desk: &Desk<Message>) {
+        let shown = self.shown();
+        let is_carried = shown.listing.chosen_paths().contains(&folder);
+
+        if is_carried || folder == shown.path() {
+            return;
+        }
+
+        let stood = shown.where_it_stands();
+
+        self.stood.entry(self.tabs.focused().id).or_insert(stood);
+        self.go(folder, desk);
+    }
+
+    fn come_back(&mut self, desk: &Desk<Message>) {
+        for (tab, stood) in std::mem::take(&mut self.stood) {
+            self.asked += 1;
+
+            let number = self.asked;
+
+            if let Some(seen) = self.seen.get_mut(&tab) {
+                seen.come_back(stood, number);
+                self.read(tab, desk);
+            }
+        }
     }
 
     fn go_up(&mut self, desk: &Desk<Message>) {
@@ -1080,6 +1110,14 @@ impl App for Files {
         self.bring(files, desk);
     }
 
+    fn carrying_ends(&mut self, is_dropped: bool, desk: &mut Desk<Message>) {
+        if is_dropped {
+            self.stood.clear();
+        } else {
+            self.come_back(desk);
+        }
+    }
+
     fn asked_to_close(&mut self, desk: &mut Desk<Message>) {
         self.leave(desk);
     }
@@ -1151,6 +1189,7 @@ impl App for Files {
             }
 
             Message::ShowInItsFolder(path) => self.show_in_its_folder(&path, desk),
+            Message::OpenWhileCarrying(folder) => self.open_while_carrying(folder, desk),
             Message::Keep(path, is_kept) => self.keep(&path, is_kept),
             Message::Plug(plug) => self.plug(plug, desk),
             Message::Net(net) => self.go_about_the_net(net, desk),

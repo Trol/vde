@@ -226,6 +226,7 @@ pub struct Target<M> {
     pub wheeled: Option<Turned<M, i32>>,
     pub told: Option<String>,
     pub takes: Option<Takes<M>>,
+    pub opens: Option<M>,
     pub shuffled: Option<Turned<M, Shuffle>>,
     pub is_a_link: bool,
     pub region: Option<usize>,
@@ -546,6 +547,7 @@ impl<M: Clone> Page<M> {
             wheeled: None,
             told: None,
             takes: None,
+            opens: None,
             shuffled: None,
             is_a_link: false,
             region: Some(self.regions.len() - 1),
@@ -910,6 +912,19 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.draw_what_takes(takes, who);
             }
 
+            Element::OpensWhenHeld(means, inner) => {
+                self.draw(inner, rect, who);
+
+                if let Some(target) = self
+                    .targets
+                    .iter_mut()
+                    .rev()
+                    .find(|target| target.who == who)
+                {
+                    target.opens = Some(means.clone());
+                }
+            }
+
             Element::Raises(leaf, inner) => {
                 let outer = self.raises.replace(*leaf);
 
@@ -1153,6 +1168,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             wheeled: None,
             told: None,
             takes: None,
+            opens: None,
             shuffled: None,
             is_a_link: false,
             region: self.region,
@@ -1697,6 +1713,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             wheeled: sign.wheeled.clone(),
             told: None,
             takes: None,
+            opens: None,
             shuffled: None,
             is_a_link: false,
             region: self.region,
@@ -2487,6 +2504,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         Element::Told(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
+        | Element::OpensWhenHeld(_, inner)
         | Element::Zooms(_, inner)
         | Element::Dimmed(inner)
         | Element::AboutBeside(inner)
@@ -2658,6 +2676,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Told(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
+        | Element::OpensWhenHeld(_, inner)
         | Element::Zooms(_, inner)
         | Element::Dimmed(inner)
         | Element::AboutBeside(inner)

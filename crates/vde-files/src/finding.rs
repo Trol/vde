@@ -636,6 +636,72 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_opened_while_carrying_is_left_again_once_the_drag_is_given_up() {
+        let scratch = Scratch::new("carried");
+        let mut tried = Tried::at(&scratch.0);
+        let notes = tried.place_of("notes");
+        let carrying = |tried: &mut Tried, folder: &str| {
+            tried.say(Message::OpenWhileCarrying(scratch.0.join(folder)));
+            tried.settle();
+        };
+
+        tried.say(Message::Picked(Pick::Only(notes)));
+        carrying(&mut tried, "a");
+        carrying(&mut tried, "a/b");
+
+        assert_eq!(tried.files.shown().path(), scratch.0.join("a/b"));
+
+        tried.files.carrying_ends(false, &mut tried.desk);
+        tried.settle();
+
+        assert_eq!(tried.files.shown().path(), scratch.0);
+        assert_eq!(
+            tried.files.shown().listing.chosen_paths(),
+            [scratch.0.join("notes")]
+        );
+        assert!(!tried.files.shown().can_go(Step::Back));
+
+        carrying(&mut tried, "a");
+        tried.files.carrying_ends(true, &mut tried.desk);
+        tried.files.carrying_ends(false, &mut tried.desk);
+        tried.settle();
+
+        assert_eq!(tried.files.shown().path(), scratch.0.join("a"));
+        assert!(tried.files.shown().can_go(Step::Back));
+    }
+
+    #[test]
+    fn a_search_is_taken_up_again_after_a_drag_from_it_was_given_up() {
+        let scratch = Scratch::new("carried-search");
+        let mut tried = Tried::at(&scratch.0);
+
+        tried.seek("report");
+        tried.say(Message::OpenWhileCarrying(scratch.0.join("z")));
+        tried.settle();
+
+        assert!(tried.files.shown().search.is_none());
+
+        tried.files.carrying_ends(false, &mut tried.desk);
+        tried.settle();
+
+        assert_eq!(tried.files.shown().sought.as_deref(), Some("report"));
+        assert_eq!(tried.shown().len(), 3);
+    }
+
+    #[test]
+    fn what_is_carried_and_the_folder_shown_are_not_opened() {
+        let scratch = Scratch::new("carried-itself");
+        let mut tried = Tried::at(&scratch.0);
+        let a = tried.place_of("a");
+
+        tried.say(Message::Picked(Pick::Only(a)));
+        tried.say(Message::OpenWhileCarrying(scratch.0.join("a")));
+        tried.say(Message::OpenWhileCarrying(scratch.0.clone()));
+
+        assert!(tried.files.shown().asked.is_none());
+    }
+
+    #[test]
     fn each_tab_searches_on_its_own_and_a_closed_one_stops() {
         let scratch = Scratch::new("tabs");
         let mut tried = Tried::at(&scratch.0);

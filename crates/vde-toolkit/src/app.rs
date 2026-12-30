@@ -191,6 +191,8 @@ pub trait App {
 
     fn pasted(&mut self, _files: Files, _desk: &mut Desk<Self::Message>) {}
 
+    fn carrying_ends(&mut self, _is_dropped: bool, _desk: &mut Desk<Self::Message>) {}
+
     fn page(&self) -> String {
         String::new()
     }

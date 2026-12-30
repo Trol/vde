@@ -29,6 +29,7 @@ use self::{
     afloat::Afloat,
     dialog::Front,
     editor::{Clicked, Unit, is_for_an_editor},
+    hanging::HeldOver,
     picking::Laid,
     rising::{Hint, Open},
 };
@@ -232,6 +233,8 @@ pub struct Face<A: App> {
     is_telling_of_a_key: bool,
     holding: Option<Holding>,
     hung: Option<u64>,
+    held_over: Option<(HeldOver, Option<Instant>)>,
+    tab_before_carrying: Option<TabId>,
     striking: Option<u64>,
     pressed: Option<Press>,
     pub(crate) scrolled: f32,
@@ -359,6 +362,8 @@ impl<A: App> Face<A> {
             is_telling_of_a_key: false,
             holding: None,
             hung: None,
+            held_over: None,
+            tab_before_carrying: None,
             striking: None,
             pressed: None,
             scrolled: 0.0,
@@ -573,6 +578,7 @@ impl<A: App> Face<A> {
             held,
             self.hint_due(),
             self.rests_at,
+            self.held_due(),
         ]
         .into_iter()
         .flatten()
@@ -606,6 +612,7 @@ impl<A: App> Face<A> {
         self.drag_on(now);
         self.scroll_at_the_edge(now);
         self.open_what_is_held(now);
+        self.open_what_is_held_over(now);
     }
 
     pub fn take_what_is_posted(&mut self, now: Instant) {

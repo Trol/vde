@@ -776,6 +776,10 @@ impl<A: App> Window<A> {
                 let at = at.map(|(x, y)| self.to_face_surface(x, y));
                 let takes = self.face.hangs(at, now);
 
+                if at.is_none() {
+                    self.face.carrying_ends(self.wire.took_a_drop(), now);
+                }
+
                 self.wire.take_what_hangs(takes);
             }
 
