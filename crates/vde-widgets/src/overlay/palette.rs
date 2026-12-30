@@ -458,6 +458,23 @@ impl<T: Clone> Palette<T> {
         }
     }
 
+    pub fn point_at_what_is_typed(
+        &mut self,
+        x: f32,
+        y: f32,
+        room: &Room,
+        measure: &Measure,
+    ) -> bool {
+        let field = self.laid_out(room, measure).field;
+        let is_over_it = !self.has_nothing_to_search() && field.holds(x, y);
+
+        if is_over_it {
+            self.field.put_the_cursor_at(field, x, false, measure);
+        }
+
+        is_over_it
+    }
+
     pub fn pressed(&mut self, x: f32, y: f32, room: &Room, measure: &Measure) -> Picked<T> {
         if !self.holds(x, y, room, measure) {
             return Picked::Left;

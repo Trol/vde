@@ -1120,6 +1120,20 @@ impl Panel {
             && matches!(self.hit(x, y, &fields, &page, around), Some(Hit::Slider(_)))
     }
 
+    pub fn marked(&self) -> Option<&str> {
+        match &self.doing {
+            Some(
+                Doing::Text { field, .. }
+                | Doing::List { typed: field, .. }
+                | Doing::Number { typed: field, .. },
+            ) => field.selected_text(),
+
+            Some(Doing::Beside { .. }) => self.sought_beside.selected_text(),
+            Some(Doing::Chord { .. }) => None,
+            None => self.seek.selected_text(),
+        }
+    }
+
     pub fn pressed(&mut self, x: f32, y: f32, around: &Around<'_>) -> Vec<Asked> {
         let fields = self.fields(around);
         let page = self.page(&fields, around);

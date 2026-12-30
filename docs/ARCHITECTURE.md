@@ -696,7 +696,8 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **A field goes by letters as they are seen**, grapheme clusters, and its cursor, a click and what is marked go by where each of
   them stands in the shaped line (`LetterSpan`, worked out once for a line), so that they land right in Arabic mixed with Latin and
   numbers. The arrows go to the side that is pressed. A `TextField` keeps the steps back of what was typed, a run of typing as one and a
-  paste as another; a `SecretField` keeps none, as each would be a copy of the secret.
+  paste as another; a `SecretField` keeps none, as each would be a copy of the secret. What is marked in a field goes to the primary
+  selection and the middle button pastes it, never where a password is typed.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
 - **An `App` that is like no element draws itself** in `draw_what_is_behind`, is told of pointer and keys by `hears` before

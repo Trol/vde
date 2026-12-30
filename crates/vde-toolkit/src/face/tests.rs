@@ -641,7 +641,13 @@ fn what_is_typed_goes_to_the_field_and_what_the_program_makes_of_it_is_shown() {
     press(&mut face, Key::Letter('a'), Modifiers::CONTROL);
     press(&mut face, Key::Letter('x'), Modifiers::CONTROL);
 
-    assert_eq!(face.wishes(), [Wish::Copy("abc".to_owned())]);
+    assert_eq!(
+        face.wishes(),
+        [
+            Wish::CopyPrimary("abc".to_owned()),
+            Wish::Copy("abc".to_owned())
+        ]
+    );
     assert_eq!(face.app.written, "");
 }
 
@@ -679,6 +685,53 @@ fn what_is_typed_in_a_field_is_undone_in_runs_and_told_to_the_program() {
     );
 
     assert_eq!(face.app.written, format!("ab{family}"));
+}
+
+#[test]
+fn what_is_marked_in_a_field_goes_to_the_primary_selection_and_the_middle_button_pastes_it() {
+    let mut face = face(Sample::default());
+
+    for letter in ['a', 'b', 'c'] {
+        press(&mut face, Key::Letter(letter), Modifiers::NONE);
+    }
+
+    face.wishes();
+    press(&mut face, Key::Left, Modifiers::SHIFT);
+
+    assert_eq!(face.wishes(), [Wish::CopyPrimary("c".to_owned())]);
+
+    let field = target(&face, 0);
+    let start = (field.x + 1.0, middle(field).1);
+    let end = (field.right() - 1.0, middle(field).1);
+
+    point(&mut face, start);
+    face.point(
+        Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 1000,
+        },
+        Instant::now(),
+    );
+    point(&mut face, end);
+
+    assert_eq!(face.wishes(), []);
+
+    face.point(
+        Pointed::Released {
+            button: PointerButton::Left,
+        },
+        Instant::now(),
+    );
+
+    assert_eq!(face.wishes(), [Wish::CopyPrimary("abc".to_owned())]);
+
+    click(&mut face, start, PointerButton::Middle);
+
+    assert_eq!(face.wishes(), [Wish::PastePrimary]);
+
+    face.paste("xy", Instant::now());
+
+    assert_eq!(face.app.written, "xyabc");
 }
 
 #[test]
@@ -1503,6 +1556,25 @@ fn a_secret_field_cannot_be_copied_or_cut_and_is_dropped_when_gone() {
 
     assert!(face.wishes().is_empty());
     assert_eq!(face.app.typed.reveal(), "hunter2");
+
+    press(&mut face, Key::Home, Modifiers::SHIFT);
+
+    let field = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Type { .. }))
+        .unwrap()
+        .rect;
+
+    for button in [PointerButton::Left, PointerButton::Middle] {
+        point(&mut face, middle(field));
+        face.point(Pointed::Pressed { button, at: 1000 }, Instant::now());
+        point(&mut face, (field.x + 1.0, middle(field).1));
+        face.point(Pointed::Released { button }, Instant::now());
+    }
+
+    assert!(face.wishes().is_empty());
 
     press(&mut face, Key::Letter('x'), Modifiers::CONTROL);
 

@@ -38,6 +38,12 @@ impl<A: App> Face<A> {
             let asked = self.with_the_panel(|panel, around| panel.typed(event, around));
 
             self.do_what_is_asked(asked, now);
+
+            if is_marking(event) {
+                let marked = self.panel.as_ref().and_then(Panel::marked);
+
+                self.offer_as_primary(marked.map(str::to_owned));
+            }
         } else if !self.type_in_a_field(event, now)
             && !self.type_in_an_editor(event, now)
             && !self.walk_through_a_list(event, now)
@@ -121,6 +127,7 @@ impl<A: App> Face<A> {
 
             Some(Over::Palette(palette)) if matches!(event.key, Key::Left | Key::Right) => {
                 palette.field.typed_as_seen(event, &self.measure);
+                self.mark_in_the_palette(event);
                 return true;
             }
 
@@ -134,9 +141,20 @@ impl<A: App> Face<A> {
             }
         };
 
+        self.mark_in_the_palette(event);
         self.tell_what_is_asked_for(asked_before.as_deref(), now);
         self.take(picked, now);
         true
+    }
+
+    fn mark_in_the_palette(&mut self, event: &KeyEvent) {
+        if is_marking(event)
+            && let Some(Over::Palette(palette)) = &self.over
+        {
+            let marked = palette.field.selected_text().map(str::to_owned);
+
+            self.offer_as_primary(marked);
+        }
     }
 
     fn is_a_shortcut(&mut self, event: &KeyEvent, now: Instant) -> bool {
@@ -272,6 +290,8 @@ impl<A: App> Face<A> {
             }
         } else if !field.typed(event) {
             return false;
+        } else if is_marking(event) {
+            self.offer_as_primary(field.selected_text().map(str::to_owned));
         }
 
         let composing = String::new();
@@ -344,6 +364,10 @@ impl<A: App> Face<A> {
                     return false;
                 }
             }
+        }
+
+        if is_marking(event) {
+            self.mark_as_primary(who);
         }
 
         self.tell_what_was_typed(who, now);
@@ -646,6 +670,16 @@ fn is_for_a_field(event: &KeyEvent) -> bool {
         | Key::Backspace
         | Key::Delete => (held & !(Modifiers::CONTROL | Modifiers::SHIFT)).is_empty(),
         _ => (held & !Modifiers::SHIFT).is_empty(),
+    }
+}
+
+fn is_marking(event: &KeyEvent) -> bool {
+    let held = event.modifiers.without_locks();
+
+    match event.key {
+        Key::Letter('a') => held == Modifiers::CONTROL,
+        Key::Left | Key::Right | Key::Home | Key::End => held.has(Modifiers::SHIFT),
+        _ => false,
     }
 }
 

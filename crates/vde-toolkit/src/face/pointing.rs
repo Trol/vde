@@ -905,6 +905,37 @@ impl<A: App> Face<A> {
         self.say(said(stroke), now);
     }
 
+    fn tell_that_a_field_began(&mut self, who: u64, now: Instant) {
+        let began = self
+            .page
+            .begins
+            .iter()
+            .find(|(field, _)| *field == who)
+            .map(|(_, began)| began.clone());
+
+        if let Some(began) = began {
+            self.say(began, now);
+        }
+    }
+
+    pub(super) fn mark_as_primary(&mut self, who: u64) {
+        let Some(Deed::Type { key, .. }) = self.deed(who) else {
+            return;
+        };
+        let Some(Field::Plain(field)) = self.fields.get(&key) else {
+            return;
+        };
+        let marked = field.selected_text().map(str::to_owned);
+
+        self.offer_as_primary(marked);
+    }
+
+    pub(super) fn offer_as_primary(&mut self, marked: Option<String>) {
+        if let Some(marked) = marked {
+            self.wish(Wish::CopyPrimary(marked));
+        }
+    }
+
     fn put_the_cursor(&mut self, who: u64, x: f32, keeps_the_other_end: bool) {
         let measure = self.measure_for_the_page().clone();
 
@@ -1025,6 +1056,14 @@ impl<A: App> Face<A> {
 
             Some(Over::Palette(palette)) if button == PointerButton::Left => {
                 palette.pressed(x, y, &room, &self.measure)
+            }
+
+            Some(Over::Palette(palette)) if button == PointerButton::Middle => {
+                if palette.point_at_what_is_typed(x, y, &room, &self.measure) {
+                    self.wish(Wish::PastePrimary);
+                }
+
+                return true;
             }
 
             Some(Over::Question(question)) if button == PointerButton::Left => {
@@ -1158,7 +1197,13 @@ impl<A: App> Face<A> {
     }
 
     fn press_the_panel(&mut self, button: PointerButton, (x, y): (f32, f32), now: Instant) {
-        if button != PointerButton::Left {
+        let pastes = button == PointerButton::Middle
+            && self
+                .panel
+                .as_ref()
+                .is_some_and(Panel::is_over_what_is_typed);
+
+        if button != PointerButton::Left && !pastes {
             return;
         }
 
@@ -1171,6 +1216,10 @@ impl<A: App> Face<A> {
 
         self.do_what_is_asked(asked, now);
         self.with_the_panel(|panel, around| panel.point(Some((x, y)), around));
+
+        if pastes {
+            self.wish(Wish::PastePrimary);
+        }
     }
 
     fn press_the_page(
@@ -1288,12 +1337,6 @@ impl<A: App> Face<A> {
 
             (PointerButton::Left, Deed::Type { key, .. }) => {
                 let key = key.clone();
-                let began = self
-                    .page
-                    .begins
-                    .iter()
-                    .find(|(field, _)| *field == who)
-                    .map(|(_, began)| began.clone());
 
                 self.focused = Some(who);
 
@@ -1301,14 +1344,27 @@ impl<A: App> Face<A> {
                     if let Some(field) = self.fields.get_mut(&key) {
                         field.select_all();
                     }
+
+                    self.mark_as_primary(who);
                 } else {
                     self.put_the_cursor(who, x, false);
                     self.holding = Some(Holding::Letters(who));
                 }
 
-                if let Some(began) = began {
-                    self.say(began, now);
-                }
+                self.tell_that_a_field_began(who, now);
+            }
+
+            (
+                PointerButton::Middle,
+                Deed::Type {
+                    typed: Typed::Plain(_),
+                    ..
+                },
+            ) => {
+                self.focused = Some(who);
+                self.put_the_cursor(who, x, false);
+                self.wish(Wish::PastePrimary);
+                self.tell_that_a_field_began(who, now);
             }
 
             (PointerButton::Left, _) if target.shuffled.is_some() => {
@@ -1525,6 +1581,7 @@ impl<A: App> Face<A> {
             }) if wide != began => self.tell_the_width(who, wide, now),
 
             Some(Holding::Text { who, .. }) => self.let_go_of_the_text(who),
+            Some(Holding::Letters(who)) => self.mark_as_primary(who),
 
             Some(Holding::Stroke(who)) => {
                 if let Some(Deed::Stroke { said, .. }) = self.deed(who) {
