@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use zbus::{Connection, ObjectPath, OwnedObjectPath, Variant, block_on};
+use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Variant, block_on};
 
 use crate::{
     network::{MANAGER, MANAGER_AT, is_nothing, listen},
@@ -21,6 +21,7 @@ const POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
 const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const OF_THE_AIR: &str = "802-11-wireless";
+const SECURITY: &str = "802-11-wireless-security";
 
 type Settings = HashMap<String, Said>;
 
@@ -69,6 +70,8 @@ pub enum NotJoined {
     TurnedAway { name: String },
     #[error("{name} did not answer")]
     Silent { name: String },
+    #[error("{name} needs an account, not a password")]
+    NeedsAnAccount { name: String },
 }
 
 struct Kept {
@@ -157,29 +160,49 @@ impl Nearby {
         connection: &Connection,
         password: Option<&str>,
     ) -> Result<(), NotJoined> {
-        let (active, new) = match &self.kept {
-            Some(kept) if password.is_none() => {
-                let active: OwnedObjectPath = connection
-                    .call_method(
-                        Some(MANAGER),
-                        MANAGER_AT,
-                        Some(MANAGER),
-                        "ActivateConnection",
-                        &(kept, &self.device, &self.point),
-                    )
+        let (active, new) = match (&self.kept, password) {
+            (Some(kept), None) => (self.activate(connection, kept).await?, None),
+
+            (Some(kept), Some(password)) => {
+                let mut settings: Settings = connection
+                    .call_method(Some(MANAGER), kept, Some(KEPT), "GetSettings", &())
                     .await?
                     .body()
                     .deserialize()?;
 
-                (active, None)
+                if is_enterprise(&settings) || self.lock == Lock::Other {
+                    return Err(NotJoined::NeedsAnAccount {
+                        name: self.name.clone(),
+                    });
+                }
+
+                let security = settings.entry(SECURITY.to_owned()).or_default();
+                let keeps_way = taken::<String>(security, "key-mgmt")
+                    .is_some_and(|way| matches!(way.as_str(), "wpa-psk" | "sae"));
+
+                if !keeps_way && let Some(way) = self.lock.way() {
+                    security.insert(
+                        "key-mgmt".to_owned(),
+                        OwnedVariant::try_from(Variant::from(way))?,
+                    );
+                }
+
+                security.insert(
+                    "psk".to_owned(),
+                    OwnedVariant::try_from(Variant::from(password))?,
+                );
+                connection
+                    .call_method(Some(MANAGER), kept, Some(KEPT), "Update", &(&settings,))
+                    .await?;
+                (self.activate(connection, kept).await?, None)
             }
 
-            _ => {
+            (None, password) => {
                 let mut settings: HashMap<&str, HashMap<&str, Variant<'_>>> = HashMap::new();
 
                 if let (Some(way), Some(password)) = (self.lock.way(), password) {
                     settings.insert(
-                        "802-11-wireless-security",
+                        SECURITY,
                         HashMap::from([
                             ("key-mgmt", Variant::from(way)),
                             ("psk", Variant::from(password)),
@@ -204,19 +227,33 @@ impl Nearby {
         };
         let done = self.awaited(connection, &active).await;
 
-        let left_over = match (&done, &new) {
-            (Err(_), Some(new)) => Some(new),
-            (Ok(()), Some(_)) => self.kept.as_ref(),
-            (_, None) => None,
-        };
-
-        if let Some(left_over) = left_over {
+        if done.is_err()
+            && let Some(new) = &new
+        {
             let _ = connection
-                .call_method(Some(MANAGER), left_over, Some(KEPT), "Delete", &())
+                .call_method(Some(MANAGER), new, Some(KEPT), "Delete", &())
                 .await;
         }
 
         done
+    }
+
+    async fn activate(
+        &self,
+        connection: &Connection,
+        kept: &OwnedObjectPath,
+    ) -> zbus::Result<OwnedObjectPath> {
+        connection
+            .call_method(
+                Some(MANAGER),
+                MANAGER_AT,
+                Some(MANAGER),
+                "ActivateConnection",
+                &(kept, &self.device, &self.point),
+            )
+            .await?
+            .body()
+            .deserialize()
     }
 
     async fn awaited(
@@ -544,14 +581,27 @@ fn paths(said: &Said, key: &str) -> Vec<OwnedObjectPath> {
     taken(said, key).unwrap_or_default()
 }
 
+fn is_enterprise(settings: &Settings) -> bool {
+    settings.contains_key("802-1x")
+        || settings
+            .get(SECURITY)
+            .and_then(|security| taken::<String>(security, "key-mgmt"))
+            .is_some_and(|way| {
+                matches!(
+                    way.as_str(),
+                    "wpa-eap" | "wpa-eap-suite-b-192" | "ieee8021x"
+                )
+            })
+}
+
 #[cfg(test)]
 mod tests {
     use std::{collections::HashMap, os::unix::net::UnixStream, sync::Arc, thread};
 
     use parking_lot::Mutex;
     use zbus::{
-        Connection, Guid, OwnedObjectPath, OwnedVariant, Variant, block_on, connection::Builder,
-        interface,
+        Array, Connection, Guid, OwnedObjectPath, OwnedVariant, Signature, Structure, Variant,
+        block_on, connection::Builder, interface,
     };
 
     use super::{Around, Lock, MANAGER_AT, NotJoined, SETTINGS_AT};
@@ -560,8 +610,11 @@ mod tests {
     const NEAR: &str = "/org/freedesktop/NetworkManager/AccessPoint/1";
     const FAR: &str = "/org/freedesktop/NetworkManager/AccessPoint/2";
     const OTHER: &str = "/org/freedesktop/NetworkManager/AccessPoint/3";
+    const GUEST: &str = "/org/freedesktop/NetworkManager/AccessPoint/4";
+    const WORK: &str = "/org/freedesktop/NetworkManager/AccessPoint/5";
     const HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
     const OFFICE: &str = "/org/freedesktop/NetworkManager/Settings/2";
+    const WORK_KEPT: &str = "/org/freedesktop/NetworkManager/Settings/3";
     const NEW: &str = "/org/freedesktop/NetworkManager/Settings/9";
     const JOINING: &str = "/org/freedesktop/NetworkManager/ActiveConnection/9";
     const WORKS: &str = "right password";
@@ -569,12 +622,21 @@ mod tests {
     type Settings = HashMap<String, HashMap<String, OwnedVariant>>;
 
     #[derive(Clone, Default)]
-    struct Done(Arc<Mutex<Vec<String>>>);
+    struct Done {
+        events: Arc<Mutex<Vec<String>>>,
+        password: Arc<Mutex<Option<String>>>,
+    }
 
     struct Manager(Done);
     struct Antenna;
     struct Air;
-    struct Kept(Settings, Done);
+
+    struct Kept {
+        name: &'static str,
+        settings: Arc<Mutex<Settings>>,
+        done: Done,
+    }
+
     struct List;
     struct Active(Done);
 
@@ -592,9 +654,42 @@ mod tests {
         value.into().try_into().unwrap()
     }
 
+    fn dict_list(items: Vec<HashMap<String, OwnedVariant>>) -> OwnedVariant {
+        let dicts: Vec<HashMap<String, Variant<'static>>> = items
+            .into_iter()
+            .map(|item| {
+                item.into_iter()
+                    .map(|(key, value)| (key, Variant::from(value)))
+                    .collect()
+            })
+            .collect();
+
+        said(dicts)
+    }
+
+    fn structures(signature: &str, items: Vec<Structure<'static>>) -> OwnedVariant {
+        let signature = Signature::try_from(signature).unwrap();
+        let mut array = Array::new(&signature);
+
+        for item in items {
+            array.append(Variant::from(item)).unwrap();
+        }
+
+        said(array)
+    }
+
     impl Done {
         fn add(&self, what: impl Into<String>) {
-            self.0.lock().push(what.into());
+            self.events.lock().push(what.into());
+        }
+
+        fn set_password(&self, password: String) {
+            *self.password.lock() = Some(password);
+        }
+
+        fn clear(&self) {
+            self.events.lock().clear();
+            *self.password.lock() = None;
         }
     }
 
@@ -615,18 +710,30 @@ mod tests {
             true
         }
 
+        fn activate_connection(
+            &self,
+            kept: OwnedObjectPath,
+            _device: OwnedObjectPath,
+            _point: OwnedObjectPath,
+        ) -> OwnedObjectPath {
+            self.0.add(format!("activate:{kept}"));
+            path(JOINING)
+        }
+
         fn add_and_activate_connection(
             &self,
             settings: Settings,
             _device: OwnedObjectPath,
             _point: OwnedObjectPath,
         ) -> (OwnedObjectPath, OwnedObjectPath) {
-            let password: String = settings["802-11-wireless-security"]["psk"]
-                .clone()
-                .try_into()
-                .unwrap();
+            let password = settings
+                .get("802-11-wireless-security")
+                .and_then(|security| security.get("psk"))
+                .and_then(|value| String::try_from(value.clone()).ok())
+                .unwrap_or_default();
 
-            self.0.add(password);
+            self.0.set_password(password.clone());
+            self.0.add(format!("add:{password}"));
             (path(NEW), path(JOINING))
         }
     }
@@ -643,7 +750,7 @@ mod tests {
     impl Air {
         #[zbus(property)]
         fn access_points(&self) -> Vec<OwnedObjectPath> {
-            [FAR, OTHER, NEAR].map(path).to_vec()
+            [FAR, OTHER, NEAR, GUEST, WORK].map(path).to_vec()
         }
 
         #[zbus(property)]
@@ -683,18 +790,39 @@ mod tests {
     #[interface(name = "org.freedesktop.NetworkManager.Settings")]
     impl List {
         fn list_connections(&self) -> Vec<OwnedObjectPath> {
-            [HOME, OFFICE].map(path).to_vec()
+            [HOME, OFFICE, WORK_KEPT].map(path).to_vec()
         }
     }
 
     #[interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
     impl Kept {
         fn get_settings(&self) -> Settings {
-            self.0.clone()
+            let mut settings = self.settings.lock().clone();
+
+            if let Some(security) = settings.get_mut("802-11-wireless-security") {
+                security.remove("psk");
+            }
+
+            settings
+        }
+
+        fn update(&self, settings: Settings) {
+            if let Some(password) = settings
+                .get("802-11-wireless-security")
+                .and_then(|security| security.get("psk"))
+                .and_then(|value| String::try_from(value.clone()).ok())
+            {
+                self.done.set_password(password.clone());
+                self.done.add(format!("update:{}:{password}", self.name));
+            } else {
+                self.done.add(format!("update:{}", self.name));
+            }
+
+            *self.settings.lock() = settings;
         }
 
         fn delete(&self) {
-            self.1.add("deleted");
+            self.done.add(format!("deleted:{}", self.name));
         }
     }
 
@@ -702,7 +830,13 @@ mod tests {
     impl Active {
         #[zbus(property)]
         fn state(&self) -> u32 {
-            if self.0.0.lock().last().is_some_and(|last| last == WORKS) {
+            if self
+                .0
+                .password
+                .lock()
+                .as_deref()
+                .is_some_and(|last| last == WORKS)
+            {
                 2
             } else {
                 4
@@ -723,9 +857,117 @@ mod tests {
         ])
     }
 
-    fn reached(done: &Done) -> (Connection, Connection) {
+    fn home_settings() -> Settings {
+        let mut settings = kept("Home", "802-11-wireless");
+        let ipv4_address_data = dict_list(vec![HashMap::from([
+            ("address".to_owned(), said("10.0.0.2")),
+            ("prefix".to_owned(), said(24_u32)),
+        ])]);
+        let ipv4_route_data = dict_list(vec![HashMap::from([
+            ("dest".to_owned(), said("192.168.1.0")),
+            ("prefix".to_owned(), said(24_u32)),
+            ("next-hop".to_owned(), said("10.0.0.1")),
+        ])]);
+        let ipv4_addresses: Vec<Vec<u32>> = vec![vec![0x0200_000a, 24, 0x0100_000a]];
+        let ipv4_routes: Vec<Vec<u32>> = vec![vec![0x0001_a8c0, 24, 0x0100_000a, 100]];
+        let ipv6_address_data = dict_list(vec![HashMap::from([
+            ("address".to_owned(), said("fd00::2")),
+            ("prefix".to_owned(), said(64_u32)),
+        ])]);
+        let ipv6_route_data = dict_list(vec![HashMap::from([
+            ("dest".to_owned(), said("fd01::")),
+            ("prefix".to_owned(), said(64_u32)),
+            ("next-hop".to_owned(), said("fd00::1")),
+        ])]);
+        let ipv6_addresses = structures(
+            "(ayuay)",
+            vec![
+                Structure::builder()
+                    .add_field(vec![0xfd_u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2])
+                    .add_field(64_u32)
+                    .add_field(vec![0xfd_u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+                    .build()
+                    .unwrap(),
+            ],
+        );
+        let ipv6_routes = structures(
+            "(ayuayu)",
+            vec![
+                Structure::builder()
+                    .add_field(vec![0xfd_u8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+                    .add_field(64_u32)
+                    .add_field(vec![0xfd_u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+                    .add_field(100_u32)
+                    .build()
+                    .unwrap(),
+            ],
+        );
+
+        settings.insert(
+            "802-11-wireless-security".to_owned(),
+            HashMap::from([
+                ("key-mgmt".to_owned(), said("sae")),
+                ("pmf".to_owned(), said(3_i32)),
+            ]),
+        );
+        settings.insert(
+            "ipv4".to_owned(),
+            HashMap::from([
+                ("method".to_owned(), said("manual")),
+                ("dns".to_owned(), said(vec![0x0101_0101_u32])),
+                ("address-data".to_owned(), ipv4_address_data),
+                ("addresses".to_owned(), said(ipv4_addresses)),
+                ("route-data".to_owned(), ipv4_route_data),
+                ("routes".to_owned(), said(ipv4_routes)),
+            ]),
+        );
+        settings.insert(
+            "ipv6".to_owned(),
+            HashMap::from([
+                ("method".to_owned(), said("manual")),
+                ("address-data".to_owned(), ipv6_address_data),
+                ("addresses".to_owned(), ipv6_addresses),
+                ("route-data".to_owned(), ipv6_route_data),
+                ("routes".to_owned(), ipv6_routes),
+            ]),
+        );
+        settings.insert(
+            "proxy".to_owned(),
+            HashMap::from([
+                ("method".to_owned(), said(1_i32)),
+                ("pac-url".to_owned(), said("http://proxy.example/wpad.dat")),
+            ]),
+        );
+        settings
+    }
+
+    fn work_settings() -> Settings {
+        let mut settings = kept("Work", "802-11-wireless");
+
+        settings.insert(
+            "802-11-wireless-security".to_owned(),
+            HashMap::from([("key-mgmt".to_owned(), said("wpa-eap"))]),
+        );
+        settings.insert(
+            "802-1x".to_owned(),
+            HashMap::from([("identity".to_owned(), said("person@example"))]),
+        );
+        settings
+    }
+
+    fn reached(
+        done: &Done,
+    ) -> (
+        Connection,
+        Connection,
+        Arc<Mutex<Settings>>,
+        Arc<Mutex<Settings>>,
+    ) {
         let (ours, theirs) = UnixStream::pair().unwrap();
-        let done = done.clone();
+        let home = Arc::new(Mutex::new(home_settings()));
+        let work = Arc::new(Mutex::new(work_settings()));
+
+        let (home_served, work_served, done) = (Arc::clone(&home), Arc::clone(&work), done.clone());
 
         let server = thread::spawn(move || {
             let point = |name, strength, newer| Point {
@@ -743,21 +985,52 @@ mod tests {
                 .serve_at(NEAR, point("Home", 80, 0x100))
                 .serve_at(FAR, point("Home", 20, 0x100))
                 .serve_at(OTHER, point("Cafe", 90, 0))
-                .serve_at(HOME, Kept(kept("Home", "802-11-wireless"), done.clone()))
-                .serve_at(OFFICE, Kept(kept("Office", "wireguard"), done.clone()))
-                .serve_at(NEW, Kept(Settings::new(), done.clone()))
+                .serve_at(GUEST, point("Guest", 50, 0x100))
+                .serve_at(WORK, point("Work", 70, 0x200))
+                .serve_at(
+                    HOME,
+                    Kept {
+                        name: "home",
+                        settings: home_served,
+                        done: done.clone(),
+                    },
+                )
+                .serve_at(
+                    OFFICE,
+                    Kept {
+                        name: "office",
+                        settings: Arc::new(Mutex::new(kept("Office", "wireguard"))),
+                        done: done.clone(),
+                    },
+                )
+                .serve_at(
+                    WORK_KEPT,
+                    Kept {
+                        name: "work",
+                        settings: work_served,
+                        done: done.clone(),
+                    },
+                )
+                .serve_at(
+                    NEW,
+                    Kept {
+                        name: "new",
+                        settings: Arc::new(Mutex::new(Settings::new())),
+                        done: done.clone(),
+                    },
+                )
                 .serve_at(JOINING, Active(done));
 
             block_on(served.build()).unwrap()
         });
         let client = block_on(Builder::unix_stream(ours).p2p().build()).unwrap();
 
-        (client, server.join().unwrap())
+        (client, server.join().unwrap(), home, work)
     }
 
     #[test]
     fn a_network_is_told_once_and_those_that_are_known_first() {
-        let (client, _server) = reached(&Done::default());
+        let (client, _server, ..) = reached(&Done::default());
         let around = block_on(Around::read(&client)).unwrap();
         let told: Vec<_> = around
             .networks
@@ -777,7 +1050,9 @@ mod tests {
             told,
             [
                 ("Home", 80, Lock::Password, true),
+                ("Work", 70, Lock::Other, true),
                 ("Cafe", 90, Lock::Open, false),
+                ("Guest", 50, Lock::Password, false),
             ]
         );
         assert_eq!(around.tunnels.len(), 1);
@@ -785,21 +1060,97 @@ mod tests {
     }
 
     #[test]
-    fn a_network_that_turns_this_computer_away_is_not_kept() {
+    fn a_new_network_that_turns_this_computer_away_is_not_kept() {
         let done = Done::default();
-        let (client, _server) = reached(&done);
+        let (client, _server, ..) = reached(&done);
         let around = block_on(Around::read(&client)).unwrap();
-        let home = &around.networks[0];
+        let guest = around
+            .networks
+            .iter()
+            .find(|nearby| nearby.name == "Guest")
+            .unwrap();
+
+        let wrong = block_on(guest.joined_over(&client, Some("wrong")));
+
+        assert!(matches!(wrong, Err(NotJoined::TurnedAway { name }) if name == "Guest"));
+        assert_eq!(*done.events.lock(), ["add:wrong", "deleted:new"]);
+
+        done.clear();
+        block_on(guest.joined_over(&client, Some(WORKS))).unwrap();
+
+        assert_eq!(*done.events.lock(), [format!("add:{WORKS}")]);
+    }
+
+    #[test]
+    fn a_known_network_with_a_new_password_keeps_its_settings_and_is_not_deleted() {
+        let done = Done::default();
+        let (client, _server, home_kept, _) = reached(&done);
+        let before = home_kept.lock().clone();
+        let around = block_on(Around::read(&client)).unwrap();
+        let home = around
+            .networks
+            .iter()
+            .find(|nearby| nearby.name == "Home")
+            .unwrap();
 
         let wrong = block_on(home.joined_over(&client, Some("wrong")));
 
         assert!(matches!(wrong, Err(NotJoined::TurnedAway { name }) if name == "Home"));
-        assert_eq!(*done.0.lock(), ["wrong", "deleted"]);
+        assert_eq!(
+            *done.events.lock(),
+            ["update:home:wrong", &format!("activate:{HOME}")]
+        );
 
-        done.0.lock().clear();
+        let after_wrong = home_kept.lock().clone();
+
+        assert_eq!(after_wrong.get("ipv4"), before.get("ipv4"));
+        assert_eq!(after_wrong.get("ipv6"), before.get("ipv6"));
+        assert_eq!(after_wrong.get("proxy"), before.get("proxy"));
+        assert_eq!(
+            after_wrong["802-11-wireless-security"].get("key-mgmt"),
+            before["802-11-wireless-security"].get("key-mgmt")
+        );
+        assert_eq!(
+            after_wrong["802-11-wireless-security"].get("pmf"),
+            before["802-11-wireless-security"].get("pmf")
+        );
+
+        done.clear();
         block_on(home.joined_over(&client, Some(WORKS))).unwrap();
 
-        assert_eq!(*done.0.lock(), [WORKS, "deleted"]);
+        assert_eq!(
+            *done.events.lock(),
+            [format!("update:home:{WORKS}"), format!("activate:{HOME}")]
+        );
+
+        let after_right = home_kept.lock().clone();
+
+        assert_eq!(after_right.get("ipv4"), before.get("ipv4"));
+        assert_eq!(after_right.get("ipv6"), before.get("ipv6"));
+        assert_eq!(after_right.get("proxy"), before.get("proxy"));
+        assert_eq!(
+            String::try_from(after_right["802-11-wireless-security"]["psk"].clone()).unwrap(),
+            WORKS
+        );
+    }
+
+    #[test]
+    fn an_enterprise_profile_is_not_turned_into_one_with_a_password() {
+        let done = Done::default();
+        let (client, _server, _, work_kept) = reached(&done);
+        let before = work_kept.lock().clone();
+        let around = block_on(Around::read(&client)).unwrap();
+        let work = around
+            .networks
+            .iter()
+            .find(|nearby| nearby.name == "Work")
+            .unwrap();
+
+        let refused = block_on(work.joined_over(&client, Some("secret")));
+
+        assert!(matches!(refused, Err(NotJoined::NeedsAnAccount { name }) if name == "Work"));
+        assert!(done.events.lock().is_empty());
+        assert_eq!(*work_kept.lock(), before);
     }
 
     #[test]

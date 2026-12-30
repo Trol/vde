@@ -93,7 +93,11 @@ impl Air {
             Asked::Ended(Ending::TurnedAway(why)) => {
                 let joining = self.joining.take();
 
-                self.ask_for(joining.filter(|nearby| nearby.lock != Lock::Open));
+                self.ask_for(
+                    joining.filter(|nearby| {
+                        matches!(nearby.lock, Lock::Password | Lock::NewerPassword)
+                    }),
+                );
                 self.failed = Some(why);
             }
 
