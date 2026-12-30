@@ -18,6 +18,7 @@ use zbus::{
 };
 
 use crate::{
+    asker::is_the_portal,
     files::{self, Options, Results},
     service::{Answered, answered, done_in_turn},
     words,
@@ -244,6 +245,7 @@ impl Open {
 
 #[interface(name = "org.freedesktop.impl.portal.ScreenCast")]
 impl ScreenCast {
+    #[allow(clippy::too_many_arguments)]
     async fn create_session(
         &self,
         _handle: OwnedObjectPath,
@@ -251,7 +253,13 @@ impl ScreenCast {
         _app_id: String,
         _options: Options,
         #[zbus(object_server)] server: &ObjectServer,
+        #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] header: Header<'_>,
     ) -> (u32, Results) {
+        if !is_the_portal(bus, &header).await {
+            return (Answered::Failed as u32, Results::new());
+        }
+
         let name = session_handle.to_string();
         let handle: ObjectPath<'_> = session_handle.into();
         let session = Open {
@@ -269,13 +277,19 @@ impl ScreenCast {
         )
     }
 
-    fn select_sources(
+    async fn select_sources(
         &self,
         _handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         _app_id: String,
         options: Options,
+        #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] header: Header<'_>,
     ) -> (u32, Results) {
+        if !is_the_portal(bus, &header).await {
+            return (Answered::Failed as u32, Results::new());
+        }
+
         match self.0.0.lock().get_mut(session_handle.as_str()) {
             Some(session) => {
                 session.wanted = Wanted::of(&options);
@@ -296,7 +310,12 @@ impl ScreenCast {
         _options: Options,
         #[zbus(object_server)] server: &ObjectServer,
         #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] header: Header<'_>,
     ) -> (u32, Results) {
+        if !is_the_portal(bus, &header).await {
+            return (Answered::Failed as u32, Results::new());
+        }
+
         let session = session_handle.to_string();
         let Some(wanted) = self.0.wanted(&session) else {
             return (Answered::Failed as u32, Results::new());

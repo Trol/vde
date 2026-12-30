@@ -6,10 +6,11 @@ use vde_programs::Beginners;
 use vde_work::Asked;
 use zbus::{
     Connection, ObjectPath, ObjectServer, OwnedObjectPath, OwnedVariant, block_on,
-    connection::Builder, fdo::RequestNameFlags, interface,
+    connection::Builder, fdo::RequestNameFlags, interface, message::Header,
 };
 
 use crate::{
+    asker::is_the_portal,
     awake::{
         self, Inhibit, Keeper, POWER, POWER_AT, PowerManagement, SAVER, SAVER_AT, ScreenSaver,
     },
@@ -157,6 +158,7 @@ impl FileChooser {
 
 #[interface(name = "org.freedesktop.impl.portal.Screenshot")]
 impl Screenshot {
+    #[allow(clippy::too_many_arguments)]
     async fn screenshot(
         &self,
         handle: OwnedObjectPath,
@@ -164,10 +166,17 @@ impl Screenshot {
         _parent_window: String,
         options: Options,
         #[zbus(object_server)] server: &ObjectServer,
+        #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] header: Header<'_>,
     ) -> (u32, Results) {
+        if !is_the_portal(bus, &header).await {
+            return (Answered::Failed as u32, Results::new());
+        }
+
         taken(server, handle, Shot::wanted(&options)).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn pick_color(
         &self,
         handle: OwnedObjectPath,
@@ -175,7 +184,13 @@ impl Screenshot {
         _parent_window: String,
         _options: Options,
         #[zbus(object_server)] server: &ObjectServer,
+        #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] header: Header<'_>,
     ) -> (u32, Results) {
+        if !is_the_portal(bus, &header).await {
+            return (Answered::Failed as u32, Results::new());
+        }
+
         taken(server, handle, Shot::Colour).await
     }
 

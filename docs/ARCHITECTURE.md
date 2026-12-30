@@ -1104,5 +1104,10 @@ compositor may hold as many files open as the machine lets it, and one program 4
 goes beyond, or lets a thousand pictures of one surface wait, is cut off alone. What is told to a program that is busy is kept for it, up to 1 MiB, so that a
 mouse that moves over a program which hangs for a moment does not end it, and one that is known not to answer is told no more of the mouse.
 
+**Only the portal is believed when it speaks for a program.** `vde-portal` and `vde-secrets` answer `xdg-desktop-portal`, which asked the person or knows
+the sandbox. Anybody on the bus can call them as well and claim that a picture was allowed, that a screen was shared before, or to be another Flatpak. So
+pictures, films, keys heard everywhere and the secret of a sandbox are given only to a process that runs root's own `xdg-desktop-portal`
+(`is_the_portal` in `vde-kin`). What only puts a question to the person is answered for everybody.
+
 **This is no wall against a program without a sandbox.** It runs as the person and can do what the person can, such as
 starting VDE's own programs or changing the settings. The table keeps honest programs within bounds, and sandboxes out.

@@ -1,5 +1,6 @@
 use std::{
     fs,
+    os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
 };
 
@@ -24,6 +25,20 @@ pub fn of_a_process(process: u32) -> Option<String> {
             Some(named(&program))
         }
     })
+}
+
+pub fn is_the_portal(process: u32) -> bool {
+    const ROOT: u32 = 0;
+    const NAMES: [&str; 2] = ["xdg-desktop-portal", ".xdg-desktop-portal-wrapped"];
+
+    let at = PathBuf::from(format!("/proc/{process}/exe"));
+    let is_named_so = fs::read_link(&at).is_ok_and(|program| {
+        let program = named(&program);
+
+        NAMES.contains(&program.rsplit('/').next().unwrap_or_default())
+    });
+
+    is_named_so && fs::metadata(&at).is_ok_and(|program| program.uid() == ROOT)
 }
 
 fn flatpak_in(about: &str) -> Option<String> {
@@ -146,7 +161,7 @@ fn whole(path: &Path) -> PathBuf {
 mod tests {
     use std::path::Path;
 
-    use super::{flatpak_in, is_an_interpreter, named, of_a_process, script_in};
+    use super::{flatpak_in, is_an_interpreter, is_the_portal, named, of_a_process, script_in};
 
     #[test]
     fn a_program_keeps_its_name_when_it_is_updated_or_mounted_elsewhere() {
@@ -181,6 +196,28 @@ mod tests {
 
         assert_eq!(of_a_process(std::process::id()).as_deref(), own.to_str());
         assert_eq!(of_a_process(u32::MAX), None);
+    }
+
+    #[test]
+    fn a_program_that_only_calls_itself_the_portal_is_not_it() {
+        let folder = std::env::temp_dir().join(format!("vde-portal-{}", std::process::id()));
+        let pretends = folder.join("xdg-desktop-portal");
+
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::copy("/usr/bin/sleep", &pretends).unwrap();
+
+        let mut child = std::process::Command::new(&pretends)
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let is_believed = is_the_portal(child.id());
+
+        child.kill().unwrap();
+        child.wait().unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+
+        assert!(!is_believed);
+        assert!(!is_the_portal(std::process::id()));
     }
 
     #[test]

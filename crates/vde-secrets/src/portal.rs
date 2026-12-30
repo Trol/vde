@@ -2,9 +2,9 @@ use std::{collections::HashMap, fs::File, io::Write, sync::Arc};
 
 use vde_programs::FLATPAK;
 use vde_vault::Bytes;
-use zbus::{OwnedFd, OwnedObjectPath, OwnedVariant, interface};
+use zbus::{Connection, OwnedFd, OwnedObjectPath, OwnedVariant, interface, message::Header};
 
-use crate::host::Host;
+use crate::{askers::is_the_portal, host::Host};
 
 pub const PLACE: &str = "/org/freedesktop/portal/desktop";
 pub const NAME: &str = "org.freedesktop.impl.portal.desktop.vde.secrets";
@@ -19,9 +19,18 @@ impl Portal {
         app_id: String,
         fd: OwnedFd,
         _options: HashMap<String, OwnedVariant>,
+        #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] header: Header<'_>,
     ) -> (u32, HashMap<String, OwnedVariant>) {
         const DONE: u32 = 0;
         const FAILED: u32 = 2;
+
+        let asker = header.sender().map(|sender| sender.as_str());
+
+        if !is_the_portal(asker, bus).await {
+            eprintln!("vde-secrets: only the portal is given what a sandbox keeps");
+            return (FAILED, HashMap::new());
+        }
 
         let program = format!("{FLATPAK}{app_id}");
 

@@ -16,6 +16,7 @@ use zbus::{
 };
 
 use crate::{
+    asker::is_the_portal,
     files::{self, Options, Results},
     service::{Answered, PLACE, answered, done_in_turn},
     sharing::name_of,
@@ -249,6 +250,7 @@ impl Open {
 
 #[interface(name = "org.freedesktop.impl.portal.GlobalShortcuts")]
 impl GlobalShortcuts {
+    #[allow(clippy::too_many_arguments)]
     async fn create_session(
         &self,
         _handle: OwnedObjectPath,
@@ -257,7 +259,12 @@ impl GlobalShortcuts {
         _options: Options,
         #[zbus(object_server)] server: &ObjectServer,
         #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] header: Header<'_>,
     ) -> (u32, Results) {
+        if !is_the_portal(bus, &header).await {
+            return (Answered::Failed as u32, Results::new());
+        }
+
         let name = session_handle.to_string();
         let handle: ObjectPath<'_> = session_handle.into();
         let session = Open {
@@ -272,6 +279,7 @@ impl GlobalShortcuts {
         (Answered::Chosen as u32, Results::new())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn bind_shortcuts(
         &self,
         handle: OwnedObjectPath,
@@ -280,7 +288,13 @@ impl GlobalShortcuts {
         _parent_window: String,
         _options: Options,
         #[zbus(object_server)] server: &ObjectServer,
+        #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] header: Header<'_>,
     ) -> (u32, Results) {
+        if !is_the_portal(bus, &header).await {
+            return (Answered::Failed as u32, Results::new());
+        }
+
         let session = session_handle.to_string();
         let Some(program) = self.0.program_of(&session) else {
             return (Answered::Failed as u32, Results::new());
@@ -310,7 +324,13 @@ impl GlobalShortcuts {
         &self,
         _handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
+        #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] header: Header<'_>,
     ) -> (u32, Results) {
+        if !is_the_portal(bus, &header).await {
+            return (Answered::Failed as u32, Results::new());
+        }
+
         let session = self
             .0
             .0

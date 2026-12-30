@@ -52,21 +52,32 @@ impl Askers {
 async fn program_behind(name: &str, bus: &Connection) -> String {
     const UNKNOWN: &str = "?";
 
-    let process = async {
-        DBusProxy::new(bus)
-            .await
-            .ok()?
-            .get_connection_credentials(name.try_into().ok()?)
-            .await
-            .ok()?
-            .process_id()
-    };
-
-    match process.await {
+    match process_behind(name, bus).await {
         Some(process) => smol::unblock(move || vde_programs::of_a_process(process)).await,
         None => None,
     }
     .unwrap_or_else(|| UNKNOWN.to_owned())
+}
+
+pub async fn is_the_portal(name: Option<&str>, bus: &Connection) -> bool {
+    let Some(name) = name else {
+        return true;
+    };
+
+    match process_behind(name, bus).await {
+        Some(process) => smol::unblock(move || vde_programs::is_the_portal(process)).await,
+        None => false,
+    }
+}
+
+async fn process_behind(name: &str, bus: &Connection) -> Option<u32> {
+    DBusProxy::new(bus)
+        .await
+        .ok()?
+        .get_connection_credentials(name.try_into().ok()?)
+        .await
+        .ok()?
+        .process_id()
 }
 
 pub async fn is_gone(name: &str, bus: &Connection) -> zbus::Result<()> {
