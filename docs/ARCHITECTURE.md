@@ -186,6 +186,9 @@ for both the file manager and the settings, leaving everything else in the file 
 graphics card's name taken from the Vulkan adapter `vde-render` already opened; copying those details leaves out the machine's name
 and anything private.
 
+**Which programs have sent notifications is remembered in `$XDG_STATE_HOME/vde/notifiers`** so the settings can offer a switch for
+each; a silenced program's notices wait in the notification centre without appearing on the screen, except urgent ones.
+
 **Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a
 gap a pointer cannot cross or a part shown twice, and from then on all of them are written down by where they stand.
 

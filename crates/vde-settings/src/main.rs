@@ -11,7 +11,7 @@ use std::{
     thread,
 };
 
-use vde_config::{Lock, Page, Screen, Settings, Trial};
+use vde_config::{Lock, Notifiers, Page, Screen, Settings, Trial};
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Picture, Size};
 use vde_programs::Dress;
@@ -58,6 +58,7 @@ pub struct SettingsApp {
     beginning: Beginning,
     defaults: Defaults,
     about: About,
+    notifiers: Notifiers,
     connections: Connections,
     settings: Settings,
     choices: Choices,
@@ -88,7 +89,6 @@ pub enum Message {
     ChooseAWallpaper,
     Wallpaper(PathBuf),
     Failed(String),
-    Programs(Vec<vde_programs::Entry>),
     AddAKeyFor(String),
     Strike(Wanted, Option<Chord>),
     Bind(Wanted, Option<Chord>),
@@ -102,6 +102,7 @@ pub enum Message {
     Defaults(defaults::Asked),
     About(Box<About>),
     CopyAbout,
+    Notifiers(Notifiers),
     Icon(Option<Picture>),
 }
 
@@ -200,12 +201,6 @@ impl SettingsApp {
         thread::spawn(move || post.send(Message::Icon(vde_programs::icon_of(NAME, &dress, SIDE))));
     }
 
-    fn look_for_the_programs(desk: &Desk<Message>) {
-        let post = desk.post();
-
-        thread::spawn(move || post.send(Message::Programs(vde_programs::all())));
-    }
-
     fn strike(&mut self, wanted: Wanted, chord: Option<Chord>, desk: &mut Desk<Message>) {
         match self
             .shortcuts
@@ -223,6 +218,12 @@ impl SettingsApp {
         self.change(&wanted.change(chord), desk);
     }
 
+    fn look_for_notifiers(desk: &Desk<Message>) {
+        let post = desk.post();
+
+        thread::spawn(move || post.send(Message::Notifiers(Notifiers::load())));
+    }
+
     fn turn_to(&mut self, page: Page, desk: &mut Desk<Message>) {
         self.page = page;
         self.sought.clear();
@@ -230,6 +231,7 @@ impl SettingsApp {
         match page {
             Page::Beginning => self.beginning.look(),
             Page::Defaults => self.defaults.look(&desk.post()),
+            Page::Notifications => Self::look_for_notifiers(desk),
             Page::Appearance => self.look_at_what_is_shown(desk),
             _ => {}
         }
@@ -402,11 +404,14 @@ impl App for SettingsApp {
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
         self.look_for_the_icon(desk);
-        Self::look_for_the_programs(desk);
         About::look(desk.adapter().map(str::to_owned), &desk.post());
 
         if self.page != Page::Defaults {
             self.defaults.look(&desk.post());
+        }
+
+        if self.page != Page::Notifications {
+            Self::look_for_notifiers(desk);
         }
 
         self.turn_to(self.page, desk);
@@ -573,7 +578,6 @@ impl App for SettingsApp {
             }
 
             Message::Failed(told) => desk.say(told),
-            Message::Programs(programs) => self.shortcuts.programs = programs,
             Message::Strike(wanted, chord) => self.strike(wanted, chord, desk),
             Message::Bind(wanted, chord) => self.bind(&wanted, chord, desk),
 
@@ -586,13 +590,23 @@ impl App for SettingsApp {
             Message::Pack(theme, pictures) => self.packs.learn(theme, pictures),
             Message::Icon(icon) => self.icon = icon,
             Message::Beginning(asked) => self.beginning.take(asked, desk),
-            Message::Defaults(asked) => self.defaults.take(asked, desk),
+
+            Message::Defaults(asked) => {
+                if let defaults::Asked::Loaded(openers, _) = &asked {
+                    self.shortcuts.programs = openers.programs().to_vec();
+                }
+
+                self.defaults.take(asked, desk);
+            }
+
             Message::About(about) => self.about = *about,
 
             Message::CopyAbout => {
                 desk.copy(self.about.copied());
                 desk.say("Copied");
             }
+
+            Message::Notifiers(notifiers) => self.notifiers = notifiers,
             Message::Network(asked) => self.connections.of_the_network(asked, &desk.post()),
             Message::Bluetooth(asked) => self.connections.of_bluetooth(asked),
             Message::Sound(asked) => self.connections.of_sound(asked),

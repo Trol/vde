@@ -2,6 +2,7 @@ mod bindings;
 mod error;
 mod lock;
 mod motion;
+mod notifiers;
 mod pages;
 mod screens;
 mod settings;
@@ -14,6 +15,7 @@ pub use crate::{
     error::{Error, Result},
     lock::Lock,
     motion::{Comes, Crosses, Motion},
+    notifiers::Notifiers,
     pages::Page,
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{

@@ -238,6 +238,7 @@ pub struct Notifications {
     pub seconds: u32,
     #[serde(rename = "quiet")]
     pub is_quiet: bool,
+    pub silenced: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -610,6 +611,35 @@ impl Default for Notifications {
             at_most: 5,
             seconds: 7,
             is_quiet: false,
+            silenced: Vec::new(),
+        }
+    }
+}
+
+impl Notifications {
+    pub fn is_silenced(&self, program: &str) -> bool {
+        let program = program.trim();
+
+        !program.is_empty()
+            && self
+                .silenced
+                .iter()
+                .any(|silenced| silenced.eq_ignore_ascii_case(program))
+    }
+
+    pub fn silence(&mut self, program: &str, is_silenced: bool) {
+        let program = program.trim();
+
+        if program.is_empty() {
+            return;
+        }
+
+        self.silenced
+            .retain(|known| !known.eq_ignore_ascii_case(program));
+
+        if is_silenced {
+            self.silenced.push(program.to_owned());
+            self.silenced.sort_by_cached_key(|name| name.to_lowercase());
         }
     }
 }

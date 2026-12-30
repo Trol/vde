@@ -340,6 +340,10 @@ impl Settings {
                 unless_usual(&self.notifications.is_quiet, &usual.notifications.is_quiet),
             ),
             (
+                ["notifications", "silenced"],
+                unless_usual(&self.notifications.silenced, &usual.notifications.silenced),
+            ),
+            (
                 ["rest", "darkens-after"],
                 unless_usual(&self.rest.darkens_after, &usual.rest.darkens_after),
             ),
@@ -814,6 +818,7 @@ mod tests {
                 at_most: 3,
                 seconds: 12,
                 is_quiet: true,
+                silenced: vec!["Chat".to_owned(), "Mail".to_owned()],
             },
             time: Time {
                 hours: Hours::Twelve,

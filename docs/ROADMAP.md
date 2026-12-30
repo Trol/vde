@@ -163,7 +163,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [L] Power: a warning when the battery runs low and sleep before it is empty, what closing the lid does, hibernation, sleep after a while
   that nobody was here, and the profiles of `power-profiles-daemon`.
 - [M] A click on a notification brings up its window, by a token told with `ActivationToken`, and notices with a sound.
-- [S] Notifications of single programs silenced.
 - [M] The portals `Notification` and `Background`, so that programs in a sandbox need no portal of another desktop for them.
 - [L] A keeper of secrets (`org.freedesktop.secrets`) and the portal `Secret`, or one of others started and opened with the session.
 - [L] Passkeys for browsers and programs, those in a sandbox too: making one and signing in with it, asked by VDE in a window that names the program and

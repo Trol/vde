@@ -1,6 +1,6 @@
 use std::{
-    collections::HashMap,
-    path::Path,
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
     sync::{Arc, mpsc::Receiver},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -9,7 +9,10 @@ use std::{
 use parking_lot::Mutex;
 use vde_core::{Picture, Pixels, Size, path_of};
 use vde_programs::{Dress, Shelf, picture_of};
-use vde_toolkit::{config::Settings, theme::Appearance};
+use vde_toolkit::{
+    config::{Notifiers, Settings},
+    theme::Appearance,
+};
 use zbus::{Connection, OwnedVariant, block_on, connection::Builder, interface};
 
 use crate::{
@@ -36,9 +39,20 @@ type Sent = (
     (i32, i32, Vec<u8>),
 );
 
+enum SettingsFrom {
+    Person,
+    #[cfg(test)]
+    File(PathBuf),
+    #[cfg(test)]
+    Fixed(Box<Settings>),
+}
+
 struct Service {
     board: Arc<Board>,
     icons: Mutex<Shelf>,
+    known: Mutex<HashSet<String>>,
+    notifiers: Option<PathBuf>,
+    settings: SettingsFrom,
 }
 
 struct Centre {
@@ -76,7 +90,7 @@ impl Service {
             return picture_of(Path::new(name), SIDE);
         }
 
-        let settings = Settings::load().unwrap_or_default();
+        let settings = self.settings();
         let dress = Dress {
             theme: settings.icons.theme.clone(),
             folders: settings.folders(),
@@ -85,6 +99,32 @@ impl Service {
         let mut icons = self.icons.lock();
 
         icons.icons(&dress).drawn(name, SIDE)
+    }
+
+    fn settings(&self) -> Settings {
+        match &self.settings {
+            SettingsFrom::Person => Settings::load().unwrap_or_default(),
+            #[cfg(test)]
+            SettingsFrom::File(path) => Settings::read(path).unwrap_or_default(),
+            #[cfg(test)]
+            SettingsFrom::Fixed(settings) => (**settings).clone(),
+        }
+    }
+
+    fn remember(&self, sender: &str) {
+        let Some(path) = &self.notifiers else {
+            return;
+        };
+        let key = sender.to_lowercase();
+        let mut known = self.known.lock();
+
+        if known.contains(&key) {
+            return;
+        }
+
+        if Notifiers::remember_in(path, sender).is_ok() {
+            known.insert(key);
+        }
     }
 }
 
@@ -121,11 +161,17 @@ impl Service {
             icon: app_icon.to_owned(),
             ..Notice::new(app_name, summary, body, &actions)
         };
-        let wanted = Settings::load().unwrap_or_default().notifications;
-
         let answers_the_person = notice.is_passing && notice.share.is_some();
+        let sender = sender_of(&notice.program, &hints);
 
-        if wanted.is_quiet && urgency != Urgency::Critical && !answers_the_person {
+        if !answers_the_person && !sender.is_empty() {
+            self.remember(&sender);
+        }
+
+        let wanted = self.settings().notifications;
+        let is_silenced = wanted.is_quiet || wanted.is_silenced(&sender);
+
+        if is_silenced && urgency != Urgency::Critical && !answers_the_person {
             return self.board.miss(notice, replaces_id);
         }
 
@@ -194,28 +240,56 @@ fn now() -> u64 {
 
 pub fn offered(board: &Arc<Board>, said: Receiver<Said>) -> Result<()> {
     let builder = Builder::session().name(NAME);
-    let bus = block_on(served(builder, board).build()).map_err(|source| Error::NotOffered {
-        source: Box::new(source),
-    })?;
+    let bus =
+        block_on(served_with(builder, board, SettingsFrom::Person, Notifiers::place()).build())
+            .map_err(|source| Error::NotOffered {
+                source: Box::new(source),
+            })?;
 
     thread::spawn(move || tell_of(&bus, &said));
     Ok(())
 }
 
-fn served<'a>(builder: Builder<'a>, board: &Arc<Board>) -> Builder<'a> {
+fn served_with<'a>(
+    builder: Builder<'a>,
+    board: &Arc<Board>,
+    settings: SettingsFrom,
+    notifiers: Option<PathBuf>,
+) -> Builder<'a> {
     let clock = Arc::clone(board);
 
     thread::spawn(move || clock.keep_time());
 
+    let known = notifiers
+        .as_deref()
+        .map(Notifiers::load_from)
+        .unwrap_or_default()
+        .all()
+        .iter()
+        .map(|name| name.to_lowercase())
+        .collect();
     let service = Service {
         board: Arc::clone(board),
         icons: Mutex::default(),
+        known: Mutex::new(known),
+        notifiers,
+        settings,
     };
     let centre = Centre {
         board: Arc::clone(board),
     };
 
     builder.serve_at(PLACE, service).serve_at(PLACE, centre)
+}
+
+fn sender_of(program: &str, hints: &Hints) -> String {
+    if !program.is_empty() {
+        return program.to_owned();
+    }
+
+    said::<String>(hints, "desktop-entry")
+        .map(|name| name.trim().to_owned())
+        .unwrap_or_default()
 }
 
 fn tell_of(bus: &Connection, said: &Receiver<Said>) {
@@ -324,21 +398,30 @@ mod tests {
     };
 
     use vde_core::{Pixels, Size, address_of};
+    use vde_toolkit::config::{Notifiers, Settings};
     use zbus::{Connection, Guid, OwnedVariant, Variant, block_on, connection::Builder};
 
-    use super::{Board, CENTRE, NAME, PLACE, Sent, laid_out, sent, served};
+    use super::{Board, CENTRE, NAME, PLACE, Sent, SettingsFrom, laid_out, sent, served_with};
     use crate::notice::{Notice, Urgency};
 
     const PATIENCE: Duration = Duration::from_secs(5);
 
     fn reached(board: &Arc<Board>) -> (Connection, Connection) {
+        reached_with(board, SettingsFrom::Fixed(Box::default()), None)
+    }
+
+    fn reached_with(
+        board: &Arc<Board>,
+        settings: SettingsFrom,
+        notifiers: Option<std::path::PathBuf>,
+    ) -> (Connection, Connection) {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let board = Arc::clone(board);
 
         let server = thread::spawn(move || {
             let builder = Builder::unix_stream(theirs).server(Guid::generate()).p2p();
 
-            block_on(served(builder, &board).build()).unwrap()
+            block_on(served_with(builder, &board, settings, notifiers).build()).unwrap()
         });
         let client = block_on(Builder::unix_stream(ours).p2p().build()).unwrap();
 
@@ -351,8 +434,18 @@ mod tests {
         hints: &HashMap<&str, Variant<'_>>,
         lasts: i32,
     ) -> u32 {
+        notify_as(client, "Mail", replaces, hints, lasts)
+    }
+
+    fn notify_as(
+        client: &Connection,
+        program: &str,
+        replaces: u32,
+        hints: &HashMap<&str, Variant<'_>>,
+        lasts: i32,
+    ) -> u32 {
         let said = (
-            "Mail",
+            program,
             replaces,
             "",
             "New mail",
@@ -552,5 +645,57 @@ mod tests {
             .unwrap();
 
         assert!(pipe_notice.picture.is_none());
+    }
+
+    #[test]
+    fn a_silenced_program_goes_to_the_centre_unless_urgent_and_senders_are_remembered() {
+        let folder = env::temp_dir().join(format!(
+            "vde-notify-silenced-{}-{:?}",
+            process::id(),
+            thread::current().id()
+        ));
+        let settings_path = folder.join("settings.toml");
+        let notifiers_path = folder.join("state/notifiers");
+
+        fs::create_dir_all(&folder).unwrap();
+        Settings::change_at(&settings_path, |settings| {
+            settings.notifications.silence("Chat", true);
+        })
+        .unwrap();
+
+        let (says, _said) = channel();
+        let board = Arc::new(Board::new(says));
+        let (client, _server) = reached_with(
+            &board,
+            SettingsFrom::File(settings_path),
+            Some(notifiers_path.clone()),
+        );
+
+        let allowed = notify_as(&client, "Mail", 0, &HashMap::new(), 0);
+        let silenced = notify_as(&client, "Chat", 0, &HashMap::new(), 0);
+        let urgent = notify_as(
+            &client,
+            "Chat",
+            0,
+            &HashMap::from([("urgency", Variant::from(2_u8))]),
+            0,
+        );
+        let osd_hints = HashMap::from([
+            ("transient", Variant::from(true)),
+            ("value", Variant::from(50_i32)),
+        ]);
+        let osd = notify_as(&client, "VDE", 0, &osd_hints, 0);
+
+        let shown: Vec<u32> = board.notices().iter().map(|notice| notice.id).collect();
+        let missed: Vec<u32> = board.missed().iter().map(|notice| notice.id).collect();
+
+        assert_eq!(shown, [allowed, urgent, osd]);
+        assert_eq!(missed, [silenced]);
+        assert_eq!(
+            Notifiers::load_from(&notifiers_path).all(),
+            ["Chat", "Mail"]
+        );
+
+        fs::remove_dir_all(&folder).unwrap();
     }
 }
