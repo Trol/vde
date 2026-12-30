@@ -1,7 +1,9 @@
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
+    env,
     future::poll_fn,
     pin::Pin,
+    rc::Rc,
     sync::{
         Arc,
         mpsc::{Receiver, Sender, channel},
@@ -12,6 +14,7 @@ use std::{
 
 use futures_core::Stream;
 use parking_lot::Mutex;
+use vde_config::{Settings, Watch};
 use vde_theme::Appearance;
 use vde_wayland::Waker;
 use zbus::{Connection, MatchRule, Message, MessageStream, OwnedVariant, message::Type};
@@ -22,16 +25,19 @@ const SETTINGS: &str = "org.freedesktop.portal.Settings";
 const APPEARANCE: &str = "org.freedesktop.appearance";
 const COLOUR_SCHEME: &str = "color-scheme";
 const LESS_MOTION: &str = "reduced-motion";
+const OUR_OWN: &str = "VDE";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Wanted {
     Looks(Option<Appearance>),
     IsStill(bool),
     AllIsSaid,
+    Settled(Box<Settings>),
 }
 
 type Sleeper = Arc<Mutex<Option<Waker>>>;
 
+#[derive(Clone)]
 struct Listener {
     sender: Sender<Wanted>,
     sleeper: Sleeper,
@@ -43,10 +49,11 @@ pub struct Desktop {
     looks: Cell<Option<Appearance>>,
     is_still: Cell<bool>,
     is_all_said: Cell<bool>,
+    settings: RefCell<Rc<Settings>>,
 }
 
 impl Desktop {
-    pub fn heard() -> Self {
+    pub fn heard(settings: Settings) -> Self {
         let (sender, said) = channel();
         let sleeper = Sleeper::default();
         let listener = Listener {
@@ -54,22 +61,26 @@ impl Desktop {
             sleeper: Arc::clone(&sleeper),
         };
 
+        let watcher = listener.clone();
+
+        thread::spawn(move || watcher.watch());
         thread::spawn(move || {
             if zbus::block_on(listener.listen()).is_err() {
                 listener.tell(Wanted::AllIsSaid);
             }
         });
 
-        Self::of(said, sleeper)
+        Self::of(said, sleeper, settings)
     }
 
-    const fn of(said: Receiver<Wanted>, sleeper: Sleeper) -> Self {
+    fn of(said: Receiver<Wanted>, sleeper: Sleeper, settings: Settings) -> Self {
         Self {
             said,
             sleeper,
             looks: Cell::new(None),
             is_still: Cell::new(false),
             is_all_said: Cell::new(false),
+            settings: RefCell::new(Rc::new(settings)),
         }
     }
 
@@ -79,6 +90,10 @@ impl Desktop {
 
     pub const fn looks(&self) -> Option<Appearance> {
         self.looks.get()
+    }
+
+    pub fn settings(&self) -> Rc<Settings> {
+        Rc::clone(&self.settings.borrow())
     }
 
     pub const fn is_still(&self) -> bool {
@@ -113,6 +128,7 @@ impl Desktop {
             Wanted::Looks(looks) => self.looks.set(looks),
             Wanted::IsStill(is_still) => self.is_still.set(is_still),
             Wanted::AllIsSaid => self.is_all_said.set(true),
+            Wanted::Settled(settings) => *self.settings.borrow_mut() = Rc::from(settings),
         }
     }
 }
@@ -126,6 +142,18 @@ impl Listener {
         }
     }
 
+    fn watch(&self) {
+        let Ok(watch) = Watch::new() else {
+            return;
+        };
+
+        while watch.wait().is_ok() {
+            if let Ok(settings) = Settings::load() {
+                self.tell(Wanted::Settled(Box::new(settings)));
+            }
+        }
+    }
+
     async fn listen(&self) -> zbus::Result<()> {
         let connection = Connection::session().await?;
         let set = MatchRule::builder()
@@ -135,10 +163,16 @@ impl Listener {
             .build()?;
         let mut set = MessageStream::for_match_rule(set, &connection, None).await?;
 
+        let is_our_own_desktop = env::var("XDG_CURRENT_DESKTOP")
+            .is_ok_and(|desktops| desktops.split(':').any(|desktop| desktop == OUR_OWN));
+        let is_heeded =
+            |wanted: &Wanted| !(is_our_own_desktop && matches!(wanted, Wanted::Looks(_)));
+
         for key in [COLOUR_SCHEME, LESS_MOTION] {
             if let Some(wanted) = asked(&connection, key)
                 .await
                 .and_then(|value| wanted_by(key, value))
+                .filter(is_heeded)
             {
                 self.tell(wanted);
             }
@@ -147,7 +181,7 @@ impl Listener {
         self.tell(Wanted::AllIsSaid);
 
         while let Some(message) = poll_fn(|context| Pin::new(&mut set).poll_next(context)).await {
-            if let Some(wanted) = changed(&message?) {
+            if let Some(wanted) = changed(&message?).filter(is_heeded) {
                 self.tell(wanted);
             }
         }
@@ -202,6 +236,7 @@ fn wanted_by(key: &str, value: u32) -> Option<Wanted> {
 mod tests {
     use std::{sync::mpsc::channel, time::Duration};
 
+    use vde_config::Settings;
     use vde_theme::Appearance;
     use zbus::{Message, Variant};
 
@@ -212,7 +247,7 @@ mod tests {
     #[test]
     fn what_the_desktop_said_holds_for_the_next_window_too() {
         let (sender, said) = channel();
-        let desktop = Desktop::of(said, Sleeper::default());
+        let desktop = Desktop::of(said, Sleeper::default(), Settings::default());
 
         for wanted in [
             Wanted::Looks(Some(Appearance::Light)),

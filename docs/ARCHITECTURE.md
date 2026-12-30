@@ -184,7 +184,9 @@ Its look is vibeterm's, and its parts can be taken one by one.
   that opens again and again.
 - **Settings are a `Book`**: sections and fields as data. The page, its search and its keyboard come from `Panel`.
 - **Light or dark is said by the application, else by the desktop over its settings portal, else by VDE's settings
-  file.** Less motion is asked of the portal too.
+  file.** In VDE the file alone counts. Less motion is asked of the portal too.
+- **Changed settings are taken up at once.** Every program and the compositor watch the file and are told of it in
+  `settled`. It is edited, not written anew, so what the person wrote beside the settings stays.
 
 ## Colour
 

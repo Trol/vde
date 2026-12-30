@@ -80,11 +80,11 @@ impl OpenWindows {
         }
     }
 
-    pub fn tell(mut self, told: impl Fn(Vec<OpenWindow>) + Send + 'static) {
+    pub fn tell(mut self, told: impl Fn(Vec<OpenWindow>) -> bool + Send + 'static) {
         thread::spawn(move || {
             while self.queue.blocking_dispatch(&mut self.heard).is_ok() {
-                if std::mem::take(&mut self.heard.is_all_said) {
-                    told(self.heard.open.clone());
+                if std::mem::take(&mut self.heard.is_all_said) && !told(self.heard.open.clone()) {
+                    return;
                 }
             }
         });

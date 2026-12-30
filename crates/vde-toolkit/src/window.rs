@@ -5,7 +5,6 @@ use std::{
 };
 
 use vde_render::{Framed, Renderer, Scene, Sketched};
-use vde_theme::Appearance;
 use vde_wayland::{
     Canvas, Clipboard, Configured, Event, Margins, PointerButton, Shown, Source, Touched, is_ready,
 };
@@ -28,6 +27,12 @@ struct Drawing {
     extent: Extent,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    ByItself,
+    ByTheCompositor,
+}
+
 pub struct Window<A: App> {
     face: Face<A>,
     title: String,
@@ -36,7 +41,7 @@ pub struct Window<A: App> {
     serial: Option<u32>,
     format: u32,
     awaits_a_frame: bool,
-    is_closed: bool,
+    ended: Option<Ended>,
     touch: Touch,
     is_dragging: bool,
     mover: Mover,
@@ -53,7 +58,6 @@ pub struct Window<A: App> {
 impl<A: App> Window<A> {
     pub fn new(
         app: A,
-        settled: Appearance,
         wire: vde_wayland::Window,
         renderer: Rc<Renderer>,
         desktop: Rc<Desktop>,
@@ -68,7 +72,12 @@ impl<A: App> Window<A> {
 
         let format = Sheets::format_for(&wire)?;
         let desk = Desk::woken_by(Some(wire.waker()));
-        let mut face = Face::new(app, settled, desk, renderer.letters().measure(1.0));
+        let mut face = Face::new(
+            app,
+            desktop.settings().appearance,
+            desk,
+            renderer.letters().measure(1.0),
+        );
         let is_see_through = format == vde_core::DmaBuf::ARGB8888;
         let extent = Extent {
             is_see_through,
@@ -85,7 +94,7 @@ impl<A: App> Window<A> {
             serial: None,
             format,
             awaits_a_frame: false,
-            is_closed: false,
+            ended: None,
             touch: Touch::default(),
             is_dragging: false,
             mover: Mover::default(),
@@ -105,12 +114,18 @@ impl<A: App> Window<A> {
     }
 
     fn do_as_the_desktop(&mut self) {
+        self.face
+            .is_settled(&self.desktop.settings(), Instant::now());
         self.face.looks(self.desktop.looks(), Instant::now());
         self.face.is_still = self.desktop.is_still();
     }
 
-    pub fn run(mut self) -> Result<()> {
-        while !self.is_closed {
+    pub fn run(mut self) -> Result<Ended> {
+        loop {
+            if let Some(ended) = self.ended {
+                return Ok(ended);
+            }
+
             let now = Instant::now();
 
             self.face.go_on(now);
@@ -141,8 +156,6 @@ impl<A: App> Window<A> {
 
             self.face.take_what_is_posted(now);
         }
-
-        Ok(())
     }
 
     const fn can_draw(&self) -> bool {
@@ -297,7 +310,7 @@ impl<A: App> Window<A> {
 
     fn hear(&mut self, event: Event, now: Instant) {
         match event {
-            Event::CloseAsked => self.is_closed = true,
+            Event::CloseAsked => self.ended = Some(Ended::ByTheCompositor),
             Event::Seen => self.awaits_a_frame = false,
             Event::Configured(configured) => self.fit(configured),
 
@@ -429,7 +442,7 @@ impl<A: App> Window<A> {
         for wish in self.face.wishes() {
             match wish {
                 Wish::Copy(text) => self.wire.copy(Clipboard::Clipboard, &text),
-                Wish::Close => self.is_closed = true,
+                Wish::Close => self.ended = Some(Ended::ByItself),
                 Wish::Move => self.wire.start_moving(),
                 Wish::Resize(sides) => self.wire.start_resizing(sides),
                 Wish::Minimize => self.wire.minimize(),

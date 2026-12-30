@@ -12,7 +12,7 @@ use rustix::{
     net::sockopt::socket_acceptconn,
     time::{ClockId, clock_gettime},
 };
-use vde_config::Settings;
+use vde_config::{Settings, Watch};
 use vde_core::Scale;
 use vde_input::{Command, Device, Input, Keys, Shortcuts};
 use vde_kms::{Timelines, cards};
@@ -31,6 +31,7 @@ enum Source {
     Seat,
     Door,
     Clients,
+    Settings,
     Fence,
     Card { device: DeviceId },
     Drawing { card: DeviceId, monitor: usize },
@@ -49,6 +50,8 @@ struct Server {
     shortcuts: Shortcuts,
     wayland: Wayland,
     control: Control,
+    settings: Settings,
+    watch: Option<Watch>,
 }
 
 pub fn served() -> Result<()> {
@@ -97,6 +100,15 @@ impl Server {
             shortcuts: Shortcuts::default(),
             wayland: Wayland::over(door, keys_of(&settings))?,
             control,
+            settings,
+            watch: Watch::new()
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        error = error as &dyn std::error::Error,
+                        "changed settings are used from the next session on"
+                    );
+                })
+                .ok(),
         };
 
         server.needs_a_screen()?;
@@ -223,6 +235,10 @@ impl Server {
             (Source::Clients, self.wayland.clients()),
         ];
 
+        if let Some(watch) = &self.watch {
+            sources.push((Source::Settings, watch.as_fd()));
+        }
+
         for graphics in &self.graphics {
             let card = graphics.id;
 
@@ -277,6 +293,7 @@ impl Server {
 
             Source::Door => self.wayland.let_in(),
             Source::Clients => self.wayland.hear()?,
+            Source::Settings => self.heed_the_settings()?,
             Source::Fence => {}
 
             Source::Card { device } => {
@@ -299,6 +316,49 @@ impl Server {
         }
 
         Ok(Course::Stay)
+    }
+
+    fn heed_the_settings(&mut self) -> Result<()> {
+        let read = self
+            .watch
+            .as_ref()
+            .map_or(Ok(()), Watch::look)
+            .and_then(|()| Settings::load());
+        let settings = match read {
+            Ok(settings) => settings,
+
+            Err(error) => {
+                tracing::warn!(
+                    error = &error as &dyn std::error::Error,
+                    "the settings stay as they were"
+                );
+                return Ok(());
+            }
+        };
+
+        if settings == self.settings {
+            return Ok(());
+        }
+
+        let wishes = wishes_of(&settings);
+
+        for graphics in &mut self.graphics {
+            graphics.heed(&wishes)?;
+        }
+
+        if settings.keyboard != self.settings.keyboard {
+            self.wayland
+                .shell
+                .type_with(keys_of(&settings))
+                .map_err(|source| Error::Clients { source })?;
+        }
+
+        if settings.screens != self.settings.screens {
+            self.tell_screens();
+        }
+
+        self.settings = settings;
+        Ok(())
     }
 
     fn hear_the_seat(&mut self, event: Event) -> Result<()> {

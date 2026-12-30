@@ -69,6 +69,39 @@ impl Desktop {
         }
     }
 
+    pub fn bring_within(&mut self, screens: &[Rect], free: Rect) {
+        for Window { floating, .. } in &mut self.lowest_first {
+            let Rect { origin, size } = *floating;
+            let (last_x, last_y) = (floating.right() - 1, floating.bottom() - 1);
+
+            let corners = [
+                origin,
+                Point {
+                    x: last_x,
+                    ..origin
+                },
+                Point {
+                    y: last_y,
+                    ..origin
+                },
+                Point {
+                    x: last_x,
+                    y: last_y,
+                },
+            ];
+            let is_seen = corners
+                .iter()
+                .all(|corner| screens.iter().any(|screen| screen.holds(*corner)));
+
+            if !is_seen && !free.is_empty() {
+                floating.origin = Point {
+                    x: origin.x.min(free.right() - size.width).max(free.origin.x),
+                    y: origin.y.min(free.bottom() - size.height).max(free.origin.y),
+                };
+            }
+        }
+    }
+
     pub fn latest_first(&self) -> Vec<(WindowId, bool)> {
         let (minimized, shown): (Vec<&Window>, Vec<&Window>) = self
             .lowest_first
@@ -191,6 +224,35 @@ mod tests {
         }
 
         assert_eq!(Desktop::default().place_for(vast, free).origin, free.origin);
+    }
+
+    #[test]
+    fn a_window_that_reaches_past_the_screens_is_brought_back_and_others_stay() {
+        let screens = [Rect::new(0, 0, 1000, 800), Rect::new(1000, 0, 1000, 800)];
+        let free = Rect::new(0, 32, 1000, 768);
+        let mut desktop = Desktop::default();
+
+        for (id, floating) in [
+            (1, Rect::new(900, 100, 200, 100)),
+            (2, Rect::new(1950, 700, 200, 200)),
+            (3, Rect::new(-50, 0, 3000, 100)),
+        ] {
+            desktop.open(Window {
+                id: WindowId(id),
+                floating,
+                placement: Placement::Floating,
+                is_minimized: false,
+            });
+        }
+
+        desktop.bring_within(&screens, free);
+
+        let places: Vec<(i32, i32)> = desktop
+            .lowest_first()
+            .map(|window| (window.floating.origin.x, window.floating.origin.y))
+            .collect();
+
+        assert_eq!(places, [(900, 100), (800, 600), (0, 32)]);
     }
 
     #[test]

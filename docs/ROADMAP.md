@@ -50,7 +50,7 @@ The milestones are in order, and so are the items within each.
 - [M] `vde-panel`: sound, network, battery.
 - [M] A program's icon on the button of its window, and a menu to close it from there.
 - [S] A list of the windows, shown while they are switched by the keyboard.
-- [S] The panel's screen, its edge, and the day and time as the person's language writes them.
+- [S] The panel's screen, and the day and time as the person's language writes them.
 - [S] Notifications: the picture a program sends with one, those that were missed, and quiet while asked for it.
 - [M] The icons of programs in the launcher, and those used most listed first.
 - [S] Programs that D-Bus starts told which display they are for.
@@ -68,5 +68,6 @@ The milestones are in order, and so are the items within each.
 ## 6. Applications
 
 - [M] `vde-files`: moving, copying, the bin, previews.
-- [M] `vde-settings`: what it changes written to the settings file, and taken up by programs that run.
+- [S] `vde-settings`: the layouts of keyboards to choose from by name.
+- [M] Programs of others told whether VDE is dark or light.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.

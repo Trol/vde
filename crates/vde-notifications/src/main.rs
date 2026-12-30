@@ -52,7 +52,9 @@ impl App for Notifications {
     fn begin(&mut self, desk: &mut Desk<Message>) {
         let post = desk.post();
 
-        self.board.tells(move || post.send(Message::Changed));
+        self.board.tells(move || {
+            post.send(Message::Changed);
+        });
         desk.post().send(Message::Changed);
     }
 

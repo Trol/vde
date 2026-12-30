@@ -1,0 +1,283 @@
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+use toml_edit::{Array, DocumentMut, Item, Table, Value};
+use vde_core::Edge;
+use vde_theme::Appearance;
+
+use crate::{
+    Settings, VERSION,
+    error::{Error, Result},
+    settings::place,
+};
+
+impl Settings {
+    pub fn save(&self) -> Result<()> {
+        self.write(&place()?)
+    }
+
+    pub fn write(&self, path: &Path) -> Result<()> {
+        let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let before = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(source) if source.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(source) => return Err(Error::Read { path, source }),
+        };
+        let after = self.edited(&path, &before)?;
+
+        if after == before {
+            return Ok(());
+        }
+
+        replaced(&path, &after).map_err(|source| Error::Write { path, source })
+    }
+
+    fn edited(&self, path: &Path, text: &str) -> Result<String> {
+        let mut file: DocumentMut = text.parse().map_err(|source| Error::Edit {
+            path: path.to_path_buf(),
+            source: Box::new(source),
+        })?;
+        let usual = Self::default();
+        let keyboard = &self.keyboard;
+        let said = |text: &str| (!text.is_empty()).then(|| Value::from(text));
+        let told = [
+            (
+                ["", "appearance"],
+                (self.appearance != usual.appearance)
+                    .then(|| Value::from(name_of_a_look(self.appearance))),
+            ),
+            (
+                ["keyboard", "layout"],
+                keyboard.layout.as_deref().and_then(said),
+            ),
+            (["keyboard", "variant"], said(&keyboard.variant)),
+            (
+                ["keyboard", "options"],
+                (!keyboard.options.is_empty())
+                    .then(|| Value::Array(Array::from_iter(&keyboard.options))),
+            ),
+            (
+                ["panel", "edge"],
+                (self.panel.edge != usual.panel.edge)
+                    .then(|| Value::from(name_of_an_edge(self.panel.edge))),
+            ),
+            (
+                ["wallpaper", "picture"],
+                self.wallpaper
+                    .picture
+                    .as_deref()
+                    .and_then(Path::to_str)
+                    .and_then(said),
+            ),
+        ];
+
+        if text.trim().is_empty() {
+            file["version"] = toml_edit::value(i64::from(VERSION));
+        }
+
+        for ([group, key], value) in told {
+            if group.is_empty() {
+                put(file.as_table_mut(), key, value);
+            } else if let Some(table) = table_in(file.as_table_mut(), group, value.is_some()) {
+                put(table, key, value);
+            }
+        }
+
+        for (name, screen) in &self.screens {
+            let scale = screen.scale.map(Value::from);
+
+            if let Some(table) = table_in(file.as_table_mut(), "screens", scale.is_some())
+                && let Some(table) = table_in(table, name, scale.is_some())
+            {
+                put(table, "scale", scale);
+            }
+        }
+
+        Ok(file.to_string())
+    }
+}
+
+fn table_in<'a>(within: &'a mut Table, name: &str, is_needed: bool) -> Option<&'a mut Table> {
+    if !within.contains_key(name) {
+        if !is_needed {
+            return None;
+        }
+
+        let mut table = Table::new();
+
+        table.set_implicit(true);
+        within.insert(name, Item::Table(table));
+    }
+
+    let item = within.get_mut(name)?;
+
+    if let Item::Value(Value::InlineTable(inline)) = item {
+        *item = Item::Table(inline.clone().into_table());
+    }
+
+    item.as_table_mut()
+}
+
+fn put(table: &mut Table, key: &str, value: Option<Value>) {
+    let Some(mut value) = value else {
+        table.remove(key);
+        return;
+    };
+
+    if let Some(Item::Value(before)) = table.get_mut(key) {
+        if before.to_string().trim() != value.to_string().trim() {
+            *value.decor_mut() = before.decor().clone();
+            *before = value;
+        }
+    } else {
+        table.insert(key, Item::Value(value));
+    }
+}
+
+fn replaced(path: &Path, text: &str) -> io::Result<()> {
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    let beside = beside(path);
+
+    fs::create_dir_all(folder)?;
+
+    let mut file = File::create(&beside)?;
+    let done = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::rename(&beside, path));
+
+    if done.is_err() {
+        let _ = fs::remove_file(&beside);
+    }
+
+    done
+}
+
+fn beside(path: &Path) -> PathBuf {
+    path.with_added_extension(format!("{}.new", std::process::id()))
+}
+
+const fn name_of_a_look(appearance: Appearance) -> &'static str {
+    match appearance {
+        Appearance::Dark => "dark",
+        Appearance::Light => "light",
+    }
+}
+
+const fn name_of_an_edge(edge: Edge) -> &'static str {
+    match edge {
+        Edge::Top => "top",
+        Edge::Bottom => "bottom",
+        Edge::Left => "left",
+        Edge::Right => "right",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeMap, env, fs, path::PathBuf, process};
+
+    use vde_core::Edge;
+    use vde_theme::Appearance;
+
+    use crate::{Error, Keyboard, Panel, Screen, Settings, Wallpaper};
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let folder = env::temp_dir().join(format!("vde-config-{name}-{}", process::id()));
+
+            fs::create_dir_all(&folder).unwrap();
+            Self(folder)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn everything() -> Settings {
+        Settings {
+            appearance: Appearance::Light,
+            keyboard: Keyboard {
+                layout: Some("us,it".to_owned()),
+                variant: "intl".to_owned(),
+                options: vec!["ctrl:nocaps".to_owned()],
+            },
+            screens: BTreeMap::from([("DP-1".to_owned(), Screen { scale: Some(1.5) })]),
+            panel: Panel { edge: Edge::Left },
+            wallpaper: Wallpaper {
+                picture: Some(PathBuf::from("/srv/a picture.png")),
+            },
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn what_is_written_reads_the_same() {
+        let folder = Folder::new("same");
+        let path = folder.0.join("vde/settings.toml");
+
+        for settings in [everything(), Settings::default(), everything()] {
+            settings.write(&path).unwrap();
+            assert_eq!(Settings::read(&path).unwrap().panel, settings.panel);
+            assert_eq!(Settings::read(&path).unwrap().keyboard, settings.keyboard);
+            assert_eq!(
+                Settings::read(&path).unwrap().appearance,
+                settings.appearance
+            );
+        }
+
+        assert_eq!(Settings::read(&path).unwrap(), everything());
+        assert_eq!(fs::read_dir(folder.0.join("vde")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn what_the_person_wrote_beside_it_stays() {
+        let folder = Folder::new("comments");
+        let path = folder.0.join("settings.toml");
+
+        fs::write(
+            &path,
+            "# mine\nappearance = \"dark\" # at night\nof-the-future = 3\n\n[screens]\nDP-1 = { scale = 2 }\n",
+        )
+        .unwrap();
+        everything().write(&path).unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+
+        assert!(text.contains("# mine\nappearance = \"light\" # at night\nof-the-future = 3"));
+        assert_eq!(Settings::read(&path).unwrap(), everything());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_written_over() {
+        let folder = Folder::new("broken");
+        let path = folder.0.join("settings.toml");
+
+        fs::write(&path, "appearance = ").unwrap();
+
+        assert!(matches!(everything().write(&path), Err(Error::Edit { .. })));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "appearance = ");
+    }
+
+    #[test]
+    fn a_file_that_is_a_link_stays_one() {
+        let folder = Folder::new("link");
+        let kept = folder.0.join("kept.toml");
+        let path = folder.0.join("settings.toml");
+
+        fs::write(&kept, "").unwrap();
+        std::os::unix::fs::symlink(&kept, &path).unwrap();
+        everything().write(&path).unwrap();
+
+        assert!(path.is_symlink());
+        assert_eq!(Settings::read(&kept).unwrap(), everything());
+    }
+}

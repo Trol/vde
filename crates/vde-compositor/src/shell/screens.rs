@@ -68,6 +68,10 @@ impl Shell {
 
         self.is_stale = true;
         self.settle_the_parts();
+
+        let areas: Vec<Rect> = self.screens.iter().map(|screen| screen.area).collect();
+
+        self.desktop.bring_within(&areas, self.free_at_home());
         self.tell_windows();
     }
 

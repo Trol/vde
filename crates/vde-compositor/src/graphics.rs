@@ -72,6 +72,14 @@ impl Graphics {
             .min()
     }
 
+    pub fn heed(&mut self, wishes: &Wishes) -> Result<()> {
+        for monitor in &mut self.monitors {
+            monitor.heed(wishes, &self.renderer)?;
+        }
+
+        Ok(())
+    }
+
     pub fn has_changed(&mut self) {
         for monitor in &mut self.monitors {
             monitor.rhythm.has_changed();

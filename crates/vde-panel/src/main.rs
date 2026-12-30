@@ -5,7 +5,8 @@ use std::process::ExitCode;
 
 use vde_core::Edge;
 use vde_toolkit::{
-    App, Desk, Element, Item, Place, Tone,
+    App, Desk, Element, Item, Place, Ready, Tone,
+    config::Settings,
     wayland::{Bell, OpenWindow, OpenWindows},
     widgets::Icon,
 };
@@ -25,6 +26,7 @@ struct Panel {
     open: Vec<OpenWindow>,
     sources: Option<Sources>,
     bell: Bell,
+    edge: Edge,
 }
 
 #[derive(Clone, Debug)]
@@ -44,8 +46,14 @@ impl App for Panel {
 
     fn place(&self) -> Place {
         Place::Panel {
-            edge: Edge::Bottom,
-            thickness: 42,
+            edge: self.edge,
+            thickness: if self.is_upright() { 170 } else { 42 },
+        }
+    }
+
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
+        if settings.panel.edge != self.edge {
+            desk.close();
         }
     }
 
@@ -61,19 +69,30 @@ impl App for Panel {
 
     fn view(&self) -> Element<Message> {
         let clock = [
-            Element::Spread,
             Element::toned(&self.told.day, Tone::Faint),
             Element::text(&self.told.time),
         ];
 
         let launcher = Element::icon(Icon::Search, Some(Message::Launch));
 
-        Element::row(
-            std::iter::once(launcher)
-                .chain(self.open.iter().map(button_of))
-                .chain(clock)
-                .collect(),
-        )
+        let windows = self.open.iter().map(button_of);
+
+        if self.is_upright() {
+            Element::column(
+                [launcher, Element::row(clock.into())]
+                    .into_iter()
+                    .chain(windows)
+                    .collect(),
+            )
+        } else {
+            Element::row(
+                std::iter::once(launcher)
+                    .chain(windows)
+                    .chain([Element::Spread])
+                    .chain(clock)
+                    .collect(),
+            )
+        }
     }
 
     fn update(&mut self, message: Message, _: &mut Desk<Message>) {
@@ -84,6 +103,12 @@ impl App for Panel {
             Message::Pressed(window) => window.activate(),
             Message::Launch => self.bell.ring(),
         }
+    }
+}
+
+impl Panel {
+    const fn is_upright(&self) -> bool {
+        matches!(self.edge, Edge::Left | Edge::Right)
     }
 }
 
@@ -120,18 +145,22 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
-    let sources = Sources {
-        clock: Clock::new().map_err(|source| Error::NoClock { source })?,
-        windows: OpenWindows::watched().map_err(vde_toolkit::Error::from)?,
-    };
+    let ready = Ready::new()?;
 
-    vde_toolkit::run(Panel {
-        told: Told::now(),
-        open: Vec::new(),
-        bell: sources.windows.bell(),
-        sources: Some(sources),
-    })?;
-    Ok(())
+    loop {
+        let sources = Sources {
+            clock: Clock::new().map_err(|source| Error::NoClock { source })?,
+            windows: OpenWindows::watched().map_err(vde_toolkit::Error::from)?,
+        };
+
+        ready.run(Panel {
+            told: Told::now(),
+            open: Vec::new(),
+            bell: sources.windows.bell(),
+            edge: ready.settings().panel.edge,
+            sources: Some(sources),
+        })?;
+    }
 }
 
 #[cfg(test)]

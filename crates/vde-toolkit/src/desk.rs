@@ -42,12 +42,14 @@ impl<M> Clone for Post<M> {
 }
 
 impl<M> Post<M> {
-    pub fn send(&self, message: M) {
-        if self.sender.send(message).is_ok()
-            && let Some(waker) = &self.waker
-        {
+    pub fn send(&self, message: M) -> bool {
+        let is_heard = self.sender.send(message).is_ok();
+
+        if is_heard && let Some(waker) = &self.waker {
             waker.wake();
         }
+
+        is_heard
     }
 }
 

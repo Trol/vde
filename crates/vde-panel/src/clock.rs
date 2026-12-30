@@ -39,11 +39,11 @@ impl Clock {
         Ok(Self { timer })
     }
 
-    pub fn tell_every_minute(self, told: impl Fn(Told) + Send + 'static) {
+    pub fn tell_every_minute(self, told: impl Fn(Told) -> bool + Send + 'static) {
         thread::spawn(move || self.goes_on(told));
     }
 
-    fn goes_on(&self, told: impl Fn(Told)) -> io::Result<()> {
+    fn goes_on(&self, told: impl Fn(Told) -> bool) -> io::Result<()> {
         loop {
             let now = ZonedDateTime::now();
 
@@ -58,7 +58,10 @@ impl Clock {
                     },
                 },
             )?;
-            told(Told::at(&now));
+
+            if !told(Told::at(&now)) {
+                return Ok(());
+            }
 
             match rustix::io::read(&self.timer, &mut [0; size_of::<u64>()]) {
                 Ok(_) | Err(Errno::CANCELED | Errno::INTR) => {}
@@ -109,9 +112,9 @@ mod tests {
     fn the_time_is_told_at_once() {
         let (sender, told) = channel();
 
-        Clock::new().unwrap().tell_every_minute(move |now| {
-            let _ = sender.send(now);
-        });
+        Clock::new()
+            .unwrap()
+            .tell_every_minute(move |now| sender.send(now).is_ok());
 
         assert!(told.recv_timeout(Duration::from_secs(5)).is_ok());
     }

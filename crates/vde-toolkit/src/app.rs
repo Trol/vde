@@ -12,7 +12,7 @@ use crate::{
     desktop::Desktop,
     element::Element,
     error::{Error, Result},
-    window::Window,
+    window::{Ended, Window},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,7 +56,6 @@ pub struct Command<M> {
 
 pub struct Ready {
     wire: Wire,
-    settled: Appearance,
     renderer: Rc<Renderer>,
     desktop: Rc<Desktop>,
 }
@@ -73,6 +72,8 @@ pub trait App {
     fn page(&self) -> String {
         String::new()
     }
+
+    fn settled(&mut self, _settings: &Settings, _desk: &mut Desk<Self::Message>) {}
 
     fn begin(&mut self, _desk: &mut Desk<Self::Message>) {}
 
@@ -188,20 +189,20 @@ pub fn run<A: App>(app: A) -> Result<()> {
 }
 
 pub fn run_on_every_screen<A: App + 'static>(made: fn() -> A) -> Result<()> {
-    let settled = Settings::load()?.appearance;
+    let settings = Settings::load()?;
     let wire = reached()?;
     let screens = wire.screens()?;
     let (ends, ended) = channel();
 
     for screen in screens {
-        let (wire, ends) = (wire.clone(), ends.clone());
+        let (wire, settings, ends) = (wire.clone(), settings.clone(), ends.clone());
 
         thread::spawn(move || {
             let app = made();
             let done = app
                 .place()
                 .station(&app)
-                .and_then(|station| Ready::over(wire, settled)?.show(app, station, Some(screen)));
+                .and_then(|station| Ready::over(wire, settings)?.show(app, station, Some(screen)));
 
             ends.send(done)
         });
@@ -213,9 +214,14 @@ pub fn run_on_every_screen<A: App + 'static>(made: fn() -> A) -> Result<()> {
 
 impl Ready {
     pub fn new() -> Result<Self> {
-        let settled = Settings::load()?.appearance;
+        let settings = Settings::load()?;
 
-        Self::over(reached()?, settled)
+        Self::over(reached()?, settings)
+    }
+
+    pub fn settings(&self) -> Rc<Settings> {
+        self.desktop.has_news();
+        self.desktop.settings()
     }
 
     pub fn wait_until_lost(&self) -> impl FnOnce() + Send + 'static {
@@ -230,8 +236,8 @@ impl Ready {
         self.show(app, station, None)
     }
 
-    fn over(wire: Wire, settled: Appearance) -> Result<Self> {
-        let desktop = Desktop::heard();
+    fn over(wire: Wire, settings: Settings) -> Result<Self> {
+        let desktop = Desktop::heard(settings);
         let card = wire.main_device()?.map(DeviceNumber::of);
         let renderer = Renderer::open(card)?;
 
@@ -240,7 +246,6 @@ impl Ready {
         Ok(Self {
             renderer: Rc::new(renderer),
             desktop: Rc::new(desktop),
-            settled,
             wire,
         })
     }
@@ -269,18 +274,19 @@ impl Ready {
             vde_wayland::Window::open(&self.wire, opening)?
         };
 
-        Window::new(
+        let ended = Window::new(
             app,
-            self.settled,
             window,
             Rc::clone(&self.renderer),
             Rc::clone(&self.desktop),
         )?
         .run()?;
+        let is_a_fixture = matches!(station, Some(Station::Panel { .. } | Station::Wallpaper));
 
-        match station {
-            Some(Station::Panel { .. } | Station::Wallpaper) => Err(Error::ScreenGone { title }),
-            Some(Station::Overlay | Station::Notices) | None => Ok(()),
+        if is_a_fixture && ended == Ended::ByTheCompositor {
+            Err(Error::ScreenGone { title })
+        } else {
+            Ok(())
         }
     }
 }

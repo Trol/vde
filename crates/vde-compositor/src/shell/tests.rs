@@ -2087,3 +2087,26 @@ fn a_window_enters_and_leaves_the_screens_it_is_moved_over() {
     desk.talk(&mut program);
     assert_eq!(program.heard.crossed, [Crossed::Enter, Crossed::Leave]);
 }
+
+#[test]
+fn another_layout_is_told_to_keyboards_that_are_in_use() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+
+    let _keys = program.seat();
+
+    desk.talk(&mut program);
+
+    let (_, before) = program.heard.keymap.take().unwrap();
+
+    desk.shell.type_with(Keys::of(Some("it"), "", &[])).unwrap();
+    desk.talk(&mut program);
+
+    let (keymap, size) = program.heard.keymap.take().unwrap();
+    let mut text = vec![0; size as usize];
+
+    File::from(keymap).read_exact_at(&mut text, 0).unwrap();
+
+    assert_ne!(size, before);
+    assert!(String::from_utf8(text).unwrap().contains("Italian"));
+}

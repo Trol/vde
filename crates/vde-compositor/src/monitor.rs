@@ -31,6 +31,7 @@ pub struct Monitor {
     second: Picture,
     front: Half,
     ground: Rgba,
+    fitting: Scale,
     model: Option<String>,
     period: Duration,
     waiting: Vec<WlCallback>,
@@ -52,16 +53,7 @@ impl Monitor {
             .get(&output.connector.name)
             .copied()
             .unwrap_or(screen.scale);
-        let shape = scale.area(Rect {
-            size: arrow::SIZE,
-            ..Rect::default()
-        });
-        let arrow = renderer.picture(shape.size, true)?;
-
-        arrow.fill(shape.size.width as u32 * 4, |pixels| {
-            arrow::drawn(pixels, scale);
-            Ok(())
-        })?;
+        let arrow = arrow_at(scale, renderer)?;
 
         Ok(Self {
             rhythm: Rhythm::new(refresh),
@@ -71,6 +63,7 @@ impl Monitor {
             second: picture(Half::Second)?,
             front: Half::default(),
             ground: wishes.ground,
+            fitting: screen.scale,
             model: screen.model,
             period: screen.mode.period,
             waiting: Vec::new(),
@@ -78,6 +71,23 @@ impl Monitor {
             canvas,
             output,
         })
+    }
+
+    pub fn heed(&mut self, wishes: &Wishes, renderer: &Renderer) -> Result<()> {
+        let scale = wishes
+            .scales
+            .get(self.name())
+            .copied()
+            .unwrap_or(self.fitting);
+
+        if scale != self.scale {
+            self.arrow = arrow_at(scale, renderer)?;
+            self.scale = scale;
+        }
+
+        self.ground = wishes.ground;
+        self.rhythm.has_changed();
+        Ok(())
     }
 
     pub const fn output(&self) -> &Output {
@@ -155,6 +165,20 @@ impl Monitor {
         self.rhythm.was_taken_away();
         self.output.was_taken_away();
     }
+}
+
+fn arrow_at(scale: Scale, renderer: &Renderer) -> Result<Pointed> {
+    let shape = scale.area(Rect {
+        size: arrow::SIZE,
+        ..Rect::default()
+    });
+    let arrow = renderer.picture(shape.size, true)?;
+
+    arrow.fill(shape.size.width as u32 * 4, |pixels| {
+        arrow::drawn(pixels, scale);
+        Ok(())
+    })?;
+    Ok(arrow)
 }
 
 impl Drop for Monitor {

@@ -5,6 +5,7 @@ use std::{
 };
 
 use serde::Deserialize;
+use vde_core::Edge;
 use vde_theme::Appearance;
 
 use crate::error::{Error, Result};
@@ -27,6 +28,28 @@ pub struct Screen {
     pub scale: Option<f64>,
 }
 
+#[derive(Deserialize)]
+#[serde(remote = "Edge", rename_all = "kebab-case")]
+enum EdgeName {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Panel {
+    #[serde(with = "EdgeName")]
+    pub edge: Edge,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Wallpaper {
+    pub picture: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Settings {
@@ -34,6 +57,14 @@ pub struct Settings {
     pub appearance: Appearance,
     pub keyboard: Keyboard,
     pub screens: BTreeMap<String, Screen>,
+    pub panel: Panel,
+    pub wallpaper: Wallpaper,
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        Self { edge: Edge::Bottom }
+    }
 }
 
 impl Default for Settings {
@@ -43,6 +74,8 @@ impl Default for Settings {
             appearance: Appearance::default(),
             keyboard: Keyboard::default(),
             screens: BTreeMap::new(),
+            panel: Panel::default(),
+            wallpaper: Wallpaper::default(),
         }
     }
 }
@@ -81,7 +114,7 @@ impl Settings {
     }
 }
 
-fn place() -> Result<PathBuf> {
+pub(crate) fn place() -> Result<PathBuf> {
     let absolute = |name| {
         env::var_os(name)
             .map(PathBuf::from)
@@ -98,6 +131,7 @@ fn place() -> Result<PathBuf> {
 mod tests {
     use std::path::Path;
 
+    use vde_core::Edge;
     use vde_theme::Appearance;
 
     use super::{Settings, VERSION};
@@ -135,6 +169,14 @@ mod tests {
 
         assert_eq!(settings.screens["DP-1"].scale, Some(1.5));
         assert_eq!(settings.screens["eDP-1"].scale, Some(2.0));
+    }
+
+    #[test]
+    fn a_panel_lies_along_the_edge_it_is_given() {
+        let settings = parsed("[panel]\nedge = \"left\"").unwrap();
+
+        assert_eq!(settings.panel.edge, Edge::Left);
+        assert!(parsed("[panel]\nedge = \"middle\"").is_err());
     }
 
     #[test]

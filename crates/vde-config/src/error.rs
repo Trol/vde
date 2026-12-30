@@ -18,6 +18,23 @@ pub enum Error {
         #[source]
         source: Box<toml::de::Error>,
     },
+    #[error("{} could not be written", path.display())]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{} is no settings file, and is left as it is", path.display())]
+    Edit {
+        path: PathBuf,
+        #[source]
+        source: Box<toml_edit::TomlError>,
+    },
+    #[error("changes of the settings are not heard")]
+    Watch {
+        #[source]
+        source: io::Error,
+    },
     #[error("{} is of version {found}, and this VDE knows up to {known}", path.display())]
     TooNew {
         path: PathBuf,

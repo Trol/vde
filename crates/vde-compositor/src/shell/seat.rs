@@ -129,21 +129,9 @@ pub struct Seat {
 
 impl Seat {
     pub fn with(keys: Keys) -> io::Result<Self> {
-        let keymap = File::from(memfd_create(
-            "keymap",
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-        )?);
-
-        keymap.write_all_at(keys.keymap().as_bytes(), 0)?;
-        keymap.write_all_at(&[0], keys.keymap().len() as u64)?;
-        fcntl_add_seals(
-            &keymap,
-            SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
-        )?;
-
         Ok(Self {
+            keymap: sealed(&keys)?,
             keys,
-            keymap,
             keyboards: Vec::new(),
             pointers: Vec::new(),
             buttons: Vec::new(),
@@ -157,7 +145,42 @@ impl Seat {
     }
 }
 
+fn sealed(keys: &Keys) -> io::Result<File> {
+    let keymap = File::from(memfd_create(
+        "keymap",
+        MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+    )?);
+
+    keymap.write_all_at(keys.keymap().as_bytes(), 0)?;
+    keymap.write_all_at(&[0], keys.keymap().len() as u64)?;
+    fcntl_add_seals(
+        &keymap,
+        SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
+    )?;
+    Ok(keymap)
+}
+
 impl Shell {
+    pub fn type_with(&mut self, keys: Keys) -> io::Result<()> {
+        self.let_go_of_keys();
+        self.seat.keymap = sealed(&keys)?;
+        self.seat.keys = keys;
+
+        for keyboard in &self.seat.keyboards {
+            self.tell_the_keymap(keyboard);
+        }
+
+        Ok(())
+    }
+
+    fn tell_the_keymap(&self, keyboard: &WlKeyboard) {
+        keyboard.keymap(
+            KeymapFormat::XkbV1,
+            self.seat.keymap.as_fd(),
+            self.seat.keys.keymap().len() as u32 + 1,
+        );
+    }
+
     pub fn hear(&mut self, input: Input, at: Duration) {
         let time = at.as_millis() as u32;
 
@@ -758,11 +781,7 @@ impl Dispatch<WlSeat, ()> for Shell {
             wl_seat::Request::GetKeyboard { id } => {
                 let keyboard = data.init(id, ());
 
-                keyboard.keymap(
-                    KeymapFormat::XkbV1,
-                    shell.seat.keymap.as_fd(),
-                    shell.seat.keys.keymap().len() as u32 + 1,
-                );
+                shell.tell_the_keymap(&keyboard);
 
                 if keyboard.version() >= REPEATS_SINCE {
                     keyboard.repeat_info(A_SECOND, PAUSE);

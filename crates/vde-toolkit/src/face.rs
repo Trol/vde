@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use vde_config::Settings;
 use vde_core::Edge;
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, States};
@@ -173,6 +174,12 @@ impl<A: App> Face<A> {
         self.extent = extent;
         self.measure = measure.unwrap_or_else(|| self.measure.clone());
         self.is_stale = true;
+    }
+
+    pub fn is_settled(&mut self, settings: &Settings, now: Instant) {
+        self.settled = settings.appearance;
+        self.app.settled(settings, &mut self.desk);
+        self.take_back(now);
     }
 
     pub fn looks(&mut self, said: Option<Appearance>, now: Instant) {
