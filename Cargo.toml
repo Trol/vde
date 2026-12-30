@@ -1,0 +1,101 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/vde-color",
+    "crates/vde-compositor",
+    "crates/vde-config",
+    "crates/vde-core",
+    "crates/vde-dm",
+    "crates/vde-edid",
+    "crates/vde-files",
+    "crates/vde-greet",
+    "crates/vde-greeter",
+    "crates/vde-input",
+    "crates/vde-kms",
+    "crates/vde-launcher",
+    "crates/vde-lock",
+    "crates/vde-notifications",
+    "crates/vde-pace",
+    "crates/vde-panel",
+    "crates/vde-protocol",
+    "crates/vde-render",
+    "crates/vde-seat",
+    "crates/vde-session",
+    "crates/vde-settings",
+    "crates/vde-supervisor",
+    "crates/vde-text",
+    "crates/vde-theme",
+    "crates/vde-toolkit",
+    "crates/vde-vk",
+    "crates/vde-wallpaper",
+    "crates/vde-wayland",
+    "crates/vde-wm",
+    "crates/xtask"
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+result_large_err = "deny"
+disallowed_types = "deny"
+
+[workspace.dependencies]
+ash = { version = "0.38.0", default-features = false, features = ["loaded", "std"] }
+clap = {
+    version = "4.6.10",
+    default-features = false,
+    features = ["derive", "error-context", "help", "std", "suggestions", "usage"]
+}
+drm = { version = "0.15.0", default-features = false }
+evdev = { version = "0.13.2", default-features = false }
+rustix = {
+    version = "1.1.7",
+    default-features = false,
+    features = ["event", "fs", "net", "process", "std"]
+}
+serde = { version = "1.0.230", default-features = false, features = ["derive", "std"] }
+signal-hook = { version = "0.4.7", default-features = false }
+thiserror = { version = "2.0.27", default-features = false, features = ["std"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["ansi", "fmt"] }
+vde-color = { version = "0.1.0", path = "crates/vde-color" }
+vde-config = { version = "0.1.0", path = "crates/vde-config" }
+vde-core = { version = "0.1.0", path = "crates/vde-core" }
+vde-edid = { version = "0.1.0", path = "crates/vde-edid" }
+vde-input = { version = "0.1.0", path = "crates/vde-input" }
+vde-kms = { version = "0.1.0", path = "crates/vde-kms" }
+vde-pace = { version = "0.1.0", path = "crates/vde-pace" }
+vde-render = { version = "0.1.0", path = "crates/vde-render" }
+vde-seat = { version = "0.1.0", path = "crates/vde-seat" }
+vde-supervisor = { version = "0.1.0", path = "crates/vde-supervisor" }
+vde-text = { version = "0.1.0", path = "crates/vde-text" }
+vde-theme = { version = "0.1.0", path = "crates/vde-theme" }
+vde-toolkit = { version = "0.1.0", path = "crates/vde-toolkit" }
+vde-vk = { version = "0.1.0", path = "crates/vde-vk" }
+vde-wayland = { version = "0.1.0", path = "crates/vde-wayland" }
+wayland-backend = { version = "0.3.17", default-features = false }
+wayland-client = { version = "0.31.15", default-features = false }
+wayland-scanner = { version = "0.31.11", default-features = false }
+wayland-server = { version = "0.31.14", default-features = false }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+strip = "symbols"
+panic = "abort"
+trim-paths = "all"

@@ -1,0 +1,116 @@
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
+
+use serde::Deserialize;
+use vde_theme::Appearance;
+
+use crate::error::{Error, Result};
+
+pub const VERSION: u32 = 1;
+
+const FILE: &str = "vde/settings.toml";
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Settings {
+    pub version: u32,
+    pub appearance: Appearance,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            appearance: Appearance::default(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn load() -> Result<Self> {
+        Self::read(&place()?)
+    }
+
+    pub fn read(path: &Path) -> Result<Self> {
+        match fs::read_to_string(path) {
+            Ok(text) => Self::parsed(path, &text),
+            Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(source) => Err(Error::Read {
+                path: path.to_path_buf(),
+                source,
+            }),
+        }
+    }
+
+    fn parsed(path: &Path, text: &str) -> Result<Self> {
+        let settings: Self = toml::from_str(text).map_err(|source| Error::Parse {
+            path: path.to_path_buf(),
+            source: Box::new(source),
+        })?;
+
+        if settings.version > VERSION {
+            return Err(Error::TooNew {
+                path: path.to_path_buf(),
+                found: settings.version,
+                known: VERSION,
+            });
+        }
+
+        Ok(settings)
+    }
+}
+
+fn place() -> Result<PathBuf> {
+    let absolute = |name| {
+        env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+
+    absolute("XDG_CONFIG_HOME")
+        .or_else(|| absolute("HOME").map(|home| home.join(".config")))
+        .map(|folder| folder.join(FILE))
+        .ok_or(Error::NoHome)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use vde_theme::Appearance;
+
+    use super::{Settings, VERSION};
+    use crate::Error;
+
+    fn parsed(text: &str) -> crate::Result<Settings> {
+        Settings::parsed(Path::new("settings.toml"), text)
+    }
+
+    #[test]
+    fn what_a_file_leaves_out_keeps_its_default() {
+        assert_eq!(parsed("").unwrap(), Settings::default());
+        assert_eq!(
+            parsed("appearance = \"light\"").unwrap(),
+            Settings {
+                appearance: Appearance::Light,
+                ..Settings::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_missing_reads_as_the_defaults() {
+        let settings = Settings::read(Path::new("/nonexistent/settings.toml")).unwrap();
+
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn a_file_of_a_later_version_is_refused() {
+        let refused = parsed(&format!("version = {}", VERSION + 1));
+
+        assert!(matches!(refused, Err(Error::TooNew { found, .. }) if found == VERSION + 1));
+    }
+}

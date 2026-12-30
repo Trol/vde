@@ -1,0 +1,14 @@
+[package]
+name = "vde-wm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+vde-core.workspace = true
+
+[lints]
+workspace = true

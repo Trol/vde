@@ -1,0 +1,81 @@
+use vde_core::{Point, Rect, Rgba};
+use vde_text::Style;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quad {
+    pub area: Rect,
+    pub colour: Rgba,
+    pub corner: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Words {
+    pub origin: Point,
+    pub text: String,
+    pub style: Style,
+    pub colour: Rgba,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    Quad(Quad),
+    Words(Words),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Scene {
+    items: Vec<Item>,
+}
+
+impl Scene {
+    pub fn quad(&mut self, quad: Quad) {
+        if !quad.area.is_empty() && quad.colour.alpha > 0 {
+            self.items.push(Item::Quad(quad));
+        }
+    }
+
+    pub fn words(&mut self, words: Words) {
+        if !words.text.is_empty() {
+            self.items.push(Item::Words(words));
+        }
+    }
+
+    pub fn items(&self) -> &[Item] {
+        &self.items
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::{Rect, Rgba};
+
+    use super::{Quad, Scene};
+
+    #[test]
+    fn what_cannot_be_seen_is_not_kept() {
+        let seen = Quad {
+            area: Rect::new(0, 0, 10, 10),
+            colour: Rgba::opaque(1, 2, 3),
+            corner: 0,
+        };
+        let empty = Quad {
+            area: Rect::new(0, 0, 0, 10),
+            ..seen.clone()
+        };
+        let clear = Quad {
+            colour: Rgba {
+                alpha: 0,
+                ..seen.colour
+            },
+            ..seen.clone()
+        };
+
+        let mut scene = Scene::default();
+
+        scene.quad(seen);
+        scene.quad(empty);
+        scene.quad(clear);
+
+        assert_eq!(scene.items().len(), 1);
+    }
+}

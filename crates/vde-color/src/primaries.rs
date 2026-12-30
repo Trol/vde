@@ -1,0 +1,160 @@
+use crate::matrix::Matrix;
+
+const BRADFORD: Matrix = Matrix([
+    [0.8951, 0.2664, -0.1614],
+    [-0.7502, 1.7135, 0.0367],
+    [0.0389, -0.0685, 1.0296],
+]);
+const D65: Chromaticity = Chromaticity {
+    x: 0.3127,
+    y: 0.3290,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chromaticity {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Chromaticity {
+    fn is_a_colour(self) -> bool {
+        self.x >= 0.0 && self.y > 0.0 && self.x + self.y <= 1.0
+    }
+
+    fn at_full_light(self) -> [f64; 3] {
+        [self.x / self.y, 1.0, (1.0 - self.x - self.y) / self.y]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Primaries {
+    pub red: Chromaticity,
+    pub green: Chromaticity,
+    pub blue: Chromaticity,
+    pub white: Chromaticity,
+}
+
+impl Primaries {
+    pub const BT709: Self = Self {
+        red: Chromaticity { x: 0.640, y: 0.330 },
+        green: Chromaticity { x: 0.300, y: 0.600 },
+        blue: Chromaticity { x: 0.150, y: 0.060 },
+        white: D65,
+    };
+    pub const DISPLAY_P3: Self = Self {
+        red: Chromaticity { x: 0.680, y: 0.320 },
+        green: Chromaticity { x: 0.265, y: 0.690 },
+        blue: Chromaticity { x: 0.150, y: 0.060 },
+        white: D65,
+    };
+    pub const BT2020: Self = Self {
+        red: Chromaticity { x: 0.708, y: 0.292 },
+        green: Chromaticity { x: 0.170, y: 0.797 },
+        blue: Chromaticity { x: 0.131, y: 0.046 },
+        white: D65,
+    };
+    pub const WORKING: Self = Self::BT2020;
+
+    pub fn are_plausible(&self) -> bool {
+        const LEAST_AREA: f64 = 0.05;
+
+        let corners = [self.red, self.green, self.blue, self.white];
+
+        corners.into_iter().all(Chromaticity::is_a_colour)
+            && turn(self.red, self.green, self.blue) / 2.0 >= LEAST_AREA
+            && self.holds(self.white)
+    }
+
+    pub fn holds(&self, colour: Chromaticity) -> bool {
+        turn(self.red, self.green, colour) > 0.0
+            && turn(self.green, self.blue, colour) > 0.0
+            && turn(self.blue, self.red, colour) > 0.0
+    }
+
+    pub fn conversion_to(&self, other: &Self) -> Option<Matrix> {
+        let adapted = adaptation(self.white, other.white)?;
+
+        Some(other.to_xyz()?.inverse()? * adapted * self.to_xyz()?)
+    }
+
+    fn to_xyz(self) -> Option<Matrix> {
+        let [red, green, blue] = [self.red, self.green, self.blue].map(Chromaticity::at_full_light);
+
+        let columns = Matrix([0, 1, 2].map(|row| [red[row], green[row], blue[row]]));
+        let light_of_each = columns.inverse()?.applied_to(self.white.at_full_light());
+
+        Some(columns * Matrix::diagonal(light_of_each))
+    }
+}
+
+fn adaptation(from: Chromaticity, to: Chromaticity) -> Option<Matrix> {
+    let from = BRADFORD.applied_to(from.at_full_light());
+    let to = BRADFORD.applied_to(to.at_full_light());
+
+    let gains = [0, 1, 2].map(|cone| to[cone] / from[cone]);
+
+    Some(BRADFORD.inverse()? * Matrix::diagonal(gains) * BRADFORD)
+}
+
+fn turn(first: Chromaticity, second: Chromaticity, third: Chromaticity) -> f64 {
+    (second.x - first.x) * (third.y - first.y) - (second.y - first.y) * (third.x - first.x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Chromaticity, Primaries};
+
+    fn assert_near(found: [f64; 3], wanted: [f64; 3], by: f64) {
+        for (found, wanted) in found.into_iter().zip(wanted) {
+            assert!((found - wanted).abs() < by, "{found} is not {wanted}");
+        }
+    }
+
+    #[test]
+    fn bt709_red_lands_in_bt2020_where_the_standard_puts_it() {
+        let conversion = Primaries::BT709.conversion_to(&Primaries::BT2020).unwrap();
+
+        assert_near(
+            conversion.applied_to([1.0, 0.0, 0.0]),
+            [0.6274, 0.0691, 0.0164],
+            1e-4,
+        );
+    }
+
+    #[test]
+    fn white_stays_white_on_a_panel_whose_white_is_another() {
+        let warm = Primaries {
+            white: Chromaticity { x: 0.33, y: 0.34 },
+            ..Primaries::DISPLAY_P3
+        };
+
+        let conversion = Primaries::WORKING.conversion_to(&warm).unwrap();
+
+        assert_near(conversion.applied_to([1.0; 3]), [1.0; 3], 1e-9);
+    }
+
+    #[test]
+    fn primaries_no_panel_could_have_are_told_apart() {
+        let flat = Primaries {
+            green: Primaries::BT709.red,
+            ..Primaries::BT709
+        };
+        let swapped = Primaries {
+            red: Primaries::BT709.blue,
+            blue: Primaries::BT709.red,
+            ..Primaries::BT709
+        };
+        let nowhere = Primaries {
+            white: Chromaticity { x: 0.0, y: 0.0 },
+            ..Primaries::BT709
+        };
+
+        for sound in [Primaries::BT709, Primaries::DISPLAY_P3, Primaries::BT2020] {
+            assert!(sound.are_plausible());
+        }
+
+        for broken in [flat, swapped, nowhere] {
+            assert!(!broken.are_plausible());
+        }
+    }
+}

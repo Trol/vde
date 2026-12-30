@@ -1,0 +1,154 @@
+use std::{
+    env,
+    fs::{self, File, OpenOptions},
+    io,
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::{fs::OpenOptionsExt, net::UnixListener},
+    },
+    path::{Path, PathBuf},
+};
+
+use rustix::{
+    fs::{FlockOperation, flock},
+    io::Errno,
+};
+
+use crate::error::{Error, Result};
+
+const NAMES: u32 = 32;
+const ONLY_THE_OWNER: u32 = 0o600;
+
+pub struct Door {
+    name: String,
+    path: PathBuf,
+    listener: UnixListener,
+    _lock: File,
+}
+
+impl Door {
+    pub fn opened(folder: &Path) -> Result<Self> {
+        for number in 0..NAMES {
+            let name = format!("wayland-{number}");
+            let path = folder.join(&name);
+
+            let opened =
+                Self::opened_as(&name, &path).map_err(|source| Error::Display { path, source })?;
+
+            if let Some(door) = opened {
+                return Ok(door);
+            }
+        }
+
+        Err(Error::NoFreeDisplay {
+            folder: folder.to_path_buf(),
+        })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn handed_over(&self) -> Result<OwnedFd> {
+        self.listener
+            .as_fd()
+            .try_clone_to_owned()
+            .map_err(|source| Error::Display {
+                path: self.path.clone(),
+                source,
+            })
+    }
+
+    fn opened_as(name: &str, path: &Path) -> io::Result<Option<Self>> {
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(ONLY_THE_OWNER)
+            .open(path.with_added_extension("lock"))?;
+
+        match flock(&lock, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => {}
+            Err(Errno::WOULDBLOCK) => return Ok(None),
+            Err(errno) => return Err(errno.into()),
+        }
+
+        match fs::remove_file(path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+
+        Ok(Some(Self {
+            name: name.to_owned(),
+            path: path.to_path_buf(),
+            listener: UnixListener::bind(path)?,
+            _lock: lock,
+        }))
+    }
+}
+
+impl Drop for Door {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_file(&self.path) {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "the display was left behind"
+            );
+        }
+    }
+}
+
+pub fn runtime_folder() -> Result<PathBuf> {
+    env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+        .ok_or(Error::NoRuntimeFolder)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, os::unix::net::UnixStream, path::PathBuf, process};
+
+    use super::Door;
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let folder = std::env::temp_dir().join(format!("vde-{name}-{}", process::id()));
+
+            fs::create_dir_all(&folder).expect("a scratch folder");
+            Self(folder)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).expect("the scratch folder");
+        }
+    }
+
+    #[test]
+    fn two_sessions_never_share_a_display() {
+        let folder = Folder::new("shared");
+
+        let first = Door::opened(&folder.0).unwrap();
+        let second = Door::opened(&folder.0).unwrap();
+
+        assert_eq!(first.name(), "wayland-0");
+        assert_eq!(second.name(), "wayland-1");
+        assert!(UnixStream::connect(folder.0.join("wayland-0")).is_ok());
+    }
+
+    #[test]
+    fn a_display_a_dead_session_left_is_taken_over() {
+        let folder = Folder::new("stale");
+
+        fs::write(folder.0.join("wayland-0"), "").unwrap();
+        fs::write(folder.0.join("wayland-0.lock"), "").unwrap();
+
+        let door = Door::opened(&folder.0).unwrap();
+
+        assert_eq!(door.name(), "wayland-0");
+    }
+}

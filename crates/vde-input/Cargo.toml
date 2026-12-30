@@ -1,0 +1,14 @@
+[package]
+name = "vde-input"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+evdev.workspace = true
+
+[lints]
+workspace = true

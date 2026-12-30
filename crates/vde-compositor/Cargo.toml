@@ -1,0 +1,22 @@
+[package]
+name = "vde-compositor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+clap.workspace = true
+rustix.workspace = true
+thiserror.workspace = true
+vde-color.workspace = true
+vde-core.workspace = true
+vde-edid.workspace = true
+vde-input.workspace = true
+vde-kms.workspace = true
+vde-pace.workspace = true
+vde-render.workspace = true
+vde-seat.workspace = true
+vde-vk.workspace = true
+
+[lints]
+workspace = true

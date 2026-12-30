@@ -1,0 +1,119 @@
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Size {
+    pub width: i32,
+    pub height: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rect {
+    pub origin: Point,
+    pub size: Size,
+}
+
+impl Rect {
+    pub const fn new(x: i32, y: i32, width: i32, height: i32) -> Self {
+        Self {
+            origin: Point { x, y },
+            size: Size { width, height },
+        }
+    }
+
+    pub const fn right(&self) -> i32 {
+        self.origin.x.saturating_add(self.size.width)
+    }
+
+    pub const fn bottom(&self) -> i32 {
+        self.origin.y.saturating_add(self.size.height)
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.size.width <= 0 || self.size.height <= 0
+    }
+
+    pub fn holds(&self, point: Point) -> bool {
+        (self.origin.x..self.right()).contains(&point.x)
+            && (self.origin.y..self.bottom()).contains(&point.y)
+    }
+
+    pub const fn inset(&self, by: i32) -> Self {
+        Self::new(
+            self.origin.x.saturating_add(by),
+            self.origin.y.saturating_add(by),
+            self.size.width.saturating_sub(by.saturating_mul(2)),
+            self.size.height.saturating_sub(by.saturating_mul(2)),
+        )
+    }
+
+    pub fn without(&self, edge: Edge, thickness: i32) -> Self {
+        let mut left = *self;
+
+        match edge {
+            Edge::Top | Edge::Bottom => {
+                let taken = thickness.clamp(0, self.size.height.max(0));
+
+                left.size.height -= taken;
+
+                if edge == Edge::Top {
+                    left.origin.y = left.origin.y.saturating_add(taken);
+                }
+            }
+
+            Edge::Left | Edge::Right => {
+                let taken = thickness.clamp(0, self.size.width.max(0));
+
+                left.size.width -= taken;
+
+                if edge == Edge::Left {
+                    left.origin.x = left.origin.x.saturating_add(taken);
+                }
+            }
+        }
+
+        left
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Edge, Point, Rect};
+
+    #[test]
+    fn a_rectangle_holds_its_first_corner_and_not_its_last() {
+        let area = Rect::new(10, 20, 30, 40);
+
+        assert!(area.holds(Point { x: 10, y: 20 }));
+        assert!(!area.holds(Point { x: 40, y: 60 }));
+    }
+
+    #[test]
+    fn a_reserved_edge_leaves_the_rest_of_the_area() {
+        let area = Rect::new(0, 0, 100, 50);
+
+        assert_eq!(area.without(Edge::Top, 10), Rect::new(0, 10, 100, 40));
+        assert_eq!(area.without(Edge::Bottom, 10), Rect::new(0, 0, 100, 40));
+        assert_eq!(area.without(Edge::Left, 10), Rect::new(10, 0, 90, 50));
+        assert_eq!(area.without(Edge::Right, 10), Rect::new(0, 0, 90, 50));
+    }
+
+    #[test]
+    fn an_edge_thicker_than_the_area_leaves_nothing_and_never_less() {
+        let area = Rect::new(0, 0, 100, 50);
+
+        assert_eq!(area.without(Edge::Top, 80), Rect::new(0, 50, 100, 0));
+        assert_eq!(area.without(Edge::Top, -5), area);
+    }
+}

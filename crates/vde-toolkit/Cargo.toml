@@ -1,0 +1,20 @@
+[package]
+name = "vde-toolkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+thiserror.workspace = true
+vde-config.workspace = true
+vde-core.workspace = true
+vde-render.workspace = true
+vde-text.workspace = true
+vde-theme.workspace = true
+vde-wayland.workspace = true
+
+[lints]
+workspace = true

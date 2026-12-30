@@ -1,0 +1,15 @@
+[package]
+name = "vde-settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+vde-config.workspace = true
+vde-core.workspace = true
+vde-theme.workspace = true
+vde-toolkit.workspace = true
+
+[lints]
+workspace = true

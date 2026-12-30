@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="vde_shell_v1">
+  <interface name="vde_shell_v1" version="1">
+    <description summary="places the parts of the desktop shell">
+      Offered only to the processes the session started as parts of the shell. Each part is a client of its
+      own, and one that goes away takes nothing with it but its own surfaces.
+    </description>
+    <enum name="error">
+      <entry name="role" value="0" summary="the surface already has a role"/>
+      <entry name="edge" value="1" summary="the edge is none of those listed"/>
+    </enum>
+    <enum name="edge">
+      <entry name="top" value="0"/>
+      <entry name="bottom" value="1"/>
+      <entry name="left" value="2"/>
+      <entry name="right" value="3"/>
+    </enum>
+    <request name="destroy" type="destructor">
+      <description summary="lets go of the shell and keeps the surfaces placed with it"/>
+    </request>
+    <request name="get_panel">
+      <description summary="puts a surface along an edge of an output, above windows"/>
+      <arg name="id" type="new_id" interface="vde_shell_surface_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="output" type="object" interface="wl_output"/>
+      <arg name="edge" type="uint" enum="edge"/>
+      <arg name="thickness" type="uint" summary="logical pixels kept free of windows"/>
+    </request>
+    <request name="get_wallpaper">
+      <description summary="puts a surface over the whole of an output, below windows"/>
+      <arg name="id" type="new_id" interface="vde_shell_surface_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="output" type="object" interface="wl_output"/>
+    </request>
+    <request name="get_overlay">
+      <description summary="puts a surface in the middle of an output, above everything but the lock"/>
+      <arg name="id" type="new_id" interface="vde_shell_surface_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="output" type="object" interface="wl_output"/>
+    </request>
+  </interface>
+  <interface name="vde_shell_surface_v1" version="1">
+    <description summary="a surface the shell placed"/>
+    <request name="destroy" type="destructor">
+      <description summary="takes the surface off the screen"/>
+    </request>
+    <request name="ack_configure">
+      <description summary="says the next commit is drawn for a configure"/>
+      <arg name="serial" type="uint"/>
+    </request>
+    <event name="configure">
+      <description summary="says how large to draw"/>
+      <arg name="serial" type="uint"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </event>
+    <event name="closed">
+      <description summary="says the output is gone and the surface with it"/>
+    </event>
+  </interface>
+</protocol>

@@ -1,0 +1,224 @@
+use std::collections::BTreeSet;
+
+use xtask::{
+    layering::{Allowed, Stray, strays},
+    manifests::Workspace,
+};
+
+use crate::{CORE_MANIFEST, ROOT_MANIFEST, VK_MANIFEST, sound, workspace};
+
+const ALLOWED: Allowed<'static> = &[
+    (
+        "vde-compositor",
+        &[
+            "vde-color",
+            "vde-config",
+            "vde-core",
+            "vde-edid",
+            "vde-input",
+            "vde-kms",
+            "vde-pace",
+            "vde-protocol",
+            "vde-render",
+            "vde-seat",
+            "vde-text",
+            "vde-theme",
+            "vde-vk",
+            "vde-wm",
+        ],
+    ),
+    ("vde-session", &["vde-core", "vde-supervisor"]),
+    ("vde-dm", &["vde-core", "vde-greet", "vde-supervisor"]),
+    ("vde-greeter", &["vde-core", "vde-greet", "vde-toolkit"]),
+    ("vde-lock", &["vde-core", "vde-toolkit"]),
+    ("vde-panel", &["vde-core", "vde-toolkit"]),
+    ("vde-launcher", &["vde-core", "vde-toolkit"]),
+    ("vde-notifications", &["vde-core", "vde-toolkit"]),
+    ("vde-wallpaper", &["vde-core", "vde-toolkit"]),
+    ("vde-files", &["vde-core", "vde-toolkit"]),
+    (
+        "vde-settings",
+        &["vde-config", "vde-core", "vde-theme", "vde-toolkit"],
+    ),
+    (
+        "vde-toolkit",
+        &[
+            "vde-config",
+            "vde-core",
+            "vde-pace",
+            "vde-render",
+            "vde-text",
+            "vde-theme",
+            "vde-wayland",
+        ],
+    ),
+    ("vde-wayland", &["vde-color", "vde-core", "vde-protocol"]),
+    (
+        "vde-render",
+        &["vde-color", "vde-core", "vde-text", "vde-vk"],
+    ),
+    ("vde-config", &["vde-core", "vde-theme"]),
+    ("vde-theme", &["vde-core"]),
+    ("vde-text", &["vde-core"]),
+    ("vde-wm", &["vde-core"]),
+    ("vde-input", &["vde-core"]),
+    ("vde-kms", &["vde-core"]),
+    ("vde-vk", &["vde-core"]),
+    ("vde-color", &[]),
+    ("vde-edid", &[]),
+    ("vde-pace", &[]),
+    ("vde-seat", &[]),
+    ("vde-greet", &[]),
+    ("vde-protocol", &[]),
+    ("vde-supervisor", &[]),
+    ("vde-core", &[]),
+    ("xtask", &[]),
+];
+const SMALL: Allowed<'static> = &[("vde-core", &[]), ("vde-vk", &["vde-core"])];
+
+#[test]
+fn no_crate_reaches_one_the_graph_keeps_from_it() {
+    let workspace = Workspace::read(&crate::root()).expect("the workspace's manifests");
+
+    let found: Vec<String> = strays(&workspace, ALLOWED)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+
+    assert!(
+        found.is_empty(),
+        "the crate graph is broken:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn the_graph_reaches_only_crates_it_places() {
+    let placed: Vec<&str> = ALLOWED.iter().map(|(placed, _)| *placed).collect();
+
+    for (from, reachable) in ALLOWED {
+        for to in *reachable {
+            assert!(
+                placed.contains(to),
+                "{from} may reach {to}, which the graph does not place"
+            );
+            assert_ne!(from, to);
+        }
+    }
+}
+
+const PROCESSES: [&str; 11] = [
+    "vde-compositor",
+    "vde-dm",
+    "vde-files",
+    "vde-greeter",
+    "vde-launcher",
+    "vde-lock",
+    "vde-notifications",
+    "vde-panel",
+    "vde-session",
+    "vde-settings",
+    "vde-wallpaper",
+];
+
+fn reached_from(from: &str) -> BTreeSet<&'static str> {
+    let mut reached = BTreeSet::new();
+    let mut ahead = vec![from];
+
+    while let Some(next) = ahead.pop() {
+        let below = ALLOWED
+            .iter()
+            .find(|(placed, _)| *placed == next)
+            .map_or(&[][..], |(_, below)| below);
+
+        for to in below {
+            if reached.insert(*to) {
+                ahead.push(to);
+            }
+        }
+    }
+
+    reached
+}
+
+#[test]
+fn no_process_of_the_desktop_is_built_into_another() {
+    for (from, reachable) in ALLOWED {
+        for process in PROCESSES {
+            assert!(!reachable.contains(&process), "{from} reaches {process}");
+        }
+    }
+}
+
+#[test]
+fn what_keeps_the_desktop_up_reaches_neither_the_gpu_nor_wayland_nor_the_toolkit() {
+    for keeper in ["vde-session", "vde-dm"] {
+        let reached = reached_from(keeper);
+
+        for fragile in ["vde-vk", "vde-render", "vde-wayland", "vde-toolkit"] {
+            assert!(!reached.contains(fragile), "{keeper} reaches {fragile}");
+        }
+    }
+}
+
+#[test]
+fn the_compositor_never_reaches_the_toolkit() {
+    assert!(!reached_from("vde-compositor").contains("vde-toolkit"));
+}
+
+#[test]
+fn an_allowed_edge_and_a_crate_from_outside_both_pass() {
+    assert_eq!(strays(&sound(), SMALL), []);
+}
+
+#[test]
+fn an_edge_outside_the_graph_is_refused_whatever_table_declares_it() {
+    let tables = [
+        "dependencies",
+        "dev-dependencies",
+        "build-dependencies",
+        "target.'cfg(unix)'.dependencies",
+    ];
+
+    for table in tables {
+        let core = format!("{CORE_MANIFEST}\n[{table}]\nvde-vk.workspace = true\n")
+            .replace("[dependencies]\nthiserror.workspace = true\n\n", "");
+
+        assert_eq!(
+            strays(&workspace(ROOT_MANIFEST, &core, VK_MANIFEST), SMALL),
+            [Stray::Edge {
+                from: "vde-core".to_owned(),
+                to: "vde-vk".to_owned(),
+            }],
+            "{table}"
+        );
+    }
+}
+
+#[test]
+fn a_member_the_graph_does_not_place_is_refused() {
+    let without_vk: Allowed<'static> = &[("vde-core", &[])];
+
+    assert_eq!(
+        strays(&sound(), without_vk),
+        [Stray::Unplanned {
+            member: "vde-vk".to_owned(),
+        }]
+    );
+}
+
+#[test]
+fn a_crate_the_graph_places_that_is_not_built_is_refused() {
+    let with_one_more: Allowed<'static> = &[
+        ("vde-core", &[]),
+        ("vde-vk", &["vde-core"]),
+        ("vde-win32", &[]),
+    ];
+
+    assert_eq!(
+        strays(&sound(), with_one_more),
+        [Stray::Unbuilt {
+            planned: "vde-win32".to_owned(),
+        }]
+    );
+}

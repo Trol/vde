@@ -1,0 +1,150 @@
+# Architecture
+
+What wins when two of these disagree:
+
+1. **It stays up.** No fault in one part takes the desktop, or anyone's work, with it.
+2. **It is right.** Colours are the ones meant, and frames are shown when they were meant to be.
+3. **It is light and quick.**
+
+What is described here and not built yet is marked *(open)*, and is in [`ROADMAP.md`](ROADMAP.md).
+
+## Processes
+
+```
+vde-dm                root: checks passwords, starts sessions
+  ├── vde-greeter         the login screen, unprivileged
+  └── vde-session         one for each login: holds the display's socket, supervises
+        ├── vde-compositor      vital: screens, input, windows
+        ├── vde-wallpaper       replaceable
+        ├── vde-panel           replaceable
+        └── vde-notifications   replaceable
+
+vde-launcher, vde-lock          started when wanted
+vde-files, vde-settings         applications like any other
+```
+
+`vde-dm` starting the greeter and the session is *(open)*.
+
+## Staying up
+
+**Every part of the shell is a process and a Wayland client of its own.** None is a plugin, a thread or a
+script inside the compositor, which is how one fault in a shell takes a whole desktop with it.
+
+**`vde-session` keeps the rest alive** and does little else, so there is little in it to fail. It reaches
+neither the GPU, nor Wayland, nor the toolkit.
+
+- A *replaceable* part that fails is started again, for ever, waiting from 100 ms up to 30 s between
+  tries. The others are not told.
+- A *vital* part is started again too, until it fails five times in a minute. Then the session ends and
+  the person is back at the login screen rather than before a black one.
+- A part that ends with success meant to. When the compositor does, the person logged out.
+- A part gets a pidfd, so nothing is polled for and no other process can be taken for it.
+
+**The compositor can crash and applications live.**
+
+- The session binds the Wayland socket and hands it to each compositor as standard input. The name in
+  `WAYLAND_DISPLAY` stays good, and who connects in between waits in the socket's queue.
+- The toolkit keeps an application's state apart from its connection: `App` holds the state, `view` makes the
+  picture from it. When the connection is lost it connects anew and shows the same windows *(open)*.
+- Where windows were is kept outside the compositor and given to the next *(open)*.
+- A lost Vulkan device is built anew inside the process that lost it *(open)*.
+
+**A crash never unlocks.** That the session is locked is known to the compositor and to the session, never
+only to `vde-lock`. While locked and without a lock screen, a blank one is shown *(open)*.
+
+## Crates
+
+```
+vde-compositor        bin
+  ├── vde-render          a scene, turned into what the GPU draws
+  │     ├── vde-vk            Vulkan behind a safe API; the one crate with `unsafe`
+  │     └── vde-text          styles of text and how wide it is
+  ├── vde-color           primaries, transfer curves, the conversion to a display
+  ├── vde-edid            what a display says of itself
+  ├── vde-pace            when a frame starts and when it is shown
+  ├── vde-wm              windows, their order and their places; no Wayland, no GPU
+  ├── vde-kms             cards, connectors, modes
+  ├── vde-input           input devices
+  ├── vde-seat            the session's right to the devices
+  └── vde-protocol        VDE's own Wayland protocol, both ends
+vde-session           bin
+  └── vde-supervisor      keeps processes running
+vde-dm, vde-greeter   bins
+  └── vde-greet           what they say to each other, and the order it goes in
+the shell and applications    bins
+  └── vde-toolkit         widgets, layout, the loop of an application
+        ├── vde-render, vde-text
+        ├── vde-wayland       the connection of a client
+        ├── vde-config        the settings file
+        └── vde-theme         colours, light and dark
+vde-core              geometry, scale, colour, how a program ends
+xtask                 the checks
+```
+
+`ALLOWED` in `crates/xtask/tests/layering.rs` is this graph as a table, and its tests hold it:
+
+- no process is built into another;
+- the session and the display manager reach neither the GPU, nor Wayland, nor the toolkit;
+- the compositor never reaches the toolkit.
+
+An edge the table allows need not be declared until code uses it.
+
+## Drawing
+
+One renderer serves the compositor and every client.
+
+**There is no swapchain.** Images are allocated by Vulkan with a DRM format modifier and exported as
+dma-bufs *(open)*. The compositor puts them on a plane through KMS, a client attaches them through
+`linux-dmabuf`, and both are synchronized by explicit timelines. So neither GBM, nor EGL, nor libwayland is
+linked, and VDE decides when a frame is shown rather than a driver's queue.
+
+## Colour
+
+- **Work is done in linear BT.2020, D65**, which holds every gamut a screen is likely to have. Nothing is
+  narrowed or clamped before the last step.
+- **Every surface has a colour space**: what the client says over `color-management-v1`, sRGB where it says
+  nothing *(open)*.
+- **The last step knows the display.** `Display::correction` takes the working space to the primaries the EDID
+  gives, and `Transfer` encodes by its curve. It runs once, in one shader or in the display hardware
+  where the plane or CRTC can do it *(open)*.
+- **An EDID is not trusted, it is checked.** Many are wrong. One that is damaged, or whose colours no panel
+  could have, is taken for sRGB, and `Assumption` says why, so that `doctor` and the settings can show it.
+- **White is the panel's own.** Its white point is adapted to by Bradford, so white stays as bright as the
+  panel goes.
+- **A measured profile wins over the EDID** where the person has one *(open)*.
+
+## Frames
+
+- **Each screen has its own `Clock`.** A 60 Hz screen never slows one of 144 Hz beside it.
+- **A frame starts as late as it safely can**: the time it is shown, less the slowest of the last 32 frames, less
+  a margin. Input is read then, so what is shown is as fresh as it can be.
+- **What was shown when comes from the kernel's page flip**, never from a guess, and is told to clients over
+  `presentation-time` *(open)*.
+- **Variable refresh** needs both the connector's word and a range in the EDID. A frame is then shown when it is
+  ready. One slower than the panel's longest period is shown several times (`times_shown`), so the panel never
+  leaves its range.
+- **Nothing is drawn when nothing changed.**
+- **A fullscreen surface goes to a plane directly** when it needs no change of colour the hardware cannot make
+  *(open)*.
+
+## Dependencies
+
+Pure Rust, and few. What was chosen:
+
+- **`ash`** loads the Vulkan loader while running. It and the driver are the only C reached.
+- **`wayland-server`** and **`wayland-client`**, with their Rust backend: the wire format and nothing above it.
+  libwayland is not linked.
+- **`drm`** and **`evdev`**: the kernel's own interfaces, without libdrm or libinput.
+- **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
+
+The EDID, the colour conversions and the frame clock are VDE's own.
+
+**`unsafe_code` is forbidden** in every crate but `vde-vk`.
+
+## Security
+
+- `vde-dm` alone is root, and draws nothing. The greeter that does is unprivileged and only asks.
+- `Login` starts a session only after a password was granted, once for each grant; anything out of turn puts it
+  back to the start.
+- A `Secret` is wiped when dropped and never written out.
+- `vde-shell-v1` is offered only to processes the session started *(open)*.
