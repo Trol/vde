@@ -35,6 +35,7 @@ use wayland_server::{
 use super::{
     Placed, Shell,
     offering::Audience,
+    sharing::Lines,
     surface::{Role, SurfaceId},
 };
 
@@ -73,6 +74,12 @@ pub enum Grab {
         window: WindowId,
         edges: Edges,
         from: Rect,
+        started: Point,
+    },
+    Shares {
+        window: WindowId,
+        lines: Lines,
+        from: Point,
         started: Point,
     },
 }
@@ -143,7 +150,8 @@ pub struct Seat {
     place: Option<(f64, f64)>,
     pointed_to: Option<(f64, f64)>,
     pub(super) look: Look,
-    grab: Option<Grab>,
+    pub(super) grab: Option<Grab>,
+    line: Option<(WindowId, Lines)>,
     is_asleep: bool,
     is_hidden: bool,
     repeats: (u32, u32),
@@ -199,6 +207,7 @@ impl Seat {
             pointed_to: None,
             look: Look::ARROW,
             grab: None,
+            line: None,
             is_asleep: false,
             is_hidden: false,
             repeats: (25, 600),
@@ -533,11 +542,22 @@ impl Shell {
     }
 
     pub(super) fn is_led_by_hand(&self, window: WindowId) -> bool {
-        let is_grabbed = matches!(
-            self.seat.grab,
-            Some(Grab::Moves { window: grabbed, .. } | Grab::Resizes { window: grabbed, .. })
-                if grabbed == window
-        );
+        let is_grabbed = match self.seat.grab {
+            None => false,
+
+            Some(
+                Grab::Moves {
+                    window: grabbed, ..
+                }
+                | Grab::Resizes {
+                    window: grabbed, ..
+                },
+            ) => grabbed == window,
+
+            Some(Grab::Shares {
+                window: grabbed, ..
+            }) => self.shares_the_line_with(grabbed, window),
+        };
 
         is_grabbed || self.is_dragging()
     }
@@ -577,17 +597,24 @@ impl Shell {
             return;
         }
 
-        let below = self
+        let place = self
             .seat
             .place
             .filter(|_| !self.seat.is_asleep && !is_taken)
             .filter(|_| !self.seat.is_hidden || self.touches.is_steering())
-            .filter(|_| !self.tablets.leads_a_program())
+            .filter(|_| !self.tablets.leads_a_program());
+        let is_at_another_line = !is_taken && self.look_at_the_line(place);
+        let below = place
+            .filter(|_| self.seat.line.is_none())
             .and_then(|place| self.below(place))
             .map(|placed| placed.surface)
             .filter(|below| !self.is_kept_out_by_a_menu(*below));
 
         if below == self.seat.pointed_at {
+            if is_at_another_line {
+                self.look_as_the_line_wants();
+            }
+
             return;
         }
 
@@ -619,8 +646,51 @@ impl Shell {
             }
         }
 
+        self.look_as_the_line_wants();
         self.look_at_the_frame();
         self.hold_the_pointer();
+    }
+
+    fn look_at_the_line(&mut self, place: Option<(f64, f64)>) -> bool {
+        let line = place
+            .filter(|_| !self.is_the_pointer_locked())
+            .and_then(|(x, y)| {
+                self.line_below(Point {
+                    x: x.floor() as i32,
+                    y: y.floor() as i32,
+                })
+            });
+
+        std::mem::replace(&mut self.seat.line, line) != line
+    }
+
+    fn look_as_the_line_wants(&mut self) {
+        if let Some((_, lines)) = self.seat.line {
+            self.seat.look = Look::Shape(lines.shape());
+        } else if self.seat.pointed_at.is_none() && self.seat.grab.is_none() {
+            self.seat.look = Look::ARROW;
+        }
+
+        self.has_the_pointer_moved = true;
+    }
+
+    fn press_the_line(&mut self, code: u16) -> bool {
+        const LEFT: u16 = 0x110;
+
+        let Some((window, lines)) = self.seat.line else {
+            return false;
+        };
+        let Some(at) = self.pointer().map(|pointer| pointer.at) else {
+            return false;
+        };
+
+        if code == LEFT && self.is_clicked_again(window) {
+            self.lay_the_line_in_the_middle(window, lines);
+        } else if code == LEFT {
+            self.hold_the_line(window, lines, at);
+        }
+
+        true
     }
 
     pub(super) fn begin_to_move(&mut self, window: WindowId) {
@@ -652,6 +722,16 @@ impl Shell {
         let Some((started, known)) = self.grabbed(window) else {
             return;
         };
+        let lines = match known.placement {
+            Placement::Tiled(tile) => Lines::held_by(edges, tile),
+            _ => None,
+        };
+
+        if let Some(lines) = lines {
+            self.hold_the_line(window, lines, started);
+            return;
+        }
+
         let floating = match known.placement {
             Placement::Floating => known.floating,
             Placement::Tiled(_) => self.area_of_window(&known),
@@ -694,8 +774,11 @@ impl Shell {
     pub(super) fn let_go_of(&mut self, window: WindowId) {
         let is_grabbed = matches!(
             self.seat.grab,
-            Some(Grab::Moves { window: grabbed, .. } | Grab::Resizes { window: grabbed, .. })
-                if grabbed == window
+            Some(
+                Grab::Moves { window: grabbed, .. }
+                | Grab::Resizes { window: grabbed, .. }
+                | Grab::Shares { window: grabbed, .. }
+            ) if grabbed == window
         );
 
         if is_grabbed {
@@ -728,12 +811,24 @@ impl Shell {
             self.stop_indicating();
         }
 
-        if let Some(Grab::Resizes { window, .. }) = self.seat.grab.take() {
-            self.seat.look = Look::ARROW;
+        match self.seat.grab.take() {
+            None | Some(Grab::Moves { .. }) => {}
 
-            if let Some(toplevel) = self.toplevels.get_mut(&window) {
-                toplevel.is_resized = false;
+            Some(Grab::Resizes { window, .. }) => {
+                self.seat.look = Look::ARROW;
+
+                if let Some(toplevel) = self.toplevels.get_mut(&window) {
+                    toplevel.is_resized = false;
+                    self.tell_windows();
+                }
+            }
+
+            Some(Grab::Shares { window, .. }) => {
+                self.seat.look = Look::ARROW;
+                self.seat.line = None;
+                self.are_resized_together(window, false);
                 self.tell_windows();
+                self.look_who_is_seen();
             }
         }
 
@@ -872,6 +967,10 @@ impl Shell {
             }
 
             self.seat.buttons.push(code);
+
+            if self.press_the_line(code) {
+                return;
+            }
 
             if self.take_hold_of_the_window(code) || self.press_the_frame(code) {
                 return;
@@ -1145,6 +1244,24 @@ impl Shell {
 
                 self.look_where_it_lands(window, at);
                 self.look_who_is_seen();
+            }
+
+            Grab::Shares {
+                window,
+                lines,
+                from,
+                started,
+            } => {
+                let by = by(started);
+
+                self.lay_the_line(
+                    window,
+                    lines,
+                    Point {
+                        x: from.x.saturating_add(by.x),
+                        y: from.y.saturating_add(by.y),
+                    },
+                );
             }
 
             Grab::Resizes {

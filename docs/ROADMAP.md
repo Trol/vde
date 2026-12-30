@@ -61,7 +61,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Desktops of each screen on their own seen on two real screens, and which one each screen shows kept for the compositor that comes after one that failed.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
-- [S] Two windows side by side made wider and narrower together, by the line between them.
 - [S] Drawing tablets and pen displays of Wacom, Huion and XP-Pen tried on real hardware: tilt, rotation, the airbrush, pads with their rings,
   strips, dials and the lamps of their modes, and how long a stroke takes to be seen.
 - [S] Settings: how hard a pen presses before it counts and how pressure grows from there, and what each of its buttons does.

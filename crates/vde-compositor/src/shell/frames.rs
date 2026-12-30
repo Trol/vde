@@ -238,13 +238,14 @@ impl Shell {
         };
         let area = self.area_of_window(window);
 
+        let size = toplevel
+            .geometry
+            .map(|geometry| geometry.size)
+            .or_else(|| self.size_of(toplevel.surface))
+            .unwrap_or(area.size);
         let lies = Rect {
-            size: toplevel
-                .geometry
-                .map(|geometry| geometry.size)
-                .or_else(|| self.size_of(toplevel.surface))
-                .unwrap_or(area.size),
-            ..area
+            origin: self.pinned_while_shared(window, area, size),
+            size,
         };
         let bar = toplevel.bar();
         let is_round = toplevel.is_bare && window.placement == Placement::Floating;
@@ -266,7 +267,7 @@ impl Shell {
 
         self.place(
             toplevel.surface,
-            shifted(area.origin, toplevel.geometry),
+            shifted(lies.origin, toplevel.geometry),
             placed,
         );
 
@@ -428,7 +429,7 @@ impl Shell {
         true
     }
 
-    fn is_clicked_again(&mut self, window: WindowId) -> bool {
+    pub(super) fn is_clicked_again(&mut self, window: WindowId) -> bool {
         const AGAIN_WITHIN: Duration = Duration::from_millis(400);
         const AS_NEAR_AS: i32 = 5;
 

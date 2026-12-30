@@ -1,6 +1,6 @@
 use vde_core::Rect;
 
-use crate::tile::Tile;
+use crate::tile::{Split, Tile};
 
 #[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub struct WindowId(pub u64);
@@ -27,10 +27,10 @@ pub struct Window {
 }
 
 impl Placement {
-    pub const fn area(self, output: Rect, free: Rect) -> Option<Rect> {
+    pub const fn area(self, output: Rect, free: Rect, split: Split) -> Option<Rect> {
         match self {
             Self::Floating => None,
-            Self::Tiled(tile) => Some(tile.area(free)),
+            Self::Tiled(tile) => Some(tile.area(free, split)),
             Self::Maximized => Some(free),
             Self::Fullscreen => Some(output),
         }
@@ -38,8 +38,10 @@ impl Placement {
 }
 
 impl Window {
-    pub fn area(&self, output: Rect, free: Rect) -> Rect {
-        self.placement.area(output, free).unwrap_or(self.floating)
+    pub fn area(&self, output: Rect, free: Rect, split: Split) -> Rect {
+        self.placement
+            .area(output, free, split)
+            .unwrap_or(self.floating)
     }
 }
 
@@ -47,7 +49,7 @@ impl Window {
 mod tests {
     use vde_core::{Edge, Rect};
 
-    use super::{Placement, Window, WindowId};
+    use super::{Placement, Split, Window, WindowId};
 
     #[test]
     fn a_maximized_window_leaves_the_panel_and_a_fullscreen_one_covers_it() {
@@ -67,8 +69,11 @@ mod tests {
             ..floating
         };
 
-        assert_eq!(floating.area(output, free), floating.floating);
-        assert_eq!(maximized.area(output, free), free);
-        assert_eq!(fullscreen.area(output, free), output);
+        assert_eq!(
+            floating.area(output, free, Split::HALVES),
+            floating.floating
+        );
+        assert_eq!(maximized.area(output, free, Split::HALVES), free);
+        assert_eq!(fullscreen.area(output, free, Split::HALVES), output);
     }
 }

@@ -1,6 +1,9 @@
 use vde_core::{Point, Rect, Size};
 
-use crate::window::{Window, WindowId};
+use crate::{
+    tile::Split,
+    window::{Placement, Window, WindowId},
+};
 
 pub type Place<'a> = (&'a str, Rect);
 
@@ -14,6 +17,14 @@ pub struct Desktop {
     lowest_first: Vec<Window>,
     used_last: Vec<WindowId>,
     away: Vec<Away>,
+    parted: Vec<Parted>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Parted {
+    screen: String,
+    desk: u32,
+    split: Split,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +55,7 @@ impl Default for Desktop {
             lowest_first: Vec::new(),
             used_last: Vec::new(),
             away: Vec::new(),
+            parted: Vec::new(),
         }
     }
 }
@@ -166,6 +178,46 @@ impl Desktop {
 
     pub fn desk_of(&self, id: WindowId) -> Option<u32> {
         self.window(self.head_of(id))?.desk
+    }
+
+    pub fn desk_it_is_on(&self, window: &Window) -> u32 {
+        self.desk_of(window.id)
+            .unwrap_or_else(|| self.shown_at(window.floating))
+    }
+
+    pub fn split_around(&self, window: &Window) -> Split {
+        self.name_of_the_screen_below(window)
+            .map(|screen| self.split_on(&screen, self.desk_it_is_on(window)))
+            .unwrap_or_default()
+    }
+
+    pub fn split_on(&self, screen: &str, desk: u32) -> Split {
+        self.parted
+            .iter()
+            .find(|parted| (parted.screen.as_str(), parted.desk) == (screen, desk))
+            .map_or(Split::HALVES, |parted| parted.split)
+    }
+
+    pub fn is_split(&mut self, screen: &str, desk: u32, split: Split) {
+        self.parted
+            .retain(|parted| (parted.screen.as_str(), parted.desk) != (screen, desk));
+
+        if split != Split::HALVES {
+            self.parted.push(Parted {
+                screen: screen.to_owned(),
+                desk,
+                split,
+            });
+        }
+    }
+
+    pub fn tiled_on(&self, screen: &str, desk: u32) -> impl Iterator<Item = &Window> {
+        self.on_the_desk(desk).filter(move |window| {
+            matches!(window.placement, Placement::Tiled(_))
+                && self
+                    .screen_at(window.floating)
+                    .is_some_and(|at| self.screens[at].name == screen)
+        })
     }
 
     pub fn is_here(&self, id: WindowId) -> bool {

@@ -139,7 +139,8 @@ impl Shell {
     pub(super) fn look_where_it_lands(&mut self, window: WindowId, at: Point) {
         let landing = self.screen_in_use().and_then(|screen| {
             let placement = Placement::beside(at, screen.area)?;
-            let area = placement.area(screen.area, self.free_on(screen))?;
+            let (_, split) = self.split_with(window, placement, screen);
+            let area = placement.area(screen.area, self.free_on(screen), split)?;
 
             self.fits(window, area).then(|| Landing {
                 screen: name_of(screen),
@@ -215,15 +216,16 @@ impl Shell {
         screen: Option<String>,
         placement: Placement,
     ) {
-        let Some((home, free)) = screen
-            .and_then(|name| self.screens.iter().find(|known| known.shown.name == name))
-            .map(|screen| (screen.area, self.free_on(screen)))
+        let Some(screen) =
+            screen.and_then(|name| self.screens.iter().find(|known| known.shown.name == name))
         else {
             return;
         };
 
+        let (home, free, name) = (screen.area, self.free_on(screen), screen.shown.name.clone());
+        let (desk, split) = self.split_with(window, placement, screen);
         let fits = placement
-            .area(home, free)
+            .area(home, free, split)
             .is_none_or(|area| self.fits(window, area));
         let Some(known) = self.desktop.window(window).copied().filter(|_| fits) else {
             return;
@@ -237,6 +239,10 @@ impl Shell {
 
             self.desktop.lies_at(window, place);
             self.is_stale = true;
+        }
+
+        if matches!(placement, Placement::Tiled(_)) {
+            self.desktop.is_split(&name, desk, split);
         }
 
         self.put(window, placement);

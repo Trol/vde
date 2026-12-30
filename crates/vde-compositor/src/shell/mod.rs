@@ -41,6 +41,7 @@ mod screencopy;
 mod screens;
 mod seat;
 mod sessions;
+mod sharing;
 mod shm;
 mod sight;
 mod snapping;
@@ -730,7 +731,7 @@ impl Shell {
             .or_else(|| self.size_of(toplevel.surface))
             .unwrap_or(area.size);
         let lies = Rect {
-            origin: area.origin,
+            origin: self.pinned_while_shared(window, area, size),
             size,
         };
         let is_nearly_so = (area.size.width - size.width).abs() <= NEARLY

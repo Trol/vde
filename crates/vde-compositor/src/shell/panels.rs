@@ -111,13 +111,13 @@ impl Shell {
             .screens
             .iter()
             .find(|screen| screen.shown.name == part.screen)?;
-        let (screen, free) = (on.area, self.free_on(on));
+        let screen = on.area;
         let reach = thickness.saturating_add(bearing.floats);
         let taken = along(self.free_for(part)?, edge, reach);
         let is_touched_by = |window: &Window| {
             self.screen_below(window.floating)
                 .is_some_and(|on| on.shown.name == part.screen)
-                && window.area(screen, free).meets(&taken)
+                && self.area_of_window(window).meets(&taken)
         };
         let crowded = Bearing {
             is_crowded: self.desktop.lowest_first().any(is_touched_by),

@@ -257,6 +257,10 @@ let go of, and where it will land is shown until then. Super and an arrow step i
 screen, `Placement::stepped` says how. One pulled off its place is itself again below the pointer. A window that cannot be as large
 as the tile stays where it is. While Super is held a window is moved and resized by the mouse anywhere on it.
 
+**Tiles meet in two lines**, one upright and one level, kept as shares of what is free (`Split`) for each screen and desk. What lies on
+both sides of a line is resized by it together, no further than the smallest any of them may be, and keeps its outer edge while its
+next picture is on its way. A window put beside others takes what they leave; the first one on a desk begins with halves.
+
 **What the keys do is the person's choice**, but for what gets one out of trouble: Ctrl+Alt with a function key or Backspace and
 Super+Escape, which come before all others. Louder, brighter and the like are chords as well, and work whatever else is held
 unless that has a meaning of its own. Windows are switched for as long as what the chord holds is held, whichever chord that is. A chord is written by what is typed, `Bindings`, and looked up once as the place that has it

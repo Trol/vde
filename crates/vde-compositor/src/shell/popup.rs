@@ -314,6 +314,12 @@ impl Shell {
         self.lineage(whole).last().unwrap_or(whole)
     }
 
+    pub(super) fn window_without_its_menus(&self, id: SurfaceId) -> Option<WindowId> {
+        let whole = self.above(id).last().copied().unwrap_or(id);
+
+        self.window_at(whole).or_else(|| self.window_framed_by(id))
+    }
+
     fn is_of_a_part(&self, id: SurfaceId) -> bool {
         self.origin_of_a_part(self.root_of(id)).is_some()
     }

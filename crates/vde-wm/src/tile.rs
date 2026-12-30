@@ -30,6 +30,12 @@ pub struct Tile {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Split {
+    across: u32,
+    down: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Put(Placement),
     PutBeyond(Placement),
@@ -40,10 +46,48 @@ pub enum Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoTile;
 
-impl Span {
-    const fn within(self, start: i32, length: i32) -> (i32, i32) {
-        let first = length / 2;
+impl Default for Split {
+    fn default() -> Self {
+        Self::HALVES
+    }
+}
 
+impl Split {
+    const WHOLE: u32 = 100_000;
+
+    pub const HALVES: Self = Self {
+        across: Self::WHOLE / 2,
+        down: Self::WHOLE / 2,
+    };
+
+    pub fn with_lines_at(lines: Point, free: Rect) -> Self {
+        let share = |line: i32, length: i32| {
+            let line = u64::from(line.clamp(0, length.max(0)).unsigned_abs());
+            let length = u64::from(length.max(1).unsigned_abs());
+
+            (line * u64::from(Self::WHOLE)).div_ceil(length) as u32
+        };
+
+        Self {
+            across: share(lines.x, free.size.width),
+            down: share(lines.y, free.size.height),
+        }
+    }
+
+    pub const fn lines(self, free: Rect) -> Point {
+        Point {
+            x: Self::first(self.across, free.size.width),
+            y: Self::first(self.down, free.size.height),
+        }
+    }
+
+    const fn first(share: u32, length: i32) -> i32 {
+        (length as i64 * share as i64 / Self::WHOLE as i64) as i32
+    }
+}
+
+impl Span {
+    const fn within(self, start: i32, length: i32, first: i32) -> (i32, i32) {
         match self {
             Self::Whole => (start, length),
             Self::First => (start, first),
@@ -60,9 +104,11 @@ impl Tile {
         Self { across, down }
     }
 
-    pub const fn area(self, free: Rect) -> Rect {
-        let (x, width) = self.across.within(free.origin.x, free.size.width);
-        let (y, height) = self.down.within(free.origin.y, free.size.height);
+    pub const fn area(self, free: Rect, split: Split) -> Rect {
+        let Rect { origin, size } = free;
+        let lines = split.lines(free);
+        let (x, width) = self.across.within(origin.x, size.width, lines.x);
+        let (y, height) = self.down.within(origin.y, size.height, lines.y);
 
         Rect {
             origin: Point { x, y },
@@ -183,17 +229,38 @@ impl FromStr for Tile {
 mod tests {
     use vde_core::{Edge, Point, Rect};
 
-    use super::{NAMES, NoTile, Span, Step, Tile};
+    use super::{NAMES, NoTile, Span, Split, Step, Tile};
     use crate::window::Placement;
 
     const SCREEN: Rect = Rect::new(100, 0, 1001, 800);
 
     #[test]
+    fn the_line_between_two_tiles_lies_where_it_was_put_and_leaves_no_gap() {
+        for x in [0, 1, 333, 500, 700, 1001] {
+            let split = Split::with_lines_at(Point { x, y: 200 }, SCREEN);
+            let (left, right) = (
+                Tile::LEFT.area(SCREEN, split),
+                Tile::RIGHT.area(SCREEN, split),
+            );
+
+            assert_eq!(split.lines(SCREEN), Point { x, y: 200 });
+            assert_eq!((left.size.width, left.right()), (x, right.origin.x));
+            assert_eq!(right.right(), SCREEN.right());
+        }
+    }
+
+    #[test]
     fn two_halves_fill_what_is_free_without_a_gap() {
-        assert_eq!(Tile::LEFT.area(SCREEN), Rect::new(100, 0, 500, 800));
-        assert_eq!(Tile::RIGHT.area(SCREEN), Rect::new(600, 0, 501, 800));
         assert_eq!(
-            Tile::of(Span::Second, Span::Second).area(SCREEN),
+            Tile::LEFT.area(SCREEN, Split::HALVES),
+            Rect::new(100, 0, 500, 800)
+        );
+        assert_eq!(
+            Tile::RIGHT.area(SCREEN, Split::HALVES),
+            Rect::new(600, 0, 501, 800)
+        );
+        assert_eq!(
+            Tile::of(Span::Second, Span::Second).area(SCREEN, Split::HALVES),
             Rect::new(600, 400, 501, 400)
         );
         assert!(Tile::LEFT.touches(Edge::Left) && Tile::LEFT.touches(Edge::Top));

@@ -521,6 +521,7 @@ impl Shell {
         let (home, free) = screen.map_or_else(Default::default, |screen| {
             (screen.area, self.free_on(screen))
         });
+        let split = known.map_or_else(Default::default, |known| self.desktop.split_around(&known));
         let is_focused = self
             .desktop
             .focused()
@@ -534,7 +535,7 @@ impl Shell {
         };
 
         let placement = toplevel.wanted;
-        let placed = placement.area(home, free).map(|area| area.size);
+        let placed = placement.area(home, free, split).map(|area| area.size);
         let before = toplevel.told.last();
 
         let told = Told {
@@ -630,7 +631,11 @@ impl Shell {
     pub(super) fn area_of_window(&self, window: &Window) -> Rect {
         self.screen_below(window.floating)
             .map_or(window.floating, |screen| {
-                window.area(screen.area, self.free_on(screen))
+                window.area(
+                    screen.area,
+                    self.free_on(screen),
+                    self.desktop.split_around(window),
+                )
             })
     }
 

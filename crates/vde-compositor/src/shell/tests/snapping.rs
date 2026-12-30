@@ -2,6 +2,7 @@ use vde_core::{Edge, Rect};
 use wayland_protocols::xdg::shell::client::xdg_toplevel::State;
 
 use super::{Desk, LEFT, Pane, Program, screen};
+use crate::shell::{Look, Shape};
 
 const SUPER: u16 = 125;
 const RIGHT: u16 = 0x111;
@@ -150,4 +151,133 @@ fn a_window_is_moved_and_resized_anywhere_on_it_while_super_is_held() {
     desk.key(SUPER, false, 1);
 
     assert_eq!(desk.areas()[0].origin.x, origin.x + 20);
+}
+
+fn side_by_side(desk: &mut Desk) -> [(Program, Pane); 2] {
+    [Edge::Left, Edge::Right].map(|edge| {
+        let mut program = desk.enter();
+
+        let pane = program.opened(desk, 200, 100);
+
+        desk.shell.step_the_focused(edge);
+        program.follows(desk, &pane);
+        (program, pane)
+    })
+}
+
+#[test]
+fn two_windows_side_by_side_are_made_wider_and_narrower_together_by_the_line_between_them() {
+    let mut desk = Desk::new();
+
+    let [(mut left, one), (mut right, other)] = side_by_side(&mut desk);
+
+    desk.point_at(501, 300);
+
+    assert_eq!(desk.shell.seat.look, Look::Shape(Shape::ColResize));
+
+    desk.press(LEFT);
+    desk.point_at(601, 300);
+
+    let (width, height, states) = left.follows(&mut desk, &one);
+
+    assert_eq!((width, height), (600, 800));
+    assert!(states.contains(&State::Resizing) && states.contains(&State::TiledLeft));
+    assert_eq!(
+        desk.areas(),
+        [Rect::new(0, 0, 600, 800), Rect::new(500, 0, 500, 800)]
+    );
+
+    let (width, _, states) = right.follows(&mut desk, &other);
+
+    assert_eq!(width, 400);
+    assert!(states.contains(&State::Resizing));
+    assert_eq!(
+        desk.areas(),
+        [Rect::new(0, 0, 600, 800), Rect::new(600, 0, 400, 800)]
+    );
+
+    desk.release(LEFT);
+
+    for (program, pane) in [(&mut left, &one), (&mut right, &other)] {
+        assert!(
+            !program
+                .follows(&mut desk, pane)
+                .2
+                .contains(&State::Resizing)
+        );
+    }
+
+    desk.press(LEFT);
+    desk.release(LEFT);
+    desk.press(LEFT);
+    desk.release(LEFT);
+
+    assert_eq!(left.follows(&mut desk, &one).0, 500);
+    assert_eq!(right.follows(&mut desk, &other).0, 500);
+}
+
+#[test]
+fn the_line_stops_where_a_window_would_be_too_small_and_the_next_takes_what_is_left() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 200, 100);
+
+    pane.toplevel.set_min_size(300, 50);
+    pane.surface.commit();
+    desk.talk(&mut program);
+    desk.shell.step_the_focused(Edge::Left);
+    program.follows(&mut desk, &pane);
+    desk.point_at(480, 300);
+
+    assert_ne!(desk.shell.seat.look, Look::Shape(Shape::ColResize));
+
+    desk.key(SUPER, true, 1);
+    desk.press(RIGHT);
+    desk.point_at(100, 300);
+    desk.release(RIGHT);
+    desk.key(SUPER, false, 1);
+
+    assert_eq!(program.follows(&mut desk, &pane).0, 300);
+
+    let mut other = desk.enter();
+
+    let beside = other.opened(&mut desk, 200, 100);
+
+    desk.shell.step_the_focused(Edge::Right);
+    other.follows(&mut desk, &beside);
+
+    assert_eq!(
+        desk.areas(),
+        [Rect::new(0, 0, 300, 800), Rect::new(300, 0, 700, 800)]
+    );
+
+    drop((program, other));
+
+    let mut anew = desk.enter();
+
+    let pane = anew.opened(&mut desk, 200, 100);
+
+    desk.shell.step_the_focused(Edge::Left);
+    anew.follows(&mut desk, &pane);
+
+    assert_eq!(desk.areas(), [LEFT_HALF]);
+}
+
+#[test]
+fn a_window_that_lies_over_the_line_is_pressed_and_not_the_line() {
+    let mut desk = Desk::new();
+
+    let _both = side_by_side(&mut desk);
+    let mut program = desk.enter();
+    let _pane = program.opened(&mut desk, 200, 100);
+
+    desk.point_at(501, 400);
+
+    assert_ne!(desk.shell.seat.look, Look::Shape(Shape::ColResize));
+
+    desk.point_at(501, 100);
+
+    assert_eq!(desk.shell.seat.look, Look::Shape(Shape::ColResize));
 }

@@ -10,6 +10,6 @@ pub use crate::{
     popup::{Along, Rules, Toward},
     spread::spread,
     standing::{Beside, Stand, Standing, stood},
-    tile::{NoTile, Span, Step, Tile},
+    tile::{NoTile, Span, Split, Step, Tile},
     window::{Placement, Window, WindowId},
 };
