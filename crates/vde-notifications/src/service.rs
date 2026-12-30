@@ -10,6 +10,7 @@ use parking_lot::Mutex;
 use vde_core::{Picture, Pixels, Size, path_of};
 use vde_programs::{Dress, Shelf, picture_of};
 use vde_toolkit::{
+    Art,
     config::{Notifiers, Settings},
     theme::Appearance,
 };
@@ -19,13 +20,15 @@ use crate::{
     board::{Board, Said, Why, ends_at},
     error::{Error, Result},
     notice::{Notice, Share, Urgency},
+    picture::{self, BADGE, LARGEST, art_of, face_of},
 };
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PLACE: &str = "/org/freedesktop/Notifications";
 const CENTRE: &str = "vde.Notifications1";
 
-const SIDE: u32 = 64;
+const WITH_ICONS: u32 = 1;
+const NEVER_SHOWN: u32 = 2;
 
 type Hints = HashMap<String, OwnedVariant>;
 type Sent = (
@@ -37,6 +40,8 @@ type Sent = (
     bool,
     Vec<(String, String)>,
     (i32, i32, Vec<u8>),
+    (i32, i32, Vec<u8>),
+    u32,
 );
 
 enum SettingsFrom {
@@ -60,22 +65,42 @@ struct Centre {
 }
 
 impl Service {
-    fn picture_for(&self, app_icon: &str, hints: &Hints) -> Option<Picture> {
-        ["image-data", "image_data", "icon_data"]
-            .into_iter()
-            .find_map(|name| sent(hints, name))
-            .or_else(|| {
-                let named = ["image-path", "image_path"]
-                    .into_iter()
-                    .find_map(|name| said::<String>(hints, name));
+    fn picture_for(&self, hints: &Hints, is_round: bool) -> Option<Art> {
+        let drawn = |name| sent(hints, name).map(|pixels| art_of(&pixels, is_round));
+        let named = || {
+            let name = ["image-path", "image_path"]
+                .into_iter()
+                .find_map(|name| said::<String>(hints, name))?;
 
-                self.icon(&named?)
-            })
-            .or_else(|| self.icon(app_icon))
-            .or_else(|| self.icon(&said::<String>(hints, "desktop-entry")?))
+            if is_a_file(&name) {
+                self.icon(&name, LARGEST)
+                    .map(|picture| art_of(&picture, is_round))
+            } else {
+                self.icon(&name, LARGEST)
+                    .map(|picture| face_of(&picture, is_round))
+            }
+        };
+
+        ["image-data", "image_data"]
+            .into_iter()
+            .find_map(drawn)
+            .or_else(named)
+            .or_else(|| drawn("icon_data"))
     }
 
-    fn icon(&self, name: &str) -> Option<Picture> {
+    fn badge_for(&self, app_icon: &str, program: &str, hints: &Hints) -> Option<Picture> {
+        self.icon(app_icon, BADGE)
+            .or_else(|| self.icon(&said::<String>(hints, "desktop-entry")?, BADGE))
+            .or_else(|| {
+                let guessed = program.to_lowercase();
+
+                (!guessed.contains('/'))
+                    .then(|| self.icon(&guessed, BADGE))
+                    .flatten()
+            })
+    }
+
+    fn icon(&self, name: &str, side: u32) -> Option<Picture> {
         if name.is_empty() {
             return None;
         }
@@ -83,11 +108,11 @@ impl Service {
         if name.starts_with("file://") {
             let path = path_of(name)?;
 
-            return picture_of(&path, SIDE);
+            return picture_of(&path, side);
         }
 
         if name.starts_with('/') {
-            return picture_of(Path::new(name), SIDE);
+            return picture_of(Path::new(name), side);
         }
 
         let settings = self.settings();
@@ -98,7 +123,7 @@ impl Service {
         };
         let mut icons = self.icons.lock();
 
-        icons.icons(&dress).drawn(name, SIDE)
+        icons.icons(&dress).drawn(name, side)
     }
 
     fn settings(&self) -> Settings {
@@ -131,7 +156,14 @@ impl Service {
 #[interface(name = "org.freedesktop.Notifications")]
 impl Service {
     fn get_capabilities(&self) -> Vec<&'static str> {
-        vec!["actions", "body", "persistence"]
+        vec![
+            "actions",
+            "action-icons",
+            "body",
+            "icon-static",
+            "inline-reply",
+            "persistence",
+        ]
     }
 
     fn get_server_information(&self) -> (&'static str, &'static str, &'static str, &'static str) {
@@ -151,18 +183,34 @@ impl Service {
         expire_timeout: i32,
     ) -> u32 {
         let urgency = Urgency::of(said::<u8>(&hints, "urgency").unwrap_or(1));
+        let plain = Notice::new(app_name, summary, body, &actions);
+        let sender = sender_of(&plain.program, &hints);
+        let reply =
+            plain.answered_by(said::<String>(&hints, "x-kde-reply-placeholder-text").as_deref());
+        let category = said::<String>(&hints, "category").unwrap_or_default();
+        let is_of_a_person = reply.is_some()
+            || ["im", "email", "call"]
+                .iter()
+                .any(|kind| category.starts_with(kind));
+        let is_passing = said(&hints, "transient").unwrap_or(false);
+        let share = said(&hints, "value").map(Share::of);
+        let answers_the_person = is_passing && share.is_some();
         let notice = Notice {
             urgency,
-            picture: self.picture_for(app_icon, &hints),
+            picture: self.picture_for(&hints, is_of_a_person),
+            badge: (!answers_the_person)
+                .then(|| self.badge_for(app_icon, &sender, &hints))
+                .flatten(),
+            reply,
+            has_action_icons: said(&hints, "action-icons").unwrap_or(false),
             stays_after_an_action: said(&hints, "resident").unwrap_or(false),
-            is_passing: said(&hints, "transient").unwrap_or(false),
+            is_passing,
             came: now(),
-            share: said(&hints, "value").map(Share::of),
+            share,
             icon: app_icon.to_owned(),
-            ..Notice::new(app_name, summary, body, &actions)
+            program: sender.clone(),
+            ..plain
         };
-        let answers_the_person = notice.is_passing && notice.share.is_some();
-        let sender = sender_of(&notice.program, &hints);
 
         if !answers_the_person && !sender.is_empty() {
             self.remember(&sender);
@@ -207,13 +255,17 @@ impl Centre {
 
 impl From<Notice> for Sent {
     fn from(notice: Notice) -> Self {
-        let picture = notice.picture.map_or_else(Default::default, |picture| {
-            (
-                picture.size.width,
-                picture.size.height,
-                picture.bytes.clone(),
-            )
-        });
+        let pixels = |picture: Option<&Picture>| {
+            picture.map_or_else(Default::default, |picture| {
+                (
+                    picture.size.width,
+                    picture.size.height,
+                    picture.bytes.clone(),
+                )
+            })
+        };
+        let marks = u32::from(notice.has_action_icons) * WITH_ICONS
+            + u32::from(notice.was_never_shown) * NEVER_SHOWN;
 
         (
             notice.id,
@@ -227,7 +279,9 @@ impl From<Notice> for Sent {
                 .into_iter()
                 .map(|action| (action.key, action.name))
                 .collect(),
-            picture,
+            pixels(notice.picture.as_ref().map(|art| &art.picture)),
+            pixels(notice.badge.as_ref()),
+            marks,
         )
     }
 }
@@ -310,11 +364,23 @@ fn tell_of(bus: &Connection, said: &Receiver<Said>) {
             Said::Chosen { id, action } => {
                 block_on(bus.emit_signal(None::<&str>, PLACE, NAME, "ActionInvoked", &(id, action)))
             }
+
+            Said::Replied { id, text } => block_on(bus.emit_signal(
+                None::<&str>,
+                PLACE,
+                NAME,
+                "NotificationReplied",
+                &(id, text),
+            )),
         };
     }
 }
 
-fn sent(hints: &Hints, name: &str) -> Option<Picture> {
+fn is_a_file(name: &str) -> bool {
+    name.starts_with('/') || name.starts_with("file://")
+}
+
+fn sent(hints: &Hints, name: &str) -> Option<Pixels> {
     type Sent = (i32, i32, i32, bool, i32, i32, Vec<u8>);
 
     let (width, height, stride, has_alpha, bits, letters, bytes) =
@@ -329,7 +395,7 @@ fn laid_out(
     has_alpha: bool,
     (bits, letters): (i32, i32),
     bytes: &[u8],
-) -> Option<Picture> {
+) -> Option<Pixels> {
     const MOST_ACROSS: i32 = 4096;
 
     let is_known = bits == 8
@@ -366,18 +432,18 @@ fn laid_out(
         }
     }
 
-    let side = SIDE as i32;
+    let largest = picture::LARGEST as i32;
     let longest = width.max(height);
 
     let to = Size {
-        width: (width * side / longest).max(1),
-        height: (height * side / longest).max(1),
+        width: (width * largest / longest).max(1),
+        height: (height * largest / longest).max(1),
     };
 
-    Some(if longest > side {
-        vde_picture::scaled(&pixels, to).into()
+    Some(if longest > largest {
+        vde_picture::scaled(&pixels, to)
     } else {
-        pixels.into()
+        pixels
     })
 }
 
@@ -398,7 +464,10 @@ mod tests {
     };
 
     use vde_core::{Pixels, Size, address_of};
-    use vde_toolkit::config::{Notifiers, Settings};
+    use vde_toolkit::{
+        Art,
+        config::{Notifiers, Settings},
+    };
     use zbus::{Connection, Guid, OwnedVariant, Variant, block_on, connection::Builder};
 
     use super::{Board, CENTRE, NAME, PLACE, Sent, SettingsFrom, laid_out, sent, served_with};
@@ -499,13 +568,14 @@ mod tests {
         };
 
         let missed = Notice {
-            picture: Some(
-                Pixels::clear(Size {
+            picture: Some(Art {
+                picture: Pixels::clear(Size {
                     width: 2,
                     height: 2,
                 })
                 .into(),
-            ),
+                is_wide: false,
+            }),
             came: 7,
             ..Notice::new("Mail", "New", "", &["reply", "Reply"].map(str::to_owned))
         };
@@ -525,6 +595,8 @@ mod tests {
                 false,
                 vec![reply],
                 (2, 2, vec![0; 16]),
+                (0, 0, Vec::new()),
+                2,
             )]
         );
 
@@ -545,9 +617,9 @@ mod tests {
         assert!(laid_out((-1, 2), 8, false, (8, 3), &red).is_none());
         assert!(laid_out((2, 2), 8, false, (16, 3), &red).is_none());
 
-        let large = laid_out((256, 128), 1024, true, (8, 4), &vec![200; 1024 * 128]).unwrap();
+        let large = laid_out((1336, 128), 5344, true, (8, 4), &vec![200; 5344 * 128]).unwrap();
 
-        assert_eq!((large.size.width, large.size.height), (64, 32));
+        assert_eq!((large.size.width, large.size.height), (668, 64));
     }
 
     #[test]

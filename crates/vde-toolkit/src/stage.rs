@@ -58,6 +58,10 @@ impl Stage {
         self.serial.is_some() && !self.awaits_a_frame && self.drawing.is_none()
     }
 
+    pub fn takes_input_at(&mut self, parts: Option<&[vde_core::Rect]>) {
+        self.canvas.takes_input_at(parts.map(<[_]>::to_vec));
+    }
+
     pub fn moves_by(&self, now: Instant) -> bool {
         self.moves_at.is_some_and(|at| at <= now)
     }

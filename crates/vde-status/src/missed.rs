@@ -13,6 +13,7 @@ const SERVICE: &str = "org.freedesktop.Notifications";
 const AT: &str = "/org/freedesktop/Notifications";
 const CENTRE: &str = "vde.Notifications1";
 const UNASKED: MethodFlags = MethodFlags::NO_AUTO_START;
+const NEVER_SHOWN: u32 = 2;
 
 type Sent = (
     u32,
@@ -23,6 +24,8 @@ type Sent = (
     bool,
     Vec<(String, String)>,
     (i32, i32, Vec<u8>),
+    (i32, i32, Vec<u8>),
+    u32,
 );
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -42,6 +45,8 @@ pub struct Notice {
     pub is_urgent: bool,
     pub actions: Vec<(String, String)>,
     pub image: Option<Image>,
+    pub badge: Option<Image>,
+    pub was_never_shown: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -104,8 +109,16 @@ impl Notices {
 }
 
 impl From<Sent> for Notice {
-    fn from((id, program, summary, body, came, is_urgent, actions, image): Sent) -> Self {
-        let (width, height, bytes) = image;
+    fn from(
+        (id, program, summary, body, came, is_urgent, actions, image, badge, marks): Sent,
+    ) -> Self {
+        let drawn = |(width, height, bytes): (i32, i32, Vec<u8>)| {
+            (!bytes.is_empty()).then_some(Image {
+                width,
+                height,
+                bytes,
+            })
+        };
 
         Self {
             id,
@@ -115,11 +128,9 @@ impl From<Sent> for Notice {
             came,
             is_urgent,
             actions,
-            image: (!bytes.is_empty()).then_some(Image {
-                width,
-                height,
-                bytes,
-            }),
+            image: drawn(image),
+            badge: drawn(badge),
+            was_never_shown: marks & NEVER_SHOWN != 0,
         }
     }
 }

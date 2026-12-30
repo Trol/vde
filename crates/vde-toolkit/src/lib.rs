@@ -48,7 +48,7 @@ pub use crate::{
     },
     error::{Error, Result},
     extent::Extent,
-    news::News,
+    news::{Act, Art, Caption, Cut, Left, Level, Lies, News, Reply, Weight},
     own::{OwnAsked, OwnSettings, Rows},
     picking::{Carried, Chosen, Pick, Picks},
     plea::{Plea, darkened},

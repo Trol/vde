@@ -1,0 +1,533 @@
+use std::{collections::HashSet, rc::Rc, time::Duration};
+
+use vde_toolkit::{
+    Act, Caption, Cut, Element, Level, News, Reply, Typing, Weight,
+    widgets::{Entry, Icon, named},
+};
+
+use crate::{
+    Message, Rested,
+    board::Seen,
+    notice::{DEFAULT, Notice, REPLY, Urgency},
+};
+
+const BETWEEN_ROWS: f32 = 6.0;
+
+pub enum Card<'a> {
+    Alone(&'a Seen),
+    Stack(Vec<&'a Seen>),
+    Level(&'a Seen),
+}
+
+pub struct Draft {
+    pub id: u32,
+    pub text: String,
+    pub is_typed_into: bool,
+}
+
+pub struct Looked<'a> {
+    pub at_most: usize,
+    pub newest_is_first: bool,
+    pub opened: Option<&'a str>,
+    pub unfolded: &'a HashSet<u32>,
+    pub draft: Option<&'a Draft>,
+}
+
+impl<'a> Card<'a> {
+    pub fn members(&self) -> &[&'a Seen] {
+        match self {
+            Self::Alone(seen) | Self::Level(seen) => std::slice::from_ref(seen),
+            Self::Stack(all) => all,
+        }
+    }
+
+    fn is_urgent(&self) -> bool {
+        self.members()
+            .iter()
+            .any(|seen| seen.notice.urgency == Urgency::Critical)
+    }
+}
+
+pub fn laid_out(seen: &[Seen]) -> Vec<Card<'_>> {
+    let mut cards: Vec<Card<'_>> = Vec::new();
+
+    for one in seen {
+        let notice = &one.notice;
+
+        if is_a_level(notice) {
+            cards.push(Card::Level(one));
+            continue;
+        }
+
+        let stacks = !notice.program.is_empty() && notice.urgency != Urgency::Critical;
+        let place = stacks
+            .then(|| {
+                cards.iter().position(|card| {
+                    !matches!(card, Card::Level(_))
+                        && !card.is_urgent()
+                        && card.members()[0].notice.program == notice.program
+                })
+            })
+            .flatten();
+
+        let Some(place) = place else {
+            cards.push(Card::Alone(one));
+            continue;
+        };
+
+        let mut all = cards.remove(place).members().to_vec();
+
+        all.push(one);
+        cards.push(Card::Stack(all));
+    }
+
+    cards
+}
+
+pub fn shown(cards: Vec<Card<'_>>, at_most: usize) -> (Vec<Card<'_>>, usize) {
+    let (levels, mut others): (Vec<_>, Vec<_>) = cards
+        .into_iter()
+        .enumerate()
+        .partition(|(_, card)| matches!(card, Card::Level(_)));
+
+    others.sort_by_key(|(_, card)| {
+        let came_first = card.members().iter().map(|seen| seen.age).max();
+
+        (!card.is_urgent(), std::cmp::Reverse(came_first))
+    });
+
+    let waiting = others
+        .iter()
+        .skip(at_most)
+        .map(|(_, card)| card.members().len())
+        .sum();
+
+    others.truncate(at_most);
+    others.sort_by_key(|(place, _)| *place);
+
+    let shown = others.into_iter().chain(levels).map(|(_, card)| card);
+
+    (shown.collect(), waiting)
+}
+
+pub fn elements(seen: &[Seen], looked: &Looked<'_>) -> Vec<Element<Message>> {
+    let (cards, waiting) = shown(laid_out(seen), looked.at_most);
+    let waits = (waiting > 0)
+        .then(|| Element::Waiting(named("waiting"), format!("{waiting} more waiting")));
+    let drawn = cards.iter().map(|card| drawn(card, seen, looked));
+    let mut all: Vec<Element<Message>> = waits.into_iter().chain(drawn).collect();
+
+    if looked.newest_is_first {
+        all.reverse();
+    }
+
+    all
+}
+
+fn drawn(card: &Card<'_>, seen: &[Seen], looked: &Looked<'_>) -> Element<Message> {
+    match card {
+        Card::Level(one) => Element::Level(level_of(&one.notice)),
+
+        Card::Alone(one) => Element::News(Box::new(news_of(one, seen, looked))),
+
+        Card::Stack(all) => {
+            let Some((newest, older)) = all.split_last() else {
+                return Element::Spread;
+            };
+            let program = newest.notice.program.as_str();
+
+            if looked.opened == Some(program) {
+                opened(all, seen, looked)
+            } else {
+                let key = named(("stack", program));
+                let rested = Rested::Stack(program.to_owned());
+
+                Element::News(Box::new(News {
+                    key,
+                    under: older.len().min(2),
+                    more: Some(format!("{} more from {program}", older.len())),
+                    pressed: Some(Message::Open(program.to_owned())),
+                    reply: None,
+                    hovered: Some(Rc::new(move |is_there| {
+                        Message::Rests(rested.clone(), is_there)
+                    })),
+                    ..news_of(newest, seen, looked)
+                }))
+            }
+        }
+    }
+}
+
+fn opened(all: &[&Seen], seen: &[Seen], looked: &Looked<'_>) -> Element<Message> {
+    let program = all[0].notice.program.clone();
+    let ids = all.iter().map(|one| one.notice.id).collect();
+    let rested = Rested::Stack(program.clone());
+    let header = Element::Caption(Box::new(Caption {
+        key: named(("opened", &program)),
+        is_a_card: true,
+        icon: all.iter().rev().find_map(|one| one.notice.badge.clone()),
+        name: program.clone(),
+        count: all.len(),
+        turn: Some(("Show less".to_owned(), None, Message::Fold)),
+        is_silenced: false,
+        cleared: Message::Clear(ids),
+        told: format!("Clear all from {program}"),
+        hovered: Some(Rc::new(move |is_there| {
+            Message::Rests(rested.clone(), is_there)
+        })),
+    }));
+    let mut rows: Vec<Element<Message>> = all
+        .iter()
+        .enumerate()
+        .skip(all.len().saturating_sub(looked.at_most))
+        .map(|(place, one)| {
+            let is_the_newest = place + 1 == all.len();
+            let news = news_of(one, seen, looked);
+            let rested = Rested::Stack(program.clone());
+
+            Element::News(Box::new(News {
+                cut: Cut::Row,
+                reply: news.reply.clone().filter(|_| is_the_newest),
+                acts: if is_the_newest {
+                    news.acts.clone()
+                } else {
+                    Vec::new()
+                },
+                art: news.art.clone().filter(|art| !art.is_wide),
+                left: None,
+                unfolds: None,
+                hovered: Some(Rc::new(move |is_there| {
+                    Message::Rests(rested.clone(), is_there)
+                })),
+                ..news
+            }))
+        })
+        .collect();
+
+    if looked.newest_is_first {
+        rows.reverse();
+    }
+
+    let spaced = rows
+        .into_iter()
+        .flat_map(|row| [Element::gap(BETWEEN_ROWS), row]);
+
+    Element::stacked(std::iter::once(header).chain(spaced).collect())
+}
+
+fn news_of(one: &Seen, seen: &[Seen], looked: &Looked<'_>) -> News<Message> {
+    let notice = &one.notice;
+    let id = notice.id;
+    let is_untitled = notice.summary.is_empty();
+    let has_default = notice.actions.iter().any(|action| action.key == DEFAULT);
+    let title = if is_untitled {
+        &notice.program
+    } else {
+        &notice.summary
+    };
+    let rested = Rested::One(id);
+
+    News {
+        from: notice.program.clone(),
+        icon: notice.badge.clone(),
+        symbol: (notice.urgency == Urgency::Critical).then(|| symbol_of(&notice.icon)),
+        is_urgent: notice.urgency == Urgency::Critical,
+        age: told_age(one.age),
+        body: notice.body.clone(),
+        is_whole: looked.unfolded.contains(&id),
+        art: notice.picture.clone(),
+        share: notice.share.map(|share| share.part()),
+        acts: acts_of(notice),
+        reply: reply_of(notice, looked.draft),
+        left: one.left,
+        pressed: has_default.then(|| Message::Choose(id, DEFAULT.to_owned())),
+        unfolds: Some(Message::Unfold(id)),
+        hovered: Some(Rc::new(move |is_there| {
+            Message::Rests(rested.clone(), is_there)
+        })),
+        menu: Some(menu_of(notice, seen)),
+        ..News::of(named(("notice", id)), title.as_str(), Message::Dismiss(id))
+    }
+}
+
+fn acts_of(notice: &Notice) -> Vec<Act<Message>> {
+    const MOST_BUTTONS: usize = 4;
+
+    let buttons: Vec<_> = notice
+        .actions
+        .iter()
+        .filter(|action| action.key != DEFAULT && action.key != REPLY)
+        .take(MOST_BUTTONS)
+        .map(|action| {
+            let sign = notice
+                .has_action_icons
+                .then(|| sign_of(&action.key))
+                .flatten();
+
+            (action, sign)
+        })
+        .collect();
+    let is_a_question = buttons.len() > 1
+        && notice.share.is_none()
+        && notice.urgency != Urgency::Critical
+        && buttons.iter().all(|(_, sign)| sign.is_none());
+
+    buttons
+        .into_iter()
+        .enumerate()
+        .map(|(place, (action, sign))| {
+            let is_the_icon_alone = sign.is_some_and(is_known_by_its_sign);
+            let weight = match sign {
+                Some(Icon::Play | Icon::Pause) => Weight::Plain,
+                _ if is_the_icon_alone => Weight::Bare,
+                _ if place == 0 && is_a_question => Weight::Filled,
+                _ if place > 0 && notice.share.is_some() => Weight::Bare,
+                _ => Weight::Plain,
+            };
+
+            Act {
+                text: action.name.clone(),
+                icon: sign,
+                is_the_icon_alone,
+                weight,
+                means: Message::Choose(notice.id, action.key.clone()),
+            }
+        })
+        .collect()
+}
+
+fn sign_of(key: &str) -> Option<Icon> {
+    Some(match key {
+        "media-skip-backward" => Icon::Previous,
+        "media-playback-start" => Icon::Play,
+        "media-playback-pause" => Icon::Pause,
+        "media-skip-forward" => Icon::Next,
+        "document-edit" => Icon::Pencil,
+        "document-open" | "folder-open" => Icon::FolderOpen,
+        "document-save" => Icon::Save,
+        "edit-copy" => Icon::Copy,
+        "edit-delete" | "user-trash" => Icon::Trash,
+        _ => return None,
+    })
+}
+
+const fn is_known_by_its_sign(sign: Icon) -> bool {
+    matches!(
+        sign,
+        Icon::Previous | Icon::Play | Icon::Pause | Icon::Next | Icon::Trash
+    )
+}
+
+fn reply_of(notice: &Notice, draft: Option<&Draft>) -> Option<Reply<Message>> {
+    let id = notice.id;
+    let placeholder = notice.reply.clone()?;
+    let written = draft.filter(|draft| draft.id == id);
+    let text = written.map_or_else(String::new, |draft| draft.text.clone());
+    let sent = (!text.trim().is_empty()).then_some(Message::Send(id));
+
+    Some(Reply {
+        typing: Typing {
+            key: format!("reply {id}"),
+            text,
+            unless_typed: placeholder,
+            icon: None,
+            takes_the_keys: false,
+            is_wide: true,
+            selects: None,
+            typed: Rc::new(move |text| Message::Write(id, text)),
+            entered: Some(Message::Send(id)),
+        },
+        sent,
+        began: Message::Begin(id),
+    })
+}
+
+fn menu_of(notice: &Notice, seen: &[Seen]) -> vde_toolkit::Menus<Message> {
+    let id = notice.id;
+    let program = notice.program.clone();
+    let of_the_program: Vec<u32> = seen
+        .iter()
+        .filter(|one| !program.is_empty() && one.notice.program == program)
+        .map(|one| one.notice.id)
+        .collect();
+
+    Rc::new(move || {
+        let entry = |icon, text: String, means| Entry {
+            means,
+            icon,
+            text,
+            about: String::new(),
+            chords: Vec::new(),
+            marked: None,
+        };
+        let all = (of_the_program.len() > 1).then(|| {
+            entry(
+                Icon::Broom,
+                format!("Clear all from {program}"),
+                Message::Clear(of_the_program.clone()),
+            )
+        });
+        let silence = (!program.is_empty()).then(|| {
+            entry(
+                Icon::Hushed,
+                format!("Silence {program}"),
+                Message::Silence(program.clone()),
+            )
+        });
+        let clears = std::iter::once(entry(Icon::Close, "Clear".to_owned(), Message::Dismiss(id)))
+            .chain(all)
+            .collect();
+        let settings = entry(
+            Icon::Settings,
+            "Notification settings".to_owned(),
+            Message::ShowTheSettings,
+        );
+
+        vec![clears, silence.into_iter().chain([settings]).collect()]
+    })
+}
+
+fn is_a_level(notice: &Notice) -> bool {
+    notice.is_passing && notice.share.is_some()
+}
+
+fn level_of(notice: &Notice) -> Level {
+    let icon = match notice.icon.as_str() {
+        "audio-volume-muted" => Icon::Silent,
+        "audio-volume-low" => Icon::Quiet,
+        "audio-volume-high" => Icon::Loud,
+        "microphone-sensitivity-muted" => Icon::MicrophoneOff,
+        "microphone-sensitivity-high" => Icon::Microphone,
+        "display-brightness" => Icon::Sun,
+        _ => Icon::Bell,
+    };
+    let share = notice.share.map_or(0.0, |share| share.part());
+    let percent = (share * 100.0).round() as u8;
+    let is_off = matches!(icon, Icon::Silent | Icon::MicrophoneOff);
+
+    Level {
+        key: named(("level", notice.id)),
+        icon,
+        percent: if is_off { 0 } else { percent },
+        told: if is_off {
+            "Off".to_owned()
+        } else {
+            format!("{percent} %")
+        },
+    }
+}
+
+fn symbol_of(icon: &str) -> Icon {
+    if icon.contains("battery") {
+        Icon::BatteryWarning
+    } else {
+        Icon::Warning
+    }
+}
+
+pub fn told_age(age: Duration) -> String {
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+
+    let seconds = age.as_secs();
+
+    match seconds {
+        ..MINUTE => "now".to_owned(),
+        MINUTE..HOUR => format!("{} min", seconds / MINUTE),
+        HOUR..DAY => format!("{} h", seconds / HOUR),
+        _ => format!("{} d", seconds / DAY),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{Card, acts_of, laid_out, shown, told_age};
+    use crate::{
+        board::Seen,
+        notice::{Notice, Urgency},
+    };
+
+    fn seen(id: u32, program: &str, age: u64) -> Seen {
+        Seen {
+            notice: Notice {
+                id,
+                ..Notice::new(program, "Title", "", &[])
+            },
+            left: None,
+            age: Duration::from_secs(age),
+        }
+    }
+
+    fn ids(cards: &[Card<'_>]) -> Vec<Vec<u32>> {
+        cards
+            .iter()
+            .map(|card| card.members().iter().map(|seen| seen.notice.id).collect())
+            .collect()
+    }
+
+    #[test]
+    fn several_from_one_program_lie_together_where_the_newest_of_them_is() {
+        let mut urgent = seen(4, "Chat", 1);
+
+        urgent.notice.urgency = Urgency::Critical;
+
+        let all = [
+            seen(1, "Chat", 30),
+            seen(2, "Mail", 20),
+            seen(3, "Chat", 10),
+            urgent,
+            seen(5, "", 0),
+            seen(6, "", 0),
+        ];
+
+        assert_eq!(
+            ids(&laid_out(&all)),
+            [vec![2], vec![1, 3], vec![4], vec![5], vec![6]]
+        );
+    }
+
+    #[test]
+    fn past_the_most_the_later_ones_wait_and_an_urgent_one_never_does() {
+        let mut urgent = seen(4, "Power", 1);
+
+        urgent.notice.urgency = Urgency::Critical;
+
+        let all = [
+            seen(1, "One", 30),
+            seen(2, "Two", 20),
+            seen(3, "Three", 10),
+            urgent,
+        ];
+        let (cards, waiting) = shown(laid_out(&all), 2);
+
+        assert_eq!(ids(&cards), [vec![1], vec![4]]);
+        assert_eq!(waiting, 2);
+    }
+
+    #[test]
+    fn a_question_has_its_first_answer_filled_and_an_urgent_one_does_not() {
+        use vde_toolkit::Weight;
+
+        let asked = ["now", "Update now", "later", "Tonight"].map(str::to_owned);
+        let mut notice = Notice::new("Updates", "Ready", "", &asked);
+        let weights = |notice: &Notice| -> Vec<Weight> {
+            acts_of(notice).iter().map(|act| act.weight).collect()
+        };
+
+        assert_eq!(weights(&notice), [Weight::Filled, Weight::Plain]);
+
+        notice.urgency = Urgency::Critical;
+
+        assert_eq!(weights(&notice), [Weight::Plain, Weight::Plain]);
+    }
+
+    #[test]
+    fn an_age_is_told_in_the_largest_whole_unit() {
+        for (seconds, told) in [(5, "now"), (200, "3 min"), (7300, "2 h"), (200_000, "2 d")] {
+            assert_eq!(told_age(Duration::from_secs(seconds)), told);
+        }
+    }
+}

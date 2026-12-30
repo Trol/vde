@@ -267,6 +267,68 @@ fn notices_lie_in_the_corner_beside_the_panel_and_take_no_keys_from_a_window() {
 }
 
 #[test]
+fn notices_have_the_keys_while_they_ask_for_them_and_until_a_window_is_clicked() {
+    let mut desk = Desk::new();
+
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let _keys = (shell.seat(), program.seat());
+    let _pane = program.opened(&mut desk, 100, 100);
+    let part = shell.part(notices);
+
+    desk.talk(&mut shell);
+
+    let (serial, _, _) = *shell.heard.told_sizes.last().unwrap();
+
+    shell.show_part(&part, serial, (300, 90));
+    desk.talk(&mut shell);
+
+    let typed_into_the_notices = |desk: &mut Desk, shell: &mut Program| {
+        shell.heard.typed.clear();
+
+        for is_pressed in [true, false] {
+            desk.hear(Input::Key {
+                code: LETTER,
+                is_pressed,
+            });
+        }
+
+        desk.talk(shell);
+        shell
+            .heard
+            .typed
+            .iter()
+            .any(|typed| matches!(typed, Typed::Key { .. }))
+    };
+
+    desk.point_at(800, 750);
+    desk.press(LEFT);
+    desk.release(LEFT);
+
+    assert!(!typed_into_the_notices(&mut desk, &mut shell));
+
+    part.raw.take_keys(1);
+    desk.talk(&mut shell);
+
+    assert!(typed_into_the_notices(&mut desk, &mut shell));
+
+    part.raw.take_keys(0);
+    desk.talk(&mut shell);
+
+    assert!(!typed_into_the_notices(&mut desk, &mut shell));
+
+    part.raw.take_keys(1);
+    desk.talk(&mut shell);
+    desk.point_at(50, 50);
+    desk.press(LEFT);
+    desk.release(LEFT);
+    desk.talk(&mut shell);
+
+    assert!(!typed_into_the_notices(&mut desk, &mut shell));
+}
+
+#[test]
 fn a_window_that_fills_the_screen_covers_the_panel() {
     let mut desk = Desk::new();
 

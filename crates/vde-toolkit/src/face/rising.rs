@@ -8,7 +8,7 @@ use super::{Face, Over};
 use crate::{
     app::{App, Place},
     element::{Element, Leaf},
-    page::{Deed, Look, Page},
+    page::{Deed, Look, Page, ground_of_cards},
 };
 
 const AROUND_A_LEAF: f32 = 14.0;
@@ -433,6 +433,11 @@ impl<A: App> Face<A> {
 
     fn around_a_leaf(&self, name: &str) -> (f32, f32) {
         const AROUND_A_LIST: f32 = 5.0;
+        const AROUND_CARDS: (f32, f32) = (10.0, 9.0);
+
+        if self.app.is_of_cards(name) {
+            return AROUND_CARDS;
+        }
 
         let around = if self.app.is_a_list(name) {
             AROUND_A_LIST
@@ -506,7 +511,9 @@ impl<A: App> Face<A> {
 
                 on.enter(Entrance::Menu, (0.0, 0.0));
 
-                if self.app.is_a_list(open.name) {
+                if self.app.is_of_cards(open.name) {
+                    on.card(card, ground_of_cards(&wear), on.of(12.0));
+                } else if self.app.is_a_list(open.name) {
                     on.card(card, wear.raised, on.of(9.0));
                 } else {
                     on.card(card, wear.ground, on.of(12.0));
@@ -535,6 +542,9 @@ impl<A: App> Face<A> {
                         shuffled: self.shuffled(),
                         raised: None,
                         bar_held: self.bar_held(),
+                        hovered: None,
+                        swiped: self.swiped(),
+                        slides: 0.0,
                     },
                     on,
                 );

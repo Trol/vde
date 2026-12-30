@@ -249,6 +249,10 @@ impl Window {
         self.canvas.frame.has_its_card_at(card);
     }
 
+    pub fn asks_for_the_keys(&self, wanted: bool) {
+        self.canvas.frame.asks_for_the_keys(wanted);
+    }
+
     pub fn put_anew(&self, spot: Spot) {
         if let Frame::Popup(raised) = &self.canvas.frame {
             spot.taken_anew(raised, &self.queue.handle());
@@ -460,6 +464,7 @@ impl Window {
             queue: handle,
             acknowledged: None,
             blurred: None,
+            taking: None,
         };
 
         let (mail, mailed) = channel();

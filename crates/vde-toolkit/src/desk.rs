@@ -27,6 +27,7 @@ pub enum Wish {
     ShowTheMenu,
     ComeForward(String),
     FillTheScreen(bool),
+    TakeTheKeys(bool),
 }
 
 #[derive(Debug)]
@@ -124,6 +125,10 @@ impl<M> Desk<M> {
 
     pub(crate) fn waker(&self) -> Option<Waker> {
         self.post.waker.clone()
+    }
+
+    pub fn takes_the_keys(&mut self, wanted: bool) {
+        self.wishes.push(Wish::TakeTheKeys(wanted));
     }
 
     pub fn say(&mut self, text: impl Into<String>) {

@@ -23,6 +23,7 @@ const HOLDS_FOR: Duration = Duration::from_millis(400);
 const AGAIN_AS_NEAR_AS: f32 = 6.0;
 const MOVES_A_TAB: f32 = 6.0;
 const SHUFFLES_AFTER: f32 = 8.0;
+const SWIPES_AFTER: f32 = 6.0;
 const FASTER: f64 = 1.25;
 const SLOWS_BY: f32 = 4.0;
 const SLOWEST: f32 = 30.0;
@@ -457,6 +458,9 @@ impl<A: App> Face<A> {
             return;
         }
 
+        self.rests_on_what_is_pointed(now);
+        self.settle(now);
+
         self.is_stale |= self.bar_below() != bar_before;
 
         let (room, for_menus) = (self.room, self.room_for_menus());
@@ -513,6 +517,89 @@ impl<A: App> Face<A> {
         }
 
         is_heard
+    }
+
+    fn rests_on_what_is_pointed(&mut self, now: Instant) {
+        const MOVED: f64 = 1.0;
+
+        if self.over.is_some() && !self.has_a_leaf() {
+            return;
+        }
+
+        let under = match (self.surface, self.came_under) {
+            (None, _) => {
+                self.came_under = None;
+                None
+            }
+
+            (Some(surface), None) => {
+                self.came_under = Some(surface);
+                return;
+            }
+
+            (Some((x, y)), Some((came_x, came_y))) => {
+                if self.rests_on.is_none() && (x - came_x).hypot(y - came_y) < MOVED {
+                    return;
+                }
+
+                self.pointed.and_then(|(x, y)| {
+                    let (who, _, said) = self
+                        .page
+                        .cards
+                        .iter()
+                        .rfind(|(_, rect, said)| said.is_some() && rect.holds(x, y))?;
+
+                    Some((*who, said.clone()?))
+                })
+            }
+        };
+
+        self.rest_on(under, now);
+    }
+
+    fn rest_on(&mut self, under: Option<(u64, Turned<A::Message, bool>)>, now: Instant) {
+        if under.as_ref().map(|(who, _)| *who) == self.rests_on.as_ref().map(|(who, _)| *who) {
+            return;
+        }
+
+        let left = std::mem::replace(&mut self.rests_on, under.clone());
+
+        self.is_stale = true;
+
+        if let Some((_, said)) = left {
+            self.say(said(false), now);
+        }
+
+        if let Some((_, said)) = under {
+            self.say(said(true), now);
+        }
+    }
+
+    pub(super) fn lets_go_of_what_is_rested_on(&mut self, now: Instant) {
+        let Some((who, _)) = &self.rests_on else {
+            return;
+        };
+
+        let is_gone = !self.page.cards.iter().any(|(card, _, _)| card == who);
+
+        if is_gone {
+            self.rests_on = None;
+            self.is_stale = true;
+        } else if self.surface.is_none() && self.over.is_none() {
+            self.rest_on(None, now);
+        }
+    }
+
+    pub(super) const fn swiped(&self) -> Option<(u64, f32)> {
+        match self.holding {
+            Some(Holding::Swiped {
+                who,
+                aside,
+                has_moved: true,
+                ..
+            }) => Some((who, aside)),
+            _ => None,
+        }
     }
 
     fn under(&self) -> (Option<Part>, Option<(u64, usize)>) {
@@ -586,6 +673,22 @@ impl<A: App> Face<A> {
             Holding::Bar { of, aside } => self.scroll_by_the_bar(of, y - aside),
             Holding::Item { list, from, .. } => self.carry_what_is_chosen(list, from, (x, y)),
             Holding::Shuffled { .. } => self.shuffle((x, y), now),
+            Holding::Swiped {
+                who,
+                from,
+                has_moved,
+                ..
+            } => {
+                let aside = x - from;
+                let has_moved = has_moved || aside.abs() > self.measure.of(SWIPES_AFTER);
+
+                self.holding = Some(Holding::Swiped {
+                    who,
+                    from,
+                    aside,
+                    has_moved,
+                });
+            }
             Holding::Text { .. } => self.drag_the_selection(now),
             Holding::Down { who, .. } | Holding::Across { who, .. } => self.drag_a_bar(who),
             Holding::Target(_) | Holding::Part(_) => {}
@@ -1160,8 +1263,23 @@ impl<A: App> Face<A> {
                 self.stroke(who, |across, down| Stroke::Begins { across, down }, now);
             }
 
+            (PointerButton::Left, Deed::Card { .. }) => {
+                self.holding = Some(Holding::Swiped {
+                    who,
+                    from: x,
+                    aside: 0.0,
+                    has_moved: false,
+                });
+            }
+
             (PointerButton::Left, Deed::Type { key, .. }) => {
                 let key = key.clone();
+                let began = self
+                    .page
+                    .begins
+                    .iter()
+                    .find(|(field, _)| *field == who)
+                    .map(|(_, began)| began.clone());
 
                 self.focused = Some(who);
 
@@ -1172,6 +1290,10 @@ impl<A: App> Face<A> {
                 } else {
                     self.put_the_cursor(who, x, false);
                     self.holding = Some(Holding::Letters(who));
+                }
+
+                if let Some(began) = began {
+                    self.say(began, now);
                 }
             }
 
@@ -1359,6 +1481,27 @@ impl<A: App> Face<A> {
                 _ => {}
             },
 
+            Some(Holding::Swiped {
+                who,
+                aside,
+                has_moved: true,
+                ..
+            }) => {
+                if let Some(Deed::Card {
+                    dismissed, width, ..
+                }) = self.deed(who)
+                    && aside.abs() > width / 3.0
+                {
+                    self.say(dismissed, now);
+                }
+            }
+
+            Some(Holding::Swiped { who, .. }) => {
+                if self.under().1.is_some_and(|(under, _)| under == who) {
+                    self.do_the_deed(who, now);
+                }
+            }
+
             Some(Holding::Item { list, at, .. }) => self.let_go_of_an_item(list, at, now),
             Some(Holding::Band(band)) => self.let_go_of_a_band(band, now),
 
@@ -1386,7 +1529,13 @@ impl<A: App> Face<A> {
 
     pub(super) fn do_the_deed(&mut self, who: u64, now: Instant) {
         match self.deed(who) {
-            Some(Deed::Say(means)) => self.say(means, now),
+            Some(
+                Deed::Say(means)
+                | Deed::Card {
+                    pressed: Some(means),
+                    ..
+                },
+            ) => self.say(means, now),
 
             Some(Deed::OpenTheMenu) => self.open_the_menu_beside(who, self.is_led_by_keys),
             Some(Deed::Zoom { key, notches }) => self.zoom_a_canvas(&key, notches),
@@ -1506,6 +1655,15 @@ impl<A: App> Face<A> {
 
         if self.is_covered() {
             return false;
+        }
+
+        if self.app.place() == Place::Notices
+            && self
+                .page
+                .at(x, y)
+                .is_some_and(|target| matches!(target.deed, Deed::Card { .. }))
+        {
+            return true;
         }
 
         if !self.has_a_leaf() {

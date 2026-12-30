@@ -24,6 +24,7 @@ use crate::{
         Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tile, Tone, Zoom,
     },
     extent::Extent,
+    news::{Lies, News},
     page::{Deed, Widened},
     picking::{Carried, Chosen, Pick, Picks},
 };
@@ -3578,4 +3579,147 @@ fn is_written_on_the_workbench(face: &Face<Workbench>, wanted: &str) -> bool {
     face.shapes
         .iter()
         .any(|shape| matches!(shape, Shape::Text { text, .. } if text == wanted))
+}
+
+#[derive(Default)]
+struct Told {
+    said: Vec<&'static str>,
+}
+
+impl App for Told {
+    type Message = &'static str;
+
+    fn title(&self) -> String {
+        "Told".to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Notices
+    }
+
+    fn view(&self) -> Element<&'static str> {
+        let alone = News {
+            pressed: Some("pressed"),
+            hovered: Some(Rc::new(
+                |is_there| if is_there { "rests" } else { "goes on" },
+            )),
+            ..News::of(1, "Alone", "dismissed")
+        };
+        let row = News::of(2, "In a stack", "dismissed");
+
+        Element::Pile(
+            Lies::End,
+            vec![
+                Element::News(Box::new(alone)),
+                Element::stacked(vec![Element::News(Box::new(row))]),
+            ],
+        )
+    }
+
+    fn update(&mut self, message: &'static str, _: &mut Desk<&'static str>) {
+        self.said.push(message);
+    }
+}
+
+fn told() -> Face<Told> {
+    let mut face = face(Told::default());
+
+    let extent = Extent {
+        width: 624,
+        height: 400,
+        states: States {
+            is_full_screen: true,
+            ..States::default()
+        },
+        ..face.extent
+    };
+
+    face.fits(extent, None);
+    face.settle(Instant::now());
+    face
+}
+
+fn cards(face: &Face<Told>) -> Vec<Rect> {
+    face.page
+        .targets
+        .iter()
+        .filter(|target| matches!(target.deed, Deed::Card { .. }))
+        .map(|target| target.rect)
+        .collect()
+}
+
+fn dragged(face: &mut Face<Told>, (x, y): (f32, f32), aside: f32) {
+    let button = PointerButton::Left;
+
+    point(face, (x, y));
+    face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
+    point(face, (x + aside, y));
+    face.point(Pointed::Released { button }, Instant::now());
+    face.settle(Instant::now());
+}
+
+#[test]
+fn a_card_is_dismissed_once_it_is_dragged_past_a_third_of_its_width() {
+    let mut face = told();
+
+    let card = cards(&face)[0];
+    let at = middle(card);
+
+    dragged(&mut face, at, card.width / 4.0);
+
+    assert!(face.app.said.iter().all(|&said| said != "dismissed"));
+    assert!(face.app.said.iter().all(|&said| said != "pressed"));
+
+    dragged(&mut face, at, -card.width / 2.0);
+
+    assert!(face.app.said.contains(&"dismissed"));
+}
+
+#[test]
+fn a_card_that_is_pressed_where_it_lies_does_what_it_is_for() {
+    let mut face = told();
+
+    let at = middle(cards(&face)[0]);
+
+    dragged(&mut face, at, 0.0);
+
+    assert!(face.app.said.contains(&"pressed"));
+}
+
+#[test]
+fn the_pointer_resting_on_a_card_is_told_when_it_comes_and_when_it_goes() {
+    let mut face = told();
+
+    let (x, y) = middle(cards(&face)[0]);
+
+    point(&mut face, (x, y));
+    point(&mut face, (x + 4.0, y));
+
+    assert_eq!(face.app.said, ["rests"]);
+
+    point(&mut face, (1.0, y));
+
+    assert_eq!(face.app.said, ["rests", "goes on"]);
+}
+
+#[test]
+fn the_cards_of_an_opened_stack_lie_in_the_same_lane_as_the_others() {
+    let face = told();
+
+    let cards = cards(&face);
+
+    assert_eq!(cards.len(), 2);
+    assert_eq!(cards[0].x, cards[1].x);
+    assert_eq!(cards[0].width, cards[1].width);
+}
+
+#[test]
+fn the_pointer_is_taken_only_where_cards_lie() {
+    let mut face = told();
+
+    face.go_on(Instant::now());
+
+    let taken = face.takes_input_at().map(<[vde_core::Rect]>::len);
+
+    assert_eq!(taken, Some(2));
 }

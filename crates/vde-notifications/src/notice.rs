@@ -1,9 +1,15 @@
 use std::time::Duration;
 
 use vde_core::Picture;
+use vde_toolkit::Art;
 
 const LONGEST_SUMMARY: usize = 160;
 const LONGEST_BODY: usize = 480;
+const LONGEST_PROGRAM: usize = 64;
+const LONGEST_PLACEHOLDER: usize = 80;
+
+pub const DEFAULT: &str = "default";
+pub const REPLY: &str = "inline-reply";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Urgency {
@@ -31,7 +37,11 @@ pub struct Notice {
     pub actions: Vec<Action>,
     pub urgency: Urgency,
     pub stays_after_an_action: bool,
-    pub picture: Option<Picture>,
+    pub picture: Option<Art>,
+    pub badge: Option<Picture>,
+    pub reply: Option<String>,
+    pub has_action_icons: bool,
+    pub was_never_shown: bool,
     pub came: u64,
     pub is_passing: bool,
     pub share: Option<Share>,
@@ -73,25 +83,45 @@ impl Urgency {
 
 impl Notice {
     pub fn new(program: &str, summary: &str, body: &str, actions: &[String]) -> Self {
+        const MOST_ACTIONS: usize = 8;
+        const LONGEST_NAME: usize = 40;
+        const LONGEST_KEY: usize = 256;
+
         Self {
-            program: program.trim().to_owned(),
+            program: shortened(program.trim(), LONGEST_PROGRAM),
             summary: shortened(summary.trim(), LONGEST_SUMMARY),
             body: shortened(plain(body).trim(), LONGEST_BODY),
             actions: actions
                 .as_chunks()
                 .0
                 .iter()
+                .filter(|[key, _]| key.len() <= LONGEST_KEY)
+                .take(MOST_ACTIONS)
                 .map(|[key, name]| Action {
                     key: key.clone(),
                     name: if name.trim().is_empty() {
                         "Open".to_owned()
                     } else {
-                        name.trim().to_owned()
+                        shortened(name.trim(), LONGEST_NAME)
                     },
                 })
                 .collect(),
             ..Self::default()
         }
+    }
+
+    pub fn answered_by(&self, placeholder: Option<&str>) -> Option<String> {
+        let asks = self.actions.iter().any(|action| action.key == REPLY);
+        let named = placeholder.map(str::trim).filter(|text| !text.is_empty());
+
+        asks.then(|| {
+            let usual = || format!("Reply to {}", self.summary);
+
+            shortened(
+                &named.map_or_else(usual, str::to_owned),
+                LONGEST_PLACEHOLDER,
+            )
+        })
     }
 }
 
@@ -183,6 +213,25 @@ mod tests {
             .collect();
 
         assert_eq!(named, [("default", "Open"), ("reply", "Reply")]);
+    }
+
+    #[test]
+    fn a_program_cannot_hang_more_on_a_notice_than_fits() {
+        let many: Vec<String> = (0..100).map(|at| format!("action {at}")).collect();
+        let notice = Notice::new(&"p".repeat(500), "", "", &many);
+
+        assert_eq!(notice.actions.len(), 8);
+        assert_eq!(notice.program.chars().count(), 65);
+    }
+
+    #[test]
+    fn a_field_to_answer_in_is_there_only_for_who_asked_for_one() {
+        let asks = ["inline-reply", "Reply"].map(str::to_owned);
+        let notice = Notice::new("Chat", "Mira", "", &asks);
+
+        assert_eq!(notice.answered_by(None).as_deref(), Some("Reply to Mira"));
+        assert_eq!(notice.answered_by(Some("Write")).as_deref(), Some("Write"));
+        assert_eq!(Notice::new("Chat", "Mira", "", &[]).answered_by(None), None);
     }
 
     #[test]

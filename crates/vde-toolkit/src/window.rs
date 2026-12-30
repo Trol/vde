@@ -415,6 +415,8 @@ impl<A: App> Window<A> {
             }
         }
 
+        self.stage.takes_input_at(self.face.takes_input_at());
+
         let extent = self.face.extent;
         let window = extent.window();
         let margins = extent.margins();
@@ -592,8 +594,12 @@ impl<A: App> Window<A> {
                 self.wire.take_what_hangs(takes);
             }
 
-            Event::Presented { .. } | Event::Focused(_) | Event::Carried(_) | Event::Dragged(_) => {
-            }
+            Event::Focused(false) => self.face.left_the_keys(now),
+
+            Event::Presented { .. }
+            | Event::Focused(true)
+            | Event::Carried(_)
+            | Event::Dragged(_) => {}
         }
 
         self.do_what_is_wished();
@@ -683,6 +689,7 @@ impl<A: App> Window<A> {
                 Wish::ComeForward(token) => self.wire.come_forward(token),
                 Wish::Maximize => self.wire.maximize(!extent.states.is_maximized),
                 Wish::FillTheScreen(on) => self.wire.fill_the_screen(on),
+                Wish::TakeTheKeys(wanted) => self.wire.asks_for_the_keys(wanted),
 
                 Wish::CopyFiles(files) => self.wire.copy_files(&files),
                 Wish::ForgetTheCut => self.wire.forget_the_cut(),

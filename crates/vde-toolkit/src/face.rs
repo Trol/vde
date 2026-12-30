@@ -17,7 +17,7 @@ use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use vde_config::{Settings, TitleBars, Windows};
 use vde_core::{Edge, Modifiers, Picture, Secret};
 use vde_theme::{Appearance, Theme, Wear};
-use vde_wayland::{Can, SCALE_ONE, States};
+use vde_wayland::{Can, SCALE_ONE, Sides, States};
 use vde_widgets::{
     Around, Asked, Beside, Chrome, ChromeLook, Entry, Icon, Measure, Menu, Message, Palette, Panel,
     Part, Question, Rect, Room, SecretField, Seen, Shape, Sketch, TabId, TextField, Thickness,
@@ -36,8 +36,9 @@ use crate::{
     app::{App, Asking, Command, Heeded, Input, Place, TabAsked, TitleButton},
     desk::{Desk, Wish},
     editor::Viewports,
-    element::{Element, ShownField},
+    element::{Element, ShownField, Turned},
     extent::Extent,
+    news::Lies,
     page::{AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions, Widened},
 };
 
@@ -115,6 +116,12 @@ enum Holding {
         aside: f32,
         has_moved: bool,
     },
+    Swiped {
+        who: u64,
+        from: f32,
+        aside: f32,
+        has_moved: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -187,6 +194,9 @@ pub struct Face<A: App> {
     has_closed: Option<(u64, Instant)>,
     hint: Option<Hint>,
     rests_at: Option<Instant>,
+    rests_on: Option<(u64, Turned<A::Message, bool>)>,
+    came_under: Option<(f64, f64)>,
+    takes: Vec<vde_core::Rect>,
     message: Option<Message>,
     fields: Fields,
     editors: Viewports,
@@ -305,6 +315,9 @@ impl<A: App> Face<A> {
             has_closed: None,
             hint: None,
             rests_at: None,
+            rests_on: None,
+            came_under: None,
+            takes: Vec::new(),
             message: None,
             fields: Fields::new(),
             editors: Viewports::new(),
@@ -456,7 +469,20 @@ impl<A: App> Face<A> {
         }
     }
 
-    pub fn fits(&mut self, extent: Extent, measure: Option<Measure>) {
+    pub fn fits(&mut self, mut extent: Extent, measure: Option<Measure>) {
+        if self.app.place() == Place::Notices {
+            extent.states.tiled = Sides {
+                left: true,
+                right: true,
+                top: true,
+                bottom: true,
+            };
+        }
+
+        if (extent.width, extent.height) != (self.extent.width, self.extent.height) {
+            self.came_under = None;
+        }
+
         self.extent = extent;
         self.measure = measure.unwrap_or_else(|| self.measure.clone());
         self.is_stale = true;
@@ -543,6 +569,7 @@ impl<A: App> Face<A> {
 
         self.show_the_hint(now);
         self.tell_of_the_rest(now);
+        self.lets_go_of_what_is_rested_on(now);
         self.coast(now);
         self.glide_on(now);
         self.step_on(now);
@@ -1115,6 +1142,9 @@ impl<A: App> Face<A> {
                     striking: self.striking,
                     shuffled: self.shuffled(),
                     bar_held: self.bar_held(),
+                    hovered: self.rests_on.as_ref().map(|(who, _)| *who),
+                    swiped: self.swiped(),
+                    slides: self.slides(),
                     widened: self.widened(),
                     raised: match &self.over {
                         Some(Over::Leaf(open)) => Some(open.name),
@@ -1145,6 +1175,7 @@ impl<A: App> Face<A> {
                 self.page = page;
                 self.keep_the_regions();
                 self.tell_what_was_marked();
+                self.keep_where_input_is_taken();
 
                 let has_been_followed = self.follow_the_cursor();
                 let has_been_kept = self.keeps_what_is_under_the_pointer();
@@ -1228,6 +1259,44 @@ impl<A: App> Face<A> {
             self.composing = composing;
         } else {
             self.risen_typed_at = None;
+        }
+    }
+
+    fn slides(&self) -> f32 {
+        const FROM_THE_SIDE: f32 = 24.0;
+
+        match &self.view {
+            Element::Pile(Lies::Start, _) => -FROM_THE_SIDE,
+            Element::Pile(Lies::End, _) => FROM_THE_SIDE,
+            _ => 0.0,
+        }
+    }
+
+    fn keep_where_input_is_taken(&mut self) {
+        if self.app.place() != Place::Notices {
+            return;
+        }
+
+        self.takes = self
+            .page
+            .cards
+            .iter()
+            .map(|(_, rect, _)| {
+                self.extent
+                    .on_the_surface(rect.shared_with(&self.page.view))
+            })
+            .collect();
+    }
+
+    pub fn takes_input_at(&self) -> Option<&[vde_core::Rect]> {
+        (self.app.place() == Place::Notices).then_some(&self.takes)
+    }
+
+    pub fn left_the_keys(&mut self, now: Instant) {
+        if self.app.place() == Place::Notices {
+            self.focused = None;
+            self.app.keys_left(&mut self.desk);
+            self.take_back(now);
         }
     }
 

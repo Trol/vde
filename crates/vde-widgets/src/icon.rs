@@ -156,6 +156,9 @@ outlines! {
     Broom => "broom",
     Link => "link",
     Paragraph => "text-align-left",
+    BatteryWarning => "battery-warning",
+    Send => "paper-plane-right",
+    MicrophoneOff => "microphone-slash",
 }
 
 impl Icon {
@@ -331,6 +334,9 @@ mod tests {
             Icon::Broom,
             Icon::Link,
             Icon::Paragraph,
+            Icon::BatteryWarning,
+            Icon::Send,
+            Icon::MicrophoneOff,
         ] {
             for side in [12, 14, 56] {
                 let pixels = icon.drawn(side);

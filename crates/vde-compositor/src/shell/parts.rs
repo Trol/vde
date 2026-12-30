@@ -71,6 +71,7 @@ pub struct ShellPart {
     is_accepted: bool,
     is_shown: bool,
     card: Option<Rect>,
+    wants_keys: bool,
 }
 
 impl Station {
@@ -292,11 +293,8 @@ impl Shell {
     fn gets_the_keys(&self, part: &ShellPart) -> bool {
         match part.station {
             Station::Overlay => true,
-            Station::Wallpaper
-            | Station::Panel { .. }
-            | Station::Notices
-            | Station::List
-            | Station::Lock => false,
+            Station::Wallpaper | Station::Panel { .. } | Station::List | Station::Lock => false,
+            Station::Notices => part.wants_keys && self.clicked == Some(part.surface),
 
             Station::Layered(layered) => match layered.wants {
                 Wants::NoKeys => false,
@@ -327,13 +325,14 @@ impl Shell {
         let clicked = below.map(|id| self.root_of(id)).filter(|root| {
             self.parts.iter().any(|part| {
                 part.surface == *root
-                    && matches!(
-                        part.station,
-                        Station::Layered(Layered {
-                            wants: Wants::KeysOnceClicked,
-                            ..
-                        })
-                    )
+                    && (part.wants_keys
+                        || matches!(
+                            part.station,
+                            Station::Layered(Layered {
+                                wants: Wants::KeysOnceClicked,
+                                ..
+                            })
+                        ))
             })
         });
 
@@ -341,6 +340,26 @@ impl Shell {
             self.clicked = clicked;
             self.focus();
         }
+    }
+
+    fn give_keys_to_notices(&mut self, id: SurfaceId, wanted: bool) {
+        let Some(part) = self
+            .parts
+            .iter_mut()
+            .find(|part| part.surface == id && part.station == Station::Notices)
+        else {
+            return;
+        };
+
+        part.wants_keys = wanted;
+
+        if wanted {
+            self.clicked = Some(id);
+        } else if self.clicked == Some(id) {
+            self.clicked = None;
+        }
+
+        self.focus();
     }
 
     pub(super) fn next_of_a_layer(&mut self, id: SurfaceId) -> Option<&mut Layered> {
@@ -780,6 +799,7 @@ impl Shell {
             is_accepted: false,
             is_shown: false,
             card: None,
+            wants_keys: false,
         });
         true
     }
@@ -1054,6 +1074,10 @@ impl Dispatch<VdeShellSurfaceV1, Option<SurfaceId>> for Shell {
 
             vde_shell_surface_v1::Request::GetPopup { popup } => {
                 shell.give_to_a_part(&popup, id);
+            }
+
+            vde_shell_surface_v1::Request::TakeKeys { wanted } => {
+                shell.give_keys_to_notices(id, wanted != 0);
             }
 
             vde_shell_surface_v1::Request::Card {

@@ -16,6 +16,7 @@ use vde_core::Rgb;
 
 use crate::{Along, Coming, Entrance, Glider, Hop, Moving, PaneId, Rect, Shape, Tint};
 
+const DRAINS_NO_OFTENER: Duration = Duration::from_millis(50);
 const A_STEP_AROUND: Duration = Duration::from_millis(300);
 const A_HOP: Duration = Duration::from_millis(1100);
 const LONGEST_STEP: f32 = 0.05;
@@ -917,7 +918,7 @@ impl Mover {
             tint,
             radius: rect.height / 2.0,
         });
-        self.wake_at(moment.now + whole.div_f32(rect.width.max(1.0)));
+        self.wake_at(moment.now + whole.div_f32(rect.width.max(1.0)).max(DRAINS_NO_OFTENER));
     }
 
     fn glowed(&mut self, who: u64, tint: Tint, is_on: bool, now: Instant) -> Option<Tint> {

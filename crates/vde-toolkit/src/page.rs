@@ -4,6 +4,7 @@ mod canvas;
 mod cards;
 mod editor;
 mod framed;
+mod news;
 mod offers;
 mod plates;
 mod railed;
@@ -23,6 +24,7 @@ use vde_widgets::{
 pub use self::{
     bars::{Bar, BarOf},
     canvas::{Canvases, Easel, Seeing},
+    news::ground_of_cards,
     offers::TALL_DROP_DOWN,
 };
 use self::{
@@ -120,6 +122,9 @@ pub struct Look<'a> {
     pub canvases: &'a Canvases,
     pub bar_held: Option<BarOf>,
     pub widened: Option<(Widened, f32)>,
+    pub hovered: Option<u64>,
+    pub swiped: Option<(u64, f32)>,
+    pub slides: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,6 +193,11 @@ pub enum Deed<M> {
         grabs: Option<Rect>,
     },
     Widen(Widening<M>),
+    Card {
+        pressed: Option<M>,
+        dismissed: M,
+        width: f32,
+    },
     OpenTheMenu,
     Offer(Offers<M>),
     Raise(&'static str),
@@ -224,8 +234,12 @@ pub struct Region {
     pub is_beside_the_page: bool,
 }
 
+pub type Carded<M> = (u64, Rect, Option<Turned<M, bool>>);
+
 pub struct Page<M> {
     pub view: Rect,
+    pub cards: Vec<Carded<M>>,
+    pub begins: Vec<(u64, M)>,
     pub targets: Vec<Target<M>>,
     pub regions: Vec<Region>,
     pub easels: Vec<(u64, Easel)>,
@@ -258,6 +272,8 @@ struct Pen<'a, 'b, M> {
     is_dimmed: bool,
     is_told_beside: bool,
     holds: Vec<u64>,
+    cards: Vec<Carded<M>>,
+    begins: Vec<(u64, M)>,
     targets: Vec<Target<M>>,
 }
 
@@ -265,6 +281,8 @@ impl<M> Default for Page<M> {
     fn default() -> Self {
         Self {
             view: Rect::default(),
+            cards: Vec::new(),
+            begins: Vec::new(),
             targets: Vec::new(),
             regions: Vec::new(),
             easels: Vec::new(),
@@ -361,6 +379,8 @@ impl<M: Clone> Page<M> {
             is_dimmed: false,
             is_told_beside: false,
             holds: Vec::new(),
+            cards: Vec::new(),
+            begins: Vec::new(),
             targets: Vec::new(),
         };
 
@@ -368,6 +388,7 @@ impl<M: Clone> Page<M> {
 
         let (targets, regions) = (pen.targets, pen.regions);
         let (easels, marks, zooms, holds) = (pen.easels, pen.marks, pen.zooms, pen.holds);
+        let (cards, begins) = (pen.cards, pen.begins);
 
         on.clip_to(outer);
 
@@ -381,6 +402,8 @@ impl<M: Clone> Page<M> {
 
         Self {
             view,
+            cards,
+            begins,
             targets,
             regions,
             easels,
@@ -760,6 +783,13 @@ impl<M: Clone> Pen<'_, '_, M> {
                     self.draw(element, rect, named((who, place)));
                 }
             }
+
+            Element::News(news) => self.draw_news(news, rect),
+            Element::Level(level) => self.draw_a_level(level, rect),
+            Element::Caption(caption) => self.draw_a_caption(caption, rect),
+            Element::Waiting(key, text) => self.draw_what_waits(*key, text, rect),
+            Element::Hollow(icon, title, about) => self.draw_nothing(*icon, title, about, rect),
+            Element::Pile(lies, all) => self.draw_a_pile(*lies, all, rect, who),
 
             Element::Card(inner) => {
                 let radius = self.on.of(RADIUS + 3.0);
@@ -2398,6 +2428,10 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
 
         Element::Card(inner) => wide(inner, measure) + 2.0 * measure.of(AROUND),
 
+        Element::News(_) | Element::Level(_) | Element::Caption(_) | Element::Waiting(..) => {
+            news::width_of_a_card(element, measure).unwrap_or(f32::MAX)
+        }
+
         Element::AtMost(most, inner) => {
             let wanted = wide(inner, measure);
 
@@ -2435,6 +2469,8 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Facts(_)
         | Element::Toggled(..)
         | Element::Strip(_)
+        | Element::Hollow(..)
+        | Element::Pile(..)
         | Element::Parting => f32::MAX,
     }
 }
@@ -2550,6 +2586,26 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         }
 
         Element::AtMost(_, inner) | Element::Middle(inner) => tall(inner, width, measure),
+        Element::News(news) => news::tall_of_news(news, width, measure),
+        Element::Level(_) => news::tall_of_a_level(measure),
+        Element::Caption(caption) => news::tall_of_a_caption(caption, measure),
+        Element::Waiting(..) => news::tall_of_what_waits(measure),
+        Element::Hollow(..) => news::tall_of_nothing(measure),
+
+        Element::Pile(_, all) => {
+            let within = |element| {
+                news::width_of_a_card(element, measure)
+                    .unwrap_or(width)
+                    .min(width)
+            };
+            let between = measure.of(BETWEEN) * all.len().saturating_sub(1) as f32;
+
+            all.iter()
+                .map(|element| tall(element, within(element), measure))
+                .sum::<f32>()
+                + between
+        }
+
         Element::Spread => 0.0,
         Element::Canvas(canvas) => measure.of(canvas.tall),
         Element::Parting | Element::Rule => measure.of(BETWEEN),
@@ -2857,6 +2913,9 @@ mod tests {
                 shuffled: None,
                 raised: None,
                 bar_held: None,
+                hovered: None,
+                swiped: None,
+                slides: 0.0,
             },
             &mut sketch,
         )

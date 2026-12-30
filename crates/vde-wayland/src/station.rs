@@ -56,6 +56,12 @@ impl Frame {
         }
     }
 
+    pub fn asks_for_the_keys(&self, wanted: bool) {
+        if let Self::Part(part) = self {
+            part.take_keys(u32::from(wanted));
+        }
+    }
+
     pub fn acknowledge(&self, serial: u32) {
         match self {
             Self::Window(window) | Self::Popup(Raised { shell: window, .. }) => {

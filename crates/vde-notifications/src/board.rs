@@ -4,10 +4,12 @@ use std::{
 };
 
 use parking_lot::{Condvar, Mutex};
+use vde_toolkit::Left;
 
 use crate::{
     error::{Error, Result},
-    notice::Notice,
+    notice::{Notice, Urgency},
+    picture,
 };
 
 const MOST: usize = 50;
@@ -24,14 +26,25 @@ pub enum Why {
 pub enum Said {
     Closed { id: u32, why: Why },
     Chosen { id: u32, action: String },
+    Replied { id: u32, text: String },
     Missed { count: usize },
 }
 
 type Tells = Box<dyn Fn() + Send>;
 
+#[derive(Clone, Debug)]
+pub struct Seen {
+    pub notice: Notice,
+    pub left: Option<Left>,
+    pub age: Duration,
+}
+
 struct Shown {
     notice: Notice,
     ends: Option<Instant>,
+    lasts: Option<Duration>,
+    rests: Option<Duration>,
+    came: Instant,
 }
 
 struct Pinned {
@@ -75,6 +88,51 @@ fn due(
     (expired, next)
 }
 
+impl Shown {
+    fn rest(&mut self, now: Instant) {
+        if let Some(ends) = self.ends.take() {
+            self.rests = Some(ends.saturating_duration_since(now));
+        }
+    }
+
+    fn go_on(&mut self, now: Instant) {
+        if let Some(rests) = self.rests.take() {
+            self.ends = ends_at(now, Some(rests));
+        }
+    }
+
+    fn left(&self) -> Option<Left> {
+        let lasts = self.lasts.filter(|lasts| !lasts.is_zero())?;
+
+        match (self.ends, self.rests) {
+            (Some(until), _) => Some(Left::Runs {
+                from: until.checked_sub(lasts)?,
+                until,
+            }),
+            (None, Some(rests)) => Some(Left::Rests(
+                (rests.as_secs_f32() / lasts.as_secs_f32()).min(1.0),
+            )),
+            (None, None) => None,
+        }
+    }
+
+    fn turns_older_at(&self, now: Instant) -> Option<Instant> {
+        const MINUTE: u64 = 60;
+        const HOUR: u64 = 60 * MINUTE;
+        const DAY: u64 = 24 * HOUR;
+
+        let age = now.saturating_duration_since(self.came).as_secs();
+        let step = match age {
+            ..HOUR => MINUTE,
+            HOUR..DAY => HOUR,
+            _ => DAY,
+        };
+
+        self.came
+            .checked_add(Duration::from_secs((age / step + 1) * step))
+    }
+}
+
 impl Pinned {
     fn numbered(&mut self, notice: Notice, replaces: u32) -> Notice {
         let id = if replaces == 0 {
@@ -99,8 +157,26 @@ impl Pinned {
             || self.missed.iter().any(|known| known.id == id)
     }
 
-    fn earliest_end(&self) -> Option<Instant> {
-        self.notices.iter().filter_map(|shown| shown.ends).min()
+    fn next_turn_of_an_age(&self, now: Instant) -> Option<Instant> {
+        self.notices
+            .iter()
+            .filter_map(|shown| shown.turns_older_at(now))
+            .min()
+    }
+
+    fn keeps_few_wide_pictures(&mut self) {
+        const MOST_WIDE: usize = 6;
+
+        let wide = self
+            .notices
+            .iter_mut()
+            .rev()
+            .filter_map(|shown| shown.notice.picture.as_mut())
+            .filter(|art| art.is_wide);
+
+        for art in wide.skip(MOST_WIDE) {
+            *art = picture::face_of(&art.picture, false);
+        }
     }
 }
 
@@ -123,11 +199,25 @@ impl Board {
     pub fn pin(&self, notice: Notice, replaces: u32, ends: Option<Instant>) -> u32 {
         let mut pinned = self.pinned.lock();
 
-        let earliest = pinned.earliest_end();
+        let now = Instant::now();
         let notice = pinned.numbered(notice, replaces);
         let id = notice.id;
         let was_missed = pinned.missed.len();
-        let shown = Shown { notice, ends };
+        let is_resting = pinned
+            .notices
+            .iter()
+            .any(|shown| shown.notice.id == id && shown.rests.is_some());
+        let mut shown = Shown {
+            notice,
+            ends,
+            lasts: ends.map(|ends| ends.saturating_duration_since(now)),
+            rests: None,
+            came: now,
+        };
+
+        if is_resting {
+            shown.rest(now);
+        }
 
         pinned.missed.retain(|known| known.id != id);
 
@@ -139,6 +229,8 @@ impl Board {
             Some(known) => *known = shown,
             None => pinned.notices.push(shown),
         }
+
+        pinned.keeps_few_wide_pictures();
 
         let over = pinned.notices.len().saturating_sub(MOST);
         let gone: Vec<Notice> = pinned
@@ -153,12 +245,7 @@ impl Board {
             self.count(&pinned);
         }
 
-        if let Some(ends) = ends
-            && earliest.is_none_or(|earliest| ends < earliest)
-        {
-            self.clock.notify_one();
-        }
-
+        self.clock.notify_one();
         self.tell(&pinned);
         id
     }
@@ -166,7 +253,10 @@ impl Board {
     pub fn miss(&self, notice: Notice, replaces: u32) -> u32 {
         let mut pinned = self.pinned.lock();
 
-        let notice = pinned.numbered(notice, replaces);
+        let notice = Notice {
+            was_never_shown: true,
+            ..pinned.numbered(notice, replaces)
+        };
         let id = notice.id;
 
         pinned.notices.retain(|known| known.notice.id != id);
@@ -246,11 +336,17 @@ impl Board {
                 return;
             }
 
-            let next = self.expire_due(&mut pinned, Instant::now());
+            let now = Instant::now();
+            let expiry = self.expire_due(&mut pinned, now);
+            let turn = pinned.next_turn_of_an_age(now);
 
-            match next {
+            match expiry.into_iter().chain(turn).min() {
                 Some(until) => {
                     self.clock.wait_until(&mut pinned, until);
+
+                    if turn.is_some_and(|turn| turn <= Instant::now()) {
+                        self.tell(&pinned);
+                    }
                 }
 
                 None => {
@@ -258,6 +354,76 @@ impl Board {
                 }
             }
         }
+    }
+
+    pub fn rests(&self, ids: &[u32]) {
+        let mut pinned = self.pinned.lock();
+        let now = Instant::now();
+
+        for shown in &mut pinned.notices {
+            if ids.contains(&shown.notice.id) {
+                shown.rest(now);
+            } else {
+                shown.go_on(now);
+            }
+        }
+
+        self.clock.notify_one();
+    }
+
+    pub fn silence(&self, program: &str) {
+        let mut pinned = self.pinned.lock();
+
+        let gone: Vec<Notice> = pinned
+            .notices
+            .extract_if(.., |shown| {
+                shown.notice.program.eq_ignore_ascii_case(program)
+                    && shown.notice.urgency != Urgency::Critical
+            })
+            .map(|shown| shown.notice)
+            .collect();
+
+        if gone.is_empty() {
+            return;
+        }
+
+        self.set_aside(&mut pinned, gone);
+        self.tell(&pinned);
+    }
+
+    pub fn reply(&self, id: u32, text: &str) {
+        let Some(stays) = self
+            .notices()
+            .iter()
+            .find(|notice| notice.id == id && notice.reply.is_some())
+            .map(|notice| notice.stays_after_an_action)
+        else {
+            return;
+        };
+
+        self.say(Said::Replied {
+            id,
+            text: text.to_owned(),
+        });
+
+        if !stays {
+            self.close(&[id], Why::Dismissed);
+        }
+    }
+
+    pub fn shown(&self) -> Vec<Seen> {
+        let now = Instant::now();
+
+        self.pinned
+            .lock()
+            .notices
+            .iter()
+            .map(|shown| Seen {
+                notice: shown.notice.clone(),
+                left: shown.left(),
+                age: now.saturating_duration_since(shown.came),
+            })
+            .collect()
     }
 
     pub fn choose(&self, id: u32, action: &str) {
@@ -329,7 +495,13 @@ impl Board {
         let (passing, kept): (Vec<Notice>, Vec<Notice>) =
             gone.into_iter().partition(|notice| notice.is_passing);
 
-        pinned.missed.extend(kept);
+        pinned.missed.extend(kept.into_iter().map(|mut notice| {
+            if let Some(art) = notice.picture.as_mut().filter(|art| art.is_wide) {
+                *art = picture::face_of(&art.picture, false);
+            }
+
+            notice
+        }));
 
         let over = pinned.missed.len().saturating_sub(MOST_MISSED);
 
@@ -373,8 +545,15 @@ mod tests {
         time::{Duration, Instant},
     };
 
+    use vde_core::{Pixels, Size};
+    use vde_toolkit::Left;
+
     use super::{Board, MOST, Said, Why, due, ends_at};
-    use crate::{error::Error, notice::Notice};
+    use crate::{
+        error::Error,
+        notice::{Notice, Urgency},
+        picture::art_of,
+    };
 
     fn board() -> (Board, Receiver<Said>) {
         let (says, said) = channel();
@@ -419,6 +598,91 @@ mod tests {
             ]
         );
         assert!(said.try_recv().is_err());
+    }
+
+    #[test]
+    fn time_rests_under_the_pointer_and_goes_on_with_what_was_left() {
+        let (board, _said) = board();
+        let lasts = Duration::from_secs(100);
+        let now = Instant::now();
+
+        let first = board.pin(notice("First"), 0, Some(now + lasts));
+        let second = board.pin(notice("Second"), 0, Some(now + lasts));
+        let left = |id| {
+            board
+                .shown()
+                .into_iter()
+                .find(|seen| seen.notice.id == id)
+                .and_then(|seen| seen.left)
+                .unwrap()
+        };
+
+        board.rests(&[first]);
+
+        assert!(matches!(left(first), Left::Rests(share) if share > 0.9));
+        assert!(matches!(left(second), Left::Runs { .. }));
+
+        board.expire_at(now + lasts * 2);
+
+        assert_eq!(board.notices().len(), 1);
+        assert_eq!(board.notices()[0].id, first);
+
+        board.rests(&[]);
+
+        assert!(matches!(
+            left(first),
+            Left::Runs { from, until }
+                if until - from >= lasts - Duration::from_millis(1) && until <= Instant::now() + lasts
+        ));
+    }
+
+    #[test]
+    fn a_silenced_program_takes_what_it_shows_to_the_centre_but_not_what_is_urgent() {
+        let (board, _said) = board();
+        let urgent = Notice {
+            urgency: Urgency::Critical,
+            ..notice("Urgent")
+        };
+
+        let plain = board.pin(notice("Plain"), 0, None);
+        let urgent = board.pin(urgent, 0, None);
+
+        board.silence("program");
+
+        let shown: Vec<u32> = board.notices().iter().map(|notice| notice.id).collect();
+        let missed: Vec<u32> = board.missed().iter().map(|notice| notice.id).collect();
+
+        assert_eq!(shown, [urgent]);
+        assert_eq!(missed, [plain]);
+    }
+
+    #[test]
+    fn an_answer_is_sent_only_where_one_was_asked_for_and_then_the_notice_goes() {
+        let (board, said) = board();
+        let asking = Notice {
+            reply: Some("Reply".to_owned()),
+            ..notice("Asking")
+        };
+
+        let plain = board.pin(notice("Plain"), 0, None);
+        let asking = board.pin(asking, 0, None);
+
+        board.reply(plain, "Hello");
+        board.reply(asking, "Hello");
+
+        assert_eq!(
+            said.try_iter().collect::<Vec<_>>(),
+            [
+                Said::Replied {
+                    id: asking,
+                    text: "Hello".to_owned()
+                },
+                Said::Closed {
+                    id: asking,
+                    why: Why::Dismissed
+                }
+            ]
+        );
     }
 
     #[test]
@@ -472,6 +736,38 @@ mod tests {
         assert_eq!(board.notices().len(), MOST);
         assert_eq!(board.notices()[0].id, 4);
         assert_eq!(said.try_iter().last(), Some(Said::Missed { count: 3 }));
+    }
+
+    #[test]
+    fn only_the_newest_few_notices_keep_a_wide_picture() {
+        let (board, _said) = board();
+        let pixels = Pixels::clear(Size {
+            width: 400,
+            height: 200,
+        });
+
+        for _ in 0..10 {
+            let shown = Notice {
+                picture: Some(art_of(&pixels, false)),
+                ..notice("View")
+            };
+
+            board.pin(shown, 0, None);
+        }
+
+        let wide: Vec<bool> = board
+            .notices()
+            .iter()
+            .filter_map(|one| one.picture.as_ref())
+            .map(|art| art.is_wide)
+            .collect();
+
+        assert_eq!(
+            wide,
+            [
+                false, false, false, false, true, true, true, true, true, true
+            ]
+        );
     }
 
     #[test]

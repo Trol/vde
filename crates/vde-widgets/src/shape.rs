@@ -162,6 +162,9 @@ pub enum Icon {
     Broom,
     Link,
     Paragraph,
+    BatteryWarning,
+    Send,
+    MicrophoneOff,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -410,4 +413,23 @@ pub enum Shape {
     },
     ClipTo(Option<Rect>),
     Moving(Moving),
+}
+
+impl Shape {
+    pub fn fade(&mut self, by: f32) {
+        match self {
+            Self::Picture { opacity, .. } | Self::Specimen { opacity, .. } => *opacity *= by,
+            Self::Fill { tint, .. }
+            | Self::Light { tint, .. }
+            | Self::Border { tint, .. }
+            | Self::Shadow { tint, .. }
+            | Self::Text { tint, .. }
+            | Self::Icon { tint, .. }
+            | Self::Named { tint, .. }
+            | Self::Moving(Moving::Drain { tint, .. } | Moving::Glow { tint, .. }) => {
+                *tint = tint.faded(by);
+            }
+            Self::Moving(_) | Self::ClipTo(_) => {}
+        }
+    }
 }

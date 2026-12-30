@@ -5,7 +5,10 @@ use vde_document::{Action, Needle, Snapshot};
 use vde_syntax::Colouring;
 use vde_widgets::{Entry, Icon, Measure, Number, Rect, Size, Sketch, TextField};
 
-use crate::picking::Picks;
+use crate::{
+    news::{Caption, Level, Lies, News},
+    picking::Picks,
+};
 
 pub type Menus<M> = Rc<dyn Fn() -> Vec<Vec<Entry<M>>>>;
 pub type Turned<M, T> = Rc<dyn Fn(T) -> M>;
@@ -582,6 +585,12 @@ pub enum Element<M> {
     Canvas(Canvas<M>),
     Several(Way, Vec<Self>),
     Card(Box<Self>),
+    News(Box<News<M>>),
+    Level(Level),
+    Caption(Box<Caption<M>>),
+    Waiting(u64, String),
+    Hollow(Icon, String, String),
+    Pile(Lies, Vec<Self>),
     AtMost(f32, Box<Self>),
     Middle(Box<Self>),
     Told(String, Box<Self>),
@@ -685,6 +694,16 @@ impl<M> fmt::Debug for Element<M> {
                 .field(all)
                 .finish(),
             Self::Card(inner) => formatter.debug_tuple("Card").field(inner).finish(),
+            Self::News(news) => named("News", &news.title),
+            Self::Level(level) => named("Level", &level.told),
+            Self::Caption(caption) => named("Caption", &caption.name),
+            Self::Waiting(_, text) => named("Waiting", text),
+            Self::Hollow(_, title, _) => named("Hollow", title),
+            Self::Pile(lies, all) => formatter
+                .debug_tuple("Pile")
+                .field(lies)
+                .field(all)
+                .finish(),
             Self::AtMost(wide, inner) => formatter
                 .debug_tuple("AtMost")
                 .field(wide)
@@ -1075,9 +1094,11 @@ impl<M> Element<M> {
                 }
             }
 
-            Self::Several(_, all) | Self::Rows(all) | Self::Snug(all) | Self::Bar(all) => {
-                all.iter().for_each(|element| element.each_part(done))
-            }
+            Self::Several(_, all)
+            | Self::Pile(_, all)
+            | Self::Rows(all)
+            | Self::Snug(all)
+            | Self::Bar(all) => all.iter().for_each(|element| element.each_part(done)),
 
             Self::Afloat(below, afloat) => {
                 below.each_part(done);
@@ -1117,6 +1138,11 @@ impl<M> Element<M> {
             } => done(ShownField::Plain(typing)),
 
             Self::Secret(typing) | Self::Pill(typing) => done(ShownField::Secret(typing)),
+            Self::News(news) => {
+                if let Some(reply) = &news.reply {
+                    done(ShownField::Plain(&reply.typing));
+                }
+            }
             _ => {}
         });
     }

@@ -347,6 +347,7 @@ impl<A: App> Face<A> {
             Key::Escape => {
                 self.focused = None;
                 self.is_led_by_keys = false;
+                self.left_the_keys(now);
                 return;
             }
 
@@ -428,7 +429,8 @@ impl<A: App> Face<A> {
                     | Deed::Strike(_)
                     | Deed::Zoom { .. }
                     | Deed::Copy(_)
-                    | Deed::LeaveTheAbout,
+                    | Deed::LeaveTheAbout
+                    | Deed::Card { .. },
                 ),
                 key,
             ) if is_enter(key) || key == Key::Letter(' ') => {

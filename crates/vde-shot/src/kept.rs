@@ -28,8 +28,8 @@ const DBUS: &str = "org.freedesktop.DBus";
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_AT: &str = "/org/freedesktop/Notifications";
 const OPENS: &str = "default";
-const EDITS: &str = "edit";
-const SHOWS: &str = "folder";
+const EDITS: &str = "document-edit";
+const SHOWS: &str = "folder-open";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Offer {
@@ -345,7 +345,10 @@ async fn notice(path: &Path, offer: Offer) -> zbus::Result<()> {
         actions.extend([SHOWS, "Show in its folder"]);
     }
 
-    let hints = HashMap::from([("image-path", Variant::from(path.display().to_string()))]);
+    let hints = HashMap::from([
+        ("image-path", Variant::from(path.display().to_string())),
+        ("action-icons", Variant::from(true)),
+    ]);
     let number: u32 = bus
         .call_method(
             Some(NOTIFICATIONS),

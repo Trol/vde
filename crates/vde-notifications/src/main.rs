@@ -1,9 +1,13 @@
 mod board;
+mod cards;
 mod error;
 mod notice;
+mod picture;
 mod service;
 
 use std::{
+    collections::HashSet,
+    path::PathBuf,
     process::ExitCode,
     sync::{Arc, mpsc::channel},
     thread,
@@ -11,25 +15,116 @@ use std::{
 
 use vde_core::Size;
 use vde_toolkit::{
-    App, Desk, Element, News, Place, Ready, Sign, Tone, config::Settings, widgets::Icon,
+    App, Desk, Element, Lies, Place, Ready,
+    config::{Corner, Settings},
 };
 
 use crate::{
     board::{Board, Why},
+    cards::{Draft, Looked},
     error::Result,
-    notice::{Notice, Share, Urgency},
 };
 
 struct Notifications {
     board: Arc<Board>,
     at_most: usize,
+    corner: Corner,
+    opened: Option<String>,
+    unfolded: HashSet<u32>,
+    rested: Option<Rested>,
+    draft: Option<Draft>,
+    settings_at: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Rested {
+    One(u32),
+    Stack(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Message {
     Changed,
     Dismiss(u32),
+    Clear(Vec<u32>),
     Choose(u32, String),
+    Rests(Rested, bool),
+    Open(String),
+    Fold,
+    Unfold(u32),
+    Begin(u32),
+    Write(u32, String),
+    Send(u32),
+    Silence(String),
+    ShowTheSettings,
+}
+
+impl Notifications {
+    fn new(board: Arc<Board>, settings: &Settings) -> Self {
+        Self {
+            board,
+            at_most: at_most(settings),
+            corner: settings.notifications.corner,
+            opened: None,
+            unfolded: HashSet::new(),
+            rested: None,
+            draft: None,
+            settings_at: None,
+        }
+    }
+
+    fn rest_what_is_looked_at(&mut self, desk: &mut Desk<Message>) {
+        let shown = self.board.notices();
+
+        if self
+            .draft
+            .as_ref()
+            .is_some_and(|draft| !shown.iter().any(|notice| notice.id == draft.id))
+        {
+            self.draft = None;
+            desk.takes_the_keys(false);
+        }
+
+        let looked_at = shown.iter().filter(|notice| match &self.rested {
+            Some(Rested::One(id)) => notice.id == *id,
+            Some(Rested::Stack(program)) => notice.program == *program,
+            None => false,
+        });
+        let typed_into = self
+            .draft
+            .as_ref()
+            .filter(|draft| draft.is_typed_into)
+            .map(|draft| draft.id);
+
+        let ids: Vec<u32> = looked_at
+            .map(|notice| notice.id)
+            .chain(typed_into)
+            .collect();
+
+        self.board.rests(&ids);
+    }
+
+    fn silence(&self, program: &str) {
+        let (path, program) = (self.settings_at.clone(), program.to_owned());
+
+        self.board.silence(&program);
+
+        let written = move || {
+            let silence = |settings: &mut Settings| {
+                settings.notifications.silence(&program, true);
+            };
+            let done = match &path {
+                Some(path) => Settings::change_at(path, silence),
+                None => Settings::change(silence),
+            };
+
+            if let Err(error) = done {
+                eprintln!("vde-notifications: {program} could not be silenced: {error}");
+            }
+        };
+
+        thread::spawn(written);
+    }
 }
 
 impl App for Notifications {
@@ -44,8 +139,17 @@ impl App for Notifications {
     }
 
     fn size(&self) -> Size {
+        const CARD: i32 = 360;
+        const AROUND: i32 = 12;
+        const TO_DRAG_IN: i32 = 132;
+
+        let beside = match self.corner {
+            Corner::Top | Corner::Bottom => 2 * TO_DRAG_IN,
+            _ => AROUND + TO_DRAG_IN,
+        };
+
         Size {
-            width: 380,
+            width: CARD + beside,
             height: 100,
         }
     }
@@ -56,35 +160,105 @@ impl App for Notifications {
         self.board.tells(move || {
             post.send(Message::Changed);
         });
+        self.board.rests(&[]);
         desk.post().send(Message::Changed);
     }
 
     fn settled(&mut self, settings: &Settings, _: &mut Desk<Message>) {
         self.at_most = at_most(settings);
+        self.corner = settings.notifications.corner;
     }
 
     fn view(&self) -> Element<Message> {
-        let notices = self.board.notices();
-        let waiting = notices.len().saturating_sub(self.at_most);
-        let more = (waiting > 0)
-            .then(|| Element::card(Element::toned(format!("{waiting} more"), Tone::Faint)));
+        let lies = match self.corner {
+            Corner::TopLeft | Corner::BottomLeft => Lies::Start,
+            Corner::Top | Corner::Bottom => Lies::Middle,
+            Corner::TopRight | Corner::BottomRight => Lies::End,
+        };
+        let looked = Looked {
+            at_most: self.at_most,
+            newest_is_first: matches!(
+                self.corner,
+                Corner::TopLeft | Corner::Top | Corner::TopRight
+            ),
+            opened: self.opened.as_deref(),
+            unfolded: &self.unfolded,
+            draft: self.draft.as_ref(),
+        };
 
-        Element::column(
-            notices
-                .iter()
-                .take(self.at_most)
-                .map(card_of)
-                .chain(more)
-                .collect(),
-        )
+        Element::Pile(lies, cards::elements(&self.board.shown(), &looked))
+    }
+
+    fn keys_left(&mut self, desk: &mut Desk<Message>) {
+        if let Some(draft) = &mut self.draft
+            && draft.is_typed_into
+        {
+            draft.is_typed_into = false;
+            desk.takes_the_keys(false);
+            self.rest_what_is_looked_at(desk);
+        }
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Changed => {}
             Message::Dismiss(id) => self.board.close(&[id], Why::Dismissed),
+            Message::Clear(ids) => self.board.close(&ids, Why::Dismissed),
             Message::Choose(id, action) => self.board.choose(id, &action),
+            Message::Rests(rested, true) => self.rested = Some(rested),
+
+            Message::Rests(rested, false) => {
+                self.rested.take_if(|known| *known == rested);
+            }
+
+            Message::Open(program) => self.opened = Some(program),
+            Message::Fold => self.opened = None,
+
+            Message::Unfold(id) => {
+                if !self.unfolded.remove(&id) {
+                    self.unfolded.insert(id);
+                }
+            }
+
+            Message::Begin(id) => {
+                let text = self
+                    .draft
+                    .take()
+                    .filter(|draft| draft.id == id)
+                    .map_or_else(String::new, |draft| draft.text);
+
+                self.draft = Some(Draft {
+                    id,
+                    text,
+                    is_typed_into: true,
+                });
+                desk.takes_the_keys(true);
+            }
+
+            Message::Write(id, text) => {
+                self.draft = Some(Draft {
+                    id,
+                    text,
+                    is_typed_into: true,
+                });
+            }
+
+            Message::Send(id) => {
+                let written = self
+                    .draft
+                    .take_if(|draft| draft.id == id && !draft.text.trim().is_empty());
+
+                if let Some(draft) = written {
+                    self.board.reply(id, draft.text.trim());
+                    desk.takes_the_keys(false);
+                }
+            }
+
+            Message::Silence(program) => self.silence(&program),
+            Message::ShowTheSettings => show_the_settings(),
         }
+
+        self.rest_what_is_looked_at(desk);
 
         if self.board.notices().is_empty() {
             desk.close();
@@ -96,58 +270,20 @@ fn at_most(settings: &Settings) -> usize {
     settings.notifications.at_most.clamp(1, 20) as usize
 }
 
-fn answer_of(notice: &Notice, share: Share) -> Element<Message> {
-    let icon = match notice.icon.as_str() {
-        "audio-volume-muted" => Icon::Silent,
-        "audio-volume-low" => Icon::Quiet,
-        "audio-volume-high" => Icon::Loud,
-        "microphone-sensitivity-muted" | "microphone-sensitivity-high" => Icon::Microphone,
-        "display-brightness" => Icon::Sun,
-        _ => Icon::Bell,
-    };
+fn show_the_settings() {
+    thread::spawn(|| {
+        let Some(mut settings) = vde_programs::own("vde-settings") else {
+            return;
+        };
 
-    Element::card(Element::row(vec![
-        Element::Sign(Sign::of(icon)),
-        Element::Progress(share.part()),
-        Element::toned(share.told(), Tone::Faint),
-    ]))
-}
+        settings.command = format!("{} --page \"Notifications\"", settings.command);
 
-fn card_of(notice: &Notice) -> Element<Message> {
-    if let Some(share) = notice.share.filter(|_| notice.is_passing) {
-        return answer_of(notice, share);
-    }
+        let started = vde_programs::start(&settings, &vde_toolkit::said_to_a_new_program());
 
-    let is_untitled = notice.summary.is_empty();
-
-    News {
-        picture: notice.picture.clone(),
-        title: if is_untitled {
-            notice.program.clone()
-        } else {
-            notice.summary.clone()
-        },
-        is_urgent: notice.urgency == Urgency::Critical,
-        told: if is_untitled {
-            String::new()
-        } else {
-            notice.program.clone()
-        },
-        body: notice.body.clone(),
-        share: notice.share.map(Share::part),
-        actions: notice
-            .actions
-            .iter()
-            .map(|action| {
-                (
-                    action.name.clone(),
-                    Message::Choose(notice.id, action.key.clone()),
-                )
-            })
-            .collect(),
-        dismissed: Message::Dismiss(notice.id),
-    }
-    .into()
+        if let Err(error) = started {
+            eprintln!("vde-notifications: the settings could not be opened: {error}");
+        }
+    });
 }
 
 fn main() -> ExitCode {
@@ -169,37 +305,9 @@ fn done() -> Result<()> {
 
     loop {
         board.wait_for_a_notice()?;
-        ready.run(Notifications {
-            board: Arc::clone(&board),
-            at_most: at_most(&ready.settings()),
-        })?;
+        ready.run(Notifications::new(Arc::clone(&board), &ready.settings()))?;
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::{Arc, mpsc::channel};
-
-    use vde_toolkit::{App, Desk};
-
-    use super::{Message, Notifications};
-    use crate::{board::Board, notice::Notice};
-
-    #[test]
-    fn dismissing_one_notice_keeps_the_others() {
-        let (says, _said) = channel();
-        let board = Arc::new(Board::new(says));
-        let [first, second] = ["First", "Second"]
-            .map(|summary| board.pin(Notice::new("", summary, "", &[]), 0, None));
-        let mut shown = Notifications {
-            board: Arc::clone(&board),
-            at_most: 5,
-        };
-
-        shown.update(Message::Dismiss(first), &mut Desk::default());
-
-        let left: Vec<u32> = board.notices().iter().map(|notice| notice.id).collect();
-
-        assert_eq!(left, [second]);
-    }
-}
+mod tests;

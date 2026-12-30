@@ -149,6 +149,9 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The start menu: what an icon of its rail is called shown where the pointer rests, the arrows left and right through its icons, and a
   corner it is resized by.
 - [S] Notifications glide together when one between them goes, and what moves within a program keeps to the speed chosen.
+- [S] A card dropped on the bell is put away into the notification centre, to be looked at later.
+- [S] In the notification centre an answer typed where one is asked for, and a card dragged aside cleared.
+- [S] The time of a notification that waits behind those shown stands still until it is seen.
 - [S] Hidden wireless networks, and those that ask for an account.
 - [S] Networks where no NetworkManager runs.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.

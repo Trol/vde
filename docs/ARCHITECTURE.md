@@ -197,7 +197,8 @@ shown in the settings and the panel only where the service is there.
 
 **The parts of the shell have places of their own**, asked for over `vde-shell-v1`: the wallpaper below every
 window, panels above them, notifications in a corner, overlays on top. A maximized window leaves a panel free, and one that fills the screen
-covers it. Only an overlay is given the keys. A part that names no
+covers it. An overlay is given the keys, and notices have them only while they
+ask with `take_keys`, for an answer typed into a card, until a window is clicked. A part that names no
 output has none of its own: the panel and notices keep to the first screen, and an overlay comes where the pointer is and
 moves when that screen goes. One that names an output stays on it and is closed with it. A wallpaper
 ends with its screen, and one is there for every screen that comes.
@@ -244,6 +245,12 @@ and anything private.
 
 **Which programs have sent notifications is remembered in `$XDG_STATE_HOME/vde/notifiers`** so the settings can offer a switch for
 each; a silenced program's notices wait in the notification centre without appearing on the screen, except urgent ones.
+
+**A notification is a card that the toolkit draws**, from the same `News`, `Level` and `Caption` on the screen and in the
+notification centre. The surface of the cards takes the pointer only where one lies. A card's time rests while the pointer
+is on it or its stack, and the line of that time is drawn again no more than twenty times a second. Pictures are scaled down
+as they come in, and only the few newest keep a wide one. An answer is asked for by the action `inline-reply` and sent back
+by `NotificationReplied`, as KDE does it.
 
 **Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a
 gap a pointer cannot cross or a part shown twice, and from then on all of them are written down by where they stand.

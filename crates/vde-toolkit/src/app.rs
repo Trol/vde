@@ -141,6 +141,12 @@ pub trait App {
         false
     }
 
+    fn keys_left(&mut self, _desk: &mut Desk<Self::Message>) {}
+
+    fn is_of_cards(&self, _leaf: &str) -> bool {
+        false
+    }
+
     fn pointer(&self) -> &'static str {
         "crosshair"
     }

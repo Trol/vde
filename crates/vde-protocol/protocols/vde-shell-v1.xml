@@ -245,6 +245,12 @@
       <arg name="width" type="int"/>
       <arg name="height" type="int"/>
     </request>
+    <request name="take_keys">
+      <description summary="has notices given the keys while something in them is typed into">
+        Only notices heed it. They have the keys until they give them back or another surface is clicked.
+      </description>
+      <arg name="wanted" type="uint" summary="1 while they are wanted, 0 once they are not"/>
+    </request>
     <event name="configure">
       <description summary="says how large to draw, and for an overlay or notices how large they may be at most"/>
       <arg name="serial" type="uint"/>

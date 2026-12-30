@@ -70,6 +70,7 @@ pub struct Canvas {
     pub(crate) queue: QueueHandle<State>,
     pub(crate) acknowledged: Option<u32>,
     pub(crate) blurred: Option<BlurRect>,
+    pub(crate) taking: Option<Vec<vde_core::Rect>>,
 }
 
 impl Canvas {
@@ -79,6 +80,10 @@ impl Canvas {
 
     pub fn surface(&self) -> &WlSurface {
         &self.surface
+    }
+
+    pub fn takes_input_at(&mut self, parts: Option<Vec<vde_core::Rect>>) {
+        self.taking = parts;
     }
 
     pub fn prepare(&mut self, shown: &Shown, wants_the_time: bool) {
@@ -119,12 +124,26 @@ impl Canvas {
         let touched = self.region();
         let grip = |margin: u32| margin.min(shown.grip);
 
-        touched.add(
-            (left - grip(left)) as i32,
-            (top - grip(top)) as i32,
-            (shown.width + grip(left) + grip(right)) as i32,
-            (shown.height + grip(top) + grip(bottom)) as i32,
-        );
+        match &self.taking {
+            Some(parts) => {
+                for part in parts {
+                    touched.add(
+                        part.origin.x,
+                        part.origin.y,
+                        part.size.width,
+                        part.size.height,
+                    );
+                }
+            }
+
+            None => touched.add(
+                (left - grip(left)) as i32,
+                (top - grip(top)) as i32,
+                (shown.width + grip(left) + grip(right)) as i32,
+                (shown.height + grip(top) + grip(bottom)) as i32,
+            ),
+        }
+
         self.surface.set_input_region(Some(&touched));
         touched.destroy();
 

@@ -23,7 +23,9 @@ pub use crate::{
     aloud::{Aloud, Kind},
     chrome::{Chrome, ChromeLook, Part, TabStyle, Thickness},
     field::{SecretField, TextField},
-    geometry::{HUGE_BY_LARGE, Letters, Measure, POINTS_OF_A_CELL, Rect, Ruler, Size, columns},
+    geometry::{
+        HUGE_BY_LARGE, Letters, Measure, POINTS_OF_A_CELL, Rect, Ruler, Size, columns, wrapped,
+    },
     host::Host,
     keycaps::{draw_chords, width_of_chords},
     mover::{COMES, Moment, Mover, Seen, Spring, Stand, Tile, Tiled, Tiles},

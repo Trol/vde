@@ -1,75 +1,135 @@
+use std::time::Instant;
+
 use vde_core::Picture;
-use vde_widgets::{Icon, Size};
+use vde_widgets::Icon;
 
-use crate::element::{Button, Element, Text, Tone};
+use crate::element::{Menus, Turned, Typing};
 
-#[derive(Clone, Debug)]
-pub struct News<M> {
-    pub picture: Option<Picture>,
-    pub title: String,
-    pub is_urgent: bool,
-    pub told: String,
-    pub body: String,
-    pub share: Option<f32>,
-    pub actions: Vec<(String, M)>,
-    pub dismissed: M,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cut {
+    #[default]
+    Loose,
+    Row,
+    Kept,
 }
 
-impl<M: Clone> From<News<M>> for Element<M> {
-    fn from(news: News<M>) -> Self {
-        const SIDE: f32 = 32.0;
-        const ABOVE_THE_ACTIONS: f32 = 6.0;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lies {
+    Start,
+    Middle,
+    #[default]
+    End,
+}
 
-        let title = Self::Prose(Text {
-            text: news.title,
-            tone: if news.is_urgent {
-                Tone::Danger
-            } else {
-                Tone::Plain
-            },
-            is_bold: true,
-            ..Text::default()
-        });
-        let told = Self::Text(Text {
-            text: news.told,
-            size: Size::Small,
-            tone: Tone::Faint,
-            is_bold: false,
-        });
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Weight {
+    Filled,
+    #[default]
+    Plain,
+    Bare,
+}
 
-        let head = Self::beside(vec![
-            title,
-            told,
-            Self::icon(Icon::Close, Some(news.dismissed)).told("Clear it"),
-        ]);
-        let body = (!news.body.is_empty()).then(|| Self::prose(news.body, Tone::Faint));
-        let share = news.share.map(Self::Progress);
-        let actions = (!news.actions.is_empty()).then(|| {
-            let buttons = news
-                .actions
-                .into_iter()
-                .enumerate()
-                .map(|(place, (name, means))| {
-                    Self::Button(Button {
-                        text: name,
-                        icon: None,
-                        is_main: place == 0,
-                        means: Some(means),
-                    })
-                });
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Art {
+    pub picture: Picture,
+    pub is_wide: bool,
+}
 
-            Self::around(0.0, ABOVE_THE_ACTIONS, Self::row(buttons.collect()))
-        });
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Act<M> {
+    pub text: String,
+    pub icon: Option<Icon>,
+    pub is_the_icon_alone: bool,
+    pub weight: Weight,
+    pub means: M,
+}
 
-        let told = Self::close(
-            std::iter::once(head)
-                .chain(body)
-                .chain(share)
-                .chain(actions)
-                .collect(),
-        );
-        let picture = news.picture.map(|picture| Self::Picture(picture, SIDE));
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Left {
+    Runs { from: Instant, until: Instant },
+    Rests(f32),
+}
 
-        Self::card(Self::beside(picture.into_iter().chain([told]).collect()))
+#[derive(Clone)]
+pub struct Reply<M> {
+    pub typing: Typing<M>,
+    pub sent: Option<M>,
+    pub began: M,
+}
+
+#[derive(Clone)]
+pub struct News<M> {
+    pub key: u64,
+    pub cut: Cut,
+    pub from: String,
+    pub icon: Option<Picture>,
+    pub symbol: Option<Icon>,
+    pub is_urgent: bool,
+    pub age: String,
+    pub title: String,
+    pub body: String,
+    pub is_whole: bool,
+    pub art: Option<Art>,
+    pub share: Option<f32>,
+    pub acts: Vec<Act<M>>,
+    pub reply: Option<Reply<M>>,
+    pub left: Option<Left>,
+    pub under: usize,
+    pub more: Option<String>,
+    pub pressed: Option<M>,
+    pub unfolds: Option<M>,
+    pub dismissed: M,
+    pub hovered: Option<Turned<M, bool>>,
+    pub menu: Option<Menus<M>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Level {
+    pub key: u64,
+    pub icon: Icon,
+    pub percent: u8,
+    pub told: String,
+}
+
+#[derive(Clone)]
+pub struct Caption<M> {
+    pub key: u64,
+    pub is_a_card: bool,
+    pub icon: Option<Picture>,
+    pub name: String,
+    pub count: usize,
+    pub turn: Option<(String, Option<Icon>, M)>,
+    pub is_silenced: bool,
+    pub cleared: M,
+    pub told: String,
+    pub hovered: Option<Turned<M, bool>>,
+}
+
+impl<M> News<M> {
+    pub fn of(key: u64, title: impl Into<String>, dismissed: M) -> Self {
+        Self {
+            key,
+            cut: Cut::Loose,
+            from: String::new(),
+            icon: None,
+            symbol: None,
+            is_urgent: false,
+            age: String::new(),
+            title: title.into(),
+            body: String::new(),
+            is_whole: false,
+            art: None,
+            share: None,
+            acts: Vec::new(),
+            reply: None,
+            left: None,
+            under: 0,
+            more: None,
+            pressed: None,
+            unfolds: None,
+            dismissed,
+            hovered: None,
+            menu: None,
+        }
     }
 }

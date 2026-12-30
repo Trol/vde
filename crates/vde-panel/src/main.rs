@@ -299,7 +299,7 @@ impl App for Panel {
 
                 Some(
                     self.basket
-                        .leaf(self.is_quiet(), &now, &self.dates, calendar),
+                        .leaf(&self.settings.notifications, &now, &self.dates, calendar),
                 )
             }
 
@@ -329,6 +329,10 @@ impl App for Panel {
             )),
             _ => None,
         }
+    }
+
+    fn is_of_cards(&self, leaf: &str) -> bool {
+        leaf == missed::NAME
     }
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, desk: &mut Desk<Message>) {
