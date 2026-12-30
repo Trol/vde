@@ -29,6 +29,20 @@ pub struct DeviceId {
     minor: u32,
 }
 
+impl DeviceId {
+    pub fn of(path: &Path) -> Result<Self> {
+        let device = stat(path).map_err(|errno| Error::NoDevice {
+            path: path.to_path_buf(),
+            source: errno.into(),
+        })?;
+
+        Ok(Self {
+            major: major(device.st_rdev),
+            minor: minor(device.st_rdev),
+        })
+    }
+}
+
 #[derive(Debug)]
 pub struct Taken {
     pub id: DeviceId,
@@ -107,14 +121,7 @@ impl Control {
     }
 
     pub fn take(&self, path: &Path) -> Result<Taken> {
-        let device = stat(path).map_err(|errno| Error::NoDevice {
-            path: path.to_path_buf(),
-            source: errno.into(),
-        })?;
-        let id = DeviceId {
-            major: major(device.st_rdev),
-            minor: minor(device.st_rdev),
-        };
+        let id = DeviceId::of(path)?;
 
         let (fd, is_inactive) =
             block_on(self.session.take_device(id.major, id.minor)).map_err(|source| {

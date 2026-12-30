@@ -96,6 +96,7 @@ use wayland_protocols_wlr::{
 };
 use wayland_server::{
     Client, DataInit, DisplayHandle, GlobalDispatch, New, Resource,
+    backend::GlobalId,
     protocol::{
         wl_compositor::WlCompositor, wl_data_device_manager::WlDataDeviceManager,
         wl_region::WlRegion, wl_seat::WlSeat, wl_shm::WlShm, wl_subcompositor::WlSubcompositor,
@@ -220,6 +221,8 @@ pub struct Shell {
     pointers: Pointers,
     desktop: Desktop,
     screens: Vec<Screen>,
+    arranged: Vec<String>,
+    gone: Vec<(Duration, GlobalId)>,
     assembled: Assembled,
     forgotten: Vec<SurfaceId>,
     discarded: Vec<u64>,
@@ -326,6 +329,8 @@ impl Shell {
             pointers: Pointers::default(),
             desktop: Desktop::default(),
             screens: Vec::new(),
+            arranged: Vec::new(),
+            gone: Vec::new(),
             assembled: HashMap::new(),
             forgotten: Vec::new(),
             discarded: Vec::new(),

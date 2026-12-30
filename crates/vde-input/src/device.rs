@@ -193,6 +193,10 @@ impl Device {
         }))
     }
 
+    pub fn name(&self) -> &str {
+        self.raw.name().unwrap_or_default()
+    }
+
     pub fn inputs(&mut self) -> Result<Vec<Input>> {
         let mut inputs = Vec::new();
 

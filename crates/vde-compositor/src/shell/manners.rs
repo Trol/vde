@@ -24,7 +24,7 @@ use wayland_protocols::{
         },
     },
 };
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
 
 use super::{
     Shell,
@@ -101,13 +101,13 @@ impl Shell {
     }
 }
 
-pub fn told(output: &ZxdgOutputV1, screen: &Screen) {
+pub fn told(output: &ZxdgOutputV1, screen: &Screen, is_new: bool) {
     let area = screen.area;
 
     output.logical_position(area.origin.x, area.origin.y);
     output.logical_size(area.size.width, area.size.height);
 
-    if output.version() >= NAMED_SINCE {
+    if is_new && output.version() >= NAMED_SINCE {
         output.name(screen.shown.name.clone());
     }
 
@@ -152,15 +152,17 @@ impl Dispatch<ZxdgOutputManagerV1, ()> for Shell {
         let told_as = data.init(id, ());
         let screen = shell
             .screens
-            .iter()
+            .iter_mut()
             .find(|screen| screen.bound.contains(&output));
 
         if let Some(screen) = screen {
-            told(&told_as, screen);
+            told(&told_as, screen, true);
 
             if told_as.version() >= TOLD_BY_THE_SCREEN_SINCE && output.version() >= DONE_SINCE {
                 output.done();
             }
+
+            screen.placed.push(told_as);
         }
     }
 }
@@ -175,6 +177,12 @@ impl Dispatch<ZxdgOutputV1, ()> for Shell {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, output: &ZxdgOutputV1, (): &()) {
+        for screen in &mut shell.screens {
+            screen.placed.retain(|placed| placed != output);
+        }
     }
 }
 

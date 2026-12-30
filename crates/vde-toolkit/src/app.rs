@@ -148,6 +148,12 @@ pub trait App {
     fn book_asked(&mut self, _asked: Asked, _desk: &mut Desk<Self::Message>) {}
 }
 
+enum News {
+    Screen(Screen),
+    Ended(Result<()>),
+    Lost,
+}
+
 impl Place {
     fn station<A: App>(self, app: &A) -> Result<Option<Station>> {
         match self {
@@ -220,26 +226,43 @@ pub fn run_on_every_screen<A: App + 'static>(
 ) -> Result<()> {
     let settings = Settings::load()?;
     let wire = reached()?;
-    let screens = wire.screens()?;
-    let (ends, ended) = channel();
+    let (screens, _enough) = wire.screens_to_come()?;
+    let (tells, told) = channel();
+    let finds = tells.clone();
+    let mut shown = 0_usize;
 
-    for screen in screens {
-        let (wire, settings, ends) = (wire.clone(), settings.clone(), ends.clone());
-        let made = made.clone();
+    thread::spawn(move || {
+        for screen in screens {
+            if finds.send(News::Screen(screen)).is_err() {
+                return;
+            }
+        }
 
-        thread::spawn(move || {
-            let app = made();
-            let done = app
-                .place()
-                .station(&app)
-                .and_then(|station| Ready::over(wire, settings)?.show(app, station, Some(screen)));
+        let _ = finds.send(News::Lost);
+    });
 
-            ends.send(done)
-        });
+    loop {
+        match told.recv() {
+            Ok(News::Screen(screen)) => {
+                let (wire, settings, ends) = (wire.clone(), settings.clone(), tells.clone());
+                let made = made.clone();
+
+                shown += 1;
+                thread::spawn(move || {
+                    let app = made();
+                    let done = app.place().station(&app).and_then(|station| {
+                        Ready::over(wire, settings)?.show(app, station, Some(screen))
+                    });
+
+                    ends.send(News::Ended(done))
+                });
+            }
+
+            Ok(News::Ended(Err(Error::ScreenGone { .. }) | Ok(()))) if shown > 1 => shown -= 1,
+            Ok(News::Ended(done)) => return done,
+            Ok(News::Lost) | Err(_) => return Err(Error::NoScreen),
+        }
     }
-
-    drop(ends);
-    ended.recv().unwrap_or(Err(Error::NoScreen))
 }
 
 impl Ready {
@@ -280,6 +303,12 @@ impl Ready {
         })
     }
 
+    fn first_screen(&self) -> Result<Screen> {
+        let (mut screens, _enough) = self.wire.screens_to_come()?;
+
+        screens.next().ok_or(Error::NoScreen)
+    }
+
     fn show<A: App>(&self, app: A, station: Option<Station>, screen: Option<Screen>) -> Result<()> {
         let name = env::current_exe()
             .ok()
@@ -296,7 +325,7 @@ impl Ready {
         let window = if let Some(station) = station {
             let screen = match screen {
                 Some(screen) => screen,
-                None => *self.wire.screens()?.first().ok_or(Error::NoScreen)?,
+                None => self.first_screen()?,
             };
 
             vde_wayland::Window::station(&self.wire, opening, station, screen)?

@@ -6,8 +6,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("standard input is no listening socket; vde-session starts the compositor with one")]
     NoSocket,
-    #[error("no graphics card of this seat has a screen to show anything on")]
-    NoScreen,
+    #[error("this seat has no graphics card that could show anything")]
+    NoCard,
     #[error("a screen without a refresh cannot be shown anything on")]
     NoRefresh,
     #[error("the Wayland display could not be made")]

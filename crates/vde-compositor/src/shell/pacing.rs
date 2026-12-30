@@ -42,6 +42,7 @@ pub struct Paced {
 impl Shell {
     pub fn time_is(&mut self, now: Duration) {
         self.now = now;
+        self.forget_the_screens_long_gone();
         self.grow_idle();
     }
 

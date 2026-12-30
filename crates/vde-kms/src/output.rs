@@ -19,12 +19,15 @@ use crate::{
 
 const METADATA: &str = "HDR_OUTPUT_METADATA";
 const SPACE: &str = "Colorspace";
+const LINK: &str = "link-status";
 const BITS_OF_A_COLOUR: &str = "max bpc";
 const LIT: u64 = 1;
+const WHOLE_LINK: u64 = 0;
 const UPRIGHT: u64 = 1;
 const WHOLLY_OPAQUE: u64 = 0xffff;
 const FRACTION_BITS: u32 = 16;
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct Route {
     pub connector: connector::Handle,
     pub crtc: crtc::Handle,
@@ -202,6 +205,14 @@ impl Output {
         self.of_connector.choice(&self.node, SPACE, c"BT2020_RGB")
     }
 
+    pub fn is_the_same_as(&self, other: &Self) -> bool {
+        const LOST: u64 = 1;
+
+        other.of_connector.value(LINK) != LOST
+            && self.connector == other.connector
+            && self.route == other.route
+    }
+
     pub const fn is_lit(&self) -> bool {
         self.is_lit
     }
@@ -294,6 +305,9 @@ impl Output {
 
         self.of_connector
             .set_if_known(request, &[(METADATA, metadata), (SPACE, space)]);
+
+        self.of_connector
+            .set_if_known(request, &[(LINK, WHOLE_LINK)]);
 
         if let Some(bits) = self.bright.as_ref().and_then(|bright| bright.bits) {
             self.of_connector

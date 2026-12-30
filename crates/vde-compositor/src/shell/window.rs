@@ -9,6 +9,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backen
 
 use super::{
     Shell,
+    screens::Screen,
     seat::Edges,
     surface::{Role, SurfaceId},
 };
@@ -39,6 +40,8 @@ pub struct Toplevel {
     raw: XdgToplevel,
     shell: XdgSurface,
     wanted: Placement,
+    wanted_on: Option<String>,
+    before_it_filled: Placement,
     told: Vec<Told>,
     accepted: Option<Placement>,
 }
@@ -64,6 +67,8 @@ impl Toplevel {
             raw,
             shell,
             wanted: Placement::Floating,
+            wanted_on: None,
+            before_it_filled: Placement::Floating,
             told: Vec::new(),
             accepted: None,
         }
@@ -165,9 +170,17 @@ impl Shell {
             return;
         }
 
+        let free = self
+            .wanted_on(window)
+            .map_or_else(|| self.free_in_use(), |screen| self.free_on(screen));
+
+        if let Some(toplevel) = self.toplevels.get_mut(&window) {
+            toplevel.wanted_on = None;
+        }
+
         self.desktop.open(Window {
             id: window,
-            floating: self.desktop.place_for(size, self.free_at_home()),
+            floating: self.desktop.place_for(size, free),
             placement,
             is_minimized: false,
         });
@@ -210,12 +223,19 @@ impl Shell {
     }
 
     fn tell(&mut self, window: WindowId) {
-        let (home, free) = (self.home(), self.free_at_home());
+        let known = self.desktop.window_mut(window).copied();
+        let screen = match (&known, self.wanted_on(window)) {
+            (_, Some(wanted)) => Some(wanted),
+            (Some(known), None) => self.screen_below(known.floating),
+            (None, None) => self.screen_in_use(),
+        };
+        let (home, free) = screen.map_or_else(Default::default, |screen| {
+            (screen.area, self.free_on(screen))
+        });
         let is_focused = self
             .desktop
             .focused()
             .is_some_and(|focused| focused.id == window);
-        let known = self.desktop.window_mut(window).copied();
         let serial = self.next_serial();
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
@@ -290,7 +310,39 @@ impl Shell {
     }
 
     pub(super) fn area_of_window(&self, window: &Window) -> Rect {
-        window.area(self.home(), self.free_at_home())
+        self.screen_below(window.floating)
+            .map_or(window.floating, |screen| {
+                window.area(screen.area, self.free_on(screen))
+            })
+    }
+
+    fn wanted_on(&self, window: WindowId) -> Option<&Screen> {
+        let wanted = self.toplevels.get(&window)?.wanted_on.as_ref()?;
+
+        self.screens
+            .iter()
+            .find(|screen| screen.shown.name == *wanted)
+    }
+
+    fn bring_to_a_screen(&mut self, window: WindowId, screen: String) {
+        let area = self.area_of(&screen);
+        let Some(area) = area else {
+            return;
+        };
+
+        match self.desktop.window_mut(window) {
+            Some(known) if !area.meets(&known.floating) => {
+                known.floating.origin = area.origin;
+            }
+
+            Some(_) => {}
+
+            None => {
+                if let Some(toplevel) = self.toplevels.get_mut(&window) {
+                    toplevel.wanted_on = Some(screen);
+                }
+            }
+        }
     }
 
     fn put(&mut self, window: WindowId, placement: Placement) {
@@ -299,6 +351,10 @@ impl Shell {
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
+
+        if placement == Placement::Fullscreen && toplevel.wanted != placement {
+            toplevel.before_it_filled = toplevel.wanted;
+        }
 
         toplevel.wanted = placement;
         toplevel.asked = None;
@@ -533,12 +589,24 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
 
             xdg_toplevel::Request::SetMinimized => shell.minimize(*window),
             xdg_toplevel::Request::SetMaximized => shell.put(*window, Placement::Maximized),
-            xdg_toplevel::Request::SetFullscreen { .. } => {
+            xdg_toplevel::Request::SetFullscreen { output } => {
+                if let Some(screen) = output.and_then(|output| output.data::<String>().cloned()) {
+                    shell.bring_to_a_screen(*window, screen);
+                }
+
                 shell.put(*window, Placement::Fullscreen);
             }
 
-            xdg_toplevel::Request::UnsetMaximized | xdg_toplevel::Request::UnsetFullscreen => {
-                shell.put(*window, Placement::Floating);
+            xdg_toplevel::Request::UnsetMaximized => shell.put(*window, Placement::Floating),
+
+            xdg_toplevel::Request::UnsetFullscreen => {
+                let before = shell
+                    .toplevels
+                    .get(window)
+                    .map(|toplevel| toplevel.before_it_filled)
+                    .unwrap_or_default();
+
+                shell.put(*window, before);
             }
 
             _ => {}

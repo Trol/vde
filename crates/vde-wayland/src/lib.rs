@@ -2,6 +2,7 @@ mod buffer;
 mod canvas;
 mod carrying;
 mod clerk;
+mod coming;
 mod compositor;
 mod error;
 mod event;
@@ -28,6 +29,7 @@ pub use crate::{
     canvas::{Canvas, Margins, Shown},
     carrying::{Carried, Carrier, Dragged, Hung},
     clerk::Writes,
+    coming::{Enough, ScreensToCome},
     compositor::{Compositor, Need, Protocol},
     error::{Error, Result},
     event::{Can, Clipboard, Configured, Event, Pointed, PointerButton, Sides, States, Touched},

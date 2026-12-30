@@ -5,12 +5,12 @@ use vde_protocol::client::{
 };
 use wayland_client::{
     Proxy, QueueHandle,
-    globals::{GlobalList, registry_queue_init},
+    globals::GlobalList,
     protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 };
 use wayland_protocols::xdg::shell::client::xdg_surface::XdgSurface;
 
-use crate::{Error, Result, Wire, popup::Raised, state::State};
+use crate::{Error, Result, popup::Raised, state::State};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Station {
@@ -22,7 +22,7 @@ pub enum Station {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Screen(u32);
+pub struct Screen(pub(crate) u32);
 
 #[derive(Clone, Debug)]
 pub(crate) enum Frame {
@@ -94,21 +94,6 @@ impl Station {
 
         shell.destroy();
         Ok(part)
-    }
-}
-
-impl Wire {
-    pub fn screens(&self) -> Result<Vec<Screen>> {
-        let (globals, _) = registry_queue_init::<State>(&self.connection)
-            .map_err(|source| Error::NoRegistry { source })?;
-
-        Ok(globals.contents().with_list(|offered| {
-            offered
-                .iter()
-                .filter(|global| global.interface == WlOutput::interface().name)
-                .map(|global| Screen(global.name))
-                .collect()
-        }))
     }
 }
 

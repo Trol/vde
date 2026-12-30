@@ -84,6 +84,10 @@ impl Station {
         }
     }
 
+    const fn follows_home(self) -> bool {
+        matches!(self, Self::Panel { .. } | Self::Notices | Self::Overlay)
+    }
+
     const fn keeps_a_place_free(self) -> bool {
         match self {
             Self::Panel { .. } => true,
@@ -209,6 +213,11 @@ impl Shell {
     pub(super) fn free_at_home(&self) -> Rect {
         self.screens
             .first()
+            .map_or_else(Rect::default, |screen| self.free_on(screen))
+    }
+
+    pub(super) fn free_in_use(&self) -> Rect {
+        self.screen_in_use()
             .map_or_else(Rect::default, |screen| self.free_on(screen))
     }
 
@@ -449,6 +458,15 @@ impl Shell {
 
     pub(super) fn settle_the_parts(&mut self) {
         let screens = &self.screens;
+
+        if let Some(home) = screens.first() {
+            for part in &mut self.parts {
+                if part.station.follows_home() {
+                    part.screen.clone_from(&home.shown.name);
+                }
+            }
+        }
+
         let gone = self.parts.extract_if(.., |part| {
             !screens
                 .iter()

@@ -9,7 +9,7 @@ use std::{
 
 use rustix::fs::makedev;
 use vde_core::{DeviceNumber, Layout, Point, Rect, Size};
-use vde_kms::{Card, Picture as Shown};
+use vde_kms::{Card, Output, Picture as Shown};
 use vde_render::{Framed, Image, Picture, Renderer, Scene};
 use vde_seat::{Control, DeviceId, Taken};
 
@@ -59,6 +59,10 @@ impl Graphics {
                 );
             }
         })
+    }
+
+    pub const fn is_ours(&self) -> bool {
+        self.is_ours
     }
 
     pub fn was_given_up(&mut self) {
@@ -574,6 +578,47 @@ impl Graphics {
         })
     }
 
+    pub fn look_at_the_screens(&mut self, wishes: &Wishes) -> Result<bool> {
+        let mut before = std::mem::take(&mut self.monitors);
+        let mut has_changed = false;
+        let outputs = match self.card.outputs() {
+            Ok(outputs) => outputs,
+
+            Err(error) => {
+                self.monitors = before;
+                return Err(error.into());
+            }
+        };
+
+        for output in outputs {
+            let known = before
+                .iter()
+                .position(|monitor| monitor.output().is_the_same_as(&output));
+
+            if let Some(at) = known {
+                self.monitors.push(before.remove(at));
+            } else {
+                has_changed = true;
+                self.monitors
+                    .extend(monitor_on(output, &self.renderer, wishes));
+            }
+        }
+
+        for gone in &before {
+            tracing::info!(screen = gone.name(), "a screen is gone");
+        }
+
+        has_changed |= !before.is_empty();
+        drop(before);
+
+        if has_changed {
+            self.as_they_are.clear();
+            self.clear()?;
+        }
+
+        Ok(has_changed)
+    }
+
     fn clear(&mut self) -> Result<()> {
         let outputs: Vec<_> = self.monitors.iter().map(Monitor::output).collect();
 
@@ -599,20 +644,7 @@ impl Graphics {
         );
 
         for output in outputs {
-            let name = output.connector.name.clone();
-
-            match Monitor::on(output, &renderer, wishes) {
-                Ok(monitor) => {
-                    tracing::info!(screen = name, "a screen is found");
-                    monitors.push(monitor);
-                }
-
-                Err(error) => tracing::warn!(
-                    screen = name,
-                    error = &error as &dyn std::error::Error,
-                    "a screen stays dark"
-                ),
-            }
+            monitors.extend(monitor_on(output, &renderer, wishes));
         }
 
         let mut graphics = Self {
@@ -634,6 +666,26 @@ impl Graphics {
         }
 
         Ok(graphics)
+    }
+}
+
+fn monitor_on(output: Output, renderer: &Renderer, wishes: &Wishes) -> Option<Monitor> {
+    let name = output.connector.name.clone();
+
+    match Monitor::on(output, renderer, wishes) {
+        Ok(monitor) => {
+            tracing::info!(screen = name, "a screen is found");
+            Some(monitor)
+        }
+
+        Err(error) => {
+            tracing::warn!(
+                screen = name,
+                error = &error as &dyn std::error::Error,
+                "a screen stays dark"
+            );
+            None
+        }
     }
 }
 

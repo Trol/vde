@@ -52,7 +52,12 @@ neither the GPU, nor Wayland, nor the toolkit.
 - A lost Vulkan device is built anew inside the process that lost it *(open)*.
 
 **A screen that fails is one screen.** Where a card refuses what is to be shown on one, that one goes dark and
-the others go on. The compositor fails when none is left.
+the others go on.
+
+**What is plugged in is taken as it comes**: `Plugs` hears udev, and mice, keyboards, screens and cards are looked for
+anew. A screen that only changed stays the same one to programs. Its windows go to a screen that is left and come back
+with it, unless they were moved meanwhile, and the panel goes to the first screen there is. Where the last one goes,
+as many do when they are switched off, everything stays where it was until one comes.
 
 **There is always a way out.** With logind in control the kernel no longer switches consoles, so the compositor
 hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session. Alt+Tab, Alt+F4 and the Super key are heard
@@ -85,8 +90,8 @@ meanwhile, and the first key or move lights them again.
 
 **The parts of the shell have places of their own**, asked for over `vde-shell-v1`: the wallpaper below every
 window, panels above them, notifications in a corner, overlays on top. A maximized window leaves a panel free, and one that fills the screen
-covers it. Only an overlay is given the keys. A part whose screen goes ends, and the session starts it again on
-those that are left.
+covers it. Only an overlay is given the keys. The panel, overlays and notices move to another screen when theirs goes. A wallpaper
+ends with its screen, and one is there for every screen that comes.
 
 **The panel is told of windows, not shown them**: over `vde-shell-v1` it hears their titles, their programs and which
 is typed into, and may bring one up or put it away. A minimized window is kept as it was, and its program is asked
@@ -232,7 +237,7 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
 - **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper, notices or an overlay. It is
-  drawn without a frame. `run_on_every_screen` opens one on each, and `Ready` keeps the GPU and the fonts for one
+  drawn without a frame. `run_on_every_screen` opens one on each, on those that come later too, and `Ready` keeps the GPU and the fonts for one
   that opens again and again.
 - **Settings are a `Book`**: sections and fields as data. The page, its search and its keyboard come from `Panel`.
 - **Light or dark is said by the application, else by the desktop over its settings portal, else by VDE's settings

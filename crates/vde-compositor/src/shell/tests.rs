@@ -11,6 +11,7 @@ mod manners;
 mod pacing;
 mod parts;
 mod pointers;
+mod screens;
 mod switching;
 mod watcher;
 
@@ -349,11 +350,19 @@ impl Program {
     where
         Heard: Dispatch<I, ()>,
     {
+        self.nth_global(0)
+    }
+
+    fn nth_global<I: Proxy + 'static>(&self, place: usize) -> I
+    where
+        Heard: Dispatch<I, ()>,
+    {
         let (name, _, version) = self
             .heard
             .globals
             .iter()
-            .find(|(_, interface, _)| interface == I::interface().name)
+            .filter(|(_, interface, _)| interface == I::interface().name)
+            .nth(place)
             .unwrap();
 
         self.registry.bind(*name, *version, &self.handle, ())

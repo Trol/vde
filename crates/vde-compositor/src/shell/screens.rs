@@ -1,14 +1,15 @@
 use std::time::Duration;
 
 use vde_color::Described;
-use vde_core::{Rect, Scale, Size};
+use vde_core::{Point, Rect, Scale, Size};
+use wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_v1::ZxdgOutputV1;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
     backend::{ClientId, GlobalId},
     protocol::wl_output::{self, Mode, Subpixel, Transform, WlOutput},
 };
 
-use super::{Shell, pacing::Beat};
+use super::{Shell, manners, pacing::Beat};
 
 const NAMED_SINCE: u32 = 4;
 pub const DONE_SINCE: u32 = 2;
@@ -27,30 +28,110 @@ pub struct Screen {
     pub shown: Shown,
     pub area: Rect,
     pub bound: Vec<WlOutput>,
+    pub placed: Vec<ZxdgOutputV1>,
     pub beat: Option<Beat>,
     pub colours: (u64, Described),
     global: GlobalId,
 }
 
+impl Screen {
+    fn place(&self) -> (String, Rect) {
+        (self.shown.name.clone(), self.area)
+    }
+
+    fn is_told_to_all(&self) {
+        for output in &self.bound {
+            self.is_told_to(output);
+        }
+
+        for placed in &self.placed {
+            manners::told(placed, self, false);
+        }
+
+        for output in &self.bound {
+            if output.version() >= DONE_SINCE {
+                output.done();
+            }
+        }
+    }
+
+    fn is_told_to(&self, output: &WlOutput) {
+        let Shown {
+            model,
+            size,
+            period,
+            scale,
+            ..
+        } = &self.shown;
+        let millihertz = 1_000_000_000_000_u128
+            .checked_div(period.as_nanos())
+            .and_then(|millihertz| i32::try_from(millihertz).ok())
+            .unwrap_or_default();
+
+        output.geometry(
+            self.area.origin.x,
+            self.area.origin.y,
+            0,
+            0,
+            Subpixel::Unknown,
+            String::new(),
+            model.clone().unwrap_or_default(),
+            Transform::Normal,
+        );
+        output.mode(
+            Mode::Current | Mode::Preferred,
+            size.width,
+            size.height,
+            millihertz,
+        );
+
+        if output.version() >= DONE_SINCE {
+            output.scale(scale.whole());
+        }
+    }
+}
+
 impl Shell {
-    pub fn show_on(&mut self, screens: Vec<Shown>) {
+    pub fn show_on(&mut self, mut screens: Vec<Shown>) {
         const VERSION: u32 = 4;
 
+        for shown in &screens {
+            if !self.arranged.contains(&shown.name) {
+                self.arranged.push(shown.name.clone());
+            }
+        }
+
+        screens.sort_by_key(|shown| self.arranged.iter().position(|name| *name == shown.name));
+
         let mut before = std::mem::take(&mut self.screens);
+        let places_before: Vec<(String, Rect)> = before.iter().map(Screen::place).collect();
         let mut left = 0;
 
         for shown in screens {
             let Size { width, height } = shown.scale.covered(shown.size);
             let area = Rect::new(left, 0, width, height);
-            let known = before.iter().position(|screen| screen.shown == shown);
+            let known = before.iter().position(|screen| {
+                (&screen.shown.name, &screen.shown.model) == (&shown.name, &shown.model)
+            });
 
             left = area.right();
 
             let screen = match known {
-                Some(at) => Screen {
-                    area,
-                    ..before.swap_remove(at)
-                },
+                Some(at) => {
+                    let known = before.swap_remove(at);
+                    let is_told_anew = known.shown != shown || known.area != area;
+                    let screen = Screen {
+                        shown,
+                        area,
+                        ..known
+                    };
+
+                    if is_told_anew {
+                        screen.is_told_to_all();
+                    }
+
+                    screen
+                }
 
                 None => Screen {
                     global: self
@@ -59,6 +140,7 @@ impl Shell {
                     shown,
                     area,
                     bound: Vec::new(),
+                    placed: Vec::new(),
                     beat: None,
                     colours: (self.next_number(), Described::SRGB),
                 },
@@ -68,16 +150,56 @@ impl Shell {
         }
 
         for gone in before {
-            self.handle.remove_global::<Self>(gone.global);
+            self.handle.disable_global::<Self>(gone.global.clone());
+            self.gone.push((self.now, gone.global));
         }
 
         self.is_stale = true;
         self.settle_the_parts();
 
-        let areas: Vec<Rect> = self.screens.iter().map(|screen| screen.area).collect();
+        let places_after: Vec<(String, Rect)> = self.screens.iter().map(Screen::place).collect();
 
-        self.desktop.bring_within(&areas, self.free_at_home());
+        self.desktop.screens_changed(
+            &borrowed(&places_before),
+            &borrowed(&places_after),
+            self.free_at_home(),
+        );
+        self.point_where_it_is();
         self.tell_windows();
+    }
+
+    pub(super) fn forget_the_screens_long_gone(&mut self) {
+        const UNTIL_ALL_KNOW: Duration = Duration::from_secs(10);
+
+        for (_, global) in self
+            .gone
+            .extract_if(.., |(since, _)| *since + UNTIL_ALL_KNOW < self.now)
+        {
+            self.handle.remove_global::<Self>(global);
+        }
+    }
+
+    pub(super) fn screen_below(&self, area: Rect) -> Option<&Screen> {
+        let middle = Point {
+            x: area.origin.x.saturating_add(area.size.width / 2),
+            y: area.origin.y.saturating_add(area.size.height / 2),
+        };
+
+        self.screens
+            .iter()
+            .find(|screen| screen.area.holds(middle))
+            .or_else(|| self.screens.iter().find(|screen| screen.area.meets(&area)))
+            .or(self.screens.first())
+    }
+
+    pub(super) fn screen_in_use(&self) -> Option<&Screen> {
+        self.pointer()
+            .and_then(|pointer| {
+                self.screens
+                    .iter()
+                    .find(|screen| screen.area.holds(pointer.at))
+            })
+            .or(self.screens.first())
     }
 
     pub fn area_of(&self, screen: &str) -> Option<Rect> {
@@ -106,41 +228,13 @@ impl GlobalDispatch<WlOutput, String> for Shell {
             return;
         };
 
-        let Shown {
-            model,
-            size,
-            period,
-            scale,
-            ..
-        } = &screen.shown;
-        let millihertz = 1_000_000_000_000_u128
-            .checked_div(period.as_nanos())
-            .and_then(|millihertz| i32::try_from(millihertz).ok())
-            .unwrap_or_default();
-
-        output.geometry(
-            screen.area.origin.x,
-            screen.area.origin.y,
-            0,
-            0,
-            Subpixel::Unknown,
-            String::new(),
-            model.clone().unwrap_or_default(),
-            Transform::Normal,
-        );
-        output.mode(
-            Mode::Current | Mode::Preferred,
-            size.width,
-            size.height,
-            millihertz,
-        );
+        screen.is_told_to(&output);
 
         if output.version() >= NAMED_SINCE {
             output.name(name.clone());
         }
 
         if output.version() >= DONE_SINCE {
-            output.scale(scale.whole());
             output.done();
         }
 
@@ -171,4 +265,11 @@ impl Dispatch<WlOutput, String> for Shell {
             screen.bound.retain(|bound| bound != output);
         }
     }
+}
+
+fn borrowed(places: &[(String, Rect)]) -> Vec<(&str, Rect)> {
+    places
+        .iter()
+        .map(|(name, area)| (name.as_str(), *area))
+        .collect()
 }

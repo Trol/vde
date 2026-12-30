@@ -1,7 +1,8 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env, io,
     os::fd::{AsFd, OwnedFd},
+    path::{Path, PathBuf},
     rc::Rc,
     time::Duration,
 };
@@ -17,7 +18,7 @@ use vde_core::Scale;
 use vde_input::{Command, Device, Input, Keys, Shortcuts};
 use vde_kms::{Timelines, cards};
 use vde_protocol::server::vde_shell_v1::Way;
-use vde_seat::{Control, DeviceId, Event, Seat};
+use vde_seat::{Control, DeviceId, Event, Plugs, Seat};
 use vde_theme::{Theme, Wear};
 
 use crate::{
@@ -29,6 +30,8 @@ use crate::{
     wayland::Wayland,
 };
 
+const UNTIL_SCREENS_WOKE: Duration = Duration::from_secs(2);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
     Seat,
@@ -36,6 +39,7 @@ enum Source {
     Clients,
     Settings,
     Fence,
+    Plugs,
     Card { device: DeviceId },
     Drawing { card: DeviceId, monitor: usize },
     Input { device: DeviceId },
@@ -55,6 +59,9 @@ struct Server {
     control: Control,
     settings: Settings,
     watch: Option<Watch>,
+    plugs: Option<Plugs>,
+    seen: HashSet<DeviceId>,
+    looks_at: Option<Duration>,
 }
 
 pub fn served() -> Result<()> {
@@ -86,15 +93,7 @@ impl Server {
         let mut graphics = Vec::new();
 
         for path in cards()? {
-            match Graphics::open(&control, &path, &wishes) {
-                Ok(opened) => graphics.push(opened),
-
-                Err(error) => tracing::warn!(
-                    card = %path.display(),
-                    error = &error as &dyn std::error::Error,
-                    "a graphics card is not used"
-                ),
-            }
+            graphics.extend(graphics_on(&control, &path, &wishes));
         }
 
         let mut server = Self {
@@ -112,6 +111,16 @@ impl Server {
                     );
                 })
                 .ok(),
+            plugs: Plugs::watched()
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        error = error as &dyn std::error::Error,
+                        "what is plugged in later is not noticed"
+                    );
+                })
+                .ok(),
+            seen: HashSet::new(),
+            looks_at: None,
         };
 
         if let Some(path) = env::var_os("VDE_LOCK_KEPT_AT") {
@@ -119,7 +128,7 @@ impl Server {
         }
 
         server.tell_the_shell();
-        server.needs_a_screen()?;
+        server.needs_a_card()?;
         server.tell_screens();
         server.offer_the_gpu()?;
         server.find_inputs()?;
@@ -135,7 +144,11 @@ impl Server {
             .min();
 
         let looks = self.wayland.shell.has_to_look_at();
-        let next = start.into_iter().chain(looks).min();
+        let next = start
+            .into_iter()
+            .chain(looks)
+            .chain(self.looks_at.filter(|_| self.may_look()))
+            .min();
         let sources = self.wait(next.map(|next| next.saturating_sub(now)))?;
 
         self.tell_the_time();
@@ -151,6 +164,7 @@ impl Server {
 
         self.wayland.shell.let_through_what_is_drawn();
         self.rest_or_wake();
+        self.look_at_the_screens()?;
         self.take_pictures();
         self.draw()?;
         self.wayland.answer();
@@ -183,9 +197,88 @@ impl Server {
             graphics.rest(rests);
         }
 
+        if let Some(at) = self.looks_at.filter(|_| rests) {
+            self.looks_at = Some(at.max(now() + UNTIL_SCREENS_WOKE));
+        }
+
         if rests {
             self.wayland.shell.nothing_is_seen();
         }
+    }
+
+    fn hear_what_is_plugged_in(&mut self) -> Result<()> {
+        const UNTIL_THE_LAST_OF_THEM: Duration = Duration::from_millis(150);
+
+        let Some(plugged) = self.plugs.as_ref().map(Plugs::news) else {
+            return Ok(());
+        };
+
+        if plugged.inputs {
+            self.find_inputs()?;
+        }
+
+        if plugged.screens {
+            let soon = now() + UNTIL_THE_LAST_OF_THEM;
+
+            self.looks_at = Some(self.looks_at.map_or(soon, |at| at.max(soon)));
+        }
+
+        Ok(())
+    }
+
+    fn may_look(&self) -> bool {
+        !self.wayland.shell.is_at_rest() && self.graphics.iter().all(Graphics::is_ours)
+    }
+
+    fn look_at_the_screens(&mut self) -> Result<()> {
+        let is_due = self.looks_at.is_some_and(|at| at <= now());
+
+        if !is_due || !self.may_look() {
+            return Ok(());
+        }
+
+        self.looks_at = None;
+
+        let wishes = wishes_of(&self.settings);
+        let mut has_changed = self.take_new_cards(&wishes)?;
+
+        for graphics in &mut self.graphics {
+            match graphics.look_at_the_screens(&wishes) {
+                Ok(changed) => has_changed |= changed,
+
+                Err(error) => tracing::warn!(
+                    error = &error as &dyn std::error::Error,
+                    "the screens stay as they were"
+                ),
+            }
+        }
+
+        if has_changed {
+            self.tell_screens();
+        }
+
+        Ok(())
+    }
+
+    fn take_new_cards(&mut self, wishes: &Wishes) -> Result<bool> {
+        let new: Vec<PathBuf> = cards()?
+            .into_iter()
+            .filter(|path| {
+                DeviceId::of(path).is_ok_and(|id| {
+                    self.graphics.iter().all(|graphics| graphics.id != id)
+                        && !self.seen.contains(&id)
+                })
+            })
+            .collect();
+        let before = self.graphics.len();
+
+        for path in new {
+            self.seen.extend(DeviceId::of(&path));
+            self.graphics
+                .extend(graphics_on(&self.control, &path, wishes));
+        }
+
+        Ok(self.graphics.len() > before)
     }
 
     fn take_pictures(&mut self) {
@@ -244,7 +337,6 @@ impl Server {
         }
 
         if self.screens() < before {
-            self.needs_a_screen()?;
             self.tell_screens();
         }
 
@@ -287,7 +379,11 @@ impl Server {
             .iter()
             .flat_map(|graphics| &graphics.monitors)
             .map(Monitor::shown)
-            .collect();
+            .collect::<Vec<_>>();
+
+        if shown.is_empty() {
+            return;
+        }
 
         self.wayland.shell.show_on(shown);
 
@@ -305,6 +401,10 @@ impl Server {
 
         if let Some(watch) = &self.watch {
             sources.push((Source::Settings, watch.as_fd()));
+        }
+
+        if let Some(plugs) = &self.plugs {
+            sources.push((Source::Plugs, plugs.as_fd()));
         }
 
         for graphics in &self.graphics {
@@ -366,6 +466,7 @@ impl Server {
             Source::Door => self.wayland.let_in(),
             Source::Clients => self.wayland.hear()?,
             Source::Settings => self.heed_the_settings()?,
+            Source::Plugs => self.hear_what_is_plugged_in()?,
             Source::Fence => {}
 
             Source::Card { device } => {
@@ -459,9 +560,14 @@ impl Server {
 
             Event::Gone { device } => {
                 self.inputs.remove(&device);
-                self.graphics.retain(|graphics| graphics.id != device);
-                self.needs_a_screen()?;
-                self.tell_screens();
+                self.seen.remove(&device);
+                self.shortcuts = Shortcuts::default();
+                self.wayland.shell.let_go_of_keys();
+
+                if self.graphics_of(device).is_some() {
+                    self.graphics.retain(|graphics| graphics.id != device);
+                    self.tell_screens();
+                }
             }
 
             Event::Back { device, fd } => {
@@ -469,7 +575,10 @@ impl Server {
                 self.wayland.shell.someone_is_here(now());
 
                 match self.graphics_of(device) {
-                    Some(graphics) => graphics.came_back()?,
+                    Some(graphics) => {
+                        graphics.came_back()?;
+                        self.looks_at = self.looks_at.map(|_| now() + UNTIL_SCREENS_WOKE);
+                    }
 
                     None => match Device::over(fd) {
                         Ok(Some(input)) => {
@@ -576,7 +685,28 @@ impl Server {
     }
 
     fn find_inputs(&mut self) -> Result<()> {
-        for path in vde_input::nodes()? {
+        let nodes: Vec<(PathBuf, DeviceId)> = vde_input::nodes()?
+            .into_iter()
+            .filter_map(|path| {
+                let id = DeviceId::of(&path).ok()?;
+
+                Some((path, id))
+            })
+            .collect();
+        let graphics = self.graphics.iter().map(|graphics| graphics.id);
+
+        self.seen = nodes
+            .iter()
+            .map(|(_, id)| *id)
+            .chain(graphics)
+            .filter(|id| self.seen.contains(id))
+            .collect();
+
+        for (path, id) in nodes {
+            if !self.seen.insert(id) {
+                continue;
+            }
+
             let taken = match self.control.take(&path) {
                 Ok(taken) => taken,
 
@@ -591,6 +721,11 @@ impl Server {
 
             match Device::over(taken.fd) {
                 Ok(Some(input)) => {
+                    tracing::info!(
+                        device = %path.display(),
+                        name = input.name(),
+                        "an input device is found"
+                    );
                     self.inputs.insert(taken.id, input);
                 }
 
@@ -608,12 +743,31 @@ impl Server {
             .find(|graphics| graphics.id == device)
     }
 
-    fn needs_a_screen(&self) -> Result<()> {
-        self.graphics
-            .iter()
-            .any(|graphics| !graphics.monitors.is_empty())
-            .then_some(())
-            .ok_or(Error::NoScreen)
+    fn needs_a_card(&self) -> Result<()> {
+        if self.graphics.is_empty() {
+            return Err(Error::NoCard);
+        }
+
+        if self.screens() == 0 {
+            tracing::info!("no screen is there yet");
+        }
+
+        Ok(())
+    }
+}
+
+fn graphics_on(control: &Control, path: &Path, wishes: &Wishes) -> Option<Graphics> {
+    match Graphics::open(control, path, wishes) {
+        Ok(opened) => Some(opened),
+
+        Err(error) => {
+            tracing::warn!(
+                card = %path.display(),
+                error = &error as &dyn std::error::Error,
+                "a graphics card is not used"
+            );
+            None
+        }
     }
 }
 

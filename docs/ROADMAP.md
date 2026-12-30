@@ -18,8 +18,8 @@ seen answer sooner goes first.
 - [M] `vde-input`: pointer acceleration, touchpads and their gestures in pure Rust.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] The keyboard layout of the machine's console taken where the settings name none.
-- [M] Screens, graphics cards and keyboards plugged in while the compositor runs, taken as they come, and a
-  wallpaper on a screen that comes.
+- [M] The resolution and refresh of a screen, where it stands beside the others, how it is turned and which one is the
+  main one, chosen in the settings.
 - [M] `vde-toolkit`: what is dragged between programs, taken and given by an application.
 - [S] `vde-toolkit`: text fields of several lines.
 

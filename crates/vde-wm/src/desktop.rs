@@ -2,9 +2,21 @@ use vde_core::{Point, Rect, Size};
 
 use crate::window::{Window, WindowId};
 
+pub type Place<'a> = (&'a str, Rect);
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Desktop {
     lowest_first: Vec<Window>,
+    away: Vec<Away>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Away {
+    window: WindowId,
+    screen: String,
+    place: Rect,
+    origin: Point,
+    put_at: Point,
 }
 
 impl Desktop {
@@ -69,8 +81,72 @@ impl Desktop {
         }
     }
 
-    pub fn bring_within(&mut self, screens: &[Rect], free: Rect) {
-        for Window { floating, .. } in &mut self.lowest_first {
+    pub fn screens_changed(&mut self, before: &[Place<'_>], after: &[Place<'_>], free: Rect) {
+        let windows = &self.lowest_first;
+
+        self.away
+            .retain(|away| windows.iter().any(|window| window.id == away.window));
+
+        let named = |places: &[Place<'_>], name: &str| {
+            places
+                .iter()
+                .find(|(known, _)| *known == name)
+                .map(|(_, area)| *area)
+        };
+
+        for window in &mut self.lowest_first {
+            let away = self
+                .away
+                .iter()
+                .position(|away| (away.window, away.put_at) == (window.id, window.floating.origin));
+            let comes_back = away.and_then(|at| {
+                let away = &self.away[at];
+
+                Some(shifted(
+                    away.place,
+                    away.origin,
+                    named(after, &away.screen)?.origin,
+                ))
+            });
+
+            if let Some(place) = comes_back {
+                window.floating = place;
+                self.away.retain(|away| away.window != window.id);
+                continue;
+            }
+
+            let Some((name, area)) = before
+                .iter()
+                .find(|(_, area)| area.holds(middle_of(window.floating)))
+            else {
+                continue;
+            };
+
+            if let Some(now) = named(after, name) {
+                window.floating = shifted(window.floating, area.origin, now.origin);
+
+                if let Some(at) = away {
+                    self.away[at].put_at = window.floating.origin;
+                }
+            } else {
+                self.away.retain(|away| away.window != window.id);
+                self.away.push(Away {
+                    window: window.id,
+                    screen: (*name).to_owned(),
+                    place: window.floating,
+                    origin: area.origin,
+                    put_at: window.floating.origin,
+                });
+            }
+        }
+
+        let areas: Vec<Rect> = after.iter().map(|(_, area)| *area).collect();
+
+        self.bring_within(&areas, free);
+    }
+
+    fn bring_within(&mut self, screens: &[Rect], free: Rect) {
+        for Window { id, floating, .. } in &mut self.lowest_first {
             let Rect { origin, size } = *floating;
             let (last_x, last_y) = (floating.right() - 1, floating.bottom() - 1);
 
@@ -98,6 +174,12 @@ impl Desktop {
                     x: origin.x.min(free.right() - size.width).max(free.origin.x),
                     y: origin.y.min(free.bottom() - size.height).max(free.origin.y),
                 };
+
+                for away in &mut self.away {
+                    if (away.window, away.put_at) == (*id, origin) {
+                        away.put_at = floating.origin;
+                    }
+                }
             }
         }
     }
@@ -138,6 +220,23 @@ impl Desktop {
 
     fn at(&self, id: WindowId) -> Option<usize> {
         self.lowest_first.iter().position(|window| window.id == id)
+    }
+}
+
+const fn middle_of(area: Rect) -> Point {
+    Point {
+        x: area.origin.x.saturating_add(area.size.width / 2),
+        y: area.origin.y.saturating_add(area.size.height / 2),
+    }
+}
+
+const fn shifted(place: Rect, from: Point, to: Point) -> Rect {
+    Rect {
+        origin: Point {
+            x: place.origin.x.saturating_add(to.x.saturating_sub(from.x)),
+            y: place.origin.y.saturating_add(to.y.saturating_sub(from.y)),
+        },
+        size: place.size,
     }
 }
 
@@ -265,5 +364,47 @@ mod tests {
 
         assert_eq!(desktop.close(WindowId(9)), None);
         assert_eq!(desktop, before);
+    }
+
+    #[test]
+    fn a_window_comes_back_with_its_screen_unless_it_was_moved_meanwhile() {
+        const LEFT: Rect = Rect::new(0, 0, 1000, 800);
+        const RIGHT: Rect = Rect::new(1000, 0, 1000, 800);
+
+        let both = [("DP-1", LEFT), ("DP-2", RIGHT)];
+        let at = |desktop: &Desktop, id: u64| {
+            let origin = desktop.window(WindowId(id)).unwrap().floating.origin;
+
+            (origin.x, origin.y)
+        };
+        let mut desktop = Desktop::default();
+
+        for (id, x) in [(1, 100), (2, 1100), (3, 1500)] {
+            desktop.open(Window {
+                id: WindowId(id),
+                floating: Rect::new(x, 50, 300, 200),
+                placement: Placement::Floating,
+                is_minimized: false,
+            });
+        }
+
+        desktop.screens_changed(&both, &both[..1], LEFT);
+        assert_eq!(
+            [1, 2, 3].map(|id| at(&desktop, id)),
+            [(100, 50), (700, 50), (700, 50)]
+        );
+
+        desktop.window_mut(WindowId(3)).unwrap().floating.origin.x = 20;
+        desktop.screens_changed(&both[..1], &both, LEFT);
+        assert_eq!(
+            [1, 2, 3].map(|id| at(&desktop, id)),
+            [(100, 50), (1100, 50), (20, 50)]
+        );
+
+        desktop.screens_changed(&both, &[("DP-2", LEFT)], LEFT);
+        assert_eq!([1, 2].map(|id| at(&desktop, id)), [(100, 50), (100, 50)]);
+
+        desktop.screens_changed(&[("DP-2", LEFT)], &both, LEFT);
+        assert_eq!([1, 2].map(|id| at(&desktop, id)), [(100, 50), (1100, 50)]);
     }
 }
