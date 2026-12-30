@@ -55,6 +55,9 @@ the others go on. The compositor fails when none is left.
 **There is always a way out.** With logind in control the kernel no longer switches consoles, so the compositor
 hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session.
 
+**It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine, kills every part in
+turn, and finds the others with the processes they had and the screen lit.
+
 **A crash never unlocks.** That the session is locked is known to the compositor and to the session, never
 only to `vde-lock`. While locked and without a lock screen, a blank one is shown *(open)*.
 

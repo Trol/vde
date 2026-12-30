@@ -29,6 +29,27 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("could not write {}", path.display())]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("could not tell where the programs were built")]
+    NoPrograms,
+    #[error("there is no kernel at {}; start the computer anew after an update", path.display())]
+    NoKernel { path: PathBuf },
+    #[error("a virtual machine cannot be told of {}, whose path has a space in it", path.display())]
+    Whitespace { path: PathBuf },
+    #[error("could not press keys in the virtual machine")]
+    Keys {
+        #[source]
+        source: io::Error,
+    },
+    #[error("in the virtual machine this did not come true: {check}")]
+    CheckFailed { check: String },
+    #[error("the virtual machine stopped before its checks were done; {} may say why", boot_log.display())]
+    MachineStopped { boot_log: PathBuf },
     #[error("{} is not a manifest cargo would read", path.display())]
     Manifest {
         path: PathBuf,
@@ -42,6 +63,8 @@ pub enum Tool {
     Formatter,
     Audit,
     Nextest,
+    Qemu,
+    Virtiofsd,
 }
 
 impl Tool {
@@ -50,6 +73,8 @@ impl Tool {
             Self::Formatter => "put rust-formatter on PATH",
             Self::Audit => "run `cargo install cargo-audit --locked`",
             Self::Nextest => "run `cargo install cargo-nextest --locked`",
+            Self::Qemu => "install QEMU for x86_64 with its GTK window and virtio-gpu-gl",
+            Self::Virtiofsd => "install virtiofsd",
         }
     }
 }
@@ -60,6 +85,8 @@ impl fmt::Display for Tool {
             Self::Formatter => "rust-formatter",
             Self::Audit => "cargo-audit",
             Self::Nextest => "cargo-nextest",
+            Self::Qemu => "QEMU",
+            Self::Virtiofsd => "virtiofsd",
         })
     }
 }

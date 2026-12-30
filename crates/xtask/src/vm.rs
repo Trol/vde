@@ -1,0 +1,335 @@
+use std::{
+    env, fs,
+    io::{self, BufRead, BufReader, Write},
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+    process::{self, Child, ChildStdout, Command, Stdio},
+    sync::mpsc::{Receiver, channel},
+    thread,
+    time::{Duration, Instant},
+};
+
+use xtask::{Error, Result, Tool};
+
+const FILES_SOCKET: &str = "files.sock";
+const KEYS_SOCKET: &str = "keys.sock";
+const PATIENCE: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Purpose {
+    Window,
+    Test,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum News<'a> {
+    Press(&'a str),
+    Failed(&'a str),
+    Done,
+    Else,
+}
+
+impl<'a> News<'a> {
+    fn of(line: &'a str) -> Self {
+        let Some(said) = line.trim_end().strip_prefix("vm: ") else {
+            return Self::Else;
+        };
+
+        match said.split_once(' ') {
+            Some(("press", what)) => Self::Press(match what {
+                "console" => r#"{"type":"qcode","data":"f2"}"#,
+                _ => r#"{"type":"qcode","data":"backspace"}"#,
+            }),
+            Some(("FAILED", check)) => Self::Failed(check.trim_start()),
+            None if said == "done" => Self::Done,
+            _ => Self::Else,
+        }
+    }
+}
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Result<Self> {
+        let folder = env::var_os("XDG_RUNTIME_DIR")
+            .map_or_else(env::temp_dir, PathBuf::from)
+            .join(format!("vde-vm-{}", process::id()));
+
+        fs::create_dir(&folder).map_err(|source| Error::Write {
+            path: folder.clone(),
+            source,
+        })?;
+        Ok(Self(folder))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct Machine {
+    qemu: Running,
+    _files: Running,
+    folder: Folder,
+    boot_log: PathBuf,
+}
+
+pub fn shown() -> Result<()> {
+    println!("== a window with VDE in it");
+    println!("   Ctrl+Alt+Backspace or closing the window ends it.");
+    println!("   Ctrl+Alt+F1 to F12 go to your own desktop, not to the window.");
+
+    let mut machine = Machine::started(Purpose::Window)?;
+    let status = machine.qemu.0.wait().map_err(|source| Error::Spawn {
+        program: "qemu-system-x86_64",
+        source,
+    })?;
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Error::StepFailed {
+            step: "virtual machine",
+            code: status.code(),
+        })
+    }
+}
+
+pub fn tested() -> Result<()> {
+    println!("== a session in a virtual machine");
+
+    let mut machine = Machine::started(Purpose::Test)?;
+    let lines = lines_of(machine.qemu.0.stdout.take());
+    let until = Instant::now() + PATIENCE;
+
+    while let Ok(line) = lines.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        println!("{line}");
+
+        match News::of(&line) {
+            News::Press(key) => machine.press(key)?,
+            News::Failed(check) => {
+                return Err(Error::CheckFailed {
+                    check: check.to_owned(),
+                });
+            }
+
+            News::Done => return Ok(()),
+            News::Else => {}
+        }
+    }
+
+    Err(Error::MachineStopped {
+        boot_log: machine.boot_log.clone(),
+    })
+}
+
+impl Machine {
+    fn started(purpose: Purpose) -> Result<Self> {
+        let programs = env::current_exe()
+            .ok()
+            .and_then(|program| program.parent().map(Path::to_path_buf))
+            .ok_or(Error::NoPrograms)?;
+        let guest = Path::new(env!("CARGO_MANIFEST_DIR")).join("vm/guest.sh");
+
+        for path in [&programs, &guest] {
+            if path.to_string_lossy().contains(char::is_whitespace) {
+                return Err(Error::Whitespace { path: path.clone() });
+            }
+        }
+
+        let kernel = kernel()?;
+        let boot_log = programs.join("vm-boot.log");
+        let folder = Folder::new()?;
+        let files = files_served(&folder.0)?;
+
+        let task = match purpose {
+            Purpose::Window => "window",
+            Purpose::Test => "test",
+        };
+        let mut qemu = Command::new("qemu-system-x86_64");
+
+        qemu.current_dir(&folder.0)
+            .args(["-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "4G"])
+            .args(["-object", "memory-backend-memfd,id=memory,size=4G,share=on"])
+            .args(["-machine", "q35,memory-backend=memory"])
+            .arg("-kernel")
+            .arg(kernel)
+            .arg("-append")
+            .arg(format!(
+                "console=ttyS0 quiet panic=-1 rootfstype=virtiofs root=root ro init={} \
+                 vde.programs={} vde.task={task}",
+                guest.display(),
+                programs.display()
+            ))
+            .args(["-chardev", &format!("socket,id=files,path={FILES_SOCKET}")])
+            .args(["-device", "vhost-user-fs-pci,chardev=files,tag=root"])
+            .args(["-vga", "none", "-nic", "none", "-monitor", "none"])
+            .args([
+                "-device",
+                "virtio-gpu-gl-pci,blob=on,hostmem=4G,drm_native_context=on",
+            ])
+            .args(["-device", "virtio-keyboard-pci"])
+            .args(["-device", "virtio-tablet-pci"])
+            .arg("-serial")
+            .arg(format!("file:{}", boot_log.display()))
+            .args(["-serial", "stdio", "-no-reboot"])
+            .stdin(Stdio::null());
+
+        match purpose {
+            Purpose::Window => {
+                qemu.args(["-display", "gtk,gl=on,show-menubar=off,zoom-to-fit=on"])
+                    .args(["-name", "VDE"]);
+            }
+
+            Purpose::Test => {
+                qemu.args(["-display", "egl-headless"])
+                    .args(["-qmp", &format!("unix:{KEYS_SOCKET},server=on,wait=off")])
+                    .stdout(Stdio::piped());
+            }
+        }
+
+        Ok(Self {
+            qemu: spawned(qemu, "qemu-system-x86_64", Tool::Qemu)?,
+            _files: files,
+            folder,
+            boot_log,
+        })
+    }
+
+    fn press(&self, key: &str) -> Result<()> {
+        const CONTROL: &str = r#"{"type":"qcode","data":"ctrl"}"#;
+        const ALT: &str = r#"{"type":"qcode","data":"alt"}"#;
+
+        let pressed = || {
+            let mut keys = UnixStream::connect(self.folder.0.join(KEYS_SOCKET))?;
+            let mut answers = BufReader::new(keys.try_clone()?).lines();
+
+            answers.next().transpose()?;
+
+            for command in [
+                r#"{"execute":"qmp_capabilities"}"#.to_owned(),
+                format!(
+                    r#"{{"execute":"send-key","arguments":{{"keys":[{CONTROL},{ALT},{key}]}}}}"#
+                ),
+            ] {
+                writeln!(keys, "{command}")?;
+                answers.next().transpose()?;
+            }
+
+            Ok(())
+        };
+
+        pressed().map_err(|source| Error::Keys { source })
+    }
+}
+
+fn files_served(folder: &Path) -> Result<Running> {
+    const PLACES: [&str; 2] = ["/usr/lib/virtiofsd", "/usr/libexec/virtiofsd"];
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    let program = PLACES
+        .into_iter()
+        .find(|place| Path::new(place).is_file())
+        .ok_or(Error::ToolMissing {
+            tool: Tool::Virtiofsd,
+        })?;
+    let mut server = Command::new(program);
+
+    server
+        .current_dir(folder)
+        .args(["--socket-path", FILES_SOCKET, "--shared-dir", "/"])
+        .args(["--readonly", "--sandbox", "none"])
+        .args(["--inode-file-handles=never", "--log-level", "error"])
+        .stdin(Stdio::null());
+
+    let serving = spawned(server, "virtiofsd", Tool::Virtiofsd)?;
+    let until = Instant::now() + PATIENCE;
+
+    while !folder.join(FILES_SOCKET).exists() {
+        if Instant::now() > until {
+            return Err(Error::Spawn {
+                program: "virtiofsd",
+                source: io::ErrorKind::TimedOut.into(),
+            });
+        }
+
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    Ok(serving)
+}
+
+fn spawned(mut command: Command, program: &'static str, tool: Tool) -> Result<Running> {
+    match command.spawn() {
+        Ok(child) => Ok(Running(child)),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Err(Error::ToolMissing { tool }),
+        Err(source) => Err(Error::Spawn { program, source }),
+    }
+}
+
+fn kernel() -> Result<PathBuf> {
+    const RELEASE: &str = "/proc/sys/kernel/osrelease";
+    const MODULES: &str = "/usr/lib/modules";
+
+    let release = xtask::source::read(Path::new(RELEASE))?;
+    let kernel = Path::new(MODULES).join(release.trim()).join("vmlinuz");
+
+    if kernel.is_file() {
+        Ok(kernel)
+    } else {
+        Err(Error::NoKernel { path: kernel })
+    }
+}
+
+fn lines_of(output: Option<ChildStdout>) -> Receiver<String> {
+    let (sender, lines) = channel();
+
+    if let Some(output) = output {
+        thread::spawn(move || {
+            for line in BufReader::new(output)
+                .split(b'\n')
+                .map_while(io::Result::ok)
+            {
+                let line = String::from_utf8_lossy(&line).trim_end().to_owned();
+
+                if sender.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::News;
+
+    #[test]
+    fn what_the_machine_says_is_told_from_what_runs_in_it() {
+        assert_eq!(News::of("vm: done\r"), News::Done);
+        assert_eq!(
+            News::of("vm: FAILED  the screen is lit"),
+            News::Failed("the screen is lit")
+        );
+        assert_eq!(News::of("vm: ok      the screen is lit"), News::Else);
+        assert_eq!(News::of("done"), News::Else);
+
+        assert!(matches!(News::of("vm: press console"), News::Press(key) if key.contains("f2")));
+        assert!(
+            matches!(News::of("vm: press leave"), News::Press(key) if key.contains("backspace"))
+        );
+    }
+}

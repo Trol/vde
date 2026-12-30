@@ -39,6 +39,8 @@ fn installed(tool: Tool) -> Result<()> {
         Tool::Formatter => ("rust-formatter", &["--version"]),
         Tool::Audit => ("cargo", &["audit", "--version"]),
         Tool::Nextest => ("cargo", &["nextest", "--version"]),
+        Tool::Qemu => ("qemu-system-x86_64", &["--version"]),
+        Tool::Virtiofsd => ("virtiofsd", &["--version"]),
     };
 
     let answered = Command::new(program)

@@ -1,5 +1,6 @@
 mod run;
 mod task;
+mod vm;
 
 use std::{env, error::Error as _, process::ExitCode};
 
@@ -34,5 +35,11 @@ fn done() -> Result<()> {
         return Ok(());
     }
 
-    run::all(task.steps())
+    run::all(task.steps())?;
+
+    match task {
+        Task::Vm => vm::shown(),
+        Task::VmTest => vm::tested(),
+        _ => Ok(()),
+    }
 }

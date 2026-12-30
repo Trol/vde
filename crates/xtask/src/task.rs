@@ -8,6 +8,8 @@ cargo xtask <task>
   audit   look the lock file up in the advisory database
   lint    clippy over every target, warnings refused
   test    every test, through nextest
+  vm      VDE in a window, in a virtual machine with this machine's GPU
+  vm-test a session in a virtual machine, its parts killed and its console switched
   help    this list
 ";
 
@@ -18,6 +20,8 @@ pub enum Task {
     Audit,
     Lint,
     Test,
+    Vm,
+    VmTest,
     Help,
 }
 
@@ -65,6 +69,12 @@ const TEST: Step = Step {
     args: &["nextest", "run", "--workspace"],
     needs: Some(Tool::Nextest),
 };
+const BUILD: Step = Step {
+    name: "build",
+    program: "cargo",
+    args: &["build", "--workspace"],
+    needs: None,
+};
 
 impl Task {
     pub const fn steps(self) -> &'static [Step] {
@@ -74,6 +84,7 @@ impl Task {
             Self::Audit => &[AUDIT],
             Self::Lint => &[LINT],
             Self::Test => &[TEST],
+            Self::Vm | Self::VmTest => &[BUILD],
             Self::Help => &[],
         }
     }
@@ -90,6 +101,8 @@ pub fn parsed(words: impl IntoIterator<Item = String>) -> Result<Task> {
         "audit" => Task::Audit,
         "lint" => Task::Lint,
         "test" => Task::Test,
+        "vm" => Task::Vm,
+        "vm-test" => Task::VmTest,
         "help" => Task::Help,
         _ => return Err(Error::UnknownTask { word: named }),
     };

@@ -1,0 +1,113 @@
+#!/usr/bin/bash
+
+if [ $$ -ne 1 ]; then
+    echo "this is the first process of a virtual machine, and nothing else" >&2
+    exit 1
+fi
+
+export PATH=/usr/bin
+root=/run
+
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+
+said() {
+    tr ' ' '\n' < /proc/cmdline | sed -n "s/^vde\.$1=//p"
+}
+
+scripts=$(dirname "$0")
+programs=$(said programs)
+task=$(said task)
+owner=$(stat -c %u "$programs")
+home=$(getent passwd "$owner" | cut -d: -f6)
+
+modprobe -a overlay virtio_gpu
+
+if [ "$task" = test ]; then
+    modprobe vkms
+fi
+
+exec 8< "$scripts" 9< "$programs"
+mount -t tmpfs tmpfs $root
+mkdir -p $root/{usr,etc,var,run,proc,sys,dev,tmp,root,home,upper,work,vde/scripts,vde/programs}
+chmod 1777 $root/tmp
+mkdir -p "$root$home"
+chown "$owner" "$root$home"
+
+for link in bin lib lib64 sbin; do
+    ln -s "$(readlink /$link)" $root/$link
+done
+
+mount --bind /usr $root/usr
+mount -t overlay overlay -o lowerdir=/etc,upperdir=$root/upper,workdir=$root/work $root/etc
+mount --bind /proc/self/fd/8 $root/vde/scripts
+mount --bind /proc/self/fd/9 $root/vde/programs
+
+rm -rf $root/etc/systemd/system
+rm -f $root/etc/{fstab,crypttab,machine-id,shadow}
+mkdir -p $root/etc/systemd/{system,journald.conf.d}
+touch $root/etc/fstab
+echo 0123456789abcdef0123456789abcdef > $root/etc/machine-id
+echo 'root::1::::::' > $root/etc/shadow
+
+cat > $root/etc/pam.d/vde-vm << END
+account required pam_permit.so
+session required pam_systemd.so
+END
+
+cat > $root/etc/systemd/journald.conf.d/vde.conf << END
+[Journal]
+ForwardToConsole=yes
+TTYPath=/dev/ttyS0
+END
+
+cat > $root/etc/systemd/system/vde-session.service << END
+[Unit]
+After=systemd-logind.service dbus.service
+Wants=systemd-logind.service dbus.service systemd-udevd.service systemd-udev-trigger.service
+
+[Service]
+User=$owner
+PAMName=vde-vm
+TTYPath=/dev/tty1
+TTYReset=yes
+StandardInput=tty-force
+StandardOutput=file:/dev/ttyS1
+StandardError=file:/dev/ttyS1
+WorkingDirectory=/
+Environment=XDG_SEAT=seat0 XDG_VTNR=1 XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user-light
+ExecStart=/vde/programs/vde-session
+END
+
+cat > $root/etc/systemd/system/vde-checks.service << END
+[Unit]
+After=vde-session.service
+
+[Service]
+StandardOutput=file:/dev/ttyS1
+StandardError=file:/dev/ttyS1
+ExecStart=/vde/scripts/checks.sh
+END
+
+case $task in
+    test) last=vde-checks ;;
+    *) last=vde-session ;;
+esac
+
+mkdir -p $root/etc/systemd/system/$last.service.d
+cat > $root/etc/systemd/system/$last.service.d/last.conf << END
+[Service]
+ExecStopPost=+/usr/bin/systemctl poweroff --force --force
+END
+
+cat > $root/etc/systemd/system/vde.target << END
+[Unit]
+Wants=vde-session.service $last.service
+END
+
+for folder in proc sys dev; do
+    mount --move /$folder $root/$folder
+done
+
+cd $root || exit 1
+exec chroot . /usr/lib/systemd/systemd --unit=vde.target --log-target=console --log-level=warning --show-status=no

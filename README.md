@@ -28,8 +28,20 @@ cargo run -p vde-compositor -- doctor
 `doctor` says what this machine offers: its GPUs, its screens with their colours and refresh, and its
 input devices. Run in a desktop or on a console of your own.
 
-`vde-session`, started from a console of your own, lights the screens. Ctrl+Alt+F1 to F12 go to another
+## Try it
+
+```sh
+cargo xtask vm
+```
+
+shows VDE in a window of the desktop you are in: a virtual machine that draws with this machine's own AMD GPU.
+It needs QEMU with its GTK window and `virtio-gpu-gl`, `virtiofsd` and KVM. The machine reads the files of this
+one as you do, writes none of them, and has no network. Ctrl+Alt+Backspace or closing the window ends it.
+
+`vde-session`, started from a console of your own, lights the real screens. Ctrl+Alt+F1 to F12 go to another
 console, and Ctrl+Alt+Backspace ends it.
+
+## Check
 
 `cargo xtask check` is the gate before a push. It needs `rust-formatter`, `cargo-nextest` and
 `cargo-audit`. The tests that need a GPU are left out of it:
@@ -37,6 +49,9 @@ console, and Ctrl+Alt+Backspace ends it.
 ```sh
 cargo nextest run -p vde-vk -p vde-render -p vde-compositor --run-ignored all
 ```
+
+`cargo xtask vm-test` runs a whole session in the virtual machine, without a window, in seconds: it kills every
+part in turn, switches the console and leaves by the keyboard. It is no part of the gate either.
 
 ## Licence
 

@@ -28,7 +28,6 @@ The milestones are in order, and so are the items within each.
 - [S] A lost Vulkan device built anew.
 - [M] A lock that no crash opens: `vde-lock`, and the compositor and session remembering it.
 - [S] A client that stops answering is told apart from one that is slow, and never holds up a frame.
-- [M] A test that kills every part in turn, in a session on a virtual card, and finds the rest unharmed.
 
 ## 3. Right colours, on time
 

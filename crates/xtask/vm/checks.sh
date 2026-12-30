@@ -1,0 +1,101 @@
+#!/usr/bin/bash
+
+parts="vde-compositor vde-wallpaper vde-panel vde-notifications"
+
+soon() {
+    for _ in $(seq 100); do
+        "$@" && return 0
+        sleep 0.1
+    done
+
+    return 1
+}
+
+check() {
+    local name=$1
+
+    shift
+
+    if soon "$@"; then
+        echo "vm: ok      $name"
+    else
+        echo "vm: FAILED  $name"
+        exit 1
+    fi
+}
+
+process() {
+    pgrep -o -f "^/vde/programs/$1( |\$)"
+}
+
+is_shown_by() {
+    grep -q "allocated by = $1" /sys/kernel/debug/dri/0/state
+}
+
+is_dark() {
+    ! grep -q "active=1" "/sys/kernel/debug/dri/$1/state"
+}
+
+is_another() {
+    local now
+
+    now=$(process "$1") && [ "$now" != "$2" ]
+}
+
+is_on_console() {
+    [ "$(fgconsole)" = "$1" ]
+}
+
+everyone_is_up() {
+    for part in $parts; do
+        process "$part" > /dev/null || return 1
+    done
+}
+
+nobody_is_left() {
+    ! pgrep -f "^/vde/programs/" > /dev/null
+}
+
+others_than() {
+    for part in $parts; do
+        [ "$part" = "$1" ] || echo "$part $(process "$part")"
+    done
+}
+
+are_unharmed() {
+    [ "$(others_than "$1")" = "$2" ]
+}
+
+mountpoint -q /sys/kernel/debug || mount -t debugfs debugfs /sys/kernel/debug
+
+check "the screen is lit" is_shown_by vde-compositor
+check "a screen that refuses its picture is dark alone" is_dark 1
+check "every part is up" everyone_is_up
+
+chvt 2
+check "another console is given the screen" is_shown_by '\[fbcon\]'
+chvt 1
+check "the screen is taken back" is_shown_by vde-compositor
+
+for part in $parts; do
+    before=$(process "$part")
+    others=$(others_than "$part")
+
+    kill -KILL "$before"
+    check "$part comes back after it is killed" is_another "$part" "$before"
+    check "the others never notice" are_unharmed "$part" "$others"
+done
+
+check "the screen is lit by the next compositor" is_shown_by vde-compositor
+
+sleep 0.5
+echo "vm: press console"
+check "Ctrl+Alt+F2 goes to the second console" is_on_console 2
+chvt 1
+check "the screen is taken back again" is_shown_by vde-compositor
+
+sleep 0.5
+echo "vm: press leave"
+check "Ctrl+Alt+Backspace ends the session" nobody_is_left
+
+echo "vm: done"
