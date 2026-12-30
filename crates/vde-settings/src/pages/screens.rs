@@ -41,7 +41,7 @@ pub struct Screens {
 #[derive(Clone, Debug)]
 struct Map {
     screens: Vec<(Area, String, String, bool)>,
-    picked: usize,
+    picked: Option<usize>,
     whole: Area,
 }
 
@@ -163,10 +163,12 @@ impl Screens {
 
         Some(Map {
             screens,
-            picked: self.here[..picked]
-                .iter()
-                .filter(|known| known.here.is_on)
-                .count(),
+            picked: self.here[picked].here.is_on.then(|| {
+                self.here[..picked]
+                    .iter()
+                    .filter(|known| known.here.is_on)
+                    .count()
+            }),
             whole,
         })
     }
@@ -332,12 +334,12 @@ impl Map {
         let outer = on.clip_within(within);
 
         for (place, screen) in self.screens.iter().enumerate() {
-            if place != self.picked {
+            if Some(place) != self.picked {
                 self.draw_a_screen(screen, false, within, on);
             }
         }
 
-        if let Some(screen) = self.screens.get(self.picked) {
+        if let Some(screen) = self.picked.and_then(|picked| self.screens.get(picked)) {
             self.draw_a_screen(screen, true, within, on);
         }
 
@@ -967,5 +969,45 @@ mod tests {
             mode_of((2560, 1440), None).unwrap().to_string(),
             "2560x1440"
         );
+    }
+
+    #[test]
+    fn a_map_whose_picked_screen_is_off_marks_none() {
+        let screen = |name: &str, x, is_on| Known {
+            here: ScreenHere {
+                name: name.to_owned(),
+                is_on,
+                scale: 1.0,
+                at: Point { x, y: 0 },
+                current: Some(ModeHere {
+                    width: 1920,
+                    height: 1080,
+                    millihertz: 60_000,
+                }),
+                ..ScreenHere::default()
+            },
+            takes_hdr: false,
+        };
+        let settings = Settings::default();
+
+        for off in 0..3 {
+            let names = ["DP-1", "DP-2", "DP-3"];
+            let here = names
+                .iter()
+                .enumerate()
+                .map(|(at, name)| screen(name, at as i32 * 1920, at != off))
+                .collect();
+            let mut screens = Screens::of(here);
+
+            screens.pick(names[off].to_owned());
+
+            assert_eq!(screens.map(&settings).unwrap().picked, None);
+
+            for (shown, at) in (0..3).filter(|at| *at != off).enumerate() {
+                screens.pick(names[at].to_owned());
+
+                assert_eq!(screens.map(&settings).unwrap().picked, Some(shown));
+            }
+        }
     }
 }
