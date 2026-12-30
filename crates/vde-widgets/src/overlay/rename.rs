@@ -39,6 +39,8 @@ impl Rename {
     }
 
     pub fn typed(&mut self, event: &KeyEvent) -> Renamed {
+        let event = &*event.on_the_main_keys();
+
         if event.stroke == Stroke::Release {
             return Renamed::Nothing;
         }

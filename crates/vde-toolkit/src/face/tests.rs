@@ -5,7 +5,7 @@ use std::{
 };
 
 use vde_config::Settings;
-use vde_core::{Chord, Edge, Key, KeyEvent, Modifiers, Rgb};
+use vde_core::{Chord, Edge, Key, KeyEvent, Keypad, Modifiers, Rgb};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{
     Arrived, Bearing, LINES_A_NOTCH, Pointed, PointerButton, PointerShape, Sides, Source, States,
@@ -732,6 +732,37 @@ fn what_is_marked_in_a_field_goes_to_the_primary_selection_and_the_middle_button
     face.paste("xy", Instant::now());
 
     assert_eq!(face.app.written, "xyabc");
+}
+
+#[test]
+fn the_number_block_without_num_lock_works_like_the_ordinary_keys() {
+    let mut face = face(Sample::default());
+
+    for letter in ['a', 'b', 'c'] {
+        press(&mut face, Key::Letter(letter), Modifiers::NONE);
+    }
+
+    press(&mut face, Key::Keypad(Keypad::Home), Modifiers::NONE);
+    press(&mut face, Key::Keypad(Keypad::Delete), Modifiers::NONE);
+    press(&mut face, Key::Keypad(Keypad::Right), Modifiers::NONE);
+    press(&mut face, Key::Letter('x'), Modifiers::NONE);
+    press(&mut face, Key::Keypad(Keypad::Enter), Modifiers::NONE);
+
+    assert_eq!(face.app.written, "bxc");
+    assert_eq!(face.app.entered, 1);
+
+    press(&mut face, Key::Keypad(Keypad::Down), Modifiers::NONE);
+    press(&mut face, Key::Keypad(Keypad::Down), Modifiers::NONE);
+    press(&mut face, Key::Keypad(Keypad::Enter), Modifiers::NONE);
+
+    assert_eq!(face.app.pressed, [0]);
+
+    press(&mut face, Key::Letter('k'), Modifiers::CONTROL);
+    press(&mut face, Key::Keypad(Keypad::Right), Modifiers::NONE);
+    press(&mut face, Key::Keypad(Keypad::Left), Modifiers::NONE);
+    press(&mut face, Key::Keypad(Keypad::Enter), Modifiers::NONE);
+
+    assert!(face.app.is_sure);
 }
 
 #[test]

@@ -84,7 +84,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-toolkit`: the cursor of a field in a menu's search or in the settings put by a click, and what is there marked with the pointer. Both go by keys, and the
   middle button pastes where the cursor is.
 - [M] `vde-toolkit`: scrolling sideways.
-- [S] `vde-toolkit`: the numbers' block of a keyboard goes through menus, questions, searches and fields too.
 - [M] `vde-toolkit`: trees, dates, colours, boxes to tick, a spinner and panes with a line to drag, as elements of their own.
 
 ## 4. Nothing brings it down

@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, str::FromStr};
 
-use vde_core::{Chord, Key, KeyEvent, Modifiers, Rgb};
+use vde_core::{Chord, Key, KeyEvent, Keypad, Modifiers, Rgb};
 use vde_theme::{Appearance, Theme};
 
 use super::{
@@ -410,6 +410,26 @@ fn a_key_is_found_by_striking_it_and_bound_by_pressing_another() {
         [changed("copy", Said::Text("f9".to_owned()))]
     );
     assert!(!panel.is_typing());
+}
+
+#[test]
+fn the_number_block_walks_the_settings_and_is_still_itself_where_a_key_is_recorded() {
+    let stand = Stand::new();
+    let mut panel = stand.panel_on("copy");
+
+    stand.press(&mut panel, Key::Keypad(Keypad::Enter));
+
+    assert!(panel.is_typing());
+    assert_eq!(stand.press(&mut panel, Key::Keypad(Keypad::Left)), []);
+
+    let mut panel = Panel::default();
+
+    stand.write(&mut panel, "abc");
+    stand.press(&mut panel, Key::Keypad(Keypad::Home));
+    stand.press(&mut panel, Key::Keypad(Keypad::Delete));
+    stand.press_with(&mut panel, Key::Keypad(Keypad::End), Modifiers::SHIFT);
+
+    assert_eq!(panel.marked(), Some("bc"));
 }
 
 #[test]

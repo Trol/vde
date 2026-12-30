@@ -131,6 +131,8 @@ impl<T: Clone> Menu<T> {
     }
 
     pub fn typed(&mut self, event: &KeyEvent, window: Rect, measure: &Measure) -> Picked<T> {
+        let event = &*event.on_the_main_keys();
+
         if event.stroke == Stroke::Release {
             return Picked::Nothing;
         }
@@ -545,7 +547,7 @@ fn in_words(chord: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use vde_core::{Key, KeyEvent, Modifiers, Stroke};
+    use vde_core::{Key, KeyEvent, Keypad, Modifiers, Stroke};
     use vde_theme::{Appearance, Theme};
 
     use super::{Entry, Menu, Picked, in_words};
@@ -592,6 +594,23 @@ mod tests {
             laid.list.x + 20.0,
             laid.list.y + menu.top_of(place, &measure) + half - menu.scrolled,
         )
+    }
+
+    #[test]
+    fn the_number_block_walks_a_menu_as_the_arrows_do() {
+        let (mut block, mut arrows) = (menu((0.0, 0.0)), menu((0.0, 0.0)));
+
+        for (of_the_block, ordinary) in [
+            (Keypad::Down, Key::Down),
+            (Keypad::Down, Key::Down),
+            (Keypad::End, Key::End),
+            (Keypad::Up, Key::Up),
+            (Keypad::Enter, Key::Enter),
+        ] {
+            let picked = typed(&mut block, Key::Keypad(of_the_block));
+
+            assert_eq!(picked, typed(&mut arrows, ordinary));
+        }
     }
 
     #[test]

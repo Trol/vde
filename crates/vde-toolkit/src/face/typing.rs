@@ -25,8 +25,14 @@ impl<A: App> Face<A> {
 
         self.rests_at = None;
 
-        if self.strike(event, now)
-            || self.type_over(event, now)
+        if self.strike(event, now) {
+            return;
+        }
+
+        let as_struck = event;
+        let event = &*event.on_the_main_keys();
+
+        if self.type_over(event, now)
             || self.tell_the_app_of_a_key(event, now)
             || self.is_a_shortcut(event, now)
             || self.zooms_by_a_key(event, now)
@@ -35,7 +41,7 @@ impl<A: App> Face<A> {
         }
 
         if self.is_a_book() && self.dialog.is_none() && self.is_typing_into_the_panel() {
-            let asked = self.with_the_panel(|panel, around| panel.typed(event, around));
+            let asked = self.with_the_panel(|panel, around| panel.typed(as_struck, around));
 
             self.do_what_is_asked(asked, now);
 
@@ -270,7 +276,7 @@ impl<A: App> Face<A> {
 
         let held = event.modifiers.without_locks();
 
-        if is_enter(event.key) {
+        if event.key == Key::Enter {
             if held != Modifiers::SHIFT {
                 self.say(entered, now);
                 return true;
@@ -311,7 +317,7 @@ impl<A: App> Face<A> {
             return false;
         };
 
-        if is_enter(event.key) {
+        if event.key == Key::Enter {
             if let Some(entered) = entered {
                 self.say(entered, now);
             }
@@ -425,12 +431,12 @@ impl<A: App> Face<A> {
         let by = match event.key {
             Key::Tab if held == Modifiers::SHIFT => -1,
             _ if !(held & !Modifiers::SHIFT).is_empty() => return,
-            Key::Tab | Key::Down | Key::Keypad(Keypad::Down) => 1,
-            Key::Up | Key::Keypad(Keypad::Up) => -1,
-            Key::PageDown | Key::Keypad(Keypad::PageDown) => A_PAGE,
-            Key::PageUp | Key::Keypad(Keypad::PageUp) => -A_PAGE,
-            Key::Home | Key::Keypad(Keypad::Home) => isize::MIN,
-            Key::End | Key::Keypad(Keypad::End) => isize::MAX,
+            Key::Tab | Key::Down => 1,
+            Key::Up => -1,
+            Key::PageDown => A_PAGE,
+            Key::PageUp => -A_PAGE,
+            Key::Home => isize::MIN,
+            Key::End => isize::MAX,
 
             Key::Escape if self.close_the_dialog(now) => return,
 
@@ -471,8 +477,8 @@ impl<A: App> Face<A> {
 
     fn use_the_focused(&mut self, key: Key, held: Modifiers, now: Instant) {
         let by = match key {
-            Key::Left | Key::Keypad(Keypad::Left) => -1,
-            Key::Right | Key::Keypad(Keypad::Right) => 1,
+            Key::Left => -1,
+            Key::Right => 1,
             _ => 0,
         };
         let turns_the_dialog = by != 0
@@ -522,8 +528,8 @@ impl<A: App> Face<A> {
                     | Deed::LeaveTheAbout
                     | Deed::Card { .. },
                 ),
-                key,
-            ) if is_enter(key) || key == Key::Letter(' ') => {
+                Key::Enter | Key::Letter(' '),
+            ) => {
                 self.do_the_deed(who, now);
             }
 
@@ -681,10 +687,6 @@ fn is_marking(event: &KeyEvent) -> bool {
         Key::Left | Key::Right | Key::Home | Key::End => held.has(Modifiers::SHIFT),
         _ => false,
     }
-}
-
-const fn is_enter(key: Key) -> bool {
-    matches!(key, Key::Enter | Key::Keypad(Keypad::Enter))
 }
 
 fn is_pasting(event: &KeyEvent) -> bool {

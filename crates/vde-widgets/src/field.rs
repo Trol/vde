@@ -179,6 +179,8 @@ impl TextField {
     }
 
     pub fn typed_as_seen(&mut self, event: &KeyEvent, measure: &Measure) -> bool {
+        let event = &*event.on_the_main_keys();
+
         match walk_as_seen(&self.text, self.caret(), self.selected(), event, measure) {
             Some(Walk::To(caret)) => {
                 self.put_the_caret(caret, false);
@@ -195,6 +197,8 @@ impl TextField {
     }
 
     pub fn typed(&mut self, event: &KeyEvent) -> bool {
+        let event = &*event.on_the_main_keys();
+
         if event.stroke == Stroke::Release {
             return false;
         }
@@ -483,6 +487,8 @@ impl SecretField {
     }
 
     pub fn typed_as_seen(&mut self, event: &KeyEvent, measure: &Measure) -> bool {
+        let event = &*event.on_the_main_keys();
+
         match walk_as_seen(
             self.text.reveal(),
             self.caret(),
@@ -505,6 +511,8 @@ impl SecretField {
     }
 
     pub fn typed(&mut self, event: &KeyEvent) -> bool {
+        let event = &*event.on_the_main_keys();
+
         if event.stroke == Stroke::Release {
             return false;
         }

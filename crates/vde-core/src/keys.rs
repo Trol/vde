@@ -1,4 +1,7 @@
-use std::ops::{BitAnd, BitOr, BitOrAssign, Not};
+use std::{
+    borrow::Cow,
+    ops::{BitAnd, BitOr, BitOrAssign, Not},
+};
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Key {
@@ -184,5 +187,27 @@ impl KeyEvent {
             modifiers,
             stroke: Stroke::Press,
         }
+    }
+
+    pub fn on_the_main_keys(&self) -> Cow<'_, Self> {
+        let key = match self.key {
+            Key::Keypad(Keypad::Enter) => Key::Enter,
+            Key::Keypad(Keypad::Left) => Key::Left,
+            Key::Keypad(Keypad::Right) => Key::Right,
+            Key::Keypad(Keypad::Up) => Key::Up,
+            Key::Keypad(Keypad::Down) => Key::Down,
+            Key::Keypad(Keypad::PageUp) => Key::PageUp,
+            Key::Keypad(Keypad::PageDown) => Key::PageDown,
+            Key::Keypad(Keypad::Home) => Key::Home,
+            Key::Keypad(Keypad::End) => Key::End,
+            Key::Keypad(Keypad::Insert) => Key::Insert,
+            Key::Keypad(Keypad::Delete) => Key::Delete,
+            _ => return Cow::Borrowed(self),
+        };
+
+        Cow::Owned(Self {
+            key,
+            ..self.clone()
+        })
     }
 }

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 mod aloud;
 mod controls;
 mod face;
@@ -406,6 +408,11 @@ impl Panel {
 
         self.hover = None;
         self.is_scrolled_by_hand = false;
+
+        let event = &*match self.doing {
+            Some(Doing::Chord { .. }) => Cow::Borrowed(event),
+            _ => event.on_the_main_keys(),
+        };
 
         if let Some(doing) = self.doing.take() {
             return self.go_on(doing, event, around);

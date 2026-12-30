@@ -83,6 +83,7 @@ impl<T> Question<T> {
     }
 
     pub fn typed(&mut self, event: &KeyEvent) -> Option<Answer> {
+        let event = &*event.on_the_main_keys();
         let held = event.modifiers.without_locks();
 
         if event.stroke == Stroke::Release || !(held & !Modifiers::SHIFT).is_empty() {
@@ -267,7 +268,7 @@ fn draw_the_hook(from: Rect, card: Rect, on: &mut Sketch<'_>) {
 
 #[cfg(test)]
 mod tests {
-    use vde_core::{Key, KeyEvent, Modifiers};
+    use vde_core::{Key, KeyEvent, Keypad, Modifiers};
     use vde_theme::{Appearance, Theme};
 
     use super::{Answer, Question};
@@ -318,6 +319,17 @@ mod tests {
             assert_eq!(question.typed(&press(Key::Enter)), Some(Answer::Yes));
             assert_eq!(question.typed(&press(Key::Escape)), Some(Answer::No));
         }
+    }
+
+    #[test]
+    fn a_question_is_answered_from_the_number_block() {
+        let mut question = Question::new("Paste?".to_owned(), String::new(), "Paste", ());
+
+        assert_eq!(question.typed(&press(Key::Keypad(Keypad::Left))), None);
+        assert_eq!(
+            question.typed(&press(Key::Keypad(Keypad::Enter))),
+            Some(Answer::No)
+        );
     }
 
     #[test]

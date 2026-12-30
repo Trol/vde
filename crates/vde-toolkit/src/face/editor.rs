@@ -184,7 +184,7 @@ impl<A: App> Face<A> {
         let is_with_shift = held.has(Modifiers::SHIFT);
 
         if held == Modifiers::ALT {
-            let is_up = way_of(event.key) == Some(Key::Up);
+            let is_up = event.key == Key::Up;
 
             self.viewport(&editor).goal = None;
             self.act(&editor, Action::MoveLines { is_up }, now);
@@ -196,8 +196,15 @@ impl<A: App> Face<A> {
             return true;
         }
 
-        if let Some(to) = way_of(event.key) {
-            self.walk_the_text(&editor, &board, to, is_with_control, is_with_shift, now);
+        if is_a_way(event.key) {
+            self.walk_the_text(
+                &editor,
+                &board,
+                event.key,
+                is_with_control,
+                is_with_shift,
+                now,
+            );
             return true;
         }
 
@@ -250,7 +257,7 @@ impl<A: App> Face<A> {
                 self.act(&editor, Action::Comment, now);
             }
 
-            Key::Enter | Key::Keypad(Keypad::Enter) => self.act(&editor, Action::Newline, now),
+            Key::Enter => self.act(&editor, Action::Newline, now),
             Key::Tab if is_with_shift => self.act(&editor, Action::Outdent, now),
             Key::Tab => self.act(&editor, Action::Indent, now),
 
@@ -742,25 +749,25 @@ impl<A: App> Face<A> {
     }
 }
 
-fn way_of(key: Key) -> Option<Key> {
-    Some(match key {
-        Key::Left | Key::Keypad(Keypad::Left) => Key::Left,
-        Key::Right | Key::Keypad(Keypad::Right) => Key::Right,
-        Key::Up | Key::Keypad(Keypad::Up) => Key::Up,
-        Key::Down | Key::Keypad(Keypad::Down) => Key::Down,
-        Key::Home | Key::Keypad(Keypad::Home) => Key::Home,
-        Key::End | Key::Keypad(Keypad::End) => Key::End,
-        Key::PageUp | Key::Keypad(Keypad::PageUp) => Key::PageUp,
-        Key::PageDown | Key::Keypad(Keypad::PageDown) => Key::PageDown,
-        _ => return None,
-    })
+fn is_a_way(key: Key) -> bool {
+    matches!(
+        key,
+        Key::Left
+            | Key::Right
+            | Key::Up
+            | Key::Down
+            | Key::Home
+            | Key::End
+            | Key::PageUp
+            | Key::PageDown
+    )
 }
 
 pub(super) fn is_for_an_editor(event: &KeyEvent) -> bool {
     let held = event.modifiers.without_locks();
 
     if held == Modifiers::ALT {
-        return matches!(way_of(event.key), Some(Key::Up | Key::Down));
+        return matches!(event.key, Key::Up | Key::Down);
     }
 
     if !(held & !(Modifiers::CONTROL | Modifiers::SHIFT)).is_empty() {
@@ -774,7 +781,6 @@ pub(super) fn is_for_an_editor(event: &KeyEvent) -> bool {
         Key::Function(10) => held == Modifiers::SHIFT,
         Key::Function(_) => false,
         Key::PageUp | Key::PageDown => !is_with_control,
-        Key::Keypad(Keypad::PageUp | Keypad::PageDown) => !is_with_control,
         Key::Tab => !is_with_control,
 
         Key::Letter(letter) if is_with_control => {
@@ -789,8 +795,7 @@ pub(super) fn is_for_an_editor(event: &KeyEvent) -> bool {
 
         Key::Keypad(Keypad::Divide) => true,
         Key::Enter | Key::Backspace | Key::Delete | Key::Insert | Key::Menu => true,
-        Key::Keypad(Keypad::Enter) => true,
-        key if way_of(key).is_some() => true,
+        key if is_a_way(key) => true,
         _ => !is_with_control,
     }
 }

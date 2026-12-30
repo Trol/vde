@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use vde_core::{Key, KeyEvent, Keypad, Modifiers};
+use vde_core::{Key, KeyEvent, Modifiers};
 use vde_wayland::PointerButton;
 use vde_widgets::Rect;
 
@@ -359,20 +359,20 @@ impl<A: App> Face<A> {
         };
         let held = event.modifiers.without_locks();
         let stands_at = listed.picks.chosen.stands_at();
-        let opens = matches!(event.key, Key::Enter | Key::Keypad(Keypad::Enter));
+        let opens = event.key == Key::Enter;
 
         let rows_in_view = self.view_of_a_list(list).height / listed.step.1.max(1.0);
         let a_page = (rows_in_view.floor() as isize - 1).max(1);
 
         let next = match event.key {
-            Key::Left | Key::Keypad(Keypad::Left) => listed.beside(-1, 0),
-            Key::Right | Key::Keypad(Keypad::Right) => listed.beside(1, 0),
-            Key::Up | Key::Keypad(Keypad::Up) => listed.beside(0, -1),
-            Key::Down | Key::Keypad(Keypad::Down) => listed.beside(0, 1),
-            Key::PageUp | Key::Keypad(Keypad::PageUp) => listed.beside(0, -a_page),
-            Key::PageDown | Key::Keypad(Keypad::PageDown) => listed.beside(0, a_page),
-            Key::Home | Key::Keypad(Keypad::Home) => listed.beside(-FAR, 0),
-            Key::End | Key::Keypad(Keypad::End) => listed.beside(FAR, 0),
+            Key::Left => listed.beside(-1, 0),
+            Key::Right => listed.beside(1, 0),
+            Key::Up => listed.beside(0, -1),
+            Key::Down => listed.beside(0, 1),
+            Key::PageUp => listed.beside(0, -a_page),
+            Key::PageDown => listed.beside(0, a_page),
+            Key::Home => listed.beside(-FAR, 0),
+            Key::End => listed.beside(FAR, 0),
             _ => None,
         };
 

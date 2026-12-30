@@ -309,6 +309,8 @@ impl<T: Clone> Palette<T> {
     }
 
     pub fn typed(&mut self, event: &KeyEvent) -> Picked<T> {
+        let event = &*event.on_the_main_keys();
+
         if event.stroke == Stroke::Release {
             return Picked::Nothing;
         }
@@ -1048,7 +1050,7 @@ fn runs_through(text: &str, typed: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use vde_core::{Key, KeyEvent, Modifiers};
+    use vde_core::{Key, KeyEvent, Keypad, Modifiers};
     use vde_theme::{Appearance, Theme};
 
     use super::{Beside, Entry, Palette, Picked, Standing, places_beside};
@@ -1142,6 +1144,25 @@ mod tests {
         assert_eq!(palette.typed(&press(Key::Enter)), Picked::Nothing);
         assert_eq!(palette.typed(&press(Key::Down)), Picked::Moved);
         assert_eq!(palette.typed(&press(Key::Escape)), Picked::Left);
+    }
+
+    #[test]
+    fn the_number_block_walks_a_search_and_takes_what_it_chose() {
+        let mut palette = palette();
+
+        assert_eq!(
+            palette.typed(&press(Key::Keypad(Keypad::Up))),
+            Picked::Moved
+        );
+        assert_eq!(palette.chosen().unwrap(), "Command marks");
+        assert_eq!(
+            palette.typed(&press(Key::Keypad(Keypad::Down))),
+            Picked::Moved
+        );
+        assert_eq!(
+            palette.typed(&press(Key::Keypad(Keypad::Enter))),
+            Picked::Taken("Open a tab".to_owned())
+        );
     }
 
     #[test]

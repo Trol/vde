@@ -54,6 +54,8 @@ struct Laid {
 
 impl Search {
     pub fn typed(&mut self, event: &KeyEvent) -> Searched {
+        let event = &*event.on_the_main_keys();
+
         if event.stroke == Stroke::Release {
             return Searched::Nothing;
         }
