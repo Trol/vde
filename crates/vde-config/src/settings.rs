@@ -46,8 +46,8 @@ enum EdgeName {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Buttons {
-    #[default]
     Names,
+    #[default]
     Icons,
 }
 
@@ -119,8 +119,8 @@ pub struct Panel {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TitleBars {
-    Small,
     #[default]
+    Small,
     Usual,
     Large,
 }
@@ -529,7 +529,7 @@ impl Default for Icons {
 impl Default for Windows {
     fn default() -> Self {
         Self {
-            title_bars: TitleBars::Usual,
+            title_bars: TitleBars::Small,
             shows_icons: true,
             switcher: Switcher::Pictures,
         }
@@ -678,7 +678,6 @@ impl Default for Panel {
             pinned: Vec::new(),
             parts: vec![
                 Part::Start,
-                Part::Desks,
                 Part::Windows,
                 Part::Space,
                 Part::Clipboard,
@@ -688,6 +687,19 @@ impl Default for Panel {
             ],
         }
     }
+}
+
+impl Part {
+    const IN_ORDER: [Self; 8] = [
+        Self::Start,
+        Self::Desks,
+        Self::Windows,
+        Self::Space,
+        Self::Clipboard,
+        Self::Signs,
+        Self::Day,
+        Self::Time,
+    ];
 }
 
 impl Panel {
@@ -704,8 +716,7 @@ impl Panel {
             return;
         }
 
-        let usual = Self::default().parts;
-        let before = usual.iter().take_while(|known| **known != part);
+        let before = Part::IN_ORDER.iter().take_while(|known| **known != part);
         let at = before
             .filter_map(|known| self.parts.iter().position(|shown| shown == known))
             .max()
@@ -1006,7 +1017,7 @@ mod tests {
     #[test]
     fn a_panel_holds_the_parts_it_is_given_in_their_order() {
         let settings = parsed(
-            "[panel]\nparts = [\"time\", \"space\", \"windows\"]\nbuttons = \"icons\"\nstacked = true\nthickness = 500",
+            "[panel]\nparts = [\"time\", \"space\", \"windows\"]\nbuttons = \"names\"\nstacked = true\nthickness = 500",
         )
         .unwrap();
 
@@ -1014,7 +1025,7 @@ mod tests {
             settings.panel.parts,
             [Part::Time, Part::Space, Part::Windows]
         );
-        assert_eq!(settings.panel.buttons, Buttons::Icons);
+        assert_eq!(settings.panel.buttons, Buttons::Names);
         assert!(settings.panel.is_stacked);
         assert_eq!(settings.panel.thick(), Panel::THICKEST);
     }

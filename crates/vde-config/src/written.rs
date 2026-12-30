@@ -990,7 +990,7 @@ mod tests {
                 screen: Some("DP-1".to_owned()),
                 is_everywhere: true,
                 shows_only_its_windows: true,
-                buttons: Buttons::Icons,
+                buttons: Buttons::Names,
                 is_stacked: true,
                 pinned: vec!["org.example.Editor".to_owned()],
                 parts: vec![Part::Windows, Part::Space, Part::Time],
