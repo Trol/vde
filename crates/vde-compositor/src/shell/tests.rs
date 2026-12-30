@@ -17,6 +17,7 @@ mod parts;
 mod pointers;
 mod returning;
 mod screens;
+mod snapping;
 mod switching;
 mod touching;
 mod watcher;

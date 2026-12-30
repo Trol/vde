@@ -24,6 +24,7 @@ use crate::{
 
 pub struct Wishes {
     pub ground: Rgba,
+    pub accent: Rgba,
     pub pointer: Pointers,
     pub screens: BTreeMap<String, Wished>,
     pub lights_all: bool,
@@ -122,6 +123,7 @@ pub struct Monitor {
     is_main: bool,
     front: Half,
     ground: Rgba,
+    accent: Rgba,
     fitting: Scale,
     model: Option<String>,
     period: Duration,
@@ -179,6 +181,7 @@ impl Monitor {
             is_main: wished.is_main,
             front: Half::default(),
             ground: wishes.ground,
+            accent: wishes.accent,
             fitting: screen.scale,
             model: screen.model,
             period: screen.mode.period,
@@ -208,6 +211,7 @@ impl Monitor {
         self.shapes.heed(&wishes.pointer, scale);
         self.scale = scale;
         self.ground = wishes.ground;
+        self.accent = wishes.accent;
         self.varies = wished.varies;
         self.stands = wished.stands;
         self.is_main = wished.is_main;
@@ -385,6 +389,21 @@ impl Monitor {
             corner: 0,
         });
         scene
+    }
+
+    pub fn landing(&self, area: Rect) -> Quad {
+        const AROUND: i32 = 6;
+        const CORNER: i32 = 10;
+        const OPACITY: u8 = 0x20;
+
+        Quad {
+            area: area.inset(self.scale.to_physical(AROUND)),
+            colour: Rgba {
+                alpha: OPACITY,
+                ..self.accent
+            },
+            corner: self.scale.to_physical(CORNER) as u16,
+        }
     }
 
     pub fn wait_with(&mut self, due: Due) {
@@ -600,6 +619,7 @@ mod tests {
                 let name = output.connector.name.clone();
                 let wishes = Wishes {
                     ground: Rgba::opaque(0, 0, 0),
+                    accent: Rgba::opaque(0, 0, 0),
                     pointer: Pointers::wished_for(None, None),
                     screens: BTreeMap::new(),
                     lights_all: false,

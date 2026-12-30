@@ -8,7 +8,7 @@ use std::{
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 use vde_core::{Point, Rect, Size};
 use vde_input::{Change, Input, Keys, Lights};
-use vde_wm::{Placement, WindowId};
+use vde_wm::{Placement, Window, WindowId};
 use wayland_protocols::{
     wp::cursor_shape::v1::server::{
         wp_cursor_shape_device_v1::{self, Shape, WpCursorShapeDeviceV1},
@@ -58,7 +58,9 @@ enum Grab {
     Moves {
         window: WindowId,
         from: Point,
+        before: Point,
         started: Point,
+        is_stuck: bool,
     },
     Resizes {
         window: WindowId,
@@ -514,7 +516,7 @@ impl Shell {
     }
 
     pub(super) fn begin_to_move(&mut self, window: WindowId) {
-        let Some((started, floating)) = self.grabbed(window) else {
+        let Some((started, known)) = self.grabbed(window) else {
             return;
         };
 
@@ -524,17 +526,37 @@ impl Shell {
 
         self.seat.grab = Some(Grab::Moves {
             window,
-            from: floating.origin,
+            from: known.floating.origin,
+            before: known.floating.origin,
             started,
+            is_stuck: known.placement != Placement::Floating,
         });
         self.look_below_the_pointer(0);
     }
 
     pub(super) fn begin_to_resize(&mut self, window: WindowId, edge: WEnum<ResizeEdge>) {
-        let (Some((started, floating)), WEnum::Value(edge)) = (self.grabbed(window), edge) else {
+        if let WEnum::Value(edge) = edge {
+            self.resize_by(window, Edges::of(edge));
+        }
+    }
+
+    fn resize_by(&mut self, window: WindowId, edges: Edges) {
+        let Some((started, known)) = self.grabbed(window) else {
             return;
         };
-        let edges = Edges::of(edge);
+        let floating = match known.placement {
+            Placement::Floating => known.floating,
+            Placement::Tiled(_) => self.area_of_window(&known),
+            Placement::Maximized | Placement::Fullscreen => return,
+        };
+
+        if known.placement != Placement::Floating {
+            if let Some(known) = self.desktop.window_mut(window) {
+                known.floating = floating;
+            }
+
+            self.lies_now(window, Placement::Floating);
+        }
 
         if let Some(toplevel) = self.toplevels.get_mut(&window) {
             toplevel.held = Some((edges, floating));
@@ -551,15 +573,15 @@ impl Shell {
         self.tell_windows();
     }
 
-    fn grabbed(&mut self, window: WindowId) -> Option<(Point, Rect)> {
+    fn grabbed(&mut self, window: WindowId) -> Option<(Point, Window)> {
         self.steer_with_the_finger_on(|shell, surface| shell.window_of(surface) == Some(window));
 
         let pointed_at = self.seat.pointed_at?;
         let is_held = !self.seat.buttons.is_empty() && self.window_of(pointed_at) == Some(window);
         let started = self.pointer().filter(|_| is_held)?.at;
-        let known = self.desktop.window_mut(window)?;
+        let known = self.desktop.window(window)?;
 
-        (known.placement == Placement::Floating).then_some((started, known.floating))
+        (known.placement != Placement::Fullscreen).then_some((started, *known))
     }
 
     pub(super) fn let_go_of(&mut self, window: WindowId) {
@@ -579,7 +601,24 @@ impl Shell {
         self.drop_the_grab();
     }
 
+    fn let_it_land(&mut self) {
+        if let Some(Grab::Moves {
+            window,
+            before,
+            is_stuck: false,
+            ..
+        }) = self
+            .seat
+            .grab
+            .take_if(|grab| matches!(grab, Grab::Moves { .. }))
+        {
+            self.land(window, before);
+        }
+    }
+
     fn drop_the_grab(&mut self) {
+        self.is_stale |= self.landing.take().is_some();
+
         if let Some(Grab::Resizes { window, .. }) = self.seat.grab.take()
             && let Some(toplevel) = self.toplevels.get_mut(&window)
         {
@@ -696,6 +735,10 @@ impl Shell {
             }
 
             self.seat.buttons.push(code);
+
+            if self.take_hold_of_the_window(code) {
+                return;
+            }
         } else {
             self.seat.buttons.retain(|button| *button != code);
         }
@@ -716,6 +759,7 @@ impl Shell {
         }
 
         if self.seat.buttons.is_empty() {
+            self.let_it_land();
             self.drop_the_grab();
             self.look_below_the_pointer(time);
         }
@@ -841,6 +885,79 @@ impl Shell {
         }
     }
 
+    fn pull_loose(&mut self, window: WindowId, started: Point, at: Point) {
+        const STUCK: i32 = 12;
+
+        let is_pulled = (at.x - started.x).abs() + (at.y - started.y).abs() > STUCK;
+        let Some(known) = self.desktop.window(window).filter(|_| is_pulled) else {
+            return;
+        };
+        let (area, Size { width, height }) = (self.area_of_window(known), known.floating.size);
+        let before = known.floating.origin;
+        let share = f64::from(started.x - area.origin.x) / f64::from(area.size.width.max(1));
+        let origin = Point {
+            x: at.x - (share * f64::from(width)) as i32,
+            y: at.y - (started.y - area.origin.y).min(height),
+        };
+
+        if let Some(known) = self.desktop.window_mut(window) {
+            known.floating.origin = origin;
+        }
+
+        self.seat.grab = Some(Grab::Moves {
+            window,
+            from: origin,
+            before,
+            started: at,
+            is_stuck: false,
+        });
+        self.lies_now(window, Placement::Floating);
+    }
+
+    fn take_hold_of_the_window(&mut self, code: u16) -> bool {
+        const LEFT_AND_RIGHT_SUPER: [u16; 2] = [125, 126];
+        const LEFT: u16 = 0x110;
+        const RIGHT: u16 = 0x111;
+
+        let is_wanted = LEFT_AND_RIGHT_SUPER
+            .iter()
+            .any(|key| self.holds_the_key(*key))
+            && self.seat.buttons == [code]
+            && matches!(code, LEFT | RIGHT)
+            && !self.is_the_pointer_locked();
+        let window = self
+            .seat
+            .pointed_at
+            .filter(|_| is_wanted)
+            .and_then(|id| self.window_of(id));
+        let Some((at, area)) = window
+            .and_then(|window| self.desktop.window(window))
+            .filter(|window| window.placement != Placement::Fullscreen)
+            .and_then(|known| Some((self.pointer()?.at, self.area_of_window(known))))
+        else {
+            return false;
+        };
+
+        if let (Some(window), LEFT) = (window, code) {
+            self.begin_to_move(window);
+        } else if let Some(window) = window {
+            let is_right = at.x >= area.origin.x + area.size.width / 2;
+            let is_low = at.y >= area.origin.y + area.size.height / 2;
+
+            self.resize_by(
+                window,
+                Edges {
+                    top: !is_low,
+                    bottom: is_low,
+                    left: !is_right,
+                    right: is_right,
+                },
+            );
+        }
+
+        self.seat.grab.is_some()
+    }
+
     fn follow_the_pointer(&mut self) {
         let (Some(grab), Some(Pointer { at, .. })) = (self.seat.grab, self.pointer()) else {
             return;
@@ -855,8 +972,16 @@ impl Shell {
         match grab {
             Grab::Moves {
                 window,
+                started,
+                is_stuck: true,
+                ..
+            } => self.pull_loose(window, started, at),
+
+            Grab::Moves {
+                window,
                 from,
                 started,
+                ..
             } => {
                 let by = by(started);
                 let Some(known) = self.desktop.window_mut(window) else {
@@ -875,6 +1000,8 @@ impl Shell {
                 if screen(before) != screen(now) {
                     self.tell_the_watchers();
                 }
+
+                self.look_where_it_lands(window, at);
             }
 
             Grab::Resizes {

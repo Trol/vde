@@ -1,5 +1,7 @@
 use vde_core::Rect;
 
+use crate::tile::Tile;
+
 #[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub struct WindowId(pub u64);
 
@@ -7,6 +9,7 @@ pub struct WindowId(pub u64);
 pub enum Placement {
     #[default]
     Floating,
+    Tiled(Tile),
     Maximized,
     Fullscreen,
 }
@@ -21,13 +24,20 @@ pub struct Window {
     pub is_modal: bool,
 }
 
-impl Window {
-    pub const fn area(&self, output: Rect, free: Rect) -> Rect {
-        match self.placement {
-            Placement::Floating => self.floating,
-            Placement::Maximized => free,
-            Placement::Fullscreen => output,
+impl Placement {
+    pub const fn area(self, output: Rect, free: Rect) -> Option<Rect> {
+        match self {
+            Self::Floating => None,
+            Self::Tiled(tile) => Some(tile.area(free)),
+            Self::Maximized => Some(free),
+            Self::Fullscreen => Some(output),
         }
+    }
+}
+
+impl Window {
+    pub fn area(&self, output: Rect, free: Rect) -> Rect {
+        self.placement.area(output, free).unwrap_or(self.floating)
     }
 }
 

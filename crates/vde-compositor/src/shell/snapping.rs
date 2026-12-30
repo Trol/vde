@@ -1,0 +1,157 @@
+use vde_core::{Edge, Point, Rect};
+use vde_wm::{Placement, Step, WindowId};
+
+use super::{Shell, screens::Screen};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Landing {
+    screen: String,
+    placement: Placement,
+    area: Rect,
+}
+
+impl Shell {
+    pub fn step_the_focused(&mut self, toward: Edge) {
+        let Some(window) = self.head_that_is_used() else {
+            return;
+        };
+        let Some(known) = self.desktop.window(window).copied() else {
+            return;
+        };
+
+        match known.placement.stepped(toward) {
+            Step::Stay => {}
+            Step::Minimize => self.minimize(window),
+
+            Step::Put(placement) => {
+                let screen = self.screen_below(known.floating).map(name_of);
+
+                self.put_there(window, screen, placement);
+            }
+
+            Step::PutBeyond(placement) => {
+                if let Some(screen) = self.screen_beyond(known.floating, toward).map(name_of) {
+                    self.put_there(window, Some(screen), placement);
+                }
+            }
+        }
+    }
+
+    pub fn send_the_focused(&mut self, toward: Edge) {
+        let Some(window) = self.head_that_is_used() else {
+            return;
+        };
+        let Some(known) = self.desktop.window(window).copied() else {
+            return;
+        };
+
+        if let Some(screen) = self.screen_beyond(known.floating, toward).map(name_of) {
+            self.put_there(window, Some(screen), known.placement);
+        }
+    }
+
+    pub fn landing_on(&self, screen: &str) -> Option<Rect> {
+        self.landing
+            .as_ref()
+            .filter(|landing| landing.screen == screen)
+            .map(|landing| landing.area)
+    }
+
+    pub(super) fn look_where_it_lands(&mut self, window: WindowId, at: Point) {
+        let landing = self.screen_in_use().and_then(|screen| {
+            let placement = Placement::beside(at, screen.area)?;
+            let area = placement.area(screen.area, self.free_on(screen))?;
+
+            self.fits(window, area).then(|| Landing {
+                screen: name_of(screen),
+                placement,
+                area,
+            })
+        });
+
+        if landing != self.landing {
+            self.landing = landing;
+            self.is_stale = true;
+        }
+    }
+
+    pub(super) fn land(&mut self, window: WindowId, from: Point) {
+        let Some(Landing {
+            screen, placement, ..
+        }) = self.landing.take()
+        else {
+            return;
+        };
+
+        if let Some(known) = self.desktop.window_mut(window) {
+            known.floating.origin = from;
+        }
+
+        self.put_there(window, Some(screen), placement);
+    }
+
+    fn put_there(&mut self, window: WindowId, screen: Option<String>, placement: Placement) {
+        let Some((home, free)) = screen
+            .and_then(|name| self.screens.iter().find(|known| known.shown.name == name))
+            .map(|screen| (screen.area, self.free_on(screen)))
+        else {
+            return;
+        };
+        let fits = placement
+            .area(home, free)
+            .is_none_or(|area| self.fits(window, area));
+        let Some(known) = self.desktop.window(window).copied().filter(|_| fits) else {
+            return;
+        };
+        let is_there = self
+            .screen_below(known.floating)
+            .is_some_and(|screen| screen.area == home);
+
+        if !is_there {
+            let place = self.desktop.place_for(known.floating.size, free);
+
+            if let Some(known) = self.desktop.window_mut(window) {
+                known.floating = place;
+            }
+
+            self.is_stale = true;
+        }
+
+        self.put(window, placement);
+    }
+
+    fn fits(&self, window: WindowId, area: Rect) -> bool {
+        self.toplevels
+            .get(&window)
+            .is_some_and(|toplevel| toplevel.bounded(area.size) == area.size)
+    }
+
+    fn head_that_is_used(&self) -> Option<WindowId> {
+        self.desktop
+            .focused()
+            .map(|window| self.desktop.head_of(window.id))
+    }
+
+    fn screen_beyond(&self, floating: Rect, toward: Edge) -> Option<&Screen> {
+        let here = self.screen_below(floating)?.area;
+        let away = |area: Rect| match toward {
+            Edge::Left => here.origin.x - area.right(),
+            Edge::Right => area.origin.x - here.right(),
+            Edge::Top => here.origin.y - area.bottom(),
+            Edge::Bottom => area.origin.y - here.bottom(),
+        };
+        let aside = |area: Rect| match toward {
+            Edge::Left | Edge::Right => (here.origin.y - area.origin.y).abs(),
+            Edge::Top | Edge::Bottom => (here.origin.x - area.origin.x).abs(),
+        };
+
+        self.screens
+            .iter()
+            .filter(|screen| away(screen.area) >= 0)
+            .min_by_key(|screen| (away(screen.area), aside(screen.area)))
+    }
+}
+
+fn name_of(screen: &Screen) -> String {
+    screen.shown.name.clone()
+}

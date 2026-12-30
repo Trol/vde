@@ -10,7 +10,7 @@ use std::{
 };
 
 use vde_core::Rect;
-use vde_wm::{Placement, WindowId};
+use vde_wm::{NoTile, Placement, WindowId};
 use wayland_server::Resource;
 
 use super::{Shell, surface::SurfaceId};
@@ -42,9 +42,10 @@ impl fmt::Display for Stood {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Rect { origin, size } = self.floating;
         let placement = match self.placement {
-            Placement::Floating => "floating",
-            Placement::Maximized => "maximized",
-            Placement::Fullscreen => "fullscreen",
+            Placement::Floating => "floating".to_owned(),
+            Placement::Tiled(tile) => tile.to_string(),
+            Placement::Maximized => "maximized".to_owned(),
+            Placement::Fullscreen => "fullscreen".to_owned(),
         };
         let on_one_line = |text: &str| text.replace(['\t', '\n'], " ");
 
@@ -91,7 +92,7 @@ impl FromStr for Stood {
                 "floating" => Placement::Floating,
                 "maximized" => Placement::Maximized,
                 "fullscreen" => Placement::Fullscreen,
-                _ => return Err(NoWindow),
+                tile => Placement::Tiled(tile.parse().map_err(|NoTile| NoWindow)?),
             },
             is_minimized: is_minimized == "true",
             app_id: app_id.to_owned(),

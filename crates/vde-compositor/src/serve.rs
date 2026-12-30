@@ -853,6 +853,14 @@ impl Server {
                     self.wayland.shell.ask_to_lock();
                 }
 
+                Some(Command::StepTheWindow { toward }) => {
+                    self.wayland.shell.step_the_focused(toward);
+                }
+
+                Some(Command::SendTheWindow { toward }) => {
+                    self.wayland.shell.send_the_focused(toward);
+                }
+
                 Some(Command::CloseTheWindow) => self.wayland.shell.close_the_focused(),
                 Some(Command::KeepTheWindow) => self.wayland.shell.stop_switching(false),
 
@@ -978,8 +986,11 @@ fn wishes_of(settings: &Settings) -> Wishes {
         }
     }
 
+    let wear = Wear::of(Theme::of(settings.appearance));
+
     Wishes {
-        ground: Wear::of(Theme::of(settings.appearance)).floor.into(),
+        ground: wear.floor.into(),
+        accent: wear.accent.into(),
         pointer: Pointers::wished_for(settings.pointer.theme.as_deref(), settings.pointer.size),
         screens: settings.screens.clone(),
         lights_all: false,

@@ -44,7 +44,8 @@ impl Shell {
             .desktop
             .lowest_first()
             .any(|window| window.placement == Placement::Fullscreen);
-        let area = self.area_of(screen).filter(|_| is_filled)?;
+        let is_clear = self.landing_on(screen).is_none();
+        let area = self.area_of(screen).filter(|_| is_filled && is_clear)?;
         let highest = self
             .placed()
             .into_iter()

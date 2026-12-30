@@ -1,4 +1,5 @@
 use evdev::KeyCode;
+use vde_core::Edge;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Knob {
@@ -26,6 +27,8 @@ pub enum Command {
     ShowWhatWasCopied,
     Lock,
     CloseTheWindow,
+    StepTheWindow { toward: Edge },
+    SendTheWindow { toward: Edge },
     SwitchWindows { is_backwards: bool },
     TakeTheWindow,
     KeepTheWindow,
@@ -129,6 +132,18 @@ impl Shortcuts {
 
         let has_control = self.controls.contains(&true);
 
+        if is_pressed
+            && !has_control
+            && self.supers.contains(&true)
+            && let Some(toward) = edge_of(key)
+        {
+            return Some(if self.shifts.contains(&true) {
+                Command::SendTheWindow { toward }
+            } else {
+                Command::StepTheWindow { toward }
+            });
+        }
+
         if self.is_switching && !self.alts[0] {
             self.is_switching = false;
             return Some(Command::TakeTheWindow);
@@ -184,9 +199,20 @@ impl Shortcuts {
     }
 }
 
+const fn edge_of(key: KeyCode) -> Option<Edge> {
+    Some(match key {
+        KeyCode::KEY_LEFT => Edge::Left,
+        KeyCode::KEY_RIGHT => Edge::Right,
+        KeyCode::KEY_UP => Edge::Top,
+        KeyCode::KEY_DOWN => Edge::Bottom,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use evdev::KeyCode;
+    use vde_core::Edge;
 
     use super::{Command, Knob, Shortcuts};
 
@@ -238,6 +264,28 @@ mod tests {
         held.interrupted();
 
         assert_eq!(held.heard(SUPER.0, false), None);
+    }
+
+    #[test]
+    fn super_and_an_arrow_move_the_window_and_not_the_launcher() {
+        const SUPER: KeyCode = KeyCode::KEY_LEFTMETA;
+
+        assert_eq!(
+            typed(&[
+                (SUPER, 1),
+                (KeyCode::KEY_LEFT, 1),
+                (KeyCode::KEY_LEFT, 0),
+                (KeyCode::KEY_LEFTSHIFT, 1),
+                (KeyCode::KEY_UP, 1),
+                (KeyCode::KEY_LEFTSHIFT, 0),
+                (SUPER, 0),
+                (KeyCode::KEY_DOWN, 1),
+            ]),
+            [
+                Command::StepTheWindow { toward: Edge::Left },
+                Command::SendTheWindow { toward: Edge::Top },
+            ]
+        );
     }
 
     #[test]

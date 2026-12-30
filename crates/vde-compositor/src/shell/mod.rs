@@ -27,6 +27,7 @@ mod screencopy;
 mod screens;
 mod seat;
 mod shm;
+mod snapping;
 mod surface;
 mod switching;
 #[cfg(test)]
@@ -139,6 +140,7 @@ use self::{
     returning::Returning,
     screens::Screen,
     seat::Seat,
+    snapping::Landing,
     surface::{Change, Part, Queued, Region, Role, Surface},
     switching::Switching,
     toplevels::Listener,
@@ -241,6 +243,7 @@ pub struct Shell {
     knobs: Option<VdeKnobsV1>,
     pub is_left: bool,
     corner: Corner,
+    landing: Option<Landing>,
     switching: Option<Switching>,
     switchers: Vec<VdeSwitchingV1>,
     seat: Seat,
@@ -364,6 +367,7 @@ impl Shell {
             knobs: None,
             is_left: false,
             corner: Corner::default(),
+            landing: None,
             switching: None,
             switchers: Vec::new(),
             seat: Seat::with(keys)?,

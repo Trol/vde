@@ -1,4 +1,4 @@
-use vde_core::{Rect, Size};
+use vde_core::{Edge, Rect, Size};
 use vde_wm::{Placement, Window, WindowId};
 use wayland_protocols::xdg::shell::server::{
     xdg_surface::{self, XdgSurface},
@@ -16,6 +16,7 @@ use super::{
 
 const BOUNDS_SINCE: u32 = 4;
 const CAPABILITIES_SINCE: u32 = 5;
+const TILED_SINCE: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Told {
@@ -285,15 +286,12 @@ impl Shell {
         };
 
         let placement = toplevel.wanted;
+        let placed = placement.area(home, free).map(|area| area.size);
         let before = toplevel.told.last();
         let told = Told {
             serial,
             placement,
-            size: match placement {
-                Placement::Floating => toplevel.asked,
-                Placement::Maximized => Some(free.size),
-                Placement::Fullscreen => Some(home.size),
-            },
+            size: placed.or(toplevel.asked),
             is_focused,
             is_resized: toplevel.is_resized,
         };
@@ -303,12 +301,10 @@ impl Shell {
         }
 
         let raw = &toplevel.raw;
-        let size = match (placement, known) {
-            (Placement::Floating, None) => Size::default(),
-            (Placement::Floating, Some(known)) => toplevel.asked.unwrap_or(known.floating.size),
-            (Placement::Maximized, _) => free.size,
-            (Placement::Fullscreen, _) => home.size,
-        };
+        let size = told
+            .size
+            .or_else(|| known.map(|known| known.floating.size))
+            .unwrap_or_default();
 
         if before.is_none() {
             if raw.version() >= CAPABILITIES_SINCE {
@@ -327,11 +323,19 @@ impl Shell {
             }
         }
 
+        let touches = |edge| match placement {
+            Placement::Tiled(tile) => raw.version() >= TILED_SINCE && tile.touches(edge),
+            _ => false,
+        };
         let states = [
             (is_focused, State::Activated),
             (toplevel.is_resized, State::Resizing),
             (placement == Placement::Maximized, State::Maximized),
             (placement == Placement::Fullscreen, State::Fullscreen),
+            (touches(Edge::Left), State::TiledLeft),
+            (touches(Edge::Right), State::TiledRight),
+            (touches(Edge::Top), State::TiledTop),
+            (touches(Edge::Bottom), State::TiledBottom),
         ];
 
         raw.configure(
@@ -388,9 +392,12 @@ impl Shell {
         }
     }
 
-    fn put(&mut self, window: WindowId, placement: Placement) {
+    pub(super) fn put(&mut self, window: WindowId, placement: Placement) {
         self.let_go_of(window);
+        self.lies_now(window, placement);
+    }
 
+    pub(super) fn lies_now(&mut self, window: WindowId, placement: Placement) {
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };

@@ -138,6 +138,12 @@ for no more pictures until it is back.
 A window that wants to the front and has no token for it, or rings the bell, is marked there until it is looked at. The panel
 also hears which program keeps the screens lit.
 
+**A window lies in one of four ways**: where it was put, as a `Tile` of half or a quarter of what is free, maximized, or over the
+whole screen. It keeps the place it was put at through all of them. Dragged to an edge of the screen it lands there once it is
+let go of, and where it will land is shown until then. Super and an arrow step it from one to the next and over to the next
+screen, `Placement::stepped` says how. One pulled off its place is itself again below the pointer. A window that cannot be as large
+as the tile stays where it is. While Super is held a window is moved and resized by the mouse anywhere on it.
+
 **There is one panel, or one on every screen.** All of them live in one process as a `Crew`. What only one may do, such as
 turning the sound with a key or asking about a hung program, the first of them does, and the start menu opens on the one
 whose screen is in use. A button is dragged to another place with `shuffled`: the toolkit says only where it was taken, and
