@@ -396,6 +396,9 @@ fn key_of(symbol: Keysym) -> Option<Key> {
         syms::XF86AudioLowerVolume => Key::Media(Media::LowerVolume),
         syms::XF86AudioRaiseVolume => Key::Media(Media::RaiseVolume),
         syms::XF86AudioMute => Key::Media(Media::Mute),
+        syms::XF86AudioMicMute => Key::Media(Media::Microphone),
+        syms::XF86MonBrightnessUp => Key::Media(Media::Brighter),
+        syms::XF86MonBrightnessDown => Key::Media(Media::Darker),
 
         Keysym(raw @ 0xffb0..=0xffb9) => Key::Keypad(Keypad::Digit((raw - 0xffb0) as u8)),
         Keysym(raw @ 0xffbe..=0xffe0) => Key::Function((raw - 0xffbe + 1) as u8),

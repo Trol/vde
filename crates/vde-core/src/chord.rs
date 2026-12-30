@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{Error, Result},
-    keys::{Key, KeyEvent, Modifiers, Stroke},
+    keys::{Key, KeyEvent, Media, Modifiers, Stroke},
 };
 
 const HELD: [(&str, Modifiers); 4] = [
@@ -13,7 +13,7 @@ const HELD: [(&str, Modifiers); 4] = [
     ("shift", Modifiers::SHIFT),
     ("super", Modifiers::SUPER),
 ];
-const NAMED: [(&str, Key); 18] = [
+const NAMED: [(&str, Key); 31] = [
     ("enter", Key::Enter),
     ("tab", Key::Tab),
     ("backspace", Key::Backspace),
@@ -32,6 +32,19 @@ const NAMED: [(&str, Key); 18] = [
     ("space", Key::Letter(' ')),
     ("plus", Key::Letter('+')),
     ("minus", Key::Letter('-')),
+    ("print", Key::PrintScreen),
+    ("pause", Key::Pause),
+    ("volume-up", Key::Media(Media::RaiseVolume)),
+    ("volume-down", Key::Media(Media::LowerVolume)),
+    ("mute", Key::Media(Media::Mute)),
+    ("microphone", Key::Media(Media::Microphone)),
+    ("brightness-up", Key::Media(Media::Brighter)),
+    ("brightness-down", Key::Media(Media::Darker)),
+    ("play-pause", Key::Media(Media::PlayPause)),
+    ("stop", Key::Media(Media::Stop)),
+    ("next", Key::Media(Media::Next)),
+    ("previous", Key::Media(Media::Previous)),
+    ("record", Key::Media(Media::Record)),
 ];
 const LAST_FUNCTION: u8 = 35;
 
@@ -42,9 +55,23 @@ pub struct Chord {
     pub key: Key,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Holding(pub Modifiers);
+
 impl Chord {
     pub const fn new(held: Modifiers, key: Key) -> Self {
         Self { held, key }
+    }
+
+    pub fn is_needed_to_type(self) -> bool {
+        let is_held_alone = (self.held & !Modifiers::SHIFT).is_empty();
+
+        is_held_alone
+            && !matches!(
+                self.key,
+                Key::Function(_) | Key::Media(_) | Key::PrintScreen | Key::Pause | Key::Menu
+            )
     }
 
     pub fn is_struck_by(self, event: &KeyEvent) -> bool {
@@ -101,18 +128,7 @@ impl FromStr for Chord {
         };
 
         let lower = text.trim().to_lowercase();
-        let mut held = Modifiers::NONE;
-        let mut rest = lower.as_str();
-
-        while let Some((modifier, after)) = HELD.iter().find_map(|(name, modifier)| {
-            rest.strip_prefix(name)
-                .and_then(|after| after.strip_prefix('+'))
-                .map(|after| (*modifier, after))
-        }) {
-            held |= modifier;
-            rest = after;
-        }
-
+        let (held, rest) = held_in(&lower);
         let mut letters = rest.chars();
 
         let key = match (letters.next(), letters.next()) {
@@ -136,6 +152,38 @@ impl FromStr for Chord {
     }
 }
 
+impl fmt::Display for Holding {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = HELD
+            .into_iter()
+            .filter(|(_, modifier)| self.0.has(*modifier))
+            .map(|(name, _)| name)
+            .collect();
+
+        formatter.write_str(&names.join("+"))
+    }
+}
+
+impl TryFrom<String> for Holding {
+    type Error = Error;
+
+    fn try_from(text: String) -> Result<Self> {
+        let lower = format!("{}+", text.trim().to_lowercase());
+
+        match held_in(&lower) {
+            (held, "") => Ok(Self(held)),
+            (_, "+") => Ok(Self(Modifiers::NONE)),
+            _ => Err(Error::NothingToHold { text }),
+        }
+    }
+}
+
+impl From<Holding> for String {
+    fn from(holding: Holding) -> Self {
+        holding.to_string()
+    }
+}
+
 impl TryFrom<String> for Chord {
     type Error = Error;
 
@@ -150,9 +198,24 @@ impl From<Chord> for String {
     }
 }
 
+fn held_in(mut text: &str) -> (Modifiers, &str) {
+    let mut held = Modifiers::NONE;
+
+    while let Some((modifier, after)) = HELD.iter().find_map(|(name, modifier)| {
+        text.strip_prefix(name)
+            .and_then(|after| after.strip_prefix('+'))
+            .map(|after| (*modifier, after))
+    }) {
+        held |= modifier;
+        text = after;
+    }
+
+    (held, text)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Chord;
+    use super::{Chord, Holding};
     use crate::{Key, KeyEvent, Modifiers};
 
     fn read(text: &str) -> Chord {
@@ -170,11 +233,41 @@ mod tests {
             "ctrl+minus",
             "super+space",
             "ctrl+,",
+            "alt+print",
+            "volume-up",
         ] {
             assert_eq!(read(text).to_string(), text);
         }
 
         assert_eq!(read(" Shift+CTRL+C "), read("ctrl+shift+c"));
+    }
+
+    #[test]
+    fn what_is_held_reads_back_as_it_was_written() {
+        let read = |text: &str| Holding::try_from(text.to_owned());
+
+        for text in ["super", "ctrl+super", ""] {
+            assert_eq!(read(text).unwrap().to_string(), text);
+        }
+
+        assert_eq!(read("Super+Ctrl").unwrap(), read("ctrl+super").unwrap());
+        assert!(read("super+3").is_err());
+        assert!(read("hyper").is_err());
+    }
+
+    #[test]
+    fn a_key_that_writes_is_needed_unless_another_is_held_with_it() {
+        for (text, is_needed) in [
+            ("a", true),
+            ("shift+a", true),
+            ("left", true),
+            ("super+a", false),
+            ("f5", false),
+            ("print", false),
+            ("shift+volume-up", false),
+        ] {
+            assert_eq!(self::read(text).is_needed_to_type(), is_needed);
+        }
     }
 
     #[test]

@@ -10,7 +10,7 @@ pub mod picker;
 mod pointing;
 mod rest;
 pub mod screens;
-mod shortcuts;
+pub mod shortcuts;
 mod start;
 mod windows;
 
@@ -62,7 +62,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Keyboard => keyboard::fill(&mut sheet, app),
         Page::Pointing => pointing::fill(&mut sheet),
         Page::Rest => rest::fill(&mut sheet),
-        Page::Shortcuts => shortcuts::fill(&mut sheet),
+        Page::Shortcuts => shortcuts::fill(&mut sheet, app),
         Page::Beginning => sheet.free("", app.beginning.view()),
 
         Page::Sound | Page::Network | Page::Bluetooth => {

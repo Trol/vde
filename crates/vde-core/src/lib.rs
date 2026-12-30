@@ -12,7 +12,7 @@ mod seen;
 
 pub use crate::{
     address::{address_of, path_of, without_percents},
-    chord::Chord,
+    chord::{Chord, Holding},
     colour::{Rgb, Rgba},
     dma_buf::{DeviceNumber, DmaBuf, Layout, PlaneLayout},
     error::{Error, Result},

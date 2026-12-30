@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use vde_core::Chord;
+use vde_core::{Chord, Holding, Key, Modifiers};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Does {
+    SwitchWindows,
+    SwitchWindowsBack,
     Close,
     Minimize,
     Maximize,
@@ -31,18 +33,144 @@ pub enum Does {
     Files,
     Settings,
     Terminal,
+    Louder,
+    Quieter,
+    Silent,
+    Microphone,
+    Brighter,
+    Darker,
+    PlayOrPause,
+    Stop,
+    Next,
+    Previous,
+    Picture,
+    PictureOfTheScreen,
+    PictureOfTheWindow,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SuperAlone {
+    #[default]
+    Menu,
+    AllWindows,
+    Nothing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Numbered {
+    Button,
+    Desktop,
+    TakeToTheDesktop,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fixed {
+    GoesToAConsole,
+    Leaves,
+    HearsTheKeysAgain,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Taken {
+    Always(Fixed),
+    Does(Does),
+    Begins(String),
+    Numbered(Numbered, char),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Numbers {
+    buttons: Holding,
+    desktops: Holding,
+    take_to_desktops: Holding,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "kebab-case")]
 pub struct Bindings {
     pub programs: BTreeMap<Chord, String>,
+    pub super_alone: SuperAlone,
+    pub numbers: Numbers,
     #[serde(flatten)]
     changed: BTreeMap<Does, Vec<Chord>>,
 }
 
+impl Fixed {
+    pub const ALL: [Self; 3] = [Self::HearsTheKeysAgain, Self::GoesToAConsole, Self::Leaves];
+
+    fn of(chord: Chord) -> Option<Self> {
+        const WITH_ALT: Modifiers = Modifiers::CONTROL.with(Modifiers::ALT);
+
+        match (chord.held & !Modifiers::SHIFT, chord.key) {
+            (WITH_ALT, Key::Function(1..=12)) => Some(Self::GoesToAConsole),
+            (WITH_ALT, Key::Backspace) => Some(Self::Leaves),
+            (Modifiers::SUPER, Key::Escape) => Some(Self::HearsTheKeysAgain),
+            _ => None,
+        }
+    }
+}
+
+impl Default for Numbers {
+    fn default() -> Self {
+        const FOR_DESKTOPS: Modifiers = Modifiers::CONTROL.with(Modifiers::SUPER);
+
+        Self {
+            buttons: Holding(Modifiers::SUPER),
+            desktops: Holding(FOR_DESKTOPS),
+            take_to_desktops: Holding(FOR_DESKTOPS.with(Modifiers::SHIFT)),
+        }
+    }
+}
+
+impl Numbered {
+    pub const ALL: [Self; 3] = [Self::Button, Self::Desktop, Self::TakeToTheDesktop];
+
+    pub const fn written(self) -> &'static str {
+        match self {
+            Self::Button => "buttons",
+            Self::Desktop => "desktops",
+            Self::TakeToTheDesktop => "take-to-desktops",
+        }
+    }
+}
+
+impl Numbers {
+    pub const fn of(&self, numbered: Numbered) -> Holding {
+        match numbered {
+            Numbered::Button => self.buttons,
+            Numbered::Desktop => self.desktops,
+            Numbered::TakeToTheDesktop => self.take_to_desktops,
+        }
+    }
+
+    pub fn change(&mut self, numbered: Numbered, holding: Holding) {
+        let before = self.of(numbered);
+        let other = Numbered::ALL.into_iter().find(|other| {
+            *other != numbered && !holding.0.is_empty() && self.of(*other) == holding
+        });
+
+        if let Some(other) = other {
+            *self.at(other) = before;
+        }
+
+        *self.at(numbered) = holding;
+    }
+
+    const fn at(&mut self, numbered: Numbered) -> &mut Holding {
+        match numbered {
+            Numbered::Button => &mut self.buttons,
+            Numbered::Desktop => &mut self.desktops,
+            Numbered::TakeToTheDesktop => &mut self.take_to_desktops,
+        }
+    }
+}
+
 impl Does {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 40] = [
+        Self::SwitchWindows,
+        Self::SwitchWindowsBack,
         Self::Close,
         Self::Minimize,
         Self::Maximize,
@@ -68,6 +196,19 @@ impl Does {
         Self::Files,
         Self::Settings,
         Self::Terminal,
+        Self::Louder,
+        Self::Quieter,
+        Self::Silent,
+        Self::Microphone,
+        Self::Brighter,
+        Self::Darker,
+        Self::PlayOrPause,
+        Self::Stop,
+        Self::Next,
+        Self::Previous,
+        Self::Picture,
+        Self::PictureOfTheScreen,
+        Self::PictureOfTheWindow,
     ];
 
     const fn written(self) -> &'static str {
@@ -97,6 +238,21 @@ impl Does {
             Self::Files => "super+e",
             Self::Settings => "super+i",
             Self::Terminal => "ctrl+alt+t",
+            Self::SwitchWindows => "alt+tab",
+            Self::SwitchWindowsBack => "alt+shift+tab",
+            Self::Louder => "volume-up",
+            Self::Quieter => "volume-down",
+            Self::Silent => "mute",
+            Self::Microphone => "microphone",
+            Self::Brighter => "brightness-up",
+            Self::Darker => "brightness-down",
+            Self::PlayOrPause => "play-pause",
+            Self::Stop => "stop",
+            Self::Next => "next",
+            Self::Previous => "previous",
+            Self::Picture => "print",
+            Self::PictureOfTheScreen => "shift+print",
+            Self::PictureOfTheWindow => "alt+print",
         }
     }
 
@@ -113,8 +269,44 @@ impl Bindings {
             .unwrap_or_else(|| does.usual())
     }
 
+    pub fn taken(&self, chord: Chord) -> Option<Taken> {
+        let by_a_number = || {
+            let Key::Letter(number @ '1'..='9') = chord.key else {
+                return None;
+            };
+
+            Numbered::ALL
+                .into_iter()
+                .find(|numbered| self.numbers.of(*numbered) == Holding(chord.held))
+                .map(|numbered| Taken::Numbered(numbered, number))
+        };
+
+        Fixed::of(chord)
+            .map(Taken::Always)
+            .or_else(|| self.programs.get(&chord).cloned().map(Taken::Begins))
+            .or_else(|| {
+                Does::ALL
+                    .into_iter()
+                    .find(|does| self.of(*does).contains(&chord))
+                    .map(Taken::Does)
+            })
+            .or_else(by_a_number)
+    }
+
+    pub fn begin(&mut self, command: String, chord: Chord) {
+        self.take_from_all(&[chord], None);
+        self.programs.insert(chord, command);
+    }
+
     pub fn change(&mut self, does: Does, chords: Vec<Chord>) {
-        for other in Does::ALL.into_iter().filter(|other| *other != does) {
+        self.take_from_all(&chords, Some(does));
+        self.put(does, chords);
+    }
+
+    fn take_from_all(&mut self, chords: &[Chord], but: Option<Does>) {
+        self.programs.retain(|chord, _| !chords.contains(chord));
+
+        for other in Does::ALL.into_iter().filter(|other| Some(*other) != but) {
             let mut kept = self.of(other);
 
             let before = kept.len();
@@ -125,8 +317,6 @@ impl Bindings {
                 self.put(other, kept);
             }
         }
-
-        self.put(does, chords);
     }
 
     pub fn unless_usual(&self, does: Does) -> Option<&Vec<Chord>> {
@@ -144,7 +334,9 @@ impl Bindings {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bindings, Does};
+    use vde_core::Holding;
+
+    use super::{Bindings, Does, Fixed, Numbered, Taken};
 
     #[test]
     fn everything_has_a_key_of_its_own_from_the_start() {
@@ -159,6 +351,55 @@ mod tests {
 
             seen.push(chord);
         }
+    }
+
+    #[test]
+    fn who_has_a_key_is_known_before_it_is_taken() {
+        let mut bindings = Bindings::default();
+        let taken = |bindings: &Bindings, chord: &str| bindings.taken(chord.parse().unwrap());
+
+        assert_eq!(taken(&bindings, "super+k"), None);
+        assert_eq!(taken(&bindings, "super+l"), Some(Taken::Does(Does::Lock)));
+        assert_eq!(
+            taken(&bindings, "ctrl+alt+f3"),
+            Some(Taken::Always(Fixed::GoesToAConsole))
+        );
+        assert_eq!(
+            taken(&bindings, "super+3"),
+            Some(Taken::Numbered(Numbered::Button, '3'))
+        );
+
+        bindings.begin("kate".to_owned(), "super+l".parse().unwrap());
+
+        assert_eq!(
+            taken(&bindings, "super+l"),
+            Some(Taken::Begins("kate".to_owned()))
+        );
+        assert!(bindings.of(Does::Lock).is_empty());
+
+        bindings.change(Does::Lock, Does::Lock.usual());
+
+        assert_eq!(bindings, Bindings::default());
+    }
+
+    #[test]
+    fn what_is_held_with_a_number_is_exchanged_and_never_means_two_things() {
+        let mut numbers = Bindings::default().numbers;
+        let (of_buttons, of_desktops) =
+            (numbers.of(Numbered::Button), numbers.of(Numbered::Desktop));
+
+        numbers.change(Numbered::Desktop, of_buttons);
+
+        assert_eq!(numbers.of(Numbered::Desktop), of_buttons);
+        assert_eq!(numbers.of(Numbered::Button), of_desktops);
+
+        let nothing = Holding::try_from(String::new()).unwrap();
+
+        numbers.change(Numbered::Desktop, nothing);
+        numbers.change(Numbered::Button, nothing);
+
+        assert_eq!(numbers.of(Numbered::Desktop), nothing);
+        assert_eq!(numbers.of(Numbered::Button), nothing);
     }
 
     #[test]

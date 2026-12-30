@@ -10,7 +10,7 @@ mod watch;
 mod written;
 
 pub use crate::{
-    bindings::{Bindings, Does},
+    bindings::{Bindings, Does, Fixed, Numbered, Numbers, SuperAlone, Taken},
     error::{Error, Result},
     lock::Lock,
     motion::{Comes, Crosses, Motion},

@@ -117,11 +117,26 @@ impl Shell {
         }
     }
 
+    pub fn go_straight_to(&mut self, place: usize, takes_the_window: bool) {
+        let Some(desk) = u32::try_from(place)
+            .ok()
+            .filter(|desk| *desk < self.desktop.desks())
+        else {
+            return;
+        };
+
+        self.go_with(desk, takes_the_window);
+    }
+
     pub fn step_the_desk(&mut self, is_backwards: bool, takes_the_window: bool) {
         let Some(desk) = self.desktop.desk_beside(is_backwards) else {
             return;
         };
 
+        self.go_with(desk, takes_the_window);
+    }
+
+    fn go_with(&mut self, desk: u32, takes_the_window: bool) {
         if takes_the_window && let Some(window) = self.desktop.focused().map(|window| window.id) {
             self.desktop.send(window, Some(desk));
         }

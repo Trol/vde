@@ -6,6 +6,8 @@ pub enum Error {
     NotAColour { text: String },
     #[error("`{text}` is not a key with what is held, such as ctrl+shift+c")]
     NotAChord { text: String },
+    #[error("`{text}` is nothing to hold, such as ctrl+super")]
+    NothingToHold { text: String },
 }
 
 #[cfg(test)]

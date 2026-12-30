@@ -11,6 +11,8 @@ use crate::{
     mimes::FOLDER,
 };
 
+pub(crate) const ENDING: &str = ".desktop";
+
 pub fn all() -> Vec<Entry> {
     let mut entries: Vec<Entry> = beside_this_program().collect();
 
@@ -42,6 +44,25 @@ pub fn of_a_window<'a>(entries: &'a [Entry], app_id: &str) -> Option<&'a Entry> 
                 .find(|entry| entry.window.as_deref().is_some_and(is_named))
         })
         .or_else(|| entries.iter().find(|entry| is_named(&end_of(&entry.id))))
+}
+
+pub fn of_a_file(name: &str) -> Option<Entry> {
+    let Some(id) = name.strip_suffix(ENDING) else {
+        return own(name);
+    };
+
+    if let Some(own) = own(id) {
+        return Some(own);
+    }
+
+    let person = Person::here();
+    let at_its_place = of_data().into_iter().find_map(|folder| {
+        let text = fs::read_to_string(folder.join("applications").join(name)).ok()?;
+
+        Entry::read(id, &text, &person)
+    });
+
+    at_its_place.or_else(|| all().into_iter().find(|entry| entry.id == id))
 }
 
 pub fn own(id: &str) -> Option<Entry> {
@@ -101,7 +122,7 @@ fn within(folders: &[PathBuf], person: &Person) -> Vec<Entry> {
     files
         .into_iter()
         .filter_map(|(file, path)| {
-            let id = file.strip_suffix(".desktop")?;
+            let id = file.strip_suffix(ENDING)?;
 
             Entry::read(id, &fs::read_to_string(path).ok()?, person)
         })
@@ -125,7 +146,7 @@ fn find(folder: &Path, before: &str, files: &mut BTreeMap<String, PathBuf>) {
 
         if file.file_type().is_ok_and(|kind| kind.is_dir()) {
             find(&path, &format!("{name}-"), files);
-        } else if name.ends_with(".desktop") {
+        } else if name.ends_with(ENDING) {
             files.entry(name).or_insert(path);
         }
     }

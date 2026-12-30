@@ -114,11 +114,7 @@ Found by reading the code, not by running it: each begins with a test that shows
 
 ## 5. A shell
 
-- [M] Keys that a program is started with, put into the settings, taken away and changed there.
 - [M] Keys that programs ask for by the portal `GlobalShortcuts`, told as they are pressed and let go of.
-- [S] Keys that go straight to a desktop, with the window or without.
-- [M] Every key changed but those that get one out of trouble: switching windows, Super alone, the numbers of the panel,
-  pictures of the screen, loudness and brightness. Who has a key already is said before it is taken from them.
 - [S] The overview in the look of the settings.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] A window put away goes into its own button on the panel, not only into the panel.

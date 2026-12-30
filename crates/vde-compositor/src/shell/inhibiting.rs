@@ -20,6 +20,17 @@ impl Shell {
             .any(|inhibitor| inhibitor.is_active && Some(inhibitor.surface) == self.typed_into())
     }
 
+    pub fn learns_a_key(&self) -> bool {
+        const SETTINGS: &str = "vde-settings";
+
+        self.takes_all_keys()
+            && self
+                .desktop
+                .focused()
+                .and_then(|window| self.toplevels.get(&window.id))
+                .is_some_and(|toplevel| toplevel.app_id == SETTINGS)
+    }
+
     pub fn hear_the_shortcuts_again(&mut self) {
         let typed_into = self.typed_into();
 

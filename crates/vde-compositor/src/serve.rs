@@ -14,12 +14,13 @@ use rustix::{
     time::{ClockId, clock_gettime},
 };
 use vde_config::{
-    Clicks, Does, Keyboard, Opens, Pace, Pointer, Settings, Stands, Text, TitleBars, Trial, Varies,
-    Watch, WishedMode,
+    Bindings, Clicks, Does, Keyboard, Numbered, Opens, Pace, Pointer, Settings, Stands, SuperAlone,
+    Text, TitleBars, Trial, Varies, Watch, WishedMode,
 };
-use vde_core::{Chord, Edge, Scale};
+use vde_core::{Edge, Scale};
 use vde_input::{
-    Command, Console, Device, Input, Keys, Lights, Manner, Manners, Shortcuts, TouchManner,
+    Chords, Command, Console, Device, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts,
+    TouchManner,
 };
 use vde_kms::{Found, Timelines, cards};
 use vde_protocol::server::vde_shell_v1::Way;
@@ -755,7 +756,7 @@ impl Server {
 
     fn tell_the_shell(&mut self) {
         self.shortcuts
-            .bound(chords_of(&self.settings), &keys_of(&self.settings));
+            .bound(chords_of(&self.settings.keys), &keys_of(&self.settings));
 
         let shell = &mut self.wayland.shell;
 
@@ -938,16 +939,13 @@ impl Server {
                     Some(Command::SwitchTo { .. } | Command::Turn { .. })
                 );
 
+            let is_learned = self.wayland.shell.learns_a_key();
             let is_the_programs = self.wayland.shell.takes_all_keys()
                 && !matches!(
                     command,
-                    Some(
-                        Command::SwitchTo { .. }
-                            | Command::Turn { .. }
-                            | Command::Leave
-                            | Command::HearThemAgain
-                    )
-                );
+                    Some(Command::SwitchTo { .. } | Command::Leave | Command::HearThemAgain)
+                )
+                && (is_learned || !matches!(command, Some(Command::Turn { .. })));
 
             match command.filter(|_| !is_barred && !is_the_programs) {
                 None => self.wayland.shell.hear(input, now()),
@@ -1007,7 +1005,23 @@ impl Server {
 
                 Some(Command::StayOnTop) => self.wayland.shell.keep_the_focused_on_top_or_not(),
                 Some(Command::ShowTheDesk) => self.wayland.shell.show_the_desk_or_the_windows(),
-                Some(Command::ShowAllWindows) => self.wayland.shell.show_all_windows_or_not(),
+
+                Some(Command::ShowAllWindows) => {
+                    let is_let_go_of = matches!(
+                        input,
+                        Input::Key {
+                            is_pressed: false,
+                            ..
+                        }
+                    );
+
+                    if is_let_go_of {
+                        self.wayland.shell.hear(input, now());
+                    }
+
+                    self.wayland.shell.show_all_windows_or_not();
+                }
+
                 Some(Command::OpenTheFiles) => self.wayland.shell.begin_a_program("vde-files"),
                 Some(Command::OpenATerminal) => self.wayland.shell.begin_a_program(""),
 
@@ -1023,6 +1037,13 @@ impl Server {
 
                 Some(Command::StrikeAButton { place }) => {
                     self.wayland.shell.strike_a_button(place);
+                }
+
+                Some(Command::GoToTheDesk {
+                    place,
+                    takes_the_window,
+                }) => {
+                    self.wayland.shell.go_straight_to(place, takes_the_window);
                 }
 
                 Some(Command::CloseTheWindow) => self.wayland.shell.close_the_focused(),
@@ -1177,8 +1198,7 @@ fn writing_of(settings: &Settings) -> Writing {
     }
 }
 
-fn chords_of(settings: &Settings) -> Vec<(Chord, Command)> {
-    let keys = &settings.keys;
+fn chords_of(keys: &Bindings) -> Chords {
     let own = keys
         .programs
         .keys()
@@ -1190,7 +1210,39 @@ fn chords_of(settings: &Settings) -> Vec<(Chord, Command)> {
         keys.of(does).into_iter().map(move |chord| (chord, command))
     });
 
-    own.chain(ours).collect()
+    Chords {
+        struck: own.chain(ours).collect(),
+        numbered: Numbered::ALL
+            .into_iter()
+            .map(|numbered| {
+                let does = match numbered {
+                    Numbered::Button => vde_input::Numbered::Button,
+
+                    Numbered::Desktop => vde_input::Numbered::Desk {
+                        takes_the_window: false,
+                    },
+
+                    Numbered::TakeToTheDesktop => vde_input::Numbered::Desk {
+                        takes_the_window: true,
+                    },
+                };
+
+                (keys.numbers.of(numbered).0, does)
+            })
+            .collect(),
+        super_alone: match keys.super_alone {
+            SuperAlone::Menu => Some(Command::OpenTheLauncher),
+            SuperAlone::AllWindows => Some(Command::ShowAllWindows),
+            SuperAlone::Nothing => None,
+        },
+    }
+}
+
+const fn turned(knob: Knob) -> Command {
+    Command::Turn {
+        knob,
+        is_pressed: true,
+    }
 }
 
 const fn command_of(does: Does) -> Command {
@@ -1240,6 +1292,23 @@ const fn command_of(does: Does) -> Command {
         Does::Files => Command::OpenTheFiles,
         Does::Settings => Command::OpenTheSettings,
         Does::Terminal => Command::OpenATerminal,
+        Does::SwitchWindows => Command::SwitchWindows {
+            is_backwards: false,
+        },
+        Does::SwitchWindowsBack => Command::SwitchWindows { is_backwards: true },
+        Does::Louder => turned(Knob::Louder),
+        Does::Quieter => turned(Knob::Quieter),
+        Does::Silent => turned(Knob::Silent),
+        Does::Microphone => turned(Knob::Microphone),
+        Does::Brighter => turned(Knob::Brighter),
+        Does::Darker => turned(Knob::Darker),
+        Does::PlayOrPause => turned(Knob::PlayOrPause),
+        Does::Stop => turned(Knob::Stop),
+        Does::Next => turned(Knob::Next),
+        Does::Previous => turned(Knob::Previous),
+        Does::Picture => turned(Knob::Picture),
+        Does::PictureOfTheScreen => turned(Knob::PictureOfTheScreen),
+        Does::PictureOfTheWindow => turned(Knob::PictureOfTheWindow),
     }
 }
 

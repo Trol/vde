@@ -68,6 +68,9 @@ pub enum Media {
     LowerVolume,
     RaiseVolume,
     Mute,
+    Microphone,
+    Brighter,
+    Darker,
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
@@ -108,6 +111,11 @@ impl Modifiers {
 
     pub const fn has(self, asked: Self) -> bool {
         self.0 & asked.0 == asked.0
+    }
+
+    #[must_use]
+    pub const fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 
     pub const fn without_locks(self) -> Self {

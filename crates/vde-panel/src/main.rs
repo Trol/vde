@@ -754,9 +754,9 @@ impl Panel {
 
     fn run(&self, command: &str, desk: &mut Desk<Message>) {
         let environment = vde_toolkit::said_to_a_new_program();
-        let own = vde_programs::own(command);
+        let known = vde_programs::of_a_file(command);
 
-        let done = match &own {
+        let done = match &known {
             Some(program) => vde_programs::start(program, &environment),
             None => vde_programs::run(command, &environment),
         };

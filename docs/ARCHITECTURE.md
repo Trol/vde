@@ -162,12 +162,14 @@ let go of, and where it will land is shown until then. Super and an arrow step i
 screen, `Placement::stepped` says how. One pulled off its place is itself again below the pointer. A window that cannot be as large
 as the tile stays where it is. While Super is held a window is moved and resized by the mouse anywhere on it.
 
-**What the keys do is the person's choice**, but for what gets one out of trouble: Ctrl+Alt with a function key or Backspace,
-Super alone, Super+Escape and Alt+Tab. A chord is written by what is typed, `Bindings`, and looked up once as the place that has it
+**What the keys do is the person's choice**, but for what gets one out of trouble: Ctrl+Alt with a function key or Backspace and
+Super+Escape, which come before all others. Louder, brighter and the like are chords as well, and work whatever else is held
+unless that has a meaning of its own. Windows are switched for as long as what the chord holds is held, whichever chord that is. A chord is written by what is typed, `Bindings`, and looked up once as the place that has it
 on the layout in use, so that a key that is pressed is compared with numbers only. A chord does one thing: given to another it is
-taken from the first. Super and a number press a button of the panel. A program that was given all keys by
+taken from the first, after the settings have asked. What is held with a number is chosen for all nine at once: they press a
+button of the panel or go to a desktop, and any chord of its own comes first. A program that was given all keys by
 `keyboard-shortcuts-inhibit`, such as a virtual machine, has them until Super+Escape. What a key starts is started by the panel, as
-the compositor starts nothing.
+the compositor starts nothing. While the settings learn a key they are given all of them, those of the volume too.
 
 **What begins with the session is what every desktop begins**: the entries in the `autostart` folders, but for those meant for other
 desktops only. The panel starts them, once: the session names a file that says so and is gone with the display, and a panel that

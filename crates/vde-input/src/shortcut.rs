@@ -1,5 +1,5 @@
 use evdev::KeyCode;
-use vde_core::{Chord, Edge, Modifiers};
+use vde_core::{Chord, Edge, Key, Modifiers};
 
 use crate::keys::Keys;
 
@@ -50,6 +50,10 @@ pub enum Command {
     StrikeAButton {
         place: usize,
     },
+    GoToTheDesk {
+        place: usize,
+        takes_the_window: bool,
+    },
     HearThemAgain,
     StepTheWindow {
         toward: Edge,
@@ -69,21 +73,44 @@ pub enum Command {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Numbered {
+    Button,
+    Desk { takes_the_window: bool },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Chords {
+    pub struck: Vec<(Chord, Command)>,
+    pub numbered: Vec<(Modifiers, Numbered)>,
+    pub super_alone: Option<Command>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Bound {
     held: Modifiers,
     code: u16,
     does: Command,
+    writes_nothing: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Switching {
+    held: Modifiers,
+    code: u16,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Shortcuts {
     bound: Vec<Bound>,
+    numbered: Vec<(Modifiers, Numbered)>,
+    super_alone: Option<Command>,
     controls: [bool; 2],
     alts: [bool; 2],
     supers: [bool; 2],
     shifts: [bool; 2],
     is_tapped: bool,
-    is_switching: bool,
+    switching: Option<Switching>,
+    turning: Option<(u16, Knob)>,
 }
 
 impl Knob {
@@ -93,33 +120,47 @@ impl Knob {
             Self::Picture | Self::PictureOfTheScreen | Self::PictureOfTheWindow
         )
     }
+}
 
-    const fn of(key: KeyCode) -> Option<Self> {
-        Some(match key {
-            KeyCode::KEY_VOLUMEUP => Self::Louder,
-            KeyCode::KEY_VOLUMEDOWN => Self::Quieter,
-            KeyCode::KEY_MUTE => Self::Silent,
-            KeyCode::KEY_MICMUTE => Self::Microphone,
-            KeyCode::KEY_BRIGHTNESSUP => Self::Brighter,
-            KeyCode::KEY_BRIGHTNESSDOWN => Self::Darker,
-            KeyCode::KEY_PLAYPAUSE => Self::PlayOrPause,
-            KeyCode::KEY_STOPCD => Self::Stop,
-            KeyCode::KEY_NEXTSONG => Self::Next,
-            KeyCode::KEY_PREVIOUSSONG => Self::Previous,
-            _ => return None,
-        })
+impl Numbered {
+    const fn command(self, place: usize) -> Command {
+        match self {
+            Self::Button => Command::StrikeAButton { place },
+            Self::Desk { takes_the_window } => Command::GoToTheDesk {
+                place,
+                takes_the_window,
+            },
+        }
+    }
+}
+
+impl Switching {
+    fn is_over(self, held: Modifiers, code: u16, is_pressed: bool) -> bool {
+        if self.held.is_empty() {
+            code == self.code && !is_pressed
+        } else {
+            !held.has(self.held)
+        }
     }
 }
 
 impl Shortcuts {
-    pub fn bound(&mut self, chords: impl IntoIterator<Item = (Chord, Command)>, keys: &Keys) {
+    pub fn bound(&mut self, chords: Chords, keys: &Keys) {
+        self.numbered = chords
+            .numbered
+            .into_iter()
+            .filter(|(held, _)| !held.is_empty())
+            .collect();
+        self.super_alone = chords.super_alone;
         self.bound = chords
+            .struck
             .into_iter()
             .filter_map(|(chord, does)| {
                 Some(Bound {
                     held: chord.held,
                     code: keys.code_of(chord.key)?,
                     does,
+                    writes_nothing: matches!(chord.key, Key::Media(_) | Key::PrintScreen),
                 })
             })
             .collect();
@@ -128,6 +169,8 @@ impl Shortcuts {
     pub fn let_go(&mut self) {
         *self = Self {
             bound: std::mem::take(&mut self.bound),
+            numbered: std::mem::take(&mut self.numbered),
+            super_alone: self.super_alone,
             ..Self::default()
         };
     }
@@ -146,18 +189,54 @@ impl Shortcuts {
 
     fn does(&self, code: u16) -> Option<Command> {
         let held = self.held();
+        let with_either_alt = if self.alts[1] {
+            held | Modifiers::ALT
+        } else {
+            held
+        };
+        let mut of_this_key = self.bound.iter().filter(|bound| bound.code == code);
 
-        self.bound
-            .iter()
-            .find(|bound| (bound.held, bound.code) == (held, code))
+        of_this_key
+            .clone()
+            .find(|bound| {
+                bound.held
+                    == if bound.writes_nothing {
+                        with_either_alt
+                    } else {
+                        held
+                    }
+            })
             .map(|bound| bound.does)
+            .or_else(|| self.numbered_by(held, KeyCode(code)))
+            .or_else(|| {
+                of_this_key
+                    .find(|bound| bound.writes_nothing && bound.held.is_empty())
+                    .map(|bound| bound.does)
+            })
     }
 
-    pub const fn interrupted(&mut self) {
-        self.is_tapped = false;
+    fn numbered_by(&self, held: Modifiers, key: KeyCode) -> Option<Command> {
+        const NUMBERS: [KeyCode; 9] = [
+            KeyCode::KEY_1,
+            KeyCode::KEY_2,
+            KeyCode::KEY_3,
+            KeyCode::KEY_4,
+            KeyCode::KEY_5,
+            KeyCode::KEY_6,
+            KeyCode::KEY_7,
+            KeyCode::KEY_8,
+            KeyCode::KEY_9,
+        ];
+
+        let place = NUMBERS.iter().position(|known| *known == key)?;
+
+        self.numbered
+            .iter()
+            .find(|(wanted, _)| *wanted == held)
+            .map(|(_, numbered)| numbered.command(place))
     }
 
-    pub fn heard(&mut self, code: u16, is_pressed: bool) -> Option<Command> {
+    fn whatever_was_chosen(&self, key: KeyCode) -> Option<Command> {
         const CONSOLES: [KeyCode; 12] = [
             KeyCode::KEY_F1,
             KeyCode::KEY_F2,
@@ -173,18 +252,33 @@ impl Shortcuts {
             KeyCode::KEY_F12,
         ];
 
-        const NUMBERS: [KeyCode; 9] = [
-            KeyCode::KEY_1,
-            KeyCode::KEY_2,
-            KeyCode::KEY_3,
-            KeyCode::KEY_4,
-            KeyCode::KEY_5,
-            KeyCode::KEY_6,
-            KeyCode::KEY_7,
-            KeyCode::KEY_8,
-            KeyCode::KEY_9,
-        ];
+        if key == KeyCode::KEY_COFFEE {
+            return Some(Command::Lock);
+        }
 
+        if key == KeyCode::KEY_ESC && self.held() == Modifiers::SUPER {
+            return Some(Command::HearThemAgain);
+        }
+
+        if !self.controls.contains(&true) || !self.alts.contains(&true) {
+            return None;
+        }
+
+        if key == KeyCode::KEY_BACKSPACE {
+            return Some(Command::Leave);
+        }
+
+        (1..)
+            .zip(CONSOLES)
+            .find(|(_, known)| *known == key)
+            .map(|(console, _)| Command::SwitchTo { console })
+    }
+
+    pub const fn interrupted(&mut self) {
+        self.is_tapped = false;
+    }
+
+    pub fn heard(&mut self, code: u16, is_pressed: bool) -> Option<Command> {
         let key = KeyCode(code);
 
         match key {
@@ -201,8 +295,8 @@ impl Shortcuts {
 
         let is_super = matches!(key, KeyCode::KEY_LEFTMETA | KeyCode::KEY_RIGHTMETA);
 
-        if is_super && !is_pressed {
-            return std::mem::take(&mut self.is_tapped).then_some(Command::OpenTheLauncher);
+        if is_super && !is_pressed && std::mem::take(&mut self.is_tapped) {
+            return self.super_alone;
         }
 
         if is_pressed {
@@ -210,28 +304,21 @@ impl Shortcuts {
                 is_super && !self.controls.contains(&true) && !self.alts.contains(&true);
         }
 
-        if let Some(knob) = Knob::of(key).or_else(|| self.pictures_by(key)) {
-            return Some(Command::Turn { knob, is_pressed });
+        if !is_pressed && let Some((_, knob)) = self.turning.take_if(|(turned, _)| *turned == code)
+        {
+            return Some(Command::Turn {
+                knob,
+                is_pressed: false,
+            });
         }
 
-        if is_pressed && key == KeyCode::KEY_COFFEE {
-            return Some(Command::Lock);
-        }
+        let held = self.held();
 
-        if is_pressed && self.held() == Modifiers::SUPER {
-            if key == KeyCode::KEY_ESC {
-                return Some(Command::HearThemAgain);
-            }
-
-            if let Some(place) = NUMBERS.iter().position(|known| *known == key) {
-                return Some(Command::StrikeAButton { place });
-            }
-        }
-
-        let has_control = self.controls.contains(&true);
-
-        if self.is_switching && !self.alts[0] {
-            self.is_switching = false;
+        if self
+            .switching
+            .take_if(|switching| switching.is_over(held, code, is_pressed))
+            .is_some()
+        {
             return Some(Command::TakeTheWindow);
         }
 
@@ -239,78 +326,90 @@ impl Shortcuts {
             return None;
         }
 
-        if self.alts[0]
-            && !has_control
-            && let Some(command) = self.of_the_windows(key)
-        {
-            return Some(command);
+        if key == KeyCode::KEY_ESC && self.switching.take().is_some() {
+            return Some(Command::KeepTheWindow);
         }
 
-        if has_control && self.alts.contains(&true) {
-            let console = (1..).zip(CONSOLES).find(|(_, known)| *known == key);
+        let command = self.whatever_was_chosen(key).or_else(|| self.does(code))?;
 
-            if key == KeyCode::KEY_BACKSPACE {
-                return Some(Command::Leave);
+        match command {
+            Command::Turn { knob, .. } => self.turning = Some((code, knob)),
+
+            Command::SwitchWindows { .. } => {
+                self.switching = Some(Switching {
+                    held: held & !Modifiers::SHIFT,
+                    code,
+                });
             }
 
-            if let Some((console, _)) = console {
-                return Some(Command::SwitchTo { console });
-            }
+            _ => {}
         }
 
-        self.does(code)
-    }
-
-    fn pictures_by(&self, key: KeyCode) -> Option<Knob> {
-        (key == KeyCode::KEY_SYSRQ).then(|| {
-            if self.alts.contains(&true) {
-                Knob::PictureOfTheWindow
-            } else if self.shifts.contains(&true) {
-                Knob::PictureOfTheScreen
-            } else {
-                Knob::Picture
-            }
-        })
-    }
-
-    fn of_the_windows(&mut self, key: KeyCode) -> Option<Command> {
-        match key {
-            KeyCode::KEY_TAB => {
-                self.is_switching = true;
-                Some(Command::SwitchWindows {
-                    is_backwards: self.shifts.contains(&true),
-                })
-            }
-
-            KeyCode::KEY_ESC if self.is_switching => {
-                self.is_switching = false;
-                Some(Command::KeepTheWindow)
-            }
-
-            _ => None,
-        }
+        Some(command)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use evdev::KeyCode;
-    use vde_core::Edge;
+    use vde_core::{Edge, Modifiers};
 
-    use super::{Command, Knob, Shortcuts};
+    use super::{Chords, Command, Knob, Numbered, Shortcuts};
     use crate::keys::Keys;
 
     fn typed(keys: &[(KeyCode, i32)]) -> Vec<Command> {
-        typed_with(&[("super+l", Command::Lock)], keys)
+        const fn turns(knob: Knob) -> Command {
+            Command::Turn {
+                knob,
+                is_pressed: true,
+            }
+        }
+
+        typed_with(
+            &[
+                ("super+l", Command::Lock),
+                (
+                    "alt+tab",
+                    Command::SwitchWindows {
+                        is_backwards: false,
+                    },
+                ),
+                (
+                    "alt+shift+tab",
+                    Command::SwitchWindows { is_backwards: true },
+                ),
+                ("volume-up", turns(Knob::Louder)),
+                ("print", turns(Knob::Picture)),
+                ("shift+print", turns(Knob::PictureOfTheScreen)),
+                ("alt+print", turns(Knob::PictureOfTheWindow)),
+            ],
+            keys,
+        )
     }
 
     fn typed_with(bound: &[(&str, Command)], keys: &[(KeyCode, i32)]) -> Vec<Command> {
         let mut held = Shortcuts::default();
-        let bound = bound
-            .iter()
-            .map(|(chord, command)| (chord.parse().unwrap(), *command));
 
-        held.bound(bound, &Keys::of(Some("us"), "", &[]));
+        held.bound(
+            Chords {
+                struck: bound
+                    .iter()
+                    .map(|(chord, command)| (chord.parse().unwrap(), *command))
+                    .collect(),
+                numbered: vec![
+                    (Modifiers::SUPER, Numbered::Button),
+                    (
+                        Modifiers::SUPER | Modifiers::CONTROL,
+                        Numbered::Desk {
+                            takes_the_window: false,
+                        },
+                    ),
+                    (Modifiers::NONE, Numbered::Button),
+                ],
+                super_alone: Some(Command::OpenTheLauncher),
+            },
+            &Keys::of(Some("us"), "", &[]),
+        );
 
         keys.iter()
             .filter_map(|(key, value)| held.heard(key.0, *value == 1))
@@ -396,7 +495,10 @@ mod tests {
             let mut held = Shortcuts::default();
 
             held.bound(
-                [("super+q".parse().unwrap(), Command::CloseTheWindow)],
+                Chords {
+                    struck: vec![("super+q".parse().unwrap(), Command::CloseTheWindow)],
+                    ..Chords::default()
+                },
                 &Keys::of(Some(layout), "", &[]),
             );
             held.heard(KeyCode::KEY_LEFTMETA.0, true);
@@ -418,8 +520,75 @@ mod tests {
                 (KeyCode::KEY_ESC, 1),
                 (KeyCode::KEY_LEFTSHIFT, 1),
                 (KeyCode::KEY_3, 1),
+                (KeyCode::KEY_LEFTSHIFT, 0),
+                (KeyCode::KEY_LEFTCTRL, 1),
+                (KeyCode::KEY_4, 1),
+                (KeyCode::KEY_LEFTCTRL, 0),
+                (KeyCode::KEY_RIGHTMETA, 0),
+                (KeyCode::KEY_5, 1),
             ]),
-            [Command::StrikeAButton { place: 2 }, Command::HearThemAgain,]
+            [
+                Command::StrikeAButton { place: 2 },
+                Command::HearThemAgain,
+                Command::GoToTheDesk {
+                    place: 3,
+                    takes_the_window: false
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn windows_are_switched_by_any_chord_until_what_it_holds_is_let_go_of() {
+        const SUPER: KeyCode = KeyCode::KEY_LEFTMETA;
+        const ON: Command = Command::SwitchWindows {
+            is_backwards: false,
+        };
+
+        assert_eq!(
+            typed_with(
+                &[("super+tab", ON)],
+                &[
+                    (SUPER, 1),
+                    (KeyCode::KEY_TAB, 1),
+                    (KeyCode::KEY_TAB, 0),
+                    (SUPER, 0)
+                ]
+            ),
+            [ON, Command::TakeTheWindow]
+        );
+        assert_eq!(
+            typed_with(
+                &[("f7", ON)],
+                &[
+                    (KeyCode::KEY_F7, 1),
+                    (KeyCode::KEY_F7, 0),
+                    (KeyCode::KEY_F7, 0)
+                ]
+            ),
+            [ON, Command::TakeTheWindow]
+        );
+    }
+
+    #[test]
+    fn a_knob_turned_by_another_key_stops_with_that_key() {
+        let turned = |is_pressed| Command::Turn {
+            knob: Knob::Louder,
+            is_pressed,
+        };
+
+        assert_eq!(
+            typed_with(
+                &[("super+up", turned(true))],
+                &[
+                    (KeyCode::KEY_LEFTMETA, 1),
+                    (KeyCode::KEY_UP, 1),
+                    (KeyCode::KEY_LEFTMETA, 0),
+                    (KeyCode::KEY_UP, 0),
+                    (KeyCode::KEY_VOLUMEUP, 1),
+                ]
+            ),
+            [turned(true), turned(false)]
         );
     }
 

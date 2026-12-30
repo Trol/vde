@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::folders::said as variable;
+use crate::{folders::said as variable, programs::ENDING};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -85,6 +85,10 @@ impl Person {
 }
 
 impl Entry {
+    pub fn file(&self) -> String {
+        format!("{}{ENDING}", self.id)
+    }
+
     pub fn of_a_command(name: String, command: String) -> Self {
         Self {
             id: name.clone(),

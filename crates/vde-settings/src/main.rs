@@ -13,7 +13,7 @@ use std::{
 
 use vde_config::{Lock, Page, Screen, Settings, Trial};
 use vde_connections::{bluetooth, network, sound};
-use vde_core::{Picture, Size};
+use vde_core::{Chord, Picture, Size};
 use vde_programs::Dress;
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
@@ -34,6 +34,7 @@ use crate::{
         picker::{self, Own},
         screens::{Known, Screens},
         sheet_of,
+        shortcuts::{self, Shortcuts, Struck, Wanted},
     },
     sheet::{Body, Change, Group},
 };
@@ -60,6 +61,7 @@ pub struct SettingsApp {
     own_colour: Own,
     walls: Walls,
     packs: Packs,
+    shortcuts: Shortcuts,
     is_kept: bool,
     icon: Option<Picture>,
     keeping: Option<Child>,
@@ -82,6 +84,10 @@ pub enum Message {
     ChooseAWallpaper,
     Wallpaper(PathBuf),
     Failed(String),
+    Programs(Vec<vde_programs::Entry>),
+    AddAKeyFor(String),
+    Strike(Wanted, Option<Chord>),
+    Bind(Wanted, Option<Chord>),
     Ready,
     Pack(String, Vec<Picture>),
     Network(network::Asked),
@@ -185,6 +191,29 @@ impl SettingsApp {
         };
 
         thread::spawn(move || post.send(Message::Icon(vde_programs::icon_of(NAME, &dress, SIDE))));
+    }
+
+    fn look_for_the_programs(desk: &Desk<Message>) {
+        let post = desk.post();
+
+        thread::spawn(move || post.send(Message::Programs(vde_programs::all())));
+    }
+
+    fn strike(&mut self, wanted: Wanted, chord: Option<Chord>, desk: &mut Desk<Message>) {
+        match self
+            .shortcuts
+            .struck(wanted.clone(), chord, &self.settings.keys)
+        {
+            Struck::Needed => desk.say(shortcuts::why_needed()),
+            Struck::Always(fixed) => desk.say(shortcuts::why_always(fixed)),
+            Struck::Taken(question) => desk.ask(*question),
+            Struck::Free => self.bind(&wanted, chord, desk),
+        }
+    }
+
+    fn bind(&mut self, wanted: &Wanted, chord: Option<Chord>, desk: &mut Desk<Message>) {
+        self.shortcuts.was_given(wanted);
+        self.change(&wanted.change(chord), desk);
     }
 
     fn turn_to(&mut self, page: Page, desk: &mut Desk<Message>) {
@@ -294,17 +323,24 @@ impl SettingsApp {
         Element::column(parts)
     }
 
-    fn options_of(&self, leaf: &str) -> Vec<(String, Change)> {
-        if leaf == keyboard::LAYOUT {
-            return self
+    fn options_of(&self, leaf: &str) -> Vec<(String, Message)> {
+        let changes = match leaf {
+            shortcuts::PROGRAM => return self.shortcuts.options(&self.sought_in_the_leaf),
+
+            keyboard::LAYOUT => self
                 .choices
                 .layouts
                 .iter()
                 .map(|layout| (layout.name.clone(), keyboard::added(layout)))
-                .collect();
-        }
+                .collect(),
 
-        appearance::options_of(leaf, self)
+            _ => appearance::options_of(leaf, self),
+        };
+
+        changes
+            .into_iter()
+            .map(|(name, change)| (name, Message::Take(change)))
+            .collect()
     }
 
     fn choose_a_wallpaper(desk: &Desk<Message>) {
@@ -359,6 +395,7 @@ impl App for SettingsApp {
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
         self.look_for_the_icon(desk);
+        Self::look_for_the_programs(desk);
         self.turn_to(self.page, desk);
     }
 
@@ -424,7 +461,7 @@ impl App for SettingsApp {
         let sought = self.sought_in_the_leaf.trim().to_lowercase();
         let options = self.options_of(name);
 
-        if options.is_empty() {
+        if options.is_empty() && name != shortcuts::PROGRAM {
             return None;
         }
 
@@ -443,7 +480,7 @@ impl App for SettingsApp {
             .into_iter()
             .chain(then)
             .take(MOST)
-            .map(|(text, change)| {
+            .map(|(text, means)| {
                 Element::Item(Item {
                     icon: None,
                     picture: None,
@@ -451,7 +488,7 @@ impl App for SettingsApp {
                     tone: Tone::Plain,
                     about: String::new(),
                     is_chosen: false,
-                    means: Some(Message::Take(change)),
+                    means: Some(means),
                     menu: None,
                 })
             })
@@ -523,6 +560,15 @@ impl App for SettingsApp {
             }
 
             Message::Failed(told) => desk.say(told),
+            Message::Programs(programs) => self.shortcuts.programs = programs,
+            Message::Strike(wanted, chord) => self.strike(wanted, chord, desk),
+            Message::Bind(wanted, chord) => self.bind(&wanted, chord, desk),
+
+            Message::AddAKeyFor(command) => {
+                self.shortcuts.add(command);
+                desk.leave_the_leaf();
+            }
+
             Message::Ready => {}
             Message::Pack(theme, pictures) => self.packs.learn(theme, pictures),
             Message::Icon(icon) => self.icon = icon,

@@ -17,7 +17,7 @@ pub use crate::{
     error::{Error, Result},
     keys::{Change, Keys, Modifiers},
     motion::{Manner, Pace},
-    shortcut::{Command, Knob, Shortcuts},
+    shortcut::{Chords, Command, Knob, Numbered, Shortcuts},
     touchpad::{Clicks, TouchManner},
     touchscreen::Touch,
 };

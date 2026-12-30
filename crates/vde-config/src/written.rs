@@ -10,7 +10,7 @@ use vde_core::{Edge, Turn};
 use vde_theme::Appearance;
 
 use crate::{
-    Does, Settings, VERSION,
+    Does, Numbered, Numbers, Settings, VERSION,
     error::{Error, Result},
     lock::Lock,
     screens::{Screen, Varies, turning},
@@ -332,6 +332,10 @@ impl Settings {
                 unless_usual(&self.notifications.seconds, &usual.notifications.seconds),
             ),
             (
+                ["keys", "super-alone"],
+                unless_usual(&self.keys.super_alone, &usual.keys.super_alone),
+            ),
+            (
                 ["notifications", "quiet"],
                 unless_usual(&self.notifications.is_quiet, &usual.notifications.is_quiet),
             ),
@@ -438,6 +442,9 @@ impl Settings {
             }
         }
 
+        self.write_the_numbers(file.as_table_mut());
+        self.write_the_programs(file.as_table_mut());
+
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
             let varies = unless_usual(&screen.varies, &Varies::default());
@@ -481,6 +488,42 @@ impl Settings {
         }
 
         Ok(file.to_string())
+    }
+
+    fn write_the_numbers(&self, file: &mut Table) {
+        let usual = Numbers::default();
+
+        for numbered in Numbered::ALL {
+            let holding = unless_usual(&self.keys.numbers.of(numbered), &usual.of(numbered));
+            let is_needed = holding.is_some();
+
+            if let Some(keys) = table_in(file, "keys", is_needed)
+                && let Some(numbers) = table_in(keys, "numbers", is_needed)
+            {
+                put(numbers, numbered.written(), holding);
+            }
+        }
+    }
+
+    fn write_the_programs(&self, file: &mut Table) {
+        let is_needed = !self.keys.programs.is_empty();
+        let Some(programs) = table_in(file, "keys", is_needed)
+            .and_then(|keys| table_in(keys, "programs", is_needed))
+        else {
+            return;
+        };
+        let mut left = self.keys.programs.clone();
+        let written: Vec<String> = programs.iter().map(|(chord, _)| chord.to_owned()).collect();
+
+        for text in written {
+            let command = text.parse().ok().and_then(|chord| left.remove(&chord));
+
+            put(programs, &text, command.map(Value::from));
+        }
+
+        for (chord, command) in left {
+            put(programs, &chord.to_string(), Some(command.into()));
+        }
     }
 }
 
@@ -576,9 +619,9 @@ mod tests {
 
     use crate::{
         Arranged, Bindings, Buttons, Clicks, Clipboard, Comes, Corner, Crosses, Day, Desks, Does,
-        Error, Files, Hours, Icons, Keyboard, Motion, Notifications, Opens, Pace, Painted, Panel,
-        Part, Pointer, Rest, Screen, Settings, Sorted, Start, Switcher, Text, Time, TitleBars,
-        Touchpad, Varies, Wallpaper, Windows,
+        Error, Files, Hours, Icons, Keyboard, Motion, Notifications, Numbered, Opens, Pace,
+        Painted, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start, SuperAlone, Switcher,
+        Text, Time, TitleBars, Touchpad, Varies, Wallpaper, Windows,
     };
 
     struct Folder(PathBuf);
@@ -621,6 +664,12 @@ mod tests {
 
                 keys.change(Does::Close, vec!["super+q".parse().unwrap()]);
                 keys.change(Does::Search, Vec::new());
+                keys.begin("kate".to_owned(), "super+k".parse().unwrap());
+                keys.super_alone = SuperAlone::Nothing;
+                keys.numbers.change(
+                    Numbered::TakeToTheDesktop,
+                    String::new().try_into().unwrap(),
+                );
                 keys
             },
             screens: BTreeMap::from([(

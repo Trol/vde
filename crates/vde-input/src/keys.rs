@@ -7,7 +7,7 @@ use kbvm::{
     state_machine::{Direction, Event, State, StateMachine},
     xkb::{Context, Keymap, diagnostic::Diagnostic, rmlvo::Group},
 };
-use vde_core::Key;
+use vde_core::{Key, Media};
 
 use crate::device::Lights;
 
@@ -210,6 +210,19 @@ const fn named(key: Key) -> Option<KeyCode> {
         Key::Left => KeyCode::KEY_LEFT,
         Key::Right => KeyCode::KEY_RIGHT,
         Key::Menu => KeyCode::KEY_COMPOSE,
+        Key::PrintScreen => KeyCode::KEY_SYSRQ,
+        Key::Pause => KeyCode::KEY_PAUSE,
+        Key::Media(Media::RaiseVolume) => KeyCode::KEY_VOLUMEUP,
+        Key::Media(Media::LowerVolume) => KeyCode::KEY_VOLUMEDOWN,
+        Key::Media(Media::Mute) => KeyCode::KEY_MUTE,
+        Key::Media(Media::Microphone) => KeyCode::KEY_MICMUTE,
+        Key::Media(Media::Brighter) => KeyCode::KEY_BRIGHTNESSUP,
+        Key::Media(Media::Darker) => KeyCode::KEY_BRIGHTNESSDOWN,
+        Key::Media(Media::PlayPause) => KeyCode::KEY_PLAYPAUSE,
+        Key::Media(Media::Stop) => KeyCode::KEY_STOPCD,
+        Key::Media(Media::Next) => KeyCode::KEY_NEXTSONG,
+        Key::Media(Media::Previous) => KeyCode::KEY_PREVIOUSSONG,
+        Key::Media(Media::Record) => KeyCode::KEY_RECORD,
         Key::Function(number @ 1..=10) => KeyCode(KeyCode::KEY_F1.0 + number as u16 - 1),
         Key::Function(number @ 11..=12) => KeyCode(KeyCode::KEY_F11.0 + number as u16 - 11),
         Key::Function(number @ 13..=24) => KeyCode(KeyCode::KEY_F13.0 + number as u16 - 13),
