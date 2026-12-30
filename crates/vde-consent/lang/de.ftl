@@ -35,4 +35,4 @@ former-password = Früheres Passwort
 not-this-computers-password = Das ist nicht das Passwort dieses Computers.
 not-the-former-password = Das war nicht das frühere Passwort.
 start-a-new-keyring = Neuen Schlüsselbund beginnen
-keyring-cannot-be-opened = Der Schlüsselbund lässt sich nicht öffnen. { $why }
+keyring-cannot-be-opened = Der Schlüsselbund lässt sich gerade nicht öffnen.

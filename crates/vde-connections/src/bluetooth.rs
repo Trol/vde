@@ -396,8 +396,7 @@ impl Teeth {
             Element::around(
                 8.0,
                 2.0,
-                Element::row(vec![
-                    Element::Spread,
+                Element::answers(vec![
                     Element::button(common::forget(), forget),
                     Element::Button(connect),
                 ]),
@@ -449,10 +448,10 @@ impl Teeth {
             prompt(name.map_or_else(|| unnamed().to_owned(), named))
         };
         let not_now = || {
-            Element::row(vec![
-                Element::Spread,
-                Element::button(common::not_now(), M::from(Asked::Answer(false))),
-            ])
+            Element::answers(vec![Element::button(
+                common::not_now(),
+                M::from(Asked::Answer(false)),
+            )])
         };
 
         match &question.asking {
@@ -532,8 +531,7 @@ impl Teeth {
                 typed: Rc::new(|text| M::from(Asked::Typed(text))),
                 entered: can_be_right.then_some(send),
             }),
-            Element::row(vec![
-                Element::Spread,
+            Element::answers(vec![
                 Element::button(common::not_now(), M::from(Asked::Answer(false))),
                 Element::Button(button),
             ]),
@@ -638,8 +636,7 @@ impl Teeth {
 }
 
 fn yes_or_no<M: Clone + From<Asked> + 'static>() -> Element<M> {
-    Element::row(vec![
-        Element::Spread,
+    Element::answers(vec![
         Element::button(words::no(), M::from(Asked::Answer(false))),
         Element::main_button(words::yes(), M::from(Asked::Answer(true))),
     ])

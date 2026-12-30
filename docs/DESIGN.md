@@ -134,6 +134,7 @@ thin rails, and lie flat.
 - **A tile** turns one thing on and off, two beside one another. Its chevron leads deeper, to a page that slides in at the same place.
 - **A switch** acts at once. There is no "Apply" where a change can simply be taken back.
 - **Buttons**: one main button at most, last in the row, named after what it does ("Connect"). The way out stands before it and is quiet ("Not now").
+  The answers to a question stand together at the end of their row, on the right (`Element::answers`), in every dialog, popup and question.
 - **A menu** is for actions on the one thing it was opened on. Groups lie apart, keys stand at the end, dangerous ones come last.
 - **A drop-down** is for one choice among a few names. Fonts are shown in themselves, colours as dots, places as small pictures.
 - **A dialog** asks one question. What can be undone is done without asking, with a way to undo it.

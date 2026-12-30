@@ -844,6 +844,10 @@ impl<M> Element<M> {
         })
     }
 
+    pub fn answers(buttons: Vec<Self>) -> Self {
+        Self::row([Self::Spread].into_iter().chain(buttons).collect())
+    }
+
     pub fn icon(icon: Icon, means: Option<M>) -> Self {
         Self::Button(Button {
             text: String::new(),

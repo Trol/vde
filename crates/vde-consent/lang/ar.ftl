@@ -39,4 +39,4 @@ former-password = كلمة المرور السابقة
 not-this-computers-password = ليست هذه كلمة مرور هذا الحاسوب.
 not-the-former-password = لم تكن هذه كلمة المرور السابقة.
 start-a-new-keyring = بدء سلسلة مفاتيح جديدة
-keyring-cannot-be-opened = لا يمكن فتح سلسلة المفاتيح. { $why }
+keyring-cannot-be-opened = لا يمكن فتح سلسلة المفاتيح الآن.

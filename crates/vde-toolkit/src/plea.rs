@@ -30,7 +30,7 @@ impl<M: Clone> From<Plea<M>> for Element<M> {
             is_main: true,
             means: plea.grants.1,
         });
-        let buttons = Self::row(
+        let buttons = Self::answers(
             [Self::button(denies, means)]
                 .into_iter()
                 .chain(plea.also.map(|(also, means)| Self::button(also, means)))
@@ -98,4 +98,31 @@ fn sign_of<M>(icon: Icon, side: f32) -> Element<M> {
             on.icon_within(round, WITHIN, icon, ink, ground);
         }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_widgets::Icon;
+
+    use super::Plea;
+    use crate::element::Element;
+
+    #[test]
+    fn the_answers_to_a_question_stand_at_the_end_of_their_row() {
+        let plea = Plea {
+            icon: Icon::Shield,
+            picture: None,
+            title: "May it?".to_owned(),
+            about: Vec::new(),
+            within: Vec::new(),
+            denies: ("No".to_owned(), 0),
+            also: Some(("Always".to_owned(), 1)),
+            grants: ("Once".to_owned(), Some(2)),
+        };
+        let shown = format!("{:?}", Element::from(plea));
+        let places = ["Spread", "\"No\"", "\"Always\"", "\"Once\""].map(|part| shown.find(part));
+
+        assert!(places.iter().all(Option::is_some), "{shown}");
+        assert!(places.is_sorted(), "{shown}");
+    }
 }

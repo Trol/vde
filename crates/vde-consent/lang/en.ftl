@@ -35,4 +35,4 @@ former-password = Former password
 not-this-computers-password = That is not this computer’s password.
 not-the-former-password = That was not the former password.
 start-a-new-keyring = Start a new keyring
-keyring-cannot-be-opened = The keyring cannot be opened. { $why }
+keyring-cannot-be-opened = The keyring cannot be opened right now.

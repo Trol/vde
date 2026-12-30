@@ -37,4 +37,4 @@ former-password = Poprzednie hasło
 not-this-computers-password = To nie jest hasło tego komputera.
 not-the-former-password = To nie było poprzednie hasło.
 start-a-new-keyring = Zacznij nowy pęk kluczy
-keyring-cannot-be-opened = Nie można otworzyć pęku kluczy. { $why }
+keyring-cannot-be-opened = Nie można teraz otworzyć pęku kluczy.

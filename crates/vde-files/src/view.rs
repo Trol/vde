@@ -531,10 +531,10 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
         parts.push(Element::toned(trouble.clone(), Tone::Danger));
     }
 
-    let mut answers = vec![
-        Element::Spread,
-        Element::button(common::not_now(), Message::Do(Deed::NotNow)),
-    ];
+    let mut answers = vec![Element::button(
+        common::not_now(),
+        Message::Do(Deed::NotNow),
+    )];
 
     if matches!(visit.stage, Stage::Address | Stage::Login) {
         answers.push(Element::Button(Button {
@@ -545,7 +545,7 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
         }));
     }
 
-    parts.push(Element::row(answers));
+    parts.push(Element::answers(answers));
 
     Some(Leaf {
         view: Element::column(parts),
@@ -573,8 +573,7 @@ pub fn unlocking(files: &Files) -> Option<Leaf<Message>> {
                 typed: Rc::new(|secret| Message::Plug(Plug::Typed(secret))),
                 entered: done.clone(),
             }),
-            Element::row(vec![
-                Element::Spread,
+            Element::answers(vec![
                 Element::button(common::not_now(), Message::Do(Deed::NotNow)),
                 Element::Button(Button {
                     text: words::drive_open_it().to_owned(),
@@ -974,8 +973,7 @@ pub fn naming(files: &Files) -> Option<Leaf<Message>> {
         parts.push(Element::toned(words::naming_too_long(), Tone::Danger));
     }
 
-    parts.push(Element::row(vec![
-        Element::Spread,
+    parts.push(Element::answers(vec![
         Element::button(common::not_now(), Message::Do(Deed::NotNow)),
         Element::Button(Button {
             text: words::naming_done().to_owned(),
@@ -1022,9 +1020,8 @@ pub fn clashing(files: &Files) -> Option<Leaf<Message>> {
     }
 
     parts.push(Element::prose(words::clashing_about(), Tone::Faint));
-    parts.push(Element::row(vec![
+    parts.push(Element::answers(vec![
         Element::button(common::not_now(), Message::Do(Deed::NotNow)),
-        Element::Spread,
         Element::button(
             words::clashing_leave(there.len() as u64),
             decide(Clash::Skip),
@@ -1051,10 +1048,10 @@ pub fn troubles(files: &Files) -> Leaf<Message> {
         view: Element::column(vec![
             Element::heading(words::troubles_heading(troubles.len() as u64)),
             Element::scrolled("troubles", Element::column(lines)),
-            Element::row(vec![
-                Element::Spread,
-                Element::main_button(words::troubles_well(), Message::Do(Deed::NotNow)),
-            ]),
+            Element::answers(vec![Element::main_button(
+                words::troubles_well(),
+                Message::Do(Deed::NotNow),
+            )]),
         ]),
         wide: 520.0,
         tallest: 420.0,

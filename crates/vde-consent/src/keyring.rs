@@ -250,7 +250,10 @@ impl Opening {
                 self.wrong = 0;
             }
 
-            Came::Failed(why) => self.trouble = Some(words::keyring_cannot_be_opened(why)),
+            Came::Failed(why) => {
+                eprintln!("vde-consent: the keyring is not opened: {why}");
+                self.trouble = Some(words::keyring_cannot_be_opened().to_owned());
+            }
         }
     }
 
@@ -402,7 +405,7 @@ impl App for Opening {
 pub fn opened_here(line: &Mutex<Option<Line>>, what: Try) -> Came {
     let mut line = line.lock();
     let Some(line) = line.as_mut() else {
-        return Came::Failed(String::new());
+        return Came::Failed("an answer to something else came".to_owned());
     };
 
     match what {
@@ -421,7 +424,7 @@ pub fn opened_here(line: &Mutex<Option<Line>>, what: Try) -> Came {
 
             let recipe = match line.asks(&Request::Stands) {
                 Ok(Reply::Stands(stands)) => stands.recipe,
-                Ok(_) => return Came::Failed(String::new()),
+                Ok(_) => return Came::Failed("an answer to something else came".to_owned()),
                 Err(error) => return Came::Failed(error.to_string()),
             };
 
@@ -449,7 +452,7 @@ fn told(line: &mut Line, request: &Request) -> Came {
         Ok(Reply::Done) => Came::Opened,
         Ok(Reply::WrongKey) => Came::Wrong,
         Ok(Reply::Failed { why }) => Came::Failed(why),
-        Ok(_) => Came::Failed(String::new()),
+        Ok(_) => Came::Failed("an answer to something else came".to_owned()),
         Err(error) => Came::Failed(error.to_string()),
     }
 }

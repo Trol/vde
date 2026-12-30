@@ -41,8 +41,7 @@ impl Keeping {
         Element::column(vec![
             Element::heading(words::screens_keep_question()),
             Element::prose(words::screens_go_back_in(self.left), Tone::Faint),
-            Element::row(vec![
-                Element::Spread,
+            Element::answers(vec![
                 Element::button(words::go_back(), Message::TakeBack),
                 Element::Button(Button {
                     text: words::keep().to_owned(),

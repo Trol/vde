@@ -361,8 +361,7 @@ impl Air {
             .failed
             .is_none()
             .then(|| said(words::password_hint(), Tone::Faint));
-        let buttons = Element::row(vec![
-            Element::Spread,
+        let buttons = Element::answers(vec![
             Element::button(common::not_now(), M::from(Asked::NotNow)),
             Element::Button(button),
         ]);
@@ -514,8 +513,7 @@ impl Air {
                 typed: Rc::new(|password| M::from(Asked::Typed(password))),
                 entered: can_be_right.then_some(join),
             }),
-            Element::row(vec![
-                Element::Spread,
+            Element::answers(vec![
                 Element::button(common::not_now(), M::from(Asked::NotNow)),
                 Element::Button(button),
             ]),
