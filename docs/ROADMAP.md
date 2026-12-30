@@ -28,8 +28,6 @@ seen answer sooner goes first.
   `virtual-keyboard-v1`, the last two not for every program.
 - [S] Files made, moved and deleted for the administrator by folders that are held open, as they are read already, so that
   nobody swaps a folder of theirs for a link while that goes on.
-- [M] Programs in a sandbox, told by `security-context-v1`, kept from pictures of the screen, the clipboard manager's
-  protocols, the lock, the shell and the arranging of screens.
 - [S] What lies behind a window blurred, where a program asks for it by `ext-background-effect-v1`.
 - [M] A headset for virtual reality lent to a program by `drm-lease-v1`.
 - [S] A wheel of a mouse held down to scroll, and the stick of a laptop's keyboard.

@@ -14,7 +14,7 @@ use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::{
 };
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
-    backend::{ClientData, ClientId, ObjectId},
+    backend::{ClientId, ObjectId},
     protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 };
 
@@ -22,14 +22,10 @@ use super::{
     Placed, Shell,
     layer::{Layered, Wants},
     moving::{Cast, Kind, Who},
+    sandbox::Guest,
     screens::Screen,
     surface::{Role, Surface, SurfaceId},
 };
-
-#[derive(Clone, Copy, Debug)]
-pub struct Guest {
-    pub is_a_part: bool,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
@@ -71,8 +67,6 @@ pub struct ShellPart {
     is_accepted: bool,
     is_shown: bool,
 }
-
-impl ClientData for Guest {}
 
 impl Station {
     const fn layer(self) -> Layer {
@@ -761,9 +755,7 @@ impl GlobalDispatch<VdeShellV1, ()> for Shell {
     }
 
     fn can_view(client: Client, (): &()) -> bool {
-        client
-            .get_data::<Guest>()
-            .is_some_and(|guest| guest.is_a_part)
+        Guest::is_a_part(&client)
     }
 }
 

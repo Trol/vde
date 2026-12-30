@@ -9,7 +9,7 @@ use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, backend::ClientId,
 };
 
-use super::Shell;
+use super::{Shell, sandbox::Guest};
 
 #[derive(Debug)]
 struct Known {
@@ -123,6 +123,10 @@ impl GlobalDispatch<ExtForeignToplevelListV1, ()> for Shell {
             known: Vec::new(),
         });
         shell.tell_the_listeners();
+    }
+
+    fn can_view(client: Client, (): &()) -> bool {
+        Guest::is_trusted(&client)
     }
 }
 

@@ -9,7 +9,7 @@ use wayland_server::{
     protocol::wl_output::WlOutput,
 };
 
-use super::{Shell, seat::Grab};
+use super::{Shell, sandbox::Guest, seat::Grab};
 
 #[derive(Debug)]
 struct Told {
@@ -195,6 +195,10 @@ impl GlobalDispatch<ExtWorkspaceManagerV1, ()> for Shell {
             wanted: None,
         });
         shell.tell_the_pagers();
+    }
+
+    fn can_view(client: Client, (): &()) -> bool {
+        Guest::is_trusted(&client)
     }
 }
 

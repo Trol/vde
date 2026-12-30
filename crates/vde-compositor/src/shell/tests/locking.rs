@@ -276,7 +276,7 @@ fn a_program_that_is_no_locker_unlocks_nothing() {
     desk.talk(&mut intruder.program);
     assert!(desk.shell.is_locked());
 
-    let mut stranger = desk.let_in(Guest { is_a_part: false });
+    let mut stranger = desk.let_in(Guest::Program);
 
     desk.talk(&mut stranger);
     assert!(

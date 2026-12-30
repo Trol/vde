@@ -14,7 +14,7 @@ use wayland_protocols::xdg::shell::client::xdg_positioner::ConstraintAdjustment;
 
 use super::{BUTTON, Desk, Guest, Heard, LEFT, LETTER, MENU, Program, Typed, screen};
 
-pub const PART: Guest = Guest { is_a_part: true };
+pub const PART: Guest = Guest::Part;
 
 type Asks = fn(&VdeShellV1, &WlSurface, &WlOutput, &QueueHandle<Heard>) -> VdeShellSurfaceV1;
 

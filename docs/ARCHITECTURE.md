@@ -119,6 +119,11 @@ tries the door without any right over the machine; only then does `vde-helper`, 
 kernel mount the share below `/run/vde/shares`, for that person alone and with nothing on it trusted as a program of root
 or a device. Every program sees the files, and the file manager needs no second way to copy them.
 
+**A program in a sandbox is offered less.** What runs a sandbox, such as Flatpak, opens a door of its own for it by
+`security-context-v1`. Who comes in there is not even told of what takes pictures of the screen, lists windows, reads the
+clipboard unasked, lays itself over the desktop, locks it or arranges the screens. It asks `vde-portal`, which asks the
+person. Every such global is offered through `Guest::is_trusted`.
+
 **What a program hands over is never trusted.** Its shared memory is read, not mapped, so memory it takes back
 is an error and no fault. A program that breaks the protocol is cut off alone.
 

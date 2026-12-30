@@ -42,6 +42,7 @@ const UNTIL_SCREENS_WOKE: Duration = Duration::from_secs(2);
 enum Source {
     Seat,
     Door,
+    Leaving,
     Clients,
     Settings,
     Fence,
@@ -85,6 +86,16 @@ pub fn served() -> Result<()> {
     while server.turn()? == Course::Stay {}
 
     Ok(())
+}
+
+impl Source {
+    fn awaits(self) -> PollFlags {
+        if self == Self::Leaving {
+            PollFlags::empty()
+        } else {
+            PollFlags::IN
+        }
+    }
 }
 
 impl Server {
@@ -515,6 +526,14 @@ impl Server {
             (Source::Clients, self.wayland.clients()),
         ];
 
+        for gate in self.wayland.shell.gates() {
+            sources.push((Source::Door, gate.listener().as_fd()));
+        }
+
+        for leaves in self.wayland.shell.gates_shut_by() {
+            sources.push((Source::Leaving, leaves));
+        }
+
         if let Some(watch) = &self.watch {
             sources.push((Source::Settings, watch.as_fd()));
         }
@@ -549,7 +568,7 @@ impl Server {
 
         let mut polled: Vec<_> = sources
             .iter()
-            .map(|(_, fd)| PollFd::from_borrowed_fd(*fd, PollFlags::IN))
+            .map(|(source, fd)| PollFd::from_borrowed_fd(*fd, source.awaits()))
             .collect();
         let patience = patience.and_then(|patience| Timespec::try_from(patience).ok());
 
@@ -580,6 +599,7 @@ impl Server {
             }
 
             Source::Door => self.wayland.let_in(),
+            Source::Leaving => self.wayland.shell.shut_the_gates(),
             Source::Clients => self.wayland.hear()?,
             Source::Settings => self.heed_the_settings()?,
             Source::Plugs => self.hear_what_is_plugged_in()?,

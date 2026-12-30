@@ -110,7 +110,7 @@ fn a_screen_that_changes_stays_the_same_screen_to_programs() {
 #[test]
 fn a_panel_put_nowhere_in_particular_moves_to_the_screen_that_is_left() {
     let mut desk = with_two();
-    let mut program = desk.let_in(Guest { is_a_part: true });
+    let mut program = desk.let_in(Guest::Part);
 
     program.shown_part(&mut desk, parts::free_panel);
     assert_eq!(desk.areas(), [Rect::new(0, 0, 1000, 32)]);
@@ -127,7 +127,7 @@ fn a_panel_put_nowhere_in_particular_moves_to_the_screen_that_is_left() {
 #[test]
 fn a_panel_put_on_a_screen_stays_there_and_goes_with_it() {
     let mut desk = with_two();
-    let mut program = desk.let_in(Guest { is_a_part: true });
+    let mut program = desk.let_in(Guest::Part);
     let main = || Shown {
         is_main: true,
         ..screen("DP-2", 1.0)
@@ -151,7 +151,7 @@ fn a_panel_put_on_a_screen_stays_there_and_goes_with_it() {
 #[test]
 fn an_overlay_put_nowhere_in_particular_comes_where_the_pointer_is() {
     let mut desk = with_two();
-    let mut program = desk.let_in(Guest { is_a_part: true });
+    let mut program = desk.let_in(Guest::Part);
 
     point_at_the_second(&mut desk);
     program.shown_part(&mut desk, parts::free_overlay);

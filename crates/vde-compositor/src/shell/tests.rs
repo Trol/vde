@@ -273,7 +273,7 @@ impl Desk {
     }
 
     fn enter(&mut self) -> Program {
-        self.let_in(Guest { is_a_part: false })
+        self.let_in(Guest::Program)
     }
 
     fn let_in(&mut self, guest: Guest) -> Program {

@@ -30,7 +30,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backen
 use super::{
     Shell,
     buffer::Buffer,
-    parts::Guest,
+    sandbox::Guest,
     screens::{DONE_SINCE, Screen},
     shm,
     surface::SurfaceId,
@@ -88,11 +88,7 @@ impl Shell {
             .typed_into
             .and_then(|id| self.surfaces.get(&id))
             .and_then(|surface| surface.raw.client());
-        let is_a_part = client
-            .get_data::<Guest>()
-            .is_some_and(|guest| guest.is_a_part);
-
-        is_a_part
+        Guest::is_a_part(client)
             || typed_into.is_some_and(|focused| {
                 focused.id() == client.id()
                     || process(&focused).is_some_and(|pid| process(client) == Some(pid))

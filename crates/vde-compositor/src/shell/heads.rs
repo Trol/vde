@@ -14,7 +14,7 @@ use wayland_server::{
     protocol::wl_output::Transform,
 };
 
-use super::Shell;
+use super::{Shell, sandbox::Guest};
 
 const NAMED_SINCE: u32 = 2;
 const VARIES_SINCE: u32 = 4;
@@ -270,6 +270,10 @@ impl GlobalDispatch<ZwlrOutputManagerV1, ()> for Shell {
 
         shell.tell_a_manager(&mut manager);
         shell.heads.managers.push(manager);
+    }
+
+    fn can_view(client: Client, (): &()) -> bool {
+        Guest::is_trusted(&client)
     }
 }
 

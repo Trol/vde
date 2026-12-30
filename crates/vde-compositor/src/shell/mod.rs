@@ -26,6 +26,7 @@ mod pointers;
 mod popup;
 mod presented;
 mod returning;
+mod sandbox;
 mod scaling;
 mod screencopy;
 mod screens;
@@ -95,6 +96,7 @@ use wayland_protocols::{
         presentation_time::server::wp_presentation::WpPresentation,
         primary_selection::zv1::server::zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
         relative_pointer::zv1::server::zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
+        security_context::v1::server::wp_security_context_manager_v1::WpSecurityContextManagerV1,
         single_pixel_buffer::v1::server::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
         tearing_control::v1::server::wp_tearing_control_manager_v1::WpTearingControlManagerV1,
         viewporter::server::wp_viewporter::WpViewporter,
@@ -149,6 +151,7 @@ use self::{
     pointers::Pointers,
     popup::Popup,
     returning::Returning,
+    sandbox::Gate,
     screens::Screen,
     seat::Seat,
     snapping::Landing,
@@ -167,16 +170,16 @@ pub use self::{
     heads::{Head, HeadMode, HeadShown},
     overview::{Fill, Laid, Plate},
     pacing::{Beat, Haste},
-    parts::Guest,
     presented::Due,
+    sandbox::Guest,
     screens::Shown,
     seat::{Look, Pointer},
     shm::Buffer as Written,
     surface::{Rows, SurfaceId, Unread},
 };
 
-macro_rules! offered_as_they_are {
-    ($($interface:ty),* $(,)?) => {
+macro_rules! offered {
+    ($who:path: $($interface:ty),* $(,)?) => {
         $(impl GlobalDispatch<$interface, ()> for Shell {
             fn bind(
                 _: &mut Self,
@@ -188,17 +191,17 @@ macro_rules! offered_as_they_are {
             ) {
                 data.init(new, ());
             }
+
+            fn can_view(client: Client, (): &()) -> bool {
+                $who(&client)
+            }
         })*
     };
 }
 
-offered_as_they_are!(
-    ExtDataControlManagerV1,
-    ExtForeignToplevelImageCaptureSourceManagerV1,
+offered!(
+    anybody:
     ExtIdleNotifierV1,
-    ExtSessionLockManagerV1,
-    ExtImageCopyCaptureManagerV1,
-    ExtOutputImageCaptureSourceManagerV1,
     WlCompositor,
     WlDataDeviceManager,
     WlSubcompositor,
@@ -218,8 +221,6 @@ offered_as_they_are!(
     XdgToplevelDragManagerV1,
     XdgWmBase,
     XdgWmDialogV1,
-    ZwlrLayerShellV1,
-    ZwlrScreencopyManagerV1,
     ZwpIdleInhibitManagerV1,
     ZwpPointerConstraintsV1,
     ZwpPointerGesturesV1,
@@ -229,6 +230,18 @@ offered_as_they_are!(
     ZxdgExporterV2,
     ZxdgImporterV2,
     ZxdgOutputManagerV1,
+);
+
+offered!(
+    Guest::is_trusted:
+    ExtDataControlManagerV1,
+    ExtForeignToplevelImageCaptureSourceManagerV1,
+    ExtImageCopyCaptureManagerV1,
+    ExtOutputImageCaptureSourceManagerV1,
+    ExtSessionLockManagerV1,
+    WpSecurityContextManagerV1,
+    ZwlrLayerShellV1,
+    ZwlrScreencopyManagerV1,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -258,6 +271,7 @@ pub struct Shell {
     launchers: Launchers,
     tokens: Tokens,
     knobs: Option<VdeKnobsV1>,
+    gates: Vec<Gate>,
     pub is_left: bool,
     corner: Corner,
     landing: Option<Landing>,
@@ -296,6 +310,10 @@ pub struct Shell {
     coloured_screens: Vec<WpColorManagementOutputV1>,
     preferring: Vec<Preferring>,
     asked_of_colours: Vec<(WpImageDescriptionInfoV1, Described)>,
+}
+
+const fn anybody(_: &Client) -> bool {
+    true
 }
 
 impl Shell {
@@ -363,6 +381,7 @@ impl Shell {
         handle.create_global::<Self, ExtWorkspaceManagerV1, ()>(PARTS, ());
         handle.create_global::<Self, ExtIdleNotifierV1, ()>(IDLE, ());
         handle.create_global::<Self, ExtSessionLockManagerV1, ()>(LOCKS, ());
+        handle.create_global::<Self, WpSecurityContextManagerV1, ()>(MANNERS, ());
         handle.create_global::<Self, ZwpIdleInhibitManagerV1, ()>(INHIBITS, ());
         handle.create_global::<Self, ZwlrLayerShellV1, ()>(LAYERS, ());
         handle.create_global::<Self, ExtImageCopyCaptureManagerV1, ()>(CAPTURES, ());
@@ -390,6 +409,7 @@ impl Shell {
             launchers: Launchers::default(),
             tokens: Tokens::default(),
             knobs: None,
+            gates: Vec::new(),
             is_left: false,
             corner: Corner::default(),
             landing: None,
