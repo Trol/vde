@@ -9,7 +9,7 @@ use wayland_server::{
     protocol::{wl_callback::WlCallback, wl_output::WlOutput},
 };
 
-use super::{Shell, locking::Told, surface::SurfaceId};
+use super::{Shell, locking::Told, pacing::Haste, surface::SurfaceId};
 
 #[derive(Debug, Default)]
 pub struct Due {
@@ -30,8 +30,12 @@ impl Due {
         self.locks.extend(other.locks);
     }
 
-    pub fn was_shown(&mut self, at: Duration, period: Duration) {
+    pub fn was_shown(&mut self, at: Duration, period: Duration, haste: Haste) {
         let (seconds, period) = (at.as_secs(), period.as_nanos() as u32);
+        let how = match haste {
+            Haste::AtTheBeat => Kind::Vsync | Kind::HwClock | Kind::HwCompletion,
+            Haste::AtOnce => Kind::HwClock | Kind::HwCompletion,
+        };
 
         self.locks.clear();
 
@@ -51,7 +55,7 @@ impl Due {
                 period,
                 0,
                 0,
-                Kind::Vsync | Kind::HwClock | Kind::HwCompletion,
+                how,
             );
         }
     }

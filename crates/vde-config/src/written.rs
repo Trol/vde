@@ -339,6 +339,7 @@ impl Settings {
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
             let varies = unless_usual(&screen.varies, &Varies::default());
+            let tears = unless_usual(&screen.tears, &true);
             let is_corrected = unless_usual(&screen.is_corrected, &true);
             let is_hdr = unless_usual(&screen.is_hdr, &false);
             let white = Some(i64::from(screen.white_nits))
@@ -360,6 +361,7 @@ impl Settings {
                 ("turned", turned),
                 ("scale", scale),
                 ("varies", varies),
+                ("tears", tears),
                 ("corrected", is_corrected),
                 ("hdr", is_hdr),
                 ("white-nits", white),
@@ -519,6 +521,7 @@ mod tests {
                     turned: Turn::Quarter,
                     scale: Some(1.5),
                     varies: Varies::Always,
+                    tears: false,
                     is_corrected: false,
                     is_hdr: true,
                     white_nits: 250,

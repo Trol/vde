@@ -28,6 +28,7 @@ use wayland_protocols::{
 };
 
 use super::{Desk, Heard, Program, parts::PART, screen, written};
+use crate::shell::Haste;
 
 pub type Decorated = Mode;
 
@@ -143,9 +144,11 @@ fn a_program_hears_when_each_of_its_pictures_was_seen_and_which_never_were() {
     desk.talk(&mut program);
     assert_eq!(program.heard.presented, [None]);
 
-    desk.shell
-        .due_on("DP-1")
-        .was_shown(Duration::from_millis(1500), Duration::from_millis(10));
+    desk.shell.due_on("DP-1").was_shown(
+        Duration::from_millis(1500),
+        Duration::from_millis(10),
+        Haste::AtTheBeat,
+    );
     desk.talk(&mut program);
     assert_eq!(program.heard.presented, [None, Some(1_500_000_000)]);
 }

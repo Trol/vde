@@ -14,10 +14,14 @@ use wayland_protocols::wp::{
         wp_content_type_v1::{Type, WpContentTypeV1},
     },
     fifo::v1::client::{wp_fifo_manager_v1::WpFifoManagerV1, wp_fifo_v1::WpFifoV1},
+    tearing_control::v1::client::{
+        wp_tearing_control_manager_v1::WpTearingControlManagerV1,
+        wp_tearing_control_v1::{PresentationHint, WpTearingControlV1},
+    },
 };
 
 use super::{Desk, Heard};
-use crate::shell::pacing::Beat;
+use crate::shell::pacing::{Beat, Haste};
 
 const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
@@ -29,6 +33,8 @@ delegate_noop!(Heard: WpCommitTimingManagerV1);
 delegate_noop!(Heard: WpCommitTimerV1);
 delegate_noop!(Heard: WpContentTypeManagerV1);
 delegate_noop!(Heard: WpContentTypeV1);
+delegate_noop!(Heard: WpTearingControlManagerV1);
+delegate_noop!(Heard: WpTearingControlV1);
 delegate_noop!(Heard: WpAlphaModifierV1);
 delegate_noop!(Heard: WpAlphaModifierSurfaceV1);
 
@@ -170,6 +176,30 @@ fn what_a_surface_shows_and_how_clear_it_is_come_with_its_picture() {
     pane.surface.commit();
     desk.talk(&mut program);
     assert!((desk.shell.placed()[0].opacity - 1.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn a_surface_is_in_haste_from_the_picture_that_says_so_until_it_takes_that_back() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let pane = program.opened(&mut desk, 10, 10);
+    let surface = desk.shell.placed()[0].surface;
+    let tearing = program
+        .global::<WpTearingControlManagerV1>()
+        .get_tearing_control(&pane.surface, &program.handle, ());
+
+    tearing.set_presentation_hint(PresentationHint::Async);
+    desk.talk(&mut program);
+    assert_eq!(desk.shell.haste_of(surface), Haste::AtTheBeat);
+
+    pane.surface.commit();
+    desk.talk(&mut program);
+    assert_eq!(desk.shell.haste_of(surface), Haste::AtOnce);
+
+    tearing.destroy();
+    pane.surface.commit();
+    desk.talk(&mut program);
+    assert_eq!(desk.shell.haste_of(surface), Haste::AtTheBeat);
 }
 
 #[test]

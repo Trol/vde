@@ -94,7 +94,7 @@ use wayland_protocols::{
 use wayland_server::Display;
 
 use super::{
-    Attached, Buffer, Gpu, Guest, Look, Placed, Shell, Shown, Stale, Written, buffer::Fence,
+    Attached, Buffer, Gpu, Guest, Haste, Look, Placed, Shell, Shown, Stale, Written, buffer::Fence,
 };
 
 const PIXEL: [u8; 4] = [1, 2, 3, 4];
@@ -1083,9 +1083,11 @@ fn a_frame_is_answered_when_it_was_shown() {
 
     pane.surface.commit();
     desk.talk(&mut program);
-    desk.shell
-        .due_on("DP-1")
-        .was_shown(Duration::from_millis(1234), Duration::ZERO);
+    desk.shell.due_on("DP-1").was_shown(
+        Duration::from_millis(1234),
+        Duration::ZERO,
+        Haste::AtTheBeat,
+    );
     desk.talk(&mut program);
 
     assert_eq!(program.heard.done, [1234]);

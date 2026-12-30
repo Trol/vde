@@ -16,6 +16,7 @@ pub struct Screen {
     pub turned: Turn,
     pub scale: Option<f64>,
     pub varies: Varies,
+    pub tears: bool,
     #[serde(rename = "corrected")]
     pub is_corrected: bool,
     #[serde(rename = "hdr")]
@@ -75,6 +76,7 @@ impl Default for Screen {
             turned: Turn::default(),
             scale: None,
             varies: Varies::default(),
+            tears: true,
             is_corrected: true,
             is_hdr: false,
             white_nits: Self::USUAL_WHITE_NITS,

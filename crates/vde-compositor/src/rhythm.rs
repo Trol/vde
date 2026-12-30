@@ -2,16 +2,19 @@ use std::time::Duration;
 
 use vde_pace::{Clock, Frame, Refresh};
 
+use crate::shell::Haste;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
     Stale { can_wait: bool },
     Planned { frame: Frame, can_wait: bool },
-    Awaited { shown: Duration },
+    Awaited { shown: Duration, haste: Haste },
     Fresh,
 }
 
 pub struct Rhythm {
     refresh: Refresh,
+    haste: Haste,
     clock: Clock,
     step: Step,
     began: Option<Duration>,
@@ -22,6 +25,7 @@ impl Rhythm {
     pub const fn new(refresh: Refresh) -> Self {
         Self {
             refresh,
+            haste: Haste::AtTheBeat,
             clock: Clock::new(refresh),
             step: Step::Stale { can_wait: false },
             began: None,
@@ -33,6 +37,10 @@ impl Rhythm {
         self.step == Step::Fresh
     }
 
+    pub fn is_in_haste(&self) -> bool {
+        self.haste == Haste::AtOnce
+    }
+
     pub fn turns_to(&mut self, refresh: Refresh) {
         if self.refresh == refresh {
             return;
@@ -40,6 +48,18 @@ impl Rhythm {
 
         self.refresh = refresh;
         self.clock.turns_to(refresh);
+
+        if let Step::Planned { can_wait, .. } = self.step {
+            self.step = Step::Stale { can_wait };
+        }
+    }
+
+    pub fn hurries(&mut self, haste: Haste) {
+        if self.haste == haste {
+            return;
+        }
+
+        self.haste = haste;
 
         if let Step::Planned { can_wait, .. } = self.step {
             self.step = Step::Stale { can_wait };
@@ -74,10 +94,14 @@ impl Rhythm {
 
     pub fn starts(&mut self, now: Duration) -> Option<Duration> {
         if let Step::Stale { can_wait } = self.step {
-            let frame = if can_wait {
-                self.clock.next_at_leisure(now)
-            } else {
-                self.clock.next(now)
+            let frame = match (can_wait, self.haste) {
+                (true, _) => self.clock.next_at_leisure(now),
+                (false, Haste::AtTheBeat) => self.clock.next(now),
+
+                (false, Haste::AtOnce) => Frame {
+                    starts: now,
+                    shown: now,
+                },
             };
 
             self.step = Step::Planned { frame, can_wait };
@@ -95,15 +119,16 @@ impl Rhythm {
                 frame,
                 can_wait: false,
             } => frame.shown,
-            Step::Awaited { shown } => self.clock.next(now.max(shown)).shown,
+            Step::Awaited { shown, .. } => self.clock.next(now.max(shown)).shown,
             Step::Stale { .. } | Step::Planned { .. } | Step::Fresh => self.clock.next(now).shown,
         }
     }
 
-    pub fn begins(&mut self, now: Duration) {
+    pub fn begins(&mut self, now: Duration, haste: Haste) {
         self.began = Some(now);
         self.step = Step::Awaited {
             shown: self.next_beat(now),
+            haste,
         };
     }
 
@@ -117,19 +142,24 @@ impl Rhythm {
         }
     }
 
-    pub fn was_shown(&mut self, at: Duration) -> bool {
-        let was_awaited = matches!(self.step, Step::Awaited { .. });
+    pub fn was_shown(&mut self, at: Duration) -> Option<Haste> {
+        let Step::Awaited { haste, .. } = self.step else {
+            return None;
+        };
 
-        if was_awaited {
+        if haste == Haste::AtTheBeat || self.refresh.varies() {
             self.clock.was_shown(at);
-            self.step = self.missed.take().unwrap_or(Step::Fresh);
         }
 
-        was_awaited
+        self.step = self.missed.take().unwrap_or(Step::Fresh);
+        Some(haste)
     }
 
     pub fn was_taken_away(&mut self) {
-        *self = Self::new(self.refresh);
+        *self = Self {
+            haste: self.haste,
+            ..Self::new(self.refresh)
+        };
     }
 }
 
@@ -140,6 +170,7 @@ mod tests {
     use vde_pace::Refresh;
 
     use super::Rhythm;
+    use crate::shell::Haste;
 
     const fn ms(count: u64) -> Duration {
         Duration::from_millis(count)
@@ -155,11 +186,11 @@ mod tests {
 
         assert_eq!(rhythm.starts(ms(100)), Some(ms(100)));
 
-        rhythm.begins(ms(100));
+        rhythm.begins(ms(100), Haste::AtTheBeat);
         assert_eq!(rhythm.starts(ms(101)), None);
 
         rhythm.was_drawn(ms(102));
-        assert!(rhythm.was_shown(ms(110)));
+        assert_eq!(rhythm.was_shown(ms(110)), Some(Haste::AtTheBeat));
         assert_eq!(rhythm.starts(ms(500)), None);
     }
 
@@ -169,7 +200,7 @@ mod tests {
 
         rhythm.starts(ms(100));
         rhythm.has_changed();
-        rhythm.begins(ms(100));
+        rhythm.begins(ms(100), Haste::AtTheBeat);
         rhythm.has_changed();
         rhythm.has_changed();
 
@@ -178,7 +209,7 @@ mod tests {
         rhythm.was_shown(ms(110));
         assert!(rhythm.starts(ms(111)).is_some());
 
-        rhythm.begins(ms(112));
+        rhythm.begins(ms(112), Haste::AtTheBeat);
         rhythm.was_shown(ms(120));
         assert_eq!(rhythm.starts(ms(121)), None);
 
@@ -207,10 +238,10 @@ mod tests {
         let mut rhythm = rhythm();
 
         rhythm.starts(ms(100));
-        rhythm.begins(ms(100));
+        rhythm.begins(ms(100), Haste::AtTheBeat);
         rhythm.turns_to(variable);
         rhythm.has_changed_a_little();
-        assert!(rhythm.was_shown(ms(110)));
+        assert_eq!(rhythm.was_shown(ms(110)), Some(Haste::AtTheBeat));
 
         let at_leisure = rhythm.starts(ms(111)).unwrap();
 
@@ -221,6 +252,41 @@ mod tests {
         let now = rhythm.starts(ms(116)).unwrap();
 
         assert!(now <= ms(117), "{now:?}");
+    }
+
+    #[test]
+    fn a_picture_in_haste_starts_at_once_and_does_not_move_the_beat() {
+        let mut rhythm = rhythm();
+
+        rhythm.starts(ms(100));
+        rhythm.begins(ms(100), Haste::AtTheBeat);
+        rhythm.was_shown(ms(110));
+        rhythm.has_changed();
+        assert!(rhythm.starts(ms(111)).unwrap() > ms(118));
+
+        rhythm.hurries(Haste::AtOnce);
+        assert_eq!(rhythm.starts(ms(112)), Some(ms(112)));
+
+        rhythm.begins(ms(112), Haste::AtOnce);
+        assert_eq!(rhythm.was_shown(ms(113)), Some(Haste::AtOnce));
+
+        rhythm.hurries(Haste::AtTheBeat);
+        assert_eq!(rhythm.next_beat(ms(114)), ms(120));
+    }
+
+    #[test]
+    fn what_can_wait_does_so_even_beside_a_picture_in_haste() {
+        let mut rhythm = rhythm();
+
+        rhythm.hurries(Haste::AtOnce);
+        rhythm.starts(ms(100));
+        rhythm.begins(ms(100), Haste::AtTheBeat);
+        rhythm.was_shown(ms(110));
+        rhythm.has_changed_a_little();
+        assert!(rhythm.starts(ms(111)).unwrap() > ms(118));
+
+        rhythm.has_changed();
+        assert_eq!(rhythm.starts(ms(112)), Some(ms(112)));
     }
 
     #[test]
@@ -237,10 +303,10 @@ mod tests {
         let mut rhythm = rhythm();
 
         rhythm.starts(ms(100));
-        rhythm.begins(ms(100));
+        rhythm.begins(ms(100), Haste::AtTheBeat);
         rhythm.was_taken_away();
 
-        assert!(!rhythm.was_shown(ms(110)));
+        assert_eq!(rhythm.was_shown(ms(110)), None);
         assert_eq!(rhythm.starts(ms(200)), Some(ms(200)));
     }
 }

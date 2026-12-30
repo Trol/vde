@@ -18,7 +18,7 @@ use wayland_server::protocol::{wl_callback::WlCallback, wl_surface::WlSurface};
 
 use super::{
     buffer::{Attached, Fence},
-    pacing::Paced,
+    pacing::{Haste, Paced},
     presented::discard,
     timeline::Point as Reached,
 };
@@ -138,6 +138,7 @@ pub struct Change {
     pub follows_a_beat: bool,
     pub not_before: Option<Duration>,
     pub content: Option<Type>,
+    pub haste: Option<Haste>,
     pub opacity: Option<f32>,
     pub colours: Option<Described>,
 }
@@ -165,6 +166,7 @@ impl Change {
         self.moved.y = self.moved.y.saturating_add(later.moved.y);
         self.sets_a_beat |= later.sets_a_beat;
         self.content = later.content.or(self.content);
+        self.haste = later.haste.or(self.haste);
         self.opacity = later.opacity.or(self.opacity);
         self.colours = later.colours.or(self.colours);
     }
@@ -198,6 +200,7 @@ pub struct Surface {
     pub paced: Paced,
     pub awaits_a_beat: Option<Duration>,
     pub content: Type,
+    pub haste: Haste,
     pub opacity: f32,
     pub coloured: Option<WpColorManagementSurfaceV1>,
     pub colours: Described,
@@ -233,6 +236,7 @@ impl Surface {
             paced: Paced::default(),
             awaits_a_beat: None,
             content: Type::None,
+            haste: Haste::default(),
             opacity: 1.0,
             coloured: None,
             colours: Described::SRGB,
@@ -340,6 +344,7 @@ impl Surface {
         self.source = change.source.unwrap_or(self.source);
         self.destination = change.destination.unwrap_or(self.destination);
         self.content = change.content.unwrap_or(self.content);
+        self.haste = change.haste.unwrap_or(self.haste);
         self.opacity = change.opacity.unwrap_or(self.opacity);
         self.colours = change.colours.unwrap_or(self.colours);
 

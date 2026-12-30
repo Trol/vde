@@ -62,6 +62,7 @@ pub(crate) struct Read {
     pub usually: Option<Vec<u64>>,
     pub deeply: Vec<u64>,
     pub as_they_are: Vec<(u32, u64)>,
+    pub at_once: bool,
 }
 
 struct Bright {
@@ -83,6 +84,7 @@ pub struct Output {
     mode: u64,
     place: usize,
     takes_modifiers: bool,
+    takes_flips_at_once: bool,
     is_lit: bool,
     varies: Option<bool>,
     pointer: Option<PointerPlane>,
@@ -102,6 +104,7 @@ impl Output {
         Ok(Self {
             connector,
             takes_modifiers: read.usually.is_some(),
+            takes_flips_at_once: read.at_once,
             modifiers: read.usually.unwrap_or_else(|| vec![DmaBuf::LINEAR]),
             of_connector: Properties::of(node, route.connector)?,
             of_crtc: Properties::of(node, route.crtc)?,
@@ -292,6 +295,26 @@ impl Output {
         Ok(())
     }
 
+    pub const fn can_show_at_once(&self) -> bool {
+        self.takes_flips_at_once
+    }
+
+    pub const fn has_only_the_picture_to_change(&self) -> bool {
+        self.is_lit && self.varies.is_none()
+    }
+
+    pub fn show_at_once(&self, Laid { picture, ready }: Laid<'_>) -> Result<()> {
+        let mut request = AtomicModeReq::new();
+
+        change(&self.of_plane, &mut request, picture, ready)?;
+        self.node.commit(
+            AtomicCommitFlags::NONBLOCK
+                | AtomicCommitFlags::PAGE_FLIP_ASYNC
+                | AtomicCommitFlags::PAGE_FLIP_EVENT,
+            request,
+        )
+    }
+
     pub fn darken(&mut self) -> Result<()> {
         if !self.is_lit {
             return Ok(());
@@ -355,7 +378,6 @@ fn lay(
     onto.set(
         request,
         &[
-            ("FB_ID", u32::from(picture.handle).into()),
             ("CRTC_ID", crtc),
             ("SRC_X", 0),
             ("SRC_Y", 0),
@@ -367,6 +389,16 @@ fn lay(
             ("CRTC_H", height),
         ],
     )?;
+    change(onto, request, picture, ready)
+}
+
+fn change(
+    onto: &Properties,
+    request: &mut AtomicModeReq,
+    picture: &Picture,
+    ready: Option<BorrowedFd<'_>>,
+) -> Result<()> {
+    onto.set(request, &[("FB_ID", u32::from(picture.handle).into())])?;
 
     if let Some(ready) = ready {
         let fence = i64::from(ready.as_raw_fd()).cast_unsigned();

@@ -370,6 +370,10 @@ Its look is vibeterm's, and its parts can be taken one by one.
   ready. One slower than the panel's longest period is shown several times (`times_shown`), so the panel never
   leaves its range. The refresh varies while a window fills the screen, always or never, as the settings say. While it
   does, the pointer moves with the pictures of that window and does not break their pace.
+- **A game that asks for it does not wait for the beat** (`tearing-control-v1`). While it fills the screen its picture is
+  shown the moment it is done, where the card can and the settings do not forbid it. Only the picture may change then: a
+  pointer that moved, or a card that refuses, has that one picture wait as any other. After eight refusals in a row the
+  beat is kept until something else fills the screen.
 - **Nothing is drawn when nothing changed**, and only on the screens where something did. What lies below a window that
   fills a screen, or was put away, changes nothing there.
 - **What fills a screen is shown as it is**, without being drawn again, where its colours are already written as the screen reads them and the plane

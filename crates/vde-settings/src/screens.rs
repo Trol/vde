@@ -17,6 +17,7 @@ const TURNED: &str = "turned.";
 const SCALE: &str = "scale.";
 const CORRECTED: &str = "corrected.";
 const VARIES: &str = "varies.";
+const TEARS: &str = "tears.";
 const HDR: &str = "hdr.";
 const WHITE: &str = "white.";
 const FASTEST: &str = "The fastest";
@@ -107,6 +108,7 @@ pub fn changed(settings: &mut Settings, screens: &[Named], key: &str, said: &Sai
         MODE => screen.mode = mode_said(text),
         TURNED => screen.turned = named(&TURNS, text).unwrap_or_default(),
         VARIES => screen.varies = named(&PACES, text).unwrap_or_default(),
+        TEARS => screen.tears = *said != Said::Yes(false),
         CORRECTED => screen.is_corrected = *said != Said::Yes(false),
         HDR => screen.is_hdr = *said == Said::Yes(true),
 
@@ -235,6 +237,7 @@ pub fn fields(settings: &Settings, screens: &[Named]) -> Vec<Field> {
             is_hdr,
             white_nits,
             varies,
+            tears,
             ..
         } = wished(screen);
         let key = |kind: &str| format!("{kind}{}", screen.name);
@@ -304,6 +307,17 @@ pub fn fields(settings: &Settings, screens: &[Named]) -> Vec<Field> {
                 "When it waits for the pictures of a game, where it can",
                 choice(&PACES, varies),
                 &choice(&PACES, Varies::default()),
+            ),
+        );
+        add(
+            "Pace",
+            Field::new(
+                &key(TEARS),
+                "Without waiting",
+                "A game that fills the screen and asks for it is shown the moment a picture is \
+                 done, even where that tears it",
+                Control::switch(tears),
+                &Control::switch(true),
             ),
         );
     }

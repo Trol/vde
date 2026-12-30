@@ -94,6 +94,7 @@ use wayland_protocols::{
         primary_selection::zv1::server::zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
         relative_pointer::zv1::server::zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
         single_pixel_buffer::v1::server::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
+        tearing_control::v1::server::wp_tearing_control_manager_v1::WpTearingControlManagerV1,
         viewporter::server::wp_viewporter::WpViewporter,
     },
     xdg::{
@@ -160,7 +161,7 @@ pub use self::{
     drawn::{Drawn, Gpu},
     filling::Stale,
     heads::{Head, HeadMode, HeadShown},
-    pacing::Beat,
+    pacing::{Beat, Haste},
     parts::Guest,
     presented::Due,
     screens::Shown,
@@ -199,6 +200,7 @@ offered_as_they_are!(
     WpAlphaModifierV1,
     WpCommitTimingManagerV1,
     WpContentTypeManagerV1,
+    WpTearingControlManagerV1,
     WpCursorShapeManagerV1,
     WpFifoManagerV1,
     WpFractionalScaleManagerV1,
@@ -335,6 +337,7 @@ impl Shell {
         handle.create_global::<Self, WpCommitTimingManagerV1, ()>(PACES, ());
         handle.create_global::<Self, WpContentTypeManagerV1, ()>(PACES, ());
         handle.create_global::<Self, WpAlphaModifierV1, ()>(PACES, ());
+        handle.create_global::<Self, WpTearingControlManagerV1, ()>(PACES, ());
         handle.create_global::<Self, WpSinglePixelBufferManagerV1, ()>(MANNERS, ());
         handle.create_global::<Self, ZxdgOutputManagerV1, ()>(OUTPUTS, ());
         handle.create_global::<Self, ZxdgDecorationManagerV1, ()>(MANNERS, ());

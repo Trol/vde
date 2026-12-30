@@ -17,6 +17,10 @@ use wayland_protocols::wp::{
         wp_fifo_manager_v1::{self, WpFifoManagerV1},
         wp_fifo_v1::{self, WpFifoV1},
     },
+    tearing_control::v1::server::{
+        wp_tearing_control_manager_v1::{self, WpTearingControlManagerV1},
+        wp_tearing_control_v1::{self, PresentationHint, WpTearingControlV1},
+    },
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
 
@@ -31,12 +35,20 @@ pub struct Beat {
     pub period: Duration,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Haste {
+    #[default]
+    AtTheBeat,
+    AtOnce,
+}
+
 #[derive(Debug, Default)]
 pub struct Paced {
     fifo: Option<WpFifoV1>,
     timer: Option<WpCommitTimerV1>,
     content: Option<WpContentTypeV1>,
     clearness: Option<WpAlphaModifierSurfaceV1>,
+    haste: Option<WpTearingControlV1>,
 }
 
 impl Shell {
@@ -57,6 +69,13 @@ impl Shell {
         {
             known.beat = Some(beat);
         }
+    }
+
+    pub fn haste_of(&self, id: SurfaceId) -> Haste {
+        self.surfaces
+            .get(&id)
+            .map(|surface| surface.haste)
+            .unwrap_or_default()
     }
 
     pub fn has_to_look_at(&self) -> Option<Duration> {
@@ -179,6 +198,13 @@ given_once!(
     clearness,
     AlreadyConstructed
 );
+given_once!(
+    WpTearingControlManagerV1,
+    wp_tearing_control_manager_v1,
+    GetTearingControl,
+    haste,
+    TearingControlExists
+);
 
 impl Dispatch<WpFifoV1, SurfaceId> for Shell {
     fn request(
@@ -292,6 +318,35 @@ impl Dispatch<WpContentTypeV1, SurfaceId> for Shell {
                 .is_some()
         {
             surface.pending.content = Some(Type::None);
+        }
+    }
+}
+
+impl Dispatch<WpTearingControlV1, SurfaceId> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &WpTearingControlV1,
+        request: wp_tearing_control_v1::Request,
+        id: &SurfaceId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if let wp_tearing_control_v1::Request::SetPresentationHint { hint } = request
+            && let Some(surface) = shell.surfaces.get_mut(id)
+        {
+            surface.pending.haste = match hint.into_result() {
+                Ok(PresentationHint::Async) => Some(Haste::AtOnce),
+                _ => Some(Haste::AtTheBeat),
+            };
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &WpTearingControlV1, id: &SurfaceId) {
+        if let Some(surface) = shell.surfaces.get_mut(id)
+            && surface.paced.haste.take_if(|known| known == raw).is_some()
+        {
+            surface.pending.haste = Some(Haste::AtTheBeat);
         }
     }
 }

@@ -202,6 +202,10 @@ impl Card {
         let mut planes = self.planes(&handles, PlaneType::Primary)?;
         let mut pointers = self.planes(&handles, PlaneType::Cursor)?;
         let mut outputs = Vec::new();
+        let at_once = self
+            .node
+            .get_driver_capability(DriverCapability::AtomicASyncPageFlip)
+            .is_ok_and(|takes| takes != NOTHING);
 
         for ((screen, mode), place) in screens.into_iter().zip(modes).zip(paired(&possible)) {
             let mode = mode.and_then(|at| Some((at, screen.info.modes().get(at)?)));
@@ -234,6 +238,7 @@ impl Card {
                         .layouts_of(plane, DmaBuf::XRGB2101010)?
                         .unwrap_or_default(),
                     as_they_are: self.taken_as_they_are_by(plane)?,
+                    at_once,
                 },
                 pointer.map(|plane| self.pointer_on(plane)).transpose()?,
             )?);

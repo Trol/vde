@@ -19,7 +19,7 @@ use crate::{
     rhythm::Rhythm,
     screen::Screen,
     shapes::{Pointers, Shapes},
-    shell::{Attached, Due, HeadShown, Shown},
+    shell::{Attached, Due, Haste, HeadShown, Shown},
 };
 
 pub struct Wishes {
@@ -130,7 +130,9 @@ pub struct Monitor {
     fixed: Refresh,
     variable: Option<Refresh>,
     varies: Varies,
-    is_filled: bool,
+    filled: Option<Haste>,
+    tears: bool,
+    refused_at_once: u8,
     varies_now: Option<bool>,
     waiting: Due,
     drawing: Option<OwnedFd>,
@@ -188,7 +190,9 @@ impl Monitor {
             fixed: refresh,
             variable: Some(screen.refresh).filter(|refresh| refresh.varies()),
             varies: wished.varies,
-            is_filled: false,
+            filled: None,
+            tears: wished.tears,
+            refused_at_once: 0,
             varies_now: None,
             waiting: Due::default(),
             drawing: None,
@@ -213,6 +217,7 @@ impl Monitor {
         self.ground = wishes.ground;
         self.accent = wishes.accent;
         self.varies = wished.varies;
+        self.tears = wished.tears;
         self.stands = wished.stands;
         self.is_main = wished.is_main;
         self.choose_a_refresh();
@@ -281,13 +286,17 @@ impl Monitor {
         self.turn == Turn::Upright && (self.display == Display::SRGB || self.display.is_hdr())
     }
 
-    pub fn is_filled(&mut self, is_filled: bool) {
-        self.is_filled = is_filled;
+    pub fn is_filled(&mut self, filled: Option<Haste>) {
+        if self.filled != filled {
+            self.refused_at_once = 0;
+        }
+
+        self.filled = filled;
         self.choose_a_refresh();
     }
 
     pub fn pointer_has_moved(&mut self) {
-        if self.is_filled {
+        if self.filled.is_some() {
             self.rhythm.has_changed_a_little();
         } else {
             self.rhythm.has_changed();
@@ -297,15 +306,31 @@ impl Monitor {
     fn choose_a_refresh(&mut self) {
         let variable = self.variable.filter(|_| match self.varies {
             Varies::Always => true,
-            Varies::WhenFilled => self.is_filled,
+            Varies::WhenFilled => self.filled.is_some(),
             Varies::Never => false,
         });
 
         self.rhythm.turns_to(variable.unwrap_or(self.fixed));
+        self.choose_a_haste();
 
         if self.varies_now.replace(variable.is_some()) != Some(variable.is_some()) {
             self.output.varies(variable.is_some());
         }
+    }
+
+    fn choose_a_haste(&mut self) {
+        const MOST_REFUSED: u8 = 8;
+
+        let hurries = self.tears
+            && self.refused_at_once < MOST_REFUSED
+            && self.output.can_show_at_once()
+            && self.filled == Some(Haste::AtOnce);
+
+        self.rhythm.hurries(if hurries {
+            Haste::AtOnce
+        } else {
+            Haste::AtTheBeat
+        });
     }
 
     pub fn has_changed(&mut self) {
@@ -454,7 +479,30 @@ impl Monitor {
             .zip(next.as_ref())
             .map_or_else(Pointing::default, |(above, next)| above.pointing(next));
 
-        match self.output.show(laid, pointing) {
+        let tried_at_once = laid
+            .filter(|_| {
+                self.rhythm.is_in_haste()
+                    && self.output.has_only_the_picture_to_change()
+                    && matches!(pointing, Pointing::AsBefore)
+            })
+            .map(|laid| self.output.show_at_once(laid));
+        let haste = match tried_at_once {
+            Some(Ok(())) => Haste::AtOnce,
+            Some(Err(_)) | None => Haste::AtTheBeat,
+        };
+        let taken = match haste {
+            Haste::AtOnce => Ok(()),
+            Haste::AtTheBeat => self.output.show(laid, pointing),
+        };
+
+        self.refused_at_once = match tried_at_once {
+            Some(Ok(())) => 0,
+            Some(Err(_)) => self.refused_at_once.saturating_add(1),
+            None => self.refused_at_once,
+        };
+        self.choose_a_haste();
+
+        match taken {
             Ok(()) => {}
 
             Err(error)
@@ -511,7 +559,7 @@ impl Monitor {
         });
         self.was_ever_lit = true;
         self.is_stale &= self.comes.is_none();
-        self.rhythm.begins(now);
+        self.rhythm.begins(now, haste);
         self.drawing = ready;
         Ok(Course::Taken)
     }
@@ -522,9 +570,9 @@ impl Monitor {
     }
 
     pub fn was_shown(&mut self, at: Duration) {
-        if !self.rhythm.was_shown(at) {
+        let Some(haste) = self.rhythm.was_shown(at) else {
             return;
-        }
+        };
 
         self.shown = match self.comes.take() {
             None => return,
@@ -550,7 +598,7 @@ impl Monitor {
                 Some(theirs)
             }
         };
-        self.waiting.was_shown(at, self.period);
+        self.waiting.was_shown(at, self.period, haste);
     }
 
     pub fn darken(&mut self) -> Result<()> {

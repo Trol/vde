@@ -17,6 +17,7 @@ use wayland_protocols::ext::session_lock::v1::client::{
 };
 
 use super::{Desk, Guest, Heard, LETTER, Pane, Program, Typed, parts::PART};
+use crate::shell::Haste;
 
 const WHOLE: Rect = Rect::new(0, 0, 1000, 800);
 
@@ -118,9 +119,11 @@ impl Locker {
 }
 
 fn shown(desk: &mut Desk) {
-    desk.shell
-        .due_on("DP-1")
-        .was_shown(Duration::ZERO, Duration::from_millis(10));
+    desk.shell.due_on("DP-1").was_shown(
+        Duration::ZERO,
+        Duration::from_millis(10),
+        Haste::AtTheBeat,
+    );
 }
 
 fn a_window(desk: &mut Desk) -> (Program, Pane) {

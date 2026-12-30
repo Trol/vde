@@ -17,6 +17,7 @@ use wayland_protocols::xdg::{
 };
 
 use super::{Desk, Heard, LEFT, LETTER, Pane, Program, Typed, parts::PART, screen};
+use crate::shell::Haste;
 
 pub struct Told {
     raw: VdeWindowV1,
@@ -392,7 +393,7 @@ fn a_minimized_window_is_asked_for_no_picture_until_it_is_back() {
     desk.talk(&mut panel);
     desk.shell
         .due_on("DP-1")
-        .was_shown(Duration::from_millis(7), Duration::ZERO);
+        .was_shown(Duration::from_millis(7), Duration::ZERO, Haste::AtTheBeat);
     desk.talk(&mut program);
 
     assert_eq!(program.heard.done, [7]);

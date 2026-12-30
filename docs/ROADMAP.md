@@ -46,6 +46,7 @@ seen answer sooner goes first.
 - [S] A screen's colours, a measured ICC profile and its white chosen in the settings.
 - [S] Refresh ranges from the CTA and DisplayID blocks of an EDID, where the base block has none.
 - [S] Variable refresh without a flicker as the pace changes, seen on real screens.
+- [S] Pictures shown without waiting for the beat, seen with games on real screens. The virtual machine has no such flips.
 - [S] A picture shown as it is on a plane that lies above the rest, where it does not fill the screen.
 - [S] A measure of latency and missed beats on real hardware.
 

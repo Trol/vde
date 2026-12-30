@@ -149,7 +149,9 @@ impl Graphics {
 
     pub fn look_at_what_fills(&mut self, shell: &Shell) {
         for monitor in &mut self.monitors {
-            monitor.is_filled(shell.what_fills(monitor.name()).is_some());
+            let filling = shell.what_fills(monitor.name());
+
+            monitor.is_filled(filling.map(|surface| shell.haste_of(surface)));
         }
     }
 
