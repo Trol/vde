@@ -412,7 +412,8 @@ Its look is vibeterm's, and its parts can be taken one by one.
   light, one's own is moved towards the text until it can be seen, and danger and warning go out of its way. That of the
   wallpaper is found by `vde-wallpaper`, which has the picture open anyway, and written beside it for all the others.
 - **Changed settings are taken up at once.** Every program and the compositor watch the file and are told of it in
-  `settled`. It is edited, not written anew, so what the person wrote beside the settings stays.
+  `settled`. It is edited, not written anew, so what the person wrote beside the settings stays, and every change is made
+  under a lock beside the file so two programs never overwrite each other.
 
 ## Input
 

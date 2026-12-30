@@ -1,13 +1,17 @@
 use std::{
+    ffi::{OsStr, OsString},
     fs, io,
     mem::MaybeUninit,
-    os::fd::{AsFd, BorrowedFd, OwnedFd},
-    path::{Path, PathBuf},
+    os::{
+        fd::{AsFd, BorrowedFd, OwnedFd},
+        unix::ffi::OsStrExt,
+    },
+    path::{Component, Path, PathBuf},
 };
 
 use rustix::{
     event::{PollFd, PollFlags, poll},
-    fs::inotify::{self, CreateFlags, WatchFlags},
+    fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags},
     io::Errno,
 };
 
@@ -47,25 +51,77 @@ impl Watch {
             let mut polled = [PollFd::new(&self.changes, PollFlags::IN)];
 
             match poll(&mut polled, None) {
-                Ok(_) => return self.look(),
+                Ok(_) => {
+                    if self.look()? {
+                        return Ok(());
+                    }
+                }
+
                 Err(Errno::INTR) => {}
                 Err(errno) => return Err(failed(&errno)),
             }
         }
     }
 
-    pub fn look(&self) -> Result<()> {
+    pub fn look(&self) -> Result<bool> {
         let mut room = [MaybeUninit::uninit(); 4096];
 
         let mut reader = inotify::Reader::new(&self.changes, &mut room);
+        let (files, folders) = self.watched_names();
+        let mut changed = false;
 
         loop {
             match reader.next() {
-                Ok(_) | Err(Errno::INTR) => {}
-                Err(Errno::AGAIN) => return self.look_again(),
+                Ok(event) => {
+                    let is_relevant = event.file_name().is_none_or(|name| {
+                        let name = OsStr::from_bytes(name.to_bytes());
+                        let list = if event.events().contains(ReadFlags::ISDIR) {
+                            &folders
+                        } else {
+                            &files
+                        };
+
+                        list.iter().any(|known| known.as_os_str() == name)
+                    });
+
+                    changed |= is_relevant;
+                }
+
+                Err(Errno::INTR) => {}
+
+                Err(Errno::AGAIN) => {
+                    self.look_again()?;
+                    return Ok(changed);
+                }
+
                 Err(errno) => return Err(failed(&errno)),
             }
         }
+    }
+
+    fn watched_names(&self) -> (Vec<OsString>, Vec<OsString>) {
+        let real = fs::canonicalize(&self.path).ok();
+        let mut files = Vec::new();
+        let mut folders = Vec::new();
+
+        for target in [Some(self.path.as_path()), real.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(name) = target.file_name() {
+                files.push(name.to_os_string());
+            }
+
+            if let Some(parent) = target.parent() {
+                for component in parent.components() {
+                    if let Component::Normal(name) = component {
+                        folders.push(name.to_os_string());
+                    }
+                }
+            }
+        }
+
+        (files, folders)
     }
 
     fn look_again(&self) -> Result<()> {
@@ -111,6 +167,7 @@ mod tests {
     };
 
     use super::Watch;
+    use crate::{Lock, Settings};
 
     const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -144,6 +201,32 @@ mod tests {
             fs::write(&path, text).unwrap();
             changes.recv_timeout(PATIENCE).unwrap();
         }
+
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_lock_file_beside_the_settings_is_not_taken_for_a_change() {
+        let folder = env::temp_dir().join(format!("vde-watch-lock-{}", process::id()));
+        let path = folder.join("settings.toml");
+
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(&path, "version = 1\n").unwrap();
+
+        let changes = heard(path.clone());
+        let direct = Watch::over(path.clone()).unwrap();
+        let held = Lock::on(&path).unwrap();
+
+        drop(held);
+
+        assert!(!direct.look().unwrap());
+        assert!(changes.recv_timeout(Duration::from_millis(150)).is_err());
+
+        Settings::change_at(&path, |settings| settings.desks.count = 6).unwrap();
+
+        assert!(direct.look().unwrap());
+
+        changes.recv_timeout(PATIENCE).unwrap();
 
         fs::remove_dir_all(&folder).unwrap();
     }

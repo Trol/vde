@@ -6,8 +6,9 @@ use std::{
 
 use crate::{
     error::{Error, Result},
+    lock::Lock,
     screens::Screen,
-    settings::{Settings, VERSION, place},
+    settings::{Settings, place},
     written::replaced,
 };
 
@@ -22,7 +23,7 @@ impl Trial {
         Ok(Self::of(&place()?))
     }
 
-    fn of(settings: &Path) -> Self {
+    pub fn of(settings: &Path) -> Self {
         const BEFORE: &str = "screens-before.toml";
 
         Self {
@@ -40,17 +41,16 @@ impl Trial {
             return Ok(());
         }
 
-        replaced(&self.before, &format!("version = {VERSION}\n")).map_err(|source| {
-            Error::Write {
-                path: self.before.clone(),
-                source,
-            }
-        })?;
-        Settings {
+        let text = Settings {
             screens: before.clone(),
             ..Settings::default()
         }
-        .write(&self.before)
+        .edited(&self.before, "")?;
+
+        replaced(&self.before, &text).map_err(|source| Error::Write {
+            path: self.before.clone(),
+            source,
+        })
     }
 
     pub fn keep(&self) -> Result<()> {
@@ -69,27 +69,36 @@ impl Trial {
             return Ok(());
         }
 
-        let before = Settings::read(&self.before)?.screens;
-        let mut settings = Settings::read(&self.settings)?;
+        let lock = Lock::on(&self.settings)?;
 
-        for (name, screen) in &mut settings.screens {
-            if !before.contains_key(name) {
-                *screen = Screen::default();
-            }
+        if !self.is_on() {
+            return Ok(());
         }
 
-        settings.screens.extend(before);
-        settings.write(&self.settings)?;
+        let before = Settings::read(&self.before)?.screens;
+
+        lock.change(|settings| {
+            for (name, screen) in &mut settings.screens {
+                if !before.contains_key(name) {
+                    *screen = Screen::default();
+                }
+            }
+
+            settings.screens.extend(before);
+        })?;
         self.keep()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeMap, env, fs, process};
+    use std::{
+        collections::BTreeMap, env, fs, os::unix::fs::PermissionsExt, process, thread,
+        time::Duration,
+    };
 
     use super::Trial;
-    use crate::{screens::Screen, settings::Settings};
+    use crate::{Error, Lock, screens::Screen, settings::Settings};
 
     #[test]
     fn what_nobody_said_yes_to_is_as_it_was_before_the_first_change() {
@@ -140,6 +149,80 @@ mod tests {
         trial.take_back().unwrap();
 
         assert_eq!(Settings::read(&path).unwrap().screens["DP-1"], scaled(1.5));
+
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn begin_leaves_either_no_file_or_a_whole_one() {
+        let folder = env::temp_dir().join(format!("vde-trial-whole-{}", process::id()));
+        let path = folder.join("settings.toml");
+        let trial = Trial::of(&path);
+        let screen = Screen {
+            scale: Some(1.5),
+            ..Screen::default()
+        };
+        let before = BTreeMap::from([("DP-1".to_owned(), screen.clone())]);
+
+        fs::create_dir_all(&folder).unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let failed = trial.begin(&before);
+
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert!(matches!(failed, Err(Error::Write { .. })));
+        assert!(!trial.is_on());
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+
+        trial.begin(&before).unwrap();
+
+        assert!(trial.is_on());
+        assert_eq!(Settings::read(&trial.before).unwrap().screens, before);
+
+        trial.keep().unwrap();
+        trial.begin(&BTreeMap::new()).unwrap();
+
+        assert!(trial.is_on());
+        assert!(Settings::read(&trial.before).unwrap().screens.is_empty());
+
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn take_back_waits_for_the_lock_and_keeps_other_changes() {
+        let folder = env::temp_dir().join(format!("vde-trial-lock-{}", process::id()));
+        let path = folder.join("settings.toml");
+        let trial = Trial::of(&path);
+        let scaled = Screen {
+            scale: Some(1.5),
+            ..Screen::default()
+        };
+        let before = BTreeMap::from([("DP-1".to_owned(), scaled.clone())]);
+
+        Settings::change_at(&path, |settings| {
+            settings.screens = before.clone();
+        })
+        .unwrap();
+        trial.begin(&before).unwrap();
+        Settings::change_at(&path, |settings| {
+            settings.screens.get_mut("DP-1").unwrap().is_on = false;
+        })
+        .unwrap();
+
+        let held = Lock::on(&path).unwrap();
+        let taking = thread::spawn(move || trial.take_back().unwrap());
+
+        thread::sleep(Duration::from_millis(40));
+        held.change(|settings| settings.desks.count = 8).unwrap();
+        drop(held);
+
+        taking.join().unwrap();
+
+        let now = Settings::read(&path).unwrap();
+
+        assert_eq!(now.screens["DP-1"], scaled);
+        assert_eq!(now.desks.count, 8);
 
         let _ = fs::remove_dir_all(&folder);
     }

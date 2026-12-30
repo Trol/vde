@@ -12,16 +12,21 @@ use vde_theme::Appearance;
 use crate::{
     Does, Settings, VERSION,
     error::{Error, Result},
+    lock::Lock,
     screens::{Screen, Varies, turning},
     settings::place,
 };
 
 impl Settings {
-    pub fn save(&self) -> Result<()> {
-        self.write(&place()?)
+    pub fn change(change: impl FnOnce(&mut Self)) -> Result<Self> {
+        Self::change_at(&place()?, change)
     }
 
-    pub fn write(&self, path: &Path) -> Result<()> {
+    pub fn change_at(path: &Path, change: impl FnOnce(&mut Self)) -> Result<Self> {
+        Lock::on(path)?.change(change)
+    }
+
+    pub(crate) fn write(&self, path: &Path) -> Result<()> {
         let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let before = match fs::read_to_string(&path) {
             Ok(text) => text,
@@ -38,7 +43,7 @@ impl Settings {
         replaced(&path, &after).map_err(|source| Error::Write { path, source })
     }
 
-    fn edited(&self, path: &Path, text: &str) -> Result<String> {
+    pub(crate) fn edited(&self, path: &Path, text: &str) -> Result<String> {
         let mut file: DocumentMut = text.parse().map_err(|source| Error::Edit {
             path: path.to_path_buf(),
             source: Box::new(source),

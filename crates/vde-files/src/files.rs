@@ -15,7 +15,7 @@ use vde_programs::{Dress, FOLDER, Mimes, Openers};
 use vde_shares::Address;
 use vde_toolkit::{
     App, Command, Desk, Element, Leaf, Pick, TabAsked,
-    config::{self, Arranged, Settings, Sorted},
+    config::{self, Arranged, Lock, Settings, Sorted},
     theme::Appearance,
     wayland,
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
@@ -513,17 +513,7 @@ impl Files {
             return;
         }
 
-        let kept = Settings::load().and_then(|settings| {
-            if settings.files == self.by {
-                return Ok(());
-            }
-
-            Settings {
-                files: self.by.clone(),
-                ..settings
-            }
-            .save()
-        });
+        let kept = Lock::on_settings().and_then(|lock| keep_files(&lock, &self.by));
 
         if let Err(error) = kept {
             desk.say(told(&error));
@@ -1005,6 +995,17 @@ fn tidied(path: &Path) -> PathBuf {
     tidied
 }
 
+fn keep_files(lock: &Lock, files: &config::Files) -> config::Result<()> {
+    let mut settings = lock.read()?;
+
+    if settings.files == *files {
+        return Ok(());
+    }
+
+    settings.files = files.clone();
+    lock.write(&settings)
+}
+
 pub fn told(error: &dyn std::error::Error) -> String {
     match error.source() {
         Some(source) => format!("{error}: {source}"),
@@ -1142,5 +1143,35 @@ mod tests {
         after(&mut files, Message::Arrange(by));
 
         assert!(files.by.is_falling);
+    }
+
+    #[test]
+    fn only_files_settings_are_written_and_nothing_when_unchanged() {
+        let folder = std::env::temp_dir().join(format!("vde-files-keep-{}", std::process::id()));
+        let path = folder.join("settings.toml");
+        let usual = vde_toolkit::config::Files::default();
+
+        super::keep_files(&vde_toolkit::config::Lock::on(&path).unwrap(), &usual).unwrap();
+
+        assert!(!path.exists());
+
+        vde_toolkit::config::Settings::change_at(&path, |settings| {
+            settings.desks.count = 7;
+        })
+        .unwrap();
+
+        let changed = vde_toolkit::config::Files {
+            shows_hidden: true,
+            ..usual
+        };
+
+        super::keep_files(&vde_toolkit::config::Lock::on(&path).unwrap(), &changed).unwrap();
+
+        let now = vde_toolkit::config::Settings::read(&path).unwrap();
+
+        assert_eq!(now.desks.count, 7);
+        assert!(now.files.shows_hidden);
+
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

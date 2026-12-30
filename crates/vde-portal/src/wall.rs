@@ -50,10 +50,8 @@ pub fn hung(program: &str, address: &str, asked: &Asked) -> Result<bool, Unhung>
         .ok_or(Unhung::NoHome)?
         .join("vde/wallpaper-from-programs");
     let kept = kept_in(&folder, &picture)?;
-    let mut settings = Settings::load()?;
 
-    settings.wallpaper.picture = Some(kept);
-    settings.save()?;
+    Settings::change(|settings| settings.wallpaper.picture = Some(kept))?;
     Ok(true)
 }
 

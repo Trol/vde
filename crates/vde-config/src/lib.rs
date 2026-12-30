@@ -1,5 +1,6 @@
 mod bindings;
 mod error;
+mod lock;
 mod motion;
 mod pages;
 mod screens;
@@ -11,6 +12,7 @@ mod written;
 pub use crate::{
     bindings::{Bindings, Does},
     error::{Error, Result},
+    lock::Lock,
     motion::{Comes, Crosses, Motion},
     pages::Page,
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},

@@ -41,6 +41,8 @@ pub enum Error {
         found: u32,
         known: u32,
     },
+    #[error("{} is being changed by another program", path.display())]
+    Busy { path: PathBuf },
 }
 
 #[cfg(test)]

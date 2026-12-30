@@ -26,10 +26,7 @@ impl Wallpaper {
             return;
         }
 
-        let done = Settings::load().and_then(|mut settings| {
-            settings.wallpaper.accent = accent;
-            settings.save()
-        });
+        let done = Settings::change(|settings| settings.wallpaper.accent = accent);
 
         self.settings.wallpaper.accent = accent;
 

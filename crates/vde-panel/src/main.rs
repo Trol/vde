@@ -739,13 +739,7 @@ impl Panel {
     }
 
     fn change(&mut self, change: impl FnOnce(&mut Settings), desk: &mut Desk<Message>) {
-        let done = Settings::load().and_then(|mut settings| {
-            change(&mut settings);
-            settings.save()?;
-            Ok(settings)
-        });
-
-        match done {
+        match Settings::change(change) {
             Ok(settings) => self.settings = settings,
             Err(error) => self.warn(error.to_string(), desk),
         }

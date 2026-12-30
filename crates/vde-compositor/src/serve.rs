@@ -678,12 +678,24 @@ impl Server {
     }
 
     fn heed_the_settings(&mut self) -> Result<()> {
-        let read = self
-            .watch
-            .as_ref()
-            .map_or(Ok(()), Watch::look)
-            .and_then(|()| Settings::load());
-        let settings = match read {
+        let changed = match self.watch.as_ref().map(Watch::look) {
+            Some(Ok(changed)) => changed,
+            None => true,
+
+            Some(Err(error)) => {
+                tracing::warn!(
+                    error = &error as &dyn std::error::Error,
+                    "the settings stay as they were"
+                );
+                return Ok(());
+            }
+        };
+
+        if !changed {
+            return Ok(());
+        }
+
+        let settings = match Settings::load() {
             Ok(settings) => settings,
 
             Err(error) => {

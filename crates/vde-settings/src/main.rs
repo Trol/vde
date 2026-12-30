@@ -5,14 +5,13 @@ mod pages;
 mod sheet;
 
 use std::{
-    collections::BTreeMap,
     env,
     path::PathBuf,
     process::{Child, Command, ExitCode},
     thread,
 };
 
-use vde_config::{Page, Screen, Settings, Trial};
+use vde_config::{Lock, Page, Screen, Settings, Trial};
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Picture, Size};
 use vde_programs::Dress;
@@ -112,37 +111,34 @@ impl SettingsApp {
         let before = self.settings.screens.clone();
         let folders = self.settings.folders();
 
-        change.make(&mut self.settings);
-        self.look_at_the_folders(folders.as_deref(), desk);
-
         if !self.is_kept {
+            change.make(&mut self.settings);
+            self.look_at_the_folders(folders.as_deref(), desk);
             return;
         }
 
-        if let Err(error) = self.keep(&before) {
-            desk.say(format!("This was not saved: {error}"));
+        match self.keep(change) {
+            Ok(settings) => self.settings = settings,
+
+            Err(error) => {
+                change.make(&mut self.settings);
+                desk.say(format!("This was not saved: {error}"));
+            }
         }
+
+        self.look_at_the_folders(folders.as_deref(), desk);
 
         if self.settings.screens != before {
             Known::looked_for_later(&desk.post());
         }
     }
 
-    fn keep(&mut self, before: &BTreeMap<String, Screen>) -> vde_config::Result<()> {
-        let usual = Screen::default();
-        let may_not_be_seen =
-            self.settings.screens.iter().any(|(name, screen)| {
-                screen.may_not_be_seen_as(before.get(name).unwrap_or(&usual))
-            });
+    fn keep(&mut self, change: &Change) -> vde_config::Result<Settings> {
+        let (settings, trial) = keep_under(Lock::on_settings()?, change)?;
+        let Some(trial) = trial else {
+            return Ok(settings);
+        };
 
-        if !may_not_be_seen {
-            return self.settings.save();
-        }
-
-        let trial = Trial::here()?;
-
-        trial.begin(before)?;
-        self.settings.save()?;
         end(self.keeping.take());
 
         let asking =
@@ -151,12 +147,13 @@ impl SettingsApp {
         match asking {
             Ok(asking) => {
                 self.keeping = Some(asking);
-                Ok(())
+                Ok(settings)
             }
 
             Err(error) => {
                 eprintln!("vde-settings: nobody asks about the screens: {error}");
-                trial.take_back()
+                trial.take_back()?;
+                Settings::load()
             }
         }
     }
@@ -547,6 +544,31 @@ fn large(text: &str) -> Element<Message> {
     })
 }
 
+fn keep_under(lock: Lock, change: &Change) -> vde_config::Result<(Settings, Option<Trial>)> {
+    let mut settings = lock.read()?;
+
+    let before = settings.screens.clone();
+
+    change.make(&mut settings);
+
+    let usual = Screen::default();
+    let may_not_be_seen = settings
+        .screens
+        .iter()
+        .any(|(name, screen)| screen.may_not_be_seen_as(before.get(name).unwrap_or(&usual)));
+    let trial = if may_not_be_seen {
+        let trial = lock.trial();
+
+        trial.begin(&before)?;
+        Some(trial)
+    } else {
+        None
+    };
+
+    lock.write(&settings)?;
+    Ok((settings, trial))
+}
+
 fn end(child: Option<Child>) {
     if let Some(mut child) = child {
         let _ = child.kill();
@@ -608,4 +630,71 @@ fn done() -> Result<()> {
             .unwrap_or_default(),
         ..SettingsApp::default()
     })?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs, process};
+
+    use vde_config::{Lock, Screen, Settings};
+    use vde_core::Edge;
+    use vde_theme::Appearance;
+
+    use super::keep_under;
+    use crate::sheet::Change;
+
+    #[test]
+    fn a_change_by_another_between_two_changes_survives() {
+        let folder = env::temp_dir().join(format!("vde-settings-keep-{}", process::id()));
+        let path = folder.join("settings.toml");
+        let first = Change::by(|settings| settings.appearance = Appearance::Light);
+        let second = Change::by(|settings| settings.desks.count = 6);
+
+        let (after_first, trial) = keep_under(Lock::on(&path).unwrap(), &first).unwrap();
+
+        assert!(trial.is_none());
+        assert_eq!(after_first.appearance, Appearance::Light);
+
+        Settings::change_at(&path, |settings| settings.panel.edge = Edge::Top).unwrap();
+
+        let (after_second, trial) = keep_under(Lock::on(&path).unwrap(), &second).unwrap();
+
+        assert!(trial.is_none());
+        assert_eq!(after_second.appearance, Appearance::Light);
+        assert_eq!(after_second.panel.edge, Edge::Top);
+        assert_eq!(after_second.desks.count, 6);
+        assert_eq!(Settings::read(&path).unwrap(), after_second);
+
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_trial_keeps_the_screens_from_the_file_not_an_older_copy() {
+        let folder = env::temp_dir().join(format!("vde-settings-trial-{}", process::id()));
+        let path = folder.join("settings.toml");
+        let scaled = Screen {
+            scale: Some(1.5),
+            ..Screen::default()
+        };
+
+        Settings::change_at(&path, |settings| {
+            settings.screens.insert("DP-1".to_owned(), scaled.clone());
+        })
+        .unwrap();
+
+        let turn_off = Change::by(|settings| {
+            settings.screens.entry("DP-1".to_owned()).or_default().is_on = false;
+        });
+        let (after, trial) = keep_under(Lock::on(&path).unwrap(), &turn_off).unwrap();
+        let trial = trial.expect("a trial for turning off a screen");
+
+        assert!(!after.screens["DP-1"].is_on);
+        assert!(trial.is_on());
+
+        trial.take_back().unwrap();
+
+        assert_eq!(Settings::read(&path).unwrap().screens["DP-1"], scaled);
+
+        let _ = fs::remove_dir_all(&folder);
+    }
 }
