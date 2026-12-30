@@ -33,8 +33,15 @@ pub struct Knobs {
     turned: Turned,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Struck {
+    Knob { knob: Knob, is_pressed: bool },
+    Begin { command: String },
+    Button { place: usize, screen: String },
+}
+
 #[derive(Debug, Default)]
-struct Turned(Vec<(Knob, bool)>);
+struct Turned(Vec<Struck>);
 
 impl Knob {
     const fn of(knob: vde_knobs_v1::Knob) -> Option<Self> {
@@ -70,7 +77,7 @@ impl Knobs {
         })
     }
 
-    pub fn wait(&mut self) -> Result<Vec<(Knob, bool)>> {
+    pub fn wait(&mut self) -> Result<Vec<Struck>> {
         while self.turned.0.is_empty() {
             self.queue
                 .blocking_dispatch(&mut self.turned)
@@ -109,13 +116,27 @@ impl Dispatch<VdeKnobsV1, ()> for Turned {
         let (knob, is_pressed) = match event {
             vde_knobs_v1::Event::Pressed { knob } => (knob, true),
             vde_knobs_v1::Event::Released { knob } => (knob, false),
+
+            vde_knobs_v1::Event::Begin { command } => {
+                turned.0.push(Struck::Begin { command });
+                return;
+            }
+
+            vde_knobs_v1::Event::Strike { place, screen } => {
+                turned.0.push(Struck::Button {
+                    place: place as usize,
+                    screen,
+                });
+                return;
+            }
+
             _ => return,
         };
 
         if let WEnum::Value(knob) = knob
             && let Some(knob) = Knob::of(knob)
         {
-            turned.0.push((knob, is_pressed));
+            turned.0.push(Struck::Knob { knob, is_pressed });
         }
     }
 }

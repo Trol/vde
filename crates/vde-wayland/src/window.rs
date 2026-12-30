@@ -30,6 +30,10 @@ use wayland_protocols::{
             wp_cursor_shape_device_v1::Shape, wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
         },
         fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+        keyboard_shortcuts_inhibit::zv1::client::{
+            zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
+            zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
+        },
         linux_dmabuf::zv1::client::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
         presentation_time::client::wp_presentation::WpPresentation,
         primary_selection::zv1::client::zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
@@ -197,6 +201,8 @@ pub struct Window {
     shm: Option<WlShm>,
     carried: Option<Seen>,
     maker: Option<Maker>,
+    chief: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
+    takes_all: Option<ZwpKeyboardShortcutsInhibitorV1>,
     farewell: Vec<Box<dyn FnOnce()>>,
 }
 
@@ -230,6 +236,18 @@ impl Window {
     pub fn put_anew(&self, spot: Spot) {
         if let Frame::Popup(raised) = &self.canvas.frame {
             spot.taken_anew(raised, &self.queue.handle());
+        }
+    }
+
+    pub fn takes_all_keys(&mut self, does: bool) {
+        if !does {
+            if let Some(taken) = self.takes_all.take() {
+                taken.destroy();
+            }
+        } else if self.takes_all.is_none() {
+            self.takes_all = self.chief.as_ref().map(|chief| {
+                chief.inhibit_shortcuts(&self.canvas.surface, &self.seat, &self.queue.handle(), ())
+            });
         }
     }
 
@@ -385,6 +403,9 @@ impl Window {
             .ok();
 
         let shm = globals.bind::<WlShm, _, _>(&handle, 1..=1, ()).ok();
+        let chief = globals
+            .bind::<ZwpKeyboardShortcutsInhibitManagerV1, _, _>(&handle, 1..=1, ())
+            .ok();
 
         state.activation = bound_activation(&globals, &queue);
 
@@ -456,6 +477,8 @@ impl Window {
             shm,
             carried: None,
             maker,
+            chief,
+            takes_all: None,
             farewell,
         })
     }
@@ -899,6 +922,12 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
+        self.takes_all_keys(false);
+
+        if let Some(chief) = self.chief.take() {
+            chief.destroy();
+        }
+
         if let Some(carrier) = self.state.carrier.take()
             && self.state.has_dropped
         {

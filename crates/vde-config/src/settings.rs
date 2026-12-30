@@ -10,6 +10,7 @@ use vde_core::Edge;
 use vde_theme::Appearance;
 
 use crate::{
+    bindings::Bindings,
     error::{Error, Result},
     screens::Screen,
 };
@@ -261,6 +262,7 @@ pub struct Settings {
     pub version: u32,
     pub appearance: Appearance,
     pub keyboard: Keyboard,
+    pub keys: Bindings,
     pub screens: BTreeMap<String, Screen>,
     pub text: Text,
     pub icons: Icons,
@@ -498,6 +500,7 @@ impl Default for Settings {
             version: VERSION,
             appearance: Appearance::default(),
             keyboard: Keyboard::default(),
+            keys: Bindings::default(),
             screens: BTreeMap::new(),
             text: Text::default(),
             icons: Icons::default(),

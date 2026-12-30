@@ -405,6 +405,10 @@ impl<A: App> Face<A> {
         self.take_back(now);
     }
 
+    pub fn takes_all_keys(&self) -> bool {
+        self.is_a_book() && self.panel.as_ref().is_some_and(Panel::is_typing)
+    }
+
     pub fn is_a_window(&self) -> bool {
         self.app.place() == Place::Window
     }

@@ -46,7 +46,7 @@ pub use crate::{
     gate::{Gate, Gated, Latch},
     given::Files,
     keyboard::{Keyboard, SetTo},
-    knobs::{Knob, Knobs},
+    knobs::{Knob, Knobs, Struck},
     open_windows::{Desks, Open, OpenWindow, OpenWindows},
     popup::Spot,
     screens::{ModeHere, ScreenHere, screens_here},

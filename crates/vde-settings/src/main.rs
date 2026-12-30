@@ -1,5 +1,6 @@
 mod connections;
 mod error;
+mod keys;
 mod pointing;
 mod screens;
 
@@ -220,6 +221,7 @@ impl SettingsApp {
             NUMBERS => settings.keyboard.locks_numbers = *said == Said::Yes(true),
             KEEPS => settings.clipboard.keeps = whole(usual.clipboard.keeps),
             _ if pointing::is_changed(settings, key, said) => {}
+            _ if keys::is_changed(&mut settings.keys, key, said) => {}
             _ => screens::changed(settings, &self.screens, key, said),
         }
     }
@@ -775,7 +777,7 @@ impl Book for SettingsApp {
             (
                 "Panel",
                 Icon::Window,
-                vec!["Place", "Windows", "Parts", "Time"],
+                vec!["Place", "Windows", "Desktops", "Parts", "Time"],
             ),
             ("Start menu", Icon::Start, vec!["Menu"]),
             ("Notifications", Icon::Bell, vec!["Shown"]),
@@ -786,6 +788,7 @@ impl Book for SettingsApp {
                 Icon::Pointer,
                 pointing::GROUPS.to_vec(),
             ),
+            ("Shortcuts", Icon::Arrow, keys::GROUPS.to_vec()),
             ("Sound", Icon::Loud, Vec::new()),
             ("Network", Icon::Globe, Vec::new()),
             ("Bluetooth", Icon::Bluetooth, Vec::new()),
@@ -812,6 +815,7 @@ impl Book for SettingsApp {
             .chain(of_what_keys_do(&self.settings.keyboard))
             .chain([of_what_is_copied(&self.settings.clipboard)])
             .chain(pointing::fields(&self.settings))
+            .chain(keys::fields(&self.settings.keys))
             .collect()
     }
 }

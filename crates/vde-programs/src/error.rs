@@ -8,6 +8,8 @@ pub enum Error {
     NothingToStart { name: String },
     #[error("{name} runs in a terminal, and none was found")]
     NoTerminal { name: String },
+    #[error("no terminal was found")]
+    NoTerminalFound,
     #[error("{name} could not be started: {source}")]
     NotStarted {
         name: String,

@@ -17,6 +17,20 @@ pub fn start(entry: &Entry, environment: &[(&str, String)]) -> Result<()> {
     open(entry, &[], environment)
 }
 
+pub fn run(command: &str, environment: &[(&str, String)]) -> Result<()> {
+    let words = if command.trim().is_empty() {
+        a_terminal().ok_or(Error::NoTerminalFound)?
+    } else {
+        command.to_owned()
+    };
+    let name = words.split(' ').next().unwrap_or(&words).to_owned();
+    let entry = Entry::of_a_command(name, words);
+    let mut child = begun(&entry, &[], environment)?;
+
+    thread::spawn(move || child.wait());
+    Ok(())
+}
+
 pub fn open(entry: &Entry, files: &[PathBuf], environment: &[(&str, String)]) -> Result<()> {
     let takes_one_at_a_time = !entry.command.contains("%F") && !entry.command.contains("%U");
 
@@ -76,6 +90,17 @@ pub fn found(program: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .map(|folder| folder.join(program))
         .find(|path| path.is_file())
+}
+
+fn a_terminal() -> Option<String> {
+    let words = terminal()?;
+    let command: Vec<&str> = words
+        .iter()
+        .map(String::as_str)
+        .filter(|word| *word != "-e")
+        .collect();
+
+    Some(command.join(" "))
 }
 
 fn terminal() -> Option<Vec<String>> {

@@ -16,7 +16,8 @@ seen answer sooner goes first.
 
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
-- [S] The keys that do something chosen in the settings, and programs of one's own begun by them.
+- [S] Programs of one's own given keys in the settings. The file has them under `[keys.programs]` already.
+- [S] Keys that programs ask for by the portal `GlobalShortcuts`.
 - [S] The menu of a window opened by its title bar, which programs ask for by `show_window_menu`.
 - [S] Two windows side by side made wider and narrower together, by the line between them.
 - [M] All windows seen at once, to choose from and to carry to another desktop.

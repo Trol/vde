@@ -12,6 +12,7 @@ mod filling;
 mod gestures;
 mod heads;
 mod idle;
+mod inhibiting;
 mod knobs;
 mod launcher;
 mod layer;
@@ -83,6 +84,7 @@ use wayland_protocols::{
         fifo::v1::server::wp_fifo_manager_v1::WpFifoManagerV1,
         fractional_scale::v1::server::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
         idle_inhibit::zv1::server::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
+        keyboard_shortcuts_inhibit::zv1::server::zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
         linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
         linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
         pointer_constraints::zv1::server::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1,
@@ -134,6 +136,7 @@ use self::{
     gestures::Gestures,
     heads::Heads,
     idle::Idle,
+    inhibiting::Inhibitor,
     launcher::Launchers,
     locking::Locking,
     manners::Tokens,
@@ -204,6 +207,7 @@ offered_as_they_are!(
     WpViewporter,
     XdgActivationV1,
     XdgSystemBellV1,
+    ZwpKeyboardShortcutsInhibitManagerV1,
     XdgToplevelDragManagerV1,
     XdgWmBase,
     XdgWmDialogV1,
@@ -242,6 +246,8 @@ pub struct Shell {
     parts: Vec<ShellPart>,
     watchers: Vec<Watcher>,
     pagers: Vec<Pager>,
+    inhibitors: Vec<Inhibitor>,
+    bared: Vec<WindowId>,
     launchers: Launchers,
     tokens: Tokens,
     knobs: Option<VdeKnobsV1>,
@@ -343,6 +349,7 @@ impl Shell {
         handle.create_global::<Self, WpColorManagerV1, ()>(COLOURS, ());
         handle.create_global::<Self, ZwlrOutputManagerV1, ()>(HEADS, ());
         handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
+        handle.create_global::<Self, ZwpKeyboardShortcutsInhibitManagerV1, ()>(MANNERS, ());
         handle.create_global::<Self, ExtWorkspaceManagerV1, ()>(PARTS, ());
         handle.create_global::<Self, ExtIdleNotifierV1, ()>(IDLE, ());
         handle.create_global::<Self, ExtSessionLockManagerV1, ()>(LOCKS, ());
@@ -368,6 +375,8 @@ impl Shell {
             parts: Vec::new(),
             watchers: Vec::new(),
             pagers: Vec::new(),
+            inhibitors: Vec::new(),
+            bared: Vec::new(),
             launchers: Launchers::default(),
             tokens: Tokens::default(),
             knobs: None,

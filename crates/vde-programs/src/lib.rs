@@ -9,13 +9,13 @@ mod programs;
 mod used;
 
 pub use crate::{
-    command::{found, open, start},
+    command::{found, open, run, start},
     entry::{Entry, Group, Kind},
     error::{Error, Result},
     folders::{own_folder, own_folder_said_in, own_folders},
     icons::{Icons, Shelf, icon_themes, pointer_themes},
     mimes::{FOLDER, Mimes},
     openers::Openers,
-    programs::{all, of_a_window},
+    programs::{all, of_a_window, own},
     used::Used,
 };

@@ -10,7 +10,7 @@ use vde_core::{Edge, Turn};
 use vde_theme::Appearance;
 
 use crate::{
-    Settings, VERSION,
+    Does, Settings, VERSION,
     error::{Error, Result},
     screens::{Screen, Varies, turning},
     settings::place,
@@ -322,6 +322,20 @@ impl Settings {
             }
         }
 
+        for does in Does::ALL {
+            let chords = self.keys.unless_usual(does);
+
+            if let Some(table) = table_in(file.as_table_mut(), "keys", chords.is_some())
+                && let Ok(Value::String(name)) = does.serialize(ValueSerializer::new())
+            {
+                let chords = chords.map(|chords| {
+                    Value::from(chords.iter().map(ToString::to_string).collect::<Array>())
+                });
+
+                put(table, name.value(), chords);
+            }
+        }
+
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
             let varies = unless_usual(&screen.varies, &Varies::default());
@@ -455,9 +469,9 @@ mod tests {
     use vde_theme::Appearance;
 
     use crate::{
-        Arranged, Buttons, Clicks, Clipboard, Corner, Desks, Error, Files, Hours, Icons, Keyboard,
-        Notifications, Opens, Pace, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start,
-        Text, Time, Touchpad, Varies, Wallpaper,
+        Arranged, Bindings, Buttons, Clicks, Clipboard, Corner, Desks, Does, Error, Files, Hours,
+        Icons, Keyboard, Notifications, Opens, Pace, Panel, Part, Pointer, Rest, Screen, Settings,
+        Sorted, Start, Text, Time, Touchpad, Varies, Wallpaper,
     };
 
     struct Folder(PathBuf);
@@ -487,6 +501,13 @@ mod tests {
                 repeats_after: 300,
                 repeats_a_second: 40,
                 locks_numbers: true,
+            },
+            keys: {
+                let mut keys = Bindings::default();
+
+                keys.change(Does::Close, vec!["super+q".parse().unwrap()]);
+                keys.change(Does::Search, Vec::new());
+                keys
             },
             screens: BTreeMap::from([(
                 "DP-1".to_owned(),

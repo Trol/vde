@@ -49,6 +49,10 @@ use wayland_protocols::{
             wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
             wp_fractional_scale_v1::{self, WpFractionalScaleV1},
         },
+        keyboard_shortcuts_inhibit::zv1::client::{
+            zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
+            zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
+        },
         linux_dmabuf::zv1::client::{
             zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1,
             zwp_linux_dmabuf_feedback_v1::{self, ZwpLinuxDmabufFeedbackV1},
@@ -985,6 +989,8 @@ impl Dispatch<XdgActivationTokenV1, ()> for State {
 }
 
 delegate_noop!(State: XdgWmDialogV1);
+delegate_noop!(State: ZwpKeyboardShortcutsInhibitManagerV1);
+delegate_noop!(State: ignore ZwpKeyboardShortcutsInhibitorV1);
 delegate_noop!(State: XdgDialogV1);
 delegate_noop!(State: ZxdgImporterV2);
 delegate_noop!(State: ignore ZxdgImportedV2);

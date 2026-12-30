@@ -270,6 +270,68 @@ impl Shell {
         }
     }
 
+    pub fn minimize_the_focused(&mut self) {
+        if let Some(window) = self.desktop.focused().map(|window| window.id) {
+            self.minimize(window);
+        }
+    }
+
+    pub fn turn_the_focused(&mut self, placement: Placement) {
+        let Some(focused) = self.desktop.focused().copied() else {
+            return;
+        };
+
+        if focused.placement != placement {
+            self.put(focused.id, placement);
+        } else if placement == Placement::Fullscreen {
+            self.stop_filling(focused.id);
+        } else {
+            self.put(focused.id, Placement::Floating);
+        }
+    }
+
+    pub fn show_the_desk_or_the_windows(&mut self) {
+        let seen: Vec<WindowId> = self
+            .desktop
+            .lowest_first()
+            .filter(|window| window.parent.is_none())
+            .map(|window| window.id)
+            .collect();
+        let bared = std::mem::take(&mut self.bared);
+
+        if seen.is_empty() {
+            let comes_back = bared
+                .into_iter()
+                .filter(|window| self.desktop.is_here(*window));
+            let order: Vec<(WindowId, bool)> = comes_back.map(|window| (window, false)).collect();
+
+            self.desktop.arrange(order);
+        } else {
+            for window in &seen {
+                self.let_go_of(*window);
+
+                if let Some(known) = self.desktop.window_mut(*window) {
+                    known.is_minimized = true;
+                }
+            }
+
+            self.bared = seen;
+        }
+
+        self.is_stale = true;
+        self.tell_windows();
+    }
+
+    fn stop_filling(&mut self, window: WindowId) {
+        let before = self
+            .toplevels
+            .get(&window)
+            .map(|toplevel| toplevel.before_it_filled)
+            .unwrap_or_default();
+
+        self.put(window, before);
+    }
+
     fn tell(&mut self, window: WindowId) {
         let known = self.desktop.window_mut(window).copied();
         let screen = match (&known, self.wanted_on(window)) {
@@ -668,15 +730,7 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
 
             xdg_toplevel::Request::UnsetMaximized => shell.put(*window, Placement::Floating),
 
-            xdg_toplevel::Request::UnsetFullscreen => {
-                let before = shell
-                    .toplevels
-                    .get(window)
-                    .map(|toplevel| toplevel.before_it_filled)
-                    .unwrap_or_default();
-
-                shell.put(*window, before);
-            }
+            xdg_toplevel::Request::UnsetFullscreen => shell.stop_filling(*window),
 
             _ => {}
         }

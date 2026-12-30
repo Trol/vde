@@ -1,3 +1,4 @@
+mod bindings;
 mod error;
 mod screens;
 mod settings;
@@ -5,6 +6,7 @@ mod watch;
 mod written;
 
 pub use crate::{
+    bindings::{Bindings, Does},
     error::{Error, Result},
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{

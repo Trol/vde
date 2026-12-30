@@ -5,6 +5,22 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backen
 use super::Shell;
 
 impl Shell {
+    pub fn begin_a_program(&self, command: &str) {
+        if let Some(raw) = &self.knobs {
+            raw.begin(command.to_owned());
+        }
+    }
+
+    pub fn strike_a_button(&self, place: usize) {
+        if let Some(raw) = &self.knobs {
+            let screen = self
+                .screen_in_use()
+                .map_or_else(String::new, |screen| screen.shown.name.clone());
+
+            raw.strike(place as u32, screen);
+        }
+    }
+
     pub fn is_turned(&mut self, knob: Knob, is_pressed: bool) -> bool {
         if knob.takes_a_picture() && self.is_locked() {
             return false;

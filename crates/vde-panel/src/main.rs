@@ -103,6 +103,8 @@ enum Message {
     Quiet(bool),
     TurnTheCalendar(i32),
     Knob(Knob),
+    Run(String),
+    Strike(usize),
     Sound(sound::Asked),
     Turned(i32),
 }
@@ -324,6 +326,8 @@ impl App for Panel {
             }
 
             Message::Knob(knob) => self.turn(knob),
+            Message::Run(command) => self.run(&command, desk),
+            Message::Strike(place) => self.strike(place, desk),
             Message::Network(asked) => self.air.take(asked, &desk.post()),
             Message::Sound(asked) => self.mix(|mixer| asked.of(mixer)),
             Message::Turned(down) => self.status.turn_the_sound(down),
@@ -558,6 +562,42 @@ impl Panel {
         match self.basket.says() {
             Some(says) => says.warn(of),
             None => desk.say(of),
+        }
+    }
+
+    fn run(&self, command: &str, desk: &mut Desk<Message>) {
+        let environment = vde_toolkit::said_to_a_new_program();
+        let own = vde_programs::own(command);
+        let done = match &own {
+            Some(program) => vde_programs::start(program, &environment),
+            None => vde_programs::run(command, &environment),
+        };
+
+        if let Err(error) = done {
+            self.warn(error.to_string(), desk);
+        }
+    }
+
+    fn strike(&self, place: usize, desk: &mut Desk<Message>) {
+        let stacks = self.stacks();
+        let Some(stack) = stacks.get(place) else {
+            return;
+        };
+        let active = stack.windows.iter().position(|window| window.is_active);
+
+        match (stack.windows.as_slice(), active) {
+            ([], _) => {
+                if let Some(program) = self.known(stack).entry {
+                    self.begin_the(&program, desk);
+                }
+            }
+
+            ([window], Some(_)) => window.minimize(),
+            (windows, active) => {
+                let next = active.map_or(0, |at| (at + 1) % windows.len());
+
+                windows[next].activate();
+            }
         }
     }
 

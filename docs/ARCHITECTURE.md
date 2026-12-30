@@ -95,7 +95,7 @@ once a second. One that says nothing for six seconds is hung until it does, and 
 else waits for it, and what it showed last stays on the screen.
 
 **There is always a way out.** With logind in control the kernel no longer switches consoles, so the compositor
-hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session. Alt+Tab, Alt+F4 and the Super key are heard
+hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session. Alt+Tab and the Super key are heard
 there too. While windows are switched nobody is typed into. The windows change at once with each
 press, and `vde-launcher` lays a list of them over the screen once Alt is held for longer than a moment.
 
@@ -143,6 +143,13 @@ whole screen. It keeps the place it was put at through all of them. Dragged to a
 let go of, and where it will land is shown until then. Super and an arrow step it from one to the next and over to the next
 screen, `Placement::stepped` says how. One pulled off its place is itself again below the pointer. A window that cannot be as large
 as the tile stays where it is. While Super is held a window is moved and resized by the mouse anywhere on it.
+
+**What the keys do is the person's choice**, but for what gets one out of trouble: Ctrl+Alt with a function key or Backspace,
+Super alone, Super+Escape and Alt+Tab. A chord is written by what is typed, `Bindings`, and looked up once as the place that has it
+on the layout in use, so that a key that is pressed is compared with numbers only. A chord does one thing: given to another it is
+taken from the first. Super and a number press a button of the panel. A program that was given all keys by
+`keyboard-shortcuts-inhibit`, such as a virtual machine, has them until Super+Escape. What a key starts is started by the panel, as
+the compositor starts nothing.
 
 **Windows are spread over several desktops**, as many as the settings say. Which one a window is on is told by the head of its
 family, and a window can be on all of them. All screens go from one to the next together, by Super, Ctrl and an arrow, four

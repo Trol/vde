@@ -431,6 +431,11 @@ impl Shell {
         }
 
         self.seat.typed_into = wanted;
+
+        if let Some(wanted) = wanted {
+            self.gives_all_keys_to(wanted);
+        }
+
         self.offer_what_was_copied();
 
         if let Some(now) = wanted.and_then(|id| self.surfaces.get(&id)) {
@@ -440,6 +445,10 @@ impl Shell {
         }
 
         self.hold_the_pointer();
+    }
+
+    pub(super) const fn typed_into(&self) -> Option<SurfaceId> {
+        self.seat.typed_into
     }
 
     pub(super) const fn grabs(&self) -> Option<Grab> {

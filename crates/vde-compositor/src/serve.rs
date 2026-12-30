@@ -14,9 +14,9 @@ use rustix::{
     time::{ClockId, clock_gettime},
 };
 use vde_config::{
-    Clicks, Keyboard, Opens, Pace, Pointer, Settings, Stands, Varies, Watch, WishedMode,
+    Clicks, Does, Keyboard, Opens, Pace, Pointer, Settings, Stands, Varies, Watch, WishedMode,
 };
-use vde_core::Scale;
+use vde_core::{Chord, Edge, Scale};
 use vde_input::{
     Command, Console, Device, Input, Keys, Lights, Manner, Manners, Shortcuts, TouchManner,
 };
@@ -24,6 +24,7 @@ use vde_kms::{Found, Timelines, cards};
 use vde_protocol::server::vde_shell_v1::Way;
 use vde_seat::{Control, DeviceId, Event, Plugs, Seat};
 use vde_theme::{Theme, Wear};
+use vde_wm::Placement;
 
 use crate::{
     error::{Error, Result},
@@ -660,6 +661,9 @@ impl Server {
     }
 
     fn tell_the_shell(&mut self) {
+        self.shortcuts
+            .bound(chords_of(&self.settings), &keys_of(&self.settings));
+
         let shell = &mut self.wayland.shell;
 
         shell.rests_after(self.settings.rest.darkens());
@@ -676,7 +680,7 @@ impl Server {
         match event {
             Event::GivenUp { device } => {
                 self.forget_an_input(device);
-                self.shortcuts = Shortcuts::default();
+                self.shortcuts.let_go();
                 self.wayland.shell.sleep();
 
                 if let Some(graphics) = self.graphics_of(device) {
@@ -687,7 +691,7 @@ impl Server {
             Event::Gone { device } => {
                 self.forget_an_input(device);
                 self.seen.remove(&device);
-                self.shortcuts = Shortcuts::default();
+                self.shortcuts.let_go();
                 self.wayland.shell.let_go_of_keys();
 
                 if self.graphics_of(device).is_some() {
@@ -733,7 +737,7 @@ impl Server {
                 "an input device is no longer read"
             );
             self.forget_an_input(device);
-            self.shortcuts = Shortcuts::default();
+            self.shortcuts.let_go();
             self.wayland.shell.let_go_of_keys();
             Vec::new()
         });
@@ -829,7 +833,18 @@ impl Server {
                     Some(Command::SwitchTo { .. } | Command::Turn { .. })
                 );
 
-            match command.filter(|_| !is_barred) {
+            let is_the_programs = self.wayland.shell.takes_all_keys()
+                && !matches!(
+                    command,
+                    Some(
+                        Command::SwitchTo { .. }
+                            | Command::Turn { .. }
+                            | Command::Leave
+                            | Command::HearThemAgain
+                    )
+                );
+
+            match command.filter(|_| !is_barred && !is_the_programs) {
                 None => self.wayland.shell.hear(input, now()),
 
                 Some(Command::Turn { knob, is_pressed }) => {
@@ -850,7 +865,7 @@ impl Server {
                 }
 
                 Some(Command::Lock) => {
-                    self.shortcuts = Shortcuts::default();
+                    self.shortcuts.let_go();
                     self.wayland.shell.ask_to_lock();
                 }
 
@@ -869,6 +884,39 @@ impl Server {
                     .wayland
                     .shell
                     .step_the_desk(is_backwards, takes_the_window),
+
+                Some(Command::HearThemAgain) => {
+                    self.wayland.shell.hear_the_shortcuts_again();
+                }
+
+                Some(Command::Search) => self.wayland.shell.search(),
+                Some(Command::MinimizeTheWindow) => self.wayland.shell.minimize_the_focused(),
+
+                Some(Command::MaximizeTheWindow) => {
+                    self.wayland.shell.turn_the_focused(Placement::Maximized);
+                }
+
+                Some(Command::FillTheScreen) => {
+                    self.wayland.shell.turn_the_focused(Placement::Fullscreen);
+                }
+
+                Some(Command::ShowTheDesk) => self.wayland.shell.show_the_desk_or_the_windows(),
+                Some(Command::OpenTheFiles) => self.wayland.shell.begin_a_program("vde-files"),
+                Some(Command::OpenATerminal) => self.wayland.shell.begin_a_program(""),
+
+                Some(Command::OpenTheSettings) => {
+                    self.wayland.shell.begin_a_program("vde-settings");
+                }
+
+                Some(Command::BeginAProgram { place }) => {
+                    if let Some(command) = self.settings.keys.programs.values().nth(place) {
+                        self.wayland.shell.begin_a_program(command);
+                    }
+                }
+
+                Some(Command::StrikeAButton { place }) => {
+                    self.wayland.shell.strike_a_button(place);
+                }
 
                 Some(Command::CloseTheWindow) => self.wayland.shell.close_the_focused(),
                 Some(Command::KeepTheWindow) => self.wayland.shell.stop_switching(false),
@@ -1003,6 +1051,70 @@ fn wishes_of(settings: &Settings) -> Wishes {
         pointer: Pointers::wished_for(settings.pointer.theme.as_deref(), settings.pointer.size),
         screens: settings.screens.clone(),
         lights_all: false,
+    }
+}
+
+fn chords_of(settings: &Settings) -> Vec<(Chord, Command)> {
+    let keys = &settings.keys;
+    let own = keys
+        .programs
+        .keys()
+        .enumerate()
+        .map(|(place, chord)| (*chord, Command::BeginAProgram { place }));
+    let ours = Does::ALL.into_iter().flat_map(|does| {
+        let command = command_of(does);
+
+        keys.of(does).into_iter().map(move |chord| (chord, command))
+    });
+
+    own.chain(ours).collect()
+}
+
+const fn command_of(does: Does) -> Command {
+    match does {
+        Does::Close => Command::CloseTheWindow,
+        Does::Minimize => Command::MinimizeTheWindow,
+        Does::Maximize => Command::MaximizeTheWindow,
+        Does::FillTheScreen => Command::FillTheScreen,
+        Does::StepLeft => Command::StepTheWindow { toward: Edge::Left },
+        Does::StepRight => Command::StepTheWindow {
+            toward: Edge::Right,
+        },
+        Does::StepUp => Command::StepTheWindow { toward: Edge::Top },
+        Does::StepDown => Command::StepTheWindow {
+            toward: Edge::Bottom,
+        },
+        Does::SendLeft => Command::SendTheWindow { toward: Edge::Left },
+        Does::SendRight => Command::SendTheWindow {
+            toward: Edge::Right,
+        },
+        Does::SendUp => Command::SendTheWindow { toward: Edge::Top },
+        Does::SendDown => Command::SendTheWindow {
+            toward: Edge::Bottom,
+        },
+        Does::DesktopBefore => Command::StepTheDesk {
+            is_backwards: true,
+            takes_the_window: false,
+        },
+        Does::DesktopAfter => Command::StepTheDesk {
+            is_backwards: false,
+            takes_the_window: false,
+        },
+        Does::TakeToTheDesktopBefore => Command::StepTheDesk {
+            is_backwards: true,
+            takes_the_window: true,
+        },
+        Does::TakeToTheDesktopAfter => Command::StepTheDesk {
+            is_backwards: false,
+            takes_the_window: true,
+        },
+        Does::ShowTheDesktop => Command::ShowTheDesk,
+        Does::Search => Command::Search,
+        Does::Clipboard => Command::ShowWhatWasCopied,
+        Does::Lock => Command::Lock,
+        Does::Files => Command::OpenTheFiles,
+        Does::Settings => Command::OpenTheSettings,
+        Does::Terminal => Command::OpenATerminal,
     }
 }
 

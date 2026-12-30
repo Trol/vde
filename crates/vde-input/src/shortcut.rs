@@ -1,5 +1,7 @@
 use evdev::KeyCode;
-use vde_core::Edge;
+use vde_core::{Chord, Edge, Modifiers};
+
+use crate::keys::Keys;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Knob {
@@ -31,7 +33,22 @@ pub enum Command {
     OpenTheLauncher,
     ShowWhatWasCopied,
     Lock,
+    Search,
     CloseTheWindow,
+    MinimizeTheWindow,
+    MaximizeTheWindow,
+    FillTheScreen,
+    ShowTheDesk,
+    OpenTheFiles,
+    OpenTheSettings,
+    OpenATerminal,
+    BeginAProgram {
+        place: usize,
+    },
+    StrikeAButton {
+        place: usize,
+    },
+    HearThemAgain,
     StepTheWindow {
         toward: Edge,
     },
@@ -49,8 +66,16 @@ pub enum Command {
     KeepTheWindow,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Bound {
+    held: Modifiers,
+    code: u16,
+    does: Command,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Shortcuts {
+    bound: Vec<Bound>,
     controls: [bool; 2],
     alts: [bool; 2],
     supers: [bool; 2],
@@ -85,6 +110,47 @@ impl Knob {
 }
 
 impl Shortcuts {
+    pub fn bound(&mut self, chords: impl IntoIterator<Item = (Chord, Command)>, keys: &Keys) {
+        self.bound = chords
+            .into_iter()
+            .filter_map(|(chord, does)| {
+                Some(Bound {
+                    held: chord.held,
+                    code: keys.code_of(chord.key)?,
+                    does,
+                })
+            })
+            .collect();
+    }
+
+    pub fn let_go(&mut self) {
+        *self = Self {
+            bound: std::mem::take(&mut self.bound),
+            ..Self::default()
+        };
+    }
+
+    fn held(&self) -> Modifiers {
+        [
+            (self.controls.contains(&true), Modifiers::CONTROL),
+            (self.alts[0], Modifiers::ALT),
+            (self.shifts.contains(&true), Modifiers::SHIFT),
+            (self.supers.contains(&true), Modifiers::SUPER),
+        ]
+        .into_iter()
+        .filter(|(is_held, _)| *is_held)
+        .fold(Modifiers::NONE, |held, (_, modifier)| held | modifier)
+    }
+
+    fn does(&self, code: u16) -> Option<Command> {
+        let held = self.held();
+
+        self.bound
+            .iter()
+            .find(|bound| (bound.held, bound.code) == (held, code))
+            .map(|bound| bound.does)
+    }
+
     pub const fn interrupted(&mut self) {
         self.is_tapped = false;
     }
@@ -103,6 +169,18 @@ impl Shortcuts {
             KeyCode::KEY_F10,
             KeyCode::KEY_F11,
             KeyCode::KEY_F12,
+        ];
+
+        const NUMBERS: [KeyCode; 9] = [
+            KeyCode::KEY_1,
+            KeyCode::KEY_2,
+            KeyCode::KEY_3,
+            KeyCode::KEY_4,
+            KeyCode::KEY_5,
+            KeyCode::KEY_6,
+            KeyCode::KEY_7,
+            KeyCode::KEY_8,
+            KeyCode::KEY_9,
         ];
 
         let key = KeyCode(code);
@@ -134,66 +212,54 @@ impl Shortcuts {
             return Some(Command::Turn { knob, is_pressed });
         }
 
-        let locks =
-            key == KeyCode::KEY_COFFEE || key == KeyCode::KEY_L && self.supers.contains(&true);
-
-        if is_pressed && locks {
+        if is_pressed && key == KeyCode::KEY_COFFEE {
             return Some(Command::Lock);
         }
 
-        if is_pressed && key == KeyCode::KEY_V && self.supers.contains(&true) {
-            return Some(Command::ShowWhatWasCopied);
+        if is_pressed && self.held() == Modifiers::SUPER {
+            if key == KeyCode::KEY_ESC {
+                return Some(Command::HearThemAgain);
+            }
+
+            if let Some(place) = NUMBERS.iter().position(|known| *known == key) {
+                return Some(Command::StrikeAButton { place });
+            }
         }
 
         let has_control = self.controls.contains(&true);
-
-        if is_pressed
-            && has_control
-            && self.supers.contains(&true)
-            && let Some(Edge::Left | Edge::Right) = edge_of(key)
-        {
-            return Some(Command::StepTheDesk {
-                is_backwards: key == KeyCode::KEY_LEFT,
-                takes_the_window: self.shifts.contains(&true),
-            });
-        }
-
-        if is_pressed
-            && !has_control
-            && self.supers.contains(&true)
-            && let Some(toward) = edge_of(key)
-        {
-            return Some(if self.shifts.contains(&true) {
-                Command::SendTheWindow { toward }
-            } else {
-                Command::StepTheWindow { toward }
-            });
-        }
 
         if self.is_switching && !self.alts[0] {
             self.is_switching = false;
             return Some(Command::TakeTheWindow);
         }
 
-        if is_pressed && self.alts[0] && !has_control {
-            return self.of_the_windows(key);
-        }
-
-        if !is_pressed || !has_control || !self.alts.contains(&true) {
+        if !is_pressed {
             return None;
         }
 
-        if key == KeyCode::KEY_BACKSPACE {
-            return Some(Command::Leave);
+        if self.alts[0]
+            && !has_control
+            && let Some(command) = self.of_the_windows(key)
+        {
+            return Some(command);
         }
 
-        (1..)
-            .zip(CONSOLES)
-            .find(|(_, known)| *known == key)
-            .map(|(console, _)| Command::SwitchTo { console })
+        if has_control && self.alts.contains(&true) {
+            let console = (1..).zip(CONSOLES).find(|(_, known)| *known == key);
+
+            if key == KeyCode::KEY_BACKSPACE {
+                return Some(Command::Leave);
+            }
+
+            if let Some((console, _)) = console {
+                return Some(Command::SwitchTo { console });
+            }
+        }
+
+        self.does(code)
     }
 
-    fn pictures_by(self, key: KeyCode) -> Option<Knob> {
+    fn pictures_by(&self, key: KeyCode) -> Option<Knob> {
         (key == KeyCode::KEY_SYSRQ).then(|| {
             if self.alts.contains(&true) {
                 Knob::PictureOfTheWindow
@@ -219,20 +285,9 @@ impl Shortcuts {
                 Some(Command::KeepTheWindow)
             }
 
-            KeyCode::KEY_F4 if !self.is_switching => Some(Command::CloseTheWindow),
             _ => None,
         }
     }
-}
-
-const fn edge_of(key: KeyCode) -> Option<Edge> {
-    Some(match key {
-        KeyCode::KEY_LEFT => Edge::Left,
-        KeyCode::KEY_RIGHT => Edge::Right,
-        KeyCode::KEY_UP => Edge::Top,
-        KeyCode::KEY_DOWN => Edge::Bottom,
-        _ => return None,
-    })
 }
 
 #[cfg(test)]
@@ -241,9 +296,19 @@ mod tests {
     use vde_core::Edge;
 
     use super::{Command, Knob, Shortcuts};
+    use crate::keys::Keys;
 
     fn typed(keys: &[(KeyCode, i32)]) -> Vec<Command> {
+        typed_with(&[("super+l", Command::Lock)], keys)
+    }
+
+    fn typed_with(bound: &[(&str, Command)], keys: &[(KeyCode, i32)]) -> Vec<Command> {
         let mut held = Shortcuts::default();
+        let bound = bound
+            .iter()
+            .map(|(chord, command)| (chord.parse().unwrap(), *command));
+
+        held.bound(bound, &Keys::of(Some("us"), "", &[]));
 
         keys.iter()
             .filter_map(|(key, value)| held.heard(key.0, *value == 1))
@@ -293,48 +358,65 @@ mod tests {
     }
 
     #[test]
-    fn super_and_an_arrow_move_the_window_and_not_the_launcher() {
+    fn a_chord_does_what_it_is_bound_to_with_exactly_what_is_held() {
         const SUPER: KeyCode = KeyCode::KEY_LEFTMETA;
 
+        let left = Command::StepTheWindow { toward: Edge::Left };
+        let before = Command::StepTheDesk {
+            is_backwards: true,
+            takes_the_window: false,
+        };
+        let bound = [("super+left", left), ("ctrl+super+left", before)];
+
         assert_eq!(
-            typed(&[
-                (SUPER, 1),
-                (KeyCode::KEY_LEFT, 1),
-                (KeyCode::KEY_LEFT, 0),
-                (KeyCode::KEY_LEFTSHIFT, 1),
-                (KeyCode::KEY_UP, 1),
-                (KeyCode::KEY_LEFTSHIFT, 0),
-                (SUPER, 0),
-                (KeyCode::KEY_DOWN, 1),
-            ]),
-            [
-                Command::StepTheWindow { toward: Edge::Left },
-                Command::SendTheWindow { toward: Edge::Top },
-            ]
+            typed_with(
+                &bound,
+                &[
+                    (SUPER, 1),
+                    (KeyCode::KEY_LEFT, 1),
+                    (KeyCode::KEY_LEFT, 0),
+                    (KeyCode::KEY_LEFTCTRL, 1),
+                    (KeyCode::KEY_LEFT, 1),
+                    (KeyCode::KEY_LEFTSHIFT, 1),
+                    (KeyCode::KEY_LEFT, 1),
+                    (SUPER, 0),
+                    (KeyCode::KEY_LEFT, 1),
+                ]
+            ),
+            [left, before]
         );
     }
 
     #[test]
-    fn super_control_and_an_arrow_go_to_the_desktop_beside() {
+    fn a_letter_is_where_the_layout_has_it() {
+        let struck = |layout, code: KeyCode| {
+            let mut held = Shortcuts::default();
+
+            held.bound(
+                [("super+q".parse().unwrap(), Command::CloseTheWindow)],
+                &Keys::of(Some(layout), "", &[]),
+            );
+            held.heard(KeyCode::KEY_LEFTMETA.0, true);
+            held.heard(code.0, true)
+        };
+
+        assert_eq!(struck("us", KeyCode::KEY_Q), Some(Command::CloseTheWindow));
+        assert_eq!(struck("fr", KeyCode::KEY_A), Some(Command::CloseTheWindow));
+        assert_eq!(struck("fr", KeyCode::KEY_Q), None);
+        assert_eq!(struck("ru", KeyCode::KEY_Q), Some(Command::CloseTheWindow));
+    }
+
+    #[test]
+    fn super_and_a_number_strike_a_button_of_the_panel() {
         assert_eq!(
             typed(&[
                 (KeyCode::KEY_RIGHTMETA, 1),
-                (KeyCode::KEY_LEFTCTRL, 1),
-                (KeyCode::KEY_RIGHT, 1),
+                (KeyCode::KEY_3, 1),
+                (KeyCode::KEY_ESC, 1),
                 (KeyCode::KEY_LEFTSHIFT, 1),
-                (KeyCode::KEY_LEFT, 1),
-                (KeyCode::KEY_UP, 1),
+                (KeyCode::KEY_3, 1),
             ]),
-            [
-                Command::StepTheDesk {
-                    is_backwards: false,
-                    takes_the_window: false,
-                },
-                Command::StepTheDesk {
-                    is_backwards: true,
-                    takes_the_window: true,
-                },
-            ]
+            [Command::StrikeAButton { place: 2 }, Command::HearThemAgain,]
         );
     }
 
@@ -382,7 +464,10 @@ mod tests {
         );
         assert_eq!(typed(&[(KeyCode::KEY_RIGHTALT, 1), (TAB, 1)]), []);
         assert_eq!(
-            typed(&[(ALT, 1), (KeyCode::KEY_F4, 1)]),
+            typed_with(
+                &[("alt+f4", Command::CloseTheWindow)],
+                &[(ALT, 1), (KeyCode::KEY_F4, 1)]
+            ),
             [Command::CloseTheWindow]
         );
     }
@@ -401,17 +486,6 @@ mod tests {
                 (KeyCode::KEY_VOLUMEUP, 0),
             ]),
             [turned(true), turned(false)]
-        );
-    }
-
-    #[test]
-    fn super_and_v_show_what_was_copied_and_not_the_launcher() {
-        const SUPER: KeyCode = KeyCode::KEY_LEFTMETA;
-        const V: KeyCode = KeyCode::KEY_V;
-
-        assert_eq!(
-            typed(&[(SUPER, 1), (V, 1), (V, 0), (SUPER, 0), (V, 1)]),
-            [Command::ShowWhatWasCopied]
         );
     }
 

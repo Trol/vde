@@ -45,6 +45,10 @@ pub fn of_a_window<'a>(entries: &'a [Entry], app_id: &str) -> Option<&'a Entry> 
         .or_else(|| entries.iter().find(|entry| is_named(&end_of(&entry.id))))
 }
 
+pub fn own(id: &str) -> Option<Entry> {
+    beside_this_program().find(|entry| entry.id == id)
+}
+
 fn beside_this_program() -> impl Iterator<Item = Entry> {
     const OWN: [(&str, &str, &str, &str, Kind); 2] = [
         (

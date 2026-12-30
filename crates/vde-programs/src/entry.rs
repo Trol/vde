@@ -71,6 +71,23 @@ impl Person {
 }
 
 impl Entry {
+    pub fn of_a_command(name: String, command: String) -> Self {
+        Self {
+            id: name.clone(),
+            name,
+            about: String::new(),
+            kind: Kind::Other,
+            group: Group::Other,
+            icon: None,
+            window: None,
+            command,
+            folder: None,
+            needs: None,
+            is_in_a_terminal: false,
+            opens: Vec::new(),
+        }
+    }
+
     pub fn read(id: &str, text: &str, person: &Person) -> Option<Self> {
         let said = said_in(text);
         let plain = |key: &str| said.get(key).map(|value| unescaped(value));

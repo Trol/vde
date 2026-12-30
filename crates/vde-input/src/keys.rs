@@ -1,10 +1,13 @@
 use std::mem;
 
+use evdev::KeyCode;
 use kbvm::{
-    Components, Keycode,
+    Components, GroupIndex, Keycode, ModifierMask,
+    lookup::LookupTable,
     state_machine::{Direction, Event, State, StateMachine},
     xkb::{Context, Keymap, diagnostic::Diagnostic, rmlvo::Group},
 };
+use vde_core::Key;
 
 use crate::device::Lights;
 
@@ -12,6 +15,14 @@ const ENGLISH: Group<'static> = Group {
     layout: "us",
     variant: "",
 };
+
+const ROWS_OF_A_LATIN_LAYOUT: [(u16, &str); 5] = [
+    (2, "1234567890-="),
+    (16, "qwertyuiop[]"),
+    (30, "asdfghjkl;'`"),
+    (43, "\\zxcvbnm,./"),
+    (57, " "),
+];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
@@ -33,6 +44,7 @@ pub struct Keys {
     components: Components,
     held: Vec<u32>,
     keymap: String,
+    lookup: LookupTable,
 }
 
 impl Keys {
@@ -54,6 +66,7 @@ impl Keys {
             components: Components::default(),
             held: Vec::new(),
             keymap: keymap.format().to_string(),
+            lookup: keymap.to_builder().build_lookup_table(),
         }
     }
 
@@ -76,6 +89,33 @@ impl Keys {
             capitals: locked & CAPITALS != 0,
             numbers: locked & NUMBERS != 0,
         }
+    }
+
+    pub fn code_of(&self, key: Key) -> Option<u16> {
+        const SHIFT: ModifierMask = ModifierMask(1);
+        const LAST: u16 = 247;
+
+        let Key::Letter(letter) = key else {
+            return named(key).map(|key| key.0);
+        };
+        let typed_with = |held: ModifierMask| {
+            (1..=LAST).find(|code| {
+                self.lookup
+                    .lookup(GroupIndex::ZERO, held, Keycode::from_evdev((*code).into()))
+                    .into_iter()
+                    .any(|symbol| symbol.char() == Some(letter))
+            })
+        };
+
+        typed_with(ModifierMask::default())
+            .or_else(|| typed_with(SHIFT))
+            .or_else(|| {
+                ROWS_OF_A_LATIN_LAYOUT.iter().find_map(|(first, row)| {
+                    let at = row.chars().position(|known| known == letter)?;
+
+                    Some(first + at as u16)
+                })
+            })
     }
 
     pub fn keymap(&self) -> &str {
@@ -150,6 +190,30 @@ impl Keys {
             .flat_map(|code| self.heard(code, false))
             .collect()
     }
+}
+
+const fn named(key: Key) -> Option<KeyCode> {
+    Some(match key {
+        Key::Enter => KeyCode::KEY_ENTER,
+        Key::Tab => KeyCode::KEY_TAB,
+        Key::Backspace => KeyCode::KEY_BACKSPACE,
+        Key::Escape => KeyCode::KEY_ESC,
+        Key::Insert => KeyCode::KEY_INSERT,
+        Key::Delete => KeyCode::KEY_DELETE,
+        Key::Home => KeyCode::KEY_HOME,
+        Key::End => KeyCode::KEY_END,
+        Key::PageUp => KeyCode::KEY_PAGEUP,
+        Key::PageDown => KeyCode::KEY_PAGEDOWN,
+        Key::Up => KeyCode::KEY_UP,
+        Key::Down => KeyCode::KEY_DOWN,
+        Key::Left => KeyCode::KEY_LEFT,
+        Key::Right => KeyCode::KEY_RIGHT,
+        Key::Menu => KeyCode::KEY_COMPOSE,
+        Key::Function(number @ 1..=10) => KeyCode(KeyCode::KEY_F1.0 + number as u16 - 1),
+        Key::Function(number @ 11..=12) => KeyCode(KeyCode::KEY_F11.0 + number as u16 - 11),
+        Key::Function(number @ 13..=24) => KeyCode(KeyCode::KEY_F13.0 + number as u16 - 13),
+        _ => return None,
+    })
 }
 
 fn made(

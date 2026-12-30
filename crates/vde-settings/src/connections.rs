@@ -51,7 +51,7 @@ impl From<sound::Asked> for Message {
 }
 
 impl Connection {
-    const FIRST: usize = 7;
+    const FIRST: usize = 8;
 
     pub fn at(section: usize) -> Option<Self> {
         [Self::Sound, Self::Network, Self::Bluetooth]
@@ -153,9 +153,9 @@ mod tests {
 
     #[test]
     fn connections_come_after_what_is_set_in_the_file() {
-        assert_eq!(Connection::at(6), None);
-        assert_eq!(Connection::at(7), Some(Connection::Sound));
-        assert_eq!(Connection::at(9), Some(Connection::Bluetooth));
-        assert_eq!(Connection::at(10), None);
+        assert_eq!(Connection::at(7), None);
+        assert_eq!(Connection::at(8), Some(Connection::Sound));
+        assert_eq!(Connection::at(10), Some(Connection::Bluetooth));
+        assert_eq!(Connection::at(11), None);
     }
 }

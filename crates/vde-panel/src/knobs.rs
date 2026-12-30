@@ -7,7 +7,7 @@ use std::{
 };
 
 use vde_status::{Brightness, Device, Said};
-use vde_toolkit::wayland::{Knob, Knobs, windows_seen};
+use vde_toolkit::wayland::{Knob, Knobs, Struck, windows_seen};
 
 use crate::{Message, crew::Crew};
 
@@ -39,6 +39,7 @@ impl Turning {
 
 pub fn watch(crew: Crew<Message>) {
     let (says, heard) = channel();
+    let of_the_rest = crew.clone();
 
     thread::spawn(move || {
         let Ok(mut knobs) = Knobs::watched() else {
@@ -47,8 +48,20 @@ pub fn watch(crew: Crew<Message>) {
 
         while let Ok(turned) = knobs.wait() {
             for turned in turned {
-                if says.send(turned).is_err() {
-                    return;
+                match turned {
+                    Struck::Knob { knob, is_pressed } => {
+                        if says.send((knob, is_pressed)).is_err() {
+                            return;
+                        }
+                    }
+
+                    Struck::Begin { command } => {
+                        of_the_rest.tell_the_first(Message::Run(command));
+                    }
+
+                    Struck::Button { place, screen } => {
+                        of_the_rest.tell_the_one_on(&screen, Message::Strike(place));
+                    }
                 }
             }
         }

@@ -602,6 +602,8 @@ impl<A: App> Window<A> {
             }
         }
 
+        self.wire.takes_all_keys(self.face.takes_all_keys());
+
         let title = self.face.title();
 
         if title != self.title {

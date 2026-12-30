@@ -8,6 +8,7 @@ mod filling;
 mod gestures;
 mod heads;
 mod idle;
+mod inhibiting;
 mod knobs;
 mod launcher;
 mod layer;
@@ -152,6 +153,7 @@ struct Heard {
     is_orphaned: bool,
     news: usize,
     asked: usize,
+    is_given_all_keys: Option<bool>,
     asked_on: String,
     turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,
     windows: Vec<watcher::Told>,

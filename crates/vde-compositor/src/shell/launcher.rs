@@ -40,6 +40,10 @@ impl Shell {
         self.open_a_launcher(self.launchers.prefers);
     }
 
+    pub fn search(&mut self) {
+        self.open_a_launcher(Way::Search);
+    }
+
     pub fn show_what_was_copied(&mut self) {
         self.open_a_launcher(Way::Copied);
     }
