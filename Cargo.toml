@@ -25,6 +25,7 @@ members = [
     "crates/vde-notifications",
     "crates/vde-pace",
     "crates/vde-panel",
+    "crates/vde-password",
     "crates/vde-picture",
     "crates/vde-pointers",
     "crates/vde-portal",
@@ -123,9 +124,11 @@ vde-core = { version = "0.1.0", path = "crates/vde-core" }
 vde-dates = { version = "0.1.0", path = "crates/vde-dates" }
 vde-document = { version = "0.1.0", path = "crates/vde-document" }
 vde-edid = { version = "0.1.0", path = "crates/vde-edid" }
+vde-greet = { version = "0.1.0", path = "crates/vde-greet" }
 vde-input = { version = "0.1.0", path = "crates/vde-input" }
 vde-kms = { version = "0.1.0", path = "crates/vde-kms" }
 vde-pace = { version = "0.1.0", path = "crates/vde-pace" }
+vde-password = { version = "0.1.0", path = "crates/vde-password" }
 vde-picture = { version = "0.1.0", path = "crates/vde-picture" }
 vde-programs = { version = "0.1.0", path = "crates/vde-programs" }
 vde-protocol = { version = "0.1.0", path = "crates/vde-protocol" }

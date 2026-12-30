@@ -1,0 +1,37 @@
+[Unit]
+Description=Logging in to VDE and other desktops
+Wants=systemd-logind.service
+After=systemd-logind.service systemd-user-sessions.service plymouth-quit.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+ExecStart=/usr/lib/vde/vde-dm
+ExecStopPost=-/bin/sh -c 'case "$SERVICE_RESULT" in success) systemctl stop vde-greeter.service vde-login.service ;; esac'
+Restart=on-abnormal
+RestartSec=1
+RuntimeDirectory=vde-dm
+StateDirectory=vde-dm
+StateDirectoryMode=0700
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_READ_SEARCH CAP_AUDIT_WRITE
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+Alias=display-manager.service

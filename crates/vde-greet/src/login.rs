@@ -1,12 +1,12 @@
 use vde_core::Secret;
 
-use crate::message::{Reply, Request};
+use crate::message::{Refusal, Reply, Request};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     Ask { prompt: String, is_hidden: bool },
     Granted,
-    Refused,
+    Refused(Refusal),
 }
 
 pub trait Authenticator {
@@ -17,8 +17,22 @@ pub trait Authenticator {
     fn cancel(&mut self);
 }
 
+impl<A: Authenticator> Authenticator for &mut A {
+    fn begin(&mut self, user: &str) -> Step {
+        (**self).begin(user)
+    }
+
+    fn answer(&mut self, secret: &Secret) -> Step {
+        (**self).answer(secret)
+    }
+
+    fn cancel(&mut self) {
+        (**self).cancel();
+    }
+}
+
 pub trait Launcher {
-    fn start(&mut self, user: &str, session: &str);
+    fn start(&mut self, user: &str, desktop: &str) -> bool;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -62,10 +76,14 @@ impl<A: Authenticator, L: Launcher> Login<A, L> {
                 self.stepped(user, step)
             }
 
-            (State::Granted { user }, Request::Start { session }) => {
-                self.launcher.start(&user, &session);
+            (State::Granted { user }, Request::Start { desktop }) => {
+                if self.launcher.start(&user, &desktop) {
+                    return Reply::Starting;
+                }
 
-                Reply::Starting
+                self.state = State::Granted { user };
+
+                Reply::NoSuchDesktop
             }
 
             (State::Idle, Request::Cancel) => Reply::Cancelled,
@@ -100,17 +118,19 @@ impl<A: Authenticator, L: Launcher> Login<A, L> {
                 Reply::Granted
             }
 
-            Step::Refused => Reply::Refused,
+            Step::Refused(why) => Reply::Refused(why),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use vde_core::Secret;
 
     use super::{Authenticator, Launcher, Login, Step};
-    use crate::message::{Reply, Request};
+    use crate::message::{Refusal, Reply, Request};
 
     struct OnePassword;
 
@@ -126,7 +146,9 @@ mod tests {
             if secret.reveal() == "right" {
                 Step::Granted
             } else {
-                Step::Refused
+                Step::Refused(Refusal::Wrong {
+                    again_in: Duration::ZERO,
+                })
             }
         }
 
@@ -137,8 +159,14 @@ mod tests {
     struct Started(Vec<(String, String)>);
 
     impl Launcher for Started {
-        fn start(&mut self, user: &str, session: &str) {
-            self.0.push((user.to_owned(), session.to_owned()));
+        fn start(&mut self, user: &str, desktop: &str) -> bool {
+            let is_known = desktop == "vde";
+
+            if is_known {
+                self.0.push((user.to_owned(), desktop.to_owned()));
+            }
+
+            is_known
         }
     }
 
@@ -158,7 +186,7 @@ mod tests {
 
     fn start() -> Request {
         Request::Start {
-            session: "vde".to_owned(),
+            desktop: "vde".to_owned(),
         }
     }
 
@@ -205,5 +233,20 @@ mod tests {
 
         assert_eq!(login.told(start()), Reply::OutOfTurn);
         assert_eq!(login.launcher.0.len(), 1);
+    }
+
+    #[test]
+    fn a_desktop_that_is_not_there_leaves_the_choice_open() {
+        let mut login = login();
+        let elsewhere = Request::Start {
+            desktop: "../../etc".to_owned(),
+        };
+
+        login.told(begin());
+        login.told(answer("right"));
+
+        assert_eq!(login.told(elsewhere), Reply::NoSuchDesktop);
+        assert!(login.launcher.0.is_empty());
+        assert_eq!(login.told(start()), Reply::Starting);
     }
 }

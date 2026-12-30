@@ -1,4 +1,3 @@
-mod console;
 mod device;
 mod error;
 mod keys;
@@ -12,7 +11,6 @@ use std::{fs, path::PathBuf};
 use evdev::{AbsoluteAxisCode, KeyCode, PropType, RelativeAxisCode};
 
 pub use crate::{
-    console::Console,
     device::{Device, Gesture, Input, Lights, Manners},
     error::{Error, Result},
     keys::{Change, Keys, Modifiers},

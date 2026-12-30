@@ -29,6 +29,7 @@ sound = Sound
 notifications = Notifications
 do-not-disturb = Do not disturb
 lock = Lock
+caps-lock-is-on = Caps Lock is on
 sleep = Sleep
 restart = Restart
 turn-off = Turn off

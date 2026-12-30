@@ -1,7 +1,9 @@
 mod administrator;
 mod aeroplane;
 mod bindings;
+mod console;
 mod error;
+mod layouts;
 mod lock;
 mod motion;
 mod night_light;
@@ -21,7 +23,9 @@ pub use crate::{
     administrator::{ADMINISTRATORS_FILE, Administrator, Unusable},
     aeroplane::Aeroplane,
     bindings::{AskedFor, Bindings, Does, Fixed, Numbered, Numbers, SuperAlone, Taken},
+    console::Console,
     error::{Error, Result},
+    layouts::Layout,
     lock::Lock,
     motion::{Comes, Crosses, Motion},
     night_light::{NightLight, When},

@@ -14,6 +14,7 @@ use crate::{
 
 const COMPOSITOR: &str = "vde-compositor";
 const TELLS_OF_THE_LOCK: &str = "vde-portal";
+const LETS_IN: &str = "vde-greeter";
 const SPEAKS_X11: &str = "vde-x11";
 const OPEN_WHILE: &str = "VDE_OPEN_WHILE_THERE_IS";
 const SHELL: [&str; 8] = [
@@ -28,23 +29,8 @@ const SHELL: [&str; 8] = [
 ];
 
 pub fn all(door: &Door, x11: Option<&X11Door>) -> Result<Vec<Part>> {
-    let program = env::current_exe().map_err(|source| Error::Unplaced { source })?;
+    let program = own_place()?;
     let beside = |name: &str| program.with_file_name(name);
-
-    let compositor = Part {
-        name: COMPOSITOR,
-        program: beside(COMPOSITOR),
-        arguments: vec!["serve".into()],
-        environment: [
-            (OPEN_WHILE, door.is_open_while_there_is().into()),
-            ("VDE_WINDOWS_KEPT_AT", door.keeps_the_windows_at().into()),
-        ]
-        .into_iter()
-        .chain(pointers_beside(&program))
-        .collect(),
-        importance: Importance::Vital,
-        stdin: Some(door.handed_over()?),
-    };
 
     let speaks_x11 = match x11 {
         Some(door_of_x11) => Some(Part {
@@ -54,7 +40,7 @@ pub fn all(door: &Door, x11: Option<&X11Door>) -> Result<Vec<Part>> {
         None => None,
     };
 
-    Ok(std::iter::once(compositor)
+    Ok(std::iter::once(compositor(&program, door)?)
         .chain(
             SHELL
                 .into_iter()
@@ -62,6 +48,37 @@ pub fn all(door: &Door, x11: Option<&X11Door>) -> Result<Vec<Part>> {
         )
         .chain(speaks_x11)
         .collect())
+}
+
+pub fn of_the_login_screen(door: &Door) -> Result<Vec<Part>> {
+    let program = own_place()?;
+    let screen = Part {
+        importance: Importance::Vital,
+        ..shell_part(LETS_IN, program.with_file_name(LETS_IN), door, None)
+    };
+
+    Ok(vec![compositor(&program, door)?, screen])
+}
+
+fn own_place() -> Result<PathBuf> {
+    env::current_exe().map_err(|source| Error::Unplaced { source })
+}
+
+fn compositor(program: &Path, door: &Door) -> Result<Part> {
+    Ok(Part {
+        name: COMPOSITOR,
+        program: program.with_file_name(COMPOSITOR),
+        arguments: vec!["serve".into()],
+        environment: [
+            (OPEN_WHILE, door.is_open_while_there_is().into()),
+            ("VDE_WINDOWS_KEPT_AT", door.keeps_the_windows_at().into()),
+        ]
+        .into_iter()
+        .chain(pointers_beside(program))
+        .collect(),
+        importance: Importance::Vital,
+        stdin: Some(door.handed_over()?),
+    })
 }
 
 fn shell_part(name: &'static str, program: PathBuf, door: &Door, x11: Option<&X11Door>) -> Part {

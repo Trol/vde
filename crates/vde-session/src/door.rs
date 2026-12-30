@@ -57,6 +57,12 @@ impl Door {
         !self.is_open_while_there_is().try_exists().unwrap_or(false)
     }
 
+    pub fn begins_locked(&self) -> Result<()> {
+        let path = self.is_open_while_there_is();
+
+        fs::remove_file(&path).map_err(|source| Error::Display { path, source })
+    }
+
     pub fn keeps_the_windows_at(&self) -> PathBuf {
         windows_of(&self.path)
     }
@@ -210,7 +216,7 @@ mod tests {
         assert_eq!(door.name(), "wayland-0");
         assert!(!door.is_locked());
 
-        fs::remove_file(door.is_open_while_there_is()).unwrap();
+        door.begins_locked().unwrap();
 
         assert!(door.is_locked());
     }

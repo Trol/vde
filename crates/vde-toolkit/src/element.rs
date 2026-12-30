@@ -6,6 +6,7 @@ use vde_syntax::Colouring;
 use vde_widgets::{Entry, Icon, Measure, Number, Rect, Size, Sketch, TextField};
 
 use crate::{
+    greeting::Greeting,
     news::{Caption, Level, Lies, News},
     picking::Picks,
     quick::Quick,
@@ -607,6 +608,7 @@ pub enum Element<M> {
     Lettered(Lettered<M>, Box<Self>),
     Editor(Editor<M>),
     Quick(Box<Quick<M>>),
+    Greeting(Box<Greeting<M>>),
     Progress(f32),
     Facts(Vec<(String, String)>),
     Copies(String, Box<Self>),
@@ -749,6 +751,7 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Editor(editor) => named("Editor", &editor.key),
             Self::Quick(quick) => named("Quick", quick.name()),
+            Self::Greeting(greeting) => named("Greeting", greeting.name()),
             Self::Progress(share) => formatter.debug_tuple("Progress").field(share).finish(),
             Self::Facts(facts) => formatter.debug_tuple("Facts").field(facts).finish(),
             Self::Copies(_, inner) => formatter.debug_tuple("Copies").field(inner).finish(),
@@ -1128,6 +1131,9 @@ impl<M> Element<M> {
             | Self::Keyed(_, inner)
             | Self::Shuffled(.., inner) => inner.each_part(done),
             Self::Quick(quick) => quick.each_inner(&mut |element| element.each_part(done)),
+            Self::Greeting(greeting) => {
+                greeting.each_inner(&mut |element| element.each_part(done));
+            }
             _ => {}
         }
     }
@@ -1151,6 +1157,12 @@ impl<M> Element<M> {
 
             Self::Quick(quick) => {
                 if let Quick::Password(password) = &**quick {
+                    done(ShownField::Secret(&password.typing));
+                }
+            }
+
+            Self::Greeting(greeting) => {
+                if let Greeting::Password(password) = &**greeting {
                     done(ShownField::Secret(&password.typing));
                 }
             }

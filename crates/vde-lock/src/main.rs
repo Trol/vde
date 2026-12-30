@@ -1,4 +1,3 @@
-mod checker;
 mod error;
 mod words;
 
@@ -10,7 +9,6 @@ use std::{
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread,
-    time::Duration,
 };
 
 use jiff::ZonedDateTime;
@@ -18,25 +16,24 @@ use parking_lot::Mutex;
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use vde_core::{Chord, Key, Modifiers, Rgb, Secret};
 use vde_dates::Dates;
+use vde_password::{Checker, People, Person, Standing, waits_after};
 use vde_scenery::Scenery;
 use vde_status::{Clock, Guard, Guarded, Held};
 use vde_toolkit::{
-    App, Command, Desk, Element, Place, SecretTyping, Text, Tone,
+    App, Command, Desk, Element, Heeded, Input, Place, SecretTyping, Text, Tone,
     config::Settings,
     theme::Appearance,
     wayland::{Gate, Gated, Latch},
-    widgets::{Icon, Rect, Size, Sketch},
+    widgets::{Icon, Measure, Rect, Size, Sketch},
 };
 use vde_words::common;
 
-use crate::{
-    checker::Checker,
-    error::{Error, Result},
-};
+use crate::error::{Error, Result};
 
 #[derive(Clone)]
 struct Way {
     checker: Checker,
+    person: Person,
     unlocks: Arc<dyn Fn() + Send + Sync>,
     is_open: Arc<AtomicBool>,
     is_being_checked: Arc<AtomicBool>,
@@ -51,6 +48,7 @@ struct Lock {
     dates: Dates,
     typed: Secret,
     answer: Answer,
+    has_caps_lock: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +66,7 @@ enum Message {
     Typed(Secret),
     Try,
     Tried(Answer),
+    CapsLock(bool),
     Clear,
 }
 
@@ -81,6 +80,7 @@ impl Lock {
             dates: Dates::default(),
             typed: Secret::default(),
             answer: Answer::Awaited,
+            has_caps_lock: false,
         }
     }
 
@@ -95,7 +95,7 @@ impl Lock {
 
         self.answer = Answer::Checked;
         thread::spawn(move || {
-            let checked = way.checker.is_right(&typed);
+            let checked = way.checker.is_right(&way.person.name, &typed);
 
             drop(typed);
 
@@ -122,15 +122,6 @@ impl Lock {
             post.send(Message::Tried(answer))
         });
     }
-}
-
-fn waits_after(wrong: u32) -> Duration {
-    const FIRST: Duration = Duration::from_millis(500);
-    const LONGEST: Duration = Duration::from_secs(15);
-
-    FIRST
-        .saturating_mul(2_u32.saturating_pow(wrong))
-        .min(LONGEST)
 }
 
 impl App for Lock {
@@ -175,6 +166,10 @@ impl App for Lock {
     fn view(&self) -> Element<Message> {
         let is_checked = self.answer == Answer::Checked;
         let said = match &self.answer {
+            Answer::Awaited if self.has_caps_lock => {
+                Element::toned(common::caps_lock_is_on(), Tone::Warning)
+            }
+
             Answer::Awaited => Element::toned(" ", Tone::Faint),
             Answer::Checked => Element::toned(words::a_moment(), Tone::Faint),
             Answer::Wrong => Element::toned(words::that_was_not_it(), Tone::Danger),
@@ -202,11 +197,27 @@ impl App for Lock {
             })),
             in_the_middle(Element::title(self.dates.date(self.now.date()))),
             Element::Spread,
-            in_the_middle(Element::heading(self.way.checker.person.called.clone())),
+            in_the_middle(Element::heading(self.way.person.called.clone())),
             in_the_middle(password),
             in_the_middle(said),
             Element::Spread,
         ])
+    }
+
+    fn hears(
+        &mut self,
+        input: Input<'_>,
+        _: Rect,
+        _: &Measure,
+        desk: &mut Desk<Message>,
+    ) -> Heeded {
+        if let Input::Held(held) = input
+            && held.has(Modifiers::CAPS_LOCK) != self.has_caps_lock
+        {
+            desk.post().send(Message::CapsLock(!self.has_caps_lock));
+        }
+
+        Heeded::Not
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
@@ -222,6 +233,7 @@ impl App for Lock {
             Message::Told(now) => self.now = now,
             Message::Try => self.try_it(desk),
             Message::Clear => self.typed.clear(),
+            Message::CapsLock(is_on) => self.has_caps_lock = is_on,
 
             Message::Typed(typed) => {
                 self.typed = typed;
@@ -246,8 +258,8 @@ fn done() -> Result<()> {
         eprintln!("vde-lock: other programs may look into it: {errno}");
     }
 
-    let checker = match Checker::found() {
-        Ok(checker) => checker,
+    let (checker, person) = match who_can_unlock() {
+        Ok(found) => found,
 
         Err(error) => {
             eprintln!("vde-lock: the session cannot be locked: {error}");
@@ -278,8 +290,9 @@ fn done() -> Result<()> {
     loop {
         for gated in gate.wait()? {
             match gated {
-                Gated::IsLocked => open_the_lock(checker.clone(), gate.latch(), &is_locked),
-
+                Gated::IsLocked => {
+                    open_the_lock(checker.clone(), person.clone(), gate.latch(), &is_locked);
+                }
                 Gated::IsCovered => {
                     is_locked.store(true, Ordering::Release);
                     sleeps.lock().take();
@@ -290,10 +303,27 @@ fn done() -> Result<()> {
     }
 }
 
-fn open_the_lock(checker: Checker, latch: Latch, is_locked: &Arc<AtomicBool>) {
+fn who_can_unlock() -> Result<(Checker, Person)> {
+    let checker = Checker::found()?;
+    let person = People::who_runs_this()?;
+
+    match checker.standing_of(&person.name)? {
+        Standing::Open | Standing::MustChangeThePassword => Ok((checker, person)),
+
+        Standing::HasExpired => Err(Error::HasExpired { name: person.name }),
+
+        Standing::Unknown { said } => Err(Error::NotKnown {
+            name: person.name,
+            said,
+        }),
+    }
+}
+
+fn open_the_lock(checker: Checker, person: Person, latch: Latch, is_locked: &Arc<AtomicBool>) {
     let is_locked = Arc::clone(is_locked);
     let way = Way {
         checker,
+        person,
         unlocks: Arc::new(move || latch.unlocks()),
         is_open: Arc::default(),
         is_being_checked: Arc::default(),
@@ -339,10 +369,10 @@ mod tests {
     };
 
     use vde_core::Secret;
+    use vde_password::{Checker, People};
     use vde_toolkit::{App, Desk};
 
-    use super::{Lock, Message, Way, waits_after};
-    use crate::checker::{Checker, Person};
+    use super::{Lock, Message, Way};
 
     fn test_way(name: &str, script: &str) -> (Way, Arc<AtomicBool>, PathBuf) {
         let folder = std::env::temp_dir().join(format!("vde-lock-app-{name}-{}", process::id()));
@@ -355,13 +385,12 @@ mod tests {
         let unlocked = Arc::new(AtomicBool::new(false));
         let opens = Arc::clone(&unlocked);
         let way = Way {
-            checker: Checker::with(
-                program,
-                Person {
-                    name: "someone".to_owned(),
-                    called: "Some One".to_owned(),
-                },
-            ),
+            checker: Checker::with(program),
+            person: People::read("someone:x:1000:1000:Some One:/home/someone:/bin/sh")
+                .who_may_log_in()
+                .next()
+                .unwrap()
+                .clone(),
             unlocks: Arc::new(move || opens.store(true, Ordering::Release)),
             is_open: Arc::default(),
             is_being_checked: Arc::default(),
@@ -369,14 +398,6 @@ mod tests {
         };
 
         (way, unlocked, folder)
-    }
-
-    #[test]
-    fn guessing_gets_slower_and_never_endless() {
-        assert_eq!(waits_after(0), Duration::from_millis(500));
-        assert_eq!(waits_after(2), Duration::from_secs(2));
-        assert_eq!(waits_after(5), Duration::from_secs(15));
-        assert_eq!(waits_after(500), Duration::from_secs(15));
     }
 
     #[test]

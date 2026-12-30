@@ -208,12 +208,15 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 7. Logging in
 
-- [M] Passwords checked in `vde-dm`. PAM is a C library and needs an exception to the rule on `unsafe`, or
-  a helper process: to be decided.
-- [M] The wire between `vde-dm` and `vde-greeter`, and the greeter under a supervisor.
 - [M] Logging in with a security key or a finger, once passwords work. The keeper of secrets still opens, or asks for the password once.
-- [M] A session started as its person, registered with logind.
-- [S] The desktop to begin chosen at the login screen, among all that are installed (`wayland-sessions`, `xsessions`), KDE and others too. The last one of each person is remembered.
+- [M] The keeper of secrets (keyring, KWallet) opened by the password of the login.
+- [M] People who are not in `/etc/passwd`, those of a directory or of systemd-homed.
+- [S] A password that has run out changed at the login screen.
+- [M] Another person logs in while the session of the first one stays open, and one goes from one to the other.
+- [S] One person logged in without a password when the machine starts, for who wants that.
+- [S] The login screen in the colours and with the picture of who logged in last.
+- [S] Nothing of the console is seen between the login screen and the desktop.
+- [S] The pictures of people read by a process that never holds a password.
 
 ## 8. Applications
 

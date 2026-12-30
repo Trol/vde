@@ -1,5 +1,7 @@
 use std::{fs, path::Path};
 
+use crate::layouts::paired;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Console {
     pub layout: Option<String>,
@@ -12,6 +14,10 @@ impl Console {
         fs::read_to_string(Path::new("/etc/vconsole.conf"))
             .map(|text| Self::told_by(&text))
             .unwrap_or_default()
+    }
+
+    pub fn layouts(&self) -> Vec<(String, String)> {
+        paired(self.layout.as_deref().unwrap_or_default(), &self.variant)
     }
 
     fn told_by(text: &str) -> Self {

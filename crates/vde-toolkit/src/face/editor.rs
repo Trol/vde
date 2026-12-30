@@ -10,7 +10,7 @@ use vde_widgets::named;
 
 use super::{Face, Holding, Over};
 use crate::{
-    app::App,
+    app::{App, Place},
     desk::Wish,
     editor::{Board, Viewport},
     element::Editor,
@@ -88,7 +88,10 @@ impl<A: App> Face<A> {
             has_an_editor_that_keeps_them |= editor.takes_the_keys;
         });
 
-        has_an_editor_that_keeps_them && (self.is_writing() || self.is_typing_in_a_field())
+        let is_a_lock = self.app.place() == Place::Lock;
+
+        has_an_editor_that_keeps_them && self.is_writing()
+            || (has_an_editor_that_keeps_them || is_a_lock) && self.is_typing_in_a_field()
     }
 
     fn viewport(&mut self, editor: &Editor<A::Message>) -> &mut Viewport {

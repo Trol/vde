@@ -6,8 +6,8 @@ and applications, drawn with Vulkan and written in Rust.
 > **VDE is young.** It can be picked in the login screen of another desktop and lived in: windows, several desktops
 > and screens, a panel with a start menu, a clock and a calendar, sound, networks, Bluetooth and the emblems of programs,
 > notifications, search, a clipboard that remembers, pictures and films of the screen for other programs, a lock,
-> a file manager, a text editor and settings, and programs that speak only X11 open too. Its own login screen lets nobody in,
-> and little of it has been seen on other machines than one with an AMD GPU.
+> a file manager, a text editor and settings, and programs that speak only X11 open too. It has a login screen of its own, which begins other desktops as well.
+> Little of it has been seen on other machines than one with an AMD GPU.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
 - **One crash is one crash.** Every part of the shell is a process of its own under a small supervisor.
@@ -58,6 +58,15 @@ makepkg -si
 makes a package of it for Arch Linux and installs that. `pacman -R vde` takes all of it away again. Elsewhere
 `cargo xtask pack /some/folder` builds everything for good and lays it into that folder as a system wants it.
 What a session says of itself is in the journal or the log of the login screen.
+
+The login screen of VDE comes with it and is off until you turn it on. It takes the place of the one you have:
+
+```sh
+sudo systemctl enable --force vde-dm.service
+```
+
+It is there from the next start of the computer. To go back, enable the one you had in the same way, such as `sddm.service`. Should it ever fail,
+Ctrl+Alt+F1 has a plain login. `cargo xtask vm-login` shows it in the virtual machine, where the password is `vde`.
 
 `vde-session`, started from a console of your own, lights the real screens. Ctrl+Alt+F1 to F12 go to another
 console, and Ctrl+Alt+Backspace ends it.

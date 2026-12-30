@@ -29,6 +29,7 @@ sound = الصوت
 notifications = الإشعارات
 do-not-disturb = عدم الإزعاج
 lock = قفل
+caps-lock-is-on = مفتاح Caps Lock مفعّل
 sleep = سكون
 restart = إعادة التشغيل
 turn-off = إيقاف التشغيل

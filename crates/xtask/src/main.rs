@@ -40,6 +40,7 @@ fn done() -> Result<()> {
 
     match task {
         Task::Vm => vm::shown(&program),
+        Task::VmLogin => vm::logged_in(),
         Task::VmTest => vm::tested(),
         Task::Pack => pack::packed(program.first().map(String::as_str)),
         _ => Ok(()),

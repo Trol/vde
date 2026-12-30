@@ -1,0 +1,355 @@
+use std::{
+    ffi::{OsStr, OsString},
+    os::fd::AsFd,
+    path::Path,
+    process::{Child, Command, ExitStatus, Stdio},
+};
+
+use rustix::{
+    event::{PollFd, PollFlags, poll},
+    process::{Pid, PidfdFlags, pidfd_open},
+};
+use vde_password::Person;
+
+use crate::{
+    desktops::Found,
+    error::{Error, Result},
+};
+
+pub const CONSOLE: u32 = 7;
+pub const SCREEN: &str = "vde-greeter.service";
+pub const SESSION: &str = "vde-login.service";
+
+#[derive(Debug)]
+pub struct Run {
+    unit: &'static str,
+    waits: Child,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Asked {
+    unit: &'static str,
+    person: String,
+    rules: &'static str,
+    environment: Vec<(&'static str, String)>,
+    command: Vec<OsString>,
+}
+
+impl Asked {
+    fn screen(person: &'static str, session: &Path) -> Self {
+        Self {
+            unit: SCREEN,
+            person: person.to_owned(),
+            rules: "vde-greeter",
+            environment: vec![
+                ("XDG_SESSION_CLASS", "greeter".to_owned()),
+                ("XDG_SESSION_TYPE", "wayland".to_owned()),
+            ],
+            command: vec![session.into(), "--greeter".into()],
+        }
+    }
+
+    fn session(person: &Person, found: &Found) -> Self {
+        let kind = if found.desktop.speaks_x11 {
+            "x11"
+        } else {
+            "wayland"
+        };
+
+        Self {
+            unit: SESSION,
+            person: person.name.clone(),
+            rules: "vde-login",
+            environment: vec![
+                ("XDG_SESSION_CLASS", "user".to_owned()),
+                ("XDG_SESSION_TYPE", kind.to_owned()),
+                ("XDG_SESSION_DESKTOP", found.stem().to_owned()),
+                ("XDG_CURRENT_DESKTOP", found.names.clone()),
+                ("DESKTOP_SESSION", found.stem().to_owned()),
+            ],
+            command: begun_by(&person.shell, found),
+        }
+    }
+
+    fn arguments(&self) -> Vec<OsString> {
+        let console = format!("/dev/tty{CONSOLE}");
+        let rules = [
+            format!("User={}", self.person),
+            format!("PAMName={}", self.rules),
+            format!("TTYPath={console}"),
+            "TTYReset=yes".to_owned(),
+            "TTYVHangup=yes".to_owned(),
+            "StandardInput=tty-force".to_owned(),
+            "StandardOutput=journal".to_owned(),
+            "StandardError=journal".to_owned(),
+            "WorkingDirectory=~".to_owned(),
+            "SendSIGHUP=yes".to_owned(),
+            "TimeoutStopSec=10".to_owned(),
+            format!("UtmpIdentifier=tty{CONSOLE}"),
+            "UtmpMode=user".to_owned(),
+        ];
+        let seat = [
+            ("XDG_SEAT", "seat0".to_owned()),
+            ("XDG_VTNR", CONSOLE.to_string()),
+        ];
+
+        let mut arguments: Vec<OsString> = [
+            "--wait",
+            "--collect",
+            "--quiet",
+            "--service-type=exec",
+            "--expand-environment=no",
+        ]
+        .map(OsString::from)
+        .to_vec();
+
+        arguments.push(format!("--unit={}", self.unit).into());
+        arguments.extend(rules.map(|rule| format!("--property={rule}").into()));
+        arguments.extend(
+            seat.iter()
+                .chain(&self.environment)
+                .map(|(name, value)| format!("--setenv={name}={value}").into()),
+        );
+        arguments.push("--".into());
+        arguments.extend(self.command.iter().cloned());
+        arguments
+    }
+
+    fn begun(&self) -> Result<Run> {
+        const BEGINS: &str = "systemd-run";
+
+        let waits = Command::new(BEGINS)
+            .args(self.arguments())
+            .stdin(Stdio::null())
+            .spawn()
+            .map_err(|source| Error::NotStarted {
+                program: BEGINS,
+                source,
+            })?;
+
+        Ok(Run {
+            unit: self.unit,
+            waits,
+        })
+    }
+}
+
+impl Run {
+    pub fn screen(person: &'static str, session: &Path) -> Result<Self> {
+        Asked::screen(person, session).begun()
+    }
+
+    pub fn session(person: &Person, found: &Found) -> Result<Self> {
+        Asked::session(person, found).begun()
+    }
+
+    pub fn ended(mut self) -> Result<ExitStatus> {
+        self.waits.wait().map_err(|source| Error::NotStarted {
+            program: self.unit,
+            source,
+        })
+    }
+}
+
+pub fn stop(unit: &str) {
+    is_done_by_systemctl(["stop", unit]);
+}
+
+pub fn is_open(unit: &str) -> bool {
+    is_done_by_systemctl(["is-active", unit])
+}
+
+pub fn wait_for_the_open(unit: &str) -> Result<()> {
+    let not_awaited = |source| Error::NotAwaited { source };
+    let told = Command::new("systemctl")
+        .args(["show", "--property=MainPID", "--value", unit])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(not_awaited)?;
+    let process = String::from_utf8_lossy(&told.stdout)
+        .trim()
+        .parse()
+        .ok()
+        .and_then(Pid::from_raw);
+
+    let Some(process) = process else {
+        return Ok(());
+    };
+
+    match pidfd_open(process, PidfdFlags::empty()) {
+        Ok(process) => poll(&mut [PollFd::new(&process.as_fd(), PollFlags::IN)], None)
+            .map(drop)
+            .map_err(|errno| not_awaited(errno.into())),
+        Err(rustix::io::Errno::SRCH) => Ok(()),
+        Err(errno) => Err(not_awaited(errno.into())),
+    }
+}
+
+pub fn show_the_console(number: u32) {
+    let is_shown = Command::new("busctl")
+        .args([
+            "call",
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1/seat/seat0",
+            "org.freedesktop.login1.Seat",
+            "SwitchTo",
+            "u",
+            &number.to_string(),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+
+    if !is_shown {
+        tracing::warn!(number, "the console could not be shown");
+    }
+}
+
+fn is_done_by_systemctl<const MANY: usize>(asked: [&str; MANY]) -> bool {
+    Command::new("systemctl")
+        .arg("--quiet")
+        .args(asked)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn begun_by(shell: &Path, found: &Found) -> Vec<OsString> {
+    const KNOW_A_LOGIN: [&str; 3] = ["bash", "fish", "zsh"];
+    const WITH_THE_PROGRAMS_OF_THE_SYSTEM: &str = r#"[ -r /etc/profile ] && . /etc/profile; case ":$PATH:" in *:/usr/bin:*) ;; *) export PATH="/usr/local/bin:/usr/bin${PATH:+:$PATH}" ;; esac; exec "$0" "$@""#;
+
+    let is_known = shell
+        .file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| KNOW_A_LOGIN.contains(&name));
+    let shell = if is_known {
+        shell
+    } else {
+        Path::new("/bin/sh")
+    };
+    let begins = if found.desktop.speaks_x11 {
+        format!(
+            "exec startx /usr/bin/env {} -- vt{CONSOLE} -keeptty -nolisten tcp",
+            found.begins_with
+        )
+    } else {
+        format!("exec {}", found.begins_with)
+    };
+
+    ["/bin/sh", "-c", WITH_THE_PROGRAMS_OF_THE_SYSTEM]
+        .map(OsString::from)
+        .into_iter()
+        .chain([shell.into(), "-l".into(), "-c".into(), begins.into()])
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::Path, process::Command};
+
+    use vde_greet::Desktop;
+    use vde_password::{People, Person};
+
+    use super::Asked;
+    use crate::desktops::Found;
+
+    fn person(shell: &str) -> Person {
+        People::read(&format!("ada:x:1000:1000:Ada:/home/ada:{shell}"))
+            .named("ada")
+            .unwrap()
+            .clone()
+    }
+
+    fn plasma(speaks_x11: bool) -> Found {
+        Found {
+            desktop: Desktop {
+                id: if speaks_x11 { "x11/plasma" } else { "plasma" }.to_owned(),
+                name: "Plasma".to_owned(),
+                speaks_x11,
+            },
+            begins_with: "/usr/bin/startplasma".to_owned(),
+            names: "KDE".to_owned(),
+        }
+    }
+
+    fn has(asked: &Asked, argument: &str) -> bool {
+        asked.arguments().iter().any(|known| known == argument)
+    }
+
+    #[test]
+    fn a_session_is_begun_as_its_person_after_their_login_shell_was_read() {
+        let asked = Asked::session(&person("/usr/bin/fish"), &plasma(false));
+        let arguments = asked.arguments();
+
+        for argument in [
+            "--property=User=ada",
+            "--property=PAMName=vde-login",
+            "--setenv=XDG_SESSION_CLASS=user",
+            "--setenv=XDG_SESSION_TYPE=wayland",
+            "--setenv=XDG_CURRENT_DESKTOP=KDE",
+            "--setenv=DESKTOP_SESSION=plasma",
+        ] {
+            assert!(has(&asked, argument), "{argument}");
+        }
+
+        assert_eq!(
+            arguments[arguments.len() - 4..],
+            ["/usr/bin/fish", "-l", "-c", "exec /usr/bin/startplasma"]
+        );
+    }
+
+    #[test]
+    fn a_shell_that_may_not_know_a_login_is_not_asked_to() {
+        let asked = Asked::session(&person("/usr/bin/nu"), &plasma(false));
+
+        assert_eq!(asked.command[3], "/bin/sh");
+    }
+
+    #[test]
+    fn a_session_finds_the_programs_of_the_system_whatever_the_settings_of_the_machine_say() {
+        let asked = Asked::session(&person("/bin/sh"), &plasma(false));
+        let told = |path: &str| {
+            let told = Command::new(&asked.command[0])
+                .args(&asked.command[1..3])
+                .args(["/bin/sh", "-c", "echo $PATH"])
+                .env("PATH", path)
+                .output()
+                .unwrap();
+
+            String::from_utf8(told.stdout).unwrap().trim().to_owned()
+        };
+
+        for path in ["$PATH:/home/ada/bin", "", "/opt/bin:/usr/bin"] {
+            let told = told(path);
+            let folders: Vec<&str> = told.split(':').collect();
+
+            assert!(folders.contains(&"/usr/bin"), "{told}");
+            assert!(
+                path.split(':')
+                    .all(|own| own.is_empty() || folders.contains(&own)),
+                "{told}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_desktop_of_x11_gets_its_server_on_the_same_console() {
+        let asked = Asked::session(&person("/bin/bash"), &plasma(true));
+        let command = asked.command[6].to_string_lossy().into_owned();
+
+        assert!(has(&asked, "--setenv=XDG_SESSION_TYPE=x11"));
+        assert!(command.starts_with("exec startx /usr/bin/env /usr/bin/startplasma -- vt7 "));
+    }
+
+    #[test]
+    fn the_login_screen_is_a_session_of_its_own_account_that_logs_nobody_in() {
+        let asked = Asked::screen("vde-greeter", Path::new("/usr/lib/vde/vde-session"));
+
+        assert!(has(&asked, "--property=User=vde-greeter"));
+        assert!(has(&asked, "--property=PAMName=vde-greeter"));
+        assert!(has(&asked, "--setenv=XDG_SESSION_CLASS=greeter"));
+        assert!(has(&asked, "--greeter"));
+    }
+}

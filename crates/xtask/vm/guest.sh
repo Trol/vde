@@ -29,6 +29,8 @@ if [ "$task" = test ]; then
     modprobe vkms
 fi
 
+packaging=$scripts/../../../packaging
+
 exec 8< "$scripts" 9< "$programs"
 mount -t tmpfs tmpfs $root
 mkdir -p $root/{usr,etc,var,run,proc,sys,dev,tmp,root,home,upper,work,vde/scripts,vde/programs}
@@ -58,7 +60,7 @@ touch $root/etc/fstab
 echo 0123456789abcdef0123456789abcdef > $root/etc/machine-id
 printf '%s::1::::::\n' root "$(getent passwd "$owner" | cut -d: -f1)" > $root/etc/shadow
 
-if [ "$task" = program ]; then
+if [ "$task" = program ] || [ "$task" = login ]; then
     sed -i '2s|::|:'"$(openssl passwd -6 vde)"':|' $root/etc/shadow
 fi
 
@@ -119,12 +121,41 @@ ${settings:+Environment=XDG_CONFIG_HOME=/vde/settings}
 ExecStart=/vde/scripts/program.sh
 END
 
+if [ "$task" = login ]; then
+    screen=899
+
+    echo "vde-greeter:x:$screen:$screen::/var/lib/vde-greeter:/usr/bin/nologin" >> $root/etc/passwd
+    echo "vde-greeter:x:$screen:" >> $root/etc/group
+    echo "vde-greeter:!:1::::::" >> $root/etc/shadow
+    mkdir -p $root/etc/environment.d
+    printf '%s\n' LIBGL_ALWAYS_SOFTWARE=1 | tee -a $root/etc/environment > $root/etc/environment.d/vde.conf
+    mkdir -p $root/var/lib/vde-greeter
+    chown $screen:$screen $root/var/lib/vde-greeter
+
+    for rules in vde-login vde-greeter; do
+        cp "$packaging/$rules.pam" $root/etc/pam.d/$rules
+    done
+
+    sed 's|/usr/lib/vde/|/vde/programs/|' "$packaging/vde-dm.service" > $root/etc/systemd/system/vde-dm.service
+
+    cp /usr/share/wayland-sessions/*.desktop $root/vde
+    mount -t tmpfs tmpfs $root/usr/share/wayland-sessions
+    mv $root/vde/*.desktop $root/usr/share/wayland-sessions
+    sed 's|/usr/bin/|/vde/programs/|' "$packaging/vde.desktop" > $root/usr/share/wayland-sessions/vde.desktop
+fi
+
 case $task in
     test) last=vde-checks ;;
+    login) last=vde-dm ;;
     *) last=vde-session ;;
 esac
 
+begins=vde-session.service
 program=
+
+if [ "$task" = login ]; then
+    begins="dbus.service systemd-logind.service systemd-user-sessions.service polkit-agent-helper.socket systemd-udevd.service systemd-udev-trigger.service"
+fi
 
 if [ "$task" = program ]; then
     program=vde-program.service
@@ -138,7 +169,7 @@ END
 
 cat > $root/etc/systemd/system/vde.target << END
 [Unit]
-Wants=vde-session.service $last.service $program
+Wants=$begins $last.service $program
 END
 
 for folder in proc sys dev; do

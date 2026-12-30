@@ -1,11 +1,11 @@
 use std::{process::ExitCode, rc::Rc, sync::Arc};
 
-use vde_core::{Chord, Key, Modifiers, Picture, Pixels, Rect, Size};
+use vde_core::{Chord, Key, Modifiers, Picture, Pixels, Rect, Secret, Size};
 use vde_theme::Appearance;
 use vde_toolkit::{
     App, Button, Canvas, Cell, Choice, Chosen, Column, Command, Crumb, Desk, Dialog, Drawn,
-    Element, Head, Item, Line, Many, Offer, Offers, Pick, Picks, Piece, Said, Setting, Stroke,
-    Tone,
+    Element, Face, Greeting, Guest, Head, Item, Line, Many, Offer, Offers, PasswordPill, Pick,
+    Picks, Piece, Said, SecretTyping, Setting, Stroke, Tag, Tone, Tried, Word,
     document::{Action, Document},
     widgets::{Icon, Number, Question},
 };
@@ -15,6 +15,8 @@ const FRUIT: [&str; 3] = ["An apple", "A pear", "A plum"];
 
 struct Gallery {
     name: String,
+    password: Secret,
+    is_hidden: bool,
     notes: Document,
     is_on: bool,
     appearance: Appearance,
@@ -31,6 +33,8 @@ struct Gallery {
 #[derive(Clone, Debug)]
 enum Message {
     Name(String),
+    Password(Secret),
+    Shows,
     Notes(Action),
     Turn,
     Look(Appearance),
@@ -90,6 +94,61 @@ impl Gallery {
                 gives: None,
             }),
         })
+    }
+
+    fn greeting(&self) -> Vec<Element<Message>> {
+        let guest = |name: &str, face, is_chosen| {
+            Greeting::Guest(Guest {
+                face,
+                name: name.to_owned(),
+                is_chosen,
+                means: Message::Greet,
+            })
+            .into()
+        };
+        let password = Greeting::Password(PasswordPill {
+            typing: SecretTyping {
+                key: "password".to_owned(),
+                text: self.password.clone(),
+                unless_typed: "Password".to_owned(),
+                icon: None,
+                takes_the_keys: false,
+                is_wide: true,
+                is_hidden: self.is_hidden,
+                typed: Rc::new(Message::Password),
+                entered: Some(Message::Greet),
+            },
+            shows: Message::Shows,
+            tried: Tried::NotYet,
+        });
+        let word = Greeting::Word(Word {
+            icon: Some(Icon::Trouble),
+            text: "That is not the password".to_owned(),
+            tone: Tone::Danger,
+        });
+        let tag = Greeting::Tag(Tag {
+            icon: Some(Icon::Keys),
+            picture: None,
+            text: "Italian".to_owned(),
+            leads: true,
+        });
+        let refusal = Greeting::Refusal(
+            Icon::Lock,
+            "Nobody can sign in here".to_owned(),
+            "Ask whoever looks after this computer.".to_owned(),
+        );
+
+        vec![
+            Element::heading("Of a screen that greets"),
+            Element::row(vec![
+                guest("Ada", Face::Letter('A'), true),
+                guest("Grace", Face::Picture(self.picture.clone()), false),
+            ]),
+            password.into(),
+            word.into(),
+            Element::row(vec![tag.into()]),
+            refusal.into(),
+        ]
     }
 }
 
@@ -279,6 +338,7 @@ impl App for Gallery {
                 Element::toned("Careful", Tone::Warning),
                 Element::toned("Wrong", Tone::Danger),
             ]),
+            Element::close(self.greeting()),
         ])
     }
 
@@ -344,6 +404,8 @@ impl App for Gallery {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Name(name) => self.name = name,
+            Message::Password(password) => self.password = password,
+            Message::Shows => self.is_hidden = !self.is_hidden,
             Message::Notes(action) => self.notes.apply(action),
             Message::Turn => self.is_on = !self.is_on,
             Message::Look(appearance) => self.appearance = appearance,
@@ -389,6 +451,8 @@ fn main() -> ExitCode {
         "gallery",
         vde_toolkit::run(Gallery {
             name: String::new(),
+            password: Secret::default(),
+            is_hidden: true,
             notes: Document::default(),
             is_on: true,
             appearance: Appearance::Dark,

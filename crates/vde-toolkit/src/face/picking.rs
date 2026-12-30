@@ -51,7 +51,7 @@ impl<A: App> Face<A> {
 
     pub fn is_told_what_is_held(&mut self, held: Modifiers, now: Instant) {
         self.holds(held);
-        self.tell_the_app(Input::Held(self.keys_held), now);
+        self.tell_the_app(Input::Held(held), now);
     }
 
     fn list(&self, who: u64) -> Option<Listed<A::Message>> {

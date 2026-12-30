@@ -1,0 +1,1111 @@
+use std::{
+    collections::HashMap,
+    fs, process,
+    rc::Rc,
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
+
+use jiff::ZonedDateTime;
+use parking_lot::Mutex;
+use vde_core::{Chord, Key, Modifiers, Rgb, Secret};
+use vde_dates::Dates;
+use vde_greet::{Desktop, Guest, Refusal, Welcome};
+use vde_programs::Dress;
+use vde_scenery::Scenery;
+use vde_status::{Battery, Clock, Leaving, Power};
+use vde_toolkit::{
+    App, Beside, Command, Crew, Desk, Element, Face, Greeting, Guest as Shown, Hangs, Heeded, Hung,
+    Input, Leaf, Mark, PasswordPill, Place, Quick, Row, RowEnd, Seat, SecretTyping, Tag, Text,
+    Tone, Tried, Word,
+    config::{Console, Layout, Settings},
+    theme::Appearance,
+    widgets::{Icon, Measure, Rect, Size, Sketch},
+};
+use vde_words::common;
+
+use crate::{
+    looks::Looks,
+    talk::{Attempt, Talk, Told},
+    words,
+};
+
+const DESKTOPS: &str = "desktops";
+const KEYBOARD: &str = "keyboard";
+const POWER: &str = "power";
+const GOES_WITHIN: Duration = Duration::from_millis(240);
+
+#[derive(Clone, Default)]
+pub struct Teller {
+    crew: Crew<Message>,
+    told: Arc<Mutex<Vec<Message>>>,
+}
+
+#[derive(Clone)]
+pub struct Host {
+    pub teller: Teller,
+    pub talk: Talk,
+}
+
+pub struct Greeter {
+    screen: Option<String>,
+    host: Host,
+    seat: Option<Seat<Message>>,
+    leads: Option<bool>,
+    scenery: Scenery,
+    settings: Settings,
+    dates: Dates,
+    now: ZonedDateTime,
+    welcome: Option<Welcome>,
+    looks: Arc<Looks>,
+    person: usize,
+    first_shown: usize,
+    desktops: HashMap<String, String>,
+    typed: Secret,
+    is_hidden: bool,
+    answer: Answer,
+    has_caps_lock: bool,
+    layouts: Vec<Layout>,
+    says_the_layout: bool,
+    battery: Option<Battery>,
+    ends: Vec<Leaving>,
+    leaves: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Answer {
+    #[default]
+    Awaited,
+    Checked,
+    Wrong {
+        again_at: Option<Instant>,
+    },
+    MustWait {
+        until: Instant,
+    },
+    Refused(Refusal),
+    NoSuchDesktop,
+    Lost,
+}
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    Ready,
+    SeatsChanged,
+    PointedAtOn(Option<String>),
+    Minute(ZonedDateTime),
+    Told(Told),
+    Looks(Arc<Looks>),
+    Battery(Option<Battery>),
+    Ends(Vec<Leaving>),
+    CapsLock(bool),
+    Typed(Secret),
+    Shows,
+    Try,
+    Clear,
+    Person(usize),
+    From(usize),
+    Desktop(String),
+    Layout(usize),
+    End(Leaving),
+    Tick,
+}
+
+impl Teller {
+    pub fn tell(&self, message: Message) {
+        let mut told = self.told.lock();
+
+        self.crew.tell_all(&message);
+        told.push(message);
+    }
+}
+
+impl Greeter {
+    pub fn new(host: Host, screen: Option<String>) -> Self {
+        Self {
+            screen,
+            host,
+            seat: None,
+            leads: None,
+            scenery: Scenery::default(),
+            settings: Settings::default(),
+            dates: Dates::default(),
+            now: ZonedDateTime::now(),
+            welcome: None,
+            looks: Arc::default(),
+            person: 0,
+            first_shown: 0,
+            desktops: HashMap::new(),
+            typed: Secret::default(),
+            is_hidden: true,
+            answer: Answer::default(),
+            has_caps_lock: false,
+            layouts: Vec::new(),
+            says_the_layout: false,
+            battery: None,
+            ends: Vec::new(),
+            leaves: false,
+        }
+    }
+
+    fn is_the_one(&self) -> bool {
+        self.leads
+            .unwrap_or_else(|| self.seat.as_ref().is_none_or(Seat::is_the_first))
+    }
+
+    fn people(&self) -> &[Guest] {
+        self.welcome.as_ref().map_or(&[], |welcome| &welcome.people)
+    }
+
+    fn all_desktops(&self) -> &[Desktop] {
+        self.welcome
+            .as_ref()
+            .map_or(&[], |welcome| &welcome.desktops)
+    }
+
+    fn person(&self) -> Option<&Guest> {
+        self.people().get(self.person)
+    }
+
+    fn desktop(&self) -> Option<&Desktop> {
+        let person = self.person()?;
+        let wished = self.desktops.get(&person.name).or(person.desktop.as_ref());
+
+        self.all_desktops()
+            .iter()
+            .find(|desktop| Some(&desktop.id) == wished)
+            .or_else(|| self.all_desktops().first())
+    }
+
+    fn used_layout(&self) -> (String, String) {
+        self.settings
+            .keyboard
+            .layouts()
+            .into_iter()
+            .chain(Console::here().layouts())
+            .next()
+            .unwrap_or_else(|| ("us".to_owned(), String::new()))
+    }
+
+    fn layout(&self) -> Option<&Layout> {
+        let used = self.used_layout();
+
+        self.layouts.iter().find(|layout| is_it(layout, &used))
+    }
+
+    fn closed_at_once(&self) -> Option<&str> {
+        let last = self.welcome.as_ref()?.last.as_ref()?;
+        let is_theirs = self.person().is_some_and(|person| person.name == last.user);
+
+        (last.ended_at_once && is_theirs).then_some(last.desktop.as_str())
+    }
+
+    fn try_it(&mut self) {
+        let now = Instant::now();
+        let has_to_wait = match self.answer {
+            Answer::Checked | Answer::Refused(_) | Answer::Lost => true,
+            Answer::Wrong { again_at } => again_at.is_some_and(|at| at > now),
+            Answer::MustWait { until } => until > now,
+            Answer::Awaited | Answer::NoSuchDesktop => false,
+        };
+        let (Some(person), Some(desktop)) = (self.person(), self.desktop()) else {
+            return;
+        };
+
+        if has_to_wait || self.leaves {
+            return;
+        }
+
+        let attempt = Attempt {
+            user: person.name.clone(),
+            password: self.typed.clone(),
+            desktop: desktop.id.clone(),
+        };
+
+        self.host.talk.attempt(attempt);
+        self.typed.clear();
+        self.is_hidden = true;
+        self.answer = Answer::Checked;
+
+        if let Some(welcome) = &mut self.welcome {
+            welcome.last = None;
+        }
+    }
+
+    fn heard(&mut self, told: Told, desk: &mut Desk<Message>) {
+        const IS_TOLD_TO_WAIT: Duration = Duration::from_secs(3);
+
+        let now = Instant::now();
+
+        self.answer = match told {
+            Told::Welcome(welcome) => {
+                self.welcome = Some(welcome);
+                Answer::Awaited
+            }
+
+            Told::Begins => {
+                self.leaves = true;
+                go_soon();
+                Answer::Checked
+            }
+
+            Told::Refused(Refusal::Wrong { again_in } | Refusal::TooSoon { again_in })
+                if again_in >= IS_TOLD_TO_WAIT =>
+            {
+                tick(desk);
+                Answer::MustWait {
+                    until: now + again_in,
+                }
+            }
+
+            Told::Refused(Refusal::Wrong { again_in } | Refusal::TooSoon { again_in }) => {
+                Answer::Wrong {
+                    again_at: Some(now + again_in),
+                }
+            }
+
+            Told::Refused(why) => Answer::Refused(why),
+            Told::NoSuchDesktop => Answer::NoSuchDesktop,
+            Told::Lost => Answer::Lost,
+        };
+    }
+
+    fn choose(&mut self, person: usize) {
+        self.person = person;
+        self.typed.clear();
+        self.is_hidden = true;
+
+        if !matches!(self.answer, Answer::Checked | Answer::Lost) {
+            self.answer = Answer::Awaited;
+        }
+    }
+
+    fn word(&self) -> Option<Word> {
+        let warns = |icon, text: String| Word {
+            icon: Some(icon),
+            text,
+            tone: Tone::Warning,
+        };
+        let failed = |text: &str| Word {
+            icon: Some(Icon::Trouble),
+            text: text.to_owned(),
+            tone: Tone::Danger,
+        };
+        let plain = |text: String| Word {
+            icon: None,
+            text,
+            tone: Tone::Plain,
+        };
+        let keyboard = || {
+            self.layout()
+                .filter(|_| self.layouts.len() > 1)
+                .map(|layout| layout.name.as_str())
+        };
+
+        Some(match self.answer {
+            Answer::Checked => plain(words::a_moment().to_owned()),
+
+            Answer::Wrong { .. } => match keyboard() {
+                Some(keyboard) => failed(&words::wrong_on_the_keyboard(keyboard)),
+                None => failed(words::wrong()),
+            },
+
+            Answer::MustWait { until } => {
+                let left = until.saturating_duration_since(Instant::now());
+
+                warns(
+                    Icon::Clock,
+                    words::too_many_tries(left.as_secs_f32().ceil()),
+                )
+            }
+
+            Answer::Refused(Refusal::CannotBeChecked) => failed(words::not_checked()),
+
+            Answer::Lost => failed(words::out_of_order()),
+
+            Answer::NoSuchDesktop => warns(Icon::Warning, words::desktop_gone().to_owned()),
+
+            Answer::Awaited | Answer::Refused(_) => {
+                if self.has_caps_lock {
+                    warns(Icon::Warning, common::caps_lock_is_on().to_owned())
+                } else if let Some(desktop) = self.closed_at_once() {
+                    warns(Icon::Warning, words::closed_at_once(desktop))
+                } else {
+                    plain(words::the_keyboard(
+                        keyboard().filter(|_| self.says_the_layout)?,
+                    ))
+                }
+            }
+        })
+    }
+
+    fn refusal(&self) -> Option<(Icon, &'static str)> {
+        match self.answer {
+            Answer::Refused(Refusal::HasExpired) => Some((Icon::Trouble, words::account_run_out())),
+
+            Answer::Refused(Refusal::MustChangeThePassword) => {
+                Some((Icon::Warning, words::password_run_out()))
+            }
+
+            _ if self.welcome.is_none() => None,
+            _ if self.people().is_empty() => Some((Icon::Lock, words::nobody())),
+
+            _ if self.all_desktops().is_empty() => Some((Icon::Trouble, words::no_desktop())),
+
+            _ => None,
+        }
+    }
+
+    fn face_of(&self, person: &Guest) -> Face {
+        let letter = person
+            .called
+            .chars()
+            .next()
+            .map_or('?', |letter| letter.to_uppercase().next().unwrap_or(letter));
+
+        self.looks
+            .face_of(&person.name)
+            .cloned()
+            .map_or(Face::Letter(letter), Face::Picture)
+    }
+
+    fn who(&self) -> Vec<(Hangs, Element<Message>)> {
+        const FACE: f32 = 88.0;
+        const AT: Hangs = Hangs::At(0.416);
+        const WIDEST_NAME: f32 = 600.0;
+
+        match self.people() {
+            [] => Vec::new(),
+
+            [person] => {
+                let name = Element::Text(Text {
+                    text: person.called.clone(),
+                    size: Size::Large,
+                    is_bold: true,
+                    ..Text::default()
+                });
+
+                vec![
+                    (AT, Greeting::Face(self.face_of(person), FACE).into()),
+                    (Hangs::Below(12.0), Element::at_most(WIDEST_NAME, name)),
+                    (Hangs::Below(16.0), Element::gap(0.0)),
+                ]
+            }
+
+            _ => vec![
+                (AT, self.row_of_people()),
+                (Hangs::Below(36.0), Element::gap(0.0)),
+            ],
+        }
+    }
+
+    fn row_of_people(&self) -> Element<Message> {
+        const AT_ONCE: usize = 5;
+
+        let people = self.people();
+        let last_page = people.len().saturating_sub(AT_ONCE);
+        let first = self.first_shown.min(last_page);
+        let page = |icon, first: usize, told: &str| {
+            Element::icon(icon, Some(Message::From(first))).told(told)
+        };
+        let shown = people
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(AT_ONCE)
+            .map(|(place, person)| {
+                Greeting::Guest(Shown {
+                    face: self.face_of(person),
+                    name: person.called.clone(),
+                    is_chosen: place == self.person,
+                    means: Message::Person(place),
+                })
+                .into()
+            });
+        let before = (first > 0).then(|| {
+            page(
+                Icon::Left,
+                first.saturating_sub(AT_ONCE),
+                words::those_before(),
+            )
+        });
+        let after = (first < last_page).then(|| {
+            page(
+                Icon::Right,
+                (first + AT_ONCE).min(last_page),
+                words::more_people(),
+            )
+        });
+
+        Element::row(before.into_iter().chain(shown).chain(after).collect())
+    }
+
+    fn pill(&self) -> Element<Message> {
+        let tried = match self.answer {
+            Answer::Checked => Tried::IsChecked,
+            Answer::Wrong { .. } | Answer::Refused(Refusal::CannotBeChecked) => Tried::WasWrong,
+            Answer::MustWait { .. } | Answer::Lost => Tried::MustWait,
+            _ => Tried::NotYet,
+        };
+
+        if let Some((icon, title)) = self.refusal() {
+            return Greeting::Refusal(icon, title.to_owned(), words::ask_the_keeper().to_owned())
+                .into();
+        }
+
+        Greeting::Password(PasswordPill {
+            typing: SecretTyping {
+                key: format!("password {}", self.person),
+                text: self.typed.clone(),
+                unless_typed: words::password().to_owned(),
+                icon: None,
+                takes_the_keys: true,
+                is_wide: true,
+                is_hidden: self.is_hidden,
+                typed: Rc::new(Message::Typed),
+                entered: Some(Message::Try),
+            },
+            shows: Message::Shows,
+            tried,
+        })
+        .into()
+    }
+
+    fn tags(&self) -> Element<Message> {
+        let desktop = self.desktop().map(|desktop| {
+            Element::from(Greeting::Tag(Tag {
+                icon: Some(sign_of(desktop)),
+                picture: self.looks.icon_of(&desktop.id).cloned(),
+                text: desktop.name.clone(),
+                leads: true,
+            }))
+            .raises(DESKTOPS)
+        });
+        let keyboard = self
+            .layout()
+            .filter(|_| self.layouts.len() > 1)
+            .map(|layout| {
+                Element::from(Greeting::Tag(Tag {
+                    icon: Some(Icon::Keys),
+                    picture: None,
+                    text: layout.name.clone(),
+                    leads: true,
+                }))
+                .raises(KEYBOARD)
+            });
+
+        Element::row(desktop.into_iter().chain(keyboard).collect())
+    }
+
+    fn column(&self) -> Vec<(Hangs, Element<Message>)> {
+        let word = self
+            .word()
+            .map_or_else(|| Element::gap(20.0), |word| Greeting::Word(word).into());
+        let mut column = vec![
+            (
+                Hangs::At(0.128),
+                Element::Text(Text {
+                    text: self.dates.time(self.now.time()),
+                    size: Size::Huge,
+                    ..Text::default()
+                }),
+            ),
+            (
+                Hangs::Below(6.0),
+                Element::Text(Text {
+                    text: self.dates.day(self.now.date()),
+                    size: Size::Large,
+                    is_bold: true,
+                    ..Text::default()
+                }),
+            ),
+        ];
+
+        column.extend(self.who());
+
+        if self.welcome.is_some() {
+            column.push((Hangs::Below(0.0), self.pill()));
+            column.push((Hangs::Below(10.0), word));
+            column.push((Hangs::Below(18.0), self.tags()));
+        }
+
+        column
+    }
+
+    fn corner(&self) -> Vec<Element<Message>> {
+        let battery = self.battery.map(|battery| {
+            let icon = match battery.power {
+                Power::Fills => Icon::Charging,
+                Power::Drains if battery.share <= 0.1 => Icon::BatteryWarning,
+                Power::Drains | Power::Rests => Icon::Full,
+            };
+
+            Greeting::Tag(Tag {
+                icon: Some(icon),
+                picture: None,
+                text: words::share(format!("{:.0}", battery.share * 100.0)),
+                leads: false,
+            })
+            .into()
+        });
+        let power = (!self.ends.is_empty()).then(|| {
+            Element::from(Greeting::Tag(Tag {
+                icon: Some(Icon::Power),
+                picture: None,
+                text: String::new(),
+                leads: false,
+            }))
+            .raises(POWER)
+        });
+
+        battery.into_iter().chain(power).collect()
+    }
+
+    fn leaf_of_desktops(&self) -> Leaf<Message> {
+        const WIDE: f32 = 244.0;
+        const SIDE: f32 = 18.0;
+
+        let chosen = self.desktop().map(|desktop| desktop.id.as_str());
+        let last = self.person().and_then(|person| person.desktop.as_deref());
+        let row = |desktop: &Desktop| -> Element<Message> {
+            let is_chosen = chosen == Some(desktop.id.as_str());
+            let lead = self.looks.icon_of(&desktop.id).map_or_else(
+                || Mark::Icon(sign_of(desktop)),
+                |picture| Mark::Picture(picture.clone(), SIDE),
+            );
+            let end = if is_chosen {
+                RowEnd::Icon(Icon::Check)
+            } else if last == Some(desktop.id.as_str()) {
+                RowEnd::Told(words::last_used().to_owned())
+            } else {
+                RowEnd::Nothing
+            };
+
+            Quick::Row(Row {
+                lead: Some(lead),
+                end,
+                is_chosen,
+                means: Some(Message::Desktop(desktop.id.clone())),
+                ..Row::of(Icon::Screen, desktop.name.clone())
+            })
+            .into()
+        };
+        let (of_x11, of_wayland): (Vec<&Desktop>, Vec<&Desktop>) = self
+            .all_desktops()
+            .iter()
+            .partition(|desktop| desktop.speaks_x11);
+        let rule = (!of_x11.is_empty() && !of_wayland.is_empty()).then_some(Element::Rule);
+
+        listed(
+            WIDE,
+            of_wayland
+                .into_iter()
+                .map(row)
+                .chain(rule)
+                .chain(of_x11.into_iter().map(row))
+                .collect(),
+        )
+    }
+
+    fn leaf_of_layouts(&self) -> Leaf<Message> {
+        const WIDE: f32 = 240.0;
+
+        let used = self.used_layout();
+        let rows = self
+            .layouts
+            .iter()
+            .enumerate()
+            .map(|(place, layout)| {
+                let is_chosen = is_it(layout, &used);
+                let end = if is_chosen {
+                    RowEnd::Icon(Icon::Check)
+                } else {
+                    RowEnd::Told(layout.layout.clone())
+                };
+
+                Quick::Row(Row {
+                    lead: None,
+                    end,
+                    is_chosen,
+                    means: Some(Message::Layout(place)),
+                    ..Row::of(Icon::Keys, layout.name.clone())
+                })
+                .into()
+            })
+            .collect();
+
+        listed(WIDE, rows)
+    }
+
+    fn leaf_of_ends(&self) -> Leaf<Message> {
+        const WIDE: f32 = 220.0;
+
+        let computer = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+        let heading = Quick::Heading(computer.trim().to_owned(), Beside::Nothing).into();
+        let rows = self.ends.iter().map(|end| {
+            let (icon, name) = match end {
+                Leaving::Sleep => (Icon::Moon, common::sleep()),
+                Leaving::Restart => (Icon::Restart, common::restart()),
+                Leaving::TurnOff => (Icon::Power, common::turn_off()),
+            };
+
+            Quick::Row(Row {
+                means: Some(Message::End(*end)),
+                ..Row::of(icon, name)
+            })
+            .into()
+        });
+
+        listed(WIDE, std::iter::once(heading).chain(rows).collect())
+    }
+}
+
+impl App for Greeter {
+    type Message = Message;
+
+    fn title(&self) -> String {
+        words::sign_in().to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Lock
+    }
+
+    fn begin(&mut self, desk: &mut Desk<Message>) {
+        let (of_the_crew, of_the_clock) = (desk.post(), desk.post());
+        let (of_the_battery, of_ends) = (desk.post(), desk.post());
+
+        {
+            let told = self.host.teller.told.lock();
+
+            for message in told.iter() {
+                of_the_crew.send(message.clone());
+            }
+
+            self.seat = Some(
+                self.host
+                    .teller
+                    .crew
+                    .joined(self.screen.clone(), move |message| {
+                        of_the_crew.send(message);
+                    }),
+            );
+        }
+
+        self.host.teller.crew.tell_all(&Message::SeatsChanged);
+
+        if let Ok(clock) = Clock::new() {
+            clock.tell_every_minute(move |now| of_the_clock.send(Message::Minute(now)));
+        }
+
+        Battery::watched(move |battery| of_the_battery.send(Message::Battery(battery)));
+        Leaving::possible(move |ends| {
+            of_ends.send(Message::Ends(ends));
+        });
+    }
+
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
+        let post = desk.post();
+        let wall = settings.wallpaper.for_screen(self.screen.as_deref());
+
+        self.dates = Dates::of_the_person(settings.time.hours);
+        self.scenery.show(&wall, move || post.send(Message::Ready));
+        self.settings = settings.clone();
+        self.layouts = offered(settings);
+    }
+
+    fn appearance(&self) -> Option<Appearance> {
+        Some(Appearance::Dark)
+    }
+
+    fn draw_what_is_behind(&self, whole: Rect, on: &mut Sketch<'_>) {
+        const BLACK: Rgb = Rgb::new(0, 0, 0);
+        const OVER_THE_HILLS: f32 = 0.12;
+        const OVER_A_PICTURE: f32 = 0.5;
+
+        let veil = if self.scenery.is_of_the_theme() {
+            OVER_THE_HILLS
+        } else {
+            OVER_A_PICTURE
+        };
+
+        self.scenery.draw(whole, on);
+        on.faded(whole, BLACK, veil, 0.0);
+    }
+
+    fn view(&self) -> Element<Message> {
+        if !self.is_the_one() || self.leaves {
+            return Greeting::Hung(Hung {
+                column: Vec::new(),
+                corner: Vec::new(),
+            })
+            .into();
+        }
+
+        Greeting::Arriving(
+            "column",
+            Greeting::Hung(Hung {
+                column: self.column(),
+                corner: self.corner(),
+            })
+            .into(),
+        )
+        .into()
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
+        match name {
+            DESKTOPS => Some(self.leaf_of_desktops()),
+            KEYBOARD => Some(self.leaf_of_layouts()),
+            POWER => Some(self.leaf_of_ends()),
+            _ => None,
+        }
+    }
+
+    fn is_a_list(&self, _: &str) -> bool {
+        true
+    }
+
+    fn hears(
+        &mut self,
+        input: Input<'_>,
+        _: Rect,
+        _: &Measure,
+        desk: &mut Desk<Message>,
+    ) -> Heeded {
+        match input {
+            Input::Held(held) if held.has(Modifiers::CAPS_LOCK) != self.has_caps_lock => {
+                desk.post().send(Message::CapsLock(!self.has_caps_lock));
+            }
+
+            Input::Pointed(Some(_)) if !self.is_the_one() => self
+                .host
+                .teller
+                .crew
+                .tell_all(&Message::PointedAtOn(self.screen.clone())),
+
+            _ => {}
+        }
+
+        Heeded::Not
+    }
+
+    fn commands(&self) -> Vec<Command<Message>> {
+        vec![
+            Command::new(Icon::Close, words::clear(), Message::Clear)
+                .on(Chord::new(Modifiers::NONE, Key::Escape)),
+        ]
+    }
+
+    fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
+        match message {
+            Message::Ready => {}
+            Message::SeatsChanged => self.leads = None,
+            Message::Minute(now) => self.now = now,
+            Message::Told(told) => self.heard(told, desk),
+            Message::Looks(looks) => self.looks = looks,
+            Message::Battery(battery) => self.battery = battery,
+            Message::Ends(ends) => self.ends = ends,
+            Message::CapsLock(is_on) => self.has_caps_lock = is_on,
+            Message::Shows => self.is_hidden = !self.is_hidden,
+            Message::Try => self.try_it(),
+            Message::Person(person) => self.choose(person),
+            Message::From(first) => self.first_shown = first,
+
+            Message::PointedAtOn(screen) => {
+                self.leads = Some(screen == self.screen);
+                self.typed.clear();
+            }
+
+            Message::Clear => {
+                self.typed.clear();
+                self.is_hidden = true;
+            }
+
+            Message::Typed(typed) => {
+                self.typed = typed;
+                self.says_the_layout = false;
+
+                if matches!(
+                    self.answer,
+                    Answer::Wrong { .. }
+                        | Answer::NoSuchDesktop
+                        | Answer::Refused(Refusal::CannotBeChecked)
+                ) {
+                    self.answer = Answer::Awaited;
+                }
+            }
+
+            Message::Desktop(desktop) => {
+                if let Some(person) = self.person().map(|person| person.name.clone()) {
+                    self.desktops.insert(person, desktop);
+                }
+
+                desk.leave_the_leaf();
+            }
+
+            Message::Layout(place) => {
+                let chosen = self.layouts.get(place).cloned();
+
+                desk.leave_the_leaf();
+
+                if let Some(layout) = chosen {
+                    self.says_the_layout = true;
+                    self.use_the_layout(&layout);
+                }
+            }
+
+            Message::End(end) => {
+                desk.leave_the_leaf();
+                end.begin(|why| eprintln!("vde-greeter: the computer stays on: {why}"));
+            }
+
+            Message::Tick => {
+                if let Answer::MustWait { until } = self.answer {
+                    if until > Instant::now() {
+                        tick(desk);
+                    } else {
+                        self.answer = Answer::Awaited;
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Greeter {
+    fn use_the_layout(&mut self, layout: &Layout) {
+        let changed = Settings::change(|settings| {
+            settings.keyboard.layout = Some(layout.layout.clone());
+            settings.keyboard.variant.clone_from(&layout.variant);
+        });
+
+        match changed {
+            Ok(settings) => self.settings = settings,
+            Err(error) => eprintln!("vde-greeter: the keyboard stays as it is: {error}"),
+        }
+    }
+}
+
+impl Drop for Greeter {
+    fn drop(&mut self) {
+        self.seat = None;
+        self.host.teller.crew.tell_all(&Message::SeatsChanged);
+    }
+}
+
+pub fn dress_of(settings: &Settings) -> Dress {
+    Dress {
+        theme: settings.icons.theme.clone(),
+        folders: settings.folders(),
+        is_on_dark: true,
+        accent: Some(settings.accent_on_dark()),
+    }
+}
+
+fn offered(settings: &Settings) -> Vec<Layout> {
+    let known = Layout::all();
+    let everywhere = [("us".to_owned(), String::new())];
+    let wished = Console::here()
+        .layouts()
+        .into_iter()
+        .chain(settings.keyboard.layouts())
+        .chain(everywhere);
+
+    chosen_from(&known, wished)
+}
+
+fn chosen_from(known: &[Layout], wished: impl Iterator<Item = (String, String)>) -> Vec<Layout> {
+    let mut offered: Vec<Layout> = Vec::new();
+
+    for wished in wished {
+        let found = known.iter().find(|layout| is_it(layout, &wished));
+
+        if let Some(found) = found.filter(|found| !offered.contains(found)) {
+            offered.push(found.clone());
+        }
+    }
+
+    offered
+}
+
+fn is_it(layout: &Layout, (name, variant): &(String, String)) -> bool {
+    layout.layout == *name && layout.variant == *variant
+}
+
+fn sign_of(desktop: &Desktop) -> Icon {
+    if desktop.id == "vde" {
+        Icon::Start
+    } else {
+        Icon::Screen
+    }
+}
+
+fn listed(wide: f32, rows: Vec<Element<Message>>) -> Leaf<Message> {
+    const TALLEST: f32 = 420.0;
+
+    Leaf {
+        view: Element::close(rows),
+        wide,
+        tallest: TALLEST,
+    }
+}
+
+fn tick(desk: &Desk<Message>) {
+    const A_WHILE: Duration = Duration::from_millis(500);
+
+    let post = desk.post();
+
+    thread::spawn(move || {
+        thread::sleep(A_WHILE);
+        post.send(Message::Tick);
+    });
+}
+
+fn go_soon() {
+    thread::spawn(|| {
+        thread::sleep(GOES_WITHIN);
+        process::exit(0);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        sync::mpsc::{Receiver, channel},
+        time::Duration,
+    };
+
+    use vde_core::Secret;
+    use vde_greet::{Desktop, Ending, Guest, Refusal, Welcome};
+    use vde_toolkit::{App, Desk, Tone};
+
+    use super::{Greeter, Host, Message, Teller};
+    use crate::talk::{Attempt, Talk, Told};
+
+    fn guest(name: &str, desktop: Option<&str>) -> Guest {
+        Guest {
+            name: name.to_owned(),
+            called: name.to_owned(),
+            picture: None,
+            desktop: desktop.map(str::to_owned),
+        }
+    }
+
+    fn desktop(id: &str) -> Desktop {
+        Desktop {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            speaks_x11: false,
+        }
+    }
+
+    fn at_the_door(last: Option<Ending>) -> (Greeter, Desk<Message>, Receiver<Attempt>) {
+        let (asks, asked) = channel();
+        let host = Host {
+            teller: Teller::default(),
+            talk: Talk::heard_by(asks),
+        };
+        let mut greeter = Greeter::new(host, None);
+        let mut desk = Desk::default();
+        let welcome = Welcome {
+            people: vec![
+                guest("ada", Some("plasma")),
+                guest("grace", Some("gone")),
+                guest("alan", None),
+            ],
+            desktops: vec![desktop("vde"), desktop("plasma")],
+            last,
+        };
+
+        greeter.update(Message::Told(Told::Welcome(welcome)), &mut desk);
+        (greeter, desk, asked)
+    }
+
+    fn chosen(greeter: &Greeter) -> &str {
+        greeter.desktop().unwrap().id.as_str()
+    }
+
+    #[test]
+    fn each_person_is_offered_the_desktop_they_had_and_keeps_the_one_they_choose() {
+        let (mut greeter, mut desk, _asked) = at_the_door(None);
+
+        assert_eq!(chosen(&greeter), "plasma");
+
+        greeter.update(Message::Person(1), &mut desk);
+        assert_eq!(chosen(&greeter), "vde");
+
+        greeter.update(Message::Desktop("plasma".to_owned()), &mut desk);
+        assert_eq!(chosen(&greeter), "plasma");
+
+        greeter.update(Message::Person(2), &mut desk);
+        assert_eq!(chosen(&greeter), "vde");
+
+        greeter.update(Message::Person(1), &mut desk);
+        assert_eq!(chosen(&greeter), "plasma");
+    }
+
+    #[test]
+    fn a_password_is_asked_about_once_and_never_kept() {
+        let (mut greeter, mut desk, asked) = at_the_door(None);
+
+        greeter.update(Message::Typed(Secret::of("right")), &mut desk);
+        greeter.update(Message::Try, &mut desk);
+        greeter.update(Message::Try, &mut desk);
+
+        let attempt = asked.try_recv().unwrap();
+
+        assert_eq!(attempt.user, "ada");
+        assert_eq!(attempt.desktop, "plasma");
+        assert_eq!(attempt.password, Secret::of("right"));
+        assert!(asked.try_recv().is_err());
+        assert_eq!(greeter.typed, Secret::default());
+    }
+
+    #[test]
+    fn what_was_typed_for_one_person_is_not_tried_for_another() {
+        let (mut greeter, mut desk, _asked) = at_the_door(None);
+
+        greeter.update(Message::Typed(Secret::of("right")), &mut desk);
+        greeter.update(Message::Person(2), &mut desk);
+
+        assert_eq!(greeter.typed, Secret::default());
+    }
+
+    #[test]
+    fn who_guesses_too_often_is_told_to_wait_and_not_asked_about_meanwhile() {
+        let (mut greeter, mut desk, asked) = at_the_door(None);
+        let again_in = Duration::from_secs(8);
+
+        greeter.update(
+            Message::Told(Told::Refused(Refusal::Wrong { again_in })),
+            &mut desk,
+        );
+        greeter.update(Message::Try, &mut desk);
+
+        let word = greeter.word().unwrap();
+
+        assert_eq!(word.tone, Tone::Warning);
+        assert_eq!(word.text, "Too many tries. Again in 8 s");
+        assert!(asked.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_desktop_that_closed_at_once_is_told_to_the_one_who_began_it_until_they_try_again() {
+        let (mut greeter, mut desk, _asked) = at_the_door(Some(Ending {
+            user: "ada".to_owned(),
+            desktop: "Plasma".to_owned(),
+            ended_at_once: true,
+        }));
+
+        assert_eq!(greeter.closed_at_once(), Some("Plasma"));
+
+        greeter.update(Message::Person(1), &mut desk);
+        assert_eq!(greeter.closed_at_once(), None);
+
+        greeter.update(Message::Person(0), &mut desk);
+        greeter.update(Message::Try, &mut desk);
+        assert_eq!(greeter.closed_at_once(), None);
+    }
+}

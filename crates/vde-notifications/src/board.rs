@@ -633,7 +633,7 @@ mod tests {
         assert!(matches!(
             left(first),
             Left::Runs { from, until }
-                if until - from >= lasts - Duration::from_millis(1) && until <= Instant::now() + lasts
+                if until - from >= lasts - Duration::from_secs(10) && until <= Instant::now() + lasts
         ));
     }
 

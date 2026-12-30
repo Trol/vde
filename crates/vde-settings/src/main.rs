@@ -15,7 +15,8 @@ use std::{
 };
 
 use vde_config::{
-    ADMINISTRATORS_FILE, Administrator, Lock, Notifiers, Page, Screen, Settings, Trial, Watch,
+    ADMINISTRATORS_FILE, Administrator, Layout, Lock, Notifiers, Page, Screen, Settings, Trial,
+    Watch,
 };
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Picture, Size};
@@ -41,8 +42,7 @@ use crate::{
         connection_of,
         connections::{Connections, Heard},
         defaults::{self, Defaults},
-        icon_of,
-        keyboard::{self, Layout},
+        icon_of, keyboard,
         picker::{self, Own},
         screens::{Known, Screens},
         sheet_of,
@@ -153,7 +153,7 @@ impl Choices {
             fixed_fonts: fonts.fixed_families(),
             icon_themes: vde_programs::icon_themes(),
             pointer_themes: vde_programs::pointer_themes(),
-            layouts: keyboard::layouts(),
+            layouts: Layout::all(),
         }
     }
 }

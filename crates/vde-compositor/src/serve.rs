@@ -15,14 +15,13 @@ use rustix::{
     time::{ClockId, clock_gettime},
 };
 use vde_config::{
-    Bindings, Clicks, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer, Settings, Stands,
-    SuperAlone, Text, TitleBars, Trial, Varies, Watch, When, WishedMode,
+    Bindings, Clicks, Console, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer,
+    Settings, Stands, SuperAlone, Text, TitleBars, Trial, Varies, Watch, When, WishedMode,
 };
 use vde_core::{Edge, Scale};
 use vde_dates::{Place, warmth_changes_after};
 use vde_input::{
-    Chords, Command, Console, Device, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts,
-    TouchManner,
+    Chords, Command, Device, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts, TouchManner,
 };
 use vde_kms::{Found, Timelines, cards};
 use vde_protocol::server::vde_shell_v1::Way;

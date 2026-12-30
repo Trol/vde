@@ -29,6 +29,7 @@ sound = Ton
 notifications = Benachrichtigungen
 do-not-disturb = Nicht stören
 lock = Sperren
+caps-lock-is-on = Die Feststelltaste ist an
 sleep = Bereitschaft
 restart = Neu starten
 turn-off = Ausschalten

@@ -4,6 +4,7 @@ mod canvas;
 mod cards;
 mod editor;
 mod framed;
+mod greeting;
 mod news;
 mod offers;
 mod plates;
@@ -864,7 +865,9 @@ impl<M: Clone> Pen<'_, '_, M> {
                 let is_text = matches!(inner.bare(), Element::Text(_) | Element::Lines(_));
                 let behind = self.behind;
 
-                if self.look.raised == Some(*leaf) {
+                let lights_itself = matches!(inner.bare(), Element::Greeting(_));
+
+                if self.look.raised == Some(*leaf) && !lights_itself {
                     let around = if is_text {
                         self.around_text(rect)
                     } else {
@@ -888,6 +891,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             Element::Editor(editor) => self.draw_editor(editor, rect),
             Element::Quick(quick) => self.draw_quick(quick, rect, who),
+            Element::Greeting(greeting) => self.draw_a_greeting(greeting, rect, who),
 
             Element::Lettered(lettered, inner) => {
                 self.target(
@@ -2266,7 +2270,10 @@ impl<M: Clone> Pen<'_, '_, M> {
 pub fn around_of<M>(root: &Element<M>, around: (f32, f32)) -> (f32, f32) {
     if matches!(
         root,
-        Element::Framed(_) | Element::Railed(_) | Element::Several(Way::Flush, _)
+        Element::Framed(_)
+            | Element::Railed(_)
+            | Element::Greeting(_)
+            | Element::Several(Way::Flush, _)
     ) {
         (0.0, 0.0)
     } else {
@@ -2513,6 +2520,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Parting => f32::MAX,
 
         Element::Quick(quick) => quick::wide_of(quick, measure),
+        Element::Greeting(greeting) => greeting::wide_of(greeting, measure),
     }
 }
 
@@ -2658,6 +2666,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Zoom(_) => row(CONTROL),
         Element::Progress(_) => measure.of(2.0 * PROGRESS),
         Element::Quick(quick) => quick::tall_of(quick, width, measure),
+        Element::Greeting(greeting) => greeting::tall_of(greeting, width, measure),
     }
 }
 

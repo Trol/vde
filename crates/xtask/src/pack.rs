@@ -8,13 +8,15 @@ use xtask::{Error, Result};
 
 use crate::run::lay_the_pointers;
 
-const PROGRAMS: [&str; 17] = [
+const PROGRAMS: [&str; 19] = [
     "vde-cast",
     "vde-clipboard",
     "vde-compositor",
     "vde-consent",
+    "vde-dm",
     "vde-editor",
     "vde-files",
+    "vde-greeter",
     "vde-helper",
     "vde-launcher",
     "vde-lock",
@@ -27,7 +29,7 @@ const PROGRAMS: [&str; 17] = [
     "vde-wallpaper",
     "vde-x11",
 ];
-const PLACES: [(&str, &str); 12] = [
+const PLACES: [(&str, &str); 13] = [
     ("LICENSE", "usr/share/licenses/vde"),
     (
         "crates/vde-widgets/assets/phosphor/LICENSE",
@@ -46,6 +48,13 @@ const PLACES: [(&str, &str); 12] = [
     ("packaging/vde-portals.conf", "usr/share/xdg-desktop-portal"),
     ("packaging/vde.policy", "usr/share/polkit-1/actions"),
     ("packaging/vde-session.target", "usr/lib/systemd/user"),
+    ("packaging/vde-dm.service", "usr/lib/systemd/system"),
+];
+const RENAMED: [(&str, &str, &str); 4] = [
+    ("packaging/vde-login.pam", "etc/pam.d", "vde-login"),
+    ("packaging/vde-greeter.pam", "etc/pam.d", "vde-greeter"),
+    ("packaging/vde.sysusers", "usr/lib/sysusers.d", "vde.conf"),
+    ("packaging/vde.tmpfiles", "usr/lib/tmpfiles.d", "vde.conf"),
 ];
 
 const HAVE_ICONS: [&str; 4] = ["vde-editor", "vde-files", "vde-settings", "vde-shot"];
@@ -79,6 +88,10 @@ fn all_put(workspace: &Path, into: &Path) -> Result<()> {
 
     for (file, place) in PLACES {
         put(&workspace.join(file), &into.join(place), IS_READ)?;
+    }
+
+    for (file, place, name) in RENAMED {
+        put_as(&workspace.join(file), &into.join(place), name, IS_READ)?;
     }
 
     for (icon, name, place) in icons() {
@@ -143,11 +156,11 @@ fn put_as(file: &Path, folder: &Path, name: &str, mode: u32) -> Result<()> {
 mod tests {
     use std::{collections::BTreeSet, fs, path::Path};
 
-    use super::{PLACES, PROGRAMS, icons};
+    use super::{PLACES, PROGRAMS, RENAMED, icons};
 
     #[test]
     fn every_program_that_does_something_is_packed() {
-        const STAYS_HERE: [&str; 4] = ["xtask", "vde-dm", "vde-greeter", "vde-pointers"];
+        const STAYS_HERE: [&str; 2] = ["xtask", "vde-pointers"];
 
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let programs: BTreeSet<String> = fs::read_dir(crates)
@@ -165,7 +178,9 @@ mod tests {
     fn everything_that_is_packed_is_there() {
         let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
 
-        for (file, _) in PLACES {
+        let renamed = RENAMED.map(|(file, ..)| file);
+
+        for file in PLACES.map(|(file, _)| file).into_iter().chain(renamed) {
             assert!(workspace.join(file).is_file(), "{file}");
         }
 

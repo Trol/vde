@@ -20,6 +20,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Purpose {
     Window { has_a_program: bool },
+    Login,
     Test,
 }
 
@@ -113,23 +114,17 @@ pub fn shown(program: &[String]) -> Result<()> {
 
     fs::write(&path, noted).map_err(|source| Error::Write { path, source })?;
 
-    let mut machine = Machine::started(Purpose::Window {
+    Machine::started(Purpose::Window {
         has_a_program: !program.is_empty(),
-    })?;
+    })?
+    .closed()
+}
 
-    let status = machine.qemu.0.wait().map_err(|source| Error::Spawn {
-        program: "qemu-system-x86_64",
-        source,
-    })?;
+pub fn logged_in() -> Result<()> {
+    println!("== a window with the login screen of VDE in it");
+    println!("   The password is vde. Closing the window ends it.");
 
-    if status.success() {
-        Ok(())
-    } else {
-        Err(Error::StepFailed {
-            step: "virtual machine",
-            code: status.code(),
-        })
-    }
+    Machine::started(Purpose::Login)?.closed()
 }
 
 pub fn tested() -> Result<()> {
@@ -186,9 +181,10 @@ impl Machine {
                 has_a_program: true,
             } => "program",
             Purpose::Window { .. } => "window",
+            Purpose::Login => "login",
             Purpose::Test => "test",
         };
-        let settings = settings().filter(|_| purpose != Purpose::Test);
+        let settings = settings().filter(|_| matches!(purpose, Purpose::Window { .. }));
         let mut qemu = Command::new("qemu-system-x86_64");
 
         qemu.current_dir(&folder.0)
@@ -223,7 +219,7 @@ impl Machine {
             .stdin(Stdio::null());
 
         match purpose {
-            Purpose::Window { .. } => {
+            Purpose::Window { .. } | Purpose::Login => {
                 qemu.args(["-display", "sdl,gl=on"]).args(["-name", "VDE"]);
             }
 
@@ -240,6 +236,22 @@ impl Machine {
             folder,
             boot_log,
         })
+    }
+
+    fn closed(mut self) -> Result<()> {
+        let status = self.qemu.0.wait().map_err(|source| Error::Spawn {
+            program: "qemu-system-x86_64",
+            source,
+        })?;
+
+        if status.success() {
+            Ok(())
+        } else {
+            Err(Error::StepFailed {
+                step: "virtual machine",
+                code: status.code(),
+            })
+        }
     }
 
     fn press(&self, commands: &[&str]) -> Result<()> {

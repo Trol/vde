@@ -12,7 +12,9 @@ What is described here and not built yet is marked *(open)*, and is in [`ROADMAP
 
 ```
 vde-dm                root: checks passwords, starts sessions
-  ├── vde-greeter         the login screen, unprivileged
+  ├── vde-session         one for the login screen, as an account that can do nothing else
+  │     ├── vde-compositor      vital, locked from its first picture to its last
+  │     └── vde-greeter         vital: the login screen
   └── vde-session         one for each login: holds the display's socket, supervises
         ├── vde-compositor      vital: screens, input, windows
         ├── vde-wallpaper       replaceable
@@ -30,7 +32,7 @@ vde-shot                        started for each picture of the screen, and to m
 vde-cast                        started for each screen or window that a program is shown
 ```
 
-`vde-dm` starting the greeter and the session is *(open)*.
+`vde-dm` is one way in. Any other display manager can begin `vde-session` too, and `vde-dm` begins any other desktop.
 
 ## Staying up
 
@@ -404,8 +406,27 @@ while a compositor is on its way. It shows the wallpaper, dimmed, by the same co
 named screen so each screen can have its own picture, painted wall, or fitting (filled, fitted, centred, or tiled).
 
 **A password is checked by `unix_chkpwd`**, the small helper of PAM that may read the passwords, so neither the lock nor
-anything it is built of has to. The session is locked by Super+L, by logind, before the machine sleeps and once the screens
+anything it is built of has to, and `vde-dm` asks it in the same way. The session is locked by Super+L, by logind, before the machine sleeps and once the screens
 went dark.
+
+## Logging in
+
+**`vde-dm` is small, and draws and links nothing it could do without.** It has no D-Bus and no PAM in it. It reads who may log in and
+which desktops are installed (`wayland-sessions`, `xsessions`), has passwords checked by `unix_chkpwd`, and has systemd
+begin what it wants begun. Each wrong password makes the next try for that person wait longer, up to 15 s, and nobody else.
+
+**The login screen is a session of its own**: `vde-session --greeter`, as the account `vde-greeter`. Its compositor
+begins locked and nothing in it can unlock it, so no window of any program is ever shown there. `vde-greeter` draws the screen
+and asks `vde-dm` over a socket that only its account may open, and which believes only that account. It says a name, a password and
+a desktop, and learns no more than whether that was right.
+
+**Both sessions are units of systemd**, begun by `systemd-run` with `PAMName=`. So systemd opens the PAM session, logind
+knows it, it has a console of its own (7), and everything in it goes when it ends. Console 1 keeps its plain login,
+and is shown when the login screen fails five times in a row. `vde-dm` started anew finds a session that is open, and waits for it.
+
+**A desktop is begun by the login shell of its person**, after `/etc/profile` was read, and with `/usr/bin` on its path whatever the
+machine's settings say. One of X11 gets its server by `startx`, and is offered only where that is installed. What each
+person used last is remembered. A desktop that closes within seconds is told of at the login screen.
 
 ## Crates
 
@@ -428,7 +449,8 @@ vde-session           bin
 vde-x11               bin: the window manager of programs that speak X11
   └── vde-protocol
 vde-dm, vde-greeter   bins
-  └── vde-greet           what they say to each other, and the order it goes in
+  ├── vde-greet           what they say to each other, and the order it goes in
+  └── vde-password        a password checked by PAM's helper, how long a guess must wait, who may log in
 the shell and applications    bins
   └── vde-toolkit         elements, layout, the loop of an application
         ├── vde-render
@@ -704,7 +726,7 @@ Every program lies in `/usr/lib/vde` beside the others, since they find each oth
 `packaging` holds what the rest of a system reads: the entry of the login screen, that of the portal, the entries of the
 two applications, the policy and `vde-session.target`, by which services of the person that belong to a graphical session
 begin and end with it. `cargo xtask pack` puts all of that in place below a folder, and nothing else knows where it lies.
-`/etc/vde/protocols.toml` is the administrator's to write; VDE ships none. `setsid` of util-linux has to be there.
+`vde-dm.service` lies there too and is off until somebody turns it on. `/etc/vde/protocols.toml` is the administrator's to write; VDE ships none. `setsid` of util-linux has to be there.
 
 Who sits at the machine opens a share without a password: `vde-helper` mounts it for that person alone, in a folder of
 theirs, without devices and without programs that gain rights. Work in the folders of the system asks for one.
@@ -739,7 +761,8 @@ The EDID, the colour conversions and the frame clock are VDE's own.
 
 ## Security
 
-- `vde-dm` alone is root, and draws nothing. The greeter that does is unprivileged and only asks.
+- `vde-dm` alone is root, and draws nothing. The greeter that does is unprivileged and only asks. Its unit takes from `vde-dm` all
+  rights but reading the passwords, owning its socket and writing to the audit, and all folders but its own.
 - `Login` starts a session only after a password was granted, once for each grant; anything out of turn puts it
   back to the start.
 - Every password in the desktop (login, lock, polkit, shares, drives, Wi-Fi and Bluetooth) is held in `Secret`

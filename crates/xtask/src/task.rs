@@ -10,6 +10,7 @@ cargo xtask <task>
   test    every test, through nextest
   vm      VDE in a window, in a virtual machine with this machine's GPU;
           `cargo xtask vm kwrite` opens a program in it
+  vm-login the same from the login screen on, where the password is `vde`
   vm-test a session in a virtual machine, its parts killed and its console switched
   pack    every program built for good and put where a system wants it, below
           `target/pack` or the folder named after it
@@ -24,6 +25,7 @@ pub enum Task {
     Lint,
     Test,
     Vm,
+    VmLogin,
     VmTest,
     Pack,
     Help,
@@ -108,7 +110,7 @@ impl Task {
             Self::Audit => &[AUDIT],
             Self::Lint => &[LINT],
             Self::Test => &[TEST],
-            Self::Vm | Self::VmTest => &[BUILD],
+            Self::Vm | Self::VmLogin | Self::VmTest => &[BUILD],
             Self::Pack => &[RELEASE],
             Self::Help => &[],
         }
@@ -127,6 +129,7 @@ pub fn parsed(words: impl IntoIterator<Item = String>) -> Result<Asked> {
         "lint" => Task::Lint,
         "test" => Task::Test,
         "vm" => Task::Vm,
+        "vm-login" => Task::VmLogin,
         "vm-test" => Task::VmTest,
         "pack" => Task::Pack,
         "help" => Task::Help,

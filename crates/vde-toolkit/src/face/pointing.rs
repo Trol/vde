@@ -1219,7 +1219,10 @@ impl<A: App> Face<A> {
         }
 
         let Some(target) = self.page.at(x, y) else {
-            self.focused = None;
+            if self.app.place() != Place::Lock {
+                self.focused = None;
+            }
+
             return;
         };
         let who = target.who;

@@ -34,12 +34,18 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-session", &["vde-core", "vde-supervisor"]),
     ("vde-x11", &["vde-core", "vde-protocol"]),
     ("vde-pointers", &["vde-core", "vde-picture"]),
-    ("vde-dm", &["vde-core", "vde-greet", "vde-supervisor"]),
+    ("vde-dm", &["vde-core", "vde-greet", "vde-password"]),
+    ("vde-password", &["vde-core"]),
     (
         "vde-greeter",
         &[
             "vde-core",
+            "vde-dates",
             "vde-greet",
+            "vde-picture",
+            "vde-programs",
+            "vde-scenery",
+            "vde-status",
             "vde-toolkit",
             "vde-words",
             "vde-words-build",
@@ -50,6 +56,7 @@ const ALLOWED: Allowed<'static> = &[
         &[
             "vde-core",
             "vde-dates",
+            "vde-password",
             "vde-scenery",
             "vde-status",
             "vde-toolkit",

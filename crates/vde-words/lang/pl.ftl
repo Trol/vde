@@ -29,6 +29,7 @@ sound = Dźwięk
 notifications = Powiadomienia
 do-not-disturb = Nie przeszkadzać
 lock = Zablokuj
+caps-lock-is-on = Caps Lock jest włączony
 sleep = Uśpij
 restart = Uruchom ponownie
 turn-off = Wyłącz

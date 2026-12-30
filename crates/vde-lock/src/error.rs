@@ -1,24 +1,15 @@
-use std::io;
-
-use crate::words;
-
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("nobody in /etc/passwd has the number {person}")]
-    Nobody { person: u32 },
-    #[error("unix_chkpwd, which knows whether a password is right, is not here")]
-    NoChecker,
-    #[error("{}", words::not_asked())]
-    NotAsked {
-        #[source]
-        source: io::Error,
-    },
     #[error("unix_chkpwd does not know {name} and said {said}")]
     NotKnown { name: String, said: i32 },
+    #[error("the account of {name} has run out, so its password opens nothing")]
+    HasExpired { name: String },
     #[error("the lock was closed while the session is locked")]
     Closed,
+    #[error(transparent)]
+    Password(#[from] vde_password::Error),
     #[error(transparent)]
     Toolkit(#[from] vde_toolkit::Error),
     #[error(transparent)]

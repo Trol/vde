@@ -1,6 +1,7 @@
 mod about;
 mod alone;
 mod app;
+mod crew;
 mod desk;
 mod desktop;
 mod editor;
@@ -8,6 +9,7 @@ mod element;
 mod error;
 mod extent;
 mod face;
+mod greeting;
 pub mod machine;
 mod mirror;
 mod news;
@@ -41,6 +43,7 @@ pub use crate::{
         once_there_is_a_screen, own_name, reached, run, run_on_each_named_screen,
         run_on_each_screen, run_on_every_screen,
     },
+    crew::{Crew, Seat},
     desk::{Desk, Post, Wish},
     element::{
         Afloat, Aside, BarButton, Button, Canvas, Cell, Choice, Column, Crumb, Dialog, Drawn,
@@ -51,6 +54,7 @@ pub use crate::{
     },
     error::{Error, Result},
     extent::Extent,
+    greeting::{Face, Greeting, Guest, Hangs, Hung, PasswordPill, Tag, Tried, Word},
     news::{Act, Art, Caption, Cut, Left, Level, Lies, News, Reply, Weight},
     own::{OwnAsked, OwnSettings, Rows},
     picking::{Carried, Chosen, Pick, Picks},

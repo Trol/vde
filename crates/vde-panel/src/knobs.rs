@@ -8,11 +8,12 @@ use std::{
 
 use vde_status::{Brightness, Device, Said};
 use vde_toolkit::{
+    Crew,
     config::{Pictures, Settings},
     wayland::{Knob, Knobs, OpenWindow, Struck, windows_seen},
 };
 
-use crate::{Message, crew::Crew, words};
+use crate::{Message, words};
 
 const WAITS: Duration = Duration::from_millis(400);
 const BETWEEN: Duration = Duration::from_millis(60);

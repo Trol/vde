@@ -1,6 +1,4 @@
-use std::fs;
-
-use vde_config::{Clipboard, Keyboard, Settings};
+use vde_config::{Clipboard, Keyboard, Layout, Settings};
 use vde_toolkit::{Drops, Element, Setting, widgets::Icon};
 use vde_words::common;
 
@@ -38,75 +36,6 @@ const CAPITALS: [(Said, &str); 4] = [
     (words::nothing, "caps:none"),
 ];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Layout {
-    pub name: String,
-    pub layout: String,
-    pub variant: String,
-}
-
-pub fn layouts() -> Vec<Layout> {
-    const KNOWN: &str = "/usr/share/X11/xkb/rules/evdev.lst";
-
-    listed_in(&fs::read_to_string(KNOWN).unwrap_or_default())
-}
-
-fn listed_in(text: &str) -> Vec<Layout> {
-    let mut within = "";
-    let mut layouts = Vec::new();
-
-    for line in text.lines() {
-        if let Some(name) = line.strip_prefix('!') {
-            within = name.trim();
-            continue;
-        }
-
-        let Some((code, name)) = line.trim().split_once(char::is_whitespace) else {
-            continue;
-        };
-        let name = name.trim();
-
-        match within {
-            "layout" => layouts.push(Layout {
-                name: name.to_owned(),
-                layout: code.to_owned(),
-                variant: String::new(),
-            }),
-
-            "variant" => {
-                if let Some((layout, name)) = name.split_once(": ") {
-                    layouts.push(Layout {
-                        name: name.to_owned(),
-                        layout: layout.to_owned(),
-                        variant: code.to_owned(),
-                    });
-                }
-            }
-
-            _ => {}
-        }
-    }
-
-    layouts.sort_by_cached_key(|layout| layout.name.to_lowercase());
-    layouts
-}
-
-fn used_by(keyboard: &Keyboard) -> Vec<(String, String)> {
-    let mut variants = keyboard.variant.split(',');
-
-    keyboard
-        .layout
-        .iter()
-        .flat_map(|layouts| layouts.split(','))
-        .map(|layout| {
-            let variant = variants.next().unwrap_or_default();
-
-            (layout.trim().to_owned(), variant.trim().to_owned())
-        })
-        .filter(|(layout, _)| !layout.is_empty())
-        .collect()
-}
-
 fn use_these(keyboard: &mut Keyboard, used: &[(String, String)]) {
     let joined = |part: fn(&(String, String)) -> &str| {
         used.iter().map(part).collect::<Vec<&str>>().join(",")
@@ -125,7 +54,7 @@ pub fn added(layout: &Layout) -> Change {
     let added = (layout.layout.clone(), layout.variant.clone());
 
     Change::by(move |settings| {
-        let mut used = used_by(&settings.keyboard);
+        let mut used = settings.keyboard.layouts();
 
         if !used.contains(&added) {
             used.push(added.clone());
@@ -136,7 +65,7 @@ pub fn added(layout: &Layout) -> Change {
 }
 
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
-    let used = used_by(&app.settings.keyboard);
+    let used = app.settings.keyboard.layouts();
     let mut layouts: Vec<Row> = used
         .iter()
         .enumerate()
@@ -243,7 +172,7 @@ fn row_of(place: usize, (layout, variant): &(String, String), known: &[Layout]) 
             |known| known.name.clone(),
         );
     let remove = Change::by(move |settings| {
-        let mut used = used_by(&settings.keyboard);
+        let mut used = settings.keyboard.layouts();
 
         if place < used.len() {
             used.remove(place);
@@ -252,7 +181,7 @@ fn row_of(place: usize, (layout, variant): &(String, String), known: &[Layout]) 
         use_these(&mut settings.keyboard, &used);
     });
     let first = Change::by(move |settings| {
-        let mut used = used_by(&settings.keyboard);
+        let mut used = settings.keyboard.layouts();
 
         if place < used.len() {
             used.swap(0, place);
@@ -312,13 +241,13 @@ fn option(
 
 #[cfg(test)]
 mod tests {
-    use vde_config::Settings;
+    use vde_config::{Layout, Settings};
 
-    use super::{Layout, added, listed_in, used_by};
+    use super::added;
 
     #[test]
     fn layouts_are_listed_by_name_and_added_with_their_variant() {
-        let layouts = listed_in(
+        let layouts = Layout::listed_in(
             "! model\n  pc105  Generic\n\n! layout\n  us  English (US)\n  it  Italian\n\n\
              ! variant\n  intl  us: English (US, intl.)\n\n! option\n  grp  Switching\n",
         );
@@ -342,6 +271,6 @@ mod tests {
 
         assert_eq!(settings.keyboard.layout.as_deref(), Some("it,us"));
         assert_eq!(settings.keyboard.variant, ",intl");
-        assert_eq!(used_by(&settings.keyboard).len(), 2);
+        assert_eq!(settings.keyboard.layouts().len(), 2);
     }
 }

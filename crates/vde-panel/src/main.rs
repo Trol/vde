@@ -1,6 +1,5 @@
 mod beginning;
 mod calendar;
-mod crew;
 mod emblems;
 mod error;
 mod faces;
@@ -34,7 +33,8 @@ use vde_status::{
     Sound, Told,
 };
 use vde_toolkit::{
-    App, Choice, Desk, Element, Item, Leaf, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
+    App, Choice, Crew, Desk, Element, Item, Leaf, Place, Ready, Seat, Shuffle, Sign, Text, Tile,
+    Tone,
     config::{Aeroplane, Arranged, Buttons, Part, Settings},
     theme::Appearance,
     wayland::{Bell, Choosing, Desks, Knob, Open, OpenWindow, OpenWindows, Summons},
@@ -43,7 +43,6 @@ use vde_toolkit::{
 
 use crate::{
     calendar::Calendar,
-    crew::{Crew, Seat},
     emblems::Shelf,
     error::{Error, Result},
     faces::{Drawing, Faces, Found, Known},

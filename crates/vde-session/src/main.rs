@@ -27,7 +27,16 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
+    const SHOWS_THE_LOGIN_SCREEN: &str = "--greeter";
+
     let door = Door::opened(&door::runtime_folder()?)?;
+
+    if env::args().nth(1).as_deref() == Some(SHOWS_THE_LOGIN_SCREEN) {
+        door.begins_locked()?;
+
+        return outcome_of(Supervisor::new(parts::of_the_login_screen(&door)?)?.run()?);
+    }
+
     let x11 = X11Door::opened()
         .inspect_err(|error| {
             tracing::warn!(
@@ -50,7 +59,11 @@ fn done() -> Result<()> {
         the_login_ends();
     }
 
-    match ended? {
+    outcome_of(ended?)
+}
+
+fn outcome_of(ended: Ended) -> Result<()> {
+    match ended {
         Ended::Asked | Ended::LoggedOut => Ok(()),
         Ended::GaveUp { part } => Err(Error::GaveUp { part }),
     }

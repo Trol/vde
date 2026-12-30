@@ -2512,9 +2512,14 @@ dependencies = [
 name = "vde-dm"
 version = "0.1.0"
 dependencies = [
+ "parking_lot",
  "rustix",
  "thiserror 2.0.27",
+ "tracing",
+ "tracing-subscriber",
  "vde-core",
+ "vde-greet",
+ "vde-password",
 ]
 
 [[package]]
@@ -2573,14 +2578,28 @@ dependencies = [
 name = "vde-greet"
 version = "0.1.0"
 dependencies = [
+ "postcard",
+ "serde",
+ "thiserror 2.0.27",
  "vde-core",
+ "zeroize",
 ]
 
 [[package]]
 name = "vde-greeter"
 version = "0.1.0"
 dependencies = [
+ "jiff",
+ "parking_lot",
+ "rustix",
+ "thiserror 2.0.27",
  "vde-core",
+ "vde-dates",
+ "vde-greet",
+ "vde-picture",
+ "vde-programs",
+ "vde-scenery",
+ "vde-status",
  "vde-toolkit",
  "vde-words",
  "vde-words-build",
@@ -2637,6 +2656,7 @@ dependencies = [
  "thiserror 2.0.27",
  "vde-core",
  "vde-dates",
+ "vde-password",
  "vde-scenery",
  "vde-status",
  "vde-toolkit",
@@ -2680,6 +2700,15 @@ dependencies = [
  "vde-words",
  "vde-words-build",
  "vde-work",
+]
+
+[[package]]
+name = "vde-password"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "thiserror 2.0.27",
+ "vde-core",
 ]
 
 [[package]]
