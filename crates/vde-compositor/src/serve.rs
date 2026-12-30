@@ -17,7 +17,7 @@ use vde_core::Scale;
 use vde_input::{Command, Device, Input, Keys, Shortcuts};
 use vde_kms::{Timelines, cards};
 use vde_seat::{Control, DeviceId, Event, Seat};
-use vde_theme::Theme;
+use vde_theme::{Theme, Wear};
 
 use crate::{
     error::{Error, Result},
@@ -444,7 +444,7 @@ fn wishes_of(settings: &Settings) -> Wishes {
         .collect();
 
     Wishes {
-        ground: Theme::of(settings.appearance).ground,
+        ground: Wear::of(Theme::of(settings.appearance)).floor.into(),
         scales,
     }
 }

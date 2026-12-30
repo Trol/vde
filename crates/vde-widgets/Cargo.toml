@@ -1,0 +1,16 @@
+[package]
+name = "vde-widgets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+unicode-width.workspace = true
+vde-core.workspace = true
+vde-theme.workspace = true
+
+[lints]
+workspace = true

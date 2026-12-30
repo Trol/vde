@@ -2,10 +2,12 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("the compositor does not offer {}", missing.join(", "))]
-    CompositorLacks { missing: Vec<&'static str> },
-    #[error("the toolkit cannot open windows yet, so `{title}` was not shown")]
-    NoWindowsYet { title: String },
+    #[error("the compositor has no place yet for `{title}`, which is no window")]
+    NoPlaceYet { title: String },
+    #[error("the GPU draws none of the layouts the compositor takes")]
+    NoCommonLayout,
+    #[error("the compositor takes no pictures drawn by a GPU")]
+    NoPictures,
     #[error(transparent)]
     Config(#[from] vde_config::Error),
     #[error(transparent)]

@@ -1,0 +1,409 @@
+use std::{collections::HashMap, env, sync::Arc};
+
+use cosmic_text::{
+    Attrs, Buffer, CacheKey, CacheKeyFlags, FeatureTag, FontFeatures, FontSystem, LayoutGlyph,
+    Metrics as Lines, Shaping, SwashCache, SwashContent, Weight, Wrap,
+    fontdb::{Database, Family as Asked, Query},
+};
+use vde_core::{Point, Rect, Size};
+
+use crate::voice::{Family, Metrics, Voice};
+
+const PREFERRED: [&str; 7] = [
+    "Inter",
+    "Adwaita Sans",
+    "Noto Sans",
+    "Cantarell",
+    "Roboto",
+    "DejaVu Sans",
+    "Liberation Sans",
+];
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub struct GlyphId(CacheKey);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Glyph {
+    pub id: GlyphId,
+    pub at: Point,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shape {
+    pub area: Rect,
+    pub is_coloured: bool,
+    pub pixels: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Line {
+    pub width: f32,
+    glyphs: Vec<LayoutGlyph>,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+struct Spoken {
+    family: Family,
+    pixels: u32,
+    weight: u16,
+    features: Arc<[([u8; 4], u16)]>,
+}
+
+pub struct Fonts {
+    system: FontSystem,
+    scaler: SwashCache,
+    interface: String,
+    lines: HashMap<Spoken, HashMap<Box<str>, Arc<Line>>>,
+    measured: HashMap<Spoken, Metrics>,
+    kept: usize,
+}
+
+impl From<&Voice> for Spoken {
+    fn from(voice: &Voice) -> Self {
+        Self {
+            family: voice.family.clone(),
+            pixels: voice.pixels.to_bits(),
+            weight: voice.weight,
+            features: Arc::clone(&voice.features),
+        }
+    }
+}
+
+impl Line {
+    pub fn glyphs_from(&self, x: f32, baseline: f32) -> impl Iterator<Item = Glyph> {
+        self.glyphs.iter().map(move |glyph| {
+            let placed = glyph.physical((x, baseline), 1.0);
+
+            Glyph {
+                id: GlyphId(placed.cache_key),
+                at: Point {
+                    x: placed.x,
+                    y: placed.y,
+                },
+            }
+        })
+    }
+}
+
+impl Default for Fonts {
+    fn default() -> Self {
+        let mut installed = Database::new();
+
+        installed.load_system_fonts();
+
+        let family = PREFERRED
+            .into_iter()
+            .find(|name| {
+                let wanted = Query {
+                    families: &[Asked::Name(name)],
+                    ..Query::default()
+                };
+
+                installed.query(&wanted).is_some()
+            })
+            .map_or_else(
+                || installed.family_name(&Asked::SansSerif).to_owned(),
+                str::to_owned,
+            );
+        let language = env::var("LANG")
+            .ok()
+            .and_then(|told| Some(told.split(['.', '@']).next()?.replace('_', "-")))
+            .filter(|told| !matches!(told.as_str(), "" | "C" | "POSIX"))
+            .unwrap_or_else(|| "en".to_owned());
+
+        Self {
+            system: FontSystem::new_with_locale_and_db(language, installed),
+            scaler: SwashCache::new(),
+            interface: family,
+            lines: HashMap::new(),
+            measured: HashMap::new(),
+            kept: 0,
+        }
+    }
+}
+
+impl Fonts {
+    pub fn is_installed(&self, family: &str) -> bool {
+        let wanted = Query {
+            families: &[Asked::Name(family)],
+            ..Query::default()
+        };
+
+        self.system.db().query(&wanted).is_some()
+    }
+
+    pub fn families(&self) -> Vec<String> {
+        let mut families: Vec<String> = self
+            .system
+            .db()
+            .faces()
+            .filter_map(|face| Some(face.families.first()?.0.clone()))
+            .collect();
+
+        families.sort_unstable();
+        families.dedup();
+        families
+    }
+
+    pub fn line(&mut self, text: &str, voice: &Voice) -> Arc<Line> {
+        const MOST_KEPT: usize = 4096;
+
+        let spoken = Spoken::from(voice);
+
+        if let Some(known) = self.lines.get(&spoken).and_then(|lines| lines.get(text)) {
+            return Arc::clone(known);
+        }
+
+        if self.kept >= MOST_KEPT {
+            self.lines.clear();
+            self.kept = 0;
+        }
+
+        let line = Arc::new(self.set(text, voice));
+
+        self.kept += 1;
+        self.lines
+            .entry(spoken)
+            .or_default()
+            .insert(Box::from(text), Arc::clone(&line));
+        line
+    }
+
+    pub fn metrics(&mut self, voice: &Voice) -> Metrics {
+        const MOST_KEPT: usize = 512;
+
+        let spoken = Spoken::from(voice);
+
+        if let Some(known) = self.measured.get(&spoken) {
+            return *known;
+        }
+
+        if self.measured.len() >= MOST_KEPT {
+            self.measured.clear();
+        }
+
+        let metrics = self.measure(voice);
+
+        self.measured.insert(spoken, metrics);
+        metrics
+    }
+
+    fn measure(&mut self, voice: &Voice) -> Metrics {
+        const LETTER: &str = "0";
+        const CAPITAL: &str = "H";
+        const PART_IN_CAPITALS: f32 = 0.7;
+
+        let letter = self.set(LETTER, voice);
+        let capital = self.set(CAPITAL, voice);
+        let weight = Weight(voice.weight);
+
+        let Some(font) = letter
+            .glyphs
+            .first()
+            .and_then(|glyph| self.system.get_font(glyph.font_id, weight))
+        else {
+            return Metrics::default();
+        };
+        let whole = font.metrics();
+        let scale = voice.pixels / f32::from(whole.units_per_em).max(1.0);
+
+        let leading = (whole.leading * scale / 2.0).round();
+        let baseline = (whole.ascent * scale).ceil() + leading;
+        let drawn = capital
+            .glyphs_from(0.0, 0.0)
+            .find_map(|glyph| self.shape(glyph.id))
+            .map(|shape| -shape.area.origin.y as f32);
+
+        Metrics {
+            width: letter.width.round().max(1.0),
+            height: (baseline + (-whole.descent * scale).ceil() + leading).max(1.0),
+            baseline,
+            capital: whole
+                .cap_height
+                .map(|height| (height * scale).round())
+                .filter(|height| *height > 0.0)
+                .or(drawn)
+                .unwrap_or(voice.pixels * PART_IN_CAPITALS)
+                .clamp(1.0, baseline.max(1.0)),
+        }
+    }
+
+    pub fn shape(&mut self, glyph: GlyphId) -> Option<Shape> {
+        let drawn = self.scaler.get_image_uncached(&mut self.system, glyph.0)?;
+        let size = Size {
+            width: drawn.placement.width.try_into().ok()?,
+            height: drawn.placement.height.try_into().ok()?,
+        };
+        let is_coloured = drawn.content == SwashContent::Color;
+        let pixels = match drawn.content {
+            SwashContent::Mask => drawn.data.iter().flat_map(|part| [*part; 4]).collect(),
+
+            SwashContent::Color | SwashContent::SubpixelMask => drawn
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|[red, green, blue, alpha]| {
+                    let covered = |value: &u8| {
+                        (u16::from(*value) * u16::from(*alpha) / u16::from(u8::MAX)) as u8
+                    };
+
+                    [covered(blue), covered(green), covered(red), *alpha]
+                })
+                .collect(),
+        };
+        let shape = Shape {
+            area: Rect {
+                origin: Point {
+                    x: drawn.placement.left,
+                    y: -drawn.placement.top,
+                },
+                size,
+            },
+            is_coloured,
+            pixels,
+        };
+
+        (!shape.area.is_empty()).then_some(shape)
+    }
+
+    fn set(&mut self, text: &str, voice: &Voice) -> Line {
+        let mut features = FontFeatures::new();
+
+        if voice.features.is_empty() {
+            features.disable(FeatureTag::CONTEXTUAL_ALTERNATES);
+        }
+
+        for (tag, value) in voice.features.iter() {
+            features.set(FeatureTag::new(tag), u32::from(*value));
+        }
+
+        let look = Attrs::new()
+            .family(match &voice.family {
+                Family::Interface => Asked::Name(&self.interface),
+                Family::Fixed => Asked::Monospace,
+                Family::Named(name) => Asked::Name(name),
+            })
+            .weight(Weight(voice.weight.max(1)))
+            .cache_key_flags(CacheKeyFlags::DISABLE_HINTING)
+            .font_features(features);
+        let on_one_line = text.replace(char::is_control, " ");
+        let lines = Lines::new(voice.pixels.max(1.0), voice.pixels.max(1.0));
+        let mut buffer = Buffer::new(&mut self.system, lines);
+
+        buffer.set_wrap(Wrap::None);
+        buffer.set_text(&on_one_line, &look, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.system, false);
+
+        buffer
+            .layout_runs()
+            .next()
+            .map_or_else(Line::default, |run| Line {
+                width: run.line_w,
+                glyphs: run.glyphs.to_vec(),
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Fonts;
+    use crate::voice::{Family, Voice};
+
+    fn plain() -> Voice {
+        Voice::of(Family::Interface, 13.0)
+    }
+
+    #[test]
+    fn a_longer_line_is_wider_and_an_empty_one_is_nothing() {
+        let mut fonts = Fonts::default();
+        let mut width = |text: &str, voice: &Voice| fonts.line(text, voice).width;
+        let short = width("VDE", &plain());
+
+        assert!(short > 0.0);
+        assert!(width("VDE is wider", &plain()) > short);
+        assert!(width("VDE", &Voice::of(Family::Interface, 20.0)) > short);
+        assert_eq!(width("", &plain()), 0.0);
+    }
+
+    #[test]
+    fn letters_stand_within_their_line_one_after_the_other() {
+        let mut fonts = Fonts::default();
+
+        for pixels in [12.0, 13.0, 19.5, 40.0] {
+            let voice = Voice::of(Family::Interface, pixels);
+            let metrics = fonts.metrics(&voice);
+            let line = fonts.line("Hxg", &voice);
+            let glyphs: Vec<_> = line.glyphs_from(0.0, metrics.baseline).collect();
+
+            assert_eq!(glyphs.len(), 3);
+            assert!(glyphs.is_sorted_by_key(|glyph| glyph.at.x));
+
+            for glyph in glyphs {
+                let shape = fonts.shape(glyph.id).unwrap();
+                let top = glyph.at.y + shape.area.origin.y;
+
+                assert!(top >= 0 && (top + shape.area.size.height) as f32 <= metrics.height);
+                assert_eq!(
+                    shape.pixels.len() as i32,
+                    shape.area.size.width * shape.area.size.height * 4
+                );
+                assert!(shape.pixels.iter().any(|part| *part > 150));
+            }
+        }
+    }
+
+    #[test]
+    fn a_capital_is_as_tall_as_the_metrics_say() {
+        let mut fonts = Fonts::default();
+        let voice = Voice::of(Family::Interface, 26.0);
+        let metrics = fonts.metrics(&voice);
+        let line = fonts.line("H", &voice);
+        let glyph = line.glyphs_from(0.0, 0.0).next().unwrap();
+        let tall = fonts.shape(glyph.id).unwrap().area.size.height as f32;
+
+        assert!((metrics.capital - tall).abs() <= 1.0, "{metrics:?} {tall}");
+        assert!(metrics.capital < metrics.baseline && metrics.baseline < metrics.height);
+    }
+
+    #[test]
+    fn what_breaks_a_line_does_not_make_another() {
+        let mut fonts = Fonts::default();
+        let mut width = |text: &str| fonts.line(text, &plain()).width;
+
+        assert_eq!(width("one\ntwo\tthree"), width("one two three"));
+    }
+
+    #[test]
+    fn a_space_has_no_shape() {
+        let mut fonts = Fonts::default();
+        let space = fonts.line(" ", &plain());
+
+        assert!(
+            space
+                .glyphs_from(0.0, 0.0)
+                .all(|glyph| fonts.shape(glyph.id).is_none())
+        );
+    }
+
+    #[test]
+    fn letters_of_a_fixed_font_are_all_as_wide_and_a_bold_line_is_heavier() {
+        let mut fonts = Fonts::default();
+        let fixed = Voice::of(Family::Fixed, 12.0);
+        let narrow = fonts.line("iiii", &fixed).width;
+
+        assert!((narrow - fonts.line("mmmm", &fixed).width).abs() < 0.1);
+
+        let mut ink = |voice: &Voice| -> u32 {
+            let line = fonts.line("Bold", voice);
+
+            line.glyphs_from(0.0, 0.0)
+                .filter_map(|glyph| fonts.shape(glyph.id))
+                .flat_map(|shape| shape.pixels)
+                .map(u32::from)
+                .sum()
+        };
+
+        assert!(ink(&plain().bold_if(true)) > ink(&plain()));
+    }
+}

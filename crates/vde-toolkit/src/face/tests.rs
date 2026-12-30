@@ -1,0 +1,613 @@
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use vde_core::{Chord, Key, KeyEvent, Modifiers, Rgb};
+use vde_theme::{Appearance, Theme, Wear};
+use vde_wayland::{Pointed, PointerButton, PointerShape, Sides};
+use vde_widgets::{
+    Asked, Book, Control, Entry, Field, Icon, Measure, Pane, Part, Question, Rect, Said, Section,
+    Shape, Tab, Tabs,
+};
+
+use super::Face;
+use crate::{
+    app::{App, Command, TabAsked},
+    desk::{Desk, Wish},
+    element::{Element, Item, Setting},
+    page::Deed,
+};
+
+#[derive(Clone, Debug, PartialEq)]
+enum Message {
+    Written(String),
+    Entered,
+    Pressed(u8),
+    Slid(f64),
+    Asked,
+    Sure,
+}
+
+#[derive(Default)]
+struct Sample {
+    written: String,
+    pressed: Vec<u8>,
+    entered: u8,
+    level: f64,
+    is_sure: bool,
+    tabs: Option<Tabs>,
+    is_a_book: bool,
+    page: &'static str,
+    turned: Vec<Asked>,
+    appearance: Option<Appearance>,
+}
+
+impl Book for Sample {
+    fn sections(&self) -> Vec<Section> {
+        vec![Section {
+            name: "Look",
+            icon: Icon::Look,
+            groups: vec!["Colours"],
+            head: None,
+        }]
+    }
+
+    fn fields(&self) -> Vec<Field> {
+        let switch = Control::switch(false);
+
+        vec![Field {
+            group: "Colours",
+            ..Field::new(
+                "dark",
+                "Dark",
+                "Whether it is dark",
+                switch.clone(),
+                &switch,
+            )
+        }]
+    }
+}
+
+impl App for Sample {
+    type Message = Message;
+
+    fn title(&self) -> String {
+        "Sample".to_owned()
+    }
+
+    fn page(&self) -> String {
+        self.page.to_owned()
+    }
+
+    fn view(&self) -> Element<Message> {
+        let mut entry = match Element::typing("name", &self.written, Message::Written) {
+            Element::Typing(typing) => typing,
+            _ => unreachable!(),
+        };
+
+        entry.takes_the_keys = true;
+        entry.entered = Some(Message::Entered);
+
+        let item = |place: u8| {
+            Element::Item(Item {
+                icon: None,
+                text: format!("Item {place}"),
+                about: String::new(),
+                is_chosen: false,
+                means: Some(Message::Pressed(place)),
+                menu: Some(Rc::new(move || {
+                    vec![vec![Entry {
+                        means: Message::Pressed(100 + place),
+                        icon: Icon::Open,
+                        text: "Open".to_owned(),
+                        about: String::new(),
+                        chords: Vec::new(),
+                        marked: None,
+                    }]]
+                })),
+            })
+        };
+        let level = Element::Setting {
+            name: "Level".to_owned(),
+            about: String::new(),
+            control: Setting::Slider {
+                number: vde_widgets::Number {
+                    value: self.level,
+                    least: 0.0,
+                    most: 10.0,
+                    step: 0.5,
+                    unit: "",
+                    is_whole: false,
+                    is_slid: true,
+                    is_said_at_the_end: false,
+                },
+                slid: Rc::new(Message::Slid),
+            },
+        };
+
+        Element::column(
+            [Element::Typing(entry), level]
+                .into_iter()
+                .chain((0..40).map(item))
+                .collect(),
+        )
+    }
+
+    fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
+        match message {
+            Message::Written(text) => self.written = text.to_lowercase(),
+            Message::Entered => self.entered += 1,
+            Message::Pressed(place) => self.pressed.push(place),
+            Message::Slid(level) => self.level = level,
+            Message::Sure => self.is_sure = true,
+
+            Message::Asked => desk.ask(Question::new(
+                "Sure?".to_owned(),
+                String::new(),
+                "Yes",
+                Message::Sure,
+            )),
+        }
+    }
+
+    fn appearance(&self) -> Option<Appearance> {
+        self.appearance
+    }
+
+    fn commands(&self) -> Vec<Command<Message>> {
+        vec![
+            Command::new(Icon::Trash, "Ask", Message::Asked)
+                .on(Chord::new(Modifiers::CONTROL, Key::Letter('k'))),
+        ]
+    }
+
+    fn has_settings(&self) -> bool {
+        true
+    }
+
+    fn tabs(&self) -> Option<&Tabs> {
+        self.tabs.as_ref()
+    }
+
+    fn tab_asked(&mut self, asked: TabAsked, _: &mut Desk<Message>) {
+        let Some(tabs) = &mut self.tabs else {
+            return;
+        };
+
+        match asked {
+            TabAsked::Open => {
+                tabs.open_beside_the_focused(Tab::of(Pane::new("new".to_owned())));
+            }
+            TabAsked::Focus(tab) => {
+                tabs.focus(tab);
+            }
+            TabAsked::Close(tab) => {
+                tabs.close(tab);
+            }
+            TabAsked::Move(tab, place) => tabs.move_to(tab, place),
+            TabAsked::OpenTheSettings => self.is_a_book = true,
+            TabAsked::LeaveTheSettings => self.is_a_book = false,
+        }
+    }
+
+    fn book(&self) -> Option<&dyn Book> {
+        self.is_a_book.then_some(self)
+    }
+
+    fn book_asked(&mut self, asked: Asked, _: &mut Desk<Message>) {
+        self.turned.push(asked);
+    }
+}
+
+fn face(app: Sample) -> Face<Sample> {
+    let mut face = Face::new(
+        app,
+        Appearance::Dark,
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+
+    face.is_still = true;
+    face.settle(Instant::now());
+    face
+}
+
+fn point(face: &mut Face<Sample>, (x, y): (f32, f32)) {
+    let margins = face.extent.margins();
+    let moved = Pointed::Moved {
+        x: f64::from(x) + f64::from(margins.left),
+        y: f64::from(y) + f64::from(margins.top),
+    };
+
+    face.point(moved, Instant::now());
+}
+
+fn click(face: &mut Face<Sample>, at: (f32, f32), button: PointerButton) {
+    point(face, at);
+    face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
+    face.point(Pointed::Released { button }, Instant::now());
+}
+
+fn press(face: &mut Face<Sample>, key: Key, held: Modifiers) {
+    let text = match key {
+        Key::Letter(letter) if held.is_empty() => letter.to_string(),
+        _ => String::new(),
+    };
+
+    face.typed(
+        &KeyEvent {
+            text,
+            ..KeyEvent::pressed(key, held)
+        },
+        Instant::now(),
+    );
+}
+
+fn middle(rect: Rect) -> (f32, f32) {
+    (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
+}
+
+fn target(face: &Face<Sample>, place: usize) -> Rect {
+    face.page.targets[place].rect
+}
+
+fn part(face: &Face<Sample>, part: Part) -> (f32, f32) {
+    middle(face.chrome.as_ref().unwrap().part_rect(part).unwrap())
+}
+
+fn is_written(face: &mut Face<Sample>, wanted: &str) -> bool {
+    face.settle(Instant::now());
+    face.shapes
+        .iter()
+        .any(|shape| matches!(shape, Shape::Text { text, .. } if text == wanted))
+}
+
+#[test]
+fn what_is_typed_goes_to_the_field_and_what_the_program_makes_of_it_is_shown() {
+    let mut face = face(Sample::default());
+
+    for letter in ['A', 'b'] {
+        press(&mut face, Key::Letter(letter), Modifiers::NONE);
+    }
+
+    assert_eq!(face.app.written, "ab");
+    assert!(is_written(&mut face, "ab"));
+
+    face.insert("C", Instant::now());
+    press(&mut face, Key::Enter, Modifiers::NONE);
+
+    assert_eq!(face.app.written, "abc");
+    assert_eq!(face.app.entered, 1);
+
+    press(&mut face, Key::Letter('a'), Modifiers::CONTROL);
+    press(&mut face, Key::Letter('x'), Modifiers::CONTROL);
+
+    assert_eq!(face.wishes(), [Wish::Copy("abc".to_owned())]);
+    assert_eq!(face.app.written, "");
+}
+
+#[test]
+fn a_field_shows_no_mark_when_another_window_has_the_keys_but_keeps_its_place() {
+    let mut face = face(Sample::default());
+
+    assert_eq!(face.typed_at, None);
+
+    let mut extent = face.extent;
+
+    extent.states.is_active = true;
+    face.fits(extent, None);
+    face.settle(Instant::now());
+
+    assert!(face.typed_at.is_some());
+}
+
+#[test]
+fn a_press_counts_where_it_is_let_go() {
+    let mut face = face(Sample::default());
+    let (first, second) = (middle(target(&face, 2)), middle(target(&face, 3)));
+
+    click(&mut face, first, PointerButton::Left);
+
+    assert_eq!(face.app.pressed, [0]);
+    assert_eq!(face.shape(), PointerShape::Hand);
+
+    let button = PointerButton::Left;
+
+    face.point(Pointed::Pressed { button, at: 900 }, Instant::now());
+    point(&mut face, second);
+    face.point(Pointed::Released { button }, Instant::now());
+
+    assert_eq!(face.app.pressed, [0]);
+}
+
+#[test]
+fn the_keys_walk_the_page_and_bring_what_they_reach_into_view() {
+    let mut face = face(Sample::default());
+
+    press(&mut face, Key::Tab, Modifiers::NONE);
+    press(&mut face, Key::Right, Modifiers::NONE);
+    press(&mut face, Key::Right, Modifiers::NONE);
+
+    assert_eq!(face.app.level, 1.0);
+
+    press(&mut face, Key::End, Modifiers::NONE);
+    face.settle(Instant::now());
+
+    assert_eq!(face.scrolled, face.page.most);
+
+    press(&mut face, Key::Enter, Modifiers::NONE);
+    press(&mut face, Key::Up, Modifiers::NONE);
+    press(&mut face, Key::Letter(' '), Modifiers::NONE);
+
+    assert_eq!(face.app.pressed, [39, 38]);
+}
+
+#[test]
+fn a_slider_follows_the_pointer_even_past_its_ends() {
+    let mut face = face(Sample::default());
+    let Deed::Slide { track, .. } = face.page.targets[1].deed.clone() else {
+        panic!("the second is a slider");
+    };
+
+    point(&mut face, (track.x + track.width / 2.0, track.y + 1.0));
+
+    let button = PointerButton::Left;
+
+    face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
+
+    assert_eq!(face.app.level, 5.0);
+
+    point(&mut face, (track.right() + 90.0, track.y + 200.0));
+
+    assert_eq!(face.app.level, 10.0);
+
+    face.point(Pointed::Released { button }, Instant::now());
+    point(&mut face, (track.x, track.y));
+
+    assert_eq!(face.app.level, 10.0);
+}
+
+#[test]
+fn a_menu_opens_by_the_right_button_and_by_its_key() {
+    let mut face = face(Sample::default());
+    let item = middle(target(&face, 3));
+
+    click(&mut face, item, PointerButton::Right);
+    press(&mut face, Key::Down, Modifiers::NONE);
+    press(&mut face, Key::Enter, Modifiers::NONE);
+
+    assert_eq!(face.app.pressed, [101]);
+
+    press(&mut face, Key::End, Modifiers::NONE);
+    press(&mut face, Key::Menu, Modifiers::NONE);
+    press(&mut face, Key::Escape, Modifiers::NONE);
+    press(&mut face, Key::Menu, Modifiers::NONE);
+    press(&mut face, Key::Enter, Modifiers::NONE);
+
+    assert_eq!(face.app.pressed, [101, 139]);
+}
+
+#[test]
+fn a_command_is_done_by_its_chord_and_found_by_its_name() {
+    let mut face = face(Sample::default());
+
+    press(&mut face, Key::Letter('k'), Modifiers::CONTROL);
+    press(&mut face, Key::Escape, Modifiers::NONE);
+
+    assert!(!face.app.is_sure);
+
+    press(
+        &mut face,
+        Key::Letter('p'),
+        Modifiers::CONTROL | Modifiers::SHIFT,
+    );
+
+    for letter in ['a', 's'] {
+        press(&mut face, Key::Letter(letter), Modifiers::NONE);
+    }
+
+    press(&mut face, Key::Enter, Modifiers::NONE);
+
+    assert!(is_written(&mut face, "Sure?"));
+
+    press(&mut face, Key::Enter, Modifiers::NONE);
+
+    assert!(face.app.is_sure);
+    assert_eq!(face.app.written, "");
+}
+
+#[test]
+fn a_window_is_moved_resized_and_closed_by_its_frame() {
+    let mut face = face(Sample::default());
+    let window = face.room.window;
+    let button = PointerButton::Left;
+
+    click(&mut face, (100.0, 10.0), button);
+
+    assert_eq!(face.wishes(), [Wish::Move]);
+
+    face.point(Pointed::Pressed { button, at: 100 }, Instant::now());
+
+    assert_eq!(face.wishes(), [Wish::Maximize]);
+
+    point(&mut face, (-3.0, 200.0));
+
+    let sides = Sides {
+        left: true,
+        ..Sides::default()
+    };
+
+    assert_eq!(face.shape(), PointerShape::Resize(sides));
+
+    face.point(Pointed::Pressed { button, at: 900 }, Instant::now());
+
+    assert_eq!(face.wishes(), [Wish::Resize(sides)]);
+
+    let at = part(&face, Part::Close);
+
+    click(&mut face, at, button);
+
+    assert_eq!(face.wishes(), [Wish::Close]);
+    assert!(window.holds(at.0, at.1));
+}
+
+#[test]
+fn tabs_are_opened_dragged_and_closed() {
+    let mut face = face(Sample {
+        tabs: Some(Tabs::with_one("first".to_owned())),
+        ..Sample::default()
+    });
+    let first = face.app.tabs.as_ref().unwrap().focused().id;
+    let open = part(&face, Part::OpenTab);
+
+    click(&mut face, open, PointerButton::Left);
+    face.settle(Instant::now());
+
+    let second = face.app.tabs.as_ref().unwrap().focused().id;
+    let chrome = face.chrome.as_ref().unwrap();
+    let from = middle(chrome.tab_rect(first).unwrap());
+    let to = middle(chrome.tab_rect(second).unwrap());
+
+    assert_ne!(first, second);
+
+    point(&mut face, from);
+    face.point(
+        Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 5000,
+        },
+        Instant::now(),
+    );
+    point(&mut face, (to.0 + 40.0, to.1));
+    face.point(
+        Pointed::Released {
+            button: PointerButton::Left,
+        },
+        Instant::now(),
+    );
+
+    let tabs = face.app.tabs.as_ref().unwrap();
+
+    assert_eq!(tabs.place_of(first), Some(1));
+    assert_eq!(tabs.focused().id, first);
+
+    click(&mut face, from, PointerButton::Middle);
+
+    assert_eq!(face.app.tabs.as_ref().unwrap().open().len(), 1);
+}
+
+#[test]
+fn the_settings_of_a_program_with_tabs_are_a_tab_of_their_own() {
+    let mut face = face(Sample {
+        tabs: Some(Tabs::with_one("first".to_owned())),
+        ..Sample::default()
+    });
+    let open = part(&face, Part::Settings);
+
+    click(&mut face, open, PointerButton::Left);
+
+    assert!(is_written(&mut face, "Look"));
+
+    let chrome = face.chrome.as_ref().unwrap();
+    let leave = (0..700)
+        .map(|x| (x as f32, 20.0))
+        .find(|(x, y)| chrome.part_at(*x, *y) == Some(Part::LeaveSettings))
+        .unwrap();
+
+    click(&mut face, leave, PointerButton::Left);
+
+    assert!(is_written(&mut face, "Item 0"));
+}
+
+#[test]
+fn a_book_is_turned_by_the_pointer() {
+    let mut face = face(Sample {
+        is_a_book: true,
+        ..Sample::default()
+    });
+    let window = face.room.window;
+    let mut at = (window.right() - 1.0, 0.0);
+
+    'found: for y in (40..500).step_by(6) {
+        for x in (300..790).step_by(10) {
+            at = (x as f32, y as f32);
+            click(&mut face, at, PointerButton::Left);
+
+            if !face.app.turned.is_empty() {
+                break 'found;
+            }
+        }
+    }
+
+    assert_eq!(
+        face.app.turned,
+        [Asked::Change {
+            key: "dark".to_owned(),
+            said: Said::Yes(true),
+        }],
+        "{at:?}"
+    );
+}
+
+#[test]
+fn the_program_then_the_desktop_then_the_settings_say_how_it_looks() {
+    let ground = |face: &mut Face<Sample>| -> Rgb {
+        let now = Instant::now() + Duration::from_secs(1);
+
+        face.go_on(now);
+        face.settle(now);
+        face.wear.ground
+    };
+    let of = |appearance| Wear::of(Theme::of(appearance)).ground;
+    let mut face = face(Sample::default());
+
+    assert_eq!(ground(&mut face), of(Appearance::Dark));
+
+    face.looks(Some(Appearance::Light), Instant::now());
+
+    assert_eq!(ground(&mut face), of(Appearance::Light));
+
+    face.app.appearance = Some(Appearance::Dark);
+    face.say(Message::Entered, Instant::now());
+
+    assert_eq!(ground(&mut face), of(Appearance::Dark));
+}
+
+#[test]
+fn a_page_is_found_again_where_it_was_left() {
+    let mut face = face(Sample::default());
+    let now = Instant::now();
+    let turn_to = |face: &mut Face<Sample>, page| {
+        face.app.page = page;
+        face.say(Message::Entered, now);
+        face.settle(now);
+    };
+
+    point(&mut face, (200.0, 200.0));
+    face.scroll(120.0, true);
+    face.settle(now);
+
+    assert_eq!(face.scrolled, 120.0);
+
+    turn_to(&mut face, "other");
+
+    assert_eq!(face.scrolled, 0.0);
+
+    turn_to(&mut face, "");
+
+    assert_eq!(face.scrolled, 120.0);
+}
+
+#[test]
+fn what_another_thread_posts_reaches_the_program() {
+    let mut face = face(Sample::default());
+    let post = face.desk.post();
+
+    std::thread::spawn(move || post.send(Message::Pressed(7)))
+        .join()
+        .unwrap();
+    face.take_what_is_posted(Instant::now());
+
+    assert_eq!(face.app.pressed, [7]);
+}

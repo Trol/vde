@@ -1,0 +1,915 @@
+use std::collections::HashMap;
+
+use vde_core::Rgb;
+use vde_widgets::{
+    Glider, Ink, Measure, Number, Rect, Size, Sketch, Style, TextField, draw_choice, draw_field,
+    draw_slider, draw_switch, mixed, named, options_in, track_of,
+};
+
+use crate::element::{
+    Button, Drawn, Element, Item, Menus, Setting, Text, Tone, Turned, Typing, Way,
+};
+
+const AROUND: f32 = 16.0;
+const BETWEEN: f32 = 10.0;
+const BETWEEN_ITEMS: f32 = 2.0;
+const ROW: f32 = 34.0;
+const TOLD_ROW: f32 = 50.0;
+const CONTROL: f32 = 28.0;
+const ICON: f32 = 14.0;
+const ASIDE: f32 = 11.0;
+const RADIUS: f32 = 7.0;
+const MOST_LINES: usize = 400;
+
+pub type Fields = HashMap<String, TextField>;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Look<'a> {
+    pub pointed: Option<(f32, f32)>,
+    pub focused: Option<u64>,
+    pub is_led_by_keys: bool,
+    pub held: Option<u64>,
+    pub fields: &'a Fields,
+}
+
+#[derive(Clone)]
+pub enum Deed<M> {
+    Say(M),
+    Choose {
+        means: Vec<M>,
+        chosen: Option<usize>,
+        within: Rect,
+    },
+    Slide {
+        number: Number,
+        track: Rect,
+        slid: Turned<M, f64>,
+    },
+    Type {
+        key: String,
+        field: Rect,
+        typed: Turned<M, String>,
+        entered: Option<M>,
+    },
+    Nothing,
+}
+
+#[derive(Clone)]
+pub struct Target<M> {
+    pub who: u64,
+    pub rect: Rect,
+    pub deed: Deed<M>,
+    pub menu: Option<Menus<M>>,
+}
+
+pub struct Page<M> {
+    pub view: Rect,
+    pub targets: Vec<Target<M>>,
+    pub scrolled: f32,
+    pub most: f32,
+}
+
+struct Pen<'a, 'b, M> {
+    on: &'a mut Sketch<'b>,
+    look: &'a Look<'a>,
+    view: Rect,
+    behind: Rgb,
+    targets: Vec<Target<M>>,
+}
+
+impl<M> Default for Page<M> {
+    fn default() -> Self {
+        Self {
+            view: Rect::default(),
+            targets: Vec::new(),
+            scrolled: 0.0,
+            most: 0.0,
+        }
+    }
+}
+
+impl<M: Clone> Page<M> {
+    pub fn drawn(
+        root: &Element<M>,
+        view: Rect,
+        scrolled: f32,
+        look: &Look<'_>,
+        on: &mut Sketch<'_>,
+    ) -> Self {
+        let around = on.of(AROUND);
+        let width = (view.width - 2.0 * around).max(1.0);
+
+        let tall = tall(root, width, on.measure);
+        let most = (tall + 2.0 * around - view.height).max(0.0).round();
+        let scrolled = scrolled.clamp(0.0, most);
+
+        let whole = Rect::new(
+            view.x + around,
+            view.y + around - scrolled.round(),
+            width,
+            tall.max(view.height - 2.0 * around),
+        );
+        let outer = on.clip_within(view);
+        let behind = on.wear.ground;
+        let mut pen = Pen {
+            on,
+            look,
+            view,
+            behind,
+            targets: Vec::new(),
+        };
+
+        pen.draw(root, whole, 0);
+
+        let targets = pen.targets;
+
+        on.scrolled("page", view, (scrolled, most), false);
+        on.clip_to(outer);
+
+        Self {
+            view,
+            targets,
+            scrolled,
+            most,
+        }
+    }
+
+    pub fn at(&self, x: f32, y: f32) -> Option<&Target<M>> {
+        self.targets
+            .iter()
+            .rfind(|target| self.view.holds(x, y) && target.rect.holds(x, y))
+    }
+
+    pub fn of(&self, who: u64) -> Option<&Target<M>> {
+        self.targets.iter().find(|target| target.who == who)
+    }
+
+    pub fn beside(&self, who: Option<u64>, by: isize) -> Option<u64> {
+        let reached: Vec<u64> = self
+            .targets
+            .iter()
+            .filter(|target| !matches!(target.deed, Deed::Nothing))
+            .map(|target| target.who)
+            .collect();
+        let last = reached.len().checked_sub(1)?;
+
+        let at = who.and_then(|who| reached.iter().position(|other| *other == who));
+        let next = match at {
+            Some(at) => at.saturating_add_signed(by).min(last),
+            None if by < 0 => last,
+            None => 0,
+        };
+
+        Some(reached[next])
+    }
+
+    pub fn scrolled_to_show(&self, who: u64, margin: f32) -> f32 {
+        let Some(target) = self.of(who) else {
+            return self.scrolled;
+        };
+        let above = self.view.y + margin - target.rect.y;
+        let below = target.rect.bottom() + margin - self.view.bottom();
+
+        let wanted = if above > 0.0 {
+            self.scrolled - above
+        } else {
+            self.scrolled + below.max(0.0)
+        };
+
+        wanted.clamp(0.0, self.most)
+    }
+}
+
+impl<M: Clone> Pen<'_, '_, M> {
+    fn draw(&mut self, element: &Element<M>, rect: Rect, who: u64) {
+        match element {
+            Element::Text(text) => {
+                let ink = self.ink_of(text);
+
+                self.on.left(rect, &text.text, ink);
+            }
+
+            Element::Prose(text) => self.draw_prose(text, rect),
+            Element::Button(button) => self.draw_button(button, rect, who),
+            Element::Item(item) => self.draw_item(item, rect, who),
+
+            Element::Setting {
+                name,
+                about,
+                control,
+            } => self.draw_setting((name, about), control, rect, who),
+
+            Element::Typing(typing) => self.draw_typing(typing, rect),
+
+            Element::Drawn(drawn) => {
+                let outer = self.on.clip_within(rect);
+
+                (drawn.draw)(rect, self.on);
+                self.on.clip_to(outer);
+            }
+
+            Element::Several(way, all) => {
+                for (place, (element, rect)) in all
+                    .iter()
+                    .zip(laid_out(*way, all, rect, self.on.measure))
+                    .enumerate()
+                {
+                    self.draw(element, rect, named((who, place)));
+                }
+            }
+
+            Element::Card(inner) => {
+                let radius = self.on.of(RADIUS + 3.0);
+                let thin = self.on.thin();
+                let line = self.on.wear.line;
+                let raised = mixed(self.on.wear.ground, self.on.wear.raised, 0.6);
+                let behind = std::mem::replace(&mut self.behind, raised);
+
+                self.on.fill(rect, raised, radius);
+                self.on.border(rect, line, radius, thin);
+                self.draw(inner, rect.inset(self.on.of(AROUND)), named((who, "card")));
+                self.behind = behind;
+            }
+
+            Element::Parting => {
+                let thin = self.on.thin();
+                let line = self.on.wear.line;
+
+                self.on.fill(rect.centered(rect.width, thin), line, 0.0);
+            }
+
+            Element::Spread => {}
+        }
+    }
+
+    fn is_seen(&self, rect: Rect) -> bool {
+        rect.bottom() > self.view.y && rect.y < self.view.bottom()
+    }
+
+    fn is_pointed(&self, rect: Rect) -> bool {
+        self.look
+            .pointed
+            .is_some_and(|(x, y)| self.view.holds(x, y) && rect.holds(x, y))
+    }
+
+    fn ink_of(&self, text: &Text) -> Ink {
+        let wear = self.on.wear;
+        let colour = match text.tone {
+            Tone::Plain => wear.text,
+            Tone::Faint => wear.faint,
+            Tone::Accent => wear.accent_ink,
+            Tone::Danger => wear.danger,
+            Tone::Warning => wear.warning,
+            Tone::Success => wear.success,
+        };
+
+        Ink::of(colour, self.behind)
+            .sized(text.size)
+            .bold_if(text.is_bold)
+    }
+
+    fn target(&mut self, who: u64, rect: Rect, deed: Deed<M>, menu: Option<Menus<M>>) {
+        self.targets.push(Target {
+            who,
+            rect,
+            deed,
+            menu,
+        });
+    }
+
+    fn ring(&mut self, who: u64, rect: Rect) {
+        if self.look.is_led_by_keys && self.look.focused == Some(who) {
+            let radius = self.on.of(RADIUS);
+
+            self.on.ring(Glider::Ring, rect, radius);
+        }
+    }
+
+    fn draw_prose(&mut self, text: &Text, rect: Rect) {
+        let ink = self.ink_of(text);
+        let height = line_height(text.size, self.on.measure);
+
+        for (place, line) in self
+            .on
+            .measure
+            .wrapped(text.size, &text.text, rect.width, MOST_LINES)
+            .iter()
+            .enumerate()
+        {
+            let row = Rect {
+                y: rect.y + height * place as f32,
+                height,
+                ..rect
+            };
+
+            if self.is_seen(row) {
+                self.on.left(row, line, ink);
+            }
+        }
+    }
+
+    fn draw_button(&mut self, button: &Button<M>, rect: Rect, who: u64) {
+        let wear = *self.on.wear;
+        let radius = self.on.of(RADIUS);
+        let can_be_pressed = button.means.is_some();
+        let is_pointed = can_be_pressed && self.is_pointed(rect);
+        let is_held = is_pointed && self.look.held == Some(who);
+
+        let is_an_icon = button.text.is_empty();
+        let (rest, over, ink) = match (button.is_main, is_an_icon) {
+            (true, _) => (
+                wear.accent,
+                mixed(wear.accent, wear.on_accent, 0.12),
+                wear.on_accent,
+            ),
+            (false, true) => (self.behind, wear.raised, wear.text),
+            (false, false) => (wear.raised, wear.lifted, wear.text),
+        };
+        let over = if is_held {
+            mixed(over, rest, 0.5)
+        } else {
+            over
+        };
+        let ink = if can_be_pressed { ink } else { wear.dim };
+        let behind = if is_pointed { over } else { rest };
+
+        if rest != self.behind {
+            self.on.fill(rect, rest, radius);
+        }
+
+        self.on
+            .glow(("button", who), rect, over, radius, is_pointed);
+
+        if is_an_icon {
+            if let Some(icon) = button.icon {
+                self.on.icon_within(rect, ICON, icon, ink, behind);
+            }
+        } else {
+            let text = match button.icon {
+                Some(icon) => {
+                    let side = self.on.of(ICON);
+                    let aside = self.on.of(ASIDE);
+                    let at = Rect {
+                        x: rect.x + aside,
+                        width: side,
+                        ..rect
+                    };
+
+                    self.on.icon_within(at, ICON, icon, ink, behind);
+                    Rect {
+                        x: at.right(),
+                        width: rect.right() - at.right(),
+                        ..rect
+                    }
+                }
+
+                None => rect,
+            };
+
+            self.on.middle(text, &button.text, Ink::of(ink, behind));
+        }
+
+        self.ring(who, rect);
+
+        let deed = button.means.clone().map_or(Deed::Nothing, Deed::Say);
+
+        self.target(who, rect, deed, None);
+    }
+
+    fn draw_item(&mut self, item: &Item<M>, rect: Rect, who: u64) {
+        if self.is_seen(rect) {
+            let wear = *self.on.wear;
+            let radius = self.on.of(RADIUS);
+            let can_be_pressed = item.means.is_some();
+            let is_pointed = (can_be_pressed || item.menu.is_some()) && self.is_pointed(rect);
+
+            let chosen = mixed(self.behind, wear.accent, 0.18);
+            let rest = if item.is_chosen { chosen } else { self.behind };
+            let behind = if is_pointed && !item.is_chosen {
+                wear.raised
+            } else {
+                rest
+            };
+
+            if item.is_chosen {
+                self.on.fill(rect, chosen, radius);
+            }
+
+            self.on.glow(
+                ("item", who),
+                rect,
+                wear.raised,
+                radius,
+                is_pointed && !item.is_chosen,
+            );
+
+            let aside = self.on.of(ASIDE);
+            let mut left = rect.x + aside;
+
+            if let Some(icon) = item.icon {
+                let side = self.on.of(ICON);
+                let ink = if can_be_pressed {
+                    wear.accent_ink
+                } else {
+                    wear.faint
+                };
+
+                self.on.icon_within(
+                    Rect {
+                        x: left,
+                        width: side,
+                        ..rect
+                    },
+                    ICON,
+                    icon,
+                    ink,
+                    behind,
+                );
+                left += side + aside;
+            }
+
+            let mut right = rect.right() - aside;
+
+            if !item.about.is_empty() {
+                let told = Rect {
+                    x: left,
+                    width: ((right - left) * 0.6).max(0.0),
+                    ..rect
+                }
+                .moved((right - left) * 0.4, 0.0);
+
+                right -= self
+                    .on
+                    .right(told, &item.about, Ink::of(wear.faint, behind).small())
+                    + aside;
+            }
+
+            self.on.left(
+                Rect {
+                    x: left,
+                    width: (right - left).max(0.0),
+                    ..rect
+                },
+                &item.text,
+                Ink::of(wear.text, behind),
+            );
+            self.ring(who, rect.inset(self.on.of(3.0)));
+        }
+
+        let deed = item.means.clone().map_or(Deed::Nothing, Deed::Say);
+
+        self.target(who, rect, deed, item.menu.clone());
+    }
+
+    fn draw_setting(
+        &mut self,
+        (name, about): (&str, &str),
+        control: &Setting<M>,
+        rect: Rect,
+        who: u64,
+    ) {
+        let wear = *self.on.wear;
+        let style = Style {
+            ground: self.behind,
+            ..Style::of(&wear, self.on.measure)
+        };
+        let key = who.to_string();
+        let (wide, tall) = size_of(control, self.on.measure);
+        let at = Rect::new(
+            (rect.right() - wide.min(rect.width)).round(),
+            (rect.y + (rect.height - tall) / 2.0).round(),
+            wide.min(rect.width),
+            tall,
+        );
+
+        self.draw_told((name, about), rect, at.x);
+
+        let (reached, deed) = match control {
+            Setting::Switch { is_on, turned } => {
+                draw_switch(&key, *is_on, at, self.on);
+                (rect, Deed::Say(turned.clone()))
+            }
+
+            Setting::Choice { options, chosen } => {
+                let names: Vec<&str> = options.iter().map(|(name, _)| name.as_str()).collect();
+                let pointed = self.look.pointed.and_then(|(x, y)| {
+                    options_in(names.len(), at)
+                        .iter()
+                        .position(|part| part.holds(x, y))
+                });
+
+                draw_choice(&key, (&names, *chosen), at, pointed, &style, self.on);
+
+                let deed = Deed::Choose {
+                    means: options.iter().map(|(_, means)| means.clone()).collect(),
+                    chosen: *chosen,
+                    within: at,
+                };
+
+                (at, deed)
+            }
+
+            Setting::Slider { number, slid } => {
+                let style = Style {
+                    is_slid: self.look.held == Some(who),
+                    ..style
+                };
+
+                draw_slider(&key, number, at, true, &style, self.on);
+
+                let deed = Deed::Slide {
+                    number: *number,
+                    track: track_of(at, self.on.measure),
+                    slid: slid.clone(),
+                };
+
+                (at, deed)
+            }
+        };
+
+        self.ring(who, at);
+        self.target(who, reached, deed, None);
+    }
+
+    fn draw_told(&mut self, (name, about): (&str, &str), rect: Rect, until: f32) {
+        let wear = *self.on.wear;
+        let width = (until - rect.x - self.on.of(ASIDE)).max(0.0);
+        let row = Rect { width, ..rect };
+
+        if about.is_empty() {
+            self.on.left(row, name, Ink::of(wear.text, self.behind));
+            return;
+        }
+
+        let half = (rect.height / 2.0).round();
+        let nearer = self.on.of(3.0);
+
+        self.on.left(
+            Rect {
+                y: row.y + nearer,
+                height: half,
+                ..row
+            },
+            name,
+            Ink::of(wear.text, self.behind),
+        );
+        self.on.left(
+            Rect {
+                y: row.y + half - nearer,
+                height: half,
+                ..row
+            },
+            about,
+            Ink::of(wear.faint, self.behind).small(),
+        );
+    }
+
+    fn draw_typing(&mut self, typing: &Typing<M>, rect: Rect) {
+        let who = named(("typing", &typing.key));
+        let wear = *self.on.wear;
+        let radius = self.on.of(RADIUS);
+        let aside = self.on.of(ASIDE);
+        let is_focused = self.look.focused == Some(who);
+
+        let mut field = Rect {
+            x: rect.x + aside,
+            width: (rect.width - 2.0 * aside).max(0.0),
+            ..rect
+        };
+
+        self.on.fill(rect, wear.raised, radius);
+
+        if is_focused {
+            let thin = self.on.thin();
+
+            self.on.border(rect, wear.accent_ink, radius, thin);
+        }
+
+        if let Some(icon) = typing.icon {
+            let side = self.on.of(ICON);
+            let at = Rect {
+                width: side,
+                ..field
+            };
+
+            self.on.icon_within(at, ICON, icon, wear.faint, wear.raised);
+            field.x += side + aside;
+            field.width = (field.width - side - aside).max(0.0);
+        }
+
+        let written = TextField::with(&typing.text);
+
+        draw_field(
+            self.look.fields.get(&typing.key).unwrap_or(&written),
+            field,
+            &typing.unless_typed,
+            is_focused,
+            wear.raised,
+            self.on,
+        );
+
+        let deed = Deed::Type {
+            key: typing.key.clone(),
+            field,
+            typed: typing.typed.clone(),
+            entered: typing.entered.clone(),
+        };
+
+        self.target(who, rect, deed, None);
+    }
+}
+
+fn line_height(size: Size, measure: &Measure) -> f32 {
+    measure.letters(size).height + measure.of(4.0)
+}
+
+fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
+    let tall = measure.of(CONTROL).max(measure.plain.height);
+
+    match control {
+        Setting::Switch { .. } => (measure.of(42.0), measure.of(24.0)),
+        Setting::Slider { .. } => (measure.of(230.0), tall),
+
+        Setting::Choice { options, .. } => {
+            let widest = options
+                .iter()
+                .map(|(name, _)| measure.width_in(Size::Small, name))
+                .fold(0.0, f32::max);
+
+            (
+                (widest + 2.0 * measure.of(ASIDE)).ceil() * options.len() as f32,
+                tall,
+            )
+        }
+    }
+}
+
+fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
+    match element {
+        Element::Text(text) => measure.width_as(text.size, text.is_bold, &text.text),
+
+        Element::Button(button) => {
+            let tall = tall(element, 0.0, measure);
+
+            if button.text.is_empty() {
+                return tall;
+            }
+
+            let icon = button.icon.map_or(0.0, |_| measure.of(ICON + ASIDE));
+
+            icon + measure.width_of(&button.text) + 2.0 * measure.of(16.0)
+        }
+
+        Element::Typing(_) => measure.of(220.0),
+        Element::Drawn(drawn) => drawn.wide.map_or(f32::MAX, |wide| measure.of(wide)),
+
+        Element::Several(Way::Across, all) => {
+            let between = measure.of(BETWEEN) * all.len().saturating_sub(1) as f32;
+
+            all.iter()
+                .map(|element| wide(element, measure))
+                .sum::<f32>()
+                + between
+        }
+
+        Element::Several(Way::Down, all) => all
+            .iter()
+            .map(|element| wide(element, measure))
+            .fold(0.0, f32::max),
+
+        Element::Card(inner) => wide(inner, measure) + 2.0 * measure.of(AROUND),
+
+        Element::Prose(_)
+        | Element::Item(_)
+        | Element::Setting { .. }
+        | Element::Spread
+        | Element::Parting => f32::MAX,
+    }
+}
+
+fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
+    let row = |least: f32| measure.of(least).max(measure.plain.height);
+
+    match element {
+        Element::Text(text) => line_height(text.size, measure),
+
+        Element::Prose(text) => {
+            let lines = measure.wrapped(text.size, &text.text, width, MOST_LINES);
+
+            line_height(text.size, measure) * lines.len() as f32
+        }
+
+        Element::Button(_) | Element::Typing(_) => row(CONTROL),
+        Element::Item(_) => row(ROW),
+        Element::Setting { about, .. } if about.is_empty() => row(ROW),
+        Element::Setting { .. } => row(TOLD_ROW),
+        Element::Drawn(Drawn { tall, .. }) => measure.of(*tall),
+
+        Element::Several(way, all) => {
+            let whole = Rect::new(0.0, 0.0, width, 0.0);
+            let rects = laid_out(*way, all, whole, measure);
+
+            rects.iter().map(Rect::bottom).fold(0.0, f32::max)
+        }
+
+        Element::Card(inner) => {
+            let around = 2.0 * measure.of(AROUND);
+
+            tall(inner, (width - around).max(1.0), measure) + around
+        }
+
+        Element::Spread => 0.0,
+        Element::Parting => measure.of(BETWEEN),
+    }
+}
+
+fn laid_out<M>(way: Way, all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
+    match way {
+        Way::Across => laid_across(all, within, measure),
+        Way::Down => laid_down(all, within, measure),
+    }
+}
+
+fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
+    let between = measure.of(BETWEEN);
+    let gaps = between * all.len().saturating_sub(1) as f32;
+    let room = (within.width - gaps).max(0.0);
+
+    let wanted: Vec<f32> = all.iter().map(|element| wide(element, measure)).collect();
+    let known: f32 = wanted.iter().filter(|wide| **wide < f32::MAX).sum();
+    let stretched = wanted.iter().filter(|wide| **wide >= f32::MAX).count();
+
+    let share = (room - known).max(0.0) / stretched.max(1) as f32;
+    let shrunk = (room / known.max(1.0)).min(1.0);
+
+    let widths: Vec<f32> = wanted
+        .into_iter()
+        .map(|wide| {
+            if wide >= f32::MAX {
+                share
+            } else {
+                wide * shrunk
+            }
+        })
+        .collect();
+    let talls: Vec<f32> = all
+        .iter()
+        .zip(&widths)
+        .map(|(element, width)| tall(element, *width, measure))
+        .collect();
+    let tallest = talls.iter().copied().fold(0.0, f32::max);
+
+    let mut left = within.x;
+
+    widths
+        .into_iter()
+        .zip(talls)
+        .map(|(width, tall)| {
+            let rect = Rect::new(
+                left.round(),
+                (within.y + (tallest - tall) / 2.0).round(),
+                width.round(),
+                tall,
+            );
+
+            left += width + between;
+            rect
+        })
+        .collect()
+}
+
+fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
+    let mut top = within.y;
+    let mut was_an_item = false;
+
+    all.iter()
+        .enumerate()
+        .map(|(place, element)| {
+            let is_an_item = matches!(element, Element::Item(_));
+            let between = match (place, was_an_item && is_an_item) {
+                (0, _) => 0.0,
+                (_, true) => measure.of(BETWEEN_ITEMS),
+                (_, false) => measure.of(BETWEEN),
+            };
+            let wanted = wide(element, measure);
+            let width = wanted.min(within.width);
+            let rect = Rect::new(
+                within.x,
+                top + between,
+                width,
+                tall(element, width, measure),
+            );
+
+            was_an_item = is_an_item;
+            top = rect.bottom();
+            rect
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use vde_theme::{Appearance, Theme, Wear};
+    use vde_widgets::{Icon, Measure, Rect, Sketch};
+
+    use super::{Deed, Look, Page};
+    use crate::element::{Element, Item, Tone};
+
+    const VIEW: Rect = Rect::new(0.0, 40.0, 400.0, 200.0);
+
+    fn page(root: &Element<u8>, scrolled: f32) -> Page<u8> {
+        let wear = Wear::of(Theme::of(Appearance::Dark));
+        let measure = Measure::like(1.0, 8.0, 17.0);
+        let mut sketch = Sketch::new(&wear, &measure);
+
+        Page::drawn(
+            root,
+            VIEW,
+            scrolled,
+            &Look {
+                pointed: None,
+                focused: None,
+                is_led_by_keys: false,
+                held: None,
+                fields: &HashMap::new(),
+            },
+            &mut sketch,
+        )
+    }
+
+    fn said(page: &Page<u8>, x: f32, y: f32) -> Option<u8> {
+        match page.at(x, y)?.deed {
+            Deed::Say(means) => Some(means),
+            _ => None,
+        }
+    }
+
+    fn items(count: u8) -> Element<u8> {
+        Element::column(
+            (0..count)
+                .map(|place| {
+                    Element::Item(Item {
+                        icon: Some(Icon::Folder),
+                        text: place.to_string(),
+                        about: String::new(),
+                        is_chosen: false,
+                        means: Some(place),
+                        menu: None,
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_row_gives_what_is_left_to_what_spreads() {
+        let page = page(
+            &Element::row(vec![
+                Element::button("a", 1),
+                Element::Spread,
+                Element::button("b", 2),
+            ]),
+            0.0,
+        );
+
+        assert_eq!(said(&page, 20.0, 60.0), Some(1));
+        assert_eq!(said(&page, 200.0, 60.0), None);
+        assert_eq!(said(&page, 380.0, 60.0), Some(2));
+    }
+
+    #[test]
+    fn what_is_scrolled_is_pressed_where_it_went_and_never_past_the_end() {
+        let start = page(&items(20), 0.0);
+        let later = page(&items(20), 36.0);
+        let end = page(&items(20), 1e6);
+
+        assert_eq!(said(&start, 200.0, 60.0), Some(0));
+        assert_eq!(said(&later, 200.0, 60.0), Some(1));
+        assert_eq!(end.scrolled, end.most);
+        assert_eq!(said(&end, 200.0, 220.0), Some(19));
+        assert_eq!(said(&start, 200.0, 20.0), None);
+    }
+
+    #[test]
+    fn what_the_keys_reach_is_brought_into_view() {
+        let page = page(&items(20), 0.0);
+        let first = page.beside(None, 1);
+        let last = page.beside(None, -1).unwrap();
+
+        assert_eq!(first, Some(page.targets[0].who));
+        assert_eq!(page.beside(first, -1), first);
+        assert_eq!(page.beside(first, 1), Some(page.targets[1].who));
+        assert_eq!(page.scrolled_to_show(last, 16.0), page.most);
+        assert_eq!(page.scrolled_to_show(page.targets[1].who, 16.0), 0.0);
+    }
+
+    #[test]
+    fn prose_takes_as_many_lines_as_it_needs() {
+        let long = "word ".repeat(100);
+
+        assert!(page(&Element::prose(long, Tone::Plain), 0.0).most > 0.0);
+        assert_eq!(page(&Element::prose("word", Tone::Plain), 0.0).most, 0.0);
+    }
+}

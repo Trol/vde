@@ -1,7 +1,29 @@
+mod buffer;
+mod canvas;
+mod carrying;
+mod clerk;
+mod compositor;
 mod error;
-mod wire;
+mod event;
+mod keyboard;
+mod pointer;
+mod state;
+mod touch;
+mod transfer;
+mod wake;
+mod window;
 
 pub use crate::{
+    buffer::Buffer,
+    canvas::{Canvas, Margins, Shown},
+    carrying::{Carried, Carrier, Dragged, Hung},
+    clerk::Writes,
+    compositor::{Compositor, Need, Protocol},
     error::{Error, Result},
-    wire::{NEEDED, Offered, Wire},
+    event::{Can, Clipboard, Configured, Event, Pointed, PointerButton, Sides, States, Touched},
+    keyboard::{Keyboard, SetTo},
+    state::{LINES_A_NOTCH, PIXELS_A_LINE},
+    transfer::{Arrived, Source},
+    wake::Waker,
+    window::{Opening, PointerShape, SCALE_ONE, Window, Wire, is_ready},
 };

@@ -2,11 +2,13 @@ use std::{any::Any, os::fd::OwnedFd, rc::Rc};
 
 use vde_color::{Display, Matrix, Primaries, Transfer};
 use vde_core::{DmaBuf, Rect, Rgba, Size};
-use vde_vk::{Correction, Curve, Half, Painter, Pipelines, Stroke};
+use vde_vk::{Correction, Curve, Cut, Half, Paint, Painter, Pipelines, Stroke, Texture};
 
 use crate::{
     error::{Error, Result},
-    scene::{Image, Item, Quad, Scene},
+    letters::{Letters, Mark, Sheet},
+    scene::{Framed, Image, Item, Quad, Scene},
+    sketched::{Drawing, Inked, Step},
 };
 
 pub struct Canvas {
@@ -14,11 +16,13 @@ pub struct Canvas {
     correction: Correction,
     into_light: Matrix,
     borrowed: Vec<Rc<dyn Any>>,
+    letters: Rc<Letters>,
 }
 
 impl Canvas {
     pub(crate) fn new(
         pipelines: &Rc<Pipelines>,
+        letters: &Rc<Letters>,
         size: Size,
         modifiers: &[u64],
         display: &Display,
@@ -42,6 +46,7 @@ impl Canvas {
             },
             into_light,
             borrowed: Vec::new(),
+            letters: Rc::clone(letters),
         })
     }
 
@@ -50,25 +55,44 @@ impl Canvas {
     }
 
     pub fn draw(&mut self, scene: &Scene, onto: Half) -> Result<Option<OwnedFd>> {
-        let strokes: Vec<_> = scene
-            .items()
+        let steps = self.steps_of(scene);
+        let marks: Vec<Mark> = steps
             .iter()
-            .filter_map(|item| match item {
-                Item::Quad(quad) => Some(Stroke::Quad(self.lit(quad))),
-                Item::Image(Image {
-                    area,
-                    seen,
-                    picture,
-                }) => Some(Stroke::Picture {
-                    area: sides_of(area),
-                    seen: *seen,
-                    texture: &picture.texture,
-                }),
-                Item::Words(_) => None,
+            .filter_map(|step| match step {
+                Step::Ink(inked) => Some(inked.mark),
+                Step::Stroke(_) => None,
             })
             .collect();
+        let cut = scene.framed.map_or_else(Cut::default, |framed| {
+            let Framed { window, corner, .. } = framed;
 
-        let done = self.painter.paint(&strokes, &self.correction, onto)?;
+            Cut {
+                window: [window.x, window.y, window.width, window.height],
+                corner,
+                is_see_through: true,
+            }
+        });
+
+        let letters = Rc::clone(&self.letters);
+        let inked = letters.sheet_with(&marks, |sheet| {
+            self.painter
+                .paint(&with_ink(&steps, sheet), &self.correction, &cut, onto)
+        })?;
+        let done = match inked {
+            Some(done) => done?,
+
+            None => {
+                let strokes: Vec<Stroke<'_>> = steps
+                    .iter()
+                    .filter_map(|step| match step {
+                        Step::Stroke(stroke) => Some(*stroke),
+                        Step::Ink(_) => None,
+                    })
+                    .collect();
+
+                self.painter.paint(&strokes, &self.correction, &cut, onto)?
+            }
+        };
 
         self.borrowed = scene
             .items()
@@ -86,6 +110,41 @@ impl Canvas {
         Ok(self.painter.pixels()?)
     }
 
+    fn steps_of<'a>(&self, scene: &'a Scene) -> Vec<Step<'a>> {
+        let mut steps: Vec<Step<'_>> = scene
+            .framed
+            .and_then(shadow_of)
+            .map(Step::Stroke)
+            .into_iter()
+            .collect();
+
+        for item in scene.items() {
+            match item {
+                Item::Quad(quad) => steps.push(Step::Stroke(Stroke::Quad(self.lit(quad)))),
+
+                Item::Image(Image {
+                    area,
+                    seen,
+                    picture,
+                }) => steps.push(Step::Stroke(Stroke::Picture {
+                    area: sides_of(area),
+                    seen: *seen,
+                    opacity: 1.0,
+                    texture: &picture.texture,
+                })),
+
+                Item::Sketched(sketched) => Drawing {
+                    steps: &mut steps,
+                    fonts: &mut self.letters.fonts().lock(),
+                    into_light: &self.into_light,
+                }
+                .draw(sketched),
+            }
+        }
+
+        steps
+    }
+
     fn lit(&self, quad: &Quad) -> vde_vk::Quad {
         let Quad {
             area,
@@ -98,8 +157,65 @@ impl Canvas {
             area: sides_of(area),
             colour: [red, green, blue, f32::from(colour.alpha) / 255.0],
             corner: f32::from(*corner),
+            paint: Paint::Flat,
         }
     }
+}
+
+fn with_ink<'a>(steps: &[Step<'a>], sheet: &'a Sheet) -> Vec<Stroke<'a>> {
+    steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Stroke(stroke) => Some(*stroke),
+            Step::Ink(inked) => stroke_of(inked, sheet),
+        })
+        .collect()
+}
+
+fn stroke_of<'a>(inked: &Inked, sheet: &'a Sheet) -> Option<Stroke<'a>> {
+    let letter = sheet.letter(inked.mark, inked.at)?;
+    let area = sides_of(&letter.area);
+    let texture: &Rc<Texture> = sheet.texture();
+
+    Some(if letter.is_coloured {
+        Stroke::Picture {
+            area,
+            seen: letter.seen,
+            opacity: inked.colour[3],
+            texture,
+        }
+    } else {
+        Stroke::Letter {
+            area,
+            seen: letter.seen,
+            colour: inked.colour,
+            behind: inked.behind,
+            sheet: texture,
+        }
+    })
+}
+
+fn shadow_of(framed: Framed) -> Option<Stroke<'static>> {
+    const DARKNESS: f32 = 110.0 / 255.0;
+    const FALLS_BY: f32 = 0.2;
+
+    let Framed {
+        window,
+        corner,
+        shadow,
+    } = framed;
+    let around = window.inset(-shadow).moved(0.0, shadow * FALLS_BY);
+
+    (shadow > 0.0).then_some(Stroke::Quad(vde_vk::Quad {
+        area: [around.x, around.y, around.width, around.height],
+        colour: [0.0, 0.0, 0.0, DARKNESS],
+        corner: 0.0,
+        paint: Paint::Shade {
+            reach: shadow,
+            corner,
+            is_of_the_window: true,
+        },
+    }))
 }
 
 fn sides_of(area: &Rect) -> [f32; 4] {
@@ -112,7 +228,7 @@ fn sides_of(area: &Rect) -> [f32; 4] {
     .map(|side| side as f32)
 }
 
-fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
+pub(crate) fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
     let shown = [colour.red, colour.green, colour.blue]
         .map(|value| Transfer::Srgb.decoded(f64::from(value) / 255.0));
 
@@ -121,13 +237,14 @@ fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
 
 #[cfg(test)]
 mod tests {
-    use std::{any::Any, rc::Rc};
+    use std::{any::Any, rc::Rc, sync::Arc};
 
     use vde_color::{Chromaticity, Display, Primaries, Transfer};
-    use vde_core::{DmaBuf, Rect, Rgba, Seen, Size};
+    use vde_core::{DmaBuf, Rect, Rgb, Rgba, Seen, Size};
     use vde_vk::Half;
+    use vde_widgets::{Gaps, Icon, Lettered, Shape, Size as Written, Tint, Word};
 
-    use crate::{Error, Image, Quad, Renderer, Scene};
+    use crate::{Error, Image, Quad, Renderer, Scene, Sketched};
 
     const SIZE: Size = Size {
         width: 16,
@@ -199,6 +316,196 @@ mod tests {
 
         for (found, wanted) in canvas.pixels().unwrap().unwrap().iter().zip(&shown) {
             assert!(found.abs_diff(*wanted) <= 1, "{found} is not {wanted}");
+        }
+    }
+
+    fn drawn_on(size: Size, shapes: Vec<Shape>, scale: f32) -> Vec<u8> {
+        let renderer = Renderer::open(None).unwrap();
+        let modifiers = renderer.modifiers(size).unwrap();
+        let mut canvas = renderer.canvas(size, &modifiers, &Display::SRGB).unwrap();
+        let mut scene = Scene::default();
+
+        scene.sketched(Sketched {
+            shapes,
+            from: (0.0, 0.0),
+            scale,
+        });
+        canvas.draw(&scene, Half::First).unwrap();
+        canvas.pixels().unwrap().unwrap()
+    }
+
+    fn written(ink: Rgb, behind: Rgb, scale: f32) -> Vec<u8> {
+        const PAPER: Size = Size {
+            width: 64,
+            height: 64,
+        };
+
+        let ground = Shape::Fill {
+            rect: vde_widgets::Rect::new(0.0, 0.0, 64.0, 64.0),
+            tint: Tint::solid(behind),
+            radius: 0.0,
+        };
+        let letter = Shape::Text {
+            x: 4.0,
+            y: 4.0,
+            text: "H".to_owned(),
+            size: Written::Large,
+            tint: Tint::solid(ink),
+            behind,
+            is_bold: false,
+        };
+
+        drawn_on(PAPER, vec![ground, letter], scale)
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn words_are_drawn_in_their_ink_and_as_heavy_on_dark_as_on_bright() {
+        const WHITE: Rgb = Rgb::new(255, 255, 255);
+        const BLACK: Rgb = Rgb::new(0, 0, 0);
+
+        let ink_in = |pixels: Vec<u8>, ground: u8| -> u32 {
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|pixel| u32::from(pixel[0].abs_diff(ground)))
+                .sum()
+        };
+        let on_dark = ink_in(written(WHITE, BLACK, 1.0), 0);
+        let on_bright = ink_in(written(BLACK, WHITE, 1.0), 255);
+        let twice = ink_in(written(WHITE, BLACK, 2.0), 0);
+
+        assert!(on_dark > 30 * 255, "{on_dark}");
+        assert!(on_dark.abs_diff(on_bright) < on_dark / 50);
+        assert!((3 * on_dark..5 * on_dark).contains(&twice));
+
+        let red = written(Rgb::new(255, 0, 0), BLACK, 1.0);
+
+        assert!(red.as_chunks::<4>().0.iter().any(|pixel| pixel[2] > 250));
+        assert!(red.as_chunks::<4>().0.iter().all(|pixel| pixel[1] < 3));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn more_letters_than_a_sheet_has_room_for_get_a_larger_one() {
+        let renderer = Renderer::open(None).unwrap();
+        let mut canvas = renderer
+            .canvas(SIZE, &renderer.modifiers(SIZE).unwrap(), &Display::SRGB)
+            .unwrap();
+
+        for start in ['!', 'A', 'a'] {
+            let mut scene = Scene::default();
+
+            scene.sketched(Sketched {
+                shapes: vec![Shape::Text {
+                    x: 0.0,
+                    y: 0.0,
+                    text: (start..).take(32).collect(),
+                    size: Written::Large,
+                    tint: Tint::solid(Rgb::new(255, 255, 255)),
+                    behind: Rgb::new(0, 0, 0),
+                    is_bold: true,
+                }],
+                from: (0.0, 0.0),
+                scale: 8.0,
+            });
+            canvas.draw(&scene, Half::First).unwrap();
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn every_shape_there_is_leaves_a_trace_and_keeps_to_its_clip() {
+        const PAPER: Size = Size {
+            width: 160,
+            height: 80,
+        };
+
+        let white = Tint::solid(Rgb::new(255, 255, 255));
+        let behind = Rgb::new(0, 0, 0);
+        let rect = vde_widgets::Rect::new(20.0, 20.0, 100.0, 40.0);
+        let family: Arc<str> = "No such family".into();
+        let word = Word {
+            row: 0,
+            column: 1,
+            text: "word".to_owned(),
+            colour: Rgb::new(255, 255, 255),
+            is_bold: true,
+        };
+        let shapes = [
+            Shape::Fill {
+                rect,
+                tint: white,
+                radius: 4.0,
+            },
+            Shape::Light {
+                rect,
+                tint: white,
+                radius: 0.0,
+                middle: 50.0,
+                reach: 20.0,
+                gaps: Some(Gaps {
+                    shown: 3.0,
+                    step: 5.0,
+                }),
+            },
+            Shape::Border {
+                rect,
+                tint: white,
+                radius: 4.0,
+                width: 1.0,
+            },
+            Shape::Shadow {
+                rect,
+                reach: 8.0,
+                tint: white,
+            },
+            Shape::Icon {
+                rect,
+                icon: Icon::Folder,
+                tint: white,
+                behind,
+            },
+            Shape::Named {
+                rect,
+                family: Arc::clone(&family),
+                tint: white,
+                behind,
+            },
+            Shape::Specimen {
+                rect,
+                words: vec![word],
+                lettered: Lettered {
+                    family,
+                    points: 10.0,
+                    weight: 400,
+                    bold_weight: 700,
+                    bold: None,
+                    features: Arc::default(),
+                    letter_spacing: 1.0,
+                    line_spacing: 0.0,
+                    joins: false,
+                },
+                behind,
+                opacity: 1.0,
+            },
+        ];
+
+        for shape in shapes {
+            let clip = Shape::ClipTo(Some(vde_widgets::Rect::new(0.0, 0.0, 70.0, 80.0)));
+            let pixels = drawn_on(PAPER, vec![clip, shape.clone()], 1.0);
+            let lit: Vec<usize> = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .enumerate()
+                .filter(|(_, pixel)| pixel[0] > 60)
+                .map(|(place, _)| place % PAPER.width as usize)
+                .collect();
+
+            assert!(lit.len() > 10, "{shape:?}");
+            assert!(lit.iter().all(|column| *column < 70), "{shape:?}");
         }
     }
 

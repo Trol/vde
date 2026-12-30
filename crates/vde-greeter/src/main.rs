@@ -1,9 +1,10 @@
 use std::process::ExitCode;
 
-use vde_toolkit::{App, Element};
+use vde_toolkit::{App, Desk, Element, Place};
 
 struct Greeter;
 
+#[derive(Clone, Copy, Debug)]
 enum Message {}
 
 impl App for Greeter {
@@ -13,11 +14,15 @@ impl App for Greeter {
         "Greeter".to_owned()
     }
 
+    fn place(&self) -> Place {
+        Place::Shell
+    }
+
     fn view(&self) -> Element<Message> {
         Element::title("Welcome")
     }
 
-    fn update(&mut self, message: Message) {
+    fn update(&mut self, message: Message, _: &mut Desk<Message>) {
         match message {}
     }
 }

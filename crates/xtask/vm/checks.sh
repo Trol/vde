@@ -78,6 +78,11 @@ has_shown_its_window() {
     grep -q shown /tmp/window
 }
 
+stays_open() {
+    sleep 1
+    kill -0 "$files" 2> /dev/null
+}
+
 has_heard() {
     grep -q "$1" /tmp/window
 }
@@ -125,6 +130,11 @@ kill -KILL "$window"
 wait "$window" 2> /dev/null
 open_a_window gpu
 check "a window drawn by the GPU is shown" has_shown_its_window
+HOME=/root WAYLAND_DISPLAY=$(echo /run/user/*/wayland-0) /vde/programs/vde-files / &
+files=$!
+check "a program of VDE's own opens" stays_open
+kill -KILL "$files"
+wait "$files" 2> /dev/null
 check "nobody notices" are_unharmed nothing "$before"
 
 sleep 0.5

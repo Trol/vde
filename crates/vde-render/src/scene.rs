@@ -1,5 +1,5 @@
-use vde_core::{Point, Rect, Rgba, Seen};
-use vde_text::Style;
+use vde_core::{Rect, Rgba, Seen};
+use vde_widgets::Shape;
 
 use crate::picture::Picture;
 
@@ -10,14 +10,6 @@ pub struct Quad {
     pub corner: u16,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Words {
-    pub origin: Point,
-    pub text: String,
-    pub style: Style,
-    pub colour: Rgba,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Image {
     pub area: Rect,
@@ -26,14 +18,29 @@ pub struct Image {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Sketched {
+    pub shapes: Vec<Shape>,
+    pub from: (f32, f32),
+    pub scale: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Framed {
+    pub window: vde_widgets::Rect,
+    pub corner: f32,
+    pub shadow: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Quad(Quad),
     Image(Image),
-    Words(Words),
+    Sketched(Sketched),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
+    pub framed: Option<Framed>,
     items: Vec<Item>,
 }
 
@@ -50,9 +57,9 @@ impl Scene {
         }
     }
 
-    pub fn words(&mut self, words: Words) {
-        if !words.text.is_empty() {
-            self.items.push(Item::Words(words));
+    pub fn sketched(&mut self, sketched: Sketched) {
+        if !sketched.shapes.is_empty() {
+            self.items.push(Item::Sketched(sketched));
         }
     }
 
@@ -65,7 +72,7 @@ impl Scene {
 mod tests {
     use vde_core::{Rect, Rgba};
 
-    use super::{Quad, Scene};
+    use super::{Quad, Scene, Sketched};
 
     #[test]
     fn what_cannot_be_seen_is_not_kept() {
@@ -91,6 +98,11 @@ mod tests {
         scene.quad(seen);
         scene.quad(empty);
         scene.quad(clear);
+        scene.sketched(Sketched {
+            shapes: Vec::new(),
+            from: (0.0, 0.0),
+            scale: 1.0,
+        });
 
         assert_eq!(scene.items().len(), 1);
     }

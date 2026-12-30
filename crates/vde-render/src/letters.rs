@@ -1,0 +1,297 @@
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashMap,
+    fmt,
+    rc::Rc,
+    sync::Arc,
+};
+
+use parking_lot::Mutex;
+use vde_core::{Point, Rect, Seen, Size, Turned};
+use vde_text::{Family, Fonts, GlyphId, Shape, Voice};
+use vde_vk::{Pipelines, Texture};
+use vde_widgets::{Icon, Letters as Metrics, Measure, Ruler, Size as Written};
+
+use crate::error::Result;
+
+const BYTES_OF_A_PIXEL: usize = 4;
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub(crate) enum Mark {
+    Glyph(GlyphId),
+    Icon(Icon, u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Spot {
+    within: Rect,
+    offset: Point,
+    is_coloured: bool,
+}
+
+pub(crate) struct Letter {
+    pub area: Rect,
+    pub seen: Seen,
+    pub is_coloured: bool,
+}
+
+pub(crate) struct Sheet {
+    side: i32,
+    texture: Rc<Texture>,
+    pixels: Vec<u8>,
+    spots: HashMap<Mark, Option<Spot>>,
+    next: Point,
+    row: i32,
+    has_changed: bool,
+}
+
+pub struct Letters {
+    fonts: OnceCell<Arc<Mutex<Fonts>>>,
+    sheet: RefCell<Option<Sheet>>,
+    pipelines: Rc<Pipelines>,
+}
+
+struct Ruling {
+    fonts: Arc<Mutex<Fonts>>,
+    scale: f32,
+}
+
+impl Sheet {
+    const FIRST_SIDE: i32 = 512;
+    const LONGEST_SIDE: i32 = 4096;
+
+    fn new(pipelines: &Rc<Pipelines>, side: i32) -> Result<Self> {
+        let size = Size {
+            width: side,
+            height: side,
+        };
+
+        Ok(Self {
+            side,
+            texture: Rc::new(Texture::new(pipelines, size, true)?),
+            pixels: vec![0; side as usize * side as usize * BYTES_OF_A_PIXEL],
+            spots: HashMap::new(),
+            next: Point::default(),
+            row: 0,
+            has_changed: false,
+        })
+    }
+
+    pub const fn texture(&self) -> &Rc<Texture> {
+        &self.texture
+    }
+
+    fn put(&mut self, mark: Mark, shape: Option<Shape>) -> bool {
+        const GAP: i32 = 1;
+
+        let Some(shape) = shape else {
+            self.spots.insert(mark, None);
+            return true;
+        };
+        let Size { width, height } = shape.area.size;
+
+        if self.next.x + width > self.side {
+            self.next = Point {
+                x: 0,
+                y: self.next.y + self.row,
+            };
+            self.row = 0;
+        }
+
+        if width > self.side || self.next.y + height > self.side {
+            return false;
+        }
+
+        let within = Rect {
+            origin: self.next,
+            size: shape.area.size,
+        };
+        let row = width as usize * BYTES_OF_A_PIXEL;
+
+        for (y, line) in (within.origin.y..).zip(shape.pixels.chunks_exact(row)) {
+            let start = (y * self.side + within.origin.x) as usize * BYTES_OF_A_PIXEL;
+
+            self.pixels[start..start + row].copy_from_slice(line);
+        }
+
+        self.next.x += width + GAP;
+        self.row = self.row.max(height + GAP);
+        self.has_changed = true;
+        self.spots.insert(
+            mark,
+            Some(Spot {
+                within,
+                offset: shape.area.origin,
+                is_coloured: shape.is_coloured,
+            }),
+        );
+        true
+    }
+
+    fn send(&mut self) -> Result<()> {
+        if self.has_changed {
+            self.texture
+                .fill(self.side as u32 * BYTES_OF_A_PIXEL as u32, |bytes| {
+                    bytes.copy_from_slice(&self.pixels);
+                    Ok(())
+                })?;
+            self.has_changed = false;
+        }
+
+        Ok(())
+    }
+
+    pub fn letter(&self, mark: Mark, at: Point) -> Option<Letter> {
+        let spot = self.spots.get(&mark).copied().flatten()?;
+        let part = [
+            spot.within.origin.x,
+            spot.within.origin.y,
+            spot.within.size.width,
+            spot.within.size.height,
+        ]
+        .map(|length| f64::from(length) / f64::from(self.side));
+
+        Some(Letter {
+            area: Rect {
+                origin: Point {
+                    x: at.x.saturating_add(spot.offset.x),
+                    y: at.y.saturating_add(spot.offset.y),
+                },
+                size: spot.within.size,
+            },
+            seen: Seen::part(Turned::default(), part),
+            is_coloured: spot.is_coloured,
+        })
+    }
+}
+
+impl fmt::Debug for Ruling {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Ruling")
+            .field("scale", &self.scale)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Ruler for Ruling {
+    fn width_of(&self, text: &str, size: Written, is_bold: bool) -> f32 {
+        let voice = voice_of(size, is_bold, self.scale);
+
+        self.fonts.lock().line(text, &voice).width
+    }
+}
+
+impl Letters {
+    pub(crate) const fn new(pipelines: Rc<Pipelines>) -> Self {
+        Self {
+            fonts: OnceCell::new(),
+            sheet: RefCell::new(None),
+            pipelines,
+        }
+    }
+
+    pub fn fonts(&self) -> &Arc<Mutex<Fonts>> {
+        self.fonts.get_or_init(Arc::default)
+    }
+
+    pub fn measure(&self, scale: f32) -> Measure {
+        let mut fonts = self.fonts().lock();
+        let mut letters = |size| {
+            let metrics = fonts.metrics(&voice_of(size, false, scale));
+
+            Metrics {
+                width: metrics.width,
+                height: metrics.height,
+                baseline: metrics.baseline,
+                capital: metrics.capital,
+            }
+        };
+
+        Measure {
+            scale,
+            small: letters(Written::Small),
+            plain: letters(Written::Plain),
+            large: letters(Written::Large),
+            fixed: letters(Written::Fixed),
+            code: letters(Written::Code),
+            ruler: Some(Arc::new(Ruling {
+                fonts: Arc::clone(self.fonts()),
+                scale,
+            })),
+        }
+    }
+
+    pub(crate) fn sheet_with<R>(
+        &self,
+        marks: &[Mark],
+        done: impl FnOnce(&Sheet) -> R,
+    ) -> Result<Option<R>> {
+        if marks.is_empty() {
+            return Ok(None);
+        }
+
+        let mut fonts = self.fonts().lock();
+        let mut kept = self.sheet.borrow_mut();
+        let mut sheet = match kept.take() {
+            Some(sheet) => sheet,
+            None => Sheet::new(&self.pipelines, Sheet::FIRST_SIDE)?,
+        };
+        let mut is_fresh = false;
+
+        loop {
+            let is_full = marks.iter().any(|mark| {
+                !sheet.spots.contains_key(mark) && !sheet.put(*mark, shape_of(*mark, &mut fonts))
+            });
+            let is_at_its_most = is_fresh && sheet.side == Sheet::LONGEST_SIDE;
+
+            if !is_full || is_at_its_most {
+                break;
+            }
+
+            sheet = Sheet::new(&self.pipelines, (sheet.side * 2).min(Sheet::LONGEST_SIDE))?;
+            is_fresh = true;
+        }
+
+        sheet.send()?;
+
+        let result = done(&sheet);
+
+        *kept = Some(sheet);
+        Ok(Some(result))
+    }
+}
+
+pub(crate) fn voice_of(size: Written, is_bold: bool, scale: f32) -> Voice {
+    let pixels = match size {
+        Written::Small | Written::Code => 12.0,
+        Written::Plain | Written::Fixed => 13.0,
+        Written::Large => 20.0,
+    };
+    let family = if size.is_fixed() {
+        Family::Fixed
+    } else {
+        Family::Interface
+    };
+
+    Voice::of(family, pixels * scale).bold_if(is_bold)
+}
+
+fn shape_of(mark: Mark, fonts: &mut Fonts) -> Option<Shape> {
+    match mark {
+        Mark::Glyph(glyph) => fonts.shape(glyph),
+        Mark::Icon(icon, side) => {
+            let length = i32::try_from(side).ok()?;
+
+            (length > 0).then(|| Shape {
+                area: Rect::new(0, 0, length, length),
+                is_coloured: false,
+                pixels: icon
+                    .drawn(side)
+                    .into_iter()
+                    .flat_map(|covered| [covered; BYTES_OF_A_PIXEL])
+                    .collect(),
+            })
+        }
+    }
+}

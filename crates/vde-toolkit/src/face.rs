@@ -1,0 +1,528 @@
+mod pointing;
+mod typing;
+
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+
+use vde_theme::{Appearance, Theme, Wear};
+use vde_wayland::{Can, SCALE_ONE, States};
+use vde_widgets::{
+    Around, Asked, Chrome, ChromeLook, Entry, Measure, Menu, Message, Palette, Panel, Part,
+    Question, Rect, Room, Seen, Shape, Sketch, TabId, TextField, Tiles,
+};
+
+use crate::{
+    app::{App, TabAsked},
+    desk::{Desk, Wish},
+    element::Element,
+    extent::Extent,
+    page::{Deed, Fields, Look, Page},
+};
+
+const CHANGES_IN: Duration = Duration::from_millis(180);
+
+#[derive(Clone, Debug)]
+enum Over<M> {
+    Menu(Menu<M>),
+    Question(Question<M>),
+    Palette(Palette<M>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Holding {
+    Target(u64),
+    Slider(u64),
+    Letters(u64),
+    PanelSlider,
+    Part(Part),
+    Tab {
+        tab: TabId,
+        from: f32,
+        aside: f32,
+        has_moved: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Press {
+    at: u32,
+    x: f32,
+    y: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Changing {
+    from: Wear,
+    began: Instant,
+}
+
+pub struct Face<A: App> {
+    pub app: A,
+    pub extent: Extent,
+    pub measure: Measure,
+    pub is_still: bool,
+    pub shapes: Vec<Shape>,
+    pub typed_at: Option<Rect>,
+    pub composing: String,
+    pub desk: Desk<A::Message>,
+    view: Element<A::Message>,
+    page: Page<A::Message>,
+    chrome: Option<Chrome>,
+    room: Room,
+    panel: Option<Panel>,
+    over: Option<Over<A::Message>>,
+    message: Option<Message>,
+    fields: Fields,
+    was_there: Vec<u64>,
+    said: Option<Appearance>,
+    settled: Appearance,
+    wear: Wear,
+    changing: Option<Changing>,
+    surface: Option<(f64, f64)>,
+    pointed: Option<(f32, f32)>,
+    focused: Option<u64>,
+    is_led_by_keys: bool,
+    holding: Option<Holding>,
+    pressed: Option<Press>,
+    scrolled: f32,
+    left_at: HashMap<String, f32>,
+    shown: String,
+    unscrolled: f32,
+    speed: Option<(f32, Instant)>,
+    moves: Vec<(Instant, f32)>,
+    steps_at: Option<Instant>,
+    is_stale: bool,
+    is_unseen: bool,
+}
+
+impl<A: App> Face<A> {
+    pub fn new(app: A, settled: Appearance, desk: Desk<A::Message>, measure: Measure) -> Self {
+        let size = app.size();
+        let extent = Extent {
+            width: size.width.unsigned_abs(),
+            height: size.height.unsigned_abs(),
+            scale: SCALE_ONE,
+            states: States::default(),
+            can: Can::default(),
+            is_see_through: true,
+        };
+        let window = extent.window();
+
+        let mut face = Self {
+            view: app.view(),
+            wear: Wear::of(app.theme(app.appearance().unwrap_or(settled))),
+            app,
+            measure,
+            is_still: false,
+            shapes: Vec::new(),
+            typed_at: None,
+            composing: String::new(),
+            desk,
+            page: Page::default(),
+            chrome: None,
+            room: Room::within(None, window, window),
+            panel: None,
+            over: None,
+            message: None,
+            fields: Fields::new(),
+            was_there: Vec::new(),
+            said: None,
+            settled,
+            changing: None,
+            surface: None,
+            pointed: None,
+            focused: None,
+            is_led_by_keys: false,
+            holding: None,
+            pressed: None,
+            scrolled: 0.0,
+            left_at: HashMap::new(),
+            shown: String::new(),
+            unscrolled: 0.0,
+            speed: None,
+            moves: Vec::new(),
+            steps_at: None,
+            is_stale: true,
+            is_unseen: true,
+            extent,
+        };
+
+        face.app.begin(&mut face.desk);
+        face.take_back(Instant::now());
+        face
+    }
+
+    pub const fn has_news(&self) -> bool {
+        self.is_stale || self.is_unseen
+    }
+
+    pub const fn is_seen(&mut self) {
+        self.is_unseen = false;
+    }
+
+    pub fn settle(&mut self, now: Instant) {
+        if self.is_stale {
+            self.sketch(now);
+        }
+    }
+
+    pub fn fits(&mut self, extent: Extent, measure: Option<Measure>) {
+        self.extent = extent;
+        self.measure = measure.unwrap_or_else(|| self.measure.clone());
+        self.is_stale = true;
+    }
+
+    pub fn looks(&mut self, said: Option<Appearance>, now: Instant) {
+        self.said = said;
+        self.dress(now);
+    }
+
+    fn dress(&mut self, now: Instant) {
+        let appearance = self.app.appearance().or(self.said).unwrap_or(self.settled);
+        let theme: Theme = self.app.theme(appearance);
+        let wear = Wear::of(theme);
+
+        if wear == self.wear {
+            return;
+        }
+
+        self.changing = (!self.is_still).then(|| Changing {
+            from: self.worn(now),
+            began: now,
+        });
+        self.wear = wear;
+        self.is_stale = true;
+    }
+
+    fn worn(&self, now: Instant) -> Wear {
+        self.changing.map_or(self.wear, |changing| {
+            let gone = now.saturating_duration_since(changing.began);
+            let share = gone.as_secs_f32() / CHANGES_IN.as_secs_f32();
+
+            changing.from.on_the_way_to(&self.wear, share.min(1.0))
+        })
+    }
+
+    pub fn until(&self, now: Instant) -> Option<Instant> {
+        let moving = (self.changing.is_some() || self.speed.is_some()).then_some(now);
+        let said = self.message.as_ref().map(|message| message.until);
+
+        [moving, said, self.steps_at].into_iter().flatten().min()
+    }
+
+    pub fn go_on(&mut self, now: Instant) {
+        if let Some(changing) = self.changing {
+            self.is_stale = true;
+
+            if now.saturating_duration_since(changing.began) >= CHANGES_IN {
+                self.changing = None;
+            }
+        }
+
+        if self
+            .message
+            .take_if(|message| message.until <= now)
+            .is_some()
+        {
+            self.is_stale = true;
+        }
+
+        self.coast(now);
+        self.step_on(now);
+    }
+
+    pub fn take_what_is_posted(&mut self, now: Instant) {
+        while let Ok(message) = self.desk.posted.try_recv() {
+            self.say(message, now);
+        }
+    }
+
+    pub fn say(&mut self, message: A::Message, now: Instant) {
+        self.app.update(message, &mut self.desk);
+        self.take_back(now);
+    }
+
+    fn ask_for_a_tab(&mut self, asked: TabAsked, now: Instant) {
+        self.app.tab_asked(asked, &mut self.desk);
+        self.take_back(now);
+    }
+
+    fn take_back(&mut self, now: Instant) {
+        if let Some(text) = self.desk.said.take() {
+            self.message = Some(Message::new(&text, now));
+        }
+
+        if let Some(question) = self.desk.asked.take() {
+            self.over = Some(Over::Question(question));
+        }
+
+        if std::mem::take(&mut self.desk.shows_the_commands) {
+            self.show_the_commands();
+        }
+
+        self.dress(now);
+        self.turn_to(self.app.page());
+        self.view = self.app.view();
+        self.is_stale = true;
+    }
+
+    fn turn_to(&mut self, page: String) {
+        if page == self.shown {
+            return;
+        }
+
+        let left = std::mem::replace(&mut self.shown, page);
+
+        self.left_at.insert(left, self.scrolled);
+        self.scrolled = self.left_at.get(&self.shown).copied().unwrap_or(0.0);
+        self.speed = None;
+        self.focused = None;
+        self.was_there.clear();
+    }
+
+    pub fn title(&self) -> String {
+        self.app.title()
+    }
+
+    pub fn wishes(&mut self) -> Vec<Wish> {
+        std::mem::take(&mut self.desk.wishes)
+    }
+
+    fn wish(&mut self, wish: Wish) {
+        self.desk.wishes.push(wish);
+    }
+
+    fn with_the_panel<R>(&mut self, done: impl FnOnce(&mut Panel, &Around<'_>) -> R) -> Option<R> {
+        let book = self.app.book()?;
+        let panel = self.panel.get_or_insert_default();
+
+        Some(done(
+            panel,
+            &Around {
+                room: self.room,
+                book,
+                measure: &self.measure,
+            },
+        ))
+    }
+
+    fn do_what_is_asked(&mut self, asked: Option<Vec<Asked>>, now: Instant) {
+        self.is_stale = true;
+
+        for asked in asked.into_iter().flatten() {
+            self.app.book_asked(asked, &mut self.desk);
+            self.take_back(now);
+        }
+    }
+
+    fn show_the_commands(&mut self) {
+        let entries: Vec<Entry<A::Message>> =
+            self.app.commands().into_iter().map(Entry::from).collect();
+
+        if !entries.is_empty() {
+            let mut palette = Palette::of(entries);
+
+            palette.fit(&self.room, &self.measure);
+            self.over = Some(Over::Palette(palette));
+            self.is_stale = true;
+        }
+    }
+
+    pub fn tiles(&self) -> Tiles {
+        let seen = self.app.tabs().map_or(Seen::Settings, |tabs| {
+            Seen::Tab(tabs.focused().id, tabs.focused_place())
+        });
+
+        Tiles {
+            seen,
+            panes: Vec::new(),
+            filler: None,
+            pulled: None,
+            has_cards: false,
+            is_held: false,
+        }
+    }
+
+    fn look(&self) -> ChromeLook {
+        let is_in_the_settings = self.is_a_book();
+
+        ChromeLook {
+            has_the_settings: is_in_the_settings,
+            is_in_the_settings,
+            ..self.extent.chrome_look()
+        }
+    }
+
+    fn lay_out(&mut self) {
+        let Rect { width, height, .. } = self.extent.window();
+        let window = Rect::new(0.0, 0.0, width, height);
+        let look = self.look();
+
+        self.chrome = match self.app.tabs() {
+            Some(tabs) if !self.extent.states.is_full_screen || tabs.open().len() > 1 => {
+                let chrome = Chrome::laid_out(tabs, window, &self.measure, look);
+
+                Some(if self.app.has_settings() {
+                    chrome
+                } else {
+                    chrome.without_settings()
+                })
+            }
+
+            None if !self.extent.states.is_full_screen => {
+                Some(Chrome::titled(window, &self.measure, look))
+            }
+
+            _ => None,
+        };
+
+        if let (
+            Some(chrome),
+            Some(Holding::Tab {
+                tab,
+                aside,
+                has_moved: true,
+                ..
+            }),
+            Some((x, _)),
+        ) = (&mut self.chrome, self.holding, self.pointed)
+        {
+            chrome.hold(tab, x - aside);
+        }
+
+        let body = self.chrome.as_ref().map_or(window, |chrome| chrome.body);
+
+        self.room = Room::within(self.chrome.as_ref(), window, body);
+    }
+
+    fn take_the_fields(&mut self) {
+        let mut there = Vec::new();
+        let mut taking = None;
+
+        self.view.each_typing(&mut |typing| {
+            let field = self.fields.entry(typing.key.clone()).or_default();
+
+            if field.text != typing.text {
+                *field = TextField::with(&typing.text);
+            }
+
+            let who = vde_widgets::named(("typing", &typing.key));
+
+            if typing.takes_the_keys && !self.was_there.contains(&who) {
+                taking = Some(who);
+            }
+
+            there.push(who);
+        });
+
+        self.focused = taking.or(self.focused);
+        self.was_there = there;
+    }
+
+    fn sketch(&mut self, now: Instant) {
+        self.is_stale = false;
+        self.is_unseen = true;
+        self.lay_out();
+        self.take_the_fields();
+
+        let wear = self.worn(now);
+        let is_covered = self.over.is_some();
+        let pointed = self.pointed.filter(|_| !is_covered);
+        let part = self.part_shown().filter(|_| !is_covered);
+        let look = self.look();
+        let window = self.room.window;
+
+        let mut on = Sketch::new(&wear, &self.measure);
+
+        on.composing = &self.composing;
+        on.fill(window, wear.ground, 0.0);
+
+        if let Some(book) = self.app.book() {
+            self.panel.get_or_insert_default().draw(
+                &Around {
+                    room: self.room,
+                    book,
+                    measure: &self.measure,
+                },
+                &mut on,
+            );
+        } else {
+            self.page = Page::drawn(
+                &self.view,
+                self.room.body,
+                self.scrolled,
+                &Look {
+                    pointed,
+                    focused: self.focused.filter(|_| !is_covered),
+                    is_led_by_keys: self.is_led_by_keys,
+                    held: match self.holding {
+                        Some(Holding::Target(who) | Holding::Slider(who)) => Some(who),
+                        _ => None,
+                    },
+                    fields: &self.fields,
+                },
+                &mut on,
+            );
+            self.scrolled = self.page.scrolled;
+        }
+
+        if let Some(chrome) = &self.chrome {
+            match self.app.tabs() {
+                Some(tabs) => chrome.draw(tabs, part, look, &mut on),
+                None => chrome.draw_titled(&self.app.title(), part, look, &mut on),
+            }
+        }
+
+        match &self.over {
+            Some(Over::Menu(menu)) => menu.draw(window, &mut on),
+            Some(Over::Question(question)) => question.draw(&self.room, &mut on),
+            Some(Over::Palette(palette)) => palette.draw(&self.room, &mut on),
+            None => {}
+        }
+
+        if let Some(message) = &self.message {
+            message.draw(&self.room, None, &mut on);
+        }
+
+        if look.is_active || !self.extent.is_floating() {
+            self.typed_at = on.typed_at;
+        } else {
+            self.typed_at = None;
+        }
+
+        if self.extent.is_floating() {
+            let thin = on.thin();
+
+            on.border(window, wear.line, self.extent.radius(), thin);
+        }
+
+        self.shapes = on.shapes;
+    }
+
+    fn part_shown(&self) -> Option<Part> {
+        match self.holding {
+            Some(Holding::Part(part)) => Some(part),
+            Some(_) => None,
+            None => self.part_at(),
+        }
+    }
+
+    fn part_at(&self) -> Option<Part> {
+        let (x, y) = self.pointed?;
+
+        self.chrome.as_ref()?.part_at(x, y)
+    }
+
+    fn deed(&self, who: u64) -> Option<Deed<A::Message>> {
+        self.page.of(who).map(|target| target.deed.clone())
+    }
+
+    pub fn is_a_book(&self) -> bool {
+        self.app.book().is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests;

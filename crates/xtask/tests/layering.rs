@@ -43,6 +43,7 @@ const ALLOWED: Allowed<'static> = &[
     (
         "vde-toolkit",
         &[
+            "vde-color",
             "vde-config",
             "vde-core",
             "vde-pace",
@@ -50,16 +51,18 @@ const ALLOWED: Allowed<'static> = &[
             "vde-text",
             "vde-theme",
             "vde-wayland",
+            "vde-widgets",
         ],
     ),
     ("vde-wayland", &["vde-color", "vde-core", "vde-protocol"]),
     (
         "vde-render",
-        &["vde-color", "vde-core", "vde-text", "vde-vk"],
+        &["vde-color", "vde-core", "vde-text", "vde-vk", "vde-widgets"],
     ),
     ("vde-config", &["vde-core", "vde-theme"]),
     ("vde-theme", &["vde-core"]),
     ("vde-text", &["vde-core"]),
+    ("vde-widgets", &["vde-core", "vde-theme"]),
     ("vde-wm", &["vde-core"]),
     ("vde-input", &["vde-core"]),
     ("vde-kms", &["vde-core"]),

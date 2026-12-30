@@ -1,0 +1,105 @@
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use vde_wayland::{Sides, Waker};
+use vde_widgets::Question;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Wish {
+    Copy(String),
+    Paste,
+    Close,
+    Move,
+    Resize(Sides),
+    Minimize,
+    Maximize,
+    ShowTheMenu,
+    FillTheScreen(bool),
+}
+
+#[derive(Debug)]
+pub struct Post<M> {
+    sender: Sender<M>,
+    waker: Option<Waker>,
+}
+
+#[derive(Debug)]
+pub struct Desk<M> {
+    pub(crate) wishes: Vec<Wish>,
+    pub(crate) said: Option<String>,
+    pub(crate) asked: Option<Question<M>>,
+    pub(crate) shows_the_commands: bool,
+    pub(crate) posted: Receiver<M>,
+    post: Post<M>,
+}
+
+impl<M> Clone for Post<M> {
+    fn clone(&self) -> Self {
+        Self {
+            sender: self.sender.clone(),
+            waker: self.waker.clone(),
+        }
+    }
+}
+
+impl<M> Post<M> {
+    pub fn send(&self, message: M) {
+        if self.sender.send(message).is_ok()
+            && let Some(waker) = &self.waker
+        {
+            waker.wake();
+        }
+    }
+}
+
+impl<M> Default for Desk<M> {
+    fn default() -> Self {
+        Self::woken_by(None)
+    }
+}
+
+impl<M> Desk<M> {
+    pub(crate) fn woken_by(waker: Option<Waker>) -> Self {
+        let (sender, posted) = channel();
+
+        Self {
+            wishes: Vec::new(),
+            said: None,
+            asked: None,
+            shows_the_commands: false,
+            posted,
+            post: Post { sender, waker },
+        }
+    }
+
+    pub fn say(&mut self, text: impl Into<String>) {
+        self.said = Some(text.into());
+    }
+
+    pub fn ask(&mut self, question: Question<M>) {
+        self.asked = Some(question);
+    }
+
+    pub fn copy(&mut self, text: impl Into<String>) {
+        self.wishes.push(Wish::Copy(text.into()));
+    }
+
+    pub fn close(&mut self) {
+        self.wishes.push(Wish::Close);
+    }
+
+    pub fn minimize(&mut self) {
+        self.wishes.push(Wish::Minimize);
+    }
+
+    pub fn fill_the_screen(&mut self, on: bool) {
+        self.wishes.push(Wish::FillTheScreen(on));
+    }
+
+    pub const fn show_the_commands(&mut self) {
+        self.shows_the_commands = true;
+    }
+
+    pub fn post(&self) -> Post<M> {
+        self.post.clone()
+    }
+}

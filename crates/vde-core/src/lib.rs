@@ -1,14 +1,20 @@
+mod chord;
 mod colour;
 mod dma_buf;
+mod error;
 mod geometry;
+mod keys;
 mod outcome;
 mod scale;
 mod seen;
 
 pub use crate::{
-    colour::Rgba,
+    chord::Chord,
+    colour::{Rgb, Rgba},
     dma_buf::{DeviceNumber, DmaBuf, Layout, PlaneLayout},
+    error::{Error, Result},
     geometry::{Edge, Point, Rect, Size},
+    keys::{Held, Key, KeyEvent, Keypad, Media, Modifiers, Stroke},
     outcome::outcome,
     scale::Scale,
     seen::{Seen, Turn, Turned},

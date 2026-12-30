@@ -8,8 +8,14 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+kbvm = { workspace = true, features = ["compose"] }
+parking_lot.workspace = true
+rustix = { workspace = true, features = ["pipe"] }
 thiserror.workspace = true
+vde-core.workspace = true
 wayland-client.workspace = true
+wayland-cursor.workspace = true
+wayland-protocols = { workspace = true, features = ["client", "staging", "unstable"] }
 
 [lints]
 workspace = true

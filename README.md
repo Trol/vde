@@ -5,7 +5,8 @@ and applications, drawn with Vulkan and written in Rust.
 
 > **VDE is a skeleton.** The crates, what may reach what, and the logic that needs no screen are here.
 > The compositor shows the windows and menus of programs, drawn by the GPU or in shared memory, and has
-> mouse, keyboard and clipboard. Nobody can log in.
+> mouse, keyboard and clipboard. Of VDE's own programs `vde-files` and `vde-settings` open windows; the panel
+> and the rest of the shell do not yet. Nobody can log in.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
 - **One crash is one crash.** Every part of the shell is a process of its own under a small supervisor.
@@ -34,6 +35,7 @@ input devices. Run in a desktop or on a console of your own.
 ```sh
 cargo xtask vm
 cargo xtask vm kwrite
+cargo xtask vm /vde/programs/vde-files /usr
 ```
 
 shows VDE in a window of the desktop you are in, and opens a program in it if you name one: a virtual machine
@@ -56,6 +58,17 @@ layout = "it"
 [screens.DP-1]
 scale = 1.5
 ```
+
+## The toolkit elsewhere
+
+`vde-toolkit` opens its windows in any Wayland desktop that takes pictures drawn by the GPU, and takes light or dark
+from it. `crates/vde-toolkit/examples/gallery.rs` is a whole program that shows every element:
+
+```sh
+cargo run -p vde-toolkit --example gallery
+```
+
+`vde-widgets` and `vde-wayland` can also be used without it, by a program that draws for itself.
 
 ## Check
 

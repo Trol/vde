@@ -21,9 +21,9 @@ The milestones are in order, and so are the items within each.
 - [S] The pointer on a plane of its own, so that moving it draws nothing anew.
 - [S] The keyboard layout of the machine's console taken where the settings name none.
 - [M] Screens, graphics cards and keyboards plugged in while the compositor runs, taken as they come.
-- [M] `vde-text`: fonts found, shaped and rasterized, and drawn by `vde-render`, which leaves words out.
-- [M] `vde-toolkit`: a window opened and drawn, input taken to `update`.
-- [S] `vde-toolkit`: text fields, focus and the keyboard.
+- [M] `vde-toolkit`: what is dragged between programs, taken and given by an application.
+- [S] `vde-toolkit`: menus that reach past the edge of a small window.
+- [S] `vde-toolkit`: text fields of several lines.
 
 ## 2. Nothing brings it down
 
@@ -65,4 +65,4 @@ The milestones are in order, and so are the items within each.
 
 - [M] `vde-files`: moving, copying, the bin, previews.
 - [M] `vde-settings`: what it changes written to the settings file, and taken up by programs that run.
-- [L] Accessibility: a tree of widgets for screen readers.
+- [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.

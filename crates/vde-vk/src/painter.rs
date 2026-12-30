@@ -12,7 +12,7 @@ use crate::{
     device::{Opened, extent_of},
     error::{Error, Op, Result},
     memory::{For, Image, Mapped, WHOLE},
-    pipelines::{Correction, Laid, Look, Pipelines, Quad, SEEN_BY_BOTH},
+    pipelines::{Correction, Cut, Laid, Look, Pipelines, Quad, SEEN_BY_BOTH},
     texture::Texture,
 };
 
@@ -38,18 +38,58 @@ impl Half {
 #[derive(Clone, Copy, Debug)]
 pub enum Stroke<'a> {
     Quad(Quad),
+    Within(Option<[i32; 4]>),
     Picture {
         area: [f32; 4],
         seen: Seen,
+        opacity: f32,
         texture: &'a Rc<Texture>,
+    },
+    Letter {
+        area: [f32; 4],
+        seen: Seen,
+        colour: [f32; 4],
+        behind: f32,
+        sheet: &'a Rc<Texture>,
     },
 }
 
-impl Stroke<'_> {
-    const fn laid(&self) -> Laid {
+impl<'a> Stroke<'a> {
+    const fn laid(&self) -> Option<Laid> {
         match self {
-            Self::Quad(quad) => Laid::quad(quad),
-            Self::Picture { area, seen, .. } => Laid::picture(*area, *seen),
+            Self::Quad(quad) => Some(Laid::quad(quad)),
+            Self::Within(_) => None,
+            Self::Picture {
+                area,
+                seen,
+                opacity,
+                ..
+            } => Some(Laid::picture(*area, *seen, *opacity)),
+            Self::Letter {
+                area,
+                seen,
+                colour,
+                behind,
+                ..
+            } => Some(Laid::letter(*area, *seen, *colour, *behind)),
+        }
+    }
+
+    const fn texture(&self) -> Option<&'a Rc<Texture>> {
+        match self {
+            Self::Quad(_) | Self::Within(_) => None,
+            Self::Picture { texture, .. } => Some(*texture),
+            Self::Letter { sheet, .. } => Some(*sheet),
+        }
+    }
+
+    fn is_laid_with(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Quad(_), Self::Quad(_)) => true,
+            (Self::Letter { sheet, .. }, Self::Letter { sheet: other, .. }) => {
+                Rc::ptr_eq(sheet, other)
+            }
+            _ => false,
         }
     }
 }
@@ -145,12 +185,10 @@ impl Painter {
         &mut self,
         strokes: &[Stroke<'_>],
         correction: &Correction,
+        cut: &Cut,
         onto: Half,
     ) -> Result<Option<OwnedFd>> {
-        let pictures = strokes.iter().filter_map(|stroke| match stroke {
-            Stroke::Quad(_) => None,
-            Stroke::Picture { texture, .. } => Some(*texture),
-        });
+        let pictures = strokes.iter().filter_map(Stroke::texture);
 
         if pictures
             .clone()
@@ -159,15 +197,18 @@ impl Painter {
             return Err(Error::ForeignPicture);
         }
 
-        let held = pictures.cloned().collect();
-        let quads: Vec<Laid> = strokes.iter().map(Stroke::laid).collect();
+        let mut held: Vec<_> = pictures.cloned().collect();
+
+        held.dedup_by(|first, second| Rc::ptr_eq(first, second));
+
+        let quads: Vec<Laid> = strokes.iter().filter_map(Stroke::laid).collect();
 
         self.wait()?;
         self.hold(&quads)?;
         self.held = held;
 
         let done = self
-            .draw(strokes, correction, onto)
+            .draw(strokes, correction, cut, onto)
             .map_err(Op::Drawing.failed())?;
 
         self.painted = Some(onto);
@@ -304,6 +345,7 @@ impl Painter {
         &mut self,
         strokes: &[Stroke<'_>],
         correction: &Correction,
+        cut: &Cut,
         onto: Half,
     ) -> VkResult<Option<OwnedFd>> {
         let family = self.opened().family;
@@ -335,10 +377,7 @@ impl Painter {
 
         let mut borrowed: Vec<_> = strokes
             .iter()
-            .filter_map(|stroke| match stroke {
-                Stroke::Quad(_) => None,
-                Stroke::Picture { texture, .. } => texture.of_a_program(),
-            })
+            .filter_map(|stroke| stroke.texture()?.of_a_program())
             .collect();
 
         borrowed.sort_unstable();
@@ -367,11 +406,14 @@ impl Painter {
         }));
 
         self.begin()?;
-        self.constants(correction);
+        self.constants(correction, cut);
         self.turn(&begins);
-        self.pass(self.light.view, vk::AttachmentLoadOp::CLEAR, || {
-            self.stroke(strokes)
-        });
+        self.pass(
+            self.light.view,
+            vk::AttachmentLoadOp::CLEAR,
+            if cut.is_see_through { 0.0 } else { 1.0 },
+            || self.stroke(strokes),
+        );
         self.turn(&[
             Turn {
                 image: light,
@@ -387,6 +429,7 @@ impl Painter {
         self.pass(
             self.half(onto).view,
             vk::AttachmentLoadOp::DONT_CARE,
+            1.0,
             || self.fill(self.pipelines.screen, 3, 0..1),
         );
         self.turn(&ends);
@@ -405,7 +448,7 @@ impl Painter {
         }
     }
 
-    fn constants(&self, correction: &Correction) {
+    fn constants(&self, correction: &Correction, cut: &Cut) {
         let raw = &self.opened().raw;
         let extent = self.light.extent;
         let viewport = vk::Viewport {
@@ -431,7 +474,7 @@ impl Painter {
                 self.pipelines.layout,
                 SEEN_BY_BOTH,
                 0,
-                Look::new(extent, correction).bytes(),
+                Look::new(extent, correction, cut).bytes(),
             );
         }
     }
@@ -440,10 +483,16 @@ impl Painter {
         Turn::record(turns, &self.opened().raw, self.commands);
     }
 
-    fn pass(&self, onto: vk::ImageView, begins: vk::AttachmentLoadOp, draws: impl FnOnce()) {
-        const BLACK: vk::ClearValue = vk::ClearValue {
+    fn pass(
+        &self,
+        onto: vk::ImageView,
+        begins: vk::AttachmentLoadOp,
+        alpha: f32,
+        draws: impl FnOnce(),
+    ) {
+        let black = vk::ClearValue {
             color: vk::ClearColorValue {
-                float32: [0.0, 0.0, 0.0, 1.0],
+                float32: [0.0, 0.0, 0.0, alpha],
             },
         };
 
@@ -453,7 +502,7 @@ impl Painter {
             .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
             .load_op(begins)
             .store_op(vk::AttachmentStoreOp::STORE)
-            .clear_value(BLACK)];
+            .clear_value(black)];
         let asked = vk::RenderingInfo::default()
             .render_area(self.light.extent.into())
             .layer_count(1)
@@ -467,33 +516,67 @@ impl Painter {
     fn stroke(&self, strokes: &[Stroke<'_>]) {
         let mut at = 0;
 
-        for alike in strokes
-            .chunk_by(|first, second| matches!((first, second), (Stroke::Quad(_), Stroke::Quad(_))))
-        {
+        for alike in strokes.chunk_by(Stroke::is_laid_with) {
+            if let Stroke::Within(within) = alike[0] {
+                self.keep_within(within);
+                continue;
+            }
+
             let instances = at..at + alike.len() as u32;
 
             at = instances.end;
 
-            let pipeline = match alike[0] {
-                Stroke::Quad(_) => self.pipelines.quads,
-
-                Stroke::Picture { texture, .. } => {
-                    unsafe {
-                        self.opened().raw.cmd_bind_descriptor_sets(
-                            self.commands,
-                            vk::PipelineBindPoint::GRAPHICS,
-                            self.pipelines.layout,
-                            1,
-                            &[texture.set],
-                            &[],
-                        );
-                    }
-
-                    self.pipelines.picture
+            if let Some(texture) = alike[0].texture() {
+                unsafe {
+                    self.opened().raw.cmd_bind_descriptor_sets(
+                        self.commands,
+                        vk::PipelineBindPoint::GRAPHICS,
+                        self.pipelines.layout,
+                        1,
+                        &[texture.set],
+                        &[],
+                    );
                 }
+            }
+
+            let pipeline = match alike[0] {
+                Stroke::Quad(_) | Stroke::Within(_) => self.pipelines.quads,
+                Stroke::Picture { .. } => self.pipelines.picture,
+                Stroke::Letter { .. } => self.pipelines.letters,
             };
 
             self.fill(pipeline, 6, instances);
+        }
+
+        self.keep_within(None);
+    }
+
+    fn keep_within(&self, within: Option<[i32; 4]>) {
+        let whole = self.light.extent;
+        let scissor = within.map_or_else(
+            || whole.into(),
+            |[x, y, width, height]| {
+                let along = |start: i32, length: i32, whole: u32| {
+                    let whole = i32::try_from(whole).unwrap_or(i32::MAX);
+                    let first = start.clamp(0, whole);
+                    let last = start.saturating_add(length).clamp(first, whole);
+
+                    (first, last.abs_diff(first))
+                };
+                let (x, width) = along(x, width, whole.width);
+                let (y, height) = along(y, height, whole.height);
+
+                vk::Rect2D {
+                    offset: vk::Offset2D { x, y },
+                    extent: vk::Extent2D { width, height },
+                }
+            },
+        );
+
+        unsafe {
+            self.opened()
+                .raw
+                .cmd_set_scissor(self.commands, 0, &[scissor]);
         }
     }
 
@@ -622,7 +705,9 @@ mod tests {
     use vde_core::{DmaBuf, Seen, Size, Turn, Turned};
 
     use super::{Half, Painter, Stroke};
-    use crate::{Adapter, Correction, Curve, Device, Error, Instance, Pipelines, Quad, Texture};
+    use crate::{
+        Adapter, Correction, Curve, Cut, Device, Error, Instance, Paint, Pipelines, Quad, Texture,
+    };
 
     const SIZE: Size = Size {
         width: 64,
@@ -631,6 +716,12 @@ mod tests {
     const AS_IT_IS: Correction = Correction {
         rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         curve: Curve::Gamma(1.0),
+    };
+
+    const WHOLE: Cut = Cut {
+        window: [0.0; 4],
+        corner: 0.0,
+        is_see_through: false,
     };
 
     fn device() -> Device {
@@ -665,6 +756,7 @@ mod tests {
             area,
             colour,
             corner,
+            ..Quad::default()
         })
     }
 
@@ -682,6 +774,7 @@ mod tests {
                     quad([0.0, 0.0, 32.0, 32.0], [0.0, 0.0, 1.0, 0.5], 8.0),
                 ],
                 &AS_IT_IS,
+                &WHOLE,
                 Half::Second,
             )
             .unwrap();
@@ -709,9 +802,11 @@ mod tests {
             .collect();
 
         painter
-            .paint(&columns[..1], &AS_IT_IS, Half::First)
+            .paint(&columns[..1], &AS_IT_IS, &WHOLE, Half::First)
             .unwrap();
-        painter.paint(&columns, &AS_IT_IS, Half::Second).unwrap();
+        painter
+            .paint(&columns, &AS_IT_IS, &WHOLE, Half::Second)
+            .unwrap();
 
         let pixels = painter.pixels().unwrap().unwrap();
 
@@ -803,6 +898,7 @@ mod tests {
         let picture = |x, texture| Stroke::Picture {
             area: [x, 8.0, 4.0, 4.0],
             seen: Seen::WHOLE,
+            opacity: 1.0,
             texture,
         };
 
@@ -816,6 +912,7 @@ mod tests {
                     quad([32.0, 8.0, 4.0, 4.0], [1.0; 4], 0.0),
                 ],
                 &AS_IT_IS,
+                &WHOLE,
                 Half::First,
             )
             .unwrap();
@@ -869,6 +966,7 @@ mod tests {
         let picture = |x, seen| Stroke::Picture {
             area: [x, 0.0, 16.0, 16.0],
             seen,
+            opacity: 1.0,
             texture: &texture,
         };
 
@@ -879,6 +977,7 @@ mod tests {
                     picture(16.0, seen(Turn::Quarter, [0.0, 0.0, 1.0, 1.0])),
                 ],
                 &AS_IT_IS,
+                &WHOLE,
                 Half::First,
             )
             .unwrap();
@@ -941,12 +1040,130 @@ mod tests {
                 &[Stroke::Picture {
                     area: [0.0; 4],
                     seen: Seen::WHOLE,
+                    opacity: 1.0,
                     texture: &elsewhere,
                 }],
                 &AS_IT_IS,
+                &WHOLE,
                 Half::First,
             ),
             Err(Error::ForeignPicture)
         ));
+    }
+
+    fn made(area: [f32; 4], corner: f32, paint: Paint) -> Stroke<'static> {
+        Stroke::Quad(Quad {
+            area,
+            colour: [1.0; 4],
+            corner,
+            paint,
+        })
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn an_outline_is_hollow_and_a_light_is_brightest_in_its_middle() {
+        let mut painter = painter(&device());
+
+        painter
+            .paint(
+                &[
+                    made([2.0, 2.0, 20.0, 20.0], 0.0, Paint::Edge { width: 2.0 }),
+                    made(
+                        [32.0, 0.0, 32.0, 8.0],
+                        0.0,
+                        Paint::Light {
+                            middle: 16.0,
+                            reach: 8.0,
+                            shown: 0.0,
+                            step: 0.0,
+                        },
+                    ),
+                ],
+                &AS_IT_IS,
+                &WHOLE,
+                Half::First,
+            )
+            .unwrap();
+
+        let pixels = painter.pixels().unwrap().unwrap();
+        let at = |x, y| pixel(&pixels, x, y)[0];
+
+        assert_eq!((at(3, 10), at(12, 3), at(12, 12)), (255, 255, 0));
+        assert!(at(48, 4) > 250 && at(40, 4) < 120 && at(33, 4) < 20);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn what_is_kept_within_a_place_is_not_seen_past_it() {
+        let mut painter = painter(&device());
+        let everywhere = || quad([0.0, 0.0, 64.0, 32.0], [1.0, 0.0, 0.0, 1.0], 0.0);
+
+        painter
+            .paint(
+                &[
+                    Stroke::Within(Some([-4, 8, 14, 100])),
+                    everywhere(),
+                    Stroke::Within(None),
+                    quad([40.0, 0.0, 4.0, 4.0], [0.0, 1.0, 0.0, 1.0], 0.0),
+                ],
+                &AS_IT_IS,
+                &WHOLE,
+                Half::First,
+            )
+            .unwrap();
+
+        let pixels = painter.pixels().unwrap().unwrap();
+
+        assert_eq!(pixel(&pixels, 9, 31), [255, 0, 0]);
+        assert_eq!(pixel(&pixels, 10, 31), [0, 0, 0]);
+        assert_eq!(pixel(&pixels, 9, 7), [0, 0, 0]);
+        assert_eq!(pixel(&pixels, 41, 1), [0, 255, 0]);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_window_is_cut_round_with_its_shadow_around_it_and_nothing_past_that() {
+        let mut painter = painter(&device());
+        let window = [16.0, 8.0, 32.0, 16.0];
+
+        painter
+            .paint(
+                &[
+                    Stroke::Quad(Quad {
+                        area: [8.0, 0.0, 48.0, 32.0],
+                        colour: [0.0, 0.0, 0.0, 0.5],
+                        corner: 0.0,
+                        paint: Paint::Shade {
+                            reach: 8.0,
+                            corner: 6.0,
+                            is_of_the_window: true,
+                        },
+                    }),
+                    quad([0.0, 0.0, 64.0, 32.0], [1.0, 1.0, 1.0, 0.5], 0.0),
+                ],
+                &AS_IT_IS,
+                &Cut {
+                    window,
+                    corner: 6.0,
+                    is_see_through: true,
+                },
+                Half::First,
+            )
+            .unwrap();
+
+        let pixels = painter.pixels().unwrap().unwrap();
+        let at = |x: usize, y: usize| {
+            let at = (y * SIZE.width as usize + x) * 4;
+
+            (pixels[at], pixels[at + 3])
+        };
+        let (light, alpha) = at(32, 16);
+        let (in_shadow, shadow) = at(32, 6);
+
+        assert!(light.abs_diff(128) <= 1 && alpha.abs_diff(128) <= 1);
+        assert!(in_shadow == 0 && (20..128).contains(&shadow));
+        assert_eq!(at(1, 1), (0, 0));
+        assert!(at(16, 8).0 < 8);
     }
 }

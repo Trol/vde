@@ -1,15 +1,18 @@
 mod canvas;
 mod error;
+mod letters;
 mod picture;
 mod renderer;
 mod scene;
+mod sketched;
 
 pub use vde_vk::Half;
 
 pub use crate::{
     canvas::Canvas,
     error::{Error, Result},
+    letters::Letters,
     picture::Picture,
     renderer::Renderer,
-    scene::{Image, Item, Quad, Scene, Words},
+    scene::{Framed, Image, Item, Quad, Scene, Sketched},
 };

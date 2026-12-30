@@ -7,12 +7,14 @@ use vde_vk::{Adapter, Device, Instance, Kind, Pipelines};
 use crate::{
     canvas::Canvas,
     error::{Error, Result},
+    letters::Letters,
     picture::Picture,
 };
 
 pub struct Renderer {
     adapter: Adapter,
     device: Device,
+    letters: Rc<Letters>,
     pipelines: Rc<Pipelines>,
 }
 
@@ -25,8 +27,11 @@ impl Renderer {
         let adapter = preferred(adapters, card).ok_or(Error::NoAdapter { found })?;
         let device = instance.device(&adapter)?;
 
+        let pipelines = Pipelines::new(&device)?;
+
         Ok(Self {
-            pipelines: Pipelines::new(&device)?,
+            letters: Rc::new(Letters::new(Rc::clone(&pipelines))),
+            pipelines,
             adapter,
             device,
         })
@@ -38,6 +43,10 @@ impl Renderer {
 
     pub fn modifiers(&self, size: Size) -> Result<Vec<u64>> {
         Ok(self.device.modifiers(size)?)
+    }
+
+    pub fn letters(&self) -> &Letters {
+        &self.letters
     }
 
     pub fn picture(&self, size: Size, has_alpha: bool) -> Result<Picture> {
@@ -53,7 +62,7 @@ impl Renderer {
     }
 
     pub fn canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {
-        Canvas::new(&self.pipelines, size, modifiers, display)
+        Canvas::new(&self.pipelines, &self.letters, size, modifiers, display)
     }
 }
 
@@ -62,7 +71,7 @@ fn preferred(adapters: Vec<Adapter>, card: Option<DeviceNumber>) -> Option<Adapt
         .into_iter()
         .filter(Adapter::can_draw_the_desktop)
         .min_by_key(|adapter| {
-            let is_another_card = card.is_some() && adapter.card != card;
+            let is_another_card = card.is_some() && adapter.card != card && adapter.render != card;
 
             (is_another_card, woken_last(adapter.kind))
         })

@@ -7,5 +7,9 @@ license.workspace = true
 [lib]
 doctest = false
 
+[dependencies]
+cosmic-text.workspace = true
+vde-core.workspace = true
+
 [lints]
 workspace = true

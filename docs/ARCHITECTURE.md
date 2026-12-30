@@ -79,7 +79,7 @@ only to `vde-lock`. While locked and without a lock screen, a blank one is shown
 vde-compositor        bin
   ├── vde-render          a scene, turned into what the GPU draws
   │     ├── vde-vk            Vulkan behind a safe API; the one crate with `unsafe`
-  │     └── vde-text          styles of text and how wide it is
+  │     └── vde-text          fonts found, text laid out, and letters shaped
   ├── vde-color           primaries, transfer curves, the conversion to a display
   ├── vde-edid            what a display says of itself
   ├── vde-pace            when a frame starts and when it is shown
@@ -93,9 +93,10 @@ vde-session           bin
 vde-dm, vde-greeter   bins
   └── vde-greet           what they say to each other, and the order it goes in
 the shell and applications    bins
-  └── vde-toolkit         widgets, layout, the loop of an application
-        ├── vde-render, vde-text
-        ├── vde-wayland       the connection of a client
+  └── vde-toolkit         elements, layout, the loop of an application
+        ├── vde-render
+        ├── vde-widgets       tabs, menus, settings and the rest, as shapes; no Wayland, no GPU
+        ├── vde-wayland       a client's window, input, clipboard and input methods
         ├── vde-config        the settings file
         └── vde-theme         colours, light and dark
 vde-core              geometry, scale, colour, shared memory, how a program ends
@@ -139,11 +140,35 @@ wait behind it. A window waits for the parts that were committed before it.
 is shown pixel for pixel. A screen takes the scale the settings name, or one by its real size: larger for a dense
 screen, and less so for one that is looked at from closer by.
 
+**Letters are shaped once** for their size and place within a pixel, and kept together on one sheet that every line
+of text is drawn from. Text is mixed with what is below it in light, as all else is, which alone would make it thin
+on a bright ground and heavy on a dark one, so its edges are weighed by how bright its ink is.
+
+**A window of the toolkit draws its own bar, edges and shadow**, and hands a picture over only once the GPU is done
+with it, so no compositor waits for it.
+
 **The pointer is drawn as a window is**, last and by VDE itself until the program below it brings a picture of
 its own, so there is one to see where no program runs.
 
 **A frame is two passes.** Quads are laid over each other in light, in an image of half floats, and then the
 whole is corrected for the display. Mixing colours after they are encoded would give wrong ones.
+
+## The toolkit
+
+Its look is vibeterm's, and its parts can be taken one by one.
+
+- **`vde-widgets` turns state into shapes** and knows neither a window nor a GPU, so it is tested without either, and
+  a program with a renderer of its own can draw them. vibeterm is such a program.
+- **`vde-wayland` needs little of a compositor**: a surface, `xdg-shell`, a seat and the clipboard. Whatever else it
+  speaks is `Welcome` in `Protocol::SPOKEN` and done without where it is absent. `vde-toolkit` also needs
+  `linux-dmabuf`, as its pictures are drawn by the GPU.
+- **An application is an `App`**: its state, `view`, which says what is shown, and `update`, which is told what was
+  done. What it asks of the desktop goes through `Desk`. Another thread reaches it by a `Post`.
+- **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
+  drive it so. `Window` alone speaks to the compositor.
+- **Settings are a `Book`**: sections and fields as data. The page, its search and its keyboard come from `Panel`.
+- **Light or dark is said by the application, else by the desktop over its settings portal, else by VDE's settings
+  file.** Less motion is asked of the portal too.
 
 ## Colour
 
@@ -183,8 +208,10 @@ Pure Rust, and few. What was chosen:
   libwayland is not linked.
 - **`drm`** and **`evdev`**: the kernel's own interfaces, without libdrm or libinput.
 - **`kbvm`** reads the machine's XKB layouts and says what a key does, without libxkbcommon.
-- **`zbus`** speaks to logind, without libdbus or libsystemd.
+- **`zbus`** speaks to logind and to the settings portal, without libdbus or libsystemd.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
+
+- **`cosmic-text`** finds fonts, lays text out and shapes letters, without fontconfig, FreeType or HarfBuzz.
 
 **`slangc`** compiles the shaders while VDE is built, and is no part of what is built.
 

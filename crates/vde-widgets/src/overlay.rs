@@ -1,0 +1,227 @@
+mod menu;
+mod message;
+mod palette;
+mod question;
+mod rename;
+mod search;
+
+use vde_core::Rgb;
+
+pub use self::{
+    menu::Menu,
+    message::Message,
+    palette::{Entry, Palette, Picked},
+    question::{Answer, Question},
+    rename::{Rename, Renamed},
+    search::{Search, Searched},
+};
+use crate::{Chrome, Glider, Ink, Measure, Part, Rect, Size, Sketch, TabId, TextField, mixed};
+
+const PALETTE_TOP: f32 = 56.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room {
+    pub window: Rect,
+    pub body: Rect,
+    pub chrome: Rect,
+    from: Option<Rect>,
+}
+
+impl Room {
+    pub fn within(chrome: Option<&Chrome>, window: Rect, body: Rect) -> Self {
+        Self {
+            window,
+            body,
+            chrome: chrome.map_or(Rect::default(), |chrome| chrome.whole),
+            from: None,
+        }
+    }
+
+    pub fn hung_from(self, chrome: Option<&Chrome>, tab: Option<TabId>) -> Self {
+        let from = chrome.and_then(|chrome| {
+            tab.and_then(|tab| chrome.tab_rect(tab))
+                .or_else(|| chrome.part_rect(Part::Close))
+        });
+
+        Self { from, ..self }
+    }
+
+    pub(crate) fn palette(&self, width: f32, height: f32, measure: &Measure) -> Rect {
+        let width = measure
+            .of(width)
+            .min(self.window.width - measure.of(32.0))
+            .round();
+
+        Rect::new(
+            ((self.window.width - width) / 2.0).round(),
+            measure
+                .of(PALETTE_TOP)
+                .min((self.window.height - height).max(0.0)),
+            width,
+            height,
+        )
+    }
+}
+
+pub fn draw_field(
+    field: &TextField,
+    rect: Rect,
+    unless_typed: &str,
+    is_focused: bool,
+    behind: Rgb,
+    on: &mut Sketch<'_>,
+) {
+    let wear = *on.wear;
+    let letters = on.measure.plain;
+    let y = letters.top_within(rect.y, rect.height);
+
+    let caret = on.of(2.0).max(1.0);
+
+    let composing = if is_focused { on.composing } else { "" };
+    let before = field.before_the_cursor();
+    let after = &field.text[before.len()..];
+
+    let text = [before, composing, after].concat();
+
+    if text.is_empty() {
+        let aside = 2.0 * caret;
+
+        on.left(
+            Rect {
+                x: rect.x + aside,
+                width: rect.width - aside,
+                ..rect
+            },
+            unless_typed,
+            Ink::of(wear.faint, behind),
+        );
+    }
+
+    let composes_from = on.measure.width_of(before);
+    let before = on.measure.width_of(&text[..before.len() + composing.len()]);
+    let scrolled = (before + caret - rect.width).max(0.0);
+
+    let outer = on.clip_within(rect);
+
+    if is_focused
+        && composing.is_empty()
+        && let Some(selected) = field.selected()
+    {
+        let above = on.of(3.0);
+        let top = y + letters.baseline - letters.capital - above;
+        let tall = letters.capital + 2.0 * above;
+        let start =
+            (rect.x + on.measure.width_of(&field.text[..selected.start]) - scrolled).round();
+        let end = (rect.x + on.measure.width_of(&field.text[..selected.end]) - scrolled).round();
+
+        on.fill(
+            Rect::new(start, top, (end - start).max(0.0), tall),
+            mixed(behind, wear.accent, 0.35),
+            on.of(3.0),
+        );
+    }
+
+    on.write(rect.x - scrolled, y, &text, Ink::of(wear.text, behind));
+
+    if is_focused {
+        let above = on.of(3.0);
+        let top = y + letters.baseline - letters.capital - above;
+        let tall = letters.capital + 2.0 * above;
+        let start = (rect.x + composes_from - scrolled).max(rect.x).round();
+        let end = (rect.x + before - scrolled).round();
+
+        on.typed_at = Some(Rect::new(start, top, caret, tall));
+        on.fill(Rect::new(end, top, caret, tall), wear.accent_ink, 0.0);
+
+        if !composing.is_empty() {
+            let thin = on.thin();
+
+            on.fill(
+                Rect::new(start, top + tall - thin, end - start, thin),
+                wear.accent_ink,
+                0.0,
+            );
+        }
+    }
+
+    on.clip_to(outer);
+}
+
+pub fn cursor_at(field: &TextField, rect: Rect, x: f32, measure: &Measure) -> usize {
+    let caret = measure.of(2.0).max(1.0);
+    let before = measure.width_of(field.before_the_cursor());
+    let scrolled = (before + caret - rect.width).max(0.0);
+    let across = x - rect.x + scrolled;
+
+    let start = measure.start_that_fits(Size::Plain, false, &field.text, across.max(0.0));
+    let after = field.text[start.len()..]
+        .chars()
+        .next()
+        .map_or(start.len(), |letter| start.len() + letter.len_utf8());
+    let passes_the_middle =
+        2.0 * across > measure.width_of(start) + measure.width_of(&field.text[..after]);
+
+    if passes_the_middle {
+        after
+    } else {
+        start.len()
+    }
+}
+
+fn draw_choice(
+    rect: Rect,
+    text: &str,
+    is_the_deed: bool,
+    is_chosen: bool,
+    radius: f32,
+    on: &mut Sketch<'_>,
+) {
+    let wear = *on.wear;
+    let (behind, colour) = if is_the_deed {
+        (wear.accent, wear.on_accent)
+    } else {
+        (wear.lifted, wear.text)
+    };
+
+    on.fill(rect, behind, radius);
+    on.middle(rect, text, Ink::of(colour, behind));
+
+    if is_chosen {
+        on.ring(Glider::Answer, rect, radius);
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::{Room, cursor_at};
+    use crate::{Chrome, ChromeLook, Measure, Rect, TabId, Tabs, TextField};
+
+    pub const WINDOW: Rect = Rect::new(0.0, 0.0, 1000.0, 600.0);
+
+    pub fn measure() -> Measure {
+        Measure::like(1.0, 8.0, 17.0)
+    }
+
+    #[test]
+    fn a_cursor_goes_to_the_edge_of_a_letter_nearest_to_the_press() {
+        let field = TextField::with("abcd");
+        let wide = Rect::new(10.0, 0.0, 200.0, 20.0);
+        let narrow = Rect::new(10.0, 0.0, 18.0, 20.0);
+
+        for (x, cursor) in [(0.0, 0), (13.0, 0), (15.0, 1), (27.0, 2), (150.0, 4)] {
+            assert_eq!(cursor_at(&field, wide, x, &measure()), cursor, "{x}");
+        }
+
+        assert_eq!(cursor_at(&field, narrow, 11.0, &measure()), 2);
+    }
+
+    pub fn room(tabs: &Tabs, about: Option<TabId>) -> Room {
+        let look = ChromeLook {
+            can_maximize: true,
+            can_minimize: true,
+            ..ChromeLook::default()
+        };
+        let chrome = Chrome::laid_out(tabs, WINDOW, &measure(), look);
+        Room::within(Some(&chrome), WINDOW, chrome.body).hung_from(Some(&chrome), about)
+    }
+}

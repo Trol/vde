@@ -29,6 +29,7 @@ members = [
     "crates/vde-vk",
     "crates/vde-wallpaper",
     "crates/vde-wayland",
+    "crates/vde-widgets",
     "crates/vde-wm",
     "crates/xtask"
 ]
@@ -52,10 +53,16 @@ clap = {
     default-features = false,
     features = ["derive", "error-context", "help", "std", "suggestions", "usage"]
 }
+cosmic-text = {
+    version = "0.19.0",
+    default-features = false,
+    features = ["fontconfig", "std", "swash"]
+}
 drm = { version = "0.15.0", default-features = false }
 evdev = { version = "0.13.2", default-features = false }
 futures-core = { version = "0.3.31", default-features = false, features = ["std"] }
 kbvm = { version = "0.2.0", default-features = false }
+parking_lot = { version = "0.13.0", default-features = false }
 rustix = {
     version = "1.1.7",
     default-features = false,
@@ -67,6 +74,7 @@ thiserror = { version = "2.0.27", default-features = false, features = ["std"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["ansi", "fmt"] }
+unicode-width = { version = "0.2.3", default-features = false }
 vde-color = { version = "0.1.0", path = "crates/vde-color" }
 vde-config = { version = "0.1.0", path = "crates/vde-config" }
 vde-core = { version = "0.1.0", path = "crates/vde-core" }
@@ -82,9 +90,11 @@ vde-theme = { version = "0.1.0", path = "crates/vde-theme" }
 vde-toolkit = { version = "0.1.0", path = "crates/vde-toolkit" }
 vde-vk = { version = "0.1.0", path = "crates/vde-vk" }
 vde-wayland = { version = "0.1.0", path = "crates/vde-wayland" }
+vde-widgets = { version = "0.1.0", path = "crates/vde-widgets" }
 vde-wm = { version = "0.1.0", path = "crates/vde-wm" }
 wayland-backend = { version = "0.3.17", default-features = false }
 wayland-client = { version = "0.31.15", default-features = false }
+wayland-cursor = { version = "0.31.14", default-features = false }
 wayland-protocols = { version = "0.32.13", default-features = false }
 wayland-scanner = { version = "0.31.11", default-features = false }
 wayland-server = { version = "0.31.14", default-features = false }

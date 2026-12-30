@@ -1,0 +1,443 @@
+use std::{
+    os::fd::{AsFd, OwnedFd},
+    sync::mpsc::Receiver,
+    time::{Duration, Instant},
+};
+
+use vde_core::DeviceNumber;
+use vde_render::{Framed, Renderer, Scene, Sketched};
+use vde_theme::Appearance;
+use vde_wayland::{
+    Canvas, Clipboard, Configured, Event, Margins, PointerButton, Shown, Source, Touched, is_ready,
+};
+use vde_widgets::{Moment, Mover, Stand};
+
+use crate::{
+    app::App,
+    desk::{Desk, Wish},
+    desktop::{self, Wanted},
+    error::Result,
+    extent::Extent,
+    face::Face,
+    sheets::Sheets,
+    touch::{Finger, Touch},
+};
+
+struct Drawing {
+    at: usize,
+    done: Option<OwnedFd>,
+    extent: Extent,
+}
+
+pub struct Window<A: App> {
+    face: Face<A>,
+    title: String,
+    floating: (u32, u32),
+    serial: Option<u32>,
+    format: u32,
+    awaits_a_frame: bool,
+    is_closed: bool,
+    touch: Touch,
+    is_dragging: bool,
+    mover: Mover,
+    moves_at: Option<Instant>,
+    drawing: Option<Drawing>,
+    sheets: Option<Sheets>,
+    former: Vec<Sheets>,
+    canvas: Canvas,
+    wanted: Receiver<Wanted>,
+    wire: vde_wayland::Window,
+    renderer: Renderer,
+}
+
+impl<A: App> Window<A> {
+    pub fn new(app: A, settled: Appearance, wire: vde_wayland::Window) -> Result<Self> {
+        let least = app.least_size();
+
+        wire.set_least_size(least.width.unsigned_abs(), least.height.unsigned_abs());
+
+        let wanted = desktop::heard(wire.waker());
+        let format = Sheets::format_for(&wire)?;
+        let renderer = Renderer::open(wire.main_device().map(DeviceNumber::of))?;
+
+        let desk = Desk::woken_by(Some(wire.waker()));
+        let mut face = Face::new(app, settled, desk, renderer.letters().measure(1.0));
+        let is_see_through = format == vde_core::DmaBuf::ARGB8888;
+        let extent = Extent {
+            is_see_through,
+            ..face.extent
+        };
+
+        face.fits(extent, None);
+
+        let mut window = Self {
+            title: face.title(),
+            floating: (extent.width, extent.height),
+            face,
+            serial: None,
+            format,
+            awaits_a_frame: false,
+            is_closed: false,
+            touch: Touch::default(),
+            is_dragging: false,
+            mover: Mover::default(),
+            moves_at: None,
+            drawing: None,
+            sheets: None,
+            former: Vec::new(),
+            canvas: wire.canvas(),
+            wanted,
+            wire,
+            renderer,
+        };
+
+        window.hear_the_desktop();
+        Ok(window)
+    }
+
+    fn hear_the_desktop(&mut self) {
+        const LONGEST: Duration = Duration::from_millis(120);
+
+        let until = Instant::now() + LONGEST;
+
+        while let Ok(wanted) = self
+            .wanted
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
+        {
+            if wanted == Wanted::AllIsSaid {
+                return;
+            }
+
+            self.want(wanted);
+        }
+    }
+
+    fn want(&mut self, wanted: Wanted) {
+        match wanted {
+            Wanted::Looks(said) => self.face.looks(said, Instant::now()),
+            Wanted::IsStill(is_still) => self.face.is_still = is_still,
+            Wanted::AllIsSaid => {}
+        }
+    }
+
+    pub fn run(mut self) -> Result<()> {
+        while !self.is_closed {
+            let now = Instant::now();
+
+            self.face.go_on(now);
+            self.do_what_is_wished();
+            self.draw(now)?;
+            self.show();
+
+            let until = self.until(now);
+            let done = self
+                .drawing
+                .as_ref()
+                .and_then(|drawing| drawing.done.as_ref())
+                .map(AsFd::as_fd);
+
+            for event in self.wire.wait_for(until, done)? {
+                self.hear(event, Instant::now());
+            }
+
+            let now = Instant::now();
+
+            if let Some(finger) = self.touch.rested(now) {
+                self.feel(finger, now);
+            }
+
+            while let Ok(wanted) = self.wanted.try_recv() {
+                self.want(wanted);
+            }
+
+            self.face.take_what_is_posted(now);
+        }
+
+        Ok(())
+    }
+
+    const fn can_draw(&self) -> bool {
+        self.serial.is_some() && !self.awaits_a_frame && self.drawing.is_none()
+    }
+
+    fn until(&self, now: Instant) -> Option<Instant> {
+        let of_the_frame = self
+            .face
+            .until(now)
+            .into_iter()
+            .chain(self.moves_at)
+            .filter(|until| *until > now || self.can_draw());
+
+        of_the_frame.chain(self.touch.until()).min()
+    }
+
+    fn draw(&mut self, now: Instant) -> Result<()> {
+        let is_due = self.face.has_news() || self.moves_at.is_some_and(|at| at <= now);
+
+        if !is_due || !self.can_draw() {
+            return Ok(());
+        }
+
+        self.face.settle(now);
+
+        let extent = self.face.extent;
+        let size = extent.whole();
+
+        if self
+            .sheets
+            .as_ref()
+            .is_some_and(|sheets| sheets.size != size)
+        {
+            self.former.extend(self.sheets.take());
+        }
+
+        let sheets = match &mut self.sheets {
+            Some(sheets) => sheets,
+            None => self.sheets.insert(Sheets::new(
+                &self.renderer,
+                &mut self.wire,
+                size,
+                self.format,
+            )?),
+        };
+
+        if !sheets.has_a_free_one() {
+            return Ok(());
+        }
+
+        let window = extent.window();
+        let moment = Moment {
+            now,
+            is_still: self.face.is_still,
+            stand: Stand {
+                size: (window.width as u32, window.height as u32),
+                scale: extent.factor(),
+            },
+        };
+
+        self.mover.begin(&self.face.tiles(), moment);
+        self.moves_at = self.mover.place(self.face.shapes.iter(), moment);
+
+        let mut scene = Scene::default();
+
+        scene.framed = extent.is_see_through.then_some(Framed {
+            window,
+            corner: extent.radius(),
+            shadow: extent.shadow(),
+        });
+        scene.sketched(Sketched {
+            shapes: self.mover.placed().to_vec(),
+            from: (window.x, window.y),
+            scale: extent.factor(),
+        });
+        self.drawing = sheets
+            .draw(&scene)?
+            .map(|(at, done)| Drawing { at, done, extent });
+        self.face.is_seen();
+        self.place_the_composing();
+        Ok(())
+    }
+
+    fn place_the_composing(&self) {
+        let window = self.face.extent.window();
+        let factor = self.face.extent.factor();
+
+        if let Some(at) = self.face.typed_at {
+            let at = at.moved(window.x, window.y);
+
+            self.wire.compose_at(
+                (at.x / factor) as i32,
+                (at.y / factor) as i32,
+                (at.width / factor).ceil() as i32,
+                (at.height / factor).ceil() as i32,
+            );
+        }
+    }
+
+    fn show(&mut self) {
+        let is_done = |drawing: &mut Drawing| {
+            drawing
+                .done
+                .as_ref()
+                .is_none_or(|done| is_ready(done.as_fd()))
+        };
+
+        if let (Some(Drawing { at, extent, .. }), Some(sheets)) =
+            (self.drawing.take_if(is_done), &self.sheets)
+        {
+            let margins = extent.margins();
+
+            self.canvas.prepare(
+                &Shown {
+                    serial: self.serial,
+                    width: extent.width,
+                    height: extent.height,
+                    margins,
+                    grip: extent.grip(),
+                    scale: extent.scale,
+                    is_opaque: margins == Margins::default() && extent.logical_radius() == 0,
+                    blur_radius: None,
+                },
+                false,
+            );
+            self.canvas.show(sheets.buffer(at));
+            self.awaits_a_frame = true;
+        }
+    }
+
+    fn hear(&mut self, event: Event, now: Instant) {
+        match event {
+            Event::CloseAsked => self.is_closed = true,
+            Event::Seen => self.awaits_a_frame = false,
+            Event::Configured(configured) => self.fit(configured),
+
+            Event::Scaled(scale) => {
+                let extent = Extent {
+                    scale,
+                    ..self.face.extent
+                };
+                let measure = self.renderer.letters().measure(extent.factor());
+
+                self.face.fits(extent, Some(measure));
+            }
+
+            Event::Freed { buffer } => {
+                for sheets in self.former.iter_mut().chain(&mut self.sheets) {
+                    sheets.was_freed(buffer);
+                }
+
+                self.former.retain(|sheets| !sheets.are_all_free());
+            }
+
+            Event::Pointer(pointed) => {
+                self.face.point(pointed, now);
+                self.wire.point_with(self.face.shape());
+            }
+
+            Event::Touch(touched) => self.touched(touched, now),
+            Event::Key(event) => self.face.typed(&event, now),
+            Event::Composing { text } => self.face.compose(text),
+            Event::Committed { text } => self.face.insert(&text, now),
+
+            Event::Arrived(arrived) if matches!(arrived.from, Source::Pasted(_)) => {
+                self.face.insert(&arrived.text, now);
+            }
+
+            _ => {}
+        }
+
+        self.do_what_is_wished();
+    }
+
+    fn fit(&mut self, configured: Configured) {
+        let Configured {
+            serial,
+            width,
+            height,
+            states,
+            can,
+        } = configured;
+
+        let extent = Extent {
+            width: width.unwrap_or(self.floating.0),
+            height: height.unwrap_or(self.floating.1),
+            states,
+            can,
+            ..self.face.extent
+        };
+
+        if extent.is_floating() {
+            self.floating = (extent.width, extent.height);
+        }
+
+        self.serial = Some(serial);
+        self.face.fits(extent, None);
+    }
+
+    fn touched(&mut self, touched: Touched, now: Instant) {
+        if let Some(finger) = self.touch.felt(touched, now) {
+            self.feel(finger, now);
+        }
+    }
+
+    fn feel(&mut self, finger: Finger, now: Instant) {
+        match finger {
+            Finger::Down { x, y, at } => {
+                self.face.move_to(Some((x, y)), now);
+                self.is_dragging = self.face.is_dragged_by_a_finger();
+
+                if self.is_dragging {
+                    self.face.press(PointerButton::Left, at, now);
+                }
+            }
+
+            Finger::Moved { x, y, .. } if self.is_dragging => {
+                self.face.move_to(Some((x, y)), now);
+            }
+
+            Finger::Moved { down, .. } => {
+                let by = (-down * f64::from(self.face.extent.factor())) as f32;
+
+                self.face.scroll(by, true);
+                self.face.remember(by, now);
+            }
+
+            Finger::Tapped { x, y, at } => {
+                self.face.move_to(Some((x, y)), now);
+
+                if !std::mem::take(&mut self.is_dragging) {
+                    self.face.press(PointerButton::Left, at, now);
+                }
+
+                self.face.release(PointerButton::Left, now);
+                self.face.move_to(None, now);
+            }
+
+            Finger::Held { .. } if self.is_dragging => {}
+            Finger::Held { .. } => self.face.press(PointerButton::Right, 0, now),
+
+            Finger::Lifted | Finger::Cancelled => {
+                if std::mem::take(&mut self.is_dragging) {
+                    self.face.release(PointerButton::Left, now);
+                } else {
+                    self.face.let_it_coast(now);
+                }
+            }
+        }
+    }
+
+    fn do_what_is_wished(&mut self) {
+        let extent = self.face.extent;
+
+        for wish in self.face.wishes() {
+            match wish {
+                Wish::Copy(text) => self.wire.copy(Clipboard::Clipboard, &text),
+                Wish::Close => self.is_closed = true,
+                Wish::Move => self.wire.start_moving(),
+                Wish::Resize(sides) => self.wire.start_resizing(sides),
+                Wish::Minimize => self.wire.minimize(),
+                Wish::Maximize => self.wire.maximize(!extent.states.is_maximized),
+                Wish::FillTheScreen(on) => self.wire.fill_the_screen(on),
+
+                Wish::Paste => {
+                    if let Some(text) = self.wire.paste(Clipboard::Clipboard) {
+                        self.face.insert(&text, Instant::now());
+                    }
+                }
+
+                Wish::ShowTheMenu => {
+                    if let Some((x, y)) = self.face.pointed_in_the_window() {
+                        self.wire.show_menu(x, y);
+                    }
+                }
+            }
+        }
+
+        let title = self.face.title();
+
+        if title != self.title {
+            self.wire.set_title(&title);
+            self.title = title;
+        }
+    }
+}

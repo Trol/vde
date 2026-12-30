@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use vde_toolkit::{App, Element};
+use vde_toolkit::{App, Desk, Element, Place};
 
 #[derive(Default)]
 struct Notifications {
@@ -12,6 +12,7 @@ struct Notification {
     summary: String,
 }
 
+#[derive(Clone, Copy, Debug)]
 enum Message {
     Dismiss(u32),
 }
@@ -23,13 +24,17 @@ impl App for Notifications {
         "Notifications".to_owned()
     }
 
+    fn place(&self) -> Place {
+        Place::Shell
+    }
+
     fn view(&self) -> Element<Message> {
-        Element::Column(
+        Element::column(
             self.shown
                 .iter()
                 .map(|shown| {
-                    Element::Row(vec![
-                        Element::label(&shown.summary),
+                    Element::row(vec![
+                        Element::text(&shown.summary),
                         Element::button("Dismiss", Message::Dismiss(shown.id)),
                     ])
                 })
@@ -37,7 +42,7 @@ impl App for Notifications {
         )
     }
 
-    fn update(&mut self, message: Message) {
+    fn update(&mut self, message: Message, _: &mut Desk<Message>) {
         match message {
             Message::Dismiss(id) => self.shown.retain(|shown| shown.id != id),
         }
@@ -53,7 +58,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use vde_toolkit::App;
+    use vde_toolkit::{App, Desk};
 
     use super::{Message, Notification, Notifications};
 
@@ -68,7 +73,7 @@ mod tests {
                 .into(),
         };
 
-        notifications.update(Message::Dismiss(1));
+        notifications.update(Message::Dismiss(1), &mut Desk::default());
 
         let left: Vec<u32> = notifications.shown.iter().map(|shown| shown.id).collect();
 

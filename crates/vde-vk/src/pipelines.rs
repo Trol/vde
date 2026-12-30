@@ -13,11 +13,39 @@ pub(crate) const SEEN_BY_BOTH: vk::ShaderStageFlags = vk::ShaderStageFlags::from
     vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
 );
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Paint {
+    #[default]
+    Flat,
+    Edge {
+        width: f32,
+    },
+    Shade {
+        reach: f32,
+        corner: f32,
+        is_of_the_window: bool,
+    },
+    Light {
+        middle: f32,
+        reach: f32,
+        shown: f32,
+        step: f32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Quad {
     pub area: [f32; 4],
     pub colour: [f32; 4],
     pub corner: f32,
+    pub paint: Paint,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cut {
+    pub window: [f32; 4],
+    pub corner: f32,
+    pub is_see_through: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -32,19 +60,49 @@ pub(crate) struct Laid {
 
 impl Laid {
     pub const fn quad(quad: &Quad) -> Self {
+        let (kind, made) = match quad.paint {
+            Paint::Flat => (0.0, [[0.0; 2]; 2]),
+            Paint::Edge { width } => (1.0, [[width, 0.0], [0.0; 2]]),
+            Paint::Shade {
+                reach,
+                corner,
+                is_of_the_window,
+            } => (
+                2.0,
+                [
+                    [reach, corner],
+                    [if is_of_the_window { 1.0 } else { 0.0 }, 0.0],
+                ],
+            ),
+            Paint::Light {
+                middle,
+                reach,
+                shown,
+                step,
+            } => (3.0, [[middle, reach], [shown, step]]),
+        };
+
         Self {
             area: quad.area,
             colour: quad.colour,
-            across_and_down: [[0.0; 2]; 2],
-            origin: [0.0; 2],
+            across_and_down: made,
+            origin: [kind, 0.0],
             corner: quad.corner,
         }
     }
 
-    pub const fn picture(area: [f32; 4], seen: Seen) -> Self {
+    pub const fn letter(area: [f32; 4], seen: Seen, colour: [f32; 4], behind: f32) -> Self {
+        Self {
+            colour,
+            corner: behind,
+            ..Self::picture(area, seen, 1.0)
+        }
+    }
+
+    pub const fn picture(area: [f32; 4], seen: Seen, opacity: f32) -> Self {
         Self {
             area,
-            colour: [0.0; 4],
+            colour: [0.0, 0.0, 0.0, opacity],
             across_and_down: [seen.across, seen.down],
             origin: seen.origin,
             corner: 0.0,
@@ -72,10 +130,13 @@ pub(crate) struct Look {
     size: [f32; 2],
     curve: u32,
     parameter: f32,
+    window: [f32; 4],
+    window_corner: f32,
+    is_see_through: u32,
 }
 
 impl Look {
-    pub const fn new(extent: vk::Extent2D, correction: &Correction) -> Self {
+    pub const fn new(extent: vk::Extent2D, correction: &Correction, cut: &Cut) -> Self {
         let [[a, b, c], [d, e, f], [g, h, i]] = correction.rows;
         let (curve, parameter) = match correction.curve {
             Curve::Srgb => (0, 0.0),
@@ -88,6 +149,9 @@ impl Look {
             size: [extent.width as f32, extent.height as f32],
             curve,
             parameter,
+            window: cut.window,
+            window_corner: cut.corner,
+            is_see_through: cut.is_see_through as u32,
         }
     }
 
@@ -104,6 +168,7 @@ pub struct Pipelines {
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) quads: vk::Pipeline,
     pub(crate) picture: vk::Pipeline,
+    pub(crate) letters: vk::Pipeline,
     pub(crate) screen: vk::Pipeline,
 }
 
@@ -117,6 +182,7 @@ impl Pipelines {
             layout: vk::PipelineLayout::null(),
             quads: vk::Pipeline::null(),
             picture: vk::Pipeline::null(),
+            letters: vk::Pipeline::null(),
             screen: vk::Pipeline::null(),
         };
 
@@ -192,15 +258,17 @@ impl Pipelines {
 
         let quads = self.built(module, [c"quad_corner", c"quad_pixel"], LIGHT, laid_over);
         let picture = self.built(module, [c"quad_corner", c"picture_pixel"], LIGHT, laid_over);
+        let letters = self.built(module, [c"quad_corner", c"letter_pixel"], LIGHT, laid_over);
         let screen = self.built(module, [c"screen_corner", c"screen_pixel"], SHOWN, replaced);
 
         unsafe { raw.destroy_shader_module(module, None) };
 
         self.quads = quads.unwrap_or_default();
         self.picture = picture.unwrap_or_default();
+        self.letters = letters.unwrap_or_default();
         self.screen = screen.unwrap_or_default();
 
-        quads.and(picture).and(screen).map(drop)
+        quads.and(picture).and(letters).and(screen).map(drop)
     }
 
     fn built(
@@ -269,6 +337,7 @@ impl Drop for Pipelines {
         unsafe {
             raw.destroy_pipeline(self.quads, None);
             raw.destroy_pipeline(self.picture, None);
+            raw.destroy_pipeline(self.letters, None);
             raw.destroy_pipeline(self.screen, None);
             raw.destroy_pipeline_layout(self.layout, None);
             raw.destroy_sampler(self.sampler, None);

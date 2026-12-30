@@ -1,0 +1,632 @@
+use std::time::{Duration, Instant};
+
+use vde_wayland::{PIXELS_A_LINE, Pointed, PointerButton, PointerShape};
+use vde_widgets::{Answer, Menu, Panel, Part, Picked, TabId, cursor_at, options_in};
+
+use super::{Face, Holding, Over, Press};
+use crate::{
+    app::{App, TabAsked},
+    desk::Wish,
+    page::Deed,
+};
+
+const STEPS_AFTER: Duration = Duration::from_millis(400);
+const STEPS_EVERY: Duration = Duration::from_millis(45);
+const REMEMBERED: Duration = Duration::from_millis(90);
+const AGAIN_WITHIN: u32 = 400;
+const AGAIN_AS_NEAR_AS: f32 = 6.0;
+const MOVES_A_TAB: f32 = 6.0;
+const SLOWS_BY: f32 = 4.0;
+const SLOWEST: f32 = 30.0;
+
+impl<A: App> Face<A> {
+    pub fn point(&mut self, pointed: Pointed, now: Instant) {
+        match pointed {
+            Pointed::Moved { x, y } => self.move_to(Some((x, y)), now),
+
+            Pointed::Left => {
+                if self.holding.is_none() {
+                    self.move_to(None, now);
+                }
+            }
+
+            Pointed::Pressed { button, at } => self.press(button, at, now),
+            Pointed::Released { button } => self.release(button, now),
+
+            Pointed::Scrolled {
+                down, is_smooth, ..
+            } => {
+                const FASTER: f64 = 1.25;
+
+                let by = down * PIXELS_A_LINE * f64::from(self.extent.factor());
+
+                self.scroll(if is_smooth { by } else { by * FASTER } as f32, is_smooth);
+
+                if is_smooth {
+                    self.remember(by as f32, now);
+                }
+            }
+
+            Pointed::Lifted => self.let_it_coast(now),
+        }
+    }
+
+    pub fn remember(&mut self, by: f32, now: Instant) {
+        self.moves
+            .retain(|(at, _)| now.saturating_duration_since(*at) <= REMEMBERED);
+        self.moves.push((now, by));
+    }
+
+    pub fn let_it_coast(&mut self, now: Instant) {
+        const LEAST_MOVES: usize = 3;
+
+        let moves = std::mem::take(&mut self.moves);
+        let (Some((first, _)), Some((last, _))) = (moves.first(), moves.last()) else {
+            return;
+        };
+
+        let took = last.saturating_duration_since(*first).as_secs_f32();
+        let has_rested = now.saturating_duration_since(*last) > REMEMBERED / 2;
+
+        if moves.len() >= LEAST_MOVES && took > 0.0 && !has_rested && !self.is_still {
+            let went: f32 = moves.iter().skip(1).map(|(_, by)| by).sum();
+
+            self.speed = Some((went / took, now));
+        }
+    }
+
+    pub(super) fn coast(&mut self, now: Instant) {
+        let Some((speed, last)) = self.speed.take() else {
+            return;
+        };
+        let step = now.saturating_duration_since(last).as_secs_f32().min(0.05);
+
+        self.scroll(speed * step, true);
+
+        let speed = speed * (-step * SLOWS_BY).exp();
+
+        self.speed = (speed.abs() > SLOWEST).then_some((speed, now));
+    }
+
+    pub fn scroll(&mut self, by: f32, is_by_hand: bool) {
+        let Some(at) = self.pointed else {
+            return;
+        };
+        let (room, window) = (self.room, self.room.window);
+        let is_a_book = self.is_a_book();
+
+        self.speed = None;
+        self.is_stale = true;
+
+        match &mut self.over {
+            Some(Over::Menu(menu)) => menu.scroll(by, at, window, &self.measure),
+            Some(Over::Palette(palette)) => {
+                palette.scroll(by, at, is_by_hand, &room, &self.measure);
+            }
+            Some(Over::Question(_)) => {}
+
+            None if is_a_book => {
+                self.with_the_panel(|panel, around| panel.scroll(by, at, is_by_hand, around));
+            }
+
+            None => {
+                self.unscrolled += by;
+
+                let whole = self.unscrolled.trunc();
+
+                self.unscrolled -= whole;
+                self.scrolled = (self.scrolled + whole).clamp(0.0, self.page.most);
+            }
+        }
+    }
+
+    pub fn move_to(&mut self, surface: Option<(f64, f64)>, now: Instant) {
+        self.settle(now);
+
+        let before = self.under();
+
+        self.surface = surface;
+        self.pointed = surface.map(|(x, y)| self.extent.within(x, y));
+
+        if let Some(holding) = self.holding {
+            self.drag(holding, now);
+            return;
+        }
+
+        let (room, window) = (self.room, self.room.window);
+        let at = self.pointed;
+
+        match (&mut self.over, at) {
+            (Some(Over::Menu(menu)), Some((x, y))) => {
+                self.is_stale |= menu.point(x, y, window, &self.measure);
+            }
+
+            (Some(Over::Palette(palette)), Some((x, y))) => {
+                self.is_stale |= palette.point(x, y, &room, &self.measure);
+            }
+
+            (Some(_), _) => {}
+
+            (None, at) => {
+                self.is_stale |= self.under() != before;
+
+                if self.is_a_book() {
+                    self.is_stale |=
+                        self.with_the_panel(|panel, around| panel.point(at, around)) == Some(true);
+                }
+            }
+        }
+    }
+
+    fn under(&self) -> (Option<Part>, Option<(u64, usize)>) {
+        let target = self.pointed.and_then(|(x, y)| {
+            let target = self.page.at(x, y)?;
+            let place = match &target.deed {
+                Deed::Choose { means, within, .. } => options_in(means.len(), *within)
+                    .iter()
+                    .position(|part| part.holds(x, y))
+                    .unwrap_or(means.len()),
+                _ => 0,
+            };
+
+            Some((target.who, place))
+        });
+
+        (self.part_at(), target)
+    }
+
+    fn drag(&mut self, holding: Holding, now: Instant) {
+        let Some((x, _)) = self.pointed else {
+            return;
+        };
+
+        match holding {
+            Holding::Slider(who) => self.slide(who, x, now),
+            Holding::Letters(who) => self.put_the_cursor(who, x, true),
+
+            Holding::PanelSlider => {
+                let asked = self.with_the_panel(|panel, around| panel.slid(x, around));
+
+                self.do_what_is_asked(asked, now);
+            }
+
+            Holding::Tab {
+                tab,
+                from,
+                aside,
+                has_moved,
+            } => {
+                let has_moved = has_moved || (x - from).abs() > self.measure.of(MOVES_A_TAB);
+
+                self.holding = Some(Holding::Tab {
+                    tab,
+                    from,
+                    aside,
+                    has_moved,
+                });
+
+                if has_moved {
+                    self.carry(tab, x, now);
+                }
+            }
+
+            Holding::Target(_) | Holding::Part(_) => {}
+        }
+
+        self.is_stale = true;
+    }
+
+    fn carry(&mut self, tab: TabId, x: f32, now: Instant) {
+        let place = self.chrome.as_ref().map(|chrome| chrome.place_for(tab, x));
+        let stands = self.app.tabs().and_then(|tabs| tabs.place_of(tab));
+
+        if let Some(place) = place
+            && stands.is_some_and(|stands| stands != place)
+        {
+            self.ask_for_a_tab(TabAsked::Move(tab, place), now);
+        }
+    }
+
+    fn slide(&mut self, who: u64, x: f32, now: Instant) {
+        let Some(Deed::Slide {
+            number,
+            track,
+            slid,
+        }) = self.deed(who)
+        else {
+            return;
+        };
+        let share = f64::from(((x - track.x) / track.width).clamp(0.0, 1.0));
+
+        if let Some(wanted) = number.at_a_share(share)
+            && wanted.value != number.value
+        {
+            self.say(slid(wanted.value), now);
+        }
+    }
+
+    fn put_the_cursor(&mut self, who: u64, x: f32, keeps_the_other_end: bool) {
+        if let Some(Deed::Type { key, field, .. }) = self.deed(who)
+            && let Some(written) = self.fields.get_mut(&key)
+        {
+            let cursor = cursor_at(written, field, x, &self.measure);
+
+            written.put_the_cursor(cursor, keeps_the_other_end);
+        }
+    }
+
+    fn is_again(&mut self, at: u32, (x, y): (f32, f32)) -> bool {
+        let near = AGAIN_AS_NEAR_AS * self.measure.scale;
+        let is_again = self.pressed.take().is_some_and(|last| {
+            at.wrapping_sub(last.at) < AGAIN_WITHIN && (last.x - x).hypot(last.y - y) < near
+        });
+
+        if !is_again {
+            self.pressed = Some(Press { at, x, y });
+        }
+
+        is_again
+    }
+
+    pub fn press(&mut self, button: PointerButton, at: u32, now: Instant) {
+        self.settle(now);
+        self.speed = None;
+        self.is_stale = true;
+
+        let Some((x, y)) = self.pointed else {
+            return;
+        };
+
+        if button == PointerButton::Left
+            && self.over.is_none()
+            && let Some(sides) = self.surface.and_then(|(x, y)| self.extent.edges_at(x, y))
+        {
+            self.wish(Wish::Resize(sides));
+            return;
+        }
+
+        if self.press_what_is_over((x, y), button, now) {
+            return;
+        }
+
+        let is_again = button == PointerButton::Left && self.is_again(at, (x, y));
+
+        if let Some(part) = self.part_at() {
+            self.press_the_chrome(part, button, is_again, x, now);
+        } else if self.is_a_book() {
+            self.press_the_panel(button, (x, y), now);
+        } else {
+            self.press_the_page(button, (x, y), is_again, now);
+        }
+    }
+
+    fn press_what_is_over(
+        &mut self,
+        (x, y): (f32, f32),
+        button: PointerButton,
+        now: Instant,
+    ) -> bool {
+        let (room, window) = (self.room, self.room.window);
+
+        let picked = match &mut self.over {
+            None => return false,
+            Some(Over::Menu(menu)) => menu.pressed(x, y, window, &self.measure),
+
+            Some(Over::Palette(palette)) if button == PointerButton::Left => {
+                palette.pressed(x, y, &room, &self.measure)
+            }
+
+            Some(Over::Question(question)) if button == PointerButton::Left => {
+                let answer = question.answer_at(x, y, &room, &self.measure);
+
+                self.take_the_answer(answer, now);
+                return true;
+            }
+
+            Some(_) => return true,
+        };
+
+        self.take(picked, now);
+        true
+    }
+
+    pub(super) fn take(&mut self, picked: Picked<A::Message>, now: Instant) {
+        self.is_stale = true;
+
+        match picked {
+            Picked::Taken(means) => {
+                self.over = None;
+                self.say(means, now);
+            }
+
+            Picked::Left => self.over = None,
+            Picked::Moved | Picked::Nothing => {}
+        }
+    }
+
+    pub(super) fn take_the_answer(&mut self, answer: Option<Answer>, now: Instant) {
+        let Some(answer) = answer else {
+            return;
+        };
+
+        self.is_stale = true;
+
+        if let Some(Over::Question(question)) = self.over.take()
+            && answer == Answer::Yes
+        {
+            self.say(question.means, now);
+        }
+    }
+
+    fn press_the_chrome(
+        &mut self,
+        part: Part,
+        button: PointerButton,
+        is_again: bool,
+        x: f32,
+        now: Instant,
+    ) {
+        match (part, button) {
+            (Part::Empty, PointerButton::Left) if is_again => self.wish(Wish::Maximize),
+            (Part::Empty, PointerButton::Left) => self.wish(Wish::Move),
+            (Part::Empty, PointerButton::Right) => self.wish(Wish::ShowTheMenu),
+
+            (Part::Tab(tab), PointerButton::Left) => {
+                let left = self
+                    .chrome
+                    .as_ref()
+                    .and_then(|chrome| chrome.tab_rect(tab))
+                    .map_or(x, |rect| rect.x);
+
+                self.holding = Some(Holding::Tab {
+                    tab,
+                    from: x,
+                    aside: x - left,
+                    has_moved: false,
+                });
+                self.ask_for_a_tab(TabAsked::Focus(tab), now);
+            }
+
+            (Part::Tab(tab) | Part::CloseTab(tab), PointerButton::Middle) => {
+                self.ask_for_a_tab(TabAsked::Close(tab), now);
+            }
+
+            (part, PointerButton::Left) => self.holding = Some(Holding::Part(part)),
+            _ => {}
+        }
+    }
+
+    fn press_the_panel(&mut self, button: PointerButton, (x, y): (f32, f32), now: Instant) {
+        if button != PointerButton::Left {
+            return;
+        }
+
+        let asked = self.with_the_panel(|panel, around| panel.pressed(x, y, around));
+
+        if self.panel.as_ref().is_some_and(Panel::is_sliding) {
+            self.holding = Some(Holding::PanelSlider);
+            self.steps_at = Some(now + STEPS_AFTER);
+        }
+
+        self.do_what_is_asked(asked, now);
+        self.with_the_panel(|panel, around| panel.point(Some((x, y)), around));
+    }
+
+    fn press_the_page(
+        &mut self,
+        button: PointerButton,
+        (x, y): (f32, f32),
+        is_again: bool,
+        now: Instant,
+    ) {
+        self.is_led_by_keys = false;
+
+        let Some(target) = self.page.at(x, y) else {
+            self.focused = None;
+            return;
+        };
+        let who = target.who;
+
+        match (button, &target.deed) {
+            (PointerButton::Right, _) => {
+                self.focused = Some(who);
+                self.open_the_menu(who, (x, y), false);
+            }
+
+            (PointerButton::Left, Deed::Slide { .. }) => {
+                self.holding = Some(Holding::Slider(who));
+                self.slide(who, x, now);
+            }
+
+            (PointerButton::Left, Deed::Type { key, .. }) => {
+                let key = key.clone();
+
+                self.focused = Some(who);
+
+                if is_again {
+                    if let Some(field) = self.fields.get_mut(&key) {
+                        field.select_all();
+                    }
+                } else {
+                    self.put_the_cursor(who, x, false);
+                    self.holding = Some(Holding::Letters(who));
+                }
+            }
+
+            (PointerButton::Left, _) => {
+                self.focused = Some(who);
+                self.holding = Some(Holding::Target(who));
+            }
+
+            _ => {}
+        }
+    }
+
+    pub(super) fn open_the_menu(&mut self, who: u64, at: (f32, f32), is_led_by_keys: bool) {
+        let menu = self
+            .page
+            .of(who)
+            .and_then(|target| Menu::of(target.menu.as_ref()?(), at));
+
+        self.over = menu.map(|menu| {
+            Over::Menu(if is_led_by_keys {
+                menu.led_by_keys()
+            } else {
+                menu
+            })
+        });
+        self.is_stale = true;
+    }
+
+    pub fn release(&mut self, button: PointerButton, now: Instant) {
+        self.settle(now);
+        self.is_stale = true;
+
+        if let (Some(Over::Menu(menu)), Some((x, y))) = (&mut self.over, self.pointed) {
+            let picked = menu.released(x, y, self.room.window, &self.measure);
+
+            self.take(picked, now);
+            return;
+        }
+
+        if button != PointerButton::Left {
+            return;
+        }
+
+        self.steps_at = None;
+
+        match self.holding.take() {
+            Some(Holding::Target(who)) => {
+                if self.under().1.is_some_and(|(under, _)| under == who) {
+                    self.do_the_deed(who, now);
+                }
+            }
+
+            Some(Holding::Part(part)) if self.part_at() == Some(part) => match part {
+                Part::Close => self.wish(Wish::Close),
+                Part::Minimize => self.wish(Wish::Minimize),
+                Part::Maximize => self.wish(Wish::Maximize),
+                Part::Settings => self.ask_for_a_tab(TabAsked::OpenTheSettings, now),
+                Part::LeaveSettings => self.ask_for_a_tab(TabAsked::LeaveTheSettings, now),
+                Part::OpenTab => self.ask_for_a_tab(TabAsked::Open, now),
+                Part::CloseTab(tab) => self.ask_for_a_tab(TabAsked::Close(tab), now),
+                _ => {}
+            },
+
+            Some(Holding::PanelSlider) => {
+                let asked = self.with_the_panel(Panel::let_go);
+
+                self.do_what_is_asked(asked, now);
+            }
+
+            _ => {}
+        }
+    }
+
+    pub(super) fn do_the_deed(&mut self, who: u64, now: Instant) {
+        match self.deed(who) {
+            Some(Deed::Say(means)) => self.say(means, now),
+
+            Some(Deed::Choose {
+                means,
+                chosen,
+                within,
+            }) => {
+                let picked = self.pointed.and_then(|(x, y)| {
+                    options_in(means.len(), within)
+                        .iter()
+                        .position(|part| part.holds(x, y))
+                });
+
+                if let Some(picked) = picked.filter(|picked| Some(*picked) != chosen) {
+                    self.say(means[picked].clone(), now);
+                }
+            }
+
+            _ => {}
+        }
+    }
+
+    pub(super) fn step_on(&mut self, now: Instant) {
+        if self.steps_at.is_none_or(|due| due > now) {
+            return;
+        }
+
+        let has_stepped = self.with_the_panel(Panel::step_on) == Some(true);
+
+        self.steps_at = has_stepped.then_some(now + STEPS_EVERY);
+        self.is_stale |= has_stepped;
+    }
+
+    pub fn shape(&self) -> PointerShape {
+        let (Some((x, y)), Some((inner_x, inner_y))) = (self.surface, self.pointed) else {
+            return PointerShape::Arrow;
+        };
+
+        if self.over.is_some() {
+            return PointerShape::Arrow;
+        }
+
+        if let Some(sides) = self.extent.edges_at(x, y) {
+            return PointerShape::Resize(sides);
+        }
+
+        if self.is_a_book() {
+            return match &self.panel {
+                Some(panel) if panel.is_over_a_control() => PointerShape::Hand,
+                Some(panel) if panel.is_over_what_is_typed() => PointerShape::Text,
+                _ => PointerShape::Arrow,
+            };
+        }
+
+        match self.page.at(inner_x, inner_y).map(|target| &target.deed) {
+            Some(Deed::Type { .. }) => PointerShape::Text,
+            Some(Deed::Nothing) | None => PointerShape::Arrow,
+            Some(_) => PointerShape::Hand,
+        }
+    }
+
+    pub fn pointed_in_the_window(&self) -> Option<(i32, i32)> {
+        let (x, y) = self.surface?;
+        let margins = self.extent.margins();
+
+        Some((
+            x as i32 - margins.left as i32,
+            y as i32 - margins.top as i32,
+        ))
+    }
+
+    pub fn is_dragged_by_a_finger(&self) -> bool {
+        let Some((x, y)) = self.pointed else {
+            return false;
+        };
+
+        if self.over.is_some() {
+            return false;
+        }
+
+        if self.is_a_book() {
+            return self
+                .app
+                .book()
+                .zip(self.panel.as_ref())
+                .is_some_and(|(book, panel)| {
+                    panel.is_a_slider_at(
+                        x,
+                        y,
+                        &vde_widgets::Around {
+                            room: self.room,
+                            book,
+                            measure: &self.measure,
+                        },
+                    )
+                });
+        }
+
+        self.part_at().is_some()
+            || self
+                .page
+                .at(x, y)
+                .is_some_and(|target| matches!(target.deed, Deed::Slide { .. }))
+    }
+}

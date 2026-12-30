@@ -1,9 +1,10 @@
 use std::process::ExitCode;
 
-use vde_toolkit::{App, Element};
+use vde_toolkit::{App, Desk, Element, Place};
 
 struct Wallpaper;
 
+#[derive(Clone, Copy, Debug)]
 enum Message {}
 
 impl App for Wallpaper {
@@ -13,11 +14,15 @@ impl App for Wallpaper {
         "Wallpaper".to_owned()
     }
 
-    fn view(&self) -> Element<Message> {
-        Element::Column(Vec::new())
+    fn place(&self) -> Place {
+        Place::Shell
     }
 
-    fn update(&mut self, message: Message) {
+    fn view(&self) -> Element<Message> {
+        Element::column(Vec::new())
+    }
+
+    fn update(&mut self, message: Message, _: &mut Desk<Message>) {
         match message {}
     }
 }

@@ -1,14 +1,24 @@
 mod app;
+mod desk;
+mod desktop;
 mod element;
 mod error;
-mod frame;
+mod extent;
+mod face;
+mod page;
+mod sheets;
+mod touch;
+mod window;
 
-pub use vde_render::Scene;
-pub use vde_text::{Ruler, Style, Weight};
+pub use vde_render as render;
+pub use vde_theme as theme;
+pub use vde_wayland as wayland;
+pub use vde_widgets as widgets;
 
 pub use crate::{
-    app::{App, run},
-    element::Element,
+    app::{App, Command, Place, TabAsked, run},
+    desk::{Desk, Post},
+    element::{Button, Drawn, Element, Item, Menus, Pen, Setting, Text, Tone, Turned, Typing, Way},
     error::{Error, Result},
-    frame::Frame,
+    extent::Extent,
 };

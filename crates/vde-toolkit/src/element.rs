@@ -1,32 +1,237 @@
-use vde_text::Style;
+use std::{fmt, rc::Rc};
+
+use vde_widgets::{Entry, Icon, Number, Rect, Size, Sketch};
+
+pub type Menus<M> = Rc<dyn Fn() -> Vec<Vec<Entry<M>>>>;
+pub type Turned<M, T> = Rc<dyn Fn(T) -> M>;
+pub type Pen = Rc<dyn Fn(Rect, &mut Sketch<'_>)>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tone {
+    #[default]
+    Plain,
+    Faint,
+    Accent,
+    Danger,
+    Warning,
+    Success,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Text {
+    pub text: String,
+    pub size: Size,
+    pub tone: Tone,
+    pub is_bold: bool,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Button<M> {
+    pub text: String,
+    pub icon: Option<Icon>,
+    pub is_main: bool,
+    pub means: Option<M>,
+}
+
+#[derive(Clone)]
+pub struct Item<M> {
+    pub icon: Option<Icon>,
+    pub text: String,
+    pub about: String,
+    pub is_chosen: bool,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Across,
+    Down,
+}
+
+#[derive(Clone)]
+pub enum Setting<M> {
+    Switch {
+        is_on: bool,
+        turned: M,
+    },
+    Choice {
+        options: Vec<(String, M)>,
+        chosen: Option<usize>,
+    },
+    Slider {
+        number: Number,
+        slid: Turned<M, f64>,
+    },
+}
+
+#[derive(Clone)]
+pub struct Typing<M> {
+    pub key: String,
+    pub text: String,
+    pub unless_typed: String,
+    pub icon: Option<Icon>,
+    pub takes_the_keys: bool,
+    pub typed: Turned<M, String>,
+    pub entered: Option<M>,
+}
+
+#[derive(Clone)]
+pub struct Drawn {
+    pub wide: Option<f32>,
+    pub tall: f32,
+    pub draw: Pen,
+}
+
+#[derive(Clone)]
 pub enum Element<M> {
-    Label { text: String, style: Style },
-    Button { text: String, message: M },
-    Row(Vec<Self>),
-    Column(Vec<Self>),
+    Text(Text),
+    Prose(Text),
+    Button(Button<M>),
+    Item(Item<M>),
+    Setting {
+        name: String,
+        about: String,
+        control: Setting<M>,
+    },
+    Typing(Typing<M>),
+    Drawn(Drawn),
+    Several(Way, Vec<Self>),
+    Card(Box<Self>),
+    Spread,
+    Parting,
+}
+
+impl<M> fmt::Debug for Element<M> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut named = |name: &str, text: &str| formatter.debug_tuple(name).field(&text).finish();
+
+        match self {
+            Self::Text(text) => named("Text", &text.text),
+            Self::Prose(text) => named("Prose", &text.text),
+            Self::Button(button) => named("Button", &button.text),
+            Self::Item(item) => named("Item", &item.text),
+            Self::Setting { name, .. } => named("Setting", name),
+            Self::Typing(typing) => named("Typing", &typing.key),
+            Self::Drawn(_) => formatter.write_str("Drawn"),
+            Self::Several(way, all) => formatter
+                .debug_tuple("Several")
+                .field(way)
+                .field(all)
+                .finish(),
+            Self::Card(inner) => formatter.debug_tuple("Card").field(inner).finish(),
+            Self::Spread => formatter.write_str("Spread"),
+            Self::Parting => formatter.write_str("Parting"),
+        }
+    }
 }
 
 impl<M> Element<M> {
-    pub fn label(text: impl Into<String>) -> Self {
-        Self::Label {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::toned(text, Tone::Plain)
+    }
+
+    pub fn toned(text: impl Into<String>, tone: Tone) -> Self {
+        Self::Text(Text {
             text: text.into(),
-            style: Style::BODY,
-        }
+            tone,
+            ..Text::default()
+        })
     }
 
     pub fn title(text: impl Into<String>) -> Self {
-        Self::Label {
+        Self::Text(Text {
             text: text.into(),
-            style: Style::TITLE,
+            size: Size::Large,
+            ..Text::default()
+        })
+    }
+
+    pub fn heading(text: impl Into<String>) -> Self {
+        Self::Text(Text {
+            text: text.into(),
+            is_bold: true,
+            ..Text::default()
+        })
+    }
+
+    pub fn prose(text: impl Into<String>, tone: Tone) -> Self {
+        Self::Prose(Text {
+            text: text.into(),
+            tone,
+            ..Text::default()
+        })
+    }
+
+    pub fn button(text: impl Into<String>, means: M) -> Self {
+        Self::Button(Button {
+            text: text.into(),
+            icon: None,
+            is_main: false,
+            means: Some(means),
+        })
+    }
+
+    pub fn main_button(text: impl Into<String>, means: M) -> Self {
+        Self::Button(Button {
+            text: text.into(),
+            icon: None,
+            is_main: true,
+            means: Some(means),
+        })
+    }
+
+    pub fn icon(icon: Icon, means: Option<M>) -> Self {
+        Self::Button(Button {
+            text: String::new(),
+            icon: Some(icon),
+            is_main: false,
+            means,
+        })
+    }
+
+    pub fn switch(name: impl Into<String>, is_on: bool, turned: M) -> Self {
+        Self::Setting {
+            name: name.into(),
+            about: String::new(),
+            control: Setting::Switch { is_on, turned },
         }
     }
 
-    pub fn button(text: impl Into<String>, message: M) -> Self {
-        Self::Button {
+    pub fn typing(
+        key: impl Into<String>,
+        text: impl Into<String>,
+        typed: impl Fn(String) -> M + 'static,
+    ) -> Self {
+        Self::Typing(Typing {
+            key: key.into(),
             text: text.into(),
-            message,
+            unless_typed: String::new(),
+            icon: None,
+            takes_the_keys: false,
+            typed: Rc::new(typed),
+            entered: None,
+        })
+    }
+
+    pub const fn row(all: Vec<Self>) -> Self {
+        Self::Several(Way::Across, all)
+    }
+
+    pub const fn column(all: Vec<Self>) -> Self {
+        Self::Several(Way::Down, all)
+    }
+
+    pub fn card(inner: Self) -> Self {
+        Self::Card(Box::new(inner))
+    }
+
+    pub(crate) fn each_typing(&self, done: &mut impl FnMut(&Typing<M>)) {
+        match self {
+            Self::Typing(typing) => done(typing),
+            Self::Several(_, all) => all.iter().for_each(|element| element.each_typing(done)),
+            Self::Card(inner) => inner.each_typing(done),
+            _ => {}
         }
     }
 }

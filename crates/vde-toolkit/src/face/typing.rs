@@ -1,0 +1,279 @@
+use std::time::Instant;
+
+use vde_core::{Key, KeyEvent, Keypad, Modifiers, Stroke};
+use vde_widgets::Panel;
+
+use super::{Face, Over};
+use crate::{app::App, desk::Wish, page::Deed};
+
+const MARGIN: f32 = 16.0;
+
+impl<A: App> Face<A> {
+    pub fn typed(&mut self, event: &KeyEvent, now: Instant) {
+        if event.stroke == Stroke::Release {
+            return;
+        }
+
+        self.settle(now);
+        self.is_stale = true;
+
+        if self.type_over(event, now) || self.is_a_shortcut(event, now) {
+            return;
+        }
+
+        if self.is_a_book() {
+            let asked = self.with_the_panel(|panel, around| panel.typed(event, around));
+
+            self.do_what_is_asked(asked, now);
+        } else if !self.type_in_a_field(event, now) {
+            self.walk(event, now);
+        }
+    }
+
+    fn type_over(&mut self, event: &KeyEvent, now: Instant) -> bool {
+        let window = self.room.window;
+
+        let picked = match &mut self.over {
+            None => return false,
+            Some(Over::Menu(menu)) => menu.typed(event, window, &self.measure),
+
+            Some(Over::Palette(_)) if is_pasting(event) => {
+                self.wish(Wish::Paste);
+                return true;
+            }
+
+            Some(Over::Palette(palette)) => palette.typed(event),
+
+            Some(Over::Question(question)) => {
+                let answer = question.typed(event);
+
+                self.take_the_answer(answer, now);
+                return true;
+            }
+        };
+
+        self.take(picked, now);
+        true
+    }
+
+    fn is_a_shortcut(&mut self, event: &KeyEvent, now: Instant) -> bool {
+        const COMMANDS: Key = Key::Letter('p');
+
+        if self.panel.as_ref().is_some_and(Panel::is_typing) && self.is_a_book() {
+            return false;
+        }
+
+        let struck = self
+            .app
+            .commands()
+            .into_iter()
+            .find(|command| command.chord.is_some_and(|chord| chord.is_struck_by(event)));
+
+        if let Some(command) = struck {
+            self.say(command.means, now);
+            return true;
+        }
+
+        let held = event.modifiers.without_locks();
+
+        if event.key == COMMANDS && held == Modifiers::CONTROL | Modifiers::SHIFT {
+            self.show_the_commands();
+            return self.over.is_some();
+        }
+
+        false
+    }
+
+    fn type_in_a_field(&mut self, event: &KeyEvent, now: Instant) -> bool {
+        let Some((who, Deed::Type { key, entered, .. })) =
+            self.focused.and_then(|who| Some((who, self.deed(who)?)))
+        else {
+            return false;
+        };
+
+        if is_enter(event.key) {
+            if let Some(entered) = entered {
+                self.say(entered, now);
+            }
+
+            return true;
+        }
+
+        let Some(field) = self.fields.get_mut(&key) else {
+            return false;
+        };
+        let is_with_control = event.modifiers.without_locks() == Modifiers::CONTROL;
+
+        match event.key {
+            Key::Letter('c' | 'x') if is_with_control => {
+                let selected = field.selected_text().map(str::to_owned);
+
+                if event.key == Key::Letter('x') {
+                    field.delete_selected();
+                }
+
+                if let Some(selected) = selected {
+                    self.wish(Wish::Copy(selected));
+                }
+            }
+
+            _ if is_pasting(event) => self.wish(Wish::Paste),
+            _ if field.typed(event) => {}
+            _ => return false,
+        }
+
+        self.tell_what_was_typed(who, now);
+        true
+    }
+
+    fn tell_what_was_typed(&mut self, who: u64, now: Instant) {
+        let Some(Deed::Type { key, typed, .. }) = self.deed(who) else {
+            return;
+        };
+        let mut told = None;
+
+        self.view.each_typing(&mut |typing| {
+            if typing.key == key {
+                told = Some(typing.text.clone());
+            }
+        });
+
+        if let Some(field) = self.fields.get(&key)
+            && told.as_ref() != Some(&field.text)
+        {
+            self.say(typed(field.text.clone()), now);
+        }
+    }
+
+    fn walk(&mut self, event: &KeyEvent, now: Instant) {
+        const A_PAGE: isize = 10;
+
+        let held = event.modifiers.without_locks();
+
+        let by = match event.key {
+            Key::Tab if held == Modifiers::SHIFT => -1,
+            _ if !(held & !Modifiers::SHIFT).is_empty() => return,
+            Key::Tab | Key::Down | Key::Keypad(Keypad::Down) => 1,
+            Key::Up | Key::Keypad(Keypad::Up) => -1,
+            Key::PageDown | Key::Keypad(Keypad::PageDown) => A_PAGE,
+            Key::PageUp | Key::Keypad(Keypad::PageUp) => -A_PAGE,
+            Key::Home | Key::Keypad(Keypad::Home) => isize::MIN,
+            Key::End | Key::Keypad(Keypad::End) => isize::MAX,
+
+            Key::Escape => {
+                self.focused = None;
+                self.is_led_by_keys = false;
+                return;
+            }
+
+            key => {
+                self.use_the_focused(key, held, now);
+                return;
+            }
+        };
+
+        self.focused = match by {
+            isize::MIN => self.page.beside(None, 1),
+            isize::MAX => self.page.beside(None, -1),
+            by => self.page.beside(self.focused, by),
+        };
+        self.is_led_by_keys = true;
+
+        if let Some(who) = self.focused {
+            self.scrolled = self.page.scrolled_to_show(who, self.measure.of(MARGIN));
+        }
+    }
+
+    fn use_the_focused(&mut self, key: Key, held: Modifiers, now: Instant) {
+        let Some(who) = self.focused else {
+            return;
+        };
+        let by = match key {
+            Key::Left | Key::Keypad(Keypad::Left) => -1,
+            Key::Right | Key::Keypad(Keypad::Right) => 1,
+            _ => 0,
+        };
+
+        self.is_led_by_keys = true;
+
+        match (self.deed(who), key) {
+            (Some(Deed::Choose { means, chosen, .. }), _) if by != 0 => {
+                let last = means.len().saturating_sub(1);
+                let next = chosen.map_or(0, |chosen| chosen.saturating_add_signed(by).min(last));
+
+                if Some(next) != chosen {
+                    self.say(means[next].clone(), now);
+                }
+            }
+
+            (Some(Deed::Slide { number, slid, .. }), _) if by != 0 => {
+                let next = number.stepped(by as f64);
+
+                if next.value != number.value {
+                    self.say(slid(next.value), now);
+                }
+            }
+
+            (Some(_), Key::Menu) => self.open_a_menu_at(who),
+            (Some(_), Key::Function(10)) if held == Modifiers::SHIFT => self.open_a_menu_at(who),
+            (Some(Deed::Say(means)), Key::Letter(' ')) => self.say(means, now),
+            (Some(Deed::Say(means)), key) if is_enter(key) => self.say(means, now),
+            _ => {}
+        }
+    }
+
+    fn open_a_menu_at(&mut self, who: u64) {
+        if let Some(rect) = self.page.of(who).map(|target| target.rect) {
+            let at = (rect.x + self.measure.of(MARGIN), rect.bottom());
+
+            self.open_the_menu(who, at, true);
+        }
+    }
+
+    pub fn insert(&mut self, text: &str, now: Instant) {
+        self.settle(now);
+        self.composing.clear();
+        self.is_stale = true;
+
+        if let Some(Over::Palette(palette)) = &mut self.over {
+            palette.insert(text);
+            return;
+        }
+
+        if self.over.is_some() {
+            return;
+        }
+
+        if self.is_a_book() {
+            self.panel.get_or_insert_default().take_text(text);
+            return;
+        }
+
+        let Some(who) = self.focused else {
+            return;
+        };
+
+        if let Some(Deed::Type { key, .. }) = self.deed(who)
+            && let Some(field) = self.fields.get_mut(&key)
+        {
+            field.insert(text);
+            self.tell_what_was_typed(who, now);
+        }
+    }
+
+    pub fn compose(&mut self, text: String) {
+        self.composing = text;
+        self.is_stale = true;
+    }
+}
+
+const fn is_enter(key: Key) -> bool {
+    matches!(key, Key::Enter | Key::Keypad(Keypad::Enter))
+}
+
+fn is_pasting(event: &KeyEvent) -> bool {
+    let held = event.modifiers.without_locks();
+
+    matches!(event.key, Key::Letter('v')) && held == Modifiers::CONTROL
+        || matches!(event.key, Key::Insert) && held == Modifiers::SHIFT
+}

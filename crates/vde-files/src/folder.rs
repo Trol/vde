@@ -24,6 +24,14 @@ impl Folder {
             Err(source) => Err(Error::Read { path, source }),
         }
     }
+
+    pub fn name(&self) -> String {
+        self.path
+            .file_name()
+            .unwrap_or(self.path.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    }
 }
 
 fn entries_of(path: &Path) -> io::Result<Vec<Entry>> {

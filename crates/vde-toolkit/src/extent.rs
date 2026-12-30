@@ -1,0 +1,230 @@
+use vde_core::Size;
+use vde_wayland::{Can, Margins, SCALE_ONE, Sides, States};
+use vde_widgets::{ChromeLook, Rect};
+
+const SHADOW: u32 = 24;
+const GRIP: u32 = 8;
+const CORNER: f64 = 18.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Extent {
+    pub width: u32,
+    pub height: u32,
+    pub scale: u32,
+    pub states: States,
+    pub can: Can,
+    pub is_see_through: bool,
+}
+
+impl Extent {
+    pub fn is_floating(&self) -> bool {
+        !self.states.is_maximized
+            && !self.states.is_full_screen
+            && self.states.tiled == Sides::default()
+    }
+
+    pub fn margins(&self) -> Margins {
+        if self.states.is_maximized || self.states.is_full_screen || !self.is_see_through {
+            return Margins::default();
+        }
+
+        let reach = |is_tiled: bool| if is_tiled { 0 } else { SHADOW };
+        let tiled = self.states.tiled;
+
+        Margins {
+            left: reach(tiled.left),
+            right: reach(tiled.right),
+            top: reach(tiled.top),
+            bottom: reach(tiled.bottom),
+        }
+    }
+
+    pub const fn grip(&self) -> u32 {
+        GRIP
+    }
+
+    pub fn factor(&self) -> f32 {
+        self.scale as f32 / SCALE_ONE as f32
+    }
+
+    pub fn pixels(&self, length: u32) -> u32 {
+        (length * self.scale + SCALE_ONE / 2) / SCALE_ONE
+    }
+
+    pub fn whole(&self) -> Size {
+        let margins = self.margins();
+        let pixels = |length| i32::try_from(self.pixels(length)).unwrap_or(i32::MAX);
+
+        Size {
+            width: pixels(self.width + margins.left + margins.right),
+            height: pixels(self.height + margins.top + margins.bottom),
+        }
+    }
+
+    pub fn window(&self) -> Rect {
+        let margins = self.margins();
+        let Size { width, height } = self.whole();
+        let [left, right, top, bottom] = [margins.left, margins.right, margins.top, margins.bottom]
+            .map(|margin| self.pixels(margin) as f32);
+
+        Rect::new(
+            left,
+            top,
+            width as f32 - left - right,
+            height as f32 - top - bottom,
+        )
+    }
+
+    pub fn logical_radius(&self) -> u32 {
+        const RADIUS: u32 = 12;
+
+        if self.is_floating() && self.is_see_through {
+            RADIUS
+        } else {
+            0
+        }
+    }
+
+    pub fn radius(&self) -> f32 {
+        (self.logical_radius() as f32 * self.factor()).round()
+    }
+
+    pub fn shadow(&self) -> f32 {
+        if self.is_floating() && self.is_see_through {
+            self.pixels(SHADOW) as f32
+        } else {
+            0.0
+        }
+    }
+
+    pub fn within(&self, x: f64, y: f64) -> (f32, f32) {
+        let margins = self.margins();
+        let factor = f64::from(self.scale) / f64::from(SCALE_ONE);
+
+        (
+            ((x - f64::from(margins.left)) * factor) as f32,
+            ((y - f64::from(margins.top)) * factor) as f32,
+        )
+    }
+
+    pub fn edges_at(&self, x: f64, y: f64) -> Option<Sides> {
+        let margins = self.margins();
+
+        if margins.is_empty() {
+            return None;
+        }
+
+        let x = x - f64::from(margins.left);
+        let y = y - f64::from(margins.top);
+        let width = f64::from(self.width);
+        let height = f64::from(self.height);
+
+        let is_past = Sides {
+            left: margins.left > 0 && x < 0.0,
+            right: margins.right > 0 && x >= width,
+            top: margins.top > 0 && y < 0.0,
+            bottom: margins.bottom > 0 && y >= height,
+        };
+
+        if is_past == Sides::default() {
+            return None;
+        }
+
+        Some(Sides {
+            left: margins.left > 0 && x < CORNER,
+            right: margins.right > 0 && x >= width - CORNER,
+            top: margins.top > 0 && y < CORNER,
+            bottom: margins.bottom > 0 && y >= height - CORNER,
+        })
+    }
+
+    pub fn chrome_look(&self) -> ChromeLook {
+        ChromeLook {
+            can_minimize: self.can.minimize,
+            can_maximize: self.can.maximize,
+            is_maximized: self.states.is_maximized,
+            is_active: self.states.is_active,
+            ..ChromeLook::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::Size;
+    use vde_wayland::{Can, Sides, States};
+
+    use super::{Extent, SHADOW};
+
+    fn floating(scale: u32) -> Extent {
+        Extent {
+            width: 800,
+            height: 500,
+            scale,
+            states: States::default(),
+            can: Can::default(),
+            is_see_through: true,
+        }
+    }
+
+    #[test]
+    fn a_window_that_fills_its_place_has_no_shadow_and_no_edges() {
+        let maximized = Extent {
+            states: States {
+                is_maximized: true,
+                ..States::default()
+            },
+            ..floating(120)
+        };
+
+        assert_eq!(
+            maximized.whole(),
+            Size {
+                width: 800,
+                height: 500
+            }
+        );
+        assert_eq!(maximized.radius(), 0.0);
+        assert_eq!(maximized.edges_at(0.0, 0.0), None);
+    }
+
+    #[test]
+    fn a_tiled_side_keeps_no_margin_and_the_others_do() {
+        let tiled = Extent {
+            states: States {
+                tiled: Sides {
+                    left: true,
+                    ..Sides::default()
+                },
+                ..States::default()
+            },
+            ..floating(120)
+        };
+        let margins = tiled.margins();
+
+        assert_eq!((margins.left, margins.right), (0, SHADOW));
+    }
+
+    #[test]
+    fn a_window_is_resized_by_its_outside_and_near_a_corner_by_both_sides() {
+        let extent = floating(120);
+        let edge = f64::from(SHADOW);
+
+        assert_eq!(extent.edges_at(edge + 1.0, edge + 1.0), None);
+        assert_eq!(
+            extent.edges_at(edge - 3.0, edge + 200.0),
+            Some(Sides {
+                left: true,
+                ..Sides::default()
+            })
+        );
+        assert_eq!(
+            extent.edges_at(edge - 3.0, edge + 4.0),
+            Some(Sides {
+                left: true,
+                top: true,
+                ..Sides::default()
+            })
+        );
+    }
+}
