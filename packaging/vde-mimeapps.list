@@ -1,2 +1,4 @@
 [Default Applications]
 inode/directory=vde-files.desktop
+text/plain=vde-editor.desktop
+application/x-zerosize=vde-editor.desktop

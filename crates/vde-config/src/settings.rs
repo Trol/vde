@@ -299,6 +299,15 @@ pub struct Files {
     pub icon_size: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Editor {
+    pub wraps: bool,
+    #[serde(rename = "numbers")]
+    pub is_numbered: bool,
+    pub zoom: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Clipboard {
@@ -388,6 +397,7 @@ pub struct Settings {
     pub time: Time,
     pub clipboard: Clipboard,
     pub files: Files,
+    pub editor: Editor,
 }
 
 impl Default for Day {
@@ -549,6 +559,26 @@ impl Default for Touchpad {
             clicks: Clicks::ByFingers,
             rests_while_typing: true,
         }
+    }
+}
+
+impl Default for Editor {
+    fn default() -> Self {
+        Self {
+            wraps: true,
+            is_numbered: false,
+            zoom: Self::USUAL,
+        }
+    }
+}
+
+impl Editor {
+    pub const SMALLEST: u32 = 50;
+    pub const USUAL: u32 = 100;
+    pub const LARGEST: u32 = 300;
+
+    pub fn zoomed(&self) -> u32 {
+        self.zoom.clamp(Self::SMALLEST, Self::LARGEST)
     }
 }
 
@@ -795,6 +825,7 @@ impl Default for Settings {
             time: Time::default(),
             clipboard: Clipboard::default(),
             files: Files::default(),
+            editor: Editor::default(),
         }
     }
 }

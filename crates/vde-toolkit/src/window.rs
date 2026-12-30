@@ -558,7 +558,7 @@ impl<A: App> Window<A> {
                 if arrived.files.is_empty() {
                     let text = Secret::new(arrived.text);
 
-                    self.face.insert(text.reveal(), now);
+                    self.face.paste(text.reveal(), now);
                 } else {
                     let files = Files {
                         paths: arrived.files,
@@ -697,7 +697,15 @@ impl<A: App> Window<A> {
                     if let Some(text) = self.wire.paste(Clipboard::Clipboard) {
                         let text = Secret::new(text);
 
-                        self.face.insert(text.reveal(), Instant::now());
+                        self.face.paste(text.reveal(), Instant::now());
+                    }
+                }
+
+                Wish::CopyPrimary(text) => self.wire.copy(Clipboard::Primary, &text),
+
+                Wish::PastePrimary => {
+                    if let Some(text) = self.wire.paste(Clipboard::Primary) {
+                        self.face.paste(&text, Instant::now());
                     }
                 }
 

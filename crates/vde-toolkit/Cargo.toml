@@ -15,6 +15,7 @@ thiserror.workspace = true
 vde-color.workspace = true
 vde-config.workspace = true
 vde-core.workspace = true
+vde-document.workspace = true
 vde-render.workspace = true
 vde-theme.workspace = true
 vde-wayland.workspace = true

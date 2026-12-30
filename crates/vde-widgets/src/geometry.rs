@@ -1,6 +1,7 @@
 use std::{fmt, sync::Arc};
 
 pub const HUGE_BY_LARGE: f32 = 3.6;
+pub const POINTS_OF_A_CELL: f32 = 9.75;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -90,6 +91,10 @@ impl Size {
 
 pub trait Ruler: fmt::Debug + Send + Sync {
     fn width_of(&self, text: &str, size: Size, is_bold: bool) -> f32;
+
+    fn cells_at(&self, _share: f32) -> Option<Letters> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -154,6 +159,13 @@ impl Measure {
 
     pub fn of(&self, length: f32) -> f32 {
         (length * self.scale).round()
+    }
+
+    pub fn cells(&self, share: f32) -> Letters {
+        self.ruler
+            .as_ref()
+            .and_then(|ruler| ruler.cells_at(share))
+            .unwrap_or_else(|| self.fixed.larger(share))
     }
 
     pub fn letters(&self, size: Size) -> Letters {

@@ -1,3 +1,4 @@
+mod editor;
 mod hanging;
 mod picking;
 mod pointing;
@@ -20,11 +21,15 @@ use vde_widgets::{
     Question, Rect, Room, SecretField, Seen, Shape, Sketch, TabId, TextField, Thickness, Tiles,
 };
 
-use self::rising::{Hint, Open};
+use self::{
+    editor::{Clicked, Unit, is_for_an_editor},
+    rising::{Hint, Open},
+};
 pub use self::{picking::Band, rising::Rise};
 use crate::{
     app::{App, Asking, Command, Place, TabAsked},
     desk::{Desk, Wish},
+    editor::Viewports,
     element::{Element, ShownField},
     extent::Extent,
     page::{AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions},
@@ -59,6 +64,19 @@ enum Holding {
     Bar {
         of: BarOf,
         aside: f32,
+    },
+    Text {
+        who: u64,
+        from: (usize, usize),
+        unit: Unit,
+    },
+    Down {
+        who: u64,
+        grab: f32,
+    },
+    Across {
+        who: u64,
+        grab: f32,
     },
     Shuffled {
         who: u64,
@@ -132,6 +150,9 @@ pub struct Face<A: App> {
     hint: Option<Hint>,
     message: Option<Message>,
     fields: Fields,
+    editors: Viewports,
+    clicked: Option<Clicked>,
+    drags_at: Option<Instant>,
     regions: Regions,
     canvases: Canvases,
     marks: Vec<(String, vde_core::Rect)>,
@@ -234,6 +255,9 @@ impl<A: App> Face<A> {
             hint: None,
             message: None,
             fields: Fields::new(),
+            editors: Viewports::new(),
+            clicked: None,
+            drags_at: None,
             regions: Regions::new(),
             canvases: Canvases::new(),
             marks: Vec::new(),
@@ -418,7 +442,7 @@ impl<A: App> Face<A> {
         let moving = (self.changing.is_some() || self.speed.is_some()).then_some(now);
         let said = self.message.as_ref().map(|message| message.until);
 
-        [moving, said, self.steps_at, self.hint_due()]
+        [moving, said, self.steps_at, self.drags_at, self.hint_due()]
             .into_iter()
             .flatten()
             .min()
@@ -444,6 +468,7 @@ impl<A: App> Face<A> {
         self.show_the_hint(now);
         self.coast(now);
         self.step_on(now);
+        self.drag_on(now);
     }
 
     pub fn take_what_is_posted(&mut self, now: Instant) {
@@ -808,7 +833,30 @@ impl<A: App> Face<A> {
 
         self.fields
             .retain(|key, field| !field.is_secret() || seen.contains(key));
+        let mut keeper = None;
+
+        view.each_editor(&mut |editor| {
+            let who = vde_widgets::named(("editor", &editor.key));
+
+            if editor.takes_the_keys {
+                keeper = Some(who);
+
+                if !self.was_there.contains(&who) {
+                    taking = taking.or(Some(who));
+                }
+            }
+
+            there.push(who);
+        });
+
         self.focused = taking.or(self.focused);
+
+        let is_lost = self.focused.is_none_or(|who| !there.contains(&who));
+
+        if is_lost && !self.is_led_by_keys {
+            self.focused = keeper.or(self.focused);
+        }
+
         self.was_there = there;
     }
 
@@ -914,6 +962,7 @@ impl<A: App> Face<A> {
                     is_led_by_keys: self.is_led_by_keys,
                     held: self.held().filter(|_| !is_covered),
                     fields: &self.fields,
+                    editors: &self.editors,
                     regions: &self.regions,
                     canvases: &self.canvases,
                     band: self.band(),
@@ -940,7 +989,9 @@ impl<A: App> Face<A> {
                 self.keep_the_regions();
                 self.tell_what_was_marked();
 
-                if self.shows_where_it_stands() {
+                let has_been_followed = self.follow_the_cursor();
+
+                if self.shows_where_it_stands() || has_been_followed {
                     self.sketch(now);
                     return;
                 }

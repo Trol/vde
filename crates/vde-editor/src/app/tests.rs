@@ -1,0 +1,540 @@
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process,
+};
+
+use vde_toolkit::{
+    App, Desk, Element, TabAsked,
+    document::{Action, Encoding, Ending, Selection},
+    widgets::TabId,
+};
+
+use super::{Bar, Editor, Job, Message, State, Warning};
+
+struct Folder(PathBuf);
+
+struct Trial {
+    editor: Editor,
+    desk: Desk<Message>,
+}
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let folder = env::temp_dir().join(format!("vde-editor-{name}-{}", process::id()));
+
+        fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+
+    fn holds(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.0.join(name);
+
+        fs::write(&path, text).unwrap();
+        path
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Trial {
+    fn new() -> Self {
+        Self {
+            editor: Editor::opening(Vec::new()),
+            desk: Desk::default(),
+        }
+    }
+
+    fn opening(path: &Path) -> Self {
+        let mut trial = Self::new();
+
+        trial.editor.open(path.to_path_buf());
+        trial.run();
+        trial
+    }
+
+    fn run(&mut self) {
+        while !self.editor.jobs.is_empty() {
+            let job = self.editor.jobs.remove(0);
+
+            if matches!(job, Job::ChooseToOpen(_) | Job::ChooseToSave { .. }) {
+                self.editor.jobs.push(job);
+                return;
+            }
+
+            if let Some(message) = job.done() {
+                self.editor.handle(message, &mut self.desk);
+            }
+        }
+    }
+
+    fn say(&mut self, message: Message) {
+        self.editor.handle(message, &mut self.desk);
+        self.run();
+    }
+
+    fn edit(&mut self, action: Action) {
+        let tab = self.editor.focused();
+
+        self.say(Message::Edit(tab, action));
+    }
+
+    fn typed(&mut self, text: &str) {
+        self.edit(Action::Type(text.to_owned()));
+    }
+
+    fn choose(&mut self, path: Option<PathBuf>) {
+        let Some(Job::ChooseToSave { tab, .. }) = self.editor.jobs.pop() else {
+            panic!("no place was asked for");
+        };
+
+        self.say(Message::ToSaveAs(tab, path));
+    }
+
+    fn text(&self) -> String {
+        let text = self.editor.sheet().document.text();
+
+        text.slice(0..text.len())
+    }
+
+    fn titles(&self) -> Vec<String> {
+        self.editor
+            .tabs
+            .open()
+            .iter()
+            .map(|tab| tab.title().to_owned())
+            .collect()
+    }
+
+    fn tab(&self, place: usize) -> TabId {
+        self.editor.tabs.open()[place].id
+    }
+
+    fn is_closed(&self) -> bool {
+        format!("{:?}", self.desk).contains("wishes: [Close]")
+    }
+}
+
+#[test]
+fn a_file_is_opened_changed_and_saved_as_it_was_written() {
+    let folder = Folder::new("saved");
+    let path = folder.holds("a.txt", "one\r\ntwo\r\n");
+    let mut trial = Trial::opening(&path);
+
+    assert_eq!(trial.titles(), ["a.txt"]);
+    assert_eq!(trial.editor.sheet().format.ending, Ending::CrLf);
+
+    trial.typed("zero ");
+
+    assert_eq!(trial.titles(), ["• a.txt"]);
+
+    trial.say(Message::Save);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "zero one\r\ntwo\r\n");
+    assert_eq!(trial.titles(), ["a.txt"]);
+    assert_eq!(trial.editor.sheet().warning, None);
+}
+
+#[test]
+fn a_new_text_is_named_by_the_person_once_it_is_saved() {
+    let folder = Folder::new("named");
+    let path = folder.0.join("named.txt");
+    let mut trial = Trial::new();
+
+    trial.typed("words");
+    trial.say(Message::Save);
+    trial.choose(None);
+
+    assert_eq!(trial.titles(), ["• New text"]);
+
+    trial.say(Message::Save);
+    trial.choose(Some(path.clone()));
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "words");
+    assert_eq!(trial.titles(), ["named.txt"]);
+}
+
+#[test]
+fn a_path_that_is_not_there_yet_is_made_by_saving() {
+    let folder = Folder::new("made");
+    let path = folder.0.join("new.txt");
+    let mut trial = Trial::opening(&path);
+
+    assert_eq!(trial.titles(), ["new.txt"]);
+    assert!(!path.exists());
+
+    trial.say(Message::Save);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "");
+}
+
+#[test]
+fn a_file_is_opened_once_and_into_a_tab_that_holds_nothing_yet() {
+    let folder = Folder::new("once");
+    let (first, second) = (folder.holds("a.txt", "a"), folder.holds("b.txt", "b"));
+    let mut trial = Trial::new();
+
+    trial.say(Message::Dropped(vec![first.clone(), second, first]));
+
+    assert_eq!(trial.titles(), ["a.txt", "b.txt"]);
+    assert_eq!(trial.editor.focused(), trial.tab(0));
+}
+
+#[test]
+fn what_is_not_text_is_refused_and_can_only_be_closed() {
+    let folder = Folder::new("refused");
+    let path = folder.holds("program", "\u{7f}ELF\0\0");
+    let mut trial = Trial::opening(&path);
+
+    assert!(matches!(&trial.editor.sheet().state, State::Refused(why) if why.contains("not text")));
+
+    trial.typed("x");
+    trial.say(Message::Save);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "\u{7f}ELF\0\0");
+
+    trial.say(Message::CloseTheTab);
+
+    assert!(trial.is_closed());
+}
+
+#[test]
+fn closing_what_was_not_saved_asks_first() {
+    let folder = Folder::new("asks");
+    let path = folder.holds("a.txt", "kept");
+    let mut trial = Trial::opening(&path);
+
+    trial.typed("new ");
+    trial.say(Message::CloseTheTab);
+
+    assert_eq!(trial.editor.closing, Some(trial.editor.focused()));
+    assert!(!trial.is_closed());
+
+    trial.say(Message::DoNotClose);
+
+    assert_eq!(trial.editor.closing, None);
+    assert_eq!(trial.text(), "new kept");
+
+    trial.say(Message::CloseTheTab);
+    trial.say(Message::SaveAndClose);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new kept");
+    assert!(trial.is_closed());
+}
+
+#[test]
+fn the_window_closes_once_every_text_was_asked_about() {
+    let folder = Folder::new("window");
+    let (first, second) = (folder.holds("a.txt", "a"), folder.holds("b.txt", "b"));
+    let mut trial = Trial::opening(&first);
+
+    trial.typed("1");
+    trial.say(Message::Dropped(vec![second.clone()]));
+    trial.typed("2");
+    trial.say(Message::New);
+    trial.editor.asked_to_close(&mut trial.desk);
+
+    assert_eq!(trial.editor.focused(), trial.tab(0));
+
+    trial.say(Message::CloseWithoutSaving);
+
+    assert_eq!(trial.editor.sheet().name(), "b.txt");
+    assert_eq!(trial.editor.closing, Some(trial.editor.focused()));
+
+    trial.say(Message::SaveAndClose);
+
+    assert!(trial.is_closed());
+    assert_eq!(fs::read_to_string(&first).unwrap(), "a");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "2b");
+}
+
+#[test]
+fn a_window_whose_new_text_is_not_given_a_name_stays_open_with_it() {
+    let mut trial = Trial::new();
+
+    trial.typed("precious");
+    trial.editor.asked_to_close(&mut trial.desk);
+    trial.say(Message::SaveAndClose);
+    trial.choose(None);
+
+    assert!(!trial.is_closed());
+    assert_eq!(trial.text(), "precious");
+
+    trial.say(Message::Save);
+    trial.choose(Some(PathBuf::from("/proc/vde-editor-cannot-write-here")));
+
+    assert!(!trial.is_closed());
+    assert!(matches!(
+        trial.editor.sheet().warning,
+        Some(Warning::NotSaved(_))
+    ));
+    assert_eq!(trial.text(), "precious");
+    assert_eq!(trial.titles(), ["• New text"]);
+}
+
+#[test]
+fn a_change_by_somebody_else_is_noticed_and_can_be_read_or_left() {
+    let folder = Folder::new("changed");
+    let path = folder.holds("a.txt", "mine");
+    let mut trial = Trial::opening(&path);
+
+    trial.say(Message::Changed(folder.0.clone()));
+
+    assert_eq!(trial.editor.sheet().warning, None);
+
+    fs::write(&path, "theirs, longer").unwrap();
+    trial.say(Message::Changed(folder.0.clone()));
+
+    assert!(matches!(
+        trial.editor.sheet().warning,
+        Some(Warning::Changed(Some(_)))
+    ));
+    assert_eq!(trial.text(), "mine");
+
+    trial.say(Message::Reload);
+
+    assert_eq!(trial.text(), "theirs, longer");
+    assert_eq!(trial.titles(), ["a.txt"]);
+
+    trial.say(Message::Undo);
+
+    assert_eq!(trial.text(), "mine");
+
+    fs::write(&path, "theirs once more").unwrap();
+    trial.say(Message::Changed(folder.0.clone()));
+    trial.say(Message::KeepWhatIsHere);
+
+    assert_eq!(trial.titles(), ["• a.txt"]);
+
+    trial.say(Message::Save);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+}
+
+#[test]
+fn saving_over_what_somebody_else_wrote_is_asked_for_first() {
+    let folder = Folder::new("over");
+    let path = folder.holds("a.txt", "mine");
+    let mut trial = Trial::opening(&path);
+
+    trial.typed("new ");
+    fs::write(&path, "theirs, which is longer").unwrap();
+    trial.say(Message::Save);
+
+    assert_eq!(trial.editor.sheet().warning, Some(Warning::Overwrite));
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "theirs, which is longer"
+    );
+
+    trial.say(Message::SaveOver);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new mine");
+    assert_eq!(trial.editor.sheet().warning, None);
+}
+
+#[test]
+fn a_file_that_went_away_is_made_again_by_saving() {
+    let folder = Folder::new("gone");
+    let path = folder.holds("a.txt", "still here");
+    let mut trial = Trial::opening(&path);
+
+    fs::remove_file(&path).unwrap();
+    trial.say(Message::Changed(folder.0.clone()));
+
+    assert_eq!(trial.editor.sheet().warning, Some(Warning::Gone));
+    assert_eq!(trial.titles(), ["• a.txt"]);
+
+    trial.say(Message::Save);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "still here");
+}
+
+#[test]
+fn what_is_typed_while_a_file_is_written_is_saved_after_it() {
+    let folder = Folder::new("meanwhile");
+    let path = folder.holds("a.txt", "");
+    let mut trial = Trial::opening(&path);
+    let tab = trial.editor.focused();
+
+    trial.typed("first");
+    trial.editor.handle(Message::Save, &mut trial.desk);
+    trial.editor.handle(
+        Message::Edit(tab, Action::Type("!".to_owned())),
+        &mut trial.desk,
+    );
+    trial.editor.handle(Message::Save, &mut trial.desk);
+
+    assert_eq!(trial.editor.jobs.len(), 1);
+
+    trial.run();
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "first!");
+    assert_eq!(trial.titles(), ["a.txt"]);
+}
+
+#[test]
+fn what_is_sought_is_selected_counted_and_replaced() {
+    let folder = Folder::new("sought");
+    let path = folder.holds("a.txt", "one two One\none");
+    let mut trial = Trial::opening(&path);
+    let chosen = |trial: &Trial| trial.editor.sheet().document.selection().range();
+    let tally = |trial: &Trial| {
+        let tally = trial.editor.finding.tally.unwrap();
+
+        (tally.place, tally.count)
+    };
+
+    trial.say(Message::Find);
+    trial.say(Message::Seek("one".to_owned()));
+
+    assert_eq!((chosen(&trial), tally(&trial)), (0..3, (Some(1), 3)));
+
+    trial.say(Message::FindNext);
+
+    assert_eq!((chosen(&trial), tally(&trial)), (8..11, (Some(2), 3)));
+
+    trial.say(Message::FindPrevious);
+    trial.say(Message::FindPrevious);
+
+    assert_eq!(chosen(&trial), 12..15);
+
+    trial.say(Message::MatchCase(true));
+
+    assert_eq!(tally(&trial), (Some(2), 2));
+
+    trial.say(Message::With("1".to_owned()));
+    trial.say(Message::ReplaceOne);
+
+    assert_eq!(trial.text(), "one two One\n1");
+    assert_eq!(chosen(&trial), 0..3);
+
+    trial.say(Message::MatchCase(false));
+    trial.say(Message::ReplaceEverywhere);
+
+    assert_eq!(trial.text(), "1 two 1\n1");
+
+    trial.say(Message::Undo);
+
+    assert_eq!(trial.text(), "one two One\n1");
+
+    trial.say(Message::Dismiss);
+
+    assert_eq!(trial.editor.bar, Bar::None);
+    assert_eq!(trial.editor.needle(), None);
+}
+
+#[test]
+fn what_is_selected_is_sought_first() {
+    let mut trial = Trial::new();
+
+    trial.typed("abc abc");
+    trial.edit(Action::Select {
+        selection: Selection { anchor: 4, head: 7 },
+        follows: true,
+    });
+    trial.say(Message::Find);
+
+    assert_eq!(trial.editor.finding.sought, "abc");
+    assert_eq!(
+        trial.editor.finding.tally.map(|tally| tally.place),
+        Some(Some(2))
+    );
+}
+
+#[test]
+fn a_line_is_gone_to_by_its_number_and_a_column() {
+    let mut trial = Trial::new();
+
+    trial.edit(Action::Paste("aa\nbbbb\ncc".to_owned()));
+    trial.say(Message::GoTo);
+    trial.say(Message::Line("2:3".to_owned()));
+    trial.say(Message::GoThere);
+
+    assert_eq!(trial.editor.sheet().document.selection(), Selection::at(5));
+    assert_eq!(trial.editor.bar, Bar::None);
+}
+
+#[test]
+fn how_texts_are_shown_is_chosen_and_stays_within_bounds() {
+    let mut trial = Trial::new();
+
+    for _ in 0..40 {
+        trial.say(Message::Zoom(1));
+    }
+
+    assert_eq!(trial.editor.choice.zoom, 300);
+
+    trial.say(Message::Zoom(-100));
+
+    assert_eq!(trial.editor.choice.zoom, 50);
+
+    trial.say(Message::UsualZoom);
+    trial.say(Message::Wrap(false));
+    trial.say(Message::Numbers(true));
+
+    let shown = match trial.editor.view() {
+        Element::Several(_, parts) => parts.into_iter().find_map(|part| match part {
+            Element::Takes(_, inner) => match *inner {
+                Element::Editor(editor) => Some(editor),
+                _ => None,
+            },
+            _ => None,
+        }),
+        _ => None,
+    }
+    .unwrap();
+
+    assert_eq!(
+        (shown.share, shown.wraps, shown.is_numbered),
+        (1.0, false, true)
+    );
+}
+
+#[test]
+fn every_tab_keeps_its_own_text_and_history() {
+    let mut trial = Trial::new();
+
+    trial.typed("first");
+    trial.editor.tab_asked(TabAsked::Open, &mut trial.desk);
+    trial.typed("second");
+
+    assert_eq!(trial.titles(), ["• New text", "• New text 2"]);
+
+    let first = trial.tab(0);
+
+    trial
+        .editor
+        .tab_asked(TabAsked::Focus(first), &mut trial.desk);
+
+    assert_eq!(trial.text(), "first");
+
+    trial.say(Message::Undo);
+
+    assert_eq!(trial.text(), "");
+    assert_eq!(trial.titles(), ["New text", "• New text 2"]);
+}
+
+#[test]
+fn a_file_in_two_bytes_a_letter_stays_one() {
+    let folder = Folder::new("wide");
+    let path = folder.0.join("wide.txt");
+
+    fs::write(&path, b"\xff\xfeh\0i\0").unwrap();
+
+    let mut trial = Trial::opening(&path);
+
+    assert_eq!(
+        trial.editor.sheet().format.encoding,
+        Encoding::Utf16 { is_big: false }
+    );
+
+    trial.typed("o");
+    trial.say(Message::Save);
+
+    assert_eq!(fs::read(&path).unwrap(), b"\xff\xfeo\0h\0i\0");
+}

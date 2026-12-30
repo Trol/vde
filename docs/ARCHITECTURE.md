@@ -24,7 +24,7 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-clipboard       replaceable
         └── vde-portal          replaceable
 
-vde-files, vde-settings         applications like any other
+vde-editor, vde-files           applications like any other, as is vde-settings
 vde-shot                        started for each picture of the screen, and to mark one
 vde-cast                        started for each screen or window that a program is shown
 ```
@@ -369,6 +369,7 @@ the shell and applications    bins
         ├── vde-wayland       a client's window, input, clipboard and input methods
         ├── vde-config        the settings file, the administrator's rules and the table of protocols
         └── vde-theme         colours, light and dark
+vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
 vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
 vde-dates             days and times in the words of the person's language
 vde-programs          desktop entries, icon themes, starting programs
@@ -445,6 +446,11 @@ Its look is vibeterm's, and its parts can be taken one by one.
   follows what raised it when it moves and closes if that leaves sight. A popup grab or a copy names the press that
   caused it, shared across a window and its popups; a leaf raised without a press on a window asks for no grab, while
   one of a shell part still does so the compositor gives it the keys.
+- **`Element::editor` is text of many lines**, the whole of what is left of a window, or with `Element::lines` a field of a
+  height. The application keeps a `Document` of `vde-document` and is told each `Action` to apply, and the element is handed
+  only a snapshot. Where it is scrolled to stays with the toolkit, as that of a page does. Only the rows in sight are read
+  and drawn, in cells of one width, and the scrolling position is a row and the pixels into it, so that no row above it has
+  to be wrapped or counted.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
 - **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper, notices or an overlay. It is
@@ -463,6 +469,19 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **Changed settings are taken up at once.** Every program and the compositor watch the file and are told of it in
   `settled`. It is edited, not written anew, so what the person wrote beside the settings stays, and every change is made
   under a lock beside the file so two programs never overwrite each other.
+
+## Text
+
+**Nothing a key does grows with the file.** The text of `vde-document` is a tree of small pieces that never change, so a change
+makes only the few pieces on the way anew and shares the rest: a snapshot costs one count, a step of undo is the text as it
+was, and a file is unchanged when its tree is the one that was saved. Each branch knows its bytes, its line breaks and how
+wide its lines are, tabs counted, so that a line and a column are found in a line of a million letters as quickly as in any
+other. Where long lines are wrapped, a line is cut into pieces of 4 KiB, and only the pieces looked at are wrapped.
+
+**`vde-editor` never waits for a disk or a search while drawing.** Files are read, saved, looked at again and chosen on other
+threads, and what is sought is sought on one of its own, which gives up on a search once another is asked for. A file is
+saved by writing beside it and renaming, with its rights and attributes, or written over where a rename would take it
+from its owner or from its other names; what somebody else changed meanwhile is never written over unasked.
 
 ## Input
 

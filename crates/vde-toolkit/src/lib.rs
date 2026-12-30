@@ -1,6 +1,7 @@
 mod app;
 mod desk;
 mod desktop;
+mod editor;
 mod element;
 mod error;
 mod extent;
@@ -17,6 +18,7 @@ mod touch;
 mod window;
 
 pub use vde_config as config;
+pub use vde_document as document;
 pub use vde_render as render;
 pub use vde_theme as theme;
 pub use vde_wayland as wayland;
@@ -29,9 +31,9 @@ pub use crate::{
     },
     desk::{Desk, Post, Wish},
     element::{
-        Button, Canvas, Cell, Choice, Column, Crumb, Drawn, Drops, Element, End, Frame, Head, Item,
-        Leaf, Line, Many, Menus, Pen, Piece, Plate, SecretTyping, Setting, Shown, Shuffle, Sight,
-        Sign, Spot, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
+        Button, Canvas, Cell, Choice, Column, Crumb, Drawn, Drops, Editor, Element, End, Frame,
+        Head, Item, Leaf, Line, Many, Menus, Pen, Piece, Plate, SecretTyping, Setting, Shown,
+        Shuffle, Sight, Sign, Spot, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
     },
     error::{Error, Result},
     extent::Extent,

@@ -1,0 +1,548 @@
+use std::{collections::HashMap, ops::Range};
+
+use vde_document::{Rope, Row, Rows};
+use vde_widgets::{Measure, Rect};
+
+const ASIDE: f32 = 14.0;
+const ABOVE: f32 = 8.0;
+const BAR: f32 = 12.0;
+const LEAST_THUMB: f32 = 24.0;
+
+pub type Viewports = HashMap<String, Viewport>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Viewport {
+    pub top: usize,
+    pub below: f32,
+    pub across: f32,
+    pub goal: Option<usize>,
+    pub followed: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Board {
+    pub area: Rect,
+    pub gutter: f32,
+    pub text: Rect,
+    pub cell: f32,
+    pub row: f32,
+    pub spacing: f32,
+    pub columns: Option<usize>,
+    pub digits: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bar {
+    pub track: Rect,
+    pub thumb: Rect,
+}
+
+impl Board {
+    pub fn laid_out(
+        area: Rect,
+        measure: &Measure,
+        share: f32,
+        wraps: bool,
+        is_numbered: bool,
+        lines: usize,
+    ) -> Self {
+        const LEAST_DIGITS: usize = 3;
+
+        let letters = measure.cells(share);
+        let cell = letters.width.max(1.0);
+        let spacing = measure.of(2.0);
+        let digits = (lines.max(1).ilog10() as usize + 1).max(LEAST_DIGITS);
+        let gutter = if is_numbered {
+            (digits + 2) as f32 * cell
+        } else {
+            0.0
+        };
+
+        let (aside, above) = (measure.of(ASIDE), measure.of(ABOVE));
+        let text = Rect::new(
+            area.x + gutter + aside,
+            area.y + above,
+            (area.width - gutter - aside - measure.of(BAR)).max(cell),
+            (area.height - above).max(1.0),
+        );
+
+        Self {
+            area,
+            gutter,
+            text,
+            cell,
+            row: (letters.height + spacing).max(1.0),
+            spacing,
+            columns: wraps.then(|| (text.width / cell).floor().max(1.0) as usize),
+            digits,
+        }
+    }
+
+    pub fn rows<'a>(&self, text: &'a Rope) -> Rows<'a> {
+        Rows::new(text, self.columns)
+    }
+
+    pub fn rows_in_sight(&self) -> usize {
+        (self.text.height / self.row).floor().max(1.0) as usize
+    }
+
+    fn furthest(&self, text: &Rope) -> (Row, f32) {
+        let rows = self.rows(text);
+        let whole = (self.text.height / self.row).ceil().max(1.0) as usize;
+        let mut row = rows.of(text.len());
+
+        for _ in 1..whole {
+            match rows.before(row) {
+                Some(before) => row = before,
+                None => return (row, 0.0),
+            }
+        }
+
+        (row, whole as f32 * self.row - self.text.height)
+    }
+
+    pub fn furthest_across(&self, text: &Rope) -> f32 {
+        match self.columns {
+            Some(_) => 0.0,
+            None => ((text.widest() + 1) as f32 * self.cell - self.text.width).max(0.0),
+        }
+    }
+
+    pub fn row_at(&self, view: &Viewport, text: &Rope, y: f32) -> (Row, f32) {
+        let rows = self.rows(text);
+        let mut row = rows.of(view.top);
+        let mut top = self.text.y - view.below;
+
+        while y < top {
+            let Some(before) = rows.before(row) else {
+                break;
+            };
+
+            row = before;
+            top -= self.row;
+        }
+
+        while y >= top + self.row {
+            let Some(after) = rows.after(row) else {
+                break;
+            };
+
+            row = after;
+            top += self.row;
+        }
+
+        (row, top)
+    }
+
+    pub fn place_at(&self, view: &Viewport, text: &Rope, (x, y): (f32, f32)) -> usize {
+        let (row, _) = self.row_at(view, text, y);
+        let column = ((x - self.text.x + view.across) / self.cell)
+            .round()
+            .max(0.0);
+
+        self.rows(text).at_column(row, column as usize)
+    }
+
+    pub fn rows_shown(&self, view: &Viewport, text: &Rope) -> (f32, Vec<Row>) {
+        let rows = self.rows(text);
+        let mut first = rows.of(view.top);
+        let mut top = self.text.y - view.below;
+
+        while top > self.area.y {
+            let Some(before) = rows.before(first) else {
+                break;
+            };
+
+            first = before;
+            top -= self.row;
+        }
+
+        let most = ((self.area.bottom() - top) / self.row).ceil().max(0.0) as usize;
+        let shown = std::iter::successors(Some(first), |row| rows.after(*row))
+            .take(most)
+            .collect();
+
+        (top, shown)
+    }
+
+    pub fn shown_of(&self, view: &Viewport, rows: &Rows<'_>, row: Row) -> Range<usize> {
+        if self.columns.is_some() {
+            return row.start..row.end;
+        }
+
+        let first = (view.across / self.cell) as usize;
+        let wide = (self.text.width / self.cell) as usize + 2;
+
+        let start = rows.at_column(row, first);
+        let last = rows.at_column(row, first + wide);
+
+        start..rows.text.next_letter(last).min(row.end).max(start)
+    }
+
+    pub fn caret_of(&self, view: &Viewport, text: &Rope, at: usize) -> Option<Rect> {
+        let rows = self.rows(text);
+        let wanted = rows.of(at);
+        let (top, shown) = self.rows_shown(view, text);
+        let place = shown.iter().position(|row| row.start == wanted.start)?;
+
+        Some(Rect::new(
+            self.text.x + rows.column_of(wanted, at) as f32 * self.cell - view.across,
+            top + place as f32 * self.row,
+            self.cell,
+            self.row,
+        ))
+    }
+
+    fn whole_height(&self, text: &Rope) -> f32 {
+        let rows = match self.columns {
+            Some(columns) => text.lines().max(text.len() / columns),
+            None => text.lines(),
+        };
+
+        rows as f32 * self.row
+    }
+
+    fn share_down(&self, view: &Viewport, text: &Rope) -> Option<f32> {
+        let (furthest, below) = self.furthest(text);
+
+        if furthest.start == 0 && below <= 0.0 {
+            return None;
+        }
+
+        let share = if self.columns.is_none() {
+            let place =
+                |line: usize, below: f32| line as f64 * f64::from(self.row) + f64::from(below);
+            let line = text.line_of(view.top);
+
+            (place(line, view.below) / place(furthest.line, below)) as f32
+        } else if furthest.start == 0 {
+            view.below / below
+        } else if view.top >= furthest.start {
+            1.0
+        } else {
+            (view.top as f64 / furthest.start as f64) as f32
+        };
+
+        Some(share.clamp(0.0, 1.0))
+    }
+
+    pub fn bar_down(&self, view: &Viewport, text: &Rope, measure: &Measure) -> Option<Bar> {
+        let share = self.share_down(view, text)?;
+        let area = self.area;
+        let wide = measure.of(BAR);
+        let track = Rect::new(area.right() - wide, area.y, wide, area.height);
+        let tall = (area.height * area.height / self.whole_height(text).max(area.height))
+            .max(measure.of(LEAST_THUMB))
+            .min(area.height);
+        let thumb = Rect::new(
+            track.x + measure.of(4.0),
+            (track.y + (track.height - tall) * share).round(),
+            wide - measure.of(6.0),
+            tall.round(),
+        );
+
+        Some(Bar { track, thumb })
+    }
+
+    pub fn bar_across(&self, view: &Viewport, text: &Rope, measure: &Measure) -> Option<Bar> {
+        let furthest = self.furthest_across(text);
+
+        if furthest <= 0.0 {
+            return None;
+        }
+
+        let tall = measure.of(BAR);
+        let track = Rect::new(
+            self.area.x + self.gutter,
+            self.area.bottom() - tall,
+            (self.area.width - self.gutter - measure.of(BAR)).max(1.0),
+            tall,
+        );
+
+        let wide = (track.width * self.text.width / (self.text.width + furthest))
+            .max(measure.of(LEAST_THUMB))
+            .min(track.width);
+        let thumb = Rect::new(
+            (track.x + (track.width - wide) * (view.across / furthest).clamp(0.0, 1.0)).round(),
+            track.y + measure.of(4.0),
+            wide.round(),
+            tall - measure.of(6.0),
+        );
+
+        Some(Bar { track, thumb })
+    }
+}
+
+impl Viewport {
+    pub fn settle(&mut self, board: &Board, text: &Rope) -> bool {
+        let before = *self;
+        let start = board.rows(text).of(self.top.min(text.len())).start;
+        let (furthest, below) = board.furthest(text);
+
+        if start > furthest.start || start == furthest.start && self.below > below {
+            self.top = furthest.start;
+            self.below = below;
+        } else {
+            self.top = start;
+            self.below = self.below.clamp(0.0, board.row);
+        }
+
+        self.across = self.across.clamp(0.0, board.furthest_across(text));
+
+        *self != before
+    }
+
+    pub fn scroll_down(&mut self, board: &Board, text: &Rope, by: f32) {
+        let rows = board.rows(text);
+        let mut row = rows.of(self.top.min(text.len()));
+        let mut below = self.below + by;
+
+        while below >= board.row {
+            let Some(after) = rows.after(row) else {
+                break;
+            };
+
+            row = after;
+            below -= board.row;
+        }
+
+        while below < 0.0 {
+            let Some(before) = rows.before(row) else {
+                below = 0.0;
+                break;
+            };
+
+            row = before;
+            below += board.row;
+        }
+
+        self.top = row.start;
+        self.below = below;
+        self.settle(board, text);
+    }
+
+    pub fn scroll_across(&mut self, board: &Board, text: &Rope, by: f32) {
+        self.across = (self.across + by).clamp(0.0, board.furthest_across(text));
+    }
+
+    pub fn drag_down(&mut self, board: &Board, text: &Rope, share: f32) {
+        let share = share.clamp(0.0, 1.0);
+        let (furthest, below) = board.furthest(text);
+
+        if board.columns.is_none() {
+            let row = f64::from(board.row);
+            let place = f64::from(share) * (furthest.line as f64 * row + f64::from(below));
+            let line = (place / row).floor();
+
+            self.top = text.line_start(line as usize);
+            self.below = (place - line * row) as f32;
+        } else if share >= 1.0 {
+            self.top = furthest.start;
+            self.below = below;
+        } else if furthest.start == 0 {
+            self.top = 0;
+            self.below = share * below;
+        } else {
+            let place = (f64::from(share) * furthest.start as f64) as usize;
+
+            self.top = text.floor_to_a_letter(place);
+            self.below = 0.0;
+        }
+
+        self.settle(board, text);
+    }
+
+    pub fn drag_across(&mut self, board: &Board, text: &Rope, share: f32) {
+        self.across = share.clamp(0.0, 1.0) * board.furthest_across(text);
+    }
+
+    pub fn reveal(&mut self, board: &Board, text: &Rope, at: usize) -> bool {
+        const NEAR: usize = 3;
+        const BESIDE: f32 = 4.0;
+
+        let before = *self;
+        let rows = board.rows(text);
+        let wanted = rows.of(at);
+        let top = rows.of(self.top.min(text.len()));
+        let sight = board.rows_in_sight();
+        let mut centres = false;
+
+        if wanted.start < top.start || wanted.start == top.start && self.below > 0.0 {
+            if rows
+                .after(wanted)
+                .is_some_and(|after| after.start >= top.start)
+            {
+                self.top = wanted.start;
+                self.below = 0.0;
+            } else {
+                centres = true;
+            }
+        } else {
+            let mut row = top;
+            let mut place = 0;
+
+            while row.start < wanted.start && place < sight + NEAR {
+                let Some(after) = rows.after(row) else {
+                    break;
+                };
+
+                row = after;
+                place += 1;
+            }
+
+            let bottom = (place + 1) as f32 * board.row - self.below;
+
+            if row.start != wanted.start {
+                centres = true;
+            } else if bottom > board.text.height {
+                self.scroll_down(board, text, bottom - board.text.height);
+            }
+        }
+
+        if centres {
+            let mut row = wanted;
+
+            for _ in 0..sight / 3 {
+                row = rows.before(row).unwrap_or(row);
+            }
+
+            self.top = row.start;
+            self.below = 0.0;
+        }
+
+        if board.columns.is_none() {
+            let left = rows.column_of(wanted, at) as f32 * board.cell;
+            let room = (BESIDE * board.cell).min(board.text.width / 4.0);
+
+            if left < self.across {
+                self.across = (left - room).max(0.0);
+            } else if left + board.cell > self.across + board.text.width {
+                self.across = left + board.cell + room - board.text.width;
+            }
+        }
+
+        self.settle(board, text);
+        *self != before
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_document::Rope;
+    use vde_widgets::{Measure, Rect};
+
+    use super::{Board, Viewport};
+
+    fn board(wraps: bool, lines: usize) -> Board {
+        let measure = Measure::like(1.0, 10.0, 18.0);
+        let area = Rect::new(0.0, 0.0, 420.0, 204.0);
+
+        Board::laid_out(area, &measure, 1.0, wraps, false, lines)
+    }
+
+    fn numbered() -> Rope {
+        Rope::from(
+            &*(0..1000)
+                .map(|line| format!("line {line}\n"))
+                .collect::<String>(),
+        )
+    }
+
+    #[test]
+    fn a_place_under_the_pointer_is_found_and_shown_again() {
+        let text = numbered();
+        let board = board(true, text.lines());
+        let view = Viewport::default();
+        let pointed = (
+            board.text.x + 3.8 * board.cell,
+            board.text.y + 2.5 * board.row,
+        );
+        let at = board.place_at(&view, &text, pointed);
+        let caret = board.caret_of(&view, &text, at).unwrap();
+
+        assert_eq!(text.slice(at..at + 2), " 2");
+        assert_eq!(text.line_of(at), 2);
+        assert_eq!(caret.x, board.text.x + 4.0 * board.cell);
+        assert_eq!(caret.y, board.text.y + 2.0 * board.row);
+    }
+
+    #[test]
+    fn scrolling_goes_by_pixels_and_never_past_either_end() {
+        let text = numbered();
+        let board = board(true, text.lines());
+        let mut view = Viewport::default();
+
+        view.scroll_down(&board, &text, 2.5 * board.row);
+
+        assert_eq!(
+            (view.top, view.below),
+            (text.line_start(2), board.row / 2.0)
+        );
+
+        view.scroll_down(&board, &text, -100.0 * board.row);
+
+        assert_eq!((view.top, view.below), (0, 0.0));
+
+        view.scroll_down(&board, &text, 1e6);
+
+        let last = board.caret_of(&view, &text, text.len()).unwrap();
+
+        assert_eq!(last.bottom(), board.text.bottom());
+
+        let before = view;
+
+        view.drag_down(&board, &text, 1.0);
+
+        assert_eq!(view, before);
+
+        view.drag_down(&board, &text, 0.0);
+
+        assert_eq!(view.top, 0);
+    }
+
+    #[test]
+    fn a_cursor_out_of_sight_is_brought_into_it_and_one_just_below_moves_little() {
+        let text = numbered();
+        let board = board(true, text.lines());
+        let sight = board.rows_in_sight();
+        let mut view = Viewport::default();
+
+        assert!(!view.reveal(&board, &text, text.line_start(1)));
+
+        assert!(view.reveal(&board, &text, text.line_start(sight)));
+
+        let caret = board
+            .caret_of(&view, &text, text.line_start(sight))
+            .unwrap();
+
+        assert_eq!(caret.bottom(), board.text.bottom());
+
+        view.reveal(&board, &text, text.line_start(500));
+
+        assert_eq!(text.line_of(view.top), 500 - sight / 3);
+
+        view.reveal(&board, &text, text.line_start(499 - sight / 3));
+
+        assert_eq!(view.top, text.line_start(499 - sight / 3));
+    }
+
+    #[test]
+    fn a_long_line_without_wrapping_is_shown_where_the_cursor_is() {
+        let text = Rope::from(&*"abcdefghij".repeat(100_000));
+        let board = board(false, 1);
+        let mut view = Viewport::default();
+
+        view.reveal(&board, &text, 500_000);
+
+        let rows = board.rows(&text);
+        let shown = board.shown_of(&view, &rows, rows.of(0));
+
+        assert!(shown.contains(&500_000));
+        assert!(shown.len() < 60, "{shown:?}");
+        assert!(view.across > 0.0);
+
+        view.drag_across(&board, &text, 1.0);
+
+        assert_eq!(view.across, board.furthest_across(&text));
+    }
+}

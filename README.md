@@ -6,7 +6,7 @@ and applications, drawn with Vulkan and written in Rust.
 > **VDE is young.** It can be picked in the login screen of another desktop and lived in: windows, several desktops
 > and screens, a panel with a start menu, a clock and a calendar, sound, networks, Bluetooth and the emblems of programs,
 > notifications, search, a clipboard that remembers, pictures and films of the screen for other programs, a lock,
-> a file manager and settings. Programs that speak only X11 do not open yet, its own login screen lets nobody in,
+> a file manager, a text editor and settings. Programs that speak only X11 do not open yet, its own login screen lets nobody in,
 > and little of it has been seen on other machines than one with an AMD GPU.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 

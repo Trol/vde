@@ -11,7 +11,9 @@ members = [
     "crates/vde-core",
     "crates/vde-dates",
     "crates/vde-dm",
+    "crates/vde-document",
     "crates/vde-edid",
+    "crates/vde-editor",
     "crates/vde-files",
     "crates/vde-greet",
     "crates/vde-greeter",
@@ -104,6 +106,7 @@ toml_edit = {
 }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["ansi", "fmt"] }
+unicode-segmentation = { version = "1.14.0", default-features = false }
 unicode-script = { version = "0.5.9", default-features = false }
 unicode-width = { version = "0.2.3", default-features = false }
 vde-color = { version = "0.1.0", path = "crates/vde-color" }
@@ -111,6 +114,7 @@ vde-config = { version = "0.1.0", path = "crates/vde-config" }
 vde-connections = { version = "0.1.0", path = "crates/vde-connections" }
 vde-core = { version = "0.1.0", path = "crates/vde-core" }
 vde-dates = { version = "0.1.0", path = "crates/vde-dates" }
+vde-document = { version = "0.1.0", path = "crates/vde-document" }
 vde-edid = { version = "0.1.0", path = "crates/vde-edid" }
 vde-input = { version = "0.1.0", path = "crates/vde-input" }
 vde-kms = { version = "0.1.0", path = "crates/vde-kms" }

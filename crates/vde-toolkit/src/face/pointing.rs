@@ -56,6 +56,13 @@ impl<A: App> Face<A> {
                 };
                 let by = down * PIXELS_A_LINE * f64::from(factor);
 
+                if across != 0.0 {
+                    let aside = across * PIXELS_A_LINE * f64::from(self.extent.factor());
+                    let aside = if is_smooth { aside } else { aside * FASTER };
+
+                    self.scroll_across(aside as f32, now);
+                }
+
                 self.scroll(
                     if is_smooth { by } else { by * FASTER } as f32,
                     is_smooth,
@@ -177,6 +184,10 @@ impl<A: App> Face<A> {
         self.speed = None;
         self.is_stale = true;
 
+        if self.scroll_the_editor(at, (0.0, by), now) {
+            return;
+        }
+
         let measure = self.measure_for_what_is_raised().clone();
 
         match &mut self.over {
@@ -220,7 +231,7 @@ impl<A: App> Face<A> {
         self.page.at(x, y)?.wheeled.clone()
     }
 
-    fn wheel(&mut self, wheeled: &Turned<A::Message, i32>, by: f32, now: Instant) {
+    pub(super) fn wheel(&mut self, wheeled: &Turned<A::Message, i32>, by: f32, now: Instant) {
         const PARTS: f32 = 120.0;
 
         let turned = self.unscrolled + by / self.measure_for_the_page().of(PIXELS_A_NOTCH);
@@ -364,6 +375,8 @@ impl<A: App> Face<A> {
             Holding::Bar { of, aside } => self.scroll_by_the_bar(of, y - aside),
             Holding::Item { list, from, .. } => self.carry_what_is_chosen(list, from, (x, y)),
             Holding::Shuffled { .. } => self.shuffle((x, y), now),
+            Holding::Text { .. } => self.drag_the_selection(now),
+            Holding::Down { who, .. } | Holding::Across { who, .. } => self.drag_a_bar(who),
             Holding::Target(_) | Holding::Part(_) => {}
         }
 
@@ -588,7 +601,7 @@ impl<A: App> Face<A> {
             self.focused = None;
             self.press_the_panel(button, (x, y), now);
         } else {
-            self.press_the_page(button, (x, y), is_again, now);
+            self.press_the_page(button, (x, y), is_again, at, now);
         }
     }
 
@@ -745,6 +758,7 @@ impl<A: App> Face<A> {
         button: PointerButton,
         (x, y): (f32, f32),
         is_again: bool,
+        at: u32,
         now: Instant,
     ) {
         self.is_led_by_keys = false;
@@ -795,6 +809,8 @@ impl<A: App> Face<A> {
 
             (_, Deed::Picks(_)) => self.press_a_list(who, button, (x, y), now),
 
+            (_, Deed::Edit { .. }) => self.press_an_editor(who, button, (x, y), at, now),
+
             (PointerButton::Right, _) => {
                 self.focused = Some(who);
                 self.open_the_menu(who, (x, y), false);
@@ -839,7 +855,10 @@ impl<A: App> Face<A> {
             }
 
             (PointerButton::Left, _) => {
-                self.focused = Some(who);
+                if !self.keeps_the_keys_where_they_are() {
+                    self.focused = Some(who);
+                }
+
                 self.holding = Some(Holding::Target(who));
             }
 
@@ -955,6 +974,8 @@ impl<A: App> Face<A> {
 
             Some(Holding::Item { list, at, .. }) => self.let_go_of_an_item(list, at, now),
 
+            Some(Holding::Text { who, .. }) => self.let_go_of_the_text(who),
+
             Some(Holding::Stroke(who)) => {
                 if let Some(Deed::Stroke { said, .. }) = self.deed(who) {
                     self.say(said(Stroke::Ends), now);
@@ -1049,6 +1070,9 @@ impl<A: App> Face<A> {
 
         match target.deed {
             Deed::Type { .. } => PointerShape::Text,
+            Deed::Edit { .. } if self.is_over_the_text_of_an_editor((inner_x, inner_y)) => {
+                PointerShape::Text
+            }
             Deed::Stroke { .. } => PointerShape::named("crosshair").unwrap_or(PointerShape::Arrow),
             _ if target.is_a_link => PointerShape::Hand,
             _ => PointerShape::Arrow,
@@ -1079,7 +1103,7 @@ impl<A: App> Face<A> {
                 .surface
                 .is_some_and(|(x, y)| self.extent.edges_at(x, y).is_some());
 
-            if is_on_an_edge || self.part_at().is_some() {
+            if is_on_an_edge || self.part_at().is_some() || self.is_on_a_bar_of_an_editor((x, y)) {
                 return true;
             }
 

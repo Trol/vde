@@ -418,6 +418,18 @@ impl Settings {
                 unless_usual(&self.files.icon_size, &usual.files.icon_size),
             ),
             (
+                ["editor", "wraps"],
+                unless_usual(&self.editor.wraps, &usual.editor.wraps),
+            ),
+            (
+                ["editor", "numbers"],
+                unless_usual(&self.editor.is_numbered, &usual.editor.is_numbered),
+            ),
+            (
+                ["editor", "zoom"],
+                unless_usual(&self.editor.zoom, &usual.editor.zoom),
+            ),
+            (
                 ["wallpaper", "painted"],
                 unless_usual(&self.wallpaper.painted, &usual.wallpaper.painted),
             ),
@@ -761,8 +773,8 @@ mod tests {
 
     use crate::{
         Arranged, AskedFor, Bindings, Buttons, Clicks, Clipboard, Comes, Corner, Crosses, Day,
-        Desks, Does, Error, Files, Fitting, Hours, Icons, Keyboard, Lid, Motion, Notifications,
-        Numbered, Offered, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Screen,
+        Desks, Does, Editor, Error, Files, Fitting, Hours, Icons, Keyboard, Lid, Motion,
+        Notifications, Numbered, Offered, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Screen,
         ScreenWallpaper, Settings, Sorted, Start, SuperAlone, Switcher, Text, Time, TitleBars,
         Touchpad, Varies, Wallpaper, WhenEmpty, Windows,
     };
@@ -940,6 +952,11 @@ mod tests {
                 shows_hidden: true,
                 shows_previews: false,
                 icon_size: 96,
+            },
+            editor: Editor {
+                wraps: false,
+                is_numbered: true,
+                zoom: 150,
             },
             wallpaper: Wallpaper {
                 accent: Some(Rgb::new(1, 2, 3)),

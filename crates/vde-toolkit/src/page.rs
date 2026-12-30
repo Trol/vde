@@ -1,5 +1,6 @@
 mod bars;
 mod canvas;
+mod editor;
 mod framed;
 mod plates;
 mod sights;
@@ -19,6 +20,7 @@ pub use self::{
     canvas::{Canvases, Easel},
 };
 use crate::{
+    editor::{Board, Viewports},
     element::{
         Button, Cell, Choice, Crumb, Drawn, Drops, Element, Head, Item, Line, Many, Menus,
         SecretTyping, Setting, Shuffle, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
@@ -100,6 +102,7 @@ pub struct Look<'a> {
     pub held: Option<u64>,
     pub striking: Option<u64>,
     pub fields: &'a Fields,
+    pub editors: &'a Viewports,
     pub regions: &'a Regions,
     pub band: Option<Band>,
     pub hung: Option<u64>,
@@ -142,6 +145,10 @@ pub enum Deed<M> {
         said: Turned<M, Stroke>,
     },
     Strike(Turned<M, Option<Chord>>),
+    Edit {
+        key: String,
+        board: Board,
+    },
     Picks(Listed<M>),
     Pick {
         list: u64,
@@ -225,11 +232,12 @@ impl<M: Clone> Page<M> {
         look: &Look<'_>,
         on: &mut Sketch<'_>,
     ) -> Self {
-        let (beside, above) = if matches!(root, Element::Framed(_)) {
-            (0.0, 0.0)
-        } else {
-            (on.of(look.around.0), on.of(look.around.1))
-        };
+        let (beside, above) =
+            if matches!(root, Element::Framed(_) | Element::Several(Way::Flush, _)) {
+                (0.0, 0.0)
+            } else {
+                (on.of(look.around.0), on.of(look.around.1))
+            };
         let width = (view.width - 2.0 * beside).max(1.0);
 
         let tall = tall(root, width, on.measure);
@@ -358,7 +366,7 @@ impl<M: Clone> Page<M> {
         let target = self.at(x, y)?;
 
         match target.deed {
-            Deed::Type { .. } => Some(target),
+            Deed::Type { .. } | Deed::Edit { .. } => Some(target),
             _ if target.takes.is_some() => Some(target),
             Deed::Pick { list, .. } => self.of(list).filter(|list| list.takes.is_some()),
             _ => None,
@@ -684,6 +692,8 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.behind = behind;
                 self.raises = outer;
             }
+
+            Element::Editor(editor) => self.draw_editor(editor, rect),
 
             Element::Progress(share) => {
                 let tall = self.on.of(PROGRESS);
@@ -2173,7 +2183,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
             .chain(gaps(all, measure))
             .sum(),
 
-        Element::Several(Way::Down | Way::Close, all) => all
+        Element::Several(Way::Down | Way::Close | Way::Flush, all) => all
             .iter()
             .map(|element| wide(element, measure))
             .fold(0.0, f32::max),
@@ -2207,6 +2217,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Canvas(_)
         | Element::Rule
         | Element::Slider(..)
+        | Element::Editor(_)
         | Element::Spread
         | Element::Progress(_)
         | Element::Parting => f32::MAX,
@@ -2226,6 +2237,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Tile(tile) => measure.of(tile.side),
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),
         Element::Scrolled(..) | Element::Framed(_) => 0.0,
+        Element::Editor(editor) => editor.tall.map_or(0.0, |tall| measure.of(tall)),
         Element::Low(most, _, inner) => tall(inner, width, measure).min(measure.of(*most)),
 
         Element::Around((across, down), inner) => {
@@ -2306,6 +2318,7 @@ fn laid_out<M>(way: Way, all: &[Element<M>], within: Rect, measure: &Measure) ->
         Way::Across => laid_across(all, within, measure, false),
         Way::Beside => laid_across(all, within, measure, true),
         Way::Down => laid_down(all, within, measure, gaps(all, measure)),
+        Way::Flush => laid_down(all, within, measure, vec![0.0; all.len()]),
 
         Way::Close => {
             let gaps = (0..all.len())
@@ -2384,6 +2397,7 @@ fn tall_unscrolled<M>(element: &Element<M>, width: f32, measure: &Measure) -> Op
 pub fn stretches<M>(element: &Element<M>) -> bool {
     match element.bare() {
         Element::Scrolled(..) | Element::Framed(_) | Element::Canvas(_) => true,
+        Element::Editor(editor) => editor.tall.is_none(),
         Element::Several(_, all) => all.iter().any(stretches),
 
         Element::AtMost(_, inner) | Element::Middle(inner) | Element::Around(_, inner) => {
@@ -2584,6 +2598,7 @@ mod tests {
                 held: None,
                 striking: None,
                 fields: &HashMap::new(),
+                editors: &HashMap::new(),
                 regions: &HashMap::new(),
                 canvases: &HashMap::new(),
                 band: None,

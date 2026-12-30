@@ -6,11 +6,12 @@ use std::{
 
 use xtask::{Error, Result};
 
-const PROGRAMS: [&str; 15] = [
+const PROGRAMS: [&str; 16] = [
     "vde-cast",
     "vde-clipboard",
     "vde-compositor",
     "vde-consent",
+    "vde-editor",
     "vde-files",
     "vde-helper",
     "vde-launcher",
@@ -23,13 +24,14 @@ const PROGRAMS: [&str; 15] = [
     "vde-shot",
     "vde-wallpaper",
 ];
-const PLACES: [(&str, &str); 11] = [
+const PLACES: [(&str, &str); 12] = [
     ("LICENSE", "usr/share/licenses/vde"),
     (
         "crates/vde-widgets/assets/phosphor/LICENSE",
         "usr/share/licenses/vde/phosphor",
     ),
     ("packaging/vde.desktop", "usr/share/wayland-sessions"),
+    ("packaging/vde-editor.desktop", "usr/share/applications"),
     ("packaging/vde-files.desktop", "usr/share/applications"),
     ("packaging/vde-settings.desktop", "usr/share/applications"),
     ("packaging/vde-shot.desktop", "usr/share/applications"),

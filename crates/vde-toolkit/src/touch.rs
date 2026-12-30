@@ -15,10 +15,26 @@ pub enum Surface {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Finger {
-    Down { x: f64, y: f64, at: u32 },
-    Moved { x: f64, y: f64, down: f64 },
-    Tapped { x: f64, y: f64, at: u32 },
-    Held { x: f64, y: f64 },
+    Down {
+        x: f64,
+        y: f64,
+        at: u32,
+    },
+    Moved {
+        x: f64,
+        y: f64,
+        across: f64,
+        down: f64,
+    },
+    Tapped {
+        x: f64,
+        y: f64,
+        at: u32,
+    },
+    Held {
+        x: f64,
+        y: f64,
+    },
     Lifted,
     Cancelled,
 }
@@ -94,12 +110,13 @@ impl Touch {
                     return None;
                 }
 
-                let (_, before) = std::mem::replace(&mut touching.last, (x, y));
+                let (beside, before) = std::mem::replace(&mut touching.last, (x, y));
 
                 touching.holds_at = None;
                 Some(Finger::Moved {
                     x,
                     y,
+                    across: x - beside,
                     down: y - before,
                 })
             }
@@ -162,9 +179,11 @@ impl Touch {
                 face.move_to(Some(to_window(x, y)), now);
             }
 
-            Finger::Moved { down, .. } => {
+            Finger::Moved { across, down, .. } => {
                 let by = (-down * f64::from(factor)) as f32;
+                let aside = (-across * f64::from(factor)) as f32;
 
+                face.scroll_across(aside, now);
                 face.scroll(by, true, now);
                 face.remember(by, now);
             }
@@ -235,6 +254,7 @@ mod tests {
             Some(Finger::Moved {
                 x: 10.0,
                 y: 30.0,
+                across: 0.0,
                 down: 20.0
             })
         );

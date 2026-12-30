@@ -16,6 +16,8 @@ pub enum Wish {
     LeaveCut(Vec<PathBuf>),
     Carry(Carried),
     Paste,
+    CopyPrimary(String),
+    PastePrimary,
     PasteFiles,
     Close,
     Move,
@@ -144,6 +146,10 @@ impl<M> Desk<M> {
 
     pub fn copy(&mut self, text: impl Into<String>) {
         self.wishes.push(Wish::Copy(text.into()));
+    }
+
+    pub fn paste(&mut self) {
+        self.wishes.push(Wish::Paste);
     }
 
     pub fn close(&mut self) {

@@ -20,7 +20,7 @@ use vde_toolkit::{
     wayland,
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
 };
-use vde_work::{Folder, Trouble, Why, title_of};
+use vde_work::{Folder, Trouble, Watch, Why, title_of};
 
 use crate::{
     admin::{Admin, Asking, Pending},
@@ -34,7 +34,6 @@ use crate::{
     seen::{Seen, Step},
     shares::{Net, Shares},
     view,
-    watch::Watch,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]

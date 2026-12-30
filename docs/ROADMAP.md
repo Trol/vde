@@ -78,7 +78,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
 - [M] `vde-toolkit`: what is dragged between programs, taken and given by an application.
-- [S] `vde-toolkit`: text fields of several lines.
 - [S] Windows that are put away or on another desktop told so (`xdg-shell` 6, `suspended`), so that browsers rest, and the way a wheel is
   turned told by `wl_seat` 9.
 - [S] The room there is told to a window again when it comes to another screen (`configure_bounds`).
@@ -181,7 +180,12 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 8. Applications
 
-- [L] A program to read and write text in.
+- [M] `vde-editor`: colours for the syntax of programs and data.
+- [M] `vde-editor`: what was open and not saved comes back after the program or the session ended without asking.
+- [M] `vde-editor`: text from right to left and scripts that join their letters, and emoji of several parts as one. The many-lines element
+  writes letter after letter into cells now.
+- [S] `vde-editor`: the width of tabs chosen, and spaces instead of tabs.
+- [S] `vde-editor`: files that are not UTF-8 or UTF-16, such as Latin-1, read and written once the person says what they are.
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.
 - [S] `vde-files`: the passwords of shares kept, once a keeper of secrets is spoken to.

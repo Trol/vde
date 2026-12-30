@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::{
-    entry::Entry,
+    entry::{Entry, Person},
     error::{Error, Result},
     folders::{of_data, said},
     mimes::Mimes,
@@ -28,7 +28,7 @@ pub struct Openers {
 
 impl Openers {
     pub fn load() -> Self {
-        Self::with(all(), &lists())
+        Self::with(all(), &lists(&list_folders(), &Person::here().desktops))
     }
 
     pub fn with(entries: Vec<Entry>, lists: &[PathBuf]) -> Self {
@@ -153,7 +153,7 @@ impl Openers {
     }
 
     pub fn make_usual_for(&mut self, mimes: &[&str], id: &str) -> Result<()> {
-        let path = own_list().ok_or(Error::NoFolderForSettings)?;
+        let path = own_folder().ok_or(Error::NoFolderForSettings)?.join(FILE);
 
         self.make_usual_in(&path, mimes, id)
     }
@@ -196,27 +196,35 @@ fn kept(path: &Path, text: &str) -> io::Result<()> {
         })
 }
 
-fn own_list() -> Option<PathBuf> {
+fn own_folder() -> Option<PathBuf> {
     said("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| Some(env::home_dir()?.join(".config")))
-        .map(|folder| folder.join(FILE))
 }
 
-fn lists() -> Vec<PathBuf> {
+fn list_folders() -> Vec<PathBuf> {
     let shared = said("XDG_CONFIG_DIRS").unwrap_or_else(|| "/etc/xdg".to_owned());
 
-    own_list()
+    own_folder()
         .into_iter()
+        .chain(env::split_paths(&shared))
         .chain(
-            env::split_paths(&shared)
-                .chain(
-                    of_data()
-                        .into_iter()
-                        .map(|folder| folder.join("applications")),
-                )
-                .map(|folder| folder.join(FILE)),
+            of_data()
+                .into_iter()
+                .map(|folder| folder.join("applications")),
         )
+        .collect()
+}
+
+fn lists(folders: &[PathBuf], desktops: &[String]) -> Vec<PathBuf> {
+    folders
+        .iter()
+        .flat_map(|folder| {
+            desktops
+                .iter()
+                .map(|desktop| folder.join(format!("{}-{FILE}", desktop.to_lowercase())))
+                .chain([folder.join(FILE)])
+        })
         .collect()
 }
 
@@ -282,9 +290,9 @@ fn with_the_usual(text: &str, mime: &str, id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, process, thread};
+    use std::{env, fs, path::PathBuf, process, thread};
 
-    use super::{Openers, with_the_usual};
+    use super::{Openers, lists, with_the_usual};
     use crate::{
         entry::{Entry, Person},
         mimes::Mimes,
@@ -348,6 +356,22 @@ mod tests {
         assert_eq!(of(&openers, "image/png"), ["painter", "editor", "viewer"]);
         assert_eq!(of(&openers, "text/x-csrc"), ["viewer", "editor"]);
         assert_eq!(of(&openers, "video/mp4"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn what_a_desktop_says_comes_before_what_all_say_folder_by_folder() {
+        let folders = [PathBuf::from("/a"), PathBuf::from("/b")];
+
+        assert_eq!(
+            lists(&folders, &["VDE".to_owned()]),
+            [
+                "/a/vde-mimeapps.list",
+                "/a/mimeapps.list",
+                "/b/vde-mimeapps.list",
+                "/b/mimeapps.list"
+            ]
+            .map(PathBuf::from)
+        );
     }
 
     #[test]

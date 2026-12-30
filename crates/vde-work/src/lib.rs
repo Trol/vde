@@ -10,11 +10,13 @@ mod helper;
 mod keys;
 mod leave;
 mod said;
+mod saving;
 #[cfg(test)]
 mod scratch;
 mod share;
 mod sharing;
 mod trouble;
+mod watch;
 mod work;
 
 pub use crate::{
@@ -28,8 +30,10 @@ pub use crate::{
     helper::{Answer, Helper, join, part_with, serve, serve_shares},
     keys::{GivenKeys, ToStrike, WantsKeys},
     leave::{Granted, Leave},
+    saving::{Stamp, Unsaved, saved},
     share::{ToJoin, is_a_joined_share},
     sharing::{Seen, Shared, Sharing, ToShare},
     trouble::{Trouble, Why},
+    watch::Watch,
     work::{Done, Outcome, Way, Work, is_on_the_same_drive},
 };

@@ -1,9 +1,10 @@
 use std::time::Instant;
 
 use vde_core::{Chord, Key, KeyEvent, Keypad, Modifiers, Secret, Stroke};
+use vde_document::Action;
 use vde_widgets::Panel;
 
-use super::{Face, Over};
+use super::{Face, Over, is_for_an_editor};
 use crate::{
     app::App,
     desk::Wish,
@@ -30,7 +31,10 @@ impl<A: App> Face<A> {
             let asked = self.with_the_panel(|panel, around| panel.typed(event, around));
 
             self.do_what_is_asked(asked, now);
-        } else if !self.type_in_a_field(event, now) && !self.walk_through_a_list(event, now) {
+        } else if !self.type_in_a_field(event, now)
+            && !self.type_in_an_editor(event, now)
+            && !self.walk_through_a_list(event, now)
+        {
             self.walk(event, now);
         }
     }
@@ -115,7 +119,9 @@ impl<A: App> Face<A> {
             return false;
         }
 
-        if self.is_typing_in_a_field() && is_for_a_field(event) {
+        if self.is_typing_in_a_field() && is_for_a_field(event)
+            || self.is_writing() && is_for_an_editor(event)
+        {
             return false;
         }
 
@@ -340,6 +346,23 @@ impl<A: App> Face<A> {
         }
     }
 
+    pub fn paste(&mut self, text: &str, now: Instant) {
+        self.settle(now);
+
+        if !self.is_covered()
+            && self.over.is_none()
+            && self.is_writing()
+            && let Some(who) = self.focused
+        {
+            self.composing.clear();
+            self.is_stale = true;
+            self.type_into_the_editor(who, Action::Paste(text.to_owned()), now);
+            return;
+        }
+
+        self.insert(text, now);
+    }
+
     pub fn insert(&mut self, text: &str, now: Instant) {
         self.settle(now);
         self.composing.clear();
@@ -369,6 +392,8 @@ impl<A: App> Face<A> {
             field.insert(text);
             self.tell_what_was_typed(who, now);
         }
+
+        self.type_into_the_editor(who, Action::Type(text.to_owned()), now);
     }
 
     pub fn compose(&mut self, text: String) {

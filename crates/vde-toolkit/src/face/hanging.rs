@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use vde_wayland::{Arrived, Files, Source};
+use vde_wayland::{Arrived, Files, PointerButton, Source};
 use vde_widgets::{Menu, Part};
 
 use super::{Face, Over};
@@ -75,13 +75,24 @@ impl<A: App> Face<A> {
                 self.say(message, now);
             }
 
+            Some((Deed::Edit { .. }, _)) => {
+                if let Some(at) = self.pointed {
+                    self.press_an_editor(who, PointerButton::Left, at, 0, now);
+                    self.holding = None;
+                    self.clicked = None;
+                    self.settle(now);
+                }
+
+                self.paste(&arrived.text, now);
+            }
+
             _ => {}
         }
     }
 
     pub fn pasted(&mut self, files: Files, text: String, now: Instant) {
-        if self.over.is_some() || self.is_typing_in_a_field() {
-            self.insert(&text, now);
+        if self.over.is_some() || self.is_typing_in_a_field() || self.is_writing() {
+            self.paste(&text, now);
         } else {
             self.app.pasted(files, &mut self.desk);
             self.take_back(now);

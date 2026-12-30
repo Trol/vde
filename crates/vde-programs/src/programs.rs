@@ -22,9 +22,20 @@ struct Own {
     kind: Kind,
     group: Group,
     opens: &'static [&'static str],
+    files: &'static str,
 }
 
-const OWN: [Own; 3] = [
+const OWN: [Own; 4] = [
+    Own {
+        program: "vde-editor",
+        name: "Text Editor",
+        about: "Text Editor",
+        icon: "accessories-text-editor",
+        kind: Kind::Writing,
+        group: Group::Tools,
+        opens: &["text/plain", "application/x-zerosize"],
+        files: " %F",
+    },
     Own {
         program: "vde-files",
         name: "Files",
@@ -33,6 +44,7 @@ const OWN: [Own; 3] = [
         kind: Kind::Files,
         group: Group::System,
         opens: &[FOLDER],
+        files: "",
     },
     Own {
         program: "vde-settings",
@@ -42,6 +54,7 @@ const OWN: [Own; 3] = [
         kind: Kind::Settings,
         group: Group::System,
         opens: &[],
+        files: "",
     },
     Own {
         program: MARKS_PICTURES,
@@ -51,6 +64,7 @@ const OWN: [Own; 3] = [
         kind: Kind::Other,
         group: Group::Pictures,
         opens: &["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
+        files: "",
     },
 ];
 
@@ -120,10 +134,18 @@ pub fn is_own(program: &Path) -> bool {
 fn beside_this_program() -> impl Iterator<Item = Entry> {
     let this = env::current_exe().unwrap_or_default();
 
-    OWN.into_iter()
-        .map(move |own| (this.with_file_name(own.program), own))
-        .filter(|(program, _)| program.is_file())
-        .map(|(program, own)| Entry {
+    own_programs(move |program| {
+        let path = this.with_file_name(program);
+
+        path.is_file().then_some(path)
+    })
+}
+
+fn own_programs(found: impl Fn(&str) -> Option<PathBuf>) -> impl Iterator<Item = Entry> {
+    OWN.into_iter().filter_map(move |own| {
+        let program = found(own.program)?;
+
+        Some(Entry {
             id: own.program.to_owned(),
             icon: Some(own.icon.to_owned()),
             window: None,
@@ -131,12 +153,13 @@ fn beside_this_program() -> impl Iterator<Item = Entry> {
             about: own.about.to_owned(),
             kind: own.kind,
             group: own.group,
-            command: format!("\"{}\"", program.display()),
+            command: format!("\"{}\"{}", program.display(), own.files),
             folder: None,
             needs: None,
             is_in_a_terminal: false,
             opens: own.opens.iter().map(|&mime| mime.to_owned()).collect(),
         })
+    })
 }
 
 fn within(folders: &[PathBuf], person: &Person) -> Vec<Entry> {
@@ -183,7 +206,7 @@ fn find(folder: &Path, before: &str, files: &mut BTreeMap<String, PathBuf>) {
 mod tests {
     use std::{env, fs, path::PathBuf, process};
 
-    use super::{of_a_window, within};
+    use super::{of_a_window, own_programs, within};
     use crate::entry::Person;
 
     struct Folder(PathBuf);
@@ -234,6 +257,25 @@ mod tests {
         names.sort();
 
         assert_eq!(names, ["Apple", "Kit", "mine"]);
+    }
+
+    #[test]
+    fn the_programs_of_the_desktop_say_what_they_open_and_take_files_as_they_can() {
+        let own: Vec<_> = own_programs(|program| Some(PathBuf::from("/usr/lib/vde").join(program)))
+            .map(|entry| (entry.id, entry.command, entry.opens.first().cloned()))
+            .collect();
+
+        assert_eq!(
+            own[0],
+            (
+                "vde-editor".to_owned(),
+                "\"/usr/lib/vde/vde-editor\" %F".to_owned(),
+                Some("text/plain".to_owned())
+            )
+        );
+        assert_eq!(own[1].1, "\"/usr/lib/vde/vde-files\"");
+        assert_eq!(own.len(), 4);
+        assert_eq!(own_programs(|_| None).count(), 0);
     }
 
     #[test]

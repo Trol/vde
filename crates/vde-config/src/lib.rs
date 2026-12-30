@@ -23,8 +23,8 @@ pub use crate::{
     protocols::{Kind, Offered, PROTOCOLS, Permitted, Protocol, WithoutEffect, without_effect},
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{
-        Arranged, Buttons, Clicks, Clipboard, Corner, Day, Desks, Files, Fitting, Hours, Icons,
-        Keyboard, Lid, Notifications, Opens, Pace, Painted, Panel, Part, Pointer, Rest,
+        Arranged, Buttons, Clicks, Clipboard, Corner, Day, Desks, Editor, Files, Fitting, Hours,
+        Icons, Keyboard, Lid, Notifications, Opens, Pace, Painted, Panel, Part, Pointer, Rest,
         ScreenWallpaper, Settings, Sorted, Start, Switcher, Text, Time, TitleBars, Touchpad,
         VERSION, Wall, Wallpaper, WhenEmpty, Windows,
     },

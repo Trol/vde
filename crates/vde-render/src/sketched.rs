@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use vde_color::Matrix;
 use vde_core::{Point, Rgb, Rgba, Seen};
@@ -8,12 +8,10 @@ use vde_widgets::{Icon, Lettered, Rect, Shape, Size, Tint, Word, columns};
 
 use crate::{
     canvas::light_of,
-    letters::{Mark, voice_of},
+    letters::{Mark, pixels_of, voice_of},
     picture::Picture,
     scene::Sketched,
 };
-
-const PIXELS_OF_A_POINT: f32 = 4.0 / 3.0;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Stretch {
@@ -324,11 +322,11 @@ impl<'a> Drawing<'_, 'a> {
         let baseline = y.round() + self.fonts.metrics(voice).baseline;
         let mut left = x.round();
 
-        for letter in text.chars() {
-            let line = self.fonts.line(letter.encode_utf8(&mut [0; 4]), voice);
+        for cell in cells_of(text) {
+            let line = self.fonts.line(cell, voice);
 
             self.set(&line, (left, baseline), ink);
-            left += columns(letter) as f32 * width;
+            left += cell.chars().map(columns).sum::<usize>() as f32 * width;
         }
     }
 
@@ -339,14 +337,21 @@ impl<'a> Drawing<'_, 'a> {
         lettered: &Lettered,
         (behind, opacity, scale): (Rgb, f32, f32),
     ) {
+        let family = |name: &Arc<str>| {
+            if name.is_empty() {
+                Family::Fixed
+            } else {
+                Family::Named(name.clone())
+            }
+        };
         let voice = Voice {
-            family: Family::Named(lettered.family.clone()),
-            pixels: lettered.points * PIXELS_OF_A_POINT * scale,
+            family: family(&lettered.family),
+            pixels: pixels_of(lettered.points, scale),
             weight: lettered.weight,
             features: lettered.features.clone(),
         };
         let bold = Voice {
-            family: Family::Named(lettered.bold.clone().unwrap_or(lettered.family.clone())),
+            family: family(lettered.bold.as_ref().unwrap_or(&lettered.family)),
             weight: lettered.bold_weight,
             ..voice.clone()
         };
@@ -397,5 +402,34 @@ impl<'a> Drawing<'_, 'a> {
             behind: ink.behind,
             stretch: Stretch::NONE,
         }));
+    }
+}
+
+fn cells_of(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+
+    std::iter::from_fn(move || {
+        let first = rest.chars().next()?.len_utf8();
+        let end = rest[first..]
+            .char_indices()
+            .find(|(_, letter)| columns(*letter) > 0)
+            .map_or(rest.len(), |(at, _)| first + at);
+        let (cell, after) = rest.split_at(end);
+
+        rest = after;
+        Some(cell)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cells_of;
+
+    #[test]
+    fn what_takes_no_room_is_shaped_with_the_letter_before_it() {
+        let cells: Vec<&str> = cells_of("ae\u{301}\u{302}漢\u{200d}b").collect();
+
+        assert_eq!(cells, ["a", "e\u{301}\u{302}", "漢\u{200d}", "b"]);
+        assert_eq!(cells_of("").count(), 0);
     }
 }

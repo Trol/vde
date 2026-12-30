@@ -2484,10 +2484,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-document"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.27",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
 name = "vde-edid"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.27",
+]
+
+[[package]]
+name = "vde-editor"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-programs",
+ "vde-toolkit",
+ "vde-work",
 ]
 
 [[package]]
@@ -2819,6 +2840,7 @@ dependencies = [
  "vde-color",
  "vde-config",
  "vde-core",
+ "vde-document",
  "vde-render",
  "vde-theme",
  "vde-wayland",

@@ -368,7 +368,7 @@ pub fn gone(path: &Path) -> io::Result<()> {
     }
 }
 
-fn part_in(folder: &Path) -> PathBuf {
+pub(crate) fn part_in(folder: &Path) -> PathBuf {
     static NUMBER: AtomicU64 = AtomicU64::new(0);
 
     let pid = process::id();
@@ -677,7 +677,7 @@ fn dress(from: &File, to: &File, about: &Metadata, keeps: Keeps) -> io::Result<(
     Ok(())
 }
 
-fn is_a_loss(name: &str, errno: Errno) -> bool {
+pub(crate) fn is_a_loss(name: &str, errno: Errno) -> bool {
     let is_of_the_machine = ["security.", "trusted."]
         .iter()
         .any(|kind| name.starts_with(kind));
@@ -685,7 +685,7 @@ fn is_a_loss(name: &str, errno: Errno) -> bool {
     !is_of_the_machine && !matches!(errno, Errno::NOTSUP | Errno::NODATA)
 }
 
-fn held_as(file: &File, name: &str) -> rustix::io::Result<Vec<u8>> {
+pub(crate) fn held_as(file: &File, name: &str) -> rustix::io::Result<Vec<u8>> {
     let mut held = vec![0; fgetxattr_query(file, name)?];
 
     let length = fgetxattr(file, name, &mut held)?;
@@ -694,7 +694,7 @@ fn held_as(file: &File, name: &str) -> rustix::io::Result<Vec<u8>> {
     Ok(held)
 }
 
-fn names_of_attributes(file: &File, keeps: Keeps) -> Vec<String> {
+pub(crate) fn names_of_attributes(file: &File, keeps: Keeps) -> Vec<String> {
     const OF_THE_PERSON: &str = "user.";
 
     let mut held = match flistxattr_query(file) {

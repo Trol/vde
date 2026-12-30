@@ -11,7 +11,6 @@ mod plugged;
 mod seen;
 mod shares;
 mod view;
-mod watch;
 mod words;
 
 use std::{env, ffi::OsString, io, path::PathBuf, process::ExitCode};

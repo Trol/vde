@@ -10,7 +10,9 @@ use parking_lot::Mutex;
 use vde_core::{Point, Rect, Seen, Size, Turned};
 use vde_text::{Family, Fonts, GlyphId, Shape, Voice, Writing};
 use vde_vk::{Pipelines, Texture};
-use vde_widgets::{HUGE_BY_LARGE, Icon, Letters as Metrics, Measure, Ruler, Size as Written};
+use vde_widgets::{
+    HUGE_BY_LARGE, Icon, Letters as Metrics, Measure, POINTS_OF_A_CELL, Ruler, Size as Written,
+};
 
 use crate::error::Result;
 
@@ -180,6 +182,18 @@ impl Ruler for Ruling {
 
         self.fonts.lock().line(text, &voice).width
     }
+
+    fn cells_at(&self, share: f32) -> Option<Metrics> {
+        let pixels = pixels_of(POINTS_OF_A_CELL * share, self.scale);
+        let metrics = self.fonts.lock().metrics(&Voice::of(Family::Fixed, pixels));
+
+        Some(Metrics {
+            width: metrics.width,
+            height: metrics.height,
+            baseline: metrics.baseline,
+            capital: metrics.capital,
+        })
+    }
 }
 
 impl Letters {
@@ -266,6 +280,12 @@ impl Letters {
         *kept = Some(sheet);
         Ok(Some(result))
     }
+}
+
+pub(crate) fn pixels_of(points: f32, scale: f32) -> f32 {
+    const OF_A_POINT: f32 = 4.0 / 3.0;
+
+    points * OF_A_POINT * scale
 }
 
 pub(crate) fn voice_of(size: Written, is_bold: bool, scale: f32) -> Voice {

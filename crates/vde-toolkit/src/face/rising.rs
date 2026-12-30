@@ -516,6 +516,7 @@ impl<A: App> Face<A> {
                         is_led_by_keys: self.is_led_by_keys,
                         held: self.held(),
                         fields: &self.fields,
+                        editors: &self.editors,
                         regions: &self.regions,
                         canvases: &self.canvases,
                         band: None,

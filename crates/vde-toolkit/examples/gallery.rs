@@ -5,6 +5,7 @@ use vde_theme::Appearance;
 use vde_toolkit::{
     App, Button, Canvas, Cell, Chosen, Column, Command, Crumb, Desk, Drawn, Element, Head, Item,
     Line, Many, Pick, Picks, Piece, Setting, Stroke, Tone,
+    document::{Action, Document},
     widgets::{Icon, Number, Question},
 };
 
@@ -12,6 +13,7 @@ const MANY: usize = 14;
 
 struct Gallery {
     name: String,
+    notes: Document,
     is_on: bool,
     appearance: Appearance,
     level: f64,
@@ -23,6 +25,7 @@ struct Gallery {
 #[derive(Clone, Debug)]
 enum Message {
     Name(String),
+    Notes(Action),
     Turn,
     Look(Appearance),
     Level(f64),
@@ -209,6 +212,7 @@ impl App for Gallery {
                 Element::icon(Icon::Search, Some(Message::Greet)),
                 Element::toned(format!("Pressed: {}", self.presses), Tone::Accent),
             ]),
+            Element::lines("notes", self.notes.snapshot(), 96.0, Message::Notes),
             Element::card(Element::column(vec![
                 Element::switch("A switch", self.is_on, Message::Turn),
                 look,
@@ -249,6 +253,7 @@ impl App for Gallery {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Name(name) => self.name = name,
+            Message::Notes(action) => self.notes.apply(action),
             Message::Turn => self.is_on = !self.is_on,
             Message::Look(appearance) => self.appearance = appearance,
             Message::Level(level) => self.level = level,
@@ -289,6 +294,7 @@ fn main() -> ExitCode {
         "gallery",
         vde_toolkit::run(Gallery {
             name: String::new(),
+            notes: Document::default(),
             is_on: true,
             appearance: Appearance::Dark,
             level: 0.4,

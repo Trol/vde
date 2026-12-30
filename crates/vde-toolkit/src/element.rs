@@ -1,6 +1,7 @@
 use std::{fmt, path::PathBuf, rc::Rc, sync::Arc};
 
 use vde_core::{Chord, Picture, Rgb, Secret};
+use vde_document::{Action, Needle, Snapshot};
 use vde_widgets::{Entry, Icon, Number, Rect, Size, Sketch};
 
 use crate::picking::Picks;
@@ -257,6 +258,7 @@ pub enum Way {
     Beside,
     Down,
     Close,
+    Flush,
 }
 
 #[derive(Clone)]
@@ -342,6 +344,21 @@ pub enum Shuffle {
     LetGo,
 }
 
+#[derive(Clone)]
+pub struct Editor<M> {
+    pub key: String,
+    pub shown: Snapshot,
+    pub wraps: bool,
+    pub is_numbered: bool,
+    pub share: f32,
+    pub marked: Option<Needle>,
+    pub takes_the_keys: bool,
+    pub tall: Option<f32>,
+    pub done: Turned<M, Action>,
+    pub zoomed: Option<Turned<M, i32>>,
+    pub menu: Option<Menus<M>>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice<M> {
     pub text: String,
@@ -423,6 +440,7 @@ pub enum Element<M> {
     Stroked(Turned<M, Stroke>, Box<Self>),
     Marked(String, Box<Self>),
     Shuffled(String, Turned<M, Shuffle>, Box<Self>),
+    Editor(Editor<M>),
     Progress(f32),
     Spread,
     Parting,
@@ -519,6 +537,7 @@ impl<M> fmt::Debug for Element<M> {
                 .field(key)
                 .field(inner)
                 .finish(),
+            Self::Editor(editor) => named("Editor", &editor.key),
             Self::Progress(share) => formatter.debug_tuple("Progress").field(share).finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
@@ -658,6 +677,46 @@ impl<M> Element<M> {
         }
     }
 
+    pub fn editor(
+        key: impl Into<String>,
+        shown: Snapshot,
+        done: impl Fn(Action) -> M + 'static,
+    ) -> Self {
+        Self::Editor(Editor {
+            key: key.into(),
+            shown,
+            wraps: true,
+            is_numbered: false,
+            share: 1.0,
+            marked: None,
+            takes_the_keys: true,
+            tall: None,
+            done: Rc::new(done),
+            zoomed: None,
+            menu: None,
+        })
+    }
+
+    pub fn lines(
+        key: impl Into<String>,
+        shown: Snapshot,
+        tall: f32,
+        done: impl Fn(Action) -> M + 'static,
+    ) -> Self {
+        match Self::editor(key, shown, done) {
+            Self::Editor(editor) => Self::Editor(Editor {
+                tall: Some(tall),
+                takes_the_keys: false,
+                ..editor
+            }),
+            element => element,
+        }
+    }
+
+    pub const fn stacked(all: Vec<Self>) -> Self {
+        Self::Several(Way::Flush, all)
+    }
+
     pub fn link(text: impl Into<String>, means: M) -> Self {
         Self::Link(text.into(), means)
     }
@@ -733,16 +792,10 @@ impl<M> Element<M> {
         }
     }
 
-    pub(crate) fn each_field(&self, done: &mut impl FnMut(ShownField<'_, M>)) {
+    pub(crate) fn each_part(&self, done: &mut impl FnMut(&Self)) {
+        done(self);
+
         match self {
-            Self::Typing(typing)
-            | Self::Setting {
-                control: Setting::Typed(typing),
-                ..
-            } => done(ShownField::Plain(typing)),
-
-            Self::Secret(typing) | Self::Pill(typing) => done(ShownField::Secret(typing)),
-
             Self::Framed(frame) => {
                 let Frame {
                     aside,
@@ -755,12 +808,12 @@ impl<M> Element<M> {
                     .into_iter()
                     .flatten()
                 {
-                    part.each_field(done);
+                    part.each_part(done);
                 }
             }
 
             Self::Several(_, all) | Self::Rows(all) => {
-                all.iter().for_each(|element| element.each_field(done))
+                all.iter().for_each(|element| element.each_part(done))
             }
 
             Self::Card(inner)
@@ -773,8 +826,29 @@ impl<M> Element<M> {
             | Self::Marked(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
-            | Self::Shuffled(.., inner) => inner.each_field(done),
+            | Self::Shuffled(.., inner) => inner.each_part(done),
             _ => {}
         }
+    }
+
+    pub(crate) fn each_field(&self, done: &mut impl FnMut(ShownField<'_, M>)) {
+        self.each_part(&mut |part| match part {
+            Self::Typing(typing)
+            | Self::Setting {
+                control: Setting::Typed(typing),
+                ..
+            } => done(ShownField::Plain(typing)),
+
+            Self::Secret(typing) | Self::Pill(typing) => done(ShownField::Secret(typing)),
+            _ => {}
+        });
+    }
+
+    pub(crate) fn each_editor(&self, done: &mut impl FnMut(&Editor<M>)) {
+        self.each_part(&mut |part| {
+            if let Self::Editor(editor) = part {
+                done(editor);
+            }
+        });
     }
 }

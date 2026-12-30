@@ -1,0 +1,1248 @@
+use std::{
+    collections::HashMap,
+    env, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+    thread,
+};
+
+use vde_core::{Chord, Key, Modifiers, Picture, Size};
+use vde_programs::Dress;
+use vde_toolkit::{
+    App, Command, Desk, Element, TabAsked,
+    config::{self, Settings},
+    document::{Action, Document, Format, Needle, Rope, Tally},
+    theme::Appearance,
+    widgets::{Icon, Pane, Tab, TabId, Tabs},
+};
+use vde_work::{Stamp, Unsaved, Watch};
+
+use crate::{
+    disk::{self, Held, Unread},
+    keeper::Keeper,
+    seeker::{Answer, Request, Seeker, Sought},
+    view,
+};
+
+const ZOOM_STEP: u32 = 10;
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    Edit(TabId, Action),
+    Read(TabId, Arc<Result<Held, Unread>>),
+    Saved(TabId, Saved),
+    Looked {
+        tab: TabId,
+        was: Option<Stamp>,
+        is: Option<Stamp>,
+    },
+    Changed(PathBuf),
+    ToOpen(Vec<PathBuf>),
+    ToSaveAs(TabId, Option<PathBuf>),
+    NotChosen(Arc<io::Error>),
+    Drawn(Option<Picture>),
+    Found(TabId, u64, Answer),
+    NotKept(String),
+    Dropped(Vec<PathBuf>),
+    New,
+    Open,
+    Save,
+    SaveAs,
+    CloseTheTab,
+    NextTab,
+    PreviousTab,
+    Find,
+    Replace,
+    Seek(String),
+    With(String),
+    MatchCase(bool),
+    FindNext,
+    FindPrevious,
+    ReplaceOne,
+    ReplaceEverywhere,
+    GoTo,
+    Line(String),
+    GoThere,
+    Dismiss,
+    Wrap(bool),
+    Numbers(bool),
+    Zoom(i32),
+    UsualZoom,
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Reload,
+    KeepWhatIsHere,
+    SaveOver,
+    SaveAndClose,
+    CloseWithoutSaving,
+    DoNotClose,
+}
+
+#[derive(Clone, Debug)]
+pub struct Saved {
+    pub path: PathBuf,
+    pub real: PathBuf,
+    pub text: Rope,
+    pub outcome: Arc<Result<Stamp, Unsaved>>,
+}
+
+#[derive(Debug)]
+pub enum Job {
+    Read {
+        tab: TabId,
+        path: PathBuf,
+    },
+    Save {
+        tab: TabId,
+        path: PathBuf,
+        text: Rope,
+        format: Format,
+        expected: Option<Option<Stamp>>,
+    },
+    Look {
+        tab: TabId,
+        path: PathBuf,
+        was: Option<Stamp>,
+    },
+    ChooseToOpen(Option<PathBuf>),
+    ChooseToSave {
+        tab: TabId,
+        folder: Option<PathBuf>,
+        name: String,
+    },
+    Seek(Request),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum State {
+    Reading,
+    Ready,
+    Refused(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Warning {
+    Changed(Option<Stamp>),
+    Gone,
+    Overwrite,
+    NotSaved(String),
+}
+
+#[derive(Debug)]
+pub struct Sheet {
+    pub path: Option<PathBuf>,
+    pub real: PathBuf,
+    pub number: u32,
+    pub document: Document,
+    pub format: Format,
+    pub stamp: Option<Stamp>,
+    pub state: State,
+    pub warning: Option<Warning>,
+    pub is_saving: bool,
+    saves_again: bool,
+    closes_once_saved: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Bar {
+    #[default]
+    None,
+    Find {
+        replaces: bool,
+    },
+    GoTo(String),
+}
+
+#[derive(Debug, Default)]
+pub struct Finding {
+    pub sought: String,
+    pub with: String,
+    pub matches_case: bool,
+    pub tally: Option<Tally>,
+    pub number: u64,
+    asked: u64,
+    within: Rope,
+}
+
+pub struct Editor {
+    pub tabs: Tabs,
+    pub sheets: HashMap<TabId, Sheet>,
+    pub bar: Bar,
+    pub finding: Finding,
+    pub closing: Option<TabId>,
+    pub choice: config::Editor,
+    pub jobs: Vec<Job>,
+    kept: config::Editor,
+    opening: Vec<PathBuf>,
+    is_leaving: bool,
+    is_choosing: bool,
+    untitled: u32,
+    watch: Option<Watch>,
+    seeker: Option<Seeker>,
+    keeper: Option<Keeper>,
+    icon: Option<Picture>,
+}
+
+impl Job {
+    pub fn done(self) -> Option<Message> {
+        match self {
+            Self::Read { tab, path } => Some(Message::Read(tab, Arc::new(disk::read(&path)))),
+
+            Self::Save {
+                tab,
+                path,
+                text,
+                format,
+                expected,
+            } => {
+                let outcome = Arc::new(disk::write(&path, &text, format, expected));
+                let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+                let saved = Saved {
+                    path,
+                    real,
+                    text,
+                    outcome,
+                };
+
+                Some(Message::Saved(tab, saved))
+            }
+
+            Self::Look { tab, path, was } => {
+                let is = Stamp::of(&path).ok()?;
+
+                Some(Message::Looked { tab, was, is })
+            }
+
+            Self::ChooseToOpen(folder) => Some(match disk::files_to_open(folder) {
+                Ok(paths) => Message::ToOpen(paths),
+                Err(error) => Message::NotChosen(Arc::new(error)),
+            }),
+
+            Self::ChooseToSave { tab, folder, name } => {
+                Some(match disk::place_to_save(folder, name) {
+                    Ok(path) => Message::ToSaveAs(tab, path),
+                    Err(error) => Message::NotChosen(Arc::new(error)),
+                })
+            }
+
+            Self::Seek(request) => {
+                let answer = request.answered(&|| false)?;
+
+                Some(Message::Found(request.tab, request.number, answer))
+            }
+        }
+    }
+}
+
+impl Sheet {
+    fn empty(number: u32) -> Self {
+        Self {
+            path: None,
+            real: PathBuf::new(),
+            number,
+            document: Document::default(),
+            format: Format::default(),
+            stamp: None,
+            state: State::Ready,
+            warning: None,
+            is_saving: false,
+            saves_again: false,
+            closes_once_saved: false,
+        }
+    }
+
+    pub fn name(&self) -> String {
+        match &self.path {
+            Some(path) => path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .into_owned(),
+            None if self.number > 1 => format!("New text {}", self.number),
+            None => "New text".to_owned(),
+        }
+    }
+
+    pub fn has_something_to_lose(&self) -> bool {
+        self.state == State::Ready
+            && self.document.is_modified()
+            && !(self.stamp.is_none() && self.document.text().is_empty())
+    }
+
+    fn is_blank(&self) -> bool {
+        self.state == State::Ready
+            && self.path.is_none()
+            && self.document.text().is_empty()
+            && !self.document.can_undo()
+    }
+}
+
+impl Editor {
+    pub fn opening(paths: Vec<PathBuf>) -> Self {
+        let tab = tab_called("New text");
+        let tabs = Tabs::with(tab);
+        let choice = config::Editor::default();
+
+        Self {
+            sheets: HashMap::from([(tabs.focused().id, Sheet::empty(1))]),
+            tabs,
+            bar: Bar::None,
+            finding: Finding::default(),
+            closing: None,
+            choice,
+            jobs: Vec::new(),
+            kept: choice,
+            opening: paths,
+            is_leaving: false,
+            is_choosing: false,
+            untitled: 1,
+            watch: None,
+            seeker: None,
+            keeper: None,
+            icon: None,
+        }
+    }
+
+    pub fn focused(&self) -> TabId {
+        self.tabs.focused().id
+    }
+
+    pub fn sheet(&self) -> &Sheet {
+        &self.sheets[&self.focused()]
+    }
+
+    fn sheet_mut(&mut self) -> &mut Sheet {
+        let tab = self.focused();
+
+        self.sheets.get_mut(&tab).expect("every tab holds a text")
+    }
+
+    pub fn needle(&self) -> Option<Needle> {
+        matches!(self.bar, Bar::Find { .. })
+            .then(|| Needle::of(&self.finding.sought, self.finding.matches_case))?
+    }
+
+    pub fn open(&mut self, path: PathBuf) {
+        let held = self
+            .sheets
+            .iter()
+            .find(|(_, sheet)| sheet.path.as_ref() == Some(&path))
+            .map(|(tab, _)| *tab);
+
+        if let Some(tab) = held {
+            self.tabs.focus(tab);
+            return;
+        }
+
+        if !self.sheet().is_blank() {
+            self.open_a_tab(Sheet::empty(0));
+        }
+
+        let tab = self.focused();
+        let sheet = self.sheet_mut();
+
+        sheet.path = Some(path.clone());
+        sheet.real = path.clone();
+        sheet.state = State::Reading;
+        self.jobs.push(Job::Read { tab, path });
+    }
+
+    fn open_a_tab(&mut self, sheet: Sheet) {
+        let tab = self.tabs.open_beside_the_focused(tab_called(&sheet.name()));
+
+        self.sheets.insert(tab, sheet);
+    }
+
+    fn open_an_empty_tab(&mut self) {
+        let is_taken = |number| {
+            self.sheets
+                .values()
+                .any(|sheet| sheet.path.is_none() && sheet.number == number)
+        };
+
+        self.untitled = (1..).find(|number| !is_taken(*number)).unwrap_or(1);
+        self.open_a_tab(Sheet::empty(self.untitled));
+    }
+
+    fn take(&mut self, tab: TabId, read: &Result<Held, Unread>, desk: &mut Desk<Message>) {
+        let Some(sheet) = self.sheets.get_mut(&tab) else {
+            return;
+        };
+        let is_read_again = sheet.state == State::Ready;
+
+        match read {
+            Ok(held) => {
+                if is_read_again {
+                    sheet.document.replace_all_by(held.text.clone());
+                    sheet.document.ends_lines_with(held.format.ending);
+                    sheet.document.is_saved_as(&held.text);
+                } else {
+                    sheet.document = Document::of(held.text.clone(), held.format.ending);
+
+                    if held.stamp.is_none() {
+                        sheet.document.is_unsaved();
+                    }
+                }
+
+                sheet.format = held.format;
+                sheet.stamp = held.stamp;
+                sheet.real = held.real.clone();
+                sheet.state = State::Ready;
+                sheet.warning = None;
+            }
+
+            Err(error) if is_read_again => {
+                desk.say(format!("It could not be read again: {}", error.told()));
+            }
+
+            Err(error) => sheet.state = State::Refused(error.told()),
+        }
+
+        self.watch_what_is_open();
+    }
+
+    fn watch_what_is_open(&self) {
+        let Some(watch) = &self.watch else {
+            return;
+        };
+        let mut folders: Vec<PathBuf> = self
+            .sheets
+            .values()
+            .filter_map(|sheet| Some([sheet.path.as_deref()?, &sheet.real]))
+            .flatten()
+            .filter_map(Path::parent)
+            .map(Path::to_path_buf)
+            .collect();
+
+        folders.sort();
+        folders.dedup();
+        watch.look_at(&folders);
+    }
+
+    fn look_again(&mut self, folder: &Path) {
+        for (tab, sheet) in &self.sheets {
+            let Some(path) = &sheet.path else {
+                continue;
+            };
+            let lies_there = [path, &sheet.real]
+                .iter()
+                .any(|path| path.parent() == Some(folder));
+
+            if lies_there && sheet.state == State::Ready && !sheet.is_saving {
+                self.jobs.push(Job::Look {
+                    tab: *tab,
+                    path: path.clone(),
+                    was: sheet.stamp,
+                });
+            }
+        }
+    }
+
+    fn looked(&mut self, tab: TabId, was: Option<Stamp>, is: Option<Stamp>) {
+        let Some(sheet) = self.sheets.get_mut(&tab) else {
+            return;
+        };
+
+        if sheet.stamp != was || sheet.is_saving {
+            return;
+        }
+
+        if is == sheet.stamp {
+            if matches!(sheet.warning, Some(Warning::Changed(_) | Warning::Gone)) {
+                sheet.warning = None;
+            }
+        } else if is.is_none() {
+            sheet.stamp = None;
+            sheet.document.is_unsaved();
+            sheet.warning = Some(Warning::Gone);
+        } else {
+            sheet.warning = Some(Warning::Changed(is));
+        }
+    }
+
+    fn folder_to_choose_in(&self) -> Option<PathBuf> {
+        let beside = self
+            .sheet()
+            .path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+
+        beside.or_else(|| env::home_dir().map(|home| home.join("Documents")))
+    }
+
+    fn save(&mut self, tab: TabId) {
+        let Some(sheet) = self.sheets.get_mut(&tab) else {
+            return;
+        };
+
+        if sheet.state != State::Ready {
+            return;
+        }
+
+        if sheet.is_saving {
+            sheet.saves_again = true;
+            return;
+        }
+
+        let Some(path) = sheet.path.clone() else {
+            self.save_as(tab);
+            return;
+        };
+
+        if !sheet.document.is_modified() && sheet.stamp.is_some() && !sheet.closes_once_saved {
+            return;
+        }
+
+        let expected = Some(sheet.stamp);
+
+        self.write(tab, path, expected);
+    }
+
+    fn write(&mut self, tab: TabId, path: PathBuf, expected: Option<Option<Stamp>>) {
+        let Some(sheet) = self.sheets.get_mut(&tab) else {
+            return;
+        };
+
+        sheet.is_saving = true;
+        self.jobs.push(Job::Save {
+            tab,
+            path,
+            text: sheet.document.text().clone(),
+            format: sheet.format,
+            expected,
+        });
+    }
+
+    fn save_as(&mut self, tab: TabId) {
+        let Some(sheet) = self.sheets.get(&tab) else {
+            return;
+        };
+
+        if self.is_choosing || sheet.state != State::Ready {
+            return;
+        }
+
+        let name = match &sheet.path {
+            Some(_) => sheet.name(),
+            None => format!("{}.txt", sheet.name()),
+        };
+
+        self.is_choosing = true;
+        self.jobs.push(Job::ChooseToSave {
+            tab,
+            folder: self.folder_to_choose_in(),
+            name,
+        });
+    }
+
+    fn saved(&mut self, tab: TabId, saved: Saved, desk: &mut Desk<Message>) {
+        let Some(sheet) = self.sheets.get_mut(&tab) else {
+            return;
+        };
+
+        sheet.is_saving = false;
+
+        let saves_again = std::mem::take(&mut sheet.saves_again);
+
+        match &*saved.outcome {
+            Ok(stamp) => {
+                sheet.path = Some(saved.path);
+                sheet.real = saved.real;
+                sheet.stamp = Some(*stamp);
+                sheet.warning = None;
+                sheet.document.is_saved_as(&saved.text);
+
+                let is_behind = sheet.document.is_modified();
+                let closes = sheet.closes_once_saved;
+
+                self.watch_what_is_open();
+
+                if is_behind && (saves_again || closes) {
+                    self.save(tab);
+                } else if closes {
+                    self.drop_the_tab(tab, desk);
+                }
+            }
+
+            Err(error) => {
+                sheet.closes_once_saved = false;
+                sheet.warning = Some(match error {
+                    Unsaved::Changed { .. } => Warning::Overwrite,
+                    error => Warning::NotSaved(told(error)),
+                });
+                self.is_leaving = false;
+                self.tabs.focus(tab);
+            }
+        }
+    }
+
+    fn close(&mut self, tab: TabId, desk: &mut Desk<Message>) {
+        let Some(sheet) = self.sheets.get_mut(&tab) else {
+            return;
+        };
+
+        if sheet.is_saving {
+            sheet.closes_once_saved = true;
+        } else if sheet.has_something_to_lose() {
+            self.tabs.focus(tab);
+            self.closing = Some(tab);
+        } else {
+            self.drop_the_tab(tab, desk);
+        }
+    }
+
+    fn drop_the_tab(&mut self, tab: TabId, desk: &mut Desk<Message>) {
+        if self.closing == Some(tab) {
+            self.closing = None;
+        }
+
+        if self.tabs.open().len() == 1 {
+            desk.close();
+            return;
+        }
+
+        self.tabs.close(tab);
+        self.sheets.remove(&tab);
+        self.watch_what_is_open();
+
+        if self.is_leaving {
+            self.leave(desk);
+        }
+    }
+
+    fn leave(&mut self, desk: &mut Desk<Message>) {
+        self.is_leaving = true;
+
+        let waits = self.tabs.open().iter().map(|tab| tab.id).find(|tab| {
+            self.sheets
+                .get(tab)
+                .is_some_and(|sheet| sheet.is_saving || sheet.has_something_to_lose())
+        });
+
+        match waits {
+            Some(tab) => self.close(tab, desk),
+            None => desk.close(),
+        }
+    }
+
+    fn seek(&mut self, sought: Sought) {
+        let Some(needle) = Needle::of(&self.finding.sought, self.finding.matches_case) else {
+            self.finding.tally = None;
+            return;
+        };
+        let tab = self.focused();
+        let text = self.sheet().document.text().clone();
+
+        self.finding.asked += 1;
+        self.finding.within = text.clone();
+        self.jobs.push(Job::Seek(Request {
+            number: self.finding.asked,
+            tab,
+            text,
+            needle,
+            sought,
+        }));
+    }
+
+    fn seek_from_here(&mut self) {
+        let from = self.sheet().document.selection().range().start;
+
+        self.seek(Sought::Next { from });
+    }
+
+    fn seek_on(&mut self, is_backwards: bool) {
+        let chosen = self.sheet().document.selection().range();
+
+        self.seek(if is_backwards {
+            Sought::Previous {
+                before: chosen.start,
+            }
+        } else {
+            Sought::Next { from: chosen.end }
+        });
+    }
+
+    fn found(&mut self, tab: TabId, number: u64, answer: Answer, desk: &mut Desk<Message>) {
+        if number != self.finding.asked || tab != self.focused() {
+            return;
+        }
+
+        let within = self.finding.within.clone();
+        let document = &mut self.sheet_mut().document;
+        let is_as_it_was = document.text().is_the_same_as(&within);
+
+        match answer {
+            Answer::Found { range, tally } if is_as_it_was => {
+                if let Some(range) = range {
+                    document.show(&range);
+                }
+
+                self.finding.tally = Some(tally);
+            }
+
+            Answer::Replaced {
+                before,
+                after,
+                count,
+            } if document.text().is_the_same_as(&before) => {
+                if count > 0 {
+                    document.replace_all_by(after);
+                }
+
+                self.finding.tally = None;
+                desk.say(match count {
+                    0 => "Nothing was found".to_owned(),
+                    1 => "Replaced once".to_owned(),
+                    count => format!("Replaced {count} times"),
+                });
+            }
+
+            Answer::Found { .. } => {}
+            Answer::Replaced { .. } => {
+                desk.say("The text changed meanwhile, so nothing was replaced");
+            }
+        }
+    }
+
+    fn find(&mut self, replaces: bool) {
+        const LONGEST_TAKEN: usize = 200;
+
+        let document = &self.sheet().document;
+        let chosen = document.selection().range();
+
+        if !chosen.is_empty() && chosen.len() <= LONGEST_TAKEN {
+            let taken = document.text().slice(chosen);
+
+            if !taken.contains(['\n', '\r']) {
+                self.finding.sought = taken;
+            }
+        }
+
+        self.finding.number += 1;
+        self.finding.tally = None;
+        self.bar = Bar::Find { replaces };
+        self.seek_from_here();
+    }
+
+    fn replace_one(&mut self) {
+        let Some(needle) = self.needle() else {
+            return;
+        };
+        let with = self.finding.with.clone();
+        let document = &mut self.sheet_mut().document;
+        let chosen = document.selection().range();
+
+        if needle.is_at(document.text(), chosen.clone()) {
+            document.replace(chosen, &with);
+        }
+
+        self.seek_on(false);
+    }
+
+    fn go_there(&mut self) {
+        let Bar::GoTo(typed) = &self.bar else {
+            return;
+        };
+        let mut parts = typed.split([':', ',']).map(|part| part.trim().parse());
+
+        let Some(Ok(line)) = parts.next() else {
+            return;
+        };
+        let column = parts.next().and_then(Result::ok).unwrap_or(1);
+
+        self.sheet_mut().document.go_to(line, column);
+        self.bar = Bar::None;
+    }
+
+    pub fn can_dismiss(&self) -> bool {
+        self.closing.is_some() || self.bar != Bar::None || self.sheet().warning.is_some()
+    }
+
+    fn dismiss(&mut self) {
+        if self.closing.is_some() {
+            self.do_not_close();
+        } else if self.bar != Bar::None {
+            self.bar = Bar::None;
+        } else {
+            self.sheet_mut().warning = None;
+        }
+    }
+
+    fn do_not_close(&mut self) {
+        self.closing = None;
+        self.is_leaving = false;
+    }
+
+    fn choose(&mut self, change: impl FnOnce(&mut config::Editor)) {
+        change(&mut self.choice);
+
+        if self.choice != self.kept {
+            self.kept = self.choice;
+
+            if let Some(keeper) = &self.keeper {
+                keeper.keep(self.choice);
+            }
+        }
+    }
+
+    fn zoom(&mut self, steps: i32) {
+        self.choose(|choice| {
+            choice.zoom = choice
+                .zoomed()
+                .saturating_add_signed(steps.saturating_mul(ZOOM_STEP as i32))
+                .clamp(config::Editor::SMALLEST, config::Editor::LARGEST);
+        });
+    }
+
+    fn act(&mut self, action: Action) {
+        let tab = self.focused();
+
+        self.edit(tab, action);
+    }
+
+    fn edit(&mut self, tab: TabId, action: Action) {
+        let Some(sheet) = self.sheets.get_mut(&tab) else {
+            return;
+        };
+
+        if sheet.state != State::Ready {
+            return;
+        }
+
+        let before = sheet.document.text().clone();
+
+        sheet.document.apply(action);
+
+        let has_changed = !sheet.document.text().is_the_same_as(&before);
+
+        if has_changed && tab == self.focused() && matches!(self.bar, Bar::Find { .. }) {
+            let at = self.sheet().document.selection().range().start;
+
+            self.seek(Sought::Tally { at });
+        }
+    }
+
+    fn copy(&mut self, desk: &mut Desk<Message>) -> bool {
+        let snapshot = self.sheet().document.snapshot();
+        let is_any = !snapshot.selection.is_empty();
+
+        if is_any {
+            desk.copy(snapshot.selected());
+        }
+
+        is_any
+    }
+
+    fn turned_to_another(&mut self) {
+        self.finding.tally = None;
+        self.finding.asked += 1;
+
+        if self.closing.is_some_and(|tab| tab != self.focused()) {
+            self.do_not_close();
+        }
+    }
+
+    fn retitle(&mut self) {
+        for (tab, sheet) in &self.sheets {
+            let mark = if sheet.has_something_to_lose() {
+                "• "
+            } else {
+                ""
+            };
+            let title = format!("{mark}{}", sheet.name());
+
+            if let Some(tab) = self.tabs.tab_mut(*tab)
+                && tab.title() != title
+            {
+                tab.rename(&title);
+            }
+        }
+    }
+
+    pub fn handle(&mut self, message: Message, desk: &mut Desk<Message>) {
+        match message {
+            Message::Edit(tab, action) => self.edit(tab, action),
+            Message::Read(tab, read) => self.take(tab, &read, desk),
+            Message::Saved(tab, saved) => self.saved(tab, saved, desk),
+            Message::Looked { tab, was, is } => self.looked(tab, was, is),
+            Message::Changed(folder) => self.look_again(&folder),
+            Message::Drawn(icon) => self.icon = icon,
+            Message::Found(tab, number, answer) => self.found(tab, number, answer, desk),
+            Message::NotKept(why) => desk.say(why),
+
+            Message::ToOpen(paths) => {
+                self.is_choosing = false;
+                paths.into_iter().for_each(|path| self.open(path));
+                self.turned_to_another();
+            }
+
+            Message::Dropped(paths) => {
+                paths.into_iter().for_each(|path| self.open(path));
+                self.turned_to_another();
+            }
+
+            Message::ToSaveAs(tab, path) => {
+                self.is_choosing = false;
+
+                match path {
+                    Some(path) => self.write(tab, path, None),
+                    None => {
+                        if let Some(sheet) = self.sheets.get_mut(&tab) {
+                            sheet.closes_once_saved = false;
+                        }
+
+                        self.is_leaving = false;
+                    }
+                }
+            }
+
+            Message::NotChosen(error) => {
+                self.is_choosing = false;
+                self.is_leaving = false;
+                desk.say(format!("No file can be chosen: {error}"));
+            }
+
+            Message::New => {
+                self.open_an_empty_tab();
+                self.turned_to_another();
+            }
+
+            Message::Open => {
+                if !self.is_choosing {
+                    self.is_choosing = true;
+                    self.jobs
+                        .push(Job::ChooseToOpen(self.folder_to_choose_in()));
+                }
+            }
+
+            Message::Save => self.save(self.focused()),
+            Message::SaveAs => self.save_as(self.focused()),
+            Message::CloseTheTab => self.close(self.focused(), desk),
+
+            Message::NextTab => {
+                self.tabs.focus_the_next();
+                self.turned_to_another();
+            }
+
+            Message::PreviousTab => {
+                self.tabs.focus_the_previous();
+                self.turned_to_another();
+            }
+
+            Message::Find => self.find(false),
+            Message::Replace => self.find(true),
+
+            Message::Seek(sought) => {
+                self.finding.sought = sought;
+                self.seek_from_here();
+            }
+
+            Message::With(with) => self.finding.with = with,
+
+            Message::MatchCase(matches_case) => {
+                self.finding.matches_case = matches_case;
+                self.seek_from_here();
+            }
+
+            Message::FindNext => self.seek_on(false),
+            Message::FindPrevious => self.seek_on(true),
+            Message::ReplaceOne => self.replace_one(),
+
+            Message::ReplaceEverywhere => {
+                let with = self.finding.with.clone();
+
+                self.seek(Sought::Everywhere { with });
+            }
+
+            Message::GoTo => {
+                self.finding.number += 1;
+                self.bar = Bar::GoTo(String::new());
+            }
+
+            Message::Line(typed) => self.bar = Bar::GoTo(typed),
+            Message::GoThere => self.go_there(),
+            Message::Dismiss => self.dismiss(),
+            Message::Wrap(wraps) => self.choose(|choice| choice.wraps = wraps),
+            Message::Numbers(shown) => self.choose(|choice| choice.is_numbered = shown),
+            Message::Zoom(steps) => self.zoom(steps),
+            Message::UsualZoom => self.choose(|choice| choice.zoom = config::Editor::USUAL),
+            Message::Undo => self.act(Action::Undo),
+            Message::Redo => self.act(Action::Redo),
+            Message::SelectAll => self.act(Action::SelectAll),
+            Message::Paste => desk.paste(),
+
+            Message::Copy => {
+                self.copy(desk);
+            }
+
+            Message::Cut => {
+                if self.copy(desk) {
+                    self.act(Action::Cut);
+                }
+            }
+
+            Message::Reload => {
+                let tab = self.focused();
+
+                if let Some(path) = self.sheet().path.clone() {
+                    self.jobs.push(Job::Read { tab, path });
+                }
+            }
+
+            Message::KeepWhatIsHere => {
+                let sheet = self.sheet_mut();
+
+                if let Some(Warning::Changed(stamp)) = sheet.warning {
+                    sheet.stamp = stamp;
+                    sheet.document.is_unsaved();
+                }
+
+                sheet.warning = None;
+            }
+
+            Message::SaveOver => {
+                let tab = self.focused();
+
+                if let Some(path) = self.sheet().path.clone() {
+                    self.sheet_mut().warning = None;
+                    self.write(tab, path, None);
+                }
+            }
+
+            Message::SaveAndClose => {
+                if let Some(tab) = self.closing.take()
+                    && let Some(sheet) = self.sheets.get_mut(&tab)
+                {
+                    sheet.closes_once_saved = true;
+                    self.save(tab);
+                }
+            }
+
+            Message::CloseWithoutSaving => {
+                if let Some(tab) = self.closing.take() {
+                    self.drop_the_tab(tab, desk);
+                }
+            }
+
+            Message::DoNotClose => self.do_not_close(),
+        }
+
+        self.retitle();
+    }
+
+    fn run_the_jobs(&mut self, desk: &Desk<Message>) {
+        if cfg!(test) {
+            return;
+        }
+
+        for job in std::mem::take(&mut self.jobs) {
+            match (job, &self.seeker) {
+                (Job::Seek(request), Some(seeker)) => {
+                    seeker.ask(request);
+                }
+
+                (job, _) => {
+                    let post = desk.post();
+
+                    thread::spawn(move || {
+                        if let Some(message) = job.done() {
+                            post.send(message);
+                        }
+                    });
+                }
+            }
+        }
+    }
+}
+
+impl App for Editor {
+    type Message = Message;
+
+    fn title(&self) -> String {
+        self.tabs.focused().title().to_owned()
+    }
+
+    fn page(&self) -> String {
+        format!("{:?}", self.focused())
+    }
+
+    fn size(&self) -> Size {
+        Size {
+            width: 900,
+            height: 660,
+        }
+    }
+
+    fn least_size(&self) -> Size {
+        Size {
+            width: 420,
+            height: 260,
+        }
+    }
+
+    fn icon(&self) -> Option<Picture> {
+        self.icon.clone()
+    }
+
+    fn begin(&mut self, desk: &mut Desk<Message>) {
+        const ICON: &str = "accessories-text-editor";
+        const SIDE: u32 = 64;
+
+        let (changed, found, failed, drawn) = (desk.post(), desk.post(), desk.post(), desk.post());
+
+        self.watch = Watch::new(move |folder| changed.send(Message::Changed(folder)));
+        self.seeker = Some(Seeker::started(move |tab, number, answer| {
+            found.send(Message::Found(tab, number, answer));
+        }));
+        self.keeper = Some(Keeper::started(move |why| {
+            failed.send(Message::NotKept(why));
+        }));
+
+        thread::spawn(move || {
+            let settings = Settings::load().unwrap_or_default();
+            let dress = Dress {
+                theme: settings.icons.theme.clone(),
+                folders: None,
+                is_on_dark: settings.appearance == Appearance::Dark,
+            };
+
+            drawn.send(Message::Drawn(vde_programs::icon_of(ICON, &dress, SIDE)))
+        });
+
+        for path in std::mem::take(&mut self.opening) {
+            self.open(path);
+        }
+
+        self.retitle();
+        self.run_the_jobs(desk);
+    }
+
+    fn settled(&mut self, settings: &Settings, _: &mut Desk<Message>) {
+        if settings.editor != self.kept {
+            self.choice = settings.editor;
+            self.kept = settings.editor;
+        }
+    }
+
+    fn view(&self) -> Element<Message> {
+        view::of(self)
+    }
+
+    fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
+        self.handle(message, desk);
+        self.run_the_jobs(desk);
+    }
+
+    fn pasted(&mut self, files: vde_toolkit::wayland::Files, desk: &mut Desk<Message>) {
+        self.update(Message::Dropped(files.paths), desk);
+    }
+
+    fn asked_to_close(&mut self, desk: &mut Desk<Message>) {
+        self.leave(desk);
+        self.retitle();
+        self.run_the_jobs(desk);
+    }
+
+    fn commands(&self) -> Vec<Command<Message>> {
+        let control = |key| Chord::new(Modifiers::CONTROL, key);
+        let both = |key| Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, key);
+        let letter = Key::Letter;
+        let new = Command::new;
+        let choice = self.choice;
+        let mut commands = vec![
+            new(Icon::Plus, "New text", Message::New).on(control(letter('n'))),
+            new(Icon::Open, "Open a file", Message::Open).on(control(letter('o'))),
+            new(Icon::Check, "Save", Message::Save).on(control(letter('s'))),
+            new(Icon::Page, "Save under another name", Message::SaveAs).on(both(letter('s'))),
+            new(Icon::Close, "Close the tab", Message::CloseTheTab).on(control(letter('w'))),
+            new(Icon::Arrow, "Next tab", Message::NextTab).on(control(Key::PageDown)),
+            new(Icon::Left, "Previous tab", Message::PreviousTab).on(control(Key::PageUp)),
+            new(Icon::Search, "Find", Message::Find).on(control(letter('f'))),
+            new(Icon::Pencil, "Find and replace", Message::Replace).on(control(letter('h'))),
+            new(Icon::Down, "Find the next", Message::FindNext).on(control(letter('g'))),
+            new(Icon::Up, "Find the one before", Message::FindPrevious).on(both(letter('g'))),
+            new(Icon::Rows, "Go to a line", Message::GoTo).on(control(letter('l'))),
+            new(Icon::Undo, "Undo", Message::Undo).on(control(letter('z'))),
+            new(Icon::Restart, "Redo", Message::Redo).on(both(letter('z'))),
+            new(Icon::Scissors, "Cut", Message::Cut).on(control(letter('x'))),
+            new(Icon::Copy, "Copy", Message::Copy).on(control(letter('c'))),
+            new(Icon::Paste, "Paste", Message::Paste).on(control(letter('v'))),
+            new(Icon::List, "Select all", Message::SelectAll).on(control(letter('a'))),
+            new(
+                Icon::Look,
+                if choice.wraps {
+                    "Do not wrap long lines"
+                } else {
+                    "Wrap long lines"
+                },
+                Message::Wrap(!choice.wraps),
+            )
+            .on(Chord::new(Modifiers::ALT, letter('z'))),
+            new(
+                Icon::Rows,
+                if choice.is_numbered {
+                    "Hide line numbers"
+                } else {
+                    "Show line numbers"
+                },
+                Message::Numbers(!choice.is_numbered),
+            ),
+            new(Icon::Plus, "Larger text", Message::Zoom(1)).on(control(letter('+'))),
+            new(Icon::Minus, "Smaller text", Message::Zoom(-1)).on(control(letter('-'))),
+            new(Icon::Font, "Text of the usual size", Message::UsualZoom).on(control(letter('0'))),
+        ];
+        if self.can_dismiss() {
+            commands.push(
+                new(Icon::Close, "Close the bar", Message::Dismiss)
+                    .on(Chord::new(Modifiers::NONE, Key::Escape)),
+            );
+        }
+
+        commands
+    }
+
+    fn tabs(&self) -> Option<&Tabs> {
+        Some(&self.tabs)
+    }
+
+    fn tab_asked(&mut self, asked: TabAsked, desk: &mut Desk<Message>) {
+        match asked {
+            TabAsked::Open => self.handle(Message::New, desk),
+            TabAsked::Close(tab) => self.close(tab, desk),
+            TabAsked::Move(tab, place) => self.tabs.move_to(tab, place),
+
+            TabAsked::Focus(tab) => {
+                if self.tabs.focus(tab) {
+                    self.turned_to_another();
+                }
+            }
+
+            TabAsked::OpenTheSettings | TabAsked::LeaveTheSettings => {}
+        }
+
+        self.retitle();
+        self.run_the_jobs(desk);
+    }
+}
+
+fn tab_called(title: &str) -> Tab {
+    let mut tab = Tab::of(Pane::new(String::new()));
+
+    tab.rename(title);
+    tab
+}
+
+fn told(error: &Unsaved) -> String {
+    match std::error::Error::source(error) {
+        Some(source) => format!("{error}: {source}"),
+        None => error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests;
