@@ -2382,6 +2382,29 @@ fn a_leaf_raised_from_another_thread_asks_for_no_grab_on_a_window_and_a_slider_i
     assert!(panel.to_raise().unwrap().takes_the_keys);
 }
 
+#[test]
+fn a_button_of_a_panel_is_met_at_the_very_edge_and_corner_of_the_screen() {
+    let (mut panel, now) = garden(Place::Panel {
+        edge: Edge::Bottom,
+        thickness: 42,
+    });
+    let corner = (0.0, f64::from(panel.extent.height) - 0.5);
+
+    assert!(panel.page.at(0.0, corner.1 as f32).is_none());
+
+    panel.point(
+        Pointed::Moved {
+            x: corner.0,
+            y: corner.1,
+        },
+        now,
+    );
+
+    let (x, y) = panel.pointed.unwrap();
+
+    assert!(panel.page.at(x, y).is_some(), "nothing is met at {x}, {y}");
+}
+
 #[derive(Default)]
 struct Drawing {
     strokes: Vec<Stroke>,

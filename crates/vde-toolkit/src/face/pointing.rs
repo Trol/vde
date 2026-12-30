@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use vde_core::Modifiers;
+use vde_core::{Edge, Modifiers};
 use vde_wayland::{LINES_A_NOTCH, PIXELS_A_LINE, Pointed, PointerButton, PointerShape};
 use vde_widgets::{
     Answer, Menu, Panel, Part, Picked, TabId, cursor_at, options_in, secret_cursor_at,
@@ -401,6 +401,39 @@ impl<A: App> Face<A> {
         }
     }
 
+    fn caught_beside_a_button(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        const INSIDE: f32 = 1.0;
+
+        let Place::Panel { edge, .. } = self.app.place() else {
+            return (x, y);
+        };
+
+        if self.is_using_risen_scale()
+            || self.holding.is_some()
+            || self.page.at(x, y).is_some()
+            || self.page.targets.is_empty()
+        {
+            return (x, y);
+        }
+
+        let rects = || self.page.targets.iter().map(|target| target.rect);
+        let left = rects().map(|rect| rect.x).fold(f32::MAX, f32::min);
+        let top = rects().map(|rect| rect.y).fold(f32::MAX, f32::min);
+        let right = rects().map(|rect| rect.right()).fold(f32::MIN, f32::max);
+        let bottom = rects().map(|rect| rect.bottom()).fold(f32::MIN, f32::max);
+        let middle = ((left + right) / 2.0, (top + bottom) / 2.0);
+        let along = match edge {
+            Edge::Top | Edge::Bottom => (x.max(left + INSIDE).min(right - INSIDE), middle.1),
+            Edge::Left | Edge::Right => (middle.0, y.max(top + INSIDE).min(bottom - INSIDE)),
+        };
+
+        if self.page.at(along.0, along.1).is_some() {
+            along
+        } else {
+            (x, y)
+        }
+    }
+
     pub fn move_to(&mut self, surface: Option<(f64, f64)>, now: Instant) {
         self.settle(now);
         self.is_let_go = false;
@@ -410,7 +443,9 @@ impl<A: App> Face<A> {
         let has_moved = self.surface.is_some() && self.surface != surface;
 
         self.surface = surface;
-        self.pointed = surface.map(|(x, y)| self.within_surface(x, y));
+        self.pointed = surface
+            .map(|(x, y)| self.within_surface(x, y))
+            .map(|at| self.caught_beside_a_button(at));
 
         if let Some(holding) = self.holding {
             self.drag(holding, now);
