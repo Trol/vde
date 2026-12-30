@@ -1,3 +1,4 @@
+mod dialog;
 mod editor;
 mod hanging;
 mod picking;
@@ -30,7 +31,7 @@ use crate::{
     app::{App, Asking, Command, Place, TabAsked},
     desk::{Desk, Wish},
     editor::Viewports,
-    element::{Element, ShownField},
+    element::{Dialog, Element, ShownField},
     extent::Extent,
     page::{AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions},
 };
@@ -127,6 +128,9 @@ pub struct Face<A: App> {
     pub composing: Secret,
     pub desk: Desk<A::Message>,
     view: Element<A::Message>,
+    dialog: Option<Dialog<A::Message>>,
+    dialog_card: Option<Rect>,
+    scrolled_behind: f32,
     pub(crate) page: Page<A::Message>,
     chrome: Option<Chrome>,
     room: Room,
@@ -221,6 +225,9 @@ impl<A: App> Face<A> {
         let settled = Settled::by(settings);
         let mut face = Self {
             view: app.view(),
+            dialog: None,
+            dialog_card: None,
+            scrolled_behind: 0.0,
             wear: worn_at(app.place(), app.theme(settled.theme_in(app.appearance()))),
             app,
             measure,
@@ -535,6 +542,7 @@ impl<A: App> Face<A> {
         self.dress(now);
         self.turn_to(self.app.page());
         self.view = self.app.view();
+        self.take_the_dialog();
         self.is_stale = true;
     }
 
@@ -544,9 +552,14 @@ impl<A: App> Face<A> {
         }
 
         let left = std::mem::replace(&mut self.shown, page);
+        let scrolled = if self.dialog.is_some() {
+            &mut self.scrolled_behind
+        } else {
+            &mut self.scrolled
+        };
 
-        self.left_at.insert(left, self.scrolled);
-        self.scrolled = self.left_at.get(&self.shown).copied().unwrap_or(0.0);
+        self.left_at.insert(left, *scrolled);
+        *scrolled = self.left_at.get(&self.shown).copied().unwrap_or(0.0);
         self.speed = None;
         self.focused = None;
         self.was_there.clear();
@@ -775,8 +788,9 @@ impl<A: App> Face<A> {
         let mut there = Vec::new();
         let mut seen = Vec::new();
         let mut taking = None;
-        let view = match &self.over {
-            Some(Over::Leaf(open)) => &open.leaf.view,
+        let view = match (&self.over, &self.dialog) {
+            (Some(Over::Leaf(open)), _) => &open.leaf.view,
+            (_, Some(dialog)) => &dialog.view,
             _ => &self.view,
         };
 
@@ -902,7 +916,7 @@ impl<A: App> Face<A> {
                 .is_some_and(|((x, y), chapter)| chapter.holds(x, y))
         };
 
-        self.is_a_book() && !is_in_the_chapter()
+        self.is_a_book() && self.dialog.is_none() && !is_in_the_chapter()
     }
 
     pub(super) const fn is_typing_into_the_panel(&self) -> bool {
@@ -917,11 +931,14 @@ impl<A: App> Face<A> {
 
         let wear = self.worn(now);
         let is_covered = self.over.is_some();
+        let has_a_dialog = self.dialog.is_some();
+        let is_behind = is_covered || has_a_dialog;
         let scrolled = match &self.over {
+            _ if has_a_dialog => self.scrolled_behind,
             Some(Over::Leaf(open)) => open.scrolled_below(),
             _ => self.scrolled,
         };
-        let pointed = self.pointed.filter(|_| !is_covered);
+        let pointed = self.pointed.filter(|_| !is_behind);
         let part = self.part_shown().filter(|_| !is_covered);
         let look = self.look();
         let window = self.room.window;
@@ -954,8 +971,10 @@ impl<A: App> Face<A> {
             Some((self.room.body, around(self.app.place())))
         };
 
+        let mut shown = None;
+
         if let Some((sheet, around)) = sheet {
-            let page = Page::drawn(
+            shown = Some(Page::drawn(
                 &self.view,
                 sheet,
                 scrolled,
@@ -970,9 +989,9 @@ impl<A: App> Face<A> {
                     ),
                     is_a_list: false,
                     pointed,
-                    focused: self.focused.filter(|_| !is_covered),
+                    focused: self.focused.filter(|_| !is_behind),
                     is_led_by_keys: self.is_led_by_keys,
-                    held: self.held().filter(|_| !is_covered),
+                    held: self.held().filter(|_| !is_behind),
                     fields: &self.fields,
                     editors: &self.editors,
                     regions: &self.regions,
@@ -988,8 +1007,17 @@ impl<A: App> Face<A> {
                     },
                 },
                 &mut on,
-            );
+            ));
+        }
 
+        if let Some(dialog) = &self.dialog {
+            let (page, card) = self.draw_the_dialog(dialog, &mut on);
+
+            shown = Some(page);
+            self.dialog_card = Some(card);
+        }
+
+        if let Some(page) = shown {
             if self.follow_raised_owner(Some(&page)) {
                 self.sketch(now);
                 return;

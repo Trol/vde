@@ -763,6 +763,14 @@ impl<A: App> Face<A> {
     ) {
         self.is_led_by_keys = false;
 
+        if self.is_outside_the_dialog((x, y)) {
+            if button == PointerButton::Left {
+                self.close_the_dialog(now);
+            }
+
+            return;
+        }
+
         if button == PointerButton::Left && self.take_the_bar((x, y)) {
             return;
         }
@@ -780,6 +788,7 @@ impl<A: App> Face<A> {
         if button == PointerButton::Right
             && is_without_a_menu
             && self.over.is_none()
+            && self.dialog.is_none()
             && self.opens_its_own_menu((x, y))
         {
             return;
@@ -790,7 +799,10 @@ impl<A: App> Face<A> {
             return;
         };
         let who = target.who;
-        let opens = matches!(target.deed, Deed::OpenTheMenu | Deed::Raise(_));
+        let opens = matches!(
+            target.deed,
+            Deed::OpenTheMenu | Deed::Offer(_) | Deed::Raise(_)
+        );
 
         if button == PointerButton::Left && opens && self.has_just_closed(who, now) {
             return;
@@ -1002,6 +1014,8 @@ impl<A: App> Face<A> {
                     self.menu_beside = Some(self.beside(rect));
                 }
             }
+
+            Some(Deed::Offer(offers)) => self.open_the_list(who, &offers),
 
             Some(Deed::Strike(_)) => self.striking = Some(who),
 

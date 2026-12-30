@@ -18,7 +18,8 @@ use crate::{
     app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
     element::{
-        Canvas, Element, Item, Leaf, Line, Many, Setting, Shuffle, Sign, Stroke, Tile, Tone,
+        Canvas, Choice, Dialog, Element, Item, Leaf, Line, Many, Offer, Offers, Said as Value,
+        Setting, Shuffle, Sign, Stroke, Tile, Tone,
     },
     extent::Extent,
     page::Deed,
@@ -2466,4 +2467,279 @@ fn the_wheel_goes_on_to_the_page_over_a_picture_that_is_seen_whole() {
 
     assert!(face.page.scrolled > 0.0);
     assert!(face.page.easels[0].1.view.y < view.y);
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Viewed {
+    Turned(usize),
+    Picked(&'static str),
+    Copied,
+    Closed,
+    Deleted,
+    Asks,
+    Raises,
+}
+
+#[derive(Default)]
+struct Viewer {
+    is_open: bool,
+    tab: usize,
+    heard: Vec<Viewed>,
+}
+
+impl App for Viewer {
+    type Message = Viewed;
+
+    fn title(&self) -> String {
+        "Viewer".to_owned()
+    }
+
+    fn view(&self) -> Element<Viewed> {
+        Element::button("Behind", Viewed::Deleted)
+    }
+
+    fn dialog(&self) -> Option<Dialog<Viewed>> {
+        let tabs = ["One", "Two", "Three"]
+            .into_iter()
+            .enumerate()
+            .map(|(place, text)| Choice {
+                text: text.to_owned(),
+                tone: Tone::Plain,
+                means: Viewed::Turned(place),
+            })
+            .collect();
+        let offer = |text: &str, means| Offer {
+            text: text.to_owned(),
+            picture: None,
+            means,
+        };
+        let list = Setting::Offers(Offers {
+            all: vec![
+                offer("First", Viewed::Picked("first")),
+                offer("Second", Viewed::Picked("second")),
+            ],
+            chosen: Some(0),
+            unless_chosen: String::new(),
+        });
+        let value = Setting::Said(Value {
+            beside: Some((Icon::Copy, Viewed::Copied)),
+            ..Value::of("a value")
+        });
+
+        self.is_open.then(|| Dialog {
+            title: "About it".to_owned(),
+            icon: Icon::Info,
+            view: Element::column(vec![
+                Element::Switcher(tabs, Some(self.tab)),
+                Element::Snug(vec![
+                    Element::setting("List", "", list, None),
+                    Element::setting("Value", "", value, None),
+                    Element::switch("Asked first", false, Viewed::Asks),
+                ]),
+            ]),
+            wide: 300.0,
+            tall: 260.0,
+            closed: Viewed::Closed,
+        })
+    }
+
+    fn commands(&self) -> Vec<Command<Viewed>> {
+        let delete = Chord::new(Modifiers::NONE, Key::Delete);
+
+        vec![Command::new(Icon::Trash, "Delete", Viewed::Deleted).on(delete)]
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<Viewed>> {
+        (name == "more").then(|| Leaf {
+            view: Element::button("On the leaf", Viewed::Picked("leaf")),
+            wide: 200.0,
+            tallest: 100.0,
+        })
+    }
+
+    fn update(&mut self, message: Viewed, desk: &mut Desk<Viewed>) {
+        match message {
+            Viewed::Turned(tab) => self.tab = tab,
+            Viewed::Closed => self.is_open = false,
+
+            Viewed::Raises => desk.raise("more"),
+
+            Viewed::Asks => desk.ask(Question::new(
+                "Sure?".to_owned(),
+                String::new(),
+                "Yes",
+                Viewed::Picked("sure"),
+            )),
+
+            _ => {}
+        }
+
+        self.heard.push(message);
+    }
+}
+
+fn viewer() -> Face<Viewer> {
+    face(Viewer {
+        is_open: true,
+        ..Viewer::default()
+    })
+}
+
+fn pressed_at(face: &mut Face<Viewer>, at: (f32, f32)) {
+    let button = PointerButton::Left;
+
+    point(face, at);
+    face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
+    face.point(Pointed::Released { button }, Instant::now());
+    face.settle(Instant::now());
+}
+
+fn middle_of_what_says(face: &Face<Viewer>, wanted: &Viewed) -> (f32, f32) {
+    let target = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(&target.deed, Deed::Say(means) if means == wanted))
+        .unwrap();
+
+    middle(target.rect)
+}
+
+#[test]
+fn a_dialog_is_closed_by_escape_by_its_cross_and_by_a_press_beside_it() {
+    let mut face = viewer();
+
+    press(&mut face, Key::Escape, Modifiers::NONE);
+
+    assert_eq!(face.app.heard, [Viewed::Closed]);
+
+    face.app.is_open = true;
+    face.say(Viewed::Turned(0), Instant::now());
+    face.settle(Instant::now());
+
+    let cross = middle_of_what_says(&face, &Viewed::Closed);
+
+    pressed_at(&mut face, cross);
+
+    assert!(!face.app.is_open);
+
+    face.app.is_open = true;
+    face.say(Viewed::Turned(0), Instant::now());
+    face.settle(Instant::now());
+
+    let card = face.dialog_card.unwrap();
+
+    pressed_at(&mut face, (card.x + 4.0, card.y + card.height - 4.0));
+
+    assert!(face.app.is_open);
+
+    pressed_at(&mut face, (card.x - 4.0, card.y + 4.0));
+
+    assert!(!face.app.is_open);
+    assert!(!face.app.heard.contains(&Viewed::Deleted));
+}
+
+#[test]
+fn what_lies_behind_a_dialog_is_neither_pressed_nor_struck() {
+    let mut face = viewer();
+
+    press(&mut face, Key::Delete, Modifiers::NONE);
+
+    assert_eq!(face.app.heard, []);
+
+    press(&mut face, Key::Escape, Modifiers::NONE);
+    press(&mut face, Key::Delete, Modifiers::NONE);
+
+    assert_eq!(face.app.heard, [Viewed::Closed, Viewed::Deleted]);
+}
+
+#[test]
+fn the_arrows_turn_the_tabs_of_a_dialog_and_tab_reaches_all_of_it() {
+    let mut face = viewer();
+
+    press(&mut face, Key::Right, Modifiers::NONE);
+    face.settle(Instant::now());
+    press(&mut face, Key::Right, Modifiers::NONE);
+    face.settle(Instant::now());
+    press(&mut face, Key::Right, Modifiers::NONE);
+    face.settle(Instant::now());
+    press(&mut face, Key::Left, Modifiers::NONE);
+
+    assert_eq!(
+        face.app.heard,
+        [Viewed::Turned(1), Viewed::Turned(2), Viewed::Turned(1)]
+    );
+
+    let mut reached = Vec::new();
+
+    for _ in 0..8 {
+        press(&mut face, Key::Tab, Modifiers::NONE);
+        face.settle(Instant::now());
+
+        if let Some(who) = face.focused
+            && !reached.contains(&who)
+        {
+            reached.push(who);
+        }
+    }
+
+    assert_eq!(reached.len(), 5);
+}
+
+#[test]
+fn a_list_of_a_dialog_opens_above_it_and_says_what_is_chosen() {
+    let mut face = viewer();
+
+    press(&mut face, Key::Tab, Modifiers::NONE);
+    face.settle(Instant::now());
+    press(&mut face, Key::Tab, Modifiers::NONE);
+    face.settle(Instant::now());
+    press(&mut face, Key::Enter, Modifiers::NONE);
+    face.settle(Instant::now());
+
+    assert!(matches!(face.over, Some(Over::Menu(_))));
+    assert!(face.app.is_open);
+
+    press(&mut face, Key::Down, Modifiers::NONE);
+    press(&mut face, Key::Enter, Modifiers::NONE);
+
+    assert_eq!(face.app.heard, [Viewed::Picked("second")]);
+    assert!(face.over.is_none());
+    assert!(face.app.is_open);
+}
+
+#[test]
+fn a_question_stands_over_a_dialog_and_escape_leaves_the_question_alone() {
+    let mut face = viewer();
+
+    face.say(Viewed::Asks, Instant::now());
+    face.settle(Instant::now());
+    press(&mut face, Key::Escape, Modifiers::NONE);
+
+    assert!(face.over.is_none());
+    assert!(face.app.is_open);
+    assert_eq!(face.app.heard, [Viewed::Asks]);
+}
+
+#[test]
+fn a_leaf_raised_over_a_dialog_is_pressed_and_left_without_closing_it() {
+    let mut face = viewer();
+
+    face.say(Viewed::Raises, Instant::now());
+    face.settle(Instant::now());
+
+    assert!(matches!(face.over, Some(Over::Leaf(_))));
+
+    let on_the_leaf = middle_of_what_says(&face, &Viewed::Picked("leaf"));
+
+    press(&mut face, Key::Right, Modifiers::NONE);
+    pressed_at(&mut face, on_the_leaf);
+
+    assert_eq!(face.app.heard, [Viewed::Raises, Viewed::Picked("leaf")]);
+    assert!(face.app.is_open);
+
+    press(&mut face, Key::Escape, Modifiers::NONE);
+
+    assert!(face.over.is_none());
+    assert!(face.app.is_open);
 }

@@ -14,7 +14,7 @@ use vde_dates::Dates;
 use vde_programs::{Dress, FOLDER, Mimes, Openers};
 use vde_shares::Address;
 use vde_toolkit::{
-    App, Command, Desk, Element, Leaf, Pick, TabAsked,
+    App, Command, Desk, Dialog, Element, Leaf, Pick, TabAsked,
     config::{self, Arranged, Lock, Settings, Sorted},
     theme::Appearance,
     wayland,
@@ -31,6 +31,7 @@ use crate::{
     pictures::{Pictures, Wanted},
     places::Places,
     plugged::{Plug, Plugged},
+    properties,
     seen::{Seen, Step},
     shares::{Net, Shares},
     view,
@@ -98,6 +99,7 @@ pub struct Files {
     pub dates: Dates,
     pub mimes: Arc<Mimes>,
     pub openers: Arc<Openers>,
+    pub usual_kept_in: Option<PathBuf>,
     pub pictures: Rc<Pictures>,
     pub counts: Rc<Counts>,
     pub places: Rc<Places>,
@@ -147,6 +149,7 @@ impl Files {
             dates: Dates::default(),
             mimes: Arc::new(Mimes::load()),
             openers: Arc::default(),
+            usual_kept_in: None,
             pictures: Rc::default(),
             counts: Rc::default(),
             places: Rc::default(),
@@ -467,13 +470,23 @@ impl Files {
         }
     }
 
+    pub fn make_usual(&mut self, kind: &str, id: &str, desk: &mut Desk<Message>) {
+        let openers = Arc::make_mut(&mut self.openers);
+        let kept = match &self.usual_kept_in {
+            Some(path) => openers.make_usual_in(path, &[kind], id),
+            None => openers.make_usual(kind, id),
+        };
+
+        if let Err(error) = kept {
+            desk.say(told(&error));
+        }
+    }
+
     fn open_with(&mut self, id: &str, files: &[PathBuf], desk: &mut Desk<Message>) {
         if self.opening.is_usual && self.opening.files == files {
-            let kept = Arc::make_mut(&mut self.openers).make_usual(&self.opening.kind, id);
+            let kind = self.opening.kind.clone();
 
-            if let Err(error) = kept {
-                desk.say(told(&error));
-            }
+            self.make_usual(&kind, id, desk);
         }
 
         desk.leave_the_leaf();
@@ -742,6 +755,10 @@ impl App for Files {
         view::of(self)
     }
 
+    fn dialog(&self) -> Option<Dialog<Message>> {
+        properties::dialog(self)
+    }
+
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
         match name {
             view::ARRANGING => Some(view::arranging(self)),
@@ -752,7 +769,6 @@ impl App for Files {
             view::CLASHING => view::clashing(self),
             view::UNLOCKING => view::unlocking(self),
             view::VISITING => view::visiting(self),
-            view::ABOUT => Some(view::about(self)),
             view::TROUBLES => Some(view::troubles(self)),
             _ => None,
         }
@@ -764,7 +780,6 @@ impl App for Files {
             view::ARRANGING => self.save(desk),
             view::NAMING => self.doing.naming = None,
             view::CLASHING => self.doing.clashing = None,
-            view::ABOUT => self.stop_counting(),
             view::UNLOCKING => self.plugged.close_the_lock(),
             view::VISITING => self.shares.close_the_door(),
             _ => {}

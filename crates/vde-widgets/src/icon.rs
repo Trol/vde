@@ -129,6 +129,7 @@ outlines! {
     Numbered => "number-circle-one",
     Redo => "arrow-u-up-right",
     Save => "floppy-disk",
+    Info => "info",
     SaveAs => "floppy-disk-back",
 }
 
@@ -279,6 +280,7 @@ mod tests {
             Icon::Redo,
             Icon::Save,
             Icon::SaveAs,
+            Icon::Info,
         ] {
             for side in [12, 14, 56] {
                 let pixels = icon.drawn(side);

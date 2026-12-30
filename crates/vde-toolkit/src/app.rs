@@ -10,7 +10,7 @@ use vde_widgets::{Asked, Beside, Book, Entry, Icon, Rect, Sketch, TabId, Tabs};
 use crate::{
     desk::Desk,
     desktop::Desktop,
-    element::{Element, Leaf},
+    element::{Dialog, Element, Leaf},
     error::{Error, Result},
     window::{Ended, Window},
 };
@@ -97,6 +97,10 @@ pub trait App {
 
     fn pointer(&self) -> &'static str {
         "crosshair"
+    }
+
+    fn dialog(&self) -> Option<Dialog<Self::Message>> {
+        None
     }
 
     fn lies(&mut self, _marked: &[(String, vde_core::Rect)]) {}

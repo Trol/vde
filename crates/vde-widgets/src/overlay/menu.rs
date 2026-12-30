@@ -1,11 +1,13 @@
 use std::hash::Hash;
 
-use vde_core::{Key, KeyEvent, Modifiers, Stroke};
+use vde_core::{Key, KeyEvent, Modifiers, Picture, Stroke};
 
 use super::{Entry, Picked};
 use crate::{Entrance, Icon, Ink, Measure, Rect, Size, Sketch, overlay::behind_the_chosen};
 
 const ROW: f32 = 30.0;
+const PICTURE: f32 = 18.0;
+const AFTER_THE_PICTURE: f32 = 8.0;
 const PARTING: f32 = 9.0;
 const AROUND: f32 = 5.0;
 const ASIDE: f32 = 9.0;
@@ -31,6 +33,14 @@ pub struct Menu<T> {
     chosen: Option<usize>,
     scrolled: f32,
     is_let_go_of: bool,
+    list: Option<List>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct List {
+    ticked: Option<usize>,
+    pictures: Vec<Option<Picture>>,
+    wide: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,9 +66,9 @@ impl<T> Line<T> {
         }
     }
 
-    fn height(&self, measure: &Measure) -> f32 {
+    fn height(&self, row: f32, measure: &Measure) -> f32 {
         match self {
-            Self::Item(_) | Self::Told(_) => measure.of(ROW).max(measure.plain.height),
+            Self::Item(_) | Self::Told(_) => measure.of(row).max(measure.plain.height),
             Self::Parting => measure.of(PARTING),
         }
     }
@@ -82,12 +92,30 @@ impl<T: Clone> Menu<T> {
             chosen: None,
             scrolled: 0.0,
             is_let_go_of: false,
+            list: None,
         })
+    }
+
+    pub fn as_a_list(
+        self,
+        ticked: Option<usize>,
+        pictures: Vec<Option<Picture>>,
+        wide: f32,
+    ) -> Self {
+        Self {
+            chosen: ticked,
+            list: Some(List {
+                ticked,
+                pictures,
+                wide,
+            }),
+            ..self
+        }
     }
 
     pub fn led_by_keys(self) -> Self {
         Self {
-            chosen: Some(0),
+            chosen: self.chosen.or(Some(0)),
             is_let_go_of: true,
             ..self
         }
@@ -158,7 +186,7 @@ impl<T: Clone> Menu<T> {
         };
         let top = self.top_of(chosen, measure);
 
-        let bottom = top + self.lines[chosen].height(measure);
+        let bottom = top + self.lines[chosen].height(ROW, measure);
 
         self.scrolled = self
             .scrolled
@@ -169,7 +197,7 @@ impl<T: Clone> Menu<T> {
     fn top_of(&self, place: usize, measure: &Measure) -> f32 {
         self.lines[..place]
             .iter()
-            .map(|line| line.height(measure))
+            .map(|line| line.height(ROW, measure))
             .sum()
     }
 
@@ -190,9 +218,10 @@ impl<T: Clone> Menu<T> {
         let mut top = laid.list.y - self.scrolled.min(laid.most);
 
         self.lines.iter().position(|line| {
-            let is_here = (top..top + line.height(measure)).contains(&y);
+            let height = line.height(ROW, measure);
+            let is_here = (top..top + height).contains(&y);
 
-            top += line.height(measure);
+            top += height;
             is_here && line.item().is_some()
         })
     }
@@ -257,13 +286,31 @@ impl<T: Clone> Menu<T> {
             .lines
             .iter()
             .map(|line| match line {
+                Line::Item(item) if self.list.is_some() => measure.width_of(&item.text),
                 Line::Item(item) => measure.width_of(&item.text) + chord_of(item),
                 Line::Told(text) => measure.width_of(text),
                 Line::Parting => 0.0,
             })
             .fold(0.0, f32::max);
-        let width = (widest + measure.of(2.0 * ASIDE + ICON + AFTER_THE_ICON) + 2.0 * around)
-            .clamp(measure.of(NARROWEST), measure.of(WIDEST))
+        let beside_the_text = match &self.list {
+            Some(list) => {
+                let picture = if list.pictures.iter().any(Option::is_some) {
+                    PICTURE + AFTER_THE_PICTURE
+                } else {
+                    0.0
+                };
+
+                2.0 * ASIDE + ICON + AFTER_THE_ICON + picture
+            }
+
+            None => 2.0 * ASIDE + ICON + AFTER_THE_ICON,
+        };
+        let narrowest = self
+            .list
+            .as_ref()
+            .map_or_else(|| measure.of(NARROWEST), |list| list.wide);
+        let width = (widest + measure.of(beside_the_text) + 2.0 * around)
+            .clamp(narrowest, measure.of(WIDEST).max(narrowest))
             .min(window.width - 2.0 * edge)
             .ceil();
 
@@ -273,10 +320,10 @@ impl<T: Clone> Menu<T> {
             .max(1.0);
 
         let (x, y) = self.at;
-        let left = if x + width + edge <= window.right() {
-            x
-        } else {
-            x - width
+        let left = match &self.list {
+            Some(list) => x + list.wide - width,
+            None if x + width + edge <= window.right() => x,
+            None => x - width,
         };
         let top = if y + height + edge <= window.bottom() {
             y
@@ -305,14 +352,16 @@ impl<T: Clone> Menu<T> {
         let laid = self.laid_out(window, on.measure);
         let scrolled = self.scrolled.min(laid.most).round();
 
+        let radius = if self.list.is_some() { 12.0 } else { 9.0 };
+
         on.enter(Entrance::Menu, (0.0, -6.0));
-        on.card(laid.card, wear.raised, on.of(9.0));
+        on.card(laid.card, wear.raised, on.of(radius));
 
         let outer = on.clip_within(laid.list);
         let mut top = laid.list.y - scrolled;
 
         for (place, line) in self.lines.iter().enumerate() {
-            let height = line.height(on.measure);
+            let height = line.height(ROW, on.measure);
             let row = Rect {
                 y: top,
                 height,
@@ -325,7 +374,10 @@ impl<T: Clone> Menu<T> {
                 Line::Item(item) => {
                     let is_chosen = self.chosen == Some(place);
 
-                    item.draw_in_a_menu(place, row, is_chosen, on);
+                    match &self.list {
+                        Some(list) => item.draw_in_a_list(list, place, row, is_chosen, on),
+                        None => item.draw_in_a_menu(place, row, is_chosen, on),
+                    }
                 }
 
                 Line::Told(text) => {
@@ -364,6 +416,51 @@ impl<T> Entry<T> {
 
     fn key(&self) -> Option<&String> {
         self.chords.first().filter(|chord| *chord != Self::LEADS_ON)
+    }
+
+    fn draw_in_a_list(
+        &self,
+        list: &List,
+        place: usize,
+        row: Rect,
+        is_chosen: bool,
+        on: &mut Sketch<'_>,
+    ) {
+        let wear = *on.wear;
+        let behind = if is_chosen {
+            behind_the_chosen(&wear)
+        } else {
+            wear.raised
+        };
+        let aside = on.of(ASIDE);
+        let tick = Rect::new(row.x + aside, row.y, on.of(ICON), row.height);
+        let mut left = tick.right() + on.of(AFTER_THE_ICON);
+
+        on.glow(("menu", place), row, behind, on.of(6.0), is_chosen);
+
+        if list.ticked == Some(place) {
+            on.icon_within(tick, ICON, Icon::Check, wear.faint, behind);
+        }
+
+        if let Some(Some(picture)) = list.pictures.get(place) {
+            let side = on.of(PICTURE);
+            let within = Rect {
+                x: left,
+                width: side,
+                ..row
+            };
+
+            on.picture(within.centered(side, side), picture);
+            left += side + on.of(AFTER_THE_PICTURE);
+        }
+
+        let within = Rect {
+            x: left,
+            width: (row.right() - aside - left).max(0.0),
+            ..row
+        };
+
+        on.left(within, &self.text, Ink::of(wear.text, behind));
     }
 
     pub fn draw_in_a_menu(
@@ -488,12 +585,25 @@ mod tests {
     fn middle_of(menu: &Menu<&'static str>, place: usize, window: Rect) -> (f32, f32) {
         let measure = measure();
         let laid = menu.laid_out(window, &measure);
-        let half = menu.lines[place].height(&measure) / 2.0;
+        let half = menu.lines[place].height(super::ROW, &measure) / 2.0;
 
         (
             laid.list.x + 20.0,
             laid.list.y + menu.top_of(place, &measure) + half - menu.scrolled,
         )
+    }
+
+    #[test]
+    fn a_list_begins_at_what_is_ticked_and_is_as_wide_as_what_it_hangs_from() {
+        let narrow = menu((100.0, 40.0)).as_a_list(Some(1), Vec::new(), 196.0);
+        let wide = menu((100.0, 40.0)).as_a_list(None, Vec::new(), 300.0);
+        let card = narrow.laid_out(WINDOW, &measure()).card;
+
+        assert_eq!(narrow.picked().unwrap().text, "Paste");
+        assert_eq!(narrow.clone().led_by_keys().picked().unwrap().text, "Paste");
+        assert_eq!((card.x, card.width), (100.0, 196.0));
+        assert_eq!(wide.laid_out(WINDOW, &measure()).card.width, 300.0);
+        assert_eq!(wide.picked(), None);
     }
 
     #[test]

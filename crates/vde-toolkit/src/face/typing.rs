@@ -27,7 +27,7 @@ impl<A: App> Face<A> {
             return;
         }
 
-        if self.is_a_book() && self.is_typing_into_the_panel() {
+        if self.is_a_book() && self.dialog.is_none() && self.is_typing_into_the_panel() {
             let asked = self.with_the_panel(|panel, around| panel.typed(event, around));
 
             self.do_what_is_asked(asked, now);
@@ -119,7 +119,8 @@ impl<A: App> Face<A> {
             return false;
         }
 
-        if self.is_typing_in_a_field() && is_for_a_field(event)
+        if self.dialog.is_some()
+            || self.is_typing_in_a_field() && is_for_a_field(event)
             || self.is_writing() && is_for_an_editor(event)
         {
             return false;
@@ -302,6 +303,8 @@ impl<A: App> Face<A> {
             Key::Home | Key::Keypad(Keypad::Home) => isize::MIN,
             Key::End | Key::Keypad(Keypad::End) => isize::MAX,
 
+            Key::Escape if self.close_the_dialog(now) => return,
+
             Key::Escape => {
                 self.focused = None;
                 self.is_led_by_keys = false;
@@ -337,13 +340,21 @@ impl<A: App> Face<A> {
     }
 
     fn use_the_focused(&mut self, key: Key, held: Modifiers, now: Instant) {
-        let Some(who) = self.focused else {
-            return;
-        };
         let by = match key {
             Key::Left | Key::Keypad(Keypad::Left) => -1,
             Key::Right | Key::Keypad(Keypad::Right) => 1,
             _ => 0,
+        };
+        let turns_the_dialog = by != 0
+            && self.dialog.is_some()
+            && self.over.is_none()
+            && !matches!(
+                self.focused.and_then(|who| self.deed(who)),
+                Some(Deed::Choose { .. } | Deed::Slide { .. })
+            );
+        let choice = turns_the_dialog.then(|| self.page.first_choice()).flatten();
+        let Some(who) = choice.or(self.focused) else {
+            return;
         };
 
         self.is_led_by_keys = true;
@@ -369,9 +380,16 @@ impl<A: App> Face<A> {
             (Some(_), Key::Menu) => self.open_a_menu_at(who),
             (Some(_), Key::Function(10)) if held == Modifiers::SHIFT => self.open_a_menu_at(who),
 
-            (Some(Deed::Say(_) | Deed::OpenTheMenu | Deed::Raise(_) | Deed::Strike(_)), key)
-                if is_enter(key) || key == Key::Letter(' ') =>
-            {
+            (
+                Some(
+                    Deed::Say(_)
+                    | Deed::OpenTheMenu
+                    | Deed::Offer(_)
+                    | Deed::Raise(_)
+                    | Deed::Strike(_),
+                ),
+                key,
+            ) if is_enter(key) || key == Key::Letter(' ') => {
                 self.do_the_deed(who, now);
             }
 
@@ -421,7 +439,7 @@ impl<A: App> Face<A> {
             return;
         }
 
-        if self.is_a_book() && self.is_typing_into_the_panel() {
+        if self.is_a_book() && self.dialog.is_none() && self.is_typing_into_the_panel() {
             self.panel.get_or_insert_default().take_text(text);
             return;
         }

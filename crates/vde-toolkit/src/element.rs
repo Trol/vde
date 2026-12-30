@@ -127,6 +127,38 @@ pub struct Leaf<M> {
 }
 
 #[derive(Clone)]
+pub struct Dialog<M> {
+    pub title: String,
+    pub icon: Icon,
+    pub view: Element<M>,
+    pub wide: f32,
+    pub tall: f32,
+    pub closed: M,
+}
+
+#[derive(Clone, Debug)]
+pub struct Offer<M> {
+    pub text: String,
+    pub picture: Option<Picture>,
+    pub means: M,
+}
+
+#[derive(Clone, Debug)]
+pub struct Offers<M> {
+    pub all: Vec<Offer<M>>,
+    pub chosen: Option<usize>,
+    pub unless_chosen: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Said<M> {
+    pub text: String,
+    pub is_code: bool,
+    pub is_working: bool,
+    pub beside: Option<(Icon, M)>,
+}
+
+#[derive(Clone)]
 pub struct Sign<M> {
     pub icon: Icon,
     pub picture: Option<Picture>,
@@ -135,6 +167,28 @@ pub struct Sign<M> {
     pub means: Option<M>,
     pub menu: Option<Menus<M>>,
     pub wheeled: Option<Turned<M, i32>>,
+}
+
+impl<M> Offers<M> {
+    pub fn text(&self) -> &str {
+        self.chosen()
+            .map_or(&self.unless_chosen, |offer| &offer.text)
+    }
+
+    pub fn chosen(&self) -> Option<&Offer<M>> {
+        self.all.get(self.chosen?)
+    }
+}
+
+impl<M> Said<M> {
+    pub fn of(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            is_code: false,
+            is_working: false,
+            beside: None,
+        }
+    }
 }
 
 impl<M> Sign<M> {
@@ -298,6 +352,12 @@ pub enum Setting<M> {
         struck: Turned<M, Option<Chord>>,
     },
     Told(String),
+    Said(Said<M>),
+    Offers(Offers<M>),
+    Folds {
+        is_open: bool,
+        turned: M,
+    },
 }
 
 #[derive(Clone)]
@@ -437,6 +497,13 @@ pub enum Element<M> {
     Framed(Box<Frame<M>>),
     Around((f32, f32), Box<Self>),
     Rows(Vec<Self>),
+    Snug(Vec<Self>),
+    Offering {
+        name: String,
+        about: Offers<M>,
+        control: Setting<M>,
+    },
+    Switcher(Vec<Choice<M>>, Option<usize>),
     Spot(Spot<M>),
     Shown(Shown<M>),
     Sight(Sight<M>),
@@ -509,6 +576,12 @@ impl<M> fmt::Debug for Element<M> {
             Self::Framed(frame) => formatter.debug_tuple("Framed").field(&frame.body).finish(),
             Self::Around(_, inner) => formatter.debug_tuple("Around").field(inner).finish(),
             Self::Rows(all) => formatter.debug_tuple("Rows").field(all).finish(),
+            Self::Snug(all) => formatter.debug_tuple("Snug").field(all).finish(),
+            Self::Offering { name, .. } => named("Offering", name),
+            Self::Switcher(choices, _) => formatter
+                .debug_tuple("Switcher")
+                .field(&choices.len())
+                .finish(),
             Self::Spot(spot) => named("Spot", &spot.text),
             Self::Shown(shown) => named("Shown", &shown.name),
             Self::Sight(sight) => named("Sight", &sight.name),
@@ -853,7 +926,7 @@ impl<M> Element<M> {
                 }
             }
 
-            Self::Several(_, all) | Self::Rows(all) => {
+            Self::Several(_, all) | Self::Rows(all) | Self::Snug(all) => {
                 all.iter().for_each(|element| element.each_part(done))
             }
 

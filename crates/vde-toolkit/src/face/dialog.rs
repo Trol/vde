@@ -1,0 +1,255 @@
+use std::time::Instant;
+
+use vde_widgets::{Entrance, Glider, Ink, Menu, Rect, Sketch, mixed, named};
+
+use super::{Face, Over};
+use crate::{
+    app::App,
+    element::{Dialog, Offers},
+    page::{AROUND, Look, Page},
+};
+
+const BAR: f32 = 40.0;
+const FROM_THE_WINDOW: f32 = 12.0;
+const ROUND: f32 = 12.0;
+const BESIDE_THE_BAR: f32 = 14.0;
+const SIGN: f32 = 17.0;
+const AFTER_THE_SIGN: f32 = 9.0;
+const CLOSING_SIGN: f32 = 15.0;
+const CLOSING_BUTTON: f32 = 28.0;
+const DIM: f32 = 0.55;
+const BELOW_THE_WORD: f32 = 4.0;
+const NARROWEST_LIST_OF_A_WORD: f32 = 180.0;
+const BEFORE_THE_WORD: f32 = 16.0;
+
+impl<A: App> Face<A> {
+    pub(super) fn take_the_dialog(&mut self) {
+        let dialog = self.app.dialog();
+
+        match (self.dialog.is_some(), dialog.is_some()) {
+            (false, true) => {
+                self.scrolled_behind = std::mem::take(&mut self.scrolled);
+                self.focused = None;
+                self.speed = None;
+                self.hint = None;
+                self.was_there.clear();
+            }
+
+            (true, false) => {
+                self.scrolled = std::mem::take(&mut self.scrolled_behind);
+                self.focused = None;
+                self.speed = None;
+                self.hint = None;
+                self.dialog_card = None;
+                self.was_there.clear();
+                self.leave_what_is_raised();
+            }
+
+            _ => {}
+        }
+
+        self.dialog = dialog;
+    }
+
+    pub(super) fn draw_the_dialog(
+        &self,
+        dialog: &Dialog<A::Message>,
+        on: &mut Sketch<'_>,
+    ) -> (Page<A::Message>, Rect) {
+        let wear = *on.wear;
+        let body = self.room.body;
+        let room = body.inset(on.of(FROM_THE_WINDOW));
+        let wide = on.of(dialog.wide).min(room.width).max(1.0);
+        let tall = on.of(dialog.tall).min(room.height).max(1.0);
+        let centred = body.centered(wide, tall);
+        let card = Rect {
+            x: centred.x.round(),
+            y: centred.y.round(),
+            ..centred
+        };
+        let bar = Rect {
+            height: on.of(BAR).min(card.height),
+            ..card
+        };
+        let content = Rect {
+            y: bar.bottom(),
+            height: card.height - bar.height,
+            ..card
+        };
+        let (round, thin) = (on.of(ROUND), on.thin());
+        let is_covered = self.over.is_some();
+
+        on.faded(body, wear.floor, DIM, 0.0);
+        on.enter(Entrance::Of(named("dialog")), (0.0, 8.0));
+        on.card(card, wear.ground, round);
+
+        let outer = on.clip_within(bar);
+
+        on.fill(
+            Rect {
+                height: bar.height + round,
+                ..bar
+            },
+            wear.bar,
+            round,
+        );
+        on.clip_to(outer);
+        on.fill(
+            Rect {
+                y: bar.bottom() - thin,
+                height: thin,
+                ..bar
+            },
+            wear.line,
+            0.0,
+        );
+
+        let sign = Rect {
+            x: bar.x + on.of(BESIDE_THE_BAR),
+            width: on.of(SIGN),
+            ..bar
+        };
+        let closing = Rect {
+            x: bar.right() - on.of(BESIDE_THE_BAR) - on.of(CLOSING_SIGN),
+            width: on.of(CLOSING_SIGN),
+            ..bar
+        };
+        let button = closing.centered(on.of(CLOSING_BUTTON), on.of(CLOSING_BUTTON));
+        let left = sign.right() + on.of(AFTER_THE_SIGN);
+
+        on.icon_within(sign, SIGN, dialog.icon, wear.accent_ink, wear.bar);
+        on.left(
+            Rect {
+                x: left,
+                width: (button.x - left).max(0.0),
+                ..bar
+            },
+            &dialog.title,
+            Ink::of(wear.text, wear.bar).small().bold(),
+        );
+
+        let closer = named("close the dialog");
+        let pointed = self.pointed.filter(|_| !is_covered);
+        let is_pointed = pointed.is_some_and(|(x, y)| button.holds(x, y));
+        let behind = if is_pointed { wear.raised } else { wear.bar };
+
+        on.glow(closer, button, wear.raised, on.of(7.0), is_pointed);
+        on.icon_within(
+            closing,
+            CLOSING_SIGN,
+            vde_widgets::Icon::Close,
+            mixed(wear.text, wear.faint, 0.65),
+            behind,
+        );
+
+        let opened = self
+            .menu_of
+            .filter(|_| matches!(self.over, Some(Over::Menu(_))));
+        let mut page = Page::drawn_in_a_dialog(
+            &dialog.view,
+            content,
+            self.scrolled,
+            opened,
+            &Look {
+                around: (AROUND, AROUND),
+                is_in_the_middle: false,
+                is_a_list: false,
+                pointed,
+                focused: self.focused.filter(|_| !is_covered),
+                is_led_by_keys: self.is_led_by_keys,
+                held: self.held().filter(|_| !is_covered),
+                fields: &self.fields,
+                editors: &self.editors,
+                regions: &self.regions,
+                canvases: &self.canvases,
+                band: self.band(),
+                hung: self.hung,
+                striking: self.striking,
+                shuffled: self.shuffled(),
+                bar_held: self.bar_held(),
+                raised: None,
+            },
+            on,
+        );
+
+        page.take_a_button(bar, button, closer, dialog.closed.clone());
+
+        if self.is_led_by_keys && self.focused == Some(closer) && !is_covered {
+            on.ring(Glider::Ring, button, on.of(7.0));
+        }
+
+        on.border(card, wear.line, round, thin);
+        on.entered();
+
+        (page, card)
+    }
+
+    pub(super) fn open_the_list(&mut self, who: u64, offers: &Offers<A::Message>) {
+        let Some(rect) = self.page.of(who).map(|target| target.rect) else {
+            return;
+        };
+        let measure = self.measure_for_the_page();
+        let is_a_word = rect.height < measure.of(crate::page::TALL_DROP_DOWN);
+        let wide = if is_a_word {
+            rect.width.max(measure.of(NARROWEST_LIST_OF_A_WORD))
+        } else {
+            rect.width
+        };
+        let left = if is_a_word {
+            rect.x - measure.of(BEFORE_THE_WORD)
+        } else {
+            rect.x
+        };
+        let at = (left, rect.bottom() + measure.of(BELOW_THE_WORD));
+        let entries = offers
+            .all
+            .iter()
+            .map(|offer| vde_widgets::Entry {
+                means: offer.means.clone(),
+                icon: vde_widgets::Icon::Blank,
+                text: offer.text.clone(),
+                about: String::new(),
+                chords: Vec::new(),
+                marked: None,
+            })
+            .collect();
+        let pictures = offers
+            .all
+            .iter()
+            .map(|offer| offer.picture.clone())
+            .collect();
+        let Some(menu) = Menu::of(vec![entries], at) else {
+            return;
+        };
+        let menu = menu.as_a_list(offers.chosen, pictures, wide);
+        let is_led_by_keys = self.is_led_by_keys;
+
+        self.begin_to_rise();
+        self.menu_of = Some(who);
+        self.menu_beside = Some(self.beside(rect));
+        self.menu_at = Some(at);
+        self.menu_owner_at = None;
+        self.menu_takes_the_keys = self.takes_the_keys_now();
+        self.over = Some(Over::Menu(if is_led_by_keys {
+            menu.led_by_keys()
+        } else {
+            menu
+        }));
+        self.is_stale = true;
+    }
+
+    pub(super) fn close_the_dialog(&mut self, now: Instant) -> bool {
+        let Some(closed) = self.dialog.as_ref().map(|dialog| dialog.closed.clone()) else {
+            return false;
+        };
+
+        self.say(closed, now);
+        true
+    }
+
+    pub(super) fn is_outside_the_dialog(&self, (x, y): (f32, f32)) -> bool {
+        let is_the_front = self.dialog.is_some() && !self.has_a_leaf();
+
+        is_the_front && !self.dialog_card.is_some_and(|card| card.holds(x, y))
+    }
+}

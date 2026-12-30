@@ -1,0 +1,335 @@
+use vde_core::Rgb;
+use vde_widgets::{Along, Glider, Icon, Ink, Measure, Rect, Size, mixed, named, options_in};
+
+use super::{ASIDE, Deed, Pen, RADIUS, line_height};
+use crate::element::{Choice, Offers, Said, Setting};
+
+pub const SWITCHER: f32 = 34.0;
+pub const DROP_DOWN: f32 = 196.0;
+pub const TALL_DROP_DOWN: f32 = 34.0;
+
+const AROUND_THE_TABS: f32 = 3.0;
+const BETWEEN_TABS: f32 = 2.0;
+const ROUND_THE_TABS: f32 = 9.0;
+const ROUND_A_TAB: f32 = 6.0;
+const CHOSEN_SHARE: f32 = 0.22;
+const PICTURE: f32 = 18.0;
+const AFTER_THE_PICTURE: f32 = 8.0;
+const CHEVRON: f32 = 13.0;
+const WORD_CHEVRON: f32 = 11.0;
+const AFTER_A_WORD: f32 = 4.0;
+const ORBIT: f32 = 14.0;
+const AFTER_THE_ORBIT: f32 = 8.0;
+const BUTTON: f32 = 28.0;
+const BUTTON_SIGN: f32 = 16.0;
+const BEFORE_THE_BUTTON: f32 = 10.0;
+const SAID_SHARE: f32 = 0.65;
+
+impl<M: Clone> Pen<'_, '_, M> {
+    pub(super) fn draw_the_switcher(
+        &mut self,
+        choices: &[Choice<M>],
+        chosen: Option<usize>,
+        rect: Rect,
+        who: u64,
+    ) {
+        let wear = *self.on.wear;
+        let track = mixed(self.behind, wear.raised, 0.8);
+        let tint = mixed(track, wear.accent, CHOSEN_SHARE);
+        let within = rect.inset(self.on.of(AROUND_THE_TABS));
+        let radius = self.on.of(ROUND_A_TAB);
+        let apart = self.on.of(BETWEEN_TABS) / 2.0;
+
+        self.on.fill(rect, track, self.on.of(ROUND_THE_TABS));
+
+        let parts = options_in(choices.len(), within);
+
+        for (place, (choice, part)) in choices.iter().zip(parts).enumerate() {
+            let is_chosen = chosen == Some(place);
+            let is_pointed = !is_chosen && self.is_pointed(part);
+            let shown = Rect {
+                x: part.x + apart,
+                width: (part.width - 2.0 * apart).max(0.0),
+                ..part
+            };
+
+            if is_chosen {
+                self.on
+                    .gliding(Glider::Of(who), Along::Across, shown, tint, radius);
+            }
+
+            self.on.glow(
+                ("switcher", who, place),
+                shown,
+                wear.lifted,
+                radius,
+                is_pointed,
+            );
+
+            let ink = if is_chosen {
+                Ink::of(wear.text, tint).bold()
+            } else {
+                let behind = if is_pointed { wear.lifted } else { track };
+
+                Ink::of(mixed(wear.text, wear.faint, SAID_SHARE), behind)
+            };
+
+            self.on.middle(shown, &choice.text, ink);
+        }
+
+        let deed = Deed::Choose {
+            means: choices.iter().map(|choice| choice.means.clone()).collect(),
+            chosen,
+            within,
+        };
+
+        self.target(who, rect, deed, None);
+        self.ring(who, rect);
+    }
+
+    pub(super) fn draw_the_drop_down(&mut self, offers: &Offers<M>, rect: Rect, who: u64) {
+        let wear = *self.on.wear;
+        let radius = self.on.of(RADIUS + 1.0);
+        let aside = self.on.of(ASIDE + 1.0);
+        let side = self.on.of(CHEVRON);
+        let is_open = self.opened == Some(who);
+        let is_pointed = self.is_pointed(rect);
+        let lit = mixed(wear.lifted, wear.text, 0.07);
+        let rest = if is_open { lit } else { wear.lifted };
+        let behind = if is_pointed { lit } else { rest };
+
+        self.on.fill(rect, rest, radius);
+        self.on
+            .glow(("drop down", who), rect, lit, radius, is_pointed);
+
+        let mark = Rect {
+            x: rect.right() - aside - side,
+            width: side,
+            ..rect
+        };
+        let mut left = rect.x + aside;
+
+        self.on
+            .icon_within(mark, CHEVRON, Icon::Down, wear.faint, behind);
+
+        if let Some(picture) = offers.chosen().and_then(|offer| offer.picture.as_ref()) {
+            let side = self.on.of(PICTURE);
+            let within = Rect {
+                x: left,
+                width: side,
+                ..rect
+            };
+
+            self.on.picture(within.centered(side, side), picture);
+            left += side + self.on.of(AFTER_THE_PICTURE);
+        }
+
+        let ink = if offers.chosen().is_some() {
+            wear.text
+        } else {
+            wear.faint
+        };
+
+        self.on.left(
+            Rect {
+                x: left,
+                width: (mark.x - left - self.on.of(AFTER_THE_PICTURE)).max(0.0),
+                ..rect
+            },
+            offers.text(),
+            Ink::of(ink, behind),
+        );
+    }
+
+    pub(super) fn draw_the_word(&mut self, offers: &Offers<M>, rect: Rect, who: u64) {
+        let wear = *self.on.wear;
+        let apart = self.on.of(AFTER_A_WORD);
+        let side = self.on.of(WORD_CHEVRON);
+        let room = (rect.width - side - apart).max(0.0);
+        let width = self
+            .on
+            .measure
+            .width_in(Size::Small, offers.text())
+            .min(room);
+        let around = Rect {
+            x: rect.x - apart,
+            width: width.ceil() + side + 3.0 * apart,
+            ..rect
+        };
+        let radius = self.on.of(ROUND_A_TAB);
+        let is_pointed = self.is_pointed(around);
+        let is_open = self.opened == Some(who);
+        let behind = if is_pointed || is_open {
+            wear.lifted
+        } else {
+            self.behind
+        };
+        let ink = mixed(wear.text, wear.faint, 0.4);
+
+        if is_open {
+            self.on.fill(around, wear.lifted, radius);
+        }
+
+        self.on
+            .glow(("word", who), around, wear.lifted, radius, is_pointed);
+        self.on.left(
+            Rect {
+                width: width.ceil(),
+                ..rect
+            },
+            offers.text(),
+            Ink::of(ink, behind).small(),
+        );
+        self.on.icon_within(
+            Rect {
+                x: rect.x + width.ceil() + apart,
+                width: side,
+                ..rect
+            },
+            WORD_CHEVRON,
+            Icon::Down,
+            wear.faint,
+            behind,
+        );
+        self.target(who, around, Deed::Offer(offers.clone()), None);
+        self.ring(who, around);
+    }
+
+    pub(super) fn draw_what_is_said(&mut self, said: &Said<M>, rect: Rect, who: u64) {
+        let wear = *self.on.wear;
+        let size = if said.is_code {
+            Size::Code
+        } else {
+            Size::Plain
+        };
+        let ink = mixed(wear.text, wear.faint, SAID_SHARE);
+        let mut right = rect.right();
+
+        if let Some((icon, means)) = &said.beside {
+            let who = named((who, "beside"));
+            let sign = self.on.of(BUTTON_SIGN);
+            let around = self.on.of(BUTTON);
+            let at = Rect {
+                x: right - sign,
+                width: sign,
+                ..rect
+            };
+            let button = at.centered(around, around);
+            let is_pointed = self.is_pointed(button);
+            let behind = if is_pointed { wear.lifted } else { self.behind };
+
+            self.on.glow(
+                ("beside", who),
+                button,
+                wear.lifted,
+                self.on.of(RADIUS),
+                is_pointed,
+            );
+            self.on
+                .icon_within(at, BUTTON_SIGN, *icon, wear.faint, behind);
+            self.target(who, button, Deed::Say(means.clone()), None);
+            self.ring(who, button);
+            right = at.x - self.on.of(BEFORE_THE_BUTTON);
+        }
+
+        let room = (right - rect.x - self.orbit_room(said)).max(0.0);
+        let text = if self.on.measure.width_as(size, false, &said.text) > room {
+            self.on.measure.fitted_at_both_ends(&said.text, room, false)
+        } else {
+            said.text.clone()
+        };
+        let written = self.on.right(
+            Rect {
+                width: (right - rect.x).max(0.0),
+                ..rect
+            },
+            &text,
+            Ink::of(ink, self.behind).sized(size),
+        );
+
+        if said.is_working {
+            let side = self.on.of(ORBIT);
+            let at = Rect {
+                x: right - written - self.on.of(AFTER_THE_ORBIT) - side,
+                width: side,
+                ..rect
+            };
+
+            self.on.moving(vde_widgets::Moving::Orbit {
+                rect: at.centered(side, side),
+                tint: tint_of(wear.accent),
+            });
+        }
+    }
+
+    fn orbit_room(&self, said: &Said<M>) -> f32 {
+        if said.is_working {
+            self.on.of(ORBIT + AFTER_THE_ORBIT)
+        } else {
+            0.0
+        }
+    }
+
+    pub(super) fn draw_offering(
+        &mut self,
+        name: &str,
+        about: &Offers<M>,
+        control: &Setting<M>,
+        rect: Rect,
+        who: u64,
+    ) {
+        let wear = *self.on.wear;
+        let half = (rect.height / 2.0).round();
+        let nearer = self.on.of(3.0);
+        let at = self.room_of_the_control(control, "", rect);
+
+        self.on.left(
+            Rect {
+                y: rect.y + nearer,
+                width: (at.x - rect.x - self.on.of(ASIDE)).max(0.0),
+                height: half,
+                ..rect
+            },
+            name,
+            Ink::of(wear.text, self.behind),
+        );
+
+        let tall = line_height(Size::Small, self.on.measure);
+        let below = Rect {
+            y: (rect.y + half - nearer + (half - tall) / 2.0).round(),
+            width: (at.x - rect.x - self.on.of(ASIDE)).max(0.0),
+            height: tall,
+            ..rect
+        };
+
+        self.draw_the_word(about, below, named((who, "offering")));
+        self.draw_the_control(control, at, rect, who);
+    }
+}
+
+pub fn tall_of_the_switcher(measure: &Measure) -> f32 {
+    measure.of(SWITCHER).max(measure.plain.height)
+}
+
+pub fn wide_of_said<M>(said: &Said<M>, measure: &Measure) -> f32 {
+    let size = if said.is_code {
+        Size::Code
+    } else {
+        Size::Plain
+    };
+    let orbit = if said.is_working {
+        measure.of(ORBIT + AFTER_THE_ORBIT)
+    } else {
+        0.0
+    };
+    let button = said
+        .beside
+        .as_ref()
+        .map_or(0.0, |_| measure.of(BUTTON_SIGN + BEFORE_THE_BUTTON));
+
+    (measure.width_as(size, false, &said.text) + orbit + button).ceil()
+}
+
+const fn tint_of(colour: Rgb) -> vde_widgets::Tint {
+    vde_widgets::Tint::solid(colour)
+}

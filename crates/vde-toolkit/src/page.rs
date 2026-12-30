@@ -3,6 +3,7 @@ mod bars;
 mod canvas;
 mod editor;
 mod framed;
+mod offers;
 mod plates;
 mod sights;
 
@@ -15,15 +16,19 @@ use vde_widgets::{
     mixed, named, options_in, track_of, width_of_chords,
 };
 
-use self::bars::{LANE, leaves_room_for_a_bar};
 pub use self::{
     bars::{Bar, BarOf},
     canvas::{Canvases, Easel},
+    offers::TALL_DROP_DOWN,
+};
+use self::{
+    bars::{LANE, leaves_room_for_a_bar},
+    framed::{ROOMY, SNUG},
 };
 use crate::{
     editor::{Board, Viewports},
     element::{
-        Button, Cell, Choice, Crumb, Drawn, Drops, Element, Head, Item, Line, Many, Menus,
+        Button, Cell, Choice, Crumb, Drawn, Drops, Element, Head, Item, Line, Many, Menus, Offers,
         SecretTyping, Setting, Shuffle, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
         Written,
     },
@@ -162,6 +167,7 @@ pub enum Deed<M> {
         at: usize,
     },
     OpenTheMenu,
+    Offer(Offers<M>),
     Raise(&'static str),
     Nothing,
 }
@@ -207,6 +213,7 @@ struct Pen<'a, 'b, M> {
     behind: Rgb,
     raises: Option<&'static str>,
     picks: Option<(u64, usize)>,
+    opened: Option<u64>,
     region: Option<usize>,
     free_beside: f32,
     free_below: f32,
@@ -236,6 +243,30 @@ impl<M: Clone> Page<M> {
         root: &Element<M>,
         view: Rect,
         scrolled: f32,
+        look: &Look<'_>,
+        on: &mut Sketch<'_>,
+    ) -> Self {
+        Self::drawn_by(root, view, scrolled, (None, 0.0), look, on)
+    }
+
+    pub fn drawn_in_a_dialog(
+        root: &Element<M>,
+        view: Rect,
+        scrolled: f32,
+        opened: Option<u64>,
+        look: &Look<'_>,
+        on: &mut Sketch<'_>,
+    ) -> Self {
+        let free_beside = on.of(look.around.0);
+
+        Self::drawn_by(root, view, scrolled, (opened, free_beside), look, on)
+    }
+
+    fn drawn_by(
+        root: &Element<M>,
+        view: Rect,
+        scrolled: f32,
+        (opened, free_beside): (Option<u64>, f32),
         look: &Look<'_>,
         on: &mut Sketch<'_>,
     ) -> Self {
@@ -274,8 +305,9 @@ impl<M: Clone> Page<M> {
             behind,
             raises: None,
             picks: None,
+            opened,
             region: None,
-            free_beside: 0.0,
+            free_beside,
             free_below: 0.0,
             regions: Vec::new(),
             easels: Vec::new(),
@@ -367,6 +399,35 @@ impl<M: Clone> Page<M> {
             .region
             .and_then(|region| self.regions.get(region))
             .map_or(self.view, |region| region.view)
+    }
+
+    pub fn take_a_button(&mut self, within: Rect, rect: Rect, who: u64, means: M) {
+        self.regions.push(Region {
+            key: format!("button {who}"),
+            view: within,
+            scrolled: 0.0,
+            most: 0.0,
+            bar: None,
+        });
+        self.targets.push(Target {
+            who,
+            rect,
+            deed: Deed::Say(means),
+            menu: None,
+            wheeled: None,
+            told: None,
+            takes: None,
+            shuffled: None,
+            is_a_link: false,
+            region: Some(self.regions.len() - 1),
+        });
+    }
+
+    pub fn first_choice(&self) -> Option<u64> {
+        self.targets
+            .iter()
+            .find(|target| matches!(target.deed, Deed::Choose { .. }))
+            .map(|target| target.who)
     }
 
     pub fn taking_at(&self, x: f32, y: f32) -> Option<&Target<M>> {
@@ -539,7 +600,16 @@ impl<M: Clone> Pen<'_, '_, M> {
             } => self.draw_setting((name, about), control, undo.as_ref(), rect, who),
 
             Element::Framed(frame) => self.draw_the_frame(frame, rect, who),
-            Element::Rows(all) => self.draw_the_rows(all, rect, who),
+            Element::Rows(all) => self.draw_the_rows(all, ROOMY, rect, who),
+            Element::Snug(all) => self.draw_the_rows(all, SNUG, rect, who),
+            Element::Offering {
+                name,
+                about,
+                control,
+            } => self.draw_offering(name, about, control, rect, who),
+            Element::Switcher(choices, chosen) => {
+                self.draw_the_switcher(choices, *chosen, rect, who);
+            }
             Element::Spot(spot) => self.draw_a_spot(spot, rect, who),
             Element::Shown(shown) => self.draw_what_is_shown(shown, rect, who),
             Element::Sight(sight) => self.draw_a_sight(sight, rect, who),
@@ -1666,21 +1736,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         rect: Rect,
         who: u64,
     ) {
-        let wear = *self.on.wear;
-        let style = Style {
-            ground: self.behind,
-            inset: wear.lifted,
-            ..Style::of(&wear, self.on.measure)
-        };
-        let key = who.to_string();
-        let (wide, tall) = size_of(control, self.on.measure);
-
-        let at = Rect::new(
-            (rect.right() - wide.min(rect.width)).round(),
-            (rect.y + (rect.height - tall) / 2.0).round(),
-            wide.min(rect.width),
-            tall,
-        );
+        let at = self.room_of_the_control(control, name, rect);
 
         let undo_at = undo.map(|undo| {
             let side = self.on.of(UNDO);
@@ -1699,6 +1755,51 @@ impl<M: Clone> Pen<'_, '_, M> {
             rect,
             undo_at.map_or(at.x, |(_, undone)| undone.x),
         );
+        self.draw_the_control(control, at, rect, who);
+
+        if let Some((undo, undone)) = undo_at {
+            let who = named((who, "undo"));
+
+            draw_undo(
+                &who.to_string(),
+                undone,
+                self.behind,
+                self.is_pointed(undone),
+                self.on,
+            );
+            self.target(who, undone, Deed::Say(undo.clone()), None);
+        }
+    }
+
+    fn room_of_the_control(&self, control: &Setting<M>, name: &str, rect: Rect) -> Rect {
+        let (wanted, tall) = size_of(control, self.on.measure);
+        let room = match control {
+            Setting::Said(_) | Setting::Offers(_) if !name.is_empty() => {
+                let taken = self.on.measure.width_of(name).ceil() + self.on.of(ASIDE);
+
+                (rect.width - taken).max(0.0)
+            }
+
+            _ => rect.width,
+        };
+        let wide = wanted.min(room);
+
+        Rect::new(
+            (rect.right() - wide).round(),
+            (rect.y + (rect.height - tall) / 2.0).round(),
+            wide,
+            tall,
+        )
+    }
+
+    fn draw_the_control(&mut self, control: &Setting<M>, at: Rect, rect: Rect, who: u64) {
+        let wear = *self.on.wear;
+        let style = Style {
+            ground: self.behind,
+            inset: wear.lifted,
+            ..Style::of(&wear, self.on.measure)
+        };
+        let key = who.to_string();
 
         let (reached, deed) = match control {
             Setting::Switch { is_on, turned } => {
@@ -1802,25 +1903,29 @@ impl<M: Clone> Pen<'_, '_, M> {
                     .right(at, text, Ink::of(wear.faint, self.behind).small());
                 (Rect::default(), Deed::Nothing)
             }
+
+            Setting::Said(said) => {
+                self.draw_what_is_said(said, at, who);
+                return;
+            }
+
+            Setting::Offers(offers) => {
+                self.draw_the_drop_down(offers, at, who);
+                (at, Deed::Offer(offers.clone()))
+            }
+
+            Setting::Folds { is_open, turned } => {
+                let icon = if *is_open { Icon::Down } else { Icon::Right };
+
+                self.on.icon_within(at, ICON, icon, wear.faint, self.behind);
+                (rect, Deed::Say(turned.clone()))
+            }
         };
 
         self.ring(who, at);
 
         if reached.width > 0.0 {
             self.target(who, reached, deed, None);
-        }
-
-        if let Some((undo, undone)) = undo_at {
-            let who = named((who, "undo"));
-
-            draw_undo(
-                &who.to_string(),
-                undone,
-                self.behind,
-                self.is_pointed(undone),
-                self.on,
-            );
-            self.target(who, undone, Deed::Say(undo.clone()), None);
         }
     }
 
@@ -2143,6 +2248,12 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
         }
 
         Setting::Told(text) => (measure.width_in(Size::Small, text).ceil(), tall),
+        Setting::Said(said) => (offers::wide_of_said(said, measure), tall),
+        Setting::Offers(_) => (
+            measure.of(offers::DROP_DOWN),
+            measure.of(offers::TALL_DROP_DOWN).max(measure.plain.height),
+        ),
+        Setting::Folds { .. } => (measure.of(ICON), tall),
     }
 }
 
@@ -2241,6 +2352,9 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Middle(_)
         | Element::Framed(_)
         | Element::Rows(_)
+        | Element::Snug(_)
+        | Element::Offering { .. }
+        | Element::Switcher(..)
         | Element::Spot(_)
         | Element::Shown(_)
         | Element::Sight(_)
@@ -2279,7 +2393,10 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
             tall(inner, within, measure) + 2.0 * measure.of(*down)
         }
 
-        Element::Rows(all) => framed::tall_of_rows(all, width, measure),
+        Element::Rows(all) => framed::tall_of_rows(all, ROOMY, width, measure),
+        Element::Snug(all) => framed::tall_of_rows(all, SNUG, width, measure),
+        Element::Offering { .. } => row(TOLD_ROW),
+        Element::Switcher(..) => offers::tall_of_the_switcher(measure),
         Element::Spot(spot) => framed::tall_of_a_spot(spot, measure),
         Element::Shown(shown) => framed::tall_of_what_is_shown(shown, measure),
         Element::Sight(sight) => sights::tall_of_a_sight(sight, measure),
@@ -2319,7 +2436,11 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Entry(_) => row(ENTRY),
         Element::Line(_) => row(LINE),
         Element::Heads(_) | Element::Crumbs(..) => row(CONTROL),
-        Element::Setting { about, .. } if about.is_empty() => row(ROW),
+        Element::Setting { about, control, .. }
+            if about.is_empty() && !matches!(control, Setting::Offers(_)) =>
+        {
+            row(ROW)
+        }
         Element::Setting { .. } => row(TOLD_ROW),
         Element::Drawn(Drawn { tall, .. }) => measure.of(*tall),
         Element::Picture(_, side) => measure.of(*side),

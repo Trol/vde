@@ -3,13 +3,15 @@ use std::{process::ExitCode, rc::Rc, sync::Arc};
 use vde_core::{Chord, Key, Modifiers, Picture, Pixels, Rect, Size};
 use vde_theme::Appearance;
 use vde_toolkit::{
-    App, Button, Canvas, Cell, Chosen, Column, Command, Crumb, Desk, Drawn, Element, Head, Item,
-    Line, Many, Pick, Picks, Piece, Setting, Stroke, Tone,
+    App, Button, Canvas, Cell, Choice, Chosen, Column, Command, Crumb, Desk, Dialog, Drawn,
+    Element, Head, Item, Line, Many, Offer, Offers, Pick, Picks, Piece, Said, Setting, Stroke,
+    Tone,
     document::{Action, Document},
     widgets::{Icon, Number, Question},
 };
 
 const MANY: usize = 14;
+const FRUIT: [&str; 3] = ["An apple", "A pear", "A plum"];
 
 struct Gallery {
     name: String,
@@ -20,6 +22,10 @@ struct Gallery {
     presses: usize,
     chosen: Rc<Chosen>,
     picture: Picture,
+    is_asked_about: bool,
+    page: usize,
+    fruit: usize,
+    is_unfolded: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -34,9 +40,29 @@ enum Message {
     Forget,
     Picked(Pick),
     Stroke(Stroke),
+    AskAbout(bool),
+    Page(usize),
+    Fruit(usize),
+    Unfold,
 }
 
 impl Gallery {
+    fn fruit(&self) -> Offers<Message> {
+        Offers {
+            all: FRUIT
+                .into_iter()
+                .enumerate()
+                .map(|(place, text)| Offer {
+                    text: text.to_owned(),
+                    picture: None,
+                    means: Message::Fruit(place),
+                })
+                .collect(),
+            chosen: Some(self.fruit),
+            unless_chosen: String::new(),
+        }
+    }
+
     fn many(&self) -> Element<Message> {
         let chosen = Rc::clone(&self.chosen);
 
@@ -219,6 +245,7 @@ impl App for Gallery {
                 level,
                 drawn,
             ])),
+            Element::button("A dialog", Message::AskAbout(true)),
             Element::heading("A list"),
             item(Icon::Folder, "A folder", "today", false),
             item(Icon::File, "A file", "yesterday", true),
@@ -250,6 +277,64 @@ impl App for Gallery {
         ])
     }
 
+    fn dialog(&self) -> Option<Dialog<Message>> {
+        let pages = ["Rows", "Nothing"]
+            .into_iter()
+            .enumerate()
+            .map(|(place, text)| Choice {
+                text: text.to_owned(),
+                tone: Tone::Plain,
+                means: Message::Page(place),
+            })
+            .collect();
+        let value = Said {
+            beside: Some((Icon::Copy, Message::Greet)),
+            is_working: true,
+            ..Said::of("Said at the end")
+        };
+        let folds = Setting::Folds {
+            is_open: self.is_unfolded,
+            turned: Message::Unfold,
+        };
+        let mut rows = vec![
+            Element::setting("A list", "", Setting::Offers(self.fruit()), None),
+            Element::Offering {
+                name: "A word".to_owned(),
+                about: self.fruit(),
+                control: Setting::Said(Said::of("opens the same")),
+            },
+            Element::setting("A value", "", Setting::Said(value), None),
+            Element::setting("More", "", folds, None),
+        ];
+
+        if self.is_unfolded {
+            let code = Said {
+                is_code: true,
+                ..Said::of("755 · rwxr-xr-x")
+            };
+
+            rows.push(Element::setting("In code", "", Setting::Said(code), None));
+        }
+
+        let body = if self.page == 0 {
+            Element::Snug(rows)
+        } else {
+            Element::Spread
+        };
+
+        self.is_asked_about.then(|| Dialog {
+            title: "A dialog".to_owned(),
+            icon: Icon::Info,
+            view: Element::column(vec![
+                Element::Switcher(pages, Some(self.page)),
+                Element::scrolled("dialog", body),
+            ]),
+            wide: 440.0,
+            tall: 360.0,
+            closed: Message::AskAbout(false),
+        })
+    }
+
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Name(name) => self.name = name,
@@ -261,6 +346,10 @@ impl App for Gallery {
             Message::Stroke(Stroke::Ends) => desk.say("The picture was clicked"),
             Message::Stroke(_) => {}
             Message::Picked(pick) => Rc::make_mut(&mut self.chosen).take(&pick, MANY),
+            Message::AskAbout(is_asked_about) => self.is_asked_about = is_asked_about,
+            Message::Page(page) => self.page = page,
+            Message::Fruit(fruit) => self.fruit = fruit,
+            Message::Unfold => self.is_unfolded = !self.is_unfolded,
 
             Message::Greet => {
                 self.presses += 1;
@@ -301,6 +390,10 @@ fn main() -> ExitCode {
             presses: 0,
             chosen: Rc::default(),
             picture: shades(),
+            is_asked_about: false,
+            page: 0,
+            fruit: 0,
+            is_unfolded: false,
         }),
     )
 }

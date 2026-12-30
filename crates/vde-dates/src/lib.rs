@@ -144,6 +144,10 @@ impl Dates {
         self.day_and_month(date, self.short_months, " ")
     }
 
+    pub fn date_in_full(&self, date: Date) -> String {
+        self.with_the_year(date, self.months, self.between())
+    }
+
     pub fn date_in_short(&self, date: Date) -> String {
         self.with_the_year(date, self.short_months, " ")
     }

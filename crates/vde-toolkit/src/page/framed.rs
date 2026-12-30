@@ -9,13 +9,26 @@ const BESIDE_THE_SPOTS: f32 = 10.0;
 const ABOVE_THE_SPOTS: f32 = 14.0;
 const AROUND_THE_HEAD: (f32, f32) = (14.0, 6.0);
 const AROUND_THE_FOOT: (f32, f32) = (18.0, 6.0);
-const LEAST_ROW: f32 = 54.0;
 const BESIDE_A_ROW: f32 = 16.0;
-const ABOVE_A_ROW: f32 = 8.0;
 const FULL: f32 = 3.0;
 const BELOW_A_SPOT: f32 = 11.0;
 const BELOW_THE_TRACK: f32 = 10.0;
 const SIGN: f32 = 18.0;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Spacing {
+    least: f32,
+    above: f32,
+}
+
+pub const ROOMY: Spacing = Spacing {
+    least: 54.0,
+    above: 8.0,
+};
+pub const SNUG: Spacing = Spacing {
+    least: 42.0,
+    above: 1.0,
+};
 
 impl<M: Clone> Pen<'_, '_, M> {
     pub(super) fn draw_the_frame(&mut self, frame: &Frame<M>, rect: Rect, who: u64) {
@@ -128,7 +141,13 @@ impl<M: Clone> Pen<'_, '_, M> {
         height
     }
 
-    pub(super) fn draw_the_rows(&mut self, all: &[Element<M>], rect: Rect, who: u64) {
+    pub(super) fn draw_the_rows(
+        &mut self,
+        all: &[Element<M>],
+        spacing: Spacing,
+        rect: Rect,
+        who: u64,
+    ) {
         let radius = self.on.of(RADIUS + 4.0);
         let thin = self.on.thin();
         let line = self.on.wear.line;
@@ -144,7 +163,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         for (place, element) in all.iter().enumerate() {
             let width = (rect.width - 2.0 * beside).max(1.0);
             let inner = tall(element, width, self.on.measure);
-            let height = tall_of_a_row(element, width, self.on.measure);
+            let height = tall_of_a_row(element, spacing, width, self.on.measure);
 
             if place > 0 {
                 self.on
@@ -475,17 +494,17 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 }
 
-fn tall_of_a_row<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
-    (tall(element, width, measure) + 2.0 * measure.of(ABOVE_A_ROW))
-        .max(measure.of(LEAST_ROW))
+fn tall_of_a_row<M>(element: &Element<M>, spacing: Spacing, width: f32, measure: &Measure) -> f32 {
+    (tall(element, width, measure) + 2.0 * measure.of(spacing.above))
+        .max(measure.of(spacing.least))
         .round()
 }
 
-pub fn tall_of_rows<M>(all: &[Element<M>], width: f32, measure: &Measure) -> f32 {
+pub fn tall_of_rows<M>(all: &[Element<M>], spacing: Spacing, width: f32, measure: &Measure) -> f32 {
     let within = (width - 2.0 * measure.of(BESIDE_A_ROW)).max(1.0);
 
     all.iter()
-        .map(|element| tall_of_a_row(element, within, measure))
+        .map(|element| tall_of_a_row(element, spacing, within, measure))
         .sum()
 }
 

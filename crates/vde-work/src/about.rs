@@ -70,11 +70,7 @@ pub struct About {
 pub struct Names(HashMap<u32, String>);
 
 impl Whose {
-    pub const ALL: [(&str, Self); 3] = [
-        ("The owner may", Self::Owner),
-        ("The group may", Self::Group),
-        ("Everyone else may", Self::Others),
-    ];
+    pub const ALL: [Self; 3] = [Self::Owner, Self::Group, Self::Others];
 
     const fn shift(self) -> u32 {
         match self {
@@ -91,13 +87,11 @@ impl May {
     const WRITE: u32 = 2;
     const RUN: u32 = 1;
 
-    pub const fn name(self, is_folder: bool) -> &'static str {
-        match (self, is_folder) {
-            (Self::Nothing, _) => "Nothing",
-            (Self::Read, false) => "Read",
-            (Self::Read, true) => "Look inside",
-            (Self::Change, false) => "Read and write",
-            (Self::Change, true) => "Change",
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Nothing => "No access",
+            Self::Read => "Can view",
+            Self::Change => "Can view and change",
         }
     }
 

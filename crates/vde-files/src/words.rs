@@ -27,6 +27,37 @@ pub fn counted(items: usize) -> String {
     }
 }
 
+pub fn grouped(number: u64) -> String {
+    let digits = number.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+
+    for (place, digit) in digits.chars().enumerate() {
+        if place > 0 && (digits.len() - place) % 3 == 0 {
+            grouped.push(',');
+        }
+
+        grouped.push(digit);
+    }
+
+    grouped
+}
+
+pub fn dated(second: i64, now: &ZonedDateTime, dates: &Dates) -> String {
+    let Ok(then) = Timestamp::from_second(second) else {
+        return String::new();
+    };
+    let then = then.to_zoned_datetime(now.time_zone().clone());
+    let (day, time) = (then.date(), dates.time(then.time()));
+
+    if day == now.date() {
+        format!("Today, {time}")
+    } else if Some(day) == now.date().yesterday().ok() {
+        format!("Yesterday, {time}")
+    } else {
+        format!("{}, {time}", dates.date_in_full(day))
+    }
+}
+
 pub fn when(second: i64, now: &ZonedDateTime, dates: &Dates) -> String {
     let Ok(then) = Timestamp::from_second(second) else {
         return String::new();
@@ -50,7 +81,7 @@ mod tests {
     use jiff::{civil::date, tz::TimeZone};
     use vde_dates::Dates;
 
-    use super::{sized, when};
+    use super::{dated, grouped, sized, when};
 
     #[test]
     fn a_size_is_told_with_two_or_three_digits() {
@@ -65,6 +96,36 @@ mod tests {
         ] {
             assert_eq!(sized(bytes), told);
         }
+    }
+
+    #[test]
+    fn a_count_is_told_with_its_thousands_apart() {
+        for (number, told) in [
+            (7, "7"),
+            (999, "999"),
+            (1284, "1,284"),
+            (12_000_000, "12,000,000"),
+        ] {
+            assert_eq!(grouped(number), told);
+        }
+    }
+
+    #[test]
+    fn a_day_that_is_not_near_is_told_in_full() {
+        let at = |month, day| {
+            date(2026, month, day)
+                .at(9, 12, 0, 0)
+                .to_zoned_datetime(TimeZone::UTC)
+                .unwrap()
+        };
+        let now = at(3, 5);
+        let told = |then: jiff::ZonedDateTime| {
+            dated(then.timestamp().as_second(), &now, &Dates::default())
+        };
+
+        assert_eq!(told(at(3, 5)), "Today, 09:12");
+        assert_eq!(told(at(3, 4)), "Yesterday, 09:12");
+        assert_eq!(told(at(1, 3)), "3 January 2026, 09:12");
     }
 
     #[test]

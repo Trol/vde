@@ -136,6 +136,7 @@ pub enum Icon {
     Redo,
     Save,
     SaveAs,
+    Info,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

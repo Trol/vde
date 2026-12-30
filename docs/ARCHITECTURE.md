@@ -205,6 +205,10 @@ desktops only. The panel starts them, once: the session names a file that says s
 comes back after a crash finds it. The settings turn an entry off by a copy of one's own that hides it, and never change one of
 the system.
 
+**What is told about a file is read on another thread**, such as what a camera wrote into a picture (`vde-picture`) or how
+long a film is (`media.rs` of `vde-files`). Files are not trusted: these readers take only as many parts and bytes as they
+are set to, follow no place that lies outside the file, and leave out what they cannot make out.
+
 **Which program opens a kind of file is kept in the person's own `mimeapps.list`**, read and edited by `Openers` in `vde-programs`
 for both the file manager and the settings, leaving everything else in the file untouched.
 
@@ -469,6 +473,8 @@ Its look is vibeterm's, and its parts can be taken one by one.
   that opens again and again.
 - **Settings are a `Book`** for a program that wants no page of its own: sections and fields as data. The page, its search and
   its keyboard come from `Panel`.
+- **A dialog is drawn in its window**, not as a surface of its own: `App::dialog` says what it shows, and it has a bar, holds
+  the keys and the pointer, and lets menus, popups and questions rise above it. Whatever is behind it hears nothing.
 - **`vde-settings` draws its own pages** out of `Frame`, `Rows` and `Setting`. A row is made by a lens, a function to the one
   thing in the settings it changes: from it come what it shows, what it does and whether it can be put back. A page is made
   anew each time, so the search is all pages made and their rows sorted out.

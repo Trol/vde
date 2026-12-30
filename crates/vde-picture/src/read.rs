@@ -34,6 +34,36 @@ pub fn read(path: &Path, side: u32) -> Result<Pixels> {
         path: path.to_path_buf(),
         source,
     };
+    let (file, size) = opened(path)?;
+
+    if size > MOST_BYTES {
+        return Err(Error::TooBig {
+            path: path.to_path_buf(),
+            most: MOST_BYTES,
+        });
+    }
+
+    let mut bytes = Vec::new();
+
+    file.take(MOST_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+
+    if bytes.len() as u64 > MOST_BYTES {
+        return Err(Error::TooBig {
+            path: path.to_path_buf(),
+            most: MOST_BYTES,
+        });
+    }
+
+    decoded(&bytes, side)
+}
+
+pub fn opened(path: &Path) -> Result<(File, u64)> {
+    let failed = |source| Error::Read {
+        path: path.to_path_buf(),
+        source,
+    };
     let fd = openat(
         CWD,
         path,
@@ -50,30 +80,10 @@ pub fn read(path: &Path, side: u32) -> Result<Pixels> {
         });
     }
 
-    let size = u64::try_from(told.st_size).unwrap_or(u64::MAX);
-
-    if size > MOST_BYTES {
-        return Err(Error::TooBig {
-            path: path.to_path_buf(),
-            most: MOST_BYTES,
-        });
-    }
-
-    let mut bytes = Vec::new();
-    let file = File::from(fd);
-
-    file.take(MOST_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(failed)?;
-
-    if bytes.len() as u64 > MOST_BYTES {
-        return Err(Error::TooBig {
-            path: path.to_path_buf(),
-            most: MOST_BYTES,
-        });
-    }
-
-    decoded(&bytes, side)
+    Ok((
+        File::from(fd),
+        u64::try_from(told.st_size).unwrap_or(u64::MAX),
+    ))
 }
 
 pub fn decoded(bytes: &[u8], side: u32) -> Result<Pixels> {

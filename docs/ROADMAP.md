@@ -200,3 +200,5 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-files`: a terminal opened in a folder.
 - [M] `vde-files`: two folders beside each other, and several files renamed at once.
 - [S] `vde-files`: checksums among what is told of a file.
+- [S] `vde-files`: more in Properties: the version of a program and where it comes from, and who plays a song in MP4 or WAV.
+- [M] `vde-toolkit`: a dialog that is moved by its bar, or is a window of its own that stays while the window behind it is used.

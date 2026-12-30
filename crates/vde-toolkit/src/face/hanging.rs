@@ -18,7 +18,7 @@ impl<A: App> Face<A> {
         self.surface = at;
         self.pointed = at.map(|(x, y)| self.within_surface(x, y));
 
-        if !self.has_a_leaf() {
+        if !self.has_a_leaf() && self.dialog.is_none() {
             let tab = match self.part_at() {
                 Some(Part::Tab(tab)) => Some(tab),
                 _ => None,
@@ -91,7 +91,11 @@ impl<A: App> Face<A> {
     }
 
     pub fn pasted(&mut self, files: Files, text: String, now: Instant) {
-        if self.over.is_some() || self.is_typing_in_a_field() || self.is_writing() {
+        if self.over.is_some()
+            || self.dialog.is_some()
+            || self.is_typing_in_a_field()
+            || self.is_writing()
+        {
             self.paste(&text, now);
         } else {
             self.app.pasted(files, &mut self.desk);

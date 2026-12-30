@@ -21,6 +21,7 @@ use vde_work::{
 use crate::{
     admin::Pending,
     files::{Files, Message},
+    properties::{Asked, Properties},
     seen::Step,
     view,
 };
@@ -47,7 +48,7 @@ pub enum Deed {
     Weighs(u64, Weight, bool),
     Allow(Allowed),
     AllowInside,
-    ShowTheGroups,
+    Properties(Asked),
     LeaveAnyway,
     NotNow,
 }
@@ -95,7 +96,7 @@ pub struct Doing {
     pub troubles: Vec<String>,
     pub cut: Rc<HashSet<PathBuf>>,
     pub about: About,
-    pub shows_the_groups: bool,
+    pub properties: Option<Properties>,
     cut_number: u64,
     counting: Option<Arc<Going>>,
     undone: Vec<Vec<Done>>,
@@ -194,13 +195,8 @@ impl Files {
             Deed::Undo => self.undo(desk),
 
             Deed::TellAbout(paths) => self.tell_about(&paths, desk),
-            Deed::ShowTheGroups => self.doing.shows_the_groups = !self.doing.shows_the_groups,
-
-            Deed::Allow(allowed) => {
-                self.doing.shows_the_groups = false;
-                self.allow(vec![allowed], false, desk);
-            }
-
+            Deed::Properties(asked) => self.show_in_the_properties(asked, desk),
+            Deed::Allow(allowed) => self.allow(vec![allowed], false, desk),
             Deed::AllowInside => self.allow_inside(desk),
 
             Deed::Weighs(number, weight, is_counted) => {
@@ -267,13 +263,25 @@ impl Files {
         self.doing.last += 1;
 
         let number = self.doing.last;
-        let going = Arc::new(Going::new(|_| {}));
-        let (post, all, still) = (desk.post(), paths.to_vec(), Arc::clone(&going));
+        let about = About::of(paths, number);
 
-        self.doing.about = About::of(paths, number);
-        self.doing.shows_the_groups = false;
+        if about.all.is_empty() {
+            self.doing.properties = None;
+            desk.say("That is not there any more");
+            return;
+        }
+
+        let going = Arc::new(Going::new(|_| {}));
+        let (post, all, still) = (desk.post(), about.paths(), Arc::clone(&going));
+        let kinds = all.iter().map(|path| self.kind_of(path)).collect();
+
+        self.doing.about = about;
+        self.doing.properties = Some(Properties {
+            kinds,
+            ..Properties::default()
+        });
         self.doing.counting = Some(going);
-        desk.raise(view::ABOUT);
+        self.tell_the_facts(desk, number);
 
         thread::spawn(move || {
             let mut whole = Weight::default();
@@ -317,7 +325,7 @@ impl Files {
         };
         let allowed = Whose::ALL
             .into_iter()
-            .filter_map(|(_, whose)| Some(Allowed::To(whose, May::of(mode, whose)?)))
+            .filter_map(|whose| Some(Allowed::To(whose, May::of(mode, whose)?)))
             .chain(self.doing.about.shared(|one| one.group).map(Allowed::Group))
             .collect();
 
