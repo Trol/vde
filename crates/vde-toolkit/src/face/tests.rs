@@ -1830,3 +1830,499 @@ fn a_menu_that_goes_on_from_another_opens_where_that_one_was() {
 
     assert_ne!(at(&face), first);
 }
+
+#[derive(Clone, Debug, PartialEq)]
+enum GardenNews {
+    Written(String),
+    Dropped(Vec<PathBuf>),
+    Slid(f64),
+    Shifted(usize),
+    HideOwner,
+    Raise(&'static str),
+    Clicked,
+}
+
+#[derive(Default)]
+struct Garden {
+    leading: usize,
+    hides_owner: bool,
+    written: String,
+    dropped: Vec<Vec<PathBuf>>,
+    level: f64,
+    place: Place,
+}
+
+impl App for Garden {
+    type Message = GardenNews;
+
+    fn title(&self) -> String {
+        "Garden".to_owned()
+    }
+
+    fn place(&self) -> Place {
+        self.place
+    }
+
+    fn view(&self) -> Element<GardenNews> {
+        let header: Vec<Element<GardenNews>> = (0..self.leading)
+            .map(|at| Element::text(format!("Row {at}")))
+            .collect();
+        let mut items = vec![
+            Element::column(header),
+            Element::typing("main", &self.written, GardenNews::Written),
+        ];
+
+        if !self.hides_owner {
+            items.push(Element::button("Leaf", GardenNews::Clicked).raises("leaf"));
+            items.push(
+                Element::Item(Item {
+                    icon: None,
+                    picture: None,
+                    text: "Menu".to_owned(),
+                    tone: Tone::Plain,
+                    about: String::new(),
+                    is_chosen: false,
+                    means: None,
+                    menu: Some(Rc::new(|| {
+                        vec![vec![Entry {
+                            means: GardenNews::Clicked,
+                            icon: Icon::Open,
+                            text: "First".to_owned(),
+                            about: String::new(),
+                            chords: Vec::new(),
+                            marked: None,
+                        }]]
+                    })),
+                })
+                .told("Helpful tip"),
+            );
+        }
+
+        for at in 0..30 {
+            items.push(Element::text(format!("Filler {at}")));
+        }
+
+        Element::column(items)
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<GardenNews>> {
+        (name == "leaf").then(|| {
+            let mut field = match Element::typing("leaf_field", &self.written, GardenNews::Written)
+            {
+                Element::Typing(typing) => typing,
+                _ => unreachable!(),
+            };
+
+            field.takes_the_keys = true;
+
+            let slider = Element::Setting {
+                name: "Volume".to_owned(),
+                about: String::new(),
+                control: Setting::Slider {
+                    number: vde_widgets::Number {
+                        value: self.level,
+                        least: 0.0,
+                        most: 10.0,
+                        step: 1.0,
+                        unit: "",
+                        is_whole: true,
+                        is_slid: true,
+                        is_said_at_the_end: false,
+                    },
+                    slid: Rc::new(GardenNews::Slid),
+                },
+                undo: None,
+            };
+
+            Leaf {
+                view: Element::column(vec![
+                    Element::Typing(field),
+                    Element::button("Drop here", GardenNews::Clicked).takes(GardenNews::Dropped),
+                    Element::link("Visit", GardenNews::Clicked),
+                    slider,
+                ]),
+                wide: 220.0,
+                tallest: 260.0,
+            }
+        })
+    }
+
+    fn update(&mut self, message: GardenNews, desk: &mut Desk<GardenNews>) {
+        match message {
+            GardenNews::Written(text) => self.written = text,
+            GardenNews::Dropped(paths) => self.dropped.push(paths),
+            GardenNews::Slid(level) => self.level = level,
+            GardenNews::Shifted(leading) => self.leading = leading,
+            GardenNews::HideOwner => self.hides_owner = true,
+            GardenNews::Raise(name) => desk.raise(name),
+            GardenNews::Clicked => {}
+        }
+    }
+}
+
+fn garden(place: Place) -> (Face<Garden>, Instant) {
+    let now = Instant::now();
+    let mut face = Face::new(
+        Garden {
+            place,
+            ..Garden::default()
+        },
+        &Settings::default(),
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+
+    face.raises_menus = true;
+    face.settle(now);
+    (face, now)
+}
+
+fn middle_of(rect: Rect, margins: vde_wayland::Margins) -> (f64, f64) {
+    (
+        f64::from(rect.x + rect.width / 2.0) + f64::from(margins.left),
+        f64::from(rect.y + rect.height / 2.0) + f64::from(margins.top),
+    )
+}
+
+fn click_garden(face: &mut Face<Garden>, (x, y): (f64, f64), now: Instant) {
+    face.point(Pointed::Moved { x, y }, now);
+    face.point(
+        Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 0,
+        },
+        now,
+    );
+    face.point(
+        Pointed::Released {
+            button: PointerButton::Left,
+        },
+        now,
+    );
+}
+
+#[test]
+fn something_dropped_on_a_leaf_reaches_the_target_and_the_field_inside_it() {
+    let (mut face, now) = garden(Place::Window);
+    let margins = face.extent.margins();
+    let owner = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Raise("leaf")))
+        .unwrap()
+        .rect;
+
+    click_garden(&mut face, middle_of(owner, margins), now);
+
+    let rise = face.to_raise().unwrap();
+
+    face.is_put(Rect::new(40.0, 60.0, rise.card.width, rise.card.height));
+    face.settle(now);
+
+    let drop_target = face
+        .page
+        .targets
+        .iter()
+        .find(|target| target.takes.is_some())
+        .unwrap()
+        .rect;
+    let field = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Type { .. }))
+        .unwrap()
+        .rect;
+
+    let drop_at = middle_of(drop_target, margins);
+
+    assert!(face.hangs(Some(drop_at), now));
+
+    face.dropped(
+        Arrived {
+            from: Source::Dropped {
+                x: drop_at.0 as i32,
+                y: drop_at.1 as i32,
+            },
+            text: "/tmp/a".to_owned(),
+            files: vec![PathBuf::from("/tmp/a")],
+            are_cut: false,
+        },
+        now,
+    );
+
+    assert_eq!(face.app.dropped, [vec![PathBuf::from("/tmp/a")]]);
+
+    let field_at = middle_of(field, margins);
+
+    assert!(face.hangs(Some(field_at), now));
+
+    face.dropped(
+        Arrived {
+            from: Source::Dropped {
+                x: field_at.0 as i32,
+                y: field_at.1 as i32,
+            },
+            text: "hello".to_owned(),
+            files: Vec::new(),
+            are_cut: false,
+        },
+        now,
+    );
+
+    assert_eq!(face.app.written, "hello");
+}
+
+#[test]
+fn the_pointer_shape_over_a_leaf_or_menu_ignores_the_window_below_and_returns_after_closing() {
+    let (mut face, now) = garden(Place::Window);
+    let margins = face.extent.margins();
+    let main_field = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Type { .. }))
+        .unwrap()
+        .rect;
+    let owner = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Raise("leaf")))
+        .unwrap()
+        .rect;
+
+    click_garden(&mut face, middle_of(owner, margins), now);
+
+    let rise = face.to_raise().unwrap();
+
+    face.is_put(Rect::new(-18.0, 20.0, rise.card.width, rise.card.height));
+    face.settle(now);
+
+    let leaf_field = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Type { .. }))
+        .unwrap()
+        .rect;
+    let leaf_link = face
+        .page
+        .targets
+        .iter()
+        .find(|target| target.is_a_link)
+        .unwrap()
+        .rect;
+
+    let edge_point = (
+        f64::from(leaf_field.x + 2.0) + f64::from(margins.left),
+        f64::from(leaf_field.y + leaf_field.height / 2.0) + f64::from(margins.top),
+    );
+
+    assert!(face.extent.edges_at(edge_point.0, edge_point.1).is_some());
+
+    face.point(
+        Pointed::Moved {
+            x: edge_point.0,
+            y: edge_point.1,
+        },
+        now,
+    );
+
+    assert_eq!(face.shape(), PointerShape::Text);
+
+    let link_at = middle_of(leaf_link, margins);
+
+    face.point(
+        Pointed::Moved {
+            x: link_at.0,
+            y: link_at.1,
+        },
+        now,
+    );
+
+    assert_eq!(face.shape(), PointerShape::Hand);
+
+    let over_main_field = middle_of(main_field, margins);
+
+    face.point(
+        Pointed::Moved {
+            x: over_main_field.0,
+            y: over_main_field.1,
+        },
+        now,
+    );
+    face.close_what_is_raised(now);
+    face.settle(now);
+
+    assert_eq!(face.shape(), PointerShape::Text);
+
+    let menu_owner = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::OpenTheMenu))
+        .unwrap()
+        .rect;
+
+    click_garden(&mut face, middle_of(menu_owner, margins), now);
+    face.point(
+        Pointed::Moved {
+            x: over_main_field.0,
+            y: over_main_field.1,
+        },
+        now,
+    );
+
+    assert_eq!(face.shape(), PointerShape::Arrow);
+
+    face.close_what_is_raised(now);
+    face.settle(now);
+
+    assert_eq!(face.shape(), PointerShape::Text);
+}
+
+#[test]
+fn a_leaf_menu_and_hint_follow_their_owner_and_close_when_it_leaves_sight_or_goes() {
+    let (mut face, now) = garden(Place::Window);
+    let margins = face.extent.margins();
+    let owner = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Raise("leaf")))
+        .unwrap()
+        .rect;
+
+    click_garden(&mut face, middle_of(owner, margins), now);
+
+    let before = face.to_raise().unwrap().beside.unwrap().0;
+
+    face.say(GardenNews::Shifted(3), now);
+    face.settle(now);
+
+    let after = face.to_raise().unwrap().beside.unwrap().0;
+
+    assert!(after.y > before.y);
+
+    face.say(GardenNews::HideOwner, now);
+    face.settle(now);
+
+    assert_eq!(face.to_raise(), None);
+
+    let (mut face, now) = garden(Place::Window);
+    let margins = face.extent.margins();
+    let menu_owner = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::OpenTheMenu))
+        .unwrap()
+        .rect;
+
+    click_garden(&mut face, middle_of(menu_owner, margins), now);
+
+    let before = face.to_raise().unwrap().beside.unwrap().0;
+
+    face.say(GardenNews::Shifted(2), now);
+    face.settle(now);
+
+    let after = face.to_raise().unwrap().beside.unwrap().0;
+
+    assert!(after.y > before.y);
+
+    face.scrolled = 600.0;
+    face.is_stale = true;
+    face.settle(now);
+
+    assert_eq!(face.to_raise(), None);
+
+    let (mut face, now) = garden(Place::Window);
+    let margins = face.extent.margins();
+    let tip_owner = face
+        .page
+        .targets
+        .iter()
+        .find(|target| target.told.is_some())
+        .unwrap()
+        .rect;
+
+    let tip_at = middle_of(tip_owner, margins);
+
+    face.point(
+        Pointed::Moved {
+            x: tip_at.0,
+            y: tip_at.1,
+        },
+        now,
+    );
+
+    let due = face.until(now).unwrap();
+
+    face.go_on(due);
+
+    let before = face.to_raise().unwrap().beside.unwrap().0;
+
+    face.say(GardenNews::Shifted(2), due);
+    face.settle(due);
+
+    let after = face.to_raise().unwrap().beside.unwrap().0;
+
+    assert!(after.y > before.y);
+
+    face.scrolled = 600.0;
+    face.is_stale = true;
+    face.settle(due);
+
+    assert_eq!(face.to_raise(), None);
+}
+
+#[test]
+fn a_leaf_raised_from_another_thread_asks_for_no_grab_on_a_window_and_a_slider_in_a_leaf_is_dragged()
+ {
+    let (mut face, now) = garden(Place::Window);
+
+    face.desk.post().send(GardenNews::Raise("leaf"));
+    face.take_what_is_posted(now);
+    face.settle(now);
+
+    let rise = face.to_raise().unwrap();
+
+    assert!(!rise.takes_the_keys);
+
+    let margins = face.extent.margins();
+
+    face.is_put(Rect::new(40.0, 60.0, rise.card.width, rise.card.height));
+    face.settle(now);
+
+    let slider = face
+        .page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, Deed::Slide { .. }))
+        .unwrap()
+        .rect;
+    let slider_at = middle_of(slider, margins);
+
+    face.point(
+        Pointed::Moved {
+            x: slider_at.0,
+            y: slider_at.1,
+        },
+        now,
+    );
+
+    assert!(face.is_dragged_by_a_finger());
+
+    let (mut panel, now) = garden(Place::Panel {
+        edge: Edge::Bottom,
+        thickness: 42,
+    });
+
+    panel.desk.post().send(GardenNews::Raise("leaf"));
+    panel.take_what_is_posted(now);
+    panel.settle(now);
+
+    assert!(panel.to_raise().unwrap().takes_the_keys);
+}

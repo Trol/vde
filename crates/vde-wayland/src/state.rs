@@ -1,10 +1,11 @@
 use std::{
     fs::File,
     os::unix::fs::FileExt,
-    sync::mpsc::Sender,
+    sync::{Arc, mpsc::Sender},
     time::{Duration, Instant},
 };
 
+use parking_lot::Mutex;
 use vde_core::{Rect, Stroke};
 use vde_protocol::client::{
     vde_shell_surface_v1::{self, VdeShellSurfaceV1},
@@ -125,6 +126,38 @@ struct Scrolled {
     has_stopped: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct Serials {
+    any: Option<u32>,
+    pointed: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Pressed {
+    serials: Arc<Mutex<Serials>>,
+}
+
+impl Pressed {
+    pub fn record_key(&self, serial: u32) {
+        self.serials.lock().any = Some(serial);
+    }
+
+    pub fn record_pointer(&self, serial: u32) {
+        let mut serials = self.serials.lock();
+
+        serials.any = Some(serial);
+        serials.pointed = Some(serial);
+    }
+
+    pub fn any(&self) -> Option<u32> {
+        self.serials.lock().any
+    }
+
+    pub fn pointed(&self) -> Option<u32> {
+        self.serials.lock().pointed
+    }
+}
+
 #[derive(Debug)]
 pub struct State {
     pub(crate) events: Vec<Event>,
@@ -139,8 +172,7 @@ pub struct State {
     pub(crate) touch: Option<WlTouch>,
     pub(crate) shapes: Option<WpCursorShapeManagerV1>,
     pub(crate) shape: Option<WpCursorShapeDeviceV1>,
-    pub(crate) entered: u32,
-    pub(crate) serial: u32,
+    pub(crate) entered: Option<u32>,
     pub(crate) scale: u32,
     pub(crate) has_fractional_scale: bool,
     pub(crate) is_configured: bool,
@@ -153,16 +185,22 @@ pub struct State {
     pending: Configured,
     scrolled: Scrolled,
     touched: Touch,
-    pub(crate) pressed: u32,
+    pub(crate) pressed: Pressed,
     pub(crate) carrier: Option<Carrier>,
     pub(crate) has_dropped: bool,
     is_wanted: bool,
     pub(crate) is_pointed_at: bool,
-    has_the_keys: bool,
+    pub(crate) has_the_keys: bool,
 }
 
 impl State {
-    pub fn new(arrived: Sender<Arrived>, waker: Waker, set_to: SetTo, clerk: Clerk) -> Self {
+    pub fn new(
+        arrived: Sender<Arrived>,
+        waker: Waker,
+        set_to: SetTo,
+        clerk: Clerk,
+        pressed: Pressed,
+    ) -> Self {
         Self {
             events: Vec::new(),
             surface: None,
@@ -176,8 +214,7 @@ impl State {
             touch: None,
             shapes: None,
             shape: None,
-            entered: 0,
-            serial: 0,
+            entered: None,
             scale: SCALE_ONE,
             has_fractional_scale: false,
             is_configured: false,
@@ -190,7 +227,7 @@ impl State {
             pending: Configured::default(),
             scrolled: Scrolled::default(),
             touched: Touch::default(),
-            pressed: 0,
+            pressed,
             carrier: None,
             has_dropped: false,
             is_wanted: false,
@@ -640,16 +677,13 @@ impl Dispatch<WlKeyboard, ()> for State {
                 }
             }
 
-            wl_keyboard::Event::Enter {
-                serial, surface, ..
-            } => {
+            wl_keyboard::Event::Enter { surface, .. } => {
                 state.has_the_keys = state.is_ours(&surface);
 
                 if !state.has_the_keys {
                     return;
                 }
 
-                state.serial = serial;
                 state.events.push(Event::Focused(true));
             }
 
@@ -667,8 +701,6 @@ impl Dispatch<WlKeyboard, ()> for State {
                 state: WEnum::Value(pressed),
                 ..
             } if state.has_the_keys => {
-                state.serial = serial;
-
                 if pressed == wl_keyboard::KeyState::Released {
                     if state.repeat.as_ref().is_some_and(|held| held.code == key) {
                         state.repeat = None;
@@ -677,6 +709,8 @@ impl Dispatch<WlKeyboard, ()> for State {
                     state.stroke(key, Stroke::Release);
                     return;
                 }
+
+                state.pressed.record_key(serial);
 
                 let repeats = state.keys.once_read().is_some_and(|keys| keys.repeats(key));
 
@@ -691,11 +725,11 @@ impl Dispatch<WlKeyboard, ()> for State {
             }
 
             wl_keyboard::Event::Modifiers {
-                serial,
                 mods_depressed,
                 mods_latched,
                 mods_locked,
                 group,
+                ..
             } => {
                 let held = state.keys.hold(Weights {
                     pressed: mods_depressed,
@@ -705,7 +739,6 @@ impl Dispatch<WlKeyboard, ()> for State {
                 });
 
                 if state.has_the_keys {
-                    state.serial = serial;
                     state.events.extend(held.map(Event::Held));
                 }
             }
@@ -745,7 +778,7 @@ impl Dispatch<WlPointer, ()> for State {
                     return;
                 }
 
-                state.entered = serial;
+                state.entered = Some(serial);
                 state.events.push(Event::Pointer(Pointed::Moved {
                     x: surface_x,
                     y: surface_y,
@@ -782,10 +815,8 @@ impl Dispatch<WlPointer, ()> for State {
                     return;
                 };
 
-                state.serial = serial;
-
                 if pressed == ButtonState::Pressed {
-                    state.pressed = serial;
+                    state.pressed.record_pointer(serial);
                 }
 
                 state
@@ -874,17 +905,14 @@ impl Dispatch<WlTouch, ()> for State {
                 let is_ours = state.is_ours(&surface);
 
                 if is_ours {
-                    state.serial = serial;
-                    state.pressed = serial;
+                    state.pressed.record_pointer(serial);
                 }
 
                 state.touched.down(id, x, y, time, is_ours);
             }
 
-            wl_touch::Event::Up { serial, id, .. } => {
-                if state.touched.up(id) {
-                    state.serial = serial;
-                }
+            wl_touch::Event::Up { id, .. } => {
+                state.touched.up(id);
             }
 
             wl_touch::Event::Motion { id, x, y, .. } => {

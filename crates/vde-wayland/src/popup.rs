@@ -30,7 +30,7 @@ pub(crate) struct Raised {
 impl Spot {
     pub(crate) fn taken(
         self,
-        (of, pressed): (&Frame, u32),
+        (of, pressed): (&Frame, Option<u32>),
         surface: &WlSurface,
         (base, seat): (&XdgWmBase, &WlSeat),
         queue: &QueueHandle<State>,
@@ -50,7 +50,11 @@ impl Spot {
         }
 
         if self.takes_the_keys {
-            popup.grab(seat, pressed);
+            match (of, pressed) {
+                (_, Some(serial)) => popup.grab(seat, serial),
+                (Frame::Part(_), None) => popup.grab(seat, 0),
+                (_, None) => {}
+            }
         }
 
         positioner.destroy();

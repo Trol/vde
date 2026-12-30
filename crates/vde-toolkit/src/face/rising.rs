@@ -19,6 +19,7 @@ pub struct Rise {
     pub number: u64,
     pub card: Rect,
     pub beside: Option<(Rect, Edge)>,
+    pub at: Option<(f32, f32)>,
     pub takes_the_keys: bool,
 }
 
@@ -30,6 +31,7 @@ pub struct Open<M> {
     beside: Option<Rect>,
     focused: Option<u64>,
     scrolled: f32,
+    takes_the_keys: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,32 +55,103 @@ impl<A: App> Face<A> {
             return None;
         }
 
-        let rise = |card, beside, takes_the_keys| Rise {
+        let rise = |card, beside, at, takes_the_keys| Rise {
             number: self.menus,
             card,
             beside,
+            at,
             takes_the_keys,
         };
         let away = self.away_from_the_edge();
 
         match (&self.over, &self.hint) {
             (Some(Over::Menu(menu)), _) => Some(rise(
-                menu.card(self.room_for_menus(), &self.measure),
+                menu.card(
+                    Self::unconstrained_room(),
+                    self.measure_for_what_is_raised(),
+                ),
                 self.menu_beside.map(|beside| (beside, away)),
-                true,
+                self.menu_at.filter(|_| self.menu_beside.is_none()),
+                self.menu_takes_the_keys,
             )),
             (Some(Over::Leaf(open)), _) => Some(rise(
                 self.card_of(open),
                 open.beside.map(|beside| (beside, away)),
-                true,
+                None,
+                open.takes_the_keys,
             )),
             (None, Some(hint)) if hint.is_shown => Some(rise(
                 self.card_of_a_hint(&hint.text),
                 Some((self.beside(hint.beside), away)),
+                None,
                 false,
             )),
             _ => None,
         }
+    }
+
+    pub(super) fn takes_the_keys_now(&self) -> bool {
+        !(self.is_taking_posted && self.app.place() == Place::Window)
+    }
+
+    pub(super) fn follow_raised_owner(&mut self, page: Option<&Page<A::Message>>) -> bool {
+        if let Some(Over::Leaf(open)) = &mut self.over {
+            if open.beside.is_some() {
+                let (who, name) = (open.who, open.name);
+
+                let found = page.and_then(|page| {
+                    page.visible_of(who)
+                        .map(|rect| (who, rect))
+                        .or_else(|| page.visible_raising(name))
+                });
+
+                if let Some((who, rect)) = found {
+                    let beside = self.beside(rect);
+
+                    if let Some(Over::Leaf(open)) = &mut self.over {
+                        open.who = who;
+                        open.beside = Some(beside);
+                    }
+                } else {
+                    self.leave_what_is_raised();
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if matches!(self.over, Some(Over::Menu(_)))
+            && let Some(who) = self.menu_of
+        {
+            if let Some(rect) = page.and_then(|page| page.visible_of(who)) {
+                if self.menu_beside.is_some() {
+                    self.menu_beside = Some(self.beside(rect));
+                } else if let (Some(at), Some(owner_at)) =
+                    (&mut self.menu_at, &mut self.menu_owner_at)
+                {
+                    at.0 += rect.x - owner_at.0;
+                    at.1 += rect.y - owner_at.1;
+                    *owner_at = (rect.x, rect.y);
+                }
+            } else {
+                self.leave_what_is_raised();
+                return true;
+            }
+
+            return false;
+        }
+
+        if let Some(hint) = &mut self.hint {
+            if let Some(rect) = page.and_then(|page| page.visible_of(hint.who)) {
+                hint.beside = rect;
+            } else {
+                self.hint = None;
+                self.clear_risen_scale();
+            }
+        }
+
+        false
     }
 
     pub fn is_put(&mut self, card: Rect) {
@@ -116,6 +189,11 @@ impl<A: App> Face<A> {
                 self.view = self.app.view();
             }
 
+            self.menu_of = None;
+            self.menu_beside = None;
+            self.menu_at = None;
+            self.menu_owner_at = None;
+            self.clear_risen_scale();
             self.is_stale = true;
         }
     }
@@ -128,12 +206,14 @@ impl<A: App> Face<A> {
 
     pub(super) fn begin_to_rise(&mut self) {
         self.menus += 1;
-        self.put = None;
+        self.clear_risen_scale();
         self.hint = None;
         self.is_stale = true;
     }
 
     pub(super) fn raise_a_leaf(&mut self, name: &'static str, who: u64, beside: Option<Rect>) {
+        let takes_the_keys = self.takes_the_keys_now();
+
         self.leave_what_is_raised();
 
         self.app.leaf_turned(name, true, &mut self.desk);
@@ -152,6 +232,7 @@ impl<A: App> Face<A> {
             beside,
             focused: self.focused.take(),
             scrolled: std::mem::take(&mut self.scrolled),
+            takes_the_keys,
         })));
         self.was_there.clear();
         self.speed = None;
@@ -211,12 +292,16 @@ impl<A: App> Face<A> {
         }
     }
 
-    pub(super) fn room_for_menus(&self) -> Rect {
+    const fn unconstrained_room() -> Rect {
         const FAR: f32 = 1e5;
 
+        Rect::new(-FAR, -FAR, 2.0 * FAR, 2.0 * FAR)
+    }
+
+    pub(super) fn room_for_menus(&self) -> Rect {
         match self.put {
-            Some(card) => Menu::<A::Message>::window_for(card, &self.measure),
-            None if self.raises_menus => Rect::new(-FAR, -FAR, 2.0 * FAR, 2.0 * FAR),
+            Some(card) => Menu::<A::Message>::window_for(card, self.measure_for_what_is_raised()),
+            None if self.raises_menus => Self::unconstrained_room(),
             None => self.room.window,
         }
     }
@@ -242,7 +327,7 @@ impl<A: App> Face<A> {
             Some((who, text, beside)) if !text.is_empty() => {
                 if was_shown {
                     self.menus += 1;
-                    self.put = None;
+                    self.clear_risen_scale();
                     self.is_stale = true;
                 }
 
@@ -255,7 +340,13 @@ impl<A: App> Face<A> {
                 });
             }
 
-            _ => self.hint = None,
+            _ => {
+                if was_shown {
+                    self.clear_risen_scale();
+                }
+
+                self.hint = None;
+            }
         }
     }
 
@@ -269,7 +360,7 @@ impl<A: App> Face<A> {
     pub(super) fn show_the_hint(&mut self, now: Instant) {
         if self.hint_due().is_some_and(|due| due <= now) {
             self.menus += 1;
-            self.put = None;
+            self.clear_risen_scale();
             self.menu_beside = None;
             self.is_stale = true;
 
@@ -317,20 +408,33 @@ impl<A: App> Face<A> {
 
     fn card_of(&self, open: &Open<A::Message>) -> Rect {
         let around = (AROUND_A_LEAF, AROUND_A_LEAF);
-        let width = self.measure.of(open.leaf.wide).round();
-        let tallest = self.measure.of(open.leaf.tallest);
+        let measure = self.measure_for_what_is_raised();
+        let width = measure.of(open.leaf.wide).round();
+        let tallest = measure.of(open.leaf.tallest);
+        let ratio = self.risen_factor() / self.extent.factor();
 
         let height = if stretches(&open.leaf.view) {
             tallest
         } else {
-            Page::height_of(&open.leaf.view, width, around, &self.measure).min(tallest)
+            Page::height_of(&open.leaf.view, width, around, measure).min(tallest)
         };
 
         match open.beside {
-            Some(beside) => Rect::new(beside.x, beside.bottom(), width, height.ceil()),
+            Some(beside) => Rect::new(
+                (beside.x * ratio).round(),
+                (beside.bottom() * ratio).round(),
+                width,
+                height.ceil(),
+            ),
 
             None => {
-                let centred = self.room.window.centered(width, height.ceil());
+                let window = Rect::new(
+                    self.room.window.x * ratio,
+                    self.room.window.y * ratio,
+                    self.room.window.width * ratio,
+                    self.room.window.height * ratio,
+                );
+                let centred = window.centered(width, height.ceil());
 
                 Rect {
                     x: centred.x.round(),
@@ -342,15 +446,11 @@ impl<A: App> Face<A> {
     }
 
     fn card_of_a_hint(&self, text: &str) -> Rect {
-        let width = self.measure.width_in(Size::Small, text) + 2.0 * self.measure.of(9.0);
-        let height = self.measure.small.height + 2.0 * self.measure.of(5.0);
+        let measure = self.measure_for_what_is_raised();
+        let width = measure.width_in(Size::Small, text) + 2.0 * measure.of(9.0);
+        let height = measure.small.height + 2.0 * measure.of(5.0);
 
-        Rect::new(
-            0.0,
-            0.0,
-            width.min(self.measure.of(420.0)).ceil(),
-            height.ceil(),
-        )
+        Rect::new(0.0, 0.0, width.min(measure.of(420.0)).ceil(), height.ceil())
     }
 
     pub(super) fn draw_what_is_raised(&mut self, on: &mut Sketch<'_>) {
@@ -380,7 +480,7 @@ impl<A: App> Face<A> {
                         fields: &self.fields,
                         regions: &self.regions,
                         band: None,
-                        hung: None,
+                        hung: self.hung,
                         striking: self.striking,
                         shuffled: self.shuffled(),
                         raised: None,

@@ -9,8 +9,7 @@ use vde_config::{Settings, Text};
 use vde_core::{Modifiers, Secret};
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
-    Clipboard, Configured, Event, Files, Margins, Opening, Pointed, PointerButton, PointerShape,
-    Shown, Source, States, Touched,
+    Clipboard, Configured, Event, Files, Margins, Opening, Pointed, Shown, Source, States,
 };
 use vde_widgets::Stand;
 
@@ -25,7 +24,7 @@ use crate::{
     raised::Raised,
     sheets::Sheets,
     stage::{Picture, Stage},
-    touch::{Finger, Touch},
+    touch::{Surface, Touch},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +41,6 @@ pub struct Window<A: App> {
     format: u32,
     ended: Option<Ended>,
     touch: Touch,
-    is_dragging: bool,
     raised: Option<Raised>,
     stage: Stage,
     desktop: Rc<Desktop>,
@@ -100,7 +98,6 @@ impl<A: App> Window<A> {
             format,
             ended: None,
             touch: Touch::default(),
-            is_dragging: false,
             raised: None,
             stage: Stage::on(wire.canvas(), format),
             desktop,
@@ -152,8 +149,12 @@ impl<A: App> Window<A> {
 
         self.face.go_on(now);
         self.do_what_is_wished();
-        self.raise_what_is_open()?;
+        self.fit_the_page();
+        self.face.settle(now);
+        self.raise_what_is_open(now)?;
+        self.sync_pointer(now);
         self.draw(now)?;
+        self.place_the_composing();
         self.stage.show();
 
         if let Some(raised) = &mut self.raised {
@@ -164,9 +165,7 @@ impl<A: App> Window<A> {
 
         let now = Instant::now();
 
-        if let Some(finger) = self.touch.rested(now) {
-            self.feel(finger, now);
-        }
+        self.rest_the_finger(now);
 
         if self.desktop.has_news() {
             self.do_as_the_desktop();
@@ -223,7 +222,6 @@ impl<A: App> Window<A> {
 
         self.raised = None;
         self.touch = Touch::default();
-        self.is_dragging = false;
         self.face.point(Pointed::Left, now);
         self.face.holds(Modifiers::NONE);
         self.stage = Stage::on(wire.canvas(), self.format);
@@ -258,33 +256,81 @@ impl<A: App> Window<A> {
         let now = Instant::now();
         let is_on_the_menu = raised.wire.is_pointed_at();
         let is_below = self.wire.is_pointed_at();
+        let is_offered_above = raised.wire.is_offered_to();
+        let is_offered_below = self.wire.is_offered_to();
+        let is_composing_above = raised.wire.is_composing();
+        let is_composing_below = self.wire.is_composing();
+        let has_keys_above = raised.wire.has_the_keys();
+        let has_keys_below = self.wire.has_the_keys();
         let has_left = |event: &Event| matches!(event, Event::Pointer(Pointed::Left));
+        let drag_left = |event: &Event| matches!(event, Event::Offered { at: None });
+        let compose_left =
+            |event: &Event| matches!(event, Event::Composing { text } if text.is_empty());
+        let held_only = |event: &Event| matches!(event, Event::Held(_));
 
         for event in above {
-            if !(is_below && has_left(&event)) {
-                raised.hear(event, &mut self.face, now);
+            if is_below && has_left(&event)
+                || is_offered_below && drag_left(&event)
+                || is_composing_below && compose_left(&event)
+                || has_keys_below && !has_keys_above && held_only(&event)
+            {
+                continue;
+            }
+
+            let is_pointer = matches!(event, Event::Pointer(_));
+
+            raised.hear(
+                event,
+                &mut self.face,
+                &mut self.touch,
+                |factor| self.renderer.letters().measure(factor),
+                now,
+            );
+
+            if is_pointer && raised.wire.is_pointed_at() {
+                self.face.settle(now);
+                raised.wire.point_with(self.face.shape());
             }
         }
 
-        raised.wire.point_with(PointerShape::Arrow);
+        if raised.wire.is_pointed_at() {
+            self.face.settle(now);
+            raised.wire.point_with(self.face.shape());
+        }
+
+        self.do_what_is_wished();
 
         for event in below {
-            if !(is_on_the_menu && has_left(&event)) {
-                self.hear(event, now);
+            if is_on_the_menu && has_left(&event)
+                || is_offered_above && drag_left(&event)
+                || is_composing_above && compose_left(&event)
+                || has_keys_above && !has_keys_below && held_only(&event)
+            {
+                continue;
             }
+
+            self.hear(event, now);
         }
 
         Ok(())
     }
 
-    fn raise_what_is_open(&mut self) -> Result<()> {
+    fn raise_what_is_open(&mut self, now: Instant) -> Result<()> {
         let rise = self.face.to_raise();
+        let was_closed = self
+            .raised
+            .take_if(|raised| rise.is_none_or(|rise| !raised.is_of(rise.number)))
+            .is_some();
 
-        self.raised
-            .take_if(|raised| rise.is_none_or(|rise| !raised.is_of(rise.number)));
+        if was_closed && let Some(finger) = self.touch.cancel(Surface::Popup) {
+            self.touch
+                .feel(&mut self.face, finger, |x, y| (x, y), 1.0, now);
+        }
 
         match (&mut self.raised, rise) {
-            (Some(raised), Some(rise)) => raised.follow(rise, self.face.extent.factor()),
+            (Some(raised), Some(rise)) => {
+                raised.follow(rise, self.face.extent.factor(), self.face.risen_factor());
+            }
 
             (None, Some(rise)) => {
                 self.raised = Some(Raised::over(&mut self.face, rise, &self.wire, self.format)?);
@@ -294,6 +340,18 @@ impl<A: App> Window<A> {
         }
 
         Ok(())
+    }
+
+    fn sync_pointer(&mut self, now: Instant) {
+        self.face.settle(now);
+
+        if let Some(raised) = &mut self.raised
+            && raised.wire.is_pointed_at()
+        {
+            raised.wire.point_with(self.face.shape());
+        } else if self.wire.is_pointed_at() {
+            self.wire.point_with(self.face.shape());
+        }
     }
 
     fn until(&self, now: Instant) -> Option<Instant> {
@@ -406,6 +464,17 @@ impl<A: App> Window<A> {
     }
 
     fn place_the_composing(&self) {
+        if let (Some(raised), Some(at)) = (&self.raised, self.face.risen_typed_at) {
+            let (x, y, width, height) = raised.composing_rect(at, self.face.extent);
+
+            raised.wire.compose_at(x, y, width, height);
+
+            let (x, y, width, height) = raised.composing_rect_on_window(at, self.face.extent);
+
+            self.wire.compose_at(x, y, width, height);
+            return;
+        }
+
         let window = self.face.extent.window();
         let factor = self.face.extent.factor();
 
@@ -442,10 +511,22 @@ impl<A: App> Window<A> {
 
             Event::Pointer(pointed) => {
                 self.face.point(pointed, now);
+                self.face.settle(now);
                 self.wire.point_with(self.face.shape());
             }
 
-            Event::Touch(touched) => self.touched(touched, now),
+            Event::Touch(touched) => {
+                let factor = self.face.extent.factor();
+
+                self.touch.hear(
+                    Surface::Window,
+                    touched,
+                    &mut self.face,
+                    |x, y| (x, y),
+                    factor,
+                    now,
+                );
+            }
 
             Event::Key(event) => {
                 self.face.typed(&event, now);
@@ -484,7 +565,8 @@ impl<A: App> Window<A> {
                 self.wire.take_what_hangs(takes);
             }
 
-            _ => {}
+            Event::Presented { .. } | Event::Focused(_) | Event::Carried(_) | Event::Dragged(_) => {
+            }
         }
 
         self.do_what_is_wished();
@@ -531,54 +613,31 @@ impl<A: App> Window<A> {
         self.face.fits(extent, None);
     }
 
-    fn touched(&mut self, touched: Touched, now: Instant) {
-        if let Some(finger) = self.touch.felt(touched, now) {
-            self.feel(finger, now);
-        }
-    }
+    fn rest_the_finger(&mut self, now: Instant) {
+        let Some((on, finger)) = self.touch.rested(now) else {
+            return;
+        };
 
-    fn feel(&mut self, finger: Finger, now: Instant) {
-        match finger {
-            Finger::Down { x, y, at } => {
-                self.face.move_to(Some((x, y)), now);
-                self.is_dragging = self.face.is_dragged_by_a_finger();
+        match on {
+            Surface::Window => {
+                let factor = self.face.extent.factor();
 
-                if self.is_dragging {
-                    self.face.press(PointerButton::Left, at, now);
-                }
+                self.touch
+                    .feel(&mut self.face, finger, |x, y| (x, y), factor, now);
             }
 
-            Finger::Moved { x, y, .. } if self.is_dragging => {
-                self.face.move_to(Some((x, y)), now);
-            }
+            Surface::Popup => {
+                if let Some(raised) = &self.raised {
+                    let extent = self.face.extent;
+                    let factor = raised.factor(extent);
 
-            Finger::Moved { down, .. } => {
-                let by = (-down * f64::from(self.face.extent.factor())) as f32;
-
-                self.face.scroll(by, true, now);
-                self.face.remember(by, now);
-            }
-
-            Finger::Tapped { x, y, at } => {
-                self.face.move_to(Some((x, y)), now);
-
-                if !std::mem::take(&mut self.is_dragging) {
-                    self.face.press(PointerButton::Left, at, now);
-                }
-
-                self.face.release(PointerButton::Left, now);
-                self.face.move_to(None, now);
-            }
-
-            Finger::Held { .. } if self.is_dragging => {}
-            Finger::Held { .. } => self.face.press(PointerButton::Right, 0, now),
-
-            Finger::Lifted | Finger::Cancelled => {
-                if std::mem::take(&mut self.is_dragging) {
-                    self.face.release(PointerButton::Left, now);
-                    self.face.move_to(None, now);
-                } else {
-                    self.face.is_let_go_by_the_finger(now);
+                    self.touch.feel(
+                        &mut self.face,
+                        finger,
+                        |x, y| raised.on_window(extent, x, y),
+                        factor,
+                        now,
+                    );
                 }
             }
         }
@@ -607,7 +666,13 @@ impl<A: App> Window<A> {
                         are_cut: false,
                     };
 
-                    self.wire.carry_files(&files, seen.as_deref());
+                    if let Some(raised) = &mut self.raised
+                        && (raised.wire.is_pointed_at() || self.touch.on() == Some(Surface::Popup))
+                    {
+                        raised.wire.carry_files(&files, seen.as_deref());
+                    } else {
+                        self.wire.carry_files(&files, seen.as_deref());
+                    }
                 }
 
                 Wish::PasteFiles => {

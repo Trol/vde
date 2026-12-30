@@ -101,10 +101,11 @@ pub struct Face<A: App> {
     pub risen: Vec<Shape>,
     pub raises_menus: bool,
     pub typed_at: Option<Rect>,
+    pub risen_typed_at: Option<Rect>,
     pub composing: Secret,
     pub desk: Desk<A::Message>,
     view: Element<A::Message>,
-    page: Page<A::Message>,
+    pub(crate) page: Page<A::Message>,
     chrome: Option<Chrome>,
     room: Room,
     panel: Option<Panel>,
@@ -114,9 +115,15 @@ pub struct Face<A: App> {
     menus: u64,
     menu_of: Option<u64>,
     menu_beside: Option<Rect>,
+    menu_at: Option<(f32, f32)>,
+    menu_owner_at: Option<(f32, f32)>,
+    menu_takes_the_keys: bool,
+    is_taking_posted: bool,
     offered_at: Option<(f32, f32)>,
     has_just_picked: bool,
     put: Option<Rect>,
+    risen_scale: Option<u32>,
+    risen_measure: Option<Measure>,
     has_closed: Option<(u64, Instant)>,
     hint: Option<Hint>,
     message: Option<Message>,
@@ -138,7 +145,7 @@ pub struct Face<A: App> {
     hung: Option<u64>,
     striking: Option<u64>,
     pressed: Option<Press>,
-    scrolled: f32,
+    pub(crate) scrolled: f32,
     left_at: HashMap<String, f32>,
     shown: String,
     unscrolled: f32,
@@ -146,7 +153,7 @@ pub struct Face<A: App> {
     is_let_go: bool,
     moves: Vec<(Instant, f32)>,
     steps_at: Option<Instant>,
-    is_stale: bool,
+    pub(crate) is_stale: bool,
     is_unseen: bool,
     is_risen_unseen: bool,
 }
@@ -195,6 +202,7 @@ impl<A: App> Face<A> {
             risen: Vec::new(),
             raises_menus: false,
             typed_at: None,
+            risen_typed_at: None,
             composing: Secret::default(),
             desk,
             page: Page::default(),
@@ -207,9 +215,15 @@ impl<A: App> Face<A> {
             menus: 0,
             menu_of: None,
             menu_beside: None,
+            menu_at: None,
+            menu_owner_at: None,
+            menu_takes_the_keys: true,
+            is_taking_posted: false,
             offered_at: None,
             has_just_picked: false,
             put: None,
+            risen_scale: None,
+            risen_measure: None,
             has_closed: None,
             hint: None,
             message: None,
@@ -259,6 +273,64 @@ impl<A: App> Face<A> {
 
     pub const fn what_is_raised_is_seen(&mut self) {
         self.is_risen_unseen = false;
+    }
+
+    pub const fn what_is_raised_needs_a_frame(&mut self) {
+        self.is_risen_unseen = true;
+    }
+
+    pub fn risen_scaled(&mut self, scale: u32, measure: Measure) {
+        self.risen_scale = Some(scale);
+        self.risen_measure = Some(measure);
+        self.pointed = self.surface.map(|(x, y)| self.within_surface(x, y));
+        self.is_stale = true;
+        self.is_risen_unseen = true;
+    }
+
+    pub fn risen_scale(&self) -> u32 {
+        self.risen_scale.unwrap_or(self.extent.scale)
+    }
+
+    pub fn risen_factor(&self) -> f32 {
+        self.risen_scale() as f32 / SCALE_ONE as f32
+    }
+
+    pub(super) fn measure_for_what_is_raised(&self) -> &Measure {
+        self.risen_measure.as_ref().unwrap_or(&self.measure)
+    }
+
+    pub(super) fn measure_for_the_page(&self) -> &Measure {
+        if self.has_a_leaf() {
+            self.measure_for_what_is_raised()
+        } else {
+            &self.measure
+        }
+    }
+
+    pub(super) const fn is_using_risen_scale(&self) -> bool {
+        self.raises_menus && matches!(self.over, Some(Over::Menu(_) | Over::Leaf(_)))
+    }
+
+    pub(super) fn within_surface(&self, x: f64, y: f64) -> (f32, f32) {
+        let margins = self.extent.margins();
+        let scale = if self.is_using_risen_scale() {
+            self.risen_scale()
+        } else {
+            self.extent.scale
+        };
+        let factor = f64::from(scale) / f64::from(SCALE_ONE);
+
+        (
+            ((x - f64::from(margins.left)) * factor) as f32,
+            ((y - f64::from(margins.top)) * factor) as f32,
+        )
+    }
+
+    pub(super) fn clear_risen_scale(&mut self) {
+        self.risen_scale = None;
+        self.risen_measure = None;
+        self.put = None;
+        self.pointed = self.surface.map(|(x, y)| self.within_surface(x, y));
     }
 
     const fn band(&self) -> Option<Band> {
@@ -367,9 +439,13 @@ impl<A: App> Face<A> {
     }
 
     pub fn take_what_is_posted(&mut self, now: Instant) {
+        self.is_taking_posted = true;
+
         while let Ok(message) = self.desk.posted.try_recv() {
             self.say(message, now);
         }
+
+        self.is_taking_posted = false;
     }
 
     pub fn say(&mut self, message: A::Message, now: Instant) {
@@ -812,6 +888,11 @@ impl<A: App> Face<A> {
                 &mut on,
             );
 
+            if self.follow_raised_owner(Some(&page)) {
+                self.sketch(now);
+                return;
+            }
+
             if !self.has_a_leaf() {
                 self.scrolled = page.scrolled;
                 self.page = page;
@@ -822,8 +903,15 @@ impl<A: App> Face<A> {
                     return;
                 }
             }
-        } else if !self.has_a_leaf() {
-            self.page = Page::default();
+        } else {
+            if self.follow_raised_owner(None) {
+                self.sketch(now);
+                return;
+            }
+
+            if !self.has_a_leaf() {
+                self.page = Page::default();
+            }
         }
 
         if let Place::Panel { edge, .. } = self.app.place() {
@@ -873,15 +961,18 @@ impl<A: App> Face<A> {
         self.shapes = on.shapes;
 
         if self.to_raise().is_some() {
-            let measure = self.measure.clone();
+            let measure = self.measure_for_what_is_raised().clone();
             let composing = std::mem::take(&mut self.composing);
             let mut on = Sketch::new(&wear, &measure);
 
             on.composing = composing.reveal();
             self.draw_what_is_raised(&mut on);
+            self.risen_typed_at = on.typed_at;
             self.is_risen_unseen |= on.shapes != self.risen;
             self.risen = on.shapes;
             self.composing = composing;
+        } else {
+            self.risen_typed_at = None;
         }
     }
 

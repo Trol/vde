@@ -414,7 +414,11 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **An application is an `App`**: its state, `view`, which says what is shown, and `update`, which is told what was
   done. What it asks of the desktop goes through `Desk`. Another thread reaches it by a `Post`.
 - **What opens from a panel is an element too.** A `Leaf` is a page of its own in a popup beside what raised it, and
-  `told` names what the pointer rests on. Both, like menus, have a surface of their own and reach past the window.
+  `told` names what the pointer rests on. Both, like menus, have a surface of their own and reach past the window. That
+  surface hears fingers, input methods, drops, its own screen's scale and the pointer's shape just as the window does,
+  follows what raised it when it moves and closes if that leaves sight. A popup grab or a copy names the press that
+  caused it, shared across a window and its popups; a leaf raised without a press on a window asks for no grab, while
+  one of a shell part still does so the compositor gives it the keys.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
 - **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper, notices or an overlay. It is

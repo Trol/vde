@@ -16,24 +16,26 @@ impl<A: App> Face<A> {
     pub fn hangs(&mut self, at: Option<(f64, f64)>, now: Instant) -> bool {
         self.settle(now);
         self.surface = at;
-        self.pointed = at.map(|(x, y)| self.extent.within(x, y));
+        self.pointed = at.map(|(x, y)| self.within_surface(x, y));
 
-        let tab = match self.part_at() {
-            Some(Part::Tab(tab)) => Some(tab),
-            _ => None,
-        };
-        let is_another = self
-            .app
-            .tabs()
-            .is_some_and(|tabs| tab.is_some_and(|tab| tabs.focused().id != tab));
+        if !self.has_a_leaf() {
+            let tab = match self.part_at() {
+                Some(Part::Tab(tab)) => Some(tab),
+                _ => None,
+            };
+            let is_another = self
+                .app
+                .tabs()
+                .is_some_and(|tabs| tab.is_some_and(|tab| tabs.focused().id != tab));
 
-        if let Some(tab) = tab.filter(|_| is_another) {
-            self.ask_for_a_tab(TabAsked::Focus(tab), now);
+            if let Some(tab) = tab.filter(|_| is_another) {
+                self.ask_for_a_tab(TabAsked::Focus(tab), now);
+            }
         }
 
         let hung = self
             .pointed
-            .filter(|_| self.over.is_none())
+            .filter(|_| !self.is_covered())
             .and_then(|(x, y)| Some(self.page.taking_at(x, y)?.who));
 
         if hung != self.hung {
@@ -91,10 +93,11 @@ impl<A: App> Face<A> {
         let wished = offered
             .at
             .map(|(x, y)| self.extent.within(x.into(), y.into()));
+        let pointed = self.surface.map(|(x, y)| self.extent.within(x, y));
 
         let at = wished
             .or(self.offered_at.filter(|_| self.has_just_picked))
-            .or(self.pointed)
+            .or(pointed)
             .unwrap_or((window.width / 2.0, window.height / 2.0));
 
         let goes_on_from = self
@@ -105,15 +108,18 @@ impl<A: App> Face<A> {
         self.begin_to_rise();
         self.menu_of = goes_on_from.map(|(who, _)| who);
         self.menu_beside = goes_on_from.map(|(_, rect)| self.beside(rect));
+        self.menu_owner_at = goes_on_from.map(|(_, rect)| (rect.x, rect.y));
+        self.menu_takes_the_keys = self.takes_the_keys_now();
 
         let at = goes_on_from.map_or(at, |(_, rect)| (rect.x, rect.bottom()));
 
+        self.menu_at = Some(at);
         self.offered_at = Some(at);
         self.over = Menu::of(offered.menu, at).map(Over::Menu);
     }
 
     pub(super) fn carry_what_is_chosen(&mut self, list: u64, from: (f32, f32), (x, y): (f32, f32)) {
-        if (x - from.0).hypot(y - from.1) < self.measure.of(CARRIES_AFTER) {
+        if (x - from.0).hypot(y - from.1) < self.measure_for_the_page().of(CARRIES_AFTER) {
             return;
         }
 

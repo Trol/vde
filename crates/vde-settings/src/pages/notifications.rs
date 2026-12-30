@@ -188,11 +188,15 @@ mod tests {
 
             if name == "Mail" {
                 assert!(*is_on);
+
                 change.make(&mut settings);
+
                 assert!(settings.notifications.is_silenced("Mail"));
             } else if name == "Chat" {
                 assert!(!*is_on);
+
                 change.make(&mut settings);
+
                 assert!(!settings.notifications.is_silenced("Chat"));
             }
         }

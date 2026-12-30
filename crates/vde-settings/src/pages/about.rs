@@ -103,6 +103,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             Element::setting(name, "", Setting::Told(shown), None),
         )
     };
+
     let rows = vec![
         told(
             "VDE",
@@ -229,12 +230,15 @@ fn processor_in(text: &str) -> Option<String> {
 
         match key {
             "processor" => count += 1,
+
             "model name" if model.is_none() && !value.is_empty() => {
                 model = Some(collapsed(value));
             }
+
             "Model" | "Hardware" | "uarch" if fallback.is_none() && !value.is_empty() => {
                 fallback = Some(collapsed(value));
             }
+
             _ => {}
         }
     }

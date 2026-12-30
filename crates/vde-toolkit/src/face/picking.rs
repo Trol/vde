@@ -173,7 +173,8 @@ impl<A: App> Face<A> {
 
         let to = (x - listed.rect.x, y - listed.rect.y);
         let has_moved = band.has_moved
-            || (to.0 - band.from.0).hypot(to.1 - band.from.1) > self.measure.of(MOVES_A_BAND);
+            || (to.0 - band.from.0).hypot(to.1 - band.from.1)
+                > self.measure_for_the_page().of(MOVES_A_BAND);
 
         let band = Band {
             to,
@@ -275,7 +276,7 @@ impl<A: App> Face<A> {
 
                 Some((who, listed.rect_of(at)))
             });
-        let aside = self.measure.of(20.0);
+        let aside = self.measure_for_the_page().of(20.0);
 
         match item {
             Some((who, rect)) => {
@@ -305,9 +306,11 @@ impl<A: App> Face<A> {
                 continue;
             }
 
-            let scrolled = self
-                .page
-                .scrolled_to(list, listed.rect_of(at), self.measure.of(MARGIN));
+            let scrolled = self.page.scrolled_to(
+                list,
+                listed.rect_of(at),
+                self.measure_for_the_page().of(MARGIN),
+            );
 
             match self.page.region_of(list) {
                 Some(region) if region.scrolled != scrolled => {

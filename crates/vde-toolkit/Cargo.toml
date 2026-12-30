@@ -21,5 +21,9 @@ vde-wayland.workspace = true
 vde-widgets.workspace = true
 zbus.workspace = true
 
+[dev-dependencies]
+wayland-protocols = { workspace = true, features = ["client", "server", "staging", "unstable"] }
+wayland-server.workspace = true
+
 [lints]
 workspace = true

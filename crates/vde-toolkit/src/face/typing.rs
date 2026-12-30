@@ -65,6 +65,7 @@ impl<A: App> Face<A> {
 
     fn type_over(&mut self, event: &KeyEvent, now: Instant) -> bool {
         let window = self.room_for_menus();
+        let raised_measure = self.measure_for_what_is_raised().clone();
 
         if let Some(Over::Palette(palette)) = &self.over
             && let Some(means) = palette.meant_beside(event).cloned()
@@ -86,7 +87,7 @@ impl<A: App> Face<A> {
                 return leaves;
             }
 
-            Some(Over::Menu(menu)) => menu.typed(event, window, &self.measure),
+            Some(Over::Menu(menu)) => menu.typed(event, window, &raised_measure),
 
             Some(Over::Palette(_)) if is_pasting(event) => {
                 self.wish(Wish::Paste);
@@ -271,7 +272,9 @@ impl<A: App> Face<A> {
         self.is_led_by_keys = true;
 
         if let Some(who) = self.focused {
-            let scrolled = self.page.scrolled_to_show(who, self.measure.of(MARGIN));
+            let scrolled = self
+                .page
+                .scrolled_to_show(who, self.measure_for_the_page().of(MARGIN));
 
             match self.page.region_of(who) {
                 Some(region) => {
@@ -328,7 +331,10 @@ impl<A: App> Face<A> {
 
     fn open_a_menu_at(&mut self, who: u64) {
         if let Some(rect) = self.page.of(who).map(|target| target.rect) {
-            let at = (rect.x + self.measure.of(MARGIN), rect.bottom());
+            let at = (
+                rect.x + self.measure_for_the_page().of(MARGIN),
+                rect.bottom(),
+            );
 
             self.open_the_menu(who, at, true);
         }

@@ -190,6 +190,7 @@ fn row_of(kind: Kind, defaults: &Defaults) -> Row {
         .into_iter()
         .map(|program| (program.name.clone(), program.id.clone()))
         .collect();
+
     let menu = Rc::new(move || {
         let entries = options
             .iter()

@@ -1,6 +1,6 @@
 use std::{
     io,
-    os::fd::BorrowedFd,
+    os::{fd::BorrowedFd, unix::net::UnixStream},
     path::PathBuf,
     sync::mpsc::{Receiver, channel},
     time::{Duration, Instant},
@@ -62,7 +62,7 @@ use crate::{
     keyboard::SetTo,
     pointer::{Pointer, Themes, scale_factor_of},
     popup::Spot,
-    state::State,
+    state::{Pressed, State},
     station::{Frame, Screen, Station},
 };
 
@@ -171,6 +171,17 @@ impl Wire {
             .map_err(|source| Error::NoCompositor { source })
     }
 
+    pub fn over(stream: UnixStream, set_to: SetTo) -> Result<Self> {
+        Connection::from_socket(stream)
+            .map(|connection| Self {
+                clerk: Clerk::at(&connection),
+                themes: Themes::at(&connection),
+                connection,
+                set_to,
+            })
+            .map_err(|source| Error::NoCompositor { source })
+    }
+
     #[must_use]
     pub fn writing(self, what: Writes) -> Self {
         self.clerk.writes(what);
@@ -256,6 +267,18 @@ impl Window {
         self.state.is_pointed_at
     }
 
+    pub const fn has_the_keys(&self) -> bool {
+        self.state.has_the_keys
+    }
+
+    pub fn is_composing(&self) -> bool {
+        self.state.clerk.is_composing_on(self.surface())
+    }
+
+    pub fn is_offered_to(&self) -> bool {
+        self.state.clerk.is_offered_to(self.surface())
+    }
+
     pub fn put_at(&self) -> Rect {
         self.state.put_at
     }
@@ -284,7 +307,11 @@ impl Window {
             None => Waker::new()?,
         };
 
-        let mut state = State::new(arrived, waker, wire.set_to, wire.clerk.clone());
+        let pressed = match &role {
+            Role::Popup(of, _) => of.state.pressed.clone(),
+            Role::Window | Role::Station(_, _) => Pressed::default(),
+        };
+        let mut state = State::new(arrived, waker, wire.set_to, wire.clerk.clone(), pressed);
 
         let compositor: WlCompositor = globals
             .bind(&handle, 4..=6, ())
@@ -319,7 +346,7 @@ impl Window {
             Role::Popup(of, spot) => {
                 let base = based()?;
                 let raised = spot.taken(
-                    (&of.canvas.frame, of.state.serial),
+                    (&of.canvas.frame, of.state.pressed.any()),
                     &surface,
                     (&base, &seat),
                     &handle,
@@ -566,7 +593,7 @@ impl Window {
         if let Some((shape, entered, factor)) = self.pointer_shape
             && self.state.shape.is_none()
             && self.state.is_pointed_at
-            && entered == self.state.entered
+            && Some(entered) == self.state.entered
             && factor != scale_factor_of(self.state.scale)
         {
             self.point_with(shape);
@@ -749,9 +776,12 @@ impl Window {
             carrier.hang(top, at);
         }
 
-        self.state
-            .clerk
-            .start_a_drag(&carrier.source, self.surface(), self.state.pressed);
+        if let Some(serial) = self.state.pressed.pointed() {
+            self.state
+                .clerk
+                .start_a_drag(&carrier.source, self.surface(), serial);
+        }
+
         self.state.has_dropped = false;
         self.state.carrier = Some(carrier.clone());
         carrier
@@ -768,20 +798,20 @@ impl Window {
     }
 
     pub fn start_moving(&self) {
-        if let Some(top) = &self.top {
-            top._move(&self.seat, self.state.pressed);
+        if let (Some(top), Some(serial)) = (&self.top, self.state.pressed.pointed()) {
+            top._move(&self.seat, serial);
         }
     }
 
     pub fn start_resizing(&self, sides: Sides) {
-        if let Some(top) = &self.top {
-            top.resize(&self.seat, self.state.pressed, edge_of(sides));
+        if let (Some(top), Some(serial)) = (&self.top, self.state.pressed.pointed()) {
+            top.resize(&self.seat, serial, edge_of(sides));
         }
     }
 
     pub fn show_menu(&self, x: i32, y: i32) {
-        if let Some(top) = &self.top {
-            top.show_window_menu(&self.seat, self.state.pressed, x, y);
+        if let (Some(top), Some(serial)) = (&self.top, self.state.pressed.any()) {
+            top.show_window_menu(&self.seat, serial, x, y);
         }
     }
 
@@ -808,7 +838,9 @@ impl Window {
     }
 
     pub fn point_with(&mut self, shape: PointerShape) {
-        let entered = self.state.entered;
+        let Some(entered) = self.state.entered.filter(|_| self.state.is_pointed_at) else {
+            return;
+        };
         let factor = scale_factor_of(self.state.scale);
 
         if self.pointer_shape == Some((shape, entered, factor)) {
@@ -832,15 +864,18 @@ impl Window {
     }
 
     pub fn copy(&mut self, clipboard: Clipboard, text: &str) {
-        let State { clerk, serial, .. } = &self.state;
+        let Some(serial) = self.state.pressed.any() else {
+            return;
+        };
+        let State { clerk, .. } = &self.state;
 
         match (clipboard, &self.primary) {
             (Clipboard::Clipboard, _) => {
-                clerk.copy(&self.data_manager, Given::of_text(text), *serial);
+                clerk.copy(&self.data_manager, Given::of_text(text), serial);
             }
 
             (Clipboard::Primary, Some(manager)) => {
-                clerk.copy_as_primary(manager, Given::of_text(text), *serial);
+                clerk.copy_as_primary(manager, Given::of_text(text), serial);
             }
 
             (Clipboard::Primary, None) => {}
@@ -859,11 +894,11 @@ impl Window {
     }
 
     pub fn copy_files(&mut self, files: &Files) {
-        self.state.clerk.copy(
-            &self.data_manager,
-            Given::of_files(files),
-            self.state.serial,
-        );
+        if let Some(serial) = self.state.pressed.any() {
+            self.state
+                .clerk
+                .copy(&self.data_manager, Given::of_files(files), serial);
+        }
     }
 
     pub fn paste_files(&mut self) -> Option<Files> {
@@ -878,7 +913,9 @@ impl Window {
     }
 
     pub fn forget_the_cut(&mut self) {
-        self.state.clerk.forget_the_cut(self.state.serial);
+        if let Some(serial) = self.state.pressed.any() {
+            self.state.clerk.forget_the_cut(serial);
+        }
     }
 
     pub fn leave_cut(&mut self, paths: Vec<PathBuf>) {
@@ -891,6 +928,10 @@ impl Window {
     }
 
     pub fn carry_files(&mut self, files: &Files, seen: Option<&Pixels>) {
+        let Some(serial) = self.state.pressed.pointed() else {
+            return;
+        };
+
         self.carried = seen
             .zip(self.shm.as_ref())
             .and_then(|(pixels, shm)| Seen::of(pixels, shm, &self.canvas));
@@ -902,7 +943,7 @@ impl Window {
                 self.surface(),
                 self.carried.as_ref().map(|seen| &seen.surface),
             ),
-            self.state.pressed,
+            serial,
         );
 
         if let Some(seen) = &self.carried {
@@ -1049,3 +1090,6 @@ pub fn is_ready(ready: BorrowedFd<'_>) -> bool {
 
     poll(&mut watched, Some(&Timespec::default())) != Ok(0)
 }
+
+#[cfg(test)]
+mod tests;

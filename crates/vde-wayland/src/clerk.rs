@@ -183,6 +183,19 @@ impl Clerk {
         }
     }
 
+    pub fn is_composing_on(&self, surface: &WlSurface) -> bool {
+        self.office.lock().desk.composing.on.as_ref() == Some(surface)
+    }
+
+    pub fn is_offered_to(&self, surface: &WlSurface) -> bool {
+        self.office
+            .lock()
+            .desk
+            .drop
+            .as_ref()
+            .is_some_and(|drop| drop.surface == *surface && drop.is_wanted)
+    }
+
     pub fn compose_at(&self, on: &WlSurface, at: (i32, i32, i32, i32)) {
         let mut office = self.office.lock();
 

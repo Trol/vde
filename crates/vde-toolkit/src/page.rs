@@ -320,6 +320,25 @@ impl<M: Clone> Page<M> {
         self.targets.iter().find(|target| target.who == who)
     }
 
+    pub fn visible_of(&self, who: u64) -> Option<Rect> {
+        let target = self.of(who)?;
+        let view = self.view_of(target).shared_with(&self.view);
+
+        let seen = target.rect.shared_with(&view);
+
+        (seen.width > 0.0 && seen.height > 0.0).then_some(target.rect)
+    }
+
+    pub fn visible_raising(&self, name: &'static str) -> Option<(u64, Rect)> {
+        let target = self
+            .targets
+            .iter()
+            .find(|target| matches!(target.deed, Deed::Raise(raised) if raised == name))?;
+        let rect = self.visible_of(target.who)?;
+
+        Some((target.who, rect))
+    }
+
     pub fn place_in_the_order(&self, who: u64, (x, y): (f32, f32)) -> usize {
         let others: Vec<(f32, f32)> = self
             .targets

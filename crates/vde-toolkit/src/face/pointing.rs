@@ -42,7 +42,12 @@ impl<A: App> Face<A> {
             Pointed::Scrolled {
                 down, is_smooth, ..
             } => {
-                let by = down * PIXELS_A_LINE * f64::from(self.extent.factor());
+                let factor = if self.is_using_risen_scale() {
+                    self.risen_factor()
+                } else {
+                    self.extent.factor()
+                };
+                let by = down * PIXELS_A_LINE * f64::from(factor);
 
                 self.scroll(
                     if is_smooth { by } else { by * FASTER } as f32,
@@ -124,8 +129,10 @@ impl<A: App> Face<A> {
         self.speed = None;
         self.is_stale = true;
 
+        let measure = self.measure_for_what_is_raised().clone();
+
         match &mut self.over {
-            Some(Over::Menu(menu)) => menu.scroll(by, at, for_menus, &self.measure),
+            Some(Over::Menu(menu)) => menu.scroll(by, at, for_menus, &measure),
 
             Some(Over::Palette(palette)) => {
                 palette.scroll(by, at, is_by_hand, &room, &self.measure);
@@ -168,7 +175,7 @@ impl<A: App> Face<A> {
     fn wheel(&mut self, wheeled: &Turned<A::Message, i32>, by: f32, now: Instant) {
         const PARTS: f32 = 120.0;
 
-        let turned = self.unscrolled + by / self.measure.of(PIXELS_A_NOTCH);
+        let turned = self.unscrolled + by / self.measure_for_the_page().of(PIXELS_A_NOTCH);
         let turned = (turned * PARTS).round() / PARTS;
         let notches = turned.trunc();
 
@@ -188,7 +195,7 @@ impl<A: App> Face<A> {
         let has_moved = self.surface.is_some() && self.surface != surface;
 
         self.surface = surface;
-        self.pointed = surface.map(|(x, y)| self.extent.within(x, y));
+        self.pointed = surface.map(|(x, y)| self.within_surface(x, y));
 
         if let Some(holding) = self.holding {
             self.drag(holding, now);
@@ -198,11 +205,12 @@ impl<A: App> Face<A> {
         self.is_stale |= self.bar_below() != bar_before;
 
         let (room, for_menus) = (self.room, self.room_for_menus());
+        let raised_measure = self.measure_for_what_is_raised().clone();
         let at = self.pointed;
 
         match (&mut self.over, at) {
             (Some(Over::Menu(menu)), Some((x, y))) => {
-                self.is_stale |= menu.point(x, y, for_menus, &self.measure);
+                self.is_stale |= menu.point(x, y, for_menus, &raised_measure);
             }
 
             (Some(Over::Palette(palette)), Some((x, y))) if has_moved => {
@@ -374,7 +382,7 @@ impl<A: App> Face<A> {
     }
 
     fn shuffle(&mut self, (x, y): (f32, f32), now: Instant) {
-        let far = self.measure.of(SHUFFLES_AFTER);
+        let far = self.measure_for_the_page().of(SHUFFLES_AFTER);
         let Some(Holding::Shuffled {
             who,
             from,
@@ -454,6 +462,8 @@ impl<A: App> Face<A> {
     }
 
     fn put_the_cursor(&mut self, who: u64, x: f32, keeps_the_other_end: bool) {
+        let measure = self.measure_for_the_page().clone();
+
         if let Some(Deed::Type {
             key, field, typed, ..
         }) = self.deed(who)
@@ -461,13 +471,13 @@ impl<A: App> Face<A> {
         {
             match (written, typed) {
                 (Field::Plain(written), Typed::Plain(_)) => {
-                    let cursor = cursor_at(written, field, x, &self.measure);
+                    let cursor = cursor_at(written, field, x, &measure);
 
                     written.put_the_cursor(cursor, keeps_the_other_end);
                 }
 
                 (Field::Secret(written), Typed::Secret { is_hidden, .. }) => {
-                    let cursor = secret_cursor_at(written, is_hidden, field, x, &self.measure);
+                    let cursor = secret_cursor_at(written, is_hidden, field, x, &measure);
 
                     written.put_the_cursor(cursor, keeps_the_other_end);
                 }
@@ -478,7 +488,7 @@ impl<A: App> Face<A> {
     }
 
     fn is_again(&mut self, at: u32, (x, y): (f32, f32)) -> bool {
-        let near = AGAIN_AS_NEAR_AS * self.measure.scale;
+        let near = AGAIN_AS_NEAR_AS * self.measure_for_the_page().scale;
         let is_again = self.pressed.take().is_some_and(|last| {
             at.wrapping_sub(last.at) < AGAIN_WITHIN && (last.x - x).hypot(last.y - y) < near
         });
@@ -532,6 +542,7 @@ impl<A: App> Face<A> {
         now: Instant,
     ) -> bool {
         let (room, for_menus) = (self.room, self.room_for_menus());
+        let raised_measure = self.measure_for_what_is_raised().clone();
 
         if let Some(Over::Palette(palette)) = &self.over
             && button == PointerButton::Left
@@ -554,7 +565,7 @@ impl<A: App> Face<A> {
                 return !is_within;
             }
 
-            Some(Over::Menu(menu)) => menu.pressed(x, y, for_menus, &self.measure),
+            Some(Over::Menu(menu)) => menu.pressed(x, y, for_menus, &raised_measure),
 
             Some(Over::Palette(palette)) if button == PointerButton::Left => {
                 palette.pressed(x, y, &room, &self.measure)
@@ -580,12 +591,18 @@ impl<A: App> Face<A> {
         match picked {
             Picked::Taken(means) => {
                 self.has_just_picked = matches!(self.over.take(), Some(Over::Menu(_)));
+                self.clear_risen_scale();
                 self.say(means, now);
                 self.has_just_picked = false;
             }
 
             Picked::Left => {
                 self.over = None;
+                self.menu_of = None;
+                self.menu_beside = None;
+                self.menu_at = None;
+                self.menu_owner_at = None;
+                self.clear_risen_scale();
 
                 if self.app.place() == Place::Overlay {
                     self.wish(Wish::Close);
@@ -775,6 +792,9 @@ impl<A: App> Face<A> {
         self.focused = None;
         self.menu_of = None;
         self.menu_beside = None;
+        self.menu_at = Some(at);
+        self.menu_owner_at = None;
+        self.menu_takes_the_keys = self.takes_the_keys_now();
         self.offered_at = Some(at);
         self.over = Some(Over::Menu(menu));
         self.is_stale = true;
@@ -782,14 +802,35 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn open_the_menu(&mut self, who: u64, at: (f32, f32), is_led_by_keys: bool) {
+        let was_in_a_leaf = self.has_a_leaf();
+        let ratio = if was_in_a_leaf {
+            self.extent.factor() / self.risen_factor()
+        } else {
+            1.0
+        };
+        let window_at = (at.0 * ratio, at.1 * ratio);
+        let owner_at = (!was_in_a_leaf)
+            .then(|| {
+                self.page
+                    .of(who)
+                    .map(|target| (target.rect.x, target.rect.y))
+            })
+            .flatten();
         let menu = self
             .page
             .of(who)
-            .and_then(|target| Menu::of(target.menu.as_ref()?(), at));
+            .and_then(|target| Menu::of(target.menu.as_ref()?(), window_at));
+
+        if was_in_a_leaf {
+            self.leave_what_is_raised();
+        }
 
         self.begin_to_rise();
-        self.menu_of = Some(who);
+        self.menu_of = (!was_in_a_leaf).then_some(who);
         self.menu_beside = None;
+        self.menu_at = Some(window_at);
+        self.menu_owner_at = owner_at;
+        self.menu_takes_the_keys = self.takes_the_keys_now();
         self.over = menu.map(|menu| {
             Over::Menu(if is_led_by_keys {
                 menu.led_by_keys()
@@ -805,9 +846,10 @@ impl<A: App> Face<A> {
         self.is_stale = true;
 
         let for_menus = self.room_for_menus();
+        let raised_measure = self.measure_for_what_is_raised().clone();
 
         if let (Some(Over::Menu(menu)), Some((x, y))) = (&mut self.over, self.pointed) {
-            let picked = menu.released(x, y, for_menus, &self.measure);
+            let picked = menu.released(x, y, for_menus, &raised_measure);
 
             self.take(picked, now);
             return;
@@ -920,15 +962,17 @@ impl<A: App> Face<A> {
             return PointerShape::Arrow;
         }
 
-        if let Some(sides) = self.extent.edges_at(x, y) {
-            return PointerShape::Resize(sides);
-        }
+        if !self.has_a_leaf() {
+            if let Some(sides) = self.extent.edges_at(x, y) {
+                return PointerShape::Resize(sides);
+            }
 
-        if self.is_on_the_panel() {
-            return match &self.panel {
-                Some(panel) if panel.is_over_what_is_typed() => PointerShape::Text,
-                _ => PointerShape::Arrow,
-            };
+            if self.is_on_the_panel() {
+                return match &self.panel {
+                    Some(panel) if panel.is_over_what_is_typed() => PointerShape::Text,
+                    _ => PointerShape::Arrow,
+                };
+            }
         }
 
         let Some(target) = self.page.at(inner_x, inner_y) else {
@@ -958,34 +1002,36 @@ impl<A: App> Face<A> {
             return false;
         };
 
-        if self.over.is_some() {
+        if self.is_covered() {
             return false;
         }
 
-        let is_on_an_edge = self
-            .surface
-            .is_some_and(|(x, y)| self.extent.edges_at(x, y).is_some());
+        if !self.has_a_leaf() {
+            let is_on_an_edge = self
+                .surface
+                .is_some_and(|(x, y)| self.extent.edges_at(x, y).is_some());
 
-        if is_on_an_edge || self.part_at().is_some() {
-            return true;
-        }
+            if is_on_an_edge || self.part_at().is_some() {
+                return true;
+            }
 
-        if self.is_on_the_panel() {
-            return self
-                .app
-                .book()
-                .zip(self.panel.as_ref())
-                .is_some_and(|(book, panel)| {
-                    panel.is_a_slider_at(
-                        x,
-                        y,
-                        &vde_widgets::Around {
-                            room: self.room,
-                            book,
-                            measure: &self.measure,
-                        },
-                    )
-                });
+            if self.is_on_the_panel() {
+                return self
+                    .app
+                    .book()
+                    .zip(self.panel.as_ref())
+                    .is_some_and(|(book, panel)| {
+                        panel.is_a_slider_at(
+                            x,
+                            y,
+                            &vde_widgets::Around {
+                                room: self.room,
+                                book,
+                                measure: &self.measure,
+                            },
+                        )
+                    });
+            }
         }
 
         self.page

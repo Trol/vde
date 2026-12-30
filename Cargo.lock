@@ -2820,6 +2820,8 @@ dependencies = [
  "vde-theme",
  "vde-wayland",
  "vde-widgets",
+ "wayland-protocols",
+ "wayland-server",
  "zbus",
 ]
 
@@ -2855,6 +2857,7 @@ dependencies = [
  "wayland-cursor",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "wayland-server",
 ]
 
 [[package]]
