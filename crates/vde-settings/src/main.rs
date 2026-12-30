@@ -456,7 +456,7 @@ impl App for SettingsApp {
         };
 
         Element::framed(Frame {
-            aside: self.aside(),
+            aside: Some(self.aside()),
             head: None,
             body: Element::scrolled(key, Element::around(ROOM.0, ROOM.1, inner)),
             foot: None,

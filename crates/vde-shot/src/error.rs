@@ -1,4 +1,4 @@
-use std::{io, path::PathBuf};
+use std::{io, path::PathBuf, process::ExitStatus};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -15,6 +15,20 @@ pub enum Error {
     #[error("the picture could not be kept as {}", path.display())]
     NotKept {
         path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("the picture could not be copied")]
+    NotCopied {
+        #[source]
+        source: io::Error,
+    },
+    #[error("the clipboard could not keep the picture: {status}")]
+    NotHeld { status: ExitStatus },
+    #[error("no picture was named to edit")]
+    NoFileNamed,
+    #[error("no name for the file could be asked for")]
+    NotAsked {
         #[source]
         source: io::Error,
     },

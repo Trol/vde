@@ -25,7 +25,7 @@ vde-dm                root: checks passwords, starts sessions
         └── vde-portal          replaceable
 
 vde-files, vde-settings         applications like any other
-vde-shot                        started for each picture of the screen
+vde-shot                        started for each picture of the screen, and to mark one
 vde-cast                        started for each screen or window that a program is shown
 ```
 
@@ -93,6 +93,13 @@ hear no key before they know that they are typed into.
 captures every screen as any program could, lays each picture over its own screen and cuts out what is dragged over or
 the window that is clicked. Where the windows are only parts of the shell are told, and they hand it on. The picture is
 a file and lies in the clipboard, which a process of its own keeps until something else is copied.
+
+**A picture is marked at its own size, and what is seen is what is saved.** The editor (`vde-shot edit`) holds the picture
+in tiles and draws the marks into them itself, so that the window only shows those very pixels and saving puts them side by
+side. A stroke redraws the tiles it changes and no others. A step keeps what those tiles held before, never as a picture
+that was shown, so that the screen's memory holds nothing of it. What is pixelated is replaced by the mean of squares no
+smaller than a set size, so that nothing finer than that is left in the file. The toolkit's `Canvas` is what shows it: it
+fits the picture, zooms it by Ctrl and the wheel, and tells where it was drawn on in shares of the picture.
 
 **A program that hangs is noticed when it matters**: once it is clicked, written to or asked to close it is pinged, at most
 once a second. One that says nothing for six seconds is hung until it does, and the panel asks whether to end it. Nothing

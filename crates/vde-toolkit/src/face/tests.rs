@@ -17,7 +17,9 @@ use super::{Face, Over};
 use crate::{
     app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
-    element::{Element, Item, Leaf, Line, Many, Setting, Shuffle, Sign, Stroke, Tile, Tone},
+    element::{
+        Canvas, Element, Item, Leaf, Line, Many, Setting, Shuffle, Sign, Stroke, Tile, Tone,
+    },
     extent::Extent,
     page::Deed,
     picking::{Carried, Chosen, Pick, Picks},
@@ -2325,4 +2327,141 @@ fn a_leaf_raised_from_another_thread_asks_for_no_grab_on_a_window_and_a_slider_i
     panel.settle(now);
 
     assert!(panel.to_raise().unwrap().takes_the_keys);
+}
+
+#[derive(Default)]
+struct Drawing {
+    strokes: Vec<Stroke>,
+    lines_below: usize,
+}
+
+impl App for Drawing {
+    type Message = Stroke;
+
+    fn title(&self) -> String {
+        "Drawing".to_owned()
+    }
+
+    fn view(&self) -> Element<Stroke> {
+        let size = vde_core::Size {
+            width: 4000,
+            height: 2000,
+        };
+
+        let canvas = Element::Canvas(Canvas {
+            key: "picture".to_owned(),
+            size,
+            tall: 200.0,
+            pieces: Rc::from([]),
+            over: None,
+            stroked: Rc::new(|stroke| stroke),
+        });
+
+        Element::column(
+            [Element::text("Above"), canvas]
+                .into_iter()
+                .chain((0..self.lines_below).map(|_| Element::text("Below")))
+                .collect(),
+        )
+    }
+
+    fn update(&mut self, stroke: Stroke, _: &mut Desk<Stroke>) {
+        self.strokes.push(stroke);
+    }
+}
+
+#[test]
+fn a_canvas_is_zoomed_by_control_and_the_wheel_and_dragged_by_the_middle_button() {
+    let mut face = face(Drawing::default());
+    let easel = |face: &Face<Drawing>| face.page.easels[0].1.clone();
+    let wheel = |down| Pointed::Scrolled {
+        across: 0.0,
+        down,
+        is_smooth: false,
+    };
+
+    let fitted = easel(&face);
+    let middle = (
+        fitted.view.x + fitted.view.width / 2.0,
+        fitted.view.y + fitted.view.height / 2.0,
+    );
+
+    assert!(fitted.picture.width <= fitted.view.width);
+    assert!(fitted.picture.height <= fitted.view.height);
+
+    point(&mut face, middle);
+    face.holds(Modifiers::CONTROL);
+    face.point(wheel(-15.0), Instant::now());
+    face.point(wheel(-15.0), Instant::now());
+    face.settle(Instant::now());
+
+    let closer = easel(&face);
+
+    assert!(closer.picture.width > fitted.picture.width * 1.5);
+
+    face.holds(Modifiers::NONE);
+
+    let button = PointerButton::Middle;
+
+    face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
+    point(&mut face, (middle.0 - 20.0, middle.1));
+    face.point(Pointed::Released { button }, Instant::now());
+    point(&mut face, middle);
+    face.settle(Instant::now());
+
+    let dragged = easel(&face);
+
+    assert_eq!(dragged.picture.x, closer.picture.x - 20.0);
+    assert!(
+        face.app
+            .strokes
+            .iter()
+            .all(|stroke| matches!(stroke, Stroke::Over { .. }))
+    );
+
+    face.app.strokes.clear();
+
+    let button = PointerButton::Left;
+    let at = |across: f32, down: f32| {
+        (
+            dragged.picture.x + across * dragged.picture.width,
+            dragged.picture.y + down * dragged.picture.height,
+        )
+    };
+
+    point(&mut face, at(0.5, 0.5));
+    face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
+    face.point(Pointed::Released { button }, Instant::now());
+
+    let (across, down) = (0.5, 0.5);
+    let near = |stroke: &Stroke| {
+        matches!(stroke, Stroke::Begins { across: a, down: d }
+            if (a - across).abs() < 0.01 && (d - down).abs() < 0.01)
+    };
+
+    assert!(face.app.strokes.iter().any(near));
+    assert_eq!(face.app.strokes.last(), Some(&Stroke::Ends));
+}
+
+#[test]
+fn the_wheel_goes_on_to_the_page_over_a_picture_that_is_seen_whole() {
+    let mut face = face(Drawing {
+        lines_below: 200,
+        ..Drawing::default()
+    });
+    let view = face.page.easels[0].1.view;
+
+    point(&mut face, (view.x + 2.0, view.y + 2.0));
+    face.point(
+        Pointed::Scrolled {
+            across: 0.0,
+            down: 15.0,
+            is_smooth: false,
+        },
+        Instant::now(),
+    );
+    face.settle(Instant::now());
+
+    assert!(face.page.scrolled > 0.0);
+    assert!(face.page.easels[0].1.view.y < view.y);
 }

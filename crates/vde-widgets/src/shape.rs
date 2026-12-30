@@ -128,6 +128,14 @@ pub enum Icon {
     Halves,
     List,
     Clock,
+    Crop,
+    Marker,
+    Segment,
+    Ellipse,
+    Numbered,
+    Redo,
+    Save,
+    SaveAs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

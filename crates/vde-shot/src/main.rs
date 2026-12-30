@@ -1,11 +1,16 @@
+mod board;
 mod cover;
+mod editor;
 mod error;
 mod kept;
+mod marks;
 mod part;
 
 use std::{
     env,
-    path::PathBuf,
+    ffi::{OsStr, OsString},
+    os::unix::ffi::OsStrExt,
+    path::{self, PathBuf},
     process::{self, Command, ExitCode},
     sync::{Arc, mpsc::channel},
     thread,
@@ -24,6 +29,8 @@ use crate::{
 };
 
 const KEEP: &str = "keep";
+const HOLD: &str = "hold";
+const EDIT: &str = "edit";
 const TELL: &str = "--tell";
 const SEES: &str = "--sees";
 
@@ -82,7 +89,7 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
-    let mut arguments = env::args().skip(1).peekable();
+    let mut arguments = env::args_os().skip(1).peekable();
 
     if arguments.next_if(|said| said == KEEP).is_some() {
         let path = arguments.next().ok_or(Error::NothingChosen)?;
@@ -90,7 +97,21 @@ fn done() -> Result<()> {
         return kept::offer(&PathBuf::from(path));
     }
 
-    let asked = Asked::by(arguments)?;
+    if arguments.next_if(|said| said == HOLD).is_some() {
+        return kept::hold();
+    }
+
+    if arguments.next_if(|said| said == EDIT).is_some() {
+        let said = arguments.next().ok_or(Error::NoFileNamed)?;
+
+        return editor::run(path_said(said));
+    }
+
+    if let Some(said) = arguments.next_if(|said| is_a_file(said)) {
+        return editor::run(path_said(said));
+    }
+
+    let asked = Asked::by(arguments.map(|said| said.to_string_lossy().into_owned()))?;
 
     if let Some(identifier) = asked.window {
         let pixels = picture_of(&ToCast::Window(identifier))?.ok_or(Error::NothingTaken)?;
@@ -134,6 +155,21 @@ fn done() -> Result<()> {
             keep(&cut(pixels, part), asked.is_told)
         }
     }
+}
+
+fn is_a_file(said: &OsStr) -> bool {
+    [b"/".as_slice(), b"file:"]
+        .iter()
+        .any(|start| said.as_bytes().starts_with(start))
+}
+
+fn path_said(said: OsString) -> PathBuf {
+    let path = said
+        .to_str()
+        .and_then(vde_core::path_of)
+        .unwrap_or_else(|| PathBuf::from(&said));
+
+    path::absolute(&path).unwrap_or(path)
 }
 
 fn keep(pixels: &Pixels, is_told: bool) -> Result<()> {

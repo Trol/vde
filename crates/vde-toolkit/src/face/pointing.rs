@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use vde_core::Modifiers;
 use vde_wayland::{LINES_A_NOTCH, PIXELS_A_LINE, Pointed, PointerButton, PointerShape};
 use vde_widgets::{
     Answer, Menu, Panel, Part, Picked, TabId, cursor_at, options_in, secret_cursor_at,
@@ -40,8 +41,14 @@ impl<A: App> Face<A> {
             Pointed::Released { button } => self.release(button, now),
 
             Pointed::Scrolled {
-                down, is_smooth, ..
+                across,
+                down,
+                is_smooth,
             } => {
+                if self.turns_a_canvas((across, down), is_smooth, now) {
+                    return;
+                }
+
                 let factor = if self.is_using_risen_scale() {
                     self.risen_factor()
                 } else {
@@ -62,6 +69,46 @@ impl<A: App> Face<A> {
 
             Pointed::Lifted => self.let_it_coast(now),
         }
+    }
+
+    fn turns_a_canvas(
+        &mut self,
+        (across, down): (f64, f64),
+        is_smooth: bool,
+        now: Instant,
+    ) -> bool {
+        self.settle(now);
+
+        let Some((x, y)) = self.pointed.filter(|_| !self.is_covered()) else {
+            return false;
+        };
+        let Some((_, easel)) = self.page.easel_at(x, y) else {
+            return false;
+        };
+        let pixels = |turned: f64| {
+            let by = turned * PIXELS_A_LINE * f64::from(self.extent.factor());
+
+            (if is_smooth { by } else { by * FASTER }) as f32
+        };
+
+        let is_zooming = self.keys_held.has(Modifiers::CONTROL);
+
+        let seeing = if is_zooming {
+            easel.zoomed((x, y), (-down / LINES_A_NOTCH) as f32)
+        } else if self.keys_held.has(Modifiers::SHIFT) {
+            easel.panned((pixels(across + down), 0.0))
+        } else {
+            easel.panned((pixels(across), pixels(down)))
+        };
+
+        if !is_zooming && seeing == easel.seeing {
+            return false;
+        }
+
+        self.canvases.insert(easel.key.clone(), seeing);
+        self.speed = None;
+        self.is_stale = true;
+        true
     }
 
     pub fn remember(&mut self, by: f32, now: Instant) {
@@ -300,6 +347,15 @@ impl<A: App> Face<A> {
 
                 if has_moved {
                     self.carry(tab, x, now);
+                }
+            }
+
+            Holding::Canvas { who, from } => {
+                if let Some(easel) = self.page.easel_of(who) {
+                    let seeing = easel.panned((from.0 - x, from.1 - y));
+
+                    self.canvases.insert(easel.key.clone(), seeing);
+                    self.holding = Some(Holding::Canvas { who, from: (x, y) });
                 }
             }
 
@@ -696,6 +752,13 @@ impl<A: App> Face<A> {
             return;
         }
 
+        if button == PointerButton::Middle
+            && let Some((who, _)) = self.page.easel_at(x, y)
+        {
+            self.holding = Some(Holding::Canvas { who, from: (x, y) });
+            return;
+        }
+
         let under = self.page.at(x, y);
         let is_without_a_menu = under.is_none_or(|target| target.menu.is_none());
 
@@ -853,6 +916,10 @@ impl<A: App> Face<A> {
 
             self.take(picked, now);
             return;
+        }
+
+        if button == PointerButton::Middle && matches!(self.holding, Some(Holding::Canvas { .. })) {
+            self.holding = None;
         }
 
         if button != PointerButton::Left {

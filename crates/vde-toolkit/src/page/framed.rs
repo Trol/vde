@@ -22,49 +22,50 @@ impl<M: Clone> Pen<'_, '_, M> {
         const NARROWEST_SHARE: f32 = 0.36;
 
         let wear = *self.on.wear;
-        let thin = self.on.thin();
-        let wide = self
-            .on
-            .of(ASIDE_OF_THE_FRAME)
-            .min(rect.width * NARROWEST_SHARE)
-            .round();
-        let aside = Rect {
-            width: wide,
-            ..rect
-        };
-        let ground = mixed(wear.ground, wear.bar, 0.5);
-        let behind = std::mem::replace(&mut self.behind, ground);
+        let mut body = rect;
 
-        self.on.fill(aside, ground, 0.0);
-        self.on.fill(
-            Rect {
-                x: aside.right() - thin,
-                width: thin,
-                ..aside
-            },
-            wear.line,
-            0.0,
-        );
+        if let Some(aside) = &frame.aside {
+            let thin = self.on.thin();
+            let wide = self
+                .on
+                .of(ASIDE_OF_THE_FRAME)
+                .min(rect.width * NARROWEST_SHARE)
+                .round();
+            let side = Rect {
+                width: wide,
+                ..rect
+            };
+            let ground = mixed(wear.ground, wear.bar, 0.5);
+            let behind = std::mem::replace(&mut self.behind, ground);
 
-        let (beside, above) = (self.on.of(BESIDE_THE_SPOTS), self.on.of(ABOVE_THE_SPOTS));
+            self.on.fill(side, ground, 0.0);
+            self.on.fill(
+                Rect {
+                    x: side.right() - thin,
+                    width: thin,
+                    ..side
+                },
+                wear.line,
+                0.0,
+            );
 
-        let within = Rect::new(
-            aside.x + beside,
-            aside.y + above,
-            aside.width - 2.0 * beside,
-            (aside.height - above).max(0.0),
-        );
+            let (beside, above) = (self.on.of(BESIDE_THE_SPOTS), self.on.of(ABOVE_THE_SPOTS));
 
-        self.free_beside = beside - thin;
-        self.draw(&frame.aside, within, named((who, "aside")));
-        self.free_beside = 0.0;
-        self.behind = behind;
+            let within = Rect::new(
+                side.x + beside,
+                side.y + above,
+                side.width - 2.0 * beside,
+                (side.height - above).max(0.0),
+            );
 
-        let mut body = Rect {
-            x: aside.right(),
-            width: rect.width - aside.width,
-            ..rect
-        };
+            self.free_beside = beside - thin;
+            self.draw(aside, within, named((who, "aside")));
+            self.free_beside = 0.0;
+            self.behind = behind;
+
+            body.x = side.right();
+            body.width -= side.width;
+        }
 
         if let Some(head) = &frame.head {
             let taken = self.draw_a_bar(head, body, AROUND_THE_HEAD, true, named((who, "head")));
@@ -424,7 +425,10 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.on.border(around, wear.text, around.width / 2.0, thick);
             }
 
+            let (rim, thin) = (mixed(*colour, wear.text, 0.25), self.on.thin());
+
             self.on.fill(circle, *colour, side / 2.0);
+            self.on.border(circle, rim, side / 2.0, thin);
         }
 
         Deed::Choose {

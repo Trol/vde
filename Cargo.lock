@@ -2744,11 +2744,13 @@ version = "0.1.0"
 dependencies = [
  "futures-core",
  "jiff",
+ "parking_lot",
  "thiserror 2.0.27",
  "vde-core",
  "vde-picture",
  "vde-programs",
  "vde-toolkit",
+ "vde-work",
  "zbus",
 ]
 

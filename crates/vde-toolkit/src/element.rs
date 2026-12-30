@@ -1,4 +1,4 @@
-use std::{fmt, path::PathBuf, rc::Rc};
+use std::{fmt, path::PathBuf, rc::Rc, sync::Arc};
 
 use vde_core::{Chord, Picture, Rgb, Secret};
 use vde_widgets::{Entry, Icon, Number, Rect, Size, Sketch};
@@ -151,7 +151,7 @@ impl<M> Sign<M> {
 
 #[derive(Clone)]
 pub struct Frame<M> {
-    pub aside: Element<M>,
+    pub aside: Option<Element<M>>,
     pub head: Option<Element<M>>,
     pub body: Element<M>,
     pub foot: Option<Element<M>>,
@@ -356,6 +356,22 @@ pub struct Drawn {
     pub draw: Pen,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Piece {
+    pub at: vde_core::Rect,
+    pub halvings: Arc<[Picture]>,
+}
+
+#[derive(Clone)]
+pub struct Canvas<M> {
+    pub key: String,
+    pub size: vde_core::Size,
+    pub tall: f32,
+    pub pieces: Rc<[Piece]>,
+    pub over: Option<Pen>,
+    pub stroked: Turned<M, Stroke>,
+}
+
 #[derive(Clone)]
 pub enum Element<M> {
     Text(Text),
@@ -395,6 +411,7 @@ pub enum Element<M> {
     Secret(SecretTyping<M>),
     Pill(SecretTyping<M>),
     Drawn(Drawn),
+    Canvas(Canvas<M>),
     Several(Way, Vec<Self>),
     Card(Box<Self>),
     AtMost(f32, Box<Self>),
@@ -464,6 +481,7 @@ impl<M> fmt::Debug for Element<M> {
             Self::Secret(typing) => named("Secret", &typing.key),
             Self::Pill(typing) => named("Pill", &typing.key),
             Self::Drawn(_) => formatter.write_str("Drawn"),
+            Self::Canvas(canvas) => named("Canvas", &canvas.key),
             Self::Several(way, all) => formatter
                 .debug_tuple("Several")
                 .field(way)
@@ -720,7 +738,7 @@ impl<M> Element<M> {
                     foot,
                 } = &**frame;
 
-                for part in [Some(aside), head.as_ref(), Some(body), foot.as_ref()]
+                for part in [aside.as_ref(), head.as_ref(), Some(body), foot.as_ref()]
                     .into_iter()
                     .flatten()
                 {

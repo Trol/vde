@@ -12,6 +12,17 @@ use crate::{
 };
 
 pub(crate) const ENDING: &str = ".desktop";
+pub(crate) const MARKS_PICTURES: &str = "vde-shot";
+
+struct Own {
+    program: &'static str,
+    name: &'static str,
+    about: &'static str,
+    icon: &'static str,
+    kind: Kind,
+    group: Group,
+    opens: &'static [&'static str],
+}
 
 pub fn all() -> Vec<Entry> {
     let mut entries: Vec<Entry> = beside_this_program().collect();
@@ -70,45 +81,54 @@ pub fn own(id: &str) -> Option<Entry> {
 }
 
 fn beside_this_program() -> impl Iterator<Item = Entry> {
-    const OWN: [(&str, &str, &str, &str, Kind); 2] = [
-        ("vde-files", "Files", "File Manager", "folder", Kind::Files),
-        (
-            "vde-settings",
-            "Settings",
-            "Desktop Settings",
-            "preferences-system",
-            Kind::Settings,
-        ),
+    const OWN: [Own; 3] = [
+        Own {
+            program: "vde-files",
+            name: "Files",
+            about: "File Manager",
+            icon: "folder",
+            kind: Kind::Files,
+            group: Group::System,
+            opens: &[FOLDER],
+        },
+        Own {
+            program: "vde-settings",
+            name: "Settings",
+            about: "Desktop Settings",
+            icon: "preferences-system",
+            kind: Kind::Settings,
+            group: Group::System,
+            opens: &[],
+        },
+        Own {
+            program: MARKS_PICTURES,
+            name: "Screenshot",
+            about: "Pictures of the Screen",
+            icon: "accessories-screenshot",
+            kind: Kind::Other,
+            group: Group::Pictures,
+            opens: &["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
+        },
     ];
 
     let this = env::current_exe().unwrap_or_default();
 
     OWN.into_iter()
-        .map(move |(program, name, about, icon, kind)| {
-            (this.with_file_name(program), name, about, icon, kind)
-        })
-        .filter(|(program, ..)| program.is_file())
-        .map(|(program, name, about, icon, kind)| Entry {
-            id: program
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
-            icon: Some(icon.to_owned()),
+        .map(move |own| (this.with_file_name(own.program), own))
+        .filter(|(program, _)| program.is_file())
+        .map(|(program, own)| Entry {
+            id: own.program.to_owned(),
+            icon: Some(own.icon.to_owned()),
             window: None,
-            name: name.to_owned(),
-            about: about.to_owned(),
-            kind,
-            group: Group::System,
+            name: own.name.to_owned(),
+            about: own.about.to_owned(),
+            kind: own.kind,
+            group: own.group,
             command: format!("\"{}\"", program.display()),
             folder: None,
             needs: None,
             is_in_a_terminal: false,
-            opens: if kind == Kind::Files {
-                vec![FOLDER.to_owned()]
-            } else {
-                Vec::new()
-            },
+            opens: own.opens.iter().map(|&mime| mime.to_owned()).collect(),
         })
 }
 

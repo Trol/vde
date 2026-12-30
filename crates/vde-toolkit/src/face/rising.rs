@@ -479,6 +479,7 @@ impl<A: App> Face<A> {
                         held: self.held(),
                         fields: &self.fields,
                         regions: &self.regions,
+                        canvases: &self.canvases,
                         band: None,
                         hung: self.hung,
                         striking: self.striking,

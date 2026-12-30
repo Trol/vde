@@ -1,10 +1,10 @@
-use std::{process::ExitCode, rc::Rc};
+use std::{process::ExitCode, rc::Rc, sync::Arc};
 
-use vde_core::{Chord, Key, Modifiers};
+use vde_core::{Chord, Key, Modifiers, Picture, Pixels, Rect, Size};
 use vde_theme::Appearance;
 use vde_toolkit::{
-    App, Button, Cell, Chosen, Column, Command, Crumb, Desk, Drawn, Element, Head, Item, Line,
-    Many, Pick, Picks, Setting, Tone,
+    App, Button, Canvas, Cell, Chosen, Column, Command, Crumb, Desk, Drawn, Element, Head, Item,
+    Line, Many, Pick, Picks, Piece, Setting, Stroke, Tone,
     widgets::{Icon, Number, Question},
 };
 
@@ -17,6 +17,7 @@ struct Gallery {
     level: f64,
     presses: usize,
     chosen: Rc<Chosen>,
+    picture: Picture,
 }
 
 #[derive(Clone, Debug)]
@@ -29,6 +30,7 @@ enum Message {
     Ask,
     Forget,
     Picked(Pick),
+    Stroke(Stroke),
 }
 
 impl Gallery {
@@ -60,6 +62,19 @@ impl Gallery {
             }),
         })
     }
+}
+
+fn shades() -> Picture {
+    let size = Size {
+        width: 640,
+        height: 360,
+    };
+    let bytes = (0..size.height)
+        .flat_map(|y| (0..size.width).map(move |x| (x, y)))
+        .flat_map(|(x, y)| [(x / 3) as u8, (y / 2) as u8, 160, u8::MAX])
+        .collect();
+
+    Picture::from(Pixels { size, bytes })
 }
 
 impl App for Gallery {
@@ -207,6 +222,18 @@ impl App for Gallery {
             Element::Crumbs(crumbs, Some(Message::Greet)),
             Element::Heads(heads),
             line,
+            Element::heading("A picture, zoomed with Ctrl and the wheel"),
+            Element::Canvas(Canvas {
+                key: "shades".to_owned(),
+                size: self.picture.size,
+                tall: 200.0,
+                pieces: Rc::from([Piece {
+                    at: Rect::new(0, 0, self.picture.size.width, self.picture.size.height),
+                    halvings: Arc::from([self.picture.clone()]),
+                }]),
+                over: None,
+                stroked: Rc::new(Message::Stroke),
+            }),
             Element::heading("Many of which some are chosen"),
             self.many(),
             Element::Progress(level_drawn),
@@ -226,6 +253,8 @@ impl App for Gallery {
             Message::Look(appearance) => self.appearance = appearance,
             Message::Level(level) => self.level = level,
             Message::Forget => self.name.clear(),
+            Message::Stroke(Stroke::Ends) => desk.say("The picture was clicked"),
+            Message::Stroke(_) => {}
             Message::Picked(pick) => Rc::make_mut(&mut self.chosen).take(&pick, MANY),
 
             Message::Greet => {
@@ -265,6 +294,7 @@ fn main() -> ExitCode {
             level: 0.4,
             presses: 0,
             chosen: Rc::default(),
+            picture: shades(),
         }),
     )
 }

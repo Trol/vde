@@ -156,6 +156,9 @@ opt-level = 2
 [profile.dev.package.vde-picture]
 opt-level = 2
 
+[profile.dev.package.vde-shot]
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 codegen-units = 1

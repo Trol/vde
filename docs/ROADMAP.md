@@ -144,7 +144,10 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] The lock and the questions of polkit answered with a finger, a card or a security key (FIDO2) instead of a password, which always works too.
 - [S] Pointers that move, such as the one that waits, moving.
 - [S] Pictures shown in their own colour space, and turned as their camera was.
-- [S] Pictures of the screen marked and cropped after they were taken, and films of it.
+- [M] Films of the screen, taken as pictures of it are.
+- [M] Marks on a picture picked up again after they were made: moved, resized, recoloured or thrown away one by one, and lines, boxes and ellipses held
+  straight or square with Shift.
+- [S] Text of several lines on a picture, and put in with an input method where it is written rather than below the picture.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
 - [S] The pointer told apart from a film, and those over `wlr-screencopy-v1` told of in the panel.
 - [S] The emblems of programs one does not want to see all the time, put away behind a button of the panel.

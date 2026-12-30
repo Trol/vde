@@ -65,6 +65,20 @@ impl Rect {
             && other.origin.y < self.bottom()
     }
 
+    pub fn shared_with(&self, other: &Self) -> Option<Self> {
+        let left = self.origin.x.max(other.origin.x);
+        let top = self.origin.y.max(other.origin.y);
+
+        self.meets(other).then(|| {
+            Self::new(
+                left,
+                top,
+                self.right().min(other.right()) - left,
+                self.bottom().min(other.bottom()) - top,
+            )
+        })
+    }
+
     pub const fn inset(&self, by: i32) -> Self {
         Self::new(
             self.origin.x.saturating_add(by),
@@ -122,6 +136,11 @@ mod tests {
         assert!(area.meets(&Rect::new(9, 9, 10, 10)));
         assert!(!area.meets(&Rect::new(10, 0, 10, 10)));
         assert!(!area.meets(&Rect::new(5, 5, 0, 10)));
+        assert_eq!(
+            area.shared_with(&Rect::new(4, -5, 20, 8)),
+            Some(Rect::new(4, 0, 6, 3))
+        );
+        assert_eq!(area.shared_with(&Rect::new(10, 0, 10, 10)), None);
     }
 
     #[test]

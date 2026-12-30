@@ -1,4 +1,5 @@
 mod bars;
+mod canvas;
 mod framed;
 mod plates;
 mod sights;
@@ -12,8 +13,11 @@ use vde_widgets::{
     mixed, named, options_in, track_of, width_of_chords,
 };
 
-pub use self::bars::{Bar, BarOf};
 use self::bars::{LANE, leaves_room_for_a_bar};
+pub use self::{
+    bars::{Bar, BarOf},
+    canvas::{Canvases, Easel},
+};
 use crate::{
     element::{
         Button, Cell, Choice, Crumb, Drawn, Drops, Element, Head, Item, Line, Many, Menus,
@@ -99,6 +103,7 @@ pub struct Look<'a> {
     pub hung: Option<u64>,
     pub shuffled: Option<(u64, (f32, f32))>,
     pub raised: Option<&'static str>,
+    pub canvases: &'a Canvases,
     pub bar_held: Option<BarOf>,
 }
 
@@ -172,6 +177,7 @@ pub struct Page<M> {
     pub view: Rect,
     pub targets: Vec<Target<M>>,
     pub regions: Vec<Region>,
+    pub easels: Vec<(u64, Easel)>,
     pub scrolled: f32,
     pub most: f32,
     pub bar: Option<Bar>,
@@ -187,6 +193,7 @@ struct Pen<'a, 'b, M> {
     region: Option<usize>,
     free_beside: f32,
     regions: Vec<Region>,
+    easels: Vec<(u64, Easel)>,
     targets: Vec<Target<M>>,
 }
 
@@ -196,6 +203,7 @@ impl<M> Default for Page<M> {
             view: Rect::default(),
             targets: Vec::new(),
             regions: Vec::new(),
+            easels: Vec::new(),
             scrolled: 0.0,
             most: 0.0,
             bar: None,
@@ -244,12 +252,13 @@ impl<M: Clone> Page<M> {
             region: None,
             free_beside: 0.0,
             regions: Vec::new(),
+            easels: Vec::new(),
             targets: Vec::new(),
         };
 
         pen.draw(root, whole, 0);
 
-        let (targets, regions) = (pen.targets, pen.regions);
+        let (targets, regions, easels) = (pen.targets, pen.regions, pen.easels);
 
         on.clip_to(outer);
 
@@ -265,6 +274,7 @@ impl<M: Clone> Page<M> {
             view,
             targets,
             regions,
+            easels,
             scrolled,
             most,
             bar,
@@ -292,6 +302,20 @@ impl<M: Clone> Page<M> {
         self.regions
             .iter()
             .rfind(|region| region.most > 0.0 && region.view.holds(x, y))
+    }
+
+    pub fn easel_at(&self, x: f32, y: f32) -> Option<(u64, &Easel)> {
+        self.easels
+            .iter()
+            .rfind(|(_, easel)| easel.view.holds(x, y))
+            .map(|(who, easel)| (*who, easel))
+    }
+
+    pub fn easel_of(&self, who: u64) -> Option<&Easel> {
+        self.easels
+            .iter()
+            .find(|(known, _)| *known == who)
+            .map(|(_, easel)| easel)
     }
 
     pub fn region_of(&self, who: u64) -> Option<&Region> {
@@ -524,6 +548,8 @@ impl<M: Clone> Pen<'_, '_, M> {
                 (drawn.draw)(rect, self.on);
                 self.on.clip_to(outer);
             }
+
+            Element::Canvas(canvas) => self.draw_a_canvas(canvas, rect, who),
 
             Element::Several(way, all) => {
                 let laid = all.iter().zip(laid_out(*way, all, rect, self.on.measure));
@@ -2124,6 +2150,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Shown(_)
         | Element::Sight(_)
         | Element::Plate(_)
+        | Element::Canvas(_)
         | Element::Rule
         | Element::Slider(..)
         | Element::Spread
@@ -2211,6 +2238,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
 
         Element::AtMost(_, inner) | Element::Middle(inner) => tall(inner, width, measure),
         Element::Spread => 0.0,
+        Element::Canvas(canvas) => measure.of(canvas.tall),
         Element::Parting | Element::Rule => measure.of(BETWEEN),
         Element::Fence(_) => row(ROW),
         Element::Progress(_) => measure.of(2.0 * PROGRESS),
@@ -2279,7 +2307,7 @@ const fn side_of<M>(sign: &Sign<M>) -> f32 {
 
 pub fn stretches<M>(element: &Element<M>) -> bool {
     match element.bare() {
-        Element::Scrolled(..) | Element::Framed(_) => true,
+        Element::Scrolled(..) | Element::Framed(_) | Element::Canvas(_) => true,
         Element::Several(_, all) => all.iter().any(stretches),
 
         Element::AtMost(_, inner) | Element::Middle(inner) | Element::Around(_, inner) => {
@@ -2472,6 +2500,7 @@ mod tests {
                 striking: None,
                 fields: &HashMap::new(),
                 regions: &HashMap::new(),
+                canvases: &HashMap::new(),
                 band: None,
                 hung: None,
                 shuffled: None,

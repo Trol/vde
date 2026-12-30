@@ -29,9 +29,9 @@ pub use crate::{
     },
     desk::{Desk, Post, Wish},
     element::{
-        Button, Cell, Choice, Column, Crumb, Drawn, Drops, Element, End, Frame, Head, Item, Leaf,
-        Line, Many, Menus, Pen, Plate, SecretTyping, Setting, Shown, Shuffle, Sight, Sign, Spot,
-        Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
+        Button, Canvas, Cell, Choice, Column, Crumb, Drawn, Drops, Element, End, Frame, Head, Item,
+        Leaf, Line, Many, Menus, Pen, Piece, Plate, SecretTyping, Setting, Shown, Shuffle, Sight,
+        Sign, Spot, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
     },
     error::{Error, Result},
     extent::Extent,

@@ -27,7 +27,7 @@ use crate::{
     desk::{Desk, Wish},
     element::{Element, ShownField},
     extent::Extent,
-    page::{AROUND, BarOf, Deed, Field, Fields, Look, Page, Regions},
+    page::{AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions},
 };
 
 #[derive(Clone, Debug)]
@@ -45,6 +45,10 @@ enum Holding {
     Stroke(u64),
     Letters(u64),
     PanelSlider,
+    Canvas {
+        who: u64,
+        from: (f32, f32),
+    },
     Part(Part),
     Item {
         list: u64,
@@ -129,6 +133,7 @@ pub struct Face<A: App> {
     message: Option<Message>,
     fields: Fields,
     regions: Regions,
+    canvases: Canvases,
     was_there: Vec<u64>,
     stood: HashMap<u64, Option<usize>>,
     keys_held: Modifiers,
@@ -229,6 +234,7 @@ impl<A: App> Face<A> {
             message: None,
             fields: Fields::new(),
             regions: Regions::new(),
+            canvases: Canvases::new(),
             was_there: Vec::new(),
             stood: HashMap::new(),
             keys_held: Modifiers::NONE,
@@ -875,6 +881,7 @@ impl<A: App> Face<A> {
                     held: self.held().filter(|_| !is_covered),
                     fields: &self.fields,
                     regions: &self.regions,
+                    canvases: &self.canvases,
                     band: self.band(),
                     hung: self.hung,
                     striking: self.striking,

@@ -10,7 +10,7 @@ use crate::{
     error::{Error, Result},
     folders::{of_data, said},
     mimes::Mimes,
-    programs::all,
+    programs::{MARKS_PICTURES, all},
 };
 
 const FILE: &str = "mimeapps.list";
@@ -81,13 +81,19 @@ impl Openers {
                 .filter_map(|known| known.get(&mime))
                 .flatten()
                 .filter_map(|id| self.entries.iter().find(|entry| entry.id == *id));
-            let saying_so = self.entries.iter().filter(|entry| {
-                entry
-                    .opens
-                    .iter()
-                    .any(|opened| mimes.known_as(opened) == mime)
-                    && !is_said_in(&self.removed, entry)
-            });
+            let mut saying_so: Vec<&Entry> = self
+                .entries
+                .iter()
+                .filter(|entry| {
+                    entry
+                        .opens
+                        .iter()
+                        .any(|opened| mimes.known_as(opened) == mime)
+                        && !is_said_in(&self.removed, entry)
+                })
+                .collect();
+
+            saying_so.sort_by_key(|entry| entry.id == MARKS_PICTURES);
 
             for entry in named.chain(saying_so) {
                 if !found.iter().any(|known| known.id == entry.id) {
@@ -289,6 +295,29 @@ mod tests {
             format!("[Desktop Entry]\nType=Application\nName={id}\nExec={id} %U\nMimeType={opens}");
 
         Entry::read(id, &text, &Person::default()).unwrap()
+    }
+
+    #[test]
+    fn what_marks_pictures_comes_after_what_shows_them_until_it_is_chosen() {
+        let mut openers = Openers::with(
+            vec![
+                entry("vde-shot", "image/png;"),
+                entry("zebra", "image/png;"),
+            ],
+            &[],
+        );
+        let first = |openers: &Openers| {
+            openers
+                .of("image/png", &Mimes::default())
+                .first()
+                .map(|entry| entry.id.clone())
+        };
+
+        assert_eq!(first(&openers).as_deref(), Some("zebra"));
+
+        openers.remember_usual(&["image/png"], "vde-shot");
+
+        assert_eq!(first(&openers).as_deref(), Some("vde-shot"));
     }
 
     #[test]

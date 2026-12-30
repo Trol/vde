@@ -1,12 +1,13 @@
 use std::{
     collections::HashMap,
     env,
+    ffi::OsString,
     fs::{self, File},
     future::poll_fn,
-    io::BufWriter,
+    io::{self, BufWriter, Read, Write},
     path::{Path, PathBuf},
     pin::Pin,
-    process::Command,
+    process::{self, Child, Command, Stdio},
     task::Poll,
     thread,
     time::{Duration, SystemTime},
@@ -24,6 +25,7 @@ const DBUS: &str = "org.freedesktop.DBus";
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_AT: &str = "/org/freedesktop/Notifications";
 const OPENS: &str = "default";
+const EDITS: &str = "edit";
 const SHOWS: &str = "folder";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -89,12 +91,113 @@ fn written(pixels: &Pixels, folder: &Path) -> Result<PathBuf> {
 }
 
 fn free_name(folder: &Path, when: &str) -> PathBuf {
-    let first = folder.join(format!("Screen {when}.png"));
+    unused(folder, &format!("Screen {when}"))
+}
+
+fn unused(folder: &Path, stem: &str) -> PathBuf {
+    let first = folder.join(format!("{stem}.png"));
 
     std::iter::once(first)
-        .chain((2_u32..).map(|count| folder.join(format!("Screen {when} ({count}).png"))))
+        .chain((2_u32..).map(|count| folder.join(format!("{stem} ({count}).png"))))
         .find(|path| !path.exists())
         .unwrap_or_default()
+}
+
+pub fn is_a_png(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ending| ending.eq_ignore_ascii_case("png"))
+}
+
+pub fn saved(pixels: &Pixels, chosen: &Path) -> Result<PathBuf> {
+    let path = if is_a_png(chosen) {
+        chosen.to_path_buf()
+    } else {
+        let folder = chosen.parent().unwrap_or(Path::new("."));
+        let name = chosen.file_name().unwrap_or_default().to_string_lossy();
+
+        unused(folder, &name)
+    };
+
+    written_over(pixels, &path).map_err(|source| Error::NotKept {
+        path: path.clone(),
+        source,
+    })?;
+
+    Ok(path)
+}
+
+fn written_over(pixels: &Pixels, path: &Path) -> io::Result<()> {
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut name = OsString::from(".");
+
+    name.push(target.file_name().unwrap_or_default());
+    name.push(format!(".{}.part", process::id()));
+
+    let part = target.with_file_name(name);
+    let written = File::create_new(&part).and_then(|file| {
+        let mut into = BufWriter::new(&file);
+
+        vde_picture::write_a_png(pixels, &mut into)?;
+        into.flush()?;
+
+        if let Ok(known) = fs::metadata(&target) {
+            file.set_permissions(known.permissions())?;
+        }
+
+        file.sync_all()?;
+        fs::rename(&part, &target)
+    });
+
+    if written.is_err() {
+        let _ = fs::remove_file(&part);
+    }
+
+    written
+}
+
+pub fn held(pixels: &Pixels) -> Result<Child> {
+    let not_copied = |source| Error::NotCopied { source };
+    let mut bytes = Vec::new();
+
+    vde_picture::write_a_png(pixels, &mut bytes).map_err(not_copied)?;
+
+    let mut holder = env::current_exe()
+        .and_then(|program| {
+            Command::new(program)
+                .arg(crate::HOLD)
+                .stdin(Stdio::piped())
+                .spawn()
+        })
+        .map_err(not_copied)?;
+
+    if let Some(mut into) = holder.stdin.take() {
+        into.write_all(&bytes).map_err(not_copied)?;
+    }
+
+    Ok(holder)
+}
+
+pub fn waited_for(mut holder: Child) -> Result<()> {
+    let status = holder
+        .wait()
+        .map_err(|source| Error::NotCopied { source })?;
+
+    status
+        .success()
+        .then_some(())
+        .ok_or(Error::NotHeld { status })
+}
+
+pub fn hold() -> Result<()> {
+    let mut bytes = Vec::new();
+
+    io::stdin()
+        .lock()
+        .read_to_end(&mut bytes)
+        .map_err(|source| Error::NotCopied { source })?;
+
+    vde_toolkit::reached()?.keep_in_the_clipboard(vec![("image/png".to_owned(), bytes)])?;
+    Ok(())
 }
 
 pub fn offer(path: &Path) -> Result<()> {
@@ -162,7 +265,7 @@ async fn notice(path: &Path) -> zbus::Result<()> {
                 "",
                 "Picture taken",
                 format!("{name}\nIt can be pasted too."),
-                vec![OPENS, "Open", SHOWS, "Show in its folder"],
+                vec![OPENS, "Open", EDITS, "Edit", SHOWS, "Show in its folder"],
                 hints,
                 -1_i32,
             ),
@@ -214,6 +317,23 @@ fn heard(message: &Message, number: u32) -> Option<Heard> {
 }
 
 fn follow(action: &str, path: &Path) {
+    if action == EDITS {
+        let edited = env::current_exe().and_then(|program| {
+            Command::new(program)
+                .arg(crate::EDIT)
+                .arg(path)
+                .envs(vde_toolkit::said_to_a_new_program())
+                .stdin(Stdio::null())
+                .spawn()
+        });
+
+        if let Err(error) = edited {
+            eprintln!("vde-shot: the picture could not be edited: {error}");
+        }
+
+        return;
+    }
+
     if action == SHOWS {
         let files = env::current_exe()
             .map(|program| program.with_file_name("vde-files"))
@@ -242,7 +362,7 @@ mod tests {
     use vde_core::{Pixels, Size};
     use zbus::Message;
 
-    use super::{DBUS, Heard, NOTIFICATIONS, NOTIFICATIONS_AT, heard, written};
+    use super::{DBUS, Heard, NOTIFICATIONS, NOTIFICATIONS_AT, heard, saved, written};
 
     #[test]
     fn two_pictures_of_one_moment_are_two_files() {
@@ -261,6 +381,36 @@ mod tests {
 
         assert_ne!(paths[0], paths[1]);
         assert_eq!(vde_picture::read(&paths[0], 3).unwrap(), pixels);
+
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_picture_is_saved_over_itself_and_never_over_one_that_was_not_named() {
+        let folder = env::temp_dir().join(format!("vde-shot-saved-{}", process::id()));
+        let mut pixels = Pixels::clear(Size {
+            width: 3,
+            height: 2,
+        });
+
+        pixels.bytes.fill(u8::MAX);
+        fs::create_dir_all(&folder).unwrap();
+
+        let over = folder.join("a.png");
+        let other = folder.join("a.jpg");
+
+        fs::write(&over, b"before").unwrap();
+        fs::write(folder.join("a.jpg.png"), b"kept").unwrap();
+
+        assert_eq!(saved(&pixels, &over).unwrap(), over);
+        assert_eq!(vde_picture::read(&over, 3).unwrap(), pixels);
+        assert_eq!(
+            saved(&pixels, &other).unwrap(),
+            folder.join("a.jpg (2).png")
+        );
+        assert_eq!(fs::read(folder.join("a.jpg.png")).unwrap(), b"kept");
+        assert!(saved(&pixels, &folder.join("gone/a.png")).is_err());
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 3);
 
         fs::remove_dir_all(folder).unwrap();
     }

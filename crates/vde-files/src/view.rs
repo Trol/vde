@@ -101,7 +101,7 @@ pub fn of(files: &Files) -> Element<Message> {
     };
 
     Element::framed(Frame {
-        aside: Element::scrolled("places", places(files)),
+        aside: Some(Element::scrolled("places", places(files))),
         head: Some(Element::column(head)),
         body,
         foot: Some(Element::column(foot)),

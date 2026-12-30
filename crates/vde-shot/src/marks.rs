@@ -1,0 +1,659 @@
+use std::sync::Arc;
+
+use vde_core::{Pixels, Point, Rect, Rgb};
+use vde_toolkit::render::{Family, Fonts, Voice};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct At {
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stamp {
+    pub area: Rect,
+    pub covered: Arc<[u8]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shape {
+    Round { from: At, to: At, radius: f32 },
+    Triangle([At; 3]),
+    Stamp(Stamp),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    pub colour: Rgb,
+    pub opacity: f32,
+    pub shapes: Vec<Shape>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mark {
+    Painted(Vec<Layer>),
+    Numbered(Vec<Layer>),
+    Pixelated { area: Rect, cell: i32 },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tool {
+    Crop,
+    Pen,
+    Highlighter,
+    Line,
+    #[default]
+    Arrow,
+    Box,
+    Ellipse,
+    Text,
+    Number,
+    Pixelate,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Thickness {
+    Thin,
+    #[default]
+    Medium,
+    Thick,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Brush {
+    pub tool: Tool,
+    pub colour: Rgb,
+    pub thickness: Thickness,
+    pub unit: f32,
+}
+
+#[derive(Debug)]
+pub struct Written {
+    pub mark: Mark,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl At {
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
+    }
+
+    pub fn distance(self, to: Self) -> f32 {
+        (to.x - self.x).hypot(to.y - self.y)
+    }
+
+    fn moved(self, x: f32, y: f32) -> Self {
+        Self::new(self.x + x, self.y + y)
+    }
+
+    fn distance_to_the_line(self, from: Self, to: Self) -> f32 {
+        let (along_x, along_y) = (to.x - from.x, to.y - from.y);
+        let length = along_x * along_x + along_y * along_y;
+
+        let share = if length > 0.0 {
+            (((self.x - from.x) * along_x + (self.y - from.y) * along_y) / length).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+
+        self.distance(from.moved(along_x * share, along_y * share))
+    }
+}
+
+impl Shape {
+    pub fn bounds(&self) -> Rect {
+        let around = |points: &[At], reach: f32| {
+            let least = |part: fn(&At) -> f32| points.iter().map(part).fold(f32::MAX, f32::min);
+            let most = |part: fn(&At) -> f32| points.iter().map(part).fold(f32::MIN, f32::max);
+            let left = (least(|at| at.x) - reach - 1.0).floor() as i32;
+            let top = (least(|at| at.y) - reach - 1.0).floor() as i32;
+            let right = (most(|at| at.x) + reach + 1.0).ceil() as i32;
+            let bottom = (most(|at| at.y) + reach + 1.0).ceil() as i32;
+
+            Rect::new(left, top, right - left, bottom - top)
+        };
+
+        match self {
+            Self::Round { from, to, radius } => around(&[*from, *to], *radius),
+            Self::Triangle(corners) => around(corners, 0.0),
+            Self::Stamp(stamp) => stamp.area,
+        }
+    }
+
+    fn distance(&self, at: At) -> f32 {
+        match self {
+            Self::Round { from, to, radius } => at.distance_to_the_line(*from, *to) - radius,
+
+            Self::Triangle([first, second, third]) => {
+                let sides = [(first, second), (second, third), (third, first)];
+                let turns = sides.map(|(from, to)| {
+                    (to.x - from.x) * (at.y - from.y) - (to.y - from.y) * (at.x - from.x)
+                });
+                let nearest = sides
+                    .map(|(from, to)| at.distance_to_the_line(*from, *to))
+                    .into_iter()
+                    .fold(f32::MAX, f32::min);
+                let is_within =
+                    turns.iter().all(|turn| *turn >= 0.0) || turns.iter().all(|turn| *turn <= 0.0);
+
+                if is_within { -nearest } else { nearest }
+            }
+
+            Self::Stamp(_) => f32::MAX,
+        }
+    }
+
+    pub fn cover(&self, area: Rect, mask: &mut [u8]) {
+        let Some(part) = self.bounds().shared_with(&area) else {
+            return;
+        };
+        let across = area.size.width as usize;
+
+        for y in part.origin.y..part.bottom() {
+            let row = (y - area.origin.y) as usize * across;
+
+            for x in part.origin.x..part.right() {
+                let covered = match self {
+                    Self::Stamp(stamp) => {
+                        let at = (y - stamp.area.origin.y) * stamp.area.size.width
+                            + (x - stamp.area.origin.x);
+
+                        stamp.covered[at as usize]
+                    }
+
+                    _ => {
+                        let at = At::new(x as f32 + 0.5, y as f32 + 0.5);
+
+                        ((0.5 - self.distance(at)).clamp(0.0, 1.0) * 255.0).round() as u8
+                    }
+                };
+                let held = &mut mask[row + (x - area.origin.x) as usize];
+
+                *held = (*held).max(covered);
+            }
+        }
+    }
+}
+
+impl Mark {
+    pub fn layers(&self) -> &[Layer] {
+        match self {
+            Self::Painted(layers) | Self::Numbered(layers) => layers,
+            Self::Pixelated { .. } => &[],
+        }
+    }
+
+    pub fn looks_like(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Pixelated { cell, .. }, Self::Pixelated { cell: known, .. }) => cell == known,
+            (Self::Pixelated { .. }, _) | (_, Self::Pixelated { .. }) => false,
+
+            _ => {
+                let looks = |mark: &Self| {
+                    mark.layers()
+                        .iter()
+                        .map(|layer| (layer.colour, layer.opacity.to_bits()))
+                        .collect::<Vec<_>>()
+                };
+
+                looks(self) == looks(other)
+            }
+        }
+    }
+}
+
+impl Brush {
+    const fn width(self) -> f32 {
+        self.unit
+            * match self.thickness {
+                Thickness::Thin => 3.0,
+                Thickness::Medium => 6.0,
+                Thickness::Thick => 12.0,
+            }
+    }
+
+    const fn marker(self) -> f32 {
+        self.unit
+            * match self.thickness {
+                Thickness::Thin => 14.0,
+                Thickness::Medium => 24.0,
+                Thickness::Thick => 40.0,
+            }
+    }
+
+    const fn letters(self) -> f32 {
+        self.unit
+            * match self.thickness {
+                Thickness::Thin => 16.0,
+                Thickness::Medium => 24.0,
+                Thickness::Thick => 40.0,
+            }
+    }
+
+    const fn dot(self) -> f32 {
+        self.unit
+            * match self.thickness {
+                Thickness::Thin => 12.0,
+                Thickness::Medium => 18.0,
+                Thickness::Thick => 26.0,
+            }
+    }
+
+    fn cell(self) -> i32 {
+        let cell = match self.thickness {
+            Thickness::Thin => 24.0,
+            Thickness::Medium => 36.0,
+            Thickness::Thick => 56.0,
+        };
+
+        (cell * self.unit).round() as i32
+    }
+
+    fn painted(self, opacity: f32, shapes: Vec<Shape>) -> Mark {
+        Mark::Painted(vec![Layer {
+            colour: self.colour,
+            opacity,
+            shapes,
+        }])
+    }
+
+    pub fn along(self, points: &[At]) -> Option<Mark> {
+        const SEEN_THROUGH: f32 = 0.4;
+        const LEAST: f32 = 3.0;
+
+        let (&from, &to) = (points.first()?, points.last()?);
+        let is_dragged = (to.x - from.x).abs() >= LEAST || (to.y - from.y).abs() >= LEAST;
+        let radius = self.width() / 2.0;
+        let dragged = |shapes: Vec<Shape>| is_dragged.then(|| self.painted(1.0, shapes));
+
+        match self.tool {
+            Tool::Pen => Some(self.painted(1.0, stroke(points, radius))),
+            Tool::Highlighter => {
+                Some(self.painted(SEEN_THROUGH, stroke(points, self.marker() / 2.0)))
+            }
+            Tool::Line => dragged(line(from, to, radius)),
+            Tool::Arrow => dragged(arrow(from, to, self.width(), self.unit)),
+            Tool::Box => dragged(boxed(from, to, radius)),
+            Tool::Ellipse => dragged(ellipse(from, to, radius)),
+            Tool::Pixelate => is_dragged.then(|| Mark::Pixelated {
+                area: between(from, to),
+                cell: self.cell(),
+            }),
+            Tool::Crop | Tool::Text | Tool::Number => None,
+        }
+    }
+
+    pub fn numbered(self, fonts: &mut Fonts, at: At, number: usize) -> Mark {
+        const LETTERS_BY_RADIUS: f32 = 1.15;
+        const BRIGHT: u32 = 150_000;
+
+        let radius = self.dot();
+        let voice = Voice::of(Family::Interface, radius * LETTERS_BY_RADIUS).bold_if(true);
+        let text = number.to_string();
+        let metrics = fonts.metrics(&voice);
+        let width = fonts.line(&text, &voice).width;
+        let left = At::new(at.x - width / 2.0, at.y + metrics.capital / 2.0);
+
+        let Rgb { red, green, blue } = self.colour;
+        let brightness = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue);
+        let ink = if brightness > BRIGHT {
+            Rgb::new(0, 0, 0)
+        } else {
+            Rgb::new(255, 255, 255)
+        };
+
+        Mark::Numbered(vec![
+            Layer {
+                colour: self.colour,
+                opacity: 1.0,
+                shapes: vec![Shape::Round {
+                    from: at,
+                    to: at,
+                    radius,
+                }],
+            },
+            Layer {
+                colour: ink,
+                opacity: 1.0,
+                shapes: stamps(fonts, &text, &voice, left),
+            },
+        ])
+    }
+
+    pub fn written(self, fonts: &mut Fonts, at: At, text: &str) -> Written {
+        let voice = Voice::of(Family::Interface, self.letters()).bold_if(true);
+        let metrics = fonts.metrics(&voice);
+        let width = fonts.line(text, &voice).width;
+        let baseline = At::new(at.x, at.y + metrics.capital / 2.0);
+
+        Written {
+            mark: self.painted(1.0, stamps(fonts, text, &voice, baseline)),
+            width,
+            height: metrics.height,
+        }
+    }
+}
+
+pub fn between(from: At, to: At) -> Rect {
+    let left = from.x.min(to.x).floor() as i32;
+    let top = from.y.min(to.y).floor() as i32;
+    let right = from.x.max(to.x).ceil() as i32;
+    let bottom = from.y.max(to.y).ceil() as i32;
+
+    Rect::new(left, top, right - left, bottom - top)
+}
+
+fn line(from: At, to: At, radius: f32) -> Vec<Shape> {
+    const LONGEST_PIECE: f32 = 64.0;
+
+    let length = from.distance(to);
+    let pieces = (length / LONGEST_PIECE).ceil().max(1.0) as usize;
+    let along = |place: usize| {
+        let share = if place == pieces {
+            1.0
+        } else {
+            (place as f32 * LONGEST_PIECE / length).min(1.0)
+        };
+
+        from.moved((to.x - from.x) * share, (to.y - from.y) * share)
+    };
+
+    (0..pieces)
+        .map(|place| Shape::Round {
+            from: along(place),
+            to: along(place + 1),
+            radius,
+        })
+        .collect()
+}
+
+fn stroke(points: &[At], radius: f32) -> Vec<Shape> {
+    match points {
+        [only] => line(*only, *only, radius),
+        _ => points
+            .windows(2)
+            .flat_map(|pair| line(pair[0], pair[1], radius))
+            .collect(),
+    }
+}
+
+fn arrow(from: At, to: At, width: f32, unit: f32) -> Vec<Shape> {
+    const HEAD_BY_WIDTH: f32 = 4.0;
+    const LEAST_HEAD: f32 = 16.0;
+    const HALF_AS_WIDE: f32 = 0.5;
+    const INTO_THE_HEAD: f32 = 0.8;
+
+    let length = from.distance(to).max(f32::EPSILON);
+    let head = (width * HEAD_BY_WIDTH).max(LEAST_HEAD * unit).min(length);
+    let (x, y) = ((to.x - from.x) / length, (to.y - from.y) / length);
+    let base = to.moved(-x * head, -y * head);
+    let half = head * HALF_AS_WIDE;
+
+    let mut shapes = vec![Shape::Triangle([
+        to,
+        base.moved(-y * half, x * half),
+        base.moved(y * half, -x * half),
+    ])];
+    let shaft = length - head * INTO_THE_HEAD;
+
+    if shaft > 0.0 {
+        shapes.extend(line(from, from.moved(x * shaft, y * shaft), width / 2.0));
+    }
+
+    shapes
+}
+
+fn boxed(from: At, to: At, radius: f32) -> Vec<Shape> {
+    let (across, down) = (At::new(to.x, from.y), At::new(from.x, to.y));
+
+    [(from, across), (from, down), (across, to), (down, to)]
+        .into_iter()
+        .flat_map(|(from, to)| line(from, to, radius))
+        .collect()
+}
+
+fn ellipse(from: At, to: At, radius: f32) -> Vec<Shape> {
+    const FEWEST: f32 = 24.0;
+    const MOST: f32 = 720.0;
+    const PER_ROOT_OF_A_RADIUS: f32 = 5.0;
+
+    let middle = At::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+    let (wide, tall) = ((to.x - from.x).abs() / 2.0, (to.y - from.y).abs() / 2.0);
+    let sides = (wide.max(tall).sqrt() * PER_ROOT_OF_A_RADIUS)
+        .ceil()
+        .clamp(FEWEST, MOST) as usize;
+    let on_it = |place: usize| {
+        let angle = (place % sides) as f32 / sides as f32 * std::f32::consts::TAU;
+
+        middle.moved(wide * angle.cos(), tall * angle.sin())
+    };
+
+    (0..sides)
+        .flat_map(|place| line(on_it(place), on_it(place + 1), radius))
+        .collect()
+}
+
+fn stamps(fonts: &mut Fonts, text: &str, voice: &Voice, baseline: At) -> Vec<Shape> {
+    let line = fonts.line(text, voice);
+
+    line.glyphs_from(baseline.x.round(), baseline.y.round())
+        .filter_map(|glyph| {
+            let drawn = fonts.shape(glyph.id)?;
+            let origin = Point {
+                x: glyph.at.x + drawn.area.origin.x,
+                y: glyph.at.y + drawn.area.origin.y,
+            };
+
+            Some(Shape::Stamp(Stamp {
+                area: Rect {
+                    origin,
+                    size: drawn.area.size,
+                },
+                covered: drawn.pixels.iter().skip(3).step_by(4).copied().collect(),
+            }))
+        })
+        .collect()
+}
+
+pub fn blend(pixels: &mut Pixels, mask: &[u8], colour: Rgb, opacity: f32) {
+    let opacity = (opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let ink = [colour.blue, colour.green, colour.red, u8::MAX];
+
+    for (pixel, &covered) in pixels.bytes.as_chunks_mut::<4>().0.iter_mut().zip(mask) {
+        let share = (u32::from(covered) * opacity + 127) / 255;
+
+        if share == 0 {
+            continue;
+        }
+
+        for (held, ink) in pixel.iter_mut().zip(ink) {
+            *held = ((u32::from(ink) * share + u32::from(*held) * (255 - share) + 127) / 255) as u8;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::{Pixels, Rect, Rgb, Size};
+    use vde_toolkit::render::Fonts;
+
+    use super::{At, Brush, Mark, Thickness, Tool, blend};
+
+    const RED: Rgb = Rgb::new(255, 0, 0);
+    const SIDE: i32 = 200;
+
+    fn brush(tool: Tool) -> Brush {
+        Brush {
+            tool,
+            colour: RED,
+            thickness: Thickness::Medium,
+            unit: 1.0,
+        }
+    }
+
+    fn drawn(mark: &Mark) -> Pixels {
+        let size = Size {
+            width: SIDE,
+            height: SIDE,
+        };
+        let area = Rect::new(0, 0, SIDE, SIDE);
+        let mut pixels = Pixels::clear(size);
+
+        pixels.bytes.fill(255);
+
+        for layer in mark.layers() {
+            let mut mask = vec![0; (SIDE * SIDE) as usize];
+
+            for shape in &layer.shapes {
+                shape.cover(area, &mut mask);
+            }
+
+            blend(&mut pixels, &mask, layer.colour, layer.opacity);
+        }
+
+        pixels
+    }
+
+    fn dragged(tool: Tool, from: (f32, f32), to: (f32, f32)) -> Pixels {
+        let points = [At::new(from.0, from.1), At::new(to.0, to.1)];
+
+        drawn(&brush(tool).along(&points).unwrap())
+    }
+
+    fn at(pixels: &Pixels, x: i32, y: i32) -> [u8; 3] {
+        let start = ((y * SIDE + x) * 4) as usize;
+        let [blue, green, red] = [0, 1, 2].map(|part| pixels.bytes[start + part]);
+
+        [red, green, blue]
+    }
+
+    const INK: [u8; 3] = [255, 0, 0];
+    const BARE: [u8; 3] = [255, 255, 255];
+
+    #[test]
+    fn a_line_is_as_wide_as_it_was_asked_and_smooth_at_its_edges() {
+        let level = dragged(Tool::Line, (20.0, 50.25), (180.0, 50.25));
+
+        assert_eq!(at(&level, 100, 50), INK);
+        assert_eq!(at(&level, 100, 47), [255, 64, 64]);
+        assert_eq!(at(&level, 100, 56), BARE);
+        assert_eq!(at(&level, 100, 44), BARE);
+        assert_eq!(at(&level, 100, 53), [255, 191, 191]);
+        assert_eq!(at(&level, 100, 47), at(&level, 70, 47));
+
+        let slanting = dragged(Tool::Line, (20.0, 20.0), (180.0, 90.0));
+        let soft = (0..SIDE)
+            .map(|y| at(&slanting, 100, y)[1])
+            .filter(|green| !matches!(green, 0 | 255))
+            .count();
+
+        assert!(soft >= 1, "{soft}");
+    }
+
+    #[test]
+    fn a_box_and_an_ellipse_leave_what_is_within_them_alone() {
+        let boxed = dragged(Tool::Box, (40.0, 40.0), (160.0, 120.0));
+        let ellipse = dragged(Tool::Ellipse, (40.0, 40.0), (160.0, 120.0));
+
+        for (x, y) in [(40, 80), (160, 80), (100, 40), (100, 120), (41, 41)] {
+            assert_eq!(at(&boxed, x, y), INK, "{x} {y}");
+        }
+
+        for (x, y) in [(40, 80), (159, 80), (100, 40), (100, 119)] {
+            assert_eq!(at(&ellipse, x, y), INK, "{x} {y}");
+        }
+
+        assert_eq!(at(&boxed, 100, 80), BARE);
+        assert_eq!(at(&ellipse, 100, 80), BARE);
+        assert_eq!(at(&ellipse, 43, 43), BARE);
+    }
+
+    #[test]
+    fn an_arrow_is_broad_before_its_tip_and_points_where_it_was_dragged() {
+        let arrow = dragged(Tool::Arrow, (20.0, 100.0), (180.0, 100.0));
+
+        assert_eq!(at(&arrow, 100, 100), INK);
+        assert_eq!(at(&arrow, 100, 108), BARE);
+        assert_eq!(at(&arrow, 158, 108), INK);
+        assert_eq!(at(&arrow, 158, 92), INK);
+        assert_eq!(at(&arrow, 182, 100), BARE);
+        assert_eq!(at(&arrow, 176, 108), BARE);
+    }
+
+    #[test]
+    fn a_highlighter_lets_through_what_is_below_and_is_no_darker_where_it_crosses_itself() {
+        let points = [
+            At::new(30.0, 100.0),
+            At::new(170.0, 100.0),
+            At::new(100.0, 40.0),
+            At::new(100.0, 160.0),
+        ];
+        let marked = drawn(&brush(Tool::Highlighter).along(&points).unwrap());
+        let once = at(&marked, 60, 100);
+
+        assert_eq!(once, [255, 153, 153]);
+        assert_eq!(at(&marked, 100, 100), once);
+        assert_eq!(at(&marked, 100, 150), once);
+    }
+
+    #[test]
+    fn a_dot_of_the_pen_is_round_and_too_short_a_drag_draws_nothing() {
+        let dot = drawn(&brush(Tool::Pen).along(&[At::new(100.0, 100.0)]).unwrap());
+
+        assert_eq!(at(&dot, 100, 100), INK);
+        assert_eq!(at(&dot, 103, 103), BARE);
+
+        let points = [At::new(100.0, 100.0), At::new(101.0, 101.0)];
+
+        for tool in [
+            Tool::Line,
+            Tool::Arrow,
+            Tool::Box,
+            Tool::Ellipse,
+            Tool::Pixelate,
+        ] {
+            assert_eq!(brush(tool).along(&points), None, "{tool:?}");
+        }
+    }
+
+    #[test]
+    fn a_number_is_written_in_a_dot_of_its_colour() {
+        let mut fonts = Fonts::default();
+        let mut numbered = |number| {
+            drawn(&brush(Tool::Number).numbered(&mut fonts, At::new(100.0, 100.0), number))
+        };
+        let (one, eight) = (numbered(1), numbered(8));
+        let white_within = |pixels: &Pixels| {
+            (90..110)
+                .flat_map(|y| (92..108).map(move |x| (x, y)))
+                .filter(|&(x, y)| at(pixels, x, y) == BARE)
+                .count()
+        };
+
+        assert_eq!(at(&one, 85, 100), INK);
+        assert_eq!(at(&one, 122, 100), BARE);
+        assert!(white_within(&one) > 8);
+        assert!(white_within(&eight) > white_within(&one));
+    }
+
+    #[test]
+    fn text_is_drawn_in_its_colour_from_where_it_was_put() {
+        let mut fonts = Fonts::default();
+        let written = brush(Tool::Text).written(&mut fonts, At::new(20.0, 100.0), "HH");
+        let pixels = drawn(&written.mark);
+        let inked: Vec<(i32, i32)> = (0..SIDE)
+            .flat_map(|y| (0..SIDE).map(move |x| (x, y)))
+            .filter(|&(x, y)| at(&pixels, x, y) != BARE)
+            .collect();
+
+        assert!(written.width > 20.0 && written.height > 20.0);
+        assert!(inked.len() > 60);
+        assert!(inked.iter().any(|&(x, y)| at(&pixels, x, y) == INK));
+        assert!(inked.iter().all(|&(x, y)| {
+            x >= 20
+                && x as f32 <= 21.0 + written.width
+                && (y as f32 - 100.0).abs() < written.height / 2.0 + 2.0
+        }));
+    }
+}

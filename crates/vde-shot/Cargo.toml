@@ -7,11 +7,13 @@ license.workspace = true
 [dependencies]
 futures-core.workspace = true
 jiff.workspace = true
+parking_lot.workspace = true
 thiserror.workspace = true
 vde-core.workspace = true
 vde-picture.workspace = true
 vde-programs.workspace = true
 vde-toolkit.workspace = true
+vde-work.workspace = true
 zbus.workspace = true
 
 [lints]

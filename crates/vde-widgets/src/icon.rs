@@ -122,6 +122,14 @@ outlines! {
     Halves => "columns",
     List => "list",
     Clock => "clock",
+    Crop => "crop",
+    Marker => "highlighter",
+    Segment => "line-segment",
+    Ellipse => "circle",
+    Numbered => "number-circle-one",
+    Redo => "arrow-u-up-right",
+    Save => "floppy-disk",
+    SaveAs => "floppy-disk-back",
 }
 
 impl Icon {
@@ -263,6 +271,14 @@ mod tests {
             Icon::Low,
             Icon::Half,
             Icon::Full,
+            Icon::Crop,
+            Icon::Marker,
+            Icon::Segment,
+            Icon::Ellipse,
+            Icon::Numbered,
+            Icon::Redo,
+            Icon::Save,
+            Icon::SaveAs,
         ] {
             for side in [12, 14, 56] {
                 let pixels = icon.drawn(side);
