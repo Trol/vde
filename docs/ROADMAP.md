@@ -9,7 +9,8 @@ Open work only. An item is cut when it lands, never ticked; what it established 
 | `M` | several modules of one crate, or a design choice inside it |
 | `L` | several crates, a new subsystem or open-ended work |
 
-The milestones are in order, and so are the items within each.
+The milestones are in order, and so are the items within each. Where two compete, the one that makes what is
+seen answer sooner goes first.
 
 ## 1. A window
 
@@ -23,7 +24,6 @@ The milestones are in order, and so are the items within each.
 - [M] Screens, graphics cards and keyboards plugged in while the compositor runs, taken as they come, and a
   wallpaper on a screen that comes.
 - [M] `vde-toolkit`: what is dragged between programs, taken and given by an application.
-- [S] `vde-toolkit`: menus that reach past the edge of a small window.
 - [S] `vde-toolkit`: text fields of several lines.
 
 ## 2. Nothing brings it down
@@ -51,7 +51,15 @@ The milestones are in order, and so are the items within each.
 - [M] What opens from a sign in the panel: how loud each program is, where sound goes, and the wireless networks
   to join.
 - [S] Networks where no NetworkManager runs.
-- [M] A menu on the button of a window in the panel, to close it from there.
+- [M] A start menu: programs by kind, those pinned and those used most, a search, and leaving or turning off;
+  what it shows, how large it is and where it opens chosen in the settings.
+- [S] What the panel shows, in which order, and how thick it is, chosen in the settings.
+- [S] The corner notifications appear in, how many and for how long, chosen in the settings.
+- [M] `wlr-layer-shell-v1`: panels, docks, launchers and wallpapers of others.
+- [M] Screen capture for programs: `ext-image-copy-capture-v1` with outputs and windows as its sources, and
+  `wlr-screencopy-v1` for older ones.
+- [S] `ext-foreign-toplevel-list-v1`, `ext-idle-notify-v1`, `idle-inhibit-v1`, `ext-session-lock-v1` and
+  `ext-data-control-v1`, for tools of others.
 - [S] A list of the windows, shown while they are switched by the keyboard.
 - [S] The panel's screen, and the day and time as the person's language writes them.
 - [S] Notifications: those that were missed, and quiet while asked for it.

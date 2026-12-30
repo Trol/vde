@@ -182,6 +182,25 @@ fn a_minimized_window_is_neither_seen_nor_typed_into_until_the_panel_brings_it_b
 }
 
 #[test]
+fn a_window_is_asked_by_the_panel_to_close_and_no_other_is() {
+    let mut desk = Desk::new();
+    let (mut program, mut other) = (desk.enter(), desk.enter());
+    let mut panel = watching(&mut desk);
+
+    let _first = program.named(&mut desk, "First");
+    let _second = other.named(&mut desk, "Second");
+
+    desk.talk(&mut panel);
+    panel.heard.windows[0].raw.close();
+    desk.talk(&mut panel);
+    desk.talk(&mut program);
+    desk.talk(&mut other);
+
+    assert_eq!((program.heard.closed, other.heard.closed), (1, 0));
+    assert_eq!(panel.told().len(), 2);
+}
+
+#[test]
 fn the_last_window_put_away_by_the_panel_leaves_the_keys_to_nobody() {
     let mut desk = Desk::new();
     let mut program = desk.enter();

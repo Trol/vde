@@ -31,6 +31,7 @@ pub struct Popup {
     of: Option<SurfaceId>,
     raw: XdgPopup,
     shell: XdgSurface,
+    base: Option<XdgWmBase>,
     rules: Rules,
     told: Vec<Told>,
     accepted: Option<Rect>,
@@ -61,10 +62,11 @@ impl Shell {
         positioner: &XdgPositioner,
     ) {
         let rules = self.positions.get(positioner).copied().unwrap_or_default();
-        let of = of
+        let base = positioner.data::<XdgWmBase>().cloned();
+        let parent = of
             .and_then(|of| of.data::<SurfaceId>().copied())
             .filter(|of| self.is_a_window(*of));
-        let fault = if of.is_none() {
+        let fault = if of.is_some() && parent.is_none() {
             Some((
                 xdg_wm_base::Error::InvalidPopupParent,
                 "a popup belongs to a window or another popup",
@@ -79,7 +81,7 @@ impl Shell {
         };
 
         if let Some((error, why)) = fault {
-            if let Some(base) = positioner.data::<XdgWmBase>() {
+            if let Some(base) = base {
                 base.post_error(error, why);
             }
 
@@ -90,9 +92,10 @@ impl Shell {
             surface,
             geometry: None,
             is_shown: false,
-            of,
+            of: parent,
             raw,
             shell,
+            base,
             rules,
             told: Vec::new(),
             accepted: None,
@@ -109,6 +112,17 @@ impl Shell {
         };
 
         popup.geometry = geometry.or(popup.geometry);
+
+        if popup.of.is_none() {
+            if let Some(base) = &popup.base {
+                base.post_error(
+                    xdg_wm_base::Error::InvalidPopupParent,
+                    "a popup is nowhere without a parent",
+                );
+            }
+
+            return;
+        }
 
         if !has_a_picture {
             if mem::replace(&mut popup.is_shown, false) {
@@ -160,13 +174,17 @@ impl Shell {
             .rev()
             .filter(|popup| {
                 let window = self.window_of(popup.surface);
+                let is_of_a_part = self.is_of_a_part(popup.surface);
                 let is_open = || {
-                    self.desktop
-                        .lowest_first()
-                        .any(|open| Some(open.id) == window)
+                    is_of_a_part
+                        || self
+                            .desktop
+                            .lowest_first()
+                            .any(|open| Some(open.id) == window)
                 };
+                let is_in_front = is_of_a_part || window == focused;
 
-                popup.wants_the_keys && (self.is_asleep() || window != focused)
+                popup.wants_the_keys && (self.is_asleep() || !is_in_front)
                     || popup.is_shown && !is_open()
             })
             .map(|popup| popup.surface)
@@ -236,23 +254,55 @@ impl Shell {
             }
         }
 
-        let window = self.window_at(root)?;
-        let window = self
-            .desktop
-            .lowest_first()
-            .find(|open| open.id == window)
-            .map(|open| self.area_of_window(open))?;
+        let root = self
+            .origin_of_a_window(root)
+            .or_else(|| self.origin_of_a_part(root))?;
 
         Some(Point {
-            x: origin.x.saturating_add(window.origin.x),
-            y: origin.y.saturating_add(window.origin.y),
+            x: origin.x.saturating_add(root.x),
+            y: origin.y.saturating_add(root.y),
         })
     }
 
-    pub(super) fn window_of(&self, id: SurfaceId) -> Option<WindowId> {
+    fn origin_of_a_window(&self, id: SurfaceId) -> Option<Point> {
+        let window = self.window_at(id)?;
+
+        self.desktop
+            .lowest_first()
+            .find(|open| open.id == window)
+            .map(|open| self.area_of_window(open).origin)
+    }
+
+    pub(super) fn root_of(&self, id: SurfaceId) -> SurfaceId {
         let whole = self.above(id).last().copied().unwrap_or(id);
 
-        self.window_at(self.lineage(whole).last()?)
+        self.lineage(whole).last().unwrap_or(whole)
+    }
+
+    fn is_of_a_part(&self, id: SurfaceId) -> bool {
+        self.origin_of_a_part(self.root_of(id)).is_some()
+    }
+
+    pub(super) fn give_to_a_part(&mut self, popup: &XdgPopup, part: SurfaceId) {
+        let Some(id) = popup.data::<SurfaceId>().copied() else {
+            return;
+        };
+        let Some(popup) = self.popup_mut(id) else {
+            return;
+        };
+
+        if popup.of.is_none() && popup.told.is_empty() {
+            popup.of = Some(part);
+        } else if let Some(base) = &popup.base {
+            base.post_error(
+                xdg_wm_base::Error::InvalidPopupParent,
+                "the popup has a parent already",
+            );
+        }
+    }
+
+    pub(super) fn window_of(&self, id: SurfaceId) -> Option<WindowId> {
+        self.window_at(self.root_of(id))
     }
 
     fn window_at(&self, root: SurfaceId) -> Option<WindowId> {
@@ -357,9 +407,10 @@ impl Shell {
         }
 
         let window = self.window_of(id);
-        let is_focused = window.is_some()
+        let is_in_front = window.is_some()
             && window == self.desktop.focused().map(|window| window.id)
-            && !self.is_asleep();
+            || self.is_of_a_part(id);
+        let is_focused = is_in_front && !self.is_asleep();
         let is_of_a_menu = popup
             .of
             .and_then(|of| self.popup(of))

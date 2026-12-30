@@ -18,6 +18,7 @@ use rustix::fs::{MemfdFlags, memfd_create};
 use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Scale, Seen, Size};
 use vde_input::{Input, Keys};
 use vde_kms::{Card, Timeline, Timelines, cards};
+use vde_protocol::client::vde_shell_surface_v1::VdeShellSurfaceV1;
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
     event_created_child,
@@ -458,16 +459,33 @@ impl Program {
     }
 
     fn menu(&self, of: &XdgSurface, positioner: &XdgPositioner, wants_the_keys: bool) -> Menu {
+        self.made_menu(Some(of), positioner, |popup| {
+            if wants_the_keys {
+                popup.grab(&self.global(), 0);
+            }
+        })
+    }
+
+    fn menu_of_a_part(&self, of: &VdeShellSurfaceV1, positioner: &XdgPositioner) -> Menu {
+        self.made_menu(None, positioner, |popup| {
+            of.get_popup(popup);
+            popup.grab(&self.global(), 0);
+        })
+    }
+
+    fn made_menu(
+        &self,
+        of: Option<&XdgSurface>,
+        positioner: &XdgPositioner,
+        before_it_shows: impl FnOnce(&XdgPopup),
+    ) -> Menu {
         let surface = self.surface();
         let shell = self
             .global::<XdgWmBase>()
             .get_xdg_surface(&surface, &self.handle, ());
-        let popup = shell.get_popup(Some(of), positioner, &self.handle, ());
+        let popup = shell.get_popup(of, positioner, &self.handle, ());
 
-        if wants_the_keys {
-            popup.grab(&self.global(), 0);
-        }
-
+        before_it_shows(&popup);
         surface.commit();
         Menu {
             surface,
@@ -476,15 +494,19 @@ impl Program {
         }
     }
 
+    fn show_the_menu(&self, menu: &Menu) {
+        menu.shell.ack_configure(self.heard.serial.unwrap());
+        menu.surface
+            .attach(Some(&self.buffer(MENU.width, MENU.height)), 0, 0);
+        menu.surface.commit();
+    }
+
     fn opened_menu(&mut self, desk: &mut Desk, of: &XdgSurface, wants_the_keys: bool) -> Menu {
         let positioner = self.positioner(BUTTON, MENU);
         let menu = self.menu(of, &positioner, wants_the_keys);
 
         desk.talk(self);
-        menu.shell.ack_configure(self.heard.serial.unwrap());
-        menu.surface
-            .attach(Some(&self.buffer(MENU.width, MENU.height)), 0, 0);
-        menu.surface.commit();
+        self.show_the_menu(&menu);
         desk.talk(self);
         menu
     }
@@ -570,6 +592,8 @@ impl Dispatch<XdgToplevel, ()> for Heard {
                 .collect();
 
             heard.configured.push((width, height, states));
+        } else if let xdg_toplevel::Event::Close = event {
+            heard.closed += 1;
         }
     }
 }

@@ -100,7 +100,7 @@ impl<A: App> Face<A> {
         let Some(at) = self.pointed else {
             return;
         };
-        let (room, window) = (self.room, self.room.window);
+        let (room, for_menus) = (self.room, self.room_for_menus());
         let is_a_book = self.is_a_book();
         let wheeled = self.wheeled();
 
@@ -108,7 +108,7 @@ impl<A: App> Face<A> {
         self.is_stale = true;
 
         match &mut self.over {
-            Some(Over::Menu(menu)) => menu.scroll(by, at, window, &self.measure),
+            Some(Over::Menu(menu)) => menu.scroll(by, at, for_menus, &self.measure),
             Some(Over::Palette(palette)) => {
                 palette.scroll(by, at, is_by_hand, &room, &self.measure);
             }
@@ -166,12 +166,12 @@ impl<A: App> Face<A> {
             return;
         }
 
-        let (room, window) = (self.room, self.room.window);
+        let (room, for_menus) = (self.room, self.room_for_menus());
         let at = self.pointed;
 
         match (&mut self.over, at) {
             (Some(Over::Menu(menu)), Some((x, y))) => {
-                self.is_stale |= menu.point(x, y, window, &self.measure);
+                self.is_stale |= menu.point(x, y, for_menus, &self.measure);
             }
 
             (Some(Over::Palette(palette)), Some((x, y))) => {
@@ -339,11 +339,11 @@ impl<A: App> Face<A> {
         button: PointerButton,
         now: Instant,
     ) -> bool {
-        let (room, window) = (self.room, self.room.window);
+        let (room, for_menus) = (self.room, self.room_for_menus());
 
         let picked = match &mut self.over {
             None => return false,
-            Some(Over::Menu(menu)) => menu.pressed(x, y, window, &self.measure),
+            Some(Over::Menu(menu)) => menu.pressed(x, y, for_menus, &self.measure),
 
             Some(Over::Palette(palette)) if button == PointerButton::Left => {
                 palette.pressed(x, y, &room, &self.measure)
@@ -508,6 +508,8 @@ impl<A: App> Face<A> {
             .of(who)
             .and_then(|target| Menu::of(target.menu.as_ref()?(), at));
 
+        self.menus += 1;
+        self.menu_within = None;
         self.over = menu.map(|menu| {
             Over::Menu(if is_led_by_keys {
                 menu.led_by_keys()
@@ -522,8 +524,10 @@ impl<A: App> Face<A> {
         self.settle(now);
         self.is_stale = true;
 
+        let for_menus = self.room_for_menus();
+
         if let (Some(Over::Menu(menu)), Some((x, y))) = (&mut self.over, self.pointed) {
-            let picked = menu.released(x, y, self.room.window, &self.measure);
+            let picked = menu.released(x, y, for_menus, &self.measure);
 
             self.take(picked, now);
             return;

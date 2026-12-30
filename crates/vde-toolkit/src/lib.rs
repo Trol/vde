@@ -6,7 +6,9 @@ mod error;
 mod extent;
 mod face;
 mod page;
+mod raised;
 mod sheets;
+mod stage;
 mod touch;
 mod window;
 

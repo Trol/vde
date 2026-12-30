@@ -72,7 +72,7 @@ impl Shell {
             .window_of(id)
             .and_then(|window| self.toplevels.get(&window))
             .and_then(|toplevel| is_told(toplevel.surface));
-        let part = self.scale_of_a_part(id);
+        let part = self.scale_of_a_part(self.root_of(id));
         let home = self.screens.first().map(|screen| screen.shown.scale);
 
         self.tell_scale(id, window.or(part).or(home).unwrap_or(Scale::ONE));

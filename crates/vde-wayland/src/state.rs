@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use vde_core::Stroke;
+use vde_core::{Rect, Stroke};
 use vde_protocol::client::{
     vde_shell_surface_v1::{self, VdeShellSurfaceV1},
     vde_shell_v1::VdeShellV1,
@@ -135,6 +135,7 @@ pub struct State {
     pub(crate) clerk: Clerk,
     pub(crate) arrived: Sender<Arrived>,
     pub(crate) waker: Waker,
+    pub(crate) put_at: Rect,
     pending: Configured,
     scrolled: Scrolled,
     touched: Touch,
@@ -171,6 +172,7 @@ impl State {
             clerk,
             arrived,
             waker,
+            put_at: Rect::default(),
             pending: Configured::default(),
             scrolled: Scrolled::default(),
             touched: Touch::default(),
@@ -211,6 +213,21 @@ impl State {
         if let Some(surface) = &self.surface {
             self.clerk.forget_the_window(surface);
         }
+    }
+
+    pub fn is_put_at(&mut self, at: Rect) {
+        let length = |length: i32| u32::try_from(length).ok().filter(|length| *length > 0);
+
+        self.put_at = at;
+        self.pending = Configured {
+            width: length(at.size.width),
+            height: length(at.size.height),
+            states: States {
+                is_active: true,
+                ..States::default()
+            },
+            ..Configured::default()
+        };
     }
 
     fn is_ours(&self, surface: &WlSurface) -> bool {

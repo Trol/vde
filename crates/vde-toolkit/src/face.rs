@@ -66,6 +66,8 @@ pub struct Face<A: App> {
     pub measure: Measure,
     pub is_still: bool,
     pub shapes: Vec<Shape>,
+    pub risen: Vec<Shape>,
+    pub raises_menus: bool,
     pub typed_at: Option<Rect>,
     pub composing: String,
     pub desk: Desk<A::Message>,
@@ -75,6 +77,8 @@ pub struct Face<A: App> {
     room: Room,
     panel: Option<Panel>,
     over: Option<Over<A::Message>>,
+    menus: u64,
+    menu_within: Option<Rect>,
     message: Option<Message>,
     fields: Fields,
     was_there: Vec<u64>,
@@ -97,6 +101,7 @@ pub struct Face<A: App> {
     steps_at: Option<Instant>,
     is_stale: bool,
     is_unseen: bool,
+    is_risen_unseen: bool,
 }
 
 impl<A: App> Face<A> {
@@ -119,6 +124,8 @@ impl<A: App> Face<A> {
             measure,
             is_still: false,
             shapes: Vec::new(),
+            risen: Vec::new(),
+            raises_menus: false,
             typed_at: None,
             composing: String::new(),
             desk,
@@ -127,6 +134,8 @@ impl<A: App> Face<A> {
             room: Room::within(None, window, window),
             panel: None,
             over: None,
+            menus: 0,
+            menu_within: None,
             message: None,
             fields: Fields::new(),
             was_there: Vec::new(),
@@ -148,6 +157,7 @@ impl<A: App> Face<A> {
             steps_at: None,
             is_stale: true,
             is_unseen: true,
+            is_risen_unseen: false,
             extent,
         };
 
@@ -158,6 +168,49 @@ impl<A: App> Face<A> {
 
     pub const fn has_news(&self) -> bool {
         self.is_stale || self.is_unseen
+    }
+
+    pub const fn has_news_of_the_menu(&self) -> bool {
+        self.is_stale || self.is_risen_unseen
+    }
+
+    pub const fn menu_is_seen(&mut self) {
+        self.is_risen_unseen = false;
+    }
+
+    pub fn menu_to_raise(&self) -> Option<(u64, Rect)> {
+        match &self.over {
+            Some(Over::Menu(menu)) if self.raises_menus => {
+                Some((self.menus, menu.card(self.room_for_menus(), &self.measure)))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn menu_is_put(&mut self, card: Rect) {
+        self.menu_within = Some(Menu::<A::Message>::window_for(card, &self.measure));
+        self.is_stale = true;
+        self.is_risen_unseen = true;
+    }
+
+    pub fn close_the_menu(&mut self) {
+        if self
+            .over
+            .take_if(|over| matches!(over, Over::Menu(_)))
+            .is_some()
+        {
+            self.is_stale = true;
+        }
+    }
+
+    const fn room_for_menus(&self) -> Rect {
+        const FAR: f32 = 1e5;
+
+        match self.menu_within {
+            Some(within) => within,
+            None if self.raises_menus => Rect::new(-FAR, -FAR, 2.0 * FAR, 2.0 * FAR),
+            None => self.room.window,
+        }
     }
 
     pub const fn is_seen(&mut self) {
@@ -174,6 +227,7 @@ impl<A: App> Face<A> {
         self.extent = extent;
         self.measure = measure.unwrap_or_else(|| self.measure.clone());
         self.is_stale = true;
+        self.is_unseen = true;
     }
 
     pub fn is_settled(&mut self, settings: &Settings, now: Instant) {
@@ -461,7 +515,6 @@ impl<A: App> Face<A> {
 
     fn sketch(&mut self, now: Instant) {
         self.is_stale = false;
-        self.is_unseen = true;
         self.lay_out();
         self.take_the_fields();
 
@@ -531,6 +584,7 @@ impl<A: App> Face<A> {
         }
 
         match &self.over {
+            Some(Over::Menu(_)) if self.raises_menus => {}
             Some(Over::Menu(menu)) => menu.draw(window, &mut on),
             Some(Over::Question(question)) => question.draw(&self.room, &mut on),
             Some(Over::Palette(palette)) => palette.draw(&self.room, &mut on),
@@ -553,7 +607,16 @@ impl<A: App> Face<A> {
             on.border(window, wear.line, self.extent.radius(), thin);
         }
 
+        self.is_unseen |= on.shapes != self.shapes;
         self.shapes = on.shapes;
+
+        if let Some(Over::Menu(menu)) = self.over.as_ref().filter(|_| self.raises_menus) {
+            let mut on = Sketch::new(&wear, &self.measure);
+
+            menu.draw(self.room_for_menus(), &mut on);
+            self.is_risen_unseen |= on.shapes != self.risen;
+            self.risen = on.shapes;
+        }
     }
 
     fn part_shown(&self) -> Option<Part> {

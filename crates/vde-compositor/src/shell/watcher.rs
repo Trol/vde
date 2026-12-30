@@ -198,6 +198,13 @@ impl Dispatch<VdeWindowV1, WindowId> for Shell {
             }
 
             vde_window_v1::Request::Minimize => shell.minimize(*window),
+
+            vde_window_v1::Request::Close => {
+                if let Some(toplevel) = shell.toplevels.get(window) {
+                    toplevel.ask_to_close();
+                }
+            }
+
             _ => {}
         }
     }

@@ -3,15 +3,15 @@ mod error;
 mod faces;
 mod status;
 
-use std::process::ExitCode;
+use std::{process::ExitCode, rc::Rc};
 
 use vde_core::{Edge, Picture};
 use vde_toolkit::{
-    App, Desk, Element, Item, Place, Ready, Tone,
+    App, Desk, Element, Item, Menus, Place, Ready, Tone,
     config::Settings,
     theme::Appearance,
     wayland::{Bell, OpenWindow, OpenWindows},
-    widgets::Icon,
+    widgets::{Entry, Icon},
 };
 
 use crate::{
@@ -42,6 +42,7 @@ enum Message {
     Told(Told),
     Open(Vec<OpenWindow>),
     Pressed(OpenWindow),
+    Close(OpenWindow),
     Launch,
     Found(String, Option<Picture>),
     Heard(News),
@@ -139,6 +140,7 @@ impl App for Panel {
 
             Message::Pressed(window) if window.is_active => window.minimize(),
             Message::Pressed(window) => window.activate(),
+            Message::Close(window) => window.close(),
             Message::Heard(news) => self.status.hear(news),
             Message::MuteOrNot => self.status.mute_or_not(),
             Message::Turned(down) => self.status.turn_the_sound(down),
@@ -176,11 +178,34 @@ impl Panel {
             about: String::new(),
             is_chosen: window.is_active,
             means: Some(Message::Pressed(window.clone())),
-            menu: None,
+            menu: Some(menu_of(window.clone())),
         };
 
         Element::at_most(WIDEST, Element::Item(item))
     }
+}
+
+fn menu_of(window: OpenWindow) -> Menus<Message> {
+    Rc::new(move || {
+        let entry = |icon, text: &str, means| Entry {
+            means,
+            icon,
+            text: text.to_owned(),
+            about: String::new(),
+            chords: Vec::new(),
+            marked: None,
+        };
+        let (icon, text) = if window.is_active {
+            (Icon::Minimize, "Minimize")
+        } else {
+            (Icon::Window, "Bring to the front")
+        };
+
+        vec![
+            vec![entry(icon, text, Message::Pressed(window.clone()))],
+            vec![entry(Icon::Close, "Close", Message::Close(window.clone()))],
+        ]
+    })
 }
 
 fn name_of<'a>(title: &'a str, app_id: &'a str) -> &'a str {

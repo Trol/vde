@@ -9,7 +9,7 @@ use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
 };
-use vde_core::DmaBuf;
+use vde_core::{DmaBuf, Rect};
 use wayland_client::{
     Connection, EventQueue,
     backend::WaylandError,
@@ -52,6 +52,7 @@ use crate::{
     clerk::{Addressee, Clerk, Writes},
     keyboard::SetTo,
     pointer::{Pointer, Themes, scale_factor_of},
+    popup::Spot,
     state::State,
     station::{Frame, Screen, Station},
 };
@@ -168,6 +169,12 @@ impl Wire {
     }
 }
 
+enum Role<'a> {
+    Window,
+    Station(Station, Screen),
+    Popup(&'a Window, Spot),
+}
+
 pub struct Window {
     queue: EventQueue<State>,
     state: State,
@@ -189,7 +196,7 @@ pub struct Window {
 
 impl Window {
     pub fn open(wire: &Wire, opening: Opening<'_>) -> Result<Self> {
-        Self::open_at(wire, opening, None)
+        Self::open_as(wire, opening, Role::Window)
     }
 
     pub fn station(
@@ -198,14 +205,22 @@ impl Window {
         station: Station,
         screen: Screen,
     ) -> Result<Self> {
-        Self::open_at(wire, opening, Some((station, screen)))
+        Self::open_as(wire, opening, Role::Station(station, screen))
     }
 
-    fn open_at(
-        wire: &Wire,
-        opening: Opening<'_>,
-        station: Option<(Station, Screen)>,
-    ) -> Result<Self> {
+    pub fn popup(&self, spot: Spot) -> Result<Self> {
+        Self::open_as(&self.wire(), Opening::default(), Role::Popup(self, spot))
+    }
+
+    pub const fn is_pointed_at(&self) -> bool {
+        self.state.is_pointed_at
+    }
+
+    pub fn put_at(&self) -> Rect {
+        self.state.put_at
+    }
+
+    fn open_as(wire: &Wire, opening: Opening<'_>, role: Role<'_>) -> Result<Self> {
         let Opening {
             app_id,
             title,
@@ -240,26 +255,47 @@ impl Window {
             .map_err(|_| missing("wl_data_device_manager"))?;
 
         let surface = compositor.create_surface(&handle, ());
-        let (frame, top) = if let Some((station, screen)) = station {
-            let part = station.taken(screen, &surface, &globals, &handle)?;
+        let based = || {
+            globals
+                .bind::<XdgWmBase, _, _>(&handle, 1..=6, ())
+                .map_err(|_| missing("xdg_wm_base"))
+        };
 
-            (Frame::Part(part), None)
-        } else {
-            let base: XdgWmBase = globals
-                .bind(&handle, 1..=6, ())
-                .map_err(|_| missing("xdg_wm_base"))?;
-            let window = base.get_xdg_surface(&surface, &handle, ());
-            let top = window.get_toplevel(&handle, ());
+        let (frame, top) = match role {
+            Role::Station(station, screen) => {
+                let part = station.taken(screen, &surface, &globals, &handle)?;
 
-            top.set_app_id(app_id.to_owned());
-            top.set_title(title.to_owned());
-            farewell.push(Box::new(move || base.destroy()));
-
-            if let Some(hung) = hung {
-                hung.from.hang(&top, hung.at);
+                (Frame::Part(part), None)
             }
 
-            (Frame::Window(window), Some(top))
+            Role::Popup(of, spot) => {
+                let base = based()?;
+                let raised = spot.taken(
+                    (&of.canvas.frame, of.state.serial),
+                    &surface,
+                    (&base, &seat),
+                    &handle,
+                );
+
+                farewell.push(Box::new(move || base.destroy()));
+                (Frame::Popup(raised), None)
+            }
+
+            Role::Window => {
+                let base = based()?;
+                let window = base.get_xdg_surface(&surface, &handle, ());
+                let top = window.get_toplevel(&handle, ());
+
+                top.set_app_id(app_id.to_owned());
+                top.set_title(title.to_owned());
+                farewell.push(Box::new(move || base.destroy()));
+
+                if let Some(hung) = hung {
+                    hung.from.hang(&top, hung.at);
+                }
+
+                (Frame::Window(window), Some(top))
+            }
         };
 
         let viewport = globals
@@ -444,10 +480,32 @@ impl Window {
         self.dispatch()?;
 
         if self.state.events.is_empty() {
-            self.sleep(until, ready)?;
+            self.sleep(None, until, ready.as_slice())?;
             self.dispatch()?;
         }
 
+        self.heard()
+    }
+
+    pub fn wait_with(
+        &mut self,
+        popup: &mut Self,
+        until: Option<Instant>,
+        ready: &[BorrowedFd<'_>],
+    ) -> Result<(Vec<Event>, Vec<Event>)> {
+        self.dispatch()?;
+        popup.dispatch()?;
+
+        if self.state.events.is_empty() && popup.state.events.is_empty() {
+            self.sleep(Some(popup), until, ready)?;
+            self.dispatch()?;
+            popup.dispatch()?;
+        }
+
+        Ok((self.heard()?, popup.heard()?))
+    }
+
+    fn heard(&mut self) -> Result<Vec<Event>> {
         if let Some((shape, entered, factor)) = self.pointer_shape
             && self.state.shape.is_none()
             && self.state.is_pointed_at
@@ -474,7 +532,12 @@ impl Window {
         Ok(std::mem::take(&mut self.state.events))
     }
 
-    fn sleep(&mut self, until: Option<Instant>, ready: Option<BorrowedFd<'_>>) -> Result<()> {
+    fn sleep(
+        &mut self,
+        popup: Option<&mut Self>,
+        until: Option<Instant>,
+        ready: &[BorrowedFd<'_>],
+    ) -> Result<()> {
         self.flush()?;
 
         let Some(reading) = self.queue.prepare_read() else {
@@ -485,10 +548,20 @@ impl Window {
             return Ok(());
         }
 
-        let next = [until, self.state.repeat.as_ref().map(|held| held.next)]
+        let of_the_popup = popup
+            .as_ref()
+            .and_then(|popup| popup.state.repeat.as_ref())
+            .map(|held| held.next);
+        let of_its_own = self.state.repeat.as_ref().map(|held| held.next);
+        let next = [until, of_its_own, of_the_popup]
             .into_iter()
             .flatten()
             .min();
+
+        if popup.is_some_and(|popup| popup.queue.prepare_read().is_none()) {
+            return Ok(());
+        }
+
         let longest = next.map(|next| {
             let left = next.saturating_duration_since(Instant::now());
 
@@ -503,7 +576,11 @@ impl Window {
             PollFd::from_borrowed_fd(waker.fd(), PollFlags::IN),
         ];
 
-        watched.extend(ready.map(|ready| PollFd::from_borrowed_fd(ready, PollFlags::IN)));
+        watched.extend(
+            ready
+                .iter()
+                .map(|ready| PollFd::from_borrowed_fd(*ready, PollFlags::IN)),
+        );
 
         match poll(&mut watched, longest.as_ref()) {
             Ok(_) | Err(Errno::INTR) => {}

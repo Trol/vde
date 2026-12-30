@@ -46,6 +46,11 @@ impl OpenWindow {
         let _ = self.connection.flush();
     }
 
+    pub fn close(&self) {
+        self.raw.close();
+        let _ = self.connection.flush();
+    }
+
     pub fn minimize(&self) {
         self.raw.minimize();
         let _ = self.connection.flush();

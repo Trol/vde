@@ -82,6 +82,8 @@ without passing through the compositor.
 
 **A menu holds the keys no longer than its window does.** A program gets them for a menu only while its window has
 them. A click outside, another window or another console closes every menu, whether its program answers or not.
+A part of the shell has no keys of its own, and its menus get them all the same. The toolkit gives each menu a
+surface of its own, so that none is cut off by the window it belongs to.
 
 **A crash never unlocks.** That the session is locked is known to the compositor and to the session, never
 only to `vde-lock`. While locked and without a lock screen, a blank one is shown *(open)*.

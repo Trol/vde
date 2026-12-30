@@ -198,6 +198,14 @@ impl<T: Clone> Menu<T> {
         has_moved
     }
 
+    pub fn card(&self, window: Rect, measure: &Measure) -> Rect {
+        self.laid_out(window, measure).card
+    }
+
+    pub fn window_for(card: Rect, measure: &Measure) -> Rect {
+        card.inset(-measure.of(FROM_THE_EDGE))
+    }
+
     pub fn holds(&self, x: f32, y: f32, window: Rect, measure: &Measure) -> bool {
         self.laid_out(window, measure).card.holds(x, y)
     }

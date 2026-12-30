@@ -73,6 +73,13 @@
       <description summary="says the next commit is drawn for a configure"/>
       <arg name="serial" type="uint"/>
     </request>
+    <request name="get_popup">
+      <description summary="makes a popup belong to the surface">
+        The popup was made without a parent and was not committed yet. It may ask for the keys although the
+        surface has none.
+      </description>
+      <arg name="popup" type="object" interface="xdg_popup"/>
+    </request>
     <event name="configure">
       <description summary="says how large to draw, and for an overlay or notices how large they may be at most"/>
       <arg name="serial" type="uint"/>
@@ -123,6 +130,9 @@
     </request>
     <request name="minimize">
       <description summary="puts the window away"/>
+    </request>
+    <request name="close">
+      <description summary="asks the window to close, as its own button would"/>
     </request>
     <event name="title">
       <description summary="says what the window calls itself"/>

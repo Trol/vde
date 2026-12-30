@@ -10,7 +10,7 @@ use wayland_client::{
 };
 use wayland_protocols::xdg::shell::client::xdg_surface::XdgSurface;
 
-use crate::{Error, Result, Wire, state::State};
+use crate::{Error, Result, Wire, popup::Raised, state::State};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Station {
@@ -27,18 +27,26 @@ pub struct Screen(u32);
 pub(crate) enum Frame {
     Window(XdgSurface),
     Part(VdeShellSurfaceV1),
+    Popup(Raised),
 }
 
 impl Frame {
     pub fn is_seen_as(&self, (left, top, width, height): (i32, i32, i32, i32)) {
-        if let Self::Window(window) = self {
-            window.set_window_geometry(left, top, width, height);
+        match self {
+            Self::Window(window) | Self::Popup(Raised { shell: window, .. }) => {
+                window.set_window_geometry(left, top, width, height);
+            }
+
+            Self::Part(_) => {}
         }
     }
 
     pub fn acknowledge(&self, serial: u32) {
         match self {
-            Self::Window(window) => window.ack_configure(serial),
+            Self::Window(window) | Self::Popup(Raised { shell: window, .. }) => {
+                window.ack_configure(serial);
+            }
+
             Self::Part(part) => part.ack_configure(serial),
         }
     }
@@ -47,6 +55,11 @@ impl Frame {
         match self {
             Self::Window(window) => window.destroy(),
             Self::Part(part) => part.destroy(),
+
+            Self::Popup(Raised { shell, popup }) => {
+                popup.destroy();
+                shell.destroy();
+            }
         }
     }
 }

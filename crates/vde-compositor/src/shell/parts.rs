@@ -13,6 +13,7 @@ use wayland_server::{
 use super::{
     Placed, Shell,
     screens::Screen,
+    shifted,
     surface::{Role, SurfaceId},
 };
 
@@ -128,21 +129,35 @@ impl Shell {
                 continue;
             }
 
-            if let (Some(area), Some(size)) =
-                (self.area_of_a_part(part), self.size_of(part.surface))
-            {
-                let origin = match part.station {
-                    Station::Overlay => centred(size, area),
-                    Station::Notices => Point {
-                        x: area.right() - size.width,
-                        ..area.origin
-                    },
-                    Station::Wallpaper | Station::Panel { .. } => area.origin,
-                };
-
+            if let Some(origin) = self.origin_of_a_part(part.surface) {
                 self.place(part.surface, origin, placed);
             }
+
+            for popup in self.popups.iter().filter(|popup| popup.is_shown) {
+                if self.root_of(popup.surface) == part.surface
+                    && let Some(at) = self.origin_of(popup.surface)
+                {
+                    self.place(popup.surface, shifted(at, popup.geometry), placed);
+                }
+            }
         }
+    }
+
+    pub(super) fn origin_of_a_part(&self, id: SurfaceId) -> Option<Point> {
+        let part = self
+            .parts
+            .iter()
+            .find(|part| part.surface == id && part.is_shown)?;
+        let (area, size) = (self.area_of_a_part(part)?, self.size_of(id)?);
+
+        Some(match part.station {
+            Station::Overlay => centred(size, area),
+            Station::Notices => Point {
+                x: area.right() - size.width,
+                ..area.origin
+            },
+            Station::Wallpaper | Station::Panel { .. } => area.origin,
+        })
     }
 
     pub(super) fn settle_part(&mut self, id: SurfaceId) {
@@ -210,6 +225,8 @@ impl Shell {
             return;
         };
 
+        self.dismiss_those_of(id);
+
         let left = self.parts.remove(at);
 
         if left.station == Station::Overlay {
@@ -231,6 +248,7 @@ impl Shell {
             return false;
         };
 
+        self.dismiss_those_of(self.parts[at].surface);
         self.parts.remove(at).raw.closed();
         self.forget_what_was_typed_ahead();
         self.is_stale = true;
@@ -484,14 +502,25 @@ impl Dispatch<VdeShellSurfaceV1, Option<SurfaceId>> for Shell {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        if let vde_shell_surface_v1::Request::AckConfigure { serial } = request
-            && let Some(part) = shell.parts.iter_mut().find(|part| part.raw == *raw)
-            && !part.accept(serial)
-        {
-            raw.post_error(
-                vde_shell_surface_v1::Error::Serial,
-                "the part was never told that",
-            );
+        let Some(part) = shell.parts.iter_mut().find(|part| part.raw == *raw) else {
+            return;
+        };
+
+        match request {
+            vde_shell_surface_v1::Request::AckConfigure { serial } if !part.accept(serial) => {
+                raw.post_error(
+                    vde_shell_surface_v1::Error::Serial,
+                    "the part was never told that",
+                );
+            }
+
+            vde_shell_surface_v1::Request::GetPopup { popup } => {
+                let of = part.surface;
+
+                shell.give_to_a_part(&popup, of);
+            }
+
+            _ => {}
         }
     }
 

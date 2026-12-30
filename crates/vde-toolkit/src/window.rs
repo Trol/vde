@@ -1,14 +1,15 @@
 use std::{
-    os::fd::{AsFd, OwnedFd},
+    os::fd::BorrowedFd,
     rc::Rc,
     time::{Duration, Instant},
 };
 
-use vde_render::{Framed, Renderer, Scene, Sketched};
+use vde_render::{Framed, Renderer};
 use vde_wayland::{
-    Canvas, Clipboard, Configured, Event, Margins, PointerButton, Shown, Source, Touched, is_ready,
+    Clipboard, Configured, Event, Margins, Pointed, PointerButton, PointerShape, Shown, Source,
+    Touched,
 };
-use vde_widgets::{Moment, Mover, Stand};
+use vde_widgets::Stand;
 
 use crate::{
     app::App,
@@ -17,15 +18,11 @@ use crate::{
     error::Result,
     extent::Extent,
     face::Face,
+    raised::Raised,
     sheets::Sheets,
+    stage::{Picture, Stage},
     touch::{Finger, Touch},
 };
-
-struct Drawing {
-    at: usize,
-    done: Option<OwnedFd>,
-    extent: Extent,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
@@ -38,18 +35,12 @@ pub struct Window<A: App> {
     title: String,
     floating: (u32, u32),
     most: Option<(u32, u32)>,
-    serial: Option<u32>,
     format: u32,
-    awaits_a_frame: bool,
     ended: Option<Ended>,
     touch: Touch,
     is_dragging: bool,
-    mover: Mover,
-    moves_at: Option<Instant>,
-    drawing: Option<Drawing>,
-    sheets: Option<Sheets>,
-    former: Vec<Sheets>,
-    canvas: Canvas,
+    raised: Option<Raised>,
+    stage: Stage,
     desktop: Rc<Desktop>,
     wire: vde_wayland::Window,
     renderer: Rc<Renderer>,
@@ -85,24 +76,19 @@ impl<A: App> Window<A> {
         };
 
         face.fits(extent, None);
+        face.raises_menus = true;
 
         let mut window = Self {
             title: face.title(),
             floating: (extent.width, extent.height),
             most: None,
             face,
-            serial: None,
             format,
-            awaits_a_frame: false,
             ended: None,
             touch: Touch::default(),
             is_dragging: false,
-            mover: Mover::default(),
-            moves_at: None,
-            drawing: None,
-            sheets: None,
-            former: Vec::new(),
-            canvas: wire.canvas(),
+            raised: None,
+            stage: Stage::on(wire.canvas(), format),
             desktop,
             wire,
             renderer,
@@ -130,19 +116,15 @@ impl<A: App> Window<A> {
 
             self.face.go_on(now);
             self.do_what_is_wished();
+            self.raise_the_menu()?;
             self.draw(now)?;
-            self.show();
+            self.stage.show();
 
-            let until = self.until(now);
-            let done = self
-                .drawing
-                .as_ref()
-                .and_then(|drawing| drawing.done.as_ref())
-                .map(AsFd::as_fd);
-
-            for event in self.wire.wait_for(until, done)? {
-                self.hear(event, Instant::now());
+            if let Some(raised) = &mut self.raised {
+                raised.stage.show();
             }
+
+            self.wait(now)?;
 
             let now = Instant::now();
 
@@ -158,87 +140,146 @@ impl<A: App> Window<A> {
         }
     }
 
-    const fn can_draw(&self) -> bool {
-        self.serial.is_some() && !self.awaits_a_frame && self.drawing.is_none()
+    fn wait(&mut self, now: Instant) -> Result<()> {
+        let until = self.until(now);
+        let Some(raised) = &mut self.raised else {
+            for event in self.wire.wait_for(until, self.stage.done())? {
+                self.hear(event, Instant::now());
+            }
+
+            return Ok(());
+        };
+
+        let ready: Vec<BorrowedFd<'_>> = [self.stage.done(), raised.stage.done()]
+            .into_iter()
+            .flatten()
+            .collect();
+        let (below, above) = self.wire.wait_with(&mut raised.wire, until, &ready)?;
+        let now = Instant::now();
+        let is_on_the_menu = raised.wire.is_pointed_at();
+        let is_below = self.wire.is_pointed_at();
+        let has_left = |event: &Event| matches!(event, Event::Pointer(Pointed::Left));
+
+        for event in above {
+            if !(is_below && has_left(&event)) {
+                raised.hear(event, &mut self.face, now);
+            }
+        }
+
+        raised.wire.point_with(PointerShape::Arrow);
+
+        for event in below {
+            if !(is_on_the_menu && has_left(&event)) {
+                self.hear(event, now);
+            }
+        }
+
+        Ok(())
+    }
+
+    fn raise_the_menu(&mut self) -> Result<()> {
+        let menu = self.face.menu_to_raise();
+
+        if let Some(raised) = &self.raised
+            && menu.is_none_or(|(number, _)| !raised.is_of(number))
+        {
+            self.raised = None;
+        }
+
+        if let (None, Some(menu)) = (&self.raised, menu) {
+            self.raised = Some(Raised::over(&mut self.face, menu, &self.wire, self.format)?);
+        }
+
+        Ok(())
     }
 
     fn until(&self, now: Instant) -> Option<Instant> {
+        let can_draw = self.stage.can_draw();
+        let of_the_menu = self.raised.as_ref().and_then(|raised| {
+            raised
+                .stage
+                .moves_at
+                .filter(|until| *until > now || raised.stage.can_draw())
+        });
         let of_the_frame = self
             .face
             .until(now)
             .into_iter()
-            .chain(self.moves_at)
-            .filter(|until| *until > now || self.can_draw());
+            .chain(self.stage.moves_at)
+            .filter(|until| *until > now || can_draw);
 
-        of_the_frame.chain(self.touch.until()).min()
+        of_the_frame
+            .chain(of_the_menu)
+            .chain(self.touch.until())
+            .min()
     }
 
     fn draw(&mut self, now: Instant) -> Result<()> {
         self.fit_the_page();
 
-        let is_due = self.face.has_news() || self.moves_at.is_some_and(|at| at <= now);
+        if let Some(raised) = &mut self.raised
+            && raised.stage.can_draw()
+            && (self.face.has_news_of_the_menu() || raised.stage.moves_by(now))
+        {
+            self.face.settle(now);
 
-        if !is_due || !self.can_draw() {
+            if raised.draw(&self.face, &self.renderer, now)? {
+                self.face.menu_is_seen();
+            }
+        }
+
+        let is_due = self.face.has_news() || self.stage.moves_by(now);
+
+        if !is_due || !self.stage.can_draw() {
             return Ok(());
         }
 
         self.face.settle(now);
 
-        let extent = self.face.extent;
-        let size = extent.whole();
-
-        if self
-            .sheets
-            .as_ref()
-            .is_some_and(|sheets| sheets.size != size)
-        {
-            self.former.extend(self.sheets.take());
-        }
-
-        let sheets = match &mut self.sheets {
-            Some(sheets) => sheets,
-            None => self.sheets.insert(Sheets::new(
-                &self.renderer,
-                &mut self.wire,
-                size,
-                self.format,
-            )?),
-        };
-
-        if !sheets.has_a_free_one() {
+        if !self.face.has_news() && !self.stage.moves_by(now) {
             return Ok(());
         }
 
+        let extent = self.face.extent;
         let window = extent.window();
-        let moment = Moment {
-            now,
-            is_still: self.face.is_still,
+        let margins = extent.margins();
+        let picture = Picture {
+            shapes: &self.face.shapes,
+            tiles: &self.face.tiles(),
+            from: (window.x, window.y),
+            framed: extent.is_see_through.then_some(Framed {
+                window,
+                corner: extent.radius(),
+                shadow: extent.shadow(),
+            }),
+            size: extent.whole(),
             stand: Stand {
                 size: (window.width as u32, window.height as u32),
                 scale: extent.factor(),
             },
+            is_still: self.face.is_still,
+            shown: Shown {
+                serial: None,
+                width: extent.width,
+                height: extent.height,
+                margins,
+                grip: extent.grip(),
+                scale: extent.scale,
+                is_opaque: margins == Margins::default()
+                    && extent.logical_radius() == 0
+                    && !self.face.is_see_through(),
+                blur_radius: None,
+            },
         };
 
-        self.mover.begin(&self.face.tiles(), moment);
-        self.moves_at = self.mover.place(self.face.shapes.iter(), moment);
+        if self
+            .stage
+            .draw(&picture, &self.renderer, &mut self.wire, now)?
+        {
+            self.face.is_seen();
+            self.place_the_composing();
+        }
 
-        let mut scene = Scene::default();
-
-        scene.framed = extent.is_see_through.then_some(Framed {
-            window,
-            corner: extent.radius(),
-            shadow: extent.shadow(),
-        });
-        scene.sketched(Sketched {
-            shapes: self.mover.placed().to_vec(),
-            from: (window.x, window.y),
-            scale: extent.factor(),
-        });
-        self.drawing = sheets
-            .draw(&scene)?
-            .map(|(at, done)| Drawing { at, done, extent });
-        self.face.is_seen();
-        self.place_the_composing();
         Ok(())
     }
 
@@ -275,43 +316,10 @@ impl<A: App> Window<A> {
         }
     }
 
-    fn show(&mut self) {
-        let is_done = |drawing: &mut Drawing| {
-            drawing
-                .done
-                .as_ref()
-                .is_none_or(|done| is_ready(done.as_fd()))
-        };
-
-        if let (Some(Drawing { at, extent, .. }), Some(sheets)) =
-            (self.drawing.take_if(is_done), &self.sheets)
-        {
-            let margins = extent.margins();
-
-            self.canvas.prepare(
-                &Shown {
-                    serial: self.serial,
-                    width: extent.width,
-                    height: extent.height,
-                    margins,
-                    grip: extent.grip(),
-                    scale: extent.scale,
-                    is_opaque: margins == Margins::default()
-                        && extent.logical_radius() == 0
-                        && !self.face.is_see_through(),
-                    blur_radius: None,
-                },
-                false,
-            );
-            self.canvas.show(sheets.buffer(at));
-            self.awaits_a_frame = true;
-        }
-    }
-
     fn hear(&mut self, event: Event, now: Instant) {
         match event {
             Event::CloseAsked => self.ended = Some(Ended::ByTheCompositor),
-            Event::Seen => self.awaits_a_frame = false,
+            Event::Seen => self.stage.is_seen(),
             Event::Configured(configured) => self.fit(configured),
 
             Event::Scaled(scale) => {
@@ -324,13 +332,7 @@ impl<A: App> Window<A> {
                 self.face.fits(extent, Some(measure));
             }
 
-            Event::Freed { buffer } => {
-                for sheets in self.former.iter_mut().chain(&mut self.sheets) {
-                    sheets.was_freed(buffer);
-                }
-
-                self.former.retain(|sheets| !sheets.are_all_free());
-            }
+            Event::Freed { buffer } => self.stage.was_freed(buffer),
 
             Event::Pointer(pointed) => {
                 self.face.point(pointed, now);
@@ -380,7 +382,7 @@ impl<A: App> Window<A> {
             self.floating = (extent.width, extent.height);
         }
 
-        self.serial = Some(serial);
+        self.stage.serial = Some(serial);
         self.face.fits(extent, None);
     }
 

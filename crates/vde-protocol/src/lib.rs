@@ -3,9 +3,11 @@ const _: &[u8] = include_bytes!("../protocols/vde-shell-v1.xml");
 #[cfg(feature = "client")]
 pub mod client {
     use wayland_client::{self, protocol::*};
+    use wayland_protocols::xdg::shell::client::*;
 
     pub mod __interfaces {
         use wayland_client::protocol::__interfaces::*;
+        use wayland_protocols::xdg::shell::client::__interfaces::*;
 
         wayland_scanner::generate_interfaces!("protocols/vde-shell-v1.xml");
     }
@@ -17,9 +19,11 @@ pub mod client {
 
 #[cfg(feature = "server")]
 pub mod server {
+    use wayland_protocols::xdg::shell::server::*;
     use wayland_server::{self, protocol::*};
 
     pub mod __interfaces {
+        use wayland_protocols::xdg::shell::server::__interfaces::*;
         use wayland_server::protocol::__interfaces::*;
 
         wayland_scanner::generate_interfaces!("protocols/vde-shell-v1.xml");

@@ -10,8 +10,9 @@ use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
     protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 };
+use wayland_protocols::xdg::shell::client::xdg_positioner::ConstraintAdjustment;
 
-use super::{Desk, Guest, Heard, LEFT, LETTER, Program, Typed, screen};
+use super::{BUTTON, Desk, Guest, Heard, LEFT, LETTER, MENU, Program, Typed, screen};
 
 pub const PART: Guest = Guest { is_a_part: true };
 
@@ -304,6 +305,42 @@ fn a_panel_is_clicked_without_taking_the_keys_and_an_overlay_takes_them() {
     desk.talk(&mut shell);
     desk.talk(&mut program);
 
+    assert_eq!(shell.heard.typed.last(), Some(&Typed::Leave));
+}
+
+#[test]
+fn a_menu_of_a_panel_opens_beside_it_has_the_keys_and_goes_with_it() {
+    let mut desk = Desk::new();
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let _keys = (shell.seat(), program.seat());
+    let panel = shell.shown_part(&mut desk, panel);
+    let _pane = program.opened(&mut desk, 100, 100);
+    let positioner = shell.positioner(BUTTON, MENU);
+
+    positioner
+        .set_constraint_adjustment(ConstraintAdjustment::FlipY | ConstraintAdjustment::SlideY);
+
+    let menu = shell.menu_of_a_part(&panel.raw, &positioner);
+
+    desk.talk(&mut shell);
+    shell.show_the_menu(&menu);
+    desk.talk(&mut shell);
+
+    assert_eq!(shell.heard.places, [Rect::new(10, 32, 60, 80)]);
+    assert_eq!(desk.areas().last(), Some(&Rect::new(10, 32, 60, 80)));
+    assert!(shell.heard.typed.contains(&Typed::Enter));
+
+    let _another = program.opened(&mut desk, 100, 100);
+
+    desk.talk(&mut shell);
+    assert_eq!(shell.heard.dismissed, 0);
+
+    panel.raw.destroy();
+    desk.talk(&mut shell);
+
+    assert_eq!(shell.heard.dismissed, 1);
     assert_eq!(shell.heard.typed.last(), Some(&Typed::Leave));
 }
 
