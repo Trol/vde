@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     env,
     fs::{self, File},
     future::poll_fn,
@@ -6,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     pin::Pin,
     process::Command,
+    task::Poll,
     thread,
     time::{Duration, SystemTime},
 };
@@ -14,14 +16,21 @@ use futures_core::Stream;
 use jiff::ZonedDateTime;
 use vde_core::{Pixels, address_of};
 use vde_programs::{Mimes, Openers, own_folder};
-use zbus::{Connection, MatchRule, MessageStream, Variant, block_on, message::Type};
+use zbus::{Connection, MatchRule, Message, MessageStream, Variant, block_on, message::Type};
 
 use crate::error::{Error, Result};
 
+const DBUS: &str = "org.freedesktop.DBus";
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_AT: &str = "/org/freedesktop/Notifications";
 const OPENS: &str = "default";
 const SHOWS: &str = "folder";
+
+#[derive(Debug, PartialEq, Eq)]
+enum Heard {
+    Chosen(String),
+    Over,
+}
 
 pub fn for_the_person(pixels: &Pixels) -> Result<PathBuf> {
     let folder = own_folder("XDG_PICTURES_DIR", "Pictures")
@@ -96,12 +105,19 @@ pub fn offer(path: &Path) -> Result<()> {
     let address = address_of(path);
     let told = path.to_path_buf();
 
-    thread::spawn(move || {
+    let noticed = thread::spawn(move || {
         if let Err(error) = block_on(notice(&told)) {
             eprintln!("vde-shot: nobody was told of the picture: {error}");
         }
     });
 
+    let kept = keep_in_the_clipboard(bytes, &address);
+    let _ = noticed.join();
+
+    kept
+}
+
+fn keep_in_the_clipboard(bytes: Vec<u8>, address: &str) -> Result<()> {
     vde_toolkit::reached()?.keep_in_the_clipboard(vec![
         ("image/png".to_owned(), bytes),
         (
@@ -114,22 +130,26 @@ pub fn offer(path: &Path) -> Result<()> {
 
 async fn notice(path: &Path) -> zbus::Result<()> {
     let bus = Connection::session().await?;
-    let chosen = MatchRule::builder()
+    let signals = MatchRule::builder()
         .msg_type(Type::Signal)
         .interface(NOTIFICATIONS)
-        .member("ActionInvoked")
+        .build()?;
+    let owned = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(DBUS)
+        .interface(DBUS)
+        .member("NameOwnerChanged")
+        .arg(0, NOTIFICATIONS)
         .build()?;
 
-    let mut answers = MessageStream::for_match_rule(chosen, &bus, None).await?;
+    let mut signals = MessageStream::for_match_rule(signals, &bus, None).await?;
+    let mut owned = MessageStream::for_match_rule(owned, &bus, None).await?;
     let name = path
         .file_name()
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    let hints = std::collections::HashMap::from([(
-        "image-path",
-        Variant::from(path.display().to_string()),
-    )]);
+    let hints = HashMap::from([("image-path", Variant::from(path.display().to_string()))]);
     let number: u32 = bus
         .call_method(
             Some(NOTIFICATIONS),
@@ -151,17 +171,46 @@ async fn notice(path: &Path) -> zbus::Result<()> {
         .body()
         .deserialize()?;
 
-    while let Some(answer) = poll_fn(|context| Pin::new(&mut answers).poll_next(context)).await {
-        let Ok((of, action)) = answer?.body().deserialize::<(u32, String)>() else {
-            continue;
-        };
-
-        if of == number {
-            follow(&action, path);
+    while let Some(answer) = poll_fn(|context| match Pin::new(&mut signals).poll_next(context) {
+        Poll::Ready(answer) => Poll::Ready(answer),
+        Poll::Pending => Pin::new(&mut owned).poll_next(context),
+    })
+    .await
+    {
+        match heard(&answer?, number) {
+            Some(Heard::Chosen(action)) => follow(&action, path),
+            Some(Heard::Over) => break,
+            None => {}
         }
     }
 
     Ok(())
+}
+
+fn heard(message: &Message, number: u32) -> Option<Heard> {
+    let header = message.header();
+
+    match (header.interface()?.as_str(), header.member()?.as_str()) {
+        (NOTIFICATIONS, "ActionInvoked") => {
+            let (of, action): (u32, String) = message.body().deserialize().ok()?;
+
+            (of == number).then_some(Heard::Chosen(action))
+        }
+
+        (NOTIFICATIONS, "NotificationClosed") => {
+            let (of, _why): (u32, u32) = message.body().deserialize().ok()?;
+
+            (of == number).then_some(Heard::Over)
+        }
+
+        (DBUS, "NameOwnerChanged") => {
+            let (name, _old, new): (String, String, String) = message.body().deserialize().ok()?;
+
+            (name == NOTIFICATIONS && new.is_empty()).then_some(Heard::Over)
+        }
+
+        _ => None,
+    }
 }
 
 fn follow(action: &str, path: &Path) {
@@ -191,8 +240,9 @@ mod tests {
     use std::{env, fs, process};
 
     use vde_core::{Pixels, Size};
+    use zbus::Message;
 
-    use super::written;
+    use super::{DBUS, Heard, NOTIFICATIONS, NOTIFICATIONS_AT, heard, written};
 
     #[test]
     fn two_pictures_of_one_moment_are_two_files() {
@@ -213,5 +263,38 @@ mod tests {
         assert_eq!(vde_picture::read(&paths[0], 3).unwrap(), pixels);
 
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_notice_waits_for_its_own_closing_or_the_service_leaving() {
+        let closed = Message::signal(NOTIFICATIONS_AT, NOTIFICATIONS, "NotificationClosed")
+            .build(&(7_u32, 2_u32))
+            .unwrap();
+        let other_closed = Message::signal(NOTIFICATIONS_AT, NOTIFICATIONS, "NotificationClosed")
+            .build(&(8_u32, 2_u32))
+            .unwrap();
+        let action = Message::signal(NOTIFICATIONS_AT, NOTIFICATIONS, "ActionInvoked")
+            .build(&(7_u32, "folder"))
+            .unwrap();
+        let other_action = Message::signal(NOTIFICATIONS_AT, NOTIFICATIONS, "ActionInvoked")
+            .build(&(8_u32, "folder"))
+            .unwrap();
+        let owner_gone = Message::signal("/org/freedesktop/DBus", DBUS, "NameOwnerChanged")
+            .build(&(NOTIFICATIONS, ":1.5", ""))
+            .unwrap();
+        let owner_came = Message::signal("/org/freedesktop/DBus", DBUS, "NameOwnerChanged")
+            .build(&(NOTIFICATIONS, "", ":1.5"))
+            .unwrap();
+        let other_owner_gone = Message::signal("/org/freedesktop/DBus", DBUS, "NameOwnerChanged")
+            .build(&("org.example.Other", ":1.5", ""))
+            .unwrap();
+
+        assert_eq!(heard(&closed, 7), Some(Heard::Over));
+        assert_eq!(heard(&other_closed, 7), None);
+        assert_eq!(heard(&action, 7), Some(Heard::Chosen("folder".to_owned())));
+        assert_eq!(heard(&other_action, 7), None);
+        assert_eq!(heard(&owner_gone, 7), Some(Heard::Over));
+        assert_eq!(heard(&owner_came, 7), None);
+        assert_eq!(heard(&other_owner_gone, 7), None);
     }
 }
