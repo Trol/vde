@@ -678,6 +678,7 @@ impl<A: App> Window<A> {
                 Wish::Move => self.wire.start_moving(),
                 Wish::Resize(sides) => self.wire.start_resizing(sides),
                 Wish::Minimize => self.wire.minimize(),
+                Wish::ComeForward(token) => self.wire.come_forward(token),
                 Wish::Maximize => self.wire.maximize(!extent.states.is_maximized),
                 Wish::FillTheScreen(on) => self.wire.fill_the_screen(on),
 

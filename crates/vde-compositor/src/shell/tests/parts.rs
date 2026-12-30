@@ -257,13 +257,13 @@ fn notices_lie_in_the_corner_beside_the_panel_and_take_no_keys_from_a_window() {
     );
     desk.talk(&mut shell);
 
-    assert_eq!(desk.areas().last(), Some(&Rect::new(700, 32, 300, 90)));
+    assert_eq!(desk.areas().last(), Some(&Rect::new(700, 710, 300, 90)));
     assert!(shell.heard.typed.is_empty());
 
     shell.show_part(&part, serial, (300, 200));
     desk.talk(&mut shell);
 
-    assert_eq!(desk.areas().last(), Some(&Rect::new(700, 32, 300, 200)));
+    assert_eq!(desk.areas().last(), Some(&Rect::new(700, 600, 300, 200)));
 }
 
 #[test]

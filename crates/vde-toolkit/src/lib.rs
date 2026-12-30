@@ -1,3 +1,4 @@
+mod alone;
 mod app;
 mod desk;
 mod desktop;
@@ -26,6 +27,7 @@ pub use vde_wayland as wayland;
 pub use vde_widgets as widgets;
 
 pub use crate::{
+    alone::{Alone, AskedAgain, Started},
     app::{
         App, Asking, Command, Place, Ready, TabAsked, once_there_is_a_screen, reached, run,
         run_on_each_named_screen, run_on_each_screen, run_on_every_screen,

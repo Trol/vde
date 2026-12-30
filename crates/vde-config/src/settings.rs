@@ -91,10 +91,10 @@ pub enum Part {
 pub enum Corner {
     TopLeft,
     Top,
-    #[default]
     TopRight,
     BottomLeft,
     Bottom,
+    #[default]
     BottomRight,
 }
 

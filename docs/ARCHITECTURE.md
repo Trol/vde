@@ -123,6 +123,14 @@ of squares no smaller than a set size, and what is blurred by those means run sm
 finer than that is left in the file. The toolkit's `Canvas` is what shows it: it fits the picture, zooms it by Ctrl and
 the wheel, and tells where it was drawn on in shares of the picture.
 
+**Settings are open once.** `vde-settings` holds a lock in `$XDG_RUNTIME_DIR` and listens at a socket beside it, one for each
+session. Started again, it says there which page is wanted and hands over the token that lets a window come to the front,
+and ends as soon as the first has heard it, before anything is loaded. `Started::as_the_only` of the toolkit does it for any program.
+
+**What is scrolled follows the hand at once.** A finger on a touchpad moves the page by just what it moved, and lifted it lets the page
+run out. The notches of a wheel are glided over instead of jumped: the first part is gone in the very frame the notch came in, and
+the rest within about a fifth of a second. It ends at once at the end of a page, and is as fast as the person has animations, or not at all.
+
 **A program that hangs is noticed when it matters**: once it is clicked, written to or asked to close it is pinged, at most
 once a second. One that says nothing for six seconds is hung until it does, and the panel asks whether to end it. Nothing
 else waits for it, and what it showed last stays on the screen.

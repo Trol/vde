@@ -30,7 +30,7 @@ impl<A: App> Face<A> {
             (false, true) => {
                 self.scrolled_behind = std::mem::take(&mut self.scrolled);
                 self.focused = None;
-                self.speed = None;
+                self.rests();
                 self.hint = None;
                 self.was_there.clear();
             }
@@ -38,7 +38,7 @@ impl<A: App> Face<A> {
             (true, false) => {
                 self.scrolled = std::mem::take(&mut self.scrolled_behind);
                 self.focused = None;
-                self.speed = None;
+                self.rests();
                 self.hint = None;
                 self.dialog_card = None;
                 self.was_there.clear();

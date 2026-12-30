@@ -6,7 +6,7 @@ use vde_widgets::{
     Answer, Menu, Panel, Part, Picked, TabId, cursor_at, options_in, secret_cursor_at,
 };
 
-use super::{Face, Holding, Over, Press};
+use super::{Face, Glide, Holding, Over, Press};
 use crate::{
     app::{App, Place, TabAsked},
     desk::Wish,
@@ -59,18 +59,19 @@ impl<A: App> Face<A> {
                 };
                 let by = down * PIXELS_A_LINE * f64::from(factor);
 
-                if across != 0.0 {
-                    let aside = across * PIXELS_A_LINE * f64::from(self.extent.factor());
-                    let aside = if is_smooth { aside } else { aside * FASTER };
+                let aside = across * PIXELS_A_LINE * f64::from(self.extent.factor());
 
-                    self.scroll_across(aside as f32, now);
+                if !is_smooth && self.can_glide() {
+                    self.glide_by(((aside * FASTER) as f32, (by * FASTER) as f32), now);
+                } else {
+                    let faster = if is_smooth { 1.0 } else { FASTER };
+
+                    if across != 0.0 {
+                        self.scroll_across((aside * faster) as f32, now);
+                    }
+
+                    self.scroll((by * faster) as f32, is_smooth, now);
                 }
-
-                self.scroll(
-                    if is_smooth { by } else { by * FASTER } as f32,
-                    is_smooth,
-                    now,
-                );
 
                 if is_smooth {
                     self.remember(by as f32, now);
@@ -122,7 +123,7 @@ impl<A: App> Face<A> {
         }
 
         self.canvases.insert(easel.key.clone(), seeing);
-        self.speed = None;
+        self.rests();
         self.is_stale = true;
         true
     }
@@ -143,7 +144,7 @@ impl<A: App> Face<A> {
             return false;
         };
 
-        self.speed = None;
+        self.rests();
         self.zoomed_by -= down / LINES_A_NOTCH;
 
         let notches = self.zoomed_by.trunc();
@@ -210,6 +211,124 @@ impl<A: App> Face<A> {
         }
     }
 
+    pub(super) fn rests(&mut self) {
+        self.speed = None;
+        self.glide = None;
+    }
+
+    fn can_glide(&self) -> bool {
+        let has_no_motion_of_its_own =
+            matches!(self.over, None | Some(Over::Leaf(_) | Over::Menu(_)))
+                && !self.is_on_the_panel();
+
+        has_no_motion_of_its_own
+            && !self.is_still
+            && !self.settled.glides_in.is_zero()
+            && !self.keys_held.has(Modifiers::CONTROL)
+            && self.wheeled().is_none()
+    }
+
+    fn region_below(&self) -> Option<&str> {
+        let (x, y) = self.pointed?;
+
+        self.page.region_at(x, y).map(|region| region.key.as_str())
+    }
+
+    fn scrolled_below(&self) -> Option<f32> {
+        let at = self.pointed.filter(|_| self.over.is_none())?;
+
+        if self.editor_at(at).is_some() {
+            return None;
+        }
+
+        Some(self.region_below().map_or(self.scrolled, |key| {
+            self.regions.get(key).copied().unwrap_or(0.0)
+        }))
+    }
+
+    fn glide_by(&mut self, (across, down): (f32, f32), now: Instant) {
+        const FIRST_STEP: Duration = Duration::from_millis(8);
+
+        let left = |before: f32, more: f32| {
+            if before * more < 0.0 {
+                more
+            } else {
+                before + more
+            }
+        };
+        let before = self
+            .glide
+            .take()
+            .filter(|glide| glide.region.as_deref() == self.region_below());
+
+        self.glide = Some(match before {
+            Some(glide) => Glide {
+                across: left(glide.across, across),
+                down: left(glide.down, down),
+                ..glide
+            },
+
+            None => Glide {
+                across,
+                down,
+                last: now.checked_sub(FIRST_STEP).unwrap_or(now),
+                region: self.region_below().map(str::to_owned),
+            },
+        });
+        self.glide_on(now);
+    }
+
+    pub(super) fn glide_on(&mut self, now: Instant) {
+        const LEAST: f32 = 0.5;
+        const CERTAINLY_SEEN: f32 = 2.0;
+
+        let Some(glide) = self.glide.take() else {
+            return;
+        };
+
+        if glide.region.as_deref() != self.region_below() {
+            return;
+        }
+
+        let gone = now.saturating_duration_since(glide.last).as_secs_f32();
+        let share = 1.0 - (-gone / self.settled.glides_in.as_secs_f32().max(f32::EPSILON)).exp();
+        let step = |left: f32| {
+            if left.abs() * (1.0 - share) < LEAST {
+                left
+            } else {
+                left * share
+            }
+        };
+        let (across, down) = (step(glide.across), step(glide.down));
+
+        self.settle(now);
+
+        if across != 0.0 {
+            self.scroll_across(across, now);
+        }
+
+        let before = self.scrolled_below();
+
+        if down != 0.0 {
+            self.scroll(down, true, now);
+        }
+
+        let is_at_the_end =
+            down.abs() >= CERTAINLY_SEEN && before.is_some() && before == self.scrolled_below();
+        let left = Glide {
+            across: glide.across - across,
+            down: if is_at_the_end {
+                0.0
+            } else {
+                glide.down - down
+            },
+            last: now,
+            ..glide
+        };
+
+        self.glide = (left.across != 0.0 || left.down != 0.0).then_some(left);
+    }
+
     pub fn scroll(&mut self, by: f32, is_by_hand: bool, now: Instant) {
         let Some(at) = self.pointed else {
             return;
@@ -218,7 +337,7 @@ impl<A: App> Face<A> {
         let is_on_the_panel = self.is_on_the_panel();
         let wheeled = self.wheeled();
 
-        self.speed = None;
+        self.rests();
         self.is_stale = true;
 
         if self.scroll_the_editor(at, (0.0, by), now) {
@@ -669,7 +788,7 @@ impl<A: App> Face<A> {
 
     pub fn press(&mut self, button: PointerButton, at: u32, now: Instant) {
         self.settle(now);
-        self.speed = None;
+        self.rests();
         self.hint = None;
         self.striking = None;
         self.is_stale = true;

@@ -959,6 +959,55 @@ fn a_sign_hears_the_wheel_by_whole_notches_and_the_page_stays() {
 }
 
 #[test]
+fn a_page_glides_after_the_wheel_begins_at_once_and_ends_where_the_wheel_put_it() {
+    let begun = Instant::now();
+    let after = |millis| begun + Duration::from_millis(millis);
+    let turned = |down| Pointed::Scrolled {
+        across: 0.0,
+        down,
+        is_smooth: false,
+    };
+    let mut still = face(Sample::default());
+
+    point(&mut still, (200.0, 200.0));
+    still.point(turned(LINES_A_NOTCH), begun);
+
+    let whole = still.scrolled;
+    let mut face = face(Sample::default());
+
+    face.is_still = false;
+    point(&mut face, (200.0, 200.0));
+    face.point(turned(LINES_A_NOTCH), begun);
+
+    let at_once = face.scrolled;
+
+    assert!(at_once > 0.0 && at_once < whole);
+    assert_eq!(face.until(begun), Some(begun));
+
+    face.go_on(after(40));
+
+    assert!(face.scrolled > at_once && face.scrolled < whole);
+
+    face.go_on(after(1000));
+
+    assert!((face.scrolled - whole).abs() <= 1.0);
+    assert_eq!(face.until(after(1000)), None);
+
+    face.point(turned(LINES_A_NOTCH), after(2000));
+    face.point(turned(-LINES_A_NOTCH), after(2001));
+    face.go_on(after(3000));
+
+    assert!(face.scrolled < whole);
+
+    face.point(turned(-20.0 * LINES_A_NOTCH), after(4000));
+    face.go_on(after(4100));
+    face.go_on(after(4110));
+
+    assert_eq!(face.scrolled, 0.0);
+    assert_eq!(face.until(after(4110)), None);
+}
+
+#[test]
 fn a_page_is_found_again_where_it_was_left() {
     let mut face = face(Sample::default());
     let now = Instant::now();

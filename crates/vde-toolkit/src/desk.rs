@@ -25,6 +25,7 @@ pub enum Wish {
     Minimize,
     Maximize,
     ShowTheMenu,
+    ComeForward(String),
     FillTheScreen(bool),
 }
 
@@ -154,6 +155,10 @@ impl<M> Desk<M> {
 
     pub fn close(&mut self) {
         self.wishes.push(Wish::Close);
+    }
+
+    pub fn come_forward(&mut self, token: String) {
+        self.wishes.push(Wish::ComeForward(token));
     }
 
     pub fn minimize(&mut self) {

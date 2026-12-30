@@ -22,7 +22,8 @@ use vde_programs::Dress;
 use vde_status::{Battery, Leaving, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
-    App, Aside, Desk, Element, Frame, Item, Leaf, Spot, Stroke, Text, Tone, render::Fonts, widgets,
+    Alone, App, Aside, AskedAgain, Desk, Element, Frame, Item, Leaf, Spot, Started, Stroke, Text,
+    Tone, render::Fonts, widgets,
 };
 use vde_work::{Asked, Choosing, Chosen, Rule, Sort, answered_by};
 
@@ -83,6 +84,7 @@ pub struct SettingsApp {
     is_kept: bool,
     icon: Option<Picture>,
     pub faces: Faces,
+    alone: Option<Alone>,
     keeping: Option<Child>,
     numbers: Option<Child>,
 }
@@ -127,6 +129,7 @@ pub enum Message {
     Icon(Option<Picture>),
     Faces(Painted),
     Ruled,
+    AskedAgain(AskedAgain),
 }
 
 impl Choices {
@@ -484,6 +487,12 @@ impl App for SettingsApp {
             of_hibernate.send(Message::CanHibernate(can));
         });
         self.turn_to(self.page, desk);
+
+        if let Some(alone) = self.alone.take() {
+            let post = desk.post();
+
+            alone.hears(move |again| post.send(Message::AskedAgain(again)));
+        }
     }
 
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
@@ -636,6 +645,14 @@ impl App for SettingsApp {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Turn(page) => self.turn_to(page, desk),
+
+            Message::AskedAgain(AskedAgain { said, token }) => {
+                if let Some(page) = Page::named(&said) {
+                    self.turn_to(page, desk);
+                }
+
+                desk.come_forward(token.unwrap_or_default());
+            }
 
             Message::Widen(wide) => {
                 let wide = wide.map(|wide| wide.round() as u32);
@@ -870,16 +887,24 @@ fn done() -> Result<()> {
         _ => {}
     }
 
+    let page = said.next().filter(|_| first.as_deref() == Some(PAGE));
+    let alone = match Started::as_the_only("vde-settings", page.as_deref().unwrap_or_default()) {
+        Ok(Started::Already) => return Ok(()),
+        Ok(Started::Alone(alone)) => Some(alone),
+
+        Err(error) => {
+            eprintln!("vde-settings: nobody knows whether it is open already: {error}");
+            None
+        }
+    };
+
     Ok(vde_toolkit::run(SettingsApp {
+        alone,
         settings: Settings::load()?,
         choices: Choices::here(),
         screens: Screens::of(Known::all()),
         is_kept: true,
-        page: said
-            .next()
-            .filter(|_| first.as_deref() == Some(PAGE))
-            .and_then(|name| Page::named(&name))
-            .unwrap_or_default(),
+        page: page.and_then(|name| Page::named(&name)).unwrap_or_default(),
         ..SettingsApp::default()
     })?)
 }

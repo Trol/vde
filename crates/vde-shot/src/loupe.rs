@@ -12,9 +12,11 @@ pub fn draw(
 ) {
     const REACH: i32 = 8;
     const SIDE: f32 = 8.0;
-    const TOLD: f32 = 30.0;
+    const LINE: f32 = 18.0;
+    const ABOVE_THE_LINES: f32 = 5.0;
     const ASIDE: f32 = 9.0;
     const SAMPLE: f32 = 10.0;
+    const BESIDE_THE_SAMPLE: f32 = 7.0;
     const ROUND: f32 = 12.0;
 
     let Some([red, green, blue]) = colour_at(picture, (x, y)) else {
@@ -22,7 +24,7 @@ pub fn draw(
     };
     let side = on.of(SIDE).round().max(1.0);
     let across = side * (2 * REACH + 1) as f32;
-    let told = on.of(TOLD).round();
+    let told = 2.0 * (on.of(LINE).round() + on.of(ABOVE_THE_LINES).round());
     let thin = on.thin().round();
     let size = (across + 2.0 * thin, across + told + 2.0 * thin);
     let (left, top) = placing::of_the_loupe(pointer, screen, size, on.measure);
@@ -76,26 +78,40 @@ pub fn draw(
 
     on.border(middle.inset(-thin), wear.text, 0.0, thin);
 
-    let row = Rect::new(
+    let line = on.of(LINE).round();
+    let colour_row = Rect::new(
         glass.x + on.of(ASIDE),
-        glass.bottom(),
+        glass.bottom() + on.of(ABOVE_THE_LINES).round(),
         across - 2.0 * on.of(ASIDE),
-        told,
+        line,
     );
-    let small = Ink::of(wear.text, wear.ground).small();
-
-    on.left(row, &format!("{x}, {y}"), small);
-
-    let colour = format!("#{red:02x}{green:02x}{blue:02x}");
-    let written = on.right(row, &colour, Ink::of(wear.faint, wear.ground).small());
+    let place_row = Rect {
+        y: colour_row.bottom(),
+        ..colour_row
+    };
     let sample = on.of(SAMPLE).round();
     let at = Rect::new(
-        (row.right() - written - on.of(ASIDE / 1.5) - sample).round(),
-        (row.y + (row.height - sample) / 2.0).round(),
+        colour_row.x.round(),
+        (colour_row.y + (line - sample) / 2.0).round(),
         sample,
         sample,
     );
+    let beside_the_sample = Rect {
+        x: at.right() + on.of(BESIDE_THE_SAMPLE),
+        width: colour_row.right() - at.right() - on.of(BESIDE_THE_SAMPLE),
+        ..colour_row
+    };
 
     on.fill(at, Rgb::new(red, green, blue), on.of(3.0));
     on.border(at, wear.line, on.of(3.0), thin);
+    on.left(
+        beside_the_sample,
+        &format!("#{red:02x}{green:02x}{blue:02x}"),
+        Ink::of(wear.text, wear.ground).small(),
+    );
+    on.left(
+        place_row,
+        &format!("{x}, {y}"),
+        Ink::of(wear.faint, wear.ground).small(),
+    );
 }

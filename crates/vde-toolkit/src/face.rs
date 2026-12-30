@@ -119,12 +119,21 @@ struct Settled {
     dark: Theme,
     light: Theme,
     changes_in: Duration,
+    glides_in: Duration,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Changing {
     from: Wear,
     began: Instant,
+}
+
+#[derive(Clone, Debug)]
+struct Glide {
+    across: f32,
+    down: f32,
+    last: Instant,
+    region: Option<String>,
 }
 
 pub struct Face<A: App> {
@@ -194,6 +203,7 @@ pub struct Face<A: App> {
     shown: String,
     unscrolled: f32,
     speed: Option<(f32, Instant)>,
+    glide: Option<Glide>,
     is_let_go: bool,
     moves: Vec<(Instant, f32)>,
     steps_at: Option<Instant>,
@@ -208,12 +218,14 @@ pub struct Face<A: App> {
 impl Settled {
     fn by(settings: &Settings) -> Self {
         const CHANGES_LAST: u32 = 180;
+        const GLIDES_FOR: u32 = 55;
 
         Self {
             appearance: settings.appearance,
             dark: settings.theme_in(Appearance::Dark),
             light: settings.theme_in(Appearance::Light),
             changes_in: settings.motion.lasts(CHANGES_LAST),
+            glides_in: settings.motion.lasts(GLIDES_FOR),
         }
     }
 
@@ -305,6 +317,7 @@ impl<A: App> Face<A> {
             shown: String::new(),
             unscrolled: 0.0,
             speed: None,
+            glide: None,
             is_let_go: false,
             moves: Vec::new(),
             steps_at: None,
@@ -473,7 +486,8 @@ impl<A: App> Face<A> {
     }
 
     pub fn until(&self, now: Instant) -> Option<Instant> {
-        let moving = (self.changing.is_some() || self.speed.is_some()).then_some(now);
+        let moving = (self.changing.is_some() || self.speed.is_some() || self.glide.is_some())
+            .then_some(now);
         let said = self.message.as_ref().map(|message| message.until);
 
         let held = self.holds_at.map(|(due, _)| due);
@@ -511,6 +525,7 @@ impl<A: App> Face<A> {
 
         self.show_the_hint(now);
         self.coast(now);
+        self.glide_on(now);
         self.step_on(now);
         self.drag_on(now);
         self.scroll_at_the_edge(now);
@@ -599,7 +614,7 @@ impl<A: App> Face<A> {
 
         self.left_at.insert(left, *scrolled);
         *scrolled = self.left_at.get(&self.shown).copied().unwrap_or(0.0);
-        self.speed = None;
+        self.rests();
         self.focused = None;
         self.laid.clear();
         self.was_there.clear();
@@ -938,7 +953,7 @@ impl<A: App> Face<A> {
             self.section = section;
             self.scrolled = 0.0;
             self.focused = None;
-            self.speed = None;
+            self.rests();
             self.app.section_turned(section, &mut self.desk);
             self.take_back(now);
         }

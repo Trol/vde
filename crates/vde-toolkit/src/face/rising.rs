@@ -243,7 +243,7 @@ impl<A: App> Face<A> {
             takes_the_keys,
         })));
         self.was_there.clear();
-        self.speed = None;
+        self.rests();
     }
 
     pub(super) fn raise_what_is_wished(&mut self) {
