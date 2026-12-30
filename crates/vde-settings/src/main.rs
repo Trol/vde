@@ -12,7 +12,7 @@ use std::{
     thread,
 };
 
-use vde_config::{Screen, Settings, Trial};
+use vde_config::{Page, Screen, Settings, Trial};
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Picture, Size};
 use vde_programs::Dress;
@@ -25,13 +25,16 @@ use vde_work::{Asked, Choosing, Chosen, Rule, Sort, answered_by};
 use crate::{
     error::Result,
     pages::{
-        GROUPS, Page, accent,
+        accent,
         appearance::{self, Packs, Walls},
         beginning::{self, Beginning},
+        connection_of,
         connections::{Connections, Heard},
+        icon_of,
         keyboard::{self, Layout},
         picker::{self, Own},
         screens::{Known, Screens},
+        sheet_of,
     },
     sheet::{Body, Change, Group},
 };
@@ -197,7 +200,7 @@ impl SettingsApp {
             _ => {}
         }
 
-        self.connections.turn_to(page.connection(), &desk.post());
+        self.connections.turn_to(connection_of(page), &desk.post());
     }
 
     fn look_at_what_is_shown(&mut self, desk: &Desk<Message>) {
@@ -216,15 +219,13 @@ impl SettingsApp {
             Message::Seek,
         )];
 
-        for (name, pages) in GROUPS {
+        for (name, pages) in Page::GROUPS {
             parts.push(Element::gap(ABOVE_A_NAME));
             parts.push(Element::around(BESIDE_A_NAME, 0.0, Element::label(name)));
             parts.extend(pages.iter().map(|page| {
-                let (icon, text, _) = page.told();
-
                 Element::Spot(Spot {
                     is_chosen: *page == self.page && self.sought.trim().is_empty(),
-                    ..Spot::of(icon, text, Message::Turn(*page))
+                    ..Spot::of(icon_of(*page), page.name(), Message::Turn(*page))
                 })
             }));
         }
@@ -233,9 +234,14 @@ impl SettingsApp {
     }
 
     fn body(&self) -> Element<Message> {
-        let (_, title, about) = self.page.told();
-        let head = [large(title), Element::prose(about, Tone::Faint)];
-        let groups = self.page.sheet(self).groups.into_iter().map(Group::view);
+        let head = [
+            large(self.page.name()),
+            Element::prose(self.page.about(), Tone::Faint),
+        ];
+        let groups = sheet_of(self.page, self)
+            .groups
+            .into_iter()
+            .map(Group::view);
 
         Element::column(head.into_iter().chain(groups).collect())
     }
@@ -244,10 +250,8 @@ impl SettingsApp {
         let mut parts = vec![large("Found")];
 
         for page in Page::all() {
-            let (icon, name, about) = page.told();
-            let named = format!("{name} {about}").to_lowercase();
-            let groups: Vec<(String, Vec<Element<Message>>)> = page
-                .sheet(self)
+            let named = format!("{} {}", page.name(), page.about()).to_lowercase();
+            let groups: Vec<(String, Vec<Element<Message>>)> = sheet_of(page, self)
                 .groups
                 .into_iter()
                 .filter_map(|group| match group.body {
@@ -270,7 +274,11 @@ impl SettingsApp {
 
             let is_told_apart = groups.len() > 1;
 
-            parts.push(Element::Spot(Spot::of(icon, name, Message::Turn(page))));
+            parts.push(Element::Spot(Spot::of(
+                icon_of(page),
+                page.name(),
+                Message::Turn(page),
+            )));
 
             for (group, rows) in groups {
                 if is_told_apart && !group.is_empty() {
@@ -348,7 +356,7 @@ impl App for SettingsApp {
     }
 
     fn page(&self) -> String {
-        self.page.told().1.to_owned()
+        self.page.name().to_owned()
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
@@ -389,7 +397,7 @@ impl App for SettingsApp {
             .map(str::to_lowercase)
             .collect();
         let (key, inner) = if sought.is_empty() {
-            (self.page.told().1, self.body())
+            (self.page.name(), self.body())
         } else {
             ("Found", self.found(&sought))
         };

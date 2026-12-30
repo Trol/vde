@@ -1,6 +1,7 @@
 mod bindings;
 mod error;
 mod motion;
+mod pages;
 mod screens;
 mod settings;
 mod trial;
@@ -11,6 +12,7 @@ pub use crate::{
     bindings::{Bindings, Does},
     error::{Error, Result},
     motion::{Comes, Crosses, Motion},
+    pages::Page,
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{
         Arranged, Buttons, Clicks, Clipboard, Corner, Day, Desks, Files, Hours, Icons, Keyboard,

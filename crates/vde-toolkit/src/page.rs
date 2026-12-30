@@ -109,6 +109,7 @@ pub struct Target<M> {
     pub told: Option<String>,
     pub takes: Option<Takes<M>>,
     pub shuffled: Option<Turned<M, Shuffle>>,
+    pub is_a_link: bool,
     pub region: Option<usize>,
 }
 
@@ -417,6 +418,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Slider(number, slid) => self.draw_slider(number, slid, rect, who),
             Element::Choices(choices, chosen) => self.draw_choices(choices, *chosen, rect, who),
             Element::Typing(typing) => self.draw_typing(typing, rect),
+            Element::Pill(typing) => self.draw_a_pill(typing, rect, who),
 
             Element::Stroked(said, inner) => {
                 self.draw(inner, rect, named((who, "stroked")));
@@ -664,6 +666,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             told: None,
             takes: None,
             shuffled: None,
+            is_a_link: false,
             region: self.region,
         });
     }
@@ -1223,6 +1226,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             told: None,
             takes: None,
             shuffled: None,
+            is_a_link: false,
             region: self.region,
         });
         self.ring(who, rect);
@@ -1704,6 +1708,12 @@ impl<M: Clone> Pen<'_, '_, M> {
             field.width = (field.width - side - aside).max(0.0);
         }
 
+        self.write_in(typing, field, is_focused);
+        self.take_what_is_typed(typing, rect, field);
+    }
+
+    fn write_in(&mut self, typing: &Typing<M>, field: Rect, is_focused: bool) {
+        let behind = self.on.wear.raised;
         let written = TextField::with(&typing.text);
         let written = self.look.fields.get(&typing.key).unwrap_or(&written);
         let hidden = typing.is_secret.then(|| written.hidden());
@@ -1713,10 +1723,13 @@ impl<M: Clone> Pen<'_, '_, M> {
             field,
             &typing.unless_typed,
             is_focused,
-            wear.raised,
+            behind,
             self.on,
         );
+    }
 
+    fn take_what_is_typed(&mut self, typing: &Typing<M>, rect: Rect, field: Rect) {
+        let who = named(("typing", &typing.key));
         let deed = Deed::Type {
             key: typing.key.clone(),
             field,
@@ -1860,6 +1873,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         Element::Fence(_) => measure.of(BETWEEN),
         Element::Picture(_, side) => measure.of(*side),
         Element::Typing(typing) if typing.is_wide => f32::MAX,
+        Element::Pill(_) => measure.of(plates::PILL_WIDE),
         Element::Typing(_) => measure.of(220.0),
         Element::Drawn(drawn) => drawn.wide.map_or(f32::MAX, |wide| measure.of(wide)),
 
@@ -1951,6 +1965,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Button(_) | Element::Sign(_) | Element::Slider(..) | Element::Typing(_) => {
             row(CONTROL)
         }
+        Element::Pill(_) => row(plates::PILL),
         Element::Item(_) => row(ROW),
         Element::Line(_) => row(LINE),
         Element::Heads(_) | Element::Crumbs(..) => row(CONTROL),

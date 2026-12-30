@@ -840,19 +840,20 @@ impl<A: App> Face<A> {
 
         if self.is_on_the_panel() {
             return match &self.panel {
-                Some(panel) if panel.is_over_a_control() => PointerShape::Hand,
                 Some(panel) if panel.is_over_what_is_typed() => PointerShape::Text,
                 _ => PointerShape::Arrow,
             };
         }
 
-        match self.page.at(inner_x, inner_y).map(|target| &target.deed) {
-            Some(Deed::Type { .. }) => PointerShape::Text,
-            Some(Deed::Stroke { .. }) => {
-                PointerShape::named("crosshair").unwrap_or(PointerShape::Arrow)
-            }
-            Some(Deed::Nothing | Deed::Pick { .. } | Deed::Picks(_)) | None => PointerShape::Arrow,
-            Some(_) => PointerShape::Hand,
+        let Some(target) = self.page.at(inner_x, inner_y) else {
+            return PointerShape::Arrow;
+        };
+
+        match target.deed {
+            Deed::Type { .. } => PointerShape::Text,
+            Deed::Stroke { .. } => PointerShape::named("crosshair").unwrap_or(PointerShape::Arrow),
+            _ if target.is_a_link => PointerShape::Hand,
+            _ => PointerShape::Arrow,
         }
     }
 

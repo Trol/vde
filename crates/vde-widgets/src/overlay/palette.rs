@@ -2,15 +2,17 @@ use std::ops::Range;
 
 use vde_core::{Key, KeyEvent, Modifiers, Picture, Stroke};
 
-use super::{Room, draw_field};
+use super::{Room, behind_the_chosen, draw_field};
 use crate::{
-    Along, Coming, Entrance, Glider, Icon, Ink, Measure, Moving, Rect, Sketch, TextField, Tint,
+    Along, Coming, Entrance, Glider, Icon, Ink, Measure, Moving, Rect, Size, Sketch, TextField,
+    Tint,
     keycaps::{draw_chords, width_of_chords},
 };
 
 const WIDTH: f32 = 560.0;
 const HEAD: f32 = 46.0;
 const ROW: f32 = 32.0;
+const ROOMY_ROW: f32 = 50.0;
 const FOOT: f32 = 6.0;
 const ASIDE: f32 = 16.0;
 const MOST_ROWS: usize = 9;
@@ -51,6 +53,7 @@ pub struct Palette<T> {
     rows: usize,
     is_opening: bool,
     is_at_once: bool,
+    is_roomy: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,6 +83,7 @@ impl<T: Clone> Palette<T> {
             rows: MOST_ROWS,
             is_opening: true,
             is_at_once: false,
+            is_roomy: false,
         }
     }
 
@@ -88,6 +92,14 @@ impl<T: Clone> Palette<T> {
         Self {
             unless_typed,
             nothing,
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn in_two_lines(self) -> Self {
+        Self {
+            is_roomy: true,
             ..self
         }
     }
@@ -130,7 +142,7 @@ impl<T: Clone> Palette<T> {
     }
 
     pub fn fit(&mut self, room: &Room, measure: &Measure) {
-        self.rows = rows_in(room, measure);
+        self.rows = self.rows_in(room, measure);
     }
 
     pub fn typed(&mut self, event: &KeyEvent) -> Picked<T> {
@@ -275,12 +287,36 @@ impl<T: Clone> Palette<T> {
         }
     }
 
+    fn height_of_a_row(&self, measure: &Measure) -> f32 {
+        if self.is_roomy {
+            let lines = measure.letters(Size::Plain).height + measure.letters(Size::Small).height;
+
+            measure.of(ROOMY_ROW).max(lines)
+        } else {
+            measure.of(ROW).max(measure.plain.height)
+        }
+    }
+
+    fn rows_in(&self, room: &Room, measure: &Measure) -> usize {
+        const MOST_ROOMY_ROWS: usize = 7;
+
+        let row = self.height_of_a_row(measure);
+        let left = (room.window.height - measure.of(HEAD)) / row;
+        let most = if self.is_roomy {
+            MOST_ROOMY_ROWS
+        } else {
+            MOST_ROWS
+        };
+
+        (left as usize).saturating_sub(3).clamp(1, most)
+    }
+
     fn laid_out(&self, room: &Room, measure: &Measure) -> Laid {
         let head = measure.of(HEAD);
-        let row = height_of_a_row(measure);
+        let row = self.height_of_a_row(measure);
         let foot = measure.of(FOOT);
 
-        let rows = self.shown.len().clamp(1, rows_in(room, measure));
+        let rows = self.shown.len().clamp(1, self.rows_in(room, measure));
         let most = self.shown.len().saturating_sub(rows) as f32 * row;
         let tall = rows as f32 * row;
         let height = head + tall + foot;
@@ -394,7 +430,7 @@ impl<T: Clone> Palette<T> {
                 who: Glider::Picked,
                 along: Along::Down,
                 rect: within(self.chosen).inset(on.of(3.0)),
-                tint: Tint::solid(on.wear.lifted),
+                tint: Tint::solid(behind_the_chosen(on.wear)),
                 radius: on.of(7.0),
                 is_held: self.is_at_once,
             });
@@ -410,29 +446,21 @@ impl<T: Clone> Palette<T> {
                 ..Coming::from(Entrance::Row(place as u64), (0.0, -on.of(6.0)))
                     .after(A_ROW_AFTER_ANOTHER * row as f32)
             });
-            self.entries[place].draw(
-                within(row),
-                row == self.chosen,
-                self.pictures.get(place).and_then(Option::as_ref),
-                on,
-            );
+            let entry = &self.entries[place];
+            let picture = self.pictures.get(place).and_then(Option::as_ref);
+
+            if self.is_roomy {
+                entry.draw_in_two_lines(within(row), row == self.chosen, picture, on);
+            } else {
+                entry.draw(within(row), row == self.chosen, picture, on);
+            }
+
             on.entered();
         }
 
         on.entered();
         on.clip_to(outer);
     }
-}
-
-fn height_of_a_row(measure: &Measure) -> f32 {
-    measure.of(ROW).max(measure.plain.height)
-}
-
-fn rows_in(room: &Room, measure: &Measure) -> usize {
-    let row = height_of_a_row(measure);
-    let left = (room.window.height - measure.of(HEAD)) / row;
-
-    (left as usize).saturating_sub(3).clamp(1, MOST_ROWS)
 }
 
 impl<T> Entry<T> {
@@ -471,7 +499,11 @@ impl<T> Entry<T> {
 
     fn draw(&self, row: Rect, is_chosen: bool, picture: Option<&Picture>, on: &mut Sketch<'_>) {
         let wear = *on.wear;
-        let behind = if is_chosen { wear.lifted } else { wear.raised };
+        let behind = if is_chosen {
+            behind_the_chosen(&wear)
+        } else {
+            wear.raised
+        };
         let aside = on.of(ASIDE);
         let icon = Rect::new(row.x + aside, row.y, on.of(14.0), row.height);
         let left = icon.right() + on.of(9.0);
@@ -513,6 +545,74 @@ impl<T> Entry<T> {
 }
 
 impl<T> Entry<T> {
+    fn draw_in_two_lines(
+        &self,
+        row: Rect,
+        is_chosen: bool,
+        picture: Option<&Picture>,
+        on: &mut Sketch<'_>,
+    ) {
+        const PICTURE: f32 = 28.0;
+        const SIGN: f32 = 20.0;
+        const AFTER_IT: f32 = 14.0;
+
+        let wear = *on.wear;
+        let behind = if is_chosen {
+            behind_the_chosen(&wear)
+        } else {
+            wear.raised
+        };
+        let aside = on.of(ASIDE);
+        let side = on.of(PICTURE);
+        let icon = Rect::new(row.x + aside, row.y, side, row.height);
+        let left = icon.right() + on.of(AFTER_IT);
+        let within = Rect {
+            x: left,
+            width: (row.right() - aside - left).max(0.0),
+            ..row
+        };
+        let small = Ink::of(wear.faint, behind).small();
+
+        match picture {
+            Some(picture) => on.picture(icon.centered(side, side), picture),
+            None => on.icon_within(icon, SIGN, self.icon, wear.accent_ink, behind),
+        }
+
+        let sort = self
+            .chords
+            .first()
+            .map_or(0.0, |sort| on.right(within, sort, small) + aside);
+        let (name, about) = (
+            on.measure.letters(Size::Plain).height,
+            on.measure.letters(Size::Small).height,
+        );
+        let whole = if self.about.is_empty() {
+            name
+        } else {
+            name + about
+        };
+        let line = Rect {
+            y: (row.y + (row.height - whole) / 2.0).round(),
+            width: (within.width - sort).max(0.0),
+            height: name,
+            ..within
+        };
+
+        on.left(line, &self.text, Ink::of(wear.text, behind));
+
+        if !self.about.is_empty() {
+            on.left(
+                Rect {
+                    y: line.y + name,
+                    height: about,
+                    ..line
+                },
+                &self.about,
+                small,
+            );
+        }
+    }
+
     fn draw_the_mark(&self, marked: &Range<usize>, within: Rect, on: &mut Sketch<'_>) {
         let up_to = |count: usize| {
             let start: String = self.text.chars().take(count).collect();

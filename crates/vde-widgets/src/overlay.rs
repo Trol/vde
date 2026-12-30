@@ -15,7 +15,9 @@ pub use self::{
     rename::{Rename, Renamed},
     search::{Search, Searched},
 };
-use crate::{Chrome, Glider, Ink, Measure, Part, Rect, Size, Sketch, TabId, TextField, mixed};
+use crate::{
+    Chrome, Glider, Ink, Measure, Part, Rect, Size, Sketch, TabId, TextField, Wear, mixed,
+};
 
 const PALETTE_TOP: f32 = 56.0;
 
@@ -69,6 +71,12 @@ impl Room {
             height,
         )
     }
+}
+
+pub(crate) fn behind_the_chosen(wear: &Wear) -> Rgb {
+    const SHARE: f32 = 0.2;
+
+    mixed(wear.raised, wear.accent, SHARE)
 }
 
 pub fn draw_field(

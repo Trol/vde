@@ -87,6 +87,7 @@ impl App for History {
         Some(Asking {
             unless_typed: "What was copied. Choose it to paste it again",
             nothing: "Nothing of the kind was copied",
+            is_in_two_lines: true,
         })
     }
 

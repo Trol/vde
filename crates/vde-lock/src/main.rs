@@ -19,7 +19,7 @@ use vde_dates::Dates;
 use vde_scenery::Scenery;
 use vde_status::{Clock, Guard, Guarded, Held};
 use vde_toolkit::{
-    App, Button, Command, Desk, Element, Place, Text, Tone, Typing,
+    App, Command, Desk, Element, Place, Text, Tone, Typing,
     config::Settings,
     theme::Appearance,
     wayland::{Gate, Gated, Latch},
@@ -155,41 +155,25 @@ impl App for Lock {
     }
 
     fn view(&self) -> Element<Message> {
-        const WIDE: f32 = 340.0;
-
         let is_checked = self.answer == Answer::Checked;
-        let tries = (!is_checked).then_some(Message::Try);
         let said = match &self.answer {
             Answer::Awaited => Element::toned(" ", Tone::Faint),
             Answer::Checked => Element::toned("A moment…", Tone::Faint),
             Answer::Wrong => Element::toned("That was not it", Tone::Danger),
             Answer::Unknown(why) => Element::prose(why.clone(), Tone::Danger),
         };
-        let card = Element::card(Element::column(vec![
-            Element::heading(self.way.checker.person.called.clone()),
-            Element::Typing(Typing {
-                key: "password".to_owned(),
-                text: self.typed.clone(),
-                unless_typed: "Password".to_owned(),
-                icon: Some(Icon::Lock),
-                takes_the_keys: true,
-                is_wide: true,
-                is_secret: true,
-                selects: None,
-                typed: Rc::new(Message::Typed),
-                entered: tries.clone(),
-            }),
-            Element::row(vec![
-                said,
-                Element::Spread,
-                Element::Button(Button {
-                    text: "Unlock".to_owned(),
-                    icon: None,
-                    is_main: true,
-                    means: tries,
-                }),
-            ]),
-        ]));
+        let password = Element::Pill(Typing {
+            key: "password".to_owned(),
+            text: self.typed.clone(),
+            unless_typed: "Password".to_owned(),
+            icon: None,
+            takes_the_keys: true,
+            is_wide: true,
+            is_secret: true,
+            selects: None,
+            typed: Rc::new(Message::Typed),
+            entered: (!is_checked).then_some(Message::Try),
+        });
         let in_the_middle = |inner| Element::row(vec![Element::Spread, inner, Element::Spread]);
 
         Element::column(vec![
@@ -200,8 +184,10 @@ impl App for Lock {
                 ..Text::default()
             })),
             in_the_middle(Element::title(self.dates.date(self.now.date()))),
-            Element::title(" "),
-            in_the_middle(Element::at_most(WIDE, card)),
+            Element::Spread,
+            in_the_middle(Element::heading(self.way.checker.person.called.clone())),
+            in_the_middle(password),
+            in_the_middle(said),
             Element::Spread,
         ])
     }

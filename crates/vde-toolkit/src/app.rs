@@ -46,6 +46,7 @@ pub enum TabAsked {
 pub struct Asking {
     pub unless_typed: &'static str,
     pub nothing: &'static str,
+    pub is_in_two_lines: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +54,7 @@ pub struct Command<M> {
     pub icon: Icon,
     pub name: String,
     pub about: String,
+    pub sort: Option<&'static str>,
     pub chord: Option<Chord>,
     pub picture: Option<Picture>,
     pub means: M,
@@ -202,6 +204,7 @@ impl<M> Command<M> {
             icon,
             name: name.into(),
             about: String::new(),
+            sort: None,
             chord: None,
             picture: None,
             means,
@@ -222,6 +225,14 @@ impl<M> Command<M> {
     }
 
     #[must_use]
+    pub fn sorted_as(self, sort: &'static str) -> Self {
+        Self {
+            sort: Some(sort),
+            ..self
+        }
+    }
+
+    #[must_use]
     pub fn about(self, about: impl Into<String>) -> Self {
         Self {
             about: about.into(),
@@ -237,7 +248,12 @@ impl<M> From<Command<M>> for Entry<M> {
             icon: command.icon,
             text: command.name,
             about: command.about,
-            chords: command.chord.iter().map(ToString::to_string).collect(),
+            chords: command
+                .chord
+                .iter()
+                .map(ToString::to_string)
+                .chain(command.sort.map(str::to_owned))
+                .collect(),
             marked: None,
         }
     }

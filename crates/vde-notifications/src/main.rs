@@ -105,15 +105,12 @@ fn answer_of(notice: &Notice, share: Share) -> Element<Message> {
         "display-brightness" => Icon::Sun,
         _ => Icon::Bell,
     };
-    let sign = Element::Sign(Sign { ..Sign::of(icon) });
-    let named = Element::row(vec![
-        Element::at_most(260.0, Element::text(&notice.summary)),
-        Element::Spread,
-        Element::toned(share.told(), Tone::Faint),
-    ]);
-    let told = Element::column(vec![named, Element::Progress(share.part())]);
 
-    Element::card(Element::row(vec![sign, told]))
+    Element::card(Element::row(vec![
+        Element::Sign(Sign::of(icon)),
+        Element::Progress(share.part()),
+        Element::toned(share.told(), Tone::Faint),
+    ]))
 }
 
 fn card_of(notice: &Notice) -> Element<Message> {

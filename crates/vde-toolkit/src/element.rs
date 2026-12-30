@@ -361,6 +361,7 @@ pub enum Element<M> {
     Slider(Number, Turned<M, f64>),
     Choices(Vec<Choice<M>>, Option<usize>),
     Typing(Typing<M>),
+    Pill(Typing<M>),
     Drawn(Drawn),
     Several(Way, Vec<Self>),
     Card(Box<Self>),
@@ -422,6 +423,7 @@ impl<M> fmt::Debug for Element<M> {
                 .field(&choices.len())
                 .finish(),
             Self::Typing(typing) => named("Typing", &typing.key),
+            Self::Pill(typing) => named("Pill", &typing.key),
             Self::Drawn(_) => formatter.write_str("Drawn"),
             Self::Several(way, all) => formatter
                 .debug_tuple("Several")
@@ -661,6 +663,7 @@ impl<M> Element<M> {
     pub(crate) fn each_typing(&self, done: &mut impl FnMut(&Typing<M>)) {
         match self {
             Self::Typing(typing)
+            | Self::Pill(typing)
             | Self::Setting {
                 control: Setting::Typed(typing),
                 ..

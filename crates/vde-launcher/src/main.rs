@@ -14,7 +14,7 @@ use vde_core::Picture;
 use vde_programs::{Dress, Entry, Icons, Kind, Shelf, Used};
 use vde_toolkit::{
     App, Asking, Command, Desk, Element, Place, Ready,
-    config::Settings,
+    config::{Page, Settings},
     theme::Appearance,
     wayland::{Choosing, Summons, Switches, Switching, token_to_come_to_the_front},
     widgets::Icon,
@@ -40,6 +40,7 @@ enum Wish {
 #[derive(Clone, Debug)]
 enum Message {
     Start(usize),
+    OpenThePage(Page),
     Pictured(Vec<Option<Picture>>),
 }
 
@@ -77,13 +78,24 @@ impl App for Launcher {
             unless_typed: if self.is_choosing {
                 "Which program should open it?"
             } else {
-                "Type the name of a program"
+                "Search programs and settings"
             },
-            nothing: "No program is called that",
+            nothing: if self.is_choosing {
+                "No program is called that"
+            } else {
+                "Nothing is called that"
+            },
+            is_in_two_lines: true,
         })
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
+        let pages = Page::all().filter(|_| !self.is_choosing).map(|page| {
+            Command::new(Icon::Settings, page.name(), Message::OpenThePage(page))
+                .about(page.about())
+                .sorted_as("Setting")
+        });
+
         self.programs
             .iter()
             .enumerate()
@@ -91,13 +103,24 @@ impl App for Launcher {
                 Command::new(icon_of(entry.kind), &entry.name, Message::Start(place))
                     .about(&entry.about)
                     .pictured(self.pictures.get(place).cloned().flatten())
+                    .sorted_as("Program")
             })
+            .chain(pages)
             .collect()
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
-        let place = match message {
-            Message::Start(place) => place,
+        let program = match message {
+            Message::Start(place) => self.programs[place].clone(),
+
+            Message::OpenThePage(page) => {
+                let Some(mut settings) = vde_programs::own("vde-settings") else {
+                    return;
+                };
+
+                settings.command = format!("{} --page \"{}\"", settings.command, page.name());
+                settings
+            }
 
             Message::Pictured(pictures) => {
                 self.pictures = pictures;
@@ -107,12 +130,12 @@ impl App for Launcher {
         };
 
         if self.is_choosing {
-            say_which(&self.programs[place]);
+            say_which(&program);
             desk.close();
             return;
         }
 
-        match vde_programs::start(&self.programs[place], &vde_toolkit::said_to_a_new_program()) {
+        match vde_programs::start(&program, &vde_toolkit::said_to_a_new_program()) {
             Ok(()) => desk.close(),
 
             Err(error) => {

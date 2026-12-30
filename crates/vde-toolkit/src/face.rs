@@ -501,9 +501,14 @@ impl<A: App> Face<A> {
             if let Some(Asking {
                 unless_typed,
                 nothing,
+                is_in_two_lines,
             }) = self.app.asks_for_a_command_by()
             {
                 palette = palette.saying(unless_typed, nothing);
+
+                if is_in_two_lines {
+                    palette = palette.in_two_lines();
+                }
             }
 
             palette.picture(pictures);

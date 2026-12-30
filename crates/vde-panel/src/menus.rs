@@ -77,16 +77,20 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
         ),
     ];
     let places = [
-        ("Place it", tiles(window)),
-        ("To another screen", screens(window)),
+        (Icon::Halves, "Place it", tiles(window)),
+        (Icon::Screen, "To another screen", screens(window)),
         (
+            Icon::Windows,
             "To another desktop",
             desktops(std::slice::from_ref(window), desks),
         ),
     ]
     .into_iter()
-    .filter(|(_, places)| !places.is_empty())
-    .map(|(text, places)| entry(Icon::Right, text.to_owned(), Message::Offer(vec![places])))
+    .filter(|(.., places)| !places.is_empty())
+    .map(|(icon, text, places)| Entry {
+        chords: vec![Entry::<Message>::LEADS_ON.to_owned()],
+        ..entry(icon, text.to_owned(), Message::Offer(vec![places]))
+    })
     .collect();
     let close = vec![with_a_key(
         Does::Close,

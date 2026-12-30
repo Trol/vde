@@ -511,7 +511,7 @@ fn a_press_counts_where_it_is_let_go() {
     click(&mut face, first, PointerButton::Left);
 
     assert_eq!(face.app.pressed, [0]);
-    assert_eq!(face.shape(), PointerShape::Hand);
+    assert_eq!(face.shape(), PointerShape::Arrow);
 
     let button = PointerButton::Left;
 
@@ -1059,6 +1059,74 @@ fn an_overlay_shows_nothing_but_its_commands_and_goes_with_them() {
 
     assert!(face.app.taken.is_empty());
     assert_eq!(face.wishes(), [Wish::Close]);
+}
+
+#[derive(Default)]
+struct Gate {
+    typed: String,
+    tried: Vec<String>,
+}
+
+impl App for Gate {
+    type Message = Option<String>;
+
+    fn title(&self) -> String {
+        "Gate".to_owned()
+    }
+
+    fn view(&self) -> Element<Option<String>> {
+        Element::Pill(crate::Typing {
+            key: "password".to_owned(),
+            text: self.typed.clone(),
+            unless_typed: "Password".to_owned(),
+            icon: None,
+            takes_the_keys: true,
+            is_wide: true,
+            is_secret: true,
+            selects: None,
+            typed: Rc::new(Some),
+            entered: Some(None),
+        })
+    }
+
+    fn update(&mut self, message: Option<String>, _: &mut Desk<Option<String>>) {
+        match message {
+            Some(typed) => self.typed = typed,
+            None => self.tried.push(self.typed.clone()),
+        }
+    }
+}
+
+#[test]
+fn a_pill_takes_the_keys_at_once_and_is_sent_by_enter_or_by_its_button() {
+    let mut face = face(Gate::default());
+
+    for letter in "abc".chars() {
+        press(&mut face, Key::Letter(letter), Modifiers::NONE);
+    }
+
+    press(&mut face, Key::Enter, Modifiers::NONE);
+    assert_eq!(face.app.tried, ["abc"]);
+
+    face.settle(Instant::now());
+
+    let button = middle(face.page.targets.last().unwrap().rect);
+
+    point(&mut face, button);
+    face.point(
+        Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 0,
+        },
+        Instant::now(),
+    );
+    face.point(
+        Pointed::Released {
+            button: PointerButton::Left,
+        },
+        Instant::now(),
+    );
+    assert_eq!(face.app.tried, ["abc", "abc"]);
 }
 
 #[derive(Default)]

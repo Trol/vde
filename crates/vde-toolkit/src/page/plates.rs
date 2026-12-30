@@ -1,8 +1,11 @@
 use vde_core::Rgb;
-use vde_widgets::{Ink, Measure, Rect, Size, draw_switch, mixed};
+use vde_widgets::{Icon, Ink, Measure, Rect, Size, draw_switch, mixed};
 
 use super::{ASIDE, CONTROL, Deed, ICON, Pen, RADIUS, line_height, named};
-use crate::element::{End, Plate, Text};
+use crate::element::{End, Plate, Text, Typing};
+
+pub const PILL: f32 = 42.0;
+pub const PILL_WIDE: f32 = 300.0;
 
 const PLATE: f32 = 44.0;
 const SIGN: f32 = 18.0;
@@ -192,7 +195,59 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on.left(rect, text, Ink::of(ink, self.behind));
         self.target(who, rect, Deed::Say(means.clone()), None);
+
+        if let Some(target) = self.targets.last_mut() {
+            target.is_a_link = true;
+        }
+
         self.ring(who, rect);
+    }
+
+    pub(super) fn draw_a_pill(&mut self, typing: &Typing<M>, rect: Rect, who: u64) {
+        const ASIDE: f32 = 18.0;
+        const AROUND_THE_BUTTON: f32 = 6.0;
+        const SIGN: f32 = 15.0;
+
+        let wear = *self.on.wear;
+        let thin = self.on.thin();
+        let round = rect.height / 2.0;
+        let field_of = named(("typing", &typing.key));
+        let is_focused = self.look.focused == Some(field_of);
+        let edge = if is_focused {
+            mixed(wear.line, wear.accent, 0.5)
+        } else {
+            wear.line
+        };
+        let around = self.on.of(AROUND_THE_BUTTON);
+        let side = rect.height - 2.0 * around;
+        let button = Rect::new(rect.right() - around - side, rect.y + around, side, side);
+        let aside = self.on.of(ASIDE);
+        let field = Rect {
+            x: rect.x + aside,
+            width: (button.x - rect.x - 2.0 * aside).max(0.0),
+            ..rect
+        };
+
+        self.on.fill(rect, wear.raised, round);
+        self.on.border(rect, edge, round, thin);
+        self.write_in(typing, field, is_focused);
+
+        let press = named((who, "go"));
+        let is_ready = typing.entered.is_some() && !typing.text.is_empty();
+        let behind = match (is_ready, self.is_pointed(button)) {
+            (true, false) => wear.accent,
+            (true, true) => mixed(wear.accent, wear.on_accent, 0.12),
+            (false, _) => wear.lifted,
+        };
+        let ink = if is_ready { wear.on_accent } else { wear.faint };
+
+        self.on.fill(button, behind, side / 2.0);
+        self.on.icon_within(button, SIGN, Icon::Arrow, ink, behind);
+        self.take_what_is_typed(typing, rect, field);
+
+        if let Some(entered) = typing.entered.clone().filter(|_| is_ready) {
+            self.target(press, button, Deed::Say(entered), None);
+        }
     }
 
     pub(super) fn draw_a_rule(&mut self, rect: Rect) {

@@ -1,13 +1,13 @@
 use vde_core::{Key, KeyEvent, Modifiers, Stroke};
 
 use super::{Entry, Picked};
-use crate::{Entrance, Ink, Measure, Rect, Size, Sketch};
+use crate::{Entrance, Icon, Ink, Measure, Rect, Size, Sketch, overlay::behind_the_chosen};
 
-const ROW: f32 = 28.0;
+const ROW: f32 = 30.0;
 const PARTING: f32 = 9.0;
 const AROUND: f32 = 5.0;
 const ASIDE: f32 = 9.0;
-const ICON: f32 = 14.0;
+const ICON: f32 = 15.0;
 const AFTER_THE_ICON: f32 = 10.0;
 const BEFORE_THE_CHORD: f32 = 28.0;
 const NARROWEST: f32 = 190.0;
@@ -246,7 +246,7 @@ impl<T: Clone> Menu<T> {
         let around = measure.of(AROUND);
         let edge = measure.of(FROM_THE_EDGE);
         let chord_of = |item: &Entry<T>| {
-            item.chords.first().map_or(0.0, |chord| {
+            item.key().map_or(0.0, |chord| {
                 measure.width_in(Size::Small, &in_words(chord)) + measure.of(BEFORE_THE_CHORD)
             })
         };
@@ -353,9 +353,25 @@ impl<T: Clone> Menu<T> {
 }
 
 impl<T> Entry<T> {
+    pub const LEADS_ON: &str = "›";
+
+    fn leads_on(&self) -> bool {
+        self.icon == Icon::Right || self.chords.iter().any(|chord| chord == Self::LEADS_ON)
+    }
+
+    fn key(&self) -> Option<&String> {
+        self.chords.first().filter(|chord| *chord != Self::LEADS_ON)
+    }
+
     fn draw_in_a_menu(&self, place: usize, row: Rect, is_chosen: bool, on: &mut Sketch<'_>) {
+        const TURN: f32 = 10.0;
+
         let wear = *on.wear;
-        let behind = if is_chosen { wear.lifted } else { wear.raised };
+        let behind = if is_chosen {
+            behind_the_chosen(&wear)
+        } else {
+            wear.raised
+        };
         let aside = on.of(ASIDE);
         let icon = Rect::new(row.x + aside, row.y, on.of(ICON), row.height);
         let left = icon.right() + on.of(AFTER_THE_ICON);
@@ -367,19 +383,25 @@ impl<T> Entry<T> {
         };
 
         on.glow(("menu", place), row, behind, on.of(6.0), is_chosen);
-        on.icon_within(
-            icon,
-            ICON,
-            self.icon,
-            if is_chosen {
-                wear.accent_ink
-            } else {
-                wear.faint
-            },
-            behind,
-        );
 
-        let taken = self.chords.first().map_or(0.0, |chord| {
+        let ink = if is_chosen { wear.text } else { wear.faint };
+
+        if self.icon != Icon::Right {
+            on.icon_within(icon, ICON, self.icon, ink, behind);
+        }
+
+        if self.leads_on() {
+            let side = on.of(TURN);
+            let turn = Rect {
+                x: within.right() - side,
+                width: side,
+                ..within
+            };
+
+            on.icon_within(turn, TURN, Icon::Right, ink, behind);
+        }
+
+        let taken = self.key().map_or(0.0, |chord| {
             on.right(
                 within,
                 &in_words(chord),
