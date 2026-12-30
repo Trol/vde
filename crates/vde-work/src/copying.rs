@@ -4,7 +4,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
-        fs::{PermissionsExt, symlink},
+        fs::{FileExt, PermissionsExt, symlink},
     },
     path::{Path, PathBuf},
     process,
@@ -15,8 +15,9 @@ use std::{
 use parking_lot::Mutex;
 use rustix::{
     fs::{
-        CWD, OFlags, RenameFlags, XattrFlags, copy_file_range, fgetxattr, fgetxattr_query,
-        flistxattr, flistxattr_query, fsetxattr, ioctl_ficlone, renameat_with,
+        CWD, OFlags, RenameFlags, SeekFrom, XattrFlags, copy_file_range, fgetxattr,
+        fgetxattr_query, flistxattr, flistxattr_query, fsetxattr, ioctl_ficlone, renameat_with,
+        seek,
     },
     io::Errno,
 };
@@ -91,6 +92,16 @@ impl Going {
 
     pub fn expect(&self, bytes: u64) {
         self.whole.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn done(&self) -> u64 {
+        self.done.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn whole(&self) -> u64 {
+        self.whole.load(Ordering::Relaxed)
     }
 
     pub fn at(&self, name: &OsStr) {
@@ -378,7 +389,7 @@ fn pour(from: &Path, to: &Path, about: &Metadata, keeps: Keeps, going: &Going) -
     if ioctl_ficlone(&into, &source).is_ok() {
         going.advance(about.len().max(1));
     } else {
-        pour_by_the_piece((from, &mut source), (to, &mut into), going)?;
+        pour_by_the_piece((from, &mut source), (to, &mut into), about.len(), going)?;
 
         if about.len() == 0 {
             going.advance(1);
@@ -391,13 +402,176 @@ fn pour(from: &Path, to: &Path, about: &Metadata, keeps: Keeps, going: &Going) -
 fn pour_by_the_piece(
     (from, source): (&Path, &mut File),
     (to, into): (&Path, &mut File),
+    known_len: u64,
+    going: &Going,
+) -> Result<()> {
+    pour_pieces((from, source), (to, into), known_len, true, going)
+}
+
+fn pour_pieces(
+    (from, source): (&Path, &mut File),
+    (to, into): (&Path, &mut File),
+    known_len: u64,
+    mut is_by_the_kernel: bool,
+    going: &Going,
+) -> Result<()> {
+    if known_len == 0 {
+        return pour_plain((from, source), (to, into), is_by_the_kernel, going);
+    }
+
+    let mut held = Vec::new();
+    let mut pos: u64 = 0;
+
+    loop {
+        going.goes_on()?;
+
+        let data_at = match seek(&*source, SeekFrom::Data(pos)) {
+            Ok(data_at) => data_at,
+
+            Err(Errno::INVAL | Errno::NOTSUP | Errno::NOSYS | Errno::SPIPE) => {
+                if pos > 0 {
+                    seek(&*source, SeekFrom::Start(pos))
+                        .map_err(|errno| Error::read(from, errno.into()))?;
+                    seek(&*into, SeekFrom::Start(pos))
+                        .map_err(|errno| Error::written(to, errno.into()))?;
+                }
+
+                return pour_plain((from, source), (to, into), is_by_the_kernel, going);
+            }
+
+            Err(Errno::NXIO) => break,
+            Err(errno) => return Err(Error::read(from, errno.into())),
+        };
+
+        if data_at > pos {
+            going.advance(data_at - pos);
+            pos = data_at;
+        }
+
+        let hole_at = match seek(&*source, SeekFrom::Hole(pos)) {
+            Ok(hole_at) => hole_at,
+
+            Err(Errno::INVAL | Errno::NOTSUP | Errno::NOSYS | Errno::SPIPE) => {
+                seek(&*source, SeekFrom::Start(pos))
+                    .map_err(|errno| Error::read(from, errno.into()))?;
+                seek(&*into, SeekFrom::Start(pos))
+                    .map_err(|errno| Error::written(to, errno.into()))?;
+                return pour_plain((from, source), (to, into), is_by_the_kernel, going);
+            }
+
+            Err(Errno::NXIO) => break,
+            Err(errno) => return Err(Error::read(from, errno.into())),
+        };
+
+        if hole_at <= pos {
+            seek(&*source, SeekFrom::Start(pos))
+                .map_err(|errno| Error::read(from, errno.into()))?;
+            seek(&*into, SeekFrom::Start(pos)).map_err(|errno| Error::written(to, errno.into()))?;
+            return pour_plain((from, source), (to, into), is_by_the_kernel, going);
+        }
+
+        let reached = pour_range(
+            (from, source),
+            (to, into),
+            (pos, hole_at),
+            (&mut is_by_the_kernel, &mut held),
+            going,
+        )?;
+
+        pos = reached;
+
+        if reached < hole_at {
+            break;
+        }
+    }
+
+    let end = seek(&*source, SeekFrom::End(0)).map_err(|errno| Error::read(from, errno.into()))?;
+
+    if end > pos {
+        going.advance(end - pos);
+    }
+
+    into.set_len(end)
+        .map_err(|source| Error::written(to, source))
+}
+
+fn pour_range(
+    (from, source): (&Path, &File),
+    (to, into): (&Path, &File),
+    (start, end): (u64, u64),
+    (is_by_the_kernel, held): (&mut bool, &mut Vec<u8>),
+    going: &Going,
+) -> Result<u64> {
+    const PIECE: usize = 8 << 20;
+    const BY_HAND: usize = 1 << 20;
+
+    let mut at = start;
+
+    while at < end {
+        going.goes_on()?;
+
+        let left = usize::try_from(end - at).unwrap_or(usize::MAX);
+        let poured = if *is_by_the_kernel {
+            let (mut src_at, mut dst_at) = (at, at);
+
+            match copy_file_range(
+                source,
+                Some(&mut src_at),
+                into,
+                Some(&mut dst_at),
+                left.min(PIECE),
+            ) {
+                Err(Errno::XDEV | Errno::INVAL | Errno::NOSYS | Errno::NOTSUP | Errno::PERM)
+                | Ok(0) => {
+                    *is_by_the_kernel = false;
+                    held.resize(BY_HAND, 0);
+                    continue;
+                }
+
+                Err(Errno::INTR) => continue,
+                poured => poured.map_err(|source| Error::written(to, source.into()))?,
+            }
+        } else {
+            if held.is_empty() {
+                held.resize(BY_HAND, 0);
+            }
+
+            let want = left.min(held.len());
+
+            match source.read_at(&mut held[..want], at) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(Error::read(from, error)),
+                Ok(0) => return Ok(at),
+
+                Ok(read) => {
+                    into.write_all_at(&held[..read], at)
+                        .map_err(|source| Error::written(to, source))?;
+                    read
+                }
+            }
+        };
+
+        at += poured as u64;
+        going.advance(poured as u64);
+    }
+
+    Ok(at)
+}
+
+fn pour_plain(
+    (from, source): (&Path, &mut File),
+    (to, into): (&Path, &mut File),
+    mut is_by_the_kernel: bool,
     going: &Going,
 ) -> Result<()> {
     const PIECE: usize = 8 << 20;
     const BY_HAND: usize = 1 << 20;
 
-    let mut is_by_the_kernel = true;
-    let mut held = Vec::new();
+    let mut held = if is_by_the_kernel {
+        Vec::new()
+    } else {
+        vec![0; BY_HAND]
+    };
 
     loop {
         going.goes_on()?;
@@ -537,13 +711,210 @@ mod tests {
     use std::{
         ffi::OsString,
         fs::{self, File},
-        os::unix::ffi::{OsStrExt, OsStringExt},
+        os::unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::{FileExt, MetadataExt},
+        },
+        path::Path,
     };
 
-    use rustix::fs::{XattrFlags, fgetxattr, fsetxattr};
+    use rustix::fs::{SeekFrom, XattrFlags, fgetxattr, fsetxattr, seek};
 
-    use super::{Going, Keeps, another_name, brought};
+    use super::{Going, Keeps, another_name, brought, pour_pieces};
     use crate::{held::Owner, scratch::Scratch};
+
+    fn make_sparse(path: &Path) {
+        const MIB: u64 = 1 << 20;
+
+        let file = File::create(path).unwrap();
+
+        file.write_all_at(&[0x5a; 4096], MIB).unwrap();
+        file.write_all_at(&[0xa5; 4096], 2 * MIB).unwrap();
+        file.set_len(3 * MIB).unwrap();
+    }
+
+    fn filesystem_keeps_holes(path: &Path) -> bool {
+        let file = File::open(path).unwrap();
+        let meta = file.metadata().unwrap();
+
+        seek(&file, SeekFrom::Data(0)).is_ok() && meta.blocks() * 512 < meta.len()
+    }
+
+    #[test]
+    fn sparse_file_keeps_its_holes_and_bytes_when_poured() {
+        let scratch = Scratch::new("sparse-holes");
+        let from = scratch.at("from");
+
+        make_sparse(&from);
+
+        let keeps_holes = filesystem_keeps_holes(&from);
+
+        if !keeps_holes {
+            eprintln!("skipping sparse blocks check: scratch filesystem knows no holes");
+        }
+
+        let expected = fs::read(&from).unwrap();
+        let src_blocks = fs::metadata(&from).unwrap().blocks();
+
+        for (label, by_the_kernel) in [("kernel", true), ("hand", false)] {
+            let to = scratch.at(label);
+            let mut source = File::open(&from).unwrap();
+            let mut into = File::create(&to).unwrap();
+            let going = Going::new(|_| {});
+
+            going.expect(expected.len() as u64);
+            pour_pieces(
+                (&from, &mut source),
+                (&to, &mut into),
+                expected.len() as u64,
+                by_the_kernel,
+                &going,
+            )
+            .unwrap();
+            drop((source, into));
+
+            assert_eq!(fs::read(&to).unwrap(), expected);
+            assert_eq!(going.done(), going.whole());
+
+            if keeps_holes {
+                assert!(
+                    fs::metadata(&to).unwrap().blocks() <= src_blocks,
+                    "{label}: copy took {} blocks, source took {src_blocks}",
+                    fs::metadata(&to).unwrap().blocks()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn empty_file_and_hole_only_file_keep_length_blocks_and_progress() {
+        const TWO_MIB: u64 = 2 << 20;
+
+        let scratch = Scratch::new("empty-and-hole-only");
+        let empty = scratch.at("empty");
+        let hole_only = scratch.at("hole-only");
+
+        File::create(&empty).unwrap();
+        File::create(&hole_only).unwrap().set_len(TWO_MIB).unwrap();
+
+        let probe = scratch.at("probe");
+
+        make_sparse(&probe);
+
+        let keeps_holes = filesystem_keeps_holes(&probe);
+
+        if !keeps_holes {
+            eprintln!("skipping sparse blocks check: scratch filesystem knows no holes");
+        }
+
+        for (label, by_the_kernel) in [("kernel", true), ("hand", false)] {
+            let empty_to = scratch.at(&format!("empty-{label}"));
+            let mut source = File::open(&empty).unwrap();
+            let mut into = File::create(&empty_to).unwrap();
+
+            pour_pieces(
+                (&empty, &mut source),
+                (&empty_to, &mut into),
+                0,
+                by_the_kernel,
+                &Going::new(|_| {}),
+            )
+            .unwrap();
+            drop((source, into));
+
+            assert_eq!(fs::metadata(&empty_to).unwrap().len(), 0);
+
+            let hole_to = scratch.at(&format!("hole-{label}"));
+            let mut source = File::open(&hole_only).unwrap();
+            let mut into = File::create(&hole_to).unwrap();
+            let going = Going::new(|_| {});
+
+            going.expect(TWO_MIB);
+            pour_pieces(
+                (&hole_only, &mut source),
+                (&hole_to, &mut into),
+                TWO_MIB,
+                by_the_kernel,
+                &going,
+            )
+            .unwrap();
+            drop((source, into));
+
+            assert_eq!(fs::metadata(&hole_to).unwrap().len(), TWO_MIB);
+            assert!(fs::read(&hole_to).unwrap().iter().all(|byte| *byte == 0));
+            assert_eq!(going.done(), going.whole());
+
+            if keeps_holes {
+                assert!(
+                    fs::metadata(&hole_to).unwrap().blocks()
+                        <= fs::metadata(&hole_only).unwrap().blocks()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn zero_length_proc_file_and_changing_sizes_still_copy() {
+        let scratch = Scratch::new("proc-and-size-change");
+        let proc_version = Path::new("/proc/version");
+        let keeps = Keeps {
+            owner: Owner::WhoeverCopies,
+            everything: false,
+        };
+
+        if proc_version.exists() {
+            let to = scratch.at("version");
+            let going = Going::new(|_| {});
+
+            going.expect(1);
+            brought(proc_version, &to, (false, keeps), &going, &mut Vec::new()).unwrap();
+
+            let copied = fs::read_to_string(&to).unwrap();
+
+            assert!(!copied.is_empty());
+            assert_eq!(copied, fs::read_to_string(proc_version).unwrap());
+        }
+
+        let grown = scratch.at("grown");
+        let grown_to = scratch.at("grown-to");
+
+        fs::write(&grown, b"hello world").unwrap();
+
+        let mut source = File::open(&grown).unwrap();
+        let mut into = File::create(&grown_to).unwrap();
+
+        pour_pieces(
+            (&grown, &mut source),
+            (&grown_to, &mut into),
+            5,
+            true,
+            &Going::new(|_| {}),
+        )
+        .unwrap();
+        drop((source, into));
+
+        assert_eq!(fs::read(&grown_to).unwrap(), b"hello world");
+
+        let shrunk = scratch.at("shrunk");
+        let shrunk_to = scratch.at("shrunk-to");
+
+        fs::write(&shrunk, b"tiny").unwrap();
+
+        let mut source = File::open(&shrunk).unwrap();
+        let mut into = File::create(&shrunk_to).unwrap();
+
+        pour_pieces(
+            (&shrunk, &mut source),
+            (&shrunk_to, &mut into),
+            1 << 20,
+            true,
+            &Going::new(|_| {}),
+        )
+        .unwrap();
+        drop((source, into));
+
+        assert_eq!(fs::read(&shrunk_to).unwrap(), b"tiny");
+    }
 
     #[test]
     fn non_utf8_names_keep_their_bytes_when_doubled() {
