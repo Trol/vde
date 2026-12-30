@@ -88,7 +88,6 @@ the settings say so. For one in a sandbox it is a wall.
   turned told by `wl_seat` 9.
 - [S] The room there is told to a window again when it comes to another screen (`configure_bounds`).
 - [M] Panels and docks of others that list, bring up and close windows by `wlr-foreign-toplevel-management-v1`, not for programs in a sandbox.
-- [S] Older tools for the clipboard by `wlr-data-control-v1`, beside `ext-data-control-v1`.
 - [M] Screens put to rest by programs of others (`wlr-output-power-management-v1`), and a pointer moved by them (`wlr-virtual-pointer-v1`), not
   for programs in a sandbox.
 - [S] The window below the pointer typed into without a click, as a choice.

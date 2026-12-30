@@ -146,6 +146,7 @@ struct Heard {
     decorated: Vec<manners::Decorated>,
     logical: Vec<(i32, i32)>,
     controlled: [Option<clipboard::Controlled>; 2],
+    older_controlled: [Option<clipboard::OlderControlled>; 2],
     told: Vec<(u32, u64)>,
     is_direct: Vec<bool>,
     made: Vec<WlBuffer>,

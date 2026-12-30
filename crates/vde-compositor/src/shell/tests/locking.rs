@@ -99,6 +99,11 @@ impl Locker {
         Self { program, raw }
     }
 
+    pub fn unlock(&mut self, desk: &mut Desk) {
+        self.raw.unlock();
+        desk.talk(&mut self.program);
+    }
+
     fn covers_the_screen(&mut self, desk: &mut Desk) -> VdeShellSurfaceV1 {
         let output: WlOutput = self.program.global();
         let surface = self.program.surface();

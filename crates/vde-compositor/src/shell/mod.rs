@@ -119,6 +119,7 @@ use wayland_protocols::{
     },
 };
 use wayland_protocols_wlr::{
+    data_control::v1::server::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
     layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1,
     output_management::v1::server::zwlr_output_manager_v1::ZwlrOutputManagerV1,
     screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
@@ -248,6 +249,7 @@ offered!(
     ExtOutputImageCaptureSourceManagerV1,
     ExtSessionLockManagerV1,
     WpSecurityContextManagerV1,
+    ZwlrDataControlManagerV1,
     ZwlrLayerShellV1,
     ZwlrScreencopyManagerV1,
 );
@@ -342,6 +344,7 @@ impl Shell {
         const OLDER_CAPTURES: u32 = 3;
         const CLIPBOARD: u32 = 3;
         const SELECTION: u32 = 1;
+        const OLDER_CONTROL: u32 = 2;
         const POINTERS: u32 = 1;
         const GESTURES: u32 = 3;
         const SHAPES: u32 = 2;
@@ -365,6 +368,7 @@ impl Shell {
         handle.create_global::<Self, WlDataDeviceManager, ()>(CLIPBOARD, ());
         handle.create_global::<Self, ZwpPrimarySelectionDeviceManagerV1, ()>(SELECTION, ());
         handle.create_global::<Self, ExtDataControlManagerV1, ()>(SELECTION, ());
+        handle.create_global::<Self, ZwlrDataControlManagerV1, ()>(OLDER_CONTROL, ());
         handle.create_global::<Self, XdgToplevelDragManagerV1, ()>(SELECTION, ());
         handle.create_global::<Self, ZwpPointerConstraintsV1, ()>(POINTERS, ());
         handle.create_global::<Self, ZwpRelativePointerManagerV1, ()>(POINTERS, ());

@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    os::fd::{AsFd, BorrowedFd},
+    os::fd::{AsFd, BorrowedFd, OwnedFd},
 };
 
 use wayland_protocols::{
@@ -17,6 +17,12 @@ use wayland_protocols::{
         zwp_primary_selection_source_v1::{self, ZwpPrimarySelectionSourceV1},
     },
 };
+use wayland_protocols_wlr::data_control::v1::server::{
+    zwlr_data_control_device_v1::{self, ZwlrDataControlDeviceV1},
+    zwlr_data_control_manager_v1::{self, ZwlrDataControlManagerV1},
+    zwlr_data_control_offer_v1::{self, ZwlrDataControlOfferV1},
+    zwlr_data_control_source_v1::{self, ZwlrDataControlSourceV1},
+};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, Resource,
     backend::ClientId,
@@ -30,6 +36,8 @@ use wayland_server::{
 
 use super::{Shell, dragging::Offered, surface::SurfaceId};
 
+const PRIMARY_SINCE: u32 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shelf {
     Copied,
@@ -41,6 +49,7 @@ pub enum Source {
     Data(WlDataSource),
     Primary(ZwpPrimarySelectionSourceV1),
     Control(ExtDataControlSourceV1),
+    OlderControl(ZwlrDataControlSourceV1),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,12 +57,14 @@ enum Device {
     Data(WlDataDevice),
     Primary(ZwpPrimarySelectionDeviceV1),
     Control(ExtDataControlDeviceV1),
+    OlderControl(ZwlrDataControlDeviceV1),
 }
 
 #[derive(Debug)]
 pub struct Given {
     pub kinds: Vec<String>,
     pub actions: DndAction,
+    is_used: bool,
 }
 
 #[derive(Default)]
@@ -69,6 +80,7 @@ impl Default for Given {
         Self {
             kinds: Vec::new(),
             actions: DndAction::None,
+            is_used: false,
         }
     }
 }
@@ -79,6 +91,7 @@ impl Source {
             Self::Data(source) => source.send(kind, to),
             Self::Primary(source) => source.send(kind, to),
             Self::Control(source) => source.send(kind, to),
+            Self::OlderControl(source) => source.send(kind, to),
         }
     }
 
@@ -87,6 +100,7 @@ impl Source {
             Self::Data(source) => source.cancelled(),
             Self::Primary(source) => source.cancelled(),
             Self::Control(source) => source.cancelled(),
+            Self::OlderControl(source) => source.cancelled(),
         }
     }
 }
@@ -97,11 +111,12 @@ impl Device {
             Self::Data(device) => device.id().same_client_as(&other.id()),
             Self::Primary(device) => device.id().same_client_as(&other.id()),
             Self::Control(device) => device.id().same_client_as(&other.id()),
+            Self::OlderControl(device) => device.id().same_client_as(&other.id()),
         }
     }
 
     const fn is_told_always(&self) -> bool {
-        matches!(self, Self::Control(_))
+        matches!(self, Self::Control(_) | Self::OlderControl(_))
     }
 }
 
@@ -177,8 +192,23 @@ impl Shell {
                 device.selection(offer.as_ref());
             }
 
-            (Device::Control(device), shelf) => {
+            (Device::Control(device), shelf) if !self.is_locked() => {
                 let offer = self.made(device, source, |offer: &ExtDataControlOfferV1, kinds| {
+                    device.data_offer(offer);
+                    kinds.iter().for_each(|kind| offer.offer(kind.clone()));
+                });
+
+                match shelf {
+                    Shelf::Copied => device.selection(offer.as_ref()),
+                    Shelf::Selected => device.primary_selection(offer.as_ref()),
+                }
+            }
+
+            (Device::OlderControl(device), Shelf::Selected) if device.version() < PRIMARY_SINCE => {
+            }
+
+            (Device::OlderControl(device), shelf) if !self.is_locked() => {
+                let offer = self.made(device, source, |offer: &ZwlrDataControlOfferV1, kinds| {
                     device.data_offer(offer);
                     kinds.iter().for_each(|kind| offer.offer(kind.clone()));
                 });
@@ -227,14 +257,34 @@ impl Shell {
         let given = self.clipboard.given(source)?;
         let offer = device
             .client()?
-            .create_resource::<O, _, Self>(&self.handle, device.version(), source.clone())
+            .create_resource::<O, _, Self>(
+                &self.handle,
+                device.version().min(O::interface().version),
+                source.clone(),
+            )
             .ok()?;
 
         announced(&offer, &given.kinds);
         Some(offer)
     }
 
+    pub(super) fn tell_the_controllers(&self) {
+        for device in &self.clipboard.devices {
+            if device.is_told_always() {
+                self.offer_to(device, Shelf::Copied);
+                self.offer_to(device, Shelf::Selected);
+            }
+        }
+    }
+
     fn put_on(&mut self, shelf: Shelf, source: Option<Source>) {
+        if let Some(given) = source
+            .as_ref()
+            .and_then(|source| self.clipboard.given.get_mut(source))
+        {
+            given.is_used = true;
+        }
+
         let known = self.clipboard.on(shelf);
         let is_the_same = *known == source;
         let before = std::mem::replace(known, source);
@@ -305,7 +355,41 @@ impl Shell {
     }
 
     fn is_put_already(&self, source: &Source) -> bool {
-        [&self.clipboard.copied, &self.clipboard.selected].contains(&&Some(source.clone()))
+        self.clipboard
+            .given
+            .get(source)
+            .is_some_and(|given| given.is_used)
+    }
+
+    fn offer_from_control(&mut self, source: Source, mime_type: String) -> bool {
+        if self.is_put_already(&source) {
+            return false;
+        }
+
+        self.clipboard.may_give(&source, mime_type);
+        true
+    }
+
+    fn set_from_control(&mut self, shelf: Shelf, source: Option<Source>) -> bool {
+        if self.is_locked() {
+            return true;
+        }
+
+        if source
+            .as_ref()
+            .is_some_and(|source| self.is_put_already(source))
+        {
+            return false;
+        }
+
+        self.put_on(shelf, source);
+        true
+    }
+
+    fn receive_from_control(&self, source: &Source, mime_type: String, fd: OwnedFd) {
+        if !self.is_locked() {
+            source.send(mime_type, fd.as_fd());
+        }
     }
 }
 
@@ -374,6 +458,30 @@ impl Dispatch<ExtDataControlManagerV1, ()> for Shell {
 
             ext_data_control_manager_v1::Request::GetDataDevice { id, .. } => {
                 shell.is_known_now(Device::Control(data.init(id, ())));
+            }
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ZwlrDataControlManagerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &ZwlrDataControlManagerV1,
+        request: zwlr_data_control_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            zwlr_data_control_manager_v1::Request::CreateDataSource { id } => {
+                shell.is_given(Source::OlderControl(data.init(id, ())));
+            }
+
+            zwlr_data_control_manager_v1::Request::GetDataDevice { id, .. } => {
+                shell.is_known_now(Device::OlderControl(data.init(id, ())));
             }
 
             _ => {}
@@ -451,23 +559,43 @@ impl Dispatch<ExtDataControlSourceV1, ()> for Shell {
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        let ext_data_control_source_v1::Request::Offer { mime_type } = request else {
-            return;
-        };
-        let given = Source::Control(source.clone());
-
-        if shell.is_put_already(&given) {
+        if let ext_data_control_source_v1::Request::Offer { mime_type } = request
+            && !shell.offer_from_control(Source::Control(source.clone()), mime_type)
+        {
             source.post_error(
                 ext_data_control_source_v1::Error::InvalidOffer,
                 "the source is in use already",
             );
-        } else {
-            shell.clipboard.may_give(&given, mime_type);
         }
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, source: &ExtDataControlSourceV1, (): &()) {
         shell.is_given_no_more(&Source::Control(source.clone()));
+    }
+}
+
+impl Dispatch<ZwlrDataControlSourceV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        source: &ZwlrDataControlSourceV1,
+        request: zwlr_data_control_source_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if let zwlr_data_control_source_v1::Request::Offer { mime_type } = request
+            && !shell.offer_from_control(Source::OlderControl(source.clone()), mime_type)
+        {
+            source.post_error(
+                zwlr_data_control_source_v1::Error::InvalidOffer,
+                "the source is in use already",
+            );
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, source: &ZwlrDataControlSourceV1, (): &()) {
+        shell.is_given_no_more(&Source::OlderControl(source.clone()));
     }
 }
 
@@ -562,21 +690,53 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for Shell {
             _ => return,
         };
 
-        if source
-            .as_ref()
-            .is_some_and(|source| shell.is_put_already(source))
-        {
+        if !shell.set_from_control(shelf, source) {
             device.post_error(
                 ext_data_control_device_v1::Error::UsedSource,
                 "the source is in use already",
             );
-        } else {
-            shell.put_on(shelf, source);
         }
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, device: &ExtDataControlDeviceV1, (): &()) {
         let device = Device::Control(device.clone());
+
+        shell.clipboard.devices.retain(|known| *known != device);
+    }
+}
+
+impl Dispatch<ZwlrDataControlDeviceV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        device: &ZwlrDataControlDeviceV1,
+        request: zwlr_data_control_device_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let (shelf, source) = match request {
+            zwlr_data_control_device_v1::Request::SetSelection { source } => {
+                (Shelf::Copied, source.map(Source::OlderControl))
+            }
+
+            zwlr_data_control_device_v1::Request::SetPrimarySelection { source } => {
+                (Shelf::Selected, source.map(Source::OlderControl))
+            }
+
+            _ => return,
+        };
+
+        if !shell.set_from_control(shelf, source) {
+            device.post_error(
+                zwlr_data_control_device_v1::Error::UsedSource,
+                "the source is in use already",
+            );
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, device: &ZwlrDataControlDeviceV1, (): &()) {
+        let device = Device::OlderControl(device.clone());
 
         shell.clipboard.devices.retain(|known| *known != device);
     }
@@ -600,7 +760,7 @@ impl Dispatch<ZwpPrimarySelectionOfferV1, Source> for Shell {
 
 impl Dispatch<ExtDataControlOfferV1, Source> for Shell {
     fn request(
-        _: &mut Self,
+        shell: &mut Self,
         _: &Client,
         _: &ExtDataControlOfferV1,
         request: ext_data_control_offer_v1::Request,
@@ -609,7 +769,23 @@ impl Dispatch<ExtDataControlOfferV1, Source> for Shell {
         _: &mut DataInit<'_, Self>,
     ) {
         if let ext_data_control_offer_v1::Request::Receive { mime_type, fd } = request {
-            source.send(mime_type, fd.as_fd());
+            shell.receive_from_control(source, mime_type, fd);
+        }
+    }
+}
+
+impl Dispatch<ZwlrDataControlOfferV1, Source> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &ZwlrDataControlOfferV1,
+        request: zwlr_data_control_offer_v1::Request,
+        source: &Source,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if let zwlr_data_control_offer_v1::Request::Receive { mime_type, fd } = request {
+            shell.receive_from_control(source, mime_type, fd);
         }
     }
 }

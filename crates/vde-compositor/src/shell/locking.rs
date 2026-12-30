@@ -181,6 +181,7 @@ impl Shell {
         self.close_the_locks();
         self.is_stale = true;
         self.focus();
+        self.tell_the_controllers();
         self.look_below_the_pointer(0);
     }
 

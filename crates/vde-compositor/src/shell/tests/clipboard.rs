@@ -32,11 +32,18 @@ use wayland_protocols::{
         xdg_toplevel_drag_v1::XdgToplevelDragV1,
     },
 };
+use wayland_protocols_wlr::data_control::v1::client::{
+    zwlr_data_control_device_v1::{self, ZwlrDataControlDeviceV1},
+    zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
+    zwlr_data_control_offer_v1::ZwlrDataControlOfferV1,
+    zwlr_data_control_source_v1::{self, ZwlrDataControlSourceV1},
+};
 
-use super::{Desk, Heard, LEFT, Pane, Program, TEXT};
+use super::{Desk, Guest, Heard, LEFT, Pane, Program, TEXT, locking::Locker};
 
 pub type Selected = ZwpPrimarySelectionOfferV1;
 pub type Controlled = ExtDataControlOfferV1;
+pub type OlderControlled = ZwlrDataControlOfferV1;
 
 const CONTROL: u16 = 29;
 const ESCAPE: u16 = 1;
@@ -165,12 +172,59 @@ impl Dispatch<ExtDataControlSourceV1, ()> for Heard {
     }
 }
 
+impl Dispatch<ZwlrDataControlDeviceV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ZwlrDataControlDeviceV1,
+        event: zwlr_data_control_device_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwlr_data_control_device_v1::Event::Selection { id } => heard.older_controlled[0] = id,
+
+            zwlr_data_control_device_v1::Event::PrimarySelection { id } => {
+                heard.older_controlled[1] = id;
+            }
+
+            _ => {}
+        }
+    }
+
+    event_created_child!(Self, ZwlrDataControlDeviceV1, [
+        zwlr_data_control_device_v1::EVT_DATA_OFFER_OPCODE => (ZwlrDataControlOfferV1, ()),
+    ]);
+}
+
+impl Dispatch<ZwlrDataControlSourceV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ZwlrDataControlSourceV1,
+        event: zwlr_data_control_source_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwlr_data_control_source_v1::Event::Send { mime_type, fd } => {
+                File::from(fd).write_all(mime_type.as_bytes()).unwrap();
+            }
+
+            zwlr_data_control_source_v1::Event::Cancelled => heard.is_cancelled = true,
+            _ => {}
+        }
+    }
+}
+
 delegate_noop!(Heard: ZwpPrimarySelectionDeviceManagerV1);
 delegate_noop!(Heard: ignore ZwpPrimarySelectionOfferV1);
 delegate_noop!(Heard: ExtDataControlManagerV1);
+delegate_noop!(Heard: ZwlrDataControlManagerV1);
 delegate_noop!(Heard: XdgToplevelDragManagerV1);
 delegate_noop!(Heard: XdgToplevelDragV1);
 delegate_noop!(Heard: ignore ExtDataControlOfferV1);
+delegate_noop!(Heard: ignore ZwlrDataControlOfferV1);
 
 #[test]
 fn what_one_program_copied_another_pastes() {
@@ -502,4 +556,152 @@ fn nothing_is_dragged_by_a_program_that_is_not_pressed() {
 
     assert!(program.heard.is_cancelled);
     assert!(device.is_alive());
+}
+
+#[test]
+fn older_clipboard_tools_copy_paste_and_refuse_reused_sources() {
+    let mut desk = Desk::new();
+
+    let mut copies = desk.enter();
+    let mut tool = desk.enter();
+    let (manager, device) = copies.clipboard();
+    let keeper: ZwlrDataControlManagerV1 = tool.global();
+    let kept = keeper.get_data_device(&tool.global(), &tool.handle, ());
+    let _copies = copies.opened(&mut desk, 100, 100);
+    let source = manager.create_data_source(&copies.handle, ());
+
+    source.offer(TEXT.to_owned());
+    device.set_selection(Some(&source), 0);
+    desk.talk(&mut copies);
+    desk.talk(&mut tool);
+
+    let offer = tool.heard.older_controlled[0].clone().unwrap();
+    let (from, to) = std::io::pipe().unwrap();
+
+    offer.receive(TEXT.to_owned(), to.as_fd());
+    desk.talk(&mut tool);
+    drop(to);
+    desk.talk(&mut copies);
+
+    assert_eq!(read(from), TEXT);
+    assert!(tool.heard.older_controlled[1].is_none());
+
+    let ours = keeper.create_data_source(&tool.handle, ());
+
+    ours.offer(TEXT.to_owned());
+    kept.set_selection(Some(&ours));
+    desk.talk(&mut tool);
+    desk.talk(&mut copies);
+
+    assert!(copies.heard.is_cancelled);
+    assert!(copies.heard.copied.is_some());
+
+    let primary = keeper.create_data_source(&tool.handle, ());
+
+    primary.offer(TEXT.to_owned());
+    kept.set_primary_selection(Some(&primary));
+    desk.talk(&mut tool);
+
+    assert!(tool.heard.older_controlled[1].is_some());
+
+    let mut bad_offer = desk.enter();
+    let bad_keeper: ZwlrDataControlManagerV1 = bad_offer.global();
+    let bad_device = bad_keeper.get_data_device(&bad_offer.global(), &bad_offer.handle, ());
+    let bad_source = bad_keeper.create_data_source(&bad_offer.handle, ());
+
+    bad_source.offer(TEXT.to_owned());
+    bad_device.set_selection(Some(&bad_source));
+    bad_source.offer("text/html".to_owned());
+
+    assert!(!desk.is_heard_by(&mut bad_offer));
+    assert_eq!(
+        bad_offer.fault(),
+        Some((
+            "zwlr_data_control_source_v1".to_owned(),
+            zwlr_data_control_source_v1::Error::InvalidOffer as u32
+        ))
+    );
+
+    kept.set_primary_selection(Some(&ours));
+
+    assert!(!desk.is_heard_by(&mut tool));
+    assert_eq!(
+        tool.fault(),
+        Some((
+            "zwlr_data_control_device_v1".to_owned(),
+            zwlr_data_control_device_v1::Error::UsedSource as u32
+        ))
+    );
+}
+
+#[test]
+fn older_clipboard_tools_are_kept_from_sandboxes_and_do_nothing_while_locked() {
+    let mut desk = Desk::new();
+
+    let sandboxed = desk.let_in(Guest::Sandboxed);
+
+    assert!(
+        !sandboxed
+            .heard
+            .globals
+            .iter()
+            .any(|(_, name, _)| name == "zwlr_data_control_manager_v1")
+    );
+
+    let mut copies = desk.enter();
+    let mut tool = desk.enter();
+    let mut locker = Locker::enters(&mut desk);
+    let (manager, device) = copies.clipboard();
+    let _copies = copies.opened(&mut desk, 100, 100);
+    let source = manager.create_data_source(&copies.handle, ());
+
+    source.offer(TEXT.to_owned());
+    device.set_selection(Some(&source), 0);
+    desk.talk(&mut copies);
+
+    let keeper: ZwlrDataControlManagerV1 = tool.global();
+    let kept = keeper.get_data_device(&tool.global(), &tool.handle, ());
+
+    desk.talk(&mut tool);
+
+    let offer = tool.heard.older_controlled[0].clone().unwrap();
+
+    desk.shell.ask_to_lock();
+
+    let (mut from, to) = std::io::pipe().unwrap();
+
+    offer.receive(TEXT.to_owned(), to.as_fd());
+    desk.talk(&mut tool);
+    drop(to);
+    desk.talk(&mut copies);
+
+    let mut locked_read = String::new();
+
+    from.read_to_string(&mut locked_read).unwrap();
+    assert!(locked_read.is_empty());
+
+    let locked_source = keeper.create_data_source(&tool.handle, ());
+
+    locked_source.offer("text/html".to_owned());
+    kept.set_selection(Some(&locked_source));
+    desk.talk(&mut tool);
+    desk.talk(&mut copies);
+
+    assert!(!copies.heard.is_cancelled);
+
+    let mut late = desk.enter();
+    let late_keeper: ZwlrDataControlManagerV1 = late.global();
+    let _late_device = late_keeper.get_data_device(&late.global(), &late.handle, ());
+
+    desk.talk(&mut late);
+
+    assert!(late.heard.older_controlled[0].is_none());
+
+    locker.unlock(&mut desk);
+    desk.talk(&mut late);
+
+    assert!(late.heard.older_controlled[0].is_some());
+
+    drop((tool, keeper, kept, offer, locked_source));
+    desk.talk(&mut late);
 }
