@@ -5,12 +5,13 @@ use std::{
     path::PathBuf,
     sync::{Arc, mpsc::Sender},
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     fs::{OFlags, fcntl_getfl, fcntl_setfl},
+    io::Errno,
     pipe::{PipeFlags, pipe_with},
 };
 use vde_core::{path_of, without_percents};
@@ -23,11 +24,22 @@ use crate::{
 const MOST_BYTES: usize = 64 << 20;
 const PIECE: usize = 1 << 16;
 const LONGEST_SILENCE: Duration = Duration::from_secs(5);
+const CHECK_EVERY: Duration = Duration::from_millis(50);
+
+pub(crate) trait Bytes: Send + 'static {
+    fn as_bytes(&self) -> &[u8];
+}
+
+impl Bytes for Arc<str> {
+    fn as_bytes(&self) -> &[u8] {
+        str::as_bytes(self)
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
-struct Bounds {
-    most_bytes: usize,
-    longest_silence: Duration,
+pub(crate) struct Bounds {
+    pub most_bytes: usize,
+    pub longest_silence: Duration,
 }
 
 impl Default for Bounds {
@@ -106,21 +118,20 @@ pub(crate) fn pipe() -> Option<(OwnedFd, OwnedFd)> {
     pipe_with(PipeFlags::CLOEXEC).ok()
 }
 
-pub(crate) fn send(text: Arc<str>, into: OwnedFd) {
-    send_within(text, into, Bounds::default());
+pub(crate) fn send(bytes: impl Bytes, into: OwnedFd) {
+    send_within(bytes, into, Bounds::default());
 }
 
-fn send_within(text: Arc<str>, into: OwnedFd, bounds: Bounds) -> JoinHandle<()> {
+pub(crate) fn send_within(bytes: impl Bytes, into: OwnedFd, bounds: Bounds) -> JoinHandle<()> {
     thread::spawn(move || {
-        let mut left = text.as_bytes();
+        let mut left = bytes.as_bytes();
         let mut file = File::from(into);
 
-        if let Ok(flags) = fcntl_getfl(&file) {
-            let _ = fcntl_setfl(&file, flags | OFlags::NONBLOCK);
-        }
+        set_nonblocking(&file);
 
         while !left.is_empty() && is_ready(&file, PollFlags::OUT, bounds.longest_silence) {
             match file.write(&left[..left.len().min(PIECE)]) {
+                Ok(0) => return,
                 Ok(written) => left = &left[written..],
                 Err(error)
                     if matches!(
@@ -159,13 +170,30 @@ fn receive_within(
     once_read: impl FnOnce(bool) + Send + 'static,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
-        let said_apart = reading
-            .are_cut
-            .and_then(|from| all_of(from, bounds).ok())
-            .is_some_and(|said| said.starts_with(b"1"));
-        let bytes = all_of(reading.from, bounds);
+        #[derive(Clone, Copy)]
+        enum Part {
+            Main,
+            AreCut,
+        }
 
-        once_read(bytes.is_ok());
+        let mut pipes = vec![(Part::Main, reading.from)];
+
+        if let Some(are_cut) = reading.are_cut {
+            pipes.push((Part::AreCut, are_cut));
+        }
+
+        let parts = all_of(pipes, bounds, || true);
+        let mut bytes = None;
+        let mut said_apart = false;
+
+        for (part, content) in parts {
+            match part {
+                Part::Main => bytes = Some(content),
+                Part::AreCut => said_apart = content.starts_with(b"1"),
+            }
+        }
+
+        once_read(bytes.is_some());
 
         let whole = String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned();
         let (why, list) = match reading.kind {
@@ -199,42 +227,190 @@ fn receive_within(
     })
 }
 
-pub(crate) fn whole(from: OwnedFd) -> io::Result<Vec<u8>> {
-    all_of(from, Bounds::default())
+enum State {
+    Open(File),
+    Whole,
+    Dropped,
 }
 
-fn all_of(from: OwnedFd, bounds: Bounds) -> io::Result<Vec<u8>> {
-    let mut file = File::from(from);
-    let mut bytes = Vec::new();
+struct Slot<K> {
+    kind: K,
+    bytes: Vec<u8>,
+    state: State,
+}
+
+impl<K> Slot<K> {
+    fn open(kind: K, from: OwnedFd) -> Self {
+        let file = File::from(from);
+
+        set_nonblocking(&file);
+
+        Self {
+            kind,
+            bytes: Vec::new(),
+            state: State::Open(file),
+        }
+    }
+
+    fn drop_it(&mut self) {
+        self.state = State::Dropped;
+        self.bytes = Vec::new();
+    }
+}
+
+pub(crate) fn all<K>(
+    pipes: Vec<(K, OwnedFd)>,
+    is_still_wanted: impl FnMut() -> bool,
+) -> Vec<(K, Vec<u8>)> {
+    all_of(pipes, Bounds::default(), is_still_wanted)
+}
+
+fn all_of<K>(
+    pipes: Vec<(K, OwnedFd)>,
+    bounds: Bounds,
+    mut is_still_wanted: impl FnMut() -> bool,
+) -> Vec<(K, Vec<u8>)> {
+    let mut slots: Vec<Slot<K>> = pipes
+        .into_iter()
+        .map(|(kind, from)| Slot::open(kind, from))
+        .collect();
     let mut piece = vec![0; PIECE];
+    let mut last_heard = Instant::now();
 
     loop {
-        if !is_ready(&file, PollFlags::IN, bounds.longest_silence) {
-            return Err(io::ErrorKind::TimedOut.into());
+        if !is_still_wanted() {
+            return Vec::new();
         }
 
-        match file.read(&mut piece) {
-            Ok(0) => return Ok(bytes),
+        let open: Vec<usize> = slots
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| matches!(slot.state, State::Open(_)).then_some(index))
+            .collect();
 
-            Ok(length) => {
-                bytes.extend_from_slice(&piece[..length]);
+        if open.is_empty() {
+            break;
+        }
 
-                if bytes.len() > bounds.most_bytes {
-                    return Err(io::ErrorKind::FileTooLarge.into());
-                }
+        let Some(left) = bounds.longest_silence.checked_sub(last_heard.elapsed()) else {
+            break;
+        };
+
+        if left.is_zero() {
+            break;
+        }
+
+        let wait = timespec(left.min(CHECK_EVERY));
+        let mut poll_fds: Vec<PollFd<'_>> = open
+            .iter()
+            .filter_map(|&index| match &slots[index].state {
+                State::Open(file) => Some(PollFd::from_borrowed_fd(file.as_fd(), PollFlags::IN)),
+                State::Whole | State::Dropped => None,
+            })
+            .collect();
+
+        let ready = match poll(&mut poll_fds, Some(&wait)) {
+            Ok(ready) => ready,
+            Err(Errno::INTR) => continue,
+            Err(_) => break,
+        };
+
+        if ready == 0 {
+            continue;
+        }
+
+        let events: Vec<(usize, PollFlags)> = open
+            .iter()
+            .zip(poll_fds.iter())
+            .filter_map(|(&index, fd)| {
+                let flags = fd.revents();
+
+                (!flags.is_empty()).then_some((index, flags))
+            })
+            .collect();
+        let mut heard = false;
+
+        for (index, flags) in events {
+            if flags.intersects(PollFlags::ERR | PollFlags::NVAL) {
+                slots[index].drop_it();
+                continue;
             }
 
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
+            if !flags.intersects(PollFlags::IN | PollFlags::HUP) {
+                continue;
+            }
+
+            let State::Open(file) = &mut slots[index].state else {
+                continue;
+            };
+
+            match file.read(&mut piece) {
+                Ok(0) => {
+                    slots[index].state = State::Whole;
+                    heard = true;
+                }
+
+                Ok(length) => {
+                    slots[index].bytes.extend_from_slice(&piece[..length]);
+                    trim_to_limit(&mut slots, bounds.most_bytes);
+                    heard = true;
+                }
+
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                    ) => {}
+
+                Err(_) => slots[index].drop_it(),
+            }
         }
+
+        if heard {
+            last_heard = Instant::now();
+        }
+    }
+
+    slots
+        .into_iter()
+        .filter_map(|slot| matches!(slot.state, State::Whole).then_some((slot.kind, slot.bytes)))
+        .collect()
+}
+
+fn trim_to_limit<K>(slots: &mut [Slot<K>], most_bytes: usize) {
+    let mut total: usize = slots.iter().map(|slot| slot.bytes.len()).sum();
+
+    while total > most_bytes {
+        let Some(largest) = slots
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| !matches!(slot.state, State::Dropped))
+            .max_by_key(|(_, slot)| slot.bytes.len())
+            .map(|(index, _)| index)
+        else {
+            break;
+        };
+
+        total -= slots[largest].bytes.len();
+        slots[largest].drop_it();
+    }
+}
+
+fn set_nonblocking(file: &File) {
+    if let Ok(flags) = fcntl_getfl(file) {
+        let _ = fcntl_setfl(file, flags | OFlags::NONBLOCK);
+    }
+}
+
+fn timespec(duration: Duration) -> Timespec {
+    Timespec {
+        tv_sec: i64::try_from(duration.as_secs()).unwrap_or(i64::MAX),
+        tv_nsec: duration.subsec_nanos().into(),
     }
 }
 
 fn is_ready(file: &File, wanted: PollFlags, longest_silence: Duration) -> bool {
-    let longest = Timespec {
-        tv_sec: i64::try_from(longest_silence.as_secs()).unwrap_or(i64::MAX),
-        tv_nsec: longest_silence.subsec_nanos().into(),
-    };
+    let longest = timespec(longest_silence);
 
     poll(
         &mut [PollFd::from_borrowed_fd(file.as_fd(), wanted)],
@@ -285,15 +461,20 @@ mod tests {
         io::{Read, Write},
         os::fd::OwnedFd,
         path::PathBuf,
-        sync::{Arc, mpsc::channel},
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+            mpsc::channel,
+        },
+        thread,
         time::{Duration, Instant},
     };
 
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
     use super::{
-        Arrived, Bounds, Kind, Reading, Source, paths_in, pipe, preferred, receive, receive_within,
-        send, send_within,
+        Arrived, Bounds, Kind, Reading, Source, all_of, paths_in, pipe, preferred, receive,
+        receive_within, send, send_within,
     };
     use crate::{Clipboard, Waker};
 
@@ -623,5 +804,224 @@ mod tests {
         let worker = send_within(payload, into, SHORT);
 
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn kinds_written_in_reverse_from_one_thread_arrive_whole_and_in_the_order_offered() {
+        let first = vec![b'a'; 96 << 10];
+        let second = vec![b'b'; 96 << 10];
+        let third = vec![b'c'; 96 << 10];
+        let (from_first, into_first) = pipe().unwrap();
+        let (from_second, into_second) = pipe().unwrap();
+        let (from_third, into_third) = pipe().unwrap();
+
+        let expected = vec![
+            ("first", first.clone()),
+            ("second", second.clone()),
+            ("third", third.clone()),
+        ];
+
+        let writer = thread::spawn(move || {
+            for (into, bytes) in [
+                (into_third, third),
+                (into_second, second),
+                (into_first, first),
+            ] {
+                let mut file = File::from(into);
+
+                let _ = file.write_all(&bytes);
+            }
+        });
+
+        let bounds = Bounds {
+            most_bytes: 1 << 20,
+            longest_silence: Duration::from_millis(100),
+        };
+        let arrived = all_of(
+            vec![
+                ("first", from_first),
+                ("second", from_second),
+                ("third", from_third),
+            ],
+            bounds,
+            || true,
+        );
+
+        writer.join().unwrap();
+
+        assert_eq!(arrived, expected);
+    }
+
+    #[test]
+    fn a_silent_pipe_costs_only_itself() {
+        let (from_silent, into_silent) = pipe().unwrap();
+        let (from_spoken, into_spoken) = pipe().unwrap();
+
+        File::from(into_spoken).write_all(b"here").unwrap();
+
+        let arrived = all_of(
+            vec![("silent", from_silent), ("spoken", from_spoken)],
+            SHORT,
+            || true,
+        );
+
+        drop(into_silent);
+
+        assert_eq!(arrived, vec![("spoken", b"here".to_vec())]);
+    }
+
+    #[test]
+    fn a_pipe_that_never_ends_but_trickles_does_not_hold_the_others_back() {
+        let (from_trickle, into_trickle) = pipe().unwrap();
+        let (from_done, into_done) = pipe().unwrap();
+        let done_bytes = vec![b'd'; 96 << 10];
+        let done_written = Arc::new(AtomicBool::new(false));
+        let finished_while_trickling = Arc::new(AtomicBool::new(false));
+        let done_flag = Arc::clone(&done_written);
+        let saw_done = Arc::clone(&finished_while_trickling);
+        let payload = done_bytes.clone();
+
+        let trickler = thread::spawn(move || {
+            let mut file = File::from(into_trickle);
+
+            for _ in 0..20 {
+                if done_flag.load(Ordering::Relaxed) {
+                    saw_done.store(true, Ordering::Relaxed);
+                    break;
+                }
+
+                if file.write_all(&[b't'; 16]).is_err() {
+                    break;
+                }
+
+                thread::sleep(Duration::from_millis(10));
+            }
+
+            if saw_done.load(Ordering::Relaxed) {
+                while file.write_all(&[b't'; 32 << 10]).is_ok() {}
+            }
+        });
+
+        let done_flag = Arc::clone(&done_written);
+        let finisher = thread::spawn(move || {
+            let mut file = File::from(into_done);
+
+            if file.write_all(&payload).is_ok() {
+                drop(file);
+                done_flag.store(true, Ordering::Relaxed);
+            }
+        });
+
+        let bounds = Bounds {
+            most_bytes: 200 << 10,
+            longest_silence: Duration::from_millis(100),
+        };
+        let arrived = all_of(
+            vec![("trickle", from_trickle), ("done", from_done)],
+            bounds,
+            || true,
+        );
+
+        trickler.join().unwrap();
+        finisher.join().unwrap();
+
+        assert!(finished_while_trickling.load(Ordering::Relaxed));
+        assert_eq!(arrived, vec![("done", done_bytes)]);
+    }
+
+    #[test]
+    fn over_the_limit_the_largest_kind_is_dropped_and_the_smaller_ones_stay() {
+        let (from_first, into_first) = pipe().unwrap();
+        let (from_large, into_large) = pipe().unwrap();
+        let (from_second, into_second) = pipe().unwrap();
+        let first = vec![b'a'; 40];
+        let large = vec![b'b'; 90];
+        let second = vec![b'c'; 40];
+
+        File::from(into_first).write_all(&first).unwrap();
+        File::from(into_large).write_all(&large).unwrap();
+        File::from(into_second).write_all(&second).unwrap();
+
+        let arrived = all_of(
+            vec![
+                ("first", from_first),
+                ("large", from_large),
+                ("second", from_second),
+            ],
+            SHORT,
+            || true,
+        );
+
+        assert_eq!(arrived, vec![("first", first), ("second", second)]);
+    }
+
+    #[test]
+    fn a_newer_copy_ends_the_reading_at_once() {
+        let (from, into) = pipe().unwrap();
+        let wanted = Arc::new(AtomicBool::new(true));
+        let stop = Arc::clone(&wanted);
+        let started = Instant::now();
+
+        let stopper = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            stop.store(false, Ordering::Relaxed);
+        });
+
+        let bounds = Bounds {
+            most_bytes: 128,
+            longest_silence: Duration::from_secs(5),
+        };
+        let arrived = all_of(vec![("slow", from)], bounds, || {
+            wanted.load(Ordering::Relaxed)
+        });
+
+        stopper.join().unwrap();
+        drop(into);
+
+        assert!(arrived.is_empty());
+        assert!(started.elapsed() < Duration::from_millis(500));
+    }
+
+    #[test]
+    fn pasting_files_and_cut_mark_written_in_reverse_order_from_one_thread_keeps_both() {
+        let (from, into) = pipe().unwrap();
+        let (from_cut, into_cut) = pipe().unwrap();
+        let (arrived, arriving) = channel();
+        let (read, is_read) = channel();
+        let list = "file:///a/file.txt\r\n".repeat(5_000);
+        let list_for_writer = list.clone();
+
+        let writer = thread::spawn(move || {
+            let _ = File::from(into).write_all(list_for_writer.as_bytes());
+            let _ = File::from(into_cut).write_all(b"1");
+        });
+
+        let bounds = Bounds {
+            most_bytes: 1 << 20,
+            longest_silence: Duration::from_millis(100),
+        };
+        let worker = receive_within(
+            Reading {
+                from,
+                are_cut: Some(from_cut),
+                kind: Kind::Files,
+            },
+            Source::Pasted(Clipboard::Clipboard),
+            arrived,
+            Waker::new().unwrap(),
+            bounds,
+            move |is_whole| {
+                read.send(is_whole).unwrap();
+            },
+        );
+
+        worker.join().unwrap();
+        writer.join().unwrap();
+
+        let pasted = arriving.try_recv().unwrap();
+
+        assert_eq!(is_read.try_recv(), Ok(true));
+        assert!(pasted.are_cut);
+        assert_eq!(pasted.files.len(), 5_000);
     }
 }

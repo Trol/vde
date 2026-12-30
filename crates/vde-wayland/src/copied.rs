@@ -1,13 +1,11 @@
 use std::{
     collections::HashMap,
-    fs::File,
-    io::Write,
-    os::fd::AsFd,
+    os::fd::{AsFd, OwnedFd},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    thread,
+    thread::{self, JoinHandle},
 };
 
 use wayland_client::{
@@ -158,6 +156,17 @@ impl Giver {
     }
 }
 
+struct Entry {
+    copied: Arc<Copied>,
+    at: usize,
+}
+
+impl transfer::Bytes for Entry {
+    fn as_bytes(&self) -> &[u8] {
+        &self.copied.kinds[self.at].1
+    }
+}
+
 impl Heard {
     fn read(&self, offer: &ExtDataControlOfferV1, offered: &[String], connection: &Connection) {
         let number = self.number.fetch_add(1, Ordering::Relaxed) + 1;
@@ -171,34 +180,58 @@ impl Heard {
             return;
         }
 
-        let pipes: Vec<_> = worth_keeping(offered)
-            .into_iter()
+        let asked = worth_keeping(offered);
+        let pipes: Vec<_> = asked
+            .iter()
             .filter_map(|kind| {
                 let (from, into) = transfer::pipe()?;
 
                 offer.receive(kind.clone(), into.as_fd());
-                Some((kind, from))
+                Some((kind.clone(), from))
             })
             .collect();
         let _ = connection.flush();
         let (told, last) = (Arc::clone(&self.told), Arc::clone(&self.number));
 
         thread::spawn(move || {
-            let kinds: Vec<_> = pipes
-                .into_iter()
-                .filter_map(|(kind, from)| Some((kind, transfer::whole(from).ok()?)))
-                .collect();
-            let copied = Copied { kinds };
+            let arrived = transfer::all(pipes, || last.load(Ordering::Relaxed) == number);
 
             if last.load(Ordering::Relaxed) == number {
-                told(if copied.size() == 0 || copied.is_cut() {
-                    News::NotToBeKept
-                } else {
-                    News::Copied(Arc::new(copied))
-                });
+                told(news_of(&asked, arrived));
             }
         });
     }
+}
+
+fn news_of(asked: &[String], arrived: Vec<(String, Vec<u8>)>) -> News {
+    let copied = Copied { kinds: arrived };
+    let missed_a_cut_mark = [given::ARE_CUT, given::FILES_AND_WHY]
+        .into_iter()
+        .any(|mark| asked.iter().any(|kind| kind == mark) && copied.of(mark).is_none());
+
+    if copied.size() == 0 || copied.is_cut() || missed_a_cut_mark {
+        News::NotToBeKept
+    } else {
+        News::Copied(Arc::new(copied))
+    }
+}
+
+fn give_within(
+    copied: &Arc<Copied>,
+    kind: &str,
+    into: OwnedFd,
+    bounds: transfer::Bounds,
+) -> Option<JoinHandle<()>> {
+    let at = copied.kinds.iter().position(|(known, _)| known == kind)?;
+
+    Some(transfer::send_within(
+        Entry {
+            copied: Arc::clone(copied),
+            at,
+        },
+        into,
+        bounds,
+    ))
 }
 
 fn worth_keeping(offered: &[String]) -> Vec<String> {
@@ -308,13 +341,7 @@ impl Dispatch<ExtDataControlSourceV1, Arc<Copied>> for Heard {
     ) {
         match event {
             ext_data_control_source_v1::Event::Send { mime_type, fd } => {
-                let copied = Arc::clone(copied);
-
-                thread::spawn(move || {
-                    if let Some(bytes) = copied.of(&mime_type) {
-                        let _ = File::from(fd).write_all(bytes);
-                    }
-                });
+                give_within(copied, &mime_type, fd, transfer::Bounds::default());
             }
 
             ext_data_control_source_v1::Event::Cancelled => source.destroy(),
@@ -328,7 +355,21 @@ delegate_noop!(Heard: ignore WlSeat);
 
 #[cfg(test)]
 mod tests {
-    use super::{Copied, worth_keeping};
+    use std::{
+        fs::File,
+        io::Read,
+        sync::Arc,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    use super::{Copied, News, give_within, news_of, worth_keeping};
+    use crate::{given, transfer};
+
+    const SHORT: transfer::Bounds = transfer::Bounds {
+        most_bytes: 128,
+        longest_silence: Duration::from_millis(50),
+    };
 
     #[test]
     fn one_picture_is_kept_and_everything_else_that_says_something() {
@@ -358,5 +399,88 @@ mod tests {
         assert!(copied("application/x-kde-cutselection", "1").is_cut());
         assert!(copied("x-special/gnome-copied-files", "cut\nfile:///a").is_cut());
         assert!(!copied("x-special/gnome-copied-files", "copy\nfile:///a").is_cut());
+    }
+
+    #[test]
+    fn a_missing_cut_mark_makes_the_copy_not_to_be_kept() {
+        let files = (given::FILES.to_owned(), b"file:///a\r\n".to_vec());
+
+        let missing_kde = news_of(
+            &[given::FILES.to_owned(), given::ARE_CUT.to_owned()],
+            vec![files.clone()],
+        );
+        let missing_gnome = news_of(
+            &[given::FILES.to_owned(), given::FILES_AND_WHY.to_owned()],
+            vec![files.clone()],
+        );
+        let kept_kde = news_of(
+            &[given::FILES.to_owned(), given::ARE_CUT.to_owned()],
+            vec![files.clone(), (given::ARE_CUT.to_owned(), b"0".to_vec())],
+        );
+        let kept_gnome = news_of(
+            &[given::FILES.to_owned(), given::FILES_AND_WHY.to_owned()],
+            vec![
+                files,
+                (given::FILES_AND_WHY.to_owned(), b"copy\nfile:///a".to_vec()),
+            ],
+        );
+
+        assert!(matches!(missing_kde, News::NotToBeKept));
+        assert!(matches!(missing_gnome, News::NotToBeKept));
+        assert!(matches!(kept_kde, News::Copied(_)));
+        assert!(matches!(kept_gnome, News::Copied(_)));
+    }
+
+    #[test]
+    fn giving_a_kind_that_is_not_there_starts_no_thread() {
+        let copied = Arc::new(Copied {
+            kinds: vec![("text/plain".to_owned(), b"hi".to_vec())],
+        });
+        let (_from, into) = transfer::pipe().unwrap();
+
+        assert!(give_within(&copied, "image/png", into, SHORT).is_none());
+    }
+
+    #[test]
+    fn giving_to_a_reader_that_never_reads_gives_up_after_the_silence() {
+        let copied = Arc::new(Copied {
+            kinds: vec![("text/plain".to_owned(), vec![b'x'; 256 << 10])],
+        });
+        let (from, into) = transfer::pipe().unwrap();
+        let started = Instant::now();
+
+        let worker = give_within(&copied, "text/plain", into, SHORT).unwrap();
+
+        worker.join().unwrap();
+        drop(from);
+
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn giving_to_a_reader_that_reads_slowly_delivers_all_bytes() {
+        let payload = vec![b'z'; 256 << 10];
+        let copied = Arc::new(Copied {
+            kinds: vec![("text/plain".to_owned(), payload.clone())],
+        });
+        let (from, into) = transfer::pipe().unwrap();
+
+        let worker = give_within(&copied, "text/plain", into, SHORT).unwrap();
+        let mut reader = File::from(from);
+        let mut received = Vec::new();
+        let mut piece = [0_u8; 16 << 10];
+
+        loop {
+            match reader.read(&mut piece).unwrap() {
+                0 => break,
+                length => received.extend_from_slice(&piece[..length]),
+            }
+
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        worker.join().unwrap();
+
+        assert_eq!(received, payload);
     }
 }

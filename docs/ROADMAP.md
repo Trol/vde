@@ -16,10 +16,6 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [S] What was copied is read from all its pipes at once: one kind after the other loses kinds of a program that writes them in another order, and
-  has files that were cut taken for copied. All kinds together get one limit, where each has 64 MiB now.
-- [S] `vde-clipboard`: a program that asks for what was copied and never reads it holds a thread and a pipe for good. It is given up on as
-  `transfer::send` does.
 - [M] `vde-toolkit`: menus and leaves hear fingers, input methods, what is dragged over them and the scale of their own screen, and show the pointer
   of what lies below it. `Raised::hear` drops all of that.
 - [S] `vde-toolkit`: menus and what is copied name the press that caused them, not whatever came last, which other compositors refuse.
