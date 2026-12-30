@@ -14,8 +14,11 @@ use vde_core::{Chord, Key, Modifiers, Picture};
 use vde_programs::Dress;
 use vde_status::{Consent, Heard, Person, Reply};
 use vde_toolkit::{
-    App, Command, Desk, Element, Item, Place, Plea, Post, Tone, Typing, config::Settings,
-    theme::Appearance, widgets::Icon,
+    App, Command, Desk, Element, Item, Place, Plea, Post, Tone, Typing,
+    config::Settings,
+    darkened,
+    theme::Appearance,
+    widgets::{Icon, Rect, Sketch},
 };
 use vde_work::{Granted, Leave, Shared, Sharing};
 
@@ -185,11 +188,7 @@ impl Asking {
         let Some(program) = self.asker.clone() else {
             return;
         };
-        let dress = Dress {
-            theme: settings.icons.theme.clone(),
-            folders: settings.folders(),
-            is_on_dark: settings.appearance == Appearance::Dark,
-        };
+        let dress = dress_of(settings);
 
         thread::spawn(move || {
             let entries = vde_programs::all();
@@ -232,6 +231,10 @@ impl App for Asking {
 
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
         self.look_for_the_picture(settings, desk.post());
+    }
+
+    fn draw_what_is_behind(&self, whole: Rect, on: &mut Sketch<'_>) {
+        darkened(whole, on);
     }
 
     fn view(&self) -> Element<Message> {
@@ -277,6 +280,14 @@ impl Drop for Asking {
         if !self.is_over {
             self.reply.gives_up();
         }
+    }
+}
+
+fn dress_of(settings: &Settings) -> Dress {
+    Dress {
+        theme: settings.icons.theme.clone(),
+        folders: settings.folders(),
+        is_on_dark: settings.appearance == Appearance::Dark,
     }
 }
 

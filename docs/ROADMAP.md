@@ -67,7 +67,7 @@ seen answer sooner goes first.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] A window put away goes into its own button on the panel, not only into the panel.
 - [S] Notifications glide together when one between them goes, and what moves within a program keeps to the speed chosen.
-- [S] The screen or window a program is shown picked by pictures as large as the thing, with the icon of its program.
+- [M] What was copied kept for good where it is pinned, taken out one by one, and pasted as soon as it is chosen.
 - [S] Hidden wireless networks, and those that ask for an account.
 - [S] Networks where no NetworkManager runs.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.

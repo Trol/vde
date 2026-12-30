@@ -124,15 +124,23 @@ impl Wanted {
         let screens = screens
             .into_iter()
             .filter(|_| self.kinds & SCREENS != 0)
-            .map(|screen| {
+            .enumerate()
+            .map(|(place, screen)| {
                 let shown = ToShare {
                     seen: Seen::Screen,
                     id: screen.name.clone(),
                     name: if screen.model.is_empty() {
-                        screen.name.clone()
+                        format!("Screen {}", place + 1)
                     } else {
-                        format!("{} — {}", screen.name, screen.model)
+                        screen.model.clone()
                     },
+                    about: match screen.current {
+                        Some(mode) => {
+                            format!("{} · {} × {}", screen.name, mode.width, mode.height)
+                        }
+                        None => screen.name.clone(),
+                    },
+                    program: String::new(),
                 };
 
                 (shown, format!("screen\n{}", screen.name))
@@ -145,6 +153,8 @@ impl Wanted {
                 let shown = ToShare {
                     seen: Seen::Window,
                     id: window.identifier,
+                    about: String::new(),
+                    program: window.app_id.clone(),
                     name: if window.title.trim().is_empty() {
                         window.app_id
                     } else {
@@ -352,6 +362,7 @@ fn shared(
         }),
         None => Sharing {
             title: asked_by(program),
+            program: program.to_owned(),
             all: all.iter().map(|(shown, _)| shown.clone()).collect(),
             takes_several: wanted.takes_several,
             can_be_remembered: wanted.lasts > 0,
@@ -408,8 +419,8 @@ fn asked_by(program: &str) -> String {
     let name = vde_programs::of_a_window(&entries, program).map(|entry| entry.name.as_str());
 
     match name.unwrap_or(program) {
-        "" => "A program wants to see your screen. What may it see?".to_owned(),
-        name => format!("{name} wants to see your screen. What may it see?"),
+        "" => "A program wants to see your screen".to_owned(),
+        name => format!("{name} wants to see your screen"),
     }
 }
 

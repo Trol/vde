@@ -18,11 +18,14 @@ pub struct ToShare {
     pub seen: Seen,
     pub id: String,
     pub name: String,
+    pub about: String,
+    pub program: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Sharing {
     pub title: String,
+    pub program: String,
     pub all: Vec<ToShare>,
     pub takes_several: bool,
     pub can_be_remembered: bool,

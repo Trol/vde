@@ -202,6 +202,18 @@ pub struct Shown<M> {
     pub menu: Option<Menus<M>>,
 }
 
+#[derive(Clone, Debug)]
+pub struct Sight<M> {
+    pub picture: Option<Picture>,
+    pub tall: f32,
+    pub icon: Icon,
+    pub sign: Option<Picture>,
+    pub name: String,
+    pub about: String,
+    pub is_chosen: bool,
+    pub means: Option<M>,
+}
+
 #[derive(Clone)]
 pub enum Drops<M> {
     Menu(Menus<M>),
@@ -341,6 +353,7 @@ pub enum Element<M> {
     Heads(Vec<Head<M>>),
     Crumbs(Vec<Crumb<M>>, Option<M>),
     Scrolled(String, Box<Self>),
+    Low(f32, String, Box<Self>),
     Sign(Sign<M>),
     Setting {
         name: String,
@@ -353,6 +366,7 @@ pub enum Element<M> {
     Rows(Vec<Self>),
     Spot(Spot<M>),
     Shown(Shown<M>),
+    Sight(Sight<M>),
     Plate(Plate<M>),
     Link(String, M),
     Lines(Vec<Text>),
@@ -405,6 +419,11 @@ impl<M> fmt::Debug for Element<M> {
                 .field(key)
                 .field(inner)
                 .finish(),
+            Self::Low(_, key, inner) => formatter
+                .debug_tuple("Low")
+                .field(key)
+                .field(inner)
+                .finish(),
             Self::Sign(sign) => named("Sign", &sign.text),
             Self::Setting { name, .. } => named("Setting", name),
             Self::Framed(frame) => formatter.debug_tuple("Framed").field(&frame.body).finish(),
@@ -412,6 +431,7 @@ impl<M> fmt::Debug for Element<M> {
             Self::Rows(all) => formatter.debug_tuple("Rows").field(all).finish(),
             Self::Spot(spot) => named("Spot", &spot.text),
             Self::Shown(shown) => named("Shown", &shown.name),
+            Self::Sight(sight) => named("Sight", &sight.name),
             Self::Plate(plate) => named("Plate", &plate.text),
             Self::Link(text, _) => named("Link", text),
             Self::Lines(lines) => formatter.debug_tuple("Lines").field(lines).finish(),
@@ -638,6 +658,10 @@ impl<M> Element<M> {
         Self::Scrolled(key.into(), Box::new(inner))
     }
 
+    pub fn no_taller_than(most: f32, key: impl Into<String>, inner: Self) -> Self {
+        Self::Low(most, key.into(), Box::new(inner))
+    }
+
     pub fn told(self, about: impl Into<String>) -> Self {
         Self::Told(about.into(), Box::new(self))
     }
@@ -693,6 +717,7 @@ impl<M> Element<M> {
             | Self::Middle(inner)
             | Self::Around(_, inner)
             | Self::Scrolled(_, inner)
+            | Self::Low(.., inner)
             | Self::Told(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)

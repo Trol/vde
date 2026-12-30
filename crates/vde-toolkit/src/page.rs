@@ -1,5 +1,6 @@
 mod framed;
 mod plates;
+mod sights;
 
 use std::collections::HashMap;
 
@@ -381,7 +382,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Crumbs(crumbs, rest) => {
                 self.draw_the_crumbs(crumbs, rest.as_ref(), rect, who);
             }
-            Element::Scrolled(key, inner) => self.draw_scrolled(key, inner, rect, who),
+            Element::Scrolled(key, inner) | Element::Low(_, key, inner) => {
+                self.draw_scrolled(key, inner, rect, who);
+            }
 
             Element::Setting {
                 name,
@@ -394,6 +397,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Rows(all) => self.draw_the_rows(all, rect, who),
             Element::Spot(spot) => self.draw_a_spot(spot, rect, who),
             Element::Shown(shown) => self.draw_what_is_shown(shown, rect, who),
+            Element::Sight(sight) => self.draw_a_sight(sight, rect, who),
             Element::Plate(plate) => self.draw_a_plate(plate, rect, who),
             Element::Link(text, means) => self.draw_a_link(text, means, rect, who),
             Element::Lines(lines) => self.draw_the_lines(lines, rect),
@@ -1842,7 +1846,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         Element::Tile(tile) => measure.of(tile.side),
         Element::Cell(cell) => measure.of(cell.side * 2.0),
         Element::Choices(choices, _) => measure.of(CHOICE) * choices.len() as f32,
-        Element::Scrolled(_, inner) => wide(inner, measure),
+        Element::Scrolled(_, inner) | Element::Low(.., inner) => wide(inner, measure),
 
         Element::Text(text) => measure.width_as(text.size, text.is_bold, &text.text),
 
@@ -1911,6 +1915,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Rows(_)
         | Element::Spot(_)
         | Element::Shown(_)
+        | Element::Sight(_)
         | Element::Plate(_)
         | Element::Rule
         | Element::Slider(..)
@@ -1932,6 +1937,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Tile(tile) => measure.of(tile.side),
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),
         Element::Scrolled(..) | Element::Framed(_) => 0.0,
+        Element::Low(most, _, inner) => tall(inner, width, measure).min(measure.of(*most)),
         Element::Around((across, down), inner) => {
             let within = (width - 2.0 * measure.of(*across)).max(1.0);
 
@@ -1940,6 +1946,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Rows(all) => framed::tall_of_rows(all, width, measure),
         Element::Spot(spot) => framed::tall_of_a_spot(spot, measure),
         Element::Shown(shown) => framed::tall_of_what_is_shown(shown, measure),
+        Element::Sight(sight) => sights::tall_of_a_sight(sight, measure),
         Element::Plate(_) => plates::tall_of_a_plate(measure),
         Element::Link(..) => plates::tall_of_a_link(measure),
         Element::Lines(lines) => plates::tall_of_lines(lines, measure),
