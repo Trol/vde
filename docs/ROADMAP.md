@@ -163,7 +163,7 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [S] Hidden wireless networks, and those that ask for an account.
 - [S] Networks where no NetworkManager runs.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
-- [S] The lock opened with a finger or a card instead of a password.
+- [M] The lock and the questions of polkit answered with a finger, a card or a security key (FIDO2) instead of a password, which always works too.
 - [S] Pointers that move, such as the one that waits, moving.
 - [S] Pictures shown in their own colour space, and turned as their camera was.
 - [S] Pictures of the screen marked and cropped after they were taken, and films of it.
@@ -177,6 +177,13 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [S] Notifications of single programs silenced.
 - [M] The portals `Notification` and `Background`, so that programs in a sandbox need no portal of another desktop for them.
 - [L] A keeper of secrets (`org.freedesktop.secrets`) and the portal `Secret`, or one of others started and opened with the session.
+- [L] Passkeys for browsers and programs, those in a sandbox too: making one and signing in with it, asked by VDE in a window that names the program and
+  the site. By `credentialsd` and `libwebauthn` of Credentials for Linux if they hold, whose portal is still a proposal: to be decided.
+- [M] Passkeys on a security key over USB and NFC: which key to touch, its PIN, how many tries are left, and which account where it holds several.
+- [M] Passkeys on a phone nearby, by a QR code and Bluetooth.
+- [L] Passkeys kept by the machine itself, sealed by its TPM and given out only after a finger or the password, and those of a password manager offered
+  beside them.
+- [M] Settings: passkeys and security keys: what is kept, taken away one by one, the PIN of a key set and changed, a key emptied, and fingers added.
 - [M] People who are not in `/etc/passwd`, such as those of `systemd-homed` or a company, unlock the session and are offered as administrators.
 - [M] The search does sums, runs a command, finds single settings and files, and locks, sleeps and turns off.
 - [S] Pictures of the screen after a few seconds, only into the clipboard, and into a folder and a format one chooses.
@@ -195,6 +202,7 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [M] Passwords checked in `vde-dm`. PAM is a C library and needs an exception to the rule on `unsafe`, or
   a helper process: to be decided.
 - [M] The wire between `vde-dm` and `vde-greeter`, and the greeter under a supervisor.
+- [M] Logging in with a security key or a finger, once passwords work. The keeper of secrets still opens, or asks for the password once.
 - [M] A session started as its person, registered with logind.
 - [S] The desktop to begin chosen at the login screen, among all that are installed (`wayland-sessions`, `xsessions`), KDE and others too. The last one of each person is remembered.
 
