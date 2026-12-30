@@ -312,7 +312,7 @@ fn no_longer_than(pixels: Pixels, most: i32) -> Pixels {
 
     let fits = |length: i32| (length * most / longest).max(1);
 
-    vde_picture::scaled(
+    vde_core::scaled(
         &pixels,
         Size {
             width: fits(width),

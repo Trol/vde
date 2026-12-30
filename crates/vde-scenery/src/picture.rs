@@ -85,10 +85,10 @@ impl Hung {
                     Ok(pixels) => {
                         let accent = accent_of(&pixels);
                         let placed = match fitting {
-                            Fitting::Filled => vde_picture::covering(&pixels, size),
-                            Fitting::Fitted => vde_picture::fitting(&pixels, size),
-                            Fitting::Centred => vde_picture::centred(&pixels, size),
-                            Fitting::Tiled => vde_picture::tiled(&pixels, size),
+                            Fitting::Filled => vde_core::covering(&pixels, size),
+                            Fitting::Fitted => vde_core::fitting(&pixels, size),
+                            Fitting::Centred => vde_core::centred(&pixels, size),
+                            Fitting::Tiled => vde_core::tiled(&pixels, size),
                         };
 
                         (Seen::Whole(placed.into()), Some(accent))

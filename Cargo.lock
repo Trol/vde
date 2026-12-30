@@ -2822,7 +2822,6 @@ dependencies = [
  "parking_lot",
  "thiserror 2.0.27",
  "vde-core",
- "vde-picture",
  "vde-programs",
  "vde-toolkit",
  "vde-words",

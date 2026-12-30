@@ -564,7 +564,7 @@ pub fn picture_of(path: &Path, size: u32) -> Option<Picture> {
         height: i32::try_from(narrowed(height)).ok()?,
     };
 
-    Some(vde_picture::scaled(&pixels, to).into())
+    Some(vde_core::scaled(&pixels, to).into())
 }
 
 fn folders_in(text: &str) -> Vec<(String, Fits)> {

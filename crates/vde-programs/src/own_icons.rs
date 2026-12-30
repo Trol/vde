@@ -1,4 +1,4 @@
-use vde_core::{Picture, Rgb};
+use vde_core::{Drawing, Picture, Pixels, Rgb};
 use vde_picture::decoded;
 
 pub const EDITOR: &str = "vde-editor";
@@ -39,7 +39,7 @@ macro_rules! own {
     };
 }
 
-const ALL: [OwnIcon; 4] = [
+static ALL: [OwnIcon; 4] = [
     own!(EDITOR, "vde-editor"),
     own!(FILES, "vde-files"),
     own!(SETTINGS, "vde-settings"),
@@ -59,6 +59,19 @@ impl OwnIcon {
             .rfind(|(side, _)| *side <= size)
             .map_or(self.fitted[0].1, |(_, drawing)| *drawing)
     }
+
+    fn pixels(&self, size: u32, accent: Option<Rgb>) -> Option<Pixels> {
+        const ACCENT: &str = "#c4a7e7";
+
+        let drawing = self.drawing_for(size);
+
+        let coloured = match accent {
+            Some(accent) => drawing.replace(ACCENT, &accent.to_string()),
+            None => drawing.to_owned(),
+        };
+
+        decoded(coloured.as_bytes(), size).ok()
+    }
 }
 
 pub fn is_own(name: &str) -> bool {
@@ -66,17 +79,15 @@ pub fn is_own(name: &str) -> bool {
 }
 
 pub fn drawn(name: &str, size: u32, accent: Option<Rgb>) -> Option<Picture> {
-    const ACCENT: &str = "#c4a7e7";
-
     let icon = ALL.iter().find(|icon| icon.name == name)?;
-    let drawing = icon.drawing_for(size);
 
-    let coloured = match accent {
-        Some(accent) => drawing.replace(ACCENT, &accent.to_string()),
-        None => drawing.to_owned(),
-    };
-
-    decoded(coloured.as_bytes(), size).ok().map(Picture::from)
+    Picture::of_a_drawing(
+        size as i32,
+        Drawing {
+            fitted: &[16, 20, 24, 32, 64],
+            draw: Box::new(move |side| icon.pixels(side.unsigned_abs(), accent)),
+        },
+    )
 }
 
 #[cfg(test)]

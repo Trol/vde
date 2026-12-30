@@ -444,7 +444,7 @@ fn laid_out(
     };
 
     Some(if longest > largest {
-        vde_picture::scaled(&pixels, to)
+        vde_core::scaled(&pixels, to)
     } else {
         pixels
     })

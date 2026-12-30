@@ -201,9 +201,10 @@ impl<'a> Sketch<'a> {
         );
 
         let scale = (within.width / width).min(within.height / height);
+        let fitted = |side: f32| picture.fitted_side_near((side * scale).round());
 
         self.shapes.push(Shape::Picture {
-            rect: within.centered((width * scale).round(), (height * scale).round()),
+            rect: within.centered(fitted(width), fitted(height)),
             picture: picture.clone(),
             opacity: 1.0,
         });

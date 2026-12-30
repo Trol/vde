@@ -97,7 +97,7 @@ fn no_larger_than(pixels: Pixels, most: Size) -> Pixels {
     if pixels.size.width <= most.width && pixels.size.height <= most.height {
         pixels
     } else {
-        vde_picture::scaled(&pixels, most)
+        vde_core::scaled(&pixels, most)
     }
 }
 

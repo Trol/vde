@@ -9,7 +9,17 @@ pub struct Pixels {
 }
 
 #[derive(Clone)]
-pub struct Picture(Arc<Pixels>);
+pub struct Picture(Arc<Shown>);
+
+struct Shown {
+    pixels: Pixels,
+    drawing: Option<Drawing>,
+}
+
+pub struct Drawing {
+    pub fitted: &'static [i32],
+    pub draw: Box<dyn Fn(i32) -> Option<Pixels> + Send + Sync>,
+}
 
 impl Pixels {
     pub const BYTES_OF_ONE: usize = 4;
@@ -43,7 +53,10 @@ impl fmt::Debug for Pixels {
 
 impl From<Pixels> for Picture {
     fn from(pixels: Pixels) -> Self {
-        Self(Arc::new(pixels))
+        Self(Arc::new(Shown {
+            pixels,
+            drawing: None,
+        }))
     }
 }
 
@@ -51,7 +64,7 @@ impl Deref for Picture {
     type Target = Pixels;
 
     fn deref(&self) -> &Pixels {
-        &self.0
+        &self.0.pixels
     }
 }
 
@@ -65,11 +78,42 @@ impl Eq for Picture {}
 
 impl fmt::Debug for Picture {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(formatter)
+        self.0.pixels.fmt(formatter)
     }
 }
 
 impl Picture {
+    pub fn of_a_drawing(side: i32, drawing: Drawing) -> Option<Self> {
+        Some(Self(Arc::new(Shown {
+            pixels: (drawing.draw)(side)?,
+            drawing: Some(drawing),
+        })))
+    }
+
+    pub fn is_a_drawing(&self) -> bool {
+        self.0.drawing.is_some()
+    }
+
+    pub fn drawn_at(&self, side: i32) -> Option<Pixels> {
+        (self.0.drawing.as_ref()?.draw)(side)
+    }
+
+    pub fn fitted_side_near(&self, side: f32) -> f32 {
+        const NEAR: f32 = 2.0;
+
+        let fitted = self
+            .0
+            .drawing
+            .iter()
+            .flat_map(|drawing| drawing.fitted)
+            .map(|fitted| *fitted as f32)
+            .min_by(|one, other| (one - side).abs().total_cmp(&(other - side).abs()));
+
+        fitted
+            .filter(|fitted| (fitted - side).abs() <= NEAR)
+            .unwrap_or(side)
+    }
+
     pub fn number(&self) -> usize {
         Arc::as_ptr(&self.0).addr()
     }
@@ -81,8 +125,34 @@ impl Picture {
 
 #[cfg(test)]
 mod tests {
-    use super::{Picture, Pixels};
+    use super::{Drawing, Picture, Pixels};
     use crate::Size;
+
+    #[test]
+    fn a_drawing_takes_the_nearest_side_it_was_fitted_to_and_other_pictures_any() {
+        let square = |side| {
+            Pixels::clear(Size {
+                width: side,
+                height: side,
+            })
+        };
+        let drawn = Picture::of_a_drawing(
+            64,
+            Drawing {
+                fitted: &[20, 24],
+                draw: Box::new(move |side| Some(square(side))),
+            },
+        )
+        .unwrap();
+        let plain = Picture::from(square(64));
+
+        assert_eq!(drawn.fitted_side_near(23.0), 24.0);
+        assert_eq!(drawn.fitted_side_near(18.0), 20.0);
+        assert_eq!(drawn.fitted_side_near(46.0), 46.0);
+        assert_eq!(drawn.drawn_at(24), Some(square(24)));
+        assert_eq!(plain.fitted_side_near(23.0), 23.0);
+        assert_eq!(plain.drawn_at(24), None);
+    }
 
     #[test]
     fn a_picture_is_equal_to_its_copies_alone() {

@@ -68,7 +68,7 @@ fn face(path: &Path) -> Option<Picture> {
         .inspect_err(|error| eprintln!("vde-greeter: a picture of a person is not shown: {error}"))
         .ok()?;
 
-    Some(in_a_circle(vde_picture::covering(&read, square)).into())
+    Some(in_a_circle(vde_core::covering(&read, square)).into())
 }
 
 fn in_a_circle(mut pixels: Pixels) -> Pixels {

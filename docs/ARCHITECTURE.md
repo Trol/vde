@@ -291,7 +291,7 @@ Icons are found by `vde-launcher` (`vde_icons_v1`), as the compositor reads no p
 sizes with none stretched between them. It runs when a package or the virtual machine is made, never in a session. A pointer that moves is
 drawn step by step on the pointer's plane, and the compositor wakes for it only while it is seen.
 
-**VDE's own programs carry their icons with them** (`own_icons` in `vde-programs`), so they look the same in every icon theme. Each has a drawing fitted to 16, 20, 24 and 32 pixels and a whole one, and what is lilac in them takes the accent. The package puts the same files into `hicolor` for other desktops.
+**VDE's own programs carry their icons with them** (`own_icons` in `vde-programs`), so they look the same in every icon theme. Each has a drawing fitted to 16, 20, 24 and 32 pixels and a whole one, and what is lilac in them takes the accent. They reach the screen as drawings (`Picture::of_a_drawing`): `vde-render` draws them anew at the very size they are shown, and a side within two pixels of a fitted one becomes that one. Any other small picture is shrunk by the average of what it covers before it is sent to the graphics card (`Sent` in `pictures.rs`), once for every size, as sampling alone would drop most of its lines. The package puts the same files into `hicolor` for other desktops.
 
 **Programs of others wear our colours and keep their own style.** `vde-portal` writes them down for the session alone, in a folder beside
 its display that goes with it: a `kdeglobals` for Qt and KDE's programs whose colours cannot be overruled, and a theme for GTK 3 that lies

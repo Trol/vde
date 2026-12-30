@@ -1228,7 +1228,7 @@ pub fn opening(files: &Files) -> Leaf<Message> {
 fn in_a_square(picture: &Pixels, side: i32) -> Pixels {
     let longest = picture.size.width.max(picture.size.height).max(1);
     let fitting = |length: i32| (length * side / longest).max(1);
-    let small = vde_picture::scaled(
+    let small = vde_core::scaled(
         picture,
         Extent {
             width: fitting(picture.size.width),

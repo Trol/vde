@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, sync::LazyLock};
 
-use vde_core::{Pixels, Size};
+use crate::{Pixels, Size};
 
 const STEPS: usize = 4096;
 
@@ -292,9 +292,8 @@ fn shown([blue, green, red, alpha]: Light) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests {
-    use vde_core::{Pixels, Size};
-
     use super::{centred, covering, fitting, scaled, tiled};
+    use crate::{Pixels, Size};
 
     const WHITE: [u8; 4] = [255; 4];
     const BLACK: [u8; 4] = [0, 0, 0, 255];

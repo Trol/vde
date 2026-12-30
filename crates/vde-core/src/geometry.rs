@@ -4,7 +4,7 @@ pub struct Point {
     pub y: i32,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub struct Size {
     pub width: i32,
     pub height: i32,

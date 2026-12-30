@@ -1,8 +1,8 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use vde_core::{Picture as Pixels, Pixels as Raw};
+use vde_core::{Picture as Pixels, Pixels as Raw, Size, scaled};
 use vde_vk::Pipelines;
-use vde_widgets::Shape;
+use vde_widgets::{Rect, Shape};
 
 use crate::{
     error::Result,
@@ -10,9 +10,47 @@ use crate::{
     scene::{Item, Scene},
 };
 
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub struct Sent {
+    number: usize,
+    size: Size,
+}
+
 pub struct Pictures {
-    sent: RefCell<HashMap<usize, (Pixels, Picture)>>,
+    sent: RefCell<HashMap<Sent, (Pixels, Picture)>>,
     pipelines: Rc<Pipelines>,
+}
+
+impl Sent {
+    pub fn of(pixels: &Pixels, rect: &Rect) -> Self {
+        const LARGEST_SHRUNK: i32 = 256;
+
+        let shown = Size {
+            width: (rect.width.round() as i32).max(1),
+            height: (rect.height.round() as i32).max(1),
+        };
+
+        let Size { width, height } = pixels.size;
+        let is_shrunk = shown.width < width && shown.height < height;
+        let is_small = width.max(height) <= LARGEST_SHRUNK;
+
+        let is_made_to_fit = if pixels.is_a_drawing() {
+            shown.width == shown.height
+        } else {
+            is_shrunk && is_small
+        };
+
+        Self {
+            number: pixels.number(),
+            size: if is_made_to_fit { shown } else { pixels.size },
+        }
+    }
+
+    fn made_from(self, pixels: &Pixels) -> Raw {
+        pixels
+            .drawn_at(self.size.width)
+            .unwrap_or_else(|| scaled(pixels, self.size))
+    }
 }
 
 impl Pictures {
@@ -23,7 +61,9 @@ impl Pictures {
         }
     }
 
-    pub fn of(&self, scene: &Scene) -> Result<HashMap<usize, Picture>> {
+    pub fn of(&self, scene: &Scene) -> Result<HashMap<Sent, Picture>> {
+        const MOST_KEPT: usize = 1024;
+
         let mut sent = self.sent.borrow_mut();
         let mut shown = HashMap::new();
 
@@ -36,34 +76,100 @@ impl Pictures {
 
             for shape in &sketched.shapes {
                 let Shape::Picture {
-                    picture: pixels, ..
+                    picture: pixels,
+                    rect,
+                    ..
                 } = shape
                 else {
                     continue;
                 };
-                let number = pixels.number();
 
                 if pixels.size.width <= 0 || pixels.size.height <= 0 {
                     continue;
                 }
 
-                if let Some((_, known)) = sent.get(&number) {
-                    shown.insert(number, known.clone());
+                let wanted = Sent::of(pixels, rect);
+
+                if let Some((_, known)) = sent.get(&wanted) {
+                    shown.insert(wanted, known.clone());
                     continue;
                 }
 
-                let made = Picture::new(&self.pipelines, pixels.size, true)?;
-                let stride = pixels.size.width.unsigned_abs() * Raw::BYTES_OF_ONE as u32;
+                let made = if wanted.size == pixels.size {
+                    self.sent_over(pixels)?
+                } else {
+                    self.sent_over(&wanted.made_from(pixels))?
+                };
 
-                made.fill(stride, |room| {
-                    room.copy_from_slice(&pixels.bytes);
-                    Ok(())
-                })?;
-                sent.insert(number, (pixels.clone(), made.clone()));
-                shown.insert(number, made);
+                sent.insert(wanted, (pixels.clone(), made.clone()));
+                shown.insert(wanted, made);
             }
         }
 
+        if sent.len() > MOST_KEPT {
+            sent.retain(|key, _| shown.contains_key(key));
+        }
+
         Ok(shown)
+    }
+
+    fn sent_over(&self, pixels: &Raw) -> Result<Picture> {
+        let made = Picture::new(&self.pipelines, pixels.size, true)?;
+        let stride = pixels.size.width.unsigned_abs() * Raw::BYTES_OF_ONE as u32;
+
+        made.fill(stride, |room| {
+            room.copy_from_slice(&pixels.bytes);
+            Ok(())
+        })?;
+
+        Ok(made)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::{Drawing, Picture, Pixels, Size};
+    use vde_widgets::Rect;
+
+    use super::Sent;
+
+    fn square(side: i32) -> Pixels {
+        Pixels::clear(Size {
+            width: side,
+            height: side,
+        })
+    }
+
+    fn sent_side(pixels: &Picture, side: f32) -> i32 {
+        Sent::of(pixels, &Rect::new(0.5, 0.0, side, side))
+            .size
+            .width
+    }
+
+    #[test]
+    fn small_pictures_are_shrunk_to_what_is_shown_and_never_blown_up() {
+        let icon = Picture::from(square(64));
+        let photo = Picture::from(square(1024));
+
+        assert_eq!(sent_side(&icon, 23.0), 23);
+        assert_eq!(sent_side(&icon, 64.0), 64);
+        assert_eq!(sent_side(&icon, 90.0), 64);
+        assert_eq!(sent_side(&photo, 23.0), 1024);
+    }
+
+    #[test]
+    fn a_drawing_is_drawn_anew_for_every_side_it_is_shown_at() {
+        let drawing = Picture::of_a_drawing(
+            64,
+            Drawing {
+                fitted: &[24],
+                draw: Box::new(|side| Some(square(side))),
+            },
+        )
+        .unwrap();
+        let shown = Sent::of(&drawing, &Rect::new(0.0, 0.0, 24.0, 24.0));
+
+        assert_eq!(shown.made_from(&drawing).size, square(24).size);
+        assert_eq!(sent_side(&drawing, 96.0), 96);
     }
 }

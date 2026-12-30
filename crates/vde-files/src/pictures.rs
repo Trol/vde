@@ -274,7 +274,7 @@ fn preview_of(path: &Path, side: u32, is_far_away: impl Fn(&Path) -> bool) -> Op
         height: fitting(height),
     };
 
-    Some(vde_picture::scaled(&pixels, to).into())
+    Some(vde_core::scaled(&pixels, to).into())
 }
 
 #[cfg(test)]

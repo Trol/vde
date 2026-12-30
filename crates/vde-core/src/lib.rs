@@ -8,6 +8,7 @@ mod keys;
 mod outcome;
 mod pixels;
 mod scale;
+mod scaled;
 mod secret;
 mod seen;
 
@@ -20,8 +21,9 @@ pub use crate::{
     geometry::{Edge, Point, Rect, Size},
     keys::{Held, Key, KeyEvent, Keypad, Media, Modifiers, Stroke},
     outcome::outcome,
-    pixels::{Picture, Pixels},
+    pixels::{Drawing, Picture, Pixels},
     scale::Scale,
+    scaled::{centred, covering, fitting, scaled, tiled},
     secret::Secret,
     seen::{Seen, Turn, Turned},
 };

@@ -10,6 +10,7 @@ use crate::{
     canvas::light_of,
     letters::{Mark, pixels_of, voice_of},
     picture::Picture,
+    pictures::Sent,
     scene::Sketched,
 };
 
@@ -42,7 +43,7 @@ pub(crate) struct Drawing<'s, 'a> {
     pub steps: &'s mut Vec<Step<'a>>,
     pub fonts: &'s mut Fonts,
     pub into_light: &'s Matrix,
-    pub pictures: &'a HashMap<usize, Picture>,
+    pub pictures: &'a HashMap<Sent, Picture>,
 }
 
 impl Stretch {
@@ -123,9 +124,10 @@ impl<'a> Drawing<'_, 'a> {
                     picture,
                     opacity,
                 } => {
+                    let sent = Sent::of(picture, rect);
                     let rect = placed(rect);
 
-                    if let Some(picture) = self.pictures.get(&picture.number()) {
+                    if let Some(picture) = self.pictures.get(&sent) {
                         self.steps.push(Step::Stroke(Stroke::Picture {
                             area: [rect.x, rect.y, rect.width, rect.height],
                             seen: Seen::WHOLE,

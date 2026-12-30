@@ -305,7 +305,7 @@ pub fn fitted(whole: &Pixels, side: i32) -> Pixels {
     let longest = width.max(height).max(side);
     let of = |length: i32| (length * side / longest).max(1);
 
-    vde_picture::scaled(
+    vde_core::scaled(
         whole,
         Size {
             width: of(width),
@@ -325,7 +325,7 @@ pub fn thumbnail_of(whole: &Pixels) -> Pixels {
         width: ((width as f32 * filling).round() as i32).max(SMALL.width),
         height: ((height as f32 * filling).round() as i32).max(SMALL.height),
     };
-    let scaled = vde_picture::scaled(whole, covering);
+    let scaled = vde_core::scaled(whole, covering);
     let (left, top) = (
         (covering.width - SMALL.width) / 2,
         (covering.height - SMALL.height) / 2,

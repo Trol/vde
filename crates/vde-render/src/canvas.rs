@@ -10,7 +10,7 @@ use crate::{
     error::{Error, Result},
     letters::{Letters, Mark, Sheet},
     picture::Picture,
-    pictures::Pictures,
+    pictures::{Pictures, Sent},
     scene::{Framed, Item, Quad, Round, Scene},
     sketched::{Drawing, Inked, Step},
 };
@@ -23,7 +23,7 @@ pub struct Canvas {
     borrowed: Vec<Rc<dyn Any>>,
     letters: Rc<Letters>,
     pictures: Rc<Pictures>,
-    shown: HashMap<usize, Picture>,
+    shown: HashMap<Sent, Picture>,
 }
 
 impl Canvas {
@@ -160,7 +160,7 @@ impl Canvas {
     fn steps_of<'a>(
         &self,
         scene: &'a Scene,
-        pictures: &'a HashMap<usize, Picture>,
+        pictures: &'a HashMap<Sent, Picture>,
     ) -> Vec<Step<'a>> {
         let mut round = None;
         let mut steps: Vec<Step<'_>> = scene
