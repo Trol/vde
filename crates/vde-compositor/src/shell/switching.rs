@@ -63,13 +63,18 @@ impl Shell {
         }
     }
 
-    pub fn close_the_focused(&self) {
-        if let Some(toplevel) = self
-            .desktop
-            .focused()
-            .and_then(|window| self.toplevels.get(&window.id))
-        {
+    pub fn close_the_focused(&mut self) {
+        if let Some(window) = self.desktop.focused().map(|window| window.id) {
+            self.ask_to_close(window);
+        }
+    }
+
+    pub(super) fn ask_to_close(&mut self, window: WindowId) {
+        if let Some(toplevel) = self.toplevels.get(&window) {
+            let surface = toplevel.surface;
+
             toplevel.ask_to_close();
+            self.feel_the_pulse_of(surface);
         }
     }
 

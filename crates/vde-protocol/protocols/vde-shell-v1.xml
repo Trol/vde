@@ -245,6 +245,9 @@
     <request name="close">
       <description summary="asks the window to close, as its own button would"/>
     </request>
+    <request name="end">
+      <description summary="ends the program of the window at once, whatever it holds"/>
+    </request>
     <event name="title">
       <description summary="says what the window calls itself"/>
       <arg name="title" type="string"/>
@@ -256,6 +259,10 @@
     <event name="state">
       <description summary="says how the window is"/>
       <arg name="state" type="uint" enum="state"/>
+    </event>
+    <event name="answers">
+      <description summary="says whether the program answers, which it does until told otherwise"/>
+      <arg name="is_answering" type="uint" summary="0 once it was clicked or written to and said nothing for a while"/>
     </event>
     <event name="closed">
       <description summary="says that the window is gone"/>

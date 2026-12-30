@@ -7,7 +7,18 @@ use std::{
 
 use parking_lot::Mutex;
 
-pub type Asked = Arc<Mutex<Option<Child>>>;
+#[derive(Clone, Debug, Default)]
+pub struct Asked {
+    child: Arc<Mutex<Option<Child>>>,
+}
+
+impl Asked {
+    pub fn stop(&self) {
+        if let Some(child) = &mut *self.child.lock() {
+            let _ = child.kill();
+        }
+    }
+}
 
 pub fn answered_by(
     program: &str,
@@ -24,7 +35,7 @@ pub fn answered_by(
     let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
     let mut answer = Vec::new();
 
-    *asked.lock() = Some(child);
+    *asked.child.lock() = Some(child);
 
     if let Some(mut stdin) = stdin {
         stdin.write_all(told)?;
@@ -34,7 +45,7 @@ pub fn answered_by(
         stdout.read_to_end(&mut answer)?;
     }
 
-    let child = asked.lock().take();
+    let child = asked.child.lock().take();
     let is_done = match child {
         Some(mut child) => child.wait()?.success(),
         None => false,

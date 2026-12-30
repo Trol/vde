@@ -22,6 +22,7 @@ pub struct OpenWindow {
     pub app_id: String,
     pub is_active: bool,
     pub is_minimized: bool,
+    pub is_hung: bool,
     raw: VdeWindowV1,
     connection: Connection,
 }
@@ -48,6 +49,11 @@ impl OpenWindow {
 
     pub fn close(&self) {
         self.raw.close();
+        let _ = self.connection.flush();
+    }
+
+    pub fn end(&self) {
+        self.raw.end();
         let _ = self.connection.flush();
     }
 
@@ -125,6 +131,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 app_id: String::new(),
                 is_active: false,
                 is_minimized: false,
+                is_hung: false,
                 raw: id,
                 connection: heard.connection.clone(),
             }),
@@ -162,6 +169,8 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
                 window.is_active = state == State::Active;
                 window.is_minimized = state == State::Minimized;
             }
+
+            vde_window_v1::Event::Answers { is_answering } => window.is_hung = is_answering == 0,
 
             vde_window_v1::Event::Closed => {
                 raw.destroy();

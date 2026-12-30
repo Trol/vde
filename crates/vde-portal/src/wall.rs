@@ -5,9 +5,9 @@ use std::{
 
 use vde_config::Settings;
 use vde_core::path_of;
-use vde_work::Leave;
+use vde_work::{Asked, Leave};
 
-use crate::{files::free_name, leave, programs::Asked};
+use crate::files::free_name;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Unhung {
@@ -40,7 +40,7 @@ pub fn hung(program: &str, address: &str, asked: &Asked) -> Result<bool, Unhung>
         ..Leave::default()
     };
 
-    if leave::given(&wish, asked)?.is_none() {
+    if wish.put(asked)?.is_none() {
         return Ok(false);
     }
 

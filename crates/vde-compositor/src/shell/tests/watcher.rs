@@ -17,6 +17,13 @@ pub struct Told {
     title: String,
     app_id: String,
     state: State,
+    is_hung: bool,
+}
+
+impl Told {
+    pub const fn is_hung(&self) -> bool {
+        self.is_hung
+    }
 }
 
 impl Dispatch<VdeWindowsV1, ()> for Heard {
@@ -34,6 +41,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 title: String::new(),
                 app_id: String::new(),
                 state: State::Behind,
+                is_hung: false,
             }),
             vde_windows_v1::Event::Done => heard.news += 1,
             _ => {}
@@ -67,6 +75,7 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             vde_window_v1::Event::State {
                 state: WEnum::Value(state),
             } => told.state = state,
+            vde_window_v1::Event::Answers { is_answering } => told.is_hung = is_answering == 0,
             vde_window_v1::Event::Closed => {
                 heard.windows.remove(at);
             }

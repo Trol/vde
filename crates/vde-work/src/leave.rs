@@ -3,6 +3,7 @@ use std::{io, path::PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    asking::{Asked, answered_by},
     choosing::Ask,
     said::{heard, told},
 };
@@ -25,6 +26,18 @@ pub struct Granted {
 
 impl Leave {
     pub const ASKED_BY: &str = "--ask";
+
+    pub fn put(&self, asked: &Asked) -> io::Result<Option<Granted>> {
+        const CONSENT: &str = "vde-consent";
+
+        let mut told = Vec::new();
+
+        self.told(&mut told)?;
+
+        let answer = answered_by(CONSENT, [Self::ASKED_BY.to_owned()], &told, asked)?;
+
+        Ok(answer.and_then(|answer| Granted::heard(answer.as_slice()).ok()))
+    }
 
     pub fn heard(source: impl io::Read) -> io::Result<Self> {
         heard(source)

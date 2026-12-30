@@ -14,6 +14,7 @@ struct Said {
     title: String,
     app_id: String,
     state: State,
+    is_hung: bool,
 }
 
 #[derive(Debug)]
@@ -41,6 +42,10 @@ impl Known {
 
         if self.said.state != now.state {
             self.raw.state(now.state);
+        }
+
+        if self.said.is_hung != now.is_hung {
+            self.raw.answers((!now.is_hung).into());
         }
 
         self.said = now.clone();
@@ -103,6 +108,11 @@ impl Watcher {
         made.title(now.title.clone());
         made.app_id(now.app_id.clone());
         made.state(now.state);
+
+        if now.is_hung {
+            made.answers(0);
+        }
+
         Some(made)
     }
 }
@@ -186,12 +196,19 @@ impl Shell {
                     State::Behind
                 };
 
+                let is_hung = self
+                    .surfaces
+                    .get(&toplevel.surface)
+                    .and_then(|surface| surface.raw.client())
+                    .is_some_and(|client| self.pulses.is_hung(&client.id()));
+
                 Some((
                     *id,
                     Said {
                         title: toplevel.title.clone(),
                         app_id: toplevel.app_id.clone(),
                         state,
+                        is_hung,
                     },
                 ))
             })
@@ -250,11 +267,8 @@ impl Dispatch<VdeWindowV1, WindowId> for Shell {
 
             vde_window_v1::Request::Minimize => shell.minimize(*window),
 
-            vde_window_v1::Request::Close => {
-                if let Some(toplevel) = shell.toplevels.get(window) {
-                    toplevel.ask_to_close();
-                }
-            }
+            vde_window_v1::Request::Close => shell.ask_to_close(*window),
+            vde_window_v1::Request::End => shell.end(*window),
 
             _ => {}
         }

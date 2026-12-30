@@ -6,10 +6,8 @@ use std::{
 };
 
 use vde_core::address_of;
-use vde_work::{Ask, Choosing, Chosen, Rule, Sort, Wanted};
+use vde_work::{Ask, Asked, Choosing, Chosen, Rule, Sort, Wanted, answered_by};
 use zbus::{OwnedVariant, Variant};
-
-use crate::programs::{Asked, answered_by};
 
 pub type Options = HashMap<String, OwnedVariant>;
 pub type Results = HashMap<&'static str, Variant<'static>>;

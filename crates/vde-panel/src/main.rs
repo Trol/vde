@@ -2,6 +2,7 @@ mod bluetooth;
 mod calendar;
 mod error;
 mod faces;
+mod hung;
 mod knobs;
 mod missed;
 mod network;
@@ -29,6 +30,7 @@ use crate::{
     calendar::Calendar,
     error::{Error, Result},
     faces::{Faces, Found, Known},
+    hung::Hung,
     knobs::Turning,
     missed::Basket,
     network::Air,
@@ -59,6 +61,7 @@ struct Panel {
     basket: Basket,
     calendar: Calendar,
     turning: Turning,
+    hung: Hung,
 }
 
 #[derive(Clone, Debug)]
@@ -218,6 +221,7 @@ impl App for Panel {
             Message::Open(open) => {
                 self.open = open;
                 self.look_for_faces();
+                self.look_for_the_hung();
             }
 
             Message::Found(Found::All(programs)) => self.start.learn(programs),
@@ -229,7 +233,16 @@ impl App for Panel {
 
             Message::Pressed(window) if window.is_active => window.minimize(),
             Message::Pressed(window) => window.activate(),
-            Message::Close(windows) => windows.iter().for_each(OpenWindow::close),
+            Message::Close(windows) => {
+                for window in &windows {
+                    if window.is_hung {
+                        window.end();
+                    } else {
+                        window.close();
+                    }
+                }
+            }
+
             Message::Heard(news) => {
                 self.status.hear(news);
                 self.say_what_was_turned();
@@ -478,6 +491,16 @@ impl Panel {
         self.settings.panel.buttons == Buttons::Names
     }
 
+    fn look_for_the_hung(&mut self) {
+        let faces = self.faces.as_ref();
+
+        self.hung.look_at(&self.open, |window| {
+            faces
+                .and_then(|faces| faces.of(&window.app_id)?.name().map(str::to_owned))
+                .unwrap_or_else(|| title_of(window).to_owned())
+        });
+    }
+
     fn stacks(&self) -> Vec<Stack<OpenWindow>> {
         let panel = &self.settings.panel;
 
@@ -634,10 +657,10 @@ fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>) -> Menus<Message>
             )
         });
         let close = (!stack.windows.is_empty()).then(|| {
-            let text = if stack.windows.len() > 1 {
-                "Close all"
-            } else {
-                "Close"
+            let text = match stack.windows.as_slice() {
+                [window] if window.is_hung => "End it",
+                [_] => "Close",
+                _ => "Close all",
             };
 
             entry(
@@ -707,6 +730,7 @@ fn done() -> Result<()> {
             basket: Basket::default(),
             calendar: Calendar::default(),
             turning: Turning::default(),
+            hung: Hung::default(),
         })?;
     }
 }

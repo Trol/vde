@@ -410,9 +410,13 @@ fn packed(values: impl IntoIterator<Item = u32>) -> Vec<u8> {
 }
 
 impl Dispatch<XdgWmBase, ()> for Shell {
+    fn destroyed(shell: &mut Self, client: ClientId, raw: &XdgWmBase, (): &()) {
+        shell.pulses.part_with(&client, raw);
+    }
+
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         raw: &XdgWmBase,
         request: xdg_wm_base::Request,
         (): &(),
@@ -424,7 +428,11 @@ impl Dispatch<XdgWmBase, ()> for Shell {
                 data.init(id, raw.clone());
             }
 
+            xdg_wm_base::Request::Pong { serial } => shell.has_answered(client, serial),
+
             xdg_wm_base::Request::GetXdgSurface { id, surface } => {
+                shell.pulses.meet(client, raw);
+
                 let Some(&known) = surface.data::<SurfaceId>() else {
                     return;
                 };

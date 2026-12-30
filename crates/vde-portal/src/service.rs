@@ -2,6 +2,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use parking_lot::Mutex;
 use vde_config::{Settings, Watch};
+use vde_work::Asked;
 use zbus::{
     Connection, ObjectPath, ObjectServer, OwnedObjectPath, OwnedVariant, block_on,
     connection::Builder, fdo::RequestNameFlags, interface,
@@ -12,7 +13,6 @@ use crate::{
     error::{Error, Result},
     files::{self, How, Options, Results},
     leave,
-    programs::Asked,
     shots::{self, Shot},
     wall,
     wishes::{self, Wishes},
@@ -51,9 +51,7 @@ enum Answered {
 #[interface(name = "org.freedesktop.impl.portal.Request")]
 impl Request {
     fn close(&self) {
-        if let Some(child) = &mut *self.asked.lock() {
-            let _ = child.kill();
-        }
+        self.asked.stop();
     }
 }
 
@@ -195,7 +193,7 @@ impl Access {
         #[zbus(object_server)] server: &ObjectServer,
     ) -> (u32, Results) {
         let asked = leave::to_do(title, subtitle, body, &options);
-        let done = done_in_turn(server, handle, move |closed| leave::given(&asked, closed));
+        let done = done_in_turn(server, handle, move |closed| asked.put(closed));
 
         answered(done.await.map(|granted| granted.map(leave::told)))
     }
@@ -290,7 +288,7 @@ async fn done_unless_closed<T: Send + 'static>(
         .at(
             &handle,
             Request {
-                asked: Arc::clone(&asked),
+                asked: asked.clone(),
             },
         )
         .await;

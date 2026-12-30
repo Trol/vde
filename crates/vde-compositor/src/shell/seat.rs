@@ -257,6 +257,10 @@ impl Shell {
 
         match input {
             Input::Key { code, is_pressed } => {
+                if let Some(surface) = self.seat.typed_into.filter(|_| is_pressed) {
+                    self.feel_the_pulse_of(surface);
+                }
+
                 let changes = self.seat.keys.heard(code, is_pressed);
 
                 if self.is_dragging() {
@@ -685,6 +689,10 @@ impl Shell {
 
             if let Some(window) = self.seat.pointed_at.and_then(|id| self.window_of(id)) {
                 self.bring(window);
+            }
+
+            if let Some(surface) = self.seat.pointed_at {
+                self.feel_the_pulse_of(surface);
             }
 
             self.seat.buttons.push(code);

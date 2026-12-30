@@ -1,4 +1,5 @@
 mod about;
+mod asking;
 mod bin;
 mod choosing;
 mod copying;
@@ -15,6 +16,7 @@ mod work;
 
 pub use crate::{
     about::{About, Allowed, May, One, Weight, Whose, can_be_run, spelled},
+    asking::{Asked, answered_by},
     bin::{Bin, Binned, holds as is_a_bin},
     choosing::{Ask, Choosing, Chosen, Rule, Sort, Wanted},
     copying::{Clash, Going, Told, is_a_name},

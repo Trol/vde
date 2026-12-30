@@ -82,6 +82,10 @@ captures every screen as any program could, lays each picture over its own scree
 the window that is clicked. Where the windows are only parts of the shell are told, and they hand it on. The picture is
 a file and lies in the clipboard, which a process of its own keeps until something else is copied.
 
+**A program that hangs is noticed when it matters**: once it is clicked, written to or asked to close it is pinged, at most
+once a second. One that says nothing for six seconds is hung until it does, and the panel asks whether to end it. Nothing
+else waits for it, and what it showed last stays on the screen.
+
 **There is always a way out.** With logind in control the kernel no longer switches consoles, so the compositor
 hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session. Alt+Tab, Alt+F4 and the Super key are heard
 there too. While windows are switched nobody is typed into.

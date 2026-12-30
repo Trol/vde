@@ -2,7 +2,6 @@ mod awake;
 mod error;
 mod files;
 mod leave;
-mod programs;
 mod service;
 mod shots;
 mod surroundings;

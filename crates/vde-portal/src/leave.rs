@@ -1,12 +1,9 @@
 use std::{collections::HashMap, io};
 
-use vde_work::{Granted, Leave};
+use vde_work::{Asked, Granted, Leave, answered_by};
 use zbus::Variant;
 
-use crate::{
-    files::{Options, Results, SentAsk, ask_of, said, without_a_mnemonic},
-    programs::{Asked, answered_by},
-};
+use crate::files::{Options, Results, SentAsk, ask_of, said, without_a_mnemonic};
 
 pub fn to_do(title: String, about: String, more: String, options: &Options) -> Leave {
     let label = |name| {
@@ -28,16 +25,6 @@ pub fn to_do(title: String, about: String, more: String, options: &Options) -> L
             .map(ask_of)
             .collect(),
     }
-}
-
-pub fn given(leave: &Leave, asked: &Asked) -> io::Result<Option<Granted>> {
-    let mut told = Vec::new();
-
-    leave.told(&mut told)?;
-
-    let answer = answered_by("vde-consent", [Leave::ASKED_BY.to_owned()], &told, asked)?;
-
-    Ok(answer.and_then(|answer| Granted::heard(answer.as_slice()).ok()))
 }
 
 pub fn told(granted: Granted) -> Results {

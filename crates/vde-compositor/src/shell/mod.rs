@@ -1,3 +1,4 @@
+mod answering;
 mod buffer;
 mod capture;
 mod clipboard;
@@ -114,6 +115,7 @@ use wayland_server::{
 };
 
 use self::{
+    answering::Pulses,
     buffer::Fence,
     capture::Captures,
     clipboard::Clipboard,
@@ -253,6 +255,7 @@ pub struct Shell {
     last_serial: u32,
     now: Duration,
     idle: Idle,
+    pulses: Pulses,
     locking: Locking,
     is_stale: bool,
     stale: Stale,
@@ -372,6 +375,7 @@ impl Shell {
             last_serial: 0,
             now: Duration::ZERO,
             idle: Idle::default(),
+            pulses: Pulses::default(),
             locking: Locking::default(),
             is_stale: false,
             stale: Stale::Nowhere,

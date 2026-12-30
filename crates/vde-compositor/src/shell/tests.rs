@@ -1,3 +1,4 @@
+mod answering;
 mod capture;
 mod clipboard;
 mod colours;
@@ -150,6 +151,7 @@ struct Heard {
     asked: usize,
     turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,
     windows: Vec<watcher::Told>,
+    pings: Vec<(XdgWmBase, u32)>,
     seen: Vec<(String, [i32; 4], bool)>,
     taken: Vec<capture::Taken>,
     idled: Vec<bool>,
@@ -958,7 +960,6 @@ delegate_noop!(Heard: WlSubcompositor);
 delegate_noop!(Heard: WlSubsurface);
 delegate_noop!(Heard: WlShmPool);
 delegate_noop!(Heard: ignore WlShm);
-delegate_noop!(Heard: ignore XdgWmBase);
 
 #[test]
 fn a_window_is_told_its_state_and_then_shown_in_the_middle() {

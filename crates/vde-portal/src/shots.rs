@@ -1,12 +1,10 @@
 use std::{collections::HashMap, io};
 
 use vde_wayland::SeenWindow;
+use vde_work::{Asked, answered_by};
 use zbus::Variant;
 
-use crate::{
-    files::{Options, Results, said},
-    programs::{Asked, answered_by},
-};
+use crate::files::{Options, Results, said};
 
 pub const TARGETS: u32 = SCREEN | WINDOW | AREA | ACTIVE_WINDOW;
 

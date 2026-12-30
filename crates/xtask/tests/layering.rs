@@ -33,7 +33,13 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-lock", &["vde-core", "vde-status", "vde-toolkit"]),
     (
         "vde-panel",
-        &["vde-core", "vde-programs", "vde-status", "vde-toolkit"],
+        &[
+            "vde-core",
+            "vde-programs",
+            "vde-status",
+            "vde-toolkit",
+            "vde-work",
+        ],
     ),
     ("vde-launcher", &["vde-core", "vde-programs", "vde-toolkit"]),
     (
