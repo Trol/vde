@@ -21,6 +21,7 @@ mod parts;
 mod pointers;
 mod popup;
 mod presented;
+mod returning;
 mod scaling;
 mod screencopy;
 mod screens;
@@ -132,6 +133,7 @@ use self::{
     parts::{Layer, ShellPart},
     pointers::Pointers,
     popup::Popup,
+    returning::Returning,
     screens::Screen,
     seat::Seat,
     surface::{Change, Part, Queued, Region, Role, Surface},
@@ -255,6 +257,7 @@ pub struct Shell {
     last_serial: u32,
     now: Duration,
     idle: Idle,
+    returning: Returning,
     pulses: Pulses,
     locking: Locking,
     is_stale: bool,
@@ -375,6 +378,7 @@ impl Shell {
             last_serial: 0,
             now: Duration::ZERO,
             idle: Idle::default(),
+            returning: Returning::default(),
             pulses: Pulses::default(),
             locking: Locking::default(),
             is_stale: false,
@@ -427,6 +431,7 @@ impl Shell {
             self.look_below_the_pointer(at.as_millis() as u32);
             self.tell_where();
             self.tell_the_preferred_colours();
+            self.windows_have_moved();
         }
 
         if self.is_stale || self.stale != Stale::Nowhere {

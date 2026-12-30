@@ -112,6 +112,10 @@ stays_open() {
     kill -0 "$files" 2> /dev/null
 }
 
+stands() {
+    grep -q "^$1	.*vde-files" /run/user/*/wayland-0.windows
+}
+
 has_heard() {
     grep -q "$1" /tmp/window
 }
@@ -144,6 +148,10 @@ for part in vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent v
     check "the others never notice" are_unharmed "$part" "$others"
 done
 
+HOME=/root WAYLAND_DISPLAY=$(echo /run/user/*/wayland-0) /vde/programs/vde-files /etc &
+files=$!
+check "a window of VDE's own stands" stands "$files"
+
 session=$(process vde-session)
 before=$(process vde-compositor)
 everyone=$(others_than nobody)
@@ -151,6 +159,11 @@ kill -KILL "$before"
 check "the compositor comes back after it is killed" is_another vde-compositor "$before"
 check "every part that is shown is started again" everyone_is_another "$everyone"
 check "the screen is lit by the next compositor" is_shown_by vde-compositor
+sleep 1
+check "the window lives on in it" stays_open
+check "it stands where it stood" stands "$files"
+kill -KILL "$files"
+wait "$files" 2> /dev/null
 
 before=$(others_than nobody)
 open_a_window

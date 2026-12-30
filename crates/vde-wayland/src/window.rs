@@ -202,7 +202,11 @@ pub struct Window {
 
 impl Window {
     pub fn open(wire: &Wire, opening: Opening<'_>) -> Result<Self> {
-        Self::open_as(wire, opening, Role::Window)
+        Self::open_as(wire, opening, Role::Window, None)
+    }
+
+    pub fn open_anew(wire: &Wire, opening: Opening<'_>, wakes: Waker) -> Result<Self> {
+        Self::open_as(wire, opening, Role::Window, Some(wakes))
     }
 
     pub fn station(
@@ -211,11 +215,16 @@ impl Window {
         station: Station,
         screen: Screen,
     ) -> Result<Self> {
-        Self::open_as(wire, opening, Role::Station(station, screen))
+        Self::open_as(wire, opening, Role::Station(station, screen), None)
     }
 
     pub fn popup(&self, spot: Spot) -> Result<Self> {
-        Self::open_as(&self.wire(), Opening::default(), Role::Popup(self, spot))
+        Self::open_as(
+            &self.wire(),
+            Opening::default(),
+            Role::Popup(self, spot),
+            None,
+        )
     }
 
     pub fn put_anew(&self, spot: Spot) {
@@ -232,7 +241,12 @@ impl Window {
         self.state.put_at
     }
 
-    fn open_as(wire: &Wire, opening: Opening<'_>, role: Role<'_>) -> Result<Self> {
+    fn open_as(
+        wire: &Wire,
+        opening: Opening<'_>,
+        role: Role<'_>,
+        wakes: Option<Waker>,
+    ) -> Result<Self> {
         let Opening {
             app_id,
             title,
@@ -246,7 +260,11 @@ impl Window {
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
         let (arrived, arriving) = channel();
-        let mut state = State::new(arrived, Waker::new()?, wire.set_to, wire.clerk.clone());
+        let waker = match wakes {
+            Some(waker) => waker,
+            None => Waker::new()?,
+        };
+        let mut state = State::new(arrived, waker, wire.set_to, wire.clerk.clone());
 
         let compositor: WlCompositor = globals
             .bind(&handle, 4..=6, ())

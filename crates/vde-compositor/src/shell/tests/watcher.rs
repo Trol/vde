@@ -120,10 +120,12 @@ impl Program {
     }
 
     pub fn named(&mut self, desk: &mut Desk, name: &str) -> Pane {
-        let pane = self.opened(desk, 100, 100);
+        let pane = self.pane();
 
         pane.toplevel.set_title(name.to_owned());
         pane.toplevel.set_app_id("program".to_owned());
+        desk.talk(self);
+        self.show(&pane, 100, 100);
         desk.talk(self);
         pane
     }

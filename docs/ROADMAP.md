@@ -28,8 +28,8 @@ seen answer sooner goes first.
 
 ## 2. Nothing brings it down
 
-- [M] The toolkit connects anew after the compositor is replaced, with the same windows and state.
-- [M] Where windows were, kept by the session and given to the next compositor.
+- [S] What was copied kept for as long as the session, also once its program or the compositor is gone.
+- [M] `xdg-session-management-v1`, with which a program that is started again finds its windows where they were.
 - [S] A lost Vulkan device built anew.
 
 ## 3. Right colours, on time

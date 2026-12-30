@@ -49,8 +49,10 @@ neither the GPU, nor Wayland, nor the toolkit.
 - The session binds the Wayland socket and hands it to each compositor as standard input. The name in
   `WAYLAND_DISPLAY` stays good, and who connects in between waits in the socket's queue.
 - The toolkit keeps an application's state apart from its connection: `App` holds the state, `view` makes the
-  picture from it. When the connection is lost it connects anew and shows the same windows *(open)*.
-- Where windows were is kept outside the compositor and given to the next *(open)*.
+  picture from it. When the connection is lost it connects anew and shows the same windows. Programs with Qt do the same,
+  as the session asks them to.
+- Where windows lay, in which order and how large is written down in the runtime folder half a second after they moved.
+  The next compositor knows them again by the process and the title, and puts them there.
 - A lost Vulkan device is built anew inside the process that lost it *(open)*.
 
 **A screen that fails is one screen.** Where a card refuses what is to be shown on one, that one goes dark and
@@ -91,8 +93,8 @@ hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session. Alt+Ta
 there too. While windows are switched nobody is typed into.
 
 **It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine and kills every part in
-turn. Parts of the shell and programs die alone. A dead compositor is replaced and the shell's parts are started
-again, but other programs are lost with it until they can connect anew *(open)*.
+turn. Parts of the shell and programs die alone. A dead compositor is replaced, the shell's parts are started
+again and programs of the toolkit live on, but those that cannot connect anew are lost with it.
 
 **Nothing that draws or listens runs as root.** What needs more than the person may do is asked of services that
 ask polkit, and `vde-consent` is where polkit asks the person: it shows what is wanted over every window, and hands the

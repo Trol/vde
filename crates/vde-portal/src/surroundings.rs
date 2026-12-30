@@ -3,7 +3,12 @@ use std::{collections::HashMap, env, os::unix::net::UnixStream, path::PathBuf};
 use zbus::{Connection, OwnedVariant};
 
 const DISPLAY: &str = "WAYLAND_DISPLAY";
-const TOLD: [&str; 3] = [DISPLAY, "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"];
+const TOLD: [&str; 4] = [
+    DISPLAY,
+    "QT_WAYLAND_RECONNECT",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_TYPE",
+];
 const SYSTEMD: &str = "org.freedesktop.systemd1";
 const SYSTEMD_AT: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";

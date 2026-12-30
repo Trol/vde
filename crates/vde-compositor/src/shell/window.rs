@@ -189,9 +189,17 @@ impl Shell {
                 self.desktop.place_over(size, parent, free)
             },
         );
+        let stood = self.comes_back(window);
         let mut opened = Window {
             id: window,
-            floating,
+            floating: stood.as_ref().map_or(floating, |stood| Rect {
+                origin: stood.floating.origin,
+                size: if placement == Placement::Floating {
+                    size
+                } else {
+                    stood.floating.size
+                },
+            }),
             placement,
             ..Window::default()
         };
@@ -208,8 +216,15 @@ impl Shell {
             self.desktop.raise(self.desktop.head_of(window));
         }
 
+        self.lies_as_it_did();
         self.move_the_dragged_window();
-        self.tell_windows();
+
+        match stood {
+            Some(stood) if stood.placement != placement && placement == Placement::Floating => {
+                self.put(window, stood.placement);
+            }
+            _ => self.tell_windows(),
+        }
     }
 
     pub(super) fn tell_windows(&mut self) {

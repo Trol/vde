@@ -26,7 +26,10 @@ pub fn all(door: &Door) -> Result<Vec<Part>> {
         name: COMPOSITOR,
         program: beside(COMPOSITOR),
         arguments: vec!["serve".into()],
-        environment: vec![("VDE_LOCK_KEPT_AT", door.keeps_the_lock_at().into())],
+        environment: vec![
+            ("VDE_LOCK_KEPT_AT", door.keeps_the_lock_at().into()),
+            ("VDE_WINDOWS_KEPT_AT", door.keeps_the_windows_at().into()),
+        ],
         importance: Importance::Vital,
         stdin: Some(door.handed_over()?),
     };
@@ -41,9 +44,10 @@ pub fn all(door: &Door) -> Result<Vec<Part>> {
 }
 
 fn shell_part(name: &'static str, program: PathBuf, display: &str) -> Part {
-    let environment: [(&'static str, OsString); 3] = [
+    let environment: [(&'static str, OsString); 4] = [
         ("WAYLAND_DISPLAY", display.into()),
         ("XDG_CURRENT_DESKTOP", "VDE".into()),
+        ("QT_WAYLAND_RECONNECT", "1".into()),
         ("XDG_SESSION_TYPE", "wayland".into()),
     ];
 

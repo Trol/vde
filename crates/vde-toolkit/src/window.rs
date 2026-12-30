@@ -1,22 +1,24 @@
 use std::{
     os::fd::BorrowedFd,
     rc::Rc,
+    thread,
     time::{Duration, Instant},
 };
 
 use vde_config::{Settings, Text};
+use vde_core::Modifiers;
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
-    Clipboard, Configured, Event, Files, Margins, Pointed, PointerButton, PointerShape, Shown,
-    Source, Touched,
+    Clipboard, Configured, Event, Files, Margins, Opening, Pointed, PointerButton, PointerShape,
+    Shown, Source, States, Touched,
 };
 use vde_widgets::Stand;
 
 use crate::{
-    app::App,
+    app::{App, own_name, reached},
     desk::{Desk, Wish},
     desktop::Desktop,
-    error::Result,
+    error::{Error, Result},
     extent::Extent,
     face::Face,
     picking::Carried,
@@ -132,32 +134,108 @@ impl<A: App> Window<A> {
                 return Ok(ended);
             }
 
-            let now = Instant::now();
+            match self.goes_on() {
+                Ok(()) => {}
 
-            self.face.go_on(now);
-            self.do_what_is_wished();
-            self.raise_what_is_open()?;
-            self.draw(now)?;
-            self.stage.show();
+                Err(error) if error.is_of_a_lost_connection() && self.face.is_a_window() => {
+                    self.comes_back(error)?;
+                }
 
-            if let Some(raised) = &mut self.raised {
-                raised.stage.show();
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn goes_on(&mut self) -> Result<()> {
+        let now = Instant::now();
+
+        self.face.go_on(now);
+        self.do_what_is_wished();
+        self.raise_what_is_open()?;
+        self.draw(now)?;
+        self.stage.show();
+
+        if let Some(raised) = &mut self.raised {
+            raised.stage.show();
+        }
+
+        self.wait(now)?;
+
+        let now = Instant::now();
+
+        if let Some(finger) = self.touch.rested(now) {
+            self.feel(finger, now);
+        }
+
+        if self.desktop.has_news() {
+            self.do_as_the_desktop();
+        }
+
+        self.face.take_what_is_posted(now);
+        self.do_what_is_wished();
+        Ok(())
+    }
+
+    fn comes_back(&mut self, mut lost: Error) -> Result<()> {
+        const BETWEEN_TRIES: Duration = Duration::from_millis(100);
+        const TRIES: u32 = 10;
+
+        for _ in 0..TRIES {
+            match self.opened_anew() {
+                Ok(wire) => {
+                    self.is_shown_by(wire);
+                    return Ok(());
+                }
+
+                Err(error) => lost = error,
             }
 
-            self.wait(now)?;
+            thread::sleep(BETWEEN_TRIES);
+        }
 
-            let now = Instant::now();
+        Err(lost)
+    }
 
-            if let Some(finger) = self.touch.rested(now) {
-                self.feel(finger, now);
-            }
+    fn opened_anew(&self) -> Result<vde_wayland::Window> {
+        let opening = Opening {
+            app_id: &own_name(),
+            title: &self.title,
+            token: None,
+            hung: None,
+        };
 
-            if self.desktop.has_news() {
-                self.do_as_the_desktop();
-            }
+        Ok(vde_wayland::Window::open_anew(
+            &reached()?,
+            opening,
+            self.wire.waker(),
+        )?)
+    }
 
-            self.face.take_what_is_posted(now);
-            self.do_what_is_wished();
+    fn is_shown_by(&mut self, wire: vde_wayland::Window) {
+        let now = Instant::now();
+        let States {
+            is_maximized,
+            is_full_screen,
+            ..
+        } = self.face.extent.states;
+        let least = self.face.app.least_size();
+
+        self.raised = None;
+        self.touch = Touch::default();
+        self.is_dragging = false;
+        self.face.point(Pointed::Left, now);
+        self.face.holds(Modifiers::NONE);
+        self.stage = Stage::on(wire.canvas(), self.format);
+        self.wire = wire;
+        self.wire
+            .set_least_size(least.width.unsigned_abs(), least.height.unsigned_abs());
+
+        if is_maximized {
+            self.wire.maximize(true);
+        }
+
+        if is_full_screen {
+            self.wire.fill_the_screen(true);
         }
     }
 

@@ -129,6 +129,13 @@ impl Server {
             looks_at: None,
         };
 
+        if let Some(path) = env::var_os("VDE_WINDOWS_KEPT_AT") {
+            server
+                .wayland
+                .shell
+                .keeps_the_windows_at(path.into(), now());
+        }
+
         if let Some(path) = env::var_os("VDE_LOCK_KEPT_AT") {
             server.wayland.shell.keeps_the_lock_at(path.into());
         }

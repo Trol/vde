@@ -1,0 +1,290 @@
+use std::{
+    cmp::Reverse,
+    fmt,
+    fs::{self, OpenOptions},
+    io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    str::FromStr,
+    time::Duration,
+};
+
+use vde_core::Rect;
+use vde_wm::{Placement, WindowId};
+use wayland_server::Resource;
+
+use super::{Shell, surface::SurfaceId};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stood {
+    process: i32,
+    pub floating: Rect,
+    pub placement: Placement,
+    pub is_minimized: bool,
+    app_id: String,
+    title: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Returning {
+    kept_at: Option<PathBuf>,
+    kept: Vec<Stood>,
+    keeps_at: Option<Duration>,
+    awaited: Vec<(usize, Stood)>,
+    returned: Vec<(usize, WindowId, bool)>,
+    awaits_until: Option<Duration>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoWindow;
+
+impl fmt::Display for Stood {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Rect { origin, size } = self.floating;
+        let placement = match self.placement {
+            Placement::Floating => "floating",
+            Placement::Maximized => "maximized",
+            Placement::Fullscreen => "fullscreen",
+        };
+        let on_one_line = |text: &str| text.replace(['\t', '\n'], " ");
+
+        write!(
+            formatter,
+            "{}\t{}\t{}\t{}\t{}\t{placement}\t{}\t{}\t{}",
+            self.process,
+            origin.x,
+            origin.y,
+            size.width,
+            size.height,
+            self.is_minimized,
+            on_one_line(&self.app_id),
+            on_one_line(&self.title),
+        )
+    }
+}
+
+impl FromStr for Stood {
+    type Err = NoWindow;
+
+    fn from_str(line: &str) -> Result<Self, NoWindow> {
+        let parts: Vec<&str> = line.split('\t').collect();
+        let &[
+            process,
+            x,
+            y,
+            width,
+            height,
+            placement,
+            is_minimized,
+            app_id,
+            title,
+        ] = parts.as_slice()
+        else {
+            return Err(NoWindow);
+        };
+        let number = |text: &str| text.parse::<i32>().map_err(|_| NoWindow);
+
+        Ok(Self {
+            process: number(process)?,
+            floating: Rect::new(number(x)?, number(y)?, number(width)?, number(height)?),
+            placement: match placement {
+                "floating" => Placement::Floating,
+                "maximized" => Placement::Maximized,
+                "fullscreen" => Placement::Fullscreen,
+                _ => return Err(NoWindow),
+            },
+            is_minimized: is_minimized == "true",
+            app_id: app_id.to_owned(),
+            title: title.to_owned(),
+        })
+    }
+}
+
+impl Shell {
+    pub fn keeps_the_windows_at(&mut self, path: PathBuf, now: Duration) {
+        const UNTIL_ALL_ARE_BACK: Duration = Duration::from_secs(20);
+
+        self.returning.awaited = fs::read_to_string(&path)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.parse::<Stood>().ok())
+            .enumerate()
+            .collect();
+        self.returning.awaits_until = Some(now + UNTIL_ALL_ARE_BACK);
+        self.returning.kept_at = Some(path);
+    }
+
+    pub(super) fn process_of(&self, surface: SurfaceId) -> Option<i32> {
+        self.surfaces
+            .get(&surface)?
+            .raw
+            .client()?
+            .get_credentials(&self.handle)
+            .ok()
+            .map(|known| known.pid)
+    }
+
+    pub(super) fn comes_back(&mut self, window: WindowId) -> Option<Stood> {
+        if self.returning.awaited.is_empty() {
+            return None;
+        }
+
+        let toplevel = self.toplevels.get(&window)?;
+        let process = self.process_of(toplevel.surface)?;
+        let (at, _) = self
+            .returning
+            .awaited
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, stood))| stood.process == process)
+            .max_by_key(|(at, (_, stood))| {
+                (
+                    stood.app_id == toplevel.app_id,
+                    stood.title == toplevel.title,
+                    Reverse(*at),
+                )
+            })?;
+        let (place, stood) = self.returning.awaited.remove(at);
+        let is_on_a_screen = self
+            .screens
+            .iter()
+            .any(|screen| screen.area.meets(&stood.floating));
+
+        self.returning
+            .returned
+            .push((place, window, stood.is_minimized));
+        self.returning.returned.sort_by_key(|(place, ..)| *place);
+
+        is_on_a_screen.then_some(stood)
+    }
+
+    pub(super) fn lies_as_it_did(&mut self) {
+        if self.returning.returned.is_empty() {
+            return;
+        }
+
+        let order = self
+            .returning
+            .returned
+            .iter()
+            .map(|(_, window, is_minimized)| (*window, *is_minimized));
+
+        self.desktop.arrange(order);
+    }
+
+    pub(super) fn windows_have_moved(&mut self) {
+        const ONCE_THEY_REST: Duration = Duration::from_millis(500);
+
+        if self.returning.kept_at.is_some() && self.returning.keeps_at.is_none() {
+            self.returning.keeps_at = Some(self.now + ONCE_THEY_REST);
+        }
+    }
+
+    pub(super) const fn keeps_the_windows_next(&self) -> Option<Duration> {
+        self.returning.keeps_at
+    }
+
+    pub(super) fn keep_the_windows(&mut self) {
+        let is_due = |at: Option<Duration>| at.is_some_and(|at| at <= self.now);
+
+        if is_due(self.returning.awaits_until) {
+            self.returning.awaits_until = None;
+            self.returning.awaited.clear();
+            self.returning.returned.clear();
+        }
+
+        if !is_due(self.returning.keeps_at) {
+            return;
+        }
+
+        self.returning.keeps_at = None;
+
+        let stand: Vec<Stood> = self
+            .desktop
+            .latest_first()
+            .into_iter()
+            .rev()
+            .filter_map(|(id, _)| {
+                let window = self.desktop.window(id)?;
+                let toplevel = self.toplevels.get(&id)?;
+
+                Some(Stood {
+                    process: self.process_of(toplevel.surface)?,
+                    floating: window.floating,
+                    placement: window.placement,
+                    is_minimized: window.is_minimized,
+                    app_id: toplevel.app_id.clone(),
+                    title: toplevel.title.clone(),
+                })
+            })
+            .chain(
+                self.returning
+                    .awaited
+                    .iter()
+                    .map(|(_, stood)| stood.clone()),
+            )
+            .collect();
+
+        if let Some(path) = self
+            .returning
+            .kept_at
+            .as_deref()
+            .filter(|_| stand != self.returning.kept)
+        {
+            if let Err(error) = write(path, &stand) {
+                tracing::warn!(
+                    path = %path.display(),
+                    error = &error as &dyn std::error::Error,
+                    "another compositor will not know where the windows were"
+                );
+            }
+
+            self.returning.kept = stand;
+        }
+    }
+}
+
+fn write(path: &Path, stand: &[Stood]) -> io::Result<()> {
+    const ONLY_THE_OWNER: u32 = 0o600;
+
+    let next = path.with_added_extension("new");
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(ONLY_THE_OWNER)
+        .open(&next)?;
+    let lines: String = stand.iter().map(|stood| format!("{stood}\n")).collect();
+
+    file.write_all(lines.as_bytes())?;
+    fs::rename(next, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::Rect;
+    use vde_wm::Placement;
+
+    use super::{NoWindow, Stood};
+
+    #[test]
+    fn where_a_window_stood_is_read_as_it_was_written() {
+        let stood = Stood {
+            process: 7,
+            floating: Rect::new(-3, 4, 500, 600),
+            placement: Placement::Maximized,
+            is_minimized: true,
+            app_id: "program".to_owned(),
+            title: "A title\twith a gap".to_owned(),
+        };
+
+        assert_eq!(
+            stood.to_string().parse(),
+            Ok(Stood {
+                title: "A title with a gap".to_owned(),
+                ..stood
+            })
+        );
+        assert_eq!("7\t1".parse::<Stood>(), Err(NoWindow));
+    }
+}

@@ -53,6 +53,10 @@ impl Door {
         lock_of(&self.path)
     }
 
+    pub fn keeps_the_windows_at(&self) -> PathBuf {
+        windows_of(&self.path)
+    }
+
     pub fn handed_over(&self) -> Result<OwnedFd> {
         self.listener
             .as_fd()
@@ -77,7 +81,7 @@ impl Door {
             Err(errno) => return Err(errno.into()),
         }
 
-        for left in [path, &lock_of(path)] {
+        for left in [path, &lock_of(path), &windows_of(path)] {
             match fs::remove_file(left) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
                 _ => {}
@@ -96,6 +100,7 @@ impl Door {
 impl Drop for Door {
     fn drop(&mut self) {
         let _ = fs::remove_file(self.keeps_the_lock_at());
+        let _ = fs::remove_file(self.keeps_the_windows_at());
 
         if let Err(error) = fs::remove_file(&self.path) {
             tracing::warn!(
@@ -108,6 +113,10 @@ impl Drop for Door {
 
 fn lock_of(path: &Path) -> PathBuf {
     path.with_added_extension("locked")
+}
+
+fn windows_of(path: &Path) -> PathBuf {
+    path.with_added_extension("windows")
 }
 
 pub fn runtime_folder() -> Result<PathBuf> {

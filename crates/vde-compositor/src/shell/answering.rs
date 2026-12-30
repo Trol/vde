@@ -116,18 +116,19 @@ impl Shell {
     }
 
     pub(super) fn end(&self, window: WindowId) {
+        let Some(surface) = self.toplevels.get(&window).map(|toplevel| toplevel.surface) else {
+            return;
+        };
         let Some(client) = self
-            .toplevels
-            .get(&window)
-            .and_then(|toplevel| self.surfaces.get(&toplevel.surface))
+            .surfaces
+            .get(&surface)
             .and_then(|surface| surface.raw.client())
         else {
             return;
         };
-        let process = client
-            .get_credentials(&self.handle)
-            .ok()
-            .and_then(|known| Pid::from_raw(known.pid))
+        let process = self
+            .process_of(surface)
+            .and_then(Pid::from_raw)
             .filter(|process| *process != rustix::process::getpid());
 
         if process.is_none_or(|process| kill_process(process, Signal::KILL).is_err()) {

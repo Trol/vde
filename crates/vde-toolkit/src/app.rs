@@ -322,10 +322,7 @@ impl Ready {
     }
 
     fn show<A: App>(&self, app: A, station: Option<Station>, screen: Option<Screen>) -> Result<()> {
-        let name = env::current_exe()
-            .ok()
-            .and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
-            .unwrap_or_default();
+        let name = own_name();
         let title = app.title();
         let opening = Opening {
             app_id: &name,
@@ -360,6 +357,13 @@ impl Ready {
             Ok(())
         }
     }
+}
+
+pub fn own_name() -> String {
+    env::current_exe()
+        .ok()
+        .and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
+        .unwrap_or_default()
 }
 
 pub fn reached() -> Result<Wire> {

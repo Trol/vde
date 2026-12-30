@@ -45,6 +45,7 @@ impl Shell {
         self.forget_the_screens_long_gone();
         self.grow_idle();
         self.give_up_on_the_silent();
+        self.keep_the_windows();
     }
 
     pub fn beats_on(&mut self, screen: &str, beat: Beat) {
@@ -67,6 +68,7 @@ impl Shell {
             })
             .chain(self.grows_idle_at())
             .chain(self.pulses.gives_up_at())
+            .chain(self.keeps_the_windows_next())
             .min()
     }
 

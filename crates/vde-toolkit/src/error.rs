@@ -20,6 +20,12 @@ pub enum Error {
     Wayland(#[from] vde_wayland::Error),
 }
 
+impl Error {
+    pub fn is_of_a_lost_connection(&self) -> bool {
+        matches!(self, Self::Wayland(error) if error.is_of_a_lost_connection())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Error;
