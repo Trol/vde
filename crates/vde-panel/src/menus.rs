@@ -3,7 +3,7 @@ use std::rc::Rc;
 use vde_programs::Entry as Program;
 use vde_toolkit::{
     Menus,
-    config::{Bindings, Does, Panel, Part},
+    config::{Bindings, Does},
     wayland::{OpenWindow, screens_here},
     widgets::{Entry, Icon},
 };
@@ -23,48 +23,12 @@ pub const fn entry(icon: Icon, text: String, means: Message) -> Entry<Message> {
     }
 }
 
-pub fn menu_of_the_panel(panel: &Panel) -> Menu {
-    const SIZES: [(&str, u32); 4] = [
-        ("Size: slim", 36),
-        ("Size: medium", 48),
-        ("Size: large", 60),
-        ("Size: extra large", 76),
-    ];
-
-    let ticked = |is_so| if is_so { Icon::Check } else { Icon::Blank };
-    let sizes = SIZES
-        .into_iter()
-        .map(|(name, thickness)| {
-            entry(
-                ticked(panel.thick() == thickness),
-                name.to_owned(),
-                Message::MakeThick(thickness),
-            )
-        })
-        .collect();
-    let parts = [
-        (Part::Desks, "Desktops"),
-        (Part::Windows, "Windows and pinned programs"),
-        (Part::Signs, "Signs"),
-        (Part::Day, "Date"),
-        (Part::Time, "Clock"),
-    ]
-    .into_iter()
-    .map(|(part, name)| {
-        entry(
-            ticked(panel.parts.contains(&part)),
-            name.to_owned(),
-            Message::Turn(part),
-        )
-    })
-    .collect();
-    let more = vec![entry(
+pub fn menu_of_the_panel() -> Menu {
+    vec![vec![entry(
         Icon::Settings,
         "Panel settings".to_owned(),
         Message::OpenTheSettings("Panel"),
-    )];
-
-    [parts, sizes, more].into()
+    )]]
 }
 
 pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Menu {

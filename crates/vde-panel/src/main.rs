@@ -134,8 +134,6 @@ enum Message {
     Play(String, Play),
     Emblems(OfEmblems),
     Emblem(emblems::Asked),
-    Turn(Part),
-    MakeThick(u32),
     Turned(i32),
 }
 
@@ -319,7 +317,7 @@ impl App for Panel {
     }
 
     fn menu(&self) -> Vec<Vec<Entry<Message>>> {
-        menu_of_the_panel(&self.settings.panel)
+        menu_of_the_panel()
     }
 
     fn view(&self) -> Element<Message> {
@@ -449,11 +447,6 @@ impl App for Panel {
             Message::TurnTheCalendar(months) => self.calendar.turn(months),
             Message::Quiet(is_quiet) => {
                 self.change(|settings| settings.notifications.is_quiet = is_quiet, desk);
-            }
-
-            Message::Turn(part) => self.change(|settings| settings.panel.turn(part), desk),
-            Message::MakeThick(thickness) => {
-                self.change(|settings| settings.panel.thickness = thickness, desk);
             }
 
             Message::Knob(knob) => self.turn(knob),

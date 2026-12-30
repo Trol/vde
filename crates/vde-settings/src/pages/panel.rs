@@ -9,7 +9,11 @@ use crate::{
 
 const PARTS: [(Part, &str, &str); 7] = [
     (Part::Start, "Start button", ""),
-    (Part::Desks, "Desktops", "Their numbers, to go to one"),
+    (
+        Part::Desks,
+        "Desktops",
+        "The numbers 1, 2, 3, 4, to go to one",
+    ),
     (Part::Windows, "Windows", "And the programs you pinned"),
     (
         Part::Space,
@@ -31,6 +35,12 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         ("Top", Edge::Top),
         ("Left", Edge::Left),
         ("Right", Edge::Right),
+    ];
+    const SIZES: [(&str, u32); 4] = [
+        ("Slim", 36),
+        ("Medium", 48),
+        ("Large", 60),
+        ("Extra large", 76),
     ];
     const SHOWN: [(&str, Buttons); 2] = [("Icons", Buttons::Icons), ("Names", Buttons::Names)];
     const HOURS: [(&str, Hours); 3] = [
@@ -54,8 +64,11 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         sheet.choice("Edge of the screen", "", &EDGES, |settings| {
             &mut settings.panel.edge
         }),
+        sheet.choice("Size", "How thick the panel is", &SIZES, |settings| {
+            &mut settings.panel.thickness
+        }),
         sheet.number(
-            "Thickness",
+            "Exact size",
             "",
             Reach {
                 least: Panel::THINNEST,
@@ -101,9 +114,9 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let parts = parts_of(&app.settings.panel.parts);
 
     sheet.group("Place", place);
+    sheet.group("What is on it", parts);
     sheet.group("Windows on it", windows);
     sheet.group("Clock", clock);
-    sheet.group("What is on it", parts);
 }
 
 fn parts_of(shown: &[Part]) -> Vec<Row> {
