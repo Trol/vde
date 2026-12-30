@@ -1,6 +1,7 @@
 mod clock;
 mod error;
 mod faces;
+mod network;
 mod sound;
 mod stacks;
 mod start;
@@ -23,6 +24,7 @@ use crate::{
     clock::{Clock, Told},
     error::{Error, Result},
     faces::{Faces, Found, Known},
+    network::Air,
     stacks::{Belongs, Stack, stacks},
     start::{Asked, Ending, Start},
     status::{News, Status},
@@ -45,6 +47,7 @@ struct Panel {
     faces: Option<Faces>,
     status: Status,
     start: Start,
+    air: Air,
 }
 
 #[derive(Clone, Debug)]
@@ -62,6 +65,7 @@ enum Message {
     Failed(String),
     Found(Found),
     Heard(News),
+    Network(network::Asked),
     Mute(Of),
     PutSound(Of, f32),
     ChooseSound(Of),
@@ -139,6 +143,7 @@ impl App for Panel {
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
         match name {
             start::NAME => Some(self.start.leaf(&self.settings)),
+            network::NAME => Some(self.air.leaf(self.status.network())),
             sound::NAME => Some(sound::leaf(self.status.sound(), |player| {
                 self.faces
                     .as_ref()?
@@ -150,7 +155,13 @@ impl App for Panel {
         }
     }
 
-    fn leaf_turned(&mut self, name: &'static str, is_open: bool, _: &mut Desk<Message>) {
+    fn leaf_turned(&mut self, name: &'static str, is_open: bool, desk: &mut Desk<Message>) {
+        match name {
+            network::NAME if is_open => self.air.begin(&desk.post()),
+            network::NAME => self.air.end(),
+            _ => {}
+        }
+
         if name == start::NAME {
             self.start.begin();
 
@@ -198,6 +209,7 @@ impl App for Panel {
                 self.look_for_faces();
             }
 
+            Message::Network(asked) => self.air.take(asked, &desk.post()),
             Message::Mute(of) => self.mix(|mixer| mixer.mute_or_not(of)),
             Message::PutSound(of, share) => self.mix(|mixer| mixer.put(of, share)),
             Message::ChooseSound(of) => self.mix(|mixer| mixer.choose(of)),
@@ -583,6 +595,7 @@ fn done() -> Result<()> {
             sources: Some(sources),
             status: Status::default(),
             start: Start::default(),
+            air: Air::default(),
         })?;
     }
 }

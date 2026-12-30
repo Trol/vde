@@ -96,8 +96,15 @@ impl<A: App> Face<A> {
     }
 
     fn type_in_a_field(&mut self, event: &KeyEvent, now: Instant) -> bool {
-        let Some((who, Deed::Type { key, entered, .. })) =
-            self.focused.and_then(|who| Some((who, self.deed(who)?)))
+        let Some((
+            who,
+            Deed::Type {
+                key,
+                entered,
+                is_secret,
+                ..
+            },
+        )) = self.focused.and_then(|who| Some((who, self.deed(who)?)))
         else {
             return false;
         };
@@ -116,6 +123,7 @@ impl<A: App> Face<A> {
         let is_with_control = event.modifiers.without_locks() == Modifiers::CONTROL;
 
         match event.key {
+            Key::Letter('c' | 'x') if is_with_control && is_secret => return true,
             Key::Letter('c' | 'x') if is_with_control => {
                 let selected = field.selected_text().map(str::to_owned);
 

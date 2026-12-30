@@ -124,6 +124,7 @@ pub struct Typing<M> {
     pub icon: Option<Icon>,
     pub takes_the_keys: bool,
     pub is_wide: bool,
+    pub is_secret: bool,
     pub typed: Turned<M, String>,
     pub entered: Option<M>,
 }
@@ -304,6 +305,7 @@ impl<M> Element<M> {
             icon: None,
             takes_the_keys: false,
             is_wide: false,
+            is_secret: false,
             typed: Rc::new(typed),
             entered: None,
         })

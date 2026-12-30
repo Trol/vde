@@ -14,8 +14,8 @@ use zbus::{
 
 use crate::patience::Patience;
 
-const MANAGER: &str = "org.freedesktop.NetworkManager";
-const MANAGER_AT: &str = "/org/freedesktop/NetworkManager";
+pub(crate) const MANAGER: &str = "org.freedesktop.NetworkManager";
+pub(crate) const MANAGER_AT: &str = "/org/freedesktop/NetworkManager";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Link {
@@ -169,7 +169,7 @@ fn follow(told: &impl Fn(Option<Network>) -> bool, patience: &mut Patience) -> C
     }
 }
 
-async fn listen(says: &Sender<()>) -> zbus::Result<()> {
+pub(crate) async fn listen(says: &Sender<()>) -> zbus::Result<()> {
     let connection = Connection::system().await?;
     let changed = MatchRule::builder()
         .msg_type(Type::Signal)
@@ -206,7 +206,7 @@ async fn listen(says: &Sender<()>) -> zbus::Result<()> {
     }
 }
 
-fn is_nothing(path: &ObjectPath<'_>) -> bool {
+pub(crate) fn is_nothing(path: &ObjectPath<'_>) -> bool {
     path.as_str() == "/"
 }
 

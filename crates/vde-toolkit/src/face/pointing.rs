@@ -288,10 +288,19 @@ impl<A: App> Face<A> {
     }
 
     fn put_the_cursor(&mut self, who: u64, x: f32, keeps_the_other_end: bool) {
-        if let Some(Deed::Type { key, field, .. }) = self.deed(who)
+        if let Some(Deed::Type {
+            key,
+            field,
+            is_secret,
+            ..
+        }) = self.deed(who)
             && let Some(written) = self.fields.get_mut(&key)
         {
-            let cursor = cursor_at(written, field, x, &self.measure);
+            let cursor = if is_secret {
+                written.place_of_the_hidden(cursor_at(&written.hidden(), field, x, &self.measure))
+            } else {
+                cursor_at(written, field, x, &self.measure)
+            };
 
             written.put_the_cursor(cursor, keeps_the_other_end);
         }

@@ -1,7 +1,7 @@
 use vde_status::{Battery, Device, Link, Mixer, Network, Power, Sound};
 use vde_toolkit::{Element, Post, Sign, Tone, widgets::Icon};
 
-use crate::{Message, sound};
+use crate::{Message, network, sound};
 
 const A_NOTCH: f32 = 0.05;
 
@@ -39,6 +39,10 @@ impl Status {
         }
     }
 
+    pub const fn network(&self) -> Option<&Network> {
+        self.network.as_ref()
+    }
+
     pub const fn sound(&self) -> Option<&Sound> {
         self.sound.as_ref()
     }
@@ -55,28 +59,38 @@ impl Status {
 
     pub fn signs(&self, are_brief: bool) -> Vec<Element<Message>> {
         [
-            self.network
-                .as_ref()
-                .map(|network| (sign_of_the_network(network), told_of_the_network(network))),
-            self.sound
-                .as_ref()
-                .and_then(Sound::output)
-                .map(|output| (sign_of_the_sound(output), told_of_the_sound(output))),
-            self.battery
-                .map(|battery| (sign_of_the_battery(battery), told_of_the_battery(battery))),
+            self.network.as_ref().map(|network| {
+                (
+                    Some(network::NAME),
+                    sign_of_the_network(network),
+                    told_of_the_network(network),
+                )
+            }),
+            self.sound.as_ref().and_then(Sound::output).map(|output| {
+                (
+                    Some(sound::NAME),
+                    sign_of_the_sound(output),
+                    told_of_the_sound(output),
+                )
+            }),
+            self.battery.map(|battery| {
+                (
+                    None,
+                    sign_of_the_battery(battery),
+                    told_of_the_battery(battery),
+                )
+            }),
         ]
         .into_iter()
         .flatten()
-        .map(|(sign, told)| {
+        .map(|(leaf, sign, told)| {
             let text = if are_brief { String::new() } else { sign.text };
 
-            let is_of_the_sound = sign.wheeled.is_some();
             let sign = Element::Sign(Sign { text, ..sign }).told(told);
 
-            if is_of_the_sound {
-                sign.raises(sound::NAME)
-            } else {
-                sign
+            match leaf {
+                Some(leaf) => sign.raises(leaf),
+                None => sign,
             }
         })
         .collect()
@@ -148,9 +162,7 @@ fn sign_of_the_network(network: &Network) -> Sign<Message> {
     let icon = match network.link {
         Link::Cut | Link::Joining => Icon::Cut,
         Link::Wired => Icon::Cable,
-        Link::Wireless { strength: ..=33 } => Icon::Faint,
-        Link::Wireless { strength: ..=66 } => Icon::Fair,
-        Link::Wireless { .. } => Icon::Strong,
+        Link::Wireless { strength } => network::icon_of(strength),
     };
 
     let tone = match network.link {

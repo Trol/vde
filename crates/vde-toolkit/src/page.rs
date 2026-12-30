@@ -56,6 +56,7 @@ pub enum Deed<M> {
     Type {
         key: String,
         field: Rect,
+        is_secret: bool,
         typed: Turned<M, String>,
         entered: Option<M>,
     },
@@ -969,9 +970,11 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
 
         let written = TextField::with(&typing.text);
+        let written = self.look.fields.get(&typing.key).unwrap_or(&written);
+        let hidden = typing.is_secret.then(|| written.hidden());
 
         draw_field(
-            self.look.fields.get(&typing.key).unwrap_or(&written),
+            hidden.as_ref().unwrap_or(written),
             field,
             &typing.unless_typed,
             is_focused,
@@ -982,6 +985,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let deed = Deed::Type {
             key: typing.key.clone(),
             field,
+            is_secret: typing.is_secret,
             typed: typing.typed.clone(),
             entered: typing.entered.clone(),
         };

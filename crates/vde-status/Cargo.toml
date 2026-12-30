@@ -15,6 +15,7 @@ thiserror.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+parking_lot.workspace = true
 zbus = { workspace = true, features = ["p2p", "service"] }
 
 [lints]

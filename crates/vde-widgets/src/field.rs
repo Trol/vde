@@ -2,6 +2,8 @@ use std::ops::Range;
 
 use vde_core::{Key, KeyEvent, Modifiers, Stroke};
 
+const HIDDEN: char = '•';
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextField {
     pub text: String,
@@ -20,6 +22,24 @@ impl TextField {
 
     pub fn before_the_cursor(&self) -> &str {
         &self.text[..self.cursor]
+    }
+
+    #[must_use]
+    pub fn hidden(&self) -> Self {
+        let place = |place: usize| self.text[..place].chars().count() * HIDDEN.len_utf8();
+
+        Self {
+            text: self.text.chars().map(|_| HIDDEN).collect(),
+            cursor: place(self.cursor),
+            anchor: self.anchor.map(place),
+        }
+    }
+
+    pub fn place_of_the_hidden(&self, place: usize) -> usize {
+        self.text
+            .char_indices()
+            .nth(place / HIDDEN.len_utf8())
+            .map_or(self.text.len(), |(place, _)| place)
     }
 
     pub fn select_all(&mut self) {
@@ -295,5 +315,19 @@ mod tests {
 
         assert_eq!(field.text, "");
         assert_eq!(field.selected(), None);
+    }
+
+    #[test]
+    fn a_hidden_text_is_as_long_and_its_cursor_is_where_it_was() {
+        let mut field = TextField::with("pässword");
+
+        field.put_the_cursor(3, false);
+
+        let hidden = field.hidden();
+
+        assert_eq!(hidden.text, "••••••••");
+        assert_eq!(hidden.before_the_cursor(), "••");
+        assert_eq!(field.place_of_the_hidden(6), 3);
+        assert_eq!(field.place_of_the_hidden(24), field.text.len());
     }
 }
