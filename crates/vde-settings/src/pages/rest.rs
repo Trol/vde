@@ -16,13 +16,21 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         sheet.group("Power", vec![profile_row(profiles)]);
     }
 
-    let sleep = screen_and_sleep(sheet);
-    let battery = battery(sheet, app.can_hibernate);
-    let lid = lid(sheet);
+    let sleep = screen_and_sleep(sheet, app.has_a_battery);
 
     sheet.group("Screen and sleep", sleep);
-    sheet.group("Battery", battery);
-    sheet.group("Lid", lid);
+
+    if app.has_a_battery {
+        let battery = battery(sheet, app.can_hibernate);
+
+        sheet.group("Battery", battery);
+    }
+
+    if app.has_a_lid {
+        let lid = lid(sheet);
+
+        sheet.group("Lid", lid);
+    }
 }
 
 fn profile_row(profiles: &PowerProfiles) -> Row {
@@ -53,11 +61,11 @@ fn profile_row(profiles: &PowerProfiles) -> Row {
     )
 }
 
-fn screen_and_sleep(sheet: &mut Sheet) -> Vec<Row> {
+fn screen_and_sleep(sheet: &mut Sheet, has_a_battery: bool) -> Vec<Row> {
     const SCREEN_MINUTES: [u32; 9] = [1, 2, 5, 10, 15, 30, 45, 60, 120];
     const SLEEP_MINUTES: [u32; 9] = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 
-    vec![
+    let mut rows = vec![
         sheet.drops(
             "Turn the screens off",
             "",
@@ -69,19 +77,29 @@ fn screen_and_sleep(sheet: &mut Sheet) -> Vec<Row> {
             "The password is asked for then, and after the machine slept",
             |settings| &mut settings.rest.locks,
         ),
-        sheet.drops(
+    ];
+
+    if has_a_battery {
+        rows.push(sheet.drops(
             "Sleep on battery",
             "",
             minutes(&SLEEP_MINUTES),
             |settings| &mut settings.rest.sleeps_on_battery,
-        ),
-        sheet.drops(
-            "Sleep when plugged in",
-            "",
-            minutes(&SLEEP_MINUTES),
-            |settings| &mut settings.rest.sleeps_on_power,
-        ),
-    ]
+        ));
+    }
+
+    let plugged_in = if has_a_battery {
+        "Sleep when plugged in"
+    } else {
+        "Go to sleep"
+    };
+
+    rows.push(
+        sheet.drops(plugged_in, "", minutes(&SLEEP_MINUTES), |settings| {
+            &mut settings.rest.sleeps_on_power
+        }),
+    );
+    rows
 }
 
 fn battery(sheet: &mut Sheet, can_hibernate: bool) -> Vec<Row> {
@@ -159,6 +177,8 @@ mod tests {
     fn power_profiles_are_shown_only_when_the_service_is_present() {
         let without = SettingsApp {
             settings: Settings::default(),
+            has_a_battery: true,
+            has_a_lid: true,
             ..SettingsApp::default()
         };
 
@@ -189,5 +209,15 @@ mod tests {
         };
 
         assert!(rows[0].is_about(&["profile".to_owned()]));
+    }
+
+    #[test]
+    fn what_a_machine_has_not_got_is_not_offered() {
+        let on_a_desk = SettingsApp {
+            settings: Settings::default(),
+            ..SettingsApp::default()
+        };
+
+        assert_eq!(group_names(&on_a_desk), ["Screen and sleep"]);
     }
 }

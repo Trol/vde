@@ -500,7 +500,7 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
     let fit_row = match app.wallpaper_screen.clone() {
         None => sheet.choice(
             "Fit",
-            "How a picture fills the screen",
+            "How the wallpaper fills the screen",
             &FITTINGS,
             |settings| &mut settings.wallpaper.fitting,
         ),
@@ -548,10 +548,10 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
 
             Row::of(
                 "Fit",
-                "How a picture fills the screen",
+                "How the wallpaper fills the screen",
                 Element::setting(
                     "Fit",
-                    "How a picture fills the screen",
+                    "How the wallpaper fills the screen",
                     Setting::Choice {
                         chosen: FITTINGS.iter().position(|(_, value)| *value == current),
                         options,

@@ -1,3 +1,5 @@
+use std::hash::Hash;
+
 use vde_core::{Key, KeyEvent, Modifiers, Stroke};
 
 use super::{Entry, Picked};
@@ -364,7 +366,13 @@ impl<T> Entry<T> {
         self.chords.first().filter(|chord| *chord != Self::LEADS_ON)
     }
 
-    fn draw_in_a_menu(&self, place: usize, row: Rect, is_chosen: bool, on: &mut Sketch<'_>) {
+    pub fn draw_in_a_menu(
+        &self,
+        place: impl Hash,
+        row: Rect,
+        is_chosen: bool,
+        on: &mut Sketch<'_>,
+    ) {
         const TURN: f32 = 10.0;
 
         let wear = *on.wear;

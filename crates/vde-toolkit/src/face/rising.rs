@@ -429,8 +429,20 @@ impl<A: App> Face<A> {
         }
     }
 
+    fn around_a_leaf(&self, name: &str) -> (f32, f32) {
+        const AROUND_A_LIST: f32 = 5.0;
+
+        let around = if self.app.is_a_list(name) {
+            AROUND_A_LIST
+        } else {
+            AROUND_A_LEAF
+        };
+
+        (around, around)
+    }
+
     fn card_of(&self, open: &Open<A::Message>) -> Rect {
-        let around = (AROUND_A_LEAF, AROUND_A_LEAF);
+        let around = self.around_a_leaf(open.name);
         let measure = self.measure_for_what_is_raised();
         let width = measure.of(open.leaf.wide).round();
         let tallest = measure.of(open.leaf.tallest);
@@ -484,15 +496,21 @@ impl<A: App> Face<A> {
                 let card = put.unwrap_or_else(|| self.card_of(open));
 
                 on.enter(Entrance::Menu, (0.0, 0.0));
-                on.card(card, wear.ground, on.of(12.0));
+
+                if self.app.is_a_list(open.name) {
+                    on.card(card, wear.raised, on.of(9.0));
+                } else {
+                    on.card(card, wear.ground, on.of(12.0));
+                }
 
                 let page = Page::drawn(
                     &open.leaf.view,
                     card,
                     self.scrolled,
                     &Look {
-                        around: (AROUND_A_LEAF, AROUND_A_LEAF),
+                        around: self.around_a_leaf(open.name),
                         is_in_the_middle: false,
+                        is_a_list: self.app.is_a_list(open.name),
                         pointed: self.pointed,
                         focused: self.focused,
                         is_led_by_keys: self.is_led_by_keys,

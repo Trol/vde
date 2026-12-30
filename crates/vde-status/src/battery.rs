@@ -32,6 +32,10 @@ struct Cell {
 }
 
 impl Battery {
+    pub fn is_here() -> bool {
+        Self::within(Path::new(SUPPLIES)).is_some()
+    }
+
     pub fn watched(told: impl Fn(Option<Self>) -> bool + Send + 'static) {
         const LOOKS_AGAIN: Duration = Duration::from_secs(60);
 
@@ -222,6 +226,17 @@ impl Cell {
             },
         })
     }
+}
+
+pub fn has_a_lid() -> bool {
+    const DEVICES: &str = "/sys/bus/acpi/devices";
+    const LID: &str = "PNP0C0D";
+
+    fs::read_dir(DEVICES).is_ok_and(|devices| {
+        devices
+            .flatten()
+            .any(|device| device.file_name().to_string_lossy().starts_with(LID))
+    })
 }
 
 #[cfg(test)]

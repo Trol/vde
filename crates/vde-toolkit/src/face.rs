@@ -906,6 +906,7 @@ impl<A: App> Face<A> {
                             ..
                         }
                     ),
+                    is_a_list: false,
                     pointed,
                     focused: self.focused.filter(|_| !is_covered),
                     is_led_by_keys: self.is_led_by_keys,

@@ -91,6 +91,10 @@ pub trait App {
         None
     }
 
+    fn is_a_list(&self, _leaf: &str) -> bool {
+        false
+    }
+
     fn lies(&mut self, _marked: &[(String, vde_core::Rect)]) {}
 
     fn leaf_turned(

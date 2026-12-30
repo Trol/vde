@@ -385,7 +385,7 @@ mod tests {
     #[test]
     fn the_lock_drops_its_password_on_right_wrong_clear_and_locking_anew() {
         let (way, unlocked, folder) = test_way("paths", r#"[ "$(tr -d '\0')" = "open" ]"#);
-        let mut lock = Lock::new(way.clone());
+        let mut lock = Lock::new(way.clone(), None);
         let mut desk = Desk::default();
 
         lock.update(Message::Typed(Secret::of("cleared")), &mut desk);
@@ -423,7 +423,7 @@ mod tests {
 
         assert!(unlocked.load(Ordering::Acquire));
 
-        let anew = Lock::new(way);
+        let anew = Lock::new(way, None);
 
         assert!(anew.typed.is_empty());
 

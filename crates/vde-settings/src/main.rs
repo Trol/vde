@@ -15,10 +15,10 @@ use vde_config::{Lock, Notifiers, Page, Screen, Settings, Trial};
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Picture, Size};
 use vde_programs::Dress;
-use vde_status::{Leaving, PowerProfiles, Profiles};
+use vde_status::{Battery, Leaving, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
-    App, Desk, Element, Frame, Item, Leaf, Spot, Stroke, Text, Tone, render::Fonts, widgets,
+    App, Desk, Element, Frame, Leaf, Spot, Stroke, Text, Tone, render::Fonts, widgets,
 };
 use vde_work::{Asked, Choosing, Chosen, Rule, Sort, answered_by};
 
@@ -72,6 +72,8 @@ pub struct SettingsApp {
     profiles: Option<Profiles>,
     pub power_profiles: Option<PowerProfiles>,
     pub can_hibernate: bool,
+    pub has_a_battery: bool,
+    pub has_a_lid: bool,
     is_kept: bool,
     icon: Option<Picture>,
     keeping: Option<Child>,
@@ -427,6 +429,9 @@ impl App for SettingsApp {
             Self::look_for_notifiers(desk);
         }
 
+        self.has_a_battery = Battery::is_here();
+        self.has_a_lid = has_a_lid();
+
         let of_profiles = desk.post();
 
         self.profiles = Some(Profiles::watched(move |profiles| {
@@ -495,7 +500,7 @@ impl App for SettingsApp {
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
         const MOST: usize = 300;
         const FEW: usize = 10;
-        const WIDE: f32 = 260.0;
+        const WIDE: f32 = 240.0;
         const TALLEST: f32 = 420.0;
 
         if name == accent::OWN {
@@ -527,23 +532,19 @@ impl App for SettingsApp {
             .chain(then)
             .take(MOST)
             .map(|(text, means)| {
-                let icon = if chosen.is_none() {
-                    None
-                } else if chosen == Some(text.as_str()) {
-                    Some(widgets::Icon::Check)
-                } else {
-                    Some(widgets::Icon::Blank)
-                };
+                let is_chosen = chosen == Some(text.as_str());
 
-                Element::Item(Item {
-                    icon,
-                    picture: None,
+                Element::Entry(widgets::Entry {
+                    means,
+                    icon: if is_chosen {
+                        widgets::Icon::Check
+                    } else {
+                        widgets::Icon::Blank
+                    },
                     text,
-                    tone: Tone::Plain,
                     about: String::new(),
-                    is_chosen: false,
-                    means: Some(means),
-                    menu: None,
+                    chords: Vec::new(),
+                    marked: None,
                 })
             })
             .collect();
@@ -559,6 +560,10 @@ impl App for SettingsApp {
             wide: WIDE,
             tallest: TALLEST,
         })
+    }
+
+    fn is_a_list(&self, leaf: &str) -> bool {
+        leaf != accent::OWN
     }
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, _: &mut Desk<Message>) {

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use vde_core::{Chord, KeyEvent, Rgb, Secret};
 use vde_widgets::{
-    Glider, Icon, Ink, Measure, Number, Rect, SecretField, Size, Sketch, Style, TextField,
+    Entry, Glider, Icon, Ink, Measure, Number, Rect, SecretField, Size, Sketch, Style, TextField,
     draw_bound, draw_choice, draw_field, draw_secret_field, draw_slider, draw_switch, draw_undo,
     mixed, named, options_in, track_of, width_of_chords,
 };
@@ -33,6 +33,7 @@ const PROGRESS: f32 = 6.0;
 const BETWEEN_ITEMS: f32 = 2.0;
 const ROW: f32 = 34.0;
 const LINE: f32 = 30.0;
+const ENTRY: f32 = 30.0;
 const TOLD_ROW: f32 = 50.0;
 const CONTROL: f32 = 28.0;
 const ICON: f32 = 14.0;
@@ -92,6 +93,7 @@ pub type Regions = HashMap<String, f32>;
 pub struct Look<'a> {
     pub around: (f32, f32),
     pub is_in_the_middle: bool,
+    pub is_a_list: bool,
     pub pointed: Option<(f32, f32)>,
     pub focused: Option<u64>,
     pub is_led_by_keys: bool,
@@ -245,7 +247,11 @@ impl<M: Clone> Page<M> {
             )
         };
         let outer = on.clip_within(view);
-        let behind = on.wear.ground;
+        let behind = if look.is_a_list {
+            on.wear.raised
+        } else {
+            on.wear.ground
+        };
         let mut pen = Pen {
             on,
             look,
@@ -494,6 +500,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Picture(picture, _) => self.on.picture(rect, picture),
             Element::Button(button) => self.draw_button(button, rect, who),
             Element::Item(item) => self.draw_item(item, rect, who),
+            Element::Entry(entry) => self.draw_an_entry(entry, rect, who),
             Element::Tile(tile) => self.draw_tile(tile, rect, who),
             Element::Sign(sign) => self.draw_sign(sign, rect, who),
             Element::Cell(cell) => self.draw_cell(cell, rect, who),
@@ -1483,6 +1490,17 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.target(who, rect, deed, None);
     }
 
+    fn draw_an_entry(&mut self, entry: &Entry<M>, rect: Rect, who: u64) {
+        if self.is_seen(rect) {
+            let is_chosen =
+                self.is_pointed(rect) || self.look.is_led_by_keys && self.look.focused == Some(who);
+
+            entry.draw_in_a_menu(who, rect, is_chosen, self.on);
+        }
+
+        self.target(who, rect, Deed::Say(entry.means.clone()), None);
+    }
+
     fn draw_item(&mut self, item: &Item<M>, rect: Rect, who: u64) {
         const CHEVRON: f32 = 12.0;
 
@@ -1878,8 +1896,17 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.take_what_is_secret(typing, rect, field);
     }
 
+    fn ground_of_a_field(&self) -> Rgb {
+        if self.behind == self.on.wear.raised {
+            self.on.wear.ground
+        } else {
+            self.on.wear.raised
+        }
+    }
+
     fn draw_field_frame(&mut self, rect: Rect, icon: Option<Icon>, is_focused: bool) -> Rect {
         let wear = *self.on.wear;
+        let ground = self.ground_of_a_field();
         let radius = self.on.of(RADIUS);
         let aside = self.on.of(ASIDE);
 
@@ -1889,7 +1916,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..rect
         };
 
-        self.on.fill(rect, wear.raised, radius);
+        self.on.fill(rect, ground, radius);
 
         if is_focused {
             let thin = self.on.thin();
@@ -1904,7 +1931,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 ..field
             };
 
-            self.on.icon_within(at, ICON, icon, wear.faint, wear.raised);
+            self.on.icon_within(at, ICON, icon, wear.faint, ground);
             field.x += side + aside;
             field.width = (field.width - side - aside).max(0.0);
         }
@@ -1913,7 +1940,7 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 
     fn write_in(&mut self, typing: &Typing<M>, field: Rect, is_focused: bool) {
-        let behind = self.on.wear.raised;
+        let behind = self.ground_of_a_field();
         let fallback;
         let written = match self.look.fields.get(&typing.key) {
             Some(Field::Plain(written)) => written,
@@ -1940,7 +1967,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         field: Rect,
         is_focused: bool,
     ) {
-        let behind = self.on.wear.raised;
+        let behind = self.ground_of_a_field();
         let fallback;
         let written = match self.look.fields.get(&typing.key) {
             Some(Field::Secret(written)) => written,
@@ -2165,6 +2192,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
 
         Element::Prose(_)
         | Element::Item(_)
+        | Element::Entry(_)
         | Element::Line(_)
         | Element::Heads(_)
         | Element::Crumbs(..)
@@ -2243,6 +2271,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
 
         Element::Pill(_) => row(plates::PILL),
         Element::Item(_) => row(ROW),
+        Element::Entry(_) => row(ENTRY),
         Element::Line(_) => row(LINE),
         Element::Heads(_) | Element::Crumbs(..) => row(CONTROL),
         Element::Setting { about, .. } if about.is_empty() => row(ROW),
@@ -2295,6 +2324,7 @@ fn gaps<M>(all: &[Element<M>], measure: &Measure) -> Vec<f32> {
         .zip(all)
         .map(|(before, element)| match before {
             None => 0.0,
+            Some(before) if is_an_entry(before) && is_an_entry(element) => 0.0,
 
             Some(before)
                 if (is_an_item(before) && is_an_item(element))
@@ -2371,10 +2401,18 @@ fn takes_what_is_left<M>(element: &Element<M>) -> bool {
 fn is_an_item<M>(element: &Element<M>) -> bool {
     match element.bare() {
         Element::Middle(inner) => is_an_item(inner),
-        Element::Item(_) | Element::Tile(_) | Element::Spot(_) | Element::Plate(_) => true,
+        Element::Item(_)
+        | Element::Entry(_)
+        | Element::Tile(_)
+        | Element::Spot(_)
+        | Element::Plate(_) => true,
         Element::AtMost(_, inner) => is_an_item(inner),
         _ => false,
     }
+}
+
+fn is_an_entry<M>(element: &Element<M>) -> bool {
+    matches!(element.bare(), Element::Entry(_))
 }
 
 fn is_a_sign<M>(element: &Element<M>) -> bool {
@@ -2539,6 +2577,7 @@ mod tests {
             &Look {
                 around: (0.0, 0.0),
                 is_in_the_middle: false,
+                is_a_list: false,
                 pointed: None,
                 focused: None,
                 is_led_by_keys: false,
