@@ -425,7 +425,7 @@ impl History {
 
             let mut left = within.x;
 
-            for (key, does) in [("1–9", "Paste"), ("→", "Look")] {
+            for (key, does) in [("1–9", "Paste"), ("Space", "Look")] {
                 if does == "Paste" && self.recent.is_empty() {
                     continue;
                 }
