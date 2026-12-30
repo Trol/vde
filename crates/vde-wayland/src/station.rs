@@ -9,6 +9,10 @@ use wayland_client::{
     protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 };
 use wayland_protocols::xdg::shell::client::xdg_surface::XdgSurface;
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1},
+    zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1},
+};
 
 use crate::{Error, Result, popup::Raised, state::State};
 
@@ -19,15 +23,17 @@ pub enum Station {
     Overlay,
     Notices,
     Lock,
+    Cover,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct Screen(pub(crate) u32);
 
 #[derive(Clone, Debug)]
 pub(crate) enum Frame {
     Window(XdgSurface),
     Part(VdeShellSurfaceV1),
+    Cover(ZwlrLayerSurfaceV1),
     Popup(Raised),
 }
 
@@ -38,7 +44,7 @@ impl Frame {
                 window.set_window_geometry(left, top, width, height);
             }
 
-            Self::Part(_) => {}
+            Self::Part(_) | Self::Cover(_) => {}
         }
     }
 
@@ -49,6 +55,7 @@ impl Frame {
             }
 
             Self::Part(part) => part.ack_configure(serial),
+            Self::Cover(cover) => cover.ack_configure(serial),
         }
     }
 
@@ -56,6 +63,7 @@ impl Frame {
         match self {
             Self::Window(window) => window.destroy(),
             Self::Part(part) => part.destroy(),
+            Self::Cover(cover) => cover.destroy(),
 
             Self::Popup(Raised { shell, popup, .. }) => {
                 popup.destroy();
@@ -72,29 +80,71 @@ impl Station {
         surface: &WlSurface,
         globals: &GlobalList,
         queue: &QueueHandle<State>,
-    ) -> Result<VdeShellSurfaceV1> {
+    ) -> Result<Frame> {
         const OUTPUT: u32 = 1;
+
+        let output: WlOutput = globals.registry().bind(screen.0, OUTPUT, queue, ());
+
+        let is_a_part = || {
+            globals.contents().with_list(|offered| {
+                offered
+                    .iter()
+                    .any(|global| global.interface == VdeShellV1::interface().name)
+            })
+        };
+
+        if self == Self::Cover || self == Self::Overlay && !is_a_part() {
+            return covered(surface, &output, globals, queue).map(Frame::Cover);
+        }
 
         let shell: VdeShellV1 = globals
             .bind(queue, 1..=1, ())
             .map_err(|_| Error::NotOffered {
                 interface: VdeShellV1::interface().name,
             })?;
-        let output: WlOutput = globals.registry().bind(screen.0, OUTPUT, queue, ());
-
         let part = match self {
             Self::Wallpaper => shell.get_wallpaper(surface, &output, queue, ()),
             Self::Notices => shell.get_notices(surface, &output, queue, ()),
             Self::Overlay => shell.get_overlay(surface, &output, queue, ()),
-            Self::Lock => shell.get_lock(surface, &output, queue, ()),
+            Self::Lock | Self::Cover => shell.get_lock(surface, &output, queue, ()),
             Self::Panel { edge, thickness } => {
                 shell.get_panel(surface, &output, named(edge), thickness, queue, ())
             }
         };
 
         shell.destroy();
-        Ok(part)
+        Ok(Frame::Part(part))
     }
+}
+
+fn covered(
+    surface: &WlSurface,
+    output: &WlOutput,
+    globals: &GlobalList,
+    queue: &QueueHandle<State>,
+) -> Result<ZwlrLayerSurfaceV1> {
+    const OVER_EVERYTHING: i32 = -1;
+
+    let shell: ZwlrLayerShellV1 =
+        globals
+            .bind(queue, 3..=4, ())
+            .map_err(|_| Error::NotOffered {
+                interface: ZwlrLayerShellV1::interface().name,
+            })?;
+    let cover = shell.get_layer_surface(
+        surface,
+        Some(output),
+        Layer::Overlay,
+        "cover".to_owned(),
+        queue,
+        (),
+    );
+
+    cover.set_anchor(Anchor::all());
+    cover.set_exclusive_zone(OVER_EVERYTHING);
+    cover.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+    shell.destroy();
+    Ok(cover)
 }
 
 const fn named(edge: Edge) -> vde_shell_v1::Edge {

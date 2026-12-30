@@ -5,6 +5,7 @@ mod copying;
 mod error;
 mod folder;
 mod helper;
+mod leave;
 mod said;
 #[cfg(test)]
 mod scratch;
@@ -20,6 +21,7 @@ pub use crate::{
     error::{Error, Result},
     folder::{Entry, Folder, Space, UNKNOWN, name_of, title_of},
     helper::{Answer, Helper, join, part_with, serve, serve_shares},
+    leave::{Granted, Leave},
     share::{ToJoin, is_a_joined_share},
     trouble::{Trouble, Why},
     work::{Done, Outcome, Way, Work, is_on_the_same_drive},

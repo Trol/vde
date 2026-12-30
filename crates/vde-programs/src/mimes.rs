@@ -225,12 +225,16 @@ fn of_what_it_holds(start: &[u8]) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, process};
+    use std::{env, fs, process, thread};
 
     use super::{Mimes, of_what_it_holds};
 
     fn mimes() -> Mimes {
-        let folder = env::temp_dir().join(format!("vde-mimes-{}", process::id()));
+        let folder = env::temp_dir().join(format!(
+            "vde-mimes-{}-{:?}",
+            process::id(),
+            thread::current().id()
+        ));
 
         fs::create_dir_all(&folder).unwrap();
         fs::write(

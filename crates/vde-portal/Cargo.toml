@@ -11,6 +11,7 @@ thiserror.workspace = true
 vde-config.workspace = true
 vde-core.workspace = true
 vde-theme.workspace = true
+vde-wayland.workspace = true
 vde-work.workspace = true
 zbus = { workspace = true, features = ["service"] }
 

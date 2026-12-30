@@ -1,23 +1,21 @@
 use std::{
     collections::HashMap,
-    env, io,
+    io,
     os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    sync::Arc,
 };
 
-use parking_lot::Mutex;
 use vde_core::address_of;
 use vde_work::{Ask, Choosing, Chosen, Rule, Sort, Wanted};
 use zbus::{OwnedVariant, Variant};
 
+use crate::programs::{Asked, answered_by};
+
 pub type Options = HashMap<String, OwnedVariant>;
 pub type Results = HashMap<&'static str, Variant<'static>>;
-pub type Asked = Arc<Mutex<Option<Child>>>;
 
 type SentSort = (String, Vec<(u32, String)>);
-type SentAsk = (String, String, Vec<(String, String)>, String);
+pub type SentAsk = (String, String, Vec<(String, String)>, String);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum How {
@@ -111,29 +109,13 @@ pub fn told(chosen: &Chosen, asked: &Choosing, options: &Options) -> Results {
 }
 
 pub fn asks(choosing: &Choosing, asked: &Asked) -> io::Result<Option<Chosen>> {
-    const FILES: &str = "vde-files";
+    let mut told = Vec::new();
 
-    let program = env::current_exe()?.with_file_name(FILES);
-    let mut child = Command::new(program)
-        .arg(Choosing::ASKED_BY)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
+    choosing.told(&mut told)?;
 
-    *asked.lock() = Some(child);
+    let answer = answered_by("vde-files", [Choosing::ASKED_BY.to_owned()], &told, asked)?;
 
-    if let Some(stdin) = stdin {
-        choosing.told(stdin)?;
-    }
-
-    let chosen = stdout.and_then(|stdout| Chosen::heard(stdout).ok());
-
-    if let Some(mut child) = asked.lock().take() {
-        child.wait()?;
-    }
-
-    Ok(chosen)
+    Ok(answer.and_then(|answer| Chosen::heard(answer.as_slice()).ok()))
 }
 
 fn sort_of((name, rules): SentSort) -> Sort {
@@ -154,7 +136,7 @@ fn sort_of((name, rules): SentSort) -> Sort {
     }
 }
 
-fn ask_of((id, text, options, answer): SentAsk) -> Ask {
+pub fn ask_of((id, text, options, answer): SentAsk) -> Ask {
     let usual = options
         .first()
         .map_or_else(|| Ask::NO.to_owned(), |(id, _)| id.clone());
@@ -175,7 +157,7 @@ fn path_in(mut bytes: Vec<u8>) -> PathBuf {
     std::ffi::OsString::from_vec(bytes).into()
 }
 
-fn without_a_mnemonic(label: &str) -> String {
+pub fn without_a_mnemonic(label: &str) -> String {
     let mut told = String::new();
     let mut letters = label.chars();
 
@@ -190,7 +172,7 @@ fn without_a_mnemonic(label: &str) -> String {
     told
 }
 
-fn free_name(folder: &Path, name: &Path) -> PathBuf {
+pub fn free_name(folder: &Path, name: &Path) -> PathBuf {
     let path = folder.join(name.file_name().unwrap_or_default());
 
     if !path.exists() {

@@ -12,6 +12,7 @@ pub use crate::{
     command::{found, open, start},
     entry::{Entry, Group, Kind},
     error::{Error, Result},
+    folders::{own_folder, own_folder_said_in, own_folders},
     icons::{Icons, Shelf, icon_themes, pointer_themes},
     mimes::{FOLDER, Mimes},
     openers::Openers,

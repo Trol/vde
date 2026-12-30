@@ -1,4 +1,6 @@
 use std::{
+    env,
+    process::Command,
     sync::mpsc::{Receiver, RecvTimeoutError, channel},
     thread,
     time::{Duration, Instant},
@@ -7,7 +9,7 @@ use std::{
 use vde_status::{Brightness, Device, Said};
 use vde_toolkit::{
     Post,
-    wayland::{Knob, Knobs},
+    wayland::{Knob, Knobs, windows_seen},
 };
 
 use crate::Message;
@@ -56,6 +58,24 @@ pub fn watch(post: &Post<Message>) {
         }
     });
     thread::spawn(move || repeat(&heard, |knob| post.send(Message::Knob(knob))));
+}
+
+pub fn take_a_picture(what: &'static str) {
+    const SHOT: &str = "vde-shot";
+
+    thread::spawn(move || {
+        let Ok(program) = env::current_exe().map(|program| program.with_file_name(SHOT)) else {
+            return;
+        };
+        let seen = windows_seen().unwrap_or_default();
+        let seen = seen
+            .iter()
+            .flat_map(|window| ["--sees".to_owned(), window.to_string()]);
+
+        if let Ok(mut child) = Command::new(program).arg(what).args(seen).spawn() {
+            let _ = child.wait();
+        }
+    });
 }
 
 pub fn brighten(by: f32, told: impl FnOnce(Said) + Send + 'static) {

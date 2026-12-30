@@ -85,6 +85,14 @@ captures() {
     WAYLAND_DISPLAY=$(echo /run/user/*/wayland-0) timeout 10 /vde/programs/examples/capture "$@" | grep -q captured
 }
 
+takes_a_picture() {
+    local picture
+
+    picture=$(HOME=/tmp WAYLAND_DISPLAY=$(echo /run/user/*/wayland-0) timeout 10 /vde/programs/vde-shot screen --tell)
+    picture=${picture#file://}
+    [ "$(head -c 4 "${picture//%20/ }" | tail -c 3)" = PNG ]
+}
+
 has_shown_its_window() {
     grep -q shown /tmp/window
 }
@@ -161,6 +169,7 @@ open_a_window gpu
 check "a window drawn by the GPU is shown" has_shown_its_window
 check "the screen is captured into memory" captures
 check "the screen is captured by the GPU" captures gpu
+check "a picture of the screen is kept" takes_a_picture
 HOME=/root WAYLAND_DISPLAY=$(echo /run/user/*/wayland-0) /vde/programs/vde-files / &
 files=$!
 check "a program of VDE's own opens" stays_open

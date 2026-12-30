@@ -22,6 +22,9 @@ pub enum Knob {
     Stop,
     Next,
     Previous,
+    Picture,
+    PictureOfTheScreen,
+    PictureOfTheWindow,
 }
 
 #[derive(Debug)]
@@ -46,6 +49,9 @@ impl Knob {
             vde_knobs_v1::Knob::Stop => Self::Stop,
             vde_knobs_v1::Knob::Next => Self::Next,
             vde_knobs_v1::Knob::Previous => Self::Previous,
+            vde_knobs_v1::Knob::Picture => Self::Picture,
+            vde_knobs_v1::Knob::PictureOfTheScreen => Self::PictureOfTheScreen,
+            vde_knobs_v1::Knob::PictureOfTheWindow => Self::PictureOfTheWindow,
             _ => return None,
         })
     }

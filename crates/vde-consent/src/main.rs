@@ -1,6 +1,8 @@
 mod error;
+mod leave;
 
 use std::{
+    env, io,
     process::ExitCode,
     rc::Rc,
     sync::mpsc::{Receiver, channel},
@@ -10,8 +12,9 @@ use std::{
 use vde_core::{Chord, Key, Modifiers};
 use vde_status::{Consent, Heard, Person, Reply};
 use vde_toolkit::{App, Button, Command, Desk, Element, Item, Place, Tone, Typing, widgets::Icon};
+use vde_work::{Granted, Leave};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 struct Asking {
     about: String,
@@ -242,6 +245,18 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some(Leave::ASKED_BY) {
+        let leave =
+            Leave::heard(io::stdin().lock()).map_err(|source| Error::NotAsked { source })?;
+        let says = |granted: &Granted| {
+            if let Err(error) = granted.told(io::stdout().lock()) {
+                eprintln!("vde-consent: nobody heard that leave was given: {error}");
+            }
+        };
+
+        return Ok(vde_toolkit::run(leave::Asking::new(leave, says))?);
+    }
+
     let (asks, asked) = channel();
 
     Consent::watched(move |consent| asks.send(consent).is_ok());

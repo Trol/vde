@@ -1,9 +1,11 @@
 use std::time::Duration;
 
+use vde_core::Rect;
 use vde_input::Input;
 use vde_protocol::client::{
     vde_shell_v1::VdeShellV1,
     vde_window_v1::{self, State, VdeWindowV1},
+    vde_windows_seen_v1::{self, VdeWindowsSeenV1},
     vde_windows_v1::{self, VdeWindowsV1},
 };
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, event_created_child};
@@ -73,6 +75,32 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
     }
 }
 
+impl Dispatch<VdeWindowsSeenV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeWindowsSeenV1,
+        event: vde_windows_seen_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            vde_windows_seen_v1::Event::Window {
+                screen,
+                x,
+                y,
+                width,
+                height,
+                is_active,
+            } => heard
+                .seen
+                .push((screen, [x, y, width, height], is_active == 1)),
+            vde_windows_seen_v1::Event::Done => heard.news += 1,
+            _ => {}
+        }
+    }
+}
+
 impl Program {
     pub fn told(&self) -> Vec<(&str, State)> {
         self.heard
@@ -126,6 +154,44 @@ fn a_panel_hears_of_windows_that_are_open_that_open_and_that_close() {
     desk.talk(&mut panel);
 
     assert_eq!(panel.told(), [("Second", State::Active)]);
+}
+
+#[test]
+fn the_windows_that_are_seen_are_told_highest_first_and_where_they_are() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut panel = desk.let_in(PART);
+
+    let _first = program.named(&mut desk, "First");
+    let hidden = program.named(&mut desk, "Hidden");
+    let _last = program.named(&mut desk, "Last");
+
+    hidden.toplevel.set_minimized();
+    desk.talk(&mut program);
+    panel
+        .global::<VdeShellV1>()
+        .get_windows_seen(&panel.handle, ());
+    desk.talk(&mut panel);
+
+    let areas = desk.areas();
+    let seen: Vec<_> = areas
+        .iter()
+        .rev()
+        .zip([true, false])
+        .map(|(area, is_active)| {
+            let Rect { origin, size } = *area;
+
+            (
+                "DP-1".to_owned(),
+                [origin.x, origin.y, size.width, size.height],
+                is_active,
+            )
+        })
+        .collect();
+
+    assert_eq!(areas.len(), 2);
+    assert_eq!(panel.heard.seen, seen);
+    assert_eq!(panel.heard.news, 1);
 }
 
 #[test]

@@ -12,6 +12,9 @@ pub enum Knob {
     Stop,
     Next,
     Previous,
+    Picture,
+    PictureOfTheScreen,
+    PictureOfTheWindow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +41,13 @@ pub struct Shortcuts {
 }
 
 impl Knob {
+    pub const fn takes_a_picture(self) -> bool {
+        matches!(
+            self,
+            Self::Picture | Self::PictureOfTheScreen | Self::PictureOfTheWindow
+        )
+    }
+
     const fn of(key: KeyCode) -> Option<Self> {
         Some(match key {
             KeyCode::KEY_VOLUMEUP => Self::Louder,
@@ -101,7 +111,7 @@ impl Shortcuts {
                 is_super && !self.controls.contains(&true) && !self.alts.contains(&true);
         }
 
-        if let Some(knob) = Knob::of(key) {
+        if let Some(knob) = Knob::of(key).or_else(|| self.pictures_by(key)) {
             return Some(Command::Turn { knob, is_pressed });
         }
 
@@ -135,6 +145,18 @@ impl Shortcuts {
             .zip(CONSOLES)
             .find(|(_, known)| *known == key)
             .map(|(console, _)| Command::SwitchTo { console })
+    }
+
+    fn pictures_by(self, key: KeyCode) -> Option<Knob> {
+        (key == KeyCode::KEY_SYSRQ).then(|| {
+            if self.alts.contains(&true) {
+                Knob::PictureOfTheWindow
+            } else if self.shifts.contains(&true) {
+                Knob::PictureOfTheScreen
+            } else {
+                Knob::Picture
+            }
+        })
     }
 
     fn of_the_windows(&mut self, key: KeyCode) -> Option<Command> {
@@ -276,6 +298,28 @@ mod tests {
                 (KeyCode::KEY_VOLUMEUP, 0),
             ]),
             [turned(true), turned(false)]
+        );
+    }
+
+    #[test]
+    fn what_is_held_says_what_the_picture_is_of() {
+        const PRINT: KeyCode = KeyCode::KEY_SYSRQ;
+
+        let taken = |knob| {
+            [Command::Turn {
+                knob,
+                is_pressed: true,
+            }]
+        };
+
+        assert_eq!(typed(&[(PRINT, 1)]), taken(Knob::Picture));
+        assert_eq!(
+            typed(&[(KeyCode::KEY_RIGHTSHIFT, 1), (PRINT, 1)]),
+            taken(Knob::PictureOfTheScreen)
+        );
+        assert_eq!(
+            typed(&[(KeyCode::KEY_LEFTALT, 1), (PRINT, 1)]),
+            taken(Knob::PictureOfTheWindow)
         );
     }
 

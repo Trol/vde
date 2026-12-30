@@ -6,6 +6,10 @@ use super::Shell;
 
 impl Shell {
     pub fn is_turned(&mut self, knob: Knob, is_pressed: bool) -> bool {
+        if knob.takes_a_picture() && self.is_locked() {
+            return false;
+        }
+
         let Some(raw) = &self.knobs else {
             return false;
         };
@@ -20,6 +24,9 @@ impl Shell {
             Knob::Stop => vde_knobs_v1::Knob::Stop,
             Knob::Next => vde_knobs_v1::Knob::Next,
             Knob::Previous => vde_knobs_v1::Knob::Previous,
+            Knob::Picture => vde_knobs_v1::Knob::Picture,
+            Knob::PictureOfTheScreen => vde_knobs_v1::Knob::PictureOfTheScreen,
+            Knob::PictureOfTheWindow => vde_knobs_v1::Knob::PictureOfTheWindow,
         };
 
         if is_pressed {

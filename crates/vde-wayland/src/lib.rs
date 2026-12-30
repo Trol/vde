@@ -8,6 +8,7 @@ mod error;
 mod event;
 mod gate;
 mod given;
+mod keeping;
 mod keyboard;
 mod knobs;
 mod main_device;
@@ -15,9 +16,11 @@ mod open_windows;
 mod pointer;
 mod popup;
 mod screens;
+mod seen_windows;
 mod state;
 mod station;
 mod summons;
+mod taking;
 mod token;
 mod touch;
 mod transfer;
@@ -40,9 +43,11 @@ pub use crate::{
     open_windows::{OpenWindow, OpenWindows},
     popup::Spot,
     screens::{ModeHere, ScreenHere, screens_here},
+    seen_windows::{SeenWindow, windows_seen},
     state::{LINES_A_NOTCH, PIXELS_A_LINE},
     station::{Screen, Station},
     summons::{Bell, Choosing, Summons},
+    taking::Taken,
     token::token_to_come_to_the_front,
     transfer::{Arrived, Source},
     wake::Waker,

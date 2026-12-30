@@ -92,6 +92,10 @@
       <description summary="lists the windows that are open, and says what becomes of them"/>
       <arg name="id" type="new_id" interface="vde_windows_v1"/>
     </request>
+    <request name="get_windows_seen">
+      <description summary="says once where the windows are that are seen"/>
+      <arg name="id" type="new_id" interface="vde_windows_seen_v1"/>
+    </request>
   </interface>
   <interface name="vde_shell_surface_v1" version="1">
     <description summary="a surface the shell placed"/>
@@ -162,6 +166,9 @@
       <entry name="stop" value="7"/>
       <entry name="next" value="8"/>
       <entry name="previous" value="9"/>
+      <entry name="picture" value="10" summary="takes a picture of what is chosen on the screen"/>
+      <entry name="picture_of_the_screen" value="11"/>
+      <entry name="picture_of_the_window" value="12"/>
     </enum>
     <request name="destroy" type="destructor">
       <description summary="hears them no more"/>
@@ -173,6 +180,24 @@
     <event name="released">
       <description summary="says that a key was let go of"/>
       <arg name="knob" type="uint" enum="knob"/>
+    </event>
+  </interface>
+  <interface name="vde_windows_seen_v1" version="1">
+    <description summary="where the windows are that are seen, the highest first"/>
+    <request name="destroy" type="destructor">
+      <description summary="is done with it"/>
+    </request>
+    <event name="window">
+      <description summary="tells of a window, in pixels of the picture of its output"/>
+      <arg name="screen" type="string" summary="the name of the output"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="is_active" type="uint" summary="1 for the one that is typed into"/>
+    </event>
+    <event name="done">
+      <description summary="says that all were told"/>
     </event>
   </interface>
   <interface name="vde_windows_v1" version="1">

@@ -82,6 +82,10 @@ use wayland_protocols::{
         },
     },
 };
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::ZwlrLayerShellV1,
+    zwlr_layer_surface_v1::{self, ZwlrLayerSurfaceV1},
+};
 
 use crate::{
     Arrived, Can, Carried, Carrier, Configured, Event, Pointed, PointerButton, Sides, States,
@@ -310,6 +314,50 @@ impl Dispatch<XdgSurface, ()> for State {
     }
 }
 
+impl State {
+    fn is_placed(&mut self, serial: u32, (width, height): (u32, u32)) {
+        self.is_configured = true;
+        self.pending = Configured {
+            serial,
+            width: Some(width).filter(|width| *width > 0),
+            height: Some(height).filter(|height| *height > 0),
+            states: States {
+                is_full_screen: true,
+                is_active: true,
+                ..States::default()
+            },
+            can: Can::default(),
+        };
+        self.events.push(Event::Configured(self.pending));
+    }
+}
+
+impl Dispatch<ZwlrLayerSurfaceV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &ZwlrLayerSurfaceV1,
+        event: zwlr_layer_surface_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwlr_layer_surface_v1::Event::Configure {
+                serial,
+                width,
+                height,
+            } => state.is_placed(serial, (width, height)),
+
+            zwlr_layer_surface_v1::Event::Closed => {
+                state.is_configured = true;
+                state.events.push(Event::CloseAsked);
+            }
+
+            _ => {}
+        }
+    }
+}
+
 impl Dispatch<VdeShellSurfaceV1, ()> for State {
     fn event(
         state: &mut Self,
@@ -325,19 +373,7 @@ impl Dispatch<VdeShellSurfaceV1, ()> for State {
                 width,
                 height,
             } => {
-                state.is_configured = true;
-                state.pending = Configured {
-                    serial,
-                    width: Some(width).filter(|width| *width > 0),
-                    height: Some(height).filter(|height| *height > 0),
-                    states: States {
-                        is_full_screen: true,
-                        is_active: true,
-                        ..States::default()
-                    },
-                    can: Can::default(),
-                };
-                state.events.push(Event::Configured(state.pending));
+                state.is_placed(serial, (width, height));
             }
 
             vde_shell_surface_v1::Event::Closed => {
@@ -952,6 +988,7 @@ delegate_noop!(State: XdgWmDialogV1);
 delegate_noop!(State: XdgDialogV1);
 delegate_noop!(State: ZxdgImporterV2);
 delegate_noop!(State: ignore ZxdgImportedV2);
+delegate_noop!(State: ZwlrLayerShellV1);
 delegate_noop!(State: WlCompositor);
 delegate_noop!(State: WlRegion);
 delegate_noop!(State: ignore WlShm);

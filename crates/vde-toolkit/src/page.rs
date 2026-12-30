@@ -8,8 +8,8 @@ use vde_widgets::{
 
 use crate::{
     element::{
-        Button, Cell, Crumb, Drawn, Element, Head, Item, Line, Many, Menus, Setting, Sign, Takes,
-        Text, Tile, Tone, Turned, Typing, Way,
+        Button, Cell, Crumb, Drawn, Element, Head, Item, Line, Many, Menus, Setting, Sign, Stroke,
+        Takes, Text, Tile, Tone, Turned, Typing, Way,
     },
     face::Band,
     picking::Listed,
@@ -67,6 +67,10 @@ pub enum Deed<M> {
         is_secret: bool,
         typed: Turned<M, String>,
         entered: Option<M>,
+    },
+    Stroke {
+        area: Rect,
+        said: Turned<M, Stroke>,
     },
     Picks(Listed<M>),
     Pick {
@@ -335,6 +339,19 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             Element::Slider(number, slid) => self.draw_slider(number, slid, rect, who),
             Element::Typing(typing) => self.draw_typing(typing, rect),
+
+            Element::Stroked(said, inner) => {
+                self.draw(inner, rect, named((who, "stroked")));
+                self.target(
+                    who,
+                    rect,
+                    Deed::Stroke {
+                        area: rect,
+                        said: said.clone(),
+                    },
+                    None,
+                );
+            }
 
             Element::Drawn(drawn) => {
                 let outer = self.on.clip_within(rect);
@@ -1425,9 +1442,10 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
 
 fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
     match element {
-        Element::Told(_, inner) | Element::Raises(_, inner) | Element::Takes(_, inner) => {
-            wide(inner, measure)
-        }
+        Element::Told(_, inner)
+        | Element::Raises(_, inner)
+        | Element::Takes(_, inner)
+        | Element::Stroked(_, inner) => wide(inner, measure),
         Element::Tile(tile) => measure.of(tile.side),
         Element::Cell(cell) => measure.of(cell.side * 2.0),
         Element::Scrolled(_, inner) => wide(inner, measure),
@@ -1503,9 +1521,10 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
     let row = |least: f32| measure.of(least).max(measure.plain.height);
 
     match element {
-        Element::Told(_, inner) | Element::Raises(_, inner) | Element::Takes(_, inner) => {
-            tall(inner, width, measure)
-        }
+        Element::Told(_, inner)
+        | Element::Raises(_, inner)
+        | Element::Takes(_, inner)
+        | Element::Stroked(_, inner) => tall(inner, width, measure),
         Element::Tile(tile) => measure.of(tile.side),
         Element::Scrolled(..) => 0.0,
         Element::Cell(cell) => {

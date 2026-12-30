@@ -7,7 +7,7 @@ use super::{Face, Holding, Over, Press};
 use crate::{
     app::{App, Place, TabAsked},
     desk::Wish,
-    element::Turned,
+    element::{Stroke, Turned},
     page::Deed,
 };
 
@@ -210,6 +210,13 @@ impl<A: App> Face<A> {
                 if self.is_a_book() {
                     self.is_stale |=
                         self.with_the_panel(|panel, around| panel.point(at, around)) == Some(true);
+                } else if let Some((x, y)) = at
+                    && let Some(target) = self.page.at(x, y)
+                    && matches!(target.deed, Deed::Stroke { .. })
+                {
+                    let who = target.who;
+
+                    self.stroke(who, |across, down| Stroke::Over { across, down }, now);
                 }
             }
         }
@@ -239,6 +246,9 @@ impl<A: App> Face<A> {
 
         match holding {
             Holding::Slider(who) => self.slide(who, x, now),
+            Holding::Stroke(who) => {
+                self.stroke(who, |across, down| Stroke::Goes { across, down }, now);
+            }
             Holding::Letters(who) => self.put_the_cursor(who, x, true),
 
             Holding::PanelSlider => {
@@ -302,6 +312,18 @@ impl<A: App> Face<A> {
         {
             self.say(slid(wanted.value), now);
         }
+    }
+
+    fn stroke(&mut self, who: u64, how: impl Fn(f32, f32) -> Stroke, now: Instant) {
+        let (Some(Deed::Stroke { area, said }), Some((x, y))) = (self.deed(who), self.pointed)
+        else {
+            return;
+        };
+        let share =
+            |at: f32, from: f32, length: f32| ((at - from) / length.max(1.0)).clamp(0.0, 1.0);
+        let stroke = how(share(x, area.x, area.width), share(y, area.y, area.height));
+
+        self.say(said(stroke), now);
     }
 
     fn put_the_cursor(&mut self, who: u64, x: f32, keeps_the_other_end: bool) {
@@ -542,6 +564,11 @@ impl<A: App> Face<A> {
                 self.slide(who, x, now);
             }
 
+            (PointerButton::Left, Deed::Stroke { .. }) => {
+                self.holding = Some(Holding::Stroke(who));
+                self.stroke(who, |across, down| Stroke::Begins { across, down }, now);
+            }
+
             (PointerButton::Left, Deed::Type { key, .. }) => {
                 let key = key.clone();
 
@@ -624,6 +651,12 @@ impl<A: App> Face<A> {
 
             Some(Holding::Item { list, at, .. }) => self.let_go_of_an_item(list, at, now),
 
+            Some(Holding::Stroke(who)) => {
+                if let Some(Deed::Stroke { said, .. }) = self.deed(who) {
+                    self.say(said(Stroke::Ends), now);
+                }
+            }
+
             Some(Holding::PanelSlider) => {
                 let asked = self.with_the_panel(Panel::let_go);
 
@@ -705,6 +738,9 @@ impl<A: App> Face<A> {
 
         match self.page.at(inner_x, inner_y).map(|target| &target.deed) {
             Some(Deed::Type { .. }) => PointerShape::Text,
+            Some(Deed::Stroke { .. }) => {
+                PointerShape::named("crosshair").unwrap_or(PointerShape::Arrow)
+            }
             Some(Deed::Nothing | Deed::Pick { .. } | Deed::Picks(_)) | None => PointerShape::Arrow,
             Some(_) => PointerShape::Hand,
         }
@@ -757,6 +793,6 @@ impl<A: App> Face<A> {
 
         self.page
             .at(x, y)
-            .is_some_and(|target| matches!(target.deed, Deed::Slide { .. }))
+            .is_some_and(|target| matches!(target.deed, Deed::Slide { .. } | Deed::Stroke { .. }))
     }
 }

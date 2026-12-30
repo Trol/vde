@@ -1,0 +1,18 @@
+[package]
+name = "vde-shot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+futures-core.workspace = true
+jiff.workspace = true
+thiserror.workspace = true
+vde-core.workspace = true
+vde-picture.workspace = true
+vde-programs.workspace = true
+vde-toolkit.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

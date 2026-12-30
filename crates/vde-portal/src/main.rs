@@ -1,7 +1,11 @@
 mod error;
 mod files;
+mod leave;
+mod programs;
 mod service;
+mod shots;
 mod surroundings;
+mod wall;
 mod wishes;
 
 use std::process::ExitCode;

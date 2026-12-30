@@ -167,6 +167,14 @@ pub struct Typing<M> {
     pub entered: Option<M>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stroke {
+    Over { across: f32, down: f32 },
+    Begins { across: f32, down: f32 },
+    Goes { across: f32, down: f32 },
+    Ends,
+}
+
 #[derive(Clone)]
 pub struct Drawn {
     pub wide: Option<f32>,
@@ -204,6 +212,7 @@ pub enum Element<M> {
     Told(String, Box<Self>),
     Raises(&'static str, Box<Self>),
     Takes(Takes<M>, Box<Self>),
+    Stroked(Turned<M, Stroke>, Box<Self>),
     Progress(f32),
     Spread,
     Parting,
@@ -265,6 +274,7 @@ impl<M> fmt::Debug for Element<M> {
                 .field(inner)
                 .finish(),
             Self::Takes(_, inner) => formatter.debug_tuple("Takes").field(inner).finish(),
+            Self::Stroked(_, inner) => formatter.debug_tuple("Stroked").field(inner).finish(),
             Self::Progress(share) => formatter.debug_tuple("Progress").field(share).finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
@@ -307,6 +317,11 @@ impl<M> Element<M> {
             tone,
             ..Text::default()
         })
+    }
+
+    #[must_use]
+    pub fn stroked(self, said: impl Fn(Stroke) -> M + 'static) -> Self {
+        Self::Stroked(Rc::new(said), Box::new(self))
     }
 
     pub fn button(text: impl Into<String>, means: M) -> Self {

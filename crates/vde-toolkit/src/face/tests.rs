@@ -16,7 +16,7 @@ use super::Face;
 use crate::{
     app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
-    element::{Element, Item, Leaf, Line, Many, Setting, Sign, Tile, Tone},
+    element::{Element, Item, Leaf, Line, Many, Setting, Sign, Stroke, Tile, Tone},
     extent::Extent,
     page::Deed,
     picking::{Carried, Chosen, Pick, Picks},
@@ -298,6 +298,31 @@ impl App for Chooser {
     }
 }
 
+#[derive(Default)]
+struct Sheet {
+    strokes: Vec<Stroke>,
+}
+
+impl App for Sheet {
+    type Message = Stroke;
+
+    fn title(&self) -> String {
+        "Sheet".to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Cover
+    }
+
+    fn view(&self) -> Element<Stroke> {
+        Element::Spread.stroked(|stroke| stroke)
+    }
+
+    fn update(&mut self, stroke: Stroke, _: &mut Desk<Stroke>) {
+        self.strokes.push(stroke);
+    }
+}
+
 fn chooser() -> Face<Chooser> {
     let mut face = Face::new(
         Chooser::default(),
@@ -461,6 +486,36 @@ fn the_keys_walk_the_page_and_bring_what_they_reach_into_view() {
     press(&mut face, Key::Letter(' '), Modifiers::NONE);
 
     assert_eq!(face.app.pressed, [39, 38]);
+}
+
+#[test]
+fn a_stroke_is_told_from_where_it_begins_to_where_it_ends_in_shares_of_the_sheet() {
+    let mut face = face(Sheet::default());
+    let area = face.page.targets[0].rect;
+    let button = PointerButton::Left;
+    let at = |across: f32, down: f32| (area.x + across * area.width, area.y + down * area.height);
+
+    point(&mut face, at(0.25, 0.5));
+    assert_eq!(Some(face.shape()), PointerShape::named("crosshair"));
+
+    face.point(Pointed::Pressed { button, at: 0 }, Instant::now());
+    point(&mut face, at(0.5, 2.0));
+    face.point(Pointed::Released { button }, Instant::now());
+
+    let (across, down) = (0.25, 0.5);
+
+    assert_eq!(
+        face.app.strokes,
+        [
+            Stroke::Over { across, down },
+            Stroke::Begins { across, down },
+            Stroke::Goes {
+                across: 0.5,
+                down: 1.0
+            },
+            Stroke::Ends
+        ]
+    );
 }
 
 #[test]

@@ -150,6 +150,7 @@ struct Heard {
     asked: usize,
     turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,
     windows: Vec<watcher::Told>,
+    seen: Vec<(String, [i32; 4], bool)>,
     taken: Vec<capture::Taken>,
     idled: Vec<bool>,
     locks: Vec<locking::Locked>,

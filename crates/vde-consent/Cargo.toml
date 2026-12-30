@@ -7,8 +7,10 @@ license.workspace = true
 [dependencies]
 thiserror.workspace = true
 vde-core.workspace = true
+vde-picture.workspace = true
 vde-status.workspace = true
 vde-toolkit.workspace = true
+vde-work.workspace = true
 
 [lints]
 workspace = true

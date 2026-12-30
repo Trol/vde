@@ -1,5 +1,7 @@
+use vde_core::{Point, Rect};
 use vde_protocol::server::{
     vde_window_v1::{self, State, VdeWindowV1},
+    vde_windows_seen_v1::{self, VdeWindowsSeenV1},
     vde_windows_v1::VdeWindowsV1,
 };
 use vde_wm::WindowId;
@@ -136,6 +138,36 @@ impl Shell {
         }
     }
 
+    pub(super) fn tell_what_is_seen(&self, to: &VdeWindowsSeenV1) {
+        let focused = self.desktop.focused().map(|window| window.id);
+
+        for window in self.desktop.lowest_first().rev() {
+            let area = self.area_of_window(window);
+            let Some(screen) = self.screen_below(area) else {
+                continue;
+            };
+
+            let on_the_screen = screen.shown.scale.area(Rect {
+                origin: Point {
+                    x: area.origin.x - screen.area.origin.x,
+                    y: area.origin.y - screen.area.origin.y,
+                },
+                ..area
+            });
+
+            to.window(
+                screen.shown.name.clone(),
+                on_the_screen.origin.x,
+                on_the_screen.origin.y,
+                on_the_screen.size.width,
+                on_the_screen.size.height,
+                (focused == Some(window.id)).into(),
+            );
+        }
+
+        to.done();
+    }
+
     fn said_of_the_windows(&self) -> Vec<(WindowId, Said)> {
         let focused = self
             .desktop
@@ -184,6 +216,19 @@ impl Dispatch<VdeWindowsV1, ()> for Shell {
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &VdeWindowsV1, (): &()) {
         shell.watchers.retain(|watcher| watcher.raw != *raw);
+    }
+}
+
+impl Dispatch<VdeWindowsSeenV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &VdeWindowsSeenV1,
+        _: vde_windows_seen_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
     }
 }
 

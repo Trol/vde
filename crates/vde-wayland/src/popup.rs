@@ -40,7 +40,7 @@ impl Spot {
         let parent = match of {
             Frame::Window(window) => Some(window),
             Frame::Popup(raised) => Some(&raised.shell),
-            Frame::Part(_) => None,
+            Frame::Part(_) | Frame::Cover(_) => None,
         };
         let popup = shell.get_popup(parent, &positioner, queue, ());
 

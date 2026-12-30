@@ -9,7 +9,11 @@ use zbus::{
 
 use crate::{
     error::{Error, Result},
-    files::{self, Asked, How, Options, Results},
+    files::{self, How, Options, Results},
+    leave,
+    programs::Asked,
+    shots::{self, Shot},
+    wall,
     wishes::{self, Wishes},
 };
 
@@ -22,6 +26,14 @@ struct Told {
 }
 
 struct FileChooser;
+
+struct Screenshot;
+
+struct Access;
+
+struct AppChooser;
+
+struct Wallpaper;
 
 struct Request {
     asked: Asked,
@@ -132,16 +144,146 @@ impl FileChooser {
     }
 }
 
-async fn chosen(
+#[interface(name = "org.freedesktop.impl.portal.Screenshot")]
+impl Screenshot {
+    async fn screenshot(
+        &self,
+        handle: OwnedObjectPath,
+        _app_id: String,
+        _parent_window: String,
+        options: Options,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) -> (u32, Results) {
+        taken(server, handle, Shot::wanted(&options)).await
+    }
+
+    async fn pick_color(
+        &self,
+        handle: OwnedObjectPath,
+        _app_id: String,
+        _parent_window: String,
+        _options: Options,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) -> (u32, Results) {
+        taken(server, handle, Shot::Colour).await
+    }
+
+    #[zbus(property)]
+    fn available_targets(&self) -> u32 {
+        shots::TARGETS
+    }
+
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        3
+    }
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Access")]
+impl Access {
+    #[allow(clippy::too_many_arguments)]
+    async fn access_dialog(
+        &self,
+        handle: OwnedObjectPath,
+        _app_id: String,
+        _parent_window: String,
+        title: String,
+        subtitle: String,
+        body: String,
+        options: Options,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) -> (u32, Results) {
+        let asked = leave::to_do(title, subtitle, body, &options);
+        let done = done_in_turn(server, handle, move |closed| leave::given(&asked, closed));
+
+        answered(done.await.map(|granted| granted.map(leave::told)))
+    }
+}
+
+#[interface(name = "org.freedesktop.impl.portal.AppChooser")]
+impl AppChooser {
+    async fn choose_application(
+        &self,
+        handle: OwnedObjectPath,
+        _app_id: String,
+        _parent_window: String,
+        choices: Vec<String>,
+        options: Options,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) -> (u32, Results) {
+        let last = files::said(&options, "last_choice");
+        let done = done_in_turn(server, handle, move |closed| {
+            leave::program_for_it(choices, last, closed)
+        });
+
+        answered(done.await)
+    }
+
+    fn update_choices(&self, _handle: OwnedObjectPath, _choices: Vec<String>) {}
+
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        2
+    }
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Wallpaper")]
+impl Wallpaper {
+    #[zbus(name = "SetWallpaperURI")]
+    async fn set_wallpaper_uri(
+        &self,
+        handle: OwnedObjectPath,
+        app_id: String,
+        _parent_window: String,
+        uri: String,
+        options: Options,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) -> u32 {
+        let is_for_the_lock =
+            files::said::<String>(&options, "set-on").is_some_and(|place| place == "lockscreen");
+
+        if is_for_the_lock {
+            return Answered::Failed as u32;
+        }
+
+        let done = done_in_turn(server, handle, move |closed| {
+            wall::hung(&app_id, &uri, closed)
+        });
+
+        answered(done.await.map(|is_hung| is_hung.then(Results::new))).0
+    }
+}
+
+fn answered(done: std::result::Result<Option<Results>, impl std::error::Error>) -> (u32, Results) {
+    match done {
+        Ok(Some(results)) => (Answered::Chosen as u32, results),
+        Ok(None) => (Answered::Cancelled as u32, Results::new()),
+
+        Err(error) => {
+            eprintln!("vde-portal: nobody could be asked: {error}");
+            (Answered::Failed as u32, Results::new())
+        }
+    }
+}
+
+async fn done_in_turn<T: Send + 'static>(
     server: &ObjectServer,
     handle: OwnedObjectPath,
-    how: How,
-    title: String,
-    parent: String,
-    options: Options,
-) -> (u32, Results) {
+    work: impl FnOnce(&Asked) -> T + Send + 'static,
+) -> T {
+    static TURN: smol::lock::Mutex<()> = smol::lock::Mutex::new(());
+
+    let _turn = TURN.lock().await;
+
+    done_unless_closed(server, handle, work).await
+}
+
+async fn done_unless_closed<T: Send + 'static>(
+    server: &ObjectServer,
+    handle: OwnedObjectPath,
+    work: impl FnOnce(&Asked) -> T + Send + 'static,
+) -> T {
     let asked = Asked::default();
-    let choosing = files::wanted(how, &title, &parent, &options);
     let handle: ObjectPath<'_> = handle.into();
     let _ = server
         .at(
@@ -152,27 +294,52 @@ async fn chosen(
         )
         .await;
 
-    let (choosing, done) = smol::unblock(move || {
-        let done = files::asks(&choosing, &asked);
+    let done = smol::unblock(move || work(&asked)).await;
+
+    let _ = server.remove::<Request, _>(&handle).await;
+
+    done
+}
+
+async fn taken(server: &ObjectServer, handle: OwnedObjectPath, shot: Shot) -> (u32, Results) {
+    let done = done_in_turn(server, handle, move |asked| {
+        let seen = vde_wayland::windows_seen().unwrap_or_default();
+
+        shot.taken(&seen, asked)
+    })
+    .await;
+
+    match done {
+        Ok(Some(said)) => shot.told(&said).map_or_else(
+            || (Answered::Cancelled as u32, Results::new()),
+            |told| (Answered::Chosen as u32, told),
+        ),
+        Ok(None) => (Answered::Failed as u32, Results::new()),
+
+        Err(error) => {
+            eprintln!("vde-portal: no picture could be taken: {error}");
+            (Answered::Failed as u32, Results::new())
+        }
+    }
+}
+
+async fn chosen(
+    server: &ObjectServer,
+    handle: OwnedObjectPath,
+    how: How,
+    title: String,
+    parent: String,
+    options: Options,
+) -> (u32, Results) {
+    let choosing = files::wanted(how, &title, &parent, &options);
+    let (choosing, done) = done_unless_closed(server, handle, move |asked| {
+        let done = files::asks(&choosing, asked);
 
         (choosing, done)
     })
     .await;
 
-    let _ = server.remove::<Request, _>(&handle).await;
-
-    match done {
-        Ok(Some(chosen)) => (
-            Answered::Chosen as u32,
-            files::told(&chosen, &choosing, &options),
-        ),
-        Ok(None) => (Answered::Cancelled as u32, Results::new()),
-
-        Err(error) => {
-            eprintln!("vde-portal: files could not be chosen: {error}");
-            (Answered::Failed as u32, Results::new())
-        }
-    }
+    answered(done.map(|chosen| chosen.map(|chosen| files::told(&chosen, &choosing, &options))))
 }
 
 fn served<'a>(builder: Builder<'a>, wishes: &Arc<Mutex<Wishes>>) -> Builder<'a> {
@@ -180,7 +347,13 @@ fn served<'a>(builder: Builder<'a>, wishes: &Arc<Mutex<Wishes>>) -> Builder<'a> 
         wishes: Arc::clone(wishes),
     };
 
-    builder.serve_at(PLACE, told).serve_at(PLACE, FileChooser)
+    builder
+        .serve_at(PLACE, told)
+        .serve_at(PLACE, FileChooser)
+        .serve_at(PLACE, Screenshot)
+        .serve_at(PLACE, Access)
+        .serve_at(PLACE, AppChooser)
+        .serve_at(PLACE, Wallpaper)
 }
 
 pub fn offered(bus: Builder<'_>) -> Result<(Connection, Arc<Mutex<Wishes>>)> {

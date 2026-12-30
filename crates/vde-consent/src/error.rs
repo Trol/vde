@@ -1,7 +1,14 @@
+use std::io;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("it was not said what leave is asked for")]
+    NotAsked {
+        #[source]
+        source: io::Error,
+    },
     #[error(transparent)]
     Toolkit(#[from] vde_toolkit::Error),
 }

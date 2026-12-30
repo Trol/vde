@@ -1,6 +1,6 @@
 mod error;
 
-use std::{process::ExitCode, rc::Rc, sync::Arc, thread};
+use std::{env, process::ExitCode, rc::Rc, sync::Arc, thread};
 
 use parking_lot::Mutex;
 use vde_core::Picture;
@@ -9,13 +9,16 @@ use vde_toolkit::{
     App, Asking, Command, Desk, Element, Place, Ready,
     config::Settings,
     theme::Appearance,
-    wayland::{Choosing, Summons},
+    wayland::{Choosing, Summons, token_to_come_to_the_front},
     widgets::Icon,
 };
 
 use crate::error::Result;
 
+const CHOOSES: &str = "--choose";
+
 struct Launcher {
+    is_choosing: bool,
     programs: Vec<Entry>,
     pictures: Vec<Option<Picture>>,
     shelf: Arc<Mutex<Shelf>>,
@@ -59,7 +62,11 @@ impl App for Launcher {
 
     fn asks_for_a_command_by(&self) -> Option<Asking> {
         Some(Asking {
-            unless_typed: "Type the name of a program",
+            unless_typed: if self.is_choosing {
+                "Which program should open it?"
+            } else {
+                "Type the name of a program"
+            },
             nothing: "No program is called that",
         })
     }
@@ -87,6 +94,12 @@ impl App for Launcher {
             }
         };
 
+        if self.is_choosing {
+            say_which(&self.programs[place]);
+            desk.close();
+            return;
+        }
+
         match vde_programs::start(&self.programs[place], &vde_toolkit::said_to_a_new_program()) {
             Ok(()) => desk.close(),
 
@@ -95,6 +108,32 @@ impl App for Launcher {
                 desk.show_the_commands();
             }
         }
+    }
+}
+
+fn say_which(program: &Entry) {
+    println!("{}", program.id);
+
+    if let Some(token) = token_to_come_to_the_front() {
+        println!("{token}");
+    }
+}
+
+fn offered(ids: &[String]) -> Vec<Entry> {
+    let programs = most_used_first(vde_programs::all());
+    let place = |entry: &Entry| ids.iter().position(|id| *id == entry.id);
+    let mut offered: Vec<Entry> = programs
+        .iter()
+        .filter(|entry| place(entry).is_some())
+        .cloned()
+        .collect();
+
+    offered.sort_by_key(place);
+
+    if offered.is_empty() {
+        programs
+    } else {
+        offered
     }
 }
 
@@ -140,6 +179,20 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
+    let mut said = env::args().skip(1);
+
+    if said.next().as_deref() == Some(CHOOSES) {
+        let ready = Ready::new()?;
+
+        return Ok(ready.run(Launcher {
+            is_choosing: true,
+            programs: offered(&said.collect::<Vec<_>>()),
+            pictures: Vec::new(),
+            shelf: Arc::default(),
+            settings: ready.settings(),
+        })?);
+    }
+
     let mut summons = Summons::awaited(Choosing::BySearch)?;
     let ready = Ready::new()?;
     let shelf = Arc::<Mutex<Shelf>>::default();
@@ -155,6 +208,7 @@ fn done() -> Result<()> {
     loop {
         summons.wait()?;
         ready.run(Launcher {
+            is_choosing: false,
             programs: most_used_first(vde_programs::all()),
             pictures: Vec::new(),
             shelf: Arc::clone(&shelf),

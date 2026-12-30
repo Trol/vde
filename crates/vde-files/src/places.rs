@@ -4,6 +4,7 @@ use std::{
 };
 
 use vde_core::{address_of, path_of};
+use vde_programs::{own_folder_said_in, own_folders};
 use vde_work::{Bin, name_of};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,7 +23,7 @@ pub struct Places {
 impl Places {
     pub fn here() -> Self {
         let home = env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let said = fs::read_to_string(of_settings().join("user-dirs.dirs")).unwrap_or_default();
+        let said = own_folders();
 
         Self {
             own: own(&home, &said),
@@ -96,16 +97,7 @@ fn own(home: &Path, said: &str) -> Vec<Place> {
         icon,
     };
     let of_the_person = KNOWN.into_iter().filter_map(|(key, name, icon)| {
-        let path = said
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))
-            .map(|path| path.trim_matches('"'))
-            .map(|path| match path.strip_prefix("$HOME") {
-                Some(rest) => home.join(rest.trim_start_matches('/')),
-                None => PathBuf::from(path),
-            })
-            .next_back()
-            .unwrap_or_else(|| home.join(name));
+        let path = own_folder_said_in(said, home, key, name);
 
         (path != home && path.is_dir()).then(|| place(path, name, icon))
     });

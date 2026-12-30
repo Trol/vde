@@ -21,11 +21,14 @@ pub use vde_wayland as wayland;
 pub use vde_widgets as widgets;
 
 pub use crate::{
-    app::{App, Asking, Command, Place, Ready, TabAsked, run, run_on_every_screen},
+    app::{
+        App, Asking, Command, Place, Ready, TabAsked, reached, run, run_on_each_screen,
+        run_on_every_screen,
+    },
     desk::{Desk, Post},
     element::{
         Button, Cell, Column, Crumb, Drawn, Element, Head, Item, Leaf, Line, Many, Menus, Pen,
-        Setting, Sign, Takes, Text, Tile, Tone, Turned, Typing, Way,
+        Setting, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
     },
     error::{Error, Result},
     extent::Extent,

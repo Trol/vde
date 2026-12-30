@@ -24,6 +24,7 @@ vde-dm                root: checks passwords, starts sessions
         └── vde-portal          replaceable
 
 vde-files, vde-settings         applications like any other
+vde-shot                        started for each picture of the screen
 ```
 
 `vde-dm` starting the greeter and the session is *(open)*.
@@ -69,10 +70,17 @@ no other is there. `wlr-output-management-v1` tells programs of all this and let
 goes with it when it is put away, and the panel shows one button for both. Which window is used last and which lies above
 are kept apart, so a window can be written in below its own dialog, unless the dialog has to be answered first.
 
-**`vde-portal` answers what other programs ask of a desktop**: files to choose, and how it looks. It stands behind
+**`vde-portal` answers what other programs ask of a desktop**: files to choose, a program to open one with, pictures of
+the screen, the wallpaper, what a program may do, and how the desktop looks. It stands behind
 `xdg-desktop-portal` and draws nothing. Files are chosen in a `vde-files` of its own, asked over its standard input, so a
 chooser that fails takes no other with it. It also tells D-Bus and systemd the display, for the programs they start,
-unless another desktop is on the same bus.
+unless another desktop is on the same bus. What a program asks for that the person has not allowed yet is put to them by
+`vde-consent`, one question after the other. No key grants it, as one may be under way to a window when a question comes.
+
+**A picture of the screen is taken before it is chosen from**, so what is about to vanish can still be taken: `vde-shot`
+captures every screen as any program could, lays each picture over its own screen and cuts out what is dragged over or
+the window that is clicked. Where the windows are only parts of the shell are told, and they hand it on. The picture is
+a file and lies in the clipboard, which a process of its own keeps until something else is copied.
 
 **There is always a way out.** With logind in control the kernel no longer switches consoles, so the compositor
 hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session. Alt+Tab, Alt+F4 and the Super key are heard

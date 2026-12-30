@@ -275,9 +275,7 @@ impl Window {
 
         let (frame, top) = match role {
             Role::Station(station, screen) => {
-                let part = station.taken(screen, &surface, &globals, &handle)?;
-
-                (Frame::Part(part), None)
+                (station.taken(screen, &surface, &globals, &handle)?, None)
             }
 
             Role::Popup(of, spot) => {

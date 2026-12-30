@@ -329,6 +329,9 @@ impl Panel {
             Knob::Stop => Play::Stop.begin(),
             Knob::Next => Play::Next.begin(),
             Knob::Previous => Play::Previous.begin(),
+            Knob::Picture => knobs::take_a_picture("part"),
+            Knob::PictureOfTheScreen => knobs::take_a_picture("screen"),
+            Knob::PictureOfTheWindow => knobs::take_a_picture("window"),
 
             Knob::Microphone => {
                 if let Some(input) = input {

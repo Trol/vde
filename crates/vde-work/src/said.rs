@@ -1,3 +1,7 @@
+use std::io;
+
+use serde::{Deserialize, Serialize};
+
 pub mod path {
     use std::{
         ffi::{OsStr, OsString},
@@ -34,4 +38,18 @@ pub mod paths {
 
         Ok(paths.into_iter().map(PathBuf::from).collect())
     }
+}
+
+pub fn heard<T: for<'a> Deserialize<'a>>(mut source: impl io::Read) -> io::Result<T> {
+    let mut bytes = Vec::new();
+
+    source.read_to_end(&mut bytes)?;
+    postcard::from_bytes(&bytes).map_err(io::Error::other)
+}
+
+pub fn told(what: &impl Serialize, mut to: impl io::Write) -> io::Result<()> {
+    let bytes = postcard::to_stdvec(what).map_err(io::Error::other)?;
+
+    to.write_all(&bytes)?;
+    to.flush()
 }

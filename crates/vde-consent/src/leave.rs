@@ -1,0 +1,180 @@
+use vde_core::{Chord, Key, Modifiers, Picture};
+use vde_toolkit::{
+    App, Button, Command, Desk, Drawn, Element, Place, Setting, Tone, widgets::Icon,
+};
+use vde_work::{Ask, Granted, Leave};
+
+pub struct Asking {
+    leave: Leave,
+    picture: Option<Picture>,
+    says: Box<dyn Fn(&Granted)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Message {
+    Answer(usize, String),
+    Grant,
+    Deny,
+}
+
+impl Asking {
+    pub fn new(leave: Leave, says: impl Fn(&Granted) + 'static) -> Self {
+        const SIDE: u32 = 800;
+
+        let picture = leave.picture.as_deref().and_then(|path| {
+            vde_picture::read(path, SIDE)
+                .inspect_err(|error| eprintln!("vde-consent: {}: {error}", path.display()))
+                .ok()
+        });
+
+        Self {
+            leave,
+            picture: picture.map(Picture::from),
+            says: Box::new(says),
+        }
+    }
+
+    fn asked(&self) -> Element<Message> {
+        let said =
+            |text: &str, tone| (!text.is_empty()).then(|| Element::prose(text.to_owned(), tone));
+        let label = |said: &str, usual: &str| if said.is_empty() { usual } else { said }.to_owned();
+        let picture = self.picture.clone().map(|picture| {
+            Element::Drawn(Drawn {
+                wide: None,
+                tall: 230.0,
+                draw: std::rc::Rc::new(move |within, on| on.picture(within, &picture)),
+            })
+        });
+        let buttons = Element::row(vec![
+            Element::Spread,
+            Element::button(label(&self.leave.denies, "Not now"), Message::Deny),
+            Element::Button(Button {
+                text: label(&self.leave.grants, "Allow"),
+                icon: None,
+                is_main: true,
+                means: Some(Message::Grant),
+            }),
+        ]);
+
+        Element::column(
+            [Element::prose(self.leave.title.clone(), Tone::Plain)]
+                .into_iter()
+                .chain(picture)
+                .chain(said(&self.leave.about, Tone::Plain))
+                .chain(said(&self.leave.more, Tone::Faint))
+                .chain(self.leave.asks.iter().enumerate().map(control_of))
+                .chain([buttons])
+                .collect(),
+        )
+    }
+}
+
+impl App for Asking {
+    type Message = Message;
+
+    fn title(&self) -> String {
+        "Consent".to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Overlay
+    }
+
+    fn view(&self) -> Element<Message> {
+        const WIDE: f32 = 440.0;
+
+        Element::column(vec![
+            Element::Spread,
+            Element::row(vec![
+                Element::Spread,
+                Element::at_most(WIDE, Element::card(self.asked())),
+                Element::Spread,
+            ]),
+            Element::Spread,
+        ])
+    }
+
+    fn commands(&self) -> Vec<Command<Message>> {
+        vec![
+            Command::new(Icon::Close, "Not now", Message::Deny)
+                .on(Chord::new(Modifiers::NONE, Key::Escape)),
+        ]
+    }
+
+    fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
+        match message {
+            Message::Deny => desk.close(),
+
+            Message::Grant => {
+                (self.says)(&Granted::to(&self.leave.asks));
+                desk.close();
+            }
+
+            Message::Answer(place, answer) => {
+                if let Some(ask) = self.leave.asks.get_mut(place) {
+                    ask.answer = answer;
+                }
+            }
+        }
+    }
+}
+
+fn control_of((place, ask): (usize, &Ask)) -> Element<Message> {
+    if ask.is_yes_or_no() {
+        let is_so = ask.answer == Ask::YES;
+        let other = if is_so { Ask::NO } else { Ask::YES };
+
+        return Element::switch(&ask.text, is_so, Message::Answer(place, other.to_owned()));
+    }
+
+    Element::Setting {
+        name: ask.text.clone(),
+        about: String::new(),
+        control: Setting::Choice {
+            options: ask
+                .options
+                .iter()
+                .map(|(id, text)| (text.clone(), Message::Answer(place, id.clone())))
+                .collect(),
+            chosen: ask.options.iter().position(|(id, _)| *id == ask.answer),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+
+    use vde_toolkit::{App, Desk};
+    use vde_work::{Ask, Granted, Leave};
+
+    use super::{Asking, Message};
+
+    #[test]
+    fn what_was_answered_is_said_only_when_leave_is_given() {
+        let (sender, said) = channel();
+        let leave = Leave {
+            asks: vec![Ask {
+                id: "sound".to_owned(),
+                text: "Sound too".to_owned(),
+                options: Vec::new(),
+                answer: Ask::NO.to_owned(),
+            }],
+            ..Leave::default()
+        };
+        let mut asking = Asking::new(leave, move |granted: &Granted| {
+            sender.send(granted.clone()).unwrap();
+        });
+        let mut desk = Desk::default();
+
+        asking.update(Message::Answer(0, Ask::YES.to_owned()), &mut desk);
+        asking.update(Message::Deny, &mut desk);
+        assert!(said.try_recv().is_err());
+
+        asking.update(Message::Grant, &mut desk);
+        assert_eq!(
+            said.try_recv().unwrap().answers,
+            [("sound".to_owned(), Ask::YES.to_owned())]
+        );
+    }
+}

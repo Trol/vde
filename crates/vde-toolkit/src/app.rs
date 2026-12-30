@@ -27,6 +27,7 @@ pub enum Place {
     Overlay,
     Notices,
     Lock,
+    Cover,
     NoneYet,
 }
 
@@ -167,6 +168,7 @@ impl Place {
             Self::Overlay => Ok(Some(Station::Overlay)),
             Self::Notices => Ok(Some(Station::Notices)),
             Self::Lock => Ok(Some(Station::Lock)),
+            Self::Cover => Ok(Some(Station::Cover)),
             Self::NoneYet => Err(Error::NoPlaceYet { title: app.title() }),
         }
     }
@@ -228,6 +230,12 @@ pub fn run<A: App>(app: A) -> Result<()> {
 pub fn run_on_every_screen<A: App + 'static>(
     made: impl Fn() -> A + Clone + Send + 'static,
 ) -> Result<()> {
+    run_on_each_screen(move |_| made())
+}
+
+pub fn run_on_each_screen<A: App + 'static>(
+    made: impl Fn(Screen) -> A + Clone + Send + 'static,
+) -> Result<()> {
     let settings = Settings::load()?;
     let wire = reached()?;
     let (screens, _enough) = wire.screens_to_come()?;
@@ -253,7 +261,7 @@ pub fn run_on_every_screen<A: App + 'static>(
 
                 shown += 1;
                 thread::spawn(move || {
-                    let app = made();
+                    let app = made(screen);
                     let done = app.place().station(&app).and_then(|station| {
                         Ready::over(wire, settings)?.show(app, station, Some(screen))
                     });
@@ -354,7 +362,7 @@ impl Ready {
     }
 }
 
-fn reached() -> Result<Wire> {
+pub fn reached() -> Result<Wire> {
     let wire = Wire::reached(|work| {
         thread::spawn(work);
     })?;

@@ -36,7 +36,16 @@ const ALLOWED: Allowed<'static> = &[
         &["vde-core", "vde-programs", "vde-status", "vde-toolkit"],
     ),
     ("vde-launcher", &["vde-core", "vde-programs", "vde-toolkit"]),
-    ("vde-consent", &["vde-core", "vde-status", "vde-toolkit"]),
+    (
+        "vde-consent",
+        &[
+            "vde-core",
+            "vde-picture",
+            "vde-status",
+            "vde-toolkit",
+            "vde-work",
+        ],
+    ),
     (
         "vde-notifications",
         &["vde-core", "vde-picture", "vde-programs", "vde-toolkit"],
@@ -56,9 +65,19 @@ const ALLOWED: Allowed<'static> = &[
     ),
     (
         "vde-portal",
-        &["vde-config", "vde-core", "vde-theme", "vde-work"],
+        &[
+            "vde-config",
+            "vde-core",
+            "vde-theme",
+            "vde-wayland",
+            "vde-work",
+        ],
     ),
     ("vde-shares", &["vde-core"]),
+    (
+        "vde-shot",
+        &["vde-core", "vde-picture", "vde-programs", "vde-toolkit"],
+    ),
     ("vde-helper", &["vde-core", "vde-work"]),
     ("vde-work", &["vde-config", "vde-core", "vde-programs"]),
     (
@@ -144,7 +163,7 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 14] = [
+const PROCESSES: [&str; 15] = [
     "vde-compositor",
     "vde-consent",
     "vde-dm",
@@ -158,6 +177,7 @@ const PROCESSES: [&str; 14] = [
     "vde-portal",
     "vde-session",
     "vde-settings",
+    "vde-shot",
     "vde-wallpaper",
 ];
 

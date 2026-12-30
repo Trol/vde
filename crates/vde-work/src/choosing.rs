@@ -3,6 +3,8 @@ use std::{io, path::PathBuf};
 use serde::{Deserialize, Serialize};
 use vde_programs::Mimes;
 
+use crate::said::{heard, told};
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Wanted {
     Files { several: bool },
@@ -80,21 +82,21 @@ impl Choosing {
     pub const ASKED_BY: &str = "--choose";
 
     pub fn heard(source: impl io::Read) -> io::Result<Self> {
-        read(source)
+        heard(source)
     }
 
     pub fn told(&self, to: impl io::Write) -> io::Result<()> {
-        write(self, to)
+        told(self, to)
     }
 }
 
 impl Chosen {
     pub fn heard(source: impl io::Read) -> io::Result<Self> {
-        read(source)
+        heard(source)
     }
 
     pub fn told(&self, to: impl io::Write) -> io::Result<()> {
-        write(self, to)
+        told(self, to)
     }
 }
 
@@ -118,20 +120,6 @@ impl Sort {
             },
         })
     }
-}
-
-fn read<T: for<'a> Deserialize<'a>>(mut source: impl io::Read) -> io::Result<T> {
-    let mut bytes = Vec::new();
-
-    source.read_to_end(&mut bytes)?;
-    postcard::from_bytes(&bytes).map_err(io::Error::other)
-}
-
-fn write(what: &impl Serialize, mut to: impl io::Write) -> io::Result<()> {
-    let bytes = postcard::to_stdvec(what).map_err(io::Error::other)?;
-
-    to.write_all(&bytes)?;
-    to.flush()
 }
 
 fn is_named_as(pattern: &str, name: &str) -> bool {

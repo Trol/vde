@@ -2409,8 +2409,10 @@ version = "0.1.0"
 dependencies = [
  "thiserror 2.0.27",
  "vde-core",
+ "vde-picture",
  "vde-status",
  "vde-toolkit",
+ "vde-work",
 ]
 
 [[package]]
@@ -2572,6 +2574,7 @@ dependencies = [
  "vde-config",
  "vde-core",
  "vde-theme",
+ "vde-wayland",
  "vde-work",
  "zbus",
 ]
@@ -2653,6 +2656,20 @@ dependencies = [
  "smol",
  "thiserror 2.0.27",
  "vde-core",
+ "zbus",
+]
+
+[[package]]
+name = "vde-shot"
+version = "0.1.0"
+dependencies = [
+ "futures-core",
+ "jiff",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-picture",
+ "vde-programs",
+ "vde-toolkit",
  "zbus",
 ]
 

@@ -811,6 +811,12 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 shell.let_watch(made);
             }
 
+            vde_shell_v1::Request::GetWindowsSeen { id } => {
+                let made = data.init(id, ());
+
+                shell.tell_what_is_seen(&made);
+            }
+
             _ => {}
         }
     }

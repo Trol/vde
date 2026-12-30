@@ -42,6 +42,7 @@ enum Over<M> {
 enum Holding {
     Target(u64),
     Slider(u64),
+    Stroke(u64),
     Letters(u64),
     PanelSlider,
     Part(Part),
@@ -735,7 +736,7 @@ fn worn_at(place: Place, theme: Theme) -> Wear {
             ground: wear.bar,
             ..wear
         },
-        Place::Wallpaper | Place::Lock => Wear {
+        Place::Wallpaper | Place::Lock | Place::Cover => Wear {
             ground: wear.floor,
             ..wear
         },
@@ -746,7 +747,7 @@ fn worn_at(place: Place, theme: Theme) -> Wear {
 const fn around(place: Place) -> (f32, f32) {
     match place {
         Place::Window | Place::Overlay | Place::Lock | Place::NoneYet => (AROUND, AROUND),
-        Place::Wallpaper => (0.0, 0.0),
+        Place::Wallpaper | Place::Cover => (0.0, 0.0),
         Place::Notices => (12.0, 12.0),
 
         Place::Panel { edge, .. } => match edge {
