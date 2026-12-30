@@ -50,7 +50,9 @@ the settings say so. For one in a sandbox it is a wall.
 ## 3. A window
 
 - [M] Things dragged between a program that speaks X11 and one that speaks Wayland.
-- [M] Programs that speak X11 sharp on a screen with a scale above 1, and told the theme of pointers, letters and colours by XSETTINGS and `Xft.dpi`.
+- [S] An X11 program that draws its pointer with Xlib alone and was started with `XCURSOR_SIZE`, which a chosen pointer size sets for every program, draws
+  it small on a scaled screen.
+- [S] Each screen's own scale told to X11 programs that understand one for each output, which now all draw for the densest.
 - [S] X11 windows that say when they have drawn a size (`_NET_WM_SYNC_REQUEST`) and are asked whether they still answer (`_NET_WM_PING`).
 - [S] `xwayland-keyboard-grab-v1`, for virtual machines and remote screens that speak X11.
 - [M] Steam, games, Wine and older tools that speak X11 tried for hours in a real session.

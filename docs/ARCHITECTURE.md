@@ -803,6 +803,15 @@ a session without such programs pays for a socket.
   program puts them.
 - **A size is believed once it is drawn.** A window is told where it lies whenever that changes, since X11 programs place
   their menus by the screen, and what it asks for on its own meanwhile is not taken for a wish.
+- **On a scaled screen the X server is a desk of real pixels.** Its density is the largest scale of all screens, so that X11
+  programs are sharp on that one and scaled down on the others. It alone is told of screens that many times larger and of no
+  scale, its surfaces count as that dense, and `shell/density.rs` turns every place and size that goes to it or comes from it,
+  over `vde-x11-v1` too; `vde-x11` only ever sees pixels. What a program chose is rounded up to whole lengths, never down,
+  so that no window is made smaller than it asked, and a menu or a pointer is drawn pixel for pixel on the screen it was made
+  for. `x11-scale = "stretched"` under `[windows]` makes the density one for programs that draw no larger.
+- **Programs are told how large to draw, and how to look**, by `vde-x11`: `Xft.dpi` and the pointer in `RESOURCE_MANAGER`,
+  and an XSETTINGS manager of its own for the scale, the theme of GTK, the letters and the pointer. It reads the settings file
+  itself, and has written both before it says that it manages windows, which is when the X server lets the first program in.
 - **The clipboard goes both ways**, copied only when somebody pastes, and a program may read what was copied elsewhere only
   while an X11 window has the keys.
 - **X11 keeps no secrets among its own.** Such programs can read each other's keys and windows, as they can everywhere.

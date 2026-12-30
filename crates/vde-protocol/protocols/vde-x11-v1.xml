@@ -6,7 +6,8 @@
       X server, is its window manager and says here what each window is. The pictures of the windows come from
       the X server itself, which is a client of its own.
 
-      All places and sizes are those of the root window of the X server, which begins where the desktop does.
+      All places and sizes are those of the root window of the X server, which begins where the desktop does and
+      has as many pixels to a length of the desktop as density says.
       When the object goes, so do the X server and all windows.
     </description>
     <request name="destroy" type="destructor">
@@ -28,6 +29,12 @@
       </description>
       <arg name="id" type="new_id" interface="vde_x11_window_v1"/>
     </request>
+    <event name="density">
+      <description summary="how many pixels of the X server a length of the desktop is, in parts of 120">
+        Sent before anything that is measured in them, and again when it changes. Programs are to draw that much larger.
+      </description>
+      <arg name="parts" type="uint"/>
+    </event>
     <event name="bar">
       <description summary="how high the title bar is that a window is given"/>
       <arg name="height" type="uint"/>

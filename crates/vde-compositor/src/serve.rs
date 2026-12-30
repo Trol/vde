@@ -17,6 +17,7 @@ use rustix::{
 use vde_config::{
     Bindings, Clicks, Console, Does, Keyboard, NightLight, Numbered, Opens, Pace, Pointer,
     Settings, Stands, SuperAlone, Text, TitleBars, Trial, Varies, Watch, When, WishedMode,
+    X11Scale,
 };
 use vde_core::{Edge, Scale};
 use vde_dates::{Place, warmth_changes_after};
@@ -921,6 +922,7 @@ impl Server {
             self.settings.desks.are_apart,
         );
         shell.asks_before_a_capture(self.settings.captures.asks);
+        shell.sharpens_x11(self.settings.windows.x11_scale == X11Scale::Sharp);
         shell.put_notices_in(self.settings.notifications.corner);
         shell.moves_as(self.settings.motion);
 

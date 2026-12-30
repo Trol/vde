@@ -12,7 +12,7 @@ use wayland_server::{
     protocol::wl_output::{self, Mode, Subpixel, WlOutput},
 };
 
-use super::{Shell, heads::transform_of, manners, pacing::Beat};
+use super::{Shell, density::Density, heads::transform_of, manners, pacing::Beat, x11::X11};
 
 const NAMED_SINCE: u32 = 4;
 pub const DONE_SINCE: u32 = 2;
@@ -90,13 +90,13 @@ impl Screen {
         (self.shown.name.clone(), self.area)
     }
 
-    fn is_told_to_all(&self) {
+    fn is_told_to_all(&self, x11: &X11) {
         for output in &self.bound {
-            self.is_told_to(output);
+            self.is_told_to(output, x11);
         }
 
         for placed in &self.placed {
-            manners::told(placed, self, false);
+            manners::told(placed, self, x11.density_for(placed), false);
         }
 
         for output in &self.bound {
@@ -106,7 +106,7 @@ impl Screen {
         }
     }
 
-    fn is_told_to(&self, output: &WlOutput) {
+    fn is_told_to(&self, output: &WlOutput, x11: &X11) {
         let Shown {
             model,
             size,
@@ -116,15 +116,26 @@ impl Screen {
             ..
         } = &self.shown;
 
-        let native = turned.size(*size);
+        let is_the_server = x11.is_of_the_server(output);
+        let density = if is_the_server {
+            x11.density
+        } else {
+            Density::ONE
+        };
+        let at = density.point_in_pixels(self.area.origin);
+        let native = turned.size(if is_the_server {
+            density.size_in_pixels(self.area.size)
+        } else {
+            *size
+        });
         let millihertz = 1_000_000_000_000_u128
             .checked_div(period.as_nanos())
             .and_then(|millihertz| i32::try_from(millihertz).ok())
             .unwrap_or_default();
 
         output.geometry(
-            self.area.origin.x,
-            self.area.origin.y,
+            at.x,
+            at.y,
             0,
             0,
             Subpixel::Unknown,
@@ -140,7 +151,7 @@ impl Screen {
         );
 
         if output.version() >= DONE_SINCE {
-            output.scale(scale.whole());
+            output.scale(if is_the_server { 1 } else { scale.whole() });
         }
     }
 }
@@ -161,6 +172,9 @@ impl Shell {
             (!shown.is_main, place)
         });
 
+        let is_denser =
+            !screens.is_empty() && self.takes_the_density(screens.iter().map(|shown| shown.scale));
+
         let standing: Vec<Standing<'_>> = screens.iter().map(Shown::standing).collect();
         let areas = stood(&standing);
 
@@ -176,7 +190,7 @@ impl Shell {
             let screen = match known {
                 Some(at) => {
                     let known = before.swap_remove(at);
-                    let is_told_anew = known.shown != shown || known.area != area;
+                    let is_told_anew = is_denser || known.shown != shown || known.area != area;
                     let screen = Screen {
                         shown,
                         area,
@@ -184,7 +198,7 @@ impl Shell {
                     };
 
                     if is_told_anew {
-                        screen.is_told_to_all();
+                        screen.is_told_to_all(&self.x11);
                     }
 
                     screen
@@ -224,9 +238,20 @@ impl Shell {
         );
         self.point_where_it_is();
         self.tell_windows();
+
+        if is_denser {
+            self.x11_follows_the_density();
+        }
+
         self.tell_the_heads();
         self.power_without_gone_screens();
         self.ask_for_icons();
+    }
+
+    pub(super) fn tell_the_server_its_screens(&self) {
+        for screen in &self.screens {
+            screen.is_told_to_all(&self.x11);
+        }
     }
 
     pub(super) fn make_way_for_the_parts(&mut self) {
@@ -347,7 +372,7 @@ impl GlobalDispatch<WlOutput, String> for Shell {
             return;
         };
 
-        screen.is_told_to(&output);
+        screen.is_told_to(&output, &shell.x11);
 
         if output.version() >= NAMED_SINCE {
             output.name(name.clone());

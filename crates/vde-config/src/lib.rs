@@ -3,6 +3,7 @@ mod aeroplane;
 mod bindings;
 mod console;
 mod error;
+pub mod gtk;
 mod layouts;
 mod lock;
 mod motion;
@@ -41,7 +42,7 @@ pub use crate::{
         Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Notifications, Opens, OwnText, Pace,
         Painted, Panel, Part, Pointer, Preferences, Rest, ScreenWallpaper, Settings, Sorted, Start,
         Switcher, Text, Time, TitleBars, Touchpad, VERSION, Wall, Wallpaper, WhenEmpty, Windows,
-        speak,
+        X11Scale, speak,
     },
     trial::Trial,
     watch::Watch,

@@ -352,6 +352,10 @@ screens-resolution = Rozdzielczość
 screens-resolution-best = { $width } × { $height } (najlepsza)
 screens-refresh-rate = Częstotliwość odświeżania
 screens-refresh-fastest = { $rate } Hz (najszybsza)
+screens-x11 = Programy korzystające z X11
+screens-x11-about = Rozciągnięte są nieostre, dla tych, które na przeskalowanym ekranie zostają maleńkie
+screens-x11-sharp = Ostre
+screens-x11-stretched = Rozciągnięte
 
 security-no-wall = Program bez piaskownicy działa jako użytkownik. Te opcje utrzymują uczciwe programy w ryzach; nie są murem przeciw innym.
 security-from-now-on = Zmiany dotyczą programów, które poproszą od teraz. Te, które już je mają, zachowują je.

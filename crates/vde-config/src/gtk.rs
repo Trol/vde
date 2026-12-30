@@ -1,8 +1,12 @@
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::{
+    env,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 
-use vde_config::Settings;
 use vde_core::Rgb;
 use vde_theme::{Appearance, Wear, mixed};
+
+use crate::Settings;
 
 const RULES: &str = include_str!("gtk.css");
 
@@ -11,6 +15,32 @@ pub const fn usual(appearance: Appearance) -> &'static str {
         Appearance::Dark => "Adwaita-dark",
         Appearance::Light => "Adwaita",
     }
+}
+
+pub fn theme(settings: &Settings) -> String {
+    let is_ours = settings.dresses_others && env::var_os("VDE_LOOKS_AT").is_some();
+
+    if is_ours {
+        name(settings)
+    } else {
+        usual(settings.appearance).to_owned()
+    }
+}
+
+pub fn font(chosen: Option<&String>, usual: &str) -> String {
+    const POINTS: u32 = 11;
+
+    format!("{} {POINTS}", chosen.map_or(usual, String::as_str))
+}
+
+pub fn interface_font(settings: &Settings) -> String {
+    font(settings.text.font.as_ref(), "Sans")
+}
+
+pub fn pointer_size(settings: &Settings) -> u32 {
+    const USUAL: u32 = 24;
+
+    settings.pointer.size.unwrap_or(USUAL)
 }
 
 pub fn name(settings: &Settings) -> String {
@@ -65,10 +95,10 @@ pub fn sheet(settings: &Settings) -> String {
 
 #[cfg(test)]
 mod tests {
-    use vde_config::Settings;
     use vde_theme::Appearance;
 
     use super::{RULES, name, sheet};
+    use crate::Settings;
 
     #[test]
     fn every_colour_the_rules_name_is_told_and_other_colours_are_another_theme() {

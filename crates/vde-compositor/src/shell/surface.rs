@@ -24,6 +24,7 @@ use wayland_server::{
 
 use super::{
     buffer::{Attached, Fence},
+    density::Density,
     icons::WindowIcon,
     pacing::{Haste, Paced},
     presented::discard,
@@ -254,6 +255,7 @@ pub struct Surface {
     pub represented: Option<WpColorRepresentationSurfaceV1>,
     pub stored: Stored,
     pub opaque: Option<Region>,
+    pub density: Density,
     pixels: Option<Size>,
     has_alpha: bool,
     is_in_floats: bool,
@@ -265,9 +267,10 @@ pub struct Surface {
 }
 
 impl Surface {
-    pub fn new(id: SurfaceId, raw: WlSurface) -> Self {
+    pub fn new(id: SurfaceId, raw: WlSurface, density: Density) -> Self {
         Self {
             raw,
+            density,
             role: None,
             shell: None,
             pending: Change::default(),
@@ -305,6 +308,16 @@ impl Surface {
     }
 
     pub fn size(&self) -> Option<Size> {
+        let drawn = self.drawn()?;
+        let covering = self.density.covering_size(drawn);
+
+        Some(Size {
+            width: covering.width.max(1),
+            height: covering.height.max(1),
+        })
+    }
+
+    pub fn drawn(&self) -> Option<Size> {
         let whole = self.whole()?;
         let part = self.source.map_or(whole, |[_, _, width, height]| Size {
             width: width as i32,
@@ -455,22 +468,28 @@ impl Surface {
     }
 
     pub fn opaque_parts(&self) -> Vec<Rect> {
-        let whole = self.size().map(|size| Rect {
+        let whole = self.drawn().map(|size| Rect {
             size,
             ..Rect::default()
         });
 
-        match (self.has_alpha(), &self.opaque) {
+        let parts = match (self.has_alpha(), &self.opaque) {
             (false, _) => whole.into_iter().collect(),
             (true, Some(region)) => region.parts(),
             (true, None) => Vec::new(),
-        }
+        };
+
+        parts
+            .into_iter()
+            .map(|part| self.density.within(part))
+            .filter(|part| !part.is_empty())
+            .collect()
     }
 
     pub fn is_touched_at(&self, point: Point) -> bool {
         self.touched
             .as_ref()
-            .is_none_or(|region| region.holds(point))
+            .is_none_or(|region| region.holds(self.density.point_in_pixels(point)))
     }
 
     pub fn next(&mut self) -> Change {

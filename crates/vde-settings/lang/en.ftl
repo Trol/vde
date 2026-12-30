@@ -350,6 +350,10 @@ screens-resolution = Resolution
 screens-resolution-best = { $width } × { $height } (best)
 screens-refresh-rate = Refresh rate
 screens-refresh-fastest = { $rate } Hz (fastest)
+screens-x11 = Programs that speak X11
+screens-x11-about = Stretched is blurry, for those that stay tiny on a scaled screen
+screens-x11-sharp = Sharp
+screens-x11-stretched = Stretched
 
 security-no-wall = A program without a sandbox runs as you. These choices keep honest programs within bounds; they are no wall against the others.
 security-from-now-on = A change to these counts for programs that ask from now on. Those that have one already keep it.

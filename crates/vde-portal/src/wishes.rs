@@ -1,10 +1,8 @@
 use std::collections::BTreeMap;
 
-use vde_config::Settings;
+use vde_config::{Settings, gtk};
 use vde_theme::Appearance;
 use zbus::Variant;
-
-use crate::looks;
 
 pub const APPEARANCE: &str = "org.freedesktop.appearance";
 pub const INTERFACE: &str = "org.gnome.desktop.interface";
@@ -38,18 +36,12 @@ impl Wish {
 pub fn of(settings: &Settings) -> Wishes {
     const PREFERS_DARK: u32 = 1;
     const PREFERS_LIGHT: u32 = 2;
-    const USUAL_FONT: &str = "Sans";
     const USUAL_FIXED_FONT: &str = "Monospace";
-    const POINTS: u32 = 11;
-    const USUAL_POINTER: i32 = 24;
 
     let is_dark = settings.appearance == Appearance::Dark;
     let accent = settings.theme().accent;
     let part = |part: u8| f64::from(part) / f64::from(u8::MAX);
     let text = |text: &str| Wish::Text(text.to_owned());
-    let font = |font: Option<&String>, usual: &str| {
-        Wish::Text(format!("{} {POINTS}", font.map_or(usual, String::as_str)))
-    };
 
     let mut interface = BTreeMap::from([
         (
@@ -60,23 +52,20 @@ pub fn of(settings: &Settings) -> Wishes {
                 "prefer-light"
             }),
         ),
-        ("gtk-theme", Wish::Text(looks::theme_for_gtk(settings))),
-        ("font-name", font(settings.text.font.as_ref(), USUAL_FONT)),
+        ("gtk-theme", Wish::Text(gtk::theme(settings))),
+        ("font-name", Wish::Text(gtk::interface_font(settings))),
         (
             "monospace-font-name",
-            font(settings.text.fixed_font.as_ref(), USUAL_FIXED_FONT),
+            Wish::Text(gtk::font(
+                settings.text.fixed_font.as_ref(),
+                USUAL_FIXED_FONT,
+            )),
         ),
         ("enable-animations", Wish::Truth(settings.motion.is_on)),
         ("text-scaling-factor", Wish::Share(settings.text.share())),
         (
             "cursor-size",
-            Wish::Length(
-                settings
-                    .pointer
-                    .size
-                    .and_then(|size| i32::try_from(size).ok())
-                    .unwrap_or(USUAL_POINTER),
-            ),
+            Wish::Length(i32::try_from(gtk::pointer_size(settings)).unwrap_or(i32::MAX)),
         ),
     ]);
     let themes = [

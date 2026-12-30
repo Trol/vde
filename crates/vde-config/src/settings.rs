@@ -161,6 +161,15 @@ pub struct Windows {
     #[serde(rename = "icons")]
     pub shows_icons: bool,
     pub switcher: Switcher,
+    pub x11_scale: X11Scale,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum X11Scale {
+    #[default]
+    Sharp,
+    Stretched,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -596,6 +605,7 @@ impl Default for Windows {
         Self {
             title_bars: TitleBars::Small,
             shows_icons: true,
+            x11_scale: X11Scale::Sharp,
             switcher: Switcher::Pictures,
         }
     }

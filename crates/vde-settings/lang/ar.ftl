@@ -358,6 +358,10 @@ screens-resolution = الدقة
 screens-resolution-best = { $width } × { $height } (الأفضل)
 screens-refresh-rate = معدل التحديث
 screens-refresh-fastest = { $rate } Hz (الأسرع)
+screens-x11 = البرامج التي تعمل عبر X11
+screens-x11-about = التمديد ضبابي، وهو للبرامج التي تبقى صغيرة جدًا على شاشة مكبَّرة
+screens-x11-sharp = حادّة
+screens-x11-stretched = ممدَّدة
 
 security-no-wall = يعمل البرنامج غير المعزول بصلاحياتك. تحفظ هذه الخيارات البرامج الصادقة ضمن حدودها، وليست جدارًا ضد البرامج الأخرى.
 security-from-now-on = يسري تغيير هذه الخيارات على البرامج التي تطلبها من الآن فصاعدًا. أما البرامج التي لديها بالفعل فتحتفظ بها.

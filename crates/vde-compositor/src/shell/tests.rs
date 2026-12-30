@@ -809,6 +809,8 @@ impl Dispatch<WlOutput, ()> for Heard {
     ) {
         match event {
             wl_output::Event::Name { name } => heard.screens.push(name),
+            wl_output::Event::Geometry { x, y, .. } => heard.of_x11.screens_at.push((x, y)),
+            wl_output::Event::Scale { factor } => heard.of_x11.screen_scales.push(factor),
             wl_output::Event::Mode {
                 flags: WEnum::Value(_),
                 width,

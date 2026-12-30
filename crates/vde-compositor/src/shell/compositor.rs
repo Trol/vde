@@ -37,8 +37,11 @@ impl Dispatch<WlCompositor, ()> for Shell {
             wl_compositor::Request::CreateSurface { id } => {
                 let known = SurfaceId(shell.next_number());
                 let raw = data.init(id, known);
+                let density = shell.x11.density_for(&raw);
 
-                shell.surfaces.insert(known, Surface::new(known, raw));
+                shell
+                    .surfaces
+                    .insert(known, Surface::new(known, raw, density));
             }
 
             wl_compositor::Request::CreateRegion { id } => {

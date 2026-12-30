@@ -652,15 +652,16 @@ impl Graphics {
                 }
             };
 
-            let on_screen = |area: Rect| {
-                moved(scale.area(Rect {
+            let in_pixels = |area: Rect| {
+                scale.area(Rect {
                     origin: Point {
                         x: area.origin.x.saturating_sub(screen.origin.x),
                         y: area.origin.y.saturating_sub(screen.origin.y),
                     },
                     size: area.size,
-                }))
+                })
             };
+            let on_screen = |area: Rect| moved(in_pixels(area));
             let Placed {
                 surface,
                 area,
@@ -692,8 +693,14 @@ impl Graphics {
                     &mut scene,
                 );
             } else if let Some(kept) = self.kept.get(&surface) {
+                let mut shown = in_pixels(area);
+
+                if let Some(size) = shell.pixels_as_drawn(surface, area.size, scale) {
+                    shown.size = size;
+                }
+
                 scene.image(Image {
-                    area: on_screen(area),
+                    area: moved(shown),
                     seen,
                     picture: kept.picture.clone(),
                     opacity,
@@ -742,19 +749,11 @@ impl Graphics {
 
             Look::Surface { surface, tip } => {
                 let kept = self.kept.get(&surface)?;
-                let area = scale.area(Rect {
-                    size: shell.size_of(surface)?,
-                    ..Rect::default()
-                });
-
                 Shaped {
                     number: kept.number,
                     picture: kept.picture.clone(),
-                    tip: Point {
-                        x: scale.to_physical(tip.x),
-                        y: scale.to_physical(tip.y),
-                    },
-                    size: area.size,
+                    tip: shell.tip_as_drawn(surface, tip, scale),
+                    size: shell.size_as_drawn(surface, scale)?,
                     seen: shell.seen_of(surface)?,
                     colours: shell.colours_of(surface)?,
                     stored: shell.stored_of(surface)?,

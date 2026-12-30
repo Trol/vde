@@ -97,6 +97,10 @@ impl Settings {
                 unless_usual(&self.windows.switcher, &usual.windows.switcher),
             ),
             (
+                ["windows", "x11-scale"],
+                unless_usual(&self.windows.x11_scale, &usual.windows.x11_scale),
+            ),
+            (
                 ["panel", "edge"],
                 (self.panel.edge != usual.panel.edge)
                     .then(|| Value::from(name_of_an_edge(self.panel.edge))),
@@ -1041,7 +1045,7 @@ mod tests {
         Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures, Pointer, Power,
         Powers, Preferences, Rest, Screen, ScreenWallpaper, Settings, Sorted, Start, Strangers,
         Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, When,
-        WhenEmpty, Windows,
+        WhenEmpty, Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1156,6 +1160,7 @@ mod tests {
             windows: Windows {
                 title_bars: TitleBars::Large,
                 shows_icons: false,
+                x11_scale: X11Scale::Stretched,
                 switcher: Switcher::Icons,
             },
             motion: Motion {

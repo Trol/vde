@@ -1,6 +1,7 @@
 mod atoms;
 mod desktop;
 mod error;
+mod looks;
 mod manager;
 mod selections;
 mod server;

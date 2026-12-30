@@ -350,6 +350,10 @@ screens-resolution = Auflösung
 screens-resolution-best = { $width } × { $height } (am besten)
 screens-refresh-rate = Bildwiederholrate
 screens-refresh-fastest = { $rate } Hz (am schnellsten)
+screens-x11 = Programme für X11
+screens-x11-about = Gestreckt ist unscharf, für solche, die auf einem skalierten Bildschirm winzig bleiben
+screens-x11-sharp = Scharf
+screens-x11-stretched = Gestreckt
 
 security-no-wall = Ein Programm ohne Sandbox läuft als du. Diese Einstellungen halten ehrliche Programme in Grenzen; gegen andere sind sie keine Mauer.
 security-from-now-on = Änderungen hieran gelten für Programme, die ab jetzt fragen. Die, die schon eine haben, behalten sie.

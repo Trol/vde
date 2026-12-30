@@ -26,6 +26,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backen
 use super::{
     Shell,
     buffer::Buffer,
+    density::Density,
     sandbox::Guest,
     screens::{DONE_SINCE, Screen},
     shm,
@@ -102,8 +103,8 @@ pub fn made_up() -> Option<String> {
     Some(format!("vde-{:032x}", u128::from_ne_bytes(random)))
 }
 
-pub fn told(output: &ZxdgOutputV1, screen: &Screen, is_new: bool) {
-    let area = screen.area;
+pub fn told(output: &ZxdgOutputV1, screen: &Screen, density: Density, is_new: bool) {
+    let area = density.area_in_pixels(screen.area);
 
     output.logical_position(area.origin.x, area.origin.y);
     output.logical_size(area.size.width, area.size.height);
@@ -151,13 +152,14 @@ impl Dispatch<ZxdgOutputManagerV1, ()> for Shell {
             return;
         };
         let told_as = data.init(id, ());
+        let density = shell.x11.density_for(&told_as);
         let screen = shell
             .screens
             .iter_mut()
             .find(|screen| screen.bound.contains(&output));
 
         if let Some(screen) = screen {
-            told(&told_as, screen, true);
+            told(&told_as, screen, density, true);
 
             if told_as.version() >= TOLD_BY_THE_SCREEN_SINCE && output.version() >= DONE_SINCE {
                 output.done();

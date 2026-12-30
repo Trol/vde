@@ -64,6 +64,7 @@ pub enum Wish {
 pub struct Heard {
     pub wishes: Vec<(u32, Wish)>,
     pub bar: u32,
+    pub density: u32,
     pub free: Option<Free>,
     pub wanted: Vec<Wanted>,
     announced: Vec<(ExtDataControlOfferV1, Vec<String>)>,
@@ -146,7 +147,7 @@ impl Desktop {
     pub fn reached() -> Result<Self> {
         let connection =
             Connection::connect_to_env().map_err(|source| Error::NoDesktop { source })?;
-        let (globals, queue) = registry_queue_init::<Heard>(&connection)
+        let (globals, mut queue) = registry_queue_init::<Heard>(&connection)
             .map_err(|source| Error::Globals { source })?;
 
         let manager = globals
@@ -163,12 +164,20 @@ impl Desktop {
                 manager,
             });
 
+        let mut heard = Heard::default();
+
+        queue
+            .roundtrip(&mut heard)
+            .map_err(|source| Error::DesktopGone {
+                source: Box::new(source),
+            })?;
+
         Ok(Self {
             connection,
             queue,
             manager,
             copies,
-            heard: Heard::default(),
+            heard,
         })
     }
 
@@ -342,6 +351,7 @@ impl Dispatch<VdeX11V1, ()> for Heard {
         _: &QueueHandle<Self>,
     ) {
         match event {
+            vde_x11_v1::Event::Density { parts } => heard.density = parts,
             vde_x11_v1::Event::Bar { height } => heard.bar = height,
 
             vde_x11_v1::Event::Free {

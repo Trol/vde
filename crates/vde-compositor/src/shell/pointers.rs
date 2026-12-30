@@ -111,6 +111,7 @@ impl Shell {
             return;
         };
         let at = at.as_micros() as u64;
+        let (right, down) = surface.density.exactly_in_pixels((right, down));
 
         for relative in &self.pointers.relatives {
             if relative.id().same_client_as(&surface.raw.id()) {
@@ -144,10 +145,11 @@ impl Shell {
         };
         let origin = (f64::from(area.origin.x), f64::from(area.origin.y));
         let inside = kept_within(area, to);
+        let density = self.density_of(Some(hold.surface));
 
         [inside, (inside.0, from.1), (from.0, inside.1)]
             .into_iter()
-            .find(|(x, y)| hold.holds((x - origin.0, y - origin.1)))
+            .find(|(x, y)| hold.holds(density.exactly_in_pixels((x - origin.0, y - origin.1))))
             .unwrap_or(from)
     }
 
@@ -286,10 +288,11 @@ impl Shell {
         }
     }
 
-    fn put_the_pointer(&mut self, surface: SurfaceId, (x, y): (f64, f64)) {
+    fn put_the_pointer(&mut self, surface: SurfaceId, at: (f64, f64)) {
         let Some(area) = self.where_is(surface) else {
             return;
         };
+        let (x, y) = self.density_of(Some(surface)).exactly_in_lengths(at);
         let is_on_it = x >= 0.0
             && y >= 0.0
             && x < f64::from(area.size.width)

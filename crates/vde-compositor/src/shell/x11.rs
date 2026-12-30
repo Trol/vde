@@ -1,6 +1,6 @@
 use std::{collections::HashMap, os::unix::net::UnixStream, sync::Arc};
 
-use vde_core::{Point, Rect, Size};
+use vde_core::{Point, Rect, Scale, Size};
 use vde_protocol::x11::server::{
     vde_x11_v1::{self, VdeX11V1},
     vde_x11_window_v1::{self, Edge, Manner, State, VdeX11WindowV1},
@@ -17,6 +17,7 @@ use wayland_server::{
 
 use super::{
     Shell,
+    density::Density,
     icons::WindowIcon,
     moving::{Cast, Kind, Who},
     offering::Audience,
@@ -64,6 +65,8 @@ struct Known {
 pub struct X11 {
     managers: Vec<VdeX11V1>,
     server: Option<Client>,
+    pub density: Density,
+    is_stretched: bool,
     free: Rect,
     drawn: HashMap<u64, SurfaceId>,
     windows: Vec<(WindowId, Known)>,
@@ -92,6 +95,28 @@ impl Margins {
 }
 
 impl Described {
+    fn lies_on_the_desk(&self, density: Density) -> Rect {
+        Rect {
+            origin: density.nearest_point(self.lies.origin),
+            size: density.covering_size(self.lies.size),
+        }
+    }
+
+    fn on_the_desk(&self, density: Density) -> Self {
+        Self {
+            least: density.covering_size(self.least),
+            most: density.fitting_size(self.most),
+            margins: Margins {
+                left: density.nearest(self.margins.left),
+                top: density.nearest(self.margins.top),
+                right: density.nearest(self.margins.right),
+                bottom: density.nearest(self.margins.bottom),
+            },
+            lies: self.lies_on_the_desk(density),
+            ..self.clone()
+        }
+    }
+
     fn nothing_yet() -> Self {
         Self {
             title: String::new(),
@@ -108,6 +133,22 @@ impl Described {
 }
 
 impl X11 {
+    pub(super) fn is_of_the_server(&self, object: &impl Resource) -> bool {
+        self.server.as_ref().is_some_and(|server| {
+            object
+                .client()
+                .is_some_and(|client| server.id() == client.id())
+        })
+    }
+
+    pub(super) fn density_for(&self, object: &impl Resource) -> Density {
+        if self.is_of_the_server(object) {
+            self.density
+        } else {
+            Density::ONE
+        }
+    }
+
     fn window(&self, window: WindowId) -> Option<&Known> {
         self.windows
             .iter()
@@ -131,8 +172,121 @@ impl X11 {
 }
 
 impl Shell {
+    pub fn sharpens_x11(&mut self, is_sharp: bool) {
+        self.x11.is_stretched = !is_sharp;
+
+        let scales: Vec<Scale> = self
+            .screens
+            .iter()
+            .map(|screen| screen.shown.scale)
+            .collect();
+
+        if !scales.is_empty() && self.takes_the_density(scales) {
+            self.tell_the_server_its_screens();
+            self.x11_follows_the_density();
+        }
+    }
+
+    pub(super) fn takes_the_density(&mut self, scales: impl IntoIterator<Item = Scale>) -> bool {
+        let density = if self.x11.is_stretched {
+            Density::ONE
+        } else {
+            Density::of_the_densest(scales)
+        };
+
+        if std::mem::replace(&mut self.x11.density, density) == density {
+            return false;
+        }
+
+        for surface in self.surfaces.values_mut() {
+            if self.x11.is_of_the_server(&surface.raw) {
+                surface.density = density;
+            }
+        }
+
+        true
+    }
+
+    pub(super) fn x11_follows_the_density(&mut self) {
+        let height = self.height_of_a_bar();
+
+        for manager in &self.x11.managers {
+            manager.density(self.x11.density.parts());
+            manager.bar(self.x11.density.pixels(height).unsigned_abs());
+            tell_what_is_free(manager, self.x11.density.area_in_pixels(self.x11.free));
+        }
+
+        let windows: Vec<WindowId> = self.x11.windows.iter().map(|(window, _)| *window).collect();
+
+        for window in windows {
+            self.keeps_its_size(window);
+            self.measures_anew(window);
+            self.frame_the_window(window);
+            self.configure(window, true);
+        }
+
+        self.is_stale = true;
+    }
+
+    fn measures_anew(&mut self, window: WindowId) {
+        let density = self.x11.density;
+
+        if let Some(known) = self.x11.window_mut(window) {
+            known.now.lies = known.next.lies_on_the_desk(density);
+        }
+
+        self.describe(window, false);
+    }
+
+    fn keeps_its_size(&mut self, window: WindowId) {
+        if let Some(known) = self.desktop.window(window)
+            && let Some(toplevel) = self.toplevels.get_mut(&window)
+        {
+            toplevel.asked = Some(known.floating.size);
+        }
+    }
+
+    pub(super) fn density_of(&self, surface: Option<SurfaceId>) -> Density {
+        surface
+            .and_then(|surface| self.surfaces.get(&surface))
+            .map_or(Density::ONE, |surface| surface.density)
+    }
+
+    pub fn size_as_drawn(&self, surface: SurfaceId, screen: Scale) -> Option<Size> {
+        let known = self.surfaces.get(&surface)?;
+        let drawn = known.drawn()?;
+
+        Some(Size {
+            width: known.density.shown_on(screen, drawn.width),
+            height: known.density.shown_on(screen, drawn.height),
+        })
+    }
+
+    pub fn tip_as_drawn(&self, surface: SurfaceId, tip: Point, screen: Scale) -> Point {
+        let density = self.density_of(Some(surface));
+
+        Point {
+            x: density.shown_on(screen, tip.x),
+            y: density.shown_on(screen, tip.y),
+        }
+    }
+
+    pub fn pixels_as_drawn(&self, surface: SurfaceId, placed: Size, screen: Scale) -> Option<Size> {
+        let known = self.surfaces.get(&surface)?;
+
+        if known.density == Density::ONE || known.size() != Some(placed) {
+            return None;
+        }
+
+        self.size_as_drawn(surface, screen)
+    }
+
     pub(super) fn tell_x11_how_high_a_bar_is(&self) {
-        let height = self.height_of_a_bar().unsigned_abs();
+        let height = self
+            .x11
+            .density
+            .pixels(self.height_of_a_bar())
+            .unsigned_abs();
 
         for manager in &self.x11.managers {
             manager.bar(height);
@@ -203,6 +357,7 @@ impl Shell {
             return;
         };
         let window = *window;
+        let lies = known.next.lies_on_the_desk(self.x11.density);
 
         known.surface = Some(surface);
         self.x11.drawn.remove(&serial);
@@ -212,7 +367,7 @@ impl Shell {
             && self
                 .screens
                 .iter()
-                .any(|screen| known.next.lies.contains(&screen.area));
+                .any(|screen| lies.contains(&screen.area));
 
         if fills_a_screen {
             known.wanted = Placement::Fullscreen;
@@ -246,10 +401,11 @@ impl Shell {
     }
 
     fn describe(&mut self, window: WindowId, is_new: bool) {
+        let density = self.x11.density;
         let Some(known) = self.x11.window_mut(window) else {
             return;
         };
-        let before = std::mem::replace(&mut known.now, known.next.clone());
+        let before = std::mem::replace(&mut known.now, known.next.on_the_desk(density));
         let now = known.now.clone();
 
         if known.is_loose {
@@ -392,7 +548,7 @@ impl Shell {
 
         if std::mem::replace(&mut self.x11.free, free) != free {
             for manager in &self.x11.managers {
-                tell_what_is_free(manager, free);
+                tell_what_is_free(manager, self.x11.density.area_in_pixels(free));
             }
         }
     }
@@ -430,6 +586,7 @@ impl Shell {
             .desktop
             .window(window)
             .map(|known| self.area_of_window(known));
+        let density = self.x11.density;
         let Some(known) = self.x11.window_mut(window) else {
             return;
         };
@@ -441,6 +598,10 @@ impl Shell {
 
         if is_told_anyway || known.told_at != Some(origin) {
             known.told_at = Some(origin);
+
+            let origin = density.point_in_pixels(origin);
+            let size = density.size_in_pixels(size);
+
             known
                 .raw
                 .configure(origin.x, origin.y, size.width, size.height);
@@ -578,13 +739,6 @@ impl Shell {
             .backend_handle()
             .kill_client(server.id(), DisconnectReason::ConnectionClosed);
     }
-
-    fn is_of_the_server(&self, client: &Client) -> bool {
-        self.x11
-            .server
-            .as_ref()
-            .is_some_and(|server| server.id() == client.id())
-    }
 }
 
 fn tell_what_is_free(manager: &VdeX11V1, free: Rect) {
@@ -606,9 +760,11 @@ impl GlobalDispatch<VdeX11V1, Audience> for Shell {
         data: &mut DataInit<'_, Self>,
     ) {
         let manager = data.init(new, ());
+        let density = shell.x11.density;
 
-        manager.bar(shell.height_of_a_bar().unsigned_abs());
-        tell_what_is_free(&manager, shell.x11.free);
+        manager.density(density.parts());
+        manager.bar(density.pixels(shell.height_of_a_bar()).unsigned_abs());
+        tell_what_is_free(&manager, density.area_in_pixels(shell.x11.free));
         shell.x11.managers.push(manager);
     }
 
@@ -812,7 +968,7 @@ impl GlobalDispatch<XwaylandShellV1, Audience> for Shell {
 impl Dispatch<XwaylandShellV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        client: &Client,
+        _: &Client,
         raw: &XwaylandShellV1,
         request: xwayland_shell_v1::Request,
         (): &(),
@@ -828,7 +984,7 @@ impl Dispatch<XwaylandShellV1, ()> for Shell {
 
         data.init(id, known);
 
-        let is_the_server = shell.is_of_the_server(client);
+        let is_the_server = shell.x11.is_of_the_server(&surface);
         let free = shell
             .surfaces
             .get_mut(&known)

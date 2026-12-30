@@ -9,6 +9,7 @@ rustix.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+vde-config.workspace = true
 vde-core.workspace = true
 vde-protocol = { workspace = true, features = ["client"] }
 wayland-client.workspace = true

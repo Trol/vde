@@ -5,6 +5,7 @@ mod capture;
 mod clipboard;
 mod colours;
 mod compositor;
+mod density;
 mod desks;
 mod dragging;
 mod drawn;

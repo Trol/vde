@@ -123,6 +123,11 @@ impl Shell {
         let Some(surface) = self.surfaces.get_mut(&id) else {
             return;
         };
+        let scale = if self.x11.is_of_the_server(&surface.raw) {
+            Scale::ONE
+        } else {
+            scale
+        };
 
         if surface.told_scale.replace(scale) == Some(scale) {
             return;

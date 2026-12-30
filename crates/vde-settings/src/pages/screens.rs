@@ -1,6 +1,6 @@
 use std::{fs, rc::Rc, thread, time::Duration};
 
-use vde_config::{Screen, Settings, Stands, Varies, WishedMode};
+use vde_config::{Screen, Settings, Stands, Varies, WishedMode, X11Scale};
 use vde_core::{Point, Rect as Area, Size as Covered, Turn};
 use vde_edid::Edid;
 use vde_toolkit::{
@@ -505,6 +505,22 @@ fn of_the_screen<T: 'static>(name: &str, part: fn(&mut Screen) -> &mut T) -> imp
 }
 
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
+    of_the_screens(sheet, app);
+
+    let of_x11 = sheet.choice(
+        words::screens_x11(),
+        words::screens_x11_about(),
+        &[
+            (words::screens_x11_sharp(), X11Scale::Sharp),
+            (words::screens_x11_stretched(), X11Scale::Stretched),
+        ],
+        |settings| &mut settings.windows.x11_scale,
+    );
+
+    sheet.group("", vec![of_x11]);
+}
+
+fn of_the_screens(sheet: &mut Sheet, app: &SettingsApp) {
     let screens = &app.screens;
     let (Some(picked), Some(map)) = (screens.picked(), screens.map(&app.settings)) else {
         return;

@@ -1343,7 +1343,8 @@ impl Shell {
             .find(|placed| Some(placed.surface) == surface)
             .map_or_else(Point::default, |placed| placed.area.origin);
 
-        (x - f64::from(origin.x), y - f64::from(origin.y))
+        self.density_of(surface)
+            .exactly_in_pixels((x - f64::from(origin.x), y - f64::from(origin.y)))
     }
 
     pub(super) fn is_kept_out_by_a_menu(&self, id: SurfaceId) -> bool {

@@ -34,6 +34,7 @@ use crate::{
     atoms::Atoms,
     desktop::{Desktop, Free, Shelf, Wish},
     error::{Error, Result},
+    looks::Dress,
     selections::Selections,
     told::{self, Icon, Told},
 };
@@ -73,6 +74,8 @@ pub struct Manager {
     bar: u32,
     free: Option<Free>,
     selections: Selections,
+    dress: Dress,
+    density: u32,
 }
 
 impl Area {
@@ -161,8 +164,13 @@ impl Manager {
             bar: 0,
             free: None,
             selections,
+            dress: Dress::new(),
+            density: desktop.heard.density,
         };
 
+        manager
+            .dress
+            .takes_over(&manager.x11, &manager.atoms, root, sign, manager.density)?;
         manager.says_who_it_is()?;
 
         for shelf in Shelf::ALL {
@@ -261,6 +269,7 @@ impl Manager {
             }
 
             self.tells_what_changed()?;
+            self.says_how_things_look(desktop.heard.density)?;
 
             for (window, wish) in latest(std::mem::take(&mut desktop.heard.wishes)) {
                 self.does(window, wish)?;
@@ -288,8 +297,24 @@ impl Manager {
 
             let x11 = (self.x11.stream().as_fd(), PollFlags::IN);
 
-            desktop.wait_with(std::iter::once(x11).chain(self.selections.waits_for()))?;
+            desktop.wait_with(
+                std::iter::once(x11)
+                    .chain(self.dress.waits_for())
+                    .chain(self.selections.waits_for()),
+            )?;
         }
+    }
+
+    fn says_how_things_look(&mut self, density: u32) -> Result<()> {
+        let is_said_anew = self.dress.heeds_the_settings();
+
+        if !is_said_anew && density == self.density {
+            return Ok(());
+        }
+
+        self.density = density;
+        self.dress
+            .puts_on(&self.x11, &self.atoms, self.root, self.sign, density)
     }
 
     fn passes_on_what_is_copied(&mut self, desktop: &mut Desktop) -> Result<()> {

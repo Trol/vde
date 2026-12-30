@@ -1,25 +1,32 @@
 use std::os::{fd::AsFd, unix::net::UnixStream};
 
-use vde_core::Rect;
+use vde_core::{Point, Rect, Scale, Size};
 use vde_protocol::x11::client::{
     vde_x11_v1::{self, VdeX11V1},
     vde_x11_window_v1::{self, Manner, State, VdeX11WindowV1},
 };
 use vde_widgets::{Measure, Thickness};
 use wayland_client::{
-    Connection, Dispatch, Proxy, QueueHandle, delegate_noop, protocol::wl_surface::WlSurface,
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
+    protocol::{wl_compositor::WlCompositor, wl_output::WlOutput, wl_surface::WlSurface},
 };
-use wayland_protocols::xwayland::shell::v1::client::{
-    xwayland_shell_v1::XwaylandShellV1, xwayland_surface_v1::XwaylandSurfaceV1,
+use wayland_protocols::{
+    xdg::xdg_output::zv1::client::zxdg_output_manager_v1::ZxdgOutputManagerV1,
+    xwayland::shell::v1::client::{
+        xwayland_shell_v1::XwaylandShellV1, xwayland_surface_v1::XwaylandSurfaceV1,
+    },
 };
 
-use super::{Desk, Guest, Heard, Program};
-use crate::shell::frames::Bars;
+use super::{Desk, Guest, Heard, Pointed, Program, screen};
+use crate::shell::{density::Density, frames::Bars, surface::SurfaceId};
 
 const SERIAL: u32 = 7;
 
 #[derive(Debug, Default)]
 pub struct Notes {
+    pub screens_at: Vec<(i32, i32)>,
+    pub screen_scales: Vec<i32>,
+    densities: Vec<u32>,
     bar: u32,
     free: Vec<Rect>,
     lies: Vec<Rect>,
@@ -44,6 +51,7 @@ impl Dispatch<VdeX11V1, ()> for Heard {
         _: &QueueHandle<Self>,
     ) {
         match event {
+            vde_x11_v1::Event::Density { parts } => heard.of_x11.densities.push(parts),
             vde_x11_v1::Event::Bar { height } => heard.of_x11.bar = height,
 
             vde_x11_v1::Event::Free {
@@ -121,6 +129,17 @@ impl Old {
             server,
             manager,
         }
+    }
+
+    fn on_a_screen_scaled(factor: f64) -> Self {
+        let mut desk = Desk::new();
+
+        desk.shell.show_on(vec![screen("DP-1", factor)]);
+        Self::on(desk)
+    }
+
+    fn surface_of_the_picture(&self) -> SurfaceId {
+        self.desk.shell.placed().last().unwrap().surface
     }
 
     fn told_of(&self, serial: u32, lies: Rect, manners: Manner) -> VdeX11WindowV1 {
@@ -348,4 +367,216 @@ fn nobody_but_the_x_server_says_what_a_window_of_x11_is_drawn_on() {
         program.fault().unwrap().0,
         XwaylandShellV1::interface().name
     );
+}
+
+fn modes(program: &Program) -> Vec<&str> {
+    program
+        .heard
+        .screens
+        .iter()
+        .map(String::as_str)
+        .filter(|said| said.contains('@'))
+        .collect()
+}
+
+#[test]
+fn the_x_server_is_told_of_a_scaled_screen_in_pixels_and_other_programs_in_lengths() {
+    let mut old = Old::on_a_screen_scaled(2.0);
+    let mut new = old.desk.enter();
+
+    for program in [&mut old.server, &mut new] {
+        let output: WlOutput = program.global();
+        let manager: ZxdgOutputManagerV1 = program.global();
+
+        manager.get_xdg_output(&output, &program.handle, ());
+        old.desk.talk(program);
+    }
+
+    assert_eq!(old.server.heard.of_x11.screen_scales, [1]);
+    assert_eq!(new.heard.of_x11.screen_scales, [2]);
+    assert_eq!(old.server.heard.logical, [(1000, 800)]);
+    assert_eq!(new.heard.logical, [(500, 400)]);
+    assert_eq!(modes(&old.server), ["1000x800@100000"]);
+    assert_eq!(old.part.heard.of_x11.densities, [240]);
+}
+
+#[test]
+fn a_window_of_x11_is_told_places_and_sizes_in_pixels_and_never_one_smaller_than_it_chose() {
+    let mut old = Old::on_a_screen_scaled(2.0);
+
+    let (_window, surface) = old.opened(Rect::new(0, 0, 601, 401), Manner::empty());
+    let area = old.desk.areas()[0];
+
+    assert_eq!(
+        area.size,
+        Size {
+            width: 301,
+            height: 201
+        }
+    );
+    assert_eq!(
+        old.last_told(),
+        Rect::new(2 * area.origin.x, 2 * area.origin.y, 602, 402)
+    );
+
+    old.shows(&surface, 602, 402);
+    old.talk();
+
+    assert_eq!(old.desk.areas(), [area]);
+
+    old.desk.shell.tell_x11_where_windows_lie();
+    old.talk();
+
+    assert_eq!(
+        old.part.heard.of_x11.free.last(),
+        Some(&Rect::new(0, 0, 1000, 800))
+    );
+}
+
+#[test]
+fn the_pointer_and_what_takes_it_are_told_in_the_pixels_of_the_x_server() {
+    let mut old = Old::on_a_screen_scaled(2.0);
+    let (_keyboard, _pointer) = old.server.seat();
+
+    let (_window, surface) = old.opened(Rect::new(0, 0, 600, 400), Manner::empty());
+    let area = old.desk.areas()[0];
+    let region = old
+        .server
+        .global::<WlCompositor>()
+        .create_region(&old.server.handle, ());
+
+    region.add(0, 0, 100, 400);
+    surface.set_input_region(Some(&region));
+    surface.commit();
+    old.talk();
+
+    old.desk.point_at(area.origin.x + 20, area.origin.y + 30);
+    old.talk();
+
+    assert!(
+        old.server
+            .heard
+            .pointed
+            .contains(&Pointed::Enter { x: 40.0, y: 60.0 }),
+        "{:?}",
+        old.server.heard.pointed
+    );
+
+    old.desk.point_at(area.origin.x + 60, area.origin.y + 30);
+    old.talk();
+
+    assert_eq!(old.server.heard.pointed.last(), Some(&Pointed::Leave));
+}
+
+#[test]
+fn a_menu_of_x11_is_drawn_pixel_for_pixel_on_its_screen_and_smaller_on_a_thinner_one() {
+    let mut old = Old::on_a_screen_scaled(2.0);
+    let menu = old.manager.get_loose(&old.part.handle, ());
+
+    describe(&menu, SERIAL, Rect::new(801, 601, 81, 121), Manner::empty());
+
+    let surface = old.drawn(SERIAL);
+
+    old.shows(&surface, 81, 121);
+    old.talk();
+
+    let area = old.desk.areas()[0];
+    let shown = old.surface_of_the_picture();
+    let two = Scale::nearest(2.0).unwrap();
+
+    assert_eq!(area, Rect::new(401, 301, 41, 61));
+    assert_eq!(
+        old.desk.shell.pixels_as_drawn(shown, area.size, two),
+        Some(Size {
+            width: 81,
+            height: 121
+        })
+    );
+    assert_eq!(
+        old.desk.shell.pixels_as_drawn(shown, area.size, Scale::ONE),
+        Some(Size {
+            width: 41,
+            height: 61
+        })
+    );
+    assert_eq!(
+        old.desk
+            .shell
+            .tip_as_drawn(shown, Point { x: 7, y: 9 }, two),
+        Point { x: 7, y: 9 }
+    );
+}
+
+#[test]
+fn a_window_of_x11_keeps_its_size_on_the_desk_when_the_scale_changes() {
+    let mut old = Old::new();
+    let _output: WlOutput = old.server.global();
+
+    let (_window, surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+    let before = old.desk.areas()[0];
+
+    old.desk.shell.show_on(vec![screen("DP-1", 1.5)]);
+    old.talk();
+
+    assert_eq!(old.part.heard.of_x11.densities, [120, 180]);
+    assert_eq!(
+        old.last_told().size,
+        Size {
+            width: 450,
+            height: 300
+        }
+    );
+    assert_eq!(modes(&old.server).last(), Some(&"1001x801@100000"));
+
+    old.shows(&surface, 450, 300);
+    old.talk();
+
+    assert_eq!(old.desk.areas()[0].size, before.size);
+}
+
+#[test]
+fn a_window_of_x11_is_stretched_where_the_settings_ask_for_it() {
+    let mut old = Old::on_a_screen_scaled(2.0);
+    let _output: WlOutput = old.server.global();
+
+    let (_window, surface) = old.opened(Rect::new(0, 0, 600, 400), Manner::empty());
+
+    old.desk.shell.sharpens_x11(false);
+    old.talk();
+
+    assert_eq!(old.part.heard.of_x11.densities, [240, 120]);
+    assert_eq!(
+        old.last_told().size,
+        Size {
+            width: 300,
+            height: 200
+        }
+    );
+    assert_eq!(modes(&old.server).last(), Some(&"500x400@100000"));
+
+    old.shows(&surface, 300, 200);
+    old.talk();
+
+    assert_eq!(old.desk.sizes(), [(300, 200)]);
+}
+
+#[test]
+fn what_a_program_of_wayland_shows_and_hears_is_untouched_by_the_density() {
+    let mut old = Old::on_a_screen_scaled(2.0);
+    let mut new = old.desk.enter();
+    let surface = new.surface();
+
+    old.desk.talk(&mut new);
+
+    assert_eq!(
+        old.desk
+            .shell
+            .surfaces
+            .values()
+            .filter(|known| known.density != Density::ONE)
+            .count(),
+        0
+    );
+
+    drop(surface);
 }

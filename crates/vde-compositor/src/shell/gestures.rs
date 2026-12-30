@@ -57,6 +57,9 @@ impl Shell {
 
             Gesture::Swiped { right, down } => {
                 self.swipe_the_desktop(right, down);
+
+                let (right, down) = self.as_the_gestured_counts((right, down));
+
                 self.tell_the_swiped(|swipe, _| swipe.update(time, right, down));
             }
 
@@ -73,12 +76,25 @@ impl Shell {
                 down,
                 scale,
                 turned,
-            } => self.tell_the_pinched(|pinch, _| pinch.update(time, right, down, scale, turned)),
+            } => {
+                let (right, down) = self.as_the_gestured_counts((right, down));
+
+                self.tell_the_pinched(|pinch, _| pinch.update(time, right, down, scale, turned));
+            }
 
             Gesture::SwipeEnds { is_cancelled } | Gesture::PinchEnds { is_cancelled } => {
                 self.end_the_gesture(is_cancelled, time);
             }
         }
+    }
+
+    fn as_the_gestured_counts(&self, by: (f64, f64)) -> (f64, f64) {
+        let surface = match self.gestures.made {
+            Some(Made::Swipe { surface } | Made::Pinch { surface }) => Some(surface),
+            _ => None,
+        };
+
+        self.density_of(surface).exactly_in_pixels(by)
     }
 
     fn end_the_gesture(&mut self, is_cancelled: bool, time: u32) {

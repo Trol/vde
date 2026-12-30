@@ -1,4 +1,3 @@
-mod gtk;
 mod kde;
 
 use std::{
@@ -6,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use vde_config::Settings;
+use vde_config::{Settings, gtk};
 use zbus::Connection;
 
 const THEMES: &str = "data/themes";
@@ -117,16 +116,6 @@ impl Looks {
     }
 }
 
-pub fn theme_for_gtk(settings: &Settings) -> String {
-    let is_ours = settings.dresses_others && env::var_os("VDE_LOOKS_AT").is_some();
-
-    if is_ours {
-        gtk::name(settings)
-    } else {
-        gtk::usual(settings.appearance).to_owned()
-    }
-}
-
 pub async fn tell_kde(bus: &Connection, changed: &[Changed]) {
     const OF_NOTHING_MORE: i32 = 0;
     const EVERY_GROUP: i32 = 0;
@@ -171,10 +160,10 @@ fn put(path: &Path, text: &str) -> io::Result<()> {
 mod tests {
     use std::{env, fs, process};
 
-    use vde_config::Settings;
+    use vde_config::{Settings, gtk};
     use vde_theme::Appearance;
 
-    use super::{Changed, Looks, gtk};
+    use super::{Changed, Looks};
 
     #[test]
     fn programs_of_others_are_given_our_colours_until_they_are_not_wanted() {

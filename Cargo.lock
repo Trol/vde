@@ -3349,6 +3349,7 @@ dependencies = [
  "thiserror 2.0.27",
  "tracing",
  "tracing-subscriber",
+ "vde-config",
  "vde-core",
  "vde-protocol",
  "wayland-client",

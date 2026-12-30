@@ -4,6 +4,7 @@ atom_manager! {
     pub Atoms: AtomsCookie {
         CLIPBOARD,
         INCR,
+        MANAGER,
         PRIMARY,
         TARGETS,
         TEXT,
@@ -49,5 +50,7 @@ atom_manager! {
         _NET_WM_WINDOW_TYPE_SPLASH,
         _NET_WORKAREA,
         _VDE_SELECTION,
+        _XSETTINGS_S0,
+        _XSETTINGS_SETTINGS,
     }
 }
