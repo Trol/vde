@@ -8,7 +8,7 @@ use vde_render::{Letters, Round as Cut, Scene, Sketched, Writing};
 use vde_theme::Wear;
 use vde_widgets::{Chrome, Measure, Moment, Mover, Shape, Sketch, Stand, Tiles};
 
-use crate::shell::{Frame, Piece, Placed, REACH_OF_A_SHADOW, Round, Shell, SurfaceId};
+use crate::shell::{Frame, Piece, Placed, Round, Shell, SurfaceId};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Letterhead {
@@ -63,11 +63,12 @@ impl Titles {
         (area, whole, scale): (Rect, Rect, Scale),
         scene: &mut Scene,
     ) {
-        let reach = REACH_OF_A_SHADOW as f32 * scale.factor() as f32;
-
         match placed.piece {
             Piece::Picture => {}
-            Piece::Shadow => scene.shadow(reach),
+            Piece::Shadow => {
+                scene.shadow((area.size.width - whole.size.width).max(0) as f32 / 4.0);
+            }
+
             Piece::Line => self.draw_the_line(placed, whole, scale, scene),
 
             Piece::Bar => {

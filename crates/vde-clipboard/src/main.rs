@@ -108,7 +108,11 @@ impl App for History {
     fn asks_for_a_command_by(&self) -> Option<Asking> {
         Some(Asking {
             unless_typed: "Search what you copied",
-            nothing: "Nothing here",
+            nothing: if self.kept.is_empty() {
+                "What you copy shows up here"
+            } else {
+                "Nothing found"
+            },
             is_in_two_lines: true,
             hangs_at: Some(self.hangs_at),
         })

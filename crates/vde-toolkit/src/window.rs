@@ -42,6 +42,7 @@ pub struct Window<A: App> {
     ended: Option<Ended>,
     touch: Touch,
     raised: Option<Raised>,
+    card: Option<vde_core::Rect>,
     stage: Stage,
     desktop: Rc<Desktop>,
     wire: vde_wayland::Window,
@@ -99,6 +100,7 @@ impl<A: App> Window<A> {
             ended: None,
             touch: Touch::default(),
             raised: None,
+            card: None,
             stage: Stage::on(wire.canvas(), format),
             desktop,
             wire,
@@ -399,6 +401,16 @@ impl<A: App> Window<A> {
 
         if !self.face.has_news() && !self.stage.moves_by(now) {
             return Ok(());
+        }
+
+        let card = self.face.card();
+
+        if card != self.card {
+            self.card = card;
+
+            if let Some(card) = card {
+                self.wire.has_its_card_at(card);
+            }
         }
 
         let extent = self.face.extent;

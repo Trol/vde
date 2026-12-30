@@ -228,6 +228,13 @@
       </description>
       <arg name="popup" type="object" interface="xdg_popup"/>
     </request>
+    <request name="card">
+      <description summary="says where on an overlay its card lies, so that it grows from there"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
     <event name="configure">
       <description summary="says how large to draw, and for an overlay or notices how large they may be at most"/>
       <arg name="serial" type="uint"/>
@@ -428,6 +435,14 @@
     <request name="move_to">
       <description summary="puts the window on another output, as large as it is"/>
       <arg name="output" type="string"/>
+    </request>
+    <request name="button">
+      <description summary="says where the button of the window lies on the panel of an output, empty where there is none"/>
+      <arg name="output" type="string"/>
+      <arg name="x" type="int" summary="on the surface of the panel"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
     </request>
     <request name="send">
       <description summary="puts it on another desktop"/>

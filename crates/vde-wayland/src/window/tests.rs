@@ -72,7 +72,7 @@ use wayland_server::{
 };
 
 use super::{Opening, PointerShape, Window, Wire};
-use crate::{Clipboard, Event, Files, Sides, Spot, Station};
+use crate::{Along, Clipboard, Event, Files, Sides, Spot, Station};
 
 const LEFT: u32 = 0x110;
 const KEY_C: u32 = 46;
@@ -326,6 +326,7 @@ fn spot(x: i32, y: i32, takes_the_keys: bool) -> Spot {
     Spot {
         beside: Rect::new(x, y, 40, 20),
         toward: Some(Edge::Bottom),
+        along: Along::Middle,
         size: Size {
             width: 120,
             height: 80,

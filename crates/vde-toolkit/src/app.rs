@@ -91,6 +91,8 @@ pub trait App {
         None
     }
 
+    fn lies(&mut self, _marked: &[(String, vde_core::Rect)]) {}
+
     fn leaf_turned(
         &mut self,
         _name: &'static str,

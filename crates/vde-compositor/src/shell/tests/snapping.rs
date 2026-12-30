@@ -7,6 +7,12 @@ const SUPER: u16 = 125;
 const RIGHT: u16 = 0x111;
 const LEFT_HALF: Rect = Rect::new(0, 0, 500, 800);
 
+impl Desk {
+    fn landing(&self) -> Option<Rect> {
+        self.shell.landing.as_ref().map(|landing| landing.area)
+    }
+}
+
 impl Program {
     fn follows(&mut self, desk: &mut Desk, pane: &Pane) -> (i32, i32, Vec<State>) {
         desk.talk(self);
@@ -34,15 +40,15 @@ fn a_window_dragged_to_an_edge_takes_half_the_screen_and_is_itself_again_once_pu
     desk.talk(&mut program);
     desk.point_at(300, 300);
 
-    assert_eq!(desk.shell.landing_on("DP-1"), None);
+    assert_eq!(desk.landing(), None);
 
     desk.point_at(2, 400);
 
-    assert_eq!(desk.shell.landing_on("DP-1"), Some(LEFT_HALF));
+    assert_eq!(desk.landing(), Some(LEFT_HALF));
 
     desk.release(LEFT);
 
-    assert_eq!(desk.shell.landing_on("DP-1"), None);
+    assert_eq!(desk.landing(), None);
 
     let (width, height, states) = program.follows(&mut desk, &pane);
 

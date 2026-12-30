@@ -107,6 +107,19 @@ impl Extent {
         )
     }
 
+    pub fn on_the_surface(&self, rect: Rect) -> vde_core::Rect {
+        let margins = self.margins();
+        let logical = |length: f32| (length / self.factor()).round() as i32;
+        let (left, top) = (logical(rect.x), logical(rect.y));
+
+        vde_core::Rect::new(
+            left + margins.left as i32,
+            top + margins.top as i32,
+            logical(rect.right()) - left,
+            logical(rect.bottom()) - top,
+        )
+    }
+
     pub fn edges_at(&self, x: f64, y: f64) -> Option<Sides> {
         let margins = self.margins();
 

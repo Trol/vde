@@ -53,7 +53,7 @@ pub use crate::{
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs, Struck},
     open_windows::{Desks, Open, OpenWindow, OpenWindows},
-    popup::Spot,
+    popup::{Along, Spot},
     screens::{ModeHere, ScreenHere, screens_here},
     seen_windows::{SeenWindow, windows_seen},
     state::{LINES_A_NOTCH, PIXELS_A_LINE},

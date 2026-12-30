@@ -420,6 +420,7 @@ pub enum Element<M> {
     Raises(&'static str, Box<Self>),
     Takes(Takes<M>, Box<Self>),
     Stroked(Turned<M, Stroke>, Box<Self>),
+    Marked(String, Box<Self>),
     Shuffled(String, Turned<M, Shuffle>, Box<Self>),
     Progress(f32),
     Spread,
@@ -506,6 +507,11 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Takes(_, inner) => formatter.debug_tuple("Takes").field(inner).finish(),
             Self::Stroked(_, inner) => formatter.debug_tuple("Stroked").field(inner).finish(),
+            Self::Marked(key, inner) => formatter
+                .debug_tuple("Marked")
+                .field(key)
+                .field(inner)
+                .finish(),
             Self::Shuffled(key, _, inner) => formatter
                 .debug_tuple("Shuffled")
                 .field(key)
@@ -702,6 +708,10 @@ impl<M> Element<M> {
         Self::Told(about.into(), Box::new(self))
     }
 
+    pub fn marked(self, key: impl Into<String>) -> Self {
+        Self::Marked(key.into(), Box::new(self))
+    }
+
     pub fn raises(self, leaf: &'static str) -> Self {
         Self::Raises(leaf, Box::new(self))
     }
@@ -713,6 +723,7 @@ impl<M> Element<M> {
     pub(crate) fn bare(&self) -> &Self {
         match self {
             Self::Told(_, inner)
+            | Self::Marked(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
             | Self::Shuffled(.., inner) => inner.bare(),
@@ -757,6 +768,7 @@ impl<M> Element<M> {
             | Self::Scrolled(_, inner)
             | Self::Low(.., inner)
             | Self::Told(_, inner)
+            | Self::Marked(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
             | Self::Shuffled(.., inner) => inner.each_field(done),

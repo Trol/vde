@@ -134,6 +134,7 @@ pub struct Face<A: App> {
     fields: Fields,
     regions: Regions,
     canvases: Canvases,
+    marks: Vec<(String, vde_core::Rect)>,
     was_there: Vec<u64>,
     stood: HashMap<u64, Option<usize>>,
     keys_held: Modifiers,
@@ -235,6 +236,7 @@ impl<A: App> Face<A> {
             fields: Fields::new(),
             regions: Regions::new(),
             canvases: Canvases::new(),
+            marks: Vec::new(),
             was_there: Vec::new(),
             stood: HashMap::new(),
             keys_held: Modifiers::NONE,
@@ -525,6 +527,31 @@ impl<A: App> Face<A> {
         self.was_there.clear();
     }
 
+    pub fn card(&self) -> Option<vde_core::Rect> {
+        match &self.over {
+            Some(Over::Palette(palette)) if self.app.place() == Place::Overlay => {
+                let card = palette.card(&self.room, &self.measure);
+
+                Some(self.extent.on_the_surface(card))
+            }
+            _ => None,
+        }
+    }
+
+    fn tell_what_was_marked(&mut self) {
+        let marks: Vec<(String, vde_core::Rect)> = self
+            .page
+            .marks
+            .iter()
+            .map(|(key, rect)| (key.clone(), self.extent.on_the_surface(*rect)))
+            .collect();
+
+        if marks != self.marks {
+            self.app.lies(&marks);
+            self.marks = marks;
+        }
+    }
+
     fn keep_the_regions(&mut self) {
         for region in &self.page.regions {
             self.regions.insert(region.key.clone(), region.scrolled);
@@ -622,6 +649,10 @@ impl<A: App> Face<A> {
             palette.picture(pictures);
             palette.put_beside(beside);
             palette.put_on_the_head(self.app.asks_to_sweep());
+            if self.app.place() == Place::Overlay {
+                palette = palette.brought_by_the_desktop();
+            }
+
             palette.fit(&self.room, &self.measure);
             self.over = Some(Over::Palette(palette));
             self.is_stale = true;
@@ -904,6 +935,7 @@ impl<A: App> Face<A> {
                 self.scrolled = page.scrolled;
                 self.page = page;
                 self.keep_the_regions();
+                self.tell_what_was_marked();
 
                 if self.shows_where_it_stands() {
                     self.sketch(now);

@@ -229,6 +229,11 @@ names a theme after what is in it, as GTK reads one of the same name only once.
 which window and where, and the popup of the panel is put there. What it offers is asked of the compositor, but for the picture of
 the window, which `vde-shot` takes of the window alone, whatever lies over it.
 
+**What moves comes from where it belongs.** The panel says where the button of each window lies on it, and a window put away
+shrinks into that and comes back out of it. The place a dragged window would take grows out of the window, glides from one to the
+next and is gone while the window glides there. An overlay covers a whole screen and says where its card lies, so that only the
+card is seen to grow, from the point that was clicked or from the edge it is at; nothing in it moves by itself then.
+
 **A window that stays on top** is above all that do not, those that fill the screen among them. Which one is typed into has nothing
 to do with it.
 

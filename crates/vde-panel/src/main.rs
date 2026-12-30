@@ -21,7 +21,7 @@ use vde_connections::{
     network::{self, Air},
     sound,
 };
-use vde_core::{Edge, Picture};
+use vde_core::{Edge, Picture, Rect};
 use vde_dates::Dates;
 use vde_programs::{Dress, Entry as Program};
 use vde_status::{
@@ -216,6 +216,19 @@ impl App for Panel {
         self.settings = settings.clone();
         self.follow_the_day(desk);
         self.look_for_faces();
+    }
+
+    fn lies(&mut self, marked: &[(String, Rect)]) {
+        let screen = self.on.as_deref().unwrap_or_default();
+
+        for window in &self.open {
+            let at = marked
+                .iter()
+                .find(|(windows, _)| windows.split('\n').any(|known| known == window.identifier))
+                .map_or(Rect::default(), |(_, at)| *at);
+
+            window.has_its_button_at(screen, at);
+        }
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
@@ -1004,7 +1017,12 @@ impl Panel {
         let mut seen: HashMap<&str, usize> = HashMap::new();
         let button = |stack: &'_ Stack<OpenWindow>, nth: usize| {
             let program = stack.program.clone();
-            let button = self.button_of(stack);
+            let windows: Vec<&str> = stack
+                .windows
+                .iter()
+                .map(|window| window.identifier.as_str())
+                .collect();
+            let button = self.button_of(stack).marked(windows.join("\n"));
 
             if program.is_empty() {
                 return button;

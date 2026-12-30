@@ -686,7 +686,9 @@ impl Shell {
     }
 
     fn drop_the_grab(&mut self) {
-        self.is_stale |= self.landing.take().is_some();
+        if self.landing.take().is_some() {
+            self.stop_indicating();
+        }
 
         if let Some(Grab::Resizes { window, .. }) = self.seat.grab.take() {
             self.seat.look = Look::ARROW;

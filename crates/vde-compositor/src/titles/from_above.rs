@@ -102,6 +102,14 @@ impl Titles {
                 on.icon_within(whole, CROSS, Icon::Close, ink, ground);
             }
 
+            Fill::Landing => {
+                const CORNER: f32 = 12.0;
+                const SEEN_THROUGH: f32 = 0.08;
+
+                on.faded(whole, wear.accent, SEEN_THROUGH, on.of(CORNER));
+                on.border(whole, wear.accent, on.of(CORNER), on.of(2.0));
+            }
+
             Fill::Title(_) => {}
         }
 

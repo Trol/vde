@@ -530,6 +530,14 @@ impl Dispatch<VdeWindowV1, WindowId> for Shell {
 
             vde_window_v1::Request::End => shell.end(*window),
 
+            vde_window_v1::Request::Button {
+                output,
+                x,
+                y,
+                width,
+                height,
+            } => shell.has_its_button_at(*window, output, Rect::new(x, y, width, height)),
+
             _ => {}
         }
     }

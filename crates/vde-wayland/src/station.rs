@@ -1,4 +1,4 @@
-use vde_core::Edge;
+use vde_core::{Edge, Rect};
 use vde_protocol::client::{
     vde_shell_surface_v1::VdeShellSurfaceV1,
     vde_shell_v1::{self, VdeShellV1},
@@ -45,6 +45,14 @@ impl Frame {
             }
 
             Self::Part(_) | Self::Cover(_) => {}
+        }
+    }
+
+    pub fn has_its_card_at(&self, card: Rect) {
+        let Rect { origin, size } = card;
+
+        if let Self::Part(part) = self {
+            part.card(origin.x, origin.y, size.width, size.height);
         }
     }
 

@@ -525,6 +525,18 @@ fn of_the_pointer(sheet: &mut Sheet) -> Vec<Row> {
     ]
 }
 
+pub fn chosen_of<'a>(leaf: &str, settings: &'a Settings) -> Option<&'a str> {
+    let chosen = match leaf {
+        FONT => &settings.text.font,
+        FIXED_FONT => &settings.text.fixed_font,
+        POINTER => &settings.pointer.theme,
+        ICONS => &settings.icons.theme,
+        _ => return None,
+    };
+
+    Some(chosen.as_deref().unwrap_or(THE_USUAL))
+}
+
 pub fn options_of(leaf: &str, app: &SettingsApp) -> Vec<(String, Change)> {
     fn named(names: &[String], change: impl Fn(Option<String>) -> Change) -> Vec<(String, Change)> {
         [(THE_USUAL.to_owned(), change(None))]

@@ -1,10 +1,12 @@
+use std::collections::HashMap;
+
 use vde_config::Corner;
 use vde_core::{Edge, Point, Rect, Scale, Size};
 use vde_protocol::server::{
     vde_shell_surface_v1::{self, VdeShellSurfaceV1},
     vde_shell_v1::{self, Pasting, VdeShellV1, Way},
 };
-use vde_wm::Placement;
+use vde_wm::{Placement, WindowId};
 use wayland_protocols::ext::session_lock::v1::server::{
     ext_session_lock_surface_v1::{self, ExtSessionLockSurfaceV1},
     ext_session_lock_v1::ExtSessionLockV1,
@@ -67,6 +69,7 @@ pub struct ShellPart {
     told: Vec<(u32, Size)>,
     is_accepted: bool,
     is_shown: bool,
+    card: Option<Rect>,
 }
 
 impl Station {
@@ -373,7 +376,7 @@ impl Shell {
                 };
 
                 cast.enters(
-                    (Who::Of(part.surface), self.kind_of(part)),
+                    (Who::Of(part.surface), self.kind_of(part, origin, screen)),
                     (area, area),
                     screen,
                     |placed| {
@@ -394,13 +397,63 @@ impl Shell {
         }
     }
 
-    const fn kind_of(&self, part: &ShellPart) -> Kind {
+    fn kind_of(&self, part: &ShellPart, origin: Point, screen: Rect) -> Kind {
         match (part.station, part.station.layer()) {
             (Station::Panel { edge, .. }, _) => Kind::At(edge),
             (Station::Notices, _) => Kind::in_the(self.corner),
             (_, Layer::Lock) => Kind::Lock,
             (_, Layer::Ground | Layer::Below) => Kind::Ground,
-            _ => Kind::Menu,
+            _ => Kind::Menu {
+                grows_from: part.card.map(|card| {
+                    let card = Rect {
+                        origin: Point {
+                            x: origin.x.saturating_add(card.origin.x),
+                            y: origin.y.saturating_add(card.origin.y),
+                        },
+                        ..card
+                    };
+
+                    self.where_it_grows_from(card, screen)
+                }),
+            },
+        }
+    }
+
+    pub(super) fn buttons_of_the_windows(&self) -> HashMap<WindowId, Rect> {
+        self.buttons
+            .iter()
+            .filter_map(|((window, screen), button)| {
+                let known = self.desktop.window(*window)?;
+                let on = &self.screen_below(known.floating)?.shown.name;
+                let panel = self.parts.iter().find(|part| {
+                    matches!(part.station, Station::Panel { .. }) && part.screen == *on
+                })?;
+                let origin = self
+                    .origin_of_a_part(panel.surface)
+                    .filter(|_| screen == on || screen.is_empty())?;
+
+                Some((
+                    *window,
+                    Rect {
+                        origin: Point {
+                            x: origin.x.saturating_add(button.origin.x),
+                            y: origin.y.saturating_add(button.origin.y),
+                        },
+                        size: button.size,
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    pub(super) fn has_its_button_at(&mut self, window: WindowId, screen: String, at: Rect) {
+        self.buttons
+            .retain(|(known, _), _| self.toplevels.contains_key(known));
+
+        if at.is_empty() {
+            self.buttons.remove(&(window, screen));
+        } else if self.toplevels.contains_key(&window) {
+            self.buttons.insert((window, screen), at);
         }
     }
 
@@ -687,6 +740,7 @@ impl Shell {
             told: Vec::new(),
             is_accepted: false,
             is_shown: false,
+            card: None,
         });
         true
     }
@@ -954,6 +1008,17 @@ impl Dispatch<VdeShellSurfaceV1, Option<SurfaceId>> for Shell {
 
             vde_shell_surface_v1::Request::GetPopup { popup } => {
                 shell.give_to_a_part(&popup, id);
+            }
+
+            vde_shell_surface_v1::Request::Card {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                if let Some(part) = shell.parts.iter_mut().find(|part| part.surface == id) {
+                    part.card = Some(Rect::new(x, y, width.max(0), height.max(0)));
+                }
             }
 
             _ => {}

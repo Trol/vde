@@ -12,10 +12,19 @@ use wayland_protocols::xdg::shell::client::{
 
 use crate::{Event, state::State, station::Frame};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Along {
+    Start,
+    #[default]
+    Middle,
+    End,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spot {
     pub beside: Rect,
     pub toward: Option<Edge>,
+    pub along: Along,
     pub size: Size,
     pub takes_the_keys: bool,
 }
@@ -79,15 +88,21 @@ impl Spot {
         let Self {
             beside,
             toward,
+            along,
             size,
             ..
         } = self;
-        let (anchor, gravity) = match toward {
-            None => (Anchor::BottomLeft, Gravity::BottomRight),
-            Some(Edge::Top) => (Anchor::Top, Gravity::Top),
-            Some(Edge::Bottom) => (Anchor::Bottom, Gravity::Bottom),
-            Some(Edge::Left) => (Anchor::Left, Gravity::Left),
-            Some(Edge::Right) => (Anchor::Right, Gravity::Right),
+        let (anchor, gravity) = match (toward, along) {
+            (None, _) | (Some(Edge::Bottom), Along::Start) => {
+                (Anchor::BottomLeft, Gravity::BottomRight)
+            }
+            (Some(Edge::Bottom), Along::End) => (Anchor::BottomRight, Gravity::BottomLeft),
+            (Some(Edge::Top), Along::Start) => (Anchor::TopLeft, Gravity::TopRight),
+            (Some(Edge::Top), Along::End) => (Anchor::TopRight, Gravity::TopLeft),
+            (Some(Edge::Top), Along::Middle) => (Anchor::Top, Gravity::Top),
+            (Some(Edge::Bottom), Along::Middle) => (Anchor::Bottom, Gravity::Bottom),
+            (Some(Edge::Left), _) => (Anchor::Left, Gravity::Left),
+            (Some(Edge::Right), _) => (Anchor::Right, Gravity::Right),
         };
 
         positioner.set_size(size.width.max(1), size.height.max(1));

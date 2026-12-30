@@ -304,6 +304,7 @@ fn spot_of(rise: &Rise, window_factor: f32, risen_factor: f32) -> Spot {
             ),
         },
         toward: rise.beside.map(|(_, toward)| toward),
+        along: rise.along,
         size: Size {
             width: (card.width / risen_factor).ceil() as i32,
             height: (card.height / risen_factor).ceil() as i32,

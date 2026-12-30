@@ -1,13 +1,23 @@
 use vde_core::{Edge, Point, Rect};
 use vde_wm::{Placement, Step, Tile, WindowId};
 
-use super::{Shell, screens::Screen};
+use super::{
+    Fill, Laid, Plate, Shell,
+    moving::{Course, Curve, Look},
+    screens::Screen,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Landing {
     screen: String,
     placement: Placement,
-    area: Rect,
+    pub(super) area: Rect,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Indicator {
+    course: Course,
+    to: Look,
 }
 
 impl Shell {
@@ -68,11 +78,62 @@ impl Shell {
         }
     }
 
-    pub fn landing_on(&self, screen: &str) -> Option<Rect> {
-        self.landing
-            .as_ref()
-            .filter(|landing| landing.screen == screen)
-            .map(|landing| landing.area)
+    pub(super) fn is_the_landing_moving(&self) -> bool {
+        self.indicator
+            .is_some_and(|indicator| !indicator.course.is_over(self.now))
+    }
+
+    pub(super) fn forget_the_landing_once_unseen(&mut self) {
+        let now = self.now;
+
+        self.indicator
+            .take_if(|indicator| indicator.course.is_over(now) && indicator.to.opacity <= 0.0);
+    }
+
+    pub(super) fn landing_as_it_is_seen(&self) -> Option<Laid> {
+        let indicator = self.indicator?;
+        let look = indicator.course.look(indicator.to, self.now);
+
+        Some(Laid::Plate(Plate {
+            area: look.area,
+            fill: Fill::Landing,
+            opacity: look.opacity,
+        }))
+    }
+
+    fn indicate(&mut self, to: Look) {
+        const LASTS: u32 = 200;
+
+        let from = self
+            .indicator
+            .map_or(Look { opacity: 0.0, ..to }, |indicator| {
+                indicator.course.look(indicator.to, self.now)
+            });
+
+        self.indicate_from(from, to, LASTS);
+    }
+
+    fn indicate_from(&mut self, from: Look, to: Look, lasts: u32) {
+        self.indicator = Some(Indicator {
+            course: Course {
+                from,
+                began: self.now,
+                lasts: self.moving.lasts(lasts),
+                curve: Curve::Settles,
+                within: None,
+            },
+            to,
+        });
+        self.is_stale = true;
+    }
+
+    pub(super) fn stop_indicating(&mut self) {
+        if let Some(indicator) = self.indicator {
+            self.indicate(Look {
+                opacity: 0.0,
+                ..indicator.to
+            });
+        }
     }
 
     pub(super) fn look_where_it_lands(&mut self, window: WindowId, at: Point) {
@@ -87,10 +148,42 @@ impl Shell {
             })
         });
 
-        if landing != self.landing {
-            self.landing = landing;
-            self.is_stale = true;
+        if landing == self.landing {
+            return;
         }
+
+        let lies = self
+            .desktop
+            .window(window)
+            .map(|known| self.area_of_window(known))
+            .unwrap_or_default();
+
+        match &landing {
+            Some(landing) => {
+                const LASTS: u32 = 240;
+
+                let from = self.indicator.map_or(
+                    Look {
+                        area: lies,
+                        opacity: 0.0,
+                    },
+                    |indicator| indicator.course.look(indicator.to, self.now),
+                );
+                let to = Look {
+                    area: landing.area,
+                    opacity: 1.0,
+                };
+
+                self.indicate_from(from, to, LASTS);
+            }
+
+            None => self.indicate(Look {
+                area: lies,
+                opacity: 0.0,
+            }),
+        }
+
+        self.landing = landing;
     }
 
     pub(super) fn land(&mut self, window: WindowId, from: Point) {
@@ -100,6 +193,8 @@ impl Shell {
         else {
             return;
         };
+
+        self.stop_indicating();
 
         if let Some(known) = self.desktop.window_mut(window) {
             known.floating.origin = from;

@@ -245,6 +245,10 @@ impl Window {
         )
     }
 
+    pub fn has_its_card_at(&self, card: Rect) {
+        self.canvas.frame.has_its_card_at(card);
+    }
+
     pub fn put_anew(&self, spot: Spot) {
         if let Frame::Popup(raised) = &self.canvas.frame {
             spot.taken_anew(raised, &self.queue.handle());

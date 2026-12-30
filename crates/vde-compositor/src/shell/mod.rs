@@ -165,7 +165,7 @@ use self::{
     sandbox::Gate,
     screens::Screen,
     seat::Seat,
-    snapping::Landing,
+    snapping::{Indicator, Landing},
     surface::{Change, Part, Queued, Region, Role, Surface},
     switching::Switching,
     toplevels::{ForeignManager, Listener},
@@ -178,7 +178,7 @@ pub use self::{
     capture::{Capture, View},
     drawn::{Drawn, Gpu},
     filling::Stale,
-    frames::{Bars, Frame, Piece, REACH_OF_A_SHADOW, Round},
+    frames::{Bars, Frame, Piece, Round},
     heads::{Head, HeadMode, HeadShown},
     overview::{CORNER_FROM_ABOVE, CORNER_OF_A_DESK, Fill, Laid, Plate, RING, SIDE_OF_AN_ICON},
     pacing::{Beat, Haste},
@@ -294,6 +294,8 @@ pub struct Shell {
     pub is_left: bool,
     corner: Corner,
     landing: Option<Landing>,
+    indicator: Option<Indicator>,
+    buttons: HashMap<(WindowId, String), Rect>,
     switching: Option<Switching>,
     listed: Vec<(WindowId, Rect)>,
     overview: Option<Overview>,
@@ -445,6 +447,8 @@ impl Shell {
             is_left: false,
             corner: Corner::default(),
             landing: None,
+            indicator: None,
+            buttons: HashMap::new(),
             switching: None,
             listed: Vec::new(),
             overview: None,
@@ -682,13 +686,50 @@ impl Shell {
             .unwrap_or_default();
 
         let area = Rect { origin: at, size };
+        let grows_from = Some(self.where_it_grows_from(area, screen));
 
         cast.enters(
-            (Who::Of(popup.surface), Kind::Menu),
+            (Who::Of(popup.surface), Kind::Menu { grows_from }),
             (area, area),
             screen,
             |placed| self.place(popup.surface, shifted(at, popup.geometry), placed),
         );
+    }
+
+    fn where_it_grows_from(&self, card: Rect, screen: Rect) -> Point {
+        const NEAR: i32 = 96;
+
+        let pointed = self
+            .pointer()
+            .map(|pointer| pointer.at)
+            .filter(|at| card.inset(-NEAR).holds(*at));
+
+        if let Some(at) = pointed {
+            return Point {
+                x: at.x.clamp(card.origin.x, card.right()),
+                y: at.y.clamp(card.origin.y, card.bottom()),
+            };
+        }
+
+        let along = |start: i32, end: i32, first: i32, last: i32| {
+            if start - first <= NEAR && start - first <= last - end {
+                start
+            } else if last - end <= NEAR {
+                end
+            } else {
+                start + (end - start) / 2
+            }
+        };
+
+        Point {
+            x: along(card.origin.x, card.right(), screen.origin.x, screen.right()),
+            y: along(
+                card.origin.y,
+                card.bottom(),
+                screen.origin.y,
+                screen.bottom(),
+            ),
+        }
     }
 
     fn screen_area_below(&self, area: Rect) -> Rect {

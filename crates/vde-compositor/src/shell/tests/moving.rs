@@ -3,8 +3,8 @@ use std::time::Duration;
 use vde_config::Motion;
 use vde_core::Rect;
 
-use super::{Desk, Stale, locking::Locker};
-use crate::shell::Laid;
+use super::{Desk, Guest, LEFT, Stale, locking::Locker, parts};
+use crate::shell::{Fill, Laid};
 
 const HALF_WAY: Duration = Duration::from_millis(50);
 const AT_REST: Duration = Duration::from_secs(2);
@@ -148,4 +148,95 @@ fn nothing_moves_once_it_is_off() {
 
     assert_eq!(desk.pictures(), desk.areas());
     assert_eq!(desk.opacities(), [1.0]);
+}
+
+#[test]
+fn a_window_put_away_goes_into_its_button_and_comes_back_out_of_it() {
+    const BUTTON: Rect = Rect::new(600, 0, 32, 32);
+
+    let mut desk = Desk::moving();
+
+    let mut panel = desk.let_in(Guest::Part);
+    let mut program = desk.enter();
+
+    panel.shown_part(&mut desk, parts::panel);
+    program.opened(&mut desk, 400, 300);
+    desk.at(Duration::ZERO);
+    desk.at(AT_REST);
+
+    let window = desk.shell.desktop.focused().unwrap().id;
+    let seen = |desk: &Desk| {
+        *desk
+            .pictures()
+            .iter()
+            .find(|area| area.size.height != 32)
+            .unwrap()
+    };
+    let before = seen(&desk);
+
+    desk.shell
+        .has_its_button_at(window, "DP-1".to_owned(), BUTTON);
+    desk.shell.minimize_the_focused();
+    desk.at(AT_REST);
+    desk.at(AT_REST + Duration::from_millis(290));
+
+    let nearly_gone = seen(&desk);
+
+    assert!(nearly_gone.size.width < 40, "{nearly_gone:?}");
+    assert!(BUTTON.inset(-20).meets(&nearly_gone));
+
+    desk.at(AT_REST * 2);
+    desk.shell.bring(window);
+    desk.at(AT_REST * 2);
+
+    assert!(seen(&desk).size.width < 200);
+
+    desk.at(AT_REST * 3);
+
+    assert_eq!(seen(&desk), before);
+}
+
+#[test]
+fn a_window_let_go_of_at_an_edge_glides_there_and_so_does_what_shows_where_it_lands() {
+    let mut desk = Desk::moving();
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 200, 100);
+    let shown = |desk: &Desk| desk.plates(|fill| fill == Fill::Landing);
+
+    desk.at(Duration::ZERO);
+    desk.at(AT_REST);
+
+    let before = desk.areas()[0];
+
+    desk.point_at(before.origin.x + 100, before.origin.y + 10);
+    desk.press(LEFT);
+    pane.toplevel._move(&program.global(), 0);
+    desk.talk(&mut program);
+    desk.point_at(2, 400);
+    desk.at(AT_REST);
+
+    assert!(desk.at(AT_REST + HALF_WAY).is_on("DP-1"));
+
+    let growing = shown(&desk)[0].size.width;
+
+    assert!((200..500).contains(&growing), "{growing}");
+
+    desk.at(AT_REST * 2);
+
+    assert_eq!(shown(&desk), [Rect::new(0, 0, 500, 800)]);
+
+    desk.release(LEFT);
+    desk.at(AT_REST * 2);
+    desk.at(AT_REST * 2 + HALF_WAY);
+
+    let gliding = desk.pictures()[0].size;
+
+    assert!((201..500).contains(&gliding.width), "{gliding:?}");
+
+    desk.at(AT_REST * 3);
+    desk.at(AT_REST * 3 + HALF_WAY);
+
+    assert_eq!(shown(&desk), []);
 }

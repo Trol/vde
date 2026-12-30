@@ -31,6 +31,7 @@ pub enum Fill {
     AroundTheChosen,
     Title(SurfaceId),
     Close { is_pointed: bool },
+    Landing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

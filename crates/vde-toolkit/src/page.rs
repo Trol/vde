@@ -178,6 +178,7 @@ pub struct Page<M> {
     pub targets: Vec<Target<M>>,
     pub regions: Vec<Region>,
     pub easels: Vec<(u64, Easel)>,
+    pub marks: Vec<(String, Rect)>,
     pub scrolled: f32,
     pub most: f32,
     pub bar: Option<Bar>,
@@ -194,6 +195,7 @@ struct Pen<'a, 'b, M> {
     free_beside: f32,
     regions: Vec<Region>,
     easels: Vec<(u64, Easel)>,
+    marks: Vec<(String, Rect)>,
     targets: Vec<Target<M>>,
 }
 
@@ -204,6 +206,7 @@ impl<M> Default for Page<M> {
             targets: Vec::new(),
             regions: Vec::new(),
             easels: Vec::new(),
+            marks: Vec::new(),
             scrolled: 0.0,
             most: 0.0,
             bar: None,
@@ -253,12 +256,14 @@ impl<M: Clone> Page<M> {
             free_beside: 0.0,
             regions: Vec::new(),
             easels: Vec::new(),
+            marks: Vec::new(),
             targets: Vec::new(),
         };
 
         pen.draw(root, whole, 0);
 
-        let (targets, regions, easels) = (pen.targets, pen.regions, pen.easels);
+        let (targets, regions) = (pen.targets, pen.regions);
+        let (easels, marks) = (pen.easels, pen.marks);
 
         on.clip_to(outer);
 
@@ -275,6 +280,7 @@ impl<M: Clone> Page<M> {
             targets,
             regions,
             easels,
+            marks,
             scrolled,
             most,
             bar,
@@ -290,6 +296,17 @@ impl<M: Clone> Page<M> {
         let within = (width - 2.0 * measure.of(beside)).max(1.0);
 
         tall(root, within, measure) + 2.0 * measure.of(above)
+    }
+
+    pub fn height_unscrolled(
+        root: &Element<M>,
+        width: f32,
+        (beside, above): (f32, f32),
+        measure: &Measure,
+    ) -> Option<f32> {
+        let within = (width - 2.0 * measure.of(beside)).max(1.0);
+
+        Some(tall_unscrolled(root, within, measure)? + 2.0 * measure.of(above))
     }
 
     pub fn at(&self, x: f32, y: f32) -> Option<&Target<M>> {
@@ -595,6 +612,11 @@ impl<M: Clone> Pen<'_, '_, M> {
                 if let Some(target) = self.targets.iter_mut().rfind(|target| target.who == who) {
                     target.told = Some(told.clone());
                 }
+            }
+
+            Element::Marked(key, inner) => {
+                self.draw(inner, rect, who);
+                self.marks.push((key.clone(), rect));
             }
 
             Element::Shuffled(key, said, inner) => {
@@ -2058,6 +2080,7 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
 fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
     match element {
         Element::Told(_, inner)
+        | Element::Marked(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
         | Element::Stroked(_, inner)
@@ -2164,6 +2187,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
 
     match element {
         Element::Told(_, inner)
+        | Element::Marked(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
         | Element::Stroked(_, inner)
@@ -2302,6 +2326,25 @@ const fn side_of<M>(sign: &Sign<M>) -> f32 {
         OF_A_PICTURE
     } else {
         ICON
+    }
+}
+
+fn tall_unscrolled<M>(element: &Element<M>, width: f32, measure: &Measure) -> Option<f32> {
+    match element.bare() {
+        Element::Framed(_) | Element::Canvas(_) => None,
+        Element::Scrolled(_, inner) => tall_unscrolled(inner, width, measure),
+
+        Element::Several(Way::Down | Way::Close, all) if all.iter().any(stretches) => {
+            let between: f32 = gaps(all, measure).iter().sum();
+
+            all.iter()
+                .map(|element| tall_unscrolled(element, width, measure))
+                .sum::<Option<f32>>()
+                .map(|tall| tall + between)
+        }
+
+        bare if stretches(bare) => None,
+        bare => Some(tall(bare, width, measure)),
     }
 }
 

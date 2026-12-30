@@ -604,20 +604,6 @@ impl Graphics {
 
         scene.round(None);
 
-        if view.only.is_none()
-            && let Some(landing) = shell.landing_on(monitor.name())
-        {
-            let within = Rect {
-                origin: Point {
-                    x: landing.origin.x.saturating_sub(screen.origin.x),
-                    y: landing.origin.y.saturating_sub(screen.origin.y),
-                },
-                size: landing.size,
-            };
-
-            scene.quad(monitor.landing(moved(scale.area(within))));
-        }
-
         if let Some(pointed) = pointed {
             let image = pointed.image();
 

@@ -1,13 +1,14 @@
 use std::time::{Duration, Instant};
 
 use vde_core::Edge;
+use vde_wayland::Along;
 use vde_widgets::{Entrance, Ink, Menu, Rect, Size, Sketch};
 
 use super::{Face, Over};
 use crate::{
     app::{App, Place},
     element::{Element, Leaf},
-    page::{Deed, Look, Page, stretches},
+    page::{Deed, Look, Page},
 };
 
 const AROUND_A_LEAF: f32 = 14.0;
@@ -18,6 +19,7 @@ const AGAIN_WITHIN: Duration = Duration::from_millis(200);
 pub struct Rise {
     pub number: u64,
     pub card: Rect,
+    pub along: Along,
     pub beside: Option<(Rect, Edge)>,
     pub at: Option<(f32, f32)>,
     pub takes_the_keys: bool,
@@ -55,9 +57,10 @@ impl<A: App> Face<A> {
             return None;
         }
 
-        let rise = |card, beside, at, takes_the_keys| Rise {
+        let rise = |card, beside: Option<(Rect, Edge)>, at, takes_the_keys| Rise {
             number: self.menus,
             card,
+            along: beside.map_or(Along::Middle, |(beside, _)| self.along(beside)),
             beside,
             at,
             takes_the_keys,
@@ -80,12 +83,15 @@ impl<A: App> Face<A> {
                 None,
                 open.takes_the_keys,
             )),
-            (None, Some(hint)) if hint.is_shown => Some(rise(
-                self.card_of_a_hint(&hint.text),
-                Some((self.beside(hint.beside), away)),
-                None,
-                false,
-            )),
+            (None, Some(hint)) if hint.is_shown => Some(Rise {
+                along: Along::Middle,
+                ..rise(
+                    self.card_of_a_hint(&hint.text),
+                    Some((self.beside(hint.beside), away)),
+                    None,
+                    false,
+                )
+            }),
             _ => None,
         }
     }
@@ -390,7 +396,24 @@ impl<A: App> Face<A> {
                 room.width + 2.0 * gap,
                 target.height,
             ),
-            _ => target.inset(-gap),
+            _ => Rect::new(
+                target.x,
+                target.y - gap,
+                target.width,
+                target.height + 2.0 * gap,
+            ),
+        }
+    }
+
+    fn along(&self, beside: Rect) -> Along {
+        let room = self.room.window;
+
+        if self.app.place() != Place::Window {
+            Along::Middle
+        } else if beside.x + beside.width / 2.0 > room.x + room.width / 2.0 {
+            Along::End
+        } else {
+            Along::Start
         }
     }
 
@@ -413,11 +436,8 @@ impl<A: App> Face<A> {
         let tallest = measure.of(open.leaf.tallest);
         let ratio = self.risen_factor() / self.extent.factor();
 
-        let height = if stretches(&open.leaf.view) {
-            tallest
-        } else {
-            Page::height_of(&open.leaf.view, width, around, measure).min(tallest)
-        };
+        let height = Page::height_unscrolled(&open.leaf.view, width, around, measure)
+            .map_or(tallest, |height| height.min(tallest));
 
         match open.beside {
             Some(beside) => Rect::new(

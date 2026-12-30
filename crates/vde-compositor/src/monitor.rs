@@ -420,21 +420,6 @@ impl Monitor {
         scene
     }
 
-    pub fn landing(&self, area: Rect) -> Quad {
-        const AROUND: i32 = 6;
-        const CORNER: i32 = 10;
-        const OPACITY: u8 = 0x20;
-
-        Quad {
-            area: area.inset(self.scale.to_physical(AROUND)),
-            colour: Rgba {
-                alpha: OPACITY,
-                ..self.accent
-            },
-            corner: self.scale.to_physical(CORNER) as u16,
-        }
-    }
-
     pub fn wait_with(&mut self, due: Due) {
         self.waiting.join(due);
     }

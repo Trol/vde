@@ -29,7 +29,9 @@ pub enum Kind {
         is_led_by_hand: bool,
         has_a_desk: bool,
     },
-    Menu,
+    Menu {
+        grows_from: Option<Point>,
+    },
     At(Edge),
     Ground,
     Lock,
@@ -53,9 +55,9 @@ pub struct Cast {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Look {
-    area: Rect,
-    opacity: f32,
+pub(super) struct Look {
+    pub area: Rect,
+    pub opacity: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -71,15 +73,23 @@ enum Way {
 enum Cause {
     Itself,
     AnotherDesk { is_backwards: bool },
-    PutAway,
+    PutAway { button: Option<Rect> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Curve {
+    Settles,
+    IntoTheButton,
+    OutOfTheButton,
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Course {
-    from: Look,
-    began: Duration,
-    lasts: Duration,
-    within: Option<Rect>,
+pub(super) struct Course {
+    pub from: Look,
+    pub began: Duration,
+    pub lasts: Duration,
+    pub curve: Curve,
+    pub within: Option<Rect>,
 }
 
 #[derive(Debug)]
@@ -109,9 +119,17 @@ struct Stage<'a> {
     desk: u32,
     put_away: &'a HashSet<WindowId>,
     elsewhere: &'a HashSet<WindowId>,
+    buttons: &'a HashMap<WindowId, Rect>,
 }
 
 impl Kind {
+    const fn placement(self) -> Option<Placement> {
+        match self {
+            Self::Window { placement, .. } => Some(placement),
+            _ => None,
+        }
+    }
+
     pub const fn in_the(corner: Corner) -> Self {
         Self::At(match corner {
             Corner::TopLeft | Corner::BottomLeft => Edge::Left,
@@ -161,12 +179,9 @@ impl Actor {
             return false;
         };
         let is_led = self.kind.is_led_by_hand() || before.kind.is_led_by_hand();
+        let is_put = placement != Placement::Floating || self.goes.size == before.goes.size;
 
-        let is_put = placement != former
-            || placement != Placement::Floating
-            || self.goes.size == before.goes.size;
-
-        self.goes != before.goes && is_put && !is_led
+        self.goes != before.goes && (placement != former || is_put && !is_led)
     }
 
     fn aside(&self, way: Way) -> Look {
@@ -178,11 +193,20 @@ impl Actor {
         let (area, opacity) = match way {
             Way::Grows => {
                 let (across, down) = (size.width / SMALLER, size.height / SMALLER);
+                let from = match self.kind {
+                    Kind::Menu {
+                        grows_from: Some(from),
+                    } => from,
+                    _ => Point {
+                        x: origin.x + size.width / 2,
+                        y: origin.y + size.height / 2,
+                    },
+                };
 
                 (
                     Rect::new(
-                        origin.x + across / 2,
-                        origin.y + down / 2,
+                        origin.x + (from.x - origin.x) / SMALLER,
+                        origin.y + (from.y - origin.y) / SMALLER,
                         size.width - across,
                         size.height - down,
                     ),
@@ -235,6 +259,20 @@ impl Cast {
         self.actors.iter().find(|actor| actor.who == who)
     }
 
+    fn below_which_landings_are_shown(&self) -> Option<Who> {
+        let windows = || {
+            self.actors
+                .iter()
+                .rev()
+                .filter(|actor| matches!(actor.kind, Kind::Window { .. }))
+        };
+
+        windows()
+            .find(|actor| actor.kind.is_led_by_hand())
+            .or_else(|| windows().next())
+            .map(|actor| actor.who)
+    }
+
     fn holds(&self, surface: SurfaceId) -> bool {
         self.placed.iter().any(|placed| placed.surface == surface)
     }
@@ -242,29 +280,51 @@ impl Cast {
 
 impl Look {
     fn toward(self, to: Self, share: f64) -> Self {
+        self.toward_by(to, share, share)
+    }
+
+    fn toward_by(self, to: Self, share: f64, shown: f64) -> Self {
         Self {
             area: between(self.area, to.area, share),
             opacity: (f64::from(self.opacity)
-                + f64::from(to.opacity - self.opacity) * share.min(1.0))
+                + f64::from(to.opacity - self.opacity) * shown.min(1.0))
                 as f32,
         }
     }
 }
 
 impl Course {
-    const fn is_over(&self, now: Duration) -> bool {
+    pub const fn is_over(&self, now: Duration) -> bool {
         now.saturating_sub(self.began).as_nanos() >= self.lasts.as_nanos()
     }
 
-    fn look(&self, to: Look, now: Duration) -> Look {
+    pub fn look(&self, to: Look, now: Duration) -> Look {
+        const STAYS_SEEN_FOR: f64 = 0.45;
+        const IS_SEEN_AFTER: f64 = 0.35;
+
         if self.is_over(now) {
             return to;
         }
 
         let gone = now.saturating_sub(self.began).as_secs_f64() / self.lasts.as_secs_f64();
-        let eased = 1.0 - (1.0 - gone.min(1.0)).powi(3);
+        let gone = gone.min(1.0);
 
-        self.from.toward(to, eased)
+        match self.curve {
+            Curve::Settles => self.from.toward(to, 1.0 - (1.0 - gone).powi(3)),
+
+            Curve::IntoTheButton => {
+                let begun = gone * gone * (3.0 - 2.0 * gone);
+                let faded = ((gone - STAYS_SEEN_FOR) / (1.0 - STAYS_SEEN_FOR)).max(0.0);
+
+                self.from
+                    .toward_by(to, 1.0 - (1.0 - begun).powf(1.5), faded * faded)
+            }
+
+            Curve::OutOfTheButton => {
+                self.from
+                    .toward_by(to, 1.0 - (1.0 - gone).powi(4), gone / IS_SEEN_AFTER)
+            }
+        }
     }
 }
 
@@ -349,13 +409,18 @@ impl Moving {
                 (crosses(wished.desktops, by), wished.desktops_last)
             }
 
-            (Kind::Window { .. }, Cause::PutAway) => (
-                comes(wished.windows).map(|_| Way::Into(self.in_the_panel(actor))),
-                wished.windows_last,
+            (Kind::Window { .. }, Cause::PutAway { button }) => (
+                comes(wished.windows).map(|_| {
+                    Way::Into(button.map_or_else(
+                        || self.in_the_panel(actor),
+                        |button| within_the_button(button, actor.goes.size),
+                    ))
+                }),
+                wished.windows_last * 3 / 2,
             ),
 
             (Kind::Window { .. }, Cause::Itself) => (comes(wished.windows), wished.windows_last),
-            (Kind::Menu, _) => (comes(wished.menus), wished.menus_last),
+            (Kind::Menu { .. }, _) => (comes(wished.menus), wished.menus_last),
 
             (Kind::At(edge), _) => {
                 let by = match edge {
@@ -439,8 +504,10 @@ impl Moving {
             if let Some(before) = self.cast.of(actor.who) {
                 let lasts = wished.lasts(wished.sizes_last);
 
-                if actor.kind.is_led_by_hand() {
-                    self.courses.remove(&actor.who);
+                if actor.kind.is_led_by_hand() && actor.kind.placement() == before.kind.placement()
+                {
+                    self.courses
+                        .retain(|who, course| *who != actor.who || !course.is_over(stage.now));
                 } else if wished.sizes_move
                     && lasts > Duration::ZERO
                     && actor.moves_by_itself(before)
@@ -451,6 +518,7 @@ impl Moving {
                             from: self.look_of(before, stage.now),
                             began,
                             lasts,
+                            curve: Curve::Settles,
                             within: None,
                         },
                     );
@@ -465,7 +533,7 @@ impl Moving {
             };
             let cause = match turned.filter(|_| actor.kind.has_a_desk()) {
                 Some(is_backwards) => Cause::AnotherDesk { is_backwards },
-                None if was_put_away => Cause::PutAway,
+                None if was_put_away => stage.put_away(actor.who),
                 None => Cause::Itself,
             };
             let leaving = self
@@ -490,6 +558,10 @@ impl Moving {
                         from,
                         began,
                         lasts,
+                        curve: match cause {
+                            Cause::PutAway { .. } => Curve::OutOfTheButton,
+                            _ => Curve::Settles,
+                        },
                         within,
                     },
                 );
@@ -506,7 +578,9 @@ impl Moving {
             }
 
             let cause = match actor.who {
-                Who::Window(window) if stage.put_away.contains(&window) => Cause::PutAway,
+                Who::Window(window) if stage.put_away.contains(&window) => {
+                    stage.put_away(actor.who)
+                }
 
                 Who::Window(window) if stage.elsewhere.contains(&window) => match turned {
                     Some(is_backwards) => Cause::AnotherDesk {
@@ -524,16 +598,22 @@ impl Moving {
 
             if let Some((way, lasts)) = self.way(wished, actor, cause) {
                 let within = matches!(cause, Cause::AnotherDesk { .. }).then_some(actor.screen);
+                let is_put_away = matches!(cause, Cause::PutAway { .. });
 
                 gone.push(Gone {
                     placed: self.cast.placed[actor.pieces.clone()].to_vec(),
                     course: Course {
                         from: self.look_of(actor, stage.now),
                         began,
-                        lasts: if within.is_some() {
+                        lasts: if within.is_some() || is_put_away {
                             lasts
                         } else {
                             lasts * 3 / 4
+                        },
+                        curve: if is_put_away {
+                            Curve::IntoTheButton
+                        } else {
+                            Curve::Settles
                         },
                         within,
                     },
@@ -564,6 +644,7 @@ impl Moving {
                         from: actor.at_rest(),
                         began: now,
                         lasts,
+                        curve: Curve::Settles,
                         within: None,
                     },
                     to: actor.aside(way),
@@ -573,7 +654,7 @@ impl Moving {
             .collect()
     }
 
-    fn lay(&self, now: Duration, cast: &Cast) -> Vec<Laid> {
+    fn lay(&self, now: Duration, cast: &Cast, indicated: Option<Laid>) -> Vec<Laid> {
         let mut laid = Vec::with_capacity(cast.placed.len());
         let gone_above = |who: Option<Who>, laid: &mut Vec<Laid>| {
             for gone in self.gone.iter().filter(|gone| gone.above == who) {
@@ -589,9 +670,16 @@ impl Moving {
             }
         };
 
+        let below = cast.below_which_landings_are_shown();
+        let mut indicated = indicated;
+
         gone_above(None, &mut laid);
 
         for actor in &cast.actors {
+            if Some(actor.who) == below {
+                laid.extend(indicated.take());
+            }
+
             let pieces = &cast.placed[actor.pieces.clone()];
 
             match self
@@ -647,6 +735,7 @@ impl Shell {
         let cast = self.cast();
         let screens: Vec<Rect> = self.screens.iter().map(|screen| screen.area).collect();
         let (put_away, elsewhere) = self.windows_out_of_sight();
+        let buttons = self.buttons_of_the_windows();
         let mut moving = mem::take(&mut self.moving);
 
         let stage = Stage {
@@ -654,6 +743,7 @@ impl Shell {
             desk: self.desktop.shown(),
             put_away: &put_away,
             elsewhere: &elsewhere,
+            buttons: &buttons,
         };
 
         if self.overview.is_some() || self.is_locked() || screens != moving.screens {
@@ -691,15 +781,17 @@ impl Shell {
     }
 
     pub(super) fn keep_moving(&mut self) {
-        let is_moving = self.moving.is_going_on(self.now);
+        let is_moving = self.moving.is_going_on(self.now) || self.is_the_landing_moving();
 
         if is_moving || self.moving.was_moving {
             self.stale.join(Stale::Everywhere);
         }
 
-        if !is_moving {
+        if !self.moving.is_going_on(self.now) {
             self.moving.comes_to_rest();
         }
+
+        self.forget_the_landing_once_unseen();
 
         self.moving.was_moving = is_moving;
     }
@@ -711,12 +803,50 @@ impl Shell {
     pub(super) fn laid_as_it_moves(&self) -> Vec<Laid> {
         let cast = self.cast();
 
-        if self.moving.is_going_on(self.now) && !self.is_locked() {
-            self.moving.lay(self.now, &cast)
+        let indicated = self.landing_as_it_is_seen();
+
+        if (self.moving.is_going_on(self.now) || indicated.is_some()) && !self.is_locked() {
+            self.moving.lay(self.now, &cast, indicated)
         } else {
             cast.placed.into_iter().map(Laid::of).collect()
         }
     }
+}
+
+impl Stage<'_> {
+    fn put_away(&self, who: Who) -> Cause {
+        Cause::PutAway {
+            button: match who {
+                Who::Window(window) => self.buttons.get(&window).copied(),
+                Who::Of(_) => None,
+            },
+        }
+    }
+}
+
+fn within_the_button(button: Rect, window: Size) -> Rect {
+    const LONGER_THAN_AN_ICON: i32 = 2;
+    const OF_THE_BUTTON: f64 = 0.7;
+
+    let Size { width, height } = button.size;
+    let short = width.min(height);
+
+    let across = if width > LONGER_THAN_AN_ICON * height {
+        short / 2
+    } else {
+        width / 2
+    };
+    let share =
+        f64::from(short) * OF_THE_BUTTON / f64::from(window.width.max(window.height).max(1));
+    let length = |length: i32| ((f64::from(length) * share).round() as i32).max(1);
+    let (wide, tall) = (length(window.width), length(window.height));
+
+    Rect::new(
+        button.origin.x + across - wide / 2,
+        button.origin.y + height / 2 - tall / 2,
+        wide,
+        tall,
+    )
 }
 
 fn lay_as(pieces: &[Placed], lies: Rect, look: Look, within: Option<Rect>, laid: &mut Vec<Laid>) {

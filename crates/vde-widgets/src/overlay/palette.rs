@@ -80,6 +80,7 @@ pub struct Palette<T> {
     scrolled: f32,
     rows: usize,
     is_opening: bool,
+    is_brought: bool,
     is_at_once: bool,
     is_roomy: bool,
 }
@@ -125,6 +126,7 @@ impl<T: Clone> Palette<T> {
             scrolled: 0.0,
             rows: MOST_ROWS,
             is_opening: true,
+            is_brought: false,
             is_at_once: false,
             is_roomy: false,
         }
@@ -137,6 +139,23 @@ impl<T: Clone> Palette<T> {
             nothing,
             ..self
         }
+    }
+
+    #[must_use]
+    pub fn brought_by_the_desktop(self) -> Self {
+        Self {
+            is_opening: false,
+            is_brought: true,
+            ..self
+        }
+    }
+
+    pub fn card(&self, room: &Room, measure: &Measure) -> Rect {
+        self.laid_out(room, measure).card
+    }
+
+    fn has_nothing_to_search(&self) -> bool {
+        self.hung.is_some() && self.entries.is_empty() && self.field.text.is_empty()
     }
 
     #[must_use]
@@ -463,7 +482,11 @@ impl<T: Clone> Palette<T> {
     }
 
     fn laid_out(&self, room: &Room, measure: &Measure) -> Laid {
-        let head = measure.of(HEAD);
+        let head = if self.has_nothing_to_search() {
+            0.0
+        } else {
+            measure.of(HEAD)
+        };
         let row = self.height_of_a_row(measure);
         let foot = measure.of(FOOT);
 
@@ -511,7 +534,10 @@ impl<T: Clone> Palette<T> {
         let wear = *on.wear;
         let laid = self.laid_out(room, on.measure);
 
-        on.enter(Entrance::Palette, (0.0, -14.0));
+        on.come(Coming {
+            is_there: self.is_brought,
+            ..Coming::from(Entrance::Palette, (0.0, -14.0))
+        });
         on.moving(Moving::Card {
             who: Glider::Palette,
             rect: laid.card,
@@ -522,6 +548,13 @@ impl<T: Clone> Palette<T> {
             reach: on.of(22.0),
         });
         on.moving(Moving::ClipTo(Glider::Palette));
+
+        if self.has_nothing_to_search() {
+            on.middle(laid.list, self.nothing, Ink::of(wear.faint, wear.raised));
+            on.entered();
+            return;
+        }
+
         on.icon_within(laid.icon, 14.0, Icon::Search, wear.accent_ink, wear.raised);
 
         let taken = match self.sweep_in(laid.field, on.measure) {

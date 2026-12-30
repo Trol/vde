@@ -469,7 +469,8 @@ impl App for SettingsApp {
 
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
         const MOST: usize = 300;
-        const WIDE: f32 = 320.0;
+        const FEW: usize = 10;
+        const WIDE: f32 = 260.0;
         const TALLEST: f32 = 420.0;
 
         if name == accent::OWN {
@@ -483,6 +484,8 @@ impl App for SettingsApp {
             return None;
         }
 
+        let is_searched = options.len() > FEW || !sought.is_empty() || name == shortcuts::PROGRAM;
+        let chosen = appearance::chosen_of(name, &self.settings);
         let search = sheet::search(
             "sought in the leaf",
             &self.sought_in_the_leaf,
@@ -499,8 +502,16 @@ impl App for SettingsApp {
             .chain(then)
             .take(MOST)
             .map(|(text, means)| {
+                let icon = if chosen.is_none() {
+                    None
+                } else if chosen == Some(text.as_str()) {
+                    Some(widgets::Icon::Check)
+                } else {
+                    Some(widgets::Icon::Blank)
+                };
+
                 Element::Item(Item {
-                    icon: None,
+                    icon,
                     picture: None,
                     text,
                     tone: Tone::Plain,
@@ -513,10 +524,13 @@ impl App for SettingsApp {
             .collect();
 
         Some(Leaf {
-            view: Element::column(vec![
-                search,
-                Element::scrolled("options", Element::column(found)),
-            ]),
+            view: Element::column(
+                is_searched
+                    .then_some(search)
+                    .into_iter()
+                    .chain([Element::scrolled("options", Element::column(found))])
+                    .collect(),
+            ),
             wide: WIDE,
             tallest: TALLEST,
         })

@@ -5,7 +5,7 @@ use std::{
     thread,
 };
 
-use vde_core::{Picture, Pixels, Size};
+use vde_core::{Picture, Pixels, Rect, Size};
 use vde_protocol::client::{
     vde_shell_v1::VdeShellV1,
     vde_window_v1::{self, State, VdeWindowV1},
@@ -126,6 +126,20 @@ impl OpenWindow {
 
     pub fn put(&self, tile: &str) {
         self.raw.put(tile.to_owned());
+
+        let _ = self.connection.flush();
+    }
+
+    pub fn has_its_button_at(&self, screen: &str, at: Rect) {
+        let Rect { origin, size } = at;
+
+        self.raw.button(
+            screen.to_owned(),
+            origin.x,
+            origin.y,
+            size.width,
+            size.height,
+        );
 
         let _ = self.connection.flush();
     }

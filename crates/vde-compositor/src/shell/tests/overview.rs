@@ -23,7 +23,7 @@ impl Desk {
             .collect()
     }
 
-    fn plates(&self, wanted: impl Fn(Fill) -> bool) -> Vec<Rect> {
+    pub fn plates(&self, wanted: impl Fn(Fill) -> bool) -> Vec<Rect> {
         self.shell
             .laid(None)
             .into_iter()
