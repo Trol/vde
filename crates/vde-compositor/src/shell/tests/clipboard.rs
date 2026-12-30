@@ -566,6 +566,7 @@ fn older_clipboard_tools_copy_paste_and_refuse_reused_sources() {
     let mut tool = desk.enter();
     let (manager, device) = copies.clipboard();
     let keeper: ZwlrDataControlManagerV1 = tool.global();
+
     let kept = keeper.get_data_device(&tool.global(), &tool.handle, ());
     let _copies = copies.opened(&mut desk, 100, 100);
     let source = manager.create_data_source(&copies.handle, ());
@@ -605,6 +606,7 @@ fn older_clipboard_tools_copy_paste_and_refuse_reused_sources() {
     assert!(tool.heard.older_controlled[1].is_some());
 
     let mut bad_offer = desk.enter();
+
     let bad_keeper: ZwlrDataControlManagerV1 = bad_offer.global();
     let bad_device = bad_keeper.get_data_device(&bad_offer.global(), &bad_offer.handle, ());
     let bad_source = bad_keeper.create_data_source(&bad_offer.handle, ());
@@ -653,6 +655,7 @@ fn older_clipboard_tools_are_kept_from_sandboxes_and_do_nothing_while_locked() {
     let mut locker = Locker::enters(&mut desk);
     let (manager, device) = copies.clipboard();
     let _copies = copies.opened(&mut desk, 100, 100);
+
     let source = manager.create_data_source(&copies.handle, ());
 
     source.offer(TEXT.to_owned());
@@ -678,6 +681,7 @@ fn older_clipboard_tools_are_kept_from_sandboxes_and_do_nothing_while_locked() {
     let mut locked_read = String::new();
 
     from.read_to_string(&mut locked_read).unwrap();
+
     assert!(locked_read.is_empty());
 
     let locked_source = keeper.create_data_source(&tool.handle, ());
@@ -690,6 +694,7 @@ fn older_clipboard_tools_are_kept_from_sandboxes_and_do_nothing_while_locked() {
     assert!(!copies.heard.is_cancelled);
 
     let mut late = desk.enter();
+
     let late_keeper: ZwlrDataControlManagerV1 = late.global();
     let _late_device = late_keeper.get_data_device(&late.global(), &late.handle, ());
 

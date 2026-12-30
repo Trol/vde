@@ -190,6 +190,7 @@ impl Shell {
         match &mut self.overview {
             Some(overview) if overview.is_closing => overview.turns_back(self.now),
             Some(_) => return,
+
             None => {
                 let lasts = self.moving.lasts(LASTS);
 

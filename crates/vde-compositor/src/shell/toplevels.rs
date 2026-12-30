@@ -303,6 +303,7 @@ impl Shell {
             .filter_map(|(id, toplevel)| {
                 let window = self.desktop.window(*id)?;
                 let area = self.area_of_window(window);
+
                 let screens = if window.is_minimized || !self.desktop.is_here(*id) {
                     Vec::new()
                 } else {

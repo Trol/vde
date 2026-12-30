@@ -338,6 +338,7 @@ fn a_virtual_pointer_moves_clicks_and_scrolls_across_screens() {
         .show_on(vec![screen("DP-1", 1.0), screen("HDMI-1", 1.0)]);
 
     let mut driver = game.desk.enter();
+
     let manager: ZwlrVirtualPointerManagerV1 = driver.global();
     let pointer = manager.create_virtual_pointer(None, &driver.handle, ());
 
@@ -447,6 +448,7 @@ fn a_virtual_pointer_is_refused_in_sandboxes_while_locked_on_bad_enums_and_relea
 
     let mut locker = Locker::enters(&mut game.desk);
     let mut driver = game.desk.enter();
+
     let pointer = driver
         .global::<ZwlrVirtualPointerManagerV1>()
         .create_virtual_pointer(None, &driver.handle, ());
@@ -474,6 +476,7 @@ fn a_virtual_pointer_is_refused_in_sandboxes_while_locked_on_bad_enums_and_relea
     assert!(game.desk.shell.seat.is_pressed());
 
     let mut other = game.desk.enter();
+
     let other_pointer = other
         .global::<ZwlrVirtualPointerManagerV1>()
         .create_virtual_pointer(None, &other.handle, ());
@@ -489,6 +492,7 @@ fn a_virtual_pointer_is_refused_in_sandboxes_while_locked_on_bad_enums_and_relea
     assert!(!game.desk.shell.seat.is_pressed());
 
     let mut bad_axis = game.desk.enter();
+
     let bad_pointer = bad_axis
         .global::<ZwlrVirtualPointerManagerV1>()
         .create_virtual_pointer(None, &bad_axis.handle, ());
@@ -511,6 +515,7 @@ fn a_virtual_pointer_is_refused_in_sandboxes_while_locked_on_bad_enums_and_relea
     );
 
     let mut bad_source = game.desk.enter();
+
     let bad_pointer = bad_source
         .global::<ZwlrVirtualPointerManagerV1>()
         .create_virtual_pointer(None, &bad_source.handle, ());

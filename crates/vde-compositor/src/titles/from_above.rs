@@ -181,6 +181,7 @@ impl Titles {
             0.0
         };
         let around = 2.0 * on.of(ASIDE);
+
         let most = (whole.width - around - before).max(0.0);
         let wide = before + measure.width_of(title).min(most);
 

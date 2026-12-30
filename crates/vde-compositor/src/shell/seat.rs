@@ -347,6 +347,7 @@ impl Shell {
             f64::from(area.origin.y) + down * f64::from(area.size.height),
         );
         let before = self.seat.pointed_to.replace(place).unwrap_or(place);
+
         let by = (place.0 - before.0, place.1 - before.1);
 
         self.moves_by(by, by, Duration::from_millis(u64::from(time)));

@@ -462,6 +462,7 @@ fn a_window_icon_by_name_replaces_its_programs_icon_on_the_bar_and_the_panel() {
     const SIDE: u32 = 18;
 
     let mut titled = titled(300, 200);
+
     let mut finder = titled.desk.let_in(Guest::Part);
     let mut panel = watching(&mut titled.desk);
 
@@ -555,6 +556,7 @@ fn a_window_icon_by_name_replaces_its_programs_icon_on_the_bar_and_the_panel() {
 #[test]
 fn a_window_icon_by_pictures_picks_the_best_size_and_reaches_the_panel() {
     let mut titled = titled(300, 200);
+
     let mut panel = watching(&mut titled.desk);
     let manager: XdgToplevelIconManagerV1 = titled.program.global();
 
@@ -652,6 +654,7 @@ fn a_missing_icon_name_falls_back_to_its_picture_and_sandboxed_programs_may_set_
     const SIDE: u32 = 18;
 
     let mut titled = titled(300, 200);
+
     let mut finder = titled.desk.let_in(Guest::Part);
 
     let icons = finder.global::<VdeShellV1>().get_icons(&finder.handle, ());
@@ -688,6 +691,7 @@ fn a_missing_icon_name_falls_back_to_its_picture_and_sandboxed_programs_may_set_
     );
 
     let mut sandboxed = titled.desk.let_in(Guest::Sandboxed);
+
     let pane = sandboxed.opened(&mut titled.desk, 100, 100);
     let manager: XdgToplevelIconManagerV1 = sandboxed.global();
     let icon = manager.create_icon(&sandboxed.handle, ());
@@ -703,6 +707,7 @@ fn a_bad_toplevel_icon_is_refused_and_a_client_that_dies_leaves_no_trace() {
     let mut desk = Desk::with_a_gpu(None);
 
     let mut immutable = desk.enter();
+
     let pane = immutable.opened(&mut desk, 100, 100);
     let manager: XdgToplevelIconManagerV1 = immutable.global();
     let icon = manager.create_icon(&immutable.handle, ());
@@ -720,6 +725,7 @@ fn a_bad_toplevel_icon_is_refused_and_a_client_that_dies_leaves_no_trace() {
     );
 
     let mut non_square = desk.enter();
+
     let icon = non_square
         .global::<XdgToplevelIconManagerV1>()
         .create_icon(&non_square.handle, ());
@@ -737,6 +743,7 @@ fn a_bad_toplevel_icon_is_refused_and_a_client_that_dies_leaves_no_trace() {
     );
 
     let mut bad_scale = desk.enter();
+
     let icon = bad_scale
         .global::<XdgToplevelIconManagerV1>()
         .create_icon(&bad_scale.handle, ());
@@ -754,6 +761,7 @@ fn a_bad_toplevel_icon_is_refused_and_a_client_that_dies_leaves_no_trace() {
     );
 
     let mut dmabuf = desk.enter();
+
     let icon = dmabuf
         .global::<XdgToplevelIconManagerV1>()
         .create_icon(&dmabuf.handle, ());
@@ -771,6 +779,7 @@ fn a_bad_toplevel_icon_is_refused_and_a_client_that_dies_leaves_no_trace() {
     );
 
     let mut truncated = desk.enter();
+
     let icon = truncated
         .global::<XdgToplevelIconManagerV1>()
         .create_icon(&truncated.handle, ());
@@ -792,6 +801,7 @@ fn a_bad_toplevel_icon_is_refused_and_a_client_that_dies_leaves_no_trace() {
     );
 
     let mut dropped_buffer = desk.enter();
+
     let icon = dropped_buffer
         .global::<XdgToplevelIconManagerV1>()
         .create_icon(&dropped_buffer.handle, ());
@@ -810,6 +820,7 @@ fn a_bad_toplevel_icon_is_refused_and_a_client_that_dies_leaves_no_trace() {
     );
 
     let mut dying = desk.enter();
+
     let icon = dying
         .global::<XdgToplevelIconManagerV1>()
         .create_icon(&dying.handle, ());
@@ -820,6 +831,7 @@ fn a_bad_toplevel_icon_is_refused_and_a_client_that_dies_leaves_no_trace() {
     drop(dying);
 
     let mut survivor = desk.enter();
+
     let _pane = survivor.opened(&mut desk, 100, 100);
 
     desk.talk(&mut survivor);

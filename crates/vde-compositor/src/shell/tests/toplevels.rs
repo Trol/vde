@@ -75,6 +75,7 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for Heard {
         match event {
             zwlr_foreign_toplevel_handle_v1::Event::Title { title } => managed.title = title,
             zwlr_foreign_toplevel_handle_v1::Event::AppId { app_id } => managed.app_id = app_id,
+
             zwlr_foreign_toplevel_handle_v1::Event::OutputEnter { output } => {
                 managed.outputs.push(output);
             }
@@ -108,6 +109,7 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for Heard {
 
 fn bar(desk: &mut Desk) -> (Program, ZwlrForeignToplevelManagerV1, WlOutput) {
     let mut client = desk.enter();
+
     let output: WlOutput = client.global();
     let manager: ZwlrForeignToplevelManagerV1 = client.global();
 
@@ -118,7 +120,9 @@ fn bar(desk: &mut Desk) -> (Program, ZwlrForeignToplevelManagerV1, WlOutput) {
 #[test]
 fn another_panel_lists_controls_and_closes_windows() {
     let mut desk = Desk::new();
+
     let mut program = desk.enter();
+
     let first = program.named(&mut desk, "First");
     let second = program.named(&mut desk, "Second");
     let (mut client, manager, output) = bar(&mut desk);
@@ -223,6 +227,7 @@ fn another_panel_lists_controls_and_closes_windows() {
     let _third = program.named(&mut desk, "Third");
 
     desk.talk(&mut client);
+
     assert_eq!(client.heard.foreign_toplevels.len(), 2);
 
     drop(second);
@@ -236,6 +241,7 @@ fn parent_handles_and_screen_changes_are_told_without_reannouncing_destroyed_han
         .show_on(vec![screen("DP-1", 1.0), screen("HDMI-1", 1.0)]);
 
     let mut program = desk.enter();
+
     let parent = program.named(&mut desk, "Parent");
     let child = program.named(&mut desk, "Child");
 
@@ -297,6 +303,7 @@ fn foreign_toplevel_management_refuses_bad_rectangles_sandboxes_and_locked_sessi
     );
 
     let mut program = desk.enter();
+
     let _pane = program.named(&mut desk, "Notes");
     let mut locker = Locker::enters(&mut desk);
     let (mut bad, _bad_manager, _) = bar(&mut desk);

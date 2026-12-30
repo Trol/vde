@@ -207,6 +207,7 @@ fn output_power_management_darkens_and_wakes_individual_screens_and_follows_idle
     let mut tool = desk.enter();
     let mut watcher = desk.enter();
     let manager: ZwlrOutputPowerManagerV1 = tool.global();
+
     let first = manager.get_output_power(&tool.nth_global(0), &tool.handle, ());
     let second = manager.get_output_power(&tool.nth_global(1), &tool.handle, ());
     let _watched = watcher
@@ -247,6 +248,7 @@ fn output_power_management_darkens_and_wakes_individual_screens_and_follows_idle
     assert!(desk.shell.is_screen_at_rest("DP-1"));
 
     let mut waker = desk.enter();
+
     let power = waker.global::<ZwlrOutputPowerManagerV1>().get_output_power(
         &waker.nth_global(0),
         &waker.handle,
@@ -315,6 +317,7 @@ fn output_power_management_works_while_locked_refuses_sandboxes_and_bad_modes() 
 
     let _locker = Locker::enters(&mut desk);
     let mut tool = desk.enter();
+
     let power = tool.global::<ZwlrOutputPowerManagerV1>().get_output_power(
         &tool.global(),
         &tool.handle,
@@ -337,6 +340,7 @@ fn output_power_management_works_while_locked_refuses_sandboxes_and_bad_modes() 
     assert_eq!(tool.heard.power.last(), Some(&PowerEvent::Mode(Mode::On)));
 
     let mut bad = desk.enter();
+
     let bad_power =
         bad.global::<ZwlrOutputPowerManagerV1>()
             .get_output_power(&bad.global(), &bad.handle, ());
