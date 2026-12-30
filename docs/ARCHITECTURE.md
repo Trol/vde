@@ -397,6 +397,9 @@ files of one's own. Files are walked anew for each thing typed, on a thread of t
 few folders down and for less than half a second, never through a link. What rises from the rail lies inside the menu, as a menu of its own
 would close it.
 
+**The panel waits for no disk while it draws or is pressed.** What was used, the settings a new program is told and the token it
+comes to the front with are read on the thread that starts it, and the start menu opens with what it knew and is told the rest.
+
 **The launcher waits with everything ready**, and is asked for by the Super key alone. What is typed
 before it is shown is kept and typed into it, and is lost if it never comes: it is never typed into the window
 below.

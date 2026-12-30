@@ -709,7 +709,7 @@ impl Editor {
 
         folders.sort();
         folders.dedup();
-        watch.look_at(&folders);
+        watch.look_at_soon(&folders);
     }
 
     fn look_again(&mut self, folder: &Path) {

@@ -33,6 +33,7 @@ pub enum Asked {
     First,
     End(Option<Ending>),
     Learned(Learned),
+    Used(Used),
 }
 
 #[derive(Debug, Default)]
@@ -57,7 +58,6 @@ impl Start {
     }
 
     pub fn begin(&mut self, told: impl Fn(Learned) + Clone + Send + 'static) {
-        self.used = Used::load();
         self.search.begin(told);
         self.pane = None;
         self.narrowed = None;
@@ -67,6 +67,8 @@ impl Start {
 
     pub fn take(&mut self, asked: Asked) {
         match asked {
+            Asked::Used(used) => self.used = used,
+
             Asked::Typed(_) => {
                 self.narrowed = None;
                 self.shows_power = false;

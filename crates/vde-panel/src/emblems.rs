@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{rc::Rc, thread};
 
 use vde_core::Picture;
 use vde_status::{Emblem, Emblems, MenuLine, OfEmblems};
@@ -94,9 +94,19 @@ impl Shelf {
         let source = self.source.as_ref()?;
 
         match asked {
-            Asked::Press(key) => source.press(key, token()),
+            Asked::Press(key) => {
+                let source = source.clone();
+
+                thread::spawn(move || source.press(key, token()));
+            }
+
             Asked::Turn(key, down) => source.turn(key, down),
-            Asked::Choose(key, line) => source.choose(key, line, token()),
+            Asked::Choose(key, line) => {
+                let source = source.clone();
+
+                thread::spawn(move || source.choose(key, line, token()));
+            }
+
             Asked::GoBelow(key, lines) => return Some(entries(&key, &lines)),
         }
 

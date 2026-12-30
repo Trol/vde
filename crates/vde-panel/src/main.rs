@@ -33,7 +33,7 @@ use vde_connections::{
 };
 use vde_core::{Edge, Picture, Rect};
 use vde_dates::{Dates, Place as OnEarth};
-use vde_programs::{Dress, Entry as Program};
+use vde_programs::{Dress, Entry as Program, Used};
 use vde_search::{Ending, Typed};
 use vde_status::{
     Around, Brightness, Clock, Emblems, Mixer, Of, OfEmblems, Play, Players, Playing, Sound,
@@ -282,6 +282,7 @@ impl App for Panel {
         self.shelf.look();
         self.look_at_the_tallies();
         self.look_for_faces();
+        read_what_was_used(desk.post());
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
         self.basket.watch(&desk.post());
@@ -382,6 +383,7 @@ impl App for Panel {
             self.start.begin(move |learned| {
                 post.send(Message::Start(Asked::Learned(learned)));
             });
+            read_what_was_used(desk.post());
 
             if let Some(faces) = self.faces.as_ref().filter(|_| is_open) {
                 faces.look_for_all();
@@ -631,23 +633,18 @@ impl Panel {
         }
     }
 
-    fn run(&self, command: &str, desk: &mut Desk<Message>) {
-        let environment = vde_toolkit::said_to_a_new_program();
-        let known = vde_programs::of_a_file(command);
-
-        let done = match &known {
-            Some(program) => vde_programs::start(program, &environment),
-            None => vde_programs::run(command, &environment),
-        };
-
-        if let Err(error) = done {
-            self.warn(error.to_string(), desk);
-        }
+    fn run(command: String, desk: &mut Desk<Message>) {
+        begin_apart(desk, move |environment| {
+            match vde_programs::of_a_file(&command) {
+                Some(program) => vde_programs::start(&program, environment),
+                None => vde_programs::run(&command, environment),
+            }
+        });
     }
 
-    fn open_the_settings(&self, page: &str, setting: Option<&str>, desk: &mut Desk<Message>) {
+    fn open_the_settings(page: &str, setting: Option<&str>, desk: &mut Desk<Message>) {
         if let Some(settings) = vde_search::settings_at(page, setting) {
-            self.begin_the(&settings, desk);
+            begin_the(settings, desk);
         }
     }
 
@@ -661,7 +658,7 @@ impl Panel {
         match (stack.windows.as_slice(), active) {
             ([], _) => {
                 if let Some(program) = self.known(stack).entry {
-                    self.begin_the(&program, desk);
+                    begin_the(program, desk);
                 }
             }
 
@@ -705,19 +702,6 @@ impl Panel {
                 thread::sleep(LONG_ENOUGH);
                 post.send(Message::HasNotBegun(program));
             });
-        }
-    }
-
-    fn begin_the(&self, program: &Program, desk: &mut Desk<Message>) {
-        let begun = vde_programs::start(program, &vde_toolkit::said_to_a_new_program());
-
-        self.has_begun(begun, desk);
-    }
-
-    fn has_begun(&self, begun: vde_programs::Result<()>, desk: &mut Desk<Message>) {
-        match begun {
-            Ok(()) => desk.leave_the_leaf(),
-            Err(error) => self.warn(error.to_string(), desk),
         }
     }
 
@@ -970,10 +954,10 @@ impl Panel {
             }
 
             Message::Knob(knob) => self.turn(knob),
-            Message::Run(command) => self.run(&command, desk),
-            Message::OpenTheSettings(page) => self.open_the_settings(page, None, desk),
+            Message::Run(command) => Self::run(command, desk),
+            Message::OpenTheSettings(page) => Self::open_the_settings(page, None, desk),
             Message::ShowTheSetting(setting) => {
-                self.open_the_settings(&setting.page, Some(&setting.id()), desk);
+                Self::open_the_settings(&setting.page, Some(&setting.id()), desk);
             }
             Message::Copy(text) => {
                 desk.copy(text);
@@ -981,10 +965,12 @@ impl Panel {
             }
 
             Message::RunTyped(typed) => {
-                let begun =
-                    vde_programs::begin(&typed.entry(), &vde_toolkit::said_to_a_new_program());
+                let program = typed.entry();
 
-                self.has_begun(begun, desk);
+                desk.leave_the_leaf();
+                begin_apart(desk, move |environment| {
+                    vde_programs::begin(&program, environment)
+                });
             }
 
             Message::Strike(place) => self.strike(place, desk),
@@ -1006,7 +992,7 @@ impl Panel {
             Message::Failed(why) => self.warn(why, desk),
             Message::Begin(program) => {
                 self.wait_for_its_window(&program.id, desk);
-                self.begin_the(&program, desk);
+                begin_the(*program, desk);
             }
 
             Message::Unfold(is_unfolded) => self.is_unfolded = is_unfolded,
@@ -1259,6 +1245,30 @@ impl Panel {
     }
 }
 
+fn read_what_was_used(post: vde_toolkit::Post<Message>) {
+    thread::spawn(move || post.send(Message::Start(Asked::Used(Used::load()))));
+}
+
+fn begin_the(program: Program, desk: &mut Desk<Message>) {
+    desk.leave_the_leaf();
+    begin_apart(desk, move |environment| {
+        vde_programs::start(&program, environment)
+    });
+}
+
+fn begin_apart(
+    desk: &mut Desk<Message>,
+    begin: impl FnOnce(&[(&str, String)]) -> vde_programs::Result<()> + Send + 'static,
+) {
+    let post = desk.post();
+
+    thread::spawn(move || {
+        if let Err(error) = begin(&vde_toolkit::said_to_a_new_program()) {
+            post.send(Message::Failed(error.to_string()));
+        }
+    });
+}
+
 fn remember_the_flight(post: vde_toolkit::Post<Message>) {
     thread::spawn(move || {
         let before = Aeroplane::place().and_then(|path| Aeroplane::load_from(&path));
@@ -1288,10 +1298,12 @@ fn keep_the_flight(before: Option<Aeroplane>) {
 }
 
 fn open_the_file(path: PathBuf, desk: &mut Desk<Message>) {
-    let (post, environment) = (desk.post(), vde_toolkit::said_to_a_new_program());
+    let post = desk.post();
 
     desk.leave_the_leaf();
     thread::spawn(move || {
+        let environment = vde_toolkit::said_to_a_new_program();
+
         if let Err(error) = vde_search::open(&path, &environment) {
             post.send(Message::Failed(error.to_string()));
         }
