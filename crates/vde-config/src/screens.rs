@@ -64,6 +64,17 @@ pub struct NoPlace;
 
 impl Screen {
     pub const USUAL_WHITE_NITS: u32 = 203;
+
+    pub fn may_not_be_seen_as(&self, before: &Self) -> bool {
+        let shown = |screen: &Self| {
+            (
+                (screen.is_on, screen.is_hdr, screen.turned),
+                (screen.mode, screen.scale, screen.varies),
+            )
+        };
+
+        shown(self) != shown(before)
+    }
 }
 
 impl Default for Screen {

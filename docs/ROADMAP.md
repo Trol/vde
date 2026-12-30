@@ -14,7 +14,7 @@ seen answer sooner goes first.
 
 ## 1. A window
 
-- [S] A setting that leaves a screen black taken back by itself after a while, whether or not the settings are still there.
+- [S] Icons of programs from Papirus and VDE's own signs from Phosphor, unless others are chosen.
 - [S] Screens arranged by dragging them.
 - [M] Title bars drawn by the compositor for programs that ask for them, as the toolkit draws its own.
 - [L] Programs that speak X11, by an Xwayland of its own that starts when one is there and takes only those along when it ends.

@@ -14,7 +14,8 @@ use rustix::{
     time::{ClockId, clock_gettime},
 };
 use vde_config::{
-    Clicks, Does, Keyboard, Opens, Pace, Pointer, Settings, Stands, Varies, Watch, WishedMode,
+    Clicks, Does, Keyboard, Opens, Pace, Pointer, Settings, Stands, Trial, Varies, Watch,
+    WishedMode,
 };
 use vde_core::{Chord, Edge, Scale};
 use vde_input::{
@@ -88,6 +89,15 @@ pub fn served() -> Result<()> {
 
 impl Server {
     fn over(control: Control, door: OwnedFd) -> Result<Self> {
+        let taken_back = Trial::here().and_then(|trial| trial.take_back());
+
+        if let Err(error) = taken_back {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "screens nobody said yes to stay as they are"
+            );
+        }
+
         let settings = Settings::load().unwrap_or_else(|error| {
             tracing::warn!(
                 error = &error as &dyn std::error::Error,

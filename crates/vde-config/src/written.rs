@@ -432,7 +432,7 @@ fn put(table: &mut Table, key: &str, value: Option<Value>) {
     }
 }
 
-fn replaced(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn replaced(path: &Path, text: &str) -> io::Result<()> {
     let folder = path.parent().unwrap_or(Path::new("/"));
     let beside = beside(path);
 

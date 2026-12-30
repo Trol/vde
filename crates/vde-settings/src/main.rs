@@ -1,15 +1,22 @@
 mod beginning;
 mod connections;
 mod error;
+mod keeping;
 mod keys;
 mod pointing;
 mod screens;
 
-use std::{env, path::PathBuf, process::ExitCode, thread};
+use std::{
+    collections::BTreeMap,
+    env,
+    path::PathBuf,
+    process::{Child, Command, ExitCode},
+    thread,
+};
 
 use vde_config::{
     Arranged, Buttons, Clipboard, Corner, Desks, Hours, Keyboard, Notifications, Opens, Panel,
-    Part, Rest, Settings, Start, Text, TitleBars,
+    Part, Rest, Screen, Settings, Start, Text, TitleBars, Trial,
 };
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Edge, Picture};
@@ -125,6 +132,7 @@ struct SettingsApp {
     screens: Vec<Named>,
     is_kept: bool,
     icon: Option<Picture>,
+    keeping: Option<Child>,
 }
 
 #[derive(Clone, Debug)]
@@ -138,6 +146,43 @@ enum Message {
 }
 
 impl SettingsApp {
+    fn keep(&mut self, before: &BTreeMap<String, Screen>) -> vde_config::Result<()> {
+        let usual = Screen::default();
+        let may_not_be_seen =
+            self.settings.screens.iter().any(|(name, screen)| {
+                screen.may_not_be_seen_as(before.get(name).unwrap_or(&usual))
+            });
+
+        if !may_not_be_seen {
+            return self.settings.save();
+        }
+
+        let trial = Trial::here()?;
+
+        trial.begin(before)?;
+        self.settings.save()?;
+
+        if let Some(mut asking) = self.keeping.take() {
+            let _ = asking.kill();
+            let _ = asking.wait();
+        }
+
+        let asking =
+            env::current_exe().and_then(|own| Command::new(own).arg(keeping::ASKED_BY).spawn());
+
+        match asking {
+            Ok(asking) => {
+                self.keeping = Some(asking);
+                Ok(())
+            }
+
+            Err(error) => {
+                eprintln!("vde-settings: nobody asks about the screens: {error}");
+                trial.take_back()
+            }
+        }
+    }
+
     fn look_for_the_icon(&self, desk: &Desk<Message>) {
         const NAME: &str = "preferences-system";
         const SIDE: u32 = 64;
@@ -944,6 +989,8 @@ impl App for SettingsApp {
     fn book_asked(&mut self, asked: Asked, desk: &mut Desk<Message>) {
         match asked {
             Asked::Change { key, said } => {
+                let before = self.settings.screens.clone();
+
                 self.change(&key, &said);
 
                 if key == PICTURE
@@ -954,7 +1001,7 @@ impl App for SettingsApp {
                 }
 
                 if self.is_kept
-                    && let Err(error) = self.settings.save()
+                    && let Err(error) = self.keep(&before)
                 {
                     desk.say(format!("This was not saved: {error}"));
                 }
@@ -1055,6 +1102,10 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some(keeping::ASKED_BY) {
+        return keeping::ask();
+    }
+
     let settings = Settings::load()?;
     let screens = screens_here().map_err(vde_toolkit::Error::from)?;
 
@@ -1066,6 +1117,7 @@ fn done() -> Result<()> {
         screens: screens.into_iter().map(Named::of).collect(),
         is_kept: true,
         icon: None,
+        keeping: None,
     })?)
 }
 
@@ -1097,6 +1149,7 @@ mod tests {
             })],
             is_kept: false,
             icon: None,
+            keeping: None,
         };
         let mut desk = Desk::default();
         let light = app.fields()[0].control.said_by(1).unwrap();
@@ -1126,6 +1179,7 @@ mod tests {
             screens: Vec::new(),
             is_kept: false,
             icon: None,
+            keeping: None,
         };
         let text = |text: &str| Said::Text(text.to_owned());
 
@@ -1157,6 +1211,7 @@ mod tests {
             screens: Vec::new(),
             is_kept: false,
             icon: None,
+            keeping: None,
         };
         let text = |text: &str| Said::Text(text.to_owned());
 

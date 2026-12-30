@@ -2,6 +2,7 @@ mod bindings;
 mod error;
 mod screens;
 mod settings;
+mod trial;
 mod watch;
 mod written;
 
@@ -14,5 +15,6 @@ pub use crate::{
         Notifications, Opens, Pace, Panel, Part, Pointer, Rest, Settings, Sorted, Start, Text,
         Time, TitleBars, Touchpad, VERSION, Wallpaper, Windows,
     },
+    trial::Trial,
     watch::Watch,
 };

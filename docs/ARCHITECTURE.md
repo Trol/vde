@@ -156,6 +156,11 @@ desktops only. The panel starts them, once: the session names a file that says s
 comes back after a crash finds it. The settings turn an entry off by a copy of one's own that hides it, and never change one of
 the system.
 
+**A screen that may have gone black goes back by itself.** The settings write how the screens were beside the settings before they
+change what might not be seen, and start a program of its own that asks whether to keep it. It needs neither the settings nor an
+answer: after fifteen seconds without one it puts everything back, and so does the compositor as it starts, should the machine have
+been turned off meanwhile.
+
 **The menu of a window is the panel's**, wherever it opens. A title bar asks the compositor for it, which tells the panel nearest to it
 which window and where, and the popup of the panel is put there. What it offers is asked of the compositor, but for the picture of
 the window, which `vde-shot` takes of the window alone, whatever lies over it.
