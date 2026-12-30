@@ -50,16 +50,6 @@ impl From<sound::Asked> for Message {
     }
 }
 
-impl Connection {
-    const FIRST: usize = 9;
-
-    pub fn at(section: usize) -> Option<Self> {
-        [Self::Sound, Self::Network, Self::Bluetooth]
-            .into_iter()
-            .nth(section.checked_sub(Self::FIRST)?)
-    }
-}
-
 impl Connections {
     pub fn turn_to(&mut self, connection: Option<Connection>, post: &Post<Message>) {
         match self.open.take() {
@@ -110,25 +100,26 @@ impl Connections {
         }
     }
 
-    pub fn take(&mut self, message: Message, post: &Post<Message>) {
-        match message {
-            Message::Network(asked) => self.air.take(asked, post),
-            Message::Heard(Heard::Sound(sound)) => self.sound = sound,
-            Message::Heard(Heard::Network(network)) => self.network = network,
+    pub fn hear(&mut self, heard: Heard) {
+        match heard {
+            Heard::Sound(sound) => self.sound = sound,
+            Heard::Network(network) => self.network = network,
+        }
+    }
 
-            Message::Bluetooth(asked) => {
-                if let Some(teeth) = &mut self.teeth {
-                    teeth.take(asked);
-                }
-            }
+    pub fn of_the_network(&mut self, asked: network::Asked, post: &Post<Message>) {
+        self.air.take(asked, post);
+    }
 
-            Message::Sound(asked) => {
-                if let Some(mixer) = &self.mixer {
-                    asked.of(mixer);
-                }
-            }
+    pub fn of_bluetooth(&mut self, asked: bluetooth::Asked) {
+        if let Some(teeth) = &mut self.teeth {
+            teeth.take(asked);
+        }
+    }
 
-            Message::Beginning(_) | Message::Icon(_) => {}
+    pub fn of_sound(&self, asked: sound::Asked) {
+        if let Some(mixer) = &self.mixer {
+            asked.of(mixer);
         }
     }
 
@@ -146,18 +137,5 @@ impl Connections {
             Connection::Network => self.air.view(self.network.as_ref()),
             Connection::Bluetooth => self.teeth.as_ref()?.view(),
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Connection;
-
-    #[test]
-    fn connections_come_after_what_is_set_in_the_file() {
-        assert_eq!(Connection::at(8), None);
-        assert_eq!(Connection::at(9), Some(Connection::Sound));
-        assert_eq!(Connection::at(11), Some(Connection::Bluetooth));
-        assert_eq!(Connection::at(12), None);
     }
 }

@@ -1,7 +1,11 @@
+use vde_core::{Point, Rect, Size, Turn};
 use wayland_client::{
-    Connection, Dispatch, Proxy, QueueHandle, event_created_child,
+    Connection, Dispatch, Proxy, QueueHandle, WEnum, event_created_child,
     globals::{GlobalListContents, registry_queue_init},
-    protocol::wl_registry::{self, WlRegistry},
+    protocol::{
+        wl_output::Transform,
+        wl_registry::{self, WlRegistry},
+    },
 };
 use wayland_protocols_wlr::output_management::v1::client::{
     zwlr_output_head_v1::{self, ZwlrOutputHeadV1},
@@ -18,11 +22,35 @@ pub struct ModeHere {
     pub millihertz: i32,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScreenHere {
     pub name: String,
     pub model: String,
     pub modes: Vec<ModeHere>,
+    pub current: Option<ModeHere>,
+    pub is_on: bool,
+    pub at: Point,
+    pub scale: f64,
+    pub turned: Turn,
+}
+
+impl ScreenHere {
+    pub fn area(&self) -> Rect {
+        let mode = self.current.unwrap_or_default();
+        let (across, down) = match self.turned {
+            Turn::Upright | Turn::Half => (mode.width, mode.height),
+            Turn::Quarter | Turn::ThreeQuarters => (mode.height, mode.width),
+        };
+        let covered = |length: i32| (f64::from(length) / self.scale.max(0.1)).round() as i32;
+
+        Rect {
+            origin: self.at,
+            size: Size {
+                width: covered(across),
+                height: covered(down),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -30,6 +58,7 @@ struct Told {
     heads: Vec<(ZwlrOutputHeadV1, ScreenHere)>,
     modes: Vec<(ZwlrOutputModeV1, ModeHere)>,
     of_heads: Vec<(ZwlrOutputHeadV1, ZwlrOutputModeV1)>,
+    current: Vec<(ZwlrOutputHeadV1, ZwlrOutputModeV1)>,
 }
 
 pub fn screens_here() -> Result<Vec<ScreenHere>> {
@@ -55,11 +84,17 @@ pub fn screens_here() -> Result<Vec<ScreenHere>> {
         heads,
         modes,
         of_heads,
+        current,
     } = told;
 
     Ok(heads
         .into_iter()
         .map(|(raw, screen)| ScreenHere {
+            current: current
+                .iter()
+                .find(|(head, _)| *head == raw)
+                .and_then(|(_, mode)| modes.iter().find(|(known, _)| known == mode))
+                .map(|(_, mode)| *mode),
             modes: of_heads
                 .iter()
                 .filter(|(head, _)| *head == raw)
@@ -118,6 +153,24 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for Told {
         match event {
             zwlr_output_head_v1::Event::Name { name } => screen.name = name,
             zwlr_output_head_v1::Event::Model { model } => screen.model = model,
+            zwlr_output_head_v1::Event::Enabled { enabled } => screen.is_on = enabled != 0,
+            zwlr_output_head_v1::Event::Position { x, y } => screen.at = Point { x, y },
+            zwlr_output_head_v1::Event::Scale { scale } => screen.scale = scale,
+
+            zwlr_output_head_v1::Event::Transform {
+                transform: WEnum::Value(transform),
+            } => {
+                screen.turned = match transform {
+                    Transform::_90 | Transform::Flipped90 => Turn::Quarter,
+                    Transform::_180 | Transform::Flipped180 => Turn::Half,
+                    Transform::_270 | Transform::Flipped270 => Turn::ThreeQuarters,
+                    _ => Turn::Upright,
+                };
+            }
+
+            zwlr_output_head_v1::Event::CurrentMode { mode } => {
+                told.current.push((raw.clone(), mode));
+            }
 
             zwlr_output_head_v1::Event::Mode { mode } => {
                 told.of_heads.push((raw.clone(), mode.clone()));

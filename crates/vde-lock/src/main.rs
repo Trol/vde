@@ -139,9 +139,7 @@ impl App for Lock {
 
         self.dates = Dates::of_the_person(settings.time.hours);
         self.scenery
-            .show(settings.wallpaper.picture.as_deref(), move || {
-                post.send(Message::Ready)
-            });
+            .show(&settings.wallpaper, move || post.send(Message::Ready));
     }
 
     fn appearance(&self) -> Option<Appearance> {

@@ -321,7 +321,7 @@ fn padded(rect: Rect, aside: f32) -> Rect {
     }
 }
 
-fn draw_bound(
+pub fn draw_bound(
     chords: &[String],
     is_waiting: bool,
     rect: Rect,

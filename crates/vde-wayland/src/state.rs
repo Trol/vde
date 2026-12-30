@@ -330,7 +330,7 @@ impl State {
                 is_active: true,
                 ..States::default()
             },
-            can: Can::default(),
+            ..Configured::default()
         };
         self.events.push(Event::Configured(self.pending));
     }
@@ -410,6 +410,12 @@ impl Dispatch<XdgToplevel, ()> for State {
                 state.pending.width = length(width);
                 state.pending.height = length(height);
                 state.pending.states = states_in(&states);
+            }
+
+            xdg_toplevel::Event::ConfigureBounds { width, height } => {
+                let length = |length: i32| u32::try_from(length).ok().filter(|length| *length > 0);
+
+                state.pending.at_most = length(width).zip(length(height));
             }
 
             xdg_toplevel::Event::WmCapabilities { capabilities } => {

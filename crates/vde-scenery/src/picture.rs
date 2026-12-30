@@ -2,13 +2,21 @@ use std::{path::PathBuf, sync::Arc, thread};
 
 use parking_lot::Mutex;
 use vde_core::{Picture, Size};
-use vde_toolkit::widgets::Rect;
+use vde_toolkit::{config::Painted, widgets::Rect};
+
+use crate::painted::painted_as;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Seen {
     Whole(Picture),
     NotYet,
     Broken,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    File(PathBuf),
+    Painted(Painted),
 }
 
 struct Wall {
@@ -18,15 +26,15 @@ struct Wall {
 
 #[derive(Clone)]
 pub struct Hung {
-    path: PathBuf,
+    source: Source,
     wall: Arc<Mutex<Wall>>,
     tells: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Hung {
-    pub fn from(path: PathBuf, tells: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+    pub fn from(source: Source, tells: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         Self {
-            path,
+            source,
             wall: Arc::new(Mutex::new(Wall {
                 size: Size::default(),
                 seen: Seen::NotYet,
@@ -55,13 +63,17 @@ impl Hung {
 
         thread::spawn(move || {
             let longest = size.width.max(size.height).unsigned_abs();
-            let seen = match vde_picture::read(&hung.path, longest) {
-                Ok(pixels) => Seen::Whole(vde_picture::covering(&pixels, size).into()),
+            let seen = match &hung.source {
+                Source::Painted(painted) => Seen::Whole(painted_as(*painted, size).into()),
 
-                Err(error) => {
-                    eprintln!("the wallpaper: {}: {error}", hung.path.display());
-                    Seen::Broken
-                }
+                Source::File(path) => match vde_picture::read(path, longest) {
+                    Ok(pixels) => Seen::Whole(vde_picture::covering(&pixels, size).into()),
+
+                    Err(error) => {
+                        eprintln!("the wallpaper: {}: {error}", path.display());
+                        Seen::Broken
+                    }
+                },
             };
             let mut wall = hung.wall.lock();
 
@@ -80,7 +92,7 @@ mod tests {
 
     use vde_toolkit::widgets::Rect;
 
-    use super::{Hung, Seen};
+    use super::{Hung, Seen, Source};
 
     const PATIENCE: Duration = Duration::from_secs(10);
     const SCREEN: Rect = Rect::new(0.0, 0.0, 30.0, 20.0);
@@ -97,7 +109,7 @@ mod tests {
         .unwrap();
 
         let (sender, ready) = channel();
-        let hung = Hung::from(path.clone(), move || sender.send(()).is_ok());
+        let hung = Hung::from(Source::File(path.clone()), move || sender.send(()).is_ok());
 
         for screen in [SCREEN, Rect::new(0.0, 0.0, 10.0, 40.0)] {
             hung.seen(screen);
@@ -118,9 +130,10 @@ mod tests {
     #[test]
     fn a_picture_that_is_not_there_is_broken() {
         let (sender, ready) = channel();
-        let hung = Hung::from(PathBuf::from("/no/such/picture.png"), move || {
-            sender.send(()).is_ok()
-        });
+        let hung = Hung::from(
+            Source::File(PathBuf::from("/no/such/picture.png")),
+            move || sender.send(()).is_ok(),
+        );
 
         assert_eq!(hung.seen(SCREEN), Seen::NotYet);
         ready.recv_timeout(PATIENCE).unwrap();

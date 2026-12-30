@@ -14,11 +14,10 @@ seen answer sooner goes first.
 
 ## 1. A window
 
-- [S] Screens arranged by dragging them.
+- [M] The windows switched by the keyboard shown by icons and names, or by pictures of them, as one chooses.
 - [M] Title bars drawn by the compositor for programs that ask for them, as the toolkit draws its own.
 - [L] Programs that speak X11, by an Xwayland of its own that starts when one is there and takes only those along when it ends.
 - [M] Desktops of each screen on their own, as a choice: the keys, the panel, the view from above and `ext-workspace-v1` follow.
-- [S] The session tested with two lit screens in the virtual machine.
 - [S] The icons programs give their own windows by `xdg-toplevel-icon-v1`.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
@@ -27,6 +26,12 @@ seen answer sooner goes first.
 - [S] Two windows side by side made wider and narrower together, by the line between them.
 - [S] The titles of windows seen from above, and those put away among them.
 - [S] Drawing tablets by `tablet-v2`, with pressure and tilt.
+- [L] Writing with an input method, for Chinese, Japanese, Korean and emoji: `text-input-v3`, `input-method-v2` and
+  `virtual-keyboard-v1`, the last two not for every program.
+- [M] Programs in a sandbox, told by `security-context-v1`, kept from pictures of the screen, the clipboard manager's
+  protocols, the lock, the shell and the arranging of screens.
+- [S] What lies behind a window blurred, where a program asks for it by `ext-background-effect-v1`.
+- [M] A headset for virtual reality lent to a program by `drm-lease-v1`.
 - [S] A wheel of a mouse held down to scroll, and the stick of a laptop's keyboard.
 - [S] The screen a touchscreen belongs to chosen in the settings, where it is not the built-in one.
 - [S] Fingers that rest on a touchpad told to programs, which stop a page that coasts by it.
@@ -46,7 +51,6 @@ seen answer sooner goes first.
 - [S] Colours of programs read from ICC profiles, and films in YUV with `color-representation-v1`.
 - [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's.
 - [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
-- [S] The settings offer HDR only for a screen that takes it.
 - [S] A screen's colours, a measured ICC profile and its white chosen in the settings.
 - [S] Refresh ranges from the CTA and DisplayID blocks of an EDID, where the base block has none.
 - [S] Variable refresh without a flicker as the pace changes, seen on real screens.
@@ -56,6 +60,9 @@ seen answer sooner goes first.
 
 ## 4. A shell
 
+- [M] The colour that marks what is chosen picked by the person, or taken from the wallpaper.
+- [L] The panel, its menus and leaves, notifications, the search, the lock and every question in the look of the settings.
+- [S] The screen or window a program is shown picked by pictures as large as the thing, with the icon of its program.
 - [S] Hidden wireless networks, and those that ask for an account.
 - [S] Networks where no NetworkManager runs.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
@@ -77,12 +84,12 @@ seen answer sooner goes first.
 
 ## 6. Applications
 
+- [M] `vde-files` in the look of the settings: the same side, rows and foot.
 - [L] A program to read and write text in.
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.
 - [S] `vde-files`: the passwords of shares kept, once a keeper of secrets is spoken to.
 - [S] `vde-files`: Windows computers found on the network, which do not tell of themselves over mDNS.
 - [M] `vde-files`: shares over NFS and SFTP.
-- [S] `vde-settings`: the layouts of keyboards to choose from by name.
 - [S] Programs with GTK 3, which ask no portal, told whether VDE is dark or light.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.

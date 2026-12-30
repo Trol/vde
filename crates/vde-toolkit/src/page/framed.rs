@@ -1,0 +1,429 @@
+use vde_widgets::{Along, Glider, Icon, Ink, Measure, Rect, Size, Style, mixed, named, options_in};
+
+use super::{ASIDE, BEFORE_THE_TEXT, Deed, ICON, Pen, RADIUS, ROW, line_height, tall};
+use crate::element::{Element, Frame, Shown, Spot};
+
+const ASIDE_OF_THE_FRAME: f32 = 236.0;
+const BESIDE_THE_SPOTS: f32 = 10.0;
+const ABOVE_THE_SPOTS: f32 = 14.0;
+const AROUND_THE_HEAD: (f32, f32) = (18.0, 12.0);
+const AROUND_THE_FOOT: (f32, f32) = (18.0, 8.0);
+const LEAST_ROW: f32 = 54.0;
+const BESIDE_A_ROW: f32 = 16.0;
+const ABOVE_A_ROW: f32 = 8.0;
+const FULL: f32 = 4.0;
+const BELOW_A_SPOT: f32 = 10.0;
+const SIGN: f32 = 18.0;
+
+impl<M: Clone> Pen<'_, '_, M> {
+    pub(super) fn draw_the_frame(&mut self, frame: &Frame<M>, rect: Rect, who: u64) {
+        const NARROWEST_SHARE: f32 = 0.36;
+
+        let wear = *self.on.wear;
+        let thin = self.on.thin();
+        let wide = self
+            .on
+            .of(ASIDE_OF_THE_FRAME)
+            .min(rect.width * NARROWEST_SHARE)
+            .round();
+        let aside = Rect {
+            width: wide,
+            ..rect
+        };
+        let ground = mixed(wear.ground, wear.bar, 0.5);
+        let behind = std::mem::replace(&mut self.behind, ground);
+
+        self.on.fill(aside, ground, 0.0);
+        self.on.fill(
+            Rect {
+                x: aside.right() - thin,
+                width: thin,
+                ..aside
+            },
+            wear.line,
+            0.0,
+        );
+
+        let (beside, above) = (self.on.of(BESIDE_THE_SPOTS), self.on.of(ABOVE_THE_SPOTS));
+        let within = Rect::new(
+            aside.x + beside,
+            aside.y + above,
+            aside.width - 2.0 * beside,
+            (aside.height - above).max(0.0),
+        );
+
+        self.draw(&frame.aside, within, named((who, "aside")));
+        self.behind = behind;
+
+        let mut body = Rect {
+            x: aside.right(),
+            width: rect.width - aside.width,
+            ..rect
+        };
+
+        if let Some(head) = &frame.head {
+            let taken = self.draw_a_bar(head, body, AROUND_THE_HEAD, true, named((who, "head")));
+
+            body.y += taken;
+            body.height -= taken;
+        }
+
+        if let Some(foot) = &frame.foot {
+            body.height -=
+                self.draw_a_bar(foot, body, AROUND_THE_FOOT, false, named((who, "foot")));
+        }
+
+        let view = std::mem::replace(&mut self.view, body);
+        let outer = self.on.clip_within(body);
+
+        self.draw(&frame.body, body, named((who, "body")));
+        self.on.clip_to(outer);
+        self.view = view;
+    }
+
+    fn draw_a_bar(
+        &mut self,
+        element: &Element<M>,
+        within: Rect,
+        (across, down): (f32, f32),
+        is_above: bool,
+        who: u64,
+    ) -> f32 {
+        let (across, down) = (self.on.of(across), self.on.of(down));
+        let width = (within.width - 2.0 * across).max(1.0);
+        let inner = tall(element, width, self.on.measure);
+        let height = (inner + 2.0 * down).round();
+        let top = if is_above {
+            within.y
+        } else {
+            within.bottom() - height
+        };
+        let (thin, line) = (self.on.thin(), self.on.wear.line);
+        let edge = if is_above { top + height - thin } else { top };
+
+        self.on.fill(
+            Rect {
+                y: edge,
+                height: thin,
+                ..within
+            },
+            line,
+            0.0,
+        );
+        self.draw(
+            element,
+            Rect::new(within.x + across, top + down, width, inner),
+            who,
+        );
+        height
+    }
+
+    pub(super) fn draw_the_rows(&mut self, all: &[Element<M>], rect: Rect, who: u64) {
+        let radius = self.on.of(RADIUS + 4.0);
+        let thin = self.on.thin();
+        let line = self.on.wear.line;
+        let raised = mixed(self.on.wear.ground, self.on.wear.raised, 0.6);
+        let beside = self.on.of(BESIDE_A_ROW);
+        let behind = std::mem::replace(&mut self.behind, raised);
+
+        self.on.fill(rect, raised, radius);
+        self.on.border(rect, line, radius, thin);
+
+        let mut top = rect.y;
+
+        for (place, element) in all.iter().enumerate() {
+            let width = (rect.width - 2.0 * beside).max(1.0);
+            let inner = tall(element, width, self.on.measure);
+            let height = tall_of_a_row(element, width, self.on.measure);
+
+            if place > 0 {
+                self.on
+                    .fill(Rect::new(rect.x, top, rect.width, thin), line, 0.0);
+            }
+
+            self.draw(
+                element,
+                Rect::new(
+                    rect.x + beside,
+                    top + ((height - inner) / 2.0).round(),
+                    width,
+                    inner,
+                ),
+                named((who, "row", place)),
+            );
+            top += height;
+        }
+
+        self.behind = behind;
+    }
+
+    pub(super) fn draw_a_spot(&mut self, spot: &Spot<M>, rect: Rect, who: u64) {
+        let deed = self.deed_of(spot.means.as_ref(), spot.menu.as_ref());
+        let row = Rect {
+            height: self.on.of(ROW).max(self.on.measure.plain.height),
+            ..rect
+        };
+
+        if self.is_seen(rect) {
+            let wear = *self.on.wear;
+            let radius = self.on.of(RADIUS + 1.0);
+            let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(row);
+            let chosen = mixed(self.behind, wear.accent, 0.2);
+            let over = mixed(self.behind, wear.raised, 0.8);
+            let behind = match (spot.is_chosen, is_pointed) {
+                (true, _) => chosen,
+                (false, true) => over,
+                (false, false) => self.behind,
+            };
+
+            if spot.is_chosen {
+                self.on.fill(row, chosen, radius);
+            }
+
+            self.on.glow(
+                ("spot", who),
+                row,
+                over,
+                radius,
+                is_pointed && !spot.is_chosen,
+            );
+
+            let aside = self.on.of(ASIDE);
+            let side = self.on.of(SIGN);
+            let sign = Rect {
+                x: row.x + aside,
+                width: side,
+                ..row
+            };
+            let ink = if spot.is_chosen {
+                wear.accent_ink
+            } else {
+                mixed(wear.text, wear.faint, 0.3)
+            };
+
+            self.on.icon_within(sign, SIGN, spot.icon, ink, behind);
+
+            let left = sign.right() + aside;
+            let right = if spot.end.is_some() {
+                row.right() - row.height
+            } else {
+                row.right() - aside
+            };
+            let text = Rect {
+                x: left,
+                width: (right - left).max(0.0),
+                ..row
+            };
+
+            self.on.left(
+                text,
+                &spot.text,
+                Ink::of(wear.text, behind).bold_if(spot.is_chosen),
+            );
+
+            if let Some(full) = spot.full {
+                let thick = self.on.of(FULL);
+                let track = Rect::new(
+                    left,
+                    row.bottom() - thick / 2.0,
+                    (row.right() - aside - left).max(0.0),
+                    thick,
+                );
+                let taken = Rect {
+                    width: (track.width * full.clamp(0.0, 1.0)).max(thick),
+                    ..track
+                };
+                let ink = if full > 0.95 {
+                    wear.danger
+                } else {
+                    wear.accent
+                };
+
+                self.on.fill(track, wear.off, thick / 2.0);
+                self.on.fill(taken, ink, thick / 2.0);
+            }
+
+            self.ring(who, row);
+        }
+
+        self.target(who, row, deed, spot.menu.clone());
+
+        if let Some((icon, means)) = &spot.end {
+            let who = named((who, "end"));
+            let at = Rect {
+                x: row.right() - row.height,
+                width: row.height,
+                ..row
+            };
+            let is_pointed = self.is_pointed(at);
+            let wear = *self.on.wear;
+            let ink = if is_pointed { wear.text } else { wear.faint };
+            let ground = self.behind;
+
+            self.on.icon_within(at, ICON, *icon, ink, ground);
+            self.target(who, at, Deed::Say(means.clone()), None);
+            self.ring(who, at);
+        }
+    }
+
+    pub(super) fn draw_what_is_shown(&mut self, shown: &Shown<M>, rect: Rect, who: u64) {
+        let deed = self.deed_of(shown.means.as_ref(), shown.menu.as_ref());
+        let picture = Rect {
+            height: self.on.of(shown.tall),
+            ..rect
+        };
+
+        if self.is_seen(rect) {
+            let wear = *self.on.wear;
+            let radius = self.on.of(RADIUS + 3.0);
+            let thick = self.on.of(2.0);
+            let corner = self.on.of(4.0);
+            let is_pointed = self.is_pointed(rect);
+            let raised = mixed(wear.ground, wear.raised, 0.6);
+            let edge = match (shown.is_chosen, is_pointed) {
+                (true, _) => wear.accent,
+                (false, true) => wear.faint,
+                (false, false) => wear.line,
+            };
+            let inner = picture.inset(thick);
+            let outer = self.on.clip_within(inner);
+
+            if !shown.is_open {
+                self.on.fill(picture, raised, radius);
+            }
+
+            (shown.draw)(inner, self.on);
+            self.on.clip_to(outer);
+            self.on
+                .border(picture.inset(-corner), self.behind, radius + corner, corner);
+            self.on.border(picture, edge, radius, thick);
+
+            if !shown.name.is_empty() {
+                let below = Rect::new(
+                    rect.x,
+                    picture.bottom() + self.on.of(BEFORE_THE_TEXT),
+                    rect.width,
+                    line_height(Size::Small, self.on.measure),
+                );
+                let ink = if shown.is_chosen {
+                    wear.text
+                } else {
+                    wear.faint
+                };
+
+                self.on.middle(
+                    below,
+                    &shown.name,
+                    Ink::of(ink, self.behind).small().bold_if(shown.is_chosen),
+                );
+            }
+
+            self.ring(who, picture);
+        }
+
+        self.target(who, rect, deed, shown.menu.clone());
+    }
+
+    pub(super) fn draw_icons(
+        &mut self,
+        key: &str,
+        options: &[(Icon, M)],
+        chosen: Option<usize>,
+        rect: Rect,
+        style: &Style,
+    ) -> Deed<M> {
+        let wear = *self.on.wear;
+        let parts = options_in(options.len(), rect);
+
+        self.on.fill(rect, style.inset, style.radius);
+
+        if let Some(chosen) = chosen {
+            self.on.gliding(
+                Glider::Of(named(("thumb", key))),
+                Along::Across,
+                parts[chosen],
+                wear.accent,
+                style.radius,
+            );
+        }
+
+        for (place, ((icon, _), part)) in options.iter().zip(parts).enumerate() {
+            let (ink, behind) = match (Some(place) == chosen, self.is_pointed(part)) {
+                (true, _) => (wear.on_accent, wear.accent),
+                (false, true) => (wear.text, style.inset),
+                (false, false) => (wear.faint, style.inset),
+            };
+
+            self.on.icon_within(part, ICON, *icon, ink, behind);
+        }
+
+        Deed::Choose {
+            means: options.iter().map(|(_, means)| means.clone()).collect(),
+            chosen,
+            within: rect,
+        }
+    }
+
+    pub(super) fn draw_what_drops(&mut self, text: &str, rect: Rect, who: u64) {
+        const CHEVRON: f32 = 12.0;
+
+        let wear = *self.on.wear;
+        let radius = self.on.of(RADIUS);
+        let aside = self.on.of(ASIDE);
+        let side = self.on.of(CHEVRON);
+        let is_pointed = self.is_pointed(rect);
+        let lit = mixed(wear.lifted, wear.text, 0.07);
+        let behind = if is_pointed { lit } else { wear.lifted };
+
+        self.on.fill(rect, wear.lifted, radius);
+        self.on.glow(("drops", who), rect, lit, radius, is_pointed);
+
+        let mark = Rect {
+            x: rect.right() - aside - side,
+            width: side,
+            ..rect
+        };
+
+        self.on
+            .icon_within(mark, CHEVRON, Icon::Down, wear.faint, behind);
+        self.on.left(
+            Rect {
+                x: rect.x + aside,
+                width: (mark.x - rect.x - 2.0 * aside).max(0.0),
+                ..rect
+            },
+            text,
+            Ink::of(wear.text, behind),
+        );
+    }
+}
+
+fn tall_of_a_row<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
+    (tall(element, width, measure) + 2.0 * measure.of(ABOVE_A_ROW))
+        .max(measure.of(LEAST_ROW))
+        .round()
+}
+
+pub fn tall_of_rows<M>(all: &[Element<M>], width: f32, measure: &Measure) -> f32 {
+    let within = (width - 2.0 * measure.of(BESIDE_A_ROW)).max(1.0);
+
+    all.iter()
+        .map(|element| tall_of_a_row(element, within, measure))
+        .sum()
+}
+
+pub fn tall_of_a_spot<M>(spot: &Spot<M>, measure: &Measure) -> f32 {
+    let below = spot.full.map_or(0.0, |_| measure.of(BELOW_A_SPOT));
+
+    measure.of(ROW).max(measure.plain.height) + below
+}
+
+pub fn tall_of_what_is_shown<M>(shown: &Shown<M>, measure: &Measure) -> f32 {
+    let name = if shown.name.is_empty() {
+        0.0
+    } else {
+        measure.of(BEFORE_THE_TEXT) + line_height(Size::Small, measure)
+    };
+
+    measure.of(shown.tall) + name
+}

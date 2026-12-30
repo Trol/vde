@@ -156,6 +156,9 @@ desktops only. The panel starts them, once: the session names a file that says s
 comes back after a crash finds it. The settings turn an entry off by a copy of one's own that hides it, and never change one of
 the system.
 
+**Screens are arranged by dragging them.** One that is let go of lies against the nearest edge of another, so there is never a
+gap a pointer cannot cross or a part shown twice, and from then on all of them are written down by where they stand.
+
 **A screen that may have gone black goes back by itself.** The settings write how the screens were beside the settings before they
 change what might not be seen, and start a program of its own that asks whether to keep it. It needs neither the settings nor an
 answer: after fifteen seconds without one it puts everything back, and so does the compositor as it starts, should the machine have
@@ -351,7 +354,11 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper, notices or an overlay. It is
   drawn without a frame. `run_on_every_screen` opens one on each, on those that come later too, and `Ready` keeps the GPU and the fonts for one
   that opens again and again.
-- **Settings are a `Book`**: sections and fields as data. The page, its search and its keyboard come from `Panel`.
+- **Settings are a `Book`** for a program that wants no page of its own: sections and fields as data. The page, its search and
+  its keyboard come from `Panel`.
+- **`vde-settings` draws its own pages** out of `Frame`, `Rows` and `Setting`. A row is made by a lens, a function to the one
+  thing in the settings it changes: from it come what it shows, what it does and whether it can be put back. A page is made
+  anew each time, so the search is all pages made and their rows sorted out.
 - **Light or dark is said by the application, else by the desktop over its settings portal, else by VDE's settings
   file.** In VDE the file alone counts. Less motion is asked of the portal too.
 - **Changed settings are taken up at once.** Every program and the compositor watch the file and are told of it in

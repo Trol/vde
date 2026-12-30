@@ -268,10 +268,29 @@ pub struct Clipboard {
     pub keeps: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Day {
+    pub follows: bool,
+    pub light_from: u32,
+    pub dark_from: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Painted {
+    #[default]
+    Hills,
+    Dusk,
+    Lagoon,
+    Ember,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Wallpaper {
     pub picture: Option<PathBuf>,
+    pub painted: Painted,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -279,6 +298,7 @@ pub struct Wallpaper {
 pub struct Settings {
     pub version: u32,
     pub appearance: Appearance,
+    pub day: Day,
     pub keyboard: Keyboard,
     pub keys: Bindings,
     pub screens: BTreeMap<String, Screen>,
@@ -297,6 +317,32 @@ pub struct Settings {
     pub time: Time,
     pub clipboard: Clipboard,
     pub files: Files,
+}
+
+impl Default for Day {
+    fn default() -> Self {
+        Self {
+            follows: false,
+            light_from: 7,
+            dark_from: 19,
+        }
+    }
+}
+
+impl Day {
+    pub const fn appearance_at(&self, hour: u32) -> Appearance {
+        let is_light = if self.light_from <= self.dark_from {
+            self.light_from <= hour && hour < self.dark_from
+        } else {
+            self.light_from <= hour || hour < self.dark_from
+        };
+
+        if is_light {
+            Appearance::Light
+        } else {
+            Appearance::Dark
+        }
+    }
 }
 
 impl Default for Icons {
@@ -536,6 +582,7 @@ impl Default for Settings {
         Self {
             version: VERSION,
             appearance: Appearance::default(),
+            day: Day::default(),
             keyboard: Keyboard::default(),
             keys: Bindings::default(),
             screens: BTreeMap::new(),
@@ -611,7 +658,7 @@ mod tests {
     use vde_core::Edge;
     use vde_theme::Appearance;
 
-    use super::{Buttons, Panel, Part, Settings, Text, VERSION};
+    use super::{Buttons, Day, Panel, Part, Settings, Text, VERSION};
     use crate::Error;
 
     fn parsed(text: &str) -> crate::Result<Settings> {
@@ -699,5 +746,26 @@ mod tests {
         let refused = parsed(&format!("version = {}", VERSION + 1));
 
         assert!(matches!(refused, Err(Error::TooNew { found, .. }) if found == VERSION + 1));
+    }
+
+    #[test]
+    fn a_day_is_light_between_its_two_hours_and_past_midnight_too() {
+        let day = Day::default();
+        let turned = Day {
+            light_from: 20,
+            dark_from: 4,
+            ..day
+        };
+
+        for (hour, by_day, by_night) in [
+            (6, Appearance::Dark, Appearance::Dark),
+            (7, Appearance::Light, Appearance::Dark),
+            (19, Appearance::Dark, Appearance::Dark),
+            (23, Appearance::Dark, Appearance::Light),
+            (3, Appearance::Dark, Appearance::Light),
+        ] {
+            assert_eq!(day.appearance_at(hour), by_day, "{hour}");
+            assert_eq!(turned.appearance_at(hour), by_night, "{hour}");
+        }
     }
 }

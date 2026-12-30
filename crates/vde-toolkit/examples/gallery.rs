@@ -36,6 +36,7 @@ impl Gallery {
         let chosen = Rc::clone(&self.chosen);
 
         Element::Many(Many {
+            is_ruled: false,
             count: MANY,
             wide: Some(84.0),
             tall: 96.0,
@@ -97,6 +98,7 @@ impl App for Gallery {
                 ],
                 chosen: Some(usize::from(self.appearance == Appearance::Light)),
             },
+            undo: None,
         };
         let level = Element::Setting {
             name: "Level".to_owned(),
@@ -114,6 +116,7 @@ impl App for Gallery {
                 },
                 slid: Rc::new(Message::Level),
             },
+            undo: None,
         };
         let level_drawn = self.level as f32;
         let drawn = Element::Drawn(Drawn {

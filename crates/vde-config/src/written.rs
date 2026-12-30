@@ -313,6 +313,22 @@ impl Settings {
                 unless_usual(&self.files.icon_size, &usual.files.icon_size),
             ),
             (
+                ["wallpaper", "painted"],
+                unless_usual(&self.wallpaper.painted, &usual.wallpaper.painted),
+            ),
+            (
+                ["day", "follows"],
+                unless_usual(&self.day.follows, &usual.day.follows),
+            ),
+            (
+                ["day", "light-from"],
+                unless_usual(&self.day.light_from, &usual.day.light_from),
+            ),
+            (
+                ["day", "dark-from"],
+                unless_usual(&self.day.dark_from, &usual.day.dark_from),
+            ),
+            (
                 ["wallpaper", "picture"],
                 self.wallpaper
                     .picture
@@ -483,9 +499,10 @@ mod tests {
     use vde_theme::Appearance;
 
     use crate::{
-        Arranged, Bindings, Buttons, Clicks, Clipboard, Corner, Desks, Does, Error, Files, Hours,
-        Icons, Keyboard, Notifications, Opens, Pace, Panel, Part, Pointer, Rest, Screen, Settings,
-        Sorted, Start, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, Windows,
+        Arranged, Bindings, Buttons, Clicks, Clipboard, Corner, Day, Desks, Does, Error, Files,
+        Hours, Icons, Keyboard, Notifications, Opens, Pace, Painted, Panel, Part, Pointer, Rest,
+        Screen, Settings, Sorted, Start, Text, Time, TitleBars, Touchpad, Varies, Wallpaper,
+        Windows,
     };
 
     struct Folder(PathBuf);
@@ -508,6 +525,11 @@ mod tests {
     fn everything() -> Settings {
         Settings {
             appearance: Appearance::Light,
+            day: Day {
+                follows: true,
+                light_from: 6,
+                dark_from: 21,
+            },
             keyboard: Keyboard {
                 layout: Some("us,it".to_owned()),
                 variant: "intl".to_owned(),
@@ -617,6 +639,7 @@ mod tests {
                 icon_size: 96,
             },
             wallpaper: Wallpaper {
+                painted: Painted::Ember,
                 picture: Some(PathBuf::from("/srv/a picture.png")),
             },
             ..Settings::default()

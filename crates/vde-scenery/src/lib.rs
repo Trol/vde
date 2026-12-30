@@ -1,26 +1,34 @@
+mod painted;
 mod picture;
 
-use std::path::{Path, PathBuf};
+use vde_toolkit::{
+    config::{Painted, Wallpaper},
+    widgets::{Rect, Sketch, mixed},
+};
 
-use vde_toolkit::widgets::{Rect, Sketch, mixed};
-
-use crate::picture::{Hung, Seen};
+use crate::picture::{Hung, Seen, Source};
 
 #[derive(Clone, Default)]
 pub struct Scenery {
-    path: Option<PathBuf>,
+    wallpaper: Wallpaper,
     hung: Option<Hung>,
 }
 
 impl Scenery {
     pub fn show(
         &mut self,
-        path: Option<&Path>,
+        wallpaper: &Wallpaper,
         is_ready: impl Fn() -> bool + Send + Sync + 'static,
     ) {
-        if path != self.path.as_deref() {
-            self.path = path.map(Path::to_path_buf);
-            self.hung = self.path.clone().map(|path| Hung::from(path, is_ready));
+        if *wallpaper != self.wallpaper {
+            let source = match (&wallpaper.picture, wallpaper.painted) {
+                (Some(path), _) => Some(Source::File(path.clone())),
+                (None, Painted::Hills) => None,
+                (None, painted) => Some(Source::Painted(painted)),
+            };
+
+            self.wallpaper = wallpaper.clone();
+            self.hung = source.map(|source| Hung::from(source, is_ready));
         }
     }
 

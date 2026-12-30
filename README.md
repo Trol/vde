@@ -3,11 +3,11 @@
 A desktop environment for Linux: its own Wayland compositor, display manager, session, shell, toolkit
 and applications, drawn with Vulkan and written in Rust.
 
-> **VDE is a skeleton.** The crates, what may reach what, and the logic that needs no screen are here.
-> The compositor shows the windows and menus of programs, drawn by the GPU or in shared memory, and has
-> mouse, keyboard and clipboard. Of VDE's own programs `vde-files` and `vde-settings` open windows, and there
-> is a wallpaper, a panel with the open windows, sound, network, battery and a clock, a launcher and
-> notifications. It is picked in the login screen of another desktop; its own lets nobody in yet.
+> **VDE is young.** It can be picked in the login screen of another desktop and lived in: windows, several desktops
+> and screens, a panel with a start menu, a clock and a calendar, sound, networks, Bluetooth and the emblems of programs,
+> notifications, search, a clipboard that remembers, pictures and films of the screen for other programs, a lock,
+> a file manager and settings. Programs that speak only X11 do not open yet, its own login screen lets nobody in,
+> and little of it has been seen on other machines than one with an AMD GPU.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
 - **One crash is one crash.** Every part of the shell is a process of its own under a small supervisor.

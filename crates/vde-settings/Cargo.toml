@@ -9,10 +9,13 @@ thiserror.workspace = true
 vde-config.workspace = true
 vde-connections.workspace = true
 vde-core.workspace = true
+vde-edid.workspace = true
 vde-programs.workspace = true
+vde-scenery.workspace = true
 vde-status.workspace = true
 vde-theme.workspace = true
 vde-toolkit.workspace = true
+vde-work.workspace = true
 
 [lints]
 workspace = true

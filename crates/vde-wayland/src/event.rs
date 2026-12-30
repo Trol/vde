@@ -47,6 +47,7 @@ pub struct Configured {
     pub serial: u32,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    pub at_most: Option<(u32, u32)>,
     pub states: States,
     pub can: Can,
 }

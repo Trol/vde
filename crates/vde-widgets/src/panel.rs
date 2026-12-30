@@ -6,7 +6,9 @@ mod list;
 mod page;
 mod ticks;
 
-pub use controls::{Style, draw_choice, draw_slider, draw_switch, options_in, track_of};
+pub use controls::{
+    Style, draw_bound, draw_choice, draw_slider, draw_switch, draw_undo, options_in, track_of,
+};
 use controls::{copy_in, steps};
 use face::Face;
 pub use fields::{

@@ -28,9 +28,7 @@ impl App for Wallpaper {
         let post = desk.post();
 
         self.scenery
-            .show(settings.wallpaper.picture.as_deref(), move || {
-                post.send(Message::Ready)
-            });
+            .show(&settings.wallpaper, move || post.send(Message::Ready));
     }
 
     fn view(&self) -> Element<Message> {

@@ -374,6 +374,7 @@ impl<A: App> Face<A> {
                         regions: &self.regions,
                         band: None,
                         hung: None,
+                        striking: None,
                         shuffled: self.shuffled(),
                     },
                     on,

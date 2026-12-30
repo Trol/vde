@@ -203,6 +203,7 @@ impl App for Panel {
         }
 
         self.settings = settings.clone();
+        self.follow_the_day(desk);
         self.look_for_faces();
     }
 
@@ -316,7 +317,11 @@ impl App for Panel {
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
-            Message::Told(now) => self.now = now,
+            Message::Told(now) => {
+                self.now = now;
+                self.follow_the_day(desk);
+            }
+
             Message::ScreenCame => desk.close(),
             Message::Open(open) => {
                 self.open = open.windows;
@@ -534,6 +539,16 @@ impl Panel {
             calendar: Calendar::default(),
             turning: Turning::default(),
             hung: Hung::default(),
+        }
+    }
+
+    fn follow_the_day(&mut self, desk: &mut Desk<Message>) {
+        let day = self.settings.day;
+        let hour = self.now.hour().unsigned_abs().into();
+        let appearance = day.appearance_at(hour);
+
+        if day.follows && self.settings.appearance != appearance {
+            self.change(|settings| settings.appearance = appearance, desk);
         }
     }
 

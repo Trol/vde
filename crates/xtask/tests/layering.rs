@@ -117,10 +117,13 @@ const ALLOWED: Allowed<'static> = &[
             "vde-config",
             "vde-connections",
             "vde-core",
+            "vde-edid",
             "vde-programs",
+            "vde-scenery",
             "vde-status",
             "vde-theme",
             "vde-toolkit",
+            "vde-work",
         ],
     ),
     (

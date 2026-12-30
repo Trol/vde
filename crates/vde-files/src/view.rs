@@ -538,6 +538,7 @@ fn contents(files: &Files, into: PathBuf) -> Element<Message> {
         return Element::scrolled(
             key,
             Element::Many(Many {
+                is_ruled: false,
                 count: 1,
                 wide: None,
                 tall: 120.0,
@@ -571,6 +572,7 @@ fn contents(files: &Files, into: PathBuf) -> Element<Message> {
     Element::scrolled(
         key,
         Element::Many(Many {
+            is_ruled: false,
             count: seen.listing.order.len(),
             wide,
             tall,
@@ -907,6 +909,7 @@ pub fn arranging(files: &Files) -> Leaf<Message> {
         name: name.to_owned(),
         about: String::new(),
         control: Setting::Choice { options, chosen },
+        undo: None,
     };
     let sorted = SORTED
         .into_iter()
@@ -964,6 +967,7 @@ pub fn arranging(files: &Files) -> Leaf<Message> {
                     },
                     slid: Rc::new(|size| Message::Arrange(Arranging::IconSize(size as u32))),
                 },
+                undo: None,
             },
         ]),
         wide: 440.0,
@@ -1221,6 +1225,7 @@ fn allowed(files: &Files) -> Vec<Element<Message>> {
                 Whose::Others => String::new(),
             },
             control: Setting::Choice { options, chosen },
+            undo: None,
         });
     }
 
@@ -1248,6 +1253,7 @@ fn allowed(files: &Files) -> Vec<Element<Message>> {
                     .map(|(name, number)| (name, Message::Do(Deed::Allow(Allowed::Owner(number)))))
                     .collect(),
             },
+            undo: None,
         });
     }
 

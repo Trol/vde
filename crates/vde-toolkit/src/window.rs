@@ -478,9 +478,18 @@ impl<A: App> Window<A> {
             serial,
             width,
             height,
+            at_most,
             states,
             can,
         } = configured;
+
+        if let Some((widest, tallest)) = at_most
+            && self.stage.serial.is_none()
+        {
+            let (width, height) = self.floating;
+
+            self.floating = (width.min(widest), height.min(tallest));
+        }
 
         self.most = width.zip(height);
 

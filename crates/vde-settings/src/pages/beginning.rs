@@ -1,12 +1,9 @@
 use std::rc::Rc;
 
-use vde_connections::sound::heading;
 use vde_programs::{Beginner, Beginners, Entry};
-use vde_toolkit::{Desk, Element, Item, Tone, Typing, widgets::Icon};
+use vde_toolkit::{Desk, Element, Setting, Tone, Typing, widgets::Icon};
 
-use crate::Message;
-
-pub const SECTION: usize = 8;
+use crate::{Message, sheet::heading};
 
 #[derive(Clone, Debug)]
 pub enum Asked {
@@ -63,26 +60,10 @@ impl Beginning {
     }
 
     pub fn view(&self) -> Element<Message> {
-        let mut parts = vec![
-            heading("Begins with the session"),
-            Element::prose(
-                "Programs that start as you log in, to VDE or to another desktop",
-                Tone::Faint,
-            ),
-        ];
-
-        parts.extend(self.all.iter().map(|beginner| self.line_of(beginner)));
-
-        if self.all.is_empty() {
-            parts.push(Element::toned("None", Tone::Faint));
-        }
-
-        parts.push(Element::Parting);
-        parts.push(heading("Add one"));
-        parts.push(Element::Typing(Typing {
+        let search = Element::Typing(Typing {
             key: "beginning".to_owned(),
             text: self.sought.clone(),
-            unless_typed: "Look for a program".to_owned(),
+            unless_typed: "Add a program".to_owned(),
             icon: Some(Icon::Search),
             takes_the_keys: false,
             is_wide: true,
@@ -90,26 +71,49 @@ impl Beginning {
             selects: None,
             typed: Rc::new(|sought| Message::Beginning(Asked::Look(sought))),
             entered: None,
-        }));
-        parts.extend(self.found().map(|entry| {
-            Element::Item(Item {
-                icon: Some(Icon::Plus),
-                picture: None,
-                text: entry.name.clone(),
-                tone: Tone::Plain,
-                about: entry.about.clone(),
-                is_chosen: false,
-                means: Some(Message::Beginning(Asked::Add(Box::new(entry.clone())))),
-                menu: None,
-            })
-        }));
+        });
+        let found: Vec<Element<Message>> = self
+            .found()
+            .map(|entry| {
+                let means = Message::Beginning(Asked::Add(Box::new(entry.clone())));
 
+                Element::setting(
+                    &entry.name,
+                    &entry.about,
+                    Setting::Press {
+                        text: "Add".to_owned(),
+                        means: Some(means),
+                    },
+                    None,
+                )
+            })
+            .collect();
+        let mut parts = vec![search];
+
+        if !found.is_empty() {
+            parts.push(Element::Rows(found));
+        }
+
+        parts.push(heading("Starts by itself"));
+        parts.push(if self.all.is_empty() {
+            Element::toned("None", Tone::Faint)
+        } else {
+            Element::Rows(self.all.iter().map(|one| self.line_of(one)).collect())
+        });
         Element::column(parts)
     }
 
     fn line_of(&self, Beginner { entry, is_on }: &Beginner) -> Element<Message> {
         let turned = Message::Beginning(Asked::Turn(entry.id.clone(), !is_on));
-        let switch = Element::switch(&entry.name, *is_on, turned);
+        let switch = Element::setting(
+            &entry.name,
+            &entry.about,
+            Setting::Switch {
+                is_on: *is_on,
+                turned,
+            },
+            None,
+        );
         let is_ones_own = self
             .kept
             .as_ref()

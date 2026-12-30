@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use vde_core::{Key, KeyEvent, Keypad, Modifiers, Stroke};
+use vde_core::{Chord, Key, KeyEvent, Keypad, Modifiers, Stroke};
 use vde_widgets::Panel;
 
 use super::{Face, Over};
@@ -17,7 +17,7 @@ impl<A: App> Face<A> {
         self.settle(now);
         self.is_stale = true;
 
-        if self.type_over(event, now) || self.is_a_shortcut(event, now) {
+        if self.strike(event, now) || self.type_over(event, now) || self.is_a_shortcut(event, now) {
             return;
         }
 
@@ -28,6 +28,34 @@ impl<A: App> Face<A> {
         } else if !self.type_in_a_field(event, now) && !self.walk_through_a_list(event, now) {
             self.walk(event, now);
         }
+    }
+
+    fn strike(&mut self, event: &KeyEvent, now: Instant) -> bool {
+        let Some(Deed::Strike(struck)) = self.striking.and_then(|who| self.deed(who)) else {
+            return false;
+        };
+        let held = event.modifiers.without_locks();
+
+        if matches!(event.key, Key::Held(_)) {
+            return true;
+        }
+
+        self.striking = None;
+
+        match event.key {
+            Key::Escape if held.is_empty() => {}
+            Key::Backspace if held.is_empty() => self.say(struck(None), now),
+
+            pressed => {
+                let chord = Chord::new(held, pressed);
+
+                if chord.to_string().parse::<Chord>().is_ok() {
+                    self.say(struck(Some(chord)), now);
+                }
+            }
+        }
+
+        true
     }
 
     fn type_over(&mut self, event: &KeyEvent, now: Instant) -> bool {
@@ -252,7 +280,7 @@ impl<A: App> Face<A> {
 
             (Some(_), Key::Menu) => self.open_a_menu_at(who),
             (Some(_), Key::Function(10)) if held == Modifiers::SHIFT => self.open_a_menu_at(who),
-            (Some(Deed::Say(_) | Deed::OpenTheMenu | Deed::Raise(_)), key)
+            (Some(Deed::Say(_) | Deed::OpenTheMenu | Deed::Raise(_) | Deed::Strike(_)), key)
                 if is_enter(key) || key == Key::Letter(' ') =>
             {
                 self.do_the_deed(who, now);

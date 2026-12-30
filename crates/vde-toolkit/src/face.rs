@@ -124,6 +124,7 @@ pub struct Face<A: App> {
     is_led_by_keys: bool,
     holding: Option<Holding>,
     hung: Option<u64>,
+    striking: Option<u64>,
     pressed: Option<Press>,
     scrolled: f32,
     left_at: HashMap<String, f32>,
@@ -194,6 +195,7 @@ impl<A: App> Face<A> {
             is_led_by_keys: false,
             holding: None,
             hung: None,
+            striking: None,
             pressed: None,
             scrolled: 0.0,
             left_at: HashMap::new(),
@@ -413,7 +415,8 @@ impl<A: App> Face<A> {
     }
 
     pub fn takes_all_keys(&self) -> bool {
-        self.is_a_book() && self.panel.as_ref().is_some_and(Panel::is_typing)
+        self.striking.is_some()
+            || self.is_a_book() && self.panel.as_ref().is_some_and(Panel::is_typing)
     }
 
     pub fn is_a_window(&self) -> bool {
@@ -701,6 +704,7 @@ impl<A: App> Face<A> {
                     regions: &self.regions,
                     band: self.band(),
                     hung: self.hung,
+                    striking: self.striking,
                     shuffled: self.shuffled(),
                 },
                 &mut on,

@@ -34,8 +34,8 @@ pub use crate::{
     },
     panel::{
         Around, Asked, Book, Card, Cards, Control, Field, Kinds, Knob, Number, Panel, Pick, Preset,
-        Said, Section, Style, Tick, Ticks, Trying, draw_choice, draw_slider, draw_switch, knobs,
-        options_in, track_of,
+        Said, Section, Style, Tick, Ticks, Trying, draw_bound, draw_choice, draw_slider,
+        draw_switch, draw_undo, knobs, options_in, track_of,
     },
     panes::{CARD_RADIUS, PaneBar, PanePart, Panes, draw_what_is_pulled, in_cards, one_card},
     progress::{Meter, Track},

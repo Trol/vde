@@ -150,6 +150,7 @@ impl App for Sample {
                 },
                 slid: Rc::new(Message::Slid),
             },
+            undo: None,
         };
 
         Element::column(
@@ -1281,6 +1282,7 @@ impl App for Rack {
         Element::scrolled(
             "rack",
             Element::Many(Many {
+                is_ruled: false,
                 count: Self::COUNT,
                 wide: None,
                 tall: Self::TALL,

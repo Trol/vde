@@ -1,6 +1,6 @@
 use std::{fmt, path::PathBuf, rc::Rc};
 
-use vde_core::Picture;
+use vde_core::{Chord, Picture};
 use vde_widgets::{Entry, Icon, Number, Rect, Size, Sketch};
 
 use crate::picking::Picks;
@@ -79,6 +79,7 @@ pub struct Many<M> {
     pub count: usize,
     pub wide: Option<f32>,
     pub tall: f32,
+    pub is_ruled: bool,
     pub made: Rc<dyn Fn(usize) -> Element<M>>,
     pub picks: Option<Picks<M>>,
 }
@@ -148,6 +149,56 @@ impl<M> Sign<M> {
     }
 }
 
+#[derive(Clone)]
+pub struct Frame<M> {
+    pub aside: Element<M>,
+    pub head: Option<Element<M>>,
+    pub body: Element<M>,
+    pub foot: Option<Element<M>>,
+}
+
+#[derive(Clone)]
+pub struct Spot<M> {
+    pub icon: Icon,
+    pub text: String,
+    pub is_chosen: bool,
+    pub full: Option<f32>,
+    pub end: Option<(Icon, M)>,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+}
+
+#[derive(Clone)]
+pub struct Shown<M> {
+    pub name: String,
+    pub tall: f32,
+    pub draw: Pen,
+    pub is_chosen: bool,
+    pub is_open: bool,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+}
+
+#[derive(Clone)]
+pub enum Drops<M> {
+    Menu(Menus<M>),
+    Leaf(&'static str),
+}
+
+impl<M> Spot<M> {
+    pub fn of(icon: Icon, text: impl Into<String>, means: M) -> Self {
+        Self {
+            icon,
+            text: text.into(),
+            is_chosen: false,
+            full: None,
+            end: None,
+            means: Some(means),
+            menu: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
     Across,
@@ -168,6 +219,24 @@ pub enum Setting<M> {
         number: Number,
         slid: Turned<M, f64>,
     },
+    Icons {
+        options: Vec<(Icon, M)>,
+        chosen: Option<usize>,
+    },
+    Drops {
+        text: String,
+        drops: Drops<M>,
+    },
+    Press {
+        text: String,
+        means: Option<M>,
+    },
+    Typed(Typing<M>),
+    Chords {
+        chords: Vec<Chord>,
+        struck: Turned<M, Option<Chord>>,
+    },
+    Told(String),
 }
 
 #[derive(Clone)]
@@ -231,7 +300,13 @@ pub enum Element<M> {
         name: String,
         about: String,
         control: Setting<M>,
+        undo: Option<M>,
     },
+    Framed(Box<Frame<M>>),
+    Around((f32, f32), Box<Self>),
+    Rows(Vec<Self>),
+    Spot(Spot<M>),
+    Shown(Shown<M>),
     Slider(Number, Turned<M, f64>),
     Choices(Vec<Choice<M>>, Option<usize>),
     Typing(Typing<M>),
@@ -280,6 +355,11 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Sign(sign) => named("Sign", &sign.text),
             Self::Setting { name, .. } => named("Setting", name),
+            Self::Framed(frame) => formatter.debug_tuple("Framed").field(&frame.body).finish(),
+            Self::Around(_, inner) => formatter.debug_tuple("Around").field(inner).finish(),
+            Self::Rows(all) => formatter.debug_tuple("Rows").field(all).finish(),
+            Self::Spot(spot) => named("Spot", &spot.text),
+            Self::Shown(shown) => named("Shown", &shown.name),
             Self::Slider(number, _) => formatter.debug_tuple("Slider").field(number).finish(),
             Self::Choices(choices, _) => formatter
                 .debug_tuple("Choices")
@@ -402,6 +482,7 @@ impl<M> Element<M> {
             name: name.into(),
             about: String::new(),
             control: Setting::Switch { is_on, turned },
+            undo: None,
         }
     }
 
@@ -422,6 +503,45 @@ impl<M> Element<M> {
             typed: Rc::new(typed),
             entered: None,
         })
+    }
+
+    pub fn label(text: impl Into<String>) -> Self {
+        Self::Text(Text {
+            text: text.into(),
+            size: Size::Small,
+            tone: Tone::Faint,
+            is_bold: true,
+        })
+    }
+
+    pub fn gap(tall: f32) -> Self {
+        Self::Drawn(Drawn {
+            wide: None,
+            tall,
+            draw: Rc::new(|_, _| {}),
+        })
+    }
+
+    pub fn setting(
+        name: impl Into<String>,
+        about: impl Into<String>,
+        control: Setting<M>,
+        undo: Option<M>,
+    ) -> Self {
+        Self::Setting {
+            name: name.into(),
+            about: about.into(),
+            control,
+            undo,
+        }
+    }
+
+    pub fn framed(frame: Frame<M>) -> Self {
+        Self::Framed(Box::new(frame))
+    }
+
+    pub fn around(across: f32, down: f32, inner: Self) -> Self {
+        Self::Around((across, down), Box::new(inner))
     }
 
     pub const fn row(all: Vec<Self>) -> Self {
@@ -472,11 +592,35 @@ impl<M> Element<M> {
 
     pub(crate) fn each_typing(&self, done: &mut impl FnMut(&Typing<M>)) {
         match self {
-            Self::Typing(typing) => done(typing),
-            Self::Several(_, all) => all.iter().for_each(|element| element.each_typing(done)),
+            Self::Typing(typing)
+            | Self::Setting {
+                control: Setting::Typed(typing),
+                ..
+            } => done(typing),
+
+            Self::Framed(frame) => {
+                let Frame {
+                    aside,
+                    head,
+                    body,
+                    foot,
+                } = &**frame;
+
+                for part in [Some(aside), head.as_ref(), Some(body), foot.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    part.each_typing(done);
+                }
+            }
+
+            Self::Several(_, all) | Self::Rows(all) => {
+                all.iter().for_each(|element| element.each_typing(done))
+            }
             Self::Card(inner)
             | Self::AtMost(_, inner)
             | Self::Middle(inner)
+            | Self::Around(_, inner)
             | Self::Scrolled(_, inner)
             | Self::Told(_, inner)
             | Self::Raises(_, inner)

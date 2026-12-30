@@ -27,8 +27,9 @@ pub use crate::{
     },
     desk::{Desk, Post},
     element::{
-        Button, Cell, Choice, Column, Crumb, Drawn, Element, Head, Item, Leaf, Line, Many, Menus,
-        Pen, Setting, Shuffle, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
+        Button, Cell, Choice, Column, Crumb, Drawn, Drops, Element, Frame, Head, Item, Leaf, Line,
+        Many, Menus, Pen, Setting, Shown, Shuffle, Sign, Spot, Stroke, Takes, Text, Tile, Tone,
+        Turned, Typing, Way,
     },
     error::{Error, Result},
     extent::Extent,

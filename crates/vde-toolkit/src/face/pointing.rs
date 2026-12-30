@@ -420,6 +420,7 @@ impl<A: App> Face<A> {
         self.settle(now);
         self.speed = None;
         self.hint = None;
+        self.striking = None;
         self.is_stale = true;
 
         let Some((x, y)) = self.pointed else {
@@ -758,6 +759,8 @@ impl<A: App> Face<A> {
                     self.menu_beside = Some(self.beside(rect));
                 }
             }
+
+            Some(Deed::Strike(_)) => self.striking = Some(who),
 
             Some(Deed::Raise(leaf)) => {
                 if let Some(rect) = self.page.of(who).map(|target| target.rect) {

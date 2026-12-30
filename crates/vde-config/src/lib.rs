@@ -11,9 +11,9 @@ pub use crate::{
     error::{Error, Result},
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{
-        Arranged, Buttons, Clicks, Clipboard, Corner, Desks, Files, Hours, Icons, Keyboard,
-        Notifications, Opens, Pace, Panel, Part, Pointer, Rest, Settings, Sorted, Start, Text,
-        Time, TitleBars, Touchpad, VERSION, Wallpaper, Windows,
+        Arranged, Buttons, Clicks, Clipboard, Corner, Day, Desks, Files, Hours, Icons, Keyboard,
+        Notifications, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Settings, Sorted, Start,
+        Text, Time, TitleBars, Touchpad, VERSION, Wallpaper, Windows,
     },
     trial::Trial,
     watch::Watch,

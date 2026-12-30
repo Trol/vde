@@ -1,14 +1,17 @@
+mod framed;
+
 use std::collections::HashMap;
 
-use vde_core::Rgb;
+use vde_core::{Chord, Rgb};
 use vde_widgets::{
-    Glider, Icon, Ink, Measure, Number, Rect, Size, Sketch, Style, TextField, draw_choice,
-    draw_field, draw_slider, draw_switch, mixed, named, options_in, track_of,
+    Glider, Icon, Ink, Measure, Number, Rect, Size, Sketch, Style, TextField, draw_bound,
+    draw_choice, draw_field, draw_slider, draw_switch, draw_undo, mixed, named, options_in,
+    track_of, width_of_chords,
 };
 
 use crate::{
     element::{
-        Button, Cell, Choice, Crumb, Drawn, Element, Head, Item, Line, Many, Menus, Setting,
+        Button, Cell, Choice, Crumb, Drawn, Drops, Element, Head, Item, Line, Many, Menus, Setting,
         Shuffle, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
     },
     face::Band,
@@ -30,6 +33,11 @@ const ASIDE_IN_A_SIGN: f32 = 7.0;
 const BEFORE_THE_TEXT: f32 = 6.0;
 const CHOICE: f32 = 24.0;
 const RADIUS: f32 = 7.0;
+const UNDO: f32 = 22.0;
+const ICON_OPTION: f32 = 42.0;
+const NARROWEST_DROP: f32 = 150.0;
+const WIDEST_DROP: f32 = 300.0;
+const NARROWEST_CHORDS: f32 = 60.0;
 const MOST_LINES: usize = 400;
 
 pub type Fields = HashMap<String, TextField>;
@@ -43,6 +51,7 @@ pub struct Look<'a> {
     pub focused: Option<u64>,
     pub is_led_by_keys: bool,
     pub held: Option<u64>,
+    pub striking: Option<u64>,
     pub fields: &'a Fields,
     pub regions: &'a Regions,
     pub band: Option<Band>,
@@ -74,6 +83,7 @@ pub enum Deed<M> {
         area: Rect,
         said: Turned<M, Stroke>,
     },
+    Strike(Turned<M, Option<Chord>>),
     Picks(Listed<M>),
     Pick {
         list: u64,
@@ -145,7 +155,11 @@ impl<M: Clone> Page<M> {
         look: &Look<'_>,
         on: &mut Sketch<'_>,
     ) -> Self {
-        let (beside, above) = (on.of(look.around.0), on.of(look.around.1));
+        let (beside, above) = if matches!(root, Element::Framed(_)) {
+            (0.0, 0.0)
+        } else {
+            (on.of(look.around.0), on.of(look.around.1))
+        };
         let width = (view.width - 2.0 * beside).max(1.0);
 
         let tall = tall(root, width, on.measure);
@@ -367,7 +381,28 @@ impl<M: Clone> Pen<'_, '_, M> {
                 name,
                 about,
                 control,
-            } => self.draw_setting((name, about), control, rect, who),
+                undo,
+            } => self.draw_setting((name, about), control, undo.as_ref(), rect, who),
+
+            Element::Framed(frame) => self.draw_the_frame(frame, rect, who),
+            Element::Rows(all) => self.draw_the_rows(all, rect, who),
+            Element::Spot(spot) => self.draw_a_spot(spot, rect, who),
+            Element::Shown(shown) => self.draw_what_is_shown(shown, rect, who),
+
+            Element::Around((across, down), inner) => {
+                let (across, down) = (self.on.of(*across), self.on.of(*down));
+
+                self.draw(
+                    inner,
+                    Rect::new(
+                        rect.x + across,
+                        rect.y + down,
+                        (rect.width - 2.0 * across).max(1.0),
+                        (rect.height - 2.0 * down).max(0.0),
+                    ),
+                    who,
+                );
+            }
 
             Element::Slider(number, slid) => self.draw_slider(number, slid, rect, who),
             Element::Choices(choices, chosen) => self.draw_choices(choices, *chosen, rect, who),
@@ -682,6 +717,17 @@ impl<M: Clone> Pen<'_, '_, M> {
                 wide.floor(),
                 tall,
             );
+
+            if many.is_ruled && place + columns < many.count {
+                let (thin, line) = (self.on.thin(), self.on.wear.line);
+                let below = Rect {
+                    y: cell.bottom() + (between / 2.0).floor(),
+                    height: thin,
+                    ..cell
+                };
+
+                self.on.fill(below, line, 0.0);
+            }
 
             self.picks = many.picks.as_ref().map(|_| (who, place)).or(outer);
             self.draw(&(many.made)(place), cell, named((who, place)));
@@ -1309,12 +1355,14 @@ impl<M: Clone> Pen<'_, '_, M> {
         &mut self,
         (name, about): (&str, &str),
         control: &Setting<M>,
+        undo: Option<&M>,
         rect: Rect,
         who: u64,
     ) {
         let wear = *self.on.wear;
         let style = Style {
             ground: self.behind,
+            inset: wear.lifted,
             ..Style::of(&wear, self.on.measure)
         };
         let key = who.to_string();
@@ -1326,7 +1374,23 @@ impl<M: Clone> Pen<'_, '_, M> {
             tall,
         );
 
-        self.draw_told((name, about), rect, at.x);
+        let undo_at = undo.map(|undo| {
+            let side = self.on.of(UNDO);
+            let undone = Rect {
+                x: at.x - side - self.on.of(BEFORE_THE_TEXT),
+                width: side,
+                ..rect
+            }
+            .centered(side, side);
+
+            (undo, undone)
+        });
+
+        self.draw_told(
+            (name, about),
+            rect,
+            undo_at.map_or(at.x, |(_, undone)| undone.x),
+        );
 
         let (reached, deed) = match control {
             Setting::Switch { is_on, turned } => {
@@ -1369,10 +1433,83 @@ impl<M: Clone> Pen<'_, '_, M> {
 
                 (at, deed)
             }
+
+            Setting::Icons { options, chosen } => {
+                (at, self.draw_icons(&key, options, *chosen, at, &style))
+            }
+
+            Setting::Drops { text, drops } => {
+                self.draw_what_drops(text, at, who);
+
+                if let Drops::Menu(menu) = drops {
+                    self.target(who, at, Deed::OpenTheMenu, Some(menu.clone()));
+                }
+
+                match drops {
+                    Drops::Menu(_) => (Rect::default(), Deed::Nothing),
+                    Drops::Leaf(leaf) => (at, Deed::Raise(leaf)),
+                }
+            }
+
+            Setting::Press { text, means } => {
+                self.draw_button(
+                    &Button {
+                        text: text.clone(),
+                        icon: None,
+                        is_main: false,
+                        means: means.clone(),
+                    },
+                    at,
+                    who,
+                );
+                (Rect::default(), Deed::Nothing)
+            }
+
+            Setting::Typed(typing) => {
+                self.draw_typing(typing, at);
+                (Rect::default(), Deed::Nothing)
+            }
+
+            Setting::Chords { chords, struck } => {
+                let chords: Vec<String> = chords.iter().map(ToString::to_string).collect();
+                let is_waiting = self.look.striking == Some(who);
+
+                draw_bound(
+                    &chords,
+                    is_waiting,
+                    at,
+                    self.is_pointed(at),
+                    &style,
+                    self.on,
+                );
+                (at, Deed::Strike(struck.clone()))
+            }
+
+            Setting::Told(text) => {
+                self.on
+                    .right(at, text, Ink::of(wear.faint, self.behind).small());
+                (Rect::default(), Deed::Nothing)
+            }
         };
 
         self.ring(who, at);
-        self.target(who, reached, deed, None);
+
+        if reached.width > 0.0 {
+            self.target(who, reached, deed, None);
+        }
+
+        if let Some((undo, undone)) = undo_at {
+            let who = named((who, "undo"));
+
+            draw_undo(
+                &who.to_string(),
+                undone,
+                self.behind,
+                self.is_pointed(undone),
+                self.on,
+            );
+            self.target(who, undone, Deed::Say(undo.clone()), None);
+        }
     }
 
     fn draw_slider(&mut self, number: &Number, slid: &Turned<M, f64>, rect: Rect, who: u64) {
@@ -1574,6 +1711,25 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
                 tall,
             )
         }
+
+        Setting::Icons { options, .. } => (measure.of(ICON_OPTION) * options.len() as f32, tall),
+        Setting::Drops { text, .. } => {
+            let wanted = measure.width_of(text) + measure.of(5.0 * ASIDE);
+
+            (
+                wanted.clamp(measure.of(NARROWEST_DROP), measure.of(WIDEST_DROP)),
+                tall,
+            )
+        }
+        Setting::Press { text, .. } => (measure.width_of(text) + 2.0 * measure.of(16.0), tall),
+        Setting::Typed(_) => (measure.of(WIDEST_DROP), tall),
+        Setting::Chords { chords, .. } => {
+            let chords: Vec<String> = chords.iter().map(ToString::to_string).collect();
+            let wanted = width_of_chords(&chords, measure) + measure.of(8.0);
+
+            (wanted.max(measure.of(NARROWEST_CHORDS)), tall)
+        }
+        Setting::Told(text) => (measure.width_in(Size::Small, text).ceil(), tall),
     }
 }
 
@@ -1584,6 +1740,15 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Takes(_, inner)
         | Element::Stroked(_, inner)
         | Element::Shuffled(.., inner) => wide(inner, measure),
+        Element::Around((across, _), inner) => {
+            let inner = wide(inner, measure);
+
+            if inner < f32::MAX {
+                inner + 2.0 * measure.of(*across)
+            } else {
+                inner
+            }
+        }
         Element::Tile(tile) => measure.of(tile.side),
         Element::Cell(cell) => measure.of(cell.side * 2.0),
         Element::Choices(choices, _) => measure.of(CHOICE) * choices.len() as f32,
@@ -1649,6 +1814,10 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Many(_)
         | Element::Middle(_)
         | Element::Setting { .. }
+        | Element::Framed(_)
+        | Element::Rows(_)
+        | Element::Spot(_)
+        | Element::Shown(_)
         | Element::Slider(..)
         | Element::Spread
         | Element::Progress(_)
@@ -1667,7 +1836,15 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         | Element::Shuffled(.., inner) => tall(inner, width, measure),
         Element::Tile(tile) => measure.of(tile.side),
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),
-        Element::Scrolled(..) => 0.0,
+        Element::Scrolled(..) | Element::Framed(_) => 0.0,
+        Element::Around((across, down), inner) => {
+            let within = (width - 2.0 * measure.of(*across)).max(1.0);
+
+            tall(inner, within, measure) + 2.0 * measure.of(*down)
+        }
+        Element::Rows(all) => framed::tall_of_rows(all, width, measure),
+        Element::Spot(spot) => framed::tall_of_a_spot(spot, measure),
+        Element::Shown(shown) => framed::tall_of_what_is_shown(shown, measure),
         Element::Cell(cell) => {
             measure.of(cell.side + BETWEEN + 2.0 * BEFORE_THE_TEXT)
                 + 2.0 * line_height(Size::Small, measure)
@@ -1769,9 +1946,11 @@ const fn side_of<M>(sign: &Sign<M>) -> f32 {
 
 pub fn stretches<M>(element: &Element<M>) -> bool {
     match element.bare() {
-        Element::Scrolled(..) => true,
+        Element::Scrolled(..) | Element::Framed(_) => true,
         Element::Several(_, all) => all.iter().any(stretches),
-        Element::AtMost(_, inner) | Element::Middle(inner) => stretches(inner),
+        Element::AtMost(_, inner) | Element::Middle(inner) | Element::Around(_, inner) => {
+            stretches(inner)
+        }
         _ => false,
     }
 }
@@ -1783,7 +1962,7 @@ fn takes_what_is_left<M>(element: &Element<M>) -> bool {
 fn is_an_item<M>(element: &Element<M>) -> bool {
     match element.bare() {
         Element::Middle(inner) => is_an_item(inner),
-        Element::Item(_) | Element::Tile(_) => true,
+        Element::Item(_) | Element::Tile(_) | Element::Spot(_) => true,
         Element::AtMost(_, inner) => is_an_item(inner),
         _ => false,
     }
@@ -1941,6 +2120,7 @@ mod tests {
                 focused: None,
                 is_led_by_keys: false,
                 held: None,
+                striking: None,
                 fields: &HashMap::new(),
                 regions: &HashMap::new(),
                 band: None,
