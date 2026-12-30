@@ -5,13 +5,19 @@ pub enum Command {
     SwitchTo { console: u32 },
     Leave,
     OpenTheLauncher,
+    CloseTheWindow,
+    SwitchWindows { is_backwards: bool },
+    TakeTheWindow,
+    KeepTheWindow,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shortcuts {
     controls: [bool; 2],
     alts: [bool; 2],
+    shifts: [bool; 2],
     is_tapped: bool,
+    is_switching: bool,
 }
 
 impl Shortcuts {
@@ -42,6 +48,8 @@ impl Shortcuts {
             KeyCode::KEY_RIGHTCTRL => self.controls[1] = is_pressed,
             KeyCode::KEY_LEFTALT => self.alts[0] = is_pressed,
             KeyCode::KEY_RIGHTALT => self.alts[1] = is_pressed,
+            KeyCode::KEY_LEFTSHIFT => self.shifts[0] = is_pressed,
+            KeyCode::KEY_RIGHTSHIFT => self.shifts[1] = is_pressed,
             _ => {}
         }
 
@@ -56,7 +64,18 @@ impl Shortcuts {
                 is_super && !self.controls.contains(&true) && !self.alts.contains(&true);
         }
 
-        if !is_pressed || !self.controls.contains(&true) || !self.alts.contains(&true) {
+        let has_control = self.controls.contains(&true);
+
+        if self.is_switching && !self.alts[0] {
+            self.is_switching = false;
+            return Some(Command::TakeTheWindow);
+        }
+
+        if is_pressed && self.alts[0] && !has_control {
+            return self.of_the_windows(key);
+        }
+
+        if !is_pressed || !has_control || !self.alts.contains(&true) {
             return None;
         }
 
@@ -68,6 +87,25 @@ impl Shortcuts {
             .zip(CONSOLES)
             .find(|(_, known)| *known == key)
             .map(|(console, _)| Command::SwitchTo { console })
+    }
+
+    fn of_the_windows(&mut self, key: KeyCode) -> Option<Command> {
+        match key {
+            KeyCode::KEY_TAB => {
+                self.is_switching = true;
+                Some(Command::SwitchWindows {
+                    is_backwards: self.shifts.contains(&true),
+                })
+            }
+
+            KeyCode::KEY_ESC if self.is_switching => {
+                self.is_switching = false;
+                Some(Command::KeepTheWindow)
+            }
+
+            KeyCode::KEY_F4 if !self.is_switching => Some(Command::CloseTheWindow),
+            _ => None,
+        }
     }
 }
 
@@ -125,6 +163,39 @@ mod tests {
         held.interrupted();
 
         assert_eq!(held.heard(SUPER.0, false), None);
+    }
+
+    #[test]
+    fn alt_and_tab_go_through_the_windows_until_alt_is_let_go_of() {
+        const ALT: KeyCode = KeyCode::KEY_LEFTALT;
+        const TAB: KeyCode = KeyCode::KEY_TAB;
+        const ON: Command = Command::SwitchWindows {
+            is_backwards: false,
+        };
+        const BACK: Command = Command::SwitchWindows { is_backwards: true };
+
+        assert_eq!(
+            typed(&[
+                (ALT, 1),
+                (TAB, 1),
+                (TAB, 0),
+                (KeyCode::KEY_LEFTSHIFT, 1),
+                (TAB, 1),
+                (KeyCode::KEY_LEFTSHIFT, 0),
+                (ALT, 0),
+                (TAB, 1),
+            ]),
+            [ON, BACK, Command::TakeTheWindow]
+        );
+        assert_eq!(
+            typed(&[(ALT, 1), (TAB, 1), (KeyCode::KEY_ESC, 1), (ALT, 0)]),
+            [ON, Command::KeepTheWindow]
+        );
+        assert_eq!(typed(&[(KeyCode::KEY_RIGHTALT, 1), (TAB, 1)]), []);
+        assert_eq!(
+            typed(&[(ALT, 1), (KeyCode::KEY_F4, 1)]),
+            [Command::CloseTheWindow]
+        );
     }
 
     #[test]

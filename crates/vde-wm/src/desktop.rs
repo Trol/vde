@@ -58,6 +58,31 @@ impl Desktop {
         }
     }
 
+    pub fn arrange(&mut self, lowest_first: impl IntoIterator<Item = (WindowId, bool)>) {
+        for (id, is_minimized) in lowest_first {
+            if let Some(window) = self.close(id) {
+                self.lowest_first.push(Window {
+                    is_minimized,
+                    ..window
+                });
+            }
+        }
+    }
+
+    pub fn latest_first(&self) -> Vec<(WindowId, bool)> {
+        let (minimized, shown): (Vec<&Window>, Vec<&Window>) = self
+            .lowest_first
+            .iter()
+            .rev()
+            .partition(|window| window.is_minimized);
+
+        shown
+            .into_iter()
+            .chain(minimized)
+            .map(|window| (window.id, window.is_minimized))
+            .collect()
+    }
+
     pub fn window_mut(&mut self, id: WindowId) -> Option<&mut Window> {
         let at = self.at(id)?;
 

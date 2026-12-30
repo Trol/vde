@@ -381,6 +381,18 @@ impl Server {
                     self.wayland.shell.open_the_launcher();
                 }
 
+                Some(Command::CloseTheWindow) => self.wayland.shell.close_the_focused(),
+                Some(Command::KeepTheWindow) => self.wayland.shell.stop_switching(false),
+
+                Some(Command::SwitchWindows { is_backwards }) => {
+                    self.wayland.shell.switch_windows(is_backwards);
+                }
+
+                Some(Command::TakeTheWindow) => {
+                    self.wayland.shell.hear(input, now());
+                    self.wayland.shell.stop_switching(true);
+                }
+
                 Some(Command::SwitchTo { console }) => {
                     if let Err(error) = self.control.switch_to(console) {
                         tracing::warn!(

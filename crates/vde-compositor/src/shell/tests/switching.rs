@@ -1,0 +1,110 @@
+use std::time::Duration;
+
+use vde_input::Input;
+
+use super::{Desk, LETTER, Program, Typed, watcher::watching};
+
+fn names(panel: &Program) -> Vec<String> {
+    panel
+        .told()
+        .into_iter()
+        .filter(|(_, state)| *state == vde_protocol::client::vde_window_v1::State::Active)
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
+impl Desk {
+    fn active(&mut self, panel: &mut Program) -> Vec<String> {
+        self.talk(panel);
+        names(panel)
+    }
+
+    fn strike_a_letter(&mut self) {
+        for is_pressed in [true, false] {
+            self.shell.hear(
+                Input::Key {
+                    code: LETTER,
+                    is_pressed,
+                },
+                Duration::ZERO,
+            );
+        }
+    }
+}
+
+#[test]
+fn windows_are_gone_through_from_the_one_used_last_and_the_taken_one_comes_first() {
+    let mut desk = Desk::new();
+    let mut panel = watching(&mut desk);
+    let mut program = desk.enter();
+
+    let _panes = ["First", "Second", "Third"].map(|name| program.named(&mut desk, name));
+
+    desk.shell.switch_windows(false);
+    assert_eq!(desk.active(&mut panel), ["Second"]);
+    desk.shell.switch_windows(false);
+    assert_eq!(desk.active(&mut panel), ["First"]);
+    desk.shell.stop_switching(true);
+
+    desk.shell.switch_windows(false);
+    desk.shell.stop_switching(true);
+    assert_eq!(desk.active(&mut panel), ["Third"]);
+
+    desk.shell.switch_windows(true);
+    assert_eq!(desk.active(&mut panel), ["Second"]);
+    desk.shell.stop_switching(false);
+    assert_eq!(desk.active(&mut panel), ["Third"]);
+}
+
+#[test]
+fn a_minimized_window_is_shown_while_it_is_chosen_and_put_away_when_it_is_not_taken() {
+    let mut desk = Desk::new();
+    let mut panel = watching(&mut desk);
+    let mut program = desk.enter();
+
+    let first = program.named(&mut desk, "First");
+    let _second = program.named(&mut desk, "Second");
+
+    first.toplevel.set_minimized();
+    desk.talk(&mut program);
+    desk.shell.switch_windows(false);
+    assert_eq!(desk.active(&mut panel), ["First"]);
+
+    desk.shell.stop_switching(false);
+    assert_eq!(desk.active(&mut panel), ["Second"]);
+    assert_eq!(desk.areas().len(), 1);
+}
+
+#[test]
+fn nobody_is_typed_into_until_a_window_is_taken() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+
+    program.seat();
+    desk.talk(&mut program);
+
+    let _panes = ["First", "Second"].map(|name| program.named(&mut desk, name));
+
+    desk.shell.switch_windows(false);
+    desk.strike_a_letter();
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.typed.last(), Some(&Typed::Leave));
+
+    desk.shell.stop_switching(true);
+    desk.talk(&mut program);
+
+    assert!(program.heard.typed.contains(&Typed::Enter));
+    assert_ne!(program.heard.typed.last(), Some(&Typed::Leave));
+}
+
+#[test]
+fn switching_without_windows_does_nothing() {
+    let mut desk = Desk::new();
+
+    desk.shell.switch_windows(false);
+    desk.shell.stop_switching(true);
+    desk.shell.close_the_focused();
+
+    assert!(desk.areas().is_empty());
+}

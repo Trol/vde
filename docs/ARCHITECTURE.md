@@ -53,7 +53,8 @@ neither the GPU, nor Wayland, nor the toolkit.
 the others go on. The compositor fails when none is left.
 
 **There is always a way out.** With logind in control the kernel no longer switches consoles, so the compositor
-hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session.
+hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session. Alt+Tab, Alt+F4 and the Super key are heard
+there too. While windows are switched nobody is typed into.
 
 **It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine and kills every part in
 turn. Parts of the shell and programs die alone. A dead compositor is replaced and the shell's parts are started

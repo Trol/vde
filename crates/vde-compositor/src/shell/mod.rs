@@ -10,6 +10,7 @@ mod screens;
 mod seat;
 mod shm;
 mod surface;
+mod switching;
 #[cfg(test)]
 mod tests;
 mod timeline;
@@ -57,6 +58,7 @@ use self::{
     screens::Screen,
     seat::Seat,
     surface::{Change, Part, Queued, Region, Role, Surface},
+    switching::Switching,
     watcher::Watcher,
     window::Toplevel,
 };
@@ -87,6 +89,7 @@ pub struct Shell {
     parts: Vec<ShellPart>,
     watchers: Vec<Watcher>,
     launcher: Option<Launcher>,
+    switching: Option<Switching>,
     seat: Seat,
     clipboard: Clipboard,
     desktop: Desktop,
@@ -131,6 +134,7 @@ impl Shell {
             parts: Vec::new(),
             watchers: Vec::new(),
             launcher: None,
+            switching: None,
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),
             desktop: Desktop::default(),

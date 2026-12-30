@@ -1,5 +1,6 @@
 mod launcher;
 mod parts;
+mod switching;
 mod watcher;
 
 use std::{

@@ -49,7 +49,7 @@ The milestones are in order, and so are the items within each.
 
 - [M] `vde-panel`: sound, network, battery.
 - [M] A program's icon on the button of its window, and a menu to close it from there.
-- [M] Windows switched by the keyboard.
+- [S] A list of the windows, shown while they are switched by the keyboard.
 - [S] The panel's screen, its edge, and the day and time as the person's language writes them.
 - [S] Notifications: the picture a program sends with one, those that were missed, and quiet while asked for it.
 - [M] The icons of programs in the launcher, and those used most listed first.

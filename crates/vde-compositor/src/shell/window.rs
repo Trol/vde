@@ -71,6 +71,10 @@ impl Toplevel {
         }
     }
 
+    pub fn ask_to_close(&self) {
+        self.raw.close();
+    }
+
     pub fn bounded(&self, size: Size) -> Size {
         const SMALLEST: i32 = 32;
 

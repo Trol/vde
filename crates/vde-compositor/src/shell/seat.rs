@@ -208,6 +208,7 @@ impl Shell {
     }
 
     pub fn sleep(&mut self) {
+        self.stop_switching(true);
         self.forget_what_was_typed_ahead();
 
         let changes = self.seat.keys.let_go();
@@ -228,6 +229,7 @@ impl Shell {
     }
 
     pub fn let_go_of_keys(&mut self) {
+        self.stop_switching(true);
         self.forget_what_was_typed_ahead();
 
         let changes = self.seat.keys.let_go();
@@ -245,7 +247,12 @@ impl Shell {
             .and_then(|window| self.toplevels.get(&window.id))
             .map(|toplevel| toplevel.surface);
         let overlay = self.overlay().filter(|_| !self.seat.is_asleep);
-        let wanted = self.menu().map(|menu| menu.surface).or(overlay).or(window);
+        let wanted = self
+            .menu()
+            .map(|menu| menu.surface)
+            .or(overlay)
+            .or(window)
+            .filter(|_| self.switching.is_none());
 
         if wanted == self.seat.typed_into {
             return;
@@ -467,6 +474,8 @@ impl Shell {
 
     fn click(&mut self, code: u16, is_pressed: bool, time: u32) {
         if is_pressed {
+            self.stop_switching(true);
+
             let is_outside = self.seat.buttons.is_empty()
                 && self
                     .seat

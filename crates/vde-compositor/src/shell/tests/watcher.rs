@@ -74,7 +74,7 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
 }
 
 impl Program {
-    fn told(&self) -> Vec<(&str, State)> {
+    pub fn told(&self) -> Vec<(&str, State)> {
         self.heard
             .windows
             .iter()
@@ -82,7 +82,7 @@ impl Program {
             .collect()
     }
 
-    fn named(&mut self, desk: &mut Desk, name: &str) -> Pane {
+    pub fn named(&mut self, desk: &mut Desk, name: &str) -> Pane {
         let pane = self.opened(desk, 100, 100);
 
         pane.toplevel.set_title(name.to_owned());
@@ -92,7 +92,7 @@ impl Program {
     }
 }
 
-fn watching(desk: &mut Desk) -> Program {
+pub fn watching(desk: &mut Desk) -> Program {
     let mut panel = desk.let_in(PART);
 
     panel.global::<VdeShellV1>().get_windows(&panel.handle, ());
