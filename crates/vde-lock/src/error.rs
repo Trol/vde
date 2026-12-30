@@ -1,5 +1,7 @@
 use std::io;
 
+use crate::words;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
@@ -8,7 +10,7 @@ pub enum Error {
     Nobody { person: u32 },
     #[error("unix_chkpwd, which knows whether a password is right, is not here")]
     NoChecker,
-    #[error("unix_chkpwd could not be asked")]
+    #[error("{}", words::not_asked())]
     NotAsked {
         #[source]
         source: io::Error,

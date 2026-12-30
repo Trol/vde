@@ -10,8 +10,9 @@ use vde_toolkit::{
     config::Notifications,
     widgets::{Icon, named},
 };
+use vde_words::common;
 
-use crate::Message;
+use crate::{Message, words};
 
 pub const NAME: &str = "missed";
 
@@ -100,10 +101,11 @@ impl Basket {
 
     pub fn sign(&self, is_quiet: bool) -> Option<(Sign<Message>, String)> {
         let count = self.count?;
-        let how_many = match count {
-            0 => "Notifications".to_owned(),
-            1 => "One notification was missed".to_owned(),
-            _ => format!("{count} notifications were missed"),
+        let told = match (count, is_quiet) {
+            (0, false) => common::notifications().to_owned(),
+            (0, true) => words::notifications_quiet().to_owned(),
+            (count, false) => words::missed(count),
+            (count, true) => words::missed_quietly(count),
         };
 
         Some((
@@ -116,11 +118,7 @@ impl Basket {
                 tone: if count > 0 { Tone::Plain } else { Tone::Faint },
                 ..Sign::of(if is_quiet { Icon::Hushed } else { Icon::Bell })
             },
-            if is_quiet {
-                format!("{how_many}, quiet")
-            } else {
-                how_many
-            },
+            told,
         ))
     }
 
@@ -140,13 +138,13 @@ impl Basket {
         let clear = (!self.kept.is_empty()).then(|| {
             let all = self.kept.iter().map(|kept| kept.notice.id).collect();
 
-            Element::link("Clear all", Message::Missed(Asked::Clear(all)))
+            Element::link(words::clear_all(), Message::Missed(Asked::Clear(all)))
         });
         let listed = if self.kept.is_empty() {
             Element::Hollow(
                 Icon::Bell,
-                "Nothing new".to_owned(),
-                "What you miss waits here.".to_owned(),
+                words::nothing_new().to_owned(),
+                words::what_you_miss().to_owned(),
             )
         } else {
             let groups = self
@@ -159,8 +157,8 @@ impl Basket {
         };
 
         let quiet = Element::setting(
-            "Do not disturb",
-            "Only urgent ones are shown",
+            common::do_not_disturb(),
+            words::only_urgent(),
             Setting::Switch {
                 is_on: is_quiet,
                 turned: Message::Quiet(!is_quiet),
@@ -173,10 +171,7 @@ impl Basket {
             .filter(|kept| kept.notice.was_never_shown)
             .count();
         let waits = (is_quiet && never_shown > 0).then(|| {
-            let told = match never_shown {
-                1 => "One waits here, it was not shown".to_owned(),
-                _ => format!("{never_shown} wait here, none were shown"),
-            };
+            let told = words::waiting(never_shown);
             let sign = Element::Sign(Sign {
                 tone: Tone::Accent,
                 ..Sign::of(Icon::Hushed)
@@ -187,10 +182,15 @@ impl Basket {
 
         let of_notices = is_kept
             .then(|| {
-                [head("Notifications", clear), listed, Element::Rule, quiet]
-                    .into_iter()
-                    .chain(waits)
-                    .chain([Element::Rule])
+                [
+                    head(common::notifications(), clear),
+                    listed,
+                    Element::Rule,
+                    quiet,
+                ]
+                .into_iter()
+                .chain(waits)
+                .chain([Element::Rule])
             })
             .into_iter()
             .flatten();
@@ -218,9 +218,9 @@ impl Basket {
 
         let turn = (hidden > 0).then(|| {
             let (text, icon) = if is_open {
-                ("Show less".to_owned(), Icon::Up)
+                (words::show_less().to_owned(), Icon::Up)
             } else {
-                (format!("{hidden} more"), Icon::Down)
+                (words::more_notices(hidden), Icon::Down)
             };
 
             (
@@ -240,7 +240,7 @@ impl Basket {
             turn,
             is_silenced: wanted.is_silenced(program),
             cleared: Message::Missed(Asked::Clear(ids)),
-            told: format!("Clear all of {name}"),
+            told: words::clear_all_of(name),
             hovered: None,
         }));
         let shown = if is_open { kept.len() } else { 1 };
@@ -277,9 +277,9 @@ impl Basket {
     }
 }
 
-const fn name_of(program: &str) -> &str {
+fn name_of(program: &str) -> &str {
     if program.is_empty() {
-        "Others"
+        words::others()
     } else {
         program
     }
@@ -363,7 +363,7 @@ fn told_when(came: u64, now: &ZonedDateTime, dates: &Dates) -> String {
     if day == now.date() {
         time
     } else if Some(day) == now.date().yesterday().ok() {
-        format!("Yesterday {time}")
+        words::yesterday_at(time)
     } else {
         format!("{} {time}", dates.day_and_month_in_short(day))
     }

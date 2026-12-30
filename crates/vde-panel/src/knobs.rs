@@ -12,7 +12,7 @@ use vde_toolkit::{
     wayland::{Knob, Knobs, OpenWindow, Struck, windows_seen},
 };
 
-use crate::{Message, crew::Crew};
+use crate::{Message, crew::Crew, words};
 
 const WAITS: Duration = Duration::from_millis(400);
 const BETWEEN: Duration = Duration::from_millis(60);
@@ -116,7 +116,7 @@ pub fn brighten(by: f32, told: impl FnOnce(Said) + Send + 'static) {
         if brightness.put().is_ok() {
             told(Said {
                 icon: "display-brightness",
-                text: "Brightness".to_owned(),
+                text: words::brightness().to_owned(),
                 share: brightness.share(),
             });
         }

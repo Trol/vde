@@ -1,8 +1,9 @@
 use vde_connections::{network, sound};
 use vde_status::{Battery, Device, Link, Mixer, Network, Power, PowerProfiles, Profiles, Sound};
 use vde_toolkit::{Element, Post, Quick, Sign, Tone, widgets::Icon};
+use vde_words::common;
 
-use crate::{Message, missed, quick};
+use crate::{Message, missed, quick, words};
 
 const A_NOTCH: f32 = 0.05;
 
@@ -132,7 +133,7 @@ impl Status {
             .collect();
 
         if signs.is_empty() {
-            signs.push((Sign::of(Icon::Sliders), "Quick settings".to_owned()));
+            signs.push((Sign::of(Icon::Sliders), words::quick_settings().to_owned()));
         }
 
         let signs = signs
@@ -170,17 +171,14 @@ impl Status {
                 ..Sign::of(Icon::MicrophoneOff)
             };
 
-            (sign, format!("{} cannot hear you", listener.program))
+            (sign, words::cannot_hear_you(&listener.program))
         } else {
             let sign = Sign {
                 tone: Tone::Warning,
                 ..Sign::of(Icon::Microphone)
             };
 
-            (
-                sign,
-                format!("{} is using the microphone", listener.program),
-            )
+            (sign, words::using_microphone(&listener.program))
         };
 
         let sign = Element::Sign(sign).told(told);
@@ -205,10 +203,7 @@ impl Status {
 
         Some((
             Sign::of(Icon::Power),
-            format!(
-                "Power profile: {}",
-                PowerProfiles::label_of(&profiles.active)
-            ),
+            words::power_profile_is(PowerProfiles::label_of(&profiles.active)),
         ))
     }
 }
@@ -217,17 +212,21 @@ fn told_of_the_network(network: &Network) -> String {
     let is_named = !network.name.is_empty();
 
     match network.link {
-        Link::Cut => "No network".to_owned(),
-        Link::Joining if is_named => format!("Joining {}", network.name),
-        Link::Joining => "Joining a network".to_owned(),
+        Link::Cut => words::no_network().to_owned(),
+        Link::Joining if is_named => words::joining(&network.name),
+        Link::Joining => words::joining_a_network().to_owned(),
 
         Link::Wired | Link::Wireless { .. } => {
-            let name = if is_named { &network.name } else { "Network" };
+            let name = if is_named {
+                &network.name
+            } else {
+                common::network()
+            };
 
             if network.reaches_the_internet {
                 name.to_owned()
             } else {
-                format!("{name}, without the internet")
+                words::without_internet(name)
             }
         }
     }
@@ -237,7 +236,7 @@ fn told_of_the_sound(sound: &Device) -> String {
     let share = percent(sound.share);
 
     if sound.is_muted {
-        format!("{} {share}, muted", sound.name)
+        words::sound_muted(&sound.name, share)
     } else {
         format!("{} {share}", sound.name)
     }
@@ -254,10 +253,10 @@ fn told_of_the_battery(battery: Battery) -> String {
     });
 
     match (battery.power, lasts) {
-        (Power::Drains, Some(lasts)) => format!("Battery {share}, {lasts} left"),
-        (Power::Fills, Some(lasts)) => format!("Battery {share}, full in {lasts}"),
-        (Power::Fills, None) => format!("Battery {share}, charging"),
-        _ => format!("Battery {share}"),
+        (Power::Drains, Some(lasts)) => words::battery_left(share, lasts),
+        (Power::Fills, Some(lasts)) => words::battery_full_in(share, lasts),
+        (Power::Fills, None) => words::battery_charging(share),
+        _ => words::battery(share),
     }
 }
 
@@ -319,7 +318,7 @@ fn sign_of_the_battery(battery: Battery) -> Sign<Message> {
 }
 
 fn percent(share: f32) -> String {
-    format!("{:.0}%", share * 100.0)
+    words::share_close(format!("{:.0}", share * 100.0))
 }
 
 #[cfg(test)]

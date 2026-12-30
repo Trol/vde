@@ -13,8 +13,12 @@ use vde_toolkit::{
     Tone,
     widgets::{Entry, Icon},
 };
+use vde_words::common;
 
-use crate::shared::{blank, framed, said};
+use crate::{
+    shared::{blank, framed, said},
+    words,
+};
 
 const SHORTEST_PASSWORD: usize = 8;
 
@@ -177,8 +181,8 @@ impl Air {
         let mut parts = vec![Quick::Title(title).into()];
 
         if network.is_none() {
-            parts.push(said("NetworkManager is not running", Tone::Faint));
-            return framed(parts, "Network settings", settings);
+            parts.push(said(words::networkmanager_off(), Tone::Faint));
+            return framed(parts, words::network_settings(), settings);
         }
 
         if let Some(why) = self.failed.as_ref().filter(|_| self.asks.is_none()) {
@@ -186,11 +190,9 @@ impl Air {
         }
 
         match (is_on, around) {
-            (Some(false), _) => parts.push(blank(
-                Icon::Cut,
-                "Wi-Fi is off",
-                "Networks are shown once it is on.",
-            )),
+            (Some(false), _) => {
+                parts.push(blank(Icon::Cut, words::wifi_off(), words::wifi_off_hint()))
+            }
 
             (_, Some(around)) if !around.networks.is_empty() => {
                 let rows = around
@@ -206,10 +208,10 @@ impl Air {
                 ));
             }
 
-            _ => parts.push(said("Looking for networks", Tone::Faint)),
+            _ => parts.push(said(words::looking_for_networks(), Tone::Faint)),
         }
 
-        framed(parts, "Network settings", settings)
+        framed(parts, words::network_settings(), settings)
     }
 
     pub fn tunnels_page<M: Clone + From<Asked> + 'static>(
@@ -233,7 +235,11 @@ impl Air {
             } else {
                 Icon::Unshielded
             };
-            let about = if tunnel.is_open { "Connected" } else { "" };
+            let about = if tunnel.is_open {
+                words::connected()
+            } else {
+                ""
+            };
             let turned = M::from(Asked::Turned(Box::new(tunnel.clone())));
 
             Quick::Row(Row {
@@ -247,9 +253,9 @@ impl Air {
 
         if let Some(network) = network.filter(|network| network.link == Link::Wired) {
             let (about, about_tone) = if network.reaches_the_internet {
-                ("By cable", Tone::Faint)
+                (words::by_cable(), Tone::Faint)
             } else {
-                ("By cable, without the internet", Tone::Warning)
+                (words::by_cable_without_internet(), Tone::Warning)
             };
 
             parts.push(
@@ -264,10 +270,10 @@ impl Air {
         }
 
         if parts.len() == 1 {
-            parts.push(said("Not connected", Tone::Faint));
+            parts.push(said(words::not_connected(), Tone::Faint));
         }
 
-        framed(parts, "Network settings", settings)
+        framed(parts, words::network_settings(), settings)
     }
 
     fn row_of<M: Clone + From<Asked> + 'static>(
@@ -290,16 +296,16 @@ impl Air {
         let reaches = network.is_some_and(|network| network.reaches_the_internet);
 
         let about = match (nearby.is_joined, is_joining) {
-            (_, true) => "Connecting…",
+            (_, true) => words::connecting(),
             (false, _) => "",
-            (true, _) if reaches => "Connected",
-            (true, _) => "Connected, without the internet",
+            (true, _) if reaches => words::connected(),
+            (true, _) => words::connected_without_internet(),
         };
         let end = match nearby.lock {
             _ if is_joining => RowEnd::Working,
             _ if nearby.is_joined => RowEnd::Icon(Icon::Check),
             Lock::Open => RowEnd::Nothing,
-            Lock::Other if !nearby.is_known() => RowEnd::Told("Needs an account".to_owned()),
+            Lock::Other if !nearby.is_known() => RowEnd::Told(words::needs_an_account().to_owned()),
             _ => RowEnd::Icon(Icon::Lock),
         };
         let can_be_joined = !nearby.is_joined
@@ -322,7 +328,7 @@ impl Air {
         let join = M::from(Asked::JoinWithThePassword);
 
         let button = vde_toolkit::Button {
-            text: "Connect".to_owned(),
+            text: common::connect().to_owned(),
             icon: None,
             is_main: true,
             means: can_be_right.then(|| join.clone()),
@@ -335,7 +341,7 @@ impl Air {
         let typing = SecretTyping {
             key: "password".to_owned(),
             text: self.password.clone(),
-            unless_typed: "Password".to_owned(),
+            unless_typed: words::password().to_owned(),
             icon: Some(Icon::Lock),
             takes_the_keys: true,
             is_wide: true,
@@ -351,15 +357,13 @@ impl Air {
             show: M::from(Asked::ShowThePassword),
         })
         .into();
-        let hint = self.failed.is_none().then(|| {
-            said(
-                "At least 8 characters. Enter connects, Esc leaves.",
-                Tone::Faint,
-            )
-        });
+        let hint = self
+            .failed
+            .is_none()
+            .then(|| said(words::password_hint(), Tone::Faint));
         let buttons = Element::row(vec![
             Element::Spread,
-            Element::button("Not now", M::from(Asked::NotNow)),
+            Element::button(common::not_now(), M::from(Asked::NotNow)),
             Element::Button(button),
         ]);
 
@@ -390,7 +394,7 @@ impl Air {
 
     fn found<M: Clone + From<Asked> + 'static>(&self, network: Option<&Network>) -> Element<M> {
         let Some(network) = network else {
-            return Element::toned("NetworkManager is not running", Tone::Faint);
+            return Element::toned(words::networkmanager_off(), Tone::Faint);
         };
         let mut parts = Vec::new();
 
@@ -428,7 +432,7 @@ impl Air {
         }
 
         if parts.is_empty() {
-            parts.push(Element::toned("Not connected", Tone::Faint));
+            parts.push(Element::toned(words::not_connected(), Tone::Faint));
         }
 
         Element::column(parts)
@@ -440,7 +444,7 @@ impl Air {
         network: &Network,
     ) -> Element<M> {
         if networks.is_empty() {
-            return Element::toned("Looking for networks", Tone::Faint);
+            return Element::toned(words::looking_for_networks(), Tone::Faint);
         }
 
         let plate = |nearby: &Nearby| {
@@ -451,15 +455,19 @@ impl Air {
             let about = if !nearby.is_joined {
                 ""
             } else if network.reaches_the_internet {
-                "Connected"
+                words::connected()
             } else {
-                "Connected, without the internet"
+                words::connected_without_internet()
             };
             let end = match nearby.lock {
-                _ if is_joining => End::Told("Connecting…".to_owned()),
+                _ if is_joining => End::Told(words::connecting().to_owned()),
                 _ if nearby.is_joined => End::Icon(Icon::Check),
                 Lock::Open => End::Nothing,
-                Lock::Other if !nearby.is_known() => End::Told("Needs an account".to_owned()),
+
+                Lock::Other if !nearby.is_known() => {
+                    End::Told(words::needs_an_account().to_owned())
+                }
+
                 _ => End::Icon(Icon::Lock),
             };
             let can_be_joined = !nearby.is_joined
@@ -483,7 +491,7 @@ impl Air {
         let can_be_right = self.password.reveal().chars().count() >= SHORTEST_PASSWORD;
         let join = M::from(Asked::JoinWithThePassword);
         let mut button = vde_toolkit::Button {
-            text: "Connect".to_owned(),
+            text: common::connect().to_owned(),
             icon: None,
             is_main: true,
             means: None,
@@ -494,11 +502,11 @@ impl Air {
         }
 
         [
-            Element::text(format!("The password of {}", nearby.name)),
+            Element::text(words::password_of(&nearby.name)),
             Element::Secret(SecretTyping {
                 key: "password".to_owned(),
                 text: self.password.clone(),
-                unless_typed: "Password".to_owned(),
+                unless_typed: words::password().to_owned(),
                 icon: Some(Icon::Lock),
                 takes_the_keys: true,
                 is_wide: true,
@@ -508,7 +516,7 @@ impl Air {
             }),
             Element::row(vec![
                 Element::Spread,
-                Element::button("Not now", M::from(Asked::NotNow)),
+                Element::button(common::not_now(), M::from(Asked::NotNow)),
                 Element::Button(button),
             ]),
         ]
@@ -525,9 +533,9 @@ pub const fn icon_of(strength: u8) -> Icon {
 
 fn by_cable<M>(network: &Network) -> Element<M> {
     let about = if network.reaches_the_internet {
-        "Connected by cable"
+        words::connected_by_cable()
     } else {
-        "By cable, without the internet"
+        words::by_cable_without_internet()
     };
 
     Element::Plate(Plate {
@@ -554,13 +562,13 @@ fn menu_of<M: Clone + From<Asked> + 'static>(nearby: &Nearby) -> Option<Menus<M>
             let leave = nearby.is_joined.then(|| {
                 entry(
                     Icon::Close,
-                    "Disconnect",
+                    common::disconnect(),
                     Asked::Leave(Box::new(nearby.clone())),
                 )
             });
             let forget = entry(
                 Icon::Trash,
-                "Forget",
+                common::forget(),
                 Asked::Forget(Box::new(nearby.clone())),
             );
 

@@ -1,0 +1,182 @@
+panel = الشريط
+panel-settings = إعدادات الشريط
+programs = البرامج
+what-you-copied = ما نسخته (Super+V)
+being-filmed = برنامج يرى شاشتك. انقر لإيقافه
+keeps-lit = { $name } يُبقي الشاشات مضاءة
+untitled = بلا عنوان
+cannot-open = لا يوجد برنامج يفتح { $path }
+does-not-answer = { $name } لا يستجيب
+may-be-busy = ربما هو مشغول فقط. إذا أُنهي ضاع ما لم يُحفظ.
+end-it = إنهاء
+wait = انتظار
+brightness = السطوع
+fill-screen = ملء الشاشة
+unfill-screen = كما كانت قبل ملء الشاشة
+minimize = تصغير
+maximize = تكبير
+as-it-was = كما كانت
+stays-on-top = تبقى في المقدمة
+stay-on-top = إبقاء في المقدمة
+take-a-picture = التقاط صورة لها
+place-it = وضعها
+to-another-screen = إلى شاشة أخرى
+to-another-desktop = إلى سطح مكتب آخر
+more = المزيد
+to-left-half = إلى النصف الأيسر
+to-right-half = إلى النصف الأيمن
+to-upper-half = إلى النصف العلوي
+to-lower-half = إلى النصف السفلي
+to-upper-left = إلى أعلى اليسار
+to-upper-right = إلى أعلى اليمين
+to-lower-left = إلى أسفل اليسار
+to-lower-right = إلى أسفل اليمين
+to-screen = إلى { $screen }
+to-desktop = إلى سطح المكتب { $desk }
+to-all-desktops = إلى كل أسطح المكتب
+bring-to-front = إحضار إلى المقدمة
+open-another = فتح أخرى
+take-off-panel = إزالة من الشريط
+keep-on-panel = إبقاء على الشريط
+close-all = إغلاق الكل
+month-before = الشهر السابق
+month-after = الشهر التالي
+missed =
+    { $count ->
+        [zero] لم يفتك أي إشعار
+        [one] فاتك إشعار واحد
+        [two] فاتك إشعاران
+        [few] فاتتك { $count } إشعارات
+        [many] فاتك { $count } إشعارًا
+       *[other] فاتك { $count } إشعار
+    }
+missed-quietly =
+    { $count ->
+        [zero] لم يفتك أي إشعار، صامت
+        [one] فاتك إشعار واحد، صامت
+        [two] فاتك إشعاران، صامت
+        [few] فاتتك { $count } إشعارات، صامت
+        [many] فاتك { $count } إشعارًا، صامت
+       *[other] فاتك { $count } إشعار، صامت
+    }
+notifications-quiet = الإشعارات، صامت
+clear-all = مسح الكل
+nothing-new = لا جديد
+what-you-miss = ما يفوتك ينتظرك هنا.
+only-urgent = لا تظهر إلا العاجلة
+waiting =
+    { $count ->
+        [zero] لا ينتظر هنا شيء
+        [one] ينتظر هنا إشعار واحد لم يُعرض
+        [two] ينتظر هنا إشعاران لم يُعرضا
+        [few] تنتظر هنا { $count } إشعارات لم تُعرض
+        [many] ينتظر هنا { $count } إشعارًا لم تُعرض
+       *[other] ينتظر هنا { $count } إشعار لم تُعرض
+    }
+show-less = عرض أقل
+more-notices =
+    { $count ->
+        [zero] لا مزيد
+        [one] واحد آخر
+        [two] اثنان آخران
+        [few] { $count } أخرى
+        [many] { $count } آخر
+       *[other] { $count } آخر
+    }
+clear-all-of = مسح كل إشعارات { $name }
+others = أخرى
+yesterday-at = أمس { $time }
+power = الطاقة
+power-profile = وضع الطاقة
+power-settings = إعدادات الطاقة
+time-left = يتبقى { $time }
+longer-on-battery = عمر أطول للبطارية
+faster-warmer = أسرع وأسخن ولمدة أقصر
+as-usual = كالمعتاد
+minutes = { $minutes } د
+hours-minutes = { $hours } س { $minutes } د
+full-in = تمتلئ خلال { $time }
+share-charging = { $share } · قيد الشحن
+share = { $share } %
+share-close = { $share }%
+quick-settings = الإعدادات السريعة
+cannot-hear-you = لا يستطيع { $program } سماعك
+using-microphone = يستخدم { $program } الميكروفون
+more-cannot-hear-you =
+    { $count ->
+        [zero] لا يستطيع { $program } سماعك
+        [one] لا يستطيع { $program } وبرنامج آخر سماعك
+        [two] لا يستطيع { $program } وبرنامجان آخران سماعك
+        [few] لا يستطيع { $program } و{ $count } برامج أخرى سماعك
+        [many] لا يستطيع { $program } و{ $count } برنامجًا آخر سماعك
+       *[other] لا يستطيع { $program } و{ $count } برنامج آخر سماعك
+    }
+more-using-microphone =
+    { $count ->
+        [zero] يستخدم { $program } الميكروفون
+        [one] يستخدم { $program } وبرنامج آخر الميكروفون
+        [two] يستخدم { $program } وبرنامجان آخران الميكروفون
+        [few] يستخدم { $program } و{ $count } برامج أخرى الميكروفون
+        [many] يستخدم { $program } و{ $count } برنامجًا آخر الميكروفون
+       *[other] يستخدم { $program } و{ $count } برنامج آخر الميكروفون
+    }
+make-it-heard = إلغاء الكتم
+mute = كتم
+unmute = إلغاء الكتم
+no-network = لا توجد شبكة
+joining = جارٍ الانضمام إلى { $name }
+joining-a-network = جارٍ الانضمام إلى شبكة
+without-internet = { $name }، بدون إنترنت
+sound-muted = { $name } { $share }، مكتوم
+battery = البطارية { $share }
+battery-left = البطارية { $share }، يتبقى { $time }
+battery-full-in = البطارية { $share }، تمتلئ خلال { $time }
+battery-charging = البطارية { $share }، قيد الشحن
+power-profile-is = وضع الطاقة: { $profile }
+until = حتى { $time }
+from-then = من { $time }
+aeroplane = وضع الطيران
+night-light = الإضاءة الليلية
+turning-on = جارٍ التشغيل…
+turning-off = جارٍ الإيقاف…
+connecting = جارٍ الاتصال…
+not-connected = غير متصل
+by-cable = عبر الكابل
+more-players =
+    { $count ->
+        [zero] لا مشغّلات أخرى
+        [one] مشغّل آخر
+        [two] مشغّلان آخران
+        [few] { $count } مشغّلات أخرى
+        [many] { $count } مشغّلًا آخر
+       *[other] { $count } مشغّل آخر
+    }
+now-playing = { $program } · قيد التشغيل
+now-paused = { $program } · متوقف مؤقتًا
+pause = إيقاف مؤقت
+play = تشغيل
+next-one = التالي
+one-before = السابق
+close-and-log-out = إغلاق كل البرامج وتسجيل الخروج؟
+put-to-sleep = وضع هذا الحاسوب في السكون؟
+close-and-restart = إغلاق كل البرامج وإعادة التشغيل؟
+close-and-turn-off = إغلاق كل البرامج وإيقاف التشغيل؟
+pinned = المثبتة
+all-programs = كل البرامج
+type-to-search = اكتب للبحث في البرامج
+used-most = الأكثر استخدامًا
+right-click-to-keep = انقر برنامجًا بالزر الأيمن لإبقائه هنا
+program-count =
+    { $count ->
+        [zero] لا برامج
+        [one] برنامج واحد
+        [two] برنامجان
+        [few] { $count } برامج
+        [many] { $count } برنامجًا
+       *[other] { $count } برنامج
+    }
+results = النتائج
+nothing-called-that = لا يوجد شيء بهذا الاسم
+settings-and-files = الإعدادات والملفات
+keep-at-top = إبقاء في الأعلى
+no = لا

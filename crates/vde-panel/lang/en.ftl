@@ -1,0 +1,150 @@
+panel = Panel
+panel-settings = Panel settings
+programs = Programs
+what-you-copied = What you copied (Super+V)
+being-filmed = A program sees your screen. A click stops it
+keeps-lit = { $name } keeps the screens lit
+untitled = Untitled
+cannot-open = no program opens { $path }
+does-not-answer = { $name } does not answer
+may-be-busy = It may only be busy. What it has not saved is lost if it is ended.
+end-it = End it
+wait = Wait
+brightness = Brightness
+fill-screen = Fill the screen
+unfill-screen = As it was before it filled the screen
+minimize = Minimize
+maximize = Maximize
+as-it-was = As it was
+stays-on-top = Stays on top
+stay-on-top = Stay on top
+take-a-picture = Take a picture of it
+place-it = Place it
+to-another-screen = To another screen
+to-another-desktop = To another desktop
+more = More
+to-left-half = To the left half
+to-right-half = To the right half
+to-upper-half = To the upper half
+to-lower-half = To the lower half
+to-upper-left = To the upper left
+to-upper-right = To the upper right
+to-lower-left = To the lower left
+to-lower-right = To the lower right
+to-screen = To { $screen }
+to-desktop = To desktop { $desk }
+to-all-desktops = To all desktops
+bring-to-front = Bring to the front
+open-another = Open another
+take-off-panel = Take off the panel
+keep-on-panel = Keep on the panel
+close-all = Close all
+month-before = The month before
+month-after = The month after
+missed =
+    { $count ->
+        [one] One notification was missed
+       *[other] { $count } notifications were missed
+    }
+missed-quietly =
+    { $count ->
+        [one] One notification was missed, quiet
+       *[other] { $count } notifications were missed, quiet
+    }
+notifications-quiet = Notifications, quiet
+clear-all = Clear all
+nothing-new = Nothing new
+what-you-miss = What you miss waits here.
+only-urgent = Only urgent ones are shown
+waiting =
+    { $count ->
+        [one] One waits here, it was not shown
+       *[other] { $count } wait here, none were shown
+    }
+show-less = Show less
+more-notices =
+    { $count ->
+        [one] 1 more
+       *[other] { $count } more
+    }
+clear-all-of = Clear all of { $name }
+others = Others
+yesterday-at = Yesterday { $time }
+power = Power
+power-profile = Power profile
+power-settings = Power settings
+time-left = { $time } left
+longer-on-battery = Longer on battery
+faster-warmer = Faster, warmer, shorter
+as-usual = As usual
+minutes = { $minutes } min
+hours-minutes = { $hours } h { $minutes } min
+full-in = full in { $time }
+share-charging = { $share } · charging
+share = { $share } %
+share-close = { $share }%
+quick-settings = Quick settings
+cannot-hear-you = { $program } cannot hear you
+using-microphone = { $program } is using the microphone
+more-cannot-hear-you =
+    { $count ->
+        [one] { $program } and 1 more cannot hear you
+       *[other] { $program } and { $count } more cannot hear you
+    }
+more-using-microphone =
+    { $count ->
+        [one] { $program } and 1 more are using the microphone
+       *[other] { $program } and { $count } more are using the microphone
+    }
+make-it-heard = Make it heard
+mute = Mute
+unmute = Unmute
+no-network = No network
+joining = Joining { $name }
+joining-a-network = Joining a network
+without-internet = { $name }, without the internet
+sound-muted = { $name } { $share }, muted
+battery = Battery { $share }
+battery-left = Battery { $share }, { $time } left
+battery-full-in = Battery { $share }, full in { $time }
+battery-charging = Battery { $share }, charging
+power-profile-is = Power profile: { $profile }
+until = Until { $time }
+from-then = From { $time }
+aeroplane = Aeroplane
+night-light = Night light
+turning-on = Turning on…
+turning-off = Turning off…
+connecting = Connecting…
+not-connected = Not connected
+by-cable = By cable
+more-players =
+    { $count ->
+        [one] 1 more player
+       *[other] { $count } more players
+    }
+now-playing = { $program } · playing
+now-paused = { $program } · paused
+pause = Pause
+play = Play
+next-one = The next one
+one-before = The one before
+close-and-log-out = Close every program and log out?
+put-to-sleep = Put this computer to sleep?
+close-and-restart = Close every program and restart?
+close-and-turn-off = Close every program and turn off?
+pinned = Pinned
+all-programs = All programs
+type-to-search = Type to search programs
+used-most = Used most
+right-click-to-keep = Right click a program to keep it here
+program-count =
+    { $count ->
+        [one] 1 program
+       *[other] { $count } programs
+    }
+results = Results
+nothing-called-that = Nothing is called that
+settings-and-files = Settings and files
+keep-at-top = Keep at the top
+no = No

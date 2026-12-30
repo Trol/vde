@@ -3,6 +3,8 @@ use std::{io, thread};
 use vde_toolkit::wayland::OpenWindow;
 use vde_work::{Asked, Leave};
 
+use crate::words;
+
 struct Question {
     program: String,
     asked: Asked,
@@ -48,10 +50,10 @@ impl Hung {
 
 fn ask(window: OpenWindow, name: &str, asked: Asked) {
     let leave = Leave {
-        title: format!("{name} does not answer"),
-        about: "It may only be busy. What it has not saved is lost if it is ended.".to_owned(),
-        grants: "End it".to_owned(),
-        denies: "Wait".to_owned(),
+        title: words::does_not_answer(name),
+        about: words::may_be_busy().to_owned(),
+        grants: words::end_it().to_owned(),
+        denies: words::wait().to_owned(),
         ..Leave::default()
     };
 

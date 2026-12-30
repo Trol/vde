@@ -195,7 +195,7 @@ impl App for Panel {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Panel".to_owned()
+        words::panel().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -707,7 +707,7 @@ impl Panel {
             Part::Start => {
                 let start = Element::icon(Icon::Start, None).raises(start::NAME);
 
-                vec![whole(start.told("Programs"))]
+                vec![whole(start.told(words::programs()))]
             }
 
             Part::Desks if is_upright => self.pager(),
@@ -733,7 +733,7 @@ impl Panel {
             Part::Clipboard => {
                 let clipboard = Element::icon(Icon::Paste, Some(Message::ShowWhatWasCopied));
 
-                vec![whole(clipboard.told("What you copied (Super+V)"))]
+                vec![whole(clipboard.told(words::what_you_copied()))]
             }
 
             Part::Signs => {
@@ -915,12 +915,7 @@ impl Panel {
             ..Sign::of(Icon::Film)
         };
 
-        (self.films > 0).then(|| {
-            (
-                sign,
-                "A program sees your screen. A click stops it".to_owned(),
-            )
-        })
+        (self.films > 0).then(|| (sign, words::being_filmed().to_owned()))
     }
 
     fn what_keeps_the_screens_lit(&self) -> Option<(Sign<Message>, String)> {
@@ -933,7 +928,7 @@ impl Panel {
             ..Sign::of(Icon::Sun)
         };
 
-        Some((sign, format!("{name} keeps the screens lit")))
+        Some((sign, words::keeps_lit(name)))
     }
 
     fn shows_names(&self) -> bool {
@@ -1544,7 +1539,7 @@ fn first_said<'a>(title: &'a str, app_id: &'a str) -> &'a str {
         .into_iter()
         .map(str::trim)
         .find(|name| !name.is_empty())
-        .unwrap_or("Untitled")
+        .unwrap_or(words::untitled())
 }
 
 fn dress_of(settings: &Settings) -> Dress {

@@ -1,5 +1,7 @@
 use std::{io, path::PathBuf};
 
+use crate::words;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
@@ -9,7 +11,7 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
-    #[error("no program opens {}", path.display())]
+    #[error("{}", words::cannot_open(path.display()))]
     NothingOpens { path: PathBuf },
     #[error(transparent)]
     Programs(#[from] vde_programs::Error),

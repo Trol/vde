@@ -10,7 +10,7 @@ use vde_toolkit::{
 use crate::{
     Message,
     faces::{Drawing, Faces},
-    quick,
+    quick, words,
 };
 
 pub struct Block<'a> {
@@ -139,11 +139,7 @@ impl Block<'_> {
         let program = Element::toned(&self.current.program, Tone::Faint);
         let icon =
             program_picture(self.current, self.faces).map(|icon| Element::Picture(icon, SIDE));
-        let more = if others == 1 {
-            "1 more player".to_owned()
-        } else {
-            format!("{others} more players")
-        };
+        let more = words::more_players(others);
         let unfold = Chip {
             after: Some(Icon::Down),
             is_flat: true,
@@ -168,11 +164,6 @@ impl Block<'_> {
         } else {
             picture_of(playing, self.faces).map(|picture| Mark::Picture(picture, COVER))
         };
-        let state = if playing.is_playing {
-            "playing"
-        } else {
-            "paused"
-        };
         let (name, about, end, means) = if is_current {
             (
                 playing.program.clone(),
@@ -182,10 +173,15 @@ impl Block<'_> {
             )
         } else {
             let play = Message::Play(playing.player.clone(), Play::PlayOrPause);
+            let about = if playing.is_playing {
+                words::now_playing(&playing.program)
+            } else {
+                words::now_paused(&playing.program)
+            };
 
             (
                 playing.title.clone(),
-                format!("{} · {state}", playing.program),
+                about,
                 RowEnd::Play(play),
                 quick::Asked::ChoosePlayer(playing.player.clone()),
             )
@@ -215,9 +211,9 @@ pub fn capsule(playing: &Playing, faces: Option<&Faces>) -> Element<Message> {
     const BUTTON: f32 = 26.0;
 
     let (icon, told) = if playing.is_playing {
-        (Icon::Paused, "Pause")
+        (Icon::Paused, words::pause())
     } else {
-        (Icon::Playing, "Play")
+        (Icon::Playing, words::play())
     };
     let cover = picture_of(playing, faces).map_or_else(
         || Element::icon(Icon::Music, None),
@@ -236,7 +232,7 @@ pub fn capsule(playing: &Playing, faces: Option<&Faces>) -> Element<Message> {
             means: playing
                 .has_a_next
                 .then(|| Message::Play(playing.player.clone(), Play::Next)),
-            told: "The next one".to_owned(),
+            told: words::next_one().to_owned(),
         },
     ];
 
@@ -256,9 +252,9 @@ fn transport(playing: &Playing) -> Element<Message> {
         told: told.to_owned(),
     };
     let (icon, says) = if playing.is_playing {
-        (Icon::Paused, "Pause")
+        (Icon::Paused, words::pause())
     } else {
-        (Icon::Playing, "Play")
+        (Icon::Playing, words::play())
     };
 
     Quick::Squares(
@@ -268,14 +264,14 @@ fn transport(playing: &Playing) -> Element<Message> {
                 Icon::Backward,
                 Play::Previous,
                 playing.has_a_previous,
-                "The one before",
+                words::one_before(),
             ),
             button(icon, Play::PlayOrPause, true, says),
             button(
                 Icon::Forward,
                 Play::Next,
                 playing.has_a_next,
-                "The next one",
+                words::next_one(),
             ),
         ],
     )

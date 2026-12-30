@@ -6,8 +6,9 @@ use vde_toolkit::{
     Drawn, Element,
     widgets::{Icon, Ink, Rect, Sketch},
 };
+use vde_words::common;
 
-use crate::Message;
+use crate::{Message, words};
 
 const A_WEEK: usize = 7;
 const WEEKS: usize = 6;
@@ -35,11 +36,15 @@ impl Calendar {
         let turn = |icon, months, told: &str| {
             Element::icon(icon, Some(Message::TurnTheCalendar(months))).told(told)
         };
-        let back = (self.months_from_now != 0)
-            .then(|| Element::link("Today", Message::TurnTheCalendar(-self.months_from_now)));
+        let back = (self.months_from_now != 0).then(|| {
+            Element::link(
+                common::today(),
+                Message::TurnTheCalendar(-self.months_from_now),
+            )
+        });
         let turns = [
-            turn(Icon::Left, -1, "The month before"),
-            turn(Icon::Right, 1, "The month after"),
+            turn(Icon::Left, -1, words::month_before()),
+            turn(Icon::Right, 1, words::month_after()),
         ];
 
         let head = [Element::heading(dates.month(first)), Element::Spread]

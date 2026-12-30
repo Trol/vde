@@ -22,13 +22,14 @@ use vde_toolkit::{
     config::{Aeroplane, NightLight},
     widgets::Icon,
 };
+use vde_words::common;
 
 use crate::{
     Message,
     faces::Faces,
     flight::{Antennas, Flight},
     playing::{Block, Sought},
-    power,
+    power, words,
 };
 
 pub const NAME: &str = "quick";
@@ -124,8 +125,8 @@ impl Night {
     fn about(&self) -> String {
         match self {
             Self::Off => said_of(false).to_owned(),
-            Self::Warm { until: Some(until) } => format!("Until {until}"),
-            Self::Later { from: Some(from) } => format!("From {from}"),
+            Self::Warm { until: Some(until) } => words::until(until),
+            Self::Later { from: Some(from) } => words::from_then(from),
             Self::Warm { until: None } | Self::Later { from: None } => said_of(true).to_owned(),
         }
     }
@@ -274,7 +275,7 @@ impl Quick {
                 let name = if antennas(seen).wifi.is_some() {
                     "VPN"
                 } else {
-                    "Network"
+                    common::network()
                 };
 
                 Element::stacked(vec![arriving(
@@ -372,7 +373,7 @@ impl Quick {
 
             toggle(
                 Icon::Airplane,
-                "Aeroplane",
+                words::aeroplane(),
                 said_of(is_on),
                 is_on,
                 Some(Message::Quick(Asked::Fly(!is_on))),
@@ -382,7 +383,7 @@ impl Quick {
         let is_warmed = seen.night != Night::Off;
         let night = toggle(
             Icon::Moon,
-            "Night light",
+            words::night_light(),
             seen.night.about(),
             is_warmed,
             Some(Message::Quick(Asked::Warm(!is_warmed))),
@@ -390,7 +391,7 @@ impl Quick {
         );
         let quiet = toggle(
             Icon::Hushed,
-            "Do not disturb",
+            common::do_not_disturb(),
             said_of(seen.is_quiet),
             seen.is_quiet,
             Some(Message::Quiet(!seen.is_quiet)),
@@ -413,11 +414,11 @@ impl Quick {
     fn wifi_tile(&self, is_on: bool, network: Option<&Network>) -> Element<Message> {
         let turning = self.wifi_wanted.filter(|wanted| *wanted != is_on);
         let about = match (turning, is_on, network) {
-            (Some(true), ..) => "Turning on…".to_owned(),
-            (Some(false), ..) => "Turning off…".to_owned(),
-            (None, false, _) => "Off".to_owned(),
+            (Some(true), ..) => words::turning_on().to_owned(),
+            (Some(false), ..) => words::turning_off().to_owned(),
+            (None, false, _) => common::off().to_owned(),
             (None, true, Some(network)) => about_the_wifi(network),
-            (None, true, None) => "On".to_owned(),
+            (None, true, None) => common::on().to_owned(),
         };
         let icon = if is_on { Icon::Strong } else { Icon::Cut };
 
@@ -435,9 +436,9 @@ impl Quick {
         let volume = seen.sound.and_then(Sound::output).map(|output| {
             let of = Of::Output(output.index);
             let told = if output.is_muted {
-                "Make it heard"
+                words::make_it_heard()
             } else {
-                "Mute"
+                words::mute()
             };
 
             Part::Slider(Slider {
@@ -454,7 +455,7 @@ impl Quick {
                 end: Some((
                     Icon::Right,
                     Message::Quick(Asked::Go(Page::Sound)),
-                    "Sound".to_owned(),
+                    common::sound().to_owned(),
                 )),
                 keeps_room: true,
             })
@@ -522,30 +523,30 @@ fn toggle(
     .into()
 }
 
-const fn said_of(is_on: bool) -> &'static str {
-    if is_on { "On" } else { "Off" }
+fn said_of(is_on: bool) -> &'static str {
+    if is_on { common::on() } else { common::off() }
 }
 
 fn about_the_wifi(network: &Network) -> String {
     match network.link {
         Link::Wireless { .. } if !network.name.is_empty() => network.name.clone(),
-        Link::Joining => "Connecting…".to_owned(),
-        _ => "Not connected".to_owned(),
+        Link::Joining => words::connecting().to_owned(),
+        _ => words::not_connected().to_owned(),
     }
 }
 
 fn cable_tile(network: &Network) -> Element<Message> {
     let is_wired = network.link == Link::Wired;
     let about = match network.link {
-        Link::Wired => "By cable".to_owned(),
-        Link::Joining => "Connecting…".to_owned(),
-        Link::Cut | Link::Wireless { .. } => "Not connected".to_owned(),
+        Link::Wired => words::by_cable().to_owned(),
+        Link::Joining => words::connecting().to_owned(),
+        Link::Cut | Link::Wireless { .. } => words::not_connected().to_owned(),
     };
     let go = Message::Quick(Asked::Go(Page::Tunnels));
 
     toggle(
         Icon::Cable,
-        "Network",
+        common::network(),
         about,
         is_wired,
         Some(go.clone()),
@@ -560,10 +561,10 @@ fn bluetooth_tile(teeth: &Teeth) -> Element<Message> {
         .and_then(|state| state.peers.iter().find(|peer| peer.is_joined));
 
     let about = match teeth.turning().filter(|wanted| *wanted != is_on) {
-        Some(true) => "Turning on…".to_owned(),
-        Some(false) => "Turning off…".to_owned(),
-        None if !is_on => "Off".to_owned(),
-        None => joined.map_or_else(|| "On".to_owned(), |peer| peer.name.clone()),
+        Some(true) => words::turning_on().to_owned(),
+        Some(false) => words::turning_off().to_owned(),
+        None if !is_on => common::off().to_owned(),
+        None => joined.map_or_else(|| common::on().to_owned(), |peer| peer.name.clone()),
     };
     let icon = if is_on {
         Icon::Bluetooth
@@ -573,7 +574,7 @@ fn bluetooth_tile(teeth: &Teeth) -> Element<Message> {
 
     toggle(
         icon,
-        "Bluetooth",
+        common::bluetooth(),
         about,
         is_on,
         Some(Message::Bluetooth(bluetooth::Asked::Turn(!is_on))),
@@ -591,7 +592,7 @@ fn tunnels_tile(air: &Air) -> Option<Element<Message>> {
         || go.clone(),
         |tunnel| Message::Network(network::Asked::Turned(Box::new(tunnel.clone()))),
     );
-    let about = open.map_or_else(|| "Off".to_owned(), |tunnel| tunnel.name.clone());
+    let about = open.map_or_else(|| common::off().to_owned(), |tunnel| tunnel.name.clone());
 
     (!tunnels.is_empty()).then(|| {
         toggle(
@@ -614,26 +615,23 @@ fn listening(sound: Option<&Sound>) -> Option<Element<Message>> {
         .iter()
         .find(|input| input.index == first.input)?;
     let others = sound.listeners.len() - 1;
-    let who = match others {
-        0 => first.program.clone(),
-        1 => format!("{} and 1 more", first.program),
-        _ => format!("{} and {others} more", first.program),
-    };
 
     let (icon, text, press) = if input.is_muted {
-        (
-            Icon::MicrophoneOff,
-            format!("{who} cannot hear you"),
-            "Unmute",
-        )
-    } else {
-        let verb = if others == 0 { "is" } else { "are" };
+        let text = if others == 0 {
+            words::cannot_hear_you(&first.program)
+        } else {
+            words::more_cannot_hear_you(others, &first.program)
+        };
 
-        (
-            Icon::Microphone,
-            format!("{who} {verb} using the microphone"),
-            "Mute",
-        )
+        (Icon::MicrophoneOff, text, words::unmute())
+    } else {
+        let text = if others == 0 {
+            words::using_microphone(&first.program)
+        } else {
+            words::more_using_microphone(others, &first.program)
+        };
+
+        (Icon::Microphone, text, words::mute())
     };
 
     Some(
@@ -679,7 +677,7 @@ fn foot(seen: &Seen<'_>) -> Element<Message> {
             .into_iter()
             .chain([Element::Spread])
             .chain(profile)
-            .chain([settings.told("Settings")])
+            .chain([settings.told(common::settings())])
             .collect(),
     )
 }

@@ -7,8 +7,12 @@ use vde_toolkit::{
     Sign, Title, Tone,
     widgets::{Entry, Icon},
 };
+use vde_words::common;
 
-use crate::shared::{blank, framed, heading, said};
+use crate::{
+    shared::{blank, framed, heading, said},
+    words,
+};
 
 #[derive(Clone, Debug)]
 pub enum Asked {
@@ -246,9 +250,9 @@ impl Teeth {
             .collect();
 
         let told = match (state.is_on, joined.is_empty()) {
-            (false, _) => "Bluetooth is off".to_owned(),
-            (true, true) => "Bluetooth".to_owned(),
-            (true, false) => joined.join(", "),
+            (false, _) => words::bluetooth_is_off().to_owned(),
+            (true, true) => common::bluetooth().to_owned(),
+            (true, false) => joined.join(words::between_names()),
         };
 
         Some((
@@ -272,7 +276,7 @@ impl Teeth {
             .as_ref()
             .map(|state| (state.is_on, M::from(Asked::Turn(!state.is_on))));
         let title = Title {
-            name: "Bluetooth".to_owned(),
+            name: common::bluetooth().to_owned(),
             back: Some(back),
             turned,
         };
@@ -283,7 +287,7 @@ impl Teeth {
         }
 
         match &self.state {
-            None => parts.push(blank(Icon::NoBluetooth, "There is no Bluetooth here", "")),
+            None => parts.push(blank(Icon::NoBluetooth, words::no_bluetooth(), "")),
 
             Some(state) => {
                 if let Some(question) = &self.question {
@@ -297,14 +301,14 @@ impl Teeth {
                 } else {
                     parts.push(blank(
                         Icon::NoBluetooth,
-                        "Bluetooth is off",
-                        "Your devices connect again once it is on.",
+                        words::bluetooth_is_off(),
+                        words::connect_again_once_on(),
                     ));
                 }
             }
         }
 
-        framed(parts, "Bluetooth settings", settings)
+        framed(parts, words::bluetooth_settings(), settings)
     }
 
     fn rows<M: Clone + From<Asked> + 'static>(&self, state: &Bluetooth) -> Vec<Element<M>> {
@@ -320,7 +324,7 @@ impl Teeth {
             Beside::Nothing
         };
 
-        rows.push(Quick::Heading("Nearby".to_owned(), beside).into());
+        rows.push(Quick::Heading(words::nearby().to_owned(), beside).into());
 
         let new: Vec<Element<M>> = state
             .peers
@@ -330,7 +334,7 @@ impl Teeth {
             .collect();
 
         if new.is_empty() {
-            rows.push(said("Looking for devices", Tone::Faint));
+            rows.push(said(words::looking_for_devices(), Tone::Faint));
         }
 
         rows.extend(new);
@@ -343,8 +347,8 @@ impl Teeth {
         let leave = || M::from(Asked::Leave(Box::new(peer.clone())));
         let can_join = self.joining.is_none() && !peer.is_joined;
         let about = match (is_joining, peer.is_joined) {
-            (true, _) => "Connecting…",
-            (false, true) => "Connected",
+            (true, _) => words::connecting(),
+            (false, true) => words::connected(),
             (false, false) => "",
         };
 
@@ -352,10 +356,10 @@ impl Teeth {
             (true, ..) => RowEnd::Working,
             (false, true, _) => peer.battery.map_or(RowEnd::Nothing, RowEnd::Charge),
             (false, false, true) => RowEnd::More {
-                at_rest: "Not connected".to_owned(),
+                at_rest: words::not_connected().to_owned(),
                 means: M::from(Asked::Unfold(Box::new(peer.clone()))),
             },
-            (false, false, false) if can_join => RowEnd::Press("Pair".to_owned(), join()),
+            (false, false, false) if can_join => RowEnd::Press(words::pair().to_owned(), join()),
             (false, false, false) => RowEnd::Nothing,
         };
         let means = if peer.is_joined {
@@ -378,14 +382,14 @@ impl Teeth {
         let unfolded = is_unfolded.then(|| {
             let forget = M::from(Asked::Forget(Box::new(peer.clone())));
             let mut connect = vde_toolkit::Button {
-                text: "Connect".to_owned(),
+                text: common::connect().to_owned(),
                 icon: None,
                 is_main: true,
                 means: can_join.then(join),
             };
 
             if peer.is_joined {
-                connect.text = "Disconnect".to_owned();
+                connect.text = common::disconnect().to_owned();
                 connect.means = Some(leave());
             }
 
@@ -394,7 +398,7 @@ impl Teeth {
                 2.0,
                 Element::row(vec![
                     Element::Spread,
-                    Element::button("Forget", forget),
+                    Element::button(common::forget(), forget),
                     Element::Button(connect),
                 ]),
             )
@@ -404,7 +408,8 @@ impl Teeth {
     }
 
     fn box_for<M: Clone + From<Asked> + 'static>(&self, question: &Question) -> Element<M> {
-        let name = self.name_in(question);
+        let known = self.name_in(question);
+        let name = known.unwrap_or(words::other_device());
         let sort = self
             .state
             .iter()
@@ -412,9 +417,9 @@ impl Teeth {
             .find(|peer| peer.name == name)
             .map_or(Sort::Other, |peer| peer.sort);
         let about = if self.joining.is_some() {
-            "Pairing"
+            words::pairing()
         } else {
-            "Asks to pair"
+            words::asks_to_pair()
         };
 
         let head = Quick::Row(Row {
@@ -424,67 +429,77 @@ impl Teeth {
         })
         .into();
         let parts: Vec<Element<M>> = std::iter::once(head)
-            .chain(self.asked(question, name))
+            .chain(self.asked(question, known))
             .collect();
 
         Quick::Boxed(Element::column(parts)).into()
     }
 
-    fn name_in<'a>(&'a self, question: &'a Question) -> &'a str {
-        question
-            .device
-            .as_deref()
-            .or(self.joining.as_deref())
-            .unwrap_or("The other device")
+    fn name_in<'a>(&'a self, question: &'a Question) -> Option<&'a str> {
+        question.device.as_deref().or(self.joining.as_deref())
     }
 
     fn asked<M: Clone + From<Asked> + 'static>(
         &self,
         question: &Question,
-        name: &str,
+        name: Option<&str>,
     ) -> Vec<Element<M>> {
         let prompt = |text: String| Element::from(Quick::Centred(text));
+        let said_of = |named: fn(&str) -> String, unnamed: fn() -> &'static str| {
+            prompt(name.map_or_else(|| unnamed().to_owned(), named))
+        };
         let not_now = || {
             Element::row(vec![
                 Element::Spread,
-                Element::button("Not now", M::from(Asked::Answer(false))),
+                Element::button(common::not_now(), M::from(Asked::Answer(false))),
             ])
         };
 
         match &question.asking {
             Asking::Confirm(number) => vec![
-                prompt(format!("Does {name} show this number too?")),
+                said_of(
+                    |name| words::shows_this_number(name),
+                    words::other_shows_this_number,
+                ),
                 Element::middle(Element::title(spaced(number))),
                 yes_or_no(),
             ],
 
             Asking::TypeThere(code) => vec![
-                prompt(format!("Type this on {name}, then press Enter.")),
+                said_of(|name| words::type_this_on(name), words::type_this_on_other),
                 Quick::Digits(code.clone()).into(),
                 not_now(),
             ],
 
             Asking::Pin => self.asked_text(
-                prompt(format!("Type a PIN for {name}")),
+                said_of(|name| words::type_a_pin(name), words::type_a_pin_other),
                 "pin",
-                "PIN",
+                words::pin(),
                 question.asking.accepts(self.typed.reveal()),
             ),
 
             Asking::Passkey => self.asked_text(
-                prompt(format!("Type the number shown on {name}")),
+                said_of(
+                    |name| words::type_the_number(name),
+                    words::type_the_number_other,
+                ),
                 "passkey",
                 "000000",
                 question.asking.accepts(self.typed.reveal()),
             ),
 
             Asking::Join => vec![
-                prompt(format!("Let {name} join this computer?")),
+                said_of(|name| words::let_join(name), words::let_other_join),
                 yes_or_no(),
             ],
 
             Asking::Service(service) => {
-                vec![prompt(format!("Let {name} use {service}?")), yes_or_no()]
+                let text = name.map_or_else(
+                    || words::let_other_use(service),
+                    |name| words::let_use(name, service),
+                );
+
+                vec![prompt(text), yes_or_no()]
             }
         }
     }
@@ -498,7 +513,7 @@ impl Teeth {
     ) -> Vec<Element<M>> {
         let send = M::from(Asked::Answer(true));
         let button = Button {
-            text: "Pair".to_owned(),
+            text: words::pair().to_owned(),
             icon: None,
             is_main: true,
             means: can_be_right.then(|| send.clone()),
@@ -519,7 +534,7 @@ impl Teeth {
             }),
             Element::row(vec![
                 Element::Spread,
-                Element::button("Not now", M::from(Asked::Answer(false))),
+                Element::button(common::not_now(), M::from(Asked::Answer(false))),
                 Element::Button(button),
             ]),
         ]
@@ -530,7 +545,7 @@ impl Teeth {
             return self.found();
         };
         let switch = Element::setting(
-            "Bluetooth",
+            common::bluetooth(),
             "",
             Setting::Switch {
                 is_on: state.is_on,
@@ -544,7 +559,7 @@ impl Teeth {
 
     fn found<M: Clone + From<Asked> + 'static>(&self) -> Element<M> {
         let Some(state) = &self.state else {
-            return Element::toned("There is no Bluetooth here", Tone::Faint);
+            return Element::toned(words::no_bluetooth(), Tone::Faint);
         };
         let failed = self
             .failed
@@ -557,7 +572,7 @@ impl Teeth {
         } else if state.is_on {
             self.peers(state)
         } else {
-            vec![Element::toned("It is turned off", Tone::Faint)]
+            vec![Element::toned(words::turned_off(), Tone::Faint)]
         };
 
         Element::column(failed.into_iter().chain(rest).collect())
@@ -579,9 +594,9 @@ impl Teeth {
             parts.push(Element::column(known));
         }
 
-        parts.push(heading("Nearby"));
+        parts.push(heading(words::nearby()));
         parts.push(if new.is_empty() {
-            Element::toned("Looking for devices", Tone::Faint)
+            Element::toned(words::looking_for_devices(), Tone::Faint)
         } else {
             Element::column(new)
         });
@@ -593,16 +608,16 @@ impl Teeth {
         let join = || M::from(Asked::Join(Box::new(peer.clone())));
         let can_join = self.joining.is_none() && !peer.is_joined;
         let about = match (peer.is_joined, peer.battery) {
-            (true, Some(share)) => format!("Connected · {share} %"),
-            (true, None) => "Connected".to_owned(),
+            (true, Some(share)) => words::connected_charged(share),
+            (true, None) => words::connected().to_owned(),
             (false, _) => String::new(),
         };
 
         let end = match (is_joining, peer.is_joined, peer.is_known) {
-            (true, ..) => End::Told("Connecting…".to_owned()),
+            (true, ..) => End::Told(words::connecting().to_owned()),
             (false, true, _) => End::Nothing,
-            (false, false, true) => End::Told("Not connected".to_owned()),
-            (false, false, false) if can_join => End::Press("Pair".to_owned(), join()),
+            (false, false, true) => End::Told(words::not_connected().to_owned()),
+            (false, false, false) if can_join => End::Press(words::pair().to_owned(), join()),
             (false, false, false) => End::Nothing,
         };
         let means = if peer.is_joined {
@@ -625,8 +640,8 @@ impl Teeth {
 fn yes_or_no<M: Clone + From<Asked> + 'static>() -> Element<M> {
     Element::row(vec![
         Element::Spread,
-        Element::button("No", M::from(Asked::Answer(false))),
-        Element::main_button("Yes", M::from(Asked::Answer(true))),
+        Element::button(words::no(), M::from(Asked::Answer(false))),
+        Element::main_button(words::yes(), M::from(Asked::Answer(true))),
     ])
 }
 
@@ -665,13 +680,21 @@ fn menu_of<M: Clone + From<Asked> + 'static>(peer: &Peer) -> Option<Menus<M>> {
             let first = if peer.is_joined {
                 entry(
                     Icon::Close,
-                    "Disconnect",
+                    common::disconnect(),
                     Asked::Leave(Box::new(peer.clone())),
                 )
             } else {
-                entry(Icon::Check, "Connect", Asked::Join(Box::new(peer.clone())))
+                entry(
+                    Icon::Check,
+                    common::connect(),
+                    Asked::Join(Box::new(peer.clone())),
+                )
             };
-            let forget = entry(Icon::Trash, "Forget", Asked::Forget(Box::new(peer.clone())));
+            let forget = entry(
+                Icon::Trash,
+                common::forget(),
+                Asked::Forget(Box::new(peer.clone())),
+            );
 
             vec![vec![first, forget]]
         });

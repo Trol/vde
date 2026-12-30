@@ -5,7 +5,7 @@ use vde_toolkit::{
     widgets::{Icon, Size},
 };
 
-use crate::Message;
+use crate::{Message, words};
 
 pub fn page(
     battery: Option<Battery>,
@@ -14,7 +14,7 @@ pub fn page(
     settings: Message,
 ) -> Element<Message> {
     let title = Title {
-        name: "Power".to_owned(),
+        name: words::power().to_owned(),
         back: Some(back),
         turned: None,
     };
@@ -25,7 +25,7 @@ pub fn page(
     }
 
     if let Some(profiles) = profiles.filter(|profiles| !profiles.offered.is_empty()) {
-        parts.push(Quick::Heading("Power profile".to_owned(), Beside::Nothing).into());
+        parts.push(Quick::Heading(words::power_profile().to_owned(), Beside::Nothing).into());
         parts.extend(profiles.offered.iter().map(|profile| {
             let is_chosen = *profile == profiles.active;
             let (icon, about) = looks_of(profile);
@@ -45,7 +45,7 @@ pub fn page(
         }));
     }
 
-    framed(parts, "Power settings", settings)
+    framed(parts, words::power_settings(), settings)
 }
 
 fn charge(battery: Battery) -> Element<Message> {
@@ -56,7 +56,7 @@ fn charge(battery: Battery) -> Element<Message> {
         is_bold: true,
     });
     let lasts = lasting(battery).map(|lasting| match battery.power {
-        Power::Drains => format!("{lasting} left"),
+        Power::Drains => words::time_left(lasting),
         Power::Fills | Power::Rests => lasting,
     });
     let beside = Element::Text(Text {
@@ -74,15 +74,15 @@ fn charge(battery: Battery) -> Element<Message> {
 
 fn looks_of(profile: &str) -> (Icon, &'static str) {
     match profile {
-        "power-saver" => (Icon::Leaf, "Longer on battery"),
-        "performance" => (Icon::Gauge, "Faster, warmer, shorter"),
-        "balanced" => (Icon::Scales, "As usual"),
+        "power-saver" => (Icon::Leaf, words::longer_on_battery()),
+        "performance" => (Icon::Gauge, words::faster_warmer()),
+        "balanced" => (Icon::Scales, words::as_usual()),
         _ => (Icon::Power, ""),
     }
 }
 
 fn percent(share: f32) -> String {
-    format!("{:.0} %", share * 100.0)
+    words::share(format!("{:.0}", share * 100.0))
 }
 
 fn lasting(battery: Battery) -> Option<String> {
@@ -90,14 +90,15 @@ fn lasting(battery: Battery) -> Option<String> {
 
     let minutes = battery.lasts?.as_secs() / MINUTE;
     let (hours, minutes) = (minutes / MINUTE, minutes % MINUTE);
+
     let lasting = if hours == 0 {
-        format!("{minutes} min")
+        words::minutes(minutes)
     } else {
-        format!("{hours} h {minutes} min")
+        words::hours_minutes(hours, minutes)
     };
 
     Some(match battery.power {
-        Power::Fills => format!("full in {lasting}"),
+        Power::Fills => words::full_in(lasting),
         Power::Drains | Power::Rests => lasting,
     })
 }
@@ -107,7 +108,7 @@ pub fn told_in_the_foot(battery: Battery) -> String {
 
     match (battery.power, lasting(battery)) {
         (Power::Rests, _) | (Power::Drains, None) => share,
-        (Power::Fills, None) => format!("{share} · charging"),
+        (Power::Fills, None) => words::share_charging(share),
         (_, Some(lasting)) => format!("{share} · {lasting}"),
     }
 }

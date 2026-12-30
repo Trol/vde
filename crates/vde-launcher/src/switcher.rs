@@ -15,7 +15,7 @@ use vde_toolkit::{
     widgets::{Icon, Ink, Rect, Sketch, mixed},
 };
 
-use crate::error::Result;
+use crate::{error::Result, words};
 
 const SIDE: u32 = 48;
 const WIDE: i32 = 112;
@@ -228,7 +228,7 @@ impl App for Switcher {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Windows".to_owned()
+        words::windows().to_owned()
     }
 
     fn place(&self) -> Place {

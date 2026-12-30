@@ -7,8 +7,9 @@ use vde_toolkit::{
     wayland::{OpenWindow, screens_here},
     widgets::{Entry, Icon},
 };
+use vde_words::common;
 
-use crate::{Message, stacks::Stack, title_of};
+use crate::{Message, stacks::Stack, title_of, words};
 
 type Menu = Vec<Vec<Entry<Message>>>;
 
@@ -26,7 +27,7 @@ pub const fn entry(icon: Icon, text: String, means: Message) -> Entry<Message> {
 pub fn menu_of_the_panel() -> Menu {
     vec![vec![entry(
         Icon::Settings,
-        "Panel settings".to_owned(),
+        words::panel_settings().to_owned(),
         Message::OpenTheSettings("Panel"),
     )]]
 }
@@ -37,9 +38,9 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
         ..entry
     };
     let fill = if window.is_filling {
-        "As it was before it filled the screen"
+        words::unfill_screen()
     } else {
-        "Fill the screen"
+        words::fill_screen()
     };
 
     let sizes = vec![
@@ -47,7 +48,7 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
             Does::Minimize,
             entry(
                 Icon::Minimize,
-                "Minimize".to_owned(),
+                words::minimize().to_owned(),
                 Message::Minimize(window.clone()),
             ),
         ),
@@ -58,9 +59,9 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
         ),
     ];
     let on_top = if window.stays_on_top {
-        (Icon::Check, "Stays on top")
+        (Icon::Check, words::stays_on_top())
     } else {
-        (Icon::Pin, "Stay on top")
+        (Icon::Pin, words::stay_on_top())
     };
     let does = vec![
         with_a_key(
@@ -73,16 +74,16 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
         ),
         entry(
             Icon::Camera,
-            "Take a picture of it".to_owned(),
+            words::take_a_picture().to_owned(),
             Message::TakeAPicture(window.clone()),
         ),
     ];
     let places = [
-        (Icon::Halves, "Place it", tiles(window)),
-        (Icon::Screen, "To another screen", screens(window)),
+        (Icon::Halves, words::place_it(), tiles(window)),
+        (Icon::Screen, words::to_another_screen(), screens(window)),
         (
             Icon::Windows,
-            "To another desktop",
+            words::to_another_desktop(),
             desktops(std::slice::from_ref(window), desks),
         ),
     ]
@@ -97,7 +98,12 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
         Does::Close,
         entry(
             Icon::Close,
-            if window.is_hung { "End it" } else { "Close" }.to_owned(),
+            if window.is_hung {
+                words::end_it()
+            } else {
+                common::close()
+            }
+            .to_owned(),
             Message::Close(vec![window.clone()]),
         ),
     )];
@@ -108,16 +114,16 @@ pub fn menu_of_a_window(window: &OpenWindow, desks: u32, keys: &Bindings) -> Men
 fn more(window: &OpenWindow) -> Entry<Message> {
     entry(
         Icon::Right,
-        "More".to_owned(),
+        words::more().to_owned(),
         Message::More(window.clone()),
     )
 }
 
 fn maximize(window: &OpenWindow) -> Entry<Message> {
     let (icon, text) = if window.is_maximized {
-        (Icon::Restore, "As it was")
+        (Icon::Restore, words::as_it_was())
     } else {
-        (Icon::Maximize, "Maximize")
+        (Icon::Maximize, words::maximize())
     };
 
     entry(icon, text.to_owned(), Message::Maximize(window.clone()))
@@ -125,14 +131,14 @@ fn maximize(window: &OpenWindow) -> Entry<Message> {
 
 fn tiles(window: &OpenWindow) -> Vec<Entry<Message>> {
     [
-        ("To the left half", "left"),
-        ("To the right half", "right"),
-        ("To the upper half", "top"),
-        ("To the lower half", "bottom"),
-        ("To the upper left", "top-left"),
-        ("To the upper right", "top-right"),
-        ("To the lower left", "bottom-left"),
-        ("To the lower right", "bottom-right"),
+        (words::to_left_half(), "left"),
+        (words::to_right_half(), "right"),
+        (words::to_upper_half(), "top"),
+        (words::to_lower_half(), "bottom"),
+        (words::to_upper_left(), "top-left"),
+        (words::to_upper_right(), "top-right"),
+        (words::to_lower_left(), "bottom-left"),
+        (words::to_lower_right(), "bottom-right"),
     ]
     .into_iter()
     .map(|(text, tile)| {
@@ -153,7 +159,7 @@ fn screens(window: &OpenWindow) -> Vec<Entry<Message>> {
         .map(|screen| {
             entry(
                 Icon::Window,
-                format!("To {}", screen.name),
+                words::to_screen(&screen.name),
                 Message::MoveTo(window.clone(), screen.name),
             )
         })
@@ -165,8 +171,8 @@ fn desktops(windows: &[OpenWindow], desks: u32) -> Vec<Entry<Message>> {
 
     (1..=desks)
         .filter(|desk| Some(*desk) != on)
-        .map(|desk| (format!("To desktop {desk}"), Some(desk)))
-        .chain(on.map(|_| ("To all desktops".to_owned(), None)))
+        .map(|desk| (words::to_desktop(desk), Some(desk)))
+        .chain(on.map(|_| (words::to_all_desktops().to_owned(), None)))
         .filter(|_| desks > 1 && !windows.is_empty())
         .map(|(text, desk)| entry(Icon::Arrow, text, Message::Send(windows.to_vec(), desk)))
         .collect()
@@ -179,8 +185,8 @@ pub fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>, desks: u32) -
             .iter()
             .map(|window| {
                 let (icon, text) = match stack.windows.as_slice() {
-                    [_] if window.is_active => (Icon::Minimize, "Minimize".to_owned()),
-                    [_] => (Icon::Window, "Bring to the front".to_owned()),
+                    [_] if window.is_active => (Icon::Minimize, words::minimize().to_owned()),
+                    [_] => (Icon::Window, words::bring_to_front().to_owned()),
                     _ => (Icon::Window, title_of(window).to_owned()),
                 };
 
@@ -193,9 +199,9 @@ pub fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>, desks: u32) -
             .collect();
         let start = program.iter().map(|program| {
             let text = if stack.windows.is_empty() {
-                "Open"
+                common::open()
             } else {
-                "Open another"
+                words::open_another()
             };
 
             entry(
@@ -206,9 +212,9 @@ pub fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>, desks: u32) -
         });
         let pin = (stack.is_pinned || program.is_some()).then(|| {
             let text = if stack.is_pinned {
-                "Take off the panel"
+                words::take_off_panel()
             } else {
-                "Keep on the panel"
+                words::keep_on_panel()
             };
 
             entry(
@@ -219,9 +225,9 @@ pub fn menu_of(stack: Stack<OpenWindow>, program: Option<Program>, desks: u32) -
         });
         let close = (!stack.windows.is_empty()).then(|| {
             let text = match stack.windows.as_slice() {
-                [window] if window.is_hung => "End it",
-                [_] => "Close",
-                _ => "Close all",
+                [window] if window.is_hung => words::end_it(),
+                [_] => common::close(),
+                _ => words::close_all(),
             };
 
             entry(

@@ -9,11 +9,13 @@ use vde_toolkit::{
     config::{Arranged, Page, Settings},
     widgets::{Entry, Icon, Ink, mixed},
 };
+use vde_words::common;
 
 use crate::{
     Message,
     faces::Known,
     files::{OwnFile, Seeker, words_of},
+    words,
 };
 
 pub const NAME: &str = "start";
@@ -69,21 +71,21 @@ impl Ending {
         }
     }
 
-    const fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
-            Self::LogOut => "Log out",
-            Self::Machine(Leaving::Sleep) => "Sleep",
-            Self::Machine(Leaving::Restart) => "Restart",
-            Self::Machine(Leaving::TurnOff) => "Turn off",
+            Self::LogOut => common::log_out(),
+            Self::Machine(Leaving::Sleep) => common::sleep(),
+            Self::Machine(Leaving::Restart) => common::restart(),
+            Self::Machine(Leaving::TurnOff) => common::turn_off(),
         }
     }
 
-    const fn question(self) -> &'static str {
+    fn question(self) -> &'static str {
         match self {
-            Self::LogOut => "Close every program and log out?",
-            Self::Machine(Leaving::Sleep) => "Put this computer to sleep?",
-            Self::Machine(Leaving::Restart) => "Close every program and restart?",
-            Self::Machine(Leaving::TurnOff) => "Close every program and turn off?",
+            Self::LogOut => words::close_and_log_out(),
+            Self::Machine(Leaving::Sleep) => words::put_to_sleep(),
+            Self::Machine(Leaving::Restart) => words::close_and_restart(),
+            Self::Machine(Leaving::TurnOff) => words::close_and_turn_off(),
         }
     }
 }
@@ -324,8 +326,8 @@ impl Start {
         };
 
         let top = vec![
-            pane(Icon::Pin, "Pinned", Pane::Pinned, true),
-            pane(Icon::Start, "All programs", Pane::All, true),
+            pane(Icon::Pin, words::pinned(), Pane::Pinned, true),
+            pane(Icon::Start, words::all_programs(), Pane::All, true),
         ];
         let kinds: Vec<Element<Message>> = Group::ALL
             .into_iter()
@@ -345,14 +347,14 @@ impl Start {
         };
         let power = rail_button(
             Icon::Power,
-            "Power",
+            words::power(),
             self.shows_power,
             Some(Message::Start(Asked::Power(!self.shows_power))),
         );
 
-        let bottom = begun(Icon::Folder, "Files", "vde-files")
+        let bottom = begun(Icon::Folder, common::files(), "vde-files")
             .into_iter()
-            .chain(begun(Icon::Settings, "Settings", "vde-settings"))
+            .chain(begun(Icon::Settings, common::settings(), "vde-settings"))
             .chain([power])
             .collect();
 
@@ -377,7 +379,7 @@ impl Start {
         let search = Element::Typing(Typing {
             key: "start".to_owned(),
             text: self.typed.clone(),
-            unless_typed: "Type to search programs".to_owned(),
+            unless_typed: words::type_to_search().to_owned(),
             icon: Some(Icon::Search),
             takes_the_keys: true,
             is_wide: true,
@@ -407,24 +409,21 @@ impl Start {
         let (pinned, most) = (self.pinned(settings), self.most_used(settings));
 
         let title = if pinned.is_empty() && !most.is_empty() {
-            "Used most"
+            words::used_most()
         } else {
-            "Pinned"
+            words::pinned()
         };
         let mut parts = Vec::new();
 
         if pinned.is_empty() && most.is_empty() {
-            parts.push(Element::toned(
-                "Right click a program to keep it here",
-                Tone::Faint,
-            ));
+            parts.push(Element::toned(words::right_click_to_keep(), Tone::Faint));
         }
 
         if !pinned.is_empty() {
             parts.push(self.arranged(pinned, settings));
 
             if !most.is_empty() {
-                parts.push(heading("Used most"));
+                parts.push(heading(words::used_most()));
             }
         }
 
@@ -453,17 +452,14 @@ impl Start {
         };
 
         Element::stacked(vec![
-            titled("All programs", count, settings),
+            titled(words::all_programs(), count, settings),
             scrolled("all", vec![programs]),
         ])
     }
 
     fn kind(&self, group: Group, settings: &Settings) -> Element<Message> {
         let places = self.of_the_group(group);
-        let count = match places.len() {
-            1 => "1 program".to_owned(),
-            count => format!("{count} programs"),
-        };
+        let count = words::program_count(places.len());
 
         let programs = match settings.start.arranged {
             Arranged::Grid => self.arranged(places, settings),
@@ -477,18 +473,18 @@ impl Start {
 
         Element::stacked(vec![
             titled(group.name(), count, settings),
-            scrolled(&format!("kind {}", group.name()), vec![programs]),
+            scrolled(&format!("kind {group:?}"), vec![programs]),
         ])
     }
 
     fn found(&self, settings: &Settings) -> Element<Message> {
         let programs = self.found_programs();
         let (pages, files) = (self.found_pages(), self.found_files());
-        let title = Element::around(ASIDE, 0.0, Element::heading("Results"));
+        let title = Element::around(ASIDE, 0.0, Element::heading(words::results()));
         let key = format!("found {} {:?}", self.typed, self.narrowed);
 
         if programs.is_empty() && pages.is_empty() && files.is_empty() {
-            let nothing = Element::toned("Nothing is called that", Tone::Faint);
+            let nothing = Element::toned(words::nothing_called_that(), Tone::Faint);
 
             return Element::stacked(vec![title, scrolled(&key, vec![nothing])]);
         }
@@ -517,7 +513,13 @@ impl Start {
             let pages = pages.into_iter().map(|page| {
                 let means = Message::OpenTheSettings(page.name());
 
-                told_of(Icon::Settings, page.name(), "Settings", first(), means)
+                told_of(
+                    Icon::Settings,
+                    page.name(),
+                    common::settings(),
+                    first(),
+                    means,
+                )
             });
             let mut others: Vec<Element<Message>> = pages.collect();
 
@@ -526,7 +528,7 @@ impl Start {
 
                 told_of(Icon::File, &file.name, &file.place, first(), means)
             }));
-            parts.push(heading("Settings and files"));
+            parts.push(heading(words::settings_and_files()));
             parts.push(Element::column(others));
         }
 
@@ -592,7 +594,7 @@ impl Start {
             choice(ending.icon(), ending.name(), means)
         };
         let mut all = vec![
-            choice(Icon::Lock, "Lock", Message::Lock),
+            choice(Icon::Lock, common::lock(), Message::Lock),
             ending(Ending::LogOut),
         ];
 
@@ -611,7 +613,7 @@ impl Start {
             let question = Element::text(ending.question());
             let answers = [
                 Element::Spread,
-                Element::button("No", Message::Start(Asked::End(None))),
+                Element::button(words::no(), Message::Start(Asked::End(None))),
                 Element::main_button(ending.name(), Message::End(ending)),
             ];
 
@@ -629,7 +631,7 @@ impl Start {
             Element::heading(person),
             Element::Spread,
             Element::toned(today, Tone::Faint),
-            Element::icon(Icon::Lock, Some(Message::Lock)).told("Lock"),
+            Element::icon(Icon::Lock, Some(Message::Lock)).told(common::lock()),
         ])
     }
 }
@@ -850,7 +852,7 @@ fn menu_of(program: &Program, settings: &Settings) -> Menus<Message> {
         let checked = |is_so| if is_so { Icon::Check } else { Icon::Blank };
         let open = vec![entry(
             Icon::Open,
-            "Open",
+            common::open(),
             Message::Begin(Box::new(program.clone())),
         )];
         let actions = program
@@ -865,12 +867,12 @@ fn menu_of(program: &Program, settings: &Settings) -> Menus<Message> {
         let kept = vec![
             entry(
                 checked(in_the_menu),
-                "Keep at the top",
+                words::keep_at_top(),
                 Message::PinToTheMenu(program.id.clone(), !in_the_menu),
             ),
             entry(
                 checked(on_the_panel),
-                "Keep on the panel",
+                words::keep_on_panel(),
                 Message::Pin(program.id.clone(), !on_the_panel),
             ),
         ];

@@ -50,7 +50,7 @@ impl App for Launcher {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Launcher".to_owned()
+        words::launcher().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -79,14 +79,14 @@ impl App for Launcher {
     fn asks_for_a_command_by(&self) -> Option<Asking> {
         Some(Asking {
             unless_typed: if self.is_choosing {
-                "Which program should open it?"
+                words::which_program()
             } else {
-                "Search programs and settings"
+                words::search_programs()
             },
             nothing: if self.is_choosing {
-                "No program is called that"
+                words::no_program()
             } else {
-                "Nothing is called that"
+                words::nothing_called_that()
             },
             is_in_two_lines: true,
             hangs_at: None,
@@ -97,7 +97,7 @@ impl App for Launcher {
         let pages = Page::all().filter(|_| !self.is_choosing).map(|page| {
             Command::new(Icon::Settings, page.name(), Message::OpenThePage(page))
                 .about(page.about())
-                .sorted_as("Setting")
+                .sorted_as(words::sort_setting())
         });
 
         self.programs
@@ -107,7 +107,7 @@ impl App for Launcher {
                 Command::new(icon_of(entry.kind), &entry.name, Message::Start(place))
                     .about(&entry.about)
                     .pictured(self.pictures.get(place).cloned().flatten())
-                    .sorted_as("Program")
+                    .sorted_as(words::sort_program())
             })
             .chain(pages)
             .collect()

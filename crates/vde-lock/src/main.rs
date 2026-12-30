@@ -27,6 +27,7 @@ use vde_toolkit::{
     wayland::{Gate, Gated, Latch},
     widgets::{Icon, Rect, Size, Sketch},
 };
+use vde_words::common;
 
 use crate::{
     checker::Checker,
@@ -57,7 +58,7 @@ enum Answer {
     Awaited,
     Checked,
     Wrong,
-    Unknown(String),
+    Unasked,
 }
 
 #[derive(Clone, Debug)]
@@ -110,7 +111,10 @@ impl Lock {
                     Answer::Wrong
                 }
 
-                Err(error) => Answer::Unknown(error.to_string()),
+                Err(error) => {
+                    eprintln!("vde-lock: {error}");
+                    Answer::Unasked
+                }
             };
 
             thread::sleep(waits);
@@ -133,7 +137,7 @@ impl App for Lock {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Lock".to_owned()
+        common::lock().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -172,14 +176,14 @@ impl App for Lock {
         let is_checked = self.answer == Answer::Checked;
         let said = match &self.answer {
             Answer::Awaited => Element::toned(" ", Tone::Faint),
-            Answer::Checked => Element::toned("A moment…", Tone::Faint),
-            Answer::Wrong => Element::toned("That was not it", Tone::Danger),
-            Answer::Unknown(why) => Element::prose(why.clone(), Tone::Danger),
+            Answer::Checked => Element::toned(words::a_moment(), Tone::Faint),
+            Answer::Wrong => Element::toned(words::that_was_not_it(), Tone::Danger),
+            Answer::Unasked => Element::prose(words::not_asked(), Tone::Danger),
         };
         let password = Element::Pill(SecretTyping {
             key: "password".to_owned(),
             text: self.typed.clone(),
-            unless_typed: "Password".to_owned(),
+            unless_typed: words::password().to_owned(),
             icon: None,
             takes_the_keys: true,
             is_wide: true,
@@ -207,7 +211,7 @@ impl App for Lock {
 
     fn commands(&self) -> Vec<Command<Message>> {
         vec![
-            Command::new(Icon::Close, "Clear", Message::Clear)
+            Command::new(Icon::Close, words::clear(), Message::Clear)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
         ]
     }
