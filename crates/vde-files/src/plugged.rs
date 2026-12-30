@@ -1,4 +1,7 @@
-use std::{env, path::PathBuf};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 use vde_status::{Drive, Drives, Make, OfADrive};
 use vde_toolkit::Desk;
@@ -75,7 +78,9 @@ impl Files {
             }
 
             Plug::LetGo(drive) => {
-                self.leave_the_drive(&drive, desk);
+                if let Some(at) = &drive.at {
+                    self.leave_what_is_below(at, desk);
+                }
 
                 if let Some(asks) = &self.plugged.asks {
                     asks.let_go(drive);
@@ -97,10 +102,7 @@ impl Files {
         }
     }
 
-    fn leave_the_drive(&mut self, drive: &Drive, desk: &Desk<Message>) {
-        let Some(at) = &drive.at else {
-            return;
-        };
+    pub fn leave_what_is_below(&mut self, at: &Path, desk: &Desk<Message>) {
         let home = env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         let tabs: Vec<_> = self
             .seen

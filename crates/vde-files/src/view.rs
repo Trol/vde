@@ -9,6 +9,7 @@ use std::{
 use jiff::ZonedDateTime;
 use vde_core::{Picture, Pixels, Size as Extent};
 use vde_programs::{Entry as Program, FOLDER};
+use vde_shares::{Address, Joined, Neighbour};
 use vde_status::{Drive, Make};
 use vde_toolkit::{
     Button, Carried, Cell, Column, Crumb, Element, Head, Item, Leaf, Line, Many, Menus, Picks,
@@ -30,6 +31,7 @@ use crate::{
     places::Place,
     plugged::{self, Plug},
     seen::{Listing, Step},
+    shares::{Field, Net, Stage, is_let_go_here},
     words::{counted, sized, when},
 };
 
@@ -39,6 +41,7 @@ pub const ABOUT: &str = "about";
 pub const NAMING: &str = "naming";
 pub const CLASHING: &str = "clashing";
 pub const UNLOCKING: &str = "unlocking";
+pub const VISITING: &str = "visiting";
 pub const TROUBLES: &str = "troubles";
 
 const SIZE: f32 = 86.0;
@@ -122,10 +125,7 @@ fn toolbar(files: &Files) -> Element<Message> {
                 .then_some(Message::Picked(vde_toolkit::Pick::Open(0))),
         })
     } else {
-        Element::Crumbs(
-            crumbs(seen.path(), &files.plugged.drives),
-            Some(Message::TypeAPath),
-        )
+        Element::Crumbs(crumbs(seen.path(), files), Some(Message::TypeAPath))
     };
     let seeking = match seen.sought {
         Some(_) => (Icon::Close, Message::StopTyping, "Stop finding"),
@@ -157,12 +157,19 @@ fn toolbar(files: &Files) -> Element<Message> {
     ])
 }
 
-fn crumbs(path: &Path, drives: &[Drive]) -> Vec<Crumb<Message>> {
+fn crumbs(path: &Path, files: &Files) -> Vec<Crumb<Message>> {
     let bin = path.ancestors().find(|folder| is_a_bin(folder));
-    let drive = drives
+    let drives = files
+        .plugged
+        .drives
         .iter()
-        .filter_map(|drive| Some((drive.at.as_deref()?, plugged::name_of(drive))))
-        .find(|(at, _)| path.starts_with(at));
+        .filter_map(|drive| Some((drive.at.as_deref()?, plugged::name_of(drive))));
+    let shares = files
+        .shares
+        .joined
+        .iter()
+        .map(|share| (share.at.as_path(), name_of_a_share(files, share)));
+    let drive = drives.chain(shares).find(|(at, _)| path.starts_with(at));
     let of_the_drive = drive.as_ref().map(|(at, _)| *at);
     let home = env::home_dir().filter(|home| path.starts_with(home));
     let mut folders: Vec<&Path> = path
@@ -228,6 +235,22 @@ fn places(files: &Files) -> Element<Message> {
         );
     }
 
+    parts.push(heading("Network"));
+    parts.extend(
+        files
+            .shares
+            .joined
+            .iter()
+            .map(|share| share_of(files, share)),
+    );
+    parts.extend(files.shares.around.iter().map(neighbour_of));
+    parts.push(plain_item(
+        Icon::Plus,
+        "Connect to a share".to_owned(),
+        Tone::Faint,
+        Message::Net(Net::Connect),
+    ));
+
     if !files.places.favourites.is_empty() {
         parts.push(heading("Favourites"));
         parts.extend(
@@ -282,6 +305,153 @@ fn drive_of(files: &Files, drive: &Drive) -> Element<Message> {
     } else {
         item
     }
+}
+
+fn name_of_a_share(files: &Files, share: &Joined) -> String {
+    format!("{} on {}", share.share, files.shares.called(&share.host))
+}
+
+fn share_of(files: &Files, share: &Joined) -> Element<Message> {
+    let (into, of_the_menu) = (share.at.clone(), share.clone());
+    let item = Element::Item(Item {
+        icon: Some(Icon::Folder),
+        picture: icon(&files.pictures, "folder-remote", 20),
+        text: share.share.clone(),
+        tone: Tone::Plain,
+        about: String::new(),
+        is_chosen: files.shown().path().starts_with(&share.at),
+        means: Some(Message::Go(share.at.clone())),
+        menu: Some(Rc::new(move || menus::of_a_share(&of_the_menu))),
+    })
+    .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
+    .told(name_of_a_share(files, share));
+
+    if !is_let_go_here(share) {
+        return item;
+    }
+
+    Element::row(vec![
+        item,
+        Element::icon(
+            Icon::Eject,
+            Some(Message::Net(Net::LetGo(share.at.clone()))),
+        )
+        .told("Let it go"),
+    ])
+}
+
+fn neighbour_of(neighbour: &Neighbour) -> Element<Message> {
+    plain_item(
+        Icon::Network,
+        neighbour.name.clone(),
+        Tone::Plain,
+        Message::Net(Net::Visit(Address::of_a_host(&neighbour.address))),
+    )
+}
+
+fn plain_item(icon: Icon, text: String, tone: Tone, means: Message) -> Element<Message> {
+    Element::Item(Item {
+        icon: Some(icon),
+        picture: None,
+        text,
+        tone,
+        about: String::new(),
+        is_chosen: false,
+        means: Some(means),
+        menu: None,
+    })
+}
+
+pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
+    let visit = files.shares.visit.as_ref()?;
+    let host = visit
+        .address
+        .as_ref()
+        .map_or("", |address| files.shares.called(&address.host));
+    let goes_on = visit.can_go_on().then_some(Message::Net(Net::GoOn));
+    let field = |field, text: &str, unless_typed: &str, takes_the_keys| {
+        let is_secret = field == Field::Password;
+
+        Element::Typing(Typing {
+            key: format!("visiting {field:?}"),
+            text: text.to_owned(),
+            unless_typed: unless_typed.to_owned(),
+            icon: Some(match field {
+                Field::Address => Icon::Network,
+                Field::Name => Icon::Pencil,
+                Field::Password => Icon::Lock,
+            }),
+            takes_the_keys,
+            is_wide: true,
+            is_secret,
+            selects: None,
+            typed: Rc::new(move |text| Message::Net(Net::Typed(field, text))),
+            entered: goes_on.clone(),
+        })
+    };
+    let mut parts = match &visit.stage {
+        Stage::Address => vec![
+            Element::heading("Connect to a share"),
+            field(Field::Address, &visit.typed, "smb://computer/share", true),
+        ],
+
+        Stage::Asking | Stage::Joining => vec![
+            Element::heading(host),
+            small("Waiting for an answer…".to_owned()),
+        ],
+
+        Stage::Login => vec![
+            Element::heading(format!("{host} asks who you are")),
+            field(Field::Name, &visit.login.name, "Name", false),
+            field(Field::Password, &visit.login.password, "Password", true),
+        ],
+
+        Stage::Shares(shares) if shares.is_empty() => vec![
+            Element::heading(host),
+            small("It shares nothing with you.".to_owned()),
+        ],
+
+        Stage::Shares(shares) => std::iter::once(Element::heading(host))
+            .chain(shares.iter().map(|share| {
+                Element::Item(Item {
+                    icon: Some(Icon::Folder),
+                    picture: icon(&files.pictures, "folder-remote", 20),
+                    text: share.name.clone(),
+                    tone: Tone::Plain,
+                    about: share.about.clone(),
+                    is_chosen: false,
+                    means: Some(Message::Net(Net::Open(share.name.clone()))),
+                    menu: None,
+                })
+            }))
+            .collect(),
+    };
+
+    if let Some(trouble) = &visit.trouble {
+        parts.push(Element::toned(trouble.clone(), Tone::Danger));
+    }
+
+    let mut answers = vec![
+        Element::Spread,
+        Element::button("Not now", Message::Do(Deed::NotNow)),
+    ];
+
+    if matches!(visit.stage, Stage::Address | Stage::Login) {
+        answers.push(Element::Button(Button {
+            text: "Connect".to_owned(),
+            icon: None,
+            is_main: true,
+            means: goes_on.clone(),
+        }));
+    }
+
+    parts.push(Element::row(answers));
+
+    Some(Leaf {
+        view: Element::column(parts),
+        wide: 420.0,
+        tallest: 440.0,
+    })
 }
 
 pub fn unlocking(files: &Files) -> Option<Leaf<Message>> {
@@ -1154,11 +1324,11 @@ fn small(text: String) -> Element<Message> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use vde_core::{Pixels, Size};
 
-    use super::{crumbs, in_a_square};
+    use super::{Files, crumbs, in_a_square};
 
     #[test]
     fn what_is_carried_stands_in_the_middle_of_a_square() {
@@ -1180,10 +1350,13 @@ mod tests {
 
     #[test]
     fn a_path_is_told_from_where_it_begins() {
-        let told: Vec<String> = crumbs(Path::new("/usr/share"), &[])
-            .into_iter()
-            .map(|crumb| crumb.text)
-            .collect();
+        let told: Vec<String> = crumbs(
+            Path::new("/usr/share"),
+            &Files::new(PathBuf::from("/usr/share")),
+        )
+        .into_iter()
+        .map(|crumb| crumb.text)
+        .collect();
 
         assert_eq!(told, ["This computer", "usr", "share"]);
     }

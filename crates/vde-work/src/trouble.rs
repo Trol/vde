@@ -24,6 +24,7 @@ impl From<Error> for Trouble {
             Error::Read { source, .. }
             | Error::Written { source, .. }
             | Error::NotBinned { source, .. }
+            | Error::NotJoined { source, .. }
                 if source.kind() == io::ErrorKind::PermissionDenied =>
             {
                 Why::Denied

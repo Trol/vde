@@ -1,0 +1,20 @@
+[package]
+name = "vde-shares"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+futures-core.workspace = true
+rustix.workspace = true
+smb2.workspace = true
+smol.workspace = true
+thiserror.workspace = true
+vde-core.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

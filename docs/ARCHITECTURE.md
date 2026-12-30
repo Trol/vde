@@ -67,6 +67,11 @@ password to polkit's own helper. It is a process of its own that opens nothing u
 Files of the machine itself are read and changed by `vde-helper`, which `pkexec` starts once the person agreed and which
 ends with the window that asked. It does what `vde-work` does for the window otherwise, and nothing else.
 
+**Shares of the network are folders like any other.** `vde-shares` finds computers over mDNS, lists what they share and
+tries the door without any right over the machine; only then does `vde-helper`, started for that one errand, have the
+kernel mount the share below `/run/vde/shares`, for that person alone and with nothing on it trusted as a program of root
+or a device. Every program sees the files, and the file manager needs no second way to copy them.
+
 **What a program hands over is never trusted.** Its shared memory is read, not mapped, so memory it takes back
 is an error and no fault. A program that breaks the protocol is cut off alone.
 

@@ -48,11 +48,13 @@ const ALLOWED: Allowed<'static> = &[
             "vde-core",
             "vde-picture",
             "vde-programs",
+            "vde-shares",
             "vde-status",
             "vde-toolkit",
             "vde-work",
         ],
     ),
+    ("vde-shares", &["vde-core"]),
     ("vde-helper", &["vde-core", "vde-work"]),
     ("vde-work", &["vde-config", "vde-core", "vde-programs"]),
     (

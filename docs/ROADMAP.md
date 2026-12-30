@@ -74,7 +74,10 @@ seen answer sooner goes first.
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.
 - [S] `vde-files`: what opens a folder for other programs, and shows a file in it when they ask.
-- [L] `vde-files`: shares of the network, SMB first.
+- [S] `vde-files`: the passwords of shares kept, once a keeper of secrets is spoken to.
+- [S] `vde-files`: Windows computers found on the network, which do not tell of themselves over mDNS.
+- [M] `vde-files`: shares over NFS and SFTP.
+- [S] A policy for polkit that lets who sits at the machine open shares without a password. It comes with packaging.
 - [S] `vde-settings`: the layouts of keyboards to choose from by name.
 - [M] Programs of others told whether VDE is dark or light.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.

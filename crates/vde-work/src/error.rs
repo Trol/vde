@@ -36,6 +36,25 @@ pub enum Error {
     NotKnownWhere { path: PathBuf },
     #[error("it was stopped")]
     Stopped,
+    #[error("{share} of {host} could not be opened")]
+    NotJoined {
+        host: String,
+        share: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{} could not be let go", path.display())]
+    NotParted {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{} is no share opened here", path.display())]
+    NotAShare { path: PathBuf },
+    #[error("nobody asks for this")]
+    NobodyAsks,
+    #[error("it was not allowed")]
+    NotAllowed,
     #[error("the helper could not be started")]
     NotHelped {
         #[source]

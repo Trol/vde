@@ -1,0 +1,238 @@
+use std::{
+    env,
+    ffi::OsStr,
+    fs, io,
+    net::ToSocketAddrs,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+};
+
+use rustix::{
+    fd::AsFd,
+    fs::CWD,
+    mount::{
+        FsMountFlags, FsOpenFlags, MountAttrFlags, MoveMountFlags, UnmountFlags, fsconfig_create,
+        fsconfig_set_flag, fsconfig_set_string, fsmount, fsopen, move_mount, unmount,
+    },
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    copying::is_a_name,
+    error::{Error, Result},
+};
+
+const SHARES: &str = "/run/vde/shares";
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ToJoin {
+    pub host: String,
+    pub share: String,
+    pub domain: String,
+    pub name: String,
+    pub password: String,
+    pub group: u32,
+}
+
+impl ToJoin {
+    fn at(&self, person: u32) -> Result<PathBuf> {
+        for name in [&self.host, &self.share] {
+            let is_odd = name.contains(['\\', ',']) || name.chars().any(char::is_control);
+
+            if is_odd || !is_a_name(OsStr::new(name)) {
+                return Err(Error::NotAName { name: name.into() });
+            }
+        }
+
+        Ok(of_the_person(person).join(&self.host).join(&self.share))
+    }
+
+    pub(crate) fn join(&self) -> Result<PathBuf> {
+        let person = the_person_who_asks()?;
+        let at = self.at(person)?;
+        let refused = |source| Error::NotJoined {
+            host: self.host.clone(),
+            share: self.share.clone(),
+            source,
+        };
+
+        make_folders(&at)?;
+
+        let mounted = self.mount(person, &at).map_err(refused);
+
+        if mounted.is_err() {
+            clear_away(&at, person);
+        }
+
+        mounted.map(|()| at)
+    }
+
+    fn mount(&self, person: u32, at: &Path) -> io::Result<()> {
+        const PORT: u16 = 445;
+
+        let bare = self.host.trim_matches(['[', ']']);
+        let address = (bare, PORT)
+            .to_socket_addrs()?
+            .next()
+            .ok_or(io::ErrorKind::HostUnreachable)?;
+        let source = format!("//{}/{}", self.host, self.share);
+        let kind = fsopen("smb3", FsOpenFlags::FSOPEN_CLOEXEC)?;
+        let set = |key: &str, value: &str| fsconfig_set_string(kind.as_fd(), key, value);
+
+        set("source", &source)?;
+        set("ip", &address.ip().to_string())?;
+        set("uid", &person.to_string())?;
+        set("gid", &self.group.to_string())?;
+        set("file_mode", "0600")?;
+        set("dir_mode", "0700")?;
+        set("iocharset", "utf8")?;
+        set("echo_interval", "10")?;
+
+        for flag in ["forceuid", "forcegid", "soft"] {
+            fsconfig_set_flag(kind.as_fd(), flag)?;
+        }
+
+        set("user", &self.name)?;
+        set("pass", &self.password)?;
+
+        if !self.domain.is_empty() {
+            set("domain", &self.domain)?;
+        }
+
+        fsconfig_create(kind.as_fd())?;
+
+        let mounted = fsmount(
+            kind.as_fd(),
+            FsMountFlags::FSMOUNT_CLOEXEC,
+            MountAttrFlags::MOUNT_ATTR_NOSUID | MountAttrFlags::MOUNT_ATTR_NODEV,
+        )?;
+
+        move_mount(
+            mounted.as_fd(),
+            "",
+            CWD,
+            at,
+            MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
+        )?;
+        Ok(())
+    }
+}
+
+pub fn is_a_joined_share(path: &Path) -> bool {
+    let person = rustix::process::getuid().as_raw();
+
+    is_a_share_of(path, person)
+}
+
+pub(crate) fn part_with(path: &Path) -> Result<()> {
+    let person = the_person_who_asks()?;
+
+    if !is_a_share_of(path, person) {
+        return Err(Error::NotAShare {
+            path: path.to_path_buf(),
+        });
+    }
+
+    unmount(path, UnmountFlags::NOFOLLOW).map_err(|source| Error::NotParted {
+        path: path.to_path_buf(),
+        source: source.into(),
+    })?;
+    clear_away(path, person);
+    Ok(())
+}
+
+fn of_the_person(person: u32) -> PathBuf {
+    Path::new(SHARES).join(person.to_string())
+}
+
+fn is_a_share_of(path: &Path, person: u32) -> bool {
+    path.strip_prefix(of_the_person(person)).is_ok_and(|below| {
+        let names: Vec<&OsStr> = below.iter().collect();
+
+        names.len() == 2 && names.iter().all(|name| is_a_name(name))
+    })
+}
+
+fn the_person_who_asks() -> Result<u32> {
+    env::var("PKEXEC_UID")
+        .ok()
+        .and_then(|person| person.parse().ok())
+        .ok_or(Error::NobodyAsks)
+}
+
+fn make_folders(at: &Path) -> Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o755)
+        .create(at)
+        .map_err(|source| Error::written(at, source))
+}
+
+fn clear_away(at: &Path, person: u32) {
+    let of_the_person = of_the_person(person);
+
+    for folder in at.ancestors().take_while(|folder| *folder != of_the_person) {
+        if fs::remove_dir(folder).is_err() {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{ToJoin, is_a_share_of};
+    use crate::Error;
+
+    fn to_join(host: &str, share: &str) -> ToJoin {
+        ToJoin {
+            host: host.to_owned(),
+            share: share.to_owned(),
+            domain: String::new(),
+            name: String::new(),
+            password: String::new(),
+            group: 7,
+        }
+    }
+
+    #[test]
+    fn a_share_lands_in_a_folder_of_the_one_who_asks() {
+        let at = to_join("box", "My Music").at(7).unwrap();
+
+        assert_eq!(at, PathBuf::from("/run/vde/shares/7/box/My Music"));
+        assert!(is_a_share_of(&at, 7));
+        assert!(!is_a_share_of(&at, 8));
+    }
+
+    #[test]
+    fn nothing_but_a_share_can_be_named() {
+        for (host, share) in [
+            ("..", "a"),
+            ("box", ".."),
+            ("box", ""),
+            ("box", "a/b"),
+            ("", "a"),
+            ("box", "a\nb"),
+        ] {
+            let at = to_join(host, share).at(7);
+
+            assert!(matches!(at, Err(Error::NotAName { .. })), "{host} {share}");
+        }
+    }
+
+    #[test]
+    fn nothing_but_a_share_can_be_parted_with() {
+        for path in [
+            "/",
+            "/home",
+            "/run/vde/shares/7",
+            "/run/vde/shares/7/box",
+            "/run/vde/shares/7/../../../../home",
+            "/run/vde/shares/7/box/..",
+            "/run/vde/shares/7/box/a/b",
+        ] {
+            assert!(!is_a_share_of(Path::new(path), 7), "{path}");
+        }
+    }
+}

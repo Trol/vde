@@ -1,6 +1,7 @@
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use vde_programs::{FOLDER, Mimes, Openers};
+use vde_shares::Joined;
 use vde_status::{Drive, Make};
 use vde_toolkit::{
     Pick,
@@ -15,6 +16,7 @@ use crate::{
     places::Places,
     plugged::Plug,
     seen::Listing,
+    shares::{Net, is_let_go_here},
     view,
 };
 
@@ -262,6 +264,26 @@ pub fn of_a_drive(drive: &Drive) -> Menu {
                 "Take it out safely"
             },
             Plug::LetGo(drive.clone()),
+        )]
+    });
+
+    std::iter::once(opened).chain(let_go).collect()
+}
+
+pub fn of_a_share(share: &Joined) -> Menu {
+    let opened = vec![
+        entry(Icon::Open, "Open", Message::Go(share.at.clone())),
+        entry(
+            Icon::Plus,
+            "Open in a new tab",
+            Message::GoInATab(share.at.clone()),
+        ),
+    ];
+    let let_go = is_let_go_here(share).then(|| {
+        vec![entry(
+            Icon::Eject,
+            "Let it go",
+            Message::Net(Net::LetGo(share.at.clone())),
         )]
     });
 

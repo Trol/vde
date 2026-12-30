@@ -7,6 +7,7 @@ mod helper;
 mod said;
 #[cfg(test)]
 mod scratch;
+mod share;
 mod trouble;
 mod work;
 
@@ -16,7 +17,8 @@ pub use crate::{
     copying::{Clash, Going, Told, is_a_name},
     error::{Error, Result},
     folder::{Entry, Folder, Space, UNKNOWN, name_of, title_of},
-    helper::{Answer, Helper, serve},
+    helper::{Answer, Helper, join, part_with, serve, serve_shares},
+    share::{ToJoin, is_a_joined_share},
     trouble::{Trouble, Why},
     work::{Done, Outcome, Way, Work, is_on_the_same_drive},
 };

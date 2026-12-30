@@ -7,6 +7,7 @@ mod pictures;
 mod places;
 mod plugged;
 mod seen;
+mod shares;
 mod view;
 mod watch;
 mod words;

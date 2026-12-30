@@ -10,6 +10,7 @@ use std::{
 
 use vde_core::{Chord, Key, Modifiers, Picture, Size};
 use vde_programs::{FOLDER, Mimes, Openers};
+use vde_shares::Address;
 use vde_toolkit::{
     App, Command, Desk, Element, Leaf, Pick, TabAsked,
     config::{self, Arranged, Settings, Sorted},
@@ -27,6 +28,7 @@ use crate::{
     places::Places,
     plugged::{Plug, Plugged},
     seen::{Seen, Step},
+    shares::{Net, Shares},
     view,
     watch::Watch,
 };
@@ -67,6 +69,7 @@ pub enum Message {
     CopyThePaths(Vec<PathBuf>),
     Do(Deed),
     Plug(Plug),
+    Net(Net),
     Admin(Asking),
     Raise(&'static str),
     NewTab,
@@ -95,6 +98,7 @@ pub struct Files {
     pub opening: Opening,
     pub doing: Doing,
     pub plugged: Plugged,
+    pub shares: Shares,
     pub admin: Admin,
     chooses: Option<std::ffi::OsString>,
     watch: Option<Watch>,
@@ -124,6 +128,7 @@ impl Files {
             opening: Opening::default(),
             doing: Doing::default(),
             plugged: Plugged::default(),
+            shares: Shares::default(),
             admin: Admin::default(),
             chooses,
             watch: None,
@@ -217,7 +222,10 @@ impl Files {
             }
 
             Err(trouble) => {
-                let asked = seen.asked.clone().filter(|_| trouble.why == Why::Denied);
+                let asked = seen
+                    .asked
+                    .clone()
+                    .filter(|asked| trouble.why == Why::Denied && !self.shares.hold(&asked.path));
 
                 match (asked, self.admin.helper()) {
                     (Some(asked), Some(helper)) => helper.read(number, asked.path),
@@ -302,7 +310,10 @@ impl Files {
                 let paths = self.shown().listing.chosen_paths();
 
                 match paths.as_slice() {
-                    [path] if path.is_dir() && matches!(pick, Pick::OpenElsewhere(_)) => {
+                    [path]
+                        if self.kind_of(path) == FOLDER
+                            && matches!(pick, Pick::OpenElsewhere(_)) =>
+                    {
                         self.open_in_a_tab(path.clone(), desk);
                     }
                     _ => self.open(paths, desk),
@@ -475,6 +486,12 @@ impl Files {
             return;
         };
         let typed = typed.trim();
+
+        if let Some(address) = Address::read(typed) {
+            self.go_about_the_net(Net::Visit(address), desk);
+            return;
+        }
+
         let home = env::home_dir().unwrap_or_default();
         let path = if let Some(path) = vde_core::path_of(typed) {
             path
@@ -620,6 +637,7 @@ impl App for Files {
         self.watch = Watch::new(move |folder| changed.send(Message::Changed(folder)));
         self.places = Rc::new(Places::here());
         self.plugged = Plugged::watched(desk);
+        self.shares = Shares::watched(desk);
 
         thread::spawn(move || programs.send(Message::Programs(Arc::new(Openers::load()))));
         self.step(self.tabs.focused().id, Step::Again, desk);
@@ -656,6 +674,7 @@ impl App for Files {
             view::NAMING => view::naming(self),
             view::CLASHING => view::clashing(self),
             view::UNLOCKING => view::unlocking(self),
+            view::VISITING => view::visiting(self),
             view::ABOUT => Some(view::about(self)),
             view::TROUBLES => Some(view::troubles(self)),
             _ => None,
@@ -670,6 +689,7 @@ impl App for Files {
             view::CLASHING => self.doing.clashing = None,
             view::ABOUT => self.stop_counting(),
             view::UNLOCKING => self.plugged.close_the_lock(),
+            view::VISITING => self.shares.close_the_door(),
             _ => {}
         }
     }
@@ -703,6 +723,7 @@ impl App for Files {
             Message::Seek(sought) => self.seek(Some(sought)),
             Message::Keep(path, is_kept) => self.keep(&path, is_kept, desk),
             Message::Plug(plug) => self.plug(plug, desk),
+            Message::Net(net) => self.go_about_the_net(net, desk),
             Message::Admin(asking) => self.administer(asking, desk),
             Message::Do(deed) => self.does(deed, desk),
             Message::Raise(leaf) => desk.raise(leaf),
@@ -755,6 +776,11 @@ impl App for Files {
             Command::new(Icon::Up, "Go to the folder above", Message::Up).on(alt(Key::Up)),
             Command::new(Icon::Pencil, "Type a path", Message::TypeAPath)
                 .on(control(Key::Letter('l'))),
+            Command::new(
+                Icon::Network,
+                "Connect to a share",
+                Message::Net(Net::Connect),
+            ),
             Command::new(
                 Icon::Search,
                 "Find in this folder",

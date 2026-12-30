@@ -423,7 +423,28 @@ impl Files {
                 .iter()
                 .all(|trouble| trouble.why == Why::Denied);
 
-        if let Some(work) = work.filter(|_| is_denied && self.admin.helper().is_none()) {
+        let is_on_a_share = self.shares.hold(self.shown().path());
+
+        if let Some(Work::Bin(paths)) = &work
+            && is_denied
+            && is_on_a_share
+        {
+            let unbinned: Vec<Trouble> = paths
+                .iter()
+                .map(|path| Trouble {
+                    told: String::new(),
+                    why: Why::NotBinned(path.clone()),
+                })
+                .collect();
+
+            self.tell_what_failed(&unbinned, desk);
+            self.leave_once_done(desk);
+            return;
+        }
+
+        if let Some(work) =
+            work.filter(|_| is_denied && !is_on_a_share && self.admin.helper().is_none())
+        {
             self.offer_an_administrator(Pending::Do(work), desk);
             self.leave_once_done(desk);
             return;

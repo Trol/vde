@@ -3,7 +3,7 @@ use std::{
     env,
     io::{self, BufReader, Read, Write},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{
         Arc,
         mpsc::{Receiver, Sender, channel},
@@ -21,6 +21,7 @@ use crate::{
     error::{Error, Result},
     folder::Folder,
     said,
+    share::{self, ToJoin},
     trouble::Trouble,
     work::{Outcome, Work},
 };
@@ -30,6 +31,12 @@ enum Request {
     Read(u64, #[serde(with = "said::path")] PathBuf),
     Do(u64, Work),
     Stop(u64),
+}
+
+#[derive(Deserialize, Serialize)]
+enum Errand {
+    Join(ToJoin),
+    PartWith(#[serde(with = "said::path")] PathBuf),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -48,21 +55,7 @@ pub struct Helper {
 
 impl Helper {
     pub fn started(told: impl Fn(Answer) -> bool + Send + 'static) -> Result<Self> {
-        let refused = |source| Error::NotHelped { source };
-        let program = env::current_exe()
-            .map_err(refused)?
-            .with_file_name("vde-helper");
-        let mut child = Command::new("pkexec")
-            .arg("--disable-internal-agent")
-            .arg(program)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(refused)?;
-        let (Some(into), Some(from)) = (child.stdin.take(), child.stdout.take()) else {
-            return Err(refused(io::ErrorKind::BrokenPipe.into()));
-        };
+        let (mut child, into, from) = started_with(&[])?;
         let helper = Self::over(from, into, told);
 
         thread::spawn(move || child.wait());
@@ -164,6 +157,58 @@ pub fn serve(from: impl Read, into: impl Write + Send + 'static) -> Result<()> {
     }
 
     Ok(())
+}
+
+pub fn join(to_join: ToJoin) -> std::result::Result<PathBuf, Trouble> {
+    run(&Errand::Join(to_join))
+}
+
+pub fn part_with(share: PathBuf) -> std::result::Result<PathBuf, Trouble> {
+    run(&Errand::PartWith(share))
+}
+
+pub fn serve_shares(mut from: impl Read, mut into: impl Write) -> Result<()> {
+    let done = match hear(&mut from)? {
+        Errand::Join(to_join) => to_join.join(),
+        Errand::PartWith(path) => share::part_with(&path).map(|()| path),
+    };
+
+    say(&mut into, &done.map_err(Trouble::from))
+}
+
+fn run(errand: &Errand) -> std::result::Result<PathBuf, Trouble> {
+    const DISMISSED: i32 = 126;
+    const REFUSED: i32 = 127;
+
+    let (mut child, mut into, mut from) = started_with(&["shares"])?;
+    let answer = say(&mut into, errand).and_then(|()| hear(&mut from));
+    let ended = child.wait().ok().and_then(|ended| ended.code());
+
+    match (answer, ended) {
+        (Err(_), Some(DISMISSED | REFUSED)) => Err(Error::NotAllowed.into()),
+        (answer, _) => answer?,
+    }
+}
+
+fn started_with(arguments: &[&str]) -> Result<(Child, ChildStdin, ChildStdout)> {
+    let refused = |source| Error::NotHelped { source };
+    let program = env::current_exe()
+        .map_err(refused)?
+        .with_file_name("vde-helper");
+    let mut child = Command::new("pkexec")
+        .arg("--disable-internal-agent")
+        .arg(program)
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(refused)?;
+
+    match (child.stdin.take(), child.stdout.take()) {
+        (Some(into), Some(from)) => Ok((child, into, from)),
+        _ => Err(refused(io::ErrorKind::BrokenPipe.into())),
+    }
 }
 
 fn say(into: &mut impl Write, said: &impl Serialize) -> Result<()> {
