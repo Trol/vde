@@ -147,7 +147,7 @@ fn floor_under(theme: &Theme) -> Rgb {
     }
 }
 
-fn legible(colour: Rgb, behind: Rgb, least: f32) -> Rgb {
+pub fn legible(colour: Rgb, behind: Rgb, least: f32) -> Rgb {
     const STEPS: u8 = 20;
 
     let toward = if contrast(WHITE, behind) > contrast(BLACK, behind) {

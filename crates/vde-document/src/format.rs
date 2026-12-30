@@ -55,6 +55,39 @@ impl Ending {
         }
     }
 
+    #[must_use]
+    pub fn applied_to(self, text: &Rope) -> Rope {
+        let mut changed = String::with_capacity(text.len() + text.lines());
+        let mut follows_a_return = false;
+
+        for chunk in text.chunks(0..text.len()) {
+            for piece in chunk.split_inclusive('\n') {
+                let Some(line) = piece.strip_suffix('\n') else {
+                    changed.push_str(piece);
+                    follows_a_return = piece.ends_with('\r');
+                    continue;
+                };
+
+                changed.push_str(line);
+
+                let has_a_return = line.ends_with('\r') || line.is_empty() && follows_a_return;
+
+                match (self, has_a_return) {
+                    (Self::CrLf, false) => changed.push('\r'),
+                    (Self::Lf | Self::Cr, true) => {
+                        changed.pop();
+                    }
+                    _ => {}
+                }
+
+                changed.push('\n');
+                follows_a_return = false;
+            }
+        }
+
+        Rope::from(&*changed).with_tab_stop(text.tab_stop())
+    }
+
     fn of(text: &str) -> Self {
         match text.find('\n') {
             Some(at) if text[..at].ends_with('\r') => Self::CrLf,
@@ -179,6 +212,7 @@ fn of_utf16(bytes: &[u8], is_big: bool) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::{Encoding, Ending, Error, Format, decoded, encoded};
+    use crate::rope::Rope;
 
     fn utf16(text: &str, is_big: bool) -> Vec<u8> {
         std::iter::once(0xfeff)
@@ -217,6 +251,21 @@ mod tests {
             assert_eq!(format.ending, ending, "{bytes:?}");
             assert_eq!(written, bytes, "{bytes:?}");
         }
+    }
+
+    #[test]
+    fn line_endings_are_made_all_one_kind_however_they_were_mixed() {
+        let long = "a line of the text\r\n".repeat(500);
+        let mixed = Rope::from(&*format!("one\ntwo\r\n{long}three\r\n\nfour\r"));
+        let held = |text: &Rope| text.slice(0..text.len());
+        let with_returns = Ending::CrLf.applied_to(&mixed);
+        let without = Ending::Lf.applied_to(&mixed);
+
+        assert_eq!(
+            held(&with_returns),
+            held(&mixed).replace("\r\n", "\n").replace('\n', "\r\n")
+        );
+        assert_eq!(held(&without), held(&mixed).replace("\r\n", "\n"));
     }
 
     #[test]

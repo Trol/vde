@@ -331,6 +331,9 @@ pub struct Editor {
     #[serde(rename = "numbers")]
     pub is_numbered: bool,
     pub zoom: u32,
+    pub tab_width: u32,
+    #[serde(rename = "spaces")]
+    pub uses_spaces: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -594,8 +597,10 @@ impl Default for Editor {
     fn default() -> Self {
         Self {
             wraps: true,
-            is_numbered: false,
+            is_numbered: true,
             zoom: Self::USUAL,
+            tab_width: Self::USUAL_TAB_WIDTH,
+            uses_spaces: false,
         }
     }
 }
@@ -604,6 +609,7 @@ impl Editor {
     pub const SMALLEST: u32 = 50;
     pub const USUAL: u32 = 100;
     pub const LARGEST: u32 = 300;
+    pub const USUAL_TAB_WIDTH: u32 = 4;
 
     pub fn zoomed(&self) -> u32 {
         self.zoom.clamp(Self::SMALLEST, Self::LARGEST)

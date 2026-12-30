@@ -39,6 +39,7 @@ members = [
     "crates/vde-status",
     "crates/vde-stream",
     "crates/vde-supervisor",
+    "crates/vde-syntax",
     "crates/vde-text",
     "crates/vde-theme",
     "crates/vde-toolkit",
@@ -129,6 +130,7 @@ vde-shares = { version = "0.1.0", path = "crates/vde-shares" }
 vde-status = { version = "0.1.0", path = "crates/vde-status" }
 vde-stream = { version = "0.1.0", path = "crates/vde-stream" }
 vde-supervisor = { version = "0.1.0", path = "crates/vde-supervisor" }
+vde-syntax = { version = "0.1.0", path = "crates/vde-syntax" }
 vde-text = { version = "0.1.0", path = "crates/vde-text" }
 vde-theme = { version = "0.1.0", path = "crates/vde-theme" }
 vde-toolkit = { version = "0.1.0", path = "crates/vde-toolkit" }

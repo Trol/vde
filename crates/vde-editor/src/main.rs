@@ -2,6 +2,7 @@ mod app;
 mod disk;
 mod error;
 mod keeper;
+mod remembered;
 mod seeker;
 mod view;
 

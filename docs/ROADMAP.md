@@ -182,11 +182,10 @@ the settings say so. For one in a sandbox it is a wall.
 
 - [S] `vde-shot`: a sign that counts down while a picture waits, pictures kept as JPEG or WebP and the part that was taken last offered again.
 - [M] `vde-shot`: a film of the screen or of a part kept as a file.
-- [M] `vde-editor`: colours for the syntax of programs and data.
 - [M] `vde-editor`: what was open and not saved comes back after the program or the session ended without asking.
 - [M] `vde-editor`: text from right to left and scripts that join their letters, and emoji of several parts as one. The many-lines element
   writes letter after letter into cells now.
-- [S] `vde-editor`: the width of tabs chosen, and spaces instead of tabs.
+- [S] `vde-editor`: colours past the first 16 KiB of a line, and what such a line opens carried to the lines below.
 - [S] `vde-editor`: files that are not UTF-8 or UTF-16, such as Latin-1, read and written once the person says what they are.
 - [S] `vde-files`: folders that open while something is held over them, and the bins of other drives in one.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.

@@ -2,7 +2,11 @@ use std::{collections::VecDeque, ops::Range};
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{format::Ending, rope::Rope, span::TAB};
+use crate::{
+    format::Ending,
+    manners::{Indentation, Manners},
+    rope::Rope,
+};
 
 const STEPS_KEPT: usize = 10_000;
 
@@ -23,6 +27,9 @@ pub enum Action {
     Delete { by_word: bool },
     Indent,
     Outdent,
+    Comment,
+    Double,
+    MoveLines { is_up: bool },
     Cut,
     Undo,
     Redo,
@@ -32,6 +39,7 @@ pub enum Action {
 struct Step {
     text: Rope,
     selection: Selection,
+    ending: Ending,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +62,9 @@ pub struct Document {
     selection: Selection,
     ending: Ending,
     saved: Rope,
+    saved_ending: Ending,
+    indentation: Indentation,
+    manners: Manners,
     done: VecDeque<Step>,
     undone: Vec<Step>,
     joins: Option<Join>,
@@ -100,6 +111,12 @@ impl Document {
     pub fn of(text: Rope, ending: Ending) -> Self {
         Self {
             saved: text.clone(),
+            saved_ending: ending,
+            indentation: Indentation {
+                stop: text.tab_stop(),
+                uses_spaces: false,
+            },
+            manners: Manners::default(),
             text,
             ending,
             selection: Selection::default(),
@@ -126,6 +143,40 @@ impl Document {
         self.ending = ending;
     }
 
+    pub const fn indentation(&self) -> Indentation {
+        self.indentation
+    }
+
+    pub fn indents_by(&mut self, indentation: Indentation) {
+        self.indentation = indentation;
+        self.text = self.text.clone().with_tab_stop(indentation.stop);
+        self.joins = None;
+    }
+
+    pub fn follows_the_manners_of(&mut self, manners: Manners) {
+        self.manners = manners;
+    }
+
+    pub fn ends_lines_anew(&mut self, text: Rope, ending: Ending) {
+        let place = |at: usize| {
+            let line = self.text.line_of(at);
+            let along = at.saturating_sub(self.text.line_start(line));
+
+            text.floor_to_a_shown_letter((text.line_start(line) + along).min(text.line_end(line)))
+        };
+        let selection = Selection {
+            anchor: place(self.selection.anchor),
+            head: place(self.selection.head),
+        };
+
+        self.keep_a_step();
+        self.joins = None;
+        self.text = text.with_tab_stop(self.indentation.stop);
+        self.ending = ending;
+        self.selection = selection;
+        self.followed += 1;
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             text: self.text.clone(),
@@ -135,11 +186,12 @@ impl Document {
     }
 
     pub fn is_modified(&self) -> bool {
-        !self.text.is_the_same_as(&self.saved)
+        !self.text.is_the_same_as(&self.saved) || self.ending != self.saved_ending
     }
 
-    pub fn is_saved_as(&mut self, saved: &Rope) {
+    pub fn is_saved_as(&mut self, saved: &Rope, ending: Ending) {
         self.saved = saved.clone();
+        self.saved_ending = ending;
         self.joins = None;
     }
 
@@ -170,6 +222,9 @@ impl Document {
             Action::Delete { by_word } => self.delete(by_word),
             Action::Indent => self.indent(),
             Action::Outdent => self.outdent(),
+            Action::Comment => self.comment(),
+            Action::Double => self.double(),
+            Action::MoveLines { is_up } => self.move_lines(is_up),
             Action::Cut => self.replace(self.selection.range(), ""),
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
@@ -225,7 +280,7 @@ impl Document {
 
         let head = text.floor_to_a_shown_letter(self.selection.head);
 
-        self.text = text;
+        self.text = text.with_tab_stop(self.indentation.stop);
         self.selection = Selection::at(head);
         self.followed += 1;
     }
@@ -248,6 +303,7 @@ impl Document {
         self.done.push_back(Step {
             text: self.text.clone(),
             selection: self.selection,
+            ending: self.ending,
         });
     }
 
@@ -295,10 +351,47 @@ impl Document {
     fn start_a_line(&mut self) {
         let chosen = self.selection.range();
         let line = self.text.line_of(chosen.start);
+        let start = self.text.line_start(line);
         let indented = self.text.start_of_the_text_in(line).min(chosen.start);
-        let indent = self.text.slice(self.text.line_start(line)..indented);
+        let indent = self.text.slice(start..indented);
+        let opened = self
+            .last_letter_before(start..chosen.start)
+            .filter(|letter| self.manners.goes_in_after.contains(letter));
 
-        self.paste(&format!("\n{indent}"));
+        let Some(opened) = opened else {
+            self.paste(&format!("\n{indent}"));
+            return;
+        };
+
+        let step = self.indentation.step();
+        let closes = closer_of(opened)
+            .is_some_and(|closer| self.text.byte(chosen.end).map(char::from) == Some(closer));
+
+        if closes {
+            let after = self.ending.text().len() + indent.len();
+
+            self.paste(&format!("\n{indent}{step}\n{indent}"));
+            self.selection = Selection::at(self.selection.head - after);
+        } else {
+            self.paste(&format!("\n{indent}{step}"));
+        }
+    }
+
+    fn last_letter_before(&self, within: Range<usize>) -> Option<char> {
+        let mut at = within.end;
+
+        while at > within.start {
+            let before = self.text.previous_letter(at);
+            let letter = self.text.slice(before..at);
+
+            if !letter.trim().is_empty() {
+                return letter.chars().next();
+            }
+
+            at = before;
+        }
+
+        None
     }
 
     fn erase(&mut self, by_word: bool) {
@@ -371,9 +464,17 @@ impl Document {
 
     fn indent(&mut self) {
         let chosen = self.selection.range();
+        let step = self.indentation.step();
 
         if self.text.line_of(chosen.start) == self.text.line_of(chosen.end) {
-            self.type_in("\t");
+            let wide = self.indentation.stop.columns();
+            let typed = if self.indentation.uses_spaces {
+                " ".repeat(wide - self.text.column_of(chosen.start) % wide)
+            } else {
+                step
+            };
+
+            self.type_in(&typed);
             return;
         }
 
@@ -381,7 +482,7 @@ impl Document {
             let blank = if line.trim_end_matches('\r').is_empty() {
                 ""
             } else {
-                "\t"
+                &step
             };
 
             format!("{blank}{line}")
@@ -389,25 +490,156 @@ impl Document {
     }
 
     fn outdent(&mut self) {
+        let wide = self.indentation.stop.columns();
+
         self.each_line_chosen(|line| {
             let spaces = line.len() - line.trim_start_matches(' ').len();
             let taken = if line.starts_with('\t') {
                 1
             } else {
-                spaces.min(TAB)
+                spaces.min(wide)
             };
 
             line[taken..].to_owned()
         });
     }
 
+    fn comment(&mut self) {
+        match (self.manners.line_comment, self.manners.block_comment) {
+            (Some(marker), _) => self.comment_line_by_line(marker),
+            (None, Some((open, close))) => self.comment_around(open, close),
+            (None, None) => {}
+        }
+    }
+
+    fn comment_line_by_line(&mut self, marker: &str) {
+        let block = self.text.slice(self.lines_chosen());
+        let written = || block.split('\n').filter(|line| !line.trim().is_empty());
+        let are_commented = written().next().is_some()
+            && written().all(|line| line.trim_start().starts_with(marker));
+
+        if are_commented {
+            self.each_line_chosen(|line| {
+                let (indent, rest) = line.split_at(indent_of(line));
+
+                match rest.strip_prefix(marker) {
+                    Some(rest) => format!("{indent}{}", rest.strip_prefix(' ').unwrap_or(rest)),
+                    None => line.to_owned(),
+                }
+            });
+            return;
+        }
+
+        let least = written().map(indent_of).min();
+        let is_one_blank_line = least.is_none() && !block.contains('\n');
+
+        self.each_line_chosen(|line| {
+            if line.trim().is_empty() && !is_one_blank_line {
+                return line.to_owned();
+            }
+
+            let (indent, rest) = line.split_at(least.unwrap_or_else(|| indent_of(line)));
+
+            format!("{indent}{marker} {rest}")
+        });
+    }
+
+    fn comment_around(&mut self, open: &str, close: &str) {
+        let lines = self.lines_chosen();
+        let block = self.text.slice(lines.clone());
+        let (indent, rest) = block.split_at(block.len() - block.trim_start().len());
+        let written = rest.trim_end();
+        let after = &rest[written.len()..];
+        let inside = written
+            .strip_prefix(open)
+            .and_then(|rest| rest.strip_suffix(close));
+
+        let changed = match inside {
+            Some(inside) => {
+                let inside = inside.strip_prefix(' ').unwrap_or(inside);
+                let inside = inside.strip_suffix(' ').unwrap_or(inside);
+
+                format!("{indent}{inside}{after}")
+            }
+
+            None => format!("{indent}{open} {written} {close}{after}"),
+        };
+
+        self.change_lines(lines, &changed);
+    }
+
+    fn double(&mut self) {
+        let block = self.lines_chosen();
+        let copy = [self.ending.text(), &self.text.slice(block.clone())].concat();
+
+        self.keep_a_step();
+        self.joins = None;
+        self.text = self.text.replaced(block.end..block.end, &copy);
+        self.selection = Selection {
+            anchor: self.selection.anchor + copy.len(),
+            head: self.selection.head + copy.len(),
+        };
+        self.select(self.selection);
+        self.followed += 1;
+    }
+
+    fn move_lines(&mut self, is_up: bool) {
+        let block = self.lines_chosen();
+        let (first, last) = (self.text.line_of(block.start), self.text.line_of(block.end));
+        let is_at_the_end = if is_up {
+            first == 0
+        } else {
+            last + 1 >= self.text.lines() || self.text.line_start(last + 1) == self.text.len()
+        };
+
+        if is_at_the_end {
+            return;
+        }
+
+        let (upper, lower) = if is_up {
+            let above = self.text.line_start(first - 1)..self.text.line_end(first - 1);
+
+            (above, block)
+        } else {
+            let below = self.text.line_start(last + 1)..self.text.line_end(last + 1);
+
+            (block, below)
+        };
+        let between = self.text.slice(upper.end..lower.start);
+        let (above, below) = (
+            self.text.slice(upper.clone()),
+            self.text.slice(lower.clone()),
+        );
+        let moved = |at: usize| {
+            if is_up {
+                at.saturating_sub(above.len() + between.len())
+            } else {
+                at + below.len() + between.len()
+            }
+        };
+        let selection = Selection {
+            anchor: moved(self.selection.anchor),
+            head: moved(self.selection.head),
+        };
+        let changed = [below.as_str(), &between, &above].concat();
+
+        self.keep_a_step();
+        self.joins = None;
+        self.text = self.text.replaced(upper.start..lower.end, &changed);
+        self.select(selection);
+        self.followed += 1;
+    }
+
     fn each_line_chosen(&mut self, changed: impl Fn(&str) -> String) {
         let block = self.lines_chosen();
         let before = self.text.slice(block.clone());
         let after: Vec<String> = before.split('\n').map(changed).collect();
-        let after = after.join("\n");
 
-        if after == before {
+        self.change_lines(block, &after.join("\n"));
+    }
+
+    fn change_lines(&mut self, block: Range<usize>, after: &str) {
+        if after == self.text.slice(block.clone()) {
             return;
         }
 
@@ -416,7 +648,7 @@ impl Document {
 
         self.keep_a_step();
         self.joins = None;
-        self.text = self.text.replaced(block.clone(), &after);
+        self.text = self.text.replaced(block.clone(), after);
 
         let end = block.start + after.len();
 
@@ -436,8 +668,12 @@ impl Document {
         };
 
         self.undone.push(Step {
-            text: std::mem::replace(&mut self.text, step.text),
+            text: std::mem::replace(
+                &mut self.text,
+                step.text.with_tab_stop(self.indentation.stop),
+            ),
             selection: std::mem::replace(&mut self.selection, step.selection),
+            ending: std::mem::replace(&mut self.ending, step.ending),
         });
         self.joins = None;
         self.followed += 1;
@@ -449,18 +685,40 @@ impl Document {
         };
 
         self.done.push_back(Step {
-            text: std::mem::replace(&mut self.text, step.text),
+            text: std::mem::replace(
+                &mut self.text,
+                step.text.with_tab_stop(self.indentation.stop),
+            ),
             selection: std::mem::replace(&mut self.selection, step.selection),
+            ending: std::mem::replace(&mut self.ending, step.ending),
         });
         self.joins = None;
         self.followed += 1;
     }
 }
 
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start_matches([' ', '\t']).len()
+}
+
+const fn closer_of(opener: char) -> Option<char> {
+    match opener {
+        '{' => Some('}'),
+        '(' => Some(')'),
+        '[' => Some(']'),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Action, Document, Selection};
-    use crate::{format::Ending, rope::Rope};
+    use crate::{
+        format::Ending,
+        manners::{Indentation, Manners},
+        rope::Rope,
+        span::TabStop,
+    };
 
     fn document(text: &str) -> Document {
         Document::of(Rope::from(text), Ending::Lf)
@@ -591,7 +849,7 @@ mod tests {
 
         let saved = document.text().clone();
 
-        document.is_saved_as(&saved);
+        document.is_saved_as(&saved, Ending::CrLf);
 
         assert!(!document.is_modified());
 
@@ -627,6 +885,206 @@ mod tests {
         document.apply(Action::Indent);
 
         assert_eq!(held(&document), "o\tne\n\ntwo\nthree");
+    }
+
+    const RUST: Manners = Manners {
+        line_comment: Some("//"),
+        block_comment: Some(("/*", "*/")),
+        goes_in_after: &['{', '(', '['],
+    };
+
+    const FOUR_SPACES: Indentation = Indentation {
+        stop: TabStop::Four,
+        uses_spaces: true,
+    };
+
+    #[test]
+    fn a_line_after_what_opens_stands_one_step_further_in_and_what_closes_goes_below() {
+        let mut document = document("fn f() {}\nif x {  \n  plain");
+
+        document.follows_the_manners_of(RUST);
+        document.indents_by(FOUR_SPACES);
+        selected(&mut document, 8, 8);
+        document.apply(Action::Newline);
+
+        assert_eq!(held(&document), "fn f() {\n    \n}\nif x {  \n  plain");
+        assert_eq!(document.selection(), Selection::at(13));
+
+        let end = document.text().line_end(3);
+
+        selected(&mut document, end, end);
+        document.apply(Action::Newline);
+
+        assert!(held(&document).contains("if x {  \n    \n  plain"));
+
+        document.follows_the_manners_of(Manners::default());
+        document.apply(Action::Undo);
+        document.apply(Action::Undo);
+        selected(&mut document, 8, 8);
+        document.apply(Action::Newline);
+
+        assert_eq!(held(&document), "fn f() {\n}\nif x {  \n  plain");
+    }
+
+    #[test]
+    fn a_new_line_between_brackets_keeps_the_endings_of_the_text() {
+        let mut document = Document::of(Rope::from("a {}\r\n"), Ending::CrLf);
+
+        document.follows_the_manners_of(RUST);
+        selected(&mut document, 3, 3);
+        document.apply(Action::Newline);
+
+        assert_eq!(held(&document), "a {\r\n\t\r\n}\r\n");
+        assert_eq!(document.selection(), Selection::at(6));
+    }
+
+    #[test]
+    fn a_tab_is_spaces_up_to_the_next_stop_where_the_text_uses_them() {
+        let mut document = document("ab\n  cd\nef");
+
+        document.indents_by(FOUR_SPACES);
+        selected(&mut document, 2, 2);
+        document.apply(Action::Indent);
+
+        assert_eq!(held(&document), "ab  \n  cd\nef");
+
+        let end = document.text().len();
+
+        selected(&mut document, 0, end);
+        document.apply(Action::Indent);
+
+        assert_eq!(held(&document), "    ab  \n      cd\n    ef");
+
+        document.apply(Action::Outdent);
+
+        assert_eq!(held(&document), "ab  \n  cd\nef");
+    }
+
+    #[test]
+    fn lines_are_commented_out_and_in_again_at_the_least_indented_of_them() {
+        let text = "fn f() {\n    one();\n\n        two();\n}";
+        let mut document = document(text);
+
+        document.follows_the_manners_of(RUST);
+        selected(&mut document, 13, 31);
+        document.apply(Action::Comment);
+
+        assert_eq!(
+            held(&document),
+            "fn f() {\n    // one();\n\n    //     two();\n}"
+        );
+
+        document.apply(Action::Comment);
+
+        assert_eq!(held(&document), text);
+
+        selected(&mut document, 0, 0);
+        document.apply(Action::Comment);
+
+        assert!(held(&document).starts_with("// fn f() {\n"));
+        assert_eq!(document.selection(), Selection::at(3));
+
+        document.apply(Action::Undo);
+
+        assert_eq!(held(&document), text);
+    }
+
+    #[test]
+    fn what_has_no_comment_to_the_end_of_a_line_is_wrapped_in_one() {
+        let mut document = document("  <p>\n  </p>\nnext");
+
+        document.follows_the_manners_of(Manners {
+            block_comment: Some(("<!--", "-->")),
+            ..Manners::default()
+        });
+        selected(&mut document, 0, 12);
+        document.apply(Action::Comment);
+
+        assert_eq!(held(&document), "  <!-- <p>\n  </p> -->\nnext");
+
+        document.apply(Action::Comment);
+
+        assert_eq!(held(&document), "  <p>\n  </p>\nnext");
+
+        document.follows_the_manners_of(Manners::default());
+        document.apply(Action::Comment);
+
+        assert_eq!(held(&document), "  <p>\n  </p>\nnext");
+    }
+
+    #[test]
+    fn a_line_is_doubled_below_and_the_cursor_goes_with_the_copy() {
+        let mut document = document("one\ntwo");
+
+        selected(&mut document, 1, 1);
+        document.apply(Action::Double);
+
+        assert_eq!(held(&document), "one\none\ntwo");
+        assert_eq!(document.selection(), Selection::at(5));
+
+        selected(&mut document, 0, 10);
+        document.apply(Action::Double);
+
+        assert_eq!(held(&document), "one\none\ntwo\none\none\ntwo");
+    }
+
+    #[test]
+    fn lines_change_places_with_their_neighbour_and_stay_within_the_text() {
+        let mut document = Document::of(Rope::from("one\r\ntwo\r\nthree\r\n"), Ending::CrLf);
+
+        selected(&mut document, 6, 6);
+        document.apply(Action::MoveLines { is_up: true });
+
+        assert_eq!(held(&document), "two\r\none\r\nthree\r\n");
+        assert_eq!(document.selection(), Selection::at(1));
+
+        document.apply(Action::MoveLines { is_up: true });
+
+        assert_eq!(held(&document), "two\r\none\r\nthree\r\n");
+
+        document.apply(Action::MoveLines { is_up: false });
+        document.apply(Action::MoveLines { is_up: false });
+
+        assert_eq!(held(&document), "one\r\nthree\r\ntwo\r\n");
+        assert_eq!(document.selection(), Selection::at(13));
+
+        document.apply(Action::MoveLines { is_up: false });
+
+        assert_eq!(held(&document), "one\r\nthree\r\ntwo\r\n");
+
+        selected(&mut document, 0, 8);
+        document.apply(Action::MoveLines { is_up: false });
+
+        assert_eq!(held(&document), "two\r\none\r\nthree\r\n");
+        assert_eq!(document.selection().range(), 5..13);
+    }
+
+    #[test]
+    fn line_endings_are_changed_in_one_step_that_is_undone_with_them() {
+        let mut document = document("one\ntwo\n");
+
+        selected(&mut document, 5, 5);
+
+        let changed = Ending::CrLf.applied_to(document.text());
+
+        document.ends_lines_anew(changed, Ending::CrLf);
+
+        assert_eq!(held(&document), "one\r\ntwo\r\n");
+        assert_eq!(document.selection(), Selection::at(6));
+        assert!(document.is_modified());
+
+        document.apply(Action::Undo);
+
+        assert_eq!(held(&document), "one\ntwo\n");
+        assert_eq!(document.ending(), Ending::Lf);
+        assert!(!document.is_modified());
+
+        let none = Document::of(Rope::from("x"), Ending::Lf);
+        let mut alone = none.clone();
+
+        alone.ends_lines_anew(Ending::CrLf.applied_to(none.text()), Ending::CrLf);
+
+        assert!(alone.is_modified());
     }
 
     #[test]

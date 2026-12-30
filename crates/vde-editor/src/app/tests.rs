@@ -2,15 +2,23 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process,
+    sync::mpsc::channel,
 };
 
 use vde_toolkit::{
     App, Desk, Element, TabAsked,
-    document::{Action, Encoding, Ending, Selection},
+    config::Settings,
+    document::{Action, Encoding, Ending, Indentation, Selection, TabStop},
+    syntax::Language,
     widgets::TabId,
 };
 
 use super::{Bar, Editor, Job, Message, State, Warning};
+use crate::{
+    keeper::{Keep, Keeper},
+    remembered::Remembered,
+    view,
+};
 
 struct Folder(PathBuf);
 
@@ -43,8 +51,12 @@ impl Drop for Folder {
 
 impl Trial {
     fn new() -> Self {
+        let mut editor = Editor::opening(Vec::new());
+
+        editor.remembered_at = None;
+
         Self {
-            editor: Editor::opening(Vec::new()),
+            editor,
             desk: Desk::default(),
         }
     }
@@ -537,4 +549,203 @@ fn a_file_in_two_bytes_a_letter_stays_one() {
     trial.say(Message::Save);
 
     assert_eq!(fs::read(&path).unwrap(), b"\xff\xfeo\0h\0i\0");
+}
+
+#[test]
+fn the_language_is_told_by_the_file_and_one_chosen_by_hand_is_remembered_for_it() {
+    let folder = Folder::new("language");
+    let path = folder.holds("run", "#!/bin/sh\necho one\n");
+    let place = folder.0.join("state/languages");
+    let (keeps, kept) = channel();
+    let mut trial = Trial::new();
+
+    trial.editor.remembered_at = Some(place.clone());
+    trial.editor.keeper = Some(Keeper::over(keeps));
+    trial.editor.open(path.clone());
+    trial.run();
+
+    assert_eq!(trial.editor.sheet().language(), Language::Shell);
+    assert!(trial.editor.sheet().colouring.is_some());
+
+    trial.say(Message::Choose(Some(Language::Python)));
+
+    assert_eq!(trial.editor.sheet().language(), Language::Python);
+
+    let real = fs::canonicalize(&path).unwrap();
+
+    assert_eq!(
+        kept.try_recv(),
+        Ok(Keep::Language {
+            path: real.clone(),
+            language: Some(Language::Python),
+        })
+    );
+
+    let mut remembered = Remembered::default();
+
+    remembered.remember(&real, Some(Language::Python));
+    remembered.save_to(&place).unwrap();
+
+    let mut again = Trial::new();
+
+    again.editor.remembered_at = Some(place);
+    again.editor.open(path);
+    again.run();
+
+    assert_eq!(again.editor.sheet().language(), Language::Python);
+
+    again.say(Message::Choose(None));
+
+    assert_eq!(again.editor.sheet().language(), Language::Shell);
+
+    again.say(Message::Choose(Some(Language::Plain)));
+
+    assert!(again.editor.sheet().colouring.is_none());
+}
+
+#[test]
+fn a_text_that_is_saved_under_a_name_takes_its_language_from_it() {
+    let folder = Folder::new("saved-language");
+    let mut trial = Trial::new();
+
+    trial.typed("fn main() {}");
+
+    assert_eq!(trial.editor.sheet().language(), Language::Plain);
+
+    trial.say(Message::Save);
+    trial.choose(Some(folder.0.join("main.rs")));
+
+    assert_eq!(trial.editor.sheet().language(), Language::Rust);
+    assert!(trial.editor.sheet().colouring.is_some());
+}
+
+#[test]
+fn what_is_sought_among_the_languages_stands_with_what_begins_so_first() {
+    let names = |sought| {
+        view::languages_found(sought)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(names("")[..4], ["Automatic", "Plain text", "Assembly", "C"]);
+    assert_eq!(names("").len(), Language::ALL.len() + 2);
+    assert_eq!(names("sh"), ["Shell", "Fish", "PowerShell"]);
+
+    let mut trial = Trial::new();
+
+    trial.say(Message::SeekLanguage("rus".to_owned()));
+    trial.say(Message::ChooseTheFirstFound);
+
+    assert_eq!(trial.editor.sheet().language(), Language::Rust);
+}
+
+#[test]
+fn tabs_or_spaces_are_taken_from_the_file_and_changed_by_hand() {
+    let folder = Folder::new("indented");
+    let spaced = folder.holds("a.py", "def f():\n  if x:\n    pass\n");
+    let tabbed = folder.holds("b.c", "int f() {\n\treturn 0;\n}\n");
+    let (keeps, kept) = channel();
+    let mut trial = Trial::opening(&spaced);
+
+    trial.editor.keeper = Some(Keeper::over(keeps));
+
+    let indented = |trial: &Trial| trial.editor.sheet().document.indentation();
+
+    assert_eq!(
+        indented(&trial),
+        Indentation {
+            stop: TabStop::Two,
+            uses_spaces: true,
+        }
+    );
+
+    trial.editor.open(tabbed);
+    trial.run();
+
+    assert_eq!(
+        indented(&trial),
+        Indentation {
+            stop: TabStop::Four,
+            uses_spaces: false,
+        }
+    );
+
+    let wide = Indentation {
+        stop: TabStop::Eight,
+        uses_spaces: false,
+    };
+
+    trial.say(Message::IndentBy(wide));
+
+    assert_eq!(indented(&trial), wide);
+    assert_eq!(
+        trial.editor.sheet().document.text().tab_stop(),
+        TabStop::Eight
+    );
+    assert!(matches!(
+        kept.try_recv(),
+        Ok(Keep::Settings(choice)) if choice.tab_width == 8 && !choice.uses_spaces
+    ));
+
+    let mut settings = Settings::default();
+
+    settings.editor.tab_width = 2;
+    trial.editor.settled(&settings, &mut trial.desk);
+
+    assert_eq!(indented(&trial), wide);
+
+    trial.say(Message::New);
+
+    assert_eq!(indented(&trial).stop, TabStop::Two);
+}
+
+#[test]
+fn line_endings_are_changed_and_written_as_chosen() {
+    let folder = Folder::new("endings");
+    let path = folder.holds("a.txt", "one\ntwo\n");
+    let mut trial = Trial::opening(&path);
+
+    trial.say(Message::EndLines(Ending::CrLf));
+
+    assert_eq!(trial.text(), "one\r\ntwo\r\n");
+    assert_eq!(trial.titles(), ["• a.txt"]);
+
+    trial.say(Message::Save);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "one\r\ntwo\r\n");
+    assert_eq!(trial.titles(), ["a.txt"]);
+
+    trial.edit(Action::Undo);
+
+    assert_eq!(trial.text(), "one\ntwo\n");
+    assert_eq!(trial.editor.sheet().document.ending(), Ending::Lf);
+
+    trial.say(Message::Save);
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "one\ntwo\n");
+
+    let tab = trial.editor.focused();
+    let before = trial.editor.sheet().document.text().clone();
+
+    trial.typed("x");
+    trial.say(Message::Converted {
+        tab,
+        after: Ending::CrLf.applied_to(&before),
+        before,
+        ending: Ending::CrLf,
+    });
+
+    assert_eq!(trial.editor.sheet().document.ending(), Ending::Lf);
+}
+
+#[test]
+fn line_numbers_are_shown_until_they_are_turned_off() {
+    let mut trial = Trial::new();
+
+    assert!(trial.editor.choice.is_numbered);
+
+    trial.say(Message::Numbers(false));
+
+    assert!(!trial.editor.choice.is_numbered);
 }

@@ -6,7 +6,10 @@ use std::{
 };
 
 use rustix::fs::OFlags;
-use vde_toolkit::document::{self, Format, Rope, decoded, encoded};
+use vde_toolkit::{
+    document::{self, Format, Rope, decoded, encoded},
+    syntax::Language,
+};
 use vde_work::{Asked, Choosing, Chosen, Stamp, Unsaved, Wanted, answered_by, saved};
 
 const MOST_BYTES: u64 = 1 << 30;
@@ -29,6 +32,7 @@ pub struct Held {
     pub format: Format,
     pub stamp: Option<Stamp>,
     pub real: PathBuf,
+    pub chosen: Option<Language>,
 }
 
 impl Unread {
@@ -84,6 +88,7 @@ pub fn read(path: &Path) -> Result<Held, Unread> {
         format,
         stamp: Some(stamp),
         real,
+        chosen: None,
     })
 }
 

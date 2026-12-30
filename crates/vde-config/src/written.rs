@@ -450,6 +450,14 @@ impl Settings {
                 unless_usual(&self.editor.zoom, &usual.editor.zoom),
             ),
             (
+                ["editor", "tab-width"],
+                unless_usual(&self.editor.tab_width, &usual.editor.tab_width),
+            ),
+            (
+                ["editor", "spaces"],
+                unless_usual(&self.editor.uses_spaces, &usual.editor.uses_spaces),
+            ),
+            (
                 ["pictures", "adjusted"],
                 unless_usual(&self.pictures.is_adjusted, &usual.pictures.is_adjusted),
             ),
@@ -1035,8 +1043,10 @@ mod tests {
             },
             editor: Editor {
                 wraps: false,
-                is_numbered: true,
+                is_numbered: false,
                 zoom: 150,
+                tab_width: 8,
+                uses_spaces: true,
             },
             pictures: Pictures {
                 is_adjusted: false,

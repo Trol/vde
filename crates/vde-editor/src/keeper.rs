@@ -1,23 +1,62 @@
 use std::{
+    iter,
+    path::PathBuf,
     sync::mpsc::{Sender, channel},
     thread,
 };
 
-use vde_toolkit::config::{self, Settings};
+use vde_toolkit::{
+    config::{self, Settings},
+    syntax::Language,
+};
+
+use crate::remembered::Remembered;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Keep {
+    Settings(config::Editor),
+    Language {
+        path: PathBuf,
+        language: Option<Language>,
+    },
+}
 
 #[derive(Debug)]
-pub struct Keeper(Sender<config::Editor>);
+pub struct Keeper(Sender<Keep>);
 
 impl Keeper {
-    pub fn started(failed: impl Fn(String) + Send + 'static) -> Self {
-        let (chosen, to_keep) = channel::<config::Editor>();
+    pub fn started(
+        remembered_at: Option<PathBuf>,
+        failed: impl Fn(String) + Send + 'static,
+    ) -> Self {
+        let (chosen, to_keep) = channel::<Keep>();
 
         thread::spawn(move || {
             while let Ok(first) = to_keep.recv() {
-                let editor = to_keep.try_iter().last().unwrap_or(first);
-                let kept = Settings::change(|settings| settings.editor = editor);
+                let mut editor = None;
 
-                if let Err(error) = kept {
+                for keep in iter::once(first).chain(to_keep.try_iter()) {
+                    match keep {
+                        Keep::Settings(latest) => editor = Some(latest),
+                        Keep::Language { path, language } => {
+                            let Some(place) = &remembered_at else {
+                                continue;
+                            };
+                            let mut remembered = Remembered::load_from(place);
+
+                            remembered.remember(&path, language);
+
+                            if let Err(error) = remembered.save_to(place) {
+                                failed(format!("The language was not kept: {error}"));
+                            }
+                        }
+                    }
+                }
+
+                let kept =
+                    editor.map(|editor| Settings::change(|settings| settings.editor = editor));
+
+                if let Some(Err(error)) = kept {
                     failed(format!("This was not kept: {error}"));
                 }
             }
@@ -26,7 +65,12 @@ impl Keeper {
         Self(chosen)
     }
 
-    pub fn keep(&self, editor: config::Editor) -> bool {
-        self.0.send(editor).is_ok()
+    #[cfg(test)]
+    pub const fn over(sender: Sender<Keep>) -> Self {
+        Self(sender)
+    }
+
+    pub fn keep(&self, keep: Keep) -> bool {
+        self.0.send(keep).is_ok()
     }
 }

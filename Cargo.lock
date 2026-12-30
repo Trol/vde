@@ -2813,6 +2813,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-syntax"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "vde-document",
+]
+
+[[package]]
 name = "vde-text"
 version = "0.1.0"
 dependencies = [
@@ -2843,6 +2851,7 @@ dependencies = [
  "vde-core",
  "vde-document",
  "vde-render",
+ "vde-syntax",
  "vde-theme",
  "vde-wayland",
  "vde-widgets",

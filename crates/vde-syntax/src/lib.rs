@@ -1,0 +1,24 @@
+mod brackets;
+mod code;
+mod colouring;
+mod cursor;
+mod data;
+mod language;
+mod markdown;
+mod markup;
+mod recipes;
+mod rules;
+mod scan;
+mod shell;
+mod specials;
+mod style;
+
+#[cfg(test)]
+mod tests;
+
+pub use crate::{
+    brackets::{is_in_prose, matching_bracket},
+    colouring::Colouring,
+    language::Language,
+    scan::{Kind, Span, State, scan},
+};

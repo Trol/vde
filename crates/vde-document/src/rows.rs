@@ -2,7 +2,10 @@ use std::cell::RefCell;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{rope::Rope, span::advanced};
+use crate::{
+    rope::Rope,
+    span::{TabStop, advanced},
+};
 
 const PIECE: usize = 4096;
 
@@ -68,7 +71,7 @@ impl<'a> Rows<'a> {
             *last = Cut {
                 start,
                 end,
-                rows: wrapped(&self.text.slice(start..end), columns),
+                rows: wrapped(&self.text.slice(start..end), columns, self.text.tab_stop()),
             };
         }
 
@@ -116,10 +119,12 @@ impl<'a> Rows<'a> {
             return self.text.column_of(at);
         }
 
+        let stop = self.text.tab_stop();
+
         self.text
             .chunks(row.start..at)
             .flat_map(str::chars)
-            .fold(0, advanced)
+            .fold(0, |column, letter| advanced(column, letter, stop))
     }
 
     pub fn at_column(&self, row: Row, column: usize) -> usize {
@@ -133,7 +138,7 @@ impl<'a> Rows<'a> {
         let mut reached = 0;
 
         for (at, letter) in held.grapheme_indices(true) {
-            reached = letter.chars().fold(reached, advanced);
+            reached = advanced_over(reached, letter, self.text.tab_stop());
 
             if reached > column {
                 return row.start + at;
@@ -144,7 +149,12 @@ impl<'a> Rows<'a> {
     }
 }
 
-fn wrapped(text: &str, columns: usize) -> Vec<usize> {
+fn advanced_over(column: usize, text: &str, stop: TabStop) -> usize {
+    text.chars()
+        .fold(column, |column, letter| advanced(column, letter, stop))
+}
+
+fn wrapped(text: &str, columns: usize, stop: TabStop) -> Vec<usize> {
     let columns = columns.max(1);
     let mut starts = vec![0];
     let mut row = 0;
@@ -153,7 +163,7 @@ fn wrapped(text: &str, columns: usize) -> Vec<usize> {
 
     for (at, letter) in text.grapheme_indices(true) {
         let is_blank = letter.chars().all(char::is_whitespace);
-        let mut next = letter.chars().fold(reached, advanced);
+        let mut next = advanced_over(reached, letter, stop);
 
         if next > columns && at > row && !is_blank {
             row = if after_a_space > row {
@@ -161,13 +171,13 @@ fn wrapped(text: &str, columns: usize) -> Vec<usize> {
             } else {
                 at
             };
-            reached = text[row..at].chars().fold(0, advanced);
-            next = letter.chars().fold(reached, advanced);
+            reached = advanced_over(0, &text[row..at], stop);
+            next = advanced_over(reached, letter, stop);
 
             if next > columns && at > row {
                 starts.push(row);
                 row = at;
-                next = letter.chars().fold(0, advanced);
+                next = advanced_over(0, letter, stop);
             }
 
             starts.push(row);
@@ -186,7 +196,7 @@ fn wrapped(text: &str, columns: usize) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::{PIECE, Row, Rows, wrapped};
-    use crate::rope::Rope;
+    use crate::{rope::Rope, span::TabStop};
 
     fn all(rows: &Rows<'_>) -> Vec<Row> {
         std::iter::successors(Some(rows.of(0)), |row| rows.after(*row)).collect()
@@ -219,9 +229,11 @@ mod tests {
                 "字x"
             ]
         );
-        assert_eq!(wrapped("ab cdefghij", 7), [0, 3, 10]);
-        assert_eq!(wrapped("a       b", 4), [0, 8]);
-        assert_eq!(wrapped("\t\tx", 4), [0, 2]);
+        let eight = |text, columns| wrapped(text, columns, TabStop::Eight);
+
+        assert_eq!(eight("ab cdefghij", 7), [0, 3, 10]);
+        assert_eq!(eight("a       b", 4), [0, 8]);
+        assert_eq!(eight("\t\tx", 4), [0, 2]);
     }
 
     #[test]
@@ -248,7 +260,7 @@ mod tests {
 
     #[test]
     fn a_column_of_a_row_is_a_place_and_back() {
-        let text = Rope::from("\tab漢 cd ef");
+        let text = Rope::from("\tab漢 cd ef").with_tab_stop(TabStop::Eight);
         let rows = Rows::new(&text, Some(12));
         let first = rows.of(0);
 

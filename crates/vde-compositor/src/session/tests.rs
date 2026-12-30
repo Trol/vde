@@ -355,6 +355,9 @@ fn a_helper_that_hides_itself_still_vouches_for_what_it_starts() {
     let started = next("started ");
 
     home.named.push(started);
+    wait_until("what it starts runs", || {
+        runs_from(started, &home.at("sleep"))
+    });
 
     assert_eq!(session.knows_the_process(started), Guest::Helper);
     assert_eq!(home.session().knows_the_process(started), Guest::Program);

@@ -385,6 +385,7 @@ the shell and applications    bins
         ├── vde-config        the settings file, the administrator's rules and the table of protocols
         └── vde-theme         colours, light and dark
 vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
+vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
 vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
 vde-dates             days and times in the words of the person's language
 vde-programs          desktop entries, icon themes, starting programs
@@ -499,8 +500,17 @@ Its look is vibeterm's, and its parts can be taken one by one.
 **Nothing a key does grows with the file.** The text of `vde-document` is a tree of small pieces that never change, so a change
 makes only the few pieces on the way anew and shares the rest: a snapshot costs one count, a step of undo is the text as it
 was, and a file is unchanged when its tree is the one that was saved. Each branch knows its bytes, its line breaks and how
-wide its lines are, tabs counted, so that a line and a column are found in a line of a million letters as quickly as in any
-other. Where long lines are wrapped, a line is cut into pieces of 4 KiB, and only the pieces looked at are wrapped.
+wide its lines are with tabs of 2, 4 and 8, so that a line and a column are found in a line of a million letters as quickly
+as in any other, and the width of tabs is changed at once. Where long lines are wrapped, a line is cut into pieces of 4 KiB,
+and only the pieces looked at are wrapped.
+
+**Only what is seen is coloured.** `vde-syntax` reads a text line by line: from how a line begins, such as inside a comment
+or a script of a page, and the line itself it tells what is what and how the next one begins. It keeps how every 256th line
+begins, and after a change forgets only what comes after it, which it finds by comparing the two trees. A jump far past what
+is known is shown plain while another thread catches up. Of a line only the first 16 KiB are read. The language is that of the
+name or the first line, unless one was chosen for the file, which is remembered in `$XDG_STATE_HOME/vde/languages`, the
+oldest of 500 forgotten first. The colours are made of the ready accents, for dark and for light (`CodeColours` in
+`vde-theme`), and each is read on the ground.
 
 **`vde-editor` never waits for a disk or a search while drawing.** Files are read, saved, looked at again and chosen on other
 threads, and what is sought is sought on one of its own, which gives up on a search once another is asked for. A file is

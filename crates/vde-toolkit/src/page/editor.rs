@@ -1,7 +1,9 @@
 use std::{ops::Range, sync::Arc};
 
 use vde_core::Rgb;
-use vde_document::{Row, Rows, advanced};
+use vde_document::{Row, Rows, TabStop, advanced};
+use vde_syntax::{Kind, Span, is_in_prose, matching_bracket};
+use vde_theme::CodeColours;
 use vde_widgets::{Lettered, POINTS_OF_A_CELL, Rect, Shape, Word, mixed, named};
 
 use super::{Deed, Pen, RADIUS};
@@ -14,6 +16,14 @@ use crate::{
 struct Line {
     words: Vec<Word>,
     column: usize,
+    stop: TabStop,
+}
+
+#[derive(Default)]
+struct Coloured {
+    first_line: usize,
+    spans: Vec<Vec<Span>>,
+    colours: Option<CodeColours>,
 }
 
 struct Laid<'a> {
@@ -24,7 +34,76 @@ struct Laid<'a> {
     cell: f32,
 }
 
+impl Coloured {
+    fn of_the_line(&self, line: usize) -> &[Span] {
+        line.checked_sub(self.first_line)
+            .and_then(|at| self.spans.get(at))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn colour_of(&self, kind: Kind, plain: Rgb) -> Rgb {
+        let Some(colours) = &self.colours else {
+            return plain;
+        };
+
+        match kind {
+            Kind::Comment => colours.comment,
+            Kind::String => colours.string,
+            Kind::Escape => colours.escape,
+            Kind::Number => colours.number,
+            Kind::Keyword => colours.keyword,
+            Kind::Type => colours.kind,
+            Kind::Constant => colours.constant,
+            Kind::Function => colours.function,
+            Kind::Attribute => colours.attribute,
+            Kind::Key => colours.key,
+            Kind::Operator => colours.operator,
+            Kind::Heading => colours.heading,
+            Kind::Emphasis => colours.emphasis,
+            Kind::Link => colours.link,
+            Kind::Added => colours.added,
+            Kind::Removed => colours.removed,
+        }
+    }
+}
+
 impl Line {
+    fn write_coloured(
+        &mut self,
+        text: &str,
+        along: usize,
+        row: usize,
+        mut column: usize,
+        (coloured, line, plain): (&Coloured, usize, Rgb),
+    ) -> usize {
+        let spans = coloured.of_the_line(line);
+        let first = spans.partition_point(|span| span.end <= along);
+        let end = along + text.len();
+        let mut reached = along;
+
+        for span in spans[first..].iter().take_while(|span| span.start < end) {
+            let (from, to) = (span.start.max(reached), span.end.min(end));
+
+            column = self.write(&text[reached - along..from - along], row, column, plain);
+            column = self.write(
+                &text[from - along..to - along],
+                row,
+                column,
+                coloured.colour_of(span.kind, plain),
+            );
+
+            if span.kind == Kind::Heading
+                && let Some(word) = self.words.last_mut()
+            {
+                word.is_bold = true;
+            }
+
+            reached = to;
+        }
+
+        self.write(&text[reached - along..], row, column, plain)
+    }
+
     fn write(&mut self, text: &str, row: usize, mut column: usize, colour: Rgb) -> usize {
         let mut word = String::new();
 
@@ -33,7 +112,7 @@ impl Line {
         for letter in text.chars() {
             if letter == '\t' {
                 self.end_a_word(&mut word, row, colour);
-                column = advanced(column, letter);
+                column = advanced(column, letter, self.stop);
                 self.column = column;
                 continue;
             }
@@ -44,7 +123,7 @@ impl Line {
                 letter => word.push(letter),
             }
 
-            column = advanced(column, letter);
+            column = advanced(column, letter, self.stop);
         }
 
         self.end_a_word(&mut word, row, colour);
@@ -144,7 +223,15 @@ impl<M: Clone> Pen<'_, '_, M> {
         let across = view.across.round();
         let first_column = (across / board.cell) as usize;
         let origin = board.text.x - across + first_column as f32 * board.cell;
-        let (mut written, mut numbers) = (Line::default(), Line::default());
+        let stop = text.tab_stop();
+        let coloured = self.coloured(editor, &shown);
+        let (mut written, mut numbers) = (
+            Line {
+                stop,
+                ..Line::default()
+            },
+            Line::default(),
+        );
         let mut fills = Vec::new();
         let mut caret = None;
         let mut underline = None;
@@ -201,17 +288,29 @@ impl<M: Clone> Pen<'_, '_, M> {
             let column_on_screen = |column: usize| column.saturating_sub(first_column);
             let before = text.slice(shown.start..cut);
             let after = text.slice(cut..shown.end);
+            let line_start = text.line_start(row.line);
+            let inks = (&coloured, row.line, wear.text);
+            let reached = |column, held: &str| {
+                held.chars()
+                    .fold(column, |column, letter| advanced(column, letter, stop))
+            };
 
-            written.write(&before, place, column_on_screen(base), wear.text);
+            written.write_coloured(
+                &before,
+                shown.start - line_start,
+                place,
+                column_on_screen(base),
+                inks,
+            );
 
-            let caret_column = before.chars().fold(base, advanced);
+            let caret_column = reached(base, &before);
             let mut next = caret_column;
 
             if has_the_caret {
                 let x = board.text.x + caret_column as f32 * board.cell - across;
 
                 if !composing.is_empty() {
-                    next = composing.chars().fold(next, advanced);
+                    next = reached(next, composing);
                     underline = Some(Rect::new(
                         x,
                         y + board.row - self.on.thin() - 1.0,
@@ -232,7 +331,13 @@ impl<M: Clone> Pen<'_, '_, M> {
                 }
             }
 
-            written.write(&after, place, column_on_screen(next), wear.text);
+            written.write_coloured(
+                &after,
+                cut - line_start,
+                place,
+                column_on_screen(next),
+                inks,
+            );
         }
 
         let text_area = Rect::new(
@@ -245,6 +350,10 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         for (rect, colour) in fills {
             self.on.fill(rect, colour, 0.0);
+        }
+
+        if is_focused && chosen.is_empty() {
+            self.mark_the_brackets(editor, (board, view, &coloured), (top, &shown));
         }
 
         self.write_in_cells(written.words, board, editor.share, (origin, top));
@@ -278,6 +387,76 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
+    fn coloured(&self, editor: &Editor<M>, shown: &[Row]) -> Coloured {
+        let (Some(colouring), Some(first), Some(last)) =
+            (&editor.colouring, shown.first(), shown.last())
+        else {
+            return Coloured::default();
+        };
+
+        Coloured {
+            first_line: first.line,
+            spans: colouring.lines(&editor.shown.text, first.line..last.line + 1),
+            colours: Some(CodeColours::of(self.on.wear)),
+        }
+    }
+
+    fn mark_the_brackets(
+        &mut self,
+        editor: &Editor<M>,
+        (board, view, coloured): (&Board, &Viewport, &Coloured),
+        (top, shown): (f32, &[Row]),
+    ) {
+        const LOOKED_BESIDE: usize = 4096;
+
+        let text = &editor.shown.text;
+        let rows = board.rows(text);
+        let looked_at: Vec<Range<usize>> = shown
+            .iter()
+            .map(|row| {
+                if board.columns.is_some() {
+                    return row.start..row.end;
+                }
+
+                let seen = board.shown_of(view, &rows, *row);
+                let start = seen.start.saturating_sub(LOOKED_BESIDE).max(row.start);
+                let end = (seen.end + LOOKED_BESIDE).min(row.end);
+
+                text.floor_to_a_letter(start)..text.floor_to_a_letter(end)
+            })
+            .collect();
+        let found = matching_bracket(text, editor.shown.selection.head, &looked_at, |at| {
+            let line = text.line_of(at);
+
+            is_in_prose(coloured.of_the_line(line), at - text.line_start(line))
+        });
+        let Some((one, other)) = found else {
+            return;
+        };
+        let wear = *self.on.wear;
+        let (thin, radius) = (self.on.thin(), self.on.of(3.0));
+        let lit = mixed(self.behind, wear.accent, 0.2);
+
+        for at in [one, other] {
+            let Some(place) = shown
+                .iter()
+                .position(|row| (row.start..row.end).contains(&at))
+            else {
+                continue;
+            };
+            let column = rows.column_of(shown[place], at);
+            let rect = Rect::new(
+                (board.text.x + column as f32 * board.cell - view.across.round()).round(),
+                top + place as f32 * board.row,
+                board.cell.round(),
+                board.row,
+            );
+
+            self.on.fill(rect, lit, radius);
+            self.on.border(rect, wear.accent_ink, radius, thin);
+        }
+    }
+
     fn lie_below(&self, editor: &Editor<M>, laid: &Laid<'_>, fills: &mut Vec<(Rect, Rgb)>) {
         let Laid {
             rows,
@@ -291,7 +470,12 @@ impl<M: Clone> Pen<'_, '_, M> {
         let chosen = editor.shown.selection.range();
         let base = rows.column_of(row, shown.start);
         let held = text.slice(shown.clone());
-        let column_of = |place: usize| held[..place - shown.start].chars().fold(base, advanced);
+        let stop = text.tab_stop();
+        let column_of = |place: usize| {
+            held[..place - shown.start]
+                .chars()
+                .fold(base, |column, letter| advanced(column, letter, stop))
+        };
         let mut lay = |from: usize, to: usize, colour: Rgb| {
             if to > from {
                 let fill = Rect {

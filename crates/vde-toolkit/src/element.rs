@@ -2,6 +2,7 @@ use std::{fmt, path::PathBuf, rc::Rc, sync::Arc};
 
 use vde_core::{Chord, Picture, Rgb, Secret};
 use vde_document::{Action, Needle, Snapshot};
+use vde_syntax::Colouring;
 use vde_widgets::{Entry, Icon, Measure, Number, Rect, Size, Sketch, TextField};
 
 use crate::picking::Picks;
@@ -431,6 +432,7 @@ pub struct Editor<M> {
     pub is_numbered: bool,
     pub share: f32,
     pub marked: Option<Needle>,
+    pub colouring: Option<Colouring>,
     pub takes_the_keys: bool,
     pub tall: Option<f32>,
     pub done: Turned<M, Action>,
@@ -823,6 +825,7 @@ impl<M> Element<M> {
             is_numbered: false,
             share: 1.0,
             marked: None,
+            colouring: None,
             takes_the_keys: true,
             tall: None,
             done: Rc::new(done),

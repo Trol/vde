@@ -1,13 +1,17 @@
 use std::rc::Rc;
 
 use vde_toolkit::{
-    Button, Drawn, Element, Menus, Sign, Tone, Typing,
-    document::{Encoding, Ending, Snapshot},
+    Button, Drawn, Element, Leaf, Menus, Sign, Tone, Typing,
+    document::{Encoding, Ending, Indentation, Snapshot, TabStop},
+    syntax::Language,
     widgets::{Entry, Icon},
 };
 
 use crate::app::{Bar, Editor, Message, Sheet, State, Warning};
 
+pub const LANGUAGES: &str = "language";
+pub const INDENTATION: &str = "indentation";
+pub const ENDINGS: &str = "endings";
 const BESIDE: f32 = 8.0;
 const ABOVE: f32 = 5.0;
 
@@ -115,6 +119,7 @@ fn toolbar(editor: &Editor) -> Element<Message> {
                 entry(Icon::Font, "Usual size", Message::UsualZoom),
             ],
             vec![
+                entry(Icon::Code, "Choose the language", Message::Raise(LANGUAGES)),
                 entry(Icon::Page, "Save under another name", Message::SaveAs),
                 entry(Icon::Pencil, "Find and replace", Message::Replace),
                 entry(Icon::Rows, "Go to a line", Message::GoTo),
@@ -344,11 +349,41 @@ fn text(editor: &Editor, sheet: &Sheet) -> Element<Message> {
         shown.is_numbered = editor.choice.is_numbered;
         shown.share = editor.choice.zoomed() as f32 / 100.0;
         shown.marked = editor.needle();
+        shown.colouring = sheet.colouring.clone();
         shown.zoomed = Some(Rc::new(|notches: i32| Message::Zoom(-notches)));
         shown.menu = Some(menu);
     }
 
     element.takes(Message::Dropped)
+}
+
+fn raising(text: impl Into<String>, about: &str, leaf: &'static str) -> Element<Message> {
+    Element::Button(Button {
+        text: text.into(),
+        icon: None,
+        is_main: false,
+        means: None,
+    })
+    .raises(leaf)
+    .told(about)
+}
+
+fn indentation_told(indentation: Indentation) -> String {
+    let kind = if indentation.uses_spaces {
+        "Spaces"
+    } else {
+        "Tabs"
+    };
+
+    format!("{kind}: {}", indentation.stop.columns())
+}
+
+const fn ending_told(ending: Ending) -> &'static str {
+    match ending {
+        Ending::Lf => "LF",
+        Ending::CrLf => "CRLF",
+        Ending::Cr => "CR",
+    }
 }
 
 fn status(editor: &Editor, sheet: &Sheet) -> Element<Message> {
@@ -366,11 +401,17 @@ fn status(editor: &Editor, sheet: &Sheet) -> Element<Message> {
         Encoding::Utf16 { is_big: false } => "UTF-16 LE",
         Encoding::Utf16 { is_big: true } => "UTF-16 BE",
     };
-    let ending = match sheet.format.ending {
-        Ending::Lf => "LF",
-        Ending::CrLf => "CRLF",
-        Ending::Cr => "CR",
-    };
+    let is_numbered = editor.choice.is_numbered;
+    let numbers = Element::Sign(Sign {
+        tone: if is_numbered {
+            Tone::Accent
+        } else {
+            Tone::Faint
+        },
+        means: Some(Message::Numbers(!is_numbered)),
+        ..Sign::of(Icon::Rows)
+    })
+    .told("Line numbers");
 
     Element::around(
         BESIDE + 4.0,
@@ -378,8 +419,120 @@ fn status(editor: &Editor, sheet: &Sheet) -> Element<Message> {
         Element::row(vec![
             Element::link(place, Message::GoTo),
             Element::Spread,
-            Element::toned(format!("{encoding}  ·  {ending}"), Tone::Faint),
+            Element::toned(encoding, Tone::Faint),
+            raising(
+                indentation_told(document.indentation()),
+                "Tabs or spaces",
+                INDENTATION,
+            ),
+            raising(ending_told(document.ending()), "Line endings", ENDINGS),
+            raising(sheet.language().name(), "Language", LANGUAGES),
+            numbers,
             Element::link(format!("{} %", editor.choice.zoomed()), Message::UsualZoom),
         ]),
     )
+}
+
+fn choice(text: impl Into<String>, is_chosen: bool, means: Message) -> Element<Message> {
+    Element::Entry(Entry {
+        means,
+        icon: if is_chosen { Icon::Check } else { Icon::Blank },
+        text: text.into(),
+        about: String::new(),
+        chords: Vec::new(),
+        marked: None,
+    })
+}
+
+pub fn languages_found(sought: &str) -> Vec<(&'static str, Option<Language>)> {
+    let sought = sought.trim().to_lowercase();
+    let all = [
+        ("Automatic", None),
+        (Language::Plain.name(), Some(Language::Plain)),
+    ]
+    .into_iter()
+    .chain(Language::ALL.map(|language| (language.name(), Some(language))));
+    let (first, then): (Vec<_>, Vec<_>) = all
+        .filter(|(name, _)| name.to_lowercase().contains(&sought))
+        .partition(|(name, _)| name.to_lowercase().starts_with(&sought));
+
+    first.into_iter().chain(then).collect()
+}
+
+fn language_list(editor: &Editor) -> Element<Message> {
+    let chosen = editor.sheet().chosen;
+    let search = Element::Typing(Typing {
+        key: "sought language".to_owned(),
+        text: editor.sought_language.clone(),
+        unless_typed: "Search".to_owned(),
+        icon: Some(Icon::Search),
+        takes_the_keys: true,
+        is_wide: true,
+        selects: None,
+        typed: Rc::new(Message::SeekLanguage),
+        entered: Some(Message::ChooseTheFirstFound),
+    });
+    let found = languages_found(&editor.sought_language)
+        .into_iter()
+        .map(|(name, language)| choice(name, chosen == language, Message::Choose(language)))
+        .collect();
+
+    Element::column(vec![
+        search,
+        Element::scrolled("languages", Element::column(found)),
+    ])
+}
+
+fn indentation_list(sheet: &Sheet) -> Element<Message> {
+    let now = sheet.document.indentation();
+    let kinds = [("Tabs", false), ("Spaces", true)].map(|(name, uses_spaces)| {
+        let means = Message::IndentBy(Indentation { uses_spaces, ..now });
+
+        choice(name, now.uses_spaces == uses_spaces, means)
+    });
+    let widths = TabStop::ALL.map(|stop| {
+        let means = Message::IndentBy(Indentation { stop, ..now });
+
+        choice(format!("Width {}", stop.columns()), now.stop == stop, means)
+    });
+
+    Element::column(
+        kinds
+            .into_iter()
+            .chain([Element::Rule])
+            .chain(widths)
+            .collect(),
+    )
+}
+
+fn ending_list(sheet: &Sheet) -> Element<Message> {
+    let now = sheet.document.ending();
+    let endings = [
+        ("LF, as on Linux", Ending::Lf),
+        ("CRLF, as on Windows", Ending::CrLf),
+    ];
+
+    Element::column(
+        endings
+            .map(|(name, ending)| choice(name, now == ending, Message::EndLines(ending)))
+            .into(),
+    )
+}
+
+pub fn leaf(editor: &Editor, name: &str) -> Option<Leaf<Message>> {
+    const WIDE: f32 = 210.0;
+    const TALLEST: f32 = 420.0;
+
+    let view = match name {
+        LANGUAGES => language_list(editor),
+        INDENTATION => indentation_list(editor.sheet()),
+        ENDINGS => ending_list(editor.sheet()),
+        _ => return None,
+    };
+
+    Some(Leaf {
+        view,
+        wide: WIDE,
+        tallest: TALLEST,
+    })
 }

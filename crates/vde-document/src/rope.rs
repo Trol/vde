@@ -1,12 +1,13 @@
 use std::{cmp::Ordering, iter, ops::Range, sync::Arc};
 
-use crate::span::{Span, advanced};
+use crate::span::{Span, TabStop, advanced};
 
 const LONGEST_LEAF: usize = 1024;
 const SHORTEST_LEAF: usize = 384;
 const FILLED_LEAF: usize = 768;
 const MOST_CHILDREN: usize = 16;
 const FEWEST_CHILDREN: usize = 6;
+const MOST_COMPARED: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Summary {
@@ -33,6 +34,7 @@ struct Node {
 #[derive(Clone, Debug)]
 pub struct Rope {
     root: Arc<Node>,
+    stop: TabStop,
 }
 
 impl Summary {
@@ -141,13 +143,14 @@ impl Node {
         from: usize,
         column: &mut usize,
         wanted: usize,
+        stop: TabStop,
     ) -> Option<usize> {
         if offset + self.summary.bytes <= from {
             return None;
         }
 
         if offset >= from && self.summary.breaks == 0 {
-            let after = self.summary.span.column_after(*column);
+            let after = self.summary.span.column_after(*column, stop);
 
             if after <= wanted {
                 *column = after;
@@ -159,7 +162,7 @@ impl Node {
             let mut start = offset;
 
             for child in self.children() {
-                if let Some(found) = child.reached(start, from, column, wanted) {
+                if let Some(found) = child.reached(start, from, column, wanted, stop) {
                     return Some(found);
                 }
 
@@ -172,7 +175,7 @@ impl Node {
         let skipped = from.saturating_sub(offset);
 
         for (at, letter) in self.text()[skipped..].char_indices() {
-            let after = advanced(*column, letter);
+            let after = advanced(*column, letter, stop);
 
             if letter == '\n' || after > wanted {
                 return Some(offset + skipped + at);
@@ -189,6 +192,7 @@ impl Default for Rope {
     fn default() -> Self {
         Self {
             root: Node::leaf(""),
+            stop: TabStop::default(),
         }
     }
 }
@@ -219,6 +223,7 @@ impl From<&str> for Rope {
 
         Self {
             root: Node::branch(level),
+            stop: TabStop::default(),
         }
     }
 }
@@ -237,11 +242,57 @@ impl Rope {
     }
 
     pub fn widest(&self) -> usize {
-        self.root.summary.span.widest()
+        self.root.summary.span.widest(self.stop)
+    }
+
+    pub const fn tab_stop(&self) -> TabStop {
+        self.stop
+    }
+
+    #[must_use]
+    pub fn with_tab_stop(mut self, stop: TabStop) -> Self {
+        self.stop = stop;
+        self
     }
 
     pub fn is_the_same_as(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.root, &other.root)
+    }
+
+    pub fn alike_from_the_start(&self, other: &Self) -> usize {
+        let shared = shared_at_the_start(&self.root, &other.root);
+        let mut at = shared;
+        let mut compared = 0;
+
+        while compared < MOST_COMPARED && at < self.len().min(other.len()) {
+            let (one, one_starts) = self.chunk_at(at);
+            let (two, two_starts) = other.chunk_at(at);
+
+            let one = &one.as_bytes()[at - one_starts..];
+            let two = &two.as_bytes()[at - two_starts..];
+            let length = one.len().min(two.len());
+
+            if length == 0 {
+                break;
+            }
+
+            if !std::ptr::eq(one.as_ptr(), two.as_ptr()) {
+                compared += length;
+
+                if one[..length] != two[..length] {
+                    return at
+                        + one
+                            .iter()
+                            .zip(two)
+                            .take_while(|(one, two)| one == two)
+                            .count();
+                }
+            }
+
+            at += length;
+        }
+
+        at
     }
 
     #[must_use]
@@ -253,6 +304,7 @@ impl Rope {
 
         Self {
             root: joined(joined(start, middle), end),
+            stop: self.stop,
         }
     }
 
@@ -388,15 +440,37 @@ impl Rope {
     pub fn column_of(&self, at: usize) -> usize {
         let start = self.line_start(self.line_of(at));
 
-        self.root.span_of(start..at).column_after(0)
+        self.root.span_of(start..at).column_after(0, self.stop)
     }
 
     pub fn byte_at_column(&self, line: usize, column: usize) -> usize {
         let start = self.line_start(line);
-        let found = self.root.reached(0, start, &mut 0, column);
+        let found = self.root.reached(0, start, &mut 0, column, self.stop);
 
         found.unwrap_or(self.len()).min(self.line_end(line))
     }
+}
+
+fn shared_at_the_start(one: &Arc<Node>, two: &Arc<Node>) -> usize {
+    if Arc::ptr_eq(one, two) {
+        return one.summary.bytes;
+    }
+
+    if one.height() != two.height() || one.height() == 0 {
+        return 0;
+    }
+
+    let mut shared = 0;
+
+    for (one, two) in one.children().iter().zip(two.children()) {
+        if !Arc::ptr_eq(one, two) {
+            return shared + shared_at_the_start(one, two);
+        }
+
+        shared += one.summary.bytes;
+    }
+
+    shared
 }
 
 fn breaks_in(text: &str) -> usize {
@@ -516,7 +590,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::{LONGEST_LEAF, MOST_CHILDREN, Node, Rope};
-    use crate::span::advanced;
+    use crate::span::{TabStop, advanced};
 
     fn whole(rope: &Rope) -> String {
         rope.slice(0..rope.len())
@@ -568,12 +642,17 @@ mod tests {
         assert_eq!(rope.len(), text.len());
 
         let lines: Vec<&str> = text.split('\n').collect();
-        let widest = lines
-            .iter()
-            .map(|line| line.chars().fold(0, advanced))
-            .max();
+        for stop in TabStop::ALL {
+            let widest = lines
+                .iter()
+                .map(|line| {
+                    line.chars()
+                        .fold(0, |column, letter| advanced(column, letter, stop))
+                })
+                .max();
 
-        assert_eq!(Some(rope.widest()), widest);
+            assert_eq!(Some(rope.clone().with_tab_stop(stop).widest()), widest);
+        }
 
         let mut start = 0;
 
@@ -595,7 +674,7 @@ mod tests {
     #[test]
     fn a_column_is_found_in_a_line_of_a_million_letters() {
         let line = format!("{}\tend\nnext", "ab漢".repeat(250_000));
-        let rope = Rope::from(&*line);
+        let rope = Rope::from(&*line).with_tab_stop(TabStop::Eight);
 
         for place in [0, 1, 2, 3, 999_999, 1_000_000] {
             let at = rope.byte_at_column(0, place);
@@ -611,6 +690,34 @@ mod tests {
         assert_eq!(rope.byte_at_column(0, 1_000_003), end - 4);
         assert_eq!(rope.byte_at_column(1, 2), end + 3);
         assert_eq!(rope.widest(), 1_000_011);
+    }
+
+    #[test]
+    fn how_far_two_texts_are_alike_is_told_whatever_was_shared_between_them() {
+        let mut seed = 0xa11ce_u64;
+        let mut rope = Rope::from(&*"some line of text\n".repeat(20_000));
+
+        for round in 0..300 {
+            let start = rope.floor_to_a_letter(drawn(&mut seed, rope.len() + 1));
+            let end = rope.floor_to_a_letter(start + drawn(&mut seed, 3000));
+            let put = "new ".repeat(drawn(&mut seed, 400));
+            let changed = rope.replaced(start..end, &put);
+            let wanted = whole(&rope)
+                .bytes()
+                .zip(whole(&changed).bytes())
+                .take_while(|(one, two)| one == two)
+                .count();
+
+            assert_eq!(rope.alike_from_the_start(&changed), wanted, "{round}");
+            assert_eq!(changed.alike_from_the_start(&rope), wanted, "{round}");
+
+            rope = changed;
+        }
+
+        let built_anew = Rope::from(&*whole(&rope));
+
+        assert_eq!(rope.alike_from_the_start(&built_anew), rope.len());
+        assert_eq!(rope.alike_from_the_start(&rope.clone()), rope.len());
     }
 
     #[test]

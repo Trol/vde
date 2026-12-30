@@ -166,6 +166,14 @@ impl<A: App> Face<A> {
         let is_with_control = held.has(Modifiers::CONTROL);
         let is_with_shift = held.has(Modifiers::SHIFT);
 
+        if held == Modifiers::ALT {
+            let is_up = way_of(event.key) == Some(Key::Up);
+
+            self.viewport(&editor).goal = None;
+            self.act(&editor, Action::MoveLines { is_up }, now);
+            return true;
+        }
+
         if event.key == Key::Menu || held == Modifiers::SHIFT && event.key == Key::Function(10) {
             self.open_a_menu_at_the_cursor(who, &editor, &board);
             return true;
@@ -214,8 +222,14 @@ impl<A: App> Face<A> {
                     'z' if is_with_shift => self.act(&editor, Action::Redo, now),
                     'z' => self.act(&editor, Action::Undo, now),
                     'y' => self.act(&editor, Action::Redo, now),
+                    'd' => self.act(&editor, Action::Double, now),
+                    '/' => self.act(&editor, Action::Comment, now),
                     _ => return false,
                 }
+            }
+
+            Key::Keypad(Keypad::Divide) if is_with_control => {
+                self.act(&editor, Action::Comment, now);
             }
 
             Key::Enter | Key::Keypad(Keypad::Enter) => self.act(&editor, Action::Newline, now),
@@ -721,6 +735,10 @@ fn way_of(key: Key) -> Option<Key> {
 pub(super) fn is_for_an_editor(event: &KeyEvent) -> bool {
     let held = event.modifiers.without_locks();
 
+    if held == Modifiers::ALT {
+        return matches!(way_of(event.key), Some(Key::Up | Key::Down));
+    }
+
     if !(held & !(Modifiers::CONTROL | Modifiers::SHIFT)).is_empty() {
         return false;
     }
@@ -741,8 +759,9 @@ pub(super) fn is_for_an_editor(event: &KeyEvent) -> bool {
                 .unwrap_or(letter)
                 .to_ascii_lowercase();
 
-            matches!(letter, 'a' | 'c' | 'v' | 'x' | 'y' | 'z')
+            matches!(letter, 'a' | 'c' | 'd' | 'v' | 'x' | 'y' | 'z' | '/')
         }
+        Key::Keypad(Keypad::Divide) => true,
         Key::Enter | Key::Backspace | Key::Delete | Key::Insert | Key::Menu => true,
         Key::Keypad(Keypad::Enter) => true,
         key if way_of(key).is_some() => true,
@@ -757,6 +776,8 @@ mod tests {
     use vde_config::Settings;
     use vde_core::{Chord, Key, KeyEvent, Modifiers};
     use vde_document::{Action, Document, Ending, Rope, Selection};
+    use vde_syntax::{Colouring, Language};
+    use vde_theme::CodeColours;
     use vde_wayland::{Pointed, PointerButton, States};
     use vde_widgets::{Icon, Measure, Rect, Shape};
 
@@ -775,6 +796,7 @@ mod tests {
         wraps: bool,
         commands: Vec<&'static str>,
         zoomed: i32,
+        colouring: Option<Colouring>,
     }
 
     #[derive(Clone)]
@@ -799,6 +821,7 @@ mod tests {
             };
 
             editor.wraps = self.wraps;
+            editor.colouring = self.colouring.clone();
             editor.zoomed = Some(std::rc::Rc::new(Message::Zoom));
             Element::stacked(vec![Element::Editor(editor)])
         }
@@ -828,6 +851,7 @@ mod tests {
             wraps,
             commands: Vec::new(),
             zoomed: 0,
+            colouring: None,
         };
         let mut face = Face::new(
             app,
@@ -1074,6 +1098,88 @@ mod tests {
         );
 
         assert_eq!(face.until(Instant::now()), None);
+    }
+
+    #[test]
+    fn lines_are_commented_doubled_and_moved_by_their_keys() {
+        let mut face = face("one\ntwo", true);
+
+        face.app
+            .document
+            .follows_the_manners_of(Language::Rust.manners());
+        face.say(Message::Command("manners"), Instant::now());
+        press(&mut face, Key::Letter('/'), Modifiers::CONTROL);
+
+        assert_eq!(held(&face), "// one\ntwo");
+
+        press(
+            &mut face,
+            Key::Letter('/'),
+            Modifiers::CONTROL | Modifiers::SHIFT,
+        );
+
+        assert_eq!(held(&face), "one\ntwo");
+
+        press(&mut face, Key::Letter('d'), Modifiers::CONTROL);
+
+        assert_eq!(held(&face), "one\none\ntwo");
+
+        press(&mut face, Key::Down, Modifiers::ALT);
+
+        assert_eq!(held(&face), "one\ntwo\none");
+
+        press(&mut face, Key::Up, Modifiers::ALT);
+        press(&mut face, Key::Up, Modifiers::ALT);
+
+        assert_eq!(held(&face), "one\none\ntwo");
+        assert_eq!(chosen(&face), Selection::at(0));
+    }
+
+    #[test]
+    fn what_has_a_language_is_written_in_its_colours_and_the_brackets_at_the_cursor_are_marked() {
+        let mut face = face("fn f(a: u8) {}\n// (\nx", false);
+        let coloured = |face: &Face<Writer>, sought: &str| {
+            face.shapes
+                .iter()
+                .filter_map(|shape| match shape {
+                    Shape::Specimen { words, .. } => Some(words),
+                    _ => None,
+                })
+                .flatten()
+                .find(|word| word.text == sought)
+                .map(|word| word.colour)
+        };
+
+        face.settle(Instant::now());
+
+        assert_eq!(coloured(&face, "fn f(a: u8) {}"), Some(face.wear.text));
+
+        face.app.colouring = Some(Colouring::new(Language::Rust, |_| {}));
+        face.say(Message::Command("coloured"), Instant::now());
+        face.settle(Instant::now());
+
+        let colours = CodeColours::of(&face.wear);
+
+        assert_eq!(coloured(&face, "fn"), Some(colours.keyword));
+        assert_eq!(coloured(&face, "u8"), Some(colours.kind));
+        assert_eq!(coloured(&face, "// ("), Some(colours.comment));
+        assert_eq!(coloured(&face, "x"), Some(face.wear.text));
+
+        let mut shapes_at = |at| {
+            face.say(
+                Message::Edit(Action::Select {
+                    selection: Selection::at(at),
+                    follows: false,
+                }),
+                Instant::now(),
+            );
+            face.settle(Instant::now());
+            face.shapes.len()
+        };
+        let plain = shapes_at(1);
+
+        assert_eq!(shapes_at(4), plain + 4);
+        assert_eq!(shapes_at(19), plain);
     }
 
     #[test]

@@ -9,9 +9,10 @@ use std::{
 use vde_core::{Chord, Key, Modifiers, Picture, Size};
 use vde_programs::Dress;
 use vde_toolkit::{
-    App, Command, Desk, Element, TabAsked,
+    App, Command, Desk, Element, Leaf, Post, TabAsked,
     config::{self, Settings},
-    document::{Action, Document, Format, Needle, Rope, Tally},
+    document::{Action, Document, Ending, Format, Indentation, Needle, Rope, TabStop, Tally},
+    syntax::{Colouring, Language},
     theme::Appearance,
     widgets::{Icon, Pane, Tab, TabId, Tabs},
 };
@@ -19,7 +20,8 @@ use vde_work::{Stamp, Unsaved, Watch};
 
 use crate::{
     disk::{self, Held, Unread},
-    keeper::Keeper,
+    keeper::{Keep, Keeper},
+    remembered::Remembered,
     seeker::{Answer, Request, Seeker, Sought},
     view,
 };
@@ -80,6 +82,24 @@ pub enum Message {
     SaveAndClose,
     CloseWithoutSaving,
     DoNotClose,
+    Raise(&'static str),
+    Choose(Option<Language>),
+    ChooseTheFirstFound,
+    SeekLanguage(String),
+    Coloured,
+    IndentBy(Indentation),
+    EndLines(Ending),
+    Converted {
+        tab: TabId,
+        before: Rope,
+        after: Rope,
+        ending: Ending,
+    },
+    CommentLines,
+    DoubleTheLine,
+    MoveLines {
+        is_up: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -87,6 +107,7 @@ pub struct Saved {
     pub path: PathBuf,
     pub real: PathBuf,
     pub text: Rope,
+    pub ending: Ending,
     pub outcome: Arc<Result<Stamp, Unsaved>>,
 }
 
@@ -95,6 +116,12 @@ pub enum Job {
     Read {
         tab: TabId,
         path: PathBuf,
+        remembered_at: Option<PathBuf>,
+    },
+    Convert {
+        tab: TabId,
+        text: Rope,
+        ending: Ending,
     },
     Save {
         tab: TabId,
@@ -143,6 +170,10 @@ pub struct Sheet {
     pub state: State,
     pub warning: Option<Warning>,
     pub is_saving: bool,
+    pub guessed: Language,
+    pub chosen: Option<Language>,
+    pub colouring: Option<Colouring>,
+    is_indented_by_hand: bool,
     saves_again: bool,
     closes_once_saved: bool,
 }
@@ -176,6 +207,9 @@ pub struct Editor {
     pub closing: Option<TabId>,
     pub choice: config::Editor,
     pub jobs: Vec<Job>,
+    pub sought_language: String,
+    pub remembered_at: Option<PathBuf>,
+    post: Option<Post<Message>>,
     kept: config::Editor,
     opening: Vec<PathBuf>,
     is_leaving: bool,
@@ -190,7 +224,26 @@ pub struct Editor {
 impl Job {
     pub fn done(self) -> Option<Message> {
         match self {
-            Self::Read { tab, path } => Some(Message::Read(tab, Arc::new(disk::read(&path)))),
+            Self::Read {
+                tab,
+                path,
+                remembered_at,
+            } => {
+                let read = disk::read(&path).map(|held| Held {
+                    chosen: remembered_at
+                        .and_then(|place| Remembered::load_from(&place).of(&held.real)),
+                    ..held
+                });
+
+                Some(Message::Read(tab, Arc::new(read)))
+            }
+
+            Self::Convert { tab, text, ending } => Some(Message::Converted {
+                tab,
+                after: ending.applied_to(&text),
+                before: text,
+                ending,
+            }),
 
             Self::Save {
                 tab,
@@ -205,6 +258,7 @@ impl Job {
                     path,
                     real,
                     text,
+                    ending: format.ending,
                     outcome,
                 };
 
@@ -250,9 +304,31 @@ impl Sheet {
             state: State::Ready,
             warning: None,
             is_saving: false,
+            guessed: Language::Plain,
+            chosen: None,
+            colouring: None,
+            is_indented_by_hand: false,
             saves_again: false,
             closes_once_saved: false,
         }
+    }
+
+    pub fn language(&self) -> Language {
+        self.chosen.unwrap_or(self.guessed)
+    }
+
+    fn guess_the_language(&mut self) {
+        const LONGEST_LOOKED_AT: usize = 512;
+
+        let text = self.document.text();
+        let end = text.floor_to_a_letter(text.line_end(0).min(LONGEST_LOOKED_AT));
+        let name = self
+            .path
+            .as_deref()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str());
+
+        self.guessed = Language::guessed(name, &text.slice(0..end));
     }
 
     pub fn name(&self) -> String {
@@ -295,6 +371,9 @@ impl Editor {
             closing: None,
             choice,
             jobs: Vec::new(),
+            sought_language: String::new(),
+            remembered_at: Remembered::place(),
+            post: None,
             kept: choice,
             opening: paths,
             is_leaving: false,
@@ -348,7 +427,17 @@ impl Editor {
         sheet.path = Some(path.clone());
         sheet.real = path.clone();
         sheet.state = State::Reading;
-        self.jobs.push(Job::Read { tab, path });
+        self.read(tab, path);
+    }
+
+    fn read(&mut self, tab: TabId, path: PathBuf) {
+        let remembered_at = self.remembered_at.clone();
+
+        self.jobs.push(Job::Read {
+            tab,
+            path,
+            remembered_at,
+        });
     }
 
     fn open_a_tab(&mut self, sheet: Sheet) {
@@ -365,10 +454,16 @@ impl Editor {
         };
 
         self.untitled = (1..).find(|number| !is_taken(*number)).unwrap_or(1);
-        self.open_a_tab(Sheet::empty(self.untitled));
+
+        let usual = self.usual_indentation();
+        let mut sheet = Sheet::empty(self.untitled);
+
+        sheet.document.indents_by(usual);
+        self.open_a_tab(sheet);
     }
 
     fn take(&mut self, tab: TabId, read: &Result<Held, Unread>, desk: &mut Desk<Message>) {
+        let usual = self.usual_indentation();
         let Some(sheet) = self.sheets.get_mut(&tab) else {
             return;
         };
@@ -379,9 +474,10 @@ impl Editor {
                 if is_read_again {
                     sheet.document.replace_all_by(held.text.clone());
                     sheet.document.ends_lines_with(held.format.ending);
-                    sheet.document.is_saved_as(&held.text);
+                    sheet.document.is_saved_as(&held.text, held.format.ending);
                 } else {
                     sheet.document = Document::of(held.text.clone(), held.format.ending);
+                    sheet.chosen = held.chosen;
 
                     if held.stamp.is_none() {
                         sheet.document.is_unsaved();
@@ -393,6 +489,13 @@ impl Editor {
                 sheet.real = held.real.clone();
                 sheet.state = State::Ready;
                 sheet.warning = None;
+                sheet.guess_the_language();
+
+                if !sheet.is_indented_by_hand {
+                    let shown = Indentation::shown_by(&held.text, usual);
+
+                    sheet.document.indents_by(shown);
+                }
             }
 
             Err(error) if is_read_again => {
@@ -402,7 +505,117 @@ impl Editor {
             Err(error) => sheet.state = State::Refused(error.told()),
         }
 
+        self.colour_in(tab);
         self.watch_what_is_open();
+    }
+
+    fn colour_in(&mut self, tab: TabId) {
+        let post = self.post.clone();
+        let Some(sheet) = self.sheets.get_mut(&tab) else {
+            return;
+        };
+        let language = sheet.language();
+        let coloured = sheet
+            .colouring
+            .as_ref()
+            .map_or(Language::Plain, Colouring::language);
+
+        sheet.document.follows_the_manners_of(language.manners());
+
+        if coloured != language {
+            sheet.colouring = (language != Language::Plain).then(|| {
+                Colouring::new(language, move |colouring| {
+                    catch_up(colouring, post.clone());
+                })
+            });
+        }
+    }
+
+    fn keep(&self, keep: Keep) {
+        if let Some(keeper) = &self.keeper {
+            keeper.keep(keep);
+        }
+    }
+
+    fn keep_the_language(&self, tab: TabId) {
+        let Some(sheet) = self.sheets.get(&tab) else {
+            return;
+        };
+
+        if sheet.path.is_some() {
+            self.keep(Keep::Language {
+                path: sheet.real.clone(),
+                language: sheet.chosen,
+            });
+        }
+    }
+
+    fn choose_a_language(&mut self, language: Option<Language>, desk: &mut Desk<Message>) {
+        let tab = self.focused();
+
+        self.sheet_mut().chosen = language;
+        self.colour_in(tab);
+        self.keep_the_language(tab);
+        desk.leave_the_leaf();
+    }
+
+    pub fn usual_indentation(&self) -> Indentation {
+        Indentation {
+            stop: TabStop::of(self.choice.tab_width),
+            uses_spaces: self.choice.uses_spaces,
+        }
+    }
+
+    fn indent_by(&mut self, indentation: Indentation) {
+        let sheet = self.sheet_mut();
+
+        sheet.document.indents_by(indentation);
+        sheet.is_indented_by_hand = true;
+        self.choose(|choice| {
+            choice.tab_width = indentation.stop.columns() as u32;
+            choice.uses_spaces = indentation.uses_spaces;
+        });
+    }
+
+    fn end_lines(&mut self, ending: Ending) {
+        let tab = self.focused();
+        let sheet = self.sheet();
+
+        if sheet.state != State::Ready || sheet.document.ending() == ending {
+            return;
+        }
+
+        let text = sheet.document.text().clone();
+
+        self.jobs.push(Job::Convert { tab, text, ending });
+    }
+
+    fn converted(
+        &mut self,
+        tab: TabId,
+        (before, after): (Rope, Rope),
+        ending: Ending,
+        desk: &mut Desk<Message>,
+    ) {
+        let Some(sheet) = self.sheets.get_mut(&tab) else {
+            return;
+        };
+
+        if !sheet.document.text().is_the_same_as(&before) {
+            desk.say("The text changed meanwhile, so the line endings stayed");
+            return;
+        }
+
+        sheet.document.ends_lines_anew(after, ending);
+        self.count_again_in(tab);
+    }
+
+    fn count_again_in(&mut self, tab: TabId) {
+        if tab == self.focused() && matches!(self.bar, Bar::Find { .. }) {
+            let at = self.sheet().document.selection().range().start;
+
+            self.seek(Sought::Tally { at });
+        }
     }
 
     fn watch_what_is_open(&self) {
@@ -513,7 +726,10 @@ impl Editor {
             tab,
             path,
             text: sheet.document.text().clone(),
-            format: sheet.format,
+            format: Format {
+                ending: sheet.document.ending(),
+                ..sheet.format
+            },
             expected,
         });
     }
@@ -551,16 +767,26 @@ impl Editor {
 
         match &*saved.outcome {
             Ok(stamp) => {
+                let is_elsewhere = sheet.real != saved.real;
+
                 sheet.path = Some(saved.path);
                 sheet.real = saved.real;
                 sheet.stamp = Some(*stamp);
+                sheet.format.ending = saved.ending;
                 sheet.warning = None;
-                sheet.document.is_saved_as(&saved.text);
+                sheet.document.is_saved_as(&saved.text, saved.ending);
+                sheet.guess_the_language();
 
                 let is_behind = sheet.document.is_modified();
                 let closes = sheet.closes_once_saved;
+                let is_to_be_kept = is_elsewhere && sheet.chosen.is_some();
 
+                self.colour_in(tab);
                 self.watch_what_is_open();
+
+                if is_to_be_kept {
+                    self.keep_the_language(tab);
+                }
 
                 if is_behind && (saves_again || closes) {
                     self.save(tab);
@@ -783,10 +1009,7 @@ impl Editor {
 
         if self.choice != self.kept {
             self.kept = self.choice;
-
-            if let Some(keeper) = &self.keeper {
-                keeper.keep(self.choice);
-            }
+            self.keep(Keep::Settings(self.choice));
         }
     }
 
@@ -820,10 +1043,8 @@ impl Editor {
 
         let has_changed = !sheet.document.text().is_the_same_as(&before);
 
-        if has_changed && tab == self.focused() && matches!(self.bar, Bar::Find { .. }) {
-            let at = self.sheet().document.selection().range().start;
-
-            self.seek(Sought::Tally { at });
+        if has_changed {
+            self.count_again_in(tab);
         }
     }
 
@@ -990,7 +1211,7 @@ impl Editor {
                 let tab = self.focused();
 
                 if let Some(path) = self.sheet().path.clone() {
-                    self.jobs.push(Job::Read { tab, path });
+                    self.read(tab, path);
                 }
             }
 
@@ -1030,6 +1251,37 @@ impl Editor {
             }
 
             Message::DoNotClose => self.do_not_close(),
+            Message::Raise(leaf) => desk.raise(leaf),
+            Message::Choose(language) => self.choose_a_language(language, desk),
+            Message::SeekLanguage(sought) => self.sought_language = sought,
+            Message::Coloured => {}
+
+            Message::ChooseTheFirstFound => {
+                if let Some((_, language)) = view::languages_found(&self.sought_language).first() {
+                    self.choose_a_language(*language, desk);
+                }
+            }
+
+            Message::IndentBy(indentation) => {
+                self.indent_by(indentation);
+                desk.leave_the_leaf();
+            }
+
+            Message::EndLines(ending) => {
+                self.end_lines(ending);
+                desk.leave_the_leaf();
+            }
+
+            Message::Converted {
+                tab,
+                before,
+                after,
+                ending,
+            } => self.converted(tab, (before, after), ending, desk),
+
+            Message::CommentLines => self.act(Action::Comment),
+            Message::DoubleTheLine => self.act(Action::Double),
+            Message::MoveLines { is_up } => self.act(Action::MoveLines { is_up }),
         }
 
         self.retitle();
@@ -1080,7 +1332,7 @@ impl App for Editor {
 
     fn least_size(&self) -> Size {
         Size {
-            width: 420,
+            width: 600,
             height: 260,
         }
     }
@@ -1095,11 +1347,12 @@ impl App for Editor {
 
         let (changed, found, failed, drawn) = (desk.post(), desk.post(), desk.post(), desk.post());
 
+        self.post = Some(desk.post());
         self.watch = Watch::new(move |folder| changed.send(Message::Changed(folder)));
         self.seeker = Some(Seeker::started(move |tab, number, answer| {
             found.send(Message::Found(tab, number, answer));
         }));
-        self.keeper = Some(Keeper::started(move |why| {
+        self.keeper = Some(Keeper::started(self.remembered_at.clone(), move |why| {
             failed.send(Message::NotKept(why));
         }));
 
@@ -1123,14 +1376,38 @@ impl App for Editor {
     }
 
     fn settled(&mut self, settings: &Settings, _: &mut Desk<Message>) {
-        if settings.editor != self.kept {
-            self.choice = settings.editor;
-            self.kept = settings.editor;
+        if settings.editor == self.kept {
+            return;
+        }
+
+        self.choice = settings.editor;
+        self.kept = settings.editor;
+
+        let usual = self.usual_indentation();
+
+        for sheet in self.sheets.values_mut() {
+            if !sheet.is_indented_by_hand {
+                let shown = Indentation::shown_by(sheet.document.text(), usual);
+
+                sheet.document.indents_by(shown);
+            }
         }
     }
 
     fn view(&self) -> Element<Message> {
         view::of(self)
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
+        view::leaf(self, name)
+    }
+
+    fn is_a_list(&self, _: &str) -> bool {
+        true
+    }
+
+    fn leaf_turned(&mut self, _: &'static str, _: bool, _: &mut Desk<Message>) {
+        self.sought_language.clear();
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
@@ -1195,6 +1472,36 @@ impl App for Editor {
             new(Icon::Plus, "Larger text", Message::Zoom(1)).on(control(letter('+'))),
             new(Icon::Minus, "Smaller text", Message::Zoom(-1)).on(control(letter('-'))),
             new(Icon::Font, "Text of the usual size", Message::UsualZoom).on(control(letter('0'))),
+            new(
+                Icon::Code,
+                "Choose the language",
+                Message::Raise(view::LANGUAGES),
+            ),
+            new(
+                Icon::Arrow,
+                "Choose tabs or spaces",
+                Message::Raise(view::INDENTATION),
+            ),
+            new(
+                Icon::Down,
+                "Choose the line endings",
+                Message::Raise(view::ENDINGS),
+            ),
+            new(Icon::Code, "Comment lines out or in", Message::CommentLines)
+                .on(control(letter('/'))),
+            new(Icon::Copy, "Double the line", Message::DoubleTheLine).on(control(letter('d'))),
+            new(
+                Icon::Up,
+                "Move lines up",
+                Message::MoveLines { is_up: true },
+            )
+            .on(Chord::new(Modifiers::ALT, Key::Up)),
+            new(
+                Icon::Down,
+                "Move lines down",
+                Message::MoveLines { is_up: false },
+            )
+            .on(Chord::new(Modifiers::ALT, Key::Down)),
         ];
         if self.can_dismiss() {
             commands.push(
@@ -1228,6 +1535,17 @@ impl App for Editor {
         self.retitle();
         self.run_the_jobs(desk);
     }
+}
+
+fn catch_up(colouring: Colouring, post: Option<Post<Message>>) {
+    let Some(post) = post else {
+        return;
+    };
+
+    thread::spawn(move || {
+        colouring.catch_up();
+        post.send(Message::Coloured);
+    });
 }
 
 fn tab_called(title: &str) -> Tab {

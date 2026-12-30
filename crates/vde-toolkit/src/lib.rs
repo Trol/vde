@@ -20,6 +20,7 @@ mod window;
 pub use vde_config as config;
 pub use vde_document as document;
 pub use vde_render as render;
+pub use vde_syntax as syntax;
 pub use vde_theme as theme;
 pub use vde_wayland as wayland;
 pub use vde_widgets as widgets;
