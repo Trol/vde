@@ -31,6 +31,7 @@ vde-dm                root: checks passwords, starts sessions
 vde-editor, vde-files           applications like any other, as are vde-settings and vde-keyring
 vde-shot                        started for each picture of the screen, and to mark one
 vde-cast                        started for each screen or window that a program is shown
+vde-film                        started for each film of the screen
 ```
 
 `vde-dm` is one way in. Any other display manager can begin `vde-session` too, and `vde-dm` begins any other desktop.
