@@ -31,10 +31,8 @@ Found by reading the code, not by running it: each begins with a test that shows
   calls off, and works without a search under way.
 - [S] `vde-status`: a wireless network whose password is typed anew keeps its addresses and the rest of its profile.
 - [S] `vde-status`: a battery that tells no voltage is still a battery.
-- [S] Programs that ask for an address (`%u`, `%U`) are given one and not a path, which goes wrong with `#`, `?` and `%` in names.
 - [S] Settings changed by two programs at once: neither change is lost, by a lock beside the file. What the screens were before a trial is
   written in one go, so that a full disk leaves no empty one to go back to.
-- [S] `vde-dates`: the year first where the language has it so, such as in Hungarian and Lithuanian.
 - [S] `vde-files`: names that are not UTF-8, or nearly 255 bytes long, renamed, doubled and thrown away without being changed otherwise.
 - [S] `vde-files`: files with holes, such as disks of virtual machines, copied with them.
 - [S] `vde-files`: files that were cut stay cut until they were moved, also where the question about a clash is called off.
@@ -44,8 +42,6 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [M] `vde-files`, `vde-settings` and `vde-launcher`: no disk or share is waited for while drawing or typing: what a file is, whether a folder is far away,
   settings saved with every step of a slider, programs read anew each time.
 - [S] `vde-files`: previews of pictures on shares only where they are small, as each is read whole now.
-- [S] `vde-settings`: a screen that is off marks no other one on the map.
-- [S] `vde-shot`: the notice of a picture works after something else was copied, and nobody waits for it once it is gone.
 - [S] Passwords of the lock, of polkit, of shares and of drives are a `Secret` that is wiped, as those of the login are.
 
 ## 2. A window
