@@ -16,14 +16,15 @@ use vde_toolkit::{
     config::{self, Arranged, Sorted},
     widgets::{Icon, Number, Size},
 };
+use vde_work::{
+    Allowed, Clash, Entry, May, UNKNOWN, Weight, Whose, can_be_run, is_a_bin, is_a_name, name_of,
+    spelled, title_of,
+};
 
 use crate::{
-    about::{Allowed, May, Weight, Whose, can_be_run, spelled},
-    bin,
-    copying::{Clash, is_a_name},
+    admin::Asking,
     doing::{Deed, Running},
     files::{Arranging, Files, Message},
-    folder::{Entry, UNKNOWN, name_of, title_of},
     menus::{self, Around, Menu, SORTED},
     pictures::{Pictures, Wanted},
     places::Place,
@@ -59,6 +60,17 @@ pub fn of(files: &Files) -> Element<Message> {
     const ASIDE: f32 = 176.0;
 
     let mut parts = vec![toolbar(files)];
+
+    if files.admin.helper().is_some() {
+        parts.push(Element::row(vec![
+            Element::toned(
+                "You are the administrator: what you change here may break this computer",
+                Tone::Warning,
+            ),
+            Element::Spread,
+            Element::button("Stop", Message::Admin(Asking::Stop)),
+        ]));
+    }
 
     if files.by.arranged == Arranged::List && !files.shown().listing.order.is_empty() {
         parts.push(heads(&files.by));
@@ -146,7 +158,7 @@ fn toolbar(files: &Files) -> Element<Message> {
 }
 
 fn crumbs(path: &Path, drives: &[Drive]) -> Vec<Crumb<Message>> {
-    let bin = path.ancestors().find(|folder| bin::holds(folder));
+    let bin = path.ancestors().find(|folder| is_a_bin(folder));
     let drive = drives
         .iter()
         .filter_map(|drive| Some((drive.at.as_deref()?, plugged::name_of(drive))))
@@ -971,7 +983,9 @@ fn allowed(files: &Files) -> Vec<Element<Message>> {
     let spelled = mode.map(spelled).unwrap_or_default();
     let mut parts = Vec::new();
 
-    if !about.are_theirs() {
+    let is_the_machine = files.admin.helper().is_some();
+
+    if !about.are_theirs() && !is_the_machine {
         let group = group
             .map(|group| about.groups.of(group))
             .unwrap_or_default();
@@ -1027,6 +1041,23 @@ fn allowed(files: &Files) -> Vec<Element<Message>> {
             is_run,
             Message::Do(Deed::Allow(Allowed::ToBeRun(!is_run))),
         ));
+    }
+
+    if is_the_machine {
+        let now = about.shared(|one| one.owner);
+        let people = about.people_to_choose();
+
+        parts.push(Element::Setting {
+            name: "Owner".to_owned(),
+            about: String::new(),
+            control: Setting::Choice {
+                chosen: people.iter().position(|(_, number)| now == Some(*number)),
+                options: people
+                    .into_iter()
+                    .map(|(name, number)| (name, Message::Do(Deed::Allow(Allowed::Owner(number)))))
+                    .collect(),
+            },
+        });
     }
 
     parts.push(Element::Item(Item {

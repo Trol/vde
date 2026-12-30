@@ -13,10 +13,11 @@ use rustix::{
     fs::{OFlags, fcntl_getfl, fcntl_setfl},
     pipe::{PipeFlags, pipe_with},
 };
+use vde_core::{path_of, without_percents};
 
 use crate::{
     Clipboard, Waker,
-    given::{ARE_CUT, FILES, FILES_AND_WHY, TEXT, path_of, without_percents},
+    given::{ARE_CUT, FILES, FILES_AND_WHY, TEXT},
 };
 
 const MOST_BYTES: usize = 64 << 20;

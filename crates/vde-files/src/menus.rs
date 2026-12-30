@@ -7,16 +7,15 @@ use vde_toolkit::{
     config::{self, Arranged, Sorted},
     widgets::{Entry, Icon},
 };
+use vde_work::{Work, is_a_bin};
 
 use crate::{
-    bin,
     doing::{Deed, Naming},
     files::{Arranging, Files, Message},
     places::Places,
     plugged::Plug,
     seen::Listing,
     view,
-    work::Work,
 };
 
 pub type Menu = Vec<Vec<Entry<Message>>>;
@@ -93,7 +92,7 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
 
     let does = |icon, text: &str, deed| entry(icon, text, Message::Do(deed));
 
-    if bin::holds(&files.listing.folder.path) {
+    if is_a_bin(&files.listing.folder.path) {
         return vec![
             vec![does(
                 Icon::Undo,
@@ -156,7 +155,7 @@ pub fn of_the_folder(files: &Around) -> Menu {
     });
     let path = files.listing.folder.path.clone();
 
-    let made = if bin::holds(&path) {
+    let made = if is_a_bin(&path) {
         vec![entry(
             Icon::Trash,
             "Empty the bin…",

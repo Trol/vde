@@ -1,3 +1,4 @@
+mod address;
 mod chord;
 mod colour;
 mod dma_buf;
@@ -10,6 +11,7 @@ mod scale;
 mod seen;
 
 pub use crate::{
+    address::{address_of, path_of, without_percents},
     chord::Chord,
     colour::{Rgb, Rgba},
     dma_buf::{DeviceNumber, DmaBuf, Layout, PlaneLayout},

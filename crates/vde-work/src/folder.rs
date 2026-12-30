@@ -9,18 +9,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use serde::{Deserialize, Serialize};
+use vde_config::{Files, Sorted};
 use vde_programs::{FOLDER, Mimes};
-use vde_toolkit::config::{Files, Sorted};
 
 use crate::{
     bin::{self, About, Bin},
     copying::is_a_part,
     error::{Error, Result},
+    said,
 };
 
 pub const UNKNOWN: &str = "application/octet-stream";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Entry {
     pub name: OsString,
     pub shown: String,
@@ -34,21 +36,22 @@ pub struct Entry {
     sorted_as: Vec<Part>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 enum Part {
     Number(u128, usize),
     Words(String),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Folder {
+    #[serde(with = "said::path")]
     pub path: PathBuf,
     pub entries: Vec<Entry>,
     pub kinds: HashMap<String, String>,
     pub space: Option<Space>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Space {
     pub free: u64,
     pub whole: u64,
@@ -267,8 +270,8 @@ fn parts_of(name: &str) -> Vec<Part> {
 mod tests {
     use std::{collections::HashMap, path::PathBuf};
 
+    use vde_config::{Files, Sorted};
     use vde_programs::Mimes;
-    use vde_toolkit::config::{Files, Sorted};
 
     use super::{Entry, Folder};
 

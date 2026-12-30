@@ -3,9 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use vde_toolkit::wayland::{address_of, path_of};
-
-use crate::{bin::Bin, folder::name_of};
+use vde_core::{address_of, path_of};
+use vde_work::{Bin, name_of};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {

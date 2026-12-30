@@ -8,8 +8,7 @@ use std::{
 
 use vde_programs::Mimes;
 use vde_toolkit::{Chosen, Pick, config};
-
-use crate::folder::{Entry, Folder, title_of};
+use vde_work::{Entry, Folder, title_of};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -300,9 +299,9 @@ mod tests {
 
     use vde_programs::Mimes;
     use vde_toolkit::{Pick, config::Files};
+    use vde_work::{Entry, Folder};
 
     use super::{Seen, Step};
-    use crate::folder::{Entry, Folder};
 
     fn folder(path: &str, names: &[&str]) -> Folder {
         Folder {

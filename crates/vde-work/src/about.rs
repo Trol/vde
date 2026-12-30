@@ -7,30 +7,32 @@ use std::{
 };
 
 use rustix::process::{getgroups, getuid};
+use serde::{Deserialize, Serialize};
 
 use crate::copying::Going;
 
 const OF_A_BLOCK: u64 = 512;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Whose {
     Owner,
     Group,
     Others,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum May {
     Nothing,
     Read,
     Change,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Allowed {
     To(Whose, May),
     ToBeRun(bool),
     Group(u32),
+    Owner(u32),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -135,7 +137,7 @@ impl Allowed {
             Self::ToBeRun(_) if is_folder => mode,
             Self::ToBeRun(true) => mode | (mode >> 2) & EVERY_RUN,
             Self::ToBeRun(false) => mode & !EVERY_RUN,
-            Self::Group(_) => mode,
+            Self::Group(_) | Self::Owner(_) => mode,
         }
     }
 }
@@ -223,6 +225,22 @@ impl About {
 
     pub fn are_theirs(&self) -> bool {
         self.all.iter().all(One::is_theirs)
+    }
+
+    pub fn people_to_choose(&self) -> Vec<(String, u32)> {
+        const FIRST: u32 = 1000;
+        const NOBODY: u32 = 65534;
+
+        let mut people: Vec<(String, u32)> = self
+            .people
+            .0
+            .iter()
+            .filter(|(number, _)| **number == 0 || (FIRST..NOBODY).contains(*number))
+            .map(|(number, name)| (name.clone(), *number))
+            .collect();
+
+        people.sort_by_key(|(_, number)| *number);
+        people
     }
 
     pub fn groups_to_choose(&self) -> Vec<(String, u32)> {

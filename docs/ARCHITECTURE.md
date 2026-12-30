@@ -61,9 +61,11 @@ there too. While windows are switched nobody is typed into.
 turn. Parts of the shell and programs die alone. A dead compositor is replaced and the shell's parts are started
 again, but other programs are lost with it until they can connect anew *(open)*.
 
-**Nothing of VDE runs as root to change the machine.** What needs more than the person may do is asked of services that
+**Nothing that draws or listens runs as root.** What needs more than the person may do is asked of services that
 ask polkit, and `vde-consent` is where polkit asks the person: it shows what is wanted over every window, and hands the
 password to polkit's own helper. It is a process of its own that opens nothing until it is asked.
+Files of the machine itself are read and changed by `vde-helper`, which `pkexec` starts once the person agreed and which
+ends with the window that asked. It does what `vde-work` does for the window otherwise, and nothing else.
 
 **What a program hands over is never trusted.** Its shared memory is read, not mapped, so memory it takes back
 is an error and no fault. A program that breaks the protocol is cut off alone.

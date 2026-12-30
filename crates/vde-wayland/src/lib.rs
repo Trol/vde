@@ -30,7 +30,7 @@ pub use crate::{
     compositor::{Compositor, Need, Protocol},
     error::{Error, Result},
     event::{Can, Clipboard, Configured, Event, Pointed, PointerButton, Sides, States, Touched},
-    given::{Files, address_of, path_of},
+    given::Files,
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs},
     open_windows::{OpenWindow, OpenWindows},

@@ -17,11 +17,12 @@ use vde_toolkit::{
     wayland,
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
 };
+use vde_work::{Folder, Trouble, Why, title_of};
 
 use crate::{
+    admin::{Admin, Asking, Pending},
     doing::{Deed, Doing, Naming},
     error::Error,
-    folder::{Folder, title_of},
     pictures::{Pictures, Wanted},
     places::Places,
     plugged::{Plug, Plugged},
@@ -47,7 +48,7 @@ pub enum Message {
     GoInATab(PathBuf),
     Step(Step),
     Up,
-    Read(TabId, u64, Arc<Result<Folder, String>>),
+    Read(TabId, u64, Arc<Result<Folder, Trouble>>),
     Changed(PathBuf),
     Drawn(Wanted, Option<Picture>),
     Programs(Arc<Openers>),
@@ -66,6 +67,7 @@ pub enum Message {
     CopyThePaths(Vec<PathBuf>),
     Do(Deed),
     Plug(Plug),
+    Admin(Asking),
     Raise(&'static str),
     NewTab,
     CloseTheTab,
@@ -93,6 +95,7 @@ pub struct Files {
     pub opening: Opening,
     pub doing: Doing,
     pub plugged: Plugged,
+    pub admin: Admin,
     chooses: Option<std::ffi::OsString>,
     watch: Option<Watch>,
     asked: u64,
@@ -121,6 +124,7 @@ impl Files {
             opening: Opening::default(),
             doing: Doing::default(),
             plugged: Plugged::default(),
+            admin: Admin::default(),
             chooses,
             watch: None,
             asked: 0,
@@ -168,17 +172,17 @@ impl Files {
         let (mimes, post) = (Arc::clone(&self.mimes), desk.post());
 
         thread::spawn(move || {
-            let read = Folder::read(asked.path, &mimes).map_err(|error| told(&error));
+            let read = Folder::read(asked.path, &mimes).map_err(Trouble::from);
 
             post.send(Message::Read(tab, asked.number, Arc::new(read)))
         });
     }
 
-    fn take(
+    pub fn take(
         &mut self,
         tab: TabId,
         number: u64,
-        read: &Result<Folder, String>,
+        read: &Result<Folder, Trouble>,
         desk: &mut Desk<Message>,
     ) {
         let Some(seen) = self.seen.get_mut(&tab) else {
@@ -212,9 +216,22 @@ impl Files {
                 self.watch_what_is_shown();
             }
 
-            Err(error) => {
-                seen.asked = None;
-                desk.say(error.clone());
+            Err(trouble) => {
+                let asked = seen.asked.clone().filter(|_| trouble.why == Why::Denied);
+
+                match (asked, self.admin.helper()) {
+                    (Some(asked), Some(helper)) => helper.read(number, asked.path),
+
+                    (Some(asked), None) => {
+                        seen.asked = None;
+                        self.offer_an_administrator(Pending::Look(tab, asked.path), desk);
+                    }
+
+                    (None, _) => {
+                        seen.asked = None;
+                        desk.say(trouble.told.clone());
+                    }
+                }
             }
         }
     }
@@ -459,7 +476,7 @@ impl Files {
         };
         let typed = typed.trim();
         let home = env::home_dir().unwrap_or_default();
-        let path = if let Some(path) = vde_toolkit::wayland::path_of(typed) {
+        let path = if let Some(path) = vde_core::path_of(typed) {
             path
         } else if typed == "~" {
             home
@@ -507,6 +524,20 @@ impl Files {
             does(Icon::Paste, "Paste", Deed::Paste).on(control(Key::Letter('v'))),
             does(Icon::Undo, "Undo", Deed::Undo).on(control(Key::Letter('z'))),
         ];
+
+        commands.push(if self.admin.helper().is_some() {
+            Command::new(
+                Icon::Lock,
+                "Stop being the administrator",
+                Message::Admin(Asking::Stop),
+            )
+        } else {
+            Command::new(
+                Icon::Lock,
+                "Be the administrator",
+                Message::Admin(Asking::Begin(None)),
+            )
+        });
 
         if self.is_in_the_bin() {
             commands.push(does(Icon::Trash, "Empty the bin", Deed::EmptyTheBin));
@@ -672,6 +703,7 @@ impl App for Files {
             Message::Seek(sought) => self.seek(Some(sought)),
             Message::Keep(path, is_kept) => self.keep(&path, is_kept, desk),
             Message::Plug(plug) => self.plug(plug, desk),
+            Message::Admin(asking) => self.administer(asking, desk),
             Message::Do(deed) => self.does(deed, desk),
             Message::Raise(leaf) => desk.raise(leaf),
             Message::NewTab => self.open_in_a_tab(self.shown().path().to_path_buf(), desk),
@@ -845,7 +877,7 @@ mod tests {
 
     use vde_toolkit::{App, Desk, Pick, TabAsked};
 
-    use super::{Arranging, Files, Folder, Message, told};
+    use super::{Arranging, Files, Folder, Message, Trouble};
 
     fn settle(files: &mut Files, desk: &mut Desk<Message>) {
         let asked: Vec<_> = files
@@ -855,7 +887,7 @@ mod tests {
             .collect();
 
         for (tab, asked) in asked {
-            let read = Folder::read(asked.path, &files.mimes).map_err(|error| told(&error));
+            let read = Folder::read(asked.path, &files.mimes).map_err(Trouble::from);
 
             files.update(Message::Read(tab, asked.number, Arc::new(read)), desk);
         }
@@ -908,7 +940,7 @@ mod tests {
 
         files.update(Message::Go(PathBuf::from("/etc")), &mut desk);
 
-        let read = Folder::read(late.path, &files.mimes).map_err(|error| told(&error));
+        let read = Folder::read(late.path, &files.mimes).map_err(Trouble::from);
 
         files.update(Message::Read(tab, late.number, Arc::new(read)), &mut desk);
         assert_eq!(files.title(), "/");

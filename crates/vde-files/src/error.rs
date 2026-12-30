@@ -1,8 +1,4 @@
-use std::{
-    ffi::OsString,
-    io,
-    path::{Path, PathBuf},
-};
+use std::io;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -10,34 +6,6 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("no folder was named, and HOME does not name one")]
     NoHome,
-    #[error("could not read {}", path.display())]
-    Read {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
-    #[error("could not write {}", path.display())]
-    Written {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
-    #[error("{} is neither a file nor a folder", path.display())]
-    NotAFile { path: PathBuf },
-    #[error("{} cannot be put into itself", path.display())]
-    IntoItself { path: PathBuf },
-    #[error("{} is no name for a file", name.display())]
-    NotAName { name: OsString },
-    #[error("{} could not be put in the bin", path.display())]
-    NotBinned {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
-    #[error("nothing says where {} was", path.display())]
-    NotKnownWhere { path: PathBuf },
-    #[error("it was stopped")]
-    Stopped,
     #[error("the favourites could not be kept")]
     NotKept {
         #[source]
@@ -45,35 +13,6 @@ pub enum Error {
     },
     #[error(transparent)]
     Toolkit(#[from] vde_toolkit::Error),
-}
-
-impl Error {
-    pub fn read(path: &Path, source: io::Error) -> Self {
-        Self::Read {
-            path: path.to_path_buf(),
-            source,
-        }
-    }
-
-    pub fn written(path: &Path, source: io::Error) -> Self {
-        Self::Written {
-            path: path.to_path_buf(),
-            source,
-        }
-    }
-
-    pub fn ends_it_all(&self) -> bool {
-        match self {
-            Self::Stopped => true,
-            Self::Written { source, .. } => matches!(
-                source.kind(),
-                io::ErrorKind::StorageFull
-                    | io::ErrorKind::QuotaExceeded
-                    | io::ErrorKind::ReadOnlyFilesystem
-            ),
-            _ => false,
-        }
-    }
 }
 
 #[cfg(test)]

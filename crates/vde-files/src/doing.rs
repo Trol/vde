@@ -12,17 +12,16 @@ use vde_toolkit::{
     Desk, wayland,
     widgets::{Entry, Icon, Question},
 };
+use vde_work::{
+    About, Allowed, Bin, Clash, Done, Going, May, Outcome, Told, Trouble, Way, Weight, Whose, Why,
+    Work, is_a_bin, is_on_the_same_drive, name_of,
+};
 
 use crate::{
-    about::{About, Allowed, May, Weight, Whose},
-    bin::{self, Bin},
-    copying::{Clash, Going, Told},
-    error::Error,
-    files::{Files, Message, told},
-    folder::name_of,
+    admin::Pending,
+    files::{Files, Message},
     seen::Step,
     view,
-    work::{Done, Outcome, Way, Work, is_on_the_same_drive},
 };
 
 #[derive(Clone, Debug)]
@@ -62,7 +61,8 @@ pub struct Running {
     pub number: u64,
     pub name: &'static str,
     pub told: Option<Told>,
-    going: Arc<Going>,
+    work: Work,
+    going: Option<Arc<Going>>,
 }
 
 #[derive(Default)]
@@ -113,9 +113,18 @@ impl Naming {
     }
 }
 
+impl Doing {
+    pub fn lose_what_the_helper_did(&mut self) -> bool {
+        let before = self.running.len();
+
+        self.running.retain(|running| running.going.is_some());
+        self.running.len() < before
+    }
+}
+
 impl Files {
     pub fn is_in_the_bin(&self) -> bool {
-        bin::holds(self.shown().path())
+        is_a_bin(self.shown().path())
     }
 
     pub fn does(&mut self, deed: Deed, desk: &mut Desk<Message>) {
@@ -151,9 +160,7 @@ impl Files {
             }
 
             Deed::Stop(number) => {
-                if let Some(running) = self.running(number) {
-                    running.going.stop();
-                }
+                self.stop(number);
             }
 
             Deed::Name(naming) => {
@@ -178,8 +185,15 @@ impl Files {
             Deed::LeaveAnyway => {
                 self.doing.leaves = true;
 
-                for running in &self.doing.running {
-                    running.going.stop();
+                let numbers: Vec<u64> = self
+                    .doing
+                    .running
+                    .iter()
+                    .map(|running| running.number)
+                    .collect();
+
+                for number in numbers {
+                    self.stop(number);
                 }
 
                 self.leave_once_done(desk);
@@ -263,12 +277,15 @@ impl Files {
             return;
         }
 
-        desk.ask(Question::new(
-            "Stop what is going on and close?".to_owned(),
-            "What is half done is taken back.".to_owned(),
-            "Stop and close",
-            Message::Do(Deed::LeaveAnyway),
-        ));
+        desk.ask(
+            Question::new(
+                "Stop what is going on and close?".to_owned(),
+                "What is half done is taken back.".to_owned(),
+                "Stop and close",
+                Message::Do(Deed::LeaveAnyway),
+            )
+            .or("Not now"),
+        );
     }
 
     fn leave_once_done(&self, desk: &mut Desk<Message>) {
@@ -332,10 +349,38 @@ impl Files {
         }
     }
 
-    fn start_now(&mut self, work: Work, desk: &Desk<Message>) {
+    fn stop(&self, number: u64) {
+        let going = self
+            .doing
+            .running
+            .iter()
+            .find(|running| running.number == number)
+            .and_then(|running| running.going.as_ref());
+
+        match (going, self.admin.helper()) {
+            (Some(going), _) => going.stop(),
+            (None, Some(helper)) => helper.stop(number),
+            (None, None) => {}
+        }
+    }
+
+    pub fn start_now(&mut self, work: Work, desk: &Desk<Message>) {
         self.doing.last += 1;
 
         let number = self.doing.last;
+
+        if let Some(helper) = self.admin.helper() {
+            helper.does(number, work.clone());
+            self.doing.running.push(Running {
+                number,
+                name: work.name(),
+                told: None,
+                work,
+                going: None,
+            });
+            return;
+        }
+
         let (says, ends) = (desk.post(), desk.post());
         let going = Arc::new(Going::new(move |told| {
             says.send(Message::Do(Deed::GoesOn(number, told)));
@@ -345,7 +390,8 @@ impl Files {
             number,
             name: work.name(),
             told: None,
-            going: Arc::clone(&going),
+            work: work.clone(),
+            going: Some(Arc::clone(&going)),
         });
 
         thread::spawn(move || {
@@ -364,9 +410,24 @@ impl Files {
     fn is_done(&mut self, number: u64, outcome: &Outcome, desk: &mut Desk<Message>) {
         const REMEMBERED: usize = 50;
 
-        self.doing
+        let work = self
+            .doing
             .running
-            .retain(|running| running.number != number);
+            .extract_if(.., |running| running.number == number)
+            .map(|running| running.work)
+            .next();
+        let is_denied = outcome.done.is_empty()
+            && !outcome.failed.is_empty()
+            && outcome
+                .failed
+                .iter()
+                .all(|trouble| trouble.why == Why::Denied);
+
+        if let Some(work) = work.filter(|_| is_denied && self.admin.helper().is_none()) {
+            self.offer_an_administrator(Pending::Do(work), desk);
+            self.leave_once_done(desk);
+            return;
+        }
 
         if !outcome.done.is_empty() {
             self.doing.undone.push(outcome.done.clone());
@@ -397,18 +458,18 @@ impl Files {
         }
     }
 
-    fn tell_what_failed(&mut self, failed: &[Error], desk: &mut Desk<Message>) {
+    fn tell_what_failed(&mut self, failed: &[Trouble], desk: &mut Desk<Message>) {
         let unbinned: Vec<PathBuf> = failed
             .iter()
-            .filter_map(|error| match error {
-                Error::NotBinned { path, .. } => Some(path.clone()),
-                _ => None,
+            .filter_map(|trouble| match &trouble.why {
+                Why::NotBinned(path) => Some(path.clone()),
+                Why::Denied | Why::Other => None,
             })
             .collect();
         let troubles: Vec<String> = failed
             .iter()
-            .filter(|error| !matches!(error, Error::NotBinned { .. }))
-            .map(|error| told(error))
+            .filter(|trouble| !matches!(trouble.why, Why::NotBinned(_)))
+            .map(|trouble| trouble.told.clone())
             .collect();
 
         if !unbinned.is_empty() {
@@ -482,7 +543,7 @@ impl Files {
             return;
         };
 
-        if bin::holds(into) {
+        if is_a_bin(into) {
             self.start_now(Work::Bin(paths), desk);
             return;
         }

@@ -2,46 +2,53 @@ use std::{
     ffi::OsString,
     fs::{self, File},
     io,
-    os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink},
+    os::unix::fs::{MetadataExt, PermissionsExt, chown, lchown, symlink},
     path::{Path, PathBuf},
 };
 
-use rustix::fs::syncfs;
+use rustix::{fs::syncfs, process::geteuid};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     about::Allowed,
     bin::{self, Bin, Binned},
     copying::{Clash, Going, another_name, brought, gone, is_a_name, is_there, moved, weight_of},
     error::{Error, Result},
+    said,
+    trouble::Trouble,
 };
 
 const EVERY_MODE: u32 = 0o7777;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Way {
     Copy,
     Move,
     Link,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Work {
     Bring {
+        #[serde(with = "said::paths")]
         paths: Vec<PathBuf>,
+        #[serde(with = "said::path")]
         into: PathBuf,
         way: Way,
         clash: Clash,
     },
-    Bin(Vec<PathBuf>),
-    PutBack(Vec<PathBuf>),
-    Delete(Vec<PathBuf>),
+    Bin(#[serde(with = "said::paths")] Vec<PathBuf>),
+    PutBack(#[serde(with = "said::paths")] Vec<PathBuf>),
+    Delete(#[serde(with = "said::paths")] Vec<PathBuf>),
     Rename {
+        #[serde(with = "said::path")]
         path: PathBuf,
         name: OsString,
     },
-    MakeAFolder(PathBuf),
-    MakeAFile(PathBuf),
+    MakeAFolder(#[serde(with = "said::path")] PathBuf),
+    MakeAFile(#[serde(with = "said::path")] PathBuf),
     Allow {
+        #[serde(with = "said::paths")]
         paths: Vec<PathBuf>,
         allowed: Vec<Allowed>,
         goes_inside: bool,
@@ -49,29 +56,33 @@ pub enum Work {
     Undo(Vec<Done>),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Done {
-    Made(PathBuf),
+    Made(#[serde(with = "said::path")] PathBuf),
     Moved {
         from: PathBuf,
         to: PathBuf,
     },
     Binned(Binned),
     Allowed {
+        #[serde(with = "said::path")]
         path: PathBuf,
         mode: u32,
+        owner: u32,
         group: u32,
     },
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Outcome {
     pub done: Vec<Done>,
+    #[serde(with = "said::paths")]
     pub shows: Vec<PathBuf>,
-    pub failed: Vec<Error>,
+    pub failed: Vec<Trouble>,
 }
 
 struct Worker<'a> {
+    is_the_machine: bool,
     bin: &'a Bin,
     going: &'a Going,
     outcome: Outcome,
@@ -107,6 +118,7 @@ impl Work {
 
     pub fn done_by(self, bin: &Bin, going: &Going) -> Outcome {
         let mut worker = Worker {
+            is_the_machine: geteuid().is_root(),
             bin,
             going,
             outcome: Outcome::default(),
@@ -163,7 +175,7 @@ impl Worker<'_> {
         if let Err(error) = done
             && !matches!(error, Error::Stopped)
         {
-            self.outcome.failed.push(error);
+            self.outcome.failed.push(error.into());
         }
     }
 
@@ -246,6 +258,7 @@ impl Worker<'_> {
         };
 
         made(&path).map_err(|source| Error::written(&path, source))?;
+        self.give_to_the_folder(&path);
         self.outcome.shows.push(path.clone());
         self.outcome.done.push(Done::Made(path));
         Ok(())
@@ -317,7 +330,14 @@ impl Worker<'_> {
 
         match way {
             Way::Copy => {
-                brought(path, &to, overwrites, self.going, &mut self.outcome.failed)?;
+                let mut failed = Vec::new();
+                let done = brought(path, &to, (overwrites, false), self.going, &mut failed);
+
+                self.outcome
+                    .failed
+                    .extend(failed.into_iter().map(Trouble::from));
+                done?;
+                self.give_to_the_folder(&to);
                 self.outcome.done.push(Done::Made(to.clone()));
             }
 
@@ -325,12 +345,21 @@ impl Worker<'_> {
 
             Way::Link => {
                 symlink(path, &to).map_err(|source| Error::written(&to, source))?;
+                self.give_to_the_folder(&to);
                 self.outcome.done.push(Done::Made(to.clone()));
             }
         }
 
         self.outcome.shows.push(to);
         Ok(())
+    }
+
+    fn give_to_the_folder(&self, path: &Path) {
+        let folder = path.parent().and_then(|folder| fs::metadata(folder).ok());
+
+        if let Some(folder) = folder.filter(|_| self.is_the_machine) {
+            given(path, folder.uid(), folder.gid());
+        }
     }
 
     fn move_there(&mut self, from: &Path, to: &Path, overwrites: bool) -> Result<()> {
@@ -360,12 +389,20 @@ impl Worker<'_> {
     fn move_across(&mut self, from: &Path, to: &Path, overwrites: bool) -> Result<()> {
         let mut failed = Vec::new();
 
-        brought(from, to, overwrites, self.going, &mut failed)?;
+        brought(
+            from,
+            to,
+            (overwrites, self.is_the_machine),
+            self.going,
+            &mut failed,
+        )?;
 
         if let Some(first) = failed.pop() {
             let _ = gone(to);
 
-            self.outcome.failed.append(&mut failed);
+            self.outcome
+                .failed
+                .extend(failed.into_iter().map(Trouble::from));
             return Err(first);
         }
 
@@ -435,25 +472,36 @@ impl Worker<'_> {
             Allowed::Group(group) => Some(*group),
             _ => None,
         });
+        let owner = allowed.iter().find_map(|allowed| match allowed {
+            Allowed::Owner(owner) => Some(*owner),
+            _ => None,
+        });
+        let owners = (owner.unwrap_or(about.uid()), group.unwrap_or(about.gid()));
 
-        self.allow_as(path, mode, group.unwrap_or(about.gid()))
+        self.allow_as(path, mode, owners)
     }
 
-    fn allow_as(&mut self, path: &Path, mode: u32, group: u32) -> Result<()> {
+    fn allow_as(&mut self, path: &Path, mode: u32, owners: (u32, u32)) -> Result<()> {
         let about = fs::metadata(path).map_err(|source| Error::read(path, source))?;
         let before = about.permissions().mode() & EVERY_MODE;
 
-        if group != about.gid() {
-            chown(path, None, Some(group)).map_err(|source| Error::written(path, source))?;
+        let owned = (about.uid(), about.gid());
+        let another = |now: u32, before: u32| (now != before).then_some(now);
+
+        if owners != owned {
+            let (owner, group) = (another(owners.0, owned.0), another(owners.1, owned.1));
+
+            chown(path, owner, group).map_err(|source| Error::written(path, source))?;
         }
 
-        if mode != before || group != about.gid() {
+        if mode != before || owners != owned {
             fs::set_permissions(path, fs::Permissions::from_mode(mode))
                 .map_err(|source| Error::written(path, source))?;
             self.outcome.done.push(Done::Allowed {
                 path: path.to_path_buf(),
                 mode: before,
-                group: about.gid(),
+                owner: owned.0,
+                group: owned.1,
             });
         }
 
@@ -469,7 +517,12 @@ impl Worker<'_> {
                 Done::Binned(binned) => self.bin.put_back(&binned).map(|to| {
                     self.outcome.shows.push(to);
                 }),
-                Done::Allowed { path, mode, group } => self.allow_as(&path, mode, group),
+                Done::Allowed {
+                    path,
+                    mode,
+                    owner,
+                    group,
+                } => self.allow_as(&path, mode, (owner, group)),
                 Done::Moved { from, to } => self.move_there(&to, &from, false).map(|()| {
                     self.outcome.shows.push(from);
                 }),
@@ -480,6 +533,16 @@ impl Worker<'_> {
         }
 
         self.outcome.done.clear();
+    }
+}
+
+fn given(path: &Path, owner: u32, group: u32) {
+    let _ = lchown(path, Some(owner), Some(group));
+
+    if is_a_folder(path) {
+        for entry in fs::read_dir(path).into_iter().flatten().flatten() {
+            given(&entry.path(), owner, group);
+        }
     }
 }
 

@@ -2,7 +2,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
     io::{self, Read, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, lchown, symlink},
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
@@ -17,19 +17,20 @@ use rustix::{
     },
     io::Errno,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
 const PART: &str = ".vde-part-";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Clash {
     KeepBoth,
     Replace,
     Skip,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Told {
     pub done: u64,
     pub whole: u64,
@@ -154,12 +155,12 @@ pub fn moved(from: &Path, to: &Path) -> io::Result<()> {
 pub fn brought(
     from: &Path,
     to: &Path,
-    overwrites: bool,
+    (overwrites, keeps_the_owner): (bool, bool),
     going: &Going,
     failed: &mut Vec<Error>,
 ) -> Result<()> {
     let part = part_in(to.parent().unwrap_or(Path::new("/")));
-    let brought = copied(from, &part, going, failed).and_then(|()| {
+    let brought = copied(from, &part, keeps_the_owner, going, failed).and_then(|()| {
         if overwrites {
             fs::rename(&part, to)
         } else {
@@ -175,7 +176,13 @@ pub fn brought(
     brought
 }
 
-fn copied(from: &Path, to: &Path, going: &Going, failed: &mut Vec<Error>) -> Result<()> {
+fn copied(
+    from: &Path,
+    to: &Path,
+    keeps_the_owner: bool,
+    going: &Going,
+    failed: &mut Vec<Error>,
+) -> Result<()> {
     going.goes_on()?;
     going.at(from.file_name().unwrap_or_default());
 
@@ -191,7 +198,13 @@ fn copied(from: &Path, to: &Path, going: &Going, failed: &mut Vec<Error>) -> Res
         for entry in entries {
             let entry = entry.map_err(|source| Error::read(from, source))?;
 
-            match copied(&entry.path(), &to.join(entry.file_name()), going, failed) {
+            match copied(
+                &entry.path(),
+                &to.join(entry.file_name()),
+                keeps_the_owner,
+                going,
+                failed,
+            ) {
                 Err(error) if error.ends_it_all() => return Err(error),
                 Err(error) => failed.push(error),
                 Ok(()) => {}
@@ -199,15 +212,29 @@ fn copied(from: &Path, to: &Path, going: &Going, failed: &mut Vec<Error>) -> Res
         }
 
         dress(from, to, &about);
+
+        if keeps_the_owner {
+            keep_the_owner(to, &about);
+        }
+
         Ok(())
     } else if kind.is_symlink() {
         let aim = fs::read_link(from).map_err(|source| Error::read(from, source))?;
 
         symlink(aim, to).map_err(|source| Error::written(to, source))?;
+
+        if keeps_the_owner {
+            let _ = lchown(to, Some(about.uid()), Some(about.gid()));
+        }
+
         going.advance(about.len().max(1));
         Ok(())
     } else if kind.is_file() {
         let poured = pour(from, to, &about, going);
+
+        if keeps_the_owner && poured.is_ok() {
+            keep_the_owner(to, &about);
+        }
 
         if poured.is_err() {
             let _ = fs::remove_file(to);
@@ -344,6 +371,12 @@ fn dress(from: &Path, to: &Path, about: &Metadata) {
         about.permissions().mode() & OF_A_FILE,
     ));
     let _ = file.set_times(times);
+}
+
+fn keep_the_owner(to: &Path, about: &Metadata) {
+    if lchown(to, Some(about.uid()), Some(about.gid())).is_ok() {
+        let _ = fs::set_permissions(to, about.permissions());
+    }
 }
 
 fn names_of_attributes(path: &Path) -> Vec<String> {

@@ -9,11 +9,13 @@ use std::{
 
 use jiff::{ZonedDateTime, civil::DateTime, tz::TimeZone};
 use rustix::process::getuid;
-use vde_toolkit::wayland::{address_of, path_of};
+use serde::{Deserialize, Serialize};
+use vde_core::{address_of, path_of};
 
 use crate::{
     copying::{another_name, is_there, moved},
     error::{Error, Result},
+    said,
 };
 
 const FILES: &str = "files";
@@ -26,9 +28,11 @@ pub struct Bin {
     person: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Binned {
+    #[serde(with = "said::path")]
     pub file: PathBuf,
+    #[serde(with = "said::path")]
     pub was_at: PathBuf,
 }
 

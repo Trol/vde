@@ -1,0 +1,22 @@
+mod about;
+mod bin;
+mod copying;
+mod error;
+mod folder;
+mod helper;
+mod said;
+#[cfg(test)]
+mod scratch;
+mod trouble;
+mod work;
+
+pub use crate::{
+    about::{About, Allowed, May, One, Weight, Whose, can_be_run, spelled},
+    bin::{Bin, Binned, holds as is_a_bin},
+    copying::{Clash, Going, Told, is_a_name},
+    error::{Error, Result},
+    folder::{Entry, Folder, Space, UNKNOWN, name_of, title_of},
+    helper::{Answer, Helper, serve},
+    trouble::{Trouble, Why},
+    work::{Done, Outcome, Way, Work, is_on_the_same_drive},
+};
