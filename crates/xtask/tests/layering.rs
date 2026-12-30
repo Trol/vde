@@ -24,6 +24,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-text",
             "vde-theme",
             "vde-vk",
+            "vde-widgets",
             "vde-wm",
         ],
     ),

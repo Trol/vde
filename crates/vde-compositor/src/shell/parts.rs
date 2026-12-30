@@ -881,6 +881,10 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 shell.switchers.push(data.init(id, ()));
             }
 
+            vde_shell_v1::Request::GetIcons { id } => {
+                shell.let_find_icons(data.init(id, ()));
+            }
+
             vde_shell_v1::Request::GetLauncher { id, way } => {
                 let made = data.init(id, ());
 

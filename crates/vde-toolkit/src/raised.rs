@@ -3,7 +3,7 @@ use std::time::Instant;
 use vde_core::Size;
 use vde_render::{Framed, Renderer};
 use vde_wayland::{Event, Margins, Pointed, Shown, Spot};
-use vde_widgets::{Rect, Seen, Stand, Tiles};
+use vde_widgets::{Rect, Stand, Tiles};
 
 use crate::{
     app::App,
@@ -64,14 +64,6 @@ impl Raised {
         renderer: &Renderer,
         now: Instant,
     ) -> Result<bool> {
-        let nothing_else = Tiles {
-            seen: Seen::Settings,
-            panes: Vec::new(),
-            filler: None,
-            pulled: None,
-            has_cards: false,
-            is_held: false,
-        };
         let (width, height) = (
             self.at.size.width.unsigned_abs(),
             self.at.size.height.unsigned_abs(),
@@ -92,7 +84,7 @@ impl Raised {
         self.stage.draw(
             &Picture {
                 shapes: &face.risen,
-                tiles: &nothing_else,
+                tiles: &Tiles::NONE,
                 from: (around - card.x, around - card.y),
                 framed: Some(Framed::see_through(size)),
                 size,

@@ -2,7 +2,7 @@ use crate::geometry::{Rect, Size};
 
 const PARTS_OF_ONE: u32 = 120;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Scale(u32);
 
 impl Scale {

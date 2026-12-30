@@ -14,7 +14,7 @@ pub use crate::{
     error::{Error, Op, Result},
     instance::Instance,
     painter::{Half, Onto, Painter, Paper, Stroke},
-    pipelines::{Colours, Correction, Curve, Cut, Paint, Pipelines, Quad, Signal},
+    pipelines::{Colours, Correction, Curve, Cut, Paint, Pipelines, Quad, Round, Signal},
     texture::Texture,
     version::{BASELINE, Version},
 };

@@ -1,9 +1,12 @@
 use vde_core::{Edge, Point, Rect, Size};
 use vde_wm::{Placement, Window, WindowId};
-use wayland_protocols::xdg::shell::server::{
-    xdg_surface::{self, XdgSurface},
-    xdg_toplevel::{self, State, WmCapabilities, XdgToplevel},
-    xdg_wm_base::{self, XdgWmBase},
+use wayland_protocols::xdg::{
+    decoration::zv1::server::zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1,
+    shell::server::{
+        xdg_surface::{self, XdgSurface},
+        xdg_toplevel::{self, State, WmCapabilities, XdgToplevel},
+        xdg_wm_base::{self, XdgWmBase},
+    },
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
 
@@ -23,6 +26,7 @@ struct Told {
     serial: u32,
     placement: Placement,
     size: Option<Size>,
+    bar: i32,
     is_focused: bool,
     is_resized: bool,
 }
@@ -30,6 +34,11 @@ struct Told {
 #[derive(Debug)]
 pub struct Toplevel {
     pub surface: SurfaceId,
+    pub frame: SurfaceId,
+    pub decoration: Option<ZxdgToplevelDecorationV1>,
+    pub wants_a_bar: bool,
+    pub is_bare: bool,
+    pub shown: Option<Rect>,
     pub geometry: Option<Rect>,
     pub asked: Option<Size>,
     pub held: Option<(Edges, Rect)>,
@@ -47,13 +56,23 @@ pub struct Toplevel {
     wanted_on: Option<String>,
     before_it_filled: Placement,
     told: Vec<Told>,
-    accepted: Option<Placement>,
+    accepted: Option<Told>,
 }
 
 impl Toplevel {
-    const fn new(surface: SurfaceId, raw: XdgToplevel, shell: XdgSurface) -> Self {
+    const fn new(
+        surface: SurfaceId,
+        frame: SurfaceId,
+        raw: XdgToplevel,
+        shell: XdgSurface,
+    ) -> Self {
         Self {
             surface,
+            frame,
+            decoration: None,
+            wants_a_bar: false,
+            is_bare: false,
+            shown: None,
             geometry: None,
             asked: None,
             held: None,
@@ -85,6 +104,23 @@ impl Toplevel {
         self.raw.close();
     }
 
+    pub fn bar(&self) -> i32 {
+        self.accepted.map_or(0, |accepted| accepted.bar)
+    }
+
+    pub const fn was_told(&self) -> bool {
+        !self.told.is_empty()
+    }
+
+    pub const fn can_be_resized(&self) -> bool {
+        let is_fixed = self.least.width > 0
+            && self.least.height > 0
+            && self.least.width == self.most.width
+            && self.least.height == self.most.height;
+
+        !is_fixed
+    }
+
     pub fn bounded(&self, size: Size) -> Size {
         const SMALLEST: i32 = 32;
 
@@ -95,9 +131,12 @@ impl Toplevel {
             length.clamp(least, most)
         };
 
+        let bar = self.told.last().map_or(0, |told| told.bar);
+
         Size {
             width: within(size.width, self.least.width, self.most.width),
-            height: within(size.height, self.least.height, self.most.height),
+            height: within(size.height - bar, self.least.height, self.most.height)
+                .saturating_add(bar),
         }
     }
 
@@ -106,7 +145,7 @@ impl Toplevel {
             return false;
         };
 
-        self.accepted = Some(self.told[at].placement);
+        self.accepted = Some(self.told[at]);
         self.told.drain(..at);
         true
     }
@@ -156,7 +195,7 @@ impl Shell {
         let held = toplevel.held;
 
         if let Some(known) = self.desktop.window_mut(window) {
-            if accepted == Placement::Floating {
+            if accepted.placement == Placement::Floating {
                 known.floating = held.map_or(
                     Rect {
                         size,
@@ -365,7 +404,8 @@ impl Shell {
         self.put(window, before);
     }
 
-    fn tell(&mut self, window: WindowId) {
+    pub(super) fn tell(&mut self, window: WindowId) {
+        let height_of_a_bar = self.height_of_a_bar();
         let known = self.desktop.window_mut(window).copied();
         let screen = match (&known, self.wanted_on(window)) {
             (_, Some(wanted)) => Some(wanted),
@@ -392,6 +432,11 @@ impl Shell {
             serial,
             placement,
             size: placed.or(toplevel.asked),
+            bar: if toplevel.wants_a_bar && placement != Placement::Fullscreen {
+                height_of_a_bar
+            } else {
+                0
+            },
             is_focused,
             is_resized: toplevel.is_resized,
         };
@@ -419,7 +464,7 @@ impl Shell {
             }
 
             if raw.version() >= BOUNDS_SINCE {
-                raw.configure_bounds(free.size.width, free.size.height);
+                raw.configure_bounds(free.size.width, (free.size.height - told.bar).max(1));
             }
         }
 
@@ -438,9 +483,15 @@ impl Shell {
             (touches(Edge::Bottom), State::TiledBottom),
         ];
 
+        let height = if size.height > 0 {
+            (size.height - told.bar).max(1)
+        } else {
+            0
+        };
+
         raw.configure(
             size.width,
-            size.height,
+            height,
             packed(
                 states
                     .into_iter()
@@ -520,7 +571,12 @@ impl Shell {
 
     fn close(&mut self, window: WindowId) {
         self.family_without(window);
-        self.toplevels.remove(&window);
+
+        if let Some(toplevel) = self.toplevels.remove(&window)
+            && toplevel.bar() > 0
+        {
+            self.forgotten.push(toplevel.frame);
+        }
 
         if self.desktop.close(window).is_some() {
             self.is_stale = true;
@@ -619,9 +675,11 @@ impl Dispatch<XdgSurface, SurfaceId> for Shell {
                     surface.role = Some(Role::Toplevel { window });
                 }
 
+                let frame = SurfaceId(shell.next_number());
+
                 shell
                     .toplevels
-                    .insert(window, Toplevel::new(*id, made, raw.clone()));
+                    .insert(window, Toplevel::new(*id, frame, made, raw.clone()));
             }
 
             xdg_surface::Request::GetPopup {
@@ -741,6 +799,7 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
             xdg_toplevel::Request::SetTitle { title } => {
                 if let Some(toplevel) = shell.toplevels.get_mut(window) {
                     toplevel.title = title;
+                    shell.is_stale |= toplevel.wants_a_bar;
                     shell.tell_the_watchers();
                 }
             }
@@ -748,12 +807,22 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
             xdg_toplevel::Request::SetAppId { app_id } => {
                 if let Some(toplevel) = shell.toplevels.get_mut(window) {
                     toplevel.app_id = app_id;
+                    shell.is_stale |= toplevel.wants_a_bar;
+                    shell.ask_for_icons();
                     shell.tell_the_watchers();
                 }
             }
 
             xdg_toplevel::Request::ShowWindowMenu { x, y, .. } => {
-                shell.show_the_menu_of(*window, Point { x, y });
+                let bar = shell.toplevels.get(window).map_or(0, Toplevel::bar);
+
+                shell.show_the_menu_of(
+                    *window,
+                    Point {
+                        x,
+                        y: y.saturating_add(bar),
+                    },
+                );
             }
 
             xdg_toplevel::Request::SetMinimized => shell.minimize(*window),

@@ -59,9 +59,6 @@ Found by reading the code, not by running it: each begins with a test that shows
 
 ## 2. A window
 
-- [M] The windows switched by the keyboard shown by icons and names, or by pictures of them, as one chooses.
-- [M] Title bars drawn by the compositor for programs that ask for them, as the toolkit draws its own.
-- [S] Corners of windows that have none of their own rounded by the compositor.
 - [M] Programs made with Qt, KDE's and GTK 3 in the colours of the desktop, their own style kept and nothing of KDE's settings
   changed, with a switch for it.
 - [L] Programs that speak X11, by an Xwayland of its own that starts when one is there and takes only those along when it ends.

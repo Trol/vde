@@ -14,8 +14,8 @@ use rustix::{
     time::{ClockId, clock_gettime},
 };
 use vde_config::{
-    Clicks, Does, Keyboard, Opens, Pace, Pointer, Settings, Stands, Trial, Varies, Watch,
-    WishedMode,
+    Clicks, Does, Keyboard, Opens, Pace, Pointer, Settings, Stands, Text, TitleBars, Trial, Varies,
+    Watch, WishedMode,
 };
 use vde_core::{Chord, Edge, Scale};
 use vde_input::{
@@ -23,8 +23,10 @@ use vde_input::{
 };
 use vde_kms::{Found, Timelines, cards};
 use vde_protocol::server::vde_shell_v1::Way;
+use vde_render::Writing;
 use vde_seat::{Control, DeviceId, Event, Plugs, Seat};
 use vde_theme::Wear;
+use vde_widgets::Thickness;
 use vde_wm::Placement;
 
 use crate::{
@@ -32,7 +34,8 @@ use crate::{
     graphics::Graphics,
     monitor::{Monitor, Wishes},
     shapes::Pointers,
-    shell::{Stale, Unread},
+    shell::{Bars, Stale, Unread},
+    titles::Letterhead,
     wayland::Wayland,
 };
 
@@ -749,6 +752,19 @@ impl Server {
         shell.has_desks(self.settings.desks.there_are());
         shell.put_notices_in(self.settings.notifications.corner);
         shell.moves_as(self.settings.motion);
+
+        if let Some(graphics) = self.graphics.first() {
+            shell.has_bars(Bars {
+                measure: graphics.measure(),
+                thickness: match self.settings.windows.title_bars {
+                    TitleBars::Small => Thickness::Small,
+                    TitleBars::Usual => Thickness::Usual,
+                    TitleBars::Large => Thickness::Large,
+                },
+                shows_icons: self.settings.windows.shows_icons,
+            });
+        }
+
         shell.choose_programs_by(match self.settings.start.opens {
             Opens::Menu => Way::Menu,
             Opens::Search => Way::Search,
@@ -1125,11 +1141,27 @@ fn wishes_of(settings: &Settings) -> Wishes {
     let wear = Wear::of(settings.theme());
 
     Wishes {
+        head: Letterhead {
+            wear,
+            writing: writing_of(settings),
+        },
         ground: wear.floor.into(),
         accent: wear.accent.into(),
         pointer: Pointers::wished_for(settings.pointer.theme.as_deref(), settings.pointer.size),
         screens: settings.screens.clone(),
         lights_all: false,
+    }
+}
+
+fn writing_of(settings: &Settings) -> Writing {
+    let Text {
+        font, fixed_font, ..
+    } = &settings.text;
+
+    Writing {
+        font: font.clone(),
+        fixed_font: fixed_font.clone(),
+        share: settings.text.share() as f32,
     }
 }
 

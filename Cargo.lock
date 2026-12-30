@@ -2410,6 +2410,7 @@ dependencies = [
  "vde-seat",
  "vde-theme",
  "vde-vk",
+ "vde-widgets",
  "vde-wm",
  "wayland-backend",
  "wayland-client",

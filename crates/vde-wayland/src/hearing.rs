@@ -60,6 +60,10 @@ impl<S> Queue<S> {
         }
     }
 
+    pub const fn connection(&self) -> &Connection {
+        &self.connection
+    }
+
     pub fn handle(&self) -> QueueHandle<S> {
         self.events.handle()
     }

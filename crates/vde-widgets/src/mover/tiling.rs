@@ -33,6 +33,17 @@ pub struct Tiles {
     pub is_held: bool,
 }
 
+impl Tiles {
+    pub const NONE: Self = Self {
+        seen: Seen::Settings,
+        panes: Vec::new(),
+        filler: None,
+        pulled: None,
+        has_cards: false,
+        is_held: false,
+    };
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tile {
     pub shown: Rect,

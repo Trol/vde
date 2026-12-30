@@ -1,0 +1,598 @@
+use std::time::Duration;
+
+use vde_color::Described;
+use vde_core::{Picture, Point, Rect, Seen, Size};
+use vde_widgets::{Chrome, ChromeLook, Measure, Part, Thickness};
+use vde_wm::{Placement, Window, WindowId};
+use wayland_protocols::xdg::decoration::zv1::server::{
+    zxdg_decoration_manager_v1::{self, ZxdgDecorationManagerV1},
+    zxdg_toplevel_decoration_v1::{self, Mode, ZxdgToplevelDecorationV1},
+};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum, backend::ClientId,
+};
+
+use super::{
+    Look, Placed, Shape, Shell, overview::moved, seat::Edges, shifted, surface::SurfaceId,
+    window::Toplevel,
+};
+
+pub const REACH_OF_A_SHADOW: i32 = 24;
+
+const CORNER: f32 = 12.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Piece {
+    #[default]
+    Picture,
+    Shadow,
+    Bar,
+    Line,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Round {
+    pub area: Rect,
+    pub corner: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Bars {
+    pub measure: Measure,
+    pub thickness: Thickness,
+    pub shows_icons: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub title: String,
+    pub app_id: String,
+    pub size: Size,
+    pub look: ChromeLook,
+    pub pointed: Option<Part>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spot {
+    Part(Part),
+    Edge(Edges),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Click {
+    window: WindowId,
+    at: Duration,
+    place: Point,
+}
+
+#[derive(Debug, Default)]
+pub struct Frames {
+    bars: Option<Bars>,
+    pointed: Option<(WindowId, Spot)>,
+    pressed: Option<(WindowId, Part)>,
+    clicked: Option<Click>,
+}
+
+impl Placed {
+    pub(super) fn carried(self, from: Rect, to: Rect) -> Self {
+        let share = |now: i32, before: i32| now as f32 / before.max(1) as f32;
+        let smaller =
+            share(to.size.width, from.size.width).min(share(to.size.height, from.size.height));
+
+        Self {
+            area: moved(self.area, from, to),
+            round: self.round.map(|round| Round {
+                area: moved(round.area, from, to),
+                corner: round.corner * smaller,
+            }),
+            ..self
+        }
+    }
+
+    const fn of_a_frame(frame: SurfaceId, piece: Piece, area: Rect, round: Round) -> Self {
+        Self {
+            surface: frame,
+            piece,
+            area,
+            seen: Seen::WHOLE,
+            opacity: 1.0,
+            colours: Described::SRGB,
+            round: Some(round),
+        }
+    }
+}
+
+impl Bars {
+    fn chrome(&self, frame: &Frame) -> Chrome {
+        let Size { width, height } = frame.size;
+
+        Chrome::titled(
+            vde_widgets::Rect::new(0.0, 0.0, width as f32, height as f32),
+            &self.measure,
+            frame.look,
+        )
+    }
+
+    pub fn height(&self) -> i32 {
+        let look = ChromeLook {
+            thickness: self.thickness,
+            ..ChromeLook::default()
+        };
+        let nowhere = vde_widgets::Rect::new(0.0, 0.0, 0.0, 0.0);
+
+        Chrome::titled(nowhere, &self.measure, look)
+            .whole
+            .height
+            .ceil() as i32
+    }
+}
+
+impl Edges {
+    const fn is_none(self) -> bool {
+        !(self.top || self.bottom || self.left || self.right)
+    }
+
+    pub const fn shape(self) -> Shape {
+        match (self.top, self.bottom, self.left, self.right) {
+            (true, _, true, _) => Shape::NwResize,
+            (true, _, _, true) => Shape::NeResize,
+            (_, true, true, _) => Shape::SwResize,
+            (_, true, _, true) => Shape::SeResize,
+            (true, ..) => Shape::NResize,
+            (_, true, ..) => Shape::SResize,
+            (_, _, true, _) => Shape::WResize,
+            (_, _, _, true) => Shape::EResize,
+            _ => Shape::Default,
+        }
+    }
+}
+
+fn edges_around(area: Rect, at: Point) -> Option<Edges> {
+    const GRIP: i32 = 8;
+    const FROM_A_CORNER: i32 = 18;
+
+    if area.holds(at) || !area.inset(-GRIP).holds(at) {
+        return None;
+    }
+
+    Some(Edges {
+        top: at.y < area.origin.y + FROM_A_CORNER,
+        bottom: at.y >= area.bottom() - FROM_A_CORNER,
+        left: at.x < area.origin.x + FROM_A_CORNER,
+        right: at.x >= area.right() - FROM_A_CORNER,
+    })
+}
+
+impl Shell {
+    pub fn has_bars(&mut self, bars: Bars) {
+        let is_first = self.frames.bars.is_none();
+        let height = bars.height();
+        let is_as_high = self
+            .frames
+            .bars
+            .as_ref()
+            .is_some_and(|before| before.height() == height);
+
+        self.frames.bars = Some(bars);
+        self.is_stale = true;
+        self.ask_for_icons();
+
+        if !is_as_high && !is_first {
+            self.tell_windows();
+        }
+    }
+
+    pub(super) fn height_of_a_bar(&self) -> i32 {
+        self.frames.bars.as_ref().map_or(0, Bars::height)
+    }
+
+    pub(super) fn thickness_of_the_bars(&self) -> Option<Thickness> {
+        self.frames
+            .bars
+            .as_ref()
+            .filter(|bars| bars.shows_icons)
+            .map(|bars| bars.thickness)
+    }
+
+    pub fn icon_of(&self, app_id: &str, side: u32) -> Option<Picture> {
+        self.icons.of(app_id, side)
+    }
+
+    pub(super) fn frame_the_window(&mut self, window: WindowId) {
+        let Some(toplevel) = self.toplevels.get_mut(&window) else {
+            return;
+        };
+        let Some(surface) = self.surfaces.get(&toplevel.surface) else {
+            return;
+        };
+        let Some(size) = surface.size() else {
+            return;
+        };
+
+        let whole = Rect {
+            size,
+            ..Rect::default()
+        };
+        let bar = toplevel.bar();
+        let shown = toplevel.shown.unwrap_or(whole);
+        let is_bare = shown == whole && (bar > 0 || surface.is_opaque());
+
+        toplevel.is_bare = is_bare;
+        toplevel.geometry = if bar > 0 {
+            Some(Rect::new(
+                shown.origin.x,
+                shown.origin.y - bar,
+                shown.size.width,
+                shown.size.height + bar,
+            ))
+        } else {
+            toplevel.shown
+        };
+    }
+
+    pub(super) fn place_a_window(&self, window: &Window, placed: &mut Vec<Placed>) {
+        let Some(toplevel) = self.toplevels.get(&window.id) else {
+            return;
+        };
+        let area = self.area_of_window(window);
+        let lies = Rect {
+            size: toplevel
+                .geometry
+                .map(|geometry| geometry.size)
+                .or_else(|| self.size_of(toplevel.surface))
+                .unwrap_or(area.size),
+            ..area
+        };
+        let bar = toplevel.bar();
+        let is_round = toplevel.is_bare && window.placement == Placement::Floating;
+        let round = Round {
+            area: lies,
+            corner: if is_round { CORNER } else { 0.0 },
+        };
+        let of_the_frame = |piece, area| Placed::of_a_frame(toplevel.frame, piece, area, round);
+
+        if is_round {
+            placed.push(of_the_frame(
+                Piece::Shadow,
+                lies.inset(-2 * REACH_OF_A_SHADOW),
+            ));
+        }
+
+        let first = placed.len();
+
+        self.place(
+            toplevel.surface,
+            shifted(area.origin, toplevel.geometry),
+            placed,
+        );
+
+        if is_round {
+            for placed in &mut placed[first..] {
+                placed.round = Some(round);
+            }
+        }
+
+        if bar > 0 {
+            let size = Size {
+                height: bar,
+                ..lies.size
+            };
+
+            placed.push(of_the_frame(Piece::Bar, Rect { size, ..lies }));
+        }
+
+        if is_round {
+            placed.push(of_the_frame(Piece::Line, lies));
+        }
+    }
+
+    pub(super) fn window_framed_by(&self, frame: SurfaceId) -> Option<WindowId> {
+        self.toplevels
+            .iter()
+            .find(|(_, toplevel)| toplevel.frame == frame)
+            .map(|(window, _)| *window)
+    }
+
+    pub fn frame_of(&self, frame: SurfaceId) -> Option<Frame> {
+        self.frame_around(self.window_framed_by(frame)?)
+    }
+
+    fn frame_around(&self, window: WindowId) -> Option<Frame> {
+        let toplevel = self.toplevels.get(&window)?;
+        let known = self.desktop.window(window)?;
+        let bars = self.frames.bars.as_ref()?;
+
+        Some(Frame {
+            title: toplevel.title.clone(),
+            app_id: toplevel.app_id.clone(),
+            size: toplevel.geometry?.size,
+            look: ChromeLook {
+                can_minimize: toplevel.parent.is_none(),
+                can_maximize: toplevel.can_be_resized(),
+                is_maximized: known.placement == Placement::Maximized,
+                is_active: self
+                    .desktop
+                    .focused()
+                    .is_some_and(|focused| focused.id == window),
+                thickness: bars.thickness,
+                has_an_icon: bars.shows_icons && self.icons.may_have(&toplevel.app_id),
+                ..ChromeLook::default()
+            },
+            pointed: self.frames.pointed.and_then(|(pointed, spot)| match spot {
+                Spot::Part(part) if pointed == window => Some(part),
+                _ => None,
+            }),
+        })
+    }
+
+    pub(super) fn is_hit(&self, placed: &Placed, at: Point) -> bool {
+        match (placed.piece, placed.round) {
+            (Piece::Picture, _) => {
+                let within = Point {
+                    x: at.x.saturating_sub(placed.area.origin.x),
+                    y: at.y.saturating_sub(placed.area.origin.y),
+                };
+
+                placed.area.holds(at)
+                    && self
+                        .surfaces
+                        .get(&placed.surface)
+                        .is_some_and(|surface| surface.is_touched_at(within))
+            }
+
+            (Piece::Bar, _) => placed.area.holds(at),
+
+            (Piece::Shadow, Some(round)) => {
+                edges_around(round.area, at).is_some()
+                    && self
+                        .window_framed_by(placed.surface)
+                        .and_then(|window| self.toplevels.get(&window))
+                        .is_some_and(Toplevel::can_be_resized)
+            }
+
+            (Piece::Shadow | Piece::Line, _) => false,
+        }
+    }
+
+    fn spot_below(&self) -> Option<(WindowId, Spot)> {
+        let window = self.window_framed_by(self.seat.pointed_at?)?;
+        let at = self.pointer()?.at;
+        let area = self.area_of_window(self.desktop.window(window)?);
+        let frame = self.frame_around(window);
+        let area = Rect {
+            size: self.toplevels.get(&window)?.geometry.map_or_else(
+                || self.size_of(self.toplevels[&window].surface),
+                |geometry| Some(geometry.size),
+            )?,
+            ..area
+        };
+
+        if let Some(edges) = edges_around(area, at).filter(|edges| !edges.is_none()) {
+            return Some((window, Spot::Edge(edges)));
+        }
+
+        let part = self
+            .frames
+            .bars
+            .as_ref()?
+            .chrome(&frame?)
+            .part_at((at.x - area.origin.x) as f32, (at.y - area.origin.y) as f32)?;
+
+        Some((window, Spot::Part(part)))
+    }
+
+    pub(super) fn look_at_the_frame(&mut self) {
+        let now = self.spot_below();
+        let is_a_part = |spot: Option<(WindowId, Spot)>| matches!(spot, Some((_, Spot::Part(_))));
+
+        if self.frames.pointed == now {
+            return;
+        }
+
+        self.is_stale |= is_a_part(now) || is_a_part(self.frames.pointed);
+        self.frames.pointed = now;
+
+        if let Some((_, spot)) = now {
+            self.has_the_pointer_moved = true;
+            self.seat.look = match spot {
+                Spot::Edge(edges) => Look::Shape(edges.shape()),
+                Spot::Part(_) => Look::ARROW,
+            };
+        }
+    }
+
+    pub(super) fn press_the_frame(&mut self, code: u16) -> bool {
+        const LEFT: u16 = 0x110;
+        const RIGHT: u16 = 0x111;
+
+        self.look_at_the_frame();
+
+        let Some((window, spot)) = self.frames.pointed else {
+            return false;
+        };
+
+        match (code, spot) {
+            (LEFT, Spot::Edge(edges)) => self.resize_by(window, edges),
+            (LEFT, Spot::Part(Part::Empty)) => self.press_the_bar_of(window),
+            (LEFT, Spot::Part(Part::Icon)) => self.show_the_menu_where_it_is_pointed(window),
+            (LEFT, Spot::Part(part)) => self.frames.pressed = Some((window, part)),
+            (RIGHT, Spot::Part(_)) => self.show_the_menu_where_it_is_pointed(window),
+            _ => {}
+        }
+
+        true
+    }
+
+    fn press_the_bar_of(&mut self, window: WindowId) {
+        const AGAIN_WITHIN: Duration = Duration::from_millis(400);
+        const AS_NEAR_AS: i32 = 5;
+
+        let Some(place) = self.pointer().map(|pointer| pointer.at) else {
+            return;
+        };
+        let now = self.now;
+        let is_again = self.frames.clicked.take().is_some_and(|last| {
+            last.window == window
+                && now.saturating_sub(last.at) < AGAIN_WITHIN
+                && (last.place.x - place.x).abs() + (last.place.y - place.y).abs() < AS_NEAR_AS
+        });
+
+        if is_again {
+            self.turn_if_it_can(window);
+        } else {
+            self.frames.clicked = Some(Click {
+                window,
+                at: now,
+                place,
+            });
+            self.begin_to_move(window);
+        }
+    }
+
+    fn turn_if_it_can(&mut self, window: WindowId) {
+        if self
+            .toplevels
+            .get(&window)
+            .is_some_and(Toplevel::can_be_resized)
+        {
+            self.turn(window, Placement::Maximized);
+        }
+    }
+
+    pub(super) fn release_the_frame(&mut self) {
+        let Some(pressed) = self.frames.pressed.take() else {
+            return;
+        };
+
+        self.look_at_the_frame();
+
+        let (window, part) = pressed;
+
+        if self.frames.pointed != Some((window, Spot::Part(part))) {
+            return;
+        }
+
+        match part {
+            Part::Minimize => self.minimize(window),
+            Part::Maximize => self.turn_if_it_can(window),
+
+            Part::Close => {
+                if let Some(toplevel) = self.toplevels.get(&window) {
+                    toplevel.ask_to_close();
+                }
+            }
+
+            _ => {}
+        }
+    }
+
+    fn show_the_menu_where_it_is_pointed(&self, window: WindowId) {
+        let area = self
+            .desktop
+            .window(window)
+            .map(|known| self.area_of_window(known));
+
+        if let (Some(area), Some(pointer)) = (area, self.pointer()) {
+            self.show_the_menu_of(
+                window,
+                Point {
+                    x: pointer.at.x - area.origin.x,
+                    y: pointer.at.y - area.origin.y,
+                },
+            );
+        }
+    }
+
+    fn is_decorated_by_us(&mut self, window: WindowId, wishes: bool) {
+        let mode = if wishes && self.frames.bars.is_some() {
+            Mode::ServerSide
+        } else {
+            Mode::ClientSide
+        };
+        let Some(toplevel) = self.toplevels.get_mut(&window) else {
+            return;
+        };
+
+        toplevel.wants_a_bar = mode == Mode::ServerSide;
+
+        let was_told = toplevel.was_told();
+
+        if let Some(decoration) = &toplevel.decoration {
+            decoration.configure(mode);
+        }
+
+        if was_told {
+            self.tell(window);
+        }
+
+        self.ask_for_icons();
+    }
+}
+
+impl Dispatch<ZxdgDecorationManagerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &ZxdgDecorationManagerV1,
+        request: zxdg_decoration_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let zxdg_decoration_manager_v1::Request::GetToplevelDecoration { id, toplevel } = request
+        else {
+            return;
+        };
+        let Some(&window) = toplevel.data::<WindowId>() else {
+            return;
+        };
+        let decoration = data.init(id, window);
+        let Some(toplevel) = shell.toplevels.get_mut(&window) else {
+            return;
+        };
+
+        if toplevel.decoration.is_some() {
+            decoration.post_error(
+                zxdg_toplevel_decoration_v1::Error::AlreadyConstructed,
+                "the window has its decoration already",
+            );
+            return;
+        }
+
+        toplevel.decoration = Some(decoration);
+        shell.is_decorated_by_us(window, true);
+    }
+}
+
+impl Dispatch<ZxdgToplevelDecorationV1, WindowId> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &ZxdgToplevelDecorationV1,
+        request: zxdg_toplevel_decoration_v1::Request,
+        window: &WindowId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            zxdg_toplevel_decoration_v1::Request::SetMode { mode } => {
+                shell.is_decorated_by_us(*window, mode == WEnum::Value(Mode::ServerSide));
+            }
+            zxdg_toplevel_decoration_v1::Request::UnsetMode => {
+                shell.is_decorated_by_us(*window, true);
+            }
+            _ => {}
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &ZxdgToplevelDecorationV1, window: &WindowId) {
+        let is_known = shell
+            .toplevels
+            .get_mut(window)
+            .is_some_and(|toplevel| toplevel.decoration.take_if(|known| known == raw).is_some());
+
+        if is_known {
+            shell.is_decorated_by_us(*window, false);
+        }
+    }
+}

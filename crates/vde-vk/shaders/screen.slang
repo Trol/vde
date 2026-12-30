@@ -5,6 +5,7 @@ struct Quad
     float4 across_and_down;
     float2 origin;
     float corner;
+    float round;
 };
 
 struct Look
@@ -168,9 +169,21 @@ float within_box(float2 pixel, float2 at, float2 size, float corner)
     return saturate(0.5 - distance_to_box(pixel - at - size / 2.0, size / 2.0, corner));
 }
 
-float within_the_window(float2 pixel)
+float within_the_window(float2 pixel, uint round)
 {
-    return within_box(pixel, look.window.xy, look.window.zw, look.window_corner);
+    float in_window = within_box(pixel, look.window.xy, look.window.zw, look.window_corner);
+
+    if (round == 0)
+        return in_window;
+
+    Quad whole = quads[round];
+
+    return in_window * within_box(pixel, whole.area.xy, whole.area.zw, whole.corner);
+}
+
+float opacity_of(uint round)
+{
+    return round == 0 ? 1.0 : quads[round].colour.a;
 }
 
 float as_seen(float light)
@@ -230,7 +243,8 @@ float4 quad_pixel(Corner corner) : SV_Target
     float2 half_size = quad.area.zw / 2.0;
     float2 within = corner.pixel - quad.area.xy;
     float2 from_center = within - half_size;
-    float in_window = within_the_window(corner.pixel);
+    uint round = uint(quad.round);
+    float in_window = within_the_window(corner.pixel, round);
     float4 made = quad.across_and_down;
     uint kind = uint(quad.origin.x);
     float shown = quad.colour.a;
@@ -263,7 +277,7 @@ float4 quad_pixel(Corner corner) : SV_Target
         shown *= is_in_a_gap ? 0.0 : exp(-away * away);
     }
 
-    shown *= in_window;
+    shown *= in_window * opacity_of(round);
 
     return float4(quad.colour.rgb * shown, shown);
 }
@@ -285,7 +299,8 @@ float4 picture_pixel(Corner corner) : SV_Target
     if (found.a <= 0.0)
         return float4(0.0);
 
-    float shown = found.a * quad.colour.a * within_the_window(corner.pixel);
+    uint round = uint(quad.round);
+    float shown = found.a * quad.colour.a * within_the_window(corner.pixel, round) * opacity_of(round);
 
     float3 signal = found.rgb / found.a;
     uint colours = uint(quad.corner);
@@ -305,7 +320,9 @@ float4 letter_pixel(Corner corner) : SV_Target
     float covered = picture.SampleLevel(quad.origin + place.x * across + place.y * down, 0.0).a;
     float shown = evened(covered, dot(quad.colour.rgb, BRIGHTNESS), quad.corner);
 
-    shown *= quad.colour.a * within_the_window(corner.pixel);
+    uint round = uint(quad.round);
+
+    shown *= quad.colour.a * within_the_window(corner.pixel, round) * opacity_of(round);
 
     return float4(quad.colour.rgb * shown, shown);
 }

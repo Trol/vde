@@ -13,6 +13,7 @@ use vde_edid::Edid;
 use vde_kms::{Card, Connector, Found, Mode, Output, Picture as Shown};
 use vde_render::{Framed, Image, Picture, Renderer, Scene};
 use vde_seat::{Control, DeviceId, Taken};
+use vde_widgets::Measure;
 
 use crate::{
     above::Pointed,
@@ -22,9 +23,10 @@ use crate::{
     screen::best_mode,
     shapes::Shaped,
     shell::{
-        Attached, Beat, Buffer, Drawn, Gpu, Head, HeadMode, HeadShown, Laid, Look, Placed, Pointer,
-        Rows, Shell, Stale, SurfaceId, View, Written,
+        Attached, Beat, Buffer, Drawn, Gpu, Head, HeadMode, HeadShown, Laid, Look, Piece, Placed,
+        Pointer, Rows, Shell, Stale, SurfaceId, View, Written,
     },
+    titles::{Titles, cut_of},
 };
 
 const MOST_TRIES: usize = 4;
@@ -41,6 +43,7 @@ pub struct Graphics {
     pub card: Card,
     pub monitors: Vec<Monitor>,
     renderer: Renderer,
+    titles: Titles,
     kept: HashMap<SurfaceId, Kept>,
     imported: HashMap<u64, Option<Picture>>,
     as_they_are: HashMap<u64, Option<Rc<Shown>>>,
@@ -134,6 +137,8 @@ impl Graphics {
         for monitor in &mut self.monitors {
             monitor.heed(wishes, &self.renderer);
         }
+
+        self.titles.heed(&wishes.head, self.renderer.letters());
     }
 
     pub fn has_changed(&mut self, stale: &Stale) {
@@ -300,6 +305,11 @@ impl Graphics {
 
     pub fn forget(&mut self, surface: SurfaceId) {
         self.kept.remove(&surface);
+        self.titles.forget(surface);
+    }
+
+    pub fn measure(&self) -> Measure {
+        self.renderer.letters().measure(1.0)
     }
 
     pub fn draw(&mut self, shell: &mut Shell, now: Duration) -> Result<()> {
@@ -504,13 +514,7 @@ impl Graphics {
         };
 
         for laid in shell.laid(view.only) {
-            let Placed {
-                surface,
-                area,
-                seen,
-                opacity,
-                colours,
-            } = match laid {
+            let placed = match laid {
                 Laid::Picture(placed) => *placed,
 
                 Laid::Plate(plate) => {
@@ -527,17 +531,46 @@ impl Graphics {
                 }
             };
 
-            if let Some(kept) = self.kept.get(&surface) {
-                let within = Rect {
+            let on_screen = |area: Rect| {
+                moved(scale.area(Rect {
                     origin: Point {
                         x: area.origin.x.saturating_sub(screen.origin.x),
                         y: area.origin.y.saturating_sub(screen.origin.y),
                     },
                     size: area.size,
+                }))
+            };
+            let Placed {
+                surface,
+                area,
+                seen,
+                opacity,
+                colours,
+                piece,
+                round,
+            } = placed;
+            let cut = round.map(|round| {
+                let of_all = if piece == Piece::Picture {
+                    1.0
+                } else {
+                    opacity
                 };
 
+                cut_of(round, on_screen(round.area), scale, of_all)
+            });
+
+            scene.round(cut);
+
+            if let (true, Some(round)) = (piece != Piece::Picture, round) {
+                self.titles.draw(
+                    &placed,
+                    (shell, self.renderer.letters()),
+                    (on_screen(area), on_screen(round.area), scale),
+                    &mut scene,
+                );
+            } else if let Some(kept) = self.kept.get(&surface) {
                 scene.image(Image {
-                    area: moved(scale.area(within)),
+                    area: on_screen(area),
                     seen,
                     picture: kept.picture.clone(),
                     opacity,
@@ -545,6 +578,8 @@ impl Graphics {
                 });
             }
         }
+
+        scene.round(None);
 
         if view.only.is_none()
             && let Some(landing) = shell.landing_on(monitor.name())
@@ -760,6 +795,7 @@ impl Graphics {
             id: taken.id,
             card,
             monitors,
+            titles: Titles::of(wishes.head.clone(), renderer.letters()),
             renderer,
             kept: HashMap::new(),
             imported: HashMap::new(),

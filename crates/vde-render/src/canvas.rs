@@ -11,7 +11,7 @@ use crate::{
     letters::{Letters, Mark, Sheet},
     picture::Picture,
     pictures::Pictures,
-    scene::{Framed, Item, Quad, Scene},
+    scene::{Framed, Item, Quad, Round, Scene},
     sketched::{Drawing, Inked, Step},
 };
 
@@ -162,9 +162,10 @@ impl Canvas {
         scene: &'a Scene,
         pictures: &'a HashMap<usize, Picture>,
     ) -> Vec<Step<'a>> {
+        let mut round = None;
         let mut steps: Vec<Step<'_>> = scene
             .framed
-            .and_then(shadow_of)
+            .and_then(|framed| shadow_of(framed.window, framed.corner, framed.shadow))
             .map(Step::Stroke)
             .into_iter()
             .collect();
@@ -188,6 +189,22 @@ impl Canvas {
                     pictures,
                 }
                 .draw(sketched),
+
+                Item::Round(now) => {
+                    round = *now;
+                    steps.push(Step::Stroke(Stroke::Round(now.map(round_of))));
+                }
+
+                Item::Within(area) => steps.push(Step::Stroke(Stroke::Within(
+                    area.map(|Rect { origin, size }| [origin.x, origin.y, size.width, size.height]),
+                ))),
+
+                Item::Shadow(reach) => {
+                    let shadow = round
+                        .and_then(|round: Round| shadow_of(round.window, round.corner, *reach));
+
+                    steps.extend(shadow.map(Step::Stroke));
+                }
             }
         }
 
@@ -262,7 +279,7 @@ fn with_ink<'a>(steps: &[Step<'a>], sheet: &'a Sheet) -> Vec<Stroke<'a>> {
 
 fn stroke_of<'a>(inked: &Inked, sheet: &'a Sheet) -> Option<Stroke<'a>> {
     let letter = sheet.letter(inked.mark, inked.at)?;
-    let area = sides_of(&letter.area);
+    let area = inked.stretch.applied_to(sides_of(&letter.area));
     let texture: &Rc<Texture> = sheet.texture();
 
     Some(if letter.is_coloured {
@@ -284,15 +301,24 @@ fn stroke_of<'a>(inked: &Inked, sheet: &'a Sheet) -> Option<Stroke<'a>> {
     })
 }
 
-fn shadow_of(framed: Framed) -> Option<Stroke<'static>> {
+const fn round_of(round: Round) -> vde_vk::Round {
+    let vde_widgets::Rect {
+        x,
+        y,
+        width,
+        height,
+    } = round.window;
+
+    vde_vk::Round {
+        window: [x, y, width, height],
+        corner: round.corner,
+        opacity: round.opacity,
+    }
+}
+
+fn shadow_of(window: vde_widgets::Rect, corner: f32, shadow: f32) -> Option<Stroke<'static>> {
     const DARKNESS: f32 = 110.0 / 255.0;
     const FALLS_BY: f32 = 0.2;
-
-    let Framed {
-        window,
-        corner,
-        shadow,
-    } = framed;
 
     let around = window.inset(-shadow).moved(0.0, shadow * FALLS_BY);
 
@@ -525,6 +551,7 @@ mod tests {
             shapes,
             from: (0.0, 0.0),
             scale,
+            stretched: (1.0, 1.0),
         });
         canvas.draw(&scene, Half::First).unwrap();
         canvas.pixels().unwrap().unwrap()
@@ -605,6 +632,7 @@ mod tests {
                 }],
                 from: (0.0, 0.0),
                 scale: 8.0,
+                stretched: (1.0, 1.0),
             });
             canvas.draw(&scene, Half::First).unwrap();
         }

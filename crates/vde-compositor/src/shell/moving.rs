@@ -12,7 +12,7 @@ use vde_wm::{Placement, Window, WindowId};
 use super::{
     Placed, Shell,
     filling::Stale,
-    overview::{Laid, between, clipped, moved},
+    overview::{Laid, between, clipped},
     surface::SurfaceId,
 };
 
@@ -720,9 +720,8 @@ fn lay_as(pieces: &[Placed], lies: Rect, look: Look, within: Option<Rect>, laid:
         pieces
             .iter()
             .map(|placed| Placed {
-                area: moved(placed.area, lies, look.area),
                 opacity: placed.opacity * look.opacity,
-                ..*placed
+                ..placed.carried(lies, look.area)
             })
             .filter_map(|placed| match within {
                 Some(within) => clipped(placed, within),

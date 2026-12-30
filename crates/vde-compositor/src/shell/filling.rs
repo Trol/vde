@@ -119,7 +119,7 @@ impl Surface {
             && change.moved == Point::default()
     }
 
-    fn is_opaque(&self) -> bool {
+    pub(super) fn is_opaque(&self) -> bool {
         let whole = self.size().map(|size| Rect {
             size,
             ..Rect::default()

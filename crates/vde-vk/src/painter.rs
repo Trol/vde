@@ -12,7 +12,7 @@ use crate::{
     device::{Depth, Opened, extent_of},
     error::{Error, Op, Result},
     memory::{For, Image, Mapped, WHOLE},
-    pipelines::{Colours, Correction, Cut, Laid, Look, Pipelines, Quad, SEEN_BY_BOTH},
+    pipelines::{Colours, Correction, Cut, Laid, Look, Pipelines, Quad, Round, SEEN_BY_BOTH},
     texture::Texture,
 };
 
@@ -39,6 +39,7 @@ impl Half {
 pub enum Stroke<'a> {
     Quad(Quad),
     Within(Option<[i32; 4]>),
+    Round(Option<Round>),
     Picture {
         area: [f32; 4],
         seen: Seen,
@@ -56,10 +57,19 @@ pub enum Stroke<'a> {
 }
 
 impl<'a> Stroke<'a> {
-    fn laid(&self, colours: &mut Kinds) -> Option<Laid> {
-        match self {
-            Self::Quad(quad) => Some(Laid::quad(quad)),
-            Self::Within(_) => None,
+    const fn is_drawn(&self) -> bool {
+        !matches!(self, Self::Within(_) | Self::Round(_))
+    }
+
+    fn laid(&self, beside: &mut Beside) -> Option<Laid> {
+        let laid = match self {
+            Self::Quad(quad) => Laid::quad(quad),
+            Self::Within(_) => return None,
+
+            Self::Round(round) => {
+                beside.round = round.map_or(0, |round| beside.place_of(Told::Round(round)));
+                return None;
+            }
 
             Self::Picture {
                 area,
@@ -68,9 +78,9 @@ impl<'a> Stroke<'a> {
                 colours: theirs,
                 ..
             } => {
-                let place = theirs.map_or(0, |theirs| colours.place_of(theirs));
+                let place = theirs.map_or(0, |theirs| beside.place_of(Told::Colours(theirs)));
 
-                Some(Laid::picture(*area, *seen, *opacity, place))
+                Laid::picture(*area, *seen, *opacity, place)
             }
 
             Self::Letter {
@@ -79,13 +89,15 @@ impl<'a> Stroke<'a> {
                 colour,
                 behind,
                 ..
-            } => Some(Laid::letter(*area, *seen, *colour, *behind)),
-        }
+            } => Laid::letter(*area, *seen, *colour, *behind),
+        };
+
+        Some(laid.within(beside.round))
     }
 
     const fn texture(&self) -> Option<&'a Rc<Texture>> {
         match self {
-            Self::Quad(_) | Self::Within(_) => None,
+            Self::Quad(_) | Self::Within(_) | Self::Round(_) => None,
             Self::Picture { texture, .. } => Some(*texture),
             Self::Letter { sheet, .. } => Some(*sheet),
         }
@@ -104,19 +116,35 @@ impl<'a> Stroke<'a> {
     }
 }
 
-struct Kinds {
-    first: usize,
-    known: Vec<Colours>,
+#[derive(Clone, Copy, PartialEq)]
+enum Told {
+    Colours(Colours),
+    Round(Round),
 }
 
-impl Kinds {
-    fn place_of(&mut self, colours: Colours) -> usize {
+struct Beside {
+    first: usize,
+    known: Vec<Told>,
+    round: usize,
+}
+
+impl Told {
+    const fn laid(&self) -> Laid {
+        match self {
+            Self::Colours(colours) => Laid::colours(colours),
+            Self::Round(round) => Laid::round(round),
+        }
+    }
+}
+
+impl Beside {
+    fn place_of(&mut self, told: Told) -> usize {
         let place = self
             .known
             .iter()
-            .position(|known| *known == colours)
+            .position(|known| *known == told)
             .unwrap_or_else(|| {
-                self.known.push(colours);
+                self.known.push(told);
                 self.known.len() - 1
             });
 
@@ -312,20 +340,18 @@ impl Painter {
 
         held.dedup_by(|first, second| Rc::ptr_eq(first, second));
 
-        let mut colours = Kinds {
-            first: strokes
-                .iter()
-                .filter(|stroke| !matches!(stroke, Stroke::Within(_)))
-                .count(),
+        let mut beside = Beside {
+            first: strokes.iter().filter(|stroke| stroke.is_drawn()).count(),
             known: Vec::new(),
+            round: 0,
         };
 
         let mut quads: Vec<Laid> = strokes
             .iter()
-            .filter_map(|stroke| stroke.laid(&mut colours))
+            .filter_map(|stroke| stroke.laid(&mut beside))
             .collect();
 
-        quads.extend(colours.known.iter().map(Laid::colours));
+        quads.extend(beside.known.iter().map(Told::laid));
 
         self.wait()?;
         self.hold(&quads)?;
@@ -692,6 +718,9 @@ impl Painter {
         for alike in strokes.chunk_by(Stroke::is_laid_with) {
             if let Stroke::Within(within) = alike[0] {
                 self.keep_within(within);
+            }
+
+            if !alike[0].is_drawn() {
                 continue;
             }
 
@@ -713,7 +742,7 @@ impl Painter {
             }
 
             let pipeline = match alike[0] {
-                Stroke::Quad(_) | Stroke::Within(_) => self.pipelines.quads,
+                Stroke::Quad(_) | Stroke::Within(_) | Stroke::Round(_) => self.pipelines.quads,
                 Stroke::Picture { .. } => self.pipelines.picture,
                 Stroke::Letter { .. } => self.pipelines.letters,
             };
@@ -890,7 +919,7 @@ mod tests {
     use super::{Half, Onto, Painter, Stroke};
     use crate::{
         Adapter, Correction, Curve, Cut, Depth, Device, Error, Instance, Paint, Pipelines, Quad,
-        Texture,
+        Round, Texture,
     };
 
     const SIZE: Size = Size {
@@ -1354,6 +1383,59 @@ mod tests {
         assert!(in_shadow == 0 && (20..128).contains(&shadow));
         assert_eq!(at(1, 1), (0, 0));
         assert!(at(16, 8).0 < 8);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn every_window_is_cut_round_by_itself_and_fades_with_all_that_is_in_it() {
+        let mut painter = painter(&device());
+        let round = |x: f32, opacity: f32| {
+            Stroke::Round(Some(Round {
+                window: [x, 8.0, 16.0, 16.0],
+                corner: 6.0,
+                opacity,
+            }))
+        };
+        let shade = Stroke::Quad(Quad {
+            area: [0.0, 0.0, 32.0, 32.0],
+            colour: [1.0, 1.0, 1.0, 1.0],
+            corner: 0.0,
+            paint: Paint::Shade {
+                reach: 8.0,
+                corner: 6.0,
+                is_of_the_window: true,
+            },
+        });
+        let whole = |colour| quad([0.0, 0.0, 64.0, 32.0], colour, 0.0);
+
+        painter
+            .paint(
+                &[
+                    round(8.0, 1.0),
+                    shade,
+                    whole([1.0, 0.0, 0.0, 1.0]),
+                    round(40.0, 0.0),
+                    whole([0.0, 1.0, 0.0, 1.0]),
+                    round(40.0, 1.0),
+                    quad([0.0, 0.0, 64.0, 32.0], [0.0, 0.0, 1.0, 1.0], 0.0),
+                    Stroke::Round(None),
+                    quad([0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.0], 0.0),
+                ],
+                &AS_IT_IS,
+                &WHOLE,
+                Half::First,
+            )
+            .unwrap();
+
+        let pixels = painter.pixels().unwrap().unwrap();
+        let [red, green, blue] = pixel(&pixels, 16, 6);
+
+        assert_eq!(pixel(&pixels, 16, 16), [255, 0, 0]);
+        assert_eq!(pixel(&pixels, 48, 16), [0, 0, 255]);
+        assert_eq!(pixel(&pixels, 40, 8), [0, 0, 0]);
+        assert_eq!(pixel(&pixels, 36, 16), [0, 0, 0]);
+        assert_eq!(pixel(&pixels, 0, 0), [0, 255, 0]);
+        assert!(red > 20 && red == green && green == blue);
     }
 
     #[test]

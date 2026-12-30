@@ -14,10 +14,6 @@ use wayland_protocols::{
             xdg_activation_token_v1::{self, XdgActivationTokenV1},
             xdg_activation_v1::{self, XdgActivationV1},
         },
-        decoration::zv1::server::{
-            zxdg_decoration_manager_v1::{self, ZxdgDecorationManagerV1},
-            zxdg_toplevel_decoration_v1::{self, Mode, ZxdgToplevelDecorationV1},
-        },
         system_bell::v1::server::xdg_system_bell_v1::{self, XdgSystemBellV1},
         xdg_output::zv1::server::{
             zxdg_output_manager_v1::{self, ZxdgOutputManagerV1},
@@ -187,38 +183,6 @@ impl Dispatch<ZxdgOutputV1, ()> for Shell {
     fn destroyed(shell: &mut Self, _: ClientId, output: &ZxdgOutputV1, (): &()) {
         for screen in &mut shell.screens {
             screen.placed.retain(|placed| placed != output);
-        }
-    }
-}
-
-impl Dispatch<ZxdgDecorationManagerV1, ()> for Shell {
-    fn request(
-        _: &mut Self,
-        _: &Client,
-        _: &ZxdgDecorationManagerV1,
-        request: zxdg_decoration_manager_v1::Request,
-        (): &(),
-        _: &DisplayHandle,
-        data: &mut DataInit<'_, Self>,
-    ) {
-        if let zxdg_decoration_manager_v1::Request::GetToplevelDecoration { id, .. } = request {
-            data.init(id, ()).configure(Mode::ClientSide);
-        }
-    }
-}
-
-impl Dispatch<ZxdgToplevelDecorationV1, ()> for Shell {
-    fn request(
-        _: &mut Self,
-        _: &Client,
-        decoration: &ZxdgToplevelDecorationV1,
-        request: zxdg_toplevel_decoration_v1::Request,
-        (): &(),
-        _: &DisplayHandle,
-        _: &mut DataInit<'_, Self>,
-    ) {
-        if !matches!(request, zxdg_toplevel_decoration_v1::Request::Destroy) {
-            decoration.configure(Mode::ClientSide);
         }
     }
 }

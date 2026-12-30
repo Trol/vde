@@ -25,6 +25,14 @@ pub struct Sketched {
     pub shapes: Vec<Shape>,
     pub from: (f32, f32),
     pub scale: f32,
+    pub stretched: (f32, f32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Round {
+    pub window: vde_widgets::Rect,
+    pub corner: f32,
+    pub opacity: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -49,15 +57,36 @@ pub enum Item {
     Quad(Quad),
     Image(Box<Image>),
     Sketched(Sketched),
+    Round(Option<Round>),
+    Shadow(f32),
+    Within(Option<Rect>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
     pub framed: Option<Framed>,
     items: Vec<Item>,
+    round: Option<Round>,
 }
 
 impl Scene {
+    pub fn round(&mut self, round: Option<Round>) {
+        if self.round != round {
+            self.round = round;
+            self.items.push(Item::Round(round));
+        }
+    }
+
+    pub fn within(&mut self, area: Option<Rect>) {
+        self.items.push(Item::Within(area));
+    }
+
+    pub fn shadow(&mut self, reach: f32) {
+        if reach > 0.0 && self.round.is_some() {
+            self.items.push(Item::Shadow(reach));
+        }
+    }
+
     pub fn quad(&mut self, quad: Quad) {
         if !quad.area.is_empty() && quad.colour.alpha > 0 {
             self.items.push(Item::Quad(quad));
@@ -115,7 +144,11 @@ mod tests {
             shapes: Vec::new(),
             from: (0.0, 0.0),
             scale: 1.0,
+            stretched: (1.0, 1.0),
         });
+
+        scene.round(None);
+        scene.shadow(8.0);
 
         assert_eq!(scene.items().len(), 1);
     }

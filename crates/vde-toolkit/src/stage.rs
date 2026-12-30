@@ -131,6 +131,7 @@ impl Stage {
             shapes: self.mover.placed().to_vec(),
             from,
             scale: stand.scale,
+            stretched: (1.0, 1.0),
         });
         self.drawing = sheets
             .draw(&scene)?

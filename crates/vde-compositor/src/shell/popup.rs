@@ -15,6 +15,7 @@ use wayland_server::{
 use super::{
     Shell,
     surface::{Role, SurfaceId},
+    window::Toplevel,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,7 +296,15 @@ impl Shell {
         self.desktop
             .lowest_first()
             .find(|open| open.id == window)
-            .map(|open| self.area_of_window(open).origin)
+            .map(|open| {
+                let Point { x, y } = self.area_of_window(open).origin;
+                let bar = self.toplevels.get(&window).map_or(0, Toplevel::bar);
+
+                Point {
+                    x,
+                    y: y.saturating_add(bar),
+                }
+            })
     }
 
     pub(super) fn root_of(&self, id: SurfaceId) -> SurfaceId {
@@ -328,6 +337,7 @@ impl Shell {
 
     pub(super) fn window_of(&self, id: SurfaceId) -> Option<WindowId> {
         self.window_at(self.root_of(id))
+            .or_else(|| self.window_framed_by(id))
     }
 
     fn window_at(&self, root: SurfaceId) -> Option<WindowId> {

@@ -15,11 +15,18 @@ use crate::{
 
 const PIXELS_OF_A_POINT: f32 = 4.0 / 3.0;
 
+#[derive(Clone, Copy)]
+pub(crate) struct Stretch {
+    from: (f32, f32),
+    by: (f32, f32),
+}
+
 pub(crate) struct Inked {
     pub mark: Mark,
     pub at: Point,
     pub colour: [f32; 4],
     pub behind: f32,
+    pub stretch: Stretch,
 }
 
 pub(crate) enum Step<'a> {
@@ -40,12 +47,72 @@ pub(crate) struct Drawing<'s, 'a> {
     pub pictures: &'a HashMap<usize, Picture>,
 }
 
+impl Stretch {
+    const NONE: Self = Self {
+        from: (0.0, 0.0),
+        by: (1.0, 1.0),
+    };
+
+    pub fn applied_to(self, [x, y, width, height]: [f32; 4]) -> [f32; 4] {
+        if self.by == Self::NONE.by {
+            return [x, y, width, height];
+        }
+
+        [
+            self.from.0 + (x - self.from.0) * self.by.0,
+            self.from.1 + (y - self.from.1) * self.by.1,
+            width * self.by.0,
+            height * self.by.1,
+        ]
+    }
+
+    fn stretches(self, step: &mut Step<'_>) {
+        match step {
+            Step::Ink(inked) => inked.stretch = self,
+
+            Step::Stroke(Stroke::Quad(quad)) => {
+                quad.area = self.applied_to(quad.area);
+                quad.corner *= self.by.0.min(self.by.1);
+            }
+
+            Step::Stroke(Stroke::Picture { area, .. } | Stroke::Letter { area, .. }) => {
+                *area = self.applied_to(*area);
+            }
+
+            Step::Stroke(Stroke::Within(Some(within))) => {
+                *within = self
+                    .applied_to(within.map(|side| side as f32))
+                    .map(|side| side.round() as i32);
+            }
+
+            Step::Stroke(Stroke::Within(None) | Stroke::Round(_)) => {}
+        }
+    }
+}
+
 impl<'a> Drawing<'_, 'a> {
     pub fn draw(&mut self, sketched: &Sketched) {
+        let first = self.steps.len();
+        let stretch = Stretch {
+            from: sketched.from,
+            by: sketched.stretched,
+        };
+
+        self.draw_as_it_is(sketched);
+
+        if stretch.by != Stretch::NONE.by {
+            for step in &mut self.steps[first..] {
+                stretch.stretches(step);
+            }
+        }
+    }
+
+    fn draw_as_it_is(&mut self, sketched: &Sketched) {
         let Sketched {
             shapes,
             from,
             scale,
+            ..
         } = sketched;
         let placed = |rect: &Rect| rect.moved(from.0, from.1);
 
@@ -310,6 +377,7 @@ impl<'a> Drawing<'_, 'a> {
                 at: glyph.at,
                 colour: ink.colour,
                 behind: ink.behind,
+                stretch: Stretch::NONE,
             })
         });
 
@@ -327,6 +395,7 @@ impl<'a> Drawing<'_, 'a> {
             },
             colour: ink.colour,
             behind: ink.behind,
+            stretch: Stretch::NONE,
         }));
     }
 }

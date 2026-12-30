@@ -20,9 +20,11 @@ use crate::{
     screen::Screen,
     shapes::{Pointers, Shapes},
     shell::{Attached, Due, Fill, Haste, HeadShown, Plate, Shown},
+    titles::Letterhead,
 };
 
 pub struct Wishes {
+    pub head: Letterhead,
     pub ground: Rgba,
     pub accent: Rgba,
     pub pointer: Pointers,
@@ -668,11 +670,13 @@ impl Drop for Monitor {
 mod tests {
     use std::collections::BTreeMap;
 
+    use vde_config::Settings;
     use vde_core::Rgba;
     use vde_kms::{Card, Connector, cards};
-    use vde_render::Renderer;
+    use vde_render::{Renderer, Writing};
+    use vde_theme::Wear;
 
-    use super::{Monitor, Pointers, Wishes};
+    use super::{Letterhead, Monitor, Pointers, Wishes};
     use crate::screen::best_mode;
 
     #[test]
@@ -687,6 +691,14 @@ mod tests {
             for output in card.outputs(&fastest).unwrap().outputs {
                 let name = output.connector.name.clone();
                 let wishes = Wishes {
+                    head: Letterhead {
+                        wear: Wear::of(Settings::default().theme()),
+                        writing: Writing {
+                            font: None,
+                            fixed_font: None,
+                            share: 1.0,
+                        },
+                    },
                     ground: Rgba::opaque(0, 0, 0),
                     accent: Rgba::opaque(0, 0, 0),
                     pointer: Pointers::wished_for(None, None),

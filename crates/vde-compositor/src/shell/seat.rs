@@ -135,7 +135,7 @@ pub struct Seat {
     buttons: Vec<u16>,
     place: Option<(f64, f64)>,
     pointed_to: Option<(f64, f64)>,
-    look: Look,
+    pub(super) look: Look,
     grab: Option<Grab>,
     is_asleep: bool,
     is_hidden: bool,
@@ -540,6 +540,7 @@ impl Shell {
             }
         }
 
+        self.look_at_the_frame();
         self.hold_the_pointer();
     }
 
@@ -568,7 +569,7 @@ impl Shell {
         }
     }
 
-    fn resize_by(&mut self, window: WindowId, edges: Edges) {
+    pub(super) fn resize_by(&mut self, window: WindowId, edges: Edges) {
         let Some((started, known)) = self.grabbed(window) else {
             return;
         };
@@ -598,6 +599,7 @@ impl Shell {
             started,
         });
         self.look_below_the_pointer(0);
+        self.seat.look = Look::Shape(edges.shape());
         self.tell_windows();
     }
 
@@ -647,11 +649,13 @@ impl Shell {
     fn drop_the_grab(&mut self) {
         self.is_stale |= self.landing.take().is_some();
 
-        if let Some(Grab::Resizes { window, .. }) = self.seat.grab.take()
-            && let Some(toplevel) = self.toplevels.get_mut(&window)
-        {
-            toplevel.is_resized = false;
-            self.tell_windows();
+        if let Some(Grab::Resizes { window, .. }) = self.seat.grab.take() {
+            self.seat.look = Look::ARROW;
+
+            if let Some(toplevel) = self.toplevels.get_mut(&window) {
+                toplevel.is_resized = false;
+                self.tell_windows();
+            }
         }
 
         self.adjust_popups();
@@ -773,11 +777,12 @@ impl Shell {
 
             self.seat.buttons.push(code);
 
-            if self.take_hold_of_the_window(code) {
+            if self.take_hold_of_the_window(code) || self.press_the_frame(code) {
                 return;
             }
         } else {
             self.seat.buttons.retain(|button| *button != code);
+            self.release_the_frame();
         }
 
         let serial = self.next_serial();
@@ -907,6 +912,7 @@ impl Shell {
         let before = self.seat.pointed_at;
 
         self.look_below_the_pointer(time);
+        self.look_at_the_frame();
         self.point_from_above();
 
         if before == self.seat.pointed_at
@@ -1105,18 +1111,10 @@ impl Shell {
             placed.retain(|placed| self.lies_above_the_windows(placed.surface));
         }
 
-        placed.into_iter().rev().find(|placed| {
-            let within = Point {
-                x: point.x.saturating_sub(placed.area.origin.x),
-                y: point.y.saturating_sub(placed.area.origin.y),
-            };
-
-            placed.area.holds(point)
-                && self
-                    .surfaces
-                    .get(&placed.surface)
-                    .is_some_and(|surface| surface.is_touched_at(within))
-        })
+        placed
+            .into_iter()
+            .rev()
+            .find(|placed| self.is_hit(placed, point))
     }
 
     pub(super) fn place_within(&self, surface: Option<SurfaceId>) -> (f64, f64) {

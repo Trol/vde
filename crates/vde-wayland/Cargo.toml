@@ -10,7 +10,7 @@ doctest = false
 [dependencies]
 kbvm = { workspace = true, features = ["compose"] }
 parking_lot.workspace = true
-rustix = { workspace = true, features = ["pipe"] }
+rustix = { workspace = true, features = ["fs", "pipe"] }
 thiserror.workspace = true
 vde-core.workspace = true
 vde-protocol = { workspace = true, features = ["client"] }

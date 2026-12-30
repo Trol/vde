@@ -201,6 +201,7 @@ impl Shell {
         self.point_where_it_is();
         self.tell_windows();
         self.tell_the_heads();
+        self.ask_for_icons();
     }
 
     pub(super) fn forget_the_screens_long_gone(&mut self) {

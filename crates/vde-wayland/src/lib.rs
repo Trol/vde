@@ -12,6 +12,7 @@ mod event;
 mod gate;
 mod given;
 mod hearing;
+mod icons;
 mod keeping;
 mod keyboard;
 mod knobs;
@@ -46,6 +47,7 @@ pub use crate::{
     event::{Can, Clipboard, Configured, Event, Pointed, PointerButton, Sides, States, Touched},
     gate::{Gate, Gated, Latch},
     given::Files,
+    icons::{IconsLookElse, IconsWanted},
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs, Struck},
     open_windows::{Desks, Open, OpenWindow, OpenWindows},

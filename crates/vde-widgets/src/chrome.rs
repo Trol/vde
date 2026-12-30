@@ -110,10 +110,14 @@ impl Thickness {
         }
     }
 
-    fn icon(self, height: f32, measure: &Measure) -> Rect {
+    pub fn side_of_an_icon(self, scale: f32) -> f32 {
         const SIDE: f32 = 18.0;
 
-        let side = measure.of(SIDE + self.more() / 4.0);
+        ((SIDE + self.more() / 4.0) * scale).round()
+    }
+
+    fn icon(self, height: f32, measure: &Measure) -> Rect {
+        let side = self.side_of_an_icon(measure.scale);
 
         Rect::new(measure.of(10.0), 0.0, side, height).centered(side, side)
     }

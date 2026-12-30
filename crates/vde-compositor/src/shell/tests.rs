@@ -5,6 +5,7 @@ mod colours;
 mod desks;
 mod family;
 mod filling;
+mod frames;
 mod gestures;
 mod heads;
 mod idle;
@@ -96,7 +97,8 @@ use wayland_protocols::{
 use wayland_server::Display;
 
 use super::{
-    Attached, Buffer, Gpu, Guest, Haste, Look, Placed, Shell, Shown, Stale, Written, buffer::Fence,
+    Attached, Buffer, Gpu, Guest, Haste, Look, Piece, Placed, Shell, Shown, Stale, Written,
+    buffer::Fence,
 };
 
 const PIXEL: [u8; 4] = [1, 2, 3, 4];
@@ -173,6 +175,7 @@ struct Heard {
     touched: Vec<touching::Touched>,
     gestured: Vec<gestures::Gestured>,
     glided: Vec<gestures::Glided>,
+    icons_wanted: Vec<(String, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,6 +364,7 @@ impl Desk {
         self.shell
             .placed()
             .iter()
+            .filter(|placed| placed.piece == Piece::Picture)
             .map(|Placed { area, .. }| *area)
             .collect()
     }

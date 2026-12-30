@@ -48,6 +48,13 @@ pub struct Cut {
     pub is_see_through: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Round {
+    pub window: [f32; 4],
+    pub corner: f32,
+    pub opacity: f32,
+}
+
 #[derive(Clone, Copy)]
 #[repr(C, align(16))]
 pub(crate) struct Laid {
@@ -56,9 +63,28 @@ pub(crate) struct Laid {
     across_and_down: [[f32; 2]; 2],
     origin: [f32; 2],
     corner: f32,
+    round: f32,
 }
 
 impl Laid {
+    pub const fn within(self, round: usize) -> Self {
+        Self {
+            round: round as f32,
+            ..self
+        }
+    }
+
+    pub const fn round(round: &Round) -> Self {
+        Self {
+            area: round.window,
+            colour: [0.0, 0.0, 0.0, round.opacity],
+            across_and_down: [[0.0; 2]; 2],
+            origin: [0.0; 2],
+            corner: round.corner,
+            round: 0.0,
+        }
+    }
+
     pub const fn quad(quad: &Quad) -> Self {
         let (kind, made) = match quad.paint {
             Paint::Flat => (0.0, [[0.0; 2]; 2]),
@@ -88,6 +114,7 @@ impl Laid {
             across_and_down: made,
             origin: [kind, 0.0],
             corner: quad.corner,
+            round: 0.0,
         }
     }
 
@@ -111,6 +138,7 @@ impl Laid {
             across_and_down: [[g, h], [i, from]],
             origin: [to, 0.0],
             corner: 0.0,
+            round: 0.0,
         }
     }
 
@@ -129,6 +157,7 @@ impl Laid {
             across_and_down: [seen.across, seen.down],
             origin: seen.origin,
             corner: colours as f32,
+            round: 0.0,
         }
     }
 }

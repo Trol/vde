@@ -11,6 +11,7 @@ mod serve;
 mod session;
 mod shapes;
 mod shell;
+mod titles;
 mod wayland;
 
 use std::process::ExitCode;

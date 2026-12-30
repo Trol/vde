@@ -3,7 +3,7 @@ use std::time::Duration;
 use vde_core::{Edge, Point, Rect, Size};
 use vde_wm::{Window, WindowId, spread};
 
-use super::{Placed, Shell, parts::Layer, screens::Screen, seat::LEFT, shifted};
+use super::{Placed, Shell, parts::Layer, screens::Screen, seat::LEFT};
 
 const MIDDLE: u16 = 0x112;
 const ESCAPE: u16 = 1;
@@ -337,9 +337,8 @@ impl Shell {
             let within = |placed: Placed| {
                 clipped(
                     Placed {
-                        area: moved(placed.area, screen.area, area),
                         opacity: placed.opacity * share as f32,
-                        ..placed
+                        ..placed.carried(screen.area, area)
                     },
                     area,
                 )
@@ -380,26 +379,17 @@ impl Shell {
             }));
         }
 
-        laid.extend(self.pictures_of(window).into_iter().map(|placed| {
-            Laid::of(Placed {
-                area: moved(placed.area, spot.lies, now),
-                ..placed
-            })
-        }));
+        laid.extend(
+            self.pictures_of(window)
+                .into_iter()
+                .map(|placed| Laid::of(placed.carried(spot.lies, now))),
+        );
     }
 
     pub(super) fn pictures_of(&self, window: &Window) -> Vec<Placed> {
         let mut placed = Vec::new();
 
-        if let Some(toplevel) = self.toplevels.get(&window.id) {
-            let at = self.area_of_window(window).origin;
-
-            self.place(
-                toplevel.surface,
-                shifted(at, toplevel.geometry),
-                &mut placed,
-            );
-        }
+        self.place_a_window(window, &mut placed);
 
         placed
     }

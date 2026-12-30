@@ -3,10 +3,7 @@ use vde_protocol::server::vde_switching_v1::{self, VdeSwitchingV1};
 use vde_wm::WindowId;
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, backend::ClientId};
 
-use super::{
-    Placed, Shell,
-    overview::{clipped, moved},
-};
+use super::{Placed, Shell, overview::clipped};
 
 #[derive(Debug)]
 pub struct Switching {
@@ -156,10 +153,7 @@ impl Shell {
             placed.extend(
                 self.pictures_of(window)
                     .into_iter()
-                    .map(|placed| Placed {
-                        area: moved(placed.area, lies, goes),
-                        ..placed
-                    })
+                    .map(|placed| placed.carried(lies, goes))
                     .filter_map(|placed| clipped(placed, within)),
             );
         }

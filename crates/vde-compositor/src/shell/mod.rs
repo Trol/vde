@@ -9,8 +9,10 @@ mod dragging;
 mod drawn;
 mod family;
 mod filling;
+mod frames;
 mod gestures;
 mod heads;
+mod icons;
 mod idle;
 mod inhibiting;
 mod knobs;
@@ -138,8 +140,10 @@ use self::{
     dragging::Dragging,
     drawn::{Advised, Assembled},
     family::Families,
+    frames::Frames,
     gestures::Gestures,
     heads::Heads,
+    icons::Icons,
     idle::Idle,
     inhibiting::Inhibitor,
     launcher::Launchers,
@@ -167,6 +171,7 @@ pub use self::{
     capture::{Capture, View},
     drawn::{Drawn, Gpu},
     filling::Stale,
+    frames::{Bars, Frame, Piece, REACH_OF_A_SHADOW, Round},
     heads::{Head, HeadMode, HeadShown},
     overview::{Fill, Laid, Plate},
     pacing::{Beat, Haste},
@@ -251,6 +256,8 @@ pub struct Placed {
     pub seen: Seen,
     pub opacity: f32,
     pub colours: Described,
+    pub piece: Piece,
+    pub round: Option<Round>,
 }
 
 pub struct Shell {
@@ -279,6 +286,8 @@ pub struct Shell {
     listed: Vec<(WindowId, Rect)>,
     overview: Option<Overview>,
     moving: Moving,
+    frames: Frames,
+    icons: Icons,
     switchers: Vec<VdeSwitchingV1>,
     seat: Seat,
     clipboard: Clipboard,
@@ -418,6 +427,8 @@ impl Shell {
             listed: Vec::new(),
             overview: None,
             moving: Moving::default(),
+            frames: Frames::default(),
+            icons: Icons::default(),
             switchers: Vec::new(),
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),
@@ -628,13 +639,7 @@ impl Shell {
             (Who::Window(window.id), kind),
             (lies, if is_nearly_so { lies } else { area }),
             screen,
-            |placed| {
-                self.place(
-                    toplevel.surface,
-                    shifted(area.origin, toplevel.geometry),
-                    placed,
-                );
-            },
+            |placed| self.place_a_window(window, placed),
         );
 
         for popup in self.popups.iter().filter(|popup| popup.is_shown) {
@@ -698,6 +703,8 @@ impl Shell {
                     seen,
                     opacity: surface.opacity,
                     colours: surface.colours,
+                    piece: Piece::Picture,
+                    round: None,
                 });
             } else if let Some(Part { at, .. }) = self.surfaces.get(part).and_then(Surface::part) {
                 let origin = Point {
@@ -880,9 +887,10 @@ impl Shell {
         match role {
             Some(Role::Toplevel { window }) => {
                 if let Some(toplevel) = self.toplevels.get_mut(&window) {
-                    toplevel.geometry = geometry.or(toplevel.geometry);
+                    toplevel.shown = geometry.or(toplevel.shown);
                 }
 
+                self.frame_the_window(window);
                 self.settle(window);
                 self.adjust_popups();
             }

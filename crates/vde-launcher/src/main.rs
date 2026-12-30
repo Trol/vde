@@ -1,4 +1,5 @@
 mod error;
+mod icons;
 mod switcher;
 
 use std::{
@@ -255,6 +256,7 @@ fn done() -> Result<()> {
     let dress = dress_of(&ready.settings());
     let mut pictures = Pictures::default();
 
+    icons::are_found(Arc::clone(&shelf))?;
     thread::spawn(move || {
         let mut shelf = filled.lock();
 

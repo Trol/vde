@@ -182,6 +182,14 @@ violet in it. A program the pack knows only by another name than its own, as tho
 what is left of its name without what makes it unlike others. Only the folders of a pack that hold the wanted size are read. The signs
 VDE draws itself are Phosphor's, drawn anew for every size, and in bold where they are so small that thin lines would go grey.
 
+**A program that draws no frame of its own is given ours.** Over `xdg-decoration` it leaves its title bar to the compositor, which draws
+it from the same parts the toolkit draws its own bars from (`vde-widgets`), so that both look alike, and leads, enlarges and closes
+the window by it. To the desktop the bar is part of the window, whatever is above, beside or taken of it; only the program is
+told the size of what is left to it. Any window that is seen whole and up to its edges, with or without such a bar, has its corners cut round, a
+shadow and edges to resize it by, but for one that is maximized or tiled. All of that is laid down beside the pictures of the window, moves
+with them, and is drawn in the same pass, by what each stroke is told of the window it is cut by. What a bar shows is worked out once for each change.
+Icons are found by `vde-launcher` (`vde_icons_v1`), as the compositor reads no pictures itself.
+
 **The menu of a window is the panel's**, wherever it opens. A title bar asks the compositor for it, which tells the panel nearest to it
 which window and where, and the popup of the panel is put there. What it offers is asked of the compositor, but for the picture of
 the window, which `vde-shot` takes of the window alone, whatever lies over it.
