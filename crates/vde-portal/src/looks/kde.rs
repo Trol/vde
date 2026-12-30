@@ -29,6 +29,7 @@ pub fn colours(settings: &Settings) -> String {
         text: wear.text,
         faint: wear.faint,
     };
+
     let grounds = [
         plain("Colors:Window", wear.bar, wear.ground),
         plain("Colors:View", wear.ground, wear.bar),
@@ -127,6 +128,7 @@ mod tests {
     #[test]
     fn what_kde_reads_cannot_be_overruled_by_what_a_person_chose_there() {
         let mut settings = Settings::default();
+
         let text = colours(&settings);
 
         assert!(text.contains("\n[Colors:Window][$i]\nBackgroundNormal="));
@@ -138,6 +140,7 @@ mod tests {
         assert_eq!(letters(&settings), "[General]\n");
 
         settings.text.font = Some("Inter".to_owned());
+
         assert!(letters(&settings).contains("\nfont[$i]=Inter,10,-1,5,400,"));
     }
 }

@@ -195,6 +195,7 @@ mod tests {
         let dark = fs::read_to_string(&kde).unwrap();
 
         settings.appearance = Appearance::Light;
+
         assert_eq!(
             looks.follow(&settings).unwrap(),
             [Changed::Colours, Changed::Icons]
@@ -210,6 +211,7 @@ mod tests {
 
         settings.dresses_others = false;
         looks.follow(&settings).unwrap();
+
         assert!(!at.exists());
     }
 }

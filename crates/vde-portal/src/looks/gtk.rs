@@ -30,6 +30,7 @@ pub fn sheet(settings: &Settings) -> String {
         Appearance::Dark => wear.text,
         Appearance::Light => wear.ground,
     };
+
     let of_ours = [
         ("ground", wear.ground),
         ("floor", wear.floor),
