@@ -56,4 +56,3 @@ mute = Stummschalten
 player-off = aus
 cards = Karten
 share = { $share } %
-percent-sign = %

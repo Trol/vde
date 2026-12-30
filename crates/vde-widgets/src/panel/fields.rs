@@ -415,6 +415,7 @@ fn grouped(value: f64) -> String {
 
 fn with_unit(value: &str, unit: &str) -> String {
     match unit {
+        "%" => words::percent(value),
         "pt" => words::points(value),
         "px" => words::pixels(value),
         "s" => words::seconds(value),

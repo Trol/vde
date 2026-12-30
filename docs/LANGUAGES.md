@@ -55,6 +55,8 @@ A table in the code names a message without saying it, so that it follows the la
 - `vde_words::sized` tells a size in bytes, and `vde-dates` days and times as `LC_TIME` has them.
 - If a language is chosen in the settings and the system is in another, numbers and days follow the chosen one.
 
+A share of a hundred is `{ $share }٪` in Arabic and `{ $share }%` in Polish, both without a space, and `{ $share } %` in German.
+
 ## The words we use
 
 | English | Arabic | German | Polish |

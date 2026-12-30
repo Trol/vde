@@ -56,4 +56,3 @@ mute = Mute
 player-off = off
 cards = Cards
 share = { $share } %
-percent-sign = %

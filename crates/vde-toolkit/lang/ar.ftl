@@ -30,4 +30,4 @@ send = إرسال
 silenced = مكتوم
 show-the-password = إظهار كلمة المرور
 hide-the-password = إخفاء كلمة المرور
-percent = { $share } %
+percent = { $share }٪
