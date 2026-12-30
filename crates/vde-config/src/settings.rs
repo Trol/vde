@@ -47,6 +47,21 @@ pub enum Buttons {
     Icons,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Hours {
+    #[default]
+    Language,
+    Twelve,
+    TwentyFour,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Time {
+    pub hours: Hours,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Part {
@@ -73,6 +88,7 @@ pub enum Corner {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Panel {
+    pub screen: Option<String>,
     #[serde(with = "EdgeName")]
     pub edge: Edge,
     pub thickness: u32,
@@ -243,6 +259,7 @@ pub struct Settings {
     pub wallpaper: Wallpaper,
     pub notifications: Notifications,
     pub rest: Rest,
+    pub time: Time,
     pub clipboard: Clipboard,
     pub files: Files,
 }
@@ -332,6 +349,7 @@ impl Default for Panel {
         Self {
             edge: Edge::Bottom,
             thickness: 42,
+            screen: None,
             buttons: Buttons::default(),
             is_stacked: false,
             pinned: Vec::new(),
@@ -459,6 +477,7 @@ impl Default for Settings {
             wallpaper: Wallpaper::default(),
             notifications: Notifications::default(),
             rest: Rest::default(),
+            time: Time::default(),
             clipboard: Clipboard::default(),
             files: Files::default(),
         }

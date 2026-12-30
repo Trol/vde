@@ -1,0 +1,387 @@
+use std::env;
+
+use jiff::civil::{Date, Time, Weekday};
+use pure_rust_locales::{Locale, locale_match};
+use vde_config::Hours;
+
+type Names = &'static [&'static str];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Order {
+    DayFirst {
+        after_the_day: &'static str,
+        between: &'static str,
+    },
+    MonthFirst,
+    AllOfIt {
+        year: &'static str,
+        month: &'static str,
+        day: &'static str,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Dates {
+    days: Names,
+    short_days: Names,
+    months: Names,
+    short_months: Names,
+    months_alone: Names,
+    halves: Names,
+    is_in_halves: bool,
+    before_the_minutes: char,
+    after_the_weekday: &'static str,
+    order: Order,
+    begins: Weekday,
+}
+
+impl Default for Dates {
+    fn default() -> Self {
+        Self {
+            begins: Weekday::Monday,
+            ..Self::in_the_words_of(Locale::en_GB)
+        }
+    }
+}
+
+impl Dates {
+    pub fn of_the_person(hours: Hours) -> Self {
+        let named = ["LC_ALL", "LC_TIME", "LANG"]
+            .into_iter()
+            .filter_map(|name| env::var(name).ok())
+            .find(|named| !named.is_empty());
+
+        Self::named(&named.unwrap_or_default(), hours)
+    }
+
+    fn named(locale: &str, hours: Hours) -> Self {
+        let (whole, variant) = locale
+            .split_once('@')
+            .map_or((locale, None), |(whole, variant)| (whole, Some(variant)));
+        let place = whole.split('.').next().unwrap_or_default();
+        let known = variant
+            .and_then(|variant| Locale::try_from(format!("{place}@{variant}").as_str()).ok())
+            .or_else(|| Locale::try_from(place).ok())
+            .filter(|locale| *locale != Locale::POSIX);
+        let dates = known.map_or_else(Self::default, Self::in_the_words_of);
+
+        match hours {
+            Hours::Language => dates,
+            Hours::TwentyFour => Self {
+                is_in_halves: false,
+                ..dates
+            },
+            Hours::Twelve => Self {
+                is_in_halves: true,
+                halves: if dates.halves.iter().any(|half| half.is_empty()) {
+                    &["AM", "PM"]
+                } else {
+                    dates.halves
+                },
+                ..dates
+            },
+        }
+    }
+
+    fn in_the_words_of(locale: Locale) -> Self {
+        const SUNDAY: i64 = 1;
+
+        let months = locale_match!(locale => LC_TIME::MON);
+        let time = locale_match!(locale => LC_TIME::T_FMT);
+        let first = locale_match!(locale => LC_TIME::FIRST_WEEKDAY).unwrap_or(SUNDAY);
+        let name = format!("{locale:?}");
+        let language = name.split('_').next().unwrap_or_default();
+
+        Self {
+            days: locale_match!(locale => LC_TIME::DAY),
+            short_days: locale_match!(locale => LC_TIME::ABDAY),
+            months,
+            short_months: locale_match!(locale => LC_TIME::ABMON),
+            months_alone: locale_match!(locale => LC_TIME::ALT_MON).unwrap_or(months),
+            halves: locale_match!(locale => LC_TIME::AM_PM),
+            is_in_halves: ["%I", "%l", "%p", "%r"]
+                .iter()
+                .any(|half| time.contains(half)),
+            before_the_minutes: if time.contains("%H.%M") { '.' } else { ':' },
+            after_the_weekday: if matches!(language, "en" | "de") {
+                ", "
+            } else {
+                " "
+            },
+            order: order_of(language, locale_match!(locale => LC_TIME::D_FMT)),
+            begins: Weekday::from_sunday_one_offset(first as i8).unwrap_or(Weekday::Monday),
+        }
+    }
+
+    pub fn time(&self, time: Time) -> String {
+        const NOON: i8 = 12;
+
+        let (hour, minute, between) = (time.hour(), time.minute(), self.before_the_minutes);
+
+        if self.is_in_halves {
+            let shown = if hour % NOON == 0 { NOON } else { hour % NOON };
+            let half = self.halves[usize::from(hour >= NOON)];
+
+            format!("{shown}{between}{minute:02} {half}")
+        } else {
+            format!("{hour:02}{between}{minute:02}")
+        }
+    }
+
+    pub fn day_in_short(&self, date: Date) -> String {
+        format!(
+            "{} {}",
+            self.short_days[of_the_week(date)],
+            self.day_and_month_in_short(date)
+        )
+    }
+
+    pub fn day_and_month_in_short(&self, date: Date) -> String {
+        self.day_and_month(date, self.short_months, " ")
+    }
+
+    pub fn date_in_short(&self, date: Date) -> String {
+        self.with_the_year(date, self.short_months, " ")
+    }
+
+    pub fn day(&self, date: Date) -> String {
+        let between = self.between();
+        let day = self.day_and_month(date, self.months, between);
+
+        self.after_its_name(date, &day)
+    }
+
+    pub fn date(&self, date: Date) -> String {
+        let whole = self.with_the_year(date, self.months, self.between());
+
+        self.after_its_name(date, &whole)
+    }
+
+    pub fn month(&self, date: Date) -> String {
+        let (month, year) = (self.months_alone[of_the_year(date)], date.year());
+
+        match self.order {
+            Order::AllOfIt {
+                year: after, month, ..
+            } => format!("{year}{after}{}{month}", date.month()),
+            _ => format!("{month} {year}"),
+        }
+    }
+
+    pub fn week(&self) -> [String; 7] {
+        const LETTERS: usize = 2;
+
+        let begins = self.begins;
+
+        std::array::from_fn(|day| {
+            let day = begins.wrapping_add(day as i8);
+            let name = self.short_days[day.to_sunday_zero_offset() as usize];
+
+            name.chars().take(LETTERS).collect()
+        })
+    }
+
+    pub fn days_since_the_week_began(&self, date: Date) -> i8 {
+        date.weekday().since(self.begins)
+    }
+
+    const fn between(&self) -> &'static str {
+        match self.order {
+            Order::DayFirst { between, .. } => between,
+            _ => " ",
+        }
+    }
+
+    fn after_its_name(&self, date: Date, told: &str) -> String {
+        let name = self.days[of_the_week(date)];
+
+        match self.order {
+            Order::AllOfIt { .. } => format!("{told} {name}"),
+            _ => format!("{name}{}{told}", self.after_the_weekday),
+        }
+    }
+
+    fn day_and_month(&self, date: Date, months: Names, between: &str) -> String {
+        let (day, name) = (date.day(), months[of_the_year(date)].trim());
+
+        match self.order {
+            Order::DayFirst { after_the_day, .. } => {
+                format!("{day}{after_the_day}{between}{name}")
+            }
+
+            Order::MonthFirst => format!("{name} {day}"),
+            Order::AllOfIt {
+                month, day: after, ..
+            } => format!("{}{month}{day}{after}", date.month()),
+        }
+    }
+
+    fn with_the_year(&self, date: Date, months: Names, between: &str) -> String {
+        let (day, year) = (self.day_and_month(date, months, between), date.year());
+
+        match self.order {
+            Order::DayFirst { .. } => format!("{day}{between}{year}"),
+            Order::MonthFirst => format!("{day}, {year}"),
+            Order::AllOfIt { year: after, .. } => format!("{year}{after}{day}"),
+        }
+    }
+}
+
+fn of_the_week(date: Date) -> usize {
+    date.weekday().to_sunday_zero_offset() as usize
+}
+
+fn of_the_year(date: Date) -> usize {
+    (date.month() - 1) as usize
+}
+
+fn order_of(language: &str, date: &str) -> Order {
+    const WITH_A_DOT: [&str; 17] = [
+        "de", "da", "nb", "nn", "fi", "et", "lv", "cs", "sk", "sl", "hr", "bs", "sr", "is", "fo",
+        "hu", "dsb",
+    ];
+    const WITH_OF: [&str; 5] = ["es", "pt", "gl", "ast", "an"];
+
+    match language {
+        "ja" | "zh" | "yue" | "cmn" | "nan" | "lzh" | "hak" => Order::AllOfIt {
+            year: "年",
+            month: "月",
+            day: "日",
+        },
+        "ko" => Order::AllOfIt {
+            year: "년 ",
+            month: "월 ",
+            day: "일",
+        },
+        _ if date.starts_with("%m") || date.starts_with("%-m") => Order::MonthFirst,
+        "en" if date.starts_with("%Y") => Order::MonthFirst,
+        _ => Order::DayFirst {
+            after_the_day: if WITH_A_DOT.contains(&language) {
+                "."
+            } else {
+                ""
+            },
+            between: if WITH_OF.contains(&language) {
+                " de "
+            } else {
+                " "
+            },
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::{date, time};
+    use vde_config::Hours;
+
+    use super::Dates;
+
+    fn of(locale: &str) -> Dates {
+        Dates::named(locale, Hours::Language)
+    }
+
+    #[test]
+    fn a_day_is_told_as_the_language_writes_it() {
+        let day = date(2026, 12, 3);
+
+        for (locale, short, long, month) in [
+            (
+                "en_GB.UTF-8",
+                "Thu 3 Dec",
+                "Thursday, 3 December 2026",
+                "December 2026",
+            ),
+            (
+                "en_US.UTF-8",
+                "Thu Dec 3",
+                "Thursday, December 3, 2026",
+                "December 2026",
+            ),
+            (
+                "it_IT.UTF-8",
+                "gio 3 dic",
+                "giovedì 3 dicembre 2026",
+                "dicembre 2026",
+            ),
+            (
+                "de_DE@euro",
+                "Do 3. Dez",
+                "Donnerstag, 3. Dezember 2026",
+                "Dezember 2026",
+            ),
+            (
+                "es_ES",
+                "jue 3 dic",
+                "jueves 3 de diciembre de 2026",
+                "diciembre 2026",
+            ),
+            (
+                "pl_PL.UTF-8",
+                "czw 3 gru",
+                "czwartek 3 grudnia 2026",
+                "grudzień 2026",
+            ),
+            (
+                "ja_JP.UTF-8",
+                "木 12月3日",
+                "2026年12月3日 木曜日",
+                "2026年12月",
+            ),
+        ] {
+            let dates = of(locale);
+
+            assert_eq!(dates.day_in_short(day), short);
+            assert_eq!(dates.date(day), long);
+            assert_eq!(dates.month(day), month);
+        }
+    }
+
+    #[test]
+    fn hours_are_counted_as_the_language_or_the_person_does() {
+        let (night, noon) = (time(0, 5, 0, 0), time(12, 30, 0, 0));
+
+        assert_eq!(of("it_IT").time(night), "00:05");
+        assert_eq!(of("en_US").time(night), "12:05 AM");
+        assert_eq!(of("en_US").time(noon), "12:30 PM");
+        assert_eq!(of("fi_FI").time(noon), "12.30");
+
+        assert_eq!(Dates::named("it_IT", Hours::Twelve).time(night), "12:05 AM");
+        assert_eq!(
+            Dates::named("en_US", Hours::TwentyFour).time(night),
+            "00:05"
+        );
+    }
+
+    #[test]
+    fn a_week_begins_where_the_language_begins_it() {
+        let day = date(2026, 12, 3);
+
+        for (locale, begins, since) in [
+            ("", "Mo", 3),
+            ("C.UTF-8", "Mo", 3),
+            ("it_IT", "lu", 3),
+            ("en_US", "Su", 4),
+        ] {
+            let dates = of(locale);
+
+            assert_eq!(dates.week()[0], begins);
+            assert_eq!(dates.days_since_the_week_began(day), since);
+        }
+    }
+
+    #[test]
+    fn every_language_has_a_name_for_every_day_and_month() {
+        for month in 1..=12 {
+            for day in 1..=7 {
+                for locale in [
+                    "ar_SA", "fa_IR", "th_TH", "hu_HU", "lt_LT", "ko_KR", "nonsense",
+                ] {
+                    let told = of(locale).date(date(2026, month, day));
+
+                    assert!(told.contains("2026"), "{told}");
+                }
+            }
+        }
+    }
+}

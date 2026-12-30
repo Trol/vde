@@ -67,6 +67,10 @@ impl Settings {
                     .then(|| Value::from(name_of_an_edge(self.panel.edge))),
             ),
             (
+                ["panel", "screen"],
+                unless_usual(&self.panel.screen, &usual.panel.screen),
+            ),
+            (
                 ["panel", "thickness"],
                 unless_usual(&self.panel.thickness, &usual.panel.thickness),
             ),
@@ -237,6 +241,10 @@ impl Settings {
             (
                 ["rest", "darkens-after"],
                 unless_usual(&self.rest.darkens_after, &usual.rest.darkens_after),
+            ),
+            (
+                ["time", "hours"],
+                unless_usual(&self.time.hours, &usual.time.hours),
             ),
             (
                 ["rest", "locks"],
@@ -432,9 +440,9 @@ mod tests {
     use vde_theme::Appearance;
 
     use crate::{
-        Arranged, Buttons, Clicks, Clipboard, Corner, Error, Files, Icons, Keyboard, Notifications,
-        Opens, Pace, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start, Text, Touchpad,
-        Varies, Wallpaper,
+        Arranged, Buttons, Clicks, Clipboard, Corner, Error, Files, Hours, Icons, Keyboard,
+        Notifications, Opens, Pace, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start,
+        Text, Time, Touchpad, Varies, Wallpaper,
     };
 
     struct Folder(PathBuf);
@@ -511,6 +519,7 @@ mod tests {
             panel: Panel {
                 edge: Edge::Left,
                 thickness: 56,
+                screen: Some("DP-1".to_owned()),
                 buttons: Buttons::Icons,
                 is_stacked: true,
                 pinned: vec!["org.example.Editor".to_owned()],
@@ -530,6 +539,9 @@ mod tests {
                 at_most: 3,
                 seconds: 12,
                 is_quiet: true,
+            },
+            time: Time {
+                hours: Hours::Twelve,
             },
             rest: Rest {
                 darkens_after: 0,

@@ -112,6 +112,7 @@
     <request name="keep_awake">
       <description summary="keeps the screens lit while the session is not locked"/>
       <arg name="id" type="new_id" interface="vde_awake_v1"/>
+      <arg name="program" type="string" summary="which program wants it, as it is shown to the person"/>
     </request>
   </interface>
   <interface name="vde_switching_v1" version="1">
@@ -258,6 +259,10 @@
       <description summary="announces a window, of which more is said before the next done"/>
       <arg name="id" type="new_id" interface="vde_window_v1"/>
     </event>
+    <event name="kept_lit">
+      <description summary="says which program keeps the screens lit, when that is another than before"/>
+      <arg name="program" type="string" summary="its app id or name, empty while none does"/>
+    </event>
     <event name="done">
       <description summary="says that all there is to say for now was said"/>
     </event>
@@ -299,6 +304,10 @@
     <event name="answers">
       <description summary="says whether the program answers, which it does until told otherwise"/>
       <arg name="is_answering" type="uint" summary="0 once it was clicked or written to and said nothing for a while"/>
+    </event>
+    <event name="asks">
+      <description summary="says whether the window asks to be looked at, which it does not until told otherwise"/>
+      <arg name="is_asking" type="uint" summary="1 since it wanted to come to the front and might not, 0 once it was looked at"/>
     </event>
     <event name="closed">
       <description summary="says that the window is gone"/>

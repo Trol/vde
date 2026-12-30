@@ -1,6 +1,7 @@
 use jiff::{Timestamp, ZonedDateTime};
 use vde_connections::sound::heading;
 use vde_core::{Picture, Pixels, Size};
+use vde_dates::Dates;
 use vde_status::{Image, Missed, Notice, Notices};
 use vde_toolkit::{Element, Leaf, Post, Sign, Text, Tone, widgets::Icon};
 
@@ -104,7 +105,7 @@ impl Basket {
         ))
     }
 
-    pub fn leaf(&self, is_quiet: bool, now: &ZonedDateTime) -> Leaf<Message> {
+    pub fn leaf(&self, is_quiet: bool, now: &ZonedDateTime, dates: &Dates) -> Leaf<Message> {
         const WIDE: f32 = 380.0;
         const TALLEST: f32 = 640.0;
 
@@ -125,7 +126,7 @@ impl Basket {
 
         for (program, kept) in self.by_program() {
             parts.push(heading_of(program, &kept));
-            parts.extend(kept.into_iter().map(|kept| card_of(kept, now)));
+            parts.extend(kept.into_iter().map(|kept| card_of(kept, now, dates)));
         }
 
         Leaf {
@@ -171,7 +172,7 @@ fn heading_of(program: &str, kept: &[&Kept]) -> Element<Message> {
     )
 }
 
-fn card_of(kept: &Kept, now: &ZonedDateTime) -> Element<Message> {
+fn card_of(kept: &Kept, now: &ZonedDateTime, dates: &Dates) -> Element<Message> {
     const SIDE: f32 = 32.0;
 
     let notice = &kept.notice;
@@ -201,7 +202,7 @@ fn card_of(kept: &Kept, now: &ZonedDateTime) -> Element<Message> {
         .into_iter()
         .chain([
             summary,
-            Element::toned(told_when(notice.came, now), Tone::Faint),
+            Element::toned(told_when(notice.came, now, dates), Tone::Faint),
             dismiss,
         ])
         .collect();
@@ -222,7 +223,7 @@ fn card_of(kept: &Kept, now: &ZonedDateTime) -> Element<Message> {
     ))
 }
 
-fn told_when(came: u64, now: &ZonedDateTime) -> String {
+fn told_when(came: u64, now: &ZonedDateTime, dates: &Dates) -> String {
     let came = i64::try_from(came)
         .ok()
         .and_then(|came| Timestamp::from_second(came).ok())
@@ -231,14 +232,15 @@ fn told_when(came: u64, now: &ZonedDateTime) -> String {
         return String::new();
     };
 
-    if came.date() == now.date() {
-        came.strftime("%H:%M")
-    } else if Some(came.date()) == now.date().yesterday().ok() {
-        came.strftime("Yesterday %H:%M")
+    let (day, time) = (came.date(), dates.time(came.time()));
+
+    if day == now.date() {
+        time
+    } else if Some(day) == now.date().yesterday().ok() {
+        format!("Yesterday {time}")
     } else {
-        came.strftime("%-d %b %H:%M")
+        format!("{} {time}", dates.day_and_month_in_short(day))
     }
-    .to_string()
 }
 
 fn picture_of(image: Image) -> Option<Picture> {
@@ -257,6 +259,7 @@ fn picture_of(image: Image) -> Option<Picture> {
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
+    use vde_dates::Dates;
     use vde_status::{Missed, Notice};
     use vde_toolkit::widgets::Icon;
 
@@ -302,7 +305,13 @@ mod tests {
     fn a_notice_of_today_is_told_by_its_time_alone() {
         let at = |day, hour| date(2026, 3, day).at(hour, 4, 0, 0).in_tz("UTC").unwrap();
         let now = at(5, 12);
-        let told = |day, hour| told_when(at(day, hour).timestamp().as_second() as u64, &now);
+        let told = |day, hour| {
+            told_when(
+                at(day, hour).timestamp().as_second() as u64,
+                &now,
+                &Dates::default(),
+            )
+        };
 
         assert_eq!(told(5, 7), "07:04");
         assert_eq!(told(4, 23), "Yesterday 23:04");

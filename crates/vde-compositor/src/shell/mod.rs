@@ -99,6 +99,7 @@ use wayland_protocols::{
             zxdg_exporter_v2::ZxdgExporterV2, zxdg_importer_v2::ZxdgImporterV2,
         },
         shell::server::{xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase},
+        system_bell::v1::server::xdg_system_bell_v1::XdgSystemBellV1,
         toplevel_drag::v1::server::xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1,
         xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1,
     },
@@ -197,6 +198,7 @@ offered_as_they_are!(
     WpSinglePixelBufferManagerV1,
     WpViewporter,
     XdgActivationV1,
+    XdgSystemBellV1,
     XdgToplevelDragManagerV1,
     XdgWmBase,
     XdgWmDialogV1,
@@ -324,6 +326,7 @@ impl Shell {
         handle.create_global::<Self, ZxdgOutputManagerV1, ()>(OUTPUTS, ());
         handle.create_global::<Self, ZxdgDecorationManagerV1, ()>(MANNERS, ());
         handle.create_global::<Self, XdgActivationV1, ()>(MANNERS, ());
+        handle.create_global::<Self, XdgSystemBellV1, ()>(MANNERS, ());
         handle.create_global::<Self, XdgWmDialogV1, ()>(MANNERS, ());
         handle.create_global::<Self, ZxdgExporterV2, ()>(MANNERS, ());
         handle.create_global::<Self, ZxdgImporterV2, ()>(MANNERS, ());

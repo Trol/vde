@@ -18,6 +18,7 @@ use wayland_protocols::{
             zxdg_decoration_manager_v1::{self, ZxdgDecorationManagerV1},
             zxdg_toplevel_decoration_v1::{self, Mode, ZxdgToplevelDecorationV1},
         },
+        system_bell::v1::server::xdg_system_bell_v1::{self, XdgSystemBellV1},
         xdg_output::zv1::server::{
             zxdg_output_manager_v1::{self, ZxdgOutputManagerV1},
             zxdg_output_v1::{self, ZxdgOutputV1},
@@ -246,14 +247,32 @@ impl Dispatch<XdgActivationV1, ()> for Shell {
                     .data::<SurfaceId>()
                     .and_then(|id| shell.window_of(*id));
 
-                if let Some(window) = window
-                    && shell.tokens.take(&token)
-                {
-                    shell.bring(window);
+                match window {
+                    Some(window) if shell.tokens.take(&token) => shell.bring(window),
+                    _ => shell.wants_to_be_seen(&surface),
                 }
             }
 
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<XdgSystemBellV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &XdgSystemBellV1,
+        request: xdg_system_bell_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        if let xdg_system_bell_v1::Request::Ring {
+            surface: Some(surface),
+        } = request
+        {
+            shell.wants_to_be_seen(&surface);
         }
     }
 }

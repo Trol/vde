@@ -121,11 +121,14 @@ fn a_part_keeps_the_screens_lit_without_a_window_until_it_lets_go() {
     desk.shell.rests_after(Some(ms(500)));
     desk.shell.time_is(ms(1000));
 
-    let kept = part.global::<VdeShellV1>().keep_awake(&part.handle, ());
+    let kept = part
+        .global::<VdeShellV1>()
+        .keep_awake("Film".to_owned(), &part.handle, ());
 
     desk.talk(&mut part);
     desk.shell.time_is(ms(5000));
     assert!(!desk.shell.is_at_rest());
+    assert_eq!(desk.shell.idle.kept_lit_by.as_deref(), Some("Film"));
 
     kept.destroy();
     desk.talk(&mut part);

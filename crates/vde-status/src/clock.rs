@@ -9,29 +9,8 @@ use rustix::{
     },
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Moment {
-    pub day: String,
-    pub time: String,
-    pub date: String,
-}
-
 pub struct Clock {
     timer: OwnedFd,
-}
-
-impl Moment {
-    pub fn at(now: &ZonedDateTime) -> Self {
-        Self {
-            day: now.strftime("%a %-d %b").to_string(),
-            time: now.strftime("%H:%M").to_string(),
-            date: now.strftime("%A, %-d %B %Y").to_string(),
-        }
-    }
-
-    pub fn now() -> Self {
-        Self::at(&ZonedDateTime::now())
-    }
 }
 
 impl Clock {
@@ -41,11 +20,11 @@ impl Clock {
         Ok(Self { timer })
     }
 
-    pub fn tell_every_minute(self, told: impl Fn(Moment) -> bool + Send + 'static) {
+    pub fn tell_every_minute(self, told: impl Fn(ZonedDateTime) -> bool + Send + 'static) {
         thread::spawn(move || self.goes_on(told));
     }
 
-    fn goes_on(&self, told: impl Fn(Moment) -> bool) -> io::Result<()> {
+    fn goes_on(&self, told: impl Fn(ZonedDateTime) -> bool) -> io::Result<()> {
         loop {
             let now = ZonedDateTime::now();
 
@@ -61,7 +40,7 @@ impl Clock {
                 },
             )?;
 
-            if !told(Moment::at(&now)) {
+            if !told(now) {
                 return Ok(());
             }
 
@@ -83,26 +62,7 @@ const fn next_minute(second: i64) -> i64 {
 mod tests {
     use std::{sync::mpsc::channel, time::Duration};
 
-    use jiff::{civil::date, tz};
-
-    use super::{Clock, Moment, next_minute};
-
-    #[test]
-    fn a_day_and_a_time_are_told_in_the_zone_they_are_of() {
-        let now = date(2026, 3, 5)
-            .at(7, 4, 59, 0)
-            .to_zoned_datetime(tz::TimeZone::fixed(tz::offset(1)))
-            .unwrap();
-
-        assert_eq!(
-            Moment::at(&now),
-            Moment {
-                day: "Thu 5 Mar".to_owned(),
-                time: "07:04".to_owned(),
-                date: "Thursday, 5 March 2026".to_owned(),
-            }
-        );
-    }
+    use super::{Clock, next_minute};
 
     #[test]
     fn a_clock_is_wound_for_the_minute_after_this_one() {

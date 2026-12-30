@@ -47,6 +47,10 @@ pub struct Named {
 }
 
 impl Named {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     pub fn of(screen: ScreenHere) -> Self {
         let is_unnamed = screen.model.is_empty() || screen.model == screen.name;
         let label = if is_unnamed {

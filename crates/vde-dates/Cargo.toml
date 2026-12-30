@@ -1,0 +1,16 @@
+[package]
+name = "vde-dates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+jiff.workspace = true
+pure-rust-locales.workspace = true
+vde-config.workspace = true
+
+[lints]
+workspace = true

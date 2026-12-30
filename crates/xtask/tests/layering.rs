@@ -32,13 +32,20 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-greeter", &["vde-core", "vde-greet", "vde-toolkit"]),
     (
         "vde-lock",
-        &["vde-core", "vde-scenery", "vde-status", "vde-toolkit"],
+        &[
+            "vde-core",
+            "vde-dates",
+            "vde-scenery",
+            "vde-status",
+            "vde-toolkit",
+        ],
     ),
     (
         "vde-panel",
         &[
             "vde-connections",
             "vde-core",
+            "vde-dates",
             "vde-programs",
             "vde-status",
             "vde-toolkit",
@@ -66,11 +73,13 @@ const ALLOWED: Allowed<'static> = &[
         &["vde-core", "vde-picture", "vde-programs", "vde-toolkit"],
     ),
     ("vde-wallpaper", &["vde-core", "vde-scenery", "vde-toolkit"]),
+    ("vde-dates", &["vde-config"]),
     ("vde-scenery", &["vde-core", "vde-picture", "vde-toolkit"]),
     (
         "vde-files",
         &[
             "vde-core",
+            "vde-dates",
             "vde-picture",
             "vde-programs",
             "vde-shares",

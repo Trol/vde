@@ -908,24 +908,25 @@ impl<M: Clone> Pen<'_, '_, M> {
         let deed = self.deed_of(tile.means.as_ref(), tile.menu.as_ref());
         let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
         let over = mixed(self.behind, wear.raised, 0.8);
-        let chosen = mixed(self.behind, wear.accent, 0.18);
-        let behind = match (tile.is_chosen, is_pointed) {
+        let is_lit = tile.is_chosen || tile.asks_to_be_seen;
+        let light = if tile.asks_to_be_seen {
+            wear.warning
+        } else {
+            wear.accent
+        };
+        let chosen = mixed(self.behind, light, 0.18);
+        let behind = match (is_lit, is_pointed) {
             (true, _) => chosen,
             (false, true) => over,
             (false, false) => self.behind,
         };
 
-        if tile.is_chosen {
+        if is_lit {
             self.on.fill(rect, chosen, radius);
         }
 
-        self.on.glow(
-            ("tile", who),
-            rect,
-            over,
-            radius,
-            is_pointed && !tile.is_chosen,
-        );
+        self.on
+            .glow(("tile", who), rect, over, radius, is_pointed && !is_lit);
 
         let picture = (rect.height * OF_THE_SIDE).round();
 
@@ -937,14 +938,10 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
 
         let (thick, apart) = (self.on.of(3.0), self.on.of(3.0));
-        let ink = if tile.is_chosen {
-            wear.accent
-        } else {
-            wear.faint
-        };
+        let ink = if is_lit { light } else { wear.faint };
         let marks: Vec<f32> = (0..tile.count.min(MOST_MARKS))
             .map(|place| {
-                if place == 0 && tile.is_chosen {
+                if place == 0 && is_lit {
                     self.on.of(12.0)
                 } else {
                     thick

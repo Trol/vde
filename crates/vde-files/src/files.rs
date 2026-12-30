@@ -9,6 +9,7 @@ use std::{
 };
 
 use vde_core::{Chord, Key, Modifiers, Picture, Size};
+use vde_dates::Dates;
 use vde_programs::{FOLDER, Mimes, Openers};
 use vde_shares::Address;
 use vde_toolkit::{
@@ -92,6 +93,7 @@ pub struct Files {
     pub seen: HashMap<TabId, Seen>,
     pub by: config::Files,
     pub text: f32,
+    pub dates: Dates,
     pub mimes: Arc<Mimes>,
     pub openers: Arc<Openers>,
     pub pictures: Rc<Pictures>,
@@ -123,6 +125,7 @@ impl Files {
             tabs,
             by: config::Files::default(),
             text: 1.0,
+            dates: Dates::default(),
             mimes: Arc::new(Mimes::load()),
             openers: Arc::default(),
             pictures: Rc::default(),
@@ -680,6 +683,7 @@ impl App for Files {
             settings.appearance == Appearance::Dark,
         );
         self.text = settings.text.share() as f32;
+        self.dates = Dates::of_the_person(settings.time.hours);
 
         if self.by != settings.files {
             self.by = settings.files.clone();

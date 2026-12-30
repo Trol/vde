@@ -132,10 +132,14 @@ ends with its screen, and one is there for every screen that comes.
 **The panel is told of windows, not shown them**: over `vde-shell-v1` it hears their titles, their programs and which
 is typed into, and may bring one up or put it away. A minimized window is kept as it was, and its program is asked
 for no more pictures until it is back.
+A window that wants to the front and has no token for it, or rings the bell, is marked there until it is looked at. The panel
+also hears which program keeps the screens lit.
 
 **What the panel shows is the person's choice.** Its parts, their order, its edge and thickness come from the
 settings, and so does whether windows are shown by name or by the icons of their programs, and stacked or not. A
 program is known by its desktop entry, so that one kept on the panel and its windows share a button.
+It lies on the first screen, or on the one that is named once that one is there. Days and times are written by `vde-dates` as
+`LC_TIME` has it, wherever they are told.
 
 **Programs are chosen from a menu or by a search**, whichever the person has the Super key open. The menu is a leaf of
 the panel, and the search is `vde-launcher`. The compositor asks for the one that is wanted, and for the other where
@@ -202,6 +206,7 @@ the shell and applications    bins
         ├── vde-config        the settings file
         └── vde-theme         colours, light and dark
 vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
+vde-dates             days and times in the words of the person's language
 vde-programs          desktop entries, icon themes, starting programs
   └── vde-picture         PNG, JPEG, WebP and SVG read and scaled
 vde-core              geometry, scale, colour, shared memory, how a program ends

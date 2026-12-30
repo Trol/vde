@@ -65,6 +65,7 @@ pub struct Said {
 #[derive(Clone, Debug)]
 enum Ask {
     Say(Said),
+    Warn(String),
     Look(bool),
     Clear(Vec<u32>),
     Choose(u32, String),
@@ -91,6 +92,10 @@ impl Notices {
 
     pub fn say(&self, said: Said) {
         let _ = self.asks.send(Ask::Say(said));
+    }
+
+    pub fn warn(&self, of: String) {
+        let _ = self.asks.send(Ask::Warn(of));
     }
 
     pub fn choose(&self, id: u32, action: String) {
@@ -195,6 +200,9 @@ fn follow(
                         .flatten()
                         .unwrap_or_default();
                 }
+                Ask::Warn(of) => {
+                    let _ = block_on(warn(connection, &of));
+                }
                 Ask::Look(looks) => *is_looking = looks,
                 Ask::Clear(ids) => {
                     let _ = block_on(clear(connection, ids));
@@ -225,6 +233,28 @@ async fn say(connection: &Connection, said: Said, before: u32) -> zbus::Result<O
         actions.as_slice(),
         hints,
         LASTS,
+    );
+
+    Proxy::new(connection, SERVICE, AT, SERVICE)
+        .await?
+        .call_with_flags("Notify", UNASKED, &notice)
+        .await
+}
+
+async fn warn(connection: &Connection, of: &str) -> zbus::Result<Option<u32>> {
+    const AS_LONG_AS_ALL: i32 = -1;
+
+    let hints: HashMap<&str, Variant<'_>> = HashMap::from([("transient", true.into())]);
+    let actions: [&str; 0] = [];
+    let notice = (
+        "VDE",
+        0_u32,
+        "dialog-warning",
+        "That did not work",
+        of,
+        actions.as_slice(),
+        hints,
+        AS_LONG_AS_ALL,
     );
 
     Proxy::new(connection, SERVICE, AT, SERVICE)

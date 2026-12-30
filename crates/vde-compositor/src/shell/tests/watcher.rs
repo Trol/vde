@@ -8,7 +8,13 @@ use vde_protocol::client::{
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
     vde_windows_v1::{self, VdeWindowsV1},
 };
-use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, event_created_child};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, WEnum, delegate_noop, event_created_child,
+};
+use wayland_protocols::xdg::{
+    activation::v1::client::xdg_activation_v1::XdgActivationV1,
+    system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1,
+};
 
 use super::{Desk, Heard, LETTER, Pane, Program, Typed, parts::PART};
 
@@ -18,6 +24,7 @@ pub struct Told {
     app_id: String,
     state: State,
     is_hung: bool,
+    asks_to_be_seen: bool,
 }
 
 impl Told {
@@ -25,6 +32,8 @@ impl Told {
         self.is_hung
     }
 }
+
+delegate_noop!(Heard: XdgSystemBellV1);
 
 impl Dispatch<VdeWindowsV1, ()> for Heard {
     fn event(
@@ -42,6 +51,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 app_id: String::new(),
                 state: State::Behind,
                 is_hung: false,
+                asks_to_be_seen: false,
             }),
             vde_windows_v1::Event::Done => heard.news += 1,
             _ => {}
@@ -76,6 +86,7 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
                 state: WEnum::Value(state),
             } => told.state = state,
             vde_window_v1::Event::Answers { is_answering } => told.is_hung = is_answering == 0,
+            vde_window_v1::Event::Asks { is_asking } => told.asks_to_be_seen = is_asking == 1,
             vde_window_v1::Event::Closed => {
                 heard.windows.remove(at);
             }
@@ -335,4 +346,35 @@ fn a_minimized_window_is_asked_for_no_picture_until_it_is_back() {
     desk.talk(&mut program);
 
     assert_eq!(program.heard.done, [7]);
+}
+
+#[test]
+fn a_window_that_may_not_come_to_the_front_asks_until_it_is_looked_at() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut panel = watching(&mut desk);
+    let first = program.named(&mut desk, "First");
+    let second = program.named(&mut desk, "Second");
+    let activation: XdgActivationV1 = program.global();
+    let bell: XdgSystemBellV1 = program.global();
+    let asking = |panel: &Program| -> Vec<bool> {
+        let windows = &panel.heard.windows;
+
+        windows.iter().map(|told| told.asks_to_be_seen).collect()
+    };
+
+    activation.activate("vde-made-up".to_owned(), &first.surface);
+    bell.ring(Some(&second.surface));
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+    assert_eq!(asking(&panel), [true, false]);
+
+    panel.heard.windows[0].raw.activate();
+    desk.talk(&mut panel);
+    assert_eq!(asking(&panel), [false, false]);
+
+    bell.ring(Some(&second.surface));
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+    assert_eq!(asking(&panel), [false, true]);
 }

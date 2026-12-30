@@ -69,6 +69,10 @@ pub trait App {
 
     fn title(&self) -> String;
 
+    fn screen(&self) -> Option<String> {
+        None
+    }
+
     fn view(&self) -> Element<Self::Message>;
 
     fn draw_what_is_behind(&self, _whole: Rect, _on: &mut Sketch<'_>) {}
@@ -311,6 +315,10 @@ impl Ready {
         self.show(app, station, None)
     }
 
+    pub fn has_screen(&self, name: &str) -> bool {
+        self.wire.screen_named(name).is_some()
+    }
+
     fn over(wire: Wire, settings: Settings) -> Result<Self> {
         let desktop = Desktop::heard(settings);
         let card = wire.main_device()?.map(DeviceNumber::of);
@@ -334,6 +342,7 @@ impl Ready {
     fn show<A: App>(&self, app: A, station: Option<Station>, screen: Option<Screen>) -> Result<()> {
         let name = own_name();
         let title = app.title();
+        let screen = screen.or_else(|| self.wire.screen_named(&app.screen()?));
         let opening = Opening {
             app_id: &name,
             title: &title,
@@ -367,6 +376,23 @@ impl Ready {
             Ok(())
         }
     }
+}
+
+pub fn once_there_is_a_screen(name: String, told: impl FnOnce() + Send + 'static) -> Result<()> {
+    let wire = reached()?;
+    let (screens, enough) = wire.screens_to_come()?;
+
+    thread::spawn(move || {
+        let _enough = enough;
+
+        for _ in screens {
+            if wire.screen_named(&name).is_some() {
+                told();
+                return;
+            }
+        }
+    });
+    Ok(())
 }
 
 pub fn own_name() -> String {

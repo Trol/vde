@@ -1580,6 +1580,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "pure-rust-locales"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "869675ad2d7541aea90c6d88c81f46a7f4ea9af8cd0395d38f11a95126998a0d"
+
+[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2444,6 +2450,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-dates"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "pure-rust-locales",
+ "vde-config",
+]
+
+[[package]]
 name = "vde-dm"
 version = "0.1.0"
 dependencies = [
@@ -2468,6 +2483,7 @@ dependencies = [
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
+ "vde-dates",
  "vde-picture",
  "vde-programs",
  "vde-shares",
@@ -2533,10 +2549,12 @@ dependencies = [
 name = "vde-lock"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "parking_lot",
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
+ "vde-dates",
  "vde-scenery",
  "vde-status",
  "vde-toolkit",
@@ -2568,6 +2586,7 @@ dependencies = [
  "thiserror 2.0.27",
  "vde-connections",
  "vde-core",
+ "vde-dates",
  "vde-programs",
  "vde-status",
  "vde-toolkit",

@@ -60,11 +60,13 @@ impl Status {
 
     pub fn signs(
         &self,
+        lit: Option<(Sign<Message>, String)>,
         bluetooth: Option<(Sign<Message>, String)>,
         missed: Option<(Sign<Message>, String)>,
         are_brief: bool,
     ) -> Vec<Element<Message>> {
         [
+            lit.map(|(sign, told)| (None, sign, told)),
             bluetooth.map(|(sign, told)| (Some(bluetooth::NAME), sign, told)),
             self.network.as_ref().map(|network| {
                 (

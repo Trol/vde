@@ -10,6 +10,7 @@ rustix.workspace = true
 thiserror.workspace = true
 vde-connections.workspace = true
 vde-core.workspace = true
+vde-dates.workspace = true
 vde-programs.workspace = true
 vde-status.workspace = true
 vde-toolkit.workspace = true

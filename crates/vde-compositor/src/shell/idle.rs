@@ -1,7 +1,4 @@
-use std::{
-    collections::{HashMap, HashSet},
-    time::Duration,
-};
+use std::{collections::HashMap, time::Duration};
 
 use vde_protocol::server::vde_awake_v1::{self, VdeAwakeV1};
 use wayland_protocols::{
@@ -35,7 +32,8 @@ pub struct Idle {
     is_kept_awake: bool,
     notices: Vec<Notice>,
     inhibitors: HashMap<ZwpIdleInhibitorV1, SurfaceId>,
-    awake: HashSet<VdeAwakeV1>,
+    awake: HashMap<VdeAwakeV1, String>,
+    pub kept_lit_by: Option<String>,
 }
 
 impl Idle {
@@ -88,23 +86,24 @@ impl Shell {
                 .is_some_and(|from| from <= self.now)
     }
 
-    pub(super) fn keep_awake(&mut self, held: VdeAwakeV1) {
-        self.idle.awake.insert(held);
+    pub(super) fn keep_awake(&mut self, held: VdeAwakeV1, program: String) {
+        self.idle.awake.insert(held, program);
     }
 
     pub(super) fn grow_idle(&mut self) {
-        let is_kept_awake = self
-            .idle
-            .inhibitors
-            .values()
-            .any(|surface| self.is_seen(*surface))
-            || !self.idle.awake.is_empty() && !self.is_locked();
+        let kept_lit_by = self.what_keeps_the_screens_lit();
+        let is_kept_awake = kept_lit_by.is_some();
 
         self.idle.last_input.get_or_insert(self.now);
         self.idle.is_kept_awake = is_kept_awake;
 
         if is_kept_awake {
             self.idle.kept_awake = Some(self.now);
+        }
+
+        if kept_lit_by != self.idle.kept_lit_by {
+            self.idle.kept_lit_by = kept_lit_by;
+            self.tell_the_watchers();
         }
 
         let mut notices = std::mem::take(&mut self.idle.notices);
@@ -120,6 +119,30 @@ impl Shell {
         }
 
         self.idle.notices = notices;
+    }
+
+    fn what_keeps_the_screens_lit(&self) -> Option<String> {
+        let seen = self
+            .idle
+            .inhibitors
+            .values()
+            .find(|surface| self.is_seen(**surface));
+
+        if let Some(surface) = seen {
+            let program = self
+                .window_of(*surface)
+                .and_then(|window| self.toplevels.get(&window))
+                .map(|toplevel| toplevel.app_id.clone());
+
+            return Some(program.unwrap_or_default());
+        }
+
+        self.idle
+            .awake
+            .values()
+            .min()
+            .filter(|_| !self.is_locked())
+            .cloned()
     }
 
     pub(super) fn grows_idle_at(&self) -> Option<Duration> {

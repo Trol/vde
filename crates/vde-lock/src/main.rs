@@ -12,10 +12,12 @@ use std::{
     time::Duration,
 };
 
+use jiff::ZonedDateTime;
 use parking_lot::Mutex;
 use vde_core::{Chord, Key, Modifiers, Rgb};
+use vde_dates::Dates;
 use vde_scenery::Scenery;
-use vde_status::{Clock, Guard, Guarded, Held, Moment};
+use vde_status::{Clock, Guard, Guarded, Held};
 use vde_toolkit::{
     App, Button, Command, Desk, Element, Place, Text, Tone, Typing,
     config::Settings,
@@ -39,7 +41,8 @@ struct Way {
 struct Lock {
     scenery: Scenery,
     way: Way,
-    moment: Moment,
+    now: ZonedDateTime,
+    dates: Dates,
     typed: String,
     answer: Answer,
     wrong: u32,
@@ -56,7 +59,7 @@ enum Answer {
 #[derive(Clone, Debug)]
 enum Message {
     Ready,
-    Told(Moment),
+    Told(ZonedDateTime),
     Typed(String),
     Try,
     Tried(Answer),
@@ -68,7 +71,8 @@ impl Lock {
         Self {
             scenery: Scenery::default(),
             way,
-            moment: Moment::now(),
+            now: ZonedDateTime::now(),
+            dates: Dates::default(),
             typed: String::new(),
             answer: Answer::Awaited,
             wrong: 0,
@@ -126,13 +130,14 @@ impl App for Lock {
         let post = desk.post();
 
         if let Ok(clock) = Clock::new() {
-            clock.tell_every_minute(move |moment| post.send(Message::Told(moment)));
+            clock.tell_every_minute(move |now| post.send(Message::Told(now)));
         }
     }
 
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
         let post = desk.post();
 
+        self.dates = Dates::of_the_person(settings.time.hours);
         self.scenery
             .show(settings.wallpaper.picture.as_deref(), move || {
                 post.send(Message::Ready)
@@ -192,11 +197,11 @@ impl App for Lock {
         Element::column(vec![
             Element::Spread,
             in_the_middle(Element::Text(Text {
-                text: self.moment.time.clone(),
+                text: self.dates.time(self.now.time()),
                 size: Size::Huge,
                 ..Text::default()
             })),
-            in_the_middle(Element::title(self.moment.date.clone())),
+            in_the_middle(Element::title(self.dates.date(self.now.date()))),
             Element::title(" "),
             in_the_middle(Element::at_most(WIDE, card)),
             Element::Spread,
@@ -213,7 +218,7 @@ impl App for Lock {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Ready => {}
-            Message::Told(moment) => self.moment = moment,
+            Message::Told(now) => self.now = now,
             Message::Try => self.try_it(desk),
             Message::Clear => self.typed.clear(),
 

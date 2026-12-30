@@ -6,7 +6,7 @@ mod screens;
 use std::{env, path::PathBuf, process::ExitCode};
 
 use vde_config::{
-    Arranged, Buttons, Clipboard, Corner, Keyboard, Notifications, Opens, Panel, Part, Rest,
+    Arranged, Buttons, Clipboard, Corner, Hours, Keyboard, Notifications, Opens, Panel, Part, Rest,
     Settings, Start, Text,
 };
 use vde_connections::{bluetooth, network, sound};
@@ -27,6 +27,8 @@ use crate::{
 
 const APPEARANCE: &str = "appearance";
 const EDGE: &str = "panel.edge";
+const ON: &str = "panel.screen";
+const HOURS: &str = "time.hours";
 const THICKNESS: &str = "panel.thickness";
 const BUTTONS: &str = "panel.buttons";
 const STACKED: &str = "panel.stacked";
@@ -66,6 +68,12 @@ const EDGES: [(&str, Edge); 4] = [
     ("Top", Edge::Top),
     ("Left", Edge::Left),
     ("Right", Edge::Right),
+];
+const THE_FIRST: &str = "The first one";
+const COUNTED: [(&str, Hours); 3] = [
+    ("As the language", Hours::Language),
+    ("To twelve", Hours::Twelve),
+    ("To twenty-four", Hours::TwentyFour),
 ];
 const SHOWN: [(&str, Buttons); 2] = [("Names", Buttons::Names), ("Icons", Buttons::Icons)];
 const OPENED: [(&str, Opens); 2] = [("The menu", Opens::Menu), ("The search", Opens::Search)];
@@ -148,6 +156,10 @@ impl SettingsApp {
                     Some(whole(USUAL_POINTER_SIZE)).filter(|size| *size != USUAL_POINTER_SIZE);
             }
             EDGE => settings.panel.edge = named(&EDGES, text).unwrap_or(usual.panel.edge),
+            ON => {
+                settings.panel.screen = unless_usual(text).filter(|screen| screen != THE_FIRST);
+            }
+            HOURS => settings.time.hours = named(&COUNTED, text).unwrap_or(usual.time.hours),
             THICKNESS => settings.panel.thickness = whole(usual.panel.thickness),
             BUTTONS => {
                 settings.panel.buttons = named(&SHOWN, text).unwrap_or(usual.panel.buttons);
@@ -359,6 +371,16 @@ impl SettingsApp {
             Field {
                 group: "Place",
                 ..Field::new(
+                    ON,
+                    "Screen",
+                    "The screen it is on. While that one is not there, the first one",
+                    self.a_screen(panel.screen.as_deref()),
+                    &self.a_screen(None),
+                )
+            },
+            Field {
+                group: "Place",
+                ..Field::new(
                     THICKNESS,
                     "Thickness",
                     "How much of the screen it takes",
@@ -396,6 +418,16 @@ impl SettingsApp {
                     &parts(&usual.parts),
                 )
             },
+            Field {
+                group: "Time",
+                ..Field::new(
+                    HOURS,
+                    "Hours",
+                    "How far they are counted, here and wherever a time is told",
+                    choice(&COUNTED, self.settings.time.hours),
+                    &choice(&COUNTED, Hours::default()),
+                )
+            },
         ]
         .into_iter()
         .map(|field| Field {
@@ -403,6 +435,22 @@ impl SettingsApp {
             ..field
         })
         .collect()
+    }
+
+    fn a_screen(&self, chosen: Option<&str>) -> Control {
+        let here = self.screens.iter().map(Named::name);
+        let away = chosen.filter(|chosen| here.clone().all(|name| name != *chosen));
+        let options = [THE_FIRST].into_iter().chain(here).chain(away);
+
+        Control::Pick(Pick {
+            options: options.map(str::to_owned).collect(),
+            chosen: chosen.unwrap_or(THE_FIRST).to_owned(),
+            sought: "Look for a screen",
+            nothing: "No screen is called that",
+            heading: "Screens",
+            are_families: false,
+            is_beside: false,
+        })
     }
 
     fn of_the_menu(&self) -> Vec<Field> {
@@ -682,7 +730,11 @@ impl Book for SettingsApp {
                 Icon::Look,
                 vec!["Colours", "Wallpaper", "Text", "Icons", "Pointer"],
             ),
-            ("Panel", Icon::Window, vec!["Place", "Windows", "Parts"]),
+            (
+                "Panel",
+                Icon::Window,
+                vec!["Place", "Windows", "Parts", "Time"],
+            ),
             ("Start menu", Icon::Start, vec!["Menu"]),
             ("Notifications", Icon::Bell, vec!["Shown"]),
             ("Screens", Icon::Maximize, screens::groups(&self.screens)),

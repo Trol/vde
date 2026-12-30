@@ -5,9 +5,12 @@ use vde_protocol::server::{
     vde_windows_v1::VdeWindowsV1,
 };
 use vde_wm::WindowId;
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId,
+    protocol::wl_surface::WlSurface,
+};
 
-use super::Shell;
+use super::{Shell, surface::SurfaceId};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Said {
@@ -15,6 +18,7 @@ struct Said {
     app_id: String,
     state: State,
     is_hung: bool,
+    asks_to_be_seen: bool,
 }
 
 #[derive(Debug)]
@@ -28,6 +32,7 @@ struct Known {
 pub struct Watcher {
     raw: VdeWindowsV1,
     known: Vec<Known>,
+    kept_lit_by: Option<String>,
 }
 
 impl Known {
@@ -48,13 +53,37 @@ impl Known {
             self.raw.answers((!now.is_hung).into());
         }
 
+        if self.said.asks_to_be_seen != now.asks_to_be_seen {
+            self.raw.asks(now.asks_to_be_seen.into());
+        }
+
         self.said = now.clone();
     }
 }
 
 impl Watcher {
-    fn hears(&mut self, open: &[(WindowId, Said)], handle: &DisplayHandle) {
-        let mut is_news = false;
+    fn hears(
+        &mut self,
+        open: &[(WindowId, Said)],
+        kept_lit_by: Option<&String>,
+        handle: &DisplayHandle,
+    ) {
+        let mut is_news = kept_lit_by != self.kept_lit_by.as_ref();
+
+        if is_news {
+            const UNNAMED: &str = "A program";
+
+            let program = kept_lit_by.map(|program| {
+                if program.is_empty() {
+                    UNNAMED.to_owned()
+                } else {
+                    program.clone()
+                }
+            });
+
+            self.raw.kept_lit(program.unwrap_or_default());
+            self.kept_lit_by = kept_lit_by.cloned();
+        }
 
         let gone = self.known.extract_if(.., |known| {
             !open.iter().any(|(window, _)| *window == known.window)
@@ -113,6 +142,10 @@ impl Watcher {
             made.answers(0);
         }
 
+        if now.asks_to_be_seen {
+            made.asks(1);
+        }
+
         Some(made)
     }
 }
@@ -122,10 +155,11 @@ impl Shell {
         let mut watcher = Watcher {
             raw,
             known: Vec::new(),
+            kept_lit_by: None,
         };
         let open = self.said_of_the_windows();
 
-        watcher.hears(&open, &self.handle);
+        watcher.hears(&open, self.idle.kept_lit_by.as_ref(), &self.handle);
 
         if open.is_empty() {
             watcher.raw.done();
@@ -136,6 +170,7 @@ impl Shell {
 
     pub(super) fn tell_the_watchers(&mut self) {
         self.tell_the_listeners();
+        self.see_the_one_that_is_typed_into();
 
         if self.watchers.is_empty() {
             return;
@@ -144,7 +179,30 @@ impl Shell {
         let open = self.said_of_the_windows();
 
         for watcher in &mut self.watchers {
-            watcher.hears(&open, &self.handle);
+            watcher.hears(&open, self.idle.kept_lit_by.as_ref(), &self.handle);
+        }
+    }
+
+    pub(super) fn wants_to_be_seen(&mut self, surface: &WlSurface) {
+        let window = surface
+            .data::<SurfaceId>()
+            .and_then(|id| self.window_of(*id))
+            .map(|window| self.desktop.head_of(window));
+
+        if let Some(toplevel) = window.and_then(|window| self.toplevels.get_mut(&window)) {
+            toplevel.asks_to_be_seen = true;
+            self.tell_the_watchers();
+        }
+    }
+
+    fn see_the_one_that_is_typed_into(&mut self) {
+        let seen = self
+            .desktop
+            .focused()
+            .map(|window| self.desktop.head_of(window.id));
+
+        if let Some(toplevel) = seen.and_then(|window| self.toplevels.get_mut(&window)) {
+            toplevel.asks_to_be_seen = false;
         }
     }
 
@@ -209,6 +267,7 @@ impl Shell {
                         app_id: toplevel.app_id.clone(),
                         state,
                         is_hung,
+                        asks_to_be_seen: toplevel.asks_to_be_seen,
                     },
                 ))
             })

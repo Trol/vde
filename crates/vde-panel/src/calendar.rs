@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use jiff::{ToSpan, civil::Date};
+use vde_dates::Dates;
 use vde_toolkit::{
     Drawn, Element, Leaf,
     widgets::{Icon, Ink, Rect, Sketch},
@@ -29,7 +30,7 @@ impl Calendar {
         self.months_from_now = 0;
     }
 
-    pub fn leaf(self, today: Date) -> Leaf<Message> {
+    pub fn leaf(self, today: Date, dates: Dates) -> Leaf<Message> {
         const WIDE: f32 = 320.0;
         const TALLEST: f32 = 480.0;
         const TALL: f32 = 238.0;
@@ -38,7 +39,7 @@ impl Calendar {
         let turn = |icon, months, told: &str| {
             Element::icon(icon, Some(Message::TurnTheCalendar(months))).told(told)
         };
-        let named = first.strftime("%B %Y").to_string();
+        let named = dates.month(first);
         let head = vec![
             Element::heading(named),
             Element::Spread,
@@ -48,10 +49,10 @@ impl Calendar {
         let grid = Element::Drawn(Drawn {
             wide: None,
             tall: TALL,
-            draw: Rc::new(move |rect, on| draw(rect, on, first, today)),
+            draw: Rc::new(move |rect, on| draw(rect, on, first, today, &dates)),
         });
         let mut parts = vec![
-            Element::title(today.strftime("%A, %-d %B").to_string()),
+            Element::title(dates.day(today)),
             Element::Parting,
             Element::row(head),
             grid,
@@ -80,16 +81,14 @@ impl Calendar {
     }
 }
 
-fn days_of(first: Date) -> impl Iterator<Item = Date> {
-    let before = i64::from(first.weekday().to_monday_zero_offset());
+fn days_of(first: Date, dates: &Dates) -> impl Iterator<Item = Date> + use<> {
+    let before = i64::from(dates.days_since_the_week_began(first));
 
     (0..(A_WEEK * WEEKS) as i64)
         .filter_map(move |day| first.checked_add((day - before).days()).ok())
 }
 
-fn draw(rect: Rect, on: &mut Sketch<'_>, first: Date, today: Date) {
-    const NAMES: [&str; A_WEEK] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-
+fn draw(rect: Rect, on: &mut Sketch<'_>, first: Date, today: Date, dates: &Dates) {
     let wear = *on.wear;
     let (wide, tall) = (rect.width / A_WEEK as f32, rect.height / (WEEKS + 1) as f32);
     let cell = |column: usize, row: usize| {
@@ -101,11 +100,11 @@ fn draw(rect: Rect, on: &mut Sketch<'_>, first: Date, today: Date) {
         )
     };
 
-    for (column, name) in NAMES.into_iter().enumerate() {
+    for (column, name) in dates.week().iter().enumerate() {
         on.middle(cell(column, 0), name, Ink::of(wear.dim, wear.floor).small());
     }
 
-    for (at, day) in days_of(first).enumerate() {
+    for (at, day) in days_of(first, dates).enumerate() {
         let cell = cell(at % A_WEEK, at / A_WEEK + 1);
         let ink = if day == today {
             let side = cell.width.min(cell.height);
@@ -131,17 +130,22 @@ fn draw(rect: Rect, on: &mut Sketch<'_>, first: Date, today: Date) {
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
+    use vde_dates::Dates;
 
     use super::{Calendar, days_of};
 
     #[test]
     fn a_month_is_shown_in_whole_weeks_from_a_monday() {
-        let days: Vec<_> = days_of(date(2026, 3, 1)).collect();
+        let dates = Dates::default();
+        let days: Vec<_> = days_of(date(2026, 3, 1), &dates).collect();
 
         assert_eq!(days.len(), 42);
         assert_eq!(days[0], date(2026, 2, 23));
         assert_eq!(days[6], date(2026, 3, 1));
-        assert_eq!(days_of(date(2026, 6, 1)).next(), Some(date(2026, 6, 1)));
+        assert_eq!(
+            days_of(date(2026, 6, 1), &dates).next(),
+            Some(date(2026, 6, 1))
+        );
     }
 
     #[test]

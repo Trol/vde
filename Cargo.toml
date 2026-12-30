@@ -8,6 +8,7 @@ members = [
     "crates/vde-connections",
     "crates/vde-consent",
     "crates/vde-core",
+    "crates/vde-dates",
     "crates/vde-dm",
     "crates/vde-edid",
     "crates/vde-files",
@@ -80,6 +81,7 @@ kbvm = { version = "0.2.0", default-features = false }
 parking_lot = { version = "0.13.0", default-features = false }
 postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
 png = { version = "0.18.1", default-features = false }
+pure-rust-locales = "0.8.2"
 pulseaudio = { version = "0.3.2", default-features = false }
 resvg = { version = "0.51.0", default-features = false }
 rustix = {
@@ -106,6 +108,7 @@ vde-color = { version = "0.1.0", path = "crates/vde-color" }
 vde-config = { version = "0.1.0", path = "crates/vde-config" }
 vde-connections = { version = "0.1.0", path = "crates/vde-connections" }
 vde-core = { version = "0.1.0", path = "crates/vde-core" }
+vde-dates = { version = "0.1.0", path = "crates/vde-dates" }
 vde-edid = { version = "0.1.0", path = "crates/vde-edid" }
 vde-input = { version = "0.1.0", path = "crates/vde-input" }
 vde-kms = { version = "0.1.0", path = "crates/vde-kms" }

@@ -8,6 +8,7 @@ use std::{
 
 use jiff::ZonedDateTime;
 use vde_core::{Picture, Pixels, Size as Extent};
+use vde_dates::Dates;
 use vde_programs::{Entry as Program, FOLDER};
 use vde_shares::{Address, Joined, Neighbour};
 use vde_status::{Drive, Make};
@@ -57,6 +58,7 @@ struct Shown {
     by: config::Files,
     menu: Menus<Message>,
     now: ZonedDateTime,
+    dates: Dates,
     cut: Rc<HashSet<PathBuf>>,
 }
 
@@ -553,6 +555,7 @@ fn contents(files: &Files, into: PathBuf) -> Element<Message> {
         by: files.by.clone(),
         menu,
         now: ZonedDateTime::now(),
+        dates: files.dates,
         cut: Rc::clone(&files.doing.cut),
     };
     let (wide, tall) = match files.by.arranged {
@@ -671,7 +674,7 @@ impl Shown {
                 },
                 KIND,
             ),
-            (when(entry.changed, &self.now), CHANGED),
+            (when(entry.changed, &self.now, &self.dates), CHANGED),
         ];
 
         told.into_iter()
@@ -1122,9 +1125,12 @@ fn facts(files: &Files) -> Vec<(&'static str, String)> {
                 .as_ref()
                 .map(|aim| ("Points to", aim.display().to_string())),
         );
-        facts.push(("Changed", when(one.changed, &now)));
-        facts.push(("Read", when(one.read, &now)));
-        facts.extend(one.made.map(|made| ("Made", when(made, &now))));
+        facts.push(("Changed", when(one.changed, &now, &files.dates)));
+        facts.push(("Read", when(one.read, &now, &files.dates)));
+        facts.extend(
+            one.made
+                .map(|made| ("Made", when(made, &now, &files.dates))),
+        );
     }
 
     facts

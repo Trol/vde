@@ -23,8 +23,15 @@ pub struct OpenWindow {
     pub is_active: bool,
     pub is_minimized: bool,
     pub is_hung: bool,
+    pub asks_to_be_seen: bool,
     raw: VdeWindowV1,
     connection: Connection,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Open {
+    pub windows: Vec<OpenWindow>,
+    pub kept_lit_by: Option<String>,
 }
 
 #[derive(Debug)]
@@ -37,7 +44,7 @@ pub struct OpenWindows {
 #[derive(Debug)]
 struct Heard {
     connection: Connection,
-    open: Vec<OpenWindow>,
+    open: Open,
     is_all_said: bool,
 }
 
@@ -78,7 +85,7 @@ impl OpenWindows {
             shell,
             heard: Heard {
                 connection,
-                open: Vec::new(),
+                open: Open::default(),
                 is_all_said: false,
             },
         })
@@ -91,7 +98,7 @@ impl OpenWindows {
         }
     }
 
-    pub fn tell(mut self, told: impl Fn(Vec<OpenWindow>) -> bool + Send + 'static) {
+    pub fn tell(mut self, told: impl Fn(Open) -> bool + Send + 'static) {
         thread::spawn(move || {
             while self.queue.blocking_dispatch(&mut self.heard).is_ok() {
                 if std::mem::take(&mut self.heard.is_all_said) && !told(self.heard.open.clone()) {
@@ -126,15 +133,19 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            vde_windows_v1::Event::Window { id } => heard.open.push(OpenWindow {
+            vde_windows_v1::Event::Window { id } => heard.open.windows.push(OpenWindow {
                 title: String::new(),
                 app_id: String::new(),
                 is_active: false,
                 is_minimized: false,
                 is_hung: false,
+                asks_to_be_seen: false,
                 raw: id,
                 connection: heard.connection.clone(),
             }),
+            vde_windows_v1::Event::KeptLit { program } => {
+                heard.open.kept_lit_by = Some(program).filter(|program| !program.is_empty());
+            }
             vde_windows_v1::Event::Done => heard.is_all_said = true,
             _ => {}
         }
@@ -154,10 +165,15 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some(at) = heard.open.iter().position(|window| window.raw == *raw) else {
+        let Some(at) = heard
+            .open
+            .windows
+            .iter()
+            .position(|window| window.raw == *raw)
+        else {
             return;
         };
-        let window = &mut heard.open[at];
+        let window = &mut heard.open.windows[at];
 
         match event {
             vde_window_v1::Event::Title { title } => window.title = title,
@@ -171,10 +187,11 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             }
 
             vde_window_v1::Event::Answers { is_answering } => window.is_hung = is_answering == 0,
+            vde_window_v1::Event::Asks { is_asking } => window.asks_to_be_seen = is_asking == 1,
 
             vde_window_v1::Event::Closed => {
                 raw.destroy();
-                heard.open.remove(at);
+                heard.open.windows.remove(at);
             }
 
             _ => {}

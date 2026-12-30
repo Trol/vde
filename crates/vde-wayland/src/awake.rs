@@ -17,9 +17,9 @@ pub struct Awake {
 struct Nothing;
 
 impl Awake {
-    pub fn kept() -> Result<Self> {
+    pub fn kept(program: &str) -> Result<Self> {
         let Reached { queue, shell, .. } = Reached::new()?;
-        let held = shell.keep_awake(&queue.handle(), ());
+        let held = shell.keep_awake(program.to_owned(), &queue.handle(), ());
         let mut awake = Self { queue, held };
 
         shell.destroy();

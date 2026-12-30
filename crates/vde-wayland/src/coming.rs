@@ -5,12 +5,19 @@ use wayland_client::{
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_callback::{self, WlCallback},
-        wl_output::WlOutput,
+        wl_output::{self, WlOutput},
         wl_registry::{self, WlRegistry},
     },
 };
 
 use crate::{Error, Result, Screen, Wire};
+
+const NAMED_SINCE: u32 = 4;
+
+#[derive(Debug, Default)]
+struct Named {
+    screens: Vec<(String, Screen)>,
+}
 
 #[derive(Debug, Default)]
 struct Told {
@@ -29,6 +36,37 @@ pub struct Enough {
 }
 
 impl Wire {
+    pub fn screen_named(&self, name: &str) -> Option<Screen> {
+        let (globals, mut queue) = registry_queue_init::<Named>(&self.connection).ok()?;
+        let handle = queue.handle();
+        let offered = globals.contents().clone_list();
+        let outputs: Vec<WlOutput> = offered
+            .iter()
+            .filter(|global| {
+                global.interface == WlOutput::interface().name && global.version >= NAMED_SINCE
+            })
+            .map(|global| {
+                globals
+                    .registry()
+                    .bind(global.name, NAMED_SINCE, &handle, Screen(global.name))
+            })
+            .collect();
+        let mut named = Named::default();
+
+        queue.roundtrip(&mut named).ok()?;
+
+        for output in outputs {
+            output.release();
+        }
+
+        let _ = self.connection.flush();
+
+        named
+            .screens
+            .into_iter()
+            .find_map(|(known, screen)| (known == name).then_some(screen))
+    }
+
     pub fn screens_to_come(&self) -> Result<(ScreensToCome, Enough)> {
         let (globals, queue) = registry_queue_init::<Told>(&self.connection)
             .map_err(|source| Error::NoRegistry { source })?;
@@ -80,6 +118,33 @@ impl Drop for Enough {
         self.connection.display().sync(&self.handle, ());
 
         let _ = self.connection.flush();
+    }
+}
+
+impl Dispatch<WlRegistry, GlobalListContents> for Named {
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlOutput, Screen> for Named {
+    fn event(
+        named: &mut Self,
+        _: &WlOutput,
+        event: wl_output::Event,
+        screen: &Screen,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Name { name } = event {
+            named.screens.push((name, *screen));
+        }
     }
 }
 

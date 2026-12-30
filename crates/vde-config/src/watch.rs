@@ -33,7 +33,7 @@ impl Watch {
         Self::over(place()?)
     }
 
-    fn over(path: PathBuf) -> Result<Self> {
+    pub fn over(path: PathBuf) -> Result<Self> {
         let changes = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)
             .map_err(|errno| failed(&errno))?;
         let watch = Self { changes, path };

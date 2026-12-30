@@ -9,7 +9,9 @@ use zbus::{
 };
 
 use crate::{
-    awake::{Inhibit, Keeper, POWER, POWER_AT, PowerManagement, SAVER, SAVER_AT, ScreenSaver},
+    awake::{
+        self, Inhibit, Keeper, POWER, POWER_AT, PowerManagement, SAVER, SAVER_AT, ScreenSaver,
+    },
     error::{Error, Result},
     files::{self, How, Options, Results},
     leave,
@@ -19,7 +21,7 @@ use crate::{
 };
 
 const NAME: &str = "org.freedesktop.impl.portal.desktop.vde";
-const PLACE: &str = "/org/freedesktop/portal/desktop";
+pub const PLACE: &str = "/org/freedesktop/portal/desktop";
 const SETTINGS: &str = "org.freedesktop.impl.portal.Settings";
 
 struct Told {
@@ -388,6 +390,7 @@ pub async fn keeps_awake(bus: &Connection) -> Result<()> {
         .at(PLACE, Inhibit(Arc::clone(&keeper)))
         .await
         .map_err(not_offered)?;
+    awake::tells_of_the_lock(bus, &keeper);
     keeper.works();
 
     for name in [SAVER, POWER] {

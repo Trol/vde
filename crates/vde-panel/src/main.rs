@@ -17,13 +17,14 @@ use vde_connections::{
     sound,
 };
 use vde_core::Edge;
+use vde_dates::Dates;
 use vde_programs::Entry as Program;
-use vde_status::{Clock, Leaving, Mixer, Moment, Of, Play, Sound};
+use vde_status::{Clock, Leaving, Mixer, Of, Play, Sound};
 use vde_toolkit::{
-    App, Desk, Element, Item, Leaf, Menus, Place, Ready, Text, Tile, Tone,
+    App, Desk, Element, Item, Leaf, Menus, Place, Ready, Sign, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
     theme::Appearance,
-    wayland::{Bell, Choosing, Knob, OpenWindow, OpenWindows, Summons},
+    wayland::{Bell, Choosing, Knob, Open, OpenWindow, OpenWindows, Summons},
     widgets::{Entry, Icon},
 };
 
@@ -48,8 +49,11 @@ struct Sources {
 }
 
 struct Panel {
-    told: Moment,
+    now: ZonedDateTime,
+    dates: Dates,
+    missing: Option<String>,
     open: Vec<OpenWindow>,
+    kept_lit_by: Option<String>,
     sources: Option<Sources>,
     bell: Bell,
     settings: Settings,
@@ -66,8 +70,9 @@ struct Panel {
 
 #[derive(Clone, Debug)]
 enum Message {
-    Told(Moment),
-    Open(Vec<OpenWindow>),
+    Told(ZonedDateTime),
+    ScreenCame,
+    Open(Open),
     Pressed(OpenWindow),
     Close(Vec<OpenWindow>),
     Begin(Box<Program>),
@@ -125,10 +130,18 @@ impl App for Panel {
         place_for(&self.settings)
     }
 
+    fn screen(&self) -> Option<String> {
+        self.settings.panel.screen.clone()
+    }
+
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
-        if place_for(settings) != self.place() {
+        if place_for(settings) != self.place()
+            || settings.panel.screen != self.settings.panel.screen
+        {
             desk.close();
         }
+
+        self.dates = Dates::of_the_person(settings.time.hours);
 
         if self.faces.is_none()
             || settings.appearance != self.settings.appearance
@@ -164,6 +177,17 @@ impl App for Panel {
         knobs::watch(&desk.post());
         windows.tell(move |open| of_windows.send(Message::Open(open)));
 
+        if let Some(screen) = self.missing.take() {
+            let post = desk.post();
+            let watched = vde_toolkit::once_there_is_a_screen(screen, move || {
+                post.send(Message::ScreenCame);
+            });
+
+            if let Err(error) = watched {
+                eprintln!("vde-panel: no word of screens to come: {error}");
+            }
+        }
+
         let of_the_menu = desk.post();
         let of_ends = desk.post();
 
@@ -183,8 +207,12 @@ impl App for Panel {
         match name {
             start::NAME => Some(self.start.leaf(&self.settings)),
             bluetooth::NAME => Some(self.teeth.leaf()),
-            calendar::NAME => Some(self.calendar.leaf(ZonedDateTime::now().date())),
-            missed::NAME => Some(self.basket.leaf(self.is_quiet(), &ZonedDateTime::now())),
+            calendar::NAME => Some(self.calendar.leaf(ZonedDateTime::now().date(), self.dates)),
+            missed::NAME => Some(self.basket.leaf(
+                self.is_quiet(),
+                &ZonedDateTime::now(),
+                &self.dates,
+            )),
             network::NAME => Some(self.air.leaf(self.status.network())),
             sound::NAME => Some(sound::leaf(self.status.sound(), |player| {
                 self.faces
@@ -233,9 +261,11 @@ impl App for Panel {
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
-            Message::Told(told) => self.told = told,
+            Message::Told(now) => self.now = now,
+            Message::ScreenCame => desk.close(),
             Message::Open(open) => {
-                self.open = open;
+                self.open = open.windows;
+                self.kept_lit_by = open.kept_lit_by;
                 self.look_for_faces();
                 self.look_for_the_hung();
             }
@@ -277,12 +307,12 @@ impl App for Panel {
             Message::Sound(asked) => self.mix(|mixer| asked.of(mixer)),
             Message::Turned(down) => self.status.turn_the_sound(down),
             Message::OpenTheMenu => desk.raise(start::NAME),
-            Message::Failed(why) => desk.say(why),
-            Message::Begin(program) => begin(&program, desk),
+            Message::Failed(why) => self.warn(why, desk),
+            Message::Begin(program) => self.begin_the(&program, desk),
 
             Message::Start(Asked::First) => {
                 if let Some(program) = self.start.first() {
-                    begin(&program, desk);
+                    self.begin_the(&program, desk);
                 }
             }
 
@@ -393,7 +423,9 @@ impl Panel {
             let open = self.open.iter().map(|window| window.app_id.as_str());
             let pinned = self.settings.panel.pinned.iter().map(String::as_str);
 
-            faces.look_for(pinned.chain(open).chain(players));
+            let lit = self.kept_lit_by.as_deref();
+
+            faces.look_for(pinned.chain(open).chain(players).chain(lit));
         }
     }
 
@@ -427,7 +459,21 @@ impl Panel {
 
         match done {
             Ok(settings) => self.settings = settings,
-            Err(error) => desk.say(error.to_string()),
+            Err(error) => self.warn(error.to_string(), desk),
+        }
+    }
+
+    fn warn(&self, of: String, desk: &mut Desk<Message>) {
+        match self.basket.says() {
+            Some(says) => says.warn(of),
+            None => desk.say(of),
+        }
+    }
+
+    fn begin_the(&self, program: &Program, desk: &mut Desk<Message>) {
+        match vde_programs::start(program, &vde_toolkit::said_to_a_new_program()) {
+            Ok(()) => desk.leave_the_leaf(),
+            Err(error) => self.warn(error.to_string(), desk),
         }
     }
 
@@ -464,6 +510,7 @@ impl Panel {
                 let signs = self
                     .status
                     .signs(
+                        self.what_keeps_the_screens_lit(),
                         self.teeth.sign(),
                         self.basket.sign(self.is_quiet()),
                         is_narrow,
@@ -481,12 +528,15 @@ impl Panel {
 
             Part::Day if is_narrow => Vec::new(),
             Part::Day => {
-                vec![Element::toned(&self.told.day, Tone::Faint).raises(calendar::NAME)]
+                vec![
+                    Element::toned(self.dates.day_in_short(self.now.date()), Tone::Faint)
+                        .raises(calendar::NAME),
+                ]
             }
 
             Part::Time => {
                 let time = Element::Text(Text {
-                    text: self.told.time.clone(),
+                    text: self.dates.time(self.now.time()),
                     size: if is_narrow {
                         vde_toolkit::widgets::Size::Small
                     } else {
@@ -496,9 +546,24 @@ impl Panel {
                 });
                 let time = time.raises(calendar::NAME);
 
-                vec![whole(time.told(&self.told.date))]
+                vec![whole(time.told(self.dates.date(self.now.date())))]
             }
         }
+    }
+
+    fn what_keeps_the_screens_lit(&self) -> Option<(Sign<Message>, String)> {
+        let program = self.kept_lit_by.as_deref()?;
+        let known = self.faces.as_ref().and_then(|faces| faces.of(program));
+        let name = known.and_then(Known::name).unwrap_or(program);
+        let sign = Sign {
+            icon: Icon::Sun,
+            text: String::new(),
+            tone: Tone::Faint,
+            means: None,
+            wheeled: None,
+        };
+
+        Some((sign, format!("{name} keeps the screens lit")))
     }
 
     fn shows_names(&self) -> bool {
@@ -544,6 +609,7 @@ impl Panel {
         let known = self.known(stack);
         let name = name_of(stack, &known);
         let is_chosen = stack.windows.iter().any(|window| window.is_active);
+        let asks_to_be_seen = stack.windows.iter().any(|window| window.asks_to_be_seen);
         let means = match (stack.windows.as_slice(), &known.entry) {
             ([], Some(program)) => Some(Message::Begin(Box::new(program.clone()))),
             ([window], _) => Some(Message::Pressed(window.clone())),
@@ -559,6 +625,7 @@ impl Panel {
                 side: (self.settings.panel.thick().max(least_of(&self.settings)) - AROUND) as f32,
                 count: stack.windows.len(),
                 is_chosen,
+                asks_to_be_seen,
                 means,
                 menu: Some(menu),
             });
@@ -569,7 +636,9 @@ impl Panel {
             icon: None,
             picture: known.picture,
             text: name,
-            tone: if stack.windows.iter().all(|window| window.is_minimized) {
+            tone: if asks_to_be_seen {
+                Tone::Warning
+            } else if stack.windows.iter().all(|window| window.is_minimized) {
                 Tone::Faint
             } else {
                 Tone::Plain
@@ -585,13 +654,6 @@ impl Panel {
         };
 
         Element::at_most(WIDEST, Element::Item(item))
-    }
-}
-
-fn begin(program: &Program, desk: &mut Desk<Message>) {
-    match vde_programs::start(program, &vde_toolkit::said_to_a_new_program()) {
-        Ok(()) => desk.leave_the_leaf(),
-        Err(error) => desk.say(error.to_string()),
     }
 }
 
@@ -730,12 +792,22 @@ fn done() -> Result<()> {
             windows: OpenWindows::watched().map_err(vde_toolkit::Error::from)?,
         };
 
+        let settings = ready.settings().as_ref().clone();
+        let missing = settings
+            .panel
+            .screen
+            .clone()
+            .filter(|screen| !ready.has_screen(screen));
+
         ready.run(Panel {
-            told: Moment::now(),
+            missing,
+            now: ZonedDateTime::now(),
+            dates: Dates::default(),
             open: Vec::new(),
+            kept_lit_by: None,
             bell: sources.windows.bell(),
             faces: None,
-            settings: ready.settings().as_ref().clone(),
+            settings,
             sources: Some(sources),
             status: Status::default(),
             start: Start::default(),

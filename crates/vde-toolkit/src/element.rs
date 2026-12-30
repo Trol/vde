@@ -57,6 +57,7 @@ pub struct Tile<M> {
     pub side: f32,
     pub count: usize,
     pub is_chosen: bool,
+    pub asks_to_be_seen: bool,
     pub means: Option<M>,
     pub menu: Option<Menus<M>>,
 }

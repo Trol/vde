@@ -20,7 +20,7 @@ pub use crate::{
     battery::{Battery, Power},
     bluetooth::{Bluetooth, Peer, Question, Radio, Sort, Told},
     brightness::Brightness,
-    clock::{Clock, Moment},
+    clock::Clock,
     consent::{Consent, Heard, Person, Reply},
     drives::{Drive, Drives, Make, OfADrive},
     guard::{Guard, Guarded, Held},

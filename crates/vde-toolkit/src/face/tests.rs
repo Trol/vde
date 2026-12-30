@@ -1007,6 +1007,7 @@ impl App for Shelf {
     fn view(&self) -> Element<u8> {
         let tile = |name: &str, menu: Option<crate::element::Menus<u8>>| {
             Element::Tile(Tile {
+                asks_to_be_seen: false,
                 name: name.to_owned(),
                 icon: Icon::Window,
                 picture: None,
