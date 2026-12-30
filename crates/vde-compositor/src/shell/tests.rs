@@ -29,6 +29,7 @@ mod switching;
 mod toplevels;
 mod touching;
 mod watcher;
+mod writing;
 
 use std::{
     fs::File,
@@ -190,6 +191,7 @@ struct Heard {
     icons_wanted: Vec<(String, u32)>,
     icon_sizes: Vec<i32>,
     icon_done: usize,
+    written: writing::Notes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

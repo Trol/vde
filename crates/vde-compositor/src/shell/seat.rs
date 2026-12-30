@@ -1,13 +1,16 @@
 use std::{
     fs::File,
     io,
-    os::{fd::AsFd, unix::fs::FileExt},
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::fs::FileExt,
+    },
     time::Duration,
 };
 
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 use vde_core::{Key, Point, Rect, Size};
-use vde_input::{Change, Input, Keys, Lights};
+use vde_input::{Change, Input, Keys, Lights, Modifiers};
 use vde_wm::{Placement, Window, WindowId};
 use wayland_protocols::{
     wp::cursor_shape::v1::server::{
@@ -166,9 +169,25 @@ impl Seat {
         self.keys.modifiers().pressed
     }
 
+    pub(super) const fn held_modifiers(&self) -> Modifiers {
+        self.keys.modifiers()
+    }
+
+    pub(super) fn keymap_text(&self) -> &str {
+        self.keys.keymap()
+    }
+
+    pub(super) fn keymap(&self) -> (BorrowedFd<'_>, u32) {
+        (self.keymap.as_fd(), self.keys.keymap().len() as u32 + 1)
+    }
+
+    pub(super) const fn repeating(&self) -> (u32, u32) {
+        self.repeats
+    }
+
     pub fn with(keys: Keys) -> io::Result<Self> {
         Ok(Self {
-            keymap: sealed(&keys)?,
+            keymap: sealed(keys.keymap().as_bytes())?,
             keys,
             keyboards: Vec::new(),
             pointers: Vec::new(),
@@ -186,14 +205,14 @@ impl Seat {
     }
 }
 
-fn sealed(keys: &Keys) -> io::Result<File> {
+pub(super) fn sealed(text: &[u8]) -> io::Result<File> {
     let keymap = File::from(memfd_create(
         "keymap",
         MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
     )?);
 
-    keymap.write_all_at(keys.keymap().as_bytes(), 0)?;
-    keymap.write_all_at(&[0], keys.keymap().len() as u64)?;
+    keymap.write_all_at(text, 0)?;
+    keymap.write_all_at(&[0], text.len() as u64)?;
     fcntl_add_seals(
         &keymap,
         SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
@@ -204,12 +223,15 @@ fn sealed(keys: &Keys) -> io::Result<File> {
 impl Shell {
     pub fn type_with(&mut self, keys: Keys) -> io::Result<()> {
         self.let_go_of_keys();
-        self.seat.keymap = sealed(&keys)?;
+        self.seat.keymap = sealed(keys.keymap().as_bytes())?;
         self.seat.keys = keys;
+        self.every_keyboard_has_its_own_keys();
 
         for keyboard in &self.seat.keyboards {
             self.tell_the_keymap(keyboard);
         }
+
+        self.tell_the_grab_the_keymap();
 
         self.type_(vec![Change::Modifiers], 0);
         Ok(())
@@ -225,6 +247,8 @@ impl Shell {
         for keyboard in &self.seat.keyboards {
             self.tell_how_it_repeats(keyboard);
         }
+
+        self.tell_the_grab_how_it_repeats();
     }
 
     fn tell_how_it_repeats(&self, keyboard: &WlKeyboard) {
@@ -239,12 +263,10 @@ impl Shell {
         self.seat.keys.lights()
     }
 
-    fn tell_the_keymap(&self, keyboard: &WlKeyboard) {
-        keyboard.keymap(
-            KeymapFormat::XkbV1,
-            self.seat.keymap.as_fd(),
-            self.seat.keys.keymap().len() as u32 + 1,
-        );
+    pub(super) fn tell_the_keymap(&self, keyboard: &WlKeyboard) {
+        let (memory, size) = self.seat.keymap();
+
+        keyboard.keymap(KeymapFormat::XkbV1, memory, size);
     }
 
     pub fn hear(&mut self, input: Input, at: Duration) {
@@ -440,6 +462,7 @@ impl Shell {
             .filter(|_| self.switching.is_none() && !self.is_seen_from_above());
 
         if wanted == self.seat.typed_into {
+            self.write_where_it_is_typed();
             return;
         }
 
@@ -470,6 +493,7 @@ impl Shell {
             }
         }
 
+        self.write_where_it_is_typed();
         self.hold_the_pointer();
         self.paste_where_it_is_typed();
     }
@@ -488,7 +512,7 @@ impl Shell {
         for (code, is_pressed) in strokes {
             let changes = self.seat.keys.heard(code, is_pressed);
 
-            self.type_(changes, self.now.as_millis() as u32);
+            self.type_into_the_window(changes, self.now.as_millis() as u32);
         }
     }
 
@@ -704,6 +728,20 @@ impl Shell {
     }
 
     fn type_(&mut self, changes: Vec<Change>, time: u32) {
+        let changes = self.let_the_method_have(changes, time);
+
+        self.type_into_the_window(changes, time);
+    }
+
+    fn type_into_the_window(&mut self, changes: Vec<Change>, time: u32) {
+        if changes.is_empty() {
+            return;
+        }
+
+        if let Some(typed_into) = self.seat.typed_into {
+            self.take_the_keys_back(typed_into);
+        }
+
         let serial = self.next_serial();
         let Some(focused) = self.seat.typed_into.and_then(|id| self.surfaces.get(&id)) else {
             return;
@@ -745,6 +783,7 @@ impl Shell {
             .keys
             .held()
             .iter()
+            .filter(|code| !self.is_taken_by_the_grab(**code))
             .flat_map(|code| code.to_ne_bytes())
             .collect();
 
@@ -1174,6 +1213,10 @@ impl Shell {
     }
 
     fn is_kept_out_by_a_menu(&self, id: SurfaceId) -> bool {
+        if self.is_typed_with(id) {
+            return false;
+        }
+
         self.menu()
             .and_then(|menu| self.surfaces.get(&menu.surface))
             .zip(self.surfaces.get(&id))
@@ -1187,7 +1230,10 @@ impl Shell {
             .is_some_and(|surface| surface.raw.id().same_client_as(&program.id()))
     }
 
-    fn keyboards_of<'a>(&'a self, of: &'a impl Resource) -> impl Iterator<Item = &'a WlKeyboard> {
+    pub(super) fn keyboards_of<'a>(
+        &'a self,
+        of: &'a impl Resource,
+    ) -> impl Iterator<Item = &'a WlKeyboard> {
         self.seat
             .keyboards
             .iter()
@@ -1312,6 +1358,7 @@ impl Dispatch<WlKeyboard, ()> for Shell {
 
     fn destroyed(shell: &mut Self, _: ClientId, keyboard: &WlKeyboard, (): &()) {
         shell.seat.keyboards.retain(|known| known != keyboard);
+        shell.forget_the_keyboard(keyboard);
     }
 }
 

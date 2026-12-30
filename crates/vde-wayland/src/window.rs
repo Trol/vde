@@ -962,7 +962,17 @@ impl Window {
     pub fn compose_at(&self, x: i32, y: i32, width: i32, height: i32) {
         self.state
             .clerk
-            .compose_at(self.surface(), (x, y, width, height));
+            .compose_at(self.surface(), (x, y, width, height), None);
+    }
+
+    pub fn compose_a_secret_at(&self, x: i32, y: i32, width: i32, height: i32) {
+        self.state
+            .clerk
+            .compose_at(self.surface(), (x, y, width, height), Some(Writes::Secrets));
+    }
+
+    pub fn compose_nowhere(&self) {
+        self.state.clerk.compose_nowhere(self.surface());
     }
 
     pub fn ask_for_attention(&self) {

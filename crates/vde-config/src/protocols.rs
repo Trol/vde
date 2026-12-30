@@ -67,7 +67,7 @@ const fn needed(interface: &'static str, name: &'static str, about: &'static str
     }
 }
 
-pub const PROTOCOLS: [Protocol; 53] = [
+pub const PROTOCOLS: [Protocol; 56] = [
     power(
         "ext_image_copy_capture_manager_v1",
         "Pictures of the screen",
@@ -134,6 +134,16 @@ pub const PROTOCOLS: [Protocol; 53] = [
         "Turns screens dark and wakes them.",
     ),
     power(
+        "zwp_input_method_manager_v2",
+        "Input methods",
+        "Writes into text fields and reads what is typed there, as for Chinese.",
+    ),
+    power(
+        "zwp_virtual_keyboard_manager_v1",
+        "Typing into programs",
+        "Types into any program, as keyboards on the screen do.",
+    ),
+    power(
         "ext_workspace_manager_v1",
         "Desktops",
         "Lists the desktops and goes from one to another.",
@@ -147,6 +157,11 @@ pub const PROTOCOLS: [Protocol; 53] = [
         "zwp_keyboard_shortcuts_inhibit_manager_v1",
         "Keys of the desktop",
         "Gets all keys until Super+Escape, as virtual machines do.",
+    ),
+    harmless(
+        "zwp_text_input_manager_v3",
+        "Text fields for input methods",
+        "Lets an input method write into its own text fields.",
     ),
     harmless(
         "zwp_pointer_constraints_v1",

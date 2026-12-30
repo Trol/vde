@@ -23,11 +23,17 @@ const WHOLE_SCALES_SINCE: u32 = 6;
 
 impl Shell {
     pub(super) fn tell_where(&mut self) {
-        let mut areas: HashMap<SurfaceId, Rect> = self
-            .placed()
+        let placed = self.placed();
+
+        let hidden = self.where_hidden_input_popups_will_be(&placed);
+        let mut areas: HashMap<SurfaceId, Rect> = placed
             .into_iter()
             .map(|Placed { surface, area, .. }| (surface, area))
             .collect();
+
+        for (surface, area) in hidden {
+            areas.entry(surface).or_insert(area);
+        }
 
         if let Some(Pointer {
             at,

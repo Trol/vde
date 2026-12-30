@@ -83,7 +83,7 @@ impl Dispatch<ExtSessionLockSurfaceV1, ()> for Heard {
 delegate_noop!(Heard: ExtSessionLockManagerV1);
 
 pub struct Locker {
-    program: Program,
+    pub program: Program,
     raw: VdeLockerV1,
 }
 
@@ -104,7 +104,7 @@ impl Locker {
         desk.talk(&mut self.program);
     }
 
-    fn covers_the_screen(&mut self, desk: &mut Desk) -> VdeShellSurfaceV1 {
+    pub fn covers_the_screen(&mut self, desk: &mut Desk) -> VdeShellSurfaceV1 {
         let output: WlOutput = self.program.global();
         let surface = self.program.surface();
 

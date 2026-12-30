@@ -21,6 +21,7 @@ mod launcher;
 mod layer;
 mod locking;
 mod manners;
+mod methods;
 mod moving;
 mod offering;
 mod overview;
@@ -44,8 +45,10 @@ mod tests;
 mod timeline;
 mod toplevels;
 mod touching;
+mod typed;
 mod watcher;
 mod window;
+mod writing;
 
 use std::{
     collections::HashMap,
@@ -103,6 +106,7 @@ use wayland_protocols::{
         security_context::v1::server::wp_security_context_manager_v1::WpSecurityContextManagerV1,
         single_pixel_buffer::v1::server::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
         tearing_control::v1::server::wp_tearing_control_manager_v1::WpTearingControlManagerV1,
+        text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
         viewporter::server::wp_viewporter::WpViewporter,
     },
     xdg::{
@@ -118,6 +122,10 @@ use wayland_protocols::{
         toplevel_icon::v1::server::xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1,
         xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1,
     },
+};
+use wayland_protocols_misc::{
+    zwp_input_method_v2::server::zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
+    zwp_virtual_keyboard_v1::server::zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
 };
 use wayland_protocols_wlr::{
     data_control::v1::server::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
@@ -157,6 +165,7 @@ use self::{
     launcher::Launchers,
     locking::Locking,
     manners::Tokens,
+    methods::Methods,
     moving::{Cast, Kind, Moving, Who},
     offering::{Audience, Offering},
     overview::Overview,
@@ -172,8 +181,10 @@ use self::{
     switching::Switching,
     toplevels::{ForeignManager, Listener},
     touching::Touches,
+    typed::Typed,
     watcher::Watcher,
     window::Toplevel,
+    writing::Writing,
 };
 pub use self::{
     buffer::{Attached, Buffer},
@@ -254,6 +265,9 @@ offered!(
     ZxdgExporterV2,
     ZxdgImporterV2,
     ZxdgOutputManagerV1,
+    ZwpTextInputManagerV3,
+    ZwpInputMethodManagerV2,
+    ZwpVirtualKeyboardManagerV1,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -302,6 +316,9 @@ pub struct Shell {
     icons: Icons,
     switchers: Vec<VdeSwitchingV1>,
     seat: Seat,
+    writing: Writing,
+    methods: Methods,
+    typed: Typed,
     clipboard: Clipboard,
     dragging: Dragging,
     pointers: Pointers,
@@ -363,6 +380,7 @@ impl Shell {
         const COLOURS: u32 = 3;
         const HEADS: u32 = 4;
         const FOREIGN_TOPLEVELS: u32 = 3;
+        const WRITING: u32 = 1;
 
         let mut offering = Offering::over(permitted);
 
@@ -416,6 +434,9 @@ impl Shell {
         offering.offer::<ExtForeignToplevelListV1>(&handle, CAPTURES);
         offering.offer::<ZwlrForeignToplevelManagerV1>(&handle, FOREIGN_TOPLEVELS);
         offering.offer::<ZwlrScreencopyManagerV1>(&handle, OLDER_CAPTURES);
+        offering.offer::<ZwpTextInputManagerV3>(&handle, WRITING);
+        offering.offer::<ZwpInputMethodManagerV2>(&handle, WRITING);
+        offering.offer::<ZwpVirtualKeyboardManagerV1>(&handle, WRITING);
 
         Ok(Self {
             handle,
@@ -452,6 +473,9 @@ impl Shell {
             icons: Icons::default(),
             switchers: Vec::new(),
             seat: Seat::with(keys)?,
+            writing: Writing::default(),
+            methods: Methods::default(),
+            typed: Typed::default(),
             clipboard: Clipboard::default(),
             dragging: Dragging::default(),
             pointers: Pointers::default(),
@@ -527,6 +551,7 @@ impl Shell {
             self.tell_where();
             self.tell_the_preferred_colours();
             self.windows_have_moved();
+            self.tell_the_input_popups_where_the_text_is();
             self.set_in_motion();
         }
 
@@ -620,6 +645,7 @@ impl Shell {
 
         self.cast_parts(Layer::Corner, &mut cast);
         self.cast_parts(Layer::Above, &mut cast);
+        self.cast_input_popups(&mut cast);
 
         if let Some(picture) = self.what_is_dragged() {
             cast.enters(
@@ -979,6 +1005,7 @@ impl Shell {
 
             Some(Role::ShellPart) => self.settle_part(id),
             Some(Role::Pointer) => self.shift_the_look(id, moved),
+            Some(Role::InputPopup) => self.is_stale |= stale == Stale::Everywhere,
             _ => {}
         }
 
@@ -1047,6 +1074,7 @@ impl Shell {
         self.close_popup(id);
         self.dismiss_those_of(id);
         self.leave_a_part(id);
+        self.forget_the_input_popups_on(id);
 
         if let Some(Role::Toplevel { window }) = surface.role
             && self.desktop.close(window).is_some()

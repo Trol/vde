@@ -37,6 +37,7 @@ pub enum Kind {
     Lock,
     Cover,
     Carried,
+    AtTheText,
 }
 
 #[derive(Clone, Debug)]
@@ -436,7 +437,7 @@ impl Moving {
 
             (Kind::Ground, _) => (Some(Way::Fades), OF_THE_GROUND),
             (Kind::Lock, _) => (Some(Way::Fades), wished.windows_last),
-            (Kind::Cover | Kind::Carried, _) => (None, 0),
+            (Kind::Cover | Kind::Carried | Kind::AtTheText, _) => (None, 0),
         };
         let lasts = wished.lasts(lasts);
 

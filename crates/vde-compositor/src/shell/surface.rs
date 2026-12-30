@@ -34,6 +34,7 @@ pub enum Role {
     ShellPart,
     Pointer,
     Dragged,
+    InputPopup,
     Part(Part),
 }
 

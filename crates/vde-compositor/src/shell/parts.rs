@@ -306,7 +306,24 @@ impl Shell {
         }
     }
 
+    pub(super) fn is_a_part_without_keys(&self, root: SurfaceId) -> bool {
+        self.parts.iter().any(|part| {
+            part.surface == root
+                && matches!(
+                    part.station,
+                    Station::Layered(Layered {
+                        wants: Wants::NoKeys,
+                        ..
+                    })
+                )
+        })
+    }
+
     pub(super) fn click_a_part(&mut self, below: Option<SurfaceId>) {
+        if below.is_some_and(|below| self.is_typed_with(below)) {
+            return;
+        }
+
         let clicked = below.map(|id| self.root_of(id)).filter(|root| {
             self.parts.iter().any(|part| {
                 part.surface == *root

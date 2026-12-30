@@ -479,26 +479,39 @@ impl<A: App> Window<A> {
         if let (Some(raised), Some(at)) = (&self.raised, self.face.risen_typed_at) {
             let (x, y, width, height) = raised.composing_rect(at, self.face.extent);
 
-            raised.wire.compose_at(x, y, width, height);
-
-            let (x, y, width, height) = raised.composing_rect_on_window(at, self.face.extent);
-
-            self.wire.compose_at(x, y, width, height);
+            self.compose_on(&raised.wire, (x, y, width, height));
+            self.compose_on(
+                &self.wire,
+                raised.composing_rect_on_window(at, self.face.extent),
+            );
             return;
         }
 
         let window = self.face.extent.window();
         let factor = self.face.extent.factor();
 
-        if let Some(at) = self.face.typed_at {
-            let at = at.moved(window.x, window.y);
+        let Some(at) = self.face.typed_at else {
+            self.wire.compose_nowhere();
+            return;
+        };
+        let at = at.moved(window.x, window.y);
 
-            self.wire.compose_at(
+        self.compose_on(
+            &self.wire,
+            (
                 (at.x / factor) as i32,
                 (at.y / factor) as i32,
                 (at.width / factor).ceil() as i32,
                 (at.height / factor).ceil() as i32,
-            );
+            ),
+        );
+    }
+
+    fn compose_on(&self, wire: &vde_wayland::Window, (x, y, width, height): (i32, i32, i32, i32)) {
+        if self.face.is_typing_a_secret() {
+            wire.compose_a_secret_at(x, y, width, height);
+        } else {
+            wire.compose_at(x, y, width, height);
         }
     }
 

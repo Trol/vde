@@ -179,6 +179,16 @@ impl<A: App> Face<A> {
         matches!(deed, Some(Deed::Type { .. } | Deed::Letters { .. }))
     }
 
+    pub fn is_typing_a_secret(&self) -> bool {
+        matches!(
+            self.focused.and_then(|who| self.deed(who)),
+            Some(Deed::Type {
+                typed: Typed::Secret { .. },
+                ..
+            })
+        )
+    }
+
     fn type_letters(&mut self, event: &KeyEvent, now: Instant) -> bool {
         let Some(Deed::Letters {
             mut field,

@@ -39,7 +39,7 @@ use wayland_protocols::{
         },
         text_input::zv3::server::{
             zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
-            zwp_text_input_v3::{self, ZwpTextInputV3},
+            zwp_text_input_v3::{self, ContentPurpose, ZwpTextInputV3},
         },
         viewporter::server::{
             wp_viewport::{self, WpViewport},
@@ -55,7 +55,7 @@ use wayland_protocols::{
     },
 };
 use wayland_server::{
-    Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource,
+    Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
     backend::{ClientData, ClientId, DisconnectReason, ObjectId},
     protocol::{
         wl_compositor::{self, WlCompositor},
@@ -72,7 +72,7 @@ use wayland_server::{
 };
 
 use super::{Opening, PointerShape, Window, Wire};
-use crate::{Along, Clipboard, Event, Files, Sides, Spot, Station};
+use crate::{Along, Clipboard, Event, Files, Sides, Spot, Station, Writes};
 
 const LEFT: u32 = 0x110;
 const KEY_C: u32 = 46;
@@ -113,6 +113,8 @@ struct Server {
     repositioned: Vec<Positioned>,
     shapes: Vec<(u32, Shape)>,
     cursor_rects: Vec<(i32, i32, i32, i32)>,
+    enables: usize,
+    purposes: Vec<ContentPurpose>,
 }
 
 impl Server {
@@ -1027,6 +1029,13 @@ impl Dispatch<ZwpTextInputV3, ()> for Server {
         _: &mut DataInit<'_, Self>,
     ) {
         match request {
+            zwp_text_input_v3::Request::Enable => server.enables += 1,
+
+            zwp_text_input_v3::Request::SetContentType {
+                purpose: WEnum::Value(purpose),
+                ..
+            } => server.purposes.push(purpose),
+
             zwp_text_input_v3::Request::SetCursorRectangle {
                 x,
                 y,
@@ -1402,5 +1411,63 @@ fn the_input_method_caret_rectangle_goes_to_whichever_surface_has_composing_focu
         events
             .iter()
             .all(|event| !matches!(event, Event::CloseAsked))
+    );
+}
+
+#[test]
+fn an_input_method_is_asked_for_only_where_a_caret_was_told_even_before_the_keys_came() {
+    let (desk, wire) = Desk::new();
+    let wire = wire.writing(Writes::Secrets);
+    let mut window = Window::open(&wire, Opening::default()).unwrap();
+
+    sync(&mut window);
+    desk.on(|server| server.text_input_enter(0));
+    sync(&mut window);
+
+    assert_eq!(desk.on(|server| server.enables), 0);
+
+    window.compose_at(1, 2, 3, 4);
+    window.compose_at(5, 6, 3, 4);
+    sync(&mut window);
+    desk.on(|server| server.text_input_enter(0));
+    sync(&mut window);
+
+    window.compose_nowhere();
+    window.compose_nowhere();
+    window.compose_at(5, 6, 3, 4);
+    sync(&mut window);
+
+    assert_eq!(desk.on(|server| server.enables), 3);
+    assert_eq!(
+        desk.on(|server| server.purposes.clone()),
+        [ContentPurpose::Password; 3]
+    );
+    assert_eq!(
+        desk.on(|server| server.cursor_rects.clone()),
+        [(1, 2, 3, 4), (5, 6, 3, 4), (5, 6, 3, 4), (5, 6, 3, 4)]
+    );
+}
+
+#[test]
+fn a_field_for_a_password_beside_one_for_words_says_that_it_is_one() {
+    let (desk, wire) = Desk::new();
+    let mut window = Window::open(&wire, Opening::default()).unwrap();
+
+    sync(&mut window);
+    desk.on(|server| server.text_input_enter(0));
+    sync(&mut window);
+    window.compose_at(1, 2, 3, 4);
+    window.compose_a_secret_at(1, 2, 3, 4);
+    window.compose_a_secret_at(2, 2, 3, 4);
+    window.compose_at(1, 2, 3, 4);
+    sync(&mut window);
+
+    assert_eq!(
+        desk.on(|server| server.purposes.clone()),
+        [
+            ContentPurpose::Normal,
+            ContentPurpose::Password,
+            ContentPurpose::Normal
+        ]
     );
 }

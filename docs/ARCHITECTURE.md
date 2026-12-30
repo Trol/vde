@@ -524,6 +524,33 @@ from its owner or from its other names; what somebody else changed meanwhile is 
   that moves a window or drags something is taken from its program and steers the pointer, so that there is one way
   to move and to drag. The pointer is not shown meanwhile.
 
+## Writing with an input method
+
+The compositor stands between three parties and trusts none of them to be there a moment later. A text field speaks
+`text-input-v3`, the one input method of a seat `input-method-v2`, and whatever types as a keyboard would
+`virtual-keyboard-v1`.
+
+- **Text fields follow the keyboard.** A program's field hears `enter` and `leave` exactly where its keyboard does, and
+  one field at a time is written into. None is while the session is locked, so that nothing of the lock reaches an
+  input method.
+- **An answer is for the field it was written for.** A commit of the input method that is older than the last time it was
+  told of a field, or newer than anything it was told, goes nowhere. One that only lags behind what the field has said
+  since is passed on.
+- **The keys are lent to the input method only while it writes.** Its grab takes them while a field is written into, not
+  for one that says it holds a secret (a password, a PIN, hidden text), for a program that was given all keys, or for an
+  input method that may not type back. The keys of the desktop are taken before it, and what the compositor strikes
+  itself goes past it. A key is released where it was pressed. Every field of the
+  toolkit for a password says so by itself, and one that loses the cursor lets the input method go.
+- **What types as a keyboard reaches the window and nothing else.** Its keys are not heard by the desktop, so none locks,
+  ends the session or goes to a console, and none reaches the lock. Its keymap is read into memory, at most a megabyte,
+  and handed on as a sealed copy. The person's own comes back with the next real key.
+- **What an input method shows lies by the text**, below it or above where there is no room, kept on the screen, above
+  everything and only while a field is written into. A click on it, or on a keyboard on the screen, neither moves the
+  keys nor closes a menu.
+
+The toolkit asks for an input method once a field has told where its cursor is, so that a window without one takes no
+keys from the keyboard.
+
 ## Colour
 
 - **Work is done in linear BT.2020, D65**, which holds every gamut a screen is likely to have. Nothing is
@@ -583,7 +610,8 @@ Pure Rust, and few. What was chosen:
 
 - **`ash`** loads the Vulkan loader while running. It and the driver are the only C reached.
 - **`wayland-server`** and **`wayland-client`**, with their Rust backend: the wire format and nothing above it.
-  libwayland is not linked.
+  libwayland is not linked. `wayland-protocols-misc`, of the same project, has the two protocols of input methods that
+  no standard body publishes.
 - **`drm`** and **`evdev`**: the kernel's own interfaces, without libdrm or libinput.
 - **`kbvm`** reads the machine's XKB layouts and says what a key does, without libxkbcommon.
 - **`png`**, **`zune-jpeg`**, **`image-webp`** and **`resvg`** read pictures. An SVG reaches no other file.
@@ -628,7 +656,8 @@ offered to VDE's own programs alone.
   in by the ordinary door and gain rights.
 - *Powers*, which a sandbox never has: pictures of the screen and of windows, the list of windows, the clipboard
   unasked, control of windows, steering the pointer, lying over the desktop, locking, arranging and darkening screens,
-  desktops.
+  desktops, being the input method and typing into programs as a keyboard would. An input method sees what is typed into
+  text fields, so a person who uses none can keep it from every program.
 - *Harmless*: all the rest, offered to everybody as long as nothing else is said.
 
 **The person says it in the settings**, on the page "Security" or in the file. A word can only narrow: `everybody`,

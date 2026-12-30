@@ -66,8 +66,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
 - [S] Two windows side by side made wider and narrower together, by the line between them.
 - [S] Drawing tablets by `tablet-v2`, with pressure and tilt.
-- [L] Writing with an input method, for Chinese, Japanese, Korean and emoji: `text-input-v3`, `input-method-v2` and
-  `virtual-keyboard-v1`, the last two not for every program.
+- [M] Input methods tried in a real session: fcitx5, ibus, squeekboard and wtype, what programs that do not speak
+  `text-input-v3` need to be told by the session, and one that stops answering while it holds the keys.
 - [S] Files made, moved and deleted for the administrator by folders that are held open, as they are read already, so that
   nobody swaps a folder of theirs for a link while that goes on.
 - [S] What lies behind a window blurred, where a program asks for it by `ext-background-effect-v1`.

@@ -1,0 +1,462 @@
+use std::{
+    fs::File,
+    io,
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::fs::FileExt,
+    },
+    rc::Rc,
+};
+
+use rustix::fs::{FileType, fstat};
+use vde_input::Modifiers;
+use wayland_protocols_misc::{
+    zwp_input_method_v2::server::zwp_input_method_v2::ZwpInputMethodV2,
+    zwp_virtual_keyboard_v1::server::{
+        zwp_virtual_keyboard_manager_v1::{self, ZwpVirtualKeyboardManagerV1},
+        zwp_virtual_keyboard_v1::{self, ZwpVirtualKeyboardV1},
+    },
+};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, Resource,
+    backend::{ClientId, ObjectId},
+    protocol::wl_keyboard::{KeyState, KeymapFormat, WlKeyboard},
+};
+
+use super::{Shell, seat::sealed, surface::SurfaceId};
+
+#[derive(Debug, thiserror::Error)]
+enum Unread {
+    #[error("a keymap of {size} bytes is none")]
+    Size { size: u32 },
+    #[error("the keymap is not in a file")]
+    NotAFile,
+    #[error("the keymap could not be looked at")]
+    Looked { source: rustix::io::Errno },
+    #[error("the keymap could not be read")]
+    Read { source: io::Error },
+    #[error("the keymap could not be kept")]
+    Kept { source: io::Error },
+}
+
+#[derive(Debug)]
+struct Layout {
+    memory: File,
+    text: Vec<u8>,
+}
+
+#[derive(Debug)]
+struct Virtual {
+    raw: ZwpVirtualKeyboardV1,
+    layout: Option<Rc<Layout>>,
+    modifiers: Modifiers,
+    pressed: Vec<(u32, SurfaceId)>,
+}
+
+#[derive(Debug)]
+struct Lent {
+    keyboard: WlKeyboard,
+    to: ZwpVirtualKeyboardV1,
+    layout: Option<Rc<Layout>>,
+}
+
+#[derive(Debug, Default)]
+pub struct Typed {
+    keyboards: Vec<Virtual>,
+    lent: Vec<Lent>,
+}
+
+impl Layout {
+    fn read(memory: OwnedFd, size: u32) -> Result<Self, Unread> {
+        const LARGEST: u32 = 1 << 20;
+
+        if size > LARGEST {
+            return Err(Unread::Size { size });
+        }
+
+        let told = fstat(&memory).map_err(|source| Unread::Looked { source })?;
+
+        if !FileType::from_raw_mode(told.st_mode).is_file() {
+            return Err(Unread::NotAFile);
+        }
+
+        let mut text = vec![0; size as usize];
+
+        File::from(memory)
+            .read_exact_at(&mut text, 0)
+            .map_err(|source| Unread::Read { source })?;
+        text.truncate(
+            text.iter()
+                .position(|byte| *byte == 0)
+                .unwrap_or(text.len()),
+        );
+
+        if text.is_empty() {
+            return Err(Unread::Size { size });
+        }
+
+        Ok(Self {
+            memory: sealed(&text).map_err(|source| Unread::Kept { source })?,
+            text,
+        })
+    }
+}
+
+impl Shell {
+    fn reached_by_virtual_keys(&self) -> Option<SurfaceId> {
+        self.typed_into()
+            .filter(|_| !self.is_locked() && !self.is_asleep())
+    }
+
+    fn virtual_keyboard(&mut self, raw: &ZwpVirtualKeyboardV1) -> Option<&mut Virtual> {
+        self.typed
+            .keyboards
+            .iter_mut()
+            .find(|keyboard| keyboard.raw == *raw)
+    }
+
+    fn lend_the_keys(&mut self, to: &ZwpVirtualKeyboardV1, on: SurfaceId, tells_anyway: bool) {
+        let Some((layout, modifiers)) = self
+            .virtual_keyboard(to)
+            .map(|keyboard| (keyboard.layout.clone(), keyboard.modifiers))
+        else {
+            return;
+        };
+        let Some(surface) = self.surfaces.get(&on) else {
+            return;
+        };
+
+        let keyboards: Vec<WlKeyboard> = self.keyboards_of(&surface.raw).cloned().collect();
+        let layout = layout.filter(|layout| layout.text != self.seat.keymap_text().as_bytes());
+        let serial = self.next_serial();
+
+        for keyboard in keyboards {
+            let before = self
+                .typed
+                .lent
+                .iter()
+                .position(|lent| lent.keyboard == keyboard)
+                .map(|at| self.typed.lent.swap_remove(at));
+            let had = before.as_ref().and_then(|lent| lent.layout.as_ref());
+            let has_another_layout = had.map(Rc::as_ptr) != layout.as_ref().map(Rc::as_ptr);
+
+            if has_another_layout {
+                match &layout {
+                    Some(layout) => keyboard.keymap(
+                        KeymapFormat::XkbV1,
+                        layout.memory.as_fd(),
+                        layout.text.len() as u32 + 1,
+                    ),
+                    None => self.tell_the_keymap(&keyboard),
+                }
+            }
+
+            if tells_anyway || has_another_layout || before.is_none_or(|lent| lent.to != *to) {
+                keyboard.modifiers(
+                    serial,
+                    modifiers.pressed,
+                    modifiers.latched,
+                    modifiers.locked,
+                    modifiers.group,
+                );
+            }
+
+            self.typed.lent.push(Lent {
+                keyboard,
+                to: to.clone(),
+                layout: layout.clone(),
+            });
+        }
+    }
+
+    pub(super) fn take_the_keys_back(&mut self, on: SurfaceId) {
+        if self.typed.lent.is_empty() {
+            return;
+        }
+
+        let Some(surface) = self.surfaces.get(&on) else {
+            return;
+        };
+        let client = surface.raw.id();
+        let lent: Vec<Lent> = self
+            .typed
+            .lent
+            .extract_if(.., |lent| lent.keyboard.id().same_client_as(&client))
+            .collect();
+        let serial = self.next_serial();
+        let modifiers = self.seat.held_modifiers();
+
+        for Lent {
+            keyboard, layout, ..
+        } in lent
+        {
+            if layout.is_some() {
+                self.tell_the_keymap(&keyboard);
+            }
+
+            keyboard.modifiers(
+                serial,
+                modifiers.pressed,
+                modifiers.latched,
+                modifiers.locked,
+                modifiers.group,
+            );
+        }
+    }
+
+    pub(super) fn has_a_virtual_keyboard(&self, program: &ObjectId) -> bool {
+        self.typed
+            .keyboards
+            .iter()
+            .any(|keyboard| keyboard.raw.id().same_client_as(program))
+    }
+
+    pub(super) fn every_keyboard_has_its_own_keys(&mut self) {
+        self.typed.lent.clear();
+    }
+
+    pub(super) fn forget_the_keyboard(&mut self, keyboard: &WlKeyboard) {
+        self.typed.lent.retain(|lent| lent.keyboard != *keyboard);
+    }
+
+    fn type_virtually(&mut self, raw: &ZwpVirtualKeyboardV1, time: u32, code: u32, state: u32) {
+        const MOST_HELD: usize = 64;
+
+        let Some(is_pressed) = KeyState::try_from(state)
+            .ok()
+            .map(|state| state == KeyState::Pressed)
+        else {
+            return;
+        };
+        let Some(reached) = self.reached_by_virtual_keys() else {
+            return;
+        };
+        let Some(keyboard) = self.virtual_keyboard(raw) else {
+            return;
+        };
+        let held = keyboard
+            .pressed
+            .iter()
+            .position(|(held, _)| *held == code)
+            .map(|at| keyboard.pressed.remove(at));
+
+        if is_pressed {
+            if keyboard.pressed.len() >= MOST_HELD {
+                return;
+            }
+
+            keyboard.pressed.push((code, reached));
+        } else if held.is_none_or(|(_, on)| on != reached) {
+            return;
+        }
+
+        self.someone_is_here(self.now);
+
+        if is_pressed {
+            self.feel_the_pulse_of(reached);
+        }
+
+        self.lend_the_keys(raw, reached, false);
+        self.send_a_virtual_key(reached, time, code, is_pressed);
+    }
+
+    fn send_a_virtual_key(&mut self, on: SurfaceId, time: u32, code: u32, is_pressed: bool) {
+        let serial = self.next_serial();
+        let state = if is_pressed {
+            KeyState::Pressed
+        } else {
+            KeyState::Released
+        };
+
+        if let Some(surface) = self.surfaces.get(&on) {
+            for keyboard in self.keyboards_of(&surface.raw) {
+                keyboard.key(serial, time, code, state);
+            }
+        }
+    }
+
+    fn change_virtual_modifiers(&mut self, raw: &ZwpVirtualKeyboardV1, modifiers: Modifiers) {
+        let Some(keyboard) = self.virtual_keyboard(raw) else {
+            return;
+        };
+
+        keyboard.modifiers = modifiers;
+
+        if let Some(reached) = self.reached_by_virtual_keys() {
+            self.lend_the_keys(raw, reached, true);
+        }
+    }
+
+    fn let_go_of_virtual_keys(&mut self, raw: &ZwpVirtualKeyboardV1) {
+        let Some(keyboard) = self.virtual_keyboard(raw) else {
+            return;
+        };
+        let pressed = std::mem::take(&mut keyboard.pressed);
+        let Some(reached) = self.reached_by_virtual_keys() else {
+            return;
+        };
+        let time = self.now.as_millis() as u32;
+
+        for (code, on) in pressed {
+            if on == reached {
+                self.lend_the_keys(raw, reached, false);
+                self.send_a_virtual_key(reached, time, code, false);
+            }
+        }
+    }
+
+    pub(super) fn let_go_of_virtual_keys_of(&mut self, method: &ZwpInputMethodV2) {
+        let of_the_method: Vec<ZwpVirtualKeyboardV1> = self
+            .typed
+            .keyboards
+            .iter()
+            .filter(|keyboard| keyboard.raw.id().same_client_as(&method.id()))
+            .map(|keyboard| keyboard.raw.clone())
+            .collect();
+
+        for keyboard in of_the_method {
+            self.let_go_of_virtual_keys(&keyboard);
+        }
+    }
+
+    fn lose_a_virtual_keyboard(&mut self, raw: &ZwpVirtualKeyboardV1) {
+        self.let_go_of_virtual_keys(raw);
+
+        let held_something = self
+            .virtual_keyboard(raw)
+            .is_some_and(|keyboard| keyboard.modifiers != Modifiers::default());
+        let serial = self.next_serial();
+        let modifiers = self.seat.held_modifiers();
+
+        if held_something {
+            for lent in self.typed.lent.iter().filter(|lent| lent.to == *raw) {
+                lent.keyboard.modifiers(
+                    serial,
+                    modifiers.pressed,
+                    modifiers.latched,
+                    modifiers.locked,
+                    modifiers.group,
+                );
+            }
+        }
+
+        self.typed.keyboards.retain(|keyboard| keyboard.raw != *raw);
+    }
+
+    pub(super) fn take_back_the_virtual_keyboards(&mut self) {
+        let refused: Vec<ZwpVirtualKeyboardV1> = self
+            .typed
+            .keyboards
+            .iter()
+            .filter(|keyboard| !self.still_lets::<ZwpVirtualKeyboardManagerV1>(&keyboard.raw))
+            .map(|keyboard| keyboard.raw.clone())
+            .collect();
+
+        for keyboard in refused {
+            self.lose_a_virtual_keyboard(&keyboard);
+        }
+    }
+}
+
+impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &ZwpVirtualKeyboardManagerV1,
+        request: zwp_virtual_keyboard_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let zwp_virtual_keyboard_manager_v1::Request::CreateVirtualKeyboard { id, .. } = request
+        {
+            let raw = data.init(id, ());
+
+            shell.typed.keyboards.push(Virtual {
+                raw,
+                layout: None,
+                modifiers: Modifiers::default(),
+                pressed: Vec::new(),
+            });
+        }
+    }
+}
+
+impl Dispatch<ZwpVirtualKeyboardV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &ZwpVirtualKeyboardV1,
+        request: zwp_virtual_keyboard_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let has_a_keymap = shell
+            .virtual_keyboard(raw)
+            .is_some_and(|keyboard| keyboard.layout.is_some());
+        let needs_a_keymap = matches!(
+            request,
+            zwp_virtual_keyboard_v1::Request::Key { .. }
+                | zwp_virtual_keyboard_v1::Request::Modifiers { .. }
+        );
+
+        if needs_a_keymap && !has_a_keymap {
+            if shell.virtual_keyboard(raw).is_some() {
+                raw.post_error(
+                    zwp_virtual_keyboard_v1::Error::NoKeymap,
+                    "a key means nothing without a keymap",
+                );
+            }
+
+            return;
+        }
+
+        match request {
+            zwp_virtual_keyboard_v1::Request::Keymap { format, fd, size } => {
+                if format != KeymapFormat::XkbV1 as u32 {
+                    tracing::debug!(format, "a keymap of this kind is not known");
+                    return;
+                }
+
+                match Layout::read(fd, size) {
+                    Ok(layout) => {
+                        if let Some(keyboard) = shell.virtual_keyboard(raw) {
+                            keyboard.layout = Some(Rc::new(layout));
+                        }
+                    }
+
+                    Err(error) => tracing::warn!(
+                        error = &error as &dyn std::error::Error,
+                        "a virtual keyboard is left without its keymap"
+                    ),
+                }
+            }
+
+            zwp_virtual_keyboard_v1::Request::Key { time, key, state } => {
+                shell.type_virtually(raw, time, key, state);
+            }
+
+            zwp_virtual_keyboard_v1::Request::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+            } => shell.change_virtual_modifiers(
+                raw,
+                Modifiers {
+                    pressed: mods_depressed,
+                    latched: mods_latched,
+                    locked: mods_locked,
+                    group,
+                },
+            ),
+
+            _ => {}
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwpVirtualKeyboardV1, (): &()) {
+        shell.lose_a_virtual_keyboard(raw);
+    }
+}

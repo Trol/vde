@@ -80,6 +80,7 @@ pub enum Writes {
     #[default]
     Prose,
     Commands,
+    Secrets,
 }
 
 impl Writes {
@@ -87,14 +88,17 @@ impl Writes {
         match self {
             Self::Prose => ContentPurpose::Normal,
             Self::Commands => ContentPurpose::Terminal,
+            Self::Secrets => ContentPurpose::Password,
         }
     }
 }
 
+type Caret = (i32, i32, i32, i32);
+
 #[derive(Debug, Default)]
 struct Composing {
     on: Option<WlSurface>,
-    at: Option<(i32, i32, i32, i32)>,
+    at: Option<(Caret, Writes)>,
     text: Option<String>,
     committed: Option<String>,
     shown: String,
@@ -114,6 +118,7 @@ pub(crate) struct Desk {
     primary: Option<ZwpPrimarySelectionDeviceV1>,
     input: Option<ZwpTextInputV3>,
     composing: Composing,
+    carets: Vec<(WlSurface, (Caret, Writes))>,
     writes: Writes,
     windows: Vec<Addressee>,
     copied: HashMap<Clipboard, Arc<Given>>,
@@ -177,6 +182,7 @@ impl Clerk {
         let desk = &mut self.office.lock().desk;
 
         desk.windows.retain(|window| window.surface != *surface);
+        desk.carets.retain(|(known, _)| known != surface);
 
         if desk.composing.on.as_ref() == Some(surface) {
             desk.composing = Composing::default();
@@ -196,23 +202,27 @@ impl Clerk {
             .is_some_and(|drop| drop.surface == *surface && drop.is_wanted)
     }
 
-    pub fn compose_at(&self, on: &WlSurface, at: (i32, i32, i32, i32)) {
-        let mut office = self.office.lock();
+    pub fn compose_at(&self, on: &WlSurface, at: Caret, writes: Option<Writes>) {
+        let desk = &mut self.office.lock().desk;
+        let writes = writes.unwrap_or(desk.writes);
 
-        let Desk {
-            input, composing, ..
-        } = &mut office.desk;
-
-        if composing.on.as_ref() != Some(on) || composing.at == Some(at) {
-            return;
+        match desk.carets.iter_mut().find(|(known, _)| known == on) {
+            Some((_, caret)) => *caret = (at, writes),
+            None => desk.carets.push((on.clone(), (at, writes))),
         }
 
-        if let Some(input) = input {
-            let (x, y, width, height) = at;
+        if desk.composing.on.as_ref() == Some(on) {
+            desk.write_at(at, writes);
+        }
+    }
 
-            composing.at = Some(at);
-            input.set_cursor_rectangle(x, y, width, height);
-            input.commit();
+    pub fn compose_nowhere(&self, on: &WlSurface) {
+        let desk = &mut self.office.lock().desk;
+
+        desk.carets.retain(|(known, _)| known != on);
+
+        if desk.composing.on.as_ref() == Some(on) {
+            desk.write_nowhere();
         }
     }
 
@@ -583,13 +593,20 @@ impl Dispatch<ZwpTextInputV3, ()> for Desk {
     ) {
         match event {
             zwp_text_input_v3::Event::Enter { surface } => {
+                let caret = desk
+                    .carets
+                    .iter()
+                    .find(|(known, _)| *known == surface)
+                    .map(|(_, caret)| *caret);
+
                 desk.composing = Composing {
                     on: Some(surface),
                     ..Composing::default()
                 };
-                input.enable();
-                input.set_content_type(ContentHint::None, desk.writes.purpose());
-                input.commit();
+
+                if let Some((caret, writes)) = caret {
+                    desk.write_at(caret, writes);
+                }
             }
 
             zwp_text_input_v3::Event::Leave { .. } => {
@@ -625,6 +642,42 @@ impl Dispatch<ZwpTextInputV3, ()> for Desk {
 }
 
 impl Desk {
+    fn write_nowhere(&mut self) {
+        if self.composing.at.take().is_none() {
+            return;
+        }
+
+        self.composing.text = None;
+        self.composing.committed = None;
+        self.compose(String::new());
+
+        if let Some(input) = &self.input {
+            input.disable();
+            input.commit();
+        }
+    }
+
+    fn write_at(&mut self, at: Caret, writes: Writes) {
+        let Some(input) = &self.input else {
+            return;
+        };
+
+        if self.composing.at == Some((at, writes)) {
+            return;
+        }
+
+        if self.composing.at.is_none_or(|(_, before)| before != writes) {
+            input.enable();
+            input.set_content_type(ContentHint::None, writes.purpose());
+        }
+
+        let (x, y, width, height) = at;
+
+        self.composing.at = Some((at, writes));
+        input.set_cursor_rectangle(x, y, width, height);
+        input.commit();
+    }
+
     fn compose(&mut self, text: String) {
         if text != self.composing.shown
             && let Some(on) = &self.composing.on

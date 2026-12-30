@@ -239,6 +239,8 @@ impl Shell {
         self.take_back_the_arranging();
         self.take_back_the_virtual_pointers();
         self.take_back_the_power();
+        self.take_back_the_input_methods();
+        self.take_back_the_virtual_keyboards();
     }
 
     pub(super) fn lets<I: Resource>(&self, client: &Client) -> bool {

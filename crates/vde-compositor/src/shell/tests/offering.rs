@@ -69,7 +69,7 @@ fn saying(said: &[(&str, Offered)]) -> Permitted {
     }
 }
 
-fn nobody_gets<I: Proxy>() -> Permitted {
+pub fn nobody_gets<I: Proxy>() -> Permitted {
     saying(&[(I::interface().name, Offered::Nobody)])
 }
 
