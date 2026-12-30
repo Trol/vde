@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 use vde_core::{Point, Rect, Seen, Size, Turned};
 use vde_text::{Family, Fonts, GlyphId, Shape, Voice, Writing};
 use vde_vk::{Pipelines, Texture};
-use vde_widgets::{Icon, Letters as Metrics, Measure, Ruler, Size as Written};
+use vde_widgets::{HUGE_BY_LARGE, Icon, Letters as Metrics, Measure, Ruler, Size as Written};
 
 use crate::error::Result;
 
@@ -267,10 +267,13 @@ impl Letters {
 }
 
 pub(crate) fn voice_of(size: Written, is_bold: bool, scale: f32) -> Voice {
+    const LARGE: f32 = 20.0;
+
     let pixels = match size {
         Written::Small | Written::Code => 12.0,
         Written::Plain | Written::Fixed => 13.0,
-        Written::Large => 20.0,
+        Written::Large => LARGE,
+        Written::Huge => LARGE * HUGE_BY_LARGE,
     };
     let family = if size.is_fixed() {
         Family::Fixed

@@ -13,12 +13,15 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use vde_core::{Chord, Key, Modifiers};
+use vde_core::{Chord, Key, Modifiers, Rgb};
+use vde_scenery::Scenery;
 use vde_status::{Clock, Guard, Guarded, Held, Moment};
 use vde_toolkit::{
-    App, Button, Command, Desk, Element, Place, Tone, Typing,
+    App, Button, Command, Desk, Element, Place, Text, Tone, Typing,
+    config::Settings,
+    theme::Appearance,
     wayland::{Gate, Gated, Latch},
-    widgets::Icon,
+    widgets::{Icon, Rect, Size, Sketch},
 };
 
 use crate::{
@@ -34,6 +37,7 @@ struct Way {
 }
 
 struct Lock {
+    scenery: Scenery,
     way: Way,
     moment: Moment,
     typed: String,
@@ -51,6 +55,7 @@ enum Answer {
 
 #[derive(Clone, Debug)]
 enum Message {
+    Ready,
     Told(Moment),
     Typed(String),
     Try,
@@ -61,6 +66,7 @@ enum Message {
 impl Lock {
     fn new(way: Way) -> Self {
         Self {
+            scenery: Scenery::default(),
             way,
             moment: Moment::now(),
             typed: String::new(),
@@ -124,6 +130,27 @@ impl App for Lock {
         }
     }
 
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
+        let post = desk.post();
+
+        self.scenery
+            .show(settings.wallpaper.picture.as_deref(), move || {
+                post.send(Message::Ready)
+            });
+    }
+
+    fn appearance(&self) -> Option<Appearance> {
+        Some(Appearance::Dark)
+    }
+
+    fn draw_what_is_behind(&self, whole: Rect, on: &mut Sketch<'_>) {
+        const BLACK: Rgb = Rgb::new(0, 0, 0);
+        const DIM: f32 = 0.4;
+
+        self.scenery.draw(whole, on);
+        on.faded(whole, BLACK, DIM, 0.0);
+    }
+
     fn view(&self) -> Element<Message> {
         const WIDE: f32 = 340.0;
 
@@ -164,8 +191,13 @@ impl App for Lock {
 
         Element::column(vec![
             Element::Spread,
-            in_the_middle(Element::title(self.moment.time.clone())),
-            in_the_middle(Element::toned(self.moment.date.clone(), Tone::Faint)),
+            in_the_middle(Element::Text(Text {
+                text: self.moment.time.clone(),
+                size: Size::Huge,
+                ..Text::default()
+            })),
+            in_the_middle(Element::title(self.moment.date.clone())),
+            Element::title(" "),
             in_the_middle(Element::at_most(WIDE, card)),
             Element::Spread,
         ])
@@ -180,6 +212,7 @@ impl App for Lock {
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
+            Message::Ready => {}
             Message::Told(moment) => self.moment = moment,
             Message::Try => self.try_it(desk),
             Message::Clear => self.typed.clear(),

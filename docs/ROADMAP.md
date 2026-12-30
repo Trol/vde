@@ -51,7 +51,7 @@ seen answer sooner goes first.
 - [S] Networks where no NetworkManager runs.
 - [S] What is pinned to the panel put in another order by dragging it.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
-- [S] The lock with the wallpaper behind it and a clock one sees from afar, and a finger or a card instead of a password.
+- [S] The lock opened with a finger or a card instead of a password.
 - [S] A window that asks to be seen and may not come to the front, told apart in the panel.
 - [S] Pointers that move, such as the one that waits, moving.
 - [S] The panel's screen, and the day and time as the person's language writes them.

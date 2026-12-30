@@ -5,7 +5,7 @@ use vde_core::{Chord, DeviceNumber, Edge, Picture, Size};
 use vde_render::Renderer;
 use vde_theme::{Appearance, Theme};
 use vde_wayland::{Files, Opening, Screen, Station, Wire};
-use vde_widgets::{Asked, Book, Entry, Icon, TabId, Tabs};
+use vde_widgets::{Asked, Book, Entry, Icon, Rect, Sketch, TabId, Tabs};
 
 use crate::{
     desk::Desk,
@@ -70,6 +70,8 @@ pub trait App {
     fn title(&self) -> String;
 
     fn view(&self) -> Element<Self::Message>;
+
+    fn draw_what_is_behind(&self, _whole: Rect, _on: &mut Sketch<'_>) {}
 
     fn update(&mut self, message: Self::Message, desk: &mut Desk<Self::Message>);
 

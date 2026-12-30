@@ -59,7 +59,7 @@ impl Hung {
                 Ok(pixels) => Seen::Whole(vde_picture::covering(&pixels, size).into()),
 
                 Err(error) => {
-                    eprintln!("vde-wallpaper: {}: {error}", hung.path.display());
+                    eprintln!("the wallpaper: {}: {error}", hung.path.display());
                     Seen::Broken
                 }
             };
@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn a_picture_is_fitted_to_the_screen_and_to_the_next_one_too() {
-        let path = env::temp_dir().join(format!("vde-wallpaper-{}.svg", process::id()));
+        let path = env::temp_dir().join(format!("vde-scenery-{}.svg", process::id()));
 
         fs::write(
             &path,

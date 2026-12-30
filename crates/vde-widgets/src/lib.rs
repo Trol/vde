@@ -23,7 +23,7 @@ pub use crate::{
     aloud::{Aloud, Kind},
     chrome::{Chrome, ChromeLook, Part, TabStyle},
     field::TextField,
-    geometry::{Letters, Measure, Rect, Ruler, Size, columns},
+    geometry::{HUGE_BY_LARGE, Letters, Measure, Rect, Ruler, Size, columns},
     host::Host,
     keycaps::{draw_chords, width_of_chords},
     mover::{COMES, Moment, Mover, Seen, Spring, Stand, Tile, Tiled, Tiles},

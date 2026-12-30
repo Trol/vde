@@ -630,6 +630,8 @@ impl<A: App> Face<A> {
             on.fill(window, wear.ground, 0.0);
         }
 
+        self.app.draw_what_is_behind(window, &mut on);
+
         if let Some(book) = self.app.book() {
             self.panel.get_or_insert_default().draw(
                 &Around {

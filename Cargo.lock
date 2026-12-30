@@ -2537,6 +2537,7 @@ dependencies = [
  "rustix",
  "thiserror 2.0.27",
  "vde-core",
+ "vde-scenery",
  "vde-status",
  "vde-toolkit",
 ]
@@ -2633,6 +2634,16 @@ dependencies = [
  "vde-text",
  "vde-vk",
  "vde-widgets",
+]
+
+[[package]]
+name = "vde-scenery"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "vde-core",
+ "vde-picture",
+ "vde-toolkit",
 ]
 
 [[package]]
@@ -2770,9 +2781,8 @@ dependencies = [
 name = "vde-wallpaper"
 version = "0.1.0"
 dependencies = [
- "parking_lot",
  "vde-core",
- "vde-picture",
+ "vde-scenery",
  "vde-toolkit",
 ]
 

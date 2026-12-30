@@ -1,5 +1,7 @@
 use std::{fmt, sync::Arc};
 
+pub const HUGE_BY_LARGE: f32 = 3.6;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -75,6 +77,7 @@ pub enum Size {
     #[default]
     Plain,
     Large,
+    Huge,
     Fixed,
     Code,
 }
@@ -109,6 +112,17 @@ pub struct Measure {
 }
 
 impl Letters {
+    fn larger(self, by: f32) -> Self {
+        let of = |length: f32| (length * by).round();
+
+        Self {
+            width: of(self.width),
+            height: of(self.height),
+            baseline: of(self.baseline),
+            capital: of(self.capital),
+        }
+    }
+
     pub fn like(width: f32, height: f32) -> Self {
         Self {
             width,
@@ -147,6 +161,7 @@ impl Measure {
             Size::Small => self.small,
             Size::Plain => self.plain,
             Size::Large => self.large,
+            Size::Huge => self.large.larger(HUGE_BY_LARGE),
             Size::Fixed => self.fixed,
             Size::Code => self.code,
         }
@@ -296,7 +311,7 @@ pub fn columns(letter: char) -> usize {
 pub mod tests {
     use std::sync::Arc;
 
-    use super::{Letters, Measure, Rect, Ruler, Size, columns, wrapped};
+    use super::{HUGE_BY_LARGE, Letters, Measure, Rect, Ruler, Size, columns, wrapped};
 
     #[derive(Debug)]
     struct Uneven;
@@ -346,6 +361,15 @@ pub mod tests {
 
             assert!((0.0..=1.0).contains(&(below - above)), "{height} {capital}");
         }
+    }
+
+    #[test]
+    fn huge_letters_are_large_ones_seen_from_nearer() {
+        let measure = measure();
+        let (large, huge) = (measure.letters(Size::Large), measure.letters(Size::Huge));
+
+        assert_eq!(huge.height, (large.height * HUGE_BY_LARGE).round());
+        assert_eq!(huge.width, (large.width * HUGE_BY_LARGE).round());
     }
 
     #[test]

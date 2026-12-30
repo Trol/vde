@@ -26,6 +26,7 @@ members = [
     "crates/vde-programs",
     "crates/vde-protocol",
     "crates/vde-render",
+    "crates/vde-scenery",
     "crates/vde-seat",
     "crates/vde-session",
     "crates/vde-shares",
@@ -113,6 +114,7 @@ vde-picture = { version = "0.1.0", path = "crates/vde-picture" }
 vde-programs = { version = "0.1.0", path = "crates/vde-programs" }
 vde-protocol = { version = "0.1.0", path = "crates/vde-protocol" }
 vde-render = { version = "0.1.0", path = "crates/vde-render" }
+vde-scenery = { version = "0.1.0", path = "crates/vde-scenery" }
 vde-seat = { version = "0.1.0", path = "crates/vde-seat" }
 vde-shares = { version = "0.1.0", path = "crates/vde-shares" }
 vde-status = { version = "0.1.0", path = "crates/vde-status" }

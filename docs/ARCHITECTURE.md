@@ -168,7 +168,8 @@ surface of its own, so that none is cut off by the window it belongs to.
 but the lock, and is kept beside the display's socket for the compositor that comes after it. `vde-lock` draws the lock and says
 when to open it. While it is gone the screens stay blank, and the one started in its place is asked at once. A session that
 nothing could unlock is not locked in the first place. Lockers of others are heard over `ext-session-lock-v1`, and
-where one of them dies `vde-lock` takes over.
+where one of them dies `vde-lock` takes over. It shows the wallpaper, dimmed, by the same code as `vde-wallpaper`:
+`vde-scenery` reads the picture beside the drawing, so that the lock is there before the picture is.
 
 **A password is checked by `unix_chkpwd`**, the small helper of PAM that may read the passwords, so neither the lock nor
 anything it is built of has to. The session is locked by Super+L, by logind, before the machine sleeps and once the screens
