@@ -642,7 +642,8 @@ in the half that is shown, which also catches up with what it missed while the o
 a window of the toolkit go through it alike, of a client the rows are known that it damaged in each of its last eight commits
 (`Content`), and the toolkit tells the compositor its areas. A picture drawn in part is the same, to the bit, as one drawn as a
 whole, which a test does with 160 made up ones. At 3840 by 2160 a line that changes takes a ninth of the time of the whole. Laying
-out a window is not worth saving: it takes 0.1 to 0.3 ms.
+out a window is not worth saving: it takes 0.1 to 0.3 ms. The same parts are told to
+the screen (`FB_DAMAGE_CLIPS`), so that a panel that refreshes itself reads no more, and to who films it by `ext-image-copy-capture`.
 
 ## The toolkit
 

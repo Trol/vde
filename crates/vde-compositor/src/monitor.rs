@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeMap,
+    mem,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     rc::Rc,
     time::Duration,
@@ -162,6 +163,7 @@ pub struct Monitor {
     above: Option<Above>,
     is_stale: bool,
     comes: Option<Comes>,
+    follows_what_was_drawn: bool,
     shown: Option<AsItIs>,
     colours: Display,
     display: Display,
@@ -261,6 +263,7 @@ impl Monitor {
             above,
             is_stale: true,
             comes: None,
+            follows_what_was_drawn: false,
             shown: None,
             colours,
             display,
@@ -603,6 +606,12 @@ impl Monitor {
             Some(Whole::AsItIs(_)) | None => None,
         };
 
+        let follows = mem::take(&mut self.follows_what_was_drawn);
+        let changed = match &whole {
+            Some(Whole::Drawn(_)) if follows => self.easel.canvas.changed(),
+            _ => &[],
+        };
+
         let laid = whole.as_ref().map(|whole| Laid {
             picture: match (whole, back) {
                 (Whole::AsItIs(theirs), _) => &theirs.picture,
@@ -610,6 +619,7 @@ impl Monitor {
                 (Whole::Drawn(_), Half::Second) => &self.easel.second,
             },
             ready: ready.as_ref().map(AsFd::as_fd),
+            changed,
         });
         let pointing = self
             .above
@@ -671,6 +681,10 @@ impl Monitor {
             above.went_to(next);
         }
 
+        self.follows_what_was_drawn = match &whole {
+            Some(whole) => matches!(whole, Whole::Drawn(_)),
+            None => follows,
+        };
         self.comes = whole.map(|whole| match whole {
             Whole::Drawn(_) => Comes::Drawn,
             Whole::AsItIs(theirs) => Comes::AsItIs(theirs),
@@ -790,6 +804,7 @@ impl Monitor {
         self.drawing = None;
         self.is_stale = true;
         self.comes = None;
+        self.follows_what_was_drawn = false;
         self.shown = None;
         self.rhythm.was_taken_away();
 

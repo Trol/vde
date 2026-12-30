@@ -190,7 +190,7 @@ pub fn take_what_is_due(desk: &mut Desk) -> usize {
     let count = due.len();
 
     for capture in due {
-        capture.was_taken(Duration::from_secs(1));
+        capture.was_taken(Duration::from_secs(1), None);
     }
 
     count
@@ -296,7 +296,7 @@ fn the_first_picture_shows_what_is_there_at_rest_and_a_film_goes_on_as_it_moves(
         assert_eq!(due[0].view.subject, subject);
 
         for capture in due {
-            capture.was_taken(Duration::from_secs(1));
+            capture.was_taken(Duration::from_secs(1), None);
         }
 
         frame.destroy();

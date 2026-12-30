@@ -7,7 +7,7 @@ use std::{
 };
 
 use rustix::fs::stat;
-use vde_core::{DeviceNumber, DmaBuf, Point, Size};
+use vde_core::{DeviceNumber, DmaBuf, Point, Rect, Size};
 pub use vde_kms::{Connector, Glow, Mode, Timeline, Timelines};
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1::Flags;
@@ -44,6 +44,7 @@ pub struct Picture(WlBuffer);
 pub struct Laid<'a> {
     pub picture: &'a Picture,
     pub ready: Option<BorrowedFd<'a>>,
+    pub changed: &'a [Rect],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -285,7 +286,7 @@ impl Output {
     }
 
     pub fn show(&mut self, whole: Option<Laid<'_>>, _: Pointing<'_>) -> Result<()> {
-        if let Some(Laid { picture, ready }) = whole {
+        if let Some(Laid { picture, ready, .. }) = whole {
             let ready = ready
                 .map(|ready| ready.try_clone_to_owned())
                 .transpose()

@@ -93,7 +93,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] `vde-toolkit`: scrolling sideways.
 - [S] `vde-toolkit`: the numbers' block of a keyboard goes through menus, questions, searches and fields too.
 - [M] `vde-toolkit`: trees, dates, colours, boxes to tick, a spinner and panes with a line to drag, as elements of their own.
-- [S] The part of a screen that changed is told to the screen itself (`FB_DAMAGE_CLIPS`), so that a panel that refreshes itself sleeps, and to who films it.
 
 ## 4. Nothing brings it down
 

@@ -7,7 +7,7 @@ use std::{
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use vde_color::Display;
-use vde_core::Size;
+use vde_core::{Rect, Size};
 use vde_render::{Canvas, Half, Paper, Renderer, Scene};
 
 use crate::{
@@ -21,12 +21,14 @@ struct Easel {
     canvas: Canvas,
     size: Size,
     reads_back: bool,
+    drew_for: Option<u64>,
 }
 
 struct Taking {
     capture: Capture,
     easel: Easel,
     done: Option<OwnedFd>,
+    changed: Vec<Rect>,
 }
 
 #[derive(Default)]
@@ -40,6 +42,7 @@ impl Captures {
     pub fn take(&mut self, capture: Capture, scene: &Scene, renderer: &Renderer) {
         match self.begun(&capture, scene, renderer) {
             Ok((easel, done)) => self.taking.push(Taking {
+                changed: easel.canvas.changed().to_vec(),
                 capture,
                 easel,
                 done,
@@ -71,7 +74,10 @@ impl Captures {
             .extract_if(.., |taking| taking.done.as_ref().is_none_or(is_reached));
 
         for Taking {
-            capture, mut easel, ..
+            capture,
+            mut easel,
+            changed,
+            ..
         } in done
         {
             let written = match &capture.buffer {
@@ -86,8 +92,17 @@ impl Captures {
             };
 
             if written {
-                capture.was_taken(now);
+                let session = capture.session();
+                let follows = session.is_some() && easel.drew_for == session;
+
+                for other in &mut self.idle {
+                    other.drew_for = other.drew_for.filter(|drew_for| Some(*drew_for) != session);
+                }
+
+                easel.drew_for = session;
+                capture.was_taken(now, follows.then_some(changed.as_slice()));
             } else {
+                easel.drew_for = None;
                 capture.has_failed();
             }
 
@@ -105,10 +120,7 @@ impl Captures {
         scene: &Scene,
         renderer: &Renderer,
     ) -> Result<(Easel, Option<OwnedFd>)> {
-        let size = capture.view.area.size;
-        let reads_back = matches!(capture.buffer, Buffer::Written(_));
-
-        let mut easel = self.easel(size, reads_back, renderer)?;
+        let mut easel = self.easel(capture, renderer)?;
 
         let done = match &capture.buffer {
             Buffer::Written(_) => easel.canvas.draw(scene, Half::First)?,
@@ -132,11 +144,17 @@ impl Captures {
         Ok((easel, done))
     }
 
-    fn easel(&mut self, size: Size, reads_back: bool, renderer: &Renderer) -> Result<Easel> {
+    fn easel(&mut self, capture: &Capture, renderer: &Renderer) -> Result<Easel> {
+        let size = capture.view.area.size;
+        let reads_back = matches!(capture.buffer, Buffer::Written(_));
+
+        let fits = |easel: &Easel| (easel.size, easel.reads_back) == (size, reads_back);
+        let is_its_own = |easel: &Easel| easel.drew_for == capture.session();
         let known = self
             .idle
             .iter()
-            .position(|easel| (easel.size, easel.reads_back) == (size, reads_back));
+            .position(|easel| fits(easel) && is_its_own(easel))
+            .or_else(|| self.idle.iter().position(fits));
 
         if let Some(at) = known {
             return Ok(self.idle.swap_remove(at));
@@ -152,6 +170,7 @@ impl Captures {
             canvas,
             size,
             reads_back,
+            drew_for: None,
         })
     }
 }

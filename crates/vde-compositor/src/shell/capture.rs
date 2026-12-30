@@ -177,15 +177,27 @@ impl Captures {
 }
 
 impl Capture {
-    pub fn was_taken(self, at: Duration) {
+    pub const fn session(&self) -> Option<u64> {
+        match self.asks {
+            Asks::Session { session, .. } => Some(session),
+            Asks::Older(_) => None,
+        }
+    }
+
+    pub fn was_taken(self, at: Duration, changed: Option<&[Rect]>) {
         let Size { width, height } = self.view.area.size;
+        let whole = Rect::new(0, 0, width, height);
         let seconds = at.as_secs();
         let (high, low) = ((seconds >> 32) as u32, seconds as u32);
 
         match self.asks {
             Asks::Session { frame, .. } => {
                 frame.transform(Transform::Normal);
-                frame.damage(0, 0, width, height);
+
+                for Rect { origin, size } in changed.unwrap_or(&[whole]) {
+                    frame.damage(origin.x, origin.y, size.width, size.height);
+                }
+
                 frame.presentation_time(high, low, at.subsec_nanos());
                 frame.ready();
             }

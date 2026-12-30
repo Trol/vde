@@ -273,6 +273,7 @@ impl Onto {
 struct Known {
     prints: Vec<Print>,
     cut: Cut,
+    correction: Correction,
 }
 
 #[derive(Default)]
@@ -437,6 +438,9 @@ impl Painter {
         let whole = Areas::just(whole_of(self.light.extent));
         let known = self.known.take().filter(|known| known.cut == *cut);
         let is_whole = known.is_none();
+        let is_corrected_anew = known
+            .as_ref()
+            .is_some_and(|known| known.correction != *correction);
         let changed = known.map_or_else(
             || whole.clone(),
             |known| Areas::between(&known.prints, &prints, strokes),
@@ -478,22 +482,24 @@ impl Painter {
                 Op::Drawing.failed()(error)
             })?;
 
-        if let Target::Half(half) = onto {
-            let is_corrected_anew =
-                self.behind[half.other() as usize].correction != Some(*correction);
+        self.changed = if is_whole || is_corrected_anew || self.onto.turn != Turn::Upright {
+            Areas::just(whole_of(self.shown_extent()))
+        } else {
+            changed
+        };
 
-            self.changed = if is_whole || is_corrected_anew || self.onto.turn != Turn::Upright {
-                Areas::just(whole_of(self.shown_extent()))
-            } else {
-                changed
-            };
+        if let Target::Half(half) = onto {
             self.behind[half as usize] = Behind {
                 areas: Areas::default(),
                 correction: Some(*correction),
             };
         }
 
-        self.known = Some(Known { prints, cut: *cut });
+        self.known = Some(Known {
+            prints,
+            cut: *cut,
+            correction: *correction,
+        });
         Ok(done)
     }
 
@@ -1078,7 +1084,7 @@ mod tests {
 
     use vde_core::{DmaBuf, Point, Rect, Seen, Size, Turn, Turned};
 
-    use super::{Half, Onto, Painter, Stroke};
+    use super::{BYTES_OF_A_PIXEL, Half, Onto, Painter, Stroke};
     use crate::{
         Adapter, Content, Correction, Curve, Cut, Depth, Device, Error, Instance, Paint, Pipelines,
         Quad, Round, Stored, Texture,
@@ -1717,6 +1723,7 @@ mod tests {
         let mut strokes: Vec<Stroke<'_>> = (0..14).map(|_| dice.stroke()).collect();
         let mut half = Half::First;
         let mut parts = 0;
+        let mut before: Option<Vec<u8>> = None;
 
         for round in 0..160 {
             match dice.below(6) {
@@ -1752,6 +1759,32 @@ mod tests {
             let (found, wanted) = (kept.pixels().unwrap(), anew.pixels().unwrap());
 
             assert!(found == wanted, "round {round} is not the same");
+
+            let found = found.unwrap();
+
+            if let Some(before) = before.replace(found.clone()) {
+                let wide = kept.shown_extent().width as usize;
+                let differs = |at: &usize| {
+                    let bytes = at * BYTES_OF_A_PIXEL..(at + 1) * BYTES_OF_A_PIXEL;
+
+                    before[bytes.clone()] != found[bytes]
+                };
+                let is_told = |at: usize| {
+                    let (x, y) = ((at % wide) as i32, (at / wide) as i32);
+
+                    kept.changed().iter().any(|area| {
+                        (area.origin.x..area.origin.x + area.size.width).contains(&x)
+                            && (area.origin.y..area.origin.y + area.size.height).contains(&y)
+                    })
+                };
+
+                assert!(
+                    (0..found.len() / BYTES_OF_A_PIXEL)
+                        .filter(differs)
+                        .all(is_told),
+                    "round {round} changed more than it told"
+                );
+            }
         }
 
         assert!(parts > 80, "{parts}");

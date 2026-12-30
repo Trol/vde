@@ -22,6 +22,7 @@ const SPACE: &str = "Colorspace";
 const LINK: &str = "link-status";
 const BITS_OF_A_COLOUR: &str = "max bpc";
 const TABLE: &str = "GAMMA_LUT";
+const CHANGED: &str = "FB_DAMAGE_CLIPS";
 const LIT: u64 = 1;
 const WHOLE_LINK: u64 = 0;
 const UPRIGHT: u64 = 1;
@@ -46,6 +47,7 @@ pub(crate) struct PointerPlane {
 pub struct Laid<'a> {
     pub picture: &'a Picture,
     pub ready: Option<BorrowedFd<'a>>,
+    pub changed: &'a [Rect],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -322,6 +324,13 @@ impl Output {
             lay(&self.of_plane, &mut request, crtc, laid, area)?;
         }
 
+        let changed = whole.map_or(NOTHING, |laid| self.told_of(laid.changed));
+
+        if changed != NOTHING {
+            self.of_plane
+                .set_if_known(&mut request, &[(CHANGED, changed)]);
+        }
+
         match (&self.pointer, pointing) {
             (Some(pointer), Pointing::Nowhere) => {
                 pointer
@@ -362,13 +371,32 @@ impl Output {
             AtomicCommitFlags::ALLOW_MODESET
         };
 
-        self.node
-            .commit(how | AtomicCommitFlags::PAGE_FLIP_EVENT, request)?;
+        let shown = self
+            .node
+            .commit(how | AtomicCommitFlags::PAGE_FLIP_EVENT, request);
+
+        if changed != NOTHING {
+            let _ = self.node.destroy_property_blob(changed);
+        }
+
+        shown?;
         self.is_lit = true;
         self.varies = None;
         self.has_new_table = false;
 
         Ok(())
+    }
+
+    fn told_of(&self, changed: &[Rect]) -> u64 {
+        if changed.is_empty() || !self.of_plane.knows(CHANGED) {
+            return NOTHING;
+        }
+
+        let sides: Vec<[i32; 4]> = changed.iter().copied().map(sides_of).collect();
+
+        self.node
+            .create_property_blob(sides.as_slice())
+            .map_or(NOTHING, Into::into)
     }
 
     pub const fn can_show_at_once(&self) -> bool {
@@ -379,7 +407,7 @@ impl Output {
         self.is_lit && self.varies.is_none() && !self.has_new_table
     }
 
-    pub fn show_at_once(&self, Laid { picture, ready }: Laid<'_>) -> Result<()> {
+    pub fn show_at_once(&self, Laid { picture, ready, .. }: Laid<'_>) -> Result<()> {
         let mut request = AtomicModeReq::new();
 
         change(&self.of_plane, &mut request, picture, ready)?;
@@ -441,11 +469,20 @@ impl Output {
     }
 }
 
+const fn sides_of(Rect { origin, size }: Rect) -> [i32; 4] {
+    [
+        origin.x,
+        origin.y,
+        origin.x + size.width,
+        origin.y + size.height,
+    ]
+}
+
 fn lay(
     onto: &Properties,
     request: &mut AtomicModeReq,
     crtc: u64,
-    Laid { picture, ready }: Laid<'_>,
+    Laid { picture, ready, .. }: Laid<'_>,
     Rect { origin, size }: Rect,
 ) -> Result<()> {
     let [left, top, width, height] = [origin.x, origin.y, size.width, size.height]
