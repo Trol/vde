@@ -118,3 +118,20 @@ double-the-line = Double the line
 move-lines-up = Move lines up
 move-lines-down = Move lines down
 close-the-bar = Close the bar
+kept-not-as-administrator = it runs as the administrator
+folder-not-yours = the folder "{ $folder }" belongs to somebody else
+not-written-to = "{ $file }" cannot be written: { $why }
+not-read-from = "{ $file }" cannot be read: { $why }
+kept-is-damaged = "{ $file }" is damaged
+not-kept = What is not saved cannot be kept: { $why }
+too-large-to-keep = A text over { $most } MiB is not kept while it is not saved
+brought-back =
+    { $count ->
+        [one] The text that was not saved is back
+       *[other] { $count } texts that were not saved are back
+    }
+kept-put-aside =
+    { $count ->
+        [one] A kept text is damaged. It lies in { $folder }
+       *[other] { $count } kept texts are damaged. They lie in { $folder }
+    }

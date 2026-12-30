@@ -134,3 +134,24 @@ double-the-line = مضاعفة السطر
 move-lines-up = نقل الأسطر إلى الأعلى
 move-lines-down = نقل الأسطر إلى الأسفل
 close-the-bar = إغلاق الشريط
+kept-not-as-administrator = المحرر يعمل بصلاحيات المسؤول
+folder-not-yours = المجلد «{ $folder }» ملك لشخص آخر
+not-written-to = تعذرت الكتابة في «{ $file }»: { $why }
+not-read-from = تعذرت قراءة «{ $file }»: { $why }
+kept-is-damaged = الملف «{ $file }» تالف
+not-kept = تعذر الاحتفاظ بما لم يُحفظ: { $why }
+too-large-to-keep = لا يُحتفظ بنص يزيد على { $most } ميبيبايت ما دام غير محفوظ
+brought-back =
+    { $count ->
+        [one] عاد النص غير المحفوظ
+        [two] عاد نصان غير محفوظين
+        [few] عادت { $count } نصوص غير محفوظة
+       *[other] عاد { $count } نصًا غير محفوظ
+    }
+kept-put-aside =
+    { $count ->
+        [one] نص محتفظ به تالف. يوجد في { $folder }
+        [two] نصان محتفظ بهما تالفان. يوجدان في { $folder }
+        [few] { $count } نصوص محتفظ بها تالفة. توجد في { $folder }
+       *[other] { $count } نصًا محتفظًا به تالفًا. توجد في { $folder }
+    }

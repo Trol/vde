@@ -13,7 +13,9 @@ use vde_toolkit::{
     About, App, Command, Desk, Element, Leaf, Neighbour, OwnAsked, OwnSettings, Post, SettingsTab,
     TabAsked, TitleButton, Tone,
     config::{self, Settings},
-    document::{Action, Document, Ending, Format, Indentation, Needle, Rope, TabStop, Tally},
+    document::{
+        Action, Document, Ending, Format, Indentation, Needle, Rope, Selection, TabStop, Tally,
+    },
     sheet::Change,
     syntax::{Colouring, Language},
     theme::Appearance,
@@ -25,6 +27,7 @@ use vde_work::{Stamp, Unsaved, Watch};
 use crate::{
     disk::{self, Held, Unread},
     keeper::{Keep, Keeper},
+    kept::{self, Heard, KeptText, KeptWriter, MOST_KEPT, Pace, Position, Restored, TakenBack},
     recent::{self, Lately, Recent},
     remembered::Remembered,
     seeker::{Answer, Request, Seeker, Sought},
@@ -44,6 +47,13 @@ pub enum Message {
         is: Option<Stamp>,
     },
     Changed(PathBuf),
+    TakenBack(TakenBack),
+    Checked {
+        tab: TabId,
+        was: Option<Stamp>,
+        is: Option<Stamp>,
+        real: PathBuf,
+    },
     ToOpen(Vec<PathBuf>),
     ToSaveAs(TabId, Option<PathBuf>),
     NotChosen(Arc<io::Error>),
@@ -150,6 +160,11 @@ pub enum Job {
         path: PathBuf,
         was: Option<Stamp>,
     },
+    Check {
+        tab: TabId,
+        path: PathBuf,
+        was: Option<Stamp>,
+    },
     ChooseToOpen(Option<PathBuf>),
     ChooseToSave {
         tab: TabId,
@@ -192,6 +207,14 @@ pub struct Sheet {
     is_indented_by_hand: bool,
     saves_again: bool,
     closes_once_saved: bool,
+    outgrew_keeping: bool,
+}
+
+#[derive(Debug)]
+struct Safe {
+    id: u64,
+    kept: KeptText,
+    position: Position,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -241,6 +264,8 @@ pub struct Editor {
     watch: Option<Watch>,
     seeker: Option<Seeker>,
     keeper: Option<Keeper>,
+    writer: Option<KeptWriter>,
+    safe: HashMap<TabId, Safe>,
     icon: Option<Picture>,
 }
 
@@ -295,6 +320,13 @@ impl Job {
                 Some(Message::Looked { tab, was, is })
             }
 
+            Self::Check { tab, path, was } => {
+                let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+                let is = Stamp::of(&path).ok()?;
+
+                Some(Message::Checked { tab, was, is, real })
+            }
+
             Self::ChooseToOpen(folder) => Some(match disk::files_to_open(folder) {
                 Ok(paths) => Message::ToOpen(paths),
                 Err(error) => Message::NotChosen(Arc::new(error)),
@@ -340,7 +372,46 @@ impl Sheet {
             is_indented_by_hand: false,
             saves_again: false,
             closes_once_saved: false,
+            outgrew_keeping: false,
         }
+    }
+
+    fn brought_back(kept: &KeptText, usual: Indentation) -> Self {
+        let mut document = Document::of(kept.text.clone(), kept.format.ending);
+
+        document.is_unsaved();
+
+        let mut sheet = Self {
+            path: kept.path.clone(),
+            real: kept.path.clone().unwrap_or_default(),
+            document,
+            format: kept.format,
+            stamp: kept.stamp,
+            chosen: kept.chosen,
+            ..Self::empty(kept.number, usual)
+        };
+
+        sheet
+            .document
+            .indents_by(Indentation::shown_by(&kept.text, usual));
+        sheet.guess_the_language();
+        sheet
+    }
+
+    fn to_be_kept(&self) -> Option<KeptText> {
+        let is_to_be_kept = self.has_something_to_lose() && self.document.text().len() <= MOST_KEPT;
+
+        is_to_be_kept.then(|| KeptText {
+            path: self.path.clone(),
+            number: self.number,
+            chosen: self.chosen,
+            format: Format {
+                ending: self.document.ending(),
+                ..self.format
+            },
+            stamp: self.stamp,
+            text: self.document.text().clone(),
+        })
     }
 
     pub fn language(&self) -> Language {
@@ -419,6 +490,8 @@ impl Editor {
             watch: None,
             seeker: None,
             keeper: None,
+            writer: None,
+            safe: HashMap::new(),
             icon: None,
         }
     }
@@ -531,14 +604,18 @@ impl Editor {
         self.sheets.insert(tab, sheet);
     }
 
-    fn open_an_empty_tab(&mut self) {
-        let is_taken = |number| {
-            self.sheets
-                .values()
-                .any(|sheet| sheet.path.is_none() && sheet.number == number)
-        };
+    fn is_taken(&self, number: u32) -> bool {
+        self.sheets
+            .values()
+            .any(|sheet| sheet.path.is_none() && sheet.number == number)
+    }
 
-        self.untitled = (1..).find(|number| !is_taken(*number)).unwrap_or(1);
+    fn free_number(&self) -> u32 {
+        (1..).find(|number| !self.is_taken(*number)).unwrap_or(1)
+    }
+
+    fn open_an_empty_tab(&mut self) {
+        self.untitled = self.free_number();
 
         self.open_a_tab(Sheet::empty(self.untitled, self.usual_indentation()));
     }
@@ -591,6 +668,165 @@ impl Editor {
 
         if !is_read_again && read.is_ok() {
             self.keep_as_opened(tab);
+        }
+    }
+
+    fn take_back(&mut self, taken: TakenBack, desk: &mut Desk<Message>) {
+        let usual = self.usual_indentation();
+        let count = taken.texts.len();
+        let mut first = None;
+
+        for Restored { id, kept, position } in taken.texts {
+            let mut sheet = Sheet::brought_back(&kept, usual);
+
+            sheet.document.select(Selection {
+                anchor: position.anchor,
+                head: position.head,
+            });
+
+            let blank = self.sheet().is_blank().then(|| self.focused());
+
+            if let Some(tab) = blank {
+                self.sheets.remove(&tab);
+            }
+
+            if sheet.path.is_none() && self.is_taken(sheet.number) {
+                sheet.number = self.free_number();
+            }
+
+            let tab = match blank {
+                Some(tab) => {
+                    self.sheets.insert(tab, sheet);
+                    tab
+                }
+
+                None => {
+                    self.open_a_tab(sheet);
+                    self.focused()
+                }
+            };
+
+            first.get_or_insert(tab);
+            self.safe.insert(tab, Safe { id, kept, position });
+            self.colour_in(tab);
+
+            if let Some(sheet) = self.sheets.get(&tab)
+                && let Some(path) = sheet.path.clone()
+            {
+                self.jobs.push(Job::Check {
+                    tab,
+                    path,
+                    was: sheet.stamp,
+                });
+            }
+        }
+
+        if let Some(tab) = first {
+            self.awaits_a_text = false;
+            self.turn_to(tab);
+            self.watch_what_is_open();
+        }
+
+        if taken.damaged > 0 {
+            desk.say(words::kept_put_aside(
+                taken.damaged,
+                taken.damaged_in.display(),
+            ));
+        } else if count > 0 {
+            desk.say(words::brought_back(count));
+        }
+
+        for path in std::mem::take(&mut self.opening) {
+            self.open(path);
+        }
+    }
+
+    fn checked(&mut self, tab: TabId, was: Option<Stamp>, is: Option<Stamp>, real: PathBuf) {
+        let Some(sheet) = self.sheets.get_mut(&tab) else {
+            return;
+        };
+
+        if sheet.stamp != was || sheet.is_saving {
+            return;
+        }
+
+        sheet.real = real;
+
+        let is_as_it_was = was
+            .zip(is)
+            .is_some_and(|(was, is)| was.is_unchanged_whatever_the_drive_is_numbered(is));
+
+        if is_as_it_was {
+            sheet.stamp = is;
+        } else {
+            self.looked(tab, was, is);
+        }
+
+        self.watch_what_is_open();
+    }
+
+    fn keep_what_is_unsaved(&mut self, desk: &mut Desk<Message>) {
+        let Some(writer) = &self.writer else {
+            return;
+        };
+
+        self.safe.retain(|tab, safe| {
+            let stays = self
+                .sheets
+                .get(tab)
+                .is_some_and(|sheet| sheet.to_be_kept().is_some());
+
+            if !stays {
+                writer.forget(safe.id);
+            }
+
+            stays
+        });
+
+        for (order, tab) in self.tabs.open().iter().enumerate() {
+            let Some(sheet) = self.sheets.get_mut(&tab.id) else {
+                continue;
+            };
+            let outgrows_keeping =
+                sheet.has_something_to_lose() && sheet.document.text().len() > MOST_KEPT;
+
+            if outgrows_keeping && !sheet.outgrew_keeping {
+                desk.say(words::too_large_to_keep(MOST_KEPT >> 20));
+            }
+
+            sheet.outgrew_keeping = outgrows_keeping;
+
+            let Some(kept) = sheet.to_be_kept() else {
+                continue;
+            };
+            let selection = sheet.document.selection();
+            let position = Position {
+                order,
+                anchor: selection.anchor,
+                head: selection.head,
+            };
+
+            match self.safe.get_mut(&tab.id) {
+                Some(safe) if !safe.kept.is_as(&kept) => {
+                    writer.keep(safe.id, kept.clone(), position);
+                    safe.kept = kept;
+                    safe.position = position;
+                }
+
+                Some(safe) if safe.position != position => {
+                    writer.keep_the_position(safe.id, position);
+                    safe.position = position;
+                }
+
+                Some(_) => {}
+
+                None => {
+                    let id = kept::new_id();
+
+                    writer.keep(id, kept.clone(), position);
+                    self.safe.insert(tab.id, Safe { id, kept, position });
+                }
+            }
         }
     }
 
@@ -918,6 +1154,8 @@ impl Editor {
             if is_kept_by_the_settings {
                 self.begin_anew(tab);
             } else {
+                self.sheets
+                    .insert(tab, Sheet::empty(1, self.usual_indentation()));
                 desk.close();
             }
 
@@ -1196,6 +1434,8 @@ impl Editor {
             Message::Saved(tab, saved) => self.saved(tab, saved, desk),
             Message::Looked { tab, was, is } => self.looked(tab, was, is),
             Message::Changed(folder) => self.look_again(&folder),
+            Message::TakenBack(taken) => self.take_back(taken, desk),
+            Message::Checked { tab, was, is, real } => self.checked(tab, was, is, real),
 
             Message::Drawn(icon, big_icon) => {
                 self.icon = icon;
@@ -1438,6 +1678,7 @@ impl Editor {
         }
 
         self.retitle();
+        self.keep_what_is_unsaved(desk);
     }
 
     fn run_the_jobs(&mut self, desk: &Desk<Message>) {
@@ -1617,8 +1858,21 @@ impl App for Editor {
             ))
         });
 
-        for path in std::mem::take(&mut self.opening) {
-            self.open(path);
+        if let Some(folder) = kept::place() {
+            let heard = desk.post();
+            let writer = KeptWriter::started(folder, Pace::USUAL, move |news| {
+                heard.send(match news {
+                    Heard::TakenBack(taken) => Message::TakenBack(taken),
+                    Heard::NotKept(why) => Message::NotKept(words::not_kept(why)),
+                });
+            });
+
+            writer.take_back();
+            self.writer = Some(writer);
+        } else {
+            for path in std::mem::take(&mut self.opening) {
+                self.open(path);
+            }
         }
 
         if self.is_at_the_start() {
@@ -1688,6 +1942,7 @@ impl App for Editor {
     fn asked_to_close(&mut self, desk: &mut Desk<Message>) {
         self.leave(desk);
         self.retitle();
+        self.keep_what_is_unsaved(desk);
         self.run_the_jobs(desk);
     }
 
@@ -1845,6 +2100,7 @@ impl App for Editor {
         }
 
         self.retitle();
+        self.keep_what_is_unsaved(desk);
         self.run_the_jobs(desk);
     }
 }

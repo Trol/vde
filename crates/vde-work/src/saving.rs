@@ -64,6 +64,36 @@ impl Stamp {
     pub fn of(path: &Path) -> io::Result<Option<Self>> {
         Ok(about(path)?.as_ref().map(Self::of_what_is))
     }
+
+    pub fn written(self) -> String {
+        let (seconds, nanos) = self.changed_at;
+
+        format!(
+            "{} {} {} {seconds} {nanos}",
+            self.device, self.file, self.length
+        )
+    }
+
+    pub fn read(written: &str) -> Option<Self> {
+        let mut parts = written.split(' ');
+        let mut next = || parts.next();
+
+        let stamp = Self {
+            device: next()?.parse().ok()?,
+            file: next()?.parse().ok()?,
+            length: next()?.parse().ok()?,
+            changed_at: (next()?.parse().ok()?, next()?.parse().ok()?),
+        };
+
+        next().is_none().then_some(stamp)
+    }
+
+    pub fn is_unchanged_whatever_the_drive_is_numbered(self, now: Self) -> bool {
+        Self {
+            device: now.device,
+            ..self
+        } == now
+    }
 }
 
 pub fn saved(
@@ -261,6 +291,31 @@ mod tests {
 
     fn rights(path: &Path) -> u32 {
         fs::metadata(path).unwrap().permissions().mode() & 0o7777
+    }
+
+    #[test]
+    fn a_stamp_is_read_as_it_was_written_and_tells_a_change_apart_from_a_new_number_of_the_drive() {
+        let scratch = Scratch::new("saved-stamp");
+        let path = scratch.at("a.txt");
+
+        fs::write(&path, "text").unwrap();
+
+        let stamp = Stamp::of(&path).unwrap().unwrap();
+        let renumbered = Stamp {
+            device: stamp.device + 1,
+            ..stamp
+        };
+
+        assert_eq!(Stamp::read(&stamp.written()), Some(stamp));
+        assert_eq!(Stamp::read("1 2 3"), None);
+        assert_eq!(Stamp::read(&format!("{} 7", stamp.written())), None);
+        assert!(renumbered.is_unchanged_whatever_the_drive_is_numbered(stamp));
+
+        fs::write(&path, "longer text").unwrap();
+
+        let changed = Stamp::of(&path).unwrap().unwrap();
+
+        assert!(!stamp.is_unchanged_whatever_the_drive_is_numbered(changed));
     }
 
     #[test]

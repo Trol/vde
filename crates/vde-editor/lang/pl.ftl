@@ -120,3 +120,22 @@ double-the-line = Zduplikuj wiersz
 move-lines-up = Przesuń wiersze w górę
 move-lines-down = Przesuń wiersze w dół
 close-the-bar = Zamknij pasek
+kept-not-as-administrator = edytor działa jako administrator
+folder-not-yours = folder „{ $folder }” należy do kogoś innego
+not-written-to = nie można zapisać „{ $file }”: { $why }
+not-read-from = nie można odczytać „{ $file }”: { $why }
+kept-is-damaged = „{ $file }” jest uszkodzony
+not-kept = Nie można przechować tego, co nie jest zapisane: { $why }
+too-large-to-keep = Tekst większy niż { $most } MiB nie jest przechowywany, dopóki nie zostanie zapisany
+brought-back =
+    { $count ->
+        [one] Niezapisany tekst jest z powrotem
+        [few] { $count } niezapisane teksty są z powrotem
+       *[other] { $count } niezapisanych tekstów jest z powrotem
+    }
+kept-put-aside =
+    { $count ->
+        [one] Przechowany tekst jest uszkodzony. Leży w { $folder }
+        [few] { $count } przechowane teksty są uszkodzone. Leżą w { $folder }
+       *[other] { $count } przechowanych tekstów jest uszkodzonych. Leżą w { $folder }
+    }

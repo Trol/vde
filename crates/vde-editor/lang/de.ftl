@@ -118,3 +118,20 @@ double-the-line = Zeile verdoppeln
 move-lines-up = Zeilen nach oben verschieben
 move-lines-down = Zeilen nach unten verschieben
 close-the-bar = Leiste schließen
+kept-not-as-administrator = der Editor läuft als Administrator
+folder-not-yours = der Ordner „{ $folder }“ gehört jemand anderem
+not-written-to = „{ $file }“ kann nicht geschrieben werden: { $why }
+not-read-from = „{ $file }“ kann nicht gelesen werden: { $why }
+kept-is-damaged = „{ $file }“ ist beschädigt
+not-kept = Was nicht gespeichert ist, kann nicht aufbewahrt werden: { $why }
+too-large-to-keep = Ein Text über { $most } MiB wird nicht aufbewahrt, solange er nicht gespeichert ist
+brought-back =
+    { $count ->
+        [one] Der nicht gespeicherte Text ist wieder da
+       *[other] { $count } nicht gespeicherte Texte sind wieder da
+    }
+kept-put-aside =
+    { $count ->
+        [one] Ein aufbewahrter Text ist beschädigt. Er liegt in { $folder }
+       *[other] { $count } aufbewahrte Texte sind beschädigt. Sie liegen in { $folder }
+    }

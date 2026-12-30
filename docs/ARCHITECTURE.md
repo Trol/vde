@@ -292,6 +292,13 @@ read last, and reads them anew meanwhile. What is changed is shown at once and w
 is not believed, as some turn a thing over and would do so twice; it is read again once they are written. Tests hold this with a
 FIFO, which nobody can open until the test says so.
 
+**What is written and not saved is not lost.** `vde-editor` keeps the text of every changed tab, with its file, language and
+cursor, in `unsaved` below `$XDG_STATE_HOME/vde`, for the person alone. A thread of its own writes it a second after the last
+key, and at least every ten seconds while somebody types without pause, each file whole and then renamed. Every editor has a
+folder of its own there and holds a lock of the kernel on it, so only what a process left that is gone can be taken over, and by
+one editor alone. A text over 32 MiB is not kept, nor anything by an editor that runs as root, and a file that cannot be read
+is put aside in `unsaved/damaged`.
+
 **What is told about a file is read on another thread**, such as what a camera wrote into a picture (`vde-picture`) or how
 long a film is (`media.rs` of `vde-files`). Files are not trusted: these readers take only as many parts and bytes as they
 are set to, follow no place that lies outside the file, and leave out what they cannot make out.

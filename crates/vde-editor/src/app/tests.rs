@@ -1,8 +1,11 @@
 use std::{
     env, fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process,
     sync::mpsc::{Receiver, channel},
+    thread,
+    time::{Duration, Instant},
 };
 
 use vde_toolkit::{
@@ -16,6 +19,7 @@ use vde_toolkit::{
 use super::{Bar, Editor, Job, Message, State, Warning};
 use crate::{
     keeper::{Keep, Keeper},
+    kept::{Heard, KeptWriter, Pace},
     remembered::Remembered,
     view,
 };
@@ -40,6 +44,10 @@ impl Folder {
 
         fs::write(&path, text).unwrap();
         path
+    }
+
+    fn unsaved(&self) -> PathBuf {
+        self.0.join("unsaved")
     }
 }
 
@@ -138,6 +146,41 @@ impl Trial {
 
     fn is_closed(&self) -> bool {
         format!("{:?}", self.desk).contains("wishes: [Close]")
+    }
+
+    fn keeping_in(unsaved: PathBuf) -> (Self, Receiver<Heard>) {
+        let mut trial = Self::new();
+        let (heard, hears) = channel();
+        let pace = Pace {
+            rest: Duration::ZERO,
+            longest: Duration::ZERO,
+        };
+
+        trial.editor.writer = Some(KeptWriter::started(unsaved, pace, move |news| {
+            let _ = heard.send(news);
+        }));
+        (trial, hears)
+    }
+
+    fn started_again(unsaved: PathBuf) -> Self {
+        let (mut trial, hears) = Self::keeping_in(unsaved);
+
+        trial.editor.writer.as_ref().unwrap().take_back();
+
+        let Ok(Heard::TakenBack(taken)) = hears.recv_timeout(Duration::from_secs(30)) else {
+            panic!("nothing was told of what was kept");
+        };
+
+        trial.say(Message::TakenBack(taken));
+        trial
+    }
+
+    fn ends(mut self) {
+        self.editor.writer = None;
+    }
+
+    fn selection(&self) -> Selection {
+        self.editor.sheet().document.selection()
     }
 }
 
@@ -1016,4 +1059,228 @@ fn the_first_text_is_indented_with_spaces_before_any_setting_was_changed() {
     trial.say(Message::New);
 
     assert!(trial.editor.sheet().document.indentation().uses_spaces);
+}
+
+#[test]
+fn what_was_not_saved_comes_back_with_its_file_language_and_cursor_and_is_marked_changed() {
+    let folder = Folder::new("back");
+    let path = folder.holds("a.txt", "one\r\ntwo\r\n");
+    let (mut trial, _hears) = Trial::keeping_in(folder.unsaved());
+
+    trial.say(Message::Dropped(vec![path.clone()]));
+    trial.typed("changed ");
+    trial.say(Message::Choose(Some(Language::Python)));
+    trial.say(Message::New);
+    trial.typed("never had a file");
+    trial.say(Message::New);
+    trial.asks_for_a_tab(TabAsked::Focus(trial.tab(0)));
+    trial.edit(Action::Select {
+        selection: Selection { anchor: 2, head: 5 },
+        follows: false,
+    });
+    trial.ends();
+
+    let again = Trial::started_again(folder.unsaved());
+
+    assert_eq!(again.titles(), ["• a.txt", "• New text"]);
+    assert_eq!(again.editor.focused(), again.tab(0));
+    assert_eq!(again.text(), "changed one\r\ntwo\r\n");
+    assert_eq!(again.editor.sheet().path.as_deref(), Some(&*path));
+    assert_eq!(again.editor.sheet().language(), Language::Python);
+    assert_eq!(again.editor.sheet().format.ending, Ending::CrLf);
+    assert_eq!(again.selection(), Selection { anchor: 2, head: 5 });
+    assert_eq!(again.editor.sheet().warning, None);
+    assert!(again.editor.sheet().stamp.is_some());
+    assert!(format!("{:?}", again.desk).contains("2 texts that were not saved are back"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "one\r\ntwo\r\n");
+}
+
+#[test]
+fn what_is_brought_back_stays_kept_until_it_is_saved_or_thrown_away() {
+    let folder = Folder::new("until");
+    let path = folder.0.join("saved.txt");
+    let (mut trial, _hears) = Trial::keeping_in(folder.unsaved());
+
+    trial.typed("to be saved");
+    trial.say(Message::New);
+    trial.typed("to be thrown away");
+    trial.ends();
+
+    Trial::started_again(folder.unsaved()).ends();
+
+    let mut again = Trial::started_again(folder.unsaved());
+
+    assert_eq!(again.titles(), ["• New text", "• New text 2"]);
+
+    again.say(Message::Save);
+    again.choose(Some(path.clone()));
+    again.asks_for_a_tab(TabAsked::Focus(again.tab(1)));
+    again.say(Message::CloseTheTab);
+    again.say(Message::CloseWithoutSaving);
+    again.ends();
+
+    let last = Trial::started_again(folder.unsaved());
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), "to be saved");
+    assert!(last.editor.is_at_the_start());
+    assert!(!format!("{:?}", last.desk).contains("not saved"));
+}
+
+#[test]
+fn a_text_thrown_away_with_the_window_and_one_taken_back_to_how_it_was_are_not_kept() {
+    let folder = Folder::new("thrown");
+    let path = folder.holds("a.txt", "kept");
+    let (mut trial, _hears) = Trial::keeping_in(folder.unsaved());
+
+    trial.say(Message::Dropped(vec![path]));
+    trial.typed("undone ");
+    trial.say(Message::Undo);
+    trial.say(Message::New);
+    trial.typed("thrown away");
+    trial.editor.asked_to_close(&mut trial.desk);
+    trial.run();
+    trial.say(Message::CloseWithoutSaving);
+
+    assert!(trial.is_closed());
+
+    trial.ends();
+
+    assert!(
+        Trial::started_again(folder.unsaved())
+            .editor
+            .is_at_the_start()
+    );
+}
+
+#[test]
+fn a_file_that_was_changed_or_removed_meanwhile_is_told_of_once_its_text_is_back() {
+    let folder = Folder::new("meanwhile-kept");
+    let changed = folder.holds("changed.txt", "mine");
+    let gone = folder.holds("gone.txt", "mine too");
+    let (mut trial, _hears) = Trial::keeping_in(folder.unsaved());
+
+    trial.say(Message::Dropped(vec![changed.clone()]));
+    trial.typed("new ");
+    trial.say(Message::Dropped(vec![gone.clone()]));
+    trial.typed("new ");
+    trial.ends();
+
+    fs::write(&changed, "theirs, which is longer").unwrap();
+    fs::remove_file(&gone).unwrap();
+
+    let mut again = Trial::started_again(folder.unsaved());
+
+    assert!(matches!(
+        again.editor.sheet().warning,
+        Some(Warning::Changed(Some(_)))
+    ));
+    assert_eq!(again.text(), "new mine");
+
+    again.say(Message::Save);
+
+    assert_eq!(again.editor.sheet().warning, Some(Warning::Overwrite));
+    assert_eq!(
+        fs::read_to_string(&changed).unwrap(),
+        "theirs, which is longer"
+    );
+
+    again.asks_for_a_tab(TabAsked::Focus(again.tab(1)));
+
+    assert_eq!(again.editor.sheet().warning, Some(Warning::Gone));
+    assert_eq!(again.text(), "new mine too");
+
+    again.say(Message::Save);
+
+    assert_eq!(fs::read_to_string(&gone).unwrap(), "new mine too");
+}
+
+#[test]
+fn a_file_that_was_emptied_and_not_saved_comes_back_empty_and_is_opened_once() {
+    let folder = Folder::new("emptied");
+    let path = folder.holds("a.txt", "all of it");
+    let (mut trial, _hears) = Trial::keeping_in(folder.unsaved());
+
+    trial.say(Message::Dropped(vec![path.clone()]));
+    trial.edit(Action::SelectAll);
+    trial.edit(Action::Cut);
+    trial.ends();
+
+    let (mut again, hears) = Trial::keeping_in(folder.unsaved());
+
+    again.editor.opening = vec![path];
+    again.editor.writer.as_ref().unwrap().take_back();
+
+    let Ok(Heard::TakenBack(taken)) = hears.recv_timeout(Duration::from_secs(30)) else {
+        panic!("nothing was told of what was kept");
+    };
+
+    again.say(Message::TakenBack(taken));
+
+    assert_eq!(again.titles(), ["• a.txt"]);
+    assert_eq!(again.text(), "");
+}
+
+#[test]
+fn a_text_too_large_to_be_kept_is_told_of_and_left_out() {
+    let folder = Folder::new("too-large");
+    let (mut trial, _hears) = Trial::keeping_in(folder.unsaved());
+
+    trial.typed("small");
+    trial.edit(Action::Paste("x".repeat(crate::kept::MOST_KEPT)));
+
+    assert!(format!("{:?}", trial.desk).contains("A text over 32 MiB is not kept"));
+
+    trial.ends();
+
+    assert!(
+        Trial::started_again(folder.unsaved())
+            .editor
+            .is_at_the_start()
+    );
+}
+
+#[test]
+fn a_text_that_did_not_change_is_not_written_again() {
+    let folder = Folder::new("unchanged");
+    let (mut trial, _hears) = Trial::keeping_in(folder.unsaved());
+    let written = |ending: &str| {
+        fs::read_dir(folder.unsaved())
+            .into_iter()
+            .flatten()
+            .flat_map(|own| fs::read_dir(own.unwrap().path()).into_iter().flatten())
+            .map(|file| file.unwrap().path())
+            .find(|file| file.extension().is_some_and(|known| known == ending))
+            .and_then(|file| {
+                Some((
+                    fs::metadata(&file).ok()?.ino(),
+                    fs::read_to_string(file).ok()?,
+                ))
+            })
+    };
+    let waited = |ending: &str, holding: &str| {
+        let since = Instant::now();
+
+        loop {
+            if let Some(found) = written(ending).filter(|(_, text)| text.ends_with(holding)) {
+                return found.0;
+            }
+
+            assert!(since.elapsed() < Duration::from_secs(30), "{holding:?}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+
+    trial.typed("once");
+
+    let text = waited("text", "once");
+
+    trial.edit(Action::Select {
+        selection: Selection { anchor: 1, head: 1 },
+        follows: false,
+    });
+    waited("position", " 1 1\n");
+    trial.say(Message::Find);
+    trial.say(Message::Dismiss);
+
+    assert_eq!(written("text").map(|(inode, _)| inode), Some(text));
 }
