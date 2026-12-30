@@ -549,6 +549,7 @@ impl Graphics {
                 piece,
                 round,
             } = placed;
+
             let cut = round.map(|round| {
                 let of_all = if piece == Piece::Picture {
                     1.0

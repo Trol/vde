@@ -51,6 +51,7 @@ impl IconsLookElse {
 impl IconsWanted {
     pub fn watched() -> Result<Self> {
         let Reached { queue, shell, .. } = Reached::new()?;
+
         let raw = shell.get_icons(&queue.handle(), ());
 
         shell.destroy();
@@ -107,6 +108,7 @@ impl Dispatch<VdeIconsV1, ()> for Heard {
         let vde_icons_v1::Event::Wanted { app_id, side } = event else {
             return;
         };
+
         let found = (heard.finds)(&app_id, side)
             .and_then(|pixels| Some((pixels.size, held(&pixels).ok()?)));
 
@@ -114,6 +116,7 @@ impl Dispatch<VdeIconsV1, ()> for Heard {
             Some((size, memory)) => {
                 raw.show(app_id, side, size.width, size.height, memory.as_fd());
             }
+
             None => raw.show_none(app_id, side),
         }
 

@@ -64,6 +64,7 @@ fn with_bars() -> (Desk, i32) {
 fn titled(width: i32, height: i32) -> Titled {
     let (mut desk, bar) = with_bars();
     let mut program = desk.enter();
+
     let _pointer = program.seat();
     let pane = program.pane();
     let decoration = program
@@ -108,6 +109,7 @@ impl Titled {
 #[test]
 fn a_program_that_leaves_its_frame_to_us_gets_a_bar_above_what_it_draws() {
     let mut titled = titled(300, 200);
+
     let bar = titled.bar;
     let frame = titled.frame();
 
@@ -128,10 +130,12 @@ fn a_program_that_leaves_its_frame_to_us_gets_a_bar_above_what_it_draws() {
 
     titled.pane.toplevel.set_maximized();
     titled.desk.talk(&mut titled.program);
+
     assert_eq!(titled.told(), (1000, 800 - bar));
 
     titled.program.show(&titled.pane, 1000, 800 - bar);
     titled.desk.talk(&mut titled.program);
+
     assert_eq!(
         titled.pieces(),
         [
@@ -142,10 +146,12 @@ fn a_program_that_leaves_its_frame_to_us_gets_a_bar_above_what_it_draws() {
 
     titled.pane.toplevel.set_fullscreen(None);
     titled.desk.talk(&mut titled.program);
+
     assert_eq!(titled.told(), (1000, 800));
 
     titled.program.show(&titled.pane, 1000, 800);
     titled.desk.talk(&mut titled.program);
+
     assert_eq!(
         titled.pieces(),
         [(Piece::Picture, Rect::new(0, 0, 1000, 800))]
@@ -160,6 +166,7 @@ fn a_program_that_draws_its_own_frame_is_left_alone() {
     titled.desk.talk(&mut titled.program);
     titled.program.show(&titled.pane, 300, 240);
     titled.desk.talk(&mut titled.program);
+
     assert_eq!(
         titled.program.heard.decorated,
         [Mode::ServerSide, Mode::ClientSide]
@@ -175,6 +182,7 @@ fn a_program_that_draws_its_own_frame_is_left_alone() {
 #[test]
 fn a_window_is_led_closed_and_enlarged_by_its_bar() {
     let mut titled = titled(300, 200);
+
     let frame = titled.frame();
     let (x, y) = (frame.origin.x, frame.origin.y);
     let middle = y + titled.bar / 2;
@@ -183,6 +191,7 @@ fn a_window_is_led_closed_and_enlarged_by_its_bar() {
     titled.desk.press(LEFT);
     titled.desk.point_at(x + 130, middle + 20);
     titled.desk.release(LEFT);
+
     assert_eq!(
         titled.frame().origin,
         Point {
@@ -199,12 +208,14 @@ fn a_window_is_led_closed_and_enlarged_by_its_bar() {
     titled.desk.point_at(right - 150, middle + 20);
     titled.desk.release(LEFT);
     titled.desk.talk(&mut titled.program);
+
     assert_eq!(titled.program.heard.closed, 0);
 
     titled.desk.point_at(right - 20, middle + 20);
     titled.desk.press(LEFT);
     titled.desk.release(LEFT);
     titled.desk.talk(&mut titled.program);
+
     assert_eq!(titled.program.heard.closed, 1);
 
     titled.desk.point_at(x + 130, middle + 20);
@@ -224,10 +235,12 @@ fn a_window_is_led_closed_and_enlarged_by_its_bar() {
 #[test]
 fn a_window_is_resized_from_around_it_unless_it_is_of_one_size() {
     let mut titled = titled(300, 200);
+
     let frame = titled.frame();
     let (right, bottom) = (frame.right(), frame.bottom());
 
     titled.desk.point_at(right + 3, bottom + 3);
+
     assert_eq!(
         titled.desk.shell.pointer().unwrap().look,
         Look::Shape(Shape::SeResize)
@@ -236,7 +249,9 @@ fn a_window_is_resized_from_around_it_unless_it_is_of_one_size() {
     titled.desk.press(LEFT);
     titled.desk.point_at(right + 53, bottom + 33);
     titled.desk.talk(&mut titled.program);
+
     assert_eq!(titled.told(), (350, 230));
+
     titled.desk.release(LEFT);
 
     titled.program.show(&titled.pane, 350, 230);
@@ -245,6 +260,7 @@ fn a_window_is_resized_from_around_it_unless_it_is_of_one_size() {
     titled.pane.surface.commit();
     titled.desk.talk(&mut titled.program);
     titled.desk.point_at(right + 53, bottom + 33);
+
     assert_eq!(
         titled.desk.shell.pointer().unwrap().look,
         Look::Shape(Shape::Default)
@@ -255,6 +271,7 @@ fn a_window_is_resized_from_around_it_unless_it_is_of_one_size() {
 fn a_window_without_corners_of_its_own_is_cut_round_and_one_with_margins_is_not() {
     let (mut desk, _) = with_bars();
     let mut program = desk.enter();
+
     let pane = program.opened(&mut desk, 300, 200);
     let rounds = |desk: &Desk| {
         desk.shell
@@ -274,17 +291,20 @@ fn a_window_without_corners_of_its_own_is_cut_round_and_one_with_margins_is_not(
     pane.surface.set_opaque_region(Some(&whole));
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(rounds(&desk), 3);
 
     pane.shell.set_window_geometry(10, 10, 280, 180);
     pane.surface.commit();
     desk.talk(&mut program);
+
     assert_eq!(rounds(&desk), 0);
 }
 
 #[test]
 fn a_menu_opens_below_what_it_belongs_to_and_not_below_the_bar() {
     let mut titled = titled(300, 200);
+
     let Point { x, y } = titled.frame().origin;
 
     titled
@@ -306,6 +326,7 @@ fn a_menu_opens_below_what_it_belongs_to_and_not_below_the_bar() {
 #[test]
 fn a_bar_shows_the_name_and_what_is_pointed_at() {
     let mut titled = titled(300, 200);
+
     let frame = titled.desk.shell.placed()[0].surface;
     let area = titled.frame();
 
@@ -322,6 +343,7 @@ fn a_bar_shows_the_name_and_what_is_pointed_at() {
     titled.pane.toplevel.destroy();
     titled.pane.shell.destroy();
     titled.desk.talk(&mut titled.program);
+
     assert_eq!(titled.desk.shell.frame_of(frame), None);
     assert!(titled.desk.shell.forgotten().contains(&frame));
 }
@@ -331,12 +353,15 @@ fn the_icon_of_a_program_is_asked_for_once_and_shown_once_it_is_found() {
     const SIDE: u32 = 18;
 
     let mut titled = titled(300, 200);
+
     let mut finder = titled.desk.let_in(Guest::Part);
+
     let icons = finder.global::<VdeShellV1>().get_icons(&finder.handle, ());
 
     titled.pane.toplevel.set_app_id("notes".to_owned());
     titled.desk.talk(&mut titled.program);
     titled.desk.talk(&mut finder);
+
     assert_eq!(finder.heard.icons_wanted, [("notes".to_owned(), SIDE)]);
 
     let frame = titled.desk.shell.placed()[0].surface;
@@ -362,9 +387,11 @@ fn the_icon_of_a_program_is_asked_for_once_and_shown_once_it_is_found() {
 
     icons.forget();
     titled.desk.talk(&mut finder);
+
     assert_eq!(finder.heard.icons_wanted.len(), 2);
 
     icons.show_none("notes".to_owned(), SIDE);
     titled.desk.talk(&mut finder);
+
     assert!(!has_a_place(&titled.desk));
 }

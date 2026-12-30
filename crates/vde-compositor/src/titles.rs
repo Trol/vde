@@ -64,6 +64,7 @@ impl Titles {
 
             Piece::Bar => {
                 let mut drawn = self.drawn.borrow_mut();
+
                 let known = drawn.get(&(placed.surface, scale));
 
                 if let Some(frame) = shell.frame_of(placed.surface) {
@@ -114,6 +115,7 @@ impl Titles {
     fn draw_the_line(&self, placed: &Placed, whole: Rect, scale: Scale, scene: &mut Scene) {
         let measure = Measure::like(scale.factor() as f32, 1.0, 1.0);
         let mut on = Sketch::new(&self.head.wear, &measure);
+
         let thin = on.thin();
         let corner = placed.round.map_or(0.0, |round| round.corner) * scale.factor() as f32;
 
@@ -135,6 +137,7 @@ impl Titles {
     ) -> Vec<Shape> {
         let factor = scale.factor() as f32;
         let mut measures = self.measures.borrow_mut();
+
         let measure = measures
             .entry(scale)
             .or_insert_with(|| letters.measure(factor));
@@ -142,6 +145,7 @@ impl Titles {
             size: frame.size,
             ..Rect::default()
         }));
+
         let chrome = Chrome::titled(window, measure, frame.look);
         let mut on = Sketch::new(&self.head.wear, measure);
 

@@ -215,6 +215,7 @@ impl Shell {
         };
         let bar = toplevel.bar();
         let shown = toplevel.shown.unwrap_or(whole);
+
         let is_bare = shown == whole && (bar > 0 || surface.is_opaque());
 
         toplevel.is_bare = is_bare;
@@ -235,6 +236,7 @@ impl Shell {
             return;
         };
         let area = self.area_of_window(window);
+
         let lies = Rect {
             size: toplevel
                 .geometry
@@ -245,6 +247,7 @@ impl Shell {
         };
         let bar = toplevel.bar();
         let is_round = toplevel.is_bare && window.placement == Placement::Floating;
+
         let round = Round {
             area: lies,
             corner: if is_round { CORNER } else { 0.0 },
@@ -359,6 +362,7 @@ impl Shell {
         let at = self.pointer()?.at;
         let area = self.area_of_window(self.desktop.window(window)?);
         let frame = self.frame_around(window);
+
         let area = Rect {
             size: self.toplevels.get(&window)?.geometry.map_or_else(
                 || self.size_of(self.toplevels[&window].surface),
@@ -431,6 +435,7 @@ impl Shell {
             return;
         };
         let now = self.now;
+
         let is_again = self.frames.clicked.take().is_some_and(|last| {
             last.window == window
                 && now.saturating_sub(last.at) < AGAIN_WITHIN
@@ -546,6 +551,7 @@ impl Dispatch<ZxdgDecorationManagerV1, ()> for Shell {
         let Some(&window) = toplevel.data::<WindowId>() else {
             return;
         };
+
         let decoration = data.init(id, window);
         let Some(toplevel) = shell.toplevels.get_mut(&window) else {
             return;
@@ -578,9 +584,11 @@ impl Dispatch<ZxdgToplevelDecorationV1, WindowId> for Shell {
             zxdg_toplevel_decoration_v1::Request::SetMode { mode } => {
                 shell.is_decorated_by_us(*window, mode == WEnum::Value(Mode::ServerSide));
             }
+
             zxdg_toplevel_decoration_v1::Request::UnsetMode => {
                 shell.is_decorated_by_us(*window, true);
             }
+
             _ => {}
         }
     }
