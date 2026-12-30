@@ -10,16 +10,22 @@ use std::{
     thread,
 };
 
-use vde_core::{Chord, Key, Modifiers};
+use vde_core::{Chord, Key, Modifiers, Picture};
+use vde_programs::Dress;
 use vde_status::{Consent, Heard, Person, Reply};
-use vde_toolkit::{App, Button, Command, Desk, Element, Item, Place, Tone, Typing, widgets::Icon};
+use vde_toolkit::{
+    App, Command, Desk, Element, Item, Place, Plea, Post, Tone, Typing, config::Settings,
+    theme::Appearance, widgets::Icon,
+};
 use vde_work::{Granted, Leave, Shared, Sharing};
 
 use crate::error::{Error, Result};
 
 struct Asking {
     about: String,
-    action: String,
+    program: Option<String>,
+    asker: Option<String>,
+    picture: Option<Picture>,
     people: Vec<Person>,
     person: usize,
     reply: Reply,
@@ -34,6 +40,7 @@ struct Asking {
 #[derive(Clone, Debug)]
 enum Message {
     Heard(Heard),
+    Known(String, Option<Picture>),
     Typed(String),
     Answer,
     As(usize),
@@ -44,7 +51,9 @@ impl Asking {
     fn new(consent: Consent) -> Self {
         Self {
             about: consent.about,
-            action: consent.action,
+            program: consent.program.clone(),
+            asker: consent.program,
+            picture: None,
             people: consent.people,
             person: 0,
             reply: consent.reply,
@@ -125,23 +134,11 @@ impl Asking {
     }
 
     fn asked(&self) -> Element<Message> {
-        let mut parts = vec![
-            Element::row(vec![
-                Element::icon(Icon::Lock, None),
-                Element::heading("A program asks for your consent"),
-            ]),
-            Element::prose(self.about.clone(), Tone::Plain),
-            Element::prose(self.action.clone(), Tone::Faint),
-        ];
-
-        parts.extend(self.who());
-
         let (asked, is_secret) = self
             .wants
             .clone()
             .unwrap_or_else(|| ("Password".to_owned(), true));
-
-        parts.push(Element::Typing(Typing {
+        let password = Element::Typing(Typing {
             key: "secret".to_owned(),
             text: self.typed.clone(),
             unless_typed: asked.trim_end_matches(':').to_owned(),
@@ -152,28 +149,60 @@ impl Asking {
             selects: None,
             typed: Rc::new(Message::Typed),
             entered: self.wants.is_some().then_some(Message::Answer),
-        }));
+        });
+        let wrong = self
+            .is_wrong
+            .then(|| Element::toned("That was not it", Tone::Danger));
+        let said = (!self.said.is_empty()).then(|| Element::prose(self.said.clone(), Tone::Faint));
 
-        if self.is_wrong {
-            parts.push(Element::toned("That was not it", Tone::Danger));
+        Plea {
+            icon: Icon::Shield,
+            picture: self.picture.clone(),
+            title: match &self.program {
+                Some(program) => format!("{program} asks for your password"),
+                None => "A program asks for your password".to_owned(),
+            },
+            about: vec![self.about.clone()],
+            within: self
+                .who()
+                .into_iter()
+                .chain([password])
+                .chain(wrong)
+                .chain(said)
+                .collect(),
+            denies: ("Do not allow".to_owned(), Message::NotNow),
+            grants: (
+                "Allow".to_owned(),
+                self.wants.is_some().then_some(Message::Answer),
+            ),
         }
+        .into()
+    }
 
-        if !self.said.is_empty() {
-            parts.push(Element::prose(self.said.clone(), Tone::Faint));
-        }
+    fn look_for_the_picture(&self, settings: &Settings, post: Post<Message>) {
+        const SIDE: u32 = 76;
 
-        parts.push(Element::row(vec![
-            Element::Spread,
-            Element::button("Not now", Message::NotNow),
-            Element::Button(Button {
-                text: "Allow".to_owned(),
-                icon: None,
-                is_main: true,
-                means: self.wants.is_some().then_some(Message::Answer),
-            }),
-        ]));
+        let Some(program) = self.asker.clone() else {
+            return;
+        };
+        let dress = Dress {
+            theme: settings.icons.theme.clone(),
+            folders: settings.folders(),
+            is_on_dark: settings.appearance == Appearance::Dark,
+        };
 
-        Element::column(parts)
+        thread::spawn(move || {
+            let entries = vde_programs::all();
+
+            if let Some(entry) = vde_programs::of_a_window(&entries, &program) {
+                let picture = entry
+                    .icon
+                    .as_deref()
+                    .and_then(|icon| vde_programs::icon_of(icon, &dress, SIDE));
+
+                post.send(Message::Known(entry.name.clone(), picture));
+            }
+        });
     }
 }
 
@@ -201,8 +230,12 @@ impl App for Asking {
         }
     }
 
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
+        self.look_for_the_picture(settings, desk.post());
+    }
+
     fn view(&self) -> Element<Message> {
-        const WIDE: f32 = 440.0;
+        const WIDE: f32 = 420.0;
 
         Element::column(vec![
             Element::Spread,
@@ -217,7 +250,7 @@ impl App for Asking {
 
     fn commands(&self) -> Vec<Command<Message>> {
         vec![
-            Command::new(Icon::Close, "Not now", Message::NotNow)
+            Command::new(Icon::Close, "Do not allow", Message::NotNow)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
         ]
     }
@@ -225,6 +258,12 @@ impl App for Asking {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Heard(heard) => self.hear(heard, desk),
+
+            Message::Known(name, picture) => {
+                self.program = Some(name);
+                self.picture = picture;
+            }
+
             Message::Typed(typed) => self.typed = typed,
             Message::Answer => self.answer(),
             Message::As(person) => self.answers_as(person),
@@ -296,7 +335,9 @@ mod tests {
         (
             Asking {
                 about: "Do it".to_owned(),
-                action: "of.it".to_owned(),
+                program: None,
+                asker: None,
+                picture: None,
                 people: Vec::new(),
                 person: 0,
                 reply: vde_status::Reply::to_nobody(),

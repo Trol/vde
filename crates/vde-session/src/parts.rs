@@ -28,7 +28,10 @@ pub fn all(door: &Door) -> Result<Vec<Part>> {
         program: beside(COMPOSITOR),
         arguments: vec!["serve".into()],
         environment: vec![
-            ("VDE_LOCK_KEPT_AT", door.keeps_the_lock_at().into()),
+            (
+                "VDE_OPEN_WHILE_THERE_IS",
+                door.is_open_while_there_is().into(),
+            ),
             ("VDE_WINDOWS_KEPT_AT", door.keeps_the_windows_at().into()),
         ],
         importance: Importance::Vital,

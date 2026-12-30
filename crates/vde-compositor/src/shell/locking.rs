@@ -35,7 +35,10 @@ pub struct Locking {
     locker: Option<VdeLockerV1>,
     holder: Option<Holder>,
     untold: Vec<(String, Rc<Told>)>,
-    kept_at: Option<PathBuf>,
+    open_while_at: Option<PathBuf>,
+    has_ours: bool,
+    was_anothers: bool,
+    is_wished: bool,
 }
 
 impl Drop for Told {
@@ -51,10 +54,15 @@ impl Locking {
     fn keep(&self) {
         const ONLY_THE_OWNER: u32 = 0o600;
 
-        let Some(path) = &self.kept_at else {
+        let Some(path) = &self.open_while_at else {
             return;
         };
         let kept = if self.is_locked {
+            match fs::remove_file(path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            }
+        } else {
             OpenOptions::new()
                 .write(true)
                 .create(true)
@@ -62,11 +70,6 @@ impl Locking {
                 .mode(ONLY_THE_OWNER)
                 .open(path)
                 .map(drop)
-        } else {
-            match fs::remove_file(path) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
-            }
         };
 
         if let Err(error) = kept {
@@ -77,6 +80,12 @@ impl Locking {
             );
         }
     }
+
+    fn may_be_locked_by_another(&self) -> bool {
+        let was_left_by_another = self.was_anothers && !self.has_ours;
+
+        self.holder.is_none() && (!self.is_locked || was_left_by_another)
+    }
 }
 
 impl Shell {
@@ -84,14 +93,15 @@ impl Shell {
         self.locking.is_locked
     }
 
-    pub fn keeps_the_lock_at(&mut self, path: PathBuf) {
-        self.locking.is_locked = path.exists();
-        self.locking.kept_at = Some(path);
+    pub fn is_open_while_there_is(&mut self, path: PathBuf) {
+        self.locking.is_locked = !path.try_exists().unwrap_or(false);
+        self.locking.open_while_at = Some(path);
     }
 
     pub fn ask_to_lock(&mut self) {
         let Some(locker) = self.locking.locker.clone() else {
-            tracing::warn!("nothing here can unlock the session, so it is not locked");
+            tracing::warn!("the session is locked as soon as something here can unlock it");
+            self.locking.is_wished = true;
             return;
         };
 
@@ -102,7 +112,7 @@ impl Shell {
     }
 
     pub fn lock_once_at_rest(&mut self) {
-        if !self.locking.is_locked && self.locking.locker.is_some() {
+        if !self.locking.is_locked && !self.locking.is_wished {
             self.ask_to_lock();
         }
     }
@@ -113,9 +123,12 @@ impl Shell {
 
     pub(super) fn let_lock(&mut self, locker: VdeLockerV1) {
         self.locking.locker = Some(locker);
+        self.locking.has_ours = true;
 
         if self.locking.is_locked && self.locking.holder.is_none() {
             self.give_the_lock_to_ours();
+        } else if self.locking.is_wished {
+            self.ask_to_lock();
         }
     }
 
@@ -144,8 +157,10 @@ impl Shell {
             .iter()
             .map(|screen| (screen.shown.name.clone(), Rc::clone(&told)))
             .collect();
+        self.locking.was_anothers = matches!(holder, Holder::Another(_));
         self.locking.holder = Some(holder);
         self.locking.is_locked = true;
+        self.locking.is_wished = false;
         self.locking.keep();
 
         self.overview = None;
@@ -216,10 +231,10 @@ impl Dispatch<ExtSessionLockManagerV1, ()> for Shell {
         if let ext_session_lock_manager_v1::Request::Lock { id } = request {
             let lock = data.init(id, ());
 
-            if shell.locking.holder.is_some() {
-                lock.finished();
-            } else {
+            if shell.locking.may_be_locked_by_another() {
                 shell.lock(Holder::Another(lock));
+            } else {
+                lock.finished();
             }
         }
     }

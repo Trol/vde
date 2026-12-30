@@ -2,9 +2,10 @@ use std::{
     io,
     os::{
         fd::{AsFd, OwnedFd},
-        unix::net::UnixStream,
+        unix::{net::UnixStream, process::CommandExt},
     },
     process::{Child, Command, ExitStatus, Stdio},
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -16,8 +17,8 @@ use rustix::{
 };
 use signal_hook::{
     SigId,
-    consts::{SIGHUP, SIGINT, SIGTERM},
-    low_level,
+    consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP},
+    flag, low_level,
 };
 
 use crate::{
@@ -73,12 +74,16 @@ impl Supervisor {
             registered: Vec::new(),
         };
 
-        for signal in [SIGTERM, SIGINT, SIGHUP] {
+        for signal in [SIGTERM, SIGINT, SIGQUIT, SIGHUP] {
             let told = told.try_clone().map_err(failed().failed())?;
             let registered = low_level::pipe::register(signal, told).map_err(failed().failed())?;
 
             supervisor.registered.push(registered);
         }
+
+        let never_stops = flag::register(SIGTSTP, Arc::default()).map_err(failed().failed())?;
+
+        supervisor.registered.push(never_stops);
 
         Ok(supervisor)
     }
@@ -245,6 +250,7 @@ fn spawned(part: &Part) -> io::Result<(Child, OwnedFd)> {
         .args(&part.arguments)
         .envs(part.environment.iter().map(|(name, value)| (name, value)))
         .stdin(stdin)
+        .process_group(0)
         .spawn()?;
 
     match pidfd_open(Pid::from_child(&child), PidfdFlags::empty()) {

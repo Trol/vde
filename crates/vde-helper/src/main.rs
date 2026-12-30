@@ -1,11 +1,15 @@
 use std::{env, io, process::ExitCode};
 
 fn main() -> ExitCode {
-    let is_for_shares = env::args_os().nth(1).is_some_and(|asked| asked == "shares");
-    let served = if is_for_shares {
-        vde_work::serve_shares(io::stdin(), io::stdout())
-    } else {
-        vde_work::serve(io::stdin(), io::stdout())
+    let asked = env::args().nth(1).unwrap_or_default();
+    let served = match asked.as_str() {
+        "files" => vde_work::serve(io::stdin(), io::stdout()),
+        "shares" => vde_work::serve_shares(io::stdin(), io::stdout()),
+
+        _ => {
+            eprintln!("vde-helper: it helps with files or with shares");
+            return ExitCode::FAILURE;
+        }
     };
 
     vde_core::outcome("vde-helper", served)

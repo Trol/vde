@@ -148,8 +148,8 @@ impl Server {
                 .keeps_the_windows_at(path.into(), now());
         }
 
-        if let Some(path) = env::var_os("VDE_LOCK_KEPT_AT") {
-            server.wayland.shell.keeps_the_lock_at(path.into());
+        if let Some(path) = env::var_os("VDE_OPEN_WHILE_THERE_IS") {
+            server.wayland.shell.is_open_while_there_is(path.into());
         }
 
         server.tell_the_shell();

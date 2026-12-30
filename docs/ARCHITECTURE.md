@@ -107,7 +107,12 @@ again and programs of the toolkit live on, but those that cannot connect anew ar
 ask polkit, and `vde-consent` is where polkit asks the person: it shows what is wanted over every window, and hands the
 password to polkit's own helper. It is a process of its own that opens nothing until it is asked.
 Files of the machine itself are read and changed by `vde-helper`, which `pkexec` starts once the person agreed and which
-ends with the window that asked. It does what `vde-work` does for the window otherwise, and nothing else.
+ends with the window that asked. It does what `vde-work` does for the window otherwise, and nothing else. A path is
+settled once and then opened without following a link anywhere on it, so that nobody whose folder is worked in leads the
+machine to a file of its own.
+
+**A program that holds a secret is closed to the others.** Once a password is typed into a program of the toolkit, or it
+holds the line to `vde-helper`, the kernel lets no other program of the same person read its memory or take its files.
 
 **Shares of the network are folders like any other.** `vde-shares` finds computers over mDNS, lists what they share and
 tries the door without any right over the machine; only then does `vde-helper`, started for that one errand, have the
@@ -252,10 +257,13 @@ A part of the shell has no keys of its own, and its menus get them all the same.
 surface of its own, so that none is cut off by the window it belongs to.
 
 **A crash never unlocks.** That the session is locked is known to the compositor, which then shows and hears nothing
-but the lock, and is kept beside the display's socket for the compositor that comes after it. `vde-lock` draws the lock and says
+but the lock, and is kept beside the display's socket for the compositor that comes after it: a file is there while the
+session is open and taken away as it locks, so that a full disk, or anything else that goes wrong, leaves it locked. `vde-lock` draws the lock and says
 when to open it. While it is gone the screens stay blank, and the one started in its place is asked at once. A session that
-nothing could unlock is not locked in the first place. Lockers of others are heard over `ext-session-lock-v1`, and
-where one of them dies `vde-lock` takes over. It shows the wallpaper, dimmed, by the same code as `vde-wallpaper`:
+nothing could unlock is locked as soon as something can. Lockers of others are heard over `ext-session-lock-v1`, and
+where one of them dies `vde-lock` takes over; no other program gets a lock that `vde-lock` let fall. A session that was
+begun in a shell on a console and ends while it is locked ends that login too, and the keys of the console reach nothing
+while a compositor is on its way. It shows the wallpaper, dimmed, by the same code as `vde-wallpaper`:
 `vde-scenery` reads the picture beside the drawing, so that the lock is there before the picture is.
 
 **A password is checked by `unix_chkpwd`**, the small helper of PAM that may read the passwords, so neither the lock nor

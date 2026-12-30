@@ -1,7 +1,5 @@
 use vde_core::{Chord, Key, Modifiers, Picture};
-use vde_toolkit::{
-    App, Button, Command, Desk, Drawn, Element, Place, Setting, Tone, widgets::Icon,
-};
+use vde_toolkit::{App, Command, Desk, Drawn, Element, Place, Plea, Setting, widgets::Icon};
 use vde_work::{Ask, Granted, Leave};
 
 pub struct Asking {
@@ -35,8 +33,6 @@ impl Asking {
     }
 
     fn asked(&self) -> Element<Message> {
-        let said =
-            |text: &str, tone| (!text.is_empty()).then(|| Element::prose(text.to_owned(), tone));
         let label = |said: &str, usual: &str| if said.is_empty() { usual } else { said }.to_owned();
         let picture = self.picture.clone().map(|picture| {
             Element::Drawn(Drawn {
@@ -45,27 +41,20 @@ impl Asking {
                 draw: std::rc::Rc::new(move |within, on| on.picture(within, &picture)),
             })
         });
-        let buttons = Element::row(vec![
-            Element::Spread,
-            Element::button(label(&self.leave.denies, "Not now"), Message::Deny),
-            Element::Button(Button {
-                text: label(&self.leave.grants, "Allow"),
-                icon: None,
-                is_main: true,
-                means: Some(Message::Grant),
-            }),
-        ]);
 
-        Element::column(
-            [Element::prose(self.leave.title.clone(), Tone::Plain)]
+        Plea {
+            icon: Icon::Shield,
+            picture: None,
+            title: self.leave.title.clone(),
+            about: vec![self.leave.about.clone(), self.leave.more.clone()],
+            within: picture
                 .into_iter()
-                .chain(picture)
-                .chain(said(&self.leave.about, Tone::Plain))
-                .chain(said(&self.leave.more, Tone::Faint))
                 .chain(self.leave.asks.iter().enumerate().map(control_of))
-                .chain([buttons])
                 .collect(),
-        )
+            denies: (label(&self.leave.denies, "Do not allow"), Message::Deny),
+            grants: (label(&self.leave.grants, "Allow"), Some(Message::Grant)),
+        }
+        .into()
     }
 }
 
@@ -81,7 +70,7 @@ impl App for Asking {
     }
 
     fn view(&self) -> Element<Message> {
-        const WIDE: f32 = 440.0;
+        const WIDE: f32 = 420.0;
 
         Element::column(vec![
             Element::Spread,
@@ -96,7 +85,7 @@ impl App for Asking {
 
     fn commands(&self) -> Vec<Command<Message>> {
         vec![
-            Command::new(Icon::Close, "Not now", Message::Deny)
+            Command::new(Icon::Close, "Do not allow", Message::Deny)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
         ]
     }

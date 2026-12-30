@@ -118,6 +118,24 @@ fn a_compositor_that_only_crashes_ends_the_session_and_takes_the_rest_with_it() 
 }
 
 #[test]
+fn keys_of_the_terminal_below_never_stop_a_session_that_goes_on() {
+    let folder = scratch_folder("terminal");
+
+    for (script, expected) in [
+        ("kill -TSTP $PPID; sleep 0.1", Ended::LoggedOut),
+        ("kill -QUIT $PPID; exec sleep 60", Ended::Asked),
+    ] {
+        let compositor = part("compositor", Importance::Vital, &folder, script);
+        let ended = Supervisor::new(vec![compositor])
+            .expect("a supervisor")
+            .run()
+            .expect("a supervised session");
+
+        assert_eq!(ended, expected);
+    }
+}
+
+#[test]
 fn a_client_that_connects_while_the_compositor_is_down_is_served_by_the_next_one() {
     let folder = scratch_folder("socket");
     let path = folder.join("wayland");

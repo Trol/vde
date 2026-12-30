@@ -2448,6 +2448,7 @@ dependencies = [
  "thiserror 2.0.27",
  "vde-core",
  "vde-picture",
+ "vde-programs",
  "vde-status",
  "vde-toolkit",
  "vde-work",
@@ -2803,6 +2804,7 @@ version = "0.1.0"
 dependencies = [
  "futures-core",
  "parking_lot",
+ "rustix",
  "thiserror 2.0.27",
  "vde-color",
  "vde-config",

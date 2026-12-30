@@ -12,6 +12,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
+use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use vde_programs::Mimes;
 
@@ -192,6 +193,9 @@ fn run(errand: &Errand) -> std::result::Result<PathBuf, Trouble> {
 
 fn started_with(arguments: &[&str]) -> Result<(Child, ChildStdin, ChildStdout)> {
     let refused = |source| Error::NotHelped { source };
+
+    set_dumpable_behavior(DumpableBehavior::NotDumpable).map_err(|errno| refused(errno.into()))?;
+
     let program = env::current_exe()
         .map_err(refused)?
         .with_file_name("vde-helper");

@@ -9,6 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use parking_lot::Once;
+use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use vde_config::{Settings, TitleBars, Windows};
 use vde_core::{Edge, Modifiers, Picture};
 use vde_theme::{Appearance, Theme, Wear};
@@ -611,6 +613,10 @@ impl<A: App> Face<A> {
         };
 
         view.each_typing(&mut |typing| {
+            if typing.is_secret {
+                nobody_looks_into_this_process();
+            }
+
             let field = self.fields.entry(typing.key.clone()).or_default();
 
             if field.text != typing.text {
@@ -861,6 +867,16 @@ impl<A: App> Face<A> {
     pub fn is_a_book(&self) -> bool {
         self.app.book().is_some()
     }
+}
+
+fn nobody_looks_into_this_process() {
+    static IS_DONE: Once = Once::new();
+
+    IS_DONE.call_once(|| {
+        if let Err(errno) = set_dumpable_behavior(DumpableBehavior::NotDumpable) {
+            eprintln!("other programs may look at the secret that is typed: {errno}");
+        }
+    });
 }
 
 fn worn_at(place: Place, theme: Theme) -> Wear {

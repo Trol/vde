@@ -216,11 +216,50 @@ fn a_locker_that_dies_opens_nothing_and_the_next_one_is_asked() {
 }
 
 #[test]
-fn a_session_nobody_could_unlock_is_not_locked() {
+fn a_session_nobody_could_unlock_is_locked_once_somebody_can() {
     let mut desk = Desk::new();
 
     desk.shell.ask_to_lock();
     assert!(!desk.shell.is_locked());
+
+    let locker = Locker::enters(&mut desk);
+
+    assert!(desk.shell.is_locked());
+    assert_eq!(locker.program.heard.locks, [Locked::Asked]);
+}
+
+#[test]
+fn a_stranger_never_takes_over_a_lock_that_ours_let_fall() {
+    let mut desk = Desk::new();
+    let locker = Locker::enters(&mut desk);
+
+    desk.shell.ask_to_lock();
+    drop(locker);
+
+    let mut stranger = desk.enter();
+
+    lock_with(&mut stranger, &mut desk);
+    assert_eq!(stranger.heard.locks, [Locked::Finished]);
+    assert!(desk.shell.is_locked());
+
+    let next = Locker::enters(&mut desk);
+
+    assert_eq!(next.program.heard.locks, [Locked::Asked]);
+}
+
+#[test]
+fn a_lock_of_others_that_died_is_taken_up_by_the_next_where_there_is_none_of_ours() {
+    let mut desk = Desk::new();
+    let mut first = desk.enter();
+
+    lock_with(&mut first, &mut desk);
+    drop(first);
+
+    let mut second = desk.enter();
+
+    lock_with(&mut second, &mut desk);
+    assert!(desk.shell.is_locked());
+    assert_eq!(second.heard.locks, []);
 }
 
 #[test]
@@ -252,10 +291,11 @@ fn a_program_that_is_no_locker_unlocks_nothing() {
 #[test]
 fn a_compositor_that_comes_after_one_that_died_is_locked_if_that_was() {
     let path = env::temp_dir().join(format!("vde-lock-{}", process::id()));
-    let _ = fs::remove_file(&path);
     let mut desk = Desk::new();
 
-    desk.shell.keeps_the_lock_at(path.clone());
+    fs::write(&path, "").unwrap();
+
+    desk.shell.is_open_while_there_is(path.clone());
     assert!(!desk.shell.is_locked());
 
     let locker = Locker::enters(&mut desk);
@@ -265,7 +305,7 @@ fn a_compositor_that_comes_after_one_that_died_is_locked_if_that_was() {
 
     let mut desk = Desk::new();
 
-    desk.shell.keeps_the_lock_at(path.clone());
+    desk.shell.is_open_while_there_is(path.clone());
     assert!(desk.shell.is_locked());
 
     let mut locker = Locker::enters(&mut desk);
@@ -275,7 +315,8 @@ fn a_compositor_that_comes_after_one_that_died_is_locked_if_that_was() {
     locker.raw.unlock();
     desk.talk(&mut locker.program);
     assert!(!desk.shell.is_locked());
-    assert!(!path.exists());
+    assert!(path.exists());
+    fs::remove_file(path).unwrap();
 }
 
 #[test]

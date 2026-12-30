@@ -1,8 +1,8 @@
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
+    fs::{self, File, FileTimes, Metadata, Permissions},
     io::{self, Read, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, lchown, symlink},
+    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
@@ -12,14 +12,17 @@ use std::{
 use parking_lot::Mutex;
 use rustix::{
     fs::{
-        CWD, RenameFlags, XattrFlags, copy_file_range, fsetxattr, getxattr, ioctl_ficlone,
-        listxattr, renameat_with,
+        CWD, OFlags, RenameFlags, XattrFlags, copy_file_range, fgetxattr, flistxattr, fsetxattr,
+        ioctl_ficlone, renameat_with,
     },
     io::Errno,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    held::{Held, Owner, opened, without_links_above},
+};
 
 const PART: &str = ".vde-part-";
 
@@ -155,12 +158,14 @@ pub fn moved(from: &Path, to: &Path) -> io::Result<()> {
 pub fn brought(
     from: &Path,
     to: &Path,
-    (overwrites, keeps_the_owner): (bool, bool),
+    (overwrites, owner): (bool, Owner),
     going: &Going,
     failed: &mut Vec<Error>,
 ) -> Result<()> {
+    let from = &without_links_above(from).map_err(|source| Error::read(from, source))?;
+    let to = &without_links_above(to).map_err(|source| Error::written(to, source))?;
     let part = part_in(to.parent().unwrap_or(Path::new("/")));
-    let brought = copied(from, &part, keeps_the_owner, going, failed).and_then(|()| {
+    let brought = copied(from, &part, owner, going, failed).and_then(|()| {
         if overwrites {
             fs::rename(&part, to)
         } else {
@@ -179,64 +184,60 @@ pub fn brought(
 fn copied(
     from: &Path,
     to: &Path,
-    keeps_the_owner: bool,
+    owner: Owner,
     going: &Going,
     failed: &mut Vec<Error>,
 ) -> Result<()> {
     going.goes_on()?;
     going.at(from.file_name().unwrap_or_default());
 
-    let about = fs::symlink_metadata(from).map_err(|source| Error::read(from, source))?;
+    let about = Held::new(from)
+        .and_then(|held| held.about())
+        .map_err(|source| Error::read(from, source))?;
     let kind = about.file_type();
 
     if kind.is_dir() {
-        let entries = fs::read_dir(from).map_err(|source| Error::read(from, source))?;
+        let source = opened(from, OFlags::RDONLY | OFlags::DIRECTORY)
+            .map_err(|source| Error::read(from, source))?;
+        let entries = Held::from(&source)
+            .and_then(|held| held.entries())
+            .map_err(|source| Error::read(from, source))?;
 
         fs::create_dir(to).map_err(|source| Error::written(to, source))?;
         going.advance(1);
 
         for entry in entries {
             let entry = entry.map_err(|source| Error::read(from, source))?;
+            let name = entry.file_name();
 
-            match copied(
-                &entry.path(),
-                &to.join(entry.file_name()),
-                keeps_the_owner,
-                going,
-                failed,
-            ) {
+            match copied(&from.join(&name), &to.join(&name), owner, going, failed) {
                 Err(error) if error.ends_it_all() => return Err(error),
                 Err(error) => failed.push(error),
                 Ok(()) => {}
             }
         }
 
-        dress(from, to, &about);
-
-        if keeps_the_owner {
-            keep_the_owner(to, &about);
+        if let Ok(into) = opened(to, OFlags::RDONLY | OFlags::DIRECTORY) {
+            dress(&source, &into, &about);
         }
 
+        let _ = owner.takes(to, &about);
         Ok(())
     } else if kind.is_symlink() {
         let aim = fs::read_link(from).map_err(|source| Error::read(from, source))?;
 
         symlink(aim, to).map_err(|source| Error::written(to, source))?;
 
-        if keeps_the_owner {
-            let _ = lchown(to, Some(about.uid()), Some(about.gid()));
-        }
+        let _ = owner.takes(to, &about);
 
         going.advance(about.len().max(1));
         Ok(())
     } else if kind.is_file() {
         let poured = pour(from, to, &about, going);
 
-        if keeps_the_owner && poured.is_ok() {
-            keep_the_owner(to, &about);
-        }
-
-        if poured.is_err() {
+        if poured.is_ok() {
+            let _ = owner.takes(to, &about);
+        } else {
             let _ = fs::remove_file(to);
         }
 
@@ -269,14 +270,9 @@ pub fn is_a_part(name: &OsStr) -> bool {
 }
 
 fn pour(from: &Path, to: &Path, about: &Metadata, going: &Going) -> Result<()> {
-    const ONLY_THEIRS: u32 = 0o600;
-
-    let mut source = File::open(from).map_err(|source| Error::read(from, source))?;
-    let mut into = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(ONLY_THEIRS)
-        .open(to)
+    let mut source = opened(from, OFlags::RDONLY | OFlags::NONBLOCK)
+        .map_err(|source| Error::read(from, source))?;
+    let mut into = opened(to, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL)
         .map_err(|source| Error::written(to, source))?;
 
     if ioctl_ficlone(&into, &source).is_ok() {
@@ -289,8 +285,7 @@ fn pour(from: &Path, to: &Path, about: &Metadata, going: &Going) -> Result<()> {
         }
     }
 
-    drop(into);
-    dress(from, to, about);
+    dress(&source, &into, about);
     Ok(())
 }
 
@@ -342,18 +337,14 @@ fn pour_by_the_piece(
     }
 }
 
-fn dress(from: &Path, to: &Path, about: &Metadata) {
+fn dress(from: &File, to: &File, about: &Metadata) {
     const OF_A_FILE: u32 = 0o777;
-
-    let Ok(file) = File::open(to) else {
-        return;
-    };
 
     for name in names_of_attributes(from) {
         let mut held = vec![0; 1 << 16];
 
-        if let Ok(length) = getxattr(from, &*name, &mut held) {
-            let _ = fsetxattr(&file, &*name, &held[..length], XattrFlags::empty());
+        if let Ok(length) = fgetxattr(from, &*name, &mut held) {
+            let _ = fsetxattr(to, &*name, &held[..length], XattrFlags::empty());
         }
     }
 
@@ -367,24 +358,18 @@ fn dress(from: &Path, to: &Path, about: &Metadata) {
         times = times.set_accessed(read);
     }
 
-    let _ = file.set_permissions(Permissions::from_mode(
+    let _ = to.set_permissions(Permissions::from_mode(
         about.permissions().mode() & OF_A_FILE,
     ));
-    let _ = file.set_times(times);
+    let _ = to.set_times(times);
 }
 
-fn keep_the_owner(to: &Path, about: &Metadata) {
-    if lchown(to, Some(about.uid()), Some(about.gid())).is_ok() {
-        let _ = fs::set_permissions(to, about.permissions());
-    }
-}
-
-fn names_of_attributes(path: &Path) -> Vec<String> {
+fn names_of_attributes(file: &File) -> Vec<String> {
     const OF_THE_PERSON: &str = "user.";
 
     let mut held = vec![0; 1 << 14];
 
-    match listxattr(path, &mut held) {
+    match flistxattr(file, &mut held) {
         Ok(length) => held[..length]
             .split(|byte| *byte == 0)
             .filter_map(|name| std::str::from_utf8(name).ok())

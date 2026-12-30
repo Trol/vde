@@ -49,8 +49,12 @@ impl Door {
         &self.name
     }
 
-    pub fn keeps_the_lock_at(&self) -> PathBuf {
-        lock_of(&self.path)
+    pub fn is_open_while_there_is(&self) -> PathBuf {
+        open_of(&self.path)
+    }
+
+    pub fn is_locked(&self) -> bool {
+        !self.is_open_while_there_is().try_exists().unwrap_or(false)
     }
 
     pub fn keeps_the_windows_at(&self) -> PathBuf {
@@ -85,12 +89,18 @@ impl Door {
             Err(errno) => return Err(errno.into()),
         }
 
-        for left in [path, &lock_of(path), &windows_of(path), &began_of(path)] {
+        for left in [path, &open_of(path), &windows_of(path), &began_of(path)] {
             match fs::remove_file(left) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
                 _ => {}
             }
         }
+
+        OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(ONLY_THE_OWNER)
+            .open(open_of(path))?;
 
         Ok(Some(Self {
             name: name.to_owned(),
@@ -103,7 +113,7 @@ impl Door {
 
 impl Drop for Door {
     fn drop(&mut self) {
-        let _ = fs::remove_file(self.keeps_the_lock_at());
+        let _ = fs::remove_file(self.is_open_while_there_is());
         let _ = fs::remove_file(self.keeps_the_windows_at());
         let _ = fs::remove_file(self.keeps_what_began_at());
 
@@ -116,8 +126,8 @@ impl Drop for Door {
     }
 }
 
-fn lock_of(path: &Path) -> PathBuf {
-    path.with_added_extension("locked")
+fn open_of(path: &Path) -> PathBuf {
+    path.with_added_extension("open")
 }
 
 fn windows_of(path: &Path) -> PathBuf {
@@ -176,11 +186,13 @@ mod tests {
 
         fs::write(folder.0.join("wayland-0"), "").unwrap();
         fs::write(folder.0.join("wayland-0.lock"), "").unwrap();
-        fs::write(folder.0.join("wayland-0.locked"), "").unwrap();
 
         let door = Door::opened(&folder.0).unwrap();
 
         assert_eq!(door.name(), "wayland-0");
-        assert!(!door.keeps_the_lock_at().exists());
+        assert!(!door.is_locked());
+
+        fs::remove_file(door.is_open_while_there_is()).unwrap();
+        assert!(door.is_locked());
     }
 }

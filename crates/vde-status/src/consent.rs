@@ -50,6 +50,7 @@ pub enum Heard {
 pub struct Consent {
     pub about: String,
     pub action: String,
+    pub program: Option<String>,
     pub people: Vec<Person>,
     pub heard: Receiver<Heard>,
     pub reply: Reply,
@@ -175,7 +176,7 @@ impl<T: Fn(Consent) -> bool + Send + Sync + 'static> Agent<T> {
         action_id: String,
         message: String,
         _icon_name: String,
-        _details: HashMap<String, String>,
+        details: HashMap<String, String>,
         cookie: String,
         identities: Vec<(String, HashMap<String, OwnedVariant>)>,
     ) -> Result<(), Refused> {
@@ -189,6 +190,7 @@ impl<T: Fn(Consent) -> bool + Send + Sync + 'static> Agent<T> {
         let consent = Consent {
             about: message,
             action: action_id,
+            program: program_in(&details),
             people,
             heard,
             reply: Reply {
@@ -452,6 +454,23 @@ async fn register(
         .map(|_| ())
 }
 
+fn program_in(details: &HashMap<String, String>) -> Option<String> {
+    let number: u32 = ["polkit.subject-pid", "polkit.caller-pid"]
+        .into_iter()
+        .find_map(|who| details.get(who))?
+        .parse()
+        .ok()?;
+    let process = PathBuf::from(format!("/proc/{number}"));
+    let from_its_file = fs::read_link(process.join("exe"))
+        .ok()
+        .and_then(|file| Some(file.file_name()?.to_string_lossy().into_owned()));
+
+    from_its_file
+        .or_else(|| fs::read_to_string(process.join("comm")).ok())
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+}
+
 fn session() -> Option<String> {
     env::var("XDG_SESSION_ID")
         .ok()
@@ -535,13 +554,16 @@ fn without_escapes(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::HashMap,
+        env,
         io::{BufRead, BufReader, Write},
         os::unix::net::UnixStream,
+        process,
         sync::mpsc::channel,
         thread,
     };
 
-    use super::{End, Heard, Helper, Next, Said, name_of, talk_with, without_escapes};
+    use super::{End, Heard, Helper, Next, Said, name_of, program_in, talk_with, without_escapes};
 
     #[test]
     fn a_line_of_the_helper_is_read_as_it_was_meant() {
@@ -556,6 +578,21 @@ mod tests {
 
         assert_eq!(name_of(1234, known).as_deref(), Some("someone"));
         assert_eq!(name_of(77_777, known), None);
+    }
+
+    #[test]
+    fn the_program_that_asks_is_known_by_its_process() {
+        let told = |who: &str, number: String| HashMap::from([(who.to_owned(), number)]);
+        let here = env::current_exe().unwrap();
+        let name = here.file_name().unwrap().to_string_lossy().into_owned();
+        let number = process::id().to_string();
+
+        assert_eq!(program_in(&told("polkit.subject-pid", number)), Some(name));
+        assert_eq!(
+            program_in(&told("polkit.subject-pid", "../1".to_owned())),
+            None
+        );
+        assert_eq!(program_in(&HashMap::new()), None);
     }
 
     #[test]

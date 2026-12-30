@@ -6,7 +6,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread,
     time::Duration,
@@ -14,6 +14,7 @@ use std::{
 
 use jiff::ZonedDateTime;
 use parking_lot::Mutex;
+use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use vde_core::{Chord, Key, Modifiers, Rgb};
 use vde_dates::Dates;
 use vde_scenery::Scenery;
@@ -36,6 +37,8 @@ struct Way {
     checker: Checker,
     latch: Latch,
     is_open: Arc<AtomicBool>,
+    is_being_checked: Arc<AtomicBool>,
+    wrong: Arc<AtomicU32>,
 }
 
 struct Lock {
@@ -45,7 +48,6 @@ struct Lock {
     dates: Dates,
     typed: String,
     answer: Answer,
-    wrong: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,18 +77,17 @@ impl Lock {
             dates: Dates::default(),
             typed: String::new(),
             answer: Answer::Awaited,
-            wrong: 0,
         }
     }
 
     fn try_it(&mut self, desk: &Desk<Message>) {
-        if self.answer == Answer::Checked {
+        if self.way.is_being_checked.swap(true, Ordering::AcqRel) {
             return;
         }
 
         let typed = std::mem::take(&mut self.typed);
         let (way, post) = (self.way.clone(), desk.post());
-        let waits = waits_after(self.wrong);
+        let waits = waits_after(self.way.wrong.load(Ordering::Acquire));
 
         self.answer = Answer::Checked;
         thread::spawn(move || {
@@ -96,11 +97,15 @@ impl Lock {
                     way.latch.unlocks();
                     return true;
                 }
-                Ok(false) => Answer::Wrong,
+                Ok(false) => {
+                    way.wrong.fetch_add(1, Ordering::AcqRel);
+                    Answer::Wrong
+                }
                 Err(error) => Answer::Unknown(error.to_string()),
             };
 
             thread::sleep(waits);
+            way.is_being_checked.store(false, Ordering::Release);
             post.send(Message::Tried(answer))
         });
     }
@@ -214,10 +219,7 @@ impl App for Lock {
                 }
             }
 
-            Message::Tried(answer) => {
-                self.wrong += u32::from(answer == Answer::Wrong);
-                self.answer = answer;
-            }
+            Message::Tried(answer) => self.answer = answer,
         }
     }
 }
@@ -227,6 +229,10 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
+    if let Err(errno) = set_dumpable_behavior(DumpableBehavior::NotDumpable) {
+        eprintln!("vde-lock: other programs may look into it: {errno}");
+    }
+
     let checker = match Checker::found() {
         Ok(checker) => checker,
 
@@ -276,6 +282,8 @@ fn open_the_lock(checker: Checker, latch: Latch, is_locked: &Arc<AtomicBool>) {
         checker,
         latch,
         is_open: Arc::default(),
+        is_being_checked: Arc::default(),
+        wrong: Arc::default(),
     };
 
     thread::spawn(move || {

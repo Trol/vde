@@ -8,6 +8,7 @@ mod face;
 mod news;
 mod page;
 mod picking;
+mod plea;
 mod raised;
 mod sheets;
 mod stage;
@@ -36,5 +37,6 @@ pub use crate::{
     extent::Extent,
     news::News,
     picking::{Carried, Chosen, Pick, Picks},
+    plea::Plea,
     starting::said_to_a_new_program,
 };

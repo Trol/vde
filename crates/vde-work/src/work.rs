@@ -2,7 +2,7 @@ use std::{
     ffi::OsString,
     fs::{self, File},
     io,
-    os::unix::fs::{MetadataExt, PermissionsExt, chown, lchown, symlink},
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
 };
 
@@ -14,6 +14,7 @@ use crate::{
     bin::{self, Bin, Binned},
     copying::{Clash, Going, another_name, brought, gone, is_a_name, is_there, moved, weight_of},
     error::{Error, Result},
+    held::{Held, Owner, without_links_above},
     said,
     trouble::Trouble,
 };
@@ -331,13 +332,18 @@ impl Worker<'_> {
         match way {
             Way::Copy => {
                 let mut failed = Vec::new();
-                let done = brought(path, &to, (overwrites, false), self.going, &mut failed);
+                let done = brought(
+                    path,
+                    &to,
+                    (overwrites, self.owner_in(into)),
+                    self.going,
+                    &mut failed,
+                );
 
                 self.outcome
                     .failed
                     .extend(failed.into_iter().map(Trouble::from));
                 done?;
-                self.give_to_the_folder(&to);
                 self.outcome.done.push(Done::Made(to.clone()));
             }
 
@@ -354,11 +360,22 @@ impl Worker<'_> {
         Ok(())
     }
 
-    fn give_to_the_folder(&self, path: &Path) {
-        let folder = path.parent().and_then(|folder| fs::metadata(folder).ok());
+    fn owner_in(&self, folder: &Path) -> Owner {
+        match fs::metadata(folder) {
+            Ok(about) if self.is_the_machine => Owner::These {
+                person: about.uid(),
+                group: about.gid(),
+            },
+            _ => Owner::WhoeverCopies,
+        }
+    }
 
-        if let Some(folder) = folder.filter(|_| self.is_the_machine) {
-            given(path, folder.uid(), folder.gid());
+    fn give_to_the_folder(&self, path: &Path) {
+        if let Some(folder) = path.parent()
+            && let Ok(path) = without_links_above(path)
+            && let Ok(about) = fs::symlink_metadata(&path)
+        {
+            let _ = self.owner_in(folder).takes(&path, &about);
         }
     }
 
@@ -387,15 +404,14 @@ impl Worker<'_> {
     }
 
     fn move_across(&mut self, from: &Path, to: &Path, overwrites: bool) -> Result<()> {
+        let owner = if self.is_the_machine {
+            Owner::AsBefore
+        } else {
+            Owner::WhoeverCopies
+        };
         let mut failed = Vec::new();
 
-        brought(
-            from,
-            to,
-            (overwrites, self.is_the_machine),
-            self.going,
-            &mut failed,
-        )?;
+        brought(from, to, (overwrites, owner), self.going, &mut failed)?;
 
         if let Some(first) = failed.pop() {
             let _ = gone(to);
@@ -436,6 +452,13 @@ impl Worker<'_> {
     }
 
     fn allow(&mut self, path: &Path, allowed: &[Allowed], goes_inside: bool) {
+        match fs::canonicalize(path) {
+            Ok(path) => self.allow_all(&path, allowed, goes_inside),
+            Err(source) => self.note(Err(Error::read(path, source))),
+        }
+    }
+
+    fn allow_all(&mut self, path: &Path, allowed: &[Allowed], goes_inside: bool) {
         if self.going.is_stopped() {
             return;
         }
@@ -449,7 +472,7 @@ impl Worker<'_> {
         self.going.advance(1);
 
         if goes_inside && is_a_folder(path) {
-            let entries = match fs::read_dir(path) {
+            let entries = match Held::new(path).and_then(|held| held.entries()) {
                 Ok(entries) => entries.flatten(),
                 Err(source) => return self.note(Err(Error::read(path, source))),
             };
@@ -457,13 +480,15 @@ impl Worker<'_> {
             for entry in
                 entries.filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_symlink()))
             {
-                self.allow(&entry.path(), allowed, goes_inside);
+                self.allow_all(&path.join(entry.file_name()), allowed, goes_inside);
             }
         }
     }
 
     fn allow_one(&mut self, path: &Path, allowed: &[Allowed]) -> Result<()> {
-        let about = fs::metadata(path).map_err(|source| Error::read(path, source))?;
+        let about = Held::new(path)
+            .and_then(|held| held.about())
+            .map_err(|source| Error::read(path, source))?;
         let before = about.permissions().mode() & EVERY_MODE;
         let mode = allowed.iter().fold(before, |mode, allowed| {
             allowed.applied(mode, about.is_dir())
@@ -482,7 +507,8 @@ impl Worker<'_> {
     }
 
     fn allow_as(&mut self, path: &Path, mode: u32, owners: (u32, u32)) -> Result<()> {
-        let about = fs::metadata(path).map_err(|source| Error::read(path, source))?;
+        let held = Held::new(path).map_err(|source| Error::read(path, source))?;
+        let about = held.about().map_err(|source| Error::read(path, source))?;
         let before = about.permissions().mode() & EVERY_MODE;
 
         let owned = (about.uid(), about.gid());
@@ -491,11 +517,12 @@ impl Worker<'_> {
         if owners != owned {
             let (owner, group) = (another(owners.0, owned.0), another(owners.1, owned.1));
 
-            chown(path, owner, group).map_err(|source| Error::written(path, source))?;
+            held.give(owner, group)
+                .map_err(|source| Error::written(path, source))?;
         }
 
         if mode != before || owners != owned {
-            fs::set_permissions(path, fs::Permissions::from_mode(mode))
+            held.allow(mode)
                 .map_err(|source| Error::written(path, source))?;
             self.outcome.done.push(Done::Allowed {
                 path: path.to_path_buf(),
@@ -533,16 +560,6 @@ impl Worker<'_> {
         }
 
         self.outcome.done.clear();
-    }
-}
-
-fn given(path: &Path, owner: u32, group: u32) {
-    let _ = lchown(path, Some(owner), Some(group));
-
-    if is_a_folder(path) {
-        for entry in fs::read_dir(path).into_iter().flatten().flatten() {
-            given(&entry.path(), owner, group);
-        }
     }
 }
 

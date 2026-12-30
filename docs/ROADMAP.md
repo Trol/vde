@@ -26,6 +26,8 @@ seen answer sooner goes first.
 - [S] Drawing tablets by `tablet-v2`, with pressure and tilt.
 - [L] Writing with an input method, for Chinese, Japanese, Korean and emoji: `text-input-v3`, `input-method-v2` and
   `virtual-keyboard-v1`, the last two not for every program.
+- [S] Files made, moved and deleted for the administrator by folders that are held open, as they are read already, so that
+  nobody swaps a folder of theirs for a link while that goes on.
 - [M] Programs in a sandbox, told by `security-context-v1`, kept from pictures of the screen, the clipboard manager's
   protocols, the lock, the shell and the arranging of screens.
 - [S] What lies behind a window blurred, where a program asks for it by `ext-background-effect-v1`.
@@ -63,7 +65,7 @@ seen answer sooner goes first.
 - [S] Keys that go straight to a desktop, with the window or without.
 - [M] Every key changed but those that get one out of trouble: switching windows, Super alone, the numbers of the panel,
   pictures of the screen, loudness and brightness. Who has a key already is said before it is taken from them.
-- [M] The overview and every question in the look of the settings.
+- [M] The overview, and the questions within a window, in the look of the settings.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] A window put away goes into its own button on the panel, not only into the panel.
 - [S] Notifications glide together when one between them goes, and what moves within a program keeps to the speed chosen.
@@ -86,6 +88,7 @@ seen answer sooner goes first.
   a helper process: to be decided.
 - [M] The wire between `vde-dm` and `vde-greeter`, and the greeter under a supervisor.
 - [M] A session started as its person, registered with logind.
+- [S] The desktop to begin chosen at the login screen, among all that are installed (`wayland-sessions`, `xsessions`), KDE and others too. The last one of each person is remembered.
 
 ## 6. Applications
 

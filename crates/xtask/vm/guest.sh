@@ -58,6 +58,10 @@ touch $root/etc/fstab
 echo 0123456789abcdef0123456789abcdef > $root/etc/machine-id
 printf '%s::1::::::\n' root "$(getent passwd "$owner" | cut -d: -f1)" > $root/etc/shadow
 
+if [ "$task" = program ]; then
+    sed -i '2s|::|:'"$(openssl passwd -6 vde)"':|' $root/etc/shadow
+fi
+
 cat > $root/etc/pam.d/vde-vm << END
 account required pam_permit.so
 session required pam_systemd.so
@@ -72,7 +76,7 @@ END
 cat > $root/etc/systemd/system/vde-session.service << END
 [Unit]
 After=systemd-logind.service dbus.service
-Wants=systemd-logind.service dbus.service systemd-udevd.service systemd-udev-trigger.service
+Wants=systemd-logind.service dbus.service polkit-agent-helper.socket systemd-udevd.service systemd-udev-trigger.service
 
 [Service]
 User=$owner

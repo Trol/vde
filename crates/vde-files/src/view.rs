@@ -123,7 +123,7 @@ fn toolbar(files: &Files) -> Element<Message> {
             takes_the_keys: true,
             is_wide: true,
             is_secret: false,
-            selects: None,
+            selects: Some(typed.len()),
             typed: Rc::new(Message::Typed),
             entered: Some(Message::GoToWhatIsTyped),
         })

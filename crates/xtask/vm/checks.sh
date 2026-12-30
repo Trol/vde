@@ -121,7 +121,7 @@ has_heard() {
 }
 
 is_locked() {
-    [ -e "$(echo /run/user/*/wayland-0.locked)" ]
+    [ -S "$(echo /run/user/*/wayland-0)" ] && [ ! -e "$(echo /run/user/*/wayland-0.open)" ]
 }
 
 is_unlocked() {
