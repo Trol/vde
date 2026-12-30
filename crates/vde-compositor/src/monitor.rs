@@ -115,6 +115,26 @@ pub enum Course {
     Refused,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Blamed {
+    Table,
+    Hdr,
+    Pointer,
+    Varying,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Then {
+    TryAgain,
+    GoWithout(Blamed),
+    GiveUp,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Patience {
+    refused_in_a_row: u8,
+}
+
 pub struct Monitor {
     pub rhythm: Rhythm,
     pub scale: Scale,
@@ -150,7 +170,42 @@ pub struct Monitor {
     warmth: Option<f64>,
     was_table_refused: bool,
     takes_otherwise: bool,
+    was_varying_refused: bool,
+    above_at_rest: Option<Above>,
+    patience: Patience,
     output: Output,
+}
+
+impl Blamed {
+    const ALL: [Self; 4] = [Self::Table, Self::Hdr, Self::Pointer, Self::Varying];
+
+    const fn is_told(self) -> &'static str {
+        match self {
+            Self::Table => "the night light is drawn with the pictures from now on",
+            Self::Hdr => "the screen goes without HDR from now on",
+            Self::Pointer => "the pointer is drawn with the rest from now on",
+            Self::Varying => "the refresh stays fixed from now on",
+        }
+    }
+}
+
+impl Patience {
+    const fn after(&mut self, was_ever_lit: bool, blamed: Option<Blamed>) -> Then {
+        const IN_A_ROW: u8 = 3;
+
+        self.refused_in_a_row += 1;
+
+        if was_ever_lit && self.refused_in_a_row < IN_A_ROW {
+            return Then::TryAgain;
+        }
+
+        self.refused_in_a_row = 0;
+
+        match blamed {
+            Some(blamed) => Then::GoWithout(blamed),
+            None => Then::GiveUp,
+        }
+    }
 }
 
 impl Monitor {
@@ -214,6 +269,9 @@ impl Monitor {
             warmth: None,
             was_table_refused: false,
             takes_otherwise: false,
+            was_varying_refused: false,
+            above_at_rest: None,
+            patience: Patience::default(),
             output,
         })
     }
@@ -397,6 +455,7 @@ impl Monitor {
 
     fn choose_a_refresh(&mut self) {
         let variable = self.variable.filter(|_| match self.varies {
+            _ if self.was_varying_refused => false,
             Varies::Always => true,
             Varies::WhenFilled => self.filled.is_some(),
             Varies::Never => false,
@@ -583,62 +642,29 @@ impl Monitor {
         match taken {
             Ok(()) => {}
 
-            Err(error)
-                if matches!(whole, Some(Whole::AsItIs(_)))
-                    && !error.is_for_want_of_the_screen() =>
-            {
-                return Ok(Course::Refused);
-            }
+            Err(error) if error.is_for_want_of_the_screen() => return Err(error.into()),
+            Err(_) if matches!(whole, Some(Whole::AsItIs(_))) => return Ok(Course::Refused),
 
-            Err(error) if self.output.has_new_table() && !error.is_for_want_of_the_screen() => {
-                tracing::warn!(
-                    screen = self.name(),
-                    error = &error as &dyn std::error::Error,
-                    "the night light is drawn with the pictures from now on"
-                );
-                self.was_table_refused = true;
-                self.takes_otherwise = true;
-                self.output.forgets_the_table();
-                self.draw_it_warm();
-                return Ok(Course::Taken);
-            }
+            Err(error) => {
+                let blamed = self.blamed(has_moved);
 
-            Err(error) if self.display.is_hdr() && !error.is_for_want_of_the_screen() => {
-                tracing::warn!(
-                    screen = self.name(),
-                    error = &error as &dyn std::error::Error,
-                    "the screen goes without HDR from now on"
-                );
-                self.was_hdr_refused = true;
-                self.has_changed();
-                return Ok(Course::Taken);
-            }
+                return match self.patience.after(self.was_ever_lit, blamed) {
+                    Then::TryAgain => {
+                        self.has_changed();
+                        Ok(Course::Taken)
+                    }
 
-            Err(error) if has_moved && !error.is_for_want_of_the_screen() => {
-                tracing::warn!(
-                    screen = self.name(),
-                    error = &error as &dyn std::error::Error,
-                    "the pointer is drawn with the rest from now on"
-                );
-                self.above = None;
-                self.is_stale = true;
-                return Ok(Course::Taken);
-            }
+                    Then::GoWithout(blamed) => {
+                        self.goes_without(blamed, &error);
+                        Ok(Course::Taken)
+                    }
 
-            Err(error) if self.varies_now == Some(true) && !error.is_for_want_of_the_screen() => {
-                tracing::warn!(
-                    screen = self.name(),
-                    error = &error as &dyn std::error::Error,
-                    "the refresh stays fixed from now on"
-                );
-                self.variable = None;
-                self.choose_a_refresh();
-                self.has_changed();
-                return Ok(Course::Taken);
+                    Then::GiveUp => Err(error.into()),
+                };
             }
-
-            Err(error) => return Err(error.into()),
         }
+
+        self.patience = Patience::default();
 
         if let (Some(above), Some(next)) = (&mut self.above, &next) {
             above.went_to(next);
@@ -653,6 +679,66 @@ impl Monitor {
         self.rhythm.begins(now, haste);
         self.drawing = ready;
         Ok(Course::Taken)
+    }
+
+    fn blamed(&self, has_moved: bool) -> Option<Blamed> {
+        let is_to_blame = |blamed: &Blamed| match blamed {
+            Blamed::Table => self.output.has_new_table(),
+            Blamed::Hdr => self.display.is_hdr(),
+            Blamed::Pointer => has_moved,
+            Blamed::Varying => self.varies_now == Some(true),
+        };
+
+        Blamed::ALL.into_iter().find(is_to_blame)
+    }
+
+    fn goes_without(&mut self, blamed: Blamed, error: &vde_kms::Error) {
+        tracing::warn!(
+            screen = self.name(),
+            error = error as &dyn std::error::Error,
+            "{}",
+            blamed.is_told()
+        );
+
+        match blamed {
+            Blamed::Table => {
+                self.was_table_refused = true;
+                self.takes_otherwise = true;
+                self.output.forgets_the_table();
+                self.draw_it_warm();
+            }
+
+            Blamed::Hdr => {
+                self.was_hdr_refused = true;
+                self.has_changed();
+            }
+
+            Blamed::Pointer => {
+                self.above_at_rest = self.above.take();
+                self.has_changed();
+            }
+
+            Blamed::Varying => {
+                self.was_varying_refused = true;
+                self.choose_a_refresh();
+                self.has_changed();
+            }
+        }
+    }
+
+    fn gets_another_chance(&mut self) {
+        self.patience = Patience::default();
+        self.above = self.above.take().or_else(|| self.above_at_rest.take());
+
+        if std::mem::take(&mut self.was_varying_refused) {
+            self.choose_a_refresh();
+        }
+
+        if std::mem::take(&mut self.was_table_refused) {
+            self.takes_otherwise = true;
+            self.lay_the_table();
+            self.draw_it_warm();
+        }
     }
 
     pub fn was_drawn(&mut self, now: Duration) {
@@ -699,6 +785,7 @@ impl Monitor {
     }
 
     pub fn was_taken_away(&mut self) {
+        self.gets_another_chance();
         self.drawing = None;
         self.is_stale = true;
         self.comes = None;
@@ -752,8 +839,24 @@ mod tests {
     use vde_render::{Renderer, Writing};
     use vde_theme::Wear;
 
-    use super::{Letterhead, Monitor, Pointers, Wishes};
+    use super::{Blamed, Letterhead, Monitor, Patience, Pointers, Then, Wishes};
     use crate::screen::best_mode;
+
+    #[test]
+    fn a_screen_that_was_lit_costs_nothing_until_it_was_refused_three_times_in_a_row() {
+        let mut patience = Patience::default();
+        let mut after = |was_ever_lit, blamed| patience.after(was_ever_lit, blamed);
+        let hdr = Some(Blamed::Hdr);
+
+        assert_eq!(after(true, hdr), Then::TryAgain);
+        assert_eq!(after(true, hdr), Then::TryAgain);
+        assert_eq!(after(true, hdr), Then::GoWithout(Blamed::Hdr));
+        assert_eq!(after(true, None), Then::TryAgain);
+        assert_eq!(after(true, None), Then::TryAgain);
+        assert_eq!(after(true, None), Then::GiveUp);
+        assert_eq!(after(false, hdr), Then::GoWithout(Blamed::Hdr));
+        assert_eq!(after(false, None), Then::GiveUp);
+    }
 
     #[test]
     #[ignore = "needs a GPU"]

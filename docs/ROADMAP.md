@@ -16,13 +16,6 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [M] Another card is offered to programs, and takes the pictures of the screen, once the first one is unplugged.
-- [M] A card that refuses one picture for a moment does not cost a screen its HDR, its pointer plane or its variable refresh for good, and
-  a screen that fails after its first picture is not lit again without end.
-- [S] A film in HDR that is brighter than the screen is rolled off when it fills the screen too, where it is shown as it is now.
-- [M] Moving, resizing, dragging, copying, menus and tokens asked for with a press that never was are refused: serials are not looked at now.
-- [S] Pointers that name a place and not a way, such as those of virtual machines, reach every screen and not the first alone.
-- [S] Something dragged to a program with an old `wl_data_device` ends for the program it came from too.
 - [S] `vde-files`: a share opened by a name without a password, which is taken for a guest now, and by the next address of a computer where the
   first does not answer.
 - [M] `vde-files`, `vde-settings` and `vde-launcher`: no disk or share is waited for while drawing or typing: what a file is, whether a folder is far away,
@@ -168,7 +161,7 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Which parts the session starts, from the settings.
 - [M] A click on a notification brings up its window, by a token told with `ActivationToken`, and notices with a sound.
 - [M] The portals `Notification` and `Background`, so that programs in a sandbox need no portal of another desktop for them.
-- [L] A keeper of secrets (`org.freedesktop.secrets`) and the portal `Secret`, or one of others started and opened with the session.
+- [L] A keeper of secrets of VDE's own (`org.freedesktop.secrets`) and the portal `Secret`, with no keyring of others.
 - [L] Passkeys for browsers and programs, those in a sandbox too: making one and signing in with it, asked by VDE in a window that names the program and
   the site. By `credentialsd` and `libwebauthn` of Credentials for Linux if they hold, whose portal is still a proposal: to be decided.
 - [M] Passkeys on a security key over USB and NFC: which key to touch, its PIN, how many tries are left, and which account where it holds several.
@@ -208,11 +201,9 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 7. Logging in
 
-- [M] All of PAM asked, its `auth` part too, by a small process of its own that links libpam: second factors, `pam_faillock`, fingers, keys, keyrings and
-  accounts of a directory come with it. It needs an exception to "pure Rust" and is to be decided.
 - [S] A session that cannot be locked, as its account has run out or is not in `/etc/passwd`, says so where the person sees it, and not only in the journal.
-- [M] Logging in with a security key or a finger. The keeper of secrets still opens, or asks for the password once.
-- [M] The keeper of secrets (keyring, KWallet) opened by the password of the login.
+- [M] Logging in with a security key or a finger, by VDE itself. The keeper of secrets still opens, or asks for the password once.
+- [M] The keeper of secrets opened by the password of the login.
 - [M] People who are not in `/etc/passwd`, those of a directory or of systemd-homed.
 - [S] A password that has run out changed at the login screen.
 - [M] Another person logs in while the session of the first one stays open, and one goes from one to the other.

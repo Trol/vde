@@ -6,6 +6,8 @@ use std::{
 use crate::Pointer;
 
 impl Pointer {
+    pub const OWN: &str = "VDE";
+
     pub fn worn(&self) -> String {
         self.theme.clone().unwrap_or_else(Self::usual)
     }
@@ -17,6 +19,14 @@ impl Pointer {
 
 fn usual_among(folders: &[PathBuf], said: Option<String>) -> String {
     const OF_THE_SYSTEM: &str = "default";
+
+    let is_there = folders
+        .iter()
+        .any(|folder| folder.join(Pointer::OWN).join("cursors").is_dir());
+
+    if is_there {
+        return Pointer::OWN.to_owned();
+    }
 
     said.or_else(|| taken_after(folders, OF_THE_SYSTEM))
         .unwrap_or_else(|| OF_THE_SYSTEM.to_owned())
@@ -70,7 +80,7 @@ mod tests {
     use super::usual_among;
 
     #[test]
-    fn the_pointers_that_are_said_are_worn_and_those_of_the_system_where_none_are() {
+    fn the_own_pointers_are_worn_where_they_are_and_those_of_the_system_where_not() {
         let folder = env::temp_dir().join(format!("vde-pointers-{}", process::id()));
         let folders = [folder.clone()];
 
@@ -84,6 +94,10 @@ mod tests {
         assert_eq!(usual_among(&folders, None), "Fine");
         assert_eq!(usual_among(&folders, Some("Said".to_owned())), "Said");
         assert_eq!(usual_among(&[], None), "default");
+
+        fs::create_dir_all(folder.join("VDE/cursors")).unwrap();
+
+        assert_eq!(usual_among(&folders, Some("Said".to_owned())), "VDE");
 
         fs::remove_dir_all(folder).unwrap();
     }

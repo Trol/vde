@@ -9,8 +9,8 @@ use vde_input::Input;
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop, event_created_child,
     protocol::{
-        wl_data_device,
-        wl_data_device_manager::DndAction,
+        wl_data_device::{self, WlDataDevice},
+        wl_data_device_manager::{DndAction, WlDataDeviceManager},
         wl_data_source::{self, WlDataSource},
     },
 };
@@ -369,6 +369,10 @@ struct Dragging {
 }
 
 fn dragging() -> Dragging {
+    dragging_to(Program::clipboard)
+}
+
+fn dragging_to(taken_by: impl Fn(&Program) -> (WlDataDeviceManager, WlDataDevice)) -> Dragging {
     let mut desk = Desk::new();
 
     let mut gives = desk.enter();
@@ -376,7 +380,7 @@ fn dragging() -> Dragging {
 
     let seats = (gives.seat(), takes.seat());
     let (manager, device) = gives.clipboard();
-    let others = takes.clipboard();
+    let others = taken_by(&takes);
     let below = takes.opened(&mut desk, 400, 400);
     let above = gives.opened(&mut desk, 100, 100);
     let source = manager.create_data_source(&gives.handle, ());
@@ -480,6 +484,36 @@ fn what_is_dragged_from_one_program_is_dropped_into_another() {
     assert_eq!(told[told.len() - end.len()..], end);
     assert!(!gives.heard.is_cancelled);
     assert_eq!(desk.areas().len(), 2);
+}
+
+#[test]
+fn what_is_dropped_into_an_older_program_ends_for_the_one_it_came_from() {
+    let Dragging {
+        mut desk,
+        mut gives,
+        mut takes,
+        source: _source,
+        _held,
+    } = dragging_to(|takes| takes.clipboard_of(takes.older(2)));
+
+    desk.point_at(350, 300);
+    desk.talk(&mut takes);
+
+    let offer = takes.heard.dragged_in.clone().unwrap();
+
+    offer.accept(0, Some(TEXT.to_owned()));
+    desk.talk(&mut takes);
+    desk.release(LEFT);
+    desk.talk(&mut takes);
+    offer.destroy();
+    desk.talk(&mut takes);
+    desk.talk(&mut gives);
+
+    assert_eq!(
+        gives.heard.dragged.last_chunk(),
+        Some(&[Dragged::Performed, Dragged::Finished])
+    );
+    assert!(!gives.heard.is_cancelled);
 }
 
 #[test]

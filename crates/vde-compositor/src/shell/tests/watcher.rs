@@ -276,6 +276,14 @@ fn a_title_bar_asks_the_panel_for_the_menu_of_its_window() {
         [("DP-1".to_owned(), origin.x + 10, origin.y + 5 - 768)]
     );
 
+    program.named(&mut desk, "Second");
+    desk.point_at(5, 5);
+    pane.toplevel.show_window_menu(&program.global(), 0, 10, 5);
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+
+    assert_eq!(panel.heard.windows[0].menus.len(), 1);
+
     panel.heard.windows[0].raw.maximize();
     desk.talk(&mut panel);
 

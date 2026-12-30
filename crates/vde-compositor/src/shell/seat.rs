@@ -317,21 +317,8 @@ impl Shell {
             Input::Moved { right, down, bare } => self.move_by((right, down), bare, at),
 
             Input::PointedAt { across, down } => {
-                let home = self.home();
-                let place = (
-                    f64::from(home.origin.x) + across * f64::from(home.size.width),
-                    f64::from(home.origin.y) + down * f64::from(home.size.height),
-                );
-                let before = self.seat.pointed_to.replace(place).unwrap_or(place);
-
-                let by = (place.0 - before.0, place.1 - before.1);
-
-                self.moves_by(by, by, at);
-
-                if self.is_the_pointer_locked() {
-                    self.frame_the_pointers();
-                } else {
-                    self.point_at(place, time);
+                if let Some(whole) = self.whole_desk() {
+                    self.point_at_absolute(whole, (across, down), time);
                 }
             }
 

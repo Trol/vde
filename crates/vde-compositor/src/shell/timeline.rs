@@ -1,6 +1,6 @@
 use std::{os::fd::AsFd, sync::Arc};
 
-use vde_kms::{Timeline, Timelines};
+use vde_kms::Timeline;
 use wayland_protocols::wp::linux_drm_syncobj::v1::server::{
     wp_linux_drm_syncobj_manager_v1::{self, WpLinuxDrmSyncobjManagerV1},
     wp_linux_drm_syncobj_surface_v1::{self, Error as Fault, WpLinuxDrmSyncobjSurfaceV1},
@@ -103,30 +103,30 @@ pub fn agreed(raw: &WpLinuxDrmSyncobjSurfaceV1, change: &mut Change) -> Option<F
     }
 }
 
-impl GlobalDispatch<WpLinuxDrmSyncobjManagerV1, (Audience, Timelines)> for Shell {
+impl GlobalDispatch<WpLinuxDrmSyncobjManagerV1, Audience> for Shell {
     fn bind(
         _: &mut Self,
         _: &DisplayHandle,
         _: &Client,
         new: New<WpLinuxDrmSyncobjManagerV1>,
-        (_, timelines): &(Audience, Timelines),
+        _: &Audience,
         data: &mut DataInit<'_, Self>,
     ) {
-        data.init(new, timelines.clone());
+        data.init(new, ());
     }
 
-    fn can_view(client: Client, (audience, _): &(Audience, Timelines)) -> bool {
+    fn can_view(client: Client, audience: &Audience) -> bool {
         audience.holds(&client)
     }
 }
 
-impl Dispatch<WpLinuxDrmSyncobjManagerV1, Timelines> for Shell {
+impl Dispatch<WpLinuxDrmSyncobjManagerV1, ()> for Shell {
     fn request(
         shell: &mut Self,
         _: &Client,
         raw: &WpLinuxDrmSyncobjManagerV1,
         request: wp_linux_drm_syncobj_manager_v1::Request,
-        timelines: &Timelines,
+        (): &(),
         _: &DisplayHandle,
         data: &mut DataInit<'_, Self>,
     ) {
@@ -150,7 +150,11 @@ impl Dispatch<WpLinuxDrmSyncobjManagerV1, Timelines> for Shell {
             }
 
             wp_linux_drm_syncobj_manager_v1::Request::ImportTimeline { id, fd } => {
-                let timeline = timelines.given(fd.as_fd()).ok().map(Arc::new);
+                let timeline = shell
+                    .timelines
+                    .as_ref()
+                    .and_then(|timelines| timelines.given(fd.as_fd()).ok())
+                    .map(Arc::new);
 
                 if timeline.is_none() {
                     raw.post_error(

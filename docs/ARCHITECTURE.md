@@ -722,7 +722,10 @@ keys from the keyboard.
 - **Nothing is drawn when nothing changed**, and only on the screens where something did. What lies below a window that
   fills a screen, or was put away, changes nothing there.
 - **What fills a screen is shown as it is**, without being drawn again, where its colours are already written as the screen reads them and the plane
-  can read it. Its program is told which layouts those are. A picture the plane refuses is drawn as any other.
+  can read it. Its program is told which layouts those are. A picture the plane refuses is drawn as any other, and so is a film that is said to be
+  brighter than the screen, to be rolled off, unless its program wants its pictures at once as games do.
+- **A serial is not looked at**, as most programs hand on any they have. What it would prove is known better: a window is moved, resized or dragged from only while
+  a button or a finger is down on it, and only the program that is typed into copies, opens menus or gets a token that brings a window up.
 
 ## Installed
 
@@ -770,6 +773,7 @@ The EDID, the colour conversions and the frame clock are VDE's own.
   anything, so this bounds its mistakes and not somebody who took it over.
 - **Only the password is asked for**: `unix_chkpwd` is PAM's helper and not PAM. What an administrator put into the `auth` part of PAM, such as a
   second factor or `pam_faillock`, is not asked, neither at the login screen nor by the lock. Whether the account may log in at all is, by systemd.
+  That is meant so: libpam is C, and fingers, keys and the keeper of secrets are to be VDE's own.
 - `Login` starts a session only after a password was granted, once for each grant; anything out of turn puts it
   back to the start.
 - Every password in the desktop (login, lock, polkit, shares, drives, Wi-Fi and Bluetooth) is held in `Secret`

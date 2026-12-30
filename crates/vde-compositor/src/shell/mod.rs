@@ -336,6 +336,9 @@ pub struct Shell {
     screens: Vec<Screen>,
     arranged: Vec<String>,
     gone: Vec<(Duration, GlobalId)>,
+    drawn_with: Option<GlobalId>,
+    timelines: Option<Timelines>,
+    offers_timelines: bool,
     heads: Heads,
     assembled: Assembled,
     forgotten: Vec<SurfaceId>,
@@ -496,6 +499,9 @@ impl Shell {
             screens: Vec::new(),
             arranged: Vec::new(),
             gone: Vec::new(),
+            drawn_with: None,
+            timelines: None,
+            offers_timelines: false,
             heads: Heads::default(),
             assembled: HashMap::new(),
             forgotten: Vec::new(),
@@ -523,15 +529,23 @@ impl Shell {
         const DRAWN: u32 = 5;
         const TIMELINES: u32 = 1;
 
-        self.handle
-            .create_global::<Self, ZwpLinuxDmabufV1, _>(DRAWN, Arc::new(gpu));
+        let gpu = Arc::new(gpu);
+        let global = self
+            .handle
+            .create_global::<Self, ZwpLinuxDmabufV1, _>(DRAWN, Arc::clone(&gpu));
 
-        if let Some(timelines) = timelines {
-            self.offering.offer_with::<WpLinuxDrmSyncobjManagerV1, _>(
-                &self.handle,
-                TIMELINES,
-                move |audience| (audience, timelines.clone()),
-            );
+        if let Some(before) = self.drawn_with.replace(global) {
+            self.handle.disable_global::<Self>(before.clone());
+            self.gone.push((self.now, before));
+            self.is_advised_by(&gpu);
+        }
+
+        self.timelines = timelines;
+
+        if self.timelines.is_some() && !self.offers_timelines {
+            self.offers_timelines = true;
+            self.offering
+                .offer::<WpLinuxDrmSyncobjManagerV1>(&self.handle, TIMELINES);
         }
     }
 
@@ -815,6 +829,21 @@ impl Shell {
                 self.place(*part, origin, placed);
             }
         }
+    }
+
+    fn is_in_use(&self, window: WindowId) -> bool {
+        let head = |id: WindowId| self.desktop.head_of(id);
+        let is_pointed_at = self
+            .seat
+            .pointed_at
+            .and_then(|surface| self.window_of(surface))
+            .is_some_and(|below| head(below) == head(window));
+
+        is_pointed_at
+            || self
+                .desktop
+                .focused()
+                .is_some_and(|focused| head(focused.id) == head(window))
     }
 
     fn home(&self) -> Rect {

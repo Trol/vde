@@ -215,7 +215,7 @@ impl Shell {
         }
     }
 
-    fn whole_desk(&self) -> Option<Rect> {
+    pub(super) fn whole_desk(&self) -> Option<Rect> {
         let first = self.screens.first()?.area;
 
         let (left, top, right, bottom) = self.screens.iter().fold(

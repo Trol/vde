@@ -200,3 +200,19 @@ fn a_program_that_hears_too_late_of_a_lost_screen_is_not_cut_off() {
 
     assert!(desk.is_heard_by(&mut program));
 }
+
+#[test]
+fn a_pointer_that_names_a_place_reaches_every_screen() {
+    let mut desk = with_two();
+    let place = |desk: &mut Desk, across: f64, down: f64| {
+        desk.hear(Input::PointedAt { across, down });
+
+        let at = desk.shell.pointer().unwrap().at;
+
+        (at.x, at.y)
+    };
+
+    assert_eq!(place(&mut desk, 0.0, 0.0), (0, 0));
+    assert_eq!(place(&mut desk, 0.75, 0.5), (1500, 400));
+    assert_eq!(place(&mut desk, 1.0, 1.0), (1999, 799));
+}

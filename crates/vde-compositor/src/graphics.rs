@@ -23,8 +23,8 @@ use crate::{
     screen::best_mode,
     shapes::Shaped,
     shell::{
-        Attached, Beat, Buffer, Drawn, Gpu, Head, HeadMode, HeadShown, Laid, Look, Piece, Placed,
-        Pointer, Rows, Shell, Stale, SurfaceId, View, Written,
+        Attached, Beat, Buffer, Drawn, Gpu, Haste, Head, HeadMode, HeadShown, Laid, Look, Piece,
+        Placed, Pointer, Rows, Shell, Stale, SurfaceId, View, Written,
     },
     titles::{Titles, cut_of},
 };
@@ -36,6 +36,12 @@ struct Kept {
     picture: Picture,
     written: Option<(Size, bool)>,
     attached: Option<Rc<Attached>>,
+}
+
+#[derive(Debug, Default)]
+struct Failures {
+    last: Option<Duration>,
+    many: usize,
 }
 
 pub struct Graphics {
@@ -50,12 +56,27 @@ pub struct Graphics {
     captures: Captures,
     dark: Vec<Connector>,
     refused: HashMap<String, Vec<Mode>>,
+    failures: HashMap<String, Failures>,
     looks_again: bool,
     needs_clear: bool,
     clear_tries: usize,
     is_ours: bool,
     darkened: HashSet<String>,
     last_number: u64,
+}
+
+impl Failures {
+    fn are_too_many(&mut self, now: Duration) -> bool {
+        const FORGOTTEN_AFTER: Duration = Duration::from_secs(60);
+
+        let is_forgotten = self
+            .last
+            .replace(now)
+            .is_none_or(|last| last + FORGOTTEN_AFTER < now);
+
+        self.many = if is_forgotten { 1 } else { self.many + 1 };
+        self.many >= MOST_TRIES
+    }
 }
 
 impl Graphics {
@@ -395,7 +416,13 @@ impl Graphics {
                         "a screen goes dark"
                     );
 
-                    if !monitor.was_ever_lit() {
+                    let fails_all_the_time = self
+                        .failures
+                        .entry(monitor.name().to_owned())
+                        .or_default()
+                        .are_too_many(now);
+
+                    if !monitor.was_ever_lit() || fails_all_the_time {
                         let refused = self.refused.entry(monitor.name().to_owned()).or_default();
 
                         refused.push(mode);
@@ -469,10 +496,11 @@ impl Graphics {
 
         let filling = shell.what_fills(monitor.name())?;
 
-        if !shell
-            .colours_of(filling)?
-            .is_written_like(&monitor.described())
-        {
+        let (written, screen) = (shell.colours_of(filling)?, monitor.described());
+        let is_too_bright = shell.haste_of(filling) == Haste::AtTheBeat
+            && written.is_said_to_be_brighter_than(&screen);
+
+        if !written.is_written_like(&screen) || is_too_bright {
             return None;
         }
 
@@ -736,6 +764,7 @@ impl Graphics {
 
         has_changed |= !before.is_empty() || self.dark != dark;
         self.dark = dark;
+        self.forget_the_refused_of_those_unplugged();
         drop(before);
 
         if has_changed {
@@ -749,12 +778,25 @@ impl Graphics {
         has_changed
     }
 
+    fn forget_the_refused_of_those_unplugged(&mut self) {
+        let here: HashSet<&str> = self
+            .monitors
+            .iter()
+            .map(Monitor::name)
+            .chain(self.dark.iter().map(|dark| dark.name.as_str()))
+            .collect();
+
+        self.refused.retain(|name, _| here.contains(name.as_str()));
+        self.failures.retain(|name, _| here.contains(name.as_str()));
+    }
+
     pub fn looks_again(&mut self) -> bool {
         std::mem::take(&mut self.looks_again)
     }
 
     pub fn forgets_what_was_refused(&mut self) {
         self.refused.clear();
+        self.failures.clear();
     }
 
     pub fn heads(&self) -> impl Iterator<Item = Head> {
@@ -837,6 +879,7 @@ impl Graphics {
             captures: Captures::default(),
             dark,
             refused: HashMap::new(),
+            failures: HashMap::new(),
             looks_again: false,
             needs_clear: false,
             clear_tries: 0,
@@ -946,11 +989,21 @@ fn after_clear(outcome: &vde_kms::Result<()>, tries: usize) -> AfterClear {
 
 #[cfg(test)]
 mod tests {
-    use std::{io, path::PathBuf};
+    use std::{io, path::PathBuf, time::Duration};
 
     use vde_kms::Error;
 
-    use super::{AfterClear, MOST_TRIES, after_clear};
+    use super::{AfterClear, Failures, MOST_TRIES, after_clear};
+
+    #[test]
+    fn a_screen_that_fails_again_and_again_is_not_lit_the_same_way_without_end() {
+        let mut failures = Failures::default();
+        let mut fails_at = |second| failures.are_too_many(Duration::from_secs(second));
+
+        assert_eq!([1, 2, 3].map(&mut fails_at), [false; 3]);
+        assert!(fails_at(4));
+        assert!(!fails_at(100));
+    }
 
     fn refused(kind: io::ErrorKind) -> vde_kms::Result<()> {
         Err(Error::Commit {

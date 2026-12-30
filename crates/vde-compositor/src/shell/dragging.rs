@@ -551,11 +551,11 @@ impl Dispatch<WlDataOffer, Offered> for Shell {
             .dropped
             .take_if(|(_, over)| over.offers.contains(offer));
 
-        if let Some((source, _)) = dropped
-            && source.version() >= ACTS_SINCE
-            && offer.version() >= ACTS_SINCE
-        {
-            source.cancelled();
+        match dropped {
+            Some((source, _)) if source.version() < ACTS_SINCE => {}
+            Some((source, _)) if offer.version() < ACTS_SINCE => source.dnd_finished(),
+            Some((source, _)) => source.cancelled(),
+            None => {}
         }
     }
 }

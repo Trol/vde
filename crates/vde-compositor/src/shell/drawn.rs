@@ -306,6 +306,19 @@ impl Shell {
             .unwrap_or_default()
     }
 
+    pub(super) fn is_advised_by(&mut self, gpu: &Arc<Gpu>) {
+        for advised in &mut self.advised {
+            let screen = self
+                .filling
+                .iter()
+                .find(|(_, filling)| **filling == advised.surface)
+                .and_then(|(screen, _)| self.shown_as_they_are.get(screen));
+
+            advised.gpu = Arc::clone(gpu);
+            gpu.tell(&advised.raw, screen.map_or(&[], Vec::as_slice));
+        }
+    }
+
     pub(super) fn advise_what_fills(&mut self) {
         let filling: HashMap<String, SurfaceId> = self
             .screens

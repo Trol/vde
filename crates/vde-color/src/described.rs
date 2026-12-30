@@ -104,6 +104,12 @@ impl Described {
         brightest / self.nits.white
     }
 
+    pub fn is_said_to_be_brighter_than(&self, screen: &Self) -> bool {
+        const HARDLY_SEEN: f64 = 1.05;
+
+        self.brightest.is_some() && self.most_light() > screen.most_light() * HARDLY_SEEN
+    }
+
     pub fn is_written_like(&self, other: &Self) -> bool {
         self.primaries == other.primaries
             && self.signal == other.signal
@@ -252,5 +258,14 @@ mod tests {
         assert_eq!(Described::SRGB.most_light(), 1.0);
         assert!(graded.is_written_like(&film));
         assert!(!film.is_written_like(&Described::SRGB));
+        assert!(!film.is_said_to_be_brighter_than(&graded));
+        assert!(!graded.is_said_to_be_brighter_than(&graded));
+
+        let brighter = Described {
+            brightest: Some(1000.0),
+            ..film
+        };
+
+        assert!(brighter.is_said_to_be_brighter_than(&graded));
     }
 }

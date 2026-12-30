@@ -69,6 +69,7 @@ enum Course {
 
 struct Server {
     graphics: Vec<Graphics>,
+    offers: Option<DeviceId>,
     inputs: HashMap<DeviceId, Device>,
     shortcuts: Shortcuts,
     lit: Lights,
@@ -154,6 +155,7 @@ impl Server {
 
         let mut server = Self {
             graphics,
+            offers: None,
             inputs: HashMap::new(),
             shortcuts: Shortcuts::default(),
             lit: Lights::default(),
@@ -434,6 +436,8 @@ impl Server {
         if has_changed {
             self.tell_screens();
         }
+
+        self.offer_the_gpu_that_is_left();
     }
 
     fn find_the_screens(&self, wishes: &Wishes) -> Vec<Option<Found>> {
@@ -455,6 +459,7 @@ impl Server {
 
     fn take_a_card_anew(&mut self, device: DeviceId) {
         self.graphics.retain(|graphics| graphics.id != device);
+        self.offers.take_if(|offers| *offers == device);
         self.seen.remove(&device);
 
         if let Err(error) = self.control.let_go(device) {
@@ -573,9 +578,14 @@ impl Server {
     }
 
     fn offer_the_gpu(&mut self) -> Result<()> {
-        let Some(graphics) = self.graphics.first() else {
+        let Some(graphics) = self
+            .graphics
+            .first()
+            .filter(|first| self.offers != Some(first.id))
+        else {
             return Ok(());
         };
+        let offers = graphics.id;
         let timelines = Timelines::of(&graphics.card).unwrap_or_else(|error| {
             tracing::warn!(
                 error = &error as &dyn std::error::Error,
@@ -591,8 +601,18 @@ impl Server {
         }
 
         self.wayland.shell.captures_with(device, layouts);
+        self.offers = Some(offers);
 
         Ok(())
+    }
+
+    fn offer_the_gpu_that_is_left(&mut self) {
+        if let Err(error) = self.offer_the_gpu() {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "programs draw with the graphics card there was"
+            );
+        }
     }
 
     fn screens(&self) -> usize {
@@ -923,7 +943,9 @@ impl Server {
 
                 if self.graphics_of(device).is_some() {
                     self.graphics.retain(|graphics| graphics.id != device);
+                    self.offers.take_if(|offers| *offers == device);
                     self.tell_screens();
+                    self.offer_the_gpu_that_is_left();
                 }
             }
 

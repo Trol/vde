@@ -906,7 +906,7 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
                 }
             }
 
-            xdg_toplevel::Request::ShowWindowMenu { x, y, .. } => {
+            xdg_toplevel::Request::ShowWindowMenu { x, y, .. } if shell.is_in_use(*window) => {
                 let bar = shell.toplevels.get(window).map_or(0, Toplevel::bar);
 
                 shell.show_the_menu_of(

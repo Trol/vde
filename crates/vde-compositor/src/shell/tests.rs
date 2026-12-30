@@ -358,9 +358,11 @@ impl Desk {
     }
 
     fn point_at(&mut self, x: i32, y: i32) {
+        let whole = self.shell.whole_desk().unwrap();
+
         self.hear(Input::PointedAt {
-            across: f64::from(x) / 1000.0,
-            down: f64::from(y) / 800.0,
+            across: f64::from(x - whole.origin.x) / f64::from(whole.size.width),
+            down: f64::from(y - whole.origin.y) / f64::from(whole.size.height),
         });
     }
 
@@ -404,6 +406,20 @@ impl Program {
         self.connection
             .protocol_error()
             .map(|error| (error.object_interface, error.code))
+    }
+
+    fn older<I: Proxy + 'static>(&self, version: u32) -> I
+    where
+        Heard: Dispatch<I, ()>,
+    {
+        let (name, ..) = self
+            .heard
+            .globals
+            .iter()
+            .find(|(_, interface, _)| interface == I::interface().name)
+            .unwrap();
+
+        self.registry.bind(*name, version, &self.handle, ())
     }
 
     fn global<I: Proxy + 'static>(&self) -> I
@@ -470,7 +486,10 @@ impl Program {
     }
 
     fn clipboard(&self) -> (WlDataDeviceManager, WlDataDevice) {
-        let manager: WlDataDeviceManager = self.global();
+        self.clipboard_of(self.global())
+    }
+
+    fn clipboard_of(&self, manager: WlDataDeviceManager) -> (WlDataDeviceManager, WlDataDevice) {
         let device = manager.get_data_device(&self.global(), &self.handle, ());
 
         (manager, device)
@@ -2082,6 +2101,44 @@ fn a_program_is_told_which_layouts_a_gpu_takes_and_refused_others() {
 }
 
 #[test]
+fn a_program_hears_of_another_gpu_once_the_first_one_is_gone_and_goes_on_with_both() {
+    const TILED: Layout = Layout {
+        modifier: 1234,
+        ..PLAIN
+    };
+
+    let mut desk = Desk::with_a_gpu(None);
+    let mut program = desk.enter();
+
+    let surface = program.surface();
+    let gpu: ZwpLinuxDmabufV1 = program.global();
+    let _feedback = gpu.get_surface_feedback(&surface, &program.handle, ());
+
+    desk.talk(&mut program);
+    program.heard.told.clear();
+
+    let other = DeviceNumber {
+        major: 226,
+        minor: 129,
+    };
+
+    desk.shell
+        .draws_with(Gpu::new(other, vec![TILED]).unwrap(), None);
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.told, [(TILED.format, TILED.modifier)]);
+
+    let _other: ZwpLinuxDmabufV1 = program.global();
+
+    program
+        .params(256, 0, DmaBuf::LINEAR)
+        .create(8, 4, DmaBuf::XRGB8888, Flags::empty());
+    desk.talk(&mut program);
+
+    assert!(program.fault().is_none());
+}
+
+#[test]
 fn a_picture_of_a_gpu_that_is_none_cuts_its_program_off() {
     let breaks: [(u32, Breaks); 7] = [
         (0, |program| {
@@ -2361,10 +2418,7 @@ fn a_window_is_told_the_scale_of_the_screen_it_is_on() {
     assert_eq!(program.heard.whole_scales, [2, 2]);
     assert_eq!(desk.areas(), [Rect::new(300, 270, 200, 100)]);
 
-    desk.hear(Input::PointedAt {
-        across: 310.0 / 800.0,
-        down: 280.0 / 640.0,
-    });
+    desk.point_at(310, 280);
     desk.press(LEFT);
     pane.toplevel._move(&program.global(), 0);
     desk.talk(&mut program);
