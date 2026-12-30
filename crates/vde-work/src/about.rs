@@ -9,7 +9,7 @@ use std::{
 use rustix::process::{getgroups, getuid};
 use serde::{Deserialize, Serialize};
 
-use crate::copying::Going;
+use crate::{copying::Going, words};
 
 const OF_A_BLOCK: u64 = 512;
 
@@ -87,11 +87,11 @@ impl May {
     const WRITE: u32 = 2;
     const RUN: u32 = 1;
 
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Nothing => "No access",
-            Self::Read => "Can view",
-            Self::Change => "Can view and change",
+            Self::Nothing => words::may_nothing(),
+            Self::Read => words::may_read(),
+            Self::Change => words::may_change(),
         }
     }
 

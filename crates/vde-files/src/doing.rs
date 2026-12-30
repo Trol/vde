@@ -13,6 +13,7 @@ use vde_toolkit::{
     Desk, wayland,
     widgets::{Entry, Icon, Question},
 };
+use vde_words::common;
 use vde_work::{
     About, Allowed, Bin, Clash, Done, Going, May, Outcome, Told, Trouble, Way, Weight, Whose, Why,
     Work, checked_name, is_a_bin, is_on_the_same_drive, name_of,
@@ -23,7 +24,7 @@ use crate::{
     files::{Files, Message},
     properties::{Asked, Properties},
     seen::Step,
-    view,
+    view, words,
 };
 
 #[derive(Clone, Debug)]
@@ -79,9 +80,8 @@ impl Clashing {
 
 pub struct Running {
     pub number: u64,
-    pub name: &'static str,
     pub told: Option<Told>,
-    work: Work,
+    pub work: Work,
     going: Option<Arc<Going>>,
     cut: Option<Cut>,
     was_stopped: bool,
@@ -107,17 +107,17 @@ pub struct Doing {
 impl Naming {
     pub fn asked(&self) -> String {
         match self {
-            Self::Anew(path) => format!("A new name for {}", name_of(path)),
-            Self::AFolder => "Name the new folder".to_owned(),
-            Self::AFile => "Name the new file".to_owned(),
+            Self::Anew(path) => words::naming_anew(name_of(path)),
+            Self::AFolder => words::naming_folder().to_owned(),
+            Self::AFile => words::naming_file().to_owned(),
         }
     }
 
     fn at_first(&self) -> String {
         match self {
             Self::Anew(path) => name_of(path),
-            Self::AFolder => "New folder".to_owned(),
-            Self::AFile => "New file.txt".to_owned(),
+            Self::AFolder => words::naming_default_folder().to_owned(),
+            Self::AFile => words::naming_default_file().to_owned(),
         }
     }
 
@@ -267,7 +267,7 @@ impl Files {
 
         if about.all.is_empty() {
             self.doing.properties = None;
-            desk.say("That is not there any more");
+            desk.say(words::gone_now());
             return;
         }
 
@@ -340,12 +340,12 @@ impl Files {
 
         desk.ask(
             Question::new(
-                "Stop what is going on and close?".to_owned(),
-                "What is half done is taken back.".to_owned(),
-                "Stop and close",
+                words::leave_title().to_owned(),
+                words::leave_about().to_owned(),
+                words::leave_accept(),
                 Message::Do(Deed::LeaveAnyway),
             )
-            .or("Not now"),
+            .or(common::not_now()),
         );
     }
 
@@ -474,7 +474,6 @@ impl Files {
             helper.does(number, work.clone());
             self.doing.running.push(Running {
                 number,
-                name: work.name(),
                 told: None,
                 work,
                 going: None,
@@ -491,7 +490,6 @@ impl Files {
 
         self.doing.running.push(Running {
             number,
-            name: work.name(),
             told: None,
             work: work.clone(),
             going: Some(Arc::clone(&going)),
@@ -660,15 +658,15 @@ impl Files {
 
         if !unbinned.is_empty() {
             let asked = match unbinned.as_slice() {
-                [path] => format!("{} cannot be put in the bin", name_of(path)),
-                several => format!("{} things cannot be put in the bin", several.len()),
+                [path] => words::unbinned_one(name_of(path)),
+                several => words::unbinned_many(several.len() as u64),
             };
 
             desk.ask(
                 Question::new(
                     asked,
-                    "Delete it for good instead? This cannot be undone.".to_owned(),
-                    "Delete",
+                    words::unbinned_about().to_owned(),
+                    common::delete(),
                     Message::Do(Deed::Start(Work::Delete(unbinned))),
                 )
                 .unless_sure(),
@@ -770,20 +768,20 @@ impl Files {
             marked: None,
         };
         let mut ways = vec![
-            entry(Icon::Arrow, "Move here", Way::Move),
-            entry(Icon::Copy, "Copy here", Way::Copy),
+            entry(Icon::Arrow, words::drop_move(), Way::Move),
+            entry(Icon::Copy, words::drop_copy(), Way::Copy),
         ];
 
         if !is_on_the_same_drive(first, into) {
             ways.reverse();
         }
 
-        ways.push(entry(Icon::Together, "Link here", Way::Link));
+        ways.push(entry(Icon::Together, words::drop_link(), Way::Link));
 
         let nothing = Entry {
             means: Message::Do(Deed::NotNow),
             icon: Icon::Close,
-            text: "Nothing".to_owned(),
+            text: words::drop_nothing().to_owned(),
             about: String::new(),
             chords: Vec::new(),
             marked: None,
@@ -809,15 +807,15 @@ impl Files {
     fn ask_to_delete(&self, paths: Vec<PathBuf>, desk: &mut Desk<Message>) {
         let asked = match paths.as_slice() {
             [] => return,
-            [path] => format!("Delete {} for good?", self.shown_name_of(path)),
-            several => format!("Delete {} things for good?", several.len()),
+            [path] => words::delete_one(self.shown_name_of(path)),
+            several => words::delete_many(several.len() as u64),
         };
 
         desk.ask(
             Question::new(
                 asked,
-                "This cannot be undone.".to_owned(),
-                "Delete",
+                words::delete_about().to_owned(),
+                common::delete(),
                 Message::Do(Deed::Start(Work::Delete(paths))),
             )
             .unless_sure(),
@@ -835,7 +833,7 @@ impl Files {
     fn undo(&mut self, desk: &mut Desk<Message>) {
         match self.doing.undone.pop() {
             Some(done) => self.start_now(Work::Undo(done), desk),
-            None => desk.say("There is nothing to undo"),
+            None => desk.say(words::undo_nothing()),
         }
     }
 }
@@ -894,18 +892,15 @@ fn ask_whether_to_replace_for_good(way: Way, failed: &[Trouble], desk: &mut Desk
         .collect();
     let asked = match all.as_slice() {
         [] => return,
-        [(by, _)] => format!("There is no bin for the {} that is there", name_of(by)),
-        several => format!(
-            "There is no bin for {} of those that are there",
-            several.len()
-        ),
+        [(by, _)] => words::no_bin_one(name_of(by)),
+        several => words::no_bin_many(several.len() as u64),
     };
 
     desk.ask(
         Question::new(
             asked,
-            "Replace it for good? What was there cannot be brought back.".to_owned(),
-            "Replace",
+            words::no_bin_about().to_owned(),
+            words::clashing_replace(),
             Message::Do(Deed::ReplaceForGood(way, all)),
         )
         .unless_sure(),

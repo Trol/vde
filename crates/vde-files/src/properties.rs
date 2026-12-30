@@ -13,6 +13,7 @@ use vde_toolkit::{
     Choice, Desk, Dialog, Drawn, Element, Offer, Offers, Said, Setting, Text, Tone,
     widgets::{Icon, Question, Rect, Size, Sketch},
 };
+use vde_words::{common, sized};
 use vde_work::{Allowed, May, One, Space, UNKNOWN, Whose, can_be_run, spelled, title_of};
 
 use crate::{
@@ -21,7 +22,8 @@ use crate::{
     files::{Files, Message},
     pictures::Wanted,
     plugged,
-    telling::{dated, grouped, sized},
+    telling::dated,
+    words,
 };
 
 const WIDE: f32 = 440.0;
@@ -117,12 +119,12 @@ impl Files {
 
             Asked::ApplyInside => desk.ask(
                 Question::new(
-                    "Give everything inside the same permissions?".to_owned(),
-                    "Every file and folder in it is changed.".to_owned(),
-                    "Apply",
+                    words::properties_apply_title().to_owned(),
+                    words::properties_apply_title_about().to_owned(),
+                    words::properties_apply(),
                     Message::Do(Deed::AllowInside),
                 )
-                .or("Not now"),
+                .or(common::not_now()),
             ),
 
             Asked::OpenAlways(kind, program) => self.make_usual(&kind, &program, desk),
@@ -158,9 +160,9 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
         body
     };
     let tabs = [
-        ("General", Tab::General),
-        ("Permissions", Tab::Permissions),
-        ("Details", Tab::Details),
+        (words::properties_tab_general(), Tab::General),
+        (words::properties_tab_permissions(), Tab::Permissions),
+        (words::properties_tab_details(), Tab::Details),
     ];
     let switcher = Element::Switcher(
         tabs.iter()
@@ -180,7 +182,7 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
     let key = format!("properties {} {:?}", files.doing.about.number, shown.tab);
 
     Some(Dialog {
-        title: "Properties".to_owned(),
+        title: words::menu_properties().to_owned(),
         icon: Icon::Info,
         view: Element::close(vec![
             told.head(),
@@ -259,7 +261,7 @@ impl Told<'_> {
             .chain(shares)
             .filter(|(at, _)| path.starts_with(at))
             .max_by_key(|(at, _)| at.as_os_str().len())
-            .map_or_else(|| "This computer".to_owned(), |(_, name)| name)
+            .map_or_else(|| words::place_this_computer().to_owned(), |(_, name)| name)
     }
 
     fn title(&self) -> String {
@@ -267,7 +269,7 @@ impl Told<'_> {
             Some(one) => self
                 .drive_at(&one.path)
                 .unwrap_or_else(|| title_of(&one.path)),
-            None => format!("{} things", self.all().len()),
+            None => words::properties_things(self.all().len() as u64),
         }
     }
 
@@ -276,30 +278,29 @@ impl Told<'_> {
 
         if let Some(one) = self.only() {
             if self.is_a_drive() {
-                return "Drive".to_owned();
+                return words::drive_label().to_owned();
             }
 
             return match (named, &one.points_to) {
-                (Some(named), Some(_)) => format!("Link to {}", named.to_lowercase()),
+                (Some(named), Some(_)) => words::kind_link_to(named.to_lowercase()),
                 (named, _) => named.unwrap_or_default(),
             };
         }
 
-        let folders = self.all().iter().filter(|one| one.is_folder).count();
-        let files = self.all().len() - folders;
+        let folders = self.all().iter().filter(|one| one.is_folder).count() as u64;
+        let files = self.all().len() as u64 - folders;
 
-        let counted = [(folders, "folder"), (files, "file")]
-            .into_iter()
-            .filter(|(count, _)| *count > 0)
-            .map(|(count, what)| plural(count as u64, what))
-            .collect::<Vec<_>>()
-            .join(" and ");
+        let counted = match (folders, files) {
+            (0, files) => words::properties_files_count(files),
+            (folders, 0) => words::properties_folders_count(folders),
+            (folders, files) => words::properties_folders_and_files(files, folders),
+        };
 
         match named {
             Some(_) if self.are_folders() => counted,
-            Some(named) => format!("{counted}, {named}"),
+            Some(named) => words::properties_of_kind(named, counted),
             None if self.shown.kind().is_some() => counted,
-            None => format!("{counted}, of several kinds"),
+            None => words::properties_of_several_kinds(counted),
         }
     }
 
@@ -451,9 +452,12 @@ impl Told<'_> {
         let mut rows = Vec::new();
 
         if let Some(folder) = about.shared(|one| one.path.parent().map(Path::to_path_buf)) {
-            rows.extend(folder.map(|folder| copied("Where", folder)));
+            rows.extend(folder.map(|folder| copied(words::properties_where(), folder)));
         } else {
-            rows.push(said("Where", "Several places"));
+            rows.push(said(
+                words::properties_where(),
+                words::properties_several_places(),
+            ));
         }
 
         if self.holds_folders() {
@@ -464,17 +468,20 @@ impl Told<'_> {
 
         let weight = about.weight;
         let size = match weight.bytes {
-            0 if !about.is_counted => "Counting".to_owned(),
+            0 if !about.is_counted => words::properties_counting().to_owned(),
             bytes => so_far(sized(bytes), about.is_counted),
         };
 
-        rows.push(said("Size", size));
+        rows.push(said(words::sort_size(), size));
 
         if let Some(one) = self.only() {
-            rows.push(said("Changed", self.dated(one.changed)));
+            rows.push(said(words::sort_changed(), self.dated(one.changed)));
 
             if !self.is_a_picture() {
-                rows.extend(one.made.map(|made| said("Created", self.dated(made))));
+                rows.extend(
+                    one.made
+                        .map(|made| said(words::sort_created(), self.dated(made))),
+                );
             }
         }
 
@@ -489,19 +496,18 @@ impl Told<'_> {
         let themselves = self.all().iter().filter(|one| one.is_folder).count() as u64;
 
         let folders = about.weight.folders.saturating_sub(themselves);
-        let text = format!(
-            "{}, {}",
-            plural(about.weight.files, "file"),
-            plural(folders, "folder")
+        let text = words::properties_holds_summary(
+            words::properties_files_count(about.weight.files),
+            words::properties_folders_count(folders),
         );
         let still = if about.is_counted {
             ""
         } else {
-            "Still counting"
+            words::properties_still_counting()
         };
 
         Element::setting(
-            "Holds",
+            words::properties_holds(),
             still,
             Setting::Said(Said {
                 is_working: !about.is_counted,
@@ -540,18 +546,18 @@ impl Told<'_> {
             .collect();
 
         all.push(Offer {
-            text: "Another program…".to_owned(),
+            text: words::properties_another_program().to_owned(),
             picture: None,
             means: Message::ChooseAProgram(self.files.doing.about.paths()),
         });
 
         Some(Element::setting(
-            "Opens with",
+            words::properties_opens_with(),
             "",
             Setting::Offers(Offers {
                 all,
                 chosen,
-                unless_chosen: "Nothing yet".to_owned(),
+                unless_chosen: words::properties_nothing_yet().to_owned(),
             }),
             None,
         ))
@@ -563,12 +569,12 @@ impl Told<'_> {
 
     fn owner_in_words(&self, owner: Option<u32>) -> String {
         let Some(owner) = owner else {
-            return "Several people".to_owned();
+            return words::properties_several_people().to_owned();
         };
         let name = self.files.doing.about.people.of(owner);
 
         if owner == getuid().as_raw() {
-            format!("{name} (you)")
+            words::properties_owner_you(name)
         } else {
             name
         }
@@ -576,7 +582,7 @@ impl Told<'_> {
 
     fn group_in_words(&self, group: Option<u32>) -> String {
         group.map_or_else(
-            || "Several groups".to_owned(),
+            || words::properties_several_groups().to_owned(),
             |group| self.files.doing.about.groups.of(group),
         )
     }
@@ -591,8 +597,8 @@ impl Told<'_> {
     fn may_in_words(&self, whose: Whose) -> &'static str {
         match self.may_of(whose) {
             Some(Some(may)) => may.name(),
-            Some(None) => "Something else",
-            None => "Differs",
+            Some(None) => words::properties_something_else(),
+            None => words::properties_differs(),
         }
     }
 
@@ -613,13 +619,18 @@ impl Told<'_> {
         let control = self.may_offers(Whose::Owner);
 
         if self.files.admin.helper().is_none() {
-            return Element::setting("Owner", self.owner_in_words(owner), control, None);
+            return Element::setting(
+                words::detail_owner(),
+                self.owner_in_words(owner),
+                control,
+                None,
+            );
         }
 
         let people = self.files.doing.about.people_to_choose();
 
         Element::Offering {
-            name: "Owner".to_owned(),
+            name: words::detail_owner().to_owned(),
             about: Offers {
                 chosen: people.iter().position(|(_, number)| owner == Some(*number)),
                 unless_chosen: self.owner_in_words(owner),
@@ -636,7 +647,7 @@ impl Told<'_> {
         let groups = self.files.doing.about.groups_to_choose();
 
         Element::Offering {
-            name: "Group".to_owned(),
+            name: words::properties_group().to_owned(),
             about: Offers {
                 chosen: groups.iter().position(|(_, number)| group == Some(*number)),
                 unless_chosen: self.group_in_words(group),
@@ -656,15 +667,27 @@ impl Told<'_> {
         let mode = about.shared(|one| one.mode);
         let numbers = Setting::Said(Said {
             is_code: true,
-            ..Said::of(mode.map_or_else(|| "Differs".to_owned(), numbers_of))
+            ..Said::of(mode.map_or_else(|| words::properties_differs().to_owned(), numbers_of))
         });
-        let numbers = Element::setting("In numbers", "", numbers, None);
+        let numbers = Element::setting(words::properties_in_numbers(), "", numbers, None);
 
         if !self.may_change() {
             let others = [
-                ("Owner", self.owner_in_words(owner), Whose::Owner),
-                ("Group", self.group_in_words(group), Whose::Group),
-                ("Everyone else", String::new(), Whose::Others),
+                (
+                    words::detail_owner(),
+                    self.owner_in_words(owner),
+                    Whose::Owner,
+                ),
+                (
+                    words::properties_group(),
+                    self.group_in_words(group),
+                    Whose::Group,
+                ),
+                (
+                    words::properties_everyone_else(),
+                    String::new(),
+                    Whose::Others,
+                ),
             ];
             let mut rows: Vec<Element<Message>> = others
                 .into_iter()
@@ -682,17 +705,22 @@ impl Told<'_> {
         let mut rows = vec![
             self.owner_row(owner),
             self.group_row(group),
-            Element::setting("Everyone else", "", self.may_offers(Whose::Others), None),
+            Element::setting(
+                words::properties_everyone_else(),
+                "",
+                self.may_offers(Whose::Others),
+                None,
+            ),
         ];
 
         if self.are_folders() {
             let apply = mode.map(|_| Message::Do(Deed::Properties(Asked::ApplyInside)));
 
             rows.push(Element::setting(
-                "Apply to everything inside",
-                "Give it all the same permissions",
+                words::properties_apply_inside(),
+                words::properties_apply_inside_about(),
                 Setting::Press {
-                    text: "Apply…".to_owned(),
+                    text: words::properties_apply_more().to_owned(),
                     means: apply,
                 },
                 None,
@@ -700,7 +728,7 @@ impl Told<'_> {
         }
 
         rows.push(Element::setting(
-            "Advanced",
+            words::properties_advanced(),
             "",
             Setting::Folds {
                 is_open: self.shown.is_advanced,
@@ -713,10 +741,14 @@ impl Told<'_> {
             if !self.holds_folders() {
                 let is_run = about.shared(|one| can_be_run(one.mode));
                 let turned = Message::Do(Deed::Allow(Allowed::ToBeRun(is_run != Some(true))));
-                let differs = if is_run.is_none() { "Differs" } else { "" };
+                let differs = if is_run.is_none() {
+                    words::properties_differs()
+                } else {
+                    ""
+                };
 
                 rows.push(Element::setting(
-                    "Run as a program",
+                    words::properties_run_as_program(),
                     differs,
                     Setting::Switch {
                         is_on: is_run == Some(true),
@@ -732,14 +764,9 @@ impl Told<'_> {
         let mut parts = vec![Element::Snug(rows)];
 
         if self.only().is_none() {
-            let all = match self.all().len() {
-                2 => "both".to_owned(),
-                count => format!("all {}", in_a_word(count)),
-            };
-
             parts.push(Element::gap(4.0));
             parts.push(Element::Text(Text {
-                text: format!("What you change here is changed for {all}."),
+                text: words::properties_changed_for_all(self.all().len() as u64),
                 size: Size::Small,
                 tone: Tone::Faint,
                 is_bold: false,
@@ -753,7 +780,10 @@ impl Told<'_> {
         let mut parts = Vec::new();
 
         if let Some(to) = self.only().and_then(|one| one.points_to.clone()) {
-            parts.push(Element::Snug(vec![copied("Points to", to)]));
+            parts.push(Element::Snug(vec![copied(
+                words::properties_points_to(),
+                to,
+            )]));
         }
 
         if self.is_a_drive() {
@@ -776,7 +806,7 @@ impl Told<'_> {
         }
 
         if !heading.is_empty() {
-            parts.push(headed("File"));
+            parts.push(headed(words::properties_file()));
         }
 
         parts.push(Element::Snug(self.of_the_file()));
@@ -797,7 +827,7 @@ impl Told<'_> {
                 .facts
                 .formatted_as
                 .as_ref()
-                .map(|formatted| said("Formatted as", formatted)),
+                .map(|formatted| said(words::drive_formatted_as(), formatted)),
         );
         Element::Snug(rows)
     }
@@ -831,26 +861,28 @@ impl Told<'_> {
                 )
                 .ok()?;
 
-                Some(format!(
-                    "{}, {}",
+                Some(words::date_at(
                     self.files.dates.date_in_full(day),
-                    self.files.dates.time(time)
+                    self.files.dates.time(time),
                 ))
             });
 
             let told = [
-                ("Dimensions", shot.size.map(dimensions)),
-                ("Camera", shot.camera()),
-                ("Lens", shot.lens.clone()),
-                ("Exposure", Some(exposure).filter(|text| !text.is_empty())),
-                ("Taken", taken),
+                (words::properties_dimensions(), shot.size.map(dimensions)),
+                (words::properties_camera(), shot.camera()),
+                (words::properties_lens(), shot.lens.clone()),
+                (
+                    words::properties_exposure(),
+                    Some(exposure).filter(|text| !text.is_empty()),
+                ),
+                (words::properties_taken(), taken),
             ];
 
             rows.extend(
                 told.into_iter()
                     .filter_map(|(name, text)| Some(said(name, text?))),
             );
-            return ("Picture", rows);
+            return (words::properties_picture(), rows);
         }
 
         if let Some(media) = &facts.media {
@@ -860,21 +892,28 @@ impl Told<'_> {
                 .is_some_and(|kind| kind.starts_with("video/"));
             let sound = (!media.sound.is_empty()).then(|| media.sound.join(", "));
             let told = [
-                ("Artist", media.artist.clone()),
-                ("Album", media.album.clone()),
+                (words::properties_artist(), media.artist.clone()),
+                (words::properties_album(), media.album.clone()),
                 (
-                    "Length",
+                    words::properties_length(),
                     media.length.map(|length| lasting(length.as_secs())),
                 ),
-                ("Dimensions", media.size.map(dimensions)),
-                ("Sound", sound),
+                (words::properties_dimensions(), media.size.map(dimensions)),
+                (common::sound(), sound),
             ];
 
             rows.extend(
                 told.into_iter()
                     .filter_map(|(name, text)| Some(said(name, text?))),
             );
-            return (if is_a_film { "Film" } else { "Music" }, rows);
+            return (
+                if is_a_film {
+                    words::properties_film()
+                } else {
+                    words::properties_music()
+                },
+                rows,
+            );
         }
 
         ("", rows)
@@ -887,32 +926,35 @@ impl Told<'_> {
 
         if let Some(one) = self.only() {
             if is_a_picture {
-                rows.extend(one.made.map(|made| said("Created", self.dated(made))));
+                rows.extend(
+                    one.made
+                        .map(|made| said(words::sort_created(), self.dated(made))),
+                );
             }
 
-            rows.push(said("Last opened", self.dated(one.read)));
+            rows.push(said(words::properties_last_opened(), self.dated(one.read)));
         }
 
         let on_the_drive = match about.weight.on_the_drive {
-            0 if !about.is_counted => "Counting".to_owned(),
+            0 if !about.is_counted => words::properties_counting().to_owned(),
             bytes => so_far(sized(bytes), about.is_counted),
         };
 
-        rows.push(said("Size on the drive", on_the_drive));
+        rows.push(said(words::properties_size_on_drive(), on_the_drive));
 
         if is_a_picture {
             return rows;
         }
 
         if let Some(first) = self.all().first() {
-            rows.push(said("Drive", self.drive_of(&first.path)));
+            rows.push(said(words::drive_label(), self.drive_of(&first.path)));
         }
 
         rows.extend(
             self.shown
                 .facts
                 .space
-                .map(|space| said("Free on it", sized(space.free))),
+                .map(|space| said(words::properties_free_on_it(), sized(space.free))),
         );
         rows
     }
@@ -929,15 +971,19 @@ pub fn said(name: &str, text: impl Into<String>) -> Element<Message> {
 pub fn how_full(space: Space) -> Option<Element<Message>> {
     (space.whole > 0).then_some(())?;
 
-    let used = format!(
-        "{} of {}",
+    let used = words::status_used_of(
         sized(space.whole.saturating_sub(space.free)),
-        sized(space.whole)
+        sized(space.whole),
     );
-    let free = format!("{} free", sized(space.free));
+    let free = words::status_free(sized(space.free));
 
     Some(Element::close(vec![
-        Element::setting("Used", free, Setting::Said(Said::of(used)), None),
+        Element::setting(
+            words::properties_used(),
+            free,
+            Setting::Said(Said::of(used)),
+            None,
+        ),
         Element::Progress(space.full()),
     ]))
 }
@@ -988,25 +1034,8 @@ fn so_far(size: String, is_counted: bool) -> String {
     if is_counted {
         size
     } else {
-        format!("{size} so far")
+        words::properties_size_so_far(size)
     }
-}
-
-fn plural(count: u64, what: &str) -> String {
-    let ending = if count == 1 { "" } else { "s" };
-
-    format!("{} {what}{ending}", grouped(count))
-}
-
-fn in_a_word(count: usize) -> String {
-    const WORDS: [&str; 8] = [
-        "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-    ];
-
-    count
-        .checked_sub(3)
-        .and_then(|place| WORDS.get(place))
-        .map_or_else(|| grouped(count as u64), |word| (*word).to_owned())
 }
 
 fn numbers_of(mode: u32) -> String {
@@ -1039,16 +1068,16 @@ fn opened_to((top, bottom): (u32, u32)) -> String {
 fn in_tenths(number: f64) -> String {
     let tenths = (number * 10.0).round() / 10.0;
 
-    format!("{tenths}")
+    vde_words::numbers().shortest(tenths, 1)
 }
 
 fn lasting(seconds: u64) -> String {
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
 
     match (hours, minutes) {
-        (0, 0) => format!("{seconds} s"),
-        (0, _) => format!("{minutes} min {seconds} s"),
-        _ => format!("{hours} h {minutes} min"),
+        (0, 0) => words::properties_lasting_seconds(seconds),
+        (0, _) => words::properties_lasting_minutes_seconds(minutes, seconds),
+        _ => words::properties_lasting_hours_minutes(hours, minutes),
     }
 }
 

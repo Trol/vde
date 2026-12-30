@@ -18,6 +18,7 @@ use vde_toolkit::{
     sheet::Reach,
     widgets::{Icon, Number, Size},
 };
+use vde_words::{common, numbers, sized};
 use vde_work::{
     Clash, Entry, Error as WorkError, checked_name, is_a_bin, is_far_away, name_of, spelled,
     title_of,
@@ -36,7 +37,8 @@ use crate::{
     seen::{Listing, Step},
     shares::{Field, Net, Stage, is_let_go_here},
     sizes,
-    telling::{counted, sized, when},
+    telling::{counted, when},
+    words,
 };
 
 pub const ARRANGING: &str = "arranging";
@@ -64,7 +66,7 @@ struct Shown {
 
 pub fn of(files: &Files) -> Element<Message> {
     if files.own.is_open() {
-        return files.own.view("Files", settings);
+        return files.own.view(common::files(), settings);
     }
 
     const BESIDE: f32 = 10.0;
@@ -76,12 +78,9 @@ pub fn of(files: &Files) -> Element<Message> {
 
     if is_admin {
         head.push(Element::row(vec![
-            Element::toned(
-                "You are the administrator: what you change here may break this computer",
-                Tone::Warning,
-            ),
+            Element::toned(words::admin_banner(), Tone::Warning),
             Element::Spread,
-            Element::button("Stop", Message::Admin(Asking::Stop)),
+            Element::button(common::stop(), Message::Admin(Asking::Stop)),
         ]));
     }
 
@@ -116,7 +115,14 @@ pub fn of(files: &Files) -> Element<Message> {
 }
 
 fn settings(rows: &mut Rows<'_, Message>) {
-    const SHOWN_AS: [(&str, Arranged); 2] = [("Icons", Arranged::Grid), ("A list", Arranged::List)];
+    let shown_as: [(&str, Arranged); 2] = [
+        (words::menu_icons(), Arranged::Grid),
+        (words::menu_a_list(), Arranged::List),
+    ];
+    let sorted_choices: Vec<(&str, config::Sorted)> = SORTED
+        .into_iter()
+        .map(|(name, sorted)| (name(), sorted))
+        .collect();
 
     let reach = |arranged, step| {
         let (least, most) = sizes::bounds(arranged);
@@ -133,42 +139,42 @@ fn settings(rows: &mut Rows<'_, Message>) {
     let sheet = &mut rows.sheet;
 
     let shown = vec![
-        sheet.choice("Shown as", "", &SHOWN_AS, |settings| {
+        sheet.choice(words::settings_shown_as(), "", &shown_as, |settings| {
             &mut settings.files.arranged
         }),
-        sheet.number("Size of the icons", "", of_icons, |settings| {
+        sheet.number(words::settings_icon_size(), "", of_icons, |settings| {
             &mut settings.files.icon_size
         }),
-        sheet.number("Icons in a list", "", of_rows, |settings| {
+        sheet.number(words::settings_list_icons(), "", of_rows, |settings| {
             &mut settings.files.row_size
         }),
-        sheet.switch("Previews of pictures", "", |settings| {
+        sheet.switch(words::settings_previews(), "", |settings| {
             &mut settings.files.shows_previews
         }),
         sheet.switch(
-            "Hidden files",
-            "Shown fainter than the others",
+            words::settings_hidden(),
+            words::settings_hidden_about(),
             |settings| &mut settings.files.shows_hidden,
         ),
     ];
     let sorted = vec![
         sheet.choice(
-            "Sorted by",
-            "Where a folder has none of its own",
-            &SORTED,
+            words::settings_sorted_by(),
+            words::settings_sorted_by_about(),
+            &sorted_choices,
             |settings| &mut settings.files.sorted,
         ),
-        sheet.switch("The other way around", "", |settings| {
+        sheet.switch(words::menu_other_way_around(), "", |settings| {
             &mut settings.files.is_falling
         }),
-        sheet.switch("Folders first", "", |settings| {
+        sheet.switch(words::menu_folders_first(), "", |settings| {
             &mut settings.files.puts_folders_first
         }),
     ];
 
-    sheet.group("Files and folders", shown);
-    sheet.group("Order", sorted);
-    sheet.group("Text", text);
+    sheet.group(words::settings_group_files(), shown);
+    sheet.group(words::settings_group_order(), sorted);
+    sheet.group(words::settings_group_text(), text);
 }
 
 fn toolbar(files: &Files) -> Element<Message> {
@@ -181,7 +187,7 @@ fn toolbar(files: &Files) -> Element<Message> {
         Element::Typing(Typing {
             key: "path".to_owned(),
             text: typed.clone(),
-            unless_typed: "Type a path".to_owned(),
+            unless_typed: words::toolbar_type_path().to_owned(),
             icon: Some(Icon::Folder),
             takes_the_keys: true,
             is_wide: true,
@@ -193,7 +199,7 @@ fn toolbar(files: &Files) -> Element<Message> {
         Element::Typing(Typing {
             key: "sought".to_owned(),
             text: sought.clone(),
-            unless_typed: format!("Find in {}", title_of(seen.path())),
+            unless_typed: words::toolbar_find_in(title_of(seen.path())),
             icon: Some(Icon::Search),
             takes_the_keys: true,
             is_wide: true,
@@ -206,11 +212,15 @@ fn toolbar(files: &Files) -> Element<Message> {
         Element::Crumbs(crumbs(seen.path(), files), Some(Message::TypeAPath))
     };
     let seeking = match seen.sought {
-        Some(_) => (Icon::Close, Message::StopTyping, "Stop finding"),
+        Some(_) => (
+            Icon::Close,
+            Message::StopTyping,
+            words::toolbar_stop_finding(),
+        ),
         None => (
             Icon::Search,
             Message::Seek(String::new()),
-            "Find in this folder",
+            words::toolbar_find_in_folder(),
         ),
     };
     let arranged = |icon, arranged| (icon, Message::Arrange(Arranging::As(arranged)));
@@ -231,14 +241,14 @@ fn toolbar(files: &Files) -> Element<Message> {
     );
 
     Element::row(vec![
-        step(Icon::Back, Step::Back, "Back"),
-        step(Icon::Arrow, Step::Forward, "Forward"),
-        Element::icon(Icon::Above, above).told("The folder above"),
+        step(Icon::Back, Step::Back, words::toolbar_back()),
+        step(Icon::Arrow, Step::Forward, words::toolbar_forward()),
+        Element::icon(Icon::Above, above).told(words::toolbar_folder_above()),
         path,
         Element::icon(seeking.0, Some(seeking.1)).told(seeking.2),
         shown_as,
         Element::icon(Icon::Sliders, None)
-            .told("How files are shown")
+            .told(words::menu_how_shown())
             .raises(ARRANGING),
     ])
 }
@@ -304,18 +314,18 @@ fn places(files: &Files) -> Element<Message> {
 
     let groups = [
         (
-            "Places",
+            words::group_places(),
             own.iter().map(|place| of_a_place(place, false)).collect(),
         ),
         (
-            "Favourites",
+            words::group_favourites(),
             favourites
                 .iter()
                 .map(|place| of_a_place(place, true))
                 .collect(),
         ),
         (
-            "Drives",
+            words::group_drives(),
             [this_computer(files)]
                 .into_iter()
                 .chain(
@@ -328,7 +338,7 @@ fn places(files: &Files) -> Element<Message> {
                 .collect(),
         ),
         (
-            "Network",
+            common::network(),
             files
                 .shares
                 .joined
@@ -337,7 +347,7 @@ fn places(files: &Files) -> Element<Message> {
                 .chain(files.shares.around.iter().map(neighbour_of))
                 .chain([Element::Spot(Spot::of(
                     Icon::Plus,
-                    "Connect to a share",
+                    words::share_connect(),
                     Message::Net(Net::Connect),
                 ))])
                 .collect::<Vec<_>>(),
@@ -388,7 +398,7 @@ fn this_computer(files: &Files) -> Element<Message> {
         full,
         is_chosen: is_a_part_of_the_computer(files),
         menu: Some(Rc::new(menus::of_this_computer)),
-        ..Spot::of(Icon::Drive, "This computer", Message::Go(root))
+        ..Spot::of(Icon::Drive, words::place_this_computer(), Message::Go(root))
     })
     .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
 }
@@ -422,7 +432,7 @@ fn drive_of(files: &Files, drive: &Drive) -> Element<Message> {
 }
 
 fn name_of_a_share(files: &Files, share: &Joined) -> String {
-    format!("{} on {}", share.share, files.shares.called(&share.host))
+    words::share_on(files.shares.called(&share.host), &share.share)
 }
 
 fn share_of(files: &Files, share: &Joined) -> Element<Message> {
@@ -473,22 +483,22 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
 
     let mut parts = match &visit.stage {
         Stage::Address => vec![
-            Element::heading("Connect to a share"),
+            Element::heading(words::share_connect()),
             field(Field::Address, &visit.typed, "smb://computer/share", true),
         ],
 
         Stage::Asking | Stage::Joining => vec![
             Element::heading(host),
-            small("Waiting for an answer…".to_owned()),
+            small(words::share_waiting().to_owned()),
         ],
 
         Stage::Login => vec![
-            Element::heading(format!("{host} asks who you are")),
-            field(Field::Name, &visit.login.name, "Name", false),
+            Element::heading(words::share_asks_who(host)),
+            field(Field::Name, &visit.login.name, common::name(), false),
             Element::Secret(SecretTyping {
                 key: "visiting Password".to_owned(),
                 text: visit.login.password.clone(),
-                unless_typed: "Password".to_owned(),
+                unless_typed: words::share_password().to_owned(),
                 icon: Some(Icon::Lock),
                 takes_the_keys: true,
                 is_wide: true,
@@ -500,7 +510,7 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
 
         Stage::Shares(shares) if shares.is_empty() => vec![
             Element::heading(host),
-            small("It shares nothing with you.".to_owned()),
+            small(words::share_empty().to_owned()),
         ],
 
         Stage::Shares(shares) => std::iter::once(Element::heading(host))
@@ -525,12 +535,12 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
 
     let mut answers = vec![
         Element::Spread,
-        Element::button("Not now", Message::Do(Deed::NotNow)),
+        Element::button(common::not_now(), Message::Do(Deed::NotNow)),
     ];
 
     if matches!(visit.stage, Stage::Address | Stage::Login) {
         answers.push(Element::Button(Button {
-            text: "Connect".to_owned(),
+            text: common::connect().to_owned(),
             icon: None,
             is_main: true,
             means: goes_on.clone(),
@@ -553,11 +563,11 @@ pub fn unlocking(files: &Files) -> Option<Leaf<Message>> {
 
     Some(Leaf {
         view: Element::column(vec![
-            Element::heading(format!("The password of {}", plugged::name_of(drive))),
+            Element::heading(words::drive_password_of(plugged::name_of(drive))),
             Element::Secret(SecretTyping {
                 key: "unlocking".to_owned(),
                 text: secret.clone(),
-                unless_typed: "Password".to_owned(),
+                unless_typed: words::share_password().to_owned(),
                 icon: Some(Icon::Lock),
                 takes_the_keys: true,
                 is_wide: true,
@@ -567,9 +577,9 @@ pub fn unlocking(files: &Files) -> Option<Leaf<Message>> {
             }),
             Element::row(vec![
                 Element::Spread,
-                Element::button("Not now", Message::Do(Deed::NotNow)),
+                Element::button(common::not_now(), Message::Do(Deed::NotNow)),
                 Element::Button(Button {
-                    text: "Open it".to_owned(),
+                    text: words::drive_open_it().to_owned(),
                     icon: None,
                     is_main: true,
                     means: done,
@@ -625,11 +635,11 @@ fn heads(files: &Files) -> Element<Message> {
     let details = columns_shown(&by).into_iter().filter_map(|(detail, wide)| {
         let (text, _, sorted) = DETAILS.iter().find(|(_, known, _)| *known == detail)?;
 
-        Some(head(text, *sorted, Some((detail, wide))))
+        Some(head(text(), *sorted, Some((detail, wide))))
     });
 
     Element::Heads(
-        std::iter::once(head(name, by_name, None))
+        std::iter::once(head(name(), by_name, None))
             .chain(details)
             .collect(),
     )
@@ -646,9 +656,9 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
     if seen.listing.order.is_empty() {
         let told = match (&seen.asked, &seen.sought) {
             (Some(_), _) => "",
-            (None, Some(_)) => "Nothing here is called that",
-            (None, None) if seen.listing.folder.entries.is_empty() => "This folder is empty",
-            (None, None) => "This folder holds only hidden files",
+            (None, Some(_)) => words::folder_none_found(),
+            (None, None) if seen.listing.folder.entries.is_empty() => words::folder_empty(),
+            (None, None) => words::folder_only_hidden(),
         };
 
         return Element::scrolled(
@@ -800,8 +810,8 @@ impl Shown {
                 let kind = self.listing.folder.kind_of(entry);
 
                 match (entry.is_broken, entry.is_link) {
-                    (true, _) => "Broken link".to_owned(),
-                    (false, true) => format!("Link to {}", kind.to_lowercase()),
+                    (true, _) => words::kind_broken_link().to_owned(),
+                    (false, true) => words::kind_link_to(kind.to_lowercase()),
                     (false, false) => kind.to_owned(),
                 }
             }
@@ -874,19 +884,18 @@ fn told_below(files: &Files) -> Element<Message> {
 
     let told = if chosen.is_empty() {
         if seen.asked.is_some() && seen.listing.folder.entries.is_empty() {
-            "Reading…".to_owned()
+            words::folder_reading().to_owned()
         } else {
             counted(whole)
         }
     } else {
         let files_alone = || chosen.iter().filter(|entry| !entry.is_folder);
         let size = files_alone().map(|entry| entry.size).sum();
-        let of_all = format!("{} of {whole} chosen", chosen.len());
 
         if files_alone().next().is_none() {
-            of_all
+            words::status_chosen(chosen.len() as u64, whole as u64)
         } else {
-            format!("{of_all} · {}", sized(size))
+            words::status_chosen_size(chosen.len() as u64, sized(size), whole as u64)
         }
     };
     let free = seen
@@ -894,14 +903,14 @@ fn told_below(files: &Files) -> Element<Message> {
         .folder
         .space
         .filter(|space| space.whole > 0)
-        .map(|space| format!("{} free", sized(space.free)))
+        .map(|space| words::status_free(sized(space.free)))
         .unwrap_or_default();
 
     let mut parts = vec![small(told), Element::Spread, small(free)];
 
     if files.is_in_the_bin() && !seen.listing.order.is_empty() {
         parts.push(Element::button(
-            "Empty the bin",
+            words::status_empty_bin(),
             Message::Do(Deed::EmptyTheBin),
         ));
     }
@@ -916,11 +925,14 @@ fn going(running: &Running) -> Option<Element<Message>> {
     let share = told.done as f32 / told.whole.max(1) as f32;
 
     Some(Element::row(vec![
-        small(format!("{} {}", running.name, told.name)),
+        small(running.work.going_on(&told.name)),
         Element::Spread,
-        small(format!("{:.0} %", share * 100.0)),
+        small(words::status_percent(
+            numbers().whole((share * 100.0).round() as u64),
+        )),
         Element::at_most(WIDE, Element::Progress(share)),
-        Element::icon(Icon::Close, Some(Message::Do(Deed::Stop(running.number)))).told("Stop"),
+        Element::icon(Icon::Close, Some(Message::Do(Deed::Stop(running.number))))
+            .told(common::stop()),
     ]))
 }
 
@@ -950,7 +962,7 @@ pub fn naming(files: &Files) -> Option<Leaf<Message>> {
         Element::Typing(Typing {
             key: "naming".to_owned(),
             text: files.doing.typed.clone(),
-            unless_typed: "A name".to_owned(),
+            unless_typed: words::naming_hint().to_owned(),
             icon: None,
             takes_the_keys: true,
             is_wide: true,
@@ -961,14 +973,14 @@ pub fn naming(files: &Files) -> Option<Leaf<Message>> {
     ];
 
     if matches!(checked, Err(WorkError::TooLong { .. })) {
-        parts.push(Element::toned("That name is too long", Tone::Danger));
+        parts.push(Element::toned(words::naming_too_long(), Tone::Danger));
     }
 
     parts.push(Element::row(vec![
         Element::Spread,
-        Element::button("Not now", Message::Do(Deed::NotNow)),
+        Element::button(common::not_now(), Message::Do(Deed::NotNow)),
         Element::Button(Button {
-            text: "Done".to_owned(),
+            text: words::naming_done().to_owned(),
             icon: None,
             is_main: true,
             means: done,
@@ -987,8 +999,8 @@ pub fn clashing(files: &Files) -> Option<Leaf<Message>> {
 
     let there = files.doing.clashing.as_ref()?.clashes();
     let asked = match there.as_slice() {
-        [path] => format!("{} is there already", name_of(path)),
-        several => format!("{} of these are there already", several.len()),
+        [path] => words::clashing_one(name_of(path)),
+        several => words::clashing_many(several.len() as u64),
     };
     let decide = |clash| Message::Do(Deed::Decide(clash));
     let mut parts = vec![Element::heading(asked)];
@@ -1004,27 +1016,23 @@ pub fn clashing(files: &Files) -> Option<Leaf<Message>> {
         );
 
         if left > 0 {
-            parts.push(Element::toned(format!("and {left} more"), Tone::Faint));
+            parts.push(Element::toned(
+                words::clashing_and_more(left as u64),
+                Tone::Faint,
+            ));
         }
     }
 
-    parts.push(Element::prose(
-        "Folders are joined unless both are kept. What is replaced goes to the bin.",
-        Tone::Faint,
-    ));
+    parts.push(Element::prose(words::clashing_about(), Tone::Faint));
     parts.push(Element::row(vec![
-        Element::button("Not now", Message::Do(Deed::NotNow)),
+        Element::button(common::not_now(), Message::Do(Deed::NotNow)),
         Element::Spread,
         Element::button(
-            if there.len() == 1 {
-                "Leave it"
-            } else {
-                "Leave those"
-            },
+            words::clashing_leave(there.len() as u64),
             decide(Clash::Skip),
         ),
-        Element::button("Replace", decide(Clash::Replace)),
-        Element::main_button("Keep both", decide(Clash::KeepBoth)),
+        Element::button(words::clashing_replace(), decide(Clash::Replace)),
+        Element::main_button(words::clashing_keep_both(), decide(Clash::KeepBoth)),
     ]));
 
     Some(Leaf {
@@ -1043,11 +1051,11 @@ pub fn troubles(files: &Files) -> Leaf<Message> {
 
     Leaf {
         view: Element::column(vec![
-            Element::heading(format!("{} things could not be done", troubles.len())),
+            Element::heading(words::troubles_heading(troubles.len() as u64)),
             Element::scrolled("troubles", Element::column(lines)),
             Element::row(vec![
                 Element::Spread,
-                Element::main_button("Well", Message::Do(Deed::NotNow)),
+                Element::main_button(words::troubles_well(), Message::Do(Deed::NotNow)),
             ]),
         ]),
         wide: 520.0,
@@ -1071,23 +1079,29 @@ pub fn arranging(files: &Files) -> Leaf<Message> {
     };
     let sorted = SORTED
         .into_iter()
-        .map(|(name, sorted)| (name.to_owned(), arrange(Arranging::By(sorted))))
+        .map(|(name, sorted)| (name().to_owned(), arrange(Arranging::By(sorted))))
         .collect();
     let (smallest, largest) = sizes::bounds(by.arranged);
 
     let mut parts = vec![
         choice(
-            "Shown as",
+            words::settings_shown_as(),
             vec![
-                ("Icons".to_owned(), arrange(Arranging::As(Arranged::Grid))),
-                ("A list".to_owned(), arrange(Arranging::As(Arranged::List))),
+                (
+                    words::menu_icons().to_owned(),
+                    arrange(Arranging::As(Arranged::Grid)),
+                ),
+                (
+                    words::menu_a_list().to_owned(),
+                    arrange(Arranging::As(Arranged::List)),
+                ),
             ],
             Some(usize::from(by.arranged == Arranged::List)),
         ),
         Element::Setting {
             name: match by.arranged {
-                Arranged::Grid => "Size of the icons",
-                Arranged::List => "Size of the rows",
+                Arranged::Grid => words::settings_icon_size(),
+                Arranged::List => words::settings_row_size(),
             }
             .to_owned(),
             about: String::new(),
@@ -1111,28 +1125,28 @@ pub fn arranging(files: &Files) -> Leaf<Message> {
         },
         Element::Parting,
         choice(
-            "Sorted by",
+            words::settings_sorted_by(),
             sorted,
             SORTED.iter().position(|(_, sorted)| *sorted == by.sorted),
         ),
         Element::row(vec![
-            switch("The other way around", by.is_falling, Arranging::Falling),
             switch(
-                "Folders first",
+                words::menu_other_way_around(),
+                by.is_falling,
+                Arranging::Falling,
+            ),
+            switch(
+                words::menu_folders_first(),
                 by.puts_folders_first,
                 Arranging::FoldersFirst,
             ),
         ]),
-        switch(
-            "Sort this folder on its own",
-            is_on_its_own,
-            Arranging::OnItsOwn,
-        ),
+        switch(words::menu_sort_own(), is_on_its_own, Arranging::OnItsOwn),
         Element::Parting,
         Element::row(vec![
-            switch("Hidden files", by.shows_hidden, Arranging::Hidden),
+            switch(words::settings_hidden(), by.shows_hidden, Arranging::Hidden),
             switch(
-                "Previews of pictures",
+                words::settings_previews(),
                 by.shows_previews,
                 Arranging::Previews,
             ),
@@ -1142,7 +1156,7 @@ pub fn arranging(files: &Files) -> Leaf<Message> {
     if files.chooser.is_none() {
         parts.extend([
             Element::Parting,
-            Element::link("All settings of Files", OwnAsked::Open.into()),
+            Element::link(words::settings_all(), OwnAsked::Open.into()),
         ]);
     }
 
@@ -1182,15 +1196,15 @@ pub fn opening(files: &Files) -> Leaf<Message> {
         .filter(|program| !is_able.contains_key(program.id.as_str()));
     let kind = files.mimes.name_of(&opening.kind);
     let asked = match opening.files.as_slice() {
-        [file] => format!("Open {} with", name_of(file)),
-        several => format!("Open {} files with", several.len()),
+        [file] => words::opening_one_with(name_of(file)),
+        several => words::opening_many_with(several.len() as u64),
     };
     let mut programs = Vec::new();
 
     if !able.is_empty() {
-        programs.push(heading("Made for it"));
+        programs.push(heading(words::opening_made_for_it()));
         programs.extend(able.iter().map(|program| item(program)));
-        programs.push(heading("All programs"));
+        programs.push(heading(words::opening_all_programs()));
     }
 
     programs.extend(others.map(item));
@@ -1202,9 +1216,9 @@ pub fn opening(files: &Files) -> Leaf<Message> {
             Element::Parting,
             Element::switch(
                 if opening.kind == FOLDER {
-                    "Always open folders with it".to_owned()
+                    words::opening_always_folders().to_owned()
                 } else {
-                    format!("Always, for every {}", kind.to_lowercase())
+                    words::opening_always_kind(kind.to_lowercase())
                 },
                 opening.is_usual,
                 Message::MakeItUsual(!opening.is_usual),

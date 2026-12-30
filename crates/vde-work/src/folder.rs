@@ -18,7 +18,7 @@ use crate::{
     bin::{self, About, Bin},
     copying::is_a_part,
     error::{Error, Result},
-    said,
+    said, words,
 };
 
 pub const UNKNOWN: &str = "application/octet-stream";
@@ -241,11 +241,11 @@ pub fn name_of(path: &Path) -> String {
 
 pub fn title_of(path: &Path) -> String {
     if bin::holds(path) {
-        "Bin".to_owned()
+        words::title_bin().to_owned()
     } else if path.parent().is_none() {
-        "This computer".to_owned()
+        words::title_this_computer().to_owned()
     } else if env::home_dir().is_some_and(|home| home == path) {
-        "Home".to_owned()
+        words::title_home().to_owned()
     } else {
         name_of(path)
     }

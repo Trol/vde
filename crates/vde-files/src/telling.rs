@@ -1,45 +1,14 @@
 use jiff::{Timestamp, ZonedDateTime};
 use vde_dates::Dates;
+use vde_words::common;
 
-pub fn sized(bytes: u64) -> String {
-    const UNITS: [&str; 6] = ["B", "kB", "MB", "GB", "TB", "PB"];
-
-    let mut left = bytes as f64;
-    let mut unit = 0;
-
-    while left >= 999.5 && unit + 1 < UNITS.len() {
-        left /= 1000.0;
-        unit += 1;
-    }
-
-    if unit > 0 && left < 9.95 {
-        format!("{left:.1} {}", UNITS[unit])
-    } else {
-        format!("{left:.0} {}", UNITS[unit])
-    }
-}
+use crate::words;
 
 pub fn counted(items: usize) -> String {
     match items {
-        0 => "Empty".to_owned(),
-        1 => "1 item".to_owned(),
-        items => format!("{items} items"),
+        0 => common::empty().to_owned(),
+        items => common::items(items as u64),
     }
-}
-
-pub fn grouped(number: u64) -> String {
-    let digits = number.to_string();
-    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
-
-    for (place, digit) in digits.chars().enumerate() {
-        if place > 0 && (digits.len() - place) % 3 == 0 {
-            grouped.push(',');
-        }
-
-        grouped.push(digit);
-    }
-
-    grouped
 }
 
 pub fn dated(second: i64, now: &ZonedDateTime, dates: &Dates) -> String {
@@ -50,11 +19,11 @@ pub fn dated(second: i64, now: &ZonedDateTime, dates: &Dates) -> String {
     let (day, time) = (then.date(), dates.time(then.time()));
 
     if day == now.date() {
-        format!("Today, {time}")
+        words::today_at(time)
     } else if Some(day) == now.date().yesterday().ok() {
-        format!("Yesterday, {time}")
+        words::yesterday_at(time)
     } else {
-        format!("{}, {time}", dates.date_in_full(day))
+        words::date_at(dates.date_in_full(day), time)
     }
 }
 
@@ -66,11 +35,11 @@ pub fn when(second: i64, now: &ZonedDateTime, dates: &Dates) -> String {
     let (day, time) = (then.date(), dates.time(then.time()));
 
     if day == now.date() {
-        format!("Today, {time}")
+        words::today_at(time)
     } else if Some(day) == now.date().yesterday().ok() {
-        format!("Yesterday, {time}")
+        words::yesterday_at(time)
     } else if day.year() == now.year() {
-        format!("{} {time}", dates.day_and_month_in_short(day))
+        words::short_date_at(dates.day_and_month_in_short(day), time)
     } else {
         dates.date_in_short(day)
     }
@@ -81,34 +50,7 @@ mod tests {
     use jiff::{civil::date, tz::TimeZone};
     use vde_dates::Dates;
 
-    use super::{dated, grouped, sized, when};
-
-    #[test]
-    fn a_size_is_told_with_two_or_three_digits() {
-        for (bytes, told) in [
-            (0, "0 B"),
-            (999, "999 B"),
-            (1000, "1.0 kB"),
-            (9_960, "10 kB"),
-            (999_600, "1.0 MB"),
-            (123_456_789, "123 MB"),
-            (4_000_000_000_000, "4.0 TB"),
-        ] {
-            assert_eq!(sized(bytes), told);
-        }
-    }
-
-    #[test]
-    fn a_count_is_told_with_its_thousands_apart() {
-        for (number, told) in [
-            (7, "7"),
-            (999, "999"),
-            (1284, "1,284"),
-            (12_000_000, "12,000,000"),
-        ] {
-            assert_eq!(grouped(number), told);
-        }
-    }
+    use super::{dated, when};
 
     #[test]
     fn a_day_that_is_not_near_is_told_in_full() {

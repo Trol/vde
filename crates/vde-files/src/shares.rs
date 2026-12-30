@@ -13,7 +13,7 @@ use vde_work::{ToJoin, Trouble};
 
 use crate::{
     files::{Files, Message, told},
-    view,
+    view, words,
 };
 
 #[derive(Clone, Debug)]
@@ -247,7 +247,7 @@ impl Files {
                 });
             }
 
-            Net::IsLetGo(Ok(at)) => desk.say(format!("{} is let go", vde_work::name_of(&at))),
+            Net::IsLetGo(Ok(at)) => desk.say(words::share_let_go(vde_work::name_of(&at))),
             Net::IsLetGo(Err(trouble)) => desk.say(trouble.told),
         }
     }
@@ -370,10 +370,7 @@ impl Files {
         if !shut.wants_a_login {
             self.reach(Stage::Address, Some(shut.told));
         } else if has_tried {
-            self.reach(
-                Stage::Login,
-                Some("That name and password do not open it".to_owned()),
-            );
+            self.reach(Stage::Login, Some(words::share_wrong_login().to_owned()));
         } else {
             self.reach(Stage::Login, None);
         }

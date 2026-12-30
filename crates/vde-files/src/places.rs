@@ -8,6 +8,8 @@ use vde_programs::{own_folder_said_in, own_folders};
 use vde_toolkit::widgets::Icon;
 use vde_work::{Bin, name_of};
 
+use crate::words;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
     pub path: PathBuf,
@@ -91,31 +93,55 @@ fn bookmarks() -> PathBuf {
 }
 
 fn own(home: &Path, said: &str) -> Vec<Place> {
-    const KNOWN: [(&str, &str, &str, Icon); 7] = [
-        ("XDG_DESKTOP_DIR", "Desktop", "user-desktop", Icon::Screen),
+    type Label = fn() -> &'static str;
+
+    const KNOWN: [(&str, &str, Label, &str, Icon); 7] = [
+        (
+            "XDG_DESKTOP_DIR",
+            "Desktop",
+            words::place_desktop,
+            "user-desktop",
+            Icon::Screen,
+        ),
         (
             "XDG_DOCUMENTS_DIR",
             "Documents",
+            words::place_documents,
             "folder-documents",
             Icon::File,
         ),
         (
             "XDG_DOWNLOAD_DIR",
             "Downloads",
+            words::place_downloads,
             "folder-download",
             Icon::Fetch,
         ),
-        ("XDG_MUSIC_DIR", "Music", "folder-music", Icon::Music),
+        (
+            "XDG_MUSIC_DIR",
+            "Music",
+            words::place_music,
+            "folder-music",
+            Icon::Music,
+        ),
         (
             "XDG_PICTURES_DIR",
             "Pictures",
+            words::place_pictures,
             "folder-pictures",
             Icon::Image,
         ),
-        ("XDG_VIDEOS_DIR", "Videos", "folder-videos", Icon::Strip),
+        (
+            "XDG_VIDEOS_DIR",
+            "Videos",
+            words::place_videos,
+            "folder-videos",
+            Icon::Strip,
+        ),
         (
             "XDG_PUBLICSHARE_DIR",
             "Public",
+            words::place_public,
             "folder-publicshare",
             Icon::Person,
         ),
@@ -127,21 +153,28 @@ fn own(home: &Path, said: &str) -> Vec<Place> {
         icon,
         sign,
     };
-    let of_the_person = KNOWN.into_iter().filter_map(|(key, name, icon, sign)| {
-        let path = own_folder_said_in(said, home, key, name);
+    let of_the_person = KNOWN
+        .into_iter()
+        .filter_map(|(key, usual, name, icon, sign)| {
+            let path = own_folder_said_in(said, home, key, usual);
 
-        (path != home && path.is_dir()).then(|| place(path, name, icon, sign))
-    });
+            (path != home && path.is_dir()).then(|| place(path, name(), icon, sign))
+        });
 
-    std::iter::once(place(home.to_path_buf(), "Home", "user-home", Icon::House))
-        .chain(of_the_person)
-        .chain([place(
-            Bin::of_the_person().files(),
-            "Bin",
-            "user-trash",
-            Icon::Trash,
-        )])
-        .collect()
+    std::iter::once(place(
+        home.to_path_buf(),
+        words::place_home(),
+        "user-home",
+        Icon::House,
+    ))
+    .chain(of_the_person)
+    .chain([place(
+        Bin::of_the_person().files(),
+        words::place_bin(),
+        "user-trash",
+        Icon::Trash,
+    )])
+    .collect()
 }
 
 fn favourites_in(text: &str) -> Vec<Place> {

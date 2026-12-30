@@ -12,11 +12,13 @@ use vde_toolkit::{
     Button, Desk, Element, Leaf, Setting, Tone, Typing,
     widgets::{Icon, Question},
 };
+use vde_words::common;
 use vde_work::{Ask, Choosing, Chosen, Entry, Sort, Wanted, is_a_name, name_of};
 
 use crate::{
     error::Error,
     files::{Files, Message, told},
+    words,
 };
 
 pub const SORTS: &str = "sorts";
@@ -69,9 +71,9 @@ impl Chooser {
             .accept
             .as_deref()
             .unwrap_or(match self.asked.wanted {
-                Wanted::Files { .. } => "Open",
-                Wanted::Folders { .. } => "Choose",
-                Wanted::ANewFile { .. } | Wanted::AFolderFor { .. } => "Save",
+                Wanted::Files { .. } => common::open(),
+                Wanted::Folders { .. } => words::choose_choose(),
+                Wanted::ANewFile { .. } | Wanted::AFolderFor { .. } => common::save(),
             })
     }
 
@@ -202,12 +204,12 @@ impl Files {
 
             (Wanted::ANewFile { .. }, [path]) if path.exists() => desk.ask(
                 Question::new(
-                    format!("Write over {}?", name_of(path)),
-                    "What it holds now is lost.".to_owned(),
-                    "Write over it",
+                    words::choose_write_over_title(name_of(path)),
+                    words::choose_write_over_about().to_owned(),
+                    words::choose_write_over_accept(),
                     Message::Choose(Choice::Over),
                 )
-                .or("Not now"),
+                .or(common::not_now()),
             ),
 
             _ => self.answer(paths, desk),
@@ -291,7 +293,7 @@ pub fn foot(files: &Files, chooser: &Chooser) -> Vec<Element<Message>> {
         parts.push(Element::Typing(Typing {
             key: "saving".to_owned(),
             text: chooser.name.clone(),
-            unless_typed: "A name for the file".to_owned(),
+            unless_typed: words::choose_name_hint().to_owned(),
             icon: Some(Icon::Pencil),
             takes_the_keys: files.typed.is_none() && files.shown().sought.is_none(),
             is_wide: true,
@@ -318,7 +320,7 @@ pub fn foot(files: &Files, chooser: &Chooser) -> Vec<Element<Message>> {
     if !chooser.asked.asks.is_empty() {
         answers.push(
             Element::icon(Icon::Settings, None)
-                .told("What else is asked")
+                .told(words::choose_else_asked())
                 .raises(ASKED),
         );
     }
@@ -327,7 +329,7 @@ pub fn foot(files: &Files, chooser: &Chooser) -> Vec<Element<Message>> {
         Wanted::AFolderFor { names } => {
             let told = match names.as_slice() {
                 [name] => name.display().to_string(),
-                names => format!("{} files", names.len()),
+                names => words::choose_files_count(names.len() as u64),
             };
 
             Element::toned(told, Tone::Faint)
@@ -338,7 +340,7 @@ pub fn foot(files: &Files, chooser: &Chooser) -> Vec<Element<Message>> {
 
             Element::toned(
                 if count > 1 {
-                    format!("{count} files")
+                    words::choose_files_count(count as u64)
                 } else {
                     String::new()
                 },
@@ -350,7 +352,7 @@ pub fn foot(files: &Files, chooser: &Chooser) -> Vec<Element<Message>> {
     });
     answers.extend([
         Element::Spread,
-        Element::button("Not now", Message::Choose(Choice::Cancel)),
+        Element::button(common::not_now(), Message::Choose(Choice::Cancel)),
         Element::Button(Button {
             text: chooser.accepts().to_owned(),
             icon: None,

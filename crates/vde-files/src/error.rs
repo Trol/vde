@@ -1,32 +1,34 @@
 use std::io;
 
+use crate::words;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("no folder was named, and HOME does not name one")]
+    #[error("{}", words::error_no_home())]
     NoHome,
-    #[error("the favourites could not be kept")]
+    #[error("{}", words::error_not_kept())]
     NotKept {
         #[source]
         source: io::Error,
     },
-    #[error("how files are shown could not be remembered")]
+    #[error("{}", words::error_view_not_kept())]
     ViewNotKept {
         #[source]
         source: Box<vde_toolkit::config::Error>,
     },
-    #[error("the order of this folder could not be remembered")]
+    #[error("{}", words::error_orders_not_kept())]
     OrdersNotKept {
         #[source]
         source: io::Error,
     },
-    #[error("what is to be chosen was not understood")]
+    #[error("{}", words::error_not_asked())]
     NotAsked {
         #[source]
         source: io::Error,
     },
-    #[error("what was chosen could not be told")]
+    #[error("{}", words::error_not_answered())]
     NotAnswered {
         #[source]
         source: io::Error,

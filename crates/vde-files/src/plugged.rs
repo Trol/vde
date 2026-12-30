@@ -9,13 +9,13 @@ use std::{
 use vde_core::Secret;
 use vde_status::{Drive, Drives, Make, OfADrive};
 use vde_toolkit::{Desk, widgets::Icon};
+use vde_words::sized;
 use vde_work::Space;
 
 use crate::{
     files::{Files, Message},
     seen::{Seen, Step},
-    telling::sized,
-    view,
+    view, words,
 };
 
 pub const THIS_COMPUTER: &str = "/";
@@ -104,9 +104,9 @@ impl Files {
                 let name = name_of(&drive);
 
                 desk.say(if drive.make == Make::BuiltIn {
-                    format!("{name} is let go")
+                    words::drive_let_go(name)
                 } else {
-                    format!("{name} can be taken out now")
+                    words::drive_can_take_out(name)
                 });
             }
 
@@ -173,7 +173,7 @@ impl Files {
 
 pub fn name_of(drive: &Drive) -> String {
     if drive.name.is_empty() {
-        format!("{} drive", sized(drive.size))
+        words::drive_unnamed(sized(drive.size))
     } else {
         drive.name.clone()
     }

@@ -8,6 +8,7 @@ use vde_toolkit::{
     config::{self, Arranged, Detail, Sorted},
     widgets::{Entry, Icon},
 };
+use vde_words::common;
 use vde_work::{Work, is_a_bin};
 
 use crate::{
@@ -18,7 +19,7 @@ use crate::{
     plugged::{self, Plug},
     seen::Listing,
     shares::{Net, is_let_go_here},
-    view,
+    view, words,
 };
 
 pub type Menu = Vec<Vec<Entry<Message>>>;
@@ -33,21 +34,27 @@ pub struct Around {
     is_on_its_own: bool,
 }
 
-pub const SORTED: [(&str, Sorted); 5] = [
-    ("Name", Sorted::Name),
-    ("Size", Sorted::Size),
-    ("Kind", Sorted::Kind),
-    ("Changed", Sorted::Changed),
-    ("Created", Sorted::Created),
+type Label = fn() -> &'static str;
+
+pub const SORTED: [(Label, Sorted); 5] = [
+    (words::sort_name, Sorted::Name),
+    (words::sort_size, Sorted::Size),
+    (words::sort_kind, Sorted::Kind),
+    (words::sort_changed, Sorted::Changed),
+    (words::sort_created, Sorted::Created),
 ];
 
-pub const DETAILS: [(&str, Detail, Sorted); 6] = [
-    ("Size", Detail::Size, Sorted::Size),
-    ("Kind", Detail::Kind, Sorted::Kind),
-    ("Changed", Detail::Changed, Sorted::Changed),
-    ("Created", Detail::Created, Sorted::Created),
-    ("Permissions", Detail::Permissions, Sorted::Permissions),
-    ("Owner", Detail::Owner, Sorted::Owner),
+pub const DETAILS: [(Label, Detail, Sorted); 6] = [
+    (words::sort_size, Detail::Size, Sorted::Size),
+    (words::sort_kind, Detail::Kind, Sorted::Kind),
+    (words::sort_changed, Detail::Changed, Sorted::Changed),
+    (words::sort_created, Detail::Created, Sorted::Created),
+    (
+        words::detail_permissions,
+        Detail::Permissions,
+        Sorted::Permissions,
+    ),
+    (words::detail_owner, Detail::Owner, Sorted::Owner),
 ];
 
 impl Around {
@@ -74,14 +81,14 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
     let first = files.listing.chosen.items().next().unwrap_or_default();
     let mut opened = vec![entry(
         Icon::Open,
-        "Open",
+        common::open(),
         Message::Picked(Pick::Open(first)),
     )];
 
     if let Some(folder) = &folder {
         opened.push(entry(
             Icon::Plus,
-            "Open in a new tab",
+            words::menu_open_in_new_tab(),
             Message::GoInATab(folder.clone()),
         ));
     }
@@ -94,13 +101,13 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
         opened.extend(programs.iter().skip(own).take(PROGRAMS).map(|program| {
             entry(
                 Icon::Arrow,
-                &format!("Open with {}", program.name),
+                &words::menu_open_with(&program.name),
                 Message::OpenWith(program.id.clone(), paths.clone()),
             )
         }));
         opened.push(entry(
             Icon::Search,
-            "Open with another program…",
+            words::menu_open_with_other(),
             Message::ChooseAProgram(paths.clone()),
         ));
     }
@@ -111,40 +118,45 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
         return vec![
             vec![does(
                 Icon::Undo,
-                "Put back",
+                words::menu_put_back(),
                 Deed::Start(Work::PutBack(paths)),
             )],
-            vec![does(Icon::Trash, "Delete for good…", Deed::Delete)],
+            vec![does(
+                Icon::Trash,
+                words::menu_delete_for_good_more(),
+                Deed::Delete,
+            )],
         ];
     }
 
     let mut changed = vec![
-        does(Icon::Scissors, "Cut", Deed::Take(true)),
-        does(Icon::Copy, "Copy", Deed::Take(false)),
+        does(Icon::Scissors, common::cut(), Deed::Take(true)),
+        does(Icon::Copy, common::copy(), Deed::Take(false)),
     ];
 
     if let [path] = paths.as_slice() {
         changed.push(does(
             Icon::Pencil,
-            "Give it another name…",
+            words::menu_rename_more(),
             Deed::Name(Naming::Anew(path.clone())),
         ));
     }
 
-    changed.push(does(Icon::Trash, "Move to the bin", Deed::ThrowAway));
+    changed.push(does(
+        Icon::Trash,
+        words::menu_move_to_bin(),
+        Deed::ThrowAway,
+    ));
 
     let told_about = paths.clone();
-    let mut kept = vec![entry(
-        Icon::Copy,
-        if paths.len() > 1 {
-            "Copy the paths"
-        } else {
-            "Copy the path"
-        },
-        Message::CopyThePaths(paths),
-    )];
+    let copy_paths = words::menu_copy_paths(paths.len() as u64);
+    let mut kept = vec![entry(Icon::Copy, &copy_paths, Message::CopyThePaths(paths))];
 
-    let about = does(Icon::Info, "Properties", Deed::TellAbout(told_about));
+    let about = does(
+        Icon::Info,
+        words::menu_properties(),
+        Deed::TellAbout(told_about),
+    );
 
     kept.extend(folder.map(|folder| favourite(files, folder)));
 
@@ -158,64 +170,68 @@ pub fn of_the_folder(files: &Around) -> Menu {
     let made = if is_a_bin(&path) {
         vec![entry(
             Icon::Trash,
-            "Empty the bin…",
+            words::menu_empty_bin_more(),
             Message::Do(Deed::EmptyTheBin),
         )]
     } else {
         vec![
             entry(
                 Icon::Folder,
-                "New folder…",
+                words::menu_new_folder_more(),
                 Message::Do(Deed::Name(Naming::AFolder)),
             ),
             entry(
                 Icon::File,
-                "New file…",
+                words::menu_new_file_more(),
                 Message::Do(Deed::Name(Naming::AFile)),
             ),
-            entry(Icon::Paste, "Paste", Message::Do(Deed::Paste)),
+            entry(Icon::Paste, common::paste(), Message::Do(Deed::Paste)),
         ]
     };
 
     vec![
         made,
         vec![
-            entry(Icon::Plus, "New tab", Message::NewTab),
+            entry(Icon::Plus, words::menu_new_tab(), Message::NewTab),
             entry(
                 Icon::Copy,
-                "Copy the path of this folder",
+                words::menu_copy_folder_path(),
                 Message::CopyThePaths(vec![path.clone()]),
             ),
             favourite(files, path.clone()),
         ],
         vec![
-            entry(Icon::Right, "Sort by…", Message::OfferSorting),
+            entry(
+                Icon::Right,
+                words::menu_sort_by_more(),
+                Message::OfferSorting,
+            ),
             checked(
                 by.shows_hidden,
-                "Show hidden files",
+                words::menu_show_hidden(),
                 Arranging::Hidden(!by.shows_hidden),
             ),
         ],
         vec![
             checked(
                 by.arranged == Arranged::Grid,
-                "Icons",
+                words::menu_icons(),
                 Arranging::As(Arranged::Grid),
             ),
             checked(
                 by.arranged == Arranged::List,
-                "List",
+                words::menu_list(),
                 Arranging::As(Arranged::List),
             ),
             entry(
                 Icon::Settings,
-                "How files are shown…",
+                words::menu_how_shown_more(),
                 Message::Raise(view::ARRANGING),
             ),
         ],
         vec![entry(
             Icon::Info,
-            "Properties",
+            words::menu_properties(),
             Message::Do(Deed::TellAbout(vec![path])),
         )],
     ]
@@ -227,22 +243,22 @@ pub fn of_sorting(files: &Around) -> Menu {
     vec![
         SORTED
             .into_iter()
-            .map(|(name, sorted)| checked(by.sorted == sorted, name, Arranging::By(sorted)))
+            .map(|(name, sorted)| checked(by.sorted == sorted, name(), Arranging::By(sorted)))
             .collect(),
         vec![
             checked(
                 by.is_falling,
-                "The other way around",
+                words::menu_other_way_around(),
                 Arranging::Falling(!by.is_falling),
             ),
             checked(
                 by.puts_folders_first,
-                "Folders first",
+                words::menu_folders_first(),
                 Arranging::FoldersFirst(!by.puts_folders_first),
             ),
             checked(
                 files.is_on_its_own,
-                "Sort this folder on its own",
+                words::menu_sort_own(),
                 Arranging::OnItsOwn(!files.is_on_its_own),
             ),
         ],
@@ -255,7 +271,7 @@ pub fn of_the_columns(files: &Around) -> Menu {
         .map(|(name, detail, _)| {
             let is_shown = files.by.columns.contains(&detail);
 
-            checked(is_shown, name, Arranging::Column(detail, !is_shown))
+            checked(is_shown, name(), Arranging::Column(detail, !is_shown))
         })
         .collect();
 
@@ -271,17 +287,17 @@ pub fn of_this_computer() -> Menu {
 
 pub fn of_a_place(path: PathBuf, is_a_favourite: bool) -> Menu {
     let opened = vec![
-        entry(Icon::Open, "Open", Message::Go(path.clone())),
+        entry(Icon::Open, common::open(), Message::Go(path.clone())),
         entry(
             Icon::Plus,
-            "Open in a new tab",
+            words::menu_open_in_new_tab(),
             Message::GoInATab(path.clone()),
         ),
     ];
     let kept = is_a_favourite.then(|| {
         vec![entry(
             Icon::Close,
-            "Take from the favourites",
+            words::menu_remove_favourite(),
             Message::Keep(path, false),
         )]
     });
@@ -291,22 +307,23 @@ pub fn of_a_place(path: PathBuf, is_a_favourite: bool) -> Menu {
 
 pub fn of_a_drive(drive: &Drive) -> Menu {
     let plug = |icon, text: &str, plug| entry(icon, text, Message::Plug(plug));
-    let mut opened = vec![plug(Icon::Open, "Open", Plug::Open(drive.clone()))];
+    let mut opened = vec![plug(Icon::Open, common::open(), Plug::Open(drive.clone()))];
 
-    opened.extend(
-        drive
-            .at
-            .clone()
-            .map(|at| entry(Icon::Plus, "Open in a new tab", Message::GoInATab(at))),
-    );
+    opened.extend(drive.at.clone().map(|at| {
+        entry(
+            Icon::Plus,
+            words::menu_open_in_new_tab(),
+            Message::GoInATab(at),
+        )
+    }));
 
     let let_go = drive.can_be_let_go().then(|| {
         vec![plug(
             Icon::Eject,
             if drive.make == Make::BuiltIn {
-                "Let it go"
+                words::drive_let_it_go()
             } else {
-                "Take it out safely"
+                words::drive_take_out_safely()
             },
             Plug::LetGo(drive.clone()),
         )]
@@ -320,17 +337,17 @@ pub fn of_a_drive(drive: &Drive) -> Menu {
 
 pub fn of_a_share(share: &Joined) -> Menu {
     let opened = vec![
-        entry(Icon::Open, "Open", Message::Go(share.at.clone())),
+        entry(Icon::Open, common::open(), Message::Go(share.at.clone())),
         entry(
             Icon::Plus,
-            "Open in a new tab",
+            words::menu_open_in_new_tab(),
             Message::GoInATab(share.at.clone()),
         ),
     ];
     let let_go = is_let_go_here(share).then(|| {
         vec![entry(
             Icon::Eject,
-            "Let it go",
+            words::drive_let_it_go(),
             Message::Net(Net::LetGo(share.at.clone())),
         )]
     });
@@ -347,7 +364,7 @@ fn checked(is_so: bool, text: &str, arranging: Arranging) -> Entry<Message> {
 fn properties_of(subject: Subject) -> Entry<Message> {
     entry(
         Icon::Info,
-        "Properties",
+        words::menu_properties(),
         Message::Drive(Said::About(subject)),
     )
 }
@@ -355,9 +372,9 @@ fn properties_of(subject: Subject) -> Entry<Message> {
 fn favourite(files: &Around, folder: PathBuf) -> Entry<Message> {
     let is_kept = files.places.is_a_favourite(&folder);
     let (icon, text) = if is_kept {
-        (Icon::Close, "Take from the favourites")
+        (Icon::Close, words::menu_remove_favourite())
     } else {
-        (Icon::Heart, "Add to the favourites")
+        (Icon::Heart, words::menu_add_favourite())
     };
 
     entry(icon, text, Message::Keep(folder, !is_kept))

@@ -12,6 +12,7 @@ use vde_toolkit::{
     Button, Desk, Dialog, Element, Text, Tone, Typing,
     widgets::{Icon, Size},
 };
+use vde_words::{common, sized};
 use vde_work::Space;
 
 use crate::{
@@ -19,7 +20,7 @@ use crate::{
     pictures::Wanted,
     plugged::{self, Plug},
     properties::{how_full, said},
-    telling::sized,
+    words,
 };
 
 pub const MOUNTED: &str = "/proc/self/mountinfo";
@@ -69,7 +70,7 @@ impl Subject {
     fn name(&self) -> String {
         match self {
             Self::Drive(drive) => plugged::name_of(drive),
-            Self::ThisComputer => "This computer".to_owned(),
+            Self::ThisComputer => words::place_this_computer().to_owned(),
         }
     }
 
@@ -253,8 +254,8 @@ pub fn called(format: &str) -> String {
         "ntfs" | "ntfs3" => "NTFS",
         "iso9660" => "ISO 9660",
         "udf" => "UDF",
-        "tmpfs" => "Held in memory",
-        "cifs" | "smb3" => "A share of Windows",
+        "tmpfs" => words::drive_format_memory(),
+        "cifs" | "smb3" => words::drive_format_windows(),
         "nfs" | "nfs4" => "NFS",
         other => other,
     }
@@ -265,35 +266,38 @@ pub fn rows(facts: &Facts) -> Vec<(&'static str, String)> {
     let mut rows = Vec::new();
 
     if facts.space.is_none() && facts.size > 0 {
-        rows.push(("Size", sized(facts.size)));
+        rows.push((words::sort_size(), sized(facts.size)));
     }
 
     if !facts.format.is_empty() {
-        rows.push(("Formatted as", facts.format.clone()));
+        rows.push((words::drive_formatted_as(), facts.format.clone()));
     }
 
     rows.extend(
         facts
             .device
             .as_ref()
-            .map(|device| ("Device", device.display().to_string())),
+            .map(|device| (words::drive_device(), device.display().to_string())),
     );
 
     match &facts.at {
         Some(at) => {
-            rows.push(("Mounted at", at.display().to_string()));
+            rows.push((words::drive_mounted_at(), at.display().to_string()));
             rows.push((
-                "Access",
+                words::drive_access(),
                 if facts.is_read_only {
-                    "Can only be read"
+                    words::drive_read_only()
                 } else {
-                    "Can be read and written"
+                    words::drive_read_write()
                 }
                 .to_owned(),
             ));
         }
 
-        None => rows.push(("Mounted at", "Not mounted".to_owned())),
+        None => rows.push((
+            words::drive_mounted_at(),
+            words::drive_not_mounted().to_owned(),
+        )),
     }
 
     rows
@@ -329,7 +333,7 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
             is_bold: true,
         }),
         Element::Text(Text {
-            text: "Drive".to_owned(),
+            text: words::drive_label().to_owned(),
             size: Size::Small,
             tone: Tone::Faint,
             is_bold: false,
@@ -359,13 +363,13 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
 
         tall += NAMING;
         parts.push(Element::gap(10.0));
-        parts.push(Element::label("Name"));
+        parts.push(Element::label(common::name()));
         parts.push(Element::gap(2.0));
         parts.push(Element::row(vec![
             Element::Typing(Typing {
                 key: "drive name".to_owned(),
                 text: shown.typed.clone(),
-                unless_typed: "A name for this drive".to_owned(),
+                unless_typed: words::drive_name_hint().to_owned(),
                 icon: Some(Icon::Pencil),
                 takes_the_keys: false,
                 is_wide: true,
@@ -374,7 +378,7 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
                 entered: renames.clone(),
             }),
             Element::Button(Button {
-                text: "Rename".to_owned(),
+                text: common::rename().to_owned(),
                 icon: None,
                 is_main: false,
                 means: renames,
@@ -383,7 +387,7 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
     }
 
     Some(Dialog {
-        title: "Properties".to_owned(),
+        title: words::menu_properties().to_owned(),
         icon: Icon::Info,
         view: Element::close(parts),
         wide: WIDE,

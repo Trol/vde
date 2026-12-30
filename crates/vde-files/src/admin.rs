@@ -4,11 +4,13 @@ use vde_toolkit::{
     Desk,
     widgets::{Question, TabId},
 };
+use vde_words::common;
 use vde_work::{Answer, Helper, Work, name_of};
 
 use crate::{
     doing::{Cut, Deed},
     files::{Files, Message},
+    words,
 };
 
 #[derive(Clone, Debug)]
@@ -48,11 +50,8 @@ impl Admin {
 impl Pending {
     fn asked(&self) -> String {
         match self {
-            Self::Look(_, path) => {
-                format!("Only the administrator may look into {}", name_of(path))
-            }
-
-            Self::Do(..) => "Only the administrator may do that".to_owned(),
+            Self::Look(_, path) => words::admin_look_into(name_of(path)),
+            Self::Do(..) => words::admin_do_that().to_owned(),
         }
     }
 }
@@ -62,12 +61,11 @@ impl Files {
         desk.ask(
             Question::new(
                 pending.asked(),
-                "Everything done in this window is done as the administrator until you stop it."
-                    .to_owned(),
-                "Be the administrator",
+                words::admin_offer_body().to_owned(),
+                words::admin_begin(),
                 Message::Admin(Asking::Begin(Some(Box::new(pending)))),
             )
-            .or("Not now"),
+            .or(common::not_now()),
         );
     }
 
@@ -169,7 +167,7 @@ impl Files {
 
     fn lose_what_the_helper_did(&mut self, desk: &mut Desk<Message>) {
         if self.doing.lose_what_the_helper_did() {
-            desk.say("The administrator's work was cut off");
+            desk.say(words::admin_cut_off());
         }
     }
 }

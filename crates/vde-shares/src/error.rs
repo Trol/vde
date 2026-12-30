@@ -1,18 +1,20 @@
 use smb2::ErrorKind;
 
+use crate::words;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("{host} wants to know who you are")]
+    #[error("{}", words::wants_a_login(host))]
     WantsALogin { host: String },
-    #[error("{host} could not be found")]
+    #[error("{}", words::host_not_found(host))]
     NotFound { host: String },
-    #[error("{host} shares nothing called {share}")]
+    #[error("{}", words::no_such_share(host, share))]
     NoSuchShare { host: String, share: String },
-    #[error("{host} did not answer")]
+    #[error("{}", words::no_answer(host))]
     NoAnswer { host: String },
-    #[error("{host} refused: {source}")]
+    #[error("{}", words::refused(host, source))]
     Refused {
         host: String,
         #[source]

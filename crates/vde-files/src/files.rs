@@ -21,6 +21,7 @@ use vde_toolkit::{
     wayland,
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
 };
+use vde_words::common;
 use vde_work::{Folder, Trouble, Watch, Why, title_of};
 
 use crate::{
@@ -39,7 +40,7 @@ use crate::{
     properties,
     seen::{Job, Ready, Seen, Step},
     shares::{Net, Shares},
-    sizes, view,
+    sizes, view, words,
 };
 
 const ICON: &str = vde_programs::own_icons::FILES;
@@ -483,12 +484,12 @@ impl Files {
         }
 
         if paths.len() > MOST_AT_ONCE {
-            let asked = format!("Open {} things at once?", paths.len());
+            let asked = words::open_many_title(paths.len() as u64);
 
             desk.ask(Question::new(
                 asked,
                 String::new(),
-                "Open them",
+                words::open_many_accept(),
                 Message::Open(paths),
             ));
             return;
@@ -725,38 +726,55 @@ impl Files {
         let does = |icon, name: &str, deed| Command::new(icon, name, Message::Do(deed));
 
         let mut commands = vec![
-            does(Icon::Plus, "New folder", Deed::Name(Naming::AFolder)).on(Chord::new(
+            does(
+                Icon::Plus,
+                words::command_new_folder(),
+                Deed::Name(Naming::AFolder),
+            )
+            .on(Chord::new(
                 Modifiers::CONTROL | Modifiers::SHIFT,
                 Key::Letter('n'),
             )),
-            does(Icon::File, "New file", Deed::Name(Naming::AFile)),
-            does(Icon::Paste, "Paste", Deed::Paste).on(control(Key::Letter('v'))),
-            does(Icon::Undo, "Undo", Deed::Undo).on(control(Key::Letter('z'))),
+            does(
+                Icon::File,
+                words::command_new_file(),
+                Deed::Name(Naming::AFile),
+            ),
+            does(Icon::Paste, common::paste(), Deed::Paste).on(control(Key::Letter('v'))),
+            does(Icon::Undo, common::undo(), Deed::Undo).on(control(Key::Letter('z'))),
         ];
 
         commands.push(if self.admin.helper().is_some() {
             Command::new(
                 Icon::Lock,
-                "Stop being the administrator",
+                words::admin_stop(),
                 Message::Admin(Asking::Stop),
             )
         } else {
             Command::new(
                 Icon::Lock,
-                "Be the administrator",
+                words::admin_begin(),
                 Message::Admin(Asking::Begin(None)),
             )
         });
 
         if self.is_in_the_bin() {
-            commands.push(does(Icon::Trash, "Empty the bin", Deed::EmptyTheBin));
+            commands.push(does(
+                Icon::Trash,
+                words::status_empty_bin(),
+                Deed::EmptyTheBin,
+            ));
         }
 
         let listing = &self.shown().listing;
 
         commands.push(
-            Command::new(Icon::Info, "Properties", Message::TellAboutWhatIsChosen)
-                .on(Chord::new(Modifiers::ALT, Key::Enter)),
+            Command::new(
+                Icon::Info,
+                words::menu_properties(),
+                Message::TellAboutWhatIsChosen,
+            )
+            .on(Chord::new(Modifiers::ALT, Key::Enter)),
         );
 
         if listing.chosen.is_empty() {
@@ -769,7 +787,7 @@ impl Files {
             commands.push(
                 does(
                     Icon::Pencil,
-                    "Give it another name",
+                    words::command_rename(),
                     Deed::Name(Naming::Anew(path)),
                 )
                 .on(Chord::new(Modifiers::NONE, Key::Function(2))),
@@ -777,11 +795,11 @@ impl Files {
         }
 
         commands.extend([
-            does(Icon::Copy, "Copy", Deed::Take(false)).on(control(Key::Letter('c'))),
-            does(Icon::Scissors, "Cut", Deed::Take(true)).on(control(Key::Letter('x'))),
-            does(Icon::Trash, "Move to the bin", Deed::ThrowAway)
+            does(Icon::Copy, common::copy(), Deed::Take(false)).on(control(Key::Letter('c'))),
+            does(Icon::Scissors, common::cut(), Deed::Take(true)).on(control(Key::Letter('x'))),
+            does(Icon::Trash, words::menu_move_to_bin(), Deed::ThrowAway)
                 .on(Chord::new(Modifiers::NONE, Key::Delete)),
-            does(Icon::Trash, "Delete for good", Deed::Delete)
+            does(Icon::Trash, words::command_delete_for_good(), Deed::Delete)
                 .on(Chord::new(Modifiers::SHIFT, Key::Delete)),
         ]);
         commands
@@ -809,7 +827,7 @@ impl App for Files {
 
     fn title(&self) -> String {
         if self.own.is_open() {
-            return "Files".to_owned();
+            return common::files().to_owned();
         }
 
         self.chooser.as_ref().map_or_else(
@@ -872,8 +890,8 @@ impl App for Files {
         const SIDE: u32 = 96;
 
         self.chooser.is_none().then(|| About {
-            name: "Files",
-            sentence: "Browses your folders, drives and shares.",
+            name: common::files(),
+            sentence: words::app_about(),
             picture: self.pictures.of(Wanted::Icon {
                 name: ICON.to_owned(),
                 side: SIDE,
@@ -1090,62 +1108,102 @@ impl App for Files {
             |icon, name: &str, arranging| Command::new(icon, name, Message::Arrange(arranging));
 
         let mut commands = vec![
-            Command::new(Icon::Left, "Go back", Message::Step(Step::Back)).on(alt(Key::Left)),
-            Command::new(Icon::Right, "Go forward", Message::Step(Step::Forward))
-                .on(alt(Key::Right)),
-            Command::new(Icon::Up, "Go to the folder above", Message::Up).on(alt(Key::Up)),
-            Command::new(Icon::Pencil, "Type a path", Message::TypeAPath)
+            Command::new(
+                Icon::Left,
+                words::command_go_back(),
+                Message::Step(Step::Back),
+            )
+            .on(alt(Key::Left)),
+            Command::new(
+                Icon::Right,
+                words::command_go_forward(),
+                Message::Step(Step::Forward),
+            )
+            .on(alt(Key::Right)),
+            Command::new(Icon::Up, words::command_go_above(), Message::Up).on(alt(Key::Up)),
+            Command::new(Icon::Pencil, words::toolbar_type_path(), Message::TypeAPath)
                 .on(control(Key::Letter('l'))),
             Command::new(
                 Icon::Network,
-                "Connect to a share",
+                words::share_connect(),
                 Message::Net(Net::Connect),
             ),
             Command::new(
                 Icon::Search,
-                "Find in this folder",
+                words::toolbar_find_in_folder(),
                 Message::Seek(self.shown().sought.clone().unwrap_or_default()),
             )
             .on(control(Key::Letter('f'))),
             Command::new(
                 Icon::Restart,
-                "Read this folder again",
+                words::command_read_again(),
                 Message::Step(Step::Again),
             )
             .on(plain(Key::Function(5))),
-            Command::new(Icon::Plus, "New tab", Message::NewTab).on(control(Key::Letter('t'))),
-            Command::new(Icon::Close, "Close the tab", Message::CloseTheTab)
-                .on(control(Key::Letter('w'))),
-            Command::new(Icon::Arrow, "Next tab", Message::NextTab).on(control(Key::PageDown)),
-            Command::new(Icon::Left, "Previous tab", Message::PreviousTab).on(control(Key::PageUp)),
+            Command::new(Icon::Plus, words::menu_new_tab(), Message::NewTab)
+                .on(control(Key::Letter('t'))),
+            Command::new(
+                Icon::Close,
+                words::command_close_tab(),
+                Message::CloseTheTab,
+            )
+            .on(control(Key::Letter('w'))),
+            Command::new(Icon::Arrow, words::command_next_tab(), Message::NextTab)
+                .on(control(Key::PageDown)),
+            Command::new(
+                Icon::Left,
+                words::command_previous_tab(),
+                Message::PreviousTab,
+            )
+            .on(control(Key::PageUp)),
             arrange(
                 Icon::Look,
                 if self.by.shows_hidden {
-                    "Hide hidden files"
+                    words::menu_hide_hidden()
                 } else {
-                    "Show hidden files"
+                    words::menu_show_hidden()
                 },
                 Arranging::Hidden(!self.by.shows_hidden),
             )
             .on(control(Key::Letter('h'))),
-            arrange(Icon::Grid, "Show icons", Arranging::As(Arranged::Grid))
-                .on(control(Key::Letter('1'))),
-            arrange(Icon::Rows, "Show a list", Arranging::As(Arranged::List))
-                .on(control(Key::Letter('2'))),
-            arrange(Icon::Plus, "Larger", Arranging::Zoom(Zoom::By(1)))
-                .on(control(Key::Letter('+'))),
-            arrange(Icon::Minus, "Smaller", Arranging::Zoom(Zoom::By(-1)))
-                .on(control(Key::Letter('-'))),
-            arrange(Icon::Look, "The usual size", Arranging::Zoom(Zoom::Usual))
-                .on(control(Key::Letter('0'))),
+            arrange(
+                Icon::Grid,
+                words::command_show_icons(),
+                Arranging::As(Arranged::Grid),
+            )
+            .on(control(Key::Letter('1'))),
+            arrange(
+                Icon::Rows,
+                words::command_show_list(),
+                Arranging::As(Arranged::List),
+            )
+            .on(control(Key::Letter('2'))),
+            arrange(
+                Icon::Plus,
+                words::command_larger(),
+                Arranging::Zoom(Zoom::By(1)),
+            )
+            .on(control(Key::Letter('+'))),
+            arrange(
+                Icon::Minus,
+                words::command_smaller(),
+                Arranging::Zoom(Zoom::By(-1)),
+            )
+            .on(control(Key::Letter('-'))),
+            arrange(
+                Icon::Look,
+                words::command_usual_size(),
+                Arranging::Zoom(Zoom::Usual),
+            )
+            .on(control(Key::Letter('0'))),
             Command::new(
                 Icon::Settings,
-                "How files are shown",
+                words::menu_how_shown(),
                 Message::Raise(view::ARRANGING),
             ),
             Command::new(
                 Icon::Copy,
-                "Copy the path of this folder",
+                words::menu_copy_folder_path(),
                 Message::CopyThePaths(vec![self.shown().path().to_path_buf()]),
             ),
         ];
@@ -1158,8 +1216,12 @@ impl App for Files {
 
         if self.is_typing() {
             commands.push(
-                Command::new(Icon::Close, "Stop typing", Message::StopTyping)
-                    .on(plain(Key::Escape)),
+                Command::new(
+                    Icon::Close,
+                    words::command_stop_typing(),
+                    Message::StopTyping,
+                )
+                .on(plain(Key::Escape)),
             );
         }
 
@@ -1175,7 +1237,7 @@ impl App for Files {
                 commands.push(
                     Command::new(
                         Icon::Close,
-                        "Choose nothing",
+                        words::command_choose_nothing(),
                         Message::Choose(Choice::Cancel),
                     )
                     .on(plain(Key::Escape)),

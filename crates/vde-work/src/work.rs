@@ -19,6 +19,7 @@ use crate::{
     held::{Held, Owner, without_links_above},
     said,
     trouble::Trouble,
+    words,
 };
 
 const EVERY_MODE: u32 = 0o7777;
@@ -99,18 +100,18 @@ struct Worker<'a> {
 }
 
 impl Work {
-    pub fn name(&self) -> &'static str {
+    pub fn going_on(&self, name: &str) -> String {
         match self {
-            Self::Bring { way: Way::Copy, .. } => "Copying",
-            Self::Bring { way: Way::Move, .. } => "Moving",
-            Self::Bring { way: Way::Link, .. } => "Linking",
-            Self::Bin(_) => "Moving to the bin",
-            Self::PutBack(_) => "Putting back",
-            Self::Delete(_) => "Deleting",
-            Self::Rename { .. } => "Renaming",
-            Self::MakeAFolder(_) | Self::MakeAFile(_) => "Making",
-            Self::Allow { .. } => "Changing what is allowed",
-            Self::Undo(_) => "Undoing",
+            Self::Bring { way: Way::Copy, .. } => words::copying(name),
+            Self::Bring { way: Way::Move, .. } => words::moving(name),
+            Self::Bring { way: Way::Link, .. } => words::linking(name),
+            Self::Bin(_) => words::binning(name),
+            Self::PutBack(_) => words::putting_back(name),
+            Self::Delete(_) => words::deleting(name),
+            Self::Rename { .. } => words::renaming(name),
+            Self::MakeAFolder(_) | Self::MakeAFile(_) => words::making(name),
+            Self::Allow { .. } => words::changing_allowed(name),
+            Self::Undo(_) => words::undoing(name),
         }
     }
 

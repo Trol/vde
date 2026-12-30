@@ -4,75 +4,77 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::words;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("could not read {}", path.display())]
+    #[error("{}", words::could_not_read(path.display()))]
     Read {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("could not write {}", path.display())]
+    #[error("{}", words::could_not_write(path.display()))]
     Written {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("{} is neither a file nor a folder", path.display())]
+    #[error("{}", words::neither_file_nor_folder(path.display()))]
     NotAFile { path: PathBuf },
-    #[error("{} cannot be put into itself", path.display())]
+    #[error("{}", words::into_itself(path.display()))]
     IntoItself { path: PathBuf },
-    #[error("{} is no name for a file", name.display())]
+    #[error("{}", words::not_a_name(name.display()))]
     NotAName { name: OsString },
-    #[error("{} is too long for a file name", name.display())]
+    #[error("{}", words::name_too_long(name.display()))]
     TooLong { name: OsString },
-    #[error("{} could not be put in the bin", path.display())]
+    #[error("{}", words::not_binned(path.display()))]
     NotBinned {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("{} could not be put in the bin, so it was not replaced", at.display())]
+    #[error("{}", words::not_replaced(at.display()))]
     NotReplaced {
         at: PathBuf,
         by: PathBuf,
         into: PathBuf,
     },
-    #[error("nothing says where {} was", path.display())]
+    #[error("{}", words::not_known_where(path.display()))]
     NotKnownWhere { path: PathBuf },
-    #[error("it was stopped")]
+    #[error("{}", words::was_stopped())]
     Stopped,
-    #[error("{share} of {host} could not be opened")]
+    #[error("{}", words::not_joined(host, share))]
     NotJoined {
         host: String,
         share: String,
         #[source]
         source: io::Error,
     },
-    #[error("{} could not be let go", path.display())]
+    #[error("{}", words::not_parted(path.display()))]
     NotParted {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("{} is no share opened here", path.display())]
+    #[error("{}", words::not_a_share(path.display()))]
     NotAShare { path: PathBuf },
-    #[error("nobody asks for this")]
+    #[error("{}", words::nobody_asks())]
     NobodyAsks,
-    #[error("nobody in /etc/passwd has the number {person}")]
+    #[error("{}", words::not_known_person(person))]
     NotKnownPerson { person: u32 },
-    #[error("the bin at {} cannot be used safely", path.display())]
+    #[error("{}", words::unsafe_bin(path.display()))]
     UnsafeBin { path: PathBuf },
-    #[error("it was not allowed")]
+    #[error("{}", words::not_allowed())]
     NotAllowed,
-    #[error("the helper could not be started")]
+    #[error("{}", words::helper_not_started())]
     NotHelped {
         #[source]
         source: io::Error,
     },
-    #[error("the helper said something nobody understands")]
+    #[error("{}", words::helper_not_understood())]
     NotUnderstood {
         #[source]
         source: postcard::Error,

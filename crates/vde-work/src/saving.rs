@@ -13,6 +13,7 @@ use rustix::{
 use crate::{
     copying::{Keeps, held_as, is_a_loss, names_of_attributes, part_in},
     held::Owner,
+    words,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,19 +26,19 @@ pub struct Stamp {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Unsaved {
-    #[error("{} was changed by somebody else", path.display())]
+    #[error("{}", words::changed_by_another(path.display()))]
     Changed { path: PathBuf },
-    #[error("{} may only be read", path.display())]
+    #[error("{}", words::only_to_be_read(path.display()))]
     ReadOnly { path: PathBuf },
-    #[error("{} is no file", path.display())]
+    #[error("{}", words::no_file(path.display()))]
     NotAFile { path: PathBuf },
-    #[error("{} could not be written", path.display())]
+    #[error("{}", words::not_written(path.display()))]
     Write {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("{} is only partly written, and all of it lies in {}", path.display(), kept.display())]
+    #[error("{}", words::half_written(kept.display(), path.display()))]
     HalfWritten {
         path: PathBuf,
         kept: PathBuf,
