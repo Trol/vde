@@ -425,6 +425,7 @@ pub enum Shape {
         opacity: f32,
     },
     ClipTo(Option<Rect>),
+    Island(Option<Rect>),
     Moving(Moving),
 }
 
@@ -444,7 +445,7 @@ impl Shape {
                 *tint = tint.faded(by);
             }
 
-            Self::Moving(_) | Self::ClipTo(_) => {}
+            Self::Moving(_) | Self::ClipTo(_) | Self::Island(_) => {}
         }
     }
 }

@@ -179,6 +179,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let picture = easel.picture;
         let shown = picture.shared_with(&rect);
         let outer = self.on.clip_within(rect);
+        let island = self.on.island_within(rect);
         let (thin, line) = (self.on.thin(), self.on.wear.line);
 
         self.on.border(picture.inset(-thin), line, 0.0, thin);
@@ -208,6 +209,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             over(picture, self.on);
         }
 
+        self.on.island_to(island);
         self.on.clip_to(outer);
         self.easels.push((who, easel));
 

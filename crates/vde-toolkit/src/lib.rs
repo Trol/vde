@@ -9,6 +9,7 @@ mod error;
 mod extent;
 mod face;
 pub mod machine;
+mod mirror;
 mod news;
 mod own;
 mod page;

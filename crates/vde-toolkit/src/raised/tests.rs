@@ -1039,7 +1039,7 @@ fn popup_point_of(raised: &Raised, face: &Face<Bench>, rect: WidgetRect) -> (f64
 fn raise_over(face: &mut Face<Bench>, below: &WireWindow) -> Raised {
     let rise = face.to_raise().unwrap();
 
-    Raised::over(face, rise, below, 0).unwrap()
+    Raised::over(face, rise, below, 0, false).unwrap()
 }
 
 fn pump(below: &mut WireWindow, raised: &mut Raised) -> (Vec<Event>, Vec<Event>) {
@@ -1717,7 +1717,13 @@ fn a_popup_follows_its_owners_move_once_and_not_when_nothing_changed() {
     for _ in 0..3 {
         let rise = face.to_raise().unwrap();
 
-        raised.follow(rise, face.extent.factor(), face.risen_factor());
+        raised.follow(
+            rise,
+            face.extent.factor(),
+            face.risen_factor(),
+            face.extent.width,
+            false,
+        );
     }
 
     let _ = pump(&mut below, &mut raised);
@@ -1732,7 +1738,13 @@ fn a_popup_follows_its_owners_move_once_and_not_when_nothing_changed() {
     for _ in 0..3 {
         let rise = face.to_raise().unwrap();
 
-        raised.follow(rise, face.extent.factor(), face.risen_factor());
+        raised.follow(
+            rise,
+            face.extent.factor(),
+            face.risen_factor(),
+            face.extent.width,
+            false,
+        );
     }
 
     let (_, above) = pump(&mut below, &mut raised);
@@ -1805,6 +1817,8 @@ fn a_popup_follows_its_owners_move_once_and_not_when_nothing_changed() {
         old_face.to_raise().unwrap(),
         old_face.extent.factor(),
         old_face.risen_factor(),
+        old_face.extent.width,
+        false,
     );
 
     let _ = pump(&mut old_below, &mut old_raised);

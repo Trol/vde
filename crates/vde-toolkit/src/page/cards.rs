@@ -182,7 +182,11 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
 
         field.width = (right - field.x).max(0.0);
+
+        let island = self.on.island_within(field);
+
         self.write_in(typing, field, is_focused);
+        self.on.island_to(island);
         self.take_what_is_typed(typing, rect, field);
 
         for (toggle, at, text) in placed.into_iter().rev() {

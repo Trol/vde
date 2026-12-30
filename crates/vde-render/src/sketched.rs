@@ -116,7 +116,7 @@ impl<'a> Drawing<'_, 'a> {
 
         for shape in shapes {
             match shape {
-                Shape::Moving(_) => {}
+                Shape::Moving(_) | Shape::Island(_) => {}
 
                 Shape::Picture {
                     rect,

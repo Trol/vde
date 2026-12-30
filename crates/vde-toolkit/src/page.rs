@@ -2110,8 +2110,10 @@ impl<M: Clone> Pen<'_, '_, M> {
         let who = named(("typing", &typing.key));
         let is_focused = self.look.focused == Some(who);
         let field = self.draw_field_frame(rect, typing.icon, is_focused);
+        let island = self.on.island_within(field);
 
         self.write_in(typing, field, is_focused);
+        self.on.island_to(island);
         self.take_what_is_typed(typing, rect, field);
     }
 
@@ -2119,8 +2121,10 @@ impl<M: Clone> Pen<'_, '_, M> {
         let who = named(("typing", &typing.key));
         let is_focused = self.look.focused == Some(who);
         let field = self.draw_field_frame(rect, typing.icon, is_focused);
+        let island = self.on.island_within(field);
 
         self.write_secret_in(typing, field, is_focused);
+        self.on.island_to(island);
         self.take_what_is_secret(typing, rect, field);
     }
 

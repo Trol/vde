@@ -20,6 +20,7 @@ pub struct Sketch<'a> {
     pub measure: &'a Measure,
     pub shapes: Vec<Shape>,
     pub clip: Option<Rect>,
+    pub island: Option<Rect>,
     pub composing: &'a str,
     pub typed_at: Option<Rect>,
 }
@@ -58,6 +59,7 @@ impl<'a> Sketch<'a> {
             measure,
             shapes: Vec::new(),
             clip: None,
+            island: None,
             composing: "",
             typed_at: None,
         }
@@ -223,6 +225,18 @@ impl<'a> Sketch<'a> {
     pub fn clip_to(&mut self, rect: Option<Rect>) {
         self.clip = rect;
         self.shapes.push(Shape::ClipTo(rect));
+    }
+
+    pub fn island_within(&mut self, rect: Rect) -> Option<Rect> {
+        let outer = self.island;
+
+        self.island_to(outer.or(Some(rect)));
+        outer
+    }
+
+    pub fn island_to(&mut self, rect: Option<Rect>) {
+        self.island = rect;
+        self.shapes.push(Shape::Island(rect));
     }
 
     pub fn moving(&mut self, moving: Moving) {

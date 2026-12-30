@@ -164,7 +164,8 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
         let facing = Facing {
             card,
-            is_mirrored: is_leftward(&news.title) || is_leftward(&news.body),
+            is_mirrored: (is_leftward(&news.title) || is_leftward(&news.body))
+                != vde_words::spoken().is_leftward(),
         };
         let is_hovered = match news.cut {
             Cut::Kept => self.is_pointed(card),
@@ -670,6 +671,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
 
         let is_empty = written.text.is_empty();
+        let island = self.on.island_within(field);
 
         draw_field(
             written,
@@ -679,6 +681,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             paper.field,
             self.on,
         );
+        self.on.island_to(island);
         self.target(
             who,
             facing.at(at),
@@ -900,7 +903,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let outer = std::mem::replace(&mut self.behind, behind);
         let facing = Facing {
             card: rect,
-            is_mirrored: is_leftward(&caption.name),
+            is_mirrored: is_leftward(&caption.name) != vde_words::spoken().is_leftward(),
         };
 
         if caption.is_a_card {

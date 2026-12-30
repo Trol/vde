@@ -9,7 +9,8 @@ use vde_config::Settings;
 use vde_core::{Modifiers, Secret};
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
-    Clipboard, Configured, Event, Files, Margins, Opening, Pointed, Shown, Source, States,
+    Clipboard, Configured, Event, Files, Margins, Opening, Pointed, PointerButton, Shown, Source,
+    States,
 };
 use vde_widgets::Stand;
 
@@ -20,6 +21,7 @@ use crate::{
     error::{Error, Result},
     extent::Extent,
     face::Face,
+    mirror::{self, Mirror},
     picking::Carried,
     raised::Raised,
     sheets::Sheets,
@@ -43,6 +45,9 @@ pub struct Window<A: App> {
     touch: Touch,
     raised: Option<Raised>,
     card: Option<vde_core::Rect>,
+    mirror: Mirror,
+    real_states: States,
+    last_at: Option<(f64, f64)>,
     stage: Stage,
     desktop: Rc<Desktop>,
     wire: vde_wayland::Window,
@@ -93,14 +98,23 @@ impl<A: App> Window<A> {
         face.fits(extent, None);
         face.raises_menus = true;
 
+        let is_leftward = mirror::is_leftward_now();
         let mut window = Self {
             title: face.title(),
             floating: (extent.width, extent.height),
             most: None,
+            mirror: Mirror::for_window(is_leftward, extent.window().width),
+            real_states: extent.states,
+            last_at: None,
             face,
             format,
             ended: None,
-            touch: Touch::default(),
+            touch: {
+                let mut touch = Touch::default();
+
+                touch.is_leftward = is_leftward;
+                touch
+            },
             raised: None,
             card: None,
             stage: Stage::on(wire.canvas(), format),
@@ -148,9 +162,60 @@ impl<A: App> Window<A> {
         }
     }
 
+    fn sync_mirror(&mut self) {
+        let is_leftward = mirror::is_leftward_now();
+        let was_leftward = self.mirror.is_leftward;
+
+        self.touch.is_leftward = is_leftward;
+
+        let desired_states = if is_leftward {
+            mirror::states(self.real_states)
+        } else {
+            self.real_states
+        };
+
+        if desired_states != self.face.extent.states {
+            self.face.fits(
+                Extent {
+                    states: desired_states,
+                    ..self.face.extent
+                },
+                None,
+            );
+        }
+
+        self.mirror
+            .set(is_leftward, 0.0, self.face.extent.window().width);
+
+        if is_leftward != was_leftward {
+            self.card = None;
+            self.face.is_stale = true;
+            self.face.what_is_raised_needs_a_frame();
+        }
+    }
+
+    fn real_margins(&self) -> Margins {
+        let margins = self.face.extent.margins();
+
+        if self.mirror.is_leftward {
+            mirror::margins(margins)
+        } else {
+            margins
+        }
+    }
+
+    fn pointer_shape(&self) -> vde_wayland::PointerShape {
+        pointer_shape_of(&self.face, self.mirror.is_leftward)
+    }
+
+    fn to_face_surface(&self, x: f64, y: f64) -> (f64, f64) {
+        to_face_surface(&self.mirror, self.face.extent, x, y)
+    }
+
     fn goes_on(&mut self) -> Result<()> {
         let now = Instant::now();
 
+        self.sync_mirror();
         self.face.go_on(now);
         self.do_what_is_wished();
         self.fit_the_page();
@@ -293,13 +358,17 @@ impl<A: App> Window<A> {
 
             if is_pointer && raised.wire.is_pointed_at() {
                 self.face.settle(now);
-                raised.wire.point_with(self.face.shape());
+                raised
+                    .wire
+                    .point_with(pointer_shape_of(&self.face, self.mirror.is_leftward));
             }
         }
 
         if raised.wire.is_pointed_at() {
             self.face.settle(now);
-            raised.wire.point_with(self.face.shape());
+            raised
+                .wire
+                .point_with(pointer_shape_of(&self.face, self.mirror.is_leftward));
         }
 
         self.do_what_is_wished();
@@ -333,11 +402,23 @@ impl<A: App> Window<A> {
 
         match (&mut self.raised, rise) {
             (Some(raised), Some(rise)) => {
-                raised.follow(rise, self.face.extent.factor(), self.face.risen_factor());
+                raised.follow(
+                    rise,
+                    self.face.extent.factor(),
+                    self.face.risen_factor(),
+                    self.face.extent.width,
+                    self.mirror.is_leftward,
+                );
             }
 
             (None, Some(rise)) => {
-                self.raised = Some(Raised::over(&mut self.face, rise, &self.wire, self.format)?);
+                self.raised = Some(Raised::over(
+                    &mut self.face,
+                    rise,
+                    &self.wire,
+                    self.format,
+                    self.mirror.is_leftward,
+                )?);
             }
 
             _ => {}
@@ -352,9 +433,11 @@ impl<A: App> Window<A> {
         if let Some(raised) = &mut self.raised
             && raised.wire.is_pointed_at()
         {
-            raised.wire.point_with(self.face.shape());
+            raised
+                .wire
+                .point_with(pointer_shape_of(&self.face, self.mirror.is_leftward));
         } else if self.wire.is_pointed_at() {
-            self.wire.point_with(self.face.shape());
+            self.wire.point_with(self.pointer_shape());
         }
     }
 
@@ -388,7 +471,7 @@ impl<A: App> Window<A> {
         {
             self.face.settle(now);
 
-            if raised.draw(&self.face, &self.renderer, now)? {
+            if raised.draw(&self.face, &self.renderer, now, self.mirror.is_leftward)? {
                 self.face.what_is_raised_is_seen();
             }
         }
@@ -405,7 +488,14 @@ impl<A: App> Window<A> {
             return Ok(());
         }
 
-        let card = self.face.card();
+        let extent = self.face.extent;
+        let face_margins = extent.margins();
+        let real_margins = self.real_margins();
+
+        let card = self.face.card().map(|card| {
+            self.mirror
+                .surface_rect(card, face_margins.left, real_margins.left, extent.width)
+        });
 
         if card != self.card {
             self.card = card;
@@ -415,14 +505,40 @@ impl<A: App> Window<A> {
             }
         }
 
-        self.stage.takes_input_at(self.face.takes_input_at());
+        let takes: Option<Vec<vde_core::Rect>> = self.face.takes_input_at().map(|rects| {
+            rects
+                .iter()
+                .map(|rect| {
+                    self.mirror.surface_rect(
+                        *rect,
+                        face_margins.left,
+                        real_margins.left,
+                        extent.width,
+                    )
+                })
+                .collect()
+        });
 
-        let extent = self.face.extent;
-        let window = extent.window();
-        let margins = extent.margins();
+        self.stage.takes_input_at(takes.as_deref());
+
+        let face_window = extent.window();
+        let window = vde_widgets::Rect::new(
+            extent.pixels(real_margins.left) as f32,
+            face_window.y,
+            face_window.width,
+            face_window.height,
+        );
+
+        self.mirror.set(self.mirror.is_leftward, 0.0, window.width);
+
+        let turned_shapes = self
+            .mirror
+            .is_leftward
+            .then(|| self.mirror.shapes(&self.face.shapes, &self.face.measure));
+        let shapes = turned_shapes.as_deref().unwrap_or(&self.face.shapes);
 
         let picture = Picture {
-            shapes: &self.face.shapes,
+            shapes,
             tiles: &self.face.tiles(),
             from: (window.x, window.y),
             framed: extent.is_see_through.then_some(Framed {
@@ -440,10 +556,10 @@ impl<A: App> Window<A> {
                 serial: None,
                 width: extent.width,
                 height: extent.height,
-                margins,
+                margins: real_margins,
                 grip: extent.grip(),
                 scale: extent.scale,
-                is_opaque: margins == Margins::default()
+                is_opaque: real_margins == Margins::default()
                     && extent.logical_radius() == 0
                     && !self.face.is_see_through(),
                 blur_radius: None,
@@ -491,14 +607,22 @@ impl<A: App> Window<A> {
             return;
         }
 
-        let window = self.face.extent.window();
+        let real_margins = self.real_margins();
         let factor = self.face.extent.factor();
 
         let Some(at) = self.face.typed_at else {
             self.wire.compose_nowhere();
             return;
         };
-        let at = at.moved(window.x, window.y);
+        let at = if self.mirror.is_leftward {
+            self.mirror.compose_rect(at)
+        } else {
+            at
+        };
+        let at = at.moved(
+            self.face.extent.pixels(real_margins.left) as f32,
+            self.face.extent.pixels(real_margins.top) as f32,
+        );
 
         self.compose_on(
             &self.wire,
@@ -538,26 +662,78 @@ impl<A: App> Window<A> {
 
             Event::Freed { buffer } => self.stage.was_freed(buffer),
 
+            Event::Pointer(Pointed::Moved { x, y }) => {
+                self.last_at = Some((x, y));
+
+                let (x, y) = self.to_face_surface(x, y);
+
+                self.face.point(Pointed::Moved { x, y }, now);
+                self.face.settle(now);
+                self.wire.point_with(self.pointer_shape());
+            }
+
+            Event::Pointer(Pointed::Pressed { button, at }) => {
+                if button == PointerButton::Left
+                    && let Some((x, y)) = self.last_at
+                {
+                    let real = self.real_margins();
+                    let factor = self.face.extent.factor();
+
+                    let px = ((x - f64::from(real.left)) * f64::from(factor)) as f32;
+                    let py = ((y - f64::from(real.top)) * f64::from(factor)) as f32;
+
+                    self.mirror.press_at(px, py);
+                }
+
+                self.face.point(Pointed::Pressed { button, at }, now);
+                self.face.settle(now);
+                self.wire.point_with(self.pointer_shape());
+            }
+
+            Event::Pointer(Pointed::Released { button }) => {
+                if button == PointerButton::Left {
+                    self.mirror.release();
+                }
+
+                self.face.point(Pointed::Released { button }, now);
+                self.face.settle(now);
+                self.wire.point_with(self.pointer_shape());
+            }
+
             Event::Pointer(pointed) => {
+                let pointed = if self.mirror.is_leftward {
+                    mirror::scrolled(pointed)
+                } else {
+                    pointed
+                };
+
                 self.face.point(pointed, now);
                 self.face.settle(now);
-                self.wire.point_with(self.face.shape());
+                self.wire.point_with(self.pointer_shape());
             }
 
             Event::Touch(touched) => {
-                let factor = self.face.extent.factor();
+                let extent = self.face.extent;
+                let factor = extent.factor();
+                let mirror = &self.mirror;
 
                 self.touch.hear(
                     Surface::Window,
                     touched,
                     &mut self.face,
-                    |x, y| (x, y),
+                    |x, y| to_face_surface(mirror, extent, x, y),
                     factor,
                     now,
                 );
             }
 
             Event::Key(event) => {
+                let event = if self.mirror.is_leftward {
+                    mirror::key_event(event, self.face.is_typing_text())
+                } else {
+                    event
+                };
+
                 self.face.typed(&event, now);
                 drop(Secret::new(event.text));
             }
@@ -586,9 +762,21 @@ impl<A: App> Window<A> {
                 }
             }
 
-            Event::Arrived(arrived) => self.face.dropped(arrived, now),
+            Event::Arrived(mut arrived) => {
+                if let vde_wayland::Source::Dropped { x, y } = arrived.from {
+                    let (x, y) = self.to_face_surface(f64::from(x), f64::from(y));
+
+                    arrived.from = vde_wayland::Source::Dropped {
+                        x: x.round() as i32,
+                        y: y.round() as i32,
+                    };
+                }
+
+                self.face.dropped(arrived, now);
+            }
 
             Event::Offered { at } => {
+                let at = at.map(|(x, y)| self.to_face_surface(x, y));
                 let takes = self.face.hangs(at, now);
 
                 self.wire.take_what_hangs(takes);
@@ -642,8 +830,19 @@ impl<A: App> Window<A> {
             self.floating = (extent.width, extent.height);
         }
 
+        self.real_states = states;
         self.stage.serial = Some(serial);
-        self.face.fits(extent, None);
+        self.face.fits(
+            Extent {
+                states: if self.mirror.is_leftward {
+                    mirror::states(states)
+                } else {
+                    states
+                },
+                ..extent
+            },
+            None,
+        );
     }
 
     fn rest_the_finger(&mut self, now: Instant) {
@@ -653,10 +852,17 @@ impl<A: App> Window<A> {
 
         match on {
             Surface::Window => {
-                let factor = self.face.extent.factor();
+                let extent = self.face.extent;
+                let factor = extent.factor();
+                let mirror = &self.mirror;
 
-                self.touch
-                    .feel(&mut self.face, finger, |x, y| (x, y), factor, now);
+                self.touch.feel(
+                    &mut self.face,
+                    finger,
+                    |x, y| to_face_surface(mirror, extent, x, y),
+                    factor,
+                    now,
+                );
             }
 
             Surface::Popup => {
@@ -684,7 +890,11 @@ impl<A: App> Window<A> {
                 Wish::Copy(text) => self.wire.copy(Clipboard::Clipboard, &text),
                 Wish::Close => self.ended = Some(Ended::ByItself),
                 Wish::Move => self.wire.start_moving(),
-                Wish::Resize(sides) => self.wire.start_resizing(sides),
+                Wish::Resize(sides) => self.wire.start_resizing(if self.mirror.is_leftward {
+                    mirror::sides(sides)
+                } else {
+                    sides
+                }),
                 Wish::Minimize => self.wire.minimize(),
                 Wish::ComeForward(token) => self.wire.come_forward(token),
                 Wish::Maximize => self.wire.maximize(!extent.states.is_maximized),
@@ -734,6 +944,12 @@ impl<A: App> Window<A> {
 
                 Wish::ShowTheMenu => {
                     if let Some((x, y)) = self.face.pointed_in_the_window() {
+                        let x = if self.mirror.is_leftward {
+                            self.face.extent.width as i32 - x
+                        } else {
+                            x
+                        };
+
                         self.wire.show_menu(x, y);
                     }
                 }
@@ -749,6 +965,31 @@ impl<A: App> Window<A> {
             self.title = title;
         }
     }
+}
+
+fn pointer_shape_of<A: App>(face: &Face<A>, is_leftward: bool) -> vde_wayland::PointerShape {
+    let shape = face.shape();
+
+    if is_leftward {
+        mirror::pointer_shape(shape)
+    } else {
+        shape
+    }
+}
+
+fn to_face_surface(mirror: &Mirror, extent: Extent, x: f64, y: f64) -> (f64, f64) {
+    if !mirror.is_leftward {
+        return (x, y);
+    }
+
+    let face = extent.margins();
+    let real = mirror::margins(face);
+    let wx = x - f64::from(real.left);
+    let wy = y - f64::from(real.top);
+
+    let turned_x = mirror.x_in(wx, wy, f64::from(extent.width), extent.factor());
+
+    (turned_x + f64::from(face.left), wy + f64::from(face.top))
 }
 
 fn writing_of(settings: &Settings) -> Writing {

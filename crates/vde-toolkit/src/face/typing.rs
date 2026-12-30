@@ -187,6 +187,21 @@ impl<A: App> Face<A> {
         matches!(deed, Some(Deed::Type { .. } | Deed::Letters { .. }))
     }
 
+    pub fn is_typing_text(&self) -> bool {
+        if matches!(self.over, Some(Over::Menu(_))) {
+            return false;
+        }
+
+        if matches!(self.over, Some(Over::Palette(_))) {
+            return true;
+        }
+
+        self.is_typing_in_a_field()
+            || self.is_writing()
+            || self.striking.is_some()
+            || (self.is_a_book() && self.dialog.is_none() && self.is_typing_into_the_panel())
+    }
+
     pub fn is_typing_a_secret(&self) -> bool {
         matches!(
             self.focused.and_then(|who| self.deed(who)),

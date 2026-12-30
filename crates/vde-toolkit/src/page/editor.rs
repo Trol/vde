@@ -205,9 +205,11 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
 
         let outer = self.on.clip_within(rect);
+        let island = self.on.island_within(rect);
 
         self.draw_the_text(editor, &board, &view, is_focused);
         self.draw_the_bars(&board, &view, editor);
+        self.on.island_to(island);
         self.on.clip_to(outer);
         self.behind = behind;
 

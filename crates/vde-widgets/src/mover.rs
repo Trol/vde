@@ -168,6 +168,7 @@ impl Offset {
             }
 
             Shape::ClipTo(rect) => *rect = rect.map(|rect| self.rect(rect)),
+            Shape::Island(rect) => *rect = rect.map(|rect| self.rect(rect)),
             Shape::Moving(_) => {}
         }
     }

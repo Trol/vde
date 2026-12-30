@@ -1096,7 +1096,17 @@ impl<A: App> Face<A> {
             on.fill(window, wear.ground, 0.0);
         }
 
+        let before = on.shapes.len();
+        let outer = on.island_within(window);
+
         self.app.draw_what_is_behind(window, &mut on);
+
+        if on.shapes.len() == before + 1 {
+            on.shapes.pop();
+            on.island = outer;
+        } else {
+            on.island_to(outer);
+        }
 
         if let Some(book) = self.app.book() {
             self.panel.get_or_insert_default().draw(

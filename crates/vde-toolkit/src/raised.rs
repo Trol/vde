@@ -10,6 +10,7 @@ use crate::{
     error::Result,
     extent::Extent,
     face::{Face, Rise},
+    mirror::{self, Mirror},
     stage::{Picture, Stage},
     touch::{Surface, Touch},
 };
@@ -23,6 +24,8 @@ pub struct Raised {
     spot: Spot,
     at: vde_core::Rect,
     scale: Option<u32>,
+    mirror: Mirror,
+    last_at: Option<(f64, f64)>,
 }
 
 impl Raised {
@@ -31,12 +34,20 @@ impl Raised {
         rise: Rise,
         below: &vde_wayland::Window,
         format: u32,
+        is_leftward: bool,
     ) -> Result<Self> {
-        let spot = spot_of(&rise, face.extent.factor(), face.risen_factor());
+        let spot = spot_of(
+            &rise,
+            face.extent.factor(),
+            face.risen_factor(),
+            face.extent.width,
+            is_leftward,
+        );
         let wire = below.popup(spot)?;
         let at = wire.put_at();
+        let face_at = mirror_put_at(at, face.extent.width, is_leftward);
 
-        face.is_put(within(at, face.risen_factor()));
+        face.is_put(within(face_at, face.risen_factor()));
 
         Ok(Self {
             stage: Stage::on(wire.canvas(), format),
@@ -45,6 +56,8 @@ impl Raised {
             spot,
             at,
             scale: None,
+            mirror: Mirror::for_window(is_leftward, 0.0),
+            last_at: None,
         })
     }
 
@@ -60,8 +73,27 @@ impl Raised {
         self.scale_for(extent) as f32 / SCALE_ONE as f32
     }
 
-    pub fn follow(&mut self, rise: Rise, window_factor: f32, risen_factor: f32) {
-        let spot = spot_of(&rise, window_factor, risen_factor);
+    fn face_at(&self, extent: Extent) -> vde_core::Rect {
+        mirror_put_at(self.at, extent.width, self.mirror.is_leftward)
+    }
+
+    pub fn follow(
+        &mut self,
+        rise: Rise,
+        window_factor: f32,
+        risen_factor: f32,
+        window_width: u32,
+        is_leftward: bool,
+    ) {
+        self.mirror.is_leftward = is_leftward;
+
+        let spot = spot_of(
+            &rise,
+            window_factor,
+            risen_factor,
+            window_width,
+            is_leftward,
+        );
 
         if spot != self.spot {
             self.wire.put_anew(spot);
@@ -90,6 +122,7 @@ impl Raised {
         face: &Face<A>,
         renderer: &Renderer,
         now: Instant,
+        is_leftward: bool,
     ) -> Result<bool> {
         let (width, height) = (
             self.at.size.width.unsigned_abs(),
@@ -100,12 +133,21 @@ impl Raised {
             width: extent.pixels(extent.width) as i32,
             height: extent.pixels(extent.height) as i32,
         };
-        let card = within(self.at, extent.factor());
+        let card = within(self.face_at(face.extent), extent.factor());
         let around = extent.pixels(AROUND) as f32;
+
+        self.mirror.set(is_leftward, card.x, card.width);
+
+        let turned = is_leftward.then(|| {
+            let measure = renderer.letters().measure(extent.factor());
+
+            self.mirror.shapes(&face.risen, &measure)
+        });
+        let shapes = turned.as_deref().unwrap_or(&face.risen);
 
         self.stage.draw(
             &Picture {
-                shapes: &face.risen,
+                shapes,
                 tiles: &Tiles::NONE,
                 from: (around - card.x, around - card.y),
                 framed: Some(Framed::see_through(size)),
@@ -148,7 +190,7 @@ impl Raised {
             Event::Configured(configured) => {
                 self.at = self.wire.put_at();
                 self.stage.serial = Some(configured.serial);
-                face.is_put(within(self.at, self.factor(face.extent)));
+                face.is_put(within(self.face_at(face.extent), self.factor(face.extent)));
                 face.what_is_raised_needs_a_frame();
             }
 
@@ -158,10 +200,16 @@ impl Raised {
                 let factor = self.factor(face.extent);
 
                 face.risen_scaled(scale, measure(factor));
-                face.is_put(within(self.at, factor));
+                face.is_put(within(self.face_at(face.extent), factor));
             }
 
             Event::Key(event) => {
+                let event = if self.mirror.is_leftward {
+                    mirror::key_event(event, face.is_typing_text())
+                } else {
+                    event
+                };
+
                 face.typed(&event, now);
                 drop(Secret::new(event.text));
             }
@@ -176,12 +224,45 @@ impl Raised {
             }
 
             Event::Pointer(Pointed::Moved { x, y }) => {
+                self.last_at = Some((x, y));
+
                 let (x, y) = self.on_window(face.extent, x, y);
 
                 face.point(Pointed::Moved { x, y }, now);
             }
 
-            Event::Pointer(pointed) => face.point(pointed, now),
+            Event::Pointer(Pointed::Pressed { button, at }) => {
+                if button == vde_wayland::PointerButton::Left
+                    && let Some((x, y)) = self.last_at
+                {
+                    let factor = self.factor(face.extent);
+                    let px =
+                        ((x - f64::from(AROUND)) * f64::from(factor)) as f32 + self.mirror.origin;
+                    let py = ((y - f64::from(AROUND)) * f64::from(factor)) as f32;
+
+                    self.mirror.press_at(px, py);
+                }
+
+                face.point(Pointed::Pressed { button, at }, now);
+            }
+
+            Event::Pointer(Pointed::Released { button }) => {
+                if button == vde_wayland::PointerButton::Left {
+                    self.mirror.release();
+                }
+
+                face.point(Pointed::Released { button }, now);
+            }
+
+            Event::Pointer(pointed) => {
+                let pointed = if self.mirror.is_leftward {
+                    mirror::scrolled(pointed)
+                } else {
+                    pointed
+                };
+
+                face.point(pointed, now);
+            }
 
             Event::Touch(touched) => {
                 let extent = face.extent;
@@ -239,15 +320,35 @@ impl Raised {
 
     pub fn on_window(&self, extent: Extent, x: f64, y: f64) -> (f64, f64) {
         let margins = extent.margins();
-        let across = f64::from(self.at.origin.x) + f64::from(margins.left);
-        let down = f64::from(self.at.origin.y) + f64::from(margins.top);
+        let face_at = self.face_at(extent);
 
-        (x - f64::from(AROUND) + across, y - f64::from(AROUND) + down)
+        let across = f64::from(face_at.origin.x) + f64::from(margins.left);
+        let down = f64::from(face_at.origin.y) + f64::from(margins.top);
+        let local_x = x - f64::from(AROUND);
+        let local_y = y - f64::from(AROUND);
+
+        let turned_x = if self.mirror.is_leftward {
+            self.mirror.x_in(
+                local_x,
+                local_y,
+                f64::from(self.at.size.width),
+                self.factor(extent),
+            )
+        } else {
+            local_x
+        };
+
+        (turned_x + across, local_y + down)
     }
 
     pub fn composing_rect(&self, at: Rect, extent: Extent) -> (i32, i32, i32, i32) {
         let factor = self.factor(extent);
-        let card = within(self.at, factor);
+        let card = within(self.face_at(extent), factor);
+        let at = if self.mirror.is_leftward {
+            self.mirror.compose_rect(at)
+        } else {
+            at
+        };
 
         (
             ((at.x - card.x) / factor).round() as i32 + AROUND as i32,
@@ -259,8 +360,17 @@ impl Raised {
 
     pub fn composing_rect_on_window(&self, at: Rect, extent: Extent) -> (i32, i32, i32, i32) {
         let factor = self.factor(extent);
-        let card = within(self.at, factor);
-        let margins = extent.margins();
+        let card = within(self.face_at(extent), factor);
+        let margins = if self.mirror.is_leftward {
+            mirror::margins(extent.margins())
+        } else {
+            extent.margins()
+        };
+        let at = if self.mirror.is_leftward {
+            self.mirror.compose_rect(at)
+        } else {
+            at
+        };
 
         (
             ((at.x - card.x) / factor).round() as i32 + self.at.origin.x + margins.left as i32,
@@ -271,31 +381,67 @@ impl Raised {
     }
 }
 
-fn spot_of(rise: &Rise, window_factor: f32, risen_factor: f32) -> Spot {
+fn mirror_put_at(at: vde_core::Rect, window_width: u32, is_leftward: bool) -> vde_core::Rect {
+    if !is_leftward {
+        return at;
+    }
+
+    vde_core::Rect::new(
+        window_width as i32 - at.origin.x - at.size.width,
+        at.origin.y,
+        at.size.width,
+        at.size.height,
+    )
+}
+
+pub(crate) fn spot_of(
+    rise: &Rise,
+    window_factor: f32,
+    risen_factor: f32,
+    window_width: u32,
+    is_leftward: bool,
+) -> Spot {
     let logical = |rect: Rect| {
         let (left, top) = (
             (rect.x / window_factor).round(),
             (rect.y / window_factor).round(),
         );
 
-        vde_core::Rect::new(
+        let rect = vde_core::Rect::new(
             left as i32,
             top as i32,
             ((rect.right() / window_factor).round() - left) as i32,
             ((rect.bottom() / window_factor).round() - top) as i32,
-        )
+        );
+
+        if is_leftward {
+            vde_core::Rect::new(
+                window_width as i32 - rect.origin.x - rect.size.width,
+                rect.origin.y,
+                rect.size.width,
+                rect.size.height,
+            )
+        } else {
+            rect
+        }
     };
     let card = rise.card;
 
     Spot {
         beside: match (rise.beside, rise.at) {
             (Some((beside, _)), _) => logical(beside),
-            (None, Some((x, y))) => vde_core::Rect::new(
-                (x / window_factor).round() as i32,
-                (y / window_factor).round() as i32,
-                1,
-                1,
-            ),
+
+            (None, Some((x, y))) => {
+                let x = (x / window_factor).round() as i32;
+                let x = if is_leftward {
+                    window_width as i32 - x
+                } else {
+                    x
+                };
+
+                vde_core::Rect::new(x, (y / window_factor).round() as i32, 1, 1)
+            }
+
             (None, None) => vde_core::Rect::new(
                 (card.x / risen_factor).round() as i32,
                 (card.y / risen_factor).round() as i32,
@@ -303,8 +449,18 @@ fn spot_of(rise: &Rise, window_factor: f32, risen_factor: f32) -> Spot {
                 1,
             ),
         },
-        toward: rise.beside.map(|(_, toward)| toward),
-        along: rise.along,
+        toward: rise.beside.map(|(_, toward)| {
+            if is_leftward {
+                mirror::edge(toward)
+            } else {
+                toward
+            }
+        }),
+        along: if is_leftward {
+            mirror::along(rise.along)
+        } else {
+            rise.along
+        },
         size: Size {
             width: (card.width / risen_factor).ceil() as i32,
             height: (card.height / risen_factor).ceil() as i32,
