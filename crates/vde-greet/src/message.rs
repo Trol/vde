@@ -1,25 +1,4 @@
-use std::fmt;
-
-use zeroize::Zeroizing;
-
-#[derive(Clone)]
-pub struct Secret(Zeroizing<String>);
-
-impl Secret {
-    pub fn new(typed: String) -> Self {
-        Self(Zeroizing::new(typed))
-    }
-
-    pub fn reveal(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for Secret {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("Secret")
-    }
-}
+use vde_core::Secret;
 
 #[derive(Clone, Debug)]
 pub enum Request {
@@ -41,7 +20,9 @@ pub enum Reply {
 
 #[cfg(test)]
 mod tests {
-    use super::{Request, Secret};
+    use vde_core::Secret;
+
+    use super::Request;
 
     #[test]
     fn a_secret_is_never_written_out() {

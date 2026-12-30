@@ -8,6 +8,7 @@ mod keys;
 mod outcome;
 mod pixels;
 mod scale;
+mod secret;
 mod seen;
 
 pub use crate::{
@@ -21,5 +22,6 @@ pub use crate::{
     outcome::outcome,
     pixels::{Picture, Pixels},
     scale::Scale,
+    secret::Secret,
     seen::{Seen, Turn, Turned},
 };

@@ -334,7 +334,7 @@ vde-dates             days and times in the words of the person's language
 vde-programs          desktop entries, icon themes, starting programs
   └── vde-picture         PNG, JPEG, WebP and SVG read and scaled
 vde-stream            pictures handed to other programs over PipeWire
-vde-core              geometry, scale, colour, shared memory, how a program ends
+vde-core              geometry, scale, colour, shared memory, secrets, how a program ends
 xtask                 the checks
 ```
 
@@ -519,6 +519,9 @@ The EDID, the colour conversions and the frame clock are VDE's own.
 - `vde-dm` alone is root, and draws nothing. The greeter that does is unprivileged and only asks.
 - `Login` starts a session only after a password was granted, once for each grant; anything out of turn puts it
   back to the start.
-- A `Secret` is wiped when dropped and never written out.
+- Every password in the desktop (login, lock, polkit, shares, drives, Wi-Fi and Bluetooth) is held in `Secret`
+  from the field onward: wiped when used, replaced, closed or dropped, never written out by `Debug`, and never
+  copied or cut out of the field. Buffers built from one for polkit's helper or over the pipe to `vde-helper`
+  are `Zeroizing` and sized before they are filled.
 - `vde-shell-v1` is offered only to processes the session started. The kernel says which process connected and who
   its parent is, and that must be the compositor's own parent. A program started by a part of the shell is none.

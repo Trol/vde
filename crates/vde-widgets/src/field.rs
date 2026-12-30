@@ -1,6 +1,6 @@
-use std::ops::Range;
+use std::{fmt, ops::Range};
 
-use vde_core::{Key, KeyEvent, Modifiers, Stroke};
+use vde_core::{Key, KeyEvent, Modifiers, Secret, Stroke};
 
 const HIDDEN: char = '•';
 
@@ -9,6 +9,19 @@ pub struct TextField {
     pub text: String,
     cursor: usize,
     anchor: Option<usize>,
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct SecretField {
+    text: Secret,
+    cursor: usize,
+    anchor: Option<usize>,
+}
+
+impl fmt::Debug for SecretField {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SecretField")
+    }
 }
 
 impl TextField {
@@ -20,26 +33,21 @@ impl TextField {
         }
     }
 
+    pub(crate) const fn cursor(&self) -> usize {
+        self.cursor
+    }
+
     pub fn before_the_cursor(&self) -> &str {
         &self.text[..self.cursor]
     }
 
     #[must_use]
     pub fn hidden(&self) -> Self {
-        let place = |place: usize| self.text[..place].chars().count() * HIDDEN.len_utf8();
-
-        Self {
-            text: self.text.chars().map(|_| HIDDEN).collect(),
-            cursor: place(self.cursor),
-            anchor: self.anchor.map(place),
-        }
+        hidden_of(&self.text, self.cursor, self.anchor)
     }
 
     pub fn place_of_the_hidden(&self, place: usize) -> usize {
-        self.text
-            .char_indices()
-            .nth(place / HIDDEN.len_utf8())
-            .map_or(self.text.len(), |(place, _)| place)
+        place_of_hidden(&self.text, place)
     }
 
     pub fn select_all(&mut self) {
@@ -48,9 +56,7 @@ impl TextField {
     }
 
     pub fn selected(&self) -> Option<Range<usize>> {
-        let anchor = self.anchor?;
-
-        (anchor != self.cursor).then(|| anchor.min(self.cursor)..anchor.max(self.cursor))
+        selected_range(self.cursor, self.anchor)
     }
 
     pub fn selected_text(&self) -> Option<&str> {
@@ -58,11 +64,7 @@ impl TextField {
     }
 
     pub fn put_the_cursor(&mut self, cursor: usize, keeps_the_other_end: bool) {
-        let end = cursor.min(self.text.len());
-        let cursor = (0..=end)
-            .rev()
-            .find(|place| self.text.is_char_boundary(*place))
-            .unwrap_or(0);
+        let cursor = clamped_cursor(&self.text, cursor);
 
         self.anchor = keeps_the_other_end.then(|| self.anchor.unwrap_or(self.cursor));
         self.cursor = cursor;
@@ -101,7 +103,12 @@ impl TextField {
         let by_word = held == Modifiers::CONTROL;
 
         if held.has(Modifiers::SHIFT)
-            && let Some(cursor) = self.led_to(event.key, held.has(Modifiers::CONTROL))
+            && let Some(cursor) = led_to(
+                &self.text,
+                self.cursor,
+                event.key,
+                held.has(Modifiers::CONTROL),
+            )
         {
             self.put_the_cursor(cursor, true);
             return true;
@@ -112,7 +119,7 @@ impl TextField {
 
             Key::Backspace => {
                 if !self.delete_selected() {
-                    let start = self.left_of_the_cursor(by_word);
+                    let start = left_of(&self.text, self.cursor, by_word);
 
                     self.text.replace_range(start..self.cursor, "");
                     self.cursor = start;
@@ -121,7 +128,7 @@ impl TextField {
 
             Key::Delete => {
                 if !self.delete_selected() {
-                    let end = self.right_of_the_cursor(by_word);
+                    let end = right_of(&self.text, self.cursor, by_word);
 
                     self.text.replace_range(self.cursor..end, "");
                 }
@@ -130,7 +137,7 @@ impl TextField {
             Key::Left => {
                 self.cursor = match self.selected() {
                     Some(range) if !by_word => range.start,
-                    _ => self.left_of_the_cursor(by_word),
+                    _ => left_of(&self.text, self.cursor, by_word),
                 };
                 self.anchor = None;
             }
@@ -138,7 +145,7 @@ impl TextField {
             Key::Right => {
                 self.cursor = match self.selected() {
                     Some(range) if !by_word => range.end,
-                    _ => self.right_of_the_cursor(by_word),
+                    _ => right_of(&self.text, self.cursor, by_word),
                 };
                 self.anchor = None;
             }
@@ -162,56 +169,240 @@ impl TextField {
 
         true
     }
+}
 
-    fn led_to(&self, key: Key, by_word: bool) -> Option<usize> {
-        match key {
-            Key::Left => Some(self.left_of_the_cursor(by_word)),
-            Key::Right => Some(self.right_of_the_cursor(by_word)),
-            Key::Home => Some(0),
-            Key::End => Some(self.text.len()),
-            _ => None,
+impl SecretField {
+    pub fn with(text: &Secret) -> Self {
+        Self {
+            cursor: text.len(),
+            text: text.clone(),
+            anchor: None,
         }
     }
 
-    fn left_of_the_cursor(&self, by_word: bool) -> usize {
-        let before = &self.text[..self.cursor];
+    pub const fn text(&self) -> &Secret {
+        &self.text
+    }
 
-        if by_word {
-            return before
-                .trim_end()
-                .char_indices()
-                .rfind(|(_, letter)| letter.is_whitespace())
-                .map_or(0, |(place, space)| place + space.len_utf8());
+    pub(crate) const fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    #[must_use]
+    pub fn hidden(&self) -> TextField {
+        hidden_of(self.text.reveal(), self.cursor, self.anchor)
+    }
+
+    pub fn place_of_the_hidden(&self, place: usize) -> usize {
+        place_of_hidden(self.text.reveal(), place)
+    }
+
+    pub fn select_all(&mut self) {
+        self.cursor = self.text.len();
+        self.anchor = (!self.text.is_empty()).then_some(0);
+    }
+
+    pub fn selected(&self) -> Option<Range<usize>> {
+        selected_range(self.cursor, self.anchor)
+    }
+
+    pub fn put_the_cursor(&mut self, cursor: usize, keeps_the_other_end: bool) {
+        let cursor = clamped_cursor(self.text.reveal(), cursor);
+
+        self.anchor = keeps_the_other_end.then(|| self.anchor.unwrap_or(self.cursor));
+        self.cursor = cursor;
+    }
+
+    pub fn delete_selected(&mut self) -> bool {
+        let Some(range) = self.selected() else {
+            self.anchor = None;
+            return false;
+        };
+
+        self.text.remove_range(range.clone());
+        self.cursor = range.start;
+        self.anchor = None;
+        true
+    }
+
+    pub fn insert(&mut self, text: &str) {
+        if !text.chars().any(|letter| !letter.is_control()) {
+            return;
         }
 
-        before
+        self.delete_selected();
+
+        if text.chars().all(|letter| !letter.is_control()) {
+            self.text.insert_str(self.cursor, text);
+            self.cursor += text.len();
+        } else {
+            let mut shown = Secret::with_capacity(text.len());
+
+            for letter in text.chars().filter(|letter| !letter.is_control()) {
+                shown.push(letter);
+            }
+
+            self.text.insert_str(self.cursor, shown.reveal());
+            self.cursor += shown.len();
+        }
+    }
+
+    pub fn typed(&mut self, event: &KeyEvent) -> bool {
+        if event.stroke == Stroke::Release {
+            return false;
+        }
+
+        let held = event.modifiers.without_locks();
+        let by_word = held == Modifiers::CONTROL;
+
+        if held.has(Modifiers::SHIFT)
+            && let Some(cursor) = led_to(
+                self.text.reveal(),
+                self.cursor,
+                event.key,
+                held.has(Modifiers::CONTROL),
+            )
+        {
+            self.put_the_cursor(cursor, true);
+            return true;
+        }
+
+        match event.key {
+            Key::Letter('a') if held == Modifiers::CONTROL => self.select_all(),
+
+            Key::Backspace => {
+                if !self.delete_selected() {
+                    let start = left_of(self.text.reveal(), self.cursor, by_word);
+
+                    self.text.remove_range(start..self.cursor);
+                    self.cursor = start;
+                }
+            }
+
+            Key::Delete => {
+                if !self.delete_selected() {
+                    let end = right_of(self.text.reveal(), self.cursor, by_word);
+
+                    self.text.remove_range(self.cursor..end);
+                }
+            }
+
+            Key::Left => {
+                self.cursor = match self.selected() {
+                    Some(range) if !by_word => range.start,
+                    _ => left_of(self.text.reveal(), self.cursor, by_word),
+                };
+                self.anchor = None;
+            }
+
+            Key::Right => {
+                self.cursor = match self.selected() {
+                    Some(range) if !by_word => range.end,
+                    _ => right_of(self.text.reveal(), self.cursor, by_word),
+                };
+                self.anchor = None;
+            }
+
+            Key::Home => {
+                self.cursor = 0;
+                self.anchor = None;
+            }
+
+            Key::End => {
+                self.cursor = self.text.len();
+                self.anchor = None;
+            }
+
+            _ if (held & !Modifiers::SHIFT).is_empty() && !event.text.is_empty() => {
+                self.insert(&event.text);
+            }
+
+            _ => return false,
+        }
+
+        true
+    }
+}
+
+fn hidden_of(text: &str, cursor: usize, anchor: Option<usize>) -> TextField {
+    let place = |place: usize| text[..place].chars().count() * HIDDEN.len_utf8();
+
+    TextField {
+        text: text.chars().map(|_| HIDDEN).collect(),
+        cursor: place(cursor),
+        anchor: anchor.map(place),
+    }
+}
+
+fn place_of_hidden(text: &str, place: usize) -> usize {
+    text.char_indices()
+        .nth(place / HIDDEN.len_utf8())
+        .map_or(text.len(), |(place, _)| place)
+}
+
+fn selected_range(cursor: usize, anchor: Option<usize>) -> Option<Range<usize>> {
+    let anchor = anchor?;
+
+    (anchor != cursor).then(|| anchor.min(cursor)..anchor.max(cursor))
+}
+
+fn clamped_cursor(text: &str, cursor: usize) -> usize {
+    let end = cursor.min(text.len());
+
+    (0..=end)
+        .rev()
+        .find(|place| text.is_char_boundary(*place))
+        .unwrap_or(0)
+}
+
+fn led_to(text: &str, cursor: usize, key: Key, by_word: bool) -> Option<usize> {
+    match key {
+        Key::Left => Some(left_of(text, cursor, by_word)),
+        Key::Right => Some(right_of(text, cursor, by_word)),
+        Key::Home => Some(0),
+        Key::End => Some(text.len()),
+        _ => None,
+    }
+}
+
+fn left_of(text: &str, cursor: usize, by_word: bool) -> usize {
+    let before = &text[..cursor];
+
+    if by_word {
+        return before
+            .trim_end()
             .char_indices()
-            .next_back()
-            .map_or(0, |(place, _)| place)
+            .rfind(|(_, letter)| letter.is_whitespace())
+            .map_or(0, |(place, space)| place + space.len_utf8());
     }
 
-    fn right_of_the_cursor(&self, by_word: bool) -> usize {
-        let after = &self.text[self.cursor..];
+    before
+        .char_indices()
+        .next_back()
+        .map_or(0, |(place, _)| place)
+}
 
-        if by_word {
-            let word = after.trim_start();
-            let skipped = after.len() - word.len();
+fn right_of(text: &str, cursor: usize, by_word: bool) -> usize {
+    let after = &text[cursor..];
 
-            return self.cursor + skipped + word.find(char::is_whitespace).unwrap_or(word.len());
-        }
+    if by_word {
+        let word = after.trim_start();
+        let skipped = after.len() - word.len();
 
-        after
-            .chars()
-            .next()
-            .map_or(self.cursor, |letter| self.cursor + letter.len_utf8())
+        return cursor + skipped + word.find(char::is_whitespace).unwrap_or(word.len());
     }
+
+    after
+        .chars()
+        .next()
+        .map_or(cursor, |letter| cursor + letter.len_utf8())
 }
 
 #[cfg(test)]
 mod tests {
-    use vde_core::{Key, KeyEvent, Modifiers};
+    use vde_core::{Key, KeyEvent, Modifiers, Secret};
 
-    use super::TextField;
+    use super::{SecretField, TextField};
 
     fn press(field: &mut TextField, key: Key, held: Modifiers) {
         assert!(field.typed(&KeyEvent::pressed(key, held)));
@@ -329,5 +520,41 @@ mod tests {
         assert_eq!(hidden.before_the_cursor(), "••");
         assert_eq!(field.place_of_the_hidden(6), 3);
         assert_eq!(field.place_of_the_hidden(24), field.text.len());
+    }
+
+    #[test]
+    fn a_secret_field_grows_edits_and_never_tells_its_text_in_debug() {
+        let mut field = SecretField::default();
+        let long = "p".repeat(120);
+
+        for letter in long.chars() {
+            let event = KeyEvent {
+                text: letter.to_string(),
+                ..KeyEvent::pressed(Key::Letter(letter), Modifiers::NONE)
+            };
+
+            assert!(field.typed(&event));
+        }
+
+        assert_eq!(field.text().reveal(), long);
+        assert_eq!(format!("{field:?}"), "SecretField");
+        assert!(!format!("{field:?}").contains('p'));
+
+        field.insert("x\ny");
+
+        assert_eq!(field.text().reveal(), format!("{long}xy"));
+        assert!(field.typed(&KeyEvent::pressed(Key::Letter('a'), Modifiers::CONTROL)));
+        assert!(field.typed(&KeyEvent::pressed(Key::Backspace, Modifiers::NONE)));
+        assert!(field.text().is_empty());
+
+        let mut field = SecretField::with(&Secret::of("pässword"));
+
+        field.put_the_cursor(3, false);
+
+        let hidden = field.hidden();
+
+        assert_eq!(hidden.text, "••••••••");
+        assert_eq!(hidden.before_the_cursor(), "••");
+        assert_eq!(field.place_of_the_hidden(6), 3);
     }
 }

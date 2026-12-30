@@ -1,14 +1,16 @@
 use std::time::{Duration, Instant};
 
 use vde_wayland::{LINES_A_NOTCH, PIXELS_A_LINE, Pointed, PointerButton, PointerShape};
-use vde_widgets::{Answer, Menu, Panel, Part, Picked, TabId, cursor_at, options_in};
+use vde_widgets::{
+    Answer, Menu, Panel, Part, Picked, TabId, cursor_at, options_in, secret_cursor_at,
+};
 
 use super::{Face, Holding, Over, Press};
 use crate::{
     app::{App, Place, TabAsked},
     desk::Wish,
     element::{Shuffle, Stroke, Turned},
-    page::{BarOf, Deed},
+    page::{BarOf, Deed, Field, Typed},
 };
 
 const STEPS_AFTER: Duration = Duration::from_millis(400);
@@ -453,20 +455,25 @@ impl<A: App> Face<A> {
 
     fn put_the_cursor(&mut self, who: u64, x: f32, keeps_the_other_end: bool) {
         if let Some(Deed::Type {
-            key,
-            field,
-            is_secret,
-            ..
+            key, field, typed, ..
         }) = self.deed(who)
             && let Some(written) = self.fields.get_mut(&key)
         {
-            let cursor = if is_secret {
-                written.place_of_the_hidden(cursor_at(&written.hidden(), field, x, &self.measure))
-            } else {
-                cursor_at(written, field, x, &self.measure)
-            };
+            match (written, typed) {
+                (Field::Plain(written), Typed::Plain(_)) => {
+                    let cursor = cursor_at(written, field, x, &self.measure);
 
-            written.put_the_cursor(cursor, keeps_the_other_end);
+                    written.put_the_cursor(cursor, keeps_the_other_end);
+                }
+
+                (Field::Secret(written), Typed::Secret { is_hidden, .. }) => {
+                    let cursor = secret_cursor_at(written, is_hidden, field, x, &self.measure);
+
+                    written.put_the_cursor(cursor, keeps_the_other_end);
+                }
+
+                _ => {}
+            }
         }
     }
 

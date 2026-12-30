@@ -1,6 +1,6 @@
 use std::{fmt, path::PathBuf, rc::Rc};
 
-use vde_core::{Chord, Picture, Rgb};
+use vde_core::{Chord, Picture, Rgb, Secret};
 use vde_widgets::{Entry, Icon, Number, Rect, Size, Sketch};
 
 use crate::picking::Picks;
@@ -305,10 +305,27 @@ pub struct Typing<M> {
     pub icon: Option<Icon>,
     pub takes_the_keys: bool,
     pub is_wide: bool,
-    pub is_secret: bool,
     pub selects: Option<usize>,
     pub typed: Turned<M, String>,
     pub entered: Option<M>,
+}
+
+#[derive(Clone)]
+pub struct SecretTyping<M> {
+    pub key: String,
+    pub text: Secret,
+    pub unless_typed: String,
+    pub icon: Option<Icon>,
+    pub takes_the_keys: bool,
+    pub is_wide: bool,
+    pub is_hidden: bool,
+    pub typed: Turned<M, Secret>,
+    pub entered: Option<M>,
+}
+
+pub(crate) enum ShownField<'a, M> {
+    Plain(&'a Typing<M>),
+    Secret(&'a SecretTyping<M>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -375,7 +392,8 @@ pub enum Element<M> {
     Slider(Number, Turned<M, f64>),
     Choices(Vec<Choice<M>>, Option<usize>),
     Typing(Typing<M>),
-    Pill(Typing<M>),
+    Secret(SecretTyping<M>),
+    Pill(SecretTyping<M>),
     Drawn(Drawn),
     Several(Way, Vec<Self>),
     Card(Box<Self>),
@@ -443,6 +461,7 @@ impl<M> fmt::Debug for Element<M> {
                 .field(&choices.len())
                 .finish(),
             Self::Typing(typing) => named("Typing", &typing.key),
+            Self::Secret(typing) => named("Secret", &typing.key),
             Self::Pill(typing) => named("Pill", &typing.key),
             Self::Drawn(_) => formatter.write_str("Drawn"),
             Self::Several(way, all) => formatter
@@ -576,7 +595,6 @@ impl<M> Element<M> {
             icon: None,
             takes_the_keys: false,
             is_wide: false,
-            is_secret: false,
             selects: None,
             typed: Rc::new(typed),
             entered: None,
@@ -684,14 +702,15 @@ impl<M> Element<M> {
         }
     }
 
-    pub(crate) fn each_typing(&self, done: &mut impl FnMut(&Typing<M>)) {
+    pub(crate) fn each_field(&self, done: &mut impl FnMut(ShownField<'_, M>)) {
         match self {
             Self::Typing(typing)
-            | Self::Pill(typing)
             | Self::Setting {
                 control: Setting::Typed(typing),
                 ..
-            } => done(typing),
+            } => done(ShownField::Plain(typing)),
+
+            Self::Secret(typing) | Self::Pill(typing) => done(ShownField::Secret(typing)),
 
             Self::Framed(frame) => {
                 let Frame {
@@ -705,12 +724,12 @@ impl<M> Element<M> {
                     .into_iter()
                     .flatten()
                 {
-                    part.each_typing(done);
+                    part.each_field(done);
                 }
             }
 
             Self::Several(_, all) | Self::Rows(all) => {
-                all.iter().for_each(|element| element.each_typing(done))
+                all.iter().for_each(|element| element.each_field(done))
             }
 
             Self::Card(inner)
@@ -722,7 +741,7 @@ impl<M> Element<M> {
             | Self::Told(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
-            | Self::Shuffled(.., inner) => inner.each_typing(done),
+            | Self::Shuffled(.., inner) => inner.each_field(done),
             _ => {}
         }
     }

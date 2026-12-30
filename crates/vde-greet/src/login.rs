@@ -1,4 +1,6 @@
-use crate::message::{Reply, Request, Secret};
+use vde_core::Secret;
+
+use crate::message::{Reply, Request};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -105,8 +107,10 @@ impl<A: Authenticator, L: Launcher> Login<A, L> {
 
 #[cfg(test)]
 mod tests {
+    use vde_core::Secret;
+
     use super::{Authenticator, Launcher, Login, Step};
-    use crate::message::{Reply, Request, Secret};
+    use crate::message::{Reply, Request};
 
     struct OnePassword;
 

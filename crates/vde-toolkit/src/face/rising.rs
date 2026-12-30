@@ -110,6 +110,8 @@ impl<A: App> Face<A> {
                 self.focused = open.focused;
                 self.scrolled = open.scrolled;
                 self.was_there.clear();
+                self.fields.retain(|_, field| !field.is_secret());
+                self.composing.clear();
                 self.app.leaf_turned(open.name, false, &mut self.desk);
                 self.view = self.app.view();
             }

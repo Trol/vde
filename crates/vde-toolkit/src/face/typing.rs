@@ -1,10 +1,15 @@
 use std::time::Instant;
 
-use vde_core::{Chord, Key, KeyEvent, Keypad, Modifiers, Stroke};
+use vde_core::{Chord, Key, KeyEvent, Keypad, Modifiers, Secret, Stroke};
 use vde_widgets::Panel;
 
 use super::{Face, Over};
-use crate::{app::App, desk::Wish, page::Deed};
+use crate::{
+    app::App,
+    desk::Wish,
+    element::ShownField,
+    page::{Deed, Field, Typed},
+};
 
 const MARGIN: f32 = 16.0;
 
@@ -141,15 +146,8 @@ impl<A: App> Face<A> {
     }
 
     fn type_in_a_field(&mut self, event: &KeyEvent, now: Instant) -> bool {
-        let Some((
-            who,
-            Deed::Type {
-                key,
-                entered,
-                is_secret,
-                ..
-            },
-        )) = self.focused.and_then(|who| Some((who, self.deed(who)?)))
+        let Some((who, Deed::Type { key, entered, .. })) =
+            self.focused.and_then(|who| Some((who, self.deed(who)?)))
         else {
             return false;
         };
@@ -167,10 +165,10 @@ impl<A: App> Face<A> {
         };
         let is_with_control = event.modifiers.without_locks() == Modifiers::CONTROL;
 
-        match event.key {
-            Key::Letter('c' | 'x') if is_with_control && is_secret => return true,
+        match (event.key, field) {
+            (Key::Letter('c' | 'x'), Field::Secret(_)) if is_with_control => return true,
 
-            Key::Letter('c' | 'x') if is_with_control => {
+            (Key::Letter('c' | 'x'), Field::Plain(field)) if is_with_control => {
                 let selected = field.selected_text().map(str::to_owned);
 
                 if event.key == Key::Letter('x') {
@@ -182,9 +180,13 @@ impl<A: App> Face<A> {
                 }
             }
 
-            _ if is_pasting(event) => self.wish(Wish::Paste),
-            _ if field.typed(event) => {}
-            _ => return false,
+            (_, _) if is_pasting(event) => self.wish(Wish::Paste),
+
+            (_, field) => {
+                if !field.typed(event) {
+                    return false;
+                }
+            }
         }
 
         self.tell_what_was_typed(who, now);
@@ -195,18 +197,42 @@ impl<A: App> Face<A> {
         let Some(Deed::Type { key, typed, .. }) = self.deed(who) else {
             return;
         };
-        let mut told = None;
+        let Some(field) = self.fields.get(&key) else {
+            return;
+        };
+        let mut is_same = false;
 
-        self.view_in_use().each_typing(&mut |typing| {
-            if typing.key == key {
-                told = Some(typing.text.clone());
+        self.view_in_use()
+            .each_field(&mut |shown| match (shown, field) {
+                (ShownField::Plain(typing), Field::Plain(written)) if typing.key == key => {
+                    is_same = typing.text == written.text;
+                }
+
+                (ShownField::Secret(typing), Field::Secret(written)) if typing.key == key => {
+                    is_same = &typing.text == written.text();
+                }
+
+                _ => {}
+            });
+
+        if is_same {
+            return;
+        }
+
+        match (typed, field) {
+            (Typed::Plain(typed), Field::Plain(written)) => {
+                let text = written.text.clone();
+
+                self.say(typed(text), now);
             }
-        });
 
-        if let Some(field) = self.fields.get(&key)
-            && told.as_ref() != Some(&field.text)
-        {
-            self.say(typed(field.text.clone()), now);
+            (Typed::Secret { typed, .. }, Field::Secret(written)) => {
+                let secret = written.text().clone();
+
+                self.say(typed(secret), now);
+            }
+
+            _ => {}
         }
     }
 
@@ -340,7 +366,7 @@ impl<A: App> Face<A> {
     }
 
     pub fn compose(&mut self, text: String) {
-        self.composing = text;
+        self.composing = Secret::new(text);
         self.is_stale = true;
     }
 }

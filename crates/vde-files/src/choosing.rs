@@ -295,7 +295,6 @@ pub fn foot(files: &Files, chooser: &Chooser) -> Vec<Element<Message>> {
             icon: Some(Icon::Pencil),
             takes_the_keys: files.typed.is_none() && files.shown().sought.is_none(),
             is_wide: true,
-            is_secret: false,
             selects: Some(stem_of(&chooser.name)),
             typed: Rc::new(|name| Message::Choose(Choice::Named(name))),
             entered: accept.clone(),

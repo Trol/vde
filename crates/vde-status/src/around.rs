@@ -5,6 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use vde_core::Secret;
 use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Variant, block_on};
 
 use crate::{
@@ -117,14 +118,14 @@ impl Nearby {
 
     pub fn join(
         self,
-        password: Option<String>,
+        password: Option<Secret>,
         ended: impl FnOnce(Result<(), NotJoined>) + Send + 'static,
     ) {
         thread::spawn(move || {
             ended(block_on(async {
                 let connection = Connection::system().await?;
 
-                self.joined_over(&connection, password.as_deref()).await
+                self.joined_over(&connection, password).await
             }));
         });
     }
@@ -158,7 +159,7 @@ impl Nearby {
     async fn joined_over(
         &self,
         connection: &Connection,
-        password: Option<&str>,
+        password: Option<Secret>,
     ) -> Result<(), NotJoined> {
         let (active, new) = match (&self.kept, password) {
             (Some(kept), None) => (self.activate(connection, kept).await?, None),
@@ -189,29 +190,34 @@ impl Nearby {
 
                 security.insert(
                     "psk".to_owned(),
-                    OwnedVariant::try_from(Variant::from(password))?,
+                    OwnedVariant::try_from(Variant::from(password.reveal()))?,
                 );
                 security.remove("psk-flags");
-                connection
+
+                let updated = connection
                     .call_method(Some(MANAGER), kept, Some(KEPT), "Update", &(&settings,))
-                    .await?;
+                    .await;
+
+                drop(settings);
+                drop(password);
+                updated?;
                 (self.activate(connection, kept).await?, None)
             }
 
             (None, password) => {
                 let mut settings: HashMap<&str, HashMap<&str, Variant<'_>>> = HashMap::new();
 
-                if let (Some(way), Some(password)) = (self.lock.way(), password) {
+                if let (Some(way), Some(password)) = (self.lock.way(), &password) {
                     settings.insert(
                         SECURITY,
                         HashMap::from([
                             ("key-mgmt", Variant::from(way)),
-                            ("psk", Variant::from(password)),
+                            ("psk", Variant::from(password.reveal())),
                         ]),
                     );
                 }
 
-                let (new, active): (OwnedObjectPath, OwnedObjectPath) = connection
+                let added = connection
                     .call_method(
                         Some(MANAGER),
                         MANAGER_AT,
@@ -219,9 +225,12 @@ impl Nearby {
                         "AddAndActivateConnection",
                         &(settings, &self.device, &self.point),
                     )
-                    .await?
-                    .body()
-                    .deserialize()?;
+                    .await;
+
+                drop(password);
+
+                let (new, active): (OwnedObjectPath, OwnedObjectPath) =
+                    added?.body().deserialize()?;
 
                 (active, Some(new))
             }
@@ -600,6 +609,7 @@ mod tests {
     use std::{collections::HashMap, os::unix::net::UnixStream, sync::Arc, thread};
 
     use parking_lot::Mutex;
+    use vde_core::Secret;
     use zbus::{
         Array, Connection, Guid, OwnedObjectPath, OwnedVariant, Signature, Structure, Variant,
         block_on, connection::Builder, interface,
@@ -1072,13 +1082,13 @@ mod tests {
             .find(|nearby| nearby.name == "Guest")
             .unwrap();
 
-        let wrong = block_on(guest.joined_over(&client, Some("wrong")));
+        let wrong = block_on(guest.joined_over(&client, Some(Secret::of("wrong"))));
 
         assert!(matches!(wrong, Err(NotJoined::TurnedAway { name }) if name == "Guest"));
         assert_eq!(*done.events.lock(), ["add:wrong", "deleted:new"]);
 
         done.clear();
-        block_on(guest.joined_over(&client, Some(WORKS))).unwrap();
+        block_on(guest.joined_over(&client, Some(Secret::of(WORKS)))).unwrap();
 
         assert_eq!(*done.events.lock(), [format!("add:{WORKS}")]);
     }
@@ -1095,7 +1105,7 @@ mod tests {
             .find(|nearby| nearby.name == "Home")
             .unwrap();
 
-        let wrong = block_on(home.joined_over(&client, Some("wrong")));
+        let wrong = block_on(home.joined_over(&client, Some(Secret::of("wrong"))));
 
         assert!(matches!(wrong, Err(NotJoined::TurnedAway { name }) if name == "Home"));
         assert_eq!(
@@ -1122,7 +1132,7 @@ mod tests {
         );
 
         done.clear();
-        block_on(home.joined_over(&client, Some(WORKS))).unwrap();
+        block_on(home.joined_over(&client, Some(Secret::of(WORKS)))).unwrap();
 
         assert_eq!(
             *done.events.lock(),
@@ -1152,7 +1162,7 @@ mod tests {
             .find(|nearby| nearby.name == "Work")
             .unwrap();
 
-        let refused = block_on(work.joined_over(&client, Some("secret")));
+        let refused = block_on(work.joined_over(&client, Some(Secret::of("secret"))));
 
         assert!(matches!(refused, Err(NotJoined::NeedsAnAccount { name }) if name == "Work"));
         assert!(done.events.lock().is_empty());

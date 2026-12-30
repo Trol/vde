@@ -11,11 +11,11 @@ use std::{
     thread,
 };
 
-use vde_core::{Chord, Key, Modifiers, Picture};
+use vde_core::{Chord, Key, Modifiers, Picture, Secret};
 use vde_programs::Dress;
 use vde_status::{Consent, Heard, Person, Reply};
 use vde_toolkit::{
-    App, Command, Desk, Element, Item, Place, Plea, Post, Tone, Typing,
+    App, Command, Desk, Element, Item, Place, Plea, Post, SecretTyping, Tone,
     config::Settings,
     darkened,
     theme::Appearance,
@@ -35,7 +35,7 @@ struct Asking {
     reply: Reply,
     heard: Option<Receiver<Heard>>,
     wants: Option<(String, bool)>,
-    typed: String,
+    typed: Secret,
     said: String,
     is_wrong: bool,
     is_over: bool,
@@ -45,7 +45,7 @@ struct Asking {
 enum Message {
     Heard(Heard),
     Known(String, Option<Picture>),
-    Typed(String),
+    Typed(Secret),
     Answer,
     As(usize),
     NotNow,
@@ -63,7 +63,7 @@ impl Asking {
             reply: consent.reply,
             heard: Some(consent.heard),
             wants: None,
-            typed: String::new(),
+            typed: Secret::default(),
             said: String::new(),
             is_wrong: false,
             is_over: false,
@@ -78,15 +78,21 @@ impl Asking {
             }
 
             Heard::Says(said) => self.said = said,
-            Heard::Wrong => self.is_wrong = true,
+
+            Heard::Wrong => {
+                self.typed.clear();
+                self.is_wrong = true;
+            }
 
             Heard::Unreachable(why) => {
+                self.typed.clear();
                 self.wants = None;
                 self.is_wrong = false;
                 self.said = format!("Nobody can be asked for a password here. {why}");
             }
 
             Heard::Over => {
+                self.typed.clear();
                 self.is_over = true;
                 desk.close();
             }
@@ -143,15 +149,14 @@ impl Asking {
             .clone()
             .unwrap_or_else(|| ("Password".to_owned(), true));
 
-        let password = Element::Typing(Typing {
+        let password = Element::Secret(SecretTyping {
             key: "secret".to_owned(),
             text: self.typed.clone(),
             unless_typed: asked.trim_end_matches(':').to_owned(),
             icon: Some(Icon::Lock),
             takes_the_keys: true,
             is_wide: true,
-            is_secret,
-            selects: None,
+            is_hidden: is_secret,
             typed: Rc::new(Message::Typed),
             entered: self.wants.is_some().then_some(Message::Answer),
         });
@@ -272,7 +277,11 @@ impl App for Asking {
             Message::Typed(typed) => self.typed = typed,
             Message::Answer => self.answer(),
             Message::As(person) => self.answers_as(person),
-            Message::NotNow => desk.close(),
+
+            Message::NotNow => {
+                self.typed.clear();
+                desk.close();
+            }
         }
     }
 }
@@ -350,6 +359,7 @@ fn done() -> Result<()> {
 mod tests {
     use std::sync::mpsc::{Receiver, Sender, channel};
 
+    use vde_core::Secret;
     use vde_status::Heard;
     use vde_toolkit::{App, Desk};
 
@@ -369,7 +379,7 @@ mod tests {
                 reply: vde_status::Reply::to_nobody(),
                 heard: Some(heard),
                 wants: None,
-                typed: String::new(),
+                typed: Secret::default(),
                 said: String::new(),
                 is_wrong: false,
                 is_over: false,
@@ -379,13 +389,22 @@ mod tests {
     }
 
     #[test]
+    fn debug_of_a_consent_message_says_nothing_of_the_password() {
+        let message = Message::Typed(Secret::of("hunter2"));
+        let shown = format!("{message:?}");
+
+        assert!(!shown.contains("hunter2"));
+        assert!(!shown.contains('7'));
+    }
+
+    #[test]
     fn what_is_typed_is_given_once_and_only_when_it_is_wanted() {
         let (mut asking, mut desk) = asking();
 
-        asking.update(Message::Typed("secret".to_owned()), &mut desk);
+        asking.update(Message::Typed(Secret::of("secret")), &mut desk);
         asking.update(Message::Answer, &mut desk);
 
-        assert_eq!(asking.typed, "secret");
+        assert_eq!(asking.typed.reveal(), "secret");
 
         let wants = Heard::Wants {
             asked: "Password:".to_owned(),
@@ -393,14 +412,26 @@ mod tests {
         };
 
         asking.update(Message::Heard(wants), &mut desk);
-        asking.update(Message::Typed("secret".to_owned()), &mut desk);
+        asking.update(Message::Typed(Secret::of("secret")), &mut desk);
         asking.update(Message::Answer, &mut desk);
 
-        assert_eq!(asking.typed, "");
+        assert!(asking.typed.is_empty());
         assert_eq!(asking.wants, None);
 
+        asking.update(Message::Typed(Secret::of("stale")), &mut desk);
         asking.update(Message::Heard(Heard::Wrong), &mut desk);
 
         assert!(asking.is_wrong);
+        assert!(asking.typed.is_empty());
+
+        asking.update(Message::Typed(Secret::of("called-off")), &mut desk);
+        asking.update(Message::NotNow, &mut desk);
+
+        assert!(asking.typed.is_empty());
+
+        asking.update(Message::Typed(Secret::of("closed")), &mut desk);
+        asking.update(Message::Heard(Heard::Over), &mut desk);
+
+        assert!(asking.typed.is_empty());
     }
 }

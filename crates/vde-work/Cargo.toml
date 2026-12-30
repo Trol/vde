@@ -17,6 +17,7 @@ thiserror.workspace = true
 vde-config.workspace = true
 vde-core.workspace = true
 vde-programs.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

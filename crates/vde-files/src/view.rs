@@ -13,7 +13,7 @@ use vde_shares::{Address, Joined, Neighbour};
 use vde_status::{Drive, Make};
 use vde_toolkit::{
     Button, Carried, Cell, Column, Crumb, Element, Frame, Head, Item, Leaf, Line, Many, Menus,
-    Picks, Setting, Spot, Text, Tone, Typing,
+    Picks, SecretTyping, Setting, Spot, Text, Tone, Typing,
     config::{self, Arranged, Sorted},
     widgets::{Icon, Number, Size},
 };
@@ -122,7 +122,6 @@ fn toolbar(files: &Files) -> Element<Message> {
             icon: Some(Icon::Folder),
             takes_the_keys: true,
             is_wide: true,
-            is_secret: false,
             selects: Some(typed.len()),
             typed: Rc::new(Message::Typed),
             entered: Some(Message::GoToWhatIsTyped),
@@ -135,7 +134,6 @@ fn toolbar(files: &Files) -> Element<Message> {
             icon: Some(Icon::Search),
             takes_the_keys: true,
             is_wide: true,
-            is_secret: false,
             selects: None,
             typed: Rc::new(Message::Seek),
             entered: (!seen.listing.order.is_empty())
@@ -397,8 +395,6 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
         .map_or("", |address| files.shares.called(&address.host));
     let goes_on = visit.can_go_on().then_some(Message::Net(Net::GoOn));
     let field = |field, text: &str, unless_typed: &str, takes_the_keys| {
-        let is_secret = field == Field::Password;
-
         Element::Typing(Typing {
             key: format!("visiting {field:?}"),
             text: text.to_owned(),
@@ -406,11 +402,9 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
             icon: Some(match field {
                 Field::Address => Icon::Network,
                 Field::Name => Icon::Pencil,
-                Field::Password => Icon::Lock,
             }),
             takes_the_keys,
             is_wide: true,
-            is_secret,
             selects: None,
             typed: Rc::new(move |text| Message::Net(Net::Typed(field, text))),
             entered: goes_on.clone(),
@@ -431,7 +425,17 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
         Stage::Login => vec![
             Element::heading(format!("{host} asks who you are")),
             field(Field::Name, &visit.login.name, "Name", false),
-            field(Field::Password, &visit.login.password, "Password", true),
+            Element::Secret(SecretTyping {
+                key: "visiting Password".to_owned(),
+                text: visit.login.password.clone(),
+                unless_typed: "Password".to_owned(),
+                icon: Some(Icon::Lock),
+                takes_the_keys: true,
+                is_wide: true,
+                is_hidden: true,
+                typed: Rc::new(|password| Message::Net(Net::Password(password))),
+                entered: goes_on.clone(),
+            }),
         ],
 
         Stage::Shares(shares) if shares.is_empty() => vec![
@@ -490,15 +494,14 @@ pub fn unlocking(files: &Files) -> Option<Leaf<Message>> {
     Some(Leaf {
         view: Element::column(vec![
             Element::heading(format!("The password of {}", plugged::name_of(drive))),
-            Element::Typing(Typing {
+            Element::Secret(SecretTyping {
                 key: "unlocking".to_owned(),
                 text: secret.clone(),
                 unless_typed: "Password".to_owned(),
                 icon: Some(Icon::Lock),
                 takes_the_keys: true,
                 is_wide: true,
-                is_secret: true,
-                selects: None,
+                is_hidden: true,
                 typed: Rc::new(|secret| Message::Plug(Plug::Typed(secret))),
                 entered: done.clone(),
             }),
@@ -839,7 +842,6 @@ pub fn naming(files: &Files) -> Option<Leaf<Message>> {
             icon: None,
             takes_the_keys: true,
             is_wide: true,
-            is_secret: false,
             selects: Some(naming.selects()),
             typed: Rc::new(|name| Message::Do(Deed::Named(name))),
             entered: done.clone(),

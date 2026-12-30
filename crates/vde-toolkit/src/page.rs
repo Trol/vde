@@ -5,19 +5,19 @@ mod sights;
 
 use std::collections::HashMap;
 
-use vde_core::{Chord, Rgb};
+use vde_core::{Chord, KeyEvent, Rgb, Secret};
 use vde_widgets::{
-    Glider, Icon, Ink, Measure, Number, Rect, Size, Sketch, Style, TextField, draw_bound,
-    draw_choice, draw_field, draw_slider, draw_switch, draw_undo, mixed, named, options_in,
-    track_of, width_of_chords,
+    Glider, Icon, Ink, Measure, Number, Rect, SecretField, Size, Sketch, Style, TextField,
+    draw_bound, draw_choice, draw_field, draw_secret_field, draw_slider, draw_switch, draw_undo,
+    mixed, named, options_in, track_of, width_of_chords,
 };
 
 pub use self::bars::{Bar, BarOf};
 use self::bars::{LANE, leaves_room_for_a_bar};
 use crate::{
     element::{
-        Button, Cell, Choice, Crumb, Drawn, Drops, Element, Head, Item, Line, Many, Menus, Setting,
-        Shuffle, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
+        Button, Cell, Choice, Crumb, Drawn, Drops, Element, Head, Item, Line, Many, Menus,
+        SecretTyping, Setting, Shuffle, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
     },
     face::Band,
     picking::Listed,
@@ -48,7 +48,40 @@ const WIDEST_DROP: f32 = 300.0;
 const NARROWEST_CHORDS: f32 = 60.0;
 const MOST_LINES: usize = 400;
 
-pub type Fields = HashMap<String, TextField>;
+#[derive(Clone, Debug)]
+pub enum Field {
+    Plain(TextField),
+    Secret(SecretField),
+}
+
+impl Field {
+    pub const fn is_secret(&self) -> bool {
+        matches!(self, Self::Secret(_))
+    }
+
+    pub fn select_all(&mut self) {
+        match self {
+            Self::Plain(field) => field.select_all(),
+            Self::Secret(field) => field.select_all(),
+        }
+    }
+
+    pub fn insert(&mut self, text: &str) {
+        match self {
+            Self::Plain(field) => field.insert(text),
+            Self::Secret(field) => field.insert(text),
+        }
+    }
+
+    pub fn typed(&mut self, event: &KeyEvent) -> bool {
+        match self {
+            Self::Plain(field) => field.typed(event),
+            Self::Secret(field) => field.typed(event),
+        }
+    }
+}
+
+pub type Fields = HashMap<String, Field>;
 pub type Regions = HashMap<String, f32>;
 
 #[derive(Clone, Copy, Debug)]
@@ -70,6 +103,15 @@ pub struct Look<'a> {
 }
 
 #[derive(Clone)]
+pub enum Typed<M> {
+    Plain(Turned<M, String>),
+    Secret {
+        is_hidden: bool,
+        typed: Turned<M, Secret>,
+    },
+}
+
+#[derive(Clone)]
 pub enum Deed<M> {
     Say(M),
     Choose {
@@ -85,8 +127,7 @@ pub enum Deed<M> {
     Type {
         key: String,
         field: Rect,
-        is_secret: bool,
-        typed: Turned<M, String>,
+        typed: Typed<M>,
         entered: Option<M>,
     },
     Stroke {
@@ -442,6 +483,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Slider(number, slid) => self.draw_slider(number, slid, rect, who),
             Element::Choices(choices, chosen) => self.draw_choices(choices, *chosen, rect, who),
             Element::Typing(typing) => self.draw_typing(typing, rect),
+            Element::Secret(typing) => self.draw_secret(typing, rect),
             Element::Pill(typing) => self.draw_a_pill(typing, rect, who),
 
             Element::Stroked(said, inner) => {
@@ -1749,10 +1791,26 @@ impl<M: Clone> Pen<'_, '_, M> {
 
     fn draw_typing(&mut self, typing: &Typing<M>, rect: Rect) {
         let who = named(("typing", &typing.key));
+        let is_focused = self.look.focused == Some(who);
+        let field = self.draw_field_frame(rect, typing.icon, is_focused);
+
+        self.write_in(typing, field, is_focused);
+        self.take_what_is_typed(typing, rect, field);
+    }
+
+    fn draw_secret(&mut self, typing: &SecretTyping<M>, rect: Rect) {
+        let who = named(("typing", &typing.key));
+        let is_focused = self.look.focused == Some(who);
+        let field = self.draw_field_frame(rect, typing.icon, is_focused);
+
+        self.write_secret_in(typing, field, is_focused);
+        self.take_what_is_secret(typing, rect, field);
+    }
+
+    fn draw_field_frame(&mut self, rect: Rect, icon: Option<Icon>, is_focused: bool) -> Rect {
         let wear = *self.on.wear;
         let radius = self.on.of(RADIUS);
         let aside = self.on.of(ASIDE);
-        let is_focused = self.look.focused == Some(who);
 
         let mut field = Rect {
             x: rect.x + aside,
@@ -1768,7 +1826,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.on.border(rect, wear.accent_ink, radius, thin);
         }
 
-        if let Some(icon) = typing.icon {
+        if let Some(icon) = icon {
             let side = self.on.of(ICON);
             let at = Rect {
                 width: side,
@@ -1780,18 +1838,51 @@ impl<M: Clone> Pen<'_, '_, M> {
             field.width = (field.width - side - aside).max(0.0);
         }
 
-        self.write_in(typing, field, is_focused);
-        self.take_what_is_typed(typing, rect, field);
+        field
     }
 
     fn write_in(&mut self, typing: &Typing<M>, field: Rect, is_focused: bool) {
         let behind = self.on.wear.raised;
-        let written = TextField::with(&typing.text);
-        let written = self.look.fields.get(&typing.key).unwrap_or(&written);
-        let hidden = typing.is_secret.then(|| written.hidden());
+        let fallback;
+        let written = match self.look.fields.get(&typing.key) {
+            Some(Field::Plain(written)) => written,
+
+            _ => {
+                fallback = TextField::with(&typing.text);
+                &fallback
+            }
+        };
 
         draw_field(
-            hidden.as_ref().unwrap_or(written),
+            written,
+            field,
+            &typing.unless_typed,
+            is_focused,
+            behind,
+            self.on,
+        );
+    }
+
+    pub(super) fn write_secret_in(
+        &mut self,
+        typing: &SecretTyping<M>,
+        field: Rect,
+        is_focused: bool,
+    ) {
+        let behind = self.on.wear.raised;
+        let fallback;
+        let written = match self.look.fields.get(&typing.key) {
+            Some(Field::Secret(written)) => written,
+
+            _ => {
+                fallback = SecretField::with(&typing.text);
+                &fallback
+            }
+        };
+
+        draw_secret_field(
+            written,
+            typing.is_hidden,
             field,
             &typing.unless_typed,
             is_focused,
@@ -1805,8 +1896,27 @@ impl<M: Clone> Pen<'_, '_, M> {
         let deed = Deed::Type {
             key: typing.key.clone(),
             field,
-            is_secret: typing.is_secret,
-            typed: typing.typed.clone(),
+            typed: Typed::Plain(typing.typed.clone()),
+            entered: typing.entered.clone(),
+        };
+
+        self.target(who, rect, deed, None);
+    }
+
+    pub(super) fn take_what_is_secret(
+        &mut self,
+        typing: &SecretTyping<M>,
+        rect: Rect,
+        field: Rect,
+    ) {
+        let who = named(("typing", &typing.key));
+        let deed = Deed::Type {
+            key: typing.key.clone(),
+            field,
+            typed: Typed::Secret {
+                is_hidden: typing.is_hidden,
+                typed: typing.typed.clone(),
+            },
             entered: typing.entered.clone(),
         };
 
@@ -1953,8 +2063,9 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         Element::Fence(_) => measure.of(BETWEEN),
         Element::Picture(_, side) => measure.of(*side),
         Element::Typing(typing) if typing.is_wide => f32::MAX,
+        Element::Secret(typing) if typing.is_wide => f32::MAX,
         Element::Pill(_) => measure.of(plates::PILL_WIDE),
-        Element::Typing(_) => measure.of(220.0),
+        Element::Typing(_) | Element::Secret(_) => measure.of(220.0),
         Element::Drawn(drawn) => drawn.wide.map_or(f32::MAX, |wide| measure.of(wide)),
 
         Element::Several(Way::Across | Way::Beside, all) => all
@@ -2050,9 +2161,11 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
             line_height(text.size, measure) * lines.len() as f32
         }
 
-        Element::Button(_) | Element::Sign(_) | Element::Slider(..) | Element::Typing(_) => {
-            row(CONTROL)
-        }
+        Element::Button(_)
+        | Element::Sign(_)
+        | Element::Slider(..)
+        | Element::Typing(_)
+        | Element::Secret(_) => row(CONTROL),
 
         Element::Pill(_) => row(plates::PILL),
         Element::Item(_) => row(ROW),

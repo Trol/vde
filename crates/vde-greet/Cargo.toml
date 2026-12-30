@@ -8,7 +8,7 @@ license.workspace = true
 doctest = false
 
 [dependencies]
-zeroize.workspace = true
+vde-core.workspace = true
 
 [lints]
 workspace = true

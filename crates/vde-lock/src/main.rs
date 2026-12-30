@@ -15,12 +15,12 @@ use std::{
 use jiff::ZonedDateTime;
 use parking_lot::Mutex;
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
-use vde_core::{Chord, Key, Modifiers, Rgb};
+use vde_core::{Chord, Key, Modifiers, Rgb, Secret};
 use vde_dates::Dates;
 use vde_scenery::Scenery;
 use vde_status::{Clock, Guard, Guarded, Held};
 use vde_toolkit::{
-    App, Command, Desk, Element, Place, Text, Tone, Typing,
+    App, Command, Desk, Element, Place, SecretTyping, Text, Tone,
     config::Settings,
     theme::Appearance,
     wayland::{Gate, Gated, Latch},
@@ -35,7 +35,7 @@ use crate::{
 #[derive(Clone)]
 struct Way {
     checker: Checker,
-    latch: Latch,
+    unlocks: Arc<dyn Fn() + Send + Sync>,
     is_open: Arc<AtomicBool>,
     is_being_checked: Arc<AtomicBool>,
     wrong: Arc<AtomicU32>,
@@ -46,7 +46,7 @@ struct Lock {
     way: Way,
     now: ZonedDateTime,
     dates: Dates,
-    typed: String,
+    typed: Secret,
     answer: Answer,
 }
 
@@ -62,7 +62,7 @@ enum Answer {
 enum Message {
     Ready,
     Told(ZonedDateTime),
-    Typed(String),
+    Typed(Secret),
     Try,
     Tried(Answer),
     Clear,
@@ -75,7 +75,7 @@ impl Lock {
             way,
             now: ZonedDateTime::now(),
             dates: Dates::default(),
-            typed: String::new(),
+            typed: Secret::default(),
             answer: Answer::Awaited,
         }
     }
@@ -91,10 +91,14 @@ impl Lock {
 
         self.answer = Answer::Checked;
         thread::spawn(move || {
-            let answer = match way.checker.is_right(&typed) {
+            let checked = way.checker.is_right(&typed);
+
+            drop(typed);
+
+            let answer = match checked {
                 Ok(true) => {
                     way.is_open.store(true, Ordering::Release);
-                    way.latch.unlocks();
+                    (way.unlocks)();
                     return true;
                 }
 
@@ -169,15 +173,14 @@ impl App for Lock {
             Answer::Wrong => Element::toned("That was not it", Tone::Danger),
             Answer::Unknown(why) => Element::prose(why.clone(), Tone::Danger),
         };
-        let password = Element::Pill(Typing {
+        let password = Element::Pill(SecretTyping {
             key: "password".to_owned(),
             text: self.typed.clone(),
             unless_typed: "Password".to_owned(),
             icon: None,
             takes_the_keys: true,
             is_wide: true,
-            is_secret: true,
-            selects: None,
+            is_hidden: true,
             typed: Rc::new(Message::Typed),
             entered: (!is_checked).then_some(Message::Try),
         });
@@ -283,7 +286,7 @@ fn open_the_lock(checker: Checker, latch: Latch, is_locked: &Arc<AtomicBool>) {
     let is_locked = Arc::clone(is_locked);
     let way = Way {
         checker,
-        latch,
+        unlocks: Arc::new(move || latch.unlocks()),
         is_open: Arc::default(),
         is_being_checked: Arc::default(),
         wrong: Arc::default(),
@@ -313,9 +316,51 @@ fn open_the_lock(checker: Checker, latch: Latch, is_locked: &Arc<AtomicBool>) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        path::PathBuf,
+        process,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        thread,
+        time::Duration,
+    };
 
-    use super::waits_after;
+    use vde_core::Secret;
+    use vde_toolkit::{App, Desk};
+
+    use super::{Lock, Message, Way, waits_after};
+    use crate::checker::{Checker, Person};
+
+    fn test_way(name: &str, script: &str) -> (Way, Arc<AtomicBool>, PathBuf) {
+        let folder = std::env::temp_dir().join(format!("vde-lock-app-{name}-{}", process::id()));
+        let program = folder.join("checker");
+
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let unlocked = Arc::new(AtomicBool::new(false));
+        let opens = Arc::clone(&unlocked);
+        let way = Way {
+            checker: Checker::with(
+                program,
+                Person {
+                    name: "someone".to_owned(),
+                    called: "Some One".to_owned(),
+                },
+            ),
+            unlocks: Arc::new(move || opens.store(true, Ordering::Release)),
+            is_open: Arc::default(),
+            is_being_checked: Arc::default(),
+            wrong: Arc::default(),
+        };
+
+        (way, unlocked, folder)
+    }
 
     #[test]
     fn guessing_gets_slower_and_never_endless() {
@@ -323,5 +368,62 @@ mod tests {
         assert_eq!(waits_after(2), Duration::from_secs(2));
         assert_eq!(waits_after(5), Duration::from_secs(15));
         assert_eq!(waits_after(500), Duration::from_secs(15));
+    }
+
+    #[test]
+    fn debug_of_a_lock_message_says_nothing_of_the_password() {
+        let message = Message::Typed(Secret::of("hunter2"));
+        let shown = format!("{message:?}");
+
+        assert!(!shown.contains("hunter2"));
+        assert!(!shown.contains('7'));
+    }
+
+    #[test]
+    fn the_lock_drops_its_password_on_right_wrong_clear_and_locking_anew() {
+        let (way, unlocked, folder) = test_way("paths", r#"[ "$(tr -d '\0')" = "open" ]"#);
+        let mut lock = Lock::new(way.clone());
+        let mut desk = Desk::default();
+
+        lock.update(Message::Typed(Secret::of("cleared")), &mut desk);
+        lock.update(Message::Clear, &mut desk);
+
+        assert!(lock.typed.is_empty());
+
+        lock.update(Message::Typed(Secret::of("wrong")), &mut desk);
+        lock.update(Message::Try, &mut desk);
+
+        assert!(lock.typed.is_empty());
+
+        for _ in 0..40 {
+            if !way.is_being_checked.load(Ordering::Acquire) {
+                break;
+            }
+
+            thread::sleep(Duration::from_millis(25));
+        }
+
+        assert!(!unlocked.load(Ordering::Acquire));
+
+        lock.update(Message::Typed(Secret::of("open")), &mut desk);
+        lock.update(Message::Try, &mut desk);
+
+        assert!(lock.typed.is_empty());
+
+        for _ in 0..40 {
+            if unlocked.load(Ordering::Acquire) {
+                break;
+            }
+
+            thread::sleep(Duration::from_millis(25));
+        }
+
+        assert!(unlocked.load(Ordering::Acquire));
+
+        let anew = Lock::new(way);
+
+        assert!(anew.typed.is_empty());
+
+        fs::remove_dir_all(folder).unwrap();
     }
 }

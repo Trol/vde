@@ -2,7 +2,7 @@ use vde_core::Rgb;
 use vde_widgets::{Icon, Ink, Measure, Rect, Size, draw_switch, mixed};
 
 use super::{ASIDE, CONTROL, Deed, ICON, Pen, RADIUS, line_height, named};
-use crate::element::{End, Plate, Text, Typing};
+use crate::element::{End, Plate, SecretTyping, Text};
 
 pub const PILL: f32 = 42.0;
 pub const PILL_WIDE: f32 = 300.0;
@@ -208,7 +208,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.ring(who, rect);
     }
 
-    pub(super) fn draw_a_pill(&mut self, typing: &Typing<M>, rect: Rect, who: u64) {
+    pub(super) fn draw_a_pill(&mut self, typing: &SecretTyping<M>, rect: Rect, who: u64) {
         const ASIDE: f32 = 18.0;
         const AROUND_THE_BUTTON: f32 = 6.0;
         const SIGN: f32 = 15.0;
@@ -238,7 +238,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on.fill(rect, wear.raised, round);
         self.on.border(rect, edge, round, thin);
-        self.write_in(typing, field, is_focused);
+        self.write_secret_in(typing, field, is_focused);
 
         let press = named((who, "go"));
         let is_ready = typing.entered.is_some() && !typing.text.is_empty();
@@ -251,7 +251,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.on.fill(button, behind, side / 2.0);
         self.on.icon_within(button, SIGN, Icon::Arrow, ink, behind);
-        self.take_what_is_typed(typing, rect, field);
+        self.take_what_is_secret(typing, rect, field);
 
         if let Some(entered) = typing.entered.clone().filter(|_| is_ready) {
             self.target(press, button, Deed::Say(entered), None);

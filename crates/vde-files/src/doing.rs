@@ -253,6 +253,8 @@ impl Files {
             Deed::NotNow => {
                 self.doing.clashing = None;
                 self.doing.naming = None;
+                self.plugged.close_the_lock();
+                self.shares.close_the_door();
                 desk.leave_the_leaf();
             }
         }

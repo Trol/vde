@@ -22,7 +22,7 @@ pub use vde_theme::{Wear, contrast, mixed};
 pub use crate::{
     aloud::{Aloud, Kind},
     chrome::{Chrome, ChromeLook, Part, TabStyle, Thickness},
-    field::TextField,
+    field::{SecretField, TextField},
     geometry::{HUGE_BY_LARGE, Letters, Measure, Rect, Ruler, Size, columns},
     host::Host,
     keycaps::{draw_chords, width_of_chords},
@@ -30,7 +30,7 @@ pub use crate::{
     naming::Name,
     overlay::{
         Answer, Beside, Entry, Menu, Message, Palette, Picked, Question, Rename, Renamed, Room,
-        Search, Searched, cursor_at, draw_field,
+        Search, Searched, cursor_at, draw_field, draw_secret_field, secret_cursor_at,
     },
     panel::{
         Around, Asked, Book, Card, Cards, Control, Field, Kinds, Knob, Number, Panel, Pick, Preset,

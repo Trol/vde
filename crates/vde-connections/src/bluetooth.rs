@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
+use vde_core::Secret;
 use vde_status::{Answer, Asking, Bluetooth, Peer, Question, Radio, Sort, Told};
 use vde_toolkit::{
-    Button, Element, End, Leaf, Menus, Plate, Post, Setting, Sign, Tone, Typing,
+    Button, Element, End, Leaf, Menus, Plate, Post, SecretTyping, Setting, Sign, Tone,
     widgets::{Entry, Icon},
 };
 
@@ -17,7 +18,7 @@ pub enum Asked {
     Join(Box<Peer>),
     Leave(Box<Peer>),
     Forget(Box<Peer>),
-    Typed(String),
+    Typed(Secret),
     Answer(bool),
 }
 
@@ -27,7 +28,7 @@ pub struct Teeth {
     state: Option<Bluetooth>,
     joining: Option<String>,
     question: Option<Question>,
-    typed: String,
+    typed: Secret,
     failed: Option<String>,
     is_open: bool,
 }
@@ -187,7 +188,7 @@ impl Teeth {
         };
 
         if question.asking.wants_text() {
-            if !question.asking.accepts(&self.typed) {
+            if !question.asking.accepts(self.typed.reveal()) {
                 return;
             }
 
@@ -371,14 +372,14 @@ impl Teeth {
                 format!("Type a PIN for {name}"),
                 "pin",
                 "PIN",
-                question.asking.accepts(&self.typed),
+                question.asking.accepts(self.typed.reveal()),
             ),
 
             Asking::Passkey => self.asked_text(
                 format!("Type the number shown on {name}"),
                 "passkey",
                 "000000",
-                question.asking.accepts(&self.typed),
+                question.asking.accepts(self.typed.reveal()),
             ),
 
             Asking::Join => vec![
@@ -410,15 +411,14 @@ impl Teeth {
 
         vec![
             Element::prose(prompt, Tone::Plain),
-            Element::Typing(Typing {
+            Element::Secret(SecretTyping {
                 key: key.to_owned(),
                 text: self.typed.clone(),
                 unless_typed: unless_typed.to_owned(),
                 icon: Some(Icon::Lock),
                 takes_the_keys: true,
                 is_wide: true,
-                is_secret: false,
-                selects: None,
+                is_hidden: false,
                 typed: Rc::new(|text| M::from(Asked::Typed(text))),
                 entered: can_be_right.then_some(send),
             }),
@@ -482,6 +482,7 @@ fn menu_of<M: Clone + From<Asked> + 'static>(peer: &Peer) -> Option<Menus<M>> {
 
 #[cfg(test)]
 mod tests {
+    use vde_core::Secret;
     use vde_status::{Answer, Asking, Bluetooth, Question, Told};
     use vde_toolkit::Element;
 
@@ -517,7 +518,7 @@ mod tests {
 
     fn has_typing<M>(element: &Element<M>) -> bool {
         match element {
-            Element::Typing(_) => true,
+            Element::Typing(_) | Element::Secret(_) => true,
             Element::Several(_, parts) => parts.iter().any(has_typing),
 
             Element::Around(_, inner) | Element::Middle(inner) | Element::AtMost(_, inner) => {
@@ -542,6 +543,18 @@ mod tests {
     }
 
     #[test]
+    fn debug_of_bluetooth_state_and_message_says_nothing_of_the_pin() {
+        let message = Asked::Typed(Secret::of("0482"));
+        let mut teeth = on_teeth();
+
+        teeth.take(message.clone());
+
+        for shown in [format!("{message:?}"), format!("{teeth:?}")] {
+            assert!(!shown.contains("0482"));
+        }
+    }
+
+    #[test]
     fn pin_and_passkey_views_check_what_is_typed_before_answering() {
         let mut teeth = on_teeth();
         let (question, heard) = Question::asked(Some("Speaker".to_owned()), Asking::Pin);
@@ -561,34 +574,59 @@ mod tests {
 
         assert!(heard.try_recv().is_err());
 
-        teeth.take(Asked::Typed("12345678901234567".to_owned()));
+        teeth.take(Asked::Typed(Secret::of("12345678901234567")));
 
         assert_eq!(main_button_enabled(&teeth.view::<Asked>()), Some(false));
 
-        teeth.take(Asked::Typed("0482".to_owned()));
+        teeth.take(Asked::Typed(Secret::of("0482")));
 
         assert_eq!(main_button_enabled(&teeth.view::<Asked>()), Some(true));
 
         teeth.take(Asked::Answer(true));
 
-        assert_eq!(heard.try_recv(), Ok(Answer::Text("0482".to_owned())));
+        assert_eq!(heard.try_recv(), Ok(Answer::Text(Secret::of("0482"))));
         assert!(teeth.question.is_none());
         assert!(teeth.typed.is_empty());
 
         let (question, heard) = Question::asked(Some("Keyboard".to_owned()), Asking::Passkey);
 
         teeth.take(Asked::Heard(Told::Asked(question)));
-        teeth.take(Asked::Typed("1000000".to_owned()));
+        teeth.take(Asked::Typed(Secret::of("1000000")));
 
         assert_eq!(main_button_enabled(&teeth.view::<Asked>()), Some(false));
 
-        teeth.take(Asked::Typed("004215".to_owned()));
+        teeth.take(Asked::Typed(Secret::of("004215")));
 
         assert_eq!(main_button_enabled(&teeth.view::<Asked>()), Some(true));
 
         teeth.take(Asked::Answer(true));
 
-        assert_eq!(heard.try_recv(), Ok(Answer::Text("004215".to_owned())));
+        assert_eq!(heard.try_recv(), Ok(Answer::Text(Secret::of("004215"))));
+        assert!(teeth.typed.is_empty());
+
+        let (question, _heard) = Question::asked(Some("Speaker".to_owned()), Asking::Pin);
+
+        teeth.take(Asked::Heard(Told::Asked(question)));
+        teeth.take(Asked::Typed(Secret::of("9999")));
+        teeth.take(Asked::Answer(false));
+
+        assert!(teeth.typed.is_empty());
+
+        let (question, _heard) = Question::asked(Some("Speaker".to_owned()), Asking::Pin);
+
+        teeth.take(Asked::Heard(Told::Asked(question)));
+        teeth.take(Asked::Typed(Secret::of("9999")));
+        teeth.turned(false);
+
+        assert!(teeth.typed.is_empty());
+
+        let (question, _heard) = Question::asked(Some("Speaker".to_owned()), Asking::Pin);
+
+        teeth.take(Asked::Heard(Told::Asked(question)));
+        teeth.take(Asked::Typed(Secret::of("9999")));
+        teeth.take(Asked::Heard(Told::Failed("Wrong".to_owned())));
+
+        assert!(teeth.typed.is_empty());
     }
 
     #[test]

@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use vde_core::Secret;
 use vde_status::{Drive, Drives, Make, OfADrive};
 use vde_toolkit::{Desk, widgets::Icon};
 use vde_work::Space;
@@ -25,7 +26,7 @@ pub enum Plug {
     Filled(HashMap<PathBuf, f32>),
     Open(Drive),
     LetGo(Drive),
-    Typed(String),
+    Typed(Secret),
     Unlock,
 }
 
@@ -33,7 +34,7 @@ pub enum Plug {
 pub struct Plugged {
     pub drives: Vec<Drive>,
     pub locked: Option<Drive>,
-    pub secret: String,
+    pub secret: Secret,
     pub full: HashMap<PathBuf, f32>,
     measured: Option<Instant>,
     asks: Option<Drives>,
@@ -108,6 +109,7 @@ impl Files {
             }
 
             Plug::Open(drive) if drive.is_locked => {
+                self.plugged.secret.clear();
                 self.plugged.locked = Some(drive);
                 desk.raise(view::UNLOCKING);
             }
@@ -174,5 +176,55 @@ pub const fn sign_of(drive: &Drive) -> Icon {
         (true, _) => Icon::Lock,
         (false, Make::BuiltIn | Make::Disc) => Icon::Drive,
         (false, Make::Stick) => Icon::Usb,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use vde_core::Secret;
+    use vde_toolkit::{App, Desk};
+
+    use super::Plug;
+    use crate::{
+        doing::Deed,
+        files::{Files, Message},
+        view,
+    };
+
+    #[test]
+    fn debug_of_drive_state_and_message_says_nothing_of_the_password() {
+        let mut files = Files::new(PathBuf::from("/"));
+        let mut desk = Desk::default();
+        let message = Plug::Typed(Secret::of("hunter2"));
+
+        files.update(Message::Plug(message.clone()), &mut desk);
+
+        for shown in [format!("{message:?}"), format!("{:?}", files.plugged)] {
+            assert!(!shown.contains("hunter2"));
+            assert!(!shown.contains('7'));
+        }
+    }
+
+    #[test]
+    fn a_drive_password_is_cleared_on_unlock_cancel_and_closing_the_leaf() {
+        let mut files = Files::new(PathBuf::from("/"));
+        let mut desk = Desk::default();
+
+        files.update(Message::Plug(Plug::Typed(Secret::of("unlock"))), &mut desk);
+        files.update(Message::Plug(Plug::Unlock), &mut desk);
+
+        assert!(files.plugged.secret.is_empty());
+
+        files.update(Message::Plug(Plug::Typed(Secret::of("cancel"))), &mut desk);
+        files.update(Message::Do(Deed::NotNow), &mut desk);
+
+        assert!(files.plugged.secret.is_empty());
+
+        files.update(Message::Plug(Plug::Typed(Secret::of("closed"))), &mut desk);
+        files.leaf_turned(view::UNLOCKING, false, &mut desk);
+
+        assert!(files.plugged.secret.is_empty());
     }
 }

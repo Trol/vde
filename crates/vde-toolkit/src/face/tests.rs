@@ -1114,33 +1114,42 @@ fn an_overlay_that_opens_below_the_pointer_chooses_by_it_only_once_it_moves() {
 
 #[derive(Default)]
 struct Gate {
-    typed: String,
-    tried: Vec<String>,
+    typed: vde_core::Secret,
+    tried: Vec<vde_core::Secret>,
+    is_hidden: bool,
+    is_shown: bool,
 }
 
 impl App for Gate {
-    type Message = Option<String>;
+    type Message = Option<vde_core::Secret>;
 
     fn title(&self) -> String {
         "Gate".to_owned()
     }
 
-    fn view(&self) -> Element<Option<String>> {
-        Element::Pill(crate::Typing {
+    fn view(&self) -> Element<Option<vde_core::Secret>> {
+        if self.is_shown {
+            return Element::text("gone");
+        }
+
+        Element::Pill(crate::SecretTyping {
             key: "password".to_owned(),
             text: self.typed.clone(),
             unless_typed: "Password".to_owned(),
             icon: None,
             takes_the_keys: true,
             is_wide: true,
-            is_secret: true,
-            selects: None,
+            is_hidden: self.is_hidden,
             typed: Rc::new(Some),
             entered: Some(None),
         })
     }
 
-    fn update(&mut self, message: Option<String>, _: &mut Desk<Option<String>>) {
+    fn update(
+        &mut self,
+        message: Option<vde_core::Secret>,
+        _: &mut Desk<Option<vde_core::Secret>>,
+    ) {
         match message {
             Some(typed) => self.typed = typed,
             None => self.tried.push(self.typed.clone()),
@@ -1150,7 +1159,10 @@ impl App for Gate {
 
 #[test]
 fn a_pill_takes_the_keys_at_once_and_is_sent_by_enter_or_by_its_button() {
-    let mut face = face(Gate::default());
+    let mut face = face(Gate {
+        is_hidden: true,
+        ..Gate::default()
+    });
 
     for letter in "abc".chars() {
         press(&mut face, Key::Letter(letter), Modifiers::NONE);
@@ -1158,7 +1170,7 @@ fn a_pill_takes_the_keys_at_once_and_is_sent_by_enter_or_by_its_button() {
 
     press(&mut face, Key::Enter, Modifiers::NONE);
 
-    assert_eq!(face.app.tried, ["abc"]);
+    assert_eq!(face.app.tried, [vde_core::Secret::of("abc")]);
 
     face.settle(Instant::now());
 
@@ -1179,7 +1191,107 @@ fn a_pill_takes_the_keys_at_once_and_is_sent_by_enter_or_by_its_button() {
         Instant::now(),
     );
 
-    assert_eq!(face.app.tried, ["abc", "abc"]);
+    assert_eq!(
+        face.app.tried,
+        [vde_core::Secret::of("abc"), vde_core::Secret::of("abc")]
+    );
+}
+
+#[test]
+fn a_secret_field_cannot_be_copied_or_cut_and_is_dropped_when_gone() {
+    let mut face = face(Gate {
+        is_hidden: true,
+        ..Gate::default()
+    });
+
+    for letter in "hunter2".chars() {
+        press(&mut face, Key::Letter(letter), Modifiers::NONE);
+    }
+
+    press(&mut face, Key::Letter('a'), Modifiers::CONTROL);
+    press(&mut face, Key::Letter('c'), Modifiers::CONTROL);
+
+    assert!(face.wishes().is_empty());
+    assert_eq!(face.app.typed.reveal(), "hunter2");
+
+    press(&mut face, Key::Letter('x'), Modifiers::CONTROL);
+
+    assert!(face.wishes().is_empty());
+    assert_eq!(face.app.typed.reveal(), "hunter2");
+    assert!(face.fields.contains_key("password"));
+
+    face.app.is_shown = true;
+    face.app.typed.clear();
+    face.say(Some(vde_core::Secret::default()), Instant::now());
+    face.settle(Instant::now());
+
+    assert!(!face.fields.contains_key("password"));
+}
+
+#[derive(Default)]
+struct SecretLeaf {
+    typed: vde_core::Secret,
+}
+
+impl App for SecretLeaf {
+    type Message = vde_core::Secret;
+
+    fn title(&self) -> String {
+        "SecretLeaf".to_owned()
+    }
+
+    fn view(&self) -> Element<vde_core::Secret> {
+        Element::button("Open", vde_core::Secret::default()).raises("unlock")
+    }
+
+    fn leaf(&self, name: &str) -> Option<crate::Leaf<vde_core::Secret>> {
+        (name == "unlock").then(|| crate::Leaf {
+            view: Element::Secret(crate::SecretTyping {
+                key: "unlocking".to_owned(),
+                text: self.typed.clone(),
+                unless_typed: "Password".to_owned(),
+                icon: None,
+                takes_the_keys: true,
+                is_wide: true,
+                is_hidden: true,
+                typed: Rc::new(|secret| secret),
+                entered: None,
+            }),
+            wide: 300.0,
+            tallest: 120.0,
+        })
+    }
+
+    fn leaf_turned(&mut self, _: &'static str, is_open: bool, _: &mut Desk<vde_core::Secret>) {
+        if !is_open {
+            self.typed.clear();
+        }
+    }
+
+    fn update(&mut self, secret: vde_core::Secret, _: &mut Desk<vde_core::Secret>) {
+        self.typed = secret;
+    }
+}
+
+#[test]
+fn closing_a_leaf_with_a_secret_field_drops_its_editing_state() {
+    let mut face = face(SecretLeaf::default());
+
+    face.desk.raise("unlock");
+    face.take_back(Instant::now());
+    face.settle(Instant::now());
+
+    for letter in "p".repeat(80).chars() {
+        press(&mut face, Key::Letter(letter), Modifiers::NONE);
+    }
+
+    assert_eq!(face.app.typed.len(), 80);
+    assert!(face.fields.contains_key("unlocking"));
+
+    press(&mut face, Key::Escape, Modifiers::NONE);
+
+    assert!(face.app.typed.is_empty());
+    assert!(!face.fields.contains_key("unlocking"));
 }
 
 #[derive(Default)]

@@ -6,9 +6,10 @@ use std::{
     },
 };
 
+use vde_core::Secret;
 use vde_status::{Around, Link, Lock, Nearby, Network, NotJoined, Tunnel};
 use vde_toolkit::{
-    Element, End, Leaf, Menus, Plate, Post, Setting, Tone, Typing,
+    Element, End, Leaf, Menus, Plate, Post, SecretTyping, Setting, Tone,
     widgets::{Entry, Icon},
 };
 
@@ -23,7 +24,7 @@ pub enum Asked {
     Join(Box<Nearby>),
     Leave(Box<Nearby>),
     Forget(Box<Nearby>),
-    Typed(String),
+    Typed(Secret),
     JoinWithThePassword,
     NotNow,
     Ended(Ending),
@@ -42,7 +43,7 @@ pub struct Air {
     around: Option<Around>,
     is_open: Arc<AtomicBool>,
     asks: Option<Nearby>,
-    password: String,
+    password: Secret,
     joining: Option<Nearby>,
     failed: Option<String>,
 }
@@ -102,6 +103,7 @@ impl Air {
             }
 
             Asked::Ended(Ending::Failed(why)) => {
+                self.password.clear();
                 self.joining = None;
                 self.failed = Some(why);
             }
@@ -117,7 +119,7 @@ impl Air {
     fn join<M: From<Asked> + Send + 'static>(
         &mut self,
         nearby: Nearby,
-        password: Option<String>,
+        password: Option<Secret>,
         post: &Post<M>,
     ) {
         let post = post.clone();
@@ -278,7 +280,7 @@ impl Air {
     fn password_for<M: Clone + From<Asked> + 'static>(&self, nearby: &Nearby) -> [Element<M>; 3] {
         const SHORTEST: usize = 8;
 
-        let can_be_right = self.password.chars().count() >= SHORTEST;
+        let can_be_right = self.password.reveal().chars().count() >= SHORTEST;
         let join = M::from(Asked::JoinWithThePassword);
         let mut button = vde_toolkit::Button {
             text: "Connect".to_owned(),
@@ -293,15 +295,14 @@ impl Air {
 
         [
             Element::text(format!("The password of {}", nearby.name)),
-            Element::Typing(Typing {
+            Element::Secret(SecretTyping {
                 key: "password".to_owned(),
                 text: self.password.clone(),
                 unless_typed: "Password".to_owned(),
                 icon: Some(Icon::Lock),
                 takes_the_keys: true,
                 is_wide: true,
-                is_secret: true,
-                selects: None,
+                is_hidden: true,
                 typed: Rc::new(|password| M::from(Asked::Typed(password))),
                 entered: can_be_right.then_some(join),
             }),
@@ -372,9 +373,23 @@ fn menu_of<M: Clone + From<Asked> + 'static>(nearby: &Nearby) -> Option<Menus<M>
 
 #[cfg(test)]
 mod tests {
+    use vde_core::Secret;
     use vde_toolkit::Desk;
 
     use super::{Air, Asked, Ending};
+
+    #[test]
+    fn debug_of_wireless_state_and_message_says_nothing_of_the_password() {
+        let message = Asked::Typed(Secret::of("hunter2"));
+        let mut air = Air::default();
+
+        air.take(message.clone(), &Desk::<Asked>::default().post());
+
+        for shown in [format!("{message:?}"), format!("{air:?}")] {
+            assert!(!shown.contains("hunter2"));
+            assert!(!shown.contains('7'));
+        }
+    }
 
     #[test]
     fn what_went_wrong_is_said_until_something_else_is_tried() {
@@ -388,5 +403,37 @@ mod tests {
         air.take(Asked::NotNow, &post);
 
         assert_eq!(air.failed, None);
+    }
+
+    #[test]
+    fn a_wireless_password_is_cleared_on_submit_wrong_cancel_and_close() {
+        let post = Desk::<Asked>::default().post();
+        let mut air = Air::default();
+
+        air.take(Asked::Typed(Secret::of("cancelled")), &post);
+        air.take(Asked::NotNow, &post);
+
+        assert!(air.password.is_empty());
+
+        air.take(Asked::Typed(Secret::of("closed-leaf")), &post);
+        air.end();
+
+        assert!(air.password.is_empty());
+
+        air.take(Asked::Typed(Secret::of("submitted")), &post);
+        air.take(Asked::JoinWithThePassword, &post);
+        air.take(Asked::Ended(Ending::Joined), &post);
+
+        assert!(air.password.is_empty());
+
+        air.take(Asked::Typed(Secret::of("turned-away")), &post);
+        air.take(Asked::Ended(Ending::TurnedAway("Wrong".to_owned())), &post);
+
+        assert!(air.password.is_empty());
+
+        air.take(Asked::Typed(Secret::of("failed")), &post);
+        air.take(Asked::Ended(Ending::Failed("No".to_owned())), &post);
+
+        assert!(air.password.is_empty());
     }
 }

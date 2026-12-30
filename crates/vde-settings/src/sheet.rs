@@ -342,7 +342,6 @@ pub fn field(
         icon: None,
         takes_the_keys: false,
         is_wide: true,
-        is_secret: false,
         selects: None,
         typed: Rc::new(typed),
         entered: None,

@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+use vde_core::Secret;
 use zbus::{Connection, MatchRule, OwnedObjectPath, Variant, block_on, message::Type};
 
 use crate::{
@@ -63,10 +64,10 @@ pub struct Drives {
     asks: Sender<Ask>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum Ask {
     Open(Drive),
-    Unlock(Drive, String),
+    Unlock(Drive, Secret),
     LetGo(Drive),
     Changed,
     Lost,
@@ -85,7 +86,7 @@ impl Drives {
         let _ = self.asks.send(Ask::Open(drive));
     }
 
-    pub fn unlock(&self, drive: Drive, secret: String) {
+    pub fn unlock(&self, drive: Drive, secret: Secret) {
         let _ = self.asks.send(Ask::Unlock(drive, secret));
     }
 
@@ -289,15 +290,17 @@ impl Ask {
             Self::Open(drive) => mounted(connection, &drive.block).await,
 
             Self::Unlock(drive, secret) => {
-                let open: OwnedObjectPath = asked_of(
+                let unlocked = asked_of(
                     connection,
                     &drive.block,
                     (ENCRYPTED, "Unlock"),
-                    &(secret, Options::new()),
+                    &(secret.reveal(), Options::new()),
                 )
-                .await?
-                .body()
-                .deserialize()?;
+                .await;
+
+                drop(secret);
+
+                let open: OwnedObjectPath = unlocked?.body().deserialize()?;
 
                 mounted(connection, &open).await
             }
@@ -412,11 +415,97 @@ fn why(error: &zbus::Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, path::PathBuf};
+    use std::{collections::HashMap, os::unix::net::UnixStream, path::PathBuf, thread};
 
-    use zbus::{OwnedObjectPath, OwnedVariant, Variant};
+    use vde_core::Secret;
+    use zbus::{
+        Guid, OwnedObjectPath, OwnedVariant, Variant, block_on, connection::Builder, interface,
+    };
 
-    use super::{BLOCK, DRIVE, Drive, ENCRYPTED, FILESYSTEM, Make, Objects, Said};
+    use super::{Ask, BLOCK, DRIVE, Drive, ENCRYPTED, FILESYSTEM, Make, Objects, OfADrive, Said};
+
+    struct PretendEncrypted;
+
+    #[interface(name = "org.freedesktop.UDisks2.Encrypted")]
+    impl PretendEncrypted {
+        fn unlock(
+            &self,
+            passphrase: String,
+            _options: HashMap<String, OwnedVariant>,
+        ) -> zbus::fdo::Result<OwnedObjectPath> {
+            if passphrase == "open sesame" {
+                Ok(path("/open"))
+            } else {
+                Err(zbus::fdo::Error::Failed("wrong passphrase".to_owned()))
+            }
+        }
+    }
+
+    struct PretendFilesystem;
+
+    #[interface(name = "org.freedesktop.UDisks2.Filesystem")]
+    impl PretendFilesystem {
+        fn mount(&self, _options: HashMap<String, OwnedVariant>) -> String {
+            "/mnt/secret".to_owned()
+        }
+    }
+
+    #[test]
+    fn debug_of_a_drive_unlock_request_says_nothing_of_the_secret() {
+        let drive = Drive {
+            name: "Secret".to_owned(),
+            size: 1,
+            make: Make::Stick,
+            is_locked: true,
+            at: None,
+            block: path("/secret"),
+            whole: None,
+            locked_by: None,
+            can_be_turned_off: false,
+            can_be_ejected: false,
+        };
+        let ask = Ask::Unlock(drive, Secret::of("hunter2"));
+        let shown = format!("{ask:?}");
+
+        assert!(!shown.contains("hunter2"));
+        assert!(!shown.contains('7'));
+    }
+
+    #[test]
+    fn unlocking_a_drive_hands_the_secret_to_udisks_and_mounts_it() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let server = thread::spawn(move || {
+            let served = Builder::unix_stream(theirs)
+                .server(Guid::generate())
+                .p2p()
+                .serve_at("/secret", PretendEncrypted)
+                .serve_at("/open", PretendFilesystem);
+
+            block_on(served.build()).unwrap()
+        });
+        let client = block_on(Builder::unix_stream(ours).p2p().build()).unwrap();
+        let _server = server.join().unwrap();
+        let drive = Drive {
+            name: "Secret".to_owned(),
+            size: 1,
+            make: Make::Stick,
+            is_locked: true,
+            at: None,
+            block: path("/secret"),
+            whole: None,
+            locked_by: None,
+            can_be_turned_off: false,
+            can_be_ejected: false,
+        };
+
+        let wrong = block_on(Ask::Unlock(drive.clone(), Secret::of("wrong")).done(&client));
+
+        assert!(wrong.is_err());
+
+        let opened = block_on(Ask::Unlock(drive, Secret::of("open sesame")).done(&client)).unwrap();
+
+        assert_eq!(opened, OfADrive::Opened(PathBuf::from("/mnt/secret")));
+    }
 
     fn path(path: &str) -> OwnedObjectPath {
         OwnedObjectPath::try_from(path).unwrap()

@@ -12,12 +12,12 @@ use std::{
 use parking_lot::Once;
 use rustix::process::{DumpableBehavior, set_dumpable_behavior};
 use vde_config::{Settings, TitleBars, Windows};
-use vde_core::{Edge, Modifiers, Picture};
+use vde_core::{Edge, Modifiers, Picture, Secret};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, States};
 use vde_widgets::{
     Around, Asked, Beside, Chrome, ChromeLook, Entry, Measure, Menu, Message, Palette, Panel, Part,
-    Question, Rect, Room, Seen, Shape, Sketch, TabId, TextField, Thickness, Tiles,
+    Question, Rect, Room, SecretField, Seen, Shape, Sketch, TabId, TextField, Thickness, Tiles,
 };
 
 use self::rising::{Hint, Open};
@@ -25,9 +25,9 @@ pub use self::{picking::Band, rising::Rise};
 use crate::{
     app::{App, Asking, Command, Place, TabAsked},
     desk::{Desk, Wish},
-    element::Element,
+    element::{Element, ShownField},
     extent::Extent,
-    page::{AROUND, BarOf, Deed, Fields, Look, Page, Regions},
+    page::{AROUND, BarOf, Deed, Field, Fields, Look, Page, Regions},
 };
 
 #[derive(Clone, Debug)]
@@ -101,7 +101,7 @@ pub struct Face<A: App> {
     pub risen: Vec<Shape>,
     pub raises_menus: bool,
     pub typed_at: Option<Rect>,
-    pub composing: String,
+    pub composing: Secret,
     pub desk: Desk<A::Message>,
     view: Element<A::Message>,
     page: Page<A::Message>,
@@ -195,7 +195,7 @@ impl<A: App> Face<A> {
             risen: Vec::new(),
             raises_menus: false,
             typed_at: None,
-            composing: String::new(),
+            composing: Secret::default(),
             desk,
             page: Page::default(),
             chrome: None,
@@ -633,37 +633,66 @@ impl<A: App> Face<A> {
 
     fn take_the_fields(&mut self) {
         let mut there = Vec::new();
+        let mut seen = Vec::new();
         let mut taking = None;
         let view = match &self.over {
             Some(Over::Leaf(open)) => &open.leaf.view,
             _ => &self.view,
         };
 
-        view.each_typing(&mut |typing| {
-            if typing.is_secret {
-                nobody_looks_into_this_process();
-            }
+        view.each_field(&mut |shown| match shown {
+            ShownField::Plain(typing) => {
+                let field = self
+                    .fields
+                    .entry(typing.key.clone())
+                    .or_insert_with(|| Field::Plain(TextField::default()));
 
-            let field = self.fields.entry(typing.key.clone()).or_default();
-
-            if field.text != typing.text {
-                *field = TextField::with(&typing.text);
-            }
-
-            let who = vde_widgets::named(("typing", &typing.key));
-
-            if typing.takes_the_keys && !self.was_there.contains(&who) {
-                taking = Some(who);
-
-                if let Some(end) = typing.selects {
-                    field.put_the_cursor(0, false);
-                    field.put_the_cursor(end, true);
+                match field {
+                    Field::Plain(written) if written.text == typing.text => {}
+                    _ => *field = Field::Plain(TextField::with(&typing.text)),
                 }
+
+                let who = vde_widgets::named(("typing", &typing.key));
+
+                if typing.takes_the_keys && !self.was_there.contains(&who) {
+                    taking = Some(who);
+
+                    if let (Some(end), Field::Plain(written)) = (typing.selects, field) {
+                        written.put_the_cursor(0, false);
+                        written.put_the_cursor(end, true);
+                    }
+                }
+
+                there.push(who);
+                seen.push(typing.key.clone());
             }
 
-            there.push(who);
+            ShownField::Secret(typing) => {
+                nobody_looks_into_this_process();
+
+                let field = self
+                    .fields
+                    .entry(typing.key.clone())
+                    .or_insert_with(|| Field::Secret(SecretField::default()));
+
+                match field {
+                    Field::Secret(written) if written.text() == &typing.text => {}
+                    _ => *field = Field::Secret(SecretField::with(&typing.text)),
+                }
+
+                let who = vde_widgets::named(("typing", &typing.key));
+
+                if typing.takes_the_keys && !self.was_there.contains(&who) {
+                    taking = Some(who);
+                }
+
+                there.push(who);
+                seen.push(typing.key.clone());
+            }
         });
 
+        self.fields
+            .retain(|key, field| !field.is_secret() || seen.contains(key));
         self.focused = taking.or(self.focused);
         self.was_there = there;
     }
@@ -725,7 +754,7 @@ impl<A: App> Face<A> {
         let (measure, composing) = (self.measure.clone(), self.composing.clone());
         let mut on = Sketch::new(&wear, &measure);
 
-        on.composing = &composing;
+        on.composing = composing.reveal();
 
         if !self.is_see_through() {
             on.fill(window, wear.ground, 0.0);
@@ -848,7 +877,7 @@ impl<A: App> Face<A> {
             let composing = std::mem::take(&mut self.composing);
             let mut on = Sketch::new(&wear, &measure);
 
-            on.composing = &composing;
+            on.composing = composing.reveal();
             self.draw_what_is_raised(&mut on);
             self.is_risen_unseen |= on.shapes != self.risen;
             self.risen = on.shapes;

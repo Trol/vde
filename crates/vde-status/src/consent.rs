@@ -17,10 +17,12 @@ use std::{
 
 use parking_lot::Mutex;
 use rustix::process::getuid;
+use vde_core::Secret;
 use zbus::{
     Connection, DBusError, MatchRule, OwnedVariant, Variant, block_on, connection::Builder,
     interface, message::Type,
 };
+use zeroize::Zeroizing;
 
 use crate::{patience::Patience, signals::heard};
 
@@ -64,7 +66,7 @@ pub struct Reply {
 
 #[derive(Clone, Debug)]
 enum Said {
-    Secret(String),
+    Secret(Secret),
     As(Person),
 }
 
@@ -113,7 +115,7 @@ impl Reply {
         }
     }
 
-    pub fn secret(&self, secret: String) {
+    pub fn secret(&self, secret: Secret) {
         let _ = self.says.send(Said::Secret(secret));
     }
 
@@ -369,10 +371,20 @@ fn talk_with(mut helper: Helper, tells: &Sender<Heard>, said: &Receiver<Said>, e
                     Err(_) => return Next::Nothing,
 
                     Ok(Said::Secret(secret)) => {
-                        if writeln!(helper.into, "{secret}")
-                            .and_then(|()| helper.into.flush())
-                            .is_err()
-                        {
+                        let mut line = Zeroizing::new(Vec::with_capacity(secret.len() + 1));
+
+                        line.extend_from_slice(secret.reveal().as_bytes());
+                        line.push(b'\n');
+
+                        let written = helper
+                            .into
+                            .write_all(&line)
+                            .and_then(|()| helper.into.flush());
+
+                        drop(line);
+                        drop(secret);
+
+                        if written.is_err() {
                             return Next::Again;
                         }
                     }
@@ -571,7 +583,18 @@ mod tests {
         thread,
     };
 
+    use vde_core::Secret;
+
     use super::{End, Heard, Helper, Next, Said, name_of, program_in, talk_with, without_escapes};
+
+    #[test]
+    fn debug_of_a_consent_reply_says_nothing_of_the_secret() {
+        let said = Said::Secret(Secret::of("hunter2"));
+        let shown = format!("{said:?}");
+
+        assert!(!shown.contains("hunter2"));
+        assert!(!shown.contains('7'));
+    }
 
     #[test]
     fn a_line_of_the_helper_is_read_as_it_was_meant() {
@@ -641,7 +664,7 @@ mod tests {
                 secret
             });
 
-            says.send(Said::Secret("open".to_owned())).unwrap();
+            says.send(Said::Secret(Secret::of("open"))).unwrap();
 
             let next = talk_with(helper, &tells, &said, &End::default());
 

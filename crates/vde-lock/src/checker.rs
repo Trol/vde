@@ -5,6 +5,8 @@ use std::{
     process::{Command, Stdio},
 };
 
+use vde_core::Secret;
+
 use crate::error::{Error, Result};
 
 const RIGHT: i32 = 0;
@@ -46,6 +48,11 @@ impl Person {
 }
 
 impl Checker {
+    #[cfg(test)]
+    pub const fn with(program: PathBuf, person: Person) -> Self {
+        Self { program, person }
+    }
+
     pub fn found() -> Result<Self> {
         const PLACES: [&str; 5] = [
             "/usr/bin/unix_chkpwd",
@@ -74,11 +81,11 @@ impl Checker {
         }
     }
 
-    pub fn is_right(&self, password: &str) -> Result<bool> {
+    pub fn is_right(&self, password: &Secret) -> Result<bool> {
         Ok(self.asked("nullok", Some(password))? == RIGHT)
     }
 
-    fn asked(&self, about: &str, password: Option<&str>) -> Result<i32> {
+    fn asked(&self, about: &str, password: Option<&Secret>) -> Result<i32> {
         const KILLED: i32 = -1;
 
         let refused = |source| Error::NotAsked { source };
@@ -93,7 +100,7 @@ impl Checker {
 
         if let (Some(mut stdin), Some(password)) = (child.stdin.take(), password) {
             let _ = stdin
-                .write_all(password.as_bytes())
+                .write_all(password.reveal().as_bytes())
                 .and_then(|()| stdin.write_all(&[0]));
         }
 
@@ -106,6 +113,8 @@ impl Checker {
 #[cfg(test)]
 mod tests {
     use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process};
+
+    use vde_core::Secret;
 
     use super::{Checker, Person};
 
@@ -144,9 +153,9 @@ mod tests {
             r#"[ "$1 $2" = "someone nullok" ] && [ "$(tr -d '\0')" = "it's me" ]"#,
         );
 
-        assert!(checker.is_right("it's me").unwrap());
-        assert!(!checker.is_right("it's not").unwrap());
-        assert!(!checker.is_right("").unwrap());
+        assert!(checker.is_right(&Secret::of("it's me")).unwrap());
+        assert!(!checker.is_right(&Secret::of("it's not")).unwrap());
+        assert!(!checker.is_right(&Secret::default()).unwrap());
 
         fs::remove_dir_all(folder).unwrap();
     }
@@ -155,7 +164,7 @@ mod tests {
     fn a_checker_that_is_killed_says_nothing_is_right() {
         let (checker, folder) = checker("killed", "kill -9 $$");
 
-        assert!(!checker.is_right("it's me").unwrap());
+        assert!(!checker.is_right(&Secret::of("it's me")).unwrap());
 
         fs::remove_dir_all(folder).unwrap();
     }

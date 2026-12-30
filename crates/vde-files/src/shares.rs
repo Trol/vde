@@ -4,6 +4,7 @@ use std::{
     thread,
 };
 
+use vde_core::Secret;
 use vde_shares::{
     Address, Error, Joined, Login, Neighbour, Neighbours, Share, shares_of, try_the_door,
 };
@@ -22,6 +23,7 @@ pub enum Net {
     Connect,
     Visit(Address),
     Typed(Field, String),
+    Password(Secret),
     GoOn,
     Listed(u64, Result<Vec<Share>, Shut>),
     Open(String),
@@ -35,7 +37,6 @@ pub enum Net {
 pub enum Field {
     Address,
     Name,
-    Password,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,6 +110,8 @@ impl Shares {
     pub fn close_the_door(&mut self) {
         if self.is_at_the_door() {
             self.visit = None;
+        } else if let Some(visit) = &mut self.visit {
+            visit.login.password.clear();
         }
     }
 
@@ -168,8 +171,13 @@ impl Files {
                     match field {
                         Field::Address => visit.typed = text,
                         Field::Name => visit.login.name = text,
-                        Field::Password => visit.login.password = text,
                     }
+                }
+            }
+
+            Net::Password(password) => {
+                if let Some(visit) = &mut self.shares.visit {
+                    visit.login.password = password;
                 }
             }
 
@@ -265,7 +273,7 @@ impl Files {
             address: Some(address),
             login: Login {
                 name,
-                password: String::new(),
+                password: Secret::default(),
             },
             stage: Stage::Address,
             trouble: None,
@@ -302,6 +310,7 @@ impl Files {
                 ),
             };
 
+            drop(login);
             post.send(Message::Net(answer))
         });
     }
@@ -319,14 +328,19 @@ impl Files {
             return;
         };
         let login = visit.login_to_try();
+
+        visit.login.password.clear();
+
         let (domain, name) = login.domain_and_name();
+
+        let (domain, name) = (domain.to_owned(), name.to_owned());
 
         let to_join = ToJoin {
             host,
             share,
-            domain: domain.to_owned(),
-            name: name.to_owned(),
-            password: login.password.clone(),
+            domain,
+            name,
+            password: login.password,
             group: rustix::process::getgid().as_raw(),
         };
         let post = desk.post();
@@ -346,11 +360,12 @@ impl Files {
     }
 
     fn be_shut_out(&mut self, shut: Shut) {
-        let has_tried = self
-            .shares
-            .visit
-            .as_ref()
-            .is_some_and(|visit| !visit.login.password.is_empty());
+        let has_tried = self.shares.visit.as_mut().is_some_and(|visit| {
+            let had = !visit.login.password.is_empty();
+
+            visit.login.password.clear();
+            had
+        });
 
         if !shut.wants_a_login {
             self.reach(Stage::Address, Some(shut.told));
@@ -383,11 +398,16 @@ pub fn is_let_go_here(joined: &Joined) -> bool {
 mod tests {
     use std::path::PathBuf;
 
+    use vde_core::Secret;
     use vde_shares::{Address, Joined, Share};
     use vde_toolkit::{App, Desk};
 
-    use super::{Field, Net, Shut, Stage, Visit, meant};
-    use crate::files::{Files, Message};
+    use super::{Net, Shut, Stage, Visit, meant};
+    use crate::{
+        doing::Deed,
+        files::{Files, Message},
+        view,
+    };
 
     fn at_the_door(files: &Files) -> &Visit {
         files.shares.visit.as_ref().unwrap()
@@ -434,13 +454,11 @@ mod tests {
         assert_eq!(at_the_door(&files).stage, Stage::Login);
         assert_eq!(at_the_door(&files).trouble, None);
 
-        files.update(
-            Message::Net(Net::Typed(Field::Password, "wrong".to_owned())),
-            &mut desk,
-        );
+        files.update(Message::Net(Net::Password(Secret::of("wrong"))), &mut desk);
         files.update(shut(true), &mut desk);
 
         assert!(at_the_door(&files).trouble.is_some());
+        assert!(at_the_door(&files).login.password.is_empty());
 
         files.update(shut(false), &mut desk);
 
@@ -449,6 +467,59 @@ mod tests {
             at_the_door(&files).trouble.as_deref(),
             Some("it did not answer")
         );
+    }
+
+    #[test]
+    fn debug_of_share_messages_and_state_says_nothing_of_the_password() {
+        let (mut files, mut desk) = a_visit(Stage::Login);
+        let short = Net::Password(Secret::of("a"));
+        let long = Net::Password(Secret::of("hunter2-very-long-password"));
+
+        assert_eq!(format!("{short:?}"), format!("{long:?}"));
+        assert!(!format!("{long:?}").contains("hunter2"));
+
+        files.update(Message::Net(short), &mut desk);
+
+        let with_short = format!("{:?}", files.shares);
+
+        files.update(Message::Net(long), &mut desk);
+
+        let with_long = format!("{:?}", files.shares);
+
+        assert_eq!(with_short, with_long);
+        assert!(!with_long.contains("hunter2"));
+    }
+
+    #[test]
+    fn a_share_password_is_cleared_on_cancel_closing_the_leaf_and_joining() {
+        let (mut files, mut desk) = a_visit(Stage::Login);
+
+        files.update(
+            Message::Net(Net::Password(Secret::of("cancelled"))),
+            &mut desk,
+        );
+        files.update(Message::Do(Deed::NotNow), &mut desk);
+
+        assert!(files.shares.visit.is_none());
+
+        let (mut files, mut desk) = a_visit(Stage::Login);
+
+        files.update(Message::Net(Net::Password(Secret::of("closed"))), &mut desk);
+        files.leaf_turned(view::VISITING, false, &mut desk);
+
+        assert!(files.shares.visit.is_none());
+
+        let (mut files, mut desk) = a_visit(Stage::Login);
+
+        at_the_door(&files);
+        files.shares.visit.as_mut().unwrap().address = Address::read("smb://127.0.0.77/music");
+        files.update(Message::Net(Net::Password(Secret::of("right"))), &mut desk);
+        files.update(
+            Message::Net(Net::IsJoined(0, Ok(PathBuf::from("/usr")))),
+            &mut desk,
+        );
+
+        assert!(files.shares.visit.is_none());
     }
 
     #[test]

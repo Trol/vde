@@ -12,6 +12,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
+use vde_core::Secret;
 use zbus::{
     Connection, DBusError, MatchRule, OwnedObjectPath, Variant, block_on, connection::Builder,
     interface, message::Type,
@@ -75,7 +76,7 @@ pub enum Asking {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
     Yes,
-    Text(String),
+    Text(Secret),
     No,
 }
 
@@ -120,6 +121,7 @@ enum Outcome {
 
 #[derive(Default)]
 struct Waiting {
+    is_resolved: bool,
     outcome: Option<Outcome>,
     waker: Option<Waker>,
     heard: Option<Sender<Answer>>,
@@ -203,6 +205,7 @@ impl Question {
     pub fn asked(device: Option<String>, asking: Asking) -> (Self, Receiver<Answer>) {
         let (says, heard) = channel();
         let waiting = Arc::new(Mutex::new(Waiting {
+            is_resolved: false,
             outcome: None,
             waker: None,
             heard: Some(says),
@@ -224,23 +227,29 @@ impl Question {
 }
 
 fn resolve(waiting: &Mutex<Waiting>, outcome: Outcome) {
-    let (waker, heard, answer) = {
+    let (waker, told) = {
         let mut waiting = waiting.lock();
 
-        if waiting.outcome.is_some() {
+        if waiting.is_resolved {
             return;
         }
 
-        let answer = match &outcome {
-            Outcome::Answered(answer) => answer.clone(),
-            Outcome::Canceled | Outcome::Rejected => Answer::No,
-        };
+        waiting.is_resolved = true;
 
-        waiting.outcome = Some(outcome);
-        (waiting.waker.take(), waiting.heard.take(), answer)
+        if let Some(heard) = waiting.heard.take() {
+            let answer = match outcome {
+                Outcome::Answered(answer) => answer,
+                Outcome::Canceled | Outcome::Rejected => Answer::No,
+            };
+
+            (waiting.waker.take(), Some((heard, answer)))
+        } else {
+            waiting.outcome = Some(outcome);
+            (waiting.waker.take(), None)
+        }
     };
 
-    if let Some(heard) = heard {
+    if let Some((heard, answer)) = told {
         let _ = heard.send(answer);
     }
 
@@ -253,8 +262,8 @@ async fn awaited(waiting: &Arc<Mutex<Waiting>>) -> Outcome {
     poll_fn(|context| {
         let mut waiting = waiting.lock();
 
-        match &waiting.outcome {
-            Some(outcome) => Poll::Ready(outcome.clone()),
+        match waiting.outcome.take() {
+            Some(outcome) => Poll::Ready(outcome),
 
             None => {
                 waiting.waker = Some(context.waker().clone());
@@ -277,7 +286,7 @@ impl<T: Fn(Told) -> bool + Send + Sync + 'static> Agent<T> {
         device: OwnedObjectPath,
     ) -> Result<String, Refused> {
         match self.ask(connection, device, Asking::Pin).await? {
-            Answer::Text(pin) if Asking::Pin.accepts(&pin) => Ok(pin),
+            Answer::Text(pin) if Asking::Pin.accepts(pin.reveal()) => Ok(pin.reveal().to_owned()),
             _ => Err(Refused::Rejected("not a valid PIN".to_owned())),
         }
     }
@@ -297,9 +306,8 @@ impl<T: Fn(Told) -> bool + Send + Sync + 'static> Agent<T> {
         device: OwnedObjectPath,
     ) -> Result<u32, Refused> {
         match self.ask(connection, device, Asking::Passkey).await? {
-            Answer::Text(text) => {
-                passkey_of(&text).ok_or_else(|| Refused::Rejected("not a valid passkey".to_owned()))
-            }
+            Answer::Text(text) => passkey_of(text.reveal())
+                .ok_or_else(|| Refused::Rejected("not a valid passkey".to_owned())),
 
             _ => Err(Refused::Rejected("not a valid passkey".to_owned())),
         }
@@ -439,7 +447,7 @@ impl<T: Fn(Told) -> bool> Agent<T> {
         };
         let name = self.name_of(connection, &device).await;
 
-        if waiting.lock().outcome.is_some() {
+        if waiting.lock().is_resolved {
             return match awaited(&waiting).await {
                 Outcome::Canceled => Err(Refused::Canceled("called off".to_owned())),
 
@@ -1102,7 +1110,7 @@ mod tests {
         assert_eq!(question.asking, Asking::Pin);
         assert!(!given.is_finished());
 
-        question.answer(Answer::Text("4829".to_owned()));
+        question.answer(Answer::Text(vde_core::Secret::of("4829")));
 
         let pin: String = given.join().unwrap().unwrap().body().deserialize().unwrap();
 
@@ -1145,7 +1153,7 @@ mod tests {
             panic!("nobody was asked");
         };
 
-        question.answer(Answer::Text("12345678901234567".to_owned()));
+        question.answer(Answer::Text(vde_core::Secret::of("12345678901234567")));
 
         assert_eq!(
             error_name(rejected.join().unwrap()),
@@ -1176,7 +1184,7 @@ mod tests {
         assert_eq!(question.device.as_deref(), Some("Pixel"));
         assert_eq!(question.asking, Asking::Passkey);
 
-        question.answer(Answer::Text("004215".to_owned()));
+        question.answer(Answer::Text(vde_core::Secret::of("004215")));
 
         let passkey: u32 = given.join().unwrap().unwrap().body().deserialize().unwrap();
 
@@ -1197,7 +1205,7 @@ mod tests {
             panic!("nobody was asked");
         };
 
-        question.answer(Answer::Text("1000000".to_owned()));
+        question.answer(Answer::Text(vde_core::Secret::of("1000000")));
 
         assert_eq!(
             error_name(refused.join().unwrap()),
@@ -1238,6 +1246,17 @@ mod tests {
                 heard.recv_timeout(Duration::from_secs(2)).unwrap(),
                 Told::AskedNoMore
             ));
+        }
+    }
+
+    #[test]
+    fn debug_of_a_bluetooth_answer_says_nothing_of_the_secret() {
+        let answer = Answer::Text(vde_core::Secret::of("4829"));
+        let outcome = super::Outcome::Answered(answer.clone());
+
+        for shown in [format!("{answer:?}"), format!("{outcome:?}")] {
+            assert!(!shown.contains("4829"));
+            assert!(!shown.contains('4'));
         }
     }
 

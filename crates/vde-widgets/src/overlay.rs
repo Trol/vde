@@ -5,7 +5,9 @@ mod question;
 mod rename;
 mod search;
 
-use vde_core::Rgb;
+use std::ops::Range;
+
+use vde_core::{Rgb, Secret};
 
 pub use self::{
     menu::Menu,
@@ -16,7 +18,8 @@ pub use self::{
     search::{Search, Searched},
 };
 use crate::{
-    Chrome, Glider, Ink, Measure, Part, Rect, Size, Sketch, TabId, TextField, Wear, mixed,
+    Chrome, Glider, Ink, Measure, Part, Rect, SecretField, Size, Sketch, TabId, TextField, Wear,
+    mixed,
 };
 
 const PALETTE_TOP: f32 = 56.0;
@@ -119,17 +122,92 @@ pub fn draw_field(
     behind: Rgb,
     on: &mut Sketch<'_>,
 ) {
+    let composing = if is_focused { on.composing } else { "" };
+
+    draw_written(
+        &field.text,
+        field.cursor(),
+        field.selected(),
+        composing,
+        rect,
+        unless_typed,
+        is_focused,
+        behind,
+        on,
+    );
+}
+
+pub fn draw_secret_field(
+    field: &SecretField,
+    is_hidden: bool,
+    rect: Rect,
+    unless_typed: &str,
+    is_focused: bool,
+    behind: Rgb,
+    on: &mut Sketch<'_>,
+) {
+    let composing = if is_focused { on.composing } else { "" };
+
+    if is_hidden {
+        let hidden = field.hidden();
+        let masked: String = composing.chars().map(|_| '•').collect();
+
+        draw_written(
+            &hidden.text,
+            hidden.cursor(),
+            hidden.selected(),
+            &masked,
+            rect,
+            unless_typed,
+            is_focused,
+            behind,
+            on,
+        );
+    } else {
+        draw_written(
+            field.text().reveal(),
+            field.cursor(),
+            field.selected(),
+            composing,
+            rect,
+            unless_typed,
+            is_focused,
+            behind,
+            on,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_written(
+    raw: &str,
+    cursor: usize,
+    selected: Option<Range<usize>>,
+    composing: &str,
+    rect: Rect,
+    unless_typed: &str,
+    is_focused: bool,
+    behind: Rgb,
+    on: &mut Sketch<'_>,
+) {
     let wear = *on.wear;
     let letters = on.measure.plain;
     let y = letters.top_within(rect.y, rect.height);
 
     let caret = on.of(2.0).max(1.0);
 
-    let composing = if is_focused { on.composing } else { "" };
-    let before = field.before_the_cursor();
-    let after = &field.text[before.len()..];
+    let before = &raw[..cursor];
+    let after = &raw[cursor..];
 
-    let text = [before, composing, after].concat();
+    let joined = (!composing.is_empty()).then(|| {
+        let mut joined = Secret::with_capacity(raw.len() + composing.len());
+
+        joined.push_str(before);
+        joined.push_str(composing);
+        joined.push_str(after);
+        joined
+    });
+    let text = joined.as_ref().map_or(raw, Secret::reveal);
 
     if text.is_empty() {
         let aside = 2.0 * caret;
@@ -153,14 +231,13 @@ pub fn draw_field(
 
     if is_focused
         && composing.is_empty()
-        && let Some(selected) = field.selected()
+        && let Some(selected) = selected
     {
         let above = on.of(3.0);
         let top = y + letters.baseline - letters.capital - above;
         let tall = letters.capital + 2.0 * above;
-        let start =
-            (rect.x + on.measure.width_of(&field.text[..selected.start]) - scrolled).round();
-        let end = (rect.x + on.measure.width_of(&field.text[..selected.end]) - scrolled).round();
+        let start = (rect.x + on.measure.width_of(&raw[..selected.start]) - scrolled).round();
+        let end = (rect.x + on.measure.width_of(&raw[..selected.end]) - scrolled).round();
 
         on.fill(
             Rect::new(start, top, (end - start).max(0.0), tall),
@@ -169,7 +246,7 @@ pub fn draw_field(
         );
     }
 
-    on.write(rect.x - scrolled, y, &text, Ink::of(wear.text, behind));
+    on.write(rect.x - scrolled, y, text, Ink::of(wear.text, behind));
 
     if is_focused {
         let above = on.of(3.0);
@@ -196,20 +273,38 @@ pub fn draw_field(
 }
 
 pub fn cursor_at(field: &TextField, rect: Rect, x: f32, measure: &Measure) -> usize {
+    cursor_at_text(&field.text, field.cursor(), rect, x, measure)
+}
+
+pub fn secret_cursor_at(
+    field: &SecretField,
+    is_hidden: bool,
+    rect: Rect,
+    x: f32,
+    measure: &Measure,
+) -> usize {
+    if is_hidden {
+        field.place_of_the_hidden(cursor_at(&field.hidden(), rect, x, measure))
+    } else {
+        cursor_at_text(field.text().reveal(), field.cursor(), rect, x, measure)
+    }
+}
+
+fn cursor_at_text(text: &str, cursor: usize, rect: Rect, x: f32, measure: &Measure) -> usize {
     let caret = measure.of(2.0).max(1.0);
-    let before = measure.width_of(field.before_the_cursor());
+    let before = measure.width_of(&text[..cursor]);
 
     let scrolled = (before + caret - rect.width).max(0.0);
     let across = x - rect.x + scrolled;
 
-    let start = measure.start_that_fits(Size::Plain, false, &field.text, across.max(0.0));
-    let after = field.text[start.len()..]
+    let start = measure.start_that_fits(Size::Plain, false, text, across.max(0.0));
+    let after = text[start.len()..]
         .chars()
         .next()
         .map_or(start.len(), |letter| start.len() + letter.len_utf8());
 
     let passes_the_middle =
-        2.0 * across > measure.width_of(start) + measure.width_of(&field.text[..after]);
+        2.0 * across > measure.width_of(start) + measure.width_of(&text[..after]);
 
     if passes_the_middle {
         after

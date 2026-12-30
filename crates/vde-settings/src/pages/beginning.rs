@@ -67,7 +67,6 @@ impl Beginning {
             icon: Some(Icon::Search),
             takes_the_keys: false,
             is_wide: true,
-            is_secret: false,
             selects: None,
             typed: Rc::new(|sought| Message::Beginning(Asked::Look(sought))),
             entered: None,

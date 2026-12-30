@@ -6,7 +6,7 @@ use std::{
 };
 
 use vde_config::{Settings, Text};
-use vde_core::Modifiers;
+use vde_core::{Modifiers, Secret};
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
     Clipboard, Configured, Event, Files, Margins, Opening, Pointed, PointerButton, PointerShape,
@@ -446,14 +446,26 @@ impl<A: App> Window<A> {
             }
 
             Event::Touch(touched) => self.touched(touched, now),
-            Event::Key(event) => self.face.typed(&event, now),
+
+            Event::Key(event) => {
+                self.face.typed(&event, now);
+                drop(Secret::new(event.text));
+            }
+
             Event::Held(held) => self.face.holds(held),
             Event::Composing { text } => self.face.compose(text),
-            Event::Committed { text } => self.face.insert(&text, now),
+
+            Event::Committed { text } => {
+                let text = Secret::new(text);
+
+                self.face.insert(text.reveal(), now);
+            }
 
             Event::Arrived(arrived) if matches!(arrived.from, Source::Pasted(_)) => {
                 if arrived.files.is_empty() {
-                    self.face.insert(&arrived.text, now);
+                    let text = Secret::new(arrived.text);
+
+                    self.face.insert(text.reveal(), now);
                 } else {
                     let files = Files {
                         paths: arrived.files,
@@ -606,7 +618,9 @@ impl<A: App> Window<A> {
 
                 Wish::Paste => {
                     if let Some(text) = self.wire.paste(Clipboard::Clipboard) {
-                        self.face.insert(&text, Instant::now());
+                        let text = Secret::new(text);
+
+                        self.face.insert(text.reveal(), Instant::now());
                     }
                 }
 

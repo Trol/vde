@@ -16,6 +16,7 @@ use rustix::{
     },
 };
 use serde::{Deserialize, Serialize};
+use vde_core::Secret;
 
 use crate::{
     copying::is_a_name,
@@ -24,14 +25,28 @@ use crate::{
 
 const SHARES: &str = "/run/vde/shares";
 
-#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ToJoin {
     pub host: String,
     pub share: String,
     pub domain: String,
     pub name: String,
-    pub password: String,
+    #[serde(with = "over_the_pipe")]
+    pub password: Secret,
     pub group: u32,
+}
+
+mod over_the_pipe {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use vde_core::Secret;
+
+    pub fn serialize<S: Serializer>(secret: &Secret, into: S) -> Result<S::Ok, S::Error> {
+        into.serialize_str(secret.reveal())
+    }
+
+    pub fn deserialize<'a, D: Deserializer<'a>>(from: D) -> Result<Secret, D::Error> {
+        String::deserialize(from).map(Secret::new)
+    }
 }
 
 impl ToJoin {
@@ -93,7 +108,7 @@ impl ToJoin {
         }
 
         set("user", &self.name)?;
-        set("pass", &self.password)?;
+        set("pass", self.password.reveal())?;
 
         if !self.domain.is_empty() {
             set("domain", &self.domain)?;
@@ -182,6 +197,8 @@ fn clear_away(at: &Path, person: u32) {
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use vde_core::Secret;
+
     use super::{ToJoin, is_a_share_of};
     use crate::Error;
 
@@ -191,9 +208,22 @@ mod tests {
             share: share.to_owned(),
             domain: String::new(),
             name: String::new(),
-            password: String::new(),
+            password: Secret::default(),
             group: 7,
         }
+    }
+
+    #[test]
+    fn debug_of_a_share_to_join_says_nothing_of_its_password() {
+        let to_join = ToJoin {
+            password: Secret::of("hunter2"),
+            ..to_join("box", "Music")
+        };
+        let shown = format!("{to_join:?}");
+
+        assert!(!shown.contains("hunter2"));
+        assert!(!shown.contains('7') || shown.contains("group: 7"));
+        assert!(shown.contains("password: Secret"));
     }
 
     #[test]

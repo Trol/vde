@@ -1,13 +1,14 @@
-use std::{fmt, time::Duration};
+use std::time::Duration;
 
 use smb2::{ClientConfig, SmbClient};
+use vde_core::Secret;
 
 use crate::error::{Error, Result};
 
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Login {
     pub name: String,
-    pub password: String,
+    pub password: Secret,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,20 +17,11 @@ pub struct Share {
     pub about: String,
 }
 
-impl fmt::Debug for Login {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("Login")
-            .field("name", &self.name)
-            .finish_non_exhaustive()
-    }
-}
-
 impl Login {
     pub fn of_a_guest() -> Self {
         Self {
             name: "Guest".to_owned(),
-            password: String::new(),
+            password: Secret::default(),
         }
     }
 
@@ -85,7 +77,7 @@ fn meant(host: &str, login: &Login) -> ClientConfig {
         addr,
         timeout: LONGEST,
         username: name.to_owned(),
-        password: login.password.clone(),
+        password: login.password.reveal().to_owned(),
         domain: domain.to_owned(),
         response_timeout: Some(LONGEST),
         ..ClientConfig::default()
@@ -94,6 +86,8 @@ fn meant(host: &str, login: &Login) -> ClientConfig {
 
 #[cfg(test)]
 mod tests {
+    use vde_core::Secret;
+
     use super::{Login, shares_of};
     use crate::Error;
 
@@ -101,7 +95,7 @@ mod tests {
     fn a_name_may_say_which_domain_it_is_of_and_a_password_is_never_told() {
         let login = Login {
             name: r"WORK\someone".to_owned(),
-            password: "secret".to_owned(),
+            password: Secret::of("secret"),
         };
 
         assert_eq!(login.domain_and_name(), ("WORK", "someone"));

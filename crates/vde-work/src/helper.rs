@@ -15,6 +15,7 @@ use parking_lot::Mutex;
 use rustix::process::{DumpableBehavior, geteuid, set_dumpable_behavior};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use vde_programs::Mimes;
+use zeroize::Zeroizing;
 
 use crate::{
     bin::Bin,
@@ -34,7 +35,7 @@ enum Request {
     Stop(u64),
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 enum Errand {
     Join(ToJoin),
     PartWith(#[serde(with = "said::path")] PathBuf),
@@ -178,15 +179,15 @@ fn serve_with(from: impl Read, into: impl Write + Send + 'static, bin: Bin) -> R
 }
 
 pub fn join(to_join: ToJoin) -> std::result::Result<PathBuf, Trouble> {
-    run(&Errand::Join(to_join))
+    run(Errand::Join(to_join))
 }
 
 pub fn part_with(share: PathBuf) -> std::result::Result<PathBuf, Trouble> {
-    run(&Errand::PartWith(share))
+    run(Errand::PartWith(share))
 }
 
 pub fn serve_shares(mut from: impl Read, mut into: impl Write) -> Result<()> {
-    let done = match hear(&mut from)? {
+    let done = match hear_secret(&mut from)? {
         Errand::Join(to_join) => to_join.join(),
         Errand::PartWith(path) => share::part_with(&path).map(|()| path),
     };
@@ -194,13 +195,17 @@ pub fn serve_shares(mut from: impl Read, mut into: impl Write) -> Result<()> {
     say(&mut into, &done.map_err(Trouble::from))
 }
 
-fn run(errand: &Errand) -> std::result::Result<PathBuf, Trouble> {
+fn run(errand: Errand) -> std::result::Result<PathBuf, Trouble> {
     const DISMISSED: i32 = 126;
     const REFUSED: i32 = 127;
 
     let (mut child, mut into, mut from) = started_with(&["shares"])?;
 
-    let answer = say(&mut into, errand).and_then(|()| hear(&mut from));
+    let sent = say_secret(&mut into, &errand);
+
+    drop(errand);
+
+    let answer = sent.and_then(|()| hear(&mut from));
     let ended = child.wait().ok().and_then(|ended| ended.code());
 
     match (answer, ended) {
@@ -231,6 +236,41 @@ fn started_with(arguments: &[&str]) -> Result<(Child, ChildStdin, ChildStdout)> 
         (Some(into), Some(from)) => Ok((child, into, from)),
         _ => Err(refused(io::ErrorKind::BrokenPipe.into())),
     }
+}
+
+fn say_secret(into: &mut impl Write, said: &impl Serialize) -> Result<()> {
+    let size = postcard::experimental::serialized_size(said)
+        .map_err(|source| Error::NotUnderstood { source })?;
+    let mut bytes = Zeroizing::new(vec![0_u8; size]);
+
+    let written =
+        postcard::to_slice(said, &mut bytes).map_err(|source| Error::NotUnderstood { source })?;
+    let length = (written.len() as u64).to_le_bytes();
+
+    into.write_all(&length)
+        .and_then(|()| into.write_all(written))
+        .and_then(|()| into.flush())
+        .map_err(|source| Error::NotHelped { source })
+}
+
+fn hear_secret<T: DeserializeOwned>(from: &mut impl Read) -> Result<T> {
+    const MOST: u64 = 1 << 20;
+
+    let lost = |source| Error::NotHelped { source };
+    let mut length = [0; 8];
+
+    from.read_exact(&mut length).map_err(lost)?;
+
+    let length = u64::from_le_bytes(length);
+
+    if length > MOST {
+        return Err(lost(io::ErrorKind::InvalidData.into()));
+    }
+
+    let mut bytes = Zeroizing::new(vec![0_u8; length as usize]);
+
+    from.read_exact(&mut bytes).map_err(lost)?;
+    postcard::from_bytes(&bytes).map_err(|source| Error::NotUnderstood { source })
 }
 
 fn say(into: &mut impl Write, said: &impl Serialize) -> Result<()> {
@@ -276,13 +316,41 @@ mod tests {
     };
 
     use rustix::process::{getgid, getuid};
+    use vde_core::Secret;
 
-    use super::{Answer, Helper, serve, serve_with};
+    use super::{Answer, Errand, Helper, hear_secret, say_secret, serve, serve_with};
     use crate::{
         bin::Bin,
         scratch::Scratch,
+        share::ToJoin,
         work::{Done, Work},
     };
+
+    #[test]
+    fn a_share_to_join_goes_over_the_pipe_and_back_and_debug_hides_its_password() {
+        let to_join = ToJoin {
+            host: "nas".to_owned(),
+            share: "Music".to_owned(),
+            domain: "WORK".to_owned(),
+            name: "someone".to_owned(),
+            password: Secret::of("hunter2"),
+            group: 1000,
+        };
+        let errand = Errand::Join(to_join.clone());
+
+        assert!(!format!("{errand:?}").contains("hunter2"));
+
+        let (mut from, mut into) = io::pipe().unwrap();
+
+        say_secret(&mut into, &errand).unwrap();
+
+        let Errand::Join(heard) = hear_secret(&mut from).unwrap() else {
+            panic!("not a join errand");
+        };
+
+        assert_eq!(heard, to_join);
+        assert_eq!(heard.password.reveal(), "hunter2");
+    }
 
     #[test]
     fn a_helper_reads_and_works_for_the_one_who_asks_whatever_files_are_called() {
