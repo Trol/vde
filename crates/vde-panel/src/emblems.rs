@@ -3,7 +3,7 @@ use std::rc::Rc;
 use vde_core::Picture;
 use vde_status::{Emblem, Emblems, MenuLine, OfEmblems};
 use vde_toolkit::{
-    Element, Menus, Sign, Tone,
+    Docked, Menus, Sign, Small, Tone,
     widgets::{Entry, Icon},
 };
 
@@ -78,7 +78,7 @@ impl Shelf {
             .unwrap_or_default()
     }
 
-    pub fn signs(&self, drawn: impl Fn(&Drawing) -> Option<Picture>) -> Vec<Element<Message>> {
+    pub fn signs(&self, drawn: impl Fn(&Drawing) -> Option<Picture>) -> Vec<Docked<Message>> {
         self.all
             .iter()
             .filter(|(emblem, _)| !emblem.is_hidden)
@@ -92,7 +92,7 @@ impl Shelf {
             .collect()
     }
 
-    fn sign_of(&self, emblem: &Emblem, picture: Option<Picture>) -> Element<Message> {
+    fn sign_of(&self, emblem: &Emblem, picture: Option<Picture>) -> Docked<Message> {
         let (key, lines, source) = (emblem.key.clone(), emblem.menu.clone(), self.source.clone());
 
         let menu: Menus<Message> = Rc::new(move || {
@@ -119,7 +119,12 @@ impl Shelf {
             ..Sign::of(Icon::Window)
         };
 
-        Element::Sign(sign).told(&emblem.name)
+        Docked::Small(Box::new(Small {
+            key: emblem.key.clone(),
+            sign,
+            told: emblem.name.clone(),
+            leaf: None,
+        }))
     }
 }
 

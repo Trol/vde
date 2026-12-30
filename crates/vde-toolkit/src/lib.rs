@@ -4,6 +4,7 @@ mod app;
 mod crew;
 mod desk;
 mod desktop;
+mod dock;
 mod editor;
 mod element;
 mod error;
@@ -47,12 +48,13 @@ pub use crate::{
     },
     crew::{Crew, Seat},
     desk::{Desk, Keys, Post, Wish},
+    dock::{DeskTile, Dock, Docked, Half, Knob, Music, Small, Tile, Told},
     element::{
         Afloat, Area, Aside, BarButton, Button, Canvas, Cell, Choice, Column, Crumb, Dialog, Drawn,
         Drops, Editor, Element, End, Frame, Ground, Head, Item, Leads, Leaf, Lettered, Line, Many,
         Menus, Offer, Offers, Pen, Piece, Placing, Plate, Railed, Said, SecretTyping, Setting,
-        Shown, Shuffle, Sight, Sign, Spot, Stroke, Takes, Text, Tile, Toggle, Tone, Turned, Typing,
-        Way, Wide, Written, Zoom,
+        Shown, Shuffle, Sight, Sign, Spot, Stroke, Takes, Text, Toggle, Tone, Turned, Typing, Way,
+        Wide, Written, Zoom,
     },
     error::{Error, Result},
     extent::Extent,

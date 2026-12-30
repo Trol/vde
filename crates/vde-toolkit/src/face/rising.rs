@@ -548,6 +548,7 @@ impl<A: App> Face<A> {
                         hovered: None,
                         swiped: self.swiped(),
                         slides: 0.0,
+                        is_adrift: false,
                     },
                     on,
                 );

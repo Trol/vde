@@ -2,7 +2,7 @@ use vde_core::Rgb;
 use vde_widgets::{Icon, Ink, Measure, Rect, Size, draw_switch, mixed};
 
 use super::{ASIDE, CONTROL, Deed, ICON, Pen, RADIUS, line_height, named};
-use crate::element::{End, Plate, SecretTyping, Text};
+use crate::element::{End, Plate, SecretTyping};
 
 pub const PILL: f32 = 42.0;
 pub const PILL_WIDE: f32 = 300.0;
@@ -278,24 +278,6 @@ impl<M: Clone> Pen<'_, '_, M> {
             0.0,
         );
     }
-
-    pub(super) fn draw_the_lines(&mut self, lines: &[Text], rect: Rect) {
-        let whole = tall_of_lines(lines, self.on.measure);
-        let mut top = (rect.y + (rect.height - whole) / 2.0).round();
-
-        for text in lines {
-            let height = line_height(text.size, self.on.measure);
-            let row = Rect {
-                y: top,
-                height,
-                ..rect
-            };
-            let ink = self.ink_of(text);
-
-            self.on.right(row, &text.text, ink);
-            top += height;
-        }
-    }
 }
 
 pub fn tall_of_a_plate(measure: &Measure) -> f32 {
@@ -310,19 +292,4 @@ pub fn wide_of_a_link(text: &str, measure: &Measure) -> f32 {
 
 pub fn tall_of_a_link(measure: &Measure) -> f32 {
     measure.of(CONTROL)
-}
-
-pub fn wide_of_lines(lines: &[Text], measure: &Measure) -> f32 {
-    lines
-        .iter()
-        .map(|text| measure.width_as(text.size, text.is_bold, &text.text))
-        .fold(0.0, f32::max)
-        .ceil()
-}
-
-pub fn tall_of_lines(lines: &[Text], measure: &Measure) -> f32 {
-    lines
-        .iter()
-        .map(|text| line_height(text.size, measure))
-        .sum()
 }

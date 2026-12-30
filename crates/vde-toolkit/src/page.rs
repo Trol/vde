@@ -3,6 +3,7 @@ mod areas;
 mod bars;
 mod canvas;
 mod cards;
+mod docked;
 mod editor;
 mod framed;
 mod greeting;
@@ -28,6 +29,7 @@ pub use self::{
     areas::who_of_an_area,
     bars::{Bar, BarOf},
     canvas::{Canvases, Easel, Seeing},
+    docked::{AROUND as AROUND_A_DOCK, round_of_a_bar},
     news::ground_of_cards,
     offers::TALL_DROP_DOWN,
 };
@@ -39,7 +41,7 @@ use crate::{
     editor::{Board, Viewports},
     element::{
         Button, Cell, Choice, Crumb, Drawn, Drops, Element, Item, Many, Menus, Offers,
-        SecretTyping, Setting, Shuffle, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
+        SecretTyping, Setting, Shuffle, Sign, Stroke, Takes, Text, Tone, Turned, Typing, Way,
         Written, Zoom,
     },
     face::Band,
@@ -129,6 +131,7 @@ pub struct Look<'a> {
     pub hovered: Option<u64>,
     pub swiped: Option<(u64, f32)>,
     pub slides: f32,
+    pub is_adrift: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,7 +280,6 @@ struct Pen<'a, 'b, M> {
     is_in_a_table: bool,
     is_dimmed: bool,
     is_told_beside: bool,
-    is_clustered: bool,
     holds: Vec<u64>,
     cards: Vec<Carded<M>>,
     begins: Vec<(u64, M)>,
@@ -381,7 +383,6 @@ impl<M: Clone> Page<M> {
             is_in_a_table: false,
             is_dimmed: false,
             is_told_beside: false,
-            is_clustered: false,
             holds: Vec::new(),
             cards: Vec::new(),
             begins: Vec::new(),
@@ -689,7 +690,6 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Zoom(key) => self.draw_a_zoom(key, rect, who),
             Element::Item(item) => self.draw_item(item, rect, who),
             Element::Entry(entry) => self.draw_an_entry(entry, rect, who),
-            Element::Tile(tile) => self.draw_tile(tile, rect, who),
             Element::Sign(sign) => self.draw_sign(sign, rect, who),
             Element::Cell(cell) => self.draw_cell(cell, rect, who),
             Element::Many(many) => self.draw_many(many, rect, who),
@@ -730,7 +730,6 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Sight(sight) => self.draw_a_sight(sight, rect, who),
             Element::Plate(plate) => self.draw_a_plate(plate, rect, who),
             Element::Link(text, means) => self.draw_a_link(text, means, rect, who),
-            Element::Lines(lines) => self.draw_the_lines(lines, rect),
             Element::Rule => self.draw_a_rule(rect),
             Element::Fence(share) => self.draw_a_fence(*share, rect),
 
@@ -830,11 +829,6 @@ impl<M: Clone> Pen<'_, '_, M> {
                 }
             }
 
-            Element::Marked(key, inner) => {
-                self.draw(inner, rect, who);
-                self.marks.push((key.clone(), rect));
-            }
-
             Element::Shuffled(key, said, inner) => {
                 let who = shuffled(key);
                 let rect = match self.look.shuffled {
@@ -871,7 +865,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Raises(leaf, inner) => {
                 let outer = self.raises.replace(*leaf);
 
-                let is_text = matches!(inner.bare(), Element::Text(_) | Element::Lines(_));
+                let is_text = matches!(inner.bare(), Element::Text(_));
                 let behind = self.behind;
 
                 let lights_itself = matches!(inner.bare(), Element::Greeting(_));
@@ -900,6 +894,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             Element::Editor(editor) => self.draw_editor(editor, rect),
             Element::Quick(quick) => self.draw_quick(quick, rect, who),
+            Element::Dock(dock) => self.draw_a_dock(dock, rect),
             Element::Greeting(greeting) => self.draw_a_greeting(greeting, rect, who),
 
             Element::Lettered(lettered, inner) => {
@@ -1447,75 +1442,6 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.target(who, rect, deed, cell.menu.clone());
     }
 
-    fn draw_tile(&mut self, tile: &Tile<M>, rect: Rect, who: u64) {
-        const OF_THE_SIDE: f32 = 0.62;
-        const MOST_MARKS: usize = 3;
-
-        let wear = *self.on.wear;
-        let radius = self.on.of(RADIUS);
-        let deed = self.deed_of(tile.means.as_ref(), tile.menu.as_ref());
-        let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
-        let over = mixed(self.behind, wear.raised, 0.8);
-        let is_lit = tile.is_chosen || tile.asks_to_be_seen;
-        let light = if tile.asks_to_be_seen {
-            wear.warning
-        } else {
-            wear.accent
-        };
-        let chosen = mixed(self.behind, light, 0.18);
-
-        let behind = match (is_lit, is_pointed) {
-            (true, _) => chosen,
-            (false, true) => over,
-            (false, false) => self.behind,
-        };
-
-        if is_lit {
-            self.on.fill(rect, chosen, radius);
-        }
-
-        self.on
-            .glow(("tile", who), rect, over, radius, is_pointed && !is_lit);
-
-        let picture = (rect.height * OF_THE_SIDE).round();
-
-        if let Some(drawn) = &tile.picture {
-            self.on.picture_amid(rect, picture, drawn);
-        } else {
-            self.on
-                .icon_within(rect, ICON * 1.3, tile.icon, wear.text, behind);
-        }
-
-        let (thick, apart) = (self.on.of(3.0), self.on.of(3.0));
-        let ink = if is_lit { light } else { wear.faint };
-        let marks: Vec<f32> = (0..tile.count.min(MOST_MARKS))
-            .map(|place| {
-                if place == 0 && is_lit {
-                    self.on.of(12.0)
-                } else {
-                    thick
-                }
-            })
-            .collect();
-
-        let whole = marks.iter().sum::<f32>() + apart * marks.len().saturating_sub(1) as f32;
-        let mut left = (rect.x + (rect.width - whole) / 2.0).round();
-
-        for wide in marks {
-            let mark = Rect::new(left, rect.bottom() - thick, wide, thick);
-
-            self.on.fill(mark, ink, thick / 2.0);
-            left += wide + apart;
-        }
-
-        self.target(who, rect, deed, tile.menu.clone());
-        self.ring(who, rect);
-
-        if let Some(target) = self.targets.last_mut() {
-            target.told = Some(tile.name.clone());
-        }
-    }
-
     fn ring(&mut self, who: u64, rect: Rect) {
         if self.look.is_led_by_keys && self.look.focused == Some(who) {
             let radius = self.on.of(RADIUS);
@@ -1569,16 +1495,10 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 
     fn draw_sign(&mut self, sign: &Sign<M>, rect: Rect, who: u64) {
-        let is_open = self.is_clustered && self.raises.is_some() && self.look.raised == self.raises;
-        let ink = if is_open && sign.tone == Tone::Plain {
-            self.on.wear.accent_ink
-        } else {
-            self.colour_of(sign.tone)
-        };
+        let ink = self.colour_of(sign.tone);
         let radius = self.on.of(RADIUS);
         let deed = self.deed_of(sign.means.as_ref(), sign.menu.as_ref());
-        let is_pointed =
-            !self.is_clustered && !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
+        let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
         let over = self.on.wear.raised;
 
         let behind = if is_pointed { over } else { self.behind };
@@ -2406,7 +2326,6 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
 fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
     match element {
         Element::Told(_, inner)
-        | Element::Marked(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
         | Element::Zooms(_, inner)
@@ -2449,7 +2368,6 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
             }
         }
 
-        Element::Tile(tile) => measure.of(tile.side),
         Element::Cell(cell) => measure.of(cell.side * 2.0),
         Element::Choices(choices, _) => measure.of(CHOICE) * choices.len() as f32,
         Element::Scrolled(_, inner) | Element::Low(.., inner) => wide(inner, measure),
@@ -2483,7 +2401,6 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         }
 
         Element::Link(text, _) => plates::wide_of_a_link(text, measure),
-        Element::Lines(lines) => plates::wide_of_lines(lines, measure),
         Element::Fence(_) => measure.of(BETWEEN),
         Element::Picture(_, side) => measure.of(*side),
         Element::Typing(typing) if typing.is_wide => f32::MAX,
@@ -2553,6 +2470,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Strip(_)
         | Element::Hollow(..)
         | Element::Pile(..)
+        | Element::Dock(_)
         | Element::Parting => f32::MAX,
 
         Element::Quick(quick) => quick::wide_of(quick, measure),
@@ -2566,7 +2484,6 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
 
     match element {
         Element::Told(_, inner)
-        | Element::Marked(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
         | Element::Zooms(_, inner)
@@ -2590,7 +2507,6 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
             tall(inner, within, measure) + around
         }
 
-        Element::Tile(tile) => measure.of(tile.side),
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),
         Element::Scrolled(..) | Element::Framed(_) | Element::Railed(_) => 0.0,
         Element::Editor(editor) => editor.tall.map_or(0.0, |tall| measure.of(tall)),
@@ -2611,7 +2527,6 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Sight(sight) => sights::tall_of_a_sight(sight, measure),
         Element::Plate(_) => plates::tall_of_a_plate(measure),
         Element::Link(..) => plates::tall_of_a_link(measure),
-        Element::Lines(lines) => plates::tall_of_lines(lines, measure),
 
         Element::Cell(cell) => {
             measure.of(cell.side + BETWEEN + 2.0 * BEFORE_THE_TEXT)
@@ -2703,6 +2618,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Zoom(_) => row(CONTROL),
         Element::Progress(_) => measure.of(2.0 * PROGRESS),
         Element::Quick(quick) => quick::tall_of(quick, width, measure),
+        Element::Dock(dock) => docked::tall_of(dock, measure),
         Element::Greeting(greeting) => greeting::tall_of(greeting, width, measure),
         Element::Area(area) => areas::tall_of_an_area(area, width, measure),
     }
@@ -2816,11 +2732,7 @@ fn takes_what_is_left<M>(element: &Element<M>) -> bool {
 fn is_an_item<M>(element: &Element<M>) -> bool {
     match element.bare() {
         Element::Middle(inner) => is_an_item(inner),
-        Element::Item(_)
-        | Element::Entry(_)
-        | Element::Tile(_)
-        | Element::Spot(_)
-        | Element::Plate(_) => true,
+        Element::Item(_) | Element::Entry(_) | Element::Spot(_) | Element::Plate(_) => true,
         Element::AtMost(_, inner) => is_an_item(inner),
         _ => false,
     }
@@ -2833,7 +2745,6 @@ fn is_an_entry<M>(element: &Element<M>) -> bool {
 fn is_a_sign<M>(element: &Element<M>) -> bool {
     match element.bare() {
         Element::Middle(inner) => is_a_sign(inner),
-        Element::Quick(quick) => quick::is_a_sign(quick),
         bare => matches!(bare, Element::Sign(_) | Element::Quiet { .. }),
     }
 }
@@ -3031,6 +2942,7 @@ mod tests {
                 hovered: None,
                 swiped: None,
                 slides: 0.0,
+                is_adrift: false,
             },
             &mut sketch,
         )

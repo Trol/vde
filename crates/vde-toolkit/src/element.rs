@@ -6,6 +6,7 @@ use vde_syntax::Colouring;
 use vde_widgets::{Entry, Icon, Measure, Number, Rect, Size, Sketch, TextField};
 
 use crate::{
+    dock::Dock,
     greeting::Greeting,
     news::{Caption, Level, Lies, News},
     picking::Picks,
@@ -74,19 +75,6 @@ pub struct Item<M> {
     pub tone: Tone,
     pub about: String,
     pub is_chosen: bool,
-    pub means: Option<M>,
-    pub menu: Option<Menus<M>>,
-}
-
-#[derive(Clone)]
-pub struct Tile<M> {
-    pub name: String,
-    pub icon: Icon,
-    pub picture: Option<Picture>,
-    pub side: f32,
-    pub count: usize,
-    pub is_chosen: bool,
-    pub asks_to_be_seen: bool,
     pub means: Option<M>,
     pub menu: Option<Menus<M>>,
 }
@@ -580,7 +568,6 @@ pub enum Element<M> {
     Zoom(String),
     Item(Item<M>),
     Entry(Entry<M>),
-    Tile(Tile<M>),
     Cell(Cell<M>),
     Many(Many<M>),
     Line(Line<M>),
@@ -611,7 +598,6 @@ pub enum Element<M> {
     Sight(Sight<M>),
     Plate(Plate<M>),
     Link(String, M),
-    Lines(Vec<Text>),
     Rule,
     Fence(f32),
     Slider(Number, Turned<M, f64>),
@@ -638,12 +624,12 @@ pub enum Element<M> {
     Dimmed(Box<Self>),
     AboutBeside(Box<Self>),
     Stroked(Turned<M, Stroke>, Box<Self>),
-    Marked(String, Box<Self>),
     Shuffled(String, Turned<M, Shuffle>, Box<Self>),
     Afloat(Box<Self>, Vec<Afloat<M>>),
     Lettered(Lettered<M>, Box<Self>),
     Editor(Editor<M>),
     Quick(Box<Quick<M>>),
+    Dock(Box<Dock<M>>),
     Greeting(Box<Greeting<M>>),
     Progress(f32),
     Facts(Vec<(String, String)>),
@@ -704,7 +690,6 @@ impl<M> fmt::Debug for Element<M> {
             Self::Zoom(key) => named("Zoom", key),
             Self::Item(item) => named("Item", &item.text),
             Self::Entry(entry) => named("Entry", &entry.text),
-            Self::Tile(tile) => named("Tile", &tile.name),
             Self::Cell(cell) => named("Cell", &cell.name),
             Self::Line(line) => named("Line", &line.text),
             Self::Heads(heads) => formatter.debug_tuple("Heads").field(&heads.len()).finish(),
@@ -740,7 +725,6 @@ impl<M> fmt::Debug for Element<M> {
             Self::Sight(sight) => named("Sight", &sight.name),
             Self::Plate(plate) => named("Plate", &plate.text),
             Self::Link(text, _) => named("Link", text),
-            Self::Lines(lines) => formatter.debug_tuple("Lines").field(lines).finish(),
             Self::Rule => formatter.write_str("Rule"),
             Self::Fence(_) => formatter.write_str("Fence"),
             Self::Slider(number, _) => formatter.debug_tuple("Slider").field(number).finish(),
@@ -800,11 +784,6 @@ impl<M> fmt::Debug for Element<M> {
             Self::Dimmed(inner) => formatter.debug_tuple("Dimmed").field(inner).finish(),
             Self::AboutBeside(inner) => formatter.debug_tuple("AboutBeside").field(inner).finish(),
             Self::Stroked(_, inner) => formatter.debug_tuple("Stroked").field(inner).finish(),
-            Self::Marked(key, inner) => formatter
-                .debug_tuple("Marked")
-                .field(key)
-                .field(inner)
-                .finish(),
             Self::Shuffled(key, _, inner) => formatter
                 .debug_tuple("Shuffled")
                 .field(key)
@@ -812,6 +791,10 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Editor(editor) => named("Editor", &editor.key),
             Self::Quick(quick) => named("Quick", quick.name()),
+            Self::Dock(dock) => formatter
+                .debug_tuple("Dock")
+                .field(&dock.parts.len())
+                .finish(),
             Self::Greeting(greeting) => named("Greeting", greeting.name()),
             Self::Progress(share) => formatter.debug_tuple("Progress").field(share).finish(),
             Self::Facts(facts) => formatter.debug_tuple("Facts").field(facts).finish(),
@@ -1092,10 +1075,6 @@ impl<M> Element<M> {
         Self::Told(about.into(), Box::new(self))
     }
 
-    pub fn marked(self, key: impl Into<String>) -> Self {
-        Self::Marked(key.into(), Box::new(self))
-    }
-
     pub fn raises(self, leaf: &'static str) -> Self {
         Self::Raises(leaf, Box::new(self))
     }
@@ -1122,7 +1101,6 @@ impl<M> Element<M> {
     pub(crate) fn bare(&self) -> &Self {
         match self {
             Self::Told(_, inner)
-            | Self::Marked(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
             | Self::Afloat(inner, _)
@@ -1188,7 +1166,6 @@ impl<M> Element<M> {
             | Self::Scrolled(_, inner)
             | Self::Low(.., inner)
             | Self::Told(_, inner)
-            | Self::Marked(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
             | Self::Lettered(_, inner)

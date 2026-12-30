@@ -4,7 +4,10 @@ use vde_core::Edge;
 use vde_widgets::{Rect, Sketch};
 
 use super::{Face, inner_side};
-use crate::app::{App, Place};
+use crate::{
+    app::{App, Place},
+    page::round_of_a_bar,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Afloat {
@@ -17,6 +20,7 @@ pub struct Afloat {
 struct Strip {
     edge: Edge,
     thickness: f32,
+    round: f32,
     floats: f32,
 }
 
@@ -111,6 +115,7 @@ impl<A: App> Face<A> {
         (bearing.floats > 0).then(|| Strip {
             edge,
             thickness: self.extent.pixels(thickness) as f32,
+            round: round_of_a_bar(thickness as f32),
             floats: self.extent.pixels(bearing.floats) as f32,
         })
     }
@@ -165,9 +170,6 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn draw_the_strip(&self, on: &mut Sketch<'_>) {
-        const ROUND: f32 = 0.25;
-        const LEAST_ROUND: f32 = 8.0;
-        const MOST_ROUND: f32 = 14.0;
         const SHADE: f32 = 0.35;
 
         let Some(strip) = self.strip() else {
@@ -176,8 +178,7 @@ impl<A: App> Face<A> {
         let (share, lies) = (self.afloat.share, self.room.window);
         let (ground, line) = (on.wear.ground, on.wear.line);
         let thin = on.thin();
-        let round = (strip.thickness * ROUND).clamp(on.of(LEAST_ROUND), on.of(MOST_ROUND));
-        let radius = (round * share).round();
+        let radius = (on.of(strip.round) * share).round();
 
         if share > 0.0 {
             on.shade(lies, strip.floats * 1.5, SHADE * share);
@@ -209,6 +210,7 @@ mod tests {
         let strip = Strip {
             edge: Edge::Bottom,
             thickness: 48.0,
+            round: 12.0,
             floats: 8.0,
         };
 
@@ -234,6 +236,7 @@ mod tests {
         let strip = Strip {
             edge: Edge::Left,
             thickness: 48.0,
+            round: 12.0,
             floats: 8.0,
         };
 

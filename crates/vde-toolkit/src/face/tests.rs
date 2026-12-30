@@ -19,10 +19,10 @@ use super::{Face, Over};
 use crate::{
     app::{App, Asking, Command, Heeded, Input, Place, TabAsked},
     desk::{Desk, Wish},
+    dock::{Dock, Docked, Half, Knob, Tile, Told as Words},
     element::{
         Area, Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Head, Item, Leads,
-        Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tile, Tone,
-        Zoom,
+        Leaf, Line, Many, Offer, Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tone, Zoom,
     },
     extent::Extent,
     news::{Lies, News},
@@ -1294,7 +1294,7 @@ fn a_panel_is_a_bar_without_a_frame_and_with_its_row_in_the_middle() {
         },
         wear.line
     ));
-    assert_eq!(written, [(1000.0 - 8.0 - 3.0 * 8.0, 10.0, "Now")]);
+    assert_eq!(written, [(1000.0 - 4.0 - 3.0 * 8.0, 10.0, "Now")]);
 }
 
 #[test]
@@ -1570,19 +1570,6 @@ impl App for Shelf {
     }
 
     fn view(&self) -> Element<u8> {
-        let tile = |name: &str, menu: Option<crate::element::Menus<u8>>| {
-            Element::Tile(Tile {
-                asks_to_be_seen: false,
-                name: name.to_owned(),
-                icon: Icon::Window,
-                picture: None,
-                side: 34.0,
-                count: 2,
-                is_chosen: false,
-                means: None,
-                menu,
-            })
-        };
         let menu = || {
             vec![vec![Entry {
                 means: 7,
@@ -1594,11 +1581,43 @@ impl App for Shelf {
             }]]
         };
 
-        Element::row(vec![
-            tile("Stack", Some(Rc::new(menu))),
-            tile("Leaf", None).raises("more"),
-            Element::text("The time").raises("more").told("The day"),
-        ])
+        let stack = Tile {
+            key: "stack".to_owned(),
+            name: "Stack".to_owned(),
+            shows_its_name: false,
+            icon: Icon::Window,
+            picture: None,
+            windows: vec!["one".to_owned(), "two".to_owned()],
+            is_chosen: false,
+            is_put_away: false,
+            is_beginning: false,
+            asks_to_be_seen: false,
+            means: None,
+            menu: Some(Rc::new(menu)),
+            shuffled: None,
+        };
+        let knob = Knob {
+            icon: Icon::Start,
+            told: "Leaf".to_owned(),
+            leaf: "more",
+        };
+        let time = Half {
+            leaf: "more",
+            parts: vec![Words::Lines(
+                vec![("The time".to_owned(), Tone::Plain)],
+                "The day".to_owned(),
+            )],
+        };
+
+        Element::from(Dock {
+            thick: 42.0,
+            edge: Edge::Bottom,
+            parts: vec![
+                Docked::Program(Box::new(stack)),
+                Docked::Knob(knob),
+                Docked::Halves(vec![time]),
+            ],
+        })
     }
 
     fn leaf(&self, name: &str) -> Option<Leaf<u8>> {

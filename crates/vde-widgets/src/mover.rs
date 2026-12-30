@@ -615,6 +615,36 @@ impl Mover {
                 );
             }
 
+            Moving::Stretched {
+                who,
+                along,
+                rect,
+                tint,
+                radius,
+                is_held,
+            } => {
+                let turned = |rect: Rect| match along {
+                    Along::Down => Rect::new(rect.y, rect.x, rect.height, rect.width),
+                    Along::Across | Along::Both => rect,
+                };
+                let level = Level {
+                    by: Offset {
+                        x: 0.0,
+                        y: 0.0,
+                        ..by
+                    },
+                    ..*level
+                };
+                let to = turned(rect.moved(by.x, by.y));
+                let shown = turned(self.stretched(*who, to, *is_held, &level, now));
+
+                self.placed.push(Shape::Fill {
+                    rect: shown,
+                    tint: by.tint(*tint),
+                    radius: *radius,
+                });
+            }
+
             Moving::Ring {
                 who,
                 rect,

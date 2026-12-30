@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use vde_core::Picture;
 use vde_status::{Play, Playing, Timeline};
 use vde_toolkit::{
-    Chip, Element, Mark, Quick, Row, RowEnd, Seek, Square, Text, Tone,
+    Chip, Element, Mark, Music, Quick, Row, RowEnd, Seek, Square, Text, Tone,
     widgets::{Icon, Size},
 };
 
@@ -206,41 +206,32 @@ pub fn cover_of(playing: &Playing) -> Option<Drawing> {
     })
 }
 
-pub fn capsule(playing: &Playing, faces: Option<&Faces>) -> Element<Message> {
-    const COVER: f32 = 22.0;
-    const BUTTON: f32 = 26.0;
-
+pub fn music(playing: &Playing, faces: Option<&Faces>) -> Music<Message> {
     let (icon, told) = if playing.is_playing {
         (Icon::Paused, words::pause())
     } else {
         (Icon::Playing, words::play())
     };
-    let cover = picture_of(playing, faces).map_or_else(
-        || Element::icon(Icon::Music, None),
-        |cover| Element::Picture(cover, COVER),
-    );
-    let cover = Quick::Rounded(COVER / 2.0, cover.raises(quick::NAME).told(&playing.title));
 
-    let buttons = vec![
-        Square {
-            icon,
-            means: Some(Message::Play(playing.player.clone(), Play::PlayOrPause)),
-            told: told.to_owned(),
-        },
-        Square {
-            icon: Icon::Forward,
-            means: playing
-                .has_a_next
-                .then(|| Message::Play(playing.player.clone(), Play::Next)),
-            told: words::next_one().to_owned(),
-        },
-    ];
-
-    Quick::Capsule(Element::row(vec![
-        cover.into(),
-        Quick::Squares(BUTTON, buttons).into(),
-    ]))
-    .into()
+    Music {
+        cover: picture_of(playing, faces),
+        told: playing.title.clone(),
+        leaf: quick::NAME,
+        buttons: vec![
+            Square {
+                icon,
+                means: Some(Message::Play(playing.player.clone(), Play::PlayOrPause)),
+                told: told.to_owned(),
+            },
+            Square {
+                icon: Icon::Forward,
+                means: playing
+                    .has_a_next
+                    .then(|| Message::Play(playing.player.clone(), Play::Next)),
+                told: words::next_one().to_owned(),
+            },
+        ],
+    }
 }
 
 fn transport(playing: &Playing) -> Element<Message> {

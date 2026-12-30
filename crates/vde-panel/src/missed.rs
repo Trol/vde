@@ -6,7 +6,7 @@ use vde_core::{Picture, Pixels, Size};
 use vde_dates::Dates;
 use vde_status::{Image, Missed, Notice, Notices};
 use vde_toolkit::{
-    Act, Art, Caption, Cut, Element, Leaf, News, Post, Setting, Sign, Tone, Weight,
+    Act, Art, Caption, Cut, Element, Leaf, News, Post, Setting, Sign, Told, Tone, Weight,
     config::Notifications,
     widgets::{Icon, named},
 };
@@ -99,8 +99,10 @@ impl Basket {
         }
     }
 
-    pub fn sign(&self, is_quiet: bool) -> Option<(Sign<Message>, String)> {
-        let count = self.count?;
+    pub fn signs(&self, is_quiet: bool) -> Vec<Told<Message>> {
+        let Some(count) = self.count else {
+            return Vec::new();
+        };
         let told = match (count, is_quiet) {
             (0, false) => common::notifications().to_owned(),
             (0, true) => words::notifications_quiet().to_owned(),
@@ -108,18 +110,20 @@ impl Basket {
             (count, true) => words::missed_quietly(count),
         };
 
-        Some((
-            Sign {
-                text: if count > 0 {
-                    count.to_string()
-                } else {
-                    String::new()
-                },
-                tone: if count > 0 { Tone::Plain } else { Tone::Faint },
-                ..Sign::of(if is_quiet { Icon::Hushed } else { Icon::Bell })
+        let sign = Sign {
+            tone: if count > 0 && !is_quiet {
+                Tone::Accent
+            } else {
+                Tone::Faint
             },
-            told,
-        ))
+            ..Sign::of(if is_quiet { Icon::Hushed } else { Icon::Bell })
+        };
+        let count = (count > 0).then(|| Told::Count {
+            text: count.to_string(),
+            is_quiet,
+        });
+
+        [Told::Sign(sign, told)].into_iter().chain(count).collect()
     }
 
     pub fn leaf(
@@ -387,7 +391,7 @@ mod tests {
     use jiff::civil::date;
     use vde_dates::Dates;
     use vde_status::{Missed, Notice};
-    use vde_toolkit::{Element, config::Notifications, widgets::Icon};
+    use vde_toolkit::{Element, Told, config::Notifications, widgets::Icon};
 
     use super::{Asked, Basket, told_when};
     use crate::Message;
@@ -404,7 +408,7 @@ mod tests {
     fn what_was_missed_is_put_together_by_program_with_the_last_first() {
         let mut basket = Basket::default();
 
-        assert!(basket.sign(false).is_none());
+        assert!(basket.signs(false).is_empty());
 
         basket.take(Asked::Heard(Some(Missed {
             count: 4,
@@ -421,10 +425,16 @@ mod tests {
             .into_iter()
             .map(|(program, kept)| (program, kept.iter().map(|kept| kept.notice.id).collect()))
             .collect();
-        let (sign, told) = basket.sign(true).unwrap();
+        let signs = basket.signs(true);
+        let Some((Told::Sign(sign, told), Told::Count { text, is_quiet })) =
+            signs.first().zip(signs.get(1))
+        else {
+            panic!("the bell and how many wait are not both there");
+        };
 
         assert_eq!(programs, [("Chat", vec![4, 2]), ("Mail", vec![3, 1])]);
-        assert_eq!((sign.icon, sign.text.as_str()), (Icon::Hushed, "4"));
+        assert_eq!(sign.icon, Icon::Hushed);
+        assert_eq!((text.as_str(), *is_quiet), ("4", true));
         assert_eq!(told, "4 notifications were missed, quiet");
     }
 

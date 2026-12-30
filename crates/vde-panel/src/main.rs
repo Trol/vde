@@ -1,3 +1,4 @@
+mod bar;
 mod beginning;
 mod calendar;
 mod emblems;
@@ -16,7 +17,13 @@ mod start;
 mod status;
 mod words;
 
-use std::{collections::HashMap, path::PathBuf, process::ExitCode, thread, time::Instant};
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    process::ExitCode,
+    thread,
+    time::{Duration, Instant},
+};
 
 use jiff::ZonedDateTime;
 use vde_connections::{
@@ -32,14 +39,13 @@ use vde_status::{
     Around, Brightness, Clock, Emblems, Mixer, Of, OfEmblems, Play, Players, Playing, Sound, Told,
 };
 use vde_toolkit::{
-    App, Choice, Crew, Desk, Element, Item, Leaf, Place, Ready, Seat, Shuffle, Sign, Text, Tile,
-    Tone,
-    config::{Aeroplane, Arranged, Buttons, Hiding, Part, Settings},
+    App, Crew, Desk, Element, Leaf, Place, Ready, Seat, Shuffle,
+    config::{Aeroplane, Arranged, Hiding, Part, Settings},
     theme::Appearance,
     wayland::{
         Bearing, Bell, Choosing, Desks, Hides, Knob, Open, OpenWindow, OpenWindows, Summons,
     },
-    widgets::{Entry, Icon},
+    widgets::Entry,
 };
 use vde_work::OneSetting;
 
@@ -47,13 +53,12 @@ use crate::{
     calendar::Calendar,
     emblems::Shelf,
     error::{Error, Result},
-    faces::{Drawing, Faces, Found, Known},
+    faces::{Drawing, Faces, Found, Known, Memory},
     flight::Antenna,
     hung::Hung,
     knobs::Turning,
-    menus::{menu_of, menu_of_a_window, menu_of_the_panel},
+    menus::{menu_of_a_window, menu_of_the_panel},
     missed::Basket,
-    playing::capsule,
     quick::{Night, Page, Quick, Seen},
     stacks::{Belongs, Stack, put_in_order, shuffled, stacks},
     start::{Asked, Start},
@@ -74,6 +79,7 @@ struct Panel {
     missing: Option<String>,
     open: Vec<OpenWindow>,
     order: Vec<String>,
+    beginning: HashSet<String>,
     kept_lit_by: Option<String>,
     films: u32,
     is_asked_to_stay: bool,
@@ -83,6 +89,7 @@ struct Panel {
     stand: Stand,
     settings: Settings,
     faces: Option<Faces>,
+    memory: Memory,
     status: Status,
     start: Start,
     air: Air,
@@ -127,6 +134,7 @@ enum Message {
     Show(u32),
     Send(Vec<OpenWindow>, Option<u32>),
     Begin(Box<Program>),
+    HasNotBegun(String),
     Pin(String, bool),
     Shuffled(String, usize, Shuffle),
     PinToTheMenu(String, bool),
@@ -221,9 +229,11 @@ impl App for Panel {
         if self.faces.is_none() || dress_of(settings) != dress_of(&self.settings) {
             let post = desk.post();
 
-            self.faces = Some(Faces::found_by(dress_of(settings), move |found| {
-                post.send(Message::Found(found))
-            }));
+            self.faces = Some(Faces::found_by(
+                dress_of(settings),
+                self.memory.clone(),
+                move |found| post.send(Message::Found(found)),
+            ));
 
             if let Some(faces) = &self.faces {
                 faces.look_for_all();
@@ -376,19 +386,7 @@ impl App for Panel {
     }
 
     fn view(&self) -> Element<Message> {
-        let parts = self.settings.panel.parts.iter().flat_map(|part| {
-            if self.has_the_day_above_the_time() && *part == Part::Day {
-                Vec::new()
-            } else {
-                self.shown(*part)
-            }
-        });
-
-        if is_upright(&self.settings) {
-            Element::column(parts.collect())
-        } else {
-            Element::row(parts.collect())
-        }
+        self.bar().into()
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
@@ -423,12 +421,14 @@ impl Panel {
             dates: Dates::default(),
             open: Vec::new(),
             order: Vec::new(),
+            beginning: HashSet::new(),
             kept_lit_by: None,
             films: 0,
             is_asked_to_stay: false,
             desks: Desks::default(),
             bell: sources.as_ref().map(|sources| sources.windows.bell()),
             faces: None,
+            memory: Memory::default(),
             stand: Stand::of(&settings),
             settings,
             sources,
@@ -664,6 +664,35 @@ impl Panel {
         }
     }
 
+    fn forget_what_has_begun(&mut self) {
+        if self.beginning.is_empty() {
+            return;
+        }
+
+        for stack in self.stacks() {
+            if let Some(entry) = self
+                .known(&stack)
+                .entry
+                .filter(|_| !stack.windows.is_empty())
+            {
+                self.beginning.remove(&entry.id);
+            }
+        }
+    }
+
+    fn wait_for_its_window(&mut self, program: &str, desk: &mut Desk<Message>) {
+        const LONG_ENOUGH: Duration = Duration::from_secs(8);
+
+        if self.beginning.insert(program.to_owned()) {
+            let (post, program) = (desk.post(), program.to_owned());
+
+            thread::spawn(move || {
+                thread::sleep(LONG_ENOUGH);
+                post.send(Message::HasNotBegun(program));
+            });
+        }
+    }
+
     fn begin_the(&self, program: &Program, desk: &mut Desk<Message>) {
         let begun = vde_programs::start(program, &vde_toolkit::said_to_a_new_program());
 
@@ -695,250 +724,6 @@ impl Panel {
         is_free
             && self.settings.panel.parts.contains(&Part::Signs)
             && self.teeth.sign::<Message>().is_some()
-    }
-
-    fn shown(&self, part: Part) -> Vec<Element<Message>> {
-        const HALF: f32 = 0.5;
-
-        let is_upright = is_upright(&self.settings);
-        let whole = |element| {
-            if is_upright {
-                Element::middle(element)
-            } else {
-                element
-            }
-        };
-
-        match part {
-            Part::Start => {
-                let start = Element::icon(Icon::Start, None).raises(start::NAME);
-
-                vec![whole(start.told(words::programs()))]
-            }
-
-            Part::Desks if is_upright => self.pager(),
-
-            Part::Desks => {
-                let pager = self.pager();
-                let has_a_neighbour = !self.stacks().is_empty()
-                    && self
-                        .settings
-                        .panel
-                        .parts
-                        .windows(2)
-                        .any(|pair| pair == [Part::Desks, Part::Windows]);
-
-                let fence = (!pager.is_empty() && has_a_neighbour).then_some(Element::Fence(HALF));
-
-                pager.into_iter().chain(fence).collect()
-            }
-
-            Part::Windows => self.buttons(),
-            Part::Space => vec![Element::Spread],
-
-            Part::Clipboard => {
-                let clipboard = Element::icon(Icon::Paste, Some(Message::ShowWhatWasCopied));
-
-                vec![whole(clipboard.told(words::what_you_copied()))]
-            }
-
-            Part::Signs => {
-                let of_programs = self
-                    .shelf
-                    .signs(|drawing| self.faces.as_ref()?.drawn(drawing))
-                    .into_iter()
-                    .map(whole);
-                let of_the_music = self
-                    .quick
-                    .in_the_bar(&self.playing)
-                    .filter(|_| !is_upright)
-                    .map(|playing| capsule(playing, self.faces.as_ref()));
-                let signs = self
-                    .status
-                    .signs(
-                        [self.what_is_filmed(), self.what_keeps_the_screens_lit()],
-                        of_the_music,
-                        self.teeth.sign(),
-                        self.basket.sign(self.is_quiet()),
-                        is_upright,
-                    )
-                    .into_iter()
-                    .map(whole);
-
-                of_programs.chain(signs).collect()
-            }
-
-            Part::Day if is_upright => Vec::new(),
-
-            Part::Day => {
-                vec![
-                    Element::toned(self.dates.day_in_short(self.now.date()), Tone::Faint)
-                        .raises(missed::NAME),
-                ]
-            }
-
-            Part::Time if self.has_the_day_above_the_time() => {
-                let small = |text| Text {
-                    text,
-                    size: vde_toolkit::widgets::Size::Small,
-                    tone: Tone::Faint,
-                    is_bold: false,
-                };
-                let lines = vec![
-                    Text {
-                        text: self.dates.time(self.now.time()),
-                        is_bold: true,
-                        ..Text::default()
-                    },
-                    small(self.dates.day_in_short(self.now.date())),
-                ];
-
-                vec![
-                    Element::Lines(lines)
-                        .raises(missed::NAME)
-                        .told(self.dates.date(self.now.date())),
-                ]
-            }
-
-            Part::Time => {
-                let time = Element::Text(Text {
-                    text: self.dates.time(self.now.time()),
-                    size: if is_upright {
-                        vde_toolkit::widgets::Size::Small
-                    } else {
-                        vde_toolkit::widgets::Size::Plain
-                    },
-                    ..Text::default()
-                });
-                let time = time.raises(missed::NAME);
-
-                vec![whole(time.told(self.dates.date(self.now.date())))]
-            }
-        }
-    }
-
-    fn has_the_day_above_the_time(&self) -> bool {
-        const THICK_ENOUGH: u32 = 46;
-
-        let panel = &self.settings.panel;
-        let parts = &panel.parts;
-        let are_beside_each_other = parts
-            .iter()
-            .position(|part| *part == Part::Day)
-            .is_some_and(|at| parts.get(at + 1) == Some(&Part::Time));
-
-        !is_upright(&self.settings) && panel.thick() >= THICK_ENOUGH && are_beside_each_other
-    }
-
-    fn pager(&self) -> Vec<Element<Message>> {
-        const ROOM_FOR_TWO: u32 = 48;
-
-        let Desks {
-            count,
-            shown,
-            asking,
-            ..
-        } = self.desks;
-
-        if count < 2 {
-            return Vec::new();
-        }
-
-        let choices: Vec<Choice<Message>> = (1..=count)
-            .map(|number| Choice {
-                text: number.to_string(),
-                tone: if asking & 1_u32.unbounded_shl(number - 1) != 0 {
-                    Tone::Warning
-                } else if number == shown {
-                    Tone::Plain
-                } else {
-                    Tone::Faint
-                },
-                means: Message::Show(number),
-            })
-            .collect();
-        let chosen = shown.saturating_sub(1) as usize;
-
-        if !is_upright(&self.settings) {
-            return vec![Element::Choices(choices, Some(chosen))];
-        }
-
-        let beside_one_another = if thickness_of(&self.settings) < ROOM_FOR_TWO {
-            1
-        } else {
-            2
-        };
-        let rows = choices
-            .chunks(beside_one_another)
-            .zip(0..)
-            .map(|(row, place)| {
-                let is_in_it = chosen / beside_one_another == place;
-                let chosen = is_in_it.then_some(chosen % beside_one_another);
-
-                Element::middle(Element::Choices(row.to_vec(), chosen))
-            })
-            .collect();
-
-        vec![Element::column(rows)]
-    }
-
-    fn buttons(&self) -> Vec<Element<Message>> {
-        let stacks = self.stacks();
-        let mut seen: HashMap<&str, usize> = HashMap::new();
-        let button = |stack: &'_ Stack<OpenWindow>, nth: usize| {
-            let program = stack.program.clone();
-            let windows: Vec<&str> = stack
-                .windows
-                .iter()
-                .map(|window| window.identifier.as_str())
-                .collect();
-            let button = self.button_of(stack).marked(windows.join("\n"));
-
-            if program.is_empty() {
-                return button;
-            }
-
-            button.shuffled(format!("{program}\n{nth}"), move |shuffle| {
-                Message::Shuffled(program.clone(), nth, shuffle)
-            })
-        };
-
-        stacks
-            .iter()
-            .map(|stack| {
-                let next = seen.entry(&stack.program).or_default();
-                let nth = std::mem::replace(next, *next + 1);
-
-                button(stack, nth)
-            })
-            .collect()
-    }
-
-    fn what_is_filmed(&self) -> Option<(Sign<Message>, String)> {
-        let sign = Sign {
-            tone: Tone::Danger,
-            means: Some(Message::StopTheFilms),
-            ..Sign::of(Icon::Film)
-        };
-
-        (self.films > 0).then(|| (sign, words::being_filmed().to_owned()))
-    }
-
-    fn what_keeps_the_screens_lit(&self) -> Option<(Sign<Message>, String)> {
-        let program = self.kept_lit_by.as_deref()?;
-        let known = self.faces.as_ref().and_then(|faces| faces.of(program));
-
-        let name = known.and_then(Known::name).unwrap_or(program);
-        let sign = Sign {
-            tone: Tone::Faint,
-            ..Sign::of(Icon::Sun)
-        };
-
-        Some((sign, words::keeps_lit(name)))
-    }
-
-    fn shows_names(&self) -> bool {
-        self.settings.panel.buttons == Buttons::Names && !is_upright(&self.settings)
     }
 
     fn look_for_the_hung(&mut self) {
@@ -1022,61 +807,6 @@ impl Panel {
         }
     }
 
-    fn button_of(&self, stack: &Stack<OpenWindow>) -> Element<Message> {
-        const WIDEST: f32 = 200.0;
-        const AROUND: u32 = 8;
-
-        let known = self.known(stack);
-        let picture = self.picture_of(stack, &known);
-        let name = name_of(stack, &known);
-        let is_chosen = stack.windows.iter().any(|window| window.is_active);
-        let asks_to_be_seen = stack.windows.iter().any(|window| window.asks_to_be_seen);
-        let means = match (stack.windows.as_slice(), &known.entry) {
-            ([], Some(program)) => Some(Message::Begin(Box::new(program.clone()))),
-            ([window], _) => Some(Message::Pressed(window.clone())),
-            _ => None,
-        };
-        let menu = menu_of(stack.clone(), known.entry.clone(), self.desks.count);
-
-        if stack.windows.is_empty() || !self.shows_names() {
-            return Element::Tile(Tile {
-                name,
-                icon: Icon::Window,
-                picture,
-                side: (thickness_of(&self.settings) - AROUND) as f32,
-                count: stack.windows.len(),
-                is_chosen,
-                asks_to_be_seen,
-                means,
-                menu: Some(menu),
-            });
-        }
-
-        let count = stack.windows.len();
-        let item = Item {
-            icon: None,
-            picture,
-            text: name,
-            tone: if asks_to_be_seen {
-                Tone::Warning
-            } else if stack.windows.iter().all(|window| window.is_minimized) {
-                Tone::Faint
-            } else {
-                Tone::Plain
-            },
-            about: if count > 1 {
-                count.to_string()
-            } else {
-                String::new()
-            },
-            is_chosen,
-            means,
-            menu: Some(menu),
-        };
-
-        Element::at_most(WIDEST, Element::Item(item))
-    }
-
     fn take_in(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Told(now) => {
@@ -1093,6 +823,7 @@ impl Panel {
                 self.open = open.windows;
                 self.kept_lit_by = open.kept_lit_by;
                 self.films = open.films;
+                self.forget_what_has_begun();
                 self.stays_for_whoever_asks(desk);
 
                 if let Some(menu) = open.menu
@@ -1254,7 +985,14 @@ impl Panel {
             Message::Turned(down) => self.status.turn_the_sound(down),
             Message::OpenTheMenu => desk.raise(start::NAME),
             Message::Failed(why) => self.warn(why, desk),
-            Message::Begin(program) => self.begin_the(&program, desk),
+            Message::Begin(program) => {
+                self.wait_for_its_window(&program.id, desk);
+                self.begin_the(&program, desk);
+            }
+
+            Message::HasNotBegun(program) => {
+                self.beginning.remove(&program);
+            }
 
             Message::Start(Asked::First) => {
                 if let Some(meant) = self.start.first() {
@@ -1608,6 +1346,7 @@ fn main() -> ExitCode {
 fn done() -> Result<()> {
     let ready = Ready::new()?;
     let crew = Crew::default();
+    let memory = Memory::default();
 
     let of_emblems = crew.clone();
     let emblems = Emblems::watched(move |of| of_emblems.tell_all(&of.into()));
@@ -1619,20 +1358,23 @@ fn done() -> Result<()> {
         let settings = ready.settings().as_ref().clone();
 
         if settings.panel.is_everywhere {
-            let (crew, emblems) = (crew.clone(), emblems.clone());
+            let (crew, emblems, memory) = (crew.clone(), emblems.clone(), memory.clone());
 
             vde_toolkit::run_on_each_named_screen(move |screen| {
                 let sources = Sources::new()
                     .inspect_err(|error| eprintln!("vde-panel: {error}"))
                     .ok();
 
-                Panel::new(
-                    settings.clone(),
-                    crew.clone(),
-                    screen,
-                    sources,
-                    Some(emblems.clone()),
-                )
+                Panel {
+                    memory: memory.clone(),
+                    ..Panel::new(
+                        settings.clone(),
+                        crew.clone(),
+                        screen,
+                        sources,
+                        Some(emblems.clone()),
+                    )
+                }
             })?;
         } else {
             let missing = settings
@@ -1644,6 +1386,7 @@ fn done() -> Result<()> {
             let is_bound = settings.panel.screen.is_some() && missing.is_none();
             let ended = ready.run(Panel {
                 missing,
+                memory: memory.clone(),
                 ..Panel::new(
                     settings,
                     crew.clone(),

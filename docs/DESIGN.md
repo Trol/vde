@@ -97,6 +97,9 @@ Lengths are in logical pixels at a scale of 1.
 | Around a page | 16 |
 | Around the inside of a leaf | 14, with cards in it 10, of a list or menu 5 |
 | Between a leaf and the panel, and the edge of the screen | 6 |
+| Around the tiles of the panel, on every side | 4 |
+| A floating panel and the edge of the screen | 8 |
+| Corner of the panel at 36, 48 and 60; its tiles have 4 less | 10, 12, 14 |
 | A row with one line, with two | 34, 46 to 50 |
 | A field or drop-down | 30 to 34 |
 | A button | 28 |

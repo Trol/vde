@@ -1,0 +1,93 @@
+use vde_core::{Edge, Picture};
+use vde_widgets::Icon;
+
+use crate::{
+    element::{Element, Menus, Shuffle, Sign, Tone, Turned},
+    quick::Square,
+};
+
+#[derive(Clone)]
+pub struct Dock<M> {
+    pub thick: f32,
+    pub edge: Edge,
+    pub parts: Vec<Docked<M>>,
+}
+
+#[derive(Clone)]
+pub enum Docked<M> {
+    Knob(Knob),
+    Desks(Vec<DeskTile<M>>),
+    Parting,
+    Program(Box<Tile<M>>),
+    Space,
+    Small(Box<Small<M>>),
+    Music(Box<Music<M>>),
+    Halves(Vec<Half<M>>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Knob {
+    pub icon: Icon,
+    pub told: String,
+    pub leaf: &'static str,
+}
+
+#[derive(Clone, Debug)]
+pub struct DeskTile<M> {
+    pub name: String,
+    pub is_shown: bool,
+    pub asks_to_be_seen: bool,
+    pub means: M,
+}
+
+#[derive(Clone)]
+pub struct Tile<M> {
+    pub key: String,
+    pub name: String,
+    pub shows_its_name: bool,
+    pub icon: Icon,
+    pub picture: Option<Picture>,
+    pub windows: Vec<String>,
+    pub is_chosen: bool,
+    pub is_put_away: bool,
+    pub is_beginning: bool,
+    pub asks_to_be_seen: bool,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+    pub shuffled: Option<Turned<M, Shuffle>>,
+}
+
+#[derive(Clone)]
+pub struct Small<M> {
+    pub key: String,
+    pub sign: Sign<M>,
+    pub told: String,
+    pub leaf: Option<&'static str>,
+}
+
+#[derive(Clone)]
+pub struct Music<M> {
+    pub cover: Option<Picture>,
+    pub told: String,
+    pub leaf: &'static str,
+    pub buttons: Vec<Square<M>>,
+}
+
+#[derive(Clone)]
+pub struct Half<M> {
+    pub leaf: &'static str,
+    pub parts: Vec<Told<M>>,
+}
+
+#[derive(Clone)]
+pub enum Told<M> {
+    Sign(Sign<M>, String),
+    Count { text: String, is_quiet: bool },
+    Lines(Vec<(String, Tone)>, String),
+}
+
+impl<M> From<Dock<M>> for Element<M> {
+    fn from(dock: Dock<M>) -> Self {
+        Self::Dock(Box::new(dock))
+    }
+}

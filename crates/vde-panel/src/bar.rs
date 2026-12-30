@@ -1,0 +1,277 @@
+use std::{collections::HashMap, rc::Rc};
+
+use vde_toolkit::{
+    DeskTile, Dock, Docked, Half, Knob, Shuffle, Sign, Small, Tile, Told, Tone, Turned,
+    config::{Buttons, Part},
+    wayland::{Desks, OpenWindow},
+    widgets::Icon,
+};
+
+use crate::{
+    Message, Panel, faces::Known, is_upright, menus::menu_of, missed, name_of, playing::music,
+    stacks::Stack, start, thickness_of, words,
+};
+
+impl Panel {
+    pub fn bar(&self) -> Dock<Message> {
+        let parts = &self.settings.panel.parts;
+        let mut docked: Vec<Docked<Message>> = Vec::new();
+        let mut place = 0;
+
+        while let Some(part) = parts.get(place) {
+            let following = &parts[place + 1..];
+
+            match part {
+                Part::Start => docked.push(Docked::Knob(Knob {
+                    icon: Icon::Start,
+                    told: words::programs().to_owned(),
+                    leaf: start::NAME,
+                })),
+
+                Part::Desks => docked.extend(self.pager()),
+                Part::Windows => {
+                    let tiles = self.tiles();
+
+                    let is_beside_a_knob =
+                        matches!(docked.last(), Some(Docked::Knob(_) | Docked::Desks(_)));
+
+                    if is_beside_a_knob && !tiles.is_empty() {
+                        docked.push(Docked::Parting);
+                    }
+
+                    docked.extend(tiles);
+                }
+
+                Part::Space => docked.push(Docked::Space),
+                Part::Clipboard if following.first() == Some(&Part::Signs) => {}
+                Part::Clipboard => docked.push(clipboard()),
+
+                Part::Signs => {
+                    let clocks = how_many_clocks(following);
+                    let clock = self.clock(&following[..clocks]);
+                    let has_the_clipboard =
+                        place > 0 && parts.get(place - 1) == Some(&Part::Clipboard);
+
+                    docked.extend(self.alerts());
+                    docked.extend(
+                        self.shelf
+                            .signs(|drawing| self.faces.as_ref()?.drawn(drawing)),
+                    );
+                    docked.extend(has_the_clipboard.then(clipboard));
+                    docked.extend(self.music());
+                    docked.push(Docked::Halves(self.halves(clock)));
+                    place += clocks;
+                }
+
+                Part::Day | Part::Time => {
+                    let clocks = how_many_clocks(&parts[place..]);
+
+                    if let Some(clock) = self.clock(&parts[place..place + clocks]) {
+                        docked.push(Docked::Halves(vec![Half {
+                            leaf: missed::NAME,
+                            parts: vec![clock],
+                        }]));
+                    }
+
+                    place += clocks - 1;
+                }
+            }
+
+            place += 1;
+        }
+
+        Dock {
+            thick: thickness_of(&self.settings) as f32,
+            edge: self.settings.panel.edge,
+            parts: docked,
+        }
+    }
+
+    fn alerts(&self) -> impl Iterator<Item = Docked<Message>> {
+        [
+            self.what_is_filmed(),
+            self.status.sign_of_the_listener(),
+            self.what_keeps_the_screens_lit(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|small| Docked::Small(Box::new(small)))
+    }
+
+    fn music(&self) -> Option<Docked<Message>> {
+        let playing = self
+            .quick
+            .in_the_bar(&self.playing)
+            .filter(|_| !is_upright(&self.settings))?;
+
+        Some(Docked::Music(Box::new(music(playing, self.faces.as_ref()))))
+    }
+
+    fn halves(&self, clock: Option<Told<Message>>) -> Vec<Half<Message>> {
+        let status = Half {
+            leaf: crate::quick::NAME,
+            parts: self.status.signs(self.teeth.sign()),
+        };
+
+        let waiting = self.basket.signs(self.is_quiet());
+        let told: Vec<Told<Message>> = waiting.into_iter().chain(clock).collect();
+        let clock = (!told.is_empty()).then_some(Half {
+            leaf: missed::NAME,
+            parts: told,
+        });
+
+        [Some(status), clock].into_iter().flatten().collect()
+    }
+
+    fn clock(&self, of: &[Part]) -> Option<Told<Message>> {
+        const ROOM_FOR_TWO_LINES: u32 = 46;
+
+        let is_upright = is_upright(&self.settings);
+        let day = self.dates.day_in_short(self.now.date());
+        let time = self.dates.time(self.now.time());
+
+        let has_the_time = of.contains(&Part::Time);
+        let has_the_day = of.contains(&Part::Day)
+            && !is_upright
+            && (!has_the_time || self.settings.panel.thick() >= ROOM_FOR_TWO_LINES);
+
+        let lines: Vec<(String, Tone)> = match (has_the_time, has_the_day) {
+            (true, true) => vec![(time, Tone::Plain), (day, Tone::Faint)],
+            (true, false) => vec![(time, Tone::Plain)],
+            (false, true) => vec![(day, Tone::Plain)],
+            (false, false) => return None,
+        };
+
+        Some(Told::Lines(lines, self.dates.date(self.now.date())))
+    }
+
+    fn pager(&self) -> Option<Docked<Message>> {
+        let Desks {
+            count,
+            shown,
+            asking,
+            ..
+        } = self.desks;
+
+        let desks = (1..=count).map(|number| DeskTile {
+            name: number.to_string(),
+            is_shown: number == shown,
+            asks_to_be_seen: asking & 1_u32.unbounded_shl(number - 1) != 0,
+            means: Message::Show(number),
+        });
+
+        (count > 1).then(|| Docked::Desks(desks.collect()))
+    }
+
+    fn tiles(&self) -> Vec<Docked<Message>> {
+        let mut seen: HashMap<String, usize> = HashMap::new();
+
+        self.stacks()
+            .iter()
+            .map(|stack| {
+                let next = seen.entry(stack.program.clone()).or_default();
+                let nth = std::mem::replace(next, *next + 1);
+
+                Docked::Program(Box::new(self.tile_of(stack, nth)))
+            })
+            .collect()
+    }
+
+    fn tile_of(&self, stack: &Stack<OpenWindow>, nth: usize) -> Tile<Message> {
+        let known = self.known(stack);
+        let entry = &known.entry;
+        let windows = &stack.windows;
+        let program = stack.program.clone();
+
+        let means = match (windows.as_slice(), entry) {
+            ([], Some(program)) => Some(Message::Begin(Box::new(program.clone()))),
+            ([window], _) => Some(Message::Pressed(window.clone())),
+            _ => None,
+        };
+        let is_beginning = windows.is_empty()
+            && entry
+                .as_ref()
+                .is_some_and(|entry| self.beginning.contains(&entry.id));
+
+        let shuffled = (!program.is_empty()).then(|| {
+            let program = program.clone();
+            let said: Turned<Message, Shuffle> =
+                Rc::new(move |shuffle| Message::Shuffled(program.clone(), nth, shuffle));
+
+            said
+        });
+
+        Tile {
+            key: format!("{program}\n{nth}"),
+            name: name_of(stack, &known),
+            shows_its_name: !windows.is_empty() && self.shows_names(),
+            icon: Icon::Window,
+            picture: self.picture_of(stack, &known),
+            windows: windows
+                .iter()
+                .map(|window| window.identifier.clone())
+                .collect(),
+            is_chosen: windows.iter().any(|window| window.is_active),
+            is_put_away: windows.iter().all(|window| window.is_minimized),
+            is_beginning,
+            asks_to_be_seen: windows.iter().any(|window| window.asks_to_be_seen),
+            means,
+            menu: Some(menu_of(stack.clone(), entry.clone(), self.desks.count)),
+            shuffled,
+        }
+    }
+
+    fn what_is_filmed(&self) -> Option<Small<Message>> {
+        (self.films > 0).then(|| Small {
+            key: "filmed".to_owned(),
+            sign: Sign {
+                tone: Tone::Danger,
+                means: Some(Message::StopTheFilms),
+                ..Sign::of(Icon::Film)
+            },
+            told: words::being_filmed().to_owned(),
+            leaf: None,
+        })
+    }
+
+    fn what_keeps_the_screens_lit(&self) -> Option<Small<Message>> {
+        let program = self.kept_lit_by.as_deref()?;
+        let known = self.faces.as_ref().and_then(|faces| faces.of(program));
+
+        let name = known.and_then(Known::name).unwrap_or(program);
+
+        Some(Small {
+            key: "lit".to_owned(),
+            sign: Sign {
+                tone: Tone::Faint,
+                ..Sign::of(Icon::Sun)
+            },
+            told: words::keeps_lit(name),
+            leaf: None,
+        })
+    }
+
+    fn shows_names(&self) -> bool {
+        self.settings.panel.buttons == Buttons::Names && !is_upright(&self.settings)
+    }
+}
+
+fn clipboard() -> Docked<Message> {
+    Docked::Small(Box::new(Small {
+        key: "clipboard".to_owned(),
+        sign: Sign {
+            tone: Tone::Faint,
+            means: Some(Message::ShowWhatWasCopied),
+            ..Sign::of(Icon::Paste)
+        },
+        told: words::what_you_copied().to_owned(),
+        leaf: None,
+    }))
+}
+
+fn how_many_clocks(parts: &[Part]) -> usize {
+    parts
+        .iter()
+        .take_while(|part| matches!(part, Part::Day | Part::Time))
+        .count()
+}

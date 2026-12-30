@@ -138,6 +138,7 @@ impl Shell {
 
     fn is_pointed_at(&self, edge: Edge, taken: Rect, screen: Rect, bearing: Bearing) -> bool {
         const BEYOND: i32 = 12;
+        const NEAR: i32 = 2;
 
         let Some(at) = self
             .pointer()
@@ -149,10 +150,10 @@ impl Shell {
 
         if bearing.is_away {
             let is_at_the_edge = match edge {
-                Edge::Top => at.y <= screen.origin.y,
-                Edge::Bottom => at.y >= screen.bottom() - 1,
-                Edge::Left => at.x <= screen.origin.x,
-                Edge::Right => at.x >= screen.right() - 1,
+                Edge::Top => at.y < screen.origin.y + NEAR,
+                Edge::Bottom => at.y >= screen.bottom() - NEAR,
+                Edge::Left => at.x < screen.origin.x + NEAR,
+                Edge::Right => at.x >= screen.right() - NEAR,
             };
 
             return is_at_the_edge && !self.seat.is_pressed();

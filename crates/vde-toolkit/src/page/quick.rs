@@ -16,11 +16,7 @@ use crate::{
 
 const BETWEEN_PAIRS: f32 = 8.0;
 const BOXED: f32 = 10.0;
-const CLUSTER_AROUND: f32 = 3.0;
-const TALL_CLUSTER: f32 = 32.0;
-const CAPSULE_AROUND: f32 = 5.0;
 const BETWEEN_SQUARES: f32 = 2.0;
-const TALL_CAPSULE: f32 = 32.0;
 const FOOT: f32 = 42.0;
 const TOGGLE: f32 = 54.0;
 const DOT: f32 = 30.0;
@@ -67,9 +63,6 @@ impl<M: Clone> Pen<'_, '_, M> {
     pub(super) fn draw_quick(&mut self, quick: &Quick<M>, rect: Rect, who: u64) {
         match quick {
             Quick::Pairs(all) => self.draw_the_pairs(all, rect, who),
-            Quick::Cluster(inner) => self.draw_a_cluster(inner, rect, who),
-            Quick::Capsule(inner) => self.draw_a_capsule(inner, rect, who),
-            Quick::Warned(inner) => self.draw_what_warns(inner, rect, who),
             Quick::Rounded(radius, inner) => self.draw_what_is_rounded(*radius, inner, rect, who),
             Quick::Squares(side, all) => self.draw_the_squares(*side, all, rect, who),
             Quick::Boxed(inner) => self.draw_what_is_boxed(inner, rect, who),
@@ -122,68 +115,6 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             top += height + between;
         }
-    }
-
-    fn draw_a_cluster(&mut self, inner: &Element<M>, rect: Rect, who: u64) {
-        let wear = *self.on.wear;
-        let radius = self.on.of(RADIUS);
-        let is_open = self.raises.is_some() && self.look.raised == self.raises;
-        let is_pointed = !is_open && self.is_pointed(rect);
-
-        self.on
-            .glow(("cluster", who), rect, wear.lifted, radius, is_pointed);
-
-        if let Some(leaf) = self.raises {
-            self.target(who, rect, Deed::Raise(leaf), None);
-        }
-
-        let was_clustered = std::mem::replace(&mut self.is_clustered, true);
-        let tall_within = tall(inner, rect.width, self.on.measure).min(rect.height);
-        let behind = self.behind;
-        let around = self.on.of(CLUSTER_AROUND);
-
-        if is_pointed {
-            self.behind = wear.lifted;
-        }
-
-        let within = Rect {
-            x: rect.x + around,
-            y: (rect.y + (rect.height - tall_within) / 2.0).round(),
-            width: (rect.width - 2.0 * around).max(0.0),
-            height: tall_within,
-        };
-
-        self.draw(inner, within, named((who, "cluster")));
-        self.behind = behind;
-        self.is_clustered = was_clustered;
-    }
-
-    fn draw_a_capsule(&mut self, inner: &Element<M>, rect: Rect, who: u64) {
-        let wear = *self.on.wear;
-        let around = self.on.of(CAPSULE_AROUND);
-        let behind = std::mem::replace(&mut self.behind, wear.lifted);
-        let tall_within = tall(inner, rect.width, self.on.measure).min(rect.height);
-
-        let within = Rect {
-            x: rect.x + around,
-            y: (rect.y + (rect.height - tall_within) / 2.0).round(),
-            width: (rect.width - 2.0 * around).max(0.0),
-            height: tall_within,
-        };
-
-        self.on.fill(rect, wear.lifted, rect.height / 2.0);
-        self.draw(inner, within, named((who, "capsule")));
-        self.behind = behind;
-    }
-
-    fn draw_what_warns(&mut self, inner: &Element<M>, rect: Rect, who: u64) {
-        let paints = Paints::of(self.on.wear);
-        let radius = self.on.of(RADIUS);
-        let behind = std::mem::replace(&mut self.behind, paints.warned);
-
-        self.on.fill(rect, paints.warned, radius);
-        self.draw(inner, rect, named((who, "warned")));
-        self.behind = behind;
     }
 
     fn draw_what_is_rounded(&mut self, radius: f32, inner: &Element<M>, rect: Rect, who: u64) {
@@ -1375,18 +1306,9 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 }
 
-pub const fn is_a_sign<M>(quick: &Quick<M>) -> bool {
-    matches!(
-        quick,
-        Quick::Cluster(_) | Quick::Capsule(_) | Quick::Warned(_)
-    )
-}
-
 pub fn wide_of<M>(quick: &Quick<M>, measure: &Measure) -> f32 {
     match quick {
-        Quick::Cluster(inner) => wide(inner, measure) + 2.0 * measure.of(CLUSTER_AROUND),
-        Quick::Capsule(inner) => wide(inner, measure) + 2.0 * measure.of(CAPSULE_AROUND),
-        Quick::Warned(inner) | Quick::Rounded(_, inner) => wide(inner, measure),
+        Quick::Rounded(_, inner) => wide(inner, measure),
 
         Quick::Squares(side, all) => {
             let between = measure.of(BETWEEN_SQUARES) * all.len().saturating_sub(1) as f32;
@@ -1425,9 +1347,7 @@ pub fn tall_of<M>(quick: &Quick<M>, width: f32, measure: &Measure) -> f32 {
             rows.sum::<f32>() + between * count.saturating_sub(1) as f32
         }
 
-        Quick::Cluster(inner) => tall(inner, width, measure).max(measure.of(TALL_CLUSTER)),
-        Quick::Capsule(inner) => tall(inner, width, measure).max(measure.of(TALL_CAPSULE)),
-        Quick::Warned(inner) | Quick::Rounded(_, inner) => tall(inner, width, measure),
+        Quick::Rounded(_, inner) => tall(inner, width, measure),
         Quick::Squares(side, _) => measure.of(*side),
 
         Quick::Boxed(inner) => {

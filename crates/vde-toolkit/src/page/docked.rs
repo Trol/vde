@@ -1,0 +1,1461 @@
+use vde_core::{Edge, Rgb};
+use vde_widgets::{
+    Along, Coming, Entrance, Glider, Icon, Ink, Measure, Moving, Rect, Size, Tint, mixed, named,
+};
+
+use super::{Deed, Pen, shuffled};
+use crate::{
+    dock::{DeskTile, Dock, Docked, Half, Knob, Music, Small, Tile, Told},
+    element::{Tone, Turned},
+};
+
+pub const AROUND: f32 = 4.0;
+const BETWEEN: f32 = 4.0;
+const BEFORE_THE_HALVES: f32 = 8.0;
+const AROUND_A_PARTING: f32 = 4.0;
+const ICON_BESIDE_A_NAME: f32 = 20.0;
+const BEFORE_AN_ICON: f32 = 8.0;
+const BESIDE_A_NAME: f32 = 8.0;
+const AFTER_A_NAME: f32 = 12.0;
+const CHIP: f32 = 18.0;
+const BESIDE_A_CHIP: f32 = 6.0;
+const COUNT: f32 = 16.0;
+const BESIDE_A_COUNT: f32 = 5.0;
+const BEFORE_A_SHARE: f32 = 4.0;
+const AROUND_THE_MUSIC: f32 = 6.0;
+const COVER: f32 = 20.0;
+const BUTTON: f32 = 24.0;
+const TALL_DESK: f32 = 20.0;
+const DESKS_BESIDE_ONE_ANOTHER: usize = 2;
+const HOVER: f32 = 0.07;
+const PRESS: f32 = 0.13;
+const CHOSEN: f32 = 0.2;
+const HEEDED: f32 = 0.13;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fit {
+    tile: f32,
+    icon: f32,
+    line: f32,
+    small: f32,
+    round: f32,
+    beside_a_half: f32,
+    between_signs: f32,
+    parting: f32,
+    parting_of_the_halves: f32,
+    under_a_mark: f32,
+    desk: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    is_upright: bool,
+    room: Rect,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Segment {
+    start: f32,
+    length: f32,
+}
+
+impl Fit {
+    const fn of(thick: f32) -> Self {
+        let tile = thick - 2.0 * AROUND;
+        let is_small = thick < 40.0;
+        let is_large = thick >= 56.0;
+
+        Self {
+            tile,
+            icon: match tile {
+                ..28.0 => 16.0,
+                ..32.0 => 20.0,
+                ..48.0 => 24.0,
+                ..64.0 => 32.0,
+                ..80.0 => 40.0,
+                _ => 48.0,
+            },
+            line: if is_large { 20.0 } else { 16.0 },
+            small: if is_small {
+                tile
+            } else if is_large {
+                40.0
+            } else {
+                32.0
+            },
+            round: round_of_a_bar(thick) - AROUND,
+            beside_a_half: if is_small { 8.0 } else { 12.0 },
+            between_signs: if is_small { 6.0 } else { 8.0 },
+            parting: if is_small {
+                16.0
+            } else if is_large {
+                24.0
+            } else {
+                20.0
+            },
+            parting_of_the_halves: if is_small {
+                14.0
+            } else if is_large {
+                24.0
+            } else {
+                20.0
+            },
+            under_a_mark: if is_small {
+                1.0
+            } else if is_large {
+                4.0
+            } else {
+                2.0
+            },
+            desk: if is_large { 28.0 } else { 24.0 },
+        }
+    }
+}
+
+impl Run {
+    const fn start(&self) -> f32 {
+        if self.is_upright {
+            self.room.y
+        } else {
+            self.room.x
+        }
+    }
+
+    const fn length(&self) -> f32 {
+        if self.is_upright {
+            self.room.height
+        } else {
+            self.room.width
+        }
+    }
+
+    const fn at(&self, segment: Segment) -> Rect {
+        if self.is_upright {
+            Rect::new(self.room.x, segment.start, self.room.width, segment.length)
+        } else {
+            Rect::new(segment.start, self.room.y, segment.length, self.room.height)
+        }
+    }
+
+    const fn whole(&self) -> Segment {
+        Segment {
+            start: self.start(),
+            length: self.length(),
+        }
+    }
+
+    fn centered(&self, segment: Segment, across: f32) -> Rect {
+        let slot = self.at(segment);
+
+        if self.is_upright {
+            slot.centered(across, slot.height)
+        } else {
+            slot.centered(slot.width, across)
+        }
+    }
+
+    const fn within(&self, room: Rect) -> Self {
+        Self { room, ..*self }
+    }
+}
+
+impl Segment {
+    const fn end(&self) -> f32 {
+        self.start + self.length
+    }
+
+    fn wider(&self, by: f32) -> Self {
+        Self {
+            start: self.start - by,
+            length: self.length + 2.0 * by,
+        }
+    }
+}
+
+impl<M: Clone> Pen<'_, '_, M> {
+    pub(super) fn draw_a_dock(&mut self, dock: &Dock<M>, rect: Rect) {
+        let fit = Fit::of(dock.thick);
+        let run = Run {
+            is_upright: matches!(dock.edge, Edge::Left | Edge::Right),
+            room: rect,
+        };
+
+        let laid = laid(dock, &fit, run, self.on.measure);
+        let mut in_the_hand = None;
+        let mut lit = None;
+
+        for (place, (part, segment)) in dock.parts.iter().zip(laid).enumerate() {
+            match part {
+                Docked::Knob(knob) => self.draw_a_knob(knob, segment, run, &fit),
+                Docked::Desks(all) => self.draw_the_desks(all, segment, run, &fit),
+                Docked::Parting => self.draw_a_parting(segment, run, &fit),
+                Docked::Space => {}
+
+                Docked::Program(tile) => {
+                    let who = who_of(tile);
+                    let held = self.look.shuffled.filter(|(held, _)| *held == who);
+
+                    if let Some((_, at)) = held {
+                        self.draw_the_slot(segment, run, &fit);
+                        in_the_hand = Some((tile, at, segment));
+                    } else {
+                        let mark = self.draw_a_program(tile, segment, dock.edge, run, &fit);
+
+                        lit = lit.or(mark);
+                    }
+                }
+
+                Docked::Small(small) => self.draw_a_small(small, segment, run, &fit),
+                Docked::Music(music) => self.draw_the_music(music, segment, run, &fit),
+                Docked::Halves(halves) => self.draw_the_halves(halves, place, segment, run, &fit),
+            }
+        }
+
+        if let Some(mark) = lit {
+            let accent = self.on.wear.accent;
+
+            self.on
+                .enter(Entrance::Of(named("the lit mark")), (0.0, 0.0));
+            self.on.moving(Moving::Stretched {
+                who: Glider::Of(named("the lit mark")),
+                along: if run.is_upright {
+                    Along::Down
+                } else {
+                    Along::Across
+                },
+                rect: mark,
+                tint: Tint::solid(accent),
+                radius: (mark.width.min(mark.height) / 2.0).max(1.0),
+                is_held: self.look.is_adrift,
+            });
+            self.on.entered();
+        }
+
+        if let Some((tile, at, segment)) = in_the_hand {
+            self.draw_in_the_hand(tile, at, segment, dock.edge, run, &fit);
+        }
+    }
+
+    fn reach(&self, segment: Segment, run: Run) -> Rect {
+        let half = self.on.of(BETWEEN) / 2.0;
+
+        run.within(self.view).at(segment.wider(half))
+    }
+
+    fn come_along(&mut self, key: &str, slot: Rect, run: Run) {
+        const FROM_BELOW: f32 = 8.0;
+
+        let from = if run.is_upright {
+            0.0
+        } else {
+            self.on.of(FROM_BELOW)
+        };
+        let coming = Coming::from(Entrance::Of(named(("docked", key))), (0.0, from));
+
+        self.on.come(Coming {
+            is_held: self.look.is_adrift,
+            ..coming.at((slot.x, slot.y))
+        });
+    }
+
+    fn draw_a_knob(&mut self, knob: &Knob, segment: Segment, run: Run, fit: &Fit) {
+        let wear = *self.on.wear;
+        let who = named(("knob", knob.leaf));
+        let (tile, radius) = (run.at(segment), self.on.of(fit.round));
+        let reach = self.reach(segment, run);
+
+        let is_open = self.look.raised == Some(knob.leaf);
+        let is_pointed = self.is_pointed(reach);
+        let is_held = is_pointed && self.look.held == Some(who);
+        let chosen = mixed(wear.raised, wear.accent, CHOSEN);
+
+        self.on.fill(tile, wear.raised, radius);
+        self.on
+            .glow(("knob", who), tile, wear.lifted, radius, is_pointed);
+        self.on
+            .glow(("open knob", who), tile, chosen, radius, is_open);
+
+        let behind = match (is_open, is_pointed) {
+            (true, _) => chosen,
+            (false, true) => wear.lifted,
+            (false, false) => wear.raised,
+        };
+        let side = if is_held { fit.line - 2.0 } else { fit.line };
+
+        self.on
+            .icon_within(tile, side, knob.icon, wear.text, behind);
+        self.target(who, reach, Deed::Raise(knob.leaf), None);
+        self.told(&knob.told);
+        self.ring_in(who, tile, radius);
+    }
+
+    fn draw_a_parting(&mut self, segment: Segment, run: Run, fit: &Fit) {
+        let (thin, long) = (self.on.thin(), self.on.of(fit.parting));
+        let line = self.on.wear.line;
+        let slot = run.at(segment);
+
+        let parting = if run.is_upright {
+            slot.centered(long, thin)
+        } else {
+            slot.centered(thin, long)
+        };
+
+        self.on.fill(parting, line, 0.0);
+    }
+
+    fn draw_the_desks(&mut self, all: &[DeskTile<M>], segment: Segment, run: Run, fit: &Fit) {
+        const ROUND: f32 = 6.0;
+
+        let wear = *self.on.wear;
+        let pill = run.at(segment);
+        let radius = self.on.of(ROUND);
+        let chosen = mixed(wear.raised, wear.accent, CHOSEN);
+        let warned = mixed(wear.raised, wear.warning, HEEDED);
+
+        self.on.fill(pill, wear.raised, self.on.of(fit.round));
+
+        for (place, (desk, cell)) in all
+            .iter()
+            .zip(desks_in(pill, all.len(), run, fit, self.on.measure))
+            .enumerate()
+        {
+            let who = named(("desk", place));
+            let reach = if run.is_upright {
+                cell
+            } else {
+                self.reach(
+                    Segment {
+                        start: cell.x,
+                        length: cell.width,
+                    },
+                    run,
+                )
+            };
+            let is_pointed = self.is_pointed(reach);
+
+            let (rest, ink) = match (desk.is_shown, desk.asks_to_be_seen) {
+                (true, _) => (chosen, wear.accent_ink),
+                (false, true) => (warned, wear.warning),
+                (false, false) => (wear.raised, wear.faint),
+            };
+
+            if desk.asks_to_be_seen && !desk.is_shown {
+                self.on.fill(cell, warned, radius);
+            }
+
+            self.on.glow(
+                ("desk", place),
+                cell,
+                wear.lifted,
+                radius,
+                is_pointed && !desk.is_shown,
+            );
+
+            if desk.is_shown {
+                self.on.moving(Moving::Gliding {
+                    who: Glider::Of(named("the shown desk")),
+                    along: Along::Both,
+                    rect: cell,
+                    tint: Tint::solid(chosen),
+                    radius,
+                    is_held: self.look.is_adrift,
+                });
+            }
+
+            let behind = if is_pointed && !desk.is_shown {
+                wear.lifted
+            } else {
+                rest
+            };
+
+            self.on.middle(
+                cell,
+                &desk.name,
+                Ink::of(ink, behind).small().bold_if(desk.is_shown),
+            );
+            self.target(who, reach, Deed::Say(desk.means.clone()), None);
+            self.ring_in(who, cell, radius);
+        }
+    }
+
+    fn draw_the_slot(&mut self, segment: Segment, run: Run, fit: &Fit) {
+        const TINTED: f32 = 0.1;
+
+        let wear = *self.on.wear;
+        let (slot, radius, thin) = (run.at(segment), self.on.of(fit.round), self.on.thin());
+        let ground = mixed(self.behind, wear.accent, TINTED);
+
+        self.on.fill(slot, ground, radius);
+        self.on
+            .border(slot, mixed(ground, wear.accent_ink, 0.6), radius, thin);
+    }
+
+    fn draw_in_the_hand(
+        &mut self,
+        tile: &Tile<M>,
+        (x, y): (f32, f32),
+        segment: Segment,
+        edge: Edge,
+        run: Run,
+        fit: &Fit,
+    ) {
+        let half = self.on.of(BETWEEN) / 2.0;
+        let start = if run.is_upright { y } else { x } + half;
+        let most = (run.whole().end() - segment.length).max(run.start());
+
+        let held = Segment {
+            start: start.clamp(run.start(), most),
+            ..segment
+        };
+        let (slot, radius) = (run.at(held), self.on.of(fit.round));
+        let raised = self.on.wear.raised;
+        let behind = std::mem::replace(&mut self.behind, raised);
+
+        self.on.card(slot, raised, radius);
+
+        let mark = self.draw_what_a_program_is(tile, held, edge, run, fit);
+
+        if let Some(mark) = mark {
+            let accent = self.on.wear.accent;
+
+            self.on.fill(mark, accent, 1.0);
+        }
+
+        self.behind = behind;
+    }
+
+    fn draw_a_program(
+        &mut self,
+        tile: &Tile<M>,
+        segment: Segment,
+        edge: Edge,
+        run: Run,
+        fit: &Fit,
+    ) -> Option<Rect> {
+        let slot = run.at(segment);
+
+        self.come_along(&tile.key, slot, run);
+
+        let mark = self.draw_what_a_program_is(tile, segment, edge, run, fit);
+
+        self.on.entered();
+        self.marks.push((tile.windows.join("\n"), slot));
+        mark
+    }
+
+    fn draw_what_a_program_is(
+        &mut self,
+        tile: &Tile<M>,
+        segment: Segment,
+        edge: Edge,
+        run: Run,
+        fit: &Fit,
+    ) -> Option<Rect> {
+        let wear = *self.on.wear;
+        let who = who_of(tile);
+        let (slot, radius) = (run.at(segment), self.on.of(fit.round));
+        let reach = self.reach(segment, run);
+        let deed = self.deed_of(tile.means.as_ref(), tile.menu.as_ref());
+
+        let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(reach);
+        let is_held = is_pointed && self.look.held == Some(who);
+        let is_lit = tile.is_chosen && !tile.asks_to_be_seen;
+
+        let chosen = mixed(self.behind, wear.accent, CHOSEN);
+        let warned = mixed(self.behind, wear.warning, HEEDED);
+        let rest = match (tile.asks_to_be_seen, is_lit) {
+            (true, _) => warned,
+            (false, true) => chosen,
+            (false, false) => self.behind,
+        };
+        let over = mixed(rest, wear.text, if is_held { PRESS } else { HOVER });
+
+        self.on
+            .glow(("lit tile", who), slot, chosen, radius, is_lit);
+        self.on.glow(
+            ("warned tile", who),
+            slot,
+            warned,
+            radius,
+            tile.asks_to_be_seen,
+        );
+        self.on.glow(("tile", who), slot, over, radius, is_pointed);
+
+        let behind = if is_pointed { over } else { rest };
+        let has_its_name = has_its_name(tile, segment.length, run, fit, self.on.measure);
+
+        if has_its_name {
+            self.write_the_name(tile, slot, behind, is_held);
+        } else {
+            self.draw_the_icon(tile, slot, fit.icon, behind, is_held);
+        }
+
+        let mark = self.draw_the_marks(tile, slot, edge, fit);
+
+        self.target(who, reach, deed, tile.menu.clone());
+        self.told(&tile.name);
+
+        if let Some(target) = self.targets.last_mut() {
+            target.shuffled.clone_from(&tile.shuffled);
+        }
+
+        self.ring_in(who, slot, radius);
+        mark
+    }
+
+    fn draw_the_icon(
+        &mut self,
+        tile: &Tile<M>,
+        around: Rect,
+        side: f32,
+        behind: Rgb,
+        is_held: bool,
+    ) {
+        const DIPS_BY: f32 = 2.0;
+        const OF_A_LINE: f32 = 0.75;
+
+        let ink = self.on.wear.text;
+        let side = if is_held { side - DIPS_BY } else { side };
+
+        if let Some(drawn) = &tile.picture {
+            let side = self.on.of(side);
+
+            self.on.picture_amid(around, side, drawn);
+        } else {
+            self.on
+                .icon_within(around, side * OF_A_LINE, tile.icon, ink, behind);
+        }
+    }
+
+    fn write_the_name(&mut self, tile: &Tile<M>, slot: Rect, behind: Rgb, is_held: bool) {
+        let wear = *self.on.wear;
+        let icon = Rect {
+            x: slot.x + self.on.of(BEFORE_AN_ICON),
+            width: self.on.of(ICON_BESIDE_A_NAME),
+            ..slot
+        };
+        let count = tile.windows.len();
+        let mut right = slot.right() - self.on.of(AFTER_A_NAME);
+
+        self.draw_the_icon(tile, icon, ICON_BESIDE_A_NAME, behind, is_held);
+
+        if count > 1 {
+            let count = count.to_string();
+            let wide = wide_of_a_chip(&count, self.on.measure);
+            let chip = Rect {
+                x: right - wide,
+                width: wide,
+                ..slot
+            }
+            .centered(wide, self.on.of(CHIP));
+            let ground = mixed(behind, wear.text, 0.1);
+
+            self.on.fill(chip, ground, self.on.of(5.0));
+            self.on
+                .middle(chip, &count, Ink::of(wear.faint, ground).small());
+            right = chip.x - self.on.of(BESIDE_A_NAME);
+        }
+
+        let left = icon.right() + self.on.of(BESIDE_A_NAME);
+        let ink = if tile.asks_to_be_seen {
+            wear.warning
+        } else if tile.is_put_away {
+            wear.faint
+        } else {
+            wear.text
+        };
+
+        self.on.left(
+            Rect {
+                x: left,
+                width: (right - left).max(0.0),
+                ..slot
+            },
+            &tile.name,
+            Ink::of(ink, behind),
+        );
+    }
+
+    fn draw_the_marks(
+        &mut self,
+        tile: &Tile<M>,
+        slot: Rect,
+        edge: Edge,
+        fit: &Fit,
+    ) -> Option<Rect> {
+        const SHORT: f32 = 6.0;
+        const LONG: f32 = 16.0;
+        const THICK: f32 = 2.0;
+        const APART: f32 = 2.0;
+        const MOST: usize = 2;
+        const DOT: f32 = 4.0;
+        const HALFWAY: f32 = 0.5;
+
+        let wear = *self.on.wear;
+        let is_lit = tile.is_chosen || tile.asks_to_be_seen || tile.is_beginning;
+        let count = tile.windows.len().max(usize::from(tile.is_beginning));
+
+        let (short, long) = (self.on.of(SHORT), self.on.of(LONG));
+        let (thick, apart) = (self.on.of(THICK).max(1.0), self.on.of(APART).max(1.0));
+        let under = self.on.of(fit.under_a_mark);
+
+        let marks: Vec<f32> = (0..count.min(MOST))
+            .map(|place| if place == 0 && is_lit { long } else { short })
+            .collect();
+        let whole = marks.iter().sum::<f32>() + apart * marks.len().saturating_sub(1) as f32;
+        let is_upright = matches!(edge, Edge::Left | Edge::Right);
+
+        let mut start = if is_upright {
+            (slot.y + (slot.height - whole) / 2.0).round()
+        } else {
+            (slot.x + (slot.width - whole) / 2.0).round()
+        };
+        let mut lit = None;
+
+        for (place, length) in marks.into_iter().enumerate() {
+            let mark = match edge {
+                Edge::Left => Rect::new(slot.x + under, start, thick, length),
+                Edge::Right => Rect::new(slot.right() - under - thick, start, thick, length),
+                Edge::Top | Edge::Bottom => {
+                    Rect::new(start, slot.bottom() - under - thick, length, thick)
+                }
+            };
+            let round = (thick / 2.0).max(1.0);
+
+            if place > 0 || !is_lit {
+                self.on.fill(mark, wear.faint, round);
+            } else if tile.asks_to_be_seen {
+                self.on.fill(mark, wear.warning, round);
+            } else if tile.is_chosen {
+                lit = Some(mark);
+            } else {
+                self.on.faded(mark, wear.accent, HALFWAY, round);
+            }
+
+            start += length + apart;
+        }
+
+        if tile.asks_to_be_seen {
+            let dot = self.on.of(DOT);
+
+            self.on.fill(
+                Rect::new(slot.right() - 2.0 * dot, slot.y + dot, dot, dot),
+                wear.warning,
+                dot / 2.0,
+            );
+        }
+
+        lit
+    }
+
+    fn draw_a_small(&mut self, small: &Small<M>, segment: Segment, run: Run, fit: &Fit) {
+        let wear = *self.on.wear;
+        let sign = &small.sign;
+        let who = named(("small", &small.key));
+        let side = self.on.of(fit.small);
+        let (tile, radius) = (run.centered(segment, side), self.on.of(fit.round.min(8.0)));
+        let reach = self.reach(segment, run);
+        let deed = match small.leaf {
+            Some(leaf) => Deed::Raise(leaf),
+            None => self.deed_of(sign.means.as_ref(), sign.menu.as_ref()),
+        };
+
+        let is_an_alert = matches!(sign.tone, Tone::Danger | Tone::Warning);
+        let is_open = !is_an_alert && small.leaf.is_some() && self.look.raised == small.leaf;
+        let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(reach);
+        let is_held = is_pointed && self.look.held == Some(who);
+
+        let rest = match (is_open, sign.tone) {
+            (true, _) => mixed(self.behind, wear.accent, CHOSEN),
+            (false, Tone::Danger) => mixed(self.behind, wear.danger, HEEDED),
+            (false, Tone::Warning) => mixed(self.behind, wear.warning, HEEDED),
+            _ => self.behind,
+        };
+        let over = mixed(rest, wear.text, if is_held { PRESS } else { HOVER });
+        let behind = if is_pointed { over } else { rest };
+        let ink = if is_pointed && sign.tone == Tone::Faint {
+            wear.text
+        } else {
+            self.colour_of(sign.tone)
+        };
+
+        self.come_along(&small.key, tile, run);
+
+        if rest != self.behind {
+            self.on.fill(tile, rest, radius);
+        }
+
+        self.on.glow(("small", who), tile, over, radius, is_pointed);
+
+        if let Some(drawn) = &sign.picture {
+            let side = self.on.of(fit.line);
+
+            self.on.picture_amid(tile, side, drawn);
+        } else {
+            self.on.icon_within(tile, fit.line, sign.icon, ink, behind);
+        }
+
+        self.on.entered();
+        self.target(who, reach, deed, sign.menu.clone());
+        self.told(&small.told);
+
+        if let Some(target) = self.targets.last_mut() {
+            target.wheeled.clone_from(&sign.wheeled);
+        }
+
+        self.ring_in(who, tile, radius);
+    }
+
+    fn draw_the_music(&mut self, music: &Music<M>, segment: Segment, run: Run, fit: &Fit) {
+        const ICON: f32 = 16.0;
+        const ROUND_OF_A_COVER: f32 = 5.0;
+
+        let wear = *self.on.wear;
+        let who = named(("music", music.leaf));
+        let pill = run.centered(segment, self.on.of(fit.small));
+        let radius = self.on.of(8.0);
+        let reach = self.reach(segment, run);
+        let is_pointed = self.is_pointed(reach);
+
+        self.come_along("music", pill, run);
+        self.on.fill(pill, wear.raised, radius);
+        self.target(who, reach, Deed::Raise(music.leaf), None);
+        self.told(&music.told);
+
+        let (around, side) = (self.on.of(AROUND_THE_MUSIC), self.on.of(COVER));
+        let cover = Rect {
+            x: pill.x + around,
+            width: side,
+            ..pill
+        };
+
+        if let Some(drawn) = &music.cover {
+            let (round, past) = (self.on.of(ROUND_OF_A_COVER), self.on.of(3.0));
+            let cover = cover.centered(side, side);
+
+            self.on.picture(cover, drawn);
+            self.on
+                .border(cover.inset(-past), wear.raised, round + past, past);
+        } else {
+            let ink = if is_pointed { wear.text } else { wear.faint };
+
+            self.on
+                .icon_within(cover, ICON, Icon::Music, ink, wear.raised);
+        }
+
+        let button = self.on.of(BUTTON);
+        let mut left = cover.right() + self.on.of(BETWEEN);
+
+        for (place, square) in music.buttons.iter().enumerate() {
+            let who = named(("music", place));
+            let at = Rect {
+                x: left,
+                width: button,
+                ..pill
+            }
+            .centered(button, button);
+            let within = run.within(self.view).at(Segment {
+                start: left,
+                length: button,
+            });
+            let is_pointed = square.means.is_some() && self.is_pointed(within);
+            let behind = if is_pointed { wear.lifted } else { wear.raised };
+            let ink = if square.means.is_some() {
+                wear.text
+            } else {
+                wear.dim
+            };
+
+            self.on.glow(
+                ("music", place),
+                at,
+                wear.lifted,
+                self.on.of(6.0),
+                is_pointed,
+            );
+            self.on.icon_within(at, 14.0, square.icon, ink, behind);
+
+            if let Some(means) = &square.means {
+                self.target(who, within, Deed::Say(means.clone()), None);
+                self.told(&square.told);
+                self.ring_in(who, at, self.on.of(6.0));
+            }
+
+            left += button;
+        }
+
+        self.on.entered();
+        self.ring_in(who, pill, radius);
+    }
+
+    fn draw_the_halves(
+        &mut self,
+        halves: &[Half<M>],
+        place: usize,
+        segment: Segment,
+        run: Run,
+        fit: &Fit,
+    ) {
+        let wear = *self.on.wear;
+        let is_adrift = self.look.is_adrift;
+        let whole = run.at(segment);
+        let radius = self.on.of(fit.round);
+
+        self.on.moving(Moving::Gliding {
+            who: Glider::Of(named(("halves", place))),
+            along: Along::Both,
+            rect: whole,
+            tint: Tint::solid(wear.raised),
+            radius,
+            is_held: is_adrift,
+        });
+
+        let mut start = segment.start;
+
+        for (at, half) in halves.iter().enumerate() {
+            let of_it = Segment {
+                start,
+                length: length_of_a_half(half, run.is_upright, fit, self.on.measure),
+            };
+
+            self.draw_a_half(half, (place, at), of_it, whole, run, fit);
+            start = of_it.end();
+
+            if at + 1 < halves.len() {
+                let thin = self.on.thin();
+                let long = self.on.of(fit.parting_of_the_halves);
+                let slot = run.within(whole).at(Segment {
+                    start,
+                    length: thin,
+                });
+                let parting = if run.is_upright {
+                    slot.centered(long, thin)
+                } else {
+                    slot.centered(thin, long)
+                };
+
+                self.on.moving(Moving::Gliding {
+                    who: Glider::Of(named(("parting", place, at))),
+                    along: Along::Both,
+                    rect: parting,
+                    tint: Tint::solid(wear.line),
+                    radius: 0.0,
+                    is_held: is_adrift,
+                });
+                start += thin;
+            }
+        }
+    }
+
+    fn draw_a_half(
+        &mut self,
+        half: &Half<M>,
+        key: (usize, usize),
+        segment: Segment,
+        whole: Rect,
+        run: Run,
+        fit: &Fit,
+    ) {
+        let wear = *self.on.wear;
+        let who = named(("half", key));
+        let around = run.within(whole);
+        let slot = around.at(segment);
+        let reach = run.within(self.view).at(segment);
+        let radius = self.on.of(fit.round);
+
+        let is_open = self.look.raised == Some(half.leaf);
+        let is_pointed = !is_open && self.is_pointed(reach);
+        let chosen = mixed(wear.raised, wear.accent, CHOSEN);
+        let behind = match (is_open, is_pointed) {
+            (true, _) => chosen,
+            (false, true) => wear.lifted,
+            (false, false) => wear.raised,
+        };
+
+        let outer = self.on.clip_within(slot);
+
+        self.on
+            .glow(("half", who), whole, wear.lifted, radius, is_pointed);
+        self.on
+            .glow(("open half", who), whole, chosen, radius, is_open);
+        self.on.clip_to(outer);
+
+        self.target(who, reach, Deed::Raise(half.leaf), None);
+        self.on.come(Coming {
+            is_held: self.look.is_adrift,
+            ..Coming::from(Entrance::Of(who), (0.0, 0.0)).at((slot.x, slot.y))
+        });
+
+        let before = std::mem::replace(&mut self.behind, behind);
+        let mut start = segment.start + self.on.of(fit.beside_a_half);
+        let mut reached = segment.start;
+
+        for (place, told) in half.parts.iter().enumerate() {
+            let length = length_of(told, run.is_upright, fit, self.on.measure);
+            let at = Segment { start, length };
+
+            self.draw_what_is_told(told, around.at(at), run, fit);
+            start = at.end();
+
+            let after = match half.parts.get(place + 1) {
+                Some(next) => self.on.of(before_a(next, fit)),
+                None => segment.end() - start,
+            };
+            let until = (start + after / 2.0).round();
+            let is_last = place + 1 == half.parts.len();
+            let sensed = Segment {
+                start: reached,
+                length: if is_last { segment.end() } else { until } - reached,
+            };
+
+            if let Some((text, wheeled)) = hint_of(told) {
+                self.target(
+                    named((who, place)),
+                    run.within(self.view).at(sensed),
+                    Deed::Raise(half.leaf),
+                    None,
+                );
+                self.told(text);
+
+                if let Some(target) = self.targets.last_mut() {
+                    target.wheeled = wheeled;
+                }
+
+                reached = sensed.end();
+            }
+
+            start += after;
+        }
+
+        self.behind = before;
+        self.on.entered();
+        self.ring_in(who, slot, radius);
+    }
+
+    fn draw_what_is_told(&mut self, told: &Told<M>, slot: Rect, run: Run, fit: &Fit) {
+        let wear = *self.on.wear;
+        let behind = self.behind;
+
+        match told {
+            Told::Sign(sign, _) => {
+                let ink = self.colour_of(sign.tone);
+                let side = self.on.of(fit.line);
+                let icon = if run.is_upright {
+                    slot
+                } else {
+                    Rect {
+                        width: side,
+                        ..slot
+                    }
+                };
+
+                self.on
+                    .icon_within(icon.centered(side, side), fit.line, sign.icon, ink, behind);
+
+                if !run.is_upright && !sign.text.is_empty() {
+                    let left = icon.right() + self.on.of(BEFORE_A_SHARE);
+
+                    self.on.left(
+                        Rect {
+                            x: left,
+                            width: (slot.right() - left).max(0.0),
+                            ..slot
+                        },
+                        &sign.text,
+                        Ink::of(ink, behind),
+                    );
+                }
+            }
+
+            Told::Count { text, is_quiet } => {
+                let tall = self.on.of(COUNT);
+                let wide = wide_of_a_count(text, self.on.measure);
+                let pill = slot.centered(wide, tall);
+                let (ground, ink) = if *is_quiet {
+                    (wear.lifted, wear.faint)
+                } else {
+                    (mixed(wear.ground, wear.accent, CHOSEN), wear.accent_ink)
+                };
+
+                self.on.fill(pill, ground, tall / 2.0);
+                self.on
+                    .middle(pill, text, Ink::of(ink, ground).small().bold());
+            }
+
+            Told::Lines(lines, _) => {
+                let sizes = sizes_of(lines, run.is_upright);
+                let whole: f32 = sizes
+                    .iter()
+                    .map(|size| tall_of_a_line(*size, self.on.measure))
+                    .sum();
+                let mut top = (slot.y + (slot.height - whole) / 2.0).round();
+
+                for (place, ((line, tone), size)) in lines.iter().zip(sizes).enumerate() {
+                    let height = tall_of_a_line(size, self.on.measure);
+                    let row = Rect {
+                        y: top,
+                        height,
+                        ..slot
+                    };
+                    let ink = Ink {
+                        size,
+                        ..Ink::of(self.colour_of(*tone), behind)
+                    }
+                    .bold_if(place == 0);
+
+                    if run.is_upright {
+                        self.on.middle(row, line, ink);
+                    } else {
+                        self.on.right(row, line, ink);
+                    }
+
+                    top += height;
+                }
+            }
+        }
+    }
+
+    fn told(&mut self, text: &str) {
+        if let Some(target) = self.targets.last_mut() {
+            target.told = Some(text.to_owned());
+        }
+    }
+
+    fn ring_in(&mut self, who: u64, rect: Rect, radius: f32) {
+        if self.look.is_led_by_keys && self.look.focused == Some(who) {
+            self.on
+                .ring(Glider::Ring, rect.inset(self.on.of(3.0)), radius);
+        }
+    }
+}
+
+pub const fn round_of_a_bar(thick: f32) -> f32 {
+    match thick {
+        ..40.0 => 10.0,
+        ..56.0 => 12.0,
+        _ => 14.0,
+    }
+}
+
+pub fn tall_of<M>(dock: &Dock<M>, measure: &Measure) -> f32 {
+    let fit = Fit::of(dock.thick);
+    let is_upright = matches!(dock.edge, Edge::Left | Edge::Right);
+
+    if !is_upright {
+        return measure.of(fit.tile);
+    }
+
+    lengths(dock, &fit, is_upright, measure).iter().sum::<f32>()
+        + gaps(dock, measure).iter().sum::<f32>()
+}
+
+fn laid<M>(dock: &Dock<M>, fit: &Fit, run: Run, measure: &Measure) -> Vec<Segment> {
+    let mut lengths = lengths(dock, fit, run.is_upright, measure);
+    let gaps = gaps(dock, measure);
+    let room = run.length() - gaps.iter().sum::<f32>();
+    let taken: f32 = lengths.iter().sum();
+    let spaces = dock
+        .parts
+        .iter()
+        .filter(|part| matches!(part, Docked::Space))
+        .count();
+
+    if taken > room {
+        let programs: Vec<usize> = (0..dock.parts.len())
+            .filter(|place| matches!(dock.parts[*place], Docked::Program(_)))
+            .collect();
+        let of_programs: f32 = programs.iter().map(|place| lengths[*place]).sum();
+        let least = measure.of(fit.icon + 2.0);
+        let most = longest_that_fits(
+            programs.iter().map(|place| lengths[*place]).collect(),
+            room - (taken - of_programs),
+        )
+        .max(least);
+
+        for place in programs {
+            lengths[place] = lengths[place].min(most);
+        }
+    } else if spaces > 0 {
+        let each = (room - taken) / spaces as f32;
+
+        for (length, part) in lengths.iter_mut().zip(&dock.parts) {
+            if matches!(part, Docked::Space) {
+                *length = each;
+            }
+        }
+    }
+
+    let mut start = run.start();
+
+    lengths
+        .into_iter()
+        .zip(gaps.into_iter().chain([0.0]))
+        .map(|(length, gap)| {
+            let from = start.round();
+
+            start += length;
+
+            let segment = Segment {
+                start: from,
+                length: start.round() - from,
+            };
+
+            start += gap;
+            segment
+        })
+        .collect()
+}
+
+fn longest_that_fits(mut lengths: Vec<f32>, room: f32) -> f32 {
+    lengths.sort_by(f32::total_cmp);
+
+    let mut left = room;
+    let count = lengths.len();
+
+    for (place, length) in lengths.iter().enumerate() {
+        let each = left / (count - place) as f32;
+
+        if *length > each {
+            return each.floor();
+        }
+
+        left -= length;
+    }
+
+    f32::MAX
+}
+
+fn gaps<M>(dock: &Dock<M>, measure: &Measure) -> Vec<f32> {
+    dock.parts
+        .windows(2)
+        .map(|pair| {
+            measure.of(match pair {
+                [Docked::Space, _] | [_, Docked::Space] => 0.0,
+                [_, Docked::Halves(_)] | [Docked::Halves(_), _] => BEFORE_THE_HALVES,
+                _ => BETWEEN,
+            })
+        })
+        .collect()
+}
+
+fn lengths<M>(dock: &Dock<M>, fit: &Fit, is_upright: bool, measure: &Measure) -> Vec<f32> {
+    dock.parts
+        .iter()
+        .map(|part| match part {
+            Docked::Space => 0.0,
+            Docked::Knob(_) => measure.of(fit.tile),
+            Docked::Desks(all) => length_of_the_desks(all.len(), is_upright, fit, measure),
+            Docked::Parting => measure.of(1.0).max(1.0) + 2.0 * measure.of(AROUND_A_PARTING),
+            Docked::Program(tile) => length_of_a_program(tile, is_upright, fit, measure),
+            Docked::Small(_) => measure.of(fit.small),
+
+            Docked::Music(music) => {
+                measure.of(AROUND_THE_MUSIC + COVER + 2.0 * BETWEEN)
+                    + measure.of(BUTTON) * music.buttons.len() as f32
+            }
+
+            Docked::Halves(halves) => {
+                let thin = measure.of(1.0).max(1.0);
+                let of_halves: f32 = halves
+                    .iter()
+                    .map(|half| length_of_a_half(half, is_upright, fit, measure))
+                    .sum();
+
+                of_halves + thin * halves.len().saturating_sub(1) as f32
+            }
+        })
+        .collect()
+}
+
+fn length_of_a_program<M>(tile: &Tile<M>, is_upright: bool, fit: &Fit, measure: &Measure) -> f32 {
+    const NARROWEST: f32 = 128.0;
+    const WIDEST: f32 = 200.0;
+
+    if is_upright || !tile.shows_its_name {
+        return measure.of(fit.tile);
+    }
+
+    let count = tile.windows.len();
+    let chip = if count > 1 {
+        wide_of_a_chip(&count.to_string(), measure) + measure.of(BESIDE_A_NAME)
+    } else {
+        0.0
+    };
+    let around = measure.of(BEFORE_AN_ICON + ICON_BESIDE_A_NAME + BESIDE_A_NAME + AFTER_A_NAME);
+
+    (around + measure.width_of(&tile.name).ceil() + chip)
+        .clamp(measure.of(NARROWEST), measure.of(WIDEST))
+}
+
+fn has_its_name<M>(tile: &Tile<M>, length: f32, run: Run, fit: &Fit, measure: &Measure) -> bool {
+    const ROOM_FOR_LETTERS: f32 = 24.0;
+
+    !run.is_upright && tile.shows_its_name && length >= measure.of(fit.tile + ROOM_FOR_LETTERS)
+}
+
+fn length_of_the_desks(count: usize, is_upright: bool, fit: &Fit, measure: &Measure) -> f32 {
+    let (around, between) = around_the_desks(is_upright, fit);
+    let (along, beside_one_another) = if is_upright {
+        (TALL_DESK, DESKS_BESIDE_ONE_ANOTHER)
+    } else {
+        (fit.desk, 1)
+    };
+    let rows = count.div_ceil(beside_one_another);
+
+    measure.of(along) * rows as f32
+        + measure.of(between) * rows.saturating_sub(1) as f32
+        + 2.0 * measure.of(around)
+}
+
+const fn around_the_desks(is_upright: bool, fit: &Fit) -> (f32, f32) {
+    if is_upright || fit.tile < 32.0 {
+        (2.0, 2.0)
+    } else {
+        (4.0, 4.0)
+    }
+}
+
+fn desks_in(pill: Rect, count: usize, run: Run, fit: &Fit, measure: &Measure) -> Vec<Rect> {
+    let (around, between) = around_the_desks(run.is_upright, fit);
+    let (around, between) = (measure.of(around), measure.of(between));
+
+    if !run.is_upright {
+        let side = measure.of(fit.desk);
+
+        return (0..count)
+            .map(|place| {
+                let left = pill.x + around + (side + between) * place as f32;
+
+                Rect::new(left, pill.y, side, pill.height).centered(side, side)
+            })
+            .collect();
+    }
+
+    let wide = ((pill.width - 2.0 * around - between) / 2.0).floor();
+    let tall = measure.of(TALL_DESK);
+
+    (0..count)
+        .map(|place| {
+            let (row, column) = (
+                place / DESKS_BESIDE_ONE_ANOTHER,
+                place % DESKS_BESIDE_ONE_ANOTHER,
+            );
+
+            Rect::new(
+                pill.x + around + (wide + between) * column as f32,
+                pill.y + around + (tall + between) * row as f32,
+                wide,
+                tall,
+            )
+        })
+        .collect()
+}
+
+fn length_of_a_half<M>(half: &Half<M>, is_upright: bool, fit: &Fit, measure: &Measure) -> f32 {
+    let between: f32 = half
+        .parts
+        .iter()
+        .skip(1)
+        .map(|told| measure.of(before_a(told, fit)))
+        .sum();
+    let of_parts: f32 = half
+        .parts
+        .iter()
+        .map(|told| length_of(told, is_upright, fit, measure))
+        .sum();
+
+    of_parts + between + 2.0 * measure.of(fit.beside_a_half)
+}
+
+const fn before_a<M>(told: &Told<M>, fit: &Fit) -> f32 {
+    match told {
+        Told::Count { .. } => BETWEEN,
+        Told::Sign(..) | Told::Lines(..) => fit.between_signs,
+    }
+}
+
+fn length_of<M>(told: &Told<M>, is_upright: bool, fit: &Fit, measure: &Measure) -> f32 {
+    match told {
+        Told::Sign(sign, _) if is_upright || sign.text.is_empty() => measure.of(fit.line),
+
+        Told::Sign(sign, _) => {
+            measure.of(fit.line)
+                + measure.of(BEFORE_A_SHARE)
+                + steady_width(&sign.text, Size::Plain, false, measure)
+        }
+
+        Told::Count { .. } if is_upright => measure.of(COUNT),
+        Told::Count { text, .. } => wide_of_a_count(text, measure),
+
+        Told::Lines(lines, _) if is_upright => sizes_of(lines, true)
+            .into_iter()
+            .map(|size| tall_of_a_line(size, measure))
+            .sum(),
+
+        Told::Lines(lines, _) => lines
+            .iter()
+            .zip(sizes_of(lines, false))
+            .enumerate()
+            .map(|(place, ((line, _), size))| steady_width(line, size, place == 0, measure))
+            .fold(0.0, f32::max),
+    }
+}
+
+fn hint_of<M>(told: &Told<M>) -> Option<(&str, Option<Turned<M, i32>>)> {
+    match told {
+        Told::Sign(sign, hint) => Some((hint, sign.wheeled.clone())),
+        Told::Lines(_, hint) => Some((hint, None)),
+        Told::Count { .. } => None,
+    }
+}
+
+fn sizes_of(lines: &[(String, Tone)], is_upright: bool) -> Vec<Size> {
+    lines
+        .iter()
+        .enumerate()
+        .map(|(place, _)| {
+            if place == 0 && !is_upright {
+                Size::Plain
+            } else {
+                Size::Small
+            }
+        })
+        .collect()
+}
+
+fn tall_of_a_line(size: Size, measure: &Measure) -> f32 {
+    measure.letters(size).height.ceil()
+}
+
+fn steady_width(text: &str, size: Size, is_bold: bool, measure: &Measure) -> f32 {
+    let steady: String = text
+        .chars()
+        .map(|letter| if letter.is_ascii_digit() { '0' } else { letter })
+        .collect();
+
+    measure
+        .width_as(size, is_bold, &steady)
+        .max(measure.width_as(size, is_bold, text))
+        .ceil()
+}
+
+fn wide_of_a_chip(count: &str, measure: &Measure) -> f32 {
+    measure.width_in(Size::Small, count).ceil() + 2.0 * measure.of(BESIDE_A_CHIP)
+}
+
+fn wide_of_a_count(count: &str, measure: &Measure) -> f32 {
+    let text = measure.width_as(Size::Small, true, count).ceil();
+
+    (text + 2.0 * measure.of(BESIDE_A_COUNT)).max(measure.of(COUNT))
+}
+
+fn who_of<M>(tile: &Tile<M>) -> u64 {
+    shuffled(&tile.key)
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::Edge;
+    use vde_widgets::{Icon, Measure, Rect};
+
+    use super::{AROUND, Fit, Run, Segment, laid, round_of_a_bar};
+    use crate::dock::{Dock, Docked, Knob, Tile};
+
+    fn program(name: &str, shows_its_name: bool) -> Docked<()> {
+        Docked::Program(Box::new(Tile {
+            key: name.to_owned(),
+            name: name.to_owned(),
+            shows_its_name,
+            icon: Icon::Window,
+            picture: None,
+            windows: Vec::new(),
+            is_chosen: false,
+            is_put_away: false,
+            is_beginning: false,
+            asks_to_be_seen: false,
+            means: None,
+            menu: None,
+            shuffled: None,
+        }))
+    }
+
+    fn dock(parts: Vec<Docked<()>>) -> Dock<()> {
+        Dock {
+            thick: 48.0,
+            edge: Edge::Bottom,
+            parts,
+        }
+    }
+
+    fn laid_in(dock: &Dock<()>, width: f32) -> Vec<Segment> {
+        let run = Run {
+            is_upright: false,
+            room: Rect::new(4.0, 4.0, width, 40.0),
+        };
+
+        laid(
+            dock,
+            &Fit::of(dock.thick),
+            run,
+            &Measure::like(1.0, 8.0, 17.0),
+        )
+    }
+
+    #[test]
+    fn an_icon_has_as_much_room_on_every_side_and_corners_follow_one_another() {
+        for thick in (32..=96_u8).step_by(4).map(f32::from) {
+            let fit = Fit::of(thick);
+
+            assert!(fit.icon < fit.tile);
+            assert!(fit.small <= fit.tile);
+
+            for side in [fit.icon, fit.line] {
+                assert!((fit.tile - side) % 2.0 == 0.0);
+                assert!((fit.small - fit.line) % 2.0 == 0.0);
+            }
+
+            assert!((fit.round + AROUND - round_of_a_bar(thick)).abs() < f32::EPSILON);
+        }
+    }
+
+    #[test]
+    fn what_comes_after_the_space_ends_where_the_bar_does() {
+        let knob = |leaf| {
+            Docked::Knob(Knob {
+                icon: Icon::Start,
+                told: String::new(),
+                leaf,
+            })
+        };
+        let all = laid_in(
+            &dock(vec![
+                knob("one"),
+                program("a", false),
+                Docked::Space,
+                knob("two"),
+            ]),
+            1000.0,
+        );
+
+        assert_eq!((all[0].start, all[0].length), (4.0, 40.0));
+        assert_eq!((all[1].start, all[1].length), (48.0, 40.0));
+        assert_eq!((all[3].start, all[3].end()), (964.0, 1004.0));
+    }
+
+    #[test]
+    fn names_make_room_for_one_another_before_anything_leaves_the_bar() {
+        let all = |count: usize, width| {
+            let long = "a very long name of a window that goes on and on";
+            let parts = (0..count).map(|_| program(long, true)).collect();
+
+            laid_in(&dock(parts), width)
+        };
+
+        assert!(all(3, 1000.0).iter().all(|one| one.length == 200.0));
+
+        let squeezed = all(10, 1000.0);
+
+        assert!(squeezed.last().unwrap().end() <= 1004.0);
+        assert!(squeezed.iter().all(|one| one.length > 90.0));
+    }
+}

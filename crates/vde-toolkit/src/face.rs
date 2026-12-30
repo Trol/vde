@@ -42,7 +42,8 @@ use crate::{
     extent::Extent,
     news::Lies,
     page::{
-        AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions, Widened, who_of_an_area,
+        AROUND, AROUND_A_DOCK, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions, Widened,
+        who_of_an_area,
     },
     words,
 };
@@ -1279,6 +1280,7 @@ impl<A: App> Face<A> {
                     hovered: self.rests_on.as_ref().map(|(who, _)| *who),
                     swiped: self.swiped(),
                     slides: self.slides(),
+                    is_adrift: self.afloat.is_gliding(),
                     widened: self.widened(),
                     raised: match &self.over {
                         Some(Over::Leaf(open)) => Some(open.name),
@@ -1530,10 +1532,7 @@ const fn around(place: Place) -> (f32, f32) {
         Place::Wallpaper | Place::Cover => (0.0, 0.0),
         Place::Notices | Place::List => (12.0, 12.0),
 
-        Place::Panel { edge, .. } => match edge {
-            Edge::Top | Edge::Bottom => (8.0, 4.0),
-            Edge::Left | Edge::Right => (4.0, 8.0),
-        },
+        Place::Panel { .. } => (AROUND_A_DOCK, AROUND_A_DOCK),
     }
 }
 

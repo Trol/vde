@@ -1,10 +1,14 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender, channel},
+    },
     thread,
 };
 
+use parking_lot::Mutex;
 use vde_core::Picture;
 use vde_programs::{Dress, Entry, Shelf};
 
@@ -34,8 +38,19 @@ enum Ask {
     All,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct Memory(Arc<Mutex<Remembered>>);
+
+#[derive(Clone, Debug, Default)]
+struct Remembered {
+    dress: Dress,
+    known: HashMap<String, Known>,
+    drawings: HashMap<Drawing, Option<Picture>>,
+}
+
 #[derive(Debug)]
 pub struct Faces {
+    memory: Memory,
     known: HashMap<String, Known>,
     drawings: HashMap<Drawing, Option<Picture>>,
     asks: Sender<Ask>,
@@ -47,15 +62,38 @@ impl Known {
     }
 }
 
+impl Memory {
+    fn of(&self, dress: &Dress) -> Remembered {
+        let mut remembered = self.0.lock();
+
+        if remembered.dress != *dress {
+            *remembered = Remembered {
+                dress: dress.clone(),
+                ..Remembered::default()
+            };
+        }
+
+        remembered.clone()
+    }
+}
+
 impl Faces {
-    pub fn found_by(dress: Dress, told: impl Fn(Found) -> bool + Send + 'static) -> Self {
+    pub fn found_by(
+        dress: Dress,
+        memory: Memory,
+        told: impl Fn(Found) -> bool + Send + 'static,
+    ) -> Self {
         let (asks, asked) = channel();
+        let Remembered {
+            known, drawings, ..
+        } = memory.of(&dress);
 
         thread::spawn(move || look_up(&asked, &dress, told));
 
         Self {
-            known: HashMap::new(),
-            drawings: HashMap::new(),
+            memory,
+            known,
+            drawings,
             asks,
         }
     }
@@ -95,6 +133,11 @@ impl Faces {
     }
 
     pub fn learn_a_drawing(&mut self, drawing: Drawing, picture: Option<Picture>) {
+        self.memory
+            .0
+            .lock()
+            .drawings
+            .insert(drawing.clone(), picture.clone());
         self.drawings.insert(drawing, picture);
     }
 
@@ -103,6 +146,11 @@ impl Faces {
     }
 
     pub fn learn(&mut self, program: String, known: Known) {
+        self.memory
+            .0
+            .lock()
+            .known
+            .insert(program.clone(), known.clone());
         self.known.insert(program, known);
     }
 }
@@ -169,14 +217,17 @@ fn look_up(asked: &Receiver<Ask>, dress: &Dress, told: impl Fn(Found) -> bool) {
 mod tests {
     use std::{sync::mpsc::channel, time::Duration};
 
-    use super::{Dress, Faces, Found, Known};
+    use super::{Dress, Faces, Found, Known, Memory};
 
     #[test]
     fn a_program_is_looked_up_once() {
         const PATIENCE: Duration = Duration::from_secs(10);
 
         let (sender, told) = channel();
-        let mut faces = Faces::found_by(Dress::default(), move |found| sender.send(found).is_ok());
+        let memory = Memory::default();
+        let mut faces = Faces::found_by(Dress::default(), memory.clone(), move |found| {
+            sender.send(found).is_ok()
+        });
 
         faces.look_for(["no.such.program", "", "no.such.program"]);
 
@@ -194,5 +245,14 @@ mod tests {
 
         assert!(told.recv_timeout(Duration::from_millis(50)).is_err());
         assert_eq!(faces.id_of("no.such.program"), "no.such.program");
+
+        let after = |dress| Faces::found_by(dress, memory.clone(), |_| true);
+        let light = Dress {
+            is_on_dark: !Dress::default().is_on_dark,
+            ..Dress::default()
+        };
+
+        assert!(after(Dress::default()).of("no.such.program").is_some());
+        assert!(after(light).of("no.such.program").is_none());
     }
 }

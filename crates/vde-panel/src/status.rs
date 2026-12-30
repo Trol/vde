@@ -1,9 +1,9 @@
 use vde_connections::{network, sound};
 use vde_status::{Battery, Device, Link, Mixer, Network, Power, PowerProfiles, Profiles, Sound};
-use vde_toolkit::{Element, Post, Quick, Sign, Tone, widgets::Icon};
+use vde_toolkit::{Post, Sign, Small, Told, Tone, widgets::Icon};
 use vde_words::common;
 
-use crate::{Message, missed, quick, words};
+use crate::{Message, quick, words};
 
 const A_NOTCH: f32 = 0.05;
 
@@ -81,41 +81,7 @@ impl Status {
         }
     }
 
-    pub fn signs(
-        &self,
-        of_the_screens: [Option<(Sign<Message>, String)>; 2],
-        of_the_music: Option<Element<Message>>,
-        bluetooth: Option<(Sign<Message>, String)>,
-        missed: Option<(Sign<Message>, String)>,
-        are_upright: bool,
-    ) -> Vec<Element<Message>> {
-        let [film, lit] = of_the_screens;
-        let told = |(sign, told): (Sign<Message>, String)| {
-            let text = if are_upright {
-                String::new()
-            } else {
-                sign.text
-            };
-
-            Element::Sign(Sign { text, ..sign }).told(told)
-        };
-
-        let of_the_screens = [film, lit].into_iter().flatten().map(told);
-        let missed = missed.map(|missed| told(missed).raises(missed::NAME));
-
-        of_the_screens
-            .chain(of_the_music)
-            .chain(self.sign_of_the_listener())
-            .chain([self.button(bluetooth, are_upright)])
-            .chain(missed)
-            .collect()
-    }
-
-    fn button(
-        &self,
-        bluetooth: Option<(Sign<Message>, String)>,
-        are_upright: bool,
-    ) -> Element<Message> {
+    pub fn signs(&self, bluetooth: Option<(Sign<Message>, String)>) -> Vec<Told<Message>> {
         let network = self
             .network
             .as_ref()
@@ -125,39 +91,24 @@ impl Status {
             .as_ref()
             .and_then(Sound::output)
             .map(|output| (sign_of_the_sound(output), told_of_the_sound(output)));
-        let power = self.power_sign();
 
-        let mut signs: Vec<(Sign<Message>, String)> = [bluetooth, network, sound, power]
+        let mut signs: Vec<Told<Message>> = [bluetooth, network, sound, self.power_sign()]
             .into_iter()
             .flatten()
+            .map(|(sign, told)| Told::Sign(sign, told))
             .collect();
 
         if signs.is_empty() {
-            signs.push((Sign::of(Icon::Sliders), words::quick_settings().to_owned()));
+            signs.push(Told::Sign(
+                Sign::of(Icon::Sliders),
+                words::quick_settings().to_owned(),
+            ));
         }
 
-        let signs = signs
-            .into_iter()
-            .map(|(sign, told)| {
-                let text = if are_upright {
-                    String::new()
-                } else {
-                    sign.text
-                };
-
-                Element::Sign(Sign { text, ..sign }).told(told)
-            })
-            .collect();
-        let held = if are_upright {
-            Element::column(signs)
-        } else {
-            Element::row(signs)
-        };
-
-        Element::from(Quick::Cluster(held)).raises(quick::NAME)
+        signs
     }
 
-    fn sign_of_the_listener(&self) -> Option<Element<Message>> {
+    pub fn sign_of_the_listener(&self) -> Option<Small<Message>> {
         let sound = self.sound.as_ref()?;
         let listener = sound.listeners.first()?;
 
@@ -165,30 +116,29 @@ impl Status {
             .inputs
             .iter()
             .any(|input| input.index == listener.input && input.is_muted);
-        let (sign, told) = if is_muted {
-            let sign = Sign {
-                tone: Tone::Faint,
-                ..Sign::of(Icon::MicrophoneOff)
-            };
-
-            (sign, words::cannot_hear_you(&listener.program))
+        let (icon, tone, told) = if is_muted {
+            (
+                Icon::MicrophoneOff,
+                Tone::Faint,
+                words::cannot_hear_you(&listener.program),
+            )
         } else {
-            let sign = Sign {
-                tone: Tone::Warning,
-                ..Sign::of(Icon::Microphone)
-            };
-
-            (sign, words::using_microphone(&listener.program))
+            (
+                Icon::Microphone,
+                Tone::Warning,
+                words::using_microphone(&listener.program),
+            )
         };
 
-        let sign = Element::Sign(sign).told(told);
-        let sign = if is_muted {
-            sign
-        } else {
-            Quick::Warned(sign).into()
-        };
-
-        Some(sign.raises(quick::NAME))
+        Some(Small {
+            key: "listener".to_owned(),
+            sign: Sign {
+                tone,
+                ..Sign::of(icon)
+            },
+            told,
+            leaf: Some(quick::NAME),
+        })
     }
 
     fn power_sign(&self) -> Option<(Sign<Message>, String)> {

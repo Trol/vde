@@ -453,6 +453,22 @@ fn turn_moving(moving: &Moving, axis: f32, shift: Option<f32>) -> Moving {
             is_held: *is_held,
         },
 
+        Moving::Stretched {
+            who,
+            along,
+            rect: r,
+            tint,
+            radius,
+            is_held,
+        } => Moving::Stretched {
+            who: *who,
+            along: *along,
+            rect: rect(*r),
+            tint: *tint,
+            radius: *radius,
+            is_held: *is_held,
+        },
+
         Moving::Ring {
             who,
             rect: r,

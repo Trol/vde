@@ -139,9 +139,6 @@ pub struct Unlock<M> {
 #[derive(Clone)]
 pub enum Quick<M> {
     Pairs(Vec<Element<M>>),
-    Cluster(Element<M>),
-    Capsule(Element<M>),
-    Warned(Element<M>),
     Rounded(f32, Element<M>),
     Squares(f32, Vec<Square<M>>),
     Boxed(Element<M>),
@@ -194,9 +191,6 @@ impl<M> Quick<M> {
     pub(crate) fn name(&self) -> &str {
         match self {
             Self::Pairs(_) => "Pairs",
-            Self::Cluster(_) => "Cluster",
-            Self::Capsule(_) => "Capsule",
-            Self::Warned(_) => "Warned",
             Self::Rounded(..) => "Rounded",
             Self::Squares(..) => "Squares",
             Self::Boxed(_) => "Boxed",
@@ -222,10 +216,7 @@ impl<M> Quick<M> {
         match self {
             Self::Pairs(all) => all.iter().for_each(done),
 
-            Self::Cluster(inner)
-            | Self::Capsule(inner)
-            | Self::Warned(inner)
-            | Self::Rounded(_, inner)
+            Self::Rounded(_, inner)
             | Self::Boxed(inner)
             | Self::Footed(inner)
             | Self::Arriving(_, inner) => done(inner),

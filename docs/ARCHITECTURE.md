@@ -332,7 +332,7 @@ writes title bars, and those put away are among them, paler. A click or the keys
 button asks it to close, and one dragged onto a desktop goes there. Four fingers up open it and once more the
 menu, four fingers down leave.
 
-**The signs of the panel are one button**, which opens one surface with what plays, a tile for each radio, the night light and do not disturb,
+**The signs of the panel are one half of a plate**, the bell and the clock the other. It opens one surface with what plays, a tile for each radio, the night light and do not disturb,
 the loudness, the brightness, who is using the microphone and the battery. A tile is there only for what the computer has, and
 `vde-connections` gives the pages behind them, which are turned to within that surface. Aeroplane mode switches the radios one by
 one through NetworkManager and BlueZ and keeps in `$XDG_STATE_HOME/vde/aeroplane` which of them were on, so that the same ones
@@ -373,7 +373,8 @@ of `wayland-client` that wait do it the other way round and are not used.
 
 **What the panel shows is the person's choice.** Its parts, their order, its edge and thickness come from the
 settings, and so does whether windows are shown by name or by the icons of their programs, and stacked or not. A
-program is known by its desktop entry, so that one kept on the panel and its windows share a button.
+program is known by its desktop entry, so that one kept on the panel and its windows share a button. Icons that were found are
+kept for the other panels and for one that opens anew at another edge.
 It lies on the first screen, or on the one that is named once that one is there. Days and times are written by `vde-dates` as
 `LC_TIME` has it, wherever they are told.
 
@@ -632,6 +633,10 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper, notices or an overlay. It is
   drawn without a frame. `run_on_every_screen` opens one on each, on those that come later too, and `Ready` keeps the GPU and the fonts for one
   that opens again and again.
+- **The whole bar is one element** (`Element::Dock`). `page/docked.rs` alone knows its measures, which all follow from its
+  thickness, so that every icon has as much room on each side and the corners inside follow those outside. It is laid out along
+  one line, across or upright, and every target reaches over the bar's whole thickness. Tiles are known by a key: `Mover` lets the
+  others slide when one comes or goes, and the mark under the active window glide to the next, with nothing laid out for it.
 - **A panel says that it floats or hides, and the compositor does it.** Only the compositor knows when a window touches the
   panel. It tells one that floats, which then glides to the edge in 200 ms and back, and it slides one that hides off the
   screen itself, with nothing drawn by the panel. `Desk::stays` keeps a panel that hides in sight while a window asks for

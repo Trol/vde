@@ -206,6 +206,7 @@ impl<A: App> Face<A> {
                 hovered: None,
                 swiped: None,
                 slides: 0.0,
+                is_adrift: false,
                 fields: &self.fields,
                 editors: &self.editors,
                 regions: &self.regions,
