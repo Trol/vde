@@ -16,10 +16,6 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [M] `vde-toolkit`: menus and leaves hear fingers, input methods, what is dragged over them and the scale of their own screen, and show the pointer
-  of what lies below it. `Raised::hear` drops all of that.
-- [S] `vde-toolkit`: menus and what is copied name the press that caused them, not whatever came last, which other compositors refuse.
-- [S] `vde-toolkit`: a menu goes along when what it belongs to moves, not only when its size changes.
 - [M] Another card is offered to programs, and takes the pictures of the screen, once the first one is unplugged.
 - [M] A card that refuses one picture for a moment does not cost a screen its HDR, its pointer plane or its variable refresh for good, and
   a screen that fails after its first picture is not lit again without end.
