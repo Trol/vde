@@ -24,7 +24,7 @@ pub fn fill(sheet: &mut Sheet) {
         }),
         sheet.switch(
             "Kinds of programs",
-            "Internet, games and the others beside the programs",
+            "Internet, games and the others down the side",
             |settings| &mut settings.start.shows_kinds,
         ),
         sheet.number(

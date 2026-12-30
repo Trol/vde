@@ -5,6 +5,7 @@ mod editor;
 mod framed;
 mod offers;
 mod plates;
+mod railed;
 mod sights;
 mod table;
 mod tools;
@@ -249,6 +250,7 @@ struct Pen<'a, 'b, M> {
     zooms: Vec<(Rect, Turned<M, Zoom>)>,
     is_in_a_table: bool,
     is_dimmed: bool,
+    is_told_beside: bool,
     holds: Vec<u64>,
     targets: Vec<Target<M>>,
 }
@@ -302,12 +304,14 @@ impl<M: Clone> Page<M> {
         look: &Look<'_>,
         on: &mut Sketch<'_>,
     ) -> Self {
-        let (beside, above) =
-            if matches!(root, Element::Framed(_) | Element::Several(Way::Flush, _)) {
-                (0.0, 0.0)
-            } else {
-                (on.of(look.around.0), on.of(look.around.1))
-            };
+        let (beside, above) = if matches!(
+            root,
+            Element::Framed(_) | Element::Railed(_) | Element::Several(Way::Flush, _)
+        ) {
+            (0.0, 0.0)
+        } else {
+            (on.of(look.around.0), on.of(look.around.1))
+        };
         let width = (view.width - 2.0 * beside).max(1.0);
 
         let tall = tall(root, width, on.measure);
@@ -347,6 +351,7 @@ impl<M: Clone> Page<M> {
             zooms: Vec::new(),
             is_in_a_table: false,
             is_dimmed: false,
+            is_told_beside: false,
             holds: Vec::new(),
             targets: Vec::new(),
         };
@@ -653,6 +658,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             } => self.draw_setting((name, about), control, undo.as_ref(), rect, who),
 
             Element::Framed(frame) => self.draw_the_frame(frame, rect, who),
+            Element::Railed(railed) => self.draw_the_railed(railed, rect, who),
             Element::Rows(all) => self.draw_the_rows(all, ROOMY, rect, who),
             Element::Snug(all) => self.draw_the_rows(all, SNUG, rect, who),
             Element::Offering {
@@ -882,6 +888,13 @@ impl<M: Clone> Pen<'_, '_, M> {
 
                 self.draw(inner, rect, who);
                 self.is_dimmed = outer;
+            }
+
+            Element::AboutBeside(inner) => {
+                let outer = std::mem::replace(&mut self.is_told_beside, true);
+
+                self.draw(inner, rect, who);
+                self.is_told_beside = outer;
             }
 
             Element::Spread => {}
@@ -1643,7 +1656,17 @@ impl<M: Clone> Pen<'_, '_, M> {
                 right -= aside * 0.7;
             }
 
-            if !item.about.is_empty() {
+            if !item.about.is_empty() && self.is_told_beside {
+                let after = self.on.measure.width_of(&item.text).ceil() + aside;
+                let told = Rect {
+                    x: left + after,
+                    width: (right - left - after).max(0.0),
+                    ..rect
+                };
+
+                self.on
+                    .left(told, &item.about, Ink::of(wear.faint, behind).small());
+            } else if !item.about.is_empty() {
                 let told = Rect {
                     x: left,
                     width: ((right - left) * 0.6).max(0.0),
@@ -2209,6 +2232,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Takes(_, inner)
         | Element::Zooms(_, inner)
         | Element::Dimmed(inner)
+        | Element::AboutBeside(inner)
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)
@@ -2301,6 +2325,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Many(_)
         | Element::Middle(_)
         | Element::Framed(_)
+        | Element::Railed(_)
         | Element::Rows(_)
         | Element::Snug(_)
         | Element::Offering { .. }
@@ -2329,13 +2354,14 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         | Element::Takes(_, inner)
         | Element::Zooms(_, inner)
         | Element::Dimmed(inner)
+        | Element::AboutBeside(inner)
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)
         | Element::Shuffled(.., inner) => tall(inner, width, measure),
         Element::Tile(tile) => measure.of(tile.side),
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),
-        Element::Scrolled(..) | Element::Framed(_) => 0.0,
+        Element::Scrolled(..) | Element::Framed(_) | Element::Railed(_) => 0.0,
         Element::Editor(editor) => editor.tall.map_or(0.0, |tall| measure.of(tall)),
         Element::Low(most, _, inner) => tall(inner, width, measure).min(measure.of(*most)),
 
@@ -2490,7 +2516,7 @@ const fn side_of<M>(sign: &Sign<M>) -> f32 {
 
 fn tall_unscrolled<M>(element: &Element<M>, width: f32, measure: &Measure) -> Option<f32> {
     match element.bare() {
-        Element::Framed(_) | Element::Canvas(_) => None,
+        Element::Framed(_) | Element::Railed(_) | Element::Canvas(_) => None,
         Element::Scrolled(_, inner) => tall_unscrolled(inner, width, measure),
 
         Element::Several(Way::Down | Way::Close, all) if all.iter().any(stretches) => {
@@ -2509,7 +2535,9 @@ fn tall_unscrolled<M>(element: &Element<M>, width: f32, measure: &Measure) -> Op
 
 pub fn stretches<M>(element: &Element<M>) -> bool {
     match element.bare() {
-        Element::Scrolled(..) | Element::Framed(_) | Element::Canvas(_) => true,
+        Element::Scrolled(..) | Element::Framed(_) | Element::Railed(_) | Element::Canvas(_) => {
+            true
+        }
         Element::Editor(editor) => editor.tall.is_none(),
         Element::Several(_, all) => all.iter().any(stretches),
 
@@ -2687,7 +2715,7 @@ mod tests {
     use vde_widgets::{Icon, Measure, Rect, Size, Sketch};
 
     use super::{Deed, Look, Page, in_two_lines};
-    use crate::element::{Element, Item, Tone};
+    use crate::element::{Element, Item, Railed, Tone};
 
     const VIEW: Rect = Rect::new(0.0, 40.0, 400.0, 200.0);
 
@@ -2766,6 +2794,38 @@ mod tests {
 
     fn items(count: u8) -> Element<u8> {
         Element::column((0..count).map(item).collect())
+    }
+
+    #[test]
+    fn a_rail_stands_beside_the_body_and_what_rises_from_it_lies_over_both() {
+        let railed = |rising| {
+            Element::railed(Railed {
+                rail: Element::button("a", 1),
+                body: Element::column(vec![Element::button("b", 2), Element::Spread]),
+                rising,
+            })
+        };
+        let closed = page(&railed(None), 0.0);
+        let open = page(&railed(Some(Element::column(vec![item(3)]))), 0.0);
+        let at_the_foot = VIEW.bottom() - 30.0;
+
+        assert_eq!(said(&closed, 20.0, 50.0), Some(1));
+        assert_eq!(said(&closed, 70.0, 50.0), Some(2));
+        assert_eq!(said(&closed, 100.0, at_the_foot), None);
+        assert_eq!(said(&open, 100.0, at_the_foot), Some(3));
+
+        let first = open.beside(None, 1);
+        let second = open.beside(first, 1);
+        let last = open.beside(second, 1);
+        let meant = |who| match open.of(who?)?.deed {
+            Deed::Say(means) => Some(means),
+            _ => None,
+        };
+
+        assert_eq!(
+            [meant(first), meant(second), meant(last)],
+            [Some(2), Some(1), Some(3)]
+        );
     }
 
     #[test]

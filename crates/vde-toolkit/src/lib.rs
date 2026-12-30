@@ -36,8 +36,9 @@ pub use crate::{
     element::{
         Afloat, Aside, BarButton, Button, Canvas, Cell, Choice, Column, Crumb, Dialog, Drawn,
         Drops, Editor, Element, End, Frame, Head, Item, Leads, Leaf, Lettered, Line, Many, Menus,
-        Offer, Offers, Pen, Piece, Placing, Plate, Said, SecretTyping, Setting, Shown, Shuffle,
-        Sight, Sign, Spot, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way, Written, Zoom,
+        Offer, Offers, Pen, Piece, Placing, Plate, Railed, Said, SecretTyping, Setting, Shown,
+        Shuffle, Sight, Sign, Spot, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way, Written,
+        Zoom,
     },
     error::{Error, Result},
     extent::Extent,

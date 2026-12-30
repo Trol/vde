@@ -158,6 +158,7 @@ fn own_programs(found: impl Fn(&str) -> Option<PathBuf>) -> impl Iterator<Item =
             needs: None,
             is_in_a_terminal: false,
             opens: own.opens.iter().map(|&mime| mime.to_owned()).collect(),
+            actions: Vec::new(),
         })
     })
 }

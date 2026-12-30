@@ -1,4 +1,4 @@
-use std::io;
+use std::{io, path::PathBuf};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -9,6 +9,10 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("no program opens {}", path.display())]
+    NothingOpens { path: PathBuf },
+    #[error(transparent)]
+    Programs(#[from] vde_programs::Error),
     #[error(transparent)]
     Toolkit(#[from] vde_toolkit::Error),
 }

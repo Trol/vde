@@ -1274,6 +1274,7 @@ mod tests {
             needs: None,
             is_in_a_terminal: false,
             opens: vec!["text/plain".to_owned()],
+            actions: Vec::new(),
         };
 
         Openers::with(vec![program("First"), program("Second")], &[])

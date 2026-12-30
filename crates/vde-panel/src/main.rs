@@ -4,6 +4,7 @@ mod crew;
 mod emblems;
 mod error;
 mod faces;
+mod files;
 mod hung;
 mod knobs;
 mod menus;
@@ -14,7 +15,7 @@ mod stacks;
 mod start;
 mod status;
 
-use std::{collections::HashMap, process::ExitCode, thread};
+use std::{collections::HashMap, path::PathBuf, process::ExitCode, thread};
 
 use jiff::ZonedDateTime;
 use vde_connections::{
@@ -30,7 +31,7 @@ use vde_status::{
 };
 use vde_toolkit::{
     App, Choice, Desk, Element, Item, Leaf, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
-    config::{Buttons, Part, Settings},
+    config::{Arranged, Buttons, Part, Settings},
     theme::Appearance,
     wayland::{Bell, Choosing, Desks, Knob, Open, OpenWindow, OpenWindows, Summons},
     widgets::{Entry, Icon},
@@ -118,6 +119,8 @@ enum Message {
     Shuffled(String, usize, Shuffle),
     PinToTheMenu(String, bool),
     Start(Asked),
+    Arrange(Arranged),
+    OpenTheFile(PathBuf),
     End(Ending),
     Lock,
     StopTheFilms,
@@ -282,7 +285,12 @@ impl App for Panel {
 
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
         match name {
-            start::NAME => Some(self.start.leaf(&self.settings)),
+            start::NAME => {
+                let today = self.dates.day_in_short(self.now.date());
+
+                Some(self.start.leaf(&self.settings, today))
+            }
+
             bluetooth::NAME => Some(self.teeth.leaf(Message::OpenTheSettings("Bluetooth"))),
 
             missed::NAME => {
@@ -517,10 +525,25 @@ impl App for Panel {
             Message::Begin(program) => self.begin_the(&program, desk),
 
             Message::Start(Asked::First) => {
-                if let Some(program) = self.start.first() {
-                    self.begin_the(&program, desk);
+                if let Some(meant) = self.start.first() {
+                    self.update(meant, desk);
                 }
             }
+
+            Message::Start(Asked::Typed(typed)) => {
+                let post = desk.post();
+
+                self.start.take(Asked::Typed(typed));
+                self.start.seek(move |files| {
+                    post.send(Message::Start(Asked::Found(files)));
+                });
+            }
+
+            Message::Arrange(arranged) => {
+                self.change(|settings| settings.start.arranged = arranged, desk);
+            }
+
+            Message::OpenTheFile(path) => open_the_file(path, desk),
 
             Message::Start(asked) => self.start.take(asked),
 
@@ -1205,6 +1228,17 @@ impl Panel {
 
         Element::at_most(WIDEST, Element::Item(item))
     }
+}
+
+fn open_the_file(path: PathBuf, desk: &mut Desk<Message>) {
+    let (post, environment) = (desk.post(), vde_toolkit::said_to_a_new_program());
+
+    desk.leave_the_leaf();
+    thread::spawn(move || {
+        if let Err(error) = files::open(&path, &environment) {
+            post.send(Message::Failed(error.to_string()));
+        }
+    });
 }
 
 fn thickness_of(settings: &Settings) -> u32 {

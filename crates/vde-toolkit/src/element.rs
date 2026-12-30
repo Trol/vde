@@ -254,6 +254,13 @@ pub struct Frame<M> {
 }
 
 #[derive(Clone)]
+pub struct Railed<M> {
+    pub rail: Element<M>,
+    pub body: Element<M>,
+    pub rising: Option<Element<M>>,
+}
+
+#[derive(Clone)]
 pub struct Spot<M> {
     pub icon: Icon,
     pub text: String,
@@ -539,6 +546,7 @@ pub enum Element<M> {
         undo: Option<M>,
     },
     Framed(Box<Frame<M>>),
+    Railed(Box<Railed<M>>),
     Around((f32, f32), Box<Self>),
     Rows(Vec<Self>),
     Snug(Vec<Self>),
@@ -572,6 +580,7 @@ pub enum Element<M> {
     Takes(Takes<M>, Box<Self>),
     Zooms(Turned<M, Zoom>, Box<Self>),
     Dimmed(Box<Self>),
+    AboutBeside(Box<Self>),
     Stroked(Turned<M, Stroke>, Box<Self>),
     Marked(String, Box<Self>),
     Shuffled(String, Turned<M, Shuffle>, Box<Self>),
@@ -623,6 +632,7 @@ impl<M> fmt::Debug for Element<M> {
             Self::Sign(sign) => named("Sign", &sign.text),
             Self::Setting { name, .. } => named("Setting", name),
             Self::Framed(frame) => formatter.debug_tuple("Framed").field(&frame.body).finish(),
+            Self::Railed(railed) => formatter.debug_tuple("Railed").field(&railed.body).finish(),
             Self::Around(_, inner) => formatter.debug_tuple("Around").field(inner).finish(),
             Self::Rows(all) => formatter.debug_tuple("Rows").field(all).finish(),
             Self::Snug(all) => formatter.debug_tuple("Snug").field(all).finish(),
@@ -684,6 +694,7 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Zooms(_, inner) => formatter.debug_tuple("Zooms").field(inner).finish(),
             Self::Dimmed(inner) => formatter.debug_tuple("Dimmed").field(inner).finish(),
+            Self::AboutBeside(inner) => formatter.debug_tuple("AboutBeside").field(inner).finish(),
             Self::Stroked(_, inner) => formatter.debug_tuple("Stroked").field(inner).finish(),
             Self::Marked(key, inner) => formatter
                 .debug_tuple("Marked")
@@ -903,6 +914,10 @@ impl<M> Element<M> {
         Self::Framed(Box::new(frame))
     }
 
+    pub fn railed(railed: Railed<M>) -> Self {
+        Self::Railed(Box::new(railed))
+    }
+
     pub fn around(across: f32, down: f32, inner: Self) -> Self {
         Self::Around((across, down), Box::new(inner))
     }
@@ -969,6 +984,11 @@ impl<M> Element<M> {
         Self::Dimmed(Box::new(self))
     }
 
+    #[must_use]
+    pub fn about_beside(self) -> Self {
+        Self::AboutBeside(Box::new(self))
+    }
+
     pub(crate) fn bare(&self) -> &Self {
         match self {
             Self::Told(_, inner)
@@ -979,6 +999,7 @@ impl<M> Element<M> {
             | Self::Lettered(_, inner)
             | Self::Zooms(_, inner)
             | Self::Dimmed(inner)
+            | Self::AboutBeside(inner)
             | Self::Shuffled(.., inner) => inner.bare(),
             _ => self,
         }
@@ -999,6 +1020,17 @@ impl<M> Element<M> {
                 let aside = aside.as_ref().map(|aside| &aside.view);
 
                 for part in [aside, head.as_ref(), Some(body), foot.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    part.each_part(done);
+                }
+            }
+
+            Self::Railed(railed) => {
+                let Railed { rail, body, rising } = &**railed;
+
+                for part in [Some(body), Some(rail), rising.as_ref()]
                     .into_iter()
                     .flatten()
                 {
@@ -1028,6 +1060,7 @@ impl<M> Element<M> {
             | Self::Lettered(_, inner)
             | Self::Zooms(_, inner)
             | Self::Dimmed(inner)
+            | Self::AboutBeside(inner)
             | Self::Shuffled(.., inner) => inner.each_part(done),
             _ => {}
         }

@@ -41,6 +41,13 @@ pub struct Entry {
     pub needs: Option<String>,
     pub is_in_a_terminal: bool,
     pub opens: Vec<String>,
+    pub actions: Vec<Action>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Action {
+    pub name: String,
+    pub command: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -103,6 +110,14 @@ impl Entry {
             needs: None,
             is_in_a_terminal: false,
             opens: Vec::new(),
+            actions: Vec::new(),
+        }
+    }
+
+    pub fn doing(&self, action: &Action) -> Self {
+        Self {
+            command: action.command.clone(),
+            ..self.clone()
         }
     }
 
@@ -121,13 +136,7 @@ impl Entry {
         let said = said_in(text);
         let plain = |key: &str| said.get(key).map(|value| unescaped(value));
         let is_so = |key: &str| said.get(key).is_some_and(|value| *value == "true");
-        let of_the_person = |key: &str| {
-            person
-                .languages
-                .iter()
-                .find_map(|language| plain(&format!("{key}[{language}]")))
-                .or_else(|| plain(key))
-        };
+        let of_the_person = |key: &str| said_to_the_person(&said, key, person);
         let names_the_desktop = |key: &str| {
             said.get(key).map(|value| {
                 listed(value, ';')
@@ -161,6 +170,11 @@ impl Entry {
             needs: plain("TryExec"),
             is_in_a_terminal: is_so("Terminal"),
             opens: listed(said.get("MimeType").copied().unwrap_or_default(), ';'),
+            actions: actions_in(
+                text,
+                said.get("Actions").copied().unwrap_or_default(),
+                person,
+            ),
         })
     }
 
@@ -253,10 +267,38 @@ impl Group {
     }
 }
 
+fn actions_in(text: &str, named: &str, person: &Person) -> Vec<Action> {
+    listed(named, ';')
+        .iter()
+        .filter_map(|action| {
+            let said = said_under(text, &format!("[Desktop Action {action}]"));
+
+            Some(Action {
+                name: said_to_the_person(&said, "Name", person)?,
+                command: unescaped(said.get("Exec")?),
+            })
+        })
+        .collect()
+}
+
+fn said_to_the_person(said: &HashMap<&str, &str>, key: &str, person: &Person) -> Option<String> {
+    let plain = |key: &str| said.get(key).map(|value| unescaped(value));
+
+    person
+        .languages
+        .iter()
+        .find_map(|language| plain(&format!("{key}[{language}]")))
+        .or_else(|| plain(key))
+}
+
 fn said_in(text: &str) -> HashMap<&str, &str> {
+    said_under(text, "[Desktop Entry]")
+}
+
+fn said_under<'a>(text: &'a str, heading: &str) -> HashMap<&'a str, &'a str> {
     text.lines()
         .map(str::trim)
-        .skip_while(|line| *line != "[Desktop Entry]")
+        .skip_while(|line| *line != heading)
         .skip(1)
         .take_while(|line| !line.starts_with('['))
         .filter(|line| !line.starts_with('#'))
@@ -319,7 +361,7 @@ fn unescaped(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, Group, Kind, Person};
+    use super::{Action, Entry, Group, Kind, Person};
 
     const EDITOR: &str = "
 [Desktop Entry]
@@ -334,10 +376,22 @@ Icon=accessories-editor
 Categories=Utility;TextEditor;
 Path=/srv
 MimeType=text/plain;
+Actions=new;silent;unnamed;missing;
 
 [Desktop Action new]
 Name=New Window
+Name[it]=Nuova finestra
 Exec=editor --new
+
+[Desktop Action silent]
+Name=Without Command
+
+[Desktop Action unnamed]
+Exec=editor --unnamed
+
+[Desktop Action unlisted]
+Name=Unlisted
+Exec=editor --unlisted
 ";
 
     fn person(locale: &str) -> Person {
@@ -368,7 +422,7 @@ Exec=editor --new
     }
 
     #[test]
-    fn a_program_is_read_without_what_else_it_can_do() {
+    fn a_program_is_read_with_what_else_it_can_do() {
         let entry = Entry::read("editor", EDITOR, &person("en_GB.UTF-8")).unwrap();
 
         assert_eq!(
@@ -386,6 +440,29 @@ Exec=editor --new
                 needs: None,
                 is_in_a_terminal: false,
                 opens: vec!["text/plain".to_owned()],
+                actions: vec![Action {
+                    name: "New Window".to_owned(),
+                    command: "editor --new".to_owned(),
+                }],
+            }
+        );
+    }
+
+    #[test]
+    fn what_else_a_program_can_do_is_started_as_the_program_itself_is() {
+        let entry = Entry::read("editor", EDITOR, &person("it_IT")).unwrap();
+        let [action] = entry.actions.as_slice() else {
+            panic!("one action has a name and a command: {:?}", entry.actions);
+        };
+
+        let done = entry.doing(action);
+
+        assert_eq!(action.name, "Nuova finestra");
+        assert_eq!(
+            done,
+            Entry {
+                command: "editor --new".to_owned(),
+                ..entry.clone()
             }
         );
     }

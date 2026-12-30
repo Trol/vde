@@ -734,7 +734,7 @@ impl Default for Start {
             shows_kinds: true,
             most_used: 6,
             pinned: Vec::new(),
-            width: 700,
+            width: 640,
             height: 580,
         }
     }

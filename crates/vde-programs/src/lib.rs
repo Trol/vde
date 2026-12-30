@@ -12,7 +12,7 @@ mod used;
 pub use crate::{
     beginning::{Beginner, Beginners},
     command::{begin, found, open, run, start},
-    entry::{Entry, Group, Kind},
+    entry::{Action, Entry, Group, Kind},
     error::{Error, Result},
     folders::{own_folder, own_folder_said_in, own_folders},
     icons::{Dress, Icons, Shelf, icon_of, icon_themes, picture_of, pointer_themes},

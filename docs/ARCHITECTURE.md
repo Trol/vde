@@ -322,7 +322,10 @@ It lies on the first screen, or on the one that is named once that one is there.
 
 **Programs are chosen from a menu or by a search**, whichever the person has the Super key open. The menu is a leaf of
 the panel, and the search is `vde-launcher`. The compositor asks for the one that is wanted, and for the other where
-there is none.
+there is none. The menu has a rail down its side for what is pinned, all programs and each kind, and finds programs, pages of the settings and
+files of one's own. Files are walked anew for each thing typed, on a thread of their own that gives up once more is typed, no further than a
+few folders down and for less than half a second, never through a link. What rises from the rail lies inside the menu, as a menu of its own
+would close it.
 
 **The launcher waits with everything ready**, and is asked for by the Super key alone. What is typed
 before it is shown is kept and typed into it, and is lost if it never comes: it is never typed into the window

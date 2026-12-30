@@ -244,6 +244,7 @@ mod tests {
             needs: None,
             is_in_a_terminal: false,
             opens: Vec::new(),
+            actions: Vec::new(),
         }
     }
 
