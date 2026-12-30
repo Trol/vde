@@ -184,7 +184,11 @@ wayland-protocols-misc = { version = "0.3.12", default-features = false }
 wayland-protocols-wlr = { version = "0.3.12", default-features = false }
 wayland-scanner = { version = "0.31.11", default-features = false }
 wayland-server = { version = "0.31.14", default-features = false }
-x11rb = { version = "0.14.0", default-features = false, features = ["composite", "xfixes"] }
+x11rb = {
+    version = "0.14.0",
+    default-features = false,
+    features = ["composite", "res", "sync", "xfixes"]
+}
 xcursor = { version = "0.3.12", default-features = false }
 zbus = { version = "6.11.0", default-features = false, features = ["default-rt", "proxy"] }
 zeno = { version = "0.3.3", default-features = false, features = ["eval", "std"] }

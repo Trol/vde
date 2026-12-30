@@ -138,6 +138,19 @@
       <description summary="lets the person resize it with the button that is held"/>
       <arg name="edges" type="uint" enum="edge"/>
     </request>
+    <request name="pong">
+      <description summary="it answered, or is a program that cannot be asked">
+        Follows every ping: once the program has answered it, or at once where its program does not say that it answers.
+      </description>
+      <arg name="serial" type="uint"/>
+    </request>
+    <event name="ping">
+      <description summary="asks whether the program still answers"/>
+      <arg name="serial" type="uint"/>
+    </event>
+    <event name="end">
+      <description summary="the person ends the program, which does not answer"/>
+    </event>
     <event name="configure">
       <description summary="where the X window is to lie, and how large it is to be unless both are nothing"/>
       <arg name="x" type="int"/>

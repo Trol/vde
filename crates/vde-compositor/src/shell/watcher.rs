@@ -414,11 +414,7 @@ impl Shell {
                     State::Behind
                 };
 
-                let is_hung = self
-                    .surfaces
-                    .get(&toplevel.surface)
-                    .and_then(|surface| surface.raw.client())
-                    .is_some_and(|client| self.pulses.is_hung(&client.id()));
+                let is_hung = self.is_unanswering(*id);
 
                 Some((
                     *id,

@@ -13,6 +13,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backen
 
 use super::{
     Shell,
+    answering::Whose,
     icons::WindowIcon,
     returning::Found,
     screens::Screen,
@@ -138,6 +139,13 @@ impl Toplevel {
 
     pub const fn is_of_x11(&self) -> bool {
         matches!(self.voice, Voice::X11(_))
+    }
+
+    pub const fn of_x11(&self) -> Option<&VdeX11WindowV1> {
+        match &self.voice {
+            Voice::Wayland { .. } => None,
+            Voice::X11(raw) => Some(raw),
+        }
     }
 
     pub fn hears_when_unseen(&self) -> bool {
@@ -740,7 +748,9 @@ impl Dispatch<XdgWmBase, ()> for Shell {
                 data.init(id, raw.clone());
             }
 
-            xdg_wm_base::Request::Pong { serial } => shell.has_answered(client, serial),
+            xdg_wm_base::Request::Pong { serial } => {
+                shell.has_answered(&Whose::Program(client.id()), serial);
+            }
 
             xdg_wm_base::Request::GetXdgSurface { id, surface } => {
                 shell.pulses.meet(client, raw);

@@ -3,6 +3,7 @@ mod desktop;
 mod error;
 mod looks;
 mod manager;
+mod pace;
 mod selections;
 mod server;
 mod told;
@@ -41,7 +42,7 @@ fn done() -> Result<()> {
         .map_err(|source| Error::Sockets { source })?;
 
     loop {
-        while !desktop.wait_with([(door.as_fd(), PollFlags::IN)])? {}
+        while !desktop.wait_with([(door.as_fd(), PollFlags::IN)], None)? {}
 
         match serves(&display, &door, &mut desktop) {
             Ok(()) => tracing::info!("the last X11 program is gone, and so is the X server"),

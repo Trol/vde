@@ -24,6 +24,8 @@ pub struct Told {
     pub wants_the_keys: bool,
     pub takes_the_keys_itself: bool,
     pub closes_when_asked: bool,
+    pub answers_pings: bool,
+    pub counter: Option<u32>,
     pub is_urgent: bool,
     pub icon: Option<Icon>,
 }
@@ -77,6 +79,7 @@ pub fn read(
     let motif = ask(atoms._MOTIF_WM_HINTS)?;
     let margins = ask(atoms._GTK_FRAME_EXTENTS)?;
     let states = ask(atoms._NET_WM_STATE)?;
+    let counters = ask(atoms._NET_WM_SYNC_REQUEST_COUNTER)?;
     let icon = connection.get_property(
         false,
         window,
@@ -91,6 +94,10 @@ pub fn read(
     let protocols = numbers(answered(protocols)?);
     let kinds = numbers(answered(kinds)?);
     let states = numbers(answered(states)?);
+    let counter = counter_in(
+        &numbers(answered(counters)?),
+        protocols.contains(&atoms._NET_WM_SYNC_REQUEST),
+    );
     let hints = numbers(answered(hints)?);
     let (least, most) = bounds_in(&numbers(answered(sizes)?));
     let margins = margins_in(&numbers(answered(margins)?));
@@ -137,10 +144,19 @@ pub fn read(
         wants_the_keys,
         takes_the_keys_itself: protocols.contains(&atoms.WM_TAKE_FOCUS),
         closes_when_asked: protocols.contains(&atoms.WM_DELETE_WINDOW),
+        answers_pings: protocols.contains(&atoms._NET_WM_PING),
+        counter,
         is_urgent: is_urgent || states.contains(&atoms._NET_WM_STATE_DEMANDS_ATTENTION),
         states,
         icon: icon_in(&numbers(answered(icon)?)),
     })
+}
+
+fn counter_in(counters: &[u32], is_to_be_used: bool) -> Option<u32> {
+    counters
+        .first()
+        .copied()
+        .filter(|counter| is_to_be_used && *counter != 0)
 }
 
 fn icon_in(numbers: &[u32]) -> Option<Icon> {
@@ -296,8 +312,17 @@ fn keys_and_urgency_in(hints: &[u32]) -> (bool, bool) {
 #[cfg(test)]
 mod tests {
     use super::{
-        bounds_in, class_in, icon_in, is_bare_by, keys_and_urgency_in, margins_in, shortened,
+        bounds_in, class_in, counter_in, icon_in, is_bare_by, keys_and_urgency_in, margins_in,
+        shortened,
     };
+
+    #[test]
+    fn a_counter_of_drawn_sizes_is_heeded_only_where_the_program_says_it_keeps_one() {
+        assert_eq!(counter_in(&[7, 8], true), Some(7));
+        assert_eq!(counter_in(&[7], false), None);
+        assert_eq!(counter_in(&[0], true), None);
+        assert_eq!(counter_in(&[], true), None);
+    }
 
     #[test]
     fn a_window_says_its_bounds_only_where_it_means_them() {

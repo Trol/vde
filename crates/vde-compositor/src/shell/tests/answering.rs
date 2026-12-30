@@ -43,7 +43,7 @@ fn types_a_letter(desk: &mut Desk, at: u64) {
     );
 }
 
-fn are_hung(panel: &Program) -> Vec<bool> {
+pub fn are_hung(panel: &Program) -> Vec<bool> {
     panel
         .heard
         .windows

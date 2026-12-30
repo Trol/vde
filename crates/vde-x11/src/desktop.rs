@@ -1,10 +1,13 @@
-use std::os::{
-    fd::{AsFd, BorrowedFd, OwnedFd},
-    unix::net::UnixStream,
+use std::{
+    os::{
+        fd::{AsFd, BorrowedFd, OwnedFd},
+        unix::net::UnixStream,
+    },
+    time::Duration,
 };
 
 use rustix::{
-    event::{PollFd, PollFlags, poll},
+    event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
 };
 use vde_protocol::x11::client::{
@@ -58,6 +61,8 @@ pub enum Wish {
     },
     Is(State),
     Closes,
+    Pings(u32),
+    Ends,
 }
 
 #[derive(Debug, Default)]
@@ -264,6 +269,7 @@ impl Desktop {
     pub fn wait_with<'a>(
         &mut self,
         others: impl IntoIterator<Item = (BorrowedFd<'a>, PollFlags)>,
+        patience: Option<Duration>,
     ) -> Result<bool> {
         self.queue
             .dispatch_pending(&mut self.heard)
@@ -287,8 +293,10 @@ impl Desktop {
                 .map(|(other, flags)| PollFd::from_borrowed_fd(other, flags)),
         );
 
+        let patience = patience.and_then(|patience| Timespec::try_from(patience).ok());
+
         loop {
-            match poll(&mut polled, None) {
+            match poll(&mut polled, patience.as_ref()) {
                 Ok(_) => break,
                 Err(Errno::INTR) => {}
 
@@ -470,6 +478,8 @@ impl Dispatch<VdeX11WindowV1, u32> for Heard {
             }
 
             vde_x11_window_v1::Event::Close => Wish::Closes,
+            vde_x11_window_v1::Event::Ping { serial } => Wish::Pings(serial),
+            vde_x11_window_v1::Event::End => Wish::Ends,
             _ => return,
         };
 

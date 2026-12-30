@@ -1,23 +1,30 @@
 use std::{
     collections::{BTreeSet, HashMap},
+    fs,
     os::{
         fd::{AsFd, OwnedFd},
         unix::net::UnixStream,
     },
+    process,
+    time::Instant,
 };
 
 use rustix::{
     event::PollFlags,
     fs::{MemfdFlags, memfd_create},
     io::Errno,
+    process::{Pid, Signal, kill_process},
 };
 use vde_protocol::x11::client::vde_x11_window_v1::{Edge, Manner, State, VdeX11WindowV1};
 use x11rb::{
     COPY_DEPTH_FROM_PARENT, CURRENT_TIME, NONE,
     connection::Connection as _,
+    errors::ReplyError,
     protocol::{
         Event,
         composite::{ConnectionExt as _, Redirect},
+        res::{ClientIdMask, ClientIdSpec, ConnectionExt as _},
+        sync::{ChangeAlarmAux, ConnectionExt as _, CreateAlarmAux, Int64, TESTTYPE, VALUETYPE},
         xfixes::{ClientDisconnectFlags, ConnectionExt as _},
         xproto::{
             Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigWindow,
@@ -35,6 +42,7 @@ use crate::{
     desktop::{Desktop, Free, Shelf, Wish},
     error::{Error, Result},
     looks::Dress,
+    pace::{Pace, Step},
     selections::Selections,
     told::{self, Icon, Told},
 };
@@ -44,11 +52,18 @@ const IS_NORMAL: u32 = 1;
 const IS_ICONIC: u32 = 3;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Area {
-    x: i32,
-    y: i32,
-    width: u32,
-    height: u32,
+pub struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug)]
+struct Paced {
+    counter: u32,
+    alarm: u32,
+    pace: Pace,
 }
 
 #[derive(Debug)]
@@ -59,6 +74,7 @@ struct Known {
     serial: Option<(u32, u32)>,
     told: Option<Told>,
     is: State,
+    paced: Option<Paced>,
 }
 
 #[derive(Debug)]
@@ -97,6 +113,7 @@ impl Known {
             serial: None,
             told: None,
             is: State::empty(),
+            paced: None,
         }
     }
 
@@ -135,6 +152,7 @@ impl Manager {
             .check()?;
         x11.composite_redirect_subwindows(root, Redirect::MANUAL)?
             .check()?;
+        x11.sync_initialize(3, 1)?.reply()?;
         x11.create_window(
             COPY_DEPTH_FROM_PARENT,
             sign,
@@ -202,6 +220,7 @@ impl Manager {
             atoms._NET_SUPPORTING_WM_CHECK,
             atoms._NET_WM_MOVERESIZE,
             atoms._NET_WM_NAME,
+            atoms._NET_WM_PING,
             atoms._NET_WM_STATE,
             atoms._NET_WM_STATE_ABOVE,
             atoms._NET_WM_STATE_DEMANDS_ATTENTION,
@@ -211,6 +230,7 @@ impl Manager {
             atoms._NET_WM_STATE_MAXIMIZED_HORZ,
             atoms._NET_WM_STATE_MAXIMIZED_VERT,
             atoms._NET_WM_STATE_MODAL,
+            atoms._NET_WM_SYNC_REQUEST,
             atoms._NET_WM_WINDOW_TYPE,
             atoms._NET_WORKAREA,
             atoms._GTK_FRAME_EXTENTS,
@@ -287,6 +307,7 @@ impl Manager {
                 self.says_what_is_free(free)?;
             }
 
+            self.gives_up_on_the_slow()?;
             self.passes_on_what_is_copied(desktop)?;
             self.x11.flush()?;
 
@@ -297,10 +318,18 @@ impl Manager {
 
             let x11 = (self.x11.stream().as_fd(), PollFlags::IN);
 
+            let patience = self
+                .windows
+                .values()
+                .filter_map(|known| known.paced.as_ref()?.pace.due())
+                .min()
+                .map(|due| due.saturating_duration_since(Instant::now()));
+
             desktop.wait_with(
                 std::iter::once(x11)
                     .chain(self.dress.waits_for())
                     .chain(self.selections.waits_for()),
+                patience,
             )?;
         }
     }
@@ -392,6 +421,10 @@ impl Manager {
 
             Event::UnmapNotify(gone) => self.takes_away(gone.window)?,
 
+            Event::SyncAlarmNotify(alarm) => {
+                self.is_counted(alarm.alarm, whole(alarm.counter_value))?;
+            }
+
             Event::DestroyNotify(gone) => {
                 self.takes_away(gone.window)?;
                 self.windows.remove(&gone.window);
@@ -463,6 +496,7 @@ impl Manager {
             atoms._NET_WM_WINDOW_TYPE,
             atoms._MOTIF_WM_HINTS,
             atoms._GTK_FRAME_EXTENTS,
+            atoms._NET_WM_SYNC_REQUEST_COUNTER,
         ]
         .contains(&atom)
     }
@@ -538,6 +572,8 @@ impl Manager {
         if let Some(raw) = known.raw.take() {
             raw.destroy();
         }
+
+        self.stops_pacing(window)?;
 
         if self.focused == Some(window) {
             self.focused = None;
@@ -749,14 +785,33 @@ impl Manager {
         Ok(())
     }
 
+    fn has_answered(&self, serial: u32, window: Window) {
+        if let Some(raw) = self
+            .windows
+            .get(&window)
+            .and_then(|known| known.raw.as_ref())
+        {
+            raw.pong(serial);
+        }
+    }
+
     fn is_asked(&mut self, message: &ClientMessageEvent) -> Result<()> {
         const IN_THE_ROW: u32 = 0;
 
         let atoms = self.atoms;
+        let data = message.data.as_data32();
+
+        if message.window == self.root
+            && message.type_ == atoms.WM_PROTOCOLS
+            && data[0] == atoms._NET_WM_PING
+        {
+            self.has_answered(data[1], data[2]);
+            return Ok(());
+        }
+
         let Some(known) = self.windows.get_mut(&message.window) else {
             return Ok(());
         };
-        let data = message.data.as_data32();
         let kind = message.type_;
 
         if kind == atoms.WL_SURFACE_SERIAL {
@@ -816,29 +871,262 @@ impl Manager {
         match wish {
             Wish::Closes => self.closes(window),
             Wish::Is(states) => self.is_now(window, states),
+            Wish::Pings(serial) => self.pings(window, serial),
+            Wish::Ends => self.ends(window),
 
             Wish::Lies { at: (x, y), size } => {
                 let Some(known) = self.windows.get_mut(&window) else {
                     return Ok(());
                 };
-                let before = known.lies;
+                let before = known
+                    .paced
+                    .as_ref()
+                    .map_or(known.lies, |paced| paced.pace.wanted());
                 let (width, height) = size.unwrap_or((before.width, before.height));
 
-                known.lies = Area {
+                let wanted = Area {
                     x,
                     y,
                     width,
                     height,
                 };
 
-                if known.lies == before {
+                if wanted == before {
                     return self.says_where_it_lies(window);
                 }
 
-                self.x11.configure_window(window, &known.lies.aux())?;
-                Ok(())
+                self.goes_to(window, wanted)
             }
         }
+    }
+
+    fn goes_to(&mut self, window: Window, to: Area) -> Result<()> {
+        self.paces(window, to)?;
+
+        let Some(known) = self.windows.get_mut(&window) else {
+            return Ok(());
+        };
+        let step = match &mut known.paced {
+            Some(paced) => paced.pace.goes_to(to, Instant::now()),
+            None => Some(Step { to, drawn_at: None }),
+        };
+
+        match step {
+            Some(step) => self.takes(window, step),
+            None => Ok(()),
+        }
+    }
+
+    fn paces(&mut self, window: Window, to: Area) -> Result<()> {
+        let Some(known) = self.windows.get(&window) else {
+            return Ok(());
+        };
+        let counter = known
+            .told
+            .as_ref()
+            .and_then(|told| told.counter)
+            .filter(|_| known.raw.is_some() && !known.is_loose);
+
+        if known.paced.as_ref().map(|paced| paced.counter) == counter {
+            return Ok(());
+        }
+
+        let lies = known.lies;
+
+        self.stops_pacing(window)?;
+
+        let Some(counter) = counter.filter(|_| (to.width, to.height) != (lies.width, lies.height))
+        else {
+            return Ok(());
+        };
+
+        let value = match self.x11.sync_query_counter(counter)?.reply() {
+            Ok(reply) => whole(reply.counter_value),
+            Err(ReplyError::X11Error(_)) => return Ok(()),
+            Err(ReplyError::ConnectionError(error)) => return Err(error.into()),
+        };
+        let alarm = self.x11.generate_id()?;
+
+        self.x11.sync_create_alarm(
+            alarm,
+            &CreateAlarmAux::new()
+                .counter(counter)
+                .value_type(VALUETYPE::ABSOLUTE)
+                .value(halves(value.wrapping_add(1)))
+                .test_type(TESTTYPE::POSITIVE_COMPARISON)
+                .delta(halves(1))
+                .events(1),
+        )?;
+
+        if let Some(known) = self.windows.get_mut(&window) {
+            known.paced = Some(Paced {
+                counter,
+                alarm,
+                pace: Pace::from(value, lies),
+            });
+        }
+
+        Ok(())
+    }
+
+    fn stops_pacing(&mut self, window: Window) -> Result<()> {
+        let Some(paced) = self
+            .windows
+            .get_mut(&window)
+            .and_then(|known| known.paced.take())
+        else {
+            return Ok(());
+        };
+
+        self.x11.sync_destroy_alarm(paced.alarm)?;
+        self.may_be_shown(window, true)
+    }
+
+    fn may_be_shown(&self, window: Window, may: bool) -> Result<()> {
+        self.says_number(window, self.atoms._XWAYLAND_ALLOW_COMMITS, may.into())
+    }
+
+    fn takes(&mut self, window: Window, Step { to, drawn_at }: Step) -> Result<()> {
+        if let Some(value) = drawn_at {
+            let Int64 { hi, lo } = halves(value);
+            let asked = [
+                self.atoms._NET_WM_SYNC_REQUEST,
+                CURRENT_TIME,
+                lo,
+                hi as u32,
+                0,
+            ];
+
+            self.may_be_shown(window, false)?;
+
+            if let Some(paced) = self
+                .windows
+                .get(&window)
+                .and_then(|known| known.paced.as_ref())
+            {
+                self.x11.sync_change_alarm(
+                    paced.alarm,
+                    &ChangeAlarmAux::new()
+                        .value_type(VALUETYPE::ABSOLUTE)
+                        .value(halves(value))
+                        .test_type(TESTTYPE::POSITIVE_COMPARISON)
+                        .delta(halves(1)),
+                )?;
+            }
+
+            self.sends(window, asked)?;
+        }
+
+        if let Some(known) = self.windows.get_mut(&window) {
+            known.lies = to;
+        }
+
+        self.x11.configure_window(window, &to.aux())?;
+        Ok(())
+    }
+
+    fn goes_on(&mut self, window: Window, next: Option<Step>) -> Result<()> {
+        self.may_be_shown(window, true)?;
+
+        match next {
+            Some(step) => {
+                self.x11.get_input_focus()?.reply()?;
+                self.takes(window, step)
+            }
+
+            None => Ok(()),
+        }
+    }
+
+    fn is_counted(&mut self, alarm: u32, counted: i64) -> Result<()> {
+        let now = Instant::now();
+        let drawn = self.windows.iter_mut().find_map(|(window, known)| {
+            let paced = known.paced.as_mut().filter(|paced| paced.alarm == alarm)?;
+
+            Some((*window, paced.pace.is_drawn(counted, now)?))
+        });
+
+        match drawn {
+            Some((window, next)) => self.goes_on(window, next),
+            None => Ok(()),
+        }
+    }
+
+    fn gives_up_on_the_slow(&mut self) -> Result<()> {
+        let now = Instant::now();
+        let given_up: Vec<(Window, Option<Step>)> = self
+            .windows
+            .iter_mut()
+            .filter_map(|(window, known)| {
+                Some((*window, known.paced.as_mut()?.pace.gives_up(now)?))
+            })
+            .collect();
+
+        for (window, next) in given_up {
+            self.goes_on(window, next)?;
+        }
+
+        Ok(())
+    }
+
+    fn pings(&self, window: Window, serial: u32) -> Result<()> {
+        let answers = self
+            .windows
+            .get(&window)
+            .and_then(|known| known.told.as_ref())
+            .is_some_and(|told| told.answers_pings);
+
+        if answers {
+            self.sends(window, [self.atoms._NET_WM_PING, serial, window, 0, 0])
+        } else {
+            self.has_answered(serial, window);
+            Ok(())
+        }
+    }
+
+    fn ends(&self, window: Window) -> Result<()> {
+        if let Some(process) = self.process_of(window)?
+            && let Err(errno) = kill_process(process, Signal::KILL)
+        {
+            tracing::warn!(%errno, "a program that does not answer was not ended");
+        }
+
+        self.x11.kill_client(window)?;
+        Ok(())
+    }
+
+    fn process_of(&self, window: Window) -> Result<Option<Pid>> {
+        const LONGEST_NAME: u32 = 64;
+
+        let machine = self
+            .x11
+            .get_property(
+                false,
+                window,
+                AtomEnum::WM_CLIENT_MACHINE,
+                AtomEnum::ANY,
+                0,
+                LONGEST_NAME,
+            )?
+            .reply();
+        let asked = [ClientIdSpec {
+            client: window,
+            mask: ClientIdMask::LOCAL_CLIENT_PID,
+        }];
+        let known = self.x11.res_query_client_ids(&asked)?.reply();
+
+        let (machine, known) = match (machine, known) {
+            (Ok(machine), Ok(known)) => (machine, known),
+            (Err(ReplyError::ConnectionError(error)), _)
+            | (_, Err(ReplyError::ConnectionError(error))) => return Err(error.into()),
+            _ => return Ok(None),
+        };
+        let here = fs::read("/proc/sys/kernel/hostname").unwrap_or_default();
+        let process = known.ids.iter().find_map(|id| id.value.first().copied());
+
+        Ok(process
+            .filter(|process| is_to_be_killed(*process, &machine.value, &here))
+            .and_then(|process| Pid::from_raw(i32::try_from(process).ok()?)))
     }
 
     fn is_now(&mut self, window: Window, states: State) -> Result<()> {
@@ -943,12 +1231,11 @@ impl Manager {
     }
 
     fn asks(&self, window: Window, what: Atom) -> Result<()> {
-        let message = ClientMessageEvent::new(
-            32,
-            window,
-            self.atoms.WM_PROTOCOLS,
-            [what, CURRENT_TIME, 0, 0, 0],
-        );
+        self.sends(window, [what, CURRENT_TIME, 0, 0, 0])
+    }
+
+    fn sends(&self, window: Window, asked: [u32; 5]) -> Result<()> {
+        let message = ClientMessageEvent::new(32, window, self.atoms.WM_PROTOCOLS, asked);
 
         self.x11
             .send_event(false, window, EventMask::NO_EVENT, message)?;
@@ -969,6 +1256,30 @@ impl Manager {
             Ok(())
         }
     }
+}
+
+fn halves(value: i64) -> Int64 {
+    Int64 {
+        hi: (value >> 32) as i32,
+        lo: value as u32,
+    }
+}
+
+fn whole(Int64 { hi, lo }: Int64) -> i64 {
+    i64::from(hi) << 32 | i64::from(lo)
+}
+
+fn is_to_be_killed(process: u32, machine: &[u8], here: &[u8]) -> bool {
+    let name = |name: &[u8]| {
+        name.split(|byte| *byte == 0)
+            .next()
+            .unwrap_or_default()
+            .trim_ascii()
+            .to_vec()
+    };
+    let here = name(here);
+
+    process > 1 && process != process::id() && !here.is_empty() && name(machine) == here
 }
 
 fn ends_without_programs(x11: &RustConnection) -> Result<()> {
@@ -1081,8 +1392,27 @@ fn latest(wishes: Vec<(Window, Wish)>) -> Vec<(Window, Wish)> {
 mod tests {
     use vde_protocol::x11::client::vde_x11_window_v1::{Edge, State};
 
-    use super::{Way, latest, way_of};
+    use super::{Way, halves, is_to_be_killed, latest, way_of, whole};
     use crate::desktop::Wish;
+
+    #[test]
+    fn only_a_program_of_this_machine_that_is_not_the_window_manager_is_killed() {
+        let other = std::process::id() + 1;
+
+        assert!(is_to_be_killed(other, b"here\0", b"here\n"));
+        assert!(!is_to_be_killed(other, b"there", b"here\n"));
+        assert!(!is_to_be_killed(other, b"", b"here\n"));
+        assert!(!is_to_be_killed(other, b"", b""));
+        assert!(!is_to_be_killed(1, b"here", b"here"));
+        assert!(!is_to_be_killed(std::process::id(), b"here", b"here"));
+    }
+
+    #[test]
+    fn a_count_of_the_x_server_is_whole_again_from_its_halves() {
+        for value in [0, 1, -1, i64::from(u32::MAX) + 5, i64::MIN, i64::MAX] {
+            assert_eq!(whole(halves(value)), value);
+        }
+    }
 
     #[test]
     fn only_the_last_place_of_many_is_followed_and_no_size_is_lost() {

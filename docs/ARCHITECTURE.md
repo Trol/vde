@@ -801,6 +801,13 @@ a session without such programs pays for a socket.
 - **To the compositor they are windows like others.** `Voice` in `shell/window.rs` says who is spoken to, `shell/x11.rs`
   turns what X11 says into title, bounds, state and family. Menus and hints are loose surfaces that lie where the
   program puts them.
+- **A program that says when it has drawn a size is waited for, and a hung one is not.** Where a window keeps a
+  `_NET_WM_SYNC_REQUEST` counter, `vde-x11` asks it to count when it has drawn, has Xwayland hold its commits back meanwhile
+  (`_XWAYLAND_ALLOW_COMMITS`) and keeps the sizes that come until then, of which only the last is taken. After half a second
+  it goes on without, until the window counts again. The compositor waits for nothing.
+- **A window that does not answer is one window**, not the X server: its pulse is kept by the window, asked by `_NET_WM_PING`,
+  and ending it is left to `vde-x11`, which kills the process the X server says is at the other end, where it runs on this
+  machine, and cuts its connection.
 - **A size is believed once it is drawn.** A window is told where it lies whenever that changes, since X11 programs place
   their menus by the screen, and what it asks for on its own meanwhile is not taken for a wish.
 - **On a scaled screen the X server is a desk of real pixels.** Its density is the largest scale of all screens, so that X11

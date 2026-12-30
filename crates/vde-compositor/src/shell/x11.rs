@@ -17,6 +17,7 @@ use wayland_server::{
 
 use super::{
     Shell,
+    answering::Whose,
     density::Density,
     icons::WindowIcon,
     moving::{Cast, Kind, Who},
@@ -723,6 +724,8 @@ impl Shell {
             surface.role = Some(Role::X11);
         }
 
+        self.pulses.forget(window);
+
         if known.is_loose {
             self.is_stale = true;
         } else {
@@ -918,6 +921,10 @@ impl Dispatch<VdeX11WindowV1, WindowId> for Shell {
             } => next.lies = Rect::new(place(x), place(y), length(width), length(height)),
 
             vde_x11_window_v1::Request::Done => shell.describe(*window, false),
+
+            vde_x11_window_v1::Request::Pong { serial } => {
+                shell.has_answered(&Whose::Window(*window), serial);
+            }
 
             vde_x11_window_v1::Request::Wants {
                 state: WEnum::Value(state),

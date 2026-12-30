@@ -1,6 +1,10 @@
-use std::os::{fd::AsFd, unix::net::UnixStream};
+use std::{
+    os::{fd::AsFd, unix::net::UnixStream},
+    time::Duration,
+};
 
 use vde_core::{Point, Rect, Scale, Size};
+use vde_input::Input;
 use vde_protocol::x11::client::{
     vde_x11_v1::{self, VdeX11V1},
     vde_x11_window_v1::{self, Manner, State, VdeX11WindowV1},
@@ -17,7 +21,9 @@ use wayland_protocols::{
     },
 };
 
-use super::{Desk, Guest, Heard, Pointed, Program, screen};
+use super::{
+    Desk, Guest, Heard, LETTER, Pointed, Program, answering::are_hung, screen, watcher::watching,
+};
 use crate::shell::{density::Density, frames::Bars, surface::SurfaceId};
 
 const SERIAL: u32 = 7;
@@ -32,6 +38,8 @@ pub struct Notes {
     lies: Vec<Rect>,
     states: Vec<State>,
     closes: usize,
+    pings: Vec<u32>,
+    ends: usize,
 }
 
 struct Old {
@@ -88,6 +96,8 @@ impl Dispatch<VdeX11WindowV1, ()> for Heard {
             }
 
             vde_x11_window_v1::Event::Close => heard.of_x11.closes += 1,
+            vde_x11_window_v1::Event::Ping { serial } => heard.of_x11.pings.push(serial),
+            vde_x11_window_v1::Event::End => heard.of_x11.ends += 1,
             _ => {}
         }
     }
@@ -579,4 +589,59 @@ fn what_a_program_of_wayland_shows_and_hears_is_untouched_by_the_density() {
     );
 
     drop(surface);
+}
+
+#[test]
+fn a_window_of_x11_that_leaves_a_ping_unanswered_is_hung_alone_until_it_answers() {
+    let mut old = Old::new();
+    let mut panel = watching(&mut old.desk);
+
+    let (first, _first) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+
+    old.desk.shell.time_is(Duration::from_secs(1));
+    old.desk.shell.hear(
+        Input::Key {
+            code: LETTER,
+            is_pressed: true,
+        },
+        Duration::from_secs(1),
+    );
+    old.talk();
+
+    let serial = *old.part.heard.of_x11.pings.last().unwrap();
+
+    old.told_of(SERIAL + 1, Rect::new(0, 0, 100, 100), Manner::empty());
+
+    let second = old.drawn(SERIAL + 1);
+
+    old.shows(&second, 100, 100);
+    old.talk();
+    old.desk.shell.time_is(Duration::from_secs(20));
+    old.talk();
+    old.desk.talk(&mut panel);
+
+    assert_eq!(
+        are_hung(&panel).iter().filter(|is_hung| **is_hung).count(),
+        1
+    );
+
+    first.pong(serial);
+    old.talk();
+    old.desk.talk(&mut panel);
+
+    assert!(!are_hung(&panel).contains(&true));
+}
+
+#[test]
+fn a_window_of_x11_that_is_ended_is_ended_by_who_manages_it_and_not_by_the_desktop() {
+    let mut old = Old::new();
+
+    let (_window, _surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+    let window = old.desk.shell.desktop.focused().unwrap().id;
+
+    old.desk.shell.end(window);
+    old.talk();
+
+    assert_eq!(old.part.heard.of_x11.ends, 1);
+    assert_eq!(old.desk.sizes(), [(300, 200)]);
 }
