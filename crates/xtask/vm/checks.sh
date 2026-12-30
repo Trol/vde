@@ -70,7 +70,7 @@ open_a_window() {
     local socket
 
     socket=$(echo /run/user/*/wayland-0)
-    WAYLAND_DISPLAY=$socket /vde/programs/examples/window > /tmp/window &
+    WAYLAND_DISPLAY=$socket /vde/programs/examples/window "$@" > /tmp/window &
     window=$!
 }
 
@@ -121,6 +121,10 @@ echo "vm: press letter"
 check "the program hears a key" has_heard "key 30"
 echo "vm: press mouse"
 check "the program hears a click" has_heard "button 272"
+kill -KILL "$window"
+wait "$window" 2> /dev/null
+open_a_window gpu
+check "a window drawn by the GPU is shown" has_shown_its_window
 check "nobody notices" are_unharmed nothing "$before"
 
 sleep 0.5

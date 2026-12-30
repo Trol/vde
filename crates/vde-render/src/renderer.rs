@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use vde_color::Display;
-use vde_core::{DeviceNumber, Size};
+use vde_core::{DeviceNumber, DmaBuf, Layout, Size};
 use vde_vk::{Adapter, Device, Instance, Kind, Pipelines};
 
 use crate::{
@@ -42,6 +42,14 @@ impl Renderer {
 
     pub fn picture(&self, size: Size, has_alpha: bool) -> Result<Picture> {
         Picture::new(&self.pipelines, size, has_alpha)
+    }
+
+    pub fn layouts(&self) -> Vec<Layout> {
+        self.device.layouts()
+    }
+
+    pub fn imported(&self, memory: &DmaBuf) -> Result<Picture> {
+        Picture::over(&self.pipelines, memory)
     }
 
     pub fn canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {
@@ -85,6 +93,7 @@ mod tests {
             missing,
             uuid: [0; 16],
             card: None,
+            render: None,
         }
     }
 

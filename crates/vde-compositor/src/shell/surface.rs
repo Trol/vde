@@ -1,11 +1,17 @@
-use std::mem;
+use std::{collections::VecDeque, mem};
 
 use vde_core::{Point, Rect, Size};
 use vde_wm::WindowId;
-use wayland_protocols::xdg::shell::server::xdg_surface::XdgSurface;
+use wayland_protocols::{
+    wp::linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1,
+    xdg::shell::server::xdg_surface::XdgSurface,
+};
 use wayland_server::protocol::{wl_callback::WlCallback, wl_surface::WlSurface};
 
-use super::shm::Attached;
+use super::{
+    buffer::{Attached, Fence},
+    timeline::Point as Reached,
+};
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct SurfaceId(pub u64);
@@ -49,6 +55,8 @@ pub struct Change {
     pub stack: Option<Vec<SurfaceId>>,
     pub places: Vec<(SurfaceId, Point)>,
     pub touched: Option<Option<Region>>,
+    pub acquire: Option<Reached>,
+    pub release: Option<Reached>,
 }
 
 impl Change {
@@ -67,12 +75,21 @@ impl Change {
 }
 
 #[derive(Debug)]
+pub struct Queued {
+    pub number: u64,
+    pub change: Change,
+    pub fence: Option<Fence>,
+}
+
+#[derive(Debug)]
 pub struct Surface {
     pub raw: WlSurface,
     pub role: Option<Role>,
     pub shell: Option<XdgSurface>,
     pub pending: Change,
+    pub queued: VecDeque<Queued>,
     pub waiting: Change,
+    pub timed: Option<WpLinuxDrmSyncobjSurfaceV1>,
     pub unread: Option<Attached>,
     pub callbacks: Vec<WlCallback>,
     pub stack: Vec<SurfaceId>,
@@ -88,7 +105,9 @@ impl Surface {
             role: None,
             shell: None,
             pending: Change::default(),
+            queued: VecDeque::new(),
             waiting: Change::default(),
+            timed: None,
             unread: None,
             callbacks: Vec::new(),
             stack: vec![id],
@@ -114,7 +133,7 @@ impl Surface {
 
     pub fn take_on(&mut self, change: Change) -> Vec<(SurfaceId, Point)> {
         if let Some(attached) = change.attached {
-            self.pixels = attached.as_ref().map(|attached| attached.buffer.size);
+            self.pixels = attached.as_ref().map(|attached| attached.buffer.size());
             self.unread = attached;
         }
 

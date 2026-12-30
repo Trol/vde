@@ -14,6 +14,13 @@ pub struct PlaneLayout {
     pub stride: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub format: u32,
+    pub modifier: u64,
+    pub planes: u32,
+}
+
 #[derive(Debug)]
 pub struct DmaBuf {
     pub memory: OwnedFd,

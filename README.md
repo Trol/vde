@@ -4,8 +4,8 @@ A desktop environment for Linux: its own Wayland compositor, display manager, se
 and applications, drawn with Vulkan and written in Rust.
 
 > **VDE is a skeleton.** The crates, what may reach what, and the logic that needs no screen are here.
-> The compositor shows the windows of programs that draw in shared memory, with their menus, and
-> has mouse, keyboard and clipboard. Nobody can log in.
+> The compositor shows the windows and menus of programs, drawn by the GPU or in shared memory, and has
+> mouse, keyboard and clipboard. Nobody can log in.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
 - **One crash is one crash.** Every part of the shell is a process of its own under a small supervisor.
@@ -39,7 +39,8 @@ cargo xtask vm kwrite
 shows VDE in a window of the desktop you are in, and opens a program in it if you name one: a virtual machine
 that draws with this machine's own AMD GPU. It needs QEMU with its SDL window and `virtio-gpu-gl`, `virtiofsd`
 and KVM. The machine reads the files of this one as you do, writes none of them, and has no network.
-Ctrl+Alt+Backspace or closing the window ends it.
+Ctrl+Alt+Backspace or closing the window ends it. OpenGL goes through Vulkan in there, since the driver for it
+cannot name its layouts of memory in a virtual machine.
 
 `vde-session`, started from a console of your own, lights the real screens. Ctrl+Alt+F1 to F12 go to another
 console, and Ctrl+Alt+Backspace ends it.

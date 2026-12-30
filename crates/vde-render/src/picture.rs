@@ -1,6 +1,6 @@
-use std::{io, rc::Rc};
+use std::{any::Any, io, rc::Rc};
 
-use vde_core::Size;
+use vde_core::{DmaBuf, Size};
 use vde_vk::{Pipelines, Texture};
 
 use crate::error::Result;
@@ -8,6 +8,7 @@ use crate::error::Result;
 #[derive(Clone, Debug)]
 pub struct Picture {
     pub(crate) texture: Rc<Texture>,
+    pub(crate) lent: Option<Rc<dyn Any>>,
 }
 
 impl PartialEq for Picture {
@@ -22,7 +23,22 @@ impl Picture {
     pub(crate) fn new(pipelines: &Rc<Pipelines>, size: Size, has_alpha: bool) -> Result<Self> {
         Ok(Self {
             texture: Rc::new(Texture::new(pipelines, size, has_alpha)?),
+            lent: None,
         })
+    }
+
+    pub(crate) fn over(pipelines: &Rc<Pipelines>, memory: &DmaBuf) -> Result<Self> {
+        Ok(Self {
+            texture: Rc::new(Texture::over(pipelines, memory)?),
+            lent: None,
+        })
+    }
+
+    pub fn lent_by(&self, lender: Rc<dyn Any>) -> Self {
+        Self {
+            texture: Rc::clone(&self.texture),
+            lent: Some(lender),
+        }
     }
 
     pub fn fill(&self, stride: u32, read: impl FnOnce(&mut [u8]) -> io::Result<()>) -> Result<()> {

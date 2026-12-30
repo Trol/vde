@@ -120,18 +120,19 @@ impl Instance {
                 .filter(|wanted| !is_offered(wanted))
                 .collect(),
             uuid: identity.device_uuid,
-            card: card_of(&node),
+            card: number_of(node.has_primary, node.primary_major, node.primary_minor),
+            render: number_of(node.has_render, node.render_major, node.render_minor),
         })
     }
 }
 
-fn card_of(node: &vk::PhysicalDeviceDrmPropertiesEXT<'_>) -> Option<DeviceNumber> {
-    if node.has_primary == vk::FALSE {
+fn number_of(is_there: vk::Bool32, major: i64, minor: i64) -> Option<DeviceNumber> {
+    if is_there == vk::FALSE {
         return None;
     }
 
     Some(DeviceNumber {
-        major: node.primary_major.try_into().ok()?,
-        minor: node.primary_minor.try_into().ok()?,
+        major: major.try_into().ok()?,
+        minor: minor.try_into().ok()?,
     })
 }

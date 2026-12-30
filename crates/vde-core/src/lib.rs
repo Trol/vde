@@ -6,7 +6,7 @@ mod scale;
 
 pub use crate::{
     colour::Rgba,
-    dma_buf::{DeviceNumber, DmaBuf, PlaneLayout},
+    dma_buf::{DeviceNumber, DmaBuf, Layout, PlaneLayout},
     geometry::{Edge, Point, Rect, Size},
     outcome::outcome,
     scale::Scale,

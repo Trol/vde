@@ -33,6 +33,17 @@ pub enum Error {
     TooLarge { longest: u32 },
     #[error("a picture cannot be read in rows of {stride} bytes")]
     Stride { stride: u32 },
+    #[error("a picture in the format {format:#010x} is not known")]
+    Format { format: u32 },
+    #[error("a picture needs {needed} bytes, and its memory has {found}")]
+    TooShort { needed: u64, found: u64 },
+    #[error("the memory of a picture could not be measured")]
+    Unmeasured {
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("a picture drawn by a program is not written to")]
+    NotOurs,
     #[error("a picture could not be read")]
     Unreadable {
         #[source]
@@ -57,6 +68,7 @@ pub enum Op {
     CreatingABuffer,
     Allocating,
     ExportingAnImage,
+    ImportingAnImage,
     SendingAPicture,
     Drawing,
     WaitingForTheGpu,
@@ -83,6 +95,7 @@ impl fmt::Display for Op {
             Self::CreatingABuffer => "creating a buffer",
             Self::Allocating => "allocating memory",
             Self::ExportingAnImage => "exporting an image",
+            Self::ImportingAnImage => "importing an image",
             Self::SendingAPicture => "sending a picture",
             Self::Drawing => "drawing",
             Self::WaitingForTheGpu => "waiting for the GPU",

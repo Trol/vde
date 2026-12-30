@@ -336,14 +336,42 @@ impl Painter {
         );
         let (light, shown) = (self.light.raw, self.half(onto).raw);
 
-        self.begin()?;
-        self.constants(correction);
+        let mut borrowed: Vec<_> = strokes
+            .iter()
+            .filter_map(|stroke| match stroke {
+                Stroke::Quad(_) => None,
+                Stroke::Picture { texture, .. } => texture.of_a_program(),
+            })
+            .collect();
 
-        self.turn(&[Turn {
+        borrowed.sort_unstable();
+        borrowed.dedup();
+
+        let mut begins = vec![Turn {
             image: light,
             from: nothing,
             to: drawn,
-        }]);
+        }];
+        let mut ends = vec![Turn {
+            image: shown,
+            from: drawn,
+            to: handed_over,
+        }];
+
+        begins.extend(borrowed.iter().map(|image| Turn {
+            image: *image,
+            from: handed_over,
+            to: read,
+        }));
+        ends.extend(borrowed.iter().map(|image| Turn {
+            image: *image,
+            from: read,
+            to: handed_over,
+        }));
+
+        self.begin()?;
+        self.constants(correction);
+        self.turn(&begins);
         self.pass(self.light.view, vk::AttachmentLoadOp::CLEAR, || {
             self.stroke(strokes)
         });
@@ -364,11 +392,7 @@ impl Painter {
             vk::AttachmentLoadOp::DONT_CARE,
             || self.fill(self.pipelines.screen, 3, 0..1),
         );
-        self.turn(&[Turn {
-            image: shown,
-            from: drawn,
-            to: handed_over,
-        }]);
+        self.turn(&ends);
 
         self.submit_and_export()
     }

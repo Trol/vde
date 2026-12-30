@@ -44,6 +44,11 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("a graphics card did not keep a timeline")]
+    Timeline {
+        #[source]
+        source: io::Error,
+    },
     #[error("{} did not say what it has shown", path.display())]
     Flips {
         path: PathBuf,

@@ -1,5 +1,7 @@
 use std::{
-    os::fd::{FromRawFd, OwnedFd},
+    fs::File,
+    io::{Seek, SeekFrom},
+    os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd},
     ptr::NonNull,
     rc::Rc,
     slice,
@@ -9,7 +11,7 @@ use ash::vk;
 use vde_core::{DmaBuf, PlaneLayout, Size};
 
 use crate::{
-    device::{Opened, SHOWN, USE_OF_SHOWN},
+    device::{Opened, SHOWN, USE_OF_SHOWN, extent_of},
     error::{Error, Op, Result},
 };
 
@@ -37,6 +39,33 @@ const PLANES: [vk::ImageAspectFlags; 4] = [
     vk::ImageAspectFlags::MEMORY_PLANE_2_EXT,
     vk::ImageAspectFlags::MEMORY_PLANE_3_EXT,
 ];
+
+pub(crate) struct Drawn {
+    pub code: u32,
+    pub format: vk::Format,
+    has_alpha: bool,
+}
+
+impl Drawn {
+    pub const ALL: [Self; 8] = [
+        Self::new(*b"AR24", SHOWN, true),
+        Self::new(*b"XR24", SHOWN, false),
+        Self::new(*b"AB24", vk::Format::R8G8B8A8_UNORM, true),
+        Self::new(*b"XB24", vk::Format::R8G8B8A8_UNORM, false),
+        Self::new(*b"AR30", vk::Format::A2R10G10B10_UNORM_PACK32, true),
+        Self::new(*b"XR30", vk::Format::A2R10G10B10_UNORM_PACK32, false),
+        Self::new(*b"AB30", vk::Format::A2B10G10R10_UNORM_PACK32, true),
+        Self::new(*b"XB30", vk::Format::A2B10G10R10_UNORM_PACK32, false),
+    ];
+
+    const fn new(code: [u8; 4], format: vk::Format, has_alpha: bool) -> Self {
+        Self {
+            code: u32::from_le_bytes(code),
+            format,
+            has_alpha,
+        }
+    }
+}
 
 pub(crate) struct Image {
     pub raw: vk::Image,
@@ -71,19 +100,92 @@ impl Image {
             .format(SHOWN)
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED);
-        let alpha = if has_alpha {
-            vk::ComponentSwizzle::IDENTITY
-        } else {
-            vk::ComponentSwizzle::ONE
-        };
 
         Self::created(
             opened,
             extent,
             asked,
             vk::MemoryAllocateInfo::default(),
-            alpha,
+            alpha_of(has_alpha),
         )
+    }
+
+    pub fn of_a_program(opened: &Rc<Opened>, drawn: &DmaBuf) -> Result<Self> {
+        let failed = Op::ImportingAnImage;
+        let extent = extent_of(drawn.size)?;
+        let known = Drawn::ALL
+            .iter()
+            .find(|known| known.code == drawn.format)
+            .ok_or(Error::Format {
+                format: drawn.format,
+            })?;
+        let planes: Vec<_> = drawn
+            .planes
+            .iter()
+            .map(|plane| {
+                vk::SubresourceLayout::default()
+                    .offset(plane.offset.into())
+                    .row_pitch(plane.stride.into())
+            })
+            .collect();
+        let memory = drawn
+            .memory
+            .try_clone()
+            .map_err(|source| Error::Unmeasured { source })?;
+        let mut memory = File::from(memory);
+        let found = memory
+            .seek(SeekFrom::End(0))
+            .map_err(|source| Error::Unmeasured { source })?;
+
+        let mut external = vk::ExternalMemoryImageCreateInfo::default()
+            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let mut laid_out = vk::ImageDrmFormatModifierExplicitCreateInfoEXT::default()
+            .drm_format_modifier(drawn.modifier)
+            .plane_layouts(&planes);
+        let asked = described(extent)
+            .format(known.format)
+            .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
+            .usage(vk::ImageUsageFlags::SAMPLED)
+            .push_next(&mut external)
+            .push_next(&mut laid_out);
+
+        let mut image = Self::bare(opened, extent, &asked)?;
+        let mut needs = image.needs();
+
+        if found + needs.alignment <= needs.size {
+            return Err(Error::TooShort {
+                needed: needs.size,
+                found,
+            });
+        }
+
+        let mut suited = vk::MemoryFdPropertiesKHR::default();
+
+        unsafe {
+            opened.memory_fd.get_memory_fd_properties(
+                vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
+                memory.as_raw_fd(),
+                &mut suited,
+            )
+        }
+        .map_err(failed.failed())?;
+
+        needs.memory_type_bits &= suited.memory_type_bits;
+
+        let mut imported = vk::ImportMemoryFdInfoKHR::default()
+            .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
+            .fd(memory.as_raw_fd());
+
+        image.back(
+            needs,
+            vk::MemoryAllocateInfo::default().push_next(&mut imported),
+        )?;
+
+        let _ = memory.into_raw_fd();
+
+        image.bind()?;
+        image.look(known.format, alpha_of(known.has_alpha))?;
+        Ok(image)
     }
 
     pub fn to_show(opened: &Rc<Opened>, extent: vk::Extent2D, modifiers: &[u64]) -> Result<Self> {
@@ -176,26 +278,47 @@ impl Image {
         backed: vk::MemoryAllocateInfo<'_>,
         alpha: vk::ComponentSwizzle,
     ) -> Result<Self> {
-        let failed = Op::CreatingAnImage;
+        let mut image = Self::bare(opened, extent, &asked)?;
+
+        image.back(image.needs(), backed)?;
+        image.bind()?;
+        image.look(asked.format, alpha)?;
+        Ok(image)
+    }
+
+    fn bare(
+        opened: &Rc<Opened>,
+        extent: vk::Extent2D,
+        asked: &vk::ImageCreateInfo<'_>,
+    ) -> Result<Self> {
         let longest = opened.longest_side_of_an_image();
 
         if extent.width > longest || extent.height > longest {
             return Err(Error::TooLarge { longest });
         }
 
-        let raw = unsafe { opened.raw.create_image(&asked, None) }.map_err(failed.failed())?;
-        let mut image = Self {
-            raw,
+        Ok(Self {
+            raw: unsafe { opened.raw.create_image(asked, None) }
+                .map_err(Op::CreatingAnImage.failed())?,
             view: vk::ImageView::null(),
             extent,
             memory: vk::DeviceMemory::null(),
             opened: Rc::clone(opened),
-        };
+        })
+    }
 
-        let needs = unsafe { opened.raw.get_image_memory_requirements(raw) };
-        let mut alone = vk::MemoryDedicatedAllocateInfo::default().image(raw);
+    fn needs(&self) -> vk::MemoryRequirements {
+        unsafe { self.opened.raw.get_image_memory_requirements(self.raw) }
+    }
 
-        image.memory = opened.allocated(
+    fn back(
+        &mut self,
+        needs: vk::MemoryRequirements,
+        backed: vk::MemoryAllocateInfo<'_>,
+    ) -> Result<()> {
+        let mut alone = vk::MemoryDedicatedAllocateInfo::default().image(self.raw);
+
+        self.memory = self.opened.allocated(
             needs,
             &[
                 vk::MemoryPropertyFlags::DEVICE_LOCAL,
@@ -203,20 +326,25 @@ impl Image {
             ],
             backed.push_next(&mut alone),
         )?;
+        Ok(())
+    }
 
-        unsafe { opened.raw.bind_image_memory(raw, image.memory, 0) }.map_err(failed.failed())?;
+    fn bind(&self) -> Result<()> {
+        unsafe { self.opened.raw.bind_image_memory(self.raw, self.memory, 0) }
+            .map_err(Op::CreatingAnImage.failed())
+    }
 
+    fn look(&mut self, format: vk::Format, alpha: vk::ComponentSwizzle) -> Result<()> {
         let viewed = vk::ImageViewCreateInfo::default()
-            .image(raw)
+            .image(self.raw)
             .view_type(vk::ImageViewType::TYPE_2D)
-            .format(asked.format)
+            .format(format)
             .components(vk::ComponentMapping::default().a(alpha))
             .subresource_range(WHOLE);
 
-        image.view =
-            unsafe { opened.raw.create_image_view(&viewed, None) }.map_err(failed.failed())?;
-
-        Ok(image)
+        self.view = unsafe { self.opened.raw.create_image_view(&viewed, None) }
+            .map_err(Op::CreatingAnImage.failed())?;
+        Ok(())
     }
 }
 
@@ -227,6 +355,14 @@ impl Drop for Image {
             self.opened.raw.destroy_image(self.raw, None);
             self.opened.raw.free_memory(self.memory, None);
         }
+    }
+}
+
+const fn alpha_of(has_alpha: bool) -> vk::ComponentSwizzle {
+    if has_alpha {
+        vk::ComponentSwizzle::IDENTITY
+    } else {
+        vk::ComponentSwizzle::ONE
     }
 }
 

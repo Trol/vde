@@ -1,4 +1,4 @@
-use std::{os::fd::OwnedFd, rc::Rc};
+use std::{any::Any, os::fd::OwnedFd, rc::Rc};
 
 use vde_color::{Display, Matrix, Primaries, Transfer};
 use vde_core::{DmaBuf, Rect, Rgba, Size};
@@ -13,6 +13,7 @@ pub struct Canvas {
     painter: Painter,
     correction: Correction,
     into_light: Matrix,
+    borrowed: Vec<Rc<dyn Any>>,
 }
 
 impl Canvas {
@@ -40,6 +41,7 @@ impl Canvas {
                 },
             },
             into_light,
+            borrowed: Vec::new(),
         })
     }
 
@@ -61,7 +63,18 @@ impl Canvas {
             })
             .collect();
 
-        Ok(self.painter.paint(&strokes, &self.correction, onto)?)
+        let done = self.painter.paint(&strokes, &self.correction, onto)?;
+
+        self.borrowed = scene
+            .items()
+            .iter()
+            .filter_map(|item| match item {
+                Item::Image(image) => image.picture.lent.clone(),
+                _ => None,
+            })
+            .collect();
+
+        Ok(done)
     }
 
     pub fn pixels(&mut self) -> Result<Option<Vec<u8>>> {
@@ -103,11 +116,13 @@ fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
 
 #[cfg(test)]
 mod tests {
+    use std::{any::Any, rc::Rc};
+
     use vde_color::{Chromaticity, Display, Primaries, Transfer};
-    use vde_core::{Rect, Rgba, Size};
+    use vde_core::{DmaBuf, Rect, Rgba, Size};
     use vde_vk::Half;
 
-    use crate::{Image, Quad, Renderer, Scene};
+    use crate::{Error, Image, Quad, Renderer, Scene};
 
     const SIZE: Size = Size {
         width: 16,
@@ -179,6 +194,126 @@ mod tests {
         for (found, wanted) in canvas.pixels().unwrap().unwrap().iter().zip(&shown) {
             assert!(found.abs_diff(*wanted) <= 1, "{found} is not {wanted}");
         }
+    }
+
+    fn drawn_by_a_program(renderer: &Renderer, modifier: u64) -> DmaBuf {
+        let mut canvas = renderer.canvas(SIZE, &[modifier], &Display::SRGB).unwrap();
+        let mut scene = Scene::default();
+
+        for (at, colour) in (0..).zip(COLOURS) {
+            scene.quad(Quad {
+                area: Rect::new(at * 2, at, 2, SIZE.height),
+                colour,
+                corner: 0,
+            });
+        }
+
+        canvas.draw(&scene, Half::First).unwrap();
+        canvas.pixels().unwrap();
+        canvas.exported(Half::First).unwrap()
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_picture_drawn_by_a_program_is_shown_from_where_it_is_in_every_layout() {
+        let renderer = Renderer::open(None).unwrap();
+        let modifiers = renderer.modifiers(SIZE).unwrap();
+        let known = renderer.layouts();
+        let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
+
+        for modifier in modifiers {
+            let drawn = drawn_by_a_program(&renderer, modifier);
+            let is_known = known.iter().any(|layout| {
+                (layout.format, layout.modifier, layout.planes as usize)
+                    == (drawn.format, modifier, drawn.planes.len())
+            });
+
+            assert!(is_known, "{modifier:#x}");
+
+            let picture = renderer.imported(&drawn).unwrap();
+            let mut scene = Scene::default();
+
+            for y in [0, 1] {
+                scene.image(Image {
+                    area: Rect::new(0, y, SIZE.width, SIZE.height),
+                    picture: picture.clone(),
+                });
+            }
+
+            for half in [Half::First, Half::Second] {
+                canvas.draw(&scene, half).unwrap();
+            }
+
+            let pixels = canvas.pixels().unwrap().unwrap();
+
+            for (at, colour) in COLOURS.into_iter().enumerate() {
+                let found = (12 * 16 + at * 2) * 4;
+
+                assert_eq!(
+                    pixels[found..found + 3],
+                    [colour.blue, colour.green, colour.red],
+                    "{modifier:#x}"
+                );
+            }
+
+            assert!(matches!(
+                picture.fill(SIZE.width as u32 * 4, |_| Ok(())),
+                Err(Error::Vulkan(vde_vk::Error::NotOurs))
+            ));
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_picture_that_does_not_fit_its_memory_or_is_not_known_is_refused() {
+        let renderer = Renderer::open(None).unwrap();
+        let drawn = drawn_by_a_program(&renderer, DmaBuf::LINEAR);
+        let unknown = DmaBuf {
+            format: 0,
+            memory: drawn.memory.try_clone().unwrap(),
+            planes: drawn.planes.clone(),
+            ..drawn
+        };
+        let vast = DmaBuf {
+            size: Size {
+                width: 64,
+                height: 4096,
+            },
+            ..drawn
+        };
+
+        assert!(matches!(
+            renderer.imported(&unknown),
+            Err(Error::Vulkan(vde_vk::Error::Format { format: 0 }))
+        ));
+        assert!(matches!(
+            renderer.imported(&vast),
+            Err(Error::Vulkan(vde_vk::Error::TooShort { .. }))
+        ));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn what_was_lent_is_given_back_once_another_frame_is_drawn_without_it() {
+        let renderer = Renderer::open(None).unwrap();
+        let modifiers = renderer.modifiers(SIZE).unwrap();
+        let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
+        let lender = Rc::new(());
+        let mut scene = Scene::default();
+
+        scene.image(Image {
+            area: Rect::new(0, 0, 4, 4),
+            picture: renderer
+                .picture(SIZE, true)
+                .unwrap()
+                .lent_by(Rc::clone(&lender) as Rc<dyn Any>),
+        });
+        canvas.draw(&scene, Half::First).unwrap();
+        drop(scene);
+        assert_eq!(Rc::strong_count(&lender), 2);
+
+        canvas.draw(&Scene::default(), Half::Second).unwrap();
+        assert_eq!(Rc::strong_count(&lender), 1);
     }
 
     #[test]

@@ -1,6 +1,8 @@
 use std::{
+    any::Any,
     collections::{HashMap, hash_map::Entry},
     path::Path,
+    rc::Rc,
     time::Duration,
 };
 
@@ -13,13 +15,12 @@ use crate::{
     arrow,
     error::{Error, Result},
     monitor::Monitor,
-    shell::{Attached, Look, Placed, Pointer, Shell, SurfaceId},
+    shell::{Attached, Buffer, Drawn, Gpu, Look, Placed, Pointer, Shell, SurfaceId, Written},
 };
 
 struct Kept {
     picture: Picture,
-    size: Size,
-    has_alpha: bool,
+    written: Option<(Size, bool)>,
 }
 
 pub struct Graphics {
@@ -28,6 +29,7 @@ pub struct Graphics {
     pub monitors: Vec<Monitor>,
     renderer: Renderer,
     kept: HashMap<SurfaceId, Kept>,
+    imported: HashMap<u64, Option<Picture>>,
     arrow: Picture,
     is_ours: bool,
 }
@@ -77,14 +79,21 @@ impl Graphics {
         }
     }
 
-    pub fn keep(&mut self, surface: SurfaceId, attached: &Attached) -> Result<()> {
-        let buffer = &attached.buffer;
-        let is_alike = self
+    pub fn keep(&mut self, surface: SurfaceId, attached: &Rc<Attached>) -> Result<()> {
+        match &attached.buffer {
+            Buffer::Written(buffer) => self.keep_a_copy(surface, buffer),
+            Buffer::Drawn(drawn) => self.keep_as_it_is(surface, drawn, attached),
+        }
+    }
+
+    fn keep_a_copy(&mut self, surface: SurfaceId, buffer: &Written) -> Result<()> {
+        let written = Some((buffer.size, buffer.has_alpha));
+
+        if self
             .kept
             .get(&surface)
-            .is_some_and(|kept| (kept.size, kept.has_alpha) == (buffer.size, buffer.has_alpha));
-
-        if !is_alike {
+            .is_some_and(|kept| kept.written != written)
+        {
             self.kept.remove(&surface);
         }
 
@@ -93,14 +102,67 @@ impl Graphics {
 
             Entry::Vacant(free) => free.insert(Kept {
                 picture: self.renderer.picture(buffer.size, buffer.has_alpha)?,
-                size: buffer.size,
-                has_alpha: buffer.has_alpha,
+                written,
             }),
         };
 
         Ok(kept
             .picture
             .fill(buffer.stride, |bytes| buffer.read(bytes))?)
+    }
+
+    fn keep_as_it_is(
+        &mut self,
+        surface: SurfaceId,
+        drawn: &Drawn,
+        attached: &Rc<Attached>,
+    ) -> Result<()> {
+        let picture = match self.imported.entry(drawn.number) {
+            Entry::Occupied(known) => known.get().clone(),
+
+            Entry::Vacant(free) => {
+                let imported = self.renderer.imported(&drawn.memory);
+
+                free.insert(imported.as_ref().ok().cloned());
+                Some(imported?)
+            }
+        };
+
+        if let Some(picture) = picture {
+            let lender = Rc::clone(attached) as Rc<dyn Any>;
+
+            self.kept.insert(
+                surface,
+                Kept {
+                    picture: picture.lent_by(lender),
+                    written: None,
+                },
+            );
+        } else {
+            self.kept.remove(&surface);
+        }
+
+        Ok(())
+    }
+
+    pub fn discard(&mut self, drawn: u64) {
+        self.imported.remove(&drawn);
+    }
+
+    pub fn offered(&self) -> Result<Option<Gpu>> {
+        let adapter = self.renderer.adapter();
+        let layouts = self.renderer.layouts();
+        let Some(device) = adapter.render.or(adapter.card) else {
+            return Ok(None);
+        };
+
+        if layouts.is_empty() {
+            return Ok(None);
+        }
+
+        Gpu::new(device, layouts)
+            .map(Some)
+            .map_err(|source| Error::Formats { source })
     }
 
     pub fn forget(&mut self, surface: SurfaceId) {
@@ -270,6 +332,7 @@ impl Graphics {
             arrow,
             renderer,
             kept: HashMap::new(),
+            imported: HashMap::new(),
             is_ours: false,
         };
 

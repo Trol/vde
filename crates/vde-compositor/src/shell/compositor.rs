@@ -15,7 +15,7 @@ use wayland_server::{
 
 use super::{
     Shell,
-    shm::{Attached, Buffer},
+    buffer::{Attached, Buffer},
     surface::{Part, Role, Surface, SurfaceId},
 };
 
@@ -117,7 +117,11 @@ impl Dispatch<WlCallback, ()> for Shell {
 fn attached(raw: WlBuffer) -> Option<Attached> {
     let buffer = raw.data::<Option<Buffer>>()?.clone()?;
 
-    Some(Attached { raw, buffer })
+    Some(Attached {
+        raw,
+        buffer,
+        release: None,
+    })
 }
 
 impl Dispatch<WlSurface, SurfaceId> for Shell {

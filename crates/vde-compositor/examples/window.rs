@@ -1,13 +1,17 @@
 use std::{
+    env,
     error::Error,
     fs::File,
     os::{fd::AsFd, unix::fs::FileExt},
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
+use vde_color::Display;
+use vde_core::{Rect, Rgba, Size};
+use vde_render::{Canvas, Half, Quad, Renderer, Scene};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
-    globals::{GlobalListContents, registry_queue_init},
+    globals::{GlobalList, GlobalListContents, registry_queue_init},
     protocol::{
         wl_buffer::WlBuffer,
         wl_callback::{self, WlCallback},
@@ -21,10 +25,16 @@ use wayland_client::{
         wl_surface::WlSurface,
     },
 };
-use wayland_protocols::xdg::shell::client::{
-    xdg_surface::{self, XdgSurface},
-    xdg_toplevel::{self, XdgToplevel},
-    xdg_wm_base::{self, XdgWmBase},
+use wayland_protocols::{
+    wp::linux_dmabuf::zv1::client::{
+        zwp_linux_buffer_params_v1::{Flags, ZwpLinuxBufferParamsV1},
+        zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
+    },
+    xdg::shell::client::{
+        xdg_surface::{self, XdgSurface},
+        xdg_toplevel::{self, XdgToplevel},
+        xdg_wm_base::{self, XdgWmBase},
+    },
 };
 
 const WIDTH: i32 = 480;
@@ -163,12 +173,65 @@ delegate_noop!(Window: ignore WlShm);
 delegate_noop!(Window: ignore WlBuffer);
 delegate_noop!(Window: ignore WlSurface);
 
+delegate_noop!(Window: ignore ZwpLinuxDmabufV1);
+delegate_noop!(Window: ignore ZwpLinuxBufferParamsV1);
+
+fn written(globals: &GlobalList, handle: &QueueHandle<Window>) -> Result<WlBuffer, Box<dyn Error>> {
+    let shm: WlShm = globals.bind(handle, 1..=1, ())?;
+    let memory = File::from(memfd_create("window", MemfdFlags::CLOEXEC)?);
+
+    memory.write_all_at(&ACCENT.repeat((WIDTH * HEIGHT) as usize), 0)?;
+
+    Ok(shm
+        .create_pool(memory.as_fd(), WIDTH * HEIGHT * 4, handle, ())
+        .create_buffer(0, WIDTH, HEIGHT, WIDTH * 4, Format::Xrgb8888, handle, ()))
+}
+
+fn drawn(
+    globals: &GlobalList,
+    handle: &QueueHandle<Window>,
+) -> Result<(WlBuffer, Canvas), Box<dyn Error>> {
+    let gpu: ZwpLinuxDmabufV1 = globals.bind(handle, 3..=5, ())?;
+    let size = Size {
+        width: WIDTH,
+        height: HEIGHT,
+    };
+    let renderer = Renderer::open(None)?;
+    let mut canvas = renderer.canvas(size, &renderer.modifiers(size)?, &Display::SRGB)?;
+    let mut scene = Scene::default();
+    let [blue, green, red, _] = ACCENT;
+
+    scene.quad(Quad {
+        area: Rect::new(0, 0, WIDTH, HEIGHT),
+        colour: Rgba::opaque(red, green, blue),
+        corner: 0,
+    });
+    canvas.draw(&scene, Half::First)?;
+
+    let picture = canvas.exported(Half::First)?;
+    let params = gpu.create_params(handle, ());
+
+    for (at, plane) in (0..).zip(&picture.planes) {
+        params.add(
+            picture.memory.as_fd(),
+            at,
+            plane.offset,
+            plane.stride,
+            (picture.modifier >> 32) as u32,
+            picture.modifier as u32,
+        );
+    }
+
+    let buffer = params.create_immed(WIDTH, HEIGHT, picture.format, Flags::empty(), handle, ());
+
+    Ok((buffer, canvas))
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let connection = Connection::connect_to_env()?;
     let (globals, mut queue) = registry_queue_init::<Window>(&connection)?;
     let handle = queue.handle();
     let compositor: WlCompositor = globals.bind(&handle, 1..=6, ())?;
-    let shm: WlShm = globals.bind(&handle, 1..=1, ())?;
     let shell: XdgWmBase = globals.bind(&handle, 1..=5, ())?;
 
     let seat: WlSeat = globals.bind(&handle, 1..=5, ())?;
@@ -176,14 +239,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     seat.get_keyboard(&handle, ());
     seat.get_pointer(&handle, ());
 
-    let length = WIDTH * HEIGHT * 4;
-    let memory = File::from(memfd_create("window", MemfdFlags::CLOEXEC)?);
+    let (buffer, _canvas) = if env::args().any(|word| word == "gpu") {
+        let (buffer, canvas) = drawn(&globals, &handle)?;
 
-    memory.write_all_at(&ACCENT.repeat((WIDTH * HEIGHT) as usize), 0)?;
-
-    let buffer = shm
-        .create_pool(memory.as_fd(), length, &handle, ())
-        .create_buffer(0, WIDTH, HEIGHT, WIDTH * 4, Format::Xrgb8888, &handle, ());
+        (buffer, Some(canvas))
+    } else {
+        (written(&globals, &handle)?, None)
+    };
     let surface = compositor.create_surface(&handle, ());
     let toplevel = shell
         .get_xdg_surface(&surface, &handle, ())

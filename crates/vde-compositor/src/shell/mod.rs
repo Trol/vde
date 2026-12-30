@@ -1,5 +1,7 @@
+mod buffer;
 mod clipboard;
 mod compositor;
+mod drawn;
 mod popup;
 mod screens;
 mod seat;
@@ -7,15 +9,27 @@ mod shm;
 mod surface;
 #[cfg(test)]
 mod tests;
+mod timeline;
 mod window;
 
-use std::{collections::HashMap, io, mem, time::Duration};
+use std::{
+    collections::HashMap,
+    io, mem,
+    os::fd::{AsFd, BorrowedFd},
+    sync::Arc,
+    time::Duration,
+};
 
 use vde_core::{Point, Rect, Size};
 use vde_input::Keys;
+use vde_kms::Timelines;
 use vde_wm::{Desktop, Rules, WindowId};
-use wayland_protocols::xdg::shell::server::{
-    xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase,
+use wayland_protocols::{
+    wp::{
+        linux_dmabuf::zv1::server::zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
+        linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
+    },
+    xdg::shell::server::{xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase},
 };
 use wayland_server::{
     DisplayHandle,
@@ -27,17 +41,21 @@ use wayland_server::{
 };
 
 use self::{
+    buffer::Fence,
     clipboard::Clipboard,
+    drawn::Assembled,
     popup::Popup,
     screens::Screen,
     seat::Seat,
-    surface::{Change, Part, Region, Role, Surface},
+    surface::{Change, Part, Queued, Region, Role, Surface},
     window::Toplevel,
 };
 pub use self::{
+    buffer::{Attached, Buffer},
+    drawn::{Drawn, Gpu},
     screens::Shown,
     seat::{Look, Pointer},
-    shm::Attached,
+    shm::Buffer as Written,
     surface::SurfaceId,
 };
 
@@ -58,7 +76,9 @@ pub struct Shell {
     clipboard: Clipboard,
     desktop: Desktop,
     screens: Vec<Screen>,
+    assembled: Assembled,
     forgotten: Vec<SurfaceId>,
+    discarded: Vec<u64>,
     last_number: u64,
     last_serial: u32,
     is_stale: bool,
@@ -91,11 +111,46 @@ impl Shell {
             clipboard: Clipboard::default(),
             desktop: Desktop::default(),
             screens: Vec::new(),
+            assembled: HashMap::new(),
             forgotten: Vec::new(),
+            discarded: Vec::new(),
             last_number: 0,
             last_serial: 0,
             is_stale: false,
         })
+    }
+
+    pub fn draws_with(&self, gpu: Gpu, timelines: Option<Timelines>) {
+        const DRAWN: u32 = 5;
+        const TIMELINES: u32 = 1;
+
+        self.handle
+            .create_global::<Self, ZwpLinuxDmabufV1, _>(DRAWN, Arc::new(gpu));
+
+        if let Some(timelines) = timelines {
+            self.handle
+                .create_global::<Self, WpLinuxDrmSyncobjManagerV1, _>(TIMELINES, timelines);
+        }
+    }
+
+    pub fn fences(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
+        self.surfaces
+            .values()
+            .filter_map(|surface| surface.queued.front()?.fence.as_ref())
+            .map(|fence| fence.0.as_fd())
+    }
+
+    pub fn let_through_what_is_drawn(&mut self) {
+        let queued: Vec<SurfaceId> = self
+            .surfaces
+            .iter()
+            .filter(|(_, surface)| !surface.queued.is_empty())
+            .map(|(id, _)| *id)
+            .collect();
+
+        for surface in queued {
+            self.let_through(surface);
+        }
     }
 
     pub fn was_stale(&mut self, at: Duration) -> bool {
@@ -115,6 +170,10 @@ impl Shell {
 
     pub fn forgotten(&mut self) -> Vec<SurfaceId> {
         mem::take(&mut self.forgotten)
+    }
+
+    pub fn discarded(&mut self) -> Vec<u64> {
+        mem::take(&mut self.discarded)
     }
 
     pub fn callbacks(&mut self) -> Vec<WlCallback> {
@@ -199,17 +258,93 @@ impl Shell {
     }
 
     fn commit(&mut self, id: SurfaceId) {
-        let waits = self.waits(id);
+        let number = self.next_number();
         let Some(surface) = self.surfaces.get_mut(&id) else {
             return;
         };
-        let change = surface.next();
+        let mut change = surface.next();
+        let fence = match &surface.timed {
+            Some(timed) => timeline::agreed(timed, &mut change),
+            None => change
+                .attached
+                .iter()
+                .flatten()
+                .filter_map(Attached::drawn)
+                .find_map(|drawn| drawn.memory.memory.try_clone().ok())
+                .map(Fence),
+        };
 
-        surface.waiting.followed_by(change);
+        surface.queued.push_back(Queued {
+            number,
+            change,
+            fence,
+        });
+        self.let_through(id);
+    }
 
-        if !waits {
-            self.apply_what_waited(id);
+    fn let_through(&mut self, id: SurfaceId) {
+        let mut next = Some(id);
+
+        while let Some(id) = next {
+            while self.may_pass(id) {
+                let waits = self.waits(id);
+                let Some(surface) = self.surfaces.get_mut(&id) else {
+                    return;
+                };
+
+                if let Some(Queued { change, .. }) = surface.queued.pop_front() {
+                    surface.waiting.followed_by(change);
+                }
+
+                if !waits {
+                    self.apply_what_waited(id);
+                }
+            }
+
+            next = self
+                .surfaces
+                .get(&id)
+                .and_then(Surface::part)
+                .and_then(|part| part.of);
         }
+    }
+
+    fn may_pass(&mut self, id: SurfaceId) -> bool {
+        let Some(surface) = self.surfaces.get_mut(&id) else {
+            return false;
+        };
+        let Some(first) = surface.queued.front_mut() else {
+            return false;
+        };
+
+        if first
+            .fence
+            .as_ref()
+            .is_some_and(|fence| !fence.is_reached())
+        {
+            return false;
+        }
+
+        first.fence = None;
+
+        let number = first.number;
+        let parts = first
+            .change
+            .stack
+            .as_ref()
+            .unwrap_or(&surface.stack)
+            .clone();
+        let is_held_up = |part: &SurfaceId| {
+            self.surfaces.get(part).is_some_and(|surface| {
+                surface.part().is_some_and(|part| part.waits_for_its_parent)
+                    && surface
+                        .queued
+                        .front()
+                        .is_some_and(|queued| queued.number < number)
+            })
+        };
+
+        !parts.iter().any(is_held_up)
     }
 
     fn apply_what_waited(&mut self, id: SurfaceId) {
@@ -218,9 +353,14 @@ impl Shell {
         };
         let mut change: Change = mem::take(&mut surface.waiting);
         let geometry = change.geometry.take();
+        let is_bare = matches!(change.attached, Some(None));
         let places = surface.take_on(change);
         let role = surface.role;
         let parts = surface.stack.clone();
+
+        if is_bare {
+            self.forgotten.push(id);
+        }
 
         for (moved, to) in places {
             if let Some(Surface {

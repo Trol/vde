@@ -1,18 +1,33 @@
 use std::{ffi::CStr, rc::Rc};
 
 use ash::{ext, khr, vk};
-use vde_core::Size;
+use vde_core::{Layout, Size};
 
 use crate::{
     adapter::{Adapter, Extension},
     error::{Error, Op, Result},
     instance::Loaded,
+    memory::Drawn,
 };
 
 pub(crate) const SHOWN: vk::Format = vk::Format::B8G8R8A8_UNORM;
 pub(crate) const USE_OF_SHOWN: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
     vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::TRANSFER_SRC.as_raw(),
 );
+
+const TO_SHOW: Shared = Shared {
+    format: SHOWN,
+    usage: USE_OF_SHOWN,
+    features: vk::FormatFeatureFlags::COLOR_ATTACHMENT,
+    external: vk::ExternalMemoryFeatureFlags::EXPORTABLE,
+};
+
+struct Shared {
+    format: vk::Format,
+    usage: vk::ImageUsageFlags,
+    features: vk::FormatFeatureFlags,
+    external: vk::ExternalMemoryFeatureFlags,
+}
 
 pub(crate) struct Opened {
     pub raw: ash::Device,
@@ -59,23 +74,27 @@ impl Opened {
     }
 
     pub fn planes_of(&self, modifier: u64) -> Option<u32> {
-        self.told_modifiers()
+        self.told_modifiers(&TO_SHOW)
             .into_iter()
             .find(|told| told.drm_format_modifier == modifier)
             .map(|told| told.drm_format_modifier_plane_count)
     }
 
     pub fn can_export(&self, modifier: u64, size: vk::Extent2D) -> bool {
+        self.shares(&TO_SHOW, modifier, size)
+    }
+
+    fn shares(&self, shared: &Shared, modifier: u64, size: vk::Extent2D) -> bool {
         let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default()
             .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
         let mut laid_out = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
             .drm_format_modifier(modifier)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
         let asked = vk::PhysicalDeviceImageFormatInfo2::default()
-            .format(SHOWN)
+            .format(shared.format)
             .ty(vk::ImageType::TYPE_2D)
             .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-            .usage(USE_OF_SHOWN)
+            .usage(shared.usage)
             .push_next(&mut external)
             .push_next(&mut laid_out);
         let mut exported = vk::ExternalImageFormatProperties::default();
@@ -94,17 +113,17 @@ impl Opened {
             && exported
                 .external_memory_properties
                 .external_memory_features
-                .contains(vk::ExternalMemoryFeatureFlags::EXPORTABLE)
+                .contains(shared.external)
     }
 
-    fn told_modifiers(&self) -> Vec<vk::DrmFormatModifierPropertiesEXT> {
+    fn told_modifiers(&self, shared: &Shared) -> Vec<vk::DrmFormatModifierPropertiesEXT> {
         let ask = |list: &mut vk::DrmFormatModifierPropertiesListEXT<'_>| {
             let mut told = vk::FormatProperties2::default().push_next(list);
 
             unsafe {
                 self.loaded.raw.get_physical_device_format_properties2(
                     self.physical,
-                    SHOWN,
+                    shared.format,
                     &mut told,
                 );
             }
@@ -127,7 +146,7 @@ impl Opened {
         found.truncate(written);
         found.retain(|told| {
             told.drm_format_modifier_tiling_features
-                .contains(vk::FormatFeatureFlags::COLOR_ATTACHMENT)
+                .contains(shared.features)
         });
         found
     }
@@ -201,11 +220,43 @@ impl Device {
 
         Ok(self
             .opened
-            .told_modifiers()
+            .told_modifiers(&TO_SHOW)
             .into_iter()
             .map(|told| told.drm_format_modifier)
             .filter(|modifier| self.opened.can_export(*modifier, extent))
             .collect())
+    }
+
+    pub fn layouts(&self) -> Vec<Layout> {
+        const SMALLEST: vk::Extent2D = vk::Extent2D {
+            width: 1,
+            height: 1,
+        };
+
+        Drawn::ALL
+            .iter()
+            .flat_map(|drawn| {
+                let shared = Shared {
+                    format: drawn.format,
+                    usage: vk::ImageUsageFlags::SAMPLED,
+                    features: vk::FormatFeatureFlags::SAMPLED_IMAGE,
+                    external: vk::ExternalMemoryFeatureFlags::IMPORTABLE,
+                };
+
+                self.opened
+                    .told_modifiers(&shared)
+                    .into_iter()
+                    .filter(move |told| {
+                        self.opened
+                            .shares(&shared, told.drm_format_modifier, SMALLEST)
+                    })
+                    .map(|told| Layout {
+                        format: drawn.code,
+                        modifier: told.drm_format_modifier,
+                        planes: told.drm_format_modifier_plane_count,
+                    })
+            })
+            .collect()
     }
 }
 

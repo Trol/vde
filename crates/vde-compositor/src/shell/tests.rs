@@ -10,8 +10,9 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use vde_core::{Point, Rect, Size};
+use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Size};
 use vde_input::{Input, Keys};
+use vde_kms::{Card, Timeline, Timelines, cards};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
     event_created_child,
@@ -36,16 +37,30 @@ use wayland_client::{
         wl_surface::WlSurface,
     },
 };
-use wayland_protocols::xdg::shell::client::{
-    xdg_popup::{self, XdgPopup},
-    xdg_positioner::{Anchor, ConstraintAdjustment, Gravity, XdgPositioner},
-    xdg_surface::{self, XdgSurface},
-    xdg_toplevel::{self, ResizeEdge, State, XdgToplevel},
-    xdg_wm_base::XdgWmBase,
+use wayland_protocols::{
+    wp::{
+        linux_dmabuf::zv1::client::{
+            zwp_linux_buffer_params_v1::{self, Flags, ZwpLinuxBufferParamsV1},
+            zwp_linux_dmabuf_feedback_v1::{self, ZwpLinuxDmabufFeedbackV1},
+            zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
+        },
+        linux_drm_syncobj::v1::client::{
+            wp_linux_drm_syncobj_manager_v1::WpLinuxDrmSyncobjManagerV1,
+            wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1,
+            wp_linux_drm_syncobj_timeline_v1::WpLinuxDrmSyncobjTimelineV1,
+        },
+    },
+    xdg::shell::client::{
+        xdg_popup::{self, XdgPopup},
+        xdg_positioner::{Anchor, ConstraintAdjustment, Gravity, XdgPositioner},
+        xdg_surface::{self, XdgSurface},
+        xdg_toplevel::{self, ResizeEdge, State, XdgToplevel},
+        xdg_wm_base::XdgWmBase,
+    },
 };
 use wayland_server::{Display, backend::ClientData};
 
-use super::{Look, Placed, Shell, Shown, answer};
+use super::{Attached, Buffer, Gpu, Look, Placed, Shell, Shown, Written, answer, buffer::Fence};
 
 const PIXEL: [u8; 4] = [1, 2, 3, 4];
 const LEFT: u16 = 0x110;
@@ -57,6 +72,12 @@ const MENU: Size = Size {
     height: 80,
 };
 const TEXT: &str = "text/plain";
+
+const PLAIN: Layout = Layout {
+    format: DmaBuf::XRGB8888,
+    modifier: DmaBuf::LINEAR,
+    planes: 1,
+};
 
 type Breaks = fn(&Program);
 
@@ -80,6 +101,9 @@ struct Heard {
     offered: Vec<String>,
     copied: Option<WlDataOffer>,
     is_cancelled: bool,
+    told: Vec<(u32, u64)>,
+    made: Vec<WlBuffer>,
+    failed: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +142,18 @@ struct Pane {
     toplevel: XdgToplevel,
 }
 
+struct Timed {
+    surface: WpLinuxDrmSyncobjSurfaceV1,
+    timeline: WpLinuxDrmSyncobjTimelineV1,
+}
+
+impl Timed {
+    fn between(&self, acquire: u32, release: u32) {
+        self.surface.set_acquire_point(&self.timeline, 0, acquire);
+        self.surface.set_release_point(&self.timeline, 0, release);
+    }
+}
+
 struct Menu {
     surface: WlSurface,
     shell: XdgSurface,
@@ -139,6 +175,18 @@ impl Desk {
             period: Duration::from_millis(10),
         }]);
         Self { display, shell }
+    }
+
+    fn with_a_gpu(timelines: Option<Timelines>) -> Self {
+        let desk = Self::new();
+        let device = DeviceNumber {
+            major: 226,
+            minor: 128,
+        };
+
+        desk.shell
+            .draws_with(Gpu::new(device, vec![PLAIN]).unwrap(), timelines);
+        desk
     }
 
     fn enter(&mut self) -> Program {
@@ -296,6 +344,43 @@ impl Program {
         let device = manager.get_data_device(&self.global(), &self.handle, ());
 
         (manager, device)
+    }
+
+    fn params(&self, length: usize, offset: u32, modifier: u64) -> ZwpLinuxBufferParamsV1 {
+        let params = self
+            .global::<ZwpLinuxDmabufV1>()
+            .create_params(&self.handle, ());
+
+        params.add(
+            Self::memory(length).as_fd(),
+            0,
+            offset,
+            64,
+            (modifier >> 32) as u32,
+            modifier as u32,
+        );
+        params
+    }
+
+    fn drawn(&self, width: i32, height: i32) -> WlBuffer {
+        self.params(64 * height as usize, 0, DmaBuf::LINEAR)
+            .create_immed(
+                width,
+                height,
+                DmaBuf::XRGB8888,
+                Flags::empty(),
+                &self.handle,
+                (),
+            )
+    }
+
+    fn timed(&self, surface: &WlSurface, timeline: &Timeline) -> Timed {
+        let manager: WpLinuxDrmSyncobjManagerV1 = self.global();
+
+        Timed {
+            surface: manager.get_surface(surface, &self.handle, ()),
+            timeline: manager.import_timeline(timeline.shared().unwrap().as_fd(), &self.handle, ()),
+        }
     }
 
     fn pane(&self) -> Pane {
@@ -636,6 +721,56 @@ impl Dispatch<WlDataSource, ()> for Heard {
     }
 }
 
+impl Dispatch<ZwpLinuxBufferParamsV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ZwpLinuxBufferParamsV1,
+        event: zwp_linux_buffer_params_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwp_linux_buffer_params_v1::Event::Created { buffer } => heard.made.push(buffer),
+            zwp_linux_buffer_params_v1::Event::Failed => heard.failed += 1,
+            _ => {}
+        }
+    }
+
+    event_created_child!(Self, ZwpLinuxBufferParamsV1, [
+        zwp_linux_buffer_params_v1::EVT_CREATED_OPCODE => (WlBuffer, ()),
+    ]);
+}
+
+impl Dispatch<ZwpLinuxDmabufFeedbackV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ZwpLinuxDmabufFeedbackV1,
+        event: zwp_linux_dmabuf_feedback_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwp_linux_dmabuf_feedback_v1::Event::FormatTable { fd, size } = event {
+            let mut table = vec![0; size as usize];
+
+            File::from(fd).read_exact_at(&mut table, 0).unwrap();
+            heard
+                .told
+                .extend(table.as_chunks::<16>().0.iter().map(|entry| {
+                    (
+                        u32::from_ne_bytes(entry[..4].try_into().unwrap()),
+                        u64::from_ne_bytes(entry[8..].try_into().unwrap()),
+                    )
+                }));
+        }
+    }
+}
+
+delegate_noop!(Heard: WpLinuxDrmSyncobjManagerV1);
+delegate_noop!(Heard: WpLinuxDrmSyncobjTimelineV1);
+delegate_noop!(Heard: WpLinuxDrmSyncobjSurfaceV1);
+delegate_noop!(Heard: ignore ZwpLinuxDmabufV1);
 delegate_noop!(Heard: WlCompositor);
 delegate_noop!(Heard: WlRegion);
 delegate_noop!(Heard: XdgPositioner);
@@ -679,7 +814,7 @@ fn a_picture_is_read_once_and_its_buffer_given_back() {
     let unread = desk.shell.unread();
     let mut read = vec![0; 4 * 2 * 4];
 
-    unread[0].1.buffer.read(&mut read).unwrap();
+    written(&unread[0].1).read(&mut read).unwrap();
 
     assert_eq!(read, PIXEL.repeat(8));
     assert_eq!(program.heard.released, 0);
@@ -711,7 +846,11 @@ fn memory_taken_away_by_its_program_is_an_error_and_no_crash() {
     desk.talk(&mut program);
     File::from(memory).set_len(0).unwrap();
 
-    assert!(desk.shell.unread()[0].1.buffer.read(&mut [0; 64]).is_err());
+    assert!(
+        written(&desk.shell.unread()[0].1)
+            .read(&mut [0; 64])
+            .is_err()
+    );
 }
 
 #[test]
@@ -1483,4 +1622,250 @@ fn a_menu_follows_its_window_and_is_told_when_it_no_longer_fits() {
     menu.surface.commit();
     desk.talk(&mut program);
     assert_eq!(desk.areas()[1], Rect::new(410, 629, 60, 80));
+}
+
+#[test]
+fn a_picture_drawn_by_a_gpu_is_lent_until_it_is_let_go() {
+    let mut desk = Desk::with_a_gpu(None);
+    let mut program = desk.enter();
+    let pane = program.pane();
+
+    desk.talk(&mut program);
+
+    let drawn = program.drawn(8, 4);
+
+    program.accept(&pane);
+    pane.surface.attach(Some(&drawn), 0, 0);
+    pane.surface.commit();
+    desk.talk(&mut program);
+    assert_eq!(desk.sizes(), [(8, 4)]);
+
+    let unread = desk.shell.unread();
+    let Buffer::Drawn(known) = &unread[0].1.buffer else {
+        panic!("the picture is taken for one in shared memory");
+    };
+    let number = known.number;
+
+    assert_eq!(known.memory.planes[0].stride, 64);
+    assert_eq!(program.heard.released, 0);
+
+    drop(unread);
+    drawn.destroy();
+    desk.talk(&mut program);
+    assert_eq!(desk.shell.discarded(), [number]);
+
+    pane.surface.attach(None, 0, 0);
+    pane.surface.commit();
+    desk.shell.forgotten();
+    desk.talk(&mut program);
+    assert_eq!(desk.shell.forgotten().len(), 1);
+}
+
+#[test]
+fn a_program_is_told_which_layouts_a_gpu_takes_and_refused_others() {
+    let mut desk = Desk::with_a_gpu(None);
+    let mut program = desk.enter();
+    let gpu: ZwpLinuxDmabufV1 = program.global();
+    let _feedback = gpu.get_default_feedback(&program.handle, ());
+
+    for modifier in [DmaBuf::LINEAR, 1234] {
+        program
+            .params(256, 0, modifier)
+            .create(8, 4, DmaBuf::XRGB8888, Flags::empty());
+    }
+
+    program
+        .params(256, 0, DmaBuf::LINEAR)
+        .create(8, 4, DmaBuf::XRGB8888, Flags::YInvert);
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.told, [(PLAIN.format, PLAIN.modifier)]);
+    assert_eq!(program.heard.made.len(), 1);
+    assert_eq!(program.heard.failed, 2);
+}
+
+#[test]
+fn a_picture_of_a_gpu_that_is_none_cuts_its_program_off() {
+    let breaks: [(u32, Breaks); 7] = [
+        (0, |program| {
+            let params = program.params(256, 0, DmaBuf::LINEAR);
+
+            for _ in 0..2 {
+                params.create(8, 4, DmaBuf::XRGB8888, Flags::empty());
+            }
+        }),
+        (1, |program| {
+            program
+                .params(256, 0, DmaBuf::LINEAR)
+                .add(Program::memory(4).as_fd(), 4, 0, 64, 0, 0);
+        }),
+        (2, |program| {
+            program
+                .params(256, 0, DmaBuf::LINEAR)
+                .add(Program::memory(4).as_fd(), 0, 0, 64, 0, 0);
+        }),
+        (3, |program| {
+            program
+                .global::<ZwpLinuxDmabufV1>()
+                .create_params(&program.handle, ())
+                .create(8, 4, DmaBuf::XRGB8888, Flags::empty());
+        }),
+        (4, |program| {
+            program.params(256, 0, 1234).create_immed(
+                8,
+                4,
+                DmaBuf::XRGB8888,
+                Flags::empty(),
+                &program.handle,
+                (),
+            );
+        }),
+        (5, |program| {
+            program
+                .params(256, 0, DmaBuf::LINEAR)
+                .create(0, 4, DmaBuf::XRGB8888, Flags::empty());
+        }),
+        (6, |program| {
+            program
+                .params(256, 4, DmaBuf::LINEAR)
+                .create(8, 4, DmaBuf::XRGB8888, Flags::empty());
+        }),
+    ];
+    let mut desk = Desk::with_a_gpu(None);
+
+    for (code, breaks) in breaks {
+        let mut program = desk.enter();
+
+        breaks(&program);
+
+        assert!(!desk.is_heard_by(&mut program), "{code}");
+        assert_eq!(program.fault().map(|(_, code)| code), Some(code));
+    }
+}
+
+fn written(attached: &Attached) -> &Written {
+    match &attached.buffer {
+        Buffer::Written(buffer) => buffer,
+        Buffer::Drawn(drawn) => panic!("{drawn:?} is not in shared memory"),
+    }
+}
+
+fn timelines() -> Timelines {
+    cards()
+        .unwrap()
+        .iter()
+        .find_map(|path| Timelines::of(&Card::open(path).unwrap()).unwrap())
+        .unwrap()
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_picture_is_shown_once_it_is_drawn_and_never_before_an_earlier_one() {
+    let timelines = timelines();
+    let mut desk = Desk::with_a_gpu(Some(timelines.clone()));
+    let mut program = desk.enter();
+    let pane = program.opened(&mut desk, 10, 10);
+    let [slow, quick] = [(); 2].map(|()| timelines.started().unwrap());
+    let is_free = |timeline: &Timeline| Fence(timeline.when_reached(2).unwrap()).is_reached();
+
+    quick.reach(1).unwrap();
+
+    let points = program.timed(&pane.surface, &slow);
+    let other = WpLinuxDrmSyncobjManagerV1::import_timeline(
+        &program.global(),
+        quick.shared().unwrap().as_fd(),
+        &program.handle,
+        (),
+    );
+
+    points.between(1, 2);
+    pane.surface.attach(Some(&program.drawn(12, 12)), 0, 0);
+    pane.surface.commit();
+    points.surface.set_acquire_point(&other, 0, 1);
+    points.surface.set_release_point(&other, 0, 2);
+    pane.surface.attach(Some(&program.drawn(14, 14)), 0, 0);
+    pane.surface.commit();
+    desk.talk(&mut program);
+
+    assert_eq!(desk.sizes(), [(10, 10)]);
+    assert_eq!(desk.shell.fences().count(), 1);
+
+    slow.reach(1).unwrap();
+    desk.shell.let_through_what_is_drawn();
+
+    assert_eq!(desk.sizes(), [(14, 14)]);
+    assert_eq!(desk.shell.fences().count(), 0);
+    assert!(is_free(&slow));
+    assert!(!is_free(&quick));
+
+    drop(desk.shell.unread());
+    assert!(is_free(&quick));
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_window_waits_for_its_part_that_is_still_drawn() {
+    let timelines = timelines();
+    let mut desk = Desk::with_a_gpu(Some(timelines.clone()));
+    let mut program = desk.enter();
+    let pane = program.opened(&mut desk, 10, 10);
+    let part = program.surface();
+    let _place = program.global::<WlSubcompositor>().get_subsurface(
+        &part,
+        &pane.surface,
+        &program.handle,
+        (),
+    );
+    let timeline = timelines.started().unwrap();
+    let points = program.timed(&part, &timeline);
+
+    points.between(1, 2);
+    part.attach(Some(&program.drawn(5, 5)), 0, 0);
+    part.commit();
+    program.show(&pane, 20, 20);
+    desk.talk(&mut program);
+    assert_eq!(desk.sizes(), [(10, 10)]);
+
+    timeline.reach(1).unwrap();
+    desk.shell.let_through_what_is_drawn();
+    assert_eq!(desk.sizes(), [(20, 20), (5, 5)]);
+}
+
+#[test]
+#[ignore = "needs a GPU"]
+fn a_picture_without_sound_points_cuts_its_program_off() {
+    type Commits = fn(&Program, &Timed, &WlSurface);
+
+    let breaks: [(u32, Commits); 5] = [
+        (2, |program, points, surface| {
+            points.between(1, 2);
+            surface.attach(Some(&program.buffer(4, 4)), 0, 0);
+        }),
+        (3, |_, points, _| points.between(1, 2)),
+        (4, |program, _, surface| {
+            surface.attach(Some(&program.drawn(4, 4)), 0, 0);
+        }),
+        (5, |program, points, surface| {
+            points.surface.set_acquire_point(&points.timeline, 0, 1);
+            surface.attach(Some(&program.drawn(4, 4)), 0, 0);
+        }),
+        (6, |program, points, surface| {
+            points.between(2, 2);
+            surface.attach(Some(&program.drawn(4, 4)), 0, 0);
+        }),
+    ];
+    let timelines = timelines();
+    let mut desk = Desk::with_a_gpu(Some(timelines.clone()));
+
+    for (code, commits) in breaks {
+        let mut program = desk.enter();
+        let surface = program.surface();
+        let points = program.timed(&surface, &timelines.started().unwrap());
+
+        commits(&program, &points, &surface);
+        surface.commit();
+
+        assert!(!desk.is_heard_by(&mut program), "{code}");
+        assert_eq!(program.fault().map(|(_, code)| code), Some(code));
+    }
 }

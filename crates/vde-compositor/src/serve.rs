@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     io,
     os::fd::{AsFd, OwnedFd},
+    rc::Rc,
     time::Duration,
 };
 
@@ -13,7 +14,7 @@ use rustix::{
 };
 use vde_config::Settings;
 use vde_input::{Command, Device, Input, Keys, Shortcuts};
-use vde_kms::cards;
+use vde_kms::{Timelines, cards};
 use vde_seat::{Control, DeviceId, Event, Seat};
 use vde_theme::Theme;
 
@@ -29,6 +30,7 @@ enum Source {
     Seat,
     Door,
     Clients,
+    Fence,
     Card { device: DeviceId },
     Drawing { card: DeviceId, monitor: usize },
     Input { device: DeviceId },
@@ -98,6 +100,7 @@ impl Server {
 
         server.needs_a_screen()?;
         server.tell_screens();
+        server.offer_the_gpu()?;
         server.find_inputs()?;
         Ok(server)
     }
@@ -116,6 +119,7 @@ impl Server {
             }
         }
 
+        self.wayland.shell.let_through_what_is_drawn();
         self.take_pictures();
         self.draw()?;
         self.wayland.answer();
@@ -132,6 +136,8 @@ impl Server {
         }
 
         for (surface, attached) in shell.unread() {
+            let attached = Rc::new(attached);
+
             for graphics in &mut self.graphics {
                 if let Err(error) = graphics.keep(surface, &attached) {
                     graphics.forget(surface);
@@ -140,6 +146,12 @@ impl Server {
                         "a program's picture is not shown"
                     );
                 }
+            }
+        }
+
+        for drawn in shell.discarded() {
+            for graphics in &mut self.graphics {
+                graphics.discard(drawn);
             }
         }
 
@@ -161,6 +173,25 @@ impl Server {
         if self.screens() < before {
             self.needs_a_screen()?;
             self.tell_screens();
+        }
+
+        Ok(())
+    }
+
+    fn offer_the_gpu(&self) -> Result<()> {
+        let Some(graphics) = self.graphics.first() else {
+            return Ok(());
+        };
+        let timelines = Timelines::of(&graphics.card).unwrap_or_else(|error| {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "programs do not say when their pictures are drawn"
+            );
+            None
+        });
+
+        if let Some(gpu) = graphics.offered()? {
+            self.wayland.shell.draws_with(gpu, timelines);
         }
 
         Ok(())
@@ -203,6 +234,10 @@ impl Server {
             }
         }
 
+        for fence in self.wayland.shell.fences() {
+            sources.push((Source::Fence, fence));
+        }
+
         for (device, input) in &self.inputs {
             sources.push((Source::Input { device: *device }, input.as_fd()));
         }
@@ -241,6 +276,7 @@ impl Server {
 
             Source::Door => self.wayland.let_in(),
             Source::Clients => self.wayland.hear()?,
+            Source::Fence => {}
 
             Source::Card { device } => {
                 if let Some(graphics) = self.graphics_of(device) {

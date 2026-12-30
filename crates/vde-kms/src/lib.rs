@@ -5,6 +5,7 @@ mod node;
 mod output;
 mod pairing;
 mod picture;
+mod timeline;
 
 pub use drm::control::crtc::Handle as Crtc;
 
@@ -13,4 +14,5 @@ pub use crate::{
     error::{Error, Result},
     output::Output,
     picture::Picture,
+    timeline::{Timeline, Timelines},
 };

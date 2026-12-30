@@ -12,13 +12,12 @@ use vde_core::Size;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
     protocol::{
-        wl_buffer::{self, WlBuffer},
         wl_shm::{self, Format, WlShm},
         wl_shm_pool::{self, WlShmPool},
     },
 };
 
-use super::Shell;
+use super::{Shell, buffer};
 
 const BYTES_OF_A_PIXEL: i64 = 4;
 
@@ -56,18 +55,6 @@ impl Buffer {
 
     pub fn read(&self, into: &mut [u8]) -> io::Result<()> {
         self.memory.read_exact_at(into, self.offset)
-    }
-}
-
-#[derive(Debug)]
-pub struct Attached {
-    pub raw: WlBuffer,
-    pub buffer: Buffer,
-}
-
-impl Drop for Attached {
-    fn drop(&mut self) {
-        self.raw.release();
     }
 }
 
@@ -149,7 +136,7 @@ impl Dispatch<WlShmPool, Pool> for Shell {
                     raw.post_error(wl_shm::Error::InvalidStride, "the buffer leaves its pool");
                 }
 
-                data.init(id, made);
+                data.init(id, made.map(buffer::Buffer::Written));
             }
 
             wl_shm_pool::Request::Resize { size } => {
@@ -162,18 +149,5 @@ impl Dispatch<WlShmPool, Pool> for Shell {
 
             _ => {}
         }
-    }
-}
-
-impl Dispatch<WlBuffer, Option<Buffer>> for Shell {
-    fn request(
-        _: &mut Self,
-        _: &Client,
-        _: &WlBuffer,
-        _: wl_buffer::Request,
-        _: &Option<Buffer>,
-        _: &DisplayHandle,
-        _: &mut DataInit<'_, Self>,
-    ) {
     }
 }

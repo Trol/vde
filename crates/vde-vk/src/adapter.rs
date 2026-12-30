@@ -72,6 +72,7 @@ pub struct Adapter {
     pub missing: Vec<Extension>,
     pub uuid: [u8; vk::UUID_SIZE],
     pub card: Option<DeviceNumber>,
+    pub render: Option<DeviceNumber>,
 }
 
 impl Adapter {
@@ -94,6 +95,7 @@ mod tests {
             missing: Vec::new(),
             uuid: [0; 16],
             card: None,
+            render: None,
         };
         let old = Adapter {
             version: Version { major: 1, minor: 2 },

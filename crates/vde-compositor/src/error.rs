@@ -20,6 +20,11 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("the formats of pictures could not be laid out for programs")]
+    Formats {
+        #[source]
+        source: io::Error,
+    },
     #[error("the programs could not be heard")]
     Clients {
         #[source]

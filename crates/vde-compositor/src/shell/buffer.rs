@@ -1,0 +1,85 @@
+use std::{
+    os::fd::{AsFd, OwnedFd},
+    sync::Arc,
+};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use vde_core::Size;
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle,
+    backend::ClientId,
+    protocol::wl_buffer::{self, WlBuffer},
+};
+
+use super::{Shell, drawn::Drawn, shm, timeline::Point};
+
+#[derive(Clone, Debug)]
+pub enum Buffer {
+    Written(shm::Buffer),
+    Drawn(Arc<Drawn>),
+}
+
+impl Buffer {
+    pub fn size(&self) -> Size {
+        match self {
+            Self::Written(buffer) => buffer.size,
+            Self::Drawn(drawn) => drawn.memory.size,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Attached {
+    pub raw: WlBuffer,
+    pub buffer: Buffer,
+    pub release: Option<Point>,
+}
+
+impl Attached {
+    pub fn drawn(&self) -> Option<&Drawn> {
+        match &self.buffer {
+            Buffer::Written(_) => None,
+            Buffer::Drawn(drawn) => Some(drawn),
+        }
+    }
+}
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        self.raw.release();
+
+        if let Some(release) = &self.release {
+            release.reach();
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Fence(pub OwnedFd);
+
+impl Fence {
+    pub fn is_reached(&self) -> bool {
+        let mut polled = [PollFd::from_borrowed_fd(self.0.as_fd(), PollFlags::IN)];
+
+        poll(&mut polled, Some(&Timespec::default())) != Ok(0)
+    }
+}
+
+impl Dispatch<WlBuffer, Option<Buffer>> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlBuffer,
+        _: wl_buffer::Request,
+        _: &Option<Buffer>,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, _: &WlBuffer, buffer: &Option<Buffer>) {
+        if let Some(Buffer::Drawn(drawn)) = buffer {
+            shell.discarded.push(drawn.number);
+        }
+    }
+}

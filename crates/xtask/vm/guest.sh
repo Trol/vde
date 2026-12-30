@@ -105,6 +105,7 @@ User=$owner
 StandardOutput=file:/dev/ttyS1
 StandardError=file:/dev/ttyS1
 Environment=WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/$owner XDG_SESSION_TYPE=wayland
+Environment=MESA_LOADER_DRIVER_OVERRIDE=zink
 ExecStart=/vde/scripts/program.sh
 END
 

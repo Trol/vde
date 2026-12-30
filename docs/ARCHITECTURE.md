@@ -116,7 +116,7 @@ One renderer serves the compositor and every client.
 
 **There is no swapchain.** Images are allocated by Vulkan with a DRM format modifier and exported as
 dma-bufs. The compositor puts them on a plane through KMS, with a fence that says when the GPU is done, and a
-client attaches them through `linux-dmabuf`, synchronized by explicit timelines *(open)*. So neither GBM, nor
+client attaches them through `linux-dmabuf`. So neither GBM, nor
 EGL, nor libwayland is linked, and VDE decides when a frame is shown rather than a driver's queue.
 
 **A card is drawn for by its own GPU**, and by the one that wakes least where that GPU cannot draw.
@@ -126,6 +126,13 @@ table or a cursor of another desktop among it, is cleared when a card is taken.
 
 **What programs show is kept by each card for itself**, and drawn in the working space as everything else is.
 The state of windows, `Shell`, knows of no GPU, and is tested by a client in the same process.
+
+**What a program drew with the GPU is shown from where it is**, without a copy, and is lent: the program has it
+back once no frame that shows it is under way. The layouts offered are those the first card's GPU can read.
+
+**No frame waits for a program.** A commit is taken on once its picture is drawn, which the kernel tells by a
+timeline of the program's or by the memory itself. Until then the window shows what it showed, and later commits
+wait behind it. A window waits for the parts that were committed before it.
 
 **The pointer is drawn as a window is**, last and by VDE itself until the program below it brings a picture of
 its own, so there is one to see where no program runs.
