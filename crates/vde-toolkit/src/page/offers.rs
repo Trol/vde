@@ -122,7 +122,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 ..rect
             };
 
-            self.on.picture(within.centered(side, side), picture);
+            self.on.picture_amid(within, side, picture);
             left += side + self.on.of(AFTER_THE_PICTURE);
         }
 

@@ -1413,7 +1413,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let strength = self.strength(cell.is_chosen);
 
             if let Some(drawn) = &cell.picture {
-                self.draw_faded(picture.centered(side, side), drawn, strength);
+                self.draw_faded(picture, side, drawn, strength);
             } else {
                 let ink = mixed(behind, wear.accent_ink, strength);
 
@@ -1480,7 +1480,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let picture = (rect.height * OF_THE_SIDE).round();
 
         if let Some(drawn) = &tile.picture {
-            self.on.picture(rect.centered(picture, picture), drawn);
+            self.on.picture_amid(rect, picture, drawn);
         } else {
             self.on
                 .icon_within(rect, ICON * 1.3, tile.icon, wear.text, behind);
@@ -1595,7 +1595,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let left = icon.right() + self.on.of(BEFORE_THE_TEXT);
 
         if let Some(drawn) = &sign.picture {
-            self.on.picture(icon.centered(side, side), drawn);
+            self.on.picture_amid(icon, side, drawn);
         } else {
             self.on.icon_within(icon, ICON, sign.icon, ink, behind);
         }
@@ -1764,13 +1764,13 @@ impl<M: Clone> Pen<'_, '_, M> {
             if let Some(picture) = &item.picture {
                 let side = self.on.of(PICTURE);
 
-                self.on.picture(
+                self.on.picture_amid(
                     Rect {
                         x: left,
                         width: side,
                         ..rect
-                    }
-                    .centered(side, side),
+                    },
+                    side,
                     picture,
                 );
                 left += side + aside * 0.7;

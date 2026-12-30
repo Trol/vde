@@ -465,12 +465,11 @@ impl<M: Clone> Pen<'_, '_, M> {
                     x: rect.x + between,
                     width: side,
                     ..rect
-                }
-                .centered(side, side);
+                };
                 let behind = self.behind;
 
                 if let Some(picture) = picture {
-                    self.on.picture(at, picture);
+                    self.on.picture_amid(at, side, picture);
                 } else {
                     self.on
                         .icon_within(at, PICTURE, Icon::Music, wear.faint, behind);
@@ -726,10 +725,9 @@ impl<M: Clone> Pen<'_, '_, M> {
                     x: left,
                     width: side,
                     ..rect
-                }
-                .centered(side, side);
+                };
 
-                self.on.picture(at, picture);
+                self.on.picture_amid(at, side, picture);
                 left = at.right() + between;
             }
 

@@ -202,7 +202,7 @@ pub fn pictured(picture: Option<&Picture>, instead: Icon, side: f32) -> View {
                 draw: Rc::new(move |rect, on| {
                     let side = on.of(side);
 
-                    on.picture(rect.centered(side, side), &picture);
+                    on.picture_amid(rect, side, &picture);
                 }),
             })
         }

@@ -94,7 +94,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let strength = self.strength(line.is_chosen);
 
         if let Some(drawn) = &line.picture {
-            self.draw_faded(picture.centered(side, side), drawn, strength);
+            self.draw_faded(picture, side, drawn, strength);
         } else {
             let ink = mixed(behind, wear.accent_ink, strength);
 
@@ -160,8 +160,8 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    pub(super) fn draw_faded(&mut self, within: Rect, picture: &Picture, opacity: f32) {
-        self.on.picture(within, picture);
+    pub(super) fn draw_faded(&mut self, around: Rect, side: f32, picture: &Picture, opacity: f32) {
+        self.on.picture_amid(around, side, picture);
 
         if let Some(Shape::Picture { opacity: drawn, .. }) = self.on.shapes.last_mut() {
             *drawn = opacity;

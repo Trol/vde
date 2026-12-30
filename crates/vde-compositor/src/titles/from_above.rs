@@ -202,7 +202,7 @@ impl Titles {
         if let Some(icon) = icon {
             let within = vde_widgets::Rect::new(start, 0.0, side, whole.height);
 
-            on.picture(within.centered(side, side), icon);
+            on.picture_amid(within, side, icon);
         }
 
         on.left(

@@ -92,7 +92,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
 
         match &sight.sign {
-            Some(sign_of_it) => self.on.picture(sign.centered(side, side), sign_of_it),
+            Some(sign_of_it) => self.on.picture_amid(sign, side, sign_of_it),
             None => self.on.icon_within(
                 sign,
                 SIGN,

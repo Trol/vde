@@ -735,7 +735,7 @@ impl<T> Entry<T> {
         if let Some(picture) = picture {
             let side = on.of(20.0);
 
-            on.picture(icon.centered(side, side), picture);
+            on.picture_amid(icon, side, picture);
         } else {
             on.icon_within(icon, 14.0, self.icon, wear.faint, behind);
         }
@@ -893,7 +893,7 @@ impl<T> Entry<T> {
         let small = Ink::of(wear.faint, behind).small();
 
         match picture {
-            Some(picture) => on.picture(icon.centered(side, side), picture),
+            Some(picture) => on.picture_amid(icon, side, picture),
             None => on.icon_within(icon, SIGN, self.icon, wear.accent_ink, behind),
         }
 

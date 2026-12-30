@@ -362,7 +362,8 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: side,
             ..head
         };
-        let sign = facing.at(sign).centered(side, side);
+        let around = facing.at(sign);
+        let sign = around.centered(side, side);
         let colour = if news.is_urgent {
             wear.danger
         } else {
@@ -371,7 +372,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         match (news.symbol, &news.icon) {
             (Some(symbol), _) => self.on.icon(sign, symbol, wear.danger, self.behind),
-            (None, Some(picture)) => self.on.picture(sign, picture),
+            (None, Some(picture)) => self.on.picture_amid(around, side, picture),
             (None, None) => self.on.icon(sign, Icon::Bell, wear.faint, self.behind),
         }
 
@@ -932,8 +933,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 ..rect
             };
 
-            self.on
-                .picture(facing.at(sign).centered(side, side), picture);
+            self.on.picture_amid(facing.at(sign), side, picture);
             left += side + apart;
         }
 

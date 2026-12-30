@@ -63,7 +63,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
 
         if let Some(picture) = &plate.picture {
-            self.on.picture(sign.centered(side, side), picture);
+            self.on.picture_amid(sign, side, picture);
         } else {
             let ink = if plate.is_chosen {
                 wear.accent_ink

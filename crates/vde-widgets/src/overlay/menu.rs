@@ -451,7 +451,7 @@ impl<T> Entry<T> {
                 ..row
             };
 
-            on.picture(within.centered(side, side), picture);
+            on.picture_amid(within, side, picture);
             left += side + on.of(AFTER_THE_PICTURE);
         }
 

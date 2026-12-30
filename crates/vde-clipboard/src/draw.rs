@@ -337,7 +337,7 @@ impl History {
         if let Some(file) = self.signs.file(&kept.what) {
             let side = on.of(17.0).round();
 
-            on.picture(place.centered(side, side), file);
+            on.picture_amid(place, side, file);
             return;
         }
 

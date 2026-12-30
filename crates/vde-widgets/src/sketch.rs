@@ -189,9 +189,16 @@ impl<'a> Sketch<'a> {
     }
 
     pub fn icon_within(&mut self, rect: Rect, side: f32, icon: Icon, colour: Rgb, behind: Rgb) {
-        let side = self.of(side);
+        let side = with_as_much_on_both_sides(rect.height, self.of(side));
 
         self.icon(rect.centered(side, side), icon, colour, behind);
+    }
+
+    pub fn picture_amid(&mut self, around: Rect, side: f32, picture: &Picture) {
+        let near = picture.fitted_side_near(side.round());
+        let side = with_as_much_on_both_sides(around.height, near);
+
+        self.picture(around.centered(side, side), picture);
     }
 
     pub fn picture(&mut self, within: Rect, picture: &Picture) {
@@ -201,10 +208,19 @@ impl<'a> Sketch<'a> {
         );
 
         let scale = (within.width / width).min(within.height / height);
-        let fitted = |side: f32| picture.fitted_side_near((side * scale).round());
+        let fitted = |side: f32, room: f32| {
+            let side = (side * scale).round();
+            let near = picture.fitted_side_near(side);
+
+            if (room.round() - near) % 2.0 == 0.0 {
+                near
+            } else {
+                side
+            }
+        };
 
         self.shapes.push(Shape::Picture {
-            rect: within.centered(fitted(width), fitted(height)),
+            rect: within.centered(fitted(width, within.width), fitted(height, within.height)),
             picture: picture.clone(),
             opacity: 1.0,
         });
@@ -319,4 +335,89 @@ pub fn named(who: impl Hash) -> u64 {
 
     who.hash(&mut hasher);
     hasher.finish()
+}
+
+fn with_as_much_on_both_sides(room: f32, side: f32) -> f32 {
+    let side = side.round();
+
+    if (room.round() - side) % 2.0 == 0.0 {
+        side
+    } else if side > 1.0 {
+        side - 1.0
+    } else {
+        side
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::{Drawing, Picture, Pixels, Size};
+    use vde_theme::{Appearance, Theme};
+
+    use super::Sketch;
+    use crate::{Icon, Measure, Rect, Shape, Wear};
+
+    fn margins_in(tile: f32, draw: impl FnOnce(&mut Sketch<'_>, Rect)) -> [f32; 4] {
+        let (wear, measure) = (
+            Wear::of(Theme::of(Appearance::Dark)),
+            Measure::like(1.0, 8.0, 16.0),
+        );
+        let mut on = Sketch::new(&wear, &measure);
+        let around = Rect::new(7.0, 3.0, tile, tile);
+
+        draw(&mut on, around);
+
+        let [Shape::Picture { rect, .. } | Shape::Icon { rect, .. }] = on.shapes.as_slice() else {
+            panic!("one thing is drawn");
+        };
+
+        [
+            rect.x - around.x,
+            around.right() - rect.right(),
+            rect.y - around.y,
+            around.bottom() - rect.bottom(),
+        ]
+    }
+
+    #[test]
+    fn a_picture_has_as_much_room_on_every_side_of_its_tile() {
+        let square = |side| {
+            Pixels::clear(Size {
+                width: side,
+                height: side,
+            })
+        };
+        let drawn = Picture::of_a_drawing(
+            64,
+            Drawing {
+                fitted: &[16, 20, 24, 32],
+                draw: Box::new(move |side| Some(square(side))),
+            },
+        )
+        .unwrap();
+        let plain = Picture::from(square(48));
+
+        for tile in 28..=72 {
+            let tile = tile as f32;
+
+            for picture in [&drawn, &plain] {
+                let margins = margins_in(tile, |on, around| {
+                    on.picture_amid(around, tile * 0.62, picture);
+                });
+
+                assert_eq!(margins, [margins[0]; 4], "in a tile of {tile}");
+            }
+
+            let margins = margins_in(tile, |on, around| {
+                on.icon_within(around, 17.0, Icon::Bell, on.wear.text, on.wear.bar);
+            });
+
+            assert_eq!(margins, [margins[0]; 4], "in a tile of {tile}");
+        }
+
+        assert_eq!(
+            margins_in(40.0, |on, around| on.picture_amid(around, 25.0, &drawn)),
+            [8.0; 4]
+        );
+    }
 }

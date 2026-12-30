@@ -306,11 +306,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             x: left,
             width: side,
             ..rect
-        }
-        .centered(side, side);
+        };
 
         if let Some(picture) = &tag.picture {
-            self.on.picture(sign, picture);
+            self.on.picture_amid(sign, side, picture);
         } else if let Some(icon) = tag.icon {
             self.on.icon_within(sign, SIGN, icon, wear.faint, under);
         }

@@ -223,7 +223,7 @@ fn draw_a_window(
     let sign = Rect { width: side, ..row };
 
     match picture {
-        Some(picture) => on.picture(sign.centered(side, side), picture),
+        Some(picture) => on.picture_amid(sign, side, picture),
         None => on.icon_within(sign, SIGN, Icon::Window, wear.faint, behind),
     }
 
