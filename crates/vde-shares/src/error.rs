@@ -7,7 +7,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{}", words::wants_a_login(host))]
-    WantsALogin { host: String },
+    WantsALogin { host: String, is_wrong: bool },
     #[error("{}", words::host_not_found(host))]
     NotFound { host: String },
     #[error("{}", words::no_such_share(host, share))]
@@ -22,15 +22,42 @@ pub enum Error {
     },
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum KeyringError {
+    #[error("{}", words::keyring_not_there(source))]
+    NotThere {
+        #[source]
+        source: Box<zbus::Error>,
+    },
+    #[error("{}", words::keyring_refused(source))]
+    Refused {
+        #[source]
+        source: Box<zbus::Error>,
+    },
+    #[error("{}", words::keyring_dismissed())]
+    Dismissed,
+    #[error("{}", words::keyring_garbled())]
+    Garbled,
+    #[error("{}", words::keyring_not_sealed(source))]
+    NotSealed {
+        #[source]
+        source: vde_vault::Error,
+    },
+}
+
 impl Error {
     pub(crate) fn told_by(host: &str, share: Option<&str>, source: smb2::Error) -> Self {
         let host = host.to_owned();
 
         match source.kind() {
-            ErrorKind::AuthRequired
-            | ErrorKind::AccessDenied
-            | ErrorKind::SigningRequired
-            | ErrorKind::GuestSessionRefused => Self::WantsALogin { host },
+            ErrorKind::AuthRequired | ErrorKind::GuestSessionRefused => Self::WantsALogin {
+                host,
+                is_wrong: true,
+            },
+            ErrorKind::AccessDenied | ErrorKind::SigningRequired => Self::WantsALogin {
+                host,
+                is_wrong: false,
+            },
             ErrorKind::HostLookupFailed => Self::NotFound { host },
             ErrorKind::ConnectionLost | ErrorKind::TimedOut => Self::NoAnswer { host },
 

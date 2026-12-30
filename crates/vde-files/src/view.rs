@@ -539,6 +539,11 @@ pub fn visiting(files: &Files) -> Option<Leaf<Message>> {
                 typed: Rc::new(|password| Message::Net(Net::Password(password))),
                 entered: goes_on.clone(),
             }),
+            Element::switch(
+                words::share_remember().to_owned(),
+                visit.remembers,
+                Message::Net(Net::Remember(!visit.remembers)),
+            ),
         ],
 
         Stage::Shares(shares) if shares.is_empty() => vec![

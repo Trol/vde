@@ -382,3 +382,6 @@ found-in = W: { $folder }
 folder-looking = Szukanie…
 folder-none-found-below = Nic tutaj ani niżej się tak nie nazywa
 folder-none-found-inside = Nic tutaj ani niżej się tak nie nazywa ani tego nie zawiera
+share-remember = Zapamiętaj hasło
+share-kept-wrong = Zapisane hasło już nie działa
+share-not-kept = Nie zapisano hasła. { $why }

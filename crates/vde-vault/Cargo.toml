@@ -8,8 +8,11 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+aes.workspace = true
 argon2.workspace = true
+cbc.workspace = true
 chacha20poly1305.workspace = true
+crypto-bigint.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
 rustix.workspace = true

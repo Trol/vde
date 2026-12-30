@@ -226,7 +226,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-files`: previews of films and documents, and those kept that other programs made.
 - [M] `vde-files`: previews of the raw files of cameras, from the picture they carry.
 - [S] `vde-files`: on a drive of the machine too, the small picture a camera wrote shown first, until the whole one is drawn.
-- [S] `vde-files`: the passwords of shares kept, in the keyring.
 - [S] `vde-keyring`: a saved copy brought back over a file that cannot be read, which the keeper refuses now, and such a file told of
   before a password is tried.
 - [S] `vde-keyring`: the keys that programs in a sandbox were given for their own files, listed and forgotten.

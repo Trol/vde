@@ -3121,21 +3121,17 @@ dependencies = [
 name = "vde-secrets"
 version = "0.1.0"
 dependencies = [
- "aes",
- "cbc",
- "crypto-bigint",
  "futures-core",
- "hmac",
  "parking_lot",
  "rustix",
  "serde",
- "sha2",
  "smol",
  "thiserror 2.0.27",
  "vde-config",
  "vde-core",
  "vde-kin",
  "vde-programs",
+ "vde-shares",
  "vde-vault",
  "vde-work",
  "zbus",
@@ -3182,10 +3178,12 @@ version = "0.1.0"
 dependencies = [
  "futures-core",
  "rustix",
+ "serde",
  "smb2",
  "smol",
  "thiserror 2.0.27",
  "vde-core",
+ "vde-vault",
  "vde-words",
  "vde-words-build",
  "zbus",
@@ -3313,8 +3311,11 @@ dependencies = [
 name = "vde-vault"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "argon2",
+ "cbc",
  "chacha20poly1305",
+ "crypto-bigint",
  "getrandom",
  "hmac",
  "rustix",

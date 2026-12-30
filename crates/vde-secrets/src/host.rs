@@ -8,14 +8,13 @@ use std::{
 
 use parking_lot::Mutex;
 use smol::channel::{Receiver, Sender, bounded};
-use vde_vault::{Attributes, Bytes, Item, Place};
+use vde_vault::{Attributes, Bytes, Item, Place, Sealing};
 use vde_work::{Asked, Given};
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::{
     askers::{self, Askers},
     error::{NotAsked, Refused},
-    line::Line,
     paths::{self, PROMPTS, SESSIONS},
     safe::{Asker, Refusal, Safe},
 };
@@ -56,7 +55,7 @@ struct Waits {
 
 struct Session {
     of: String,
-    line: Line,
+    line: Sealing,
 }
 
 pub struct Host {
@@ -135,7 +134,7 @@ impl Host {
         });
     }
 
-    pub fn begins_a_session(&self, of: &Asker, line: Line) -> OwnedObjectPath {
+    pub fn begins_a_session(&self, of: &Asker, line: Sealing) -> OwnedObjectPath {
         let number = self.numbered();
 
         self.sessions.lock().insert(
@@ -148,7 +147,7 @@ impl Host {
         paths::numbered(SESSIONS, number)
     }
 
-    pub fn line_of(&self, session: &str, asker: &Asker) -> Result<Line, Refused> {
+    pub fn line_of(&self, session: &str, asker: &Asker) -> Result<Sealing, Refused> {
         paths::number_at(session, SESSIONS)
             .and_then(|number| {
                 self.sessions

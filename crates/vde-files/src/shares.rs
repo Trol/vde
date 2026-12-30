@@ -6,9 +6,10 @@ use std::{
 
 use vde_core::Secret;
 use vde_shares::{
-    Address, Error, Joined, Login, Neighbour, Neighbours, Share, shares_of, try_the_door,
+    Address, Error, Joined, Keyring, KeyringError, Knocked, Login, Neighbour, Neighbours, Place,
+    Share, knocked, shares_of, try_the_door,
 };
-use vde_toolkit::Desk;
+use vde_toolkit::{Desk, Post};
 use vde_work::{ToJoin, Trouble};
 
 use crate::{
@@ -24,7 +25,10 @@ pub enum Net {
     Visit(Address),
     Typed(Field, String),
     Password(Secret),
+    Remember(bool),
     GoOn,
+    Remembered(u64, Login, bool),
+    NotKept(String),
     Listed(u64, Result<Vec<Share>, Shut>),
     Open(String),
     IsLetIn(u64, Result<(), Shut>),
@@ -61,15 +65,27 @@ pub struct Visit {
     pub login: Login,
     pub stage: Stage,
     pub trouble: Option<String>,
+    pub remembers: bool,
     has_signed_in: bool,
+    kept_was_wrong: bool,
 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct KeyringAt(pub fn() -> Result<Keyring, KeyringError>);
 
 #[derive(Debug, Default)]
 pub struct Shares {
     pub around: Vec<Neighbour>,
     pub joined: Vec<Joined>,
     pub visit: Option<Visit>,
+    pub keyring: KeyringAt,
     number: u64,
+}
+
+impl Default for KeyringAt {
+    fn default() -> Self {
+        Self(Keyring::here)
+    }
 }
 
 impl From<Error> for Shut {
@@ -168,7 +184,9 @@ impl Files {
                     login: Login::default(),
                     stage: Stage::Address,
                     trouble: None,
+                    remembers: false,
                     has_signed_in: false,
+                    kept_was_wrong: false,
                 });
                 desk.raise(view::VISITING);
             }
@@ -189,6 +207,24 @@ impl Files {
                     visit.login.password = password;
                 }
             }
+
+            Net::Remember(remembers) => {
+                if let Some(visit) = &mut self.shares.visit {
+                    visit.remembers = remembers;
+                }
+            }
+
+            Net::Remembered(number, login, was_wrong) => {
+                if let Some(visit) = &mut self.shares.visit
+                    && number == self.shares.number
+                {
+                    visit.login = login;
+                    visit.has_signed_in = true;
+                    visit.kept_was_wrong = was_wrong;
+                }
+            }
+
+            Net::NotKept(why) => desk.say(words::share_not_kept(why)),
 
             Net::GoOn => {
                 let visit = self.shares.visit.as_ref().filter(|visit| visit.can_go_on());
@@ -219,12 +255,18 @@ impl Files {
             }
 
             Net::Listed(number, listed) if number == self.shares.number => match listed {
-                Ok(shares) => self.reach(Stage::Shares(shares), None),
+                Ok(shares) => {
+                    self.keep_the_password(desk);
+                    self.reach(Stage::Shares(shares), None);
+                }
                 Err(shut) => self.be_shut_out(shut),
             },
 
             Net::IsLetIn(number, let_in) if number == self.shares.number => match let_in {
-                Ok(()) => self.join(desk),
+                Ok(()) => {
+                    self.keep_the_password(desk);
+                    self.join(desk);
+                }
                 Err(shut) => self.be_shut_out(shut),
             },
 
@@ -286,7 +328,9 @@ impl Files {
             },
             stage: Stage::Address,
             trouble: None,
+            remembers: false,
             has_signed_in: false,
+            kept_was_wrong: false,
         });
         self.knock(desk);
     }
@@ -309,6 +353,7 @@ impl Files {
         self.shares.number += 1;
 
         let number = self.shares.number;
+        let keyring = self.shares.keyring;
         let Some(visit) = &mut self.shares.visit else {
             return;
         };
@@ -316,20 +361,64 @@ impl Files {
             return;
         };
         let (login, post) = (visit.login_to_try(), desk.post());
+        let is_typed = visit.has_signed_in || !visit.login.password.is_empty();
 
         visit.stage = Stage::Asking;
         visit.trouble = None;
+        visit.kept_was_wrong = false;
         thread::spawn(move || {
+            let place = place_of(&address);
             let answer = match &address.share {
-                None => Net::Listed(number, shares_of(&address.host, &login).map_err(Shut::from)),
-                Some(share) => Net::IsLetIn(
-                    number,
-                    try_the_door(&address.host, share, &login).map_err(Shut::from),
-                ),
+                None => {
+                    let listed = knocked(&place, &login, is_typed, keyring.0, |login| {
+                        shares_of(&address.host, login)
+                    });
+
+                    told_of_the_kept(&post, number, listed)
+                        .map(|listed| Net::Listed(number, listed))
+                }
+
+                Some(share) => {
+                    let let_in = knocked(&place, &login, is_typed, keyring.0, |login| {
+                        try_the_door(&address.host, share, login)
+                    });
+
+                    told_of_the_kept(&post, number, let_in)
+                        .map(|let_in| Net::IsLetIn(number, let_in))
+                }
             };
 
             drop(login);
-            post.send(Message::Net(answer))
+
+            if let Some(answer) = answer {
+                post.send(Message::Net(answer));
+            }
+        });
+    }
+
+    fn keep_the_password(&mut self, desk: &Desk<Message>) {
+        let keyring = self.shares.keyring;
+        let Some(visit) = &mut self.shares.visit else {
+            return;
+        };
+        let Some(address) = &visit.address else {
+            return;
+        };
+
+        if !visit.remembers || !visit.has_signed_in || visit.login.password.is_empty() {
+            return;
+        }
+
+        let (place, login) = (place_of(address), visit.login.clone());
+        let post = desk.post();
+
+        visit.remembers = false;
+        thread::spawn(move || {
+            let kept = keyring.0().and_then(|keyring| keyring.remember(&place, &login));
+
+            if let Err(error) = kept {
+                post.send(Message::Net(Net::NotKept(told(&error))));
+            }
         });
     }
 
@@ -378,21 +467,49 @@ impl Files {
     }
 
     fn be_shut_out(&mut self, shut: Shut) {
-        let has_tried = self.shares.visit.as_mut().is_some_and(|visit| {
-            let had = visit.has_signed_in || !visit.login.password.is_empty();
+        let (has_tried, kept_was_wrong) =
+            self.shares.visit.as_mut().map_or((false, false), |visit| {
+                let had = visit.has_signed_in || !visit.login.password.is_empty();
 
-            visit.login.password.clear();
-            had
-        });
+                visit.login.password.clear();
+                (had, visit.kept_was_wrong)
+            });
 
         if !shut.wants_a_login {
             self.reach(Stage::Address, Some(shut.told));
+        } else if kept_was_wrong {
+            self.reach(Stage::Login, Some(words::share_kept_wrong().to_owned()));
         } else if has_tried {
             self.reach(Stage::Login, Some(words::share_wrong_login().to_owned()));
         } else {
             self.reach(Stage::Login, None);
         }
     }
+}
+
+fn place_of(address: &Address) -> Place {
+    Place {
+        host: address.host.clone(),
+        share: address.share.clone(),
+        person: address.person.clone(),
+    }
+}
+
+fn told_of_the_kept<T>(
+    post: &Post<Message>,
+    number: u64,
+    knocked: Knocked<T>,
+) -> Option<Result<T, Shut>> {
+    if let Some(login) = knocked.remembered {
+        post.send(Message::Net(Net::Remembered(
+            number,
+            login,
+            knocked.was_wrong,
+        )))
+        .then_some(())?;
+    }
+
+    Some(knocked.answer.map_err(Shut::from))
 }
 
 pub fn meant(typed: &str) -> Option<Address> {
@@ -411,13 +528,13 @@ pub fn is_let_go_here(joined: &Joined) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::{path::PathBuf, time::Duration};
 
     use vde_core::Secret;
-    use vde_shares::{Address, Joined, Share};
+    use vde_shares::{Address, Joined, Keyring, KeyringError, Login, Share};
     use vde_toolkit::{App, Desk};
 
-    use super::{Field, Net, Shut, Stage, Visit, meant};
+    use super::{Field, KeyringAt, Net, Shut, Stage, Visit, meant};
     use crate::{
         doing::Deed,
         files::{Files, Message},
@@ -606,6 +723,88 @@ mod tests {
         files.update(listed(0), &mut desk);
 
         assert_eq!(at_the_door(&files).stage, Stage::Shares(Vec::new()));
+    }
+
+    fn no_keyring() -> Result<Keyring, KeyringError> {
+        Err(KeyringError::Dismissed)
+    }
+
+    fn let_in(files: &mut Files, desk: &mut Desk<Message>, remembers: bool) {
+        files.shares.keyring = KeyringAt(no_keyring);
+        files.shares.visit.as_mut().unwrap().address = Address::read("smb://127.0.0.77/music");
+        files.update(
+            Message::Net(Net::Typed(Field::Name, "media".to_owned())),
+            desk,
+        );
+        files.update(Message::Net(Net::Password(Secret::of("right"))), desk);
+        files.update(Message::Net(Net::Remember(remembers)), desk);
+        files.update(Message::Net(Net::GoOn), desk);
+        files.update(Message::Net(Net::IsLetIn(1, Ok(()))), desk);
+    }
+
+    fn is_told_it_was_not_kept(desk: &mut Desk<Message>) -> bool {
+        std::iter::from_fn(|| desk.next_posted(Duration::from_millis(1500)))
+            .any(|message| matches!(message, Message::Net(Net::NotKept(_))))
+    }
+
+    #[test]
+    fn a_password_is_kept_only_where_that_was_ticked_and_once_it_proved_right() {
+        for remembers in [true, false] {
+            let (mut files, mut desk) = a_visit(Stage::Login);
+
+            let_in(&mut files, &mut desk, remembers);
+
+            assert_eq!(is_told_it_was_not_kept(&mut desk), remembers);
+        }
+
+        let (mut files, mut desk) = a_visit(Stage::Login);
+
+        files.shares.keyring = KeyringAt(no_keyring);
+        files.update(Message::Net(Net::Remember(true)), &mut desk);
+        files.update(
+            Message::Net(Net::Listed(
+                0,
+                Err(Shut {
+                    told: "it wants to know".to_owned(),
+                    wants_a_login: true,
+                }),
+            )),
+            &mut desk,
+        );
+
+        assert!(!is_told_it_was_not_kept(&mut desk));
+        assert!(at_the_door(&files).remembers);
+    }
+
+    #[test]
+    fn a_kept_password_that_no_longer_works_is_said_so_and_leaves_the_name() {
+        let (mut files, mut desk) = a_visit(Stage::Asking);
+        let kept = Login {
+            name: "media".to_owned(),
+            password: Secret::of("old"),
+        };
+
+        files.update(Message::Net(Net::Remembered(0, kept, true)), &mut desk);
+        files.update(
+            Message::Net(Net::Listed(
+                0,
+                Err(Shut {
+                    told: "it wants to know".to_owned(),
+                    wants_a_login: true,
+                }),
+            )),
+            &mut desk,
+        );
+
+        let visit = at_the_door(&files);
+
+        assert_eq!(visit.stage, Stage::Login);
+        assert_eq!(visit.login.name, "media");
+        assert!(visit.login.password.is_empty());
+        assert_eq!(
+            visit.trouble.as_deref(),
+            Some("The password that was kept no longer works")
+        );
     }
 
     #[test]

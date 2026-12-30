@@ -5,15 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-aes.workspace = true
-cbc.workspace = true
-crypto-bigint.workspace = true
 futures-core.workspace = true
-hmac.workspace = true
 parking_lot.workspace = true
 rustix.workspace = true
 serde.workspace = true
-sha2.workspace = true
 smol.workspace = true
 thiserror.workspace = true
 vde-config.workspace = true
@@ -26,6 +21,7 @@ zbus = { workspace = true, features = ["service"] }
 zeroize.workspace = true
 
 [dev-dependencies]
+vde-shares.workspace = true
 zbus = { workspace = true, features = ["p2p"] }
 
 [lints]

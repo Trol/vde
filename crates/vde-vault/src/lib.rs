@@ -6,6 +6,7 @@ mod file;
 mod index;
 mod item;
 mod key;
+mod sealing;
 
 pub use crate::{
     bytes::Bytes,
@@ -19,4 +20,5 @@ pub use crate::{
     index::{Index, Known},
     item::{Attributes, Id, Item},
     key::{Key, Recipe, fill},
+    sealing::{Offer, Sealing},
 };

@@ -357,3 +357,6 @@ found-in = In { $folder }
 folder-looking = Suche läuft …
 folder-none-found-below = Nichts hier oder darunter heißt so
 folder-none-found-inside = Nichts hier oder darunter heißt so oder enthält es
+share-remember = Passwort merken
+share-kept-wrong = Das gespeicherte Passwort gilt nicht mehr
+share-not-kept = Das Passwort wurde nicht gespeichert. { $why }

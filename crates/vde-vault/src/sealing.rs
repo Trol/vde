@@ -9,8 +9,9 @@ use crypto_bigint::{
 };
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
-use vde_vault::Bytes;
 use zeroize::Zeroizing;
+
+use crate::{bytes::Bytes, error::Result, key::fill};
 
 const LONG: usize = 128;
 const KEY: usize = 16;
@@ -22,52 +23,53 @@ const PRIME: U1024 = U1024::from_be_hex(
 );
 
 #[derive(Clone, Default)]
-pub enum Line {
+pub enum Sealing {
     #[default]
     Plain,
     Sealed(Zeroizing<[u8; KEY]>),
 }
 
-impl Line {
-    pub fn agreed(theirs: &[u8]) -> vde_vault::Result<Option<(Self, Vec<u8>)>> {
-        let first = theirs.iter().position(|byte| *byte != 0).unwrap_or(0);
-        let theirs = &theirs[first..];
+pub struct Offer {
+    own: Zeroizing<U1024>,
+}
 
-        if theirs.is_empty() || theirs.len() > LONG {
-            return Ok(None);
-        }
-
-        let mut padded = [0; LONG];
-
-        padded[LONG - theirs.len()..].copy_from_slice(theirs);
-
-        let theirs = U1024::from_be_slice(&padded);
-        let is_sound = theirs > U1024::ONE && theirs < PRIME.wrapping_sub(&U1024::ONE);
-
-        if !is_sound {
-            return Ok(None);
-        }
-
+impl Offer {
+    pub fn made() -> Result<(Self, Vec<u8>)> {
         let mut own = Zeroizing::new([0; LONG]);
 
-        vde_vault::fill(own.as_mut_slice())?;
+        fill(own.as_mut_slice())?;
 
         let own = Zeroizing::new(U1024::from_be_slice(own.as_slice()));
-        let (public, shared) = (raised(&U1024::from_u8(2), &own), raised(&theirs, &own));
+        let public = raised(&U1024::from_u8(2), &own);
 
-        Ok(Some((
-            Self::Sealed(made_from(&shared)),
-            public.to_be_bytes().to_vec(),
-        )))
+        Ok((Self { own }, public.to_be_bytes().to_vec()))
     }
 
-    pub fn sends(&self, value: &Bytes) -> vde_vault::Result<(Vec<u8>, Vec<u8>)> {
+    pub fn answered(&self, theirs: &[u8]) -> Option<Sealing> {
+        let shared = raised(&sound(theirs)?, &self.own);
+
+        Some(Sealing::Sealed(made_from(&shared)))
+    }
+}
+
+impl Sealing {
+    pub fn agreed(theirs: &[u8]) -> Result<Option<(Self, Vec<u8>)>> {
+        if sound(theirs).is_none() {
+            return Ok(None);
+        }
+
+        let (offer, public) = Offer::made()?;
+
+        Ok(offer.answered(theirs).map(|sealing| (sealing, public)))
+    }
+
+    pub fn sends(&self, value: &Bytes) -> Result<(Vec<u8>, Vec<u8>)> {
         let Self::Sealed(key) = self else {
             return Ok((Vec::new(), value.reveal().to_vec()));
         };
         let mut begins = [0; KEY];
 
-        vde_vault::fill(&mut begins)?;
+        fill(&mut begins)?;
 
         let sealed = Encryptor::<Aes128>::new(&(**key).into(), &begins.into())
             .encrypt_padded_vec::<Pkcs7>(value.reveal());
@@ -86,6 +88,23 @@ impl Line {
             .ok()
             .map(Bytes::owned)
     }
+}
+
+fn sound(theirs: &[u8]) -> Option<U1024> {
+    let first = theirs.iter().position(|byte| *byte != 0).unwrap_or(0);
+    let theirs = &theirs[first..];
+
+    if theirs.is_empty() || theirs.len() > LONG {
+        return None;
+    }
+
+    let mut padded = [0; LONG];
+
+    padded[LONG - theirs.len()..].copy_from_slice(theirs);
+
+    let theirs = U1024::from_be_slice(&padded);
+
+    (theirs > U1024::ONE && theirs < PRIME.wrapping_sub(&U1024::ONE)).then_some(theirs)
 }
 
 fn raised(base: &U1024, by: &U1024) -> U1024 {
@@ -113,17 +132,15 @@ fn made_from(shared: &U1024) -> Zeroizing<[u8; KEY]> {
 #[cfg(test)]
 mod tests {
     use crypto_bigint::U1024;
-    use vde_vault::Bytes;
 
-    use super::{Line, PRIME, made_from, raised};
+    use super::{Offer, PRIME, Sealing};
+    use crate::bytes::Bytes;
 
     #[test]
     fn both_ends_agree_on_a_key_that_was_never_sent() {
-        let own = U1024::from_u64(0xdead_beef_1234_5678);
-        let public = raised(&U1024::from_u8(2), &own);
-        let (line, theirs) = Line::agreed(&public.to_be_bytes()).unwrap().unwrap();
-        let shared = raised(&U1024::from_be_slice(&theirs), &own);
-        let other_end = Line::Sealed(made_from(&shared));
+        let (offer, public) = Offer::made().unwrap();
+        let (line, theirs) = Sealing::agreed(&public).unwrap().unwrap();
+        let other_end = offer.answered(&theirs).unwrap();
 
         for value in [&b""[..], b"hunter2", &[7; 16], &[9; 1000]] {
             let (begins, sent) = line.sends(&Bytes::of(value)).unwrap();
@@ -149,20 +166,20 @@ mod tests {
             &PRIME.to_be_bytes(),
             &[255; 129],
         ] {
-            assert!(Line::agreed(weak).unwrap().is_none());
+            assert!(Sealing::agreed(weak).unwrap().is_none());
         }
     }
 
     #[test]
     fn a_plain_line_sends_what_it_is_given() {
-        let (begins, sent) = Line::Plain.sends(&Bytes::of(b"open")).unwrap();
+        let (begins, sent) = Sealing::Plain.sends(&Bytes::of(b"open")).unwrap();
 
         assert_eq!(
             (begins.as_slice(), sent.as_slice()),
             (&b""[..], &b"open"[..])
         );
         assert_eq!(
-            Line::Plain.receives(b"", b"open").unwrap().reveal(),
+            Sealing::Plain.receives(b"", b"open").unwrap().reveal(),
             b"open"
         );
     }

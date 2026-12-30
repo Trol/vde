@@ -203,6 +203,9 @@ not before. What is removed is held back in the window while Undo is offered, an
 tries the door without any right over the machine; only then does `vde-helper`, started for that one errand, have the
 kernel mount the share below `/run/vde/shares`, for that person alone and with nothing on it trusted as a program of root
 or a device. Every program sees the files, and the file manager needs no second way to copy them.
+A password is kept only where the person ticked that, in the keyring over `org.freedesktop.secrets` and its sealed line
+(`keyring.rs` of `vde-shares`), and only once it proved right. It is tried where a guest is turned away, and forgotten once
+the computer says it is wrong.
 A guest knocks only where no name was said: one that was typed, or stands before the address, is tried as it is, with no password
 too. The kernel takes one address for a mount, so of a computer with several `vde-helper` asks each in turn and gives the kernel the first that answers.
 Of a picture that lies far away, on a share or through FUSE, the preview is the small one a camera wrote into the JPEG, read

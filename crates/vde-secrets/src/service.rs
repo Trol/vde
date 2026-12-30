@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use smol::channel::Receiver;
-use vde_vault::{Attributes, Item as Kept, Place};
+use vde_vault::{Attributes, Item as Kept, Place, Sealing};
 use zbus::{
     Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Variant,
     connection::Builder,
@@ -14,7 +14,6 @@ use zbus::{
 use crate::{
     error::{Error, Refused},
     host::{Host, Wish},
-    line::Line,
     paths::{self, ALIASES, COLLECTIONS, PROMPTS, SERVICE, SESSIONS},
     portal::{self, Portal},
     safe::{Asker, News, Refusal},
@@ -55,11 +54,11 @@ impl Service {
             Refused::ZBus(zbus::Error::FDO(Box::new(fdo::Error::NotSupported(said))))
         };
         let (line, output) = match algorithm.as_str() {
-            PLAIN => (Line::Plain, OwnedVariant::try_from(Variant::from(""))),
+            PLAIN => (Sealing::Plain, OwnedVariant::try_from(Variant::from(""))),
 
             SEALED => {
                 let theirs: Vec<u8> = Vec::try_from(input).unwrap_or_default();
-                let (line, ours) = smol::unblock(move || Line::agreed(&theirs))
+                let (line, ours) = smol::unblock(move || Sealing::agreed(&theirs))
                     .await
                     .map_err(Refusal::from)?
                     .ok_or_else(|| not_known("this is no public key".to_owned()))?;
@@ -966,10 +965,13 @@ pub async fn takes_its_names(bus: &Connection) {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, env, fs, os::unix::net::UnixStream, process, sync::Arc};
+    use std::{
+        collections::HashMap, env, fs, os::unix::net::UnixStream, path::PathBuf, process, sync::Arc,
+    };
 
     use parking_lot::Mutex;
     use vde_core::Secret;
+    use vde_shares::{Keyring, KeyringError, Login, Place, knocked};
     use vde_work::{Asked, Given};
     use zbus::{
         Connection, Guid, OwnedObjectPath, OwnedVariant, Variant, block_on, connection::Builder,
@@ -1091,5 +1093,223 @@ mod tests {
         });
 
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    struct Refuses;
+
+    impl Asks for Refuses {
+        fn to_open(&self, _: &str, _: &Asked) -> Result<(), NotAsked> {
+            Ok(())
+        }
+
+        fn for_leave(&self, _: &Wants, _: &Asked) -> Result<Option<Given>, NotAsked> {
+            Ok(None)
+        }
+    }
+
+    struct Served {
+        keyring: Keyring,
+        safe: Arc<Mutex<Safe>>,
+        folder: PathBuf,
+        _service: Connection,
+    }
+
+    impl Served {
+        fn new(name: &str, asks: fn(Arc<Mutex<Safe>>) -> Arc<dyn Asks>) -> Self {
+            let folder = env::temp_dir().join(format!("vde-secrets-{name}-{}", process::id()));
+            let safe = Arc::new(Mutex::new(Safe::at(folder.join("secrets")).unwrap()));
+            let news = safe.lock().listens();
+            let host = Arc::new(Host::new(Arc::clone(&safe), asks(Arc::clone(&safe))));
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            let (service, bus) = block_on(smol::future::zip(
+                offered(
+                    Builder::unix_stream(ours).server(Guid::generate()).p2p(),
+                    host,
+                    news,
+                ),
+                Builder::unix_stream(theirs).p2p().build(),
+            ));
+
+            Self {
+                keyring: Keyring::over(bus.unwrap()).unwrap(),
+                safe,
+                folder,
+                _service: service.unwrap(),
+            }
+        }
+
+        fn opening(name: &str) -> Self {
+            Self::new(name, |safe| Arc::new(Opens(safe)))
+        }
+    }
+
+    impl Drop for Served {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    fn share(share: Option<&str>) -> Place {
+        Place {
+            host: "Nas.local".to_owned(),
+            share: share.map(str::to_owned),
+            person: None,
+        }
+    }
+
+    fn login(name: &str, password: &str) -> Login {
+        Login {
+            name: name.to_owned(),
+            password: Secret::of(password),
+        }
+    }
+
+    fn kept(served: &Served, place: &Place) -> Option<Login> {
+        served
+            .keyring
+            .remembered(place)
+            .unwrap()
+            .map(|remembered| remembered.login)
+    }
+
+    fn door(right: &'static str) -> impl FnMut(&Login) -> Result<(), vde_shares::Error> {
+        move |login| {
+            (login.password.reveal() == right)
+                .then_some(())
+                .ok_or(vde_shares::Error::WantsALogin {
+                    host: "nas.local".to_owned(),
+                    is_wrong: true,
+                })
+        }
+    }
+
+    #[test]
+    fn a_password_of_a_share_is_kept_read_again_and_replaced() {
+        let served = Served::opening("share-kept");
+        let music = share(Some("Music"));
+
+        assert_eq!(kept(&served, &music), None);
+
+        served
+            .keyring
+            .remember(&music, &login("WORK\\ada", "first ö"))
+            .unwrap();
+
+        assert_eq!(kept(&served, &music), Some(login("WORK\\ada", "first ö")));
+        assert_eq!(
+            kept(&served, &share(Some("MUSIC"))),
+            Some(login("WORK\\ada", "first ö"))
+        );
+        assert_eq!(
+            kept(&served, &share(Some("Films"))),
+            Some(login("WORK\\ada", "first ö"))
+        );
+        assert_eq!(
+            kept(&served, &share(None)),
+            Some(login("WORK\\ada", "first ö"))
+        );
+
+        served
+            .keyring
+            .remember(&share(Some("Films")), &login("bea", "films"))
+            .unwrap();
+        served
+            .keyring
+            .remember(&music, &login("cleo", "second"))
+            .unwrap();
+
+        assert_eq!(kept(&served, &music), Some(login("cleo", "second")));
+        assert_eq!(
+            kept(&served, &share(Some("films"))),
+            Some(login("bea", "films"))
+        );
+        assert_eq!(served.safe.lock().listed().unwrap().rings[0].items.len(), 2);
+        assert_eq!(
+            kept(
+                &served,
+                &Place {
+                    person: Some("bea".to_owned()),
+                    ..music.clone()
+                }
+            ),
+            Some(login("bea", "films"))
+        );
+        assert_eq!(
+            kept(
+                &served,
+                &Place {
+                    host: "other.local".to_owned(),
+                    ..music
+                }
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_locked_keyring_is_opened_to_read_what_it_keeps() {
+        let served = Served::opening("share-locked");
+        let music = share(Some("Music"));
+
+        served
+            .keyring
+            .remember(&music, &login("ada", "hunter2"))
+            .unwrap();
+        served.safe.lock().closes().unwrap();
+
+        assert_eq!(kept(&served, &music), Some(login("ada", "hunter2")));
+        assert!(served.safe.lock().is_open());
+    }
+
+    #[test]
+    fn a_keyring_that_stays_closed_keeps_nothing() {
+        let served = Served::new("share-refused", |_| Arc::new(Refuses));
+        let refused = served
+            .keyring
+            .remember(&share(None), &login("ada", "hunter2"));
+
+        assert!(
+            matches!(refused, Err(KeyringError::Dismissed)),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn the_kept_password_is_tried_only_where_a_guest_is_refused_and_forgotten_once_wrong() {
+        let served = Served::opening("share-knocked");
+        let music = share(Some("Music"));
+        let guest = Login::of_a_guest();
+        let Served { keyring, .. } = &served;
+        let over = || Keyring::over(keyring.bus().clone());
+
+        keyring.remember(&music, &login("ada", "right")).unwrap();
+
+        let open_to_all = knocked(&music, &guest, false, over, |_| Ok(()));
+        let typed = knocked(&music, &login("ada", "typo"), true, over, door("right"));
+
+        assert_eq!(open_to_all.remembered, None);
+        assert_eq!(typed.remembered, None);
+        assert!(typed.answer.is_err());
+
+        let let_in = knocked(&music, &guest, false, over, door("right"));
+
+        assert_eq!(let_in.remembered, Some(login("ada", "right")));
+        assert!(let_in.answer.is_ok() && !let_in.was_wrong);
+
+        let not_for_them = knocked(&music, &guest, false, over, |_| {
+            Err::<(), _>(vde_shares::Error::WantsALogin {
+                host: "nas.local".to_owned(),
+                is_wrong: false,
+            })
+        });
+
+        assert!(!not_for_them.was_wrong);
+        assert!(kept(&served, &music).is_some());
+
+        let changed = knocked(&music, &guest, false, over, door("newer"));
+
+        assert!(changed.was_wrong);
+        assert!(changed.answer.is_err());
+        assert_eq!(kept(&served, &music), None);
     }
 }

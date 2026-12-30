@@ -169,6 +169,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-core",
             "vde-kin",
             "vde-programs",
+            "vde-shares",
             "vde-vault",
             "vde-work",
         ],
@@ -209,6 +210,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-shares",
             "vde-status",
             "vde-toolkit",
+            "vde-vault",
             "vde-words",
             "vde-words-build",
             "vde-work",
@@ -242,7 +244,10 @@ const ALLOWED: Allowed<'static> = &[
             "vde-work",
         ],
     ),
-    ("vde-shares", &["vde-core", "vde-words", "vde-words-build"]),
+    (
+        "vde-shares",
+        &["vde-core", "vde-vault", "vde-words", "vde-words-build"],
+    ),
     (
         "vde-shot",
         &[

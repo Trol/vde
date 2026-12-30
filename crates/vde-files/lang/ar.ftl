@@ -413,3 +413,6 @@ found-in = في { $folder }
 folder-looking = جارٍ البحث…
 folder-none-found-below = لا شيء هنا أو أسفله بهذا الاسم
 folder-none-found-inside = لا شيء هنا أو أسفله بهذا الاسم أو يحتويه
+share-remember = تذكّر كلمة المرور
+share-kept-wrong = كلمة المرور المحفوظة لم تعد صالحة
+share-not-kept = لم تُحفظ كلمة المرور. { $why }
