@@ -583,6 +583,7 @@ impl Shell {
 
     pub fn was_stale(&mut self, at: Duration) -> Stale {
         if self.is_stale {
+            self.make_way_for_the_parts();
             self.look_below_the_pointer(at.as_millis() as u32);
             self.look_below_the_pen(at.as_millis() as u32);
             self.tell_where();

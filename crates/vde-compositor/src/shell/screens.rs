@@ -38,6 +38,7 @@ pub struct Screen {
     pub placed: Vec<ZxdgOutputV1>,
     pub beat: Option<Beat>,
     pub colours: (u64, Described),
+    left_free: Rect,
     global: GlobalId,
 }
 
@@ -195,6 +196,7 @@ impl Shell {
                         .create_global::<Self, WlOutput, String>(VERSION, shown.name.clone()),
                     shown,
                     area,
+                    left_free: area,
                     bound: Vec::new(),
                     placed: Vec::new(),
                     beat: None,
@@ -225,6 +227,22 @@ impl Shell {
         self.tell_the_heads();
         self.power_without_gone_screens();
         self.ask_for_icons();
+    }
+
+    pub(super) fn make_way_for_the_parts(&mut self) {
+        let free: Vec<Rect> = self
+            .screens
+            .iter()
+            .map(|screen| self.free_on(screen))
+            .collect();
+
+        for (screen, now) in self.screens.iter_mut().zip(free) {
+            let before = std::mem::replace(&mut screen.left_free, now);
+
+            if before != now {
+                self.desktop.makes_way(before, now);
+            }
+        }
     }
 
     pub(super) fn forget_the_screens_long_gone(&mut self) {

@@ -537,6 +537,27 @@ impl Desktop {
             .map(|at| self.screens[at].name.clone())
     }
 
+    pub fn makes_way(&mut self, before: Rect, now: Rect) {
+        for Window { id, floating, .. } in &mut self.lowest_first {
+            if !before.contains(floating) || now.contains(floating) || now.is_empty() {
+                continue;
+            }
+
+            let Rect { origin, size } = *floating;
+
+            floating.origin = Point {
+                x: origin.x.min(now.right() - size.width).max(now.origin.x),
+                y: origin.y.min(now.bottom() - size.height).max(now.origin.y),
+            };
+
+            for away in &mut self.away {
+                if (away.window, away.put_at) == (*id, origin) {
+                    away.put_at = floating.origin;
+                }
+            }
+        }
+    }
+
     fn bring_within(&mut self, screens: &[Rect], free: Rect) {
         for Window { id, floating, .. } in &mut self.lowest_first {
             let Rect { origin, size } = *floating;
@@ -874,6 +895,34 @@ mod tests {
             .collect();
 
         assert_eq!(places, [(900, 100), (800, 600), (0, 32)]);
+    }
+
+    #[test]
+    fn a_window_makes_way_for_a_panel_that_comes_and_one_put_across_the_edge_stays() {
+        let whole = Rect::new(0, 0, 1000, 800);
+        let mut desktop = Desktop::default();
+
+        for (id, floating) in [
+            (1, Rect::new(100, 100, 400, 700)),
+            (2, Rect::new(100, 100, 400, 300)),
+            (3, Rect::new(100, 700, 400, 300)),
+            (4, Rect::new(100, 20, 400, 780)),
+        ] {
+            desktop.open(Window {
+                id: WindowId(id),
+                floating,
+                ..Window::default()
+            });
+        }
+
+        desktop.makes_way(whole, Rect::new(0, 0, 1000, 750));
+
+        let heights: Vec<i32> = desktop
+            .lowest_first()
+            .map(|window| window.floating.origin.y)
+            .collect();
+
+        assert_eq!(heights, [50, 100, 700, 0]);
     }
 
     #[test]

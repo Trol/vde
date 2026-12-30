@@ -168,7 +168,6 @@ the settings say so. For one in a sandbox it is a wall.
   straight or square with Shift.
 - [S] Text of several lines on a picture, and put in with an input method where it is written rather than below the picture.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
-- [S] The pointer told apart from a film,.
 - [S] The emblems of programs one does not want to see all the time, put away behind a button of the panel.
 - [S] Which parts the session starts, from the settings.
 - [M] A click on a notification brings up its window, by a token told with `ActivationToken`, and notices with a sound.
