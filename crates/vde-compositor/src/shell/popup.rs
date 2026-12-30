@@ -391,7 +391,11 @@ impl Shell {
     }
 
     fn area_for(&self, popup: &Popup) -> Option<Rect> {
-        let parent = self.origin_of(popup.of?)?;
+        const AWAY_FROM_THE_EDGE: i32 = 6;
+
+        let of = popup.of?;
+        let parent = self.origin_of(of)?;
+        let is_of_a_part = self.is_of_a_part(of);
         let beside = popup.rules.beside();
 
         let middle = Point {
@@ -408,7 +412,17 @@ impl Shell {
             .screens
             .iter()
             .find(|screen| screen.area.holds(middle))
-            .map_or_else(|| self.free_at_home(), |screen| self.free_on(screen));
+            .map_or_else(
+                || self.free_at_home(),
+                |screen| {
+                    let free = self.free_on(screen);
+                    let kept = screen.area.inset(AWAY_FROM_THE_EDGE);
+
+                    free.shared_with(&kept)
+                        .filter(|_| is_of_a_part)
+                        .unwrap_or(free)
+                },
+            );
 
         Some(popup.rules.area(parent, free))
     }

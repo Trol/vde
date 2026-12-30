@@ -1113,6 +1113,10 @@ impl Panel {
             }
 
             Message::Play(player, play) => {
+                if matches!(play, Play::PlayOrPause) {
+                    self.quick.paused_here(player.clone());
+                }
+
                 if let Some(players) = &self.players {
                     players.play_on(player, play);
                 }
@@ -1386,14 +1390,6 @@ impl Panel {
             quick::Asked::Unfold(fold) => self.quick.unfold(fold),
             quick::Asked::ShowPlayers(shows) => self.quick.show_players(shows),
             quick::Asked::ChoosePlayer(player) => self.quick.choose(player),
-
-            quick::Asked::PlayFromTheBar(player) => {
-                self.quick.paused_from_the_bar(player.clone());
-
-                if let Some(players) = &self.players {
-                    players.play_on(player, Play::PlayOrPause);
-                }
-            }
 
             quick::Asked::Seek(player, to) => {
                 self.quick.sought(player.clone(), to, Instant::now());

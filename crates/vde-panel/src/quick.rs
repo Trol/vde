@@ -62,7 +62,6 @@ pub enum Asked {
     Unfold(Option<Fold>),
     ShowPlayers(bool),
     ChoosePlayer(String),
-    PlayFromTheBar(String),
     Seek(String, Duration),
     Brighten(f32),
     Lit(Option<Brightness>),
@@ -171,7 +170,7 @@ impl Quick {
         self.shows_players = false;
     }
 
-    pub fn paused_from_the_bar(&mut self, player: String) {
+    pub fn paused_here(&mut self, player: String) {
         self.paused_here = Some(player);
     }
 

@@ -224,9 +224,7 @@ pub fn capsule(playing: &Playing, faces: Option<&Faces>) -> Element<Message> {
     let buttons = vec![
         Square {
             icon,
-            means: Some(Message::Quick(quick::Asked::PlayFromTheBar(
-                playing.player.clone(),
-            ))),
+            means: Some(Message::Play(playing.player.clone(), Play::PlayOrPause)),
             told: told.to_owned(),
         },
         Square {

@@ -468,6 +468,26 @@ fn a_menu_of_a_panel_opens_beside_it_has_the_keys_and_goes_with_it() {
 }
 
 #[test]
+fn a_menu_of_a_panel_keeps_off_the_edge_of_the_screen() {
+    let mut desk = Desk::new();
+
+    let mut shell = desk.let_in(PART);
+    let _keys = shell.seat();
+    let panel = shell.shown_part(&mut desk, panel);
+    let positioner = shell.positioner(Rect::new(970, 0, 30, 32), MENU);
+
+    positioner.set_constraint_adjustment(ConstraintAdjustment::SlideX);
+
+    let menu = shell.menu_of_a_part(&panel.raw, &positioner);
+
+    desk.talk(&mut shell);
+    shell.show_the_menu(&menu);
+    desk.talk(&mut shell);
+
+    assert_eq!(shell.heard.places, [Rect::new(934, 32, 60, 80)]);
+}
+
+#[test]
 fn a_part_is_told_when_its_screen_changes_and_when_it_is_gone() {
     let mut desk = Desk::new();
 
