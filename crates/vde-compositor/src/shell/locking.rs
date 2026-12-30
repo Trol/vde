@@ -185,6 +185,7 @@ impl Shell {
         self.focus();
         self.tell_the_controllers();
         self.tell_the_listeners();
+        self.tell_the_pagers();
         self.look_below_the_pointer(0);
         self.look_who_is_seen();
     }

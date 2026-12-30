@@ -352,6 +352,10 @@ impl Shell {
     }
 
     pub fn captures_due(&mut self, screen: &str) -> Vec<Capture> {
+        if self.is_locked() {
+            return Vec::new();
+        }
+
         let version = self.captures.version;
         let mut due = Vec::new();
 

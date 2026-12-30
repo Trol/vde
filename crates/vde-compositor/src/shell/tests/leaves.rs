@@ -8,6 +8,7 @@ use wayland_client::{Connection, Dispatch, QueueHandle, protocol::wl_output::WlO
 use wayland_protocols::ext::{
     foreign_toplevel_list::v1::client::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1,
     image_capture_source::v1::client::ext_foreign_toplevel_image_capture_source_manager_v1::ExtForeignToplevelImageCaptureSourceManagerV1,
+    workspace::v1::client::ext_workspace_manager_v1::ExtWorkspaceManagerV1,
 };
 use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1,
@@ -310,15 +311,51 @@ fn nothing_of_the_windows_is_captured_while_the_session_is_locked() {
 
     assert_eq!(desk.shell.placed_of(Subject::AllAtRest).len(), 1);
 
-    let _locker = Locker::enters(&mut desk);
+    let mut locker = Locker::enters(&mut desk);
 
     desk.shell.ask_to_lock();
 
-    let due = desk.shell.captures_due("DP-1");
+    assert_eq!(desk.shell.captures_due("DP-1").len(), 0);
+    assert_eq!(desk.shell.placed_of(Subject::AllAtRest), []);
 
-    assert_eq!(due.len(), 2);
+    locker.unlock(&mut desk);
 
-    for capture in due {
-        assert_eq!(desk.shell.placed_of(capture.view.subject), []);
+    assert_eq!(desk.shell.captures_due("DP-1").len(), 2);
+}
+
+#[test]
+fn nothing_that_happens_behind_the_lock_is_told_before_it_opens() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut other = desk.enter();
+    let _pane = program.opened(&mut desk, 300, 200);
+    let _list: ExtForeignToplevelListV1 = other.global();
+    let _pager: ExtWorkspaceManagerV1 = other.global();
+
+    desk.talk(&mut other);
+
+    let mut locker = Locker::enters(&mut desk);
+
+    desk.shell.ask_to_lock();
+
+    let mut late = desk.enter();
+    let _list_of_the_late: ExtForeignToplevelListV1 = late.global();
+    let _pager_of_the_late: ExtWorkspaceManagerV1 = late.global();
+    let _opened = program.opened(&mut desk, 100, 100);
+
+    desk.shell.has_desks(3, false);
+    desk.talk(&mut other);
+    desk.talk(&mut late);
+
+    assert_eq!((other.heard.listed.len(), other.heard.pages.len()), (1, 1));
+    assert_eq!((late.heard.listed.len(), late.heard.pages.len()), (0, 0));
+
+    locker.unlock(&mut desk);
+    desk.talk(&mut other);
+    desk.talk(&mut late);
+
+    for told in [&other, &late] {
+        assert_eq!((told.heard.listed.len(), told.heard.pages.len()), (2, 3));
     }
 }

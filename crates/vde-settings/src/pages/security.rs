@@ -124,7 +124,12 @@ fn allowed_or_not(may: bool, says: impl Fn(bool) -> Change) -> Setting<Message> 
     }
 }
 
-fn what_each_may(sheet: &mut Sheet, programs: &[Entry], faces: &Faces) -> Vec<Row> {
+fn what_each_may(
+    sheet: &mut Sheet,
+    administrator: &Administrator,
+    programs: &[Entry],
+    faces: &Faces,
+) -> Vec<Row> {
     let powers = sheet.now(|settings| &mut settings.powers);
     let says_of_others = |may: bool| {
         Change::by(move |settings: &mut Settings| {
@@ -154,11 +159,22 @@ fn what_each_may(sheet: &mut Sheet, programs: &[Entry], faces: &Faces) -> Vec<Ro
 
         said.into_iter()
             .map(|(power, may)| {
+                let is_forbidden = administrator.forbids(power);
                 let about = format!("{} \u{b7} {program}", power.name());
+                let about = if is_forbidden {
+                    format!("{} \u{b7} {about}", words::security_set_by_admin())
+                } else {
+                    about
+                };
+                let control = if is_forbidden {
+                    Setting::Told(words::security_not_allowed().to_owned())
+                } else {
+                    allowed_or_not(may, |may| saying_of(&program, power, Some(may)))
+                };
                 let element = Element::setting(
                     &name,
                     &about,
-                    allowed_or_not(may, |may| saying_of(&program, power, Some(may))),
+                    control,
                     Some(saying_of(&program, power, None).into()),
                 );
 
@@ -253,7 +269,7 @@ fn fill_with(sheet: &mut Sheet, administrator: &Administrator, programs: &[Entry
 
     sheet.group(words::security_seeing(), who_may_see);
 
-    let what_each_may = what_each_may(sheet, programs, faces);
+    let what_each_may = what_each_may(sheet, administrator, programs, faces);
 
     sheet.group(words::security_what_each_may(), what_each_may);
     sheet.group(
@@ -515,9 +531,16 @@ mod tests {
         saying_of(BAR, Power::Overlay, Some(false)).make(&mut settings);
         saying_of(BAR, Power::Desktops, Some(true)).make(&mut settings);
 
-        let rows = what_each_may(&mut Sheet::of(&settings), &[], &Faces::default());
+        let rows = what_each_may(
+            &mut Sheet::of(&settings),
+            &ruled("ext_workspace_manager_v1", Offered::Nobody),
+            &[],
+            &Faces::default(),
+        );
 
         assert_eq!(rows.len(), 3);
+        assert!(rows[1].is_about(&["set by".to_owned()]));
+        assert!(!rows[2].is_about(&["set by".to_owned()]));
         assert!(rows[1].is_about(&["bar".to_owned(), "desktops".to_owned()]));
         assert!(rows[2].is_about(&["bar".to_owned(), "lie over".to_owned()]));
 

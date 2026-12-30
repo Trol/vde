@@ -33,14 +33,12 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] A program run by an interpreter is named by what its own words say, which it can change. Named by what the kernel knows instead, where there is a way.
 - [S] A pass for one capture: the part that starts `vde-shot` or `vde-cast` has the compositor let it in for the screen or the window that was chosen, once, instead of
   every helper of a part seeing everything.
-- [S] The administrator's file in `/etc/vde` turns off permissions too, as it does protocols now, and the settings of a person show it and cannot widen it.
 - [M] The question for a permission, for who chose to be asked, by VDE itself: which program, what for, and whether once, until it ends or for good. Nothing lies over it, it takes no click in
   the moment it appears, no is what Escape says, and a program that asks again and again is refused without asking.
 - [M] Settings: a program chosen and given or refused a permission before it asks, and when each last used one. The permissions that `xdg-desktop-portal` keeps in its
   `PermissionStore`, such as the camera, the microphone and the place, are among them.
 - [S] `vde-shot`: the window that marks a picture, opened from the notice, is no child of a part any more and counts as an ordinary program, so it cannot copy where the clipboard at
-  any time is turned off.
-- [S] While the session is locked nothing is filmed, listed, copied or typed by any program, with a test for each way to do it.
+  any time is offered to nobody.
 - [M] What one program may use up: windows, surfaces, buffers, shared memory, files held open and questions waiting. Who goes beyond is cut off alone, and
   nobody else notices.
 - [M] Every service VDE offers on D-Bus and every helper that is root read as an attacker would: who may call it, how large what it takes may be, what a path may point to, and

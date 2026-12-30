@@ -483,6 +483,10 @@ them. A click outside, another window or another console closes every menu, whet
 A part of the shell has no keys of its own, and its menus get them all the same. The toolkit gives each menu a
 surface of its own, so that none is cut off by the window it belongs to.
 
+**Behind a lock nothing is told.** While the session is locked no picture is given out, not even of the lock itself: what waits for one waits until it is
+unlocked, films by VDE's own programs too. Lists of windows and desktops stand still and are brought up to date afterwards, the clipboard is neither read
+nor changed, and what a program types or points at goes nowhere.
+
 **A crash never unlocks.** That the session is locked is known to the compositor, which then shows and hears nothing
 but the lock, and is kept beside the display's socket for the compositor that comes after it: a file is there while the
 session is open and taken away as it locks, so that a full disk, or anything else that goes wrong, leaves it locked. `vde-lock` draws the lock and says
@@ -1027,7 +1031,7 @@ control-windows = false
   quiet notice with "Allow", whose click leads to the settings. A clipboard that is refused looks empty and is not
   `finished`, as `wl-clipboard` falls over that.
 - *Taken back* it ends at once what is running by it, as below. Allowed anew it counts from the next start of the program.
-- VDE's own programs, run from the folder of the compositor, have every power without being asked about, and Xwayland has
+- VDE's own programs, run from the folder of the compositor, have every power that is offered at all without being asked about, and Xwayland has
   what is usual.
 
 **The administrator says it in `/etc/vde/protocols.toml`**, in the same words, and the stricter of the two holds. It is
@@ -1042,7 +1046,8 @@ zwlr_screencopy_manager_v1 = "nobody"
 wp_viewporter = "outside-sandboxes"
 ```
 
-Pictures and the clipboard are each reached over a newer and an older protocol, so both are named.
+Pictures and the clipboard are each reached over a newer and an older protocol, so both are named. What is offered to nobody no program can be
+allowed, and the settings say who decided that.
 
 Where there is no file there are no rules. It counts only if it and its folder belong to root and nobody else may write
 to them. If it is there and cannot be read, parsed or trusted, or names anything beside `[protocols]`, every power is

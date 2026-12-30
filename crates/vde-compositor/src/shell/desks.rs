@@ -325,7 +325,7 @@ impl Shell {
     }
 
     pub(super) fn tell_the_pagers(&mut self) {
-        if self.pagers.is_empty() {
+        if self.pagers.is_empty() || self.is_locked() {
             return;
         }
 

@@ -2,7 +2,11 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::words;
+use crate::{
+    administrator::Administrator,
+    protocols::{Offered, PROTOCOLS},
+    words,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -116,6 +120,15 @@ impl Power {
     }
 }
 
+impl Administrator {
+    pub fn forbids(&self, power: Power) -> bool {
+        PROTOCOLS
+            .iter()
+            .filter(|protocol| Power::behind(protocol.interface) == Some(power))
+            .all(|protocol| self.offered(protocol) == Offered::Nobody)
+    }
+}
+
 impl Powers {
     pub fn said_of(&self, program: &str, power: Power) -> Option<bool> {
         self.programs.get(program)?.get(&power).copied()
@@ -148,7 +161,10 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{Power, Powers, Strangers};
-    use crate::protocols::{Kind, PROTOCOLS};
+    use crate::{
+        administrator::Administrator,
+        protocols::{Kind, Offered, PROTOCOLS},
+    };
 
     const BAR: &str = "/usr/bin/bar";
 
@@ -209,6 +225,28 @@ mod tests {
 
         assert!(powers.allow(None, Power::Overlay));
         assert!(!powers.allow(Some(BAR), Power::Lock));
+    }
+
+    #[test]
+    fn a_power_is_forbidden_once_the_administrator_leaves_no_way_to_it() {
+        let ruled = |interfaces: &[&str]| {
+            Administrator::Ruled(
+                interfaces
+                    .iter()
+                    .map(|interface| ((*interface).to_owned(), Offered::Nobody))
+                    .collect(),
+            )
+        };
+        let half = ruled(&["ext_data_control_manager_v1"]);
+        let whole = ruled(&[
+            "ext_data_control_manager_v1",
+            "zwlr_data_control_manager_v1",
+        ]);
+
+        assert!(!Administrator::Silent.forbids(Power::Clipboard));
+        assert!(!half.forbids(Power::Clipboard));
+        assert!(whole.forbids(Power::Clipboard));
+        assert!(!whole.forbids(Power::Overlay));
     }
 
     #[test]

@@ -310,6 +310,10 @@ impl Shell {
     }
 
     pub(super) fn tell_the_listeners(&mut self) {
+        if self.is_locked() {
+            return;
+        }
+
         if !self.listeners.is_empty() {
             let mut open: Vec<(WindowId, String, String)> = self
                 .toplevels
