@@ -15,6 +15,7 @@ use crate::{
     error::{Error, Result},
     files::{self, How, Options, Results},
     leave,
+    sharing::ScreenCast,
     shots::{self, Shot},
     wall,
     wishes::{self, Wishes},
@@ -44,7 +45,7 @@ struct Request {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
-enum Answered {
+pub enum Answered {
     Chosen = 0,
     Cancelled = 1,
     Failed = 2,
@@ -255,7 +256,9 @@ impl Wallpaper {
     }
 }
 
-fn answered(done: std::result::Result<Option<Results>, impl std::error::Error>) -> (u32, Results) {
+pub fn answered(
+    done: std::result::Result<Option<Results>, impl std::error::Error>,
+) -> (u32, Results) {
     match done {
         Ok(Some(results)) => (Answered::Chosen as u32, results),
         Ok(None) => (Answered::Cancelled as u32, Results::new()),
@@ -267,7 +270,7 @@ fn answered(done: std::result::Result<Option<Results>, impl std::error::Error>) 
     }
 }
 
-async fn done_in_turn<T: Send + 'static>(
+pub async fn done_in_turn<T: Send + 'static>(
     server: &ObjectServer,
     handle: OwnedObjectPath,
     work: impl FnOnce(&Asked) -> T + Send + 'static,
@@ -355,6 +358,7 @@ fn served<'a>(builder: Builder<'a>, wishes: &Arc<Mutex<Wishes>>) -> Builder<'a> 
         .serve_at(PLACE, Access)
         .serve_at(PLACE, AppChooser)
         .serve_at(PLACE, Wallpaper)
+        .serve_at(PLACE, ScreenCast(Arc::default()))
 }
 
 pub fn offered(bus: Builder<'_>) -> Result<(Connection, Arc<Mutex<Wishes>>)> {

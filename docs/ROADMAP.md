@@ -56,7 +56,8 @@ seen answer sooner goes first.
 - [S] A panel on every screen, with the windows of that screen alone where one wants it.
 - [S] Pictures shown in their own colour space, and turned as their camera was.
 - [S] Pictures of the screen marked and cropped after they were taken, and films of it.
-- [L] A screen or a window shared by portal, which programs take over PipeWire.
+- [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
+- [S] The pointer told apart from a film, films in HDR, and those over `wlr-screencopy-v1` told of in the panel.
 - [S] The files that tell `xdg-desktop-portal` of VDE put in place. They are in `crates/vde-portal/data` and come with packaging.
 - [S] Which parts the session starts, from the settings.
 

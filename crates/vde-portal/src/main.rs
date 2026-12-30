@@ -3,6 +3,7 @@ mod error;
 mod files;
 mod leave;
 mod service;
+mod sharing;
 mod shots;
 mod surroundings;
 mod wall;

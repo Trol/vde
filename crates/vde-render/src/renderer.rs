@@ -88,7 +88,7 @@ impl Renderer {
     }
 }
 
-fn preferred(adapters: Vec<Adapter>, card: Option<DeviceNumber>) -> Option<Adapter> {
+pub fn preferred(adapters: Vec<Adapter>, card: Option<DeviceNumber>) -> Option<Adapter> {
     adapters
         .into_iter()
         .filter(Adapter::can_draw_the_desktop)

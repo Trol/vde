@@ -109,6 +109,9 @@
       <description summary="hears of windows being switched by the keyboard"/>
       <arg name="id" type="new_id" interface="vde_switching_v1"/>
     </request>
+    <request name="stop_films">
+      <description summary="ends everything that films a screen or a window"/>
+    </request>
     <request name="keep_awake">
       <description summary="keeps the screens lit while the session is not locked"/>
       <arg name="id" type="new_id" interface="vde_awake_v1"/>
@@ -258,6 +261,10 @@
     <event name="window">
       <description summary="announces a window, of which more is said before the next done"/>
       <arg name="id" type="new_id" interface="vde_window_v1"/>
+    </event>
+    <event name="films">
+      <description summary="says how many pictures follow one another out of a screen or a window, when that changes"/>
+      <arg name="count" type="uint" summary="how many programs film something, 0 until told otherwise"/>
     </event>
     <event name="kept_lit">
       <description summary="says which program keeps the screens lit, when that is another than before"/>

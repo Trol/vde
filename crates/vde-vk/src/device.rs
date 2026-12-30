@@ -7,7 +7,7 @@ use crate::{
     adapter::{Adapter, Extension},
     error::{Error, Op, Result},
     instance::Loaded,
-    memory::Drawn,
+    memory::{Drawn, Image},
 };
 
 pub(crate) const SHOWN: vk::Format = vk::Format::B8G8R8A8_UNORM;
@@ -253,6 +253,10 @@ impl Device {
             .map(|told| told.drm_format_modifier)
             .filter(|modifier| self.opened.can_export(depth, *modifier, extent))
             .collect())
+    }
+
+    pub fn lent(&self, size: Size, depth: Depth, modifiers: &[u64]) -> Result<DmaBuf> {
+        Image::to_show(&self.opened, extent_of(size)?, modifiers, depth)?.exported(size, depth)
     }
 
     pub fn layouts(&self) -> Vec<Layout> {

@@ -54,6 +54,7 @@ struct Panel {
     missing: Option<String>,
     open: Vec<OpenWindow>,
     kept_lit_by: Option<String>,
+    films: u32,
     sources: Option<Sources>,
     bell: Bell,
     settings: Settings,
@@ -81,6 +82,7 @@ enum Message {
     Start(Asked),
     End(Ending),
     Lock,
+    StopTheFilms,
     OpenTheMenu,
     Failed(String),
     Found(Found),
@@ -266,6 +268,7 @@ impl App for Panel {
             Message::Open(open) => {
                 self.open = open.windows;
                 self.kept_lit_by = open.kept_lit_by;
+                self.films = open.films;
                 self.look_for_faces();
                 self.look_for_the_hung();
             }
@@ -317,6 +320,8 @@ impl App for Panel {
             }
 
             Message::Start(asked) => self.start.take(asked),
+
+            Message::StopTheFilms => self.bell.stop_the_films(),
 
             Message::Lock => {
                 desk.leave_the_leaf();
@@ -510,7 +515,7 @@ impl Panel {
                 let signs = self
                     .status
                     .signs(
-                        self.what_keeps_the_screens_lit(),
+                        [self.what_is_filmed(), self.what_keeps_the_screens_lit()],
                         self.teeth.sign(),
                         self.basket.sign(self.is_quiet()),
                         is_narrow,
@@ -549,6 +554,23 @@ impl Panel {
                 vec![whole(time.told(self.dates.date(self.now.date())))]
             }
         }
+    }
+
+    fn what_is_filmed(&self) -> Option<(Sign<Message>, String)> {
+        let sign = Sign {
+            icon: Icon::Film,
+            text: String::new(),
+            tone: Tone::Danger,
+            means: Some(Message::StopTheFilms),
+            wheeled: None,
+        };
+
+        (self.films > 0).then(|| {
+            (
+                sign,
+                "A program sees your screen. A click stops it".to_owned(),
+            )
+        })
     }
 
     fn what_keeps_the_screens_lit(&self) -> Option<(Sign<Message>, String)> {
@@ -805,6 +827,7 @@ fn done() -> Result<()> {
             dates: Dates::default(),
             open: Vec::new(),
             kept_lit_by: None,
+            films: 0,
             bell: sources.windows.bell(),
             faces: None,
             settings,

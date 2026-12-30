@@ -32,6 +32,7 @@ pub struct OpenWindow {
 pub struct Open {
     pub windows: Vec<OpenWindow>,
     pub kept_lit_by: Option<String>,
+    pub films: u32,
 }
 
 #[derive(Debug)]
@@ -143,6 +144,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 raw: id,
                 connection: heard.connection.clone(),
             }),
+            vde_windows_v1::Event::Films { count } => heard.open.films = count,
             vde_windows_v1::Event::KeptLit { program } => {
                 heard.open.kept_lit_by = Some(program).filter(|program| !program.is_empty());
             }

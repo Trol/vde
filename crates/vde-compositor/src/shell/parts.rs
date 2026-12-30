@@ -843,6 +843,8 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 shell.tell_what_is_seen(&made);
             }
 
+            vde_shell_v1::Request::StopFilms => shell.stop_the_films(),
+
             vde_shell_v1::Request::KeepAwake { id, program } => {
                 shell.keep_awake(data.init(id, ()), program);
             }

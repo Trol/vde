@@ -1,5 +1,6 @@
 mod canvas;
 mod error;
+mod lender;
 mod letters;
 mod picture;
 mod pictures;
@@ -13,6 +14,7 @@ pub use vde_vk::{Depth, Half, Onto, Paper};
 pub use crate::{
     canvas::Canvas,
     error::{Error, Result},
+    lender::Lender,
     letters::Letters,
     picture::Picture,
     renderer::Renderer,

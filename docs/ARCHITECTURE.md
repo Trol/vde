@@ -26,6 +26,7 @@ vde-dm                root: checks passwords, starts sessions
 
 vde-files, vde-settings         applications like any other
 vde-shot                        started for each picture of the screen
+vde-cast                        started for each screen or window that a program is shown
 ```
 
 `vde-dm` starting the greeter and the session is *(open)*.
@@ -163,6 +164,14 @@ memory of the compositor's that is copied once it is done. A frame of the screen
 captured is in sRGB, before the correction made for the screen, and a window is captured whole even where others
 cover it. Every program may capture.
 
+**A screen is shared by a process of its own.** A program asks `vde-portal` for it, `vde-consent` shows the screens and windows
+there are, and `vde-cast` films what was chosen until the program lets go. It takes pictures from the compositor as any
+program may, straight into memory of the GPU that the other program reads, so none is copied. It asks for the next picture once
+there is a change to see, no sooner than the other wants one, and a still screen costs nothing. PipeWire hands them over:
+`vde-stream` speaks its protocol, and drives the graph so that who looks is woken by the picture and not by a clock. Its records
+are shared memory, read and written as a file, which needs no `unsafe`. What is filmed is told to the panel, where a click
+ends it.
+
 **A menu holds the keys no longer than its window does.** A program gets them for a menu only while its window has
 them. A click outside, another window or another console closes every menu, whether its program answers or not.
 A part of the shell has no keys of its own, and its menus get them all the same. The toolkit gives each menu a
@@ -209,6 +218,7 @@ vde-status            sound, network, Bluetooth, battery and missed notification
 vde-dates             days and times in the words of the person's language
 vde-programs          desktop entries, icon themes, starting programs
   └── vde-picture         PNG, JPEG, WebP and SVG read and scaled
+vde-stream            pictures handed to other programs over PipeWire
 vde-core              geometry, scale, colour, shared memory, how a program ends
 xtask                 the checks
 ```

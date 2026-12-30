@@ -1,5 +1,6 @@
 mod error;
 mod leave;
+mod share;
 
 use std::{
     env, io,
@@ -12,7 +13,7 @@ use std::{
 use vde_core::{Chord, Key, Modifiers};
 use vde_status::{Consent, Heard, Person, Reply};
 use vde_toolkit::{App, Button, Command, Desk, Element, Item, Place, Tone, Typing, widgets::Icon};
-use vde_work::{Granted, Leave};
+use vde_work::{Granted, Leave, Shared, Sharing};
 
 use crate::error::{Error, Result};
 
@@ -255,6 +256,18 @@ fn done() -> Result<()> {
         };
 
         return Ok(vde_toolkit::run(leave::Asking::new(leave, says))?);
+    }
+
+    if env::args().nth(1).as_deref() == Some(Sharing::ASKED_BY) {
+        let sharing =
+            Sharing::heard(io::stdin().lock()).map_err(|source| Error::NotAsked { source })?;
+        let says = |shared: &Shared| {
+            if let Err(error) = shared.told(io::stdout().lock()) {
+                eprintln!("vde-consent: nobody heard what is shared: {error}");
+            }
+        };
+
+        return Ok(vde_toolkit::run(share::Choosing::new(sharing, says))?);
     }
 
     let (asks, asked) = channel();

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/vde-cast",
     "crates/vde-clipboard",
     "crates/vde-color",
     "crates/vde-compositor",
@@ -34,6 +35,7 @@ members = [
     "crates/vde-shot",
     "crates/vde-settings",
     "crates/vde-status",
+    "crates/vde-stream",
     "crates/vde-supervisor",
     "crates/vde-text",
     "crates/vde-theme",
@@ -121,6 +123,7 @@ vde-scenery = { version = "0.1.0", path = "crates/vde-scenery" }
 vde-seat = { version = "0.1.0", path = "crates/vde-seat" }
 vde-shares = { version = "0.1.0", path = "crates/vde-shares" }
 vde-status = { version = "0.1.0", path = "crates/vde-status" }
+vde-stream = { version = "0.1.0", path = "crates/vde-stream" }
 vde-supervisor = { version = "0.1.0", path = "crates/vde-supervisor" }
 vde-text = { version = "0.1.0", path = "crates/vde-text" }
 vde-theme = { version = "0.1.0", path = "crates/vde-theme" }

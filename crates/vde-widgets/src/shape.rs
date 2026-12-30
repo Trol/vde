@@ -28,6 +28,7 @@ impl Tint {
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Icon {
+    Film,
     Close,
     Plus,
     Minus,

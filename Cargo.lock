@@ -2362,6 +2362,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-cast"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-render",
+ "vde-stream",
+ "vde-wayland",
+]
+
+[[package]]
 name = "vde-clipboard"
 version = "0.1.0"
 dependencies = [
@@ -2616,6 +2628,7 @@ dependencies = [
  "thiserror 2.0.27",
  "vde-config",
  "vde-core",
+ "vde-programs",
  "vde-theme",
  "vde-wayland",
  "vde-work",
@@ -2740,6 +2753,15 @@ dependencies = [
  "serde",
  "thiserror 2.0.27",
  "zbus",
+]
+
+[[package]]
+name = "vde-stream"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "thiserror 2.0.27",
+ "vde-core",
 ]
 
 [[package]]

@@ -11,6 +11,7 @@ mod said;
 #[cfg(test)]
 mod scratch;
 mod share;
+mod sharing;
 mod trouble;
 mod work;
 
@@ -25,6 +26,7 @@ pub use crate::{
     helper::{Answer, Helper, join, part_with, serve, serve_shares},
     leave::{Granted, Leave},
     share::{ToJoin, is_a_joined_share},
+    sharing::{Seen, Shared, Sharing, ToShare},
     trouble::{Trouble, Why},
     work::{Done, Outcome, Way, Work, is_on_the_same_drive},
 };

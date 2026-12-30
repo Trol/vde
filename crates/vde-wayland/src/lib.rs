@@ -2,6 +2,7 @@ mod awake;
 mod buffer;
 mod canvas;
 mod carrying;
+mod casting;
 mod clerk;
 mod coming;
 mod compositor;
@@ -35,6 +36,7 @@ pub use crate::{
     buffer::Buffer,
     canvas::{Canvas, Margins, Shown},
     carrying::{Carried, Carrier, Dragged, Hung},
+    casting::{Cast, CastNews, Sheet, ToCast, WindowHere, picture_of, windows_here},
     clerk::Writes,
     coming::{Enough, ScreensToCome},
     compositor::{Compositor, Need, Protocol},

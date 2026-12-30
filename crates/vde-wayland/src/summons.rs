@@ -74,6 +74,11 @@ impl From<Choosing> for Way {
 }
 
 impl Bell {
+    pub fn stop_the_films(&self) {
+        self.shell.stop_films();
+        let _ = self.connection.flush();
+    }
+
     pub fn ring(&self, choosing: Choosing) {
         self.shell.open_launcher(choosing.into());
         let _ = self.connection.flush();

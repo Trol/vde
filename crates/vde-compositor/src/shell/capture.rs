@@ -80,6 +80,7 @@ struct Session {
     has_a_frame: bool,
     told: Option<Size>,
     seen: Option<Version>,
+    pictures: u32,
 }
 
 #[derive(Debug)]
@@ -93,6 +94,7 @@ struct Frame {
 #[derive(Debug, Default)]
 pub struct Captures {
     pub(super) version: Version,
+    pub(super) films: u32,
     pub(super) older_seen: Vec<(ClientId, Version)>,
     device: Option<u64>,
     layouts: Vec<Layout>,
@@ -254,6 +256,7 @@ impl Shell {
                     .find(|known| known.number == *session)
                 {
                     session.seen = Some(version);
+                    session.pictures = session.pictures.saturating_add(1);
                 }
             }
 
@@ -296,6 +299,38 @@ impl Shell {
                 session.source = None;
             }
         }
+    }
+
+    pub(super) fn count_the_films(&mut self) {
+        const MORE_THAN_A_PICTURE: u32 = 3;
+
+        let films = self
+            .captures
+            .sessions
+            .iter()
+            .filter(|session| session.pictures >= MORE_THAN_A_PICTURE)
+            .count() as u32;
+
+        if films != self.captures.films {
+            self.captures.films = films;
+            self.tell_the_watchers();
+        }
+    }
+
+    pub(super) fn stop_the_films(&mut self) {
+        for session in &mut self.captures.sessions {
+            if session.source.take().is_some() {
+                session.raw.stopped();
+            }
+
+            session.pictures = 0;
+        }
+
+        for waiting in std::mem::take(&mut self.captures.waiting) {
+            waiting.asks.refuse(FailureReason::Stopped);
+        }
+
+        self.count_the_films();
     }
 
     pub(super) fn view_of(&self, source: &Source) -> Option<View> {
@@ -370,6 +405,7 @@ impl Shell {
             has_a_frame: false,
             told: size,
             seen: None,
+            pictures: 0,
             raw,
         };
 

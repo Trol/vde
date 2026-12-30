@@ -60,12 +60,15 @@ impl Status {
 
     pub fn signs(
         &self,
-        lit: Option<(Sign<Message>, String)>,
+        of_the_screens: [Option<(Sign<Message>, String)>; 2],
         bluetooth: Option<(Sign<Message>, String)>,
         missed: Option<(Sign<Message>, String)>,
         are_brief: bool,
     ) -> Vec<Element<Message>> {
+        let [film, lit] = of_the_screens;
+
         [
+            film.map(|(sign, told)| (None, sign, told)),
             lit.map(|(sign, told)| (None, sign, told)),
             bluetooth.map(|(sign, told)| (Some(bluetooth::NAME), sign, told)),
             self.network.as_ref().map(|network| {

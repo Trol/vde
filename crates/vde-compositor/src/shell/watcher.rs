@@ -33,6 +33,7 @@ pub struct Watcher {
     raw: VdeWindowsV1,
     known: Vec<Known>,
     kept_lit_by: Option<String>,
+    films: u32,
 }
 
 impl Known {
@@ -65,7 +66,7 @@ impl Watcher {
     fn hears(
         &mut self,
         open: &[(WindowId, Said)],
-        kept_lit_by: Option<&String>,
+        (kept_lit_by, films): (Option<&String>, u32),
         handle: &DisplayHandle,
     ) {
         let mut is_news = kept_lit_by != self.kept_lit_by.as_ref();
@@ -83,6 +84,12 @@ impl Watcher {
 
             self.raw.kept_lit(program.unwrap_or_default());
             self.kept_lit_by = kept_lit_by.cloned();
+        }
+
+        if films != self.films {
+            self.raw.films(films);
+            self.films = films;
+            is_news = true;
         }
 
         let gone = self.known.extract_if(.., |known| {
@@ -156,10 +163,12 @@ impl Shell {
             raw,
             known: Vec::new(),
             kept_lit_by: None,
+            films: 0,
         };
         let open = self.said_of_the_windows();
+        let beside = (self.idle.kept_lit_by.as_ref(), self.captures.films);
 
-        watcher.hears(&open, self.idle.kept_lit_by.as_ref(), &self.handle);
+        watcher.hears(&open, beside, &self.handle);
 
         if open.is_empty() {
             watcher.raw.done();
@@ -178,8 +187,10 @@ impl Shell {
 
         let open = self.said_of_the_windows();
 
+        let beside = (self.idle.kept_lit_by.as_ref(), self.captures.films);
+
         for watcher in &mut self.watchers {
-            watcher.hears(&open, self.idle.kept_lit_by.as_ref(), &self.handle);
+            watcher.hears(&open, beside, &self.handle);
         }
     }
 

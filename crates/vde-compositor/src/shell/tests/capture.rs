@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use vde_protocol::client::vde_shell_v1::VdeShellV1;
 use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop, protocol::wl_output::WlOutput,
 };
@@ -24,7 +25,7 @@ use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
 };
 
-use super::{Desk, Heard, PLAIN, Program, screen};
+use super::{Desk, Heard, PLAIN, Program, screen, watcher::watching};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Taken {
@@ -301,4 +302,36 @@ fn an_older_program_captures_a_part_of_the_screen() {
     again.copy_with_damage(&program.buffer(1000, 800));
     desk.talk(&mut program);
     assert_eq!(take_what_is_due(&mut desk), 0);
+}
+
+#[test]
+fn a_film_is_told_of_once_it_is_more_than_a_picture_and_ends_when_it_is_stopped() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut panel = watching(&mut desk);
+    let session = program.session_of_the_screen();
+    let mut pictures = 0;
+
+    desk.talk(&mut program);
+
+    while desk.shell.captures.films == 0 && pictures < 10 {
+        let _pane = program.opened(&mut desk, 100, 100);
+        let frame = program.capture(&session, (1000, 800));
+
+        desk.talk(&mut program);
+        desk.shell.was_stale(Duration::ZERO);
+        pictures += take_what_is_due(&mut desk);
+        desk.shell.time_is(Duration::from_secs(1));
+        desk.talk(&mut program);
+        frame.destroy();
+    }
+
+    assert_eq!((desk.shell.captures.films, pictures), (1, 3));
+
+    panel.global::<VdeShellV1>().stop_films();
+    desk.talk(&mut panel);
+    desk.talk(&mut program);
+
+    assert_eq!(desk.shell.captures.films, 0);
+    assert_eq!(program.heard.taken.last(), Some(&Taken::Stopped));
 }

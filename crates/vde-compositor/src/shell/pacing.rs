@@ -44,6 +44,7 @@ impl Shell {
         self.now = now;
         self.forget_the_screens_long_gone();
         self.grow_idle();
+        self.count_the_films();
         self.give_up_on_the_silent();
         self.keep_the_windows();
     }

@@ -1,0 +1,528 @@
+use std::{
+    collections::HashMap,
+    env,
+    io::{self, BufRead, BufReader},
+    process::{Child, Command, Stdio},
+    sync::Arc,
+    thread,
+};
+
+use parking_lot::Mutex;
+use vde_wayland::{ScreenHere, WindowHere, screens_here, windows_here};
+use vde_work::{Asked, Seen, Shared, Sharing, ToShare};
+use zbus::{
+    Connection, ObjectPath, ObjectServer, OwnedObjectPath, OwnedVariant, Variant, block_on,
+    interface, message::Header, object_server::SignalEmitter,
+};
+
+use crate::{
+    files::{self, Options, Results},
+    service::{Answered, answered, done_in_turn},
+};
+
+const SCREENS: u32 = 1;
+const WINDOWS: u32 = 2;
+const HIDDEN: u32 = 1;
+const EMBEDDED: u32 = 2;
+
+const VENDOR: &str = "VDE";
+const VERSION: u32 = 1;
+
+type Restored = (String, u32, OwnedVariant);
+
+#[derive(Debug, Default)]
+struct Session {
+    wanted: Wanted,
+    running: Vec<Child>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Wanted {
+    kinds: u32,
+    takes_several: bool,
+    has_the_pointer: bool,
+    lasts: u32,
+    restored: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Node {
+    id: u32,
+    serial: u64,
+    size: (i32, i32),
+}
+
+#[derive(Debug, Default)]
+pub struct Sessions(Mutex<HashMap<String, Session>>);
+
+pub struct ScreenCast(pub Arc<Sessions>);
+
+struct Open {
+    sessions: Arc<Sessions>,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum Unshared {
+    #[error("what there is to share is not known")]
+    NotKnown(#[from] vde_wayland::Error),
+    #[error("nobody could be asked, or nothing films it")]
+    NotFilmed(#[from] io::Error),
+    #[error("what was chosen is gone")]
+    Gone,
+}
+
+impl Sessions {
+    fn wanted(&self, session: &str) -> Option<Wanted> {
+        self.0
+            .lock()
+            .get(session)
+            .map(|session| session.wanted.clone())
+    }
+
+    fn end(&self, session: &str) {
+        let ended = self.0.lock().remove(session);
+
+        for mut child in ended.into_iter().flat_map(|session| session.running) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    fn runs(&self, session: &str, running: Vec<Child>) {
+        if let Some(session) = self.0.lock().get_mut(session) {
+            session.running = running;
+        }
+    }
+
+    fn is_over(&self, session: &str) -> bool {
+        self.0.lock().get_mut(session).is_none_or(|session| {
+            session
+                .running
+                .iter_mut()
+                .all(|child| !matches!(child.try_wait(), Ok(None)))
+        })
+    }
+}
+
+impl Wanted {
+    fn of(options: &Options) -> Self {
+        let restored = files::said::<Restored>(options, "restore_data")
+            .filter(|(vendor, version, _)| vendor == VENDOR && *version == VERSION)
+            .and_then(|(.., told)| Variant::from(told).downcast::<Vec<String>>().ok());
+
+        Self {
+            kinds: files::said(options, "types").unwrap_or(SCREENS),
+            takes_several: files::said(options, "multiple").unwrap_or_default(),
+            has_the_pointer: files::said::<u32>(options, "cursor_mode")
+                .is_some_and(|mode| mode & EMBEDDED != 0),
+            lasts: files::said(options, "persist_mode").unwrap_or_default(),
+            restored: restored.unwrap_or_default(),
+        }
+    }
+
+    fn all(&self, screens: Vec<ScreenHere>, windows: Vec<WindowHere>) -> Vec<(ToShare, String)> {
+        let screens = screens
+            .into_iter()
+            .filter(|_| self.kinds & SCREENS != 0)
+            .map(|screen| {
+                let shown = ToShare {
+                    seen: Seen::Screen,
+                    id: screen.name.clone(),
+                    name: if screen.model.is_empty() {
+                        screen.name.clone()
+                    } else {
+                        format!("{} — {}", screen.name, screen.model)
+                    },
+                };
+
+                (shown, format!("screen\n{}", screen.name))
+            });
+        let windows = windows
+            .into_iter()
+            .filter(|_| self.kinds & WINDOWS != 0)
+            .map(|window| {
+                let known_by = format!("window\n{}\n{}", window.app_id, window.title);
+                let shown = ToShare {
+                    seen: Seen::Window,
+                    id: window.identifier,
+                    name: if window.title.trim().is_empty() {
+                        window.app_id
+                    } else {
+                        window.title
+                    },
+                };
+
+                (shown, known_by)
+            });
+
+        screens.chain(windows).collect()
+    }
+
+    fn restored_from(&self, all: &[(ToShare, String)]) -> Option<Vec<usize>> {
+        if self.restored.is_empty() {
+            return None;
+        }
+
+        self.restored
+            .iter()
+            .map(|known| all.iter().position(|(_, known_by)| known_by == known))
+            .collect()
+    }
+}
+
+impl Node {
+    fn of(line: &str) -> Option<Self> {
+        let mut words = line.split_whitespace();
+
+        Some(Self {
+            id: words.next()?.parse().ok()?,
+            serial: words.next()?.parse().ok()?,
+            size: (words.next()?.parse().ok()?, words.next()?.parse().ok()?),
+        })
+    }
+
+    fn told(self, of: &(ToShare, String)) -> (u32, HashMap<&'static str, Variant<'static>>) {
+        let kind = match of.0.seen {
+            Seen::Screen => SCREENS,
+            Seen::Window => WINDOWS,
+        };
+
+        (
+            self.id,
+            HashMap::from([
+                ("size", Variant::from(self.size)),
+                ("source_type", Variant::from(kind)),
+                ("id", Variant::from(of.0.id.clone())),
+                ("pipewire-serial", Variant::from(self.serial)),
+            ]),
+        )
+    }
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Session")]
+impl Open {
+    async fn close(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) {
+        if let Some(path) = header.path() {
+            self.sessions.end(path.as_str());
+
+            let _ = server.remove::<Self, _>(path).await;
+        }
+    }
+
+    #[zbus(signal)]
+    async fn closed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        1
+    }
+}
+
+#[interface(name = "org.freedesktop.impl.portal.ScreenCast")]
+impl ScreenCast {
+    async fn create_session(
+        &self,
+        _handle: OwnedObjectPath,
+        session_handle: OwnedObjectPath,
+        _app_id: String,
+        _options: Options,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) -> (u32, Results) {
+        let name = session_handle.to_string();
+        let handle: ObjectPath<'_> = session_handle.into();
+        let session = Open {
+            sessions: Arc::clone(&self.0),
+        };
+
+        if !matches!(server.at(&handle, session).await, Ok(None)) {
+            return (Answered::Failed as u32, Results::new());
+        }
+
+        self.0.0.lock().insert(name.clone(), Session::default());
+        (
+            Answered::Chosen as u32,
+            HashMap::from([("session_id", Variant::from(name))]),
+        )
+    }
+
+    fn select_sources(
+        &self,
+        _handle: OwnedObjectPath,
+        session_handle: OwnedObjectPath,
+        _app_id: String,
+        options: Options,
+    ) -> (u32, Results) {
+        match self.0.0.lock().get_mut(session_handle.as_str()) {
+            Some(session) => {
+                session.wanted = Wanted::of(&options);
+                (Answered::Chosen as u32, Results::new())
+            }
+            None => (Answered::Failed as u32, Results::new()),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn start(
+        &self,
+        handle: OwnedObjectPath,
+        session_handle: OwnedObjectPath,
+        app_id: String,
+        _parent_window: String,
+        _options: Options,
+        #[zbus(object_server)] server: &ObjectServer,
+        #[zbus(connection)] bus: &Connection,
+    ) -> (u32, Results) {
+        let session = session_handle.to_string();
+        let Some(wanted) = self.0.wanted(&session) else {
+            return (Answered::Failed as u32, Results::new());
+        };
+        let done = done_in_turn(server, handle, move |asked| shared(&app_id, &wanted, asked));
+
+        match done.await {
+            Ok(Some((running, results))) => {
+                self.0.runs(&session, running);
+                self.watch_over(session, bus.clone());
+                (Answered::Chosen as u32, results)
+            }
+            Ok(None) => (Answered::Cancelled as u32, Results::new()),
+            Err(error) => answered(Err(error)),
+        }
+    }
+
+    #[zbus(property)]
+    fn available_source_types(&self) -> u32 {
+        SCREENS | WINDOWS
+    }
+
+    #[zbus(property)]
+    fn available_cursor_modes(&self) -> u32 {
+        HIDDEN | EMBEDDED
+    }
+
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        6
+    }
+}
+
+impl ScreenCast {
+    fn watch_over(&self, session: String, bus: Connection) {
+        const LOOKS_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+
+        let sessions = Arc::clone(&self.0);
+
+        thread::spawn(move || {
+            while !sessions.is_over(&session) {
+                thread::sleep(LOOKS_AFTER);
+            }
+
+            if sessions.wanted(&session).is_none() {
+                return;
+            }
+
+            sessions.end(&session);
+
+            let _ = block_on(async {
+                let path = ObjectPath::try_from(session.as_str())?;
+                let emitter = SignalEmitter::new(&bus, &path)?;
+
+                Open::closed(&emitter).await?;
+                bus.object_server().remove::<Open, _>(&path).await
+            });
+        });
+    }
+}
+
+fn shared(
+    program: &str,
+    wanted: &Wanted,
+    asked: &Asked,
+) -> Result<Option<(Vec<Child>, Results)>, Unshared> {
+    let all = wanted.all(screens_here()?, windows_here()?);
+    let restored = wanted.restored_from(&all);
+    let is_restored = restored.is_some();
+    let answer = match restored {
+        Some(chosen) => Some(Shared {
+            chosen,
+            is_remembered: true,
+        }),
+        None => Sharing {
+            title: asked_by(program),
+            all: all.iter().map(|(shown, _)| shown.clone()).collect(),
+            takes_several: wanted.takes_several,
+            can_be_remembered: wanted.lasts > 0,
+        }
+        .put(asked)?,
+    };
+    let Some(answer) = answer.filter(|answer| !answer.chosen.is_empty()) else {
+        return Ok(None);
+    };
+    let chosen: Vec<&(ToShare, String)> = answer
+        .chosen
+        .iter()
+        .filter_map(|chosen| all.get(*chosen))
+        .collect();
+    let (mut running, mut streams) = (Vec::new(), Vec::new());
+
+    for one in &chosen {
+        match filmed(&one.0, wanted.has_the_pointer) {
+            Ok((child, node)) => {
+                running.push(child);
+                streams.push(node.told(one));
+            }
+
+            Err(error) => {
+                for mut child in running {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+
+                return Err(error);
+            }
+        }
+    }
+
+    let mut results = HashMap::from([("streams", Variant::from(streams))]);
+
+    if answer.is_remembered || is_restored {
+        let known: Vec<String> = chosen.iter().map(|(_, known)| known.clone()).collect();
+
+        results.insert("persist_mode", Variant::from(wanted.lasts));
+        results.insert(
+            "restore_data",
+            Variant::from((VENDOR, VERSION, Variant::from(known))),
+        );
+    } else {
+        results.insert("persist_mode", Variant::from(0_u32));
+    }
+
+    Ok(Some((running, results)))
+}
+
+fn asked_by(program: &str) -> String {
+    let entries = vde_programs::all();
+    let name = vde_programs::of_a_window(&entries, program).map(|entry| entry.name.as_str());
+
+    match name.unwrap_or(program) {
+        "" => "A program wants to see your screen. What may it see?".to_owned(),
+        name => format!("{name} wants to see your screen. What may it see?"),
+    }
+}
+
+fn filmed(what: &ToShare, has_the_pointer: bool) -> Result<(Child, Node), Unshared> {
+    const FILMS: &str = "vde-cast";
+
+    let kind = match what.seen {
+        Seen::Screen => "screen",
+        Seen::Window => "window",
+    };
+    let mut child = Command::new(env::current_exe()?.with_file_name(FILMS))
+        .args([kind, &what.id])
+        .args(has_the_pointer.then_some("--pointer"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut line = String::new();
+
+    if let Some(stdout) = child.stdout.take() {
+        BufReader::new(stdout).read_line(&mut line)?;
+    }
+
+    match Node::of(&line) {
+        Some(node) => Ok((child, node)),
+
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+
+            Err(Unshared::Gone)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use vde_wayland::{ScreenHere, WindowHere};
+    use zbus::{OwnedVariant, Variant};
+
+    use super::{EMBEDDED, Node, SCREENS, VENDOR, VERSION, WINDOWS, Wanted};
+    use crate::files::Options;
+
+    fn options(told: Vec<(&str, Variant<'static>)>) -> Options {
+        told.into_iter()
+            .map(|(name, value)| (name.to_owned(), OwnedVariant::try_from(value).unwrap()))
+            .collect::<HashMap<_, _>>()
+    }
+
+    fn screen(name: &str) -> ScreenHere {
+        ScreenHere {
+            name: name.to_owned(),
+            ..ScreenHere::default()
+        }
+    }
+
+    fn window(identifier: &str, title: &str) -> WindowHere {
+        WindowHere {
+            identifier: identifier.to_owned(),
+            title: title.to_owned(),
+            app_id: "editor".to_owned(),
+        }
+    }
+
+    #[test]
+    fn only_what_a_program_can_take_is_offered() {
+        let of = |kinds: u32| {
+            Wanted::of(&options(vec![("types", kinds.into())]))
+                .all(vec![screen("DP-1")], vec![window("vde-1-1", "Notes")])
+                .into_iter()
+                .map(|(shown, _)| shown.id)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(of(SCREENS), ["DP-1"]);
+        assert_eq!(of(WINDOWS), ["vde-1-1"]);
+        assert_eq!(of(SCREENS | WINDOWS | 4), ["DP-1", "vde-1-1"]);
+    }
+
+    #[test]
+    fn what_was_shared_before_is_found_again_or_all_is_asked_anew() {
+        let known = vec![
+            "screen\nDP-1".to_owned(),
+            "window\neditor\nNotes".to_owned(),
+        ];
+        let restored = (VENDOR, VERSION, Variant::from(known));
+        let wanted = Wanted::of(&options(vec![
+            ("types", (SCREENS | WINDOWS).into()),
+            ("cursor_mode", EMBEDDED.into()),
+            ("restore_data", Variant::from(restored)),
+        ]));
+
+        assert!(wanted.has_the_pointer);
+
+        let windows = vec![window("vde-9-2", "Other"), window("vde-9-3", "Notes")];
+        let all = wanted.all(vec![screen("DP-1")], windows);
+
+        assert_eq!(wanted.restored_from(&all), Some(vec![0, 2]));
+        assert_eq!(wanted.restored_from(&all[..2]), None);
+        assert_eq!(Wanted::default().restored_from(&all), None);
+    }
+
+    #[test]
+    fn a_node_is_read_from_what_films_it() {
+        assert_eq!(
+            Node::of("31 33 1280 800\n"),
+            Some(Node {
+                id: 31,
+                serial: 33,
+                size: (1280, 800),
+            })
+        );
+        assert_eq!(Node::of(""), None);
+    }
+}
