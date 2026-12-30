@@ -8,7 +8,8 @@ use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     net::{AddressFamily, sockopt},
 };
-use vde_kin::Kin;
+use vde_config::Power;
+use vde_kin::{FLATPAK, Kin};
 use wayland_protocols::wp::security_context::v1::server::{
     wp_security_context_manager_v1::{self, WpSecurityContextManagerV1},
     wp_security_context_v1::{self, WpSecurityContextV1},
@@ -26,17 +27,26 @@ pub enum Guest {
     Sandboxed,
 }
 
+#[derive(Clone, Debug)]
+pub struct Visitor {
+    pub guest: Guest,
+    pub program: Option<String>,
+    pub is_ours: bool,
+    pub kept_from: Vec<Power>,
+}
+
 #[derive(Debug)]
 pub struct Gate {
     listener: UnixListener,
     until: OwnedFd,
+    program: Option<String>,
 }
 
 #[derive(Debug, Default)]
 struct Said {
-    engine: bool,
-    app: bool,
-    instance: bool,
+    engine: Option<String>,
+    app: Option<String>,
+    instance: Option<String>,
 }
 
 #[derive(Debug)]
@@ -48,7 +58,7 @@ enum Stage {
     Done,
 }
 
-impl ClientData for Guest {}
+impl ClientData for Visitor {}
 
 impl From<Kin> for Guest {
     fn from(kin: Kin) -> Self {
@@ -60,9 +70,38 @@ impl From<Kin> for Guest {
     }
 }
 
+impl From<Guest> for Visitor {
+    fn from(guest: Guest) -> Self {
+        Self {
+            guest,
+            program: None,
+            is_ours: matches!(guest, Guest::Part | Guest::Helper),
+            kept_from: Vec::new(),
+        }
+    }
+}
+
 impl Guest {
+    pub fn of(client: &Client) -> Option<Self> {
+        client.get_data::<Visitor>().map(|visitor| visitor.guest)
+    }
+
     pub fn is_a_part(client: &Client) -> bool {
-        client.get_data::<Self>() == Some(&Self::Part)
+        Self::of(client) == Some(Self::Part)
+    }
+}
+
+impl Said {
+    fn program(self) -> Option<String> {
+        const OF_FLATPAK: &str = "org.flatpak";
+
+        let app = self.app.filter(|app| !app.is_empty())?;
+
+        Some(match self.engine.as_deref() {
+            Some(OF_FLATPAK) => format!("{FLATPAK}{app}"),
+            Some(engine) => format!("{engine}:{app}"),
+            None => app,
+        })
     }
 }
 
@@ -79,11 +118,22 @@ impl Gate {
         let listener = UnixListener::from(listener);
 
         listener.set_nonblocking(true).ok()?;
-        Some(Self { listener, until })
+        Some(Self {
+            listener,
+            until,
+            program: None,
+        })
     }
 
     pub const fn listener(&self) -> &UnixListener {
         &self.listener
+    }
+
+    pub fn visitor(&self) -> Visitor {
+        Visitor {
+            program: self.program.clone(),
+            ..Guest::Sandboxed.into()
+        }
     }
 
     fn is_shut(&self) -> bool {
@@ -163,13 +213,20 @@ impl Dispatch<WpSecurityContextV1, Making> for Shell {
             return;
         };
 
-        let was_said = match request {
-            wp_security_context_v1::Request::SetSandboxEngine { .. } => &mut said.engine,
-            wp_security_context_v1::Request::SetAppId { .. } => &mut said.app,
-            wp_security_context_v1::Request::SetInstanceId { .. } => &mut said.instance,
+        let (was_said, name) = match request {
+            wp_security_context_v1::Request::SetSandboxEngine { name } => (&mut said.engine, name),
+            wp_security_context_v1::Request::SetAppId { app_id } => (&mut said.app, app_id),
+
+            wp_security_context_v1::Request::SetInstanceId { instance_id } => {
+                (&mut said.instance, instance_id)
+            }
 
             wp_security_context_v1::Request::Commit => {
-                shell.gates.extend(gate.take());
+                let program = std::mem::take(said).program();
+
+                shell
+                    .gates
+                    .extend(gate.take().map(|gate| Gate { program, ..gate }));
                 *stage = Stage::Done;
                 return;
             }
@@ -177,7 +234,7 @@ impl Dispatch<WpSecurityContextV1, Making> for Shell {
             _ => return,
         };
 
-        if std::mem::replace(was_said, true) {
+        if was_said.replace(name).is_some() {
             raw.post_error(
                 wp_security_context_v1::Error::AlreadySet,
                 "that was said already",

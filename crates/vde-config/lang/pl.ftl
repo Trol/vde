@@ -181,3 +181,15 @@ rules-too-long =
         [few] { $path } ma { $byte-count } bajty, o wiele więcej, niż potrzebują reguły
        *[other] { $path } ma { $byte-count } bajtów, o wiele więcej, niż potrzebują reguły
     }
+power-clipboard = Czytanie i zmiana schowka w każdej chwili
+power-windows = Podgląd listy okien
+power-control-windows = Przesuwanie i zamykanie innych okien
+power-desktops = Podgląd i zmiana pulpitów
+power-overlay = Wyświetlanie nad pulpitem
+power-lock = Blokowanie ekranu
+power-screens = Układanie i wygaszanie ekranów
+power-input-method = Pisanie w innych programach jako metoda wprowadzania
+power-typing = Pisanie i klikanie za ciebie
+power-desktop-keys = Przejmowanie skrótów pulpitu
+power-hold-pointer = Przytrzymywanie i przesuwanie wskaźnika
+power-keep-awake = Utrzymywanie włączonego ekranu

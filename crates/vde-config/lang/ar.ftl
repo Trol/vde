@@ -184,3 +184,15 @@ rules-too-long =
         [many] طول { $path } هو { $byte-count } بايتًا، وهو أكبر بكثير مما تحتاجه القواعد
        *[other] طول { $path } هو { $byte-count } بايت، وهو أكبر بكثير مما تحتاجه القواعد
     }
+power-clipboard = قراءة الحافظة وتغييرها في أي وقت
+power-windows = رؤية قائمة النوافذ
+power-control-windows = تحريك النوافذ الأخرى وإغلاقها
+power-desktops = رؤية أسطح المكتب والتبديل بينها
+power-overlay = الظهور فوق سطح المكتب
+power-lock = قفل الشاشة
+power-screens = ترتيب الشاشات وإطفاؤها
+power-input-method = الكتابة في البرامج الأخرى كطريقة إدخال
+power-typing = الكتابة والنقر نيابة عنك
+power-desktop-keys = الاستيلاء على اختصارات سطح المكتب
+power-hold-pointer = تثبيت المؤشر وتحريكه
+power-keep-awake = إبقاء الشاشة مضاءة

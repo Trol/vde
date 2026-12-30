@@ -386,7 +386,7 @@ impl GlobalDispatch<ExtForeignToplevelListV1, Audience> for Shell {
     ) {
         let raw = data.init(new, ());
 
-        if !shell.lets::<ExtForeignToplevelListV1>(client) {
+        if !shell.gives::<ExtForeignToplevelListV1>(client) {
             raw.finished();
             return;
         }
@@ -450,7 +450,7 @@ impl GlobalDispatch<ZwlrForeignToplevelManagerV1, Audience> for Shell {
     ) {
         let raw = data.init(new, ());
 
-        if !shell.lets::<ZwlrForeignToplevelManagerV1>(client) {
+        if !shell.gives::<ZwlrForeignToplevelManagerV1>(client) {
             shell
                 .offering
                 .withdraw(shell.now, Withdrawn::WindowManager(raw));

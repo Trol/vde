@@ -1,3 +1,4 @@
+use vde_config::Power;
 use vde_protocol::server::vde_captures_v1::{self, VdeCapturesV1};
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, backend::ClientId};
 
@@ -26,6 +27,17 @@ pub struct Leaves {
     last: u32,
 }
 
+impl Leaves {
+    pub fn tells_of_a_refusal(&self, program: Option<&str>, power: Power) {
+        if let Some(keeper) = &self.keeper {
+            keeper.refused(
+                program.unwrap_or_default().to_owned(),
+                power.key().to_owned(),
+            );
+        }
+    }
+}
+
 impl Shell {
     pub fn asks_before_a_capture(&mut self, asks: bool) {
         self.leaves.needs_none = !asks;
@@ -33,10 +45,7 @@ impl Shell {
     }
 
     pub(super) fn leave_of(&self, client: &Client) -> Option<Leave> {
-        let is_ours = matches!(
-            client.get_data::<Guest>(),
-            Some(Guest::Part | Guest::Helper)
-        );
+        let is_ours = matches!(Guest::of(client), Some(Guest::Part | Guest::Helper));
 
         if is_ours || self.leaves.needs_none {
             return Some(Leave::Given);
@@ -99,6 +108,10 @@ impl Shell {
         }
 
         self.leaves.keeper = Some(keeper);
+
+        for (program, power) in self.offering.refused() {
+            self.leaves.tells_of_a_refusal(program, power);
+        }
     }
 
     pub(super) fn forget_who_left(&mut self) {

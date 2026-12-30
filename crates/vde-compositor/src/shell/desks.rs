@@ -377,7 +377,7 @@ impl GlobalDispatch<ExtWorkspaceManagerV1, Audience> for Shell {
     ) {
         let raw = data.init(new, ());
 
-        if !shell.lets::<ExtWorkspaceManagerV1>(client) {
+        if !shell.gives::<ExtWorkspaceManagerV1>(client) {
             raw.done();
             shell.offering.withdraw(shell.now, Withdrawn::Pager(raw));
             return;

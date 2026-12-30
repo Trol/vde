@@ -42,6 +42,7 @@ use super::{
     Desk, PLAIN, Program, TEXT,
     capture::{Taken, take_what_is_due},
     clipboard::read,
+    every_power_allowed,
     heads::{head, managed},
     idle::PowerEvent,
     locking::{Locked, lock_with, shown},
@@ -73,6 +74,7 @@ fn saying(said: &[(&str, Offered)]) -> Permitted {
             .map(|(interface, offered)| ((*interface).to_owned(), *offered))
             .collect(),
         administrator: Administrator::Silent,
+        ..every_power_allowed()
     }
 }
 
@@ -236,7 +238,7 @@ fn a_change_reaches_the_programs_that_are_there_already_and_is_taken_back() {
     assert!(!is_offered::<WpViewporter>(&program));
     assert!(is_offered::<ZwlrLayerShellV1>(&program));
 
-    desk.shell.offers(Permitted::default());
+    desk.shell.offers(every_power_allowed());
 
     for each in [&mut program, &mut inside] {
         desk.talk(each);
@@ -276,17 +278,15 @@ fn a_bind_that_crosses_the_removal_is_no_fault() {
 
     desk.talk(&mut program);
 
-    assert_eq!(program.heard.over, ["windows", "clipboard"]);
+    assert_eq!(program.heard.over, ["windows"]);
+    assert_eq!(program.heard.times_empty, 1);
     assert_eq!(times_offered(&program, "ext_data_control_manager_v1"), 0);
     assert_eq!(desk.shell.has_to_look_at(), Some(Duration::from_secs(10)));
 
     desk.shell.time_is(LATER);
     desk.talk(&mut program);
 
-    assert_eq!(
-        program.heard.over,
-        ["windows", "clipboard", "desktops", "arranging"]
-    );
+    assert_eq!(program.heard.over, ["windows", "desktops", "arranging"]);
     assert_eq!(desk.shell.has_to_look_at(), None);
 
     let newcomer = desk.enter();
@@ -557,7 +557,8 @@ fn the_clipboard_is_heard_no_longer_once_it_may_not_be_read_unasked() {
 
     desk.talk(&mut keeps);
 
-    assert_eq!(keeps.heard.over, ["clipboard", "clipboard"]);
+    assert_eq!(keeps.heard.over, ["clipboard"]);
+    assert_eq!(keeps.heard.times_empty, 1);
 }
 
 #[test]
@@ -838,7 +839,7 @@ fn an_older_clipboard_tool_is_no_way_round_what_was_turned_off() {
     desk.talk(&mut copies);
 
     assert_eq!(read(from), "");
-    assert_eq!(keeps.heard.over, ["older clipboard", "older clipboard"]);
+    assert_eq!(keeps.heard.over, ["older clipboard"]);
     assert!(!copies.heard.is_cancelled);
 }
 

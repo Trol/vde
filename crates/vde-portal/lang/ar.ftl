@@ -17,3 +17,7 @@ runs-in-background = { $name } يعمل في الخلفية
 has-no-window = ليست له نافذة مفتوحة.
 only-this-time = هذه المرة فقط
 stop-it = إيقافه
+was-not-allowed = لا يُسمح للبرنامج { $name } بهذا
+not-allowed-until-said = { $list }. إذا سمحت به، فشغّل البرنامج من جديد.
+a-program-was-not-allowed = لا يُسمح لبرنامج بهذا
+not-allowed-as-not-known = { $list }. لا يُعرف أي برنامج كان.

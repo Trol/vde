@@ -7,14 +7,15 @@ use std::{
     sync::Arc,
 };
 
+use rustix::net::sockopt::socket_peercred;
 use vde_config::Permitted;
 use vde_input::Keys;
-use vde_kin::Session;
+use vde_kin::{Kin, Session, of_a_process};
 use wayland_server::{Display, DisplayHandle};
 
 use crate::{
     error::{Error, Result},
-    shell::{Guest, Shell},
+    shell::{Guest, Shell, Visitor},
 };
 
 pub struct Wayland {
@@ -58,10 +59,14 @@ impl Wayland {
         } = self;
         let mut handle = display.handle();
 
-        let_in_through(&mut handle, door, |client| session.knows(client).into());
+        let_in_through(&mut handle, door, |client| {
+            shell.meets(who_is(session, client))
+        });
 
         for gate in shell.gates() {
-            let_in_through(&mut handle, gate.listener(), |_| Guest::Sandboxed);
+            let_in_through(&mut handle, gate.listener(), |_| {
+                shell.meets(gate.visitor())
+            });
         }
     }
 
@@ -83,16 +88,30 @@ impl Wayland {
     }
 }
 
+fn who_is(session: &mut Session, client: &UnixStream) -> Visitor {
+    let kin = session.knows(client);
+    let stranger = (kin == Kin::Stranger)
+        .then(|| socket_peercred(client).ok())
+        .flatten()
+        .map(|peer| peer.pid);
+
+    Visitor {
+        program: stranger.and_then(|process| of_a_process(process.as_raw_pid().unsigned_abs())),
+        is_ours: stranger.is_none_or(|process| session.is_from_home(process)),
+        ..Guest::from(kin).into()
+    }
+}
+
 fn let_in_through(
     handle: &mut DisplayHandle,
     door: &UnixListener,
-    mut who: impl FnMut(&UnixStream) -> Guest,
+    mut who: impl FnMut(&UnixStream) -> Visitor,
 ) {
     loop {
         let entered = door.accept().and_then(|(client, _)| {
-            let guest = who(&client);
+            let visitor = who(&client);
 
-            handle.insert_client(client, Arc::new(guest))
+            handle.insert_client(client, Arc::new(visitor))
         });
 
         match entered {
@@ -130,7 +149,7 @@ mod tests {
     };
 
     use rustix::process::getpid;
-    use vde_config::{Offered, PROTOCOLS, Permitted};
+    use vde_config::{Offered, PROTOCOLS, Permitted, Powers, Strangers};
     use vde_input::Keys;
     use vde_kin::Session;
     use wayland_client::{
@@ -189,7 +208,7 @@ mod tests {
     }
 
     fn over(door: OwnedFd) -> Wayland {
-        Wayland::over(door, Keys::of(Some("us"), "", &[]), Permitted::default()).unwrap()
+        Wayland::over(door, Keys::of(Some("us"), "", &[]), every_power_allowed()).unwrap()
     }
 
     impl Drop for Doors {
@@ -496,6 +515,16 @@ mod tests {
         }
     }
 
+    fn every_power_allowed() -> Permitted {
+        Permitted {
+            powers: Powers {
+                unknown: Strangers::Allowed,
+                ..Powers::default()
+            },
+            ..Permitted::default()
+        }
+    }
+
     fn said_of_every_protocol(offered: Offered) -> BTreeMap<String, Offered> {
         PROTOCOLS
             .iter()
@@ -516,7 +545,7 @@ mod tests {
         ] {
             comers.wayland.shell.offers(Permitted {
                 person: said_of_every_protocol(offered),
-                ..Permitted::default()
+                ..every_power_allowed()
             });
             comers.assert_offered(&format!("{offered:?}"), harmless, powers);
         }
@@ -538,7 +567,8 @@ mod tests {
         mode_of(&folder, 0o755);
 
         let settles = |comers: &mut Comers, owner| {
-            let permitted = Rules::at(path.clone(), owner).permit(&BTreeMap::new());
+            let permitted = Rules::at(path.clone(), owner)
+                .permit(&BTreeMap::new(), &every_power_allowed().powers);
 
             comers.wayland.shell.offers(permitted);
         };

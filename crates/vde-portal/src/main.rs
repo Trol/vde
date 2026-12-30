@@ -7,6 +7,7 @@ mod leave;
 mod looks;
 mod notification;
 mod power;
+mod refusals;
 mod seeing;
 mod service;
 mod sharing;
@@ -22,7 +23,9 @@ use std::{process::ExitCode, sync::Arc};
 use vde_config::Settings;
 use zbus::{block_on, connection::Builder};
 
-use crate::{error::Result, keys::Keys, looks::Looks, power::Power, seeing::Sight};
+use crate::{
+    error::Result, keys::Keys, looks::Looks, power::Power, refusals::Refusals, seeing::Sight,
+};
 
 fn main() -> ExitCode {
     vde_config::speak();
@@ -47,12 +50,14 @@ fn done() -> Result<()> {
     background::watches(&bus, &windows);
 
     let sight = Arc::<Sight>::default();
+    let refusals = Refusals::told_on(&bus)?;
 
     sight.settled(&settings.captures);
-    sight.is_kept();
+    refusals.settled(&settings.powers);
+    sight.is_kept(&refusals);
 
     let keeper = block_on(service::keeps_awake(&bus))?;
     let power = Power::watch(bus.clone(), keeper, settings.rest);
 
-    service::tells_of_changes(&bus, &wishes, &keys, looks, &power, &sight)
+    service::tells_of_changes(&bus, &wishes, &keys, looks, &power, (&sight, &refusals))
 }

@@ -24,6 +24,7 @@ mod pacing;
 mod panels;
 mod parts;
 mod pointers;
+mod powers;
 mod representation;
 mod returning;
 mod screens;
@@ -50,7 +51,7 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use vde_config::Permitted;
+use vde_config::{Permitted, Powers, Strangers};
 use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Scale, Seen, Size, Turn};
 use vde_input::{Input, Keys};
 use vde_kms::{Card, Timeline, Timelines, cards};
@@ -109,8 +110,8 @@ use wayland_protocols::{
 use wayland_server::Display;
 
 use super::{
-    Attached, Buffer, Gpu, Guest, Haste, Look, Piece, Placed, Shell, Shown, Stale, Written,
-    buffer::Fence,
+    Attached, Buffer, Gpu, Guest, Haste, Look, Piece, Placed, Shell, Shown, Stale, Visitor,
+    Written, buffer::Fence,
 };
 
 const PIXEL: [u8; 4] = [1, 2, 3, 4];
@@ -157,6 +158,7 @@ struct Heard {
     decorated: Vec<manners::Decorated>,
     logical: Vec<(i32, i32)>,
     controlled: [Option<clipboard::Controlled>; 2],
+    times_empty: usize,
     older_controlled: [Option<clipboard::OlderControlled>; 2],
     told: Vec<(u32, u64)>,
     is_direct: Vec<bool>,
@@ -287,9 +289,19 @@ fn screen(name: &str, factor: f64) -> Shown {
     }
 }
 
+pub fn every_power_allowed() -> Permitted {
+    Permitted {
+        powers: Powers {
+            unknown: Strangers::Allowed,
+            ..Powers::default()
+        },
+        ..Permitted::default()
+    }
+}
+
 impl Desk {
     fn new() -> Self {
-        Self::over(Permitted::default())
+        Self::over(every_power_allowed())
     }
 
     fn over(permitted: Permitted) -> Self {
@@ -319,11 +331,15 @@ impl Desk {
     }
 
     fn let_in(&mut self, guest: Guest) -> Program {
+        self.let_in_as(guest.into())
+    }
+
+    fn let_in_as(&mut self, visitor: Visitor) -> Program {
         let (ours, theirs) = UnixStream::pair().unwrap();
 
         self.display
             .handle()
-            .insert_client(ours, Arc::new(guest))
+            .insert_client(ours, Arc::new(self.shell.meets(visitor)))
             .unwrap();
         self.met_over(theirs)
     }

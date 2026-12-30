@@ -302,7 +302,7 @@ impl GlobalDispatch<ZwlrOutputManagerV1, Audience> for Shell {
     ) {
         let raw = data.init(new, ());
 
-        if !shell.lets::<ZwlrOutputManagerV1>(client) {
+        if !shell.gives::<ZwlrOutputManagerV1>(client) {
             raw.done(shell.heads.serial);
             shell.offering.withdraw(shell.now, Withdrawn::Arranger(raw));
             return;

@@ -23,10 +23,11 @@ use super::{
 };
 use crate::shell::Subject;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Told {
     Asked(u32, u32),
     Left(u32),
+    Refused(String, String),
 }
 
 impl Dispatch<VdeCapturesV1, ()> for Heard {
@@ -41,6 +42,11 @@ impl Dispatch<VdeCapturesV1, ()> for Heard {
         heard.leaves.extend(match event {
             vde_captures_v1::Event::Asked { asked, process } => Some(Told::Asked(asked, process)),
             vde_captures_v1::Event::Left { asked } => Some(Told::Left(asked)),
+
+            vde_captures_v1::Event::Refused { program, power } => {
+                Some(Told::Refused(program, power))
+            }
+
             _ => None,
         });
     }

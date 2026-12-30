@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, error::Error as _};
 
 use vde_config::{
-    ADMINISTRATORS_FILE, Administrator, Kind, Offered, PROTOCOLS, Protocol, Settings,
-    without_effect,
+    ADMINISTRATORS_FILE, Administrator, Kind, Offered, PROTOCOLS, Power, Protocol, Settings,
+    Strangers, without_effect,
 };
 use vde_programs::Entry;
 use vde_toolkit::{Element, Setting, Tone};
@@ -114,6 +114,71 @@ fn told(text: impl Into<String>) -> Element<Message> {
     Element::prose(text, Tone::Faint)
 }
 
+fn allowed_or_not(may: bool, says: impl Fn(bool) -> Change) -> Setting<Message> {
+    Setting::Choice {
+        chosen: Some(usize::from(!may)),
+        options: vec![
+            (words::security_allowed().to_owned(), says(true).into()),
+            (words::security_not_allowed().to_owned(), says(false).into()),
+        ],
+    }
+}
+
+fn what_each_may(sheet: &mut Sheet, programs: &[Entry], faces: &Faces) -> Vec<Row> {
+    let powers = sheet.now(|settings| &mut settings.powers);
+    let says_of_others = |may: bool| {
+        Change::by(move |settings: &mut Settings| {
+            settings.powers.unknown = if may {
+                Strangers::Allowed
+            } else {
+                Strangers::Refused
+            };
+        })
+    };
+    let are_allowed = powers.unknown == Strangers::Allowed;
+    let about = if are_allowed {
+        words::security_other_programs_allowed()
+    } else {
+        words::security_other_programs_refused()
+    };
+    let others = Element::setting(
+        words::security_other_programs(),
+        about,
+        allowed_or_not(are_allowed, says_of_others),
+        are_allowed.then(|| says_of_others(false).into()),
+    );
+    let others = Row::of(words::security_other_programs(), about, others);
+    let named = powers.programs.into_iter().flat_map(|(program, said)| {
+        let (entry, name) = vde_programs::kept_by(programs, &program);
+        let name = name.unwrap_or_else(|| program.clone());
+
+        said.into_iter()
+            .map(|(power, may)| {
+                let about = format!("{} \u{b7} {program}", power.name());
+                let element = Element::setting(
+                    &name,
+                    &about,
+                    allowed_or_not(may, |may| saying_of(&program, power, Some(may))),
+                    Some(saying_of(&program, power, None).into()),
+                );
+
+                Row::of(&name, &about, faces.beside(entry, element))
+            })
+            .collect::<Vec<_>>()
+    });
+
+    std::iter::once(others).chain(named).collect()
+}
+
+fn saying_of(program: &str, power: Power, may: Option<bool>) -> Change {
+    let program = program.to_owned();
+
+    Change::by(move |settings: &mut Settings| match may {
+        Some(may) => settings.powers.say(&program, power, may),
+        None => settings.powers.forget(&program, power),
+    })
+}
+
 fn who_may_see(sheet: &mut Sheet, programs: &[Entry], faces: &Faces) -> Vec<Row> {
     let asks = sheet.switch(
         words::security_ask_before(),
@@ -130,7 +195,6 @@ fn who_may_see(sheet: &mut Sheet, programs: &[Entry], faces: &Faces) -> Vec<Row>
             Change::by(move |settings: &mut Settings| {
                 settings.captures.programs.insert(program.clone(), may);
             })
-            .into()
         };
         let forgets = {
             let program = program.clone();
@@ -142,13 +206,7 @@ fn who_may_see(sheet: &mut Sheet, programs: &[Entry], faces: &Faces) -> Vec<Row>
         let row = Element::setting(
             &name,
             &program,
-            Setting::Choice {
-                chosen: Some(usize::from(!may)),
-                options: vec![
-                    (words::security_allowed().to_owned(), says(true)),
-                    (words::security_not_allowed().to_owned(), says(false)),
-                ],
-            },
+            allowed_or_not(may, says),
             Some(forgets.into()),
         );
 
@@ -194,6 +252,10 @@ fn fill_with(sheet: &mut Sheet, administrator: &Administrator, programs: &[Entry
     let who_may_see = who_may_see(sheet, programs, faces);
 
     sheet.group(words::security_seeing(), who_may_see);
+
+    let what_each_may = what_each_may(sheet, programs, faces);
+
+    sheet.group(words::security_what_each_may(), what_each_may);
     sheet.group(
         words::security_powers(),
         rows(Kind::Power, &person, administrator),
@@ -214,10 +276,12 @@ mod tests {
         process,
     };
 
-    use vde_config::{Administrator, Kind, Offered, PROTOCOLS, Protocol, Settings};
+    use vde_config::{Administrator, Kind, Offered, PROTOCOLS, Power, Protocol, Settings};
     use vde_toolkit::{Element, Setting};
 
-    use super::{Choosable, Faces, choosable, fill_with, saying, who_may_see};
+    use super::{
+        Choosable, Faces, choosable, fill_with, saying, saying_of, what_each_may, who_may_see,
+    };
     use crate::{
         Message,
         sheet::{Body, Sheet},
@@ -404,7 +468,7 @@ mod tests {
                 Body::Free(_) => None,
             })
             .collect();
-        let [_, powers, others] = listed.as_slice() else {
+        let [_, _, powers, others] = listed.as_slice() else {
             panic!("{} groups of rows", listed.len());
         };
 
@@ -440,5 +504,26 @@ mod tests {
 
         assert_eq!(rows.len(), 2);
         assert!(rows[1].is_about(&["films".to_owned()]));
+    }
+
+    #[test]
+    fn each_power_of_a_program_is_listed_and_can_be_changed_or_forgotten() {
+        const BAR: &str = "/usr/bin/bar";
+
+        let mut settings = Settings::default();
+
+        saying_of(BAR, Power::Overlay, Some(false)).make(&mut settings);
+        saying_of(BAR, Power::Desktops, Some(true)).make(&mut settings);
+
+        let rows = what_each_may(&mut Sheet::of(&settings), &[], &Faces::default());
+
+        assert_eq!(rows.len(), 3);
+        assert!(rows[1].is_about(&["bar".to_owned(), "desktops".to_owned()]));
+        assert!(rows[2].is_about(&["bar".to_owned(), "lie over".to_owned()]));
+
+        saying_of(BAR, Power::Overlay, None).make(&mut settings);
+        saying_of(BAR, Power::Desktops, None).make(&mut settings);
+
+        assert_eq!(settings, Settings::default());
     }
 }

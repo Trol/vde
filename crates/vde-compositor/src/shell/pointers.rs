@@ -561,7 +561,7 @@ impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for Shell {
 
         let raw = data.init(id, ());
 
-        if !shell.lets::<ZwlrVirtualPointerManagerV1>(client) {
+        if !shell.gives::<ZwlrVirtualPointerManagerV1>(client) {
             return;
         }
 

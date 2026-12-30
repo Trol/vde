@@ -365,7 +365,11 @@ security-ask-before = Zuerst fragen
 security-ask-before-about = Ein Programm, das den Bildschirm oder ein Fenster sehen möchte, wartet, bis du zustimmst
 security-allowed = Erlaubt
 security-not-allowed = Nicht erlaubt
-security-powers = Rechte
+security-what-each-may = Was Programme dürfen
+security-other-programs = Programme, die hier nicht stehen
+security-other-programs-refused = Was sie verlangen, wird abgelehnt, und ein Hinweis sagt es einmal
+security-other-programs-allowed = Sie bekommen, was sie verlangen, wenn es unten nicht abgelehnt ist
+security-powers = Was überhaupt angeboten wird
 security-everything-else = Alles andere
 
 shortcuts-group-programs = Programme der Oberfläche

@@ -180,3 +180,15 @@ rules-too-long =
         [one] { $path } is { $byte-count } byte long, far more than rules take
        *[other] { $path } is { $byte-count } bytes long, far more than rules take
     }
+power-clipboard = Read and change the clipboard at any time
+power-windows = See the list of windows
+power-control-windows = Move and close other windows
+power-desktops = See and change desktops
+power-overlay = Lie over the desktop
+power-lock = Lock the screen
+power-screens = Arrange and darken screens
+power-input-method = Write into other programs as an input method
+power-typing = Type and click for you
+power-desktop-keys = Take the shortcuts of the desktop
+power-hold-pointer = Hold and move the pointer
+power-keep-awake = Keep the screen lit

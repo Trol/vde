@@ -1002,6 +1002,34 @@ zwlr_layer_shell_v1 = "nobody"
 zwp_primary_selection_device_manager_v1 = "outside-sandboxes"
 ```
 
+**Each program has what it was allowed.** What a protocol lets a program do to others is a `Power` (`powers.rs` in
+`vde-config`): the clipboard at any time, the list of windows, control of them, desktops, lying over the desktop, locking,
+screens, being the input method, typing and clicking. Without a word of the person a program is refused them. Taking the
+shortcuts of the desktop, holding the pointer and keeping the screen lit are usual: every program has them until it is
+refused.
+
+```toml
+[powers]
+unknown = "refused"
+
+[powers.programs."/usr/bin/waybar"]
+overlay = true
+control-windows = false
+```
+
+- *Who it is* (`naming.rs` in `vde-kin`) is asked once, when it connects: a Flatpak by its name, what runs in another
+  sandbox by what `security-context-v1` told of it, an AppImage by its file, a script by its own path and not by what runs
+  it, everything else by `/proc/<pid>/exe`. A command given to an interpreter in words has no name and cannot be allowed.
+- *What it was refused by name it never sees*: the global is hidden from it for as long as it is connected, so that it does
+  without, as it would on a desktop that has none. What nobody decided yet is shown, answered with nothing, and told
+  to `vde-portal` over `vde_captures_v1`, once.
+- *The person hears of it once*: `vde-portal` gathers for a moment what a program wanted, writes it down as refused and shows a
+  quiet notice with "Allow", whose click leads to the settings. A clipboard that is refused looks empty and is not
+  `finished`, as `wl-clipboard` falls over that.
+- *Taken back* it ends at once what is running by it, as below. Allowed anew it counts from the next start of the program.
+- VDE's own programs, run from the folder of the compositor, have every power without being asked about, and Xwayland has
+  what is usual.
+
 **The administrator says it in `/etc/vde/protocols.toml`**, in the same words, and the stricter of the two holds. It is
 watched like the settings.
 

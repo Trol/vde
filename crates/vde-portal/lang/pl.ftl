@@ -17,3 +17,7 @@ runs-in-background = { $name } działa w tle
 has-no-window = Nie ma otwartego okna.
 only-this-time = Tylko tym razem
 stop-it = Zakończ
+was-not-allowed = { $name } nie ma na to zgody
+not-allowed-until-said = { $list }. Jeśli na to pozwolisz, uruchom program ponownie.
+a-program-was-not-allowed = Program nie ma na to zgody
+not-allowed-as-not-known = { $list }. Nie wiadomo, który to program.

@@ -11,7 +11,7 @@ use vde_core::{Edge, Turn};
 use vde_theme::Appearance;
 
 use crate::{
-    Does, Numbered, Numbers, OwnText, Settings, VERSION,
+    Does, Numbered, Numbers, OwnText, Power, Settings, VERSION,
     error::{Error, Result},
     lock::Lock,
     screens::{Screen, Varies, turning},
@@ -424,6 +424,10 @@ impl Settings {
                 unless_usual(&self.captures.asks, &usual.captures.asks),
             ),
             (
+                ["powers", "unknown"],
+                unless_usual(&self.powers.unknown, &usual.powers.unknown),
+            ),
+            (
                 ["keyring", "asks"],
                 unless_usual(&self.keyring.asks, &usual.keyring.asks),
             ),
@@ -667,6 +671,7 @@ impl Settings {
         self.write_the_own_texts(file.as_table_mut());
         self.write_the_protocols(file.as_table_mut());
         self.write_who_may_capture(file.as_table_mut());
+        self.write_the_powers(file.as_table_mut());
 
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
@@ -725,6 +730,30 @@ impl Settings {
 
         for (program, may) in &self.captures.programs {
             put(programs, program, Some((*may).into()));
+        }
+    }
+
+    fn write_the_powers(&self, file: &mut Table) {
+        let is_needed = !self.powers.programs.is_empty();
+        let Some(programs) = table_in(file, "powers", is_needed)
+            .and_then(|powers| table_in(powers, "programs", is_needed))
+        else {
+            return;
+        };
+
+        programs.retain(|program, _| self.powers.programs.contains_key(program));
+
+        for (program, said) in &self.powers.programs {
+            let Some(powers) = table_in(programs, program, true) else {
+                continue;
+            };
+
+            powers
+                .retain(|key, _| Power::called(key).is_some_and(|power| said.contains_key(&power)));
+
+            for (power, may) in said {
+                put(powers, power.key(), Some((*may).into()));
+            }
         }
     }
 
@@ -1009,9 +1038,10 @@ mod tests {
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
         Comes, Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting,
         Hiding, Hours, Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight, Notifications,
-        Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures, Pointer,
-        Preferences, Rest, Screen, ScreenWallpaper, Settings, Sorted, Start, Stroked, SuperAlone,
-        Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, When, WhenEmpty, Windows,
+        Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures, Pointer, Power,
+        Powers, Preferences, Rest, Screen, ScreenWallpaper, Settings, Sorted, Start, Strangers,
+        Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, When,
+        WhenEmpty, Windows,
     };
 
     struct Folder(PathBuf);
@@ -1201,6 +1231,19 @@ mod tests {
                 programs: BTreeMap::from([
                     ("/usr/bin/grim".to_owned(), true),
                     ("flatpak:org.example.Films".to_owned(), false),
+                ]),
+            },
+            powers: Powers {
+                unknown: Strangers::Allowed,
+                programs: BTreeMap::from([
+                    (
+                        "/usr/bin/waybar".to_owned(),
+                        BTreeMap::from([(Power::Overlay, true), (Power::ControlWindows, false)]),
+                    ),
+                    (
+                        "flatpak:org.example.Game".to_owned(),
+                        BTreeMap::from([(Power::HoldPointer, false)]),
+                    ),
                 ]),
             },
             keyring: Keyring {

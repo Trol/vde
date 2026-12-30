@@ -119,6 +119,12 @@ impl Session {
         self.looks_up_from(process).unwrap_or(Kin::Stranger)
     }
 
+    pub fn is_from_home(&self, process: Pid) -> bool {
+        self.home
+            .as_ref()
+            .is_some_and(|home| home.sees(process) == Seen::AtHome)
+    }
+
     fn looks_up_from(&mut self, process: Pid) -> Option<Kin> {
         let leader = self.leader.as_ref().filter(|leader| leader.is_alive())?.pid;
         let mut chain = up_to(leader, process)?;

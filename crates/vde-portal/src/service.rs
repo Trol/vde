@@ -21,6 +21,7 @@ use crate::{
     looks::{self, Changed, Looks},
     notification::{self, Notification, Posted},
     power::Power,
+    refusals::Refusals,
     seeing::Sight,
     sharing::ScreenCast,
     shots::{self, Shot},
@@ -475,7 +476,7 @@ pub fn tells_of_changes(
     keys: &Keys,
     mut looks: Option<Looks>,
     power: &Power,
-    sight: &Sight,
+    (sight, refusals): (&Sight, &Refusals),
 ) -> Result<()> {
     let watch = Watch::new().map_err(|source| Error::NotWatched { source })?;
     let initial = Settings::load().unwrap_or_default();
@@ -490,6 +491,7 @@ pub fn tells_of_changes(
             keys.changed(&bound, &settings.keys, bus);
             bound = settings.keys.clone();
             sight.settled(&settings.captures);
+            refusals.settled(&settings.powers);
 
             if settings.rest != rest {
                 rest = settings.rest.clone();

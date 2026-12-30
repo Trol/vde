@@ -225,7 +225,7 @@ impl Dispatch<ZwlrLayerShellV1, ()> for Shell {
             return;
         }
 
-        if !shell.lets::<ZwlrLayerShellV1>(client) {
+        if !shell.gives::<ZwlrLayerShellV1>(client) {
             made.closed();
             return;
         }

@@ -11,6 +11,8 @@ use vde_config::{Captures, Settings};
 use vde_wayland::{Answering, Seer, Seers};
 use vde_work::{Asked, Given, WantsToSee};
 
+use crate::refusals::Refusals;
+
 const UNKNOWN: &str = "?";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,10 +182,10 @@ impl Watchers {
 }
 
 impl Sight {
-    pub fn is_kept(self: &Arc<Self>) {
-        let sight = Arc::clone(self);
+    pub fn is_kept(self: &Arc<Self>, refusals: &Arc<Refusals>) {
+        let (sight, refusals) = (Arc::clone(self), Arc::clone(refusals));
 
-        thread::spawn(move || sight.hears_for_ever());
+        thread::spawn(move || sight.hears_for_ever(&refusals));
     }
 
     pub fn settled(&self, captures: &Captures) {
@@ -193,11 +195,11 @@ impl Sight {
         watchers.tells(answers);
     }
 
-    fn hears_for_ever(self: &Arc<Self>) {
+    fn hears_for_ever(self: &Arc<Self>, refusals: &Arc<Refusals>) {
         const UNTIL_ANOTHER_IS_THERE: Duration = Duration::from_millis(500);
 
         loop {
-            if let Err(error) = self.hears() {
+            if let Err(error) = self.hears(refusals) {
                 eprintln!("vde-portal: no program may see the screen for now: {error}");
             }
 
@@ -206,7 +208,7 @@ impl Sight {
         }
     }
 
-    fn hears(self: &Arc<Self>) -> vde_wayland::Result<()> {
+    fn hears(self: &Arc<Self>, refusals: &Arc<Refusals>) -> vde_wayland::Result<()> {
         let mut seers = Seers::heard()?;
 
         self.watchers.lock().answering = Some(seers.answering());
@@ -215,6 +217,7 @@ impl Sight {
             for seer in seers.wait()? {
                 match seer {
                     Seer::Left { number } => self.watchers.lock().leaves(number),
+                    Seer::Refused { program, power } => refusals.comes(&program, &power),
 
                     Seer::Asks { number, process } => {
                         let program = vde_programs::of_a_process(process)

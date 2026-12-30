@@ -429,6 +429,13 @@
       <description summary="says that a program is gone, whether it was answered for or not"/>
       <arg name="asked" type="uint"/>
     </event>
+    <event name="refused">
+      <description summary="says that a program wanted a power nobody gave it">
+        Sent once for each program and power until the settings change. Nothing is sent of what the settings refuse by name.
+      </description>
+      <arg name="program" type="string" summary="as the settings name it, empty where it is not known"/>
+      <arg name="power" type="string" summary="as the settings name it"/>
+    </event>
   </interface>
   <interface name="vde_windows_seen_v1" version="1">
     <description summary="where the windows are that are seen, the highest first"/>

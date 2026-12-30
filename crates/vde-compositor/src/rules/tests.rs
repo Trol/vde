@@ -6,7 +6,7 @@ use std::{
     process,
 };
 
-use vde_config::{Administrator, Offered, Protocol};
+use vde_config::{Administrator, Offered, Powers, Protocol};
 
 use super::Rules;
 
@@ -53,7 +53,7 @@ fn mode_of(path: &Path, mode: u32) {
 
 fn holds(rules: &mut Rules, interface: &str) -> Offered {
     rules
-        .permit(&BTreeMap::new())
+        .permit(&BTreeMap::new(), &Powers::default())
         .offered(Protocol::named(interface).unwrap())
 }
 
@@ -76,7 +76,9 @@ fn rules_written_while_the_desktop_runs_are_heard_of_and_hold() {
 
     assert!(rules.may_have_changed());
     assert!(matches!(
-        rules.permit(&BTreeMap::new()).administrator,
+        rules
+            .permit(&BTreeMap::new(), &Powers::default())
+            .administrator,
         Administrator::Unusable(_)
     ));
 
@@ -103,7 +105,7 @@ fn what_is_named_for_nothing_and_what_cannot_be_believed_is_said() {
     let file = etc.file().display().to_string();
 
     etc.is_told("[protocols]\nxdg_wm_base = \"nobody\"\n");
-    rules.permit(&person);
+    rules.permit(&person, &Powers::default());
 
     assert_eq!(
         rules.warned,
@@ -118,7 +120,7 @@ fn what_is_named_for_nothing_and_what_cannot_be_believed_is_said() {
     );
 
     etc.is_told("[protocols\n");
-    rules.permit(&BTreeMap::new());
+    rules.permit(&BTreeMap::new(), &Powers::default());
 
     let [warning] = rules.warned.as_slice() else {
         panic!("{:?}", rules.warned);

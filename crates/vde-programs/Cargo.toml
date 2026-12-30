@@ -10,6 +10,7 @@ doctest = false
 [dependencies]
 thiserror.workspace = true
 vde-core.workspace = true
+vde-kin.workspace = true
 vde-picture.workspace = true
 vde-words.workspace = true
 

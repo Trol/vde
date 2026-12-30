@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use vde_kin::{APP_IMAGE, FLATPAK, SCRIPT};
 use vde_words::common;
 
 use crate::{
@@ -14,8 +15,6 @@ use crate::{
     own_icons, words,
 };
 
-pub const FLATPAK: &str = "flatpak:";
-pub const APP_IMAGE: &str = "appimage:";
 pub(crate) const ENDING: &str = ".desktop";
 pub(crate) const MARKS_PICTURES: &str = "vde-shot";
 
@@ -124,7 +123,14 @@ pub fn is_the_window_of(entries: &[Entry], app_id: &str, program: &str) -> bool 
 pub fn kept_by<'a>(entries: &'a [Entry], program: &str) -> (Option<&'a Entry>, Option<String>) {
     let entry = match program.strip_prefix(FLATPAK) {
         Some(id) => of_a_window(entries, id),
-        None => behind(entries, Path::new(program.trim_start_matches(APP_IMAGE))),
+        None => {
+            let file = program
+                .strip_prefix(APP_IMAGE)
+                .or_else(|| program.strip_prefix(SCRIPT))
+                .unwrap_or(program);
+
+            behind(entries, Path::new(file))
+        }
     };
     let name = entry.map(|entry| entry.name.clone()).or_else(|| {
         program

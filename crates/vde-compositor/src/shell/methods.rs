@@ -514,7 +514,7 @@ fn beside(text: Rect, size: Size, screen: Rect) -> Rect {
 impl Dispatch<ZwpInputMethodManagerV2, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ZwpInputMethodManagerV2,
         request: zwp_input_method_manager_v2::Request,
         (): &(),
@@ -527,7 +527,7 @@ impl Dispatch<ZwpInputMethodManagerV2, ()> for Shell {
         };
         let raw = data.init(input_method, ());
 
-        if shell.methods.method.is_some() {
+        if !shell.gives::<ZwpInputMethodManagerV2>(client) || shell.methods.method.is_some() {
             raw.unavailable();
             return;
         }

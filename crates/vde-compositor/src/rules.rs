@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, error::Error as _, path::PathBuf};
 
 use vde_config::{
-    ADMINISTRATORS_FILE, Administrator, Offered, Permitted, Watch, WithoutEffect, without_effect,
+    ADMINISTRATORS_FILE, Administrator, Offered, Permitted, Powers, Watch, WithoutEffect,
+    without_effect,
 };
 
 const ROOT: u32 = 0;
@@ -56,7 +57,7 @@ impl Rules {
         }
     }
 
-    pub fn permit(&mut self, person: &BTreeMap<String, Offered>) -> Permitted {
+    pub fn permit(&mut self, person: &BTreeMap<String, Offered>, powers: &Powers) -> Permitted {
         let administrator = Administrator::read_at(&self.path, self.owner);
         let warnings = self.warnings(person, &administrator);
 
@@ -71,6 +72,7 @@ impl Rules {
         Permitted {
             person: person.clone(),
             administrator,
+            powers: powers.clone(),
         }
     }
 

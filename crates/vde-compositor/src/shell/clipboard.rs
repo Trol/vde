@@ -120,6 +120,26 @@ impl Device {
     const fn is_told_always(&self) -> bool {
         matches!(self, Self::Control(_) | Self::OlderControl(_))
     }
+
+    fn shows_nothing(&self) {
+        match self {
+            Self::Data(device) => device.selection(None),
+            Self::Primary(device) => device.selection(None),
+
+            Self::Control(device) => {
+                device.selection(None);
+                device.primary_selection(None);
+            }
+
+            Self::OlderControl(device) => {
+                device.selection(None);
+
+                if device.version() >= PRIMARY_SINCE {
+                    device.primary_selection(None);
+                }
+            }
+        }
+    }
 }
 
 impl Clipboard {
@@ -529,12 +549,12 @@ impl Dispatch<ExtDataControlManagerV1, ()> for Shell {
             }
 
             ext_data_control_manager_v1::Request::GetDataDevice { id, .. } => {
-                let device = data.init(id, ());
+                let device = Device::Control(data.init(id, ()));
 
-                if shell.lets::<ExtDataControlManagerV1>(client) {
-                    shell.is_known_now(Device::Control(device));
+                if shell.gives::<ExtDataControlManagerV1>(client) {
+                    shell.is_known_now(device);
                 } else {
-                    device.finished();
+                    device.shows_nothing();
                 }
             }
 
@@ -559,12 +579,12 @@ impl Dispatch<ZwlrDataControlManagerV1, ()> for Shell {
             }
 
             zwlr_data_control_manager_v1::Request::GetDataDevice { id, .. } => {
-                let device = data.init(id, ());
+                let device = Device::OlderControl(data.init(id, ()));
 
-                if shell.lets::<ZwlrDataControlManagerV1>(client) {
-                    shell.is_known_now(Device::OlderControl(device));
+                if shell.gives::<ZwlrDataControlManagerV1>(client) {
+                    shell.is_known_now(device);
                 } else {
-                    device.finished();
+                    device.shows_nothing();
                 }
             }
 

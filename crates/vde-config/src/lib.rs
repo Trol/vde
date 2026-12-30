@@ -11,6 +11,7 @@ mod notifiers;
 mod pages;
 mod pictures;
 mod pointers;
+mod powers;
 mod protocols;
 mod screens;
 mod settings;
@@ -32,6 +33,7 @@ pub use crate::{
     notifiers::Notifiers,
     pages::Page,
     pictures::{Afterwards, Backing, Filling, Marking, Pictures, Stroked},
+    powers::{Power, Powers, Strangers},
     protocols::{Kind, Offered, PROTOCOLS, Permitted, Protocol, WithoutEffect, without_effect},
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{

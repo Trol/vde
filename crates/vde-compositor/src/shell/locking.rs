@@ -240,7 +240,7 @@ impl Dispatch<ExtSessionLockManagerV1, ()> for Shell {
         if let ext_session_lock_manager_v1::Request::Lock { id } = request {
             let lock = data.init(id, ());
 
-            if shell.lets::<ExtSessionLockManagerV1>(client)
+            if shell.gives::<ExtSessionLockManagerV1>(client)
                 && shell.locking.may_be_locked_by_another()
             {
                 shell.lock(Holder::Another(lock));

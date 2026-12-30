@@ -121,7 +121,11 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for Heard {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            ext_data_control_device_v1::Event::Selection { id } => heard.controlled[0] = id,
+            ext_data_control_device_v1::Event::Selection { id } => {
+                heard.times_empty += usize::from(id.is_none());
+                heard.controlled[0] = id;
+            }
+
             ext_data_control_device_v1::Event::PrimarySelection { id } => heard.controlled[1] = id,
             ext_data_control_device_v1::Event::Finished => heard.over.push("clipboard"),
             _ => {}

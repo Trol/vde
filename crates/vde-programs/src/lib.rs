@@ -8,9 +8,10 @@ mod mimes;
 mod openers;
 pub mod own_icons;
 mod programs;
-mod running;
 mod used;
 mod words;
+
+pub use vde_kin::{APP_IMAGE, FLATPAK, SCRIPT, of_a_process};
 
 pub use crate::{
     beginning::{Beginner, Beginners, Sandboxed, is_an_app_id},
@@ -21,9 +22,6 @@ pub use crate::{
     icons::{Dress, Icons, Shelf, icon_of, icon_themes, picture_of, pointer_themes},
     mimes::{FOLDER, Mimes},
     openers::Openers,
-    programs::{
-        APP_IMAGE, FLATPAK, all, behind, is_the_window_of, kept_by, of_a_file, of_a_window, own,
-    },
-    running::of_a_process,
+    programs::{all, behind, is_the_window_of, kept_by, of_a_file, of_a_window, own},
     used::Used,
 };

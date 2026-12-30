@@ -216,7 +216,7 @@ pub use self::{
     overview::{CORNER_FROM_ABOVE, CORNER_OF_A_DESK, Fill, Laid, Plate, RING, SIDE_OF_AN_ICON},
     pacing::{Beat, Haste},
     presented::Due,
-    sandbox::Guest,
+    sandbox::{Guest, Visitor},
     screens::Shown,
     seat::{Look, Pointer},
     shm::Buffer as Written,

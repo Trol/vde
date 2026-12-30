@@ -26,10 +26,11 @@ pub struct Seers {
     answering: Answering,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Seer {
     Asks { number: u32, process: u32 },
     Left { number: u32 },
+    Refused { program: String, power: String },
 }
 
 #[derive(Debug, Default)]
@@ -108,6 +109,11 @@ impl Dispatch<VdeCapturesV1, ()> for Told {
                 process,
             }),
             vde_captures_v1::Event::Left { asked } => Some(Seer::Left { number: asked }),
+
+            vde_captures_v1::Event::Refused { program, power } => {
+                Some(Seer::Refused { program, power })
+            }
+
             _ => None,
         });
     }

@@ -1,0 +1,188 @@
+use vde_config::{Permitted, Power, Powers};
+use vde_protocol::client::vde_shell_v1::VdeShellV1;
+use wayland_client::{Proxy, protocol::wl_seat::WlSeat};
+use wayland_protocols::{
+    ext::{
+        data_control::v1::client::ext_data_control_manager_v1::ExtDataControlManagerV1,
+        foreign_toplevel_list::v1::client::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1,
+        workspace::v1::client::ext_workspace_manager_v1::ExtWorkspaceManagerV1,
+    },
+    wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1,
+};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
+
+use super::{Desk, Guest, Program, every_power_allowed, leaves::Told, parts::PART};
+use crate::shell::Visitor;
+
+const BAR: &str = "/usr/bin/bar";
+
+fn saying(said: &[(Power, bool)]) -> Permitted {
+    let mut powers = Powers::default();
+
+    for (power, may) in said {
+        powers.say(BAR, *power, *may);
+    }
+
+    Permitted {
+        powers,
+        ..Permitted::default()
+    }
+}
+
+fn named(guest: Guest) -> Visitor {
+    Visitor {
+        program: Some(BAR.to_owned()),
+        ..guest.into()
+    }
+}
+
+fn keeping(desk: &mut Desk) -> Program {
+    let mut part = desk.let_in(PART);
+
+    part.global::<VdeShellV1>().get_captures(&part.handle, ());
+    desk.talk(&mut part);
+    part
+}
+
+fn sees<I: Proxy>(program: &Program) -> bool {
+    program
+        .heard
+        .globals
+        .iter()
+        .any(|(_, offered, _)| offered == I::interface().name)
+}
+
+fn uses_the_clipboard(desk: &mut Desk, program: &mut Program) {
+    program.global::<ExtDataControlManagerV1>().get_data_device(
+        &program.global::<WlSeat>(),
+        &program.handle,
+        (),
+    );
+    desk.talk(program);
+}
+
+fn refusal(program: &str, power: Power) -> Told {
+    Told::Refused(program.to_owned(), power.key().to_owned())
+}
+
+#[test]
+fn what_nobody_allowed_is_refused_and_told_once() {
+    let mut desk = Desk::over(saying(&[]));
+    let mut part = keeping(&mut desk);
+    let mut bar = desk.let_in_as(named(Guest::Program));
+
+    uses_the_clipboard(&mut desk, &mut bar);
+    uses_the_clipboard(&mut desk, &mut bar);
+
+    let _windows = bar.global::<ExtForeignToplevelListV1>();
+
+    desk.talk(&mut bar);
+    desk.talk(&mut part);
+
+    assert_eq!(bar.heard.times_empty, 2);
+    assert_eq!(bar.heard.over, ["windows"]);
+    assert_eq!(
+        part.heard.leaves,
+        [refusal(BAR, Power::Clipboard), refusal(BAR, Power::Windows)]
+    );
+}
+
+#[test]
+fn a_refusal_waits_for_somebody_to_tell_of_it() {
+    let mut desk = Desk::over(saying(&[]));
+    let mut unknown = desk.enter();
+
+    uses_the_clipboard(&mut desk, &mut unknown);
+
+    let part = keeping(&mut desk);
+
+    assert_eq!(part.heard.leaves, [refusal("", Power::Clipboard)]);
+}
+
+#[test]
+fn a_program_has_what_it_was_allowed_and_no_more_until_it_is_taken_back() {
+    let mut desk = Desk::over(saying(&[(Power::Clipboard, true)]));
+    let mut bar = desk.let_in_as(named(Guest::Program));
+
+    uses_the_clipboard(&mut desk, &mut bar);
+
+    let _windows = bar.global::<ExtForeignToplevelListV1>();
+
+    desk.talk(&mut bar);
+
+    assert_eq!(bar.heard.over, ["windows"]);
+
+    desk.shell.offers(saying(&[(Power::Clipboard, false)]));
+    desk.talk(&mut bar);
+
+    assert_eq!(bar.heard.over, ["windows", "clipboard"]);
+}
+
+#[test]
+fn what_a_program_was_refused_by_name_it_does_not_see_and_nobody_is_told() {
+    let mut desk = Desk::over(saying(&[
+        (Power::Clipboard, false),
+        (Power::HoldPointer, false),
+    ]));
+    let mut part = keeping(&mut desk);
+    let bar = desk.let_in_as(named(Guest::Program));
+    let sandboxed = desk.let_in_as(named(Guest::Sandboxed));
+    let other = desk.enter();
+
+    assert!(!sees::<ExtDataControlManagerV1>(&bar));
+    assert!(!sees::<ZwpPointerConstraintsV1>(&bar));
+    assert!(sees::<ZwlrLayerShellV1>(&bar));
+    assert!(!sees::<ZwpPointerConstraintsV1>(&sandboxed));
+    assert!(sees::<ExtDataControlManagerV1>(&other));
+    assert!(sees::<ZwpPointerConstraintsV1>(&other));
+
+    desk.talk(&mut part);
+
+    assert!(part.heard.leaves.is_empty());
+}
+
+#[test]
+fn a_program_that_saw_a_power_before_it_was_refused_is_not_cut_off() {
+    let mut desk = Desk::over(saying(&[]));
+    let mut bar = desk.let_in_as(named(Guest::Program));
+
+    desk.shell.offers(saying(&[
+        (Power::Clipboard, false),
+        (Power::Desktops, false),
+    ]));
+    uses_the_clipboard(&mut desk, &mut bar);
+
+    let _desks = bar.global::<ExtWorkspaceManagerV1>();
+
+    desk.talk(&mut bar);
+
+    assert_eq!(bar.heard.times_empty, 1);
+}
+
+#[test]
+fn programs_of_ours_and_programs_nobody_named_have_what_is_said_of_them() {
+    let mut desk = Desk::over(saying(&[(Power::Windows, false)]));
+    let mut ours = desk.let_in_as(Visitor {
+        is_ours: true,
+        ..named(Guest::Program)
+    });
+    let _of_ours = ours.global::<ExtForeignToplevelListV1>();
+
+    desk.talk(&mut ours);
+
+    assert!(ours.heard.over.is_empty());
+
+    let mut allowing = every_power_allowed();
+
+    allowing.powers.say(BAR, Power::Windows, false);
+    desk.shell.offers(allowing);
+
+    let bar = desk.let_in_as(named(Guest::Program));
+    let mut other = desk.enter();
+    let _of_the_other = other.global::<ExtForeignToplevelListV1>();
+
+    desk.talk(&mut other);
+
+    assert!(!sees::<ExtForeignToplevelListV1>(&bar));
+    assert!(other.heard.over.is_empty());
+}

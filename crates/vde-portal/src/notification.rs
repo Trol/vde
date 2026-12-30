@@ -18,11 +18,11 @@ use zbus::{
 
 use crate::{error::Result, files::Options};
 
-const SERVICE: &str = "org.freedesktop.Notifications";
-const SERVICE_AT: &str = "/org/freedesktop/Notifications";
+pub const SERVICE: &str = "org.freedesktop.Notifications";
+pub const SERVICE_AT: &str = "/org/freedesktop/Notifications";
 const INTERFACE: &str = "org.freedesktop.impl.portal.Notification";
 const APPLICATION: &str = "org.freedesktop.Application";
-const DEFAULT: &str = "default";
+pub const DEFAULT: &str = "default";
 const REPLY: &str = "inline-reply";
 const PROGRAMS_OWN: &str = "app.";
 const LONGEST_ID: usize = 255;
@@ -550,6 +550,19 @@ fn brought_up(program: &str) {
 }
 
 pub fn listens(bus: &Connection, posted: &Arc<Posted>) -> Result<()> {
+    let (posted, answering) = (Arc::clone(posted), bus.clone());
+
+    listens_to_notices(bus, move |message| {
+        if let Err(error) = block_on(posted.hears(&answering, message)) {
+            eprintln!("vde-portal: a program was not told of its notification: {error}");
+        }
+    })
+}
+
+pub fn listens_to_notices(
+    bus: &Connection,
+    mut hears: impl FnMut(&Message) + Send + 'static,
+) -> Result<()> {
     let not_offered = |source| crate::error::Error::NotOffered {
         source: Box::new(source),
     };
@@ -561,7 +574,6 @@ pub fn listens(bus: &Connection, posted: &Arc<Posted>) -> Result<()> {
         .map_err(not_offered)?;
     let mut heard =
         block_on(MessageStream::for_match_rule(rule, bus, None)).map_err(not_offered)?;
-    let (bus, posted) = (bus.clone(), Arc::clone(posted));
     let (hands_over, handed) = channel();
 
     thread::spawn(move || {
@@ -579,9 +591,7 @@ pub fn listens(bus: &Connection, posted: &Arc<Posted>) -> Result<()> {
     });
     thread::spawn(move || {
         for message in handed {
-            if let Err(error) = block_on(posted.hears(&bus, &message)) {
-                eprintln!("vde-portal: a program was not told of its notification: {error}");
-            }
+            hears(&message);
         }
     });
     Ok(())

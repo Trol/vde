@@ -180,3 +180,15 @@ rules-too-long =
         [one] { $path } ist { $byte-count } Byte lang, weit mehr, als Regeln brauchen
        *[other] { $path } ist { $byte-count } Bytes lang, weit mehr, als Regeln brauchen
     }
+power-clipboard = Die Zwischenablage jederzeit lesen und ändern
+power-windows = Die Liste der Fenster sehen
+power-control-windows = Andere Fenster bewegen und schließen
+power-desktops = Arbeitsflächen sehen und wechseln
+power-overlay = Über der Arbeitsfläche liegen
+power-lock = Den Bildschirm sperren
+power-screens = Bildschirme anordnen und abdunkeln
+power-input-method = Als Eingabemethode in andere Programme schreiben
+power-typing = Für dich tippen und klicken
+power-desktop-keys = Die Tastenkürzel der Arbeitsfläche übernehmen
+power-hold-pointer = Den Mauszeiger festhalten und bewegen
+power-keep-awake = Den Bildschirm wach halten

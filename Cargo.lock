@@ -2973,6 +2973,7 @@ version = "0.1.0"
 dependencies = [
  "thiserror 2.0.27",
  "vde-core",
+ "vde-kin",
  "vde-picture",
  "vde-words",
  "vde-words-build",

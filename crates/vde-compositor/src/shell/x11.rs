@@ -20,7 +20,7 @@ use super::{
     icons::WindowIcon,
     moving::{Cast, Kind, Who},
     offering::Audience,
-    sandbox::Guest,
+    sandbox::{Guest, Visitor},
     seat::Edges,
     surface::{Role, Surface, SurfaceId},
     window::{Toplevel, Voice},
@@ -631,10 +631,10 @@ impl Dispatch<VdeX11V1, ()> for Shell {
             vde_x11_v1::Request::LetIn { socket } => {
                 shell.turn_the_server_out();
 
-                match handle
-                    .clone()
-                    .insert_client(UnixStream::from(socket), Arc::new(Guest::X11))
-                {
+                match handle.clone().insert_client(
+                    UnixStream::from(socket),
+                    Arc::new(Visitor::from(Guest::X11)),
+                ) {
                     Ok(server) => shell.x11.server = Some(server),
 
                     Err(error) => tracing::warn!(

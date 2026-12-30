@@ -17,3 +17,7 @@ runs-in-background = { $name } läuft im Hintergrund
 has-no-window = Es hat kein Fenster offen.
 only-this-time = Nur dieses Mal
 stop-it = Beenden
+was-not-allowed = { $name } darf das nicht
+not-allowed-until-said = { $list }. Wenn du es erlaubst, starte das Programm neu.
+a-program-was-not-allowed = Ein Programm darf das nicht
+not-allowed-as-not-known = { $list }. Welches Programm es war, ist nicht bekannt.

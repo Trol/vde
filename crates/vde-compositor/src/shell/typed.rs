@@ -361,7 +361,7 @@ impl Shell {
 impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for Shell {
     fn request(
         shell: &mut Self,
-        _: &Client,
+        client: &Client,
         _: &ZwpVirtualKeyboardManagerV1,
         request: zwp_virtual_keyboard_manager_v1::Request,
         (): &(),
@@ -371,6 +371,10 @@ impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for Shell {
         if let zwp_virtual_keyboard_manager_v1::Request::CreateVirtualKeyboard { id, .. } = request
         {
             let raw = data.init(id, ());
+
+            if !shell.gives::<ZwpVirtualKeyboardManagerV1>(client) {
+                return;
+            }
 
             shell.typed.keyboards.push(Virtual {
                 raw,

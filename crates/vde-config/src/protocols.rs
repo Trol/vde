@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{administrator::Administrator, words};
+use crate::{administrator::Administrator, powers::Powers, words};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -38,6 +38,7 @@ pub enum WithoutEffect {
 pub struct Permitted {
     pub person: BTreeMap<String, Offered>,
     pub administrator: Administrator,
+    pub powers: Powers,
 }
 
 const fn power(
@@ -490,6 +491,7 @@ mod tests {
                 "ext_data_control_manager_v1",
                 Offered::Everybody,
             )])),
+            ..Permitted::default()
         };
 
         for protocol in PROTOCOLS {
@@ -519,6 +521,7 @@ mod tests {
                 let permitted = Permitted {
                     person: rules(&[(FIFO, person)]),
                     administrator: Administrator::Ruled(rules(&[(FIFO, administrator)])),
+                    ..Permitted::default()
                 };
 
                 assert_eq!(
@@ -541,6 +544,7 @@ mod tests {
         let permitted = Permitted {
             person: named.clone(),
             administrator: Administrator::Ruled(named.clone()),
+            ..Permitted::default()
         };
 
         for interface in ["wl_compositor", "wp_security_context_manager_v1"] {

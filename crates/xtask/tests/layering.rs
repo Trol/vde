@@ -352,7 +352,13 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-vault", &["vde-core"]),
     (
         "vde-programs",
-        &["vde-core", "vde-picture", "vde-words", "vde-words-build"],
+        &[
+            "vde-core",
+            "vde-kin",
+            "vde-picture",
+            "vde-words",
+            "vde-words-build",
+        ],
     ),
     ("vde-protocol", &[]),
     ("vde-status", &["vde-core", "vde-words", "vde-words-build"]),

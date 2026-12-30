@@ -16,6 +16,7 @@ use crate::{
     motion::Motion,
     night_light::NightLight,
     pictures::Pictures,
+    powers::Powers,
     protocols::Offered,
     screens::Screen,
 };
@@ -474,6 +475,7 @@ pub struct Settings {
     pub clipboard: Clipboard,
     pub keyring: Keyring,
     pub captures: Captures,
+    pub powers: Powers,
     pub files: Files,
     pub editor: Editor,
     pub pictures: Pictures,
@@ -983,6 +985,7 @@ impl Default for Settings {
             clipboard: Clipboard::default(),
             keyring: Keyring::default(),
             captures: Captures::default(),
+            powers: Powers::default(),
             files: Files::default(),
             editor: Editor::default(),
             pictures: Pictures::default(),

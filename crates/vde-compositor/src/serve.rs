@@ -154,7 +154,7 @@ impl Server {
 
         let mut rules = Rules::of_this_machine();
 
-        let permitted = rules.permit(&settings.protocols);
+        let permitted = rules.permit(&settings.protocols, &settings.powers);
         let place = place_for(&settings.night_light);
         let dusk = Dusk::over(settings.night_light, place.as_ref(), &ZonedDateTime::now());
 
@@ -839,7 +839,9 @@ impl Server {
     }
 
     fn offer_what_holds(&mut self) {
-        let permitted = self.rules.permit(&self.settings.protocols);
+        let permitted = self
+            .rules
+            .permit(&self.settings.protocols, &self.settings.powers);
 
         self.wayland.shell.offers(permitted);
     }
@@ -863,7 +865,8 @@ impl Server {
         }
 
         let are_others = settings.screens != self.settings.screens;
-        let are_offered_otherwise = settings.protocols != self.settings.protocols;
+        let are_offered_otherwise = settings.protocols != self.settings.protocols
+            || settings.powers != self.settings.powers;
 
         let is_the_night_otherwise = settings.night_light != self.settings.night_light;
 
