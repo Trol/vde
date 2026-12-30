@@ -49,13 +49,7 @@ pub fn own(id: &str) -> Option<Entry> {
 
 fn beside_this_program() -> impl Iterator<Item = Entry> {
     const OWN: [(&str, &str, &str, &str, Kind); 2] = [
-        (
-            "vde-files",
-            "Files",
-            "File Manager",
-            "system-file-manager",
-            Kind::Files,
-        ),
+        ("vde-files", "Files", "File Manager", "folder", Kind::Files),
         (
             "vde-settings",
             "Settings",

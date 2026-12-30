@@ -1,4 +1,5 @@
 use std::{
+    cell::{OnceCell, RefCell},
     collections::{HashMap, HashSet},
     env, fs,
     path::{Path, PathBuf},
@@ -10,8 +11,10 @@ use crate::folders::of_data;
 
 const KINDS: [&str; 3] = ["svg", "png", "webp"];
 const FALLBACK: &str = "hicolor";
-const ON_DARK: &str = "breeze-dark";
-const USUAL: [&str; 2] = ["breeze", "Adwaita"];
+const ON_DARK: [&str; 2] = ["Papirus-Dark", "breeze-dark"];
+const ON_LIGHT: [&str; 2] = ["Papirus-Light", "breeze"];
+const USUAL: [&str; 3] = ["Papirus", "breeze", "Adwaita"];
+const FOLDERS: &str = "violet";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fits {
@@ -19,14 +22,20 @@ struct Fits {
     most: u32,
 }
 
+type Listed = HashMap<String, PathBuf>;
+
 #[derive(Debug, Default)]
 struct Theme {
-    known: HashMap<String, Vec<(Fits, PathBuf)>>,
+    is_a_pack: bool,
+    folders: Vec<(Fits, PathBuf)>,
+    listed: RefCell<HashMap<u32, Listed>>,
+    colours_folders: OnceCell<bool>,
 }
 
 #[derive(Debug, Default)]
 pub struct Icons {
     is_on_dark: bool,
+    folders: Option<String>,
     themes: Vec<Theme>,
     drawn: HashMap<(String, u32), Option<Picture>>,
 }
@@ -81,11 +90,9 @@ impl Icons {
         chosen: Option<&str>,
         is_on_dark: bool,
     ) -> Self {
-        let usual = is_on_dark
-            .then_some(ON_DARK)
-            .into_iter()
-            .chain(USUAL)
-            .chain([FALLBACK]);
+        let [first, second] = if is_on_dark { ON_DARK } else { ON_LIGHT };
+        let [papirus, breeze, others] = USUAL;
+        let usual = [first, papirus, second, breeze, others, FALLBACK];
         let mut names: Vec<String> = chosen.into_iter().map(str::to_owned).collect();
         let mut at = 0;
 
@@ -109,24 +116,35 @@ impl Icons {
             .iter()
             .map(|name| Theme::named(name, folders))
             .collect();
-        let mut beside = Theme::default();
+        let beside = Theme {
+            folders: loose
+                .iter()
+                .map(|folder| {
+                    let fits = Fits {
+                        least: 48,
+                        most: 48,
+                    };
 
-        for folder in loose {
-            beside.take_in(
-                folder,
-                Fits {
-                    least: 48,
-                    most: 48,
-                },
-            );
-        }
+                    (fits, folder.clone())
+                })
+                .collect(),
+            ..Theme::default()
+        };
 
         themes.push(beside);
 
         Self {
             themes,
             is_on_dark,
+            folders: Some(FOLDERS.to_owned()),
             drawn: HashMap::new(),
+        }
+    }
+
+    pub fn colour_folders(&mut self, colour: Option<&str>) {
+        if self.folders.as_deref() != colour {
+            self.folders = colour.map(str::to_owned);
+            self.drawn.clear();
         }
     }
 
@@ -136,15 +154,31 @@ impl Icons {
         }
 
         let bare = bare(name);
+        let coloured = self
+            .folders
+            .as_deref()
+            .and_then(|colour| coloured(bare, colour));
+        let known_to = |theme: &Theme| {
+            coloured
+                .as_deref()
+                .filter(|_| theme.is_a_pack && theme.colours_folders(size))
+                .and_then(|name| theme.find(name, size))
+                .or_else(|| theme.find(bare, size))
+        };
+        let (packs, others): (Vec<&Theme>, Vec<&Theme>) =
+            self.themes.iter().partition(|theme| theme.is_a_pack);
 
-        self.themes.iter().find_map(|theme| {
-            theme
-                .known
-                .get(bare)?
-                .iter()
-                .min_by_key(|(fits, _)| fits.away_from(size))
-                .map(|(_, path)| path.clone())
-        })
+        packs
+            .iter()
+            .find_map(|theme| known_to(theme))
+            .or_else(|| {
+                let guesses = guesses_from(bare);
+
+                packs
+                    .iter()
+                    .find_map(|theme| theme.find_alike(&guesses, size))
+            })
+            .or_else(|| others.iter().find_map(|theme| known_to(theme)))
     }
 
     pub fn drawn_from(&mut self, folder: Option<&Path>, name: &str, size: u32) -> Option<Picture> {
@@ -178,13 +212,13 @@ impl Icons {
 
 impl Theme {
     fn named(name: &str, folders: &[PathBuf]) -> Self {
-        let mut theme = Self::default();
         let roots: Vec<PathBuf> = folders
             .iter()
             .map(|folder| folder.join(name))
             .filter(|root| root.is_dir())
             .collect();
         let mut taken = HashSet::new();
+        let mut within = Vec::new();
 
         for described in &roots {
             let Ok(text) = fs::read_to_string(described.join("index.theme")) else {
@@ -193,33 +227,170 @@ impl Theme {
 
             for (folder, fits) in folders_in(&text) {
                 if taken.insert(folder.clone()) {
-                    for root in &roots {
-                        theme.take_in(&root.join(&folder), fits);
-                    }
+                    within.extend(roots.iter().map(|root| (fits, root.join(&folder))));
                 }
             }
         }
 
-        theme
-    }
-
-    fn take_in(&mut self, folder: &Path, fits: Fits) {
-        let Ok(files) = fs::read_dir(folder) else {
-            return;
-        };
-
-        for path in files.flatten().map(|file| file.path()) {
-            let is_an_icon = path
-                .extension()
-                .is_some_and(|kind| KINDS.iter().any(|known| kind == *known));
-
-            if let Some(name) = path.file_stem().filter(|_| is_an_icon) {
-                let name = name.to_string_lossy().into_owned();
-
-                self.known.entry(name).or_default().push((fits, path));
-            }
+        Self {
+            is_a_pack: name != FALLBACK,
+            folders: within,
+            ..Self::default()
         }
     }
+
+    fn listed<T>(&self, size: u32, sought: impl FnOnce(&Listed) -> T) -> T {
+        let mut listed = self.listed.borrow_mut();
+
+        sought(listed.entry(size).or_insert_with(|| {
+            let nearest = self.nearest_to(size);
+            let mut icons = Listed::new();
+
+            for (_, folder) in self
+                .folders
+                .iter()
+                .filter(|(fits, _)| Some(fits.away_from(size)) == nearest)
+            {
+                take_in(folder, &mut icons);
+            }
+
+            icons
+        }))
+    }
+
+    fn nearest_to(&self, size: u32) -> Option<u32> {
+        self.folders
+            .iter()
+            .map(|(fits, _)| fits.away_from(size))
+            .min()
+    }
+
+    fn find(&self, name: &str, size: u32) -> Option<PathBuf> {
+        self.listed(size, |listed| listed.get(name).cloned())
+            .or_else(|| {
+                let nearest = self.nearest_to(size);
+                let mut others: Vec<(u32, &PathBuf)> = self
+                    .folders
+                    .iter()
+                    .map(|(fits, folder)| (fits.away_from(size), folder))
+                    .filter(|(away, _)| Some(*away) != nearest)
+                    .collect();
+
+                others.sort_by_key(|(away, _)| *away);
+                others.into_iter().find_map(|(_, folder)| {
+                    KINDS
+                        .iter()
+                        .map(|kind| folder.join(format!("{name}.{kind}")))
+                        .find(|path| path.is_file())
+                })
+            })
+    }
+
+    fn find_alike(&self, guesses: &[String], size: u32) -> Option<PathBuf> {
+        self.listed(size, |listed| {
+            let mut alike: Vec<(usize, &String, &PathBuf)> = listed
+                .iter()
+                .filter_map(|(name, path)| {
+                    let squeezed = squeezed(name);
+                    let place = guesses.iter().position(|guess| *guess == squeezed)?;
+
+                    Some((place, name, path))
+                })
+                .collect();
+
+            alike.sort_unstable();
+            alike.first().map(|(_, _, path)| (*path).clone())
+        })
+    }
+
+    fn colours_folders(&self, size: u32) -> bool {
+        const IS_THERE: &str = "folder-violet-documents";
+
+        *self
+            .colours_folders
+            .get_or_init(|| self.find(IS_THERE, size).is_some())
+    }
+}
+
+fn take_in(folder: &Path, icons: &mut Listed) {
+    for path in fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|file| file.path())
+    {
+        let is_an_icon = path
+            .extension()
+            .is_some_and(|kind| KINDS.iter().any(|known| kind == *known));
+
+        if let Some(name) = path.file_stem().filter(|_| is_an_icon) {
+            let name = name.to_string_lossy().into_owned();
+
+            icons.entry(name).or_insert(path);
+        }
+    }
+}
+
+fn coloured(name: &str, colour: &str) -> Option<String> {
+    match name {
+        "folder" | "inode-directory" => Some(format!("folder-{colour}")),
+        "folder-publicshare" => Some(format!("folder-{colour}-public")),
+        "user-home" => Some(format!("user-{colour}-home")),
+        "user-desktop" => Some(format!("user-{colour}-desktop")),
+        _ => name
+            .strip_prefix("folder-")
+            .map(|kind| format!("folder-{colour}-{kind}")),
+    }
+}
+
+fn squeezed(name: &str) -> String {
+    name.chars()
+        .filter(|letter| letter.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn guesses_from(name: &str) -> Vec<String> {
+    const ENDINGS: [&str; 7] = [
+        "-launcher",
+        "-next",
+        "-linux",
+        "-desktop",
+        "-stable",
+        "-bin",
+        "_app",
+    ];
+
+    let is_hash =
+        |text: &str| text.len() >= 8 && text.bytes().all(|letter| letter.is_ascii_hexdigit());
+    let mut left = name
+        .strip_prefix("appimagekit_")
+        .and_then(|rest| rest.split_once('_'))
+        .filter(|(hash, _)| is_hash(hash))
+        .map_or(name, |(_, rest)| rest);
+    let is_a_uuid =
+        |text: &str| text.len() == 36 && text.split('-').map(str::len).eq([8, 4, 4, 4, 12]);
+
+    if let Some(at) = left.len().checked_sub(37)
+        && let (Some(before), Some(uuid)) = (left.get(..at), left.get(at + 1..))
+        && is_a_uuid(uuid)
+    {
+        left = before;
+    }
+
+    let mut guesses = vec![squeezed(left)];
+
+    while let Some(shorter) = ENDINGS
+        .iter()
+        .find_map(|ending| left.strip_suffix(ending))
+        .or_else(|| left.strip_prefix("jetbrains-"))
+        .filter(|shorter| !shorter.is_empty())
+    {
+        left = shorter;
+        guesses.push(squeezed(left));
+    }
+
+    guesses
 }
 
 fn bare(name: &str) -> &str {
@@ -416,10 +587,14 @@ fn folders_in(text: &str) -> Vec<(String, Fits)> {
             }
         };
 
-        folders.push((name.to_owned(), fits));
+        folders.push((scale, name.to_owned(), fits));
     }
 
+    folders.sort_by_key(|(scale, ..)| *scale);
     folders
+        .into_iter()
+        .map(|(_, name, fits)| (name, fits))
+        .collect()
 }
 
 #[cfg(test)]
@@ -541,6 +716,53 @@ Type=Scalable
 
             assert!(path.starts_with(folder.0.join(theme)), "{}", path.display());
         }
+    }
+
+    #[test]
+    fn a_program_the_pack_knows_by_another_name_has_the_icon_of_the_pack() {
+        let folder = Folder::new(
+            "alike",
+            &[
+                "hicolor/scalable/apps/spotify-launcher.svg",
+                "hicolor/scalable/apps/own.svg",
+                "Papirus/scalable/apps/spotify.svg",
+                "Papirus/scalable/apps/rider.svg",
+                "Papirus/scalable/apps/epic-games-launcher.svg",
+                "Papirus/scalable/apps/folder.svg",
+                "Papirus/scalable/apps/folder-violet.svg",
+                "Papirus/scalable/apps/folder-violet-documents.svg",
+                "Papirus/scalable/apps/folder-other.svg",
+            ],
+        );
+
+        fs::write(folder.0.join("Papirus/index.theme"), INDEX).unwrap();
+
+        let mut icons = Icons::within(std::slice::from_ref(&folder.0), &[], None, true);
+        let found = |icons: &Icons, name: &str| {
+            icons
+                .find(name, 48)
+                .and_then(|path| Some(path.file_stem()?.to_string_lossy().into_owned()))
+        };
+
+        for (name, known_as) in [
+            ("spotify-launcher", "spotify"),
+            (
+                "jetbrains-rider-24e0ce81-6748-4c9f-b4b8-34d74d5a3e16",
+                "rider",
+            ),
+            (
+                "appimagekit_55b54198414a948491c74b2db5ae1c2b_EpicGamesLauncher",
+                "epic-games-launcher",
+            ),
+            ("own", "own"),
+            ("folder", "folder-violet"),
+            ("folder-other", "folder-other"),
+        ] {
+            assert_eq!(found(&icons, name).as_deref(), Some(known_as), "{name}");
+        }
+
+        icons.colour_folders(None);
+        assert_eq!(found(&icons, "folder").as_deref(), Some("folder"));
     }
 
     #[test]

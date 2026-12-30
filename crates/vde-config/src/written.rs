@@ -155,6 +155,10 @@ impl Settings {
                 self.icons.theme.as_deref().and_then(said),
             ),
             (
+                ["icons", "folders"],
+                unless_usual(&self.icons.folders, &usual.icons.folders),
+            ),
+            (
                 ["pointer", "theme"],
                 self.pointer.theme.as_deref().and_then(said),
             ),
@@ -542,6 +546,7 @@ mod tests {
             },
             icons: Icons {
                 theme: Some("breeze".to_owned()),
+                folders: "blue".to_owned(),
             },
             pointer: Pointer {
                 theme: Some("Adwaita".to_owned()),

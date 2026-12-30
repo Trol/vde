@@ -119,4 +119,5 @@ leaves by the keyboard. It is no part of the gate either.
 
 ## Licence
 
-AGPL-3.0-or-later.
+AGPL-3.0-or-later. The signs are those of [Phosphor](https://phosphoricons.com), under the MIT licence that lies
+beside them in `crates/vde-widgets/assets/phosphor`.

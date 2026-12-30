@@ -30,7 +30,7 @@ use crate::{
     files::{Arranging, Files, Message},
     menus::{self, Around, Menu, SORTED},
     pictures::{Pictures, Wanted},
-    places::Place,
+    places::{Place, Places},
     plugged::{self, Plug},
     seen::{Listing, Step},
     shares::{Field, Net, Stage, is_let_go_here},
@@ -55,6 +55,7 @@ const IN_A_LINE: u32 = 20;
 struct Shown {
     listing: Listing,
     pictures: Rc<Pictures>,
+    places: Rc<Places>,
     by: config::Files,
     menu: Menus<Message>,
     now: ZonedDateTime,
@@ -552,6 +553,7 @@ fn contents(files: &Files, into: PathBuf) -> Element<Message> {
     let shown = Shown {
         listing: seen.listing.clone(),
         pictures: Rc::clone(&files.pictures),
+        places: Rc::clone(&files.places),
         by: files.by.clone(),
         menu,
         now: ZonedDateTime::now(),
@@ -696,7 +698,15 @@ impl Shown {
             })
             .flatten();
 
-        preview.or_else(|| icon(&self.pictures, &entry.kind, side))
+        let of_its_own = entry
+            .is_folder
+            .then(|| {
+                self.places
+                    .icon_of(&self.listing.folder.path.join(&entry.name))
+            })
+            .flatten();
+
+        preview.or_else(|| icon(&self.pictures, of_its_own.unwrap_or(&entry.kind), side))
     }
 }
 

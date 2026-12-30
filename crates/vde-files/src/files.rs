@@ -630,7 +630,7 @@ impl Files {
 
         commands.extend([
             does(Icon::Copy, "Copy", Deed::Take(false)).on(control(Key::Letter('c'))),
-            does(Icon::Cut, "Cut", Deed::Take(true)).on(control(Key::Letter('x'))),
+            does(Icon::Scissors, "Cut", Deed::Take(true)).on(control(Key::Letter('x'))),
             does(Icon::Trash, "Move to the bin", Deed::ThrowAway)
                 .on(Chord::new(Modifiers::NONE, Key::Delete)),
             does(Icon::Trash, "Delete for good", Deed::Delete)
@@ -681,7 +681,7 @@ impl App for Files {
     }
 
     fn icon(&self) -> Option<Picture> {
-        const NAME: &str = "system-file-manager";
+        const NAME: &str = "folder";
         const SIDE: u32 = 64;
 
         self.pictures.of(Wanted::Icon {
@@ -712,10 +712,8 @@ impl App for Files {
     }
 
     fn settled(&mut self, settings: &Settings, _desk: &mut Desk<Message>) {
-        self.pictures.dress(
-            settings.icons.theme.clone(),
-            settings.appearance == Appearance::Dark,
-        );
+        self.pictures
+            .dress(&settings.icons, settings.appearance == Appearance::Dark);
         self.text = settings.text.share() as f32;
         self.dates = Dates::of_the_person(settings.time.hours);
 

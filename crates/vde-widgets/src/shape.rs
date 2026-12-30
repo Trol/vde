@@ -103,6 +103,7 @@ pub enum Icon {
     Previous,
     Fill,
     Camera,
+    Scissors,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

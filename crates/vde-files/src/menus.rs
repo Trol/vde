@@ -106,7 +106,7 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
     }
 
     let mut changed = vec![
-        does(Icon::Cut, "Cut", Deed::Take(true)),
+        does(Icon::Scissors, "Cut", Deed::Take(true)),
         does(Icon::Copy, "Copy", Deed::Take(false)),
     ];
 

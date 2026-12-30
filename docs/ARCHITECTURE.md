@@ -161,6 +161,11 @@ change what might not be seen, and start a program of its own that asks whether 
 answer: after fifteen seconds without one it puts everything back, and so does the compositor as it starts, should the machine have
 been turned off meanwhile.
 
+**Icons of programs, folders and files are Papirus's** where nobody chose others, with Breeze and Adwaita behind it, and folders are
+violet in it. A program the pack knows only by another name than its own, as those of JetBrains and AppImages are, is looked for by
+what is left of its name without what makes it unlike others. Only the folders of a pack that hold the wanted size are read. The signs
+VDE draws itself are Phosphor's, drawn anew for every size, and in bold where they are so small that thin lines would go grey.
+
 **The menu of a window is the panel's**, wherever it opens. A title bar asks the compositor for it, which tells the panel nearest to it
 which window and where, and the popup of the panel is put there. What it offers is asked of the compositor, but for the picture of
 the window, which `vde-shot` takes of the window alone, whatever lies over it.

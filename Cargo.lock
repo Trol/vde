@@ -2852,6 +2852,7 @@ dependencies = [
  "unicode-width",
  "vde-core",
  "vde-theme",
+ "zeno",
 ]
 
 [[package]]

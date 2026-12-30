@@ -166,10 +166,11 @@ pub struct Text {
     pub size: f64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Icons {
     pub theme: Option<String>,
+    pub folders: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -296,6 +297,15 @@ pub struct Settings {
     pub time: Time,
     pub clipboard: Clipboard,
     pub files: Files,
+}
+
+impl Default for Icons {
+    fn default() -> Self {
+        Self {
+            theme: None,
+            folders: "violet".to_owned(),
+        }
+    }
 }
 
 impl Default for Windows {

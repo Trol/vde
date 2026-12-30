@@ -31,6 +31,13 @@ impl Places {
         }
     }
 
+    pub fn icon_of(&self, path: &Path) -> Option<&'static str> {
+        self.own
+            .iter()
+            .find(|place| place.path == path)
+            .map(|place| place.icon)
+    }
+
     pub fn is_a_favourite(&self, path: &Path) -> bool {
         self.favourites.iter().any(|place| place.path == path)
     }

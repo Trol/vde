@@ -59,6 +59,7 @@ const FONT: &str = "text.font";
 const FIXED_FONT: &str = "text.fixed-font";
 const SIZE: &str = "text.size";
 const THEME: &str = "icons.theme";
+const FOLDERS: &str = "icons.folders";
 const POINTER: &str = "pointer.theme";
 const POINTER_SIZE: &str = "pointer.size";
 const CORNER: &str = "notifications.corner";
@@ -77,6 +78,25 @@ const KEEPS: &str = "clipboard.keeps";
 const USUAL_POINTER_SIZE: u32 = 24;
 
 const USUAL: &str = "The usual one";
+const AS_THE_PACK: &str = "As the icons have them";
+const FOLDER_COLOURS: [&str; 16] = [
+    "Violet",
+    "Indigo",
+    "Blue",
+    "Cyan",
+    "Teal",
+    "Green",
+    "Yellow",
+    "Orange",
+    "Deeporange",
+    "Red",
+    "Pink",
+    "Magenta",
+    "Brown",
+    "Grey",
+    "Bluegrey",
+    "Black",
+];
 const LOOKS: [(&str, Appearance); 2] = [("Dark", Appearance::Dark), ("Light", Appearance::Light)];
 const THICK: [(&str, TitleBars); 3] = [
     ("Small", TitleBars::Small),
@@ -231,6 +251,15 @@ impl SettingsApp {
                 };
             }
             THEME => settings.icons.theme = unless_usual(text),
+            FOLDERS => {
+                settings.icons.folders = if text == AS_THE_PACK {
+                    String::new()
+                } else if text.is_empty() {
+                    usual.icons.folders
+                } else {
+                    text.to_lowercase()
+                };
+            }
             POINTER => settings.pointer.theme = unless_usual(text),
             POINTER_SIZE => {
                 settings.pointer.size =
@@ -352,6 +381,26 @@ impl SettingsApp {
             pointer_themes,
         } = &self.choices;
         let pointer = &self.settings.pointer;
+        let a_colour = |chosen: &str| {
+            let chosen = FOLDER_COLOURS
+                .iter()
+                .find(|name| name.to_lowercase() == chosen)
+                .unwrap_or(&AS_THE_PACK);
+
+            Control::Pick(Pick {
+                options: FOLDER_COLOURS
+                    .iter()
+                    .chain([&AS_THE_PACK])
+                    .map(ToString::to_string)
+                    .collect(),
+                chosen: (*chosen).to_owned(),
+                sought: "Look for a colour",
+                nothing: "No colour is called that",
+                heading: "Colours",
+                are_families: false,
+                is_beside: false,
+            })
+        };
         let pointer_size = |size: u32| number(size, (16, 96), "px");
 
         vec![
@@ -413,6 +462,16 @@ impl SettingsApp {
                     "What programs and files are pictured with",
                     a_theme(icons.theme.as_ref(), icon_themes),
                     &a_theme(None, icon_themes),
+                )
+            },
+            Field {
+                group: "Icons",
+                ..Field::new(
+                    FOLDERS,
+                    "Folders",
+                    "Their colour, where the icons come in several as those of Papirus do",
+                    a_colour(&icons.folders),
+                    &a_colour(&usual.icons.folders),
                 )
             },
             Field {

@@ -23,8 +23,12 @@ const PROGRAMS: [&str; 15] = [
     "vde-shot",
     "vde-wallpaper",
 ];
-const PLACES: [(&str, &str); 9] = [
+const PLACES: [(&str, &str); 10] = [
     ("LICENSE", "usr/share/licenses/vde"),
+    (
+        "crates/vde-widgets/assets/phosphor/LICENSE",
+        "usr/share/licenses/vde/phosphor",
+    ),
     ("packaging/vde.desktop", "usr/share/wayland-sessions"),
     ("packaging/vde-files.desktop", "usr/share/applications"),
     ("packaging/vde-settings.desktop", "usr/share/applications"),

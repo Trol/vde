@@ -10,6 +10,7 @@ use std::{
 use parking_lot::{Condvar, Mutex};
 use vde_core::{Picture, Size};
 use vde_programs::{FOLDER, Mimes, Shelf};
+use vde_toolkit::config::Icons;
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum Wanted {
@@ -26,6 +27,7 @@ pub enum Wanted {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Theme {
+    folders: String,
     name: Option<String>,
     is_on_dark: bool,
 }
@@ -102,8 +104,12 @@ impl Pictures {
         pictures
     }
 
-    pub fn dress(&self, name: Option<String>, is_on_dark: bool) {
-        let theme = Theme { name, is_on_dark };
+    pub fn dress(&self, icons: &Icons, is_on_dark: bool) {
+        let theme = Theme {
+            name: icons.theme.clone(),
+            folders: icons.folders.clone(),
+            is_on_dark,
+        };
         let mut asked = self.asked.0.lock();
 
         if asked.theme != theme {
@@ -191,6 +197,9 @@ fn paint(
         let picture = match &wanted {
             Wanted::Icon { name, side } => {
                 let icons = icons.icons(theme.name.as_deref(), theme.is_on_dark);
+                let folders = Some(theme.folders.as_str()).filter(|colour| !colour.is_empty());
+
+                icons.colour_folders(folders);
 
                 names_of(name, mimes)
                     .iter()
@@ -248,6 +257,7 @@ mod tests {
     use std::path::PathBuf;
 
     use vde_core::{Pixels, Size};
+    use vde_toolkit::config::Icons;
 
     use super::{Pictures, Wanted};
 
@@ -278,7 +288,13 @@ mod tests {
         pictures.learn(icon.clone(), Some(drawn.into()));
         assert!(pictures.of(icon.clone()).is_some());
 
-        pictures.dress(Some("other".to_owned()), true);
+        pictures.dress(
+            &Icons {
+                theme: Some("other".to_owned()),
+                ..Icons::default()
+            },
+            true,
+        );
         assert_eq!(pictures.of(icon), None);
     }
 

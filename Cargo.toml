@@ -142,6 +142,7 @@ wayland-scanner = { version = "0.31.11", default-features = false }
 wayland-server = { version = "0.31.14", default-features = false }
 xcursor = { version = "0.3.12", default-features = false }
 zbus = { version = "6.11.0", default-features = false, features = ["default-rt", "proxy"] }
+zeno = { version = "0.3.3", default-features = false, features = ["eval", "std"] }
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 zune-core = { version = "0.5.1", default-features = false }
 zune-jpeg = { version = "0.5.19", default-features = false, features = ["neon", "std", "x86"] }
