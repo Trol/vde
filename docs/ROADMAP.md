@@ -32,7 +32,6 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [M] `vde-files`, `vde-settings` and `vde-launcher`: no disk or share is waited for while drawing or typing: what a file is, whether a folder is far away,
   settings saved with every step of a slider, programs read anew each time.
 - [S] `vde-files`: previews of pictures on shares only where they are small, as each is read whole now.
-- [S] Passwords of the lock, of polkit, of shares and of drives are a `Secret` that is wiped, as those of the login are.
 
 ## 2. What programs may do
 
