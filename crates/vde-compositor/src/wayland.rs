@@ -8,21 +8,19 @@ use std::{
 };
 
 use vde_input::Keys;
-use wayland_server::{Display, backend::ClientData};
+use wayland_server::Display;
 
 use crate::{
     error::{Error, Result},
-    shell::Shell,
+    session::Session,
+    shell::{Guest, Shell},
 };
-
-struct Client;
-
-impl ClientData for Client {}
 
 pub struct Wayland {
     pub shell: Shell,
     display: Display<Shell>,
     door: UnixListener,
+    session: Session,
 }
 
 impl Wayland {
@@ -37,6 +35,7 @@ impl Wayland {
             shell: Shell::new(display.handle(), keys).map_err(|source| Error::Keymap { source })?,
             display,
             door,
+            session: Session::of_this_process(),
         })
     }
 
@@ -51,9 +50,11 @@ impl Wayland {
     pub fn let_in(&mut self) {
         loop {
             let entered = self.door.accept().and_then(|(client, _)| {
-                self.display
-                    .handle()
-                    .insert_client(client, Arc::new(Client))
+                let guest = Guest {
+                    is_a_part: self.session.started(&client),
+                };
+
+                self.display.handle().insert_client(client, Arc::new(guest))
             });
 
             match entered {

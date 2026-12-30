@@ -33,7 +33,7 @@
       <arg name="output" type="object" interface="wl_output"/>
     </request>
     <request name="get_overlay">
-      <description summary="puts a surface in the middle of an output, above everything but the lock"/>
+      <description summary="puts a surface in the middle of an output, above everything but the lock, and gives it the keys"/>
       <arg name="id" type="new_id" interface="vde_shell_surface_v1"/>
       <arg name="surface" type="object" interface="wl_surface"/>
       <arg name="output" type="object" interface="wl_output"/>
@@ -41,6 +41,10 @@
   </interface>
   <interface name="vde_shell_surface_v1" version="1">
     <description summary="a surface the shell placed"/>
+    <enum name="error">
+      <entry name="unconfigured" value="0" summary="the surface has a picture before it was told its size"/>
+      <entry name="serial" value="1" summary="the surface was never told that"/>
+    </enum>
     <request name="destroy" type="destructor">
       <description summary="takes the surface off the screen"/>
     </request>
@@ -49,7 +53,7 @@
       <arg name="serial" type="uint"/>
     </request>
     <event name="configure">
-      <description summary="says how large to draw"/>
+      <description summary="says how large to draw, and for an overlay how large it may be at most"/>
       <arg name="serial" type="uint"/>
       <arg name="width" type="uint"/>
       <arg name="height" type="uint"/>

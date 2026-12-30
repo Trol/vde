@@ -15,7 +15,7 @@ impl App for Lock {
     }
 
     fn place(&self) -> Place {
-        Place::Shell
+        Place::NoneYet
     }
 
     fn view(&self) -> Element<Message> {

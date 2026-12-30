@@ -17,6 +17,7 @@ vde-edid.workspace = true
 vde-input.workspace = true
 vde-kms.workspace = true
 vde-pace.workspace = true
+vde-protocol = { workspace = true, features = ["server"] }
 vde-render.workspace = true
 vde-seat.workspace = true
 vde-theme.workspace = true
@@ -27,6 +28,7 @@ wayland-protocols = { workspace = true, features = ["server", "staging"] }
 wayland-server.workspace = true
 
 [dev-dependencies]
+vde-protocol = { workspace = true, features = ["client"] }
 wayland-client.workspace = true
 wayland-protocols = { workspace = true, features = ["client", "staging"] }
 

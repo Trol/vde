@@ -4,6 +4,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("the compositor has no place yet for `{title}`, which is no window")]
     NoPlaceYet { title: String },
+    #[error("there is no screen to be shown on")]
+    NoScreen,
+    #[error("the screen `{title}` was shown on is gone")]
+    ScreenGone { title: String },
     #[error("the GPU draws none of the layouts the compositor takes")]
     NoCommonLayout,
     #[error("the compositor takes no pictures drawn by a GPU")]

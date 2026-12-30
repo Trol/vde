@@ -39,7 +39,7 @@ chown "$owner" "$root$home"
 if [ -n "$settings" ]; then
     mkdir -p $root/vde/settings/vde
     cp "$settings" $root/vde/settings/vde/settings.toml
-    chmod -R a+rX $root/vde/settings
+    chown -R "$owner" $root/vde/settings
 fi
 
 for link in bin lib lib64 sbin; do
@@ -52,9 +52,7 @@ mount --bind /proc/self/fd/8 $root/vde/scripts
 mount --bind /proc/self/fd/9 $root/vde/programs
 
 if [ "$task" = test ]; then
-    for part in vde-wallpaper vde-panel vde-notifications; do
-        mount --bind $root/vde/programs/examples/window $root/vde/programs/$part
-    done
+    mount --bind $root/vde/programs/examples/window $root/vde/programs/vde-notifications
 fi
 
 rm -rf $root/etc/systemd/system
@@ -114,6 +112,7 @@ StandardOutput=file:/dev/ttyS1
 StandardError=file:/dev/ttyS1
 Environment=WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/$owner XDG_SESSION_TYPE=wayland
 Environment=MESA_LOADER_DRIVER_OVERRIDE=zink
+${settings:+Environment=XDG_CONFIG_HOME=/vde/settings}
 ExecStart=/vde/scripts/program.sh
 END
 

@@ -1,0 +1,326 @@
+use vde_core::Rect;
+use vde_input::Input;
+use vde_protocol::client::{
+    vde_shell_surface_v1::{self, VdeShellSurfaceV1},
+    vde_shell_v1::{Edge, VdeShellV1},
+};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, delegate_noop,
+    protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+};
+
+use super::{Desk, Guest, Heard, LEFT, LETTER, Program, Typed, screen};
+
+const PART: Guest = Guest { is_a_part: true };
+
+type Asks = fn(&VdeShellV1, &WlSurface, &WlOutput, &QueueHandle<Heard>) -> VdeShellSurfaceV1;
+
+struct Part {
+    surface: WlSurface,
+    raw: VdeShellSurfaceV1,
+}
+
+impl Dispatch<VdeShellSurfaceV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeShellSurfaceV1,
+        event: vde_shell_surface_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            vde_shell_surface_v1::Event::Configure {
+                serial,
+                width,
+                height,
+            } => heard.told_sizes.push((serial, width, height)),
+            vde_shell_surface_v1::Event::Closed => heard.closed += 1,
+            _ => {}
+        }
+    }
+}
+
+delegate_noop!(Heard: VdeShellV1);
+
+fn panel(
+    shell: &VdeShellV1,
+    surface: &WlSurface,
+    output: &WlOutput,
+    handle: &QueueHandle<Heard>,
+) -> VdeShellSurfaceV1 {
+    shell.get_panel(surface, output, Edge::Top, 32, handle, ())
+}
+
+fn dock(
+    shell: &VdeShellV1,
+    surface: &WlSurface,
+    output: &WlOutput,
+    handle: &QueueHandle<Heard>,
+) -> VdeShellSurfaceV1 {
+    shell.get_panel(surface, output, Edge::Left, 50, handle, ())
+}
+
+fn wallpaper(
+    shell: &VdeShellV1,
+    surface: &WlSurface,
+    output: &WlOutput,
+    handle: &QueueHandle<Heard>,
+) -> VdeShellSurfaceV1 {
+    shell.get_wallpaper(surface, output, handle, ())
+}
+
+fn overlay(
+    shell: &VdeShellV1,
+    surface: &WlSurface,
+    output: &WlOutput,
+    handle: &QueueHandle<Heard>,
+) -> VdeShellSurfaceV1 {
+    shell.get_overlay(surface, output, handle, ())
+}
+
+impl Program {
+    fn part(&self, asks: Asks) -> Part {
+        let surface = self.surface();
+        let raw = asks(&self.global(), &surface, &self.global(), &self.handle);
+
+        surface.commit();
+        Part { surface, raw }
+    }
+
+    fn shown_part(&mut self, desk: &mut Desk, asks: Asks) -> Part {
+        let part = self.part(asks);
+
+        desk.talk(self);
+
+        let (serial, width, height) = *self.heard.told_sizes.last().unwrap();
+
+        self.show_part(&part, serial, (width as i32, height as i32));
+        desk.talk(self);
+        part
+    }
+
+    fn show_part(&self, part: &Part, serial: u32, (width, height): (i32, i32)) {
+        part.raw.ack_configure(serial);
+        part.surface.attach(Some(&self.buffer(width, height)), 0, 0);
+        part.surface.commit();
+    }
+
+    fn sizes_told(&self) -> Vec<(u32, u32)> {
+        self.heard
+            .told_sizes
+            .iter()
+            .map(|(_, width, height)| (*width, *height))
+            .collect()
+    }
+}
+
+#[test]
+fn only_parts_of_the_session_are_offered_the_shell() {
+    let mut desk = Desk::new();
+    let offered = |program: &Program| {
+        program
+            .heard
+            .globals
+            .iter()
+            .any(|(_, interface, _)| interface == "vde_shell_v1")
+    };
+
+    assert!(offered(&desk.let_in(PART)));
+    assert!(!offered(&desk.enter()));
+}
+
+#[test]
+fn a_wallpaper_lies_below_windows_and_a_panel_above_them() {
+    let mut desk = Desk::new();
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let _panel = shell.shown_part(&mut desk, panel);
+    let _pane = program.opened(&mut desk, 100, 100);
+    let _wallpaper = shell.shown_part(&mut desk, wallpaper);
+
+    assert_eq!(shell.sizes_told(), [(1000, 32), (1000, 800)]);
+    assert_eq!(
+        desk.areas(),
+        [
+            Rect::new(0, 0, 1000, 800),
+            Rect::new(450, 366, 100, 100),
+            Rect::new(0, 0, 1000, 32),
+        ]
+    );
+}
+
+#[test]
+fn a_maximized_window_leaves_the_panels_free_and_takes_their_place_once_they_are_gone() {
+    let mut desk = Desk::new();
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 100, 100);
+
+    pane.toplevel.set_maximized();
+    desk.talk(&mut program);
+
+    let panel = shell.shown_part(&mut desk, panel);
+    let dock = shell.shown_part(&mut desk, dock);
+
+    desk.talk(&mut program);
+
+    assert_eq!(shell.sizes_told(), [(1000, 32), (50, 768)]);
+    assert_eq!(program.heard.configured.last().unwrap().0, 950);
+
+    program.show(&pane, 950, 768);
+    desk.talk(&mut program);
+
+    assert!(desk.areas().contains(&Rect::new(50, 32, 950, 768)));
+    assert!(desk.areas().contains(&Rect::new(0, 32, 50, 768)));
+
+    panel.raw.destroy();
+    dock.surface.destroy();
+    desk.talk(&mut shell);
+    desk.talk(&mut program);
+
+    let (width, height, _) = *program.heard.configured.last().unwrap();
+
+    assert_eq!((width, height), (1000, 800));
+    assert_eq!(desk.areas(), [Rect::new(0, 0, 950, 768)]);
+}
+
+#[test]
+fn a_window_that_fills_the_screen_covers_the_panel() {
+    let mut desk = Desk::new();
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let _panel = shell.shown_part(&mut desk, panel);
+    let pane = program.opened(&mut desk, 100, 100);
+    let whole = Rect::new(0, 0, 1000, 800);
+
+    pane.toplevel.set_fullscreen(None);
+    desk.talk(&mut program);
+    program.show(&pane, 1000, 800);
+    desk.talk(&mut program);
+
+    assert_eq!(desk.areas(), [Rect::new(0, 0, 1000, 32), whole]);
+
+    let _another = program.opened(&mut desk, 100, 100);
+
+    assert_eq!(desk.areas().last(), Some(&Rect::new(0, 0, 1000, 32)));
+}
+
+#[test]
+fn a_panel_is_clicked_without_taking_the_keys_and_an_overlay_takes_them() {
+    let mut desk = Desk::new();
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let (_, _pointer) = shell.seat();
+    let (_, _other_pointer) = program.seat();
+    let _panel = shell.shown_part(&mut desk, panel);
+    let _pane = program.opened(&mut desk, 100, 100);
+
+    desk.point_at(20, 10);
+    desk.press(LEFT);
+    desk.release(LEFT);
+    desk.hear(Input::Key {
+        code: LETTER,
+        is_pressed: true,
+    });
+    desk.talk(&mut shell);
+    desk.talk(&mut program);
+
+    let is_a_key = |typed: &Typed| matches!(typed, Typed::Key { .. });
+
+    assert_eq!(shell.heard.pointed.len(), 4);
+    assert!(!shell.heard.typed.iter().any(is_a_key));
+    assert!(program.heard.typed.iter().any(is_a_key));
+
+    let surface = shell.part(overlay);
+
+    desk.talk(&mut shell);
+
+    let (serial, width, height) = *shell.heard.told_sizes.last().unwrap();
+
+    assert_eq!((width, height), (1000, 768));
+
+    shell.show_part(&surface, serial, (200, 100));
+    desk.talk(&mut shell);
+    desk.talk(&mut program);
+
+    assert_eq!(desk.areas().last(), Some(&Rect::new(400, 366, 200, 100)));
+    assert!(shell.heard.typed.contains(&Typed::Enter));
+    assert!(program.heard.typed.contains(&Typed::Leave));
+
+    surface.raw.destroy();
+    desk.talk(&mut shell);
+    desk.talk(&mut program);
+
+    assert_eq!(shell.heard.typed.last(), Some(&Typed::Leave));
+}
+
+#[test]
+fn a_part_is_told_when_its_screen_changes_and_when_it_is_gone() {
+    let mut desk = Desk::new();
+    let mut shell = desk.let_in(PART);
+    let _wallpaper = shell.shown_part(&mut desk, wallpaper);
+
+    desk.shell.show_on(vec![screen("DP-1", 2.0)]);
+    desk.talk(&mut shell);
+
+    assert_eq!(shell.heard.closed, 0);
+    assert_eq!(shell.sizes_told(), [(1000, 800), (500, 400)]);
+
+    desk.shell.show_on(vec![screen("DP-2", 1.0)]);
+    desk.talk(&mut shell);
+
+    assert_eq!(shell.heard.closed, 1);
+    assert_eq!(desk.areas(), []);
+}
+
+#[test]
+fn a_part_that_breaks_the_rules_is_cut_off() {
+    type Breaks = fn(&Program);
+
+    let breaks: [(&str, u32, Breaks); 4] = [
+        ("vde_shell_surface_v1", 0, |shell| {
+            let part = shell.part(wallpaper);
+
+            part.surface.attach(Some(&shell.buffer(4, 4)), 0, 0);
+            part.surface.commit();
+        }),
+        ("vde_shell_surface_v1", 1, |shell| {
+            shell.part(wallpaper).raw.ack_configure(4321);
+        }),
+        ("vde_shell_v1", 0, |shell| {
+            let pane = shell.pane();
+
+            wallpaper(
+                &shell.global(),
+                &pane.surface,
+                &shell.global(),
+                &shell.handle,
+            );
+        }),
+        ("vde_shell_v1", 0, |shell| {
+            let part = shell.part(wallpaper);
+
+            panel(
+                &shell.global(),
+                &part.surface,
+                &shell.global(),
+                &shell.handle,
+            );
+        }),
+    ];
+
+    for (interface, code, broken) in breaks {
+        let mut desk = Desk::new();
+        let mut shell = desk.let_in(PART);
+
+        broken(&shell);
+
+        assert!(!desk.is_heard_by(&mut shell));
+        assert_eq!(shell.fault(), Some((interface.to_owned(), code)));
+    }
+}

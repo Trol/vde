@@ -3,9 +3,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use vde_core::{Chord, Key, KeyEvent, Modifiers, Rgb};
+use vde_core::{Chord, Edge, Key, KeyEvent, Modifiers, Rgb};
 use vde_theme::{Appearance, Theme, Wear};
-use vde_wayland::{Pointed, PointerButton, PointerShape, Sides};
+use vde_wayland::{Pointed, PointerButton, PointerShape, Sides, States};
 use vde_widgets::{
     Asked, Book, Control, Entry, Field, Icon, Measure, Pane, Part, Question, Rect, Said, Section,
     Shape, Tab, Tabs,
@@ -13,9 +13,10 @@ use vde_widgets::{
 
 use super::Face;
 use crate::{
-    app::{App, Command, TabAsked},
+    app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
     element::{Element, Item, Setting},
+    extent::Extent,
     page::Deed,
 };
 
@@ -198,6 +199,29 @@ impl App for Sample {
     fn book_asked(&mut self, asked: Asked, _: &mut Desk<Message>) {
         self.turned.push(asked);
     }
+}
+
+struct Bar;
+
+impl App for Bar {
+    type Message = ();
+
+    fn title(&self) -> String {
+        "Bar".to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Panel {
+            edge: Edge::Bottom,
+            thickness: 36,
+        }
+    }
+
+    fn view(&self) -> Element<()> {
+        Element::row(vec![Element::Spread, Element::text("Now")])
+    }
+
+    fn update(&mut self, (): (), _: &mut Desk<()>) {}
 }
 
 fn face(app: Sample) -> Face<Sample> {
@@ -610,4 +634,54 @@ fn what_another_thread_posts_reaches_the_program() {
     face.take_what_is_posted(Instant::now());
 
     assert_eq!(face.app.pressed, [7]);
+}
+
+#[test]
+fn a_panel_is_a_bar_without_a_frame_and_with_its_row_in_the_middle() {
+    const THIN: f32 = 1.0;
+
+    let mut face = Face::new(
+        Bar,
+        Appearance::Dark,
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+    let extent = Extent {
+        width: 1000,
+        height: 36,
+        states: States {
+            is_full_screen: true,
+            ..States::default()
+        },
+        ..face.extent
+    };
+
+    face.fits(extent, None);
+    face.settle(Instant::now());
+
+    let wear = Wear::of(Theme::of(Appearance::Dark));
+    let bar = Rect::new(0.0, 0.0, 1000.0, 36.0);
+    let is_filled = |place: Rect, colour: Rgb| {
+        face.shapes.iter().any(
+            |shape| matches!(shape, Shape::Fill { rect, tint, .. } if *rect == place && tint.colour == colour),
+        )
+    };
+    let written: Vec<_> = face
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Text { x, y, text, .. } => Some((*x, *y, text.as_str())),
+            _ => None,
+        })
+        .collect();
+
+    assert!(is_filled(bar, wear.bar));
+    assert!(is_filled(
+        Rect {
+            height: THIN,
+            ..bar
+        },
+        wear.line
+    ));
+    assert_eq!(written, [(1000.0 - 12.0 - 3.0 * 8.0, 10.0, "Now")]);
 }

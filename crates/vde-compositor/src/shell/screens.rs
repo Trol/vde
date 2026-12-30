@@ -67,6 +67,7 @@ impl Shell {
         }
 
         self.is_stale = true;
+        self.settle_the_parts();
         self.tell_windows();
     }
 

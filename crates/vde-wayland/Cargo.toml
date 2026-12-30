@@ -13,6 +13,7 @@ parking_lot.workspace = true
 rustix = { workspace = true, features = ["pipe"] }
 thiserror.workspace = true
 vde-core.workspace = true
+vde-protocol = { workspace = true, features = ["client"] }
 wayland-client.workspace = true
 wayland-cursor.workspace = true
 wayland-protocols = { workspace = true, features = ["client", "staging", "unstable"] }

@@ -16,7 +16,7 @@ pub use vde_wayland as wayland;
 pub use vde_widgets as widgets;
 
 pub use crate::{
-    app::{App, Command, Place, TabAsked, run},
+    app::{App, Command, Place, TabAsked, run, run_on_every_screen},
     desk::{Desk, Post},
     element::{Button, Drawn, Element, Item, Menus, Pen, Setting, Text, Tone, Turned, Typing, Way},
     error::{Error, Result},

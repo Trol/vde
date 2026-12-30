@@ -15,7 +15,7 @@ impl App for Greeter {
     }
 
     fn place(&self) -> Place {
-        Place::Shell
+        Place::NoneYet
     }
 
     fn view(&self) -> Element<Message> {

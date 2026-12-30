@@ -6,6 +6,10 @@ use std::{
 };
 
 use vde_core::Stroke;
+use vde_protocol::client::{
+    vde_shell_surface_v1::{self, VdeShellSurfaceV1},
+    vde_shell_v1::VdeShellV1,
+};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
     globals::GlobalListContents,
@@ -279,6 +283,46 @@ impl Dispatch<XdgSurface, ()> for State {
             state.is_configured = true;
             state.pending.serial = serial;
             state.events.push(Event::Configured(state.pending));
+        }
+    }
+}
+
+impl Dispatch<VdeShellSurfaceV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &VdeShellSurfaceV1,
+        event: vde_shell_surface_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            vde_shell_surface_v1::Event::Configure {
+                serial,
+                width,
+                height,
+            } => {
+                state.is_configured = true;
+                state.pending = Configured {
+                    serial,
+                    width: Some(width).filter(|width| *width > 0),
+                    height: Some(height).filter(|height| *height > 0),
+                    states: States {
+                        is_full_screen: true,
+                        is_active: true,
+                        ..States::default()
+                    },
+                    can: Can::default(),
+                };
+                state.events.push(Event::Configured(state.pending));
+            }
+
+            vde_shell_surface_v1::Event::Closed => {
+                state.is_configured = true;
+                state.events.push(Event::CloseAsked);
+            }
+
+            _ => {}
         }
     }
 }
@@ -902,6 +946,7 @@ delegate_noop!(State: ignore WpPresentation);
 delegate_noop!(State: ignore ZwpLinuxDmabufV1);
 delegate_noop!(State: ignore ZwpLinuxBufferParamsV1);
 delegate_noop!(State: ignore WlOutput);
+delegate_noop!(State: VdeShellV1);
 
 fn layouts_in(table: &[u8]) -> Vec<(u32, u64)> {
     table

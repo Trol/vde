@@ -1,3 +1,5 @@
+mod parts;
+
 use std::{
     fs::File,
     io::{Read, Write},
@@ -63,9 +65,11 @@ use wayland_protocols::{
         xdg_wm_base::XdgWmBase,
     },
 };
-use wayland_server::{Display, backend::ClientData};
+use wayland_server::Display;
 
-use super::{Attached, Buffer, Gpu, Look, Placed, Shell, Shown, Written, answer, buffer::Fence};
+use super::{
+    Attached, Buffer, Gpu, Guest, Look, Placed, Shell, Shown, Written, answer, buffer::Fence,
+};
 
 const PIXEL: [u8; 4] = [1, 2, 3, 4];
 const LEFT: u16 = 0x110;
@@ -85,10 +89,6 @@ const PLAIN: Layout = Layout {
 };
 
 type Breaks = fn(&Program);
-
-struct Nobody;
-
-impl ClientData for Nobody {}
 
 #[derive(Default)]
 struct Heard {
@@ -112,6 +112,8 @@ struct Heard {
     scales: Vec<u32>,
     whole_scales: Vec<i32>,
     crossed: Vec<Crossed>,
+    told_sizes: Vec<(u32, u32, u32)>,
+    closed: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,11 +211,15 @@ impl Desk {
     }
 
     fn enter(&mut self) -> Program {
+        self.let_in(Guest { is_a_part: false })
+    }
+
+    fn let_in(&mut self, guest: Guest) -> Program {
         let (ours, theirs) = UnixStream::pair().unwrap();
 
         self.display
             .handle()
-            .insert_client(ours, Arc::new(Nobody))
+            .insert_client(ours, Arc::new(guest))
             .unwrap();
 
         let connection = Connection::from_socket(theirs).unwrap();

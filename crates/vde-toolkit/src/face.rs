@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use vde_core::Edge;
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, States};
 use vde_widgets::{
@@ -14,11 +15,11 @@ use vde_widgets::{
 };
 
 use crate::{
-    app::{App, TabAsked},
+    app::{App, Place, TabAsked},
     desk::{Desk, Wish},
     element::Element,
     extent::Extent,
-    page::{Deed, Fields, Look, Page},
+    page::{AROUND, Deed, Fields, Look, Page},
 };
 
 const CHANGES_IN: Duration = Duration::from_millis(180);
@@ -112,7 +113,7 @@ impl<A: App> Face<A> {
 
         let mut face = Self {
             view: app.view(),
-            wear: Wear::of(app.theme(app.appearance().unwrap_or(settled))),
+            wear: worn_at(app.place(), app.theme(app.appearance().unwrap_or(settled))),
             app,
             measure,
             is_still: false,
@@ -181,8 +182,7 @@ impl<A: App> Face<A> {
 
     fn dress(&mut self, now: Instant) {
         let appearance = self.app.appearance().or(self.said).unwrap_or(self.settled);
-        let theme: Theme = self.app.theme(appearance);
-        let wear = Wear::of(theme);
+        let wear = worn_at(self.app.place(), self.app.theme(appearance));
 
         if wear == self.wear {
             return;
@@ -454,6 +454,14 @@ impl<A: App> Face<A> {
                 self.room.body,
                 self.scrolled,
                 &Look {
+                    around: around(self.app.place()),
+                    is_in_the_middle: matches!(
+                        self.app.place(),
+                        Place::Panel {
+                            edge: Edge::Top | Edge::Bottom,
+                            ..
+                        }
+                    ),
                     pointed,
                     focused: self.focused.filter(|_| !is_covered),
                     is_led_by_keys: self.is_led_by_keys,
@@ -466,6 +474,12 @@ impl<A: App> Face<A> {
                 &mut on,
             );
             self.scrolled = self.page.scrolled;
+        }
+
+        if let Place::Panel { edge, .. } = self.app.place() {
+            let thin = on.thin();
+
+            on.fill(inner_side(edge, window, thin), wear.line, 0.0);
         }
 
         if let Some(chrome) = &self.chrome {
@@ -521,6 +535,43 @@ impl<A: App> Face<A> {
 
     pub fn is_a_book(&self) -> bool {
         self.app.book().is_some()
+    }
+}
+
+fn worn_at(place: Place, theme: Theme) -> Wear {
+    let wear = Wear::of(theme);
+
+    match place {
+        Place::Panel { .. } => Wear {
+            ground: wear.bar,
+            ..wear
+        },
+        Place::Wallpaper => Wear {
+            ground: wear.floor,
+            ..wear
+        },
+        Place::Window | Place::NoneYet => wear,
+    }
+}
+
+const fn around(place: Place) -> (f32, f32) {
+    match place {
+        Place::Window | Place::NoneYet => (AROUND, AROUND),
+        Place::Wallpaper => (0.0, 0.0),
+
+        Place::Panel { edge, .. } => match edge {
+            Edge::Top | Edge::Bottom => (12.0, 4.0),
+            Edge::Left | Edge::Right => (4.0, 12.0),
+        },
+    }
+}
+
+fn inner_side(edge: Edge, panel: Rect, thin: f32) -> Rect {
+    match edge {
+        Edge::Top => Rect::new(panel.x, panel.bottom() - thin, panel.width, thin),
+        Edge::Bottom => Rect::new(panel.x, panel.y, panel.width, thin),
+        Edge::Left => Rect::new(panel.right() - thin, panel.y, thin, panel.height),
+        Edge::Right => Rect::new(panel.x, panel.y, thin, panel.height),
     }
 }
 

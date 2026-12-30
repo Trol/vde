@@ -20,7 +20,8 @@ The milestones are in order, and so are the items within each.
 - [M] `vde-input`: pointer acceleration, touchpads and their gestures in pure Rust.
 - [S] The pointer on a plane of its own, so that moving it draws nothing anew.
 - [S] The keyboard layout of the machine's console taken where the settings name none.
-- [M] Screens, graphics cards and keyboards plugged in while the compositor runs, taken as they come.
+- [M] Screens, graphics cards and keyboards plugged in while the compositor runs, taken as they come, and a
+  wallpaper on a screen that comes.
 - [M] `vde-toolkit`: what is dragged between programs, taken and given by an application.
 - [S] `vde-toolkit`: menus that reach past the edge of a small window.
 - [S] `vde-toolkit`: text fields of several lines.
@@ -46,11 +47,11 @@ The milestones are in order, and so are the items within each.
 
 ## 4. A shell
 
-- [M] `vde-shell-v1` offered only to the session's own parts, and spoken by the toolkit.
-- [M] `vde-panel`: open windows, the clock, sound, network, battery.
-- [M] `vde-notifications`: the D-Bus interface applications use.
-- [M] `vde-launcher`: desktop entries found and searched.
-- [S] `vde-wallpaper`: a picture in its own colour space.
+- [M] `vde-panel`: open windows, sound, network, battery.
+- [S] The panel's screen, its edge, and the day and time as the person's language writes them.
+- [M] `vde-notifications`: a place on the screen, and the D-Bus interface applications use.
+- [M] `vde-launcher`: an overlay of the toolkit's, opened by a key, with desktop entries found and searched.
+- [S] `vde-wallpaper`: a picture of the person's, in its own colour space.
 - [M] Portals for screenshots, screen sharing and choosing files.
 - [S] Which parts the session starts, from the settings.
 

@@ -2,6 +2,7 @@ mod buffer;
 mod clipboard;
 mod compositor;
 mod drawn;
+mod parts;
 mod popup;
 mod scaling;
 mod screens;
@@ -24,6 +25,7 @@ use std::{
 use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
 use vde_kms::Timelines;
+use vde_protocol::server::vde_shell_v1::VdeShellV1;
 use vde_wm::{Desktop, Rules, WindowId};
 use wayland_protocols::{
     wp::{
@@ -47,6 +49,7 @@ use self::{
     buffer::Fence,
     clipboard::Clipboard,
     drawn::Assembled,
+    parts::{Layer, ShellPart},
     popup::Popup,
     screens::Screen,
     seat::Seat,
@@ -56,6 +59,7 @@ use self::{
 pub use self::{
     buffer::{Attached, Buffer},
     drawn::{Drawn, Gpu},
+    parts::Guest,
     screens::Shown,
     seat::{Look, Pointer},
     shm::Buffer as Written,
@@ -76,6 +80,7 @@ pub struct Shell {
     toplevels: HashMap<WindowId, Toplevel>,
     positions: HashMap<XdgPositioner, Rules>,
     popups: Vec<Popup>,
+    parts: Vec<ShellPart>,
     seat: Seat,
     clipboard: Clipboard,
     desktop: Desktop,
@@ -97,6 +102,7 @@ impl Shell {
         const SEAT: u32 = 8;
         const CLIPBOARD: u32 = 3;
         const SCALES: u32 = 1;
+        const PARTS: u32 = 1;
 
         handle.create_global::<Self, WlCompositor, ()>(COMPOSITOR, ());
         handle.create_global::<Self, WlSubcompositor, ()>(SUBCOMPOSITOR, ());
@@ -107,6 +113,8 @@ impl Shell {
         handle.create_global::<Self, WpViewporter, ()>(SCALES, ());
         handle.create_global::<Self, WpFractionalScaleManagerV1, ()>(SCALES, ());
 
+        handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
+
         Ok(Self {
             handle,
             surfaces: HashMap::new(),
@@ -114,6 +122,7 @@ impl Shell {
             toplevels: HashMap::new(),
             positions: HashMap::new(),
             popups: Vec::new(),
+            parts: Vec::new(),
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),
             desktop: Desktop::default(),
@@ -192,14 +201,19 @@ impl Shell {
     }
 
     pub fn placed(&self) -> Vec<Placed> {
-        let home = self.home();
         let mut placed = Vec::new();
+
+        self.place_parts(Layer::Ground, &mut placed);
+
+        if self.covers_the_panels() {
+            self.place_parts(Layer::Edge, &mut placed);
+        }
 
         for window in self.desktop.lowest_first() {
             let Some(toplevel) = self.toplevels.get(&window.id) else {
                 continue;
             };
-            let at = window.area(home, home).origin;
+            let at = self.area_of_window(window).origin;
 
             self.place(
                 toplevel.surface,
@@ -216,6 +230,11 @@ impl Shell {
             }
         }
 
+        if !self.covers_the_panels() {
+            self.place_parts(Layer::Edge, &mut placed);
+        }
+
+        self.place_parts(Layer::Above, &mut placed);
         placed
     }
 
@@ -417,6 +436,7 @@ impl Shell {
                 self.adjust_popups();
             }
 
+            Some(Role::ShellPart) => self.settle_part(id),
             _ => {}
         }
 
@@ -482,6 +502,7 @@ impl Shell {
 
         self.close_popup(id);
         self.dismiss_those_of(id);
+        self.leave_a_part(id);
 
         if let Some(Role::Toplevel { window }) = surface.role
             && self.desktop.close(window).is_some()

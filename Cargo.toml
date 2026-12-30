@@ -61,6 +61,11 @@ cosmic-text = {
 drm = { version = "0.15.0", default-features = false }
 evdev = { version = "0.13.2", default-features = false }
 futures-core = { version = "0.3.31", default-features = false, features = ["std"] }
+jiff = {
+    version = "1.1.1",
+    default-features = false,
+    features = ["std", "tz-system", "tzdb-zoneinfo"]
+}
 kbvm = { version = "0.2.0", default-features = false }
 parking_lot = { version = "0.13.0", default-features = false }
 rustix = {
@@ -82,6 +87,7 @@ vde-edid = { version = "0.1.0", path = "crates/vde-edid" }
 vde-input = { version = "0.1.0", path = "crates/vde-input" }
 vde-kms = { version = "0.1.0", path = "crates/vde-kms" }
 vde-pace = { version = "0.1.0", path = "crates/vde-pace" }
+vde-protocol = { version = "0.1.0", path = "crates/vde-protocol" }
 vde-render = { version = "0.1.0", path = "crates/vde-render" }
 vde-seat = { version = "0.1.0", path = "crates/vde-seat" }
 vde-supervisor = { version = "0.1.0", path = "crates/vde-supervisor" }

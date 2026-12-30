@@ -225,7 +225,6 @@ impl Shell {
     }
 
     pub(super) fn origin_of(&self, id: SurfaceId) -> Option<Point> {
-        let home = self.home();
         let mut origin = Point::default();
         let mut root = id;
 
@@ -243,8 +242,8 @@ impl Shell {
             .desktop
             .lowest_first()
             .iter()
-            .find(|open| open.id == window)?
-            .area(home, home);
+            .find(|open| open.id == window)
+            .map(|open| self.area_of_window(open))?;
 
         Some(Point {
             x: origin.x.saturating_add(window.origin.x),
@@ -318,9 +317,8 @@ impl Shell {
         let free = self
             .screens
             .iter()
-            .map(|screen| screen.area)
-            .find(|area| area.holds(middle))
-            .unwrap_or_else(|| self.home());
+            .find(|screen| screen.area.holds(middle))
+            .map_or_else(|| self.free_at_home(), |screen| self.free_on(screen));
 
         Some(popup.rules.area(parent, free))
     }

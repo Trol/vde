@@ -25,7 +25,7 @@ impl App for Notifications {
     }
 
     fn place(&self) -> Place {
-        Place::Shell
+        Place::NoneYet
     }
 
     fn view(&self) -> Element<Message> {

@@ -24,6 +24,7 @@ pub struct SurfaceId(pub u64);
 pub enum Role {
     Toplevel { window: WindowId },
     Popup,
+    ShellPart,
     Pointer,
     Part(Part),
 }

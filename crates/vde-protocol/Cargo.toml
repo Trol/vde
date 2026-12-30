@@ -7,11 +7,15 @@ license.workspace = true
 [lib]
 doctest = false
 
+[features]
+client = ["dep:wayland-client"]
+server = ["dep:wayland-server"]
+
 [dependencies]
 wayland-backend.workspace = true
-wayland-client.workspace = true
+wayland-client = { workspace = true, optional = true }
 wayland-scanner.workspace = true
-wayland-server.workspace = true
+wayland-server = { workspace = true, optional = true }
 
 [lints]
 workspace = true

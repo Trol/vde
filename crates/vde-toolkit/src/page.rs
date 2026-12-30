@@ -10,7 +10,7 @@ use crate::element::{
     Button, Drawn, Element, Item, Menus, Setting, Text, Tone, Turned, Typing, Way,
 };
 
-const AROUND: f32 = 16.0;
+pub const AROUND: f32 = 16.0;
 const BETWEEN: f32 = 10.0;
 const BETWEEN_ITEMS: f32 = 2.0;
 const ROW: f32 = 34.0;
@@ -25,6 +25,8 @@ pub type Fields = HashMap<String, TextField>;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Look<'a> {
+    pub around: (f32, f32),
+    pub is_in_the_middle: bool,
     pub pointed: Option<(f32, f32)>,
     pub focused: Option<u64>,
     pub is_led_by_keys: bool,
@@ -96,19 +98,23 @@ impl<M: Clone> Page<M> {
         look: &Look<'_>,
         on: &mut Sketch<'_>,
     ) -> Self {
-        let around = on.of(AROUND);
-        let width = (view.width - 2.0 * around).max(1.0);
+        let (beside, above) = (on.of(look.around.0), on.of(look.around.1));
+        let width = (view.width - 2.0 * beside).max(1.0);
 
         let tall = tall(root, width, on.measure);
-        let most = (tall + 2.0 * around - view.height).max(0.0).round();
+        let most = (tall + 2.0 * above - view.height).max(0.0).round();
         let scrolled = scrolled.clamp(0.0, most);
 
-        let whole = Rect::new(
-            view.x + around,
-            view.y + around - scrolled.round(),
-            width,
-            tall.max(view.height - 2.0 * around),
-        );
+        let whole = if look.is_in_the_middle {
+            view.inset(beside).centered(width, tall.min(view.height))
+        } else {
+            Rect::new(
+                view.x + beside,
+                view.y + above - scrolled.round(),
+                width,
+                tall.max(view.height - 2.0 * above),
+            )
+        };
         let outer = on.clip_within(view);
         let behind = on.wear.ground;
         let mut pen = Pen {
@@ -829,6 +835,8 @@ mod tests {
             VIEW,
             scrolled,
             &Look {
+                around: (0.0, 0.0),
+                is_in_the_middle: false,
                 pointed: None,
                 focused: None,
                 is_led_by_keys: false,

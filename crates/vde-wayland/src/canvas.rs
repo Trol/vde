@@ -9,10 +9,9 @@ use wayland_protocols::{
         presentation_time::client::wp_presentation::WpPresentation,
         viewporter::client::wp_viewport::WpViewport,
     },
-    xdg::shell::client::xdg_surface::XdgSurface,
 };
 
-use crate::{buffer::Buffer, state::State, window::SCALE_ONE};
+use crate::{buffer::Buffer, state::State, station::Frame, window::SCALE_ONE};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shown {
@@ -62,7 +61,7 @@ impl Margins {
 pub struct Canvas {
     pub(crate) connection: Connection,
     pub(crate) surface: WlSurface,
-    pub(crate) window: XdgSurface,
+    pub(crate) frame: Frame,
     pub(crate) viewport: Option<WpViewport>,
     pub(crate) presentation: Option<WpPresentation>,
     pub(crate) veil: Option<WpAlphaModifierSurfaceV1>,
@@ -92,17 +91,17 @@ impl Canvas {
 
         let whole = (shown.width + left + right, shown.height + top + bottom);
 
-        self.window.set_window_geometry(
+        self.frame.is_seen_as((
             left as i32,
             top as i32,
             shown.width as i32,
             shown.height as i32,
-        );
+        ));
 
         if let Some(serial) = shown.serial
             && self.acknowledged != shown.serial
         {
-            self.window.ack_configure(serial);
+            self.frame.acknowledge(serial);
             self.acknowledged = shown.serial;
         }
 

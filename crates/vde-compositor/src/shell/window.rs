@@ -161,7 +161,7 @@ impl Shell {
 
         self.desktop.open(Window {
             id: window,
-            floating: self.desktop.place_for(size, self.home()),
+            floating: self.desktop.place_for(size, self.free_at_home()),
             placement,
         });
         self.tell_windows();
@@ -183,7 +183,7 @@ impl Shell {
     }
 
     fn tell(&mut self, window: WindowId) {
-        let home = self.home();
+        let (home, free) = (self.home(), self.free_at_home());
         let is_focused = self
             .desktop
             .focused()
@@ -199,7 +199,11 @@ impl Shell {
         let told = Told {
             serial,
             placement,
-            size: toplevel.asked,
+            size: match placement {
+                Placement::Floating => toplevel.asked,
+                Placement::Maximized => Some(free.size),
+                Placement::Fullscreen => Some(home.size),
+            },
             is_focused,
             is_resized: toplevel.is_resized,
         };
@@ -212,7 +216,8 @@ impl Shell {
         let size = match (placement, known) {
             (Placement::Floating, None) => Size::default(),
             (Placement::Floating, Some(known)) => toplevel.asked.unwrap_or(known.floating.size),
-            (Placement::Maximized | Placement::Fullscreen, _) => home.size,
+            (Placement::Maximized, _) => free.size,
+            (Placement::Fullscreen, _) => home.size,
         };
 
         if before.is_none() {
@@ -223,7 +228,7 @@ impl Shell {
             }
 
             if raw.version() >= BOUNDS_SINCE {
-                raw.configure_bounds(home.size.width, home.size.height);
+                raw.configure_bounds(free.size.width, free.size.height);
             }
         }
 
@@ -250,6 +255,10 @@ impl Shell {
         let surface = toplevel.surface;
 
         self.tell_likely_scale(surface);
+    }
+
+    pub(super) fn area_of_window(&self, window: &Window) -> Rect {
+        window.area(self.home(), self.free_at_home())
     }
 
     fn put(&mut self, window: WindowId, placement: Placement) {

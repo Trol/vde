@@ -236,7 +236,8 @@ impl Shell {
             .filter(|_| !self.seat.is_asleep)
             .and_then(|window| self.toplevels.get(&window.id))
             .map(|toplevel| toplevel.surface);
-        let wanted = self.menu().map(|menu| menu.surface).or(window);
+        let overlay = self.overlay().filter(|_| !self.seat.is_asleep);
+        let wanted = self.menu().map(|menu| menu.surface).or(overlay).or(window);
 
         if wanted == self.seat.typed_into {
             return;

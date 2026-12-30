@@ -53,6 +53,7 @@ use crate::{
     keyboard::SetTo,
     pointer::{Pointer, Themes, scale_factor_of},
     state::State,
+    station::{Frame, Screen, Station},
 };
 
 pub const SCALE_ONE: u32 = 120;
@@ -134,7 +135,7 @@ impl PointerShape {
 
 #[derive(Clone, Debug)]
 pub struct Wire {
-    connection: Connection,
+    pub(crate) connection: Connection,
     set_to: SetTo,
     clerk: Clerk,
     themes: Themes,
@@ -171,7 +172,7 @@ pub struct Window {
     queue: EventQueue<State>,
     state: State,
     canvas: Canvas,
-    top: XdgToplevel,
+    top: Option<XdgToplevel>,
     seat: WlSeat,
     data_manager: WlDataDeviceManager,
     mailed: Receiver<Event>,
@@ -188,6 +189,23 @@ pub struct Window {
 
 impl Window {
     pub fn open(wire: &Wire, opening: Opening<'_>) -> Result<Self> {
+        Self::open_at(wire, opening, None)
+    }
+
+    pub fn station(
+        wire: &Wire,
+        opening: Opening<'_>,
+        station: Station,
+        screen: Screen,
+    ) -> Result<Self> {
+        Self::open_at(wire, opening, Some((station, screen)))
+    }
+
+    fn open_at(
+        wire: &Wire,
+        opening: Opening<'_>,
+        station: Option<(Station, Screen)>,
+    ) -> Result<Self> {
         let Opening {
             app_id,
             title,
@@ -206,9 +224,6 @@ impl Window {
         let compositor: WlCompositor = globals
             .bind(&handle, 4..=6, ())
             .map_err(|_| missing("wl_compositor"))?;
-        let base: XdgWmBase = globals
-            .bind(&handle, 1..=6, ())
-            .map_err(|_| missing("xdg_wm_base"))?;
 
         state.shapes = globals
             .bind::<WpCursorShapeManagerV1, _, _>(&handle, 1..=1, ())
@@ -225,15 +240,27 @@ impl Window {
             .map_err(|_| missing("wl_data_device_manager"))?;
 
         let surface = compositor.create_surface(&handle, ());
-        let window = base.get_xdg_surface(&surface, &handle, ());
-        let top = window.get_toplevel(&handle, ());
+        let (frame, top) = if let Some((station, screen)) = station {
+            let part = station.taken(screen, &surface, &globals, &handle)?;
 
-        top.set_app_id(app_id.to_owned());
-        top.set_title(title.to_owned());
+            (Frame::Part(part), None)
+        } else {
+            let base: XdgWmBase = globals
+                .bind(&handle, 1..=6, ())
+                .map_err(|_| missing("xdg_wm_base"))?;
+            let window = base.get_xdg_surface(&surface, &handle, ());
+            let top = window.get_toplevel(&handle, ());
 
-        if let Some(hung) = hung {
-            hung.from.hang(&top, hung.at);
-        }
+            top.set_app_id(app_id.to_owned());
+            top.set_title(title.to_owned());
+            farewell.push(Box::new(move || base.destroy()));
+
+            if let Some(hung) = hung {
+                hung.from.hang(&top, hung.at);
+            }
+
+            (Frame::Window(window), Some(top))
+        };
 
         let viewport = globals
             .bind::<WpViewporter, _, _>(&handle, 1..=1, ())
@@ -293,7 +320,6 @@ impl Window {
             .bind::<XdgToplevelDragManagerV1, _, _>(&handle, 1..=1, ())
             .ok();
 
-        farewell.push(Box::new(move || base.destroy()));
         state.activation = bound_activation(&globals, &queue);
 
         if let (Some(activation), Some(token)) = (&state.activation, token) {
@@ -303,7 +329,7 @@ impl Window {
         let canvas = Canvas {
             connection: connection.clone(),
             surface: surface.clone(),
-            window,
+            frame,
             viewport,
             presentation: globals
                 .bind::<WpPresentation, _, _>(&handle, 1..=1, ())
@@ -533,7 +559,9 @@ impl Window {
             .find(|place| title.is_char_boundary(*place))
             .unwrap_or(0);
 
-        self.top.set_title(title[..end].to_owned());
+        if let Some(top) = &self.top {
+            top.set_title(title[..end].to_owned());
+        }
     }
 
     pub fn can_carry_windows(&self) -> bool {
@@ -555,8 +583,8 @@ impl Window {
             source,
         };
 
-        if let Some(at) = hangs_itself_at {
-            carrier.hang(&self.top, at);
+        if let (Some(at), Some(top)) = (hangs_itself_at, &self.top) {
+            carrier.hang(top, at);
         }
 
         self.state
@@ -572,40 +600,48 @@ impl Window {
     }
 
     pub fn set_least_size(&self, width: u32, height: u32) {
-        self.top.set_min_size(width as i32, height as i32);
+        if let Some(top) = &self.top {
+            top.set_min_size(width as i32, height as i32);
+        }
     }
 
     pub fn start_moving(&self) {
-        self.top._move(&self.seat, self.state.pressed);
+        if let Some(top) = &self.top {
+            top._move(&self.seat, self.state.pressed);
+        }
     }
 
     pub fn start_resizing(&self, sides: Sides) {
-        self.top
-            .resize(&self.seat, self.state.pressed, edge_of(sides));
+        if let Some(top) = &self.top {
+            top.resize(&self.seat, self.state.pressed, edge_of(sides));
+        }
     }
 
     pub fn show_menu(&self, x: i32, y: i32) {
-        self.top
-            .show_window_menu(&self.seat, self.state.pressed, x, y);
+        if let Some(top) = &self.top {
+            top.show_window_menu(&self.seat, self.state.pressed, x, y);
+        }
     }
 
     pub fn minimize(&self) {
-        self.top.set_minimized();
+        if let Some(top) = &self.top {
+            top.set_minimized();
+        }
     }
 
     pub fn maximize(&self, on: bool) {
-        if on {
-            self.top.set_maximized();
-        } else {
-            self.top.unset_maximized();
+        match &self.top {
+            Some(top) if on => top.set_maximized(),
+            Some(top) => top.unset_maximized(),
+            None => {}
         }
     }
 
     pub fn fill_the_screen(&self, on: bool) {
-        if on {
-            self.top.set_fullscreen(None);
-        } else {
-            self.top.unset_fullscreen();
+        match &self.top {
+            Some(top) if on => top.set_fullscreen(None),
+            Some(top) => top.unset_fullscreen(),
+            None => {}
         }
     }
 
@@ -712,8 +748,11 @@ impl Drop for Window {
             pointer.release();
         }
 
-        self.top.destroy();
-        self.canvas.window.destroy();
+        if let Some(top) = &self.top {
+            top.destroy();
+        }
+
+        self.canvas.frame.destroy();
         self.surface().destroy();
         self.state.release();
         self.seat.release();

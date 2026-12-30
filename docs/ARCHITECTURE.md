@@ -57,11 +57,16 @@ hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session.
 
 **It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine and kills every part in
 turn. Parts of the shell and programs die alone. A dead compositor is replaced and the shell's parts are started
-again, but other programs are lost with it until they can connect anew *(open)*. The shell's parts are played by
-a small client while the toolkit opens no windows.
+again, but other programs are lost with it until they can connect anew *(open)*. Notifications are played by a
+small client while they have no place on the screen.
 
 **What a program hands over is never trusted.** Its shared memory is read, not mapped, so memory it takes back
 is an error and no fault. A program that breaks the protocol is cut off alone.
+
+**The parts of the shell have places of their own**, asked for over `vde-shell-v1`: the wallpaper below every
+window, panels above them, overlays on top. A maximized window leaves a panel free, and one that fills the screen
+covers it. Only an overlay is given the keys. A part whose screen goes ends, and the session starts it again on
+those that are left.
 
 **Keys go to one program**, that of the highest window, and to nobody while another console is shown. What was
 copied is offered to that program alone, and only it can copy. Its text goes from one program to the other
@@ -166,6 +171,8 @@ Its look is vibeterm's, and its parts can be taken one by one.
   done. What it asks of the desktop goes through `Desk`. Another thread reaches it by a `Post`.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
+- **A part of the shell is an `App` too**, and says in `place` that it is a panel or a wallpaper. It is drawn without
+  a frame. `run_on_every_screen` opens one on each.
 - **Settings are a `Book`**: sections and fields as data. The page, its search and its keyboard come from `Panel`.
 - **Light or dark is said by the application, else by the desktop over its settings portal, else by VDE's settings
   file.** Less motion is asked of the portal too.
@@ -208,6 +215,7 @@ Pure Rust, and few. What was chosen:
   libwayland is not linked.
 - **`drm`** and **`evdev`**: the kernel's own interfaces, without libdrm or libinput.
 - **`kbvm`** reads the machine's XKB layouts and says what a key does, without libxkbcommon.
+- **`jiff`** reads the system's time zones, for the clock.
 - **`zbus`** speaks to logind and to the settings portal, without libdbus or libsystemd.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
 
@@ -225,4 +233,5 @@ The EDID, the colour conversions and the frame clock are VDE's own.
 - `Login` starts a session only after a password was granted, once for each grant; anything out of turn puts it
   back to the start.
 - A `Secret` is wiped when dropped and never written out.
-- `vde-shell-v1` is offered only to processes the session started *(open)*.
+- `vde-shell-v1` is offered only to processes the session started. The kernel says which process connected and who
+  its parent is, and that must be the compositor's own parent. A program started by a part of the shell is none.

@@ -6,6 +6,7 @@ mod monitor;
 mod rhythm;
 mod screen;
 mod serve;
+mod session;
 mod shell;
 mod wayland;
 

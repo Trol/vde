@@ -1,3 +1,4 @@
+#[cfg(feature = "client")]
 pub mod client {
     use wayland_client::{self, protocol::*};
 
@@ -12,6 +13,7 @@ pub mod client {
     wayland_scanner::generate_client_code!("protocols/vde-shell-v1.xml");
 }
 
+#[cfg(feature = "server")]
 pub mod server {
     use wayland_server::{self, protocol::*};
 
