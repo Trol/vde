@@ -133,7 +133,7 @@ impl App for Wallpaper {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Wallpaper".to_owned()
+        words::wallpaper().to_owned()
     }
 
     fn place(&self) -> Place {

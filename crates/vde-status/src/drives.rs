@@ -18,6 +18,7 @@ use crate::{
     patience::Patience,
     said::{Said, taken},
     signals::heard,
+    words,
 };
 
 const UDISKS: &str = "org.freedesktop.UDisks2";
@@ -441,16 +442,16 @@ async fn listen(asks: &Sender<Ask>) -> zbus::Result<()> {
 
 fn why(error: &zbus::Error) -> String {
     let zbus::Error::MethodError(name, said, _) = error else {
-        return "The drives of this computer could not be reached".to_owned();
+        return words::drives_unreached().to_owned();
     };
     let said = said.as_deref().unwrap_or_default().trim();
 
     match name.rsplit('.').next().unwrap_or_default() {
         "NotAuthorizedDismissed" => String::new(),
-        "NotAuthorized" | "NotAuthorizedCanObtain" => "You may not do that".to_owned(),
-        "DeviceBusy" => "Something on it is still in use".to_owned(),
-        _ if said.contains("passphrase") => "That is not its password".to_owned(),
-        _ if said.is_empty() => "That did not work".to_owned(),
+        "NotAuthorized" | "NotAuthorizedCanObtain" => words::drive_not_allowed().to_owned(),
+        "DeviceBusy" => words::drive_busy().to_owned(),
+        _ if said.contains("passphrase") => words::drive_wrong_password().to_owned(),
+        _ if said.is_empty() => words::did_not_work().to_owned(),
         _ => said.to_owned(),
     }
 }

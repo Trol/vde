@@ -15,6 +15,7 @@ use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Variant, block
 use crate::{
     network::{MANAGER, MANAGER_AT, is_nothing, listen},
     said::{Said, taken},
+    words,
 };
 
 const SETTINGS_AT: &str = "/org/freedesktop/NetworkManager/Settings";
@@ -69,13 +70,13 @@ pub struct Around {
 
 #[derive(Debug, thiserror::Error)]
 pub enum NotJoined {
-    #[error("The network could not be reached")]
+    #[error("{}", words::network_unreached())]
     Refused(#[from] zbus::Error),
-    #[error("{name} did not let this computer in. The password may be wrong")]
+    #[error("{}", words::network_turned_away(.name))]
     TurnedAway { name: String },
-    #[error("{name} did not answer")]
+    #[error("{}", words::network_silent(.name))]
     Silent { name: String },
-    #[error("{name} needs an account, not a password")]
+    #[error("{}", words::network_needs_an_account(.name))]
     NeedsAnAccount { name: String },
 }
 

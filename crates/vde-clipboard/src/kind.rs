@@ -2,6 +2,9 @@ use std::path::PathBuf;
 
 use vde_core::{Picture, Pixels, Rgb, Size, path_of};
 use vde_toolkit::{syntax::Language, wayland::Copied};
+use vde_words::common;
+
+use crate::words;
 
 pub const PLAIN: [&str; 4] = [
     "text/plain;charset=utf-8",
@@ -126,44 +129,49 @@ impl What {
 
                 match count.saturating_sub(1) {
                     0 => first,
-                    1 => format!("{first} and 1 more file"),
-                    others => format!("{first} and {others} more files"),
+                    others => words::and_more_files(others, first),
                 }
             }
 
-            Self::Picture { size, .. } => format!("Picture, {} × {}", size.width, size.height),
+            Self::Picture { size, .. } => words::picture_of_size(size.height, size.width),
             Self::Other { kind } => kind.clone(),
         }
     }
 
-    pub const fn kind_in_words(&self) -> &'static str {
+    pub fn kind_in_words(&self) -> &'static str {
         match self {
             Self::Text(written) => match written.sort {
-                Sort::Short | Sort::Long => "Text",
-                Sort::Link => "Link",
-                Sort::Colour(_) => "Colour",
-                Sort::Code(_) => "Code",
+                Sort::Short | Sort::Long => words::kind_text(),
+                Sort::Link => words::kind_link(),
+                Sort::Colour(_) => words::kind_colour(),
+                Sort::Code(_) => words::kind_code(),
             },
-            Self::Files { .. } => "Files",
-            Self::Picture { .. } => "Picture",
-            Self::Other { .. } => "Other",
+            Self::Files { .. } => common::files(),
+            Self::Picture { .. } => words::kind_picture(),
+            Self::Other { .. } => words::kind_other(),
         }
     }
 
     pub fn is_called(&self, word: &str) -> bool {
-        let names: &[&str] = match self {
+        let (names, shown): (&[&str], &str) = match self {
             Self::Text(written) => match written.sort {
-                Sort::Short | Sort::Long => &["text", "texts"],
-                Sort::Link => &["link", "links"],
-                Sort::Colour(_) => &["colour", "colours", "color", "colors"],
-                Sort::Code(_) => &["code"],
+                Sort::Short | Sort::Long => (&["text", "texts"], words::sought_text()),
+                Sort::Link => (&["link", "links"], words::sought_link()),
+                Sort::Colour(_) => (
+                    &["colour", "colours", "color", "colors"],
+                    words::sought_colour(),
+                ),
+                Sort::Code(_) => (&["code"], words::sought_code()),
             },
-            Self::Files { .. } => &["file", "files"],
-            Self::Picture { .. } => &["picture", "pictures", "image", "images"],
-            Self::Other { .. } => &[],
+            Self::Files { .. } => (&["file", "files"], words::sought_files()),
+            Self::Picture { .. } => (
+                &["picture", "pictures", "image", "images"],
+                words::sought_picture(),
+            ),
+            Self::Other { .. } => (&[], ""),
         };
 
-        names.contains(&word)
+        names.contains(&word) || shown.split_whitespace().any(|name| name == word)
     }
 
     pub fn sought(&self) -> &str {

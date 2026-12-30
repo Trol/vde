@@ -8,12 +8,14 @@ use vde_toolkit::{
         Along, Coming, Entrance, Glider, Icon, Ink, Moving, Rect, Size, Sketch, Tint, draw_field,
     },
 };
+use vde_words::common;
 
 use crate::{
     history::{Deed, History, Part},
     kept::Kept,
     kind::{Sort, What, Written},
     layout::{Bar, Body, Layout, PREVIEW_AROUND, PREVIEW_LINE, Preview, Row},
+    words,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -117,7 +119,7 @@ impl History {
             draw_field(
                 &self.field,
                 typed,
-                "Type to search",
+                words::type_to_search(),
                 true,
                 colours.field,
                 on,
@@ -146,7 +148,7 @@ impl History {
 
             on.fill(sweep, ground, radius);
             on.icon_within(sign, 13.0, Icon::Broom, ink, ground);
-            on.left(name, "Clear all", Ink::of(ink, ground).small());
+            on.left(name, words::clear_all(), Ink::of(ink, ground).small());
         }
     }
 
@@ -162,7 +164,11 @@ impl History {
                 ..laid.card
             };
 
-            on.middle(top, "Nothing found", Ink::of(colours.mute, colours.card));
+            on.middle(
+                top,
+                words::nothing_found(),
+                Ink::of(colours.mute, colours.card),
+            );
             return;
         }
 
@@ -428,11 +434,10 @@ impl History {
 
             let mut left = within.x;
 
-            for (key, does) in [("1–9", "Paste"), ("Space", "Look")] {
-                if does == "Paste" && self.recent.is_empty() {
-                    continue;
-                }
+            let pastes = (!self.recent.is_empty()).then(|| ("1–9", common::paste()));
+            let looks = (words::key_space(), words::look());
 
+            for (key, does) in pastes.into_iter().chain([looks]) {
                 left = draw_a_key(key, (left, within), colours, on) + on.of(5.0);
 
                 let wide = on.left(
@@ -456,14 +461,14 @@ impl History {
                 } else {
                     format!("Alt 1–{pinned}")
                 };
-                let name = on.measure.width_in(Size::Small, "Pinned").ceil();
+                let name = on.measure.width_in(Size::Small, words::pinned()).ceil();
 
                 let start = within.right() - name - on.of(5.0) - key_wide(&keys, on);
 
                 draw_a_key(&keys, (start, within), colours, on);
                 on.right(
                     within,
-                    "Pinned",
+                    words::pinned(),
                     Ink::of(colours.mute, colours.card).small(),
                 );
             }
@@ -497,7 +502,7 @@ impl History {
         on.icon_within(sign, 15.0, Icon::Broom, colours.soft, ground);
         on.left(
             told,
-            &format!("Cleared {}. Pinned stay.", undo.cleared.count()),
+            &words::cleared(undo.cleared.count()),
             Ink::of(colours.ink, ground),
         );
 
@@ -519,7 +524,7 @@ impl History {
             width: button.right() - arrow.right(),
             ..button
         };
-        let wide = on.left(name, "Undo", small);
+        let wide = on.left(name, common::undo(), small);
 
         let key = Rect {
             x: name.x + wide + on.of(6.0),
@@ -640,14 +645,14 @@ impl History {
             ..preview.head
         };
         let kind = if is_edited {
-            "Edit"
+            words::edit()
         } else {
             kept.what.kind_in_words()
         };
         let lines = match &*kept.what {
-            What::Text(written) if written.lines > 1 => Some(format!("{} lines", written.lines)),
-            What::Text(_) => Some("1 line".to_owned()),
-            What::Files { count, .. } if *count > 1 => Some(format!("{count} files")),
+            What::Text(written) if written.lines > 1 => Some(words::lines(written.lines)),
+            What::Text(_) => Some(words::lines(1_usize)),
+            What::Files { count, .. } if *count > 1 => Some(words::files_counted(*count)),
             What::Picture { size, .. } => Some(format!("{} × {}", size.width, size.height)),
             _ => None,
         };
@@ -683,7 +688,11 @@ impl History {
 
         self.draw_what_is_looked_at(preview, kept, colours, on);
 
-        let first = if is_edited { "Save" } else { "Paste" };
+        let first = if is_edited {
+            common::save()
+        } else {
+            common::paste()
+        };
         let accent = on.wear.accent;
         let on_accent = on.wear.on_accent;
         let rounding = on.of(8.0);
@@ -709,7 +718,11 @@ impl History {
             on.fill(plain, behind, rounding);
             on.middle(
                 plain,
-                if is_edited { "Cancel" } else { "Plain text" },
+                if is_edited {
+                    common::cancel()
+                } else {
+                    words::plain_text()
+                },
                 Ink::of(colours.ink, behind),
             );
         }
@@ -717,14 +730,14 @@ impl History {
         let hint = Ink::of(colours.mute, ground).small();
 
         if let Some(close) = preview.close {
-            on.middle(close, "← closes", hint);
+            on.middle(close, words::left_closes(), hint);
         } else {
             let place = Rect {
                 width: preview.foot.width - on.of(12.0),
                 ..preview.foot
             };
 
-            on.right(place, "Ctrl+Enter saves", hint);
+            on.right(place, words::enter_saves(), hint);
         }
     }
 
@@ -862,11 +875,11 @@ fn draw_nothing_copied(card: Rect, colours: Colours, on: &mut Sketch<'_>) {
     on.icon_within(sign, 26.0, Icon::Paste, colours.mute, ground);
     on.middle(
         title,
-        "Nothing copied yet",
+        words::nothing_copied(),
         Ink::of(colours.ink, ground).bold(),
     );
-    on.middle(first, "What you copy shows up here.", mute);
-    on.middle(second, "Passwords are never kept.", mute);
+    on.middle(first, words::what_you_copy(), mute);
+    on.middle(second, words::passwords_never_kept(), mute);
 }
 
 fn key_wide(key: &str, on: &Sketch<'_>) -> f32 {
@@ -1022,10 +1035,10 @@ pub fn age_of(since: SystemTime) -> String {
     let gone = since.elapsed().unwrap_or_default().as_secs();
 
     match gone {
-        0..MINUTE => "now".to_owned(),
-        MINUTE..HOUR => format!("{} min", gone / MINUTE),
-        HOUR..DAY => format!("{} h", gone / HOUR),
-        _ => format!("{} d", gone / DAY),
+        0..MINUTE => words::age_now().to_owned(),
+        MINUTE..HOUR => words::age_minutes(gone / MINUTE),
+        HOUR..DAY => words::age_hours(gone / HOUR),
+        _ => words::age_days(gone / DAY),
     }
 }
 

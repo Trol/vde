@@ -22,6 +22,7 @@ use crate::{
     patience::Patience,
     said::{Said, taken},
     signals::Ears,
+    words,
 };
 
 const BLUEZ: &str = "org.bluez";
@@ -799,16 +800,19 @@ fn passkey_of(text: &str) -> Option<u32> {
 
 fn service_name(uuid: &str) -> &'static str {
     let Some(short) = bluetooth_uuid(uuid) else {
-        return "something this computer does not know";
+        return words::service_unknown();
     };
 
     match short {
-        0x1108 | 0x110a..=0x110f | 0x1112 | 0x1131 | 0x184e..=0x1850 | 0x1853 | 0x1855 => "sound",
-        0x1124 | 0x1812 => "input",
-        0x1105 | 0x1106 => "files",
-        0x111e | 0x111f | 0x112e..=0x1130 | 0x1132..=0x1134 => "calls",
-        0x1103 | 0x1115..=0x1117 => "network",
-        _ => "something this computer does not know",
+        0x1108 | 0x110a..=0x110f | 0x1112 | 0x1131 | 0x184e..=0x1850 | 0x1853 | 0x1855 => {
+            words::service_sound()
+        }
+
+        0x1124 | 0x1812 => words::service_input(),
+        0x1105 | 0x1106 => words::service_files(),
+        0x111e | 0x111f | 0x112e..=0x1130 | 0x1132..=0x1134 => words::service_calls(),
+        0x1103 | 0x1115..=0x1117 => words::service_network(),
+        _ => words::service_unknown(),
     }
 }
 
@@ -847,21 +851,21 @@ fn already(error: zbus::Error) -> zbus::Result<zbus::Message> {
 
 fn why(error: &zbus::Error) -> String {
     let zbus::Error::MethodError(name, said, _) = error else {
-        return "Bluetooth could not be reached".to_owned();
+        return words::bluetooth_unreached().to_owned();
     };
 
     match name.rsplit('.').next().unwrap_or_default() {
         "AuthenticationFailed" | "AuthenticationRejected" | "AuthenticationCanceled" => {
-            "The other device did not agree".to_owned()
+            words::bluetooth_not_agreed().to_owned()
         }
 
         "ConnectionAttemptFailed" | "AuthenticationTimeout" | "NotAvailable" => {
-            "The other device did not answer".to_owned()
+            words::bluetooth_no_answer().to_owned()
         }
 
         _ => match said.as_deref().map(str::trim) {
             Some(said) if !said.is_empty() => said.to_owned(),
-            _ => "That did not work".to_owned(),
+            _ => words::did_not_work().to_owned(),
         },
     }
 }

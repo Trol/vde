@@ -2,6 +2,9 @@ use std::time::Duration;
 
 use vde_core::Picture;
 use vde_toolkit::Art;
+use vde_words::common;
+
+use crate::words;
 
 const LONGEST_SUMMARY: usize = 160;
 const LONGEST_BODY: usize = 480;
@@ -100,7 +103,7 @@ impl Notice {
                 .map(|[key, name]| Action {
                     key: key.clone(),
                     name: if name.trim().is_empty() {
-                        "Open".to_owned()
+                        common::open().to_owned()
                     } else {
                         shortened(name.trim(), LONGEST_NAME)
                     },
@@ -115,7 +118,7 @@ impl Notice {
         let named = placeholder.map(str::trim).filter(|text| !text.is_empty());
 
         asks.then(|| {
-            let usual = || format!("Reply to {}", self.summary);
+            let usual = || words::reply_to(&self.summary);
 
             shortened(
                 &named.map_or_else(usual, str::to_owned),

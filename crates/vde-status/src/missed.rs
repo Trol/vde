@@ -7,7 +7,7 @@ use std::{
 
 use zbus::{Connection, MatchRule, Proxy, Variant, block_on, message::Type, proxy::MethodFlags};
 
-use crate::{patience::Patience, signals::heard};
+use crate::{patience::Patience, signals::heard, words};
 
 const SERVICE: &str = "org.freedesktop.Notifications";
 const AT: &str = "/org/freedesktop/Notifications";
@@ -268,7 +268,7 @@ async fn warn(connection: &Connection, of: &str) -> zbus::Result<Option<u32>> {
         "VDE",
         0_u32,
         "dialog-warning",
-        "That did not work",
+        words::did_not_work(),
         of,
         actions.as_slice(),
         hints,

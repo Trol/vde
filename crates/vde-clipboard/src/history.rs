@@ -14,6 +14,7 @@ use vde_toolkit::{
     wayland::{Copied, Pasting, PointerButton},
     widgets::{Entry, Icon, Measure, Rect, Sketch, TextField},
 };
+use vde_words::common;
 
 use crate::{
     Keeper,
@@ -22,6 +23,7 @@ use crate::{
     kind::{self, Sort, What},
     layout::{self, EditorPlace},
     signs::Signs,
+    words,
 };
 
 pub const UNDOES_FOR: Duration = Duration::from_secs(8);
@@ -124,16 +126,16 @@ impl Deed {
         }
     }
 
-    pub const fn name(self, is_pinned: bool) -> &'static str {
+    pub fn name(self, is_pinned: bool) -> &'static str {
         match self {
-            Self::Paste => "Paste",
-            Self::PastePlain => "Paste as plain text",
-            Self::Pin if is_pinned => "Unpin",
-            Self::Pin => "Pin",
-            Self::Edit => "Edit",
-            Self::OpenTheLink => "Open the link",
-            Self::SaveThePicture => "Save the picture",
-            Self::Remove => "Remove",
+            Self::Paste => common::paste(),
+            Self::PastePlain => words::paste_plain(),
+            Self::Pin if is_pinned => words::unpin(),
+            Self::Pin => words::pin(),
+            Self::Edit => words::edit(),
+            Self::OpenTheLink => words::open_the_link(),
+            Self::SaveThePicture => words::save_the_picture(),
+            Self::Remove => words::remove(),
         }
     }
 
@@ -960,7 +962,7 @@ impl App for History {
     type Message = Message;
 
     fn title(&self) -> String {
-        "What was copied".to_owned()
+        words::what_was_copied().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -1066,9 +1068,9 @@ impl App for History {
 
             Message::Saved(is_saved) => {
                 self.note = Some(if is_saved {
-                    "Saved to your pictures"
+                    words::saved_to_pictures()
                 } else {
-                    "The picture could not be saved"
+                    words::picture_not_saved()
                 });
             }
         }

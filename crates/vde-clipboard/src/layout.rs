@@ -1,9 +1,11 @@
 use vde_core::Picture;
 use vde_toolkit::widgets::{Measure, Rect, Size};
+use vde_words::common;
 
 use crate::{
     history::{Deed, History, Part},
     kind::{Sort, What},
+    words,
 };
 
 pub const WIDE: f32 = 340.0;
@@ -225,8 +227,8 @@ impl History {
         );
 
         laid.sweep = (self.field.text.is_empty() && self.can_be_swept()).then(|| {
-            let wide =
-                of(9.0 + 13.0 + 6.0 + 9.0) + measure.width_in(Size::Small, "Clear all").ceil();
+            let wide = of(9.0 + 13.0 + 6.0 + 9.0)
+                + measure.width_in(Size::Small, words::clear_all()).ceil();
 
             Rect::new(head.right() - wide, head.y, wide, head.height)
         });
@@ -247,7 +249,7 @@ impl History {
                 of(40.0),
             );
             let wide = of(9.0 + 13.0 + 6.0 + 6.0 + 9.0 + 8.0)
-                + measure.width_in(Size::Small, "Undo").ceil()
+                + measure.width_in(Size::Small, common::undo()).ceil()
                 + measure.width_in(Size::Code, "Ctrl+Z").ceil();
 
             let button = Rect::new(
@@ -493,13 +495,13 @@ impl History {
         );
 
         let (first, second) = if self.edit.is_some() {
-            ("Save", Some("Cancel"))
+            (common::save(), Some(common::cancel()))
         } else {
             (
-                "Paste",
+                common::paste(),
                 Deed::PastePlain
                     .can_be_done_with(kept)
-                    .then_some("Plain text"),
+                    .then_some(words::plain_text()),
             )
         };
         let button = |name: &str, x: f32| {
@@ -511,7 +513,7 @@ impl History {
         let paste = button(first, foot.x + of(8.0));
         let plain = second.map(|name| button(name, paste.right() + of(8.0)));
         let close = self.edit.is_none().then(|| {
-            let wide = measure.width_in(Size::Small, "← closes").ceil() + of(8.0);
+            let wide = measure.width_in(Size::Small, words::left_closes()).ceil() + of(8.0);
 
             Rect::new(
                 foot.right() - of(4.0) - wide,

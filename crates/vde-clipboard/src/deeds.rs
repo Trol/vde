@@ -12,7 +12,7 @@ use vde_toolkit::{Post, wayland::Copied};
 use crate::{
     error::{Error, Result},
     history::Message,
-    kind,
+    kind, words,
 };
 
 pub fn opens(address: String, environment: Vec<(&'static str, String)>) {
@@ -85,9 +85,9 @@ fn write_beside_the_others(folder: &Path, ending: &str, bytes: &[u8]) -> io::Res
 
     loop {
         let name = if count == 1 {
-            format!("Copied picture.{ending}")
+            format!("{}.{ending}", words::copied_picture())
         } else {
-            format!("Copied picture {count}.{ending}")
+            format!("{}.{ending}", words::copied_picture_numbered(count))
         };
         let path = folder.join(name);
 

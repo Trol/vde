@@ -435,7 +435,9 @@ async fn serve(asks: impl Fn(Consent) -> bool + Send + Sync + 'static) -> zbus::
         "unix-session",
         HashMap::from([("session-id", Variant::from(session))]),
     );
-    let language = env::var("LANG").unwrap_or_else(|_| "C".to_owned());
+    let language = Some(vde_words::locale_for("LC_MESSAGES"))
+        .filter(|locale| !locale.is_empty())
+        .unwrap_or_else(|| "C".to_owned());
     let changed = MatchRule::builder()
         .msg_type(Type::Signal)
         .sender("org.freedesktop.DBus")

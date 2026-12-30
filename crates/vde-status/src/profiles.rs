@@ -10,6 +10,7 @@ use crate::{
     patience::Patience,
     said::{Said, taken},
     signals::Ears,
+    words,
 };
 
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
@@ -55,9 +56,9 @@ enum Ask {
 impl PowerProfiles {
     pub fn label_of(profile: &str) -> &str {
         match profile {
-            "power-saver" => "Power saver",
-            "balanced" => "Balanced",
-            "performance" => "Performance",
+            "power-saver" => words::power_saver(),
+            "balanced" => words::power_balanced(),
+            "performance" => words::power_performance(),
             other => other,
         }
     }

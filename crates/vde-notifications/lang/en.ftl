@@ -1,0 +1,13 @@
+more-waiting = { $count } more waiting
+more-from = { $count } more from { $name }
+show-less = Show less
+clear = Clear
+clear-all-from = Clear all from { $name }
+silence = Silence { $name }
+notification-settings = Notification settings
+level-share = { $share } %
+age-now = now
+age-minutes = { $count } min
+age-hours = { $count } h
+age-days = { $count } d
+reply-to = Reply to { $name }

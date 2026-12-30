@@ -1,0 +1,13 @@
+more-waiting = Jeszcze w kolejce: { $count }
+more-from = Jeszcze od { $name }: { $count }
+show-less = Pokaż mniej
+clear = Usuń
+clear-all-from = Usuń wszystkie od { $name }
+silence = Wycisz { $name }
+notification-settings = Ustawienia powiadomień
+level-share = { $share } %
+age-now = teraz
+age-minutes = { $count } min
+age-hours = { $count } godz.
+age-days = { $count } d
+reply-to = Odpowiedz: { $name }

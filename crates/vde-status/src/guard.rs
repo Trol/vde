@@ -6,6 +6,8 @@ use zbus::{
     message::Type,
 };
 
+use crate::words;
+
 const LOGIND: &str = "org.freedesktop.login1";
 const LOGIND_AT: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
@@ -89,7 +91,7 @@ async fn hold(connection: &Connection) -> zbus::Result<Held> {
             LOGIND_AT,
             Some(MANAGER),
             "Inhibit",
-            &("sleep", "VDE", "The session is locked first", "delay"),
+            &("sleep", "VDE", words::locked_first(), "delay"),
         )
         .await?
         .body()

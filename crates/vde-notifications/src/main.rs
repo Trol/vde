@@ -18,6 +18,7 @@ use vde_toolkit::{
     App, Desk, Element, Lies, Place, Ready,
     config::{Corner, Settings},
 };
+use vde_words::common;
 
 use crate::{
     board::{Board, Why},
@@ -131,7 +132,7 @@ impl App for Notifications {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Notifications".to_owned()
+        common::notifications().to_owned()
     }
 
     fn place(&self) -> Place {

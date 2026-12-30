@@ -4,11 +4,13 @@ use vde_toolkit::{
     Act, Caption, Cut, Element, Level, News, Reply, Typing, Weight,
     widgets::{Entry, Icon, named},
 };
+use vde_words::common;
 
 use crate::{
     Message, Rested,
     board::Seen,
     notice::{DEFAULT, Notice, REPLY, Urgency},
+    words,
 };
 
 const BETWEEN_ROWS: f32 = 6.0;
@@ -112,8 +114,8 @@ pub fn shown(cards: Vec<Card<'_>>, at_most: usize) -> (Vec<Card<'_>>, usize) {
 
 pub fn elements(seen: &[Seen], looked: &Looked<'_>) -> Vec<Element<Message>> {
     let (cards, waiting) = shown(laid_out(seen), looked.at_most);
-    let waits = (waiting > 0)
-        .then(|| Element::Waiting(named("waiting"), format!("{waiting} more waiting")));
+    let waits =
+        (waiting > 0).then(|| Element::Waiting(named("waiting"), words::more_waiting(waiting)));
     let drawn = cards.iter().map(|card| drawn(card, seen, looked));
 
     let mut all: Vec<Element<Message>> = waits.into_iter().chain(drawn).collect();
@@ -146,7 +148,7 @@ fn drawn(card: &Card<'_>, seen: &[Seen], looked: &Looked<'_>) -> Element<Message
                 Element::News(Box::new(News {
                     key,
                     under: older.len().min(2),
-                    more: Some(format!("{} more from {program}", older.len())),
+                    more: Some(words::more_from(older.len(), program)),
                     pressed: Some(Message::Open(program.to_owned())),
                     reply: None,
                     hovered: Some(Rc::new(move |is_there| {
@@ -170,10 +172,10 @@ fn opened(all: &[&Seen], seen: &[Seen], looked: &Looked<'_>) -> Element<Message>
         icon: all.iter().rev().find_map(|one| one.notice.badge.clone()),
         name: program.clone(),
         count: all.len(),
-        turn: Some(("Show less".to_owned(), None, Message::Fold)),
+        turn: Some((words::show_less().to_owned(), None, Message::Fold)),
         is_silenced: false,
         cleared: Message::Clear(ids),
-        told: format!("Clear all from {program}"),
+        told: words::clear_all_from(&program),
         hovered: Some(Rc::new(move |is_there| {
             Message::Rests(rested.clone(), is_there)
         })),
@@ -367,24 +369,28 @@ fn menu_of(notice: &Notice, seen: &[Seen]) -> vde_toolkit::Menus<Message> {
         let all = (of_the_program.len() > 1).then(|| {
             entry(
                 Icon::Broom,
-                format!("Clear all from {program}"),
+                words::clear_all_from(&program),
                 Message::Clear(of_the_program.clone()),
             )
         });
         let silence = (!program.is_empty()).then(|| {
             entry(
                 Icon::Hushed,
-                format!("Silence {program}"),
+                words::silence(&program),
                 Message::Silence(program.clone()),
             )
         });
 
-        let clears = std::iter::once(entry(Icon::Close, "Clear".to_owned(), Message::Dismiss(id)))
-            .chain(all)
-            .collect();
+        let clears = std::iter::once(entry(
+            Icon::Close,
+            words::clear().to_owned(),
+            Message::Dismiss(id),
+        ))
+        .chain(all)
+        .collect();
         let settings = entry(
             Icon::Settings,
-            "Notification settings".to_owned(),
+            words::notification_settings().to_owned(),
             Message::ShowTheSettings,
         );
 
@@ -415,9 +421,9 @@ fn level_of(notice: &Notice) -> Level {
         icon,
         percent: if is_off { 0 } else { percent },
         told: if is_off {
-            "Off".to_owned()
+            common::off().to_owned()
         } else {
-            format!("{percent} %")
+            words::level_share(percent)
         },
     }
 }
@@ -438,10 +444,10 @@ pub fn told_age(age: Duration) -> String {
     let seconds = age.as_secs();
 
     match seconds {
-        ..MINUTE => "now".to_owned(),
-        MINUTE..HOUR => format!("{} min", seconds / MINUTE),
-        HOUR..DAY => format!("{} h", seconds / HOUR),
-        _ => format!("{} d", seconds / DAY),
+        ..MINUTE => words::age_now().to_owned(),
+        MINUTE..HOUR => words::age_minutes(seconds / MINUTE),
+        HOUR..DAY => words::age_hours(seconds / HOUR),
+        _ => words::age_days(seconds / DAY),
     }
 }
 
