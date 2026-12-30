@@ -8,7 +8,7 @@ mod scene;
 mod sketched;
 
 pub use vde_text::{Fonts, Writing};
-pub use vde_vk::{Half, Paper};
+pub use vde_vk::{Depth, Half, Onto, Paper};
 
 pub use crate::{
     canvas::Canvas,

@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use vde_color::Display;
 use vde_core::{DeviceNumber, DmaBuf, Layout, Size};
-use vde_vk::{Adapter, Depth, Device, Instance, Kind, Paper, Pipelines};
+use vde_vk::{Adapter, Depth, Device, Instance, Kind, Onto, Paper, Pipelines};
 
 use crate::{
     canvas::Canvas,
@@ -73,23 +73,16 @@ impl Renderer {
     }
 
     pub fn canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {
-        Canvas::new(
-            &self.pipelines,
-            &self.letters,
-            &self.pictures,
-            size,
-            (modifiers, Depth::Eight),
-            display,
-        )
+        self.canvas_onto(Onto::plain(size), modifiers, display)
     }
 
-    pub fn deep_canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {
+    pub fn canvas_onto(&self, onto: Onto, modifiers: &[u64], display: &Display) -> Result<Canvas> {
         Canvas::new(
             &self.pipelines,
             &self.letters,
             &self.pictures,
-            size,
-            (modifiers, Depth::Ten),
+            onto,
+            modifiers,
             display,
         )
     }

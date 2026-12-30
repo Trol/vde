@@ -2733,6 +2733,7 @@ dependencies = [
  "wayland-client",
  "wayland-cursor",
  "wayland-protocols",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

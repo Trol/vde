@@ -1,21 +1,21 @@
 mod error;
+mod screens;
 
 use std::{env, path::PathBuf, process::ExitCode};
 
 use vde_config::{
-    Arranged, Buttons, Corner, Notifications, Opens, Panel, Part, Rest, Screen, Settings, Start,
-    Text, Varies,
+    Arranged, Buttons, Corner, Notifications, Opens, Panel, Part, Rest, Settings, Start, Text,
 };
 use vde_core::Edge;
 use vde_theme::Appearance;
 use vde_toolkit::{
     App, Desk, Element,
     render::Fonts,
-    wayland::{ScreenHere, screens_here},
+    wayland::screens_here,
     widgets::{Asked, Book, Control, Field, Icon, Number, Pick, Said, Section},
 };
 
-use crate::error::Result;
+use crate::{error::Result, screens::Named};
 
 const APPEARANCE: &str = "appearance";
 const EDGE: &str = "panel.edge";
@@ -45,11 +45,6 @@ const LOCKS: &str = "rest.locks";
 const LAYOUT: &str = "keyboard.layout";
 const VARIANT: &str = "keyboard.variant";
 const OPTIONS: &str = "keyboard.options";
-const SCALE: &str = "scale.";
-const CORRECTED: &str = "corrected.";
-const VARIES: &str = "varies.";
-const HDR: &str = "hdr.";
-const WHITE: &str = "white.";
 const USUAL_POINTER_SIZE: u32 = 24;
 
 const USUAL: &str = "The usual one";
@@ -70,11 +65,6 @@ const PARTS_BY_NAME: [(&str, Part); 6] = [
     ("signs", Part::Signs),
     ("day", Part::Day),
     ("time", Part::Time),
-];
-const PACES: [(&str, Varies); 3] = [
-    ("Filled by a window", Varies::WhenFilled),
-    ("Always", Varies::Always),
-    ("Never", Varies::Never),
 ];
 const CORNERS: [(&str, Corner); 6] = [
     ("Top left", Corner::TopLeft),
@@ -98,11 +88,6 @@ struct SettingsApp {
     choices: Choices,
     screens: Vec<Named>,
     is_kept: bool,
-}
-
-struct Named {
-    name: String,
-    label: &'static str,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -189,43 +174,8 @@ impl SettingsApp {
                     .map(str::to_owned)
                     .collect();
             }
-            _ => {
-                if let Some(screen) = key.strip_prefix(SCALE) {
-                    settings.screens.entry(screen.to_owned()).or_default().scale = match said {
-                        Said::Fraction(scale) if *scale > 0.0 => Some(*scale),
-                        _ => None,
-                    };
-                } else if let Some(screen) = key.strip_prefix(VARIES) {
-                    settings
-                        .screens
-                        .entry(screen.to_owned())
-                        .or_default()
-                        .varies = named(&PACES, text).unwrap_or_default();
-                } else if let Some(screen) = key.strip_prefix(CORRECTED) {
-                    settings
-                        .screens
-                        .entry(screen.to_owned())
-                        .or_default()
-                        .is_corrected = *said != Said::Yes(false);
-                } else if let Some(screen) = key.strip_prefix(HDR) {
-                    settings
-                        .screens
-                        .entry(screen.to_owned())
-                        .or_default()
-                        .is_hdr = *said == Said::Yes(true);
-                } else if let Some(screen) = key.strip_prefix(WHITE) {
-                    settings
-                        .screens
-                        .entry(screen.to_owned())
-                        .or_default()
-                        .white_nits = whole(Screen::USUAL_WHITE_NITS);
-                }
-            }
+            _ => screens::changed(settings, &self.screens, key, said),
         }
-    }
-
-    fn scale_of(&self, screen: &str) -> Option<f64> {
-        self.settings.screens.get(screen)?.scale
     }
 
     fn of_the_look(&self) -> Vec<Field> {
@@ -546,104 +496,6 @@ impl SettingsApp {
         .collect()
     }
 
-    fn of_the_screens(&self) -> impl Iterator<Item = Field> {
-        self.screens.iter().map(|screen| Field {
-            section: 4,
-            group: "Size",
-            ..Field::new(
-                &format!("{SCALE}{}", screen.name),
-                screen.label,
-                "How large everything on this screen is",
-                scale(self.scale_of(&screen.name)),
-                &scale(None),
-            )
-        })
-    }
-
-    fn of_the_paces(&self) -> impl Iterator<Item = Field> {
-        self.screens.iter().map(|screen| {
-            let varies = self
-                .settings
-                .screens
-                .get(&screen.name)
-                .map(|screen| screen.varies)
-                .unwrap_or_default();
-
-            Field {
-                section: 4,
-                group: "Pace",
-                ..Field::new(
-                    &format!("{VARIES}{}", screen.name),
-                    screen.label,
-                    "When it waits for the pictures of a game, where it can",
-                    choice(&PACES, varies),
-                    &choice(&PACES, Varies::default()),
-                )
-            }
-        })
-    }
-
-    fn of_the_colours(&self) -> impl Iterator<Item = Field> {
-        self.screens.iter().map(|screen| {
-            let is_corrected = self
-                .settings
-                .screens
-                .get(&screen.name)
-                .is_none_or(|screen| screen.is_corrected);
-
-            Field {
-                section: 4,
-                group: "Colours",
-                ..Field::new(
-                    &format!("{CORRECTED}{}", screen.name),
-                    screen.label,
-                    "Colours as they are meant. Without it they are as the screen makes \
-                     them, and a game that fills it is shown sooner",
-                    Control::switch(is_corrected),
-                    &Control::switch(true),
-                )
-            }
-        })
-    }
-
-    fn of_the_light(&self) -> impl Iterator<Item = Field> {
-        self.screens.iter().flat_map(|screen| {
-            const WHITES: (u32, u32) = (80, 500);
-
-            let wished = self.settings.screens.get(&screen.name);
-            let is_hdr = wished.is_some_and(|screen| screen.is_hdr);
-            let white = wished.map_or(Screen::USUAL_WHITE_NITS, |screen| screen.white_nits);
-            let nits = |count| number(count, WHITES, "nits");
-
-            let switch = Field::new(
-                &format!("{HDR}{}", screen.name),
-                screen.label,
-                "Light far brighter than white, for films and games made for it, where \
-                 the screen can",
-                Control::switch(is_hdr),
-                &Control::switch(false),
-            );
-            let brightness = is_hdr.then(|| {
-                Field::new(
-                    &format!("{WHITE}{}", screen.name),
-                    "White",
-                    "How bright a white page is while the screen shows HDR",
-                    nits(white),
-                    &nits(Screen::USUAL_WHITE_NITS),
-                )
-            });
-
-            [Some(switch), brightness]
-                .into_iter()
-                .flatten()
-                .map(|field| Field {
-                    section: 4,
-                    group: "HDR",
-                    ..field
-                })
-        })
-    }
-
     fn of_rest(&self) -> impl Iterator<Item = Field> {
         let Rest {
             darkens_after,
@@ -670,7 +522,7 @@ impl SettingsApp {
         ]
         .into_iter()
         .map(|field| Field {
-            section: 4,
+            section: screens::SECTION,
             group: "Rest",
             ..field
         })
@@ -741,11 +593,7 @@ impl Book for SettingsApp {
             ("Panel", Icon::Window, vec!["Place", "Windows", "Parts"]),
             ("Start menu", Icon::Start, vec!["Menu"]),
             ("Notifications", Icon::Bell, vec!["Shown"]),
-            (
-                "Screens",
-                Icon::Maximize,
-                vec!["Size", "Colours", "HDR", "Pace", "Rest"],
-            ),
+            ("Screens", Icon::Maximize, screens::groups(&self.screens)),
             ("Keyboard", Icon::Keys, vec!["Layout"]),
         ]
         .into_iter()
@@ -764,10 +612,7 @@ impl Book for SettingsApp {
             .chain(self.of_the_panel())
             .chain(self.of_the_menu())
             .chain(self.of_notifications())
-            .chain(self.of_the_screens())
-            .chain(self.of_the_colours())
-            .chain(self.of_the_light())
-            .chain(self.of_the_paces())
+            .chain(screens::fields(&self.settings, &self.screens))
             .chain(self.of_rest())
             .chain(self.of_the_keyboard())
             .collect()
@@ -822,21 +667,6 @@ impl App for SettingsApp {
 
             Asked::Leave => desk.close(),
             Asked::Copy { .. } | Asked::Press { .. } => {}
-        }
-    }
-}
-
-impl Named {
-    fn of(screen: ScreenHere) -> Self {
-        let label = if screen.model.is_empty() {
-            screen.name.clone()
-        } else {
-            format!("{} ({})", screen.model, screen.name)
-        };
-
-        Self {
-            name: screen.name,
-            label: Box::leak(label.into_boxed_str()),
         }
     }
 }
@@ -921,29 +751,6 @@ fn choice<T: Copy + PartialEq>(options: &[(&'static str, T)], chosen: T) -> Cont
     )
 }
 
-fn scale(chosen: Option<f64>) -> Control {
-    const SCALES: [(&str, f64); 5] = [
-        ("Fitting", 0.0),
-        ("100 %", 1.0),
-        ("125 %", 1.25),
-        ("150 %", 1.5),
-        ("200 %", 2.0),
-    ];
-
-    let away = |scale: f64| (scale - chosen.unwrap_or_default()).abs();
-    let at = (0..SCALES.len())
-        .min_by(|first, second| away(SCALES[*first].1).total_cmp(&away(SCALES[*second].1)))
-        .unwrap_or_default();
-
-    Control::Choice(
-        SCALES
-            .iter()
-            .map(|(name, scale)| (*name, Said::Fraction(*scale)))
-            .collect(),
-        at,
-    )
-}
-
 fn main() -> ExitCode {
     vde_core::outcome("vde-settings", done())
 }
@@ -966,6 +773,7 @@ mod tests {
     use vde_theme::Appearance;
     use vde_toolkit::{
         App, Desk,
+        wayland::ScreenHere,
         widgets::{Asked, Book, Said},
     };
 
@@ -978,10 +786,10 @@ mod tests {
         let mut app = SettingsApp {
             settings: Settings::default(),
             choices: Choices::default(),
-            screens: vec![Named {
+            screens: vec![Named::of(ScreenHere {
                 name: "DP-1".to_owned(),
-                label: "Screen",
-            }],
+                ..ScreenHere::default()
+            })],
             is_kept: false,
         };
         let mut desk = Desk::default();
@@ -1044,7 +852,7 @@ mod tests {
         app.change(LAYOUT, &text(" us,it "));
         app.change(OPTIONS, &text("ctrl:nocaps, ,compose:ralt"));
 
-        assert_eq!(app.scale_of("DP-1"), Some(1.5));
+        assert_eq!(app.settings.screens["DP-1"].scale, Some(1.5));
         assert_eq!(app.settings.keyboard.layout.as_deref(), Some("us,it"));
         assert_eq!(
             app.settings.keyboard.options,
@@ -1055,7 +863,7 @@ mod tests {
         app.change(LAYOUT, &Said::AsMade);
         app.change(OPTIONS, &text(""));
 
-        assert_eq!(app.scale_of("DP-1"), None);
+        assert_eq!(app.settings.screens["DP-1"].scale, None);
         assert_eq!(app.settings.keyboard, Settings::default().keyboard);
     }
 }

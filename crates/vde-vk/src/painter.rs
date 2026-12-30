@@ -6,7 +6,7 @@ use std::{
 };
 
 use ash::{prelude::VkResult, vk};
-use vde_core::{DmaBuf, Seen, Size};
+use vde_core::{DmaBuf, Seen, Size, Turn};
 
 use crate::{
     device::{Depth, Opened, extent_of},
@@ -127,13 +127,13 @@ pub(crate) type Use = (
     u32,
 );
 
-pub(crate) struct Turn {
+pub(crate) struct Change {
     pub image: vk::Image,
     pub from: Use,
     pub to: Use,
 }
 
-impl Turn {
+impl Change {
     pub fn record(turns: &[Self], raw: &ash::Device, commands: vk::CommandBuffer) {
         let barriers: Vec<_> = turns
             .iter()
@@ -170,9 +170,26 @@ impl Paper {
 }
 
 #[derive(Clone, Copy)]
-enum Onto<'a> {
+enum Target<'a> {
     Half(Half),
     Paper(&'a Rc<Paper>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Onto {
+    pub size: Size,
+    pub depth: Depth,
+    pub turn: Turn,
+}
+
+impl Onto {
+    pub const fn plain(size: Size) -> Self {
+        Self {
+            size,
+            depth: Depth::Eight,
+            turn: Turn::Upright,
+        }
+    }
 }
 
 pub struct Painter {
@@ -190,21 +207,16 @@ pub struct Painter {
     held: Vec<Rc<Texture>>,
     paper: Option<Rc<Paper>>,
     read: Option<Mapped>,
-    size: Size,
-    depth: Depth,
+    onto: Onto,
     pipelines: Rc<Pipelines>,
 }
 
 impl Painter {
-    pub fn new(
-        pipelines: &Rc<Pipelines>,
-        size: Size,
-        modifiers: &[u64],
-        depth: Depth,
-    ) -> Result<Self> {
+    pub fn new(pipelines: &Rc<Pipelines>, onto: Onto, modifiers: &[u64]) -> Result<Self> {
         let opened = &pipelines.opened;
-        let extent = extent_of(size)?;
-        let half = || Image::to_show(opened, extent, modifiers, depth);
+        let extent = extent_of(onto.size)?;
+        let upright = extent_of(onto.turn.size(onto.size))?;
+        let half = || Image::to_show(opened, extent, modifiers, onto.depth);
 
         let mut painter = Self {
             pool: vk::CommandPool::null(),
@@ -214,15 +226,14 @@ impl Painter {
             finished: vk::Fence::null(),
             done: vk::Semaphore::null(),
             quads: Mapped::of(opened, FIRST_QUADS * size_of::<Laid>(), For::Quads)?,
-            light: Image::of_light(opened, extent)?,
+            light: Image::of_light(opened, upright)?,
             halves: [half()?, half()?],
             painted: None,
             is_drawing: false,
             held: Vec::new(),
             paper: None,
             read: None,
-            size,
-            depth,
+            onto,
             pipelines: Rc::clone(pipelines),
         };
 
@@ -233,7 +244,7 @@ impl Painter {
     }
 
     pub fn exported(&self, half: Half) -> Result<DmaBuf> {
-        self.half(half).exported(self.size, self.depth)
+        self.half(half).exported(self.onto.size, self.onto.depth)
     }
 
     pub fn paint(
@@ -243,7 +254,7 @@ impl Painter {
         cut: &Cut,
         onto: Half,
     ) -> Result<Option<OwnedFd>> {
-        let done = self.paint_on(strokes, correction, cut, Onto::Half(onto))?;
+        let done = self.paint_on(strokes, correction, cut, Target::Half(onto))?;
 
         self.painted = Some(onto);
         Ok(done)
@@ -256,15 +267,15 @@ impl Painter {
         cut: &Cut,
         paper: &Rc<Paper>,
     ) -> Result<Option<OwnedFd>> {
-        if paper.image.extent != self.light.extent {
+        if paper.image.extent != self.shown_extent() {
             return Err(Error::OtherSize);
         }
 
-        self.paint_on(strokes, correction, cut, Onto::Paper(paper))
+        self.paint_on(strokes, correction, cut, Target::Paper(paper))
     }
 
     pub fn reads_back(&mut self) -> Result<()> {
-        let extent = self.light.extent;
+        let extent = self.shown_extent();
         let length = extent.width as usize * extent.height as usize * BYTES_OF_A_PIXEL;
 
         self.read = Some(Mapped::of(self.opened(), length, For::ReadingBack)?);
@@ -281,7 +292,7 @@ impl Painter {
         strokes: &[Stroke<'_>],
         correction: &Correction,
         cut: &Cut,
-        onto: Onto<'_>,
+        onto: Target<'_>,
     ) -> Result<Option<OwnedFd>> {
         let pictures = strokes.iter().filter_map(Stroke::texture);
 
@@ -314,8 +325,8 @@ impl Painter {
         self.hold(&quads)?;
         self.held = held;
         self.paper = match onto {
-            Onto::Half(_) => None,
-            Onto::Paper(paper) => Some(Rc::clone(paper)),
+            Target::Half(_) => None,
+            Target::Paper(paper) => Some(Rc::clone(paper)),
         };
 
         self.draw(strokes, correction, cut, onto)
@@ -329,7 +340,7 @@ impl Painter {
 
         self.wait()?;
 
-        let extent = self.light.extent;
+        let extent = self.shown_extent();
         let length = extent.width as usize * extent.height as usize * BYTES_OF_A_PIXEL;
         let read = Mapped::of(self.opened(), length, For::ReadingBack)?;
 
@@ -453,7 +464,7 @@ impl Painter {
         strokes: &[Stroke<'_>],
         correction: &Correction,
         cut: &Cut,
-        onto: Onto<'_>,
+        onto: Target<'_>,
     ) -> VkResult<Option<OwnedFd>> {
         let family = self.opened().family;
         let nothing = (
@@ -487,8 +498,8 @@ impl Painter {
             family,
         );
         let (shown, seen) = match onto {
-            Onto::Half(half) => (self.half(half).raw, self.half(half).view),
-            Onto::Paper(paper) => (paper.image.raw, paper.image.view),
+            Target::Half(half) => (self.half(half).raw, self.half(half).view),
+            Target::Paper(paper) => (paper.image.raw, paper.image.view),
         };
         let light = self.light.raw;
 
@@ -500,23 +511,23 @@ impl Painter {
         borrowed.sort_unstable();
         borrowed.dedup();
 
-        let mut begins = vec![Turn {
+        let mut begins = vec![Change {
             image: light,
             from: nothing,
             to: drawn,
         }];
-        let mut ends = vec![Turn {
+        let mut ends = vec![Change {
             image: shown,
             from: if self.read.is_some() { sent } else { drawn },
             to: handed_over,
         }];
 
-        begins.extend(borrowed.iter().map(|image| Turn {
+        begins.extend(borrowed.iter().map(|image| Change {
             image: *image,
             from: handed_over,
             to: read,
         }));
-        ends.extend(borrowed.iter().map(|image| Turn {
+        ends.extend(borrowed.iter().map(|image| Change {
             image: *image,
             from: read,
             to: handed_over,
@@ -524,43 +535,50 @@ impl Painter {
 
         self.begin()?;
         self.constants(correction, cut);
+        self.look_at(self.light.extent);
         self.turn(&begins);
         self.pass(
-            self.light.view,
+            (self.light.view, self.light.extent),
             vk::AttachmentLoadOp::CLEAR,
             if cut.is_see_through { 0.0 } else { 1.0 },
             || self.stroke(strokes),
         );
         self.turn(&[
-            Turn {
+            Change {
                 image: light,
                 from: drawn,
                 to: read,
             },
-            Turn {
+            Change {
                 image: shown,
                 from: nothing,
                 to: drawn,
             },
         ]);
-        self.pass(seen, vk::AttachmentLoadOp::DONT_CARE, 1.0, || {
-            let depth = match onto {
-                Onto::Half(_) => self.depth,
-                Onto::Paper(_) => Depth::Eight,
-            };
+        self.look_at(self.shown_extent());
+        self.pass(
+            (seen, self.shown_extent()),
+            vk::AttachmentLoadOp::DONT_CARE,
+            1.0,
+            || {
+                let depth = match onto {
+                    Target::Half(_) => self.onto.depth,
+                    Target::Paper(_) => Depth::Eight,
+                };
 
-            self.fill(
-                match depth {
-                    Depth::Eight => self.pipelines.screen,
-                    Depth::Ten => self.pipelines.deep_screen,
-                },
-                3,
-                0..1,
-            )
-        });
+                self.fill(
+                    match depth {
+                        Depth::Eight => self.pipelines.screen,
+                        Depth::Ten => self.pipelines.deep_screen,
+                    },
+                    3,
+                    0..1,
+                )
+            },
+        );
 
         if let Some(read) = &self.read {
-            self.turn(&[Turn {
+            self.turn(&[Change {
                 image: shown,
                 from: drawn,
                 to: sent,
@@ -584,9 +602,8 @@ impl Painter {
         }
     }
 
-    fn constants(&self, correction: &Correction, cut: &Cut) {
+    fn look_at(&self, extent: vk::Extent2D) {
         let raw = &self.opened().raw;
-        let extent = self.light.extent;
         let viewport = vk::Viewport {
             width: extent.width as f32,
             height: extent.height as f32,
@@ -597,6 +614,13 @@ impl Painter {
         unsafe {
             raw.cmd_set_viewport(self.commands, 0, &[viewport]);
             raw.cmd_set_scissor(self.commands, 0, &[extent.into()]);
+        }
+    }
+
+    fn constants(&self, correction: &Correction, cut: &Cut) {
+        let raw = &self.opened().raw;
+
+        unsafe {
             raw.cmd_bind_descriptor_sets(
                 self.commands,
                 vk::PipelineBindPoint::GRAPHICS,
@@ -610,18 +634,24 @@ impl Painter {
                 self.pipelines.layout,
                 SEEN_BY_BOTH,
                 0,
-                Look::new(extent, correction, cut).bytes(),
+                Look::new(self.light.extent, correction, cut, self.onto.turn).bytes(),
             );
         }
     }
 
-    fn turn(&self, turns: &[Turn]) {
-        Turn::record(turns, &self.opened().raw, self.commands);
+    const fn shown_extent(&self) -> vk::Extent2D {
+        let [first, _] = &self.halves;
+
+        first.extent
+    }
+
+    fn turn(&self, turns: &[Change]) {
+        Change::record(turns, &self.opened().raw, self.commands);
     }
 
     fn pass(
         &self,
-        onto: vk::ImageView,
+        (onto, extent): (vk::ImageView, vk::Extent2D),
         begins: vk::AttachmentLoadOp,
         alpha: f32,
         draws: impl FnOnce(),
@@ -640,7 +670,7 @@ impl Painter {
             .store_op(vk::AttachmentStoreOp::STORE)
             .clear_value(black)];
         let asked = vk::RenderingInfo::default()
-            .render_area(self.light.extent.into())
+            .render_area(extent.into())
             .layer_count(1)
             .color_attachments(&attached);
 
@@ -775,7 +805,7 @@ impl Painter {
 
     fn send_back(&self, image: vk::Image, into: &Mapped) {
         let whole = vk::BufferImageCopy::default()
-            .image_extent(self.light.extent.into())
+            .image_extent(self.shown_extent().into())
             .image_subresource(vk::ImageSubresourceLayers {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
                 mip_level: 0,
@@ -811,14 +841,14 @@ impl Painter {
         );
 
         self.begin()?;
-        self.turn(&[Turn {
+        self.turn(&[Change {
             image,
             from: shown,
             to: read,
         }]);
 
         self.send_back(image, into);
-        self.turn(&[Turn {
+        self.turn(&[Change {
             image,
             from: read,
             to: shown,
@@ -846,9 +876,9 @@ impl Drop for Painter {
 mod tests {
     use std::{io, rc::Rc};
 
-    use vde_core::{DmaBuf, Seen, Size, Turn, Turned};
+    use vde_core::{DmaBuf, Point, Rect, Seen, Size, Turn, Turned};
 
-    use super::{Half, Painter, Stroke};
+    use super::{Half, Onto, Painter, Stroke};
     use crate::{
         Adapter, Correction, Curve, Cut, Depth, Device, Error, Instance, Paint, Pipelines, Quad,
         Texture,
@@ -887,7 +917,7 @@ mod tests {
     fn painter_with(device: &Device, pipelines: &Rc<Pipelines>) -> Painter {
         let modifiers = device.modifiers(SIZE, Depth::Eight).unwrap();
 
-        Painter::new(pipelines, SIZE, &modifiers, Depth::Eight).unwrap()
+        Painter::new(pipelines, Onto::plain(SIZE), &modifiers).unwrap()
     }
 
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 3] {
@@ -981,11 +1011,11 @@ mod tests {
         let flat = Size { height: 0, ..SIZE };
 
         assert!(matches!(
-            Painter::new(&pipelines, SIZE, &[], Depth::Eight),
+            Painter::new(&pipelines, Onto::plain(SIZE), &[]),
             Err(Error::NoCommonLayout)
         ));
         assert!(matches!(
-            Painter::new(&pipelines, flat, &[DmaBuf::LINEAR], Depth::Eight),
+            Painter::new(&pipelines, Onto::plain(flat), &[DmaBuf::LINEAR]),
             Err(Error::NoSuchSize { height: 0, .. })
         ));
         assert!(matches!(
@@ -1313,5 +1343,51 @@ mod tests {
         assert!(in_shadow == 0 && (20..128).contains(&shadow));
         assert_eq!(at(1, 1), (0, 0));
         assert!(at(16, 8).0 < 8);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_screen_that_was_turned_is_given_its_picture_turned_back() {
+        let device = device();
+        let pipelines = Pipelines::new(&device).unwrap();
+        let modifiers = device.modifiers(SIZE, Depth::Eight).unwrap();
+        let mark = Rect::new(2, 5, 3, 1);
+
+        for turn in [
+            Turn::Upright,
+            Turn::Quarter,
+            Turn::Half,
+            Turn::ThreeQuarters,
+        ] {
+            let onto = Onto {
+                turn,
+                ..Onto::plain(SIZE)
+            };
+            let mut painter = Painter::new(&pipelines, onto, &modifiers).unwrap();
+
+            painter
+                .paint(
+                    &[quad([2.0, 5.0, 3.0, 1.0], [1.0; 4], 0.0)],
+                    &AS_IT_IS,
+                    &WHOLE,
+                    Half::First,
+                )
+                .unwrap();
+
+            let pixels = painter.pixels().unwrap().unwrap();
+            let place = turn.area(mark, turn.size(SIZE));
+
+            for y in 0..SIZE.height {
+                for x in 0..SIZE.width {
+                    let is_marked = place.holds(Point { x, y });
+
+                    assert_eq!(
+                        pixel(&pixels, x as usize, y as usize)[0] == u8::MAX,
+                        is_marked,
+                        "{turn:?} {x} {y}"
+                    );
+                }
+            }
+        }
     }
 }

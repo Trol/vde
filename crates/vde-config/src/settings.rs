@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 use vde_core::Edge;
 use vde_theme::Appearance;
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    screens::Screen,
+};
 
 pub const VERSION: u32 = 1;
 
@@ -21,27 +24,6 @@ pub struct Keyboard {
     pub layout: Option<String>,
     pub variant: String,
     pub options: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-pub struct Screen {
-    pub scale: Option<f64>,
-    pub varies: Varies,
-    #[serde(rename = "corrected")]
-    pub is_corrected: bool,
-    #[serde(rename = "hdr")]
-    pub is_hdr: bool,
-    pub white_nits: u32,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Varies {
-    #[default]
-    WhenFilled,
-    Always,
-    Never,
 }
 
 #[derive(Deserialize)]
@@ -212,22 +194,6 @@ pub struct Settings {
     pub notifications: Notifications,
     pub rest: Rest,
     pub files: Files,
-}
-
-impl Screen {
-    pub const USUAL_WHITE_NITS: u32 = 203;
-}
-
-impl Default for Screen {
-    fn default() -> Self {
-        Self {
-            scale: None,
-            varies: Varies::default(),
-            is_corrected: true,
-            is_hdr: false,
-            white_nits: Self::USUAL_WHITE_NITS,
-        }
-    }
 }
 
 impl Default for Files {

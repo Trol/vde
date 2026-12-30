@@ -10,7 +10,7 @@ use drm::control::{
 use vde_core::{DmaBuf, Point, Rect, Size};
 
 use crate::{
-    card::Connector,
+    card::{Connector, Mode},
     error::{Error, Result},
     glow::Glow,
     node::{NOTHING, Node, Properties},
@@ -81,6 +81,7 @@ pub struct Output {
     of_plane: Properties,
     size: (u16, u16),
     mode: u64,
+    place: usize,
     takes_modifiers: bool,
     is_lit: bool,
     varies: Option<bool>,
@@ -94,7 +95,7 @@ impl Output {
         node: &Rc<Node>,
         route: Route,
         connector: Connector,
-        mode: &drm::control::Mode,
+        (place, mode): (usize, &drm::control::Mode),
         read: Read,
         pointer: Option<PointerPlane>,
     ) -> io::Result<Self> {
@@ -108,6 +109,7 @@ impl Output {
             deep_modifiers: read.deeply,
             taken_as_they_are: read.as_they_are,
             size: mode.size(),
+            place,
             mode: node.create_property_blob(mode)?.into(),
             is_lit: false,
             varies: None,
@@ -120,6 +122,14 @@ impl Output {
 
     pub const fn crtc(&self) -> crtc::Handle {
         self.route.crtc
+    }
+
+    pub const fn place(&self) -> usize {
+        self.place
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.connector.modes[self.place]
     }
 
     pub fn size(&self) -> Size {
@@ -210,6 +220,7 @@ impl Output {
 
         other.of_connector.value(LINK) != LOST
             && self.connector == other.connector
+            && self.place == other.place
             && self.route == other.route
     }
 

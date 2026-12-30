@@ -6,6 +6,7 @@ mod compositor;
 mod dragging;
 mod drawn;
 mod filling;
+mod heads;
 mod idle;
 mod knobs;
 mod launcher;
@@ -92,6 +93,7 @@ use wayland_protocols::{
 };
 use wayland_protocols_wlr::{
     layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1,
+    output_management::v1::server::zwlr_output_manager_v1::ZwlrOutputManagerV1,
     screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
 };
 use wayland_server::{
@@ -110,6 +112,7 @@ use self::{
     colours::Preferring,
     dragging::Dragging,
     drawn::{Advised, Assembled},
+    heads::Heads,
     idle::Idle,
     launcher::Launchers,
     locking::Locking,
@@ -130,6 +133,7 @@ pub use self::{
     capture::{Capture, View},
     drawn::{Drawn, Gpu},
     filling::Stale,
+    heads::{Head, HeadMode, HeadShown},
     pacing::Beat,
     parts::Guest,
     presented::Due,
@@ -223,6 +227,7 @@ pub struct Shell {
     screens: Vec<Screen>,
     arranged: Vec<String>,
     gone: Vec<(Duration, GlobalId)>,
+    heads: Heads,
     assembled: Assembled,
     forgotten: Vec<SurfaceId>,
     discarded: Vec<u64>,
@@ -266,6 +271,7 @@ impl Shell {
         const INHIBITS: u32 = 1;
         const LOCKS: u32 = 1;
         const COLOURS: u32 = 3;
+        const HEADS: u32 = 4;
 
         handle.create_global::<Self, WlCompositor, ()>(COMPOSITOR, ());
         handle.create_global::<Self, WlSubcompositor, ()>(SUBCOMPOSITOR, ());
@@ -293,6 +299,7 @@ impl Shell {
         handle.create_global::<Self, WpFractionalScaleManagerV1, ()>(SCALES, ());
 
         handle.create_global::<Self, WpColorManagerV1, ()>(COLOURS, ());
+        handle.create_global::<Self, ZwlrOutputManagerV1, ()>(HEADS, ());
         handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
         handle.create_global::<Self, ExtIdleNotifierV1, ()>(IDLE, ());
         handle.create_global::<Self, ExtSessionLockManagerV1, ()>(LOCKS, ());
@@ -331,6 +338,7 @@ impl Shell {
             screens: Vec::new(),
             arranged: Vec::new(),
             gone: Vec::new(),
+            heads: Heads::default(),
             assembled: HashMap::new(),
             forgotten: Vec::new(),
             discarded: Vec::new(),

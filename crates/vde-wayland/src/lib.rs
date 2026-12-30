@@ -39,7 +39,7 @@ pub use crate::{
     knobs::{Knob, Knobs},
     open_windows::{OpenWindow, OpenWindows},
     popup::Spot,
-    screens::{ScreenHere, screens_here},
+    screens::{ModeHere, ScreenHere, screens_here},
     state::{LINES_A_NOTCH, PIXELS_A_LINE},
     station::{Screen, Station},
     summons::{Bell, Choosing, Summons},

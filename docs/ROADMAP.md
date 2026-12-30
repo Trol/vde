@@ -18,8 +18,8 @@ seen answer sooner goes first.
 - [M] `vde-input`: pointer acceleration, touchpads and their gestures in pure Rust.
 - [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] The keyboard layout of the machine's console taken where the settings name none.
-- [M] The resolution and refresh of a screen, where it stands beside the others, how it is turned and which one is the
-  main one, chosen in the settings.
+- [S] Pictures taken over `wlr-screencopy-v1` of a screen that is turned, given the way the screen itself lies.
+- [S] Screens arranged by dragging them, and what cannot be seen on one taken back by itself after a while.
 - [M] `vde-toolkit`: what is dragged between programs, taken and given by an application.
 - [S] `vde-toolkit`: text fields of several lines.
 

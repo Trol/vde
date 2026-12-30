@@ -2,6 +2,7 @@ mod capture;
 mod clipboard;
 mod colours;
 mod filling;
+mod heads;
 mod idle;
 mod knobs;
 mod launcher;
@@ -27,7 +28,7 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Scale, Seen, Size};
+use vde_core::{DeviceNumber, DmaBuf, Layout, Point, Rect, Scale, Seen, Size, Turn};
 use vde_input::{Input, Keys};
 use vde_kms::{Card, Timeline, Timelines, cards};
 use vde_protocol::client::vde_shell_surface_v1::VdeShellSurfaceV1;
@@ -150,6 +151,7 @@ struct Heard {
     locks: Vec<locking::Locked>,
     listed: Vec<ExtForeignToplevelHandleV1>,
     coloured: colours::Coloured,
+    managed: heads::Managed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,6 +224,9 @@ fn screen(name: &str, factor: f64) -> Shown {
         },
         scale: Scale::nearest(factor).unwrap(),
         period: Duration::from_millis(10),
+        turned: Turn::Upright,
+        stands: None,
+        is_main: false,
     }
 }
 

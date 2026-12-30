@@ -1,4 +1,5 @@
 use vde_color::{Chromaticity, Display};
+use vde_config::WishedMode;
 use vde_core::{Scale, Size};
 use vde_edid::{Edid, HdrLight};
 use vde_kms::{Connector, Mode};
@@ -49,9 +50,39 @@ impl Colours {
     }
 }
 
+pub fn best_mode(modes: &[Mode], wished: Option<WishedMode>, refused: &[Mode]) -> Option<usize> {
+    let hertz = |mode: &Mode| 1.0 / mode.period.as_secs_f64().max(f64::MIN_POSITIVE);
+    let usable = || {
+        modes
+            .iter()
+            .enumerate()
+            .filter(|(_, mode)| !refused.contains(mode))
+    };
+    let usual = modes.first()?;
+    let (size, aim) = wished
+        .filter(|wished| usable().any(|(_, mode)| wished.is_asked_of((mode.width, mode.height))))
+        .map_or(((usual.width, usual.height), None), |wished| {
+            ((wished.width, wished.height), wished.hertz)
+        });
+    let away = |mode: &Mode| match aim {
+        Some(aim) => (hertz(mode) - aim).abs(),
+        None => -hertz(mode),
+    };
+
+    usable()
+        .filter(|(_, mode)| (mode.width, mode.height) == size)
+        .min_by(|(_, first), (_, second)| {
+            first
+                .is_interlaced
+                .cmp(&second.is_interlaced)
+                .then(away(first).total_cmp(&away(second)))
+        })
+        .or_else(|| usable().next())
+        .map(|(at, _)| at)
+}
+
 impl Screen {
-    pub fn on(connector: &Connector) -> Option<Self> {
-        let mode = *connector.modes.first()?;
+    pub fn on(connector: &Connector, mode: Mode) -> Option<Self> {
         let edid = connector.edid.as_deref().map(Edid::parsed);
         let colours = Colours::of(edid.as_ref());
         let edid = edid.and_then(Result::ok);
@@ -90,7 +121,7 @@ mod tests {
     use vde_kms::{Connector, Mode};
     use vde_pace::Refresh;
 
-    use super::{Assumption, Colours, Screen};
+    use super::{Assumption, Colours, Screen, best_mode};
 
     const PERIOD: Duration = Duration::from_nanos(16_683_350);
 
@@ -101,6 +132,7 @@ mod tests {
             modes: vec![Mode {
                 width: 1920,
                 height: 1080,
+                is_interlaced: false,
                 hertz: 60,
                 period: PERIOD,
             }],
@@ -121,12 +153,48 @@ mod tests {
         ];
 
         for (edid, assumption) in ways {
-            let screen = Screen::on(&connector(edid)).unwrap();
+            let connector = connector(edid);
+            let screen = Screen::on(&connector, connector.modes[0]).unwrap();
 
             assert_eq!(screen.colours, Colours::Assumed(assumption));
             assert_eq!(screen.colours.display(), Display::SRGB);
             assert_eq!(screen.scale, Scale::ONE);
             assert_eq!(Some(screen.refresh), Refresh::fixed(PERIOD));
         }
+    }
+
+    #[test]
+    fn the_fastest_refresh_of_the_own_size_is_taken_unless_another_is_wished_for() {
+        let mode = |width, hertz: u32, is_interlaced| Mode {
+            width,
+            height: 1080,
+            is_interlaced,
+            hertz,
+            period: Duration::from_secs(1) / hertz,
+        };
+        let modes = [
+            mode(1920, 60, false),
+            mode(1920, 144, false),
+            mode(1920, 240, true),
+            mode(1280, 300, false),
+        ];
+        let best = |wished: Option<&str>, refused: &[usize]| {
+            let refused: Vec<Mode> = refused.iter().map(|at| modes[*at]).collect();
+
+            best_mode(
+                &modes,
+                wished.map(|wished| wished.parse().unwrap()),
+                &refused,
+            )
+        };
+
+        assert_eq!(best(None, &[]), Some(1));
+        assert_eq!(best(None, &[1]), Some(0));
+        assert_eq!(best(None, &[0, 1, 2]), Some(3));
+        assert_eq!(best(None, &[0, 1, 2, 3]), None);
+        assert_eq!(best(Some("1920x1080@59.94"), &[]), Some(0));
+        assert_eq!(best(Some("1280x1080"), &[]), Some(3));
+        assert_eq!(best(Some("7680x4320@60"), &[]), Some(1));
+        assert_eq!(best_mode(&[], None, &[]), None);
     }
 }

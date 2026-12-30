@@ -1,9 +1,9 @@
 use std::os::fd::{AsFd, OwnedFd};
 
 use vde_color::{Described, Display};
-use vde_core::{DmaBuf, Point, Rect, Seen, Size};
+use vde_core::{DmaBuf, Point, Rect, Seen, Size, Turn};
 use vde_kms::{Laid, Output, Picture, Pointing};
-use vde_render::{Canvas, Framed, Half, Image, Picture as Drawn, Renderer, Scene};
+use vde_render::{Canvas, Framed, Half, Image, Onto, Picture as Drawn, Renderer, Scene};
 
 use crate::error::{Error, Result};
 
@@ -28,6 +28,8 @@ pub struct Above {
     first: Picture,
     second: Picture,
     front: Half,
+    turn: Turn,
+    whole: Size,
     largest: Size,
     drawn: Option<Kind>,
     at: Option<Point>,
@@ -62,11 +64,20 @@ impl Pointed {
 }
 
 impl Above {
-    pub fn on(output: &Output, renderer: &Renderer, display: &Display) -> Result<Option<Self>> {
+    pub fn on(
+        output: &Output,
+        renderer: &Renderer,
+        display: &Display,
+        turn: Turn,
+    ) -> Result<Option<Self>> {
         let Some(largest) = output.largest_pointer() else {
             return Ok(None);
         };
-        let canvas = renderer.canvas(largest, &output.modifiers_of_a_pointer(), display)?;
+        let onto = Onto {
+            turn,
+            ..Onto::plain(largest)
+        };
+        let canvas = renderer.canvas_onto(onto, &output.modifiers_of_a_pointer(), display)?;
         let picture = |half| {
             let exported = canvas.exported(half)?;
 
@@ -81,7 +92,9 @@ impl Above {
             second: picture(Half::Second)?,
             canvas,
             front: Half::default(),
-            largest,
+            turn,
+            whole: turn.size(output.size()),
+            largest: turn.size(largest),
             drawn: None,
             at: None,
         }))
@@ -153,7 +166,16 @@ impl Above {
                     },
                     ready: next.ready.as_ref().map(AsFd::as_fd),
                 },
-                origin,
+                origin: self
+                    .turn
+                    .area(
+                        Rect {
+                            origin,
+                            size: self.largest,
+                        },
+                        self.whole,
+                    )
+                    .origin,
             },
         }
     }

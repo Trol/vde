@@ -1,3 +1,5 @@
+use crate::geometry::{Point, Rect, Size};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Turn {
     #[default]
@@ -13,9 +15,42 @@ pub struct Turned {
     pub turn: Turn,
 }
 
+impl Turn {
+    pub const fn lies_on_its_side(self) -> bool {
+        matches!(self, Self::Quarter | Self::ThreeQuarters)
+    }
+
+    pub const fn size(self, Size { width, height }: Size) -> Size {
+        if self.lies_on_its_side() {
+            Size {
+                width: height,
+                height: width,
+            }
+        } else {
+            Size { width, height }
+        }
+    }
+
+    pub const fn area(self, Rect { origin, size }: Rect, whole: Size) -> Rect {
+        let right = whole.width - origin.x - size.width;
+        let bottom = whole.height - origin.y - size.height;
+        let (x, y) = match self {
+            Self::Upright => (origin.x, origin.y),
+            Self::Quarter => (origin.y, right),
+            Self::Half => (right, bottom),
+            Self::ThreeQuarters => (bottom, origin.x),
+        };
+
+        Rect {
+            origin: Point { x, y },
+            size: self.size(size),
+        }
+    }
+}
+
 impl Turned {
     pub const fn lies_on_its_side(self) -> bool {
-        matches!(self.turn, Turn::Quarter | Turn::ThreeQuarters)
+        self.turn.lies_on_its_side()
     }
 
     fn found(self, [across, down]: [f64; 2]) -> [f64; 2] {
@@ -67,6 +102,26 @@ impl Seen {
 #[cfg(test)]
 mod tests {
     use super::{Seen, Turn, Turned};
+    use crate::{Rect, Size};
+
+    #[test]
+    fn a_place_on_a_turned_screen_is_found_where_its_picture_is() {
+        let whole = Size {
+            width: 80,
+            height: 100,
+        };
+        let corner = Rect::new(60, 10, 20, 5);
+        let places = [
+            (Turn::Upright, corner),
+            (Turn::Quarter, Rect::new(10, 0, 5, 20)),
+            (Turn::Half, Rect::new(0, 85, 20, 5)),
+            (Turn::ThreeQuarters, Rect::new(85, 60, 5, 20)),
+        ];
+
+        for (turn, place) in places {
+            assert_eq!(turn.area(corner, whole), place, "{turn:?}");
+        }
+    }
 
     const ALL: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
 

@@ -7,7 +7,7 @@ use crate::{
     device::{Opened, extent_of},
     error::{Error, Op, Result},
     memory::{For, Image, Mapped},
-    painter::Turn,
+    painter::Change,
     pipelines::Pipelines,
 };
 
@@ -178,8 +178,8 @@ impl Sender {
             raw.begin_command_buffer(self.commands, &once)?;
         }
 
-        Turn::record(
-            &[Turn {
+        Change::record(
+            &[Change {
                 image,
                 from: before,
                 to: written,
@@ -190,8 +190,8 @@ impl Sender {
         unsafe {
             raw.cmd_copy_buffer_to_image(self.commands, from, image, written.0, &[part]);
         }
-        Turn::record(
-            &[Turn {
+        Change::record(
+            &[Change {
                 image,
                 from: written,
                 to: read,

@@ -17,6 +17,7 @@ vde-protocol = { workspace = true, features = ["client"] }
 wayland-client.workspace = true
 wayland-cursor.workspace = true
 wayland-protocols = { workspace = true, features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { workspace = true, features = ["client"] }
 
 [lints]
 workspace = true

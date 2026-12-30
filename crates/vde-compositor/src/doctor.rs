@@ -7,7 +7,7 @@ use vde_vk::{Adapter, Instance};
 
 use crate::{
     error::{Error, Result},
-    screen::{Colours, Screen},
+    screen::{Colours, Screen, best_mode},
 };
 
 pub fn report() -> Result<()> {
@@ -63,7 +63,10 @@ fn screens() -> bool {
     match connectors() {
         Ok(connectors) => {
             for connector in connectors.iter().filter(|found| found.is_connected) {
-                match Screen::on(connector) {
+                let shown = best_mode(&connector.modes, None, &[])
+                    .and_then(|at| Screen::on(connector, connector.modes[at]));
+
+                match shown {
                     Some(screen) => describe(&connector.name, &screen),
                     None => println!("screen    {} without a mode", connector.name),
                 }

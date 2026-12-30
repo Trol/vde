@@ -1,7 +1,7 @@
 use std::{ffi::CStr, io::Cursor, rc::Rc};
 
 use ash::vk;
-use vde_core::Seen;
+use vde_core::{Seen, Turn};
 
 use crate::{
     device::{Depth, Device, Opened},
@@ -172,10 +172,11 @@ pub(crate) struct Look {
     window: [f32; 4],
     window_corner: f32,
     is_see_through: u32,
+    turn: u32,
 }
 
 impl Look {
-    pub const fn new(extent: vk::Extent2D, correction: &Correction, cut: &Cut) -> Self {
+    pub const fn new(extent: vk::Extent2D, correction: &Correction, cut: &Cut, turn: Turn) -> Self {
         let [[a, b, c], [d, e, f], [g, h, i]] = correction.rows;
         let (curve, parameter) = match correction.curve {
             Curve::Srgb => (0, 0.0),
@@ -191,6 +192,12 @@ impl Look {
             window: cut.window,
             window_corner: cut.corner,
             is_see_through: cut.is_see_through as u32,
+            turn: match turn {
+                Turn::Upright => 0,
+                Turn::Quarter => 1,
+                Turn::Half => 2,
+                Turn::ThreeQuarters => 3,
+            },
         }
     }
 

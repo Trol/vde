@@ -9,7 +9,8 @@ use std::{
 
 use rustix::fs::makedev;
 use vde_core::{DeviceNumber, Layout, Point, Rect, Size};
-use vde_kms::{Card, Output, Picture as Shown};
+use vde_edid::Edid;
+use vde_kms::{Card, Connector, Found, Mode, Output, Picture as Shown};
 use vde_render::{Framed, Image, Picture, Renderer, Scene};
 use vde_seat::{Control, DeviceId, Taken};
 
@@ -18,12 +19,15 @@ use crate::{
     captures::Captures,
     error::{Error, Result},
     monitor::{AsItIs, Course, Monitor, Whole, Wishes},
+    screen::best_mode,
     shapes::Shaped,
     shell::{
-        Attached, Beat, Buffer, Drawn, Gpu, Look, Placed, Pointer, Rows, Shell, Stale, SurfaceId,
-        View, Written,
+        Attached, Beat, Buffer, Drawn, Gpu, Head, HeadMode, HeadShown, Look, Placed, Pointer, Rows,
+        Shell, Stale, SurfaceId, View, Written,
     },
 };
+
+const MOST_TRIES: usize = 4;
 
 struct Kept {
     number: u64,
@@ -41,6 +45,9 @@ pub struct Graphics {
     imported: HashMap<u64, Option<Picture>>,
     as_they_are: HashMap<u64, Option<Rc<Shown>>>,
     captures: Captures,
+    dark: Vec<Connector>,
+    refused: HashMap<String, Vec<Mode>>,
+    looks_again: bool,
     is_ours: bool,
     rests: bool,
     last_number: u64,
@@ -328,11 +335,28 @@ impl Graphics {
                     kept.push(monitor);
                 }
 
-                Err(Error::Kms(error)) => tracing::warn!(
-                    screen = monitor.output().connector.name,
-                    error = &error as &dyn std::error::Error,
-                    "a screen goes dark"
-                ),
+                Err(Error::Kms(error)) => {
+                    let mode = monitor.output().mode();
+
+                    tracing::warn!(
+                        screen = monitor.name(),
+                        ?mode,
+                        error = &error as &dyn std::error::Error,
+                        "a screen goes dark"
+                    );
+
+                    if !monitor.was_ever_lit() {
+                        let refused = self.refused.entry(monitor.name().to_owned()).or_default();
+
+                        refused.push(mode);
+
+                        if refused.len() >= MOST_TRIES || !error.is_for_want_of_another_mode() {
+                            refused.clone_from(&monitor.output().connector.modes);
+                        }
+                    }
+
+                    self.looks_again = true;
+                }
 
                 Err(error) => return Err(error),
             }
@@ -439,7 +463,7 @@ impl Graphics {
         let whole = View {
             screen: monitor.name().to_owned(),
             area: Rect {
-                size: monitor.output().size(),
+                size: monitor.size(),
                 ..Rect::default()
             },
             only: None,
@@ -565,7 +589,7 @@ impl Graphics {
             size,
         };
         let whole = Rect {
-            size: monitor.output().size(),
+            size: monitor.size(),
             ..Rect::default()
         };
 
@@ -578,22 +602,18 @@ impl Graphics {
         })
     }
 
-    pub fn look_at_the_screens(&mut self, wishes: &Wishes) -> Result<bool> {
+    pub fn find_the_screens(&self, wishes: &Wishes) -> Result<Found> {
+        Ok(found_on(&self.card, wishes, &self.refused)?)
+    }
+
+    pub fn take_up(&mut self, Found { outputs, dark }: Found, wishes: &Wishes) -> Result<bool> {
         let mut before = std::mem::take(&mut self.monitors);
         let mut has_changed = false;
-        let outputs = match self.card.outputs() {
-            Ok(outputs) => outputs,
-
-            Err(error) => {
-                self.monitors = before;
-                return Err(error.into());
-            }
-        };
 
         for output in outputs {
-            let known = before
-                .iter()
-                .position(|monitor| monitor.output().is_the_same_as(&output));
+            let known = before.iter().position(|monitor| {
+                monitor.output().is_the_same_as(&output) && monitor.is_as_wished(wishes)
+            });
 
             if let Some(at) = known {
                 self.monitors.push(before.remove(at));
@@ -608,7 +628,8 @@ impl Graphics {
             tracing::info!(screen = gone.name(), "a screen is gone");
         }
 
-        has_changed |= !before.is_empty();
+        has_changed |= !before.is_empty() || self.dark != dark;
+        self.dark = dark;
         drop(before);
 
         if has_changed {
@@ -617,6 +638,21 @@ impl Graphics {
         }
 
         Ok(has_changed)
+    }
+
+    pub fn looks_again(&mut self) -> bool {
+        std::mem::take(&mut self.looks_again)
+    }
+
+    pub fn forgets_what_was_refused(&mut self) {
+        self.refused.clear();
+    }
+
+    pub fn heads(&self) -> impl Iterator<Item = Head> {
+        self.monitors
+            .iter()
+            .map(|monitor| head_of(&monitor.output().connector, Some(monitor.head())))
+            .chain(self.dark.iter().map(|dark| head_of(dark, None)))
     }
 
     fn clear(&mut self) -> Result<()> {
@@ -633,7 +669,7 @@ impl Graphics {
 
     fn over(taken: Taken, path: &Path, wishes: &Wishes) -> Result<Self> {
         let card = Card::given(path, taken.fd);
-        let outputs = card.outputs()?;
+        let Found { outputs, dark } = found_on(&card, wishes, &HashMap::new())?;
         let renderer = Renderer::open(Some(card.number()?))?;
         let mut monitors = Vec::new();
 
@@ -656,6 +692,9 @@ impl Graphics {
             imported: HashMap::new(),
             as_they_are: HashMap::new(),
             captures: Captures::default(),
+            dark,
+            refused: HashMap::new(),
+            looks_again: false,
             is_ours: false,
             rests: false,
             last_number: 0,
@@ -666,6 +705,49 @@ impl Graphics {
         }
 
         Ok(graphics)
+    }
+}
+
+fn found_on(
+    card: &Card,
+    wishes: &Wishes,
+    refused: &HashMap<String, Vec<Mode>>,
+) -> vde_kms::Result<Found> {
+    card.outputs(&|connector| {
+        let wished = wishes.on(&connector.name);
+        let refused = refused.get(&connector.name).map_or(&[][..], Vec::as_slice);
+
+        best_mode(&connector.modes, wished.mode, refused)
+            .filter(|_| wished.is_on || wishes.lights_all)
+    })
+}
+
+fn head_of(connector: &Connector, shown: Option<HeadShown>) -> Head {
+    const MILLIHERTZ_IN_NANOS: u128 = 1_000_000_000_000;
+
+    Head {
+        name: connector.name.clone(),
+        model: connector
+            .edid
+            .as_deref()
+            .and_then(|edid| Edid::parsed(edid).ok())
+            .and_then(|edid| edid.name),
+        millimetres: connector.millimetres,
+        modes: connector
+            .modes
+            .iter()
+            .map(|mode| HeadMode {
+                size: Size {
+                    width: mode.width.into(),
+                    height: mode.height.into(),
+                },
+                millihertz: MILLIHERTZ_IN_NANOS
+                    .checked_div(mode.period.as_nanos())
+                    .and_then(|millihertz| i32::try_from(millihertz).ok())
+                    .unwrap_or_default(),
+            })
+            .collect(),
+        shown,
     }
 }
 

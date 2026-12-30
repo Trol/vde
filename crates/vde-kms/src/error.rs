@@ -64,6 +64,16 @@ pub enum Error {
 }
 
 impl Error {
+    pub fn is_for_want_of_another_mode(&self) -> bool {
+        matches!(
+            self,
+            Self::Commit { source, .. } if !matches!(
+                source.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+            )
+        )
+    }
+
     pub fn is_for_want_of_the_screen(&self) -> bool {
         matches!(
             self,

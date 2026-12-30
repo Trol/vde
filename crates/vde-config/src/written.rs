@@ -6,13 +6,14 @@ use std::{
 
 use serde::Serialize;
 use toml_edit::{Array, DocumentMut, Item, Table, Value, ser::ValueSerializer};
-use vde_core::Edge;
+use vde_core::{Edge, Turn};
 use vde_theme::Appearance;
 
 use crate::{
     Settings, VERSION,
     error::{Error, Result},
-    settings::{Screen, Varies, place},
+    screens::{Screen, Varies, turning},
+    settings::place,
 };
 
 impl Settings {
@@ -219,18 +220,34 @@ impl Settings {
             let white = Some(i64::from(screen.white_nits))
                 .filter(|white| *white != i64::from(Screen::USUAL_WHITE_NITS))
                 .map(Value::from);
-            let is_needed = [&scale, &varies, &is_corrected, &is_hdr, &white]
-                .into_iter()
-                .any(Option::is_some);
+            let turned = turning::NAMES
+                .iter()
+                .find(|(turn, _)| *turn == screen.turned)
+                .filter(|(turn, _)| *turn != Turn::default())
+                .map(|(_, name)| Value::from(*name));
+            let told = [
+                ("on", unless_usual(&screen.is_on, &true)),
+                ("main", unless_usual(&screen.is_main, &false)),
+                ("mode", screen.mode.map(|mode| mode.to_string().into())),
+                (
+                    "stands",
+                    screen.stands.as_ref().map(|place| place.to_string().into()),
+                ),
+                ("turned", turned),
+                ("scale", scale),
+                ("varies", varies),
+                ("corrected", is_corrected),
+                ("hdr", is_hdr),
+                ("white-nits", white),
+            ];
+            let is_needed = told.iter().any(|(_, value)| value.is_some());
 
             if let Some(table) = table_in(file.as_table_mut(), "screens", is_needed)
                 && let Some(table) = table_in(table, name, is_needed)
             {
-                put(table, "scale", scale);
-                put(table, "varies", varies);
-                put(table, "corrected", is_corrected);
-                put(table, "hdr", is_hdr);
-                put(table, "white-nits", white);
+                for (key, value) in told {
+                    put(table, key, value);
+                }
             }
         }
 
@@ -324,7 +341,7 @@ const fn name_of_an_edge(edge: Edge) -> &'static str {
 mod tests {
     use std::{collections::BTreeMap, env, fs, path::PathBuf, process};
 
-    use vde_core::Edge;
+    use vde_core::{Edge, Turn};
     use vde_theme::Appearance;
 
     use crate::{
@@ -360,6 +377,11 @@ mod tests {
             screens: BTreeMap::from([(
                 "DP-1".to_owned(),
                 Screen {
+                    is_on: false,
+                    is_main: true,
+                    mode: Some("2560x1440@165".parse().unwrap()),
+                    stands: Some("left-of DP-2".parse().unwrap()),
+                    turned: Turn::Quarter,
                     scale: Some(1.5),
                     varies: Varies::Always,
                     is_corrected: false,

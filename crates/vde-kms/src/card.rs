@@ -29,6 +29,7 @@ const PRIMARY_NODE: &str = "card";
 pub struct Mode {
     pub width: u16,
     pub height: u16,
+    pub is_interlaced: bool,
     pub hertz: u32,
     pub period: Duration,
 }
@@ -40,6 +41,7 @@ impl Mode {
         Self {
             width,
             height,
+            is_interlaced: mode.flags().contains(ModeFlags::INTERLACE),
             hertz: mode.vrefresh(),
             period: period_of(mode),
         }
@@ -66,6 +68,11 @@ struct Screen {
     info: connector::Info,
     connector: Connector,
     possible: Vec<usize>,
+}
+
+pub struct Found {
+    pub outputs: Vec<Output>,
+    pub dark: Vec<Connector>,
 }
 
 pub struct Card {
@@ -133,7 +140,7 @@ impl Card {
             .map_err(failed)
     }
 
-    pub fn outputs(&self) -> Result<Vec<Output>> {
+    pub fn outputs(&self, chosen: &dyn Fn(&Connector) -> Option<usize>) -> Result<Found> {
         for wanted in [ClientCapability::UniversalPlanes, ClientCapability::Atomic] {
             self.node
                 .set_client_capability(wanted, true)
@@ -143,7 +150,8 @@ impl Card {
                 })?;
         }
 
-        self.found_outputs().map_err(self.node.connectors_failed())
+        self.found_outputs(chosen)
+            .map_err(self.node.connectors_failed())
     }
 
     pub fn clear_for(&self, outputs: &[&Output]) -> Result<()> {
@@ -173,10 +181,19 @@ impl Card {
             .collect())
     }
 
-    fn found_outputs(&self) -> io::Result<Vec<Output>> {
+    fn found_outputs(&self, chosen: &dyn Fn(&Connector) -> Option<usize>) -> io::Result<Found> {
         let handles = self.node.resource_handles()?;
         let crtcs = handles.crtcs();
-        let screens = self.screens(&handles)?;
+        let (lit, dark): (Vec<_>, Vec<_>) = self
+            .screens(&handles)?
+            .into_iter()
+            .map(|screen| (chosen(&screen.connector), screen))
+            .partition(|(mode, _)| mode.is_some());
+        let mut dark: Vec<Connector> = dark
+            .into_iter()
+            .map(|(_, screen)| screen.connector)
+            .collect();
+        let (modes, screens): (Vec<_>, Vec<_>) = lit.into_iter().unzip();
         let possible: Vec<_> = screens
             .iter()
             .map(|screen| screen.possible.clone())
@@ -186,15 +203,14 @@ impl Card {
         let mut pointers = self.planes(&handles, PlaneType::Cursor)?;
         let mut outputs = Vec::new();
 
-        for (screen, place) in screens.into_iter().zip(paired(&possible)) {
-            let (Some(place), Some(mode)) = (place, screen.info.modes().first()) else {
-                continue;
-            };
-            let crtc = crtcs[place];
-            let Some(plane) = planes
+        for ((screen, mode), place) in screens.into_iter().zip(modes).zip(paired(&possible)) {
+            let mode = mode.and_then(|at| Some((at, screen.info.modes().get(at)?)));
+            let crtc = place.map(|place| crtcs[place]);
+            let plane = planes
                 .iter()
-                .position(|(_, lies_on)| lies_on.contains(&crtc))
-            else {
+                .position(|(_, lies_on)| crtc.is_some_and(|crtc| lies_on.contains(&crtc)));
+            let (Some((at, mode)), Some(crtc), Some(plane)) = (mode, crtc, plane) else {
+                dark.push(screen.connector);
                 continue;
             };
             let (plane, _) = planes.swap_remove(plane);
@@ -211,7 +227,7 @@ impl Card {
                     plane,
                 },
                 screen.connector,
-                mode,
+                (at, mode),
                 Read {
                     usually: self.layouts_of(plane, DmaBuf::XRGB8888)?,
                     deeply: self
@@ -223,7 +239,7 @@ impl Card {
             )?);
         }
 
-        Ok(outputs)
+        Ok(Found { outputs, dark })
     }
 
     fn screens(&self, handles: &drm::control::ResourceHandles) -> io::Result<Vec<Screen>> {

@@ -1,9 +1,9 @@
 use std::{any::Any, collections::HashMap, os::fd::OwnedFd, rc::Rc};
 
 use vde_color::{Described, Display, Matrix, Primaries, RollOff, Signal, Transfer};
-use vde_core::{DmaBuf, Rect, Rgba, Size};
+use vde_core::{DmaBuf, Rect, Rgba};
 use vde_vk::{
-    Colours, Correction, Curve, Cut, Depth, Half, Paint, Painter, Paper, Pipelines, Stroke, Texture,
+    Colours, Correction, Curve, Cut, Half, Onto, Paint, Painter, Paper, Pipelines, Stroke, Texture,
 };
 
 use crate::{
@@ -31,8 +31,8 @@ impl Canvas {
         pipelines: &Rc<Pipelines>,
         letters: &Rc<Letters>,
         pictures: &Rc<Pictures>,
-        size: Size,
-        (modifiers, depth): (&[u64], Depth),
+        onto: Onto,
+        modifiers: &[u64],
         display: &Display,
     ) -> Result<Self> {
         let into_light = Primaries::BT709
@@ -40,7 +40,7 @@ impl Canvas {
             .ok_or(Error::NoCorrection)?;
 
         Ok(Self {
-            painter: Painter::new(pipelines, size, modifiers, depth)?,
+            painter: Painter::new(pipelines, onto, modifiers)?,
             correction: correction_for(display)?,
             room: display.room(),
             into_light,
@@ -330,7 +330,7 @@ mod tests {
 
     use vde_color::{Chromaticity, Described, Display, Nits, Primaries, RollOff, Signal, Transfer};
     use vde_core::{DmaBuf, Rect, Rgb, Rgba, Seen, Size};
-    use vde_vk::Half;
+    use vde_vk::{Depth, Half, Onto};
     use vde_widgets::{Gaps, Icon, Lettered, Shape, Size as Written, Tint, Word};
 
     use crate::{Error, Image, Quad, Renderer, Scene, Sketched};
@@ -881,7 +881,12 @@ mod tests {
 
         let renderer = Renderer::open(None).unwrap();
         let mut canvas = if display.is_hdr() {
-            renderer.deep_canvas(SIZE, LINEAR, display).unwrap()
+            let onto = Onto {
+                depth: Depth::Ten,
+                ..Onto::plain(SIZE)
+            };
+
+            renderer.canvas_onto(onto, LINEAR, display).unwrap()
         } else {
             renderer.canvas(SIZE, LINEAR, display).unwrap()
         };

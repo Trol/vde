@@ -13,7 +13,7 @@ pub use crate::{
     device::{Depth, Device},
     error::{Error, Op, Result},
     instance::Instance,
-    painter::{Half, Painter, Paper, Stroke},
+    painter::{Half, Onto, Painter, Paper, Stroke},
     pipelines::{Colours, Correction, Curve, Cut, Paint, Pipelines, Quad, Signal},
     texture::Texture,
     version::{BASELINE, Version},

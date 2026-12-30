@@ -1,15 +1,17 @@
 use std::time::Duration;
 
 use vde_color::Described;
-use vde_core::{Point, Rect, Scale, Size};
+use vde_config::{Side, Stands};
+use vde_core::{Point, Rect, Scale, Size, Turn};
+use vde_wm::{Beside, Stand, Standing, stood};
 use wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_v1::ZxdgOutputV1;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
     backend::{ClientId, GlobalId},
-    protocol::wl_output::{self, Mode, Subpixel, Transform, WlOutput},
+    protocol::wl_output::{self, Mode, Subpixel, WlOutput},
 };
 
-use super::{Shell, manners, pacing::Beat};
+use super::{Shell, heads::transform_of, manners, pacing::Beat};
 
 const NAMED_SINCE: u32 = 4;
 pub const DONE_SINCE: u32 = 2;
@@ -21,6 +23,9 @@ pub struct Shown {
     pub size: Size,
     pub scale: Scale,
     pub period: Duration,
+    pub turned: Turn,
+    pub stands: Option<Stands>,
+    pub is_main: bool,
 }
 
 #[derive(Debug)]
@@ -32,6 +37,29 @@ pub struct Screen {
     pub beat: Option<Beat>,
     pub colours: (u64, Described),
     global: GlobalId,
+}
+
+impl Shown {
+    fn standing(&self) -> Standing<'_> {
+        Standing {
+            name: &self.name,
+            size: self.scale.covered(self.size),
+            stands: match &self.stands {
+                None => Stand::InTurn,
+                Some(Stands::At(point)) => Stand::At(*point),
+
+                Some(Stands::Beside(side, other)) => Stand::Beside(
+                    match side {
+                        Side::Left => Beside::Left,
+                        Side::Right => Beside::Right,
+                        Side::Above => Beside::Above,
+                        Side::Below => Beside::Below,
+                    },
+                    other,
+                ),
+            },
+        }
+    }
 }
 
 impl Screen {
@@ -61,8 +89,10 @@ impl Screen {
             size,
             period,
             scale,
+            turned,
             ..
         } = &self.shown;
+        let native = turned.size(*size);
         let millihertz = 1_000_000_000_000_u128
             .checked_div(period.as_nanos())
             .and_then(|millihertz| i32::try_from(millihertz).ok())
@@ -76,12 +106,12 @@ impl Screen {
             Subpixel::Unknown,
             String::new(),
             model.clone().unwrap_or_default(),
-            Transform::Normal,
+            transform_of(*turned),
         );
         output.mode(
             Mode::Current | Mode::Preferred,
-            size.width,
-            size.height,
+            native.width,
+            native.height,
             millihertz,
         );
 
@@ -101,20 +131,22 @@ impl Shell {
             }
         }
 
-        screens.sort_by_key(|shown| self.arranged.iter().position(|name| *name == shown.name));
+        screens.sort_by_key(|shown| {
+            let place = self.arranged.iter().position(|name| *name == shown.name);
+
+            (!shown.is_main, place)
+        });
+
+        let standing: Vec<Standing<'_>> = screens.iter().map(Shown::standing).collect();
+        let areas = stood(&standing);
 
         let mut before = std::mem::take(&mut self.screens);
         let places_before: Vec<(String, Rect)> = before.iter().map(Screen::place).collect();
-        let mut left = 0;
 
-        for shown in screens {
-            let Size { width, height } = shown.scale.covered(shown.size);
-            let area = Rect::new(left, 0, width, height);
+        for (shown, area) in screens.into_iter().zip(areas) {
             let known = before.iter().position(|screen| {
                 (&screen.shown.name, &screen.shown.model) == (&shown.name, &shown.model)
             });
-
-            left = area.right();
 
             let screen = match known {
                 Some(at) => {
@@ -166,6 +198,7 @@ impl Shell {
         );
         self.point_where_it_is();
         self.tell_windows();
+        self.tell_the_heads();
     }
 
     pub(super) fn forget_the_screens_long_gone(&mut self) {

@@ -16,6 +16,7 @@ struct Look
     float4 window;
     float window_corner;
     uint is_see_through;
+    uint turn;
 };
 
 static const float3 BRIGHTNESS = float3(0.2627, 0.6780, 0.0593);
@@ -24,6 +25,10 @@ static const uint FLAT = 0;
 static const uint EDGE = 1;
 static const uint SHADE = 2;
 static const uint LIGHT = 3;
+
+static const uint QUARTER = 1;
+static const uint HALF = 2;
+static const uint THREE_QUARTERS = 3;
 
 static const uint SRGB = 0;
 static const uint GAMMA = 1;
@@ -311,10 +316,26 @@ float4 screen_corner(uint vertex : SV_VulkanVertexID) : SV_Position
     return float4(float2(vertex & 1, vertex >> 1) * 4.0 - 1.0, 0.0, 1.0);
 }
 
+int2 upright(int2 shown)
+{
+    int2 last = int2(look.size) - 1;
+
+    if (look.turn == QUARTER)
+        return int2(last.x - shown.y, shown.x);
+
+    if (look.turn == HALF)
+        return last - shown;
+
+    if (look.turn == THREE_QUARTERS)
+        return int2(shown.y, last.y - shown.x);
+
+    return shown;
+}
+
 [shader("fragment")]
 float4 screen_pixel(float4 position : SV_Position) : SV_Target
 {
-    float4 found = light.Load(int3(int2(position.xy), 0));
+    float4 found = light.Load(int3(upright(int2(position.xy)), 0));
     float alpha = look.is_see_through != 0 ? found.a : 1.0;
 
     if (alpha <= 0.0)

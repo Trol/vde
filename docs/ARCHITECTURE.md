@@ -59,6 +59,11 @@ anew. A screen that only changed stays the same one to programs. Its windows go 
 with it, unless they were moved meanwhile, and the panel goes to the first screen there is. Where the last one goes,
 as many do when they are switched off, everything stays where it was until one comes.
 
+**A screen shows its own size as fast as it goes**, unless the settings name another mode, and one that a card refuses is
+not asked for again. Screens stand in a row or where the settings put them, `stood` works it out, and the main one has
+the panel. The last pass turns the picture for a screen that was turned. A screen that is off is lit all the same where
+no other is there. `wlr-output-management-v1` tells programs of all this and lets them change it until the settings do.
+
 **There is always a way out.** With logind in control the kernel no longer switches consoles, so the compositor
 hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session. Alt+Tab, Alt+F4 and the Super key are heard
 there too. While windows are switched nobody is typed into.

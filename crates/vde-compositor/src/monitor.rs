@@ -1,17 +1,17 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::BTreeMap,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     rc::Rc,
     time::Duration,
 };
 
 use vde_color::{Described, Display, Primaries};
-use vde_config::Varies;
-use vde_core::{Rect, Rgba, Scale, Size};
+use vde_config::{Screen as Wished, Stands, Varies};
+use vde_core::{Rect, Rgba, Scale, Size, Turn};
 use vde_edid::HdrLight;
 use vde_kms::{Crtc, Glow, Laid, Output, Picture, Pointing};
 use vde_pace::Refresh;
-use vde_render::{Canvas, Half, Quad, Renderer, Scene};
+use vde_render::{Canvas, Depth, Half, Onto, Quad, Renderer, Scene};
 
 use crate::{
     above::{Above, Next, Pointed},
@@ -19,38 +19,45 @@ use crate::{
     rhythm::Rhythm,
     screen::Screen,
     shapes::{Pointers, Shapes},
-    shell::{Attached, Due, Shown},
+    shell::{Attached, Due, HeadShown, Shown},
 };
 
 pub struct Wishes {
     pub ground: Rgba,
-    pub scales: HashMap<String, Scale>,
     pub pointer: Pointers,
-    pub varies: HashMap<String, Varies>,
-    pub uncorrected: HashSet<String>,
-    pub whites: HashMap<String, f64>,
+    pub screens: BTreeMap<String, Wished>,
+    pub lights_all: bool,
 }
 
 impl Wishes {
     fn display_on(&self, screen: &str, told: Display, hdr: Option<HdrLight>) -> Display {
         const USUAL_MOST_NITS: f64 = 400.0;
 
-        if let (Some(white), Some(hdr)) = (self.whites.get(screen), hdr) {
+        let wished = self.on(screen);
+
+        if let Some(hdr) = hdr.filter(|_| wished.is_hdr) {
             Display::hdr(
                 told.primaries,
-                *white,
+                f64::from(wished.white_nits.max(1)),
                 hdr.least_nits.unwrap_or_default(),
                 hdr.most_nits.unwrap_or(USUAL_MOST_NITS),
             )
-        } else if self.uncorrected.contains(screen) {
+        } else if !wished.is_corrected {
             Display::SRGB
         } else {
             told
         }
     }
 
-    fn varies_on(&self, screen: &str) -> Varies {
-        self.varies.get(screen).copied().unwrap_or_default()
+    fn scale_on(&self, screen: &str, fitting: Scale) -> Scale {
+        self.on(screen)
+            .scale
+            .and_then(Scale::nearest)
+            .unwrap_or(fitting)
+    }
+
+    pub fn on(&self, screen: &str) -> Wished {
+        self.screens.get(screen).cloned().unwrap_or_default()
     }
 }
 
@@ -61,13 +68,18 @@ struct Easel {
 }
 
 impl Easel {
-    fn on(output: &Output, renderer: &Renderer, display: &Display) -> Result<Self> {
-        let size = output.size();
-        let canvas = if display.is_hdr() {
-            renderer.deep_canvas(size, &output.deep_modifiers, display)?
+    fn on(output: &Output, renderer: &Renderer, display: &Display, turn: Turn) -> Result<Self> {
+        let (depth, modifiers) = if display.is_hdr() {
+            (Depth::Ten, &output.deep_modifiers)
         } else {
-            renderer.canvas(size, &output.modifiers, display)?
+            (Depth::Eight, &output.modifiers)
         };
+        let onto = Onto {
+            size: output.size(),
+            depth,
+            turn,
+        };
+        let canvas = renderer.canvas_onto(onto, modifiers, display)?;
         let picture = |half| Ok::<_, Error>(output.picture(&canvas.exported(half)?)?);
 
         Ok(Self {
@@ -104,6 +116,10 @@ pub struct Monitor {
     pub scale: Scale,
     pub shapes: Shapes,
     easel: Easel,
+    turn: Turn,
+    was_ever_lit: bool,
+    stands: Option<Stands>,
+    is_main: bool,
     front: Half,
     ground: Rgba,
     fitting: Scale,
@@ -129,7 +145,9 @@ pub struct Monitor {
 
 impl Monitor {
     pub fn on(mut output: Output, renderer: &Renderer, wishes: &Wishes) -> Result<Self> {
-        let screen = Screen::on(&output.connector).ok_or(Error::NoRefresh)?;
+        let mode = output.mode();
+        let screen = Screen::on(&output.connector, mode).ok_or(Error::NoRefresh)?;
+        let wished = wishes.on(&output.connector.name);
         let refresh = Refresh::fixed(screen.mode.period).ok_or(Error::NoRefresh)?;
         let colours = screen.colours.display();
         let hdr = screen
@@ -139,12 +157,9 @@ impl Monitor {
 
         output.glows(glow_of(&display).as_ref())?;
 
-        let scale = wishes
-            .scales
-            .get(&output.connector.name)
-            .copied()
-            .unwrap_or(screen.scale);
-        let above = Above::on(&output, renderer, &display).unwrap_or_else(|error| {
+        let turn = wished.turned;
+        let scale = wishes.scale_on(&output.connector.name, screen.scale);
+        let above = Above::on(&output, renderer, &display, turn).unwrap_or_else(|error| {
             tracing::warn!(
                 screen = output.connector.name,
                 error = &error as &dyn std::error::Error,
@@ -157,7 +172,11 @@ impl Monitor {
             rhythm: Rhythm::new(refresh),
             scale,
             shapes: Shapes::of(&wishes.pointer, scale),
-            easel: Easel::on(&output, renderer, &display)?,
+            easel: Easel::on(&output, renderer, &display, turn)?,
+            turn,
+            was_ever_lit: false,
+            stands: wished.stands,
+            is_main: wished.is_main,
             front: Half::default(),
             ground: wishes.ground,
             fitting: screen.scale,
@@ -165,7 +184,7 @@ impl Monitor {
             period: screen.mode.period,
             fixed: refresh,
             variable: Some(screen.refresh).filter(|refresh| refresh.varies()),
-            varies: wishes.varies_on(&output.connector.name),
+            varies: wished.varies,
             is_filled: false,
             varies_now: None,
             waiting: Due::default(),
@@ -183,16 +202,15 @@ impl Monitor {
     }
 
     pub fn heed(&mut self, wishes: &Wishes, renderer: &Renderer) {
-        let scale = wishes
-            .scales
-            .get(self.name())
-            .copied()
-            .unwrap_or(self.fitting);
+        let wished = wishes.on(self.name());
+        let scale = wishes.scale_on(self.name(), self.fitting);
 
         self.shapes.heed(&wishes.pointer, scale);
         self.scale = scale;
         self.ground = wishes.ground;
-        self.varies = wishes.varies_on(self.name());
+        self.varies = wished.varies;
+        self.stands = wished.stands;
+        self.is_main = wished.is_main;
         self.choose_a_refresh();
         self.was_hdr_refused = false;
         self.correct_for(
@@ -233,7 +251,7 @@ impl Monitor {
         if display.is_hdr() == self.display.is_hdr() {
             self.easel.canvas.corrects_for(display)?;
         } else {
-            let easel = Easel::on(&self.output, renderer, display)?;
+            let easel = Easel::on(&self.output, renderer, display, self.turn)?;
 
             self.darken()?;
             self.easel = easel;
@@ -256,7 +274,7 @@ impl Monitor {
     }
 
     pub fn takes_pictures_as_they_are(&self) -> bool {
-        self.display == Display::SRGB || self.display.is_hdr()
+        self.turn == Turn::Upright && (self.display == Display::SRGB || self.display.is_hdr())
     }
 
     pub fn is_filled(&mut self, is_filled: bool) {
@@ -323,18 +341,42 @@ impl Monitor {
         self.period
     }
 
+    pub fn size(&self) -> Size {
+        self.turn.size(self.output.size())
+    }
+
+    pub const fn was_ever_lit(&self) -> bool {
+        self.was_ever_lit
+    }
+
+    pub fn is_as_wished(&self, wishes: &Wishes) -> bool {
+        self.turn == wishes.on(self.name()).turned
+    }
+
+    pub fn head(&self) -> HeadShown {
+        HeadShown {
+            mode: self.output.place(),
+            turned: self.turn,
+            scale: self.scale,
+            varies: self.variable.is_some() && self.varies != Varies::Never,
+        }
+    }
+
     pub fn shown(&self) -> Shown {
         Shown {
             name: self.name().to_owned(),
             model: self.model.clone(),
-            size: self.output.size(),
+            size: self.size(),
             scale: self.scale,
             period: self.period,
+            turned: self.turn,
+            stands: self.stands.clone(),
+            is_main: self.is_main,
         }
     }
 
     pub fn ground(&self) -> Scene {
-        let Size { width, height } = self.output.size();
+        let Size { width, height } = self.size();
         let mut scene = Scene::default();
 
         scene.quad(Quad {
@@ -448,6 +490,7 @@ impl Monitor {
             Whole::Drawn(_) => Comes::Drawn,
             Whole::AsItIs(theirs) => Comes::AsItIs(theirs),
         });
+        self.was_ever_lit = true;
         self.is_stale &= self.comes.is_none();
         self.rhythm.begins(now);
         self.drawing = ready;
@@ -535,13 +578,14 @@ impl Drop for Monitor {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::BTreeMap;
 
     use vde_core::Rgba;
-    use vde_kms::{Card, cards};
+    use vde_kms::{Card, Connector, cards};
     use vde_render::Renderer;
 
     use super::{Monitor, Pointers, Wishes};
+    use crate::screen::best_mode;
 
     #[test]
     #[ignore = "needs a GPU"]
@@ -550,15 +594,15 @@ mod tests {
             let card = Card::open(&path).unwrap();
             let renderer = Renderer::open(Some(card.number().unwrap())).unwrap();
 
-            for output in card.outputs().unwrap() {
+            let fastest = |connector: &Connector| best_mode(&connector.modes, None, &[]);
+
+            for output in card.outputs(&fastest).unwrap().outputs {
                 let name = output.connector.name.clone();
                 let wishes = Wishes {
                     ground: Rgba::opaque(0, 0, 0),
-                    scales: HashMap::new(),
                     pointer: Pointers::wished_for(None, None),
-                    varies: HashMap::new(),
-                    uncorrected: HashSet::new(),
-                    whites: HashMap::new(),
+                    screens: BTreeMap::new(),
+                    lights_all: false,
                 };
                 let monitor = Monitor::on(output, &renderer, &wishes);
 

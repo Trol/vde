@@ -13,10 +13,10 @@ use rustix::{
     net::sockopt::socket_acceptconn,
     time::{ClockId, clock_gettime},
 };
-use vde_config::{Opens, Settings, Watch};
+use vde_config::{Opens, Settings, Stands, Varies, Watch, WishedMode};
 use vde_core::Scale;
 use vde_input::{Command, Device, Input, Keys, Shortcuts};
-use vde_kms::{Timelines, cards};
+use vde_kms::{Found, Timelines, cards};
 use vde_protocol::server::vde_shell_v1::Way;
 use vde_seat::{Control, DeviceId, Event, Plugs, Seat};
 use vde_theme::{Theme, Wear};
@@ -164,6 +164,7 @@ impl Server {
 
         self.wayland.shell.let_through_what_is_drawn();
         self.rest_or_wake();
+        self.heed_the_wished_heads()?;
         self.look_at_the_screens()?;
         self.take_pictures();
         self.draw()?;
@@ -226,6 +227,58 @@ impl Server {
         Ok(())
     }
 
+    fn heed_the_wished_heads(&mut self) -> Result<()> {
+        const MILLIHERTZ: f64 = 1000.0;
+
+        for wished in self.wayland.shell.wished_heads() {
+            let mut settings = self.settings.clone();
+            let mut is_understood = true;
+
+            for (name, wish) in &wished.heads {
+                let screen = settings.screens.entry(name.clone()).or_default();
+
+                screen.is_on = wish.is_on;
+                screen.turned = wish.turned.unwrap_or(screen.turned);
+                screen.scale = wish.scale.or(screen.scale);
+                screen.stands = wish.at.map(Stands::At).or(screen.stands.take());
+
+                if let Some(varies) = wish.varies {
+                    screen.varies = if varies {
+                        Varies::WhenFilled
+                    } else {
+                        Varies::Never
+                    };
+                }
+
+                if let Some(mode) = wish.mode {
+                    let (width, height) = (
+                        u16::try_from(mode.size.width),
+                        u16::try_from(mode.size.height),
+                    );
+
+                    is_understood &= width.is_ok() && height.is_ok();
+                    screen.mode = width
+                        .ok()
+                        .zip(height.ok())
+                        .map(|(width, height)| WishedMode {
+                            width,
+                            height,
+                            hertz: (mode.millihertz > 0)
+                                .then(|| f64::from(mode.millihertz) / MILLIHERTZ),
+                        });
+                }
+            }
+
+            if is_understood {
+                self.settle_on(settings)?;
+            }
+
+            wished.was_done(is_understood);
+        }
+
+        Ok(())
+    }
+
     fn may_look(&self) -> bool {
         !self.wayland.shell.is_at_rest() && self.graphics.iter().all(Graphics::is_ours)
     }
@@ -239,17 +292,19 @@ impl Server {
 
         self.looks_at = None;
 
-        let wishes = wishes_of(&self.settings);
+        let mut wishes = wishes_of(&self.settings);
         let mut has_changed = self.take_new_cards(&wishes)?;
 
-        for graphics in &mut self.graphics {
-            match graphics.look_at_the_screens(&wishes) {
-                Ok(changed) => has_changed |= changed,
+        let mut found = self.find_the_screens(&wishes);
 
-                Err(error) => tracing::warn!(
-                    error = &error as &dyn std::error::Error,
-                    "the screens stay as they were"
-                ),
+        if found.iter().flatten().all(|found| found.outputs.is_empty()) {
+            wishes.lights_all = true;
+            found = self.find_the_screens(&wishes);
+        }
+
+        for (graphics, found) in self.graphics.iter_mut().zip(found) {
+            if let Some(found) = found {
+                has_changed |= graphics.take_up(found, &wishes)?;
             }
         }
 
@@ -258,6 +313,23 @@ impl Server {
         }
 
         Ok(())
+    }
+
+    fn find_the_screens(&self, wishes: &Wishes) -> Vec<Option<Found>> {
+        self.graphics
+            .iter()
+            .map(|graphics| {
+                graphics
+                    .find_the_screens(wishes)
+                    .inspect_err(|error| {
+                        tracing::warn!(
+                            error = error as &dyn std::error::Error,
+                            "the screens stay as they were"
+                        );
+                    })
+                    .ok()
+            })
+            .collect()
     }
 
     fn take_new_cards(&mut self, wishes: &Wishes) -> Result<bool> {
@@ -340,6 +412,16 @@ impl Server {
             self.tell_screens();
         }
 
+        let look_again = self
+            .graphics
+            .iter_mut()
+            .filter_map(|graphics| graphics.looks_again().then_some(()))
+            .count();
+
+        if look_again > 0 {
+            self.looks_at = Some(now);
+        }
+
         Ok(())
     }
 
@@ -380,6 +462,10 @@ impl Server {
             .flat_map(|graphics| &graphics.monitors)
             .map(Monitor::shown)
             .collect::<Vec<_>>();
+
+        self.wayland
+            .shell
+            .knows_the_heads(self.graphics.iter().flat_map(Graphics::heads).collect());
 
         if shown.is_empty() {
             return;
@@ -509,6 +595,10 @@ impl Server {
             }
         };
 
+        self.settle_on(settings)
+    }
+
+    fn settle_on(&mut self, settings: Settings) -> Result<()> {
         if settings == self.settings {
             return Ok(());
         }
@@ -526,11 +616,19 @@ impl Server {
                 .map_err(|source| Error::Clients { source })?;
         }
 
-        if settings.screens != self.settings.screens {
+        let are_others = settings.screens != self.settings.screens;
+
+        self.settings = settings;
+
+        if are_others {
+            for graphics in &mut self.graphics {
+                graphics.forgets_what_was_refused();
+            }
+
+            self.looks_at = Some(now());
             self.tell_screens();
         }
 
-        self.settings = settings;
         self.tell_the_shell();
         Ok(())
     }
@@ -743,13 +841,14 @@ impl Server {
             .find(|graphics| graphics.id == device)
     }
 
-    fn needs_a_card(&self) -> Result<()> {
+    fn needs_a_card(&mut self) -> Result<()> {
         if self.graphics.is_empty() {
             return Err(Error::NoCard);
         }
 
         if self.screens() == 0 {
-            tracing::info!("no screen is there yet");
+            tracing::info!("no screen is lit yet");
+            self.looks_at = Some(now());
         }
 
         Ok(())
@@ -772,48 +871,19 @@ fn graphics_on(control: &Control, path: &Path, wishes: &Wishes) -> Option<Graphi
 }
 
 fn wishes_of(settings: &Settings) -> Wishes {
-    let scales = settings
-        .screens
-        .iter()
-        .filter_map(|(name, screen)| {
-            let factor = screen.scale?;
-            let scale = Scale::nearest(factor);
-
-            if scale.is_none() {
-                tracing::warn!(screen = name, factor, "no screen is scaled by that");
-            }
-
-            Some((name.clone(), scale?))
-        })
-        .collect();
-
-    let varies = settings
-        .screens
-        .iter()
-        .map(|(name, screen)| (name.clone(), screen.varies))
-        .collect();
-
-    let uncorrected = settings
-        .screens
-        .iter()
-        .filter(|(_, screen)| !screen.is_corrected)
-        .map(|(name, _)| name.clone())
-        .collect();
-
-    let whites = settings
-        .screens
-        .iter()
-        .filter(|(_, screen)| screen.is_hdr)
-        .map(|(name, screen)| (name.clone(), f64::from(screen.white_nits.max(1))))
-        .collect();
+    for (name, screen) in &settings.screens {
+        if let Some(factor) = screen.scale
+            && Scale::nearest(factor).is_none()
+        {
+            tracing::warn!(screen = name, factor, "no screen is scaled by that");
+        }
+    }
 
     Wishes {
-        varies,
-        whites,
-        uncorrected,
         ground: Wear::of(Theme::of(settings.appearance)).floor.into(),
-        scales,
         pointer: Pointers::wished_for(settings.pointer.theme.as_deref(), settings.pointer.size),
+        screens: settings.screens.clone(),
+        lights_all: false,
     }
 }
 
