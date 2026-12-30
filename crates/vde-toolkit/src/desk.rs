@@ -1,4 +1,7 @@
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::{
+    path::PathBuf,
+    sync::mpsc::{Receiver, Sender, channel},
+};
 
 use vde_wayland::{Files, Sides, Waker};
 use vde_widgets::{Entry, Question};
@@ -10,6 +13,7 @@ pub enum Wish {
     Copy(String),
     CopyFiles(Files),
     ForgetTheCut,
+    LeaveCut(Vec<PathBuf>),
     Carry(Carried),
     Paste,
     PasteFiles,
@@ -121,6 +125,10 @@ impl<M> Desk<M> {
 
     pub fn forget_the_cut(&mut self) {
         self.wishes.push(Wish::ForgetTheCut);
+    }
+
+    pub fn leave_cut(&mut self, paths: Vec<PathBuf>) {
+        self.wishes.push(Wish::LeaveCut(paths));
     }
 
     pub fn copy(&mut self, text: impl Into<String>) {

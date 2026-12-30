@@ -1,6 +1,7 @@
 use std::{
     io,
     os::fd::BorrowedFd,
+    path::PathBuf,
     sync::mpsc::{Receiver, channel},
     time::{Duration, Instant},
 };
@@ -878,6 +879,15 @@ impl Window {
 
     pub fn forget_the_cut(&mut self) {
         self.state.clerk.forget_the_cut(self.state.serial);
+    }
+
+    pub fn leave_cut(&mut self, paths: Vec<PathBuf>) {
+        if self.state.clerk.has_a_cut() {
+            self.copy_files(&Files {
+                paths,
+                are_cut: true,
+            });
+        }
     }
 
     pub fn carry_files(&mut self, files: &Files, seen: Option<&Pixels>) {

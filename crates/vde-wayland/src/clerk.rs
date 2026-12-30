@@ -242,15 +242,14 @@ impl Clerk {
         office.desk.copied.insert(Clipboard::Primary, given);
     }
 
+    pub fn has_a_cut(&self) -> bool {
+        self.office.lock().desk.has_a_cut()
+    }
+
     pub fn forget_the_cut(&self, serial: u32) {
         let desk = &mut self.office.lock().desk;
-        let is_ours = desk
-            .copied
-            .get(&Clipboard::Clipboard)
-            .and_then(|given| given.files.as_ref())
-            .is_some_and(|files| files.are_cut);
 
-        if is_ours {
+        if desk.has_a_cut() {
             desk.copied.remove(&Clipboard::Clipboard);
 
             if let Some(data) = &desk.data {
@@ -373,6 +372,13 @@ impl Clerk {
 }
 
 impl Desk {
+    fn has_a_cut(&self) -> bool {
+        self.copied
+            .get(&Clipboard::Clipboard)
+            .and_then(|given| given.files.as_ref())
+            .is_some_and(|files| files.are_cut)
+    }
+
     fn accept_the_drag(&mut self, from: &WlSurface, accepts: bool) {
         let Some(drop) = self
             .drop

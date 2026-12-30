@@ -590,12 +590,6 @@ impl Files {
             return;
         }
 
-        if !was_stopped && outcome.failed.is_empty() {
-            self.doing.cut = Rc::default();
-            desk.forget_the_cut();
-            return;
-        }
-
         let moved: HashSet<&Path> = outcome
             .done
             .iter()
@@ -612,14 +606,16 @@ impl Files {
             .cloned()
             .collect();
 
-        if !remaining.is_empty() && remaining.len() < cut.paths.len() && !self.doing.cut.is_empty()
-        {
+        if remaining.is_empty() || (!was_stopped && outcome.failed.is_empty()) {
+            self.doing.cut = Rc::default();
+            desk.forget_the_cut();
+            return;
+        }
+
+        if remaining.len() < cut.paths.len() && !self.doing.cut.is_empty() {
             self.doing.cut_number += 1;
             self.doing.cut = Rc::new(remaining.iter().cloned().collect());
-            desk.copy_files(wayland::Files {
-                paths: remaining,
-                are_cut: true,
-            });
+            desk.leave_cut(remaining);
         }
     }
 
@@ -1166,7 +1162,7 @@ mod tests {
         assert!(!files.doing.cut.contains(&a));
         assert!(files.doing.cut.contains(&b));
         assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
-        assert!(desk.wishes().contains(&Wish::CopyFiles(cut_files(vec![b]))));
+        assert!(desk.wishes().contains(&Wish::LeaveCut(vec![b])));
     }
 
     #[test]
@@ -1223,6 +1219,29 @@ mod tests {
         assert!(!files.doing.cut.contains(&a));
         assert!(files.doing.cut.contains(&b));
         assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
+
+        files.bring(cut_files(vec![b.clone()]), &mut desk);
+
+        let third = files.doing.running[0].number;
+
+        files.does(Deed::Stop(third), &mut desk);
+        files.does(
+            Deed::IsDone(
+                third,
+                Arc::new(Outcome {
+                    done: vec![Done::Moved {
+                        from: b,
+                        to: dst.join("b.txt"),
+                    }],
+                    shows: vec![dst.join("b.txt")],
+                    failed: Vec::new(),
+                }),
+            ),
+            &mut desk,
+        );
+
+        assert!(files.doing.cut.is_empty());
+        assert!(desk.wishes().contains(&Wish::ForgetTheCut));
     }
 
     #[test]

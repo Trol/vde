@@ -27,10 +27,6 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [M] Moving, resizing, dragging, copying, menus and tokens asked for with a press that never was are refused: serials are not looked at now.
 - [S] Pointers that name a place and not a way, such as those of virtual machines, reach every screen and not the first alone.
 - [S] Something dragged to a program with an old `wl_data_device` ends for the program it came from too.
-- [S] `vde-files`: names that are not UTF-8, or nearly 255 bytes long, renamed, doubled and thrown away without being changed otherwise.
-- [S] `vde-files`: files with holes, such as disks of virtual machines, copied with them.
-- [S] `vde-files`: files that were cut stay cut until they were moved, also where the question about a clash is called off.
-- [S] `vde-files`: a file left half copied by a crash is seen with the hidden ones, so that it can be deleted.
 - [S] `vde-files`: a share opened by a name without a password, which is taken for a guest now, and by the next address of a computer where the
   first does not answer.
 - [M] `vde-files`, `vde-settings` and `vde-launcher`: no disk or share is waited for while drawing or typing: what a file is, whether a folder is far away,

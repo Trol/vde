@@ -510,11 +510,13 @@ fn pour_pieces(
             going,
         )?;
 
-        pos = reached;
-
         if reached < hole_at {
-            break;
+            return into
+                .set_len(reached)
+                .map_err(|source| Error::written(to, source));
         }
+
+        pos = reached;
     }
 
     let end = seek(&*source, SeekFrom::End(0)).map_err(|errno| Error::read(from, errno.into()))?;
@@ -908,6 +910,23 @@ mod tests {
 
             assert!(!copied.is_empty());
             assert_eq!(copied, fs::read_to_string(proc_version).unwrap());
+        }
+
+        let smaller_than_said = Path::new("/sys/class/net/lo/mtu");
+
+        if smaller_than_said.exists() {
+            let to = scratch.at("mtu");
+
+            brought(
+                smaller_than_said,
+                &to,
+                (false, keeps),
+                &Going::new(|_| {}),
+                &mut Vec::new(),
+            )
+            .unwrap();
+
+            assert_eq!(fs::read(&to).unwrap(), fs::read(smaller_than_said).unwrap());
         }
 
         let grown = scratch.at("grown");

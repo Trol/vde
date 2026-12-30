@@ -587,6 +587,7 @@ impl<A: App> Window<A> {
 
                 Wish::CopyFiles(files) => self.wire.copy_files(&files),
                 Wish::ForgetTheCut => self.wire.forget_the_cut(),
+                Wish::LeaveCut(paths) => self.wire.leave_cut(paths),
 
                 Wish::Carry(Carried { paths, seen }) => {
                     let files = Files {
