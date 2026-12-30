@@ -36,3 +36,5 @@ not-this-computers-password = That is not this computer’s password.
 not-the-former-password = That was not the former password.
 start-a-new-keyring = Start a new keyring
 keyring-cannot-be-opened = The keyring cannot be opened right now.
+wants-to-see = { $program } wants to see the screen
+would-see-everything = It would see everything on it, other programs and what you type in them too.

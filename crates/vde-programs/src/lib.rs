@@ -8,6 +8,7 @@ mod mimes;
 mod openers;
 pub mod own_icons;
 mod programs;
+mod running;
 mod used;
 mod words;
 
@@ -21,5 +22,6 @@ pub use crate::{
     mimes::{FOLDER, Mimes},
     openers::Openers,
     programs::{APP_IMAGE, FLATPAK, all, behind, kept_by, of_a_file, of_a_window, own},
+    running::of_a_process,
     used::Used,
 };

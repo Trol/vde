@@ -1000,7 +1000,7 @@ mod tests {
 
         assert_eq!(app.settings.desks.count, 6);
 
-        while app.on_their_way > 0 {
+        while app.on_their_way > 0 || app.settings.panel.edge != Edge::Top {
             let message = desk.next_posted(PATIENCE).expect("what was kept");
 
             app.update(message, &mut desk);

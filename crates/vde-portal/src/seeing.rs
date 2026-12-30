@@ -1,0 +1,395 @@
+use std::{
+    collections::{BTreeMap, HashMap},
+    mem,
+    sync::Arc,
+    thread,
+    time::Duration,
+};
+
+use parking_lot::Mutex;
+use vde_config::{Captures, Settings};
+use vde_wayland::{Answering, Seer, Seers};
+use vde_work::{Asked, Given, WantsToSee};
+
+const UNKNOWN: &str = "?";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Leave {
+    Awaited,
+    Once,
+    Kept,
+    Refused,
+}
+
+#[derive(Debug)]
+struct Watcher {
+    program: String,
+    leave: Leave,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Answer(bool),
+    Ask,
+    Wait,
+}
+
+type Answers = Vec<(u32, bool)>;
+
+#[derive(Default)]
+struct Watchers {
+    captures: Captures,
+    known: BTreeMap<u32, Watcher>,
+    questions: HashMap<String, Asked>,
+    refusals: HashMap<String, u32>,
+    answering: Option<Answering>,
+}
+
+#[derive(Default)]
+pub struct Sight {
+    watchers: Mutex<Watchers>,
+    one_at_a_time: Mutex<()>,
+}
+
+impl Leave {
+    const fn may_see(self) -> bool {
+        matches!(self, Self::Once | Self::Kept)
+    }
+}
+
+impl Watchers {
+    fn comes(&mut self, number: u32, program: String) -> Step {
+        let kept = self.captures.programs.get(&program).copied();
+        let leave = match kept {
+            _ if !self.captures.asks => Leave::Kept,
+            Some(true) => Leave::Kept,
+            Some(false) => Leave::Refused,
+            None => Leave::Awaited,
+        };
+
+        let step = match leave {
+            Leave::Awaited if self.questions.contains_key(&program) => Step::Wait,
+            Leave::Awaited => Step::Ask,
+            _ => Step::Answer(leave.may_see()),
+        };
+
+        self.known.insert(number, Watcher { program, leave });
+        step
+    }
+
+    fn leaves(&mut self, number: u32) {
+        let Some(gone) = self.known.remove(&number) else {
+            return;
+        };
+
+        if !self.awaits(&gone.program)
+            && let Some(question) = self.questions.remove(&gone.program)
+        {
+            question.stop();
+        }
+    }
+
+    fn awaits(&self, program: &str) -> bool {
+        self.known
+            .values()
+            .any(|watcher| watcher.program == program && watcher.leave == Leave::Awaited)
+    }
+
+    fn is_answered(&mut self, program: &str, given: Option<Given>) -> Answers {
+        let leave = match given {
+            Some(Given::Once) => Leave::Once,
+            Some(Given::Always) => Leave::Kept,
+            None => Leave::Refused,
+        };
+        let mut answers = Answers::new();
+
+        self.questions.remove(program);
+
+        for (number, watcher) in &mut self.known {
+            if watcher.program == program && watcher.leave == Leave::Awaited {
+                watcher.leave = leave;
+                answers.push((*number, leave.may_see()));
+            }
+        }
+
+        answers
+    }
+
+    fn is_refused_for_good(&mut self, program: &str) -> bool {
+        const OFTEN_ENOUGH: u32 = 3;
+
+        let refusals = self.refusals.entry(program.to_owned()).or_default();
+
+        *refusals += 1;
+        *refusals >= OFTEN_ENOUGH
+    }
+
+    fn settled(&mut self, captures: Captures) -> Answers {
+        let mut answers = Answers::new();
+
+        self.captures = captures;
+
+        for (number, watcher) in &mut self.known {
+            let kept = self.captures.programs.get(&watcher.program).copied();
+            let leave = match kept {
+                _ if !self.captures.asks => Leave::Kept,
+                Some(true) => Leave::Kept,
+                Some(false) => Leave::Refused,
+                None if watcher.leave == Leave::Kept => Leave::Refused,
+                None => watcher.leave,
+            };
+            let before = mem::replace(&mut watcher.leave, leave);
+
+            if before.may_see() != leave.may_see() || before == Leave::Awaited && leave != before {
+                answers.push((*number, leave.may_see()));
+            }
+        }
+
+        let unasked: Vec<String> = self
+            .questions
+            .keys()
+            .filter(|program| !self.awaits(program))
+            .cloned()
+            .collect();
+
+        for program in unasked {
+            if let Some(question) = self.questions.remove(&program) {
+                question.stop();
+            }
+        }
+
+        answers
+    }
+
+    fn all_are_gone(&mut self) {
+        self.answering = None;
+        self.known.clear();
+
+        for (_, question) in self.questions.drain() {
+            question.stop();
+        }
+    }
+
+    fn tells(&self, answers: Answers) {
+        if let Some(answering) = &self.answering {
+            for (number, may) in answers {
+                answering.answers(number, may);
+            }
+        }
+    }
+}
+
+impl Sight {
+    pub fn is_kept(self: &Arc<Self>) {
+        let sight = Arc::clone(self);
+
+        thread::spawn(move || sight.hears_for_ever());
+    }
+
+    pub fn settled(&self, captures: &Captures) {
+        let mut watchers = self.watchers.lock();
+        let answers = watchers.settled(captures.clone());
+
+        watchers.tells(answers);
+    }
+
+    fn hears_for_ever(self: &Arc<Self>) {
+        const UNTIL_ANOTHER_IS_THERE: Duration = Duration::from_millis(500);
+
+        loop {
+            if let Err(error) = self.hears() {
+                eprintln!("vde-portal: no program may see the screen for now: {error}");
+            }
+
+            self.watchers.lock().all_are_gone();
+            thread::sleep(UNTIL_ANOTHER_IS_THERE);
+        }
+    }
+
+    fn hears(self: &Arc<Self>) -> vde_wayland::Result<()> {
+        let mut seers = Seers::heard()?;
+
+        self.watchers.lock().answering = Some(seers.answering());
+
+        loop {
+            for seer in seers.wait()? {
+                match seer {
+                    Seer::Left { number } => self.watchers.lock().leaves(number),
+
+                    Seer::Asks { number, process } => {
+                        let program = vde_programs::of_a_process(process)
+                            .unwrap_or_else(|| UNKNOWN.to_owned());
+
+                        self.comes(number, program);
+                    }
+                }
+            }
+        }
+    }
+
+    fn comes(self: &Arc<Self>, number: u32, program: String) {
+        let mut watchers = self.watchers.lock();
+
+        match watchers.comes(number, program.clone()) {
+            Step::Wait => {}
+            Step::Answer(may) => watchers.tells(vec![(number, may)]),
+
+            Step::Ask => {
+                let asked = Asked::default();
+                let sight = Arc::clone(self);
+
+                watchers.questions.insert(program.clone(), asked.clone());
+                thread::spawn(move || sight.asks(&program, &asked));
+            }
+        }
+    }
+
+    fn asks(&self, program: &str, asked: &Asked) {
+        const UNTIL_THE_QUESTION_IS_OUT_OF_SIGHT: Duration = Duration::from_millis(300);
+
+        let turn = self.one_at_a_time.lock();
+        let wants = WantsToSee {
+            program: program.to_owned(),
+        };
+
+        let given = wants.put(asked).unwrap_or_else(|error| {
+            eprintln!("vde-portal: nobody was asked about the screen: {error}");
+            None
+        });
+
+        drop(turn);
+
+        if given.is_some() {
+            thread::sleep(UNTIL_THE_QUESTION_IS_OUT_OF_SIGHT);
+        }
+
+        if asked.is_stopped() {
+            return;
+        }
+
+        let mut watchers = self.watchers.lock();
+        let answers = watchers.is_answered(program, given);
+        let is_for_good = match given {
+            Some(Given::Always) => Some(true),
+            Some(Given::Once) => None,
+            None => watchers.is_refused_for_good(program).then_some(false),
+        }
+        .filter(|_| program != UNKNOWN);
+
+        if let Some(may) = is_for_good {
+            watchers.captures.programs.insert(program.to_owned(), may);
+        }
+
+        watchers.tells(answers);
+        drop(watchers);
+
+        if let Some(may) = is_for_good {
+            let kept = Settings::change(|settings| {
+                settings.captures.programs.insert(program.to_owned(), may);
+            });
+
+            if let Err(error) = kept {
+                eprintln!("vde-portal: what was said about the screen is not kept: {error}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_config::Captures;
+    use vde_work::{Asked, Given};
+
+    use super::{Step, Watchers};
+
+    const FILMS: &str = "/usr/bin/films";
+
+    fn kept(program: &str, may: bool) -> Captures {
+        Captures {
+            asks: true,
+            programs: [(program.to_owned(), may)].into(),
+        }
+    }
+
+    #[test]
+    fn a_program_is_asked_about_once_and_everything_of_it_hears_the_answer() {
+        let mut watchers = Watchers::default();
+
+        assert_eq!(watchers.comes(1, FILMS.to_owned()), Step::Ask);
+
+        watchers
+            .questions
+            .insert(FILMS.to_owned(), Asked::default());
+
+        assert_eq!(watchers.comes(2, FILMS.to_owned()), Step::Wait);
+        assert_eq!(
+            watchers.is_answered(FILMS, Some(Given::Once)),
+            [(1, true), (2, true)]
+        );
+        assert_eq!(watchers.comes(3, FILMS.to_owned()), Step::Ask);
+    }
+
+    #[test]
+    fn what_was_kept_is_answered_at_once_and_can_be_taken_back() {
+        let mut watchers = Watchers::default();
+
+        assert_eq!(watchers.settled(kept(FILMS, true)), []);
+        assert_eq!(watchers.comes(1, FILMS.to_owned()), Step::Answer(true));
+        assert_eq!(watchers.settled(Captures::default()), [(1, false)]);
+        assert_eq!(watchers.settled(kept(FILMS, true)), [(1, true)]);
+        assert_eq!(watchers.settled(kept(FILMS, false)), [(1, false)]);
+        assert_eq!(watchers.comes(2, FILMS.to_owned()), Step::Answer(false));
+    }
+
+    #[test]
+    fn leave_given_once_outlives_other_changes_and_ends_with_the_program() {
+        let mut watchers = Watchers::default();
+
+        watchers.comes(1, FILMS.to_owned());
+        watchers.is_answered(FILMS, Some(Given::Once));
+
+        assert_eq!(watchers.settled(kept("/usr/bin/other", true)), []);
+        assert_eq!(watchers.settled(kept(FILMS, false)), [(1, false)]);
+
+        watchers.leaves(1);
+
+        assert!(watchers.known.is_empty());
+    }
+
+    #[test]
+    fn a_question_nobody_waits_for_any_more_is_called_off() {
+        let mut watchers = Watchers::default();
+        let asked = Asked::default();
+
+        for number in [1, 2] {
+            watchers.comes(number, FILMS.to_owned());
+        }
+
+        watchers.questions.insert(FILMS.to_owned(), asked.clone());
+        watchers.leaves(1);
+
+        assert!(!asked.is_stopped());
+
+        watchers.leaves(2);
+
+        assert!(asked.is_stopped());
+
+        let again = Asked::default();
+
+        watchers.comes(3, FILMS.to_owned());
+        watchers.questions.insert(FILMS.to_owned(), again.clone());
+
+        assert_eq!(watchers.settled(kept(FILMS, true)), [(3, true)]);
+        assert!(again.is_stopped());
+    }
+
+    #[test]
+    fn a_program_refused_again_and_again_is_not_asked_about_for_ever() {
+        let mut watchers = Watchers::default();
+
+        assert_eq!(
+            [(); 3].map(|()| watchers.is_refused_for_good(FILMS)),
+            [false, false, true]
+        );
+    }
+}

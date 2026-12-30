@@ -19,6 +19,7 @@ mod inhibiting;
 mod knobs;
 mod launcher;
 mod layer;
+mod leaves;
 mod locking;
 mod manners;
 mod methods;
@@ -170,6 +171,7 @@ use self::{
     idle::Idle,
     inhibiting::Inhibitor,
     launcher::Launchers,
+    leaves::Leaves,
     locking::Locking,
     manners::Tokens,
     methods::Methods,
@@ -311,6 +313,7 @@ pub struct Shell {
     tokens: Tokens,
     knobs: Option<VdeKnobsV1>,
     asked_keys: Option<AskedKeys>,
+    leaves: Leaves,
     gates: Vec<Gate>,
     offering: Offering,
     pub is_left: bool,
@@ -477,6 +480,7 @@ impl Shell {
             tokens: Tokens::default(),
             knobs: None,
             asked_keys: None,
+            leaves: Leaves::default(),
             gates: Vec::new(),
             offering,
             is_left: false,

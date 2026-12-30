@@ -2,6 +2,7 @@ mod error;
 mod keyring;
 mod keys;
 mod leave;
+mod seeing;
 mod share;
 mod words;
 
@@ -25,8 +26,8 @@ use vde_toolkit::{
 };
 use vde_words::common;
 use vde_work::{
-    GivenKeys, GivenSecrets, Granted, Leave, Shared, Sharing, WantsKeys, WantsSecrets,
-    WantsTheKeyring,
+    Given, GivenKeys, Granted, Leave, Shared, Sharing, WantsKeys, WantsSecrets, WantsTheKeyring,
+    WantsToSee,
 };
 
 use crate::error::{Error, Result};
@@ -356,13 +357,25 @@ fn done() -> Result<()> {
     if env::args().nth(1).as_deref() == Some(WantsSecrets::ASKED_BY) {
         let wants =
             WantsSecrets::heard(io::stdin().lock()).map_err(|source| Error::NotAsked { source })?;
-        let says = |given: GivenSecrets| {
+        let says = |given: Given| {
             if let Err(error) = given.told(io::stdout().lock()) {
                 eprintln!("vde-consent: nobody heard that leave was given: {error}");
             }
         };
 
         return Ok(vde_toolkit::run(keyring::Reading::new(wants, says))?);
+    }
+
+    if env::args().nth(1).as_deref() == Some(WantsToSee::ASKED_BY) {
+        let wants =
+            WantsToSee::heard(io::stdin().lock()).map_err(|source| Error::NotAsked { source })?;
+        let says = |given: Given| {
+            if let Err(error) = given.told(io::stdout().lock()) {
+                eprintln!("vde-consent: nobody heard that leave was given: {error}");
+            }
+        };
+
+        return Ok(vde_toolkit::run(seeing::Seeing::new(wants, says))?);
     }
 
     if env::args().nth(1).as_deref() == Some(WantsTheKeyring::ASKED_BY) {

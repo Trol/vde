@@ -1,4 +1,4 @@
-use vde_work::{Asked, GivenSecrets, KeptSecret, WantsSecrets, WantsTheKeyring};
+use vde_work::{Asked, Given, KeptSecret, WantsSecrets, WantsTheKeyring};
 
 use crate::{
     error::NotAsked,
@@ -16,7 +16,7 @@ impl Asks for Windows {
         .map_err(|source| NotAsked::NoWindow { source })
     }
 
-    fn for_leave(&self, wants: &Wants, asked: &Asked) -> Result<Option<GivenSecrets>, NotAsked> {
+    fn for_leave(&self, wants: &Wants, asked: &Asked) -> Result<Option<Given>, NotAsked> {
         WantsSecrets {
             program: wants.program.clone(),
             kept: wants

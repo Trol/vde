@@ -363,6 +363,13 @@ pub struct Keyring {
     pub locks_after: u32,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Captures {
+    pub asks: bool,
+    pub programs: BTreeMap<String, bool>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Day {
@@ -448,6 +455,7 @@ pub struct Settings {
     pub time: Time,
     pub clipboard: Clipboard,
     pub keyring: Keyring,
+    pub captures: Captures,
     pub files: Files,
     pub editor: Editor,
     pub pictures: Pictures,
@@ -883,6 +891,15 @@ impl Default for Keyring {
     }
 }
 
+impl Default for Captures {
+    fn default() -> Self {
+        Self {
+            asks: true,
+            programs: BTreeMap::new(),
+        }
+    }
+}
+
 impl Default for Rest {
     fn default() -> Self {
         Self {
@@ -941,6 +958,7 @@ impl Default for Settings {
             time: Time::default(),
             clipboard: Clipboard::default(),
             keyring: Keyring::default(),
+            captures: Captures::default(),
             files: Files::default(),
             editor: Editor::default(),
             pictures: Pictures::default(),

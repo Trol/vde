@@ -1017,6 +1017,12 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 shell.asked_keys = Some(AskedKeys::told_to(data.init(id, ())));
             }
 
+            vde_shell_v1::Request::GetCaptures { id } => {
+                let made = data.init(id, ());
+
+                shell.is_answered_for_by(made);
+            }
+
             vde_shell_v1::Request::GetCopies { id } => {
                 shell.clipboard.hears_where_from(data.init(id, ()));
             }

@@ -38,3 +38,5 @@ not-this-computers-password = To nie jest hasło tego komputera.
 not-the-former-password = To nie było poprzednie hasło.
 start-a-new-keyring = Zacznij nowy pęk kluczy
 keyring-cannot-be-opened = Nie można teraz otworzyć pęku kluczy.
+wants-to-see = { $program } chce widzieć ekran
+would-see-everything = Zobaczy wszystko, co na nim jest, także inne programy i to, co w nich wpisujesz.

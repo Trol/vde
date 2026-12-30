@@ -14,6 +14,7 @@ mod said;
 mod saving;
 #[cfg(test)]
 mod scratch;
+mod seeing;
 mod share;
 mod sharing;
 mod trouble;
@@ -30,10 +31,11 @@ pub use crate::{
     error::{Error, Result},
     folder::{Entry, Folder, Space, UNKNOWN, is_far_away, name_of, title_of},
     helper::{Answer, Helper, join, part_with, serve, serve_shares},
-    keyring::{GivenSecrets, KeptSecret, WantsSecrets, WantsTheKeyring},
+    keyring::{Given, KeptSecret, WantsSecrets, WantsTheKeyring},
     keys::{GivenKeys, ToStrike, WantsKeys},
     leave::{Granted, Leave},
     saving::{Stamp, Unsaved, saved},
+    seeing::WantsToSee,
     share::{ToJoin, is_a_joined_share},
     sharing::{Seen, Shared, Sharing, ToShare},
     trouble::{Trouble, Why},

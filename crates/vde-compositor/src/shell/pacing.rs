@@ -57,6 +57,7 @@ impl Shell {
         self.forget_the_screens_long_gone();
         self.forget_what_was_withdrawn();
         self.grow_idle();
+        self.forget_who_left();
         self.count_the_films();
         self.give_up_on_the_silent();
         self.keep_the_windows();
@@ -93,6 +94,7 @@ impl Shell {
             .chain(self.pulses.gives_up_at())
             .chain(self.keeps_the_windows_next())
             .chain(self.offering.forgets_next())
+            .chain(self.captures.older_films_end_at())
             .min()
     }
 

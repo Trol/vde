@@ -90,6 +90,12 @@
       <description summary="becomes the part that hears the keys that programs asked for"/>
       <arg name="id" type="new_id" interface="vde_asked_keys_v1"/>
     </request>
+    <request name="get_captures">
+      <description summary="becomes the part that says which programs may see the screens">
+        What was asked for while there was none is asked for then.
+      </description>
+      <arg name="id" type="new_id" interface="vde_captures_v1"/>
+    </request>
     <request name="get_copies">
       <description summary="hears in which program's window what is copied was copied"/>
       <arg name="id" type="new_id" interface="vde_copies_v1"/>
@@ -371,6 +377,29 @@
       <arg name="is_pressed" type="uint" summary="1 while it is held"/>
       <arg name="time" type="uint" summary="in milliseconds, from an unknown start"/>
       <arg name="token" type="string" summary="brings a window of the program to the front, empty once it is let go of"/>
+    </event>
+  </interface>
+  <interface name="vde_captures_v1" version="1">
+    <description summary="the part that says which programs may see the screens">
+      A program that wants a picture of a screen or a window waits until it was answered for. The answer holds as long as the
+      program is connected, and may be given again to take it back.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="answers no more"/>
+    </request>
+    <request name="answer">
+      <description summary="says whether a program may see the screens"/>
+      <arg name="asked" type="uint" summary="the number the question came with"/>
+      <arg name="may" type="uint" summary="1 if it may"/>
+    </request>
+    <event name="asked">
+      <description summary="says that a program wants to see the screens"/>
+      <arg name="asked" type="uint" summary="a number that is used once"/>
+      <arg name="process" type="uint" summary="the process that is connected"/>
+    </event>
+    <event name="left">
+      <description summary="says that a program is gone, whether it was answered for or not"/>
+      <arg name="asked" type="uint"/>
     </event>
   </interface>
   <interface name="vde_windows_seen_v1" version="1">

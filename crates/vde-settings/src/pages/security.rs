@@ -4,10 +4,12 @@ use vde_config::{
     ADMINISTRATORS_FILE, Administrator, Kind, Offered, PROTOCOLS, Protocol, Settings,
     without_effect,
 };
+use vde_programs::Entry;
 use vde_toolkit::{Element, Setting, Tone};
 
 use crate::{
-    Message,
+    Message, SettingsApp,
+    faces::Faces,
     sheet::{Change, Row, Sheet},
     words,
 };
@@ -112,7 +114,60 @@ fn told(text: impl Into<String>) -> Element<Message> {
     Element::prose(text, Tone::Faint)
 }
 
-pub fn fill(sheet: &mut Sheet, administrator: &Administrator) {
+fn who_may_see(sheet: &mut Sheet, programs: &[Entry], faces: &Faces) -> Vec<Row> {
+    let asks = sheet.switch(
+        words::security_ask_before(),
+        words::security_ask_before_about(),
+        |settings| &mut settings.captures.asks,
+    );
+    let known = sheet.now(|settings| &mut settings.captures.programs);
+    let answered = known.into_iter().map(|(program, may)| {
+        let (entry, name) = vde_programs::kept_by(programs, &program);
+        let name = name.unwrap_or_else(|| program.clone());
+        let says = |may: bool| {
+            let program = program.clone();
+
+            Change::by(move |settings: &mut Settings| {
+                settings.captures.programs.insert(program.clone(), may);
+            })
+            .into()
+        };
+        let forgets = {
+            let program = program.clone();
+
+            Change::by(move |settings: &mut Settings| {
+                settings.captures.programs.remove(&program);
+            })
+        };
+        let row = Element::setting(
+            &name,
+            &program,
+            Setting::Choice {
+                chosen: Some(usize::from(!may)),
+                options: vec![
+                    (words::security_allowed().to_owned(), says(true)),
+                    (words::security_not_allowed().to_owned(), says(false)),
+                ],
+            },
+            Some(forgets.into()),
+        );
+
+        Row::of(&name, &program, faces.beside(entry, row))
+    });
+
+    std::iter::once(asks).chain(answered).collect()
+}
+
+pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
+    fill_with(
+        sheet,
+        &app.administrator,
+        &app.shortcuts.programs,
+        &app.faces,
+    );
+}
+
+fn fill_with(sheet: &mut Sheet, administrator: &Administrator, programs: &[Entry], faces: &Faces) {
     let person = sheet.now(|settings| &mut settings.protocols);
     let without: Vec<&str> = without_effect(&person)
         .map(|(interface, _)| interface)
@@ -136,6 +191,9 @@ pub fn fill(sheet: &mut Sheet, administrator: &Administrator) {
         sheet.free("", told(words::security_without_effect(without.join(", "))));
     }
 
+    let who_may_see = who_may_see(sheet, programs, faces);
+
+    sheet.group(words::security_seeing(), who_may_see);
     sheet.group(
         words::security_powers(),
         rows(Kind::Power, &person, administrator),
@@ -159,7 +217,7 @@ mod tests {
     use vde_config::{Administrator, Kind, Offered, PROTOCOLS, Protocol, Settings};
     use vde_toolkit::{Element, Setting};
 
-    use super::{Choosable, choosable, fill, saying};
+    use super::{Choosable, Faces, choosable, fill_with, saying, who_may_see};
     use crate::{
         Message,
         sheet::{Body, Sheet},
@@ -308,8 +366,13 @@ mod tests {
         let mut decided = Sheet::of(&settings);
         let mut mistrusted = Sheet::of(&Settings::default());
 
-        fill(&mut decided, &ruled(LAYERS, Offered::Nobody));
-        fill(&mut mistrusted, &broken());
+        fill_with(
+            &mut decided,
+            &ruled(LAYERS, Offered::Nobody),
+            &[],
+            &Faces::default(),
+        );
+        fill_with(&mut mistrusted, &broken(), &[], &Faces::default());
 
         assert!(said(&decided).contains(NO_WALL));
         assert!(said(&decided).contains(FROM_NOW_ON));
@@ -331,7 +394,7 @@ mod tests {
     fn powers_come_first_and_what_cannot_be_done_without_is_not_listed() {
         let mut sheet = Sheet::of(&Settings::default());
 
-        fill(&mut sheet, &Administrator::Silent);
+        fill_with(&mut sheet, &Administrator::Silent, &[], &Faces::default());
 
         let listed: Vec<_> = sheet
             .groups
@@ -341,7 +404,7 @@ mod tests {
                 Body::Free(_) => None,
             })
             .collect();
-        let [powers, others] = listed.as_slice() else {
+        let [_, powers, others] = listed.as_slice() else {
             panic!("{} groups of rows", listed.len());
         };
 
@@ -362,5 +425,20 @@ mod tests {
                 wanted.name()
             );
         }
+    }
+
+    #[test]
+    fn a_program_that_was_answered_for_is_shown_and_can_be_forgotten() {
+        const FILMS: &str = "/usr/bin/films";
+
+        let mut settings = Settings::default();
+
+        settings.captures.programs.insert(FILMS.to_owned(), false);
+
+        let mut sheet = Sheet::of(&settings);
+        let rows = who_may_see(&mut sheet, &[], &Faces::default());
+
+        assert_eq!(rows.len(), 2);
+        assert!(rows[1].is_about(&["films".to_owned()]));
     }
 }

@@ -11,28 +11,28 @@ use vde_toolkit::{
 };
 use vde_vault::{Line, Reply, Request, Stands};
 use vde_words::common;
-use vde_work::{GivenSecrets, KeptSecret, WantsSecrets, WantsTheKeyring};
+use vde_work::{Given, KeptSecret, WantsSecrets, WantsTheKeyring};
 
 use crate::{dress_of, words};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Known {
     name: Option<String>,
-    picture: Option<Picture>,
+    pub picture: Option<Picture>,
 }
 
-type Programs = BTreeMap<String, Known>;
+pub type Programs = BTreeMap<String, Known>;
 
 pub struct Reading {
     wants: WantsSecrets,
     programs: Programs,
-    says: Box<dyn Fn(GivenSecrets)>,
+    says: Box<dyn Fn(Given)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
     Known(Programs),
-    Give(GivenSecrets),
+    Give(Given),
     Deny,
 }
 
@@ -83,13 +83,13 @@ pub enum Message {
 }
 
 impl Known {
-    fn called(&self) -> &str {
+    pub fn called(&self) -> &str {
         self.name.as_deref().unwrap_or_else(|| words::a_program())
     }
 }
 
 impl Reading {
-    pub fn new(wants: WantsSecrets, says: impl Fn(GivenSecrets) + 'static) -> Self {
+    pub fn new(wants: WantsSecrets, says: impl Fn(Given) + 'static) -> Self {
         Self {
             wants,
             programs: Programs::new(),
@@ -127,11 +127,11 @@ impl Reading {
             denies: (words::do_not_allow().to_owned(), Answer::Deny),
             also: Some((
                 words::always_allow().to_owned(),
-                Answer::Give(GivenSecrets::Always),
+                Answer::Give(Given::Always),
             )),
             grants: (
                 words::allow_once().to_owned(),
-                Some(Answer::Give(GivenSecrets::Once)),
+                Some(Answer::Give(Given::Once)),
             ),
             picture: asker.picture,
         }
@@ -461,7 +461,7 @@ fn is_the_login(password: &Secret) -> vde_password::Result<bool> {
     Checker::found()?.is_right(&People::who_runs_this()?.name, password)
 }
 
-fn looked_up<M: Send + 'static>(
+pub fn looked_up<M: Send + 'static>(
     programs: Vec<String>,
     settings: &Settings,
     post: Post<M>,
@@ -489,7 +489,7 @@ fn looked_up<M: Send + 'static>(
     });
 }
 
-fn in_the_middle<M>(asked: Element<M>) -> Element<M> {
+pub fn in_the_middle<M>(asked: Element<M>) -> Element<M> {
     const WIDE: f32 = 420.0;
 
     Element::column(vec![
@@ -509,7 +509,7 @@ mod tests {
 
     use vde_core::Secret;
     use vde_toolkit::{App, Desk, Wish};
-    use vde_work::{GivenSecrets, KeptSecret, WantsSecrets, WantsTheKeyring};
+    use vde_work::{Given, KeptSecret, WantsSecrets, WantsTheKeyring};
 
     use super::{Answer, Came, Message, Opening, Reading, Try, Typed};
 
@@ -551,9 +551,9 @@ mod tests {
 
         assert!(said.try_recv().is_err());
 
-        reading.update(Answer::Give(GivenSecrets::Always), &mut desk);
+        reading.update(Answer::Give(Given::Always), &mut desk);
 
-        assert_eq!(said.try_recv(), Ok(GivenSecrets::Always));
+        assert_eq!(said.try_recv(), Ok(Given::Always));
         assert_eq!(desk.wishes(), [Wish::Close, Wish::Close]);
     }
 

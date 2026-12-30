@@ -349,6 +349,11 @@ offered-outside-sandboxes = Outside sandboxes
 offered-nobody = Nobody
 security-admin-unusable = The file of the administrator, { $file }, cannot be believed, so every power is kept from programs. { $why }
 security-without-effect = Named in your settings file without effect: { $list }
+security-seeing = Seeing your screen
+security-ask-before = Ask first
+security-ask-before-about = A program that wants to see the screen or a window waits until you say yes
+security-allowed = Allowed
+security-not-allowed = Not allowed
 security-powers = Powers
 security-everything-else = Everything else
 

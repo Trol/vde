@@ -349,6 +349,11 @@ offered-outside-sandboxes = Außerhalb von Sandboxes
 offered-nobody = Niemand
 security-admin-unusable = Die Datei des Administrators, { $file }, ist nicht vertrauenswürdig, daher bleiben alle Rechte den Programmen verwehrt. { $why }
 security-without-effect = In deiner Einstellungsdatei ohne Wirkung genannt: { $list }
+security-seeing = Deinen Bildschirm sehen
+security-ask-before = Zuerst fragen
+security-ask-before-about = Ein Programm, das den Bildschirm oder ein Fenster sehen möchte, wartet, bis du zustimmst
+security-allowed = Erlaubt
+security-not-allowed = Nicht erlaubt
 security-powers = Rechte
 security-everything-else = Alles andere
 

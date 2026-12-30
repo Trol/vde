@@ -40,3 +40,5 @@ not-this-computers-password = ليست هذه كلمة مرور هذا الحا�
 not-the-former-password = لم تكن هذه كلمة المرور السابقة.
 start-a-new-keyring = بدء سلسلة مفاتيح جديدة
 keyring-cannot-be-opened = لا يمكن فتح سلسلة المفاتيح الآن.
+wants-to-see = يريد { $program } رؤية الشاشة
+would-see-everything = سيرى كل ما عليها، بما في ذلك البرامج الأخرى وما تكتبه فيها.

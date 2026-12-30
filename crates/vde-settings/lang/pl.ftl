@@ -351,6 +351,11 @@ offered-outside-sandboxes = Poza piaskownicami
 offered-nobody = Nikt
 security-admin-unusable = Plik administratora, { $file }, nie jest wiarygodny, więc wszystkie uprawnienia są blokowane. { $why }
 security-without-effect = Wymienione w pliku ustawień bez efektu: { $list }
+security-seeing = Dostęp do ekranu
+security-ask-before = Najpierw pytaj
+security-ask-before-about = Program, który chce widzieć ekran lub okno, czeka na zgodę
+security-allowed = Dozwolone
+security-not-allowed = Niedozwolone
 security-powers = Uprawnienia
 security-everything-else = Wszystko inne
 

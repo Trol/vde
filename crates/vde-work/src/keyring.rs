@@ -25,7 +25,7 @@ pub struct KeptSecret {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub enum GivenSecrets {
+pub enum Given {
     Once,
     Always,
 }
@@ -45,7 +45,7 @@ impl WantsTheKeyring {
 impl WantsSecrets {
     pub const ASKED_BY: &str = "--read-secrets";
 
-    pub fn put(&self, asked: &Asked) -> io::Result<Option<GivenSecrets>> {
+    pub fn put(&self, asked: &Asked) -> io::Result<Option<Given>> {
         put(Self::ASKED_BY, self, asked)
     }
 
@@ -54,13 +54,13 @@ impl WantsSecrets {
     }
 }
 
-impl GivenSecrets {
+impl Given {
     pub fn told(&self, to: impl io::Write) -> io::Result<()> {
         told(self, to)
     }
 }
 
-fn put<A: DeserializeOwned>(
+pub fn put<A: DeserializeOwned>(
     by: &str,
     wants: &impl Serialize,
     asked: &Asked,
@@ -78,7 +78,7 @@ fn put<A: DeserializeOwned>(
 
 #[cfg(test)]
 mod tests {
-    use super::{GivenSecrets, KeptSecret, WantsSecrets};
+    use super::{Given, KeptSecret, WantsSecrets};
     use crate::said::{heard, told};
 
     #[test]
@@ -93,13 +93,10 @@ mod tests {
         let (mut asked, mut answered) = (Vec::new(), Vec::new());
 
         told(&wants, &mut asked).unwrap();
-        GivenSecrets::Always.told(&mut answered).unwrap();
+        Given::Always.told(&mut answered).unwrap();
 
         assert_eq!(WantsSecrets::heard(asked.as_slice()).unwrap(), wants);
-        assert_eq!(
-            heard::<GivenSecrets>(answered.as_slice()).unwrap(),
-            GivenSecrets::Always
-        );
-        assert!(heard::<GivenSecrets>(&[][..]).is_err());
+        assert_eq!(heard::<Given>(answered.as_slice()).unwrap(), Given::Always);
+        assert!(heard::<Given>(&[][..]).is_err());
     }
 }

@@ -30,13 +30,16 @@ Security comes first here. Each protocol is offered to everybody, to programs ou
 A program without a sandbox runs as the person and can do what the person can, so what it is refused keeps honest programs in bounds and is no wall;
 the settings say so. For one in a sandbox it is a wall.
 
-- [L] Permissions, one by one, for each program: allowed, asked for or refused. They are to take pictures of the screen, to film it, to read the clipboard unasked, to list
+- [L] Permissions, one by one, for each program: allowed, asked for or refused, as seeing the screen is now (`captures` in the settings, `seeing.rs` of
+  `vde-portal`). They are to read the clipboard unasked, to list
   windows, to bring up, move and close those of others, to lie over the desktop, to lock it, to arrange the screens, to keep it awake, to take the keys of the desktop, to hold the pointer,
   to move it and to type for the person, to hear keys everywhere, to notify, to hang up a wallpaper and to run unseen. One table of them, read by the compositor and by `vde-portal` alike.
   What the person has not allowed is refused, for programs without a sandbox too, and a quiet notice says once for each program what was refused and leads to
   the settings. Being asked the first time instead is a choice there, off as VDE comes. What comes through a portal is asked for as it is now.
 - [M] Who a program is: in a sandbox by what `security-context-v1` tells, which is thrown away now, and otherwise by the file the kernel says it runs, held by a
   pidfd so that no other process takes its number. A program run by an interpreter is told apart from it, or said not to be known.
+- [S] A pass for one capture: the part that starts `vde-shot` or `vde-cast` has the compositor let it in for the screen or the window that was chosen, once, instead of
+  every helper of a part seeing everything.
 - [S] The administrator's file in `/etc/vde` turns off permissions too, as it does protocols now, and the settings of a person show it and cannot widen it.
 - [M] The question for a permission, for who chose to be asked, by VDE itself: which program, what for, and whether once, until it ends or for good. Nothing lies over it, it takes no click in
   the moment it appears, no is what Escape says, and a program that asks again and again is refused without asking.
@@ -165,7 +168,7 @@ the settings say so. For one in a sandbox it is a wall.
   straight or square with Shift.
 - [S] Text of several lines on a picture, and put in with an input method where it is written rather than below the picture.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
-- [S] The pointer told apart from a film, and those over `wlr-screencopy-v1` told of in the panel.
+- [S] The pointer told apart from a film,.
 - [S] The emblems of programs one does not want to see all the time, put away behind a button of the panel.
 - [S] Which parts the session starts, from the settings.
 - [M] A click on a notification brings up its window, by a token told with `ActivationToken`, and notices with a sound.

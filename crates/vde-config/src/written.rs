@@ -396,6 +396,10 @@ impl Settings {
                 unless_usual(&self.clipboard.pastes, &usual.clipboard.pastes),
             ),
             (
+                ["captures", "asks"],
+                unless_usual(&self.captures.asks, &usual.captures.asks),
+            ),
+            (
                 ["keyring", "asks"],
                 unless_usual(&self.keyring.asks, &usual.keyring.asks),
             ),
@@ -638,6 +642,7 @@ impl Settings {
         self.write_the_wallpapers(file.as_table_mut());
         self.write_the_own_texts(file.as_table_mut());
         self.write_the_protocols(file.as_table_mut());
+        self.write_who_may_capture(file.as_table_mut());
 
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
@@ -682,6 +687,21 @@ impl Settings {
         }
 
         Ok(file.to_string())
+    }
+
+    fn write_who_may_capture(&self, file: &mut Table) {
+        let is_needed = !self.captures.programs.is_empty();
+        let Some(programs) = table_in(file, "captures", is_needed)
+            .and_then(|captures| table_in(captures, "programs", is_needed))
+        else {
+            return;
+        };
+
+        programs.retain(|program, _| self.captures.programs.contains_key(program));
+
+        for (program, may) in &self.captures.programs {
+            put(programs, program, Some((*may).into()));
+        }
     }
 
     fn write_the_protocols(&self, file: &mut Table) {
@@ -962,9 +982,9 @@ mod tests {
     use vde_words::Language;
 
     use crate::{
-        Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Clicks, Clipboard, Comes,
-        Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting, Hours,
-        Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight, Notifications, Numbered,
+        Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
+        Comes, Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting,
+        Hours, Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight, Notifications, Numbered,
         Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures, Pointer, Preferences, Rest,
         Screen, ScreenWallpaper, Settings, Sorted, Start, Stroked, SuperAlone, Switcher, Text,
         Time, TitleBars, Touchpad, Varies, Wallpaper, When, WhenEmpty, Windows,
@@ -1145,6 +1165,13 @@ mod tests {
             clipboard: Clipboard {
                 keeps: 7,
                 pastes: false,
+            },
+            captures: Captures {
+                asks: false,
+                programs: BTreeMap::from([
+                    ("/usr/bin/grim".to_owned(), true),
+                    ("flatpak:org.example.Films".to_owned(), false),
+                ]),
             },
             keyring: Keyring {
                 asks: false,

@@ -912,6 +912,7 @@ impl Server {
             self.settings.desks.there_are(),
             self.settings.desks.are_apart,
         );
+        shell.asks_before_a_capture(self.settings.captures.asks);
         shell.put_notices_in(self.settings.notifications.corner);
         shell.moves_as(self.settings.motion);
 

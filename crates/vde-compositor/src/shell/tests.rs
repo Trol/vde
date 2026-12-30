@@ -14,6 +14,7 @@ mod inhibiting;
 mod knobs;
 mod launcher;
 mod layer;
+mod leaves;
 mod locking;
 mod manners;
 mod moving;
@@ -167,6 +168,7 @@ struct Heard {
     asked: usize,
     over: Vec<&'static str>,
     asked_keys: Vec<asked_keys::Asked>,
+    leaves: Vec<leaves::Told>,
     is_given_all_keys: Option<bool>,
     asked_on: String,
     asked_over: String,
@@ -289,6 +291,7 @@ impl Desk {
             Shell::new(display.handle(), Keys::of(Some("us"), "", &[]), permitted).unwrap();
 
         shell.show_on(vec![screen("DP-1", 1.0)]);
+        shell.asks_before_a_capture(false);
         Self { display, shell }
     }
 

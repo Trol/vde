@@ -23,6 +23,7 @@ mod open_windows;
 mod pointer;
 mod popup;
 mod screens;
+mod seeing;
 mod seen_windows;
 mod state;
 mod station;
@@ -57,6 +58,7 @@ pub use crate::{
     open_windows::{Desks, Open, OpenWindow, OpenWindows},
     popup::{Along, Spot},
     screens::{ModeHere, ScreenHere, screens_here},
+    seeing::{Answering, Seer, Seers},
     seen_windows::{SeenWindow, windows_seen},
     state::{LINES_A_NOTCH, PIXELS_A_LINE},
     station::{Screen, Station},

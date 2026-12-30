@@ -85,6 +85,30 @@ captures() {
     WAYLAND_DISPLAY=$(echo /run/user/*/wayland-0) timeout 10 /vde/programs/examples/capture "$@" | grep -q captured
 }
 
+is_asked_about() {
+    local waiting answer
+
+    WAYLAND_DISPLAY=$(echo /run/user/*/wayland-0) timeout 3 /vde/programs/examples/capture > /tmp/unasked &
+    waiting=$!
+    sleep 1.5
+    pgrep -f "^/vde/programs/vde-consent --see-the-screen" > /dev/null
+    answer=$?
+    wait "$waiting" 2> /dev/null
+    [ "$answer" = 0 ] && ! grep -q captured /tmp/unasked
+}
+
+is_asked_about_no_more() {
+    local owner home
+
+    owner=$(stat -c %u /run/user/*/wayland-0)
+    home=$(getent passwd "$owner" | cut -d: -f6)
+    mkdir -p "$home/.config/vde"
+    printf '[captures]\nasks = false\n' > "$home/.config/vde/settings.toml"
+    chown -R "$owner" "$home/.config"
+    sleep 0.5
+    ! pgrep -f "^/vde/programs/vde-consent --see-the-screen" > /dev/null
+}
+
 takes_a_picture() {
     local picture
 
@@ -180,6 +204,8 @@ kill -KILL "$window"
 wait "$window" 2> /dev/null
 open_a_window gpu
 check "a window drawn by the GPU is shown" has_shown_its_window
+check "nobody sees the screen before the person said yes" is_asked_about
+check "the question goes with who asked, and can be turned off" is_asked_about_no_more
 check "the screen is captured into memory" captures
 check "the screen is captured by the GPU" captures gpu
 check "a picture of the screen is kept" takes_a_picture

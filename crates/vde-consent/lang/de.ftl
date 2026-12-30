@@ -36,3 +36,5 @@ not-this-computers-password = Das ist nicht das Passwort dieses Computers.
 not-the-former-password = Das war nicht das frühere Passwort.
 start-a-new-keyring = Neuen Schlüsselbund beginnen
 keyring-cannot-be-opened = Der Schlüsselbund lässt sich gerade nicht öffnen.
+wants-to-see = { $program } möchte den Bildschirm sehen
+would-see-everything = Es würde alles darauf sehen, auch andere Programme und was du in ihnen tippst.

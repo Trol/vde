@@ -9,7 +9,7 @@ use std::{
 use parking_lot::Mutex;
 use smol::channel::{Receiver, Sender, bounded};
 use vde_vault::{Attributes, Bytes, Item, Place};
-use vde_work::{Asked, GivenSecrets};
+use vde_work::{Asked, Given};
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::{
@@ -28,7 +28,7 @@ pub struct Wants {
 pub trait Asks: Send + Sync {
     fn to_open(&self, program: &str, asked: &Asked) -> Result<(), NotAsked>;
 
-    fn for_leave(&self, wants: &Wants, asked: &Asked) -> Result<Option<GivenSecrets>, NotAsked>;
+    fn for_leave(&self, wants: &Wants, asked: &Asked) -> Result<Option<Given>, NotAsked>;
 }
 
 pub enum Wish {
@@ -463,7 +463,7 @@ impl Host {
         let (who, about) = (asker.clone(), places.clone());
         let is_kept = self
             .does(move |safe| match leave {
-                Some(GivenSecrets::Always) => safe.is_always_read_by(&about, &who.program),
+                Some(Given::Always) => safe.is_always_read_by(&about, &who.program),
 
                 _ => {
                     safe.was_answered(&about, &who, leave.is_some());

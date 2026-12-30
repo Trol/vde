@@ -357,6 +357,11 @@ offered-outside-sandboxes = خارج العزل
 offered-nobody = لا أحد
 security-admin-unusable = لا يمكن الوثوق بملف المسؤول، { $file }، لذا تُمنع كل الصلاحيات عن البرامج. { $why }
 security-without-effect = مذكورة في ملف إعداداتك بلا أثر: { $list }
+security-seeing = رؤية شاشتك
+security-ask-before = اسأل أولًا
+security-ask-before-about = ينتظر البرنامج الذي يريد رؤية الشاشة أو نافذة حتى توافق
+security-allowed = مسموح
+security-not-allowed = غير مسموح
 security-powers = الصلاحيات
 security-everything-else = كل ما عدا ذلك
 

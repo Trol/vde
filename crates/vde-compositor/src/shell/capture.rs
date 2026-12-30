@@ -17,14 +17,25 @@ use wayland_protocols::ext::{
         ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
     },
 };
-use wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
+use wayland_protocols_wlr::screencopy::v1::server::{
+    zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1,
+    zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
+};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, Resource, WEnum,
     backend::ClientId,
     protocol::{wl_buffer::WlBuffer, wl_output::Transform, wl_shm::Format},
 };
 
-use super::{Shell, buffer::Buffer, screencopy::Older};
+use super::{
+    Shell,
+    buffer::Buffer,
+    leaves::Leave,
+    screencopy::{Framed, Older},
+};
+
+const MORE_THAN_A_PICTURE: u32 = 3;
+const UNTIL_A_FILM_IS_OVER: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -77,6 +88,7 @@ struct Session {
     number: u64,
     raw: ExtImageCopyCaptureSessionV1,
     source: Option<Source>,
+    awaits_leave: bool,
     has_the_pointer: bool,
     has_a_frame: bool,
     told: Option<Size>,
@@ -92,11 +104,20 @@ struct Frame {
     is_asked_for: bool,
 }
 
+#[derive(Debug)]
+struct OlderFilm {
+    client: ClientId,
+    seen: Version,
+    pictures: u32,
+    last: Duration,
+}
+
 #[derive(Debug, Default)]
 pub struct Captures {
     pub(super) version: Version,
     pub(super) films: u32,
-    pub(super) older_seen: Vec<(ClientId, Version)>,
+    pub(super) awaited: Vec<(ZwlrScreencopyFrameV1, Framed)>,
+    older: Vec<OlderFilm>,
     device: Option<u64>,
     layouts: Vec<Layout>,
     sessions: Vec<Session>,
@@ -116,6 +137,29 @@ impl Asks {
             Self::Session { frame, .. } => frame.failed(reason),
             Self::Older(older) => older.frame.failed(),
         }
+    }
+}
+
+impl OlderFilm {
+    fn is_on(&self, now: Duration) -> bool {
+        self.pictures >= MORE_THAN_A_PICTURE && now < self.last + UNTIL_A_FILM_IS_OVER
+    }
+}
+
+impl Captures {
+    pub fn seen_by_the_older(&self, client: &ClientId) -> Option<Version> {
+        self.older
+            .iter()
+            .find(|film| film.client == *client)
+            .map(|film| film.seen)
+    }
+
+    pub fn older_films_end_at(&self) -> Option<Duration> {
+        self.older
+            .iter()
+            .filter(|film| film.pictures >= MORE_THAN_A_PICTURE)
+            .map(|film| film.last + UNTIL_A_FILM_IS_OVER)
+            .min()
     }
 }
 
@@ -180,6 +224,10 @@ impl Shell {
     }
 
     fn may_capture(&self, client: &Client, source: &Source) -> bool {
+        self.may_ask_to_capture(client, source) && self.may_see_the_screens(client)
+    }
+
+    fn may_ask_to_capture(&self, client: &Client, source: &Source) -> bool {
         let may_name = match source {
             Source::Screen(_) => self.lets::<ExtOutputImageCaptureSourceManagerV1>(client),
             Source::Window(_) => self.lets::<ExtForeignToplevelImageCaptureSourceManagerV1>(client),
@@ -194,8 +242,26 @@ impl Shell {
                 .client()
                 .is_some_and(|client| self.may_capture(&client, source)),
 
-            Asks::Older(older) => self.still_lets::<ZwlrScreencopyManagerV1>(&older.frame),
+            Asks::Older(older) => {
+                self.still_lets::<ZwlrScreencopyManagerV1>(&older.frame)
+                    && older
+                        .frame
+                        .client()
+                        .is_some_and(|client| self.may_see_the_screens(&client))
+            }
         }
+    }
+
+    fn is_refused(&self, session: &Session) -> bool {
+        let Some(source) = &session.source else {
+            return false;
+        };
+        let Some(client) = session.raw.client() else {
+            return true;
+        };
+        let may_wait = session.awaits_leave && self.leave_of(&client) == Some(Leave::Awaited);
+
+        !self.may_ask_to_capture(&client, source) || !may_wait && !self.may_see_the_screens(&client)
     }
 
     pub(super) fn take_back_the_captures(&mut self) {
@@ -203,20 +269,14 @@ impl Shell {
             .captures
             .sessions
             .iter()
-            .filter(|session| {
-                session.source.as_ref().is_some_and(|source| {
-                    !session
-                        .raw
-                        .client()
-                        .is_some_and(|client| self.may_capture(&client, source))
-                })
-            })
+            .filter(|session| self.is_refused(session))
             .map(|session| session.number)
             .collect();
 
         for session in &mut self.captures.sessions {
             if refused.contains(&session.number) {
                 session.source = None;
+                session.awaits_leave = false;
                 session.told = None;
                 session.pictures = 0;
                 session.raw.stopped();
@@ -320,11 +380,31 @@ impl Shell {
             }
 
             Asks::Older(older) => {
-                if let Some(client) = older.frame.client() {
-                    let known = &mut self.captures.older_seen;
+                let Some(client) = older.frame.client() else {
+                    return;
+                };
+                let last = self.now;
 
-                    known.retain(|(id, _)| *id != client.id());
-                    known.push((client.id(), version));
+                let known = &mut self.captures.older;
+                let film = known.iter_mut().find(|film| film.client == client.id());
+
+                match film {
+                    Some(film) => {
+                        film.pictures = if last < film.last + UNTIL_A_FILM_IS_OVER {
+                            film.pictures.saturating_add(1)
+                        } else {
+                            1
+                        };
+                        film.seen = version;
+                        film.last = last;
+                    }
+
+                    None => known.push(OlderFilm {
+                        client: client.id(),
+                        seen: version,
+                        pictures: 1,
+                        last,
+                    }),
                 }
             }
         }
@@ -332,7 +412,8 @@ impl Shell {
 
     pub(super) fn tell_the_captures(&mut self) {
         for at in 0..self.captures.sessions.len() {
-            let source = self.captures.sessions[at].source.clone();
+            let session = &self.captures.sessions[at];
+            let source = session.source.clone().filter(|_| !session.awaits_leave);
             let Some(source) = source else {
                 continue;
             };
@@ -361,14 +442,22 @@ impl Shell {
     }
 
     pub(super) fn count_the_films(&mut self) {
-        const MORE_THAN_A_PICTURE: u32 = 3;
+        let now = self.now;
 
-        let films = self
+        for film in &mut self.captures.older {
+            if film.pictures >= MORE_THAN_A_PICTURE && !film.is_on(now) {
+                film.pictures = 0;
+            }
+        }
+
+        let sessions = self
             .captures
             .sessions
             .iter()
-            .filter(|session| session.pictures >= MORE_THAN_A_PICTURE)
-            .count() as u32;
+            .filter(|session| session.pictures >= MORE_THAN_A_PICTURE);
+        let older = self.captures.older.iter().filter(|film| film.is_on(now));
+
+        let films = (sessions.count() + older.count()) as u32;
 
         if films != self.captures.films {
             self.captures.films = films;
@@ -382,8 +471,24 @@ impl Shell {
                 session.raw.stopped();
             }
 
+            session.awaits_leave = false;
             session.pictures = 0;
         }
+
+        let now = self.now;
+        let ended: Vec<ClientId> = self
+            .captures
+            .older
+            .iter()
+            .filter(|film| film.is_on(now))
+            .map(|film| film.client.clone())
+            .collect();
+
+        for client in &ended {
+            self.takes_the_leave_of(client);
+        }
+
+        self.captures.older.clear();
 
         for waiting in std::mem::take(&mut self.captures.waiting) {
             waiting.asks.refuse(FailureReason::Stopped);
@@ -452,6 +557,7 @@ impl Shell {
         &mut self,
         raw: ExtImageCopyCaptureSessionV1,
         source: Option<Source>,
+        awaits_leave: bool,
         has_the_pointer: bool,
     ) {
         let number = self.next_number();
@@ -463,15 +569,17 @@ impl Shell {
         let session = Session {
             number,
             source: source.filter(|_| size.is_some()),
+            awaits_leave: awaits_leave && size.is_some(),
             has_the_pointer,
             has_a_frame: false,
-            told: size,
+            told: size.filter(|_| !awaits_leave),
             seen: None,
             pictures: 0,
             raw,
         };
 
         match size {
+            Some(_) if awaits_leave => {}
             Some(size) => session.tell((self.captures.device, &self.captures.layouts), size),
             None => session.raw.stopped(),
         }
@@ -509,8 +617,9 @@ impl Shell {
             frame: raw.clone(),
             session: frame.session,
         };
-        let Some((session, source)) =
-            session.and_then(|session| Some((session, session.source.clone()?)))
+        let Some((session, source)) = session
+            .filter(|session| !session.awaits_leave)
+            .and_then(|session| Some((session, session.source.clone()?)))
         else {
             asks.refuse(FailureReason::Stopped);
             return;
@@ -618,9 +727,18 @@ impl Dispatch<ExtImageCopyCaptureManagerV1, ()> for Shell {
                     .data::<Option<Source>>()
                     .cloned()
                     .flatten()
-                    .filter(|source| shell.may_capture(client, source));
+                    .filter(|source| shell.may_ask_to_capture(client, source));
+                let leave = match source {
+                    Some(_) => shell.asks_for_leave(client),
+                    None => Leave::Refused,
+                };
 
-                shell.begin_a_session(made, source, options.contains(Options::PaintCursors));
+                shell.begin_a_session(
+                    made,
+                    source.filter(|_| leave != Leave::Refused),
+                    leave == Leave::Awaited,
+                    options.contains(Options::PaintCursors),
+                );
             }
 
             ext_image_copy_capture_manager_v1::Request::CreatePointerCursorSession {
@@ -650,7 +768,7 @@ impl Dispatch<ExtImageCopyCaptureCursorSessionV1, ()> for Shell {
         {
             let made = data.init(session, ());
 
-            shell.begin_a_session(made, None, false);
+            shell.begin_a_session(made, None, false, false);
         }
     }
 }
@@ -775,6 +893,29 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for Shell {
 }
 
 impl Shell {
+    pub(super) fn offer_what_was_waited_for(&mut self) {
+        let given: Vec<u64> = self
+            .captures
+            .sessions
+            .iter()
+            .filter(|session| {
+                session.awaits_leave
+                    && session
+                        .raw
+                        .client()
+                        .is_some_and(|client| self.may_see_the_screens(&client))
+            })
+            .map(|session| session.number)
+            .collect();
+
+        for session in &mut self.captures.sessions {
+            session.awaits_leave &= !given.contains(&session.number);
+        }
+
+        self.tell_the_captures();
+        self.offer_the_awaited_frames();
+    }
+
     pub(super) fn forget_the_older(&mut self, raw: &impl Resource) {
         self.captures.waiting.retain(
             |waiting| !matches!(&waiting.asks, Asks::Older(older) if older.frame.id() == raw.id()),

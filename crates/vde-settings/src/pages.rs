@@ -78,7 +78,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
 
         Page::Keyboard => keyboard::fill(&mut sheet, app),
         Page::Pointing => pointing::fill(&mut sheet),
-        Page::Security => security::fill(&mut sheet, &app.administrator),
+        Page::Security => security::fill(&mut sheet, app),
         Page::Rest => rest::fill(&mut sheet, app),
         Page::Language => language::fill(&mut sheet),
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),

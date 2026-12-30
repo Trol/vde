@@ -400,7 +400,18 @@ kept to the parts of the session.
 `wlr-screencopy-v1` have the GPU draw the scene once more, straight into the memory the program brought, or into
 memory of the compositor's that is copied once it is done. A frame of the screen never waits for either. What is
 captured is in sRGB, before the correction made for the screen, and a window is captured whole even where others
-cover it. Every program outside a sandbox may capture, unless the person or the administrator turned that off.
+cover it. Programs outside sandboxes are offered both, unless the person or the administrator turned that off.
+
+**A program sees the screen once the person said yes** (`leaves.rs`). The first time one that is not VDE's own wants a picture, the
+compositor tells `vde-portal` its process (`vde_captures_v1`), and goes on: the program is told neither a size nor a refusal
+until the answer is there, so it waits and the desktop does not. `vde-portal` knows by the settings who was answered for before, or has
+`vde-consent` ask. A yes holds as long as the program is connected, or for good (`[captures.programs]`), and is taken back
+under Security, which ends what is filmed at that moment. A program that was refused three times is refused for good. While nobody is there to answer,
+nobody sees anything. A program is known by the file it runs from, a Flatpak by its name. This stops a look in passing, and
+not a program that means harm: one without a sandbox could change the settings.
+
+Three pictures within two seconds of each other are a film, over either protocol, and the panel shows it until two seconds after the last.
+Whoever films over the older one and is stopped there gets no more pictures until it is started anew.
 
 **A screen is shared by a process of its own.** A program asks `vde-portal` for it, `vde-consent` shows the screens and windows
 there are, and `vde-cast` films what was chosen until the program lets go. It takes pictures from the compositor as a

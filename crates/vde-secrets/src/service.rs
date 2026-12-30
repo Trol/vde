@@ -970,7 +970,7 @@ mod tests {
 
     use parking_lot::Mutex;
     use vde_core::Secret;
-    use vde_work::{Asked, GivenSecrets};
+    use vde_work::{Asked, Given};
     use zbus::{
         Connection, Guid, OwnedObjectPath, OwnedVariant, Variant, block_on, connection::Builder,
     };
@@ -995,7 +995,7 @@ mod tests {
             Ok(())
         }
 
-        fn for_leave(&self, _: &Wants, _: &Asked) -> Result<Option<GivenSecrets>, NotAsked> {
+        fn for_leave(&self, _: &Wants, _: &Asked) -> Result<Option<Given>, NotAsked> {
             Ok(None)
         }
     }

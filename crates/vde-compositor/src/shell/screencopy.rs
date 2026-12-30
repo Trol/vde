@@ -13,6 +13,7 @@ use super::{
     Shell,
     buffer::Buffer,
     capture::{Asks, Source, buffer_of},
+    leaves::Leave,
 };
 
 const DRAWN_SINCE: u32 = 3;
@@ -89,11 +90,7 @@ impl Shell {
         })
     }
 
-    fn offer_a_frame(&self, raw: &ZwlrScreencopyFrameV1, framed: Option<&Framed>) {
-        let Some(framed) = framed else {
-            raw.failed();
-            return;
-        };
+    fn offer_a_frame(&self, raw: &ZwlrScreencopyFrameV1, framed: &Framed) {
         let Size { width, height } = framed.region.size;
 
         let (width, height) = (width.unsigned_abs(), height.unsigned_abs());
@@ -106,6 +103,25 @@ impl Shell {
             }
 
             raw.buffer_done();
+        }
+    }
+}
+
+impl Shell {
+    pub(super) fn offer_the_awaited_frames(&mut self) {
+        let awaited = std::mem::take(&mut self.captures.awaited);
+
+        for (raw, framed) in awaited {
+            let leave = raw
+                .client()
+                .and_then(|client| self.leave_of(&client))
+                .unwrap_or(Leave::Refused);
+
+            match leave {
+                Leave::Awaited => self.captures.awaited.push((raw, framed)),
+                Leave::Given => self.offer_a_frame(&raw, &framed),
+                Leave::Refused => raw.failed(),
+            }
         }
     }
 }
@@ -150,7 +166,16 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Shell {
         let framed = framed.filter(|_| shell.lets::<ZwlrScreencopyManagerV1>(client));
         let made = data.init(frame, framed.clone());
 
-        shell.offer_a_frame(&made, framed.as_ref());
+        let Some(framed) = framed else {
+            made.failed();
+            return;
+        };
+
+        match shell.asks_for_leave(client) {
+            Leave::Awaited => shell.captures.awaited.push((made, framed)),
+            Leave::Given => shell.offer_a_frame(&made, &framed),
+            Leave::Refused => made.failed(),
+        }
     }
 }
 
@@ -173,7 +198,10 @@ impl Dispatch<ZwlrScreencopyFrameV1, Option<Framed>> for Shell {
             return;
         };
 
-        if !shell.lets::<ZwlrScreencopyManagerV1>(client) {
+        let may_capture =
+            shell.lets::<ZwlrScreencopyManagerV1>(client) && shell.may_see_the_screens(client);
+
+        if !may_capture {
             raw.failed();
             return;
         }
@@ -189,10 +217,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, Option<Framed>> for Shell {
         };
         let seen = shell
             .captures
-            .older_seen
-            .iter()
-            .find(|(known, _)| *known == client.id())
-            .map(|(_, version)| *version)
+            .seen_by_the_older(&client.id())
             .filter(|_| tells_what_changed);
 
         shell.capture_later(
@@ -209,6 +234,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, Option<Framed>> for Shell {
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwlrScreencopyFrameV1, _: &Option<Framed>) {
+        shell.captures.awaited.retain(|(frame, _)| frame != raw);
         shell.forget_the_older(raw);
     }
 }
