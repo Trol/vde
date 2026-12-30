@@ -18,7 +18,7 @@ mod tools;
 
 use std::collections::HashMap;
 
-use vde_core::{Chord, KeyEvent, Rgb, Secret};
+use vde_core::{Chord, Rgb, Secret};
 use vde_widgets::{
     Entry, Glider, Icon, Ink, Measure, Number, Rect, SecretField, Size, Sketch, Style, TextField,
     draw_bound, draw_choice, draw_field, draw_secret_field, draw_slider, draw_switch, draw_undo,
@@ -97,10 +97,10 @@ impl Field {
         }
     }
 
-    pub fn typed(&mut self, event: &KeyEvent) -> bool {
+    pub fn paste(&mut self, text: &str) {
         match self {
-            Self::Plain(field) => field.typed(event),
-            Self::Secret(field) => field.typed(event),
+            Self::Plain(field) => field.paste(text),
+            Self::Secret(field) => field.insert(text),
         }
     }
 }

@@ -6,6 +6,7 @@ mod error;
 mod filmed;
 mod geometry;
 mod keys;
+mod letters;
 mod outcome;
 mod pixels;
 mod scale;
@@ -22,6 +23,7 @@ pub use crate::{
     filmed::door_of_the_film,
     geometry::{Edge, Point, Rect, Size},
     keys::{Held, Key, KeyEvent, Keypad, Media, Modifiers, Stroke},
+    letters::LetterSpan,
     outcome::outcome,
     pixels::{Drawing, Picture, Pixels},
     scale::Scale,

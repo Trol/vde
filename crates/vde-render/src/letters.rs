@@ -7,7 +7,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use vde_core::{Point, Rect, Seen, Size, Turned};
+use vde_core::{LetterSpan, Point, Rect, Seen, Size, Turned};
 use vde_text::{Family, Fonts, GlyphId, Shape, Voice, Writing};
 use vde_vk::{Pipelines, Texture};
 use vde_widgets::{
@@ -181,6 +181,13 @@ impl Ruler for Ruling {
         let voice = voice_of(size, is_bold, self.scale);
 
         self.fonts.lock().line(text, &voice).width
+    }
+
+    fn letter_spans(&self, text: &str, size: Written, is_bold: bool) -> Option<Arc<[LetterSpan]>> {
+        let voice = voice_of(size, is_bold, self.scale);
+        let line = self.fonts.lock().line(text, &voice);
+
+        Some(line.letter_spans(text))
     }
 
     fn cells_at(&self, share: f32) -> Option<Metrics> {

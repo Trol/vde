@@ -59,7 +59,7 @@ enum Meant<M> {
 enum Over<M> {
     Menu(Menu<Meant<M>>),
     Question(Question<M>),
-    Palette(Palette<Meant<M>>),
+    Palette(Box<Palette<Meant<M>>>),
     Leaf(Box<Open<M>>),
 }
 
@@ -954,7 +954,7 @@ impl<A: App> Face<A> {
 
             palette.fit(&self.room, &self.measure);
             self.leave_what_is_raised();
-            self.over = Some(Over::Palette(palette));
+            self.over = Some(Over::Palette(Box::new(palette)));
             self.is_stale = true;
         }
     }

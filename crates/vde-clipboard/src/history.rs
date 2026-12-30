@@ -704,7 +704,7 @@ impl History {
                 if !self.takes_a_number(event, desk) {
                     let before = self.field.text.clone();
 
-                    self.field.typed(event);
+                    self.field.typed_as_seen(event, measure);
 
                     if self.field.text != before {
                         self.seeks();

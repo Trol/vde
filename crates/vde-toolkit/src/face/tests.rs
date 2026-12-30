@@ -646,6 +646,42 @@ fn what_is_typed_goes_to_the_field_and_what_the_program_makes_of_it_is_shown() {
 }
 
 #[test]
+fn what_is_typed_in_a_field_is_undone_in_runs_and_told_to_the_program() {
+    let mut face = face(Sample::default());
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+
+    for letter in ['a', 'b'] {
+        press(&mut face, Key::Letter(letter), Modifiers::NONE);
+    }
+
+    face.paste(family, Instant::now());
+    press(&mut face, Key::Backspace, Modifiers::NONE);
+
+    assert_eq!(face.app.written, "ab");
+
+    press(&mut face, Key::Letter('z'), Modifiers::CONTROL);
+
+    assert_eq!(face.app.written, format!("ab{family}"));
+
+    press(&mut face, Key::Letter('z'), Modifiers::CONTROL);
+
+    assert_eq!(face.app.written, "ab");
+
+    press(&mut face, Key::Letter('z'), Modifiers::CONTROL);
+
+    assert_eq!(face.app.written, "");
+
+    press(&mut face, Key::Letter('y'), Modifiers::CONTROL);
+    press(
+        &mut face,
+        Key::Letter('z'),
+        Modifiers::CONTROL | Modifiers::SHIFT,
+    );
+
+    assert_eq!(face.app.written, format!("ab{family}"));
+}
+
+#[test]
 fn a_field_shows_no_mark_when_another_window_has_the_keys_but_keeps_its_place() {
     let mut face = face(Sample::default());
 

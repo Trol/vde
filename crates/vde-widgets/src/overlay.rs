@@ -18,7 +18,8 @@ pub use self::{
     search::{Search, Searched},
 };
 use crate::{
-    Chrome, Glider, Ink, Measure, Part, Rect, SecretField, Size, Sketch, TabId, TextField, Wear,
+    Chrome, Glider, Ink, Measure, Part, Rect, SecretField, Sketch, TabId, TextField, Wear,
+    caret::{Caret, runs_of, scrolled_to_show},
     mixed,
 };
 
@@ -126,7 +127,7 @@ pub fn draw_field(
 
     draw_written(
         &field.text,
-        field.cursor(),
+        field.caret(),
         field.selected(),
         composing,
         rect,
@@ -154,7 +155,7 @@ pub fn draw_secret_field(
 
         draw_written(
             &hidden.text,
-            hidden.cursor(),
+            hidden.caret(),
             hidden.selected(),
             &masked,
             rect,
@@ -166,7 +167,7 @@ pub fn draw_secret_field(
     } else {
         draw_written(
             field.text().reveal(),
-            field.cursor(),
+            field.caret(),
             field.selected(),
             composing,
             rect,
@@ -181,7 +182,7 @@ pub fn draw_secret_field(
 #[allow(clippy::too_many_arguments)]
 fn draw_written(
     raw: &str,
-    cursor: usize,
+    cursor: Caret,
     selected: Option<Range<usize>>,
     composing: &str,
     rect: Rect,
@@ -197,8 +198,7 @@ fn draw_written(
 
     let caret = on.of(2.0).max(1.0);
 
-    let before = &raw[..cursor];
-    let after = &raw[cursor..];
+    let (before, after) = raw.split_at(cursor.place);
 
     let joined = (!composing.is_empty()).then(|| {
         let mut joined = Secret::with_capacity(raw.len() + composing.len());
@@ -224,9 +224,20 @@ fn draw_written(
         );
     }
 
-    let composes_from = on.measure.width_of(before);
-    let before = on.measure.width_of(&text[..before.len() + composing.len()]);
-    let scrolled = (before + caret - rect.width).max(0.0);
+    let spans = on.measure.letter_spans(text);
+    let (composes_from, before) = if composing.is_empty() {
+        let at = cursor.x_among(&spans);
+
+        (at, at)
+    } else {
+        let end = before.len() + composing.len();
+
+        (
+            Caret::behind(before.len()).x_among(&spans),
+            Caret::behind(end).x_among(&spans),
+        )
+    };
+    let scrolled = scrolled_to_show(before, rect, on.measure);
 
     let outer = on.clip_within(rect);
 
@@ -237,14 +248,17 @@ fn draw_written(
         let above = on.of(3.0);
         let top = y + letters.baseline - letters.capital - above;
         let tall = letters.capital + 2.0 * above;
-        let start = (rect.x + on.measure.width_of(&raw[..selected.start]) - scrolled).round();
-        let end = (rect.x + on.measure.width_of(&raw[..selected.end]) - scrolled).round();
 
-        on.fill(
-            Rect::new(start, top, (end - start).max(0.0), tall),
-            mixed(behind, wear.accent, 0.35),
-            on.of(3.0),
-        );
+        runs_of(&spans, selected, |left, right| {
+            let start = (rect.x + left - scrolled).round();
+            let end = (rect.x + right - scrolled).round();
+
+            on.fill(
+                Rect::new(start, top, (end - start).max(0.0), tall),
+                mixed(behind, wear.accent, 0.35),
+                on.of(3.0),
+            );
+        });
     }
 
     on.write(rect.x - scrolled, y, text, Ink::of(wear.text, behind));
@@ -263,7 +277,7 @@ fn draw_written(
             let thin = on.thin();
 
             on.fill(
-                Rect::new(start, top + tall - thin, end - start, thin),
+                Rect::new(start.min(end), top + tall - thin, (end - start).abs(), thin),
                 wear.accent_ink,
                 0.0,
             );
@@ -275,7 +289,7 @@ fn draw_written(
 }
 
 pub fn cursor_at(field: &TextField, rect: Rect, x: f32, measure: &Measure) -> usize {
-    cursor_at_text(&field.text, field.cursor(), rect, x, measure)
+    field.caret().under(&field.text, rect, x, measure).place
 }
 
 pub fn secret_cursor_at(
@@ -288,30 +302,10 @@ pub fn secret_cursor_at(
     if is_hidden {
         field.place_of_the_hidden(cursor_at(&field.hidden(), rect, x, measure))
     } else {
-        cursor_at_text(field.text().reveal(), field.cursor(), rect, x, measure)
-    }
-}
-
-fn cursor_at_text(text: &str, cursor: usize, rect: Rect, x: f32, measure: &Measure) -> usize {
-    let caret = measure.of(2.0).max(1.0);
-    let before = measure.width_of(&text[..cursor]);
-
-    let scrolled = (before + caret - rect.width).max(0.0);
-    let across = x - rect.x + scrolled;
-
-    let start = measure.start_that_fits(Size::Plain, false, text, across.max(0.0));
-    let after = text[start.len()..]
-        .chars()
-        .next()
-        .map_or(start.len(), |letter| start.len() + letter.len_utf8());
-
-    let passes_the_middle =
-        2.0 * across > measure.width_of(start) + measure.width_of(&text[..after]);
-
-    if passes_the_middle {
-        after
-    } else {
-        start.len()
+        field
+            .caret()
+            .under(field.text().reveal(), rect, x, measure)
+            .place
     }
 }
 

@@ -81,8 +81,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Windows told to rest (`suspended`) while the session is on another console too.
 - [S] The room there is told to a window again when it comes to another screen (`configure_bounds`).
 - [S] The window below the pointer typed into without a click, as a choice.
-- [M] `vde-toolkit`: text fields that go by whole letters as they are seen, such as an emoji of several parts, undo and do again, and put the cursor right in
-  text from right to left.
 - [S] `vde-toolkit`: what is marked pasted by the middle button. `vde-wayland` can do it already.
 - [M] `vde-toolkit`: scrolling sideways.
 - [S] `vde-toolkit`: the numbers' block of a keyboard goes through menus, questions, searches and fields too.
@@ -189,7 +187,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The Arabic, German and Polish of VDE read and mended by people who speak them, as a machine wrote them.
 - [S] Arabic looked at on a real screen in every program of VDE, with the pointer, a finger, popups and a change of language while they run: the turning is
   known from tests alone.
-- [M] Fields begin at the right where what is typed is Arabic, and the cursor and the arrows go through such text as it is read. They begin at the left now.
+- [S] Fields begin at the right where what is typed is Arabic. They begin at the left now.
+- [S] Text written on a picture in `vde-shot` goes by whole letters and by what is seen from right to left, as fields of the toolkit do.
 - [S] The buttons beside a copy in `vde-clipboard` are walked through with Left where they are laid out from right to left, and the paper plane of an answer, `Icon::Send`, points the other way there.
 - [S] What `vde-helper` says of a failure is told in the language of the person who asked, as it is written in English now.
 - [M] What the compositor draws itself, its title bars and menus among it, laid out from right to left where the language is.

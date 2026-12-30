@@ -484,7 +484,7 @@ impl Panel {
             _ => {
                 self.struck = None;
 
-                if self.seek.typed(event) {
+                if self.seek.typed_as_seen(event, around.measure) {
                     self.focused = None;
                     self.is_among_the_cards = false;
                     self.card = 0;
@@ -818,7 +818,7 @@ impl Panel {
                 Key::Enter | Key::Tab => vec![text_changed(&key, &field.text)],
 
                 _ => {
-                    field.typed(event);
+                    field.typed_as_seen(event, around.measure);
                     self.doing = Some(Doing::Text { key, field });
                     Vec::new()
                 }
@@ -878,7 +878,7 @@ impl Panel {
                     Key::PageUp => at = at.saturating_sub(A_PAGE),
 
                     _ => {
-                        if typed.typed(event) {
+                        if typed.typed_as_seen(event, around.measure) {
                             at = 0;
                         }
                     }
@@ -905,9 +905,17 @@ impl Panel {
     }
 
     pub fn take_text(&mut self, text: &str) {
+        self.take_in(text, TextField::insert);
+    }
+
+    pub fn paste_text(&mut self, text: &str) {
+        self.take_in(text, TextField::paste);
+    }
+
+    fn take_in(&mut self, text: &str, put: fn(&mut TextField, &str)) {
         match &mut self.doing {
             Some(Doing::Text { field, .. } | Doing::List { typed: field, .. }) => {
-                field.insert(text);
+                put(field, text);
             }
 
             Some(Doing::Number {
@@ -916,14 +924,14 @@ impl Panel {
                 ..
             }) => {
                 if std::mem::take(is_all_taken) {
-                    *typed = TextField::default();
+                    typed.select_all();
                 }
 
-                typed.insert(text);
+                put(typed, text);
             }
 
             Some(Doing::Beside { .. }) => {
-                self.sought_beside.insert(text);
+                put(&mut self.sought_beside, text);
                 self.show_the_first_beside();
             }
 
@@ -932,7 +940,7 @@ impl Panel {
             None => {
                 self.struck = None;
                 self.focused = None;
-                self.seek.insert(text);
+                put(&mut self.seek, text);
             }
         }
     }
@@ -1399,7 +1407,7 @@ impl Panel {
                     !event.text.is_empty() || matches!(event.key, Key::Backspace | Key::Delete);
 
                 if is_all_taken && writes {
-                    typed = TextField::default();
+                    typed.select_all();
                 }
 
                 typed.typed(event);
@@ -1467,7 +1475,7 @@ impl Panel {
             }
 
             _ => {
-                if self.sought_beside.typed(event) {
+                if self.sought_beside.typed_as_seen(event, around.measure) {
                     self.show_the_first_beside();
                 }
             }

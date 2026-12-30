@@ -1,10 +1,16 @@
-use std::{collections::HashMap, env, ops::Range, sync::Arc};
+use std::{
+    collections::HashMap,
+    env,
+    ops::Range,
+    sync::{Arc, OnceLock},
+};
 
 use cosmic_text::{
     Attrs, Buffer, CacheKey, CacheKeyFlags, FeatureTag, FontFeatures, FontSystem, LayoutGlyph,
     Metrics as Lines, Shaping, SwashCache, SwashContent, Weight, Wrap, fontdb::Database,
 };
-use vde_core::{Point, Rect, Size};
+use unicode_segmentation::UnicodeSegmentation;
+use vde_core::{LetterSpan, Point, Rect, Size};
 
 use crate::{
     faces::{Faces, Look},
@@ -42,6 +48,7 @@ pub struct Shape {
 pub struct Line {
     pub width: f32,
     glyphs: Vec<LayoutGlyph>,
+    letters: OnceLock<Arc<[LetterSpan]>>,
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -99,6 +106,10 @@ impl From<&Voice> for Spoken {
 }
 
 impl Line {
+    pub fn letter_spans(&self, written: &str) -> Arc<[LetterSpan]> {
+        Arc::clone(self.letters.get_or_init(|| spans_of(written, &self.glyphs)))
+    }
+
     pub fn glyphs_from(&self, x: f32, baseline: f32) -> impl Iterator<Item = Glyph> {
         self.glyphs.iter().map(move |glyph| {
             let placed = glyph.physical((x, baseline), 1.0);
@@ -409,8 +420,81 @@ impl Fonts {
             .map_or_else(Line::default, |run| Line {
                 width: run.line_w,
                 glyphs: run.glyphs.to_vec(),
+                letters: OnceLock::new(),
             })
     }
+}
+
+fn spans_of(written: &str, glyphs: &[LayoutGlyph]) -> Arc<[LetterSpan]> {
+    let mut clusters: Vec<(usize, f32, f32, bool)> = glyphs
+        .iter()
+        .map(|glyph| {
+            let right = glyph.x + glyph.w;
+
+            (glyph.start, glyph.x, right, glyph.level.is_rtl())
+        })
+        .collect();
+
+    clusters.sort_unstable_by_key(|cluster| cluster.0);
+    clusters.dedup_by(|next, kept| {
+        let is_the_same = next.0 == kept.0;
+
+        if is_the_same {
+            kept.1 = kept.1.min(next.1);
+            kept.2 = kept.2.max(next.2);
+        }
+
+        is_the_same
+    });
+
+    let mut spans: Vec<LetterSpan> = written
+        .grapheme_indices(true)
+        .map(|(start, letter)| LetterSpan {
+            start,
+            end: start + letter.len(),
+            left: f32::INFINITY,
+            right: f32::NEG_INFINITY,
+            is_leftward: false,
+        })
+        .collect();
+
+    for (nth, &(start, left, right, is_leftward)) in clusters.iter().enumerate() {
+        let end = clusters.get(nth + 1).map_or(written.len(), |next| next.0);
+
+        let first = spans.partition_point(|span| span.end <= start);
+        let covered = spans[first..].partition_point(|span| span.start < end);
+        let share = (right - left) / covered.max(1) as f32;
+
+        for (along, span) in spans[first..first + covered].iter_mut().enumerate() {
+            let across = if is_leftward {
+                covered - 1 - along
+            } else {
+                along
+            };
+            let from = left + share * across as f32;
+
+            span.left = span.left.min(from);
+            span.right = span.right.max(from + share);
+            span.is_leftward = is_leftward;
+        }
+    }
+
+    let mut before = 0.0;
+
+    for span in &mut spans {
+        if span.left > span.right {
+            span.left = before;
+            span.right = before;
+        }
+
+        before = if span.is_leftward {
+            span.left
+        } else {
+            span.right
+        };
+    }
+
+    spans.into()
 }
 
 fn missing_in(line: &Line, text: &str) -> Vec<Range<usize>> {
@@ -434,6 +518,8 @@ fn missing_in(line: &Line, text: &str) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
+    use vde_core::LetterSpan;
+
     use super::{Fonts, Writing};
     use crate::voice::{Family, Voice};
 
@@ -529,6 +615,59 @@ mod tests {
             ..Writing::default()
         }));
         assert_eq!(fonts.line("VDE", &voice).width, usual);
+    }
+
+    #[test]
+    fn every_letter_as_seen_has_its_place_and_those_from_the_right_run_backwards() {
+        let mut fonts = Fonts::default();
+
+        let mut spans = |text: &str| fonts.line(text, &plain()).letter_spans(text);
+
+        let family = "a\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}e\u{301}";
+        let seen = spans(family);
+
+        assert_eq!(
+            seen.iter()
+                .map(|span| &family[span.start..span.end])
+                .collect::<Vec<_>>(),
+            [
+                "a",
+                "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}",
+                "e\u{301}"
+            ]
+        );
+        assert!(seen.is_sorted_by(|a, b| a.right <= b.left + 0.01));
+        assert!(seen.iter().all(|span| !span.is_leftward));
+
+        for mixed in [
+            "ab \u{5d0}\u{5d1}\u{5d2} cd",
+            "ab \u{633}\u{644}\u{627}\u{645} cd",
+        ] {
+            let seen = spans(mixed);
+            let (leftward, rest): (Vec<_>, Vec<_>) = seen.iter().partition(|span| span.is_leftward);
+
+            assert!(leftward.len() >= 3, "{seen:?}");
+            assert!(
+                leftward.is_sorted_by(|a: &&LetterSpan, b| b.right <= a.left + 0.01),
+                "{seen:?}"
+            );
+            assert!(
+                rest.is_sorted_by(|a: &&LetterSpan, b| a.right <= b.left + 0.01),
+                "{seen:?}"
+            );
+            assert!(
+                leftward.iter().all(|span| span.right > span.left),
+                "{seen:?}"
+            );
+        }
+
+        let arabic_first = "\u{627}\u{628} 12 cd";
+        let seen = spans(arabic_first);
+
+        assert!(seen[0].left > seen[1].left, "{seen:?}");
+        assert!(seen[3].left < seen[4].left, "{seen:?}");
+        assert!(seen[0].right > seen.last().unwrap().right, "{seen:?}");
+        assert!(seen.iter().all(|span| span.left >= -0.01), "{seen:?}");
     }
 
     #[test]

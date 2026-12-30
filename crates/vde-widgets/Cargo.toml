@@ -8,6 +8,7 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+unicode-segmentation.workspace = true
 unicode-width.workspace = true
 vde-core.workspace = true
 vde-theme.workspace = true

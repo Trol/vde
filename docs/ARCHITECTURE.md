@@ -693,6 +693,10 @@ Its look is vibeterm's, and its parts can be taken one by one.
   only a snapshot. Where it is scrolled to stays with the toolkit, as that of a page does. Only the rows in sight are read
   and drawn, in cells of one width, and the scrolling position is a row and the pixels into it, so that no row above it has
   to be wrapped or counted.
+- **A field goes by letters as they are seen**, grapheme clusters, and its cursor, a click and what is marked go by where each of
+  them stands in the shaped line (`LetterSpan`, worked out once for a line), so that they land right in Arabic mixed with Latin and
+  numbers. The arrows go to the side that is pressed. A `TextField` keeps the steps back of what was typed, a run of typing as one and a
+  paste as another; a `SecretField` keeps none, as each would be a copy of the secret.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
 - **An `App` that is like no element draws itself** in `draw_what_is_behind`, is told of pointer and keys by `hears` before

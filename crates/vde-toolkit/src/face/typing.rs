@@ -119,6 +119,11 @@ impl<A: App> Face<A> {
                 return true;
             }
 
+            Some(Over::Palette(palette)) if matches!(event.key, Key::Left | Key::Right) => {
+                palette.field.typed_as_seen(event, &self.measure);
+                return true;
+            }
+
             Some(Over::Palette(palette)) => palette.typed(event),
 
             Some(Over::Question(question)) => {
@@ -294,6 +299,18 @@ impl<A: App> Face<A> {
             return true;
         }
 
+        let is_hidden = matches!(
+            self.deed(who),
+            Some(Deed::Type {
+                typed: Typed::Secret {
+                    is_hidden: true,
+                    ..
+                },
+                ..
+            })
+        );
+        let measure = self.measure_for_the_page().clone();
+
         let Some(field) = self.fields.get_mut(&key) else {
             return false;
         };
@@ -317,7 +334,13 @@ impl<A: App> Face<A> {
             (_, _) if is_pasting(event) => self.wish(Wish::Paste),
 
             (_, field) => {
-                if !field.typed(event) {
+                let is_taken = match field {
+                    Field::Plain(field) => field.typed_as_seen(event, &measure),
+                    Field::Secret(field) if !is_hidden => field.typed_as_seen(event, &measure),
+                    Field::Secret(field) => field.typed(event),
+                };
+
+                if !is_taken {
                     return false;
                 }
             }
@@ -509,10 +532,14 @@ impl<A: App> Face<A> {
             return;
         }
 
-        self.insert(text, now);
+        self.take_in(text, true, now);
     }
 
     pub fn insert(&mut self, text: &str, now: Instant) {
+        self.take_in(text, false, now);
+    }
+
+    fn take_in(&mut self, text: &str, is_pasted: bool, now: Instant) {
         self.settle(now);
         self.composing.clear();
         self.is_stale = true;
@@ -520,7 +547,12 @@ impl<A: App> Face<A> {
         if let Some(Over::Palette(palette)) = &mut self.over {
             let before = palette.field.text.clone();
 
-            palette.insert(text);
+            if is_pasted {
+                palette.paste(text);
+            } else {
+                palette.insert(text);
+            }
+
             self.tell_what_is_asked_for(Some(&before), now);
             return;
         }
@@ -534,7 +566,14 @@ impl<A: App> Face<A> {
         }
 
         if self.is_a_book() && self.dialog.is_none() && self.is_typing_into_the_panel() {
-            self.panel.get_or_insert_default().take_text(text);
+            let panel = self.panel.get_or_insert_default();
+
+            if is_pasted {
+                panel.paste_text(text);
+            } else {
+                panel.take_text(text);
+            }
+
             return;
         }
 
@@ -545,7 +584,12 @@ impl<A: App> Face<A> {
         if let Some(Deed::Type { key, .. }) = self.deed(who)
             && let Some(field) = self.fields.get_mut(&key)
         {
-            field.insert(text);
+            if is_pasted {
+                field.paste(text);
+            } else {
+                field.insert(text);
+            }
+
             self.tell_what_was_typed(who, now);
         }
 
@@ -555,7 +599,12 @@ impl<A: App> Face<A> {
         {
             let composing = String::new();
 
-            field.insert(text);
+            if is_pasted {
+                field.paste(text);
+            } else {
+                field.insert(text);
+            }
+
             self.say(written(Written { field, composing }), now);
         }
 
@@ -579,9 +628,17 @@ impl<A: App> Face<A> {
 fn is_for_a_field(event: &KeyEvent) -> bool {
     let held = event.modifiers.without_locks();
 
-    match event.key {
+    let key = match event.key {
+        Key::Letter(letter) if !letter.is_ascii() => {
+            event.on_a_latin_layout.map_or(event.key, Key::Letter)
+        }
+
+        key => key,
+    };
+
+    match key {
         Key::Escape | Key::Function(_) | Key::Tab => false,
-        Key::Letter('a' | 'c' | 'v' | 'x' | 'z')
+        Key::Letter('a' | 'c' | 'v' | 'x' | 'y' | 'z')
         | Key::Left
         | Key::Right
         | Key::Home

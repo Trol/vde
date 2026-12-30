@@ -11,6 +11,7 @@ doctest = false
 cosmic-text.workspace = true
 fontconfig-parser.workspace = true
 unicode-script.workspace = true
+unicode-segmentation.workspace = true
 vde-core.workspace = true
 
 [lints]

@@ -3220,6 +3220,7 @@ dependencies = [
  "cosmic-text",
  "fontconfig-parser",
  "unicode-script",
+ "unicode-segmentation",
  "vde-core",
 ]
 
@@ -3316,6 +3317,7 @@ dependencies = [
 name = "vde-widgets"
 version = "0.1.0"
 dependencies = [
+ "unicode-segmentation",
  "unicode-width",
  "vde-core",
  "vde-theme",

@@ -2,9 +2,7 @@ use std::time::{Duration, Instant};
 
 use vde_core::{Edge, Modifiers};
 use vde_wayland::{LINES_A_NOTCH, PIXELS_A_LINE, Pointed, PointerButton, PointerShape};
-use vde_widgets::{
-    Answer, Menu, Panel, Part, Picked, TabId, cursor_at, options_in, secret_cursor_at,
-};
+use vde_widgets::{Answer, Menu, Panel, Part, Picked, TabId, options_in};
 
 use super::{Face, Glide, Holding, Meant, Over, Press, all_by_the_app};
 use crate::{
@@ -917,15 +915,11 @@ impl<A: App> Face<A> {
         {
             match (written, typed) {
                 (Field::Plain(written), Typed::Plain(_)) => {
-                    let cursor = cursor_at(written, field, x, &measure);
-
-                    written.put_the_cursor(cursor, keeps_the_other_end);
+                    written.put_the_cursor_at(field, x, keeps_the_other_end, &measure);
                 }
 
                 (Field::Secret(written), Typed::Secret { is_hidden, .. }) => {
-                    let cursor = secret_cursor_at(written, is_hidden, field, x, &measure);
-
-                    written.put_the_cursor(cursor, keeps_the_other_end);
+                    written.put_the_cursor_at(is_hidden, field, x, keeps_the_other_end, &measure);
                 }
 
                 _ => {}

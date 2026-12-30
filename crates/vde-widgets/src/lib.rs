@@ -1,4 +1,5 @@
 mod aloud;
+mod caret;
 mod chrome;
 mod field;
 mod geometry;

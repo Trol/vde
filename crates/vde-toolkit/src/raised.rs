@@ -272,7 +272,7 @@ impl Raised {
                 if arrived.files.is_empty() {
                     let text = Secret::new(arrived.text);
 
-                    face.insert(text.reveal(), now);
+                    face.paste(text.reveal(), now);
                 } else {
                     let files = Files {
                         paths: arrived.files,

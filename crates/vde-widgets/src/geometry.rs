@@ -1,5 +1,8 @@
 use std::{fmt, sync::Arc};
 
+use unicode_segmentation::UnicodeSegmentation;
+use vde_core::LetterSpan;
+
 pub const HUGE_BY_LARGE: f32 = 3.6;
 pub const POINTS_OF_A_CELL: f32 = 9.75;
 
@@ -93,6 +96,10 @@ pub trait Ruler: fmt::Debug + Send + Sync {
     fn width_of(&self, text: &str, size: Size, is_bold: bool) -> f32;
 
     fn cells_at(&self, _share: f32) -> Option<Letters> {
+        None
+    }
+
+    fn letter_spans(&self, _text: &str, _size: Size, _is_bold: bool) -> Option<Arc<[LetterSpan]>> {
         None
     }
 }
@@ -192,6 +199,29 @@ impl Measure {
             Some(ruler) if !size.is_fixed() => ruler.width_of(text, size, is_bold).ceil(),
             _ => text.chars().map(columns).sum::<usize>() as f32 * self.letters(size).width,
         }
+    }
+
+    pub fn letter_spans(&self, text: &str) -> Arc<[LetterSpan]> {
+        let shaped = self
+            .ruler
+            .as_ref()
+            .and_then(|ruler| ruler.letter_spans(text, Size::Plain, false));
+
+        shaped.unwrap_or_else(|| {
+            text.grapheme_indices(true)
+                .map(|(start, letter)| {
+                    let end = start + letter.len();
+
+                    LetterSpan {
+                        start,
+                        end,
+                        left: self.width_of(&text[..start]),
+                        right: self.width_of(&text[..end]),
+                        is_leftward: false,
+                    }
+                })
+                .collect()
+        })
     }
 
     pub fn fitted(&self, text: &str, width: f32) -> String {

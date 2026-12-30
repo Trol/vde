@@ -356,6 +356,11 @@ impl<T: Clone> Palette<T> {
         self.seek();
     }
 
+    pub fn paste(&mut self, text: &str) {
+        self.field.paste(text);
+        self.seek();
+    }
+
     fn seek(&mut self) {
         if self.is_answered {
             return;
