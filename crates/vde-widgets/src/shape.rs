@@ -83,6 +83,7 @@ pub enum Icon {
     Bell,
     Power,
     Bluetooth,
+    Phone,
     Pin,
 }
 

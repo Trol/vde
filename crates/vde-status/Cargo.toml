@@ -9,14 +9,14 @@ doctest = false
 
 [dependencies]
 futures-core.workspace = true
+parking_lot.workspace = true
 pulseaudio.workspace = true
 rustix.workspace = true
 thiserror.workspace = true
-zbus.workspace = true
+zbus = { workspace = true, features = ["service"] }
 
 [dev-dependencies]
-parking_lot.workspace = true
-zbus = { workspace = true, features = ["p2p", "service"] }
+zbus = { workspace = true, features = ["p2p"] }
 
 [lints]
 workspace = true

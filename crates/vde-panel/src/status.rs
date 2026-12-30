@@ -1,7 +1,7 @@
 use vde_status::{Battery, Device, Link, Mixer, Network, Power, Sound};
 use vde_toolkit::{Element, Post, Sign, Tone, widgets::Icon};
 
-use crate::{Message, network, sound};
+use crate::{Message, bluetooth, network, sound};
 
 const A_NOTCH: f32 = 0.05;
 
@@ -57,8 +57,13 @@ impl Status {
         }
     }
 
-    pub fn signs(&self, are_brief: bool) -> Vec<Element<Message>> {
+    pub fn signs(
+        &self,
+        bluetooth: Option<(Sign<Message>, String)>,
+        are_brief: bool,
+    ) -> Vec<Element<Message>> {
         [
+            bluetooth.map(|(sign, told)| (Some(bluetooth::NAME), sign, told)),
             self.network.as_ref().map(|network| {
                 (
                     Some(network::NAME),

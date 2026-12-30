@@ -1,3 +1,4 @@
+mod bluetooth;
 mod clock;
 mod error;
 mod faces;
@@ -21,6 +22,7 @@ use vde_toolkit::{
 };
 
 use crate::{
+    bluetooth::Teeth,
     clock::{Clock, Told},
     error::{Error, Result},
     faces::{Faces, Found, Known},
@@ -48,6 +50,7 @@ struct Panel {
     status: Status,
     start: Start,
     air: Air,
+    teeth: Teeth,
 }
 
 #[derive(Clone, Debug)]
@@ -66,6 +69,7 @@ enum Message {
     Found(Found),
     Heard(News),
     Network(network::Asked),
+    Bluetooth(bluetooth::Asked),
     Mute(Of),
     PutSound(Of, f32),
     ChooseSound(Of),
@@ -123,6 +127,7 @@ impl App for Panel {
         let (of_the_clock, of_windows) = (desk.post(), desk.post());
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
+        self.teeth.watch(&desk.post());
         windows.tell(move |open| of_windows.send(Message::Open(open)));
 
         let of_the_menu = desk.post();
@@ -143,6 +148,7 @@ impl App for Panel {
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
         match name {
             start::NAME => Some(self.start.leaf(&self.settings)),
+            bluetooth::NAME => Some(self.teeth.leaf()),
             network::NAME => Some(self.air.leaf(self.status.network())),
             sound::NAME => Some(sound::leaf(self.status.sound(), |player| {
                 self.faces
@@ -159,6 +165,7 @@ impl App for Panel {
         match name {
             network::NAME if is_open => self.air.begin(&desk.post()),
             network::NAME => self.air.end(),
+            bluetooth::NAME => self.teeth.turned(is_open),
             _ => {}
         }
 
@@ -209,6 +216,7 @@ impl App for Panel {
                 self.look_for_faces();
             }
 
+            Message::Bluetooth(asked) => self.teeth.take(asked),
             Message::Network(asked) => self.air.take(asked, &desk.post()),
             Message::Mute(of) => self.mix(|mixer| mixer.mute_or_not(of)),
             Message::PutSound(of, share) => self.mix(|mixer| mixer.put(of, share)),
@@ -340,7 +348,7 @@ impl Panel {
             Part::Signs => {
                 let signs = self
                     .status
-                    .signs(is_narrow)
+                    .signs(self.teeth.sign(), is_narrow)
                     .into_iter()
                     .map(whole)
                     .collect();
@@ -596,6 +604,7 @@ fn done() -> Result<()> {
             status: Status::default(),
             start: Start::default(),
             air: Air::default(),
+            teeth: Teeth::default(),
         })?;
     }
 }

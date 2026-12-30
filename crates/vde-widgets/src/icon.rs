@@ -199,6 +199,16 @@ const fn lines_of(icon: Icon) -> &'static [Line] {
                 (0.68, 0.25),
             ],
         ],
+        Icon::Phone => &[
+            &[
+                (0.28, 0.14),
+                (0.72, 0.14),
+                (0.72, 0.86),
+                (0.28, 0.86),
+                (0.28, 0.14),
+            ],
+            &[(0.45, 0.72), (0.55, 0.72)],
+        ],
         Icon::Bluetooth => &[&[
             (0.27, 0.32),
             (0.7, 0.67),
@@ -652,6 +662,7 @@ mod tests {
             Icon::Bell,
             Icon::Power,
             Icon::Bluetooth,
+            Icon::Phone,
             Icon::Pin,
             Icon::Close,
             Icon::Plus,
