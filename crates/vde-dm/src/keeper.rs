@@ -13,30 +13,25 @@ struct Guesses {
     again_at: Instant,
 }
 
-#[derive(Debug)]
 pub struct Keeper {
     checker: Checker,
-    people: People,
+    known: fn() -> People,
     asked_for: Option<String>,
     guesses: HashMap<Option<String>, Guesses>,
     wrong_takes: Duration,
 }
 
 impl Keeper {
-    pub fn new(checker: Checker) -> Self {
+    pub fn new(checker: Checker, known: fn() -> People) -> Self {
         const WRONG_TAKES: Duration = Duration::from_millis(700);
 
         Self {
             checker,
-            people: People::default(),
+            known,
             asked_for: None,
             guesses: HashMap::new(),
             wrong_takes: WRONG_TAKES,
         }
-    }
-
-    pub fn learn(&mut self, people: People) {
-        self.people = people;
     }
 
     fn guessed_wrong(&mut self, who: Option<String>, now: Instant) -> Refusal {
@@ -59,8 +54,7 @@ impl Keeper {
     }
 
     fn is_granted(&mut self, name: &str, secret: &Secret, now: Instant) -> Result<(), Refusal> {
-        let known = self
-            .people
+        let known = (self.known)()
             .named(name)
             .filter(|person| person.may_log_in())
             .map(|person| person.name.clone());
@@ -169,15 +163,16 @@ esac
         .unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
 
-        let mut keeper = Keeper::new(Checker::with(program));
+        let known = || {
+            People::read(
+                "root:x:0:0::/root:/bin/sh\n\
+                 ada:x:1000:1000::/home/ada:/bin/sh\n\
+                 gone:x:1001:1001::/home/gone:/bin/sh\n\
+                 old:x:1002:1002::/home/old:/bin/sh\n",
+            )
+        };
 
-        keeper.learn(People::read(
-            "root:x:0:0::/root:/bin/sh\n\
-             ada:x:1000:1000::/home/ada:/bin/sh\n\
-             gone:x:1001:1001::/home/gone:/bin/sh\n\
-             old:x:1002:1002::/home/old:/bin/sh\n",
-        ));
-        (keeper, folder)
+        (Keeper::new(Checker::with(program), known), folder)
     }
 
     #[test]

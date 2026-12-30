@@ -4,12 +4,13 @@ mod error;
 mod keeper;
 mod memory;
 mod run;
+mod threshold;
 
 use std::{
     env,
     path::{Path, PathBuf},
     process::ExitCode,
-    sync::{Arc, mpsc::channel},
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -19,10 +20,11 @@ use vde_greet::{DOOR, Ending};
 use vde_password::{Checker, People};
 
 use crate::{
-    door::{Chosen, Door, Host},
+    door::{Door, Host},
     error::{Error, Result},
     memory::Memory,
     run::{CONSOLE, Run, SCREEN, SESSION},
+    threshold::{Chosen, Threshold},
 };
 
 const DRAWS_THE_SCREEN: &str = "vde-greeter";
@@ -54,7 +56,7 @@ fn done() -> Result<()> {
         .map_err(|source| Error::Unplaced { source })?
         .with_file_name("vde-session");
     let last = Arc::new(Mutex::new(None));
-    let (chosen, choices) = channel();
+    let threshold = Threshold::default();
 
     Door::opened(
         Path::new(DOOR),
@@ -62,7 +64,7 @@ fn done() -> Result<()> {
         Host {
             memory: Memory::kept_at(PathBuf::from(REMEMBERS_AT)),
             last: Arc::clone(&last),
-            chosen,
+            threshold: threshold.clone(),
         },
     )?
     .attended(checker);
@@ -75,7 +77,7 @@ fn done() -> Result<()> {
     run::stop(SCREEN);
 
     loop {
-        let shown = until_somebody_is_in(&begins, || choices.try_recv().ok());
+        let shown = until_somebody_is_in(&begins, screen, &threshold);
 
         match shown {
             Ok(chosen) => *last.lock() = Some(lived(&chosen)?),
@@ -88,7 +90,7 @@ fn done() -> Result<()> {
     }
 }
 
-fn until_somebody_is_in(begins: &Path, chosen: impl Fn() -> Option<Chosen>) -> Result<Chosen> {
+fn until_somebody_is_in(begins: &Path, screen: u32, threshold: &Threshold) -> Result<Chosen> {
     const TOO_OFTEN: usize = 5;
     const AT_ONCE: Duration = Duration::from_secs(20);
     const BETWEEN: Duration = Duration::from_millis(300);
@@ -98,11 +100,13 @@ fn until_somebody_is_in(begins: &Path, chosen: impl Fn() -> Option<Chosen>) -> R
     while ended_at_once < TOO_OFTEN {
         let began = Instant::now();
 
+        run::end_all_of(screen);
+        threshold.awaits_one();
         run::show_the_console(CONSOLE);
 
         let status = Run::screen(DRAWS_THE_SCREEN, begins)?.ended()?;
 
-        if let Some(chosen) = chosen() {
+        if let Some(chosen) = threshold.who_crossed() {
             return Ok(chosen);
         }
 

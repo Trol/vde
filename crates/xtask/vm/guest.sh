@@ -129,8 +129,8 @@ if [ "$task" = login ]; then
     echo "vde-greeter:!:1::::::" >> $root/etc/shadow
     mkdir -p $root/etc/environment.d
     printf '%s\n' LIBGL_ALWAYS_SOFTWARE=1 | tee -a $root/etc/environment > $root/etc/environment.d/vde.conf
-    mkdir -p $root/var/lib/vde-greeter
-    chown $screen:$screen $root/var/lib/vde-greeter
+    mkdir -p $root/var/lib/vde-greeter/{.cache,.config/vde}
+    chown $screen:$screen $root/var/lib/vde-greeter/{.cache,.config/vde}
 
     for rules in vde-login vde-greeter; do
         cp "$packaging/$rules.pam" $root/etc/pam.d/$rules

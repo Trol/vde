@@ -208,6 +208,9 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 7. Logging in
 
+- [M] All of PAM asked, its `auth` part too, by a small process of its own that links libpam: second factors, `pam_faillock`, fingers, keys, keyrings and
+  accounts of a directory come with it. It needs an exception to "pure Rust" and is to be decided.
+- [S] A session that cannot be locked, as its account has run out or is not in `/etc/passwd`, says so where the person sees it, and not only in the journal.
 - [M] Logging in with a security key or a finger. The keeper of secrets still opens, or asks for the password once.
 - [M] The keeper of secrets (keyring, KWallet) opened by the password of the login.
 - [M] People who are not in `/etc/passwd`, those of a directory or of systemd-homed.

@@ -6,9 +6,9 @@ use std::{
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
-    sync::{Arc, mpsc::Sender},
+    sync::Arc,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use parking_lot::Mutex;
@@ -17,18 +17,13 @@ use vde_greet::{Ending, Error as NotHeard, Guest, Launcher, Login, Reply, Reques
 use vde_password::{Checker, People, Person};
 
 use crate::{
-    desktops::{Desktops, Found},
+    desktops::Desktops,
     error::{Error, Result},
     keeper::Keeper,
     memory::Memory,
     run::{self, SCREEN},
+    threshold::{Chosen, Threshold, Turn},
 };
-
-#[derive(Debug)]
-pub struct Chosen {
-    pub person: Person,
-    pub found: Found,
-}
 
 pub struct Door {
     listener: UnixListener,
@@ -40,22 +35,25 @@ pub struct Door {
 pub struct Host {
     pub memory: Memory,
     pub last: Arc<Mutex<Option<Ending>>>,
-    pub chosen: Sender<Chosen>,
+    pub threshold: Threshold,
 }
 
 struct Chooses {
-    people: People,
     desktops: Desktops,
-    chosen: Sender<Chosen>,
+    threshold: Threshold,
+    turn: Turn,
 }
 
 impl Launcher for Chooses {
     fn start(&mut self, user: &str, desktop: &str) -> bool {
-        let person = self.people.named(user).cloned();
+        let person = known_here().named(user).cloned();
         let found = self.desktops.named(desktop).cloned();
 
         match (person, found) {
-            (Some(person), Some(found)) => self.chosen.send(Chosen { person, found }).is_ok(),
+            (Some(person), Some(found)) => {
+                self.threshold.crossed(self.turn, Chosen { person, found })
+            }
+
             _ => false,
         }
     }
@@ -96,7 +94,7 @@ impl Door {
         } = self;
 
         thread::spawn(move || {
-            let mut keeper = Keeper::new(checker);
+            let mut keeper = Keeper::new(checker, known_here);
 
             for asking in listener.incoming() {
                 let asking = match asking {
@@ -136,14 +134,8 @@ impl Host {
         mut wire: Wire<UnixStream>,
         keeper: &mut Keeper,
     ) -> std::result::Result<(), NotHeard> {
-        let people = People::here().unwrap_or_else(|error| {
-            tracing::error!(
-                error = &error as &dyn std::error::Error,
-                "nobody is known here"
-            );
-            People::default()
-        });
-        let desktops = Desktops::here();
+        let turn = self.threshold.asked_by(wire.stream().try_clone().ok());
+        let (people, desktops) = (known_here(), Desktops::here());
 
         wire.say(&welcome(
             &people,
@@ -151,14 +143,13 @@ impl Host {
             &self.memory,
             self.last.lock().take(),
         ))?;
-        keeper.learn(people.clone());
 
         let mut login = Login::new(
             keeper,
             Chooses {
-                people,
                 desktops,
-                chosen: self.chosen.clone(),
+                threshold: self.threshold.clone(),
+                turn,
             },
         );
         let mut whose = String::new();
@@ -185,32 +176,39 @@ impl Host {
                 );
             }
 
-            wire.say(&reply)?;
+            let was_heard = wire.say(&reply);
 
             if reply == Reply::Starting {
-                let_the_screen_go(&mut wire);
-                return Ok(());
+                see_the_screen_off();
+                return was_heard;
             }
+
+            was_heard?;
         }
     }
 }
 
-fn let_the_screen_go(wire: &mut Wire<UnixStream>) {
+fn see_the_screen_off() {
     const GOES_WITHIN: Duration = Duration::from_secs(3);
+    const LOOKS_EVERY: Duration = Duration::from_millis(50);
 
-    let went = wire
-        .stream()
-        .set_read_timeout(Some(GOES_WITHIN))
-        .is_ok_and(|()| {
-            matches!(
-                wire.hear::<Request>(),
-                Err(NotHeard::Broken { source }) if source.kind() == io::ErrorKind::UnexpectedEof
-            )
-        });
+    let until = Instant::now() + GOES_WITHIN;
 
-    if !went {
-        run::stop(SCREEN);
+    while run::is_open(SCREEN) && Instant::now() < until {
+        thread::sleep(LOOKS_EVERY);
     }
+
+    run::stop(SCREEN);
+}
+
+fn known_here() -> People {
+    People::here().unwrap_or_else(|error| {
+        tracing::error!(
+            error = &error as &dyn std::error::Error,
+            "nobody is known here"
+        );
+        People::default()
+    })
 }
 
 fn welcome(people: &People, desktops: &Desktops, memory: &Memory, last: Option<Ending>) -> Welcome {
@@ -251,14 +249,14 @@ mod tests {
         os::unix::{fs::PermissionsExt, net::UnixStream},
         path::PathBuf,
         process,
-        sync::{Arc, mpsc::channel},
+        sync::Arc,
     };
 
     use vde_greet::{Refusal, Reply, Request, Secret, Welcome, Wire};
     use vde_password::Checker;
 
     use super::{Door, Host};
-    use crate::memory::Memory;
+    use crate::{memory::Memory, threshold::Threshold};
 
     fn folder(name: &str) -> PathBuf {
         let folder = env::temp_dir().join(format!("vde-door-{name}-{}", process::id()));
@@ -274,7 +272,7 @@ mod tests {
             Host {
                 memory: Memory::kept_at(folder.join("last")),
                 last: Arc::default(),
-                chosen: channel().0,
+                threshold: Threshold::default(),
             },
         )
         .unwrap()

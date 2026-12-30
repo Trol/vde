@@ -14,6 +14,8 @@ RuntimeDirectory=vde-dm
 StateDirectory=vde-dm
 StateDirectoryMode=0700
 CapabilityBoundingSet=CAP_CHOWN CAP_DAC_READ_SEARCH CAP_AUDIT_WRITE
+IPAddressDeny=any
+LimitCORE=0
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 NoNewPrivileges=yes
@@ -32,6 +34,7 @@ RestrictRealtime=yes
 RestrictSUIDSGID=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
+UMask=0077
 
 [Install]
 Alias=display-manager.service

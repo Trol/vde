@@ -155,6 +155,10 @@ pub fn stop(unit: &str) {
     is_done_by_systemctl(["stop", unit]);
 }
 
+pub fn end_all_of(person: u32) {
+    stop(&format!("user-{person}.slice"));
+}
+
 pub fn is_open(unit: &str) -> bool {
     is_done_by_systemctl(["is-active", unit])
 }
@@ -217,18 +221,16 @@ fn is_done_by_systemctl<const MANY: usize>(asked: [&str; MANY]) -> bool {
 }
 
 fn begun_by(shell: &Path, found: &Found) -> Vec<OsString> {
-    const KNOW_A_LOGIN: [&str; 3] = ["bash", "fish", "zsh"];
+    const KNOW_A_LOGIN: [&str; 9] = [
+        "ash", "bash", "dash", "fish", "ksh", "mksh", "nu", "sh", "zsh",
+    ];
     const WITH_THE_PROGRAMS_OF_THE_SYSTEM: &str = r#"[ -r /etc/profile ] && . /etc/profile; case ":$PATH:" in *:/usr/bin:*) ;; *) export PATH="/usr/local/bin:/usr/bin${PATH:+:$PATH}" ;; esac; exec "$0" "$@""#;
 
-    let is_known = shell
+    let knows_a_login = shell
         .file_name()
         .and_then(OsStr::to_str)
         .is_some_and(|name| KNOW_A_LOGIN.contains(&name));
-    let shell = if is_known {
-        shell
-    } else {
-        Path::new("/bin/sh")
-    };
+    let as_a_login = knows_a_login.then(|| OsString::from("-l"));
     let begins = if found.desktop.speaks_x11 {
         format!(
             "exec startx /usr/bin/env {} -- vt{CONSOLE} -keeptty -nolisten tcp",
@@ -241,7 +243,9 @@ fn begun_by(shell: &Path, found: &Found) -> Vec<OsString> {
     ["/bin/sh", "-c", WITH_THE_PROGRAMS_OF_THE_SYSTEM]
         .map(OsString::from)
         .into_iter()
-        .chain([shell.into(), "-l".into(), "-c".into(), begins.into()])
+        .chain([shell.into()])
+        .chain(as_a_login)
+        .chain(["-c".into(), begins.into()])
         .collect()
 }
 
@@ -301,10 +305,15 @@ mod tests {
     }
 
     #[test]
-    fn a_shell_that_may_not_know_a_login_is_not_asked_to() {
-        let asked = Asked::session(&person("/usr/bin/nu"), &plasma(false));
+    fn a_shell_that_holds_a_person_back_is_begun_and_no_other_in_its_place() {
+        for shell in ["/usr/bin/rbash", "/usr/bin/lshell"] {
+            let asked = Asked::session(&person(shell), &plasma(false));
 
-        assert_eq!(asked.command[3], "/bin/sh");
+            assert_eq!(
+                asked.command[3..],
+                [shell, "-c", "exec /usr/bin/startplasma"]
+            );
+        }
     }
 
     #[test]

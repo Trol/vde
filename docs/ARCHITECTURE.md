@@ -419,16 +419,17 @@ which desktops are installed (`wayland-sessions`, `xsessions`), has passwords ch
 begin what it wants begun. Each wrong password makes the next try for that person wait longer, up to 15 s, and nobody else.
 
 **The login screen is a session of its own**: `vde-session --greeter`, as the account `vde-greeter`. Its compositor
-begins locked and nothing in it can unlock it, so no window of any program is ever shown there. `vde-greeter` draws the screen
+begins locked and stays so to its end, as `vde-greeter` never opens it, so no window of any program is ever shown there. `vde-greeter` draws the screen
 and asks `vde-dm` over a socket that only its account may open, and which believes only that account. It says a name, a password and
 a desktop, and learns no more than whether that was right.
 
 **Both sessions are units of systemd**, begun by `systemd-run` with `PAMName=`. So systemd opens the PAM session, logind
-knows it, it has a console of its own (7), and everything in it goes when it ends. Console 1 keeps its plain login,
+knows it and it has a console of its own (7). A login screen lets one person in: what it granted is worth nothing once it is gone, and
+everything of its account is ended before the next one begins. Console 1 keeps its plain login,
 and is shown when the login screen fails five times in a row. `vde-dm` started anew finds a session that is open, and waits for it.
 
 **A desktop is begun by the login shell of its person**, after `/etc/profile` was read, and with `/usr/bin` on its path whatever the
-machine's settings say. One of X11 gets its server by `startx`, and is offered only where that is installed. What each
+machine's settings say. No other shell takes its place, so one that holds somebody back does so here too. A desktop of X11 gets its server by `startx`, and is offered only where that is installed. What each
 person used last is remembered. A desktop that closes within seconds is told of at the login screen.
 
 ## Crates
@@ -765,7 +766,10 @@ The EDID, the colour conversions and the frame clock are VDE's own.
 ## Security
 
 - `vde-dm` alone is root, and draws nothing. The greeter that does is unprivileged and only asks. Its unit takes from `vde-dm` all
-  rights but reading the passwords, owning its socket and writing to the audit, and all folders but its own.
+  rights but reading the passwords, owning its socket and writing to the audit, and all folders but its own. It may still ask systemd to begin
+  anything, so this bounds its mistakes and not somebody who took it over.
+- **Only the password is asked for**: `unix_chkpwd` is PAM's helper and not PAM. What an administrator put into the `auth` part of PAM, such as a
+  second factor or `pam_faillock`, is not asked, neither at the login screen nor by the lock. Whether the account may log in at all is, by systemd.
 - `Login` starts a session only after a password was granted, once for each grant; anything out of turn puts it
   back to the start.
 - Every password in the desktop (login, lock, polkit, shares, drives, Wi-Fi and Bluetooth) is held in `Secret`

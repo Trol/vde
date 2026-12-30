@@ -1,1 +1,4 @@
-d /var/lib/vde-greeter 0750 vde-greeter vde-greeter
+d /var/lib/vde-greeter 0755 root root
+d /var/lib/vde-greeter/.cache 0700 vde-greeter vde-greeter
+d /var/lib/vde-greeter/.config 0755 root root
+d /var/lib/vde-greeter/.config/vde 0700 vde-greeter vde-greeter

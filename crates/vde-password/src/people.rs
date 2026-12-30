@@ -33,7 +33,7 @@ impl Person {
     pub fn may_log_in(&self) -> bool {
         const FIRST: u32 = 1000;
         const LAST: u32 = 60_000;
-        const SHELLS_OF_NOBODY: [&str; 2] = ["nologin", "false"];
+        const SHELLS_OF_NOBODY: [&str; 4] = ["nologin", "false", "true", "git-shell"];
 
         let has_a_shell = self
             .shell
@@ -47,8 +47,8 @@ impl Person {
 
 impl People {
     pub fn here() -> Result<Self> {
-        fs::read_to_string("/etc/passwd")
-            .map(|known| Self::read(&known))
+        fs::read("/etc/passwd")
+            .map(|known| Self::read(&String::from_utf8_lossy(&known)))
             .map_err(|source| Error::NoPeople { source })
     }
 
@@ -83,6 +83,7 @@ mod tests {
                          someone:x:1000:1000:Some One,,,:/home/someone:/bin/fish\n\
                          other:x:1001:1001::/home/other:\n\
                          guest:x:1002:1002::/:/usr/bin/nologin\n\
+                         git:x:1003:1003::/srv/git:/usr/bin/git-shell\n\
                          broken:x\n\
                          nobody:x:65534:65534::/:/usr/bin/sh\n";
 
@@ -101,7 +102,7 @@ mod tests {
     fn neither_root_nor_a_service_nor_who_has_no_shell_logs_in() {
         let people = People::read(KNOWN);
 
-        for name in ["root", "guest", "nobody"] {
+        for name in ["root", "guest", "git", "nobody"] {
             assert!(!people.named(name).unwrap().may_log_in(), "{name}");
         }
 
