@@ -54,6 +54,7 @@ pub struct Desk<M> {
     pub(crate) has_new_pictures: bool,
     pub(crate) has_other_commands: bool,
     pub(crate) leaves_the_leaf: bool,
+    pub(crate) answers_a_press: bool,
     pub(crate) raises: Option<&'static str>,
     pub(crate) posted: Receiver<M>,
     post: Post<M>,
@@ -102,6 +103,7 @@ impl<M> Desk<M> {
             has_new_pictures: false,
             has_other_commands: false,
             leaves_the_leaf: false,
+            answers_a_press: false,
             raises: None,
             posted,
             post: Post { sender, waker },
@@ -186,6 +188,14 @@ impl<M> Desk<M> {
 
     pub fn fill_the_screen(&mut self, on: bool) {
         self.wishes.push(Wish::FillTheScreen(on));
+    }
+
+    pub const fn answer_a_press(&mut self) {
+        self.answers_a_press = true;
+    }
+
+    pub const fn is_answering_a_press(&self) -> bool {
+        self.answers_a_press
     }
 
     pub const fn show_the_commands(&mut self) {

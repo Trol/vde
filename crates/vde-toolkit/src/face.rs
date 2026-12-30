@@ -584,6 +584,7 @@ impl<A: App> Face<A> {
 
         while let Ok(message) = self.desk.posted.try_recv() {
             self.say(message, now);
+            self.desk.answers_a_press = false;
         }
 
         if self

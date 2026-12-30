@@ -2016,6 +2016,7 @@ enum GardenNews {
     Shifted(usize),
     HideOwner,
     Raise(&'static str),
+    RaiseAsAsked(&'static str),
     Clicked,
 }
 
@@ -2132,6 +2133,10 @@ impl App for Garden {
             GardenNews::Shifted(leading) => self.leading = leading,
             GardenNews::HideOwner => self.hides_owner = true,
             GardenNews::Raise(name) => desk.raise(name),
+            GardenNews::RaiseAsAsked(name) => {
+                desk.answer_a_press();
+                desk.raise(name);
+            }
             GardenNews::Clicked => {}
         }
     }
@@ -2453,6 +2458,25 @@ fn a_leaf_menu_and_hint_follow_their_owner_and_close_when_it_leaves_sight_or_goe
     face.settle(due);
 
     assert_eq!(face.to_raise(), None);
+}
+
+#[test]
+fn a_leaf_that_answers_a_press_takes_the_keys_though_it_comes_from_another_thread() {
+    let (mut face, now) = garden(Place::Window);
+
+    face.desk.post().send(GardenNews::RaiseAsAsked("leaf"));
+    face.take_what_is_posted(now);
+    face.settle(now);
+
+    assert!(face.to_raise().unwrap().takes_the_keys);
+
+    face.desk.post().send(GardenNews::Raise("leaf"));
+    face.take_what_is_posted(now);
+    face.desk.post().send(GardenNews::Raise("leaf"));
+    face.take_what_is_posted(now);
+    face.settle(now);
+
+    assert!(!face.to_raise().unwrap().takes_the_keys);
 }
 
 #[test]

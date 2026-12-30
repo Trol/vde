@@ -42,7 +42,7 @@ pub enum Deed {
     Take(bool),
     Paste,
     Drop(Vec<PathBuf>, PathBuf),
-    LookedAt(u64, Work, Vec<PathBuf>),
+    LookedAt(u64, Vec<PathBuf>),
     Dropped(Vec<PathBuf>, PathBuf, Between),
     Found(Box<About>, Vec<String>),
     FoundAnew(u64, Vec<One>),
@@ -86,6 +86,7 @@ pub struct Clashing {
 
 pub struct Looking {
     number: u64,
+    work: Work,
     cut: Option<Cut>,
 }
 
@@ -202,7 +203,7 @@ impl Files {
             Deed::Take(are_cut) => self.take_with(are_cut, desk),
             Deed::Paste => desk.paste_files(),
             Deed::Drop(paths, into) => Self::look_between(paths, into, desk),
-            Deed::LookedAt(number, work, there) => self.looked_at(number, work, there, desk),
+            Deed::LookedAt(number, there) => self.looked_at(number, there, desk),
             Deed::Dropped(paths, into, between) => {
                 self.offer_what_to_do(paths, &into, between, desk);
             }
@@ -503,25 +504,32 @@ impl Files {
             return;
         }
 
+        if self
+            .doing
+            .looking
+            .iter()
+            .any(|looking| looking.work == work)
+        {
+            return;
+        }
+
         self.doing.last += 1;
 
         let (number, post) = (self.doing.last, desk.post());
 
-        self.doing.looking.push(Looking { number, cut });
+        self.doing.looking.push(Looking {
+            number,
+            work: work.clone(),
+            cut,
+        });
         thread::spawn(move || {
             let there = work.clashes();
 
-            post.send(Message::Do(Deed::LookedAt(number, work, there)))
+            post.send(Message::Do(Deed::LookedAt(number, there)))
         });
     }
 
-    fn looked_at(
-        &mut self,
-        number: u64,
-        work: Work,
-        there: Vec<PathBuf>,
-        desk: &mut Desk<Message>,
-    ) {
+    fn looked_at(&mut self, number: u64, there: Vec<PathBuf>, desk: &mut Desk<Message>) {
         let Some(at) = self
             .doing
             .looking
@@ -530,14 +538,19 @@ impl Files {
         else {
             return;
         };
-        let Looking { cut, .. } = self.doing.looking.remove(at);
+        let Looking { work, cut, .. } = self.doing.looking.remove(at);
 
         if there.is_empty() {
             self.start_now_for(work, cut, desk);
             return;
         }
 
+        if self.doing.clashing.is_some() {
+            return;
+        }
+
         self.doing.clashing = Some(Clashing { work, cut, there });
+        desk.answer_a_press();
         desk.raise(view::CLASHING);
     }
 
@@ -927,6 +940,7 @@ impl Files {
             marked: None,
         };
 
+        desk.answer_a_press();
         desk.offer(vec![ways, vec![nothing]]);
     }
 
@@ -1212,6 +1226,29 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_for_what_was_dropped_takes_the_keys_though_the_drives_were_looked_at_elsewhere() {
+        let folder = Temp::new("dropped-takes-the-keys");
+        let file = folder.0.join("a.txt");
+
+        fs::write(&file, "new").unwrap();
+
+        let mut files = Files::new(folder.0.clone());
+        let mut desk = Desk::default();
+
+        files.does(Deed::Drop(vec![file], folder.0.join("into")), &mut desk);
+
+        assert!(!desk.is_answering_a_press());
+
+        let answer = desk
+            .next_posted(Duration::from_secs(10))
+            .expect("an answer");
+
+        files.update(answer, &mut desk);
+
+        assert!(desk.is_answering_a_press());
+    }
+
+    #[test]
     fn calling_off_a_clashing_cut_keeps_it_cut_and_never_forgets_it() {
         let folder = Temp::new("cut-called-off");
         let (src, dst) = (folder.0.join("src"), folder.0.join("dst"));
@@ -1229,9 +1266,14 @@ mod tests {
 
         files.doing.cut = Rc::new(HashSet::from([a.clone()]));
         files.bring(cut_files(vec![a.clone()]), &mut desk);
+        files.bring(cut_files(vec![a.clone()]), &mut desk);
+
+        assert_eq!(files.doing.looking.len(), 1);
+
         looked(&mut files, &mut desk);
 
         assert!(files.doing.clashing.is_some());
+        assert!(desk.is_answering_a_press());
         assert!(files.doing.cut.contains(&a));
         assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
 

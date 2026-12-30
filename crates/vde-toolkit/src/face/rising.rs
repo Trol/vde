@@ -99,7 +99,9 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn takes_the_keys_now(&self) -> bool {
-        !(self.is_taking_posted && self.app.place() == Place::Window)
+        !self.is_taking_posted
+            || self.desk.is_answering_a_press()
+            || self.app.place() != Place::Window
     }
 
     pub(super) fn follow_raised_owner(&mut self, page: Option<&Page<A::Message>>) -> bool {

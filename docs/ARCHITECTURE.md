@@ -553,7 +553,9 @@ Its look is vibeterm's, and its parts can be taken one by one.
   surface hears fingers, input methods, drops, its own screen's scale and the pointer's shape just as the window does,
   follows what raised it when it moves and closes if that leaves sight. A popup grab or a copy names the press that
   caused it, shared across a window and its popups; a leaf raised without a press on a window asks for no grab, while
-  one of a shell part still does so the compositor gives it the keys.
+  one of a shell part still does so the compositor gives it the keys. What a window hears from another thread raises
+  without a press, unless the application says it is the answer to one (`Desk::answer_a_press`), as the clash question
+  and the drop menu of `vde-files` are, which wait for a disk on the way.
 - **`Element::editor` is text of many lines**, the whole of what is left of a window, or with `Element::lines` a field of a
   height. The application keeps a `Document` of `vde-document` and is told each `Action` to apply, and the element is handed
   only a snapshot. Where it is scrolled to stays with the toolkit, as that of a page does. Only the rows in sight are read
