@@ -8,12 +8,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+use vde_core::{Key, KeyEvent, Modifiers};
 use vde_toolkit::{
-    App, Desk, Element, OwnAsked, SettingsTab, TabAsked, Tone, Wish,
+    App, Desk, Element, Heeded, Input, OwnAsked, SettingsTab, TabAsked, Tone, Wish,
     config::Settings,
     document::{Action, Encoding, Ending, Indentation, Selection, TabStop},
     syntax::Language,
-    widgets::TabId,
+    widgets::{Measure, Rect, TabId},
 };
 
 use super::{Bar, Editor, Job, Message, State, Warning};
@@ -144,6 +145,30 @@ impl Trial {
         self.run();
     }
 
+    fn hears(&mut self, input: Input<'_>) -> Heeded {
+        let room = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 900.0,
+            height: 660.0,
+        };
+        let heeded = self
+            .editor
+            .hears(input, room, &Measure::like(1.0, 7.0, 17.0), &mut self.desk);
+
+        self.run();
+        heeded
+    }
+
+    fn strikes(&mut self, key: Key, modifiers: Modifiers, text: &str) -> Heeded {
+        let event = KeyEvent {
+            text: text.to_owned(),
+            ..KeyEvent::pressed(key, modifiers)
+        };
+
+        self.hears(Input::Key(&event))
+    }
+
     fn is_closed(&self) -> bool {
         format!("{:?}", self.desk).contains("wishes: [Close]")
     }
@@ -264,6 +289,11 @@ fn what_is_not_text_is_refused_and_can_only_be_closed() {
 
     trial.say(Message::CloseTheTab);
 
+    assert!(!trial.is_closed());
+    assert!(trial.editor.is_at_the_start());
+
+    trial.say(Message::CloseTheTab);
+
     assert!(trial.is_closed());
 }
 
@@ -288,7 +318,8 @@ fn closing_what_was_not_saved_asks_first() {
     trial.say(Message::SaveAndClose);
 
     assert_eq!(fs::read_to_string(&path).unwrap(), "new kept");
-    assert!(trial.is_closed());
+    assert!(trial.editor.is_at_the_start());
+    assert!(!trial.is_closed());
 }
 
 #[test]
@@ -1283,4 +1314,79 @@ fn a_text_that_did_not_change_is_not_written_again() {
     trial.say(Message::Dismiss);
 
     assert_eq!(written("text").map(|(inode, _)| inode), Some(text));
+}
+
+#[test]
+fn the_start_screen_comes_when_the_last_tab_is_closed_and_closing_it_once_more_ends_the_window() {
+    let folder = Folder::new("last-tab");
+    let path = folder.holds("a.txt", "a");
+    let mut trial = Trial::opening(&path);
+    let tab = trial.editor.focused();
+
+    trial.say(Message::Find);
+    trial.asks_for_a_tab(TabAsked::Close(tab));
+
+    assert!(!trial.is_closed());
+    assert!(trial.editor.is_at_the_start());
+    assert!(trial.editor.hides_the_tabs());
+    assert_eq!(trial.editor.bar, Bar::None);
+    assert_eq!(trial.titles(), ["Start"]);
+
+    trial.say(Message::CloseTheTab);
+
+    assert!(trial.is_closed());
+}
+
+#[test]
+fn what_is_typed_on_the_start_screen_begins_a_text_with_those_letters() {
+    let mut trial = Trial::new();
+
+    for (key, modifiers, text) in [
+        (Key::Letter('s'), Modifiers::CONTROL, "\u{13}"),
+        (Key::Letter('z'), Modifiers::ALT, "z"),
+        (Key::Letter(' '), Modifiers::NONE, " "),
+        (Key::Enter, Modifiers::NONE, "\r"),
+        (Key::Tab, Modifiers::NONE, "\t"),
+        (Key::Backspace, Modifiers::NONE, "\u{8}"),
+    ] {
+        assert_eq!(trial.strikes(key, modifiers, text), Heeded::Not, "{key:?}");
+    }
+
+    assert!(trial.editor.is_at_the_start());
+    assert_eq!(
+        trial.strikes(Key::Letter('h'), Modifiers::SHIFT, "H"),
+        Heeded::Anew
+    );
+    assert!(!trial.editor.is_at_the_start());
+    assert_eq!(trial.text(), "H");
+    assert_eq!(trial.selection(), Selection { anchor: 1, head: 1 });
+    assert_eq!(trial.titles(), ["• New text"]);
+    assert_eq!(
+        trial.strikes(Key::Letter('i'), Modifiers::NONE, "i"),
+        Heeded::Not
+    );
+
+    let tab = trial.editor.focused();
+
+    trial.say(Message::CloseTheTab);
+    trial.say(Message::CloseWithoutSaving);
+
+    assert_eq!(trial.editor.focused(), tab);
+    assert_eq!(trial.hears(Input::Text("zażółć")), Heeded::Anew);
+    assert_eq!(trial.text(), "zażółć");
+}
+
+#[test]
+fn nothing_typed_into_a_menu_or_the_settings_begins_a_text() {
+    let mut trial = Trial::new();
+
+    trial.editor.leaf_turned(view::MORE, true, &mut trial.desk);
+
+    assert_eq!(trial.hears(Input::Text("a")), Heeded::Not);
+
+    trial.editor.leaf_turned(view::MORE, false, &mut trial.desk);
+    trial.say(OwnAsked::Open.into());
+
+    assert_eq!(trial.hears(Input::Text("a")), Heeded::Not);
+    assert!(trial.editor.is_at_the_start());
 }

@@ -7,11 +7,11 @@ use std::{
 };
 
 use jiff::Timestamp;
-use vde_core::{Chord, Key, Modifiers, Picture, Size};
+use vde_core::{Chord, Key, KeyEvent, Modifiers, Picture, Size, Stroke};
 use vde_programs::{Dress, own_icons};
 use vde_toolkit::{
-    About, App, Command, Desk, Element, Leaf, Neighbour, OwnAsked, OwnSettings, Post, SettingsTab,
-    TabAsked, TitleButton, Tone,
+    About, App, Command, Desk, Element, Heeded, Input, Leaf, Neighbour, OwnAsked, OwnSettings,
+    Post, SettingsTab, TabAsked, TitleButton, Tone,
     config::{self, Settings},
     document::{
         Action, Document, Ending, Format, Indentation, Needle, Rope, Selection, TabStop, Tally,
@@ -19,7 +19,7 @@ use vde_toolkit::{
     sheet::Change,
     syntax::{Colouring, Language},
     theme::Appearance,
-    widgets::{Icon, Pane, Tab, TabId, Tabs},
+    widgets::{Icon, Measure, Pane, Rect, Tab, TabId, Tabs},
 };
 use vde_words::common;
 use vde_work::{Stamp, Unsaved, Watch};
@@ -255,6 +255,7 @@ pub struct Editor {
     pub shows_lately: bool,
     pub big_icon: Option<Picture>,
     awaits_a_text: bool,
+    is_raised: bool,
     post: Option<Post<Message>>,
     kept: config::Editor,
     opening: Vec<PathBuf>,
@@ -481,6 +482,7 @@ impl Editor {
             big_icon: None,
             own: OwnSettings::new(),
             awaits_a_text: paths.is_empty(),
+            is_raised: false,
             post: None,
             kept: choice,
             opening: paths,
@@ -1147,15 +1149,11 @@ impl Editor {
         }
 
         if self.tabs.open().len() == 1 {
-            let is_kept_by_the_settings = self.own.tab() != SettingsTab::Closed
-                && !self.is_leaving
-                && !self.is_at_the_start();
+            let is_done_with_the_window = self.is_leaving || self.is_at_the_start();
 
-            if is_kept_by_the_settings {
-                self.begin_anew(tab);
-            } else {
-                self.sheets
-                    .insert(tab, Sheet::empty(1, self.usual_indentation()));
+            self.begin_anew(tab);
+
+            if is_done_with_the_window {
                 desk.close();
             }
 
@@ -1175,8 +1173,25 @@ impl Editor {
         self.sheets
             .insert(tab, Sheet::empty(1, self.usual_indentation()));
         self.awaits_a_text = true;
+        self.bar = Bar::None;
         self.own.come_to_the_front();
         self.watch_what_is_open();
+        self.recall();
+    }
+
+    fn begins_a_text_with(&self, input: Input<'_>) -> Option<String> {
+        let takes_a_text = self.is_at_the_start() && !self.own.is_in_front() && !self.is_raised;
+        let typed = match input {
+            Input::Key(event) if is_for_writing(event) => &event.text,
+            Input::Text(text) => text,
+            _ => return None,
+        };
+        let letters: String = typed
+            .chars()
+            .filter(|letter| !letter.is_control())
+            .collect();
+
+        (takes_a_text && !letters.trim().is_empty()).then_some(letters)
     }
 
     fn leave(&mut self, desk: &mut Desk<Message>) {
@@ -1917,6 +1932,7 @@ impl App for Editor {
     }
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, _: &mut Desk<Message>) {
+        self.is_raised = is_open;
         self.sought_language.clear();
         self.own.leaf_turned();
 
@@ -1928,6 +1944,22 @@ impl App for Editor {
         if name == view::MORE {
             self.shows_lately = false;
         }
+    }
+
+    fn hears(
+        &mut self,
+        input: Input<'_>,
+        _: Rect,
+        _: &Measure,
+        desk: &mut Desk<Message>,
+    ) -> Heeded {
+        let Some(letters) = self.begins_a_text_with(input) else {
+            return Heeded::Not;
+        };
+
+        self.awaits_a_text = false;
+        self.update(Message::Edit(self.focused(), Action::Type(letters)), desk);
+        Heeded::Anew
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
@@ -2103,6 +2135,11 @@ impl App for Editor {
         self.keep_what_is_unsaved(desk);
         self.run_the_jobs(desk);
     }
+}
+
+fn is_for_writing(event: &KeyEvent) -> bool {
+    event.stroke != Stroke::Release
+        && (event.modifiers.without_locks().bits() & !Modifiers::SHIFT.bits()) == 0
 }
 
 fn catch_up(colouring: Colouring, post: Option<Post<Message>>) {
