@@ -146,6 +146,21 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [S] Eight bits dithered, so that dark gradients show no steps.
 - [M] The brightness of screens on a cable, over DDC/CI, and the range of colours over HDMI where a television gets it wrong.
 - [S] Pictures of the screen taken without the two images nothing is drawn into, and thrown away without waiting for the whole GPU.
+- [L] A screen or window that is shared keeps its colours and its light. Everything filmed goes through sRGB in eight bits now (`Display::SRGB` in
+  `captures.rs`, `Depth::Eight` in `lender.rs`, `BGRx` alone in `said.rs`). It is drawn from the working space instead, straight into what the other program
+  takes: PQ in BT.2020 with ten bits for HDR, ten bits for wide gamuts, and half floats for who wants light as it is.
+- [M] What a film is written in told over PipeWire: the best is offered first and eight bits in sRGB last, each with its corners, curve, matrix and range, so
+  that nothing is washed out or guessed. How bright white and the brightest light are is told too, as far as PipeWire has a way to.
+- [M] Who takes no HDR gets a picture made for it: rolled off as BT.2390 says and dithered, never cut off, with white as bright as on any screen. Two who
+  look at one screen each get their own, and one of them never makes it worse for the other.
+- [S] Pictures in ten bits and their colours offered to capturing programs by `ext-image-copy-capture-v1`, with a way for `vde-cast` to be told what they are, as
+  that protocol says nothing of colours.
+- [S] A film goes on without a break when HDR is turned on or off, a window goes to another screen or its size changes: what it is written in is agreed on anew.
+- [S] Films as quick as the screen, at 144 Hz and more, and in step with variable refresh, each picture with the time it was shown. The game that is filmed
+  loses no picture by it, and none is copied by the processor.
+- [M] Films ready for the encoder: P010 and NV12 drawn by the GPU, where who looks takes them, so that a stream needs no other conversion.
+- [S] HDR in films seen from end to end: known patches of colour and light sent through `vde-cast` and measured where they arrive, then OBS and a browser
+  tried, and written down what each of them takes.
 - [S] What changed in a film told to who looks (`SPA_META_VideoDamage`), and films of windows with what is see-through.
 
 ## 5. A shell
@@ -168,7 +183,7 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [S] Pictures shown in their own colour space, and turned as their camera was.
 - [S] Pictures of the screen marked and cropped after they were taken, and films of it.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
-- [S] The pointer told apart from a film, films in HDR, and those over `wlr-screencopy-v1` told of in the panel.
+- [S] The pointer told apart from a film, and those over `wlr-screencopy-v1` told of in the panel.
 - [S] The emblems of programs one does not want to see all the time, put away behind a button of the panel.
 - [S] Which parts the session starts, from the settings.
 - [L] Power: a warning when the battery runs low and sleep before it is empty, what closing the lid does, hibernation, sleep after a while
