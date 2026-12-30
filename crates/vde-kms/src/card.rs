@@ -18,7 +18,7 @@ use crate::{
     error::{Error, Result},
     layouts::modifiers_of,
     node::{NOTHING, Node, Properties},
-    output::{Output, Route, clear_for},
+    output::{Output, PointerPlane, Route, clear_for},
     pairing::paired,
 };
 
@@ -182,7 +182,8 @@ impl Card {
             .map(|screen| screen.possible.clone())
             .collect();
 
-        let mut planes = self.primary_planes(&handles)?;
+        let mut planes = self.planes(&handles, PlaneType::Primary)?;
+        let mut pointers = self.planes(&handles, PlaneType::Cursor)?;
         let mut outputs = Vec::new();
 
         for (screen, place) in screens.into_iter().zip(paired(&possible)) {
@@ -197,6 +198,10 @@ impl Card {
                 continue;
             };
             let (plane, _) = planes.swap_remove(plane);
+            let pointer = pointers
+                .iter()
+                .position(|(_, lies_on)| lies_on.contains(&crtc))
+                .map(|at| pointers.swap_remove(at).0);
 
             outputs.push(Output::on(
                 &self.node,
@@ -207,7 +212,8 @@ impl Card {
                 },
                 screen.connector,
                 mode,
-                self.layouts_of(plane)?,
+                self.layouts_of(plane, DmaBuf::XRGB8888)?,
+                pointer.map(|plane| self.pointer_on(plane)).transpose()?,
             )?);
         }
 
@@ -252,16 +258,42 @@ impl Card {
         Ok(screens)
     }
 
-    fn primary_planes(
+    fn pointer_on(&self, plane: plane::Handle) -> io::Result<PointerPlane> {
+        const USUAL: u64 = 64;
+
+        let length = |capability| {
+            let told = self
+                .node
+                .get_driver_capability(capability)
+                .ok()
+                .filter(|length| *length != NOTHING)
+                .unwrap_or(USUAL);
+
+            i32::try_from(told).unwrap_or(i32::MAX)
+        };
+
+        Ok(PointerPlane {
+            plane,
+            told: Properties::of(&self.node, plane)?,
+            size: Size {
+                width: length(DriverCapability::CursorWidth),
+                height: length(DriverCapability::CursorHeight),
+            },
+            layouts: self.layouts_of(plane, DmaBuf::ARGB8888)?,
+        })
+    }
+
+    fn planes(
         &self,
         handles: &drm::control::ResourceHandles,
+        wanted: PlaneType,
     ) -> io::Result<Vec<(plane::Handle, Vec<crtc::Handle>)>> {
         let mut found = Vec::new();
 
         for plane in self.node.plane_handles()? {
             let kind = Properties::of(&self.node, plane)?.value("type");
 
-            if kind == PlaneType::Primary as u64 {
+            if kind == wanted as u64 {
                 let lies_on = self.node.get_plane(plane)?.possible_crtcs();
 
                 found.push((plane, handles.filter_crtcs(lies_on)));
@@ -271,7 +303,7 @@ impl Card {
         Ok(found)
     }
 
-    fn layouts_of(&self, plane: plane::Handle) -> io::Result<Option<Vec<u64>>> {
+    fn layouts_of(&self, plane: plane::Handle, format: u32) -> io::Result<Option<Vec<u64>>> {
         let takes_modifiers = self
             .node
             .get_driver_capability(DriverCapability::AddFB2Modifiers)
@@ -284,7 +316,7 @@ impl Card {
 
         let blob = self.node.get_property_blob(told)?;
 
-        Ok(modifiers_of(DmaBuf::XRGB8888, &blob))
+        Ok(modifiers_of(format, &blob))
     }
 
     fn described(&self, info: &connector::Info, told: &Properties) -> io::Result<Connector> {

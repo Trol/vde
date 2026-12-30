@@ -7,7 +7,7 @@ use std::{
 use drm::control::{
     AtomicCommitFlags, Device as ControlDevice, atomic::AtomicModeReq, connector, crtc, plane,
 };
-use vde_core::{DmaBuf, Size};
+use vde_core::{DmaBuf, Point, Rect, Size};
 
 use crate::{
     card::Connector,
@@ -27,6 +27,30 @@ pub(crate) struct Route {
     pub plane: plane::Handle,
 }
 
+pub(crate) struct PointerPlane {
+    pub plane: plane::Handle,
+    pub told: Properties,
+    pub size: Size,
+    pub layouts: Option<Vec<u64>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Laid<'a> {
+    pub picture: &'a Picture,
+    pub ready: Option<BorrowedFd<'a>>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub enum Pointing<'a> {
+    #[default]
+    AsBefore,
+    Nowhere,
+    At {
+        laid: Laid<'a>,
+        origin: Point,
+    },
+}
+
 pub struct Output {
     pub connector: Connector,
     pub modifiers: Vec<u64>,
@@ -38,6 +62,7 @@ pub struct Output {
     mode: u64,
     takes_modifiers: bool,
     is_lit: bool,
+    pointer: Option<PointerPlane>,
     node: Rc<Node>,
 }
 
@@ -48,6 +73,7 @@ impl Output {
         connector: Connector,
         mode: &drm::control::Mode,
         layouts: Option<Vec<u64>>,
+        pointer: Option<PointerPlane>,
     ) -> io::Result<Self> {
         Ok(Self {
             connector,
@@ -59,6 +85,7 @@ impl Output {
             mode: node.create_property_blob(mode)?.into(),
             takes_modifiers: layouts.is_some(),
             is_lit: false,
+            pointer,
             route,
             node: Rc::clone(node),
         })
@@ -79,35 +106,68 @@ impl Output {
         Picture::of(&self.node, buffer, self.takes_modifiers)
     }
 
+    pub fn largest_pointer(&self) -> Option<Size> {
+        self.pointer.as_ref().map(|pointer| pointer.size)
+    }
+
+    pub fn modifiers_of_a_pointer(&self) -> Vec<u64> {
+        self.pointer
+            .as_ref()
+            .and_then(|pointer| pointer.layouts.clone())
+            .unwrap_or_else(|| vec![DmaBuf::LINEAR])
+    }
+
+    pub fn picture_of_a_pointer(&self, buffer: &DmaBuf) -> Result<Picture> {
+        let takes_modifiers = self
+            .pointer
+            .as_ref()
+            .is_some_and(|pointer| pointer.layouts.is_some());
+
+        Picture::of(&self.node, buffer, takes_modifiers)
+    }
+
+    pub const fn is_lit(&self) -> bool {
+        self.is_lit
+    }
+
     pub const fn was_taken_away(&mut self) {
         self.is_lit = false;
     }
 
-    pub fn show(&mut self, picture: &Picture, ready: Option<BorrowedFd<'_>>) -> Result<()> {
+    pub fn show(&mut self, whole: Option<Laid<'_>>, pointing: Pointing<'_>) -> Result<()> {
         let mut request = AtomicModeReq::new();
         let crtc = u64::from(u32::from(self.route.crtc));
-        let [width, height] = [self.size.0, self.size.1].map(u64::from);
 
-        self.of_plane.set(
-            &mut request,
-            &[
-                ("FB_ID", u32::from(picture.handle).into()),
-                ("CRTC_ID", crtc),
-                ("SRC_X", 0),
-                ("SRC_Y", 0),
-                ("SRC_W", width << FRACTION_BITS),
-                ("SRC_H", height << FRACTION_BITS),
-                ("CRTC_X", 0),
-                ("CRTC_Y", 0),
-                ("CRTC_W", width),
-                ("CRTC_H", height),
-            ],
-        )?;
+        if let Some(laid) = whole {
+            let area = Rect {
+                size: self.size(),
+                ..Rect::default()
+            };
 
-        if let Some(ready) = ready {
-            let fence = i64::from(ready.as_raw_fd()).cast_unsigned();
+            lay(&self.of_plane, &mut request, crtc, laid, area)?;
+        }
 
-            self.of_plane.set(&mut request, &[("IN_FENCE_FD", fence)])?;
+        match (&self.pointer, pointing) {
+            (Some(pointer), Pointing::Nowhere) => {
+                pointer
+                    .told
+                    .set(&mut request, &[("FB_ID", NOTHING), ("CRTC_ID", NOTHING)])?;
+            }
+
+            (Some(pointer), Pointing::At { laid, origin }) => {
+                let area = Rect {
+                    origin,
+                    size: pointer.size,
+                };
+
+                lay(&pointer.told, &mut request, crtc, laid, area)?;
+                pointer.told.set_if_known(
+                    &mut request,
+                    &[("alpha", WHOLLY_OPAQUE), ("rotation", UPRIGHT)],
+                );
+            }
+
+            (None, _) | (_, Pointing::AsBefore) => {}
         }
 
         let how = if self.is_lit {
@@ -149,6 +209,41 @@ impl Output {
     }
 }
 
+fn lay(
+    onto: &Properties,
+    request: &mut AtomicModeReq,
+    crtc: u64,
+    Laid { picture, ready }: Laid<'_>,
+    Rect { origin, size }: Rect,
+) -> Result<()> {
+    let [left, top, width, height] = [origin.x, origin.y, size.width, size.height]
+        .map(|length| i64::from(length).cast_unsigned());
+
+    onto.set(
+        request,
+        &[
+            ("FB_ID", u32::from(picture.handle).into()),
+            ("CRTC_ID", crtc),
+            ("SRC_X", 0),
+            ("SRC_Y", 0),
+            ("SRC_W", width << FRACTION_BITS),
+            ("SRC_H", height << FRACTION_BITS),
+            ("CRTC_X", left),
+            ("CRTC_Y", top),
+            ("CRTC_W", width),
+            ("CRTC_H", height),
+        ],
+    )?;
+
+    if let Some(ready) = ready {
+        let fence = i64::from(ready.as_raw_fd()).cast_unsigned();
+
+        onto.set(request, &[("IN_FENCE_FD", fence)])?;
+    }
+
+    Ok(())
+}
+
 impl Drop for Output {
     fn drop(&mut self) {
         let _ = self.node.destroy_property_blob(self.mode);
@@ -176,7 +271,10 @@ pub(crate) fn clear_for(node: &Node, outputs: &[&Output]) -> Result<()> {
         });
 
         if let Some(output) = stays {
-            kept.push((output.route.crtc, output.route.plane));
+            let pointer = output.pointer.as_ref().map(|pointer| pointer.plane);
+            let planes = [Some(output.route.plane), pointer].into_iter().flatten();
+
+            kept.extend(planes.map(|plane| (output.route.crtc, plane)));
         } else {
             told.set(&mut request, &[("CRTC_ID", NOTHING)])?;
             is_empty = false;

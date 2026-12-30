@@ -583,7 +583,7 @@ impl Shell {
         };
 
         self.seat.place = Some(place);
-        self.is_stale = true;
+        self.has_the_pointer_moved = true;
 
         if self.seat.grab.is_some() {
             self.follow_the_pointer();
@@ -614,6 +614,8 @@ impl Shell {
             x: at.x - started.x,
             y: at.y - started.y,
         };
+
+        self.is_stale = true;
 
         match grab {
             Grab::Moves {

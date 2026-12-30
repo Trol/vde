@@ -100,6 +100,7 @@ pub struct Shell {
     last_number: u64,
     last_serial: u32,
     is_stale: bool,
+    has_the_pointer_moved: bool,
 }
 
 impl Shell {
@@ -145,6 +146,7 @@ impl Shell {
             last_number: 0,
             last_serial: 0,
             is_stale: false,
+            has_the_pointer_moved: false,
         })
     }
 
@@ -188,6 +190,10 @@ impl Shell {
         }
 
         mem::take(&mut self.is_stale)
+    }
+
+    pub fn has_the_pointer_moved(&mut self) -> bool {
+        mem::take(&mut self.has_the_pointer_moved)
     }
 
     pub fn unread(&mut self) -> Vec<(SurfaceId, Attached)> {

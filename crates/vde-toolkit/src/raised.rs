@@ -83,18 +83,13 @@ impl Raised {
         };
         let card = within(self.at, extent.factor());
         let around = extent.pixels(AROUND) as f32;
-        let whole = Rect::new(0.0, 0.0, size.width as f32, size.height as f32);
 
         self.stage.draw(
             &Picture {
                 shapes: &face.risen,
                 tiles: &nothing_else,
                 from: (around - card.x, around - card.y),
-                framed: Some(Framed {
-                    window: whole,
-                    corner: 0.0,
-                    shadow: 0.0,
-                }),
+                framed: Some(Framed::see_through(size)),
                 size,
                 stand: Stand {
                     size: (size.width as u32, size.height as u32),

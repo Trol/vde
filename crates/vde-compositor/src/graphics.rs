@@ -12,13 +12,17 @@ use vde_render::{Image, Picture, Renderer, Scene};
 use vde_seat::{Control, DeviceId, Taken};
 
 use crate::{
+    above::Pointed,
     arrow,
     error::{Error, Result},
     monitor::{Monitor, Wishes},
     shell::{Attached, Buffer, Drawn, Gpu, Look, Placed, Pointer, Shell, SurfaceId, Written},
 };
 
+const ARROW: u64 = 0;
+
 struct Kept {
+    number: u64,
     picture: Picture,
     written: Option<(Size, bool)>,
 }
@@ -31,6 +35,7 @@ pub struct Graphics {
     kept: HashMap<SurfaceId, Kept>,
     imported: HashMap<u64, Option<Picture>>,
     is_ours: bool,
+    last_number: u64,
 }
 
 impl Graphics {
@@ -82,15 +87,29 @@ impl Graphics {
 
     pub fn has_changed(&mut self) {
         for monitor in &mut self.monitors {
+            monitor.has_changed();
+        }
+    }
+
+    pub fn pointer_has_moved(&mut self) {
+        for monitor in &mut self.monitors {
             monitor.rhythm.has_changed();
         }
     }
 
     pub fn keep(&mut self, surface: SurfaceId, attached: &Rc<Attached>) -> Result<()> {
+        self.last_number += 1;
+
         match &attached.buffer {
-            Buffer::Written(buffer) => self.keep_a_copy(surface, buffer),
-            Buffer::Drawn(drawn) => self.keep_as_it_is(surface, drawn, attached),
+            Buffer::Written(buffer) => self.keep_a_copy(surface, buffer)?,
+            Buffer::Drawn(drawn) => self.keep_as_it_is(surface, drawn, attached)?,
         }
+
+        if let Some(kept) = self.kept.get_mut(&surface) {
+            kept.number = self.last_number;
+        }
+
+        Ok(())
     }
 
     fn keep_a_copy(&mut self, surface: SurfaceId, buffer: &Written) -> Result<()> {
@@ -108,6 +127,7 @@ impl Graphics {
             Entry::Occupied(kept) => kept.into_mut(),
 
             Entry::Vacant(free) => free.insert(Kept {
+                number: self.last_number,
                 picture: self.renderer.picture(buffer.size, buffer.has_alpha)?,
                 written,
             }),
@@ -141,6 +161,7 @@ impl Graphics {
             self.kept.insert(
                 surface,
                 Kept {
+                    number: self.last_number,
                     picture: picture.lent_by(lender),
                     written: None,
                 },
@@ -191,10 +212,16 @@ impl Graphics {
                 .is_some_and(|starts| starts <= now);
 
             let drawn = if is_due {
-                let scene = self.scene_on(&monitor, shell);
+                let pointed = self.pointed_on(&monitor, shell);
+                let pointed = pointed.as_ref();
+                let scene = monitor.needs_the_whole(pointed).then(|| {
+                    let is_above = monitor.is_whole_without_the_pointer(pointed);
 
-                monitor.wait_with(shell.callbacks());
-                monitor.draw(&scene, now)
+                    monitor.wait_with(shell.callbacks());
+                    self.scene_on(&monitor, shell, pointed.filter(|_| !is_above))
+                });
+
+                monitor.draw(scene.as_ref(), pointed, now)
             } else {
                 Ok(())
             };
@@ -240,17 +267,10 @@ impl Graphics {
         Ok(())
     }
 
-    fn scene_on(&self, monitor: &Monitor, shell: &Shell) -> Scene {
+    fn scene_on(&self, monitor: &Monitor, shell: &Shell, pointed: Option<&Pointed>) -> Scene {
         let mut scene = monitor.ground();
         let screen = shell.area_of(monitor.name()).unwrap_or_default();
         let scale = monitor.scale;
-        let mut show = |area, seen, picture: &Picture| {
-            scene.image(Image {
-                area,
-                seen,
-                picture: picture.clone(),
-            });
-        };
 
         for Placed {
             surface,
@@ -267,53 +287,74 @@ impl Graphics {
                     size: area.size,
                 };
 
-                show(scale.area(within), seen, &kept.picture);
+                scene.image(Image {
+                    area: scale.area(within),
+                    seen,
+                    picture: kept.picture.clone(),
+                });
             }
         }
 
-        if let Some(Pointer {
-            exactly_at: [x, y],
-            look,
-            ..
-        }) = shell.pointer()
-        {
-            let pixel = |place: f64, start: i32, tip: i32| {
-                let pixel = ((place - f64::from(start)) * scale.factor()).round() as i32;
-
-                pixel.saturating_sub(scale.to_physical(tip))
-            };
-            let beside = |tip: Point, size: Size| Rect {
-                origin: Point {
-                    x: pixel(x, screen.origin.x, tip.x),
-                    y: pixel(y, screen.origin.y, tip.y),
-                },
-                size: scale
-                    .area(Rect {
-                        size,
-                        ..Rect::default()
-                    })
-                    .size,
-            };
-
-            match look {
-                Look::Nothing => {}
-                Look::Arrow => show(beside(arrow::TIP, arrow::SIZE), Seen::WHOLE, &monitor.arrow),
-
-                Look::Surface { surface, tip } => {
-                    let shown = self
-                        .kept
-                        .get(&surface)
-                        .zip(shell.size_of(surface))
-                        .zip(shell.seen_of(surface));
-
-                    if let Some(((kept, size), seen)) = shown {
-                        show(beside(tip, size), seen, &kept.picture);
-                    }
-                }
-            }
+        if let Some(pointed) = pointed {
+            scene.image(pointed.image());
         }
 
         scene
+    }
+
+    fn pointed_on(&self, monitor: &Monitor, shell: &Shell) -> Option<Pointed> {
+        let Pointer {
+            exactly_at: [x, y],
+            look,
+            ..
+        } = shell.pointer()?;
+        let screen = shell.area_of(monitor.name())?;
+        let scale = monitor.scale;
+
+        let (number, tip, size, seen, picture) = match look {
+            Look::Nothing => return None,
+            Look::Arrow => (ARROW, arrow::TIP, arrow::SIZE, Seen::WHOLE, &monitor.arrow),
+
+            Look::Surface { surface, tip } => {
+                let kept = self.kept.get(&surface)?;
+
+                (
+                    kept.number,
+                    tip,
+                    shell.size_of(surface)?,
+                    shell.seen_of(surface)?,
+                    &kept.picture,
+                )
+            }
+        };
+        let pixel = |place: f64, start: i32, tip: i32| {
+            let pixel = ((place - f64::from(start)) * scale.factor()).round() as i32;
+
+            pixel.saturating_sub(scale.to_physical(tip))
+        };
+        let area = Rect {
+            origin: Point {
+                x: pixel(x, screen.origin.x, tip.x),
+                y: pixel(y, screen.origin.y, tip.y),
+            },
+            size: scale
+                .area(Rect {
+                    size,
+                    ..Rect::default()
+                })
+                .size,
+        };
+        let whole = Rect {
+            size: monitor.output().size(),
+            ..Rect::default()
+        };
+
+        (!area.is_empty() && area.meets(&whole)).then(|| Pointed {
+            number,
+            area,
+            seen,
+            picture: picture.clone(),
+        })
     }
 
     fn clear(&mut self) -> Result<()> {
@@ -365,6 +406,7 @@ impl Graphics {
             kept: HashMap::new(),
             imported: HashMap::new(),
             is_ours: false,
+            last_number: ARROW,
         };
 
         if taken.is_active {

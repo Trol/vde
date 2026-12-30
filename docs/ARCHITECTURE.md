@@ -213,6 +213,8 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **Each screen has its own `Clock`.** A 60 Hz screen never slows one of 144 Hz beside it.
 - **A frame starts as late as it safely can**: the time it is shown, less the slowest of the last 32 frames, less
   a margin. Input is read then, so what is shown is as fresh as it can be.
+- **Moving the pointer draws nothing.** It lies on a plane of its own where the card has one, and only its place
+  is told. A card that refuses that has it drawn with the rest.
 - **What was shown when comes from the kernel's page flip**, never from a guess. It is told to clients over
   `presentation-time` *(open)*.
 - **Variable refresh** needs both the connector's word and a range in the EDID. A frame is then shown when it is

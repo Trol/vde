@@ -1,4 +1,4 @@
-use vde_core::{Rect, Rgba, Seen};
+use vde_core::{Rect, Rgba, Seen, Size};
 use vde_widgets::Shape;
 
 use crate::picture::Picture;
@@ -29,6 +29,16 @@ pub struct Framed {
     pub window: vde_widgets::Rect,
     pub corner: f32,
     pub shadow: f32,
+}
+
+impl Framed {
+    pub const fn see_through(size: Size) -> Self {
+        Self {
+            window: vde_widgets::Rect::new(0.0, 0.0, size.width as f32, size.height as f32),
+            corner: 0.0,
+            shadow: 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

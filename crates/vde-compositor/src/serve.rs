@@ -173,6 +173,12 @@ impl Server {
                 graphics.has_changed();
             }
         }
+
+        if shell.has_the_pointer_moved() {
+            for graphics in &mut self.graphics {
+                graphics.pointer_has_moved();
+            }
+        }
     }
 
     fn draw(&mut self) -> Result<()> {

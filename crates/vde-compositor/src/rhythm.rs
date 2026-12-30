@@ -53,6 +53,10 @@ impl Rhythm {
         self.step = Step::Awaited;
     }
 
+    pub const fn had_nothing_to_show(&mut self) {
+        self.step = Step::Fresh;
+    }
+
     pub fn was_drawn(&mut self, now: Duration) {
         if let Some(began) = self.began.take() {
             self.clock.was_drawn_in(now.saturating_sub(began));
@@ -130,6 +134,18 @@ mod tests {
 
         rhythm.has_changed();
         assert!(rhythm.starts(ms(122)).is_some());
+    }
+
+    #[test]
+    fn a_frame_with_nothing_new_is_left_out_and_the_next_change_is_drawn() {
+        let mut rhythm = rhythm();
+
+        rhythm.starts(ms(100));
+        rhythm.had_nothing_to_show();
+        assert_eq!(rhythm.starts(ms(200)), None);
+
+        rhythm.has_changed();
+        assert_eq!(rhythm.starts(ms(300)), Some(ms(300)));
     }
 
     #[test]

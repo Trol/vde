@@ -19,7 +19,7 @@ seen answer sooner goes first.
 - [S] Only what a program says it changed is read anew, not its whole picture.
 - [M] `vde-compositor`: dragging from one program to another, which is refused for now, and the primary selection.
 - [M] `vde-input`: pointer acceleration, touchpads and their gestures in pure Rust.
-- [S] The pointer on a plane of its own, so that moving it draws nothing anew.
+- [S] The pointer's plane used in virtual machines too, which want to know where its tip is.
 - [S] The keyboard layout of the machine's console taken where the settings name none.
 - [M] Screens, graphics cards and keyboards plugged in while the compositor runs, taken as they come, and a
   wallpaper on a screen that comes.
@@ -48,8 +48,10 @@ seen answer sooner goes first.
 ## 4. A shell
 
 - [S] The keys of a keyboard that make it louder, quieter, silent and brighter.
-- [M] What opens from a sign in the panel: how loud each program is, where sound goes, and the wireless networks
-  to join.
+- [M] What opens from the sound's sign in the panel: how loud each program is, where sound goes and comes from.
+- [M] What opens from the network's: the wireless networks here, joining one and leaving it.
+- [M] Bluetooth: what is paired, what is near, pairing, joining and leaving.
+- [M] The same as pages of `vde-settings`.
 - [S] Networks where no NetworkManager runs.
 - [M] A start menu: programs by kind, those pinned and those used most, a search, and leaving or turning off;
   what it shows, how large it is and where it opens chosen in the settings.
@@ -62,9 +64,11 @@ seen answer sooner goes first.
   `ext-data-control-v1`, for tools of others.
 - [S] A list of the windows, shown while they are switched by the keyboard.
 - [S] The panel's screen, and the day and time as the person's language writes them.
-- [S] Notifications: those that were missed, and quiet while asked for it.
+- [M] A notification centre: those that were missed, by program, cleared one by one or all, and quiet while asked
+  for it.
 - [S] The programs used most listed first in the launcher.
-- [S] The theme of icons chosen in the settings.
+- [S] The font of the system, its size, and the theme of icons chosen in the settings.
+- [M] The panel with icons alone, windows of one program stacked under one of them, and programs pinned there.
 - [S] Programs that D-Bus starts told which display they are for.
 - [S] Pictures shown in their own colour space, and turned as their camera was.
 - [M] Portals for screenshots, screen sharing and choosing files.
@@ -79,7 +83,12 @@ seen answer sooner goes first.
 
 ## 6. Applications
 
-- [M] `vde-files`: moving, copying, the bin, previews.
+- [M] `vde-files`: moving, copying, renaming, new folders and the bin, each told how far it is and undone.
+- [M] `vde-files`: sorting, hidden files, icons or a list, what is done with several at once, and previews.
+- [M] `vde-files`: favourites, and the drives of the machine, mounted and let go through `udisks2`.
+- [M] `vde-files`: a file's properties: what it is, how large, whose, who may do what with it, and what opens it.
+- [L] `vde-files`: files of the machine itself, changed by a small helper that polkit lets in; never as root.
+- [L] `vde-files`: shares of the network, SMB first.
 - [S] `vde-settings`: the layouts of keyboards to choose from by name.
 - [M] Programs of others told whether VDE is dark or light.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.

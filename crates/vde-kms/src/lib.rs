@@ -12,7 +12,7 @@ pub use drm::control::crtc::Handle as Crtc;
 pub use crate::{
     card::{Card, Connector, Flip, Mode, cards},
     error::{Error, Result},
-    output::Output,
+    output::{Laid, Output, Pointing},
     picture::Picture,
     timeline::{Timeline, Timelines},
 };

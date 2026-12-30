@@ -5,12 +5,13 @@ use std::{
 };
 
 use vde_core::{Rect, Rgba, Scale, Size};
-use vde_kms::{Crtc, Output, Picture};
+use vde_kms::{Crtc, Laid, Output, Picture, Pointing};
 use vde_pace::Refresh;
-use vde_render::{Canvas, Half, Picture as Pointed, Quad, Renderer, Scene};
+use vde_render::{Canvas, Half, Picture as Drawn, Quad, Renderer, Scene};
 use wayland_server::protocol::wl_callback::WlCallback;
 
 use crate::{
+    above::{Above, Next, Pointed},
     arrow,
     error::{Error, Result},
     rhythm::Rhythm,
@@ -26,7 +27,7 @@ pub struct Wishes {
 pub struct Monitor {
     pub rhythm: Rhythm,
     pub scale: Scale,
-    pub arrow: Pointed,
+    pub arrow: Drawn,
     first: Picture,
     second: Picture,
     front: Half,
@@ -36,6 +37,9 @@ pub struct Monitor {
     period: Duration,
     waiting: Vec<WlCallback>,
     drawing: Option<OwnedFd>,
+    above: Option<Above>,
+    is_stale: bool,
+    comes: bool,
     canvas: Canvas,
     output: Output,
 }
@@ -55,6 +59,16 @@ impl Monitor {
             .unwrap_or(screen.scale);
         let arrow = arrow_at(scale, renderer)?;
 
+        let above =
+            Above::on(&output, renderer, &screen.colours.display()).unwrap_or_else(|error| {
+                tracing::warn!(
+                    screen = output.connector.name,
+                    error = &error as &dyn std::error::Error,
+                    "the pointer is drawn with the rest"
+                );
+                None
+            });
+
         Ok(Self {
             rhythm: Rhythm::new(refresh),
             scale,
@@ -68,6 +82,9 @@ impl Monitor {
             period: screen.mode.period,
             waiting: Vec::new(),
             drawing: None,
+            above,
+            is_stale: true,
+            comes: false,
             canvas,
             output,
         })
@@ -86,8 +103,25 @@ impl Monitor {
         }
 
         self.ground = wishes.ground;
-        self.rhythm.has_changed();
+        self.has_changed();
         Ok(())
+    }
+
+    pub fn has_changed(&mut self) {
+        self.is_stale = true;
+        self.rhythm.has_changed();
+    }
+
+    pub const fn is_whole_without_the_pointer(&self, pointed: Option<&Pointed>) -> bool {
+        match (&self.above, pointed) {
+            (Some(_), None) => true,
+            (Some(above), Some(pointed)) => above.has_room_for(pointed),
+            (None, _) => false,
+        }
+    }
+
+    pub const fn needs_the_whole(&self, pointed: Option<&Pointed>) -> bool {
+        self.is_stale || !self.output.is_lit() || !self.is_whole_without_the_pointer(pointed)
     }
 
     pub const fn output(&self) -> &Output {
@@ -132,19 +166,68 @@ impl Monitor {
         self.waiting.extend(callbacks);
     }
 
-    pub fn draw(&mut self, scene: &Scene, now: Duration) -> Result<()> {
-        let back = self.front.other();
-        let picture = match back {
-            Half::First => &self.first,
-            Half::Second => &self.second,
+    pub fn draw(
+        &mut self,
+        scene: Option<&Scene>,
+        pointed: Option<&Pointed>,
+        now: Duration,
+    ) -> Result<()> {
+        let is_above = self.is_whole_without_the_pointer(pointed);
+        let is_told_anew = !self.output.is_lit();
+        let next = match &mut self.above {
+            Some(above) => Some(above.next(pointed.filter(|_| is_above), is_told_anew)?),
+            None => None,
         };
+        let has_moved = next.as_ref().is_some_and(Next::has_changed);
 
-        let ready = self.canvas.draw(scene, back)?;
+        if scene.is_none() && !has_moved {
+            self.rhythm.had_nothing_to_show();
+            return Ok(());
+        }
 
-        self.output.show(picture, ready.as_ref().map(AsFd::as_fd))?;
+        let back = self.front.other();
+        let ready = match scene {
+            Some(scene) => self.canvas.draw(scene, back)?,
+            None => None,
+        };
+        let whole = scene.map(|_| Laid {
+            picture: match back {
+                Half::First => &self.first,
+                Half::Second => &self.second,
+            },
+            ready: ready.as_ref().map(AsFd::as_fd),
+        });
+        let pointing = self
+            .above
+            .as_ref()
+            .zip(next.as_ref())
+            .map_or_else(Pointing::default, |(above, next)| above.pointing(next));
+
+        match self.output.show(whole, pointing) {
+            Ok(()) => {}
+
+            Err(error) if has_moved && !error.is_for_want_of_the_screen() => {
+                tracing::warn!(
+                    screen = self.name(),
+                    error = &error as &dyn std::error::Error,
+                    "the pointer is drawn with the rest from now on"
+                );
+                self.above = None;
+                self.is_stale = true;
+                return Ok(());
+            }
+
+            Err(error) => return Err(error.into()),
+        }
+
+        if let (Some(above), Some(next)) = (&mut self.above, &next) {
+            above.went_to(next);
+        }
+
+        self.comes = scene.is_some();
+        self.is_stale &= !self.comes;
         self.rhythm.begins(now);
         self.drawing = ready;
-
         Ok(())
     }
 
@@ -154,7 +237,7 @@ impl Monitor {
     }
 
     pub fn was_shown(&mut self, at: Duration) {
-        if self.rhythm.was_shown(at) {
+        if self.rhythm.was_shown(at) && std::mem::take(&mut self.comes) {
             self.front = self.front.other();
             answer(self.waiting.drain(..), at);
         }
@@ -162,12 +245,19 @@ impl Monitor {
 
     pub fn was_taken_away(&mut self) {
         self.drawing = None;
+        self.is_stale = true;
+        self.comes = false;
         self.rhythm.was_taken_away();
+
+        if let Some(above) = &mut self.above {
+            above.was_taken_away();
+        }
+
         self.output.was_taken_away();
     }
 }
 
-fn arrow_at(scale: Scale, renderer: &Renderer) -> Result<Pointed> {
+fn arrow_at(scale: Scale, renderer: &Renderer) -> Result<Drawn> {
     let shape = scale.area(Rect {
         size: arrow::SIZE,
         ..Rect::default()
