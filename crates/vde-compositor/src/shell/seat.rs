@@ -44,6 +44,7 @@ pub const LEFT: u16 = 0x110;
 const ESCAPE: u16 = 1;
 const NAMED_SINCE: u32 = 2;
 const REPEATS_SINCE: u32 = 4;
+const UNTIL_THE_X_SERVER_HAS_HEARD: Duration = Duration::from_millis(20);
 pub(super) const FRAMED_SINCE: u32 = 5;
 pub(super) const FINE_SINCE: u32 = 8;
 
@@ -154,6 +155,7 @@ pub struct Seat {
     line: Option<(WindowId, Lines)>,
     is_asleep: bool,
     is_hidden: bool,
+    looks_again_at: Option<Duration>,
     repeats: (u32, u32),
     pub typed_into: Option<SurfaceId>,
     pub pointed_at: Option<SurfaceId>,
@@ -210,6 +212,7 @@ impl Seat {
             line: None,
             is_asleep: false,
             is_hidden: false,
+            looks_again_at: None,
             repeats: (25, 600),
             typed_into: None,
             pointed_at: None,
@@ -589,6 +592,7 @@ impl Shell {
     }
 
     pub(super) fn look_below_the_pointer(&mut self, time: u32) {
+        self.seat.looks_again_at = None;
         self.look_at_the_panels();
 
         let is_taken = self.seat.grab.is_some() || self.is_dragging();
@@ -998,7 +1002,29 @@ impl Shell {
         if self.seat.buttons.is_empty() {
             self.let_it_land();
             self.drop_the_grab();
-            self.look_below_the_pointer(time);
+
+            if self.is_the_x_server_pointed_at() {
+                self.seat.looks_again_at = Some(self.now + UNTIL_THE_X_SERVER_HAS_HEARD);
+            } else {
+                self.look_below_the_pointer(time);
+            }
+        }
+    }
+
+    fn is_the_x_server_pointed_at(&self) -> bool {
+        self.seat
+            .pointed_at
+            .and_then(|surface| self.surfaces.get(&surface))
+            .is_some_and(|surface| self.x11.is_of_the_server(&surface.raw))
+    }
+
+    pub(super) const fn looks_below_the_pointer_again_at(&self) -> Option<Duration> {
+        self.seat.looks_again_at
+    }
+
+    pub(super) fn look_below_the_pointer_when_due(&mut self) {
+        if self.seat.looks_again_at.is_some_and(|at| at <= self.now) {
+            self.look_below_the_pointer(0);
         }
     }
 

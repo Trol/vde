@@ -65,6 +65,7 @@ impl Shell {
         self.keep_the_sessions_when_due();
         self.move_the_overview();
         self.keep_moving();
+        self.look_below_the_pointer_when_due();
     }
 
     pub fn beats_on(&mut self, screen: &str, beat: Beat) {
@@ -99,6 +100,7 @@ impl Shell {
             .chain(self.offering.forgets_next())
             .chain(self.captures.older_films_end_at())
             .chain(self.looks_again_who_is_seen_at())
+            .chain(self.looks_below_the_pointer_again_at())
             .min()
     }
 

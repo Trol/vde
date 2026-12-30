@@ -30,7 +30,8 @@ use wayland_protocols::{
 };
 
 use super::{
-    Desk, Guest, Heard, LETTER, Pointed, Program, answering::are_hung, screen, watcher::watching,
+    Desk, Guest, Heard, LEFT, LETTER, Pointed, Program, answering::are_hung, screen,
+    watcher::watching,
 };
 use crate::shell::{density::Density, frames::Bars, surface::SurfaceId};
 
@@ -493,6 +494,49 @@ fn the_pointer_and_what_takes_it_are_told_in_the_pixels_of_the_x_server() {
     old.talk();
 
     assert_eq!(old.server.heard.pointed.last(), Some(&Pointed::Leave));
+}
+
+#[test]
+fn a_menu_of_x11_below_the_pointer_is_entered_only_once_the_button_was_heard() {
+    let mut old = Old::new();
+    let (_keyboard, _pointer) = old.server.seat();
+
+    let (_window, _surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
+    let area = old.desk.areas()[0];
+
+    old.desk.point_at(area.origin.x + 50, area.origin.y + 50);
+    old.desk.press(LEFT);
+
+    let menu = old.manager.get_loose(&old.part.handle, ());
+    let over_the_window = Rect::new(area.origin.x + 10, area.origin.y + 10, 80, 120);
+
+    describe(&menu, SERIAL + 1, over_the_window, Manner::empty());
+
+    let surface = old.drawn(SERIAL + 1);
+
+    old.shows(&surface, 80, 120);
+    old.talk();
+    old.desk.release(LEFT);
+    old.talk();
+
+    assert!(matches!(
+        old.server.heard.pointed.last(),
+        Some(Pointed::Button { .. })
+    ));
+
+    old.desk
+        .shell
+        .time_is(old.desk.shell.has_to_look_at().unwrap());
+    old.talk();
+
+    assert!(
+        old.server
+            .heard
+            .pointed
+            .contains(&Pointed::Enter { x: 40.0, y: 40.0 }),
+        "{:?}",
+        old.server.heard.pointed
+    );
 }
 
 #[test]

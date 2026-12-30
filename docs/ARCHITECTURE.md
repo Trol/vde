@@ -819,6 +819,10 @@ a session without such programs pays for a socket.
 - **Programs are told how large to draw, and how to look**, by `vde-x11`: `Xft.dpi` and the pointer in `RESOURCE_MANAGER`,
   and an XSETTINGS manager of its own for the scale, the theme of GTK, the letters and the pointer. It reads the settings file
   itself, and has written both before it says that it manages windows, which is when the X server lets the first program in.
+- **The arrow is ours.** An X server on its own shows no pointer where a program chose none, so `vde-x11` gives its root window the arrow of the theme.
+- **A menu below the pointer is entered a moment after the button.** The X server passes on a new place of the pointer before a button it was told of
+  earlier, and GTK takes a menu entered twice for one the person chose from. So where the button was let go over X11, what lies below is looked at
+  20 ms later, or as soon as the pointer moves.
 - **A grab of the keys is honoured for the window that has them.** Xwayland alone is offered
   `xwayland-keyboard-grab-v1`, and what it grabs for a virtual machine or a remote screen counts like a shortcuts inhibitor:
   only while that window is typed into, only where programs may take the keys of the desktop, and the shortcut that gives the

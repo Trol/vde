@@ -5,9 +5,12 @@ use vde_config::{Settings, Watch, gtk};
 use x11rb::{
     CURRENT_TIME,
     connection::Connection as _,
+    cursor::Handle as Cursors,
     protocol::xproto::{
-        AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, PropMode, Window,
+        AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask,
+        PropMode, Window,
     },
+    resource_manager::Database,
     rust_connection::RustConnection,
     wrapper::ConnectionExt as _,
 };
@@ -291,9 +294,24 @@ impl Dress {
             atoms._XSETTINGS_SETTINGS,
             &looks.xsettings(self.serial),
         )?;
+        shows_an_arrow(x11, root, &looks)?;
         self.worn = Some(looks);
         Ok(())
     }
+}
+
+fn shows_an_arrow(x11: &RustConnection, root: Window, looks: &Looks) -> Result<()> {
+    const ARROW: &str = "left_ptr";
+    const THE_ONLY_SCREEN: usize = 0;
+
+    let resources = Database::new_from_data(&looks.resources_over(&[]));
+    let arrow = Cursors::new(x11, THE_ONLY_SCREEN, &resources)?
+        .reply()?
+        .load_cursor(x11, ARROW)?;
+
+    x11.change_window_attributes(root, &ChangeWindowAttributesAux::new().cursor(arrow))?;
+    x11.free_cursor(arrow)?;
+    Ok(())
 }
 
 fn loaded() -> Option<Settings> {
