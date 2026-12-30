@@ -4,14 +4,18 @@ use vde_protocol::server::{
     vde_shell_v1::{self, VdeShellV1},
 };
 use vde_wm::Placement;
+use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::{
+    self, ZwlrLayerSurfaceV1,
+};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
-    backend::{ClientData, ClientId},
+    backend::{ClientData, ClientId, ObjectId},
     protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 };
 
 use super::{
     Placed, Shell,
+    layer::{Layered, Wants},
     screens::Screen,
     shifted,
     surface::{Role, SurfaceId},
@@ -25,17 +29,25 @@ pub struct Guest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
     Ground,
+    Below,
     Edge,
     Corner,
     Above,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Station {
+pub enum Station {
     Wallpaper,
     Panel { edge: Edge, thickness: i32 },
     Notices,
     Overlay,
+    Layered(Layered),
+}
+
+#[derive(Debug)]
+pub enum Raw {
+    Own(VdeShellSurfaceV1),
+    Layered(ZwlrLayerSurfaceV1),
 }
 
 #[derive(Debug)]
@@ -43,7 +55,8 @@ pub struct ShellPart {
     surface: SurfaceId,
     screen: String,
     station: Station,
-    raw: VdeShellSurfaceV1,
+    next: Option<Layered>,
+    raw: Raw,
     told: Vec<(u32, Size)>,
     is_accepted: bool,
     is_shown: bool,
@@ -58,7 +71,75 @@ impl Station {
             Self::Panel { .. } => Layer::Edge,
             Self::Notices => Layer::Corner,
             Self::Overlay => Layer::Above,
+            Self::Layered(layered) => layered.layer,
         }
+    }
+
+    const fn keeps_a_place_free(self) -> bool {
+        match self {
+            Self::Panel { .. } => true,
+            Self::Layered(layered) => layered.keeps_a_place_free(),
+            Self::Wallpaper | Self::Notices | Self::Overlay => false,
+        }
+    }
+}
+
+impl Raw {
+    pub fn id(&self) -> ObjectId {
+        match self {
+            Self::Own(raw) => raw.id(),
+            Self::Layered(raw) => raw.id(),
+        }
+    }
+
+    fn close(&self) {
+        match self {
+            Self::Own(raw) => raw.closed(),
+            Self::Layered(raw) => raw.closed(),
+        }
+    }
+
+    fn configure(&self, serial: u32, size: Size) {
+        let (width, height) = (size.width.unsigned_abs(), size.height.unsigned_abs());
+
+        match self {
+            Self::Own(raw) => raw.configure(serial, width, height),
+            Self::Layered(raw) => raw.configure(serial, width, height),
+        }
+    }
+
+    fn came_too_soon(&self) {
+        const WHY: &str = "a part has a picture only after it was told its size";
+
+        match self {
+            Self::Own(raw) => raw.post_error(vde_shell_surface_v1::Error::Unconfigured, WHY),
+            Self::Layered(raw) => {
+                raw.post_error(zwlr_layer_surface_v1::Error::InvalidSurfaceState, WHY);
+            }
+        }
+    }
+
+    fn was_never_told(&self) {
+        const WHY: &str = "the part was never told that";
+
+        match self {
+            Self::Own(raw) => raw.post_error(vde_shell_surface_v1::Error::Serial, WHY),
+            Self::Layered(raw) => {
+                raw.post_error(zwlr_layer_surface_v1::Error::InvalidSurfaceState, WHY);
+            }
+        }
+    }
+}
+
+impl From<VdeShellSurfaceV1> for Raw {
+    fn from(raw: VdeShellSurfaceV1) -> Self {
+        Self::Own(raw)
+    }
+}
+
+impl From<ZwlrLayerSurfaceV1> for Raw {
+    fn from(raw: ZwlrLayerSurfaceV1) -> Self {
+        Self::Layered(raw)
     }
 }
 
@@ -77,6 +158,7 @@ impl ShellPart {
         match self.station {
             Station::Panel { edge, thickness } => free.without(edge, thickness),
             Station::Wallpaper | Station::Notices | Station::Overlay => free,
+            Station::Layered(layered) => layered.leaves_free(free),
         }
     }
 
@@ -85,6 +167,7 @@ impl ShellPart {
             Station::Wallpaper => whole,
             Station::Notices | Station::Overlay => free,
             Station::Panel { edge, thickness } => along(free, edge, thickness),
+            Station::Layered(layered) => layered.area(layered.room(whole, free), None),
         }
     }
 }
@@ -112,8 +195,67 @@ impl Shell {
     pub(super) fn overlay(&self) -> Option<SurfaceId> {
         self.parts
             .iter()
-            .rfind(|part| part.is_shown && part.station == Station::Overlay)
+            .rfind(|part| part.is_shown && self.gets_the_keys(part))
             .map(|part| part.surface)
+    }
+
+    fn gets_the_keys(&self, part: &ShellPart) -> bool {
+        match part.station {
+            Station::Overlay => true,
+            Station::Wallpaper | Station::Panel { .. } | Station::Notices => false,
+
+            Station::Layered(layered) => match layered.wants {
+                Wants::NoKeys => false,
+                Wants::AllKeys => matches!(layered.layer, Layer::Edge | Layer::Above),
+                Wants::KeysOnceClicked => self.clicked == Some(part.surface),
+            },
+        }
+    }
+
+    pub(super) fn click_a_part(&mut self, below: Option<SurfaceId>) {
+        let clicked = below.map(|id| self.root_of(id)).filter(|root| {
+            self.parts.iter().any(|part| {
+                part.surface == *root
+                    && matches!(
+                        part.station,
+                        Station::Layered(Layered {
+                            wants: Wants::KeysOnceClicked,
+                            ..
+                        })
+                    )
+            })
+        });
+
+        if clicked != self.clicked {
+            self.clicked = clicked;
+            self.focus();
+        }
+    }
+
+    pub(super) fn next_of_a_layer(&mut self, id: SurfaceId) -> Option<&mut Layered> {
+        self.parts
+            .iter_mut()
+            .find(|part| part.surface == id)?
+            .next
+            .as_mut()
+    }
+
+    pub(super) fn name_of_home(&self) -> Option<String> {
+        Some(self.screens.first()?.shown.name.clone())
+    }
+
+    pub(super) fn heed_a_part(&mut self, id: SurfaceId, serial: u32) {
+        if let Some(part) = self.parts.iter_mut().find(|part| part.surface == id)
+            && !part.accept(serial)
+        {
+            part.raw.was_never_told();
+        }
+    }
+
+    pub(super) fn leave_a_part_of(&mut self, id: SurfaceId, raw: &ObjectId) {
+        if self.parts.iter().any(|part| part.raw.id() == *raw) {
+            self.leave_a_part(id);
+        }
     }
 
     pub(super) fn scale_of_a_part(&self, id: SurfaceId) -> Option<Scale> {
@@ -157,6 +299,13 @@ impl Shell {
                 ..area.origin
             },
             Station::Wallpaper | Station::Panel { .. } => area.origin,
+
+            Station::Layered(layered) => {
+                let screen = self.screen_named(&part.screen)?.area;
+                let room = layered.room(screen, self.free_for(part)?);
+
+                layered.area(room, Some(size)).origin
+            }
         })
     }
 
@@ -167,11 +316,22 @@ impl Shell {
         };
 
         if has_a_picture && !part.is_accepted {
-            part.raw.post_error(
-                vde_shell_surface_v1::Error::Unconfigured,
-                "a part has a picture only after it was told its size",
-            );
+            part.raw.came_too_soon();
             return;
+        }
+
+        let mut has_moved = false;
+
+        if let (Some(next), Raw::Layered(raw)) = (part.next, &part.raw) {
+            if let Some(why) = next.fault() {
+                raw.post_error(zwlr_layer_surface_v1::Error::InvalidSize, why);
+                return;
+            }
+
+            let station = Station::Layered(next);
+
+            has_moved = part.station != station;
+            part.station = station;
         }
 
         let was_shown = std::mem::replace(&mut part.is_shown, has_a_picture);
@@ -184,9 +344,10 @@ impl Shell {
             self.tell_a_part(id);
         }
 
-        if was_shown != has_a_picture {
+        if was_shown != has_a_picture || has_moved {
             self.settle_the_parts();
             self.tell_windows();
+            self.focus();
         }
 
         if has_come {
@@ -203,7 +364,7 @@ impl Shell {
         });
 
         for part in gone {
-            part.raw.closed();
+            part.raw.close();
         }
 
         let known: Vec<SurfaceId> = self
@@ -236,6 +397,7 @@ impl Shell {
         if left.is_shown {
             self.settle_the_parts();
             self.tell_windows();
+            self.focus();
         }
     }
 
@@ -249,7 +411,7 @@ impl Shell {
         };
 
         self.dismiss_those_of(self.parts[at].surface);
-        self.parts.remove(at).raw.closed();
+        self.parts.remove(at).raw.close();
         self.forget_what_was_typed_ahead();
         self.is_stale = true;
         self.focus();
@@ -262,15 +424,21 @@ impl Shell {
 
     fn area_of_a_part(&self, wanted: &ShellPart) -> Option<Rect> {
         let screen = self.screen_named(&wanted.screen)?;
-        let is_a_panel = wanted.station.layer() == Layer::Edge;
-        let free = self
-            .parts
-            .iter()
-            .take_while(|part| !is_a_panel || part.surface != wanted.surface)
-            .filter(|part| part.is_shown && part.screen == wanted.screen)
-            .fold(screen.area, |free, part| part.leaves_free(free));
 
-        Some(wanted.area(screen.area, free))
+        Some(wanted.area(screen.area, self.free_for(wanted)?))
+    }
+
+    fn free_for(&self, wanted: &ShellPart) -> Option<Rect> {
+        let screen = self.screen_named(&wanted.screen)?;
+        let comes_in_turn = wanted.station.keeps_a_place_free();
+
+        Some(
+            self.parts
+                .iter()
+                .take_while(|part| !comes_in_turn || part.surface != wanted.surface)
+                .filter(|part| part.is_shown && part.screen == wanted.screen)
+                .fold(screen.area, |free, part| part.leaves_free(free)),
+        )
     }
 
     fn tell_a_part(&mut self, id: SurfaceId) {
@@ -287,58 +455,53 @@ impl Shell {
             return;
         }
 
-        part.raw.configure(
-            serial,
-            area.size.width.unsigned_abs(),
-            area.size.height.unsigned_abs(),
-        );
+        part.raw.configure(serial, area.size);
         part.told.push((serial, area.size));
         self.tell_likely_scale(id);
     }
 
-    fn take_a_part(
+    pub(super) fn take_a_part(
         &mut self,
-        raw: &VdeShellV1,
-        made: VdeShellSurfaceV1,
-        (surface, output): (&WlSurface, &WlOutput),
+        raw: Raw,
+        surface: &WlSurface,
+        screen: String,
         station: Station,
-    ) {
+    ) -> bool {
         let Some(&id) = surface.data::<SurfaceId>() else {
-            return;
+            return true;
         };
         let Some(known) = self.surfaces.get_mut(&id) else {
-            return;
+            return true;
         };
         let is_free = matches!(known.role, None | Some(Role::ShellPart))
             && known.shell.is_none()
             && !self.parts.iter().any(|part| part.surface == id);
 
         if !is_free {
-            raw.post_error(
-                vde_shell_v1::Error::Role,
-                "the surface is something else already",
-            );
-            return;
+            return false;
         }
 
         known.role = Some(Role::ShellPart);
 
-        let screen = output.data::<String>().cloned().unwrap_or_default();
-
         if self.screen_named(&screen).is_none() {
-            made.closed();
-            return;
+            raw.close();
+            return true;
         }
 
         self.parts.push(ShellPart {
             surface: id,
             screen,
             station,
-            raw: made,
+            next: match station {
+                Station::Layered(layered) => Some(layered),
+                _ => None,
+            },
+            raw,
             told: Vec::new(),
             is_accepted: false,
             is_shown: false,
         });
+        true
     }
 }
 
@@ -416,6 +579,18 @@ impl Dispatch<VdeShellV1, ()> for Shell {
         _: &DisplayHandle,
         data: &mut DataInit<'_, Self>,
     ) {
+        let mut take =
+            |made: VdeShellSurfaceV1, surface: &WlSurface, output: &WlOutput, station| {
+                let screen = output.data::<String>().cloned().unwrap_or_default();
+
+                if !shell.take_a_part(made.into(), surface, screen, station) {
+                    raw.post_error(
+                        vde_shell_v1::Error::Role,
+                        "the surface is something else already",
+                    );
+                }
+            };
+
         match request {
             vde_shell_v1::Request::GetPanel {
                 id,
@@ -435,12 +610,7 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 };
                 let thickness = i32::try_from(thickness).unwrap_or(i32::MAX);
 
-                shell.take_a_part(
-                    raw,
-                    made,
-                    (&surface, &output),
-                    Station::Panel { edge, thickness },
-                );
+                take(made, &surface, &output, Station::Panel { edge, thickness });
             }
 
             vde_shell_v1::Request::GetWallpaper {
@@ -450,7 +620,7 @@ impl Dispatch<VdeShellV1, ()> for Shell {
             } => {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
-                shell.take_a_part(raw, made, (&surface, &output), Station::Wallpaper);
+                take(made, &surface, &output, Station::Wallpaper);
             }
 
             vde_shell_v1::Request::GetOverlay {
@@ -460,7 +630,7 @@ impl Dispatch<VdeShellV1, ()> for Shell {
             } => {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
-                shell.take_a_part(raw, made, (&surface, &output), Station::Overlay);
+                take(made, &surface, &output, Station::Overlay);
             }
 
             vde_shell_v1::Request::GetNotices {
@@ -470,7 +640,7 @@ impl Dispatch<VdeShellV1, ()> for Shell {
             } => {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
-                shell.take_a_part(raw, made, (&surface, &output), Station::Notices);
+                take(made, &surface, &output, Station::Notices);
             }
 
             vde_shell_v1::Request::GetLauncher { id } => {
@@ -496,28 +666,23 @@ impl Dispatch<VdeShellSurfaceV1, Option<SurfaceId>> for Shell {
     fn request(
         shell: &mut Self,
         _: &Client,
-        raw: &VdeShellSurfaceV1,
+        _: &VdeShellSurfaceV1,
         request: vde_shell_surface_v1::Request,
-        _: &Option<SurfaceId>,
+        id: &Option<SurfaceId>,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        let Some(part) = shell.parts.iter_mut().find(|part| part.raw == *raw) else {
+        let Some(id) = *id else {
             return;
         };
 
         match request {
-            vde_shell_surface_v1::Request::AckConfigure { serial } if !part.accept(serial) => {
-                raw.post_error(
-                    vde_shell_surface_v1::Error::Serial,
-                    "the part was never told that",
-                );
+            vde_shell_surface_v1::Request::AckConfigure { serial } => {
+                shell.heed_a_part(id, serial);
             }
 
             vde_shell_surface_v1::Request::GetPopup { popup } => {
-                let of = part.surface;
-
-                shell.give_to_a_part(&popup, of);
+                shell.give_to_a_part(&popup, id);
             }
 
             _ => {}
@@ -525,10 +690,8 @@ impl Dispatch<VdeShellSurfaceV1, Option<SurfaceId>> for Shell {
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &VdeShellSurfaceV1, id: &Option<SurfaceId>) {
-        let is_kept = shell.parts.iter().any(|part| part.raw == *raw);
-
-        if let Some(id) = id.filter(|_| is_kept) {
-            shell.leave_a_part(id);
+        if let Some(id) = *id {
+            shell.leave_a_part_of(id, &raw.id());
         }
     }
 }

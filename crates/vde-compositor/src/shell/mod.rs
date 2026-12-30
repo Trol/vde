@@ -3,6 +3,7 @@ mod clipboard;
 mod compositor;
 mod drawn;
 mod launcher;
+mod layer;
 mod parts;
 mod popup;
 mod scaling;
@@ -39,6 +40,7 @@ use wayland_protocols::{
     },
     xdg::shell::server::{xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase},
 };
+use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 use wayland_server::{
     DisplayHandle, Resource,
     protocol::{
@@ -86,6 +88,7 @@ pub struct Shell {
     toplevels: HashMap<WindowId, Toplevel>,
     positions: HashMap<XdgPositioner, Rules>,
     popups: Vec<Popup>,
+    clicked: Option<SurfaceId>,
     parts: Vec<ShellPart>,
     watchers: Vec<Watcher>,
     launcher: Option<Launcher>,
@@ -110,6 +113,7 @@ impl Shell {
         const SHM: u32 = 1;
         const WINDOWS: u32 = 5;
         const SEAT: u32 = 8;
+        const LAYERS: u32 = 5;
         const CLIPBOARD: u32 = 3;
         const SCALES: u32 = 1;
         const PARTS: u32 = 1;
@@ -124,6 +128,7 @@ impl Shell {
         handle.create_global::<Self, WpFractionalScaleManagerV1, ()>(SCALES, ());
 
         handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
+        handle.create_global::<Self, ZwlrLayerShellV1, ()>(LAYERS, ());
 
         Ok(Self {
             handle,
@@ -132,6 +137,7 @@ impl Shell {
             toplevels: HashMap::new(),
             positions: HashMap::new(),
             popups: Vec::new(),
+            clicked: None,
             parts: Vec::new(),
             watchers: Vec::new(),
             launcher: None,
@@ -236,6 +242,7 @@ impl Shell {
         let mut placed = Vec::new();
 
         self.place_parts(Layer::Ground, &mut placed);
+        self.place_parts(Layer::Below, &mut placed);
 
         if self.covers_the_panels() {
             self.place_parts(Layer::Edge, &mut placed);

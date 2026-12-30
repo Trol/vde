@@ -80,6 +80,10 @@ below. What it starts is its own child, and so no part of the shell.
 copied is offered to that program alone, and only it can copy. Its text goes from one program to the other
 without passing through the compositor.
 
+**Bars and launchers of others are placed like VDE's own.** `wlr-layer-shell-v1` is offered to every program, and what
+it places goes through the same rules as the panel. Only VDE's own protocol, which lists windows and closes them, is
+kept to the parts of the session.
+
 **A menu holds the keys no longer than its window does.** A program gets them for a menu only while its window has
 them. A click outside, another window or another console closes every menu, whether its program answers or not.
 A part of the shell has no keys of its own, and its menus get them all the same. The toolkit gives each menu a

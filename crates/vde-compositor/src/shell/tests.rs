@@ -1,4 +1,5 @@
 mod launcher;
+mod layer;
 mod parts;
 mod switching;
 mod watcher;

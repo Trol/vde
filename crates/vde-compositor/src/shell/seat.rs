@@ -513,6 +513,8 @@ impl Shell {
 
             self.look_below_the_pointer(time);
 
+            self.click_a_part(self.seat.pointed_at);
+
             if let Some(window) = self.seat.pointed_at.and_then(|id| self.window_of(id)) {
                 self.bring(window);
             }
