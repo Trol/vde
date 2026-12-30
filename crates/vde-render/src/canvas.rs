@@ -1,12 +1,12 @@
 use std::{os::fd::OwnedFd, rc::Rc};
 
 use vde_color::{Display, Matrix, Primaries, Transfer};
-use vde_core::{DmaBuf, Rgba, Size};
-use vde_vk::{Correction, Curve, Half, Painter, Pipelines};
+use vde_core::{DmaBuf, Rect, Rgba, Size};
+use vde_vk::{Correction, Curve, Half, Painter, Pipelines, Stroke};
 
 use crate::{
     error::{Error, Result},
-    scene::{Item, Quad, Scene},
+    scene::{Image, Item, Quad, Scene},
 };
 
 pub struct Canvas {
@@ -48,16 +48,20 @@ impl Canvas {
     }
 
     pub fn draw(&mut self, scene: &Scene, onto: Half) -> Result<Option<OwnedFd>> {
-        let quads: Vec<_> = scene
+        let strokes: Vec<_> = scene
             .items()
             .iter()
             .filter_map(|item| match item {
-                Item::Quad(quad) => Some(self.lit(quad)),
+                Item::Quad(quad) => Some(Stroke::Quad(self.lit(quad))),
+                Item::Image(Image { area, picture }) => Some(Stroke::Picture {
+                    area: sides_of(area),
+                    texture: &picture.texture,
+                }),
                 Item::Words(_) => None,
             })
             .collect();
 
-        Ok(self.painter.paint(&quads, &self.correction, onto)?)
+        Ok(self.painter.paint(&strokes, &self.correction, onto)?)
     }
 
     pub fn pixels(&mut self) -> Result<Option<Vec<u8>>> {
@@ -73,17 +77,21 @@ impl Canvas {
         let [red, green, blue] = light_of(&self.into_light, *colour);
 
         vde_vk::Quad {
-            area: [
-                area.origin.x,
-                area.origin.y,
-                area.size.width,
-                area.size.height,
-            ]
-            .map(|side| side as f32),
+            area: sides_of(area),
             colour: [red, green, blue, f32::from(colour.alpha) / 255.0],
             corner: f32::from(*corner),
         }
     }
+}
+
+fn sides_of(area: &Rect) -> [f32; 4] {
+    [
+        area.origin.x,
+        area.origin.y,
+        area.size.width,
+        area.size.height,
+    ]
+    .map(|side| side as f32)
 }
 
 fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
@@ -99,7 +107,7 @@ mod tests {
     use vde_core::{Rect, Rgba, Size};
     use vde_vk::Half;
 
-    use crate::{Quad, Renderer, Scene};
+    use crate::{Image, Quad, Renderer, Scene};
 
     const SIZE: Size = Size {
         width: 16,
@@ -140,6 +148,36 @@ mod tests {
                 shown(&Display::SRGB, colour),
                 [colour.red, colour.green, colour.blue]
             );
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_picture_in_srgb_comes_out_as_it_was() {
+        let renderer = Renderer::open(None).unwrap();
+        let modifiers = renderer.modifiers(SIZE).unwrap();
+        let mut canvas = renderer.canvas(SIZE, &modifiers, &Display::SRGB).unwrap();
+        let picture = renderer.picture(SIZE, false).unwrap();
+        let mut scene = Scene::default();
+
+        let shown: Vec<u8> = (0..=u8::MAX)
+            .flat_map(|value| [value, value.wrapping_mul(7), u8::MAX - value, u8::MAX])
+            .collect();
+
+        picture
+            .fill(SIZE.width as u32 * 4, |bytes| {
+                bytes.copy_from_slice(&shown);
+                Ok(())
+            })
+            .unwrap();
+        scene.image(Image {
+            area: Rect::new(0, 0, SIZE.width, SIZE.height),
+            picture,
+        });
+        canvas.draw(&scene, Half::First).unwrap();
+
+        for (found, wanted) in canvas.pixels().unwrap().unwrap().iter().zip(&shown) {
+            assert!(found.abs_diff(*wanted) <= 1, "{found} is not {wanted}");
         }
     }
 

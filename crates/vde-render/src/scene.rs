@@ -1,6 +1,8 @@
 use vde_core::{Point, Rect, Rgba};
 use vde_text::Style;
 
+use crate::picture::Picture;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quad {
     pub area: Rect,
@@ -17,8 +19,15 @@ pub struct Words {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Image {
+    pub area: Rect,
+    pub picture: Picture,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {
     Quad(Quad),
+    Image(Image),
     Words(Words),
 }
 
@@ -31,6 +40,12 @@ impl Scene {
     pub fn quad(&mut self, quad: Quad) {
         if !quad.area.is_empty() && quad.colour.alpha > 0 {
             self.items.push(Item::Quad(quad));
+        }
+    }
+
+    pub fn image(&mut self, image: Image) {
+        if !image.area.is_empty() {
+            self.items.push(Item::Image(image));
         }
     }
 

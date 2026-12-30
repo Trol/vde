@@ -73,7 +73,7 @@ impl Tool {
             Self::Formatter => "put rust-formatter on PATH",
             Self::Audit => "run `cargo install cargo-audit --locked`",
             Self::Nextest => "run `cargo install cargo-nextest --locked`",
-            Self::Qemu => "install QEMU for x86_64 with its GTK window and virtio-gpu-gl",
+            Self::Qemu => "install QEMU for x86_64 with its SDL window and virtio-gpu-gl",
             Self::Virtiofsd => "install virtiofsd",
         }
     }

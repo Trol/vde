@@ -43,6 +43,12 @@ mount -t overlay overlay -o lowerdir=/etc,upperdir=$root/upper,workdir=$root/wor
 mount --bind /proc/self/fd/8 $root/vde/scripts
 mount --bind /proc/self/fd/9 $root/vde/programs
 
+if [ "$task" = test ]; then
+    for part in vde-wallpaper vde-panel vde-notifications; do
+        mount --bind $root/vde/programs/examples/window $root/vde/programs/$part
+    done
+fi
+
 rm -rf $root/etc/systemd/system
 rm -f $root/etc/{fstab,crypttab,machine-id,shadow}
 mkdir -p $root/etc/systemd/{system,journald.conf.d}
@@ -89,10 +95,28 @@ StandardError=file:/dev/ttyS1
 ExecStart=/vde/scripts/checks.sh
 END
 
+cat > $root/etc/systemd/system/vde-program.service << END
+[Unit]
+After=vde-session.service
+
+[Service]
+User=$owner
+StandardOutput=file:/dev/ttyS1
+StandardError=file:/dev/ttyS1
+Environment=WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/$owner XDG_SESSION_TYPE=wayland
+ExecStart=/vde/scripts/program.sh
+END
+
 case $task in
     test) last=vde-checks ;;
     *) last=vde-session ;;
 esac
+
+program=
+
+if [ "$task" = program ]; then
+    program=vde-program.service
+fi
 
 mkdir -p $root/etc/systemd/system/$last.service.d
 cat > $root/etc/systemd/system/$last.service.d/last.conf << END
@@ -102,7 +126,7 @@ END
 
 cat > $root/etc/systemd/system/vde.target << END
 [Unit]
-Wants=vde-session.service $last.service
+Wants=vde-session.service $last.service $program
 END
 
 for folder in proc sys dev; do

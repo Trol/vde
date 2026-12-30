@@ -10,6 +10,16 @@ pub enum Error {
     NoScreen,
     #[error("a screen without a refresh cannot be shown anything on")]
     NoRefresh,
+    #[error("the Wayland display could not be made")]
+    NoDisplay {
+        #[source]
+        source: wayland_server::backend::InitError,
+    },
+    #[error("the programs could not be heard")]
+    Clients {
+        #[source]
+        source: io::Error,
+    },
     #[error("could not wait for what happens next")]
     Waiting {
         #[source]

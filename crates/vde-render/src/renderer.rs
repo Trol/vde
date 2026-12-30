@@ -7,6 +7,7 @@ use vde_vk::{Adapter, Device, Instance, Kind, Pipelines};
 use crate::{
     canvas::Canvas,
     error::{Error, Result},
+    picture::Picture,
 };
 
 pub struct Renderer {
@@ -37,6 +38,10 @@ impl Renderer {
 
     pub fn modifiers(&self, size: Size) -> Result<Vec<u64>> {
         Ok(self.device.modifiers(size)?)
+    }
+
+    pub fn picture(&self, size: Size, has_alpha: bool) -> Result<Picture> {
+        Picture::new(&self.pipelines, size, has_alpha)
     }
 
     pub fn canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {

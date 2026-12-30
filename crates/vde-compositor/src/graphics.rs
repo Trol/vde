@@ -1,19 +1,32 @@
-use std::{path::Path, time::Duration};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    path::Path,
+    time::Duration,
+};
 
-use vde_core::Rgba;
+use vde_core::{Point, Rect, Rgba, Size};
 use vde_kms::Card;
-use vde_render::Renderer;
+use vde_render::{Image, Picture, Renderer, Scene};
 use vde_seat::{Control, DeviceId, Taken};
 
 use crate::{
     error::{Error, Result},
     monitor::Monitor,
+    shell::{Attached, Placed, Shell, SurfaceId},
 };
+
+struct Kept {
+    picture: Picture,
+    size: Size,
+    has_alpha: bool,
+}
 
 pub struct Graphics {
     pub id: DeviceId,
     pub card: Card,
     pub monitors: Vec<Monitor>,
+    renderer: Renderer,
+    kept: HashMap<SurfaceId, Kept>,
     is_ours: bool,
 }
 
@@ -56,7 +69,43 @@ impl Graphics {
             .min()
     }
 
-    pub fn draw(&mut self, now: Duration) -> Result<()> {
+    pub fn has_changed(&mut self) {
+        for monitor in &mut self.monitors {
+            monitor.rhythm.has_changed();
+        }
+    }
+
+    pub fn keep(&mut self, surface: SurfaceId, attached: &Attached) -> Result<()> {
+        let buffer = &attached.buffer;
+        let is_alike = self
+            .kept
+            .get(&surface)
+            .is_some_and(|kept| (kept.size, kept.has_alpha) == (buffer.size, buffer.has_alpha));
+
+        if !is_alike {
+            self.kept.remove(&surface);
+        }
+
+        let kept = match self.kept.entry(surface) {
+            Entry::Occupied(kept) => kept.into_mut(),
+
+            Entry::Vacant(free) => free.insert(Kept {
+                picture: self.renderer.picture(buffer.size, buffer.has_alpha)?,
+                size: buffer.size,
+                has_alpha: buffer.has_alpha,
+            }),
+        };
+
+        Ok(kept
+            .picture
+            .fill(buffer.stride, |bytes| buffer.read(bytes))?)
+    }
+
+    pub fn forget(&mut self, surface: SurfaceId) {
+        self.kept.remove(&surface);
+    }
+
+    pub fn draw(&mut self, shell: &mut Shell, now: Duration) -> Result<()> {
         if !self.is_ours {
             return Ok(());
         }
@@ -70,7 +119,16 @@ impl Graphics {
                 .starts(now)
                 .is_some_and(|starts| starts <= now);
 
-            match if is_due { monitor.draw(now) } else { Ok(()) } {
+            let drawn = if is_due {
+                let scene = self.scene_on(&monitor, shell);
+
+                monitor.wait_with(shell.callbacks());
+                monitor.draw(&scene, now)
+            } else {
+                Ok(())
+            };
+
+            match drawn {
                 Ok(()) => kept.push(monitor),
 
                 Err(Error::Kms(error)) if error.is_for_want_of_the_screen() => {
@@ -109,6 +167,28 @@ impl Graphics {
         }
 
         Ok(())
+    }
+
+    fn scene_on(&self, monitor: &Monitor, shell: &Shell) -> Scene {
+        let mut scene = monitor.ground();
+        let screen = shell.area_of(monitor.name()).unwrap_or_default();
+
+        for Placed { surface, area } in shell.placed() {
+            if let Some(kept) = self.kept.get(&surface) {
+                scene.image(Image {
+                    area: Rect {
+                        origin: Point {
+                            x: area.origin.x.saturating_sub(screen.origin.x),
+                            y: area.origin.y.saturating_sub(screen.origin.y),
+                        },
+                        size: area.size,
+                    },
+                    picture: kept.picture.clone(),
+                });
+            }
+        }
+
+        scene
     }
 
     fn clear(&mut self) -> Result<()> {
@@ -156,6 +236,8 @@ impl Graphics {
             id: taken.id,
             card,
             monitors,
+            renderer,
+            kept: HashMap::new(),
             is_ours: false,
         };
 

@@ -17,7 +17,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Purpose {
-    Window,
+    Window { has_a_program: bool },
     Test,
 }
 
@@ -85,12 +85,19 @@ struct Machine {
     boot_log: PathBuf,
 }
 
-pub fn shown() -> Result<()> {
+pub fn shown(program: &[String]) -> Result<()> {
     println!("== a window with VDE in it");
     println!("   Ctrl+Alt+Backspace or closing the window ends it.");
     println!("   Ctrl+Alt+F1 to F12 go to your own desktop, not to the window.");
 
-    let mut machine = Machine::started(Purpose::Window)?;
+    let noted: String = program.iter().map(|word| format!("{word}\0")).collect();
+    let path = programs()?.join("vm-program");
+
+    fs::write(&path, noted).map_err(|source| Error::Write { path, source })?;
+
+    let mut machine = Machine::started(Purpose::Window {
+        has_a_program: !program.is_empty(),
+    })?;
     let status = machine.qemu.0.wait().map_err(|source| Error::Spawn {
         program: "qemu-system-x86_64",
         source,
@@ -136,10 +143,7 @@ pub fn tested() -> Result<()> {
 
 impl Machine {
     fn started(purpose: Purpose) -> Result<Self> {
-        let programs = env::current_exe()
-            .ok()
-            .and_then(|program| program.parent().map(Path::to_path_buf))
-            .ok_or(Error::NoPrograms)?;
+        let programs = programs()?;
         let guest = Path::new(env!("CARGO_MANIFEST_DIR")).join("vm/guest.sh");
 
         for path in [&programs, &guest] {
@@ -154,7 +158,10 @@ impl Machine {
         let files = files_served(&folder.0)?;
 
         let task = match purpose {
-            Purpose::Window => "window",
+            Purpose::Window {
+                has_a_program: true,
+            } => "program",
+            Purpose::Window { .. } => "window",
             Purpose::Test => "test",
         };
         let mut qemu = Command::new("qemu-system-x86_64");
@@ -177,7 +184,7 @@ impl Machine {
             .args(["-vga", "none", "-nic", "none", "-monitor", "none"])
             .args([
                 "-device",
-                "virtio-gpu-gl-pci,blob=on,hostmem=4G,drm_native_context=on",
+                "virtio-gpu-gl-pci,blob=on,hostmem=4G,drm_native_context=on,xres=1280,yres=800",
             ])
             .args(["-device", "virtio-keyboard-pci"])
             .args(["-device", "virtio-tablet-pci"])
@@ -187,9 +194,8 @@ impl Machine {
             .stdin(Stdio::null());
 
         match purpose {
-            Purpose::Window => {
-                qemu.args(["-display", "gtk,gl=on,show-menubar=off,zoom-to-fit=on"])
-                    .args(["-name", "VDE"]);
+            Purpose::Window { .. } => {
+                qemu.args(["-display", "sdl,gl=on"]).args(["-name", "VDE"]);
             }
 
             Purpose::Test => {
@@ -232,6 +238,13 @@ impl Machine {
 
         pressed().map_err(|source| Error::Keys { source })
     }
+}
+
+fn programs() -> Result<PathBuf> {
+    env::current_exe()
+        .ok()
+        .and_then(|program| program.parent().map(Path::to_path_buf))
+        .ok_or(Error::NoPrograms)
 }
 
 fn files_served(folder: &Path) -> Result<Running> {

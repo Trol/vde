@@ -66,6 +66,18 @@ are_unharmed() {
     [ "$(others_than "$1")" = "$2" ]
 }
 
+open_a_window() {
+    local socket
+
+    socket=$(echo /run/user/*/wayland-0)
+    WAYLAND_DISPLAY=$socket /vde/programs/examples/window > /tmp/window &
+    window=$!
+}
+
+has_shown_its_window() {
+    grep -q shown /tmp/window
+}
+
 mountpoint -q /sys/kernel/debug || mount -t debugfs debugfs /sys/kernel/debug
 
 check "the screen is lit" is_shown_by vde-compositor
@@ -77,7 +89,7 @@ check "another console is given the screen" is_shown_by '\[fbcon\]'
 chvt 1
 check "the screen is taken back" is_shown_by vde-compositor
 
-for part in $parts; do
+for part in vde-wallpaper vde-panel vde-notifications; do
     before=$(process "$part")
     others=$(others_than "$part")
 
@@ -86,7 +98,22 @@ for part in $parts; do
     check "the others never notice" are_unharmed "$part" "$others"
 done
 
+session=$(process vde-session)
+before=$(process vde-compositor)
+kill -KILL "$before"
+check "the compositor comes back after it is killed" is_another vde-compositor "$before"
+check "every part is up again" everyone_is_up
 check "the screen is lit by the next compositor" is_shown_by vde-compositor
+
+sleep 1
+before=$(others_than nothing)
+open_a_window
+check "a program's window is shown" has_shown_its_window
+kill -KILL "$window"
+wait "$window" 2> /dev/null
+open_a_window
+check "another is shown after that program is killed" has_shown_its_window
+check "nobody notices" are_unharmed nothing "$before"
 
 sleep 0.5
 echo "vm: press console"
@@ -95,6 +122,7 @@ chvt 1
 check "the screen is taken back again" is_shown_by vde-compositor
 
 sleep 0.5
+check "the session was the same all along" [ "$(process vde-session)" = "$session" ]
 echo "vm: press leave"
 check "Ctrl+Alt+Backspace ends the session" nobody_is_left
 

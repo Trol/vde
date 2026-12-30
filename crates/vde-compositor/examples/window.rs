@@ -1,0 +1,158 @@
+use std::{
+    error::Error,
+    fs::File,
+    os::{fd::AsFd, unix::fs::FileExt},
+};
+
+use rustix::fs::{MemfdFlags, memfd_create};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, delegate_noop,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::{
+        wl_buffer::WlBuffer,
+        wl_callback::{self, WlCallback},
+        wl_compositor::WlCompositor,
+        wl_registry::{self, WlRegistry},
+        wl_shm::{Format, WlShm},
+        wl_shm_pool::WlShmPool,
+        wl_surface::WlSurface,
+    },
+};
+use wayland_protocols::xdg::shell::client::{
+    xdg_surface::{self, XdgSurface},
+    xdg_toplevel::{self, XdgToplevel},
+    xdg_wm_base::{self, XdgWmBase},
+};
+
+const WIDTH: i32 = 480;
+const HEIGHT: i32 = 300;
+const ACCENT: [u8; 4] = [0xf7, 0xa2, 0x7a, 0xff];
+
+struct Window {
+    surface: WlSurface,
+    buffer: WlBuffer,
+    is_drawn: bool,
+    is_closed: bool,
+}
+
+impl Dispatch<WlRegistry, GlobalListContents> for Window {
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<XdgSurface, ()> for Window {
+    fn event(
+        window: &mut Self,
+        shell: &XdgSurface,
+        event: xdg_surface::Event,
+        (): &(),
+        _: &Connection,
+        queue: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            shell.ack_configure(serial);
+
+            if !window.is_drawn {
+                window.is_drawn = true;
+                window.surface.attach(Some(&window.buffer), 0, 0);
+                window.surface.frame(queue, ());
+            }
+
+            window.surface.commit();
+        }
+    }
+}
+
+impl Dispatch<XdgToplevel, ()> for Window {
+    fn event(
+        window: &mut Self,
+        _: &XdgToplevel,
+        event: xdg_toplevel::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        window.is_closed |= matches!(event, xdg_toplevel::Event::Close);
+    }
+}
+
+impl Dispatch<XdgWmBase, ()> for Window {
+    fn event(
+        _: &mut Self,
+        shell: &XdgWmBase,
+        event: xdg_wm_base::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            shell.pong(serial);
+        }
+    }
+}
+
+impl Dispatch<WlCallback, ()> for Window {
+    fn event(
+        _: &mut Self,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if matches!(event, wl_callback::Event::Done { .. }) {
+            println!("shown");
+        }
+    }
+}
+
+delegate_noop!(Window: WlCompositor);
+delegate_noop!(Window: WlShmPool);
+delegate_noop!(Window: ignore WlShm);
+delegate_noop!(Window: ignore WlBuffer);
+delegate_noop!(Window: ignore WlSurface);
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let connection = Connection::connect_to_env()?;
+    let (globals, mut queue) = registry_queue_init::<Window>(&connection)?;
+    let handle = queue.handle();
+    let compositor: WlCompositor = globals.bind(&handle, 1..=6, ())?;
+    let shm: WlShm = globals.bind(&handle, 1..=1, ())?;
+    let shell: XdgWmBase = globals.bind(&handle, 1..=5, ())?;
+
+    let length = WIDTH * HEIGHT * 4;
+    let memory = File::from(memfd_create("window", MemfdFlags::CLOEXEC)?);
+
+    memory.write_all_at(&ACCENT.repeat((WIDTH * HEIGHT) as usize), 0)?;
+
+    let buffer = shm
+        .create_pool(memory.as_fd(), length, &handle, ())
+        .create_buffer(0, WIDTH, HEIGHT, WIDTH * 4, Format::Xrgb8888, &handle, ());
+    let surface = compositor.create_surface(&handle, ());
+    let toplevel = shell
+        .get_xdg_surface(&surface, &handle, ())
+        .get_toplevel(&handle, ());
+
+    toplevel.set_title("A window".to_owned());
+    surface.commit();
+
+    let mut window = Window {
+        surface,
+        buffer,
+        is_drawn: false,
+        is_closed: false,
+    };
+
+    while !window.is_closed {
+        queue.blocking_dispatch(&mut window)?;
+    }
+
+    Ok(())
+}

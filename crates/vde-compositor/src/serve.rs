@@ -1,4 +1,9 @@
-use std::{collections::HashMap, io, os::fd::AsFd, time::Duration};
+use std::{
+    collections::HashMap,
+    io,
+    os::fd::{AsFd, OwnedFd},
+    time::Duration,
+};
 
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
@@ -14,11 +19,15 @@ use vde_theme::{Appearance, Theme};
 use crate::{
     error::{Error, Result},
     graphics::Graphics,
+    monitor::Monitor,
+    wayland::Wayland,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
     Seat,
+    Door,
+    Clients,
     Card { device: DeviceId },
     Drawing { card: DeviceId, monitor: usize },
     Keyboard { device: DeviceId },
@@ -33,6 +42,7 @@ enum Course {
 struct Server {
     graphics: Vec<Graphics>,
     keyboards: HashMap<DeviceId, Keyboard>,
+    wayland: Wayland,
     control: Control,
 }
 
@@ -41,7 +51,11 @@ pub fn served() -> Result<()> {
         return Err(Error::NoSocket);
     }
 
-    let mut server = Server::over(Seat::current()?.controlled()?)?;
+    let door = io::stdin()
+        .as_fd()
+        .try_clone_to_owned()
+        .map_err(|source| Error::Clients { source })?;
+    let mut server = Server::over(Seat::current()?.controlled()?, door)?;
 
     while server.turn()? == Course::Stay {}
 
@@ -49,7 +63,7 @@ pub fn served() -> Result<()> {
 }
 
 impl Server {
-    fn over(control: Control) -> Result<Self> {
+    fn over(control: Control, door: OwnedFd) -> Result<Self> {
         let ground = Theme::of(Appearance::default()).ground;
         let mut graphics = Vec::new();
 
@@ -68,10 +82,12 @@ impl Server {
         let mut server = Self {
             graphics,
             keyboards: HashMap::new(),
+            wayland: Wayland::over(door)?,
             control,
         };
 
         server.needs_a_screen()?;
+        server.tell_screens();
         server.find_keyboards()?;
         Ok(server)
     }
@@ -90,18 +106,80 @@ impl Server {
             }
         }
 
-        let now = self::now();
-
-        for graphics in &mut self.graphics {
-            graphics.draw(now)?;
-        }
-
-        self.needs_a_screen()?;
+        self.take_pictures();
+        self.draw()?;
+        self.wayland.answer();
         Ok(Course::Stay)
     }
 
+    fn take_pictures(&mut self) {
+        let shell = &mut self.wayland.shell;
+
+        for surface in shell.forgotten() {
+            for graphics in &mut self.graphics {
+                graphics.forget(surface);
+            }
+        }
+
+        for (surface, attached) in shell.unread() {
+            for graphics in &mut self.graphics {
+                if let Err(error) = graphics.keep(surface, &attached) {
+                    graphics.forget(surface);
+                    tracing::warn!(
+                        error = &error as &dyn std::error::Error,
+                        "a program's picture is not shown"
+                    );
+                }
+            }
+        }
+
+        if shell.was_stale() {
+            for graphics in &mut self.graphics {
+                graphics.has_changed();
+            }
+        }
+    }
+
+    fn draw(&mut self) -> Result<()> {
+        let now = now();
+        let before = self.screens();
+
+        for graphics in &mut self.graphics {
+            graphics.draw(&mut self.wayland.shell, now)?;
+        }
+
+        if self.screens() < before {
+            self.needs_a_screen()?;
+            self.tell_screens();
+        }
+
+        Ok(())
+    }
+
+    fn screens(&self) -> usize {
+        self.graphics
+            .iter()
+            .map(|graphics| graphics.monitors.len())
+            .sum()
+    }
+
+    fn tell_screens(&mut self) {
+        let shown = self
+            .graphics
+            .iter()
+            .flat_map(|graphics| &graphics.monitors)
+            .map(Monitor::shown)
+            .collect();
+
+        self.wayland.shell.show_on(shown);
+    }
+
     fn wait(&self, patience: Option<Duration>) -> Result<Vec<Source>> {
-        let mut sources = vec![(Source::Seat, self.control.as_fd())];
+        let mut sources = vec![
+            (Source::Seat, self.control.as_fd()),
+            (Source::Door, self.wayland.door()),
+            (Source::Clients, self.wayland.clients()),
+        ];
 
         for graphics in &self.graphics {
             let card = graphics.id;
@@ -151,6 +229,9 @@ impl Server {
                 }
             }
 
+            Source::Door => self.wayland.let_in(),
+            Source::Clients => self.wayland.hear()?,
+
             Source::Card { device } => {
                 if let Some(graphics) = self.graphics_of(device) {
                     graphics.hear_flips()?;
@@ -187,6 +268,7 @@ impl Server {
                 self.keyboards.remove(&device);
                 self.graphics.retain(|graphics| graphics.id != device);
                 self.needs_a_screen()?;
+                self.tell_screens();
             }
 
             Event::Back { device, fd } => match self.graphics_of(device) {

@@ -20,6 +20,14 @@ vde-render.workspace = true
 vde-seat.workspace = true
 vde-theme.workspace = true
 vde-vk.workspace = true
+vde-wm.workspace = true
+wayland-backend.workspace = true
+wayland-protocols = { workspace = true, features = ["server"] }
+wayland-server.workspace = true
+
+[dev-dependencies]
+wayland-client.workspace = true
+wayland-protocols = { workspace = true, features = ["client"] }
 
 [lints]
 workspace = true

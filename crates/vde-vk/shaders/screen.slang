@@ -31,6 +31,8 @@ ConstantBuffer<Look> look;
 StructuredBuffer<Quad> quads;
 [[vk::binding(1, 0)]]
 Texture2D<float4> light;
+[[vk::binding(0, 1)]]
+Sampler2D picture;
 
 struct Corner
 {
@@ -44,6 +46,18 @@ float distance_to_box(float2 from_center, float2 half_size, float radius)
     float2 outside = abs(from_center) - half_size + radius;
 
     return length(max(outside, 0.0)) + min(max(outside.x, outside.y), 0.0) - radius;
+}
+
+float3 working_light(float3 shown)
+{
+    float3 low = shown / 12.92;
+    float3 high = pow((shown + 0.055) / 1.055, 2.4);
+    float3 light = select(shown <= 0.04045, low, high);
+
+    return float3(
+        dot(float3(0.6274039, 0.3292830, 0.0433131), light),
+        dot(float3(0.0690973, 0.9195404, 0.0113623), light),
+        dot(float3(0.0163914, 0.0880133, 0.8955953), light));
 }
 
 float encoded(float linear_light)
@@ -92,6 +106,18 @@ float4 quad_pixel(Corner corner) : SV_Target
         shown *= saturate(0.5 - distance_to_box(from_center, half_size, quad.corner));
 
     return float4(quad.colour.rgb * shown, shown);
+}
+
+[shader("fragment")]
+float4 picture_pixel(Corner corner) : SV_Target
+{
+    Quad quad = quads[corner.quad];
+    float4 found = picture.SampleLevel((corner.pixel - quad.area.xy) / quad.area.zw, 0.0);
+
+    if (found.a <= 0.0)
+        return float4(0.0);
+
+    return float4(working_light(saturate(found.rgb / found.a)) * found.a, found.a);
 }
 
 [shader("vertex")]

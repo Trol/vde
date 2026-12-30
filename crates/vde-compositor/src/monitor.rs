@@ -3,15 +3,17 @@ use std::{
     time::Duration,
 };
 
-use vde_core::{Rect, Rgba};
+use vde_core::{Rect, Rgba, Size};
 use vde_kms::{Crtc, Output, Picture};
 use vde_pace::Refresh;
 use vde_render::{Canvas, Half, Quad, Renderer, Scene};
+use wayland_server::protocol::wl_callback::WlCallback;
 
 use crate::{
     error::{Error, Result},
     rhythm::Rhythm,
     screen::Screen,
+    shell::{Shown, answer},
 };
 
 pub struct Monitor {
@@ -19,7 +21,10 @@ pub struct Monitor {
     first: Picture,
     second: Picture,
     front: Half,
-    scene: Scene,
+    ground: Rgba,
+    model: Option<String>,
+    period: Duration,
+    waiting: Vec<WlCallback>,
     drawing: Option<OwnedFd>,
     canvas: Canvas,
     output: Output,
@@ -33,20 +38,15 @@ impl Monitor {
         let canvas = renderer.canvas(size, &output.modifiers, &screen.colours.display())?;
         let picture = |half| Ok::<_, Error>(output.picture(&canvas.exported(half)?)?);
 
-        let mut scene = Scene::default();
-
-        scene.quad(Quad {
-            area: Rect::new(0, 0, size.width, size.height),
-            colour: ground,
-            corner: 0,
-        });
-
         Ok(Self {
             rhythm: Rhythm::new(refresh),
             first: picture(Half::First)?,
             second: picture(Half::Second)?,
             front: Half::default(),
-            scene,
+            ground,
+            model: screen.model,
+            period: screen.mode.period,
+            waiting: Vec::new(),
             drawing: None,
             canvas,
             output,
@@ -65,14 +65,43 @@ impl Monitor {
         self.drawing.as_ref().map(AsFd::as_fd)
     }
 
-    pub fn draw(&mut self, now: Duration) -> Result<()> {
+    pub fn name(&self) -> &str {
+        &self.output.connector.name
+    }
+
+    pub fn shown(&self) -> Shown {
+        Shown {
+            name: self.name().to_owned(),
+            model: self.model.clone(),
+            size: self.output.size(),
+            period: self.period,
+        }
+    }
+
+    pub fn ground(&self) -> Scene {
+        let Size { width, height } = self.output.size();
+        let mut scene = Scene::default();
+
+        scene.quad(Quad {
+            area: Rect::new(0, 0, width, height),
+            colour: self.ground,
+            corner: 0,
+        });
+        scene
+    }
+
+    pub fn wait_with(&mut self, callbacks: Vec<WlCallback>) {
+        self.waiting.extend(callbacks);
+    }
+
+    pub fn draw(&mut self, scene: &Scene, now: Duration) -> Result<()> {
         let back = self.front.other();
         let picture = match back {
             Half::First => &self.first,
             Half::Second => &self.second,
         };
 
-        let ready = self.canvas.draw(&self.scene, back)?;
+        let ready = self.canvas.draw(scene, back)?;
 
         self.output.show(picture, ready.as_ref().map(AsFd::as_fd))?;
         self.rhythm.begins(now);
@@ -89,6 +118,7 @@ impl Monitor {
     pub fn was_shown(&mut self, at: Duration) {
         if self.rhythm.was_shown(at) {
             self.front = self.front.other();
+            answer(self.waiting.drain(..), at);
         }
     }
 
@@ -96,6 +126,12 @@ impl Monitor {
         self.drawing = None;
         self.rhythm.was_taken_away();
         self.output.was_taken_away();
+    }
+}
+
+impl Drop for Monitor {
+    fn drop(&mut self) {
+        answer(self.waiting.drain(..), Duration::ZERO);
     }
 }
 

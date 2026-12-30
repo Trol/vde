@@ -5,6 +5,8 @@ mod monitor;
 mod rhythm;
 mod screen;
 mod serve;
+mod shell;
+mod wayland;
 
 use std::process::ExitCode;
 

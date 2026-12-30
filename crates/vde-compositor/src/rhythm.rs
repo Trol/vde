@@ -15,6 +15,7 @@ pub struct Rhythm {
     clock: Clock,
     step: Step,
     began: Option<Duration>,
+    has_changed: bool,
 }
 
 impl Rhythm {
@@ -24,6 +25,15 @@ impl Rhythm {
             clock: Clock::new(refresh),
             step: Step::Stale,
             began: None,
+            has_changed: false,
+        }
+    }
+
+    pub fn has_changed(&mut self) {
+        match self.step {
+            Step::Fresh => self.step = Step::Stale,
+            Step::Awaited => self.has_changed = true,
+            Step::Stale | Step::Planned(_) => {}
         }
     }
 
@@ -54,7 +64,11 @@ impl Rhythm {
 
         if was_awaited {
             self.clock.was_shown(at);
-            self.step = Step::Fresh;
+            self.step = if std::mem::take(&mut self.has_changed) {
+                Step::Stale
+            } else {
+                Step::Fresh
+            };
         }
 
         was_awaited
@@ -93,6 +107,29 @@ mod tests {
         rhythm.was_drawn(ms(102));
         assert!(rhythm.was_shown(ms(110)));
         assert_eq!(rhythm.starts(ms(500)), None);
+    }
+
+    #[test]
+    fn a_change_is_drawn_once_and_after_the_frame_it_came_too_late_for() {
+        let mut rhythm = rhythm();
+
+        rhythm.starts(ms(100));
+        rhythm.has_changed();
+        rhythm.begins(ms(100));
+        rhythm.has_changed();
+        rhythm.has_changed();
+
+        assert_eq!(rhythm.starts(ms(101)), None);
+
+        rhythm.was_shown(ms(110));
+        assert!(rhythm.starts(ms(111)).is_some());
+
+        rhythm.begins(ms(112));
+        rhythm.was_shown(ms(120));
+        assert_eq!(rhythm.starts(ms(121)), None);
+
+        rhythm.has_changed();
+        assert!(rhythm.starts(ms(122)).is_some());
     }
 
     #[test]

@@ -13,8 +13,12 @@ The milestones are in order, and so are the items within each.
 
 ## 1. A window
 
-- [L] `vde-compositor`: the socket it is given served with `wayland-server`; `wl_compositor`, `xdg_shell`,
-  `linux-dmabuf`, explicit synchronization, `wl_seat`; windows kept by `vde-wm`.
+- [M] `vde-compositor`: `wl_seat`, the pointer and its picture, and windows raised, moved and resized by it.
+- [S] `vde-compositor`: the clipboard, without which GTK programs do not start.
+- [M] `vde-compositor`: `linux-dmabuf` and explicit synchronization, for programs that draw with the GPU.
+- [M] `vde-compositor`: popups, which are dismissed at once for now.
+- [S] `vde-compositor`: fractional scale, and pictures cut, scaled and turned by `wp_viewporter` and `wl_surface`.
+- [S] Only what a program says it changed is read anew, not its whole picture.
 - [M] `vde-input`: events, pointer acceleration, touchpad gestures and keymaps in pure Rust.
 - [M] Screens, graphics cards and keyboards plugged in while the compositor runs, taken as they come.
 - [M] `vde-text`: fonts found, shaped and rasterized, and drawn by `vde-render`, which leaves words out.

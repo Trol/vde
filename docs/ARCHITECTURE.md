@@ -55,8 +55,13 @@ the others go on. The compositor fails when none is left.
 **There is always a way out.** With logind in control the kernel no longer switches consoles, so the compositor
 hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session.
 
-**It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine, kills every part in
-turn, and finds the others with the processes they had and the screen lit.
+**It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine and kills every part in
+turn. Parts of the shell and programs die alone. A dead compositor is replaced and the shell's parts are started
+again, but other programs are lost with it until they can connect anew *(open)*. The shell's parts are played by
+a small client while the toolkit opens no windows.
+
+**What a program hands over is never trusted.** Its shared memory is read, not mapped, so memory it takes back
+is an error and no fault. A program that breaks the protocol is cut off alone.
 
 **A crash never unlocks.** That the session is locked is known to the compositor and to the session, never
 only to `vde-lock`. While locked and without a lock screen, a blank one is shown *(open)*.
@@ -112,8 +117,11 @@ EGL, nor libwayland is linked, and VDE decides when a frame is shown rather than
 **A screen has two images**: one is shown while the other is drawn. What the KMS state held before VDE, a colour
 table or a cursor of another desktop among it, is cleared when a card is taken.
 
-**A frame is two passes.** Quads are laid over each other in light, in an image of half floats, and then the whole
-is corrected for the display. Mixing colours after they are encoded would give wrong ones.
+**What programs show is kept by each card for itself**, and drawn in the working space as everything else is.
+The state of windows, `Shell`, knows of no GPU, and is tested by a client in the same process.
+
+**A frame is two passes.** Quads are laid over each other in light, in an image of half floats, and then the
+whole is corrected for the display. Mixing colours after they are encoded would give wrong ones.
 
 ## Colour
 

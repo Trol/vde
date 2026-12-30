@@ -48,6 +48,16 @@ impl Opened {
         unsafe { self.raw.allocate_memory(&asked, None) }.map_err(Op::Allocating.failed())
     }
 
+    pub fn longest_side_of_an_image(&self) -> u32 {
+        unsafe {
+            self.loaded
+                .raw
+                .get_physical_device_properties(self.physical)
+        }
+        .limits
+        .max_image_dimension2_d
+    }
+
     pub fn planes_of(&self, modifier: u64) -> Option<u32> {
         self.told_modifiers()
             .into_iter()

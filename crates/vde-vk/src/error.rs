@@ -29,6 +29,17 @@ pub enum Error {
     NoMemoryType,
     #[error("no picture is {width} by {height}")]
     NoSuchSize { width: i32, height: i32 },
+    #[error("a picture is larger than the {longest} pixels the Vulkan device takes to a side")]
+    TooLarge { longest: u32 },
+    #[error("a picture cannot be read in rows of {stride} bytes")]
+    Stride { stride: u32 },
+    #[error("a picture could not be read")]
+    Unreadable {
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("a picture is kept by another Vulkan device than the one that draws")]
+    ForeignPicture,
     #[error("the Vulkan device draws none of the layouts the screen takes")]
     NoCommonLayout,
 }
@@ -46,6 +57,7 @@ pub enum Op {
     CreatingABuffer,
     Allocating,
     ExportingAnImage,
+    SendingAPicture,
     Drawing,
     WaitingForTheGpu,
     ReadingBack,
@@ -71,6 +83,7 @@ impl fmt::Display for Op {
             Self::CreatingABuffer => "creating a buffer",
             Self::Allocating => "allocating memory",
             Self::ExportingAnImage => "exporting an image",
+            Self::SendingAPicture => "sending a picture",
             Self::Drawing => "drawing",
             Self::WaitingForTheGpu => "waiting for the GPU",
             Self::ReadingBack => "reading an image back",

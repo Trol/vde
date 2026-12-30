@@ -4,7 +4,8 @@ A desktop environment for Linux: its own Wayland compositor, display manager, se
 and applications, drawn with Vulkan and written in Rust.
 
 > **VDE is a skeleton.** The crates, what may reach what, and the logic that needs no screen are here.
-> The compositor lights every screen, shows no window yet, and nobody can log in.
+> The compositor shows the windows of programs that draw in shared memory, and hears neither mouse nor
+> keyboard for them. Nobody can log in.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
 - **One crash is one crash.** Every part of the shell is a process of its own under a small supervisor.
@@ -32,11 +33,13 @@ input devices. Run in a desktop or on a console of your own.
 
 ```sh
 cargo xtask vm
+cargo xtask vm kwrite
 ```
 
-shows VDE in a window of the desktop you are in: a virtual machine that draws with this machine's own AMD GPU.
-It needs QEMU with its GTK window and `virtio-gpu-gl`, `virtiofsd` and KVM. The machine reads the files of this
-one as you do, writes none of them, and has no network. Ctrl+Alt+Backspace or closing the window ends it.
+shows VDE in a window of the desktop you are in, and opens a program in it if you name one: a virtual machine
+that draws with this machine's own AMD GPU. It needs QEMU with its SDL window and `virtio-gpu-gl`, `virtiofsd`
+and KVM. The machine reads the files of this one as you do, writes none of them, and has no network.
+Ctrl+Alt+Backspace or closing the window ends it.
 
 `vde-session`, started from a console of your own, lights the real screens. Ctrl+Alt+F1 to F12 go to another
 console, and Ctrl+Alt+Backspace ends it.
@@ -51,7 +54,8 @@ cargo nextest run -p vde-vk -p vde-render -p vde-compositor --run-ignored all
 ```
 
 `cargo xtask vm-test` runs a whole session in the virtual machine, without a window, in seconds: it kills every
-part in turn, switches the console and leaves by the keyboard. It is no part of the gate either.
+part in turn, opens windows and kills their programs, switches the console and leaves by the
+keyboard. It is no part of the gate either.
 
 ## Licence
 

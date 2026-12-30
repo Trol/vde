@@ -1,0 +1,179 @@
+use std::{
+    fs::File,
+    io,
+    os::{fd::OwnedFd, unix::fs::FileExt},
+    sync::{
+        Arc,
+        atomic::{AtomicI32, Ordering},
+    },
+};
+
+use vde_core::Size;
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+    protocol::{
+        wl_buffer::{self, WlBuffer},
+        wl_shm::{self, Format, WlShm},
+        wl_shm_pool::{self, WlShmPool},
+    },
+};
+
+use super::Shell;
+
+const BYTES_OF_A_PIXEL: i64 = 4;
+
+pub struct Pool {
+    memory: Arc<File>,
+    length: AtomicI32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Buffer {
+    memory: Arc<File>,
+    offset: u64,
+    pub size: Size,
+    pub stride: u32,
+    pub has_alpha: bool,
+}
+
+impl Buffer {
+    fn within(pool: &Pool, offset: i32, size: Size, stride: i32, has_alpha: bool) -> Option<Self> {
+        let is_whole = offset >= 0 && size.width > 0 && size.height > 0;
+        let row = i64::from(size.width) * BYTES_OF_A_PIXEL;
+        let end = i64::from(offset) + i64::from(stride) * i64::from(size.height);
+        let fits = i64::from(stride) >= row
+            && i64::from(stride) % BYTES_OF_A_PIXEL == 0
+            && end <= i64::from(pool.length.load(Ordering::Relaxed));
+
+        (is_whole && fits).then_some(Self {
+            memory: Arc::clone(&pool.memory),
+            offset: u64::try_from(offset).ok()?,
+            size,
+            stride: u32::try_from(stride).ok()?,
+            has_alpha,
+        })
+    }
+
+    pub fn read(&self, into: &mut [u8]) -> io::Result<()> {
+        self.memory.read_exact_at(into, self.offset)
+    }
+}
+
+#[derive(Debug)]
+pub struct Attached {
+    pub raw: WlBuffer,
+    pub buffer: Buffer,
+}
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        self.raw.release();
+    }
+}
+
+impl GlobalDispatch<WlShm, ()> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<WlShm>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let shm = data.init(new, ());
+
+        shm.format(Format::Argb8888);
+        shm.format(Format::Xrgb8888);
+    }
+}
+
+impl Dispatch<WlShm, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        shm: &WlShm,
+        request: wl_shm::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_shm::Request::CreatePool { id, fd, size } = request {
+            let memory: OwnedFd = fd;
+
+            data.init(
+                id,
+                Pool {
+                    memory: Arc::new(memory.into()),
+                    length: AtomicI32::new(size),
+                },
+            );
+
+            if size <= 0 {
+                shm.post_error(wl_shm::Error::InvalidStride, "a pool is not empty");
+            }
+        }
+    }
+}
+
+impl Dispatch<WlShmPool, Pool> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        raw: &WlShmPool,
+        request: wl_shm_pool::Request,
+        pool: &Pool,
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_shm_pool::Request::CreateBuffer {
+                id,
+                offset,
+                width,
+                height,
+                stride,
+                format,
+            } => {
+                let has_alpha = match format {
+                    WEnum::Value(Format::Argb8888) => Some(true),
+                    WEnum::Value(Format::Xrgb8888) => Some(false),
+                    _ => None,
+                };
+                let made = has_alpha.and_then(|has_alpha| {
+                    Buffer::within(pool, offset, Size { width, height }, stride, has_alpha)
+                });
+
+                if has_alpha.is_none() {
+                    raw.post_error(wl_shm::Error::InvalidFormat, "the format was not offered");
+                } else if made.is_none() {
+                    raw.post_error(wl_shm::Error::InvalidStride, "the buffer leaves its pool");
+                }
+
+                data.init(id, made);
+            }
+
+            wl_shm_pool::Request::Resize { size } => {
+                let before = pool.length.fetch_max(size, Ordering::Relaxed);
+
+                if size < before {
+                    raw.post_error(wl_shm::Error::InvalidFd, "a pool only grows");
+                }
+            }
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlBuffer, Option<Buffer>> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlBuffer,
+        _: wl_buffer::Request,
+        _: &Option<Buffer>,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}

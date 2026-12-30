@@ -1,4 +1,5 @@
 use std::{
+    ops::Range,
     os::fd::{FromRawFd, OwnedFd},
     rc::Rc,
     slice,
@@ -9,9 +10,10 @@ use vde_core::{DmaBuf, Size};
 
 use crate::{
     device::{Opened, extent_of},
-    error::{Op, Result},
+    error::{Error, Op, Result},
     memory::{For, Image, Mapped, WHOLE},
     pipelines::{Correction, Look, Pipelines, Quad, SEEN_BY_BOTH},
+    texture::Texture,
 };
 
 const FIRST_QUADS: usize = 256;
@@ -33,20 +35,63 @@ impl Half {
     }
 }
 
-struct Turn {
-    image: vk::Image,
-    from: (
-        vk::ImageLayout,
-        vk::PipelineStageFlags2,
-        vk::AccessFlags2,
-        u32,
-    ),
-    to: (
-        vk::ImageLayout,
-        vk::PipelineStageFlags2,
-        vk::AccessFlags2,
-        u32,
-    ),
+#[derive(Clone, Copy, Debug)]
+pub enum Stroke<'a> {
+    Quad(Quad),
+    Picture {
+        area: [f32; 4],
+        texture: &'a Rc<Texture>,
+    },
+}
+
+impl Stroke<'_> {
+    const fn quad(&self) -> Quad {
+        match self {
+            Self::Quad(quad) => *quad,
+            Self::Picture { area, .. } => Quad {
+                area: *area,
+                colour: [0.0; 4],
+                corner: 0.0,
+            },
+        }
+    }
+}
+
+pub(crate) type Use = (
+    vk::ImageLayout,
+    vk::PipelineStageFlags2,
+    vk::AccessFlags2,
+    u32,
+);
+
+pub(crate) struct Turn {
+    pub image: vk::Image,
+    pub from: Use,
+    pub to: Use,
+}
+
+impl Turn {
+    pub fn record(turns: &[Self], raw: &ash::Device, commands: vk::CommandBuffer) {
+        let barriers: Vec<_> = turns
+            .iter()
+            .map(|Self { image, from, to }| {
+                vk::ImageMemoryBarrier2::default()
+                    .image(*image)
+                    .subresource_range(WHOLE)
+                    .old_layout(from.0)
+                    .src_stage_mask(from.1)
+                    .src_access_mask(from.2)
+                    .src_queue_family_index(from.3)
+                    .new_layout(to.0)
+                    .dst_stage_mask(to.1)
+                    .dst_access_mask(to.2)
+                    .dst_queue_family_index(to.3)
+            })
+            .collect();
+        let asked = vk::DependencyInfo::default().image_memory_barriers(&barriers);
+
+        unsafe { raw.cmd_pipeline_barrier2(commands, &asked) };
+    }
 }
 
 pub struct Painter {
@@ -61,6 +106,7 @@ pub struct Painter {
     halves: [Image; 2],
     painted: Option<Half>,
     is_drawing: bool,
+    held: Vec<Rc<Texture>>,
     size: Size,
     pipelines: Rc<Pipelines>,
 }
@@ -83,6 +129,7 @@ impl Painter {
             halves: [half()?, half()?],
             painted: None,
             is_drawing: false,
+            held: Vec::new(),
             size,
             pipelines: Rc::clone(pipelines),
         };
@@ -99,15 +146,31 @@ impl Painter {
 
     pub fn paint(
         &mut self,
-        quads: &[Quad],
+        strokes: &[Stroke<'_>],
         correction: &Correction,
         onto: Half,
     ) -> Result<Option<OwnedFd>> {
+        let pictures = strokes.iter().filter_map(|stroke| match stroke {
+            Stroke::Quad(_) => None,
+            Stroke::Picture { texture, .. } => Some(*texture),
+        });
+
+        if pictures
+            .clone()
+            .any(|texture| !texture.is_kept_by(self.opened()))
+        {
+            return Err(Error::ForeignPicture);
+        }
+
+        let held = pictures.cloned().collect();
+        let quads: Vec<Quad> = strokes.iter().map(Stroke::quad).collect();
+
         self.wait()?;
-        self.hold(quads)?;
+        self.hold(&quads)?;
+        self.held = held;
 
         let done = self
-            .draw(quads.len(), correction, onto)
+            .draw(strokes, correction, onto)
             .map_err(Op::Drawing.failed())?;
 
         self.painted = Some(onto);
@@ -242,11 +305,10 @@ impl Painter {
 
     fn draw(
         &mut self,
-        count: usize,
+        strokes: &[Stroke<'_>],
         correction: &Correction,
         onto: Half,
     ) -> VkResult<Option<OwnedFd>> {
-        let count = u32::try_from(count).map_err(|_| vk::Result::ERROR_OUT_OF_HOST_MEMORY)?;
         let family = self.opened().family;
         let nothing = (
             vk::ImageLayout::UNDEFINED,
@@ -282,12 +344,9 @@ impl Painter {
             from: nothing,
             to: drawn,
         }]);
-        self.pass(
-            self.light.view,
-            vk::AttachmentLoadOp::CLEAR,
-            self.pipelines.quads,
-            [6, count],
-        );
+        self.pass(self.light.view, vk::AttachmentLoadOp::CLEAR, || {
+            self.stroke(strokes)
+        });
         self.turn(&[
             Turn {
                 image: light,
@@ -303,8 +362,7 @@ impl Painter {
         self.pass(
             self.half(onto).view,
             vk::AttachmentLoadOp::DONT_CARE,
-            self.pipelines.screen,
-            [3, 1],
+            || self.fill(self.pipelines.screen, 3, 0..1),
         );
         self.turn(&[Turn {
             image: shown,
@@ -358,38 +416,10 @@ impl Painter {
     }
 
     fn turn(&self, turns: &[Turn]) {
-        let barriers: Vec<_> = turns
-            .iter()
-            .map(|Turn { image, from, to }| {
-                vk::ImageMemoryBarrier2::default()
-                    .image(*image)
-                    .subresource_range(WHOLE)
-                    .old_layout(from.0)
-                    .src_stage_mask(from.1)
-                    .src_access_mask(from.2)
-                    .src_queue_family_index(from.3)
-                    .new_layout(to.0)
-                    .dst_stage_mask(to.1)
-                    .dst_access_mask(to.2)
-                    .dst_queue_family_index(to.3)
-            })
-            .collect();
-        let asked = vk::DependencyInfo::default().image_memory_barriers(&barriers);
-
-        unsafe {
-            self.opened()
-                .raw
-                .cmd_pipeline_barrier2(self.commands, &asked);
-        }
+        Turn::record(turns, &self.opened().raw, self.commands);
     }
 
-    fn pass(
-        &self,
-        onto: vk::ImageView,
-        begins: vk::AttachmentLoadOp,
-        pipeline: vk::Pipeline,
-        [vertices, instances]: [u32; 2],
-    ) {
+    fn pass(&self, onto: vk::ImageView, begins: vk::AttachmentLoadOp, draws: impl FnOnce()) {
         const BLACK: vk::ClearValue = vk::ClearValue {
             color: vk::ClearColorValue {
                 float32: [0.0, 0.0, 0.0, 1.0],
@@ -408,15 +438,56 @@ impl Painter {
             .layer_count(1)
             .color_attachments(&attached);
 
+        unsafe { raw.cmd_begin_rendering(self.commands, &asked) };
+        draws();
+        unsafe { raw.cmd_end_rendering(self.commands) };
+    }
+
+    fn stroke(&self, strokes: &[Stroke<'_>]) {
+        let mut at = 0;
+
+        for alike in strokes
+            .chunk_by(|first, second| matches!((first, second), (Stroke::Quad(_), Stroke::Quad(_))))
+        {
+            let instances = at..at + alike.len() as u32;
+
+            at = instances.end;
+
+            let pipeline = match alike[0] {
+                Stroke::Quad(_) => self.pipelines.quads,
+
+                Stroke::Picture { texture, .. } => {
+                    unsafe {
+                        self.opened().raw.cmd_bind_descriptor_sets(
+                            self.commands,
+                            vk::PipelineBindPoint::GRAPHICS,
+                            self.pipelines.layout,
+                            1,
+                            &[texture.set],
+                            &[],
+                        );
+                    }
+
+                    self.pipelines.picture
+                }
+            };
+
+            self.fill(pipeline, 6, instances);
+        }
+    }
+
+    fn fill(&self, pipeline: vk::Pipeline, vertices: u32, instances: Range<u32>) {
+        let raw = &self.opened().raw;
+
         unsafe {
-            raw.cmd_begin_rendering(self.commands, &asked);
-
-            if instances > 0 {
-                raw.cmd_bind_pipeline(self.commands, vk::PipelineBindPoint::GRAPHICS, pipeline);
-                raw.cmd_draw(self.commands, vertices, instances, 0, 0);
-            }
-
-            raw.cmd_end_rendering(self.commands);
+            raw.cmd_bind_pipeline(self.commands, vk::PipelineBindPoint::GRAPHICS, pipeline);
+            raw.cmd_draw(
+                self.commands,
+                vertices,
+                instances.end - instances.start,
+                0,
+                instances.start,
+            );
         }
     }
 
@@ -525,10 +596,12 @@ impl Drop for Painter {
 
 #[cfg(test)]
 mod tests {
+    use std::{io, rc::Rc};
+
     use vde_core::{DmaBuf, Size};
 
-    use super::{Half, Painter};
-    use crate::{Adapter, Correction, Curve, Device, Error, Instance, Pipelines, Quad};
+    use super::{Half, Painter, Stroke};
+    use crate::{Adapter, Correction, Curve, Device, Error, Instance, Pipelines, Quad, Texture};
 
     const SIZE: Size = Size {
         width: 64,
@@ -551,9 +624,13 @@ mod tests {
     }
 
     fn painter(device: &Device) -> Painter {
+        painter_with(device, &Pipelines::new(device).unwrap())
+    }
+
+    fn painter_with(device: &Device, pipelines: &Rc<Pipelines>) -> Painter {
         let modifiers = device.modifiers(SIZE).unwrap();
 
-        Painter::new(&Pipelines::new(device).unwrap(), SIZE, &modifiers).unwrap()
+        Painter::new(pipelines, SIZE, &modifiers).unwrap()
     }
 
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 3] {
@@ -562,12 +639,12 @@ mod tests {
         [pixels[at + 2], pixels[at + 1], pixels[at]]
     }
 
-    fn quad(area: [f32; 4], colour: [f32; 4], corner: f32) -> Quad {
-        Quad {
+    fn quad(area: [f32; 4], colour: [f32; 4], corner: f32) -> Stroke<'static> {
+        Stroke::Quad(Quad {
             area,
             colour,
             corner,
-        }
+        })
     }
 
     #[test]
@@ -602,7 +679,7 @@ mod tests {
     #[ignore = "needs a GPU"]
     fn more_quads_than_there_was_room_for_are_all_drawn() {
         let mut painter = painter(&device());
-        let columns: Vec<Quad> = (0..SIZE.width * SIZE.height)
+        let columns: Vec<Stroke<'_>> = (0..SIZE.width * SIZE.height)
             .map(|at| {
                 let (x, y) = (at % SIZE.width, at / SIZE.width);
 
@@ -668,6 +745,110 @@ mod tests {
         assert!(matches!(
             instance.device(&gone),
             Err(Error::DeviceGone { name }) if name == gone.name
+        ));
+    }
+
+    fn texture(pipelines: &Rc<Pipelines>, has_alpha: bool, pixel: [u8; 4]) -> Rc<Texture> {
+        const SIDE: Size = Size {
+            width: 4,
+            height: 4,
+        };
+        const STRIDE: u32 = 20;
+
+        let texture = Texture::new(pipelines, SIDE, has_alpha).unwrap();
+
+        texture
+            .fill(STRIDE, |bytes| {
+                for row in bytes.as_chunks_mut::<{ STRIDE as usize }>().0 {
+                    row.fill(0x77);
+                    row[..16].copy_from_slice(&pixel.repeat(4));
+                }
+
+                Ok(())
+            })
+            .unwrap();
+        Rc::new(texture)
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_picture_covers_what_is_below_it_as_far_as_its_alpha_goes() {
+        let device = device();
+        let pipelines = Pipelines::new(&device).unwrap();
+        let mut painter = painter_with(&device, &pipelines);
+        let solid = texture(&pipelines, false, [255, 255, 255, 0]);
+        let clear = texture(&pipelines, true, [0, 0, 0, 0]);
+        let half = texture(&pipelines, true, [128, 128, 128, 128]);
+        let picture = |x, texture| Stroke::Picture {
+            area: [x, 8.0, 4.0, 4.0],
+            texture,
+        };
+
+        painter
+            .paint(
+                &[
+                    quad([0.0, 0.0, 64.0, 32.0], [0.0, 0.0, 0.0, 1.0], 0.0),
+                    picture(8.0, &solid),
+                    picture(16.0, &clear),
+                    picture(24.0, &half),
+                    quad([32.0, 8.0, 4.0, 4.0], [1.0; 4], 0.0),
+                ],
+                &AS_IT_IS,
+                Half::First,
+            )
+            .unwrap();
+
+        let pixels = painter.pixels().unwrap().unwrap();
+
+        assert_eq!(pixel(&pixels, 7, 8), [0; 3]);
+        assert_eq!(pixel(&pixels, 8, 8), [255; 3]);
+        assert_eq!(pixel(&pixels, 11, 11), [255; 3]);
+        assert_eq!(pixel(&pixels, 12, 11), [0; 3]);
+        assert_eq!(pixel(&pixels, 17, 9), [0; 3]);
+        assert!(pixel(&pixels, 25, 9)[0].abs_diff(128) <= 1);
+        assert_eq!(pixel(&pixels, 33, 9), [255; 3]);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_picture_that_cannot_be_kept_read_or_drawn_is_refused() {
+        let device = device();
+        let pipelines = Pipelines::new(&device).unwrap();
+        let vast = Size {
+            width: i32::MAX,
+            height: 1,
+        };
+        let texture = Texture::new(&pipelines, SIZE, true).unwrap();
+        let elsewhere = self::texture(&Pipelines::new(&self::device()).unwrap(), true, [0; 4]);
+
+        assert!(matches!(
+            Texture::new(&pipelines, vast, true),
+            Err(Error::TooLarge { .. })
+        ));
+
+        for stride in [SIZE.width as u32 * 4 - 4, SIZE.width as u32 * 4 + 1] {
+            assert!(matches!(
+                texture.fill(stride, |_| Ok(())),
+                Err(Error::Stride { .. })
+            ));
+        }
+
+        assert!(matches!(
+            texture.fill(SIZE.width as u32 * 4, |_| Err(
+                io::ErrorKind::UnexpectedEof.into()
+            )),
+            Err(Error::Unreadable { .. })
+        ));
+        assert!(matches!(
+            painter_with(&device, &pipelines).paint(
+                &[Stroke::Picture {
+                    area: [0.0; 4],
+                    texture: &elsewhere,
+                }],
+                &AS_IT_IS,
+                Half::First,
+            ),
+            Err(Error::ForeignPicture)
         ));
     }
 }

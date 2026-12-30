@@ -5,6 +5,7 @@ mod instance;
 mod memory;
 mod painter;
 mod pipelines;
+mod texture;
 mod version;
 
 pub use crate::{
@@ -12,7 +13,8 @@ pub use crate::{
     device::Device,
     error::{Error, Op, Result},
     instance::Instance,
-    painter::{Half, Painter},
+    painter::{Half, Painter, Stroke},
     pipelines::{Correction, Curve, Pipelines, Quad},
+    texture::Texture,
     version::{BASELINE, Version},
 };

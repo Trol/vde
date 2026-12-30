@@ -53,7 +53,37 @@ impl Image {
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED);
 
-        Self::created(opened, extent, asked, vk::MemoryAllocateInfo::default())
+        Self::created(
+            opened,
+            extent,
+            asked,
+            vk::MemoryAllocateInfo::default(),
+            vk::ComponentSwizzle::IDENTITY,
+        )
+    }
+
+    pub fn of_a_picture(
+        opened: &Rc<Opened>,
+        extent: vk::Extent2D,
+        has_alpha: bool,
+    ) -> Result<Self> {
+        let asked = described(extent)
+            .format(SHOWN)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED);
+        let alpha = if has_alpha {
+            vk::ComponentSwizzle::IDENTITY
+        } else {
+            vk::ComponentSwizzle::ONE
+        };
+
+        Self::created(
+            opened,
+            extent,
+            asked,
+            vk::MemoryAllocateInfo::default(),
+            alpha,
+        )
     }
 
     pub fn to_show(opened: &Rc<Opened>, extent: vk::Extent2D, modifiers: &[u64]) -> Result<Self> {
@@ -85,6 +115,7 @@ impl Image {
             extent,
             asked,
             vk::MemoryAllocateInfo::default().push_next(&mut exported),
+            vk::ComponentSwizzle::IDENTITY,
         )
     }
 
@@ -143,8 +174,15 @@ impl Image {
         extent: vk::Extent2D,
         asked: vk::ImageCreateInfo<'_>,
         backed: vk::MemoryAllocateInfo<'_>,
+        alpha: vk::ComponentSwizzle,
     ) -> Result<Self> {
         let failed = Op::CreatingAnImage;
+        let longest = opened.longest_side_of_an_image();
+
+        if extent.width > longest || extent.height > longest {
+            return Err(Error::TooLarge { longest });
+        }
+
         let raw = unsafe { opened.raw.create_image(&asked, None) }.map_err(failed.failed())?;
         let mut image = Self {
             raw,
@@ -172,6 +210,7 @@ impl Image {
             .image(raw)
             .view_type(vk::ImageViewType::TYPE_2D)
             .format(asked.format)
+            .components(vk::ComponentMapping::default().a(alpha))
             .subresource_range(WHOLE);
 
         image.view =
@@ -203,6 +242,7 @@ fn described(extent: vk::Extent2D) -> vk::ImageCreateInfo<'static> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum For {
     Quads,
+    Sending,
     ReadingBack,
 }
 
@@ -222,6 +262,7 @@ impl Mapped {
                 vk::BufferUsageFlags::STORAGE_BUFFER,
                 [CLOSE_TO_THE_GPU, WRITTEN_BY_US],
             ),
+            For::Sending => (vk::BufferUsageFlags::TRANSFER_SRC, [WRITTEN_BY_US; 2]),
             For::ReadingBack => (
                 vk::BufferUsageFlags::TRANSFER_DST,
                 [READ_BY_US, WRITTEN_BY_US],
@@ -271,6 +312,10 @@ impl Mapped {
                 .cast::<T>()
                 .copy_from_nonoverlapping(NonNull::from(values).cast(), values.len());
         }
+    }
+
+    pub fn bytes_mut(&mut self) -> &mut [u8] {
+        unsafe { slice::from_raw_parts_mut(self.at.as_ptr(), self.length) }
     }
 
     pub fn bytes(&self) -> &[u8] {

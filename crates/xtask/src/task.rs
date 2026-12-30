@@ -8,7 +8,8 @@ cargo xtask <task>
   audit   look the lock file up in the advisory database
   lint    clippy over every target, warnings refused
   test    every test, through nextest
-  vm      VDE in a window, in a virtual machine with this machine's GPU
+  vm      VDE in a window, in a virtual machine with this machine's GPU;
+          `cargo xtask vm kwrite` opens a program in it
   vm-test a session in a virtual machine, its parts killed and its console switched
   help    this list
 ";
@@ -23,6 +24,12 @@ pub enum Task {
     Vm,
     VmTest,
     Help,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asked {
+    pub task: Task,
+    pub program: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +79,7 @@ const TEST: Step = Step {
 const BUILD: Step = Step {
     name: "build",
     program: "cargo",
-    args: &["build", "--workspace"],
+    args: &["build", "--workspace", "--bins", "--examples"],
     needs: None,
 };
 
@@ -90,7 +97,7 @@ impl Task {
     }
 }
 
-pub fn parsed(words: impl IntoIterator<Item = String>) -> Result<Task> {
+pub fn parsed(words: impl IntoIterator<Item = String>) -> Result<Asked> {
     let mut words = words.into_iter();
 
     let named = words.next().ok_or(Error::NoTask)?;
@@ -107,9 +114,11 @@ pub fn parsed(words: impl IntoIterator<Item = String>) -> Result<Task> {
         _ => return Err(Error::UnknownTask { word: named }),
     };
 
-    match words.next() {
-        Some(word) => Err(Error::WordTooMany { word }),
-        None => Ok(task),
+    let program: Vec<String> = words.collect();
+
+    match program.first() {
+        Some(word) if task != Task::Vm => Err(Error::WordTooMany { word: word.clone() }),
+        _ => Ok(Asked { task, program }),
     }
 }
 
@@ -120,7 +129,18 @@ mod tests {
     use super::{Task, parsed};
 
     fn typed(line: &str) -> xtask::Result<Task> {
-        parsed(line.split_whitespace().map(str::to_owned))
+        parsed(line.split_whitespace().map(str::to_owned)).map(|asked| asked.task)
+    }
+
+    #[test]
+    fn only_the_virtual_machine_takes_a_program() {
+        let words = ["vm", "foot", "--log-level=info"].map(str::to_owned);
+
+        assert_eq!(parsed(words).unwrap().program, ["foot", "--log-level=info"]);
+        assert!(matches!(
+            typed("vm-test foot"),
+            Err(Error::WordTooMany { .. })
+        ));
     }
 
     #[test]

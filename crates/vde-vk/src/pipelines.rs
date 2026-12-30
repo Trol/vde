@@ -67,8 +67,11 @@ impl Look {
 pub struct Pipelines {
     pub(crate) opened: Rc<Opened>,
     pub(crate) set_layout: vk::DescriptorSetLayout,
+    pub(crate) picture_layout: vk::DescriptorSetLayout,
+    pub(crate) sampler: vk::Sampler,
     pub(crate) layout: vk::PipelineLayout,
     pub(crate) quads: vk::Pipeline,
+    pub(crate) picture: vk::Pipeline,
     pub(crate) screen: vk::Pipeline,
 }
 
@@ -77,8 +80,11 @@ impl Pipelines {
         let mut pipelines = Self {
             opened: Rc::clone(&device.opened),
             set_layout: vk::DescriptorSetLayout::null(),
+            picture_layout: vk::DescriptorSetLayout::null(),
+            sampler: vk::Sampler::null(),
             layout: vk::PipelineLayout::null(),
             quads: vk::Pipeline::null(),
+            picture: vk::Pipeline::null(),
             screen: vk::Pipeline::null(),
         };
 
@@ -108,7 +114,21 @@ impl Pipelines {
 
         self.set_layout = unsafe { raw.create_descriptor_set_layout(&set, None) }?;
 
-        let sets = [self.set_layout];
+        let pictures = [binding(0, vk::DescriptorType::COMBINED_IMAGE_SAMPLER)];
+        let picture = vk::DescriptorSetLayoutCreateInfo::default().bindings(&pictures);
+
+        self.picture_layout = unsafe { raw.create_descriptor_set_layout(&picture, None) }?;
+
+        let sampler = vk::SamplerCreateInfo::default()
+            .mag_filter(vk::Filter::LINEAR)
+            .min_filter(vk::Filter::LINEAR)
+            .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+            .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+            .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE);
+
+        self.sampler = unsafe { raw.create_sampler(&sampler, None) }?;
+
+        let sets = [self.set_layout, self.picture_layout];
         let constants = [vk::PushConstantRange {
             stage_flags: SEEN_BY_BOTH,
             offset: 0,
@@ -139,14 +159,16 @@ impl Pipelines {
             .color_write_mask(vk::ColorComponentFlags::RGBA);
 
         let quads = self.built(module, [c"quad_corner", c"quad_pixel"], LIGHT, laid_over);
+        let picture = self.built(module, [c"quad_corner", c"picture_pixel"], LIGHT, laid_over);
         let screen = self.built(module, [c"screen_corner", c"screen_pixel"], SHOWN, replaced);
 
         unsafe { raw.destroy_shader_module(module, None) };
 
         self.quads = quads.unwrap_or_default();
+        self.picture = picture.unwrap_or_default();
         self.screen = screen.unwrap_or_default();
 
-        quads.and(screen).map(drop)
+        quads.and(picture).and(screen).map(drop)
     }
 
     fn built(
@@ -214,8 +236,11 @@ impl Drop for Pipelines {
 
         unsafe {
             raw.destroy_pipeline(self.quads, None);
+            raw.destroy_pipeline(self.picture, None);
             raw.destroy_pipeline(self.screen, None);
             raw.destroy_pipeline_layout(self.layout, None);
+            raw.destroy_sampler(self.sampler, None);
+            raw.destroy_descriptor_set_layout(self.picture_layout, None);
             raw.destroy_descriptor_set_layout(self.set_layout, None);
         }
     }

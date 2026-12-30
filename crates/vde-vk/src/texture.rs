@@ -1,0 +1,246 @@
+use std::{cell::RefCell, fmt, io, rc::Rc, slice};
+
+use ash::{prelude::VkResult, vk};
+use vde_core::Size;
+
+use crate::{
+    device::{Opened, extent_of},
+    error::{Error, Op, Result},
+    memory::{For, Image, Mapped},
+    painter::Turn,
+    pipelines::Pipelines,
+};
+
+const BYTES_OF_A_PIXEL: u32 = 4;
+
+#[derive(Default)]
+struct Sending {
+    is_under_way: bool,
+    was_ever: bool,
+    sent: Option<Mapped>,
+}
+
+pub struct Texture {
+    pub(crate) set: vk::DescriptorSet,
+    sets: vk::DescriptorPool,
+    pool: vk::CommandPool,
+    commands: vk::CommandBuffer,
+    finished: vk::Fence,
+    sending: RefCell<Sending>,
+    image: Image,
+    pipelines: Rc<Pipelines>,
+}
+
+impl fmt::Debug for Texture {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Texture")
+            .field("width", &self.image.extent.width)
+            .field("height", &self.image.extent.height)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Texture {
+    pub fn new(pipelines: &Rc<Pipelines>, size: Size, has_alpha: bool) -> Result<Self> {
+        let image = Image::of_a_picture(&pipelines.opened, extent_of(size)?, has_alpha)?;
+        let mut texture = Self {
+            set: vk::DescriptorSet::null(),
+            sets: vk::DescriptorPool::null(),
+            pool: vk::CommandPool::null(),
+            commands: vk::CommandBuffer::null(),
+            finished: vk::Fence::null(),
+            sending: RefCell::default(),
+            image,
+            pipelines: Rc::clone(pipelines),
+        };
+
+        texture.prepare().map_err(Op::CreatingAnImage.failed())?;
+        texture.fill(texture.image.extent.width * BYTES_OF_A_PIXEL, |_| Ok(()))?;
+        Ok(texture)
+    }
+
+    pub fn fill(&self, stride: u32, read: impl FnOnce(&mut [u8]) -> io::Result<()>) -> Result<()> {
+        let extent = self.image.extent;
+
+        if !stride.is_multiple_of(BYTES_OF_A_PIXEL) || stride / BYTES_OF_A_PIXEL < extent.width {
+            return Err(Error::Stride { stride });
+        }
+
+        let mut sending = self.sending.borrow_mut();
+
+        self.wait(&mut sending)?;
+
+        let length = stride as usize * extent.height as usize;
+        let mut sent = match sending.sent.take() {
+            Some(sent) if sent.length == length => sent,
+            _ => Mapped::of(&self.pipelines.opened, length, For::Sending)?,
+        };
+
+        read(sent.bytes_mut()).map_err(|source| Error::Unreadable { source })?;
+
+        self.send(&mut sending, sent.raw, stride / BYTES_OF_A_PIXEL)
+            .map_err(Op::SendingAPicture.failed())?;
+        sending.sent = Some(sent);
+
+        Ok(())
+    }
+
+    pub(crate) fn is_kept_by(&self, opened: &Rc<Opened>) -> bool {
+        Rc::ptr_eq(&self.pipelines.opened, opened)
+    }
+
+    fn prepare(&mut self) -> VkResult<()> {
+        let raw = &self.pipelines.opened.raw;
+        let pool = vk::CommandPoolCreateInfo::default()
+            .flags(vk::CommandPoolCreateFlags::TRANSIENT)
+            .queue_family_index(self.pipelines.opened.family);
+
+        self.pool = unsafe { raw.create_command_pool(&pool, None) }?;
+
+        let commands = vk::CommandBufferAllocateInfo::default()
+            .command_pool(self.pool)
+            .command_buffer_count(1);
+
+        self.commands = unsafe { raw.allocate_command_buffers(&commands) }?[0];
+        self.finished = unsafe { raw.create_fence(&vk::FenceCreateInfo::default(), None) }?;
+
+        let kinds = [vk::DescriptorPoolSize {
+            ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+            descriptor_count: 1,
+        }];
+        let sets = vk::DescriptorPoolCreateInfo::default()
+            .max_sets(1)
+            .pool_sizes(&kinds);
+
+        self.sets = unsafe { raw.create_descriptor_pool(&sets, None) }?;
+
+        let layouts = [self.pipelines.picture_layout];
+        let set = vk::DescriptorSetAllocateInfo::default()
+            .descriptor_pool(self.sets)
+            .set_layouts(&layouts);
+
+        self.set = unsafe { raw.allocate_descriptor_sets(&set) }?[0];
+
+        let seen = [vk::DescriptorImageInfo {
+            sampler: self.pipelines.sampler,
+            image_view: self.image.view,
+            image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+        }];
+        let write = vk::WriteDescriptorSet::default()
+            .dst_set(self.set)
+            .dst_binding(0)
+            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+            .image_info(&seen);
+
+        unsafe { raw.update_descriptor_sets(&[write], &[]) };
+        Ok(())
+    }
+
+    fn wait(&self, sending: &mut Sending) -> Result<()> {
+        if sending.is_under_way {
+            unsafe {
+                self.pipelines
+                    .opened
+                    .raw
+                    .wait_for_fences(&[self.finished], true, u64::MAX)
+            }
+            .map_err(Op::WaitingForTheGpu.failed())?;
+
+            sending.is_under_way = false;
+        }
+
+        Ok(())
+    }
+
+    fn send(&self, sending: &mut Sending, from: vk::Buffer, pixels_of_a_row: u32) -> VkResult<()> {
+        let opened = &self.pipelines.opened;
+        let raw = &opened.raw;
+        let image = self.image.raw;
+        let read = (
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            vk::PipelineStageFlags2::FRAGMENT_SHADER,
+            vk::AccessFlags2::SHADER_SAMPLED_READ,
+            opened.family,
+        );
+        let written = (
+            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            vk::PipelineStageFlags2::COPY,
+            vk::AccessFlags2::TRANSFER_WRITE,
+            opened.family,
+        );
+        let before = if sending.was_ever {
+            (read.0, read.1, vk::AccessFlags2::NONE, read.3)
+        } else {
+            (
+                vk::ImageLayout::UNDEFINED,
+                vk::PipelineStageFlags2::NONE,
+                vk::AccessFlags2::NONE,
+                read.3,
+            )
+        };
+        let once = vk::CommandBufferBeginInfo::default()
+            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        let whole = vk::BufferImageCopy::default()
+            .buffer_row_length(pixels_of_a_row)
+            .image_extent(self.image.extent.into())
+            .image_subresource(vk::ImageSubresourceLayers {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            });
+        let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(self.commands)];
+        let asked = [vk::SubmitInfo2::default().command_buffer_infos(&commands)];
+
+        unsafe {
+            raw.reset_command_pool(self.pool, vk::CommandPoolResetFlags::empty())?;
+            raw.begin_command_buffer(self.commands, &once)?;
+        }
+
+        Turn::record(
+            &[Turn {
+                image,
+                from: before,
+                to: written,
+            }],
+            raw,
+            self.commands,
+        );
+        unsafe {
+            raw.cmd_copy_buffer_to_image(self.commands, from, image, written.0, &[whole]);
+        }
+        Turn::record(
+            &[Turn {
+                image,
+                from: written,
+                to: read,
+            }],
+            raw,
+            self.commands,
+        );
+
+        unsafe {
+            raw.end_command_buffer(self.commands)?;
+            raw.reset_fences(slice::from_ref(&self.finished))?;
+            raw.queue_submit2(opened.queue, &asked, self.finished)?;
+        }
+
+        sending.is_under_way = true;
+        sending.was_ever = true;
+        Ok(())
+    }
+}
+
+impl Drop for Texture {
+    fn drop(&mut self) {
+        let _ = self.wait(&mut self.sending.borrow_mut());
+        let raw = &self.pipelines.opened.raw;
+
+        unsafe {
+            raw.destroy_descriptor_pool(self.sets, None);
+            raw.destroy_fence(self.finished, None);
+            raw.destroy_command_pool(self.pool, None);
+        }
+    }
+}

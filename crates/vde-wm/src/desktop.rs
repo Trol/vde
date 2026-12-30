@@ -1,3 +1,5 @@
+use vde_core::{Point, Rect, Size};
+
 use crate::window::{Window, WindowId};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -9,6 +11,36 @@ impl Desktop {
     pub fn open(&mut self, window: Window) {
         self.close(window.id);
         self.lowest_first.push(window);
+    }
+
+    pub fn place_for(&self, size: Size, free: Rect) -> Rect {
+        const STEP: i32 = 32;
+
+        let middle = |start: i32, whole: i32, length: i32| start + (whole - length).max(0) / 2;
+        let mut origin = Point {
+            x: middle(free.origin.x, free.size.width, size.width),
+            y: middle(free.origin.y, free.size.height, size.height),
+        };
+
+        for _ in &self.lowest_first {
+            let is_taken = self
+                .lowest_first
+                .iter()
+                .any(|window| window.floating.origin == origin);
+
+            if !is_taken {
+                break;
+            }
+
+            origin.x += STEP;
+            origin.y += STEP;
+        }
+
+        if !free.holds(origin) {
+            origin = free.origin;
+        }
+
+        Rect { origin, size }
     }
 
     pub fn close(&mut self, id: WindowId) -> Option<Window> {
@@ -44,7 +76,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use vde_core::Rect;
+    use vde_core::{Rect, Size};
 
     use super::Desktop;
     use crate::window::{Placement, Window, WindowId};
@@ -78,6 +110,33 @@ mod tests {
         desktop.close(WindowId(1));
 
         assert_eq!(focused(&desktop), Some(WindowId(3)));
+    }
+
+    #[test]
+    fn a_window_opens_in_the_middle_and_beside_one_that_is_there_already() {
+        let free = Rect::new(100, 50, 110, 210);
+        let size = Size {
+            width: 10,
+            height: 10,
+        };
+        let vast = Size {
+            width: 500,
+            height: 500,
+        };
+        let mut desktop = Desktop::default();
+
+        for (id, left) in [(1, 150), (2, 182), (3, 100)] {
+            let floating = desktop.place_for(size, free);
+
+            assert_eq!(floating.origin.x, left);
+            desktop.open(Window {
+                id: WindowId(id),
+                floating,
+                placement: Placement::Floating,
+            });
+        }
+
+        assert_eq!(Desktop::default().place_for(vast, free).origin, free.origin);
     }
 
     #[test]

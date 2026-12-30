@@ -1,0 +1,305 @@
+use vde_core::Point;
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+    backend::ClientId,
+    protocol::{
+        wl_buffer::WlBuffer,
+        wl_callback::{self, WlCallback},
+        wl_compositor::{self, WlCompositor},
+        wl_region::{self, WlRegion},
+        wl_subcompositor::{self, WlSubcompositor},
+        wl_subsurface::{self, WlSubsurface},
+        wl_surface::{self, WlSurface},
+    },
+};
+
+use super::{
+    Shell,
+    shm::{Attached, Buffer},
+    surface::{Part, Role, Surface, SurfaceId},
+};
+
+const DEEPEST: usize = 32;
+const OFFSET_SINCE: u32 = 5;
+
+impl GlobalDispatch<WlCompositor, ()> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<WlCompositor>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+}
+
+impl Dispatch<WlCompositor, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &WlCompositor,
+        request: wl_compositor::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_compositor::Request::CreateSurface { id } => {
+                let known = SurfaceId(shell.next_number());
+                let raw = data.init(id, known);
+
+                shell.surfaces.insert(known, Surface::new(known, raw));
+            }
+
+            wl_compositor::Request::CreateRegion { id } => {
+                data.init(id, ());
+            }
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlRegion, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlRegion,
+        _: wl_region::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlCallback, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlCallback,
+        _: wl_callback::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+fn attached(raw: WlBuffer) -> Option<Attached> {
+    let buffer = raw.data::<Option<Buffer>>()?.clone()?;
+
+    Some(Attached { raw, buffer })
+}
+
+impl Dispatch<WlSurface, SurfaceId> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &WlSurface,
+        request: wl_surface::Request,
+        id: &SurfaceId,
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let Some(surface) = shell.surfaces.get_mut(id) else {
+            return;
+        };
+
+        match request {
+            wl_surface::Request::Attach { buffer, x, y } => {
+                if raw.version() >= OFFSET_SINCE && (x, y) != (0, 0) {
+                    raw.post_error(
+                        wl_surface::Error::InvalidOffset,
+                        "an offset has a request of its own",
+                    );
+                }
+
+                surface.pending.attached = Some(buffer.and_then(attached));
+            }
+
+            wl_surface::Request::Frame { callback } => {
+                let callback = data.init(callback, ());
+
+                surface.pending.callbacks.push(callback);
+            }
+
+            wl_surface::Request::SetBufferScale { scale } => {
+                if scale > 0 {
+                    surface.pending.scale = Some(scale);
+                } else {
+                    raw.post_error(
+                        wl_surface::Error::InvalidScale,
+                        "nothing is scaled to nothing",
+                    );
+                }
+            }
+
+            wl_surface::Request::Commit => shell.commit(*id),
+            _ => {}
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, _: &WlSurface, id: &SurfaceId) {
+        shell.forget(*id);
+    }
+}
+
+impl GlobalDispatch<WlSubcompositor, ()> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<WlSubcompositor>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        data.init(new, ());
+    }
+}
+
+impl Dispatch<WlSubcompositor, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &WlSubcompositor,
+        request: wl_subcompositor::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let wl_subcompositor::Request::GetSubsurface {
+            id,
+            surface,
+            parent,
+        } = request
+        else {
+            return;
+        };
+        let (Some(&child), Some(&parent)) =
+            (surface.data::<SurfaceId>(), parent.data::<SurfaceId>())
+        else {
+            return;
+        };
+
+        data.init(id, child);
+
+        let above = shell.above(parent);
+        let is_free = shell
+            .surfaces
+            .get(&child)
+            .is_some_and(|surface| match surface.role {
+                None => surface.shell.is_none(),
+                Some(Role::Part(part)) => part.of.is_none(),
+                Some(_) => false,
+            });
+
+        if !is_free {
+            raw.post_error(
+                wl_subcompositor::Error::BadSurface,
+                "the surface is something else already",
+            );
+        } else if child == parent || above.contains(&child) || above.len() >= DEEPEST {
+            raw.post_error(
+                wl_subcompositor::Error::BadParent,
+                "a surface is no part of itself, nor of too many others",
+            );
+        } else {
+            if let Some(surface) = shell.surfaces.get_mut(&child) {
+                surface.role = Some(Role::Part(Part {
+                    of: Some(parent),
+                    at: Point::default(),
+                    waits_for_its_parent: true,
+                }));
+            }
+
+            if let Some(parent) = shell.surfaces.get_mut(&parent) {
+                parent.next_stack().push(child);
+            }
+        }
+    }
+}
+
+impl Dispatch<WlSubsurface, SurfaceId> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &WlSubsurface,
+        request: wl_subsurface::Request,
+        id: &SurfaceId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let Some(part) = shell.surfaces.get(id).and_then(Surface::part) else {
+            return;
+        };
+
+        match request {
+            wl_subsurface::Request::SetPosition { x, y } => {
+                if let Some(parent) = part.of.and_then(|of| shell.surfaces.get_mut(&of)) {
+                    parent.pending.places.push((*id, Point { x, y }));
+                }
+            }
+
+            wl_subsurface::Request::PlaceAbove { sibling } => {
+                shell.restack(raw, *id, part, &sibling, 1);
+            }
+
+            wl_subsurface::Request::PlaceBelow { sibling } => {
+                shell.restack(raw, *id, part, &sibling, 0);
+            }
+
+            wl_subsurface::Request::SetSync => shell.let_wait(*id, part, true),
+            wl_subsurface::Request::SetDesync => shell.let_wait(*id, part, false),
+            _ => {}
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, _: &WlSubsurface, id: &SurfaceId) {
+        shell.take_out(*id);
+    }
+}
+
+impl Shell {
+    fn restack(
+        &mut self,
+        raw: &WlSubsurface,
+        id: SurfaceId,
+        part: Part,
+        beside: &WlSurface,
+        above: usize,
+    ) {
+        let Some(parent) = part.of.and_then(|of| self.surfaces.get_mut(&of)) else {
+            return;
+        };
+        let stack = parent.next_stack();
+        let beside = beside.data::<SurfaceId>().filter(|beside| **beside != id);
+
+        stack.retain(|known| *known != id);
+
+        if let Some(at) = stack.iter().position(|known| Some(known) == beside) {
+            stack.insert(at + above, id);
+        } else {
+            stack.push(id);
+            raw.post_error(
+                wl_subsurface::Error::BadSurface,
+                "the other surface is no part of the same one",
+            );
+        }
+    }
+
+    fn let_wait(&mut self, id: SurfaceId, part: Part, waits_for_its_parent: bool) {
+        if let Some(surface) = self.surfaces.get_mut(&id) {
+            surface.role = Some(Role::Part(Part {
+                waits_for_its_parent,
+                ..part
+            }));
+        }
+
+        if !self.waits(id) {
+            self.apply_what_waited(id);
+        }
+    }
+}
