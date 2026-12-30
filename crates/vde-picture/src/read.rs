@@ -10,6 +10,7 @@ use resvg::{
     tiny_skia::{Pixmap, Transform},
     usvg::{ImageHrefResolver, Options, Resolvers, Tree},
 };
+use rustix::fs::{CWD, FileType, Mode, OFlags, fstat, openat};
 use vde_core::{Pixels, Size};
 use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 use zune_jpeg::JpegDecoder;
@@ -33,16 +34,45 @@ pub fn read(path: &Path, side: u32) -> Result<Pixels> {
         path: path.to_path_buf(),
         source,
     };
-    let mut bytes = Vec::new();
-    let file = File::open(path).map_err(failed)?;
+    let fd = openat(
+        CWD,
+        path,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|errno| failed(io::Error::from(errno)))?;
 
-    if !file.metadata().map_err(failed)?.is_file() {
-        return Err(failed(io::ErrorKind::InvalidInput.into()));
+    let told = fstat(&fd).map_err(|errno| failed(io::Error::from(errno)))?;
+
+    if FileType::from_raw_mode(told.st_mode) != FileType::RegularFile {
+        return Err(Error::NotAFile {
+            path: path.to_path_buf(),
+        });
     }
 
-    file.take(MOST_BYTES)
+    let size = u64::try_from(told.st_size).unwrap_or(u64::MAX);
+
+    if size > MOST_BYTES {
+        return Err(Error::TooBig {
+            path: path.to_path_buf(),
+            most: MOST_BYTES,
+        });
+    }
+
+    let mut bytes = Vec::new();
+    let file = File::from(fd);
+
+    file.take(MOST_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(failed)?;
+
+    if bytes.len() as u64 > MOST_BYTES {
+        return Err(Error::TooBig {
+            path: path.to_path_buf(),
+            most: MOST_BYTES,
+        });
+    }
+
     decoded(&bytes, side)
 }
 
@@ -231,9 +261,17 @@ fn laid([red, green, blue]: [u8; 3], alpha: u8) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        env, fs,
+        process::{self, Command},
+        sync::mpsc,
+        thread,
+        time::Duration,
+    };
+
     use vde_core::Size;
 
-    use super::decoded;
+    use super::{MOST_BYTES, decoded, read};
     use crate::Error;
 
     const TWO: Size = Size {
@@ -324,5 +362,45 @@ mod tests {
         }
 
         assert!(matches!(decoded(b"text", 16), Err(Error::Unknown)));
+    }
+
+    #[test]
+    fn a_named_pipe_is_refused_without_waiting() {
+        let path = env::temp_dir().join(format!("vde-picture-fifo-{}", process::id()));
+        let _ = fs::remove_file(&path);
+
+        assert!(
+            Command::new("mkfifo")
+                .arg(&path)
+                .status()
+                .unwrap()
+                .success()
+        );
+
+        let (sent, received) = mpsc::channel();
+        let target = path.clone();
+
+        thread::spawn(move || {
+            let _ = sent.send(matches!(read(&target, 32), Err(Error::NotAFile { .. })));
+        });
+
+        let result = received.recv_timeout(Duration::from_millis(500));
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(result, Ok(true));
+    }
+
+    #[test]
+    fn a_file_larger_than_the_bound_is_refused() {
+        let path = env::temp_dir().join(format!("vde-picture-big-{}", process::id()));
+        let file = fs::File::create(&path).unwrap();
+
+        file.set_len(MOST_BYTES + 1).unwrap();
+
+        let result = read(&path, 32);
+
+        fs::remove_file(&path).unwrap();
+
+        assert!(matches!(result, Err(Error::TooBig { most, .. }) if most == MOST_BYTES));
     }
 }

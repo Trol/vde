@@ -12,6 +12,10 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("{} is not a regular file", path.display())]
+    NotAFile { path: PathBuf },
+    #[error("{} is larger than {most} bytes", path.display())]
+    TooBig { path: PathBuf, most: u64 },
     #[error("a picture of {} by {} is too large", size.width, size.height)]
     TooLarge { size: Size },
     #[error("this is no PNG, JPEG, WebP or SVG picture")]

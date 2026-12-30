@@ -1,6 +1,6 @@
 use std::{
     cell::{OnceCell, RefCell},
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     env, fs,
     path::{Path, PathBuf},
 };
@@ -14,6 +14,7 @@ const FALLBACK: &str = "hicolor";
 const ON_DARK: [&str; 2] = ["Papirus-Dark", "breeze-dark"];
 const ON_LIGHT: [&str; 2] = ["Papirus-Light", "breeze"];
 const USUAL: [&str; 3] = ["Papirus", "breeze", "Adwaita"];
+const MOST_DRAWN: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fits {
@@ -37,6 +38,7 @@ pub struct Icons {
     folders: Option<String>,
     themes: Vec<Theme>,
     drawn: HashMap<(String, u32), Option<Picture>>,
+    order: VecDeque<(String, u32)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -144,6 +146,7 @@ impl Icons {
             is_on_dark,
             folders: None,
             drawn: HashMap::new(),
+            order: VecDeque::new(),
         }
     }
 
@@ -151,6 +154,7 @@ impl Icons {
         if self.folders.as_deref() != colour {
             self.folders = colour.map(str::to_owned);
             self.drawn.clear();
+            self.order.clear();
         }
     }
 
@@ -212,6 +216,13 @@ impl Icons {
             .find(name, size)
             .and_then(|path| picture_of(&path, size));
 
+        if self.drawn.len() >= MOST_DRAWN
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.drawn.remove(&oldest);
+        }
+
+        self.order.push_back(key.clone());
         self.drawn.insert(key, drawn.clone());
         drawn
     }
@@ -531,7 +542,7 @@ fn said_of_the_theme<'text>(text: &'text str, key: &str) -> Option<&'text str> {
         .map(|(_, value)| value.trim_start())
 }
 
-pub(crate) fn picture_of(path: &Path, size: u32) -> Option<Picture> {
+pub fn picture_of(path: &Path, size: u32) -> Option<Picture> {
     let pixels = vde_picture::read(path, size).ok()?;
     let Size { width, height } = pixels.size;
 
@@ -610,7 +621,7 @@ fn folders_in(text: &str) -> Vec<(String, Fits)> {
 mod tests {
     use std::{env, fs, path::PathBuf, process};
 
-    use super::Icons;
+    use super::{Icons, MOST_DRAWN};
 
     const SQUARE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">
         <rect width="1" height="1" fill="#00ff00"/></svg>"##;
@@ -790,5 +801,24 @@ Type=Scalable
         assert_eq!(drawn.bytes[..4], [0, 255, 0, 255]);
         assert_eq!(icons.drawn("sample", 24), Some(drawn));
         assert_eq!(icons.drawn("missing", 24), None);
+    }
+
+    #[test]
+    fn only_so_many_drawn_icons_are_kept_and_the_oldest_go_first() {
+        let folder = Folder::new("bound", &["hicolor/scalable/apps/sample.svg"]);
+        let mut icons = Icons::within(std::slice::from_ref(&folder.0), &[], None, false);
+
+        for number in 0..MOST_DRAWN + 50 {
+            let _ = icons.drawn(&format!("icon-{number}"), 24);
+        }
+
+        assert_eq!(icons.drawn.len(), MOST_DRAWN);
+        assert_eq!(icons.order.len(), MOST_DRAWN);
+        assert!(!icons.drawn.contains_key(&("icon-0".to_owned(), 24)));
+        assert!(
+            icons
+                .drawn
+                .contains_key(&(format!("icon-{}", MOST_DRAWN + 49), 24))
+        );
     }
 }

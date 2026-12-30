@@ -189,8 +189,8 @@ mod tests {
     fn dismissing_one_notice_keeps_the_others() {
         let (says, _said) = channel();
         let board = Arc::new(Board::new(says));
-        let [first, second] =
-            ["First", "Second"].map(|summary| board.pin(Notice::new("", summary, "", &[]), 0).0);
+        let [first, second] = ["First", "Second"]
+            .map(|summary| board.pin(Notice::new("", summary, "", &[]), 0, None));
         let mut shown = Notifications {
             board: Arc::clone(&board),
             at_most: 5,

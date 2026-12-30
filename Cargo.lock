@@ -2616,6 +2616,7 @@ dependencies = [
  "image-webp",
  "png",
  "resvg",
+ "rustix",
  "thiserror 2.0.27",
  "vde-core",
  "zune-core",

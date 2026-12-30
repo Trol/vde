@@ -31,7 +31,6 @@ pub struct Notice {
     pub actions: Vec<Action>,
     pub urgency: Urgency,
     pub stays_after_an_action: bool,
-    pub edition: u64,
     pub picture: Option<Picture>,
     pub came: u64,
     pub is_passing: bool,

@@ -1,18 +1,19 @@
 use std::{
     collections::HashMap,
+    path::Path,
     sync::{Arc, mpsc::Receiver},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use parking_lot::Mutex;
-use vde_core::{Picture, Pixels, Size};
-use vde_programs::{Dress, Shelf};
+use vde_core::{Picture, Pixels, Size, path_of};
+use vde_programs::{Dress, Shelf, picture_of};
 use vde_toolkit::{config::Settings, theme::Appearance};
 use zbus::{Connection, OwnedVariant, block_on, connection::Builder, interface};
 
 use crate::{
-    board::{Board, Said, Why},
+    board::{Board, Said, Why, ends_at},
     error::{Error, Result},
     notice::{Notice, Share, Urgency},
 };
@@ -61,10 +62,18 @@ impl Service {
     }
 
     fn icon(&self, name: &str) -> Option<Picture> {
-        let name = name.strip_prefix("file://").unwrap_or(name);
-
         if name.is_empty() {
             return None;
+        }
+
+        if name.starts_with("file://") {
+            let path = path_of(name)?;
+
+            return picture_of(&path, SIDE);
+        }
+
+        if name.starts_with('/') {
+            return picture_of(Path::new(name), SIDE);
         }
 
         let settings = Settings::load().unwrap_or_default();
@@ -121,18 +130,9 @@ impl Service {
         }
 
         let usual = (wanted.seconds > 0).then(|| Duration::from_secs(wanted.seconds.into()));
-        let (id, edition) = self.board.pin(notice, replaces_id);
+        let ends = ends_at(Instant::now(), urgency.lasts(expire_timeout, usual));
 
-        if let Some(lasts) = urgency.lasts(expire_timeout, usual) {
-            let board = Arc::clone(&self.board);
-
-            thread::spawn(move || {
-                thread::sleep(lasts);
-                board.expire(id, edition);
-            });
-        }
-
-        id
+        self.board.pin(notice, replaces_id, ends)
     }
 
     fn close_notification(&self, id: u32) {
@@ -203,6 +203,10 @@ pub fn offered(board: &Arc<Board>, said: Receiver<Said>) -> Result<()> {
 }
 
 fn served<'a>(builder: Builder<'a>, board: &Arc<Board>) -> Builder<'a> {
+    let clock = Arc::clone(board);
+
+    thread::spawn(move || clock.keep_time());
+
     let service = Service {
         board: Arc::clone(board),
         icons: Mutex::default(),
@@ -239,15 +243,16 @@ fn tell_of(bus: &Connection, said: &Receiver<Said>) {
 fn sent(hints: &Hints, name: &str) -> Option<Picture> {
     type Sent = (i32, i32, i32, bool, i32, i32, Vec<u8>);
 
-    let (width, height, stride, _, bits, letters, bytes) =
+    let (width, height, stride, has_alpha, bits, letters, bytes) =
         Sent::try_from(hints.get(name)?.try_clone().ok()?).ok()?;
 
-    laid_out((width, height), stride, (bits, letters), &bytes)
+    laid_out((width, height), stride, has_alpha, (bits, letters), &bytes)
 }
 
 fn laid_out(
     (width, height): (i32, i32),
     stride: i32,
+    has_alpha: bool,
     (bits, letters): (i32, i32),
     bytes: &[u8],
 ) -> Option<Picture> {
@@ -263,6 +268,7 @@ fn laid_out(
         return None;
     }
 
+    let has_alpha = has_alpha && letters == 4;
     let (stride, letters) = (stride as usize, letters as usize);
     let mut pixels = Pixels::clear(Size { width, height });
 
@@ -279,7 +285,7 @@ fn laid_out(
             .iter_mut()
             .zip(from.chunks_exact(letters))
         {
-            let alpha = said.get(3).copied().unwrap_or(u8::MAX);
+            let alpha = if has_alpha { said[3] } else { u8::MAX };
             let laid = |part: u8| (u16::from(part) * u16::from(alpha) / 255) as u8;
 
             *pixel = [laid(said[2]), laid(said[1]), laid(said[0]), alpha];
@@ -309,16 +315,18 @@ fn said<T: TryFrom<OwnedVariant>>(hints: &Hints, name: &str) -> Option<T> {
 mod tests {
     use std::{
         collections::HashMap,
+        env, fs,
         os::unix::net::UnixStream,
+        process::{self, Command},
         sync::{Arc, mpsc::channel},
         thread,
         time::{Duration, Instant},
     };
 
-    use vde_core::{Pixels, Size};
-    use zbus::{Connection, Guid, Variant, block_on, connection::Builder};
+    use vde_core::{Pixels, Size, address_of};
+    use zbus::{Connection, Guid, OwnedVariant, Variant, block_on, connection::Builder};
 
-    use super::{Board, CENTRE, NAME, PLACE, Sent, laid_out, served};
+    use super::{Board, CENTRE, NAME, PLACE, Sent, laid_out, sent, served};
     use crate::notice::{Notice, Urgency};
 
     const PATIENCE: Duration = Duration::from_secs(5);
@@ -435,16 +443,16 @@ mod tests {
 
     #[test]
     fn a_picture_that_is_sent_is_shown_and_one_that_lies_about_its_size_is_not() {
-        let red = [255, 0, 0, 0, 0, 0, 9, 9].repeat(2);
-        let picture = laid_out((2, 2), 8, (8, 3), &red).unwrap();
+        let red = [255, 0, 0, 0, 0, 0, 9, 9, 255, 0, 0, 0, 0, 0];
+        let picture = laid_out((2, 2), 8, false, (8, 3), &red).unwrap();
 
         assert_eq!(picture.bytes[..8], [0, 0, 255, 255, 0, 0, 0, 255]);
-        assert!(laid_out((2, 3), 8, (8, 3), &red).is_none());
-        assert!(laid_out((3, 2), 8, (8, 3), &red).is_none());
-        assert!(laid_out((-1, 2), 8, (8, 3), &red).is_none());
-        assert!(laid_out((2, 2), 8, (16, 3), &red).is_none());
+        assert!(laid_out((2, 3), 8, false, (8, 3), &red).is_none());
+        assert!(laid_out((3, 2), 8, false, (8, 3), &red).is_none());
+        assert!(laid_out((-1, 2), 8, false, (8, 3), &red).is_none());
+        assert!(laid_out((2, 2), 8, false, (16, 3), &red).is_none());
 
-        let large = laid_out((256, 128), 1024, (8, 4), &vec![200; 1024 * 128]).unwrap();
+        let large = laid_out((256, 128), 1024, true, (8, 4), &vec![200; 1024 * 128]).unwrap();
 
         assert_eq!((large.size.width, large.size.height), (64, 32));
     }
@@ -463,5 +471,86 @@ mod tests {
 
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn a_four_channel_picture_without_alpha_is_opaque() {
+        let raw = (
+            2_i32,
+            1_i32,
+            8_i32,
+            false,
+            8_i32,
+            4_i32,
+            vec![255_u8, 0, 0, 0, 0, 255, 0, 0],
+        );
+        let value = OwnedVariant::try_from(Variant::from(raw)).unwrap();
+        let hints = HashMap::from([("image-data".to_owned(), value)]);
+        let picture = sent(&hints, "image-data").unwrap();
+
+        assert_eq!(picture.bytes, [0, 0, 255, 255, 0, 255, 0, 255]);
+
+        let with_alpha = laid_out((1, 1), 4, true, (8, 4), &[200, 0, 0, 0]).unwrap();
+
+        assert_eq!(with_alpha.bytes, [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_file_address_with_spaces_is_decoded_and_a_named_pipe_returns_at_once() {
+        const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">
+            <rect width="1" height="1" fill="#00ff00"/></svg>"##;
+
+        let folder = env::temp_dir().join(format!("vde-notify-icon-{}", process::id()));
+        let icon = folder.join("my icon.svg");
+        let pipe = folder.join("pipe");
+
+        let _ = fs::remove_dir_all(&folder);
+
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(&icon, SVG).unwrap();
+
+        assert!(
+            Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .unwrap()
+                .success()
+        );
+
+        let (says, _said) = channel();
+        let board = Arc::new(Board::new(says));
+        let (client, _server) = reached(&board);
+        let address = address_of(&icon);
+        let hints = HashMap::from([("image-path", Variant::from(address.as_str()))]);
+
+        notify(&client, 0, &hints, 0);
+
+        let notices = board.notices();
+
+        assert_eq!(notices.len(), 1);
+        assert!(notices[0].picture.is_some());
+
+        let (done, waited) = channel();
+        let pipe_path = pipe.to_string_lossy().into_owned();
+
+        thread::spawn(move || {
+            let hints = HashMap::from([("image-path", Variant::from(pipe_path.as_str()))]);
+
+            let id = notify(&client, 0, &hints, 0);
+
+            let _ = done.send(id);
+        });
+
+        let id = waited.recv_timeout(Duration::from_millis(500));
+        let _ = fs::remove_dir_all(&folder);
+
+        let id = id.expect("notify hung on a named pipe");
+        let pipe_notice = board
+            .notices()
+            .into_iter()
+            .find(|notice| notice.id == id)
+            .unwrap();
+
+        assert!(pipe_notice.picture.is_none());
     }
 }

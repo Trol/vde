@@ -11,6 +11,7 @@ doctest = false
 image-webp.workspace = true
 png.workspace = true
 resvg.workspace = true
+rustix.workspace = true
 thiserror.workspace = true
 vde-core.workspace = true
 zune-core.workspace = true

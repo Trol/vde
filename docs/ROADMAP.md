@@ -31,10 +31,6 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [M] Moving, resizing, dragging, copying, menus and tokens asked for with a press that never was are refused: serials are not looked at now.
 - [S] Pointers that name a place and not a way, such as those of virtual machines, reach every screen and not the first alone.
 - [S] Something dragged to a program with an old `wl_data_device` ends for the program it came from too.
-- [S] `vde-notifications`: one clock for all notices instead of a sleeping thread for each, which a program can ask for until none is left.
-- [S] `vde-notifications`: a number a program names on its own is not given to the next one too, as happens once the part was started again.
-- [S] `vde-notifications`: pictures without transparency are not taken for see-through (`has_alpha` in `image-data`).
-- [S] `vde-notifications`: a picture named by a program that is a pipe is not waited for, and the icons that were looked for are not kept without end.
 - [M] `vde-status`: pairing over Bluetooth asks for the PIN and for each service instead of saying `0000` and yes, hears it when the other side
   calls off, and works without a search under way.
 - [S] `vde-status`: a wireless network whose password is typed anew keeps its addresses and the rest of its profile.
