@@ -3,11 +3,13 @@ use std::{collections::HashMap, env, os::unix::net::UnixStream, path::PathBuf};
 use zbus::{Connection, OwnedVariant};
 
 const DISPLAY: &str = "WAYLAND_DISPLAY";
-const TOLD: [&str; 6] = [
+const TOLD: [&str; 8] = [
     DISPLAY,
     "DISPLAY",
     "QT_WAYLAND_RECONNECT",
+    "XCURSOR_PATH",
     "XDG_CURRENT_DESKTOP",
+    "XDG_DATA_DIRS",
     "XDG_SESSION_TYPE",
     "_JAVA_AWT_WM_NONREPARENTING",
 ];
