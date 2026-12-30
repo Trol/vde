@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use vde_core::{Key, KeyEvent, Keypad, Modifiers};
 use vde_wayland::PointerButton;
@@ -20,6 +20,15 @@ pub struct Band {
     to: (f32, f32),
     keeps: bool,
     has_moved: bool,
+    pressed: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Laid {
+    rect: Rect,
+    columns: usize,
+    step: (f32, f32),
+    count: usize,
 }
 
 impl Band {
@@ -57,7 +66,7 @@ impl<A: App> Face<A> {
         &mut self,
         (who, list, at): (u64, u64, usize),
         button: PointerButton,
-        place: (f32, f32),
+        (place, grabbed): ((f32, f32), bool),
         is_again: bool,
         now: Instant,
     ) {
@@ -72,11 +81,15 @@ impl<A: App> Face<A> {
         match button {
             PointerButton::Left if is_again => self.pick(list, Pick::Open(at), now),
 
-            PointerButton::Left if has(Modifiers::CONTROL) => {
-                self.pick(list, Pick::Also(at), now);
+            PointerButton::Left if !grabbed => {
+                let keeps = has(Modifiers::CONTROL) || has(Modifiers::SHIFT);
+
+                self.begin_a_band(list, &listed, place, keeps, Some(at));
             }
 
-            PointerButton::Left if has(Modifiers::SHIFT) => self.pick(list, Pick::UpTo(at), now),
+            PointerButton::Left if has(Modifiers::CONTROL) || has(Modifiers::SHIFT) => {
+                self.click_an_item(list, at, now);
+            }
 
             PointerButton::Left => {
                 self.holding = Some(Holding::Item {
@@ -115,7 +128,7 @@ impl<A: App> Face<A> {
         let Some(listed) = self.list(list) else {
             return;
         };
-        let keeps = self.keys_held & Modifiers::CONTROL == Modifiers::CONTROL;
+        let keeps = self.keys_held.has(Modifiers::CONTROL) || self.keys_held.has(Modifiers::SHIFT);
 
         self.focused = Some(list);
 
@@ -124,17 +137,7 @@ impl<A: App> Face<A> {
         }
 
         match button {
-            PointerButton::Left => {
-                let from = (place.0 - listed.rect.x, place.1 - listed.rect.y);
-
-                self.holding = Some(Holding::Band(Band {
-                    list,
-                    from,
-                    to: from,
-                    keeps,
-                    has_moved: false,
-                }));
-            }
+            PointerButton::Left => self.begin_a_band(list, &listed, place, keeps, None),
 
             PointerButton::Right => {
                 self.settle(now);
@@ -142,6 +145,48 @@ impl<A: App> Face<A> {
             }
 
             _ => {}
+        }
+    }
+
+    fn begin_a_band(
+        &mut self,
+        list: u64,
+        listed: &Listed<A::Message>,
+        place: (f32, f32),
+        keeps: bool,
+        pressed: Option<usize>,
+    ) {
+        let from = (place.0 - listed.rect.x, place.1 - listed.rect.y);
+
+        self.holding = Some(Holding::Band(Band {
+            list,
+            from,
+            to: from,
+            keeps,
+            has_moved: false,
+            pressed,
+        }));
+    }
+
+    fn click_an_item(&mut self, list: u64, at: usize, now: Instant) {
+        let pick = match (
+            self.keys_held.has(Modifiers::CONTROL),
+            self.keys_held.has(Modifiers::SHIFT),
+        ) {
+            (true, true) => Pick::AlsoUpTo(at),
+            (true, false) => Pick::Also(at),
+            (false, true) => Pick::UpTo(at),
+            (false, false) => Pick::Only(at),
+        };
+
+        self.pick(list, pick, now);
+    }
+
+    pub(super) fn let_go_of_a_band(&mut self, band: Band, now: Instant) {
+        self.edge_due = None;
+
+        if let Some(at) = band.pressed.filter(|_| !band.has_moved) {
+            self.click_an_item(band.list, at, now);
         }
     }
 
@@ -156,21 +201,9 @@ impl<A: App> Face<A> {
     }
 
     pub(super) fn stretch(&mut self, band: Band, (x, y): (f32, f32), now: Instant) {
-        const PART_OF_THE_WAY: f32 = 0.25;
-
         let Some(listed) = self.list(band.list) else {
             return;
         };
-        let view = self
-            .page
-            .region_of(band.list)
-            .map_or(self.page.view, |region| region.view);
-        let beyond = (y - view.bottom()).max(0.0) + (y - view.y).min(0.0);
-
-        if beyond != 0.0 {
-            self.scroll_a_list(band.list, (beyond * PART_OF_THE_WAY).round());
-        }
-
         let to = (x - listed.rect.x, y - listed.rect.y);
         let has_moved = band.has_moved
             || (to.0 - band.from.0).hypot(to.1 - band.from.1)
@@ -181,8 +214,10 @@ impl<A: App> Face<A> {
             has_moved,
             ..band
         };
+        let pulled = has_moved && self.pull_of_the_edge(band.list, y) != 0.0;
 
         self.holding = Some(Holding::Band(band));
+        self.edge_due = pulled.then(|| self.edge_due.unwrap_or(now));
 
         if let Some(shown) = band.shown() {
             let items = listed.within(shown.moved(listed.rect.x, listed.rect.y));
@@ -192,18 +227,116 @@ impl<A: App> Face<A> {
         }
     }
 
-    fn scroll_a_list(&mut self, list: u64, by: f32) {
+    fn view_of_a_list(&self, list: u64) -> Rect {
+        self.page
+            .region_of(list)
+            .map_or(self.page.view, |region| region.view)
+    }
+
+    fn pull_of_the_edge(&self, list: u64, y: f32) -> f32 {
+        const NEAR_THE_EDGE: f32 = 20.0;
+        const MOST: f32 = 120.0;
+
+        let view = self.view_of_a_list(list);
+        let near = self.measure_for_the_page().of(NEAR_THE_EDGE);
+        let most = self.measure_for_the_page().of(MOST);
+        let above = (y - view.y - near).min(0.0);
+        let below = (y - view.bottom() + near).max(0.0);
+
+        (above + below).clamp(-most, most)
+    }
+
+    pub(super) fn scroll_at_the_edge(&mut self, now: Instant) {
+        const EVERY: Duration = Duration::from_millis(16);
+        const PART_OF_THE_PULL: f32 = 0.5;
+
+        if self.edge_due.is_none_or(|due| due > now) {
+            return;
+        }
+
+        self.edge_due = None;
+
+        let (Some(Holding::Band(band)), Some((x, y))) = (self.holding, self.pointed) else {
+            return;
+        };
+        let pull = self.pull_of_the_edge(band.list, y);
+        let by = (pull * PART_OF_THE_PULL).abs().ceil().copysign(pull);
+
+        if by != 0.0 && self.scroll_a_list(band.list, by) {
+            self.is_stale = true;
+            self.settle(now);
+            self.stretch(band, (x, y), now);
+            self.edge_due = Some(now + EVERY);
+        }
+    }
+
+    pub(super) fn keeps_what_is_under_the_pointer(&mut self) -> bool {
+        let mut has_scrolled = false;
+
+        for (list, listed) in self.page.lists() {
+            let Some(region) = self.page.region_of(list) else {
+                continue;
+            };
+            let now = Laid {
+                rect: listed.rect,
+                columns: listed.columns,
+                step: listed.step,
+                count: listed.count,
+            };
+            let Some(before) = self.laid.insert(region.key.clone(), now) else {
+                continue;
+            };
+            let is_laid_anew = before.step != now.step || before.columns != now.columns;
+            let is_at_the_top = region.scrolled == 0.0;
+
+            if is_at_the_top || !is_laid_anew || before.count != now.count {
+                continue;
+            }
+
+            let then = Listed {
+                rect: before.rect,
+                columns: before.columns,
+                step: before.step,
+                ..listed.clone()
+            };
+            let point = self
+                .pointed
+                .filter(|(x, y)| region.view.holds(*x, *y))
+                .unwrap_or((region.view.x + 1.0, region.view.y.max(before.rect.y) + 1.0));
+            let Some(at) = then.nearest_to(point) else {
+                continue;
+            };
+            let share = ((point.1 - then.rect_of(at).y) / then.step.1).clamp(0.0, 1.0);
+            let wanted = listed.rect_of(at).y + share * listed.step.1;
+            let scrolled = (region.scrolled + wanted - point.1)
+                .round()
+                .clamp(0.0, region.most);
+
+            if scrolled != region.scrolled {
+                self.regions.insert(region.key.clone(), scrolled);
+                has_scrolled = true;
+            }
+        }
+
+        has_scrolled
+    }
+
+    fn scroll_a_list(&mut self, list: u64, by: f32) -> bool {
         if let Some(region) = self.page.region_of(list) {
             let scrolled = (region.scrolled + by).clamp(0.0, region.most);
+            let has_room = scrolled != region.scrolled;
 
             self.regions.insert(region.key.clone(), scrolled);
+            has_room
         } else {
+            let before = self.scrolled;
+
             self.scrolled = (self.scrolled + by).clamp(0.0, self.page.most);
+            self.scrolled != before
         }
     }
 
     pub(super) fn walk_through_a_list(&mut self, event: &KeyEvent, now: Instant) -> bool {
-        const A_PAGE: isize = 6;
         const FAR: isize = isize::MAX / 4096;
 
         let list = if self.is_typing_in_a_field() {
@@ -217,14 +350,16 @@ impl<A: App> Face<A> {
         let held = event.modifiers.without_locks();
         let stands_at = listed.picks.chosen.stands_at();
         let opens = matches!(event.key, Key::Enter | Key::Keypad(Keypad::Enter));
+        let rows_in_view = self.view_of_a_list(list).height / listed.step.1.max(1.0);
+        let a_page = (rows_in_view.floor() as isize - 1).max(1);
 
         let next = match event.key {
             Key::Left | Key::Keypad(Keypad::Left) => listed.beside(-1, 0),
             Key::Right | Key::Keypad(Keypad::Right) => listed.beside(1, 0),
             Key::Up | Key::Keypad(Keypad::Up) => listed.beside(0, -1),
             Key::Down | Key::Keypad(Keypad::Down) => listed.beside(0, 1),
-            Key::PageUp | Key::Keypad(Keypad::PageUp) => listed.beside(0, -A_PAGE),
-            Key::PageDown | Key::Keypad(Keypad::PageDown) => listed.beside(0, A_PAGE),
+            Key::PageUp | Key::Keypad(Keypad::PageUp) => listed.beside(0, -a_page),
+            Key::PageDown | Key::Keypad(Keypad::PageDown) => listed.beside(0, a_page),
             Key::Home | Key::Keypad(Keypad::Home) => listed.beside(-FAR, 0),
             Key::End | Key::Keypad(Keypad::End) => listed.beside(FAR, 0),
             _ => None,
@@ -233,6 +368,10 @@ impl<A: App> Face<A> {
         let pick = match (next, held) {
             (Some(next), Modifiers::NONE) => Pick::Only(next),
             (Some(next), Modifiers::SHIFT) => Pick::UpTo(next),
+            (Some(next), Modifiers::CONTROL) => Pick::Stand(next),
+            (Some(next), held) if held == Modifiers::CONTROL | Modifiers::SHIFT => {
+                Pick::AlsoUpTo(next)
+            }
             (Some(_), _) => return false,
 
             (None, Modifiers::NONE) if opens => match stands_at {
@@ -262,6 +401,7 @@ impl<A: App> Face<A> {
         };
 
         self.focused = Some(list);
+        self.is_led_by_keys = true;
         self.pick(list, pick, now);
         true
     }

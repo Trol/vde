@@ -10,8 +10,8 @@ use super::{Face, Holding, Over, Press};
 use crate::{
     app::{App, Place, TabAsked},
     desk::Wish,
-    element::{Shuffle, Stroke, Turned},
-    page::{BarOf, Deed, Field, Typed},
+    element::{Shuffle, Stroke, Turned, Zoom},
+    page::{BarOf, Deed, Field, Typed, Widening},
 };
 
 const STEPS_AFTER: Duration = Duration::from_millis(400);
@@ -45,7 +45,9 @@ impl<A: App> Face<A> {
                 down,
                 is_smooth,
             } => {
-                if self.turns_a_canvas((across, down), is_smooth, now) {
+                if self.turns_a_canvas((across, down), is_smooth, now)
+                    || self.zooms_by_the_wheel(down, now)
+                {
                     return;
                 }
 
@@ -71,6 +73,11 @@ impl<A: App> Face<A> {
 
                 if is_smooth {
                     self.remember(by as f32, now);
+                }
+
+                if let (Some(Holding::Band(band)), Some(at)) = (self.holding, self.pointed) {
+                    self.settle(now);
+                    self.stretch(band, at, now);
                 }
             }
 
@@ -116,6 +123,35 @@ impl<A: App> Face<A> {
         self.canvases.insert(easel.key.clone(), seeing);
         self.speed = None;
         self.is_stale = true;
+        true
+    }
+
+    fn zooms_by_the_wheel(&mut self, down: f64, now: Instant) -> bool {
+        if !self.keys_held.has(Modifiers::CONTROL) {
+            self.zoomed_by = 0.0;
+            return false;
+        }
+
+        self.settle(now);
+
+        let Some(zoomed) = self
+            .pointed
+            .filter(|_| !self.is_covered())
+            .and_then(|(x, y)| self.page.zoom_at(x, y).cloned())
+        else {
+            return false;
+        };
+
+        self.speed = None;
+        self.zoomed_by -= down / LINES_A_NOTCH;
+
+        let notches = self.zoomed_by.trunc();
+
+        if notches != 0.0 {
+            self.zoomed_by -= notches;
+            self.say(zoomed(Zoom::By(notches as i32)), now);
+        }
+
         true
     }
 
@@ -372,6 +408,7 @@ impl<A: App> Face<A> {
             }
 
             Holding::Band(band) => self.stretch(band, (x, y), now),
+            Holding::Widen { .. } => self.widen(x),
             Holding::Bar { of, aside } => self.scroll_by_the_bar(of, y - aside),
             Holding::Item { list, from, .. } => self.carry_what_is_chosen(list, from, (x, y)),
             Holding::Shuffled { .. } => self.shuffle((x, y), now),
@@ -381,6 +418,65 @@ impl<A: App> Face<A> {
         }
 
         self.is_stale = true;
+    }
+
+    fn take_the_grip(
+        &mut self,
+        who: u64,
+        widening: Widening<A::Message>,
+        x: f32,
+        is_again: bool,
+        now: Instant,
+    ) {
+        let Widening {
+            of,
+            from,
+            faces,
+            wide,
+            least,
+            most,
+            resized,
+        } = widening;
+
+        if is_again {
+            self.say(resized(None), now);
+            return;
+        }
+
+        self.holding = Some(Holding::Widen {
+            who,
+            of,
+            from,
+            faces,
+            aside: wide - (x - from) * faces,
+            least,
+            most,
+            began: wide,
+            wide,
+        });
+    }
+
+    fn widen(&mut self, x: f32) {
+        if let Some(Holding::Widen {
+            from,
+            faces,
+            aside,
+            least,
+            most,
+            wide,
+            ..
+        }) = &mut self.holding
+        {
+            *wide = ((x - *from) * *faces + *aside).clamp(*least, *most).round();
+        }
+    }
+
+    fn tell_the_width(&mut self, who: u64, wide: f32, now: Instant) {
+        let scale = self.measure_for_the_page().scale;
+
+        if let Some(Deed::Widen(widening)) = self.deed(who) {
+            self.say((widening.resized)(Some((wide / scale).round())), now);
+        }
     }
 
     pub(super) const fn bar_held(&self) -> Option<BarOf> {
@@ -771,6 +867,16 @@ impl<A: App> Face<A> {
             return;
         }
 
+        if button == PointerButton::Left
+            && let Some(target) = self.page.at(x, y)
+            && let Deed::Widen(widening) = &target.deed
+        {
+            let (who, widening) = (target.who, widening.clone());
+
+            self.take_the_grip(who, widening, x, is_again, now);
+            return;
+        }
+
         if button == PointerButton::Left && self.take_the_bar((x, y)) {
             return;
         }
@@ -813,10 +919,11 @@ impl<A: App> Face<A> {
         };
 
         match (button, &target.deed) {
-            (_, Deed::Pick { list, at }) => {
+            (_, Deed::Pick { list, at, grabs }) => {
                 let item = (who, *list, *at);
+                let grabbed = grabs.is_none_or(|grabs| grabs.holds(x, y));
 
-                self.press_an_item(item, button, (x, y), is_again, now);
+                self.press_an_item(item, button, ((x, y), grabbed), is_again, now);
             }
 
             (_, Deed::Picks(_)) => self.press_a_list(who, button, (x, y), now),
@@ -985,6 +1092,11 @@ impl<A: App> Face<A> {
             },
 
             Some(Holding::Item { list, at, .. }) => self.let_go_of_an_item(list, at, now),
+            Some(Holding::Band(band)) => self.let_go_of_a_band(band, now),
+
+            Some(Holding::Widen {
+                who, began, wide, ..
+            }) if wide != began => self.tell_the_width(who, wide, now),
 
             Some(Holding::Text { who, .. }) => self.let_go_of_the_text(who),
 
@@ -1065,6 +1177,12 @@ impl<A: App> Face<A> {
             return PointerShape::Arrow;
         }
 
+        let widens = PointerShape::named("col-resize").unwrap_or(PointerShape::Arrow);
+
+        if self.widened().is_some() {
+            return widens;
+        }
+
         if !self.has_a_leaf() {
             if let Some(sides) = self.extent.edges_at(x, y) {
                 return PointerShape::Resize(sides);
@@ -1084,6 +1202,7 @@ impl<A: App> Face<A> {
 
         match target.deed {
             Deed::Type { .. } => PointerShape::Text,
+            Deed::Widen(_) => widens,
             Deed::Edit { .. } if self.is_over_the_text_of_an_editor((inner_x, inner_y)) => {
                 PointerShape::Text
             }
@@ -1142,8 +1261,11 @@ impl<A: App> Face<A> {
             }
         }
 
-        self.page
-            .at(x, y)
-            .is_some_and(|target| matches!(target.deed, Deed::Slide { .. } | Deed::Stroke { .. }))
+        self.page.at(x, y).is_some_and(|target| {
+            matches!(
+                target.deed,
+                Deed::Slide { .. } | Deed::Stroke { .. } | Deed::Widen(_)
+            )
+        })
     }
 }

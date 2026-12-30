@@ -418,6 +418,26 @@ impl Settings {
                 unless_usual(&self.files.icon_size, &usual.files.icon_size),
             ),
             (
+                ["files", "row-size"],
+                unless_usual(&self.files.row_size, &usual.files.row_size),
+            ),
+            (
+                ["files", "sidebar"],
+                unless_usual(&self.files.sidebar, &usual.files.sidebar),
+            ),
+            (
+                ["files", "columns"],
+                unless_usual(&self.files.columns, &usual.files.columns),
+            ),
+            (
+                ["files", "column-widths"],
+                unless_usual(&self.files.column_widths, &usual.files.column_widths),
+            ),
+            (
+                ["settings", "sidebar"],
+                unless_usual(&self.preferences.sidebar, &usual.preferences.sidebar),
+            ),
+            (
                 ["editor", "wraps"],
                 unless_usual(&self.editor.wraps, &usual.editor.wraps),
             ),
@@ -828,11 +848,11 @@ mod tests {
 
     use crate::{
         Afterwards, Arranged, AskedFor, Bindings, Buttons, Clicks, Clipboard, Comes, Corner,
-        Crosses, Day, Desks, Does, Editor, Error, Files, Filling, Fitting, Hours, Icons, Keyboard,
-        Lid, Marking, Motion, Notifications, Numbered, Offered, Opens, Pace, Painted, Panel, Part,
-        Pictures, Pointer, Rest, Screen, ScreenWallpaper, Settings, Sorted, Start, Stroked,
-        SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, WhenEmpty,
-        Windows,
+        Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting, Hours, Icons,
+        Keyboard, Lid, Marking, Motion, Notifications, Numbered, Offered, Opens, Pace, Painted,
+        Panel, Part, Pictures, Pointer, Preferences, Rest, Screen, ScreenWallpaper, Settings,
+        Sorted, Start, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies,
+        Wallpaper, WhenEmpty, Windows,
     };
 
     struct Folder(PathBuf);
@@ -1008,6 +1028,10 @@ mod tests {
                 shows_hidden: true,
                 shows_previews: false,
                 icon_size: 96,
+                row_size: 40,
+                sidebar: Some(300),
+                columns: vec![Detail::Size, Detail::Owner],
+                column_widths: BTreeMap::from([(Detail::Size, 120), (Detail::Owner, 140)]),
             },
             editor: Editor {
                 wraps: false,
@@ -1028,6 +1052,7 @@ mod tests {
                 filling: Filling::Tinted,
                 is_rounded: false,
             },
+            preferences: Preferences { sidebar: Some(280) },
             wallpaper: Wallpaper {
                 accent: Some(Rgb::new(1, 2, 3)),
                 painted: Painted::Ember,

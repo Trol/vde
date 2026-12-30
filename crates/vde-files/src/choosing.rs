@@ -127,11 +127,10 @@ impl Files {
         let Some(chooser) = &self.chooser else {
             return;
         };
-        let only = Rc::new(chooser.only(&self.mimes));
+        let only = Arc::new(chooser.only(&self.mimes));
 
         for seen in self.seen.values_mut() {
-            seen.only = Some(Rc::clone(&only));
-            seen.arrange(&self.by);
+            seen.only = Some(Arc::clone(&only));
         }
     }
 
@@ -170,6 +169,7 @@ impl Files {
             Choice::OnlyThe(sort) => {
                 chooser.asked.sort = sort;
                 self.look_only_for_what_is_wanted();
+                self.arrange_every_tab(desk);
                 desk.leave_the_leaf();
             }
 
@@ -463,7 +463,7 @@ mod tests {
         };
         let read = Folder::read(asked.path, &files.mimes).map_err(Trouble::from);
 
-        files.update(Message::Read(tab, asked.number, Arc::new(read)), desk);
+        files.update(Message::Read(tab, asked.number, Arc::new(read), None), desk);
     }
 
     fn choosing(asked: Choosing) -> Files {

@@ -5,16 +5,17 @@ use vde_shares::Joined;
 use vde_status::{Drive, Make};
 use vde_toolkit::{
     Pick,
-    config::{self, Arranged, Sorted},
+    config::{self, Arranged, Detail, Sorted},
     widgets::{Entry, Icon},
 };
 use vde_work::{Work, is_a_bin};
 
 use crate::{
     doing::{Deed, Naming},
+    drive::{Said, Subject},
     files::{Arranging, Files, Message},
     places::Places,
-    plugged::Plug,
+    plugged::{self, Plug},
     seen::Listing,
     shares::{Net, is_let_go_here},
     view,
@@ -29,20 +30,32 @@ pub struct Around {
     openers: Arc<Openers>,
     mimes: Arc<Mimes>,
     places: Rc<Places>,
+    is_on_its_own: bool,
 }
 
-pub const SORTED: [(&str, Sorted); 4] = [
+pub const SORTED: [(&str, Sorted); 5] = [
     ("Name", Sorted::Name),
-    ("Kind", Sorted::Kind),
     ("Size", Sorted::Size),
+    ("Kind", Sorted::Kind),
     ("Changed", Sorted::Changed),
+    ("Created", Sorted::Created),
+];
+
+pub const DETAILS: [(&str, Detail, Sorted); 6] = [
+    ("Size", Detail::Size, Sorted::Size),
+    ("Kind", Detail::Kind, Sorted::Kind),
+    ("Changed", Detail::Changed, Sorted::Changed),
+    ("Created", Detail::Created, Sorted::Created),
+    ("Permissions", Detail::Permissions, Sorted::Permissions),
+    ("Owner", Detail::Owner, Sorted::Owner),
 ];
 
 impl Around {
     pub fn of(files: &Files) -> Self {
         Self {
             listing: files.shown().listing.clone(),
-            by: files.by.clone(),
+            by: files.by_for(files.shown().path()),
+            is_on_its_own: files.orders.of(files.shown().path()).is_some(),
             openers: Arc::clone(&files.openers),
             mimes: Arc::clone(&files.mimes),
             places: Rc::clone(&files.places),
@@ -131,7 +144,7 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
         Message::CopyThePaths(paths),
     )];
 
-    let about = does(Icon::Look, "Properties", Deed::TellAbout(told_about));
+    let about = does(Icon::Info, "Properties", Deed::TellAbout(told_about));
 
     kept.extend(folder.map(|folder| favourite(files, folder)));
 
@@ -140,22 +153,6 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
 
 pub fn of_the_folder(files: &Around) -> Menu {
     let by = &files.by;
-    let arrange = |is_so: bool, icon, text: &str, arranging| {
-        entry(
-            if is_so { Icon::Check } else { icon },
-            text,
-            Message::Arrange(arranging),
-        )
-    };
-
-    let sorted = SORTED.into_iter().map(|(name, sorted)| {
-        arrange(
-            by.sorted == sorted,
-            Icon::Rows,
-            &format!("Sort by {}", name.to_lowercase()),
-            Arranging::By(sorted),
-        )
-    });
     let path = files.listing.folder.path.clone();
 
     let made = if is_a_bin(&path) {
@@ -191,25 +188,24 @@ pub fn of_the_folder(files: &Around) -> Menu {
             ),
             favourite(files, path.clone()),
         ],
-        sorted.collect(),
         vec![
-            arrange(
+            entry(Icon::Right, "Sort by…", Message::OfferSorting),
+            checked(
+                by.shows_hidden,
+                "Show hidden files",
+                Arranging::Hidden(!by.shows_hidden),
+            ),
+        ],
+        vec![
+            checked(
                 by.arranged == Arranged::Grid,
-                Icon::Grid,
                 "Icons",
                 Arranging::As(Arranged::Grid),
             ),
-            arrange(
+            checked(
                 by.arranged == Arranged::List,
-                Icon::Rows,
-                "A list",
+                "List",
                 Arranging::As(Arranged::List),
-            ),
-            arrange(
-                by.shows_hidden,
-                Icon::Look,
-                "Hidden files",
-                Arranging::Hidden(!by.shows_hidden),
             ),
             entry(
                 Icon::Settings,
@@ -218,11 +214,59 @@ pub fn of_the_folder(files: &Around) -> Menu {
             ),
         ],
         vec![entry(
-            Icon::Look,
+            Icon::Info,
             "Properties",
             Message::Do(Deed::TellAbout(vec![path])),
         )],
     ]
+}
+
+pub fn of_sorting(files: &Around) -> Menu {
+    let by = &files.by;
+
+    vec![
+        SORTED
+            .into_iter()
+            .map(|(name, sorted)| checked(by.sorted == sorted, name, Arranging::By(sorted)))
+            .collect(),
+        vec![
+            checked(
+                by.is_falling,
+                "The other way around",
+                Arranging::Falling(!by.is_falling),
+            ),
+            checked(
+                by.puts_folders_first,
+                "Folders first",
+                Arranging::FoldersFirst(!by.puts_folders_first),
+            ),
+            checked(
+                files.is_on_its_own,
+                "Sort this folder on its own",
+                Arranging::OnItsOwn(!files.is_on_its_own),
+            ),
+        ],
+    ]
+}
+
+pub fn of_the_columns(files: &Around) -> Menu {
+    let columns = DETAILS
+        .into_iter()
+        .map(|(name, detail, _)| {
+            let is_shown = files.by.columns.contains(&detail);
+
+            checked(is_shown, name, Arranging::Column(detail, !is_shown))
+        })
+        .collect();
+
+    vec![columns]
+}
+
+pub fn of_this_computer() -> Menu {
+    let mut menu = of_a_place(PathBuf::from(plugged::THIS_COMPUTER), false);
+
+    menu.push(vec![properties_of(Subject::ThisComputer)]);
+    menu
 }
 
 pub fn of_a_place(path: PathBuf, is_a_favourite: bool) -> Menu {
@@ -268,7 +312,10 @@ pub fn of_a_drive(drive: &Drive) -> Menu {
         )]
     });
 
-    std::iter::once(opened).chain(let_go).collect()
+    std::iter::once(opened)
+        .chain(let_go)
+        .chain([vec![properties_of(Subject::Drive(Box::new(drive.clone())))]])
+        .collect()
 }
 
 pub fn of_a_share(share: &Joined) -> Menu {
@@ -291,6 +338,20 @@ pub fn of_a_share(share: &Joined) -> Menu {
     std::iter::once(opened).chain(let_go).collect()
 }
 
+fn checked(is_so: bool, text: &str, arranging: Arranging) -> Entry<Message> {
+    let icon = if is_so { Icon::Check } else { Icon::Blank };
+
+    entry(icon, text, Message::Arrange(arranging))
+}
+
+fn properties_of(subject: Subject) -> Entry<Message> {
+    entry(
+        Icon::Info,
+        "Properties",
+        Message::Drive(Said::About(subject)),
+    )
+}
+
 fn favourite(files: &Around, folder: PathBuf) -> Entry<Message> {
     let is_kept = files.places.is_a_favourite(&folder);
     let (icon, text) = if is_kept {
@@ -310,5 +371,68 @@ fn entry(icon: Icon, text: &str, means: Message) -> Entry<Message> {
         about: String::new(),
         chords: Vec::new(),
         marked: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use vde_toolkit::{config::Detail, widgets::Icon};
+
+    use super::{Around, Menu, of_sorting, of_the_columns, of_the_folder, of_this_computer};
+    use crate::files::Files;
+
+    fn told(menu: &Menu) -> Vec<(&str, bool)> {
+        menu.iter()
+            .flatten()
+            .map(|entry| (entry.text.as_str(), entry.icon == Icon::Check))
+            .collect()
+    }
+
+    #[test]
+    fn the_folder_offers_sorting_hidden_files_and_how_they_are_shown() {
+        let around = Around::of(&Files::new(PathBuf::from("/")));
+        let menu = of_the_folder(&around);
+        let told = told(&menu);
+
+        for wanted in [
+            ("Sort by…", false),
+            ("Show hidden files", false),
+            ("Icons", true),
+            ("List", false),
+        ] {
+            assert!(told.contains(&wanted), "{wanted:?} in {told:?}");
+        }
+
+        assert!(told_of(&of_sorting(&around), "Name"));
+        assert!(!told_of(&of_sorting(&around), "Created"));
+    }
+
+    fn told_of(menu: &Menu, text: &str) -> bool {
+        told(menu)
+            .iter()
+            .any(|(known, is_checked)| *known == text && *is_checked)
+    }
+
+    #[test]
+    fn the_columns_that_are_shown_are_marked_in_the_menu_of_the_heads() {
+        let mut files = Files::new(PathBuf::from("/"));
+
+        files.by.columns = vec![Detail::Owner];
+
+        let menu = of_the_columns(&Around::of(&files));
+
+        assert!(told_of(&menu, "Owner"));
+        assert!(!told_of(&menu, "Size"));
+        assert_eq!(told(&menu).len(), 6);
+    }
+
+    #[test]
+    fn this_computer_has_properties() {
+        assert_eq!(
+            told(&of_this_computer()).last(),
+            Some(&("Properties", false))
+        );
     }
 }

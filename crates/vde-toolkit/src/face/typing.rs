@@ -8,7 +8,7 @@ use super::{Face, Over, is_for_an_editor};
 use crate::{
     app::App,
     desk::Wish,
-    element::{ShownField, Written},
+    element::{ShownField, Written, Zoom},
     page::{Deed, Field, Typed},
 };
 
@@ -23,7 +23,11 @@ impl<A: App> Face<A> {
         self.settle(now);
         self.is_stale = true;
 
-        if self.strike(event, now) || self.type_over(event, now) || self.is_a_shortcut(event, now) {
+        if self.strike(event, now)
+            || self.type_over(event, now)
+            || self.is_a_shortcut(event, now)
+            || self.zooms_by_a_key(event, now)
+        {
             return;
         }
 
@@ -145,6 +149,28 @@ impl<A: App> Face<A> {
         }
 
         false
+    }
+
+    fn zooms_by_a_key(&mut self, event: &KeyEvent, now: Instant) -> bool {
+        if event.modifiers.without_locks() & !Modifiers::SHIFT != Modifiers::CONTROL {
+            return false;
+        }
+
+        let zoom = match (event.key, event.shifted) {
+            (Key::Letter('+' | '='), _) | (Key::Keypad(Keypad::Add), _) | (_, Some('+')) => {
+                Zoom::By(1)
+            }
+            (Key::Letter('-'), _) | (Key::Keypad(Keypad::Subtract), _) => Zoom::By(-1),
+            (Key::Letter('0'), _) | (Key::Keypad(Keypad::Digit(0)), _) => Zoom::Usual,
+            _ => return false,
+        };
+        let Some((_, zoomed)) = self.page.zooms.first().filter(|_| !self.is_covered()) else {
+            return false;
+        };
+        let message = zoomed(zoom);
+
+        self.say(message, now);
+        true
     }
 
     pub(super) fn is_typing_in_a_field(&self) -> bool {

@@ -66,7 +66,7 @@ pub struct About {
     pub number: u64,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Names(HashMap<u32, String>);
 
 impl Whose {
@@ -319,7 +319,7 @@ pub fn spelled(mode: u32) -> String {
     format!("{letters}, {mode:03o}")
 }
 
-fn made_at(about: &Metadata) -> Option<i64> {
+pub(crate) fn made_at(about: &Metadata) -> Option<i64> {
     let since = about.created().ok()?.duration_since(UNIX_EPOCH).ok()?;
 
     i64::try_from(since.as_secs()).ok()

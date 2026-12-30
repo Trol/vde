@@ -12,13 +12,14 @@ use vde_programs::{Entry as Program, FOLDER};
 use vde_shares::{Address, Joined, Neighbour};
 use vde_status::{Drive, Make};
 use vde_toolkit::{
-    Button, Carried, Cell, Column, Crumb, Element, Frame, Head, Item, Leaf, Line, Many, Menus,
-    Picks, SecretTyping, Setting, Spot, Text, Tone, Typing,
-    config::{self, Arranged, Sorted},
+    Aside, Button, Carried, Cell, Column, Crumb, Element, Frame, Head, Item, Leaf, Line, Many,
+    Menus, Picks, SecretTyping, Setting, Spot, Text, Tone, Typing,
+    config::{self, Arranged, Detail},
     widgets::{Icon, Number, Size},
 };
 use vde_work::{
-    Clash, Entry, Error as WorkError, checked_name, is_a_bin, is_far_away, name_of, title_of,
+    Clash, Entry, Error as WorkError, checked_name, is_a_bin, is_far_away, name_of, spelled,
+    title_of,
 };
 
 use crate::{
@@ -27,12 +28,13 @@ use crate::{
     counts::Counts,
     doing::{Deed, Running},
     files::{Arranging, Files, Message},
-    menus::{self, Around, Menu, SORTED},
+    menus::{self, Around, DETAILS, Menu, SORTED},
     pictures::{Pictures, Wanted},
     places::{Place, Places},
     plugged::{self, Plug},
     seen::{Listing, Step},
     shares::{Field, Net, Stage, is_let_go_here},
+    sizes,
     words::{counted, sized, when},
 };
 
@@ -44,11 +46,7 @@ pub const UNLOCKING: &str = "unlocking";
 pub const VISITING: &str = "visiting";
 pub const TROUBLES: &str = "troubles";
 
-const SIZE: f32 = 110.0;
-const KIND: f32 = 180.0;
-const CHANGED: f32 = 170.0;
 const FINER: u32 = 2;
-const IN_A_LINE: u32 = 26;
 
 struct Shown {
     listing: Listing,
@@ -60,6 +58,7 @@ struct Shown {
     dates: Dates,
     cut: Rc<HashSet<PathBuf>>,
     counts: Option<Rc<Counts>>,
+    columns: Vec<(Detail, f32)>,
 }
 
 pub fn of(files: &Files) -> Element<Message> {
@@ -90,16 +89,21 @@ pub fn of(files: &Files) -> Element<Message> {
     let is_a_list = files.by.arranged == Arranged::List && !files.shown().listing.order.is_empty();
 
     let body = if is_a_list {
-        Element::column(vec![
-            Element::around(BESIDE, ABOVE / 2.0, heads(&files.by)),
+        Element::close(vec![
+            Element::around(BESIDE, ABOVE / 2.0, heads(files)),
             contents(files, into, (BESIDE, 0.0)),
         ])
     } else {
         contents(files, into, (BESIDE, ABOVE))
     };
+    let body = body.zooms(|zoom| Message::Arrange(Arranging::Zoom(zoom)));
 
     Element::framed(Frame {
-        aside: Some(Element::scrolled("places", places(files))),
+        aside: Some(Aside {
+            view: Element::scrolled("places", places(files)),
+            wide: files.by.sidebar.map(|wide| wide as f32),
+            resized: Rc::new(|wide| Message::Arrange(Arranging::Sidebar(wide))),
+        }),
         head: Some(Element::column(head)),
         body,
         foot: Some(Element::column(foot)),
@@ -318,14 +322,11 @@ fn is_a_part_of_the_computer(files: &Files) -> bool {
 fn this_computer(files: &Files) -> Element<Message> {
     let root = PathBuf::from(plugged::THIS_COMPUTER);
     let (full, into) = (files.plugged.full.get(&root).copied(), root.clone());
-    let of_the_menu = root.clone();
 
     Element::Spot(Spot {
         full,
         is_chosen: is_a_part_of_the_computer(files),
-        menu: Some(Rc::new(move || {
-            menus::of_a_place(of_the_menu.clone(), false)
-        })),
+        menu: Some(Rc::new(menus::of_this_computer)),
         ..Spot::of(Icon::Drive, "This computer", Message::Go(root))
     })
     .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
@@ -519,29 +520,61 @@ pub fn unlocking(files: &Files) -> Option<Leaf<Message>> {
     })
 }
 
-fn heads(by: &config::Files) -> Element<Message> {
-    let wide_of = |sorted| match sorted {
-        Sorted::Name => None,
-        Sorted::Size => Some(SIZE),
-        Sorted::Kind => Some(KIND),
-        Sorted::Changed => Some(CHANGED),
+fn usual_width(detail: Detail) -> f32 {
+    match detail {
+        Detail::Size => 104.0,
+        Detail::Kind => 180.0,
+        Detail::Changed | Detail::Created => 164.0,
+        Detail::Permissions => 124.0,
+        Detail::Owner => 108.0,
+    }
+}
+
+fn columns_shown(by: &config::Files) -> Vec<(Detail, f32)> {
+    DETAILS
+        .into_iter()
+        .filter(|(_, detail, _)| by.columns.contains(detail))
+        .map(|(_, detail, _)| {
+            let wide = by
+                .column_widths
+                .get(&detail)
+                .map_or_else(|| usual_width(detail), |wide| *wide as f32);
+
+            (detail, wide)
+        })
+        .collect()
+}
+
+fn heads(files: &Files) -> Element<Message> {
+    let by = files.by_for(files.shown().path());
+    let menu = menu_from(files, menus::of_the_columns);
+    let head = |text: &str, sorted, wide: Option<(Detail, f32)>| Head {
+        text: text.to_owned(),
+        wide: wide.map(|(_, wide)| wide),
+        is_at_the_end: wide.is_some_and(|(detail, _)| detail == Detail::Size),
+        is_falling: (by.sorted == sorted).then_some(by.is_falling),
+        means: Message::Arrange(Arranging::By(sorted)),
+        resized: wide.map(|(detail, _)| -> Rc<dyn Fn(Option<f32>) -> Message> {
+            Rc::new(move |wide| Message::Arrange(Arranging::ColumnWide(detail, wide)))
+        }),
+        menu: Some(Rc::clone(&menu)),
     };
+    let (name, by_name) = SORTED[0];
+    let details = columns_shown(&by).into_iter().filter_map(|(detail, wide)| {
+        let (text, _, sorted) = DETAILS.iter().find(|(_, known, _)| *known == detail)?;
+
+        Some(head(text, *sorted, Some((detail, wide))))
+    });
 
     Element::Heads(
-        SORTED
-            .into_iter()
-            .map(|(text, sorted)| Head {
-                text: text.to_owned(),
-                wide: wide_of(sorted),
-                is_falling: (by.sorted == sorted).then_some(by.is_falling),
-                means: Message::Arrange(Arranging::By(sorted)),
-            })
+        std::iter::once(head(name, by_name, None))
+            .chain(details)
             .collect(),
     )
 }
 
 fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Element<Message> {
-    const LINE: f32 = 42.0;
+    const AROUND_A_ROW: f32 = 16.0;
     const AROUND: f32 = 22.0;
     const TWO_LINES: f32 = 36.0;
 
@@ -559,7 +592,7 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
         return Element::scrolled(
             key,
             Element::Many(Many {
-                is_ruled: false,
+                is_a_table: false,
                 count: 1,
                 wide: None,
                 tall: 120.0,
@@ -570,7 +603,7 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
         );
     }
 
-    let side = files.by.icon();
+    let side = sizes::shown(&files.by);
     let menu = menu_from(files, menus::of_what_is_chosen);
     let shown = Shown {
         listing: seen.listing.clone(),
@@ -582,17 +615,19 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
         dates: files.dates,
         cut: Rc::clone(&files.doing.cut),
         counts: (!is_far_away(seen.path())).then(|| Rc::clone(&files.counts)),
+        columns: columns_shown(&files.by),
     };
+    let text = files.text.max(1.0);
     let (wide, tall) = match files.by.arranged {
         Arranged::Grid => (
             Some((side as f32 * 1.5).max(100.0)),
-            side as f32 + AROUND + TWO_LINES * files.text.max(1.0),
+            side as f32 + AROUND + TWO_LINES * text,
         ),
-        Arranged::List => (None, LINE * files.text.max(1.0)),
+        Arranged::List => (None, (side as f32 + AROUND_A_ROW) * text),
     };
 
     let many = Element::Many(Many {
-        is_ruled: files.by.arranged == Arranged::List,
+        is_a_table: files.by.arranged == Arranged::List,
         count: seen.listing.order.len(),
         wide,
         tall,
@@ -623,7 +658,7 @@ impl Shown {
         let is_chosen = self.listing.chosen.holds(place);
         let tone = if entry.is_broken {
             Tone::Danger
-        } else if entry.is_hidden || self.is_cut(entry) {
+        } else if self.is_cut(entry) {
             Tone::Faint
         } else {
             Tone::Plain
@@ -633,13 +668,14 @@ impl Shown {
         } else {
             Icon::File
         };
+        let side = sizes::shown(&self.by);
 
         let shown = match self.by.arranged {
             Arranged::Grid => Element::Cell(Cell {
                 name: entry.shown.clone(),
                 icon: bare,
-                picture: self.picture_of(entry, self.by.icon()),
-                side: self.by.icon() as f32,
+                picture: self.picture_of(entry, side),
+                side: side as f32,
                 tone,
                 is_chosen,
                 means: None,
@@ -648,7 +684,8 @@ impl Shown {
 
             Arranged::List => Element::Line(Line {
                 icon: bare,
-                picture: self.picture_of(entry, IN_A_LINE),
+                picture: self.picture_of(entry, side),
+                side: side as f32,
                 text: entry.shown.clone(),
                 tone,
                 columns: self.columns_of(entry),
@@ -656,6 +693,11 @@ impl Shown {
                 means: None,
                 menu: Some(Rc::clone(&self.menu)),
             }),
+        };
+        let shown = if entry.is_hidden {
+            shown.dimmed()
+        } else {
+            shown
         };
 
         if entry.is_folder {
@@ -675,37 +717,45 @@ impl Shown {
     }
 
     fn columns_of(&self, entry: &Entry) -> Vec<Column> {
-        let kind = self
-            .listing
-            .folder
-            .kinds
-            .get(&entry.kind)
-            .cloned()
-            .unwrap_or_default();
-        let size = if entry.is_broken {
-            String::new()
-        } else if entry.is_folder {
-            self.count_of(entry)
-        } else {
-            sized(entry.size)
-        };
+        self.columns
+            .iter()
+            .map(|(detail, wide)| Column {
+                text: self.told_of(entry, *detail),
+                wide: *wide,
+                is_at_the_end: *detail == Detail::Size,
+            })
+            .collect()
+    }
 
-        let told = [
-            (
+    fn told_of(&self, entry: &Entry, detail: Detail) -> String {
+        match detail {
+            Detail::Size if entry.is_broken => String::new(),
+            Detail::Size if entry.is_folder => self.count_of(entry),
+            Detail::Size => sized(entry.size),
+            Detail::Kind => {
+                let kind = self.listing.folder.kind_of(entry);
+
                 match (entry.is_broken, entry.is_link) {
                     (true, _) => "Broken link".to_owned(),
                     (false, true) => format!("Link to {}", kind.to_lowercase()),
-                    (false, false) => kind,
-                },
-                KIND,
-            ),
-            (size, SIZE),
-            (when(entry.changed, &self.now, &self.dates), CHANGED),
-        ];
+                    (false, false) => kind.to_owned(),
+                }
+            }
+            Detail::Changed => when(entry.changed, &self.now, &self.dates),
+            Detail::Created => entry
+                .created
+                .map(|created| when(created, &self.now, &self.dates))
+                .unwrap_or_default(),
+            Detail::Permissions if entry.is_broken => String::new(),
+            Detail::Permissions => {
+                let mut told = spelled(entry.mode);
 
-        told.into_iter()
-            .map(|(text, wide)| Column { text, wide })
-            .collect()
+                told.truncate(told.find(',').unwrap_or(told.len()));
+                told
+            }
+            Detail::Owner if entry.is_broken => String::new(),
+            Detail::Owner => self.listing.folder.owners.of(entry.owner),
+        }
     }
 
     fn count_of(&self, entry: &Entry) -> String {
@@ -811,10 +861,7 @@ fn what_is_carried(files: &Files, listing: &Listing) -> Rc<dyn Fn() -> Carried> 
     const SIDE: u32 = 48;
 
     let (pictures, listing) = (Rc::clone(&files.pictures), listing.clone());
-    let side = match files.by.arranged {
-        Arranged::Grid => files.by.icon(),
-        Arranged::List => IN_A_LINE,
-    };
+    let side = sizes::shown(&files.by);
 
     Rc::new(move || Carried {
         paths: listing.chosen_paths(),
@@ -942,7 +989,9 @@ pub fn troubles(files: &Files) -> Leaf<Message> {
 }
 
 pub fn arranging(files: &Files) -> Leaf<Message> {
-    let by = &files.by;
+    let folder = files.shown().path();
+    let by = files.by_for(folder);
+    let is_on_its_own = files.orders.of(folder).is_some();
     let arrange = |arranging| Message::Arrange(arranging);
     let choice = |name: &str, options, chosen| Element::Setting {
         name: name.to_owned(),
@@ -950,10 +999,14 @@ pub fn arranging(files: &Files) -> Leaf<Message> {
         control: Setting::Choice { options, chosen },
         undo: None,
     };
+    let switch = |name: &str, is_on: bool, turned: fn(bool) -> Arranging| {
+        Element::switch(name, is_on, arrange(turned(!is_on)))
+    };
     let sorted = SORTED
         .into_iter()
         .map(|(name, sorted)| (name.to_owned(), arrange(Arranging::By(sorted))))
         .collect();
+    let (smallest, largest) = sizes::bounds(by.arranged);
 
     Leaf {
         view: Element::column(vec![
@@ -965,52 +1018,62 @@ pub fn arranging(files: &Files) -> Leaf<Message> {
                 ],
                 Some(usize::from(by.arranged == Arranged::List)),
             ),
-            choice(
-                "Sorted by",
-                sorted,
-                SORTED.iter().position(|(_, sorted)| *sorted == by.sorted),
-            ),
-            Element::switch(
-                "The other way around",
-                by.is_falling,
-                arrange(Arranging::Falling(!by.is_falling)),
-            ),
-            Element::switch(
-                "Folders first",
-                by.puts_folders_first,
-                arrange(Arranging::FoldersFirst(!by.puts_folders_first)),
-            ),
-            Element::switch(
-                "Hidden files",
-                by.shows_hidden,
-                arrange(Arranging::Hidden(!by.shows_hidden)),
-            ),
-            Element::switch(
-                "Previews of pictures",
-                by.shows_previews,
-                arrange(Arranging::Previews(!by.shows_previews)),
-            ),
             Element::Setting {
-                name: "Size of the icons".to_owned(),
+                name: match by.arranged {
+                    Arranged::Grid => "Size of the icons",
+                    Arranged::List => "Size of the rows",
+                }
+                .to_owned(),
                 about: String::new(),
                 control: Setting::Slider {
                     number: Number {
-                        value: f64::from(by.icon()),
-                        least: f64::from(config::Files::SMALLEST),
-                        most: f64::from(config::Files::LARGEST),
-                        step: 8.0,
+                        value: f64::from(sizes::shown(&by)),
+                        least: f64::from(smallest),
+                        most: f64::from(largest),
+                        step: match by.arranged {
+                            Arranged::Grid => 8.0,
+                            Arranged::List => 2.0,
+                        },
                         unit: "",
                         is_whole: true,
                         is_slid: true,
                         is_said_at_the_end: false,
                     },
-                    slid: Rc::new(|size| Message::Arrange(Arranging::IconSize(size as u32))),
+                    slid: Rc::new(|size| Message::Arrange(Arranging::Size(size as u32))),
                 },
                 undo: None,
             },
+            Element::Parting,
+            choice(
+                "Sorted by",
+                sorted,
+                SORTED.iter().position(|(_, sorted)| *sorted == by.sorted),
+            ),
+            Element::row(vec![
+                switch("The other way around", by.is_falling, Arranging::Falling),
+                switch(
+                    "Folders first",
+                    by.puts_folders_first,
+                    Arranging::FoldersFirst,
+                ),
+            ]),
+            switch(
+                "Sort this folder on its own",
+                is_on_its_own,
+                Arranging::OnItsOwn,
+            ),
+            Element::Parting,
+            Element::row(vec![
+                switch("Hidden files", by.shows_hidden, Arranging::Hidden),
+                switch(
+                    "Previews of pictures",
+                    by.shows_previews,
+                    Arranging::Previews,
+                ),
+            ]),
         ]),
-        wide: 440.0,
-        tallest: 420.0,
+        wide: 500.0,
+        tallest: 440.0,
     }
 }
 

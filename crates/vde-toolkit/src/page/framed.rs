@@ -1,7 +1,10 @@
 use vde_core::Rgb;
 use vde_widgets::{Along, Glider, Icon, Ink, Measure, Rect, Size, Style, mixed, named, options_in};
 
-use super::{ASIDE, BEFORE_THE_TEXT, Deed, ICON, Pen, RADIUS, ROW, line_height, tall};
+use super::{
+    ASIDE, BEFORE_THE_TEXT, Deed, ICON, Pen, RADIUS, ROW, Widened, Widening, line_height,
+    table::GRIP, tall,
+};
 use crate::element::{Element, Frame, Shown, Spot};
 
 const ASIDE_OF_THE_FRAME: f32 = 236.0;
@@ -32,18 +35,13 @@ pub const SNUG: Spacing = Spacing {
 
 impl<M: Clone> Pen<'_, '_, M> {
     pub(super) fn draw_the_frame(&mut self, frame: &Frame<M>, rect: Rect, who: u64) {
-        const NARROWEST_SHARE: f32 = 0.36;
-
         let wear = *self.on.wear;
         let mut body = rect;
+        let mut grip = None;
 
         if let Some(aside) = &frame.aside {
             let thin = self.on.thin();
-            let wide = self
-                .on
-                .of(ASIDE_OF_THE_FRAME)
-                .min(rect.width * NARROWEST_SHARE)
-                .round();
+            let (wide, least, most) = self.widths_of_the_aside(aside.wide, rect.width);
             let side = Rect {
                 width: wide,
                 ..rect
@@ -73,13 +71,25 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             self.free_beside = beside - thin;
             self.free_below = beside;
-            self.draw(aside, within, named((who, "aside")));
+            self.draw(&aside.view, within, named((who, "aside")));
             self.free_beside = 0.0;
             self.free_below = 0.0;
             self.behind = behind;
 
             body.x = side.right();
             body.width -= side.width;
+            grip = Some((
+                side,
+                Widening {
+                    of: Widened::Aside,
+                    from: side.x,
+                    faces: 1.0,
+                    wide,
+                    least,
+                    most,
+                    resized: aside.resized.clone(),
+                },
+            ));
         }
 
         if let Some(head) = &frame.head {
@@ -100,6 +110,62 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.draw(&frame.body, body, named((who, "body")));
         self.on.clip_to(outer);
         self.view = view;
+
+        if let Some((side, widening)) = grip {
+            self.draw_the_grip(side, widening, named((who, "grip")));
+        }
+    }
+
+    fn widths_of_the_aside(&self, chosen: Option<f32>, width: f32) -> (f32, f32, f32) {
+        const NARROWEST_ASIDE: f32 = 160.0;
+        const WIDEST_ASIDE: f32 = 420.0;
+        const USUAL_SHARE: f32 = 0.36;
+        const WIDEST_SHARE: f32 = 0.5;
+
+        let usual = self.on.of(ASIDE_OF_THE_FRAME).min(width * USUAL_SHARE);
+        let least = self.on.of(NARROWEST_ASIDE).min(usual).round();
+        let most = self
+            .on
+            .of(WIDEST_ASIDE)
+            .min(width * WIDEST_SHARE)
+            .max(least)
+            .round();
+
+        let wanted = match self.look.widened {
+            Some((Widened::Aside, pixels)) => pixels,
+            _ => chosen.map_or(usual, |chosen| self.on.of(chosen)),
+        };
+
+        (wanted.clamp(least, most).round(), least, most)
+    }
+
+    fn draw_the_grip(&mut self, side: Rect, widening: Widening<M>, who: u64) {
+        const BEFORE_THE_LINE: f32 = 3.0;
+        const LIT: f32 = 2.0;
+
+        let wear = *self.on.wear;
+        let thin = self.on.thin();
+        let around = Rect {
+            x: side.right() - self.on.of(BEFORE_THE_LINE),
+            width: self.on.of(GRIP),
+            ..side
+        };
+        let is_held = matches!(self.look.widened, Some((Widened::Aside, _)));
+        let is_lit = is_held || self.look.widened.is_none() && self.is_pointed(around);
+        let lit = self.on.of(LIT).max(thin);
+
+        self.on.glow(
+            ("grip", who),
+            Rect {
+                x: side.right() - lit,
+                width: lit,
+                ..side
+            },
+            mixed(wear.line, wear.accent, 0.55),
+            0.0,
+            is_lit,
+        );
+        self.target(who, around, Deed::Widen(widening), None);
     }
 
     fn draw_a_bar(

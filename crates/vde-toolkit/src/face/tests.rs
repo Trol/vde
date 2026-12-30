@@ -7,7 +7,9 @@ use std::{
 use vde_config::Settings;
 use vde_core::{Chord, Edge, Key, KeyEvent, Modifiers, Rgb};
 use vde_theme::{Appearance, Theme, Wear};
-use vde_wayland::{Arrived, Pointed, PointerButton, PointerShape, Sides, Source, States};
+use vde_wayland::{
+    Arrived, LINES_A_NOTCH, Pointed, PointerButton, PointerShape, Sides, Source, States,
+};
 use vde_widgets::{
     Asked, Book, Control, Entry, Field, Icon, Measure, Pane, Part, Question, Rect, Said, Section,
     Shape, Tab, Tabs,
@@ -18,11 +20,11 @@ use crate::{
     app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
     element::{
-        Canvas, Choice, Dialog, Element, Item, Leaf, Line, Many, Offer, Offers, Said as Value,
-        Setting, Shuffle, Sign, Stroke, Tile, Tone,
+        Aside, Canvas, Choice, Column, Dialog, Element, Frame, Head, Item, Leaf, Line, Many, Offer,
+        Offers, Said as Value, Setting, Shuffle, Sign, Stroke, Tile, Tone, Zoom,
     },
     extent::Extent,
-    page::Deed,
+    page::{Deed, Widened},
     picking::{Carried, Chosen, Pick, Picks},
 };
 
@@ -1529,7 +1531,7 @@ impl App for Rack {
         Element::scrolled(
             "rack",
             Element::Many(Many {
-                is_ruled: false,
+                is_a_table: false,
                 count: Self::COUNT,
                 wide: None,
                 tall: Self::TALL,
@@ -1537,6 +1539,7 @@ impl App for Rack {
                     let line = Element::Line(Line {
                         icon: Icon::File,
                         picture: None,
+                        side: 20.0,
                         text: at.to_string(),
                         tone: Tone::Plain,
                         columns: Vec::new(),
@@ -2742,4 +2745,441 @@ fn a_leaf_raised_over_a_dialog_is_pressed_and_left_without_closing_it() {
 
     assert!(face.over.is_none());
     assert!(face.app.is_open);
+}
+
+#[derive(Debug, Default)]
+struct Table {
+    chosen: Rc<Chosen>,
+    said: Vec<OfATable>,
+    rows: usize,
+    side: f32,
+    aside: Option<f32>,
+    column: Option<f32>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum OfATable {
+    Picked(Pick),
+    Aside(Option<f32>),
+    Column(Option<f32>),
+    Sorted,
+    Zoomed(Zoom),
+}
+
+impl App for Table {
+    type Message = OfATable;
+
+    fn title(&self) -> String {
+        "Table".to_owned()
+    }
+
+    fn view(&self) -> Element<OfATable> {
+        let side = self.side;
+        let heads = [("Name", None), ("Size", Some(self.column.unwrap_or(100.0)))]
+            .into_iter()
+            .map(|(text, wide)| Head {
+                text: text.to_owned(),
+                wide,
+                is_at_the_end: false,
+                is_falling: None,
+                means: OfATable::Sorted,
+                resized: wide
+                    .map(|_| -> Rc<dyn Fn(Option<f32>) -> OfATable> { Rc::new(OfATable::Column) }),
+                menu: None,
+            })
+            .collect();
+        let rows = Element::Many(Many {
+            is_a_table: true,
+            count: self.rows,
+            wide: None,
+            tall: side + 10.0,
+            made: Rc::new(move |at| {
+                Element::Line(Line {
+                    icon: Icon::File,
+                    picture: None,
+                    side,
+                    text: format!("n{at}"),
+                    tone: Tone::Plain,
+                    columns: vec![Column {
+                        text: "1 kB".to_owned(),
+                        wide: 100.0,
+                        is_at_the_end: true,
+                    }],
+                    is_chosen: false,
+                    means: None,
+                    menu: None,
+                })
+            }),
+            picks: Some(Picks {
+                chosen: Rc::clone(&self.chosen),
+                said: Rc::new(OfATable::Picked),
+                menu: None,
+                gives: Some(Rc::new(Carried::default)),
+            }),
+        });
+
+        Element::framed(Frame {
+            aside: Some(Aside {
+                view: Element::text("aside"),
+                wide: self.aside,
+                resized: Rc::new(OfATable::Aside),
+            }),
+            head: None,
+            body: Element::close(vec![Element::Heads(heads), Element::scrolled("rows", rows)])
+                .zooms(OfATable::Zoomed),
+            foot: None,
+        })
+    }
+
+    fn update(&mut self, message: OfATable, _: &mut Desk<OfATable>) {
+        match &message {
+            OfATable::Picked(pick) => Rc::make_mut(&mut self.chosen).take(pick, self.rows),
+            OfATable::Aside(wide) => self.aside = *wide,
+            OfATable::Column(wide) => self.column = *wide,
+            OfATable::Zoomed(Zoom::By(by)) => self.side += 8.0 * *by as f32,
+            OfATable::Zoomed(Zoom::Usual) => self.side = 20.0,
+            OfATable::Sorted => {}
+        }
+
+        self.said.push(message);
+    }
+}
+
+fn table(rows: usize) -> Face<Table> {
+    let mut face = Face::new(
+        Table {
+            rows,
+            side: 20.0,
+            ..Table::default()
+        },
+        &Settings::default(),
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+    let extent = Extent {
+        width: 1000,
+        height: 600,
+        states: States {
+            is_full_screen: true,
+            ..States::default()
+        },
+        ..face.extent
+    };
+
+    face.is_still = true;
+    face.fits(extent, None);
+    face.settle(Instant::now());
+    face
+}
+
+impl Face<Table> {
+    fn row(&mut self, at: usize) -> Rect {
+        self.settle(Instant::now());
+        self.page.lists()[0].1.rect_of(at)
+    }
+
+    fn scrolled_by(&mut self) -> f32 {
+        self.settle(Instant::now());
+        self.page.regions[0].scrolled
+    }
+
+    fn down(&mut self, at: (f32, f32), time: u32) {
+        point(self, at);
+        self.point(
+            Pointed::Pressed {
+                button: PointerButton::Left,
+                at: time,
+            },
+            Instant::now(),
+        );
+    }
+
+    fn up(&mut self) {
+        self.point(
+            Pointed::Released {
+                button: PointerButton::Left,
+            },
+            Instant::now(),
+        );
+    }
+
+    fn turns_the_wheel(&mut self, notches: f64) {
+        self.point(
+            Pointed::Scrolled {
+                across: 0.0,
+                down: -notches * LINES_A_NOTCH,
+                is_smooth: false,
+            },
+            Instant::now(),
+        );
+    }
+
+    fn chosen(&self) -> Vec<usize> {
+        self.app.chosen.items().collect()
+    }
+
+    fn grip(&mut self, wanted: Widened) -> Rect {
+        self.settle(Instant::now());
+        self.page
+            .targets
+            .iter()
+            .find_map(|target| match &target.deed {
+                Deed::Widen(widening) if widening.of == wanted => Some(target.rect),
+                _ => None,
+            })
+            .unwrap()
+    }
+}
+
+fn name_of(row: Rect) -> (f32, f32) {
+    (row.x + 40.0, row.y + row.height / 2.0)
+}
+
+fn beside_the_name_of(row: Rect) -> (f32, f32) {
+    (row.x + 300.0, row.y + row.height / 2.0)
+}
+
+#[test]
+fn rows_of_a_table_touch_one_another() {
+    let mut face = table(5);
+    let rows: Vec<Rect> = (0..5).map(|at| face.row(at)).collect();
+
+    for pair in rows.windows(2) {
+        assert_eq!(pair[0].bottom(), pair[1].y);
+    }
+}
+
+#[test]
+fn a_press_beside_a_name_chooses_that_row_once_let_go() {
+    let mut face = table(20);
+    let row = face.row(3);
+
+    face.down(beside_the_name_of(row), 0);
+
+    assert_eq!(face.chosen(), []);
+
+    face.up();
+
+    assert_eq!(face.chosen(), [3]);
+
+    face.holds(Modifiers::SHIFT);
+
+    let below = face.row(5);
+
+    face.down(beside_the_name_of(below), 1000);
+    face.up();
+
+    assert_eq!(face.chosen(), [3, 4, 5]);
+
+    face.holds(Modifiers::CONTROL);
+    face.down(beside_the_name_of(row), 2000);
+    face.up();
+
+    assert_eq!(face.chosen(), [4, 5]);
+}
+
+#[test]
+fn a_drag_from_beside_a_name_draws_a_band_and_one_from_the_name_carries_the_chosen() {
+    let mut face = table(20);
+    let (first, fourth) = (face.row(1), face.row(4));
+
+    face.down(beside_the_name_of(first), 0);
+    point(&mut face, beside_the_name_of(fourth));
+    face.up();
+
+    assert_eq!(face.chosen(), [1, 2, 3, 4]);
+    assert!(
+        !face
+            .wishes()
+            .iter()
+            .any(|wish| matches!(wish, Wish::Carry(_)))
+    );
+
+    let third = face.row(2);
+
+    face.down(name_of(third), 1000);
+    point(&mut face, name_of(fourth));
+
+    assert!(
+        face.wishes()
+            .iter()
+            .any(|wish| matches!(wish, Wish::Carry(_)))
+    );
+    assert_eq!(face.chosen(), [1, 2, 3, 4]);
+}
+
+#[test]
+fn a_band_held_at_the_edge_goes_on_scrolling_by_itself() {
+    let mut face = table(100);
+    let first = face.row(0);
+    let now = Instant::now();
+
+    face.down(beside_the_name_of(first), 0);
+    point(&mut face, (first.x + 300.0, 598.0));
+
+    for tick in 1..=600 {
+        face.go_on(now + Duration::from_millis(20 * tick));
+    }
+
+    assert!(face.scrolled_by() > 0.0);
+    assert_eq!(face.chosen().len(), 100);
+
+    face.up();
+
+    assert_eq!(face.edge_due, None);
+}
+
+#[test]
+fn the_keys_move_alone_with_ctrl_and_by_a_page_as_high_as_what_is_seen() {
+    let mut face = table(100);
+    let row = face.row(0);
+
+    face.down(beside_the_name_of(row), 0);
+    face.up();
+    press(&mut face, Key::Down, Modifiers::CONTROL);
+    press(&mut face, Key::Down, Modifiers::CONTROL);
+
+    assert_eq!(face.chosen(), [0]);
+    assert_eq!(face.app.chosen.stands_at(), Some(2));
+
+    press(&mut face, Key::Letter(' '), Modifiers::CONTROL);
+
+    assert_eq!(face.chosen(), [0, 2]);
+
+    let before = face.app.chosen.stands_at().unwrap();
+
+    press(&mut face, Key::PageDown, Modifiers::NONE);
+
+    let by = face.app.chosen.stands_at().unwrap() - before;
+
+    assert!(by > 6, "{by}");
+
+    press(&mut face, Key::End, Modifiers::SHIFT);
+
+    assert_eq!(face.chosen().last(), Some(&99));
+}
+
+#[test]
+fn the_side_is_dragged_wider_told_once_and_put_back_by_two_presses() {
+    let mut face = table(5);
+    let grip = face.grip(Widened::Aside);
+    let at = (grip.x + grip.width / 2.0, grip.y + 100.0);
+
+    point(&mut face, at);
+
+    assert_eq!(Some(face.shape()), PointerShape::named("col-resize"));
+
+    face.down(at, 0);
+    point(&mut face, (at.0 + 30.0, at.1));
+    point(&mut face, (at.0 + 60.0, at.1));
+
+    assert_eq!(face.app.said, []);
+    assert!(face.grip(Widened::Aside).x > grip.x);
+
+    face.up();
+
+    assert_eq!(face.app.said, [OfATable::Aside(Some(296.0))]);
+
+    let grip = face.grip(Widened::Aside);
+    let at = (grip.x + 4.0, grip.y + 100.0);
+
+    face.down(at, 1000);
+    face.up();
+    face.down(at, 1100);
+    face.up();
+
+    assert_eq!(face.app.said.last(), Some(&OfATable::Aside(None)));
+}
+
+#[test]
+fn the_side_keeps_within_what_makes_sense() {
+    let mut face = table(5);
+    let grip = face.grip(Widened::Aside);
+
+    face.down((grip.x + 4.0, 300.0), 0);
+    point(&mut face, (5.0, 300.0));
+    face.up();
+
+    assert_eq!(face.app.aside, Some(160.0));
+
+    let grip = face.grip(Widened::Aside);
+
+    face.down((grip.x + 4.0, 300.0), 5000);
+    point(&mut face, (990.0, 300.0));
+    face.up();
+
+    assert_eq!(face.app.aside, Some(420.0));
+}
+
+#[test]
+fn a_column_is_made_wider_by_dragging_its_left_side() {
+    let mut face = table(5);
+    let grip = face.grip(Widened::Column(0));
+    let at = (grip.x + grip.width / 2.0, grip.y + grip.height / 2.0);
+
+    face.down(at, 0);
+    point(&mut face, (at.0 - 50.0, at.1));
+
+    assert_eq!(face.app.said, []);
+
+    face.up();
+
+    assert_eq!(face.app.said, [OfATable::Column(Some(150.0))]);
+}
+
+#[test]
+fn ctrl_and_the_wheel_zoom_and_what_is_under_the_pointer_stays() {
+    let mut face = table(200);
+
+    point(&mut face, (600.0, 300.0));
+    face.turns_the_wheel(-20.0);
+
+    let before = face.scrolled_by();
+
+    assert!(before > 0.0);
+
+    let under = |face: &mut Face<Table>| {
+        face.settle(Instant::now());
+
+        let listed = face.page.lists()[0].1.clone();
+
+        listed.nearest_to((600.0, 300.0)).unwrap()
+    };
+    let item = under(&mut face);
+
+    face.holds(Modifiers::CONTROL);
+    face.turns_the_wheel(2.0);
+
+    assert_eq!(face.app.said, [OfATable::Zoomed(Zoom::By(2))]);
+    assert_eq!(under(&mut face), item);
+    assert!(face.scrolled_by() > before);
+}
+
+#[test]
+fn a_list_at_its_top_stays_there_when_it_is_zoomed() {
+    let mut face = table(200);
+
+    point(&mut face, (600.0, 300.0));
+    face.holds(Modifiers::CONTROL);
+    face.turns_the_wheel(2.0);
+
+    assert_eq!(face.scrolled_by(), 0.0);
+}
+
+#[test]
+fn ctrl_with_plus_minus_and_nought_zooms_too() {
+    let mut face = table(5);
+
+    for key in ['=', '-', '0'] {
+        press(&mut face, Key::Letter(key), Modifiers::CONTROL);
+    }
+
+    assert_eq!(
+        face.app.said,
+        [
+            OfATable::Zoomed(Zoom::By(1)),
+            OfATable::Zoomed(Zoom::By(-1)),
+            OfATable::Zoomed(Zoom::Usual),
+        ]
+    );
 }

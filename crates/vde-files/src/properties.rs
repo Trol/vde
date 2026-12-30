@@ -13,7 +13,7 @@ use vde_toolkit::{
     Choice, Desk, Dialog, Drawn, Element, Offer, Offers, Said, Setting, Text, Tone,
     widgets::{Icon, Question, Rect, Size, Sketch},
 };
-use vde_work::{Allowed, May, One, UNKNOWN, Whose, can_be_run, spelled, title_of};
+use vde_work::{Allowed, May, One, Space, UNKNOWN, Whose, can_be_run, spelled, title_of};
 
 use crate::{
     doing::Deed,
@@ -778,21 +778,13 @@ impl Told<'_> {
     }
 
     fn how_full(&self) -> Element<Message> {
-        let mut rows = Vec::new();
-
-        if let Some(space) = self.shown.facts.space.filter(|space| space.whole > 0) {
-            let used = format!(
-                "{} of {}",
-                sized(space.whole.saturating_sub(space.free)),
-                sized(space.whole)
-            );
-            let free = format!("{} free", sized(space.free));
-
-            rows.push(Element::close(vec![
-                Element::setting("Used", free, Setting::Said(Said::of(used)), None),
-                Element::Progress(space.full()),
-            ]));
-        }
+        let mut rows: Vec<Element<Message>> = self
+            .shown
+            .facts
+            .space
+            .and_then(how_full)
+            .into_iter()
+            .collect();
 
         rows.extend(
             self.shown
@@ -923,8 +915,24 @@ impl Told<'_> {
     }
 }
 
-fn said(name: &str, text: impl Into<String>) -> Element<Message> {
+pub fn said(name: &str, text: impl Into<String>) -> Element<Message> {
     Element::setting(name, "", Setting::Said(Said::of(text)), None)
+}
+
+pub fn how_full(space: Space) -> Option<Element<Message>> {
+    (space.whole > 0).then_some(())?;
+
+    let used = format!(
+        "{} of {}",
+        sized(space.whole.saturating_sub(space.free)),
+        sized(space.whole)
+    );
+    let free = format!("{} free", sized(space.free));
+
+    Some(Element::close(vec![
+        Element::setting("Used", free, Setting::Said(Said::of(used)), None),
+        Element::Progress(space.full()),
+    ]))
 }
 
 fn copied(name: &str, path: PathBuf) -> Element<Message> {

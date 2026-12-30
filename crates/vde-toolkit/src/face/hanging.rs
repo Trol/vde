@@ -110,15 +110,23 @@ impl<A: App> Face<A> {
             .map(|(x, y)| self.extent.within(x.into(), y.into()));
         let pointed = self.surface.map(|(x, y)| self.extent.within(x, y));
 
-        let at = wished
-            .or(self.offered_at.filter(|_| self.has_just_picked))
-            .or(pointed)
-            .unwrap_or((window.width / 2.0, window.height / 2.0));
-
         let goes_on_from = self
             .menu_of
             .filter(|_| self.has_just_picked)
-            .and_then(|who| Some((who, self.page.of(who)?.rect)));
+            .and_then(|who| {
+                let owner = self.page.of(who)?;
+                let is_in_a_list = matches!(owner.deed, Deed::Pick { .. } | Deed::Picks(_));
+
+                (!is_in_a_list).then_some((who, owner.rect))
+            });
+        let chosen_at = self
+            .menu_at
+            .filter(|_| self.has_just_picked && goes_on_from.is_none());
+        let at = wished
+            .or(chosen_at)
+            .or(self.offered_at.filter(|_| self.has_just_picked))
+            .or(pointed)
+            .unwrap_or((window.width / 2.0, window.height / 2.0));
 
         self.begin_to_rise();
         self.menu_of = goes_on_from.map(|(who, _)| who);

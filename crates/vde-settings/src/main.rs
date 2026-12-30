@@ -8,6 +8,7 @@ use std::{
     env,
     path::PathBuf,
     process::{Child, Command, ExitCode},
+    rc::Rc,
     thread,
 };
 
@@ -20,7 +21,7 @@ use vde_programs::Dress;
 use vde_status::{Battery, Leaving, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
-    App, Desk, Element, Frame, Leaf, Spot, Stroke, Text, Tone, render::Fonts, widgets,
+    App, Aside, Desk, Element, Frame, Leaf, Spot, Stroke, Text, Tone, render::Fonts, widgets,
 };
 use vde_work::{Asked, Choosing, Chosen, Rule, Sort, answered_by};
 
@@ -86,6 +87,7 @@ pub struct SettingsApp {
 #[derive(Clone, Debug)]
 pub enum Message {
     Turn(Page),
+    Widen(Option<f32>),
     Seek(String),
     SeekInTheLeaf(String),
     Change(Change),
@@ -518,7 +520,11 @@ impl App for SettingsApp {
         };
 
         Element::framed(Frame {
-            aside: Some(self.aside()),
+            aside: Some(Aside {
+                view: self.aside(),
+                wide: self.settings.preferences.sidebar.map(|wide| wide as f32),
+                resized: Rc::new(Message::Widen),
+            }),
             head: None,
             body: Element::scrolled(key, Element::around(ROOM.0, ROOM.1, inner)),
             foot: None,
@@ -609,6 +615,15 @@ impl App for SettingsApp {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Turn(page) => self.turn_to(page, desk),
+
+            Message::Widen(wide) => {
+                let wide = wide.map(|wide| wide.round() as u32);
+
+                self.change(
+                    &Change::by(move |settings| settings.preferences.sidebar = wide),
+                    desk,
+                );
+            }
             Message::Seek(sought) => self.sought = sought,
             Message::SeekInTheLeaf(sought) => self.sought_in_the_leaf = sought,
             Message::Ruled => self.administrator = Administrator::read(),
@@ -854,9 +869,24 @@ mod tests {
     use vde_config::{Lock, Screen, Settings};
     use vde_core::Edge;
     use vde_theme::Appearance;
+    use vde_toolkit::{App, Desk};
 
-    use super::keep_under;
+    use super::{Message, SettingsApp, keep_under};
     use crate::sheet::Change;
+
+    #[test]
+    fn the_width_of_the_side_is_remembered_and_put_back() {
+        let mut settings = SettingsApp::default();
+        let mut desk = Desk::default();
+
+        settings.update(Message::Widen(Some(300.4)), &mut desk);
+
+        assert_eq!(settings.settings.preferences.sidebar, Some(300));
+
+        settings.update(Message::Widen(None), &mut desk);
+
+        assert_eq!(settings.settings.preferences.sidebar, None);
+    }
 
     #[test]
     fn a_change_by_another_between_two_changes_survives() {

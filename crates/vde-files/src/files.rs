@@ -14,8 +14,8 @@ use vde_dates::Dates;
 use vde_programs::{Dress, FOLDER, Mimes, Openers};
 use vde_shares::Address;
 use vde_toolkit::{
-    App, Command, Desk, Dialog, Element, Leaf, Pick, TabAsked,
-    config::{self, Arranged, Lock, Settings, Sorted},
+    App, Command, Desk, Dialog, Element, Leaf, Pick, TabAsked, Zoom,
+    config::{self, Arranged, Detail, Settings, Sorted},
     theme::Appearance,
     wayland,
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
@@ -27,14 +27,18 @@ use crate::{
     choosing::{self, Choice, Chooser},
     counts::{Count, Counted, Counts},
     doing::{Deed, Doing, Naming},
+    drive,
     error::Error,
+    keeper::{Keeper, Kept},
+    menus,
+    orders::{Orders, Sorting},
     pictures::{Pictures, Wanted},
     places::Places,
     plugged::{Plug, Plugged},
     properties,
-    seen::{Seen, Step},
+    seen::{Job, Ready, Seen, Step},
     shares::{Net, Shares},
-    view,
+    sizes, view,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,10 +46,15 @@ pub enum Arranging {
     By(Sorted),
     Falling(bool),
     FoldersFirst(bool),
+    OnItsOwn(bool),
     Hidden(bool),
     Previews(bool),
     As(Arranged),
-    IconSize(u32),
+    Size(u32),
+    Zoom(Zoom),
+    Sidebar(Option<f32>),
+    Column(Detail, bool),
+    ColumnWide(Detail, Option<f32>),
 }
 
 #[derive(Clone, Debug)]
@@ -54,7 +63,12 @@ pub enum Message {
     GoInATab(PathBuf),
     Step(Step),
     Up,
-    Read(TabId, u64, Arc<Result<Folder, Trouble>>),
+    Read(TabId, u64, Arc<Result<Folder, Trouble>>, Option<Arc<Ready>>),
+    Ordered(TabId, u64, Arc<Vec<usize>>),
+    OfferSorting,
+    TellAboutWhatIsChosen,
+    Drive(drive::Said),
+    Say(String),
     Changed(PathBuf),
     Counted(Counted, Option<Count>),
     Drawn(Wanted, Option<Picture>),
@@ -95,6 +109,8 @@ pub struct Files {
     pub tabs: Tabs,
     pub seen: HashMap<TabId, Seen>,
     pub by: config::Files,
+    pub orders: Orders,
+    pub drive: Option<drive::Shown>,
     pub text: f32,
     pub dates: Dates,
     pub mimes: Arc<Mimes>,
@@ -114,6 +130,8 @@ pub struct Files {
     tells_about: Option<Vec<PathBuf>>,
     watch: Option<Watch>,
     asked: u64,
+    in_the_settings: config::Files,
+    keeper: Option<Keeper>,
 }
 
 impl Files {
@@ -145,6 +163,8 @@ impl Files {
             seen: HashMap::from([(tabs.focused().id, Seen::at(path))]),
             tabs,
             by: config::Files::default(),
+            orders: Orders::default(),
+            drive: None,
             text: 1.0,
             dates: Dates::default(),
             mimes: Arc::new(Mimes::load()),
@@ -164,7 +184,19 @@ impl Files {
             tells_about: None,
             watch: None,
             asked: 0,
+            in_the_settings: config::Files::default(),
+            keeper: None,
         }
+    }
+
+    pub fn by_for(&self, folder: &Path) -> config::Files {
+        let mut by = self.by.clone();
+
+        if let Some(own) = self.orders.of(folder) {
+            own.put_into(&mut by);
+        }
+
+        by
     }
 
     pub fn shown(&self) -> &Seen {
@@ -202,25 +234,71 @@ impl Files {
     }
 
     fn read(&self, tab: TabId, desk: &Desk<Message>) {
-        let Some(asked) = self.seen.get(&tab).and_then(|seen| seen.asked.clone()) else {
+        let Some((asked, seen)) = self
+            .seen
+            .get(&tab)
+            .and_then(|seen| Some((seen.asked.clone()?, seen)))
+        else {
             return;
         };
+        let recipe = seen.recipe(&self.by_for(&asked.path), &asked.path);
         let (mimes, post) = (Arc::clone(&self.mimes), desk.post());
 
         thread::spawn(move || {
             let read = Folder::read(asked.path, &mimes).map_err(Trouble::from);
+            let ready = read
+                .as_ref()
+                .ok()
+                .map(|folder| Arc::new(recipe.ready(folder)));
 
-            post.send(Message::Read(tab, asked.number, Arc::new(read)))
+            post.send(Message::Read(tab, asked.number, Arc::new(read), ready))
         });
+    }
+
+    fn arrange_a_tab(&mut self, tab: TabId, desk: &Desk<Message>) {
+        let Some(path) = self.seen.get(&tab).map(|seen| seen.path().to_path_buf()) else {
+            return;
+        };
+        let by = self.by_for(&path);
+        let Some(Job {
+            number,
+            folder,
+            recipe,
+        }) = self.seen.get_mut(&tab).and_then(|seen| seen.arrange(&by))
+        else {
+            return;
+        };
+        let post = desk.post();
+
+        thread::spawn(move || {
+            post.send(Message::Ordered(
+                tab,
+                number,
+                Arc::new(recipe.order(&folder)),
+            ))
+        });
+    }
+
+    pub fn arrange_every_tab(&mut self, desk: &Desk<Message>) {
+        let tabs: Vec<TabId> = self.seen.keys().copied().collect();
+
+        for tab in tabs {
+            self.arrange_a_tab(tab, desk);
+        }
     }
 
     pub fn take(
         &mut self,
         tab: TabId,
         number: u64,
-        read: &Result<Folder, Trouble>,
+        read: Arc<Result<Folder, Trouble>>,
+        ready: Option<Arc<Ready>>,
         desk: &mut Desk<Message>,
     ) {
+        let by = match read.as_ref() {
+            Ok(folder) => self.by_for(&folder.path),
+            Err(_) => self.by.clone(),
+        };
         let Some(seen) = self.seen.get_mut(&tab) else {
             return;
         };
@@ -233,7 +311,7 @@ impl Files {
             return;
         }
 
-        match read {
+        match Arc::unwrap_or_clone(read) {
             Ok(folder) => {
                 let is_another = seen.path() != folder.path;
 
@@ -241,12 +319,16 @@ impl Files {
                     self.pictures.forget_what_waits();
                 }
 
-                seen.take(folder.clone(), &self.by);
+                let is_out_of_order = seen.take(folder, ready.map(Arc::unwrap_or_clone), &by);
 
                 let title = seen.title();
 
                 if let Some(tab) = self.tabs.tab_mut(tab) {
                     tab.rename(&title);
+                }
+
+                if is_out_of_order {
+                    self.arrange_a_tab(tab, desk);
                 }
 
                 self.watch_what_is_shown();
@@ -273,7 +355,7 @@ impl Files {
 
                     (None, _) => {
                         seen.asked = None;
-                        desk.say(trouble.told.clone());
+                        desk.say(trouble.told);
                     }
                 }
             }
@@ -494,41 +576,95 @@ impl Files {
     }
 
     fn arrange(&mut self, arranging: Arranging, desk: &mut Desk<Message>) {
+        let folder = self.shown().path().to_path_buf();
+        let shown = self.by_for(&folder);
+        let reorders = matches!(
+            arranging,
+            Arranging::By(_)
+                | Arranging::Falling(_)
+                | Arranging::FoldersFirst(_)
+                | Arranging::OnItsOwn(_)
+                | Arranging::Hidden(_)
+        );
+
         match arranging {
             Arranging::By(sorted) => {
-                self.by.is_falling = self.by.sorted == sorted && !self.by.is_falling;
-                self.by.sorted = sorted;
+                let is_falling = shown.sorted == sorted && !shown.is_falling;
+
+                self.sort(&folder, Sorting { sorted, is_falling });
             }
 
-            Arranging::Falling(is_falling) => self.by.is_falling = is_falling,
+            Arranging::Falling(is_falling) => self.sort(
+                &folder,
+                Sorting {
+                    is_falling,
+                    ..Sorting::of(&shown)
+                },
+            ),
+
+            Arranging::OnItsOwn(true) => {
+                self.orders.keep(&folder, Sorting::of(&shown));
+                self.keep_the_orders();
+            }
+
+            Arranging::OnItsOwn(false) => {
+                self.orders.forget(&folder);
+                self.keep_the_orders();
+            }
+
             Arranging::FoldersFirst(puts) => self.by.puts_folders_first = puts,
             Arranging::Hidden(shows) => self.by.shows_hidden = shows,
             Arranging::Previews(shows) => self.by.shows_previews = shows,
             Arranging::As(arranged) => self.by.arranged = arranged,
+            Arranging::Size(size) => sizes::keep(&mut self.by, size),
 
-            Arranging::IconSize(size) => {
-                self.by.icon_size = size.clamp(config::Files::SMALLEST, config::Files::LARGEST);
+            Arranging::Zoom(zoom) => {
+                let size = sizes::zoomed(&self.by, zoom);
+
+                sizes::keep(&mut self.by, size);
+            }
+
+            Arranging::Sidebar(wide) => self.by.sidebar = wide.map(|wide| wide.round() as u32),
+
+            Arranging::Column(detail, is_shown) => {
+                self.by.columns.retain(|column| *column != detail);
+
+                if is_shown {
+                    self.by.columns.push(detail);
+                    self.by.columns.sort_unstable();
+                }
+            }
+
+            Arranging::ColumnWide(detail, Some(wide)) => {
+                self.by.column_widths.insert(detail, wide.round() as u32);
+            }
+
+            Arranging::ColumnWide(detail, None) => {
+                self.by.column_widths.remove(&detail);
             }
         }
 
-        for seen in self.seen.values_mut() {
-            seen.arrange(&self.by);
+        if reorders {
+            self.arrange_every_tab(desk);
         }
 
-        if !matches!(arranging, Arranging::IconSize(_)) {
-            self.save(desk);
+        if let Some(keeper) = &self.keeper {
+            keeper.keep(Kept::Settings(self.by.clone()));
         }
     }
 
-    fn save(&self, desk: &mut Desk<Message>) {
-        if cfg!(test) {
-            return;
+    fn sort(&mut self, folder: &Path, sorting: Sorting) {
+        if self.orders.of(folder).is_some() {
+            self.orders.keep(folder, sorting);
+            self.keep_the_orders();
+        } else {
+            sorting.put_into(&mut self.by);
         }
+    }
 
-        let kept = Lock::on_settings().and_then(|lock| keep_files(&lock, &self.by));
-
-        if let Err(error) = kept {
-            desk.say(told(&error));
+    fn keep_the_orders(&self) {
+        if let Some(keeper) = &self.keeper {
+            keeper.keep(Kept::Orders(self.orders.clone()));
         }
     }
 
@@ -566,12 +702,9 @@ impl Files {
         }
     }
 
-    fn seek(&mut self, sought: Option<String>) {
-        let by = self.by.clone();
-        let seen = self.shown_mut();
-
-        seen.sought = sought;
-        seen.arrange(&by);
+    fn seek(&mut self, sought: Option<String>, desk: &Desk<Message>) {
+        self.shown_mut().sought = sought;
+        self.arrange_a_tab(self.tabs.focused().id, desk);
     }
 
     fn keep(&mut self, path: &Path, is_kept: bool, desk: &mut Desk<Message>) {
@@ -612,28 +745,25 @@ impl Files {
             commands.push(does(Icon::Trash, "Empty the bin", Deed::EmptyTheBin));
         }
 
-        let chosen = self.shown().listing.chosen_paths();
-        let told_about = if chosen.is_empty() {
-            vec![self.shown().path().to_path_buf()]
-        } else {
-            chosen.clone()
-        };
+        let listing = &self.shown().listing;
 
         commands.push(
-            does(Icon::Look, "Properties", Deed::TellAbout(told_about))
+            Command::new(Icon::Info, "Properties", Message::TellAboutWhatIsChosen)
                 .on(Chord::new(Modifiers::ALT, Key::Enter)),
         );
 
-        if chosen.is_empty() {
+        if listing.chosen.is_empty() {
             return commands;
         }
 
-        if let [path] = chosen.as_slice() {
+        if listing.chosen.count() == 1
+            && let Some(path) = listing.chosen_paths().pop()
+        {
             commands.push(
                 does(
                     Icon::Pencil,
                     "Give it another name",
-                    Deed::Name(Naming::Anew(path.clone())),
+                    Deed::Name(Naming::Anew(path)),
                 )
                 .on(Chord::new(Modifiers::NONE, Key::Function(2))),
             );
@@ -720,6 +850,17 @@ impl App for Files {
         }));
         self.watch = Watch::new(move |folder| changed.send(Message::Changed(folder)));
         self.places = Rc::new(Places::here());
+
+        let kept_at = Orders::place();
+        let troubled = desk.post();
+
+        self.orders = kept_at
+            .as_deref()
+            .map(Orders::load_from)
+            .unwrap_or_default();
+        self.keeper = Some(Keeper::writing(kept_at, move |error: Error| {
+            troubled.send(Message::Say(told(&error)));
+        }));
         self.plugged = Plugged::watched(desk);
         self.shares = Shares::watched(desk);
 
@@ -733,7 +874,7 @@ impl App for Files {
         }
     }
 
-    fn settled(&mut self, settings: &Settings, _desk: &mut Desk<Message>) {
+    fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
         self.pictures.dress(Dress {
             theme: settings.icons.theme.clone(),
             folders: settings.folders(),
@@ -742,11 +883,17 @@ impl App for Files {
         self.text = settings.text.share() as f32;
         self.dates = Dates::of_the_person(settings.time.hours);
 
-        if self.by != settings.files {
+        if self.in_the_settings != settings.files {
+            let before = Sorting::of(&self.by);
+            let shown = (self.by.puts_folders_first, self.by.shows_hidden);
+
+            self.in_the_settings = settings.files.clone();
             self.by = settings.files.clone();
 
-            for seen in self.seen.values_mut() {
-                seen.arrange(&self.by);
+            if before != Sorting::of(&self.by)
+                || shown != (self.by.puts_folders_first, self.by.shows_hidden)
+            {
+                self.arrange_every_tab(desk);
             }
         }
     }
@@ -756,7 +903,7 @@ impl App for Files {
     }
 
     fn dialog(&self) -> Option<Dialog<Message>> {
-        properties::dialog(self)
+        drive::dialog(self).or_else(|| properties::dialog(self))
     }
 
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
@@ -774,10 +921,9 @@ impl App for Files {
         }
     }
 
-    fn leaf_turned(&mut self, name: &'static str, is_open: bool, desk: &mut Desk<Message>) {
+    fn leaf_turned(&mut self, name: &'static str, is_open: bool, _desk: &mut Desk<Message>) {
         match name {
             _ if is_open => {}
-            view::ARRANGING => self.save(desk),
             view::NAMING => self.doing.naming = None,
             view::CLASHING => self.doing.clashing = None,
             view::UNLOCKING => self.plugged.close_the_lock(),
@@ -800,7 +946,28 @@ impl App for Files {
             Message::GoInATab(path) => self.open_in_a_tab(path, desk),
             Message::Step(step) => self.step(self.tabs.focused().id, step, desk),
             Message::Up => self.go_up(desk),
-            Message::Read(tab, number, read) => self.take(tab, number, &read, desk),
+            Message::Read(tab, number, read, ready) => self.take(tab, number, read, ready, desk),
+
+            Message::Ordered(tab, number, order) => {
+                if let Some(seen) = self.seen.get_mut(&tab) {
+                    seen.ordered(number, Arc::unwrap_or_clone(order));
+                }
+            }
+
+            Message::TellAboutWhatIsChosen => {
+                let chosen = self.shown().listing.chosen_paths();
+                let told_about = if chosen.is_empty() {
+                    vec![self.shown().path().to_path_buf()]
+                } else {
+                    chosen
+                };
+
+                self.does(Deed::TellAbout(told_about), desk);
+            }
+
+            Message::OfferSorting => desk.offer(menus::of_sorting(&menus::Around::of(self))),
+            Message::Drive(said) => self.about_a_drive(said, desk),
+            Message::Say(said) => desk.say(said),
             Message::Changed(folder) => self.read_again(&folder, desk),
             Message::Counted(what, count) => self.counts.learn(what, count),
             Message::Drawn(wanted, picture) => self.pictures.learn(wanted, picture),
@@ -813,7 +980,7 @@ impl App for Files {
             Message::Arrange(arranging) => self.arrange(arranging, desk),
             Message::Typed(typed) => self.typed = Some(typed),
             Message::GoToWhatIsTyped => self.go_to_what_is_typed(desk),
-            Message::Seek(sought) => self.seek(Some(sought)),
+            Message::Seek(sought) => self.seek(Some(sought), desk),
             Message::Keep(path, is_kept) => self.keep(&path, is_kept, desk),
             Message::Plug(plug) => self.plug(plug, desk),
             Message::Net(net) => self.go_about_the_net(net, desk),
@@ -831,7 +998,7 @@ impl App for Files {
             Message::PreviousTab => self.tabs.focus_the_previous(),
 
             Message::TypeAPath => {
-                self.seek(None);
+                self.seek(None, desk);
 
                 let path = self.shown().path().display().to_string();
 
@@ -844,7 +1011,7 @@ impl App for Files {
 
             Message::StopTyping => {
                 self.typed = None;
-                self.seek(None);
+                self.seek(None, desk);
             }
 
             Message::CopyThePaths(paths) => {
@@ -860,14 +1027,11 @@ impl App for Files {
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
-        const LARGER: u32 = 16;
-
         let control = |key| Chord::new(Modifiers::CONTROL, key);
         let alt = |key| Chord::new(Modifiers::ALT, key);
         let plain = |key| Chord::new(Modifiers::NONE, key);
         let arrange =
             |icon, name: &str, arranging| Command::new(icon, name, Message::Arrange(arranging));
-        let icon = self.by.icon();
 
         let mut commands = vec![
             Command::new(Icon::Left, "Go back", Message::Step(Step::Back)).on(alt(Key::Left)),
@@ -912,18 +1076,12 @@ impl App for Files {
                 .on(control(Key::Letter('1'))),
             arrange(Icon::Rows, "Show a list", Arranging::As(Arranged::List))
                 .on(control(Key::Letter('2'))),
-            arrange(
-                Icon::Plus,
-                "Larger icons",
-                Arranging::IconSize(icon + LARGER),
-            )
-            .on(control(Key::Letter('+'))),
-            arrange(
-                Icon::Minus,
-                "Smaller icons",
-                Arranging::IconSize(icon.saturating_sub(LARGER)),
-            )
-            .on(control(Key::Letter('-'))),
+            arrange(Icon::Plus, "Larger", Arranging::Zoom(Zoom::By(1)))
+                .on(control(Key::Letter('+'))),
+            arrange(Icon::Minus, "Smaller", Arranging::Zoom(Zoom::By(-1)))
+                .on(control(Key::Letter('-'))),
+            arrange(Icon::Look, "The usual size", Arranging::Zoom(Zoom::Usual))
+                .on(control(Key::Letter('0'))),
             Command::new(
                 Icon::Settings,
                 "How files are shown",
@@ -1010,17 +1168,6 @@ fn tidied(path: &Path) -> PathBuf {
     tidied
 }
 
-fn keep_files(lock: &Lock, files: &config::Files) -> config::Result<()> {
-    let mut settings = lock.read()?;
-
-    if settings.files == *files {
-        return Ok(());
-    }
-
-    settings.files = files.clone();
-    lock.write(&settings)
-}
-
 pub fn told(error: &dyn std::error::Error) -> String {
     match error.source() {
         Some(source) => format!("{error}: {source}"),
@@ -1032,9 +1179,16 @@ pub fn told(error: &dyn std::error::Error) -> String {
 mod tests {
     use std::{path::PathBuf, sync::Arc};
 
-    use vde_toolkit::{App, Desk, Pick, TabAsked};
+    use vde_toolkit::{
+        App, Desk, Pick, TabAsked, Zoom,
+        config::{Arranged, Detail},
+    };
 
     use super::{Arranging, Files, Folder, Message, Trouble};
+
+    fn read_of(path: PathBuf, files: &Files) -> Arc<Result<Folder, Trouble>> {
+        Arc::new(Folder::read(path, &files.mimes).map_err(Trouble::from))
+    }
 
     fn settle(files: &mut Files, desk: &mut Desk<Message>) {
         let asked: Vec<_> = files
@@ -1044,9 +1198,9 @@ mod tests {
             .collect();
 
         for (tab, asked) in asked {
-            let read = Folder::read(asked.path, &files.mimes).map_err(Trouble::from);
+            let read = read_of(asked.path, files);
 
-            files.update(Message::Read(tab, asked.number, Arc::new(read)), desk);
+            files.update(Message::Read(tab, asked.number, read, None), desk);
         }
     }
 
@@ -1097,9 +1251,9 @@ mod tests {
 
         files.update(Message::Go(PathBuf::from("/etc")), &mut desk);
 
-        let read = Folder::read(late.path, &files.mimes).map_err(Trouble::from);
+        let read = read_of(late.path, &files);
 
-        files.update(Message::Read(tab, late.number, Arc::new(read)), &mut desk);
+        files.update(Message::Read(tab, late.number, read, None), &mut desk);
 
         assert_eq!(files.title(), "/");
 
@@ -1147,6 +1301,79 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_sorted_on_its_own_keeps_its_order_and_leaves_the_others_alone() {
+        let mut files = files();
+        let size = vde_toolkit::config::Sorted::Size;
+        let kind = vde_toolkit::config::Sorted::Kind;
+
+        after(&mut files, Message::Go(PathBuf::from("/usr")));
+        after(&mut files, Message::Arrange(Arranging::OnItsOwn(true)));
+        after(&mut files, Message::Arrange(Arranging::By(size)));
+
+        assert_eq!(files.by_for(&PathBuf::from("/usr")).sorted, size);
+        assert_eq!(files.by.sorted, vde_toolkit::config::Sorted::Name);
+
+        after(&mut files, Message::Go(PathBuf::from("/etc")));
+        after(&mut files, Message::Arrange(Arranging::By(kind)));
+
+        assert_eq!(files.by_for(&PathBuf::from("/usr")).sorted, size);
+        assert_eq!(files.by_for(&PathBuf::from("/etc")).sorted, kind);
+
+        after(&mut files, Message::Go(PathBuf::from("/usr")));
+        after(&mut files, Message::Arrange(Arranging::OnItsOwn(false)));
+
+        assert_eq!(files.by_for(&PathBuf::from("/usr")).sorted, kind);
+    }
+
+    #[test]
+    fn zooming_changes_the_size_of_what_is_shown_and_the_usual_one_puts_it_back() {
+        let mut files = files();
+        let zoom = |zoom| Message::Arrange(Arranging::Zoom(zoom));
+
+        after(&mut files, zoom(Zoom::By(2)));
+
+        assert_eq!(files.by.icon(), 96);
+
+        after(&mut files, Message::Arrange(Arranging::As(Arranged::List)));
+        after(&mut files, zoom(Zoom::By(-1)));
+
+        assert_eq!((files.by.icon(), files.by.icon_in_a_row()), (96, 20));
+
+        after(&mut files, zoom(Zoom::Usual));
+
+        assert_eq!(files.by.icon_in_a_row(), 26);
+    }
+
+    #[test]
+    fn the_sidebar_and_the_columns_are_remembered_as_they_were_chosen() {
+        let mut files = files();
+        let mut arrange = |arranging| {
+            after(&mut files, Message::Arrange(arranging));
+            files.by.clone()
+        };
+
+        assert_eq!(arrange(Arranging::Sidebar(Some(300.4))).sidebar, Some(300));
+        assert_eq!(arrange(Arranging::Sidebar(None)).sidebar, None);
+        assert_eq!(
+            arrange(Arranging::Column(Detail::Owner, true)).columns,
+            [Detail::Size, Detail::Kind, Detail::Changed, Detail::Owner]
+        );
+        assert_eq!(
+            arrange(Arranging::Column(Detail::Kind, false)).columns,
+            [Detail::Size, Detail::Changed, Detail::Owner]
+        );
+        assert_eq!(
+            arrange(Arranging::ColumnWide(Detail::Size, Some(140.0))).column_widths,
+            [(Detail::Size, 140)].into()
+        );
+        assert!(
+            arrange(Arranging::ColumnWide(Detail::Size, None))
+                .column_widths
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn a_second_press_on_a_head_turns_the_order_around() {
         let mut files = files();
         let by = Arranging::By(vde_toolkit::config::Sorted::Size);
@@ -1158,35 +1385,5 @@ mod tests {
         after(&mut files, Message::Arrange(by));
 
         assert!(files.by.is_falling);
-    }
-
-    #[test]
-    fn only_files_settings_are_written_and_nothing_when_unchanged() {
-        let folder = std::env::temp_dir().join(format!("vde-files-keep-{}", std::process::id()));
-        let path = folder.join("settings.toml");
-        let usual = vde_toolkit::config::Files::default();
-
-        super::keep_files(&vde_toolkit::config::Lock::on(&path).unwrap(), &usual).unwrap();
-
-        assert!(!path.exists());
-
-        vde_toolkit::config::Settings::change_at(&path, |settings| {
-            settings.desks.count = 7;
-        })
-        .unwrap();
-
-        let changed = vde_toolkit::config::Files {
-            shows_hidden: true,
-            ..usual
-        };
-
-        super::keep_files(&vde_toolkit::config::Lock::on(&path).unwrap(), &changed).unwrap();
-
-        let now = vde_toolkit::config::Settings::read(&path).unwrap();
-
-        assert_eq!(now.desks.count, 7);
-        assert!(now.files.shows_hidden);
-
-        let _ = std::fs::remove_dir_all(&folder);
     }
 }

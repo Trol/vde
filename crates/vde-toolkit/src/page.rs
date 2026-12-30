@@ -6,6 +6,7 @@ mod framed;
 mod offers;
 mod plates;
 mod sights;
+mod table;
 
 use std::collections::HashMap;
 
@@ -28,9 +29,9 @@ use self::{
 use crate::{
     editor::{Board, Viewports},
     element::{
-        Button, Cell, Choice, Crumb, Drawn, Drops, Element, Head, Item, Line, Many, Menus, Offers,
+        Button, Cell, Choice, Crumb, Drawn, Drops, Element, Item, Many, Menus, Offers,
         SecretTyping, Setting, Shuffle, Sign, Stroke, Takes, Text, Tile, Tone, Turned, Typing, Way,
-        Written,
+        Written, Zoom,
     },
     face::Band,
     picking::Listed,
@@ -47,8 +48,6 @@ const TOLD_ROW: f32 = 50.0;
 const CONTROL: f32 = 28.0;
 const ICON: f32 = 14.0;
 const PICTURE: f32 = 20.0;
-const HIGH_LINE: f32 = 40.0;
-const PICTURE_OF_A_HIGH_LINE: f32 = 26.0;
 const ASIDE: f32 = 11.0;
 const ASIDE_IN_A_SIGN: f32 = 7.0;
 const BEFORE_THE_TEXT: f32 = 6.0;
@@ -117,6 +116,24 @@ pub struct Look<'a> {
     pub raised: Option<&'static str>,
     pub canvases: &'a Canvases,
     pub bar_held: Option<BarOf>,
+    pub widened: Option<(Widened, f32)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Widened {
+    Aside,
+    Column(usize),
+}
+
+#[derive(Clone)]
+pub struct Widening<M> {
+    pub of: Widened,
+    pub from: f32,
+    pub faces: f32,
+    pub wide: f32,
+    pub least: f32,
+    pub most: f32,
+    pub resized: Turned<M, Option<f32>>,
 }
 
 #[derive(Clone)]
@@ -165,7 +182,9 @@ pub enum Deed<M> {
     Pick {
         list: u64,
         at: usize,
+        grabs: Option<Rect>,
     },
+    Widen(Widening<M>),
     OpenTheMenu,
     Offer(Offers<M>),
     Raise(&'static str),
@@ -201,6 +220,7 @@ pub struct Page<M> {
     pub regions: Vec<Region>,
     pub easels: Vec<(u64, Easel)>,
     pub marks: Vec<(String, Rect)>,
+    pub zooms: Vec<(Rect, Turned<M, Zoom>)>,
     pub scrolled: f32,
     pub most: f32,
     pub bar: Option<Bar>,
@@ -220,6 +240,9 @@ struct Pen<'a, 'b, M> {
     regions: Vec<Region>,
     easels: Vec<(u64, Easel)>,
     marks: Vec<(String, Rect)>,
+    zooms: Vec<(Rect, Turned<M, Zoom>)>,
+    is_in_a_table: bool,
+    is_dimmed: bool,
     targets: Vec<Target<M>>,
 }
 
@@ -231,6 +254,7 @@ impl<M> Default for Page<M> {
             regions: Vec::new(),
             easels: Vec::new(),
             marks: Vec::new(),
+            zooms: Vec::new(),
             scrolled: 0.0,
             most: 0.0,
             bar: None,
@@ -312,13 +336,16 @@ impl<M: Clone> Page<M> {
             regions: Vec::new(),
             easels: Vec::new(),
             marks: Vec::new(),
+            zooms: Vec::new(),
+            is_in_a_table: false,
+            is_dimmed: false,
             targets: Vec::new(),
         };
 
         pen.draw(root, whole, 0);
 
         let (targets, regions) = (pen.targets, pen.regions);
-        let (easels, marks) = (pen.easels, pen.marks);
+        let (easels, marks, zooms) = (pen.easels, pen.marks, pen.zooms);
 
         on.clip_to(outer);
 
@@ -336,6 +363,7 @@ impl<M: Clone> Page<M> {
             regions,
             easels,
             marks,
+            zooms,
             scrolled,
             most,
             bar,
@@ -381,6 +409,13 @@ impl<M: Clone> Page<M> {
             .iter()
             .rfind(|(_, easel)| easel.view.holds(x, y))
             .map(|(who, easel)| (*who, easel))
+    }
+
+    pub fn zoom_at(&self, x: f32, y: f32) -> Option<&Turned<M, Zoom>> {
+        self.zooms
+            .iter()
+            .rfind(|(area, _)| area.holds(x, y))
+            .map(|(_, zoomed)| zoomed)
     }
 
     pub fn easel_of(&self, who: u64) -> Option<&Easel> {
@@ -498,7 +533,12 @@ impl<M: Clone> Page<M> {
         let reached: Vec<u64> = self
             .targets
             .iter()
-            .filter(|target| !matches!(target.deed, Deed::Nothing | Deed::Pick { .. }))
+            .filter(|target| {
+                !matches!(
+                    target.deed,
+                    Deed::Nothing | Deed::Pick { .. } | Deed::Widen(_)
+                )
+            })
             .map(|target| target.who)
             .collect();
         let last = reached.len().checked_sub(1)?;
@@ -534,7 +574,7 @@ impl<M: Clone> Page<M> {
         self.targets
             .iter()
             .find(|target| {
-                matches!(target.deed, Deed::Pick { list: of, at: place } if of == list && place == at)
+                matches!(target.deed, Deed::Pick { list: of, at: place, .. } if of == list && place == at)
             })
             .map(|target| target.who)
     }
@@ -818,6 +858,19 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.on.fill(rect.centered(rect.width, thin), line, 0.0);
             }
 
+            Element::Zooms(zoomed, inner) => {
+                self.draw(inner, rect, who);
+                self.zooms
+                    .push((rect.shared_with(&self.view), zoomed.clone()));
+            }
+
+            Element::Dimmed(inner) => {
+                let outer = std::mem::replace(&mut self.is_dimmed, true);
+
+                self.draw(inner, rect, who);
+                self.is_dimmed = outer;
+            }
+
             Element::Spread => {}
         }
     }
@@ -925,7 +978,11 @@ impl<M: Clone> Pen<'_, '_, M> {
 
     fn deed_of(&self, means: Option<&M>, menu: Option<&Menus<M>>) -> Deed<M> {
         if let Some((list, at)) = self.picks {
-            return Deed::Pick { list, at };
+            return Deed::Pick {
+                list,
+                at,
+                grabs: None,
+            };
         }
 
         match (self.raises, means, menu) {
@@ -1006,10 +1063,11 @@ impl<M: Clone> Pen<'_, '_, M> {
 
     fn draw_many(&mut self, many: &Many<M>, rect: Rect, who: u64) {
         let between = self.on.of(BETWEEN_ITEMS);
+        let below = if many.is_a_table { 0.0 } else { between };
         let (columns, wide) = columns_of(many, rect.width, self.on.measure);
         let tall = self.on.of(many.tall);
 
-        let step = tall + between;
+        let step = tall + below;
         let first = ((self.view.y - rect.y) / step).floor().max(1.0) as usize - 1;
         let last = ((self.view.bottom() - rect.y) / step).ceil().max(0.0) as usize + 1;
 
@@ -1032,17 +1090,39 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.target(who, whole, Deed::Picks(listed), picks.menu.clone());
         }
 
+        let shown = first * columns..many.count.min(last * columns);
+        let chosen = many.picks.as_ref().map(|picks| &picks.chosen);
+        let standing = chosen.and_then(|chosen| {
+            let is_led_to =
+                self.look.is_led_by_keys && self.look.focused == Some(who) && !shown.is_empty();
+
+            chosen.stands_at().filter(|_| is_led_to)
+        });
+
+        if many.is_a_table
+            && let Some(chosen) = chosen
+        {
+            let runs = chosen.runs_within(shown.clone());
+
+            self.draw_the_bands(runs, rect, step, (shown.start, shown.end));
+        }
+
+        let stretched = self
+            .look
+            .band
+            .filter(|band| band.list == who)
+            .and_then(|band| band.shown())
+            .map(|band| band.moved(rect.x, rect.y));
+        let (accent, rounded) = (self.on.wear.accent, self.on.of(3.0));
+
+        if let Some(band) = stretched {
+            self.on.faded(band, accent, 0.08, rounded);
+        }
+
         let outer = self.picks;
-        let is_lit = |place: usize, cell: Rect, pen: &Self| {
-            let is_chosen = many
-                .picks
-                .as_ref()
-                .is_some_and(|picks| picks.chosen.holds(place));
+        let was_in_a_table = std::mem::replace(&mut self.is_in_a_table, many.is_a_table);
 
-            is_chosen || pen.is_pointed(cell)
-        };
-
-        for place in first * columns..many.count.min(last * columns) {
+        for place in shown {
             let cell = Rect::new(
                 (rect.x + (place % columns) as f32 * (wide + between)).round(),
                 (rect.y + (place / columns) as f32 * step).round(),
@@ -1050,173 +1130,21 @@ impl<M: Clone> Pen<'_, '_, M> {
                 tall,
             );
 
-            let is_beside_a_lit_one = || {
-                is_lit(place, cell, self) || is_lit(place + columns, cell.moved(0.0, step), self)
-            };
-
-            if many.is_ruled && place + columns < many.count && !is_beside_a_lit_one() {
-                let (thin, line) = (self.on.thin(), self.on.wear.line);
-                let below = Rect {
-                    y: cell.bottom() + (between / 2.0).floor(),
-                    height: thin,
-                    ..cell
-                };
-
-                self.on.fill(below, line, 0.0);
-            }
-
             self.picks = many.picks.as_ref().map(|_| (who, place)).or(outer);
             self.draw(&(many.made)(place), cell, named((who, place)));
+
+            if standing == Some(place) {
+                self.draw_standing_ring(cell);
+            }
         }
 
         self.picks = outer;
+        self.is_in_a_table = was_in_a_table;
 
-        if let Some(band) = self.look.band.filter(|band| band.list == who)
-            && let Some(shown) = band.shown()
-        {
-            let accent = self.on.wear.accent;
-            let (radius, thin) = (self.on.of(3.0), self.on.thin());
-            let shown = shown.moved(rect.x, rect.y);
+        if let Some(band) = stretched {
+            let thin = self.on.thin();
 
-            self.on.faded(shown, accent, 0.16, radius);
-            self.on.border(shown, accent, radius, thin);
-        }
-    }
-
-    fn draw_line(&mut self, line: &Line<M>, rect: Rect, who: u64) {
-        let deed = self.deed_of(line.means.as_ref(), line.menu.as_ref());
-
-        if self.is_seen(rect) {
-            let wear = *self.on.wear;
-            let radius = self.on.of(RADIUS);
-            let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
-            let over = mixed(self.behind, wear.raised, 0.8);
-            let chosen = mixed(self.behind, wear.accent, 0.18);
-
-            let behind = match (line.is_chosen, is_pointed) {
-                (true, _) => chosen,
-                (false, true) => over,
-                (false, false) => self.behind,
-            };
-
-            if line.is_chosen {
-                self.on.fill(rect, chosen, radius);
-            }
-
-            self.on.glow(
-                ("line", who),
-                rect,
-                over,
-                radius,
-                is_pointed && !line.is_chosen,
-            );
-
-            let aside = self.on.of(ASIDE);
-            let side = if rect.height < self.on.of(HIGH_LINE) {
-                self.on.of(PICTURE)
-            } else {
-                self.on.of(PICTURE_OF_A_HIGH_LINE)
-            };
-
-            let picture = Rect {
-                x: rect.x + aside,
-                width: side,
-                ..rect
-            };
-
-            if let Some(drawn) = &line.picture {
-                self.on.picture(picture.centered(side, side), drawn);
-            } else {
-                self.on
-                    .icon_within(picture, ICON, line.icon, wear.accent_ink, behind);
-            }
-
-            let mut right = rect.right() - aside;
-
-            for column in line.columns.iter().rev() {
-                let wide = self.on.of(column.wide);
-                let told = Rect {
-                    x: right - wide,
-                    width: (wide - aside).max(0.0),
-                    ..rect
-                };
-
-                self.on
-                    .left(told, &column.text, Ink::of(wear.faint, behind).small());
-                right -= wide;
-            }
-
-            let left = picture.right() + aside * 0.7;
-            let name = Rect {
-                x: left,
-                width: (right - left - aside).max(0.0),
-                ..rect
-            };
-            let ink = Ink::of(self.colour_of(line.tone), behind);
-
-            self.on.left(name, &line.text, ink);
-            self.ring(who, rect);
-        }
-
-        self.target(who, rect, deed, line.menu.clone());
-    }
-
-    fn draw_the_heads(&mut self, heads: &[Head<M>], rect: Rect, who: u64) {
-        let wear = *self.on.wear;
-        let aside = self.on.of(ASIDE);
-        let radius = self.on.of(RADIUS);
-        let mut right = rect.right() - aside;
-        let thin = self.on.thin();
-
-        self.on.fill(
-            Rect {
-                y: rect.bottom() + self.on.of(BETWEEN) / 2.0,
-                height: thin,
-                ..rect
-            },
-            wear.line,
-            0.0,
-        );
-
-        for (place, head) in heads.iter().enumerate().rev() {
-            let who = named((who, place));
-            let wide = head
-                .wide
-                .map_or(right - rect.x - aside, |wide| self.on.of(wide));
-            let part = Rect {
-                x: right - wide,
-                width: wide,
-                ..rect
-            };
-            let around = Rect {
-                x: part.x - aside * 0.5,
-                ..part
-            };
-            let is_pointed = self.is_pointed(around);
-            let behind = if is_pointed { wear.raised } else { self.behind };
-            let ink = Ink::of(wear.faint, behind).small();
-
-            self.on
-                .glow(("head", who), around, wear.raised, radius, is_pointed);
-
-            let written = self
-                .on
-                .left(part, &head.text, ink.bold_if(head.is_falling.is_some()));
-
-            if let Some(is_falling) = head.is_falling {
-                let icon = if is_falling { Icon::Down } else { Icon::Up };
-                let mark = Rect {
-                    x: part.x + written + self.on.of(5.0),
-                    width: self.on.of(10.0),
-                    ..part
-                };
-
-                self.on.icon_within(mark, 9.0, icon, wear.faint, behind);
-            }
-
-            self.target(who, around, Deed::Say(head.means.clone()), None);
-            self.ring(who, around);
-            right -= wide;
+            self.on.border(band, accent, rounded, thin);
         }
     }
 
@@ -1345,17 +1273,20 @@ impl<M: Clone> Pen<'_, '_, M> {
             let (side, above) = (self.on.of(cell.side), self.on.of(BETWEEN));
 
             let picture = Rect::new(rect.x, rect.y + above, rect.width, side);
+            let strength = self.strength(cell.is_chosen);
 
             if let Some(drawn) = &cell.picture {
-                self.on.picture(picture.centered(side, side), drawn);
+                self.draw_faded(picture.centered(side, side), drawn, strength);
             } else {
+                let ink = mixed(behind, wear.accent_ink, strength);
+
                 self.on
-                    .icon_within(picture, cell.side * 0.7, cell.icon, wear.accent_ink, behind);
+                    .icon_within(picture, cell.side * 0.7, cell.icon, ink, behind);
             }
 
             let height = line_height(Size::Small, self.on.measure);
             let aside = self.on.of(BEFORE_THE_TEXT);
-            let ink = Ink::of(self.colour_of(cell.tone), behind).small();
+            let ink = Ink::of(mixed(behind, self.colour_of(cell.tone), strength), behind).small();
             let (first, second) = in_two_lines(
                 &cell.name,
                 (rect.width - 2.0 * aside).max(1.0),
@@ -2263,6 +2194,8 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Marked(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
+        | Element::Zooms(_, inner)
+        | Element::Dimmed(inner)
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)
@@ -2377,6 +2310,8 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         | Element::Marked(_, inner)
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
+        | Element::Zooms(_, inner)
+        | Element::Dimmed(inner)
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)
@@ -2412,7 +2347,11 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Many(many) => {
             let (columns, _) = columns_of(many, width, measure);
             let rows = many.count.div_ceil(columns) as f32;
-            let between = measure.of(BETWEEN_ITEMS);
+            let between = if many.is_a_table {
+                0.0
+            } else {
+                measure.of(BETWEEN_ITEMS)
+            };
 
             (rows * (measure.of(many.tall) + between) - between).max(0.0)
         }
@@ -2756,6 +2695,7 @@ mod tests {
                 regions: &HashMap::new(),
                 canvases: &HashMap::new(),
                 band: None,
+                widened: None,
                 hung: None,
                 shuffled: None,
                 raised: None,

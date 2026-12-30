@@ -31,9 +31,16 @@ struct Asked {
     dress: Dress,
 }
 
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+enum Subject {
+    Icon(String),
+    Preview(PathBuf, i64),
+}
+
 #[derive(Debug, Default)]
 struct Kept {
     known: HashMap<Wanted, Option<Picture>>,
+    drawn_last: HashMap<Subject, Wanted>,
     previews: VecDeque<(Wanted, usize)>,
     bytes: usize,
 }
@@ -59,7 +66,22 @@ impl Asked {
     }
 }
 
+impl Wanted {
+    fn subject(&self) -> Subject {
+        match self {
+            Self::Icon { name, .. } => Subject::Icon(name.clone()),
+            Self::Preview { path, changed, .. } => Subject::Preview(path.clone(), *changed),
+        }
+    }
+}
+
 impl Kept {
+    fn meanwhile(&self, wanted: &Wanted) -> Option<Picture> {
+        let last = self.drawn_last.get(&wanted.subject())?;
+
+        self.known.get(last)?.clone()
+    }
+
     fn make_room(&mut self) {
         const MOST_BYTES: usize = 192 << 20;
 
@@ -101,10 +123,13 @@ impl Pictures {
 
         if asked.dress != dress {
             asked.dress = dress;
-            self.kept
-                .borrow_mut()
-                .known
+
+            let mut kept = self.kept.borrow_mut();
+
+            kept.known
                 .retain(|wanted, _| matches!(wanted, Wanted::Preview { .. }));
+            kept.drawn_last
+                .retain(|subject, _| matches!(subject, Subject::Preview(..)));
         }
     }
 
@@ -114,8 +139,10 @@ impl Pictures {
         let mut kept = self.kept.borrow_mut();
 
         if let Some(picture) = kept.known.get(&wanted) {
-            return picture.clone();
+            return picture.clone().or_else(|| kept.meanwhile(&wanted));
         }
+
+        let meanwhile = kept.meanwhile(&wanted);
 
         kept.known.insert(wanted.clone(), None);
 
@@ -134,7 +161,7 @@ impl Pictures {
         }
 
         self.asked.1.notify_all();
-        None
+        meanwhile
     }
 
     pub fn learn(&self, wanted: Wanted, picture: Option<Picture>) {
@@ -145,6 +172,10 @@ impl Pictures {
 
             kept.previews.push_back((wanted.clone(), bytes));
             kept.bytes += bytes;
+        }
+
+        if picture.is_some() {
+            kept.drawn_last.insert(wanted.subject(), wanted.clone());
         }
 
         kept.known.insert(wanted, picture);
@@ -282,6 +313,35 @@ mod tests {
         });
 
         assert_eq!(pictures.of(icon), None);
+    }
+
+    #[test]
+    fn an_icon_wanted_at_a_new_size_is_shown_at_the_old_one_until_it_is_drawn() {
+        let pictures = Pictures::default();
+        let icon = |side| Wanted::Icon {
+            name: "folder".to_owned(),
+            side,
+        };
+        let drawn = |side| {
+            Pixels::clear(Size {
+                width: side,
+                height: side,
+            })
+            .into()
+        };
+        let width = |wanted| pictures.of(wanted).map(|picture| picture.size.width);
+
+        assert_eq!(width(icon(1)), None);
+
+        pictures.learn(icon(1), Some(drawn(1)));
+
+        assert_eq!(width(icon(2)), Some(1));
+        assert_eq!(width(icon(2)), Some(1));
+        assert_eq!(pictures.asked.0.lock().icons.len(), 2);
+
+        pictures.learn(icon(2), Some(drawn(2)));
+
+        assert_eq!(width(icon(2)), Some(2));
     }
 
     #[test]

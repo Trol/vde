@@ -26,7 +26,7 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [S] `vde-files`: a share opened by a name without a password, which is taken for a guest now, and by the next address of a computer where the
   first does not answer.
 - [M] `vde-files`, `vde-settings` and `vde-launcher`: no disk or share is waited for while drawing or typing: what a file is, whether a folder is far away,
-  settings saved with every step of a slider, programs read anew each time.
+  settings saved with every step of a slider in `vde-settings`, programs read anew each time.
 - [S] `vde-files`: previews of pictures on shares only where they are small, as each is read whole now.
 
 ## 2. What programs may do
@@ -202,3 +202,4 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-files`: checksums among what is told of a file.
 - [S] `vde-files`: more in Properties: the version of a program and where it comes from, and who plays a song in MP4 or WAV.
 - [M] `vde-toolkit`: a dialog that is moved by its bar, or is a window of its own that stays while the window behind it is used.
+- [S] `vde-files`: a list that goes on while files are dragged to its upper or lower edge.

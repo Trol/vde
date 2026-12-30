@@ -520,6 +520,7 @@ impl<A: App> Face<A> {
                         regions: &self.regions,
                         canvases: &self.canvases,
                         band: None,
+                        widened: None,
                         hung: self.hung,
                         striking: self.striking,
                         shuffled: self.shuffled(),

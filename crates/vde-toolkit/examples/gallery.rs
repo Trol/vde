@@ -67,7 +67,7 @@ impl Gallery {
         let chosen = Rc::clone(&self.chosen);
 
         Element::Many(Many {
-            is_ruled: false,
+            is_a_table: false,
             count: MANY,
             wide: Some(84.0),
             tall: 96.0,
@@ -204,18 +204,23 @@ impl App for Gallery {
             .map(|(text, wide, is_falling)| Head {
                 text: text.to_owned(),
                 wide,
+                is_at_the_end: wide.is_some(),
                 is_falling,
                 means: Message::Greet,
+                resized: None,
+                menu: None,
             })
             .collect();
         let line = Element::Line(Line {
             icon: Icon::File,
             picture: None,
+            side: 20.0,
             text: "A line".to_owned(),
             tone: Tone::Plain,
             columns: vec![Column {
                 text: "12 kB".to_owned(),
                 wide: SIZE,
+                is_at_the_end: true,
             }],
             is_chosen: false,
             means: Some(Message::Greet),

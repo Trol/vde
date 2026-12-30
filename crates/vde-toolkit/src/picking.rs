@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, path::PathBuf, rc::Rc};
+use std::{ops::Range, path::PathBuf, rc::Rc};
 
 use vde_core::Picture;
 use vde_widgets::Rect;
@@ -10,6 +10,8 @@ pub enum Pick {
     Only(usize),
     Also(usize),
     UpTo(usize),
+    AlsoUpTo(usize),
+    Stand(usize),
     Within { items: Vec<usize>, keeps: bool },
     All,
     Nothing,
@@ -20,9 +22,12 @@ pub enum Pick {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Spans(Vec<Range<usize>>);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Chosen {
-    items: BTreeSet<usize>,
-    kept: Option<BTreeSet<usize>>,
+    items: Spans,
+    kept: Option<Spans>,
     from: Option<usize>,
     stands_at: Option<usize>,
 }
@@ -51,10 +56,83 @@ pub struct Listed<M> {
     pub picks: Picks<M>,
 }
 
+impl Spans {
+    fn of(range: Range<usize>) -> Self {
+        let mut spans = Self::default();
+
+        spans.add(range);
+        spans
+    }
+
+    fn these(items: impl IntoIterator<Item = usize>) -> Self {
+        let mut spans = Self::default();
+
+        for at in items {
+            spans.add(at..at + 1);
+        }
+
+        spans
+    }
+
+    fn at(&self, at: usize) -> Option<usize> {
+        let place = self.0.partition_point(|span| span.end <= at);
+
+        self.0
+            .get(place)
+            .is_some_and(|span| span.start <= at)
+            .then_some(place)
+    }
+
+    fn add(&mut self, range: Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+
+        let first = self.0.partition_point(|span| span.end < range.start);
+        let past = self.0.partition_point(|span| span.start <= range.end);
+        let merged = self.0[first..past].iter().fold(range, |merged, span| {
+            merged.start.min(span.start)..merged.end.max(span.end)
+        });
+
+        self.0.splice(first..past, [merged]);
+    }
+
+    fn remove(&mut self, at: usize) -> bool {
+        let Some(place) = self.at(at) else {
+            return false;
+        };
+        let span = self.0[place].clone();
+        let left = [span.start..at, at + 1..span.end];
+
+        self.0.splice(
+            place..=place,
+            left.into_iter().filter(|span| !span.is_empty()),
+        );
+        true
+    }
+
+    fn count(&self) -> usize {
+        self.0.iter().map(ExactSizeIterator::len).sum()
+    }
+
+    fn items(&self) -> impl Iterator<Item = usize> {
+        self.0.iter().flat_map(Range::clone)
+    }
+
+    fn runs_within(&self, range: Range<usize>) -> impl Iterator<Item = Range<usize>> {
+        let first = self.0.partition_point(|span| span.end <= range.start);
+
+        self.0[first..]
+            .iter()
+            .take_while(move |span| span.start < range.end)
+            .cloned()
+    }
+}
+
 impl Chosen {
     pub fn only(at: usize) -> Self {
         Self {
-            items: BTreeSet::from([at]),
+            items: Spans::of(at..at + 1),
             kept: None,
             from: Some(at),
             stands_at: Some(at),
@@ -62,8 +140,8 @@ impl Chosen {
     }
 
     pub fn these(items: impl IntoIterator<Item = usize>) -> Self {
-        let items: BTreeSet<usize> = items.into_iter().collect();
-        let first = items.first().copied();
+        let items = Spans::these(items);
+        let first = items.items().next();
 
         Self {
             items,
@@ -74,19 +152,23 @@ impl Chosen {
     }
 
     pub fn holds(&self, at: usize) -> bool {
-        self.items.contains(&at)
+        self.items.at(at).is_some()
     }
 
     pub fn items(&self) -> impl Iterator<Item = usize> {
-        self.items.iter().copied()
+        self.items.items()
+    }
+
+    pub fn runs_within(&self, range: Range<usize>) -> impl Iterator<Item = Range<usize>> {
+        self.items.runs_within(range)
     }
 
     pub fn count(&self) -> usize {
-        self.items.len()
+        self.items.count()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
+        self.items.0.is_empty()
     }
 
     pub const fn stands_at(&self) -> Option<usize> {
@@ -95,7 +177,12 @@ impl Chosen {
 
     #[must_use]
     pub fn moved(&self, to: impl Fn(usize) -> Option<usize>) -> Self {
-        let moved = |items: &BTreeSet<usize>| items.iter().filter_map(|at| to(*at)).collect();
+        let moved = |spans: &Spans| {
+            let mut places: Vec<usize> = spans.items().filter_map(&to).collect();
+
+            places.sort_unstable();
+            Spans::these(places)
+        };
 
         Self {
             items: moved(&self.items),
@@ -112,12 +199,18 @@ impl Chosen {
                     if *keeps {
                         std::mem::take(&mut self.items)
                     } else {
-                        BTreeSet::new()
+                        Spans::default()
                     }
                 });
+                let mut chosen = kept.clone();
 
-                self.items = kept.iter().chain(items).copied().collect();
+                for at in items {
+                    chosen.add(*at..at + 1);
+                }
+
+                self.items = chosen;
                 self.stands_at = items.last().copied().or(self.stands_at);
+                self.from = self.from.or(items.first().copied());
                 return;
             }
 
@@ -126,24 +219,35 @@ impl Chosen {
             }
 
             Pick::Also(at) => {
-                if !self.items.remove(at) {
-                    self.items.insert(*at);
+                if !self.items.remove(*at) {
+                    self.items.add(*at..at + 1);
                 }
 
                 self.from = Some(*at);
                 self.stands_at = Some(*at);
             }
 
-            Pick::UpTo(at) => {
+            Pick::UpTo(at) | Pick::AlsoUpTo(at) => {
                 let from = self.from.unwrap_or(*at);
+                let span = from.min(*at)..from.max(*at) + 1;
 
-                self.items = (from.min(*at)..=from.max(*at)).collect();
+                if matches!(pick, Pick::UpTo(_)) {
+                    self.items = Spans::of(span);
+                } else {
+                    self.items.add(span);
+                }
+
                 self.from = Some(from);
                 self.stands_at = Some(*at);
             }
 
-            Pick::All => self.items = (0..count).collect(),
-            Pick::Nothing => self.items.clear(),
+            Pick::Stand(at) => {
+                self.from = Some(*at);
+                self.stands_at = Some(*at);
+            }
+
+            Pick::All => self.items = Spans::of(0..count),
+            Pick::Nothing => self.items = Spans::default(),
             Pick::Letter(_) | Pick::Out => {}
         }
 
@@ -176,6 +280,14 @@ impl<M> Listed<M> {
         (first * self.columns..self.count.min(last * self.columns))
             .filter(meets)
             .collect()
+    }
+
+    pub fn nearest_to(&self, (x, y): (f32, f32)) -> Option<usize> {
+        let last = self.count.checked_sub(1)?;
+        let place = |at: f32, step: f32| (at / step.max(1.0)).floor().max(0.0) as usize;
+        let across = place(x - self.rect.x, self.step.0).min(self.columns - 1);
+
+        Some((place(y - self.rect.y, self.step.1) * self.columns + across).min(last))
     }
 
     pub fn beside(&self, right: isize, down: isize) -> Option<usize> {
@@ -247,6 +359,69 @@ mod tests {
         );
         assert_eq!(after(&[Pick::All]).len(), 10);
         assert_eq!(after(&[Pick::All, Pick::Nothing]), []);
+    }
+
+    #[test]
+    fn ctrl_moves_the_standing_place_alone_and_ctrl_shift_adds_a_stretch() {
+        assert_eq!(after(&[Pick::Only(1), Pick::Stand(4)]), [1]);
+        assert_eq!(
+            after(&[Pick::Only(1), Pick::Stand(4), Pick::Also(4)]),
+            [1, 4]
+        );
+        assert_eq!(
+            after(&[Pick::Only(1), Pick::Also(4), Pick::AlsoUpTo(6)]),
+            [1, 4, 5, 6]
+        );
+        assert_eq!(
+            after(&[Pick::Only(5), Pick::Stand(2), Pick::UpTo(3)]),
+            [2, 3]
+        );
+    }
+
+    #[test]
+    fn a_hundred_thousand_chosen_are_one_stretch_and_one_can_be_taken_out_of_it() {
+        let mut chosen = Chosen::default();
+
+        chosen.take(&Pick::All, 100_000);
+
+        assert_eq!(chosen.items.0.len(), 1);
+        assert_eq!(chosen.count(), 100_000);
+
+        chosen.take(&Pick::Also(50_000), 100_000);
+
+        assert_eq!(chosen.items.0, [0..50_000, 50_001..100_000]);
+        assert!(!chosen.holds(50_000));
+        assert!(chosen.holds(49_999) && chosen.holds(99_999) && !chosen.holds(100_000));
+        assert_eq!(
+            chosen.runs_within(49_990..50_010).collect::<Vec<_>>(),
+            [0..50_000, 50_001..100_000]
+        );
+
+        chosen.take(&Pick::Also(50_000), 100_000);
+
+        assert_eq!(chosen.items.0.len(), 1);
+    }
+
+    #[test]
+    fn stretches_that_touch_become_one() {
+        let mut chosen = Chosen::these([5, 1, 3]);
+
+        assert_eq!(chosen.items.0, [1..2, 3..4, 5..6]);
+
+        chosen.take(&Pick::Also(2), 10);
+        chosen.take(&Pick::Also(4), 10);
+
+        assert_eq!(chosen.items.0, std::iter::once(1..6).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_item_nearest_to_a_point_is_found_inside_and_past_the_ends() {
+        let listed = listed(None);
+
+        assert_eq!(listed.nearest_to((10.0, 20.0)), Some(0));
+        assert_eq!(listed.nearest_to((120.0, 85.0)), Some(6));
+        assert_eq!(listed.nearest_to((900.0, 5000.0)), Some(9));
+        assert_eq!(listed.nearest_to((-50.0, -50.0)), Some(0));
     }
 
     #[test]

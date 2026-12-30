@@ -270,7 +270,7 @@ impl Start {
 
         Element::Many(match settings.start.arranged {
             Arranged::Grid => Many {
-                is_ruled: false,
+                is_a_table: false,
                 count: places.len(),
                 wide: Some(WIDE),
                 tall: SIDE + AROUND + TWO_LINES * share,
@@ -278,7 +278,7 @@ impl Start {
                 picks: None,
             },
             Arranged::List => Many {
-                is_ruled: false,
+                is_a_table: false,
                 count: places.len(),
                 wide: None,
                 tall: ROW * share.max(1.0),

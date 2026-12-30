@@ -81,7 +81,7 @@ pub struct Many<M> {
     pub count: usize,
     pub wide: Option<f32>,
     pub tall: f32,
-    pub is_ruled: bool,
+    pub is_a_table: bool,
     pub made: Rc<dyn Fn(usize) -> Element<M>>,
     pub picks: Option<Picks<M>>,
 }
@@ -90,12 +90,14 @@ pub struct Many<M> {
 pub struct Column {
     pub text: String,
     pub wide: f32,
+    pub is_at_the_end: bool,
 }
 
 #[derive(Clone)]
 pub struct Line<M> {
     pub icon: Icon,
     pub picture: Option<Picture>,
+    pub side: f32,
     pub text: String,
     pub tone: Tone,
     pub columns: Vec<Column>,
@@ -104,12 +106,15 @@ pub struct Line<M> {
     pub menu: Option<Menus<M>>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub struct Head<M> {
     pub text: String,
     pub wide: Option<f32>,
+    pub is_at_the_end: bool,
     pub is_falling: Option<bool>,
     pub means: M,
+    pub resized: Option<Turned<M, Option<f32>>>,
+    pub menu: Option<Menus<M>>,
 }
 
 #[derive(Clone)]
@@ -206,8 +211,21 @@ impl<M> Sign<M> {
 }
 
 #[derive(Clone)]
+pub struct Aside<M> {
+    pub view: Element<M>,
+    pub wide: Option<f32>,
+    pub resized: Turned<M, Option<f32>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zoom {
+    By(i32),
+    Usual,
+}
+
+#[derive(Clone)]
 pub struct Frame<M> {
-    pub aside: Option<Element<M>>,
+    pub aside: Option<Aside<M>>,
     pub head: Option<Element<M>>,
     pub body: Element<M>,
     pub foot: Option<Element<M>>,
@@ -526,6 +544,8 @@ pub enum Element<M> {
     Told(String, Box<Self>),
     Raises(&'static str, Box<Self>),
     Takes(Takes<M>, Box<Self>),
+    Zooms(Turned<M, Zoom>, Box<Self>),
+    Dimmed(Box<Self>),
     Stroked(Turned<M, Stroke>, Box<Self>),
     Marked(String, Box<Self>),
     Shuffled(String, Turned<M, Shuffle>, Box<Self>),
@@ -633,6 +653,8 @@ impl<M> fmt::Debug for Element<M> {
                 .field(below)
                 .field(&afloat.len())
                 .finish(),
+            Self::Zooms(_, inner) => formatter.debug_tuple("Zooms").field(inner).finish(),
+            Self::Dimmed(inner) => formatter.debug_tuple("Dimmed").field(inner).finish(),
             Self::Stroked(_, inner) => formatter.debug_tuple("Stroked").field(inner).finish(),
             Self::Marked(key, inner) => formatter
                 .debug_tuple("Marked")
@@ -893,6 +915,16 @@ impl<M> Element<M> {
         Self::Takes(Rc::new(files), Box::new(self))
     }
 
+    #[must_use]
+    pub fn zooms(self, zoomed: impl Fn(Zoom) -> M + 'static) -> Self {
+        Self::Zooms(Rc::new(zoomed), Box::new(self))
+    }
+
+    #[must_use]
+    pub fn dimmed(self) -> Self {
+        Self::Dimmed(Box::new(self))
+    }
+
     pub(crate) fn bare(&self) -> &Self {
         match self {
             Self::Told(_, inner)
@@ -901,6 +933,8 @@ impl<M> Element<M> {
             | Self::Takes(_, inner)
             | Self::Afloat(inner, _)
             | Self::Lettered(_, inner)
+            | Self::Zooms(_, inner)
+            | Self::Dimmed(inner)
             | Self::Shuffled(.., inner) => inner.bare(),
             _ => self,
         }
@@ -918,7 +952,9 @@ impl<M> Element<M> {
                     foot,
                 } = &**frame;
 
-                for part in [aside.as_ref(), head.as_ref(), Some(body), foot.as_ref()]
+                let aside = aside.as_ref().map(|aside| &aside.view);
+
+                for part in [aside, head.as_ref(), Some(body), foot.as_ref()]
                     .into_iter()
                     .flatten()
                 {
@@ -946,6 +982,8 @@ impl<M> Element<M> {
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
             | Self::Lettered(_, inner)
+            | Self::Zooms(_, inner)
+            | Self::Dimmed(inner)
             | Self::Shuffled(.., inner) => inner.each_part(done),
             _ => {}
         }

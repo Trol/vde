@@ -282,6 +282,20 @@ pub enum Sorted {
     Size,
     Kind,
     Changed,
+    Created,
+    Permissions,
+    Owner,
+}
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Detail {
+    Size,
+    Kind,
+    Changed,
+    Created,
+    Permissions,
+    Owner,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -298,6 +312,16 @@ pub struct Files {
     #[serde(rename = "previews")]
     pub shows_previews: bool,
     pub icon_size: u32,
+    pub row_size: u32,
+    pub sidebar: Option<u32>,
+    pub columns: Vec<Detail>,
+    pub column_widths: BTreeMap<Detail, u32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Preferences {
+    pub sidebar: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -400,6 +424,8 @@ pub struct Settings {
     pub files: Files,
     pub editor: Editor,
     pub pictures: Pictures,
+    #[serde(rename = "settings")]
+    pub preferences: Preferences,
 }
 
 impl Default for Day {
@@ -594,6 +620,10 @@ impl Default for Files {
             shows_hidden: false,
             shows_previews: true,
             icon_size: 64,
+            row_size: 26,
+            sidebar: None,
+            columns: vec![Detail::Size, Detail::Kind, Detail::Changed],
+            column_widths: BTreeMap::new(),
         }
     }
 }
@@ -602,8 +632,16 @@ impl Files {
     pub const SMALLEST: u32 = 32;
     pub const LARGEST: u32 = 256;
 
+    pub const SMALLEST_IN_A_ROW: u32 = 16;
+    pub const LARGEST_IN_A_ROW: u32 = 64;
+
     pub fn icon(&self) -> u32 {
         self.icon_size.clamp(Self::SMALLEST, Self::LARGEST)
+    }
+
+    pub fn icon_in_a_row(&self) -> u32 {
+        self.row_size
+            .clamp(Self::SMALLEST_IN_A_ROW, Self::LARGEST_IN_A_ROW)
     }
 }
 
@@ -829,6 +867,7 @@ impl Default for Settings {
             files: Files::default(),
             editor: Editor::default(),
             pictures: Pictures::default(),
+            preferences: Preferences::default(),
         }
     }
 }

@@ -11,6 +11,16 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("how files are shown could not be remembered")]
+    ViewNotKept {
+        #[source]
+        source: Box<vde_toolkit::config::Error>,
+    },
+    #[error("the order of this folder could not be remembered")]
+    OrdersNotKept {
+        #[source]
+        source: io::Error,
+    },
     #[error("what is to be chosen was not understood")]
     NotAsked {
         #[source]

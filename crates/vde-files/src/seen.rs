@@ -1,8 +1,9 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -11,6 +12,8 @@ use vde_toolkit::{Chosen, Pick, config};
 use vde_work::{Entry, Folder, title_of};
 
 use crate::choosing::Only;
+
+pub const ORDERED_AT_ONCE: usize = 4000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -30,9 +33,29 @@ pub struct Asked {
 
 #[derive(Clone, Debug, Default)]
 pub struct Listing {
-    pub folder: Rc<Folder>,
+    pub folder: Arc<Folder>,
     pub order: Rc<Vec<usize>>,
     pub chosen: Rc<Chosen>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Recipe {
+    by: config::Files,
+    sought: String,
+    only: Option<Arc<Only>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Ready {
+    recipe: Recipe,
+    order: Vec<usize>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Job {
+    pub number: u64,
+    pub folder: Arc<Folder>,
+    pub recipe: Recipe,
 }
 
 #[derive(Debug)]
@@ -40,7 +63,8 @@ pub struct Seen {
     pub listing: Listing,
     pub sought: Option<String>,
     pub asked: Option<Asked>,
-    pub only: Option<Rc<Only>>,
+    pub only: Option<Arc<Only>>,
+    arranging: u64,
     before: Vec<PathBuf>,
     after: Vec<PathBuf>,
     letters: String,
@@ -72,11 +96,35 @@ impl Listing {
             .find(|entry| Some(entry.name.as_os_str()) == name)
             .map_or_else(|| mimes.of_a_file(path), |entry| entry.kind.clone())
     }
+}
 
-    fn named(&self) -> Vec<OsString> {
-        (0..self.order.len())
-            .filter_map(|place| Some(self.entry(place)?.name.clone()))
-            .collect()
+impl PartialEq for Recipe {
+    fn eq(&self, other: &Self) -> bool {
+        let is_only_alike = match (&self.only, &other.only) {
+            (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+            (one, other) => one.is_none() && other.is_none(),
+        };
+
+        self.by == other.by && self.sought == other.sought && is_only_alike
+    }
+}
+
+impl Recipe {
+    pub fn order(&self, folder: &Folder) -> Vec<usize> {
+        let mut order = folder.order(&self.by, &self.sought);
+
+        if let Some(only) = &self.only {
+            order.retain(|at| only.takes(&folder.entries[*at]));
+        }
+
+        order
+    }
+
+    pub fn ready(self, folder: &Folder) -> Ready {
+        Ready {
+            order: self.order(folder),
+            recipe: self,
+        }
     }
 }
 
@@ -84,7 +132,7 @@ impl Seen {
     pub fn at(path: PathBuf) -> Self {
         Self {
             listing: Listing {
-                folder: Rc::new(Folder {
+                folder: Arc::new(Folder {
                     path,
                     ..Folder::default()
                 }),
@@ -93,6 +141,7 @@ impl Seen {
             sought: None,
             asked: None,
             only: None,
+            arranging: 0,
             before: Vec::new(),
             after: Vec::new(),
             letters: String::new(),
@@ -150,9 +199,10 @@ impl Seen {
         }
     }
 
-    pub fn take(&mut self, folder: Folder, by: &config::Files) {
+    #[must_use]
+    pub fn take(&mut self, folder: Folder, ready: Option<Ready>, by: &config::Files) -> bool {
         let Some(asked) = self.asked.take() else {
-            return;
+            return false;
         };
         let left = self.listing.folder.path.clone();
         let is_another = left != folder.path;
@@ -180,27 +230,54 @@ impl Seen {
 
         if is_another {
             self.sought = None;
-            self.listing = Listing {
-                folder: Rc::new(folder),
-                ..Listing::default()
-            };
-            self.arrange(by);
-        } else {
-            let names = self.listing.named();
-
-            self.listing.folder = Rc::new(folder);
-            self.arrange_keeping(&names, by);
+            self.listing = Listing::default();
         }
 
+        let recipe = self.recipe(by, &folder.path);
+        let is_large = folder.entries.len() > ORDERED_AT_ONCE;
+        let (order, is_out_of_order) = match ready {
+            Some(ready) if ready.recipe == recipe => (ready.order, false),
+            Some(ready) if is_large => (ready.order, true),
+            _ => (recipe.order(&folder), false),
+        };
+
+        self.arranging += 1;
+        self.lay(Arc::new(folder), order);
         self.choose(&asked.chooses);
+        is_out_of_order
+    }
+
+    pub fn recipe(&self, by: &config::Files, path: &Path) -> Recipe {
+        let is_the_same = path == self.path();
+
+        Recipe {
+            by: config::Files {
+                sorted: by.sorted,
+                is_falling: by.is_falling,
+                puts_folders_first: by.puts_folders_first,
+                shows_hidden: by.shows_hidden,
+                ..config::Files::default()
+            },
+            sought: self
+                .sought
+                .clone()
+                .filter(|_| is_the_same)
+                .unwrap_or_default(),
+            only: self.only.clone(),
+        }
     }
 
     pub fn choose(&mut self, names: &[OsString]) {
+        if names.is_empty() {
+            return;
+        }
+
+        let names: HashSet<&OsStr> = names.iter().map(OsString::as_os_str).collect();
         let places: Vec<usize> = (0..self.listing.order.len())
             .filter(|place| {
                 self.listing
                     .entry(*place)
-                    .is_some_and(|entry| names.contains(&entry.name))
+                    .is_some_and(|entry| names.contains(entry.name.as_os_str()))
             })
             .collect();
 
@@ -209,38 +286,70 @@ impl Seen {
         }
     }
 
-    pub fn arrange(&mut self, by: &config::Files) {
-        let names = self.listing.named();
+    #[must_use]
+    pub fn arrange(&mut self, by: &config::Files) -> Option<Job> {
+        let recipe = self.recipe(by, self.path());
+        let folder = Arc::clone(&self.listing.folder);
 
-        self.arrange_keeping(&names, by);
-    }
+        self.arranging += 1;
 
-    fn arrange_keeping(&mut self, names: &[OsString], by: &config::Files) {
-        let mut order = self
-            .listing
-            .folder
-            .order(by, self.sought.as_deref().unwrap_or_default());
-
-        if let Some(only) = &self.only {
-            order.retain(|at| only.takes(&self.listing.folder.entries[*at]));
+        if folder.entries.len() > ORDERED_AT_ONCE {
+            return Some(Job {
+                number: self.arranging,
+                folder,
+                recipe,
+            });
         }
 
-        let places: HashMap<&OsStr, usize> = if self.listing.chosen.stands_at().is_none() {
-            HashMap::new()
-        } else {
-            order
-                .iter()
-                .enumerate()
-                .map(|(place, at)| (self.listing.folder.entries[*at].name.as_os_str(), place))
-                .collect()
-        };
-        let chosen = self
-            .listing
-            .chosen
-            .moved(|place| places.get(names.get(place)?.as_os_str()).copied());
+        let order = recipe.order(&folder);
 
-        self.listing.chosen = Rc::new(chosen);
+        self.lay(folder, order);
+        None
+    }
+
+    pub fn ordered(&mut self, number: u64, order: Vec<usize>) {
+        if number == self.arranging {
+            self.lay(Arc::clone(&self.listing.folder), order);
+        }
+    }
+
+    fn lay(&mut self, folder: Arc<Folder>, order: Vec<usize>) {
+        let before = &self.listing;
+
+        if before.chosen.stands_at().is_some() || !before.chosen.is_empty() {
+            let mut place_of = vec![None; folder.entries.len()];
+
+            for (place, at) in order.iter().enumerate() {
+                place_of[*at] = Some(place);
+            }
+
+            let is_the_same_reading = Arc::ptr_eq(&before.folder, &folder);
+            let named: HashMap<&OsStr, usize> = if is_the_same_reading {
+                HashMap::new()
+            } else {
+                folder
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(at, entry)| (entry.name.as_os_str(), at))
+                    .collect()
+            };
+            let chosen = before.chosen.moved(|place| {
+                let at = *before.order.get(place)?;
+                let at = if is_the_same_reading {
+                    at
+                } else {
+                    *named.get(before.folder.entries.get(at)?.name.as_os_str())?
+                };
+
+                place_of.get(at).copied().flatten()
+            });
+
+            self.listing.chosen = Rc::new(chosen);
+        }
+
         self.listing.order = Rc::new(order);
+        self.listing.folder = folder;
     }
 
     pub fn keep_only(&mut self, place: Option<usize>) {
@@ -320,7 +429,7 @@ mod tests {
     use vde_toolkit::{Pick, config::Files};
     use vde_work::{Entry, Folder};
 
-    use super::{Seen, Step};
+    use super::{ORDERED_AT_ONCE, Seen, Step};
 
     fn folder(path: &str, names: &[&str]) -> Folder {
         Folder {
@@ -335,7 +444,7 @@ mod tests {
 
     fn go(seen: &mut Seen, path: &str, names: &[&str]) {
         seen.ask(PathBuf::from(path), Step::Onward, 0);
-        seen.take(folder(path, names), &Files::default());
+        assert!(!seen.take(folder(path, names), None, &Files::default()));
     }
 
     fn chosen(seen: &Seen) -> Vec<PathBuf> {
@@ -354,7 +463,7 @@ mod tests {
 
         assert!(seen.step(Step::Back, 1));
 
-        seen.take(folder("/a", &["b"]), &Files::default());
+        assert!(!seen.take(folder("/a", &["b"]), None, &Files::default()));
 
         assert!(seen.can_go(Step::Back));
         assert!(seen.can_go(Step::Forward));
@@ -373,9 +482,53 @@ mod tests {
 
         assert!(seen.step(Step::Again, 1));
 
-        seen.take(folder("/a", &["a", "b", "c"]), &Files::default());
+        assert!(!seen.take(folder("/a", &["a", "b", "c"]), None, &Files::default()));
 
         assert_eq!(chosen(&seen), [PathBuf::from("/a/c")]);
+    }
+
+    #[test]
+    fn what_is_chosen_stays_chosen_when_it_is_sorted_the_other_way() {
+        let mut seen = Seen::at(PathBuf::from("/"));
+        let other_way = Files {
+            is_falling: true,
+            ..Files::default()
+        };
+
+        go(&mut seen, "/a", &["b", "c", "d"]);
+        seen.pick(&Pick::Only(0), Instant::now());
+
+        assert!(seen.arrange(&other_way).is_none());
+        assert_eq!(seen.listing.chosen.stands_at(), Some(2));
+        assert_eq!(chosen(&seen), [PathBuf::from("/a/b")]);
+    }
+
+    #[test]
+    fn a_large_folder_is_sorted_elsewhere_and_an_order_that_came_late_is_dropped() {
+        let mut seen = Seen::at(PathBuf::from("/"));
+        let names: Vec<String> = (0..=ORDERED_AT_ONCE).map(|n| n.to_string()).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let other_way = Files {
+            is_falling: true,
+            ..Files::default()
+        };
+
+        go(&mut seen, "/a", &names);
+        seen.pick(&Pick::Only(0), Instant::now());
+
+        let late = seen.arrange(&other_way).unwrap();
+        let job = seen.arrange(&other_way).unwrap();
+
+        assert_eq!(seen.listing.chosen.stands_at(), Some(0));
+
+        seen.ordered(late.number, late.recipe.order(&late.folder));
+
+        assert_eq!(seen.listing.chosen.stands_at(), Some(0));
+
+        seen.ordered(job.number, job.recipe.order(&job.folder));
+
+        assert_eq!(seen.listing.chosen.stands_at(), Some(ORDERED_AT_ONCE));
+        assert_eq!(chosen(&seen), [PathBuf::from("/a/0")]);
     }
 
     #[test]

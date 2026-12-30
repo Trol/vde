@@ -99,7 +99,9 @@ impl Files {
                     .map(|(tab, _)| *tab);
 
                 match (tab, read) {
-                    (Some(tab), Ok(folder)) => self.take(tab, number, &Ok(folder), desk),
+                    (Some(tab), Ok(folder)) => {
+                        self.take(tab, number, Arc::new(Ok(folder)), None, desk);
+                    }
 
                     (Some(tab), Err(trouble)) => {
                         if let Some(seen) = self.seen.get_mut(&tab) {

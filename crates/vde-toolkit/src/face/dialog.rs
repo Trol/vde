@@ -168,6 +168,7 @@ impl<A: App> Face<A> {
                 shuffled: self.shuffled(),
                 bar_held: self.bar_held(),
                 raised: None,
+                widened: None,
             },
             on,
         );

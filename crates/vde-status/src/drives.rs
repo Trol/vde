@@ -44,6 +44,10 @@ pub struct Drive {
     pub make: Make,
     pub is_locked: bool,
     pub at: Option<PathBuf>,
+    pub device: PathBuf,
+    pub format: String,
+    pub label: String,
+    pub is_read_only: bool,
     block: OwnedObjectPath,
     whole: Option<OwnedObjectPath>,
     locked_by: Option<OwnedObjectPath>,
@@ -69,6 +73,7 @@ enum Ask {
     Open(Drive),
     Unlock(Drive, Secret),
     LetGo(Drive),
+    Rename(Drive, String),
     Changed,
     Lost,
 }
@@ -93,11 +98,26 @@ impl Drives {
     pub fn let_go(&self, drive: Drive) {
         let _ = self.asks.send(Ask::LetGo(drive));
     }
+
+    pub fn rename(&self, drive: Drive, label: String) {
+        let _ = self.asks.send(Ask::Rename(drive, label));
+    }
 }
 
 impl Drive {
     pub fn can_be_let_go(&self) -> bool {
         self.at.is_some() || self.can_be_ejected || self.can_be_turned_off
+    }
+
+    pub fn can_be_renamed(&self) -> bool {
+        const WHILE_OPEN: [&str; 4] = ["ext2", "ext3", "ext4", "btrfs"];
+        const ONLY_WHILE_CLOSED: [&str; 5] = ["vfat", "exfat", "ntfs", "xfs", "f2fs"];
+
+        let format = self.format.as_str();
+        let is_taken = WHILE_OPEN.contains(&format)
+            || self.at.is_none() && ONLY_WHILE_CLOSED.contains(&format);
+
+        is_taken && !self.is_read_only && !self.is_locked
     }
 
     fn all_in(objects: &Objects) -> Vec<Self> {
@@ -176,6 +196,15 @@ impl Drive {
             },
             is_locked,
             at: places.and_then(|places| places.into_iter().next()),
+            device: ["PreferredDevice", "Device"]
+                .into_iter()
+                .filter_map(|key| taken::<Vec<u8>>(block, key))
+                .map(path_of_bytes)
+                .find(|device| !device.as_os_str().is_empty())
+                .unwrap_or_default(),
+            format: taken(block, "IdType").unwrap_or_default(),
+            label: taken(block, "IdLabel").unwrap_or_default(),
+            is_read_only: taken(block, "ReadOnly").unwrap_or(false),
             block: path.clone(),
             whole,
             locked_by,
@@ -197,11 +226,13 @@ fn places_of(filesystem: &Said) -> Vec<PathBuf> {
     taken::<Vec<Vec<u8>>>(filesystem, "MountPoints")
         .unwrap_or_default()
         .into_iter()
-        .map(|mut bytes| {
-            bytes.retain(|byte| *byte != 0);
-            PathBuf::from(OsString::from_vec(bytes))
-        })
+        .map(path_of_bytes)
         .collect()
+}
+
+fn path_of_bytes(mut bytes: Vec<u8>) -> PathBuf {
+    bytes.retain(|byte| *byte != 0);
+    PathBuf::from(OsString::from_vec(bytes))
 }
 
 fn keep_up<T: Fn(OfADrive) -> bool + Send + Sync + 'static>(
@@ -310,6 +341,17 @@ impl Ask {
                 Ok(OfADrive::LetGo(drive))
             }
 
+            Self::Rename(drive, label) => {
+                asked_of(
+                    connection,
+                    &drive.block,
+                    (FILESYSTEM, "SetLabel"),
+                    &(label.as_str(), Options::new()),
+                )
+                .await?;
+                Ok(OfADrive::Failed(String::new()))
+            }
+
             Self::Changed | Self::Lost => Ok(OfADrive::Failed(String::new())),
         }
     }
@@ -415,8 +457,9 @@ fn why(error: &zbus::Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, os::unix::net::UnixStream, path::PathBuf, thread};
+    use std::{collections::HashMap, os::unix::net::UnixStream, path::PathBuf, sync::Arc, thread};
 
+    use parking_lot::Mutex;
     use vde_core::Secret;
     use zbus::{
         Guid, OwnedObjectPath, OwnedVariant, Variant, block_on, connection::Builder, interface,
@@ -458,6 +501,10 @@ mod tests {
             make: Make::Stick,
             is_locked: true,
             at: None,
+            device: PathBuf::new(),
+            format: String::new(),
+            label: String::new(),
+            is_read_only: false,
             block: path("/secret"),
             whole: None,
             locked_by: None,
@@ -491,6 +538,10 @@ mod tests {
             make: Make::Stick,
             is_locked: true,
             at: None,
+            device: PathBuf::new(),
+            format: String::new(),
+            label: String::new(),
+            is_read_only: false,
             block: path("/secret"),
             whole: None,
             locked_by: None,
@@ -546,6 +597,54 @@ mod tests {
             ENCRYPTED.to_owned(),
             said(vec![("CleartextDevice", path(open).into_inner().into())]),
         )
+    }
+
+    struct RenamedFilesystem(Arc<Mutex<String>>);
+
+    #[interface(name = "org.freedesktop.UDisks2.Filesystem")]
+    impl RenamedFilesystem {
+        fn set_label(&self, label: String, _options: HashMap<String, OwnedVariant>) {
+            *self.0.lock() = label;
+        }
+    }
+
+    #[test]
+    fn a_drive_is_renamed_by_udisks_and_only_where_its_file_system_lets_it() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let heard = Arc::new(Mutex::new(String::new()));
+        let filesystem = RenamedFilesystem(Arc::clone(&heard));
+        let server = thread::spawn(move || {
+            let served = Builder::unix_stream(theirs)
+                .server(Guid::generate())
+                .p2p()
+                .serve_at("/stick", filesystem);
+
+            block_on(served.build()).unwrap()
+        });
+        let client = block_on(Builder::unix_stream(ours).p2p().build()).unwrap();
+        let _server = server.join().unwrap();
+        let objects: Objects = HashMap::from([(
+            path("/stick"),
+            HashMap::from([block("Old", "/", false), mounted(&["/run/media/stick"])]),
+        )]);
+        let mut drive = Drive::all_in(&objects).remove(0);
+
+        for (format, is_mounted, is_taken) in [
+            ("ext4", true, true),
+            ("btrfs", true, true),
+            ("vfat", true, false),
+            ("vfat", false, true),
+            ("iso9660", false, false),
+        ] {
+            drive.format = format.to_owned();
+            drive.at = is_mounted.then(|| PathBuf::from("/run/media/stick"));
+
+            assert_eq!(drive.can_be_renamed(), is_taken, "{format} {is_mounted}");
+        }
+
+        block_on(Ask::Rename(drive, "New".to_owned()).done(&client)).unwrap();
+
+        assert_eq!(*heard.lock(), "New");
     }
 
     #[test]

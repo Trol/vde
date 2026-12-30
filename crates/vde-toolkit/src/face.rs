@@ -24,6 +24,7 @@ use vde_widgets::{
 
 use self::{
     editor::{Clicked, Unit, is_for_an_editor},
+    picking::Laid,
     rising::{Hint, Open},
 };
 pub use self::{picking::Band, rising::Rise};
@@ -33,7 +34,7 @@ use crate::{
     editor::Viewports,
     element::{Dialog, Element, ShownField},
     extent::Extent,
-    page::{AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions},
+    page::{AROUND, BarOf, Canvases, Deed, Field, Fields, Look, Page, Regions, Widened},
 };
 
 #[derive(Clone, Debug)]
@@ -62,6 +63,17 @@ enum Holding {
         from: (f32, f32),
     },
     Band(Band),
+    Widen {
+        who: u64,
+        of: Widened,
+        from: f32,
+        faces: f32,
+        aside: f32,
+        least: f32,
+        most: f32,
+        began: f32,
+        wide: f32,
+    },
     Bar {
         of: BarOf,
         aside: f32,
@@ -184,6 +196,9 @@ pub struct Face<A: App> {
     is_let_go: bool,
     moves: Vec<(Instant, f32)>,
     steps_at: Option<Instant>,
+    edge_due: Option<Instant>,
+    zoomed_by: f64,
+    laid: HashMap<String, Laid>,
     pub(crate) is_stale: bool,
     is_unseen: bool,
     is_risen_unseen: bool,
@@ -291,6 +306,9 @@ impl<A: App> Face<A> {
             is_let_go: false,
             moves: Vec::new(),
             steps_at: None,
+            edge_due: None,
+            zoomed_by: 0.0,
+            laid: HashMap::new(),
             is_stale: true,
             is_unseen: true,
             is_risen_unseen: false,
@@ -379,6 +397,13 @@ impl<A: App> Face<A> {
         }
     }
 
+    const fn widened(&self) -> Option<(Widened, f32)> {
+        match self.holding {
+            Some(Holding::Widen { of, wide, .. }) => Some((of, wide)),
+            _ => None,
+        }
+    }
+
     const fn held(&self) -> Option<u64> {
         match self.holding {
             Some(Holding::Target(who) | Holding::Slider(who) | Holding::Shuffled { who, .. }) => {
@@ -449,10 +474,17 @@ impl<A: App> Face<A> {
         let moving = (self.changing.is_some() || self.speed.is_some()).then_some(now);
         let said = self.message.as_ref().map(|message| message.until);
 
-        [moving, said, self.steps_at, self.drags_at, self.hint_due()]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            moving,
+            said,
+            self.steps_at,
+            self.drags_at,
+            self.edge_due,
+            self.hint_due(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     pub fn go_on(&mut self, now: Instant) {
@@ -476,6 +508,7 @@ impl<A: App> Face<A> {
         self.coast(now);
         self.step_on(now);
         self.drag_on(now);
+        self.scroll_at_the_edge(now);
     }
 
     pub fn take_what_is_posted(&mut self, now: Instant) {
@@ -562,6 +595,7 @@ impl<A: App> Face<A> {
         *scrolled = self.left_at.get(&self.shown).copied().unwrap_or(0.0);
         self.speed = None;
         self.focused = None;
+        self.laid.clear();
         self.was_there.clear();
     }
 
@@ -1001,6 +1035,7 @@ impl<A: App> Face<A> {
                     striking: self.striking,
                     shuffled: self.shuffled(),
                     bar_held: self.bar_held(),
+                    widened: self.widened(),
                     raised: match &self.over {
                         Some(Over::Leaf(open)) => Some(open.name),
                         _ => None,
@@ -1030,8 +1065,9 @@ impl<A: App> Face<A> {
                 self.tell_what_was_marked();
 
                 let has_been_followed = self.follow_the_cursor();
+                let has_been_kept = self.keeps_what_is_under_the_pointer();
 
-                if self.shows_where_it_stands() || has_been_followed {
+                if has_been_kept || self.shows_where_it_stands() || has_been_followed {
                     self.sketch(now);
                     return;
                 }

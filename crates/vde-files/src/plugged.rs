@@ -26,6 +26,7 @@ pub enum Plug {
     Filled(HashMap<PathBuf, f32>),
     Open(Drive),
     LetGo(Drive),
+    Rename(Drive, String),
     Typed(Secret),
     Unlock,
 }
@@ -91,6 +92,7 @@ impl Files {
                 self.plugged.drives = drives;
                 self.plugged.measured = None;
                 self.plugged.measure(desk);
+                self.look_at_the_drive_again(desk);
             }
 
             Plug::Filled(full) => self.plugged.full = full,
@@ -127,6 +129,12 @@ impl Files {
 
                 if let Some(asks) = &self.plugged.asks {
                     asks.let_go(drive);
+                }
+            }
+
+            Plug::Rename(drive, label) => {
+                if let Some(asks) = &self.plugged.asks {
+                    asks.rename(drive, label);
                 }
             }
 

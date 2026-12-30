@@ -1,6 +1,6 @@
 use std::{
     cmp::{Ordering, Reverse},
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     env,
     ffi::{OsStr, OsString},
     fs::{self, Metadata},
@@ -14,6 +14,7 @@ use vde_config::{Files, Sorted};
 use vde_programs::{FOLDER, Mimes};
 
 use crate::{
+    about::{Names, made_at},
     bin::{self, About, Bin},
     copying::is_a_part,
     error::{Error, Result},
@@ -29,6 +30,9 @@ pub struct Entry {
     pub kind: String,
     pub size: u64,
     pub changed: i64,
+    pub created: Option<i64>,
+    pub mode: u32,
+    pub owner: u32,
     pub is_folder: bool,
     pub is_hidden: bool,
     pub is_link: bool,
@@ -38,6 +42,7 @@ pub struct Entry {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 enum Part {
+    Dot,
     Number(u128, usize),
     Words(String),
 }
@@ -48,6 +53,7 @@ pub struct Folder {
     pub path: PathBuf,
     pub entries: Vec<Entry>,
     pub kinds: HashMap<String, String>,
+    pub owners: Names,
     pub space: Option<Space>,
 }
 
@@ -79,6 +85,9 @@ impl Entry {
             kind: kind.to_owned(),
             size: about.map_or(0, Metadata::len),
             changed: about.map_or(0, Metadata::mtime),
+            created: about.and_then(made_at),
+            mode: about.map_or(0, |about| about.permissions().mode() & 0o7777),
+            owner: about.map_or(0, Metadata::uid),
             is_folder,
             is_hidden: shown.starts_with('.') || shown.ends_with('~'),
             is_link,
@@ -96,13 +105,20 @@ impl Entry {
         self.changed = about.since.unwrap_or(self.changed);
     }
 
-    fn against(&self, other: &Self, by: &Files) -> Ordering {
-        let named = || self.sorted_as.cmp(&other.sorted_as);
+    fn against(&self, other: &Self, by: &Files, ranks: (u32, u32)) -> Ordering {
+        let named = || {
+            self.sorted_as
+                .cmp(&other.sorted_as)
+                .then_with(|| self.name.cmp(&other.name))
+        };
+        let weighs = |entry: &Self| if entry.is_folder { 0 } else { entry.size };
         let order = match by.sorted {
             Sorted::Name => named(),
-            Sorted::Size => self.size.cmp(&other.size).then_with(named),
-            Sorted::Kind => self.kind.cmp(&other.kind).then_with(named),
+            Sorted::Size => weighs(self).cmp(&weighs(other)).then_with(named),
+            Sorted::Kind | Sorted::Owner => ranks.0.cmp(&ranks.1).then_with(named),
             Sorted::Changed => self.changed.cmp(&other.changed).then_with(named),
+            Sorted::Created => self.created.cmp(&other.created).then_with(named),
+            Sorted::Permissions => self.mode.cmp(&other.mode).then_with(named),
         };
         let order = if by.is_falling {
             order.reverse()
@@ -142,6 +158,8 @@ impl Folder {
 
                 let mut kinds = HashMap::new();
 
+                let owners = Names::in_the_file("/etc/passwd");
+
                 for entry in &entries {
                     if !kinds.contains_key(&entry.kind) {
                         kinds.insert(entry.kind.clone(), mimes.name_of(&entry.kind));
@@ -153,6 +171,7 @@ impl Folder {
                     path,
                     entries,
                     kinds,
+                    owners,
                 })
             }
 
@@ -171,8 +190,44 @@ impl Folder {
             .map(|(at, _)| at)
             .collect();
 
-        order.sort_by(|one, other| self.entries[*one].against(&self.entries[*other], by));
+        let ranks = self.ranks(by.sorted);
+        let rank = |at: usize| ranks.get(at).copied().unwrap_or_default();
+
+        order.sort_unstable_by(|one, other| {
+            self.entries[*one].against(&self.entries[*other], by, (rank(*one), rank(*other)))
+        });
         order
+    }
+
+    pub fn kind_of(&self, entry: &Entry) -> &str {
+        self.kinds.get(&entry.kind).map_or("", String::as_str)
+    }
+
+    fn ranks(&self, sorted: Sorted) -> Vec<u32> {
+        let told: Vec<String> = match sorted {
+            Sorted::Kind => self
+                .entries
+                .iter()
+                .map(|entry| self.kind_of(entry).to_lowercase())
+                .collect(),
+            Sorted::Owner => self
+                .entries
+                .iter()
+                .map(|entry| self.owners.of(entry.owner).to_lowercase())
+                .collect(),
+            _ => return Vec::new(),
+        };
+        let in_order: BTreeMap<&str, u32> = told
+            .iter()
+            .map(|told| (told.as_str(), 0))
+            .collect::<BTreeMap<_, _>>()
+            .into_keys()
+            .zip(0..)
+            .collect();
+
+        told.iter()
+            .map(|told| in_order.get(told.as_str()).copied().unwrap_or_default())
+            .collect()
     }
 }
 
@@ -283,9 +338,15 @@ fn parts_of(name: &str) -> Vec<Part> {
     let mut rest = name.trim_start_matches('.');
 
     while let Some(first) = rest.chars().next() {
+        if first == '.' {
+            parts.push(Part::Dot);
+            rest = &rest[first.len_utf8()..];
+            continue;
+        }
+
         let is_a_number = first.is_ascii_digit();
         let end = rest
-            .find(|letter: char| letter.is_ascii_digit() != is_a_number)
+            .find(|letter: char| letter == '.' || letter.is_ascii_digit() != is_a_number)
             .unwrap_or(rest.len());
         let (part, after) = rest.split_at(end);
 
@@ -308,6 +369,7 @@ mod tests {
 
     use super::{Entry, Folder, entries_of_with};
     use crate::{
+        about::Names,
         bin::Bin,
         copying::{Clash, Going, is_a_part_of},
         scratch::Scratch,
@@ -427,6 +489,7 @@ mod tests {
                 entry("a", 9, false),
             ],
             kinds: HashMap::new(),
+            owners: Names::default(),
             space: None,
         };
 
@@ -435,6 +498,90 @@ mod tests {
             .into_iter()
             .map(|at| folder.entries[at].shown.clone())
             .collect()
+    }
+
+    fn names_in_order(entries: Vec<Entry>, sorted: Sorted, kinds: &[(&str, &str)]) -> Vec<String> {
+        let folder = Folder {
+            entries,
+            kinds: kinds
+                .iter()
+                .map(|(kind, name)| ((*kind).to_owned(), (*name).to_owned()))
+                .collect(),
+            ..Folder::default()
+        };
+        let by = Files {
+            sorted,
+            ..Files::default()
+        };
+
+        folder
+            .order(&by, "")
+            .into_iter()
+            .map(|at| folder.entries[at].shown.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_name_comes_before_the_numbered_ones_and_two_before_ten() {
+        let names = [
+            "file10.txt",
+            "file2.txt",
+            "file.txt",
+            "file (2).txt",
+            "File3.txt",
+        ];
+        let entries = names.map(|name| entry(name, 0, false)).into();
+
+        assert_eq!(
+            names_in_order(entries, Sorted::Name, &[]),
+            [
+                "file.txt",
+                "file2.txt",
+                "File3.txt",
+                "file10.txt",
+                "file (2).txt"
+            ]
+        );
+    }
+
+    #[test]
+    fn folders_of_any_weight_are_sorted_by_name_when_sorting_by_size() {
+        let entries = vec![
+            entry("b", 9000, true),
+            entry("a", 100, true),
+            entry("large", 5, false),
+            entry("small", 2, false),
+        ];
+
+        assert_eq!(
+            names_in_order(entries, Sorted::Size, &[]),
+            ["a", "b", "small", "large"]
+        );
+    }
+
+    #[test]
+    fn kinds_are_sorted_by_what_they_are_called() {
+        let of_kind = |name: &str, kind: &str| Entry {
+            kind: kind.to_owned(),
+            ..entry(name, 0, false)
+        };
+        let entries = vec![of_kind("one", "x/a"), of_kind("two", "x/b")];
+
+        assert_eq!(
+            names_in_order(entries, Sorted::Kind, &[("x/a", "Video"), ("x/b", "Audio")]),
+            ["two", "one"]
+        );
+    }
+
+    #[test]
+    fn what_was_created_first_comes_first() {
+        let created = |name: &str, created| Entry {
+            created,
+            ..entry(name, 0, false)
+        };
+        let entries = vec![created("a", Some(20)), created("b", Some(10))];
+
+        assert_eq!(names_in_order(entries, Sorted::Created, &[]), ["b", "a"]);
     }
 
     #[test]

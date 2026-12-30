@@ -471,6 +471,13 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper, notices or an overlay. It is
   drawn without a frame. `run_on_every_screen` opens one on each, on those that come later too, and `Ready` keeps the GPU and the fonts for one
   that opens again and again.
+- **What is dragged to another width is the toolkit's until it is let go of.** The side of a `Frame` and the columns of
+  a table follow the pointer with nothing asked of the program, which is told the width once. A list that is zoomed or
+  laid out anew keeps under the pointer what was there.
+- **A large folder is never sorted on the thread that draws.** It is ordered by the thread that reads it, or by one of its
+  own when the order is changed, and the old order is shown until the new one is there. What is chosen is kept as
+  stretches, so that all of a large folder costs no more than one file. How files are shown is written by another thread
+  once it has stopped changing, and a folder sorted on its own is kept in the state folder.
 - **Settings are a `Book`** for a program that wants no page of its own: sections and fields as data. The page, its search and
   its keyboard come from `Panel`.
 - **A dialog is drawn in its window**, not as a surface of its own: `App::dialog` says what it shows, and it has a bar, holds
