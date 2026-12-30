@@ -180,6 +180,9 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 8. Applications
 
+- [S] `vde-shot`: a sign that counts down while a picture waits, pictures kept as JPEG or WebP, the part that was taken last offered again,
+  and what was marked still moved and changed afterwards.
+- [M] `vde-shot`: a film of the screen or of a part kept as a file.
 - [M] `vde-editor`: colours for the syntax of programs and data.
 - [M] `vde-editor`: what was open and not saved comes back after the program or the session ended without asking.
 - [M] `vde-editor`: text from right to left and scripts that join their letters, and emoji of several parts as one. The many-lines element

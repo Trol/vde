@@ -13,6 +13,7 @@ use crate::{
     bindings::Bindings,
     error::{Error, Result},
     motion::Motion,
+    pictures::Pictures,
     protocols::Offered,
     screens::Screen,
 };
@@ -398,6 +399,7 @@ pub struct Settings {
     pub clipboard: Clipboard,
     pub files: Files,
     pub editor: Editor,
+    pub pictures: Pictures,
 }
 
 impl Default for Day {
@@ -826,6 +828,7 @@ impl Default for Settings {
             clipboard: Clipboard::default(),
             files: Files::default(),
             editor: Editor::default(),
+            pictures: Pictures::default(),
         }
     }
 }

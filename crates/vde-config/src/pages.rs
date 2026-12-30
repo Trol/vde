@@ -14,6 +14,7 @@ pub enum Page {
     Bluetooth,
     Network,
     Security,
+    Pictures,
     Rest,
     Beginning,
     Defaults,
@@ -32,6 +33,7 @@ impl Page {
                 Self::Windows,
                 Self::Animations,
                 Self::Notifications,
+                Self::Pictures,
             ],
         ),
         (
@@ -94,6 +96,10 @@ impl Page {
                 "How things open, close and move, and how fast.",
             ),
             Self::Notifications => ("Notifications", "Where they appear and how long they stay."),
+            Self::Pictures => (
+                "Screenshots",
+                "What the Print key does, and where pictures of the screen go.",
+            ),
             Self::Screens => (
                 "Screens",
                 "Pick a screen to change it. Drag them to where they really stand.",

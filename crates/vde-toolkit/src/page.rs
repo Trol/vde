@@ -1,3 +1,4 @@
+mod afloat;
 mod bars;
 mod canvas;
 mod editor;
@@ -694,6 +695,14 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Editor(editor) => self.draw_editor(editor, rect),
+
+            Element::Afloat(below, afloat) => {
+                self.draw(below, rect, who);
+
+                for (place, one) in afloat.iter().enumerate() {
+                    self.draw_what_is_afloat(one, rect, named((who, "afloat", place)));
+                }
+            }
 
             Element::Progress(share) => {
                 let tall = self.on.of(PROGRESS);
@@ -2124,6 +2133,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
         | Element::Stroked(_, inner)
+        | Element::Afloat(inner, _)
         | Element::Shuffled(.., inner) => wide(inner, measure),
         Element::Setting { name, control, .. } if name.is_empty() => size_of(control, measure).0,
         Element::Setting { .. } => f32::MAX,
@@ -2233,6 +2243,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         | Element::Raises(_, inner)
         | Element::Takes(_, inner)
         | Element::Stroked(_, inner)
+        | Element::Afloat(inner, _)
         | Element::Shuffled(.., inner) => tall(inner, width, measure),
         Element::Tile(tile) => measure.of(tile.side),
         Element::Choices(..) => measure.of(CHOICE).max(measure.plain.height),

@@ -1,0 +1,143 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use vde_core::Rgb;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Afterwards {
+    #[default]
+    SaveAndCopy,
+    Copy,
+    Save,
+    Edit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Marking {
+    Pen,
+    Highlighter,
+    Line,
+    Arrow,
+    Box,
+    Ellipse,
+    Text,
+    Number,
+    Pixelate,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Stroked {
+    Thin,
+    #[default]
+    Medium,
+    Thick,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Pictures {
+    #[serde(rename = "adjusted")]
+    pub is_adjusted: bool,
+    pub afterwards: Afterwards,
+    pub folder: Option<PathBuf>,
+    pub name: String,
+    pub delay: u32,
+    #[serde(rename = "pointer")]
+    pub shows_the_pointer: bool,
+    #[serde(rename = "told")]
+    pub is_told: bool,
+    pub tools: Vec<Marking>,
+    pub colour: Rgb,
+    pub stroke: Stroked,
+}
+
+impl Marking {
+    pub const ALL: [Self; 9] = [
+        Self::Pen,
+        Self::Highlighter,
+        Self::Line,
+        Self::Arrow,
+        Self::Box,
+        Self::Ellipse,
+        Self::Text,
+        Self::Number,
+        Self::Pixelate,
+    ];
+}
+
+impl Default for Pictures {
+    fn default() -> Self {
+        Self {
+            is_adjusted: true,
+            afterwards: Afterwards::default(),
+            folder: None,
+            name: Self::NAME.to_owned(),
+            delay: 0,
+            shows_the_pointer: false,
+            is_told: true,
+            tools: Marking::ALL.to_vec(),
+            colour: Self::RED,
+            stroke: Stroked::default(),
+        }
+    }
+}
+
+impl Pictures {
+    pub const LONGEST_DELAY: u32 = 60;
+    pub const NAME: &str = "Screen %Y-%m-%d %H.%M.%S";
+    pub const RED: Rgb = Rgb::new(0xe0, 0x1b, 0x24);
+
+    pub fn turn(&mut self, tool: Marking) {
+        if self.tools.contains(&tool) {
+            self.tools.retain(|shown| *shown != tool);
+            return;
+        }
+
+        let before = Marking::ALL.into_iter().take_while(|known| *known != tool);
+        let at = before
+            .filter_map(|known| self.tools.iter().position(|shown| *shown == known))
+            .max()
+            .map_or(0, |last| last + 1);
+
+        self.tools.insert(at, tool);
+    }
+
+    pub fn tools(&self) -> Vec<Marking> {
+        let mut tools = Vec::new();
+
+        for tool in &self.tools {
+            if !tools.contains(tool) {
+                tools.push(*tool);
+            }
+        }
+
+        tools
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Marking, Pictures};
+
+    #[test]
+    fn a_tool_taken_off_comes_back_where_it_stood_and_is_never_there_twice() {
+        let mut pictures = Pictures::default();
+
+        for tool in Marking::ALL {
+            pictures.turn(tool);
+
+            assert!(!pictures.tools.contains(&tool));
+
+            pictures.turn(tool);
+
+            assert_eq!(pictures.tools, Marking::ALL);
+        }
+
+        pictures.tools = vec![Marking::Text, Marking::Pen, Marking::Text];
+
+        assert_eq!(pictures.tools(), [Marking::Text, Marking::Pen]);
+    }
+}

@@ -5,38 +5,30 @@ use std::{
     thread,
 };
 
-use parking_lot::Mutex;
-use vde_core::{Chord, Key, Modifiers, Pixels, Rect, Rgb, Size};
+use vde_core::{Chord, Key, Modifiers, Rect, Rgb, Size};
 use vde_toolkit::{
-    App, Button, Canvas, Command, Desk, Element, Frame, Pen, Setting, Stroke, Tone, Typing,
-    render::Fonts,
-    theme::{Accent, Appearance},
+    App, Canvas, Command, Desk, Element, Frame, Pen, Stroke, Tone,
+    config::{Pictures, Settings, Stroked},
     widgets::{Icon, Question},
 };
-use vde_work::{Asked, Choosing, Chosen, Rule, Sort, Wanted, answered_by, name_of};
+use vde_work::{Asked, name_of};
 
 use crate::{
-    board::{Board, tiled},
+    asking,
+    board::Board,
+    drawing::{Drawing, Opened},
     error::{Error, Result},
     kept,
-    marks::{At, Brush, Thickness, Tool, between},
+    marks::{At, Tool},
+    tools,
 };
-
-const RED: Rgb = Rgb::new(0xe0, 0x1b, 0x24);
-
-#[derive(Clone)]
-pub struct Opened {
-    size: Size,
-    tiles: Vec<Arc<Pixels>>,
-    fonts: Arc<Mutex<Fonts>>,
-}
 
 #[derive(Clone)]
 pub enum Message {
     Opened(Arc<Result<Opened>>),
     Pick(Tool),
     Colour(Rgb),
-    Thick(Thickness),
+    Thick(Stroked),
     Stroke(Stroke),
     Paint,
     Typed(String),
@@ -64,24 +56,11 @@ enum Closing {
     OnceDone,
 }
 
-struct Writing {
-    at: At,
-    text: String,
-    turn: u32,
-    width: f32,
-    height: f32,
-}
-
 pub struct Editor {
     path: PathBuf,
-    board: Option<Board>,
-    fonts: Option<Arc<Mutex<Fonts>>>,
+    drawing: Drawing,
+    tools: Vec<Tool>,
     failed: Option<String>,
-    brush: Brush,
-    points: Vec<At>,
-    awaits_paint: bool,
-    writing: Option<Writing>,
-    turns: u32,
     is_saving: bool,
     copies: u32,
     is_asking_where: bool,
@@ -90,22 +69,15 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn of(path: PathBuf) -> Self {
+    pub fn of(path: PathBuf, pictures: &Pictures) -> Self {
         Self {
             path,
-            board: None,
-            fonts: None,
+            drawing: Drawing::by(pictures),
+            tools: [Tool::Crop]
+                .into_iter()
+                .chain(tools::all_of(pictures))
+                .collect(),
             failed: None,
-            brush: Brush {
-                tool: Tool::default(),
-                colour: RED,
-                thickness: Thickness::default(),
-                unit: 1.0,
-            },
-            points: Vec::new(),
-            awaits_paint: false,
-            writing: None,
-            turns: 0,
             is_saving: false,
             copies: 0,
             is_asking_where: false,
@@ -115,23 +87,14 @@ impl Editor {
     }
 
     fn take(&mut self, opened: &Result<Opened>) {
-        const UNIT_AT: f32 = 1920.0;
-
         match opened {
-            Ok(opened) => {
-                let longest = opened.size.width.max(opened.size.height) as f32;
-
-                self.brush.unit = (longest / UNIT_AT).clamp(1.0, 4.0);
-                self.board = Some(Board::new(opened.size, opened.tiles.clone()));
-                self.fonts = Some(Arc::clone(&opened.fonts));
-            }
-
+            Ok(opened) => self.drawing.take(opened),
             Err(error) => self.failed = Some(error.to_string()),
         }
     }
 
     fn at(&self, across: f32, down: f32) -> Option<At> {
-        let Rect { origin, size } = self.board.as_ref()?.crop();
+        let Rect { origin, size } = self.drawing.board.as_ref()?.crop();
 
         Some(At::new(
             origin.x as f32 + across * size.width as f32,
@@ -144,172 +107,27 @@ impl Editor {
             Stroke::Over { .. } => {}
 
             Stroke::Begins { across, down } => {
-                self.settle();
+                self.drawing.settle();
 
-                let Some(at) = self.at(across, down) else {
-                    return;
-                };
-
-                if self.brush.tool == Tool::Text {
-                    self.turns += 1;
-                    self.writing = Some(Writing {
-                        at,
-                        text: String::new(),
-                        turn: self.turns,
-                        width: 0.0,
-                        height: 0.0,
-                    });
-                    self.write_anew();
-                } else {
-                    self.points = vec![at];
-                    self.paint();
+                if let Some(at) = self.at(across, down) {
+                    self.drawing.begin(at);
                 }
             }
 
             Stroke::Goes { across, down } => {
-                let (Some(at), Some(&last)) = (self.at(across, down), self.points.last()) else {
-                    return;
-                };
-
-                match self.brush.tool {
-                    Tool::Pen | Tool::Highlighter => {
-                        if last.distance(at) < 1.0 {
-                            return;
-                        }
-                    }
-
-                    Tool::Number => self.points.clear(),
-                    _ => self.points.truncate(1),
-                }
-
-                self.points.push(at);
-
-                if !self.awaits_paint {
-                    self.awaits_paint = desk.post().send(Message::Paint);
+                if let Some(at) = self.at(across, down) {
+                    self.drawing.go(at, || desk.post().send(Message::Paint));
                 }
             }
 
-            Stroke::Ends => self.settle_the_drag(),
-        }
-    }
-
-    fn paint(&mut self) {
-        self.awaits_paint = false;
-
-        let (Some(board), Some(fonts), Some(&first)) =
-            (&mut self.board, &self.fonts, self.points.first())
-        else {
-            return;
-        };
-
-        let mark = match self.brush.tool {
-            Tool::Crop => return,
-            Tool::Number => Some(self.brush.numbered(
-                &mut fonts.lock(),
-                first,
-                board.next_number(),
-            )),
-            _ => self.brush.along(&self.points),
-        };
-
-        match mark {
-            Some(mark) => board.draw(mark),
-            None => board.drop_the_draft(),
-        }
-    }
-
-    fn settle_the_drag(&mut self) {
-        const LEAST_CROP: i32 = 4;
-
-        if self.points.is_empty() {
-            return;
-        }
-
-        if self.brush.tool == Tool::Crop {
-            let area = self.cut_out();
-
-            if let (Some(board), Some(area)) = (&mut self.board, area)
-                && area.size.width >= LEAST_CROP
-                && area.size.height >= LEAST_CROP
-            {
-                board.crop_to(area);
-            }
-        } else {
-            self.paint();
-
-            if let Some(board) = &mut self.board {
-                board.commit();
-            }
-        }
-
-        self.points.clear();
-    }
-
-    fn settle(&mut self) {
-        self.settle_the_drag();
-
-        if self.writing.take().is_some()
-            && let Some(board) = &mut self.board
-        {
-            board.commit();
-        }
-    }
-
-    fn cut_out(&self) -> Option<Rect> {
-        let whole = |at: &At| At::new(at.x.round(), at.y.round());
-
-        Some(between(
-            whole(self.points.first()?),
-            whole(self.points.last()?),
-        ))
-    }
-
-    fn write_anew(&mut self) {
-        let (Some(board), Some(fonts), Some(writing)) =
-            (&mut self.board, &self.fonts, &mut self.writing)
-        else {
-            return;
-        };
-
-        let written = self
-            .brush
-            .written(&mut fonts.lock(), writing.at, &writing.text);
-
-        writing.width = if writing.text.is_empty() {
-            0.0
-        } else {
-            written.width
-        };
-        writing.height = written.height;
-
-        if writing.text.is_empty() {
-            board.drop_the_draft();
-        } else {
-            board.draw(written.mark);
-        }
-    }
-
-    fn brush_changed(&mut self) {
-        if let Some(writing) = &mut self.writing {
-            self.turns += 1;
-            writing.turn = self.turns;
-            self.write_anew();
-        }
-    }
-
-    fn cancel(&mut self) {
-        self.writing = None;
-        self.points.clear();
-
-        if let Some(board) = &mut self.board {
-            board.drop_the_draft();
+            Stroke::Ends => self.drawing.settle_the_drag(),
         }
     }
 
     fn save(&mut self, desk: &mut Desk<Message>) {
-        self.settle();
+        self.drawing.settle();
 
-        let Some(board) = &self.board else {
+        let Some(board) = &self.drawing.board else {
             return;
         };
 
@@ -328,7 +146,7 @@ impl Editor {
             return;
         }
 
-        let Some(board) = &self.board else {
+        let Some(board) = &self.drawing.board else {
             return;
         };
         let (flat, number) = (board.flat(), board.stands_at());
@@ -344,44 +162,25 @@ impl Editor {
     }
 
     fn ask_where(&mut self, desk: &mut Desk<Message>) {
-        if self.board.is_none() || self.is_asking_where {
+        if self.drawing.board.is_none() || self.is_asking_where {
             return;
         }
 
-        let choosing = self.choosing();
+        let choosing = asking::beside(&self.path);
         let asked = self.asked.clone();
         let post = desk.post();
 
         self.is_asking_where = true;
 
         thread::spawn(move || {
-            post.send(Message::Chosen(Arc::new(chosen(&choosing, &asked))));
+            post.send(Message::Chosen(Arc::new(asking::chosen(&choosing, &asked))));
         });
     }
 
-    fn choosing(&self) -> Choosing {
-        let name = Path::new(&name_of(&self.path))
-            .with_extension("png")
-            .display()
-            .to_string();
-
-        Choosing {
-            title: "Save the picture as".to_owned(),
-            accept: Some("Save".to_owned()),
-            wanted: Wanted::ANewFile { name },
-            folder: self.path.parent().map(Path::to_path_buf),
-            sorts: vec![Sort {
-                name: "PNG pictures".to_owned(),
-                rules: vec![Rule::Named("*.png".to_owned())],
-            }],
-            ..Choosing::default()
-        }
-    }
-
     fn copy(&mut self, desk: &mut Desk<Message>) {
-        self.settle();
+        self.drawing.settle();
 
-        let Some(board) = &self.board else {
+        let Some(board) = &self.drawing.board else {
             return;
         };
         let flat = board.flat();
@@ -405,14 +204,11 @@ impl Editor {
     }
 
     fn closing(&self) -> Closing {
-        let has_text = self
-            .writing
-            .as_ref()
-            .is_some_and(|writing| !writing.text.is_empty());
-
         if self.is_saving || self.copies > 0 {
             Closing::OnceDone
-        } else if has_text || self.board.as_ref().is_some_and(Board::is_unsaved) {
+        } else if self.drawing.has_text()
+            || self.drawing.board.as_ref().is_some_and(Board::is_unsaved)
+        {
             Closing::AsksFirst
         } else {
             Closing::Now
@@ -431,120 +227,72 @@ impl Editor {
     }
 
     fn toolbar(&self) -> Element<Message> {
-        const TOOLS: [(Tool, Icon, &str); 10] = [
-            (Tool::Crop, Icon::Crop, "Crop"),
-            (Tool::Pen, Icon::Pencil, "Pen"),
-            (Tool::Highlighter, Icon::Marker, "Highlighter"),
-            (Tool::Line, Icon::Segment, "Line"),
-            (Tool::Arrow, Icon::Arrow, "Arrow"),
-            (Tool::Box, Icon::Maximize, "Box"),
-            (Tool::Ellipse, Icon::Ellipse, "Ellipse"),
-            (Tool::Text, Icon::Font, "Text"),
-            (Tool::Number, Icon::Numbered, "Numbered dot"),
-            (Tool::Pixelate, Icon::Grid, "Pixelate"),
-        ];
-
-        let chosen = |(tool, icon, name): (Tool, Icon, &str)| {
-            Element::Button(Button {
-                text: String::new(),
-                icon: Some(icon),
-                is_main: self.brush.tool == tool,
-                means: Some(Message::Pick(tool)),
+        let can = |means: Message| self.drawing.board.is_some().then_some(means);
+        let mut all: Vec<Element<Message>> = self
+            .tools
+            .iter()
+            .map(|tool| {
+                tools::button(
+                    *tool,
+                    self.drawing.brush.tool == *tool,
+                    Message::Pick(*tool),
+                )
             })
-            .told(name)
-        };
-        let board = self.board.as_ref();
-        let can = |is_it: bool, means: Message| is_it.then_some(means);
-        let is_open = board.is_some();
+            .collect();
 
-        let mut all: Vec<Element<Message>> = TOOLS.into_iter().map(chosen).collect();
-
+        all.push(Element::Spread);
+        all.extend(tools::undo_and_redo(
+            &self.drawing,
+            Message::Undo,
+            Message::Redo,
+        ));
         all.extend([
-            Element::Spread,
-            Element::icon(
-                Icon::Undo,
-                can(board.is_some_and(Board::can_undo), Message::Undo),
-            )
-            .told("Undo (Ctrl+Z)"),
-            Element::icon(
-                Icon::Redo,
-                can(board.is_some_and(Board::can_redo), Message::Redo),
-            )
-            .told("Redo (Ctrl+Shift+Z)"),
             Element::Fence(0.5),
-            Element::icon(Icon::Copy, can(is_open, Message::Copy)).told("Copy (Ctrl+C)"),
-            Element::icon(Icon::Save, can(is_open, Message::Save)).told("Save (Ctrl+S)"),
-            Element::icon(Icon::SaveAs, can(is_open, Message::SaveAs))
-                .told("Save as (Ctrl+Shift+S)"),
+            Element::icon(Icon::Copy, can(Message::Copy)).told("Copy (Ctrl+C)"),
+            Element::icon(Icon::Save, can(Message::Save)).told("Save (Ctrl+S)"),
+            Element::icon(Icon::SaveAs, can(Message::SaveAs)).told("Save as (Ctrl+Shift+S)"),
         ]);
 
         Element::row(all)
     }
 
     fn footer(&self) -> Element<Message> {
-        let colours = colours();
-        let setting = |control| Element::setting("", "", control, None);
-        let thick = |name: &str, thickness| (name.to_owned(), Message::Thick(thickness));
+        let mut all =
+            tools::colours_and_strokes(&self.drawing.brush, Message::Colour, Message::Thick)
+                .to_vec();
 
-        let mut all = vec![
-            setting(Setting::Colours {
-                chosen: colours
-                    .iter()
-                    .position(|colour| *colour == self.brush.colour),
-                options: colours
-                    .into_iter()
-                    .map(|colour| (colour, Message::Colour(colour)))
-                    .collect(),
-            }),
-            setting(Setting::Choice {
-                options: vec![
-                    thick("Thin", Thickness::Thin),
-                    thick("Medium", Thickness::Medium),
-                    thick("Thick", Thickness::Thick),
-                ],
-                chosen: Some(match self.brush.thickness {
-                    Thickness::Thin => 0,
-                    Thickness::Medium => 1,
-                    Thickness::Thick => 2,
-                }),
-            }),
-        ];
+        match &self.drawing.writing {
+            Some(writing) => all.push(tools::text_field(
+                writing,
+                true,
+                Message::Typed,
+                Message::Written,
+            )),
 
-        match &self.writing {
-            Some(writing) => all.push(Element::Typing(Typing {
-                key: format!("text-{}", writing.turn),
-                text: writing.text.clone(),
-                unless_typed: "Type, then press Enter".to_owned(),
-                icon: Some(Icon::Font),
-                takes_the_keys: true,
-                is_wide: true,
-                selects: None,
-                typed: Rc::new(Message::Typed),
-                entered: Some(Message::Written),
-            })),
+            None => {
+                all.push(Element::Spread);
 
-            None => all.push(Element::Spread),
-        }
+                if let Some(board) = &self.drawing.board {
+                    let Size { width, height } = board.crop().size;
 
-        if let Some(board) = self.board.as_ref().filter(|_| self.writing.is_none()) {
-            let Size { width, height } = board.crop().size;
-
-            all.push(Element::toned(format!("{width} × {height}"), Tone::Faint));
+                    all.push(Element::toned(format!("{width} × {height}"), Tone::Faint));
+                }
+            }
         }
 
         Element::row(all)
     }
 
     fn over(&self) -> Option<Pen> {
-        let crop = self.board.as_ref()?.crop();
-        let cut = (self.brush.tool == Tool::Crop)
-            .then(|| self.cut_out())
+        let crop = self.drawing.board.as_ref()?.crop();
+        let cut = (self.drawing.brush.tool == Tool::Crop)
+            .then(|| self.drawing.cut_out())
             .flatten();
-        let caret = self.writing.as_ref().map(|writing| {
+        let caret = self.drawing.writing.as_ref().map(|writing| {
             (
                 At::new(writing.at.x + writing.width, writing.at.y),
                 writing.height,
-                self.brush.colour,
+                self.drawing.brush.colour,
             )
         });
 
@@ -616,7 +364,7 @@ impl Editor {
     fn body(&self) -> Element<Message> {
         const AROUND: f32 = 14.0;
 
-        if let Some(board) = &self.board {
+        if let Some(board) = &self.drawing.board {
             let canvas = Canvas {
                 key: "picture".to_owned(),
                 size: board.crop().size,
@@ -689,50 +437,26 @@ impl App for Editor {
         match message {
             Message::Opened(opened) => self.take(&opened),
 
-            Message::Pick(tool) => {
-                self.settle();
-                self.brush.tool = tool;
-            }
+            Message::Pick(tool) => self.drawing.pick(tool),
 
             Message::Colour(colour) => {
-                self.brush.colour = colour;
-                self.brush_changed();
+                self.drawing.change_the_brush(|brush| brush.colour = colour);
+                tools::remember(self.drawing.brush);
             }
 
             Message::Thick(thickness) => {
-                self.brush.thickness = thickness;
-                self.brush_changed();
+                self.drawing
+                    .change_the_brush(|brush| brush.thickness = thickness);
+                tools::remember(self.drawing.brush);
             }
 
             Message::Stroke(stroke) => self.stroke(stroke, desk),
-            Message::Paint => self.paint(),
-
-            Message::Typed(text) => {
-                if let Some(writing) = &mut self.writing {
-                    writing.text = text;
-                    self.write_anew();
-                }
-            }
-
-            Message::Written => self.settle(),
-            Message::Cancel => self.cancel(),
-
-            Message::Undo => {
-                self.settle();
-
-                if let Some(board) = &mut self.board {
-                    board.undo();
-                }
-            }
-
-            Message::Redo => {
-                self.settle();
-
-                if let Some(board) = &mut self.board {
-                    board.redo();
-                }
-            }
-
+            Message::Paint => self.drawing.paint(),
+            Message::Typed(text) => self.drawing.write(text),
+            Message::Written => self.drawing.settle(),
+            Message::Cancel => self.drawing.cancel(),
+            Message::Undo => self.drawing.undo(),
+            Message::Redo => self.drawing.redo(),
             Message::Copy => self.copy(desk),
 
             Message::Copied(failed) => {
@@ -755,7 +479,7 @@ impl App for Editor {
             Message::Save => self.save(desk),
 
             Message::SaveAs => {
-                self.settle();
+                self.drawing.settle();
                 self.ask_where(desk);
             }
 
@@ -776,7 +500,7 @@ impl App for Editor {
                     Ok(path) => {
                         self.path.clone_from(path);
 
-                        if let Some(board) = &mut self.board {
+                        if let Some(board) = &mut self.drawing.board {
                             board.is_saved_at(number);
                         }
 
@@ -835,59 +559,15 @@ impl App for Editor {
 }
 
 pub fn run(path: PathBuf) -> Result<()> {
-    Ok(vde_toolkit::run(Editor::of(path))?)
-}
+    let pictures = Settings::load().unwrap_or_default().pictures;
 
-fn colours() -> [Rgb; 9] {
-    let accent = |accent: Accent| accent.seen_in(Appearance::Light, None);
-
-    [
-        RED,
-        accent(Accent::Orange),
-        Rgb::new(0xff, 0xd6, 0x0a),
-        accent(Accent::Green),
-        accent(Accent::Blue),
-        accent(Accent::Purple),
-        accent(Accent::Pink),
-        Rgb::new(0xff, 0xff, 0xff),
-        Rgb::new(0, 0, 0),
-    ]
+    Ok(vde_toolkit::run(Editor::of(path, &pictures))?)
 }
 
 fn opened(path: &Path) -> Result<Opened> {
     const SIDE_OF_A_DRAWING: u32 = 4096;
 
-    let pixels = vde_picture::read(path, SIDE_OF_A_DRAWING)?;
-    let mut fonts = Fonts::default();
-    let brush = Brush {
-        tool: Tool::Text,
-        colour: RED,
-        thickness: Thickness::Medium,
-        unit: 1.0,
-    };
-
-    brush.written(&mut fonts, At::default(), "Aa0123456789");
-
-    Ok(Opened {
-        size: pixels.size,
-        tiles: tiled(&pixels),
-        fonts: Arc::new(Mutex::new(fonts)),
-    })
-}
-
-fn chosen(choosing: &Choosing, asked: &Asked) -> Result<Option<PathBuf>> {
-    let not_asked = |source| Error::NotAsked { source };
-    let mut told = Vec::new();
-
-    choosing.told(&mut told).map_err(not_asked)?;
-
-    let arguments = [Choosing::ASKED_BY.to_owned()];
-    let Some(answer) = answered_by("vde-files", arguments, &told, asked).map_err(not_asked)? else {
-        return Ok(None);
-    };
-    let chosen = Chosen::heard(answer.as_slice()).map_err(not_asked)?;
-
-    Ok(chosen.paths.into_iter().next())
+    Ok(Opened::of(&vde_picture::read(path, SIDE_OF_A_DRAWING)?))
 }
 
 #[cfg(test)]
@@ -896,7 +576,7 @@ mod tests {
 
     use parking_lot::Mutex;
     use vde_core::{Pixels, Rect, Size};
-    use vde_toolkit::{App, Desk, Stroke, render::Fonts};
+    use vde_toolkit::{App, Desk, Stroke, config::Pictures, render::Fonts};
 
     use super::{Closing, Editor, Message, Opened};
     use crate::{
@@ -910,7 +590,7 @@ mod tests {
     };
 
     fn editor() -> Editor {
-        let mut editor = Editor::of(PathBuf::from("/nowhere/a.png"));
+        let mut editor = Editor::of(PathBuf::from("/nowhere/a.png"), &Pictures::default());
         let opened = Opened {
             size: SIZE,
             tiles: tiled(&striped(SIZE)),
@@ -931,7 +611,7 @@ mod tests {
 
     fn dragged(editor: &mut Editor, from: (f32, f32), to: (f32, f32)) {
         let shares = |(x, y): (f32, f32)| {
-            let crop = editor.board.as_ref().unwrap().crop().size;
+            let crop = editor.drawing.board.as_ref().unwrap().crop().size;
 
             (x / crop.width as f32, y / crop.height as f32)
         };
@@ -952,7 +632,7 @@ mod tests {
     }
 
     fn shown(editor: &Editor) -> Pixels {
-        editor.board.as_ref().unwrap().flat().pixels()
+        editor.drawing.board.as_ref().unwrap().flat().pixels()
     }
 
     #[test]
@@ -986,7 +666,7 @@ mod tests {
         dragged(&mut editor, (300.0, 250.0), (100.0, 50.0));
 
         assert_eq!(
-            editor.board.as_ref().unwrap().crop(),
+            editor.drawing.board.as_ref().unwrap().crop(),
             Rect::new(100, 50, 200, 200)
         );
 
@@ -1047,8 +727,8 @@ mod tests {
         );
 
         assert_eq!(shown(&editor), typed);
-        assert!(editor.writing.is_none());
-        assert!(editor.board.as_ref().unwrap().can_undo());
+        assert!(editor.drawing.writing.is_none());
+        assert!(editor.drawing.board.as_ref().unwrap().can_undo());
 
         click(&mut editor);
         told(&mut editor, [Message::Written]);
@@ -1069,7 +749,7 @@ mod tests {
         editor.path.clone_from(&path);
         dragged(&mut editor, (10.0, 10.0), (200.0, 150.0));
 
-        let number = editor.board.as_ref().unwrap().stands_at();
+        let number = editor.drawing.board.as_ref().unwrap().stands_at();
 
         editor.is_saving = true;
 

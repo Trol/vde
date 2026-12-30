@@ -95,6 +95,10 @@ pub trait App {
         false
     }
 
+    fn pointer(&self) -> &'static str {
+        "crosshair"
+    }
+
     fn lies(&mut self, _marked: &[(String, vde_core::Rect)]) {}
 
     fn leaf_turned(

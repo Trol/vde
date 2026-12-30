@@ -9,6 +9,7 @@ pub mod keyboard;
 mod notifications;
 mod panel;
 pub mod picker;
+pub mod pictures;
 mod pointing;
 mod rest;
 pub mod screens;
@@ -30,6 +31,7 @@ pub const fn icon_of(page: Page) -> Icon {
         Page::Windows => Icon::Windows,
         Page::Animations => Icon::Play,
         Page::Notifications => Icon::Bell,
+        Page::Pictures => Icon::Crop,
         Page::Screens => Icon::Screen,
         Page::Sound => Icon::Loud,
         Page::Keyboard => Icon::Keys,
@@ -64,6 +66,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Windows => windows::fill(&mut sheet),
         Page::Animations => animations::fill(&mut sheet),
         Page::Notifications => notifications::fill(&mut sheet, app),
+        Page::Pictures => pictures::fill(&mut sheet, app),
         Page::Screens => screens::fill(&mut sheet, app),
         Page::Keyboard => keyboard::fill(&mut sheet, app),
         Page::Pointing => pointing::fill(&mut sheet),

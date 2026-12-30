@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     mem,
     sync::Arc,
 };
@@ -196,6 +196,24 @@ impl Board {
                     halvings: Arc::clone(&self.shown[tile]),
                 }
             })
+            .collect()
+    }
+
+    pub fn look_at(&mut self, area: Rect) {
+        self.crop = area.shared_with(&self.grid.whole()).unwrap_or_default();
+    }
+
+    pub fn marked(&self) -> Vec<(Rect, Picture)> {
+        let painted = self.done.iter().flat_map(|step| match &step.change {
+            Change::Painted { tiles, .. } => tiles.as_slice(),
+            Change::Cropped(_) => &[],
+        });
+        let wet = self.draft.iter().flat_map(|draft| draft.wet.keys());
+        let tiles: BTreeSet<usize> = painted.map(|(tile, _)| tile).chain(wet).copied().collect();
+
+        tiles
+            .into_iter()
+            .filter_map(|tile| Some((self.grid.area(tile), self.shown[tile].first()?.clone())))
             .collect()
     }
 
@@ -598,9 +616,10 @@ fn halved(pixels: &Pixels) -> Pixels {
 #[cfg(test)]
 pub mod tests {
     use vde_core::{Pixels, Rect, Rgb, Size};
+    use vde_toolkit::config::Stroked;
 
     use super::{Board, tiled};
-    use crate::marks::{At, Brush, Mark, Thickness, Tool};
+    use crate::marks::{At, Brush, Mark, Tool};
 
     const SIZE: Size = Size {
         width: 600,
@@ -629,7 +648,7 @@ pub mod tests {
         Brush {
             tool,
             colour: Rgb::new(255, 0, 0),
-            thickness: Thickness::Medium,
+            thickness: Stroked::Medium,
             unit: 1.0,
         }
     }
@@ -690,6 +709,35 @@ pub mod tests {
         dragged.drop_the_draft();
 
         assert_eq!(dragged.flat().pixels(), striped(SIZE));
+    }
+
+    #[test]
+    fn only_what_was_marked_is_told_and_what_is_looked_at_is_no_step() {
+        let mut board = board();
+
+        assert!(board.marked().is_empty());
+
+        board.draw(mark(Tool::Line, &[(10.0, 10.0), (50.0, 10.0)]));
+
+        assert_eq!(board.marked().len(), 1);
+
+        board.commit();
+        board.look_at(Rect::new(5, 5, 20, 20));
+
+        assert_eq!(board.marked().len(), 1);
+        assert_eq!(
+            board.flat().pixels().size,
+            Size {
+                width: 20,
+                height: 20
+            }
+        );
+
+        board.undo();
+
+        assert!(board.marked().is_empty());
+        assert!(!board.can_undo());
+        assert_eq!(board.crop(), Rect::new(5, 5, 20, 20));
     }
 
     #[test]

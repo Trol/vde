@@ -1073,7 +1073,9 @@ impl<A: App> Face<A> {
             Deed::Edit { .. } if self.is_over_the_text_of_an_editor((inner_x, inner_y)) => {
                 PointerShape::Text
             }
-            Deed::Stroke { .. } => PointerShape::named("crosshair").unwrap_or(PointerShape::Arrow),
+            Deed::Stroke { .. } => {
+                PointerShape::named(self.app.pointer()).unwrap_or(PointerShape::Arrow)
+            }
             _ if target.is_a_link => PointerShape::Hand,
             _ => PointerShape::Arrow,
         }

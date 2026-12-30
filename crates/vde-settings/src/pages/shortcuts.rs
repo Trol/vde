@@ -250,15 +250,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             Does::ALL
                 .into_iter()
                 .filter(|does| told(*does).0 == group)
-                .map(|does| {
-                    let undo = keys
-                        .unless_usual(does)
-                        .map(|_| back_to_the_usual(does).into());
-
-                    sheet.chords(told(does).1, keys.of(does), undo, move |chord| {
-                        Message::Strike(Wanted::Does(does), chord)
-                    })
-                }),
+                .map(|does| row_of(sheet, &keys, does)),
         );
         sheet.group(group, rows);
     }
@@ -281,6 +273,16 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         .collect();
 
     sheet.group("Always the same", fixed);
+}
+
+pub fn row_of(sheet: &mut Sheet, keys: &Bindings, does: Does) -> Row {
+    let undo = keys
+        .unless_usual(does)
+        .map(|_| back_to_the_usual(does).into());
+
+    sheet.chords(told(does).1, keys.of(does), undo, move |chord| {
+        Message::Strike(Wanted::Does(does), chord)
+    })
 }
 
 fn back_to_the_usual(does: Does) -> Change {

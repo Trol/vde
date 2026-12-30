@@ -17,19 +17,6 @@ impl Share {
         bottom: 1.0,
     };
 
-    pub const fn between(from: (f32, f32), to: (f32, f32)) -> Self {
-        Self {
-            left: from.0.min(to.0),
-            top: from.1.min(to.1),
-            right: from.0.max(to.0),
-            bottom: from.1.max(to.1),
-        }
-    }
-
-    pub fn holds(&self, (x, y): (f32, f32)) -> bool {
-        (self.left..self.right).contains(&x) && (self.top..self.bottom).contains(&y)
-    }
-
     pub fn of(self, whole: Size) -> Rect {
         let along = |share: f32, length: i32| {
             ((f64::from(share) * f64::from(length)).round() as i32).clamp(0, length)
@@ -138,16 +125,19 @@ mod tests {
     }
 
     #[test]
-    fn a_share_is_the_same_whichever_corner_it_was_drawn_from() {
+    fn a_share_of_a_screen_is_told_in_its_pixels() {
         let whole = Size {
             width: 200,
             height: 100,
         };
-        let share = Share::between((0.75, 0.2), (0.25, 0.8));
+        let share = Share {
+            left: 0.25,
+            top: 0.2,
+            right: 0.75,
+            bottom: 0.8,
+        };
 
-        assert_eq!(share, Share::between((0.25, 0.8), (0.75, 0.2)));
         assert_eq!(share.of(whole), Rect::new(50, 20, 100, 60));
         assert_eq!(Share::WHOLE.of(whole), Rect::new(0, 0, 200, 100));
-        assert!(share.holds((0.5, 0.5)) && !share.holds((0.5, 0.9)));
     }
 }

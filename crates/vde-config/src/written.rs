@@ -430,6 +430,53 @@ impl Settings {
                 unless_usual(&self.editor.zoom, &usual.editor.zoom),
             ),
             (
+                ["pictures", "adjusted"],
+                unless_usual(&self.pictures.is_adjusted, &usual.pictures.is_adjusted),
+            ),
+            (
+                ["pictures", "afterwards"],
+                unless_usual(&self.pictures.afterwards, &usual.pictures.afterwards),
+            ),
+            (
+                ["pictures", "name"],
+                unless_usual(&self.pictures.name, &usual.pictures.name),
+            ),
+            (
+                ["pictures", "delay"],
+                unless_usual(&self.pictures.delay, &usual.pictures.delay),
+            ),
+            (
+                ["pictures", "pointer"],
+                unless_usual(
+                    &self.pictures.shows_the_pointer,
+                    &usual.pictures.shows_the_pointer,
+                ),
+            ),
+            (
+                ["pictures", "told"],
+                unless_usual(&self.pictures.is_told, &usual.pictures.is_told),
+            ),
+            (
+                ["pictures", "tools"],
+                unless_usual(&self.pictures.tools, &usual.pictures.tools),
+            ),
+            (
+                ["pictures", "colour"],
+                unless_usual(&self.pictures.colour, &usual.pictures.colour),
+            ),
+            (
+                ["pictures", "stroke"],
+                unless_usual(&self.pictures.stroke, &usual.pictures.stroke),
+            ),
+            (
+                ["pictures", "folder"],
+                self.pictures
+                    .folder
+                    .as_deref()
+                    .and_then(Path::to_str)
+                    .and_then(said),
+            ),
+            (
                 ["wallpaper", "painted"],
                 unless_usual(&self.wallpaper.painted, &usual.wallpaper.painted),
             ),
@@ -772,11 +819,12 @@ mod tests {
     use vde_theme::{Accent, Appearance};
 
     use crate::{
-        Arranged, AskedFor, Bindings, Buttons, Clicks, Clipboard, Comes, Corner, Crosses, Day,
-        Desks, Does, Editor, Error, Files, Fitting, Hours, Icons, Keyboard, Lid, Motion,
-        Notifications, Numbered, Offered, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Screen,
-        ScreenWallpaper, Settings, Sorted, Start, SuperAlone, Switcher, Text, Time, TitleBars,
-        Touchpad, Varies, Wallpaper, WhenEmpty, Windows,
+        Afterwards, Arranged, AskedFor, Bindings, Buttons, Clicks, Clipboard, Comes, Corner,
+        Crosses, Day, Desks, Does, Editor, Error, Files, Fitting, Hours, Icons, Keyboard, Lid,
+        Marking, Motion, Notifications, Numbered, Offered, Opens, Pace, Painted, Panel, Part,
+        Pictures, Pointer, Rest, Screen, ScreenWallpaper, Settings, Sorted, Start, Stroked,
+        SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, WhenEmpty,
+        Windows,
     };
 
     struct Folder(PathBuf);
@@ -957,6 +1005,18 @@ mod tests {
                 wraps: false,
                 is_numbered: true,
                 zoom: 150,
+            },
+            pictures: Pictures {
+                is_adjusted: false,
+                afterwards: Afterwards::Copy,
+                folder: Some(PathBuf::from("/srv/shots")),
+                name: "%H".to_owned(),
+                delay: 5,
+                shows_the_pointer: true,
+                is_told: false,
+                tools: vec![Marking::Text, Marking::Pen],
+                colour: Rgb::new(1, 2, 3),
+                stroke: Stroked::Thick,
             },
             wallpaper: Wallpaper {
                 accent: Some(Rgb::new(1, 2, 3)),

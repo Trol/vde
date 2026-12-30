@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use vde_core::{Pixels, Point, Rect, Rgb};
-use vde_toolkit::render::{Family, Fonts, Voice};
+use vde_toolkit::{
+    config::Stroked,
+    render::{Family, Fonts, Voice},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct At {
@@ -51,19 +54,11 @@ pub enum Tool {
     Pixelate,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Thickness {
-    Thin,
-    #[default]
-    Medium,
-    Thick,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Brush {
     pub tool: Tool,
     pub colour: Rgb,
-    pub thickness: Thickness,
+    pub thickness: Stroked,
     pub unit: f32,
 }
 
@@ -77,6 +72,10 @@ pub struct Written {
 impl At {
     pub const fn new(x: f32, y: f32) -> Self {
         Self { x, y }
+    }
+
+    pub fn rounded(self) -> Self {
+        Self::new(self.x.round(), self.y.round())
     }
 
     pub fn distance(self, to: Self) -> f32 {
@@ -208,44 +207,44 @@ impl Brush {
     const fn width(self) -> f32 {
         self.unit
             * match self.thickness {
-                Thickness::Thin => 3.0,
-                Thickness::Medium => 6.0,
-                Thickness::Thick => 12.0,
+                Stroked::Thin => 3.0,
+                Stroked::Medium => 6.0,
+                Stroked::Thick => 12.0,
             }
     }
 
     const fn marker(self) -> f32 {
         self.unit
             * match self.thickness {
-                Thickness::Thin => 14.0,
-                Thickness::Medium => 24.0,
-                Thickness::Thick => 40.0,
+                Stroked::Thin => 14.0,
+                Stroked::Medium => 24.0,
+                Stroked::Thick => 40.0,
             }
     }
 
     const fn letters(self) -> f32 {
         self.unit
             * match self.thickness {
-                Thickness::Thin => 16.0,
-                Thickness::Medium => 24.0,
-                Thickness::Thick => 40.0,
+                Stroked::Thin => 16.0,
+                Stroked::Medium => 24.0,
+                Stroked::Thick => 40.0,
             }
     }
 
     const fn dot(self) -> f32 {
         self.unit
             * match self.thickness {
-                Thickness::Thin => 12.0,
-                Thickness::Medium => 18.0,
-                Thickness::Thick => 26.0,
+                Stroked::Thin => 12.0,
+                Stroked::Medium => 18.0,
+                Stroked::Thick => 26.0,
             }
     }
 
     fn cell(self) -> i32 {
         let cell = match self.thickness {
-            Thickness::Thin => 24.0,
-            Thickness::Medium => 36.0,
-            Thickness::Thick => 56.0,
+            Stroked::Thin => 24.0,
+            Stroked::Medium => 36.0,
+            Stroked::Thick => 56.0,
         };
 
         (cell * self.unit).round() as i32
@@ -487,7 +486,7 @@ mod tests {
     use vde_core::{Pixels, Rect, Rgb, Size};
     use vde_toolkit::render::Fonts;
 
-    use super::{At, Brush, Mark, Thickness, Tool, blend};
+    use super::{At, Brush, Mark, Stroked, Tool, blend};
 
     const RED: Rgb = Rgb::new(255, 0, 0);
     const SIDE: i32 = 200;
@@ -496,7 +495,7 @@ mod tests {
         Brush {
             tool,
             colour: RED,
-            thickness: Thickness::Medium,
+            thickness: Stroked::Medium,
             unit: 1.0,
         }
     }

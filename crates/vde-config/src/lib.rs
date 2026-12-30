@@ -5,6 +5,7 @@ mod lock;
 mod motion;
 mod notifiers;
 mod pages;
+mod pictures;
 mod protocols;
 mod screens;
 mod settings;
@@ -20,6 +21,7 @@ pub use crate::{
     motion::{Comes, Crosses, Motion},
     notifiers::Notifiers,
     pages::Page,
+    pictures::{Afterwards, Marking, Pictures, Stroked},
     protocols::{Kind, Offered, PROTOCOLS, Permitted, Protocol, WithoutEffect, without_effect},
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{

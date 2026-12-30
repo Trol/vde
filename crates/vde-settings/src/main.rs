@@ -97,6 +97,8 @@ pub enum Message {
     Screens(Vec<Known>),
     ShowTheNumbers,
     ChooseAWallpaper,
+    ChooseAFolderForPictures,
+    FolderForPictures(PathBuf),
     Wallpaper(PathBuf),
     WallpaperScreen(Option<String>),
     Failed(String),
@@ -389,14 +391,19 @@ impl SettingsApp {
             .collect()
     }
 
-    fn choose_a_wallpaper(desk: &Desk<Message>) {
+    fn choose(
+        desk: &Desk<Message>,
+        what: &'static str,
+        means: fn(PathBuf) -> Message,
+        chosen: impl FnOnce() -> std::io::Result<Option<PathBuf>> + Send + 'static,
+    ) {
         let post = desk.post();
 
         thread::spawn(move || {
-            let message = match a_picture_chosen() {
-                Ok(Some(path)) => Message::Wallpaper(path),
+            let message = match chosen() {
+                Ok(Some(path)) => means(path),
                 Ok(None) => return,
-                Err(error) => Message::Failed(format!("No picture can be chosen: {error}")),
+                Err(error) => Message::Failed(format!("No {what} can be chosen: {error}")),
             };
 
             post.send(message);
@@ -636,7 +643,21 @@ impl App for SettingsApp {
 
             Message::Screens(here) => self.screens.here = here,
             Message::ShowTheNumbers => self.show_the_numbers(desk),
-            Message::ChooseAWallpaper => Self::choose_a_wallpaper(desk),
+            Message::ChooseAWallpaper => {
+                Self::choose(desk, "picture", Message::Wallpaper, a_picture_chosen);
+            }
+
+            Message::ChooseAFolderForPictures => {
+                let folder = self.settings.pictures.folder.clone();
+
+                Self::choose(desk, "folder", Message::FolderForPictures, || {
+                    a_folder_chosen(folder)
+                });
+            }
+
+            Message::FolderForPictures(folder) => {
+                self.change(&pages::pictures::put_into(&folder), desk);
+            }
 
             Message::Wallpaper(path) => {
                 let screen = self.wallpaper_screen.clone();
@@ -757,8 +778,18 @@ fn end(child: Option<Child>) {
     }
 }
 
+fn a_folder_chosen(folder: Option<PathBuf>) -> std::io::Result<Option<PathBuf>> {
+    chosen_by(&Choosing {
+        title: "Choose a folder for pictures of the screen".to_owned(),
+        accept: Some("Use it".to_owned()),
+        wanted: vde_work::Wanted::Folders { several: false },
+        folder: folder.or_else(|| env::home_dir().map(|home| home.join("Pictures"))),
+        ..Choosing::default()
+    })
+}
+
 fn a_picture_chosen() -> std::io::Result<Option<PathBuf>> {
-    let choosing = Choosing {
+    chosen_by(&Choosing {
         title: "Choose a wallpaper".to_owned(),
         accept: Some("Use it".to_owned()),
         folder: env::home_dir()
@@ -769,7 +800,10 @@ fn a_picture_chosen() -> std::io::Result<Option<PathBuf>> {
             rules: vec![Rule::OfAKind("image/*".to_owned())],
         }],
         ..Choosing::default()
-    };
+    })
+}
+
+fn chosen_by(choosing: &Choosing) -> std::io::Result<Option<PathBuf>> {
     let mut told = Vec::new();
 
     choosing.told(&mut told)?;

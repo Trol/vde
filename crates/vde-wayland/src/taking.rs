@@ -50,7 +50,7 @@ struct Told {
 }
 
 impl Wire {
-    pub fn pictures_of_the_screens(&self) -> Result<Vec<Taken>> {
+    pub fn pictures_of_the_screens(&self, shows_the_pointer: bool) -> Result<Vec<Taken>> {
         let (globals, mut queue) = Globals::offered::<Told>(&self.connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
@@ -71,6 +71,11 @@ impl Wire {
                 .map(|global| Screen(global.name))
                 .collect()
         });
+        let options = if shows_the_pointer {
+            Options::PaintCursors
+        } else {
+            Options::empty()
+        };
         let mut taken = Vec::new();
 
         for screen in screens {
@@ -78,7 +83,7 @@ impl Wire {
 
             let output: WlOutput = globals.registry().bind(screen.0, NAMED_SINCE, &handle, ());
             let source = sources.create_source(&output, &handle, ());
-            let session = captures.create_session(&source, Options::empty(), &handle, ());
+            let session = captures.create_session(&source, options, &handle, ());
             let mut told = Told::default();
 
             let pixels = picture_of(&session, &shm, &mut queue, &mut told)?;

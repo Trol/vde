@@ -2,13 +2,14 @@ use std::{fmt, path::PathBuf, rc::Rc, sync::Arc};
 
 use vde_core::{Chord, Picture, Rgb, Secret};
 use vde_document::{Action, Needle, Snapshot};
-use vde_widgets::{Entry, Icon, Number, Rect, Size, Sketch};
+use vde_widgets::{Entry, Icon, Measure, Number, Rect, Size, Sketch};
 
 use crate::picking::Picks;
 
 pub type Menus<M> = Rc<dyn Fn() -> Vec<Vec<Entry<M>>>>;
 pub type Turned<M, T> = Rc<dyn Fn(T) -> M>;
 pub type Takes<M> = Turned<M, Vec<PathBuf>>;
+pub type Placing = Rc<dyn Fn(Rect, (f32, f32), &Measure) -> (f32, f32)>;
 pub type Pen = Rc<dyn Fn(Rect, &mut Sketch<'_>)>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -390,6 +391,12 @@ pub struct Canvas<M> {
 }
 
 #[derive(Clone)]
+pub struct Afloat<M> {
+    pub place: Placing,
+    pub inner: Element<M>,
+}
+
+#[derive(Clone)]
 pub enum Element<M> {
     Text(Text),
     Prose(Text),
@@ -440,6 +447,7 @@ pub enum Element<M> {
     Stroked(Turned<M, Stroke>, Box<Self>),
     Marked(String, Box<Self>),
     Shuffled(String, Turned<M, Shuffle>, Box<Self>),
+    Afloat(Box<Self>, Vec<Afloat<M>>),
     Editor(Editor<M>),
     Progress(f32),
     Spread,
@@ -526,6 +534,11 @@ impl<M> fmt::Debug for Element<M> {
                 .field(inner)
                 .finish(),
             Self::Takes(_, inner) => formatter.debug_tuple("Takes").field(inner).finish(),
+            Self::Afloat(below, afloat) => formatter
+                .debug_tuple("Afloat")
+                .field(below)
+                .field(&afloat.len())
+                .finish(),
             Self::Stroked(_, inner) => formatter.debug_tuple("Stroked").field(inner).finish(),
             Self::Marked(key, inner) => formatter
                 .debug_tuple("Marked")
@@ -585,6 +598,11 @@ impl<M> Element<M> {
     #[must_use]
     pub fn stroked(self, said: impl Fn(Stroke) -> M + 'static) -> Self {
         Self::Stroked(Rc::new(said), Box::new(self))
+    }
+
+    #[must_use]
+    pub fn under(self, afloat: Vec<Afloat<M>>) -> Self {
+        Self::Afloat(Box::new(self), afloat)
     }
 
     #[must_use]
@@ -787,6 +805,7 @@ impl<M> Element<M> {
             | Self::Marked(_, inner)
             | Self::Raises(_, inner)
             | Self::Takes(_, inner)
+            | Self::Afloat(inner, _)
             | Self::Shuffled(.., inner) => inner.bare(),
             _ => self,
         }
@@ -814,6 +833,11 @@ impl<M> Element<M> {
 
             Self::Several(_, all) | Self::Rows(all) => {
                 all.iter().for_each(|element| element.each_part(done))
+            }
+
+            Self::Afloat(below, afloat) => {
+                below.each_part(done);
+                afloat.iter().for_each(|one| one.inner.each_part(done));
             }
 
             Self::Card(inner)

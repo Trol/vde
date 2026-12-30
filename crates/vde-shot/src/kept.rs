@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     env,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::{self, File},
     future::poll_fn,
     io::{self, BufWriter, Read, Write},
@@ -18,6 +18,7 @@ use futures_core::Stream;
 use jiff::ZonedDateTime;
 use vde_core::{Pixels, address_of};
 use vde_programs::{Mimes, Openers, own_folder};
+use vde_toolkit::config::Pictures;
 use wayland_client::Connection as Compositor;
 use zbus::{Connection, MatchRule, Message, MessageStream, Variant, block_on, message::Type};
 
@@ -30,18 +31,87 @@ const OPENS: &str = "default";
 const EDITS: &str = "edit";
 const SHOWS: &str = "folder";
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Offer {
+    pub is_copied: bool,
+    pub is_saved: bool,
+    pub is_told: bool,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Heard {
     Chosen(String),
     Over,
 }
 
-pub fn for_the_person(pixels: &Pixels) -> Result<PathBuf> {
-    let folder = own_folder("XDG_PICTURES_DIR", "Pictures")
-        .ok_or(Error::NoHome)?
-        .join("Screenshots");
+impl Offer {
+    const COPIED: &str = "--copied";
+    const SAVED: &str = "--saved";
+    const TOLD: &str = "--told";
 
-    written(pixels, &folder)
+    pub fn arguments(self) -> impl Iterator<Item = &'static str> {
+        [
+            (self.is_copied, Self::COPIED),
+            (self.is_saved, Self::SAVED),
+            (self.is_told, Self::TOLD),
+        ]
+        .into_iter()
+        .filter_map(|(is_wanted, said)| is_wanted.then_some(said))
+    }
+
+    pub fn hears(&mut self, said: &OsStr) -> bool {
+        let part = if said == Self::COPIED {
+            &mut self.is_copied
+        } else if said == Self::SAVED {
+            &mut self.is_saved
+        } else if said == Self::TOLD {
+            &mut self.is_told
+        } else {
+            return false;
+        };
+
+        *part = true;
+        true
+    }
+
+    const fn title(self) -> &'static str {
+        match (self.is_saved, self.is_copied) {
+            (true, true) => "Picture saved and copied",
+            (false, true) => "Picture copied",
+            _ => "Picture saved",
+        }
+    }
+}
+
+pub fn for_the_person(pixels: &Pixels, pictures: &Pictures) -> Result<PathBuf> {
+    written(pixels, &folder_of(pictures)?, &name_now(&pictures.name))
+}
+
+pub fn place_for_the_person(pictures: &Pictures) -> Result<PathBuf> {
+    Ok(folder_of(pictures)?.join(format!("{}.png", name_now(&pictures.name))))
+}
+
+fn folder_of(pictures: &Pictures) -> Result<PathBuf> {
+    pictures
+        .folder
+        .clone()
+        .or_else(|| Some(own_folder("XDG_PICTURES_DIR", "Pictures")?.join("Screenshots")))
+        .ok_or(Error::NoHome)
+}
+
+fn name_now(pattern: &str) -> String {
+    let now = ZonedDateTime::now();
+    let named = |pattern: &str| {
+        jiff::fmt::strtime::format(pattern, &now)
+            .ok()
+            .map(|name| name.replace(['/', '\0'], "-"))
+            .map(|name| name.trim().trim_start_matches('.').to_owned())
+            .filter(|name| !name.is_empty())
+    };
+
+    named(pattern)
+        .or_else(|| named(Pictures::NAME))
+        .unwrap_or_default()
 }
 
 pub fn for_a_program(pixels: &Pixels) -> Result<PathBuf> {
@@ -68,10 +138,10 @@ pub fn for_a_program(pixels: &Pixels) -> Result<PathBuf> {
         }
     }
 
-    written(pixels, &folder)
+    written(pixels, &folder, &name_now(Pictures::NAME))
 }
 
-fn written(pixels: &Pixels, folder: &Path) -> Result<PathBuf> {
+fn written(pixels: &Pixels, folder: &Path, name: &str) -> Result<PathBuf> {
     let not_kept = |path: &Path| {
         let path = path.to_path_buf();
 
@@ -80,20 +150,11 @@ fn written(pixels: &Pixels, folder: &Path) -> Result<PathBuf> {
 
     fs::create_dir_all(folder).map_err(not_kept(folder))?;
 
-    let path = free_name(
-        folder,
-        &ZonedDateTime::now()
-            .strftime("%Y-%m-%d %H.%M.%S")
-            .to_string(),
-    );
+    let path = unused(folder, name);
     let file = File::create_new(&path).map_err(not_kept(&path))?;
 
     vde_picture::write_an_opaque_png(pixels, BufWriter::new(file)).map_err(not_kept(&path))?;
     Ok(path)
-}
-
-fn free_name(folder: &Path, when: &str) -> PathBuf {
-    unused(folder, &format!("Screen {when}"))
 }
 
 fn unused(folder: &Path, stem: &str) -> PathBuf {
@@ -202,7 +263,7 @@ pub fn hold() -> Result<()> {
     Ok(())
 }
 
-pub fn offer(path: &Path) -> Result<()> {
+pub fn offer(path: &Path, offer: Offer) -> Result<()> {
     let bytes = fs::read(path).map_err(|source| Error::NotKept {
         path: path.to_path_buf(),
         source,
@@ -210,14 +271,24 @@ pub fn offer(path: &Path) -> Result<()> {
     let address = address_of(path);
     let told = path.to_path_buf();
 
-    let noticed = thread::spawn(move || {
-        if let Err(error) = block_on(notice(&told)) {
-            eprintln!("vde-shot: nobody was told of the picture: {error}");
-        }
+    let noticed = offer.is_told.then(|| {
+        thread::spawn(move || {
+            if let Err(error) = block_on(notice(&told, offer)) {
+                eprintln!("vde-shot: nobody was told of the picture: {error}");
+            }
+        })
     });
 
-    let kept = keep_in_the_clipboard(bytes, &address);
-    let _ = noticed.join();
+    let kept = if offer.is_copied {
+        keep_in_the_clipboard(bytes, &address)
+    } else {
+        lets_who_waits_go();
+        Ok(())
+    };
+
+    if let Some(noticed) = noticed {
+        let _ = noticed.join();
+    }
 
     kept
 }
@@ -244,7 +315,7 @@ fn lets_who_waits_go() {
         .and_then(|told| File::from(told).write_all(b"\n"));
 }
 
-async fn notice(path: &Path) -> zbus::Result<()> {
+async fn notice(path: &Path, offer: Offer) -> zbus::Result<()> {
     let bus = Connection::session().await?;
     let signals = MatchRule::builder()
         .msg_type(Type::Signal)
@@ -260,11 +331,20 @@ async fn notice(path: &Path) -> zbus::Result<()> {
 
     let mut signals = MessageStream::for_match_rule(signals, &bus, None).await?;
     let mut owned = MessageStream::for_match_rule(owned, &bus, None).await?;
-    let name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
+    let about = if offer.is_saved {
+        path.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        "It can be pasted now.".to_owned()
+    };
+    let mut actions = vec![OPENS, "Open", EDITS, "Edit"];
+
+    if offer.is_saved {
+        actions.extend([SHOWS, "Show in its folder"]);
+    }
+
     let hints = HashMap::from([("image-path", Variant::from(path.display().to_string()))]);
     let number: u32 = bus
         .call_method(
@@ -276,9 +356,9 @@ async fn notice(path: &Path) -> zbus::Result<()> {
                 "Screenshots",
                 0_u32,
                 "",
-                "Picture taken",
-                format!("{name}\nIt can be pasted too."),
-                vec![OPENS, "Open", EDITS, "Edit", SHOWS, "Show in its folder"],
+                offer.title(),
+                about,
+                actions,
                 hints,
                 -1_i32,
             ),
@@ -375,7 +455,32 @@ mod tests {
     use vde_core::{Pixels, Size};
     use zbus::Message;
 
-    use super::{DBUS, Heard, NOTIFICATIONS, NOTIFICATIONS_AT, heard, saved, written};
+    use super::{
+        DBUS, Heard, NOTIFICATIONS, NOTIFICATIONS_AT, Offer, heard, name_now, saved, written,
+    };
+
+    #[test]
+    fn a_name_is_made_of_the_time_and_never_leads_out_of_the_folder() {
+        assert_eq!(name_now("Shot"), "Shot");
+        assert_eq!(name_now("%Y").len(), 4);
+        assert_eq!(name_now("../a/b"), "-a-b");
+        assert!(name_now("%!").starts_with("Screen "));
+        assert!(name_now(" ").starts_with("Screen "));
+    }
+
+    #[test]
+    fn what_is_offered_is_heard_as_it_was_said() {
+        let offer = Offer {
+            is_copied: true,
+            is_saved: false,
+            is_told: true,
+        };
+        let mut heard = Offer::default();
+
+        assert!(offer.arguments().all(|said| heard.hears(said.as_ref())));
+        assert_eq!(heard, offer);
+        assert!(!heard.hears("/a.png".as_ref()));
+    }
 
     #[test]
     fn two_pictures_of_one_moment_are_two_files() {
@@ -388,8 +493,8 @@ mod tests {
         pixels.bytes.fill(u8::MAX);
 
         let paths = [
-            written(&pixels, &folder).unwrap(),
-            written(&pixels, &folder).unwrap(),
+            written(&pixels, &folder, "a").unwrap(),
+            written(&pixels, &folder, "a").unwrap(),
         ];
 
         assert_ne!(paths[0], paths[1]);

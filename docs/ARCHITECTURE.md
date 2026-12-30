@@ -94,6 +94,12 @@ captures every screen as any program could, lays each picture over its own scree
 the window that is clicked. Where the windows are only parts of the shell are told, and they hand it on. The picture is
 a file and lies in the clipboard, which a process of its own keeps until something else is copied.
 
+**What is dragged over stays until it is taken.** `Taker` lies over every screen with the picture that was taken. The frame can
+be moved and sized by its handles or the arrows, and what the editor marks with is there too, drawn by the same `Drawing`
+on the same `Board`. The whole picture is drawn as it came and only the tiles that were marked lie over it, so nothing
+has to be prepared before the first frame. One screen at a time has the frame, and the others are told so. What Enter does, where the
+file goes and what it is called, which tools are offered and whether any of this is wanted stands under `[pictures]`.
+
 **A picture is marked at its own size, and what is seen is what is saved.** The editor (`vde-shot edit`) holds the picture
 in tiles and draws the marks into them itself, so that the window only shows those very pixels and saving puts them side by
 side. A stroke redraws the tiles it changes and no others. A step keeps what those tiles held before, never as a picture
