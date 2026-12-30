@@ -191,6 +191,7 @@ impl Nearby {
                     "psk".to_owned(),
                     OwnedVariant::try_from(Variant::from(password))?,
                 );
+                security.remove("psk-flags");
                 connection
                     .call_method(Some(MANAGER), kept, Some(KEPT), "Update", &(&settings,))
                     .await?;
@@ -908,6 +909,7 @@ mod tests {
             HashMap::from([
                 ("key-mgmt".to_owned(), said("sae")),
                 ("pmf".to_owned(), said(3_i32)),
+                ("psk-flags".to_owned(), said(1_u32)),
             ]),
         );
         settings.insert(
@@ -1113,6 +1115,10 @@ mod tests {
         assert_eq!(
             after_wrong["802-11-wireless-security"].get("pmf"),
             before["802-11-wireless-security"].get("pmf")
+        );
+        assert_eq!(
+            after_wrong["802-11-wireless-security"].get("psk-flags"),
+            None
         );
 
         done.clear();

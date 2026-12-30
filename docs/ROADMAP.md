@@ -27,10 +27,6 @@ Found by reading the code, not by running it: each begins with a test that shows
 - [M] Moving, resizing, dragging, copying, menus and tokens asked for with a press that never was are refused: serials are not looked at now.
 - [S] Pointers that name a place and not a way, such as those of virtual machines, reach every screen and not the first alone.
 - [S] Something dragged to a program with an old `wl_data_device` ends for the program it came from too.
-- [M] `vde-status`: pairing over Bluetooth asks for the PIN and for each service instead of saying `0000` and yes, hears it when the other side
-  calls off, and works without a search under way.
-- [S] `vde-status`: a wireless network whose password is typed anew keeps its addresses and the rest of its profile.
-- [S] `vde-status`: a battery that tells no voltage is still a battery.
 - [S] Settings changed by two programs at once: neither change is lost, by a lock beside the file. What the screens were before a trial is
   written in one go, so that a full disk leaves no empty one to go back to.
 - [S] `vde-files`: names that are not UTF-8, or nearly 255 bytes long, renamed, doubled and thrown away without being changed otherwise.
