@@ -170,6 +170,28 @@ pub struct Spot<M> {
 }
 
 #[derive(Clone)]
+pub enum End<M> {
+    Nothing,
+    Told(String),
+    Icon(Icon),
+    Press(String, M),
+    Switch(bool, M),
+}
+
+#[derive(Clone)]
+pub struct Plate<M> {
+    pub icon: Icon,
+    pub picture: Option<Picture>,
+    pub text: String,
+    pub tone: Tone,
+    pub about: String,
+    pub end: End<M>,
+    pub is_chosen: bool,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+}
+
+#[derive(Clone)]
 pub struct Shown<M> {
     pub name: String,
     pub tall: f32,
@@ -184,6 +206,22 @@ pub struct Shown<M> {
 pub enum Drops<M> {
     Menu(Menus<M>),
     Leaf(&'static str),
+}
+
+impl<M> Plate<M> {
+    pub fn of(icon: Icon, text: impl Into<String>) -> Self {
+        Self {
+            icon,
+            picture: None,
+            text: text.into(),
+            tone: Tone::Plain,
+            about: String::new(),
+            end: End::Nothing,
+            is_chosen: false,
+            means: None,
+            menu: None,
+        }
+    }
 }
 
 impl<M> Spot<M> {
@@ -204,7 +242,9 @@ impl<M> Spot<M> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
     Across,
+    Beside,
     Down,
+    Close,
 }
 
 #[derive(Clone)]
@@ -313,6 +353,11 @@ pub enum Element<M> {
     Rows(Vec<Self>),
     Spot(Spot<M>),
     Shown(Shown<M>),
+    Plate(Plate<M>),
+    Link(String, M),
+    Lines(Vec<Text>),
+    Rule,
+    Fence(f32),
     Slider(Number, Turned<M, f64>),
     Choices(Vec<Choice<M>>, Option<usize>),
     Typing(Typing<M>),
@@ -366,6 +411,11 @@ impl<M> fmt::Debug for Element<M> {
             Self::Rows(all) => formatter.debug_tuple("Rows").field(all).finish(),
             Self::Spot(spot) => named("Spot", &spot.text),
             Self::Shown(shown) => named("Shown", &shown.name),
+            Self::Plate(plate) => named("Plate", &plate.text),
+            Self::Link(text, _) => named("Link", text),
+            Self::Lines(lines) => formatter.debug_tuple("Lines").field(lines).finish(),
+            Self::Rule => formatter.write_str("Rule"),
+            Self::Fence(_) => formatter.write_str("Fence"),
             Self::Slider(number, _) => formatter.debug_tuple("Slider").field(number).finish(),
             Self::Choices(choices, _) => formatter
                 .debug_tuple("Choices")
@@ -542,6 +592,10 @@ impl<M> Element<M> {
         }
     }
 
+    pub fn link(text: impl Into<String>, means: M) -> Self {
+        Self::Link(text.into(), means)
+    }
+
     pub fn framed(frame: Frame<M>) -> Self {
         Self::Framed(Box::new(frame))
     }
@@ -552,6 +606,14 @@ impl<M> Element<M> {
 
     pub const fn row(all: Vec<Self>) -> Self {
         Self::Several(Way::Across, all)
+    }
+
+    pub const fn beside(all: Vec<Self>) -> Self {
+        Self::Several(Way::Beside, all)
+    }
+
+    pub const fn close(all: Vec<Self>) -> Self {
+        Self::Several(Way::Close, all)
     }
 
     pub const fn column(all: Vec<Self>) -> Self {

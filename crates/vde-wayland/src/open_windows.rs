@@ -6,13 +6,13 @@ use vde_protocol::client::{
     vde_windows_v1::{self, VdeWindowsV1},
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop, event_created_child,
-    globals::GlobalListContents,
+    Connection, Dispatch, QueueHandle, WEnum, delegate_noop, event_created_child,
     protocol::wl_registry::{self, WlRegistry},
 };
 
 use crate::{
     Result,
+    hearing::{Offers, Queue},
     summons::{Bell, Reached},
 };
 
@@ -61,7 +61,7 @@ pub struct WantedMenu {
 
 #[derive(Debug)]
 pub struct OpenWindows {
-    queue: EventQueue<Heard>,
+    queue: Queue<Heard>,
     shell: VdeShellV1,
     heard: Heard,
 }
@@ -164,7 +164,7 @@ impl OpenWindows {
 
     pub fn tell(mut self, told: impl Fn(Open) -> bool + Send + 'static) {
         thread::spawn(move || {
-            while self.queue.blocking_dispatch(&mut self.heard).is_ok() {
+            while self.queue.hear(&mut self.heard).is_ok() {
                 if std::mem::take(&mut self.heard.is_all_said) {
                     let open = self.heard.open.clone();
 
@@ -179,12 +179,12 @@ impl OpenWindows {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Heard {
+impl Dispatch<WlRegistry, Offers> for Heard {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

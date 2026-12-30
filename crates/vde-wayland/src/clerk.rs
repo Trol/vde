@@ -6,7 +6,7 @@ use std::{
 
 use parking_lot::Mutex;
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle, event_created_child,
+    Connection, Dispatch, Proxy, QueueHandle, event_created_child,
     protocol::{
         wl_data_device::{self, WlDataDevice},
         wl_data_device_manager::{DndAction, WlDataDeviceManager},
@@ -33,6 +33,7 @@ use crate::{
     Arrived, Clipboard, Dragged, Error, Event, Result, Source, Waker,
     carrying::kind_of_a_tab,
     given::{ARE_CUT, FILES, Files, Given, kind_of_ours},
+    hearing::Queue,
     transfer::{self, Kind, Reading},
 };
 
@@ -123,7 +124,7 @@ pub(crate) struct Desk {
 
 #[derive(Debug)]
 struct Office {
-    queue: EventQueue<Desk>,
+    queue: Queue<Desk>,
     desk: Desk,
 }
 
@@ -136,7 +137,7 @@ impl Clerk {
     pub fn at(connection: &Connection) -> Self {
         Self {
             office: Arc::new(Mutex::new(Office {
-                queue: connection.new_event_queue(),
+                queue: Queue::on(connection),
                 desk: Desk::default(),
             })),
         }
@@ -356,18 +357,13 @@ impl Clerk {
         self.office.lock().desk.take_what_hangs(on, takes);
     }
 
-    pub fn has_work(&self) -> bool {
-        self.office.lock().queue.prepare_read().is_none()
-    }
-
-    pub fn work(&self) -> Result<()> {
+    pub fn work(&self) -> Result<usize> {
         let mut office = self.office.lock();
 
         let Office { queue, desk } = &mut *office;
 
         queue
             .dispatch_pending(desk)
-            .map(|_| ())
             .map_err(|source| Error::NotUnderstood {
                 source: Box::new(source),
             })

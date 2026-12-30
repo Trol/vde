@@ -593,6 +593,17 @@ impl<A: App> Face<A> {
     ) {
         self.is_led_by_keys = false;
 
+        let under = self.page.at(x, y);
+        let is_without_a_menu = under.is_none_or(|target| target.menu.is_none());
+
+        if button == PointerButton::Right
+            && is_without_a_menu
+            && self.over.is_none()
+            && self.opens_its_own_menu((x, y))
+        {
+            return;
+        }
+
         let Some(target) = self.page.at(x, y) else {
             self.focused = None;
             return;
@@ -667,6 +678,21 @@ impl<A: App> Face<A> {
 
             _ => {}
         }
+    }
+
+    fn opens_its_own_menu(&mut self, at: (f32, f32)) -> bool {
+        let Some(menu) = Menu::of(self.app.menu(), at) else {
+            return false;
+        };
+
+        self.begin_to_rise();
+        self.focused = None;
+        self.menu_of = None;
+        self.menu_beside = None;
+        self.offered_at = Some(at);
+        self.over = Some(Over::Menu(menu));
+        self.is_stale = true;
+        true
     }
 
     pub(super) fn open_the_menu(&mut self, who: u64, at: (f32, f32), is_led_by_keys: bool) {

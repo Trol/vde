@@ -10,10 +10,9 @@ use std::{
 use rustix::fs::{MemfdFlags, memfd_create};
 use vde_core::{DmaBuf, Pixels, Size};
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle,
+    Connection, Dispatch, Proxy, QueueHandle,
     backend::WaylandError,
     delegate_noop, event_created_child,
-    globals::{GlobalList, GlobalListContents, registry_queue_init},
     protocol::{
         wl_buffer::WlBuffer,
         wl_output::{self, WlOutput},
@@ -45,7 +44,10 @@ use wayland_protocols::{
     },
 };
 
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    hearing::{Globals, Offers, Queue},
+};
 
 const NAMED_SINCE: u32 = 4;
 
@@ -78,7 +80,7 @@ pub struct Sheet {
 
 #[derive(Debug)]
 pub struct Cast {
-    queue: EventQueue<Heard>,
+    queue: Queue<Heard>,
     heard: Heard,
     captures: ExtImageCopyCaptureManagerV1,
     source: ExtImageCaptureSourceV1,
@@ -142,9 +144,7 @@ pub fn picture_of(what: &ToCast) -> Result<Option<Pixels>> {
     cast.take(&sheet)?;
 
     while cast.heard.news.is_empty() {
-        cast.queue
-            .blocking_dispatch(&mut cast.heard)
-            .map_err(not_understood)?;
+        cast.queue.hear(&mut cast.heard).map_err(not_understood)?;
     }
 
     if !cast.heard.news.contains(&CastNews::Taken) {
@@ -194,9 +194,7 @@ impl Cast {
         };
 
         while cast.heard.news.is_empty() {
-            cast.queue
-                .blocking_dispatch(&mut cast.heard)
-                .map_err(not_understood)?;
+            cast.queue.hear(&mut cast.heard).map_err(not_understood)?;
         }
 
         Ok(cast.size().is_some().then_some(cast))
@@ -336,14 +334,14 @@ impl Cast {
     }
 }
 
-fn reached() -> Result<(GlobalList, EventQueue<Heard>)> {
+fn reached() -> Result<(Globals, Queue<Heard>)> {
     let connection =
         Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })?;
 
-    registry_queue_init(&connection).map_err(|source| Error::NoRegistry { source })
+    Globals::offered(&connection).map_err(|source| Error::NoRegistry { source })
 }
 
-fn bound<I: Proxy + 'static>(globals: &GlobalList, handle: &QueueHandle<Heard>) -> Result<I>
+fn bound<I: Proxy + 'static>(globals: &Globals, handle: &QueueHandle<Heard>) -> Result<I>
 where
     Heard: Dispatch<I, ()>,
 {
@@ -361,8 +359,8 @@ fn not_understood(source: wayland_client::DispatchError) -> Error {
 }
 
 fn source_of_a_screen(
-    globals: &GlobalList,
-    queue: &mut EventQueue<Heard>,
+    globals: &Globals,
+    queue: &mut Queue<Heard>,
     heard: &mut Heard,
     name: &str,
 ) -> Result<Option<ExtImageCaptureSourceV1>> {
@@ -379,7 +377,7 @@ fn source_of_a_screen(
         }
     }
 
-    queue.roundtrip(heard).map_err(not_understood)?;
+    queue.catch_up(heard).map_err(not_understood)?;
 
     let source = heard
         .screens
@@ -392,8 +390,8 @@ fn source_of_a_screen(
 }
 
 fn source_of_a_window(
-    globals: &GlobalList,
-    queue: &mut EventQueue<Heard>,
+    globals: &Globals,
+    queue: &mut Queue<Heard>,
     heard: &mut Heard,
     identifier: &str,
 ) -> Result<Option<ExtImageCaptureSourceV1>> {
@@ -413,23 +411,23 @@ fn source_of_a_window(
 }
 
 fn hear_of_the_windows(
-    globals: &GlobalList,
-    queue: &mut EventQueue<Heard>,
+    globals: &Globals,
+    queue: &mut Queue<Heard>,
     heard: &mut Heard,
 ) -> Result<()> {
     let list: ExtForeignToplevelListV1 = bound(globals, &queue.handle())?;
 
-    queue.roundtrip(heard).map_err(not_understood)?;
+    queue.catch_up(heard).map_err(not_understood)?;
     list.stop();
     Ok(())
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Heard {
+impl Dispatch<WlRegistry, Offers> for Heard {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

@@ -734,6 +734,10 @@ impl<A: App> Face<A> {
                     hung: self.hung,
                     striking: self.striking,
                     shuffled: self.shuffled(),
+                    raised: match &self.over {
+                        Some(Over::Leaf(open)) => Some(open.name),
+                        _ => None,
+                    },
                 },
                 &mut on,
             );

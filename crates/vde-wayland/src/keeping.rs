@@ -2,7 +2,6 @@ use std::{fs::File, io::Write, thread};
 
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop, event_created_child,
-    globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_registry::{self, WlRegistry},
         wl_seat::WlSeat,
@@ -15,7 +14,10 @@ use wayland_protocols::ext::data_control::v1::client::{
     ext_data_control_source_v1::{self, ExtDataControlSourceV1},
 };
 
-use crate::{Error, Result, Wire};
+use crate::{
+    Error, Result, Wire,
+    hearing::{Globals, Offers},
+};
 
 #[derive(Debug)]
 struct Kept {
@@ -25,7 +27,7 @@ struct Kept {
 
 impl Wire {
     pub fn keep_in_the_clipboard(&self, kinds: Vec<(String, Vec<u8>)>) -> Result<()> {
-        let (globals, mut queue) = registry_queue_init::<Kept>(&self.connection)
+        let (globals, mut queue) = Globals::offered::<Kept>(&self.connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
         let manager: ExtDataControlManagerV1 =
@@ -56,7 +58,7 @@ impl Wire {
 
         while !kept.is_replaced {
             queue
-                .blocking_dispatch(&mut kept)
+                .hear(&mut kept)
                 .map_err(|source| Error::NotUnderstood {
                     source: Box::new(source),
                 })?;
@@ -66,12 +68,12 @@ impl Wire {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Kept {
+impl Dispatch<WlRegistry, Offers> for Kept {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

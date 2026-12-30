@@ -428,14 +428,8 @@ pub fn tells_of_changes(bus: &Connection, wishes: &Mutex<Wishes>) -> Result<()> 
     let watch = Watch::new().map_err(|source| Error::NotWatched { source })?;
 
     loop {
-        watch
-            .wait()
-            .map_err(|source| Error::NotWatched { source })?;
-
-        let Ok(settings) = Settings::load() else {
-            continue;
-        };
-        let after = wishes::of(&settings);
+        let after = Settings::load()
+            .map_or_else(|_| wishes.lock().clone(), |settings| wishes::of(&settings));
         let before = std::mem::replace(&mut *wishes.lock(), after.clone());
 
         for (namespace, key, wish) in wishes::changed(&before, &after) {
@@ -447,6 +441,10 @@ pub fn tells_of_changes(bus: &Connection, wishes: &Mutex<Wishes>) -> Result<()> 
                 &(namespace, key, wish.variant()),
             ));
         }
+
+        watch
+            .wait()
+            .map_err(|source| Error::NotWatched { source })?;
     }
 }
 

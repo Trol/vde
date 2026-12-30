@@ -3,13 +3,11 @@ use std::rc::Rc;
 use jiff::{ToSpan, civil::Date};
 use vde_dates::Dates;
 use vde_toolkit::{
-    Drawn, Element, Leaf,
+    Drawn, Element,
     widgets::{Icon, Ink, Rect, Sketch},
 };
 
 use crate::Message;
-
-pub const NAME: &str = "calendar";
 
 const A_WEEK: usize = 7;
 const WEEKS: usize = 6;
@@ -30,46 +28,31 @@ impl Calendar {
         self.months_from_now = 0;
     }
 
-    pub fn leaf(self, today: Date, dates: Dates) -> Leaf<Message> {
-        const WIDE: f32 = 320.0;
-        const TALLEST: f32 = 480.0;
-        const TALL: f32 = 238.0;
+    pub fn view(self, today: Date, dates: Dates) -> Element<Message> {
+        const TALL: f32 = 232.0;
 
         let first = self.first_of_the_month(today);
         let turn = |icon, months, told: &str| {
             Element::icon(icon, Some(Message::TurnTheCalendar(months))).told(told)
         };
-        let named = dates.month(first);
-        let head = vec![
-            Element::heading(named),
-            Element::Spread,
+        let back = (self.months_from_now != 0)
+            .then(|| Element::link("Today", Message::TurnTheCalendar(-self.months_from_now)));
+        let turns = [
             turn(Icon::Left, -1, "The month before"),
             turn(Icon::Right, 1, "The month after"),
         ];
+        let head = [Element::heading(dates.month(first)), Element::Spread]
+            .into_iter()
+            .chain(back)
+            .chain(turns)
+            .collect();
         let grid = Element::Drawn(Drawn {
             wide: None,
             tall: TALL,
             draw: Rc::new(move |rect, on| draw(rect, on, first, today, &dates)),
         });
-        let mut parts = vec![
-            Element::title(dates.day(today)),
-            Element::Parting,
-            Element::row(head),
-            grid,
-        ];
 
-        if self.months_from_now != 0 {
-            parts.push(Element::row(vec![
-                Element::Spread,
-                Element::button("Today", Message::TurnTheCalendar(-self.months_from_now)),
-            ]));
-        }
-
-        Leaf {
-            view: Element::column(parts),
-            wide: WIDE,
-            tallest: TALLEST,
-        }
+        Element::column(vec![Element::row(head), grid])
     }
 
     fn first_of_the_month(self, today: Date) -> Date {
@@ -101,7 +84,11 @@ fn draw(rect: Rect, on: &mut Sketch<'_>, first: Date, today: Date, dates: &Dates
     };
 
     for (column, name) in dates.week().iter().enumerate() {
-        on.middle(cell(column, 0), name, Ink::of(wear.dim, wear.floor).small());
+        on.middle(
+            cell(column, 0),
+            name,
+            Ink::of(wear.dim, wear.ground).small(),
+        );
     }
 
     for (at, day) in days_of(first, dates).enumerate() {
@@ -118,9 +105,9 @@ fn draw(rect: Rect, on: &mut Sketch<'_>, first: Date, today: Date, dates: &Dates
             on.fill(round, wear.accent, side / 2.0);
             Ink::of(wear.on_accent, wear.accent).bold()
         } else if day.month() == first.month() {
-            Ink::of(wear.text, wear.floor)
+            Ink::of(wear.text, wear.ground)
         } else {
-            Ink::of(wear.dim, wear.floor)
+            Ink::of(wear.dim, wear.ground)
         };
 
         on.middle(cell, &day.day().to_string(), ink);

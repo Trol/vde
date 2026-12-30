@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 
 use wayland_client::{
     Connection, Dispatch, QueueHandle,
-    globals::{GlobalListContents, registry_queue_init},
     protocol::wl_registry::{self, WlRegistry},
 };
 
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    hearing::{Globals, Offers},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Need {
@@ -82,7 +84,7 @@ impl Compositor {
     pub fn asked() -> Result<Self> {
         let connection =
             Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })?;
-        let (globals, _) = registry_queue_init::<Listener>(&connection)
+        let (globals, _) = Globals::offered::<Listener>(&connection)
             .map_err(|source| Error::NoRegistry { source })?;
 
         Ok(Self::offering(globals.contents().with_list(|offered| {
@@ -117,12 +119,12 @@ impl Compositor {
 
 struct Listener;
 
-impl Dispatch<WlRegistry, GlobalListContents> for Listener {
+impl Dispatch<WlRegistry, Offers> for Listener {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

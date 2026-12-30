@@ -63,7 +63,8 @@ seen answer sooner goes first.
 - [S] Keys that go straight to a desktop, with the window or without.
 - [M] Every key changed but those that get one out of trouble: switching windows, Super alone, the numbers of the panel,
   pictures of the screen, loudness and brightness. Who has a key already is said before it is taken from them.
-- [L] The panel, its menus and leaves, notifications, the search, the lock and every question in the look of the settings.
+- [L] The menus, the search, the lock, the overview and every question in the look of the settings.
+- [M] Everything that opens, closes, moves or changes does so smoothly, as fast as the person wants.
 - [S] The screen or window a program is shown picked by pictures as large as the thing, with the icon of its program.
 - [S] Hidden wireless networks, and those that ask for an account.
 - [S] Networks where no NetworkManager runs.

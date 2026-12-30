@@ -98,6 +98,14 @@ impl Server {
             );
         }
 
+        let watch = Watch::new()
+            .inspect_err(|error| {
+                tracing::warn!(
+                    error = error as &dyn std::error::Error,
+                    "changed settings are used from the next session on"
+                );
+            })
+            .ok();
         let settings = Settings::load().unwrap_or_else(|error| {
             tracing::warn!(
                 error = &error as &dyn std::error::Error,
@@ -120,14 +128,7 @@ impl Server {
             wayland: Wayland::over(door, keys_of(&settings))?,
             control,
             settings,
-            watch: Watch::new()
-                .inspect_err(|error| {
-                    tracing::warn!(
-                        error = error as &dyn std::error::Error,
-                        "changed settings are used from the next session on"
-                    );
-                })
-                .ok(),
+            watch,
             plugs: Plugs::watched()
                 .inspect_err(|error| {
                     tracing::warn!(

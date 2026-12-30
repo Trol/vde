@@ -1,0 +1,265 @@
+use vde_core::Rgb;
+use vde_widgets::{Ink, Measure, Rect, Size, draw_switch, mixed};
+
+use super::{ASIDE, CONTROL, Deed, ICON, Pen, RADIUS, line_height, named};
+use crate::element::{End, Plate, Text};
+
+const PLATE: f32 = 44.0;
+const SIGN: f32 = 18.0;
+const PICTURE: f32 = 26.0;
+const SWITCH: (f32, f32) = (42.0, 24.0);
+const PRESS: f32 = 30.0;
+
+impl<M: Clone> Pen<'_, '_, M> {
+    pub(super) fn draw_a_plate(&mut self, plate: &Plate<M>, rect: Rect, who: u64) {
+        let deed = match &plate.end {
+            End::Switch(_, means) => Deed::Say(means.clone()),
+            _ => self.deed_of(plate.means.as_ref(), plate.menu.as_ref()),
+        };
+        let wear = *self.on.wear;
+        let radius = self.on.of(RADIUS + 1.0);
+        let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
+        let chosen = mixed(self.behind, wear.accent, 0.2);
+        let over = mixed(self.behind, wear.raised, 0.8);
+        let behind = match (plate.is_chosen, is_pointed) {
+            (true, _) => chosen,
+            (false, true) => over,
+            (false, false) => self.behind,
+        };
+
+        if self.is_seen(rect) {
+            if plate.is_chosen {
+                self.on.fill(rect, chosen, radius);
+            }
+
+            self.on.glow(
+                ("plate", who),
+                rect,
+                over,
+                radius,
+                is_pointed && !plate.is_chosen,
+            );
+            self.ring(who, rect);
+        }
+
+        self.target(who, rect, deed, plate.menu.clone());
+
+        let aside = self.on.of(ASIDE);
+        let right = self.draw_the_end(plate, rect, behind, who);
+        let side = self.on.of(if plate.picture.is_some() {
+            PICTURE
+        } else {
+            SIGN
+        });
+        let sign = Rect {
+            x: rect.x + aside,
+            width: side,
+            ..rect
+        };
+
+        if let Some(picture) = &plate.picture {
+            self.on.picture(sign.centered(side, side), picture);
+        } else {
+            let ink = if plate.is_chosen {
+                wear.accent_ink
+            } else {
+                mixed(wear.text, wear.faint, 0.3)
+            };
+
+            self.on.icon_within(sign, SIGN, plate.icon, ink, behind);
+        }
+
+        let left = sign.right() + aside;
+        let row = Rect {
+            x: left,
+            width: (right - left).max(0.0),
+            ..rect
+        };
+        let ink = Ink::of(self.colour_of(plate.tone), behind);
+
+        if plate.about.is_empty() {
+            self.on.left(row, &plate.text, ink);
+            return;
+        }
+
+        let first = line_height(Size::Plain, self.on.measure);
+        let second = line_height(Size::Small, self.on.measure);
+        let top = (row.y + (row.height - first - second) / 2.0).round();
+
+        self.on.left(
+            Rect {
+                y: top,
+                height: first,
+                ..row
+            },
+            &plate.text,
+            ink,
+        );
+        self.on.left(
+            Rect {
+                y: top + first,
+                height: second,
+                ..row
+            },
+            &plate.about,
+            Ink::of(wear.faint, behind).small(),
+        );
+    }
+
+    fn draw_the_end(&mut self, plate: &Plate<M>, rect: Rect, behind: Rgb, who: u64) -> f32 {
+        let wear = *self.on.wear;
+        let aside = self.on.of(ASIDE);
+        let edge = rect.right() - aside;
+
+        match &plate.end {
+            End::Nothing => edge,
+
+            End::Told(text) => {
+                let room = Rect {
+                    x: rect.x + rect.width * 0.4,
+                    width: rect.width * 0.6 - aside,
+                    ..rect
+                };
+
+                edge - self
+                    .on
+                    .right(room, text, Ink::of(wear.faint, behind).small())
+                    - aside
+            }
+
+            End::Icon(icon) => {
+                let side = self.on.of(ICON);
+                let at = Rect {
+                    x: edge - side,
+                    width: side,
+                    ..rect
+                };
+                let ink = if plate.is_chosen {
+                    wear.accent_ink
+                } else {
+                    wear.faint
+                };
+
+                self.on.icon_within(at, ICON, *icon, ink, behind);
+                at.x - aside
+            }
+
+            End::Switch(is_on, _) => {
+                let (wide, tall) = (self.on.of(SWITCH.0), self.on.of(SWITCH.1));
+                let at = Rect {
+                    x: edge - wide,
+                    width: wide,
+                    ..rect
+                }
+                .centered(wide, tall);
+
+                draw_switch(&who.to_string(), *is_on, at, self.on);
+                at.x - aside
+            }
+
+            End::Press(text, means) => {
+                let who = named((who, "end"));
+                let wide = self.on.measure.width_as(Size::Small, false, text) + 2.0 * aside;
+                let at = Rect {
+                    x: edge - wide,
+                    width: wide,
+                    ..rect
+                }
+                .centered(wide, self.on.of(PRESS));
+                let is_pointed = self.is_pointed(at);
+                let radius = self.on.of(RADIUS);
+                let over = mixed(wear.lifted, wear.text, 0.08);
+
+                self.on.fill(at, wear.lifted, radius);
+                self.on.glow(("end", who), at, over, radius, is_pointed);
+                self.on
+                    .middle(at, text, Ink::of(wear.text, wear.lifted).small());
+                self.target(who, at, Deed::Say(means.clone()), None);
+                self.ring(who, at);
+                at.x - aside
+            }
+        }
+    }
+
+    pub(super) fn draw_a_link(&mut self, text: &str, means: &M, rect: Rect, who: u64) {
+        let wear = *self.on.wear;
+        let is_pointed = self.is_pointed(rect);
+        let ink = if is_pointed {
+            wear.text
+        } else {
+            wear.accent_ink
+        };
+
+        self.on.left(rect, text, Ink::of(ink, self.behind));
+        self.target(who, rect, Deed::Say(means.clone()), None);
+        self.ring(who, rect);
+    }
+
+    pub(super) fn draw_a_rule(&mut self, rect: Rect) {
+        let (thin, line) = (self.on.thin(), self.on.wear.line);
+        let across = Rect {
+            x: self.view.x,
+            width: self.view.width,
+            ..rect
+        };
+
+        self.on.fill(across.centered(across.width, thin), line, 0.0);
+    }
+
+    pub(super) fn draw_a_fence(&mut self, share: f32, rect: Rect) {
+        let (thin, line) = (self.on.thin(), self.on.wear.line);
+
+        self.on.fill(
+            rect.centered(thin, (rect.height * share).round()),
+            line,
+            0.0,
+        );
+    }
+
+    pub(super) fn draw_the_lines(&mut self, lines: &[Text], rect: Rect) {
+        let whole = tall_of_lines(lines, self.on.measure);
+        let mut top = (rect.y + (rect.height - whole) / 2.0).round();
+
+        for text in lines {
+            let height = line_height(text.size, self.on.measure);
+            let row = Rect {
+                y: top,
+                height,
+                ..rect
+            };
+            let ink = self.ink_of(text);
+
+            self.on.right(row, &text.text, ink);
+            top += height;
+        }
+    }
+}
+
+pub fn tall_of_a_plate(measure: &Measure) -> f32 {
+    let lines = line_height(Size::Plain, measure) + line_height(Size::Small, measure);
+
+    measure.of(PLATE).max(lines + measure.of(6.0))
+}
+
+pub fn wide_of_a_link(text: &str, measure: &Measure) -> f32 {
+    measure.width_of(text).ceil()
+}
+
+pub fn tall_of_a_link(measure: &Measure) -> f32 {
+    measure.of(CONTROL)
+}
+
+pub fn wide_of_lines(lines: &[Text], measure: &Measure) -> f32 {
+    lines
+        .iter()
+        .map(|text| measure.width_as(text.size, text.is_bold, &text.text))
+        .fold(0.0, f32::max)
+        .ceil()
+}
+
+pub fn tall_of_lines(lines: &[Text], measure: &Measure) -> f32 {
+    lines
+        .iter()
+        .map(|text| line_height(text.size, measure))
+        .sum()
+}

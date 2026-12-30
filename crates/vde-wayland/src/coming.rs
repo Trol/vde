@@ -1,8 +1,7 @@
 use std::collections::VecDeque;
 
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle,
-    globals::{GlobalListContents, registry_queue_init},
+    Connection, Dispatch, Proxy, QueueHandle,
     protocol::{
         wl_callback::{self, WlCallback},
         wl_output::{self, WlOutput},
@@ -10,7 +9,10 @@ use wayland_client::{
     },
 };
 
-use crate::{Error, Result, Screen, Wire};
+use crate::{
+    Error, Result, Screen, Wire,
+    hearing::{Globals, Offers, Queue},
+};
 
 const NAMED_SINCE: u32 = 4;
 
@@ -26,7 +28,7 @@ struct Told {
 }
 
 pub struct ScreensToCome {
-    queue: EventQueue<Told>,
+    queue: Queue<Told>,
     told: Told,
 }
 
@@ -53,7 +55,7 @@ impl Wire {
     }
 
     fn asked_for_their_names(&self) -> Option<Vec<(String, Screen)>> {
-        let (globals, mut queue) = registry_queue_init::<Named>(&self.connection).ok()?;
+        let (globals, mut queue) = Globals::offered::<Named>(&self.connection).ok()?;
         let handle = queue.handle();
         let offered = globals.contents().clone_list();
         let outputs: Vec<WlOutput> = offered
@@ -69,7 +71,7 @@ impl Wire {
             .collect();
         let mut named = Named::default();
 
-        queue.roundtrip(&mut named).ok()?;
+        queue.catch_up(&mut named).ok()?;
 
         for output in outputs {
             output.release();
@@ -81,7 +83,7 @@ impl Wire {
     }
 
     pub fn screens_to_come(&self) -> Result<(ScreensToCome, Enough)> {
-        let (globals, queue) = registry_queue_init::<Told>(&self.connection)
+        let (globals, queue) = Globals::offered::<Told>(&self.connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let screens = globals.contents().with_list(|offered| {
             offered
@@ -121,7 +123,7 @@ impl Iterator for ScreensToCome {
                 return Some(screen);
             }
 
-            self.queue.blocking_dispatch(&mut self.told).ok()?;
+            self.queue.hear(&mut self.told).ok()?;
         }
     }
 }
@@ -134,12 +136,12 @@ impl Drop for Enough {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Named {
+impl Dispatch<WlRegistry, Offers> for Named {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
@@ -161,19 +163,21 @@ impl Dispatch<WlOutput, Screen> for Named {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Told {
+impl Dispatch<WlRegistry, Offers> for Told {
     fn event(
         told: &mut Self,
         _: &WlRegistry,
         event: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         match event {
             wl_registry::Event::Global {
                 name, interface, ..
-            } if interface == WlOutput::interface().name => {
+            } if interface == WlOutput::interface().name
+                && !told.screens.contains(&Screen(name)) =>
+            {
                 told.screens.push_back(Screen(name));
             }
 

@@ -11,10 +11,9 @@ use std::{
 };
 
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle,
+    Connection, Dispatch, Proxy, QueueHandle,
     backend::ObjectId,
     delegate_noop, event_created_child,
-    globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_registry::{self, WlRegistry},
         wl_seat::WlSeat,
@@ -27,7 +26,11 @@ use wayland_protocols::ext::data_control::v1::client::{
     ext_data_control_source_v1::{self, ExtDataControlSourceV1},
 };
 
-use crate::{Error, Result, Wire, given, transfer};
+use crate::{
+    Error, Result, Wire, given,
+    hearing::{Globals, Offers, Queue},
+    transfer,
+};
 
 const OURS: &str = "application/x-vde-kept";
 
@@ -46,7 +49,7 @@ pub enum News {
 type Told = Arc<dyn Fn(News) + Send + Sync>;
 
 pub struct Copies {
-    queue: EventQueue<Heard>,
+    queue: Queue<Heard>,
     giver: Giver,
     heard: Heard,
 }
@@ -88,7 +91,7 @@ impl Copied {
 
 impl Copies {
     pub fn heard(wire: &Wire, told: impl Fn(News) + Send + Sync + 'static) -> Result<Self> {
-        let (globals, queue) = registry_queue_init::<Heard>(&wire.connection)
+        let (globals, queue) = Globals::offered::<Heard>(&wire.connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
         let manager: ExtDataControlManagerV1 =
@@ -127,7 +130,7 @@ impl Copies {
     pub fn go_on(mut self) -> Result<()> {
         while !self.heard.is_over {
             self.queue
-                .blocking_dispatch(&mut self.heard)
+                .hear(&mut self.heard)
                 .map_err(|source| Error::NotUnderstood {
                     source: Box::new(source),
                 })?;
@@ -221,12 +224,12 @@ fn worth_keeping(offered: &[String]) -> Vec<String> {
         .collect()
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Heard {
+impl Dispatch<WlRegistry, Offers> for Heard {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

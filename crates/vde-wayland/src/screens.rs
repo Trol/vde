@@ -1,7 +1,6 @@
 use vde_core::{Point, Rect, Size, Turn};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, event_created_child,
-    globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_output::Transform,
         wl_registry::{self, WlRegistry},
@@ -13,7 +12,10 @@ use wayland_protocols_wlr::output_management::v1::client::{
     zwlr_output_mode_v1::{self, ZwlrOutputModeV1},
 };
 
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    hearing::{Globals, Offers},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ModeHere {
@@ -65,7 +67,7 @@ pub fn screens_here() -> Result<Vec<ScreenHere>> {
     let connection =
         Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })?;
     let (globals, mut queue) =
-        registry_queue_init::<Told>(&connection).map_err(|source| Error::NoRegistry { source })?;
+        Globals::offered::<Told>(&connection).map_err(|source| Error::NoRegistry { source })?;
     let mut told = Told::default();
     let _manager: ZwlrOutputManagerV1 =
         globals
@@ -75,7 +77,7 @@ pub fn screens_here() -> Result<Vec<ScreenHere>> {
             })?;
 
     queue
-        .roundtrip(&mut told)
+        .catch_up(&mut told)
         .map_err(|source| Error::NotUnderstood {
             source: Box::new(source),
         })?;
@@ -106,12 +108,12 @@ pub fn screens_here() -> Result<Vec<ScreenHere>> {
         .collect())
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Told {
+impl Dispatch<WlRegistry, Offers> for Told {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

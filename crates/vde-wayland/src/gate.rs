@@ -3,12 +3,15 @@ use vde_protocol::client::{
     vde_shell_v1::VdeShellV1,
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, delegate_noop,
-    globals::GlobalListContents,
+    Connection, Dispatch, QueueHandle, delegate_noop,
     protocol::wl_registry::{self, WlRegistry},
 };
 
-use crate::{Error, Result, summons::Reached};
+use crate::{
+    Error, Result,
+    hearing::{Offers, Queue},
+    summons::Reached,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gated {
@@ -25,7 +28,7 @@ pub struct Latch {
 
 #[derive(Debug)]
 pub struct Gate {
-    queue: EventQueue<Heard>,
+    queue: Queue<Heard>,
     heard: Heard,
     latch: Latch,
 }
@@ -60,7 +63,7 @@ impl Gate {
     pub fn wait(&mut self) -> Result<Vec<Gated>> {
         while self.heard.0.is_empty() {
             self.queue
-                .blocking_dispatch(&mut self.heard)
+                .hear(&mut self.heard)
                 .map_err(|source| Error::NotUnderstood {
                     source: Box::new(source),
                 })?;
@@ -82,12 +85,12 @@ impl Latch {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Heard {
+impl Dispatch<WlRegistry, Offers> for Heard {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

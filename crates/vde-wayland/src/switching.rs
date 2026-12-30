@@ -8,12 +8,15 @@ use vde_protocol::client::{
     vde_switching_v1::{self, VdeSwitchingV1},
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, delegate_noop,
-    globals::GlobalListContents,
+    Connection, Dispatch, QueueHandle, delegate_noop,
     protocol::wl_registry::{self, WlRegistry},
 };
 
-use crate::{Error, Result, summons::Reached};
+use crate::{
+    Error, Result,
+    hearing::{Offers, Queue},
+    summons::Reached,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToSwitchTo {
@@ -29,7 +32,7 @@ pub struct Switching {
 
 #[derive(Debug)]
 pub struct Switches {
-    queue: EventQueue<Heard>,
+    queue: Queue<Heard>,
 }
 
 struct Heard {
@@ -57,7 +60,7 @@ impl Switches {
         thread::spawn(move || {
             while self
                 .queue
-                .blocking_dispatch(&mut heard)
+                .hear(&mut heard)
                 .map_err(|source| Error::NotUnderstood {
                     source: Box::new(source),
                 })
@@ -67,12 +70,12 @@ impl Switches {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Heard {
+impl Dispatch<WlRegistry, Offers> for Heard {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

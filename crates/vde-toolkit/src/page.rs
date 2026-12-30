@@ -1,4 +1,5 @@
 mod framed;
+mod plates;
 
 use std::collections::HashMap;
 
@@ -60,6 +61,7 @@ pub struct Look<'a> {
     pub band: Option<Band>,
     pub hung: Option<u64>,
     pub shuffled: Option<(u64, (f32, f32))>,
+    pub raised: Option<&'static str>,
 }
 
 #[derive(Clone)]
@@ -391,6 +393,11 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Rows(all) => self.draw_the_rows(all, rect, who),
             Element::Spot(spot) => self.draw_a_spot(spot, rect, who),
             Element::Shown(shown) => self.draw_what_is_shown(shown, rect, who),
+            Element::Plate(plate) => self.draw_a_plate(plate, rect, who),
+            Element::Link(text, means) => self.draw_a_link(text, means, rect, who),
+            Element::Lines(lines) => self.draw_the_lines(lines, rect),
+            Element::Rule => self.draw_a_rule(rect),
+            Element::Fence(share) => self.draw_a_fence(*share, rect),
 
             Element::Around((across, down), inner) => {
                 let (across, down) = (self.on.of(*across), self.on.of(*down));
@@ -509,11 +516,28 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Raises(leaf, inner) => {
                 let outer = self.raises.replace(*leaf);
 
-                if matches!(inner.bare(), Element::Text(_)) {
+                let is_text = matches!(inner.bare(), Element::Text(_) | Element::Lines(_));
+                let behind = self.behind;
+
+                if self.look.raised == Some(*leaf) {
+                    let around = if is_text {
+                        self.around_text(rect)
+                    } else {
+                        rect
+                    };
+                    let lit = mixed(behind, self.on.wear.accent, 0.2);
+                    let radius = self.on.of(RADIUS);
+
+                    self.on.fill(around, lit, radius);
+                    self.behind = lit;
+                }
+
+                if is_text {
                     self.draw_what_text_raises(leaf, rect, who);
                 }
 
                 self.draw(inner, rect, who);
+                self.behind = behind;
                 self.raises = outer;
             }
 
@@ -570,15 +594,20 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
-    fn draw_what_text_raises(&mut self, leaf: &'static str, rect: Rect, who: u64) {
+    fn around_text(&self, rect: Rect) -> Rect {
         let beside = self.on.of(BETWEEN) / 2.0;
-        let around = Rect {
+
+        Rect {
             x: rect.x - beside,
             width: rect.width + 2.0 * beside,
             ..rect
-        };
+        }
+    }
+
+    fn draw_what_text_raises(&mut self, leaf: &'static str, rect: Rect, who: u64) {
+        let around = self.around_text(rect);
         let (over, radius) = (self.on.wear.raised, self.on.of(RADIUS));
-        let is_pointed = self.is_pointed(around);
+        let is_pointed = self.is_pointed(around) && self.look.raised != Some(leaf);
 
         self.on
             .glow(("raises", who), around, over, radius, is_pointed);
@@ -1570,7 +1599,8 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_choices(&mut self, choices: &[Choice<M>], chosen: Option<usize>, rect: Rect, who: u64) {
         let radius = self.on.of(RADIUS);
         let (raised, accent) = (self.on.wear.raised, self.on.wear.accent);
-        let lit = mixed(self.behind, accent, 0.18);
+        let on_accent = self.on.wear.on_accent;
+        let apart = self.on.of(1.0);
 
         for (place, (choice, part)) in choices
             .iter()
@@ -1580,17 +1610,22 @@ impl<M: Clone> Pen<'_, '_, M> {
             let is_chosen = chosen == Some(place);
             let is_pointed = self.is_pointed(part) && !is_chosen;
 
+            let part = part.inset(apart);
+
             if is_chosen {
-                self.on.fill(part, lit, radius);
+                self.on.fill(part, accent, radius);
             }
 
             self.on
                 .glow(("choice", who, place), part, raised, radius, is_pointed);
 
-            let behind = if is_chosen { lit } else { self.behind };
-            let ink = Ink::of(self.colour_of(choice.tone), behind).small();
+            let ink = if is_chosen {
+                Ink::of(on_accent, accent).bold()
+            } else {
+                Ink::of(self.colour_of(choice.tone), self.behind)
+            };
 
-            self.on.middle(part, &choice.text, ink);
+            self.on.middle(part, &choice.text, ink.small());
         }
 
         let deed = Deed::Choose {
@@ -1820,18 +1855,21 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
             }
         }
 
+        Element::Link(text, _) => plates::wide_of_a_link(text, measure),
+        Element::Lines(lines) => plates::wide_of_lines(lines, measure),
+        Element::Fence(_) => measure.of(BETWEEN),
         Element::Picture(_, side) => measure.of(*side),
         Element::Typing(typing) if typing.is_wide => f32::MAX,
         Element::Typing(_) => measure.of(220.0),
         Element::Drawn(drawn) => drawn.wide.map_or(f32::MAX, |wide| measure.of(wide)),
 
-        Element::Several(Way::Across, all) => all
+        Element::Several(Way::Across | Way::Beside, all) => all
             .iter()
             .map(|element| wide(element, measure))
             .chain(gaps(all, measure))
             .sum(),
 
-        Element::Several(Way::Down, all) => all
+        Element::Several(Way::Down | Way::Close, all) => all
             .iter()
             .map(|element| wide(element, measure))
             .fold(0.0, f32::max),
@@ -1859,6 +1897,8 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Rows(_)
         | Element::Spot(_)
         | Element::Shown(_)
+        | Element::Plate(_)
+        | Element::Rule
         | Element::Slider(..)
         | Element::Spread
         | Element::Progress(_)
@@ -1886,6 +1926,9 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Rows(all) => framed::tall_of_rows(all, width, measure),
         Element::Spot(spot) => framed::tall_of_a_spot(spot, measure),
         Element::Shown(shown) => framed::tall_of_what_is_shown(shown, measure),
+        Element::Plate(_) => plates::tall_of_a_plate(measure),
+        Element::Link(..) => plates::tall_of_a_link(measure),
+        Element::Lines(lines) => plates::tall_of_lines(lines, measure),
         Element::Cell(cell) => {
             measure.of(cell.side + BETWEEN + 2.0 * BEFORE_THE_TEXT)
                 + 2.0 * line_height(Size::Small, measure)
@@ -1931,15 +1974,25 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
 
         Element::AtMost(_, inner) | Element::Middle(inner) => tall(inner, width, measure),
         Element::Spread => 0.0,
-        Element::Parting => measure.of(BETWEEN),
+        Element::Parting | Element::Rule => measure.of(BETWEEN),
+        Element::Fence(_) => row(ROW),
         Element::Progress(_) => measure.of(2.0 * PROGRESS),
     }
 }
 
 fn laid_out<M>(way: Way, all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
     match way {
-        Way::Across => laid_across(all, within, measure),
-        Way::Down => laid_down(all, within, measure),
+        Way::Across => laid_across(all, within, measure, false),
+        Way::Beside => laid_across(all, within, measure, true),
+        Way::Down => laid_down(all, within, measure, gaps(all, measure)),
+
+        Way::Close => {
+            let gaps = (0..all.len())
+                .map(|place| measure.of(if place == 0 { 0.0 } else { BETWEEN_ITEMS }))
+                .collect();
+
+            laid_down(all, within, measure, gaps)
+        }
     }
 }
 
@@ -2003,7 +2056,7 @@ fn takes_what_is_left<M>(element: &Element<M>) -> bool {
 fn is_an_item<M>(element: &Element<M>) -> bool {
     match element.bare() {
         Element::Middle(inner) => is_an_item(inner),
-        Element::Item(_) | Element::Tile(_) | Element::Spot(_) => true,
+        Element::Item(_) | Element::Tile(_) | Element::Spot(_) | Element::Plate(_) => true,
         Element::AtMost(_, inner) => is_an_item(inner),
         _ => false,
     }
@@ -2023,7 +2076,12 @@ fn most_of<M>(element: &Element<M>, measure: &Measure) -> Option<f32> {
     }
 }
 
-fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
+fn laid_across<M>(
+    all: &[Element<M>],
+    within: Rect,
+    measure: &Measure,
+    is_at_the_top: bool,
+) -> Vec<Rect> {
     let gaps = gaps(all, measure);
     let room = (within.width - gaps.iter().sum::<f32>()).max(0.0);
 
@@ -2083,9 +2141,14 @@ fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Re
 
             left += gap;
 
+            let above = if is_at_the_top {
+                0.0
+            } else {
+                (tallest - tall) / 2.0
+            };
             let rect = Rect::new(
                 left.round(),
-                (within.y + (tallest - tall) / 2.0).round(),
+                (within.y + above).round(),
                 width.round(),
                 tall,
             );
@@ -2096,8 +2159,7 @@ fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Re
         .collect()
 }
 
-fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
-    let gaps = gaps(all, measure);
+fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure, gaps: Vec<f32>) -> Vec<Rect> {
     let sizes: Vec<(f32, f32)> = all
         .iter()
         .map(|element| {
@@ -2167,6 +2229,7 @@ mod tests {
                 band: None,
                 hung: None,
                 shuffled: None,
+                raised: None,
             },
             &mut sketch,
         )

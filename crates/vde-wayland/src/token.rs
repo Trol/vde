@@ -1,6 +1,5 @@
 use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
-    globals::{GlobalListContents, registry_queue_init},
     protocol::wl_registry::{self, WlRegistry},
 };
 use wayland_protocols::xdg::activation::v1::client::{
@@ -8,27 +7,29 @@ use wayland_protocols::xdg::activation::v1::client::{
     xdg_activation_v1::XdgActivationV1,
 };
 
+use crate::hearing::{Globals, Offers};
+
 #[derive(Debug, Default)]
 struct Given(Option<String>);
 
 pub fn token_to_come_to_the_front() -> Option<String> {
     let connection = Connection::connect_to_env().ok()?;
-    let (globals, mut queue) = registry_queue_init::<Given>(&connection).ok()?;
+    let (globals, mut queue) = Globals::offered::<Given>(&connection).ok()?;
     let handle = queue.handle();
     let activation: XdgActivationV1 = globals.bind(&handle, 1..=1, ()).ok()?;
     let mut given = Given::default();
 
     activation.get_activation_token(&handle, ()).commit();
-    queue.roundtrip(&mut given).ok()?;
+    queue.catch_up(&mut given).ok()?;
     given.0
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Given {
+impl Dispatch<WlRegistry, Offers> for Given {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

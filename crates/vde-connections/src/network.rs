@@ -8,11 +8,11 @@ use std::{
 
 use vde_status::{Around, Link, Lock, Nearby, Network, NotJoined, Tunnel};
 use vde_toolkit::{
-    Element, Item, Leaf, Menus, Post, Tone, Typing,
+    Element, End, Leaf, Menus, Plate, Post, Setting, Tone, Typing,
     widgets::{Entry, Icon},
 };
 
-use crate::sound::heading;
+use crate::shared::{head, turned};
 
 pub const NAME: &str = "network";
 
@@ -130,95 +130,144 @@ impl Air {
         });
     }
 
-    pub fn leaf<M: Clone + From<Asked> + 'static>(&self, network: Option<&Network>) -> Leaf<M> {
-        const WIDE: f32 = 340.0;
-        const TALLEST: f32 = 560.0;
+    pub fn leaf<M: Clone + From<Asked> + 'static>(
+        &self,
+        network: Option<&Network>,
+        settings: M,
+    ) -> Leaf<M> {
+        const WIDE: f32 = 350.0;
+        const TALLEST: f32 = 600.0;
+
+        let antenna = self.around.as_ref().filter(|around| around.has_an_antenna);
+        let name = if antenna.is_some() {
+            "Wi-Fi"
+        } else {
+            "Network"
+        };
+        let switch =
+            antenna.map(|around| turned(around.is_on, M::from(Asked::Turn(!around.is_on))));
 
         Leaf {
-            view: Element::column(vec![heading("Network"), self.view(network)]),
+            view: Element::column(vec![
+                head(name, switch),
+                self.found(network),
+                Element::Rule,
+                Element::link("Network settings", settings),
+            ]),
             wide: WIDE,
             tallest: TALLEST,
         }
     }
 
     pub fn view<M: Clone + From<Asked> + 'static>(&self, network: Option<&Network>) -> Element<M> {
-        let mut parts = vec![joined(network)];
+        let switch = self
+            .around
+            .as_ref()
+            .filter(|around| around.has_an_antenna)
+            .map(|around| {
+                Element::Rows(vec![Element::setting(
+                    "Wi-Fi",
+                    "",
+                    Setting::Switch {
+                        is_on: around.is_on,
+                        turned: M::from(Asked::Turn(!around.is_on)),
+                    },
+                    None,
+                )])
+            });
+
+        Element::column(switch.into_iter().chain([self.found(network)]).collect())
+    }
+
+    fn found<M: Clone + From<Asked> + 'static>(&self, network: Option<&Network>) -> Element<M> {
+        let Some(network) = network else {
+            return Element::toned("NetworkManager is not running", Tone::Faint);
+        };
+        let mut parts = Vec::new();
+
+        if network.link == Link::Wired {
+            parts.push(by_cable(network));
+        }
+
+        if let Some(why) = &self.failed {
+            parts.push(Element::prose(why, Tone::Danger));
+        }
 
         if let Some(around) = &self.around {
-            if around.has_an_antenna {
-                parts.push(Element::Parting);
-                parts.push(Element::switch(
-                    "Wi-Fi",
-                    around.is_on,
-                    M::from(Asked::Turn(!around.is_on)),
-                ));
-            }
-
-            if let Some(why) = &self.failed {
-                parts.push(Element::prose(why, Tone::Danger));
-            }
-
             if let Some(nearby) = &self.asks {
                 parts.extend(self.password_for(nearby));
             } else if around.is_on && around.has_an_antenna {
-                parts.push(self.networks(&around.networks));
+                parts.push(self.networks(&around.networks, network));
             }
 
             if !around.tunnels.is_empty() {
-                parts.push(Element::Parting);
-                parts.push(heading("Private networks"));
-                parts.extend(around.tunnels.iter().map(|tunnel| {
-                    Element::switch(
-                        &tunnel.name,
-                        tunnel.is_open,
-                        M::from(Asked::Turned(Box::new(tunnel.clone()))),
-                    )
-                }));
+                let tunnels = around.tunnels.iter().map(|tunnel| {
+                    let means = M::from(Asked::Turned(Box::new(tunnel.clone())));
+
+                    Element::Plate(Plate {
+                        end: End::Switch(tunnel.is_open, means),
+                        ..Plate::of(Icon::Shield, &tunnel.name)
+                    })
+                });
+
+                if !parts.is_empty() {
+                    parts.push(Element::Parting);
+                }
+
+                parts.push(Element::column(tunnels.collect()));
             }
+        }
+
+        if parts.is_empty() {
+            parts.push(Element::toned("Not connected", Tone::Faint));
         }
 
         Element::column(parts)
     }
 
-    fn networks<M: Clone + From<Asked> + 'static>(&self, networks: &[Nearby]) -> Element<M> {
+    fn networks<M: Clone + From<Asked> + 'static>(
+        &self,
+        networks: &[Nearby],
+        network: &Network,
+    ) -> Element<M> {
         if networks.is_empty() {
             return Element::toned("Looking for networks", Tone::Faint);
         }
 
-        Element::column(
-            networks
-                .iter()
-                .map(|nearby| {
-                    let is_joining = self
-                        .joining
-                        .as_ref()
-                        .is_some_and(|joining| joining.name == nearby.name);
-                    let about = match nearby.lock {
-                        _ if is_joining => "Joining",
-                        _ if nearby.is_joined => "Joined",
-                        _ if nearby.is_known() => "Known",
-                        Lock::Open => "Open to all",
-                        Lock::Password | Lock::NewerPassword => "",
-                        Lock::Other => "Needs an account",
-                    };
-                    let can_be_joined = !nearby.is_joined
-                        && self.joining.is_none()
-                        && (nearby.is_known() || nearby.lock != Lock::Other);
+        let plate = |nearby: &Nearby| {
+            let is_joining = self
+                .joining
+                .as_ref()
+                .is_some_and(|joining| joining.name == nearby.name);
+            let about = if !nearby.is_joined {
+                ""
+            } else if network.reaches_the_internet {
+                "Connected"
+            } else {
+                "Connected, without the internet"
+            };
+            let end = match nearby.lock {
+                _ if is_joining => End::Told("Connecting…".to_owned()),
+                _ if nearby.is_joined => End::Icon(Icon::Check),
+                Lock::Open => End::Nothing,
+                Lock::Other if !nearby.is_known() => End::Told("Needs an account".to_owned()),
+                _ => End::Icon(Icon::Lock),
+            };
+            let can_be_joined = !nearby.is_joined
+                && self.joining.is_none()
+                && (nearby.is_known() || nearby.lock != Lock::Other);
 
-                    Element::Item(Item {
-                        icon: Some(icon_of(nearby.strength)),
-                        picture: None,
-                        text: nearby.name.clone(),
-                        tone: Tone::Plain,
-                        about: about.to_owned(),
-                        is_chosen: nearby.is_joined,
-                        means: can_be_joined
-                            .then(|| M::from(Asked::Join(Box::new(nearby.clone())))),
-                        menu: menu_of(nearby),
-                    })
-                })
-                .collect(),
-        )
+            Element::Plate(Plate {
+                about: about.to_owned(),
+                end,
+                is_chosen: nearby.is_joined,
+                means: can_be_joined.then(|| M::from(Asked::Join(Box::new(nearby.clone())))),
+                menu: menu_of(nearby),
+                ..Plate::of(icon_of(nearby.strength), &nearby.name)
+            })
+        };
+
+        Element::column(networks.iter().map(plate).collect())
     }
 
     fn password_for<M: Clone + From<Asked> + 'static>(&self, nearby: &Nearby) -> [Element<M>; 3] {
@@ -227,7 +276,7 @@ impl Air {
         let can_be_right = self.password.chars().count() >= SHORTEST;
         let join = M::from(Asked::JoinWithThePassword);
         let mut button = vde_toolkit::Button {
-            text: "Join".to_owned(),
+            text: "Connect".to_owned(),
             icon: None,
             is_main: true,
             means: None,
@@ -268,30 +317,18 @@ pub const fn icon_of(strength: u8) -> Icon {
     }
 }
 
-fn joined<M>(network: Option<&Network>) -> Element<M> {
-    let Some(network) = network else {
-        return Element::toned("NetworkManager is not running", Tone::Faint);
+fn by_cable<M>(network: &Network) -> Element<M> {
+    let about = if network.reaches_the_internet {
+        "Connected by cable"
+    } else {
+        "By cable, without the internet"
     };
 
-    let (icon, about) = match network.link {
-        Link::Cut => return Element::toned("Not joined to any", Tone::Faint),
-        Link::Joining => (Icon::Cut, "Joining"),
-        Link::Wired | Link::Wireless { .. } if !network.reaches_the_internet => {
-            (Icon::Cut, "No internet")
-        }
-        Link::Wired => (Icon::Cable, "By cable"),
-        Link::Wireless { strength } => (icon_of(strength), "By Wi-Fi"),
-    };
-
-    Element::Item(Item {
-        icon: Some(icon),
-        picture: None,
-        text: network.name.clone(),
-        tone: Tone::Plain,
+    Element::Plate(Plate {
         about: about.to_owned(),
-        is_chosen: false,
-        means: None,
-        menu: None,
+        end: End::Icon(Icon::Check),
+        is_chosen: true,
+        ..Plate::of(Icon::Cable, &network.name)
     })
 }
 
@@ -308,9 +345,13 @@ fn menu_of<M: Clone + From<Asked> + 'static>(nearby: &Nearby) -> Option<Menus<M>
                 chords: Vec::new(),
                 marked: None,
             };
-            let leave = nearby
-                .is_joined
-                .then(|| entry(Icon::Close, "Leave", Asked::Leave(Box::new(nearby.clone()))));
+            let leave = nearby.is_joined.then(|| {
+                entry(
+                    Icon::Close,
+                    "Disconnect",
+                    Asked::Leave(Box::new(nearby.clone())),
+                )
+            });
             let forget = entry(
                 Icon::Trash,
                 "Forget",

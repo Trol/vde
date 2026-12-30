@@ -41,15 +41,12 @@ use crate::{
     faces::{Faces, Found, Known},
     hung::Hung,
     knobs::Turning,
-    menus::{menu_of, menu_of_a_window},
+    menus::{menu_of, menu_of_a_window, menu_of_the_panel},
     missed::Basket,
     stacks::{Belongs, Stack, put_in_order, shuffled, stacks},
     start::{Asked, Ending, Start},
     status::{News, Status},
 };
-
-const UPRIGHT_WITH_NAMES: u32 = 170;
-const UPRIGHT_WITH_ICONS: u32 = 48;
 
 struct Sources {
     clock: Clock,
@@ -70,6 +67,7 @@ struct Panel {
     desks: Desks,
     sources: Option<Sources>,
     bell: Option<Bell>,
+    stand: Stand,
     settings: Settings,
     faces: Option<Faces>,
     status: Status,
@@ -83,6 +81,13 @@ struct Panel {
     calendar: Calendar,
     turning: Turning,
     hung: Hung,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Stand {
+    place: Place,
+    screen: Option<String>,
+    is_everywhere: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -120,6 +125,7 @@ enum Message {
     Missed(missed::Asked),
     Quiet(bool),
     TurnTheCalendar(i32),
+    OpenTheSettings(&'static str),
     Knob(Knob),
     Run(String),
     Strike(usize),
@@ -128,7 +134,19 @@ enum Message {
     Play(String, Play),
     Emblems(OfEmblems),
     Emblem(emblems::Asked),
+    Turn(Part),
+    MakeThick(u32),
     Turned(i32),
+}
+
+impl Stand {
+    fn of(settings: &Settings) -> Self {
+        Self {
+            place: place_for(settings),
+            screen: settings.panel.screen.clone(),
+            is_everywhere: settings.panel.is_everywhere,
+        }
+    }
 }
 
 impl From<network::Asked> for Message {
@@ -171,10 +189,7 @@ impl App for Panel {
     }
 
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
-        if place_for(settings) != self.place()
-            || settings.panel.screen != self.settings.panel.screen
-            || settings.panel.is_everywhere != self.settings.panel.is_everywhere
-        {
+        if Stand::of(settings) != self.stand {
             desk.close();
         }
 
@@ -249,14 +264,20 @@ impl App for Panel {
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
         match name {
             start::NAME => Some(self.start.leaf(&self.settings)),
-            bluetooth::NAME => Some(self.teeth.leaf()),
-            calendar::NAME => Some(self.calendar.leaf(ZonedDateTime::now().date(), self.dates)),
-            missed::NAME => Some(self.basket.leaf(
-                self.is_quiet(),
-                &ZonedDateTime::now(),
-                &self.dates,
-            )),
-            network::NAME => Some(self.air.leaf(self.status.network())),
+            bluetooth::NAME => Some(self.teeth.leaf(Message::OpenTheSettings("Bluetooth"))),
+            missed::NAME => {
+                let now = ZonedDateTime::now();
+                let calendar = self.calendar.view(now.date(), self.dates);
+
+                Some(
+                    self.basket
+                        .leaf(self.is_quiet(), &now, &self.dates, calendar),
+                )
+            }
+            network::NAME => Some(
+                self.air
+                    .leaf(self.status.network(), Message::OpenTheSettings("Network")),
+            ),
             sound::NAME => Some(sound::leaf(
                 self.status.sound(),
                 |player| {
@@ -270,6 +291,7 @@ impl App for Panel {
                     .iter()
                     .map(|playing| playing::card(playing, self.faces.as_ref()))
                     .collect(),
+                Message::OpenTheSettings("Sound"),
             )),
             _ => None,
         }
@@ -280,8 +302,10 @@ impl App for Panel {
             network::NAME if is_open => self.air.begin(&desk.post()),
             network::NAME => self.air.end(),
             bluetooth::NAME => self.teeth.turned(is_open),
-            missed::NAME => self.basket.turned(is_open),
-            calendar::NAME => self.calendar.come_back(),
+            missed::NAME => {
+                self.basket.turned(is_open);
+                self.calendar.come_back();
+            }
             _ => {}
         }
 
@@ -294,13 +318,18 @@ impl App for Panel {
         }
     }
 
+    fn menu(&self) -> Vec<Vec<Entry<Message>>> {
+        menu_of_the_panel(&self.settings.panel)
+    }
+
     fn view(&self) -> Element<Message> {
-        let parts = self
-            .settings
-            .panel
-            .parts
-            .iter()
-            .flat_map(|part| self.shown(*part));
+        let parts = self.settings.panel.parts.iter().flat_map(|part| {
+            if self.has_the_day_above_the_time() && *part == Part::Day {
+                Vec::new()
+            } else {
+                self.shown(*part)
+            }
+        });
 
         if is_upright(&self.settings) {
             Element::column(parts.collect())
@@ -422,8 +451,14 @@ impl App for Panel {
                 self.change(|settings| settings.notifications.is_quiet = is_quiet, desk);
             }
 
+            Message::Turn(part) => self.change(|settings| settings.panel.turn(part), desk),
+            Message::MakeThick(thickness) => {
+                self.change(|settings| settings.panel.thickness = thickness, desk);
+            }
+
             Message::Knob(knob) => self.turn(knob),
             Message::Run(command) => self.run(&command, desk),
+            Message::OpenTheSettings(page) => self.open_the_settings(page, desk),
             Message::Strike(place) => self.strike(place, desk),
             Message::Network(asked) => self.air.take(asked, &desk.post()),
             Message::Sound(asked) => self.mix(|mixer| asked.of(mixer)),
@@ -520,6 +555,7 @@ impl Panel {
             desks: Desks::default(),
             bell: sources.as_ref().map(|sources| sources.windows.bell()),
             faces: None,
+            stand: Stand::of(&settings),
             settings,
             sources,
             status: Status::default(),
@@ -705,6 +741,13 @@ impl Panel {
         }
     }
 
+    fn open_the_settings(&self, page: &str, desk: &mut Desk<Message>) {
+        if let Some(mut settings) = vde_programs::own("vde-settings") {
+            settings.command = format!("{} --page {page}", settings.command);
+            self.begin_the(&settings, desk);
+        }
+    }
+
     fn strike(&self, place: usize, desk: &mut Desk<Message>) {
         let stacks = self.stacks();
         let Some(stack) = stacks.get(place) else {
@@ -740,10 +783,11 @@ impl Panel {
     }
 
     fn shown(&self, part: Part) -> Vec<Element<Message>> {
+        const HALF: f32 = 0.5;
+
         let is_upright = is_upright(&self.settings);
-        let is_narrow = is_upright && !self.shows_names();
         let whole = |element| {
-            if is_narrow {
+            if is_upright {
                 Element::middle(element)
             } else {
                 element
@@ -757,13 +801,25 @@ impl Panel {
                 vec![whole(start.told("Programs"))]
             }
 
-            Part::Desks => self.pager(),
+            Part::Desks if is_upright => self.pager(),
+            Part::Desks => {
+                let pager = self.pager();
+                let has_a_neighbour = !self.stacks().is_empty()
+                    && self
+                        .settings
+                        .panel
+                        .parts
+                        .windows(2)
+                        .any(|pair| pair == [Part::Desks, Part::Windows]);
+                let fence = (!pager.is_empty() && has_a_neighbour).then_some(Element::Fence(HALF));
+
+                pager.into_iter().chain(fence).collect()
+            }
+
             Part::Windows => self.buttons(),
             Part::Space => vec![Element::Spread],
 
             Part::Signs => {
-                const BESIDE_ONE_ANOTHER: usize = 5;
-
                 let of_programs = self
                     .shelf
                     .signs(|drawing| self.faces.as_ref()?.drawn(drawing))
@@ -775,52 +831,77 @@ impl Panel {
                         [self.what_is_filmed(), self.what_keeps_the_screens_lit()],
                         self.teeth.sign(),
                         self.basket.sign(self.is_quiet()),
-                        is_narrow,
+                        is_upright,
                     )
                     .into_iter()
                     .map(whole);
 
-                if is_upright && !is_narrow {
-                    let of_programs: Vec<Element<Message>> = of_programs.collect();
-
-                    of_programs
-                        .chunks(BESIDE_ONE_ANOTHER)
-                        .map(<[_]>::to_vec)
-                        .chain([signs.collect()])
-                        .map(Element::row)
-                        .collect()
-                } else {
-                    of_programs.chain(signs).collect()
-                }
+                of_programs.chain(signs).collect()
             }
 
-            Part::Day if is_narrow => Vec::new(),
+            Part::Day if is_upright => Vec::new(),
             Part::Day => {
                 vec![
                     Element::toned(self.dates.day_in_short(self.now.date()), Tone::Faint)
-                        .raises(calendar::NAME),
+                        .raises(missed::NAME),
+                ]
+            }
+
+            Part::Time if self.has_the_day_above_the_time() => {
+                let small = |text| Text {
+                    text,
+                    size: vde_toolkit::widgets::Size::Small,
+                    tone: Tone::Faint,
+                    is_bold: false,
+                };
+                let lines = vec![
+                    Text {
+                        text: self.dates.time(self.now.time()),
+                        is_bold: true,
+                        ..Text::default()
+                    },
+                    small(self.dates.day_in_short(self.now.date())),
+                ];
+
+                vec![
+                    Element::Lines(lines)
+                        .raises(missed::NAME)
+                        .told(self.dates.date(self.now.date())),
                 ]
             }
 
             Part::Time => {
                 let time = Element::Text(Text {
                     text: self.dates.time(self.now.time()),
-                    size: if is_narrow {
+                    size: if is_upright {
                         vde_toolkit::widgets::Size::Small
                     } else {
                         vde_toolkit::widgets::Size::Plain
                     },
                     ..Text::default()
                 });
-                let time = time.raises(calendar::NAME);
+                let time = time.raises(missed::NAME);
 
                 vec![whole(time.told(self.dates.date(self.now.date())))]
             }
         }
     }
 
+    fn has_the_day_above_the_time(&self) -> bool {
+        const THICK_ENOUGH: u32 = 46;
+
+        let panel = &self.settings.panel;
+        let parts = &panel.parts;
+        let are_beside_each_other = parts
+            .iter()
+            .position(|part| *part == Part::Day)
+            .is_some_and(|at| parts.get(at + 1) == Some(&Part::Time));
+
+        !is_upright(&self.settings) && panel.thick() >= THICK_ENOUGH && are_beside_each_other
+    }
+
     fn pager(&self) -> Vec<Element<Message>> {
-        const BESIDE_ONE_ANOTHER: usize = 2;
+        const ROOM_FOR_TWO: u32 = 48;
 
         let Desks {
             count,
@@ -852,12 +933,17 @@ impl Panel {
             return vec![Element::Choices(choices, Some(chosen))];
         }
 
+        let beside_one_another = if thickness_of(&self.settings) < ROOM_FOR_TWO {
+            1
+        } else {
+            2
+        };
         let rows = choices
-            .chunks(BESIDE_ONE_ANOTHER)
+            .chunks(beside_one_another)
             .zip(0..)
             .map(|(row, place)| {
-                let is_in_it = chosen / BESIDE_ONE_ANOTHER == place;
-                let chosen = is_in_it.then_some(chosen % BESIDE_ONE_ANOTHER);
+                let is_in_it = chosen / beside_one_another == place;
+                let chosen = is_in_it.then_some(chosen % beside_one_another);
 
                 Element::middle(Element::Choices(row.to_vec(), chosen))
             })
@@ -921,7 +1007,7 @@ impl Panel {
     }
 
     fn shows_names(&self) -> bool {
-        self.settings.panel.buttons == Buttons::Names
+        self.settings.panel.buttons == Buttons::Names && !is_upright(&self.settings)
     }
 
     fn look_for_the_hung(&mut self) {
@@ -991,7 +1077,7 @@ impl Panel {
                 name,
                 icon: Icon::Window,
                 picture: known.picture,
-                side: (self.settings.panel.thick().max(least_of(&self.settings)) - AROUND) as f32,
+                side: (thickness_of(&self.settings) - AROUND) as f32,
                 count: stack.windows.len(),
                 is_chosen,
                 asks_to_be_seen,
@@ -1026,11 +1112,15 @@ impl Panel {
     }
 }
 
-fn least_of(settings: &Settings) -> u32 {
+fn thickness_of(settings: &Settings) -> u32 {
+    const LEAST_UPRIGHT: u32 = 36;
+
+    let thick = settings.panel.thick();
+
     if is_upright(settings) {
-        UPRIGHT_WITH_ICONS
+        thick.max(LEAST_UPRIGHT)
     } else {
-        0
+        thick
     }
 }
 
@@ -1039,16 +1129,9 @@ const fn is_upright(settings: &Settings) -> bool {
 }
 
 fn place_for(settings: &Settings) -> Place {
-    let panel = &settings.panel;
-    let least = match (is_upright(settings), panel.buttons) {
-        (false, _) => 0,
-        (true, Buttons::Names) => UPRIGHT_WITH_NAMES,
-        (true, Buttons::Icons) => UPRIGHT_WITH_ICONS,
-    };
-
     Place::Panel {
-        edge: panel.edge,
-        thickness: panel.thick().max(least),
+        edge: settings.panel.edge,
+        thickness: thickness_of(settings),
     }
 }
 
@@ -1172,7 +1255,7 @@ mod tests {
     }
 
     #[test]
-    fn an_upright_panel_is_as_wide_as_what_it_shows() {
+    fn an_upright_panel_is_slim_whatever_its_windows_are_shown_by() {
         let thickness = |edge, buttons| {
             let mut settings = Settings::default();
 
@@ -1185,8 +1268,8 @@ mod tests {
             }
         };
 
-        assert_eq!(thickness(Edge::Bottom, Buttons::Icons), 42);
+        assert_eq!(thickness(Edge::Bottom, Buttons::Names), 48);
         assert_eq!(thickness(Edge::Left, Buttons::Icons), 48);
-        assert_eq!(thickness(Edge::Left, Buttons::Names), 170);
+        assert_eq!(thickness(Edge::Left, Buttons::Names), 48);
     }
 }

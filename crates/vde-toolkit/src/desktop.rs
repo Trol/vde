@@ -62,8 +62,9 @@ impl Desktop {
         };
 
         let watcher = listener.clone();
+        let known = settings.clone();
 
-        thread::spawn(move || watcher.watch());
+        thread::spawn(move || watcher.watch(known));
         thread::spawn(move || {
             if zbus::block_on(listener.listen()).is_err() {
                 listener.tell(Wanted::AllIsSaid);
@@ -142,14 +143,21 @@ impl Listener {
         }
     }
 
-    fn watch(&self) {
+    fn watch(&self, mut known: Settings) {
         let Ok(watch) = Watch::new() else {
             return;
         };
 
-        while watch.wait().is_ok() {
-            if let Ok(settings) = Settings::load() {
+        loop {
+            if let Ok(settings) = Settings::load()
+                && settings != known
+            {
+                known = settings.clone();
                 self.tell(Wanted::Settled(Box::new(settings)));
+            }
+
+            if watch.wait().is_err() {
+                return;
             }
         }
     }

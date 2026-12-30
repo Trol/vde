@@ -5,6 +5,7 @@ mod element;
 mod error;
 mod extent;
 mod face;
+mod news;
 mod page;
 mod picking;
 mod raised;
@@ -27,12 +28,13 @@ pub use crate::{
     },
     desk::{Desk, Post},
     element::{
-        Button, Cell, Choice, Column, Crumb, Drawn, Drops, Element, Frame, Head, Item, Leaf, Line,
-        Many, Menus, Pen, Setting, Shown, Shuffle, Sign, Spot, Stroke, Takes, Text, Tile, Tone,
-        Turned, Typing, Way,
+        Button, Cell, Choice, Column, Crumb, Drawn, Drops, Element, End, Frame, Head, Item, Leaf,
+        Line, Many, Menus, Pen, Plate, Setting, Shown, Shuffle, Sign, Spot, Stroke, Takes, Text,
+        Tile, Tone, Turned, Typing, Way,
     },
     error::{Error, Result},
     extent::Extent,
+    news::News,
     picking::{Carried, Chosen, Pick, Picks},
     starting::said_to_a_new_program,
 };

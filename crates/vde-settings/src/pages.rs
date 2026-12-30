@@ -68,6 +68,10 @@ impl Page {
         GROUPS.into_iter().flat_map(|(_, pages)| pages).copied()
     }
 
+    pub fn named(name: &str) -> Option<Self> {
+        Self::all().find(|page| page.told().1 == name)
+    }
+
     pub fn told(self) -> (Icon, &'static str, &'static str) {
         match self {
             Self::Appearance => (

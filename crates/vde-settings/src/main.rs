@@ -574,7 +574,12 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
-    match env::args().nth(1).as_deref() {
+    const PAGE: &str = "--page";
+
+    let mut said = env::args().skip(1);
+    let first = said.next();
+
+    match first.as_deref() {
         Some(keeping::ASKED_BY) => return keeping::ask(),
         Some(numbers::ASKED_BY) => return numbers::show(),
         _ => {}
@@ -585,6 +590,11 @@ fn done() -> Result<()> {
         choices: Choices::here(),
         screens: Screens::of(Known::all()),
         is_kept: true,
+        page: said
+            .next()
+            .filter(|_| first.as_deref() == Some(PAGE))
+            .and_then(|name| Page::named(&name))
+            .unwrap_or_default(),
         ..SettingsApp::default()
     })?)
 }

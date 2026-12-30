@@ -7,8 +7,7 @@ use std::{
 use rustix::fs::{MemfdFlags, memfd_create};
 use vde_core::{Pixels, Size};
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop,
-    globals::{GlobalListContents, registry_queue_init},
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     protocol::{
         wl_buffer::WlBuffer,
         wl_output::{self, WlOutput},
@@ -29,7 +28,10 @@ use wayland_protocols::ext::{
     },
 };
 
-use crate::{Error, Result, Screen, Wire};
+use crate::{
+    Error, Result, Screen, Wire,
+    hearing::{Globals, Offers, Queue},
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Taken {
@@ -49,7 +51,7 @@ struct Told {
 
 impl Wire {
     pub fn pictures_of_the_screens(&self) -> Result<Vec<Taken>> {
-        let (globals, mut queue) = registry_queue_init::<Told>(&self.connection)
+        let (globals, mut queue) = Globals::offered::<Told>(&self.connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
         let sources: ExtOutputImageCaptureSourceManagerV1 = globals
@@ -97,16 +99,14 @@ impl Wire {
 fn picture_of(
     session: &ExtImageCopyCaptureSessionV1,
     shm: &WlShm,
-    queue: &mut EventQueue<Told>,
+    queue: &mut Queue<Told>,
     told: &mut Told,
 ) -> Result<Option<Pixels>> {
     let handle = queue.handle();
     let mut heard = |told: &mut Told| {
-        queue
-            .blocking_dispatch(told)
-            .map_err(|source| Error::NotUnderstood {
-                source: Box::new(source),
-            })
+        queue.hear(told).map_err(|source| Error::NotUnderstood {
+            source: Box::new(source),
+        })
     };
 
     while !told.knows_the_size && !told.has_failed {
@@ -170,12 +170,12 @@ fn not_offered<I: Proxy>() -> Error {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Told {
+impl Dispatch<WlRegistry, Offers> for Told {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

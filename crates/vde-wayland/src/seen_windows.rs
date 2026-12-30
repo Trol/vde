@@ -7,11 +7,10 @@ use vde_protocol::client::{
 };
 use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
-    globals::GlobalListContents,
     protocol::wl_registry::{self, WlRegistry},
 };
 
-use crate::{Error, Result, summons::Reached};
+use crate::{Error, Result, hearing::Offers, summons::Reached};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeenWindow {
@@ -66,7 +65,7 @@ pub fn windows_seen() -> Result<Vec<SeenWindow>> {
 
     while !told.is_all {
         queue
-            .blocking_dispatch(&mut told)
+            .hear(&mut told)
             .map_err(|source| Error::NotUnderstood {
                 source: Box::new(source),
             })?;
@@ -77,12 +76,12 @@ pub fn windows_seen() -> Result<Vec<SeenWindow>> {
     Ok(told.windows)
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Told {
+impl Dispatch<WlRegistry, Offers> for Told {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

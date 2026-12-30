@@ -147,6 +147,10 @@ pub trait App {
         None
     }
 
+    fn menu(&self) -> Vec<Vec<Entry<Self::Message>>> {
+        Vec::new()
+    }
+
     fn has_settings(&self) -> bool {
         false
     }

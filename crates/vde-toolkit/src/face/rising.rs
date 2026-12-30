@@ -376,6 +376,7 @@ impl<A: App> Face<A> {
                         hung: None,
                         striking: self.striking,
                         shuffled: self.shuffled(),
+                        raised: None,
                     },
                     on,
                 );

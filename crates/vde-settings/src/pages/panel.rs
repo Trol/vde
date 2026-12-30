@@ -77,14 +77,17 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         place.push(sheet.drops("Screen", "", screens, |settings| &mut settings.panel.screen));
     }
 
-    let mut windows = vec![
+    let is_upright = matches!(app.settings.panel.edge, Edge::Left | Edge::Right);
+    let shown_by = (!is_upright).then(|| {
         sheet.choice("Show windows by", "", &SHOWN, |settings| {
             &mut settings.panel.buttons
-        }),
-        sheet.switch("One button for each program", "", |settings| {
-            &mut settings.panel.is_stacked
-        }),
-    ];
+        })
+    });
+    let mut windows: Vec<Row> = shown_by.into_iter().collect();
+
+    windows.push(sheet.switch("One button for each program", "", |settings| {
+        &mut settings.panel.is_stacked
+    }));
 
     if is_one_of_several && is_everywhere {
         windows.push(
@@ -123,15 +126,7 @@ fn row_of(part: Part, shown: &[Part]) -> Row {
         .find(|(known, ..)| *known == part)
         .unwrap_or((part, "", ""));
     let at = shown.iter().position(|known| *known == part);
-    let turned = Change::by(move |settings| {
-        let parts = &mut settings.panel.parts;
-
-        if parts.contains(&part) {
-            parts.retain(|known| *known != part);
-        } else {
-            parts.push(part);
-        }
-    });
+    let turned = Change::by(move |settings| settings.panel.turn(part));
     let step = |icon, by: isize| {
         let to = at
             .and_then(|at| at.checked_add_signed(by))

@@ -1,13 +1,15 @@
 use jiff::{Timestamp, ZonedDateTime};
-use vde_connections::sound::heading;
+use vde_connections::{head, heading};
 use vde_core::{Picture, Pixels, Size};
 use vde_dates::Dates;
 use vde_status::{Image, Missed, Notice, Notices};
-use vde_toolkit::{Element, Leaf, Post, Sign, Text, Tone, widgets::Icon};
+use vde_toolkit::{Element, Leaf, News, Post, Setting, Sign, Tone, widgets::Icon};
 
 use crate::Message;
 
 pub const NAME: &str = "missed";
+
+const SHOWN_WHOLE: usize = 4;
 
 #[derive(Clone, Debug)]
 pub enum Asked {
@@ -103,32 +105,63 @@ impl Basket {
         ))
     }
 
-    pub fn leaf(&self, is_quiet: bool, now: &ZonedDateTime, dates: &Dates) -> Leaf<Message> {
-        const WIDE: f32 = 380.0;
-        const TALLEST: f32 = 640.0;
+    pub fn leaf(
+        &self,
+        is_quiet: bool,
+        now: &ZonedDateTime,
+        dates: &Dates,
+        calendar: Element<Message>,
+    ) -> Leaf<Message> {
+        const WIDE: f32 = 400.0;
+        const TALLEST: f32 = 900.0;
 
-        let quiet = Element::switch("Quiet", is_quiet, Message::Quiet(!is_quiet));
-        let mut parts = vec![quiet, Element::Parting];
-
-        if self.kept.is_empty() {
-            parts.push(Element::toned("Nothing was missed", Tone::Faint));
-        } else {
+        let clear = (!self.kept.is_empty()).then(|| {
             let all = self.kept.iter().map(|kept| kept.notice.id).collect();
 
-            parts.push(Element::row(vec![
-                heading("Missed"),
-                Element::Spread,
-                Element::button("Clear all", Message::Missed(Asked::Clear(all))),
-            ]));
+            Element::link("Clear all", Message::Missed(Asked::Clear(all)))
+        });
+        let mut notices = vec![head("Notifications", clear)];
+
+        if self.kept.is_empty() {
+            notices.push(Element::toned("Nothing new", Tone::Faint));
         }
 
         for (program, kept) in self.by_program() {
-            parts.push(heading_of(program, &kept));
-            parts.extend(kept.into_iter().map(|kept| card_of(kept, now, dates)));
+            notices.extend(clear_all_of(program, &kept));
+            notices.extend(kept.into_iter().map(|kept| card_of(kept, now, dates)));
         }
 
+        let quiet = Element::setting(
+            "Do not disturb",
+            "Only urgent ones are shown",
+            Setting::Switch {
+                is_on: is_quiet,
+                turned: Message::Quiet(!is_quiet),
+            },
+            None,
+        );
+        let is_kept = self.count.is_some();
+        let of_notices = is_kept
+            .then(|| [quiet, Element::Rule])
+            .into_iter()
+            .flatten();
+        let notices = Element::column(notices);
+
         Leaf {
-            view: Element::column(parts),
+            view: Element::column(
+                is_kept
+                    .then(|| {
+                        if self.kept.len() > SHOWN_WHOLE {
+                            Element::scrolled("missed", notices)
+                        } else {
+                            notices
+                        }
+                    })
+                    .into_iter()
+                    .chain(of_notices)
+                    .chain([calendar])
+                    .collect(),
+            ),
             wide: WIDE,
             tallest: TALLEST,
         }
@@ -150,75 +183,60 @@ impl Basket {
     }
 }
 
-fn heading_of(program: &str, kept: &[&Kept]) -> Element<Message> {
-    let name = if program.is_empty() {
+fn clear_all_of(program: &str, kept: &[&Kept]) -> Option<Element<Message>> {
+    let ids = kept.iter().map(|kept| kept.notice.id).collect();
+
+    (kept.len() > 1).then(|| {
+        Element::row(vec![
+            heading(name_of(program)),
+            Element::Spread,
+            Element::icon(Icon::Close, Some(Message::Missed(Asked::Clear(ids))))
+                .told(format!("Clear all of {}", name_of(program))),
+        ])
+    })
+}
+
+const fn name_of(program: &str) -> &str {
+    if program.is_empty() {
         "Others"
     } else {
         program
-    };
-    let ids = kept.iter().map(|kept| kept.notice.id).collect();
-    let clear = (kept.len() > 1).then(|| {
-        Element::icon(Icon::Close, Some(Message::Missed(Asked::Clear(ids))))
-            .told(format!("Clear all of {name}"))
-    });
-
-    Element::row(
-        [heading(name), Element::Spread]
-            .into_iter()
-            .chain(clear)
-            .collect(),
-    )
+    }
 }
 
 fn card_of(kept: &Kept, now: &ZonedDateTime, dates: &Dates) -> Element<Message> {
-    const SIDE: f32 = 32.0;
-
     let notice = &kept.notice;
-    let summary = Element::Prose(Text {
-        text: if notice.summary.is_empty() {
+    let came = told_when(notice.came, now, dates);
+    let is_untitled = notice.summary.is_empty();
+
+    News {
+        picture: kept.picture.clone(),
+        title: if is_untitled {
             notice.program.clone()
         } else {
             notice.summary.clone()
         },
-        tone: if notice.is_urgent {
-            Tone::Danger
+        is_urgent: notice.is_urgent,
+        told: if is_untitled || notice.program.is_empty() {
+            came
         } else {
-            Tone::Plain
+            format!("{} · {came}", notice.program)
         },
-        is_bold: true,
-        ..Text::default()
-    });
-    let picture = kept
-        .picture
-        .clone()
-        .map(|picture| Element::Picture(picture, SIDE));
-    let dismiss = Element::icon(
-        Icon::Close,
-        Some(Message::Missed(Asked::Clear(vec![notice.id]))),
-    );
-    let first = picture
-        .into_iter()
-        .chain([
-            summary,
-            Element::toned(told_when(notice.came, now, dates), Tone::Faint),
-            dismiss,
-        ])
-        .collect();
-    let body = (!notice.body.is_empty()).then(|| Element::prose(&notice.body, Tone::Faint));
-    let actions = (!notice.actions.is_empty()).then(|| {
-        let action = |(key, name): &(String, String)| {
-            Element::button(name, Message::Missed(Asked::Choose(notice.id, key.clone())))
-        };
-
-        Element::row(notice.actions.iter().map(action).collect())
-    });
-
-    Element::card(Element::column(
-        std::iter::once(Element::row(first))
-            .chain(body)
-            .chain(actions)
+        body: notice.body.clone(),
+        share: None,
+        actions: notice
+            .actions
+            .iter()
+            .map(|(key, name)| {
+                (
+                    name.clone(),
+                    Message::Missed(Asked::Choose(notice.id, key.clone())),
+                )
+            })
             .collect(),
-    ))
+        dismissed: Message::Missed(Asked::Clear(vec![notice.id])),
+    }
+    .into()
 }
 
 fn told_when(came: u64, now: &ZonedDateTime, dates: &Dates) -> String {

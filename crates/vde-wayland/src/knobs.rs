@@ -3,12 +3,15 @@ use vde_protocol::client::{
     vde_shell_v1::VdeShellV1,
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop,
-    globals::GlobalListContents,
+    Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
     protocol::wl_registry::{self, WlRegistry},
 };
 
-use crate::{Error, Result, summons::Reached};
+use crate::{
+    Error, Result,
+    hearing::{Offers, Queue},
+    summons::Reached,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Knob {
@@ -29,7 +32,7 @@ pub enum Knob {
 
 #[derive(Debug)]
 pub struct Knobs {
-    queue: EventQueue<Turned>,
+    queue: Queue<Turned>,
     turned: Turned,
 }
 
@@ -80,7 +83,7 @@ impl Knobs {
     pub fn wait(&mut self) -> Result<Vec<Struck>> {
         while self.turned.0.is_empty() {
             self.queue
-                .blocking_dispatch(&mut self.turned)
+                .hear(&mut self.turned)
                 .map_err(|source| Error::NotUnderstood {
                     source: Box::new(source),
                 })?;
@@ -90,12 +93,12 @@ impl Knobs {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Turned {
+impl Dispatch<WlRegistry, Offers> for Turned {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

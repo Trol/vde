@@ -2,14 +2,16 @@ use std::{collections::HashMap, env, sync::Arc};
 
 use parking_lot::Mutex;
 use wayland_client::{
-    Connection, EventQueue, delegate_noop,
-    globals::GlobalList,
+    Connection, delegate_noop,
     protocol::{wl_pointer::WlPointer, wl_shm::WlShm, wl_surface::WlSurface},
 };
 use wayland_cursor::{CursorImageBuffer, CursorTheme};
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
 
-use crate::window::SCALE_ONE;
+use crate::{
+    hearing::{Globals, Queue},
+    window::SCALE_ONE,
+};
 
 const DEFAULT_THEME: &str = "default";
 const DEFAULT_SIZE: u32 = 24;
@@ -21,7 +23,7 @@ delegate_noop!(Shm: ignore WlShm);
 
 #[derive(Debug)]
 struct Shelf {
-    queue: EventQueue<Shm>,
+    queue: Queue<Shm>,
     shm: Option<WlShm>,
     by_scale: HashMap<u32, Option<CursorTheme>>,
 }
@@ -35,14 +37,14 @@ impl Themes {
     pub fn at(connection: &Connection) -> Self {
         Self {
             shelf: Arc::new(Mutex::new(Shelf {
-                queue: connection.new_event_queue(),
+                queue: Queue::on(connection),
                 shm: None,
                 by_scale: HashMap::new(),
             })),
         }
     }
 
-    pub fn prepare(&self, globals: &GlobalList) -> bool {
+    pub fn prepare(&self, globals: &Globals) -> bool {
         let mut shelf = self.shelf.lock();
 
         if shelf.shm.is_none() {

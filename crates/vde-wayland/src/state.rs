@@ -12,7 +12,6 @@ use vde_protocol::client::{
 };
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop,
-    globals::GlobalListContents,
     protocol::{
         wl_buffer::{self, WlBuffer},
         wl_callback::{self, WlCallback},
@@ -96,6 +95,7 @@ use crate::{
     Waker,
     carrying::OfATab,
     clerk::Clerk,
+    hearing::Offers,
     keyboard::{Keys, SetTo, Weights},
     touch::Touch,
     window::SCALE_ONE,
@@ -274,12 +274,12 @@ impl State {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for State {
+impl Dispatch<WlRegistry, Offers> for State {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

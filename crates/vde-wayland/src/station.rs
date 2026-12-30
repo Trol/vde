@@ -5,7 +5,6 @@ use vde_protocol::client::{
 };
 use wayland_client::{
     Proxy, QueueHandle,
-    globals::GlobalList,
     protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 };
 use wayland_protocols::xdg::shell::client::xdg_surface::XdgSurface;
@@ -14,7 +13,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1},
 };
 
-use crate::{Error, Result, popup::Raised, state::State};
+use crate::{Error, Result, hearing::Globals, popup::Raised, state::State};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Station {
@@ -79,7 +78,7 @@ impl Station {
         self,
         screen: Option<Screen>,
         surface: &WlSurface,
-        globals: &GlobalList,
+        globals: &Globals,
         queue: &QueueHandle<State>,
     ) -> Result<Frame> {
         const OUTPUT: u32 = 1;
@@ -128,7 +127,7 @@ impl Station {
 fn covered(
     surface: &WlSurface,
     output: Option<&WlOutput>,
-    globals: &GlobalList,
+    globals: &Globals,
     queue: &QueueHandle<State>,
 ) -> Result<ZwlrLayerSurfaceV1> {
     const OVER_EVERYTHING: i32 = -1;

@@ -493,7 +493,7 @@ impl Default for Panel {
     fn default() -> Self {
         Self {
             edge: Edge::Bottom,
-            thickness: 42,
+            thickness: 48,
             screen: None,
             is_everywhere: false,
             shows_only_its_windows: false,
@@ -520,6 +520,22 @@ impl Panel {
     pub fn thick(&self) -> u32 {
         self.thickness.clamp(Self::THINNEST, Self::THICKEST)
     }
+
+    pub fn turn(&mut self, part: Part) {
+        if self.parts.contains(&part) {
+            self.parts.retain(|shown| *shown != part);
+            return;
+        }
+
+        let usual = Self::default().parts;
+        let before = usual.iter().take_while(|known| **known != part);
+        let at = before
+            .filter_map(|known| self.parts.iter().position(|shown| shown == known))
+            .max()
+            .map_or(0, |last| last + 1);
+
+        self.parts.insert(at, part);
+    }
 }
 
 impl Default for Start {
@@ -530,8 +546,8 @@ impl Default for Start {
             shows_kinds: true,
             most_used: 6,
             pinned: Vec::new(),
-            width: 620,
-            height: 560,
+            width: 700,
+            height: 580,
         }
     }
 }
@@ -726,6 +742,20 @@ mod tests {
 
         assert_eq!(settings.screens["DP-1"].scale, Some(1.5));
         assert_eq!(settings.screens["eDP-1"].scale, Some(2.0));
+    }
+
+    #[test]
+    fn a_part_that_comes_back_to_the_panel_stands_where_it_stood() {
+        let mut panel = Panel::default();
+        let usual = panel.parts.clone();
+
+        for part in usual.clone() {
+            panel.turn(part);
+            assert!(!panel.parts.contains(&part));
+
+            panel.turn(part);
+            assert_eq!(panel.parts, usual);
+        }
     }
 
     #[test]

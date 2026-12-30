@@ -1,6 +1,5 @@
 use wayland_client::{
     Connection, Dispatch, QueueHandle, delegate_noop,
-    globals::{GlobalListContents, registry_queue_init},
     protocol::wl_registry::{self, WlRegistry},
 };
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{
@@ -8,7 +7,10 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
     zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
 };
 
-use crate::{Error, Result, Wire};
+use crate::{
+    Error, Result, Wire,
+    hearing::{Globals, Offers, Queue},
+};
 
 #[derive(Debug, Default)]
 struct Told {
@@ -17,15 +19,15 @@ struct Told {
 
 impl Wire {
     pub fn wait_until_lost(&self) {
-        let mut queue = self.connection.new_event_queue::<Told>();
+        let mut queue = Queue::<Told>::on(&self.connection);
 
-        while queue.blocking_dispatch(&mut Told::default()).is_ok() {}
+        while queue.hear(&mut Told::default()).is_ok() {}
     }
 
     pub fn main_device(&self) -> Result<Option<u64>> {
         const TELLS_SINCE: u32 = 4;
 
-        let (globals, mut queue) = registry_queue_init::<Told>(&self.connection)
+        let (globals, mut queue) = Globals::offered::<Told>(&self.connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
         let mut told = Told::default();
@@ -38,7 +40,7 @@ impl Wire {
         let feedback = maker.get_default_feedback(&handle, ());
 
         queue
-            .roundtrip(&mut told)
+            .catch_up(&mut told)
             .map_err(|source| Error::NotUnderstood {
                 source: Box::new(source),
             })?;
@@ -48,12 +50,12 @@ impl Wire {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Told {
+impl Dispatch<WlRegistry, Offers> for Told {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

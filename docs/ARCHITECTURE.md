@@ -199,6 +199,11 @@ turning the sound with a key or asking about a hung program, the first of them d
 whose screen is in use. A button is dragged to another place with `shuffled`: the toolkit says only where it was taken, and
 the panel keeps the order of what is pinned once it is let go.
 
+**One connection is heard by many threads**, one for each screen and each who waits. Whoever hears
+says so first and looks at what has come afterwards (`Queue` in `vde-wayland`): the other way round
+an answer another thread reads in between is never seen, and the program waits for good. The calls
+of `wayland-client` that wait do it the other way round and are not used.
+
 **What the panel shows is the person's choice.** Its parts, their order, its edge and thickness come from the
 settings, and so does whether windows are shown by name or by the icons of their programs, and stacked or not. A
 program is known by its desktop entry, so that one kept on the panel and its windows share a button.

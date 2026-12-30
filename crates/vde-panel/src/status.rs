@@ -159,7 +159,6 @@ fn told_of_the_battery(battery: Battery) -> String {
 
 fn sign_of_the_sound(sound: &Device) -> Sign<Message> {
     Sign {
-        text: percent(sound.share),
         tone: if sound.is_muted {
             Tone::Faint
         } else {
@@ -257,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn sound_that_is_muted_keeps_its_number() {
+    fn sound_that_is_muted_is_faint() {
         let sign = sign_of_the_sound(&Device {
             share: 0.45,
             is_muted: true,
@@ -265,7 +264,6 @@ mod tests {
         });
 
         assert_eq!(sign.icon, Icon::Silent);
-        assert_eq!(sign.text, "45%");
         assert_eq!(sign.tone, Tone::Faint);
     }
 

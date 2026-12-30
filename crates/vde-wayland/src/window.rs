@@ -11,9 +11,8 @@ use rustix::{
 };
 use vde_core::{DmaBuf, Pixels, Rect};
 use wayland_client::{
-    Connection, EventQueue,
+    Connection,
     backend::WaylandError,
-    globals::{GlobalList, registry_queue_init},
     protocol::{
         wl_compositor::WlCompositor,
         wl_data_device_manager::{DndAction, WlDataDeviceManager},
@@ -58,6 +57,7 @@ use crate::{
     carrying::{OfATab, Seen, kind_of_a_tab},
     clerk::{Addressee, Clerk, Writes},
     given::Given,
+    hearing::{Globals, Queue},
     keyboard::SetTo,
     pointer::{Pointer, Themes, scale_factor_of},
     popup::Spot,
@@ -184,7 +184,7 @@ enum Role<'a> {
 }
 
 pub struct Window {
-    queue: EventQueue<State>,
+    queue: Queue<State>,
     state: State,
     canvas: Canvas,
     top: Option<XdgToplevel>,
@@ -274,7 +274,7 @@ impl Window {
         let connection = wire.connection.clone();
         let mut farewell: Vec<Box<dyn FnOnce()>> = Vec::new();
 
-        let (globals, mut queue) = registry_queue_init::<State>(&connection)
+        let (globals, mut queue) = Globals::offered::<State>(&connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
         let (arrived, arriving) = channel();
@@ -453,7 +453,7 @@ impl Window {
 
         while !state.is_configured {
             queue
-                .blocking_dispatch(&mut state)
+                .hear(&mut state)
                 .map_err(|source| Error::NotUnderstood {
                     source: Box::new(source),
                 })?;
@@ -589,7 +589,7 @@ impl Window {
 
     fn sleep(
         &mut self,
-        popup: Option<&mut Self>,
+        mut popup: Option<&mut Self>,
         until: Option<Instant>,
         ready: &[BorrowedFd<'_>],
     ) -> Result<()> {
@@ -598,10 +598,17 @@ impl Window {
         let Some(reading) = self.queue.prepare_read() else {
             return Ok(());
         };
+        let has_heard = self.dispatch()?
+            || match &mut popup {
+                Some(popup) => popup.dispatch()?,
+                None => false,
+            };
 
-        if self.state.clerk.has_work() {
+        if has_heard {
             return Ok(());
         }
+
+        self.flush()?;
 
         let of_the_popup = popup
             .as_ref()
@@ -612,10 +619,6 @@ impl Window {
             .into_iter()
             .flatten()
             .min();
-
-        if popup.is_some_and(|popup| popup.queue.prepare_read().is_none()) {
-            return Ok(());
-        }
 
         let longest = next.map(|next| {
             let left = next.saturating_duration_since(Instant::now());
@@ -665,14 +668,16 @@ impl Window {
         }
     }
 
-    fn dispatch(&mut self) -> Result<()> {
-        self.queue
+    fn dispatch(&mut self) -> Result<bool> {
+        let of_its_own = self
+            .queue
             .dispatch_pending(&mut self.state)
-            .map(|_| ())
             .map_err(|source| Error::NotUnderstood {
                 source: Box::new(source),
             })?;
-        self.state.clerk.work()
+        let of_the_clerk = self.state.clerk.work()?;
+
+        Ok(of_its_own + of_the_clerk > 0)
     }
 
     fn flush(&self) -> Result<()> {
@@ -688,7 +693,7 @@ impl Window {
         let Some(top) = &self.top else {
             return;
         };
-        let Ok((globals, _queue)) = registry_queue_init::<State>(&self.connection) else {
+        let Ok((globals, _queue)) = Globals::offered::<State>(&self.connection) else {
             return;
         };
         let Ok(importer) = globals.bind::<ZxdgImporterV2, _, _>(&handle, 1..=1, ()) else {
@@ -979,7 +984,7 @@ impl Drop for Window {
     }
 }
 
-fn bound_activation(globals: &GlobalList, queue: &EventQueue<State>) -> Option<XdgActivationV1> {
+fn bound_activation(globals: &Globals, queue: &Queue<State>) -> Option<XdgActivationV1> {
     globals.bind(&queue.handle(), 1..=1, ()).ok()
 }
 

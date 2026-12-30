@@ -3,12 +3,33 @@ use std::rc::Rc;
 use vde_core::Picture;
 use vde_status::{Card, Device, Mixer, Of, Player, Sound, Way};
 use vde_toolkit::{
-    Element, Item, Leaf, Menus, Text, Tone,
-    widgets::{Entry, Icon, Number, Size},
+    Drawn, Element, End, Item, Leaf, Menus, Plate, Tone,
+    widgets::{Entry, Icon, Number},
 };
+
+use crate::shared::{fixed, head, heading, icon_of_a_device};
 
 pub const NAME: &str = "sound";
 const FULL: f32 = 1.0;
+
+struct Kind {
+    name: &'static str,
+    of: fn(u32) -> Of,
+    is_for_listening: bool,
+}
+
+impl Kind {
+    const INPUT: Self = Self {
+        name: "Microphone",
+        of: Of::Input,
+        is_for_listening: false,
+    };
+    const OUTPUT: Self = Self {
+        name: "Play on",
+        of: Of::Output,
+        is_for_listening: true,
+    };
+}
 
 #[derive(Clone, Debug)]
 pub enum Asked {
@@ -35,16 +56,21 @@ pub fn leaf<M: Clone + From<Asked> + 'static>(
     sound: Option<&Sound>,
     picture_of: impl Fn(&Player) -> Option<Picture>,
     playing: Vec<Element<M>>,
+    settings: M,
 ) -> Leaf<M> {
-    const WIDE: f32 = 420.0;
-    const TALLEST: f32 = 560.0;
+    const WIDE: f32 = 400.0;
+    const TALLEST: f32 = 680.0;
 
     Leaf {
         view: Element::column(
-            playing
-                .into_iter()
-                .chain([view(sound, picture_of)])
-                .collect(),
+            [head(
+                "Sound",
+                Some(Element::link("Sound settings", settings)),
+            )]
+            .into_iter()
+            .chain(playing)
+            .chain([view(sound, picture_of)])
+            .collect(),
         ),
         wide: WIDE,
         tallest: TALLEST,
@@ -55,24 +81,24 @@ pub fn view<M: Clone + From<Asked> + 'static>(
     sound: Option<&Sound>,
     picture_of: impl Fn(&Player) -> Option<Picture>,
 ) -> Element<M> {
-    let mut parts = Vec::new();
+    let Some(sound) = sound else {
+        return Element::toned("No sound server is running", Tone::Faint);
+    };
+    let mut parts = devices(&sound.outputs, &Kind::OUTPUT);
 
-    if let Some(sound) = sound {
-        parts.extend(devices("Output", &sound.outputs, Of::Output, true));
-        parts.extend(devices("Input", &sound.inputs, Of::Input, false));
+    if !sound.players.is_empty() {
+        parts.push(heading("Programs"));
+        parts.extend(sound.players.iter().map(|player| {
+            let of_the_program = sound
+                .players
+                .iter()
+                .filter(|other| other.program == player.program);
 
-        if !sound.players.is_empty() {
-            parts.push(Element::Parting);
-            parts.push(heading("Programs"));
-        }
-
-        for player in &sound.players {
-            parts.extend(of_a_player(player, picture_of(player)));
-        }
-    } else {
-        parts.push(Element::toned("No sound server is running", Tone::Faint));
+            of_a_player(player, picture_of(player), of_the_program.count() > 1)
+        }));
     }
 
+    parts.extend(devices(&sound.inputs, &Kind::INPUT));
     Element::column(parts)
 }
 
@@ -103,52 +129,53 @@ pub fn icon_of(share: f32, is_muted: bool) -> Icon {
     }
 }
 
-fn devices<M: Clone + From<Asked> + 'static>(
-    name: &str,
-    devices: &[Device],
-    of: impl Fn(u32) -> Of,
-    is_first: bool,
-) -> Vec<Element<M>> {
+fn devices<M: Clone + From<Asked> + 'static>(devices: &[Device], kind: &Kind) -> Vec<Element<M>> {
     let Some(chosen) = devices.iter().find(|device| device.is_chosen) else {
         return Vec::new();
     };
-    let mut parts = Vec::new();
+    let of = (kind.of)(chosen.index);
+    let slider = slider(
+        of,
+        chosen.share,
+        chosen.is_muted,
+        if kind.is_for_listening {
+            icon_of(chosen.share, chosen.is_muted)
+        } else {
+            Icon::Microphone
+        },
+    );
+    let ways = ways("Through", &chosen.ways, move |way| Asked::Lead(of, way));
+    let plate = |device: &Device| {
+        let icon = if kind.is_for_listening {
+            icon_of_a_device(&device.name)
+        } else {
+            Icon::Microphone
+        };
 
-    if !is_first {
-        parts.push(Element::Parting);
-    }
+        Element::Plate(Plate {
+            end: if device.is_chosen {
+                End::Icon(Icon::Check)
+            } else {
+                End::Nothing
+            },
+            is_chosen: device.is_chosen,
+            means: Some(M::from(Asked::Choose((kind.of)(device.index)))),
+            ..Plate::of(icon, &device.name)
+        })
+    };
+    let listed = Element::column(devices.iter().map(plate).collect());
+    let name = heading(kind.name);
 
-    parts.push(heading(name));
-
-    if devices.len() > 1 {
-        parts.push(Element::column(
-            devices
-                .iter()
-                .map(|device| {
-                    Element::Item(Item {
-                        icon: None,
-                        picture: None,
-                        text: device.name.clone(),
-                        tone: Tone::Plain,
-                        about: String::new(),
-                        is_chosen: device.is_chosen,
-                        means: Some(M::from(Asked::Choose(of(device.index)))),
-                        menu: None,
-                    })
-                })
-                .collect(),
-        ));
+    if kind.is_for_listening {
+        [slider, Element::Parting, name, listed]
+            .into_iter()
+            .chain(ways)
+            .collect()
+    } else if devices.len() > 1 {
+        [name, listed, slider].into_iter().chain(ways).collect()
     } else {
-        parts.push(Element::text(&chosen.name));
+        [name, slider].into_iter().chain(ways).collect()
     }
-
-    let of = of(chosen.index);
-
-    parts.push(slider(of, chosen.share, chosen.is_muted));
-    parts.extend(ways("Through", &chosen.ways, move |way| {
-        Asked::Lead(of, way)
-    }));
-    parts
 }
 
 fn ways<M: Clone + From<Asked> + 'static>(
@@ -194,30 +221,49 @@ fn ways<M: Clone + From<Asked> + 'static>(
 fn of_a_player<M: Clone + From<Asked> + 'static>(
     player: &Player,
     picture: Option<Picture>,
-) -> [Element<M>; 2] {
+    is_one_of_several: bool,
+) -> Element<M> {
     const SIDE: f32 = 20.0;
+    const NAME: f32 = 104.0;
 
-    let what = if player.about == player.program {
-        String::new()
+    let sign = picture.map_or_else(
+        || {
+            Element::Drawn(Drawn {
+                wide: Some(SIDE),
+                tall: SIDE,
+                draw: Rc::new(|within, on| {
+                    let (ink, ground) = (on.wear.faint, on.wear.ground);
+
+                    on.icon_within(within, SIDE, Icon::Music, ink, ground);
+                }),
+            })
+        },
+        |picture| Element::Picture(picture, SIDE),
+    );
+    let name = if is_one_of_several && !player.about.is_empty() {
+        &player.about
     } else {
-        player.about.clone()
+        &player.program
     };
-    let name = picture
-        .map(|picture| Element::Picture(picture, SIDE))
-        .into_iter()
-        .chain([
-            Element::text(&player.program),
-            Element::at_most(220.0, Element::toned(what, Tone::Faint)),
-        ])
-        .collect();
 
-    [
-        Element::row(name),
-        slider(Of::Player(player.index), player.share, player.is_muted),
-    ]
+    Element::row(vec![
+        sign,
+        fixed(NAME, Element::text(name)),
+        slider(
+            Of::Player(player.index),
+            player.share,
+            player.is_muted,
+            icon_of(player.share, player.is_muted),
+        ),
+    ])
 }
 
-fn slider<M: Clone + From<Asked> + 'static>(of: Of, share: f32, is_muted: bool) -> Element<M> {
+fn slider<M: Clone + From<Asked> + 'static>(
+    of: Of,
+    share: f32,
+    is_muted: bool,
+    icon: Icon,
+) -> Element<M> {
     let number = Number {
         value: f64::from(share.clamp(0.0, FULL)),
         least: 0.0,
@@ -228,7 +274,10 @@ fn slider<M: Clone + From<Asked> + 'static>(of: Of, share: f32, is_muted: bool) 
         is_slid: true,
         is_said_at_the_end: false,
     };
-    let mute = Element::icon(icon_of(share, is_muted), Some(M::from(Asked::Mute(of))));
+    let mute = Element::icon(
+        if is_muted { Icon::Silent } else { icon },
+        Some(M::from(Asked::Mute(of))),
+    );
 
     Element::row(vec![
         mute.told(if is_muted { "Make it heard" } else { "Mute" }),
@@ -237,13 +286,4 @@ fn slider<M: Clone + From<Asked> + 'static>(of: Of, share: f32, is_muted: bool) 
             Rc::new(move |share| M::from(Asked::Put(of, share as f32))),
         ),
     ])
-}
-
-pub fn heading<M>(name: &str) -> Element<M> {
-    Element::Text(Text {
-        text: name.to_owned(),
-        size: Size::Small,
-        tone: Tone::Faint,
-        is_bold: true,
-    })
 }

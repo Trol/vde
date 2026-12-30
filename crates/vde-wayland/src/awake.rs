@@ -1,15 +1,18 @@
 use vde_protocol::client::{vde_awake_v1::VdeAwakeV1, vde_shell_v1::VdeShellV1};
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, delegate_noop,
-    globals::GlobalListContents,
+    Connection, Dispatch, QueueHandle, delegate_noop,
     protocol::wl_registry::{self, WlRegistry},
 };
 
-use crate::{Result, summons::Reached};
+use crate::{
+    Result,
+    hearing::{Offers, Queue},
+    summons::Reached,
+};
 
 #[derive(Debug)]
 pub struct Awake {
-    queue: EventQueue<Nothing>,
+    queue: Queue<Nothing>,
     held: VdeAwakeV1,
 }
 
@@ -28,7 +31,7 @@ impl Awake {
     }
 
     pub fn is_still_kept(&mut self) -> bool {
-        self.queue.roundtrip(&mut Nothing).is_ok()
+        self.queue.catch_up(&mut Nothing).is_ok()
     }
 }
 
@@ -46,16 +49,16 @@ pub fn lock_the_session() -> Result<()> {
 
     shell.lock();
     shell.destroy();
-    let _ = queue.roundtrip(&mut Nothing);
+    let _ = queue.catch_up(&mut Nothing);
     Ok(())
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Nothing {
+impl Dispatch<WlRegistry, Offers> for Nothing {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

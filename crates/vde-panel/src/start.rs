@@ -1,10 +1,10 @@
 use std::{env, rc::Rc};
 
-use vde_connections::sound::heading;
+use vde_connections::heading;
 use vde_programs::{Entry as Program, Group, Used};
 use vde_status::Leaving;
 use vde_toolkit::{
-    Cell, Element, Item, Leaf, Many, Menus, Tone, Typing,
+    Cell, Drawn, Element, End, Item, Leaf, Many, Menus, Plate, Spot, Tone, Typing,
     config::{Arranged, Settings},
     widgets::{Entry, Icon},
 };
@@ -41,8 +41,8 @@ pub struct Start {
 impl Ending {
     const fn icon(self) -> Icon {
         match self {
-            Self::LogOut => Icon::Arrow,
-            Self::Machine(Leaving::Sleep) => Icon::Look,
+            Self::LogOut => Icon::Open,
+            Self::Machine(Leaving::Sleep) => Icon::Moon,
             Self::Machine(Leaving::Restart) => Icon::Restart,
             Self::Machine(Leaving::TurnOff) => Icon::Power,
         }
@@ -100,7 +100,7 @@ impl Start {
         let search = Element::Typing(Typing {
             key: "start".to_owned(),
             text: self.typed.clone(),
-            unless_typed: "Type the name of a program".to_owned(),
+            unless_typed: "Type to search programs".to_owned(),
             icon: Some(Icon::Search),
             takes_the_keys: true,
             is_wide: true,
@@ -116,7 +116,7 @@ impl Start {
         };
 
         Leaf {
-            view: Element::column(vec![search, programs, Element::Parting, self.foot()]),
+            view: Element::column(vec![search, programs, Element::Rule, self.foot()]),
             wide: wide as f32,
             tallest: tallest as f32,
         }
@@ -168,7 +168,7 @@ impl Start {
         let programs = Element::scrolled(key, Element::column(parts));
 
         if start.shows_kinds {
-            Element::row(vec![self.groups(), programs])
+            Element::row(vec![self.groups(), Element::Fence(1.0), programs])
         } else {
             programs
         }
@@ -187,7 +187,7 @@ impl Start {
         let items = found
             .into_iter()
             .enumerate()
-            .map(|(order, place)| self.item(place, order == 0, settings))
+            .map(|(order, place)| plate(&self.programs[place], order == 0, settings))
             .collect();
 
         Element::scrolled(format!("found {}", self.typed), Element::column(items))
@@ -225,7 +225,7 @@ impl Start {
     }
 
     fn groups(&self) -> Element<Message> {
-        const WIDE: f32 = 150.0;
+        const WIDE: f32 = 176.0;
 
         let is_there = |group: &Group| {
             self.programs
@@ -233,36 +233,32 @@ impl Start {
                 .filter_map(|known| known.entry.as_ref())
                 .any(|entry| entry.group == *group)
         };
-        let item = |name: &str, group: Option<Group>| {
-            Element::Item(Item {
-                icon: None,
-                picture: None,
-                text: name.to_owned(),
-                tone: Tone::Plain,
-                about: String::new(),
+        let spot = |icon, name: &str, group: Option<Group>| {
+            Element::Spot(Spot {
                 is_chosen: self.group == group,
-                means: Some(Message::Start(Asked::Shown(group))),
-                menu: None,
+                ..Spot::of(icon, name, Message::Start(Asked::Shown(group)))
             })
         };
+        let groups = Group::ALL
+            .into_iter()
+            .filter(is_there)
+            .map(|group| spot(sign_of(group), group.name(), Some(group)));
 
         Element::at_most(
             WIDE,
-            Element::column(
-                std::iter::once(item("All", None))
-                    .chain(
-                        Group::ALL
-                            .into_iter()
-                            .filter(is_there)
-                            .map(|group| item(group.name(), Some(group))),
-                    )
-                    .collect(),
+            Element::scrolled(
+                "groups",
+                Element::column(
+                    std::iter::once(spot(Icon::Start, "All programs", None))
+                        .chain(groups)
+                        .collect(),
+                ),
             ),
         )
     }
 
     fn arranged(&self, places: Vec<usize>, settings: &Settings) -> Element<Message> {
-        const WIDE: f32 = 96.0;
+        const WIDE: f32 = 88.0;
         const SIDE: f32 = 40.0;
         const AROUND: f32 = 22.0;
         const TWO_LINES: f32 = 40.0;
@@ -286,14 +282,10 @@ impl Start {
                 count: places.len(),
                 wide: None,
                 tall: ROW * share.max(1.0),
-                made: Rc::new(move |at| item(&programs[places[at]], false, &settings)),
+                made: Rc::new(move |at| item(&programs[places[at]], &settings)),
                 picks: None,
             },
         })
-    }
-
-    fn item(&self, place: usize, is_chosen: bool, settings: &Settings) -> Element<Message> {
-        item(&self.programs[place], is_chosen, settings)
     }
 
     fn foot(&self) -> Element<Message> {
@@ -330,14 +322,32 @@ impl Start {
             });
 
         Element::row(
-            [Element::text(person), Element::Spread]
-                .into_iter()
-                .chain(settings)
-                .chain([Element::icon(Icon::Lock, Some(Message::Lock)).told("Lock")])
-                .chain(ends)
-                .collect(),
+            [
+                sign(Icon::Person),
+                Element::heading(person),
+                Element::Spread,
+            ]
+            .into_iter()
+            .chain(settings)
+            .chain([Element::icon(Icon::Lock, Some(Message::Lock)).told("Lock")])
+            .chain(ends)
+            .collect(),
         )
     }
+}
+
+fn sign(icon: Icon) -> Element<Message> {
+    const SIDE: f32 = 20.0;
+
+    Element::Drawn(Drawn {
+        wide: Some(SIDE),
+        tall: SIDE,
+        draw: Rc::new(move |within, on| {
+            let (ink, ground) = (on.wear.text, on.wear.ground);
+
+            on.icon_within(within, SIDE, icon, ink, ground);
+        }),
+    })
 }
 
 fn cell(known: &Known, side: f32, settings: &Settings) -> Element<Message> {
@@ -357,7 +367,7 @@ fn cell(known: &Known, side: f32, settings: &Settings) -> Element<Message> {
     })
 }
 
-fn item(known: &Known, is_chosen: bool, settings: &Settings) -> Element<Message> {
+fn item(known: &Known, settings: &Settings) -> Element<Message> {
     let Some(entry) = &known.entry else {
         return Element::Spread;
     };
@@ -368,10 +378,41 @@ fn item(known: &Known, is_chosen: bool, settings: &Settings) -> Element<Message>
         text: entry.name.clone(),
         tone: Tone::Plain,
         about: entry.about.clone(),
-        is_chosen,
+        is_chosen: false,
         means: Some(Message::Begin(Box::new(entry.clone()))),
         menu: Some(menu_of(entry, settings)),
     })
+}
+
+fn plate(known: &Known, is_chosen: bool, settings: &Settings) -> Element<Message> {
+    let Some(entry) = &known.entry else {
+        return Element::Spread;
+    };
+
+    Element::Plate(Plate {
+        picture: known.picture.clone(),
+        about: entry.about.clone(),
+        end: End::Told(entry.group.name().to_owned()),
+        is_chosen,
+        means: Some(Message::Begin(Box::new(entry.clone()))),
+        menu: Some(menu_of(entry, settings)),
+        ..Plate::of(Icon::Window, &entry.name)
+    })
+}
+
+const fn sign_of(group: Group) -> Icon {
+    match group {
+        Group::Internet => Icon::Globe,
+        Group::Office => Icon::Page,
+        Group::Pictures => Icon::Image,
+        Group::Media => Icon::Music,
+        Group::Games => Icon::Games,
+        Group::Building => Icon::Code,
+        Group::Learning => Icon::Font,
+        Group::Tools => Icon::Sliders,
+        Group::System => Icon::Settings,
+        Group::Other => Icon::Window,
+    }
 }
 
 fn menu_of(program: &Program, settings: &Settings) -> Menus<Message> {

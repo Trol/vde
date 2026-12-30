@@ -11,7 +11,7 @@ use std::{
 
 use vde_core::Size;
 use vde_toolkit::{
-    App, Desk, Element, Place, Ready, Sign, Text, Tone, config::Settings, widgets::Icon,
+    App, Desk, Element, News, Place, Ready, Sign, Tone, config::Settings, widgets::Icon,
 };
 
 use crate::{
@@ -121,50 +121,36 @@ fn card_of(notice: &Notice) -> Element<Message> {
         return answer_of(notice, share);
     }
 
-    let heading = Element::Prose(Text {
-        text: if notice.summary.is_empty() {
+    let is_untitled = notice.summary.is_empty();
+
+    News {
+        picture: notice.picture.clone(),
+        title: if is_untitled {
             notice.program.clone()
         } else {
             notice.summary.clone()
         },
-        tone: if notice.urgency == Urgency::Critical {
-            Tone::Danger
+        is_urgent: notice.urgency == Urgency::Critical,
+        told: if is_untitled {
+            String::new()
         } else {
-            Tone::Plain
+            notice.program.clone()
         },
-        is_bold: true,
-        ..Text::default()
-    });
-    let dismiss = Element::icon(Icon::Close, Some(Message::Dismiss(notice.id)));
-    let body = (!notice.body.is_empty()).then(|| Element::prose(&notice.body, Tone::Faint));
-    let actions = (!notice.actions.is_empty()).then(|| {
-        Element::row(
-            notice
-                .actions
-                .iter()
-                .map(|action| {
-                    Element::button(&action.name, Message::Choose(notice.id, action.key.clone()))
-                })
-                .collect(),
-        )
-    });
-
-    let picture = notice
-        .picture
-        .clone()
-        .map(|picture| Element::Picture(picture, 32.0));
-
-    let progress = notice.share.map(|share| Element::Progress(share.part()));
-
-    Element::card(Element::column(
-        std::iter::once(Element::row(
-            picture.into_iter().chain([heading, dismiss]).collect(),
-        ))
-        .chain(body)
-        .chain(progress)
-        .chain(actions)
-        .collect(),
-    ))
+        body: notice.body.clone(),
+        share: notice.share.map(Share::part),
+        actions: notice
+            .actions
+            .iter()
+            .map(|action| {
+                (
+                    action.name.clone(),
+                    Message::Choose(notice.id, action.key.clone()),
+                )
+            })
+            .collect(),
+        dismissed: Message::Dismiss(notice.id),
+    }
+    .into()
 }
 
 fn main() -> ExitCode {

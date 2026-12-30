@@ -1,10 +1,10 @@
 use vde_status::{Bluetooth, Peer, Question, Radio, Sort, Told};
 use vde_toolkit::{
-    Element, Item, Leaf, Menus, Post, Sign, Tone,
+    Element, End, Leaf, Menus, Plate, Post, Setting, Sign, Tone,
     widgets::{Entry, Icon},
 };
 
-use crate::sound::heading;
+use crate::shared::{head, heading, turned};
 
 pub const NAME: &str = "bluetooth";
 
@@ -140,41 +140,61 @@ impl Teeth {
         ))
     }
 
-    pub fn leaf<M: Clone + From<Asked> + 'static>(&self) -> Leaf<M> {
-        const WIDE: f32 = 340.0;
+    pub fn leaf<M: Clone + From<Asked> + 'static>(&self, settings: M) -> Leaf<M> {
+        const WIDE: f32 = 350.0;
         const TALLEST: f32 = 560.0;
 
+        let switch = self
+            .state
+            .as_ref()
+            .map(|state| turned(state.is_on, M::from(Asked::Turn(!state.is_on))));
+
         Leaf {
-            view: self.view(),
+            view: Element::column(vec![
+                head("Bluetooth", switch),
+                self.found(),
+                Element::Rule,
+                Element::link("Bluetooth settings", settings),
+            ]),
             wide: WIDE,
             tallest: TALLEST,
         }
     }
 
     pub fn view<M: Clone + From<Asked> + 'static>(&self) -> Element<M> {
-        let mut parts = Vec::new();
+        let Some(state) = &self.state else {
+            return self.found();
+        };
+        let switch = Element::setting(
+            "Bluetooth",
+            "",
+            Setting::Switch {
+                is_on: state.is_on,
+                turned: M::from(Asked::Turn(!state.is_on)),
+            },
+            None,
+        );
 
-        if let Some(state) = &self.state {
-            parts.push(Element::switch(
-                "Bluetooth",
-                state.is_on,
-                M::from(Asked::Turn(!state.is_on)),
-            ));
+        Element::column(vec![Element::Rows(vec![switch]), self.found()])
+    }
 
-            if let Some(why) = &self.failed {
-                parts.push(Element::prose(why, Tone::Danger));
-            }
-
-            if let Some(question) = &self.question {
-                parts.extend(self.asked(question));
-            } else if state.is_on {
-                parts.extend(self.peers(state));
-            }
+    fn found<M: Clone + From<Asked> + 'static>(&self) -> Element<M> {
+        let Some(state) = &self.state else {
+            return Element::toned("There is no Bluetooth here", Tone::Faint);
+        };
+        let failed = self
+            .failed
+            .as_ref()
+            .map(|why| Element::prose(why, Tone::Danger));
+        let rest = if let Some(question) = &self.question {
+            self.asked(question)
+        } else if state.is_on {
+            self.peers(state)
         } else {
-            parts.push(Element::toned("There is no Bluetooth here", Tone::Faint));
-        }
+            vec![Element::toned("It is turned off", Tone::Faint)]
+        };
 
-        Element::column(parts)
+        Element::column(failed.into_iter().chain(rest).collect())
     }
 
     fn peers<M: Clone + From<Asked> + 'static>(&self, state: &Bluetooth) -> Vec<Element<M>> {
@@ -183,53 +203,54 @@ impl Teeth {
                 .peers
                 .iter()
                 .filter(|peer| peer.is_known == is_known)
-                .map(|peer| self.item(peer))
+                .map(|peer| self.plate(peer))
                 .collect()
         };
         let mut parts = Vec::new();
         let (known, new) = (listed(true), listed(false));
 
         if !known.is_empty() {
-            parts.push(heading("Yours"));
             parts.push(Element::column(known));
         }
 
-        parts.push(heading("Others nearby"));
-
-        if new.is_empty() {
-            parts.push(Element::toned("Looking for devices", Tone::Faint));
+        parts.push(heading("Nearby"));
+        parts.push(if new.is_empty() {
+            Element::toned("Looking for devices", Tone::Faint)
         } else {
-            parts.push(Element::column(new));
-        }
-
+            Element::column(new)
+        });
         parts
     }
 
-    fn item<M: Clone + From<Asked> + 'static>(&self, peer: &Peer) -> Element<M> {
+    fn plate<M: Clone + From<Asked> + 'static>(&self, peer: &Peer) -> Element<M> {
         let is_joining = self.joining.as_ref() == Some(&peer.name);
-        let about = match (is_joining, peer.is_joined, peer.battery) {
-            (true, ..) => "Joining".to_owned(),
-            (false, true, Some(share)) => format!("{share} %"),
-            (false, true, None) => "Joined".to_owned(),
-            (false, false, _) => String::new(),
+        let join = || M::from(Asked::Join(Box::new(peer.clone())));
+        let can_join = self.joining.is_none() && !peer.is_joined;
+        let about = match (peer.is_joined, peer.battery) {
+            (true, Some(share)) => format!("Connected · {share} %"),
+            (true, None) => "Connected".to_owned(),
+            (false, _) => String::new(),
+        };
+        let end = match (is_joining, peer.is_joined, peer.is_known) {
+            (true, ..) => End::Told("Connecting…".to_owned()),
+            (false, true, _) => End::Nothing,
+            (false, false, true) => End::Told("Not connected".to_owned()),
+            (false, false, false) if can_join => End::Press("Pair".to_owned(), join()),
+            (false, false, false) => End::Nothing,
         };
         let means = if peer.is_joined {
-            Some(Asked::Leave(Box::new(peer.clone())))
+            Some(M::from(Asked::Leave(Box::new(peer.clone()))))
         } else {
-            self.joining
-                .is_none()
-                .then(|| Asked::Join(Box::new(peer.clone())))
+            can_join.then(join)
         };
 
-        Element::Item(Item {
-            icon: Some(icon_of(peer.sort)),
-            picture: None,
-            text: peer.name.clone(),
-            tone: Tone::Plain,
+        Element::Plate(Plate {
             about,
+            end,
             is_chosen: peer.is_joined,
-            means: means.map(M::from),
+            means,
             menu: menu_of(peer),
+            ..Plate::of(icon_of(peer.sort), &peer.name)
         })
     }
 
@@ -260,9 +281,9 @@ impl Teeth {
 
 const fn icon_of(sort: Sort) -> Icon {
     match sort {
-        Sort::Headphones => Icon::Loud,
+        Sort::Headphones => Icon::Headphones,
         Sort::Keyboard => Icon::Keys,
-        Sort::Mouse => Icon::Pointer,
+        Sort::Mouse => Icon::Mouse,
         Sort::Phone => Icon::Phone,
         Sort::Other => Icon::Bluetooth,
     }
@@ -282,9 +303,13 @@ fn menu_of<M: Clone + From<Asked> + 'static>(peer: &Peer) -> Option<Menus<M>> {
                 marked: None,
             };
             let first = if peer.is_joined {
-                entry(Icon::Close, "Leave", Asked::Leave(Box::new(peer.clone())))
+                entry(
+                    Icon::Close,
+                    "Disconnect",
+                    Asked::Leave(Box::new(peer.clone())),
+                )
             } else {
-                entry(Icon::Check, "Join", Asked::Join(Box::new(peer.clone())))
+                entry(Icon::Check, "Connect", Asked::Join(Box::new(peer.clone())))
             };
             let forget = entry(Icon::Trash, "Forget", Asked::Forget(Box::new(peer.clone())));
 

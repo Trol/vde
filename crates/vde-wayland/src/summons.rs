@@ -3,16 +3,18 @@ use vde_protocol::client::{
     vde_shell_v1::{VdeShellV1, Way},
 };
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop,
-    globals::{GlobalListContents, registry_queue_init},
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     protocol::wl_registry::{self, WlRegistry},
 };
 
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    hearing::{Globals, Offers, Queue},
+};
 
 pub(crate) struct Reached<S> {
     pub connection: Connection,
-    pub queue: EventQueue<S>,
+    pub queue: Queue<S>,
     pub shell: VdeShellV1,
 }
 
@@ -31,7 +33,7 @@ pub struct Bell {
 
 #[derive(Debug)]
 pub struct Summons {
-    queue: EventQueue<Asked>,
+    queue: Queue<Asked>,
     asked: Asked,
 }
 
@@ -42,13 +44,13 @@ struct Asked {
 
 impl<S> Reached<S>
 where
-    S: Dispatch<WlRegistry, GlobalListContents> + Dispatch<VdeShellV1, ()> + 'static,
+    S: Dispatch<WlRegistry, Offers> + Dispatch<VdeShellV1, ()> + 'static,
 {
     pub fn new() -> Result<Self> {
         let connection =
             Connection::connect_to_env().map_err(|source| Error::NoCompositor { source })?;
         let (globals, queue) =
-            registry_queue_init::<S>(&connection).map_err(|source| Error::NoRegistry { source })?;
+            Globals::offered::<S>(&connection).map_err(|source| Error::NoRegistry { source })?;
         let shell = globals
             .bind(&queue.handle(), 1..=1, ())
             .map_err(|_| Error::NotOffered {
@@ -115,7 +117,7 @@ impl Summons {
             }
 
             self.queue
-                .blocking_dispatch(&mut self.asked)
+                .hear(&mut self.asked)
                 .map_err(|source| Error::NotUnderstood {
                     source: Box::new(source),
                 })?;
@@ -123,12 +125,12 @@ impl Summons {
     }
 }
 
-impl Dispatch<WlRegistry, GlobalListContents> for Asked {
+impl Dispatch<WlRegistry, Offers> for Asked {
     fn event(
         _: &mut Self,
         _: &WlRegistry,
         _: wl_registry::Event,
-        _: &GlobalListContents,
+        _: &Offers,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
