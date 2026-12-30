@@ -253,7 +253,8 @@ impl<A: App> Face<A> {
             }
 
             Holding::Band(band) => self.stretch(band, (x, y), now),
-            Holding::Target(_) | Holding::Part(_) | Holding::Item { .. } => {}
+            Holding::Item { list, from, .. } => self.carry_what_is_chosen(list, from, (x, y)),
+            Holding::Target(_) | Holding::Part(_) => {}
         }
 
         self.is_stale = true;
@@ -596,7 +597,7 @@ impl<A: App> Face<A> {
             }
 
             Some(Holding::Part(part)) if self.part_at() == Some(part) => match part {
-                Part::Close => self.wish(Wish::Close),
+                Part::Close => self.asks_to_close(now),
                 Part::Minimize => self.wish(Wish::Minimize),
                 Part::Maximize => self.wish(Wish::Maximize),
                 Part::Settings => self.ask_for_a_tab(TabAsked::OpenTheSettings, now),
@@ -606,7 +607,7 @@ impl<A: App> Face<A> {
                 _ => {}
             },
 
-            Some(Holding::Item { list, at }) => self.let_go_of_an_item(list, at, now),
+            Some(Holding::Item { list, at, .. }) => self.let_go_of_an_item(list, at, now),
 
             Some(Holding::PanelSlider) => {
                 let asked = self.with_the_panel(Panel::let_go);

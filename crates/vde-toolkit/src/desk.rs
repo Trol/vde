@@ -1,12 +1,18 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use vde_wayland::{Sides, Waker};
-use vde_widgets::Question;
+use vde_wayland::{Files, Sides, Waker};
+use vde_widgets::{Entry, Question};
+
+use crate::picking::Carried;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wish {
     Copy(String),
+    CopyFiles(Files),
+    ForgetTheCut,
+    Carry(Carried),
     Paste,
+    PasteFiles,
     Close,
     Move,
     Resize(Sides),
@@ -27,6 +33,7 @@ pub struct Desk<M> {
     pub(crate) wishes: Vec<Wish>,
     pub(crate) said: Option<String>,
     pub(crate) asked: Option<Question<M>>,
+    pub(crate) offered: Option<Vec<Vec<Entry<M>>>>,
     pub(crate) shows_the_commands: bool,
     pub(crate) has_new_pictures: bool,
     pub(crate) leaves_the_leaf: bool,
@@ -70,6 +77,7 @@ impl<M> Desk<M> {
             wishes: Vec::new(),
             said: None,
             asked: None,
+            offered: None,
             shows_the_commands: false,
             has_new_pictures: false,
             leaves_the_leaf: false,
@@ -85,6 +93,22 @@ impl<M> Desk<M> {
 
     pub fn ask(&mut self, question: Question<M>) {
         self.asked = Some(question);
+    }
+
+    pub fn offer(&mut self, menu: Vec<Vec<Entry<M>>>) {
+        self.offered = Some(menu);
+    }
+
+    pub fn copy_files(&mut self, files: Files) {
+        self.wishes.push(Wish::CopyFiles(files));
+    }
+
+    pub fn paste_files(&mut self) {
+        self.wishes.push(Wish::PasteFiles);
+    }
+
+    pub fn forget_the_cut(&mut self) {
+        self.wishes.push(Wish::ForgetTheCut);
     }
 
     pub fn copy(&mut self, text: impl Into<String>) {

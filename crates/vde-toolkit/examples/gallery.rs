@@ -55,6 +55,7 @@ impl Gallery {
                 chosen: Rc::clone(&self.chosen),
                 said: Rc::new(Message::Picked),
                 menu: None,
+                gives: None,
             }),
         })
     }

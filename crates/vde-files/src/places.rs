@@ -1,10 +1,11 @@
 use std::{
     env, fs, io,
-    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
 
-use crate::folder::name_of;
+use vde_toolkit::wayland::{address_of, path_of};
+
+use crate::{bin::Bin, folder::name_of};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -68,51 +69,6 @@ impl Places {
     }
 }
 
-pub fn bin() -> PathBuf {
-    env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(env::home_dir()?.join(".local/share")))
-        .unwrap_or_default()
-        .join("Trash")
-}
-
-pub fn address_of(path: &Path) -> String {
-    let mut address = "file://".to_owned();
-
-    for byte in path.as_os_str().as_bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-_.~!$&'()*+,;=:@".contains(byte) {
-            address.push(char::from(*byte));
-        } else {
-            address.push_str(&format!("%{byte:02X}"));
-        }
-    }
-
-    address
-}
-
-pub fn path_of(address: &str) -> Option<PathBuf> {
-    let rest = address.strip_prefix("file://")?;
-    let path = rest.get(rest.find('/')?..)?;
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut left = path.as_bytes();
-
-    while let Some((first, after)) = left.split_first() {
-        let escaped = (*first == b'%')
-            .then(|| std::str::from_utf8(after.get(..2)?).ok())
-            .flatten()
-            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
-
-        bytes.push(escaped.unwrap_or(*first));
-        left = if escaped.is_some() {
-            &after[2..]
-        } else {
-            after
-        };
-    }
-
-    Some(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
-}
-
 fn of_settings() -> PathBuf {
     env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -158,7 +114,7 @@ fn own(home: &Path, said: &str) -> Vec<Place> {
     std::iter::once(place(home.to_path_buf(), "Home", "user-home"))
         .chain(of_the_person)
         .chain([
-            place(bin().join("files"), "Bin", "user-trash"),
+            place(Bin::of_the_person().files(), "Bin", "user-trash"),
             place(PathBuf::from("/"), "This computer", "computer"),
         ])
         .collect()
@@ -187,22 +143,7 @@ fn favourites_in(text: &str) -> Vec<Place> {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{address_of, favourites_in, own, path_of};
-
-    #[test]
-    fn a_path_becomes_an_address_and_comes_back() {
-        for (path, address) in [
-            ("/a b/ü", "file:///a%20b/%C3%BC"),
-            ("/50%", "file:///50%25"),
-            ("/", "file:///"),
-        ] {
-            assert_eq!(address_of(Path::new(path)), address);
-            assert_eq!(path_of(address), Some(PathBuf::from(path)));
-        }
-
-        assert_eq!(path_of("smb://host/share"), None);
-        assert_eq!(path_of("file://host/a"), Some(PathBuf::from("/a")));
-    }
+    use super::{favourites_in, own};
 
     #[test]
     fn favourites_are_those_of_every_other_program() {

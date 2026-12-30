@@ -1,4 +1,4 @@
-use std::{fmt, rc::Rc};
+use std::{fmt, path::PathBuf, rc::Rc};
 
 use vde_core::Picture;
 use vde_widgets::{Entry, Icon, Number, Rect, Size, Sketch};
@@ -7,6 +7,7 @@ use crate::picking::Picks;
 
 pub type Menus<M> = Rc<dyn Fn() -> Vec<Vec<Entry<M>>>>;
 pub type Turned<M, T> = Rc<dyn Fn(T) -> M>;
+pub type Takes<M> = Turned<M, Vec<PathBuf>>;
 pub type Pen = Rc<dyn Fn(Rect, &mut Sketch<'_>)>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -161,6 +162,7 @@ pub struct Typing<M> {
     pub takes_the_keys: bool,
     pub is_wide: bool,
     pub is_secret: bool,
+    pub selects: Option<usize>,
     pub typed: Turned<M, String>,
     pub entered: Option<M>,
 }
@@ -201,6 +203,7 @@ pub enum Element<M> {
     Middle(Box<Self>),
     Told(String, Box<Self>),
     Raises(&'static str, Box<Self>),
+    Takes(Takes<M>, Box<Self>),
     Progress(f32),
     Spread,
     Parting,
@@ -261,6 +264,7 @@ impl<M> fmt::Debug for Element<M> {
                 .field(name)
                 .field(inner)
                 .finish(),
+            Self::Takes(_, inner) => formatter.debug_tuple("Takes").field(inner).finish(),
             Self::Progress(share) => formatter.debug_tuple("Progress").field(share).finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
@@ -353,6 +357,7 @@ impl<M> Element<M> {
             takes_the_keys: false,
             is_wide: false,
             is_secret: false,
+            selects: None,
             typed: Rc::new(typed),
             entered: None,
         })
@@ -390,9 +395,13 @@ impl<M> Element<M> {
         Self::Raises(leaf, Box::new(self))
     }
 
+    pub fn takes(self, files: impl Fn(Vec<PathBuf>) -> M + 'static) -> Self {
+        Self::Takes(Rc::new(files), Box::new(self))
+    }
+
     pub(crate) fn bare(&self) -> &Self {
         match self {
-            Self::Told(_, inner) | Self::Raises(_, inner) => inner.bare(),
+            Self::Told(_, inner) | Self::Raises(_, inner) | Self::Takes(_, inner) => inner.bare(),
             _ => self,
         }
     }
@@ -406,7 +415,8 @@ impl<M> Element<M> {
             | Self::Middle(inner)
             | Self::Scrolled(_, inner)
             | Self::Told(_, inner)
-            | Self::Raises(_, inner) => inner.each_typing(done),
+            | Self::Raises(_, inner)
+            | Self::Takes(_, inner) => inner.each_typing(done),
             _ => {}
         }
     }

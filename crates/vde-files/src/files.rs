@@ -14,12 +14,14 @@ use vde_toolkit::{
     App, Command, Desk, Element, Leaf, Pick, TabAsked,
     config::{self, Arranged, Settings, Sorted},
     theme::Appearance,
+    wayland,
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
 };
 
 use crate::{
+    doing::{Deed, Doing, Naming},
     error::Error,
-    folder::{Folder, name_of},
+    folder::{Folder, title_of},
     pictures::{Pictures, Wanted},
     places::Places,
     seen::{Seen, Step},
@@ -61,6 +63,7 @@ pub enum Message {
     StopTyping,
     Keep(PathBuf, bool),
     CopyThePaths(Vec<PathBuf>),
+    Do(Deed),
     Raise(&'static str),
     NewTab,
     CloseTheTab,
@@ -86,6 +89,7 @@ pub struct Files {
     pub places: Rc<Places>,
     pub typed: Option<String>,
     pub opening: Opening,
+    pub doing: Doing,
     chooses: Option<std::ffi::OsString>,
     watch: Option<Watch>,
     asked: u64,
@@ -112,6 +116,7 @@ impl Files {
             places: Rc::default(),
             typed: None,
             opening: Opening::default(),
+            doing: Doing::default(),
             chooses,
             watch: None,
             asked: 0,
@@ -122,7 +127,7 @@ impl Files {
         &self.seen[&self.tabs.focused().id]
     }
 
-    fn shown_mut(&mut self) -> &mut Seen {
+    pub fn shown_mut(&mut self) -> &mut Seen {
         self.seen
             .get_mut(&self.tabs.focused().id)
             .expect("every tab shows a folder")
@@ -138,7 +143,7 @@ impl Files {
         self.read(self.tabs.focused().id, desk);
     }
 
-    fn step(&mut self, tab: TabId, step: Step, desk: &Desk<Message>) {
+    pub fn step(&mut self, tab: TabId, step: Step, desk: &Desk<Message>) {
         self.asked += 1;
 
         let number = self.asked;
@@ -251,7 +256,7 @@ impl Files {
 
     fn close(&mut self, tab: TabId, desk: &mut Desk<Message>) {
         if self.tabs.open().len() == 1 {
-            desk.close();
+            self.leave(desk);
             return;
         }
 
@@ -450,7 +455,7 @@ impl Files {
         };
         let typed = typed.trim();
         let home = env::home_dir().unwrap_or_default();
-        let path = if let Some(path) = crate::places::path_of(typed) {
+        let path = if let Some(path) = vde_toolkit::wayland::path_of(typed) {
             path
         } else if typed == "~" {
             home
@@ -467,7 +472,7 @@ impl Files {
             self.go(folder.to_path_buf(), desk);
 
             if let Some(name) = path.file_name() {
-                self.shown_mut().choose_once_read(name.to_owned());
+                self.shown_mut().choose_once_read(vec![name.to_owned()]);
             }
         }
     }
@@ -484,6 +489,51 @@ impl Files {
         if let Err(source) = Rc::make_mut(&mut self.places).keep(path, is_kept) {
             desk.say(told(&Error::NotKept { source }));
         }
+    }
+
+    fn commands_that_do(&self) -> Vec<Command<Message>> {
+        let control = |key| Chord::new(Modifiers::CONTROL, key);
+        let does = |icon, name: &str, deed| Command::new(icon, name, Message::Do(deed));
+        let mut commands = vec![
+            does(Icon::Plus, "New folder", Deed::Name(Naming::AFolder)).on(Chord::new(
+                Modifiers::CONTROL | Modifiers::SHIFT,
+                Key::Letter('n'),
+            )),
+            does(Icon::File, "New file", Deed::Name(Naming::AFile)),
+            does(Icon::Paste, "Paste", Deed::Paste).on(control(Key::Letter('v'))),
+            does(Icon::Undo, "Undo", Deed::Undo).on(control(Key::Letter('z'))),
+        ];
+
+        if self.is_in_the_bin() {
+            commands.push(does(Icon::Trash, "Empty the bin", Deed::EmptyTheBin));
+        }
+
+        let chosen = self.shown().listing.chosen_paths();
+
+        if chosen.is_empty() {
+            return commands;
+        }
+
+        if let [path] = chosen.as_slice() {
+            commands.push(
+                does(
+                    Icon::Pencil,
+                    "Give it another name",
+                    Deed::Name(Naming::Anew(path.clone())),
+                )
+                .on(Chord::new(Modifiers::NONE, Key::Function(2))),
+            );
+        }
+
+        commands.extend([
+            does(Icon::Copy, "Copy", Deed::Take(false)).on(control(Key::Letter('c'))),
+            does(Icon::Cut, "Cut", Deed::Take(true)).on(control(Key::Letter('x'))),
+            does(Icon::Trash, "Move to the bin", Deed::ThrowAway)
+                .on(Chord::new(Modifiers::NONE, Key::Delete)),
+            does(Icon::Trash, "Delete for good", Deed::Delete)
+                .on(Chord::new(Modifiers::SHIFT, Key::Delete)),
+        ]);
+        commands
     }
 
     fn is_typing(&self) -> bool {
@@ -529,7 +579,7 @@ impl App for Files {
         self.step(self.tabs.focused().id, Step::Again, desk);
 
         if let Some(name) = self.chooses.take() {
-            self.shown_mut().choose_once_read(name);
+            self.shown_mut().choose_once_read(vec![name]);
         }
     }
 
@@ -557,14 +607,29 @@ impl App for Files {
         match name {
             view::ARRANGING => Some(view::arranging(self)),
             view::OPENING => Some(view::opening(self)),
+            view::NAMING => view::naming(self),
+            view::CLASHING => view::clashing(self),
+            view::TROUBLES => Some(view::troubles(self)),
             _ => None,
         }
     }
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, desk: &mut Desk<Message>) {
-        if name == view::ARRANGING && !is_open {
-            self.save(desk);
+        match name {
+            _ if is_open => {}
+            view::ARRANGING => self.save(desk),
+            view::NAMING => self.doing.naming = None,
+            view::CLASHING => self.doing.clashing = None,
+            _ => {}
         }
+    }
+
+    fn pasted(&mut self, files: wayland::Files, desk: &mut Desk<Message>) {
+        self.bring(files, desk);
+    }
+
+    fn asked_to_close(&mut self, desk: &mut Desk<Message>) {
+        self.leave(desk);
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
@@ -587,6 +652,7 @@ impl App for Files {
             Message::GoToWhatIsTyped => self.go_to_what_is_typed(desk),
             Message::Seek(sought) => self.seek(Some(sought)),
             Message::Keep(path, is_kept) => self.keep(&path, is_kept, desk),
+            Message::Do(deed) => self.does(deed, desk),
             Message::Raise(leaf) => desk.raise(leaf),
             Message::NewTab => self.open_in_a_tab(self.shown().path().to_path_buf(), desk),
             Message::CloseTheTab => self.close(self.tabs.focused().id, desk),
@@ -692,6 +758,8 @@ impl App for Files {
             ),
         ];
 
+        commands.extend(self.commands_that_do());
+
         if self.is_typing() {
             commands.push(
                 Command::new(Icon::Close, "Stop typing", Message::StopTyping)
@@ -726,7 +794,7 @@ impl App for Files {
 fn tab_of(path: &Path) -> Tab {
     let mut tab = Tab::of(Pane::new(String::new()));
 
-    tab.rename(&name_of(path));
+    tab.rename(&title_of(path));
     tab
 }
 
@@ -744,7 +812,7 @@ fn tidied(path: &Path) -> PathBuf {
     tidied
 }
 
-fn told(error: &dyn std::error::Error) -> String {
+pub fn told(error: &dyn std::error::Error) -> String {
     match error.source() {
         Some(source) => format!("{error}: {source}"),
         None => error.to_string(),

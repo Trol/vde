@@ -8,10 +8,13 @@ use vde_toolkit::{
 };
 
 use crate::{
+    bin,
+    doing::{Deed, Naming},
     files::{Arranging, Files, Message},
     places::Places,
     seen::Listing,
     view,
+    work::Work,
 };
 
 pub type Menu = Vec<Vec<Entry<Message>>>;
@@ -86,6 +89,34 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
         ));
     }
 
+    let does = |icon, text: &str, deed| entry(icon, text, Message::Do(deed));
+
+    if bin::holds(&files.listing.folder.path) {
+        return vec![
+            vec![does(
+                Icon::Undo,
+                "Put back",
+                Deed::Start(Work::PutBack(paths)),
+            )],
+            vec![does(Icon::Trash, "Delete for good…", Deed::Delete)],
+        ];
+    }
+
+    let mut changed = vec![
+        does(Icon::Cut, "Cut", Deed::Take(true)),
+        does(Icon::Copy, "Copy", Deed::Take(false)),
+    ];
+
+    if let [path] = paths.as_slice() {
+        changed.push(does(
+            Icon::Pencil,
+            "Give it another name…",
+            Deed::Name(Naming::Anew(path.clone())),
+        ));
+    }
+
+    changed.push(does(Icon::Trash, "Move to the bin", Deed::ThrowAway));
+
     let mut kept = vec![entry(
         Icon::Copy,
         if paths.len() > 1 {
@@ -98,7 +129,7 @@ pub fn of_what_is_chosen(files: &Around) -> Menu {
 
     kept.extend(folder.map(|folder| favourite(files, folder)));
 
-    vec![opened, kept]
+    vec![opened, changed, kept]
 }
 
 pub fn of_the_folder(files: &Around) -> Menu {
@@ -120,7 +151,30 @@ pub fn of_the_folder(files: &Around) -> Menu {
     });
     let path = files.listing.folder.path.clone();
 
+    let made = if bin::holds(&path) {
+        vec![entry(
+            Icon::Trash,
+            "Empty the bin…",
+            Message::Do(Deed::EmptyTheBin),
+        )]
+    } else {
+        vec![
+            entry(
+                Icon::Folder,
+                "New folder…",
+                Message::Do(Deed::Name(Naming::AFolder)),
+            ),
+            entry(
+                Icon::File,
+                "New file…",
+                Message::Do(Deed::Name(Naming::AFile)),
+            ),
+            entry(Icon::Paste, "Paste", Message::Do(Deed::Paste)),
+        ]
+    };
+
     vec![
+        made,
         vec![
             entry(Icon::Plus, "New tab", Message::NewTab),
             entry(

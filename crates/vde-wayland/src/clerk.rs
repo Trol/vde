@@ -1,7 +1,6 @@
 use std::{
     collections::HashMap,
     os::fd::{AsFd, OwnedFd},
-    process,
     sync::{Arc, mpsc::Sender},
 };
 
@@ -33,7 +32,8 @@ use wayland_protocols::wp::{
 use crate::{
     Arrived, Clipboard, Dragged, Error, Event, Result, Source, Waker,
     carrying::kind_of_a_tab,
-    transfer::{self, FILES, TEXT},
+    given::{ARE_CUT, FILES, Files, Given, kind_of_ours},
+    transfer::{self, Kind, Reading},
 };
 
 #[derive(Debug)]
@@ -115,7 +115,7 @@ pub(crate) struct Desk {
     composing: Composing,
     writes: Writes,
     windows: Vec<Addressee>,
-    texts: HashMap<Clipboard, Arc<str>>,
+    copied: HashMap<Clipboard, Arc<Given>>,
     offers: HashMap<Clipboard, (AnyOffer, Offered)>,
     arriving: HashMap<u32, Offered>,
     drop: Option<Drop>,
@@ -202,13 +202,13 @@ impl Clerk {
         }
     }
 
-    pub fn copy(&self, from: &WlDataDeviceManager, text: &str, serial: u32) {
+    pub fn copy(&self, from: &WlDataDeviceManager, given: Given, serial: u32) {
         let mut office = self.office.lock();
-        let text: Arc<str> = Arc::from(text);
+        let given = Arc::new(given);
 
-        let source = from.create_data_source(&office.queue.handle(), Arc::clone(&text));
+        let source = from.create_data_source(&office.queue.handle(), Arc::clone(&given));
 
-        for kind in kinds_of_a_copy() {
+        for kind in given.kinds() {
             source.offer(kind);
         }
 
@@ -216,21 +216,21 @@ impl Clerk {
             data.set_selection(Some(&source), serial);
         }
 
-        office.desk.texts.insert(Clipboard::Clipboard, text);
+        office.desk.copied.insert(Clipboard::Clipboard, given);
     }
 
     pub fn copy_as_primary(
         &self,
         from: &ZwpPrimarySelectionDeviceManagerV1,
-        text: &str,
+        given: Given,
         serial: u32,
     ) {
         let mut office = self.office.lock();
-        let text: Arc<str> = Arc::from(text);
+        let given = Arc::new(given);
 
-        let source = from.create_source(&office.queue.handle(), Arc::clone(&text));
+        let source = from.create_source(&office.queue.handle(), Arc::clone(&given));
 
-        for kind in kinds_of_a_copy() {
+        for kind in given.kinds() {
             source.offer(kind);
         }
 
@@ -238,7 +238,80 @@ impl Clerk {
             primary.set_selection(Some(&source), serial);
         }
 
-        office.desk.texts.insert(Clipboard::Primary, text);
+        office.desk.copied.insert(Clipboard::Primary, given);
+    }
+
+    pub fn forget_the_cut(&self, serial: u32) {
+        let desk = &mut self.office.lock().desk;
+        let is_ours = desk
+            .copied
+            .get(&Clipboard::Clipboard)
+            .and_then(|given| given.files.as_ref())
+            .is_some_and(|files| files.are_cut);
+
+        if is_ours {
+            desk.copied.remove(&Clipboard::Clipboard);
+
+            if let Some(data) = &desk.data {
+                data.set_selection(None, serial);
+            }
+        }
+    }
+
+    pub fn carry(
+        &self,
+        from: &WlDataDeviceManager,
+        files: &Files,
+        (window, icon): (&WlSurface, Option<&WlSurface>),
+        serial: u32,
+    ) {
+        let office = self.office.lock();
+        let given = Arc::new(Given::of_files(files));
+        let source = from.create_data_source(&office.queue.handle(), Arc::clone(&given));
+
+        for kind in given.kinds() {
+            source.offer(kind);
+        }
+
+        source.set_actions(DndAction::Copy | DndAction::Move);
+
+        if let Some(data) = &office.desk.data {
+            data.start_drag(Some(&source), window, icon, serial);
+        }
+    }
+
+    pub fn paste_files(&self, arrived: &Sender<Arrived>, waker: &Waker) -> Option<Files> {
+        let desk = &self.office.lock().desk;
+
+        if let Some(given) = desk.copied.get(&Clipboard::Clipboard) {
+            return given.files.clone();
+        }
+
+        let (offer, offered) = desk.offers.get(&Clipboard::Clipboard)?;
+        let (name, kind) = transfer::preferred_for_files(&offered.kinds)?;
+        let are_cut = (kind == Kind::Files && transfer::says_whether_they_are_cut(&offered.kinds))
+            .then(transfer::pipe)
+            .flatten()
+            .map(|(from, into)| {
+                offer.receive(ARE_CUT.to_owned(), &into);
+                from
+            });
+        let (from, into) = transfer::pipe()?;
+
+        offer.receive(name.to_owned(), &into);
+        transfer::receive(
+            Reading {
+                from,
+                are_cut,
+                kind,
+            },
+            Source::Pasted(Clipboard::Clipboard),
+            arrived.clone(),
+            waker.clone(),
+            |_| {},
+        );
+
+        None
     }
 
     pub fn paste(
@@ -249,8 +322,8 @@ impl Clerk {
     ) -> Option<String> {
         let desk = &self.office.lock().desk;
 
-        if let Some(text) = desk.texts.get(&clipboard) {
-            return Some(text.to_string());
+        if let Some(given) = desk.copied.get(&clipboard) {
+            return Some(given.text.to_string());
         }
 
         let (offer, offered) = desk.offers.get(&clipboard)?;
@@ -259,8 +332,7 @@ impl Clerk {
 
         offer.receive(kind.to_owned(), &into);
         transfer::receive(
-            from,
-            kind == FILES,
+            Reading::of(from, kind == FILES),
             Source::Pasted(clipboard),
             arrived.clone(),
             waker.clone(),
@@ -278,6 +350,10 @@ impl Clerk {
 
     pub fn accept_the_drag(&self, on: &WlSurface, accepts: bool) {
         self.office.lock().desk.accept_the_drag(on, accepts);
+    }
+
+    pub fn take_what_hangs(&self, on: &WlSurface, takes: bool) {
+        self.office.lock().desk.take_what_hangs(on, takes);
     }
 
     pub fn has_work(&self) -> bool {
@@ -318,13 +394,37 @@ impl Desk {
         drop.offer.set_actions(actions, actions);
     }
 
+    fn take_what_hangs(&mut self, on: &WlSurface, takes: bool) {
+        let Self { drop, arriving, .. } = self;
+        let Some(drop) = drop
+            .as_mut()
+            .filter(|drop| drop.surface == *on && drop.is_wanted && drop.is_accepted != takes)
+        else {
+            return;
+        };
+        let kind = arriving
+            .get(&drop.offer.id().protocol_id())
+            .and_then(|offered| transfer::preferred_for_a_drop(&offered.kinds))
+            .filter(|_| takes)
+            .map(str::to_owned);
+        let (actions, preferred) = if takes {
+            (DndAction::Copy | DndAction::Move, DndAction::Copy)
+        } else {
+            (DndAction::None, DndAction::None)
+        };
+
+        drop.is_accepted = takes;
+        drop.offer.accept(drop.serial, kind);
+        drop.offer.set_actions(actions, preferred);
+    }
+
     fn offer(&mut self, clipboard: Clipboard, offer: Option<(AnyOffer, Offered)>) {
         let is_ours = offer
             .as_ref()
-            .is_some_and(|(_, offered)| offered.kinds.contains(&kind_of_our_copy()));
+            .is_some_and(|(_, offered)| offered.kinds.contains(&kind_of_ours()));
 
         if !is_ours {
-            self.texts.remove(&clipboard);
+            self.copied.remove(&clipboard);
         }
 
         let before = match offer {
@@ -337,13 +437,13 @@ impl Desk {
         }
     }
 
-    fn forget(&mut self, clipboard: Clipboard, text: &Arc<str>) {
+    fn forget(&mut self, clipboard: Clipboard, given: &Arc<Given>) {
         if self
-            .texts
+            .copied
             .get(&clipboard)
-            .is_some_and(|copied| Arc::ptr_eq(copied, text))
+            .is_some_and(|copied| Arc::ptr_eq(copied, given))
         {
-            self.texts.remove(&clipboard);
+            self.copied.remove(&clipboard);
         }
     }
 }
@@ -410,7 +510,7 @@ impl Dispatch<WlDataDevice, ()> for Desk {
                     serial,
                     at: (x, y),
                     is_a_tab,
-                    is_accepted: false,
+                    is_accepted: is_wanted,
                     is_wanted,
                 };
 
@@ -584,8 +684,7 @@ impl Desk {
         {
             offer.receive(kind.to_owned(), into.as_fd());
             transfer::receive(
-                from,
-                kind == FILES,
+                Reading::of(from, kind == FILES),
                 Source::Dropped {
                     x: x as i32,
                     y: y as i32,
@@ -674,22 +773,26 @@ impl Dispatch<ZwpPrimarySelectionOfferV1, ()> for Desk {
     }
 }
 
-impl Dispatch<WlDataSource, Arc<str>> for Desk {
+impl Dispatch<WlDataSource, Arc<Given>> for Desk {
     fn event(
         desk: &mut Self,
         source: &WlDataSource,
         event: wl_data_source::Event,
-        text: &Arc<str>,
+        given: &Arc<Given>,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         match event {
-            wl_data_source::Event::Send { mime_type, fd } if is_text(&mime_type) => {
-                transfer::send(Arc::clone(text), fd);
+            wl_data_source::Event::Send { mime_type, fd } => {
+                if let Some(said) = given.said_as(&mime_type) {
+                    transfer::send(said, fd);
+                }
             }
 
+            wl_data_source::Event::DndFinished => source.destroy(),
+
             wl_data_source::Event::Cancelled => {
-                desk.forget(Clipboard::Clipboard, text);
+                desk.forget(Clipboard::Clipboard, given);
                 source.destroy();
             }
 
@@ -698,42 +801,28 @@ impl Dispatch<WlDataSource, Arc<str>> for Desk {
     }
 }
 
-impl Dispatch<ZwpPrimarySelectionSourceV1, Arc<str>> for Desk {
+impl Dispatch<ZwpPrimarySelectionSourceV1, Arc<Given>> for Desk {
     fn event(
         desk: &mut Self,
         source: &ZwpPrimarySelectionSourceV1,
         event: zwp_primary_selection_source_v1::Event,
-        text: &Arc<str>,
+        given: &Arc<Given>,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         match event {
-            zwp_primary_selection_source_v1::Event::Send { mime_type, fd }
-                if is_text(&mime_type) =>
-            {
-                transfer::send(Arc::clone(text), fd);
+            zwp_primary_selection_source_v1::Event::Send { mime_type, fd } => {
+                if let Some(said) = given.said_as(&mime_type) {
+                    transfer::send(said, fd);
+                }
             }
 
             zwp_primary_selection_source_v1::Event::Cancelled => {
-                desk.forget(Clipboard::Primary, text);
+                desk.forget(Clipboard::Primary, given);
                 source.destroy();
             }
 
             _ => {}
         }
     }
-}
-
-fn kind_of_our_copy() -> String {
-    format!("application/x-vde-copy-{}", process::id())
-}
-
-fn kinds_of_a_copy() -> impl Iterator<Item = String> {
-    TEXT.map(str::to_owned)
-        .into_iter()
-        .chain([kind_of_our_copy()])
-}
-
-fn is_text(kind: &str) -> bool {
-    TEXT.contains(&kind)
 }

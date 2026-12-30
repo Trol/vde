@@ -9,7 +9,7 @@ use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
 };
-use vde_core::{DmaBuf, Rect};
+use vde_core::{DmaBuf, Pixels, Rect};
 use wayland_client::{
     Connection, EventQueue,
     backend::WaylandError,
@@ -18,6 +18,7 @@ use wayland_client::{
         wl_compositor::WlCompositor,
         wl_data_device_manager::{DndAction, WlDataDeviceManager},
         wl_seat::WlSeat,
+        wl_shm::WlShm,
         wl_surface::WlSurface,
     },
 };
@@ -46,10 +47,11 @@ use wayland_protocols::{
 };
 
 use crate::{
-    Arrived, Buffer, Canvas, Carrier, Clipboard, Error, Event, Hung, Result, Sides, Waker,
+    Arrived, Buffer, Canvas, Carrier, Clipboard, Error, Event, Files, Hung, Result, Sides, Waker,
     buffer::Maker,
-    carrying::{OfATab, kind_of_a_tab},
+    carrying::{OfATab, Seen, kind_of_a_tab},
     clerk::{Addressee, Clerk, Writes},
+    given::Given,
     keyboard::SetTo,
     pointer::{Pointer, Themes, scale_factor_of},
     popup::Spot,
@@ -190,6 +192,8 @@ pub struct Window {
     arriving: Receiver<Arrived>,
     connection: Connection,
     carriers: Option<XdgToplevelDragManagerV1>,
+    shm: Option<WlShm>,
+    carried: Option<Seen>,
     maker: Option<Maker>,
     farewell: Vec<Box<dyn FnOnce()>>,
 }
@@ -362,6 +366,8 @@ impl Window {
             .bind::<XdgToplevelDragManagerV1, _, _>(&handle, 1..=1, ())
             .ok();
 
+        let shm = globals.bind::<WlShm, _, _>(&handle, 1..=1, ()).ok();
+
         state.activation = bound_activation(&globals, &queue);
 
         if let (Some(activation), Some(token)) = (&state.activation, token) {
@@ -429,6 +435,8 @@ impl Window {
             arriving,
             connection,
             carriers,
+            shm,
+            carried: None,
             maker,
             farewell,
         })
@@ -756,8 +764,12 @@ impl Window {
         let State { clerk, serial, .. } = &self.state;
 
         match (clipboard, &self.primary) {
-            (Clipboard::Clipboard, _) => clerk.copy(&self.data_manager, text, *serial),
-            (Clipboard::Primary, Some(manager)) => clerk.copy_as_primary(manager, text, *serial),
+            (Clipboard::Clipboard, _) => {
+                clerk.copy(&self.data_manager, Given::of_text(text), *serial);
+            }
+            (Clipboard::Primary, Some(manager)) => {
+                clerk.copy_as_primary(manager, Given::of_text(text), *serial);
+            }
             (Clipboard::Primary, None) => {}
         }
     }
@@ -771,6 +783,53 @@ impl Window {
         } = &self.state;
 
         clerk.paste(clipboard, arrived, waker)
+    }
+
+    pub fn copy_files(&mut self, files: &Files) {
+        self.state.clerk.copy(
+            &self.data_manager,
+            Given::of_files(files),
+            self.state.serial,
+        );
+    }
+
+    pub fn paste_files(&mut self) -> Option<Files> {
+        let State {
+            clerk,
+            arrived,
+            waker,
+            ..
+        } = &self.state;
+
+        clerk.paste_files(arrived, waker)
+    }
+
+    pub fn forget_the_cut(&mut self) {
+        self.state.clerk.forget_the_cut(self.state.serial);
+    }
+
+    pub fn carry_files(&mut self, files: &Files, seen: Option<&Pixels>) {
+        self.carried = seen
+            .zip(self.shm.as_ref())
+            .and_then(|(pixels, shm)| Seen::of(pixels, shm, &self.canvas));
+
+        self.state.clerk.carry(
+            &self.data_manager,
+            files,
+            (
+                self.surface(),
+                self.carried.as_ref().map(|seen| &seen.surface),
+            ),
+            self.state.pressed,
+        );
+
+        if let Some(seen) = &self.carried {
+            seen.show();
+        }
+    }
+
+    pub fn take_what_hangs(&mut self, takes: bool) {
+        self.state.clerk.take_what_hangs(self.surface(), takes);
     }
 
     pub fn compose_at(&self, x: i32, y: i32, width: i32, height: i32) {

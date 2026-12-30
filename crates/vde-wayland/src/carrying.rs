@@ -1,10 +1,19 @@
-use std::process;
+use std::{fs::File, io::Write, os::fd::AsFd, process};
 
-use wayland_client::protocol::wl_data_source::WlDataSource;
+use rustix::fs::{MemfdFlags, memfd_create};
+use vde_core::{Pixels, Size};
+use wayland_client::protocol::{
+    wl_buffer::WlBuffer,
+    wl_data_source::WlDataSource,
+    wl_shm::{Format, WlShm},
+    wl_surface::WlSurface,
+};
 use wayland_protocols::xdg::{
     shell::client::xdg_toplevel::XdgToplevel,
     toplevel_drag::v1::client::xdg_toplevel_drag_v1::XdgToplevelDragV1,
 };
+
+use crate::Canvas;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Carried {
@@ -34,6 +43,12 @@ pub struct Hung {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct OfATab;
 
+#[derive(Debug)]
+pub(crate) struct Seen {
+    pub surface: WlSurface,
+    buffer: WlBuffer,
+}
+
 impl Carrier {
     pub fn moves_windows(&self) -> bool {
         self.window.is_some()
@@ -54,6 +69,80 @@ impl Carrier {
     }
 }
 
+impl Seen {
+    pub fn of(pixels: &Pixels, shm: &WlShm, canvas: &Canvas) -> Option<Self> {
+        let Size { width, height } = pixels.size;
+        let bytes = in_the_order_of_the_screen(&pixels.bytes);
+        let name = "vde-carried";
+        let mut file = File::from(memfd_create(name, MemfdFlags::CLOEXEC).ok()?);
+
+        file.write_all(&bytes).ok()?;
+
+        let length = i32::try_from(bytes.len()).ok()?;
+        let handle = &canvas.queue;
+        let pool = shm.create_pool(file.as_fd(), length, handle, ());
+        let buffer = pool.create_buffer(
+            0,
+            width,
+            height,
+            width * Pixels::BYTES_OF_ONE as i32,
+            Format::Argb8888,
+            handle,
+            0,
+        );
+
+        pool.destroy();
+
+        Some(Self {
+            surface: canvas.compositor.create_surface(handle, ()),
+            buffer,
+        })
+    }
+
+    pub fn show(&self) {
+        const FINER: i32 = 2;
+
+        self.surface.set_buffer_scale(FINER);
+        self.surface.attach(Some(&self.buffer), 0, 0);
+        self.surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+        self.surface.commit();
+    }
+}
+
+impl Drop for Seen {
+    fn drop(&mut self) {
+        self.surface.destroy();
+        self.buffer.destroy();
+    }
+}
+
+fn in_the_order_of_the_screen(bytes: &[u8]) -> Vec<u8> {
+    bytes
+        .as_chunks::<{ Pixels::BYTES_OF_ONE }>()
+        .0
+        .iter()
+        .flat_map(|pixel| {
+            let whole = u16::from(pixel[3]);
+            let of = |part: u8| ((u16::from(part) * whole + 127) / 255) as u8;
+
+            [of(pixel[2]), of(pixel[1]), of(pixel[0]), pixel[3]]
+        })
+        .collect()
+}
+
 pub(crate) fn kind_of_a_tab() -> String {
     format!("application/x-vde-tab-{}", process::id())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_the_order_of_the_screen;
+
+    #[test]
+    fn a_picture_that_is_carried_is_seen_through_where_it_was() {
+        assert_eq!(
+            in_the_order_of_the_screen(&[200, 100, 50, 255, 200, 100, 50, 0]),
+            [50, 100, 200, 255, 0, 0, 0, 0]
+        );
+    }
 }

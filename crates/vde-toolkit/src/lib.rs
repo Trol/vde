@@ -25,10 +25,10 @@ pub use crate::{
     desk::{Desk, Post},
     element::{
         Button, Cell, Column, Crumb, Drawn, Element, Head, Item, Leaf, Line, Many, Menus, Pen,
-        Setting, Sign, Text, Tile, Tone, Turned, Typing, Way,
+        Setting, Sign, Takes, Text, Tile, Tone, Turned, Typing, Way,
     },
     error::{Error, Result},
     extent::Extent,
-    picking::{Chosen, Pick, Picks},
+    picking::{Carried, Chosen, Pick, Picks},
     starting::said_to_a_new_program,
 };

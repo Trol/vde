@@ -9,7 +9,7 @@ use std::{
 use vde_programs::Mimes;
 use vde_toolkit::{Chosen, Pick, config};
 
-use crate::folder::{Entry, Folder, name_of};
+use crate::folder::{Entry, Folder, title_of};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -24,7 +24,7 @@ pub struct Asked {
     pub path: PathBuf,
     pub number: u64,
     step: Step,
-    chooses: Option<OsString>,
+    chooses: Vec<OsString>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -115,7 +115,9 @@ impl Seen {
             .strip_prefix(&path)
             .ok()
             .and_then(|below| below.iter().next())
-            .map(OsStr::to_owned);
+            .map(OsStr::to_owned)
+            .into_iter()
+            .collect();
 
         self.asked = Some(Asked {
             path,
@@ -139,9 +141,9 @@ impl Seen {
         })
     }
 
-    pub fn choose_once_read(&mut self, name: OsString) {
+    pub fn choose_once_read(&mut self, names: Vec<OsString>) {
         if let Some(asked) = &mut self.asked {
-            asked.chooses = Some(name);
+            asked.chooses = names;
         }
     }
 
@@ -183,9 +185,7 @@ impl Seen {
             self.arrange_keeping(&names, by);
         }
 
-        if let Some(name) = asked.chooses {
-            self.choose(&[name]);
-        }
+        self.choose(&asked.chooses);
     }
 
     pub fn choose(&mut self, names: &[OsString]) {
@@ -287,7 +287,7 @@ impl Seen {
     }
 
     pub fn title(&self) -> String {
-        name_of(self.path())
+        title_of(self.path())
     }
 }
 

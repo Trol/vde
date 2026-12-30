@@ -1,3 +1,4 @@
+mod hanging;
 mod picking;
 mod pointing;
 mod rising;
@@ -47,6 +48,7 @@ enum Holding {
     Item {
         list: u64,
         at: usize,
+        from: (f32, f32),
     },
     Band(Band),
     Tab {
@@ -108,6 +110,7 @@ pub struct Face<A: App> {
     focused: Option<u64>,
     is_led_by_keys: bool,
     holding: Option<Holding>,
+    hung: Option<u64>,
     pressed: Option<Press>,
     scrolled: f32,
     left_at: HashMap<String, f32>,
@@ -171,6 +174,7 @@ impl<A: App> Face<A> {
             focused: None,
             is_led_by_keys: false,
             holding: None,
+            hung: None,
             pressed: None,
             scrolled: 0.0,
             left_at: HashMap::new(),
@@ -326,6 +330,10 @@ impl<A: App> Face<A> {
             self.over = Some(Over::Question(question));
         }
 
+        if let Some(offered) = self.desk.offered.take() {
+            self.open_what_is_offered(offered);
+        }
+
         if std::mem::take(&mut self.desk.shows_the_commands) {
             self.show_the_commands();
         }
@@ -374,6 +382,15 @@ impl<A: App> Face<A> {
         for region in &self.page.regions {
             self.regions.insert(region.key.clone(), region.scrolled);
         }
+    }
+
+    pub fn asks_to_close(&mut self, now: Instant) {
+        self.app.asked_to_close(&mut self.desk);
+        self.take_back(now);
+    }
+
+    pub fn is_a_window(&self) -> bool {
+        self.app.place() == Place::Window
     }
 
     pub fn title(&self) -> String {
@@ -529,6 +546,11 @@ impl<A: App> Face<A> {
 
             if typing.takes_the_keys && !self.was_there.contains(&who) {
                 taking = Some(who);
+
+                if let Some(end) = typing.selects {
+                    field.put_the_cursor(0, false);
+                    field.put_the_cursor(end, true);
+                }
             }
 
             there.push(who);
@@ -593,6 +615,7 @@ impl<A: App> Face<A> {
                     fields: &self.fields,
                     regions: &self.regions,
                     band: self.band(),
+                    hung: self.hung,
                 },
                 &mut on,
             );

@@ -1,13 +1,19 @@
+mod bin;
+mod copying;
+mod doing;
 mod error;
 mod files;
 mod folder;
 mod menus;
 mod pictures;
 mod places;
+#[cfg(test)]
+mod scratch;
 mod seen;
 mod view;
 mod watch;
 mod words;
+mod work;
 
 use std::{env, path::PathBuf, process::ExitCode};
 
@@ -23,7 +29,7 @@ fn main() -> ExitCode {
 fn done() -> Result<()> {
     let said = env::args_os().nth(1).map(|said| {
         said.to_str()
-            .and_then(places::path_of)
+            .and_then(vde_toolkit::wayland::path_of)
             .unwrap_or_else(|| PathBuf::from(said))
     });
     let path = said.or_else(env::home_dir).ok_or(Error::NoHome)?;

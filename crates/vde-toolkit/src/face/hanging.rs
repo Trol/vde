@@ -1,0 +1,116 @@
+use std::time::Instant;
+
+use vde_wayland::{Arrived, Files, Source};
+use vde_widgets::{Entry, Menu, Part};
+
+use super::{Face, Over};
+use crate::{
+    app::{App, TabAsked},
+    desk::Wish,
+    page::Deed,
+};
+
+const CARRIES_AFTER: f32 = 8.0;
+
+impl<A: App> Face<A> {
+    pub fn hangs(&mut self, at: Option<(f64, f64)>, now: Instant) -> bool {
+        self.settle(now);
+        self.surface = at;
+        self.pointed = at.map(|(x, y)| self.extent.within(x, y));
+
+        let tab = match self.part_at() {
+            Some(Part::Tab(tab)) => Some(tab),
+            _ => None,
+        };
+        let is_another = self
+            .app
+            .tabs()
+            .is_some_and(|tabs| tab.is_some_and(|tab| tabs.focused().id != tab));
+
+        if let Some(tab) = tab.filter(|_| is_another) {
+            self.ask_for_a_tab(TabAsked::Focus(tab), now);
+        }
+
+        let hung = self
+            .pointed
+            .filter(|_| self.over.is_none())
+            .and_then(|(x, y)| Some(self.page.taking_at(x, y)?.who));
+
+        if hung != self.hung {
+            self.hung = hung;
+            self.is_stale = true;
+        }
+
+        hung.is_some()
+    }
+
+    pub fn dropped(&mut self, arrived: Arrived, now: Instant) {
+        let Source::Dropped { x, y } = arrived.from else {
+            return;
+        };
+
+        self.hangs(Some((x.into(), y.into())), now);
+
+        let Some(who) = self.hung.take() else {
+            return;
+        };
+
+        self.is_stale = true;
+
+        match self
+            .page
+            .of(who)
+            .map(|target| (&target.deed, &target.takes))
+        {
+            Some((Deed::Type { .. }, _)) => {
+                self.focused = Some(who);
+                self.insert(&arrived.text, now);
+            }
+
+            Some((_, Some(takes))) if !arrived.files.is_empty() => {
+                let message = takes(arrived.files);
+
+                self.say(message, now);
+            }
+
+            _ => {}
+        }
+    }
+
+    pub fn pasted(&mut self, files: Files, text: String, now: Instant) {
+        if self.over.is_some() || self.is_typing_in_a_field() {
+            self.insert(&text, now);
+        } else {
+            self.app.pasted(files, &mut self.desk);
+            self.take_back(now);
+        }
+    }
+
+    pub(super) fn open_what_is_offered(&mut self, offered: Vec<Vec<Entry<A::Message>>>) {
+        let window = self.extent.window();
+        let at = self
+            .pointed
+            .unwrap_or((window.width / 2.0, window.height / 2.0));
+
+        self.begin_to_rise();
+        self.menu_of = None;
+        self.menu_beside = None;
+        self.over = Menu::of(offered, at).map(Over::Menu);
+    }
+
+    pub(super) fn carry_what_is_chosen(&mut self, list: u64, from: (f32, f32), (x, y): (f32, f32)) {
+        if (x - from.0).hypot(y - from.1) < self.measure.of(CARRIES_AFTER) {
+            return;
+        }
+
+        let gives = match self.page.of(list).map(|target| &target.deed) {
+            Some(Deed::Picks(listed)) => listed.picks.gives.clone(),
+            _ => None,
+        };
+
+        if let Some(gives) = gives {
+            self.holding = None;
+            self.wish(Wish::Carry(gives()));
+        }
+    }
+}

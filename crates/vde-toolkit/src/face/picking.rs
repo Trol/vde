@@ -77,7 +77,11 @@ impl<A: App> Face<A> {
             PointerButton::Left if has(Modifiers::SHIFT) => self.pick(list, Pick::UpTo(at), now),
 
             PointerButton::Left => {
-                self.holding = Some(Holding::Item { list, at });
+                self.holding = Some(Holding::Item {
+                    list,
+                    at,
+                    from: place,
+                });
 
                 if !is_chosen {
                     self.pick(list, Pick::Only(at), now);

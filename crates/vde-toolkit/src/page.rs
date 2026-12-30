@@ -8,8 +8,8 @@ use vde_widgets::{
 
 use crate::{
     element::{
-        Button, Cell, Crumb, Drawn, Element, Head, Item, Line, Many, Menus, Setting, Sign, Text,
-        Tile, Tone, Turned, Typing, Way,
+        Button, Cell, Crumb, Drawn, Element, Head, Item, Line, Many, Menus, Setting, Sign, Takes,
+        Text, Tile, Tone, Turned, Typing, Way,
     },
     face::Band,
     picking::Listed,
@@ -45,6 +45,7 @@ pub struct Look<'a> {
     pub fields: &'a Fields,
     pub regions: &'a Regions,
     pub band: Option<Band>,
+    pub hung: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -85,6 +86,7 @@ pub struct Target<M> {
     pub menu: Option<Menus<M>>,
     pub wheeled: Option<Turned<M, i32>>,
     pub told: Option<String>,
+    pub takes: Option<Takes<M>>,
     pub region: Option<usize>,
 }
 
@@ -215,6 +217,17 @@ impl<M: Clone> Page<M> {
             .region
             .and_then(|region| self.regions.get(region))
             .map_or(self.view, |region| region.view)
+    }
+
+    pub fn taking_at(&self, x: f32, y: f32) -> Option<&Target<M>> {
+        let target = self.at(x, y)?;
+
+        match target.deed {
+            Deed::Type { .. } => Some(target),
+            _ if target.takes.is_some() => Some(target),
+            Deed::Pick { list, .. } => self.of(list).filter(|list| list.takes.is_some()),
+            _ => None,
+        }
     }
 
     pub fn of(&self, who: u64) -> Option<&Target<M>> {
@@ -369,6 +382,11 @@ impl<M: Clone> Pen<'_, '_, M> {
                 }
             }
 
+            Element::Takes(takes, inner) => {
+                self.draw(inner, rect, who);
+                self.draw_what_takes(takes, who);
+            }
+
             Element::Raises(leaf, inner) => {
                 let outer = self.raises.replace(*leaf);
 
@@ -404,6 +422,32 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Spread => {}
+        }
+    }
+
+    fn draw_what_takes(&mut self, takes: &Takes<M>, who: u64) {
+        let target = self
+            .targets
+            .iter_mut()
+            .rev()
+            .find(|target| target.who == who);
+
+        if let Some(target) = target {
+            let rect = target.rect;
+            let is_a_list = matches!(target.deed, Deed::Picks(_));
+
+            target.takes = Some(takes.clone());
+
+            if self.look.hung == Some(who) {
+                let accent = self.on.wear.accent;
+                let (radius, thin) = (self.on.of(RADIUS), self.on.of(2.0));
+
+                if !is_a_list {
+                    self.on.faded(rect, accent, 0.12, radius);
+                }
+
+                self.on.border(rect, accent, radius, thin);
+            }
         }
     }
 
@@ -460,6 +504,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             menu,
             wheeled: None,
             told: None,
+            takes: None,
             region: self.region,
         });
     }
@@ -975,6 +1020,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             menu: None,
             wheeled: sign.wheeled.clone(),
             told: None,
+            takes: None,
             region: self.region,
         });
         self.ring(who, rect);
@@ -1379,7 +1425,9 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
 
 fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
     match element {
-        Element::Told(_, inner) | Element::Raises(_, inner) => wide(inner, measure),
+        Element::Told(_, inner) | Element::Raises(_, inner) | Element::Takes(_, inner) => {
+            wide(inner, measure)
+        }
         Element::Tile(tile) => measure.of(tile.side),
         Element::Cell(cell) => measure.of(cell.side * 2.0),
         Element::Scrolled(_, inner) => wide(inner, measure),
@@ -1455,7 +1503,9 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
     let row = |least: f32| measure.of(least).max(measure.plain.height);
 
     match element {
-        Element::Told(_, inner) | Element::Raises(_, inner) => tall(inner, width, measure),
+        Element::Told(_, inner) | Element::Raises(_, inner) | Element::Takes(_, inner) => {
+            tall(inner, width, measure)
+        }
         Element::Tile(tile) => measure.of(tile.side),
         Element::Scrolled(..) => 0.0,
         Element::Cell(cell) => {
@@ -1724,6 +1774,7 @@ mod tests {
                 fields: &HashMap::new(),
                 regions: &HashMap::new(),
                 band: None,
+                hung: None,
             },
             &mut sketch,
         )

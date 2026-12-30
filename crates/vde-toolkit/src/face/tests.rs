@@ -1,11 +1,12 @@
 use std::{
+    path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
 };
 
 use vde_core::{Chord, Edge, Key, KeyEvent, Modifiers, Rgb};
 use vde_theme::{Appearance, Theme, Wear};
-use vde_wayland::{Pointed, PointerButton, PointerShape, Sides, States};
+use vde_wayland::{Arrived, Pointed, PointerButton, PointerShape, Sides, Source, States};
 use vde_widgets::{
     Asked, Book, Control, Entry, Field, Icon, Measure, Pane, Part, Question, Rect, Said, Section,
     Shape, Tab, Tabs,
@@ -18,7 +19,7 @@ use crate::{
     element::{Element, Item, Leaf, Line, Many, Setting, Sign, Tile, Tone},
     extent::Extent,
     page::Deed,
-    picking::{Chosen, Pick, Picks},
+    picking::{Carried, Chosen, Pick, Picks},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1044,6 +1045,7 @@ struct Rack {
 impl Rack {
     const COUNT: usize = 100;
     const TALL: f32 = 30.0;
+    const TAKES: usize = 5;
 }
 
 impl App for Rack {
@@ -1075,7 +1077,7 @@ impl App for Rack {
                 wide: None,
                 tall: Self::TALL,
                 made: Rc::new(move |at| {
-                    Element::Line(Line {
+                    let line = Element::Line(Line {
                         icon: Icon::File,
                         picture: None,
                         text: at.to_string(),
@@ -1084,14 +1086,25 @@ impl App for Rack {
                         is_chosen: false,
                         means: None,
                         menu: Some(menu(Pick::Open(at))),
-                    })
+                    });
+
+                    if at == Self::TAKES {
+                        line.takes(|_| Pick::Letter('i'))
+                    } else {
+                        line
+                    }
                 }),
                 picks: Some(Picks {
+                    gives: Some(Rc::new(|| Carried {
+                        paths: vec![PathBuf::from("/a")],
+                        seen: None,
+                    })),
                     chosen,
                     said: Rc::new(|pick| pick),
                     menu: Some(menu(Pick::All)),
                 }),
-            }),
+            })
+            .takes(|_| Pick::Letter('l')),
         )
     }
 
@@ -1169,6 +1182,55 @@ fn items_are_picked_with_the_pointer_and_opened_by_a_second_press() {
     face.pressed_at(row(7), PointerButton::Right, 4000, now);
     assert_eq!(face.chosen(), [7]);
     assert!(face.is_covered());
+}
+
+#[test]
+fn what_is_dropped_goes_to_the_item_that_takes_it_or_to_the_list() {
+    let (mut face, now) = rack();
+    let row = |at: usize| (200.0, 30.0 + at as f64 * 32.0);
+    let drop_at = |face: &mut Face<Rack>, (x, y): (f64, f64)| {
+        let arrived = Arrived {
+            from: Source::Dropped {
+                x: x as i32,
+                y: y as i32,
+            },
+            text: "/a ".to_owned(),
+            files: vec![PathBuf::from("/a")],
+            are_cut: false,
+        };
+
+        face.dropped(arrived, now);
+        face.app.said.last().cloned()
+    };
+
+    assert!(face.hangs(Some(row(Rack::TAKES)), now));
+    assert!(!face.hangs(None, now));
+    assert_eq!(
+        drop_at(&mut face, row(Rack::TAKES)),
+        Some(Pick::Letter('i'))
+    );
+    assert_eq!(drop_at(&mut face, row(2)), Some(Pick::Letter('l')));
+}
+
+#[test]
+fn an_item_that_is_pulled_far_enough_is_carried_away() {
+    let (mut face, now) = rack();
+    let (button, at) = (PointerButton::Left, 0);
+
+    face.point(Pointed::Moved { x: 200.0, y: 62.0 }, now);
+    face.point(Pointed::Pressed { button, at }, now);
+    face.point(Pointed::Moved { x: 203.0, y: 62.0 }, now);
+    assert_eq!(face.wishes(), []);
+    face.point(Pointed::Moved { x: 230.0, y: 62.0 }, now);
+    assert_eq!(
+        face.wishes(),
+        [Wish::Carry(Carried {
+            paths: vec![PathBuf::from("/a")],
+            seen: None,
+        })]
+    );
+    face.point(Pointed::Moved { x: 260.0, y: 62.0 }, now);
+    assert_eq!(face.wishes(), []);
 }
 
 #[test]

@@ -25,6 +25,8 @@ use wayland_client::{
         wl_region::WlRegion,
         wl_registry::{self, WlRegistry},
         wl_seat::{self, WlSeat},
+        wl_shm::WlShm,
+        wl_shm_pool::WlShmPool,
         wl_surface::{self, WlSurface},
         wl_touch::{self, WlTouch},
     },
@@ -944,6 +946,8 @@ impl Dispatch<XdgActivationTokenV1, ()> for State {
 
 delegate_noop!(State: WlCompositor);
 delegate_noop!(State: WlRegion);
+delegate_noop!(State: ignore WlShm);
+delegate_noop!(State: WlShmPool);
 delegate_noop!(State: WlDataDeviceManager);
 delegate_noop!(State: WpViewporter);
 delegate_noop!(State: WpViewport);

@@ -104,6 +104,7 @@ impl Start {
             takes_the_keys: true,
             is_wide: true,
             is_secret: false,
+            selects: None,
             typed: Rc::new(|typed| Message::Start(Asked::Typed(typed))),
             entered: Some(Message::Start(Asked::First)),
         });

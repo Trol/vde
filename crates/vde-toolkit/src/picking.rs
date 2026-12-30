@@ -1,5 +1,6 @@
-use std::{collections::BTreeSet, rc::Rc};
+use std::{collections::BTreeSet, path::PathBuf, rc::Rc};
 
+use vde_core::Picture;
 use vde_widgets::Rect;
 
 use crate::element::{Menus, Turned};
@@ -26,11 +27,18 @@ pub struct Chosen {
     stands_at: Option<usize>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Carried {
+    pub paths: Vec<PathBuf>,
+    pub seen: Option<Picture>,
+}
+
 #[derive(Clone)]
 pub struct Picks<M> {
     pub chosen: Rc<Chosen>,
     pub said: Turned<M, Pick>,
     pub menu: Option<Menus<M>>,
+    pub gives: Option<Rc<dyn Fn() -> Carried>>,
 }
 
 #[derive(Clone)]
@@ -223,6 +231,7 @@ mod tests {
                 chosen: Rc::new(stands_at.map(Chosen::only).unwrap_or_default()),
                 said: Rc::new(|pick| pick),
                 menu: None,
+                gives: None,
             },
         }
     }

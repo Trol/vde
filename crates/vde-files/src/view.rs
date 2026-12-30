@@ -1,18 +1,27 @@
-use std::{collections::HashMap, env, path::Path, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet},
+    env,
+    ffi::OsStr,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use jiff::ZonedDateTime;
-use vde_core::Picture;
+use vde_core::{Picture, Pixels, Size as Extent};
 use vde_programs::{Entry as Program, FOLDER};
 use vde_toolkit::{
-    Cell, Column, Crumb, Element, Head, Item, Leaf, Line, Many, Menus, Picks, Setting, Text, Tone,
-    Typing,
+    Button, Carried, Cell, Column, Crumb, Element, Head, Item, Leaf, Line, Many, Menus, Picks,
+    Setting, Text, Tone, Typing,
     config::{self, Arranged, Sorted},
     widgets::{Icon, Number, Size},
 };
 
 use crate::{
+    bin,
+    copying::{Clash, is_a_name},
+    doing::{Deed, Running},
     files::{Arranging, Files, Message},
-    folder::{Entry, name_of},
+    folder::{Entry, name_of, title_of},
     menus::{self, Around, Menu, SORTED},
     pictures::{Pictures, Wanted},
     places::Place,
@@ -22,11 +31,15 @@ use crate::{
 
 pub const ARRANGING: &str = "arranging";
 pub const OPENING: &str = "opening";
+pub const NAMING: &str = "naming";
+pub const CLASHING: &str = "clashing";
+pub const TROUBLES: &str = "troubles";
 
 const SIZE: f32 = 86.0;
 const KIND: f32 = 170.0;
 const CHANGED: f32 = 140.0;
 const FINER: u32 = 2;
+const IN_A_LINE: u32 = 20;
 
 struct Shown {
     listing: Listing,
@@ -34,6 +47,7 @@ struct Shown {
     by: config::Files,
     menu: Menus<Message>,
     now: ZonedDateTime,
+    cut: Rc<HashSet<PathBuf>>,
 }
 
 pub fn of(files: &Files) -> Element<Message> {
@@ -45,7 +59,10 @@ pub fn of(files: &Files) -> Element<Message> {
         parts.push(heads(&files.by));
     }
 
-    parts.push(contents(files));
+    let into = files.shown().path().to_path_buf();
+
+    parts.push(contents(files, into));
+    parts.extend(files.doing.running.iter().filter_map(going));
     parts.push(foot(files));
 
     Element::row(vec![
@@ -69,6 +86,7 @@ fn toolbar(files: &Files) -> Element<Message> {
             takes_the_keys: true,
             is_wide: true,
             is_secret: false,
+            selects: None,
             typed: Rc::new(Message::Typed),
             entered: Some(Message::GoToWhatIsTyped),
         })
@@ -76,11 +94,12 @@ fn toolbar(files: &Files) -> Element<Message> {
         Element::Typing(Typing {
             key: "sought".to_owned(),
             text: sought.clone(),
-            unless_typed: format!("Find in {}", seen.title()),
+            unless_typed: format!("Find in {}", title_of(seen.path())),
             icon: Some(Icon::Search),
             takes_the_keys: true,
             is_wide: true,
             is_secret: false,
+            selects: None,
             typed: Rc::new(Message::Seek),
             entered: (!seen.listing.order.is_empty())
                 .then_some(Message::Picked(vde_toolkit::Pick::Open(0))),
@@ -119,10 +138,14 @@ fn toolbar(files: &Files) -> Element<Message> {
 }
 
 fn crumbs(path: &Path) -> Vec<Crumb<Message>> {
+    let bin = path.ancestors().find(|folder| bin::holds(folder));
     let home = env::home_dir().filter(|home| path.starts_with(home));
     let mut folders: Vec<&Path> = path
         .ancestors()
-        .take_while(|folder| home.as_deref().is_none_or(|home| folder.starts_with(home)))
+        .take_while(|folder| {
+            bin.or(home.as_deref())
+                .is_none_or(|first| folder.starts_with(first))
+        })
         .collect();
 
     folders.reverse();
@@ -132,13 +155,7 @@ fn crumbs(path: &Path) -> Vec<Crumb<Message>> {
             let path = folder.to_path_buf();
 
             Crumb {
-                text: if Some(folder) == home.as_deref() {
-                    "Home".to_owned()
-                } else if folder.parent().is_none() {
-                    "This computer".to_owned()
-                } else {
-                    name_of(folder)
-                },
+                text: title_of(folder),
                 means: Message::Go(path.clone()),
                 menu: Some(Rc::new(move || menus::of_a_place(path.clone(), false))),
             }
@@ -148,7 +165,7 @@ fn crumbs(path: &Path) -> Vec<Crumb<Message>> {
 
 fn places(files: &Files) -> Element<Message> {
     let item = |place: &Place, is_a_favourite: bool| {
-        let path = place.path.clone();
+        let (path, into) = (place.path.clone(), place.path.clone());
 
         Element::Item(Item {
             icon: Some(Icon::Folder),
@@ -162,6 +179,7 @@ fn places(files: &Files) -> Element<Message> {
                 menus::of_a_place(path.clone(), is_a_favourite)
             })),
         })
+        .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
     };
     let mut parts: Vec<Element<Message>> = files
         .places
@@ -205,7 +223,7 @@ fn heads(by: &config::Files) -> Element<Message> {
     )
 }
 
-fn contents(files: &Files) -> Element<Message> {
+fn contents(files: &Files, into: PathBuf) -> Element<Message> {
     const LINE: f32 = 30.0;
     const AROUND: f32 = 22.0;
     const TWO_LINES: f32 = 36.0;
@@ -229,7 +247,8 @@ fn contents(files: &Files) -> Element<Message> {
                 tall: 120.0,
                 made: Rc::new(move |_| Element::middle(Element::toned(told, Tone::Faint))),
                 picks: None,
-            }),
+            })
+            .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone()))),
         );
     }
 
@@ -241,6 +260,7 @@ fn contents(files: &Files) -> Element<Message> {
         by: files.by.clone(),
         menu,
         now: ZonedDateTime::now(),
+        cut: Rc::clone(&files.doing.cut),
     };
     let (wide, tall) = match files.by.arranged {
         Arranged::Grid => (
@@ -261,8 +281,10 @@ fn contents(files: &Files) -> Element<Message> {
                 chosen: Rc::clone(&seen.listing.chosen),
                 said: Rc::new(Message::Picked),
                 menu: Some(menu_from(files, menus::of_the_folder)),
+                gives: Some(what_is_carried(files, &seen.listing)),
             }),
-        }),
+        })
+        .takes(move |paths| Message::Do(Deed::Drop(paths, into.clone()))),
     )
 }
 
@@ -280,7 +302,7 @@ impl Shown {
         let is_chosen = self.listing.chosen.holds(place);
         let tone = if entry.is_broken {
             Tone::Danger
-        } else if entry.is_hidden {
+        } else if entry.is_hidden || self.is_cut(entry) {
             Tone::Faint
         } else {
             Tone::Plain
@@ -291,7 +313,7 @@ impl Shown {
             Icon::File
         };
 
-        match self.by.arranged {
+        let shown = match self.by.arranged {
             Arranged::Grid => Element::Cell(Cell {
                 name: entry.shown.clone(),
                 icon: bare,
@@ -305,7 +327,7 @@ impl Shown {
 
             Arranged::List => Element::Line(Line {
                 icon: bare,
-                picture: self.picture_of(entry, 20),
+                picture: self.picture_of(entry, IN_A_LINE),
                 text: entry.shown.clone(),
                 tone,
                 columns: self.columns_of(entry),
@@ -313,7 +335,22 @@ impl Shown {
                 means: None,
                 menu: Some(Rc::clone(&self.menu)),
             }),
+        };
+
+        if entry.is_folder {
+            let into = self.listing.folder.path.join(&entry.name);
+
+            shown.takes(move |paths| Message::Do(Deed::Drop(paths, into.clone())))
+        } else {
+            shown
         }
+    }
+
+    fn is_cut(&self, entry: &Entry) -> bool {
+        !self.cut.is_empty()
+            && self
+                .cut
+                .contains(&self.listing.folder.path.join(&entry.name))
     }
 
     fn columns_of(&self, entry: &Entry) -> Vec<Column> {
@@ -402,7 +439,159 @@ fn foot(files: &Files) -> Element<Message> {
         .map(|space| format!("{} free", sized(space.free)))
         .unwrap_or_default();
 
-    Element::row(vec![small(told), Element::Spread, small(free)])
+    let mut parts = vec![small(told), Element::Spread, small(free)];
+
+    if files.is_in_the_bin() && !seen.listing.order.is_empty() {
+        parts.push(Element::button(
+            "Empty the bin",
+            Message::Do(Deed::EmptyTheBin),
+        ));
+    }
+
+    Element::row(parts)
+}
+
+fn going(running: &Running) -> Option<Element<Message>> {
+    const WIDE: f32 = 220.0;
+
+    let told = running.told.as_ref()?;
+    let share = told.done as f32 / told.whole.max(1) as f32;
+
+    Some(Element::row(vec![
+        small(format!("{} {}", running.name, told.name)),
+        Element::Spread,
+        small(format!("{:.0} %", share * 100.0)),
+        Element::at_most(WIDE, Element::Progress(share)),
+        Element::icon(Icon::Close, Some(Message::Do(Deed::Stop(running.number)))).told("Stop"),
+    ]))
+}
+
+fn what_is_carried(files: &Files, listing: &Listing) -> Rc<dyn Fn() -> Carried> {
+    const SIDE: u32 = 48;
+
+    let (pictures, listing) = (Rc::clone(&files.pictures), listing.clone());
+    let side = match files.by.arranged {
+        Arranged::Grid => files.by.icon(),
+        Arranged::List => IN_A_LINE,
+    };
+
+    Rc::new(move || Carried {
+        paths: listing.chosen_paths(),
+        seen: listing
+            .chosen_entries()
+            .next()
+            .and_then(|entry| icon(&pictures, &entry.kind, side))
+            .map(|picture| in_a_square(&picture, (SIDE * FINER) as i32).into()),
+    })
+}
+
+pub fn naming(files: &Files) -> Option<Leaf<Message>> {
+    let naming = files.doing.naming.as_ref()?;
+    let can_be = is_a_name(OsStr::new(&files.doing.typed));
+    let done = can_be.then_some(Message::Do(Deed::TakeTheName));
+
+    Some(Leaf {
+        view: Element::column(vec![
+            Element::heading(naming.asked()),
+            Element::Typing(Typing {
+                key: "naming".to_owned(),
+                text: files.doing.typed.clone(),
+                unless_typed: "A name".to_owned(),
+                icon: None,
+                takes_the_keys: true,
+                is_wide: true,
+                is_secret: false,
+                selects: Some(naming.selects()),
+                typed: Rc::new(|name| Message::Do(Deed::Named(name))),
+                entered: done.clone(),
+            }),
+            Element::row(vec![
+                Element::Spread,
+                Element::button("Not now", Message::Do(Deed::NotNow)),
+                Element::Button(Button {
+                    text: "Done".to_owned(),
+                    icon: None,
+                    is_main: true,
+                    means: done,
+                }),
+            ]),
+        ]),
+        wide: 400.0,
+        tallest: 240.0,
+    })
+}
+
+pub fn clashing(files: &Files) -> Option<Leaf<Message>> {
+    const SHOWN: usize = 6;
+
+    let there = files.doing.clashing.as_ref()?.clashes();
+    let asked = match there.as_slice() {
+        [path] => format!("{} is there already", name_of(path)),
+        several => format!("{} of these are there already", several.len()),
+    };
+    let decide = |clash| Message::Do(Deed::Decide(clash));
+    let mut parts = vec![Element::heading(asked)];
+
+    if there.len() > 1 {
+        let left = there.len().saturating_sub(SHOWN);
+
+        parts.extend(
+            there
+                .iter()
+                .take(SHOWN)
+                .map(|path| Element::text(name_of(path))),
+        );
+
+        if left > 0 {
+            parts.push(Element::toned(format!("and {left} more"), Tone::Faint));
+        }
+    }
+
+    parts.push(Element::prose(
+        "Folders are joined unless both are kept. What is replaced goes to the bin.",
+        Tone::Faint,
+    ));
+    parts.push(Element::row(vec![
+        Element::button("Not now", Message::Do(Deed::NotNow)),
+        Element::Spread,
+        Element::button(
+            if there.len() == 1 {
+                "Leave it"
+            } else {
+                "Leave those"
+            },
+            decide(Clash::Skip),
+        ),
+        Element::button("Replace", decide(Clash::Replace)),
+        Element::main_button("Keep both", decide(Clash::KeepBoth)),
+    ]));
+
+    Some(Leaf {
+        view: Element::column(parts),
+        wide: 480.0,
+        tallest: 420.0,
+    })
+}
+
+pub fn troubles(files: &Files) -> Leaf<Message> {
+    let troubles = &files.doing.troubles;
+    let lines = troubles
+        .iter()
+        .map(|trouble| Element::prose(trouble.clone(), Tone::Plain))
+        .collect();
+
+    Leaf {
+        view: Element::column(vec![
+            Element::heading(format!("{} things could not be done", troubles.len())),
+            Element::scrolled("troubles", Element::column(lines)),
+            Element::row(vec![
+                Element::Spread,
+                Element::main_button("Well", Message::Do(Deed::NotNow)),
+            ]),
+        ]),
+        wide: 520.0,
+        tallest: 420.0,
+    }
 }
 
 pub fn arranging(files: &Files) -> Leaf<Message> {
@@ -538,6 +727,34 @@ pub fn opening(files: &Files) -> Leaf<Message> {
     }
 }
 
+fn in_a_square(picture: &Pixels, side: i32) -> Pixels {
+    let longest = picture.size.width.max(picture.size.height).max(1);
+    let fitting = |length: i32| (length * side / longest).max(1);
+    let small = vde_picture::scaled(
+        picture,
+        Extent {
+            width: fitting(picture.size.width),
+            height: fitting(picture.size.height),
+        },
+    );
+    let mut square = Pixels::clear(Extent {
+        width: side,
+        height: side,
+    });
+    let row = small.size.width as usize * Pixels::BYTES_OF_ONE;
+    let whole = side as usize * Pixels::BYTES_OF_ONE;
+    let left = (side - small.size.width) as usize / 2 * Pixels::BYTES_OF_ONE;
+    let above = (side - small.size.height) as usize / 2;
+
+    for (line, bytes) in small.bytes.chunks(row).enumerate() {
+        let start = (above + line) * whole + left;
+
+        square.bytes[start..start + row].copy_from_slice(bytes);
+    }
+
+    square
+}
+
 fn heading(text: &str) -> Element<Message> {
     Element::Text(Text {
         text: text.to_owned(),
@@ -554,4 +771,41 @@ fn small(text: String) -> Element<Message> {
         tone: Tone::Faint,
         is_bold: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use vde_core::{Pixels, Size};
+
+    use super::{crumbs, in_a_square};
+
+    #[test]
+    fn what_is_carried_stands_in_the_middle_of_a_square() {
+        let wide = Pixels {
+            size: Size {
+                width: 8,
+                height: 4,
+            },
+            bytes: vec![255; 8 * 4 * Pixels::BYTES_OF_ONE],
+        };
+        let square = in_a_square(&wide, 4);
+        let row = |at: usize| square.bytes[at * 16..(at + 1) * 16].to_vec();
+
+        assert_eq!(row(0), [0; 16]);
+        assert_eq!(row(1), [255; 16]);
+        assert_eq!(row(2), [255; 16]);
+        assert_eq!(row(3), [0; 16]);
+    }
+
+    #[test]
+    fn a_path_is_told_from_where_it_begins() {
+        let told: Vec<String> = crumbs(Path::new("/usr/share"))
+            .into_iter()
+            .map(|crumb| crumb.text)
+            .collect();
+
+        assert_eq!(told, ["This computer", "usr", "share"]);
+    }
 }

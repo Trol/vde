@@ -373,6 +373,7 @@ impl<A: App> Face<A> {
                         fields: &self.fields,
                         regions: &self.regions,
                         band: None,
+                        hung: None,
                     },
                     on,
                 );

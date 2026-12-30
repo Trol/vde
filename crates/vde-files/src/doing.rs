@@ -1,0 +1,480 @@
+use std::{
+    collections::HashSet,
+    ffi::OsString,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    thread,
+};
+
+use vde_toolkit::{
+    Desk, wayland,
+    widgets::{Entry, Icon, Question},
+};
+
+use crate::{
+    bin::{self, Bin},
+    copying::{Clash, Going, Told},
+    error::Error,
+    files::{Files, Message, told},
+    folder::name_of,
+    seen::Step,
+    view,
+    work::{Done, Outcome, Way, Work, is_on_the_same_drive},
+};
+
+#[derive(Clone, Debug)]
+pub enum Deed {
+    Start(Work),
+    GoesOn(u64, Told),
+    IsDone(u64, Arc<Outcome>),
+    Stop(u64),
+    Decide(Clash),
+    Name(Naming),
+    Named(String),
+    TakeTheName,
+    Take(bool),
+    Paste,
+    Drop(Vec<PathBuf>, PathBuf),
+    ThrowAway,
+    Delete,
+    EmptyTheBin,
+    Undo,
+    LeaveAnyway,
+    NotNow,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Naming {
+    Anew(PathBuf),
+    AFolder,
+    AFile,
+}
+
+pub struct Running {
+    pub number: u64,
+    pub name: &'static str,
+    pub told: Option<Told>,
+    going: Arc<Going>,
+}
+
+#[derive(Default)]
+pub struct Doing {
+    pub running: Vec<Running>,
+    pub clashing: Option<Work>,
+    pub naming: Option<Naming>,
+    pub typed: String,
+    pub troubles: Vec<String>,
+    pub cut: Rc<HashSet<PathBuf>>,
+    undone: Vec<Vec<Done>>,
+    last: u64,
+    leaves: bool,
+}
+
+impl Naming {
+    pub fn asked(&self) -> String {
+        match self {
+            Self::Anew(path) => format!("A new name for {}", name_of(path)),
+            Self::AFolder => "Name the new folder".to_owned(),
+            Self::AFile => "Name the new file".to_owned(),
+        }
+    }
+
+    fn at_first(&self) -> String {
+        match self {
+            Self::Anew(path) => name_of(path),
+            Self::AFolder => "New folder".to_owned(),
+            Self::AFile => "New file.txt".to_owned(),
+        }
+    }
+
+    pub fn selects(&self) -> usize {
+        let name = self.at_first();
+        let is_a_folder = match self {
+            Self::Anew(path) => path.is_dir(),
+            Self::AFolder => true,
+            Self::AFile => false,
+        };
+
+        name.find(".tar.")
+            .or_else(|| name.rfind('.'))
+            .filter(|at| *at > 0 && !is_a_folder)
+            .unwrap_or(name.len())
+    }
+}
+
+impl Files {
+    pub fn is_in_the_bin(&self) -> bool {
+        bin::holds(self.shown().path())
+    }
+
+    pub fn does(&mut self, deed: Deed, desk: &mut Desk<Message>) {
+        match deed {
+            Deed::Start(work) => self.start_work(work, desk),
+            Deed::GoesOn(number, told) => self.goes_on(number, told),
+            Deed::IsDone(number, outcome) => self.is_done(number, &outcome, desk),
+            Deed::Decide(clash) => self.decide(clash, desk),
+            Deed::Named(name) => self.doing.typed = name,
+            Deed::TakeTheName => self.take_the_name(desk),
+            Deed::Take(are_cut) => self.take_with(are_cut, desk),
+            Deed::Paste => desk.paste_files(),
+            Deed::Drop(paths, into) => self.offer_what_to_do(paths, &into, desk),
+            Deed::ThrowAway => self.throw_away(desk),
+            Deed::Delete => self.ask_to_delete(self.shown().listing.chosen_paths(), desk),
+            Deed::Undo => self.undo(desk),
+
+            Deed::Stop(number) => {
+                if let Some(running) = self.running(number) {
+                    running.going.stop();
+                }
+            }
+
+            Deed::Name(naming) => {
+                self.doing.typed = naming.at_first();
+                self.doing.naming = Some(naming);
+                desk.raise(view::NAMING);
+            }
+
+            Deed::EmptyTheBin => {
+                let all = self
+                    .shown()
+                    .listing
+                    .folder
+                    .entries
+                    .iter()
+                    .map(|entry| self.shown().path().join(&entry.name))
+                    .collect();
+
+                self.ask_to_delete(all, desk);
+            }
+
+            Deed::LeaveAnyway => {
+                self.doing.leaves = true;
+
+                for running in &self.doing.running {
+                    running.going.stop();
+                }
+
+                self.leave_once_done(desk);
+            }
+
+            Deed::NotNow => {
+                self.doing.clashing = None;
+                self.doing.naming = None;
+                desk.leave_the_leaf();
+            }
+        }
+    }
+
+    pub fn leave(&mut self, desk: &mut Desk<Message>) {
+        if self.doing.running.is_empty() {
+            desk.close();
+            return;
+        }
+
+        desk.ask(Question::new(
+            "Stop what is going on and close?".to_owned(),
+            "What is half done is taken back.".to_owned(),
+            "Stop and close",
+            Message::Do(Deed::LeaveAnyway),
+        ));
+    }
+
+    fn leave_once_done(&self, desk: &mut Desk<Message>) {
+        if self.doing.leaves && self.doing.running.is_empty() {
+            desk.close();
+        }
+    }
+
+    pub fn bring(&mut self, files: wayland::Files, desk: &mut Desk<Message>) {
+        let way = if files.are_cut { Way::Move } else { Way::Copy };
+
+        if files.are_cut {
+            desk.forget_the_cut();
+            self.doing.cut = Rc::default();
+        }
+
+        self.start_work(
+            Work::Bring {
+                paths: files.paths,
+                into: self.shown().path().to_path_buf(),
+                way,
+                clash: Clash::KeepBoth,
+            },
+            desk,
+        );
+    }
+
+    fn running(&mut self, number: u64) -> Option<&mut Running> {
+        self.doing
+            .running
+            .iter_mut()
+            .find(|running| running.number == number)
+    }
+
+    fn start_work(&mut self, work: Work, desk: &mut Desk<Message>) {
+        if !work.clashes().is_empty() {
+            self.doing.clashing = Some(work);
+            desk.raise(view::CLASHING);
+            return;
+        }
+
+        self.start_now(work, desk);
+    }
+
+    fn decide(&mut self, clash: Clash, desk: &mut Desk<Message>) {
+        desk.leave_the_leaf();
+
+        if let Some(Work::Bring {
+            paths, into, way, ..
+        }) = self.doing.clashing.take()
+        {
+            self.start_now(
+                Work::Bring {
+                    paths,
+                    into,
+                    way,
+                    clash,
+                },
+                desk,
+            );
+        }
+    }
+
+    fn start_now(&mut self, work: Work, desk: &Desk<Message>) {
+        self.doing.last += 1;
+
+        let number = self.doing.last;
+        let (says, ends) = (desk.post(), desk.post());
+        let going = Arc::new(Going::new(move |told| {
+            says.send(Message::Do(Deed::GoesOn(number, told)));
+        }));
+
+        self.doing.running.push(Running {
+            number,
+            name: work.name(),
+            told: None,
+            going: Arc::clone(&going),
+        });
+
+        thread::spawn(move || {
+            let outcome = work.done_by(&Bin::of_the_person(), &going);
+
+            ends.send(Message::Do(Deed::IsDone(number, Arc::new(outcome))))
+        });
+    }
+
+    fn goes_on(&mut self, number: u64, told: Told) {
+        if let Some(running) = self.running(number) {
+            running.told = Some(told);
+        }
+    }
+
+    fn is_done(&mut self, number: u64, outcome: &Outcome, desk: &mut Desk<Message>) {
+        const REMEMBERED: usize = 50;
+
+        self.doing
+            .running
+            .retain(|running| running.number != number);
+
+        if !outcome.done.is_empty() {
+            self.doing.undone.push(outcome.done.clone());
+
+            if self.doing.undone.len() > REMEMBERED {
+                self.doing.undone.remove(0);
+            }
+        }
+
+        self.show_what_came(outcome, desk);
+        self.tell_what_failed(&outcome.failed, desk);
+        self.leave_once_done(desk);
+    }
+
+    fn show_what_came(&mut self, outcome: &Outcome, desk: &Desk<Message>) {
+        let names: Vec<OsString> = outcome
+            .shows
+            .iter()
+            .filter(|path| path.parent() == Some(self.shown().path()))
+            .filter_map(|path| Some(path.file_name()?.to_owned()))
+            .collect();
+
+        self.step(self.tabs.focused().id, Step::Again, desk);
+
+        if !names.is_empty() {
+            self.shown_mut().choose_once_read(names);
+        }
+    }
+
+    fn tell_what_failed(&mut self, failed: &[Error], desk: &mut Desk<Message>) {
+        let unbinned: Vec<PathBuf> = failed
+            .iter()
+            .filter_map(|error| match error {
+                Error::NotBinned { path, .. } => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        let troubles: Vec<String> = failed
+            .iter()
+            .filter(|error| !matches!(error, Error::NotBinned { .. }))
+            .map(|error| told(error))
+            .collect();
+
+        if !unbinned.is_empty() {
+            let asked = match unbinned.as_slice() {
+                [path] => format!("{} cannot be put in the bin", name_of(path)),
+                several => format!("{} things cannot be put in the bin", several.len()),
+            };
+
+            desk.ask(
+                Question::new(
+                    asked,
+                    "Delete it for good instead? This cannot be undone.".to_owned(),
+                    "Delete",
+                    Message::Do(Deed::Start(Work::Delete(unbinned))),
+                )
+                .unless_sure(),
+            );
+        }
+
+        match troubles.as_slice() {
+            [] => {}
+            [trouble] => desk.say(trouble.clone()),
+
+            _ => {
+                self.doing.troubles = troubles;
+                desk.raise(view::TROUBLES);
+            }
+        }
+    }
+
+    fn take_the_name(&mut self, desk: &mut Desk<Message>) {
+        let Some(naming) = self.doing.naming.take() else {
+            return;
+        };
+        let name = OsString::from(std::mem::take(&mut self.doing.typed));
+
+        desk.leave_the_leaf();
+
+        let folder = self.shown().path().to_path_buf();
+        let work = match naming {
+            Naming::Anew(path) if path.file_name() == Some(&name) => return,
+            Naming::Anew(path) => Work::Rename { path, name },
+            Naming::AFolder => Work::MakeAFolder(folder.join(name)),
+            Naming::AFile => Work::MakeAFile(folder.join(name)),
+        };
+
+        self.start_now(work, desk);
+    }
+
+    fn take_with(&mut self, are_cut: bool, desk: &mut Desk<Message>) {
+        let paths = self.shown().listing.chosen_paths();
+
+        if paths.is_empty() {
+            return;
+        }
+
+        self.doing.cut = Rc::new(if are_cut {
+            paths.iter().cloned().collect()
+        } else {
+            HashSet::new()
+        });
+        desk.copy_files(wayland::Files { paths, are_cut });
+    }
+
+    fn offer_what_to_do(&mut self, paths: Vec<PathBuf>, into: &Path, desk: &mut Desk<Message>) {
+        let paths: Vec<PathBuf> = paths
+            .into_iter()
+            .filter(|path| path != into && path.parent() != Some(into))
+            .collect();
+        let Some(first) = paths.first() else {
+            return;
+        };
+
+        if bin::holds(into) {
+            self.start_now(Work::Bin(paths), desk);
+            return;
+        }
+
+        let entry = |icon, text: &str, way| Entry {
+            means: Message::Do(Deed::Start(Work::Bring {
+                paths: paths.clone(),
+                into: into.to_path_buf(),
+                way,
+                clash: Clash::KeepBoth,
+            })),
+            icon,
+            text: text.to_owned(),
+            about: String::new(),
+            chords: Vec::new(),
+            marked: None,
+        };
+        let mut ways = vec![
+            entry(Icon::Arrow, "Move here", Way::Move),
+            entry(Icon::Copy, "Copy here", Way::Copy),
+        ];
+
+        if !is_on_the_same_drive(first, into) {
+            ways.reverse();
+        }
+
+        ways.push(entry(Icon::Together, "Link here", Way::Link));
+
+        let nothing = Entry {
+            means: Message::Do(Deed::NotNow),
+            icon: Icon::Close,
+            text: "Nothing".to_owned(),
+            about: String::new(),
+            chords: Vec::new(),
+            marked: None,
+        };
+
+        desk.offer(vec![ways, vec![nothing]]);
+    }
+
+    fn throw_away(&mut self, desk: &mut Desk<Message>) {
+        let paths = self.shown().listing.chosen_paths();
+
+        if paths.is_empty() {
+            return;
+        }
+
+        if self.is_in_the_bin() {
+            self.ask_to_delete(paths, desk);
+        } else {
+            self.start_now(Work::Bin(paths), desk);
+        }
+    }
+
+    fn ask_to_delete(&self, paths: Vec<PathBuf>, desk: &mut Desk<Message>) {
+        let asked = match paths.as_slice() {
+            [] => return,
+            [path] => format!("Delete {} for good?", self.shown_name_of(path)),
+            several => format!("Delete {} things for good?", several.len()),
+        };
+
+        desk.ask(
+            Question::new(
+                asked,
+                "This cannot be undone.".to_owned(),
+                "Delete",
+                Message::Do(Deed::Start(Work::Delete(paths))),
+            )
+            .unless_sure(),
+        );
+    }
+
+    fn shown_name_of(&self, path: &Path) -> String {
+        self.shown()
+            .listing
+            .chosen_entries()
+            .find(|entry| Some(entry.name.as_os_str()) == path.file_name())
+            .map_or_else(|| name_of(path), |entry| entry.shown.clone())
+    }
+
+    fn undo(&mut self, desk: &mut Desk<Message>) {
+        match self.doing.undone.pop() {
+            Some(done) => self.start_now(Work::Undo(done), desk),
+            None => desk.say("There is nothing to undo"),
+        }
+    }
+}

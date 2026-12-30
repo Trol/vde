@@ -238,6 +238,7 @@ impl Air {
                 takes_the_keys: true,
                 is_wide: true,
                 is_secret: true,
+                selects: None,
                 typed: Rc::new(|password| Message::Network(Asked::Typed(password))),
                 entered: can_be_right.then_some(join),
             }),

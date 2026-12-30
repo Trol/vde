@@ -1,0 +1,634 @@
+use std::{
+    ffi::OsString,
+    fs::{self, File},
+    io,
+    os::unix::fs::{MetadataExt, symlink},
+    path::{Path, PathBuf},
+};
+
+use rustix::fs::syncfs;
+
+use crate::{
+    bin::{self, Bin, Binned},
+    copying::{Clash, Going, another_name, brought, gone, is_a_name, is_there, moved, weight_of},
+    error::{Error, Result},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Copy,
+    Move,
+    Link,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Work {
+    Bring {
+        paths: Vec<PathBuf>,
+        into: PathBuf,
+        way: Way,
+        clash: Clash,
+    },
+    Bin(Vec<PathBuf>),
+    PutBack(Vec<PathBuf>),
+    Delete(Vec<PathBuf>),
+    Rename {
+        path: PathBuf,
+        name: OsString,
+    },
+    MakeAFolder(PathBuf),
+    MakeAFile(PathBuf),
+    Undo(Vec<Done>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Done {
+    Made(PathBuf),
+    Moved { from: PathBuf, to: PathBuf },
+    Binned(Binned),
+}
+
+#[derive(Debug, Default)]
+pub struct Outcome {
+    pub done: Vec<Done>,
+    pub shows: Vec<PathBuf>,
+    pub failed: Vec<Error>,
+}
+
+struct Worker<'a> {
+    bin: &'a Bin,
+    going: &'a Going,
+    outcome: Outcome,
+}
+
+impl Work {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Bring { way: Way::Copy, .. } => "Copying",
+            Self::Bring { way: Way::Move, .. } => "Moving",
+            Self::Bring { way: Way::Link, .. } => "Linking",
+            Self::Bin(_) => "Moving to the bin",
+            Self::PutBack(_) => "Putting back",
+            Self::Delete(_) => "Deleting",
+            Self::Rename { .. } => "Renaming",
+            Self::MakeAFolder(_) | Self::MakeAFile(_) => "Making",
+            Self::Undo(_) => "Undoing",
+        }
+    }
+
+    pub fn clashes(&self) -> Vec<PathBuf> {
+        match self {
+            Self::Bring { paths, into, .. } => paths
+                .iter()
+                .filter_map(|path| Some((path, into.join(path.file_name()?))))
+                .filter(|(path, to)| is_there(to) && !is_the_same(path, to))
+                .map(|(_, to)| to)
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn done_by(self, bin: &Bin, going: &Going) -> Outcome {
+        let mut worker = Worker {
+            bin,
+            going,
+            outcome: Outcome::default(),
+        };
+
+        match self {
+            Self::Bring {
+                paths,
+                into,
+                way,
+                clash,
+            } => worker.bring_all(&paths, &into, way, clash),
+
+            Self::Bin(paths) => worker.each(&paths, Worker::throw_away),
+            Self::PutBack(paths) => worker.each(&paths, Worker::put_back),
+            Self::Delete(paths) => worker.each(&paths, Worker::delete),
+            Self::Undo(done) => worker.undo(done),
+
+            Self::Rename { path, name } => {
+                let renamed = worker.rename(&path, &name);
+
+                worker.note(renamed);
+            }
+
+            Self::MakeAFolder(path) => {
+                let made = worker.make(&path, |path| fs::create_dir(path));
+
+                worker.note(made);
+            }
+
+            Self::MakeAFile(path) => {
+                let made = worker.make(&path, |path| File::create_new(path).map(|_| ()));
+
+                worker.note(made);
+            }
+        }
+
+        worker.outcome
+    }
+}
+
+impl Worker<'_> {
+    fn note(&mut self, done: Result<()>) {
+        if let Err(error) = done
+            && !matches!(error, Error::Stopped)
+        {
+            self.outcome.failed.push(error);
+        }
+    }
+
+    fn each(&mut self, paths: &[PathBuf], done: fn(&mut Self, &Path) -> Result<()>) {
+        self.going.expect(paths.len() as u64);
+
+        for path in paths {
+            if self.going.is_stopped() {
+                break;
+            }
+
+            self.going.at(path.file_name().unwrap_or_default());
+
+            let done = done(self, path);
+
+            self.note(done);
+            self.going.advance(1);
+        }
+    }
+
+    fn throw_away(&mut self, path: &Path) -> Result<()> {
+        let binned = self.bin.take(path)?;
+
+        self.outcome.done.push(Done::Binned(binned));
+        Ok(())
+    }
+
+    fn put_back(&mut self, path: &Path) -> Result<()> {
+        let about = bin::about(path).ok_or_else(|| Error::NotKnownWhere {
+            path: path.to_path_buf(),
+        })?;
+        let to = self.bin.put_back(&Binned {
+            file: path.to_path_buf(),
+            was_at: about.was_at,
+        })?;
+
+        self.outcome.done.push(Done::Made(to));
+        Ok(())
+    }
+
+    fn delete(&mut self, path: &Path) -> Result<()> {
+        gone(path).map_err(|source| Error::written(path, source))?;
+
+        if path.parent().is_some_and(bin::holds) {
+            bin::forget(path);
+        }
+
+        Ok(())
+    }
+
+    fn rename(&mut self, path: &Path, name: &OsString) -> Result<()> {
+        if !is_a_name(name) {
+            return Err(Error::NotAName { name: name.clone() });
+        }
+
+        let to = path.with_file_name(name);
+
+        moved(path, &to).map_err(|source| Error::written(&to, source))?;
+        self.outcome.shows.push(to.clone());
+        self.outcome.done.push(Done::Moved {
+            from: path.to_path_buf(),
+            to,
+        });
+        Ok(())
+    }
+
+    fn make(&mut self, wanted: &Path, made: fn(&Path) -> io::Result<()>) -> Result<()> {
+        let name = wanted.file_name().unwrap_or_default();
+
+        if !is_a_name(name) {
+            return Err(Error::NotAName {
+                name: name.to_os_string(),
+            });
+        }
+
+        let path = if is_there(wanted) {
+            another_name(wanted.parent().unwrap_or(Path::new("/")), name)
+        } else {
+            wanted.to_path_buf()
+        };
+
+        made(&path).map_err(|source| Error::written(&path, source))?;
+        self.outcome.shows.push(path.clone());
+        self.outcome.done.push(Done::Made(path));
+        Ok(())
+    }
+
+    fn bring_all(&mut self, paths: &[PathBuf], into: &Path, way: Way, clash: Clash) {
+        for path in paths {
+            let is_to_be_copied = way == Way::Copy || !is_on_the_same_drive(path, into);
+
+            if way != Way::Link && is_to_be_copied {
+                self.going.expect(weight_of(path, self.going));
+            }
+        }
+
+        for path in paths {
+            if self.going.is_stopped() {
+                break;
+            }
+
+            let brought = self.bring(path, into, way, clash);
+
+            self.note(brought);
+        }
+    }
+
+    fn bring(&mut self, path: &Path, into: &Path, way: Way, clash: Clash) -> Result<()> {
+        let name = path.file_name().ok_or_else(|| Error::NotAFile {
+            path: path.to_path_buf(),
+        })?;
+        let mut to = into.join(name);
+
+        if way != Way::Link && is_within(into, path) {
+            return Err(Error::IntoItself {
+                path: path.to_path_buf(),
+            });
+        }
+
+        let is_where_it_was = is_the_same(path, &to);
+        let mut overwrites = false;
+
+        if is_where_it_was && way == Way::Move {
+            return Ok(());
+        }
+
+        if is_there(&to) {
+            match clash {
+                _ if is_where_it_was => to = another_name(into, name),
+                Clash::KeepBoth => to = another_name(into, name),
+
+                _ if way != Way::Link && is_a_folder(path) && is_a_folder(&to) => {
+                    return self.merge(path, &to, way, clash);
+                }
+
+                Clash::Skip => return Ok(()),
+
+                Clash::Replace => {
+                    let is_gone = self.throw_away(&to);
+
+                    overwrites = is_gone.is_err() && !is_a_folder(&to) && !is_a_folder(path);
+
+                    if !overwrites {
+                        is_gone?;
+                    }
+                }
+            }
+        }
+
+        self.going.at(name);
+
+        match way {
+            Way::Copy => {
+                brought(path, &to, overwrites, self.going, &mut self.outcome.failed)?;
+                self.outcome.done.push(Done::Made(to.clone()));
+            }
+
+            Way::Move => self.move_there(path, &to, overwrites)?,
+
+            Way::Link => {
+                symlink(path, &to).map_err(|source| Error::written(&to, source))?;
+                self.outcome.done.push(Done::Made(to.clone()));
+            }
+        }
+
+        self.outcome.shows.push(to);
+        Ok(())
+    }
+
+    fn move_there(&mut self, from: &Path, to: &Path, overwrites: bool) -> Result<()> {
+        let done = if overwrites {
+            fs::rename(from, to)
+        } else {
+            moved(from, to)
+        };
+
+        match done {
+            Ok(()) => {}
+
+            Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+                self.move_across(from, to, overwrites)?;
+            }
+
+            Err(source) => return Err(Error::written(to, source)),
+        }
+
+        self.outcome.done.push(Done::Moved {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+        });
+        Ok(())
+    }
+
+    fn move_across(&mut self, from: &Path, to: &Path, overwrites: bool) -> Result<()> {
+        let mut failed = Vec::new();
+
+        brought(from, to, overwrites, self.going, &mut failed)?;
+
+        if let Some(first) = failed.pop() {
+            let _ = gone(to);
+
+            self.outcome.failed.append(&mut failed);
+            return Err(first);
+        }
+
+        File::open(to.parent().unwrap_or(to))
+            .and_then(|folder| Ok(syncfs(folder)?))
+            .map_err(|source| Error::written(to, source))?;
+        gone(from).map_err(|source| Error::written(from, source))
+    }
+
+    fn merge(&mut self, from: &Path, into: &Path, way: Way, clash: Clash) -> Result<()> {
+        let entries: Vec<PathBuf> = fs::read_dir(from)
+            .map_err(|source| Error::read(from, source))?
+            .flatten()
+            .map(|entry| entry.path())
+            .collect();
+
+        for path in entries {
+            self.going.goes_on()?;
+
+            let brought = self.bring(&path, into, way, clash);
+
+            self.note(brought);
+        }
+
+        if way == Way::Move {
+            let _ = fs::remove_dir(from);
+        }
+
+        self.outcome.shows.push(into.to_path_buf());
+        Ok(())
+    }
+
+    fn undo(&mut self, done: Vec<Done>) {
+        self.going.expect(done.len() as u64);
+
+        for done in done.into_iter().rev() {
+            let undone = match done {
+                Done::Made(path) => self.bin.take(&path).map(|_| ()),
+                Done::Binned(binned) => self.bin.put_back(&binned).map(|to| {
+                    self.outcome.shows.push(to);
+                }),
+                Done::Moved { from, to } => self.move_there(&to, &from, false).map(|()| {
+                    self.outcome.shows.push(from);
+                }),
+            };
+
+            self.note(undone);
+            self.going.advance(1);
+        }
+
+        self.outcome.done.clear();
+    }
+}
+
+fn is_a_folder(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|about| about.is_dir())
+}
+
+pub fn is_on_the_same_drive(path: &Path, into: &Path) -> bool {
+    let drive_of = |about: io::Result<fs::Metadata>| about.ok().map(|about| about.dev());
+
+    drive_of(fs::symlink_metadata(path)) == drive_of(fs::metadata(into))
+}
+
+fn is_the_same(one: &Path, other: &Path) -> bool {
+    let known = |path| {
+        fs::symlink_metadata(path)
+            .ok()
+            .map(|about| (about.dev(), about.ino()))
+    };
+
+    one == other || known(one).is_some_and(|one| known(other) == Some(one))
+}
+
+fn is_within(folder: &Path, path: &Path) -> bool {
+    let whole = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+
+    is_a_folder(path) && whole(folder).starts_with(whole(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs,
+        os::unix::fs::{PermissionsExt, symlink},
+        path::PathBuf,
+        sync::Arc,
+    };
+
+    use super::{Bin, Clash, Going, Outcome, Way, Work};
+    use crate::scratch::Scratch;
+
+    struct Desk {
+        scratch: Scratch,
+        bin: Bin,
+    }
+
+    impl Desk {
+        fn new(name: &str) -> Self {
+            let scratch = Scratch::new(name);
+
+            for (file, said) in [
+                ("from/a.txt", "a"),
+                ("from/b/c.txt", "c"),
+                ("from/b/d.txt", "d"),
+                ("into/a.txt", "old"),
+                ("into/b/c.txt", "old"),
+            ] {
+                let path = scratch.at(file);
+
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, said).unwrap();
+            }
+
+            Self {
+                bin: Bin::at(scratch.at("Trash")),
+                scratch,
+            }
+        }
+
+        fn does(&self, work: Work) -> Outcome {
+            work.done_by(&self.bin, &Going::new(|_| {}))
+        }
+
+        fn brings(&self, way: Way, clash: Clash) -> Outcome {
+            self.does(Work::Bring {
+                paths: vec![self.scratch.at("from/a.txt"), self.scratch.at("from/b")],
+                into: self.scratch.at("into"),
+                way,
+                clash,
+            })
+        }
+
+        fn undoes(&self, outcome: Outcome) {
+            let undone = self.does(Work::Undo(outcome.done));
+
+            assert!(undone.failed.is_empty(), "{:?}", undone.failed);
+        }
+
+        fn said(&self, file: &str) -> Option<String> {
+            fs::read_to_string(self.scratch.at(file)).ok()
+        }
+    }
+
+    #[test]
+    fn copies_beside_what_was_there_already_are_named_anew_and_undone() {
+        let desk = Desk::new("both");
+        let outcome = desk.brings(Way::Copy, Clash::KeepBoth);
+
+        assert!(outcome.failed.is_empty());
+        assert_eq!(desk.said("into/a.txt").as_deref(), Some("old"));
+        assert_eq!(desk.said("into/a (2).txt").as_deref(), Some("a"));
+        assert_eq!(desk.said("into/b (2)/d.txt").as_deref(), Some("d"));
+        desk.undoes(outcome);
+        assert_eq!(desk.said("into/a (2).txt"), None);
+        assert_eq!(desk.said("from/a.txt").as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn what_is_replaced_is_in_the_bin_and_comes_back() {
+        let desk = Desk::new("replace");
+        let outcome = desk.brings(Way::Move, Clash::Replace);
+
+        assert!(outcome.failed.is_empty());
+        assert_eq!(desk.said("into/a.txt").as_deref(), Some("a"));
+        assert_eq!(desk.said("into/b/c.txt").as_deref(), Some("c"));
+        assert_eq!(desk.said("into/b/d.txt").as_deref(), Some("d"));
+        assert!(!desk.scratch.at("from/b").exists());
+        assert!(!desk.scratch.at("from/a.txt").exists());
+
+        fs::create_dir(desk.scratch.at("from/b")).unwrap();
+        desk.undoes(outcome);
+        assert_eq!(desk.said("into/a.txt").as_deref(), Some("old"));
+        assert_eq!(desk.said("into/b/c.txt").as_deref(), Some("old"));
+        assert_eq!(desk.said("from/b/d.txt").as_deref(), Some("d"));
+    }
+
+    #[test]
+    fn what_is_skipped_stays_and_only_what_was_missing_comes() {
+        let desk = Desk::new("skip");
+
+        assert!(desk.brings(Way::Copy, Clash::Skip).failed.is_empty());
+        assert_eq!(desk.said("into/a.txt").as_deref(), Some("old"));
+        assert_eq!(desk.said("into/b/c.txt").as_deref(), Some("old"));
+        assert_eq!(desk.said("into/b/d.txt").as_deref(), Some("d"));
+    }
+
+    #[test]
+    fn a_folder_is_never_brought_into_itself_and_a_file_never_replaces_itself() {
+        let desk = Desk::new("itself");
+        let bring = |path: &str, into: PathBuf, way| {
+            desk.does(Work::Bring {
+                paths: vec![desk.scratch.at(path)],
+                into,
+                way,
+                clash: Clash::Replace,
+            })
+        };
+
+        symlink(desk.scratch.at("from"), desk.scratch.at("same")).unwrap();
+        assert_eq!(
+            bring("from", desk.scratch.at("from/b"), Way::Copy)
+                .failed
+                .len(),
+            1
+        );
+        assert!(
+            bring("from/a.txt", desk.scratch.at("same"), Way::Copy)
+                .failed
+                .is_empty()
+        );
+        assert_eq!(desk.said("from/a.txt").as_deref(), Some("a"));
+        assert_eq!(desk.said("from/a (2).txt").as_deref(), Some("a"));
+        bring("from/a.txt", desk.scratch.at("from"), Way::Move);
+        assert_eq!(desk.said("from/a.txt").as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_copy_keeps_who_may_run_it_when_it_was_changed_and_where_it_points() {
+        let desk = Desk::new("same");
+        let file = desk.scratch.at("from/b/d.txt");
+
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o750)).unwrap();
+        symlink("nowhere", desk.scratch.at("from/b/link")).unwrap();
+        desk.brings(Way::Copy, Clash::Skip);
+
+        let copy = desk.scratch.at("into/b/d.txt");
+        let about = |path| fs::metadata(path).unwrap();
+
+        assert_eq!(about(&copy).permissions().mode() & 0o777, 0o750);
+        assert_eq!(
+            about(&copy).modified().unwrap(),
+            about(&file).modified().unwrap()
+        );
+        assert_eq!(
+            fs::read_link(desk.scratch.at("into/b/link")).unwrap(),
+            PathBuf::from("nowhere")
+        );
+    }
+
+    #[test]
+    fn work_that_is_stopped_leaves_nothing_half_done() {
+        let desk = Desk::new("stopped");
+        let going = Arc::new(Going::new(|_| {}));
+
+        going.stop();
+        Work::Bring {
+            paths: vec![desk.scratch.at("from/b")],
+            into: desk.scratch.at("Empty"),
+            way: Way::Copy,
+            clash: Clash::Replace,
+        }
+        .done_by(&desk.bin, &going);
+        assert!(!desk.scratch.at("Empty").exists());
+        assert_eq!(fs::read_dir(desk.scratch.at("into")).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_told_and_the_rest_still_comes() {
+        let desk = Desk::new("told");
+
+        fs::set_permissions(
+            desk.scratch.at("from/b/c.txt"),
+            fs::Permissions::from_mode(0o0),
+        )
+        .unwrap();
+
+        let outcome = desk.brings(Way::Copy, Clash::KeepBoth);
+
+        assert_eq!(outcome.failed.len(), 1);
+        assert_eq!(desk.said("into/b (2)/d.txt").as_deref(), Some("d"));
+        assert!(!desk.scratch.at("into/b (2)/c.txt").exists());
+    }
+
+    #[test]
+    fn a_name_is_changed_unless_it_is_taken_or_none() {
+        let desk = Desk::new("rename");
+        let rename = |name: &str| {
+            desk.does(Work::Rename {
+                path: desk.scratch.at("from/a.txt"),
+                name: name.into(),
+            })
+            .failed
+            .len()
+        };
+
+        assert_eq!(rename("b"), 1);
+        assert_eq!(rename("x/y"), 1);
+        assert_eq!(rename(".."), 1);
+        assert_eq!(rename("new.txt"), 0);
+        assert_eq!(desk.said("from/new.txt").as_deref(), Some("a"));
+    }
+}

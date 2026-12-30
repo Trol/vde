@@ -1,11 +1,7 @@
 use std::{
-    ffi::OsString,
     fs::File,
     io::{self, Read, Write},
-    os::{
-        fd::{AsFd, OwnedFd},
-        unix::ffi::OsStringExt,
-    },
+    os::fd::{AsFd, OwnedFd},
     path::PathBuf,
     sync::{Arc, mpsc::Sender},
     thread::{self, JoinHandle},
@@ -18,19 +14,14 @@ use rustix::{
     pipe::{PipeFlags, pipe_with},
 };
 
-use crate::{Clipboard, Waker};
+use crate::{
+    Clipboard, Waker,
+    given::{ARE_CUT, FILES, FILES_AND_WHY, TEXT, path_of, without_percents},
+};
 
 const MOST_BYTES: usize = 64 << 20;
 const PIECE: usize = 1 << 16;
 const LONGEST_SILENCE: Duration = Duration::from_secs(5);
-pub(crate) const FILES: &str = "text/uri-list";
-pub(crate) const TEXT: [&str; 5] = [
-    "text/plain;charset=utf-8",
-    "UTF8_STRING",
-    "text/plain",
-    "STRING",
-    "TEXT",
-];
 
 #[derive(Clone, Copy, Debug)]
 struct Bounds {
@@ -52,12 +43,37 @@ pub struct Arrived {
     pub from: Source,
     pub text: String,
     pub files: Vec<PathBuf>,
+    pub are_cut: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Text,
+    Files,
+    FilesAndWhy,
+}
+
+#[derive(Debug)]
+pub(crate) struct Reading {
+    pub from: OwnedFd,
+    pub are_cut: Option<OwnedFd>,
+    pub kind: Kind,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Pasted(Clipboard),
     Dropped { x: i32, y: i32 },
+}
+
+impl Reading {
+    pub const fn of(from: OwnedFd, are_files: bool) -> Self {
+        Self {
+            from,
+            are_cut: None,
+            kind: if are_files { Kind::Files } else { Kind::Text },
+        }
+    }
 }
 
 pub(crate) fn preferred(offered: &[String]) -> Option<&str> {
@@ -73,6 +89,16 @@ pub(crate) fn preferred_for_a_drop(offered: &[String]) -> Option<&str> {
         .find(|offered| *offered == FILES)
         .map(String::as_str)
         .or_else(|| preferred(offered))
+}
+
+pub(crate) fn preferred_for_files(offered: &[String]) -> Option<(&'static str, Kind)> {
+    [(FILES_AND_WHY, Kind::FilesAndWhy), (FILES, Kind::Files)]
+        .into_iter()
+        .find(|(kind, _)| offered.iter().any(|offered| offered == kind))
+}
+
+pub(crate) fn says_whether_they_are_cut(offered: &[String]) -> bool {
+    offered.iter().any(|kind| kind == ARE_CUT)
 }
 
 pub(crate) fn pipe() -> Option<(OwnedFd, OwnedFd)> {
@@ -107,16 +133,14 @@ fn send_within(text: Arc<str>, into: OwnedFd, bounds: Bounds) -> JoinHandle<()> 
 }
 
 pub(crate) fn receive(
-    from: OwnedFd,
-    are_files: bool,
+    reading: Reading,
     source: Source,
     arrived: Sender<Arrived>,
     waker: Waker,
     once_read: impl FnOnce(bool) + Send + 'static,
 ) {
     receive_within(
-        from,
-        are_files,
+        reading,
         source,
         arrived,
         waker,
@@ -126,8 +150,7 @@ pub(crate) fn receive(
 }
 
 fn receive_within(
-    from: OwnedFd,
-    are_files: bool,
+    reading: Reading,
     source: Source,
     arrived: Sender<Arrived>,
     waker: Waker,
@@ -135,20 +158,30 @@ fn receive_within(
     once_read: impl FnOnce(bool) + Send + 'static,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
-        let bytes = all_of(from, bounds);
+        let said_apart = reading
+            .are_cut
+            .and_then(|from| all_of(from, bounds).ok())
+            .is_some_and(|said| said.starts_with(b"1"));
+        let bytes = all_of(reading.from, bounds);
 
         once_read(bytes.is_ok());
 
-        let text = String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned();
+        let whole = String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned();
+        let (why, list) = match reading.kind {
+            Kind::FilesAndWhy => whole.split_once('\n').unwrap_or_default(),
+            Kind::Text | Kind::Files => ("", whole.as_str()),
+        };
+        let are_cut = said_apart || why.trim() == "cut";
+        let are_files = reading.kind != Kind::Text;
         let files = if are_files {
-            files_in(&text)
+            files_in(list)
         } else {
             Vec::new()
         };
         let text = match source {
-            _ if !are_files => text,
-            Source::Pasted(_) => paths_in(&text),
-            Source::Dropped { .. } => format!("{} ", paths_in(&text)),
+            _ if !are_files => whole,
+            Source::Pasted(_) => paths_in(list),
+            Source::Dropped { .. } => format!("{} ", paths_in(list)),
         };
 
         if !text.is_empty() && text != " " {
@@ -156,6 +189,7 @@ fn receive_within(
                 from: source,
                 text,
                 files,
+                are_cut,
             });
         }
 
@@ -205,9 +239,7 @@ fn is_ready(file: &File, wanted: PollFlags, longest_silence: Duration) -> bool {
 
 fn files_in(list: &str) -> Vec<PathBuf> {
     list.lines()
-        .filter_map(|line| line.trim().strip_prefix("file://"))
-        .filter_map(|rest| rest.get(rest.find('/')?..))
-        .map(|path| PathBuf::from(OsString::from_vec(bytes_without_percents(path))))
+        .filter_map(|line| path_of(line.trim()))
         .collect()
 }
 
@@ -219,44 +251,13 @@ fn paths_in(list: &str) -> String {
             Some(rest) => {
                 let path = rest.find('/').map_or(rest, |start| &rest[start..]);
 
-                quoted(&without_percents(path))
+                quoted(&String::from_utf8_lossy(&without_percents(path)))
             }
 
             None => quoted(address),
         })
         .collect::<Vec<String>>()
         .join(" ")
-}
-
-fn without_percents(path: &str) -> String {
-    String::from_utf8_lossy(&bytes_without_percents(path)).into_owned()
-}
-
-fn bytes_without_percents(path: &str) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut rest = path.as_bytes();
-
-    while let Some((byte, after)) = rest.split_first() {
-        let escaped = (*byte == b'%')
-            .then(|| after.get(..2))
-            .flatten()
-            .and_then(|digits| std::str::from_utf8(digits).ok())
-            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
-
-        match escaped {
-            Some(escaped) => {
-                bytes.push(escaped);
-                rest = &after[2..];
-            }
-
-            None => {
-                bytes.push(*byte);
-                rest = after;
-            }
-        }
-    }
-
-    bytes
 }
 
 fn quoted(path: &str) -> String {
@@ -276,6 +277,7 @@ mod tests {
     use std::{
         fs::File,
         io::{Read, Write},
+        os::fd::OwnedFd,
         path::PathBuf,
         sync::{Arc, mpsc::channel},
         time::{Duration, Instant},
@@ -284,8 +286,8 @@ mod tests {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
     use super::{
-        Arrived, Bounds, Source, paths_in, pipe, preferred, receive, receive_within, send,
-        send_within,
+        Arrived, Bounds, Kind, Reading, Source, paths_in, pipe, preferred, receive, receive_within,
+        send, send_within,
     };
     use crate::{Clipboard, Waker};
 
@@ -293,6 +295,14 @@ mod tests {
         most_bytes: 128,
         longest_silence: Duration::from_millis(50),
     };
+
+    fn text_from(from: OwnedFd) -> Reading {
+        Reading {
+            from,
+            are_cut: None,
+            kind: Kind::Text,
+        }
+    }
 
     fn is_woken(waker: &Waker) -> bool {
         let now = Timespec {
@@ -315,7 +325,13 @@ mod tests {
         let source = Source::Pasted(Clipboard::Clipboard);
 
         send(Arc::from(text.as_str()), into);
-        receive(from, false, source, arrived, Waker::new().unwrap(), |_| {});
+        receive(
+            text_from(from),
+            source,
+            arrived,
+            Waker::new().unwrap(),
+            |_| {},
+        );
 
         assert_eq!(
             arriving.recv_timeout(Duration::from_secs(10)).unwrap(),
@@ -323,6 +339,7 @@ mod tests {
                 from: source,
                 text,
                 files: Vec::new(),
+                are_cut: false,
             }
         );
     }
@@ -346,8 +363,11 @@ mod tests {
 
         send(Arc::from("file:///a/b\r\n"), into);
         receive(
-            from,
-            true,
+            Reading {
+                from,
+                are_cut: None,
+                kind: Kind::Files,
+            },
             source,
             arrived,
             Waker::new().unwrap(),
@@ -364,9 +384,55 @@ mod tests {
                 from: source,
                 text: "/a/b ".to_owned(),
                 files: vec![PathBuf::from("/a/b")],
+                are_cut: false,
             }
         );
         assert_eq!(is_read.recv_timeout(longest), Ok(true));
+    }
+
+    #[test]
+    fn files_that_were_cut_say_so_in_either_way() {
+        let taken = |list: &str, apart: Option<&str>, kind| {
+            let (from, into) = pipe().unwrap();
+            let (arrived, arriving) = channel();
+            let are_cut = apart.map(|said| {
+                let (from, into) = pipe().unwrap();
+
+                send(Arc::from(said), into);
+                from
+            });
+            let reading = Reading {
+                from,
+                are_cut,
+                kind,
+            };
+            let source = Source::Pasted(Clipboard::Clipboard);
+
+            send(Arc::from(list), into);
+            receive(reading, source, arrived, Waker::new().unwrap(), |_| {});
+
+            let arrived = arriving.recv_timeout(Duration::from_secs(10)).unwrap();
+
+            (arrived.files, arrived.are_cut)
+        };
+        let file = vec![PathBuf::from("/a")];
+
+        assert_eq!(
+            taken("cut\nfile:///a", None, Kind::FilesAndWhy),
+            (file.clone(), true)
+        );
+        assert_eq!(
+            taken("copy\nfile:///a", None, Kind::FilesAndWhy),
+            (file.clone(), false)
+        );
+        assert_eq!(
+            taken("file:///a\r\n", Some("1"), Kind::Files),
+            (file.clone(), true)
+        );
+        assert_eq!(
+            taken("file:///a\r\n", Some("0"), Kind::Files),
+            (file, false)
+        );
     }
 
     #[test]
@@ -396,8 +462,7 @@ mod tests {
         peer.write_all(b"half sent").unwrap();
 
         let worker = receive_within(
-            from,
-            false,
+            text_from(from),
             Source::Pasted(Clipboard::Clipboard),
             arrived,
             waker.clone(),
@@ -426,8 +491,7 @@ mod tests {
         peer.write_all(&[b'a'; SHORT.most_bytes + 1]).unwrap();
 
         let worker = receive_within(
-            from,
-            false,
+            text_from(from),
             Source::Pasted(Clipboard::Clipboard),
             arrived,
             waker.clone(),
@@ -455,8 +519,7 @@ mod tests {
         drop(into);
 
         let worker = receive_within(
-            from,
-            false,
+            text_from(from),
             Source::Pasted(Clipboard::Clipboard),
             arrived,
             waker.clone(),
@@ -486,8 +549,7 @@ mod tests {
         drop(peer);
 
         let worker = receive_within(
-            from,
-            false,
+            text_from(from),
             source,
             arrived,
             waker.clone(),
@@ -505,6 +567,7 @@ mod tests {
                 from: source,
                 text: "half".to_owned(),
                 files: Vec::new(),
+                are_cut: false,
             })
         );
         assert_eq!(is_read.try_recv(), Ok(true));

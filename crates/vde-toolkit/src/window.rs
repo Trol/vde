@@ -7,8 +7,8 @@ use std::{
 use vde_config::{Settings, Text};
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
-    Clipboard, Configured, Event, Margins, Pointed, PointerButton, PointerShape, Shown, Source,
-    Touched,
+    Clipboard, Configured, Event, Files, Margins, Pointed, PointerButton, PointerShape, Shown,
+    Source, Touched,
 };
 use vde_widgets::Stand;
 
@@ -19,6 +19,7 @@ use crate::{
     error::Result,
     extent::Extent,
     face::Face,
+    picking::Carried,
     raised::Raised,
     sheets::Sheets,
     stage::{Picture, Stage},
@@ -334,6 +335,7 @@ impl<A: App> Window<A> {
 
     fn hear(&mut self, event: Event, now: Instant) {
         match event {
+            Event::CloseAsked if self.face.is_a_window() => self.face.asks_to_close(now),
             Event::CloseAsked => self.ended = Some(Ended::ByTheCompositor),
             Event::Seen => self.stage.is_seen(),
             Event::Configured(configured) => self.fit(configured),
@@ -362,7 +364,24 @@ impl<A: App> Window<A> {
             Event::Committed { text } => self.face.insert(&text, now),
 
             Event::Arrived(arrived) if matches!(arrived.from, Source::Pasted(_)) => {
-                self.face.insert(&arrived.text, now);
+                if arrived.files.is_empty() {
+                    self.face.insert(&arrived.text, now);
+                } else {
+                    let files = Files {
+                        paths: arrived.files,
+                        are_cut: arrived.are_cut,
+                    };
+
+                    self.face.pasted(files, arrived.text, now);
+                }
+            }
+
+            Event::Arrived(arrived) => self.face.dropped(arrived, now),
+
+            Event::Offered { at } => {
+                let takes = self.face.hangs(at, now);
+
+                self.wire.take_what_hangs(takes);
             }
 
             _ => {}
@@ -467,6 +486,23 @@ impl<A: App> Window<A> {
                 Wish::Minimize => self.wire.minimize(),
                 Wish::Maximize => self.wire.maximize(!extent.states.is_maximized),
                 Wish::FillTheScreen(on) => self.wire.fill_the_screen(on),
+
+                Wish::CopyFiles(files) => self.wire.copy_files(&files),
+                Wish::ForgetTheCut => self.wire.forget_the_cut(),
+                Wish::Carry(Carried { paths, seen }) => {
+                    let files = Files {
+                        paths,
+                        are_cut: false,
+                    };
+
+                    self.wire.carry_files(&files, seen.as_deref());
+                }
+
+                Wish::PasteFiles => {
+                    if let Some(files) = self.wire.paste_files() {
+                        self.face.pasted(files, String::new(), Instant::now());
+                    }
+                }
 
                 Wish::Paste => {
                     if let Some(text) = self.wire.paste(Clipboard::Clipboard) {

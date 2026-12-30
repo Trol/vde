@@ -4,7 +4,7 @@ use vde_config::Settings;
 use vde_core::{Chord, DeviceNumber, Edge, Picture, Size};
 use vde_render::Renderer;
 use vde_theme::{Appearance, Theme};
-use vde_wayland::{Opening, Screen, Station, Wire};
+use vde_wayland::{Files, Opening, Screen, Station, Wire};
 use vde_widgets::{Asked, Book, Entry, Icon, TabId, Tabs};
 
 use crate::{
@@ -81,6 +81,12 @@ pub trait App {
         _desk: &mut Desk<Self::Message>,
     ) {
     }
+
+    fn asked_to_close(&mut self, desk: &mut Desk<Self::Message>) {
+        desk.close();
+    }
+
+    fn pasted(&mut self, _files: Files, _desk: &mut Desk<Self::Message>) {}
 
     fn page(&self) -> String {
         String::new()

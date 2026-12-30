@@ -1,6 +1,7 @@
 use std::{
     cmp::{Ordering, Reverse},
     collections::HashMap,
+    env,
     ffi::OsString,
     fs::{self, Metadata},
     io,
@@ -11,7 +12,11 @@ use std::{
 use vde_programs::{FOLDER, Mimes};
 use vde_toolkit::config::{Files, Sorted};
 
-use crate::error::{Error, Result};
+use crate::{
+    bin::{self, About, Bin},
+    copying::is_a_part,
+    error::{Error, Result},
+};
 
 const UNKNOWN: &str = "application/octet-stream";
 
@@ -80,6 +85,13 @@ impl Entry {
         }
     }
 
+    fn is_in_the_bin(&mut self, about: About) {
+        self.shown = name_of(&about.was_at);
+        self.sorted_as = parts_of(&self.shown);
+        self.is_hidden = false;
+        self.changed = about.since.unwrap_or(self.changed);
+    }
+
     fn against(&self, other: &Self, by: &Files) -> Ordering {
         let named = || self.sorted_as.cmp(&other.sorted_as);
         let order = match by.sorted {
@@ -106,8 +118,23 @@ impl Entry {
 
 impl Folder {
     pub fn read(path: PathBuf, mimes: &Mimes) -> Result<Self> {
+        let bin = Bin::of_the_person();
+
+        if path == bin.files() && !path.exists() {
+            bin.prepare()
+                .map_err(|source| Error::written(&path, source))?;
+        }
+
         match entries_of(&path, mimes) {
-            Ok(entries) => {
+            Ok(mut entries) => {
+                if bin::holds(&path) {
+                    for entry in &mut entries {
+                        if let Some(about) = bin::about(&path.join(&entry.name)) {
+                            entry.is_in_the_bin(about);
+                        }
+                    }
+                }
+
                 let mut kinds = HashMap::new();
 
                 for entry in &entries {
@@ -151,6 +178,18 @@ pub fn name_of(path: &Path) -> String {
         .into_owned()
 }
 
+pub fn title_of(path: &Path) -> String {
+    if bin::holds(path) {
+        "Bin".to_owned()
+    } else if path.parent().is_none() {
+        "This computer".to_owned()
+    } else if env::home_dir().is_some_and(|home| home == path) {
+        "Home".to_owned()
+    } else {
+        name_of(path)
+    }
+}
+
 fn space_at(path: &Path) -> Option<Space> {
     let about = rustix::fs::statvfs(path).ok()?;
 
@@ -169,6 +208,7 @@ fn entries_of(path: &Path, mimes: &Mimes) -> io::Result<Vec<Entry>> {
     let mut looked_into = 0;
     let entries = fs::read_dir(path)?
         .flatten()
+        .filter(|entry| !is_a_part(&entry.file_name()))
         .map(|entry| {
             let is_link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
             let about = if is_link {
