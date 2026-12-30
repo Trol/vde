@@ -1177,9 +1177,6 @@ mod tests {
 
         let (a, b) = (src.join("a.txt"), src.join("b.txt"));
 
-        fs::write(&a, "a").unwrap();
-        fs::write(&b, "b").unwrap();
-
         let mut files = Files::new(dst.clone());
         let mut desk = Desk::default();
 
