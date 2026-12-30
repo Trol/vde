@@ -79,7 +79,7 @@ A share of a hundred is `{ $share }٪` in Arabic and `{ $share }%` in Polish, bo
 
 German says "du" where it cannot do without, Polish and Arabic avoid the person or use the plain imperative. A button is an infinitive in German
 ("Speichern"), an imperative in Polish ("Zapisz") and a noun of action in Arabic ("حفظ"). Labels have one large letter at their start, as in English,
-save for the nouns of German. Quotation marks are „…“ in German, „…” in Polish and «…» in Arabic.
+save for the nouns of German. Quotation marks are „…“ in German, „…” in Polish and «…» in Arabic. An ellipsis after a whole word has a space before it in German.
 
 ## From right to left
 
