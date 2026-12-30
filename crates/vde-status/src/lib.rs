@@ -30,6 +30,6 @@ pub use crate::{
     leaving::Leaving,
     missed::{Image, Missed, Notice, Notices, Said},
     network::{Link, Network},
-    playing::Play,
+    playing::{Play, Players, Playing},
     sound::{Card, Device, Mixer, Of, Player, Sound, Way},
 };

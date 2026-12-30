@@ -162,6 +162,9 @@ lie does not change. How they are spread is worked out anew for every picture, w
 meanwhile. A click or the keys take one, and one dragged onto a desktop goes there. Four fingers up open it and once more the
 menu, four fingers down leave.
 
+**What plays is told by the players themselves** (`org.mpris.MediaPlayer2`), above the loudness in the panel. The keys of a keyboard for
+it go to the one that plays, or to one that paused. A cover is shown where it lies in a file; none is fetched from the network.
+
 **Emblems of programs lie in the panel** (`StatusNotifierItem`), which is also the watcher they ask for. One thread for all panels
 speaks with them and waits two seconds at most for any. Their menus are read before they are asked for, so that one opens at once;
 opening it tells the program, whose changes are seen as they come. An emblem that has only a menu opens it by either button.

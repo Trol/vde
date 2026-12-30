@@ -97,6 +97,10 @@ pub enum Icon {
     Phone,
     Pin,
     Blank,
+    Play,
+    Pause,
+    Next,
+    Previous,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -285,6 +285,16 @@ const fn lines_of(icon: Icon) -> &'static [Line] {
             (0.27, 0.68),
         ]],
         Icon::Blank => &[],
+        Icon::Play => &[&[(0.28, 0.18), (0.28, 0.82), (0.82, 0.5), (0.28, 0.18)]],
+        Icon::Pause => &[&[(0.34, 0.2), (0.34, 0.8)], &[(0.66, 0.2), (0.66, 0.8)]],
+        Icon::Next => &[
+            &[(0.2, 0.2), (0.2, 0.8), (0.68, 0.5), (0.2, 0.2)],
+            &[(0.82, 0.2), (0.82, 0.8)],
+        ],
+        Icon::Previous => &[
+            &[(0.8, 0.2), (0.8, 0.8), (0.32, 0.5), (0.8, 0.2)],
+            &[(0.18, 0.2), (0.18, 0.8)],
+        ],
         Icon::Pin => &[
             &[(0.32, 0.16), (0.68, 0.16)],
             &[
@@ -805,6 +815,10 @@ mod tests {
             Icon::Film,
             Icon::Power,
             Icon::Bluetooth,
+            Icon::Play,
+            Icon::Pause,
+            Icon::Next,
+            Icon::Previous,
             Icon::Phone,
             Icon::Pin,
             Icon::Close,

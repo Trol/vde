@@ -7,6 +7,7 @@ mod faces;
 mod hung;
 mod knobs;
 mod missed;
+mod playing;
 mod stacks;
 mod start;
 mod status;
@@ -22,7 +23,7 @@ use vde_connections::{
 use vde_core::Edge;
 use vde_dates::Dates;
 use vde_programs::Entry as Program;
-use vde_status::{Clock, Emblems, Leaving, Mixer, Of, OfEmblems, Play, Sound};
+use vde_status::{Clock, Emblems, Leaving, Mixer, Of, OfEmblems, Play, Players, Playing, Sound};
 use vde_toolkit::{
     App, Choice, Desk, Element, Item, Leaf, Menus, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
@@ -75,6 +76,8 @@ struct Panel {
     teeth: Teeth,
     basket: Basket,
     shelf: Shelf,
+    players: Option<Players>,
+    playing: Vec<Playing>,
     calendar: Calendar,
     turning: Turning,
     hung: Hung,
@@ -110,6 +113,8 @@ enum Message {
     Run(String),
     Strike(usize),
     Sound(sound::Asked),
+    Playing(Vec<Playing>),
+    Play(String, Play),
     Emblems(OfEmblems),
     Emblem(emblems::Asked),
     Turned(i32),
@@ -205,6 +210,12 @@ impl App for Panel {
         self.status.watch(&desk.post());
         self.teeth.watch(&desk.post());
         self.basket.watch(&desk.post());
+
+        let of_players = desk.post();
+
+        self.players = Some(Players::watched(move |playing| {
+            of_players.send(Message::Playing(playing))
+        }));
         windows.tell(move |open| of_windows.send(Message::Open(open)));
 
         if self.seat.as_ref().is_some_and(Seat::is_the_first) {
@@ -240,13 +251,20 @@ impl App for Panel {
                 &self.dates,
             )),
             network::NAME => Some(self.air.leaf(self.status.network())),
-            sound::NAME => Some(sound::leaf(self.status.sound(), |player| {
-                self.faces
-                    .as_ref()?
-                    .of(player.icon.as_deref()?)?
-                    .picture
-                    .clone()
-            })),
+            sound::NAME => Some(sound::leaf(
+                self.status.sound(),
+                |player| {
+                    self.faces
+                        .as_ref()?
+                        .of(player.icon.as_deref()?)?
+                        .picture
+                        .clone()
+                },
+                self.playing
+                    .iter()
+                    .map(|playing| playing::card(playing, self.faces.as_ref()))
+                    .collect(),
+            )),
             _ => None,
         }
     }
@@ -308,6 +326,17 @@ impl App for Panel {
             Message::Found(Found::Drawing(drawing, picture)) => {
                 if let Some(faces) = &mut self.faces {
                     faces.learn_a_drawing(drawing, picture);
+                }
+            }
+
+            Message::Playing(playing) => {
+                self.playing = playing;
+                self.look_for_faces();
+            }
+
+            Message::Play(player, play) => {
+                if let Some(players) = &self.players {
+                    players.play_on(player, play);
                 }
             }
 
@@ -462,6 +491,8 @@ impl Panel {
             teeth: Teeth::default(),
             basket: Basket::default(),
             shelf: Shelf::of(emblems),
+            players: None,
+            playing: Vec::new(),
             calendar: Calendar::default(),
             turning: Turning::default(),
             hung: Hung::default(),
@@ -471,6 +502,12 @@ impl Panel {
     fn ring(&self, rung: impl FnOnce(&Bell)) {
         if let Some(bell) = &self.bell {
             rung(bell);
+        }
+    }
+
+    fn play(&self, play: Play) {
+        if let Some(players) = &self.players {
+            players.play(play);
         }
     }
 
@@ -496,10 +533,10 @@ impl Panel {
             Knob::Silent => self.mix(Mixer::mute_or_not_the_output),
             Knob::Brighter => brighten(A_NOTCH),
             Knob::Darker => brighten(-A_NOTCH),
-            Knob::PlayOrPause => Play::PlayOrPause.begin(),
-            Knob::Stop => Play::Stop.begin(),
-            Knob::Next => Play::Next.begin(),
-            Knob::Previous => Play::Previous.begin(),
+            Knob::PlayOrPause => self.play(Play::PlayOrPause),
+            Knob::Stop => self.play(Play::Stop),
+            Knob::Next => self.play(Play::Next),
+            Knob::Previous => self.play(Play::Previous),
             Knob::Picture => knobs::take_a_picture("part"),
             Knob::PictureOfTheScreen => knobs::take_a_picture("screen"),
             Knob::PictureOfTheWindow => knobs::take_a_picture("window"),
@@ -539,8 +576,17 @@ impl Panel {
 
             let lit = self.kept_lit_by.as_deref();
 
-            faces.look_for(pinned.chain(open).chain(players).chain(lit));
-            faces.look_for_drawings(self.shelf.drawings());
+            let playing = self
+                .playing
+                .iter()
+                .filter_map(|playing| playing.icon.as_deref());
+
+            faces.look_for(pinned.chain(open).chain(players).chain(playing).chain(lit));
+            faces.look_for_drawings(
+                self.shelf
+                    .drawings()
+                    .chain(self.playing.iter().filter_map(playing::cover_of)),
+            );
         }
     }
 

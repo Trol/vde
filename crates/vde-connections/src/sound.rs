@@ -34,12 +34,18 @@ impl Asked {
 pub fn leaf<M: Clone + From<Asked> + 'static>(
     sound: Option<&Sound>,
     picture_of: impl Fn(&Player) -> Option<Picture>,
+    playing: Vec<Element<M>>,
 ) -> Leaf<M> {
-    const WIDE: f32 = 360.0;
+    const WIDE: f32 = 420.0;
     const TALLEST: f32 = 560.0;
 
     Leaf {
-        view: view(sound, picture_of),
+        view: Element::column(
+            playing
+                .into_iter()
+                .chain([view(sound, picture_of)])
+                .collect(),
+        ),
         wide: WIDE,
         tallest: TALLEST,
     }

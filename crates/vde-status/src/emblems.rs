@@ -1,22 +1,17 @@
 use std::{
     collections::BTreeSet,
-    future::poll_fn,
     path::PathBuf,
-    pin::Pin,
     sync::{
         Arc,
         mpsc::{Receiver, Sender, channel},
     },
-    task::Poll,
     thread,
     time::Duration,
 };
 
-use futures_core::Stream;
 use parking_lot::Mutex;
 use zbus::{
-    Connection, MatchRule, Message, MessageStream, OwnedObjectPath, OwnedVariant, Proxy, Variant,
-    block_on,
+    Connection, MatchRule, Message, OwnedObjectPath, OwnedVariant, Proxy, Variant, block_on,
     connection::Builder,
     fdo, interface,
     message::{Header, Type},
@@ -27,6 +22,7 @@ use crate::{
     missed::Image,
     patience::Patience,
     said::{Said, taken},
+    signals::Ears,
 };
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
@@ -590,41 +586,22 @@ async fn listen(connection: &Connection, asks: &Sender<Ask>) -> zbus::Result<()>
         .sender("org.freedesktop.DBus")
         .member("NameOwnerChanged")
         .build()?;
-    let mut streams = Vec::new();
-
-    for rule in [from(WATCHER)?, from(ITEM)?, from(MENU)?, owned] {
-        streams.push(MessageStream::for_match_rule(rule, connection, None).await?);
-    }
+    let ears = Ears::open(
+        connection,
+        [from(WATCHER)?, from(ITEM)?, from(MENU)?, owned],
+    )
+    .await?;
 
     connection
         .request_name_with_flags(WATCHER, fdo::RequestNameFlags::empty())
         .await?;
 
-    if asks.send(Ask::WatchedAnew).is_err() {
-        return Ok(());
+    if asks.send(Ask::WatchedAnew).is_ok() {
+        ears.hear(|heard| ask_of(heard).is_none_or(|ask| asks.send(ask).is_ok()))
+            .await;
     }
 
-    loop {
-        let heard = poll_fn(|context| {
-            streams
-                .iter_mut()
-                .find_map(|stream| match Pin::new(stream).poll_next(context) {
-                    Poll::Ready(heard) => Some(Poll::Ready(heard)),
-                    Poll::Pending => None,
-                })
-                .unwrap_or(Poll::Pending)
-        })
-        .await;
-        let Some(heard) = heard else {
-            return Ok(());
-        };
-
-        if let Some(ask) = heard.ok().as_ref().and_then(ask_of)
-            && asks.send(ask).is_err()
-        {
-            return Ok(());
-        }
-    }
+    Ok(())
 }
 
 fn ask_of(heard: &Message) -> Option<Ask> {
