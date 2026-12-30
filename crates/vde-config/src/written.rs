@@ -1,4 +1,5 @@
 use std::{
+    env,
     fs::{self, File},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -875,6 +876,18 @@ fn put(table: &mut Table, key: &str, value: Option<Value>) {
     } else {
         table.insert(key, Item::Value(value));
     }
+}
+
+pub(crate) fn state_file(name: &str) -> Option<PathBuf> {
+    let absolute = |variable| {
+        env::var_os(variable)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+
+    absolute("XDG_STATE_HOME")
+        .or_else(|| absolute("HOME").map(|home| home.join(".local/state")))
+        .map(|folder| folder.join(name))
 }
 
 pub(crate) fn replaced(path: &Path, text: &str) -> io::Result<()> {

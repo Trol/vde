@@ -14,6 +14,7 @@ mod own;
 mod page;
 mod picking;
 mod plea;
+mod quick;
 mod raised;
 pub mod sheet;
 mod sheets;
@@ -52,5 +53,9 @@ pub use crate::{
     own::{OwnAsked, OwnSettings, Rows},
     picking::{Carried, Chosen, Pick, Picks},
     plea::{Plea, darkened},
+    quick::{
+        Beside, Blank, Chip, Heed, Lead, Mark, Password, Quick, Row, RowEnd, Seek, Slider, Square,
+        Switch, Title,
+    },
     starting::said_to_a_new_program,
 };

@@ -159,6 +159,19 @@ outlines! {
     BatteryWarning => "battery-warning",
     Send => "paper-plane-right",
     MicrophoneOff => "microphone-slash",
+    Airplane => "airplane-tilt",
+    NoBluetooth => "bluetooth-slash",
+    Eye => "eye",
+    EyeShut => "eye-slash",
+    Leaf => "leaf",
+    Scales => "scales",
+    Gauge => "gauge",
+    Trouble => "warning-circle",
+    Unshielded => "shield",
+    Playing => "play-fill",
+    Paused => "pause-fill",
+    Backward => "skip-back-fill",
+    Forward => "skip-forward-fill",
 }
 
 impl Icon {
@@ -337,6 +350,19 @@ mod tests {
             Icon::BatteryWarning,
             Icon::Send,
             Icon::MicrophoneOff,
+            Icon::Airplane,
+            Icon::NoBluetooth,
+            Icon::Eye,
+            Icon::EyeShut,
+            Icon::Leaf,
+            Icon::Scales,
+            Icon::Gauge,
+            Icon::Trouble,
+            Icon::Unshielded,
+            Icon::Playing,
+            Icon::Paused,
+            Icon::Backward,
+            Icon::Forward,
         ] {
             for side in [12, 14, 56] {
                 let pixels = icon.drawn(side);

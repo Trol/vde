@@ -14,7 +14,7 @@ use pulseaudio::protocol::{
     MoveStreamParams, Prop, Props, ProtocolError, ServerInfo, SetCardProfileParams,
     SetClientNameReply, SetDeviceMuteParams, SetDeviceVolumeParams, SetPortParams,
     SetStreamMuteParams, SetStreamVolumeParams, SinkInfo, SinkInputInfo, SourceInfo,
-    SubscriptionMask, Volume,
+    SourceOutputInfo, SubscriptionMask, Volume,
     port_info::{PortAvailable, PortInfo},
     read_ack_message, read_command_message, read_reply_message, write_command_message,
 };
@@ -63,11 +63,19 @@ pub struct Player {
     pub is_muted: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listener {
+    pub program: String,
+    pub icon: Option<String>,
+    pub input: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sound {
     pub outputs: Vec<Device>,
     pub inputs: Vec<Device>,
     pub players: Vec<Player>,
+    pub listeners: Vec<Listener>,
     pub cards: Vec<Card>,
 }
 
@@ -89,6 +97,7 @@ struct Known {
     sinks: Vec<SinkInfo>,
     sources: Vec<SourceInfo>,
     players: Vec<SinkInputInfo>,
+    recordings: Vec<SourceOutputInfo>,
     cards: Vec<CardInfo>,
     sink: Option<CString>,
     source: Option<CString>,
@@ -220,6 +229,7 @@ impl Line {
             sinks: self.asked(&Command::GetSinkInfoList)?,
             sources: self.asked(&Command::GetSourceInfoList)?,
             players: self.asked(&Command::GetSinkInputInfoList)?,
+            recordings: self.asked(&Command::GetSourceOutputInfoList)?,
             cards: self.asked(&Command::GetCardInfoList)?,
             sink: server.default_sink_name,
             source: server.default_source_name,
@@ -373,6 +383,7 @@ impl Line {
             SubscriptionMask::SINK
                 | SubscriptionMask::SOURCE
                 | SubscriptionMask::SINK_INPUT
+                | SubscriptionMask::SOURCE_OUTPUT
                 | SubscriptionMask::CARD
                 | SubscriptionMask::SERVER,
         ))?;
@@ -414,6 +425,44 @@ impl Known {
         self.inputs()
             .find(|source| Some(&source.name) == self.source.as_ref())
             .or_else(|| self.inputs().next())
+    }
+
+    fn listeners(&self) -> Vec<Listener> {
+        const OF_VOLUME_METERS: [&str; 3] = [
+            "org.PulseAudio.pavucontrol",
+            "org.kde.plasmawindowed",
+            "org.gnome.VolumeControl",
+        ];
+
+        let mut listeners: Vec<Listener> = Vec::new();
+
+        for recording in &self.recordings {
+            let said = |prop| said(&recording.props, prop);
+
+            let hears_a_microphone = self
+                .inputs()
+                .any(|source| source.index == recording.source_index);
+            let is_a_meter =
+                said(Prop::ApplicationId).is_some_and(|id| OF_VOLUME_METERS.contains(&id.as_str()));
+
+            if recording.corked || !hears_a_microphone || is_a_meter {
+                continue;
+            }
+
+            let program = said(Prop::ApplicationName)
+                .or_else(|| said(Prop::ApplicationProcessBinary))
+                .unwrap_or_else(|| recording.name.to_string_lossy().into_owned());
+
+            if listeners.iter().all(|known| known.program != program) {
+                listeners.push(Listener {
+                    icon: icon_of(&recording.props, &program),
+                    program,
+                    input: recording.source_index,
+                });
+            }
+        }
+
+        listeners
     }
 
     fn volume_of(&self, of: Of) -> Option<(&ChannelVolume, bool)> {
@@ -472,6 +521,7 @@ impl From<&Known> for Sound {
                 .filter(|player| player.has_volume)
                 .map(player_of)
                 .collect(),
+            listeners: known.listeners(),
             cards: known.cards.iter().map(card_of).collect(),
         }
     }
@@ -624,13 +674,20 @@ fn said(props: &Props, prop: Prop) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
+fn icon_of(props: &Props, program: &str) -> Option<String> {
+    said(props, Prop::ApplicationId)
+        .or_else(|| said(props, Prop::ApplicationIconName))
+        .or_else(|| said(props, Prop::ApplicationProcessBinary))
+        .or_else(|| Some(program.to_lowercase()))
+}
+
 fn player_of(player: &SinkInputInfo) -> Player {
     let said = |prop| said(&player.props, prop);
     let name = player.name.to_string_lossy().into_owned();
     let binary = said(Prop::ApplicationProcessBinary);
 
     let program = said(Prop::ApplicationName)
-        .or_else(|| binary.clone())
+        .or(binary)
         .unwrap_or_else(|| name.clone());
 
     Player {
@@ -639,10 +696,7 @@ fn player_of(player: &SinkInputInfo) -> Player {
             .unwrap_or(name)
             .trim_matches(|letter: char| letter.is_control())
             .to_owned(),
-        icon: said(Prop::ApplicationId)
-            .or_else(|| said(Prop::ApplicationIconName))
-            .or(binary)
-            .or_else(|| Some(program.to_lowercase())),
+        icon: icon_of(&player.props, &program),
         program,
         output: player.sink_index,
         share: share_of(&player.cvolume),
@@ -693,7 +747,8 @@ mod tests {
 
     use pulseaudio::protocol::{
         AuthReply, CardInfo, CardProfileInfo, ChannelVolume, Command, MAX_VERSION, Prop, Props,
-        ServerInfo, SetClientNameReply, SinkInfo, SinkInputInfo, SourceInfo, Volume,
+        ServerInfo, SetClientNameReply, SinkInfo, SinkInputInfo, SourceInfo, SourceOutputInfo,
+        Volume,
         port_info::{PortAvailable, PortDirection, PortInfo, PortType},
         read_command_message, write_ack_message, write_reply_message,
     };
@@ -735,6 +790,18 @@ mod tests {
             num_sinks: 1,
             num_sources: 0,
         }
+    }
+
+    fn recording(program: &CStr, source: u32, corked: bool) -> SourceOutputInfo {
+        let mut recording = SourceOutputInfo {
+            source_index: source,
+            cvolume: volume(&[HALF]),
+            corked,
+            ..SourceOutputInfo::default()
+        };
+
+        recording.props.set(Prop::ApplicationName, program);
+        recording
     }
 
     fn serve(stream: UnixStream) -> JoinHandle<SinkInfo> {
@@ -810,16 +877,36 @@ mod tests {
                     }
 
                     Command::GetSourceInfoList => {
-                        let sources = vec![SourceInfo {
-                            monitor_of_sink_index: Some(7),
-                            ..SourceInfo::default()
-                        }];
+                        let sources = vec![
+                            SourceInfo {
+                                index: 2,
+                                monitor_of_sink_index: Some(7),
+                                ..SourceInfo::default()
+                            },
+                            SourceInfo {
+                                index: 1,
+                                name: c"microphone".into(),
+                                cvolume: volume(&[HALF]),
+                                ..SourceInfo::default()
+                            },
+                        ];
 
                         write_reply_message(to, said, &sources, MAX_VERSION).unwrap();
                     }
 
                     Command::GetSinkInputInfoList => {
                         write_reply_message(to, said, &vec![player.clone()], MAX_VERSION).unwrap();
+                    }
+
+                    Command::GetSourceOutputInfoList => {
+                        let recordings = vec![
+                            recording(c"Chat", 1, false),
+                            recording(c"Chat", 1, false),
+                            recording(c"Asleep", 1, true),
+                            recording(c"Recorder", 2, false),
+                        ];
+
+                        write_reply_message(to, said, &recordings, MAX_VERSION).unwrap();
                     }
 
                     Command::GetCardInfoList => {
@@ -895,8 +982,16 @@ mod tests {
         let first = heard(&told);
 
         assert_eq!(out(&first), speakers(0.5, false));
-        assert!(first.inputs.is_empty());
+        assert_eq!(first.inputs.len(), 1);
         assert_eq!(first.players[0].program, "Music");
+
+        let listening: Vec<(&str, u32)> = first
+            .listeners
+            .iter()
+            .map(|listener| (listener.program.as_str(), listener.input))
+            .collect();
+
+        assert_eq!(listening, [("Chat", 1)]);
 
         let ways = |ways: &[Way]| {
             ways.iter()

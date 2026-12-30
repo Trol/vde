@@ -1,4 +1,5 @@
 mod administrator;
+mod aeroplane;
 mod bindings;
 mod error;
 mod lock;
@@ -17,6 +18,7 @@ mod written;
 
 pub use crate::{
     administrator::{ADMINISTRATORS_FILE, Administrator, Unusable},
+    aeroplane::Aeroplane,
     bindings::{AskedFor, Bindings, Does, Fixed, Numbered, Numbers, SuperAlone, Taken},
     error::{Error, Result},
     lock::Lock,

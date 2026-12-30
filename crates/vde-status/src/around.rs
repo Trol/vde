@@ -1,6 +1,10 @@
 use std::{
     collections::HashMap,
-    sync::mpsc::{RecvTimeoutError, channel},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{RecvTimeoutError, channel},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -112,6 +116,21 @@ impl Lock {
 }
 
 impl Nearby {
+    pub fn unknown(name: impl Into<String>, strength: u8, lock: Lock) -> Self {
+        let name = name.into();
+
+        Self {
+            ssid: name.clone().into_bytes(),
+            name,
+            strength,
+            lock,
+            is_joined: false,
+            device: OwnedObjectPath::default(),
+            point: OwnedObjectPath::default(),
+            kept: None,
+        }
+    }
+
     pub const fn is_known(&self) -> bool {
         self.kept.is_some()
     }
@@ -342,7 +361,7 @@ impl Tunnel {
 }
 
 impl Around {
-    pub fn watched(told: impl Fn(Option<Self>) -> bool + Send + 'static) {
+    pub fn watched(looks: Arc<AtomicBool>, told: impl Fn(Option<Self>) -> bool + Send + 'static) {
         const LOOKS_EVERY: Duration = Duration::from_secs(12);
         const AT_REST: Duration = Duration::from_millis(250);
 
@@ -363,7 +382,9 @@ impl Around {
                     return;
                 }
 
-                if looked.is_none_or(|at| at.elapsed() >= LOOKS_EVERY) {
+                if looks.load(Ordering::Relaxed)
+                    && looked.is_none_or(|at| at.elapsed() >= LOOKS_EVERY)
+                {
                     let _ = block_on(look_again(&connection));
 
                     looked = Some(Instant::now());
@@ -381,20 +402,11 @@ impl Around {
     }
 
     pub fn turn(is_on: bool) {
-        thread::spawn(move || {
-            block_on(async {
-                Connection::system()
-                    .await?
-                    .call_method(
-                        Some(MANAGER),
-                        MANAGER_AT,
-                        Some(PROPERTIES),
-                        "Set",
-                        &(MANAGER, "WirelessEnabled", Variant::from(is_on)),
-                    )
-                    .await
-            })
-        });
+        set_the_manager("WirelessEnabled", is_on);
+    }
+
+    pub fn turn_broadband(is_on: bool) {
+        set_the_manager("WwanEnabled", is_on);
     }
 
     async fn read(connection: &Connection) -> zbus::Result<Self> {
@@ -447,6 +459,23 @@ impl Around {
             tunnels,
         })
     }
+}
+
+fn set_the_manager(property: &'static str, is_on: bool) {
+    thread::spawn(move || {
+        block_on(async {
+            Connection::system()
+                .await?
+                .call_method(
+                    Some(MANAGER),
+                    MANAGER_AT,
+                    Some(PROPERTIES),
+                    "Set",
+                    &(MANAGER, property, Variant::from(is_on)),
+                )
+                .await
+        })
+    });
 }
 
 fn nearby(

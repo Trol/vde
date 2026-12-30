@@ -3,4 +3,4 @@ pub mod network;
 mod shared;
 pub mod sound;
 
-pub use crate::shared::{head, heading};
+pub use crate::shared::{blank, framed, head, heading, said};

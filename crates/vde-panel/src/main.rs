@@ -5,17 +5,19 @@ mod emblems;
 mod error;
 mod faces;
 mod files;
+mod flight;
 mod hung;
 mod knobs;
 mod menus;
 mod missed;
 mod playing;
 mod power;
+mod quick;
 mod stacks;
 mod start;
 mod status;
 
-use std::{collections::HashMap, path::PathBuf, process::ExitCode, thread};
+use std::{collections::HashMap, path::PathBuf, process::ExitCode, thread, time::Instant};
 
 use jiff::ZonedDateTime;
 use vde_connections::{
@@ -24,14 +26,15 @@ use vde_connections::{
     sound,
 };
 use vde_core::{Edge, Picture, Rect};
-use vde_dates::Dates;
+use vde_dates::{Dates, Place as OnEarth};
 use vde_programs::{Dress, Entry as Program};
 use vde_status::{
-    Clock, Emblems, Leaving, Mixer, Of, OfEmblems, Play, Players, Playing, Sound, Told,
+    Around, Brightness, Clock, Emblems, Leaving, Mixer, Of, OfEmblems, Play, Players, Playing,
+    Sound, Told,
 };
 use vde_toolkit::{
     App, Choice, Desk, Element, Item, Leaf, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
-    config::{Arranged, Buttons, Part, Settings},
+    config::{Aeroplane, Arranged, Buttons, Part, Settings},
     theme::Appearance,
     wayland::{Bell, Choosing, Desks, Knob, Open, OpenWindow, OpenWindows, Summons},
     widgets::{Entry, Icon},
@@ -43,10 +46,13 @@ use crate::{
     emblems::Shelf,
     error::{Error, Result},
     faces::{Drawing, Faces, Found, Known},
+    flight::Antenna,
     hung::Hung,
     knobs::Turning,
     menus::{menu_of, menu_of_a_window, menu_of_the_panel},
     missed::Basket,
+    playing::capsule,
+    quick::{Night, Page, Quick, Seen},
     stacks::{Belongs, Stack, put_in_order, shuffled, stacks},
     start::{Asked, Ending, Start},
     status::{News, Status},
@@ -86,6 +92,9 @@ struct Panel {
     calendar: Calendar,
     turning: Turning,
     hung: Hung,
+    quick: Quick,
+    stands: Option<OnEarth>,
+    night: Night,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,6 +153,7 @@ enum Message {
     Emblems(OfEmblems),
     Emblem(emblems::Asked),
     Turned(i32),
+    Quick(quick::Asked),
 }
 
 impl Stand {
@@ -219,6 +229,7 @@ impl App for Panel {
         }
 
         self.settings = settings.clone();
+        self.look_at_the_night();
         self.follow_the_day(desk);
         self.look_for_faces();
     }
@@ -250,6 +261,15 @@ impl App for Panel {
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
         self.basket.watch(&desk.post());
+        self.air.watch(false, &desk.post());
+        remember_the_flight(desk.post());
+        look_where_the_computer_stands(desk.post());
+
+        let of_the_light = desk.post();
+
+        Brightness::watched(move |brightness| {
+            of_the_light.send(Message::Quick(quick::Asked::Lit(brightness)))
+        });
 
         let of_players = desk.post();
 
@@ -291,8 +311,6 @@ impl App for Panel {
                 Some(self.start.leaf(&self.settings, today))
             }
 
-            bluetooth::NAME => Some(self.teeth.leaf(Message::OpenTheSettings("Bluetooth"))),
-
             missed::NAME => {
                 let now = ZonedDateTime::now();
                 let calendar = self.calendar.view(now.date(), self.dates);
@@ -303,36 +321,22 @@ impl App for Panel {
                 )
             }
 
-            network::NAME => Some(
-                self.air
-                    .leaf(self.status.network(), Message::OpenTheSettings("Network")),
-            ),
-            power::NAME => Some(power::leaf(
-                self.status.battery(),
-                self.status.power_profiles(),
-                Message::OpenTheSettings("Power and lock"),
-            )),
-            sound::NAME => Some(sound::leaf(
-                self.status.sound(),
-                |player| {
-                    self.faces
-                        .as_ref()?
-                        .of(player.icon.as_deref()?)?
-                        .picture
-                        .clone()
-                },
-                self.playing
-                    .iter()
-                    .map(|playing| playing::card(playing, self.faces.as_ref()))
-                    .collect(),
-                Message::OpenTheSettings("Sound"),
-            )),
+            quick::NAME => Some(self.quick.leaf(&self.seen())),
             _ => None,
         }
     }
 
     fn is_of_cards(&self, leaf: &str) -> bool {
         leaf == missed::NAME
+    }
+
+    fn backs_out(&self, leaf: &str) -> Option<Message> {
+        (leaf == quick::NAME && self.air.asks_for_a_password())
+            .then_some(Message::Network(network::Asked::NotNow))
+    }
+
+    fn page(&self) -> String {
+        self.quick.page.name().to_owned()
     }
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, desk: &mut Desk<Message>) {
@@ -343,9 +347,8 @@ impl App for Panel {
         }
 
         match name {
-            network::NAME if is_open => self.air.begin(&desk.post()),
-            network::NAME => self.air.end(),
-            bluetooth::NAME => self.teeth.turned(is_open),
+            quick::NAME if is_open => self.open_the_quick_settings(desk),
+            quick::NAME => self.close_the_quick_settings(),
 
             missed::NAME => {
                 self.basket.turned(is_open);
@@ -385,219 +388,8 @@ impl App for Panel {
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
-        match message {
-            Message::Told(now) => {
-                self.now = now;
-                self.follow_the_day(desk);
-            }
-
-            Message::ScreenCame => desk.close(),
-            Message::ShowWhatWasCopied => self.ring(|bell| bell.ring(Choosing::OfWhatWasCopied)),
-
-            Message::Open(open) => {
-                self.open = open.windows;
-                self.kept_lit_by = open.kept_lit_by;
-                self.films = open.films;
-                self.desks = open.desks;
-
-                if let Some(menu) = open.menu
-                    && self.on.as_ref().is_none_or(|on| *on == menu.screen)
-                {
-                    desk.offer_at(
-                        menu_of_a_window(&menu.of, self.desks.count, &self.settings.keys),
-                        menu.at,
-                    );
-                }
-
-                self.look_for_faces();
-                self.look_for_the_hung();
-            }
-
-            Message::Found(Found::All(programs)) => self.start.learn(programs),
-
-            Message::Found(Found::Program(program, known)) => {
-                if let Some(faces) = &mut self.faces {
-                    faces.learn(program, *known);
-                }
-            }
-
-            Message::Found(Found::Drawing(drawing, picture)) => {
-                if let Some(faces) = &mut self.faces {
-                    faces.learn_a_drawing(drawing, picture);
-                }
-            }
-
-            Message::Playing(playing) => {
-                self.playing = playing;
-                self.look_for_faces();
-            }
-
-            Message::Play(player, play) => {
-                if let Some(players) = &self.players {
-                    players.play_on(player, play);
-                }
-            }
-
-            Message::Emblems(OfEmblems::All(all)) => {
-                self.shelf.learn(all);
-                self.look_for_faces();
-            }
-
-            Message::Emblems(OfEmblems::HasOnlyAMenu(key)) => desk.offer(self.shelf.menu_of(&key)),
-
-            Message::Emblem(asked) => {
-                if let Some(menu) = self.shelf.take(asked) {
-                    desk.offer(menu);
-                }
-            }
-
-            Message::Pressed(window) if window.is_active => window.minimize(),
-            Message::Pressed(window) => window.activate(),
-            Message::Minimize(window) => window.minimize(),
-            Message::Maximize(window) => window.maximize(),
-            Message::Fill(window) => window.fill(),
-            Message::StayOnTop(window) => window.stay_on_top(!window.stays_on_top),
-            Message::TakeAPicture(window) => knobs::take_a_picture_of(&window),
-            Message::Put(window, tile) => window.put(tile),
-            Message::MoveTo(window, screen) => window.move_to(&screen),
-            Message::Offer(menu) => desk.offer(menu),
-
-            Message::More(window) => {
-                desk.offer(menu_of_a_window(
-                    &window,
-                    self.desks.count,
-                    &self.settings.keys,
-                ));
-            }
-
-            Message::Close(windows) => {
-                for window in &windows {
-                    if window.is_hung {
-                        window.end();
-                    } else {
-                        window.close();
-                    }
-                }
-            }
-
-            Message::Show(desk) => self.desks.show(desk),
-
-            Message::Send(windows, desk) => {
-                for window in &windows {
-                    window.send(desk);
-                }
-            }
-
-            Message::Heard(news) => {
-                self.status.hear(news);
-                self.say_what_was_turned();
-                self.look_for_faces();
-            }
-
-            Message::ChooseProfile(profile) => self.status.choose_profile(profile),
-
-            Message::Bluetooth(asked) => {
-                let is_asked = matches!(asked, bluetooth::Asked::Heard(Told::Asked(_)));
-
-                self.teeth.take(asked);
-
-                if is_asked && !self.teeth.is_open() {
-                    if self.can_show_bluetooth() {
-                        desk.raise(bluetooth::NAME);
-                    } else {
-                        self.teeth.take(bluetooth::Asked::Answer(false));
-                    }
-                }
-            }
-
-            Message::Missed(asked) => self.basket.take(asked),
-            Message::TurnTheCalendar(months) => self.calendar.turn(months),
-
-            Message::Quiet(is_quiet) => {
-                self.change(|settings| settings.notifications.is_quiet = is_quiet, desk);
-            }
-
-            Message::Knob(knob) => self.turn(knob),
-            Message::Run(command) => self.run(&command, desk),
-            Message::OpenTheSettings(page) => self.open_the_settings(page, desk),
-            Message::Strike(place) => self.strike(place, desk),
-            Message::Network(asked) => self.air.take(asked, &desk.post()),
-            Message::Sound(asked) => self.mix(|mixer| asked.of(mixer)),
-            Message::Turned(down) => self.status.turn_the_sound(down),
-            Message::OpenTheMenu => desk.raise(start::NAME),
-            Message::Failed(why) => self.warn(why, desk),
-            Message::Begin(program) => self.begin_the(&program, desk),
-
-            Message::Start(Asked::First) => {
-                if let Some(meant) = self.start.first() {
-                    self.update(meant, desk);
-                }
-            }
-
-            Message::Start(Asked::Typed(typed)) => {
-                let post = desk.post();
-
-                self.start.take(Asked::Typed(typed));
-                self.start.seek(move |files| {
-                    post.send(Message::Start(Asked::Found(files)));
-                });
-            }
-
-            Message::Arrange(arranged) => {
-                self.change(|settings| settings.start.arranged = arranged, desk);
-            }
-
-            Message::OpenTheFile(path) => open_the_file(path, desk),
-
-            Message::Start(asked) => self.start.take(asked),
-
-            Message::StopTheFilms => self.ring(Bell::stop_the_films),
-
-            Message::Lock => {
-                desk.leave_the_leaf();
-                self.ring(Bell::lock);
-            }
-
-            Message::End(ending) => {
-                desk.leave_the_leaf();
-
-                match ending {
-                    Ending::LogOut => self.ring(Bell::leave),
-
-                    Ending::Machine(leaving) => {
-                        let post = desk.post();
-
-                        leaving.begin(move |why| {
-                            post.send(Message::Failed(why));
-                        });
-                    }
-                }
-            }
-
-            Message::Pin(program, is_pinned) => {
-                self.keep(
-                    |settings| &mut settings.panel.pinned,
-                    &program,
-                    is_pinned,
-                    desk,
-                );
-            }
-
-            Message::Shuffled(program, nth, Shuffle::To(place)) => {
-                self.order = shuffled(&self.stacks(), &program, nth, place);
-            }
-
-            Message::Shuffled(.., Shuffle::LetGo) => self.keep_the_order(desk),
-
-            Message::PinToTheMenu(program, is_pinned) => {
-                self.keep(
-                    |settings| &mut settings.start.pinned,
-                    &program,
-                    is_pinned,
-                    desk,
-                );
-            }
-        }
+        self.take_in(message, desk);
+        self.keep_time(desk);
     }
 }
 
@@ -647,6 +439,9 @@ impl Panel {
             calendar: Calendar::default(),
             turning: Turning::default(),
             hung: Hung::default(),
+            quick: Quick::default(),
+            stands: None,
+            night: Night::default(),
         }
     }
 
@@ -659,6 +454,15 @@ impl Panel {
         if day.follows && self.settings.appearance != appearance {
             self.change(|settings| settings.appearance = appearance, desk);
         }
+    }
+
+    fn look_at_the_night(&mut self) {
+        self.night = Night::of(
+            &self.settings.night_light,
+            self.stands.as_ref(),
+            &self.dates,
+            &self.now,
+        );
     }
 
     fn ring(&self, rung: impl FnOnce(&Bell)) {
@@ -795,7 +599,11 @@ impl Panel {
 
     fn change(&mut self, change: impl FnOnce(&mut Settings), desk: &mut Desk<Message>) {
         match Settings::change(change) {
-            Ok(settings) => self.settings = settings,
+            Ok(settings) => {
+                self.settings = settings;
+                self.look_at_the_night();
+            }
+
             Err(error) => self.warn(error.to_string(), desk),
         }
     }
@@ -823,7 +631,10 @@ impl Panel {
 
     fn open_the_settings(&self, page: &str, desk: &mut Desk<Message>) {
         if let Some(mut settings) = vde_programs::own("vde-settings") {
-            settings.command = format!("{} --page \"{page}\"", settings.command);
+            if !page.is_empty() {
+                settings.command = format!("{} --page \"{page}\"", settings.command);
+            }
+
             self.begin_the(&settings, desk);
         }
     }
@@ -864,7 +675,16 @@ impl Panel {
     }
 
     fn can_show_bluetooth(&self) -> bool {
-        self.open_leaf.is_none()
+        let is_free = match self.open_leaf {
+            None => true,
+            Some(open) => {
+                open == quick::NAME
+                    && self.quick.page == Page::Home
+                    && !self.air.asks_for_a_password()
+            }
+        };
+
+        is_free
             && self.settings.panel.parts.contains(&Part::Signs)
             && self.teeth.sign::<Message>().is_some()
     }
@@ -920,10 +740,16 @@ impl Panel {
                     .signs(|drawing| self.faces.as_ref()?.drawn(drawing))
                     .into_iter()
                     .map(whole);
+                let of_the_music = self
+                    .quick
+                    .in_the_bar(&self.playing)
+                    .filter(|_| !is_upright)
+                    .map(|playing| capsule(playing, self.faces.as_ref()));
                 let signs = self
                     .status
                     .signs(
                         [self.what_is_filmed(), self.what_keeps_the_screens_lit()],
+                        of_the_music,
                         self.teeth.sign(),
                         self.basket.sign(self.is_quiet()),
                         is_upright,
@@ -1236,6 +1062,434 @@ impl Panel {
 
         Element::at_most(WIDEST, Element::Item(item))
     }
+
+    fn take_in(&mut self, message: Message, desk: &mut Desk<Message>) {
+        match message {
+            Message::Told(now) => {
+                self.now = now;
+                self.look_at_the_night();
+                self.follow_the_day(desk);
+            }
+
+            Message::ScreenCame => desk.close(),
+            Message::ShowWhatWasCopied => self.ring(|bell| bell.ring(Choosing::OfWhatWasCopied)),
+
+            Message::Open(open) => {
+                self.open = open.windows;
+                self.kept_lit_by = open.kept_lit_by;
+                self.films = open.films;
+                self.desks = open.desks;
+
+                if let Some(menu) = open.menu
+                    && self.on.as_ref().is_none_or(|on| *on == menu.screen)
+                {
+                    desk.offer_at(
+                        menu_of_a_window(&menu.of, self.desks.count, &self.settings.keys),
+                        menu.at,
+                    );
+                }
+
+                self.look_for_faces();
+                self.look_for_the_hung();
+            }
+
+            Message::Found(Found::All(programs)) => self.start.learn(programs),
+
+            Message::Found(Found::Program(program, known)) => {
+                if let Some(faces) = &mut self.faces {
+                    faces.learn(program, *known);
+                }
+            }
+
+            Message::Found(Found::Drawing(drawing, picture)) => {
+                if let Some(faces) = &mut self.faces {
+                    faces.learn_a_drawing(drawing, picture);
+                }
+            }
+
+            Message::Playing(playing) => {
+                self.playing = playing;
+                self.look_for_faces();
+            }
+
+            Message::Play(player, play) => {
+                if let Some(players) = &self.players {
+                    players.play_on(player, play);
+                }
+            }
+
+            Message::Emblems(OfEmblems::All(all)) => {
+                self.shelf.learn(all);
+                self.look_for_faces();
+            }
+
+            Message::Emblems(OfEmblems::HasOnlyAMenu(key)) => desk.offer(self.shelf.menu_of(&key)),
+
+            Message::Emblem(asked) => {
+                if let Some(menu) = self.shelf.take(asked) {
+                    desk.offer(menu);
+                }
+            }
+
+            Message::Pressed(window) if window.is_active => window.minimize(),
+            Message::Pressed(window) => window.activate(),
+            Message::Minimize(window) => window.minimize(),
+            Message::Maximize(window) => window.maximize(),
+            Message::Fill(window) => window.fill(),
+            Message::StayOnTop(window) => window.stay_on_top(!window.stays_on_top),
+            Message::TakeAPicture(window) => knobs::take_a_picture_of(&window),
+            Message::Put(window, tile) => window.put(tile),
+            Message::MoveTo(window, screen) => window.move_to(&screen),
+            Message::Offer(menu) => desk.offer(menu),
+
+            Message::More(window) => {
+                desk.offer(menu_of_a_window(
+                    &window,
+                    self.desks.count,
+                    &self.settings.keys,
+                ));
+            }
+
+            Message::Close(windows) => {
+                for window in &windows {
+                    if window.is_hung {
+                        window.end();
+                    } else {
+                        window.close();
+                    }
+                }
+            }
+
+            Message::Show(desk) => self.desks.show(desk),
+
+            Message::Send(windows, desk) => {
+                for window in &windows {
+                    window.send(desk);
+                }
+            }
+
+            Message::Heard(news) => {
+                self.status.hear(news);
+                self.quick.hear_the_network(self.status.network());
+                self.land_if_everything_is_on();
+                self.say_what_was_turned();
+                self.look_for_faces();
+            }
+
+            Message::ChooseProfile(profile) => self.status.choose_profile(profile),
+
+            Message::Bluetooth(asked) => {
+                let is_asked = matches!(asked, bluetooth::Asked::Heard(Told::Asked(_)));
+
+                self.teeth.take(asked);
+                self.land_if_everything_is_on();
+
+                if is_asked && !self.teeth.is_open() {
+                    if self.can_show_bluetooth() {
+                        self.show_the_question(desk);
+                    } else {
+                        self.teeth.take(bluetooth::Asked::Answer(false));
+                    }
+                }
+            }
+
+            Message::Missed(asked) => self.basket.take(asked),
+            Message::TurnTheCalendar(months) => self.calendar.turn(months),
+
+            Message::Quiet(is_quiet) => {
+                self.change(|settings| settings.notifications.is_quiet = is_quiet, desk);
+            }
+
+            Message::Knob(knob) => self.turn(knob),
+            Message::Run(command) => self.run(&command, desk),
+            Message::OpenTheSettings(page) => self.open_the_settings(page, desk),
+            Message::Strike(place) => self.strike(place, desk),
+            Message::Network(asked) => {
+                let is_heard = matches!(asked, network::Asked::Heard(_));
+
+                self.air.take(asked, &desk.post());
+
+                if is_heard && self.open_leaf != Some(quick::NAME) {
+                    self.air.end();
+                }
+            }
+
+            Message::Quick(asked) => self.asked_of_quick(asked, desk),
+            Message::Sound(asked) => self.mix(|mixer| asked.of(mixer)),
+            Message::Turned(down) => self.status.turn_the_sound(down),
+            Message::OpenTheMenu => desk.raise(start::NAME),
+            Message::Failed(why) => self.warn(why, desk),
+            Message::Begin(program) => self.begin_the(&program, desk),
+
+            Message::Start(Asked::First) => {
+                if let Some(meant) = self.start.first() {
+                    self.take_in(meant, desk);
+                }
+            }
+
+            Message::Start(Asked::Typed(typed)) => {
+                let post = desk.post();
+
+                self.start.take(Asked::Typed(typed));
+                self.start.seek(move |files| {
+                    post.send(Message::Start(Asked::Found(files)));
+                });
+            }
+
+            Message::Arrange(arranged) => {
+                self.change(|settings| settings.start.arranged = arranged, desk);
+            }
+
+            Message::OpenTheFile(path) => open_the_file(path, desk),
+
+            Message::Start(asked) => self.start.take(asked),
+
+            Message::StopTheFilms => self.ring(Bell::stop_the_films),
+
+            Message::Lock => {
+                desk.leave_the_leaf();
+                self.ring(Bell::lock);
+            }
+
+            Message::End(ending) => {
+                desk.leave_the_leaf();
+
+                match ending {
+                    Ending::LogOut => self.ring(Bell::leave),
+
+                    Ending::Machine(leaving) => {
+                        let post = desk.post();
+
+                        leaving.begin(move |why| {
+                            post.send(Message::Failed(why));
+                        });
+                    }
+                }
+            }
+
+            Message::Pin(program, is_pinned) => {
+                self.keep(
+                    |settings| &mut settings.panel.pinned,
+                    &program,
+                    is_pinned,
+                    desk,
+                );
+            }
+
+            Message::Shuffled(program, nth, Shuffle::To(place)) => {
+                self.order = shuffled(&self.stacks(), &program, nth, place);
+            }
+
+            Message::Shuffled(.., Shuffle::LetGo) => self.keep_the_order(desk),
+
+            Message::PinToTheMenu(program, is_pinned) => {
+                self.keep(
+                    |settings| &mut settings.start.pinned,
+                    &program,
+                    is_pinned,
+                    desk,
+                );
+            }
+        }
+    }
+
+    fn seen(&self) -> Seen<'_> {
+        Seen {
+            sound: self.status.sound(),
+            network: self.status.network(),
+            battery: self.status.battery(),
+            profiles: self.status.power_profiles(),
+            air: &self.air,
+            teeth: &self.teeth,
+            playing: &self.playing,
+            faces: self.faces.as_ref(),
+            is_quiet: self.is_quiet(),
+            night: self.night.clone(),
+            now: Instant::now(),
+        }
+    }
+
+    fn open_the_quick_settings(&mut self, desk: &mut Desk<Message>) {
+        self.watch_the_air(self.quick.page == Page::Wifi, desk);
+
+        if self.quick.page == Page::Bluetooth {
+            self.teeth.turned(true);
+        }
+
+        if let Some(players) = &self.players {
+            players.look();
+        }
+
+        if self.is_running() {
+            remember_the_flight(desk.post());
+        }
+    }
+
+    fn watch_the_air(&mut self, looks: bool, desk: &mut Desk<Message>) {
+        if self.is_running() {
+            self.air.watch(looks, &desk.post());
+        }
+    }
+
+    fn close_the_quick_settings(&mut self) {
+        if self.quick.page == Page::Bluetooth {
+            self.teeth.turned(false);
+        }
+
+        self.air.end();
+        self.quick.close();
+    }
+
+    const fn is_running(&self) -> bool {
+        self.seat.is_some()
+    }
+
+    fn turn_to_the_page(&mut self, page: Page, desk: &mut Desk<Message>) {
+        let left = self.quick.page;
+
+        self.quick.go(page);
+
+        if left == page {
+            return;
+        }
+
+        match left {
+            Page::Bluetooth => self.teeth.turned(false),
+
+            Page::Wifi => {
+                self.air.leave_the_password();
+                self.watch_the_air(false, desk);
+            }
+
+            _ => {}
+        }
+
+        match page {
+            Page::Bluetooth => self.teeth.turned(true),
+            Page::Wifi => self.watch_the_air(true, desk),
+            _ => {}
+        }
+    }
+
+    fn show_the_question(&mut self, desk: &mut Desk<Message>) {
+        if self.open_leaf == Some(quick::NAME) {
+            self.turn_to_the_page(Page::Bluetooth, desk);
+        } else {
+            self.quick.go(Page::Bluetooth);
+            desk.raise(quick::NAME);
+        }
+    }
+
+    fn asked_of_quick(&mut self, asked: quick::Asked, desk: &mut Desk<Message>) {
+        match asked {
+            quick::Asked::Go(page) => self.turn_to_the_page(page, desk),
+            quick::Asked::Unfold(fold) => self.quick.unfold(fold),
+            quick::Asked::ShowPlayers(shows) => self.quick.show_players(shows),
+            quick::Asked::ChoosePlayer(player) => self.quick.choose(player),
+
+            quick::Asked::PlayFromTheBar(player) => {
+                self.quick.paused_from_the_bar(player.clone());
+
+                if let Some(players) = &self.players {
+                    players.play_on(player, Play::PlayOrPause);
+                }
+            }
+
+            quick::Asked::Seek(player, to) => {
+                self.quick.sought(player.clone(), to, Instant::now());
+
+                if let Some(players) = &self.players {
+                    players.seek(player, to);
+                }
+            }
+
+            quick::Asked::Brighten(share) => self.quick.brighten(share),
+            quick::Asked::Lit(brightness) => self.quick.lit(brightness),
+
+            quick::Asked::TurnWifi(is_on) => {
+                self.quick.want_wifi(is_on);
+                Around::turn(is_on);
+            }
+
+            quick::Asked::Fly(is_on) => self.fly(is_on),
+
+            quick::Asked::Warm(is_on) => {
+                self.change(|settings| settings.night_light.is_on = is_on, desk);
+            }
+
+            quick::Asked::Stands(place) => {
+                self.stands = place;
+                self.look_at_the_night();
+            }
+
+            quick::Asked::Remembered(before) => {
+                self.quick.flight.remembered(before);
+                self.land_if_everything_is_on();
+            }
+
+            quick::Asked::Tick => {}
+        }
+    }
+
+    fn fly(&mut self, is_on: bool) {
+        let antennas = quick::antennas(&self.seen());
+        let turned = self.quick.flight.turn(is_on, antennas);
+
+        keep_the_flight(self.quick.flight.to_be_kept());
+
+        for (antenna, is_on) in turned {
+            match antenna {
+                Antenna::Wifi => Around::turn(is_on),
+                Antenna::Broadband => Around::turn_broadband(is_on),
+                Antenna::Bluetooth => self.teeth.take(bluetooth::Asked::Turn(is_on)),
+            }
+        }
+    }
+
+    fn land_if_everything_is_on(&mut self) {
+        let antennas = quick::antennas(&self.seen());
+
+        if self.quick.flight.hear(antennas) {
+            keep_the_flight(None);
+        }
+    }
+
+    fn keep_time(&mut self, desk: &mut Desk<Message>) {
+        let moves = self.open_leaf == Some(quick::NAME) && self.quick.moves(&self.playing);
+        let post = desk.post();
+
+        self.quick.keep_time_for(moves, |goes_on| {
+            quick::tick_every_second(post.clone(), goes_on)
+        });
+    }
+}
+
+fn remember_the_flight(post: vde_toolkit::Post<Message>) {
+    thread::spawn(move || {
+        let before = Aeroplane::place().and_then(|path| Aeroplane::load_from(&path));
+
+        post.send(Message::Quick(quick::Asked::Remembered(before)));
+    });
+}
+
+fn look_where_the_computer_stands(post: vde_toolkit::Post<Message>) {
+    thread::spawn(move || {
+        let place = OnEarth::of_the_time_zone();
+
+        post.send(Message::Quick(quick::Asked::Stands(place)));
+    });
+}
+
+fn keep_the_flight(before: Option<Aeroplane>) {
+    let Some(path) = Aeroplane::place().filter(|_| !cfg!(test)) else {
+        return;
+    };
+
+    thread::spawn(move || {
+        if let Err(error) = Aeroplane::keep_at(&path, before) {
+            eprintln!("vde-panel: what aeroplane mode turned off is not remembered: {error}");
+        }
+    });
 }
 
 fn open_the_file(path: PathBuf, desk: &mut Desk<Message>) {
@@ -1377,15 +1631,15 @@ fn watch_for_the_menu(crew: Crew<Message>) {
 
 #[cfg(test)]
 mod tests {
-    use vde_connections::bluetooth;
+    use vde_connections::{bluetooth, network};
     use vde_core::Edge;
-    use vde_status::{Answer, Asking, Bluetooth, Question, Told};
+    use vde_status::{Answer, Asking, Bluetooth, Lock, Nearby, Question, Told};
     use vde_toolkit::{
         App, Desk, Place,
         config::{Buttons, Part, Settings},
     };
 
-    use super::{Crew, Message, Panel, first_said, place_for};
+    use super::{Crew, Message, Panel, first_said, place_for, quick};
 
     #[test]
     fn a_window_without_a_title_is_named_after_its_program() {
@@ -1411,6 +1665,42 @@ mod tests {
         assert_eq!(thickness(Edge::Bottom, Buttons::Names), 48);
         assert_eq!(thickness(Edge::Left, Buttons::Icons), 48);
         assert_eq!(thickness(Edge::Left, Buttons::Names), 48);
+    }
+
+    #[test]
+    fn a_page_is_gone_to_and_back_from_and_escape_leaves_a_password_first() {
+        let mut panel = Panel::new(Settings::default(), Crew::default(), None, None, None);
+        let mut desk = Desk::default();
+        let turn_to = |page| Message::Quick(quick::Asked::Go(page));
+
+        panel.leaf_turned(quick::NAME, true, &mut desk);
+        panel.update(turn_to(super::Page::Wifi), &mut desk);
+
+        assert_eq!(panel.page(), "wifi");
+        assert!(panel.backs_out(quick::NAME).is_none());
+
+        let cabin = Nearby::unknown("Cabin", 80, Lock::Password);
+
+        panel.update(
+            Message::Network(network::Asked::Join(Box::new(cabin))),
+            &mut desk,
+        );
+
+        let left = panel.backs_out(quick::NAME).unwrap();
+
+        panel.update(left, &mut desk);
+
+        assert!(panel.backs_out(quick::NAME).is_none());
+        assert_eq!(panel.page(), "wifi");
+
+        panel.update(turn_to(super::Page::Home), &mut desk);
+
+        assert_eq!(panel.page(), "home");
+
+        panel.update(turn_to(super::Page::Power), &mut desk);
+        panel.leaf_turned(quick::NAME, false, &mut desk);
+
+        assert_eq!(panel.page(), "home");
     }
 
     #[test]
@@ -1459,11 +1749,12 @@ mod tests {
         assert!(shown.can_show_bluetooth());
         assert!(heard.try_recv().is_err());
 
-        shown.leaf_turned(bluetooth::NAME, true, &mut desk);
+        shown.quick.go(super::Page::Bluetooth);
+        shown.leaf_turned(quick::NAME, true, &mut desk);
 
         assert!(heard.try_recv().is_err());
 
-        shown.leaf_turned(bluetooth::NAME, false, &mut desk);
+        shown.leaf_turned(quick::NAME, false, &mut desk);
 
         assert_eq!(heard.try_recv(), Ok(Answer::No));
     }

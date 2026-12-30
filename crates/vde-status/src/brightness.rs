@@ -1,9 +1,12 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    thread,
 };
 
 use zbus::{Connection, Proxy, block_on};
+
+use crate::uevent::Uevents;
 
 const LIGHTS: &str = "/sys/class/backlight";
 
@@ -50,10 +53,42 @@ impl Brightness {
         self.now as f32 / self.most as f32
     }
 
+    pub fn watched(told: impl Fn(Option<Self>) -> bool + Send + 'static) {
+        thread::spawn(move || {
+            let uevents = Uevents::heard();
+
+            while told(Self::read()) {
+                let waited = uevents
+                    .as_ref()
+                    .map(|uevents| uevents.wait_for("backlight", None));
+
+                if !matches!(waited, Ok(Ok(()))) {
+                    return;
+                }
+            }
+        });
+    }
+
+    pub fn of(share: f32) -> Self {
+        const STEPS: u32 = 100;
+
+        Self {
+            at: PathBuf::new(),
+            now: (share.clamp(0.0, 1.0) * STEPS as f32).round() as u32,
+            most: STEPS,
+        }
+    }
+
     pub fn raised(self, by: f32) -> Self {
+        let share = self.share() + by;
+
+        self.set_to(share)
+    }
+
+    pub fn set_to(self, share: f32) -> Self {
         const DARKEST: f32 = 0.01;
 
-        let share = (self.share() + by).clamp(DARKEST, 1.0);
+        let share = share.clamp(DARKEST, 1.0);
         let now = (share * self.most as f32).round().max(1.0) as u32;
 
         Self { now, ..self }

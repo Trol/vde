@@ -1,0 +1,1044 @@
+use std::{
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Sender, channel},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use jiff::ZonedDateTime;
+use vde_connections::{
+    bluetooth::{self, Teeth},
+    network::{self, Air},
+    sound::{self, Fold},
+};
+use vde_dates::{Dates, Place, is_warm_at, warmth_changes_after};
+use vde_status::{Battery, Brightness, Link, Network, Of, Playing, PowerProfiles, Sound};
+use vde_toolkit::{
+    Chip, Element, Heed, Lead, Leaf, Post, Quick as Part, Slider, Switch,
+    config::{Aeroplane, NightLight},
+    widgets::Icon,
+};
+
+use crate::{
+    Message,
+    faces::Faces,
+    flight::{Antennas, Flight},
+    playing::{Block, Sought},
+    power,
+};
+
+pub const NAME: &str = "quick";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Night {
+    #[default]
+    Off,
+    Warm {
+        until: Option<String>,
+    },
+    Later {
+        from: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Home,
+    Wifi,
+    Tunnels,
+    Bluetooth,
+    Sound,
+    Power,
+}
+
+#[derive(Clone, Debug)]
+pub enum Asked {
+    Go(Page),
+    Unfold(Option<Fold>),
+    ShowPlayers(bool),
+    ChoosePlayer(String),
+    PlayFromTheBar(String),
+    Seek(String, Duration),
+    Brighten(f32),
+    Lit(Option<Brightness>),
+    TurnWifi(bool),
+    Fly(bool),
+    Warm(bool),
+    Stands(Option<Place>),
+    Remembered(Option<Aeroplane>),
+    Tick,
+}
+
+pub struct Seen<'a> {
+    pub sound: Option<&'a Sound>,
+    pub network: Option<&'a Network>,
+    pub battery: Option<Battery>,
+    pub profiles: Option<&'a PowerProfiles>,
+    pub air: &'a Air,
+    pub teeth: &'a Teeth,
+    pub playing: &'a [Playing],
+    pub faces: Option<&'a Faces>,
+    pub is_quiet: bool,
+    pub night: Night,
+    pub now: Instant,
+}
+
+#[derive(Debug, Default)]
+pub struct Quick {
+    pub page: Page,
+    pub flight: Flight,
+    shows_players: bool,
+    unfolded: Option<Fold>,
+    chosen: Option<String>,
+    paused_here: Option<String>,
+    sought: Option<Sought>,
+    wifi_wanted: Option<bool>,
+    brightness: Option<Brightness>,
+    dimmer: Option<Sender<Brightness>>,
+    ticks: Option<Arc<AtomicBool>>,
+}
+
+impl Night {
+    pub fn of(
+        night_light: &NightLight,
+        place: Option<&Place>,
+        dates: &Dates,
+        now: &ZonedDateTime,
+    ) -> Self {
+        let turns = warmth_changes_after(night_light, place, now)
+            .map(|turns| dates.time(turns.to_zoned_datetime(now.time_zone().clone()).time()));
+
+        if !night_light.is_on {
+            Self::Off
+        } else if is_warm_at(night_light, place, now) {
+            Self::Warm { until: turns }
+        } else {
+            Self::Later { from: turns }
+        }
+    }
+
+    fn about(&self) -> String {
+        match self {
+            Self::Off => said_of(false).to_owned(),
+            Self::Warm { until: Some(until) } => format!("Until {until}"),
+            Self::Later { from: Some(from) } => format!("From {from}"),
+            Self::Warm { until: None } | Self::Later { from: None } => said_of(true).to_owned(),
+        }
+    }
+}
+
+impl Page {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Home => "home",
+            Self::Wifi => "wifi",
+            Self::Tunnels => "tunnels",
+            Self::Bluetooth => "bluetooth",
+            Self::Sound => "sound",
+            Self::Power => "power",
+        }
+    }
+}
+
+impl Quick {
+    pub fn go(&mut self, page: Page) {
+        self.page = page;
+        self.unfolded = None;
+        self.shows_players = false;
+    }
+
+    pub fn close(&mut self) {
+        self.go(Page::Home);
+        self.sought = None;
+        self.keep_time_for(false, |_| {});
+    }
+
+    pub fn unfold(&mut self, fold: Option<Fold>) {
+        self.unfolded = fold;
+    }
+
+    pub fn show_players(&mut self, shows: bool) {
+        self.shows_players = shows;
+    }
+
+    pub fn choose(&mut self, player: String) {
+        self.chosen = Some(player);
+        self.shows_players = false;
+    }
+
+    pub fn paused_from_the_bar(&mut self, player: String) {
+        self.paused_here = Some(player);
+    }
+
+    pub fn sought(&mut self, player: String, to: Duration, now: Instant) {
+        self.sought = Some(Sought {
+            player,
+            to,
+            at: now,
+        });
+    }
+
+    pub fn want_wifi(&mut self, is_on: bool) {
+        self.wifi_wanted = Some(is_on);
+    }
+
+    pub fn hear_the_network(&mut self, network: Option<&Network>) {
+        let wifi = network.and_then(|network| network.radios.wifi);
+
+        if self.wifi_wanted == wifi {
+            self.wifi_wanted = None;
+        }
+    }
+
+    pub fn lit(&mut self, brightness: Option<Brightness>) {
+        self.brightness = brightness;
+    }
+
+    pub fn brighten(&mut self, share: f32) {
+        let Some(brightness) = self.brightness.take() else {
+            return;
+        };
+        let brightness = brightness.set_to(share);
+        let dimmer = self.dimmer.get_or_insert_with(dimmer);
+
+        let _ = dimmer.send(brightness.clone());
+
+        self.brightness = Some(brightness);
+    }
+
+    pub fn current<'a>(&self, playing: &'a [Playing]) -> Option<&'a Playing> {
+        self.chosen
+            .as_ref()
+            .and_then(|chosen| playing.iter().find(|playing| playing.player == *chosen))
+            .or_else(|| playing.first())
+    }
+
+    pub fn in_the_bar<'a>(&self, playing: &'a [Playing]) -> Option<&'a Playing> {
+        let current = self.current(playing).filter(|current| current.is_playing);
+        let paused_here = || {
+            let paused = self.paused_here.as_ref()?;
+
+            playing.iter().find(|playing| playing.player == *paused)
+        };
+
+        current
+            .or_else(|| playing.iter().find(|playing| playing.is_playing))
+            .or_else(paused_here)
+    }
+
+    pub fn moves(&self, playing: &[Playing]) -> bool {
+        self.page == Page::Home
+            && self
+                .current(playing)
+                .is_some_and(|current| current.is_playing && current.timeline.is_some())
+    }
+
+    pub fn keep_time_for(&mut self, moves: bool, tick: impl Fn(Arc<AtomicBool>)) {
+        match (&self.ticks, moves) {
+            (None, true) => {
+                let goes_on = Arc::new(AtomicBool::new(true));
+
+                tick(Arc::clone(&goes_on));
+                self.ticks = Some(goes_on);
+            }
+
+            (Some(goes_on), false) => {
+                goes_on.store(false, Ordering::Relaxed);
+                self.ticks = None;
+            }
+
+            _ => {}
+        }
+    }
+
+    pub fn leaf(&self, seen: &Seen<'_>) -> Leaf<Message> {
+        const WIDE: f32 = 372.0;
+        const TALLEST: f32 = 720.0;
+
+        let back = || Message::Quick(Asked::Go(Page::Home));
+        let network_settings = || Message::OpenTheSettings("Network");
+
+        let view = match self.page {
+            Page::Home => self.home(seen),
+
+            Page::Wifi => Element::stacked(vec![arriving(
+                "wifi",
+                seen.air.page(seen.network, back(), network_settings()),
+            )]),
+
+            Page::Tunnels => {
+                let name = if antennas(seen).wifi.is_some() {
+                    "VPN"
+                } else {
+                    "Network"
+                };
+
+                Element::stacked(vec![arriving(
+                    "tunnels",
+                    seen.air
+                        .tunnels_page(seen.network, name, back(), network_settings()),
+                )])
+            }
+
+            Page::Bluetooth => Element::stacked(vec![arriving(
+                "bluetooth",
+                seen.teeth
+                    .page(back(), Message::OpenTheSettings("Bluetooth")),
+            )]),
+
+            Page::Sound => {
+                let page = sound::Page {
+                    sound: seen.sound,
+                    unfolded: self.unfolded,
+                    unfold: |fold| Message::Quick(Asked::Unfold(fold)),
+                    picture_of: |player: &vde_status::Player| {
+                        seen.faces?.of(player.icon.as_deref()?)?.picture.clone()
+                    },
+                    back: back(),
+                    settings: Message::OpenTheSettings("Sound"),
+                };
+
+                Element::stacked(vec![arriving("sound", page.view())])
+            }
+
+            Page::Power => Element::stacked(vec![arriving(
+                "power",
+                power::page(
+                    seen.battery,
+                    seen.profiles,
+                    back(),
+                    Message::OpenTheSettings("Power and lock"),
+                ),
+            )]),
+        };
+
+        Leaf {
+            view,
+            wide: WIDE,
+            tallest: TALLEST,
+        }
+    }
+
+    fn home(&self, seen: &Seen<'_>) -> Element<Message> {
+        const AROUND: f32 = 10.0;
+        const BETWEEN: f32 = 8.0;
+
+        let block = self.current(seen.playing).map(|current| {
+            Block {
+                current,
+                all: seen.playing,
+                shows_all: self.shows_players,
+                sought: self.sought.as_ref(),
+                faces: seen.faces,
+                now: seen.now,
+            }
+            .view()
+        });
+        let tiles: Element<Message> = Part::Pairs(self.tiles(seen)).into();
+        let parts = [
+            block,
+            Some(tiles),
+            self.sliders(seen),
+            listening(seen.sound),
+        ];
+        let body = parts
+            .into_iter()
+            .flatten()
+            .flat_map(|part| [Element::gap(BETWEEN), part])
+            .skip(1)
+            .collect();
+
+        Element::stacked(vec![
+            Element::around(AROUND, AROUND, Element::stacked(body)),
+            Part::Footed(foot(seen)).into(),
+        ])
+    }
+
+    fn tiles(&self, seen: &Seen<'_>) -> Vec<Element<Message>> {
+        let antennas = antennas(seen);
+        let network_tile = match antennas.wifi {
+            Some(is_on) => Some(self.wifi_tile(is_on, seen.network)),
+            None => seen.network.map(cable_tile),
+        };
+        let bluetooth = seen.teeth.state().map(|_| bluetooth_tile(seen.teeth));
+        let tunnels = antennas.wifi.and_then(|_| tunnels_tile(seen.air));
+        let aeroplane = antennas.are_any().then(|| {
+            let is_on = self.flight.is_on(antennas);
+
+            toggle(
+                Icon::Airplane,
+                "Aeroplane",
+                said_of(is_on),
+                is_on,
+                Some(Message::Quick(Asked::Fly(!is_on))),
+                None,
+            )
+        });
+        let is_warmed = seen.night != Night::Off;
+        let night = toggle(
+            Icon::Moon,
+            "Night light",
+            seen.night.about(),
+            is_warmed,
+            Some(Message::Quick(Asked::Warm(!is_warmed))),
+            None,
+        );
+        let quiet = toggle(
+            Icon::Hushed,
+            "Do not disturb",
+            said_of(seen.is_quiet),
+            seen.is_quiet,
+            Some(Message::Quiet(!seen.is_quiet)),
+            None,
+        );
+
+        [
+            network_tile,
+            bluetooth,
+            tunnels,
+            aeroplane,
+            Some(night),
+            Some(quiet),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    fn wifi_tile(&self, is_on: bool, network: Option<&Network>) -> Element<Message> {
+        let turning = self.wifi_wanted.filter(|wanted| *wanted != is_on);
+        let about = match (turning, is_on, network) {
+            (Some(true), ..) => "Turning on…".to_owned(),
+            (Some(false), ..) => "Turning off…".to_owned(),
+            (None, false, _) => "Off".to_owned(),
+            (None, true, Some(network)) => about_the_wifi(network),
+            (None, true, None) => "On".to_owned(),
+        };
+        let icon = if is_on { Icon::Strong } else { Icon::Cut };
+
+        toggle(
+            icon,
+            "Wi-Fi",
+            about,
+            is_on,
+            Some(Message::Quick(Asked::TurnWifi(!is_on))),
+            Some(Message::Quick(Asked::Go(Page::Wifi))),
+        )
+    }
+
+    fn sliders(&self, seen: &Seen<'_>) -> Option<Element<Message>> {
+        let volume = seen.sound.and_then(Sound::output).map(|output| {
+            let of = Of::Output(output.index);
+            let told = if output.is_muted {
+                "Make it heard"
+            } else {
+                "Mute"
+            };
+
+            Part::Slider(Slider {
+                key: "volume".to_owned(),
+                lead: Lead::Press {
+                    icon: sound::icon_of(output.share, output.is_muted),
+                    means: Some(Message::Sound(sound::Asked::Mute(of))),
+                    told: told.to_owned(),
+                },
+                number: sound::number_of(output.share),
+                said: sound::percent(output.share),
+                is_muted: output.is_muted,
+                slid: Rc::new(move |share| Message::Sound(sound::Asked::Put(of, share as f32))),
+                end: Some((
+                    Icon::Right,
+                    Message::Quick(Asked::Go(Page::Sound)),
+                    "Sound".to_owned(),
+                )),
+                keeps_room: true,
+            })
+            .into()
+        });
+        let brightness = self.brightness.as_ref().map(|brightness| {
+            let share = brightness.share();
+
+            Part::Slider(Slider {
+                key: "brightness".to_owned(),
+                lead: Lead::Press {
+                    icon: Icon::Sun,
+                    means: None,
+                    told: String::new(),
+                },
+                number: sound::number_of(share),
+                said: sound::percent(share),
+                is_muted: false,
+                slid: Rc::new(|share| Message::Quick(Asked::Brighten(share as f32))),
+                end: None,
+                keeps_room: volume.is_some(),
+            })
+            .into()
+        });
+        let both: Vec<Element<Message>> = volume.into_iter().chain(brightness).collect();
+
+        (!both.is_empty()).then(|| Element::stacked(both))
+    }
+}
+
+pub fn antennas(seen: &Seen<'_>) -> Antennas {
+    let radios = seen
+        .network
+        .map(|network| network.radios)
+        .unwrap_or_default();
+
+    Antennas {
+        wifi: radios.wifi,
+        bluetooth: seen.teeth.state().map(|state| state.is_on),
+        broadband: radios.broadband,
+    }
+}
+
+fn arriving(name: &'static str, page: Element<Message>) -> Element<Message> {
+    Part::Arriving(name, page).into()
+}
+
+fn toggle(
+    icon: Icon,
+    name: &str,
+    about: impl Into<String>,
+    is_on: bool,
+    means: Option<Message>,
+    deeper: Option<Message>,
+) -> Element<Message> {
+    Part::Switch(Switch {
+        icon,
+        name: name.to_owned(),
+        about: about.into(),
+        is_on,
+        means,
+        deeper,
+    })
+    .into()
+}
+
+const fn said_of(is_on: bool) -> &'static str {
+    if is_on { "On" } else { "Off" }
+}
+
+fn about_the_wifi(network: &Network) -> String {
+    match network.link {
+        Link::Wireless { .. } if !network.name.is_empty() => network.name.clone(),
+        Link::Joining => "Connecting…".to_owned(),
+        _ => "Not connected".to_owned(),
+    }
+}
+
+fn cable_tile(network: &Network) -> Element<Message> {
+    let is_wired = network.link == Link::Wired;
+    let about = match network.link {
+        Link::Wired => "By cable".to_owned(),
+        Link::Joining => "Connecting…".to_owned(),
+        Link::Cut | Link::Wireless { .. } => "Not connected".to_owned(),
+    };
+    let go = Message::Quick(Asked::Go(Page::Tunnels));
+
+    toggle(
+        Icon::Cable,
+        "Network",
+        about,
+        is_wired,
+        Some(go.clone()),
+        Some(go),
+    )
+}
+
+fn bluetooth_tile(teeth: &Teeth) -> Element<Message> {
+    let is_on = teeth.state().is_some_and(|state| state.is_on);
+    let joined = teeth
+        .state()
+        .and_then(|state| state.peers.iter().find(|peer| peer.is_joined));
+    let about = match teeth.turning().filter(|wanted| *wanted != is_on) {
+        Some(true) => "Turning on…".to_owned(),
+        Some(false) => "Turning off…".to_owned(),
+        None if !is_on => "Off".to_owned(),
+        None => joined.map_or_else(|| "On".to_owned(), |peer| peer.name.clone()),
+    };
+    let icon = if is_on {
+        Icon::Bluetooth
+    } else {
+        Icon::NoBluetooth
+    };
+
+    toggle(
+        icon,
+        "Bluetooth",
+        about,
+        is_on,
+        Some(Message::Bluetooth(bluetooth::Asked::Turn(!is_on))),
+        Some(Message::Quick(Asked::Go(Page::Bluetooth))),
+    )
+}
+
+fn tunnels_tile(air: &Air) -> Option<Element<Message>> {
+    let tunnels = &air.around()?.tunnels;
+    let open = tunnels.iter().find(|tunnel| tunnel.is_open);
+    let only = (tunnels.len() == 1).then(|| tunnels.first()).flatten();
+    let go = Message::Quick(Asked::Go(Page::Tunnels));
+    let means = open.or(only).map_or_else(
+        || go.clone(),
+        |tunnel| Message::Network(network::Asked::Turned(Box::new(tunnel.clone()))),
+    );
+    let about = open.map_or_else(|| "Off".to_owned(), |tunnel| tunnel.name.clone());
+
+    (!tunnels.is_empty()).then(|| {
+        toggle(
+            Icon::Shield,
+            "VPN",
+            about,
+            open.is_some(),
+            Some(means),
+            Some(go),
+        )
+    })
+}
+
+fn listening(sound: Option<&Sound>) -> Option<Element<Message>> {
+    let sound = sound?;
+    let first = sound.listeners.first()?;
+    let input = sound
+        .inputs
+        .iter()
+        .find(|input| input.index == first.input)?;
+    let others = sound.listeners.len() - 1;
+    let who = match others {
+        0 => first.program.clone(),
+        1 => format!("{} and 1 more", first.program),
+        _ => format!("{} and {others} more", first.program),
+    };
+    let (icon, text, press) = if input.is_muted {
+        (
+            Icon::MicrophoneOff,
+            format!("{who} cannot hear you"),
+            "Unmute",
+        )
+    } else {
+        let verb = if others == 0 { "is" } else { "are" };
+
+        (
+            Icon::Microphone,
+            format!("{who} {verb} using the microphone"),
+            "Mute",
+        )
+    };
+
+    Some(
+        Part::Heed(Heed {
+            icon,
+            text,
+            press: Some((
+                press.to_owned(),
+                Message::Sound(sound::Asked::Mute(Of::Input(input.index))),
+            )),
+        })
+        .into(),
+    )
+}
+
+fn foot(seen: &Seen<'_>) -> Element<Message> {
+    let power = || Message::Quick(Asked::Go(Page::Power));
+    let battery = seen.battery.map(|battery| {
+        let (icon, tone) = power::sign_in_the_foot(battery);
+
+        Part::Chip(Chip {
+            icon: Some(icon),
+            is_flat: true,
+            tone,
+            ..Chip::of(power::told_in_the_foot(battery), power())
+        })
+        .into()
+    });
+    let profile = seen
+        .profiles
+        .filter(|profiles| !profiles.offered.is_empty())
+        .map(|profiles| {
+            Part::Chip(Chip {
+                after: Some(Icon::Right),
+                ..Chip::of(PowerProfiles::label_of(&profiles.active), power())
+            })
+            .into()
+        });
+    let settings = Element::icon(Icon::Settings, Some(Message::OpenTheSettings("")));
+
+    Element::row(
+        battery
+            .into_iter()
+            .chain([Element::Spread])
+            .chain(profile)
+            .chain([settings.told("Settings")])
+            .collect(),
+    )
+}
+
+fn dimmer() -> Sender<Brightness> {
+    let (says, asked) = channel::<Brightness>();
+
+    thread::spawn(move || {
+        while let Ok(first) = asked.recv() {
+            let latest = asked.try_iter().last().unwrap_or(first);
+
+            if let Err(error) = latest.put() {
+                eprintln!("vde-panel: the screen stays as bright as it was: {error}");
+            }
+        }
+    });
+
+    says
+}
+
+pub fn tick_every_second(post: Post<Message>, goes_on: Arc<AtomicBool>) {
+    const A_SECOND: Duration = Duration::from_secs(1);
+
+    thread::spawn(move || {
+        while goes_on.load(Ordering::Relaxed) {
+            thread::sleep(A_SECOND);
+
+            let is_wanted = goes_on.load(Ordering::Relaxed);
+
+            if !is_wanted || !post.send(Message::Quick(Asked::Tick)) {
+                break;
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use jiff::civil::date;
+    use vde_connections::{
+        bluetooth::{self, Teeth},
+        network::Air,
+        sound,
+    };
+    use vde_dates::Dates;
+    use vde_status::{
+        Bluetooth, Brightness, Device, Link, Listener, Network, Of, Playing, Radios, Sound,
+        Timeline, Told,
+    };
+    use vde_toolkit::{
+        Element, Quick as Part,
+        config::{Hours, NightLight, When},
+        widgets::Icon,
+    };
+
+    use super::{Asked, Night, Page, Quick, Seen, listening};
+    use crate::Message;
+
+    struct Computer {
+        sound: Option<Sound>,
+        network: Option<Network>,
+        air: Air,
+        teeth: Teeth,
+        playing: Vec<Playing>,
+        now: Instant,
+    }
+
+    impl Computer {
+        fn bare() -> Self {
+            Self {
+                sound: None,
+                network: None,
+                air: Air::default(),
+                teeth: Teeth::default(),
+                playing: Vec::new(),
+                now: Instant::now(),
+            }
+        }
+
+        fn seen(&self) -> Seen<'_> {
+            Seen {
+                sound: self.sound.as_ref(),
+                network: self.network.as_ref(),
+                battery: None,
+                profiles: None,
+                air: &self.air,
+                teeth: &self.teeth,
+                playing: &self.playing,
+                faces: None,
+                is_quiet: false,
+                night: Night::Off,
+                now: self.now,
+            }
+        }
+    }
+
+    fn network(link: Link, name: &str, wifi: Option<bool>) -> Network {
+        Network {
+            link,
+            name: name.to_owned(),
+            reaches_the_internet: true,
+            radios: Radios {
+                wifi,
+                broadband: None,
+            },
+        }
+    }
+
+    fn microphone(is_muted: bool, listeners: &[&str]) -> Sound {
+        Sound {
+            inputs: vec![Device {
+                index: 10,
+                name: "Built-in microphone".to_owned(),
+                is_muted,
+                ..Device::default()
+            }],
+            listeners: listeners
+                .iter()
+                .map(|program| Listener {
+                    program: (*program).to_owned(),
+                    icon: None,
+                    input: 10,
+                })
+                .collect(),
+            ..Sound::default()
+        }
+    }
+
+    fn tiles(quick: &Quick, computer: &Computer) -> Vec<(String, String, bool)> {
+        quick
+            .tiles(&computer.seen())
+            .iter()
+            .filter_map(|tile| match tile {
+                Element::Quick(part) => match &**part {
+                    Part::Switch(toggle) => Some((
+                        toggle.name.clone(),
+                        toggle.about.clone(),
+                        toggle.deeper.is_some(),
+                    )),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn parts<'a>(element: &'a Element<Message>, into: &mut Vec<&'a Part<Message>>) {
+        match element {
+            Element::Quick(part) => {
+                into.push(part);
+
+                match &**part {
+                    Part::Boxed(inner) | Part::Footed(inner) | Part::Arriving(_, inner) => {
+                        parts(inner, into);
+                    }
+                    _ => {}
+                }
+            }
+
+            Element::Several(_, inner) => {
+                for element in inner {
+                    parts(element, into);
+                }
+            }
+
+            Element::Around(_, inner) | Element::Middle(inner) | Element::AtMost(_, inner) => {
+                parts(inner, into);
+            }
+
+            _ => {}
+        }
+    }
+
+    fn position(quick: &Quick, computer: &Computer) -> (String, String, Option<Message>) {
+        let leaf = quick.leaf(&computer.seen());
+        let mut found = Vec::new();
+
+        parts(&leaf.view, &mut found);
+
+        found
+            .iter()
+            .find_map(|part| match part {
+                Part::Seek(seek) => Some((
+                    seek.gone.clone(),
+                    seek.whole.clone(),
+                    seek.sought.as_ref().map(|sought| sought(0.5)),
+                )),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    fn paused_song(now: Instant) -> Playing {
+        Playing {
+            player: "org.mpris.MediaPlayer2.music".to_owned(),
+            program: "Music".to_owned(),
+            title: "Volare".to_owned(),
+            timeline: Some(Timeline::of(
+                Duration::from_secs(240),
+                Duration::from_secs(30),
+                now,
+                Some("/track/1"),
+            )),
+            ..Playing::default()
+        }
+    }
+
+    #[test]
+    fn a_tile_is_shown_only_for_what_the_computer_has() {
+        let quick = Quick::default();
+        let mut computer = Computer::bare();
+
+        assert_eq!(
+            tiles(&quick, &computer),
+            [
+                ("Night light".to_owned(), "Off".to_owned(), false),
+                ("Do not disturb".to_owned(), "Off".to_owned(), false)
+            ]
+        );
+
+        computer.network = Some(network(Link::Wired, "Office", None));
+
+        let names = |computer: &Computer| -> Vec<String> {
+            tiles(&quick, computer)
+                .into_iter()
+                .map(|(name, ..)| name)
+                .collect()
+        };
+
+        assert_eq!(
+            names(&computer),
+            ["Network", "Night light", "Do not disturb"]
+        );
+
+        computer.network = Some(network(Link::Cut, "", Some(true)));
+
+        assert_eq!(
+            names(&computer),
+            ["Wi-Fi", "Aeroplane", "Night light", "Do not disturb"]
+        );
+
+        let mut bluetooth = Bluetooth::default();
+
+        bluetooth.is_on = true;
+        computer
+            .teeth
+            .take(bluetooth::Asked::Heard(Told::State(Some(bluetooth))));
+
+        assert_eq!(
+            names(&computer),
+            [
+                "Wi-Fi",
+                "Bluetooth",
+                "Aeroplane",
+                "Night light",
+                "Do not disturb"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_night_light_says_when_the_screens_turn_warm_and_when_they_stop() {
+        let night_light = NightLight {
+            is_on: true,
+            ..NightLight::default()
+        };
+        let dates = Dates::of_the_person(Hours::TwentyFour);
+        let about_at = |night_light: &NightLight, hour| {
+            let now = date(2026, 3, 2).at(hour, 30, 0, 0).in_tz("UTC").unwrap();
+
+            Night::of(night_light, None, &dates, &now).about()
+        };
+        let always = NightLight {
+            when: When::Always,
+            ..night_light
+        };
+
+        assert_eq!(about_at(&night_light, 12), "From 20:00");
+        assert_eq!(about_at(&night_light, 23), "Until 07:00");
+        assert_eq!(about_at(&always, 12), "On");
+        assert_eq!(about_at(&NightLight::default(), 23), "Off");
+    }
+
+    #[test]
+    fn sliders_are_left_out_where_there_is_no_sound_and_no_backlight() {
+        let mut quick = Quick::default();
+        let computer = Computer::bare();
+
+        assert!(quick.sliders(&computer.seen()).is_none());
+
+        quick.lit(Some(Brightness::of(0.4)));
+
+        assert!(quick.sliders(&computer.seen()).is_some());
+    }
+
+    #[test]
+    fn a_program_using_the_microphone_is_named_and_can_be_muted() {
+        let told = |sound: &Sound| {
+            let Some(Element::Quick(part)) = listening(Some(sound)) else {
+                return None;
+            };
+            let Part::Heed(heed) = *part else {
+                return None;
+            };
+            let (press, means) = heed.press?;
+            let mutes_it = matches!(means, Message::Sound(sound::Asked::Mute(Of::Input(10))));
+
+            mutes_it.then_some((heed.icon, heed.text, press))
+        };
+
+        assert!(listening(Some(&microphone(false, &[]))).is_none());
+        assert_eq!(
+            told(&microphone(false, &["Chat"])),
+            Some((
+                Icon::Microphone,
+                "Chat is using the microphone".to_owned(),
+                "Mute".to_owned()
+            ))
+        );
+        assert_eq!(
+            told(&microphone(true, &["Chat", "Recorder"])),
+            Some((
+                Icon::MicrophoneOff,
+                "Chat and 1 more cannot hear you".to_owned(),
+                "Unmute".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn the_position_dragged_to_is_shown_before_the_player_answers() {
+        let mut quick = Quick::default();
+        let mut computer = Computer::bare();
+
+        computer.playing = vec![paused_song(computer.now)];
+
+        let (gone, whole, asked) = position(&quick, &computer);
+
+        assert_eq!((gone.as_str(), whole.as_str()), ("0:30", "4:00"));
+
+        let Some(Message::Quick(Asked::Seek(player, to))) = asked else {
+            panic!("dragging asks for nothing");
+        };
+
+        assert_eq!(player, "org.mpris.MediaPlayer2.music");
+        assert_eq!(to, Duration::from_secs(120));
+
+        computer.now += Duration::from_secs(1);
+        quick.sought(player, to, computer.now);
+
+        assert_eq!(position(&quick, &computer).0, "2:00");
+    }
+
+    #[test]
+    fn closing_goes_back_to_the_first_page_and_folds_everything_up() {
+        let mut quick = Quick::default();
+
+        quick.go(Page::Sound);
+        quick.unfold(Some(sound::Fold::Inputs));
+        quick.close();
+
+        assert_eq!(quick.page, Page::Home);
+        assert_eq!(quick.unfolded, None);
+    }
+}

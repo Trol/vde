@@ -1,8 +1,8 @@
-use vde_connections::{bluetooth, network, sound};
+use vde_connections::{network, sound};
 use vde_status::{Battery, Device, Link, Mixer, Network, Power, PowerProfiles, Profiles, Sound};
-use vde_toolkit::{Element, Post, Sign, Tone, widgets::Icon};
+use vde_toolkit::{Element, Post, Quick, Sign, Tone, widgets::Icon};
 
-use crate::{Message, missed, power};
+use crate::{Message, missed, quick};
 
 const A_NOTCH: f32 = 0.05;
 
@@ -83,66 +83,124 @@ impl Status {
     pub fn signs(
         &self,
         of_the_screens: [Option<(Sign<Message>, String)>; 2],
+        of_the_music: Option<Element<Message>>,
         bluetooth: Option<(Sign<Message>, String)>,
         missed: Option<(Sign<Message>, String)>,
-        are_brief: bool,
+        are_upright: bool,
     ) -> Vec<Element<Message>> {
         let [film, lit] = of_the_screens;
+        let told = |(sign, told): (Sign<Message>, String)| {
+            let text = if are_upright {
+                String::new()
+            } else {
+                sign.text
+            };
 
-        [
-            film.map(|(sign, told)| (None, sign, told)),
-            lit.map(|(sign, told)| (None, sign, told)),
-            bluetooth.map(|(sign, told)| (Some(bluetooth::NAME), sign, told)),
-            self.network.as_ref().map(|network| {
-                (
-                    Some(network::NAME),
-                    sign_of_the_network(network),
-                    told_of_the_network(network),
-                )
-            }),
-            self.sound.as_ref().and_then(Sound::output).map(|output| {
-                (
-                    Some(sound::NAME),
-                    sign_of_the_sound(output),
-                    told_of_the_sound(output),
-                )
-            }),
-            self.power_sign(),
-            missed.map(|(sign, told)| (Some(missed::NAME), sign, told)),
-        ]
-        .into_iter()
-        .flatten()
-        .map(|(leaf, sign, told)| {
-            let text = if are_brief { String::new() } else { sign.text };
+            Element::Sign(Sign { text, ..sign }).told(told)
+        };
+        let of_the_screens = [film, lit].into_iter().flatten().map(told);
+        let missed = missed.map(|missed| told(missed).raises(missed::NAME));
 
-            let sign = Element::Sign(Sign { text, ..sign }).told(told);
-
-            match leaf {
-                Some(leaf) => sign.raises(leaf),
-                None => sign,
-            }
-        })
-        .collect()
+        of_the_screens
+            .chain(of_the_music)
+            .chain(self.sign_of_the_listener())
+            .chain([self.button(bluetooth, are_upright)])
+            .chain(missed)
+            .collect()
     }
 
-    fn power_sign(&self) -> Option<(Option<&'static str>, Sign<Message>, String)> {
+    fn button(
+        &self,
+        bluetooth: Option<(Sign<Message>, String)>,
+        are_upright: bool,
+    ) -> Element<Message> {
+        let network = self
+            .network
+            .as_ref()
+            .map(|network| (sign_of_the_network(network), told_of_the_network(network)));
+        let sound = self
+            .sound
+            .as_ref()
+            .and_then(Sound::output)
+            .map(|output| (sign_of_the_sound(output), told_of_the_sound(output)));
+        let power = self.power_sign();
+
+        let mut signs: Vec<(Sign<Message>, String)> = [bluetooth, network, sound, power]
+            .into_iter()
+            .flatten()
+            .collect();
+
+        if signs.is_empty() {
+            signs.push((Sign::of(Icon::Sliders), "Quick settings".to_owned()));
+        }
+
+        let signs = signs
+            .into_iter()
+            .map(|(sign, told)| {
+                let text = if are_upright {
+                    String::new()
+                } else {
+                    sign.text
+                };
+
+                Element::Sign(Sign { text, ..sign }).told(told)
+            })
+            .collect();
+        let held = if are_upright {
+            Element::column(signs)
+        } else {
+            Element::row(signs)
+        };
+
+        Element::from(Quick::Cluster(held)).raises(quick::NAME)
+    }
+
+    fn sign_of_the_listener(&self) -> Option<Element<Message>> {
+        let sound = self.sound.as_ref()?;
+        let listener = sound.listeners.first()?;
+        let is_muted = sound
+            .inputs
+            .iter()
+            .any(|input| input.index == listener.input && input.is_muted);
+        let (sign, told) = if is_muted {
+            let sign = Sign {
+                tone: Tone::Faint,
+                ..Sign::of(Icon::MicrophoneOff)
+            };
+
+            (sign, format!("{} cannot hear you", listener.program))
+        } else {
+            let sign = Sign {
+                tone: Tone::Warning,
+                ..Sign::of(Icon::Microphone)
+            };
+
+            (
+                sign,
+                format!("{} is using the microphone", listener.program),
+            )
+        };
+        let sign = Element::Sign(sign).told(told);
+        let sign = if is_muted {
+            sign
+        } else {
+            Quick::Warned(sign).into()
+        };
+
+        Some(sign.raises(quick::NAME))
+    }
+
+    fn power_sign(&self) -> Option<(Sign<Message>, String)> {
+        if let Some(battery) = self.battery {
+            return Some((sign_of_the_battery(battery), told_of_the_battery(battery)));
+        }
+
         let profiles = self
             .power_profiles
             .as_ref()
-            .filter(|profiles| !profiles.offered.is_empty());
-
-        if let Some(battery) = self.battery {
-            return Some((
-                profiles.map(|_| power::NAME),
-                sign_of_the_battery(battery),
-                told_of_the_battery(battery),
-            ));
-        }
-
-        let profiles = profiles?;
+            .filter(|profiles| !profiles.offered.is_empty())?;
 
         Some((
-            Some(power::NAME),
             Sign::of(Icon::Power),
             format!(
                 "Power profile: {}",
@@ -182,7 +240,7 @@ fn told_of_the_sound(sound: &Device) -> String {
     }
 }
 
-pub(crate) fn told_of_the_battery(battery: Battery) -> String {
+fn told_of_the_battery(battery: Battery) -> String {
     const MINUTE: u64 = 60;
 
     let share = percent(battery.share);
@@ -263,11 +321,10 @@ fn percent(share: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use vde_status::{Battery, Device, Link, Network, Power, PowerProfiles};
+    use vde_status::{Battery, Device, Link, Network, Power, PowerProfiles, Radios};
     use vde_toolkit::{Tone, widgets::Icon};
 
     use super::{News, Status, sign_of_the_battery, sign_of_the_network, sign_of_the_sound};
-    use crate::power;
 
     #[test]
     fn a_battery_warns_only_while_it_drains() {
@@ -318,6 +375,7 @@ mod tests {
                 link,
                 name: "Home".to_owned(),
                 reaches_the_internet,
+                radios: Radios::default(),
             });
 
             (sign.icon, sign.tone)
@@ -332,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn power_sign_raises_the_power_menu_only_when_profiles_are_offered() {
+    fn the_battery_and_the_profiles_are_told_by_one_sign_of_power() {
         let mut status = Status::default();
 
         assert!(status.power_sign().is_none());
@@ -343,23 +401,19 @@ mod tests {
             lasts: None,
         })));
 
-        assert_eq!(status.power_sign().map(|(leaf, ..)| leaf), Some(None));
+        assert_eq!(
+            status.power_sign().map(|(sign, _)| sign.icon),
+            Some(Icon::Half)
+        );
 
         status.hear(News::Profiles(Some(PowerProfiles {
             active: "balanced".to_owned(),
             offered: vec!["power-saver".to_owned(), "balanced".to_owned()],
         })));
-
-        assert_eq!(
-            status.power_sign().map(|(leaf, ..)| leaf),
-            Some(Some(power::NAME))
-        );
-
         status.hear(News::Battery(None));
 
-        let (leaf, sign, told) = status.power_sign().unwrap();
+        let (sign, told) = status.power_sign().unwrap();
 
-        assert_eq!(leaf, Some(power::NAME));
         assert_eq!(sign.icon, Icon::Power);
         assert_eq!(told, "Power profile: Balanced");
     }

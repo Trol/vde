@@ -88,10 +88,13 @@ impl<A: App> Face<A> {
         let picked = match &mut self.over {
             None => return false,
 
-            Some(Over::Leaf(_)) => {
+            Some(Over::Leaf(open)) => {
                 let leaves = event.key == Key::Escape;
+                let back = leaves.then(|| self.app.backs_out(open.name)).flatten();
 
-                if leaves {
+                if let Some(back) = back {
+                    self.say(back, now);
+                } else if leaves {
                     self.leave_what_is_raised();
                 }
 

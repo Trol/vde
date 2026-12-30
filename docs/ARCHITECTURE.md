@@ -305,8 +305,16 @@ writes title bars, and those put away are among them, paler. A click or the keys
 button asks it to close, and one dragged onto a desktop goes there. Four fingers up open it and once more the
 menu, four fingers down leave.
 
-**What plays is told by the players themselves** (`org.mpris.MediaPlayer2`), above the loudness in the panel. The keys of a keyboard for
-it go to the one that plays, or to one that paused. A cover is shown where it lies in a file; none is fetched from the network.
+**The signs of the panel are one button**, which opens one surface with what plays, a tile for each radio, the night light and do not disturb,
+the loudness, the brightness, who is using the microphone and the battery. A tile is there only for what the computer has, and
+`vde-connections` gives the pages behind them, which are turned to within that surface. Aeroplane mode switches the radios one by
+one through NetworkManager and BlueZ and keeps in `$XDG_STATE_HOME/vde/aeroplane` which of them were on, so that the same ones
+come back, after a restart too.
+
+**What plays is told by the players themselves** (`org.mpris.MediaPlayer2`), at the top of that surface and in a small capsule
+of the panel. The keys of a keyboard for it go to the one that plays, or to one that paused. A position is never asked for again
+and again: it is worked out from what was last told and the time since, and drawn once a second only while it is in sight. A cover
+is shown where it lies in a file of bounded size in the places such files are written to; none is fetched from the network.
 
 **Emblems of programs lie in the panel** (`StatusNotifierItem`), which is also the watcher they ask for. One thread for all panels
 speaks with them and waits two seconds at most for any. Their menus are read before they are asked for, so that one opens at once;

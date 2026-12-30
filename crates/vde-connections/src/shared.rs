@@ -1,5 +1,7 @@
+use std::rc::Rc;
+
 use vde_toolkit::{
-    Element, Setting, Text, Tone,
+    Blank, Chip, Drawn, Element, Quick, Text, Tone,
     widgets::{Icon, Size},
 };
 
@@ -29,16 +31,63 @@ pub fn head<M>(name: &str, end: Option<Element<M>>) -> Element<M> {
     Element::row([title, Element::Spread].into_iter().chain(end).collect())
 }
 
-pub fn turned<M>(is_on: bool, means: M) -> Element<M> {
-    Element::setting(
-        "",
-        "",
-        Setting::Switch {
-            is_on,
-            turned: means,
-        },
-        None,
-    )
+pub fn framed<M: Clone>(
+    parts: Vec<Element<M>>,
+    link: impl Into<String>,
+    settings: M,
+) -> Element<M> {
+    const AROUND: f32 = 8.0;
+
+    let settings = Chip {
+        icon: Some(Icon::Settings),
+        is_flat: true,
+        ..Chip::of(link, settings)
+    };
+    let foot = Element::row(vec![Quick::Chip(settings).into(), Element::Spread]);
+
+    Element::stacked(vec![
+        Element::around(AROUND, AROUND, Element::close(parts)),
+        Quick::Footed(foot).into(),
+    ])
+}
+
+pub fn said<M>(text: impl Into<String>, tone: Tone) -> Element<M> {
+    let prose = Element::Prose(Text {
+        text: text.into(),
+        size: Size::Small,
+        tone,
+        is_bold: false,
+    });
+    let said = if tone == Tone::Danger {
+        Element::beside(vec![trouble(), prose])
+    } else {
+        prose
+    };
+
+    Element::around(8.0, 4.0, said)
+}
+
+fn trouble<M>() -> Element<M> {
+    const SIDE: f32 = 15.0;
+
+    Element::Drawn(Drawn {
+        wide: Some(SIDE),
+        tall: SIDE,
+        draw: Rc::new(|within, on| {
+            let (ink, ground) = (on.wear.danger, on.wear.ground);
+
+            on.icon_within(within, SIDE, Icon::Trouble, ink, ground);
+        }),
+    })
+}
+
+pub fn blank<M>(icon: Icon, title: impl Into<String>, text: impl Into<String>) -> Element<M> {
+    Quick::Blank(Blank {
+        icon,
+        title: title.into(),
+        text: text.into(),
+    })
+    .into()
 }
 
 pub fn fixed<M>(wide: f32, inner: Element<M>) -> Element<M> {

@@ -1,9 +1,9 @@
 use std::{
-    env, fs, io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
-use crate::written::replaced;
+use crate::written::{replaced, state_file};
 
 const FILE: &str = "vde/notifiers";
 
@@ -14,15 +14,7 @@ pub struct Notifiers {
 
 impl Notifiers {
     pub fn place() -> Option<PathBuf> {
-        let absolute = |name| {
-            env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-        };
-
-        absolute("XDG_STATE_HOME")
-            .or_else(|| absolute("HOME").map(|home| home.join(".local/state")))
-            .map(|folder| folder.join(FILE))
+        state_file(FILE)
     }
 
     pub fn load() -> Self {

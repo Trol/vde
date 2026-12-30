@@ -147,6 +147,10 @@ pub trait App {
         false
     }
 
+    fn backs_out(&self, _leaf: &str) -> Option<Self::Message> {
+        None
+    }
+
     fn pointer(&self) -> &'static str {
         "crosshair"
     }

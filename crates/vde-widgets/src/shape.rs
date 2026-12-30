@@ -165,6 +165,19 @@ pub enum Icon {
     BatteryWarning,
     Send,
     MicrophoneOff,
+    Airplane,
+    NoBluetooth,
+    Eye,
+    EyeShut,
+    Leaf,
+    Scales,
+    Gauge,
+    Trouble,
+    Unshielded,
+    Playing,
+    Paused,
+    Backward,
+    Forward,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

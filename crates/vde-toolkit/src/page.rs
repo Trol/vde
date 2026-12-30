@@ -7,6 +7,7 @@ mod framed;
 mod news;
 mod offers;
 mod plates;
+mod quick;
 mod railed;
 mod sights;
 mod table;
@@ -271,6 +272,7 @@ struct Pen<'a, 'b, M> {
     is_in_a_table: bool,
     is_dimmed: bool,
     is_told_beside: bool,
+    is_clustered: bool,
     holds: Vec<u64>,
     cards: Vec<Carded<M>>,
     begins: Vec<(u64, M)>,
@@ -328,14 +330,8 @@ impl<M: Clone> Page<M> {
         look: &Look<'_>,
         on: &mut Sketch<'_>,
     ) -> Self {
-        let (beside, above) = if matches!(
-            root,
-            Element::Framed(_) | Element::Railed(_) | Element::Several(Way::Flush, _)
-        ) {
-            (0.0, 0.0)
-        } else {
-            (on.of(look.around.0), on.of(look.around.1))
-        };
+        let around = around_of(root, look.around);
+        let (beside, above) = (on.of(around.0), on.of(around.1));
         let width = (view.width - 2.0 * beside).max(1.0);
 
         let tall = tall(root, width, on.measure);
@@ -378,6 +374,7 @@ impl<M: Clone> Page<M> {
             is_in_a_table: false,
             is_dimmed: false,
             is_told_beside: false,
+            is_clustered: false,
             holds: Vec::new(),
             cards: Vec::new(),
             begins: Vec::new(),
@@ -887,6 +884,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Editor(editor) => self.draw_editor(editor, rect),
+            Element::Quick(quick) => self.draw_quick(quick, rect, who),
 
             Element::Lettered(lettered, inner) => {
                 self.target(
@@ -1524,10 +1522,16 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 
     fn draw_sign(&mut self, sign: &Sign<M>, rect: Rect, who: u64) {
-        let ink = self.colour_of(sign.tone);
+        let is_open = self.is_clustered && self.raises.is_some() && self.look.raised == self.raises;
+        let ink = if is_open && sign.tone == Tone::Plain {
+            self.on.wear.accent_ink
+        } else {
+            self.colour_of(sign.tone)
+        };
         let radius = self.on.of(RADIUS);
         let deed = self.deed_of(sign.means.as_ref(), sign.menu.as_ref());
-        let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
+        let is_pointed =
+            !self.is_clustered && !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
         let over = self.on.wear.raised;
 
         let behind = if is_pointed { over } else { self.behind };
@@ -2238,6 +2242,17 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 }
 
+pub fn around_of<M>(root: &Element<M>, around: (f32, f32)) -> (f32, f32) {
+    if matches!(
+        root,
+        Element::Framed(_) | Element::Railed(_) | Element::Several(Way::Flush, _)
+    ) {
+        (0.0, 0.0)
+    } else {
+        around
+    }
+}
+
 fn in_two_lines<'a>(name: &'a str, width: f32, measure: &Measure) -> (&'a str, &'a str) {
     const PARTS: [char; 5] = [' ', '-', '_', '.', ','];
 
@@ -2472,6 +2487,8 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Hollow(..)
         | Element::Pile(..)
         | Element::Parting => f32::MAX,
+
+        Element::Quick(quick) => quick::wide_of(quick, measure),
     }
 }
 
@@ -2614,6 +2631,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::BarButton(button) => tools::side_of_a_button(button, measure),
         Element::Zoom(_) => row(CONTROL),
         Element::Progress(_) => measure.of(2.0 * PROGRESS),
+        Element::Quick(quick) => quick::tall_of(quick, width, measure),
     }
 }
 
@@ -2738,6 +2756,7 @@ fn is_an_entry<M>(element: &Element<M>) -> bool {
 fn is_a_sign<M>(element: &Element<M>) -> bool {
     match element.bare() {
         Element::Middle(inner) => is_a_sign(inner),
+        Element::Quick(quick) => quick::is_a_sign(quick),
         bare => matches!(bare, Element::Sign(_) | Element::Quiet { .. }),
     }
 }

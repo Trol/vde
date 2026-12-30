@@ -8,6 +8,7 @@ use vde_widgets::{Entry, Icon, Measure, Number, Rect, Size, Sketch, TextField};
 use crate::{
     news::{Caption, Level, Lies, News},
     picking::Picks,
+    quick::Quick,
 };
 
 pub type Menus<M> = Rc<dyn Fn() -> Vec<Vec<Entry<M>>>>;
@@ -605,6 +606,7 @@ pub enum Element<M> {
     Afloat(Box<Self>, Vec<Afloat<M>>),
     Lettered(Lettered<M>, Box<Self>),
     Editor(Editor<M>),
+    Quick(Box<Quick<M>>),
     Progress(f32),
     Facts(Vec<(String, String)>),
     Copies(String, Box<Self>),
@@ -746,6 +748,7 @@ impl<M> fmt::Debug for Element<M> {
                 .field(inner)
                 .finish(),
             Self::Editor(editor) => named("Editor", &editor.key),
+            Self::Quick(quick) => named("Quick", quick.name()),
             Self::Progress(share) => formatter.debug_tuple("Progress").field(share).finish(),
             Self::Facts(facts) => formatter.debug_tuple("Facts").field(facts).finish(),
             Self::Copies(_, inner) => formatter.debug_tuple("Copies").field(inner).finish(),
@@ -1124,6 +1127,7 @@ impl<M> Element<M> {
             | Self::Strip(inner)
             | Self::Keyed(_, inner)
             | Self::Shuffled(.., inner) => inner.each_part(done),
+            Self::Quick(quick) => quick.each_inner(&mut |element| element.each_part(done)),
             _ => {}
         }
     }
@@ -1143,6 +1147,13 @@ impl<M> Element<M> {
                     done(ShownField::Plain(&reply.typing));
                 }
             }
+
+            Self::Quick(quick) => {
+                if let Quick::Password(password) = &**quick {
+                    done(ShownField::Secret(&password.typing));
+                }
+            }
+
             _ => {}
         });
     }

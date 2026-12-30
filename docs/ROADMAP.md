@@ -178,6 +178,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] Settings: passkeys and security keys: what is kept, taken away one by one, the PIN of a key set and changed, a key emptied, and fingers added.
 - [M] People who are not in `/etc/passwd`, such as those of `systemd-homed` or a company, unlock the session and are offered as administrators.
 - [M] The search does sums, runs a command, finds single settings and files, and locks, sleeps and turns off.
+- [M] What plays is shown and paused on the lock screen. The cover is a file another program wrote, so it must be read and made
+  small outside the process that takes the password, and only the title, the artist and the buttons may be given away.
 - [S] Pictures of the screen after a few seconds, only into the clipboard, and into a folder and a format one chooses.
 - [S] `vde-shot`: with or without the pointer, chosen in the tool before anything is taken, once the pointer can be captured apart from the screen.
 - [S] `vde-shot`: the window under the pointer tagged with its icon and name, and windows still found after a wait: `vde_windows_seen_v1` says neither title nor program,

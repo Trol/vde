@@ -25,11 +25,18 @@ pub enum Link {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Radios {
+    pub wifi: Option<bool>,
+    pub broadband: Option<bool>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Network {
     pub link: Link,
     pub name: String,
     pub reaches_the_internet: bool,
+    pub radios: Radios,
 }
 
 #[proxy(
@@ -46,6 +53,24 @@ trait Manager {
 
     #[zbus(property)]
     fn primary_connection(&self) -> zbus::Result<OwnedObjectPath>;
+
+    #[zbus(property)]
+    fn devices(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
+
+    #[zbus(property)]
+    fn wireless_enabled(&self) -> zbus::Result<bool>;
+
+    #[zbus(property)]
+    fn wwan_enabled(&self) -> zbus::Result<bool>;
+}
+
+#[proxy(
+    interface = "org.freedesktop.NetworkManager.Device",
+    default_service = "org.freedesktop.NetworkManager"
+)]
+trait Device {
+    #[zbus(property)]
+    fn device_type(&self) -> zbus::Result<u32>;
 }
 
 #[proxy(
@@ -98,6 +123,7 @@ impl Network {
             .build()
             .await?;
         let primary = manager.primary_connection().await?;
+        let radios = Radios::read(connection, &manager).await;
 
         if is_nothing(&primary) {
             return Ok(Self {
@@ -106,6 +132,7 @@ impl Network {
                 } else {
                     Link::Cut
                 },
+                radios,
                 ..Self::default()
             });
         }
@@ -135,7 +162,39 @@ impl Network {
             link,
             name: active.id().await?,
             reaches_the_internet: matches!(manager.connectivity().await?, ALL_OF_IT | NOT_LOOKED),
+            radios,
         })
+    }
+}
+
+impl Radios {
+    async fn read(connection: &Connection, manager: &ManagerProxy<'_>) -> Self {
+        const OF_THE_AIR: u32 = 2;
+        const A_MODEM: u32 = 8;
+
+        let mut kinds = Vec::new();
+
+        for device in manager.devices().await.unwrap_or_default() {
+            let builder = DeviceProxy::builder(connection)
+                .path(device)
+                .cache_properties(CacheProperties::No);
+            let Ok(device) = builder.build().await else {
+                continue;
+            };
+
+            kinds.extend(device.device_type().await.ok());
+        }
+
+        Self {
+            wifi: match kinds.contains(&OF_THE_AIR) {
+                true => manager.wireless_enabled().await.ok(),
+                false => None,
+            },
+            broadband: match kinds.contains(&A_MODEM) {
+                true => manager.wwan_enabled().await.ok(),
+                false => None,
+            },
+        }
     }
 }
 
@@ -188,10 +247,11 @@ mod tests {
 
     use zbus::{Connection, Guid, OwnedObjectPath, block_on, connection::Builder, interface};
 
-    use super::{Link, MANAGER_AT, Network};
+    use super::{Link, MANAGER_AT, Network, Radios};
 
     const JOINED_AT: &str = "/org/freedesktop/NetworkManager/ActiveConnection/3";
     const POINT_AT: &str = "/org/freedesktop/NetworkManager/AccessPoint/8";
+    const ANTENNA_AT: &str = "/org/freedesktop/NetworkManager/Devices/2";
 
     #[derive(Clone, Copy)]
     struct Told {
@@ -202,6 +262,7 @@ mod tests {
 
     struct Joined(&'static str);
     struct Point;
+    struct Antenna;
 
     #[interface(name = "org.freedesktop.NetworkManager")]
     impl Told {
@@ -218,6 +279,29 @@ mod tests {
         #[zbus(property)]
         fn primary_connection(&self) -> OwnedObjectPath {
             path(self.kind.map_or("/", |_| JOINED_AT))
+        }
+
+        #[zbus(property)]
+        fn devices(&self) -> Vec<OwnedObjectPath> {
+            vec![path(ANTENNA_AT)]
+        }
+
+        #[zbus(property)]
+        fn wireless_enabled(&self) -> bool {
+            true
+        }
+
+        #[zbus(property)]
+        fn wwan_enabled(&self) -> bool {
+            true
+        }
+    }
+
+    #[interface(name = "org.freedesktop.NetworkManager.Device")]
+    impl Antenna {
+        #[zbus(property)]
+        fn device_type(&self) -> u32 {
+            2
         }
     }
 
@@ -263,7 +347,8 @@ mod tests {
                 .p2p()
                 .serve_at(MANAGER_AT, told)
                 .serve_at(JOINED_AT, Joined(told.kind.unwrap_or_default()))
-                .serve_at(POINT_AT, Point);
+                .serve_at(POINT_AT, Point)
+                .serve_at(ANTENNA_AT, Antenna);
 
             block_on(served.build()).unwrap()
         });
@@ -287,6 +372,10 @@ mod tests {
                 link: Link::Wireless { strength: 63 },
                 name: "Home".to_owned(),
                 reaches_the_internet: true,
+                radios: Radios {
+                    wifi: Some(true),
+                    broadband: None,
+                },
             }
         );
     }

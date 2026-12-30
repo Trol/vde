@@ -1,49 +1,164 @@
-use vde_connections::{head, heading};
-use vde_status::{Battery, PowerProfiles};
-use vde_toolkit::{Element, End, Leaf, Plate, Tone, widgets::Icon};
+use vde_connections::framed;
+use vde_status::{Battery, Power, PowerProfiles};
+use vde_toolkit::{
+    Beside, Element, Quick, Row, RowEnd, Text, Title, Tone,
+    widgets::{Icon, Size},
+};
 
-use crate::{Message, status::told_of_the_battery};
+use crate::Message;
 
-pub const NAME: &str = "power";
-
-pub fn leaf(
+pub fn page(
     battery: Option<Battery>,
     profiles: Option<&PowerProfiles>,
+    back: Message,
     settings: Message,
-) -> Leaf<Message> {
-    const WIDE: f32 = 320.0;
-    const TALLEST: f32 = 420.0;
-
-    let mut parts = vec![head(
-        "Power",
-        Some(Element::link("Power settings", settings)),
-    )];
+) -> Element<Message> {
+    let title = Title {
+        name: "Power".to_owned(),
+        back: Some(back),
+        turned: None,
+    };
+    let mut parts = vec![Quick::Title(title).into()];
 
     if let Some(battery) = battery {
-        parts.push(Element::toned(told_of_the_battery(battery), Tone::Faint));
+        parts.push(Element::around(8.0, 0.0, charge(battery)));
     }
 
     if let Some(profiles) = profiles.filter(|profiles| !profiles.offered.is_empty()) {
-        parts.push(heading("Power profile"));
+        parts.push(Quick::Heading("Power profile".to_owned(), Beside::Nothing).into());
         parts.extend(profiles.offered.iter().map(|profile| {
             let is_chosen = *profile == profiles.active;
+            let (icon, about) = looks_of(profile);
 
-            Element::Plate(Plate {
+            Quick::Row(Row {
+                about: about.to_owned(),
                 end: if is_chosen {
-                    End::Icon(Icon::Check)
+                    RowEnd::Icon(Icon::Check)
                 } else {
-                    End::Nothing
+                    RowEnd::Nothing
                 },
                 is_chosen,
                 means: Some(Message::ChooseProfile(profile.clone())),
-                ..Plate::of(Icon::Power, PowerProfiles::label_of(profile))
+                ..Row::of(icon, PowerProfiles::label_of(profile))
             })
+            .into()
         }));
     }
 
-    Leaf {
-        view: Element::column(parts),
-        wide: WIDE,
-        tallest: TALLEST,
+    framed(parts, "Power settings", settings)
+}
+
+fn charge(battery: Battery) -> Element<Message> {
+    let share = Element::Text(Text {
+        text: percent(battery.share),
+        size: Size::Large,
+        tone: Tone::Plain,
+        is_bold: true,
+    });
+    let lasts = lasting(battery).map(|lasting| match battery.power {
+        Power::Drains => format!("{lasting} left"),
+        Power::Fills | Power::Rests => lasting,
+    });
+    let beside = Element::Text(Text {
+        text: lasts.unwrap_or_default(),
+        size: Size::Small,
+        tone: Tone::Faint,
+        is_bold: false,
+    });
+
+    Element::close(vec![
+        Element::row(vec![share, Element::Spread, beside]),
+        Element::Progress(battery.share),
+    ])
+}
+
+fn looks_of(profile: &str) -> (Icon, &'static str) {
+    match profile {
+        "power-saver" => (Icon::Leaf, "Longer on battery"),
+        "performance" => (Icon::Gauge, "Faster, warmer, shorter"),
+        "balanced" => (Icon::Scales, "As usual"),
+        _ => (Icon::Power, ""),
+    }
+}
+
+fn percent(share: f32) -> String {
+    format!("{:.0} %", share * 100.0)
+}
+
+fn lasting(battery: Battery) -> Option<String> {
+    const MINUTE: u64 = 60;
+
+    let minutes = battery.lasts?.as_secs() / MINUTE;
+    let (hours, minutes) = (minutes / MINUTE, minutes % MINUTE);
+    let lasting = if hours == 0 {
+        format!("{minutes} min")
+    } else {
+        format!("{hours} h {minutes} min")
+    };
+
+    Some(match battery.power {
+        Power::Fills => format!("full in {lasting}"),
+        Power::Drains | Power::Rests => lasting,
+    })
+}
+
+pub fn told_in_the_foot(battery: Battery) -> String {
+    let share = percent(battery.share);
+
+    match (battery.power, lasting(battery)) {
+        (Power::Rests, _) | (Power::Drains, None) => share,
+        (Power::Fills, None) => format!("{share} · charging"),
+        (_, Some(lasting)) => format!("{share} · {lasting}"),
+    }
+}
+
+pub fn sign_in_the_foot(battery: Battery) -> (Icon, Tone) {
+    const LOW: f32 = 0.1;
+
+    match battery.power {
+        Power::Fills => (Icon::Charging, Tone::Plain),
+        Power::Drains if battery.share <= LOW => (Icon::BatteryWarning, Tone::Danger),
+        Power::Drains | Power::Rests => (Icon::Full, Tone::Plain),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use vde_status::{Battery, Power};
+    use vde_toolkit::{Tone, widgets::Icon};
+
+    use super::{sign_in_the_foot, told_in_the_foot};
+
+    #[test]
+    fn the_foot_tells_the_charge_and_how_long_it_lasts() {
+        let battery = |share, power, minutes: Option<u64>| Battery {
+            share,
+            power,
+            lasts: minutes.map(|minutes| Duration::from_secs(minutes * 60)),
+        };
+
+        assert_eq!(
+            told_in_the_foot(battery(0.68, Power::Drains, Some(220))),
+            "68 % · 3 h 40 min"
+        );
+        assert_eq!(
+            told_in_the_foot(battery(0.08, Power::Drains, Some(14))),
+            "8 % · 14 min"
+        );
+        assert_eq!(
+            told_in_the_foot(battery(0.5, Power::Fills, Some(40))),
+            "50 % · full in 40 min"
+        );
+        assert_eq!(told_in_the_foot(battery(1.0, Power::Rests, None)), "100 %");
+        assert_eq!(
+            sign_in_the_foot(battery(0.08, Power::Drains, None)),
+            (Icon::BatteryWarning, Tone::Danger)
+        );
+        assert_eq!(
+            sign_in_the_foot(battery(0.08, Power::Fills, None)),
+            (Icon::Charging, Tone::Plain)
+        );
     }
 }

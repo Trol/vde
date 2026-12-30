@@ -8,7 +8,7 @@ use super::{Face, Over};
 use crate::{
     app::{App, Place},
     element::{Element, Leaf},
-    page::{Deed, Look, Page, ground_of_cards},
+    page::{Deed, Look, Page, around_of, ground_of_cards},
 };
 
 const AROUND_A_LEAF: f32 = 14.0;
@@ -449,7 +449,7 @@ impl<A: App> Face<A> {
     }
 
     fn card_of(&self, open: &Open<A::Message>) -> Rect {
-        let around = self.around_a_leaf(open.name);
+        let around = around_of(&open.leaf.view, self.around_a_leaf(open.name));
         let measure = self.measure_for_what_is_raised();
         let width = measure.of(open.leaf.wide).round();
         let tallest = measure.of(open.leaf.tallest);
