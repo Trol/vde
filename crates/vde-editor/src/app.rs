@@ -2213,6 +2213,13 @@ impl App for Editor {
             );
         }
 
+        if matches!(self.sheet().state, State::Asking { .. }) {
+            commands.push(
+                new(Icon::Open, common::open(), Message::OpenInTheChosen)
+                    .on(Chord::new(Modifiers::NONE, Key::Enter)),
+            );
+        }
+
         commands
     }
 
