@@ -4,7 +4,7 @@ use vde_core::Rect;
 use vde_input::{Gesture, Input};
 
 use super::{Desk, LEFT};
-use crate::shell::{Fill, Laid};
+use crate::shell::{Fill, Laid, Subject};
 
 const ESCAPE: u16 = 1;
 const LEFT_ARROW: u16 = 105;
@@ -14,7 +14,7 @@ const OPENED: Duration = Duration::from_secs(1);
 impl Desk {
     pub fn pictures(&self) -> Vec<Rect> {
         self.shell
-            .laid(None)
+            .laid(Subject::AllAsItMoves)
             .into_iter()
             .filter_map(|laid| match laid {
                 Laid::Picture(placed) => Some(placed.area),
@@ -25,7 +25,7 @@ impl Desk {
 
     pub fn plates(&self, wanted: impl Fn(Fill) -> bool) -> Vec<Rect> {
         self.shell
-            .laid(None)
+            .laid(Subject::AllAsItMoves)
             .into_iter()
             .filter_map(|laid| match laid {
                 Laid::Plate(plate) if wanted(plate.fill) => Some(plate.area),
@@ -108,7 +108,7 @@ fn many_desks_on_a_narrow_screen_do_not_panic_from_above() {
     desk.shell.show_all_windows_or_not();
     desk.shell.time_is(OPENED);
 
-    assert!(!desk.shell.laid(None).is_empty());
+    assert!(!desk.shell.laid(Subject::AllAsItMoves).is_empty());
 }
 
 #[test]

@@ -12,6 +12,8 @@ use vde_core::{Picture, Size};
 use vde_programs::{Dress, FOLDER, Mimes, Shelf};
 use vde_work::is_far_away;
 
+use crate::files::Kinds;
+
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum Wanted {
     Icon {
@@ -97,7 +99,7 @@ impl Kept {
 
 impl Pictures {
     pub fn drawn_by(
-        mimes: &Arc<Mimes>,
+        mimes: &Arc<Kinds>,
         told: impl Fn(Wanted, Option<Picture>) -> bool + Clone + Send + 'static,
     ) -> Self {
         const PAINTERS: [Painter; 4] = [

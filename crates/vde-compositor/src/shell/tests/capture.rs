@@ -26,6 +26,7 @@ use wayland_protocols_wlr::screencopy::v1::client::{
 };
 
 use super::{Desk, Heard, PLAIN, Program, screen, watcher::watching};
+use crate::shell::Subject;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Taken {
@@ -269,6 +270,41 @@ fn a_buffer_of_another_size_is_refused_and_a_session_ends_with_its_screen() {
 }
 
 #[test]
+fn the_first_picture_shows_what_is_there_at_rest_and_a_film_goes_on_as_it_moves() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    program.opened(&mut desk, 400, 300);
+
+    let mut filming = desk.enter();
+
+    let session = filming.session_of_the_screen();
+
+    desk.talk(&mut filming);
+
+    for subject in [Subject::AllAtRest, Subject::AllAsItMoves] {
+        let frame = filming.capture(&session, (1000, 800));
+
+        desk.talk(&mut filming);
+        program.opened(&mut desk, 200, 200);
+        desk.shell.was_stale(Duration::ZERO);
+
+        let due = desk.shell.captures_due("DP-1");
+
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].view.subject, subject);
+
+        for capture in due {
+            capture.was_taken(Duration::from_secs(1));
+        }
+
+        frame.destroy();
+        desk.talk(&mut filming);
+    }
+}
+
+#[test]
 fn a_window_is_listed_and_captured_alone_wherever_it_lies() {
     let mut desk = Desk::new();
 
@@ -298,7 +334,7 @@ fn a_window_is_listed_and_captured_alone_wherever_it_lies() {
     let due = desk.shell.captures_due("DP-1");
 
     assert_eq!(due.len(), 1);
-    assert_eq!(desk.shell.placed_of(due[0].view.only).len(), 1);
+    assert_eq!(desk.shell.placed_of(due[0].view.subject).len(), 1);
 }
 
 #[test]

@@ -4,7 +4,7 @@ use std::{
     ffi::OsString,
     path::{Component, Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, LazyLock},
     thread,
     time::Instant,
 };
@@ -62,8 +62,11 @@ pub enum Arranging {
     ColumnWide(Detail, Option<f32>),
 }
 
+pub type Kinds = LazyLock<Mimes>;
+
 #[derive(Clone, Debug)]
 pub enum Message {
+    Begun(Orders),
     Go(PathBuf),
     GoInATab(PathBuf),
     Step(Step),
@@ -121,7 +124,7 @@ pub struct Files {
     pub drive: Option<drive::Shown>,
     pub text: f32,
     pub dates: Dates,
-    pub mimes: Arc<Mimes>,
+    pub mimes: Arc<Kinds>,
     pub openers: Arc<Openers>,
     pub usual_kept_in: Option<PathBuf>,
     pub pictures: Rc<Pictures>,
@@ -168,7 +171,7 @@ impl Files {
             drive: None,
             text: 1.0,
             dates: Dates::default(),
-            mimes: Arc::new(Mimes::load()),
+            mimes: Arc::new(LazyLock::new(Mimes::load)),
             openers: Arc::default(),
             usual_kept_in: None,
             pictures: Rc::default(),
@@ -231,6 +234,17 @@ impl Files {
 
         if is_asked {
             self.read(tab, desk);
+        }
+    }
+
+    fn read_the_first_folder(&mut self, orders: Orders, desk: &Desk<Message>) {
+        self.orders = orders;
+        self.step(self.tabs.focused().id, Step::Again, desk);
+
+        let chooses = std::mem::take(&mut self.chooses);
+
+        if !chooses.is_empty() {
+            self.shown_mut().choose_once_read(chooses);
         }
     }
 
@@ -927,23 +941,21 @@ impl App for Files {
         thread::spawn(move || placed.send(Message::Placed(Arc::new(Places::here()))));
 
         let kept_at = Orders::place();
+        let begun = desk.post();
 
-        self.orders = kept_at
-            .as_deref()
-            .map(Orders::load_from)
-            .unwrap_or_default();
-        self.keeper = Some(kept_by(kept_at, desk));
+        self.keeper = Some(kept_by(kept_at.clone(), desk));
         self.plugged = Plugged::watched(desk);
         self.shares = Shares::watched(desk);
 
         thread::spawn(move || programs.send(Message::Programs(Arc::new(Openers::load()))));
-        self.step(self.tabs.focused().id, Step::Again, desk);
-
-        let chooses = std::mem::take(&mut self.chooses);
-
-        if !chooses.is_empty() {
-            self.shown_mut().choose_once_read(chooses);
-        }
+        thread::spawn(move || {
+            begun.send(Message::Begun(
+                kept_at
+                    .as_deref()
+                    .map(Orders::load_from)
+                    .unwrap_or_default(),
+            ))
+        });
     }
 
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
@@ -1022,6 +1034,7 @@ impl App for Files {
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
+            Message::Begun(orders) => self.read_the_first_folder(orders, desk),
             Message::Go(path) => self.go(path, desk),
             Message::GoInATab(path) => self.open_in_a_tab(path, desk),
             Message::Step(step) => self.step(self.tabs.focused().id, step, desk),
@@ -1344,12 +1357,15 @@ mod tests {
     use rustix::fs::{CWD, FileType, Mode, mknodat};
     use vde_toolkit::{
         App, Desk, Pick, TabAsked, Zoom,
-        config::{Arranged, Detail},
+        config::{Arranged, Detail, Sorted},
         wayland,
     };
 
     use super::{Arranging, Files, Folder, Message, Trouble};
-    use crate::doing::Deed;
+    use crate::{
+        doing::Deed,
+        orders::{Orders, Sorting},
+    };
 
     const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -1406,6 +1422,33 @@ mod tests {
                 &mut Desk::default(),
             );
         });
+    }
+
+    #[test]
+    fn the_first_folder_is_read_once_it_is_known_how_folders_are_sorted() {
+        let mut files = Files::showing(&[PathBuf::from("/usr/share")], false);
+        let mut desk = Desk::default();
+        let mut orders = Orders::default();
+        let largest_first = Sorting {
+            sorted: Sorted::Size,
+            is_falling: true,
+        };
+
+        orders.keep(Path::new("/usr"), largest_first);
+
+        assert!(files.shown().asked.is_none());
+
+        files.update(Message::Begun(orders), &mut desk);
+
+        assert!(files.shown().asked.is_some());
+
+        heard_until(&mut files, &mut desk, |files| files.shown().asked.is_none());
+
+        assert_eq!(Sorting::of(&files.by_for(Path::new("/usr"))), largest_first);
+        assert_eq!(
+            files.shown().listing.chosen_paths(),
+            [PathBuf::from("/usr/share")]
+        );
     }
 
     #[test]

@@ -207,7 +207,7 @@ use self::{
 };
 pub use self::{
     buffer::{Attached, Buffer},
-    capture::{Capture, View},
+    capture::{Capture, Subject, View},
     drawn::{Drawn, Gpu},
     filling::Stale,
     frames::{Bars, Frame, Piece, Round},
@@ -662,10 +662,10 @@ impl Shell {
             .is_some_and(|window| window.is_minimized || !self.desktop.is_here(window.id))
     }
 
-    pub fn placed_of(&self, only: Option<WindowId>) -> Vec<Placed> {
+    pub fn placed_of(&self, subject: Subject) -> Vec<Placed> {
         let mut placed = self.placed();
 
-        if let Some(window) = only {
+        if let Subject::Window(window) = subject {
             placed.retain(|placed| self.window_of(placed.surface) == Some(window));
         }
 

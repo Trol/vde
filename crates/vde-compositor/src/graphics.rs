@@ -26,7 +26,7 @@ use crate::{
     shapes::Shaped,
     shell::{
         Attached, Beat, Buffer, Drawn, Gpu, Haste, Head, HeadMode, HeadShown, Laid, Look, Piece,
-        Placed, Pointer, Rows, Shell, Stale, SurfaceId, View, Written,
+        Placed, Pointer, Rows, Shell, Stale, Subject, SurfaceId, View, Written,
     },
     titles::{Titles, cut_of},
 };
@@ -598,7 +598,7 @@ impl Graphics {
                 size: monitor.size(),
                 ..Rect::default()
             },
-            only: None,
+            subject: Subject::AllAsItMoves,
         };
 
         self.scene_of(monitor, shell, pointed, &whole)
@@ -611,7 +611,7 @@ impl Graphics {
         pointed: Option<&Pointed>,
         view: &View,
     ) -> Scene {
-        let mut scene = if view.only.is_some() {
+        let mut scene = if matches!(view.subject, Subject::Window(_)) {
             let mut scene = Scene::default();
 
             scene.framed = Some(Framed::see_through(view.area.size));
@@ -629,7 +629,7 @@ impl Graphics {
             ..area
         };
 
-        for laid in shell.laid(view.only) {
+        for laid in shell.laid(view.subject) {
             let placed = match laid {
                 Laid::Picture(placed) => *placed,
 

@@ -1,6 +1,6 @@
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
-use vde_programs::{FOLDER, Mimes, Openers};
+use vde_programs::{FOLDER, Openers};
 use vde_shares::Joined;
 use vde_status::{Drive, Make};
 use vde_toolkit::{
@@ -14,7 +14,7 @@ use vde_work::Work;
 use crate::{
     doing::{Deed, Naming},
     drive::{Said, Subject},
-    files::{Arranging, Files, Message},
+    files::{Arranging, Files, Kinds, Message},
     places::Places,
     plugged::{self, Plug},
     seen::Listing,
@@ -29,7 +29,7 @@ pub struct Around {
     listing: Listing,
     by: config::Files,
     openers: Arc<Openers>,
-    mimes: Arc<Mimes>,
+    mimes: Arc<Kinds>,
     places: Rc<Places>,
     is_on_its_own: bool,
 }

@@ -13,7 +13,19 @@ pub fn of_data() -> Vec<PathBuf> {
         .or_else(|| Some(env::home_dir()?.join(".local/share")));
     let shared = said("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
 
-    own.into_iter().chain(env::split_paths(&shared)).collect()
+    each_once(own.into_iter().chain(env::split_paths(&shared)))
+}
+
+fn each_once(folders: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut once: Vec<PathBuf> = Vec::new();
+
+    for folder in folders {
+        if !once.contains(&folder) {
+            once.push(folder);
+        }
+    }
+
+    once
 }
 
 pub fn own_folder(key: &str, usual: &str) -> Option<PathBuf> {
@@ -40,4 +52,21 @@ pub fn own_folder_said_in(said: &str, home: &Path, key: &str, usual: &str) -> Pa
         })
         .next_back()
         .unwrap_or_else(|| home.join(usual))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::each_once;
+
+    #[test]
+    fn a_folder_named_twice_is_read_once_and_where_it_stood_first() {
+        let folders = ["/usr/share", "/usr/local/share", "/usr/share"].map(PathBuf::from);
+
+        assert_eq!(
+            each_once(folders),
+            ["/usr/share", "/usr/local/share"].map(PathBuf::from)
+        );
+    }
 }

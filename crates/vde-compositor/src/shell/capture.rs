@@ -43,11 +43,18 @@ pub enum Source {
     Window(WindowId),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subject {
+    AllAsItMoves,
+    AllAtRest,
+    Window(WindowId),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     pub screen: String,
     pub area: Rect,
-    pub only: Option<WindowId>,
+    pub subject: Subject,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -360,7 +367,12 @@ impl Shell {
                 continue;
             }
 
-            self.was_seen_by(&waiting.asks, version);
+            if self.is_the_first_seen_by(&waiting.asks, version)
+                && view.subject == Subject::AllAsItMoves
+            {
+                view.subject = Subject::AllAtRest;
+            }
+
             due.push(Capture {
                 view,
                 has_the_pointer: waiting.has_the_pointer,
@@ -372,26 +384,22 @@ impl Shell {
         due
     }
 
-    fn was_seen_by(&mut self, asks: &Asks, version: Version) {
-        match asks {
-            Asks::Session { session, .. } => {
-                if let Some(session) = self
-                    .captures
-                    .sessions
-                    .iter_mut()
-                    .find(|known| known.number == *session)
-                {
+    fn is_the_first_seen_by(&mut self, asks: &Asks, version: Version) -> bool {
+        let last = self.now;
+
+        let pictures = match asks {
+            Asks::Session { session, .. } => self
+                .captures
+                .sessions
+                .iter_mut()
+                .find(|known| known.number == *session)
+                .map(|session| {
                     session.seen = Some(version);
                     session.pictures = session.pictures.saturating_add(1);
-                }
-            }
+                    session.pictures
+                }),
 
-            Asks::Older(older) => {
-                let Some(client) = older.frame.client() else {
-                    return;
-                };
-                let last = self.now;
-
+            Asks::Older(older) => older.frame.client().map(|client| {
                 let known = &mut self.captures.older;
                 let film = known.iter_mut().find(|film| film.client == client.id());
 
@@ -404,17 +412,23 @@ impl Shell {
                         };
                         film.seen = version;
                         film.last = last;
+                        film.pictures
                     }
 
-                    None => known.push(OlderFilm {
-                        client: client.id(),
-                        seen: version,
-                        pictures: 1,
-                        last,
-                    }),
+                    None => {
+                        known.push(OlderFilm {
+                            client: client.id(),
+                            seen: version,
+                            pictures: 1,
+                            last,
+                        });
+                        1
+                    }
                 }
-            }
-        }
+            }),
+        };
+
+        pictures == Some(1)
     }
 
     pub(super) fn tell_the_captures(&mut self) {
@@ -519,7 +533,7 @@ impl Shell {
                         size: screen.shown.size,
                         ..Rect::default()
                     },
-                    only: None,
+                    subject: Subject::AllAsItMoves,
                 })
             }
 
@@ -555,7 +569,7 @@ impl Shell {
                 Some(View {
                     screen: screen.shown.name.clone(),
                     area: screen.shown.scale.area(within),
-                    only: Some(*id),
+                    subject: Subject::Window(*id),
                 })
             }
         }

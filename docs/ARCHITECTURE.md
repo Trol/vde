@@ -415,6 +415,9 @@ would close it.
 **The panel waits for no disk while it draws or is pressed.** What was used, the settings a new program is told and the token it
 comes to the front with are read on the thread that starts it, and the start menu opens with what it knew and is told the rest.
 
+**A window is there before the disk has answered.** The only file read for the first picture is that of the settings, which says how
+it looks. The kinds of files, how folders are sorted, fonts, themes, layouts and screens are read by threads and shown as they come.
+
 **The launcher waits with everything ready**, and is asked for by the Super key alone. What is typed
 before it is shown is kept and typed into it, and is lost if it never comes: it is never typed into the window
 below.
@@ -435,7 +438,8 @@ kept to the parts of the session.
 
 **Screens and windows are captured without holding anything up.** `ext-image-copy-capture-v1` and
 `wlr-screencopy-v1` have the GPU draw the scene once more, straight into the memory the program brought, or into
-memory of the compositor's that is copied once it is done. A frame of the screen never waits for either. What is
+memory of the compositor's that is copied once it is done. A frame of the screen never waits for either. The first picture of any capture shows
+everything at rest and nothing that is on its way out, so no menu is caught fading; a film goes on as the screen moves. What is
 captured is in sRGB, before the correction made for the screen, and a window is captured whole even where others
 cover it. Programs outside sandboxes are offered both, unless the person or the administrator turned that off.
 

@@ -7,7 +7,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 };
 
 use super::{Desk, Guest, LEFT, Stale, locking::Locker, parts};
-use crate::shell::{Fill, Laid};
+use crate::shell::{Fill, Laid, Subject};
 
 const HALF_WAY: Duration = Duration::from_millis(50);
 const AT_REST: Duration = Duration::from_secs(2);
@@ -28,7 +28,7 @@ impl Desk {
 
     fn opacities(&self) -> Vec<f32> {
         self.shell
-            .laid(None)
+            .laid(Subject::AllAsItMoves)
             .into_iter()
             .filter_map(|laid| match laid {
                 Laid::Picture(placed) => Some(placed.opacity),
@@ -88,6 +88,27 @@ fn what_closes_is_seen_and_its_picture_kept_until_it_is_gone() {
 
     assert_eq!(desk.pictures(), []);
     assert_eq!(desk.shell.forgotten().len(), 1);
+}
+
+#[test]
+fn a_picture_of_the_screen_leaves_out_what_is_only_still_going() {
+    let mut desk = Desk::moving();
+
+    let mut program = desk.enter();
+
+    program.opened(&mut desk, 400, 300);
+    desk.at(Duration::ZERO);
+    desk.at(AT_REST);
+    drop(program);
+
+    let mut other = desk.enter();
+
+    desk.talk(&mut other);
+    desk.at(AT_REST);
+    desk.at(AT_REST + HALF_WAY);
+
+    assert_eq!(desk.shell.laid(Subject::AllAsItMoves).len(), 1);
+    assert!(desk.shell.laid(Subject::AllAtRest).is_empty());
 }
 
 #[test]

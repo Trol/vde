@@ -21,6 +21,7 @@ use super::{
     parts::PART,
     watcher::watching,
 };
+use crate::shell::Subject;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Told {
@@ -301,7 +302,7 @@ fn nothing_of_the_windows_is_captured_while_the_session_is_locked() {
     whole.copy(&other.buffer(1000, 800));
     desk.talk(&mut other);
 
-    assert_eq!(desk.shell.placed_of(None).len(), 1);
+    assert_eq!(desk.shell.placed_of(Subject::AllAtRest).len(), 1);
 
     let _locker = Locker::enters(&mut desk);
 
@@ -312,6 +313,6 @@ fn nothing_of_the_windows_is_captured_while_the_session_is_locked() {
     assert_eq!(due.len(), 2);
 
     for capture in due {
-        assert_eq!(desk.shell.placed_of(capture.view.only), []);
+        assert_eq!(desk.shell.placed_of(capture.view.subject), []);
     }
 }

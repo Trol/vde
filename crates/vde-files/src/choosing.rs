@@ -8,7 +8,6 @@ use std::{
     thread,
 };
 
-use vde_programs::Mimes;
 use vde_toolkit::{
     Button, Desk, Element, Leaf, Setting, Tone, Typing,
     widgets::{Icon, Question},
@@ -18,7 +17,7 @@ use vde_work::{Ask, Choosing, Chosen, Entry, Sort, Wanted, is_a_name, name_of};
 
 use crate::{
     error::Error,
-    files::{Files, Message, told},
+    files::{Files, Kinds, Message, told},
     words,
 };
 
@@ -53,7 +52,7 @@ pub struct Chooser {
 pub struct Only {
     are_folders: bool,
     sort: Option<Sort>,
-    mimes: Arc<Mimes>,
+    mimes: Arc<Kinds>,
 }
 
 impl There {
@@ -106,7 +105,7 @@ impl Chooser {
         )
     }
 
-    fn only(&self, mimes: &Arc<Mimes>) -> Only {
+    fn only(&self, mimes: &Arc<Kinds>) -> Only {
         Only {
             are_folders: matches!(
                 self.asked.wanted,

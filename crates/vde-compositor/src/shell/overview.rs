@@ -4,7 +4,8 @@ use vde_core::{Edge, Point, Rect, Size};
 use vde_wm::{Placement, Window, WindowId, spread};
 
 use super::{
-    Piece, Placed, Round, Shell, parts::Layer, screens::Screen, seat::LEFT, surface::SurfaceId,
+    Piece, Placed, Round, Shell, Subject, parts::Layer, screens::Screen, seat::LEFT,
+    surface::SurfaceId,
 };
 
 pub const CORNER_OF_A_DESK: i32 = 8;
@@ -390,16 +391,18 @@ impl Shell {
         }
     }
 
-    pub fn laid(&self, only: Option<WindowId>) -> Vec<Laid> {
+    pub fn laid(&self, subject: Subject) -> Vec<Laid> {
+        let is_a_window = matches!(subject, Subject::Window(_));
         let Some(overview) = self
             .overview
             .as_ref()
-            .filter(|_| only.is_none() && !self.is_locked())
+            .filter(|_| !is_a_window && !self.is_locked())
         else {
-            return if only.is_some() {
-                self.placed_of(only).into_iter().map(Laid::of).collect()
-            } else {
-                self.laid_as_it_moves()
+            return match subject {
+                Subject::AllAsItMoves => self.laid_as_it_moves(),
+                Subject::AllAtRest | Subject::Window(_) => {
+                    self.placed_of(subject).into_iter().map(Laid::of).collect()
+                }
             };
         };
         let share = overview.share(self.now);

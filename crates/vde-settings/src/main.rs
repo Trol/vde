@@ -54,8 +54,8 @@ use crate::{
     writing::{Write, end, writing},
 };
 
-#[derive(Default)]
-struct Choices {
+#[derive(Clone, Debug, Default)]
+pub struct Choices {
     usual_font: String,
     usual_fixed_font: String,
     usual_pointer: String,
@@ -128,6 +128,7 @@ pub enum Message {
     AddAKeyFor(String),
     Strike(Wanted, Option<Chord>),
     Bind(Wanted, Option<Chord>),
+    Choices(Box<Choices>),
     Ready,
     Kept(usize, std::result::Result<Box<Settings>, String>),
     Pack(String, Vec<Picture>),
@@ -286,20 +287,31 @@ impl SettingsApp {
         });
     }
 
+    fn look_for_what_is_here(desk: &Desk<Message>) {
+        let (screens, choices) = (desk.post(), desk.post());
+
+        thread::spawn(move || screens.send(Message::Screens(Known::all())));
+        thread::spawn(move || choices.send(Message::Choices(Box::new(Choices::here()))));
+    }
+
     fn follow_the_administrator(desk: &Desk<Message>) {
         let post = desk.post();
-        let watch = match Watch::over(PathBuf::from(ADMINISTRATORS_FILE)) {
-            Ok(watch) => watch,
-
-            Err(error) => {
-                eprintln!("vde-settings: changed rules of the administrator are not seen: {error}");
-                return;
-            }
-        };
 
         thread::spawn(move || {
-            while watch.wait().is_ok() {
-                post.send(Message::Ruled(Arc::new(Administrator::read())));
+            let watch = Watch::over(PathBuf::from(ADMINISTRATORS_FILE));
+
+            post.send(Message::Ruled(Arc::new(Administrator::read())));
+
+            match watch {
+                Ok(watch) => {
+                    while watch.wait().is_ok() {
+                        post.send(Message::Ruled(Arc::new(Administrator::read())));
+                    }
+                }
+
+                Err(error) => eprintln!(
+                    "vde-settings: changed rules of the administrator are not seen: {error}"
+                ),
             }
         });
     }
@@ -590,7 +602,7 @@ impl App for SettingsApp {
         }
 
         Self::follow_the_administrator(desk);
-        self.administrator = Arc::new(Administrator::read());
+        Self::look_for_what_is_here(desk);
 
         self.has_a_battery = Battery::is_here();
         self.has_a_lid = has_a_lid();
@@ -759,6 +771,14 @@ impl App for SettingsApp {
             Message::Stroke(stroke) => {
                 if let Some(change) = self.screens.stroke(stroke, &self.settings) {
                     self.change(&change, desk);
+                }
+            }
+
+            Message::Choices(choices) => {
+                self.choices = *choices;
+
+                if self.page == Page::Appearance {
+                    self.packs.look(self, desk);
                 }
             }
 
@@ -965,8 +985,6 @@ fn done() -> Result<()> {
     Ok(vde_toolkit::run(SettingsApp {
         alone,
         settings: Settings::load()?,
-        choices: Choices::here(),
-        screens: Screens::of(Known::all()),
         place: Place::of_the_time_zone(),
         is_kept: true,
         shown_first,

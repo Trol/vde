@@ -110,13 +110,6 @@ fn takes_hdr(name: &str) -> bool {
 }
 
 impl Screens {
-    pub fn of(here: Vec<Known>) -> Self {
-        Self {
-            here,
-            ..Self::default()
-        }
-    }
-
     pub fn pick(&mut self, name: String) {
         self.picked = Some(name);
     }
@@ -1000,7 +993,10 @@ mod tests {
                 .enumerate()
                 .map(|(at, name)| screen(name, at as i32 * 1920, at != off))
                 .collect();
-            let mut screens = Screens::of(here);
+            let mut screens = Screens {
+                here,
+                ..Screens::default()
+            };
 
             screens.pick(names[off].to_owned());
 
