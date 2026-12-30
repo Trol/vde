@@ -13,7 +13,7 @@ use crate::{
     signals::Ears,
 };
 
-const LAUNCHER: &str = "com.canonical.Unity.LauncherEntry";
+pub(crate) const LAUNCHER: &str = "com.canonical.Unity.LauncherEntry";
 const MOST_TOLD: usize = 128;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -220,6 +220,10 @@ fn news_of(heard: &Message) -> Option<News> {
     (name.starts_with(':') && new.is_empty()).then_some(News::Went(name))
 }
 
+pub(crate) fn address_of(program: &str) -> String {
+    format!("application://{program}.desktop")
+}
+
 fn program_of(uri: &str) -> Option<&str> {
     const LONGEST: usize = 256;
 
@@ -233,7 +237,7 @@ fn program_of(uri: &str) -> Option<&str> {
 mod tests {
     use zbus::{OwnedVariant, Variant};
 
-    use super::{Book, MOST_TOLD, News, Said, Tally, program_of};
+    use super::{Book, MOST_TOLD, News, Said, Tally, address_of, program_of};
 
     fn told(sender: &str, said: Vec<(&str, Variant<'static>)>) -> News {
         News::Told {
@@ -307,6 +311,7 @@ mod tests {
     #[test]
     fn a_program_is_named_by_its_desktop_entry() {
         assert_eq!(program_of("application://firefox.desktop"), Some("firefox"));
+        assert_eq!(program_of(&address_of("vde-files")), Some("vde-files"));
         assert_eq!(program_of("application://"), None);
         assert_eq!(program_of("file:///etc/passwd"), None);
     }

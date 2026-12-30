@@ -10,6 +10,7 @@ use std::{
 };
 
 use vde_programs::FOLDER;
+use vde_status::Progress;
 use vde_toolkit::{
     Desk, wayland,
     widgets::{Entry, Icon, Question},
@@ -116,6 +117,7 @@ pub struct Doing {
     undone: Vec<Vec<Done>>,
     last: u64,
     leaves: bool,
+    progress: Progress,
 }
 
 impl Naming {
@@ -159,10 +161,29 @@ impl Doing {
         !self.running.is_empty() || !self.looking.is_empty()
     }
 
+    fn percent(&self) -> Option<u8> {
+        let told: Vec<&Told> = self
+            .running
+            .iter()
+            .filter_map(|running| running.told.as_ref())
+            .collect();
+        let done: f64 = told.iter().map(|told| told.done as f64).sum();
+        let whole: f64 = told.iter().map(|told| told.whole as f64).sum();
+
+        (whole > 0.0).then(|| (done / whole * 100.0).clamp(0.0, 100.0) as u8)
+    }
+
+    fn tell_how_far_it_is(&mut self) {
+        let percent = self.percent();
+
+        self.progress.is_at("vde-files", percent);
+    }
+
     pub fn lose_what_the_helper_did(&mut self) -> bool {
         let before = self.running.len();
 
         self.running.retain(|running| running.going.is_some());
+        self.tell_how_far_it_is();
         self.running.len() < before
     }
 
@@ -643,6 +664,8 @@ impl Files {
         if let Some(running) = self.running(number) {
             running.told = Some(told);
         }
+
+        self.doing.tell_how_far_it_is();
     }
 
     fn is_done(&mut self, number: u64, outcome: &Outcome, desk: &mut Desk<Message>) {
@@ -653,6 +676,9 @@ impl Files {
             .running
             .extract_if(.., |running| running.number == number)
             .next();
+
+        self.doing.tell_how_far_it_is();
+
         let was_stopped = finished.as_ref().is_some_and(|running| {
             running.was_stopped
                 || running
@@ -1080,9 +1106,9 @@ mod tests {
     };
 
     use vde_toolkit::{App, Desk, Wish, wayland};
-    use vde_work::{Clash, Done, Outcome, Trouble, Why, Work};
+    use vde_work::{Clash, Done, Outcome, Told, Trouble, Why, Work};
 
-    use super::{Deed, Naming, typed_name};
+    use super::{Deed, Doing, Naming, Running, typed_name};
     use crate::{
         files::{Files, Message},
         view,
@@ -1370,6 +1396,36 @@ mod tests {
         assert!(files.doing.cut.contains(&b));
         assert!(!desk.wishes().contains(&Wish::ForgetTheCut));
         assert!(desk.wishes().contains(&Wish::LeaveCut(vec![b])));
+    }
+
+    #[test]
+    fn several_copies_are_told_as_one_by_their_size() {
+        let copy = |told| Running {
+            number: 0,
+            told,
+            work: Work::Bin(Vec::new()),
+            going: None,
+            cut: None,
+            was_stopped: false,
+        };
+        let at = |done, whole| {
+            Some(Told {
+                done,
+                whole,
+                name: String::new(),
+            })
+        };
+
+        let mut doing = Doing::default();
+
+        doing.running.push(copy(None));
+        assert_eq!(doing.percent(), None);
+
+        doing.running.push(copy(at(50, 100)));
+        assert_eq!(doing.percent(), Some(50));
+
+        doing.running.push(copy(at(0, 900)));
+        assert_eq!(doing.percent(), Some(5));
     }
 
     #[test]

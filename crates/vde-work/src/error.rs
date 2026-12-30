@@ -1,4 +1,5 @@
 use std::{
+    error,
     ffi::OsString,
     io,
     path::{Path, PathBuf},
@@ -97,9 +98,18 @@ impl Error {
     }
 
     pub fn told(&self) -> String {
-        match std::error::Error::source(self) {
-            Some(source) => format!("{self}: {source}"),
-            None => self.to_string(),
+        let Some(source) = error::Error::source(self) else {
+            return self.to_string();
+        };
+        let kind = source.downcast_ref::<io::Error>().map(io::Error::kind);
+
+        match kind {
+            Some(io::ErrorKind::StorageFull) => words::drive_is_full().to_owned(),
+            Some(io::ErrorKind::QuotaExceeded) => words::room_is_used_up().to_owned(),
+            Some(io::ErrorKind::ReadOnlyFilesystem) => words::drive_only_read().to_owned(),
+            Some(io::ErrorKind::PermissionDenied) => format!("{self}: {}", words::has_no_right()),
+            Some(io::ErrorKind::NotFound) => format!("{self}: {}", words::is_not_there()),
+            _ => format!("{self}: {source}"),
         }
     }
 
@@ -119,7 +129,20 @@ impl Error {
 
 #[cfg(test)]
 mod tests {
+    use std::{io, path::Path};
+
     use super::Error;
+
+    #[test]
+    fn a_full_drive_is_told_once_and_without_the_name_of_a_file_on_its_way() {
+        let failed = |kind: io::ErrorKind| {
+            Error::written(Path::new("/x/.vde-part-1/a"), io::Error::from(kind)).told()
+        };
+
+        assert!(!failed(io::ErrorKind::StorageFull).contains("vde-part"));
+        assert!(!failed(io::ErrorKind::QuotaExceeded).contains("vde-part"));
+        assert!(failed(io::ErrorKind::PermissionDenied).contains("/x/"));
+    }
 
     #[test]
     fn error_stays_small_enough_for_result_large_err() {

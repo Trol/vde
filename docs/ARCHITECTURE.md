@@ -441,6 +441,11 @@ below.
 applications through `setsid --fork`, so it loses its parent at once. It is no part of the shell, and no program of
 VDE stands above it that could make a helper of it.
 
+Between the two stands `vde-begin`, which asks the systemd of the person for a scope named after the application
+(`app-VDE-<application>-….scope`) and then becomes the program, so nothing of it stays. By that scope portals know who asks, lists of
+processes put together what belongs together, and what the kernel or systemd ends for want of memory is that application alone. The scope
+ends with the session. Without systemd, or if it does not answer within half a second, the program starts all the same.
+
 **Keys go to one program**, that of the highest window, and to nobody while another console is shown. What was
 copied is offered to that program alone, and only it can copy. Its text goes from one program to the other
 without passing through the compositor.

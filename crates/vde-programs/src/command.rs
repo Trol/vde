@@ -111,6 +111,7 @@ fn spawned(
             name: name(),
             source,
         })?;
+        words.splice(0..0, in_a_scope_of(&entry.id));
         words.splice(0..0, APART.map(OsString::from));
     }
 
@@ -130,6 +131,17 @@ fn spawned(
         name: name(),
         source,
     })
+}
+
+fn in_a_scope_of(id: &str) -> Vec<OsString> {
+    let beginner = env::current_exe()
+        .map(|this| this.with_file_name("vde-begin"))
+        .ok()
+        .filter(|beginner| beginner.is_file());
+
+    beginner
+        .map(|beginner| vec![beginner.into_os_string(), OsString::from(id)])
+        .unwrap_or_default()
 }
 
 pub fn found(program: &str) -> Option<PathBuf> {

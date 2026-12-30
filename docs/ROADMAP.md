@@ -136,8 +136,6 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 6. A shell
 
-- [S] Programs started in a scope of systemd of their own, by which portals and the lists of processes know them. The keys of a program that says no name of
-  its own, and of no other, are kept without one now.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] `vde-clipboard`: a picture of the screen is said to come from the window that was typed into when it was copied, and should be said to
   come from `vde-shot`.
@@ -160,7 +158,6 @@ the settings say so. For one in a sandbox it is a wall.
   straight or square with Shift.
 - [S] Text of several lines on a picture, and put in with an input method where it is written rather than below the picture.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
-- [S] `vde-files` tells how far a copy is over `com.canonical.Unity.LauncherEntry`, as other programs do.
 - [S] Which parts the session starts, from the settings.
 - [S] A sound of a notification in Opus, as a program in a sandbox may hand one over, or of more than two channels is not played.
 - [S] Settings → Notifications: the sound theme chosen from those installed. Now only `sound-theme` in the settings file names one.

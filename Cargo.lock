@@ -2539,6 +2539,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-begin"
+version = "0.1.0"
+dependencies = [
+ "zbus",
+]
+
+[[package]]
 name = "vde-cast"
 version = "0.1.0"
 dependencies = [

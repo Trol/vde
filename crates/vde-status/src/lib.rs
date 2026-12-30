@@ -14,6 +14,7 @@ mod network;
 mod patience;
 mod playing;
 mod profiles;
+mod progress;
 mod said;
 mod signals;
 mod sound;
@@ -37,6 +38,7 @@ pub use crate::{
     network::{Link, Network, Radios},
     playing::{Play, Players, Playing, Timeline},
     profiles::{PowerProfiles, Profiles},
+    progress::Progress,
     sound::{Card, Device, Error as SoundError, Listener, Mixer, Of, Player, Sound, Way},
     tallies::{Tallies, Tally},
 };

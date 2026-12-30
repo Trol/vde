@@ -245,6 +245,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-work",
         ],
     ),
+    ("vde-begin", &[]),
     ("vde-helper", &["vde-core", "vde-work"]),
     (
         "vde-work",
@@ -402,7 +403,8 @@ fn the_graph_reaches_only_crates_it_places() {
     }
 }
 
-const PROCESSES: [&str; 22] = [
+const PROCESSES: [&str; 23] = [
+    "vde-begin",
     "vde-cast",
     "vde-clipboard",
     "vde-compositor",
