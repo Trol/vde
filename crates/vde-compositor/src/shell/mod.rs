@@ -4,6 +4,7 @@ mod clipboard;
 mod compositor;
 mod dragging;
 mod drawn;
+mod filling;
 mod idle;
 mod knobs;
 mod launcher;
@@ -97,7 +98,7 @@ use self::{
     capture::Captures,
     clipboard::Clipboard,
     dragging::Dragging,
-    drawn::Assembled,
+    drawn::{Advised, Assembled},
     idle::Idle,
     launcher::Launchers,
     manners::Tokens,
@@ -116,6 +117,7 @@ pub use self::{
     buffer::{Attached, Buffer},
     capture::{Capture, View},
     drawn::{Drawn, Gpu},
+    filling::Stale,
     pacing::Beat,
     parts::Guest,
     presented::Due,
@@ -213,6 +215,10 @@ pub struct Shell {
     now: Duration,
     idle: Idle,
     is_stale: bool,
+    stale: Stale,
+    advised: Vec<Advised>,
+    filling: HashMap<String, SurfaceId>,
+    shown_as_they_are: HashMap<String, Vec<(u32, u64)>>,
     has_the_pointer_moved: bool,
 }
 
@@ -307,6 +313,10 @@ impl Shell {
             now: Duration::ZERO,
             idle: Idle::default(),
             is_stale: false,
+            stale: Stale::Nowhere,
+            advised: Vec::new(),
+            filling: HashMap::new(),
+            shown_as_they_are: HashMap::new(),
             has_the_pointer_moved: false,
         })
     }
@@ -344,15 +354,25 @@ impl Shell {
         }
     }
 
-    pub fn was_stale(&mut self, at: Duration) -> bool {
+    pub fn was_stale(&mut self, at: Duration) -> Stale {
         if self.is_stale {
             self.look_below_the_pointer(at.as_millis() as u32);
             self.tell_where();
-            self.captures.version.pictures += 1;
-            self.tell_the_captures();
         }
 
-        mem::take(&mut self.is_stale)
+        if self.is_stale || self.stale != Stale::Nowhere {
+            self.captures.version.pictures += 1;
+            self.tell_the_captures();
+            self.advise_what_fills();
+        }
+
+        let stale = self.stale.taken();
+
+        if mem::take(&mut self.is_stale) {
+            Stale::Everywhere
+        } else {
+            stale
+        }
     }
 
     pub fn has_the_pointer_moved(&mut self) -> bool {
@@ -579,6 +599,11 @@ impl Shell {
     }
 
     fn apply_what_waited(&mut self, id: SurfaceId) {
+        let stale = self
+            .surfaces
+            .get(&id)
+            .map(|surface| self.stale_once_applied(id, &surface.waiting))
+            .unwrap_or_default();
         let Some(surface) = self.surfaces.get_mut(&id) else {
             return;
         };
@@ -626,6 +651,8 @@ impl Shell {
             }
         }
 
+        let before = self.origin_of(id);
+
         match role {
             Some(Role::Toplevel { window }) => {
                 if let Some(toplevel) = self.toplevels.get_mut(&window) {
@@ -646,7 +673,8 @@ impl Shell {
             _ => {}
         }
 
-        self.is_stale = true;
+        self.is_stale |= self.origin_of(id) != before;
+        self.stale.join(stale);
     }
 
     fn above(&self, id: SurfaceId) -> Vec<SurfaceId> {

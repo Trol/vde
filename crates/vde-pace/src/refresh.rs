@@ -27,6 +27,10 @@ impl Refresh {
         })
     }
 
+    pub const fn varies(self) -> bool {
+        matches!(self, Self::Variable { .. })
+    }
+
     pub fn times_shown(self, between_frames: Duration) -> u32 {
         let Self::Variable { shortest, longest } = self else {
             return 1;

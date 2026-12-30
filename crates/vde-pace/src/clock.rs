@@ -27,6 +27,27 @@ impl Clock {
         }
     }
 
+    pub const fn turns_to(&mut self, refresh: Refresh) {
+        self.refresh = refresh;
+    }
+
+    pub fn next_at_leisure(&self, now: Duration) -> Frame {
+        let next = self.next(now);
+
+        match (self.refresh, self.last_shown) {
+            (Refresh::Variable { longest, .. }, Some(last)) => {
+                let waits = (last + longest).saturating_sub(next.shown);
+
+                Frame {
+                    starts: next.starts + waits,
+                    shown: next.shown + waits,
+                }
+            }
+
+            _ => next,
+        }
+    }
+
     pub const fn was_shown(&mut self, at: Duration) {
         self.last_shown = Some(at);
     }
@@ -115,6 +136,30 @@ mod tests {
 
         assert_eq!(clock.next(ms(1001)).shown, ms(1005));
         assert_eq!(clock.next(ms(1009)).shown, ms(1011) + MARGIN);
+    }
+
+    #[test]
+    fn what_can_wait_is_shown_with_a_frame_or_once_the_panel_wants_one() {
+        let variable = clock(Refresh::Variable {
+            shortest: ms(5),
+            longest: ms(20),
+        });
+        let fixed = clock(Refresh::Fixed { period: ms(10) });
+
+        assert_eq!(variable.next_at_leisure(ms(1001)).shown, ms(1020));
+        assert_eq!(variable.next_at_leisure(ms(1100)), variable.next(ms(1100)));
+        assert_eq!(fixed.next_at_leisure(ms(1001)), fixed.next(ms(1001)));
+    }
+
+    #[test]
+    fn a_clock_goes_on_from_what_was_shown_last_once_it_varies() {
+        let mut clock = clock(Refresh::Fixed { period: ms(10) });
+
+        clock.turns_to(Refresh::Variable {
+            shortest: ms(5),
+            longest: ms(20),
+        });
+        assert_eq!(clock.next(ms(1001)).shown, ms(1005));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 mod capture;
 mod clipboard;
+mod filling;
 mod idle;
 mod knobs;
 mod launcher;
@@ -60,7 +61,7 @@ use wayland_protocols::{
         },
         linux_dmabuf::zv1::client::{
             zwp_linux_buffer_params_v1::{self, Flags, ZwpLinuxBufferParamsV1},
-            zwp_linux_dmabuf_feedback_v1::{self, ZwpLinuxDmabufFeedbackV1},
+            zwp_linux_dmabuf_feedback_v1::{self, TrancheFlags, ZwpLinuxDmabufFeedbackV1},
             zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
         },
         linux_drm_syncobj::v1::client::{
@@ -80,7 +81,9 @@ use wayland_protocols::{
 };
 use wayland_server::Display;
 
-use super::{Attached, Buffer, Gpu, Guest, Look, Placed, Shell, Shown, Written, buffer::Fence};
+use super::{
+    Attached, Buffer, Gpu, Guest, Look, Placed, Shell, Shown, Stale, Written, buffer::Fence,
+};
 
 const PIXEL: [u8; 4] = [1, 2, 3, 4];
 const LEFT: u16 = 0x110;
@@ -127,6 +130,7 @@ struct Heard {
     logical: Vec<(i32, i32)>,
     controlled: [Option<clipboard::Controlled>; 2],
     told: Vec<(u32, u64)>,
+    is_direct: Vec<bool>,
     made: Vec<WlBuffer>,
     failed: usize,
     scales: Vec<u32>,
@@ -879,6 +883,12 @@ impl Dispatch<ZwpLinuxDmabufFeedbackV1, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if let zwp_linux_dmabuf_feedback_v1::Event::TrancheFlags { flags } = &event {
+            heard
+                .is_direct
+                .push(*flags == WEnum::Value(TrancheFlags::Scanout));
+        }
+
         if let zwp_linux_dmabuf_feedback_v1::Event::FormatTable { fd, size } = event {
             let mut table = vec![0; size as usize];
 
@@ -929,7 +939,7 @@ fn a_window_is_told_its_state_and_then_shown_in_the_middle() {
         program.heard.configured[1..],
         [(200, 100, vec![State::Activated])]
     );
-    assert!(desk.shell.was_stale(Duration::ZERO));
+    assert_eq!(desk.shell.was_stale(Duration::ZERO), Stale::Everywhere);
 }
 
 #[test]

@@ -213,6 +213,7 @@ impl Card {
                 screen.connector,
                 mode,
                 self.layouts_of(plane, DmaBuf::XRGB8888)?,
+                self.taken_as_they_are_by(plane)?,
                 pointer.map(|plane| self.pointer_on(plane)).transpose()?,
             )?);
         }
@@ -301,6 +302,27 @@ impl Card {
         }
 
         Ok(found)
+    }
+
+    fn taken_as_they_are_by(&self, plane: plane::Handle) -> io::Result<Vec<(u32, u64)>> {
+        const FORMATS: [u32; 4] = [
+            DmaBuf::XRGB8888,
+            DmaBuf::XBGR8888,
+            DmaBuf::XRGB2101010,
+            DmaBuf::XBGR2101010,
+        ];
+
+        let mut taken = Vec::new();
+
+        for format in FORMATS {
+            let Some(layouts) = self.layouts_of(plane, format)? else {
+                return Ok(vec![(DmaBuf::XRGB8888, DmaBuf::LINEAR)]);
+            };
+
+            taken.extend(layouts.into_iter().map(|modifier| (format, modifier)));
+        }
+
+        Ok(taken)
     }
 
     fn layouts_of(&self, plane: plane::Handle, format: u32) -> io::Result<Option<Vec<u64>>> {

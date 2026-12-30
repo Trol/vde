@@ -54,6 +54,14 @@ impl Region {
             .find(|(_, area)| area.holds(point))
             .is_some_and(|(is_added, _)| *is_added)
     }
+
+    pub fn covers(&self, whole: Rect) -> bool {
+        self.steps
+            .iter()
+            .rev()
+            .find(|(_, area)| area.meets(&whole))
+            .is_some_and(|(is_added, area)| *is_added && area.contains(&whole))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -120,6 +128,7 @@ pub struct Change {
     pub stack: Option<Vec<SurfaceId>>,
     pub places: Vec<(SurfaceId, Point)>,
     pub touched: Option<Option<Region>>,
+    pub opaque: Option<Option<Region>>,
     pub moved: Point,
     pub acquire: Option<Reached>,
     pub release: Option<Reached>,
@@ -148,6 +157,7 @@ impl Change {
         self.stack = later.stack.or(self.stack.take());
         self.places.append(&mut later.places);
         self.touched = later.touched.or(self.touched.take());
+        self.opaque = later.opaque.or(self.opaque.take());
         self.moved.x = self.moved.x.saturating_add(later.moved.x);
         self.moved.y = self.moved.y.saturating_add(later.moved.y);
         self.sets_a_beat |= later.sets_a_beat;
@@ -185,7 +195,9 @@ pub struct Surface {
     pub awaits_a_beat: Option<Duration>,
     pub content: Type,
     pub opacity: f32,
+    pub opaque: Option<Region>,
     pixels: Option<Size>,
+    has_alpha: bool,
     scale: i32,
     turned: Turned,
     source: Option<[f64; 4]>,
@@ -216,7 +228,9 @@ impl Surface {
             awaits_a_beat: None,
             content: Type::None,
             opacity: 1.0,
+            opaque: None,
             pixels: None,
+            has_alpha: false,
             scale: 1,
             turned: Turned::default(),
             source: None,
@@ -297,6 +311,14 @@ impl Surface {
         })
     }
 
+    pub const fn pixels(&self) -> Option<Size> {
+        self.pixels
+    }
+
+    pub const fn has_alpha(&self) -> bool {
+        self.has_alpha
+    }
+
     pub const fn part(&self) -> Option<Part> {
         match self.role {
             Some(Role::Part(part)) => Some(part),
@@ -319,6 +341,9 @@ impl Surface {
                 rows.join(&before.rows);
             }
 
+            self.has_alpha = attached
+                .as_ref()
+                .is_some_and(|attached| attached.buffer.has_alpha());
             self.pixels = attached.as_ref().map(|attached| attached.buffer.size());
             self.unread = attached.map(|attached| Unread { attached, rows });
         }
@@ -334,6 +359,10 @@ impl Surface {
 
         if let Some(touched) = change.touched {
             self.touched = touched;
+        }
+
+        if let Some(opaque) = change.opaque {
+            self.opaque = opaque;
         }
 
         change.places

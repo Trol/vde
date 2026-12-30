@@ -11,7 +11,7 @@ use vde_core::{DmaBuf, Point, Rect, Size};
 
 use crate::{
     card::Connector,
-    error::Result,
+    error::{Error, Result},
     node::{NOTHING, Node, Properties},
     picture::Picture,
 };
@@ -54,6 +54,7 @@ pub enum Pointing<'a> {
 pub struct Output {
     pub connector: Connector,
     pub modifiers: Vec<u64>,
+    pub taken_as_they_are: Vec<(u32, u64)>,
     pub(crate) route: Route,
     of_connector: Properties,
     of_crtc: Properties,
@@ -62,6 +63,7 @@ pub struct Output {
     mode: u64,
     takes_modifiers: bool,
     is_lit: bool,
+    varies: Option<bool>,
     pointer: Option<PointerPlane>,
     node: Rc<Node>,
 }
@@ -73,6 +75,7 @@ impl Output {
         connector: Connector,
         mode: &drm::control::Mode,
         layouts: Option<Vec<u64>>,
+        taken_as_they_are: Vec<(u32, u64)>,
         pointer: Option<PointerPlane>,
     ) -> io::Result<Self> {
         Ok(Self {
@@ -81,10 +84,12 @@ impl Output {
             of_connector: Properties::of(node, route.connector)?,
             of_crtc: Properties::of(node, route.crtc)?,
             of_plane: Properties::of(node, route.plane)?,
+            taken_as_they_are,
             size: mode.size(),
             mode: node.create_property_blob(mode)?.into(),
             takes_modifiers: layouts.is_some(),
             is_lit: false,
+            varies: None,
             pointer,
             route,
             node: Rc::clone(node),
@@ -104,6 +109,16 @@ impl Output {
 
     pub fn picture(&self, buffer: &DmaBuf) -> Result<Picture> {
         Picture::of(&self.node, buffer, self.takes_modifiers)
+    }
+
+    pub fn picture_of_another(&self, buffer: &DmaBuf) -> Result<Picture> {
+        let format = DmaBuf::opaque(buffer.format);
+
+        if !self.taken_as_they_are.contains(&(format, buffer.modifier)) {
+            return Err(Error::Format { format });
+        }
+
+        Picture::of_format(&self.node, buffer, format, self.takes_modifiers)
     }
 
     pub fn largest_pointer(&self) -> Option<Size> {
@@ -128,6 +143,10 @@ impl Output {
 
     pub const fn is_lit(&self) -> bool {
         self.is_lit
+    }
+
+    pub const fn varies(&mut self, varies: bool) {
+        self.varies = Some(varies);
     }
 
     pub const fn was_taken_away(&mut self) {
@@ -170,6 +189,11 @@ impl Output {
             (None, _) | (_, Pointing::AsBefore) => {}
         }
 
+        if let Some(varies) = self.varies {
+            self.of_crtc
+                .set_if_known(&mut request, &[("VRR_ENABLED", varies.into())]);
+        }
+
         let how = if self.is_lit {
             AtomicCommitFlags::NONBLOCK
         } else {
@@ -180,6 +204,7 @@ impl Output {
         self.node
             .commit(how | AtomicCommitFlags::PAGE_FLIP_EVENT, request)?;
         self.is_lit = true;
+        self.varies = None;
 
         Ok(())
     }
@@ -213,7 +238,6 @@ impl Output {
                 ("CTM", NOTHING),
                 ("DEGAMMA_LUT", NOTHING),
                 ("GAMMA_LUT", NOTHING),
-                ("VRR_ENABLED", NOTHING),
             ],
         );
 

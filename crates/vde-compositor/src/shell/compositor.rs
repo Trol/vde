@@ -200,6 +200,12 @@ impl Dispatch<WlSurface, SurfaceId> for Shell {
                 );
             }
 
+            wl_surface::Request::SetOpaqueRegion { region } => {
+                surface.pending.opaque = Some(
+                    region.map(|region| shell.regions.get(&region).cloned().unwrap_or_default()),
+                );
+            }
+
             wl_surface::Request::Commit => shell.commit(*id),
             _ => {}
         }

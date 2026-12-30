@@ -21,7 +21,7 @@ use wayland_server::{
     backend::ClientId, protocol::wl_buffer::WlBuffer,
 };
 
-use super::{Shell, buffer::Buffer};
+use super::{Shell, buffer::Buffer, surface::SurfaceId};
 
 const MODIFIERS_SINCE: u32 = 3;
 const FEEDBACK_SINCE: u32 = 4;
@@ -32,6 +32,14 @@ pub struct Drawn {
     pub memory: DmaBuf,
 }
 
+#[derive(Debug)]
+pub struct Advised {
+    surface: SurfaceId,
+    raw: ZwpLinuxDmabufFeedbackV1,
+    gpu: Arc<Gpu>,
+}
+
+#[derive(Debug)]
 pub struct Gpu {
     device: u64,
     layouts: Vec<Layout>,
@@ -71,20 +79,35 @@ impl Gpu {
         })
     }
 
-    fn tell(&self, feedback: &ZwpLinuxDmabufFeedbackV1) {
+    fn tell(&self, feedback: &ZwpLinuxDmabufFeedbackV1, shown_as_they_are: &[(u32, u64)]) {
         let device = self.device.to_ne_bytes().to_vec();
-        let whole = (0..self.layouts.len() as u16)
-            .flat_map(u16::to_ne_bytes)
-            .collect();
+        let places_of = |is_meant: &dyn Fn(&Layout) -> bool| -> Vec<u8> {
+            (0_u16..)
+                .zip(&self.layouts)
+                .filter(|(_, layout)| is_meant(layout))
+                .flat_map(|(place, _)| place.to_ne_bytes())
+                .collect()
+        };
+        let direct = places_of(&|layout| {
+            shown_as_they_are.contains(&(DmaBuf::opaque(layout.format), layout.modifier))
+        });
 
         feedback.format_table(
             self.table.as_fd(),
             (self.layouts.len() * Self::BYTES_OF_AN_ENTRY) as u32,
         );
         feedback.main_device(device.clone());
+
+        if !direct.is_empty() {
+            feedback.tranche_target_device(device.clone());
+            feedback.tranche_flags(TrancheFlags::Scanout);
+            feedback.tranche_formats(direct);
+            feedback.tranche_done();
+        }
+
         feedback.tranche_target_device(device);
         feedback.tranche_flags(TrancheFlags::empty());
-        feedback.tranche_formats(whole);
+        feedback.tranche_formats(places_of(&|_| true));
         feedback.tranche_done();
         feedback.done();
     }
@@ -222,9 +245,28 @@ impl Dispatch<ZwpLinuxDmabufV1, Arc<Gpu>> for Shell {
                 shell.assembled.insert(params, Parts::default());
             }
 
-            zwp_linux_dmabuf_v1::Request::GetDefaultFeedback { id }
-            | zwp_linux_dmabuf_v1::Request::GetSurfaceFeedback { id, .. } => {
-                gpu.tell(&data.init(id, ()));
+            zwp_linux_dmabuf_v1::Request::GetDefaultFeedback { id } => {
+                gpu.tell(&data.init(id, ()), &[]);
+            }
+
+            zwp_linux_dmabuf_v1::Request::GetSurfaceFeedback { id, surface } => {
+                let raw = data.init(id, ());
+
+                let Some(&surface) = surface.data::<SurfaceId>() else {
+                    return;
+                };
+                let screen = shell
+                    .filling
+                    .iter()
+                    .find(|(_, filling)| **filling == surface)
+                    .map(|(screen, _)| screen.clone());
+
+                gpu.tell(&raw, shell.shown_as_they_are_on(screen.as_deref()));
+                shell.advised.push(Advised {
+                    surface,
+                    raw,
+                    gpu: Arc::clone(gpu),
+                });
             }
 
             _ => {}
@@ -243,9 +285,58 @@ impl Dispatch<ZwpLinuxDmabufFeedbackV1, ()> for Shell {
         _: &mut DataInit<'_, Self>,
     ) {
     }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwpLinuxDmabufFeedbackV1, (): &()) {
+        shell.advised.retain(|advised| advised.raw != *raw);
+    }
 }
 
 impl Shell {
+    pub fn shows_as_they_are(&mut self, screen: &str, layouts: &[(u32, u64)]) {
+        self.shown_as_they_are
+            .insert(screen.to_owned(), layouts.to_vec());
+    }
+
+    fn shown_as_they_are_on(&self, screen: Option<&str>) -> &[(u32, u64)] {
+        screen
+            .and_then(|screen| self.shown_as_they_are.get(screen))
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
+    pub(super) fn advise_what_fills(&mut self) {
+        let filling: HashMap<String, SurfaceId> = self
+            .screens
+            .iter()
+            .filter_map(|screen| {
+                let name = &screen.shown.name;
+
+                Some((name.clone(), self.what_fills(name)?))
+            })
+            .collect();
+
+        if filling == self.filling {
+            return;
+        }
+
+        let screen_of = |filling: &HashMap<String, SurfaceId>, surface| {
+            filling
+                .iter()
+                .find(|(_, known)| **known == surface)
+                .map(|(screen, _)| screen.clone())
+        };
+
+        for Advised { surface, raw, gpu } in &self.advised {
+            let screen = screen_of(&filling, *surface);
+
+            if screen != screen_of(&self.filling, *surface) {
+                gpu.tell(raw, self.shown_as_they_are_on(screen.as_deref()));
+            }
+        }
+
+        self.filling = filling;
+    }
+
     fn drawn(
         &mut self,
         raw: &ZwpLinuxBufferParamsV1,

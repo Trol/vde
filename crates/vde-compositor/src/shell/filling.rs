@@ -1,0 +1,127 @@
+use std::mem;
+
+use vde_core::{Point, Rect, Seen};
+use vde_wm::Placement;
+
+use super::{
+    Shell,
+    surface::{Change, Role, Surface, SurfaceId},
+};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Stale {
+    #[default]
+    Nowhere,
+    On(Vec<String>),
+    Everywhere,
+}
+
+impl Stale {
+    pub fn is_on(&self, screen: &str) -> bool {
+        match self {
+            Self::Nowhere => false,
+            Self::On(screens) => screens.iter().any(|known| known == screen),
+            Self::Everywhere => true,
+        }
+    }
+
+    pub(super) fn join(&mut self, other: Self) {
+        match (&mut *self, other) {
+            (_, Self::Nowhere) | (Self::Everywhere, _) => {}
+            (Self::On(ours), Self::On(theirs)) => ours.extend(theirs),
+            (_, other) => *self = other,
+        }
+    }
+
+    pub(super) fn taken(&mut self) -> Self {
+        mem::take(self)
+    }
+}
+
+impl Shell {
+    pub fn what_fills(&self, screen: &str) -> Option<SurfaceId> {
+        let is_filled = self
+            .desktop
+            .lowest_first()
+            .any(|window| window.placement == Placement::Fullscreen);
+        let area = self.area_of(screen).filter(|_| is_filled)?;
+        let highest = self
+            .placed()
+            .into_iter()
+            .rfind(|placed| placed.area.meets(&area))?;
+        let is_whole = highest.area == area && highest.seen == Seen::WHOLE;
+        let hides_what_is_below = highest.opacity >= 1.0
+            && self
+                .surfaces
+                .get(&highest.surface)
+                .is_some_and(Surface::is_opaque);
+
+        (is_whole && hides_what_is_below).then_some(highest.surface)
+    }
+
+    pub(super) fn stale_once_applied(&self, id: SurfaceId, change: &Change) -> Stale {
+        let Some(surface) = self.surfaces.get(&id) else {
+            return Stale::Nowhere;
+        };
+        let is_a_look = matches!(surface.role, Some(Role::Pointer | Role::Dragged));
+
+        if self.is_put_away(id) {
+            return Stale::Nowhere;
+        }
+
+        if is_a_look || surface.on.is_empty() || !surface.only_its_picture_changes(change) {
+            return Stale::Everywhere;
+        }
+
+        let screens = surface
+            .on
+            .iter()
+            .filter(|screen| self.what_fills(screen).is_none_or(|filling| filling == id))
+            .cloned()
+            .collect();
+
+        Stale::On(screens)
+    }
+}
+
+impl Surface {
+    fn only_its_picture_changes(&self, change: &Change) -> bool {
+        let is_as_large = match &change.attached {
+            None => true,
+            Some(None) => false,
+            Some(Some(attached)) => self.pixels() == Some(attached.buffer.size()),
+        };
+        let is_as_opaque = match &change.attached {
+            Some(Some(attached)) => attached.buffer.has_alpha() == self.has_alpha(),
+            _ => true,
+        };
+
+        is_as_large
+            && is_as_opaque
+            && change.scale.is_none()
+            && change.turned.is_none()
+            && change.source.is_none()
+            && change.destination.is_none()
+            && change.geometry.is_none()
+            && change.stack.is_none()
+            && change.places.is_empty()
+            && change.touched.is_none()
+            && change.opaque.is_none()
+            && change.opacity.is_none()
+            && change.moved == Point::default()
+    }
+
+    fn is_opaque(&self) -> bool {
+        let whole = self.size().map(|size| Rect {
+            size,
+            ..Rect::default()
+        });
+
+        !self.has_alpha()
+            || whole.is_some_and(|whole| {
+                self.opaque
+                    .as_ref()
+                    .is_some_and(|region| region.covers(whole))
+            })
+    }
+}

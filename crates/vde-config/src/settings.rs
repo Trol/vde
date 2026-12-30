@@ -23,10 +23,22 @@ pub struct Keyboard {
     pub options: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Screen {
     pub scale: Option<f64>,
+    pub varies: Varies,
+    #[serde(rename = "corrected")]
+    pub is_corrected: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Varies {
+    #[default]
+    WhenFilled,
+    Always,
+    Never,
 }
 
 #[derive(Deserialize)]
@@ -196,6 +208,16 @@ pub struct Settings {
     pub notifications: Notifications,
     pub rest: Rest,
     pub files: Files,
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Self {
+            scale: None,
+            varies: Varies::default(),
+            is_corrected: true,
+        }
+    }
 }
 
 impl Default for Files {

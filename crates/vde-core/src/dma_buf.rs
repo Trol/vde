@@ -42,12 +42,30 @@ impl DeviceNumber {
 impl DmaBuf {
     pub const ARGB8888: u32 = u32::from_le_bytes(*b"AR24");
     pub const XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
+    pub const XBGR8888: u32 = u32::from_le_bytes(*b"XB24");
+    pub const XRGB2101010: u32 = u32::from_le_bytes(*b"XR30");
+    pub const XBGR2101010: u32 = u32::from_le_bytes(*b"XB30");
     pub const LINEAR: u64 = 0;
+
+    pub const fn opaque(format: u32) -> u32 {
+        let [first, second, third, fourth] = format.to_le_bytes();
+
+        u32::from_le_bytes([
+            if first == b'A' { b'X' } else { first },
+            second,
+            third,
+            fourth,
+        ])
+    }
+
+    pub const fn has_alpha(&self) -> bool {
+        self.format.to_le_bytes()[0] == b'A'
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::DeviceNumber;
+    use super::{DeviceNumber, DmaBuf};
 
     #[test]
     fn a_device_is_known_by_the_two_halves_of_its_number() {
@@ -57,6 +75,17 @@ mod tests {
             (0x0000_1000_1234_5678, 0x1456, 0x12378),
         ] {
             assert_eq!(DeviceNumber::of(number), DeviceNumber { major, minor });
+        }
+    }
+
+    #[test]
+    fn a_format_one_can_see_through_has_an_opaque_twin() {
+        for (format, twin) in [
+            (DmaBuf::ARGB8888, DmaBuf::XRGB8888),
+            (DmaBuf::XRGB8888, DmaBuf::XRGB8888),
+            (u32::from_le_bytes(*b"AB30"), DmaBuf::XBGR2101010),
+        ] {
+            assert_eq!(DmaBuf::opaque(format), twin);
         }
     }
 }

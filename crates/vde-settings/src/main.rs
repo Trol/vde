@@ -4,6 +4,7 @@ use std::{env, path::PathBuf, process::ExitCode};
 
 use vde_config::{
     Arranged, Buttons, Corner, Notifications, Opens, Panel, Part, Rest, Settings, Start, Text,
+    Varies,
 };
 use vde_core::Edge;
 use vde_theme::Appearance;
@@ -44,6 +45,8 @@ const LAYOUT: &str = "keyboard.layout";
 const VARIANT: &str = "keyboard.variant";
 const OPTIONS: &str = "keyboard.options";
 const SCALE: &str = "scale.";
+const CORRECTED: &str = "corrected.";
+const VARIES: &str = "varies.";
 const USUAL_POINTER_SIZE: u32 = 24;
 
 const USUAL: &str = "The usual one";
@@ -64,6 +67,11 @@ const PARTS_BY_NAME: [(&str, Part); 6] = [
     ("signs", Part::Signs),
     ("day", Part::Day),
     ("time", Part::Time),
+];
+const PACES: [(&str, Varies); 3] = [
+    ("Filled by a window", Varies::WhenFilled),
+    ("Always", Varies::Always),
+    ("Never", Varies::Never),
 ];
 const CORNERS: [(&str, Corner); 6] = [
     ("Top left", Corner::TopLeft),
@@ -183,6 +191,18 @@ impl SettingsApp {
                         Said::Fraction(scale) if *scale > 0.0 => Some(*scale),
                         _ => None,
                     };
+                } else if let Some(screen) = key.strip_prefix(VARIES) {
+                    settings
+                        .screens
+                        .entry(screen.to_owned())
+                        .or_default()
+                        .varies = named(&PACES, text).unwrap_or_default();
+                } else if let Some(screen) = key.strip_prefix(CORRECTED) {
+                    settings
+                        .screens
+                        .entry(screen.to_owned())
+                        .or_default()
+                        .is_corrected = *said != Said::Yes(false);
                 }
             }
         }
@@ -524,6 +544,52 @@ impl SettingsApp {
         })
     }
 
+    fn of_the_paces(&self) -> impl Iterator<Item = Field> {
+        self.screens.iter().map(|screen| {
+            let varies = self
+                .settings
+                .screens
+                .get(&screen.name)
+                .map(|screen| screen.varies)
+                .unwrap_or_default();
+
+            Field {
+                section: 4,
+                group: "Pace",
+                ..Field::new(
+                    &format!("{VARIES}{}", screen.name),
+                    screen.label,
+                    "When it waits for the pictures of a game, where it can",
+                    choice(&PACES, varies),
+                    &choice(&PACES, Varies::default()),
+                )
+            }
+        })
+    }
+
+    fn of_the_colours(&self) -> impl Iterator<Item = Field> {
+        self.screens.iter().map(|screen| {
+            let is_corrected = self
+                .settings
+                .screens
+                .get(&screen.name)
+                .is_none_or(|screen| screen.is_corrected);
+
+            Field {
+                section: 4,
+                group: "Colours",
+                ..Field::new(
+                    &format!("{CORRECTED}{}", screen.name),
+                    screen.label,
+                    "Colours as they are meant. Without it they are as the screen makes \
+                     them, and a game that fills it is shown sooner",
+                    Control::switch(is_corrected),
+                    &Control::switch(true),
+                )
+            }
+        })
+    }
+
     fn of_rest(&self) -> Field {
         let minutes = |count: u32| number(count, (0, 60), "min");
 
@@ -605,7 +671,11 @@ impl Book for SettingsApp {
             ("Panel", Icon::Window, vec!["Place", "Windows", "Parts"]),
             ("Start menu", Icon::Start, vec!["Menu"]),
             ("Notifications", Icon::Bell, vec!["Shown"]),
-            ("Screens", Icon::Maximize, vec!["Size", "Rest"]),
+            (
+                "Screens",
+                Icon::Maximize,
+                vec!["Size", "Colours", "Pace", "Rest"],
+            ),
             ("Keyboard", Icon::Keys, vec!["Layout"]),
         ]
         .into_iter()
@@ -625,6 +695,8 @@ impl Book for SettingsApp {
             .chain(self.of_the_menu())
             .chain(self.of_notifications())
             .chain(self.of_the_screens())
+            .chain(self.of_the_colours())
+            .chain(self.of_the_paces())
             .chain([self.of_rest()])
             .chain(self.of_the_keyboard())
             .collect()

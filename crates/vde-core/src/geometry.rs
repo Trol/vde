@@ -49,6 +49,13 @@ impl Rect {
             && (self.origin.y..self.bottom()).contains(&point.y)
     }
 
+    pub const fn contains(&self, other: &Self) -> bool {
+        self.origin.x <= other.origin.x
+            && self.origin.y <= other.origin.y
+            && self.right() >= other.right()
+            && self.bottom() >= other.bottom()
+    }
+
     pub const fn meets(&self, other: &Self) -> bool {
         !self.is_empty()
             && !other.is_empty()

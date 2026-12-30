@@ -38,8 +38,8 @@ seen answer sooner goes first.
 - [M] HDR: the signal to the display, reference white, and SDR windows beside HDR ones.
 - [S] A screen's colours, a measured ICC profile and its white chosen in the settings.
 - [S] Refresh ranges from the CTA and DisplayID blocks of an EDID, where the base block has none.
-- [M] Variable refresh: which windows ask for it, and no flicker as the pace changes.
-- [M] Fullscreen surfaces put on a plane directly.
+- [S] Variable refresh without a flicker as the pace changes, seen on real screens.
+- [S] A picture shown as it is on a plane that lies above the rest, where it does not fill the screen.
 - [S] A measure of latency and missed beats on real hardware.
 
 ## 4. A shell

@@ -255,13 +255,15 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **Moving the pointer draws nothing.** It lies on a plane of its own where the card has one, and only its place
   is told. A card that refuses that has it drawn with the rest.
 - **What was shown when comes from the kernel's page flip**, never from a guess. It is told to clients over
-  `presentation-time` *(open)*.
+  `presentation-time`.
 - **Variable refresh** needs both the connector's word and a range in the EDID. A frame is then shown when it is
   ready. One slower than the panel's longest period is shown several times (`times_shown`), so the panel never
-  leaves its range. The compositor keeps to a fixed refresh until windows can ask for another *(open)*.
-- **Nothing is drawn when nothing changed.**
-- **A fullscreen surface goes to a plane directly** when it needs no change of colour the hardware cannot make
-  *(open)*.
+  leaves its range. The refresh varies while a window fills the screen, always or never, as the settings say. While it
+  does, the pointer moves with the pictures of that window and does not break their pace.
+- **Nothing is drawn when nothing changed**, and only on the screens where something did. What lies below a window that
+  fills a screen, or was put away, changes nothing there.
+- **What fills a screen is shown as it is**, without being drawn again, where its colours need no correction and the plane
+  can read it. Its program is told which layouts those are. A picture the plane refuses is drawn as any other.
 
 ## Dependencies
 

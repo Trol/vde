@@ -4,8 +4,8 @@ use vde_pace::{Clock, Frame, Refresh};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
-    Stale,
-    Planned(Frame),
+    Stale { can_wait: bool },
+    Planned { frame: Frame, can_wait: bool },
     Awaited { shown: Duration },
     Fresh,
 }
@@ -15,7 +15,7 @@ pub struct Rhythm {
     clock: Clock,
     step: Step,
     began: Option<Duration>,
-    has_changed: bool,
+    missed: Option<Step>,
 }
 
 impl Rhythm {
@@ -23,9 +23,9 @@ impl Rhythm {
         Self {
             refresh,
             clock: Clock::new(refresh),
-            step: Step::Stale,
+            step: Step::Stale { can_wait: false },
             began: None,
-            has_changed: false,
+            missed: None,
         }
     }
 
@@ -33,30 +33,70 @@ impl Rhythm {
         self.step == Step::Fresh
     }
 
-    pub fn has_changed(&mut self) {
+    pub fn turns_to(&mut self, refresh: Refresh) {
+        if self.refresh == refresh {
+            return;
+        }
+
+        self.refresh = refresh;
+        self.clock.turns_to(refresh);
+
+        if let Step::Planned { can_wait, .. } = self.step {
+            self.step = Step::Stale { can_wait };
+        }
+    }
+
+    pub const fn has_changed(&mut self) {
+        const NOW: Step = Step::Stale { can_wait: false };
+
         match self.step {
-            Step::Fresh => self.step = Step::Stale,
-            Step::Awaited { .. } => self.has_changed = true,
-            Step::Stale | Step::Planned(_) => {}
+            Step::Fresh | Step::Stale { can_wait: true } | Step::Planned { can_wait: true, .. } => {
+                self.step = NOW
+            }
+            Step::Awaited { .. } => self.missed = Some(NOW),
+            Step::Stale { .. } | Step::Planned { .. } => {}
+        }
+    }
+
+    pub fn has_changed_a_little(&mut self) {
+        const AT_LEISURE: Step = Step::Stale { can_wait: true };
+
+        match self.step {
+            Step::Fresh => self.step = AT_LEISURE,
+
+            Step::Awaited { .. } => {
+                self.missed.get_or_insert(AT_LEISURE);
+            }
+
+            Step::Stale { .. } | Step::Planned { .. } => {}
         }
     }
 
     pub fn starts(&mut self, now: Duration) -> Option<Duration> {
-        if self.step == Step::Stale {
-            self.step = Step::Planned(self.clock.next(now));
+        if let Step::Stale { can_wait } = self.step {
+            let frame = if can_wait {
+                self.clock.next_at_leisure(now)
+            } else {
+                self.clock.next(now)
+            };
+
+            self.step = Step::Planned { frame, can_wait };
         }
 
         match self.step {
-            Step::Planned(frame) => Some(frame.starts),
+            Step::Planned { frame, .. } => Some(frame.starts),
             _ => None,
         }
     }
 
     pub fn next_beat(&self, now: Duration) -> Duration {
         match self.step {
-            Step::Planned(frame) => frame.shown,
+            Step::Planned {
+                frame,
+                can_wait: false,
+            } => frame.shown,
             Step::Awaited { shown } => self.clock.next(now.max(shown)).shown,
-            Step::Stale | Step::Fresh => self.clock.next(now).shown,
+            Step::Stale { .. } | Step::Planned { .. } | Step::Fresh => self.clock.next(now).shown,
         }
     }
 
@@ -82,11 +122,7 @@ impl Rhythm {
 
         if was_awaited {
             self.clock.was_shown(at);
-            self.step = if std::mem::take(&mut self.has_changed) {
-                Step::Stale
-            } else {
-                Step::Fresh
-            };
+            self.step = self.missed.take().unwrap_or(Step::Fresh);
         }
 
         was_awaited
@@ -160,6 +196,31 @@ mod tests {
 
         rhythm.has_changed();
         assert_eq!(rhythm.starts(ms(300)), Some(ms(300)));
+    }
+
+    #[test]
+    fn a_little_change_waits_for_a_large_one_where_the_refresh_varies() {
+        let variable = Refresh::Variable {
+            shortest: ms(5),
+            longest: ms(40),
+        };
+        let mut rhythm = rhythm();
+
+        rhythm.starts(ms(100));
+        rhythm.begins(ms(100));
+        rhythm.turns_to(variable);
+        rhythm.has_changed_a_little();
+        assert!(rhythm.was_shown(ms(110)));
+
+        let at_leisure = rhythm.starts(ms(111)).unwrap();
+
+        assert!(at_leisure > ms(140), "{at_leisure:?}");
+
+        rhythm.has_changed();
+
+        let now = rhythm.starts(ms(116)).unwrap();
+
+        assert!(now <= ms(117), "{now:?}");
     }
 
     #[test]

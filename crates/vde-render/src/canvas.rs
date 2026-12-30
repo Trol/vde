@@ -32,29 +32,28 @@ impl Canvas {
         modifiers: &[u64],
         display: &Display,
     ) -> Result<Self> {
-        let correction = display.correction().ok_or(Error::NoCorrection)?;
         let into_light = Primaries::BT709
             .conversion_to(&Primaries::WORKING)
             .ok_or(Error::NoCorrection)?;
 
         Ok(Self {
             painter: Painter::new(pipelines, size, modifiers)?,
-            correction: Correction {
-                rows: correction.0.map(|row| row.map(|value| value as f32)),
-                curve: match display.transfer {
-                    Transfer::Srgb => Curve::Srgb,
-                    Transfer::Gamma(gamma) => Curve::Gamma(gamma as f32),
-                    Transfer::Pq { white_nits } => Curve::Pq {
-                        white_nits: white_nits as f32,
-                    },
-                },
-            },
+            correction: correction_for(display)?,
             into_light,
             borrowed: Vec::new(),
             letters: Rc::clone(letters),
             pictures: Rc::clone(pictures),
             shown: HashMap::new(),
         })
+    }
+
+    pub fn corrects_for(&mut self, display: &Display) -> Result<()> {
+        self.correction = correction_for(display)?;
+        Ok(())
+    }
+
+    pub fn gives_back_what_was_lent(&mut self) {
+        self.borrowed.clear();
     }
 
     pub fn exported(&self, half: Half) -> Result<DmaBuf> {
@@ -209,6 +208,21 @@ impl Canvas {
             paint: Paint::Flat,
         }
     }
+}
+
+fn correction_for(display: &Display) -> Result<Correction> {
+    let correction = display.correction().ok_or(Error::NoCorrection)?;
+
+    Ok(Correction {
+        rows: correction.0.map(|row| row.map(|value| value as f32)),
+        curve: match display.transfer {
+            Transfer::Srgb => Curve::Srgb,
+            Transfer::Gamma(gamma) => Curve::Gamma(gamma as f32),
+            Transfer::Pq { white_nits } => Curve::Pq {
+                white_nits: white_nits as f32,
+            },
+        },
+    })
 }
 
 fn with_ink<'a>(steps: &[Step<'a>], sheet: &'a Sheet) -> Vec<Stroke<'a>> {

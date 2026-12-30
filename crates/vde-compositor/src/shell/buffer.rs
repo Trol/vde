@@ -26,6 +26,13 @@ impl Buffer {
             Self::Drawn(drawn) => drawn.memory.size,
         }
     }
+
+    pub fn has_alpha(&self) -> bool {
+        match self {
+            Self::Written(buffer) => buffer.has_alpha,
+            Self::Drawn(drawn) => drawn.memory.has_alpha(),
+        }
+    }
 }
 
 #[derive(Debug)]

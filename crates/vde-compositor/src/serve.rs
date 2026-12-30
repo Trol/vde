@@ -25,7 +25,7 @@ use crate::{
     graphics::Graphics,
     monitor::{Monitor, Wishes},
     shapes::Pointers,
-    shell::Unread,
+    shell::{Stale, Unread},
     wayland::Wayland,
 };
 
@@ -205,9 +205,13 @@ impl Server {
             }
         }
 
-        if shell.was_stale(now()) {
-            for graphics in &mut self.graphics {
-                graphics.has_changed();
+        let stale = shell.was_stale(now());
+
+        for graphics in &mut self.graphics {
+            graphics.has_changed(&stale);
+
+            if stale != Stale::Nowhere {
+                graphics.look_at_what_fills(shell);
             }
         }
 
@@ -274,6 +278,10 @@ impl Server {
             .collect();
 
         self.wayland.shell.show_on(shown);
+
+        for graphics in &self.graphics {
+            graphics.tell_what_is_shown_as_it_is(&mut self.wayland.shell);
+        }
     }
 
     fn wait(&self, patience: Option<Duration>) -> Result<Vec<Source>> {
@@ -602,7 +610,22 @@ fn wishes_of(settings: &Settings) -> Wishes {
         })
         .collect();
 
+    let varies = settings
+        .screens
+        .iter()
+        .map(|(name, screen)| (name.clone(), screen.varies))
+        .collect();
+
+    let uncorrected = settings
+        .screens
+        .iter()
+        .filter(|(_, screen)| !screen.is_corrected)
+        .map(|(name, _)| name.clone())
+        .collect();
+
     Wishes {
+        varies,
+        uncorrected,
         ground: Wear::of(Theme::of(settings.appearance)).floor.into(),
         scales,
         pointer: Pointers::wished_for(settings.pointer.theme.as_deref(), settings.pointer.size),

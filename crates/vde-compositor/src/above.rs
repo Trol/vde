@@ -85,6 +85,12 @@ impl Above {
         }))
     }
 
+    pub fn corrects_for(&mut self, display: &Display) -> Result<()> {
+        self.canvas.corrects_for(display)?;
+        self.drawn = None;
+        Ok(())
+    }
+
     pub const fn has_room_for(&self, pointed: &Pointed) -> bool {
         let size = pointed.area.size;
 

@@ -55,13 +55,20 @@ pub struct Picture {
 
 impl Picture {
     pub(crate) fn of(node: &Rc<Node>, buffer: &DmaBuf, takes_modifiers: bool) -> Result<Self> {
+        Self::of_format(node, buffer, buffer.format, takes_modifiers)
+    }
+
+    pub(crate) fn of_format(
+        node: &Rc<Node>,
+        buffer: &DmaBuf,
+        format: u32,
+        takes_modifiers: bool,
+    ) -> Result<Self> {
         let refused = |source| Error::Picture {
             path: node.path.clone(),
             source,
         };
-        let format = DrmFourcc::try_from(buffer.format).map_err(|_| Error::Format {
-            format: buffer.format,
-        })?;
+        let format = DrmFourcc::try_from(format).map_err(|_| Error::Format { format })?;
         let (Ok(width), Ok(height)) = (
             u32::try_from(buffer.size.width),
             u32::try_from(buffer.size.height),

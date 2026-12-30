@@ -9,7 +9,7 @@ use std::{
 
 use rustix::fs::makedev;
 use vde_core::{DeviceNumber, Layout, Point, Rect, Size};
-use vde_kms::Card;
+use vde_kms::{Card, Picture as Shown};
 use vde_render::{Framed, Image, Picture, Renderer, Scene};
 use vde_seat::{Control, DeviceId, Taken};
 
@@ -17,11 +17,11 @@ use crate::{
     above::Pointed,
     captures::Captures,
     error::{Error, Result},
-    monitor::{Monitor, Wishes},
+    monitor::{AsItIs, Course, Monitor, Whole, Wishes},
     shapes::Shaped,
     shell::{
-        Attached, Beat, Buffer, Drawn, Gpu, Look, Placed, Pointer, Rows, Shell, SurfaceId, View,
-        Written,
+        Attached, Beat, Buffer, Drawn, Gpu, Look, Placed, Pointer, Rows, Shell, Stale, SurfaceId,
+        View, Written,
     },
 };
 
@@ -29,6 +29,7 @@ struct Kept {
     number: u64,
     picture: Picture,
     written: Option<(Size, bool)>,
+    attached: Option<Rc<Attached>>,
 }
 
 pub struct Graphics {
@@ -38,6 +39,7 @@ pub struct Graphics {
     renderer: Renderer,
     kept: HashMap<SurfaceId, Kept>,
     imported: HashMap<u64, Option<Picture>>,
+    as_they_are: HashMap<u64, Option<Rc<Shown>>>,
     captures: Captures,
     is_ours: bool,
     rests: bool,
@@ -120,15 +122,35 @@ impl Graphics {
         }
     }
 
-    pub fn has_changed(&mut self) {
+    pub fn has_changed(&mut self, stale: &Stale) {
         for monitor in &mut self.monitors {
-            monitor.has_changed();
+            if stale.is_on(monitor.name()) {
+                monitor.has_changed();
+            }
+        }
+    }
+
+    pub fn tell_what_is_shown_as_it_is(&self, shell: &mut Shell) {
+        for monitor in &self.monitors {
+            let layouts: &[(u32, u64)] = if monitor.takes_pictures_as_they_are() {
+                &monitor.output().taken_as_they_are
+            } else {
+                &[]
+            };
+
+            shell.shows_as_they_are(monitor.name(), layouts);
+        }
+    }
+
+    pub fn look_at_what_fills(&mut self, shell: &Shell) {
+        for monitor in &mut self.monitors {
+            monitor.is_filled(shell.what_fills(monitor.name()).is_some());
         }
     }
 
     pub fn pointer_has_moved(&mut self) {
         for monitor in &mut self.monitors {
-            monitor.rhythm.has_changed();
+            monitor.pointer_has_moved();
         }
     }
 
@@ -166,6 +188,7 @@ impl Graphics {
                     number: self.last_number,
                     picture: self.renderer.picture(buffer.size, buffer.has_alpha)?,
                     written,
+                    attached: None,
                 }),
                 &Rows::ALL,
             ),
@@ -204,6 +227,7 @@ impl Graphics {
                     number: self.last_number,
                     picture: picture.lent_by(lender),
                     written: None,
+                    attached: Some(Rc::clone(attached)),
                 },
             );
         } else {
@@ -215,6 +239,7 @@ impl Graphics {
 
     pub fn discard(&mut self, drawn: u64) {
         self.imported.remove(&drawn);
+        self.as_they_are.remove(&drawn);
         self.captures.forget(drawn);
     }
 
@@ -283,15 +308,8 @@ impl Graphics {
 
             let drawn = if is_due {
                 let pointed = self.pointed_on(&mut monitor, shell);
-                let pointed = pointed.as_ref();
-                let scene = monitor.needs_the_whole(pointed).then(|| {
-                    let is_above = monitor.is_whole_without_the_pointer(pointed);
 
-                    monitor.wait_with(shell.due_on(monitor.name()));
-                    self.scene_on(&monitor, shell, pointed.filter(|_| !is_above))
-                });
-
-                monitor.draw(scene.as_ref(), pointed, now)
+                self.draw_on(&mut monitor, shell, pointed.as_ref(), now)
             } else {
                 Ok(())
             };
@@ -327,6 +345,72 @@ impl Graphics {
         }
 
         Ok(())
+    }
+
+    fn draw_on(
+        &mut self,
+        monitor: &mut Monitor,
+        shell: &mut Shell,
+        pointed: Option<&Pointed>,
+        now: Duration,
+    ) -> Result<()> {
+        if !monitor.needs_the_whole(pointed) {
+            return monitor.draw(None, pointed, now).map(|_| ());
+        }
+
+        let is_above = monitor.is_whole_without_the_pointer(pointed);
+
+        monitor.wait_with(shell.due_on(monitor.name()));
+
+        if (is_above || pointed.is_none())
+            && let Some(theirs) = self.shown_as_it_is(monitor, shell)
+        {
+            let drawn = theirs.lender.drawn().map(|drawn| drawn.number);
+
+            match monitor.draw(Some(Whole::AsItIs(theirs)), pointed, now)? {
+                Course::Taken => return Ok(()),
+
+                Course::Refused => {
+                    if let Some(drawn) = drawn {
+                        self.as_they_are.insert(drawn, None);
+                    }
+                }
+            }
+        }
+
+        let scene = self.scene_on(monitor, shell, pointed.filter(|_| !is_above));
+
+        monitor
+            .draw(Some(Whole::Drawn(&scene)), pointed, now)
+            .map(|_| ())
+    }
+
+    fn shown_as_it_is(&mut self, monitor: &Monitor, shell: &Shell) -> Option<AsItIs> {
+        if !monitor.takes_pictures_as_they_are() {
+            return None;
+        }
+
+        let filling = shell.what_fills(monitor.name())?;
+        let lender = self.kept.get(&filling)?.attached.clone()?;
+        let drawn = lender.drawn()?;
+
+        if drawn.memory.size != monitor.output().size() {
+            return None;
+        }
+
+        let picture = self
+            .as_they_are
+            .entry(drawn.number)
+            .or_insert_with(|| {
+                monitor
+                    .output()
+                    .picture_of_another(&drawn.memory)
+                    .ok()
+                    .map(Rc::new)
+            })
+            .clone()?;
+
+        Some(AsItIs { picture, lender })
     }
 
     pub fn hear_flips(&mut self) -> Result<()> {
@@ -527,6 +611,7 @@ impl Graphics {
             renderer,
             kept: HashMap::new(),
             imported: HashMap::new(),
+            as_they_are: HashMap::new(),
             captures: Captures::default(),
             is_ours: false,
             rests: false,

@@ -1,9 +1,12 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     os::fd::{AsFd, BorrowedFd, OwnedFd},
+    rc::Rc,
     time::Duration,
 };
 
+use vde_color::Display;
+use vde_config::Varies;
 use vde_core::{Rect, Rgba, Scale, Size};
 use vde_kms::{Crtc, Laid, Output, Picture, Pointing};
 use vde_pace::Refresh;
@@ -15,13 +18,50 @@ use crate::{
     rhythm::Rhythm,
     screen::Screen,
     shapes::{Pointers, Shapes},
-    shell::{Due, Shown},
+    shell::{Attached, Due, Shown},
 };
 
 pub struct Wishes {
     pub ground: Rgba,
     pub scales: HashMap<String, Scale>,
     pub pointer: Pointers,
+    pub varies: HashMap<String, Varies>,
+    pub uncorrected: HashSet<String>,
+}
+
+impl Wishes {
+    fn display_on(&self, screen: &str, told: Display) -> Display {
+        if self.uncorrected.contains(screen) {
+            Display::SRGB
+        } else {
+            told
+        }
+    }
+
+    fn varies_on(&self, screen: &str) -> Varies {
+        self.varies.get(screen).copied().unwrap_or_default()
+    }
+}
+
+enum Comes {
+    Drawn,
+    AsItIs(AsItIs),
+}
+
+#[derive(Clone)]
+pub struct AsItIs {
+    pub picture: Rc<Picture>,
+    pub lender: Rc<Attached>,
+}
+
+pub enum Whole<'a> {
+    Drawn(&'a Scene),
+    AsItIs(AsItIs),
+}
+
+pub enum Course {
+    Taken,
+    Refused,
 }
 
 pub struct Monitor {
@@ -35,11 +75,19 @@ pub struct Monitor {
     fitting: Scale,
     model: Option<String>,
     period: Duration,
+    fixed: Refresh,
+    variable: Option<Refresh>,
+    varies: Varies,
+    is_filled: bool,
+    varies_now: Option<bool>,
     waiting: Due,
     drawing: Option<OwnedFd>,
     above: Option<Above>,
     is_stale: bool,
-    comes: bool,
+    comes: Option<Comes>,
+    shown: Option<AsItIs>,
+    colours: Display,
+    display: Display,
     canvas: Canvas,
     output: Output,
 }
@@ -49,7 +97,8 @@ impl Monitor {
         let screen = Screen::on(&output.connector).ok_or(Error::NoRefresh)?;
         let refresh = Refresh::fixed(screen.mode.period).ok_or(Error::NoRefresh)?;
         let size = output.size();
-        let canvas = renderer.canvas(size, &output.modifiers, &screen.colours.display())?;
+        let display = wishes.display_on(&output.connector.name, screen.colours.display());
+        let canvas = renderer.canvas(size, &output.modifiers, &display)?;
         let picture = |half| Ok::<_, Error>(output.picture(&canvas.exported(half)?)?);
 
         let scale = wishes
@@ -57,15 +106,14 @@ impl Monitor {
             .get(&output.connector.name)
             .copied()
             .unwrap_or(screen.scale);
-        let above =
-            Above::on(&output, renderer, &screen.colours.display()).unwrap_or_else(|error| {
-                tracing::warn!(
-                    screen = output.connector.name,
-                    error = &error as &dyn std::error::Error,
-                    "the pointer is drawn with the rest"
-                );
-                None
-            });
+        let above = Above::on(&output, renderer, &display).unwrap_or_else(|error| {
+            tracing::warn!(
+                screen = output.connector.name,
+                error = &error as &dyn std::error::Error,
+                "the pointer is drawn with the rest"
+            );
+            None
+        });
 
         Ok(Self {
             rhythm: Rhythm::new(refresh),
@@ -78,11 +126,19 @@ impl Monitor {
             fitting: screen.scale,
             model: screen.model,
             period: screen.mode.period,
+            fixed: refresh,
+            variable: Some(screen.refresh).filter(|refresh| refresh.varies()),
+            varies: wishes.varies_on(&output.connector.name),
+            is_filled: false,
+            varies_now: None,
             waiting: Due::default(),
             drawing: None,
             above,
             is_stale: true,
-            comes: false,
+            comes: None,
+            shown: None,
+            colours: screen.colours.display(),
+            display,
             canvas,
             output,
         })
@@ -98,7 +154,66 @@ impl Monitor {
         self.shapes.heed(&wishes.pointer, scale);
         self.scale = scale;
         self.ground = wishes.ground;
+        self.varies = wishes.varies_on(self.name());
+        self.choose_a_refresh();
+        self.correct_for(wishes.display_on(self.name(), self.colours));
         self.has_changed();
+    }
+
+    fn correct_for(&mut self, display: Display) {
+        if self.display == display {
+            return;
+        }
+
+        let corrected = self
+            .canvas
+            .corrects_for(&display)
+            .map_err(Error::from)
+            .and_then(|()| match &mut self.above {
+                Some(above) => above.corrects_for(&display),
+                None => Ok(()),
+            });
+
+        match corrected {
+            Ok(()) => self.display = display,
+
+            Err(error) => tracing::warn!(
+                screen = self.name(),
+                error = &error as &dyn std::error::Error,
+                "the colours stay as they were"
+            ),
+        }
+    }
+
+    pub fn takes_pictures_as_they_are(&self) -> bool {
+        self.display == Display::SRGB
+    }
+
+    pub fn is_filled(&mut self, is_filled: bool) {
+        self.is_filled = is_filled;
+        self.choose_a_refresh();
+    }
+
+    pub fn pointer_has_moved(&mut self) {
+        if self.is_filled {
+            self.rhythm.has_changed_a_little();
+        } else {
+            self.rhythm.has_changed();
+        }
+    }
+
+    fn choose_a_refresh(&mut self) {
+        let variable = self.variable.filter(|_| match self.varies {
+            Varies::Always => true,
+            Varies::WhenFilled => self.is_filled,
+            Varies::Never => false,
+        });
+
+        self.rhythm.turns_to(variable.unwrap_or(self.fixed));
+
+        if self.varies_now.replace(variable.is_some()) != Some(variable.is_some()) {
+            self.output.varies(variable.is_some());
+        }
     }
 
     pub fn has_changed(&mut self) {
@@ -166,32 +281,39 @@ impl Monitor {
 
     pub fn draw(
         &mut self,
-        scene: Option<&Scene>,
+        whole: Option<Whole<'_>>,
         pointed: Option<&Pointed>,
         now: Duration,
-    ) -> Result<()> {
+    ) -> Result<Course> {
         let is_above = self.is_whole_without_the_pointer(pointed);
         let is_told_anew = !self.output.is_lit();
+
+        if is_told_anew {
+            self.varies_now = None;
+            self.choose_a_refresh();
+        }
+
         let next = match &mut self.above {
             Some(above) => Some(above.next(pointed.filter(|_| is_above), is_told_anew)?),
             None => None,
         };
         let has_moved = next.as_ref().is_some_and(Next::has_changed);
 
-        if scene.is_none() && !has_moved {
+        if whole.is_none() && !has_moved {
             self.rhythm.had_nothing_to_show();
-            return Ok(());
+            return Ok(Course::Taken);
         }
 
         let back = self.front.other();
-        let ready = match scene {
-            Some(scene) => self.canvas.draw(scene, back)?,
-            None => None,
+        let ready = match &whole {
+            Some(Whole::Drawn(scene)) => self.canvas.draw(scene, back)?,
+            Some(Whole::AsItIs(_)) | None => None,
         };
-        let whole = scene.map(|_| Laid {
-            picture: match back {
-                Half::First => &self.first,
-                Half::Second => &self.second,
+        let laid = whole.as_ref().map(|whole| Laid {
+            picture: match (whole, back) {
+                (Whole::AsItIs(theirs), _) => &theirs.picture,
+                (Whole::Drawn(_), Half::First) => &self.first,
+                (Whole::Drawn(_), Half::Second) => &self.second,
             },
             ready: ready.as_ref().map(AsFd::as_fd),
         });
@@ -201,8 +323,15 @@ impl Monitor {
             .zip(next.as_ref())
             .map_or_else(Pointing::default, |(above, next)| above.pointing(next));
 
-        match self.output.show(whole, pointing) {
+        match self.output.show(laid, pointing) {
             Ok(()) => {}
+
+            Err(error)
+                if matches!(whole, Some(Whole::AsItIs(_)))
+                    && !error.is_for_want_of_the_screen() =>
+            {
+                return Ok(Course::Refused);
+            }
 
             Err(error) if has_moved && !error.is_for_want_of_the_screen() => {
                 tracing::warn!(
@@ -212,7 +341,19 @@ impl Monitor {
                 );
                 self.above = None;
                 self.is_stale = true;
-                return Ok(());
+                return Ok(Course::Taken);
+            }
+
+            Err(error) if self.varies_now == Some(true) && !error.is_for_want_of_the_screen() => {
+                tracing::warn!(
+                    screen = self.name(),
+                    error = &error as &dyn std::error::Error,
+                    "the refresh stays fixed from now on"
+                );
+                self.variable = None;
+                self.choose_a_refresh();
+                self.has_changed();
+                return Ok(Course::Taken);
             }
 
             Err(error) => return Err(error.into()),
@@ -222,11 +363,14 @@ impl Monitor {
             above.went_to(next);
         }
 
-        self.comes = scene.is_some();
-        self.is_stale &= !self.comes;
+        self.comes = whole.map(|whole| match whole {
+            Whole::Drawn(_) => Comes::Drawn,
+            Whole::AsItIs(theirs) => Comes::AsItIs(theirs),
+        });
+        self.is_stale &= self.comes.is_none();
         self.rhythm.begins(now);
         self.drawing = ready;
-        Ok(())
+        Ok(Course::Taken)
     }
 
     pub fn was_drawn(&mut self, now: Duration) {
@@ -235,10 +379,35 @@ impl Monitor {
     }
 
     pub fn was_shown(&mut self, at: Duration) {
-        if self.rhythm.was_shown(at) && std::mem::take(&mut self.comes) {
-            self.front = self.front.other();
-            self.waiting.was_shown(at, self.period);
+        if !self.rhythm.was_shown(at) {
+            return;
         }
+
+        self.shown = match self.comes.take() {
+            None => return,
+
+            Some(Comes::Drawn) => {
+                if self.shown.is_some() {
+                    tracing::debug!(screen = self.name(), "pictures are drawn again");
+                }
+
+                self.front = self.front.other();
+                None
+            }
+
+            Some(Comes::AsItIs(theirs)) => {
+                if self.shown.is_none() {
+                    tracing::debug!(
+                        screen = self.name(),
+                        "a program's picture is shown as it is"
+                    );
+                }
+
+                self.canvas.gives_back_what_was_lent();
+                Some(theirs)
+            }
+        };
+        self.waiting.was_shown(at, self.period);
     }
 
     pub fn darken(&mut self) -> Result<()> {
@@ -250,7 +419,8 @@ impl Monitor {
     pub fn was_taken_away(&mut self) {
         self.drawing = None;
         self.is_stale = true;
-        self.comes = false;
+        self.comes = None;
+        self.shown = None;
         self.rhythm.was_taken_away();
 
         if let Some(above) = &mut self.above {
@@ -269,7 +439,7 @@ impl Drop for Monitor {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
     use vde_core::Rgba;
     use vde_kms::{Card, cards};
@@ -290,6 +460,8 @@ mod tests {
                     ground: Rgba::opaque(0, 0, 0),
                     scales: HashMap::new(),
                     pointer: Pointers::wished_for(None, None),
+                    varies: HashMap::new(),
+                    uncorrected: HashSet::new(),
                 };
                 let monitor = Monitor::on(output, &renderer, &wishes);
 

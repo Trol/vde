@@ -12,7 +12,7 @@ use vde_theme::Appearance;
 use crate::{
     Settings, VERSION,
     error::{Error, Result},
-    settings::place,
+    settings::{Varies, place},
 };
 
 impl Settings {
@@ -209,11 +209,16 @@ impl Settings {
 
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
+            let varies = unless_usual(&screen.varies, &Varies::default());
+            let is_corrected = unless_usual(&screen.is_corrected, &true);
+            let is_needed = scale.is_some() || varies.is_some() || is_corrected.is_some();
 
-            if let Some(table) = table_in(file.as_table_mut(), "screens", scale.is_some())
-                && let Some(table) = table_in(table, name, scale.is_some())
+            if let Some(table) = table_in(file.as_table_mut(), "screens", is_needed)
+                && let Some(table) = table_in(table, name, is_needed)
             {
                 put(table, "scale", scale);
+                put(table, "varies", varies);
+                put(table, "corrected", is_corrected);
             }
         }
 
@@ -312,7 +317,7 @@ mod tests {
 
     use crate::{
         Arranged, Buttons, Corner, Error, Files, Icons, Keyboard, Notifications, Opens, Panel,
-        Part, Pointer, Rest, Screen, Settings, Sorted, Start, Text, Wallpaper,
+        Part, Pointer, Rest, Screen, Settings, Sorted, Start, Text, Varies, Wallpaper,
     };
 
     struct Folder(PathBuf);
@@ -340,7 +345,14 @@ mod tests {
                 variant: "intl".to_owned(),
                 options: vec!["ctrl:nocaps".to_owned()],
             },
-            screens: BTreeMap::from([("DP-1".to_owned(), Screen { scale: Some(1.5) })]),
+            screens: BTreeMap::from([(
+                "DP-1".to_owned(),
+                Screen {
+                    scale: Some(1.5),
+                    varies: Varies::Always,
+                    is_corrected: false,
+                },
+            )]),
             text: Text {
                 font: Some("Inter".to_owned()),
                 fixed_font: Some("Hack".to_owned()),
