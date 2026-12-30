@@ -393,11 +393,13 @@ impl Fonts {
         parts: impl IntoIterator<Item = (&'text str, Attrs<'text>)>,
         pixels: f32,
     ) -> Line {
+        const LOSES_NOTHING: Wrap = Wrap::Glyph;
+
         let pixels = (pixels * self.writing.share).max(1.0);
         let lines = Lines::new(pixels, pixels);
         let mut buffer = Buffer::new(&mut self.system, lines);
 
-        buffer.set_wrap(Wrap::None);
+        buffer.set_wrap(LOSES_NOTHING);
         buffer.set_rich_text(parts, &Attrs::new(), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.system, false);
 
@@ -604,5 +606,25 @@ mod tests {
         };
 
         assert!(ink(&plain().bold_if(true)) > ink(&plain()));
+    }
+
+    #[test]
+    fn a_line_from_right_to_left_that_begins_with_a_number_or_a_name_is_whole() {
+        const NAME_FIRST: &str = "\u{2067}VDE م\u{2069}";
+
+        let mut fonts = Fonts::default();
+
+        for text in ["6:03 م", "٦:٠٣ م", "م 6:03", NAME_FIRST, "ends with two  "] {
+            let line = fonts.line(text, &plain());
+
+            for (at, letter) in text.char_indices() {
+                assert!(
+                    line.glyphs
+                        .iter()
+                        .any(|glyph| glyph.start <= at && at < glyph.end),
+                    "{letter:?} of {text:?}"
+                );
+            }
+        }
     }
 }
