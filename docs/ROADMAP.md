@@ -16,30 +16,9 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [S] `vde-work`: a file that is replaced where there is no bin is gone for good and unasked, though the question promised
-  the bin (`Clash::Replace` in `work.rs`). It is asked again before that.
-- [S] `vde-work`: files moved between drives lose the rights given to single people (POSIX ACLs) and every attribute that is not `user.`,
-  or is larger than 64 KiB, before the source is deleted (`dress` in `copying.rs`). What cannot be kept is told, and the source stays.
-- [S] `vde-work`: two programs that throw away files of one name at once: the second deletes the `.trashinfo` the first has just written,
-  and where that file came from is lost (`Bin::claimed`).
-- [S] `vde-work`: a folder that was joined with another and is moved back by undoing: the folder it came from is made again first.
-- [S] `vde-helper`: a name that is not UTF-8 renamed or moved as administrator ends the helper after the work was done, as `Done::Moved`
-  is not written by `said::path`.
 - [S] `vde-helper`: what the administrator throws away goes to root's own bin, where the person never finds it.
 - [S] The compositor lives on where a card refuses to be cleared, on coming back to the console, on waking or as a screen goes: the
   error of `clear_for` ends it now, against "a screen that fails is one screen".
-- [S] A pointer held over a surface that is less than a pixel large ends the compositor, by a `clamp` whose end lies before its start
-  (`confined` in `pointers.rs`).
-- [S] `speed = nan` below `[motion]` in the settings ends whatever moves something, the compositor among it (`Motion::lasts`).
-- [S] A second program that asked to lock and was refused can still lay a surface over the lock and be typed into: `get_lock_surface` is
-  only for the one that holds it.
-- [S] Any program that asks for a pointer (`wl_seat.get_pointer`) takes it from the program below it: while a button is held that one hears
-  no more of it, not even the release. Only the new pointer is told.
-- [S] `vde-portal` looks for a file `.locked` that nobody writes, so programs are never told that the session is locked. It is the file that is there
-  while the session is open.
-- [S] `vde-portal`: a program that goes away while the person is still asked what to share leaves a `vde-cast` behind that films for good.
-- [M] `vde-portal`: a `vde-cast` that never answers holds up every other question of every program, as all wait for one turn, and one that waits
-  for its turn cannot be called off.
 - [S] What was copied is read from all its pipes at once: one kind after the other loses kinds of a program that writes them in another order, and
   has files that were cut taken for copied. All kinds together get one limit, where each has 64 MiB now.
 - [S] `vde-clipboard`: a program that asks for what was copied and never reads it holds a thread and a pipe for good. It is given up on as

@@ -1200,12 +1200,19 @@ impl Dispatch<WlSeat, ()> for Shell {
             wl_seat::Request::GetPointer { id } => {
                 let pointer = data.init(id, ());
 
-                shell.seat.pointers.push(pointer);
+                if shell.is_pointed_at_a_surface_of(&pointer) {
+                    let serial = shell.next_serial();
+                    let (x, y) = shell.place_within(shell.seat.pointed_at);
 
-                if shell.seat.pointed_at.is_some() {
-                    shell.seat.pointed_at = None;
-                    shell.look_below_the_pointer(0);
+                    if let Some(surface) =
+                        shell.seat.pointed_at.and_then(|id| shell.surfaces.get(&id))
+                    {
+                        pointer.enter(serial, &surface.raw, x, y);
+                        finish(&pointer);
+                    }
                 }
+
+                shell.seat.pointers.push(pointer);
             }
 
             wl_seat::Request::GetKeyboard { id } => {

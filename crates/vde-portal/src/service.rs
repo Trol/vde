@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, future::ready, sync::Arc};
 
 use parking_lot::Mutex;
 use vde_config::{Settings, Watch};
@@ -278,12 +278,19 @@ pub async fn done_in_turn<T: Send + 'static>(
 ) -> T {
     static TURN: smol::lock::Mutex<()> = smol::lock::Mutex::new(());
 
-    let _turn = TURN.lock().await;
-
-    done_unless_closed(server, handle, work).await
+    done_after(TURN.lock(), server, handle, work).await
 }
 
 async fn done_unless_closed<T: Send + 'static>(
+    server: &ObjectServer,
+    handle: OwnedObjectPath,
+    work: impl FnOnce(&Asked) -> T + Send + 'static,
+) -> T {
+    done_after(ready(()), server, handle, work).await
+}
+
+async fn done_after<T: Send + 'static>(
+    turn: impl IntoFuture,
     server: &ObjectServer,
     handle: OwnedObjectPath,
     work: impl FnOnce(&Asked) -> T + Send + 'static,
@@ -299,7 +306,10 @@ async fn done_unless_closed<T: Send + 'static>(
         )
         .await;
 
+    let turn = turn.await;
     let done = smol::unblock(move || work(&asked)).await;
+
+    drop(turn);
 
     let _ = server.remove::<Request, _>(&handle).await;
 

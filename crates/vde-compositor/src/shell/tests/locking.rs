@@ -339,8 +339,15 @@ fn a_locker_of_others_locks_and_unlocks_and_a_second_one_is_turned_away() {
 
     let mut second = desk.enter();
 
-    lock_with(&mut second, &mut desk);
+    let (_, surface, _cover) = lock_with(&mut second, &mut desk);
+
     assert_eq!(second.heard.locks, [Locked::Finished]);
+    assert_eq!(second.heard.told_sizes, []);
+
+    surface.attach(Some(&second.buffer(1000, 800)), 0, 0);
+    surface.commit();
+    desk.talk(&mut second);
+    assert_eq!(desk.areas(), [WHOLE]);
 
     lock.unlock_and_destroy();
     desk.talk(&mut theirs);

@@ -113,10 +113,7 @@ impl Shell {
             return to;
         };
         let origin = (f64::from(area.origin.x), f64::from(area.origin.y));
-        let inside = (
-            to.0.clamp(origin.0, f64::from(area.right()) - 1.0),
-            to.1.clamp(origin.1, f64::from(area.bottom()) - 1.0),
-        );
+        let inside = kept_within(area, to);
 
         [inside, (inside.0, from.1), (from.0, inside.1)]
             .into_iter()
@@ -407,5 +404,33 @@ impl Dispatch<WpPointerWarpV1, ()> for Shell {
             shell.put_the_pointer(id, (x, y));
             shell.point_where_it_is();
         }
+    }
+}
+
+fn kept_within(area: Rect, (x, y): (f64, f64)) -> (f64, f64) {
+    let least = (f64::from(area.origin.x), f64::from(area.origin.y));
+    let most = (
+        f64::from(area.right()) - 1.0,
+        f64::from(area.bottom()) - 1.0,
+    );
+
+    (x.min(most.0).max(least.0), y.min(most.1).max(least.1))
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_core::{Point, Rect, Size};
+
+    use super::kept_within;
+
+    #[test]
+    fn a_pointer_is_kept_even_within_what_is_less_than_a_pixel_large() {
+        let area = |width, height| Rect {
+            origin: Point { x: 10, y: 20 },
+            size: Size { width, height },
+        };
+
+        assert_eq!(kept_within(area(5, 5), (99.0, 0.0)), (14.0, 20.0));
+        assert_eq!(kept_within(area(0, 1), (99.0, 99.0)), (10.0, 20.0));
     }
 }

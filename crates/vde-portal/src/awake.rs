@@ -388,22 +388,19 @@ fn state_of_the_session(is_locked: bool) -> HashMap<&'static str, Variant<'stati
     ])
 }
 
-fn mark_of_the_lock() -> Option<PathBuf> {
-    let display = env::var_os("WAYLAND_DISPLAY")?;
-    let place = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join(display);
-
-    Some(place.with_added_extension("locked"))
+fn is_open_while_there_is() -> Option<PathBuf> {
+    env::var_os("VDE_OPEN_WHILE_THERE_IS").map(PathBuf::from)
 }
 
 fn is_locked() -> bool {
-    mark_of_the_lock().is_some_and(|mark| mark.exists())
+    is_open_while_there_is().is_some_and(|mark| !mark.exists())
 }
 
 pub fn tells_of_the_lock(bus: &Connection, keeper: &Arc<Keeper>) {
     let (bus, keeper) = (bus.clone(), Arc::clone(keeper));
 
     thread::spawn(move || {
-        let Some(watch) = mark_of_the_lock().and_then(|mark| Watch::over(mark).ok()) else {
+        let Some(watch) = is_open_while_there_is().and_then(|mark| Watch::over(mark).ok()) else {
             return;
         };
         let mut was_locked = is_locked();

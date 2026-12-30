@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     about::Allowed,
     bin::{self, Bin, Binned},
-    copying::{Clash, Going, another_name, brought, gone, is_a_name, is_there, moved, weight_of},
+    copying::{
+        Clash, Going, Keeps, another_name, brought, gone, is_a_name, is_there, moved, weight_of,
+    },
     error::{Error, Result},
     held::{Held, Owner, without_links_above},
     said,
@@ -61,8 +63,15 @@ pub enum Work {
 pub enum Done {
     Made(#[serde(with = "said::path")] PathBuf),
     Moved {
+        #[serde(with = "said::path")]
         from: PathBuf,
+        #[serde(with = "said::path")]
         to: PathBuf,
+    },
+    Emptied {
+        #[serde(with = "said::path")]
+        path: PathBuf,
+        mode: u32,
     },
     Binned(Binned),
     Allowed {
@@ -316,12 +325,23 @@ impl Worker<'_> {
                 Clash::Skip => return Ok(()),
 
                 Clash::Replace => {
-                    let is_gone = self.throw_away(&to);
+                    if let Err(error) = self.throw_away(&to) {
+                        return Err(match error {
+                            Error::NotBinned { path: at, .. } => Error::NotReplaced {
+                                at,
+                                by: path.to_path_buf(),
+                                into: into.to_path_buf(),
+                            },
+                            error => error,
+                        });
+                    }
+                }
 
-                    overwrites = is_gone.is_err() && !is_a_folder(&to) && !is_a_folder(path);
+                Clash::ReplaceForGood => {
+                    overwrites = !is_a_folder(&to) && !is_a_folder(path);
 
                     if !overwrites {
-                        is_gone?;
+                        gone(&to).map_err(|source| Error::written(&to, source))?;
                     }
                 }
             }
@@ -331,14 +351,12 @@ impl Worker<'_> {
 
         match way {
             Way::Copy => {
+                let keeps = Keeps {
+                    owner: self.owner_in(into),
+                    everything: false,
+                };
                 let mut failed = Vec::new();
-                let done = brought(
-                    path,
-                    &to,
-                    (overwrites, self.owner_in(into)),
-                    self.going,
-                    &mut failed,
-                );
+                let done = brought(path, &to, (overwrites, keeps), self.going, &mut failed);
 
                 self.outcome
                     .failed
@@ -404,14 +422,17 @@ impl Worker<'_> {
     }
 
     fn move_across(&mut self, from: &Path, to: &Path, overwrites: bool) -> Result<()> {
-        let owner = if self.is_the_machine {
-            Owner::AsBefore
-        } else {
-            Owner::WhoeverCopies
+        let keeps = Keeps {
+            owner: if self.is_the_machine {
+                Owner::AsBefore
+            } else {
+                Owner::WhoeverCopies
+            },
+            everything: true,
         };
         let mut failed = Vec::new();
 
-        brought(from, to, (overwrites, owner), self.going, &mut failed)?;
+        brought(from, to, (overwrites, keeps), self.going, &mut failed)?;
 
         if let Some(first) = failed.pop() {
             let _ = gone(to);
@@ -444,7 +465,16 @@ impl Worker<'_> {
         }
 
         if way == Way::Move {
-            let _ = fs::remove_dir(from);
+            let mode = fs::metadata(from).map(|about| about.permissions().mode() & EVERY_MODE);
+
+            if let Ok(mode) = mode
+                && fs::remove_dir(from).is_ok()
+            {
+                self.outcome.done.push(Done::Emptied {
+                    path: from.to_path_buf(),
+                    mode,
+                });
+            }
         }
 
         self.outcome.shows.push(into.to_path_buf());
@@ -550,6 +580,9 @@ impl Worker<'_> {
                     owner,
                     group,
                 } => self.allow_as(&path, mode, (owner, group)),
+                Done::Emptied { path, mode } => fs::create_dir(&path)
+                    .and_then(|()| fs::set_permissions(&path, fs::Permissions::from_mode(mode)))
+                    .map_err(|source| Error::written(&path, source)),
                 Done::Moved { from, to } => self.move_there(&to, &from, false).map(|()| {
                     self.outcome.shows.push(from);
                 }),
@@ -602,6 +635,7 @@ mod tests {
     use crate::{
         about::{May, Whose},
         scratch::Scratch,
+        trouble::Why,
     };
 
     struct Desk {
@@ -682,11 +716,45 @@ mod tests {
         assert!(!desk.scratch.at("from/b").exists());
         assert!(!desk.scratch.at("from/a.txt").exists());
 
-        fs::create_dir(desk.scratch.at("from/b")).unwrap();
         desk.undoes(outcome);
         assert_eq!(desk.said("into/a.txt").as_deref(), Some("old"));
         assert_eq!(desk.said("into/b/c.txt").as_deref(), Some("old"));
         assert_eq!(desk.said("from/b/d.txt").as_deref(), Some("d"));
+    }
+
+    #[test]
+    fn nothing_is_replaced_for_good_unless_that_is_asked_for() {
+        let desk = Desk::new("no-bin");
+
+        fs::write(desk.scratch.at("Trash"), "no folder").unwrap();
+
+        let outcome = desk.brings(Way::Copy, Clash::Replace);
+        let not_replaced: Vec<_> = outcome
+            .failed
+            .iter()
+            .map(|trouble| trouble.why.clone())
+            .collect();
+
+        assert_eq!(
+            not_replaced,
+            [
+                Why::NotReplaced {
+                    by: desk.scratch.at("from/a.txt"),
+                    into: desk.scratch.at("into"),
+                },
+                Why::NotReplaced {
+                    by: desk.scratch.at("from/b/c.txt"),
+                    into: desk.scratch.at("into/b"),
+                },
+            ]
+        );
+        assert_eq!(desk.said("into/a.txt").as_deref(), Some("old"));
+
+        let outcome = desk.brings(Way::Copy, Clash::ReplaceForGood);
+
+        assert!(outcome.failed.is_empty());
+        assert_eq!(desk.said("into/a.txt").as_deref(), Some("a"));
+        assert_eq!(desk.said("into/b/c.txt").as_deref(), Some("c"));
     }
 
     #[test]

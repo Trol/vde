@@ -263,6 +263,11 @@ impl Dispatch<ExtSessionLockV1, ()> for Shell {
                 surface,
                 output,
             } => {
+                if !holds {
+                    data.init(id, None);
+                    return;
+                }
+
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
                 let screen = output.data::<String>().cloned().unwrap_or_default();
 

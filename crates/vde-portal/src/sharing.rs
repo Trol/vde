@@ -1,10 +1,12 @@
 use std::{
     collections::HashMap,
     env,
-    io::{self, BufRead, BufReader},
+    io::{self, BufRead, BufReader, Read},
+    mem,
     process::{Child, Command, Stdio},
-    sync::Arc,
+    sync::{Arc, mpsc::channel},
     thread,
+    time::Duration,
 };
 
 use parking_lot::Mutex;
@@ -69,6 +71,8 @@ enum Unshared {
     NotFilmed(#[from] io::Error),
     #[error("what was chosen is gone")]
     Gone,
+    #[error("what films it said nothing for {patience:?}")]
+    Silent { patience: Duration },
 }
 
 impl Sessions {
@@ -82,16 +86,19 @@ impl Sessions {
     fn end(&self, session: &str) {
         let ended = self.0.lock().remove(session);
 
-        for mut child in ended.into_iter().flat_map(|session| session.running) {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        stopped(ended.into_iter().flat_map(|session| session.running));
     }
 
-    fn runs(&self, session: &str, running: Vec<Child>) {
-        if let Some(session) = self.0.lock().get_mut(session) {
-            session.running = running;
-        }
+    fn runs(&self, session: &str, running: Vec<Child>) -> bool {
+        let mut sessions = self.0.lock();
+        let (before, is_there) = match sessions.get_mut(session) {
+            Some(session) => (mem::replace(&mut session.running, running), true),
+            None => (running, false),
+        };
+
+        drop(sessions);
+        stopped(before);
+        is_there
     }
 
     fn is_over(&self, session: &str) -> bool {
@@ -294,9 +301,12 @@ impl ScreenCast {
 
         match done.await {
             Ok(Some((running, results))) => {
-                self.0.runs(&session, running);
-                self.watch_over(session, bus.clone());
-                (Answered::Chosen as u32, results)
+                if self.0.runs(&session, running) {
+                    self.watch_over(session, bus.clone());
+                    (Answered::Chosen as u32, results)
+                } else {
+                    (Answered::Cancelled as u32, Results::new())
+                }
             }
             Ok(None) => (Answered::Cancelled as u32, Results::new()),
             Err(error) => answered(Err(error)),
@@ -321,7 +331,7 @@ impl ScreenCast {
 
 impl ScreenCast {
     fn watch_over(&self, session: String, bus: Connection) {
-        const LOOKS_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+        const LOOKS_AFTER: Duration = Duration::from_millis(500);
 
         let sessions = Arc::clone(&self.0);
 
@@ -387,11 +397,7 @@ fn shared(
             }
 
             Err(error) => {
-                for mut child in running {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                }
-
+                stopped(running);
                 return Err(error);
             }
         }
@@ -426,6 +432,7 @@ fn asked_by(program: &str) -> String {
 
 fn filmed(what: &ToShare, has_the_pointer: bool) -> Result<(Child, Node), Unshared> {
     const FILMS: &str = "vde-cast";
+    const PATIENCE: Duration = Duration::from_secs(10);
 
     let kind = match what.seen {
         Seen::Screen => "screen",
@@ -437,32 +444,61 @@ fn filmed(what: &ToShare, has_the_pointer: bool) -> Result<(Child, Node), Unshar
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
-    let mut line = String::new();
+    let line = child
+        .stdout
+        .take()
+        .map_or(Err(Unshared::Gone), |stdout| first_line(stdout, PATIENCE));
 
-    if let Some(stdout) = child.stdout.take() {
-        BufReader::new(stdout).read_line(&mut line)?;
-    }
+    match line.and_then(|line| Node::of(&line).ok_or(Unshared::Gone)) {
+        Ok(node) => Ok((child, node)),
 
-    match Node::of(&line) {
-        Some(node) => Ok((child, node)),
-
-        None => {
-            let _ = child.kill();
-            let _ = child.wait();
-
-            Err(Unshared::Gone)
+        Err(error) => {
+            stopped([child]);
+            Err(error)
         }
+    }
+}
+
+fn first_line(of: impl Read + Send + 'static, patience: Duration) -> Result<String, Unshared> {
+    let (says, said) = channel();
+
+    thread::spawn(move || {
+        let mut line = String::new();
+        let read = BufReader::new(of).read_line(&mut line);
+
+        says.send(read.map(|_| line))
+    });
+
+    match said.recv_timeout(patience) {
+        Ok(line) => Ok(line?),
+        Err(_) => Err(Unshared::Silent { patience }),
+    }
+}
+
+fn stopped(running: impl IntoIterator<Item = Child>) {
+    for mut child in running {
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::{
+        collections::HashMap,
+        io,
+        path::Path,
+        process::{Child, Command},
+        time::Duration,
+    };
 
     use vde_wayland::{ScreenHere, WindowHere};
     use zbus::{OwnedVariant, Variant};
 
-    use super::{EMBEDDED, Node, SCREENS, VENDOR, VERSION, WINDOWS, Wanted};
+    use super::{
+        EMBEDDED, Node, SCREENS, Session, Sessions, Unshared, VENDOR, VERSION, WINDOWS, Wanted,
+        first_line,
+    };
     use crate::files::Options;
 
     fn options(told: Vec<(&str, Variant<'static>)>) -> Options {
@@ -522,6 +558,52 @@ mod tests {
         assert_eq!(wanted.restored_from(&all), Some(vec![0, 2]));
         assert_eq!(wanted.restored_from(&all[..2]), None);
         assert_eq!(Wanted::default().restored_from(&all), None);
+    }
+
+    fn film() -> (Child, String) {
+        let child = Command::new("sleep").arg("60").spawn().unwrap();
+        let runs_at = format!("/proc/{}", child.id());
+
+        (child, runs_at)
+    }
+
+    #[test]
+    fn nothing_films_for_a_program_that_is_gone_or_asked_anew() {
+        let sessions = Sessions::default();
+        let (late, late_at) = film();
+
+        assert!(!sessions.runs("one", vec![late]));
+        assert!(!Path::new(&late_at).exists());
+
+        sessions
+            .0
+            .lock()
+            .insert("one".to_owned(), Session::default());
+
+        let ((first, first_at), (second, second_at)) = (film(), film());
+
+        assert!(sessions.runs("one", vec![first]));
+        assert!(sessions.runs("one", vec![second]));
+        assert!(!Path::new(&first_at).exists());
+        assert!(Path::new(&second_at).exists());
+
+        sessions.end("one");
+        assert!(!Path::new(&second_at).exists());
+    }
+
+    #[test]
+    fn a_film_that_never_begins_is_given_up_on() {
+        let (reads, says) = io::pipe().unwrap();
+
+        assert!(matches!(
+            first_line(reads, Duration::from_millis(10)),
+            Err(Unshared::Silent { .. })
+        ));
+        drop(says);
+        assert_eq!(
+            first_line(&b"31 33\nmore"[..], Duration::from_secs(5)).unwrap(),
+            "31 33\n"
+        );
     }
 
     #[test]

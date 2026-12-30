@@ -1522,6 +1522,41 @@ fn a_held_button_keeps_the_pointer_with_its_window() {
 }
 
 #[test]
+fn a_program_that_asks_for_a_pointer_takes_it_from_nobody() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let _pointer = program.seat();
+    let _pane = program.opened(&mut desk, 200, 100);
+
+    desk.point_at(410, 360);
+    desk.press(LEFT);
+    desk.talk(&mut program);
+    program.heard.pointed.clear();
+
+    let mut other = desk.enter();
+    let _others_pointer = other.seat();
+
+    desk.talk(&mut other);
+    assert_eq!(other.heard.pointed, []);
+
+    let _second_pointer = program.seat();
+
+    desk.talk(&mut program);
+    desk.release(LEFT);
+    desk.talk(&mut program);
+
+    let released = Pointed::Button {
+        code: LEFT.into(),
+        is_pressed: false,
+    };
+
+    assert_eq!(
+        program.heard.pointed,
+        [Pointed::Enter { x: 10.0, y: 10.0 }, released, released]
+    );
+}
+
+#[test]
 fn a_click_raises_the_window_below_it() {
     let mut desk = Desk::new();
     let mut program = desk.enter();

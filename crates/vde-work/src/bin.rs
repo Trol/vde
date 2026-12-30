@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use vde_core::{address_of, path_of};
 
 use crate::{
-    copying::{another_name, is_there, moved},
+    copying::{another_name, is_there, moved, other_names},
     error::{Error, Result},
     said,
 };
@@ -109,35 +109,29 @@ impl Bin {
         let when = ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S");
         let text = format!("[Trash Info]\nPath={said}\nDeletionDate={when}\n");
         let files = root.join(FILES);
-        let mut file = files.join(name);
 
-        loop {
+        for file in [files.join(name)]
+            .into_iter()
+            .chain(other_names(&files, name))
+        {
             let info = info_of(&file);
-            let opened = if is_there(&file) {
-                Err(io::ErrorKind::AlreadyExists.into())
-            } else {
-                OpenOptions::new().write(true).create_new(true).open(&info)
-            };
 
-            match opened {
+            if is_there(&file) {
+                continue;
+            }
+
+            match OpenOptions::new().write(true).create_new(true).open(&info) {
                 Ok(mut opened) => {
                     opened.write_all(text.as_bytes())?;
                     return Ok((file, info));
                 }
 
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                    let next = another_name(&files, file.file_name().unwrap_or(name));
-
-                    if is_there(&info) && !is_there(&file) {
-                        fs::remove_file(&info)?;
-                    } else {
-                        file = next;
-                    }
-                }
-
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
         }
+
+        Err(io::ErrorKind::AlreadyExists.into())
     }
 
     fn root_for<'a>(&self, path: &'a Path) -> io::Result<(PathBuf, Option<&'a Path>)> {
@@ -305,5 +299,23 @@ mod tests {
             "two"
         );
         assert_eq!(about(&second), None);
+    }
+
+    #[test]
+    fn what_another_program_is_about_to_throw_away_keeps_its_note() {
+        let scratch = Scratch::new("claimed");
+        let bin = Bin::at(scratch.at("Trash"));
+
+        bin.prepare().unwrap();
+        fs::write(scratch.at("Trash/info/a.txt.trashinfo"), "of another").unwrap();
+        fs::write(scratch.at("a.txt"), "a").unwrap();
+
+        let binned = bin.take(&scratch.at("a.txt")).unwrap();
+
+        assert_eq!(binned.file, scratch.at("Trash/files/a (2).txt"));
+        assert_eq!(
+            fs::read_to_string(scratch.at("Trash/info/a.txt.trashinfo")).unwrap(),
+            "of another"
+        );
     }
 }

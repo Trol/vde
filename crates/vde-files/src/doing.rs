@@ -27,6 +27,7 @@ use crate::{
 #[derive(Clone, Debug)]
 pub enum Deed {
     Start(Work),
+    ReplaceForGood(Way, Vec<(PathBuf, PathBuf)>),
     GoesOn(u64, Told),
     IsDone(u64, Arc<Outcome>),
     Stop(u64),
@@ -130,6 +131,21 @@ impl Files {
     pub fn does(&mut self, deed: Deed, desk: &mut Desk<Message>) {
         match deed {
             Deed::Start(work) => self.start_work(work, desk),
+
+            Deed::ReplaceForGood(way, all) => {
+                for (by, into) in all {
+                    self.start_now(
+                        Work::Bring {
+                            paths: vec![by],
+                            into,
+                            way,
+                            clash: Clash::ReplaceForGood,
+                        },
+                        desk,
+                    );
+                }
+            }
+
             Deed::GoesOn(number, told) => self.goes_on(number, told),
             Deed::IsDone(number, outcome) => self.is_done(number, &outcome, desk),
             Deed::Decide(clash) => self.decide(clash, desk),
@@ -416,6 +432,7 @@ impl Files {
             .extract_if(.., |running| running.number == number)
             .map(|running| running.work)
             .next();
+        let bringing = work.clone();
         let is_denied = outcome.done.is_empty()
             && !outcome.failed.is_empty()
             && outcome
@@ -461,6 +478,11 @@ impl Files {
         self.doing.about.look_again();
         self.show_what_came(outcome, desk);
         self.tell_what_failed(&outcome.failed, desk);
+
+        if let Some(Work::Bring { way, .. }) = bringing {
+            ask_whether_to_replace_for_good(way, &outcome.failed, desk);
+        }
+
         self.leave_once_done(desk);
     }
 
@@ -484,12 +506,12 @@ impl Files {
             .iter()
             .filter_map(|trouble| match &trouble.why {
                 Why::NotBinned(path) => Some(path.clone()),
-                Why::Denied | Why::Other => None,
+                Why::Denied | Why::NotReplaced { .. } | Why::Other => None,
             })
             .collect();
         let troubles: Vec<String> = failed
             .iter()
-            .filter(|trouble| !matches!(trouble.why, Why::NotBinned(_)))
+            .filter(|trouble| !matches!(trouble.why, Why::NotBinned(_) | Why::NotReplaced { .. }))
             .map(|trouble| trouble.told.clone())
             .collect();
 
@@ -651,4 +673,32 @@ impl Files {
             None => desk.say("There is nothing to undo"),
         }
     }
+}
+
+fn ask_whether_to_replace_for_good(way: Way, failed: &[Trouble], desk: &mut Desk<Message>) {
+    let all: Vec<(PathBuf, PathBuf)> = failed
+        .iter()
+        .filter_map(|trouble| match &trouble.why {
+            Why::NotReplaced { by, into } => Some((by.clone(), into.clone())),
+            _ => None,
+        })
+        .collect();
+    let asked = match all.as_slice() {
+        [] => return,
+        [(by, _)] => format!("There is no bin for the {} that is there", name_of(by)),
+        several => format!(
+            "There is no bin for {} of those that are there",
+            several.len()
+        ),
+    };
+
+    desk.ask(
+        Question::new(
+            asked,
+            "Replace it for good? What was there cannot be brought back.".to_owned(),
+            "Replace",
+            Message::Do(Deed::ReplaceForGood(way, all)),
+        )
+        .unless_sure(),
+    );
 }

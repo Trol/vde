@@ -12,8 +12,8 @@ use std::{
 use parking_lot::Mutex;
 use rustix::{
     fs::{
-        CWD, OFlags, RenameFlags, XattrFlags, copy_file_range, fgetxattr, flistxattr, fsetxattr,
-        ioctl_ficlone, renameat_with,
+        CWD, OFlags, RenameFlags, XattrFlags, copy_file_range, fgetxattr, fgetxattr_query,
+        flistxattr, flistxattr_query, fsetxattr, ioctl_ficlone, renameat_with,
     },
     io::Errno,
 };
@@ -30,7 +30,14 @@ const PART: &str = ".vde-part-";
 pub enum Clash {
     KeepBoth,
     Replace,
+    ReplaceForGood,
     Skip,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Keeps {
+    pub owner: Owner,
+    pub everything: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -128,6 +135,12 @@ pub fn weight_of(path: &Path, going: &Going) -> u64 {
 }
 
 pub fn another_name(folder: &Path, name: &OsStr) -> PathBuf {
+    other_names(folder, name)
+        .find(|path| !is_there(path))
+        .unwrap_or_else(|| folder.join(name))
+}
+
+pub fn other_names(folder: &Path, name: &OsStr) -> impl Iterator<Item = PathBuf> {
     const DOUBLE: &str = ".tar.";
 
     let text = name.to_string_lossy();
@@ -137,12 +150,10 @@ pub fn another_name(folder: &Path, name: &OsStr) -> PathBuf {
         .or_else(|| text.rfind('.'))
         .filter(|at| *at > 0 && !is_a_folder)
         .unwrap_or(text.len());
-    let (stem, ending) = text.split_at(cut);
+    let (stem, ending) = (text[..cut].to_owned(), text[cut..].to_owned());
+    let folder = folder.to_path_buf();
 
-    (2_u32..)
-        .map(|number| folder.join(format!("{stem} ({number}){ending}")))
-        .find(|path| !is_there(path))
-        .unwrap_or_else(|| folder.join(name))
+    (2_u32..).map(move |number| folder.join(format!("{stem} ({number}){ending}")))
 }
 
 pub fn moved(from: &Path, to: &Path) -> io::Result<()> {
@@ -158,14 +169,14 @@ pub fn moved(from: &Path, to: &Path) -> io::Result<()> {
 pub fn brought(
     from: &Path,
     to: &Path,
-    (overwrites, owner): (bool, Owner),
+    (overwrites, keeps): (bool, Keeps),
     going: &Going,
     failed: &mut Vec<Error>,
 ) -> Result<()> {
     let from = &without_links_above(from).map_err(|source| Error::read(from, source))?;
     let to = &without_links_above(to).map_err(|source| Error::written(to, source))?;
     let part = part_in(to.parent().unwrap_or(Path::new("/")));
-    let brought = copied(from, &part, owner, going, failed).and_then(|()| {
+    let brought = copied(from, &part, keeps, going, failed).and_then(|()| {
         if overwrites {
             fs::rename(&part, to)
         } else {
@@ -184,7 +195,7 @@ pub fn brought(
 fn copied(
     from: &Path,
     to: &Path,
-    owner: Owner,
+    keeps: Keeps,
     going: &Going,
     failed: &mut Vec<Error>,
 ) -> Result<()> {
@@ -210,33 +221,34 @@ fn copied(
             let entry = entry.map_err(|source| Error::read(from, source))?;
             let name = entry.file_name();
 
-            match copied(&from.join(&name), &to.join(&name), owner, going, failed) {
+            match copied(&from.join(&name), &to.join(&name), keeps, going, failed) {
                 Err(error) if error.ends_it_all() => return Err(error),
                 Err(error) => failed.push(error),
                 Ok(()) => {}
             }
         }
 
-        if let Ok(into) = opened(to, OFlags::RDONLY | OFlags::DIRECTORY) {
-            dress(&source, &into, &about);
-        }
+        let into = opened(to, OFlags::RDONLY | OFlags::DIRECTORY)
+            .map_err(|source| Error::written(to, source))?;
 
-        let _ = owner.takes(to, &about);
+        dress(&source, &into, &about, keeps).map_err(|source| Error::written(to, source))?;
+
+        let _ = keeps.owner.takes(to, &about);
         Ok(())
     } else if kind.is_symlink() {
         let aim = fs::read_link(from).map_err(|source| Error::read(from, source))?;
 
         symlink(aim, to).map_err(|source| Error::written(to, source))?;
 
-        let _ = owner.takes(to, &about);
+        let _ = keeps.owner.takes(to, &about);
 
         going.advance(about.len().max(1));
         Ok(())
     } else if kind.is_file() {
-        let poured = pour(from, to, &about, going);
+        let poured = pour(from, to, &about, keeps, going);
 
         if poured.is_ok() {
-            let _ = owner.takes(to, &about);
+            let _ = keeps.owner.takes(to, &about);
         } else {
             let _ = fs::remove_file(to);
         }
@@ -269,7 +281,7 @@ pub fn is_a_part(name: &OsStr) -> bool {
     name.as_encoded_bytes().starts_with(PART.as_bytes())
 }
 
-fn pour(from: &Path, to: &Path, about: &Metadata, going: &Going) -> Result<()> {
+fn pour(from: &Path, to: &Path, about: &Metadata, keeps: Keeps, going: &Going) -> Result<()> {
     let mut source = opened(from, OFlags::RDONLY | OFlags::NONBLOCK)
         .map_err(|source| Error::read(from, source))?;
     let mut into = opened(to, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL)
@@ -285,8 +297,7 @@ fn pour(from: &Path, to: &Path, about: &Metadata, going: &Going) -> Result<()> {
         }
     }
 
-    dress(&source, &into, about);
-    Ok(())
+    dress(&source, &into, about, keeps).map_err(|source| Error::written(to, source))
 }
 
 fn pour_by_the_piece(
@@ -337,16 +348,8 @@ fn pour_by_the_piece(
     }
 }
 
-fn dress(from: &File, to: &File, about: &Metadata) {
+fn dress(from: &File, to: &File, about: &Metadata, keeps: Keeps) -> io::Result<()> {
     const OF_A_FILE: u32 = 0o777;
-
-    for name in names_of_attributes(from) {
-        let mut held = vec![0; 1 << 16];
-
-        if let Ok(length) = fgetxattr(from, &*name, &mut held) {
-            let _ = fsetxattr(to, &*name, &held[..length], XattrFlags::empty());
-        }
-    }
 
     let mut times = FileTimes::new();
 
@@ -361,19 +364,52 @@ fn dress(from: &File, to: &File, about: &Metadata) {
     let _ = to.set_permissions(Permissions::from_mode(
         about.permissions().mode() & OF_A_FILE,
     ));
+
+    for name in names_of_attributes(from, keeps) {
+        let kept =
+            held_as(from, &name).and_then(|held| fsetxattr(to, &*name, &held, XattrFlags::empty()));
+
+        match kept {
+            Err(errno) if keeps.everything && is_a_loss(&name, errno) => return Err(errno.into()),
+            _ => {}
+        }
+    }
+
     let _ = to.set_times(times);
+
+    Ok(())
 }
 
-fn names_of_attributes(file: &File) -> Vec<String> {
+fn is_a_loss(name: &str, errno: Errno) -> bool {
+    let is_of_the_machine = ["security.", "trusted."]
+        .iter()
+        .any(|kind| name.starts_with(kind));
+
+    !is_of_the_machine && !matches!(errno, Errno::NOTSUP | Errno::NODATA)
+}
+
+fn held_as(file: &File, name: &str) -> rustix::io::Result<Vec<u8>> {
+    let mut held = vec![0; fgetxattr_query(file, name)?];
+    let length = fgetxattr(file, name, &mut held)?;
+
+    held.truncate(length);
+    Ok(held)
+}
+
+fn names_of_attributes(file: &File, keeps: Keeps) -> Vec<String> {
     const OF_THE_PERSON: &str = "user.";
 
-    let mut held = vec![0; 1 << 14];
+    let mut held = match flistxattr_query(file) {
+        Ok(length) => vec![0_u8; length],
+        Err(_) => return Vec::new(),
+    };
 
     match flistxattr(file, &mut held) {
         Ok(length) => held[..length]
             .split(|byte| *byte == 0)
             .filter_map(|name| std::str::from_utf8(name).ok())
-            .filter(|name| name.starts_with(OF_THE_PERSON))
+            .filter(|name| !name.is_empty())
+            .filter(|name| keeps.everything || name.starts_with(OF_THE_PERSON))
             .map(str::to_owned)
             .collect(),
         Err(_) => Vec::new(),
@@ -390,4 +426,56 @@ pub fn is_a_name(name: &OsStr) -> bool {
         && !bytes.contains(&b'/')
         && !bytes.contains(&0)
         && ![OsString::from("."), OsString::from("..")].contains(&name.to_os_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{self, File};
+
+    use rustix::fs::{XattrFlags, fgetxattr, fsetxattr};
+
+    use super::{Going, Keeps, brought};
+    use crate::{held::Owner, scratch::Scratch};
+
+    #[test]
+    fn what_goes_to_another_drive_takes_the_rights_of_single_people_along() {
+        const NAME: &str = "system.posix_acl_access";
+        const SOMEONE_READS: [u8; 44] = [
+            2, 0, 0, 0, 1, 0, 6, 0, 255, 255, 255, 255, 2, 0, 4, 0, 1, 0, 0, 0, 4, 0, 4, 0, 255,
+            255, 255, 255, 16, 0, 4, 0, 255, 255, 255, 255, 32, 0, 0, 0, 255, 255, 255, 255,
+        ];
+
+        let scratch = Scratch::new("rights");
+        let (from, to) = (scratch.at("from"), scratch.at("to"));
+
+        fs::write(&from, "a").unwrap();
+
+        let file = File::open(&from).unwrap();
+
+        if fsetxattr(&file, NAME, &SOMEONE_READS, XattrFlags::empty()).is_err() {
+            return;
+        }
+
+        let keeps = Keeps {
+            owner: Owner::WhoeverCopies,
+            everything: true,
+        };
+
+        brought(
+            &from,
+            &to,
+            (false, keeps),
+            &Going::new(|_| {}),
+            &mut Vec::new(),
+        )
+        .unwrap();
+
+        let mut held = [0; 44];
+
+        assert_eq!(
+            fgetxattr(File::open(to).unwrap(), NAME, &mut held),
+            Ok(SOMEONE_READS.len())
+        );
+        assert_eq!(held, SOMEONE_READS);
+    }
 }

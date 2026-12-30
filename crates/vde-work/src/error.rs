@@ -32,6 +32,12 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("{} could not be put in the bin, so it was not replaced", at.display())]
+    NotReplaced {
+        at: PathBuf,
+        by: PathBuf,
+        into: PathBuf,
+    },
     #[error("nothing says where {} was", path.display())]
     NotKnownWhere { path: PathBuf },
     #[error("it was stopped")]

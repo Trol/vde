@@ -8,6 +8,8 @@ use crate::{
 };
 
 const COMPOSITOR: &str = "vde-compositor";
+const TELLS_OF_THE_LOCK: &str = "vde-portal";
+const OPEN_WHILE: &str = "VDE_OPEN_WHILE_THERE_IS";
 const SHELL: [&str; 8] = [
     "vde-wallpaper",
     "vde-panel",
@@ -16,7 +18,7 @@ const SHELL: [&str; 8] = [
     "vde-notifications",
     "vde-consent",
     "vde-lock",
-    "vde-portal",
+    TELLS_OF_THE_LOCK,
 ];
 
 pub fn all(door: &Door) -> Result<Vec<Part>> {
@@ -28,10 +30,7 @@ pub fn all(door: &Door) -> Result<Vec<Part>> {
         program: beside(COMPOSITOR),
         arguments: vec!["serve".into()],
         environment: vec![
-            (
-                "VDE_OPEN_WHILE_THERE_IS",
-                door.is_open_while_there_is().into(),
-            ),
+            (OPEN_WHILE, door.is_open_while_there_is().into()),
             ("VDE_WINDOWS_KEPT_AT", door.keeps_the_windows_at().into()),
         ],
         importance: Importance::Vital,
@@ -56,11 +55,15 @@ fn shell_part(name: &'static str, program: PathBuf, door: &Door) -> Part {
         ("XDG_SESSION_TYPE", "wayland".into()),
     ];
 
+    let is_told_of_the_lock = name == TELLS_OF_THE_LOCK;
+    let open_while =
+        is_told_of_the_lock.then(|| (OPEN_WHILE, door.is_open_while_there_is().into()));
+
     Part {
         name,
         program,
         arguments: Vec::new(),
-        environment: environment.into(),
+        environment: environment.into_iter().chain(open_while).collect(),
         importance: Importance::Replaceable,
         stdin: None,
     }

@@ -257,7 +257,10 @@ mod tests {
     };
 
     use super::{Answer, Helper, serve};
-    use crate::{scratch::Scratch, work::Work};
+    use crate::{
+        scratch::Scratch,
+        work::{Done, Work},
+    };
 
     #[test]
     fn a_helper_reads_and_works_for_the_one_who_asks_whatever_files_are_called() {
@@ -291,6 +294,20 @@ mod tests {
         let Answer::Read(2, Ok(folder)) = next() else {
             panic!("nothing was read");
         };
+
+        helper.does(
+            4,
+            Work::Rename {
+                path: scratch.at("b.txt"),
+                name: OsString::from_vec(vec![b'b', 0xff]),
+            },
+        );
+
+        let Answer::IsDone(4, renamed) = next() else {
+            panic!("nothing was renamed");
+        };
+
+        assert!(matches!(renamed.done.as_slice(), [Done::Moved { .. }]));
 
         assert_eq!(folder.entries.len(), 2);
 
