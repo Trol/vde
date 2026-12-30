@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use vde_color::Described;
 use vde_core::{Rect, Scale, Size};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
@@ -27,6 +28,7 @@ pub struct Screen {
     pub area: Rect,
     pub bound: Vec<WlOutput>,
     pub beat: Option<Beat>,
+    pub colours: (u64, Described),
     global: GlobalId,
 }
 
@@ -58,6 +60,7 @@ impl Shell {
                     area,
                     bound: Vec::new(),
                     beat: None,
+                    colours: (self.next_number(), Described::SRGB),
                 },
             };
 

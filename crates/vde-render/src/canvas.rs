@@ -1,21 +1,24 @@
 use std::{any::Any, collections::HashMap, os::fd::OwnedFd, rc::Rc};
 
-use vde_color::{Display, Matrix, Primaries, Transfer};
+use vde_color::{Described, Display, Matrix, Primaries, RollOff, Signal, Transfer};
 use vde_core::{DmaBuf, Rect, Rgba, Size};
-use vde_vk::{Correction, Curve, Cut, Half, Paint, Painter, Paper, Pipelines, Stroke, Texture};
+use vde_vk::{
+    Colours, Correction, Curve, Cut, Depth, Half, Paint, Painter, Paper, Pipelines, Stroke, Texture,
+};
 
 use crate::{
     error::{Error, Result},
     letters::{Letters, Mark, Sheet},
     picture::Picture,
     pictures::Pictures,
-    scene::{Framed, Image, Item, Quad, Scene},
+    scene::{Framed, Item, Quad, Scene},
     sketched::{Drawing, Inked, Step},
 };
 
 pub struct Canvas {
     painter: Painter,
     correction: Correction,
+    room: f64,
     into_light: Matrix,
     borrowed: Vec<Rc<dyn Any>>,
     letters: Rc<Letters>,
@@ -29,7 +32,7 @@ impl Canvas {
         letters: &Rc<Letters>,
         pictures: &Rc<Pictures>,
         size: Size,
-        modifiers: &[u64],
+        (modifiers, depth): (&[u64], Depth),
         display: &Display,
     ) -> Result<Self> {
         let into_light = Primaries::BT709
@@ -37,8 +40,9 @@ impl Canvas {
             .ok_or(Error::NoCorrection)?;
 
         Ok(Self {
-            painter: Painter::new(pipelines, size, modifiers)?,
+            painter: Painter::new(pipelines, size, modifiers, depth)?,
             correction: correction_for(display)?,
+            room: display.room(),
             into_light,
             borrowed: Vec::new(),
             letters: Rc::clone(letters),
@@ -49,6 +53,7 @@ impl Canvas {
 
     pub fn corrects_for(&mut self, display: &Display) -> Result<()> {
         self.correction = correction_for(display)?;
+        self.room = display.room();
         Ok(())
     }
 
@@ -168,16 +173,12 @@ impl Canvas {
             match item {
                 Item::Quad(quad) => steps.push(Step::Stroke(Stroke::Quad(self.lit(quad)))),
 
-                Item::Image(Image {
-                    area,
-                    seen,
-                    picture,
-                    opacity,
-                }) => steps.push(Step::Stroke(Stroke::Picture {
-                    area: sides_of(area),
-                    seen: *seen,
-                    opacity: *opacity,
-                    texture: &picture.texture,
+                Item::Image(image) => steps.push(Step::Stroke(Stroke::Picture {
+                    area: sides_of(&image.area),
+                    seen: image.seen,
+                    opacity: image.opacity,
+                    colours: self.colours_of(&image.colours),
+                    texture: &image.picture.texture,
                 })),
 
                 Item::Sketched(sketched) => Drawing {
@@ -191,6 +192,26 @@ impl Canvas {
         }
 
         steps
+    }
+
+    fn colours_of(&self, described: &Described) -> Option<Colours> {
+        if *described == Described::SRGB {
+            return None;
+        }
+
+        let rolls_off = RollOff::between(described.most_light(), self.room);
+
+        Some(Colours {
+            rows: narrowed(&described.into_light()?),
+            signal: match described.signal {
+                Signal::Srgb => vde_vk::Signal::Srgb,
+                Signal::Gamma(gamma) => vde_vk::Signal::Gamma(gamma as f32),
+                Signal::Linear => vde_vk::Signal::Linear,
+                Signal::Pq => vde_vk::Signal::Pq,
+                Signal::Hlg => vde_vk::Signal::Hlg,
+            },
+            rolls_off: rolls_off.map(|RollOff { from, to }| [from as f32, to as f32]),
+        })
     }
 
     fn lit(&self, quad: &Quad) -> vde_vk::Quad {
@@ -214,7 +235,7 @@ fn correction_for(display: &Display) -> Result<Correction> {
     let correction = display.correction().ok_or(Error::NoCorrection)?;
 
     Ok(Correction {
-        rows: correction.0.map(|row| row.map(|value| value as f32)),
+        rows: narrowed(&correction),
         curve: match display.transfer {
             Transfer::Srgb => Curve::Srgb,
             Transfer::Gamma(gamma) => Curve::Gamma(gamma as f32),
@@ -223,6 +244,10 @@ fn correction_for(display: &Display) -> Result<Correction> {
             },
         },
     })
+}
+
+fn narrowed(matrix: &Matrix) -> [[f32; 3]; 3] {
+    matrix.0.map(|row| row.map(|value| value as f32))
 }
 
 fn with_ink<'a>(steps: &[Step<'a>], sheet: &'a Sheet) -> Vec<Stroke<'a>> {
@@ -245,6 +270,7 @@ fn stroke_of<'a>(inked: &Inked, sheet: &'a Sheet) -> Option<Stroke<'a>> {
             area,
             seen: letter.seen,
             opacity: inked.colour[3],
+            colours: None,
             texture,
         }
     } else {
@@ -302,7 +328,7 @@ pub(crate) fn light_of(into_light: &Matrix, colour: Rgba) -> [f32; 3] {
 mod tests {
     use std::{any::Any, rc::Rc, sync::Arc};
 
-    use vde_color::{Chromaticity, Display, Primaries, Transfer};
+    use vde_color::{Chromaticity, Described, Display, Nits, Primaries, RollOff, Signal, Transfer};
     use vde_core::{DmaBuf, Rect, Rgb, Rgba, Seen, Size};
     use vde_vk::Half;
     use vde_widgets::{Gaps, Icon, Lettered, Shape, Size as Written, Tint, Word};
@@ -375,6 +401,7 @@ mod tests {
             seen: Seen::WHOLE,
             picture,
             opacity: 1.0,
+            colours: Described::SRGB,
         });
         canvas.draw(&scene, Half::First).unwrap();
 
@@ -413,6 +440,7 @@ mod tests {
             seen: Seen::WHOLE,
             picture,
             opacity: 1.0,
+            colours: Described::SRGB,
         });
         canvas.draw(&scene, Half::First).unwrap();
 
@@ -471,6 +499,7 @@ mod tests {
             seen: Seen::WHOLE,
             picture: seen,
             opacity: 1.0,
+            colours: Described::SRGB,
         });
         canvas.draw(&again, Half::Second).unwrap();
 
@@ -724,6 +753,7 @@ mod tests {
                     seen: Seen::WHOLE,
                     picture: picture.clone(),
                     opacity: 1.0,
+                    colours: Described::SRGB,
                 });
             }
 
@@ -796,6 +826,7 @@ mod tests {
                 .unwrap()
                 .lent_by(Rc::clone(&lender) as Rc<dyn Any>),
             opacity: 1.0,
+            colours: Described::SRGB,
         });
         canvas.draw(&scene, Half::First).unwrap();
         drop(scene);
@@ -824,6 +855,7 @@ mod tests {
             let display = Display {
                 primaries: panel,
                 transfer,
+                ..Display::SRGB
             };
             let conversion = Primaries::BT709.conversion_to(&panel).unwrap();
 
@@ -838,6 +870,113 @@ mod tests {
                     assert!(
                         found.abs_diff(wanted) <= 1,
                         "{transfer:?} {colour:?}: {found} is not {wanted}"
+                    );
+                }
+            }
+        }
+    }
+
+    fn shown_as_described(display: &Display, described: Described, value: Rgba) -> [f64; 3] {
+        const LINEAR: &[u64] = &[DmaBuf::LINEAR];
+
+        let renderer = Renderer::open(None).unwrap();
+        let mut canvas = if display.is_hdr() {
+            renderer.deep_canvas(SIZE, LINEAR, display).unwrap()
+        } else {
+            renderer.canvas(SIZE, LINEAR, display).unwrap()
+        };
+        let picture = renderer.picture(SIZE, false).unwrap();
+        let mut scene = Scene::default();
+
+        picture
+            .fill(SIZE.width as u32 * 4, |bytes| {
+                for pixel in bytes.as_chunks_mut::<4>().0 {
+                    *pixel = [value.blue, value.green, value.red, u8::MAX];
+                }
+
+                Ok(())
+            })
+            .unwrap();
+        scene.image(Image {
+            area: Rect::new(0, 0, SIZE.width, SIZE.height),
+            seen: Seen::WHOLE,
+            picture,
+            opacity: 1.0,
+            colours: described,
+        });
+        canvas.draw(&scene, Half::First).unwrap();
+
+        let pixels = canvas.pixels().unwrap().unwrap();
+        let first = *pixels.first_chunk::<4>().unwrap();
+        let word = u32::from_le_bytes(first);
+
+        if display.is_hdr() {
+            [20, 10, 0].map(|at| f64::from(word >> at & 0x3ff) / 1023.0)
+        } else {
+            [16, 8, 0].map(|at| f64::from(word >> at & 0xff) / 255.0)
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn the_shader_reads_every_way_to_write_colours_as_vde_color_does() {
+        let written = |primaries, signal: Signal| Described {
+            primaries,
+            signal,
+            nits: signal.usual_nits(),
+            brightest: None,
+            target: None,
+        };
+        let ways = [
+            Described {
+                brightest: Some(60.0),
+                ..Described::SRGB
+            },
+            written(Primaries::DISPLAY_P3, Signal::Gamma(2.2)),
+            written(Primaries::BT2020, Signal::Pq),
+            written(Primaries::BT2020, Signal::Hlg),
+            Described {
+                nits: Nits {
+                    white: 40.0,
+                    ..Signal::Linear.usual_nits()
+                },
+                ..written(Primaries::BT709, Signal::Linear)
+            },
+        ];
+        let values = [
+            Rgba::opaque(0xc0, 0x80, 0x40),
+            Rgba::opaque(0x20, 0x90, 0xff),
+            Rgba::opaque(0xff, 0xff, 0xff),
+        ];
+
+        for display in [
+            Display::SRGB,
+            Display::hdr(Primaries::DISPLAY_P3, 203.0, 0.0, 600.0),
+        ] {
+            for (described, value) in ways
+                .iter()
+                .flat_map(|way| values.map(|value| (*way, value)))
+            {
+                let signal =
+                    [value.red, value.green, value.blue].map(|value| f64::from(value) / 255.0);
+                let light = described
+                    .into_light()
+                    .unwrap()
+                    .applied_to(described.signal.decoded(signal));
+                let brightest = light.into_iter().fold(0.0, f64::max);
+                let rolled = RollOff::between(described.most_light(), display.room())
+                    .map_or(1.0, |rolls_off| rolls_off.rolled(brightest) / brightest);
+                let wanted = display
+                    .correction()
+                    .unwrap()
+                    .applied_to(light.map(|light| light * rolled))
+                    .map(|light| display.transfer.encoded(light));
+                let found = shown_as_described(&display, described, value);
+
+                for (found, wanted) in found.into_iter().zip(wanted) {
+                    assert!(
+                        (found - wanted).abs() < 6e-3,
+                        "{described:?} {value:?}: {found} is not {wanted}"
                     );
                 }
             }

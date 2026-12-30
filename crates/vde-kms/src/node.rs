@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    ffi::CStr,
     io,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     path::PathBuf,
@@ -7,7 +8,8 @@ use std::{
 
 use drm::control::{
     AtomicCommitFlags, Device as ControlDevice, RawResourceHandle, ResourceHandle,
-    atomic::AtomicModeReq, property,
+    atomic::AtomicModeReq,
+    property::{self, ValueType},
 };
 
 use crate::error::{Error, Result};
@@ -66,6 +68,34 @@ impl Properties {
             object: object.into(),
             known,
         })
+    }
+
+    pub fn knows(&self, name: &str) -> bool {
+        self.known.contains_key(name)
+    }
+
+    pub fn choice(&self, node: &Node, name: &str, wanted: &CStr) -> Option<u64> {
+        let (property, _) = self.known.get(name)?;
+        let told = node.get_property(*property).ok()?;
+        let ValueType::Enum(choices) = told.value_type() else {
+            return None;
+        };
+
+        choices
+            .values()
+            .1
+            .iter()
+            .find(|choice| choice.name() == wanted)
+            .map(|choice| choice.value())
+    }
+
+    pub fn most(&self, node: &Node, name: &str) -> Option<u64> {
+        let (property, _) = self.known.get(name)?;
+
+        match node.get_property(*property).ok()?.value_type() {
+            ValueType::UnsignedRange(_, most) => Some(*most),
+            _ => None,
+        }
     }
 
     pub fn value(&self, name: &str) -> u64 {

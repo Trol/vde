@@ -245,7 +245,12 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **Work is done in linear BT.2020, D65**, which holds every gamut a screen is likely to have. Nothing is
   narrowed or clamped before the last step.
 - **Every surface has a colour space**: what the client says over `color-management-v1`, sRGB where it says
-  nothing *(open)*.
+  nothing. `Described` holds the corners, the curve and how bright white is, and takes a picture to the working space
+  so that white is 1 in all of them. A plain sRGB picture takes a shorter way through the shader.
+- **HDR is a signal, not another way to draw.** The working space holds light past white anyway. A screen that takes
+  PQ, and for which the settings ask, is given BT.2020 in ten bits with white at the nits the person chose. What is
+  brighter than a screen can show is rolled off as BT.2390 says, for each picture by how bright it says it gets, and
+  what is darker is left alone. A screen that refuses the signal goes on without it.
 - **The last step knows the display.** `Display::correction` takes the working space to the primaries the EDID
   gives, and `Transfer` encodes by its curve. It runs once, in one shader, or in the display hardware
   where the plane or CRTC can do it *(open)*. A test holds the shader to what `vde-color` says.
@@ -270,7 +275,7 @@ Its look is vibeterm's, and its parts can be taken one by one.
   does, the pointer moves with the pictures of that window and does not break their pace.
 - **Nothing is drawn when nothing changed**, and only on the screens where something did. What lies below a window that
   fills a screen, or was put away, changes nothing there.
-- **What fills a screen is shown as it is**, without being drawn again, where its colours need no correction and the plane
+- **What fills a screen is shown as it is**, without being drawn again, where its colours are already written as the screen reads them and the plane
   can read it. Its program is told which layouts those are. A picture the plane refuses is drawn as any other.
 
 ## Dependencies

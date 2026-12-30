@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use vde_color::Display;
 use vde_core::{DeviceNumber, DmaBuf, Layout, Size};
-use vde_vk::{Adapter, Device, Instance, Kind, Paper, Pipelines};
+use vde_vk::{Adapter, Depth, Device, Instance, Kind, Paper, Pipelines};
 
 use crate::{
     canvas::Canvas,
@@ -45,7 +45,7 @@ impl Renderer {
     }
 
     pub fn modifiers(&self, size: Size) -> Result<Vec<u64>> {
-        Ok(self.device.modifiers(size)?)
+        Ok(self.device.modifiers(size, Depth::Eight)?)
     }
 
     pub fn letters(&self) -> &Letters {
@@ -78,7 +78,18 @@ impl Renderer {
             &self.letters,
             &self.pictures,
             size,
-            modifiers,
+            (modifiers, Depth::Eight),
+            display,
+        )
+    }
+
+    pub fn deep_canvas(&self, size: Size, modifiers: &[u64], display: &Display) -> Result<Canvas> {
+        Canvas::new(
+            &self.pipelines,
+            &self.letters,
+            &self.pictures,
+            size,
+            (modifiers, Depth::Ten),
             display,
         )
     }

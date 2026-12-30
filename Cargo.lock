@@ -2364,6 +2364,7 @@ name = "vde-compositor"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "parking_lot",
  "rustix",
  "thiserror 2.0.27",
  "tracing",

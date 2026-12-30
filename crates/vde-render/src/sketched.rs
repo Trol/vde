@@ -65,6 +65,7 @@ impl<'a> Drawing<'_, 'a> {
                             area: [rect.x, rect.y, rect.width, rect.height],
                             seen: Seen::WHOLE,
                             opacity: *opacity,
+                            colours: None,
                             texture: &picture.texture,
                         }));
                     }

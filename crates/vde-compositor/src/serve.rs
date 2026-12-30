@@ -646,8 +646,16 @@ fn wishes_of(settings: &Settings) -> Wishes {
         .map(|(name, _)| name.clone())
         .collect();
 
+    let whites = settings
+        .screens
+        .iter()
+        .filter(|(_, screen)| screen.is_hdr)
+        .map(|(name, screen)| (name.clone(), f64::from(screen.white_nits.max(1))))
+        .collect();
+
     Wishes {
         varies,
+        whites,
         uncorrected,
         ground: Wear::of(Theme::of(settings.appearance)).floor.into(),
         scales,

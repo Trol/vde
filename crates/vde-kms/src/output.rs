@@ -1,5 +1,5 @@
 use std::{
-    io,
+    io, mem,
     os::fd::{AsRawFd, BorrowedFd},
     rc::Rc,
 };
@@ -12,10 +12,14 @@ use vde_core::{DmaBuf, Point, Rect, Size};
 use crate::{
     card::Connector,
     error::{Error, Result},
+    glow::Glow,
     node::{NOTHING, Node, Properties},
     picture::Picture,
 };
 
+const METADATA: &str = "HDR_OUTPUT_METADATA";
+const SPACE: &str = "Colorspace";
+const BITS_OF_A_COLOUR: &str = "max bpc";
 const LIT: u64 = 1;
 const UPRIGHT: u64 = 1;
 const WHOLLY_OPAQUE: u64 = 0xffff;
@@ -51,9 +55,22 @@ pub enum Pointing<'a> {
     },
 }
 
+pub(crate) struct Read {
+    pub usually: Option<Vec<u64>>,
+    pub deeply: Vec<u64>,
+    pub as_they_are: Vec<(u32, u64)>,
+}
+
+struct Bright {
+    metadata: u64,
+    space: u64,
+    bits: Option<u64>,
+}
+
 pub struct Output {
     pub connector: Connector,
     pub modifiers: Vec<u64>,
+    pub deep_modifiers: Vec<u64>,
     pub taken_as_they_are: Vec<(u32, u64)>,
     pub(crate) route: Route,
     of_connector: Properties,
@@ -65,6 +82,7 @@ pub struct Output {
     is_lit: bool,
     varies: Option<bool>,
     pointer: Option<PointerPlane>,
+    bright: Option<Bright>,
     node: Rc<Node>,
 }
 
@@ -74,23 +92,24 @@ impl Output {
         route: Route,
         connector: Connector,
         mode: &drm::control::Mode,
-        layouts: Option<Vec<u64>>,
-        taken_as_they_are: Vec<(u32, u64)>,
+        read: Read,
         pointer: Option<PointerPlane>,
     ) -> io::Result<Self> {
         Ok(Self {
             connector,
-            modifiers: layouts.clone().unwrap_or_else(|| vec![DmaBuf::LINEAR]),
+            takes_modifiers: read.usually.is_some(),
+            modifiers: read.usually.unwrap_or_else(|| vec![DmaBuf::LINEAR]),
             of_connector: Properties::of(node, route.connector)?,
             of_crtc: Properties::of(node, route.crtc)?,
             of_plane: Properties::of(node, route.plane)?,
-            taken_as_they_are,
+            deep_modifiers: read.deeply,
+            taken_as_they_are: read.as_they_are,
             size: mode.size(),
             mode: node.create_property_blob(mode)?.into(),
-            takes_modifiers: layouts.is_some(),
             is_lit: false,
             varies: None,
             pointer,
+            bright: None,
             route,
             node: Rc::clone(node),
         })
@@ -139,6 +158,48 @@ impl Output {
             .is_some_and(|pointer| pointer.layouts.is_some());
 
         Picture::of(&self.node, buffer, takes_modifiers)
+    }
+
+    pub fn can_glow(&self) -> bool {
+        self.of_connector.knows(METADATA)
+            && self.wide_space().is_some()
+            && !self.deep_modifiers.is_empty()
+    }
+
+    pub fn glows(&mut self, glow: Option<&Glow>) -> Result<()> {
+        const BITS: u64 = 10;
+
+        let refused = |source| Error::Glow {
+            path: self.node.path.clone(),
+            source,
+        };
+        let bright = match glow {
+            None => None,
+
+            Some(glow) => Some(Bright {
+                space: self.wide_space().ok_or(Error::NoProperty { name: SPACE })?,
+                metadata: self
+                    .node
+                    .create_property_blob(&glow.told())
+                    .map_err(refused)?
+                    .into(),
+                bits: self
+                    .of_connector
+                    .most(&self.node, BITS_OF_A_COLOUR)
+                    .map(|most| most.min(BITS)),
+            }),
+        };
+
+        if let Some(before) = mem::replace(&mut self.bright, bright) {
+            let _ = self.node.destroy_property_blob(before.metadata);
+        }
+
+        self.is_lit = false;
+        Ok(())
+    }
+
+    fn wide_space(&self) -> Option<u64> {
+        self.of_connector.choice(&self.node, SPACE, c"BT2020_RGB")
     }
 
     pub const fn is_lit(&self) -> bool {
@@ -225,10 +286,19 @@ impl Output {
 
     fn light(&self, request: &mut AtomicModeReq, crtc: u64) -> Result<()> {
         self.of_connector.set(request, &[("CRTC_ID", crtc)])?;
-        self.of_connector.set_if_known(
-            request,
-            &[("HDR_OUTPUT_METADATA", NOTHING), ("Colorspace", NOTHING)],
-        );
+
+        let (metadata, space) = self
+            .bright
+            .as_ref()
+            .map_or((NOTHING, NOTHING), |bright| (bright.metadata, bright.space));
+
+        self.of_connector
+            .set_if_known(request, &[(METADATA, metadata), (SPACE, space)]);
+
+        if let Some(bits) = self.bright.as_ref().and_then(|bright| bright.bits) {
+            self.of_connector
+                .set_if_known(request, &[(BITS_OF_A_COLOUR, bits)]);
+        }
 
         self.of_crtc
             .set(request, &[("MODE_ID", self.mode), ("ACTIVE", LIT)])?;
@@ -285,6 +355,10 @@ fn lay(
 impl Drop for Output {
     fn drop(&mut self) {
         let _ = self.node.destroy_property_blob(self.mode);
+
+        if let Some(bright) = &self.bright {
+            let _ = self.node.destroy_property_blob(bright.metadata);
+        }
     }
 }
 

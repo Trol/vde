@@ -19,13 +19,7 @@ impl Transfer {
             Self::Srgb => 1.055 * light.min(1.0).powf(1.0 / 2.4) - 0.055,
             Self::Gamma(gamma) => light.clamp(0.0, 1.0).powf(1.0 / gamma),
 
-            Self::Pq { white_nits } => {
-                let powered = (light * white_nits / PQ_PEAK_NITS)
-                    .clamp(0.0, 1.0)
-                    .powf(PQ_M1);
-
-                ((PQ_C1 + PQ_C2 * powered) / (1.0 + PQ_C3 * powered)).powf(PQ_M2)
-            }
+            Self::Pq { white_nits } => pq_encoded(light * white_nits / PQ_PEAK_NITS),
         }
     }
 
@@ -37,14 +31,22 @@ impl Transfer {
             Self::Srgb => ((signal + 0.055) / 1.055).powf(2.4),
             Self::Gamma(gamma) => signal.powf(gamma),
 
-            Self::Pq { white_nits } => {
-                let rooted = signal.powf(1.0 / PQ_M2);
-                let powered = (rooted - PQ_C1).max(0.0) / (PQ_C2 - PQ_C3 * rooted);
-
-                powered.powf(1.0 / PQ_M1) * PQ_PEAK_NITS / white_nits
-            }
+            Self::Pq { white_nits } => pq_decoded(signal) * PQ_PEAK_NITS / white_nits,
         }
     }
+}
+
+pub(crate) fn pq_encoded(fraction: f64) -> f64 {
+    let powered = fraction.clamp(0.0, 1.0).powf(PQ_M1);
+
+    ((PQ_C1 + PQ_C2 * powered) / (1.0 + PQ_C3 * powered)).powf(PQ_M2)
+}
+
+pub(crate) fn pq_decoded(signal: f64) -> f64 {
+    let rooted = signal.clamp(0.0, 1.0).powf(1.0 / PQ_M2);
+    let powered = (rooted - PQ_C1).max(0.0) / (PQ_C2 - PQ_C3 * rooted);
+
+    powered.powf(1.0 / PQ_M1)
 }
 
 #[cfg(test)]

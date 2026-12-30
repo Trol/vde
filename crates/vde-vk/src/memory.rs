@@ -11,7 +11,7 @@ use ash::vk;
 use vde_core::{DmaBuf, PlaneLayout, Size};
 
 use crate::{
-    device::{Opened, SHOWN, USE_OF_PAPER, USE_OF_SHOWN, extent_of},
+    device::{Depth, Opened, SHOWN, USE_OF_PAPER, USE_OF_SHOWN, extent_of},
     error::{Error, Op, Result},
 };
 
@@ -47,7 +47,7 @@ pub(crate) struct Drawn {
 }
 
 impl Drawn {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::new(*b"AR24", SHOWN, true),
         Self::new(*b"XR24", SHOWN, false),
         Self::new(*b"AB24", vk::Format::R8G8B8A8_UNORM, true),
@@ -56,6 +56,8 @@ impl Drawn {
         Self::new(*b"XR30", vk::Format::A2R10G10B10_UNORM_PACK32, false),
         Self::new(*b"AB30", vk::Format::A2B10G10R10_UNORM_PACK32, true),
         Self::new(*b"XB30", vk::Format::A2B10G10R10_UNORM_PACK32, false),
+        Self::new(*b"AB4H", LIGHT, true),
+        Self::new(*b"XB4H", LIGHT, false),
     ];
 
     const fn new(code: [u8; 4], format: vk::Format, has_alpha: bool) -> Self {
@@ -213,11 +215,16 @@ impl Image {
         Ok(image)
     }
 
-    pub fn to_show(opened: &Rc<Opened>, extent: vk::Extent2D, modifiers: &[u64]) -> Result<Self> {
+    pub fn to_show(
+        opened: &Rc<Opened>,
+        extent: vk::Extent2D,
+        modifiers: &[u64],
+        depth: Depth,
+    ) -> Result<Self> {
         let modifiers: Vec<u64> = modifiers
             .iter()
             .copied()
-            .filter(|modifier| opened.can_export(*modifier, extent))
+            .filter(|modifier| opened.can_export(depth, *modifier, extent))
             .collect();
 
         if modifiers.is_empty() {
@@ -231,7 +238,7 @@ impl Image {
         let mut exported = vk::ExportMemoryAllocateInfo::default()
             .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
         let asked = described(extent)
-            .format(SHOWN)
+            .format(depth.format())
             .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
             .usage(USE_OF_SHOWN)
             .push_next(&mut external)
@@ -246,7 +253,7 @@ impl Image {
         )
     }
 
-    pub fn exported(&self, size: Size) -> Result<DmaBuf> {
+    pub fn exported(&self, size: Size, depth: Depth) -> Result<DmaBuf> {
         let failed = Op::ExportingAnImage;
         let mut told = vk::ImageDrmFormatModifierPropertiesEXT::default();
 
@@ -260,7 +267,7 @@ impl Image {
         let modifier = told.drm_format_modifier;
         let count = self
             .opened
-            .planes_of(modifier)
+            .planes_of(depth, modifier)
             .ok_or(Error::NoCommonLayout)?;
         let planes = PLANES
             .into_iter()
@@ -290,7 +297,7 @@ impl Image {
         Ok(DmaBuf {
             memory,
             size,
-            format: DmaBuf::XRGB8888,
+            format: depth.code(),
             modifier,
             planes,
         })

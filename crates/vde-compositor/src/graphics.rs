@@ -118,7 +118,7 @@ impl Graphics {
 
     pub fn heed(&mut self, wishes: &Wishes) {
         for monitor in &mut self.monitors {
-            monitor.heed(wishes);
+            monitor.heed(wishes, &self.renderer);
         }
     }
 
@@ -132,13 +132,7 @@ impl Graphics {
 
     pub fn tell_what_is_shown_as_it_is(&self, shell: &mut Shell) {
         for monitor in &self.monitors {
-            let layouts: &[(u32, u64)] = if monitor.takes_pictures_as_they_are() {
-                &monitor.output().taken_as_they_are
-            } else {
-                &[]
-            };
-
-            shell.shows_as_they_are(monitor.name(), layouts);
+            tell_of(monitor, shell);
         }
     }
 
@@ -314,6 +308,10 @@ impl Graphics {
                 Ok(())
             };
 
+            if monitor.goes_without_hdr(&self.renderer) {
+                tell_of(&monitor, shell);
+            }
+
             if is_due || monitor.rhythm.is_at_rest() {
                 self.take_a_picture(&mut monitor, shell);
             }
@@ -391,6 +389,14 @@ impl Graphics {
         }
 
         let filling = shell.what_fills(monitor.name())?;
+
+        if !shell
+            .colours_of(filling)?
+            .is_written_like(&monitor.described())
+        {
+            return None;
+        }
+
         let lender = self.kept.get(&filling)?.attached.clone()?;
         let drawn = lender.drawn()?;
 
@@ -468,6 +474,7 @@ impl Graphics {
             area,
             seen,
             opacity,
+            colours,
         } in shell.placed_of(view.only)
         {
             if let Some(kept) = self.kept.get(&surface) {
@@ -484,6 +491,7 @@ impl Graphics {
                     seen,
                     picture: kept.picture.clone(),
                     opacity,
+                    colours,
                 });
             }
         }
@@ -515,6 +523,7 @@ impl Graphics {
             tip,
             size,
             seen,
+            colours,
         } = match look {
             Look::Nothing => return None,
             Look::Shape(shape) => monitor.shapes.shaped(shape, &self.renderer).ok()?,
@@ -535,6 +544,7 @@ impl Graphics {
                     },
                     size: area.size,
                     seen: shell.seen_of(surface)?,
+                    colours: shell.colours_of(surface)?,
                 }
             }
         };
@@ -560,6 +570,7 @@ impl Graphics {
             area,
             seen,
             picture,
+            colours,
         })
     }
 
@@ -624,4 +635,15 @@ impl Graphics {
 
         Ok(graphics)
     }
+}
+
+fn tell_of(monitor: &Monitor, shell: &mut Shell) {
+    let layouts: &[(u32, u64)] = if monitor.takes_pictures_as_they_are() {
+        &monitor.output().taken_as_they_are
+    } else {
+        &[]
+    };
+
+    shell.shows_as_they_are(monitor.name(), layouts);
+    shell.shows_colours(monitor.name(), monitor.described());
 }

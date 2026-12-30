@@ -28,8 +28,11 @@ static const uint LIGHT = 3;
 static const uint SRGB = 0;
 static const uint GAMMA = 1;
 static const uint PQ = 2;
+static const uint LINEAR = 3;
+static const uint HLG = 4;
 
 static const float PQ_PEAK_NITS = 10000.0;
+static const float NITS_OF_A_WHITE = 203.0;
 static const float PQ_M1 = 2610.0 / 16384.0;
 static const float PQ_M2 = 2523.0 / 4096.0 * 128.0;
 static const float PQ_C1 = 3424.0 / 4096.0;
@@ -58,6 +61,86 @@ float distance_to_box(float2 from_center, float2 half_size, float radius)
     float2 outside = abs(from_center) - half_size + radius;
 
     return length(max(outside, 0.0)) + min(max(outside.x, outside.y), 0.0) - radius;
+}
+
+float pq_encoded(float fraction)
+{
+    float powered = pow(saturate(fraction), PQ_M1);
+
+    return pow((PQ_C1 + PQ_C2 * powered) / (1.0 + PQ_C3 * powered), PQ_M2);
+}
+
+float3 pq_decoded(float3 signal)
+{
+    float3 rooted = pow(saturate(signal), 1.0 / PQ_M2);
+
+    return pow(max(rooted - PQ_C1, 0.0) / (PQ_C2 - PQ_C3 * rooted), 1.0 / PQ_M1);
+}
+
+float3 hlg_decoded(float3 signal)
+{
+    static const float A = 0.17883277;
+    static const float B = 0.28466892;
+    static const float C = 0.55991073;
+    static const float OOTF_GAMMA = 1.2;
+
+    float3 clipped = saturate(signal);
+    float3 scene = select(
+        clipped <= 0.5, clipped * clipped / 3.0, (exp((clipped - C) / A) + B) / 12.0);
+
+    return scene * pow(dot(scene, BRIGHTNESS), OOTF_GAMMA - 1.0);
+}
+
+float3 decoded(float3 signal, uint kind, float parameter)
+{
+    if (kind == LINEAR)
+        return signal;
+
+    if (kind == PQ)
+        return pq_decoded(signal);
+
+    if (kind == HLG)
+        return hlg_decoded(signal);
+
+    float3 bare = abs(signal);
+
+    if (kind == GAMMA)
+        return sign(signal) * pow(bare, parameter);
+
+    return sign(signal)
+        * select(bare <= 0.04045, bare / 12.92, pow((bare + 0.055) / 1.055, 2.4));
+}
+
+float3 rolled_off(float3 light, float from, float to)
+{
+    static const float TO_FRACTIONS = NITS_OF_A_WHITE / PQ_PEAK_NITS;
+
+    float brightest = max(light.r, max(light.g, light.b));
+    float most = to / from;
+    float knee = max(1.5 * most - 0.5, 0.0);
+    float signal = min(pq_encoded(brightest * TO_FRACTIONS) / from, 1.0);
+
+    if (signal <= knee)
+        return light;
+
+    float along = (signal - knee) / (1.0 - knee);
+    float squared = along * along;
+    float cubed = squared * along;
+    float rolled = (2.0 * cubed - 3.0 * squared + 1.0) * knee
+        + (cubed - 2.0 * squared + along) * (1.0 - knee) + (3.0 * squared - 2.0 * cubed) * most;
+
+    return light * (pq_decoded(float3(rolled * from)).r / TO_FRACTIONS / brightest);
+}
+
+float3 light_as_described(float3 signal, Quad colours)
+{
+    float3 light = decoded(signal, uint(colours.area.w), colours.colour.w);
+    float3 row = float3(colours.across_and_down.xyz);
+    float3 working = float3(
+        dot(colours.area.xyz, light), dot(colours.colour.xyz, light), dot(row, light));
+    float from = colours.across_and_down.w;
+
+    return from > 0.0 ? rolled_off(working, from, colours.origin.x) : working;
 }
 
 float3 working_light(float3 shown)
@@ -108,11 +191,7 @@ float evened(float covered, float letter, float behind)
 float encoded(float linear_light)
 {
     if (look.curve == PQ)
-    {
-        float powered = pow(saturate(linear_light * look.parameter / PQ_PEAK_NITS), PQ_M1);
-
-        return pow((PQ_C1 + PQ_C2 * powered) / (1.0 + PQ_C3 * powered), PQ_M2);
-    }
+        return pq_encoded(linear_light * look.parameter / PQ_PEAK_NITS);
 
     float shown = saturate(linear_light);
 
@@ -203,7 +282,12 @@ float4 picture_pixel(Corner corner) : SV_Target
 
     float shown = found.a * quad.colour.a * within_the_window(corner.pixel);
 
-    return float4(working_light(saturate(found.rgb / found.a)) * shown, shown);
+    float3 signal = found.rgb / found.a;
+    uint colours = uint(quad.corner);
+    float3 light = colours > 0 ? light_as_described(signal, quads[colours])
+                               : working_light(saturate(signal));
+
+    return float4(light * shown, shown);
 }
 
 [shader("fragment")]

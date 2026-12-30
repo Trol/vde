@@ -1,3 +1,4 @@
+use vde_color::Described;
 use vde_core::{Rect, Rgba, Seen, Size};
 use vde_widgets::Shape;
 
@@ -16,6 +17,7 @@ pub struct Image {
     pub seen: Seen,
     pub picture: Picture,
     pub opacity: f32,
+    pub colours: Described,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,7 +47,7 @@ impl Framed {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Quad(Quad),
-    Image(Image),
+    Image(Box<Image>),
     Sketched(Sketched),
 }
 
@@ -64,7 +66,7 @@ impl Scene {
 
     pub fn image(&mut self, image: Image) {
         if !image.area.is_empty() && image.opacity > 0.0 {
-            self.items.push(Item::Image(image));
+            self.items.push(Item::Image(Box::new(image)));
         }
     }
 

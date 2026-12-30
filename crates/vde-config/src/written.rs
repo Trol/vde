@@ -12,7 +12,7 @@ use vde_theme::Appearance;
 use crate::{
     Settings, VERSION,
     error::{Error, Result},
-    settings::{Varies, place},
+    settings::{Screen, Varies, place},
 };
 
 impl Settings {
@@ -215,7 +215,13 @@ impl Settings {
             let scale = screen.scale.map(Value::from);
             let varies = unless_usual(&screen.varies, &Varies::default());
             let is_corrected = unless_usual(&screen.is_corrected, &true);
-            let is_needed = scale.is_some() || varies.is_some() || is_corrected.is_some();
+            let is_hdr = unless_usual(&screen.is_hdr, &false);
+            let white = Some(i64::from(screen.white_nits))
+                .filter(|white| *white != i64::from(Screen::USUAL_WHITE_NITS))
+                .map(Value::from);
+            let is_needed = [&scale, &varies, &is_corrected, &is_hdr, &white]
+                .into_iter()
+                .any(Option::is_some);
 
             if let Some(table) = table_in(file.as_table_mut(), "screens", is_needed)
                 && let Some(table) = table_in(table, name, is_needed)
@@ -223,6 +229,8 @@ impl Settings {
                 put(table, "scale", scale);
                 put(table, "varies", varies);
                 put(table, "corrected", is_corrected);
+                put(table, "hdr", is_hdr);
+                put(table, "white-nits", white);
             }
         }
 
@@ -355,6 +363,8 @@ mod tests {
                     scale: Some(1.5),
                     varies: Varies::Always,
                     is_corrected: false,
+                    is_hdr: true,
+                    white_nits: 250,
                 },
             )]),
             text: Text {

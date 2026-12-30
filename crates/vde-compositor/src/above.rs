@@ -1,6 +1,6 @@
 use std::os::fd::{AsFd, OwnedFd};
 
-use vde_color::Display;
+use vde_color::{Described, Display};
 use vde_core::{DmaBuf, Point, Rect, Seen, Size};
 use vde_kms::{Laid, Output, Picture, Pointing};
 use vde_render::{Canvas, Framed, Half, Image, Picture as Drawn, Renderer, Scene};
@@ -13,6 +13,7 @@ pub struct Pointed {
     pub area: Rect,
     pub seen: Seen,
     pub picture: Drawn,
+    pub colours: Described,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +56,7 @@ impl Pointed {
             seen: self.seen,
             picture: self.picture.clone(),
             opacity: 1.0,
+            colours: self.colours,
         }
     }
 }

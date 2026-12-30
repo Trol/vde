@@ -75,8 +75,9 @@ impl Wayland {
     pub fn hear(&mut self) -> Result<()> {
         self.display
             .dispatch_clients(&mut self.shell)
-            .map(drop)
-            .map_err(|source| Error::Clients { source })
+            .map_err(|source| Error::Clients { source })?;
+        self.shell.answers_what_was_asked_of_colours();
+        Ok(())
     }
 
     pub fn answer(&mut self) {

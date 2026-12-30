@@ -1,7 +1,7 @@
 use std::{ffi::CStr, rc::Rc};
 
 use ash::{ext, khr, vk};
-use vde_core::{Layout, Size};
+use vde_core::{DmaBuf, Layout, Size};
 
 use crate::{
     adapter::{Adapter, Extension},
@@ -11,24 +11,50 @@ use crate::{
 };
 
 pub(crate) const SHOWN: vk::Format = vk::Format::B8G8R8A8_UNORM;
+pub(crate) const SHOWN_DEEP: vk::Format = vk::Format::A2R10G10B10_UNORM_PACK32;
 pub(crate) const USE_OF_SHOWN: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
     vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::TRANSFER_SRC.as_raw(),
 );
 
 pub(crate) const USE_OF_PAPER: vk::ImageUsageFlags = USE_OF_SHOWN;
 
-const TO_SHOW: Shared = Shared {
-    format: SHOWN,
-    usage: USE_OF_SHOWN,
-    features: vk::FormatFeatureFlags::COLOR_ATTACHMENT,
-    external: vk::ExternalMemoryFeatureFlags::EXPORTABLE,
-};
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Depth {
+    #[default]
+    Eight,
+    Ten,
+}
 
 struct Shared {
     format: vk::Format,
     usage: vk::ImageUsageFlags,
     features: vk::FormatFeatureFlags,
     external: vk::ExternalMemoryFeatureFlags,
+}
+
+impl Depth {
+    pub(crate) const fn format(self) -> vk::Format {
+        match self {
+            Self::Eight => SHOWN,
+            Self::Ten => SHOWN_DEEP,
+        }
+    }
+
+    pub(crate) const fn code(self) -> u32 {
+        match self {
+            Self::Eight => DmaBuf::XRGB8888,
+            Self::Ten => DmaBuf::XRGB2101010,
+        }
+    }
+
+    const fn to_show(self) -> Shared {
+        Shared {
+            format: self.format(),
+            usage: USE_OF_SHOWN,
+            features: vk::FormatFeatureFlags::COLOR_ATTACHMENT,
+            external: vk::ExternalMemoryFeatureFlags::EXPORTABLE,
+        }
+    }
 }
 
 pub(crate) struct Opened {
@@ -75,15 +101,15 @@ impl Opened {
         .max_image_dimension2_d
     }
 
-    pub fn planes_of(&self, modifier: u64) -> Option<u32> {
-        self.told_modifiers(&TO_SHOW)
+    pub fn planes_of(&self, depth: Depth, modifier: u64) -> Option<u32> {
+        self.told_modifiers(&depth.to_show())
             .into_iter()
             .find(|told| told.drm_format_modifier == modifier)
             .map(|told| told.drm_format_modifier_plane_count)
     }
 
-    pub fn can_export(&self, modifier: u64, size: vk::Extent2D) -> bool {
-        self.shares(&TO_SHOW, modifier, size)
+    pub fn can_export(&self, depth: Depth, modifier: u64, size: vk::Extent2D) -> bool {
+        self.shares(&depth.to_show(), modifier, size)
     }
 
     fn shares(&self, shared: &Shared, modifier: u64, size: vk::Extent2D) -> bool {
@@ -217,15 +243,15 @@ impl Device {
         })
     }
 
-    pub fn modifiers(&self, size: Size) -> Result<Vec<u64>> {
+    pub fn modifiers(&self, size: Size, depth: Depth) -> Result<Vec<u64>> {
         let extent = extent_of(size)?;
 
         Ok(self
             .opened
-            .told_modifiers(&TO_SHOW)
+            .told_modifiers(&depth.to_show())
             .into_iter()
             .map(|told| told.drm_format_modifier)
-            .filter(|modifier| self.opened.can_export(*modifier, extent))
+            .filter(|modifier| self.opened.can_export(depth, *modifier, extent))
             .collect())
     }
 

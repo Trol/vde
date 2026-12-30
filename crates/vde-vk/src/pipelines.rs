@@ -4,7 +4,7 @@ use ash::vk;
 use vde_core::Seen;
 
 use crate::{
-    device::{Device, Opened, SHOWN},
+    device::{Depth, Device, Opened},
     error::{Op, Result},
     memory::LIGHT,
 };
@@ -91,21 +91,44 @@ impl Laid {
         }
     }
 
+    pub const fn colours(colours: &Colours) -> Self {
+        let [[a, b, c], [d, e, f], [g, h, i]] = colours.rows;
+        let (signal, parameter) = match colours.signal {
+            Signal::Srgb => (0.0, 0.0),
+            Signal::Gamma(gamma) => (1.0, gamma),
+            Signal::Pq => (2.0, 0.0),
+            Signal::Linear => (3.0, 0.0),
+            Signal::Hlg => (4.0, 0.0),
+        };
+        let [from, to] = match colours.rolls_off {
+            Some(ends) => ends,
+            None => [0.0; 2],
+        };
+
+        Self {
+            area: [a, b, c, signal],
+            colour: [d, e, f, parameter],
+            across_and_down: [[g, h], [i, from]],
+            origin: [to, 0.0],
+            corner: 0.0,
+        }
+    }
+
     pub const fn letter(area: [f32; 4], seen: Seen, colour: [f32; 4], behind: f32) -> Self {
         Self {
             colour,
             corner: behind,
-            ..Self::picture(area, seen, 1.0)
+            ..Self::picture(area, seen, 1.0, 0)
         }
     }
 
-    pub const fn picture(area: [f32; 4], seen: Seen, opacity: f32) -> Self {
+    pub const fn picture(area: [f32; 4], seen: Seen, opacity: f32, colours: usize) -> Self {
         Self {
             area,
             colour: [0.0, 0.0, 0.0, opacity],
             across_and_down: [seen.across, seen.down],
             origin: seen.origin,
-            corner: 0.0,
+            corner: colours as f32,
         }
     }
 }
@@ -121,6 +144,22 @@ pub enum Curve {
 pub struct Correction {
     pub rows: [[f32; 3]; 3],
     pub curve: Curve,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Signal {
+    Srgb,
+    Gamma(f32),
+    Linear,
+    Pq,
+    Hlg,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Colours {
+    pub rows: [[f32; 3]; 3],
+    pub signal: Signal,
+    pub rolls_off: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Copy)]
@@ -170,6 +209,7 @@ pub struct Pipelines {
     pub(crate) picture: vk::Pipeline,
     pub(crate) letters: vk::Pipeline,
     pub(crate) screen: vk::Pipeline,
+    pub(crate) deep_screen: vk::Pipeline,
 }
 
 impl Pipelines {
@@ -184,6 +224,7 @@ impl Pipelines {
             picture: vk::Pipeline::null(),
             letters: vk::Pipeline::null(),
             screen: vk::Pipeline::null(),
+            deep_screen: vk::Pipeline::null(),
         };
 
         pipelines
@@ -259,7 +300,11 @@ impl Pipelines {
         let quads = self.built(module, [c"quad_corner", c"quad_pixel"], LIGHT, laid_over);
         let picture = self.built(module, [c"quad_corner", c"picture_pixel"], LIGHT, laid_over);
         let letters = self.built(module, [c"quad_corner", c"letter_pixel"], LIGHT, laid_over);
-        let screen = self.built(module, [c"screen_corner", c"screen_pixel"], SHOWN, replaced);
+        let [screen, deep_screen] = [Depth::Eight, Depth::Ten].map(|depth| {
+            let shaders = [c"screen_corner", c"screen_pixel"];
+
+            self.built(module, shaders, depth.format(), replaced)
+        });
 
         unsafe { raw.destroy_shader_module(module, None) };
 
@@ -267,8 +312,14 @@ impl Pipelines {
         self.picture = picture.unwrap_or_default();
         self.letters = letters.unwrap_or_default();
         self.screen = screen.unwrap_or_default();
+        self.deep_screen = deep_screen.unwrap_or_default();
 
-        quads.and(picture).and(letters).and(screen).map(drop)
+        quads
+            .and(picture)
+            .and(letters)
+            .and(screen)
+            .and(deep_screen)
+            .map(drop)
     }
 
     fn built(
@@ -339,6 +390,7 @@ impl Drop for Pipelines {
             raw.destroy_pipeline(self.picture, None);
             raw.destroy_pipeline(self.letters, None);
             raw.destroy_pipeline(self.screen, None);
+            raw.destroy_pipeline(self.deep_screen, None);
             raw.destroy_pipeline_layout(self.layout, None);
             raw.destroy_sampler(self.sampler, None);
             raw.destroy_descriptor_set_layout(self.picture_layout, None);

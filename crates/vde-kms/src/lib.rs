@@ -1,5 +1,6 @@
 mod card;
 mod error;
+mod glow;
 mod layouts;
 mod node;
 mod output;
@@ -12,6 +13,7 @@ pub use drm::control::crtc::Handle as Crtc;
 pub use crate::{
     card::{Card, Connector, Flip, Mode, cards},
     error::{Error, Result},
+    glow::Glow,
     output::{Laid, Output, Pointing},
     picture::Picture,
     timeline::{Timeline, Timelines},

@@ -5,10 +5,11 @@ use std::{
     time::Duration,
 };
 
-use vde_color::Display;
+use vde_color::{Described, Display, Primaries};
 use vde_config::Varies;
 use vde_core::{Rect, Rgba, Scale, Size};
-use vde_kms::{Crtc, Laid, Output, Picture, Pointing};
+use vde_edid::HdrLight;
+use vde_kms::{Crtc, Glow, Laid, Output, Picture, Pointing};
 use vde_pace::Refresh;
 use vde_render::{Canvas, Half, Quad, Renderer, Scene};
 
@@ -27,11 +28,21 @@ pub struct Wishes {
     pub pointer: Pointers,
     pub varies: HashMap<String, Varies>,
     pub uncorrected: HashSet<String>,
+    pub whites: HashMap<String, f64>,
 }
 
 impl Wishes {
-    fn display_on(&self, screen: &str, told: Display) -> Display {
-        if self.uncorrected.contains(screen) {
+    fn display_on(&self, screen: &str, told: Display, hdr: Option<HdrLight>) -> Display {
+        const USUAL_MOST_NITS: f64 = 400.0;
+
+        if let (Some(white), Some(hdr)) = (self.whites.get(screen), hdr) {
+            Display::hdr(
+                told.primaries,
+                *white,
+                hdr.least_nits.unwrap_or_default(),
+                hdr.most_nits.unwrap_or(USUAL_MOST_NITS),
+            )
+        } else if self.uncorrected.contains(screen) {
             Display::SRGB
         } else {
             told
@@ -40,6 +51,30 @@ impl Wishes {
 
     fn varies_on(&self, screen: &str) -> Varies {
         self.varies.get(screen).copied().unwrap_or_default()
+    }
+}
+
+struct Easel {
+    canvas: Canvas,
+    first: Picture,
+    second: Picture,
+}
+
+impl Easel {
+    fn on(output: &Output, renderer: &Renderer, display: &Display) -> Result<Self> {
+        let size = output.size();
+        let canvas = if display.is_hdr() {
+            renderer.deep_canvas(size, &output.deep_modifiers, display)?
+        } else {
+            renderer.canvas(size, &output.modifiers, display)?
+        };
+        let picture = |half| Ok::<_, Error>(output.picture(&canvas.exported(half)?)?);
+
+        Ok(Self {
+            first: picture(Half::First)?,
+            second: picture(Half::Second)?,
+            canvas,
+        })
     }
 }
 
@@ -68,8 +103,7 @@ pub struct Monitor {
     pub rhythm: Rhythm,
     pub scale: Scale,
     pub shapes: Shapes,
-    first: Picture,
-    second: Picture,
+    easel: Easel,
     front: Half,
     ground: Rgba,
     fitting: Scale,
@@ -88,18 +122,22 @@ pub struct Monitor {
     shown: Option<AsItIs>,
     colours: Display,
     display: Display,
-    canvas: Canvas,
+    hdr: Option<HdrLight>,
+    was_hdr_refused: bool,
     output: Output,
 }
 
 impl Monitor {
-    pub fn on(output: Output, renderer: &Renderer, wishes: &Wishes) -> Result<Self> {
+    pub fn on(mut output: Output, renderer: &Renderer, wishes: &Wishes) -> Result<Self> {
         let screen = Screen::on(&output.connector).ok_or(Error::NoRefresh)?;
         let refresh = Refresh::fixed(screen.mode.period).ok_or(Error::NoRefresh)?;
-        let size = output.size();
-        let display = wishes.display_on(&output.connector.name, screen.colours.display());
-        let canvas = renderer.canvas(size, &output.modifiers, &display)?;
-        let picture = |half| Ok::<_, Error>(output.picture(&canvas.exported(half)?)?);
+        let colours = screen.colours.display();
+        let hdr = screen
+            .hdr
+            .filter(|light| light.takes_pq && output.can_glow());
+        let display = wishes.display_on(&output.connector.name, colours, hdr);
+
+        output.glows(glow_of(&display).as_ref())?;
 
         let scale = wishes
             .scales
@@ -119,8 +157,7 @@ impl Monitor {
             rhythm: Rhythm::new(refresh),
             scale,
             shapes: Shapes::of(&wishes.pointer, scale),
-            first: picture(Half::First)?,
-            second: picture(Half::Second)?,
+            easel: Easel::on(&output, renderer, &display)?,
             front: Half::default(),
             ground: wishes.ground,
             fitting: screen.scale,
@@ -137,14 +174,15 @@ impl Monitor {
             is_stale: true,
             comes: None,
             shown: None,
-            colours: screen.colours.display(),
+            colours,
             display,
-            canvas,
+            hdr,
+            was_hdr_refused: false,
             output,
         })
     }
 
-    pub fn heed(&mut self, wishes: &Wishes) {
+    pub fn heed(&mut self, wishes: &Wishes, renderer: &Renderer) {
         let scale = wishes
             .scales
             .get(self.name())
@@ -156,25 +194,31 @@ impl Monitor {
         self.ground = wishes.ground;
         self.varies = wishes.varies_on(self.name());
         self.choose_a_refresh();
-        self.correct_for(wishes.display_on(self.name(), self.colours));
+        self.was_hdr_refused = false;
+        self.correct_for(
+            wishes.display_on(self.name(), self.colours, self.hdr),
+            renderer,
+        );
         self.has_changed();
     }
 
-    fn correct_for(&mut self, display: Display) {
+    pub fn goes_without_hdr(&mut self, renderer: &Renderer) -> bool {
+        let gives_in = self.was_hdr_refused && self.display.is_hdr();
+
+        if gives_in {
+            self.correct_for(self.colours, renderer);
+            self.has_changed();
+        }
+
+        gives_in
+    }
+
+    fn correct_for(&mut self, display: Display, renderer: &Renderer) {
         if self.display == display {
             return;
         }
 
-        let corrected = self
-            .canvas
-            .corrects_for(&display)
-            .map_err(Error::from)
-            .and_then(|()| match &mut self.above {
-                Some(above) => above.corrects_for(&display),
-                None => Ok(()),
-            });
-
-        match corrected {
+        match self.corrected_for(&display, renderer) {
             Ok(()) => self.display = display,
 
             Err(error) => tracing::warn!(
@@ -185,8 +229,34 @@ impl Monitor {
         }
     }
 
+    fn corrected_for(&mut self, display: &Display, renderer: &Renderer) -> Result<()> {
+        if display.is_hdr() == self.display.is_hdr() {
+            self.easel.canvas.corrects_for(display)?;
+        } else {
+            let easel = Easel::on(&self.output, renderer, display)?;
+
+            self.darken()?;
+            self.easel = easel;
+        }
+
+        if display.is_hdr() || self.display.is_hdr() {
+            let glow = glow_of(display);
+
+            self.output.glows(glow.as_ref())?;
+        }
+
+        match &mut self.above {
+            Some(above) => above.corrects_for(display),
+            None => Ok(()),
+        }
+    }
+
+    pub fn described(&self) -> Described {
+        self.display.described()
+    }
+
     pub fn takes_pictures_as_they_are(&self) -> bool {
-        self.display == Display::SRGB
+        self.display == Display::SRGB || self.display.is_hdr()
     }
 
     pub fn is_filled(&mut self, is_filled: bool) {
@@ -306,14 +376,14 @@ impl Monitor {
 
         let back = self.front.other();
         let ready = match &whole {
-            Some(Whole::Drawn(scene)) => self.canvas.draw(scene, back)?,
+            Some(Whole::Drawn(scene)) => self.easel.canvas.draw(scene, back)?,
             Some(Whole::AsItIs(_)) | None => None,
         };
         let laid = whole.as_ref().map(|whole| Laid {
             picture: match (whole, back) {
                 (Whole::AsItIs(theirs), _) => &theirs.picture,
-                (Whole::Drawn(_), Half::First) => &self.first,
-                (Whole::Drawn(_), Half::Second) => &self.second,
+                (Whole::Drawn(_), Half::First) => &self.easel.first,
+                (Whole::Drawn(_), Half::Second) => &self.easel.second,
             },
             ready: ready.as_ref().map(AsFd::as_fd),
         });
@@ -331,6 +401,17 @@ impl Monitor {
                     && !error.is_for_want_of_the_screen() =>
             {
                 return Ok(Course::Refused);
+            }
+
+            Err(error) if self.display.is_hdr() && !error.is_for_want_of_the_screen() => {
+                tracing::warn!(
+                    screen = self.name(),
+                    error = &error as &dyn std::error::Error,
+                    "the screen goes without HDR from now on"
+                );
+                self.was_hdr_refused = true;
+                self.has_changed();
+                return Ok(Course::Taken);
             }
 
             Err(error) if has_moved && !error.is_for_want_of_the_screen() => {
@@ -403,7 +484,7 @@ impl Monitor {
                     );
                 }
 
-                self.canvas.gives_back_what_was_lent();
+                self.easel.canvas.gives_back_what_was_lent();
                 Some(theirs)
             }
         };
@@ -429,6 +510,21 @@ impl Monitor {
 
         self.output.was_taken_away();
     }
+}
+
+fn glow_of(display: &Display) -> Option<Glow> {
+    let Primaries {
+        red,
+        green,
+        blue,
+        white,
+    } = display.panel;
+
+    display.is_hdr().then(|| Glow {
+        red_green_blue_white: [red, green, blue, white].map(|corner| (corner.x, corner.y)),
+        most_nits: display.most_nits,
+        least_nits: display.least_nits,
+    })
 }
 
 impl Drop for Monitor {
@@ -462,6 +558,7 @@ mod tests {
                     pointer: Pointers::wished_for(None, None),
                     varies: HashMap::new(),
                     uncorrected: HashSet::new(),
+                    whites: HashMap::new(),
                 };
                 let monitor = Monitor::on(output, &renderer, &wishes);
 

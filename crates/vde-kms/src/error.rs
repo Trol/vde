@@ -44,6 +44,12 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("{} did not keep how bright a screen gets", path.display())]
+    Glow {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("a graphics card did not keep a timeline")]
     Timeline {
         #[source]

@@ -30,6 +30,9 @@ pub struct Screen {
     pub varies: Varies,
     #[serde(rename = "corrected")]
     pub is_corrected: bool,
+    #[serde(rename = "hdr")]
+    pub is_hdr: bool,
+    pub white_nits: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -211,12 +214,18 @@ pub struct Settings {
     pub files: Files,
 }
 
+impl Screen {
+    pub const USUAL_WHITE_NITS: u32 = 203;
+}
+
 impl Default for Screen {
     fn default() -> Self {
         Self {
             scale: None,
             varies: Varies::default(),
             is_corrected: true,
+            is_hdr: false,
+            white_nits: Self::USUAL_WHITE_NITS,
         }
     }
 }

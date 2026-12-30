@@ -9,10 +9,10 @@ use ash::{prelude::VkResult, vk};
 use vde_core::{DmaBuf, Seen, Size};
 
 use crate::{
-    device::{Opened, extent_of},
+    device::{Depth, Opened, extent_of},
     error::{Error, Op, Result},
     memory::{For, Image, Mapped, WHOLE},
-    pipelines::{Correction, Cut, Laid, Look, Pipelines, Quad, SEEN_BY_BOTH},
+    pipelines::{Colours, Correction, Cut, Laid, Look, Pipelines, Quad, SEEN_BY_BOTH},
     texture::Texture,
 };
 
@@ -43,6 +43,7 @@ pub enum Stroke<'a> {
         area: [f32; 4],
         seen: Seen,
         opacity: f32,
+        colours: Option<Colours>,
         texture: &'a Rc<Texture>,
     },
     Letter {
@@ -55,7 +56,7 @@ pub enum Stroke<'a> {
 }
 
 impl<'a> Stroke<'a> {
-    const fn laid(&self) -> Option<Laid> {
+    fn laid(&self, colours: &mut Kinds) -> Option<Laid> {
         match self {
             Self::Quad(quad) => Some(Laid::quad(quad)),
             Self::Within(_) => None,
@@ -63,8 +64,13 @@ impl<'a> Stroke<'a> {
                 area,
                 seen,
                 opacity,
+                colours: theirs,
                 ..
-            } => Some(Laid::picture(*area, *seen, *opacity)),
+            } => {
+                let place = theirs.map_or(0, |theirs| colours.place_of(theirs));
+
+                Some(Laid::picture(*area, *seen, *opacity, place))
+            }
             Self::Letter {
                 area,
                 seen,
@@ -91,6 +97,26 @@ impl<'a> Stroke<'a> {
             }
             _ => false,
         }
+    }
+}
+
+struct Kinds {
+    first: usize,
+    known: Vec<Colours>,
+}
+
+impl Kinds {
+    fn place_of(&mut self, colours: Colours) -> usize {
+        let place = self
+            .known
+            .iter()
+            .position(|known| *known == colours)
+            .unwrap_or_else(|| {
+                self.known.push(colours);
+                self.known.len() - 1
+            });
+
+        self.first + place
     }
 }
 
@@ -165,14 +191,20 @@ pub struct Painter {
     paper: Option<Rc<Paper>>,
     read: Option<Mapped>,
     size: Size,
+    depth: Depth,
     pipelines: Rc<Pipelines>,
 }
 
 impl Painter {
-    pub fn new(pipelines: &Rc<Pipelines>, size: Size, modifiers: &[u64]) -> Result<Self> {
+    pub fn new(
+        pipelines: &Rc<Pipelines>,
+        size: Size,
+        modifiers: &[u64],
+        depth: Depth,
+    ) -> Result<Self> {
         let opened = &pipelines.opened;
         let extent = extent_of(size)?;
-        let half = || Image::to_show(opened, extent, modifiers);
+        let half = || Image::to_show(opened, extent, modifiers, depth);
 
         let mut painter = Self {
             pool: vk::CommandPool::null(),
@@ -190,6 +222,7 @@ impl Painter {
             paper: None,
             read: None,
             size,
+            depth,
             pipelines: Rc::clone(pipelines),
         };
 
@@ -200,7 +233,7 @@ impl Painter {
     }
 
     pub fn exported(&self, half: Half) -> Result<DmaBuf> {
-        self.half(half).exported(self.size)
+        self.half(half).exported(self.size, self.depth)
     }
 
     pub fn paint(
@@ -263,7 +296,19 @@ impl Painter {
 
         held.dedup_by(|first, second| Rc::ptr_eq(first, second));
 
-        let quads: Vec<Laid> = strokes.iter().filter_map(Stroke::laid).collect();
+        let mut colours = Kinds {
+            first: strokes
+                .iter()
+                .filter(|stroke| !matches!(stroke, Stroke::Within(_)))
+                .count(),
+            known: Vec::new(),
+        };
+        let mut quads: Vec<Laid> = strokes
+            .iter()
+            .filter_map(|stroke| stroke.laid(&mut colours))
+            .collect();
+
+        quads.extend(colours.known.iter().map(Laid::colours));
 
         self.wait()?;
         self.hold(&quads)?;
@@ -499,7 +544,19 @@ impl Painter {
             },
         ]);
         self.pass(seen, vk::AttachmentLoadOp::DONT_CARE, 1.0, || {
-            self.fill(self.pipelines.screen, 3, 0..1)
+            let depth = match onto {
+                Onto::Half(_) => self.depth,
+                Onto::Paper(_) => Depth::Eight,
+            };
+
+            self.fill(
+                match depth {
+                    Depth::Eight => self.pipelines.screen,
+                    Depth::Ten => self.pipelines.deep_screen,
+                },
+                3,
+                0..1,
+            )
         });
 
         if let Some(read) = &self.read {
@@ -793,7 +850,8 @@ mod tests {
 
     use super::{Half, Painter, Stroke};
     use crate::{
-        Adapter, Correction, Curve, Cut, Device, Error, Instance, Paint, Pipelines, Quad, Texture,
+        Adapter, Correction, Curve, Cut, Depth, Device, Error, Instance, Paint, Pipelines, Quad,
+        Texture,
     };
 
     const SIZE: Size = Size {
@@ -827,9 +885,9 @@ mod tests {
     }
 
     fn painter_with(device: &Device, pipelines: &Rc<Pipelines>) -> Painter {
-        let modifiers = device.modifiers(SIZE).unwrap();
+        let modifiers = device.modifiers(SIZE, Depth::Eight).unwrap();
 
-        Painter::new(pipelines, SIZE, &modifiers).unwrap()
+        Painter::new(pipelines, SIZE, &modifiers, Depth::Eight).unwrap()
     }
 
     fn pixel(pixels: &[u8], x: usize, y: usize) -> [u8; 3] {
@@ -904,7 +962,7 @@ mod tests {
     #[ignore = "needs a GPU"]
     fn an_image_is_exported_in_a_layout_that_was_asked_for() {
         let device = device();
-        let modifiers = device.modifiers(SIZE).unwrap();
+        let modifiers = device.modifiers(SIZE, Depth::Eight).unwrap();
         let painter = painter(&device);
 
         let exported = painter.exported(Half::First).unwrap();
@@ -923,15 +981,15 @@ mod tests {
         let flat = Size { height: 0, ..SIZE };
 
         assert!(matches!(
-            Painter::new(&pipelines, SIZE, &[]),
+            Painter::new(&pipelines, SIZE, &[], Depth::Eight),
             Err(Error::NoCommonLayout)
         ));
         assert!(matches!(
-            Painter::new(&pipelines, flat, &[DmaBuf::LINEAR]),
+            Painter::new(&pipelines, flat, &[DmaBuf::LINEAR], Depth::Eight),
             Err(Error::NoSuchSize { height: 0, .. })
         ));
         assert!(matches!(
-            device.modifiers(flat),
+            device.modifiers(flat, Depth::Eight),
             Err(Error::NoSuchSize { .. })
         ));
     }
@@ -986,6 +1044,7 @@ mod tests {
             area: [x, 8.0, 4.0, 4.0],
             seen: Seen::WHOLE,
             opacity: 1.0,
+            colours: None,
             texture,
         };
 
@@ -1054,6 +1113,7 @@ mod tests {
             area: [x, 0.0, 16.0, 16.0],
             seen,
             opacity: 1.0,
+            colours: None,
             texture: &texture,
         };
 
@@ -1128,6 +1188,7 @@ mod tests {
                     area: [0.0; 4],
                     seen: Seen::WHOLE,
                     opacity: 1.0,
+                    colours: None,
                     texture: &elsewhere,
                 }],
                 &AS_IT_IS,

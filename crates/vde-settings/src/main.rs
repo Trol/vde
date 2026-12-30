@@ -3,8 +3,8 @@ mod error;
 use std::{env, path::PathBuf, process::ExitCode};
 
 use vde_config::{
-    Arranged, Buttons, Corner, Notifications, Opens, Panel, Part, Rest, Settings, Start, Text,
-    Varies,
+    Arranged, Buttons, Corner, Notifications, Opens, Panel, Part, Rest, Screen, Settings, Start,
+    Text, Varies,
 };
 use vde_core::Edge;
 use vde_theme::Appearance;
@@ -48,6 +48,8 @@ const OPTIONS: &str = "keyboard.options";
 const SCALE: &str = "scale.";
 const CORRECTED: &str = "corrected.";
 const VARIES: &str = "varies.";
+const HDR: &str = "hdr.";
+const WHITE: &str = "white.";
 const USUAL_POINTER_SIZE: u32 = 24;
 
 const USUAL: &str = "The usual one";
@@ -205,6 +207,18 @@ impl SettingsApp {
                         .entry(screen.to_owned())
                         .or_default()
                         .is_corrected = *said != Said::Yes(false);
+                } else if let Some(screen) = key.strip_prefix(HDR) {
+                    settings
+                        .screens
+                        .entry(screen.to_owned())
+                        .or_default()
+                        .is_hdr = *said == Said::Yes(true);
+                } else if let Some(screen) = key.strip_prefix(WHITE) {
+                    settings
+                        .screens
+                        .entry(screen.to_owned())
+                        .or_default()
+                        .white_nits = whole(Screen::USUAL_WHITE_NITS);
                 }
             }
         }
@@ -592,6 +606,44 @@ impl SettingsApp {
         })
     }
 
+    fn of_the_light(&self) -> impl Iterator<Item = Field> {
+        self.screens.iter().flat_map(|screen| {
+            const WHITES: (u32, u32) = (80, 500);
+
+            let wished = self.settings.screens.get(&screen.name);
+            let is_hdr = wished.is_some_and(|screen| screen.is_hdr);
+            let white = wished.map_or(Screen::USUAL_WHITE_NITS, |screen| screen.white_nits);
+            let nits = |count| number(count, WHITES, "nits");
+
+            let switch = Field::new(
+                &format!("{HDR}{}", screen.name),
+                screen.label,
+                "Light far brighter than white, for films and games made for it, where \
+                 the screen can",
+                Control::switch(is_hdr),
+                &Control::switch(false),
+            );
+            let brightness = is_hdr.then(|| {
+                Field::new(
+                    &format!("{WHITE}{}", screen.name),
+                    "White",
+                    "How bright a white page is while the screen shows HDR",
+                    nits(white),
+                    &nits(Screen::USUAL_WHITE_NITS),
+                )
+            });
+
+            [Some(switch), brightness]
+                .into_iter()
+                .flatten()
+                .map(|field| Field {
+                    section: 4,
+                    group: "HDR",
+                    ..field
+                })
+        })
+    }
+
     fn of_rest(&self) -> impl Iterator<Item = Field> {
         let Rest {
             darkens_after,
@@ -692,7 +744,7 @@ impl Book for SettingsApp {
             (
                 "Screens",
                 Icon::Maximize,
-                vec!["Size", "Colours", "Pace", "Rest"],
+                vec!["Size", "Colours", "HDR", "Pace", "Rest"],
             ),
             ("Keyboard", Icon::Keys, vec!["Layout"]),
         ]
@@ -714,6 +766,7 @@ impl Book for SettingsApp {
             .chain(self.of_notifications())
             .chain(self.of_the_screens())
             .chain(self.of_the_colours())
+            .chain(self.of_the_light())
             .chain(self.of_the_paces())
             .chain(self.of_rest())
             .chain(self.of_the_keyboard())

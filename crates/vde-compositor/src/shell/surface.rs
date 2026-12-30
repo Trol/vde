@@ -1,9 +1,11 @@
 use std::{collections::VecDeque, mem, ops::Range, time::Duration};
 
+use vde_color::Described;
 use vde_core::{Point, Rect, Scale, Seen, Size, Turned};
 use vde_wm::WindowId;
 use wayland_protocols::{
     wp::{
+        color_management::v1::server::wp_color_management_surface_v1::WpColorManagementSurfaceV1,
         content_type::v1::server::wp_content_type_v1::Type,
         fractional_scale::v1::server::wp_fractional_scale_v1::WpFractionalScaleV1,
         linux_drm_syncobj::v1::server::wp_linux_drm_syncobj_surface_v1::WpLinuxDrmSyncobjSurfaceV1,
@@ -137,6 +139,7 @@ pub struct Change {
     pub not_before: Option<Duration>,
     pub content: Option<Type>,
     pub opacity: Option<f32>,
+    pub colours: Option<Described>,
 }
 
 impl Change {
@@ -163,6 +166,7 @@ impl Change {
         self.sets_a_beat |= later.sets_a_beat;
         self.content = later.content.or(self.content);
         self.opacity = later.opacity.or(self.opacity);
+        self.colours = later.colours.or(self.colours);
     }
 }
 
@@ -195,6 +199,8 @@ pub struct Surface {
     pub awaits_a_beat: Option<Duration>,
     pub content: Type,
     pub opacity: f32,
+    pub coloured: Option<WpColorManagementSurfaceV1>,
+    pub colours: Described,
     pub opaque: Option<Region>,
     pixels: Option<Size>,
     has_alpha: bool,
@@ -228,6 +234,8 @@ impl Surface {
             awaits_a_beat: None,
             content: Type::None,
             opacity: 1.0,
+            coloured: None,
+            colours: Described::SRGB,
             opaque: None,
             pixels: None,
             has_alpha: false,
@@ -333,6 +341,7 @@ impl Surface {
         self.destination = change.destination.unwrap_or(self.destination);
         self.content = change.content.unwrap_or(self.content);
         self.opacity = change.opacity.unwrap_or(self.opacity);
+        self.colours = change.colours.unwrap_or(self.colours);
 
         if let Some(attached) = change.attached {
             let mut rows = self.damaged(&change.damage);

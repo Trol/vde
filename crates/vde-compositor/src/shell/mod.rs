@@ -1,6 +1,7 @@
 mod buffer;
 mod capture;
 mod clipboard;
+mod colours;
 mod compositor;
 mod dragging;
 mod drawn;
@@ -38,6 +39,7 @@ use std::{
     time::Duration,
 };
 
+use vde_color::Described;
 use vde_config::Corner;
 use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
@@ -59,6 +61,11 @@ use wayland_protocols::{
     },
     wp::{
         alpha_modifier::v1::server::wp_alpha_modifier_v1::WpAlphaModifierV1,
+        color_management::v1::server::{
+            wp_color_management_output_v1::WpColorManagementOutputV1,
+            wp_color_manager_v1::WpColorManagerV1,
+            wp_image_description_info_v1::WpImageDescriptionInfoV1,
+        },
         commit_timing::v1::server::wp_commit_timing_manager_v1::WpCommitTimingManagerV1,
         content_type::v1::server::wp_content_type_manager_v1::WpContentTypeManagerV1,
         cursor_shape::v1::server::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
@@ -99,6 +106,7 @@ use self::{
     buffer::Fence,
     capture::Captures,
     clipboard::Clipboard,
+    colours::Preferring,
     dragging::Dragging,
     drawn::{Advised, Assembled},
     idle::Idle,
@@ -185,6 +193,7 @@ pub struct Placed {
     pub area: Rect,
     pub seen: Seen,
     pub opacity: f32,
+    pub colours: Described,
 }
 
 pub struct Shell {
@@ -225,6 +234,9 @@ pub struct Shell {
     filling: HashMap<String, SurfaceId>,
     shown_as_they_are: HashMap<String, Vec<(u32, u64)>>,
     has_the_pointer_moved: bool,
+    coloured_screens: Vec<WpColorManagementOutputV1>,
+    preferring: Vec<Preferring>,
+    asked_of_colours: Vec<(WpImageDescriptionInfoV1, Described)>,
 }
 
 impl Shell {
@@ -250,6 +262,7 @@ impl Shell {
         const IDLE: u32 = 2;
         const INHIBITS: u32 = 1;
         const LOCKS: u32 = 1;
+        const COLOURS: u32 = 3;
 
         handle.create_global::<Self, WlCompositor, ()>(COMPOSITOR, ());
         handle.create_global::<Self, WlSubcompositor, ()>(SUBCOMPOSITOR, ());
@@ -276,6 +289,7 @@ impl Shell {
         handle.create_global::<Self, WpViewporter, ()>(SCALES, ());
         handle.create_global::<Self, WpFractionalScaleManagerV1, ()>(SCALES, ());
 
+        handle.create_global::<Self, WpColorManagerV1, ()>(COLOURS, ());
         handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
         handle.create_global::<Self, ExtIdleNotifierV1, ()>(IDLE, ());
         handle.create_global::<Self, ExtSessionLockManagerV1, ()>(LOCKS, ());
@@ -326,6 +340,9 @@ impl Shell {
             filling: HashMap::new(),
             shown_as_they_are: HashMap::new(),
             has_the_pointer_moved: false,
+            coloured_screens: Vec::new(),
+            preferring: Vec::new(),
+            asked_of_colours: Vec::new(),
         })
     }
 
@@ -366,6 +383,7 @@ impl Shell {
         if self.is_stale {
             self.look_below_the_pointer(at.as_millis() as u32);
             self.tell_where();
+            self.tell_the_preferred_colours();
         }
 
         if self.is_stale || self.stale != Stale::Nowhere {
@@ -469,6 +487,10 @@ impl Shell {
         self.surfaces.get(&surface)?.seen()
     }
 
+    pub fn colours_of(&self, surface: SurfaceId) -> Option<Described> {
+        Some(self.surfaces.get(&surface)?.colours)
+    }
+
     pub fn size_of(&self, surface: SurfaceId) -> Option<Size> {
         self.surfaces.get(&surface)?.size()
     }
@@ -489,6 +511,7 @@ impl Shell {
                     area: Rect { origin, size },
                     seen,
                     opacity: surface.opacity,
+                    colours: surface.colours,
                 });
             } else if let Some(Part { at, .. }) = self.surfaces.get(part).and_then(Surface::part) {
                 let origin = Point {

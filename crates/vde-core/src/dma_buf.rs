@@ -45,6 +45,8 @@ impl DmaBuf {
     pub const XBGR8888: u32 = u32::from_le_bytes(*b"XB24");
     pub const XRGB2101010: u32 = u32::from_le_bytes(*b"XR30");
     pub const XBGR2101010: u32 = u32::from_le_bytes(*b"XB30");
+    pub const XRGB16161616F: u32 = u32::from_le_bytes(*b"XR4H");
+    pub const XBGR16161616F: u32 = u32::from_le_bytes(*b"XB4H");
     pub const LINEAR: u64 = 0;
 
     pub const fn opaque(format: u32) -> u32 {

@@ -32,9 +32,11 @@ seen answer sooner goes first.
 
 ## 3. Right colours, on time
 
-- [M] `color-management-v1` offered and spoken, with the display's description given to clients.
+- [S] Pictures of the toolkit's own programs described by `color-management-v1`, so that a photograph keeps its colours.
+- [S] Colours of programs read from ICC profiles, and films in YUV with `color-representation-v1`.
 - [M] The correction made by plane and CRTC hardware where there is any, compared with the shader's.
-- [M] HDR: the signal to the display, reference white, and SDR windows beside HDR ones.
+- [S] HDR seen on a real screen: its signal, its white, SDR windows beside HDR ones and the pointer over both.
+- [S] The settings offer HDR only for a screen that takes it.
 - [S] A screen's colours, a measured ICC profile and its white chosen in the settings.
 - [S] Refresh ranges from the CTA and DisplayID blocks of an EDID, where the base block has none.
 - [S] Variable refresh without a flicker as the pace changes, seen on real screens.

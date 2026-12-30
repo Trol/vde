@@ -53,6 +53,28 @@ impl Primaries {
         blue: Chromaticity { x: 0.131, y: 0.046 },
         white: D65,
     };
+    pub const PAL: Self = Self {
+        red: Chromaticity { x: 0.640, y: 0.330 },
+        green: Chromaticity { x: 0.290, y: 0.600 },
+        blue: Chromaticity { x: 0.150, y: 0.060 },
+        white: D65,
+    };
+    pub const NTSC: Self = Self {
+        red: Chromaticity { x: 0.630, y: 0.340 },
+        green: Chromaticity { x: 0.310, y: 0.595 },
+        blue: Chromaticity { x: 0.155, y: 0.070 },
+        white: D65,
+    };
+    pub const DCI_P3: Self = Self {
+        white: Chromaticity { x: 0.314, y: 0.351 },
+        ..Self::DISPLAY_P3
+    };
+    pub const ADOBE_RGB: Self = Self {
+        red: Chromaticity { x: 0.640, y: 0.330 },
+        green: Chromaticity { x: 0.210, y: 0.710 },
+        blue: Chromaticity { x: 0.150, y: 0.060 },
+        white: D65,
+    };
     pub const WORKING: Self = Self::BT2020;
 
     pub fn are_plausible(&self) -> bool {
@@ -63,6 +85,22 @@ impl Primaries {
         corners.into_iter().all(Chromaticity::is_a_colour)
             && turn(self.red, self.green, self.blue) / 2.0 >= LEAST_AREA
             && self.holds(self.white)
+    }
+
+    pub fn are_near(&self, other: &Self) -> bool {
+        const STEP_OF_AN_EDID: f64 = 1.0 / 1024.0;
+
+        [
+            (self.red, other.red),
+            (self.green, other.green),
+            (self.blue, other.blue),
+            (self.white, other.white),
+        ]
+        .into_iter()
+        .all(|(ours, theirs)| {
+            (ours.x - theirs.x).abs() < STEP_OF_AN_EDID
+                && (ours.y - theirs.y).abs() < STEP_OF_AN_EDID
+        })
     }
 
     pub fn holds(&self, colour: Chromaticity) -> bool {

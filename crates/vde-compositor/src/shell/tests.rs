@@ -1,5 +1,6 @@
 mod capture;
 mod clipboard;
+mod colours;
 mod filling;
 mod idle;
 mod knobs;
@@ -147,6 +148,7 @@ struct Heard {
     idled: Vec<bool>,
     locks: Vec<locking::Locked>,
     listed: Vec<ExtForeignToplevelHandleV1>,
+    coloured: colours::Coloured,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,6 +282,7 @@ impl Desk {
             let _ = program.connection.flush();
 
             self.display.dispatch_clients(&mut self.shell).unwrap();
+            self.shell.answers_what_was_asked_of_colours();
             self.display.flush_clients().unwrap();
 
             if let Some(guard) = program.queue.prepare_read() {

@@ -18,7 +18,7 @@ use crate::{
     error::{Error, Result},
     layouts::modifiers_of,
     node::{NOTHING, Node, Properties},
-    output::{Output, PointerPlane, Route, clear_for},
+    output::{Output, PointerPlane, Read, Route, clear_for},
     pairing::paired,
 };
 
@@ -212,8 +212,13 @@ impl Card {
                 },
                 screen.connector,
                 mode,
-                self.layouts_of(plane, DmaBuf::XRGB8888)?,
-                self.taken_as_they_are_by(plane)?,
+                Read {
+                    usually: self.layouts_of(plane, DmaBuf::XRGB8888)?,
+                    deeply: self
+                        .layouts_of(plane, DmaBuf::XRGB2101010)?
+                        .unwrap_or_default(),
+                    as_they_are: self.taken_as_they_are_by(plane)?,
+                },
                 pointer.map(|plane| self.pointer_on(plane)).transpose()?,
             )?);
         }
@@ -305,11 +310,13 @@ impl Card {
     }
 
     fn taken_as_they_are_by(&self, plane: plane::Handle) -> io::Result<Vec<(u32, u64)>> {
-        const FORMATS: [u32; 4] = [
+        const FORMATS: [u32; 6] = [
             DmaBuf::XRGB8888,
             DmaBuf::XBGR8888,
             DmaBuf::XRGB2101010,
             DmaBuf::XBGR2101010,
+            DmaBuf::XRGB16161616F,
+            DmaBuf::XBGR16161616F,
         ];
 
         let mut taken = Vec::new();

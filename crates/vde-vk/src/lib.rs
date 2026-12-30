@@ -10,11 +10,11 @@ mod version;
 
 pub use crate::{
     adapter::{Adapter, Extension, Kind},
-    device::Device,
+    device::{Depth, Device},
     error::{Error, Op, Result},
     instance::Instance,
     painter::{Half, Painter, Paper, Stroke},
-    pipelines::{Correction, Curve, Cut, Paint, Pipelines, Quad},
+    pipelines::{Colours, Correction, Curve, Cut, Paint, Pipelines, Quad, Signal},
     texture::Texture,
     version::{BASELINE, Version},
 };
