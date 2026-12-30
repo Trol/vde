@@ -16,8 +16,6 @@ seen answer sooner goes first.
 
 Found by reading the code, not by running it: each begins with a test that shows it.
 
-- [S] `vde-files`: a share opened by a name without a password, which is taken for a guest now, and by the next address of a computer where the
-  first does not answer.
 - [M] `vde-files`, `vde-settings` and `vde-launcher`: no disk or share is waited for while drawing or typing: what a file is, whether a folder is far away,
   settings saved with every step of a slider in `vde-settings`, programs read anew each time.
 - [S] `vde-files`: previews of pictures on shares only where they are small, as each is read whole now.

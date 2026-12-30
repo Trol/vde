@@ -62,7 +62,13 @@ impl Address {
 
 impl fmt::Display for Address {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "smb://{}", self.host)?;
+        formatter.write_str("smb://")?;
+
+        if let Some(person) = &self.person {
+            write!(formatter, "{person}@")?;
+        }
+
+        formatter.write_str(&self.host)?;
 
         if let Some(share) = &self.share {
             write!(formatter, "/{share}")?;
@@ -97,6 +103,10 @@ mod tests {
         );
         assert_eq!(Address::read(r"\\box\My Music\a\b"), Some(whole.clone()));
         assert_eq!(whole.to_string(), "smb://box/My Music/a/b");
+        assert_eq!(
+            Address::read("smb://media@box/a").unwrap().to_string(),
+            "smb://media@box/a"
+        );
         assert_eq!(
             Address::read("smb://someone:secret@10.0.0.2"),
             Some(Address {

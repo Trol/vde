@@ -172,6 +172,8 @@ holds the line to `vde-helper`, the kernel lets no other program of the same per
 tries the door without any right over the machine; only then does `vde-helper`, started for that one errand, have the
 kernel mount the share below `/run/vde/shares`, for that person alone and with nothing on it trusted as a program of root
 or a device. Every program sees the files, and the file manager needs no second way to copy them.
+A guest knocks only where no name was said: one that was typed, or stands before the address, is tried as it is, with no password
+too. The kernel takes one address for a mount, so of a computer with several `vde-helper` asks each in turn and gives the kernel the first that answers.
 
 **A program in a sandbox is offered less.** What runs a sandbox, such as Flatpak, opens a door of its own for it by
 `security-context-v1`. Who comes in there is not even told of what takes pictures of the screen, lists windows, reads the

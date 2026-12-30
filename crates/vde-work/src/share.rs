@@ -2,9 +2,10 @@ use std::{
     env,
     ffi::OsStr,
     fs, io,
-    net::ToSocketAddrs,
+    net::{SocketAddr, TcpStream, ToSocketAddrs},
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use rustix::{
@@ -86,16 +87,14 @@ impl ToJoin {
         const PORT: u16 = 445;
 
         let bare = self.host.trim_matches(['[', ']']);
-        let address = (bare, PORT)
-            .to_socket_addrs()?
-            .next()
-            .ok_or(io::ErrorKind::HostUnreachable)?;
+        let found: Vec<SocketAddr> = (bare, PORT).to_socket_addrs()?.collect();
+        let address = to_mount_from(&found).ok_or(io::ErrorKind::HostUnreachable)?;
         let source = format!("//{}/{}", self.host, self.share);
         let kind = fsopen("smb3", FsOpenFlags::FSOPEN_CLOEXEC)?;
         let set = |key: &str, value: &str| fsconfig_set_string(kind.as_fd(), key, value);
 
         set("source", &source)?;
-        set("ip", &address.ip().to_string())?;
+        set("ip", &said_to_the_kernel(address))?;
         set("uid", &person.to_string())?;
         set("gid", &self.group.to_string())?;
         set("file_mode", "0600")?;
@@ -130,6 +129,31 @@ impl ToJoin {
             MoveMountFlags::MOVE_MOUNT_F_EMPTY_PATH,
         )?;
         Ok(())
+    }
+}
+
+fn to_mount_from(found: &[SocketAddr]) -> Option<SocketAddr> {
+    const LONGEST: Duration = Duration::from_secs(3);
+
+    let first = *found.first()?;
+
+    if found.len() == 1 {
+        return Some(first);
+    }
+
+    found
+        .iter()
+        .copied()
+        .find(|address| TcpStream::connect_timeout(address, LONGEST).is_ok())
+        .or(Some(first))
+}
+
+fn said_to_the_kernel(address: SocketAddr) -> String {
+    match address {
+        SocketAddr::V6(address) if address.scope_id() != 0 => {
+            format!("{}%{}", address.ip(), address.scope_id())
+        }
+        address => address.ip().to_string(),
     }
 }
 
@@ -195,11 +219,14 @@ fn clear_away(at: &Path, person: u32) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::{
+        net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, TcpListener},
+        path::{Path, PathBuf},
+    };
 
     use vde_core::Secret;
 
-    use super::{ToJoin, is_a_share_of};
+    use super::{ToJoin, is_a_share_of, said_to_the_kernel, to_mount_from};
     use crate::Error;
 
     fn to_join(host: &str, share: &str) -> ToJoin {
@@ -224,6 +251,34 @@ mod tests {
         assert!(!shown.contains("hunter2"));
         assert!(!shown.contains('7') || shown.contains("group: 7"));
         assert!(shown.contains("password: Secret"));
+    }
+
+    #[test]
+    fn a_share_is_mounted_from_the_next_address_where_the_first_does_not_answer() {
+        let listening = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listening.local_addr().unwrap().port();
+        let answers = listening.local_addr().unwrap();
+        let silent = |last| SocketAddr::from(([127, 0, 0, last], port));
+
+        assert_eq!(
+            to_mount_from(&[silent(2), answers, silent(3)]),
+            Some(answers)
+        );
+        assert_eq!(to_mount_from(&[silent(2), silent(3)]), Some(silent(2)));
+        assert_eq!(to_mount_from(&[silent(2)]), Some(silent(2)));
+        assert_eq!(to_mount_from(&[]), None);
+    }
+
+    #[test]
+    fn an_address_of_one_wire_alone_keeps_the_name_of_the_wire() {
+        let near = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
+        let on_the_second = SocketAddr::V6(SocketAddrV6::new(near, 445, 0, 2));
+
+        assert_eq!(said_to_the_kernel(on_the_second), "fe80::1%2");
+        assert_eq!(
+            said_to_the_kernel(SocketAddr::from((Ipv4Addr::LOCALHOST, 445))),
+            "127.0.0.1"
+        );
     }
 
     #[test]

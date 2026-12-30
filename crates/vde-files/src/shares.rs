@@ -61,6 +61,7 @@ pub struct Visit {
     pub login: Login,
     pub stage: Stage,
     pub trouble: Option<String>,
+    has_signed_in: bool,
 }
 
 #[derive(Debug, Default)]
@@ -90,10 +91,17 @@ impl Visit {
     }
 
     fn login_to_try(&self) -> Login {
-        if self.login.password.is_empty() {
-            Login::of_a_guest()
-        } else {
+        let is_named = self.has_signed_in
+            || !self.login.password.is_empty()
+            || self
+                .address
+                .as_ref()
+                .is_some_and(|address| address.person.is_some());
+
+        if is_named {
             self.login.clone()
+        } else {
+            Login::of_a_guest()
         }
     }
 }
@@ -160,6 +168,7 @@ impl Files {
                     login: Login::default(),
                     stage: Stage::Address,
                     trouble: None,
+                    has_signed_in: false,
                 });
                 desk.raise(view::VISITING);
             }
@@ -186,7 +195,7 @@ impl Files {
 
                 match visit.map(|visit| (&visit.stage, meant(&visit.typed))) {
                     Some((Stage::Address, Some(address))) => self.visit(address, desk),
-                    Some((Stage::Login, _)) => self.knock(desk),
+                    Some((Stage::Login, _)) => self.sign_in(desk),
                     _ => {}
                 }
             }
@@ -277,7 +286,16 @@ impl Files {
             },
             stage: Stage::Address,
             trouble: None,
+            has_signed_in: false,
         });
+        self.knock(desk);
+    }
+
+    fn sign_in(&mut self, desk: &Desk<Message>) {
+        if let Some(visit) = &mut self.shares.visit {
+            visit.has_signed_in = true;
+        }
+
         self.knock(desk);
     }
 
@@ -361,7 +379,7 @@ impl Files {
 
     fn be_shut_out(&mut self, shut: Shut) {
         let has_tried = self.shares.visit.as_mut().is_some_and(|visit| {
-            let had = !visit.login.password.is_empty();
+            let had = visit.has_signed_in || !visit.login.password.is_empty();
 
             visit.login.password.clear();
             had
@@ -399,7 +417,7 @@ mod tests {
     use vde_shares::{Address, Joined, Share};
     use vde_toolkit::{App, Desk};
 
-    use super::{Net, Shut, Stage, Visit, meant};
+    use super::{Field, Net, Shut, Stage, Visit, meant};
     use crate::{
         doing::Deed,
         files::{Files, Message},
@@ -517,6 +535,63 @@ mod tests {
         );
 
         assert!(files.shares.visit.is_none());
+    }
+
+    #[test]
+    fn a_name_said_without_a_password_is_tried_as_it_is_and_not_as_a_guest() {
+        let mut files = Files::new(PathBuf::from("/"));
+        let mut desk = Desk::default();
+        let tried = |files: &Files| at_the_door(files).login_to_try().name;
+
+        files.update(
+            Message::Net(Net::Visit(Address::read("smb://127.0.0.77/music").unwrap())),
+            &mut desk,
+        );
+
+        assert_eq!(tried(&files), "Guest");
+
+        files.update(
+            Message::Net(Net::Visit(
+                Address::read("smb://media@127.0.0.77/music").unwrap(),
+            )),
+            &mut desk,
+        );
+
+        assert_eq!(tried(&files), "media");
+
+        let (mut files, mut desk) = a_visit(Stage::Login);
+
+        files.update(
+            Message::Net(Net::Typed(Field::Name, "media".to_owned())),
+            &mut desk,
+        );
+        files.update(Message::Net(Net::GoOn), &mut desk);
+
+        assert_eq!(tried(&files), "media");
+    }
+
+    #[test]
+    fn a_name_that_was_refused_without_a_password_is_said_to_be_wrong() {
+        let (mut files, mut desk) = a_visit(Stage::Login);
+
+        files.update(
+            Message::Net(Net::Typed(Field::Name, "media".to_owned())),
+            &mut desk,
+        );
+        files.update(Message::Net(Net::GoOn), &mut desk);
+        files.update(
+            Message::Net(Net::Listed(
+                1,
+                Err(Shut {
+                    told: "it wants to know".to_owned(),
+                    wants_a_login: true,
+                }),
+            )),
+            &mut desk,
+        );
+
+        assert_eq!(at_the_door(&files).stage, Stage::Login);
+        assert!(at_the_door(&files).trouble.is_some());
     }
 
     #[test]
