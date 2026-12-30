@@ -12,6 +12,7 @@ mod missed;
 mod network;
 mod patience;
 mod playing;
+mod profiles;
 mod said;
 mod signals;
 mod sound;
@@ -31,5 +32,6 @@ pub use crate::{
     missed::{Image, Missed, Notice, Notices, Said},
     network::{Link, Network},
     playing::{Play, Players, Playing},
+    profiles::{PowerProfiles, Profiles},
     sound::{Card, Device, Mixer, Of, Player, Sound, Way},
 };

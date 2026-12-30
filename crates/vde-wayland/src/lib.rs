@@ -14,6 +14,7 @@ mod gate;
 mod given;
 mod hearing;
 mod icons;
+mod idle;
 mod keeping;
 mod keyboard;
 mod knobs;
@@ -36,7 +37,7 @@ mod window;
 
 pub use crate::{
     asked_keys::{AskedKey, AskedKeys, Listening},
-    awake::{Awake, lock_the_session},
+    awake::{Awake, lock_the_session, rest_the_screens, wake_the_screens},
     buffer::Buffer,
     canvas::{Canvas, Margins, Shown},
     carrying::{Carried, Carrier, Dragged, Hung},
@@ -50,6 +51,7 @@ pub use crate::{
     gate::{Gate, Gated, Latch},
     given::Files,
     icons::{IconsLookElse, IconsWanted},
+    idle::Idle,
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs, Struck},
     open_windows::{Desks, Open, OpenWindow, OpenWindows},

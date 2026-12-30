@@ -44,6 +44,7 @@ pub struct Idle {
     last_input: Option<Duration>,
     kept_awake: Option<Duration>,
     is_kept_awake: bool,
+    is_resting: bool,
     notices: Vec<Notice>,
     inhibitors: HashMap<ZwpIdleInhibitorV1, SurfaceId>,
     awake: HashMap<VdeAwakeV1, String>,
@@ -82,6 +83,7 @@ impl Idle {
 impl Shell {
     pub fn someone_is_here(&mut self, now: Duration) {
         self.idle.last_input = Some(now);
+        self.idle.is_resting = false;
 
         for notice in &mut self.idle.notices {
             if std::mem::take(&mut notice.is_idle) {
@@ -96,7 +98,21 @@ impl Shell {
         self.idle.rests_after = after;
     }
 
+    pub const fn rest_the_screens(&mut self) {
+        self.idle.is_resting = true;
+    }
+
+    pub fn wake_the_screens(&mut self) {
+        if self.idle.is_resting {
+            self.someone_is_here(self.now);
+        }
+    }
+
     pub fn is_at_rest(&self) -> bool {
+        self.idle.is_resting || self.is_idle_at_rest()
+    }
+
+    pub fn is_idle_at_rest(&self) -> bool {
         !self.idle.is_kept_awake
             && self
                 .idle

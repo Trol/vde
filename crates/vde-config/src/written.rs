@@ -356,6 +356,29 @@ impl Settings {
                 unless_usual(&self.rest.locks, &usual.rest.locks),
             ),
             (
+                ["rest", "sleeps-on-battery"],
+                unless_usual(&self.rest.sleeps_on_battery, &usual.rest.sleeps_on_battery),
+            ),
+            (
+                ["rest", "sleeps-on-power"],
+                unless_usual(&self.rest.sleeps_on_power, &usual.rest.sleeps_on_power),
+            ),
+            (
+                ["rest", "when-empty"],
+                unless_usual(&self.rest.when_empty, &usual.rest.when_empty),
+            ),
+            (
+                ["rest", "lid"],
+                unless_usual(&self.rest.lid, &usual.rest.lid),
+            ),
+            (
+                ["rest", "ignores-lid-with-screen"],
+                unless_usual(
+                    &self.rest.ignores_lid_with_screen,
+                    &usual.rest.ignores_lid_with_screen,
+                ),
+            ),
+            (
                 ["clipboard", "keeps"],
                 unless_usual(&self.clipboard.keeps, &usual.clipboard.keeps),
             ),
@@ -666,9 +689,10 @@ mod tests {
 
     use crate::{
         Arranged, AskedFor, Bindings, Buttons, Clicks, Clipboard, Comes, Corner, Crosses, Day,
-        Desks, Does, Error, Files, Hours, Icons, Keyboard, Motion, Notifications, Numbered, Opens,
-        Pace, Painted, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start, SuperAlone,
-        Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, Windows,
+        Desks, Does, Error, Files, Hours, Icons, Keyboard, Lid, Motion, Notifications, Numbered,
+        Opens, Pace, Painted, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start,
+        SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, WhenEmpty,
+        Windows,
     };
 
     struct Folder(PathBuf);
@@ -826,6 +850,11 @@ mod tests {
             rest: Rest {
                 darkens_after: 0,
                 locks: false,
+                sleeps_on_battery: 30,
+                sleeps_on_power: 60,
+                when_empty: WhenEmpty::Hibernate,
+                lid: Lid::ScreensOff,
+                ignores_lid_with_screen: false,
             },
             clipboard: Clipboard {
                 keeps: 7,

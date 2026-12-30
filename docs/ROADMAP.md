@@ -151,8 +151,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The pointer told apart from a film, and those over `wlr-screencopy-v1` told of in the panel.
 - [S] The emblems of programs one does not want to see all the time, put away behind a button of the panel.
 - [S] Which parts the session starts, from the settings.
-- [L] Power: a warning when the battery runs low and sleep before it is empty, what closing the lid does, hibernation, sleep after a while
-  that nobody was here, and the profiles of `power-profiles-daemon`.
 - [M] A click on a notification brings up its window, by a token told with `ActivationToken`, and notices with a sound.
 - [M] The portals `Notification` and `Background`, so that programs in a sandbox need no portal of another desktop for them.
 - [L] A keeper of secrets (`org.freedesktop.secrets`) and the portal `Secret`, or one of others started and opened with the session.

@@ -193,6 +193,7 @@ struct Pen<'a, 'b, M> {
     picks: Option<(u64, usize)>,
     region: Option<usize>,
     free_beside: f32,
+    free_below: f32,
     regions: Vec<Region>,
     easels: Vec<(u64, Easel)>,
     marks: Vec<(String, Rect)>,
@@ -254,6 +255,7 @@ impl<M: Clone> Page<M> {
             picks: None,
             region: None,
             free_beside: 0.0,
+            free_below: 0.0,
             regions: Vec::new(),
             easels: Vec::new(),
             marks: Vec::new(),
@@ -821,7 +823,8 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_scrolled(&mut self, key: &str, inner: &Element<M>, rect: Rect, who: u64) {
         let wide = self.on.of(LANE);
         let free_beside = std::mem::take(&mut self.free_beside);
-        let is_too_tall = tall(inner, rect.width, self.on.measure) > rect.height;
+        let free_below = std::mem::take(&mut self.free_below);
+        let is_too_tall = tall(inner, rect.width, self.on.measure) + free_below > rect.height;
 
         let has_no_room = is_too_tall && free_beside <= 0.0 && !leaves_room_for_a_bar(inner);
         let width = if has_no_room {
@@ -843,7 +846,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
         };
 
-        let height = tall(inner, width, self.on.measure);
+        let height = tall(inner, width, self.on.measure) + free_below;
         let most = (height - rect.height).max(0.0).round();
         let scrolled = self
             .look

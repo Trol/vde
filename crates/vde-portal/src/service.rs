@@ -17,6 +17,7 @@ use crate::{
     keys::{GlobalShortcuts, Keys},
     leave,
     looks::{self, Changed, Looks},
+    power::Power,
     sharing::ScreenCast,
     shots::{self, Shot},
     shown::{FileManager, MANAGER, MANAGER_AT},
@@ -407,7 +408,7 @@ async fn answers_to(bus: &Connection, name: &'static str) {
     }
 }
 
-pub async fn keeps_awake(bus: &Connection) -> Result<()> {
+pub async fn keeps_awake(bus: &Connection) -> Result<Arc<Keeper>> {
     let keeper = Arc::<Keeper>::default();
     let server = bus.object_server();
     let not_offered = |source| Error::NotOffered {
@@ -430,13 +431,13 @@ pub async fn keeps_awake(bus: &Connection) -> Result<()> {
         .await
         .map_err(not_offered)?;
     awake::tells_of_the_lock(bus, &keeper);
-    keeper.works();
+    Arc::clone(&keeper).works();
 
     for name in [SAVER, POWER] {
         answers_to(bus, name).await;
     }
 
-    Ok(())
+    Ok(keeper)
 }
 
 pub fn dresses_others(looks: &mut Option<Looks>, settings: &Settings) -> Vec<Changed> {
@@ -455,9 +456,12 @@ pub fn tells_of_changes(
     wishes: &Mutex<Wishes>,
     keys: &Keys,
     mut looks: Option<Looks>,
+    power: &Power,
 ) -> Result<()> {
     let watch = Watch::new().map_err(|source| Error::NotWatched { source })?;
-    let mut bound = Settings::load().unwrap_or_default().keys;
+    let initial = Settings::load().unwrap_or_default();
+    let mut bound = initial.keys;
+    let mut rest = initial.rest;
 
     loop {
         let settings = Settings::load();
@@ -465,6 +469,11 @@ pub fn tells_of_changes(
         if let Ok(settings) = &settings {
             keys.changed(&bound, &settings.keys, bus);
             bound = settings.keys.clone();
+
+            if settings.rest != rest {
+                rest = settings.rest.clone();
+                power.settled(rest.clone());
+            }
         }
 
         let changed = settings

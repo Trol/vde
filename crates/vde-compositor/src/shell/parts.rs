@@ -982,6 +982,9 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 shell.keep_awake(data.init(id, ()), program);
             }
 
+            vde_shell_v1::Request::Rest => shell.rest_the_screens(),
+            vde_shell_v1::Request::Wake => shell.wake_the_screens(),
+
             _ => {}
         }
     }

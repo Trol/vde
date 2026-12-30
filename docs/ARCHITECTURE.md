@@ -151,6 +151,13 @@ still there asked `vde-portal` for it, over its portal or as of a screen saver. 
 outside a sandbox may also darken or wake single screens over `wlr-output-power-management-v1`, even while locked. Nothing is drawn
 meanwhile, and the first key or move lights them again.
 
+**Power is watched over D-Bus without polling.** `vde-portal` listens to UPower and logind, warns once when a draining battery
+reaches 15 % and with a staying notice at 5 % until it charges again, and sleeps or hibernates before it is empty. Where a lid is
+present it holds logind's `handle-lid-switch` lock until it ends, and does nothing on close while another screen is connected unless
+asked otherwise. Idle sleep uses `ext-idle-notify-v1` with separate times on battery and on power, and respects programs that keep the
+machine awake. Power profiles from `power-profiles-daemon` (or tuned's compatible name) are read and switched by `vde-status`, and
+shown in the settings and the panel only where the service is there.
+
 **The parts of the shell have places of their own**, asked for over `vde-shell-v1`: the wallpaper below every
 window, panels above them, notifications in a corner, overlays on top. A maximized window leaves a panel free, and one that fills the screen
 covers it. Only an overlay is given the keys. A part that names no

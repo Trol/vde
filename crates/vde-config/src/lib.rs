@@ -20,8 +20,8 @@ pub use crate::{
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{
         Arranged, Buttons, Clicks, Clipboard, Corner, Day, Desks, Files, Hours, Icons, Keyboard,
-        Notifications, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Settings, Sorted, Start,
-        Switcher, Text, Time, TitleBars, Touchpad, VERSION, Wallpaper, Windows,
+        Lid, Notifications, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Settings, Sorted,
+        Start, Switcher, Text, Time, TitleBars, Touchpad, VERSION, Wallpaper, WhenEmpty, Windows,
     },
     trial::Trial,
     watch::Watch,

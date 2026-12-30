@@ -236,7 +236,7 @@ impl Server {
     fn rest_or_wake(&mut self) {
         let rests = self.wayland.shell.is_at_rest();
 
-        if rests && self.settings.rest.locks {
+        if self.wayland.shell.is_idle_at_rest() && self.settings.rest.locks {
             self.wayland.shell.lock_once_at_rest();
         }
 

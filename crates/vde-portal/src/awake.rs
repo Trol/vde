@@ -48,11 +48,12 @@ struct Holds {
     held: HashMap<u32, Hold>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Keeper {
     holds: Mutex<Holds>,
     changed: Condvar,
     told_of_the_lock: Mutex<Vec<OwnedObjectPath>>,
+    listeners: Mutex<Vec<Box<dyn Fn() + Send>>>,
 }
 
 pub struct ScreenSaver(pub Arc<Keeper>);
@@ -97,6 +98,16 @@ impl Holds {
 }
 
 impl Keeper {
+    pub fn on_change(&self, notify: impl Fn() + Send + 'static) {
+        self.listeners.lock().push(Box::new(notify));
+    }
+
+    fn tell_listeners(&self) {
+        for notify in self.listeners.lock().iter() {
+            notify();
+        }
+    }
+
     pub fn hold(&self, who: Option<String>, program: String, keeps: Kept) -> u32 {
         let mut holds = self.holds.lock();
 
@@ -116,12 +127,14 @@ impl Keeper {
         );
         drop(holds);
         self.changed.notify_all();
+        self.tell_listeners();
         number
     }
 
     pub fn let_go(&self, number: u32) {
         self.holds.lock().held.remove(&number);
         self.changed.notify_all();
+        self.tell_listeners();
     }
 
     fn is_gone(&self, who: &str) {
@@ -130,6 +143,7 @@ impl Keeper {
             .held
             .retain(|_, hold| hold.who.as_deref() != Some(who));
         self.changed.notify_all();
+        self.tell_listeners();
     }
 
     fn is_known(&self, who: &str) -> bool {

@@ -361,3 +361,31 @@ fn output_power_management_works_while_locked_refuses_sandboxes_and_bad_modes() 
         ))
     );
 }
+
+#[test]
+fn a_part_can_put_the_screens_to_rest_and_wake_them_again() {
+    let mut desk = Desk::new();
+
+    let mut part = desk.let_in(PART);
+
+    desk.shell.time_is(ms(1000));
+    part.global::<VdeShellV1>().rest();
+    desk.talk(&mut part);
+
+    assert!(desk.shell.is_at_rest());
+    assert!(!desk.shell.is_idle_at_rest());
+
+    part.global::<VdeShellV1>().wake();
+    desk.talk(&mut part);
+
+    assert!(!desk.shell.is_at_rest());
+
+    part.global::<VdeShellV1>().rest();
+    desk.talk(&mut part);
+
+    assert!(desk.shell.is_at_rest());
+
+    desk.shell.someone_is_here(ms(2000));
+
+    assert!(!desk.shell.is_at_rest());
+}

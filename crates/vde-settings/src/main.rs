@@ -15,6 +15,7 @@ use vde_config::{Lock, Notifiers, Page, Screen, Settings, Trial};
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Picture, Size};
 use vde_programs::Dress;
+use vde_status::{Leaving, PowerProfiles, Profiles};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
     App, Desk, Element, Frame, Item, Leaf, Spot, Stroke, Text, Tone, render::Fonts, widgets,
@@ -67,6 +68,9 @@ pub struct SettingsApp {
     walls: Walls,
     packs: Packs,
     shortcuts: Shortcuts,
+    profiles: Option<Profiles>,
+    pub power_profiles: Option<PowerProfiles>,
+    pub can_hibernate: bool,
     is_kept: bool,
     icon: Option<Picture>,
     keeping: Option<Child>,
@@ -103,6 +107,9 @@ pub enum Message {
     About(Box<About>),
     CopyAbout,
     Notifiers(Notifiers),
+    PowerProfiles(Option<PowerProfiles>),
+    ChooseProfile(String),
+    CanHibernate(bool),
     Icon(Option<Picture>),
 }
 
@@ -414,6 +421,17 @@ impl App for SettingsApp {
             Self::look_for_notifiers(desk);
         }
 
+        let of_profiles = desk.post();
+
+        self.profiles = Some(Profiles::watched(move |profiles| {
+            of_profiles.send(Message::PowerProfiles(profiles))
+        }));
+
+        let of_hibernate = desk.post();
+
+        Leaving::can_hibernate(move |can| {
+            of_hibernate.send(Message::CanHibernate(can));
+        });
         self.turn_to(self.page, desk);
     }
 
@@ -621,6 +639,16 @@ impl App for SettingsApp {
             }
 
             Message::Notifiers(notifiers) => self.notifiers = notifiers,
+
+            Message::PowerProfiles(profiles) => self.power_profiles = profiles,
+
+            Message::ChooseProfile(profile) => {
+                if let Some(profiles) = &self.profiles {
+                    profiles.choose(profile);
+                }
+            }
+
+            Message::CanHibernate(can) => self.can_hibernate = can,
             Message::Network(asked) => self.connections.of_the_network(asked, &desk.post()),
             Message::Bluetooth(asked) => self.connections.of_bluetooth(asked),
             Message::Sound(asked) => self.connections.of_sound(asked),

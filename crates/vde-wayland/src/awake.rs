@@ -45,11 +45,23 @@ impl Drop for Awake {
 }
 
 pub fn lock_the_session() -> Result<()> {
+    ask_the_shell(VdeShellV1::lock)
+}
+
+pub fn rest_the_screens() -> Result<()> {
+    ask_the_shell(VdeShellV1::rest)
+}
+
+pub fn wake_the_screens() -> Result<()> {
+    ask_the_shell(VdeShellV1::wake)
+}
+
+fn ask_the_shell(ask: impl FnOnce(&VdeShellV1)) -> Result<()> {
     let Reached {
         mut queue, shell, ..
     } = Reached::<Nothing>::new()?;
 
-    shell.lock();
+    ask(&shell);
     shell.destroy();
 
     let _ = queue.catch_up(&mut Nothing);

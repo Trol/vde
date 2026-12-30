@@ -59,8 +59,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             );
 
             self.free_beside = beside - thin;
+            self.free_below = beside;
             self.draw(aside, within, named((who, "aside")));
             self.free_beside = 0.0;
+            self.free_below = 0.0;
             self.behind = behind;
 
             body.x = side.right();

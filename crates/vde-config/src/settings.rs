@@ -241,11 +241,35 @@ pub struct Notifications {
     pub silenced: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WhenEmpty {
+    #[default]
+    Sleep,
+    Hibernate,
+    Nothing,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Lid {
+    #[default]
+    Sleep,
+    Lock,
+    ScreensOff,
+    Nothing,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Rest {
     pub darkens_after: u32,
     pub locks: bool,
+    pub sleeps_on_battery: u32,
+    pub sleeps_on_power: u32,
+    pub when_empty: WhenEmpty,
+    pub lid: Lid,
+    pub ignores_lid_with_screen: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -662,16 +686,26 @@ impl Default for Rest {
         Self {
             darkens_after: 10,
             locks: true,
+            sleeps_on_battery: 15,
+            sleeps_on_power: 0,
+            when_empty: WhenEmpty::default(),
+            lid: Lid::default(),
+            ignores_lid_with_screen: true,
         }
     }
 }
 
 impl Rest {
     pub fn darkens(&self) -> Option<Duration> {
-        const SECONDS_OF_A_MINUTE: u64 = 60;
+        minutes(self.darkens_after)
+    }
 
-        (self.darkens_after > 0)
-            .then(|| Duration::from_secs(u64::from(self.darkens_after) * SECONDS_OF_A_MINUTE))
+    pub fn sleeps(&self, on_battery: bool) -> Option<Duration> {
+        minutes(if on_battery {
+            self.sleeps_on_battery
+        } else {
+            self.sleeps_on_power
+        })
     }
 }
 
@@ -739,6 +773,12 @@ impl Settings {
     }
 }
 
+fn minutes(count: u32) -> Option<Duration> {
+    const SECONDS_OF_A_MINUTE: u64 = 60;
+
+    (count > 0).then(|| Duration::from_secs(u64::from(count) * SECONDS_OF_A_MINUTE))
+}
+
 pub(crate) fn place() -> Result<PathBuf> {
     let absolute = |name| {
         env::var_os(name)
@@ -754,12 +794,12 @@ pub(crate) fn place() -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::{path::Path, time::Duration};
 
     use vde_core::Edge;
     use vde_theme::Appearance;
 
-    use super::{Buttons, Day, Panel, Part, Settings, Text, VERSION};
+    use super::{Buttons, Day, Lid, Panel, Part, Rest, Settings, Text, VERSION, WhenEmpty};
     use crate::Error;
 
     fn parsed(text: &str) -> crate::Result<Settings> {
@@ -885,5 +925,25 @@ mod tests {
             assert_eq!(day.appearance_at(hour), by_day, "{hour}");
             assert_eq!(turned.appearance_at(hour), by_night, "{hour}");
         }
+    }
+
+    #[test]
+    fn rest_reads_its_battery_lid_and_sleep_choices() {
+        let settings = parsed(
+            "[rest]\nsleeps-on-battery = 20\nsleeps-on-power = 45\nwhen-empty = \"hibernate\"\nlid = \"screens-off\"\nignores-lid-with-screen = false\n",
+        )
+        .unwrap();
+
+        assert_eq!(settings.rest.sleeps(true), Some(Duration::from_mins(20)));
+        assert_eq!(settings.rest.sleeps(false), Some(Duration::from_mins(45)));
+        assert_eq!(settings.rest.when_empty, WhenEmpty::Hibernate);
+        assert_eq!(settings.rest.lid, Lid::ScreensOff);
+        assert!(!settings.rest.ignores_lid_with_screen);
+
+        let usual = Rest::default();
+
+        assert_eq!(usual.sleeps(true), Some(Duration::from_mins(15)));
+        assert_eq!(usual.sleeps(false), None);
+        assert!(usual.ignores_lid_with_screen);
     }
 }

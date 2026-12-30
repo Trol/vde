@@ -104,7 +104,7 @@ impl Page {
             Self::Pointing => ("Mouse and touchpad", "How the pointer and scrolling feel."),
             Self::Bluetooth => ("Bluetooth", "Headphones, controllers and phones."),
             Self::Network => ("Network", "Wi-Fi, cable and VPN."),
-            Self::Rest => ("Power and lock", "What happens when nobody is here."),
+            Self::Rest => ("Power and lock", "Sleep, battery, lid and locking."),
             Self::Beginning => (
                 "Start-up programs",
                 "What starts by itself when you log in.",

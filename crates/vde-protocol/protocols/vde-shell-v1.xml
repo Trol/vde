@@ -135,6 +135,12 @@
       <arg name="id" type="new_id" interface="vde_awake_v1"/>
       <arg name="program" type="string" summary="which program wants it, as it is shown to the person"/>
     </request>
+    <request name="rest">
+      <description summary="turns the screens off until someone is back or they are woken"/>
+    </request>
+    <request name="wake">
+      <description summary="lights the screens again if they were put to rest"/>
+    </request>
   </interface>
   <interface name="vde_switching_v1" version="1">
     <description summary="windows that are gone through by the keyboard">

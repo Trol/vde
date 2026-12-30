@@ -65,7 +65,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Screens => screens::fill(&mut sheet, app),
         Page::Keyboard => keyboard::fill(&mut sheet, app),
         Page::Pointing => pointing::fill(&mut sheet),
-        Page::Rest => rest::fill(&mut sheet),
+        Page::Rest => rest::fill(&mut sheet, app),
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),
         Page::About => about::fill(&mut sheet, app),
         Page::Defaults => defaults::fill(&mut sheet, app),

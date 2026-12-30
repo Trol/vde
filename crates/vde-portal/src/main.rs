@@ -4,6 +4,7 @@ mod files;
 mod keys;
 mod leave;
 mod looks;
+mod power;
 mod service;
 mod sharing;
 mod shots;
@@ -17,7 +18,7 @@ use std::{process::ExitCode, sync::Arc};
 use vde_config::Settings;
 use zbus::{block_on, connection::Builder};
 
-use crate::{error::Result, keys::Keys, looks::Looks};
+use crate::{error::Result, keys::Keys, looks::Looks, power::Power};
 
 fn main() -> ExitCode {
     vde_core::outcome("vde-portal", done())
@@ -25,8 +26,9 @@ fn main() -> ExitCode {
 
 fn done() -> Result<()> {
     let mut looks = Looks::here();
+    let settings = Settings::load().unwrap_or_default();
 
-    service::dresses_others(&mut looks, &Settings::load().unwrap_or_default());
+    service::dresses_others(&mut looks, &settings);
 
     let keys = Arc::<Keys>::default();
     let (bus, wishes) = service::offered(Builder::session(), &keys)?;
@@ -36,6 +38,9 @@ fn done() -> Result<()> {
     }
 
     block_on(service::shows_files(&bus))?;
-    block_on(service::keeps_awake(&bus))?;
-    service::tells_of_changes(&bus, &wishes, &keys, looks)
+
+    let keeper = block_on(service::keeps_awake(&bus))?;
+    let power = Power::watch(bus.clone(), keeper, settings.rest);
+
+    service::tells_of_changes(&bus, &wishes, &keys, looks, &power)
 }

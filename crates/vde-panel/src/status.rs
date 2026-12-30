@@ -1,8 +1,8 @@
 use vde_connections::{bluetooth, network, sound};
-use vde_status::{Battery, Device, Link, Mixer, Network, Power, Sound};
+use vde_status::{Battery, Device, Link, Mixer, Network, Power, PowerProfiles, Profiles, Sound};
 use vde_toolkit::{Element, Post, Sign, Tone, widgets::Icon};
 
-use crate::{Message, missed};
+use crate::{Message, missed, power};
 
 const A_NOTCH: f32 = 0.05;
 
@@ -11,6 +11,7 @@ pub enum News {
     Sound(Option<Sound>),
     Network(Option<Network>),
     Battery(Option<Battery>),
+    Profiles(Option<PowerProfiles>),
 }
 
 #[derive(Debug, Default)]
@@ -18,15 +19,21 @@ pub struct Status {
     sound: Option<Sound>,
     network: Option<Network>,
     battery: Option<Battery>,
+    power_profiles: Option<PowerProfiles>,
     mixer: Option<Mixer>,
+    profiles: Option<Profiles>,
 }
 
 impl Status {
     pub fn watch(&mut self, post: &Post<Message>) {
-        let (of_sound, of_network, of_battery) = (post.clone(), post.clone(), post.clone());
+        let (of_sound, of_network, of_battery, of_profiles) =
+            (post.clone(), post.clone(), post.clone(), post.clone());
 
         self.mixer = Some(Mixer::watched(move |sound| {
             of_sound.send(Message::Heard(News::Sound(sound)))
+        }));
+        self.profiles = Some(Profiles::watched(move |profiles| {
+            of_profiles.send(Message::Heard(News::Profiles(profiles)))
         }));
         Network::watched(move |network| of_network.send(Message::Heard(News::Network(network))));
         Battery::watched(move |battery| of_battery.send(Message::Heard(News::Battery(battery))));
@@ -37,6 +44,21 @@ impl Status {
             News::Sound(sound) => self.sound = sound,
             News::Network(network) => self.network = network,
             News::Battery(battery) => self.battery = battery,
+            News::Profiles(profiles) => self.power_profiles = profiles,
+        }
+    }
+
+    pub const fn battery(&self) -> Option<Battery> {
+        self.battery
+    }
+
+    pub const fn power_profiles(&self) -> Option<&PowerProfiles> {
+        self.power_profiles.as_ref()
+    }
+
+    pub fn choose_profile(&self, profile: String) {
+        if let Some(profiles) = &self.profiles {
+            profiles.choose(profile);
         }
     }
 
@@ -85,13 +107,7 @@ impl Status {
                     told_of_the_sound(output),
                 )
             }),
-            self.battery.map(|battery| {
-                (
-                    None,
-                    sign_of_the_battery(battery),
-                    told_of_the_battery(battery),
-                )
-            }),
+            self.power_sign(),
             missed.map(|(sign, told)| (Some(missed::NAME), sign, told)),
         ]
         .into_iter()
@@ -107,6 +123,32 @@ impl Status {
             }
         })
         .collect()
+    }
+
+    fn power_sign(&self) -> Option<(Option<&'static str>, Sign<Message>, String)> {
+        let profiles = self
+            .power_profiles
+            .as_ref()
+            .filter(|profiles| !profiles.offered.is_empty());
+
+        if let Some(battery) = self.battery {
+            return Some((
+                profiles.map(|_| power::NAME),
+                sign_of_the_battery(battery),
+                told_of_the_battery(battery),
+            ));
+        }
+
+        let profiles = profiles?;
+
+        Some((
+            Some(power::NAME),
+            Sign::of(Icon::Power),
+            format!(
+                "Power profile: {}",
+                PowerProfiles::label_of(&profiles.active)
+            ),
+        ))
     }
 }
 
@@ -140,7 +182,7 @@ fn told_of_the_sound(sound: &Device) -> String {
     }
 }
 
-fn told_of_the_battery(battery: Battery) -> String {
+pub(crate) fn told_of_the_battery(battery: Battery) -> String {
     const MINUTE: u64 = 60;
 
     let share = percent(battery.share);
@@ -221,10 +263,11 @@ fn percent(share: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use vde_status::{Battery, Device, Link, Network, Power};
+    use vde_status::{Battery, Device, Link, Network, Power, PowerProfiles};
     use vde_toolkit::{Tone, widgets::Icon};
 
-    use super::{sign_of_the_battery, sign_of_the_network, sign_of_the_sound};
+    use super::{News, Status, sign_of_the_battery, sign_of_the_network, sign_of_the_sound};
+    use crate::power;
 
     #[test]
     fn a_battery_warns_only_while_it_drains() {
@@ -286,5 +329,38 @@ mod tests {
         );
         assert_eq!(of(Link::Wired, false), (Icon::Cable, Tone::Warning));
         assert_eq!(of(Link::Cut, false), (Icon::Cut, Tone::Faint));
+    }
+
+    #[test]
+    fn power_sign_raises_the_power_menu_only_when_profiles_are_offered() {
+        let mut status = Status::default();
+
+        assert!(status.power_sign().is_none());
+
+        status.hear(News::Battery(Some(Battery {
+            share: 0.7,
+            power: Power::Drains,
+            lasts: None,
+        })));
+
+        assert_eq!(status.power_sign().map(|(leaf, ..)| leaf), Some(None));
+
+        status.hear(News::Profiles(Some(PowerProfiles {
+            active: "balanced".to_owned(),
+            offered: vec!["power-saver".to_owned(), "balanced".to_owned()],
+        })));
+
+        assert_eq!(
+            status.power_sign().map(|(leaf, ..)| leaf),
+            Some(Some(power::NAME))
+        );
+
+        status.hear(News::Battery(None));
+
+        let (leaf, sign, told) = status.power_sign().unwrap();
+
+        assert_eq!(leaf, Some(power::NAME));
+        assert_eq!(sign.icon, Icon::Power);
+        assert_eq!(told, "Power profile: Balanced");
     }
 }

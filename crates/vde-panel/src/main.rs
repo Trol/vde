@@ -9,6 +9,7 @@ mod knobs;
 mod menus;
 mod missed;
 mod playing;
+mod power;
 mod stacks;
 mod start;
 mod status;
@@ -124,6 +125,7 @@ enum Message {
     Failed(String),
     Found(Found),
     Heard(News),
+    ChooseProfile(String),
     Network(network::Asked),
     Bluetooth(bluetooth::Asked),
     Missed(missed::Asked),
@@ -297,6 +299,11 @@ impl App for Panel {
                 self.air
                     .leaf(self.status.network(), Message::OpenTheSettings("Network")),
             ),
+            power::NAME => Some(power::leaf(
+                self.status.battery(),
+                self.status.power_profiles(),
+                Message::OpenTheSettings("Power and lock"),
+            )),
             sound::NAME => Some(sound::leaf(
                 self.status.sound(),
                 |player| {
@@ -474,6 +481,8 @@ impl App for Panel {
                 self.say_what_was_turned();
                 self.look_for_faces();
             }
+
+            Message::ChooseProfile(profile) => self.status.choose_profile(profile),
 
             Message::Bluetooth(asked) => {
                 let is_asked = matches!(asked, bluetooth::Asked::Heard(Told::Asked(_)));
@@ -787,7 +796,7 @@ impl Panel {
 
     fn open_the_settings(&self, page: &str, desk: &mut Desk<Message>) {
         if let Some(mut settings) = vde_programs::own("vde-settings") {
-            settings.command = format!("{} --page {page}", settings.command);
+            settings.command = format!("{} --page \"{page}\"", settings.command);
             self.begin_the(&settings, desk);
         }
     }
