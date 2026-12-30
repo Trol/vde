@@ -10,7 +10,7 @@ use std::{
 };
 
 use vde_core::Rect;
-use vde_wm::{NoTile, Placement, WindowId};
+use vde_wm::{Placement, WindowId};
 use wayland_server::Resource;
 
 use super::{Shell, surface::SurfaceId};
@@ -24,6 +24,14 @@ pub struct Stood {
     pub desk: u32,
     app_id: String,
     title: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub floating: Rect,
+    pub placement: Placement,
+    pub desk: Option<u32>,
+    pub is_put_away: bool,
 }
 
 #[derive(Debug, Default)]
@@ -42,12 +50,7 @@ pub struct NoWindow;
 impl fmt::Display for Stood {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Rect { origin, size } = self.floating;
-        let placement = match self.placement {
-            Placement::Floating => "floating".to_owned(),
-            Placement::Tiled(tile) => tile.to_string(),
-            Placement::Maximized => "maximized".to_owned(),
-            Placement::Fullscreen => "fullscreen".to_owned(),
-        };
+        let placement = name_of_a_placement(self.placement);
         let on_one_line = |text: &str| text.replace(['\t', '\n'], " ");
 
         write!(
@@ -91,12 +94,7 @@ impl FromStr for Stood {
         Ok(Self {
             process: number(process)?,
             floating: Rect::new(number(x)?, number(y)?, number(width)?, number(height)?),
-            placement: match placement {
-                "floating" => Placement::Floating,
-                "maximized" => Placement::Maximized,
-                "fullscreen" => Placement::Fullscreen,
-                tile => Placement::Tiled(tile.parse().map_err(|NoTile| NoWindow)?),
-            },
+            placement: placement_named(placement).ok_or(NoWindow)?,
             is_minimized: is_minimized == "true",
             desk: desk.parse().map_err(|_| NoWindow)?,
             app_id: app_id.to_owned(),
@@ -129,7 +127,7 @@ impl Shell {
             .map(|known| known.pid)
     }
 
-    pub(super) fn comes_back(&mut self, window: WindowId) -> Option<Stood> {
+    pub(super) fn comes_back(&mut self, window: WindowId) -> Option<Found> {
         if self.returning.awaited.is_empty() {
             return None;
         }
@@ -161,7 +159,12 @@ impl Shell {
             .push((place, window, stood.is_minimized));
         self.returning.returned.sort_by_key(|(place, ..)| *place);
 
-        is_on_a_screen.then_some(stood)
+        is_on_a_screen.then_some(Found {
+            floating: stood.floating,
+            placement: stood.placement,
+            desk: Some(stood.desk),
+            is_put_away: false,
+        })
     }
 
     pub(super) fn lies_as_it_did(&mut self) {
@@ -257,6 +260,24 @@ impl Shell {
 
             self.returning.kept = stand;
         }
+    }
+}
+
+pub(super) fn name_of_a_placement(placement: Placement) -> String {
+    match placement {
+        Placement::Floating => "floating".to_owned(),
+        Placement::Tiled(tile) => tile.to_string(),
+        Placement::Maximized => "maximized".to_owned(),
+        Placement::Fullscreen => "fullscreen".to_owned(),
+    }
+}
+
+pub(super) fn placement_named(name: &str) -> Option<Placement> {
+    match name {
+        "floating" => Some(Placement::Floating),
+        "maximized" => Some(Placement::Maximized),
+        "fullscreen" => Some(Placement::Fullscreen),
+        tile => tile.parse().ok().map(Placement::Tiled),
     }
 }
 

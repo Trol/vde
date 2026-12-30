@@ -61,6 +61,13 @@ neither the GPU, nor Wayland, nor the toolkit.
   The next compositor knows them again by the process and the title, and puts them there.
 - A lost Vulkan device is built anew inside the process that lost it *(open)*.
 
+**A program finds its windows where they were**, after it was started again and after logging in again, where it asks by
+`xdg-session-management-v1`. Place, size, desktop and how a window lay are kept under a name of 128 bits drawn by chance, which only
+whoever was told it knows. They lie in `window-sessions` in the state folder of the person, for them alone, written by a thread of its
+own; the least used make way beyond 256 sessions or 1024 windows, and a line that is broken is not read. A program started anew opens
+on the desktop that is shown; one that is restored goes to its own. Two that ask under one name are one after the other, as the
+protocol has it: the earlier one is told and does nothing more.
+
 **A screen that fails is one screen.** Where a card refuses what is to be shown on one, that one goes dark and
 the others go on. A card that refuses to be cleared of what it showed before is drawn on all the same and asked a few times more, and
 one that no longer says what it has shown is let go of and looked for anew.
@@ -486,7 +493,7 @@ vde-compositor        bin
   ├── vde-nested          windows of another desktop in place of screens, for trying VDE; never in a usual build
   ├── vde-input           input devices
   ├── vde-seat            the session's right to the devices, from logind
-  └── vde-protocol        VDE's own Wayland protocol, both ends
+  └── vde-protocol        VDE's own Wayland protocols, both ends, and one that no library has code for yet
 vde-session           bin
   └── vde-supervisor      keeps processes running
 vde-x11               bin: the window manager of programs that speak X11

@@ -102,6 +102,7 @@ pub fn served() -> Result<()> {
 
     while server.turn()? == Course::Stay {}
 
+    server.wayland.shell.keep_the_sessions_now();
     Ok(())
 }
 
@@ -196,6 +197,10 @@ impl Server {
                 .wayland
                 .shell
                 .keeps_the_windows_at(path.into(), now());
+        }
+
+        if let Some(path) = vde_config::state_file("vde/window-sessions") {
+            server.wayland.shell.keeps_the_sessions_at(path);
         }
 
         if let Some(path) = env::var_os("VDE_OPEN_WHILE_THERE_IS") {

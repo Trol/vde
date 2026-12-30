@@ -62,6 +62,7 @@ impl Shell {
         self.count_the_films();
         self.give_up_on_the_silent();
         self.keep_the_windows();
+        self.keep_the_sessions_when_due();
         self.move_the_overview();
         self.keep_moving();
     }
@@ -94,6 +95,7 @@ impl Shell {
             .chain(self.grows_idle_at())
             .chain(self.pulses.gives_up_at())
             .chain(self.keeps_the_windows_next())
+            .chain(self.keeps_the_sessions_next())
             .chain(self.offering.forgets_next())
             .chain(self.captures.older_films_end_at())
             .chain(self.looks_again_who_is_seen_at())

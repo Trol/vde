@@ -79,7 +79,7 @@ const fn needed(
     }
 }
 
-pub const PROTOCOLS: [Protocol; 59] = [
+pub const PROTOCOLS: [Protocol; 60] = [
     power(
         "ext_image_copy_capture_manager_v1",
         words::protocol_pictures_of_the_screen,
@@ -229,6 +229,11 @@ pub const PROTOCOLS: [Protocol; 59] = [
         "xdg_wm_dialog_v1",
         words::protocol_dialogs,
         words::protocol_dialogs_about,
+    ),
+    harmless(
+        "xdg_session_manager_v1",
+        words::protocol_windows_found_again,
+        words::protocol_windows_found_again_about,
     ),
     harmless(
         "zxdg_exporter_v2",

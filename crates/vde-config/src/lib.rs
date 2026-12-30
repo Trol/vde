@@ -43,4 +43,5 @@ pub use crate::{
     },
     trial::Trial,
     watch::Watch,
+    written::state_file,
 };

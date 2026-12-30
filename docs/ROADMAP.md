@@ -101,7 +101,8 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 4. Nothing brings it down
 
-- [M] `xdg-session-management-v1`, with which a program that is started again finds its windows where they were.
+- [S] The programs of `vde-toolkit` asking by `xdg-session-management-v1` to find their windows where they were, and their order on top of one
+  another kept too.
 - [S] A lost Vulkan device built anew.
 
 ## 5. Right colours, on time

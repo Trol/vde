@@ -933,7 +933,7 @@ fn put(table: &mut Table, key: &str, value: Option<Value>) {
     }
 }
 
-pub(crate) fn state_file(name: &str) -> Option<PathBuf> {
+pub fn state_file(name: &str) -> Option<PathBuf> {
     let absolute = |variable| {
         env::var_os(variable)
             .map(PathBuf::from)

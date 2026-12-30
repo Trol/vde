@@ -16,6 +16,7 @@ mod heads;
 mod icons;
 mod idle;
 mod inhibiting;
+mod kept_sessions;
 mod knobs;
 mod launcher;
 mod layer;
@@ -38,6 +39,7 @@ mod scaling;
 mod screencopy;
 mod screens;
 mod seat;
+mod sessions;
 mod shm;
 mod sight;
 mod snapping;
@@ -72,6 +74,7 @@ use vde_protocol::{
     server::{
         vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1, vde_switching_v1::VdeSwitchingV1,
     },
+    session_management::server::xdg_session_manager_v1::XdgSessionManagerV1,
     x11::server::vde_x11_v1::VdeX11V1,
 };
 use vde_wm::{Desktop, Rules, Window, WindowId};
@@ -187,6 +190,7 @@ use self::{
     sandbox::Gate,
     screens::Screen,
     seat::Seat,
+    sessions::Sessions,
     snapping::{Indicator, Landing},
     surface::{Change, Part, Queued, Region, Role, Surface},
     switching::Switching,
@@ -269,6 +273,7 @@ offered!(
     XdgToplevelDragManagerV1,
     XdgWmBase,
     XdgWmDialogV1,
+    XdgSessionManagerV1,
     ZwpIdleInhibitManagerV1,
     ZwpPointerConstraintsV1,
     ZwpPointerGesturesV1,
@@ -359,6 +364,7 @@ pub struct Shell {
     idle: Idle,
     was_at_rest: bool,
     returning: Returning,
+    sessions: Sessions,
     pulses: Pulses,
     locking: Locking,
     is_stale: bool,
@@ -436,6 +442,7 @@ impl Shell {
         offering.offer::<XdgSystemBellV1>(&handle, MANNERS);
         offering.offer::<XdgToplevelIconManagerV1>(&handle, MANNERS);
         offering.offer::<XdgWmDialogV1>(&handle, MANNERS);
+        offering.offer::<XdgSessionManagerV1>(&handle, MANNERS);
         offering.offer::<ZxdgExporterV2>(&handle, MANNERS);
         offering.offer::<ZxdgImporterV2>(&handle, MANNERS);
         offering.offer::<WpViewporter>(&handle, SCALES);
@@ -527,6 +534,7 @@ impl Shell {
             idle: Idle::default(),
             was_at_rest: false,
             returning: Returning::default(),
+            sessions: Sessions::default(),
             pulses: Pulses::default(),
             locking: Locking::default(),
             is_stale: false,
@@ -593,6 +601,7 @@ impl Shell {
             self.tell_where();
             self.tell_the_preferred_colours();
             self.windows_have_moved();
+            self.sessions_have_moved();
             self.tell_x11_where_windows_lie();
             self.tell_the_input_popups_where_the_text_is();
             self.set_in_motion();
@@ -1158,8 +1167,10 @@ impl Shell {
         self.x11_without(id);
 
         if let Some(Role::Toplevel { window }) = surface.role
-            && self.desktop.close(window).is_some()
+            && self.desktop.window(window).is_some()
         {
+            self.keep_where_it_was(window);
+            self.desktop.close(window);
             self.tell_windows();
         }
 

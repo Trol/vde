@@ -9,6 +9,7 @@ nested = ["dep:vde-nested"]
 
 [dependencies]
 clap.workspace = true
+getrandom.workspace = true
 jiff.workspace = true
 parking_lot.workspace = true
 rustix.workspace = true

@@ -100,8 +100,9 @@ impl Shell {
 
     pub(super) fn looks_again_who_is_seen_at(&self) -> Option<Duration> {
         self.toplevels
-            .values()
-            .filter_map(|toplevel| match toplevel.sight {
+            .iter()
+            .filter(|(window, _)| self.desktop.window(**window).is_some())
+            .filter_map(|(_, toplevel)| match toplevel.sight {
                 Sight::CoveredSince(since) => Some(since + COVERED_FOR),
                 Sight::Seen | Sight::Unseen => None,
             })

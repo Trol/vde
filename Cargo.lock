@@ -2553,6 +2553,7 @@ name = "vde-compositor"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "getrandom",
  "jiff",
  "parking_lot",
  "rustix",

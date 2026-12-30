@@ -26,6 +26,7 @@ mod parts;
 mod pointers;
 mod returning;
 mod screens;
+mod sessions;
 mod sight;
 mod snapping;
 mod switching;
@@ -204,6 +205,7 @@ struct Heard {
     icon_done: usize,
     written: writing::Notes,
     of_x11: x11::Notes,
+    sessions: Vec<sessions::Told>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -136,6 +136,21 @@ fn a_window_covered_for_a_moment_is_never_told_to_rest() {
 }
 
 #[test]
+fn a_covered_window_whose_surface_goes_first_is_not_waited_for_any_more() {
+    let mut desk = Desk::new();
+
+    let (mut below, pane) = a_window(&mut desk, (200, 100));
+    let _above = a_window_over_all(&mut desk);
+
+    assert_eq!(desk.shell.has_to_look_at(), Some(ms(1000)));
+
+    pane.surface.destroy();
+    desk.talk(&mut below);
+
+    assert_eq!(desk.shell.has_to_look_at(), None);
+}
+
+#[test]
 fn a_window_that_can_be_seen_through_covers_nothing() {
     let mut desk = Desk::new();
 

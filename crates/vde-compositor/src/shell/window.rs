@@ -14,6 +14,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backen
 use super::{
     Shell,
     icons::WindowIcon,
+    returning::Found,
     screens::Screen,
     seat::Edges,
     sight::Sight,
@@ -56,6 +57,7 @@ pub struct Toplevel {
     pub held: Option<(Edges, Rect)>,
     pub is_resized: bool,
     pub sight: Sight,
+    pub found: Option<Found>,
     pub title: String,
     pub app_id: String,
     pub icon: Option<WindowIcon>,
@@ -66,8 +68,8 @@ pub struct Toplevel {
     pub parent: Option<WindowId>,
     pub is_modal: bool,
     pub asks_to_be_seen: bool,
-    wanted: Placement,
-    wanted_on: Option<String>,
+    pub wanted: Placement,
+    pub wanted_on: Option<String>,
     before_it_filled: Placement,
     told: Vec<Told>,
     accepted: Option<Told>,
@@ -102,6 +104,7 @@ impl Toplevel {
             held: None,
             is_resized: false,
             sight: Sight::Seen,
+            found: None,
             title: String::new(),
             app_id: String::new(),
             icon: None,
@@ -223,6 +226,7 @@ impl Toplevel {
         self.asked = None;
         self.held = None;
         self.sight = Sight::Seen;
+        self.found = None;
     }
 }
 
@@ -246,16 +250,28 @@ impl Shell {
         };
 
         let Some(whole) = surface.size() else {
-            if self.desktop.close(window).is_some() {
-                toplevel.start_over();
+            let has_not_been_told = toplevel.told.is_empty();
+
+            if self.desktop.window(window).is_some() {
+                self.keep_where_it_was(window);
+                self.desktop.close(window);
+
+                if let Some(toplevel) = self.toplevels.get_mut(&window) {
+                    toplevel.start_over();
+                }
+
                 self.tell_windows();
-            } else if toplevel.told.is_empty() {
+            } else if has_not_been_told {
+                self.restore_from_its_session(window);
                 self.tell(window);
             }
 
             return;
         };
 
+        let Some(toplevel) = self.toplevels.get_mut(&window) else {
+            return;
+        };
         let Some(accepted) = toplevel.accepted else {
             if let Voice::Wayland { shell, .. } = &toplevel.voice {
                 shell.post_error(
@@ -311,6 +327,11 @@ impl Shell {
             },
         );
         let stood = self.comes_back(window);
+        let restored = self
+            .toplevels
+            .get_mut(&window)
+            .and_then(|toplevel| toplevel.found.take().inspect(|_| toplevel.asked = None));
+        let stood = restored.or(stood);
         let mut opened = Window {
             id: window,
             floating: stood.as_ref().map_or(floating, |stood| Rect {
@@ -329,9 +350,9 @@ impl Shell {
             toplevel.wanted_on = None;
             opened.parent = toplevel.parent;
             opened.is_modal = toplevel.is_modal;
-            opened.desk = Some(stood.as_ref().map_or_else(
+            opened.desk = Some(stood.as_ref().and_then(|stood| stood.desk).map_or_else(
                 || self.desktop.shown_at(opened.floating),
-                |stood| stood.desk.min(self.desktop.desks() - 1),
+                |desk| desk.min(self.desktop.desks() - 1),
             ));
         }
 
@@ -350,6 +371,10 @@ impl Shell {
             }
 
             _ => self.tell_windows(),
+        }
+
+        if stood.is_some_and(|stood| stood.is_put_away) && opened.parent.is_none() {
+            self.minimize(window);
         }
     }
 
@@ -671,6 +696,7 @@ impl Shell {
     }
 
     pub(super) fn close(&mut self, window: WindowId) {
+        self.leave_the_sessions(window);
         self.family_without(window);
 
         if let Some(toplevel) = self.toplevels.remove(&window)
