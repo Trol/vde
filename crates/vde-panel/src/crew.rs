@@ -67,6 +67,15 @@ impl<M> Crew<M> {
         }
     }
 
+    pub fn tell_all(&self, message: &M)
+    where
+        M: Clone,
+    {
+        for seated in &self.seats.lock().all {
+            (seated.tell)(message.clone());
+        }
+    }
+
     pub fn tell_the_one_on(&self, screen: &str, message: M) {
         let seats = self.seats.lock();
         let is_there = |seated: &&Seated<M>| seated.screen.as_deref() == Some(screen);
@@ -120,6 +129,7 @@ mod tests {
         crew.tell_the_first(1);
         crew.tell_the_one_on("DP-2", 2);
         crew.tell_the_one_on("DP-9", 3);
+        crew.tell_all(&6);
 
         assert!(first.is_the_first() && !second.is_the_first());
 
@@ -133,7 +143,14 @@ mod tests {
 
         assert_eq!(
             said.try_iter().collect::<Vec<_>>(),
-            [("DP-1", 1), ("DP-2", 2), ("DP-1", 3), ("DP-2", 4)]
+            [
+                ("DP-1", 1),
+                ("DP-2", 2),
+                ("DP-1", 3),
+                ("DP-1", 6),
+                ("DP-2", 6),
+                ("DP-2", 4)
+            ]
         );
     }
 }

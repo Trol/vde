@@ -1075,14 +1075,14 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_sign(&mut self, sign: &Sign<M>, rect: Rect, who: u64) {
         let ink = self.colour_of(sign.tone);
         let radius = self.on.of(RADIUS);
-        let deed = self.deed_of(sign.means.as_ref(), None);
+        let deed = self.deed_of(sign.means.as_ref(), sign.menu.as_ref());
         let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
         let over = self.on.wear.raised;
         let behind = if is_pointed { over } else { self.behind };
 
         self.on.glow(("sign", who), rect, over, radius, is_pointed);
 
-        let (aside, side) = (self.on.of(ASIDE_IN_A_SIGN), self.on.of(ICON));
+        let (aside, side) = (self.on.of(ASIDE_IN_A_SIGN), self.on.of(side_of(sign)));
         let icon = Rect {
             x: rect.x + aside,
             width: side,
@@ -1090,7 +1090,11 @@ impl<M: Clone> Pen<'_, '_, M> {
         };
         let left = icon.right() + self.on.of(BEFORE_THE_TEXT);
 
-        self.on.icon_within(icon, ICON, sign.icon, ink, behind);
+        if let Some(drawn) = &sign.picture {
+            self.on.picture(icon.centered(side, side), drawn);
+        } else {
+            self.on.icon_within(icon, ICON, sign.icon, ink, behind);
+        }
 
         if !sign.text.is_empty() {
             let text = Rect {
@@ -1106,7 +1110,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             who,
             rect,
             deed,
-            menu: None,
+            menu: sign.menu.clone(),
             wheeled: sign.wheeled.clone(),
             told: None,
             takes: None,
@@ -1600,7 +1604,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         }
 
         Element::Sign(sign) => {
-            let icon = 2.0 * measure.of(ASIDE_IN_A_SIGN) + measure.of(ICON);
+            let icon = 2.0 * measure.of(ASIDE_IN_A_SIGN) + measure.of(side_of(sign));
 
             if sign.text.is_empty() {
                 icon
@@ -1751,6 +1755,16 @@ fn columns_of<M>(many: &Many<M>, width: f32, measure: &Measure) -> (usize, f32) 
         columns as usize,
         ((width - between * (columns - 1.0)) / columns).max(1.0),
     )
+}
+
+const fn side_of<M>(sign: &Sign<M>) -> f32 {
+    const OF_A_PICTURE: f32 = 18.0;
+
+    if sign.picture.is_some() {
+        OF_A_PICTURE
+    } else {
+        ICON
+    }
 }
 
 pub fn stretches<M>(element: &Element<M>) -> bool {

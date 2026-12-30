@@ -284,6 +284,7 @@ const fn lines_of(icon: Icon) -> &'static [Line] {
             (0.7, 0.33),
             (0.27, 0.68),
         ]],
+        Icon::Blank => &[],
         Icon::Pin => &[
             &[(0.32, 0.16), (0.68, 0.16)],
             &[

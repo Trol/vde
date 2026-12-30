@@ -159,15 +159,14 @@ fn told_of_the_battery(battery: Battery) -> String {
 
 fn sign_of_the_sound(sound: &Device) -> Sign<Message> {
     Sign {
-        icon: sound::icon_of(sound.share, sound.is_muted),
         text: percent(sound.share),
         tone: if sound.is_muted {
             Tone::Faint
         } else {
             Tone::Plain
         },
-        means: None,
         wheeled: Some(std::rc::Rc::new(Message::Turned)),
+        ..Sign::of(sound::icon_of(sound.share, sound.is_muted))
     }
 }
 
@@ -185,11 +184,8 @@ fn sign_of_the_network(network: &Network) -> Sign<Message> {
     };
 
     Sign {
-        icon,
-        text: String::new(),
         tone,
-        means: None,
-        wheeled: None,
+        ..Sign::of(icon)
     }
 }
 
@@ -213,11 +209,9 @@ fn sign_of_the_battery(battery: Battery) -> Sign<Message> {
     };
 
     Sign {
-        icon,
         text: percent(battery.share),
         tone,
-        means: None,
-        wheeled: None,
+        ..Sign::of(icon)
     }
 }
 

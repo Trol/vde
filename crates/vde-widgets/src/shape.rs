@@ -96,6 +96,7 @@ pub enum Icon {
     Bluetooth,
     Phone,
     Pin,
+    Blank,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

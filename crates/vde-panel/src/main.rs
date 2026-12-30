@@ -1,5 +1,6 @@
 mod calendar;
 mod crew;
+mod emblems;
 mod error;
 mod faces;
 mod hung;
@@ -20,7 +21,7 @@ use vde_connections::{
 use vde_core::Edge;
 use vde_dates::Dates;
 use vde_programs::Entry as Program;
-use vde_status::{Clock, Leaving, Mixer, Of, Play, Sound};
+use vde_status::{Clock, Emblems, Leaving, Mixer, Of, OfEmblems, Play, Sound};
 use vde_toolkit::{
     App, Choice, Desk, Element, Item, Leaf, Menus, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
@@ -32,6 +33,7 @@ use vde_toolkit::{
 use crate::{
     calendar::Calendar,
     crew::{Crew, Seat},
+    emblems::Shelf,
     error::{Error, Result},
     faces::{Faces, Found, Known},
     hung::Hung,
@@ -71,6 +73,7 @@ struct Panel {
     air: Air,
     teeth: Teeth,
     basket: Basket,
+    shelf: Shelf,
     calendar: Calendar,
     turning: Turning,
     hung: Hung,
@@ -106,6 +109,8 @@ enum Message {
     Run(String),
     Strike(usize),
     Sound(sound::Asked),
+    Emblems(OfEmblems),
+    Emblem(emblems::Asked),
     Turned(i32),
 }
 
@@ -193,6 +198,8 @@ impl App for Panel {
         self.seat = Some(self.crew.joined(self.on.clone(), move |message| {
             of_the_crew.send(message);
         }));
+        self.shelf.look();
+        self.look_for_faces();
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
         self.teeth.watch(&desk.post());
@@ -290,6 +297,25 @@ impl App for Panel {
             Message::Found(Found::Program(program, known)) => {
                 if let Some(faces) = &mut self.faces {
                     faces.learn(program, *known);
+                }
+            }
+
+            Message::Found(Found::Drawing(drawing, picture)) => {
+                if let Some(faces) = &mut self.faces {
+                    faces.learn_a_drawing(drawing, picture);
+                }
+            }
+
+            Message::Emblems(OfEmblems::All(all)) => {
+                self.shelf.learn(all);
+                self.look_for_faces();
+            }
+
+            Message::Emblems(OfEmblems::HasOnlyAMenu(key)) => desk.offer(self.shelf.menu_of(&key)),
+
+            Message::Emblem(asked) => {
+                if let Some(menu) = self.shelf.take(asked) {
+                    desk.offer(menu);
                 }
             }
 
@@ -407,6 +433,7 @@ impl Panel {
         crew: Crew<Message>,
         on: Option<String>,
         sources: Option<Sources>,
+        emblems: Option<Emblems>,
     ) -> Self {
         Self {
             crew,
@@ -429,6 +456,7 @@ impl Panel {
             air: Air::default(),
             teeth: Teeth::default(),
             basket: Basket::default(),
+            shelf: Shelf::of(emblems),
             calendar: Calendar::default(),
             turning: Turning::default(),
             hung: Hung::default(),
@@ -507,6 +535,7 @@ impl Panel {
             let lit = self.kept_lit_by.as_deref();
 
             faces.look_for(pinned.chain(open).chain(players).chain(lit));
+            faces.look_for_drawings(self.shelf.drawings());
         }
     }
 
@@ -635,6 +664,13 @@ impl Panel {
             Part::Space => vec![Element::Spread],
 
             Part::Signs => {
+                const BESIDE_ONE_ANOTHER: usize = 5;
+
+                let of_programs = self
+                    .shelf
+                    .signs(|drawing| self.faces.as_ref()?.drawn(drawing))
+                    .into_iter()
+                    .map(whole);
                 let signs = self
                     .status
                     .signs(
@@ -644,13 +680,19 @@ impl Panel {
                         is_narrow,
                     )
                     .into_iter()
-                    .map(whole)
-                    .collect();
+                    .map(whole);
 
                 if is_upright && !is_narrow {
-                    vec![Element::row(signs)]
+                    let of_programs: Vec<Element<Message>> = of_programs.collect();
+
+                    of_programs
+                        .chunks(BESIDE_ONE_ANOTHER)
+                        .map(<[_]>::to_vec)
+                        .chain([signs.collect()])
+                        .map(Element::row)
+                        .collect()
                 } else {
-                    signs
+                    of_programs.chain(signs).collect()
                 }
             }
 
@@ -755,11 +797,9 @@ impl Panel {
 
     fn what_is_filmed(&self) -> Option<(Sign<Message>, String)> {
         let sign = Sign {
-            icon: Icon::Film,
-            text: String::new(),
             tone: Tone::Danger,
             means: Some(Message::StopTheFilms),
-            wheeled: None,
+            ..Sign::of(Icon::Film)
         };
 
         (self.films > 0).then(|| {
@@ -775,11 +815,8 @@ impl Panel {
         let known = self.faces.as_ref().and_then(|faces| faces.of(program));
         let name = known.and_then(Known::name).unwrap_or(program);
         let sign = Sign {
-            icon: Icon::Sun,
-            text: String::new(),
             tone: Tone::Faint,
-            means: None,
-            wheeled: None,
+            ..Sign::of(Icon::Sun)
         };
 
         Some((sign, format!("{name} keeps the screens lit")))
@@ -1036,6 +1073,9 @@ fn done() -> Result<()> {
     let ready = Ready::new()?;
     let crew = Crew::default();
 
+    let of_emblems = crew.clone();
+    let emblems = Emblems::watched(move |of| of_emblems.tell_all(&of.into()));
+
     knobs::watch(crew.clone());
     watch_for_the_menu(crew.clone());
 
@@ -1043,14 +1083,20 @@ fn done() -> Result<()> {
         let settings = ready.settings().as_ref().clone();
 
         if settings.panel.is_everywhere {
-            let crew = crew.clone();
+            let (crew, emblems) = (crew.clone(), emblems.clone());
 
             vde_toolkit::run_on_each_named_screen(move |screen| {
                 let sources = Sources::new()
                     .inspect_err(|error| eprintln!("vde-panel: {error}"))
                     .ok();
 
-                Panel::new(settings.clone(), crew.clone(), screen, sources)
+                Panel::new(
+                    settings.clone(),
+                    crew.clone(),
+                    screen,
+                    sources,
+                    Some(emblems.clone()),
+                )
             })?;
         } else {
             let missing = settings
@@ -1062,7 +1108,13 @@ fn done() -> Result<()> {
             let is_bound = settings.panel.screen.is_some() && missing.is_none();
             let ended = ready.run(Panel {
                 missing,
-                ..Panel::new(settings, crew.clone(), None, Some(Sources::new()?))
+                ..Panel::new(
+                    settings,
+                    crew.clone(),
+                    None,
+                    Some(Sources::new()?),
+                    Some(emblems.clone()),
+                )
             });
 
             match ended {

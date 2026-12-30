@@ -281,11 +281,9 @@ impl App for Loudness {
 
     fn view(&self) -> Element<i32> {
         let sign = Element::Sign(Sign {
-            icon: Icon::Loud,
             text: "50%".to_owned(),
-            tone: Tone::Plain,
-            means: None,
             wheeled: Some(Rc::new(|down| down)),
+            ..Sign::of(Icon::Loud)
         });
 
         Element::column(

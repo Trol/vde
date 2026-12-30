@@ -5,12 +5,14 @@ mod brightness;
 mod clock;
 mod consent;
 mod drives;
+mod emblems;
 mod guard;
 mod leaving;
 mod missed;
 mod network;
 mod patience;
 mod playing;
+mod said;
 mod signals;
 mod sound;
 mod uevent;
@@ -23,6 +25,7 @@ pub use crate::{
     clock::Clock,
     consent::{Consent, Heard, Person, Reply},
     drives::{Drive, Drives, Make, OfADrive},
+    emblems::{Emblem, Emblems, MenuLine, OfEmblems},
     guard::{Guard, Guarded, Held},
     leaving::Leaving,
     missed::{Image, Missed, Notice, Notices, Said},

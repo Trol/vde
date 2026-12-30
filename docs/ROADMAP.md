@@ -62,7 +62,7 @@ seen answer sooner goes first.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
 - [S] The pointer told apart from a film, films in HDR, and those over `wlr-screencopy-v1` told of in the panel.
 - [S] Programs begun with the session, those that ask for it and those one chooses.
-- [M] The small signs of programs, `StatusNotifierItem`, shown in the panel with their menus.
+- [S] The emblems of programs one does not want to see all the time, put away behind a button of the panel.
 - [S] Which parts the session starts, from the settings.
 
 ## 5. Logging in

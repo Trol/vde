@@ -105,13 +105,7 @@ fn answer_of(notice: &Notice, share: Share) -> Element<Message> {
         "display-brightness" => Icon::Sun,
         _ => Icon::Bell,
     };
-    let sign = Element::Sign(Sign {
-        icon,
-        text: String::new(),
-        tone: Tone::Plain,
-        means: None,
-        wheeled: None,
-    });
+    let sign = Element::Sign(Sign { ..Sign::of(icon) });
     let named = Element::row(vec![
         Element::at_most(260.0, Element::text(&notice.summary)),
         Element::Spread,

@@ -126,10 +126,26 @@ pub struct Leaf<M> {
 #[derive(Clone)]
 pub struct Sign<M> {
     pub icon: Icon,
+    pub picture: Option<Picture>,
     pub text: String,
     pub tone: Tone,
     pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
     pub wheeled: Option<Turned<M, i32>>,
+}
+
+impl<M> Sign<M> {
+    pub const fn of(icon: Icon) -> Self {
+        Self {
+            icon,
+            picture: None,
+            text: String::new(),
+            tone: Tone::Plain,
+            means: None,
+            menu: None,
+            wheeled: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

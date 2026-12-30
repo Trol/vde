@@ -87,15 +87,13 @@ impl Basket {
 
         Some((
             Sign {
-                icon: if is_quiet { Icon::Hushed } else { Icon::Bell },
                 text: if count > 0 {
                     count.to_string()
                 } else {
                     String::new()
                 },
                 tone: if count > 0 { Tone::Plain } else { Tone::Faint },
-                means: None,
-                wheeled: None,
+                ..Sign::of(if is_quiet { Icon::Hushed } else { Icon::Bell })
             },
             if is_quiet {
                 format!("{how_many}, quiet")
@@ -243,7 +241,7 @@ fn told_when(came: u64, now: &ZonedDateTime, dates: &Dates) -> String {
     }
 }
 
-fn picture_of(image: Image) -> Option<Picture> {
+pub fn picture_of(image: Image) -> Option<Picture> {
     let pixels = Pixels {
         size: Size {
             width: image.width,

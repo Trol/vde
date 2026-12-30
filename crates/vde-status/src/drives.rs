@@ -11,11 +11,13 @@ use std::{
     time::Duration,
 };
 
-use zbus::{
-    Connection, MatchRule, OwnedObjectPath, OwnedVariant, Variant, block_on, message::Type,
-};
+use zbus::{Connection, MatchRule, OwnedObjectPath, Variant, block_on, message::Type};
 
-use crate::{patience::Patience, signals::heard};
+use crate::{
+    patience::Patience,
+    said::{Said, taken},
+    signals::heard,
+};
 
 const UDISKS: &str = "org.freedesktop.UDisks2";
 const BLOCK: &str = "org.freedesktop.UDisks2.Block";
@@ -23,7 +25,6 @@ const FILESYSTEM: &str = "org.freedesktop.UDisks2.Filesystem";
 const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
 const DRIVE: &str = "org.freedesktop.UDisks2.Drive";
 
-type Said = HashMap<String, OwnedVariant>;
 type Objects = HashMap<OwnedObjectPath, HashMap<String, Said>>;
 type Options<'a> = HashMap<&'a str, Variant<'a>>;
 
@@ -405,10 +406,6 @@ fn why(error: &zbus::Error) -> String {
         _ if said.is_empty() => "That did not work".to_owned(),
         _ => said.to_owned(),
     }
-}
-
-fn taken<T: TryFrom<OwnedVariant>>(said: &Said, key: &str) -> Option<T> {
-    T::try_from(said.get(key)?.clone()).ok()
 }
 
 #[cfg(test)]

@@ -92,9 +92,17 @@ impl<A: App> Face<A> {
             .pointed
             .unwrap_or((window.width / 2.0, window.height / 2.0));
 
+        let goes_on_from = self
+            .menu_of
+            .filter(|_| self.has_just_picked)
+            .and_then(|who| Some((who, self.page.of(who)?.rect)));
+
         self.begin_to_rise();
-        self.menu_of = None;
-        self.menu_beside = None;
+        self.menu_of = goes_on_from.map(|(who, _)| who);
+        self.menu_beside = goes_on_from.map(|(_, rect)| self.beside(rect));
+
+        let at = goes_on_from.map_or(at, |(_, rect)| (rect.x, rect.bottom()));
+
         self.over = Menu::of(offered, at).map(Over::Menu);
     }
 

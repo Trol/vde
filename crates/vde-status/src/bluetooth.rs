@@ -12,11 +12,15 @@ use std::{
 
 use parking_lot::Mutex;
 use zbus::{
-    Connection, MatchRule, OwnedObjectPath, OwnedVariant, Variant, block_on, connection::Builder,
-    fdo, interface, message::Type,
+    Connection, MatchRule, OwnedObjectPath, Variant, block_on, connection::Builder, fdo, interface,
+    message::Type,
 };
 
-use crate::{patience::Patience, signals::heard};
+use crate::{
+    patience::Patience,
+    said::{Said, taken},
+    signals::heard,
+};
 
 const BLUEZ: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -26,7 +30,6 @@ const AGENTS: &str = "org.bluez.AgentManager1";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const AGENT_AT: &str = "/vde/agent";
 
-type Said = HashMap<String, OwnedVariant>;
 type Objects = HashMap<OwnedObjectPath, HashMap<String, Said>>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -504,10 +507,6 @@ async fn listen(asks: &Sender<Ask>) -> zbus::Result<()> {
         asks.send(Ask::Changed).is_ok()
     })
     .await
-}
-
-fn taken<T: TryFrom<OwnedVariant>>(said: &Said, key: &str) -> Option<T> {
-    T::try_from(said.get(key)?.clone()).ok()
 }
 
 #[cfg(test)]

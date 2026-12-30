@@ -129,15 +129,12 @@ impl Teeth {
 
         Some((
             Sign {
-                icon: Icon::Bluetooth,
-                text: String::new(),
                 tone: if joined.is_empty() {
                     Tone::Faint
                 } else {
                     Tone::Plain
                 },
-                means: None,
-                wheeled: None,
+                ..Sign::of(Icon::Bluetooth)
             },
             told,
         ))

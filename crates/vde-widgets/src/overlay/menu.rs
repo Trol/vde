@@ -18,6 +18,7 @@ const MOVES_AFTER: f32 = 6.0;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Line<T> {
     Item(Entry<T>),
+    Told(String),
     Parting,
 }
 
@@ -41,13 +42,21 @@ impl<T> Line<T> {
     fn item(&self) -> Option<&Entry<T>> {
         match self {
             Self::Item(item) => Some(item),
-            Self::Parting => None,
+            Self::Told(_) | Self::Parting => None,
+        }
+    }
+
+    fn of(entry: Entry<T>) -> Self {
+        if entry.text.is_empty() {
+            Self::Told(entry.about)
+        } else {
+            Self::Item(entry)
         }
     }
 
     fn height(&self, measure: &Measure) -> f32 {
         match self {
-            Self::Item(_) => measure.of(ROW).max(measure.plain.height),
+            Self::Item(_) | Self::Told(_) => measure.of(ROW).max(measure.plain.height),
             Self::Parting => measure.of(PARTING),
         }
     }
@@ -62,7 +71,7 @@ impl<T: Clone> Menu<T> {
                 lines.push(Line::Parting);
             }
 
-            lines.extend(group.into_iter().map(Line::Item));
+            lines.extend(group.into_iter().map(Line::of));
         }
 
         (!lines.is_empty()).then_some(Self {
@@ -245,8 +254,11 @@ impl<T: Clone> Menu<T> {
         let widest = self
             .lines
             .iter()
-            .filter_map(Line::item)
-            .map(|item| measure.width_of(&item.text) + chord_of(item))
+            .map(|line| match line {
+                Line::Item(item) => measure.width_of(&item.text) + chord_of(item),
+                Line::Told(text) => measure.width_of(text),
+                Line::Parting => 0.0,
+            })
             .fold(0.0, f32::max);
         let width = (widest + measure.of(2.0 * ASIDE + ICON + AFTER_THE_ICON) + 2.0 * around)
             .clamp(measure.of(NARROWEST), measure.of(WIDEST))
@@ -312,6 +324,18 @@ impl<T: Clone> Menu<T> {
                     let is_chosen = self.chosen == Some(place);
 
                     item.draw_in_a_menu(place, row, is_chosen, on);
+                }
+
+                Line::Told(text) => {
+                    let aside = on.of(ASIDE);
+                    let left = row.x + aside + on.of(ICON + AFTER_THE_ICON);
+                    let within = Rect {
+                        x: left,
+                        width: (row.right() - aside - left).max(0.0),
+                        ..row
+                    };
+
+                    on.left(within, text, Ink::of(wear.faint, wear.raised));
                 }
 
                 Line::Parting => {
@@ -457,6 +481,21 @@ mod tests {
                 assert!(y + height <= window.height, "{at:?}");
             }
         }
+    }
+
+    #[test]
+    fn an_entry_that_only_tells_something_is_never_chosen() {
+        let told = Entry {
+            about: "Joined".to_owned(),
+            ..item("")
+        };
+        let mut menu = Menu::of(vec![vec![told, item("Leave")]], (10.0, 10.0)).unwrap();
+        let (x, y) = middle_of(&menu, 0, WINDOW);
+
+        assert_eq!(typed(&mut menu, Key::Down), Picked::Moved);
+        assert_eq!(menu.picked().unwrap().text, "Leave");
+        assert_eq!(menu.pressed(x, y, WINDOW, &measure()), Picked::Nothing);
+        assert_eq!(menu.released(x, y, WINDOW, &measure()), Picked::Nothing);
     }
 
     #[test]

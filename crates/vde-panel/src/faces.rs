@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::mpsc::{Receiver, Sender, channel},
     thread,
 };
@@ -16,18 +17,27 @@ pub struct Known {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
     Program(String, Box<Known>),
+    Drawing(Drawing, Option<Picture>),
     All(Vec<Known>),
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+pub struct Drawing {
+    pub name: String,
+    pub folder: Option<PathBuf>,
 }
 
 #[derive(Debug)]
 enum Ask {
     Program(String),
+    Drawing(Drawing),
     All,
 }
 
 #[derive(Debug)]
 pub struct Faces {
     known: HashMap<String, Known>,
+    drawings: HashMap<Drawing, Option<Picture>>,
     asks: Sender<Ask>,
 }
 
@@ -49,6 +59,7 @@ impl Faces {
 
         Self {
             known: HashMap::new(),
+            drawings: HashMap::new(),
             asks,
         }
     }
@@ -70,6 +81,23 @@ impl Faces {
                 let _ = self.asks.send(Ask::Program(program.to_owned()));
             }
         }
+    }
+
+    pub fn look_for_drawings(&mut self, drawings: impl IntoIterator<Item = Drawing>) {
+        for drawing in drawings {
+            if !self.drawings.contains_key(&drawing) {
+                self.drawings.insert(drawing.clone(), None);
+                let _ = self.asks.send(Ask::Drawing(drawing));
+            }
+        }
+    }
+
+    pub fn drawn(&self, drawing: &Drawing) -> Option<Picture> {
+        self.drawings.get(drawing)?.clone()
+    }
+
+    pub fn learn_a_drawing(&mut self, drawing: Drawing, picture: Option<Picture>) {
+        self.drawings.insert(drawing, picture);
     }
 
     pub fn look_for_all(&self) {
@@ -107,6 +135,16 @@ fn look_up(
                 let picture = shelf.icons(theme, is_dark).drawn(icon, SIDE);
 
                 Found::Program(program, Box::new(Known { entry, picture }))
+            }
+
+            Ask::Drawing(drawing) => {
+                let picture = shelf.icons(theme, is_dark).drawn_from(
+                    drawing.folder.as_deref(),
+                    &drawing.name,
+                    SIDE,
+                );
+
+                Found::Drawing(drawing, picture)
             }
 
             Ask::All => {

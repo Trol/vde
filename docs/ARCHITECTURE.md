@@ -151,6 +151,10 @@ taken from the first. Super and a number press a button of the panel. A program 
 `keyboard-shortcuts-inhibit`, such as a virtual machine, has them until Super+Escape. What a key starts is started by the panel, as
 the compositor starts nothing.
 
+**Emblems of programs lie in the panel** (`StatusNotifierItem`), which is also the watcher they ask for. One thread for all panels
+speaks with them and waits two seconds at most for any. Their menus are read before they are asked for, so that one opens at once;
+opening it tells the program, whose changes are seen as they come. An emblem that has only a menu opens it by either button.
+
 **Windows are spread over several desktops**, as many as the settings say. Which one a window is on is told by the head of its
 family, and a window can be on all of them. All screens go from one to the next together, by Super, Ctrl and an arrow, four
 fingers or a click in the panel. What is brought up brings the person to its desktop. What only asks to be seen marks its desktop

@@ -496,8 +496,9 @@ impl<A: App> Face<A> {
 
         match picked {
             Picked::Taken(means) => {
-                self.over = None;
+                self.has_just_picked = matches!(self.over.take(), Some(Over::Menu(_)));
                 self.say(means, now);
+                self.has_just_picked = false;
             }
 
             Picked::Left => {

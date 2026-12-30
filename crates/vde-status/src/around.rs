@@ -5,9 +5,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use zbus::{Connection, ObjectPath, OwnedObjectPath, OwnedVariant, Variant, block_on};
+use zbus::{Connection, ObjectPath, OwnedObjectPath, Variant, block_on};
 
-use crate::network::{MANAGER, MANAGER_AT, is_nothing, listen};
+use crate::{
+    network::{MANAGER, MANAGER_AT, is_nothing, listen},
+    said::{Said, taken},
+};
 
 const SETTINGS_AT: &str = "/org/freedesktop/NetworkManager/Settings";
 const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
@@ -19,7 +22,6 @@ const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const OF_THE_AIR: &str = "802-11-wireless";
 
-type Said = HashMap<String, OwnedVariant>;
 type Settings = HashMap<String, Said>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -532,10 +534,6 @@ async fn said_of(connection: &Connection, path: &str, of: &str) -> zbus::Result<
         .await?
         .body()
         .deserialize()
-}
-
-fn taken<T: TryFrom<OwnedVariant>>(said: &Said, key: &str) -> Option<T> {
-    T::try_from(said.get(key)?.clone()).ok()
 }
 
 fn paths(said: &Said, key: &str) -> Vec<OwnedObjectPath> {

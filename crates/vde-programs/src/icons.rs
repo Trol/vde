@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use vde_core::{Picture, Size};
+use vde_core::{Picture, Pixels, Size};
 
 use crate::folders::of_data;
 
@@ -26,6 +26,7 @@ struct Theme {
 
 #[derive(Debug, Default)]
 pub struct Icons {
+    is_on_dark: bool,
     themes: Vec<Theme>,
     drawn: HashMap<(String, u32), Option<Picture>>,
 }
@@ -124,6 +125,7 @@ impl Icons {
 
         Self {
             themes,
+            is_on_dark,
             drawn: HashMap::new(),
         }
     }
@@ -133,10 +135,7 @@ impl Icons {
             return Some(PathBuf::from(name)).filter(|path| path.is_file());
         }
 
-        let bare = KINDS
-            .iter()
-            .find_map(|kind| name.strip_suffix(&format!(".{kind}")))
-            .unwrap_or(name);
+        let bare = bare(name);
 
         self.themes.iter().find_map(|theme| {
             theme
@@ -145,6 +144,19 @@ impl Icons {
                 .iter()
                 .min_by_key(|(fits, _)| fits.away_from(size))
                 .map(|(_, path)| path.clone())
+        })
+    }
+
+    pub fn drawn_from(&mut self, folder: Option<&Path>, name: &str, size: u32) -> Option<Picture> {
+        let picture = folder
+            .and_then(|folder| below(folder, bare(name), size))
+            .and_then(|path| picture_of(&path, size))
+            .or_else(|| self.drawn(name, size))?;
+
+        Some(if bare(name).ends_with("-symbolic") {
+            inked(&picture, self.is_on_dark)
+        } else {
+            picture
         })
     }
 
@@ -208,6 +220,69 @@ impl Theme {
             }
         }
     }
+}
+
+fn bare(name: &str) -> &str {
+    KINDS
+        .iter()
+        .find_map(|kind| name.strip_suffix(&format!(".{kind}")))
+        .unwrap_or(name)
+}
+
+fn below(folder: &Path, name: &str, size: u32) -> Option<PathBuf> {
+    const DEEPEST: usize = 5;
+
+    let mut folders = vec![(folder.to_path_buf(), 0)];
+    let mut found: Vec<(u32, PathBuf)> = Vec::new();
+
+    while let Some((folder, deep)) = folders.pop() {
+        for file in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = file.path();
+
+            if file.file_type().is_ok_and(|kind| kind.is_dir()) {
+                if deep < DEEPEST {
+                    folders.push((path, deep + 1));
+                }
+            } else if path.file_stem().is_some_and(|stem| stem == name)
+                && let Some(kind) = path.extension().and_then(|kind| kind.to_str())
+                && KINDS.contains(&kind)
+            {
+                let is_drawn_anew = kind == "svg";
+                let away = path
+                    .iter()
+                    .filter_map(|part| part.to_str()?.split('x').next()?.parse::<u32>().ok())
+                    .next_back()
+                    .map_or(size, |side| side.abs_diff(size));
+
+                found.push((if is_drawn_anew { 0 } else { away + 1 }, path));
+            }
+        }
+    }
+
+    found.into_iter().min().map(|(_, path)| path)
+}
+
+fn inked(picture: &Picture, is_on_dark: bool) -> Picture {
+    const LIGHT: u8 = 0xe6;
+    const DARK: u8 = 0x2c;
+
+    let ink = u16::from(if is_on_dark { LIGHT } else { DARK });
+
+    Pixels {
+        size: picture.size,
+        bytes: picture
+            .bytes
+            .as_chunks()
+            .0
+            .iter()
+            .flat_map(|&[.., alpha]: &[u8; 4]| {
+                let laid = (ink * u16::from(alpha) / 255) as u8;
+
+                [laid, laid, laid, alpha]
+            })
+            .collect(),
+    }
+    .into()
 }
 
 pub fn icon_themes() -> Vec<String> {
