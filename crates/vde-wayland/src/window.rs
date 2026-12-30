@@ -212,6 +212,12 @@ impl Window {
         Self::open_as(&self.wire(), Opening::default(), Role::Popup(self, spot))
     }
 
+    pub fn put_anew(&self, spot: Spot) {
+        if let Frame::Popup(raised) = &self.canvas.frame {
+            spot.taken_anew(raised, &self.queue.handle());
+        }
+    }
+
     pub const fn is_pointed_at(&self) -> bool {
         self.state.is_pointed_at
     }

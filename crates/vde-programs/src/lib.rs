@@ -9,6 +9,6 @@ pub use crate::{
     command::{found, start},
     entry::{Entry, Kind},
     error::{Error, Result},
-    icons::Icons,
+    icons::{Icons, Shelf, icon_themes},
     programs::{all, of_a_window},
 };

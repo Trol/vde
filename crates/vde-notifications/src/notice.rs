@@ -41,15 +41,12 @@ impl Urgency {
         }
     }
 
-    pub fn lasts(self, asked: i32) -> Option<Duration> {
-        const USUAL: Duration = Duration::from_secs(7);
-        const SHORT: Duration = Duration::from_secs(4);
-
+    pub fn lasts(self, asked: i32, usual: Option<Duration>) -> Option<Duration> {
         match (u64::try_from(asked), self) {
             (Ok(0), _) | (Err(_), Self::Critical) => None,
             (Ok(asked), _) => Some(Duration::from_millis(asked)),
-            (Err(_), Self::Low) => Some(SHORT),
-            (Err(_), Self::Normal) => Some(USUAL),
+            (Err(_), Self::Low) => usual.map(|usual| usual / 2),
+            (Err(_), Self::Normal) => usual,
         }
     }
 }
@@ -170,13 +167,15 @@ mod tests {
 
     #[test]
     fn a_notice_lasts_as_long_as_it_is_asked_to_and_a_critical_one_until_it_is_seen() {
+        const USUAL: Option<Duration> = Some(Duration::from_secs(7));
+
         assert_eq!(
-            Urgency::Normal.lasts(1500),
+            Urgency::Normal.lasts(1500, USUAL),
             Some(Duration::from_millis(1500))
         );
-        assert_eq!(Urgency::Normal.lasts(0), None);
-        assert_eq!(Urgency::Critical.lasts(-1), None);
-        assert!(Urgency::Low.lasts(-1) < Urgency::Normal.lasts(-1));
+        assert_eq!(Urgency::Normal.lasts(0, USUAL), None);
+        assert_eq!(Urgency::Critical.lasts(-1, USUAL), None);
+        assert!(Urgency::Low.lasts(-1, USUAL) < Urgency::Normal.lasts(-1, USUAL));
         assert_eq!(Urgency::of(9), Urgency::Normal);
     }
 }

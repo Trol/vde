@@ -56,7 +56,7 @@ impl Frame {
             Self::Window(window) => window.destroy(),
             Self::Part(part) => part.destroy(),
 
-            Self::Popup(Raised { shell, popup }) => {
+            Self::Popup(Raised { shell, popup, .. }) => {
                 popup.destroy();
                 shell.destroy();
             }

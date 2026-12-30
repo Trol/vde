@@ -2,27 +2,73 @@ mod error;
 
 use std::{env, path::PathBuf, process::ExitCode};
 
-use vde_config::Settings;
+use vde_config::{Buttons, Corner, Notifications, Panel, Part, Settings, Text};
 use vde_core::Edge;
 use vde_theme::Appearance;
 use vde_toolkit::{
     App, Desk, Element,
+    render::Fonts,
     wayland::{ScreenHere, screens_here},
-    widgets::{Asked, Book, Control, Field, Icon, Said, Section},
+    widgets::{Asked, Book, Control, Field, Icon, Number, Pick, Said, Section},
 };
 
 use crate::error::Result;
 
 const APPEARANCE: &str = "appearance";
 const EDGE: &str = "panel.edge";
+const THICKNESS: &str = "panel.thickness";
+const BUTTONS: &str = "panel.buttons";
+const STACKED: &str = "panel.stacked";
+const PARTS: &str = "panel.parts";
 const PICTURE: &str = "wallpaper.picture";
+const FONT: &str = "text.font";
+const FIXED_FONT: &str = "text.fixed-font";
+const SIZE: &str = "text.size";
+const THEME: &str = "icons.theme";
+const CORNER: &str = "notifications.corner";
+const AT_MOST: &str = "notifications.at-most";
+const SECONDS: &str = "notifications.seconds";
 const LAYOUT: &str = "keyboard.layout";
 const VARIANT: &str = "keyboard.variant";
 const OPTIONS: &str = "keyboard.options";
 const SCALE: &str = "scale.";
 
+const USUAL: &str = "The usual one";
+const LOOKS: [(&str, Appearance); 2] = [("Dark", Appearance::Dark), ("Light", Appearance::Light)];
+const EDGES: [(&str, Edge); 4] = [
+    ("Bottom", Edge::Bottom),
+    ("Top", Edge::Top),
+    ("Left", Edge::Left),
+    ("Right", Edge::Right),
+];
+const SHOWN: [(&str, Buttons); 2] = [("Names", Buttons::Names), ("Icons", Buttons::Icons)];
+const PARTS_BY_NAME: [(&str, Part); 6] = [
+    ("start", Part::Start),
+    ("windows", Part::Windows),
+    ("space", Part::Space),
+    ("signs", Part::Signs),
+    ("day", Part::Day),
+    ("time", Part::Time),
+];
+const CORNERS: [(&str, Corner); 6] = [
+    ("Top left", Corner::TopLeft),
+    ("Top", Corner::Top),
+    ("Top right", Corner::TopRight),
+    ("Bottom left", Corner::BottomLeft),
+    ("Bottom", Corner::Bottom),
+    ("Bottom right", Corner::BottomRight),
+];
+
+#[derive(Default)]
+struct Choices {
+    fonts: Vec<String>,
+    fixed_fonts: Vec<String>,
+    icon_themes: Vec<String>,
+}
+
 struct SettingsApp {
     settings: Settings,
+    choices: Choices,
     screens: Vec<Named>,
     is_kept: bool,
 }
@@ -38,25 +84,62 @@ enum Message {}
 impl SettingsApp {
     fn change(&mut self, key: &str, said: &Said) {
         let usual = Settings::default();
+        let settings = &mut self.settings;
         let text = match said {
             Said::Text(text) => text.trim(),
             _ => "",
         };
+        let unless_usual =
+            |text: &str| (!text.is_empty() && text != USUAL).then(|| text.to_owned());
+        let whole = |unless_said: u32| match said {
+            Said::Number(number) => u32::try_from(*number).unwrap_or(unless_said),
+            _ => unless_said,
+        };
 
         match key {
             APPEARANCE => {
-                self.settings.appearance = named(&looks(), text).unwrap_or(usual.appearance);
+                settings.appearance = named(&LOOKS, text).unwrap_or(usual.appearance);
             }
-            EDGE => self.settings.panel.edge = named(&edges(), text).unwrap_or(usual.panel.edge),
             PICTURE => {
-                self.settings.wallpaper.picture = (!text.is_empty()).then(|| whole_path(text));
+                settings.wallpaper.picture = (!text.is_empty()).then(|| whole_path(text));
             }
-            LAYOUT => {
-                self.settings.keyboard.layout = (!text.is_empty()).then(|| text.to_owned());
+            FONT => settings.text.font = unless_usual(text),
+            FIXED_FONT => settings.text.fixed_font = unless_usual(text),
+            SIZE => {
+                settings.text.size = match said {
+                    Said::Fraction(size) => *size,
+                    _ => usual.text.size,
+                };
             }
-            VARIANT => text.clone_into(&mut self.settings.keyboard.variant),
+            THEME => settings.icons.theme = unless_usual(text),
+            EDGE => settings.panel.edge = named(&EDGES, text).unwrap_or(usual.panel.edge),
+            THICKNESS => settings.panel.thickness = whole(usual.panel.thickness),
+            BUTTONS => {
+                settings.panel.buttons = named(&SHOWN, text).unwrap_or(usual.panel.buttons);
+            }
+            STACKED => settings.panel.is_stacked = *said == Said::Yes(true),
+            PARTS => {
+                let parts: Vec<Part> = text
+                    .split(',')
+                    .filter_map(|part| named(&PARTS_BY_NAME, &part.trim().to_lowercase()))
+                    .collect();
+
+                settings.panel.parts = if parts.is_empty() {
+                    usual.panel.parts
+                } else {
+                    parts
+                };
+            }
+            CORNER => {
+                settings.notifications.corner =
+                    named(&CORNERS, text).unwrap_or(usual.notifications.corner);
+            }
+            AT_MOST => settings.notifications.at_most = whole(usual.notifications.at_most),
+            SECONDS => settings.notifications.seconds = whole(usual.notifications.seconds),
+            LAYOUT => settings.keyboard.layout = (!text.is_empty()).then(|| text.to_owned()),
+            VARIANT => text.clone_into(&mut settings.keyboard.variant),
             OPTIONS => {
-                self.settings.keyboard.options = text
+                settings.keyboard.options = text
                     .split(',')
                     .map(str::trim)
                     .filter(|option| !option.is_empty())
@@ -65,11 +148,7 @@ impl SettingsApp {
             }
             _ => {
                 if let Some(screen) = key.strip_prefix(SCALE) {
-                    self.settings
-                        .screens
-                        .entry(screen.to_owned())
-                        .or_default()
-                        .scale = match said {
+                    settings.screens.entry(screen.to_owned()).or_default().scale = match said {
                         Said::Fraction(scale) if *scale > 0.0 => Some(*scale),
                         _ => None,
                     };
@@ -81,73 +160,240 @@ impl SettingsApp {
     fn scale_of(&self, screen: &str) -> Option<f64> {
         self.settings.screens.get(screen)?.scale
     }
-}
 
-impl Book for SettingsApp {
-    fn sections(&self) -> Vec<Section> {
+    fn of_the_look(&self) -> Vec<Field> {
+        let Settings {
+            appearance,
+            wallpaper,
+            text,
+            icons,
+            ..
+        } = &self.settings;
+        let usual = Settings::default();
+        let picture = wallpaper
+            .picture
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default();
+        let a_picture = |path| Control::Text(path, "~/Pictures/a.jpg");
+        let a_font = |chosen: Option<&String>, options: &[String]| {
+            Control::Pick(Pick {
+                options: with_the_usual(options),
+                chosen: chosen.map_or(USUAL, String::as_str).to_owned(),
+                sought: "Look for a font",
+                nothing: "No font is called that",
+                heading: "Fonts",
+                are_families: true,
+                is_beside: false,
+            })
+        };
+        let a_theme = |chosen: Option<&String>| {
+            Control::Pick(Pick {
+                options: with_the_usual(&self.choices.icon_themes),
+                chosen: chosen.map_or(USUAL, String::as_str).to_owned(),
+                sought: "Look for a theme",
+                nothing: "No theme is called that",
+                heading: "Themes",
+                are_families: false,
+                is_beside: false,
+            })
+        };
+        let Choices {
+            fonts, fixed_fonts, ..
+        } = &self.choices;
+
+        vec![
+            Field {
+                group: "Colours",
+                ..Field::new(
+                    APPEARANCE,
+                    "Appearance",
+                    "Whether windows are dark or light",
+                    choice(&LOOKS, *appearance),
+                    &choice(&LOOKS, usual.appearance),
+                )
+            },
+            Field {
+                group: "Wallpaper",
+                ..Field::new(
+                    PICTURE,
+                    "Picture",
+                    "A picture file. Without one there are hills",
+                    a_picture(picture),
+                    &a_picture(String::new()),
+                )
+            },
+            Field {
+                group: "Text",
+                ..Field::new(
+                    FONT,
+                    "Font",
+                    "What everything but code is written in",
+                    a_font(text.font.as_ref(), fonts),
+                    &a_font(None, fonts),
+                )
+            },
+            Field {
+                group: "Text",
+                ..Field::new(
+                    FIXED_FONT,
+                    "Font of code",
+                    "One whose letters are all as wide",
+                    a_font(text.fixed_font.as_ref(), fixed_fonts),
+                    &a_font(None, fixed_fonts),
+                )
+            },
+            Field {
+                group: "Text",
+                ..Field::new(
+                    SIZE,
+                    "Size",
+                    "How large text is on every screen",
+                    size_of_text(text.share()),
+                    &size_of_text(usual.text.size),
+                )
+            },
+            Field {
+                group: "Icons",
+                ..Field::new(
+                    THEME,
+                    "Icons",
+                    "What programs and files are pictured with",
+                    a_theme(icons.theme.as_ref()),
+                    &a_theme(None),
+                )
+            },
+        ]
+    }
+
+    fn of_the_panel(&self) -> Vec<Field> {
+        let panel = &self.settings.panel;
+        let usual = Panel::default();
+        let parts = |parts: &[Part]| {
+            let names: Vec<&str> = parts
+                .iter()
+                .map(|part| name_of(&PARTS_BY_NAME, *part))
+                .collect();
+
+            Control::Text(names.join(", "), "start, windows, space, signs, day, time")
+        };
+
         [
-            (
-                "Appearance",
-                Icon::Look,
-                vec!["Colours", "Wallpaper", "Panel"],
-            ),
-            ("Screens", Icon::Window, vec!["Size"]),
-            ("Keyboard", Icon::Keys, vec!["Layout"]),
+            Field {
+                group: "Place",
+                ..Field::new(
+                    EDGE,
+                    "Place",
+                    "The edge of the screen the panel lies along",
+                    choice(&EDGES, panel.edge),
+                    &choice(&EDGES, usual.edge),
+                )
+            },
+            Field {
+                group: "Place",
+                ..Field::new(
+                    THICKNESS,
+                    "Thickness",
+                    "How much of the screen it takes",
+                    thickness(panel.thick()),
+                    &thickness(usual.thickness),
+                )
+            },
+            Field {
+                group: "Windows",
+                ..Field::new(
+                    BUTTONS,
+                    "Shown by",
+                    "The names of windows, or the icons of their programs alone",
+                    choice(&SHOWN, panel.buttons),
+                    &choice(&SHOWN, usual.buttons),
+                )
+            },
+            Field {
+                group: "Windows",
+                ..Field::new(
+                    STACKED,
+                    "Stacked",
+                    "All windows of a program behind one button",
+                    Control::switch(panel.is_stacked),
+                    &Control::switch(usual.is_stacked),
+                )
+            },
+            Field {
+                group: "Parts",
+                ..Field::new(
+                    PARTS,
+                    "Parts",
+                    "What it holds, in this order: start, windows, space, signs, day, time",
+                    parts(&panel.parts),
+                    &parts(&usual.parts),
+                )
+            },
         ]
         .into_iter()
-        .map(|(name, icon, groups)| Section {
-            name,
-            icon,
-            groups,
-            head: None,
+        .map(|field| Field {
+            section: 1,
+            ..field
         })
         .collect()
     }
 
-    fn fields(&self) -> Vec<Field> {
-        let usual = Settings::default();
+    fn of_notifications(&self) -> Vec<Field> {
+        let notifications = &self.settings.notifications;
+        let usual = Notifications::default();
+        let at_most = |count: u32| number(count, (1, 20), "");
+        let seconds = |count: u32| number(count, (0, 60), "s");
+
+        [
+            Field::new(
+                CORNER,
+                "Place",
+                "Where on the screen they appear",
+                choice(&CORNERS, notifications.corner),
+                &choice(&CORNERS, usual.corner),
+            ),
+            Field::new(
+                AT_MOST,
+                "At once",
+                "How many are shown before the others wait",
+                at_most(notifications.at_most),
+                &at_most(usual.at_most),
+            ),
+            Field::new(
+                SECONDS,
+                "Gone after",
+                "How long one stays that says nothing of it itself",
+                seconds(notifications.seconds),
+                &seconds(usual.seconds),
+            ),
+        ]
+        .into_iter()
+        .map(|field| Field {
+            section: 2,
+            group: "Shown",
+            ..field
+        })
+        .collect()
+    }
+
+    fn of_the_screens(&self) -> impl Iterator<Item = Field> {
+        self.screens.iter().map(|screen| Field {
+            section: 3,
+            group: "Size",
+            ..Field::new(
+                &format!("{SCALE}{}", screen.name),
+                screen.label,
+                "How large everything on this screen is",
+                scale(self.scale_of(&screen.name)),
+                &scale(None),
+            )
+        })
+    }
+
+    fn of_the_keyboard(&self) -> impl Iterator<Item = Field> {
         let keyboard = &self.settings.keyboard;
-        let of_the_look = [
-            (
-                "Colours",
-                Field::new(
-                    APPEARANCE,
-                    "Appearance",
-                    "Whether windows are dark or light",
-                    choice(&looks(), self.settings.appearance),
-                    &choice(&looks(), usual.appearance),
-                ),
-            ),
-            (
-                "Wallpaper",
-                Field::new(
-                    PICTURE,
-                    "Picture",
-                    "A PNG, JPEG, WebP or SVG file. Without one there are hills",
-                    Control::Text(
-                        self.settings
-                            .wallpaper
-                            .picture
-                            .as_ref()
-                            .map(|path| path.display().to_string())
-                            .unwrap_or_default(),
-                        "~/Pictures/a.jpg",
-                    ),
-                    &Control::Text(String::new(), "~/Pictures/a.jpg"),
-                ),
-            ),
-            (
-                "Panel",
-                Field::new(
-                    EDGE,
-                    "Place",
-                    "The edge of the screen the panel lies along",
-                    choice(&edges(), self.settings.panel.edge),
-                    &choice(&edges(), usual.panel.edge),
-                ),
-            ),
-        ];
-        let of_the_keyboard = [
+
+        [
             (
                 LAYOUT,
                 "Layout",
@@ -169,37 +415,65 @@ impl Book for SettingsApp {
                 keyboard.options.join(","),
                 "none",
             ),
-        ];
-
-        let look = of_the_look
-            .into_iter()
-            .map(|(group, field)| Field { group, ..field });
-        let screens = self.screens.iter().map(|screen| Field {
-            section: 1,
-            group: "Size",
+        ]
+        .into_iter()
+        .map(|(key, label, about, text, unless)| Field {
+            section: 4,
+            group: "Layout",
             ..Field::new(
-                &format!("{SCALE}{}", screen.name),
-                screen.label,
-                "How large everything on this screen is",
-                scale(self.scale_of(&screen.name)),
-                &scale(None),
+                key,
+                label,
+                about,
+                Control::Text(text, unless),
+                &Control::Text(String::new(), unless),
             )
-        });
-        let keyboard = of_the_keyboard
-            .into_iter()
-            .map(|(key, label, about, text, unless)| Field {
-                section: 2,
-                group: "Layout",
-                ..Field::new(
-                    key,
-                    label,
-                    about,
-                    Control::Text(text, unless),
-                    &Control::Text(String::new(), unless),
-                )
-            });
+        })
+    }
+}
 
-        look.chain(screens).chain(keyboard).collect()
+impl Choices {
+    fn here() -> Self {
+        let fonts = Fonts::default();
+
+        Self {
+            fonts: fonts.families(),
+            fixed_fonts: fonts.fixed_families(),
+            icon_themes: vde_programs::icon_themes(),
+        }
+    }
+}
+
+impl Book for SettingsApp {
+    fn sections(&self) -> Vec<Section> {
+        [
+            (
+                "Appearance",
+                Icon::Look,
+                vec!["Colours", "Wallpaper", "Text", "Icons"],
+            ),
+            ("Panel", Icon::Start, vec!["Place", "Windows", "Parts"]),
+            ("Notifications", Icon::Bell, vec!["Shown"]),
+            ("Screens", Icon::Window, vec!["Size"]),
+            ("Keyboard", Icon::Keys, vec!["Layout"]),
+        ]
+        .into_iter()
+        .map(|(name, icon, groups)| Section {
+            name,
+            icon,
+            groups,
+            head: None,
+        })
+        .collect()
+    }
+
+    fn fields(&self) -> Vec<Field> {
+        self.of_the_look()
+            .into_iter()
+            .chain(self.of_the_panel())
+            .chain(self.of_notifications())
+            .chain(self.of_the_screens())
+            .chain(self.of_the_keyboard())
+            .collect()
     }
 }
 
@@ -279,17 +553,55 @@ fn whole_path(text: &str) -> PathBuf {
     }
 }
 
-const fn looks() -> [(&'static str, Appearance); 2] {
-    [("Dark", Appearance::Dark), ("Light", Appearance::Light)]
+fn with_the_usual(options: &[String]) -> Vec<String> {
+    std::iter::once(USUAL.to_owned())
+        .chain(options.iter().cloned())
+        .collect()
 }
 
-const fn edges() -> [(&'static str, Edge); 4] {
-    [
-        ("Bottom", Edge::Bottom),
-        ("Top", Edge::Top),
-        ("Left", Edge::Left),
-        ("Right", Edge::Right),
-    ]
+fn number(value: u32, (least, most): (u32, u32), unit: &'static str) -> Control {
+    Control::Number(Number {
+        value: value.into(),
+        least: least.into(),
+        most: most.into(),
+        step: 1.0,
+        unit,
+        is_whole: true,
+        is_slid: true,
+        is_said_at_the_end: false,
+    })
+}
+
+fn thickness(value: u32) -> Control {
+    let Control::Number(number) = number(value, (Panel::THINNEST, Panel::THICKEST), "px") else {
+        return Control::switch(false);
+    };
+
+    Control::Number(Number {
+        step: 2.0,
+        is_said_at_the_end: true,
+        ..number
+    })
+}
+
+const fn size_of_text(share: f64) -> Control {
+    Control::Number(Number {
+        value: share,
+        least: Text::SMALLEST,
+        most: Text::LARGEST,
+        step: 0.05,
+        unit: "%",
+        is_whole: false,
+        is_slid: true,
+        is_said_at_the_end: true,
+    })
+}
+
+fn name_of<T: Copy + PartialEq>(options: &[(&'static str, T)], wanted: T) -> &'static str {
+    options
+        .iter()
+        .find(|(_, option)| *option == wanted)
+        .map_or("", |(name, _)| *name)
 }
 
 fn named<T: Copy>(options: &[(&'static str, T)], name: &str) -> Option<T> {
@@ -345,6 +657,7 @@ fn done() -> Result<()> {
 
     Ok(vde_toolkit::run(SettingsApp {
         settings,
+        choices: Choices::here(),
         screens: screens.into_iter().map(Named::of).collect(),
         is_kept: true,
     })?)
@@ -352,19 +665,22 @@ fn done() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use vde_config::Settings;
+    use vde_config::{Part, Settings};
     use vde_theme::Appearance;
     use vde_toolkit::{
         App, Desk,
         widgets::{Asked, Book, Said},
     };
 
-    use super::{APPEARANCE, LAYOUT, Named, OPTIONS, SettingsApp};
+    use super::{
+        APPEARANCE, Choices, FONT, LAYOUT, Named, OPTIONS, PARTS, SECONDS, SettingsApp, USUAL,
+    };
 
     #[test]
     fn a_change_is_worn_at_once_and_can_be_taken_back() {
         let mut app = SettingsApp {
             settings: Settings::default(),
+            choices: Choices::default(),
             screens: vec![Named {
                 name: "DP-1".to_owned(),
                 label: "Screen",
@@ -390,9 +706,38 @@ mod tests {
     }
 
     #[test]
+    fn a_panel_holds_what_is_written_and_the_usual_parts_when_none_is_known() {
+        let mut app = SettingsApp {
+            settings: Settings::default(),
+            choices: Choices::default(),
+            screens: Vec::new(),
+            is_kept: false,
+        };
+        let text = |text: &str| Said::Text(text.to_owned());
+
+        app.change(PARTS, &text("Time, space,windows, nonsense"));
+        app.change(FONT, &text("Inter"));
+        app.change(SECONDS, &Said::Number(12));
+
+        assert_eq!(
+            app.settings.panel.parts,
+            [Part::Time, Part::Space, Part::Windows]
+        );
+        assert_eq!(app.settings.text.font.as_deref(), Some("Inter"));
+        assert_eq!(app.settings.notifications.seconds, 12);
+
+        app.change(PARTS, &text("nonsense"));
+        app.change(FONT, &text(USUAL));
+        app.change(SECONDS, &Said::AsMade);
+
+        assert_eq!(app.settings, Settings::default());
+    }
+
+    #[test]
     fn a_screen_and_the_keyboard_are_set_and_taken_back() {
         let mut app = SettingsApp {
             settings: Settings::default(),
+            choices: Choices::default(),
             screens: Vec::new(),
             is_kept: false,
         };

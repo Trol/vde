@@ -8,7 +8,7 @@ use std::{
 
 use parking_lot::Mutex;
 use vde_core::{Point, Rect, Seen, Size, Turned};
-use vde_text::{Family, Fonts, GlyphId, Shape, Voice};
+use vde_text::{Family, Fonts, GlyphId, Shape, Voice, Writing};
 use vde_vk::{Pipelines, Texture};
 use vde_widgets::{Icon, Letters as Metrics, Measure, Ruler, Size as Written};
 
@@ -193,6 +193,10 @@ impl Letters {
 
     pub fn fonts(&self) -> &Arc<Mutex<Fonts>> {
         self.fonts.get_or_init(Arc::default)
+    }
+
+    pub fn write_with(&self, writing: &Writing) -> bool {
+        self.fonts().lock().write_with(writing)
     }
 
     pub fn measure(&self, scale: f32) -> Measure {

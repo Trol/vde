@@ -114,15 +114,15 @@ impl<A: App> Face<A> {
             }
             Some(Over::Question(_)) => {}
 
+            None | Some(Over::Leaf(_)) if let Some(wheeled) = wheeled => {
+                self.wheel(&wheeled, by, now);
+            }
+
             None if is_a_book => {
                 self.with_the_panel(|panel, around| panel.scroll(by, at, is_by_hand, around));
             }
 
-            None if let Some(wheeled) = wheeled => {
-                self.wheel(&wheeled, by, now);
-            }
-
-            None => {
+            None | Some(Over::Leaf(_)) => {
                 self.unscrolled += by;
 
                 let whole = self.unscrolled.trunc();
@@ -134,7 +134,7 @@ impl<A: App> Face<A> {
     }
 
     fn wheeled(&self) -> Option<Turned<A::Message, i32>> {
-        let (x, y) = self.pointed.filter(|_| self.over.is_none())?;
+        let (x, y) = self.pointed.filter(|_| !self.is_covered())?;
 
         self.page.at(x, y)?.wheeled.clone()
     }
@@ -178,10 +178,12 @@ impl<A: App> Face<A> {
                 self.is_stale |= palette.point(x, y, &room, &self.measure);
             }
 
+            (Some(Over::Leaf(_)), _) => self.is_stale |= self.under() != before,
             (Some(_), _) => {}
 
             (None, at) => {
                 self.is_stale |= self.under() != before;
+                self.hint_at(now);
 
                 if self.is_a_book() {
                     self.is_stale |=
@@ -304,6 +306,7 @@ impl<A: App> Face<A> {
     pub fn press(&mut self, button: PointerButton, at: u32, now: Instant) {
         self.settle(now);
         self.speed = None;
+        self.hint = None;
         self.is_stale = true;
 
         let Some((x, y)) = self.pointed else {
@@ -343,6 +346,17 @@ impl<A: App> Face<A> {
 
         let picked = match &mut self.over {
             None => return false,
+
+            Some(Over::Leaf(_)) => {
+                let is_within = self.page.view.holds(x, y);
+
+                if !is_within {
+                    self.leave_what_is_raised();
+                }
+
+                return !is_within;
+            }
+
             Some(Over::Menu(menu)) => menu.pressed(x, y, for_menus, &self.measure),
 
             Some(Over::Palette(palette)) if button == PointerButton::Left => {
@@ -466,6 +480,15 @@ impl<A: App> Face<A> {
             return;
         };
         let who = target.who;
+        let opens = matches!(target.deed, Deed::OpenTheMenu | Deed::Raise(_));
+
+        if button == PointerButton::Left && opens && self.has_just_closed(who, now) {
+            return;
+        }
+
+        let Some(target) = self.page.of(who) else {
+            return;
+        };
 
         match (button, &target.deed) {
             (PointerButton::Right, _) => {
@@ -508,8 +531,9 @@ impl<A: App> Face<A> {
             .of(who)
             .and_then(|target| Menu::of(target.menu.as_ref()?(), at));
 
-        self.menus += 1;
-        self.menu_within = None;
+        self.begin_to_rise();
+        self.menu_of = Some(who);
+        self.menu_beside = None;
         self.over = menu.map(|menu| {
             Over::Menu(if is_led_by_keys {
                 menu.led_by_keys()
@@ -571,6 +595,19 @@ impl<A: App> Face<A> {
         match self.deed(who) {
             Some(Deed::Say(means)) => self.say(means, now),
 
+            Some(Deed::OpenTheMenu) => {
+                if let Some(rect) = self.page.of(who).map(|target| target.rect) {
+                    self.open_the_menu(who, (rect.x, rect.bottom()), self.is_led_by_keys);
+                    self.menu_beside = Some(self.beside(rect));
+                }
+            }
+
+            Some(Deed::Raise(leaf)) => {
+                if let Some(rect) = self.page.of(who).map(|target| target.rect) {
+                    self.raise_a_leaf(leaf, who, self.beside(rect));
+                }
+            }
+
             Some(Deed::Choose {
                 means,
                 chosen,
@@ -607,7 +644,7 @@ impl<A: App> Face<A> {
             return PointerShape::Arrow;
         };
 
-        if self.over.is_some() {
+        if self.is_covered() {
             return PointerShape::Arrow;
         }
 

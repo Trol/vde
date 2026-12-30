@@ -1,4 +1,5 @@
 mod pointing;
+mod rising;
 mod typing;
 
 use std::{
@@ -15,6 +16,8 @@ use vde_widgets::{
     Question, Rect, Room, Seen, Shape, Sketch, TabId, TextField, Tiles,
 };
 
+pub use self::rising::Rise;
+use self::rising::{Hint, Open};
 use crate::{
     app::{App, Asking, Place, TabAsked},
     desk::{Desk, Wish},
@@ -30,6 +33,7 @@ enum Over<M> {
     Menu(Menu<M>),
     Question(Question<M>),
     Palette(Palette<M>),
+    Leaf(Box<Open<M>>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,7 +82,11 @@ pub struct Face<A: App> {
     panel: Option<Panel>,
     over: Option<Over<A::Message>>,
     menus: u64,
-    menu_within: Option<Rect>,
+    menu_of: Option<u64>,
+    menu_beside: Option<Rect>,
+    put: Option<Rect>,
+    has_closed: Option<(u64, Instant)>,
+    hint: Option<Hint>,
     message: Option<Message>,
     fields: Fields,
     was_there: Vec<u64>,
@@ -135,7 +143,11 @@ impl<A: App> Face<A> {
             panel: None,
             over: None,
             menus: 0,
-            menu_within: None,
+            menu_of: None,
+            menu_beside: None,
+            put: None,
+            has_closed: None,
+            hint: None,
             message: None,
             fields: Fields::new(),
             was_there: Vec::new(),
@@ -170,46 +182,18 @@ impl<A: App> Face<A> {
         self.is_stale || self.is_unseen
     }
 
-    pub const fn has_news_of_the_menu(&self) -> bool {
+    pub const fn has_news_of_what_is_raised(&self) -> bool {
         self.is_stale || self.is_risen_unseen
     }
 
-    pub const fn menu_is_seen(&mut self) {
+    pub const fn what_is_raised_is_seen(&mut self) {
         self.is_risen_unseen = false;
     }
 
-    pub fn menu_to_raise(&self) -> Option<(u64, Rect)> {
-        match &self.over {
-            Some(Over::Menu(menu)) if self.raises_menus => {
-                Some((self.menus, menu.card(self.room_for_menus(), &self.measure)))
-            }
+    const fn held(&self) -> Option<u64> {
+        match self.holding {
+            Some(Holding::Target(who) | Holding::Slider(who)) => Some(who),
             _ => None,
-        }
-    }
-
-    pub fn menu_is_put(&mut self, card: Rect) {
-        self.menu_within = Some(Menu::<A::Message>::window_for(card, &self.measure));
-        self.is_stale = true;
-        self.is_risen_unseen = true;
-    }
-
-    pub fn close_the_menu(&mut self) {
-        if self
-            .over
-            .take_if(|over| matches!(over, Over::Menu(_)))
-            .is_some()
-        {
-            self.is_stale = true;
-        }
-    }
-
-    const fn room_for_menus(&self) -> Rect {
-        const FAR: f32 = 1e5;
-
-        match self.menu_within {
-            Some(within) => within,
-            None if self.raises_menus => Rect::new(-FAR, -FAR, 2.0 * FAR, 2.0 * FAR),
-            None => self.room.window,
         }
     }
 
@@ -270,7 +254,10 @@ impl<A: App> Face<A> {
         let moving = (self.changing.is_some() || self.speed.is_some()).then_some(now);
         let said = self.message.as_ref().map(|message| message.until);
 
-        [moving, said, self.steps_at].into_iter().flatten().min()
+        [moving, said, self.steps_at, self.hint_due()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     pub fn go_on(&mut self, now: Instant) {
@@ -290,6 +277,7 @@ impl<A: App> Face<A> {
             self.is_stale = true;
         }
 
+        self.show_the_hint(now);
         self.coast(now);
         self.step_on(now);
     }
@@ -321,6 +309,12 @@ impl<A: App> Face<A> {
 
         if std::mem::take(&mut self.desk.shows_the_commands) {
             self.show_the_commands();
+        }
+
+        self.turn_the_leaf_over();
+
+        if std::mem::take(&mut self.desk.leaves_the_leaf) {
+            self.leave_what_is_raised();
         }
 
         if let Some(Over::Palette(palette)) = &mut self.over
@@ -492,8 +486,12 @@ impl<A: App> Face<A> {
     fn take_the_fields(&mut self) {
         let mut there = Vec::new();
         let mut taking = None;
+        let view = match &self.over {
+            Some(Over::Leaf(open)) => &open.leaf.view,
+            _ => &self.view,
+        };
 
-        self.view.each_typing(&mut |typing| {
+        view.each_typing(&mut |typing| {
             let field = self.fields.entry(typing.key.clone()).or_default();
 
             if field.text != typing.text {
@@ -520,14 +518,19 @@ impl<A: App> Face<A> {
 
         let wear = self.worn(now);
         let is_covered = self.over.is_some();
+        let scrolled = match &self.over {
+            Some(Over::Leaf(open)) => open.scrolled_below(),
+            _ => self.scrolled,
+        };
         let pointed = self.pointed.filter(|_| !is_covered);
         let part = self.part_shown().filter(|_| !is_covered);
         let look = self.look();
         let window = self.room.window;
 
-        let mut on = Sketch::new(&wear, &self.measure);
+        let (measure, composing) = (self.measure.clone(), self.composing.clone());
+        let mut on = Sketch::new(&wear, &measure);
 
-        on.composing = &self.composing;
+        on.composing = &composing;
 
         if !self.is_see_through() {
             on.fill(window, wear.ground, 0.0);
@@ -543,10 +546,10 @@ impl<A: App> Face<A> {
                 &mut on,
             );
         } else {
-            self.page = Page::drawn(
+            let page = Page::drawn(
                 &self.view,
                 self.room.body,
-                self.scrolled,
+                scrolled,
                 &Look {
                     around: around(self.app.place()),
                     is_in_the_middle: matches!(
@@ -559,15 +562,16 @@ impl<A: App> Face<A> {
                     pointed,
                     focused: self.focused.filter(|_| !is_covered),
                     is_led_by_keys: self.is_led_by_keys,
-                    held: match self.holding {
-                        Some(Holding::Target(who) | Holding::Slider(who)) => Some(who),
-                        _ => None,
-                    },
+                    held: self.held().filter(|_| !is_covered),
                     fields: &self.fields,
                 },
                 &mut on,
             );
-            self.scrolled = self.page.scrolled;
+
+            if !self.has_a_leaf() {
+                self.scrolled = page.scrolled;
+                self.page = page;
+            }
         }
 
         if let Place::Panel { edge, .. } = self.app.place() {
@@ -584,11 +588,13 @@ impl<A: App> Face<A> {
         }
 
         match &self.over {
-            Some(Over::Menu(_)) if self.raises_menus => {}
-            Some(Over::Menu(menu)) => menu.draw(window, &mut on),
+            Some(Over::Menu(_) | Over::Leaf(_)) | None => {}
             Some(Over::Question(question)) => question.draw(&self.room, &mut on),
             Some(Over::Palette(palette)) => palette.draw(&self.room, &mut on),
-            None => {}
+        }
+
+        if !self.raises_menus {
+            self.draw_what_is_raised(&mut on);
         }
 
         if let Some(message) = &self.message {
@@ -610,12 +616,16 @@ impl<A: App> Face<A> {
         self.is_unseen |= on.shapes != self.shapes;
         self.shapes = on.shapes;
 
-        if let Some(Over::Menu(menu)) = self.over.as_ref().filter(|_| self.raises_menus) {
-            let mut on = Sketch::new(&wear, &self.measure);
+        if self.to_raise().is_some() {
+            let measure = self.measure.clone();
+            let composing = std::mem::take(&mut self.composing);
+            let mut on = Sketch::new(&wear, &measure);
 
-            menu.draw(self.room_for_menus(), &mut on);
+            on.composing = &composing;
+            self.draw_what_is_raised(&mut on);
             self.is_risen_unseen |= on.shapes != self.risen;
             self.risen = on.shapes;
+            self.composing = composing;
         }
     }
 

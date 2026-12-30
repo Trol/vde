@@ -51,16 +51,71 @@ impl Status {
         }
     }
 
-    pub fn signs(&self) -> Vec<Element<Message>> {
+    pub fn signs(&self, are_brief: bool) -> Vec<Element<Message>> {
         [
-            self.network.as_ref().map(sign_of_the_network),
-            self.sound.map(sign_of_the_sound),
-            self.battery.map(sign_of_the_battery),
+            self.network
+                .as_ref()
+                .map(|network| (sign_of_the_network(network), told_of_the_network(network))),
+            self.sound
+                .map(|sound| (sign_of_the_sound(sound), told_of_the_sound(sound))),
+            self.battery
+                .map(|battery| (sign_of_the_battery(battery), told_of_the_battery(battery))),
         ]
         .into_iter()
         .flatten()
-        .map(Element::Sign)
+        .map(|(sign, told)| {
+            let text = if are_brief { String::new() } else { sign.text };
+
+            Element::Sign(Sign { text, ..sign }).told(told)
+        })
         .collect()
+    }
+}
+
+fn told_of_the_network(network: &Network) -> String {
+    let is_named = !network.name.is_empty();
+
+    match network.link {
+        Link::Cut => "No network".to_owned(),
+        Link::Joining if is_named => format!("Joining {}", network.name),
+        Link::Joining => "Joining a network".to_owned(),
+        Link::Wired | Link::Wireless { .. } => {
+            let name = if is_named { &network.name } else { "Network" };
+
+            if network.reaches_the_internet {
+                name.to_owned()
+            } else {
+                format!("{name}, without the internet")
+            }
+        }
+    }
+}
+
+fn told_of_the_sound(sound: Sound) -> String {
+    let share = percent(sound.share);
+
+    if sound.is_muted {
+        format!("Sound {share}, muted")
+    } else {
+        format!("Sound {share}")
+    }
+}
+
+fn told_of_the_battery(battery: Battery) -> String {
+    const MINUTE: u64 = 60;
+
+    let share = percent(battery.share);
+    let lasts = battery.lasts.map(|lasts| {
+        let minutes = lasts.as_secs() / MINUTE;
+
+        format!("{}:{:02}", minutes / MINUTE, minutes % MINUTE)
+    });
+
+    match (battery.power, lasts) {
+        (Power::Drains, Some(lasts)) => format!("Battery {share}, {lasts} left"),
+        (Power::Fills, Some(lasts)) => format!("Battery {share}, full in {lasts}"),
+        (Power::Fills, None) => format!("Battery {share}, charging"),
+        _ => format!("Battery {share}"),
     }
 }
 

@@ -31,10 +31,21 @@ impl<A: App> Face<A> {
     }
 
     fn type_over(&mut self, event: &KeyEvent, now: Instant) -> bool {
-        let window = self.room.window;
+        let window = self.room_for_menus();
 
         let picked = match &mut self.over {
             None => return false,
+
+            Some(Over::Leaf(_)) => {
+                let leaves = event.key == Key::Escape;
+
+                if leaves {
+                    self.leave_what_is_raised();
+                }
+
+                return leaves;
+            }
+
             Some(Over::Menu(menu)) => menu.typed(event, window, &self.measure),
 
             Some(Over::Palette(_)) if is_pasting(event) => {
@@ -132,7 +143,7 @@ impl<A: App> Face<A> {
         };
         let mut told = None;
 
-        self.view.each_typing(&mut |typing| {
+        self.view_in_use().each_typing(&mut |typing| {
             if typing.key == key {
                 told = Some(typing.text.clone());
             }
@@ -216,8 +227,11 @@ impl<A: App> Face<A> {
 
             (Some(_), Key::Menu) => self.open_a_menu_at(who),
             (Some(_), Key::Function(10)) if held == Modifiers::SHIFT => self.open_a_menu_at(who),
-            (Some(Deed::Say(means)), Key::Letter(' ')) => self.say(means, now),
-            (Some(Deed::Say(means)), key) if is_enter(key) => self.say(means, now),
+            (Some(Deed::Say(_) | Deed::OpenTheMenu | Deed::Raise(_)), key)
+                if is_enter(key) || key == Key::Letter(' ') =>
+            {
+                self.do_the_deed(who, now);
+            }
             _ => {}
         }
     }
@@ -240,7 +254,7 @@ impl<A: App> Face<A> {
             return;
         }
 
-        if self.over.is_some() {
+        if self.is_covered() {
             return;
         }
 

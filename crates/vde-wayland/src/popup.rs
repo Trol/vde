@@ -1,6 +1,6 @@
-use vde_core::{Rect, Size};
+use vde_core::{Edge, Rect, Size};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, delegate_noop,
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     protocol::{wl_seat::WlSeat, wl_surface::WlSurface},
 };
 use wayland_protocols::xdg::shell::client::{
@@ -15,13 +15,16 @@ use crate::{Event, state::State, station::Frame};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spot {
     pub beside: Rect,
+    pub toward: Option<Edge>,
     pub size: Size,
+    pub takes_the_keys: bool,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Raised {
     pub shell: XdgSurface,
     pub popup: XdgPopup,
+    base: XdgWmBase,
 }
 
 impl Spot {
@@ -33,20 +36,7 @@ impl Spot {
         queue: &QueueHandle<State>,
     ) -> Raised {
         let shell = base.get_xdg_surface(surface, queue, ());
-        let positioner = base.create_positioner(queue, ());
-        let Self { beside, size } = self;
-
-        positioner.set_size(size.width.max(1), size.height.max(1));
-        positioner.set_anchor_rect(
-            beside.origin.x,
-            beside.origin.y,
-            beside.size.width.max(1),
-            beside.size.height.max(1),
-        );
-        positioner.set_anchor(Anchor::BottomLeft);
-        positioner.set_gravity(Gravity::BottomRight);
-        positioner.set_constraint_adjustment(ConstraintAdjustment::all());
-
+        let positioner = self.positioner(base, queue);
         let parent = match of {
             Frame::Window(window) => Some(window),
             Frame::Popup(raised) => Some(&raised.shell),
@@ -58,9 +48,54 @@ impl Spot {
             part.get_popup(&popup);
         }
 
-        popup.grab(seat, pressed);
+        if self.takes_the_keys {
+            popup.grab(seat, pressed);
+        }
+
         positioner.destroy();
-        Raised { shell, popup }
+        Raised {
+            shell,
+            popup,
+            base: base.clone(),
+        }
+    }
+
+    pub(crate) fn taken_anew(self, raised: &Raised, queue: &QueueHandle<State>) {
+        if raised.popup.version() >= xdg_popup::REQ_REPOSITION_SINCE {
+            let positioner = self.positioner(&raised.base, queue);
+
+            raised.popup.reposition(&positioner, 0);
+            positioner.destroy();
+        }
+    }
+
+    fn positioner(self, base: &XdgWmBase, queue: &QueueHandle<State>) -> XdgPositioner {
+        let positioner = base.create_positioner(queue, ());
+        let Self {
+            beside,
+            toward,
+            size,
+            ..
+        } = self;
+        let (anchor, gravity) = match toward {
+            None => (Anchor::BottomLeft, Gravity::BottomRight),
+            Some(Edge::Top) => (Anchor::Top, Gravity::Top),
+            Some(Edge::Bottom) => (Anchor::Bottom, Gravity::Bottom),
+            Some(Edge::Left) => (Anchor::Left, Gravity::Left),
+            Some(Edge::Right) => (Anchor::Right, Gravity::Right),
+        };
+
+        positioner.set_size(size.width.max(1), size.height.max(1));
+        positioner.set_anchor_rect(
+            beside.origin.x,
+            beside.origin.y,
+            beside.size.width.max(1),
+            beside.size.height.max(1),
+        );
+        positioner.set_anchor(anchor);
+        positioner.set_gravity(gravity);
+        positioner.set_constraint_adjustment(ConstraintAdjustment::all());
+        positioner
     }
 }
 

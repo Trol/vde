@@ -112,6 +112,10 @@ impl Server {
                 .ok(),
         };
 
+        server
+            .wayland
+            .shell
+            .put_notices_in(server.settings.notifications.corner);
         server.needs_a_screen()?;
         server.tell_screens();
         server.offer_the_gpu()?;
@@ -368,6 +372,10 @@ impl Server {
                 .type_with(keys_of(&settings))
                 .map_err(|source| Error::Clients { source })?;
         }
+
+        self.wayland
+            .shell
+            .put_notices_in(settings.notifications.corner);
 
         if settings.screens != self.settings.screens {
             self.tell_screens();

@@ -1,3 +1,4 @@
+use vde_config::Corner;
 use vde_core::{Edge, Point, Rect, Scale, Size};
 use vde_protocol::server::{
     vde_shell_surface_v1::{self, VdeShellSurfaceV1},
@@ -173,6 +174,11 @@ impl ShellPart {
 }
 
 impl Shell {
+    pub fn put_notices_in(&mut self, corner: Corner) {
+        self.is_stale |= corner != self.corner;
+        self.corner = corner;
+    }
+
     pub(super) fn free_on(&self, screen: &Screen) -> Rect {
         self.parts
             .iter()
@@ -294,10 +300,7 @@ impl Shell {
 
         Some(match part.station {
             Station::Overlay => centred(size, area),
-            Station::Notices => Point {
-                x: area.right() - size.width,
-                ..area.origin
-            },
+            Station::Notices => in_the_corner(self.corner, size, area),
             Station::Wallpaper | Station::Panel { .. } => area.origin,
 
             Station::Layered(layered) => {
@@ -531,6 +534,23 @@ fn along(free: Rect, edge: Edge, thickness: i32) -> Rect {
     };
 
     Rect { origin, size }
+}
+
+fn in_the_corner(corner: Corner, size: Size, area: Rect) -> Point {
+    let middle = centred(size, area);
+    let (right, bottom) = (area.right() - size.width, area.bottom() - size.height);
+
+    Point {
+        x: match corner {
+            Corner::TopLeft | Corner::BottomLeft => area.origin.x,
+            Corner::Top | Corner::Bottom => middle.x,
+            Corner::TopRight | Corner::BottomRight => right,
+        },
+        y: match corner {
+            Corner::TopLeft | Corner::Top | Corner::TopRight => area.origin.y,
+            Corner::BottomLeft | Corner::Bottom | Corner::BottomRight => bottom.max(area.origin.y),
+        },
+    }
 }
 
 const fn centred(size: Size, within: Rect) -> Point {

@@ -10,7 +10,7 @@ use vde_widgets::{Asked, Book, Entry, Icon, TabId, Tabs};
 use crate::{
     desk::Desk,
     desktop::Desktop,
-    element::Element,
+    element::{Element, Leaf},
     error::{Error, Result},
     window::{Ended, Window},
 };
@@ -69,6 +69,10 @@ pub trait App {
     fn view(&self) -> Element<Self::Message>;
 
     fn update(&mut self, message: Self::Message, desk: &mut Desk<Self::Message>);
+
+    fn leaf(&self, _name: &str) -> Option<Leaf<Self::Message>> {
+        None
+    }
 
     fn page(&self) -> String {
         String::new()

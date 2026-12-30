@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use vde_core::Edge;
 use vde_theme::Appearance;
 
@@ -37,11 +37,70 @@ enum EdgeName {
     Right,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Buttons {
+    #[default]
+    Names,
+    Icons,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Part {
+    Start,
+    Windows,
+    Space,
+    Signs,
+    Day,
+    Time,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Corner {
+    TopLeft,
+    Top,
+    #[default]
+    TopRight,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Panel {
     #[serde(with = "EdgeName")]
     pub edge: Edge,
+    pub thickness: u32,
+    pub buttons: Buttons,
+    #[serde(rename = "stacked")]
+    pub is_stacked: bool,
+    pub pinned: Vec<String>,
+    pub parts: Vec<Part>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Text {
+    pub font: Option<String>,
+    pub fixed_font: Option<String>,
+    pub size: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Icons {
+    pub theme: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Notifications {
+    pub corner: Corner,
+    pub at_most: u32,
+    pub seconds: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -57,13 +116,72 @@ pub struct Settings {
     pub appearance: Appearance,
     pub keyboard: Keyboard,
     pub screens: BTreeMap<String, Screen>,
+    pub text: Text,
+    pub icons: Icons,
     pub panel: Panel,
     pub wallpaper: Wallpaper,
+    pub notifications: Notifications,
 }
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { edge: Edge::Bottom }
+        Self {
+            edge: Edge::Bottom,
+            thickness: 42,
+            buttons: Buttons::default(),
+            is_stacked: false,
+            pinned: Vec::new(),
+            parts: vec![
+                Part::Start,
+                Part::Windows,
+                Part::Space,
+                Part::Signs,
+                Part::Day,
+                Part::Time,
+            ],
+        }
+    }
+}
+
+impl Panel {
+    pub const THINNEST: u32 = 32;
+    pub const THICKEST: u32 = 96;
+
+    pub fn thick(&self) -> u32 {
+        self.thickness.clamp(Self::THINNEST, Self::THICKEST)
+    }
+}
+
+impl Default for Text {
+    fn default() -> Self {
+        Self {
+            font: None,
+            fixed_font: None,
+            size: 1.0,
+        }
+    }
+}
+
+impl Text {
+    pub const SMALLEST: f64 = 0.7;
+    pub const LARGEST: f64 = 2.0;
+
+    pub fn share(&self) -> f64 {
+        if self.size.is_finite() {
+            self.size.clamp(Self::SMALLEST, Self::LARGEST)
+        } else {
+            1.0
+        }
+    }
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self {
+            corner: Corner::default(),
+            at_most: 5,
+            seconds: 7,
+        }
     }
 }
 
@@ -74,8 +192,11 @@ impl Default for Settings {
             appearance: Appearance::default(),
             keyboard: Keyboard::default(),
             screens: BTreeMap::new(),
+            text: Text::default(),
+            icons: Icons::default(),
             panel: Panel::default(),
             wallpaper: Wallpaper::default(),
+            notifications: Notifications::default(),
         }
     }
 }
@@ -134,7 +255,7 @@ mod tests {
     use vde_core::Edge;
     use vde_theme::Appearance;
 
-    use super::{Settings, VERSION};
+    use super::{Buttons, Panel, Part, Settings, Text, VERSION};
     use crate::Error;
 
     fn parsed(text: &str) -> crate::Result<Settings> {
@@ -177,6 +298,37 @@ mod tests {
 
         assert_eq!(settings.panel.edge, Edge::Left);
         assert!(parsed("[panel]\nedge = \"middle\"").is_err());
+    }
+
+    #[test]
+    fn a_panel_holds_the_parts_it_is_given_in_their_order() {
+        let settings = parsed(
+            "[panel]\nparts = [\"time\", \"space\", \"windows\"]\nbuttons = \"icons\"\nstacked = true\nthickness = 500",
+        )
+        .unwrap();
+
+        assert_eq!(
+            settings.panel.parts,
+            [Part::Time, Part::Space, Part::Windows]
+        );
+        assert_eq!(settings.panel.buttons, Buttons::Icons);
+        assert!(settings.panel.is_stacked);
+        assert_eq!(settings.panel.thick(), Panel::THICKEST);
+    }
+
+    #[test]
+    fn text_is_never_so_small_or_so_large_that_it_cannot_be_read() {
+        let share = |size: &str| {
+            parsed(&format!("[text]\nsize = {size}"))
+                .unwrap()
+                .text
+                .share()
+        };
+
+        assert_eq!(share("1.25"), 1.25);
+        assert_eq!(share("0"), Text::SMALLEST);
+        assert_eq!(share("90"), Text::LARGEST);
+        assert_eq!(share("nan"), 1.0);
     }
 
     #[test]

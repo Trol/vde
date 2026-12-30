@@ -51,10 +51,11 @@ impl Faces {
         self.installed.iter().any(|face| is_of(face, family))
     }
 
-    pub fn families(&self) -> Vec<String> {
+    pub fn families(&self, are_fixed: bool) -> Vec<String> {
         let mut families: Vec<String> = self
             .installed
             .iter()
+            .filter(|face| face.monospaced || !are_fixed)
             .filter_map(|face| Some(face.families.first()?.0.clone()))
             .collect();
 

@@ -4,7 +4,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use toml_edit::{Array, DocumentMut, Item, Table, Value};
+use serde::Serialize;
+use toml_edit::{Array, DocumentMut, Item, Table, Value, ser::ValueSerializer};
 use vde_core::Edge;
 use vde_theme::Appearance;
 
@@ -65,6 +66,51 @@ impl Settings {
                     .then(|| Value::from(name_of_an_edge(self.panel.edge))),
             ),
             (
+                ["panel", "thickness"],
+                unless_usual(&self.panel.thickness, &usual.panel.thickness),
+            ),
+            (
+                ["panel", "buttons"],
+                unless_usual(&self.panel.buttons, &usual.panel.buttons),
+            ),
+            (
+                ["panel", "stacked"],
+                unless_usual(&self.panel.is_stacked, &usual.panel.is_stacked),
+            ),
+            (
+                ["panel", "pinned"],
+                unless_usual(&self.panel.pinned, &usual.panel.pinned),
+            ),
+            (
+                ["panel", "parts"],
+                unless_usual(&self.panel.parts, &usual.panel.parts),
+            ),
+            (["text", "font"], self.text.font.as_deref().and_then(said)),
+            (
+                ["text", "fixed-font"],
+                self.text.fixed_font.as_deref().and_then(said),
+            ),
+            (
+                ["text", "size"],
+                unless_usual(&self.text.size, &usual.text.size),
+            ),
+            (
+                ["icons", "theme"],
+                self.icons.theme.as_deref().and_then(said),
+            ),
+            (
+                ["notifications", "corner"],
+                unless_usual(&self.notifications.corner, &usual.notifications.corner),
+            ),
+            (
+                ["notifications", "at-most"],
+                unless_usual(&self.notifications.at_most, &usual.notifications.at_most),
+            ),
+            (
+                ["notifications", "seconds"],
+                unless_usual(&self.notifications.seconds, &usual.notifications.seconds),
+            ),
+            (
                 ["wallpaper", "picture"],
                 self.wallpaper
                     .picture
@@ -119,6 +165,12 @@ fn table_in<'a>(within: &'a mut Table, name: &str, is_needed: bool) -> Option<&'
     }
 
     item.as_table_mut()
+}
+
+fn unless_usual<T: PartialEq + Serialize>(chosen: &T, usual: &T) -> Option<Value> {
+    (chosen != usual)
+        .then(|| chosen.serialize(ValueSerializer::new()).ok())
+        .flatten()
 }
 
 fn put(table: &mut Table, key: &str, value: Option<Value>) {
@@ -183,7 +235,10 @@ mod tests {
     use vde_core::Edge;
     use vde_theme::Appearance;
 
-    use crate::{Error, Keyboard, Panel, Screen, Settings, Wallpaper};
+    use crate::{
+        Buttons, Corner, Error, Icons, Keyboard, Notifications, Panel, Part, Screen, Settings,
+        Text, Wallpaper,
+    };
 
     struct Folder(PathBuf);
 
@@ -211,7 +266,27 @@ mod tests {
                 options: vec!["ctrl:nocaps".to_owned()],
             },
             screens: BTreeMap::from([("DP-1".to_owned(), Screen { scale: Some(1.5) })]),
-            panel: Panel { edge: Edge::Left },
+            text: Text {
+                font: Some("Inter".to_owned()),
+                fixed_font: Some("Hack".to_owned()),
+                size: 1.25,
+            },
+            icons: Icons {
+                theme: Some("breeze".to_owned()),
+            },
+            panel: Panel {
+                edge: Edge::Left,
+                thickness: 56,
+                buttons: Buttons::Icons,
+                is_stacked: true,
+                pinned: vec!["org.example.Editor".to_owned()],
+                parts: vec![Part::Windows, Part::Space, Part::Time],
+            },
+            notifications: Notifications {
+                corner: Corner::BottomLeft,
+                at_most: 3,
+                seconds: 12,
+            },
             wallpaper: Wallpaper {
                 picture: Some(PathBuf::from("/srv/a picture.png")),
             },

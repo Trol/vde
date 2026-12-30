@@ -79,6 +79,11 @@ pub enum Icon {
     Half,
     Full,
     Fetch,
+    Start,
+    Bell,
+    Power,
+    Bluetooth,
+    Pin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

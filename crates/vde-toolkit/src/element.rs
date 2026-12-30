@@ -47,6 +47,25 @@ pub struct Item<M> {
 }
 
 #[derive(Clone)]
+pub struct Tile<M> {
+    pub name: String,
+    pub icon: Icon,
+    pub picture: Option<Picture>,
+    pub side: f32,
+    pub count: usize,
+    pub is_chosen: bool,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Leaf<M> {
+    pub view: Element<M>,
+    pub wide: f32,
+    pub tallest: f32,
+}
+
+#[derive(Clone)]
 pub struct Sign<M> {
     pub icon: Icon,
     pub text: String,
@@ -102,6 +121,7 @@ pub enum Element<M> {
     Picture(Picture, f32),
     Button(Button<M>),
     Item(Item<M>),
+    Tile(Tile<M>),
     Sign(Sign<M>),
     Setting {
         name: String,
@@ -113,6 +133,9 @@ pub enum Element<M> {
     Several(Way, Vec<Self>),
     Card(Box<Self>),
     AtMost(f32, Box<Self>),
+    Middle(Box<Self>),
+    Told(String, Box<Self>),
+    Raises(&'static str, Box<Self>),
     Spread,
     Parting,
 }
@@ -131,6 +154,7 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Button(button) => named("Button", &button.text),
             Self::Item(item) => named("Item", &item.text),
+            Self::Tile(tile) => named("Tile", &tile.name),
             Self::Sign(sign) => named("Sign", &sign.text),
             Self::Setting { name, .. } => named("Setting", name),
             Self::Typing(typing) => named("Typing", &typing.key),
@@ -144,6 +168,17 @@ impl<M> fmt::Debug for Element<M> {
             Self::AtMost(wide, inner) => formatter
                 .debug_tuple("AtMost")
                 .field(wide)
+                .field(inner)
+                .finish(),
+            Self::Middle(inner) => formatter.debug_tuple("Middle").field(inner).finish(),
+            Self::Told(told, inner) => formatter
+                .debug_tuple("Told")
+                .field(told)
+                .field(inner)
+                .finish(),
+            Self::Raises(name, inner) => formatter
+                .debug_tuple("Raises")
+                .field(name)
                 .field(inner)
                 .finish(),
             Self::Spread => formatter.write_str("Spread"),
@@ -256,11 +291,34 @@ impl<M> Element<M> {
         Self::AtMost(wide, Box::new(inner))
     }
 
+    pub fn middle(inner: Self) -> Self {
+        Self::Middle(Box::new(inner))
+    }
+
+    pub fn told(self, about: impl Into<String>) -> Self {
+        Self::Told(about.into(), Box::new(self))
+    }
+
+    pub fn raises(self, leaf: &'static str) -> Self {
+        Self::Raises(leaf, Box::new(self))
+    }
+
+    pub(crate) fn bare(&self) -> &Self {
+        match self {
+            Self::Told(_, inner) | Self::Raises(_, inner) => inner.bare(),
+            _ => self,
+        }
+    }
+
     pub(crate) fn each_typing(&self, done: &mut impl FnMut(&Typing<M>)) {
         match self {
             Self::Typing(typing) => done(typing),
             Self::Several(_, all) => all.iter().for_each(|element| element.each_typing(done)),
-            Self::Card(inner) | Self::AtMost(_, inner) => inner.each_typing(done),
+            Self::Card(inner)
+            | Self::AtMost(_, inner)
+            | Self::Middle(inner)
+            | Self::Told(_, inner)
+            | Self::Raises(_, inner) => inner.each_typing(done),
             _ => {}
         }
     }

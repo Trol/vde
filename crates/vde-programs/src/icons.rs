@@ -30,6 +30,28 @@ pub struct Icons {
     drawn: HashMap<(String, u32), Option<Picture>>,
 }
 
+#[derive(Debug, Default)]
+pub struct Shelf {
+    kept: Option<(Option<String>, bool, Icons)>,
+}
+
+impl Shelf {
+    pub fn icons(&mut self, theme: Option<&str>, is_on_dark: bool) -> &mut Icons {
+        let kept = self
+            .kept
+            .take_if(|(known, is_dark, _)| known.as_deref() == theme && *is_dark == is_on_dark);
+        let (_, _, icons) = self.kept.insert(kept.unwrap_or_else(|| {
+            (
+                theme.map(str::to_owned),
+                is_on_dark,
+                Icons::of(theme, is_on_dark),
+            )
+        }));
+
+        icons
+    }
+}
+
 impl Fits {
     const fn away_from(self, size: u32) -> u32 {
         if size < self.least {
@@ -41,27 +63,49 @@ impl Fits {
 }
 
 impl Icons {
-    pub fn here(is_on_dark: bool) -> Self {
-        let folders: Vec<PathBuf> = env::home_dir()
-            .map(|home| home.join(".icons"))
-            .into_iter()
-            .chain(of_data().into_iter().map(|folder| folder.join("icons")))
-            .collect();
+    fn of(theme: Option<&str>, is_on_dark: bool) -> Self {
+        let folders = folders_of_themes();
         let loose: Vec<PathBuf> = of_data()
             .into_iter()
             .map(|folder| folder.join("pixmaps"))
             .chain(folders.iter().cloned())
             .collect();
 
-        Self::within(&folders, &loose, is_on_dark)
+        Self::within(&folders, &loose, theme, is_on_dark)
     }
 
-    fn within(folders: &[PathBuf], loose: &[PathBuf], is_on_dark: bool) -> Self {
-        let mut themes: Vec<Theme> = is_on_dark
+    fn within(
+        folders: &[PathBuf],
+        loose: &[PathBuf],
+        chosen: Option<&str>,
+        is_on_dark: bool,
+    ) -> Self {
+        let usual = is_on_dark
             .then_some(ON_DARK)
             .into_iter()
             .chain(USUAL)
-            .chain([FALLBACK])
+            .chain([FALLBACK]);
+        let mut names: Vec<String> = chosen.into_iter().map(str::to_owned).collect();
+        let mut at = 0;
+
+        while let Some(name) = names.get(at) {
+            for from in taken_after(name, folders) {
+                if from != FALLBACK && !names.contains(&from) {
+                    names.push(from);
+                }
+            }
+
+            at += 1;
+        }
+
+        for name in usual {
+            if !names.iter().any(|known| known == name) {
+                names.push(name.to_owned());
+            }
+        }
+
+        let mut themes: Vec<Theme> = names
+            .iter()
             .map(|name| Theme::named(name, folders))
             .collect();
         let mut beside = Theme::default();
@@ -164,6 +208,56 @@ impl Theme {
             }
         }
     }
+}
+
+pub fn icon_themes() -> Vec<String> {
+    let mut names: Vec<String> = folders_of_themes()
+        .iter()
+        .filter_map(|folder| fs::read_dir(folder).ok())
+        .flat_map(|themes| themes.flatten())
+        .filter(|theme| {
+            fs::read_to_string(theme.path().join("index.theme")).is_ok_and(|text| {
+                !folders_in(&text).is_empty() && said_of_the_theme(&text, "Hidden") != Some("true")
+            })
+        })
+        .filter_map(|theme| theme.file_name().into_string().ok())
+        .filter(|name| name != FALLBACK)
+        .collect();
+
+    names.sort_by_cached_key(|name| name.to_lowercase());
+    names.dedup();
+    names
+}
+
+fn folders_of_themes() -> Vec<PathBuf> {
+    env::home_dir()
+        .map(|home| home.join(".icons"))
+        .into_iter()
+        .chain(of_data().into_iter().map(|folder| folder.join("icons")))
+        .collect()
+}
+
+fn taken_after(theme: &str, folders: &[PathBuf]) -> Vec<String> {
+    folders
+        .iter()
+        .find_map(|folder| fs::read_to_string(folder.join(theme).join("index.theme")).ok())
+        .and_then(|text| said_of_the_theme(&text, "Inherits").map(str::to_owned))
+        .unwrap_or_default()
+        .split(',')
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+fn said_of_the_theme<'text>(text: &'text str, key: &str) -> Option<&'text str> {
+    text.lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "[Icon Theme]")
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.split_once('='))
+        .find(|(known, _)| known.trim_end() == key)
+        .map(|(_, value)| value.trim_start())
 }
 
 pub(crate) fn picture_of(path: &Path, size: u32) -> Option<Picture> {
@@ -299,6 +393,7 @@ Type=Scalable
         let icons = Icons::within(
             std::slice::from_ref(&folder.0),
             &[folder.0.join("loose")],
+            None,
             true,
         );
         let found = |name: &str, size: u32| {
@@ -325,9 +420,40 @@ Type=Scalable
     }
 
     #[test]
+    fn a_chosen_theme_comes_first_and_then_those_it_takes_after() {
+        let folder = Folder::new(
+            "chosen",
+            &[
+                "hicolor/scalable/apps/one.svg",
+                "hicolor/scalable/apps/two.svg",
+                "hicolor/scalable/apps/three.svg",
+                "Fine/scalable/apps/one.svg",
+                "Finer/scalable/apps/two.svg",
+            ],
+        );
+        let others = INDEX.split_once("\n\n").unwrap().1;
+
+        for (name, after) in [("Fine", "Finer,hicolor"), ("Finer", "Fine")] {
+            fs::write(
+                folder.0.join(name).join("index.theme"),
+                format!("[Icon Theme]\nName={name}\nInherits={after}\n\n{others}"),
+            )
+            .unwrap();
+        }
+
+        let icons = Icons::within(std::slice::from_ref(&folder.0), &[], Some("Fine"), false);
+
+        for (name, theme) in [("one", "Fine"), ("two", "Finer"), ("three", "hicolor")] {
+            let path = icons.find(name, 48).unwrap();
+
+            assert!(path.starts_with(folder.0.join(theme)), "{}", path.display());
+        }
+    }
+
+    #[test]
     fn an_icon_is_drawn_once_and_as_large_as_it_is_asked_for() {
         let folder = Folder::new("drawn", &["hicolor/scalable/apps/sample.svg"]);
-        let mut icons = Icons::within(std::slice::from_ref(&folder.0), &[], false);
+        let mut icons = Icons::within(std::slice::from_ref(&folder.0), &[], None, false);
 
         let drawn = icons.drawn("sample", 24).unwrap();
 

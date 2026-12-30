@@ -2,11 +2,12 @@ use std::{
     collections::HashMap,
     sync::{Arc, mpsc::Receiver},
     thread,
+    time::Duration,
 };
 
 use parking_lot::Mutex;
 use vde_core::{Picture, Pixels, Size};
-use vde_programs::Icons;
+use vde_programs::Shelf;
 use vde_toolkit::{config::Settings, theme::Appearance};
 use zbus::{Connection, OwnedVariant, block_on, connection::Builder, interface};
 
@@ -25,7 +26,7 @@ type Hints = HashMap<String, OwnedVariant>;
 
 struct Service {
     board: Arc<Board>,
-    icons: Mutex<Option<(bool, Icons)>>,
+    icons: Mutex<Shelf>,
 }
 
 impl Service {
@@ -51,14 +52,13 @@ impl Service {
             return None;
         }
 
-        let is_dark = Settings::load().unwrap_or_default().appearance == Appearance::Dark;
+        let settings = Settings::load().unwrap_or_default();
+        let is_dark = settings.appearance == Appearance::Dark;
         let mut icons = self.icons.lock();
-        let (_, icons) = match icons.take_if(|(of_the_dark, _)| *of_the_dark == is_dark) {
-            Some(known) => icons.insert(known),
-            None => icons.insert((is_dark, Icons::here(is_dark))),
-        };
 
-        icons.drawn(name, SIDE)
+        icons
+            .icons(settings.icons.theme.as_deref(), is_dark)
+            .drawn(name, SIDE)
     }
 }
 
@@ -93,7 +93,7 @@ impl Service {
         };
         let (id, edition) = self.board.pin(notice, replaces_id);
 
-        if let Some(lasts) = urgency.lasts(expire_timeout) {
+        if let Some(lasts) = urgency.lasts(expire_timeout, usual_time()) {
             let board = Arc::clone(&self.board);
 
             thread::spawn(move || {
@@ -108,6 +108,12 @@ impl Service {
     fn close_notification(&self, id: u32) {
         self.board.close(id, Why::Withdrawn);
     }
+}
+
+fn usual_time() -> Option<Duration> {
+    let seconds = Settings::load().unwrap_or_default().notifications.seconds;
+
+    (seconds > 0).then(|| Duration::from_secs(seconds.into()))
 }
 
 pub fn offered(board: &Arc<Board>, said: Receiver<Said>) -> Result<()> {
@@ -125,7 +131,7 @@ fn served<'a>(builder: Builder<'a>, board: &Arc<Board>) -> Builder<'a> {
         PLACE,
         Service {
             board: Arc::clone(board),
-            icons: Mutex::new(None),
+            icons: Mutex::default(),
         },
     )
 }

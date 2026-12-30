@@ -15,7 +15,7 @@ use super::Face;
 use crate::{
     app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
-    element::{Element, Item, Setting, Sign, Tone},
+    element::{Element, Item, Leaf, Setting, Sign, Tile, Tone},
     extent::Extent,
     page::Deed,
 };
@@ -848,4 +848,169 @@ fn an_overlay_shows_nothing_but_its_commands_and_goes_with_them() {
 
     assert!(face.app.taken.is_empty());
     assert_eq!(face.wishes(), [Wish::Close]);
+}
+
+#[derive(Default)]
+struct Shelf {
+    said: Vec<u8>,
+}
+
+impl App for Shelf {
+    type Message = u8;
+
+    fn title(&self) -> String {
+        "Bar".to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Panel {
+            edge: Edge::Bottom,
+            thickness: 42,
+        }
+    }
+
+    fn view(&self) -> Element<u8> {
+        let tile = |name: &str, menu: Option<crate::element::Menus<u8>>| {
+            Element::Tile(Tile {
+                name: name.to_owned(),
+                icon: Icon::Window,
+                picture: None,
+                side: 34.0,
+                count: 2,
+                is_chosen: false,
+                means: None,
+                menu,
+            })
+        };
+        let menu = || {
+            vec![vec![Entry {
+                means: 7,
+                icon: Icon::Window,
+                text: "A window".to_owned(),
+                about: String::new(),
+                chords: Vec::new(),
+                marked: None,
+            }]]
+        };
+
+        Element::row(vec![
+            tile("Stack", Some(Rc::new(menu))),
+            tile("Leaf", None).raises("more"),
+        ])
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<u8>> {
+        (name == "more" && self.said.len() < 2).then(|| Leaf {
+            view: Element::column(vec![Element::button("Say", 1), Element::button("End", 2)]),
+            wide: 200.0,
+            tallest: 300.0,
+        })
+    }
+
+    fn update(&mut self, message: u8, _: &mut Desk<u8>) {
+        self.said.push(message);
+    }
+}
+
+fn shelf() -> (Face<Shelf>, Instant) {
+    let mut face = Face::new(
+        Shelf::default(),
+        Appearance::Dark,
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+
+    face.raises_menus = true;
+    face.fits(
+        Extent {
+            width: 800,
+            height: 42,
+            is_see_through: false,
+            states: States {
+                is_full_screen: true,
+                ..States::default()
+            },
+            ..face.extent
+        },
+        None,
+    );
+    (face, Instant::now())
+}
+
+fn press_and_release(face: &mut Face<Shelf>, (x, y): (f64, f64), now: Instant) {
+    face.point(Pointed::Moved { x, y }, now);
+    face.point(
+        Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 0,
+        },
+        now,
+    );
+    face.point(
+        Pointed::Released {
+            button: PointerButton::Left,
+        },
+        now,
+    );
+}
+
+#[test]
+fn a_stack_opens_its_menu_when_pressed_and_closes_it_when_pressed_again() {
+    let (mut face, now) = shelf();
+    let stack = (25.0, 20.0);
+
+    press_and_release(&mut face, stack, now);
+
+    let rise = face.to_raise().unwrap();
+
+    assert!(rise.takes_the_keys);
+    assert_eq!(rise.beside.unwrap().1, Edge::Top);
+
+    face.close_what_is_raised(now);
+    press_and_release(&mut face, stack, now);
+    assert_eq!(face.to_raise(), None);
+
+    press_and_release(&mut face, stack, now + Duration::from_secs(1));
+    assert!(face.to_raise().is_some());
+}
+
+#[test]
+fn what_is_on_a_leaf_is_pressed_where_the_leaf_is_put_and_it_goes_once_it_has_no_view() {
+    let (mut face, now) = shelf();
+
+    press_and_release(&mut face, (60.0, 20.0), now);
+
+    let rise = face.to_raise().unwrap();
+
+    face.is_put(Rect::new(40.0, -200.0, rise.card.width, rise.card.height));
+    press_and_release(&mut face, (60.0, -175.0), now);
+    assert_eq!(face.app.said, [1]);
+    assert!(face.to_raise().is_some());
+
+    press_and_release(&mut face, (60.0, -175.0), now);
+    assert_eq!(face.app.said, [1, 1]);
+    assert_eq!(face.to_raise(), None);
+}
+
+#[test]
+fn what_a_tile_is_called_is_told_after_a_while_and_at_once_beside_it() {
+    let (mut face, now) = shelf();
+
+    face.point(Pointed::Moved { x: 25.0, y: 20.0 }, now);
+    assert_eq!(face.to_raise(), None);
+
+    let due = face.until(now).unwrap();
+
+    face.go_on(due);
+
+    let first = face.to_raise().unwrap();
+
+    assert!(!first.takes_the_keys);
+    face.point(Pointed::Moved { x: 60.0, y: 20.0 }, due);
+
+    let second = face.to_raise().unwrap();
+
+    assert_ne!(first.number, second.number);
+    face.point(Pointed::Left, due);
+    assert_eq!(face.to_raise(), None);
 }

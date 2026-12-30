@@ -4,7 +4,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use vde_render::{Framed, Renderer};
+use vde_config::{Settings, Text};
+use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
     Clipboard, Configured, Event, Margins, Pointed, PointerButton, PointerShape, Shown, Source,
     Touched,
@@ -63,6 +64,11 @@ impl<A: App> Window<A> {
 
         let format = Sheets::format_for(&wire)?;
         let desk = Desk::woken_by(Some(wire.waker()));
+
+        renderer
+            .letters()
+            .write_with(&writing_of(&desktop.settings()));
+
         let mut face = Face::new(
             app,
             desktop.settings().appearance,
@@ -100,6 +106,15 @@ impl<A: App> Window<A> {
     }
 
     fn do_as_the_desktop(&mut self) {
+        let writing = writing_of(&self.desktop.settings());
+
+        if self.renderer.letters().write_with(&writing) {
+            let extent = self.face.extent;
+            let measure = self.renderer.letters().measure(extent.factor());
+
+            self.face.fits(extent, Some(measure));
+        }
+
         self.face
             .is_settled(&self.desktop.settings(), Instant::now());
         self.face.looks(self.desktop.looks(), Instant::now());
@@ -116,7 +131,7 @@ impl<A: App> Window<A> {
 
             self.face.go_on(now);
             self.do_what_is_wished();
-            self.raise_the_menu()?;
+            self.raise_what_is_open()?;
             self.draw(now)?;
             self.stage.show();
 
@@ -177,17 +192,18 @@ impl<A: App> Window<A> {
         Ok(())
     }
 
-    fn raise_the_menu(&mut self) -> Result<()> {
-        let menu = self.face.menu_to_raise();
+    fn raise_what_is_open(&mut self) -> Result<()> {
+        let rise = self.face.to_raise();
 
-        if let Some(raised) = &self.raised
-            && menu.is_none_or(|(number, _)| !raised.is_of(number))
-        {
-            self.raised = None;
-        }
+        self.raised
+            .take_if(|raised| rise.is_none_or(|rise| !raised.is_of(rise.number)));
 
-        if let (None, Some(menu)) = (&self.raised, menu) {
-            self.raised = Some(Raised::over(&mut self.face, menu, &self.wire, self.format)?);
+        match (&mut self.raised, rise) {
+            (Some(raised), Some(rise)) => raised.follow(rise, self.face.extent.factor()),
+            (None, Some(rise)) => {
+                self.raised = Some(Raised::over(&mut self.face, rise, &self.wire, self.format)?);
+            }
+            _ => {}
         }
 
         Ok(())
@@ -219,12 +235,12 @@ impl<A: App> Window<A> {
 
         if let Some(raised) = &mut self.raised
             && raised.stage.can_draw()
-            && (self.face.has_news_of_the_menu() || raised.stage.moves_by(now))
+            && (self.face.has_news_of_what_is_raised() || raised.stage.moves_by(now))
         {
             self.face.settle(now);
 
             if raised.draw(&self.face, &self.renderer, now)? {
-                self.face.menu_is_seen();
+                self.face.what_is_raised_is_seen();
             }
         }
 
@@ -471,5 +487,17 @@ impl<A: App> Window<A> {
             self.wire.set_title(&title);
             self.title = title;
         }
+    }
+}
+
+fn writing_of(settings: &Settings) -> Writing {
+    let Text {
+        font, fixed_font, ..
+    } = &settings.text;
+
+    Writing {
+        font: font.clone(),
+        fixed_font: fixed_font.clone(),
+        share: settings.text.share() as f32,
     }
 }

@@ -1,24 +1,22 @@
 mod error;
 
-use std::{process::ExitCode, sync::Arc, thread};
+use std::{process::ExitCode, rc::Rc, sync::Arc, thread};
 
 use parking_lot::Mutex;
 use vde_core::Picture;
-use vde_programs::{Entry, Icons, Kind};
+use vde_programs::{Entry, Icons, Kind, Shelf};
 use vde_toolkit::{
-    App, Asking, Command, Desk, Element, Place, Ready, theme::Appearance, wayland::Summons,
-    widgets::Icon,
+    App, Asking, Command, Desk, Element, Place, Ready, config::Settings, theme::Appearance,
+    wayland::Summons, widgets::Icon,
 };
 
 use crate::error::Result;
 
-type Shelf = Arc<Mutex<Option<(bool, Icons)>>>;
-
 struct Launcher {
     programs: Vec<Entry>,
     pictures: Vec<Option<Picture>>,
-    shelf: Shelf,
-    is_dark: bool,
+    shelf: Arc<Mutex<Shelf>>,
+    settings: Rc<Settings>,
 }
 
 #[derive(Clone, Debug)]
@@ -40,10 +38,14 @@ impl App for Launcher {
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
         let (post, shelf) = (desk.post(), Arc::clone(&self.shelf));
-        let (programs, is_dark) = (self.programs.clone(), self.is_dark);
+        let programs = self.programs.clone();
+        let (theme, is_dark) = icons_of(&self.settings);
 
         thread::spawn(move || {
-            post.send(Message::Pictured(pictures_of(&programs, &shelf, is_dark)))
+            let mut shelf = shelf.lock();
+            let icons = shelf.icons(theme.as_deref(), is_dark);
+
+            post.send(Message::Pictured(pictures_of(&programs, icons)))
         });
         desk.show_the_commands();
     }
@@ -93,14 +95,15 @@ impl App for Launcher {
     }
 }
 
-fn pictures_of(programs: &[Entry], shelf: &Shelf, is_dark: bool) -> Vec<Option<Picture>> {
-    const SIDE: u32 = 48;
+fn icons_of(settings: &Settings) -> (Option<String>, bool) {
+    (
+        settings.icons.theme.clone(),
+        settings.appearance == Appearance::Dark,
+    )
+}
 
-    let mut shelf = shelf.lock();
-    let (_, icons) = match shelf.take_if(|(of_the_dark, _)| *of_the_dark == is_dark) {
-        Some(known) => shelf.insert(known),
-        None => shelf.insert((is_dark, Icons::here(is_dark))),
-    };
+fn pictures_of(programs: &[Entry], icons: &mut Icons) -> Vec<Option<Picture>> {
+    const SIDE: u32 = 48;
 
     programs
         .iter()
@@ -126,12 +129,15 @@ fn main() -> ExitCode {
 fn done() -> Result<()> {
     let mut summons = Summons::awaited()?;
     let ready = Ready::new()?;
-    let shelf = Shelf::default();
+    let shelf = Arc::<Mutex<Shelf>>::default();
     let filled = Arc::clone(&shelf);
-    let is_dark = || ready.settings().appearance == Appearance::Dark;
-    let was_dark = is_dark();
+    let (theme, is_dark) = icons_of(&ready.settings());
 
-    thread::spawn(move || pictures_of(&vde_programs::all(), &filled, was_dark));
+    thread::spawn(move || {
+        let mut shelf = filled.lock();
+
+        pictures_of(&vde_programs::all(), shelf.icons(theme.as_deref(), is_dark))
+    });
 
     loop {
         summons.wait()?;
@@ -139,7 +145,7 @@ fn done() -> Result<()> {
             programs: vde_programs::all(),
             pictures: Vec::new(),
             shelf: Arc::clone(&shelf),
-            is_dark: is_dark(),
+            settings: ready.settings(),
         })?;
     }
 }

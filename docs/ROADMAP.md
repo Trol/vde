@@ -54,8 +54,7 @@ seen answer sooner goes first.
 - [S] Networks where no NetworkManager runs.
 - [M] A start menu: programs by kind, those pinned and those used most, a search, and leaving or turning off;
   what it shows, how large it is and where it opens chosen in the settings.
-- [S] What the panel shows, in which order, and how thick it is, chosen in the settings.
-- [S] The corner notifications appear in, how many and for how long, chosen in the settings.
+- [S] What is pinned to the panel put in another order by dragging it.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
 - [S] `ext-idle-notify-v1`, `idle-inhibit-v1`, `ext-session-lock-v1` and `ext-data-control-v1`, for tools of others.
 - [M] `relative-pointer-v1` and `pointer-constraints-v1`, for games, and `cursor-shape-v1`, for everyone.
@@ -66,8 +65,6 @@ seen answer sooner goes first.
 - [M] A notification centre: those that were missed, by program, cleared one by one or all, and quiet while asked
   for it.
 - [S] The programs used most listed first in the launcher.
-- [S] The font of the system, its size, and the theme of icons chosen in the settings.
-- [M] The panel with icons alone, windows of one program stacked under one of them, and programs pinned there.
 - [S] Programs that D-Bus starts told which display they are for.
 - [S] Pictures shown in their own colour space, and turned as their camera was.
 - [M] Portals for screenshots, screen sharing and choosing files.

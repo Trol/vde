@@ -7,7 +7,7 @@ use vde_widgets::{
 };
 
 use crate::element::{
-    Button, Drawn, Element, Item, Menus, Setting, Sign, Text, Tone, Turned, Typing, Way,
+    Button, Drawn, Element, Item, Menus, Setting, Sign, Text, Tile, Tone, Turned, Typing, Way,
 };
 
 pub const AROUND: f32 = 16.0;
@@ -56,6 +56,8 @@ pub enum Deed<M> {
         typed: Turned<M, String>,
         entered: Option<M>,
     },
+    OpenTheMenu,
+    Raise(&'static str),
     Nothing,
 }
 
@@ -66,6 +68,7 @@ pub struct Target<M> {
     pub deed: Deed<M>,
     pub menu: Option<Menus<M>>,
     pub wheeled: Option<Turned<M, i32>>,
+    pub told: Option<String>,
 }
 
 pub struct Page<M> {
@@ -80,6 +83,7 @@ struct Pen<'a, 'b, M> {
     look: &'a Look<'a>,
     view: Rect,
     behind: Rgb,
+    raises: Option<&'static str>,
     targets: Vec<Target<M>>,
 }
 
@@ -126,6 +130,7 @@ impl<M: Clone> Page<M> {
             look,
             view,
             behind,
+            raises: None,
             targets: Vec::new(),
         };
 
@@ -214,6 +219,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Picture(picture, _) => self.on.picture(rect, picture),
             Element::Button(button) => self.draw_button(button, rect, who),
             Element::Item(item) => self.draw_item(item, rect, who),
+            Element::Tile(tile) => self.draw_tile(tile, rect, who),
             Element::Sign(sign) => self.draw_sign(sign, rect, who),
 
             Element::Setting {
@@ -255,6 +261,27 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::AtMost(_, inner) => self.draw(inner, rect, who),
+
+            Element::Middle(inner) => {
+                let wide = wide(inner, self.on.measure).min(rect.width).round();
+
+                self.draw(inner, rect.centered(wide, rect.height), who);
+            }
+
+            Element::Told(told, inner) => {
+                self.draw(inner, rect, who);
+
+                if let Some(target) = self.targets.last_mut().filter(|target| target.who == who) {
+                    target.told = Some(told.clone());
+                }
+            }
+
+            Element::Raises(leaf, inner) => {
+                let outer = self.raises.replace(*leaf);
+
+                self.draw(inner, rect, who);
+                self.raises = outer;
+            }
 
             Element::Parting => {
                 let thin = self.on.thin();
@@ -303,7 +330,87 @@ impl<M: Clone> Pen<'_, '_, M> {
             deed,
             menu,
             wheeled: None,
+            told: None,
         });
+    }
+
+    fn deed_of(&self, means: Option<&M>, menu: Option<&Menus<M>>) -> Deed<M> {
+        match (self.raises, means, menu) {
+            (Some(leaf), ..) => Deed::Raise(leaf),
+            (None, Some(means), _) => Deed::Say(means.clone()),
+            (None, None, Some(_)) => Deed::OpenTheMenu,
+            (None, None, None) => Deed::Nothing,
+        }
+    }
+
+    fn draw_tile(&mut self, tile: &Tile<M>, rect: Rect, who: u64) {
+        const OF_THE_SIDE: f32 = 0.62;
+        const MOST_MARKS: usize = 3;
+
+        let wear = *self.on.wear;
+        let radius = self.on.of(RADIUS);
+        let deed = self.deed_of(tile.means.as_ref(), tile.menu.as_ref());
+        let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
+        let over = mixed(self.behind, wear.raised, 0.8);
+        let chosen = mixed(self.behind, wear.accent, 0.18);
+        let behind = match (tile.is_chosen, is_pointed) {
+            (true, _) => chosen,
+            (false, true) => over,
+            (false, false) => self.behind,
+        };
+
+        if tile.is_chosen {
+            self.on.fill(rect, chosen, radius);
+        }
+
+        self.on.glow(
+            ("tile", who),
+            rect,
+            over,
+            radius,
+            is_pointed && !tile.is_chosen,
+        );
+
+        let picture = (rect.height * OF_THE_SIDE).round();
+
+        if let Some(drawn) = &tile.picture {
+            self.on.picture(rect.centered(picture, picture), drawn);
+        } else {
+            self.on
+                .icon_within(rect, ICON * 1.3, tile.icon, wear.text, behind);
+        }
+
+        let (thick, apart) = (self.on.of(3.0), self.on.of(3.0));
+        let ink = if tile.is_chosen {
+            wear.accent
+        } else {
+            wear.faint
+        };
+        let marks: Vec<f32> = (0..tile.count.min(MOST_MARKS))
+            .map(|place| {
+                if place == 0 && tile.is_chosen {
+                    self.on.of(12.0)
+                } else {
+                    thick
+                }
+            })
+            .collect();
+        let whole = marks.iter().sum::<f32>() + apart * marks.len().saturating_sub(1) as f32;
+        let mut left = (rect.x + (rect.width - whole) / 2.0).round();
+
+        for wide in marks {
+            let mark = Rect::new(left, rect.bottom() - thick, wide, thick);
+
+            self.on.fill(mark, ink, thick / 2.0);
+            left += wide + apart;
+        }
+
+        self.target(who, rect, deed, tile.menu.clone());
+        self.ring(who, rect);
+
+        if let Some(target) = self.targets.last_mut() {
+            target.told = Some(tile.name.clone());
+        }
     }
 
     fn ring(&mut self, who: u64, rect: Rect) {
@@ -340,7 +447,8 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_sign(&mut self, sign: &Sign<M>, rect: Rect, who: u64) {
         let ink = self.colour_of(sign.tone);
         let radius = self.on.of(RADIUS);
-        let is_pointed = sign.means.is_some() && self.is_pointed(rect);
+        let deed = self.deed_of(sign.means.as_ref(), None);
+        let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
         let over = self.on.wear.raised;
         let behind = if is_pointed { over } else { self.behind };
 
@@ -369,9 +477,10 @@ impl<M: Clone> Pen<'_, '_, M> {
         self.targets.push(Target {
             who,
             rect,
-            deed: sign.means.clone().map_or(Deed::Nothing, Deed::Say),
+            deed,
             menu: None,
             wheeled: sign.wheeled.clone(),
+            told: None,
         });
         self.ring(who, rect);
     }
@@ -379,7 +488,8 @@ impl<M: Clone> Pen<'_, '_, M> {
     fn draw_button(&mut self, button: &Button<M>, rect: Rect, who: u64) {
         let wear = *self.on.wear;
         let radius = self.on.of(RADIUS);
-        let can_be_pressed = button.means.is_some();
+        let deed = self.deed_of(button.means.as_ref(), None);
+        let can_be_pressed = !matches!(deed, Deed::Nothing);
         let is_pointed = can_be_pressed && self.is_pointed(rect);
         let is_held = is_pointed && self.look.held == Some(who);
 
@@ -439,17 +549,17 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         self.ring(who, rect);
 
-        let deed = button.means.clone().map_or(Deed::Nothing, Deed::Say);
-
         self.target(who, rect, deed, None);
     }
 
     fn draw_item(&mut self, item: &Item<M>, rect: Rect, who: u64) {
+        let deed = self.deed_of(item.means.as_ref(), item.menu.as_ref());
+
         if self.is_seen(rect) {
             let wear = *self.on.wear;
             let radius = self.on.of(RADIUS);
-            let can_be_pressed = item.means.is_some();
-            let is_pointed = (can_be_pressed || item.menu.is_some()) && self.is_pointed(rect);
+            let can_be_pressed = !matches!(deed, Deed::Nothing);
+            let is_pointed = can_be_pressed && self.is_pointed(rect);
 
             let chosen = mixed(self.behind, wear.accent, 0.18);
             let rest = if item.is_chosen { chosen } else { self.behind };
@@ -536,8 +646,6 @@ impl<M: Clone> Pen<'_, '_, M> {
             );
             self.ring(who, rect.inset(self.on.of(3.0)));
         }
-
-        let deed = item.means.clone().map_or(Deed::Nothing, Deed::Say);
 
         self.target(who, rect, deed, item.menu.clone());
     }
@@ -727,6 +835,9 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
 
 fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
     match element {
+        Element::Told(_, inner) | Element::Raises(_, inner) => wide(inner, measure),
+        Element::Tile(tile) => measure.of(tile.side),
+
         Element::Text(text) => measure.width_as(text.size, text.is_bold, &text.text),
 
         Element::Button(button) => {
@@ -780,6 +891,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
 
         Element::Prose(_)
         | Element::Item(_)
+        | Element::Middle(_)
         | Element::Setting { .. }
         | Element::Spread
         | Element::Parting => f32::MAX,
@@ -790,6 +902,8 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
     let row = |least: f32| measure.of(least).max(measure.plain.height);
 
     match element {
+        Element::Told(_, inner) | Element::Raises(_, inner) => tall(inner, width, measure),
+        Element::Tile(tile) => measure.of(tile.side),
         Element::Text(text) => line_height(text.size, measure),
 
         Element::Prose(text) => {
@@ -818,7 +932,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
             tall(inner, (width - around).max(1.0), measure) + around
         }
 
-        Element::AtMost(_, inner) => tall(inner, width, measure),
+        Element::AtMost(_, inner) | Element::Middle(inner) => tall(inner, width, measure),
         Element::Spread => 0.0,
         Element::Parting => measure.of(BETWEEN),
     }
@@ -850,19 +964,23 @@ fn gaps<M>(all: &[Element<M>], measure: &Measure) -> Vec<f32> {
 }
 
 fn is_an_item<M>(element: &Element<M>) -> bool {
-    match element {
-        Element::Item(_) => true,
+    match element.bare() {
+        Element::Middle(inner) => is_an_item(inner),
+        Element::Item(_) | Element::Tile(_) => true,
         Element::AtMost(_, inner) => is_an_item(inner),
         _ => false,
     }
 }
 
-const fn is_a_sign<M>(element: &Element<M>) -> bool {
-    matches!(element, Element::Sign(_))
+fn is_a_sign<M>(element: &Element<M>) -> bool {
+    match element.bare() {
+        Element::Middle(inner) => is_a_sign(inner),
+        bare => matches!(bare, Element::Sign(_)),
+    }
 }
 
 fn most_of<M>(element: &Element<M>, measure: &Measure) -> Option<f32> {
-    match element {
+    match element.bare() {
         Element::AtMost(most, _) => Some(measure.of(*most)),
         _ => None,
     }
@@ -935,20 +1053,35 @@ fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Re
 }
 
 fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
-    let mut top = within.y;
-
-    all.iter()
-        .zip(gaps(all, measure))
-        .map(|(element, between)| {
+    let gaps = gaps(all, measure);
+    let sizes: Vec<(f32, f32)> = all
+        .iter()
+        .map(|element| {
             let wanted = wide(element, measure);
             let most = most_of(element, measure).unwrap_or(f32::MAX);
             let width = wanted.min(within.width).min(most);
-            let rect = Rect::new(
-                within.x,
-                top + between,
-                width,
-                tall(element, width, measure),
-            );
+
+            (width, tall(element, width, measure))
+        })
+        .collect();
+    let taken: f32 = sizes.iter().map(|(_, tall)| tall).chain(&gaps).sum();
+    let spreads = all
+        .iter()
+        .filter(|element| matches!(element.bare(), Element::Spread))
+        .count();
+    let share = (within.height - taken).max(0.0) / spreads.max(1) as f32;
+    let mut top = within.y;
+
+    all.iter()
+        .zip(sizes)
+        .zip(gaps)
+        .map(|((element, (width, tall)), between)| {
+            let height = if matches!(element.bare(), Element::Spread) {
+                share.floor()
+            } else {
+                tall
+            };
+            let rect = Rect::new(within.x, top + between, width, height);
 
             top = rect.bottom();
             rect

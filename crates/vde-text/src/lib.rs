@@ -5,6 +5,6 @@ mod shelf;
 mod voice;
 
 pub use crate::{
-    fonts::{Fonts, Glyph, GlyphId, Line, Shape},
+    fonts::{Fonts, Glyph, GlyphId, Line, Shape, Writing},
     voice::{BOLD, Family, Metrics, REGULAR, Voice},
 };

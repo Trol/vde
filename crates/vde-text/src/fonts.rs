@@ -52,15 +52,39 @@ struct Spoken {
     features: Arc<[([u8; 4], u16)]>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Writing {
+    pub font: Option<String>,
+    pub fixed_font: Option<String>,
+    pub share: f32,
+}
+
+#[derive(Clone, Debug)]
+struct Families {
+    interface: Arc<str>,
+    fixed: Arc<str>,
+}
+
 pub struct Fonts {
     system: FontSystem,
     scaler: SwashCache,
     faces: Faces,
-    interface: Arc<str>,
-    fixed: Arc<str>,
+    usual: Families,
+    chosen: Families,
+    writing: Writing,
     lines: HashMap<Spoken, HashMap<Box<str>, Arc<Line>>>,
     measured: HashMap<Spoken, Metrics>,
     kept: usize,
+}
+
+impl Default for Writing {
+    fn default() -> Self {
+        Self {
+            font: None,
+            fixed_font: None,
+            share: 1.0,
+        }
+    }
 }
 
 impl From<&Voice> for Spoken {
@@ -104,18 +128,25 @@ impl Default for Fonts {
             .find(|family| faces.has(family))
             .map(Arc::from)
             .or_else(|| installed.plain.map(Arc::from))
-            .or_else(|| faces.families().first().map(|family| Arc::from(&**family)))
+            .or_else(|| {
+                faces
+                    .families(false)
+                    .first()
+                    .map(|family| Arc::from(&**family))
+            })
             .unwrap_or_default();
         let fixed = installed
             .fixed
             .map_or_else(|| Arc::clone(&interface), Arc::from);
+        let usual = Families { interface, fixed };
 
         Self {
             system: FontSystem::new_with_locale_and_db(language, Database::new()),
             scaler: SwashCache::new(),
             faces,
-            interface,
-            fixed,
+            chosen: usual.clone(),
+            usual,
+            writing: Writing::default(),
             lines: HashMap::new(),
             measured: HashMap::new(),
             kept: 0,
@@ -124,12 +155,37 @@ impl Default for Fonts {
 }
 
 impl Fonts {
+    pub fn write_with(&mut self, writing: &Writing) -> bool {
+        if *writing == self.writing {
+            return false;
+        }
+
+        let known = |font: Option<&String>, usual: &Arc<str>| {
+            font.filter(|font| self.faces.has(font))
+                .map_or_else(|| Arc::clone(usual), |font| Arc::from(font.as_str()))
+        };
+
+        self.chosen = Families {
+            interface: known(writing.font.as_ref(), &self.usual.interface),
+            fixed: known(writing.fixed_font.as_ref(), &self.usual.fixed),
+        };
+        self.writing = writing.clone();
+        self.lines.clear();
+        self.measured.clear();
+        self.kept = 0;
+        true
+    }
+
     pub fn is_installed(&self, family: &str) -> bool {
         self.faces.has(family)
     }
 
     pub fn families(&self) -> Vec<String> {
-        self.faces.families()
+        self.faces.families(false)
+    }
+
+    pub fn fixed_families(&self) -> Vec<String> {
+        self.faces.families(true)
     }
 
     pub fn line(&mut self, text: &str, voice: &Voice) -> Arc<Line> {
@@ -192,7 +248,7 @@ impl Fonts {
             return Metrics::default();
         };
         let whole = font.metrics();
-        let scale = voice.pixels / f32::from(whole.units_per_em).max(1.0);
+        let scale = voice.pixels * self.writing.share / f32::from(whole.units_per_em).max(1.0);
 
         let leading = (whole.leading * scale / 2.0).round();
         let baseline = (whole.ascent * scale).ceil() + leading;
@@ -210,7 +266,7 @@ impl Fonts {
                 .map(|height| (height * scale).round())
                 .filter(|height| *height > 0.0)
                 .or(drawn)
-                .unwrap_or(voice.pixels * PART_IN_CAPITALS)
+                .unwrap_or(voice.pixels * self.writing.share * PART_IN_CAPITALS)
                 .clamp(1.0, baseline.max(1.0)),
         }
     }
@@ -271,8 +327,8 @@ impl Fonts {
         let weight = voice.weight.max(1);
         let family = match &voice.family {
             Family::Named(name) if self.faces.has(name) => name,
-            Family::Interface | Family::Named(_) => &self.interface,
-            Family::Fixed => &self.fixed,
+            Family::Interface | Family::Named(_) => &self.chosen.interface,
+            Family::Fixed => &self.chosen.fixed,
         };
         let Some(look) = self.faces.look(family, weight, &mut self.system) else {
             return Line::default();
@@ -328,7 +384,8 @@ impl Fonts {
         parts: impl IntoIterator<Item = (&'text str, Attrs<'text>)>,
         pixels: f32,
     ) -> Line {
-        let lines = Lines::new(pixels.max(1.0), pixels.max(1.0));
+        let pixels = (pixels * self.writing.share).max(1.0);
+        let lines = Lines::new(pixels, pixels);
         let mut buffer = Buffer::new(&mut self.system, lines);
 
         buffer.set_wrap(Wrap::None);
@@ -366,7 +423,7 @@ fn missing_in(line: &Line, text: &str) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::Fonts;
+    use super::{Fonts, Writing};
     use crate::voice::{Family, Voice};
 
     fn plain() -> Voice {
@@ -431,6 +488,30 @@ mod tests {
         let mut width = |text: &str| fonts.line(text, &plain()).width;
 
         assert_eq!(width("one\ntwo\tthree"), width("one two three"));
+    }
+
+    #[test]
+    fn text_is_written_larger_and_in_another_font_once_that_is_asked_for() {
+        let mut fonts = Fonts::default();
+        let voice = plain();
+        let (usual, height) = (
+            fonts.line("VDE", &voice).width,
+            fonts.metrics(&voice).height,
+        );
+        let larger = Writing {
+            share: 2.0,
+            ..Writing::default()
+        };
+
+        assert!(fonts.write_with(&larger));
+        assert!(!fonts.write_with(&larger));
+        assert!((fonts.line("VDE", &voice).width - 2.0 * usual).abs() < 1.0);
+        assert!(fonts.metrics(&voice).height > 1.5 * height);
+        assert!(fonts.write_with(&Writing {
+            font: Some("No Such Font".to_owned()),
+            ..Writing::default()
+        }));
+        assert_eq!(fonts.line("VDE", &voice).width, usual);
     }
 
     #[test]

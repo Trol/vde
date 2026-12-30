@@ -13,6 +13,7 @@ use rustix::{
 pub struct Told {
     pub day: String,
     pub time: String,
+    pub date: String,
 }
 
 pub struct Clock {
@@ -24,6 +25,7 @@ impl Told {
         Self {
             day: now.strftime("%a %-d %b").to_string(),
             time: now.strftime("%H:%M").to_string(),
+            date: now.strftime("%A, %-d %B %Y").to_string(),
         }
     }
 
@@ -97,6 +99,7 @@ mod tests {
             Told {
                 day: "Thu 5 Mar".to_owned(),
                 time: "07:04".to_owned(),
+                date: "Thursday, 5 March 2026".to_owned(),
             }
         );
     }

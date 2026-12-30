@@ -58,7 +58,23 @@ layout = "it"
 
 [screens.DP-1]
 scale = 1.5
+
+[panel]
+edge = "bottom"
+buttons = "icons"
+stacked = true
+pinned = ["vde-files"]
+parts = ["start", "windows", "space", "signs", "day", "time"]
+
+[text]
+font = "Inter"
+size = 1.1
+
+[notifications]
+corner = "bottom-right"
 ```
+
+All of it is in `vde-settings` too, and is worn as soon as it is changed.
 
 ## The toolkit elsewhere
 

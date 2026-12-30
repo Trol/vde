@@ -10,7 +10,7 @@ use std::{
 };
 
 use vde_core::Size;
-use vde_toolkit::{App, Desk, Element, Place, Ready, Text, Tone, widgets::Icon};
+use vde_toolkit::{App, Desk, Element, Place, Ready, Text, Tone, config::Settings, widgets::Icon};
 
 use crate::{
     board::{Board, Why},
@@ -18,10 +18,9 @@ use crate::{
     notice::{Notice, Urgency},
 };
 
-const MOST_SHOWN: usize = 5;
-
 struct Notifications {
     board: Arc<Board>,
+    at_most: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,16 +57,20 @@ impl App for Notifications {
         desk.post().send(Message::Changed);
     }
 
+    fn settled(&mut self, settings: &Settings, _: &mut Desk<Message>) {
+        self.at_most = at_most(settings);
+    }
+
     fn view(&self) -> Element<Message> {
         let notices = self.board.notices();
-        let waiting = notices.len().saturating_sub(MOST_SHOWN);
+        let waiting = notices.len().saturating_sub(self.at_most);
         let more = (waiting > 0)
             .then(|| Element::card(Element::toned(format!("{waiting} more"), Tone::Faint)));
 
         Element::column(
             notices
                 .iter()
-                .take(MOST_SHOWN)
+                .take(self.at_most)
                 .map(card_of)
                 .chain(more)
                 .collect(),
@@ -85,6 +88,10 @@ impl App for Notifications {
             desk.close();
         }
     }
+}
+
+fn at_most(settings: &Settings) -> usize {
+    settings.notifications.at_most.clamp(1, 20) as usize
 }
 
 fn card_of(notice: &Notice) -> Element<Message> {
@@ -152,6 +159,7 @@ fn done() -> Result<()> {
         board.wait_for_a_notice()?;
         ready.run(Notifications {
             board: Arc::clone(&board),
+            at_most: at_most(&ready.settings()),
         })?;
     }
 }
@@ -173,6 +181,7 @@ mod tests {
             ["First", "Second"].map(|summary| board.pin(Notice::new("", summary, "", &[]), 0).0);
         let mut shown = Notifications {
             board: Arc::clone(&board),
+            at_most: 5,
         };
 
         shown.update(Message::Dismiss(first), &mut Desk::default());

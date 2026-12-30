@@ -29,6 +29,7 @@ use std::{
     time::Duration,
 };
 
+use vde_config::Corner;
 use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
 use vde_kms::Timelines;
@@ -111,6 +112,7 @@ pub struct Shell {
     parts: Vec<ShellPart>,
     watchers: Vec<Watcher>,
     launcher: Option<Launcher>,
+    corner: Corner,
     switching: Option<Switching>,
     seat: Seat,
     clipboard: Clipboard,
@@ -170,6 +172,7 @@ impl Shell {
             parts: Vec::new(),
             watchers: Vec::new(),
             launcher: None,
+            corner: Corner::default(),
             switching: None,
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),

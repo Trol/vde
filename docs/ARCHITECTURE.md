@@ -72,6 +72,10 @@ those that are left.
 is typed into, and may bring one up or put it away. A minimized window is kept as it was, and its program is asked
 for no more pictures until it is back.
 
+**What the panel shows is the person's choice.** Its parts, their order, its edge and thickness come from the
+settings, and so does whether windows are shown by name or by the icons of their programs, and stacked or not. A
+program is known by its desktop entry, so that one kept on the panel and its windows share a button.
+
 **The launcher waits with everything ready**, and is asked for by the Super key alone or by the panel. What is typed
 before it is shown is kept and typed into it, and is lost if it never comes: it is never typed into the window
 below. What it starts is its own child, and so no part of the shell.
@@ -192,6 +196,8 @@ Its look is vibeterm's, and its parts can be taken one by one.
   `linux-dmabuf`, as its pictures are drawn by the GPU.
 - **An application is an `App`**: its state, `view`, which says what is shown, and `update`, which is told what was
   done. What it asks of the desktop goes through `Desk`. Another thread reaches it by a `Post`.
+- **What opens from a panel is an element too.** A `Leaf` is a page of its own in a popup beside what raised it, and
+  `told` names what the pointer rests on. Both, like menus, have a surface of their own and reach past the window.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
 - **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper, notices or an overlay. It is
