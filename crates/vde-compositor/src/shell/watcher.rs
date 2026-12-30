@@ -4,7 +4,7 @@ use vde_protocol::server::{
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
     vde_windows_v1::{self, VdeWindowsV1},
 };
-use vde_wm::WindowId;
+use vde_wm::{Placement, WindowId};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId,
     protocol::wl_surface::WlSurface,
@@ -19,6 +19,7 @@ struct Said {
     screen: String,
     desk: (u32, bool),
     state: State,
+    is_maximized: bool,
     is_hung: bool,
     asks_to_be_seen: bool,
 }
@@ -81,6 +82,10 @@ impl Known {
 
         if self.said.state != now.state {
             self.raw.state(now.state);
+        }
+
+        if self.said.is_maximized != now.is_maximized {
+            self.raw.maximized(now.is_maximized.into());
         }
 
         if self.said.is_hung != now.is_hung {
@@ -190,6 +195,10 @@ impl Watcher {
         made.desk(now.desk.0, now.desk.1.into());
         made.state(now.state);
 
+        if now.is_maximized {
+            made.maximized(1);
+        }
+
         if now.is_hung {
             made.answers(0);
         }
@@ -245,6 +254,34 @@ impl Shell {
 
         for watcher in &mut self.watchers {
             watcher.hears(&open, beside, &self.handle);
+        }
+    }
+
+    pub(super) fn show_the_menu_of(&self, window: WindowId, within: Point) {
+        let window = self.desktop.head_of(window);
+        let Some(known) = self.desktop.window(window) else {
+            return;
+        };
+        let at = self.area_of_window(known).origin;
+        let at = Point {
+            x: at.x.saturating_add(within.x),
+            y: at.y.saturating_add(within.y),
+        };
+        let screen = self.screen_below(self.area_of_window(known));
+        let Some((panel, screen)) = screen.and_then(|screen| self.panel_for(&screen.shown.name))
+        else {
+            return;
+        };
+
+        for watcher in &self.watchers {
+            if let Some(known) = watcher.known.iter().find(|known| known.window == window) {
+                known.raw.menu(
+                    screen.clone(),
+                    at.x.saturating_sub(panel.x),
+                    at.y.saturating_sub(panel.y),
+                );
+                watcher.raw.done();
+            }
         }
     }
 
@@ -348,6 +385,7 @@ impl Shell {
                         ),
                         screen: screen.map_or_else(String::new, |screen| screen.shown.name.clone()),
                         state,
+                        is_maximized: window.placement == Placement::Maximized,
                         is_hung,
                         asks_to_be_seen: toplevel.asks_to_be_seen,
                     },
@@ -413,6 +451,7 @@ impl Dispatch<VdeWindowV1, WindowId> for Shell {
 
             vde_window_v1::Request::Minimize => shell.minimize(*window),
 
+            vde_window_v1::Request::Maximize => shell.maximize_or_not(*window),
             vde_window_v1::Request::Close => shell.ask_to_close(*window),
             vde_window_v1::Request::Send { desk } => {
                 shell.send_to_the_desk(*window, desk.checked_sub(1));

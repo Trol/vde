@@ -25,6 +25,7 @@ pub struct OpenWindow {
     pub is_here: bool,
     pub is_active: bool,
     pub is_minimized: bool,
+    pub is_maximized: bool,
     pub is_hung: bool,
     pub asks_to_be_seen: bool,
     raw: VdeWindowV1,
@@ -45,6 +46,14 @@ pub struct Open {
     pub kept_lit_by: Option<String>,
     pub films: u32,
     pub desks: Desks,
+    pub menu: Option<WantedMenu>,
+}
+
+#[derive(Clone, Debug)]
+pub struct WantedMenu {
+    pub of: OpenWindow,
+    pub screen: String,
+    pub at: (i32, i32),
 }
 
 #[derive(Debug)]
@@ -79,6 +88,11 @@ impl OpenWindow {
 
     pub fn send(&self, desk: Option<u32>) {
         self.raw.send(desk.unwrap_or_default());
+        let _ = self.connection.flush();
+    }
+
+    pub fn maximize(&self) {
+        self.raw.maximize();
         let _ = self.connection.flush();
     }
 
@@ -128,8 +142,14 @@ impl OpenWindows {
     pub fn tell(mut self, told: impl Fn(Open) -> bool + Send + 'static) {
         thread::spawn(move || {
             while self.queue.blocking_dispatch(&mut self.heard).is_ok() {
-                if std::mem::take(&mut self.heard.is_all_said) && !told(self.heard.open.clone()) {
-                    return;
+                if std::mem::take(&mut self.heard.is_all_said) {
+                    let open = self.heard.open.clone();
+
+                    self.heard.open.menu = None;
+
+                    if !told(open) {
+                        return;
+                    }
                 }
             }
         });
@@ -168,6 +188,7 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 is_here: true,
                 is_active: false,
                 is_minimized: false,
+                is_maximized: false,
                 is_hung: false,
                 asks_to_be_seen: false,
                 raw: id,
@@ -237,6 +258,18 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
 
             vde_window_v1::Event::Answers { is_answering } => window.is_hung = is_answering == 0,
             vde_window_v1::Event::Asks { is_asking } => window.asks_to_be_seen = is_asking == 1,
+
+            vde_window_v1::Event::Maximized { is_maximized } => {
+                window.is_maximized = is_maximized == 1;
+            }
+
+            vde_window_v1::Event::Menu { output, x, y } => {
+                heard.open.menu = Some(WantedMenu {
+                    of: window.clone(),
+                    screen: output,
+                    at: (x, y),
+                });
+            }
 
             vde_window_v1::Event::Closed => {
                 raw.destroy();

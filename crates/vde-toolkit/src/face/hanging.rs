@@ -1,12 +1,12 @@
 use std::time::Instant;
 
 use vde_wayland::{Arrived, Files, Source};
-use vde_widgets::{Entry, Menu, Part};
+use vde_widgets::{Menu, Part};
 
 use super::{Face, Over};
 use crate::{
     app::{App, TabAsked},
-    desk::Wish,
+    desk::{Offered, Wish},
     page::Deed,
 };
 
@@ -86,10 +86,13 @@ impl<A: App> Face<A> {
         }
     }
 
-    pub(super) fn open_what_is_offered(&mut self, offered: Vec<Vec<Entry<A::Message>>>) {
+    pub(super) fn open_what_is_offered(&mut self, offered: Offered<A::Message>) {
         let window = self.extent.window();
-        let at = self
-            .pointed
+        let wished = offered
+            .at
+            .map(|(x, y)| self.extent.within(x.into(), y.into()));
+        let at = wished
+            .or(self.pointed)
             .unwrap_or((window.width / 2.0, window.height / 2.0));
 
         let goes_on_from = self
@@ -103,7 +106,7 @@ impl<A: App> Face<A> {
 
         let at = goes_on_from.map_or(at, |(_, rect)| (rect.x, rect.bottom()));
 
-        self.over = Menu::of(offered, at).map(Over::Menu);
+        self.over = Menu::of(offered.menu, at).map(Over::Menu);
     }
 
     pub(super) fn carry_what_is_chosen(&mut self, list: u64, from: (f32, f32), (x, y): (f32, f32)) {

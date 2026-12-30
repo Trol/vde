@@ -29,11 +29,17 @@ pub struct Post<M> {
 }
 
 #[derive(Debug)]
+pub struct Offered<M> {
+    pub menu: Vec<Vec<Entry<M>>>,
+    pub at: Option<(i32, i32)>,
+}
+
+#[derive(Debug)]
 pub struct Desk<M> {
     pub(crate) wishes: Vec<Wish>,
     pub(crate) said: Option<String>,
     pub(crate) asked: Option<Question<M>>,
-    pub(crate) offered: Option<Vec<Vec<Entry<M>>>>,
+    pub(crate) offered: Option<Offered<M>>,
     pub(crate) shows_the_commands: bool,
     pub(crate) has_new_pictures: bool,
     pub(crate) leaves_the_leaf: bool,
@@ -96,7 +102,11 @@ impl<M> Desk<M> {
     }
 
     pub fn offer(&mut self, menu: Vec<Vec<Entry<M>>>) {
-        self.offered = Some(menu);
+        self.offered = Some(Offered { menu, at: None });
+    }
+
+    pub fn offer_at(&mut self, menu: Vec<Vec<Entry<M>>>, at: (i32, i32)) {
+        self.offered = Some(Offered { menu, at: Some(at) });
     }
 
     pub fn copy_files(&mut self, files: Files) {

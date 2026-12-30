@@ -380,6 +380,19 @@ impl Shell {
         })
     }
 
+    pub(super) fn panel_for(&self, screen: &str) -> Option<(Point, String)> {
+        let panels = || {
+            self.parts
+                .iter()
+                .filter(|part| part.is_shown && matches!(part.station, Station::Panel { .. }))
+        };
+        let part = panels()
+            .find(|part| part.screen == screen)
+            .or_else(|| panels().next())?;
+
+        Some((self.origin_of_a_part(part.surface)?, part.screen.clone()))
+    }
+
     pub(super) fn origin_of_a_part(&self, id: SurfaceId) -> Option<Point> {
         let part = self
             .parts

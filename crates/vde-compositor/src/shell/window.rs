@@ -1,4 +1,4 @@
-use vde_core::{Edge, Rect, Size};
+use vde_core::{Edge, Point, Rect, Size};
 use vde_wm::{Placement, Window, WindowId};
 use wayland_protocols::xdg::shell::server::{
     xdg_surface::{self, XdgSurface},
@@ -290,6 +290,23 @@ impl Shell {
         } else {
             self.put(focused.id, Placement::Floating);
         }
+    }
+
+    pub(super) fn maximize_or_not(&mut self, window: WindowId) {
+        let is_maximized = self
+            .desktop
+            .window(window)
+            .is_some_and(|window| window.placement == Placement::Maximized);
+
+        self.put(
+            window,
+            if is_maximized {
+                Placement::Floating
+            } else {
+                Placement::Maximized
+            },
+        );
+        self.bring(window);
     }
 
     pub fn show_the_desk_or_the_windows(&mut self) {
@@ -718,6 +735,10 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
                     toplevel.app_id = app_id;
                     shell.tell_the_watchers();
                 }
+            }
+
+            xdg_toplevel::Request::ShowWindowMenu { x, y, .. } => {
+                shell.show_the_menu_of(*window, Point { x, y });
             }
 
             xdg_toplevel::Request::SetMinimized => shell.minimize(*window),

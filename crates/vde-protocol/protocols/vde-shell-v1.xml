@@ -316,6 +316,9 @@
     <request name="end">
       <description summary="ends the program of the window at once, whatever it holds"/>
     </request>
+    <request name="maximize">
+      <description summary="makes the window as large as it can be, or as it was before"/>
+    </request>
     <request name="send">
       <description summary="puts it on another desktop"/>
       <arg name="desk" type="uint" summary="1 for the first, 0 for all of them"/>
@@ -348,6 +351,16 @@
       <description summary="says which desktop it is on, when that is another than before"/>
       <arg name="number" type="uint" summary="1 for the first, 0 where it is on all of them"/>
       <arg name="is_here" type="uint" summary="1 where that one is shown"/>
+    </event>
+    <event name="maximized">
+      <description summary="says whether the window is as large as it can be, which it is not until told otherwise"/>
+      <arg name="is_maximized" type="uint"/>
+    </event>
+    <event name="menu">
+      <description summary="asks a panel to open the menu of the window"/>
+      <arg name="output" type="string" summary="the one with the panel that is asked"/>
+      <arg name="x" type="int" summary="where, from the left of that panel"/>
+      <arg name="y" type="int" summary="where, from the top of that panel"/>
     </event>
     <event name="closed">
       <description summary="says that the window is gone"/>

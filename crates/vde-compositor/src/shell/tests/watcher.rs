@@ -16,7 +16,11 @@ use wayland_protocols::xdg::{
     system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1,
 };
 
-use super::{Desk, Heard, LEFT, LETTER, Pane, Program, Typed, parts::PART, screen};
+use super::{
+    Desk, Heard, LEFT, LETTER, Pane, Program, Typed,
+    parts::{PART, bottom_panel},
+    screen,
+};
 use crate::shell::Haste;
 
 pub struct Told {
@@ -28,6 +32,8 @@ pub struct Told {
     state: State,
     is_hung: bool,
     asks_to_be_seen: bool,
+    is_maximized: bool,
+    menus: Vec<(String, i32, i32)>,
 }
 
 impl Told {
@@ -65,6 +71,8 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 state: State::Behind,
                 is_hung: false,
                 asks_to_be_seen: false,
+                is_maximized: false,
+                menus: Vec::new(),
             }),
             vde_windows_v1::Event::Desks {
                 count,
@@ -107,6 +115,10 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             vde_window_v1::Event::Desk { number, is_here } => told.desk = (number, is_here == 1),
             vde_window_v1::Event::Answers { is_answering } => told.is_hung = is_answering == 0,
             vde_window_v1::Event::Asks { is_asking } => told.asks_to_be_seen = is_asking == 1,
+            vde_window_v1::Event::Maximized { is_maximized } => {
+                told.is_maximized = is_maximized == 1;
+            }
+            vde_window_v1::Event::Menu { output, x, y } => told.menus.push((output, x, y)),
             vde_window_v1::Event::Closed => {
                 heard.windows.remove(at);
             }
@@ -196,6 +208,34 @@ fn a_panel_hears_of_windows_that_are_open_that_open_and_that_close() {
     desk.talk(&mut panel);
 
     assert_eq!(panel.told(), [("Second", State::Active)]);
+}
+
+#[test]
+fn a_title_bar_asks_the_panel_for_the_menu_of_its_window() {
+    let mut desk = Desk::new();
+    let mut panel = watching(&mut desk);
+
+    panel.shown_part(&mut desk, bottom_panel);
+
+    let mut program = desk.enter();
+    let pane = program.named(&mut desk, "First");
+    let Rect { origin, .. } = desk.areas()[0];
+
+    pane.toplevel.show_window_menu(&program.global(), 0, 10, 5);
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+    assert_eq!(
+        panel.heard.windows[0].menus,
+        [("DP-1".to_owned(), origin.x + 10, origin.y + 5 - 768)]
+    );
+
+    panel.heard.windows[0].raw.maximize();
+    desk.talk(&mut panel);
+    assert!(panel.heard.windows[0].is_maximized);
+
+    panel.heard.windows[0].raw.maximize();
+    desk.talk(&mut panel);
+    assert!(!panel.heard.windows[0].is_maximized);
 }
 
 #[test]

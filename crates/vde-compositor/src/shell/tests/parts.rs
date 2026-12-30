@@ -55,6 +55,15 @@ pub fn panel(
     shell.get_panel(surface, Some(output), Edge::Top, 32, handle, ())
 }
 
+pub fn bottom_panel(
+    shell: &VdeShellV1,
+    surface: &WlSurface,
+    output: &WlOutput,
+    handle: &QueueHandle<Heard>,
+) -> VdeShellSurfaceV1 {
+    shell.get_panel(surface, Some(output), Edge::Bottom, 32, handle, ())
+}
+
 pub fn free_panel(
     shell: &VdeShellV1,
     surface: &WlSurface,

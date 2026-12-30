@@ -156,6 +156,9 @@ desktops only. The panel starts them, once: the session names a file that says s
 comes back after a crash finds it. The settings turn an entry off by a copy of one's own that hides it, and never change one of
 the system.
 
+**The menu of a window is the panel's**, wherever it opens. A title bar asks the compositor for it, which tells the panel nearest to it
+which window and where, and the popup of the panel is put there.
+
 **All windows are seen at once from above**: beside one another, made smaller, live, with the desktops in a row over them. The
 compositor draws that itself from the pictures it has, so that no program draws anything for it and none knows of it; where windows
 lie does not change. How they are spread is worked out anew for every picture, which keeps up with windows that come and go
