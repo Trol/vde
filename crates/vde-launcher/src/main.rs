@@ -122,7 +122,7 @@ impl App for Launcher {
                     return;
                 };
 
-                settings.command = format!("{} --page \"{}\"", settings.command, page.name());
+                settings.command = format!("{} --page \"{}\"", settings.command, page.id());
                 settings
             }
 

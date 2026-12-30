@@ -5,54 +5,68 @@ use vde_toolkit::{Element, Setting, widgets::Icon};
 use crate::{
     SettingsApp,
     sheet::{Change, Reach, Row, Sheet},
+    words,
 };
 
-const PARTS: [(Part, &str, &str); 8] = [
-    (Part::Start, "Start button", ""),
+type Said = fn() -> &'static str;
+
+const PARTS: [(Part, Said, Said); 8] = [
+    (Part::Start, words::panel_part_start, || ""),
     (
         Part::Desks,
-        "Desktops",
-        "The numbers 1, 2, 3, 4, to go to one",
+        words::group_desktops,
+        words::panel_part_desks_about,
     ),
-    (Part::Windows, "Windows", "And the programs you pinned"),
+    (
+        Part::Windows,
+        words::group_windows,
+        words::panel_part_windows_about,
+    ),
     (
         Part::Space,
-        "Room between",
-        "Pushes what comes after it to the end",
+        words::panel_part_space,
+        words::panel_part_space_about,
     ),
-    (Part::Clipboard, "Clipboard", "What you copied before"),
+    (
+        Part::Clipboard,
+        words::clipboard,
+        words::panel_part_clipboard_about,
+    ),
     (
         Part::Signs,
-        "Signs",
-        "Sound, network, Bluetooth, battery and notifications",
+        words::panel_part_signs,
+        words::panel_part_signs_about,
     ),
-    (Part::Day, "Date", ""),
-    (Part::Time, "Clock", ""),
+    (Part::Day, words::panel_part_day, || ""),
+    (Part::Time, words::panel_part_time, || ""),
 ];
 
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
-    const EDGES: [(&str, Edge); 4] = [
-        ("Bottom", Edge::Bottom),
-        ("Top", Edge::Top),
-        ("Left", Edge::Left),
-        ("Right", Edge::Right),
+    let edges = [
+        (words::edge_bottom(), Edge::Bottom),
+        (words::edge_top(), Edge::Top),
+        (words::edge_left(), Edge::Left),
+        (words::edge_right(), Edge::Right),
     ];
-    const SIZES: [(&str, u32); 4] = [
-        ("Slim", 36),
-        ("Medium", 48),
-        ("Large", 60),
-        ("Extra large", 76),
+    let sizes = [
+        (words::size_slim(), 36),
+        (words::size_medium(), 48),
+        (words::size_large(), 60),
+        (words::size_extra_large(), 76),
     ];
-    const SHOWN: [(&str, Buttons); 2] = [("Icons", Buttons::Icons), ("Names", Buttons::Names)];
-    const HOURS: [(&str, Hours); 3] = [
-        ("As the language", Hours::Language),
-        ("12 hours", Hours::Twelve),
-        ("24 hours", Hours::TwentyFour),
+    let shown = [
+        (words::icons(), Buttons::Icons),
+        (words::panel_names(), Buttons::Names),
+    ];
+    let hours = [
+        (words::panel_hours_language(), Hours::Language),
+        (words::panel_hours_twelve(), Hours::Twelve),
+        (words::panel_hours_twenty_four(), Hours::TwentyFour),
     ];
 
     let is_one_of_several = app.screens.here.len() > 1;
     let is_everywhere = app.settings.panel.is_everywhere;
-    let screens = [("The first one".to_owned(), None)]
+    let screens = [(words::panel_first_screen().to_owned(), None)]
         .into_iter()
         .chain(
             app.screens
@@ -62,14 +76,17 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         )
         .collect();
     let mut place = vec![
-        sheet.choice("Edge of the screen", "", &EDGES, |settings| {
+        sheet.choice(words::panel_edge(), "", &edges, |settings| {
             &mut settings.panel.edge
         }),
-        sheet.choice("Size", "How thick the panel is", &SIZES, |settings| {
-            &mut settings.panel.thickness
-        }),
+        sheet.choice(
+            words::size(),
+            words::panel_size_about(),
+            &sizes,
+            |settings| &mut settings.panel.thickness,
+        ),
         sheet.number(
-            "Exact size",
+            words::panel_exact_size(),
             "",
             Reach {
                 least: Panel::THINNEST,
@@ -82,42 +99,46 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     ];
 
     if is_one_of_several {
-        place.push(sheet.switch("On every screen", "", |settings| {
+        place.push(sheet.switch(words::panel_every_screen(), "", |settings| {
             &mut settings.panel.is_everywhere
         }));
     }
 
     if is_one_of_several && !is_everywhere {
-        place.push(sheet.drops("Screen", "", screens, |settings| &mut settings.panel.screen));
+        place.push(sheet.drops(words::screen(), "", screens, |settings| {
+            &mut settings.panel.screen
+        }));
     }
 
     let is_upright = matches!(app.settings.panel.edge, Edge::Left | Edge::Right);
     let shown_by = (!is_upright).then(|| {
-        sheet.choice("Show windows by", "", &SHOWN, |settings| {
+        sheet.choice(words::panel_show_windows_by(), "", &shown, |settings| {
             &mut settings.panel.buttons
         })
     });
     let mut windows: Vec<Row> = shown_by.into_iter().collect();
 
-    windows.push(sheet.switch("One button for each program", "", |settings| {
+    windows.push(sheet.switch(words::panel_one_button(), "", |settings| {
         &mut settings.panel.is_stacked
     }));
 
     if is_one_of_several && is_everywhere {
         windows.push(
-            sheet.switch("Only the windows of its own screen", "", |settings| {
+            sheet.switch(words::panel_only_own_windows(), "", |settings| {
                 &mut settings.panel.shows_only_its_windows
             }),
         );
     }
 
-    let clock = vec![sheet.choice("Hours", "", &HOURS, |settings| &mut settings.time.hours)];
+    let clock = vec![sheet.choice(words::panel_hours(), "", &hours, |settings| {
+        &mut settings.time.hours
+    })];
     let parts = parts_of(&app.settings.panel.parts);
 
-    sheet.group("Place", place);
-    sheet.group("What is on it", parts);
-    sheet.group("Windows on it", windows);
-    sheet.group("Clock", clock);
+    sheet.group(words::place(), place);
+    sheet.group(words::panel_what_is_on_it(), parts);
+    sheet.group(words::panel_windows_on_it(), windows);
+    sheet.group(words::panel_part_time(), clock);
 }
 
 fn parts_of(shown: &[Part]) -> Vec<Row> {
@@ -135,10 +156,10 @@ fn parts_of(shown: &[Part]) -> Vec<Row> {
 }
 
 fn row_of(part: Part, shown: &[Part]) -> Row {
-    let (_, name, about) = PARTS
+    let (name, about) = PARTS
         .into_iter()
         .find(|(known, ..)| *known == part)
-        .unwrap_or((part, "", ""));
+        .map_or(("", ""), |(_, name, about)| (name(), about()));
     let at = shown.iter().position(|known| *known == part);
     let turned = Change::by(move |settings| settings.panel.turn(part));
     let step = |icon, by: isize| {
@@ -175,8 +196,8 @@ fn row_of(part: Part, shown: &[Part]) -> Row {
         name,
         about,
         Element::row(vec![
-            step(Icon::Up, -1).told("Before the one above"),
-            step(Icon::Down, 1).told("After the one below"),
+            step(Icon::Up, -1).told(words::before_the_one_above()),
+            step(Icon::Down, 1).told(words::after_the_one_below()),
             switch,
         ]),
     )

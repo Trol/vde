@@ -4,13 +4,14 @@ use vde_dates::Place;
 use crate::{
     SettingsApp,
     sheet::{Reach, Row, Sheet},
+    words,
 };
 
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let night = app.settings.night_light;
     let mut rows = vec![sheet.switch(
-        "Night light",
-        "Warmer colours in the evening",
+        words::night_light(),
+        words::night_light_about(),
         |settings: &mut Settings| &mut settings.night_light.is_on,
     )];
 
@@ -18,7 +19,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         rows.extend(of_the_night(sheet, night, app.place.as_ref()));
     }
 
-    sheet.group("Night light", rows);
+    sheet.group(words::night_light(), rows);
 }
 
 fn of_the_night(sheet: &mut Sheet, night: NightLight, place: Option<&Place>) -> Vec<Row> {
@@ -29,19 +30,20 @@ fn of_the_night(sheet: &mut Sheet, night: NightLight, place: Option<&Place>) -> 
         unit: "h",
     };
 
-    let mut options = vec![("Always", When::Always)];
+    let mut options = vec![(words::always(), When::Always)];
 
     if place.is_some() {
-        options.push(("Sunset to sunrise", When::Sunset));
+        options.push((words::night_light_sunset(), When::Sunset));
     }
 
-    options.push(("Chosen hours", When::Hours));
+    options.push((words::night_light_chosen_hours(), When::Hours));
 
-    let mut rows = vec![
-        sheet.choice("When", &about_when(place), &options, |settings| {
-            &mut settings.night_light.when
-        }),
-    ];
+    let mut rows = vec![sheet.choice(
+        words::night_light_when(),
+        &about_when(place),
+        &options,
+        |settings| &mut settings.night_light.when,
+    )];
 
     let goes_by_hours = match night.when {
         When::Always => false,
@@ -50,13 +52,17 @@ fn of_the_night(sheet: &mut Sheet, night: NightLight, place: Option<&Place>) -> 
     };
 
     if goes_by_hours {
-        rows.push(sheet.number("From", "", HOURS, |settings| &mut settings.night_light.from));
-        rows.push(sheet.number("Until", "", HOURS, |settings| &mut settings.night_light.to));
+        rows.push(sheet.number(words::from(), "", HOURS, |settings| {
+            &mut settings.night_light.from
+        }));
+        rows.push(sheet.number(words::until(), "", HOURS, |settings| {
+            &mut settings.night_light.to
+        }));
     }
 
     rows.push(sheet.number(
-        "Warmth",
-        "Lower is warmer. Shown for a moment when changed by day",
+        words::night_light_warmth(),
+        words::night_light_warmth_about(),
         Reach {
             least: NightLight::WARMEST,
             most: NightLight::COOLEST,
@@ -71,7 +77,7 @@ fn of_the_night(sheet: &mut Sheet, night: NightLight, place: Option<&Place>) -> 
 
 fn about_when(place: Option<&Place>) -> String {
     place.map_or_else(
-        || "Sunset needs a place, and the time zone names none".to_owned(),
-        |Place { city, .. }| format!("Sunset as it is in {city}, the city of the time zone"),
+        || words::night_light_no_place().to_owned(),
+        |Place { city, .. }| words::night_light_sunset_city(city),
     )
 }

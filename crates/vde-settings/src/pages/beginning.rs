@@ -2,8 +2,9 @@ use std::rc::Rc;
 
 use vde_programs::{Beginner, Beginners, Entry};
 use vde_toolkit::{Desk, Element, Setting, Tone, Typing, widgets::Icon};
+use vde_words::common;
 
-use crate::{Message, faces::Faces, sheet::heading};
+use crate::{Message, faces::Faces, sheet::heading, words};
 
 #[derive(Clone, Debug)]
 pub enum Asked {
@@ -63,7 +64,7 @@ impl Beginning {
         let search = Element::Typing(Typing {
             key: "beginning".to_owned(),
             text: self.sought.clone(),
-            unless_typed: "Add a program".to_owned(),
+            unless_typed: words::beginning_add_program().to_owned(),
             icon: Some(Icon::Search),
             takes_the_keys: false,
             is_wide: true,
@@ -80,7 +81,7 @@ impl Beginning {
                     &entry.name,
                     &entry.about,
                     Setting::Press {
-                        text: "Add".to_owned(),
+                        text: words::beginning_add().to_owned(),
                         means: Some(means),
                     },
                     None,
@@ -95,9 +96,9 @@ impl Beginning {
             parts.push(Element::Rows(found));
         }
 
-        parts.push(heading("Starts by itself"));
+        parts.push(heading(words::beginning_starts_by_itself()));
         parts.push(if self.all.is_empty() {
-            Element::toned("None", Tone::Faint)
+            Element::toned(common::none(), Tone::Faint)
         } else {
             Element::Rows(
                 self.all
@@ -130,7 +131,7 @@ impl Beginning {
 
             Element::row(vec![
                 switch,
-                Element::icon(Icon::Trash, Some(means)).told("Take off the list"),
+                Element::icon(Icon::Trash, Some(means)).told(words::beginning_take_off()),
             ])
         } else {
             switch

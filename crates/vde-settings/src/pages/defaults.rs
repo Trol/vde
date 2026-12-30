@@ -3,11 +3,13 @@ use std::{sync::Arc, thread};
 use parking_lot::Mutex;
 use vde_programs::{Entry as Program, FOLDER, Mimes, Openers};
 use vde_toolkit::{Desk, Element, Offer, Offers, Post, Setting};
+use vde_words::common;
 
 use crate::{
     Message, SettingsApp,
     faces::Faces,
     sheet::{Row, Sheet},
+    words,
 };
 
 const WEB_SOUGHT: [&str; 2] = ["x-scheme-handler/http", "x-scheme-handler/https"];
@@ -71,17 +73,17 @@ impl Kind {
         Self::Archives,
     ];
 
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Web => "Web pages",
-            Self::Mail => "Mail",
-            Self::Text => "Text",
-            Self::Pictures => "Pictures",
-            Self::Films => "Films",
-            Self::Music => "Music",
-            Self::Pdf => "PDF documents",
-            Self::Folders => "Folders",
-            Self::Archives => "Archives",
+            Self::Web => words::defaults_web(),
+            Self::Mail => words::defaults_mail(),
+            Self::Text => words::defaults_text(),
+            Self::Pictures => words::defaults_pictures(),
+            Self::Films => words::defaults_films(),
+            Self::Music => words::defaults_music(),
+            Self::Pdf => words::defaults_pdf(),
+            Self::Folders => words::defaults_folders(),
+            Self::Archives => words::defaults_archives(),
         }
     }
 
@@ -138,7 +140,7 @@ impl Defaults {
                     let _guard = saving.lock();
 
                     if let Err(error) = openers.make_usual_for(kind.written(), &id) {
-                        post.send(Message::Failed(format!("This was not saved: {error}")));
+                        post.send(Message::Failed(words::not_saved(error)));
                         post.send(Message::Defaults(Asked::Loaded(
                             Arc::new(Openers::load()),
                             Arc::new(Mimes::load()),
@@ -179,7 +181,7 @@ fn row_of(kind: Kind, defaults: &Defaults, faces: &Faces) -> Row {
         return Row::of(
             name,
             "",
-            Element::setting(name, "", Setting::Told("None".to_owned()), None),
+            Element::setting(name, "", Setting::Told(common::none().to_owned()), None),
         );
     };
     let chosen_name = first.name.clone();

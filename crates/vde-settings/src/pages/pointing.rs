@@ -1,8 +1,10 @@
 use vde_config::{Clicks, Pace, Settings};
 
-use crate::sheet::{Reach, Row, Sheet};
+use crate::{
+    sheet::{Reach, Row, Sheet},
+    words,
+};
 
-const PACES: [(&str, Pace); 2] = [("Steady", Pace::Even), ("Faster when fast", Pace::Grows)];
 const SPEED: Reach<f64> = Reach {
     least: -1.0,
     most: 1.0,
@@ -16,82 +18,104 @@ const SCROLLING: Reach<f64> = Reach {
     unit: "%",
 };
 
+fn paces() -> [(&'static str, Pace); 2] {
+    [
+        (words::pointing_pace_steady(), Pace::Even),
+        (words::pointing_pace_faster(), Pace::Grows),
+    ]
+}
+
 pub fn fill(sheet: &mut Sheet) {
     let mouse = of_the_mouse(sheet);
     let touchpad = of_the_touchpad(sheet);
 
-    sheet.group("Mouse", mouse);
-    sheet.group("Touchpad", touchpad);
+    sheet.group(words::pointing_mouse(), mouse);
+    sheet.group(words::pointing_touchpad(), touchpad);
 }
 
 fn of_the_mouse(sheet: &mut Sheet) -> Vec<Row> {
+    let paces = paces();
+
     vec![
-        sheet.share("Pointer speed", "", SPEED, |settings: &mut Settings| {
-            &mut settings.pointer.speed
-        }),
+        sheet.share(
+            words::pointing_pointer_speed(),
+            "",
+            SPEED,
+            |settings: &mut Settings| &mut settings.pointer.speed,
+        ),
         sheet.choice(
-            "Acceleration",
-            "Whether a quick hand takes the pointer farther",
-            &PACES,
+            words::pointing_acceleration(),
+            words::pointing_acceleration_about(),
+            &paces,
             |settings| &mut settings.pointer.pace,
         ),
-        sheet.share("Scrolling speed", "", SCROLLING, |settings| {
-            &mut settings.pointer.scroll_speed
-        }),
+        sheet.share(
+            words::pointing_scrolling_speed(),
+            "",
+            SCROLLING,
+            |settings| &mut settings.pointer.scroll_speed,
+        ),
         sheet.switch(
-            "Natural scrolling",
-            "The page moves along with the wheel",
+            words::pointing_natural_scrolling(),
+            words::pointing_natural_scrolling_mouse_about(),
             |settings| &mut settings.pointer.scrolls_naturally,
         ),
         sheet.switch(
-            "Left-handed",
-            "The left and the right button change places",
+            words::pointing_left_handed(),
+            words::pointing_left_handed_about(),
             |settings| &mut settings.pointer.is_left_handed,
         ),
     ]
 }
 
 fn of_the_touchpad(sheet: &mut Sheet) -> Vec<Row> {
-    const CLICKS: [(&str, Clicks); 2] = [
-        ("Two fingers", Clicks::ByFingers),
-        ("The right corner", Clicks::ByPlace),
+    let paces = paces();
+    let clicks = [
+        (words::pointing_two_fingers(), Clicks::ByFingers),
+        (words::pointing_right_corner(), Clicks::ByPlace),
     ];
 
     vec![
-        sheet.switch("Use the touchpad", "", |settings| {
+        sheet.switch(words::pointing_use_touchpad(), "", |settings| {
             &mut settings.touchpad.is_on
         }),
-        sheet.share("Pointer speed", "", SPEED, |settings| {
+        sheet.share(words::pointing_pointer_speed(), "", SPEED, |settings| {
             &mut settings.touchpad.speed
         }),
         sheet.choice(
-            "Acceleration",
-            "Whether a quick hand takes the pointer farther",
-            &PACES,
+            words::pointing_acceleration(),
+            words::pointing_acceleration_about(),
+            &paces,
             |settings| &mut settings.touchpad.pace,
         ),
         sheet.switch(
-            "Tap to click",
-            "Two fingers click right, three click the middle",
+            words::pointing_tap_to_click(),
+            words::pointing_tap_to_click_about(),
             |settings| &mut settings.touchpad.taps,
         ),
         sheet.switch(
-            "Tap and drag",
-            "A touch right after a tap holds what is below the pointer",
+            words::pointing_tap_and_drag(),
+            words::pointing_tap_and_drag_about(),
             |settings| &mut settings.touchpad.drags_after_a_tap,
         ),
-        sheet.choice("Right click with", "", &CLICKS, |settings| {
-            &mut settings.touchpad.clicks
-        }),
-        sheet.share("Scrolling speed", "", SCROLLING, |settings| {
-            &mut settings.touchpad.scroll_speed
-        }),
+        sheet.choice(
+            words::pointing_right_click_with(),
+            "",
+            &clicks,
+            |settings| &mut settings.touchpad.clicks,
+        ),
+        sheet.share(
+            words::pointing_scrolling_speed(),
+            "",
+            SCROLLING,
+            |settings| &mut settings.touchpad.scroll_speed,
+        ),
         sheet.switch(
-            "Natural scrolling",
-            "The page moves along with the fingers",
+            words::pointing_natural_scrolling(),
+            words::pointing_natural_scrolling_touchpad_about(),
             |settings| &mut settings.touchpad.scrolls_naturally,
         ),
-        sheet.switch("Rest while typing", "", |settings| {
+        sheet.switch(words::pointing_rest_while_typing(), "", |settings| {
             &mut settings.touchpad.rests_while_typing
         }),
     ]

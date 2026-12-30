@@ -160,7 +160,7 @@ impl Start {
             .or_else(|| {
                 let page = *self.found_pages().first()?;
 
-                Some(Message::OpenTheSettings(page.name()))
+                Some(Message::OpenTheSettings(page.id()))
             })
             .or_else(|| {
                 let file = self.found_files().first().copied()?;
@@ -511,7 +511,7 @@ impl Start {
 
         if !pages.is_empty() || !files.is_empty() {
             let pages = pages.into_iter().map(|page| {
-                let means = Message::OpenTheSettings(page.name());
+                let means = Message::OpenTheSettings(page.id());
 
                 told_of(
                     Icon::Settings,

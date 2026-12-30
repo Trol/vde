@@ -14,6 +14,7 @@ use crate::{
     Choices, Message, SettingsApp,
     pages::{accent, windows},
     sheet::{Change, POINTS, Reach, Row, Sheet},
+    words,
 };
 
 pub const FONT: &str = "font";
@@ -241,32 +242,32 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             unit: "h",
         };
         let rows = vec![
-            sheet.number("Light from", "", hours, |settings| {
+            sheet.number(words::appearance_light_from(), "", hours, |settings| {
                 &mut settings.day.light_from
             }),
-            sheet.number("Dark from", "", hours, |settings| {
+            sheet.number(words::appearance_dark_from(), "", hours, |settings| {
                 &mut settings.day.dark_from
             }),
         ];
 
-        sheet.group("Day and night", rows);
+        sheet.group(words::appearance_day_and_night(), rows);
     }
 
     let mut colours = accent::rows(sheet, app);
 
     colours.push(sheet.switch(
-        "Other programs in these colours",
-        "Those made with Qt, KDE's and older ones for GNOME, in a style of their own",
+        words::appearance_dress_others(),
+        words::appearance_dress_others_about(),
         |settings| &mut settings.dresses_others,
     ));
 
     sheet.group("", colours);
-    sheet.free("Wallpaper", walls(app));
+    sheet.free(words::appearance_wallpaper(), walls(app));
 
     let wallpaper = of_the_wallpaper(sheet, app);
 
     sheet.group("", wallpaper);
-    sheet.free("Icons", packs(app));
+    sheet.free(words::icons(), packs(app));
 
     let icons = of_icons(sheet, app);
     let text = of_text(sheet, &app.choices);
@@ -276,8 +277,8 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         .collect();
 
     sheet.group("", icons);
-    sheet.group("Text", text);
-    sheet.group("Windows and pointer", windows);
+    sheet.group(words::appearance_text(), text);
+    sheet.group(words::appearance_windows_and_pointer(), windows);
 }
 
 fn looks(settings: &Settings) -> Element<Message> {
@@ -305,19 +306,19 @@ fn looks(settings: &Settings) -> Element<Message> {
 
     Element::row(vec![
         look(
-            "Dark",
+            words::appearance_dark(),
             is(Appearance::Dark),
             Rc::new(|within, on| Look::DARK.draw(within, on)),
             always(Appearance::Dark),
         ),
         look(
-            "Light",
+            words::appearance_light(),
             is(Appearance::Light),
             Rc::new(|within, on| Look::LIGHT.draw(within, on)),
             always(Appearance::Light),
         ),
         look(
-            "Follow the time of day",
+            words::appearance_follow_day(),
             follows,
             Rc::new(|within, on| {
                 let half = Rect {
@@ -380,12 +381,12 @@ fn walls(app: &SettingsApp) -> Element<Message> {
         name: String::new(),
         tall: TALL,
         draw: Rc::new(|within, on| {
-            const CHOOSE: &str = "Choose…";
+            let choose = words::choose_ellipsis();
 
             let faint = on.wear.faint;
             let ground = on.wear.ground;
             let side = on.of(16.0);
-            let written = on.measure.width_of(CHOOSE);
+            let written = on.measure.width_of(choose);
 
             let left = within.x + (within.width - written - side * 1.5) / 2.0;
             let sign = Rect {
@@ -400,7 +401,7 @@ fn walls(app: &SettingsApp) -> Element<Message> {
             };
 
             on.icon_within(sign, 16.0, Icon::Plus, faint, ground);
-            on.left(text, CHOOSE, Ink::of(faint, ground));
+            on.left(text, choose, Ink::of(faint, ground));
         }),
         is_chosen: false,
         is_open: true,
@@ -412,18 +413,19 @@ fn walls(app: &SettingsApp) -> Element<Message> {
 }
 
 fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
-    const FITTINGS: [(&str, Fitting); 4] = [
-        ("Filled", Fitting::Filled),
-        ("Fitted", Fitting::Fitted),
-        ("Centred", Fitting::Centred),
-        ("Tiled", Fitting::Tiled),
+    let fittings = [
+        (words::fit_filled(), Fitting::Filled),
+        (words::fit_fitted(), Fitting::Fitted),
+        (words::fit_centred(), Fitting::Centred),
+        (words::fit_tiled(), Fitting::Tiled),
     ];
 
     let mut rows = Vec::new();
     let has_many_screens = app.screens.here.len() > 1 || !app.settings.wallpaper.screens.is_empty();
 
     if has_many_screens {
-        let mut options: Vec<(String, Option<String>)> = vec![("All screens".to_owned(), None)];
+        let mut options: Vec<(String, Option<String>)> =
+            vec![(words::appearance_all_screens().to_owned(), None)];
 
         for screen in &app.screens.here {
             options.push((screen.label(), Some(screen.name().to_owned())));
@@ -440,7 +442,7 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
             .iter()
             .find(|(_, value)| *value == current)
             .map(|(name, _)| name.clone())
-            .unwrap_or_else(|| "All screens".to_owned());
+            .unwrap_or_else(|| words::appearance_all_screens().to_owned());
         let menu = Rc::new(move || {
             let entries = options
                 .iter()
@@ -462,11 +464,11 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
         });
 
         rows.push(Row::of(
-            "Screen",
-            "Which screen this wallpaper is for",
+            words::screen(),
+            words::appearance_wallpaper_screen_about(),
             Element::setting(
-                "Screen",
-                "Which screen this wallpaper is for",
+                words::screen(),
+                words::appearance_wallpaper_screen_about(),
                 Setting::Drops {
                     text,
                     drops: Drops::Menu(menu),
@@ -483,11 +485,11 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
             });
 
             rows.push(Row::of(
-                "Same as all screens",
-                "Use the wallpaper chosen for all screens",
+                words::appearance_same_as_all_screens(),
+                words::appearance_same_as_all_screens_about(),
                 Element::setting(
-                    "Same as all screens",
-                    "Use the wallpaper chosen for all screens",
+                    words::appearance_same_as_all_screens(),
+                    words::appearance_same_as_all_screens_about(),
                     Setting::Switch {
                         is_on: false,
                         turned: clear.into(),
@@ -500,9 +502,9 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
 
     let fit_row = match app.wallpaper_screen.clone() {
         None => sheet.choice(
-            "Fit",
-            "How the wallpaper fills the screen",
-            &FITTINGS,
+            words::appearance_fit(),
+            words::appearance_fit_about(),
+            &fittings,
             |settings| &mut settings.wallpaper.fitting,
         ),
 
@@ -515,7 +517,7 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
                 .get(&screen)
                 .and_then(|own| own.fitting)
                 .is_some();
-            let options = FITTINGS
+            let options = fittings
                 .into_iter()
                 .map(|(name, fitting)| {
                     let screen = screen.clone();
@@ -548,13 +550,13 @@ fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
             });
 
             Row::of(
-                "Fit",
-                "How the wallpaper fills the screen",
+                words::appearance_fit(),
+                words::appearance_fit_about(),
                 Element::setting(
-                    "Fit",
-                    "How the wallpaper fills the screen",
+                    words::appearance_fit(),
+                    words::appearance_fit_about(),
                     Setting::Choice {
-                        chosen: FITTINGS.iter().position(|(_, value)| *value == current),
+                        chosen: fittings.iter().position(|(_, value)| *value == current),
                         options,
                     },
                     undo,
@@ -634,11 +636,17 @@ fn of_icons(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
     let ready = FOLDERS
         .iter()
         .map(|(name, _)| ((*name).to_owned(), name.to_lowercase()));
-    let colours = [("As the accent".to_owned(), Icons::AS_THE_ACCENT.to_owned())]
-        .into_iter()
-        .chain(ready)
-        .chain([("As the icons have them".to_owned(), String::new())])
-        .collect();
+    let colours = [(
+        words::appearance_as_accent().to_owned(),
+        Icons::AS_THE_ACCENT.to_owned(),
+    )]
+    .into_iter()
+    .chain(ready)
+    .chain([(
+        words::appearance_as_icons_have_them().to_owned(),
+        String::new(),
+    )])
+    .collect();
     let theme = app
         .settings
         .icons
@@ -647,12 +655,15 @@ fn of_icons(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
         .unwrap_or_else(|| PAPIRUS.to_owned());
 
     vec![
-        sheet.drops("Folder colour", "", colours, |settings| {
+        sheet.drops(words::appearance_folder_colour(), "", colours, |settings| {
             &mut settings.icons.folders
         }),
-        sheet.leaf("All icons", "", (theme, ICONS), |settings| {
-            &mut settings.icons.theme
-        }),
+        sheet.leaf(
+            words::appearance_all_icons(),
+            "",
+            (theme, ICONS),
+            |settings| &mut settings.icons.theme,
+        ),
     ]
 }
 
@@ -671,12 +682,17 @@ fn of_text(sheet: &mut Sheet, choices: &Choices) -> Vec<Row> {
         .then(|| Change::by(move |settings| size(settings, usual)));
 
     vec![
-        sheet.leaf("Font", "", (font, FONT), |settings| &mut settings.text.font),
-        sheet.leaf("Font for code", "", (fixed, FIXED_FONT), |settings| {
-            &mut settings.text.fixed_font
+        sheet.leaf(words::appearance_font(), "", (font, FONT), |settings| {
+            &mut settings.text.font
         }),
+        sheet.leaf(
+            words::appearance_font_for_code(),
+            "",
+            (fixed, FIXED_FONT),
+            |settings| &mut settings.text.fixed_font,
+        ),
         Sheet::slid(
-            ("Text size", ""),
+            (words::appearance_text_size(), ""),
             (share * POINTS, Reach::OF_LETTERS),
             undo,
             move |points| Change::by(move |settings| size(settings, points / POINTS)),
@@ -685,11 +701,11 @@ fn of_text(sheet: &mut Sheet, choices: &Choices) -> Vec<Row> {
 }
 
 fn of_the_pointer(sheet: &mut Sheet, choices: &Choices) -> Vec<Row> {
-    const SIZES: [(&str, Option<u32>); 4] = [
-        ("Small", Some(18)),
-        ("Normal", None),
-        ("Large", Some(32)),
-        ("Huge", Some(48)),
+    let sizes = [
+        (words::size_small(), Some(18)),
+        (words::speed_normal(), None),
+        (words::size_large(), Some(32)),
+        (words::size_huge(), Some(48)),
     ];
 
     let theme = sheet
@@ -697,17 +713,20 @@ fn of_the_pointer(sheet: &mut Sheet, choices: &Choices) -> Vec<Row> {
         .unwrap_or_else(|| choices.usual_pointer.clone());
 
     vec![
-        sheet.leaf("Pointer", "", (theme, POINTER), |settings| {
-            &mut settings.pointer.theme
-        }),
-        sheet.choice("Pointer size", "", &SIZES, |settings| {
+        sheet.leaf(
+            words::appearance_pointer(),
+            "",
+            (theme, POINTER),
+            |settings| &mut settings.pointer.theme,
+        ),
+        sheet.choice(words::appearance_pointer_size(), "", &sizes, |settings| {
             &mut settings.pointer.size
         }),
     ]
 }
 
 fn as_delivered(usual: &str) -> String {
-    format!("{usual} (default)")
+    words::appearance_as_delivered(usual)
 }
 
 pub fn chosen_of(leaf: &str, app: &SettingsApp) -> Option<String> {

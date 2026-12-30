@@ -6,15 +6,16 @@ use vde_toolkit::{Drops, Element, Setting};
 use crate::{
     SettingsApp,
     sheet::{Change, Row, Sheet},
+    words,
 };
 
 pub const OWN: &str = "own colour";
 
 pub fn rows(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
-    const NAME: &str = "Accent colour";
-    const TAKEN: &str = "From the wallpaper";
-    const FOLLOWS: &str = "A colour that goes with it, another when it changes";
-    const ONES_OWN: &str = "A colour of your own";
+    let name = words::accent_colour();
+    let taken_name = words::accent_from_wallpaper();
+    let follows = words::accent_from_wallpaper_about();
+    let ones_own = words::accent_ones_own();
 
     let accent = sheet.now(|settings| &mut settings.accent);
     let appearance = app.settings.appearance;
@@ -24,11 +25,7 @@ pub fn rows(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
         .collect();
     let chosen = Accent::READY.iter().position(|(_, ready)| *ready == accent);
 
-    let about = match (accent, chosen) {
-        (_, Some(_)) => accent.name(),
-        (Accent::Wallpaper, None) => "As the wallpaper",
-        (_, None) => "Your own",
-    };
+    let about = accent.name();
     let undo = (accent != Accent::default()).then(|| to(Accent::default()).into());
     let is_taken = accent == Accent::Wallpaper;
     let of_the_wallpaper = app.walls.accent(&app.settings.wallpaper);
@@ -43,21 +40,21 @@ pub fn rows(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
     };
     let own = match accent {
         Accent::Own(colour) => colour.to_string(),
-        _ => "Choose".to_owned(),
+        _ => words::choose().to_owned(),
     };
 
     vec![
         Row::of(
-            NAME,
-            "accent",
-            Element::setting(NAME, about, Setting::Colours { options, chosen }, undo),
+            name,
+            words::accent_search(),
+            Element::setting(name, about, Setting::Colours { options, chosen }, undo),
         ),
         Row::of(
-            TAKEN,
-            "accent colour",
+            taken_name,
+            words::accent_colour_search(),
             Element::setting(
-                TAKEN,
-                FOLLOWS,
+                taken_name,
+                follows,
                 Setting::Switch {
                     is_on: is_taken,
                     turned: taken.into(),
@@ -66,10 +63,10 @@ pub fn rows(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
             ),
         ),
         Row::of(
-            ONES_OWN,
-            "accent",
+            ones_own,
+            words::accent_search(),
             Element::setting(
-                ONES_OWN,
+                ones_own,
                 "",
                 Setting::Drops {
                     text: own,

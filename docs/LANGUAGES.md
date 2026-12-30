@@ -76,6 +76,9 @@ A share of a hundred is `{ $share }٪` in Arabic and `{ $share }%` in Polish, bo
 | password | كلمة المرور | Passwort | hasło |
 | notification | إشعار | Benachrichtigung | powiadomienie |
 | program | برنامج | Programm | program |
+| sleep, hibernate (of a computer) | سكون، إسبات | Bereitschaft, Ruhezustand | uśpienie, hibernacja |
+| touchpad | لوحة اللمس | Touchpad | touchpad |
+| night light | الإضاءة الليلية | Nachtlicht | nocne światło |
 
 German says "du" where it cannot do without, Polish and Arabic avoid the person or use the plain imperative. A button is an infinitive in German
 ("Speichern"), an imperative in Polish ("Zapisz") and a noun of action in Arabic ("حفظ"). Labels have one large letter at their start, as in English,

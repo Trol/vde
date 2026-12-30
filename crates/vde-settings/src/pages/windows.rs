@@ -1,21 +1,24 @@
 use vde_config::{Desks, Switcher, TitleBars};
 
-use crate::sheet::{Reach, Row, Sheet};
+use crate::{
+    sheet::{Reach, Row, Sheet},
+    words,
+};
 
 pub fn fill(sheet: &mut Sheet) {
     let bars = title_bars(sheet);
     let switcher = sheet.choice(
-        "Alt and Tab show",
-        "What the windows are chosen by",
+        words::windows_alt_tab_show(),
+        words::windows_alt_tab_show_about(),
         &[
-            ("Pictures", Switcher::Pictures),
-            ("Icons and names", Switcher::Icons),
+            (words::pictures(), Switcher::Pictures),
+            (words::windows_icons_and_names(), Switcher::Icons),
         ],
         |settings| &mut settings.windows.switcher,
     );
     let desks = sheet.number(
-        "How many",
-        "Super, Ctrl and an arrow go from one to the next",
+        words::windows_how_many_desktops(),
+        words::windows_how_many_desktops_about(),
         Reach {
             least: 1,
             most: Desks::MOST,
@@ -25,25 +28,28 @@ pub fn fill(sheet: &mut Sheet) {
         |settings| &mut settings.desks.count,
     );
 
-    sheet.group("Title bars", bars);
-    sheet.group("Going from window to window", vec![switcher]);
-    sheet.group("Desktops", vec![desks]);
+    sheet.group(words::windows_group_title_bars(), bars);
+    sheet.group(words::windows_group_switching(), vec![switcher]);
+    sheet.group(words::group_desktops(), vec![desks]);
 }
 
 pub fn title_bars(sheet: &mut Sheet) -> Vec<Row> {
-    const HEIGHTS: [(&str, TitleBars); 3] = [
-        ("Slim", TitleBars::Small),
-        ("Normal", TitleBars::Usual),
-        ("Tall", TitleBars::Large),
+    let heights = [
+        (words::size_slim(), TitleBars::Small),
+        (words::speed_normal(), TitleBars::Usual),
+        (words::size_tall(), TitleBars::Large),
     ];
 
     vec![
-        sheet.choice("Title bar height", "", &HEIGHTS, |settings| {
-            &mut settings.windows.title_bars
-        }),
+        sheet.choice(
+            words::windows_title_bar_height(),
+            "",
+            &heights,
+            |settings| &mut settings.windows.title_bars,
+        ),
         sheet.switch(
-            "Program icon in the title bar",
-            "A click on it opens a menu, two close the window",
+            words::windows_icon_in_title_bar(),
+            words::windows_icon_in_title_bar_about(),
             |settings| &mut settings.windows.shows_icons,
         ),
     ]

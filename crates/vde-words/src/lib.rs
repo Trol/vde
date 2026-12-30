@@ -40,6 +40,14 @@ pub fn sized(bytes: u64) -> String {
     format!("{} {}", numbers().decimal(left, places), UNITS[unit]())
 }
 
+pub fn mid_sentence(name: &str) -> String {
+    if spoken() == Language::German {
+        name.to_owned()
+    } else {
+        name.to_lowercase()
+    }
+}
+
 #[macro_export]
 macro_rules! catalogue {
     () => {
@@ -49,7 +57,7 @@ macro_rules! catalogue {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Language, settle, sized};
+    use crate::{Language, mid_sentence, settle, sized};
 
     #[test]
     fn a_size_is_told_with_two_or_three_digits() {
@@ -71,5 +79,14 @@ mod tests {
         settle(Some(Language::German));
 
         assert_eq!(sized(1500), "1,5 kB");
+    }
+
+    #[test]
+    fn a_name_within_a_sentence_keeps_the_large_letters_of_german() {
+        assert_eq!(mid_sentence("Night light"), "night light");
+
+        settle(Some(Language::German));
+
+        assert_eq!(mid_sentence("Nachtlicht"), "Nachtlicht");
     }
 }

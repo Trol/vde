@@ -8,7 +8,10 @@ use std::{
 use rustix::fs::{FileType, Mode, OFlags, Stat, fstat, open, stat};
 use serde::Deserialize;
 
-use crate::protocols::{Kind, Offered, Protocol};
+use crate::{
+    protocols::{Kind, Offered, Protocol},
+    words,
+};
 
 pub const ADMINISTRATORS_FILE: &str = "/etc/vde/protocols.toml";
 
@@ -26,25 +29,25 @@ pub enum Administrator {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Unusable {
-    #[error("{} could not be read", path.display())]
+    #[error("{}", words::rules_unread(path.display()))]
     NotRead {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("{} is no file of rules", path.display())]
+    #[error("{}", words::rules_not_rules(path.display()))]
     NotParsed {
         path: PathBuf,
         #[source]
         source: Box<toml::de::Error>,
     },
-    #[error("{} is no ordinary file", path.display())]
+    #[error("{}", words::rules_not_a_file(path.display()))]
     NotAFile { path: PathBuf },
-    #[error("{} belongs to user {owner} and not to the administrator", path.display())]
+    #[error("{}", words::rules_of_another(owner, path.display()))]
     OwnedByAnother { path: PathBuf, owner: u32 },
-    #[error("{} may be written by others: its mode is {mode:o}", path.display())]
+    #[error("{}", words::rules_writable(format_args!("{mode:o}"), path.display()))]
     WritableByOthers { path: PathBuf, mode: u32 },
-    #[error("{} is {length} bytes long, far more than rules take", path.display())]
+    #[error("{}", words::rules_too_long(*length, path.display()))]
     TooLong { path: PathBuf, length: u64 },
 }
 

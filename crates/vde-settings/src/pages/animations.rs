@@ -1,28 +1,34 @@
 use vde_config::{Comes, Crosses, Motion, Settings};
+use vde_words::common;
 
-use crate::sheet::{Lens, Reach, Row, Sheet};
+use crate::{
+    sheet::{Lens, Reach, Row, Sheet},
+    words,
+};
 
 pub fn fill(sheet: &mut Sheet) {
-    const SPEEDS: [(&str, f64); 4] = [
-        ("Slow", 0.5),
-        ("Normal", 1.0),
-        ("Fast", 1.6),
-        ("Very fast", 2.5),
+    let speeds = [
+        (words::speed_slow(), 0.5),
+        (words::speed_normal(), 1.0),
+        (words::speed_fast(), 1.6),
+        (words::speed_very_fast(), 2.5),
     ];
-    const COMES: [(&str, Comes); 4] = [
-        ("Grow", Comes::Growing),
-        ("Rise", Comes::Rising),
-        ("Fade", Comes::Fading),
-        ("None", Comes::AtOnce),
+    let comes = [
+        (words::comes_grow(), Comes::Growing),
+        (words::comes_rise(), Comes::Rising),
+        (words::comes_fade(), Comes::Fading),
+        (common::none(), Comes::AtOnce),
     ];
-    const CROSSES: [(&str, Crosses); 3] = [
-        ("Slide", Crosses::Sliding),
-        ("Fade", Crosses::Fading),
-        ("None", Crosses::AtOnce),
+    let crosses = [
+        (words::crosses_slide(), Crosses::Sliding),
+        (words::comes_fade(), Crosses::Fading),
+        (common::none(), Crosses::AtOnce),
     ];
 
     let is_on = sheet.now(|settings: &mut Settings| &mut settings.motion.is_on);
-    let switch = sheet.switch("Animations", "", |settings| &mut settings.motion.is_on);
+    let switch = sheet.switch(words::animations(), "", |settings| {
+        &mut settings.motion.is_on
+    });
 
     if !is_on {
         sheet.group("", vec![switch]);
@@ -31,10 +37,12 @@ pub fn fill(sheet: &mut Sheet) {
 
     let whole = vec![
         switch,
-        sheet.choice("Speed", "", &SPEEDS, |settings| &mut settings.motion.speed),
+        sheet.choice(words::speed(), "", &speeds, |settings| {
+            &mut settings.motion.speed
+        }),
         sheet.share(
-            "Exact speed",
-            "Of all of them together",
+            words::exact_speed(),
+            words::exact_speed_about(),
             Reach {
                 least: Motion::SLOWEST,
                 most: Motion::FASTEST,
@@ -46,50 +54,50 @@ pub fn fill(sheet: &mut Sheet) {
     ];
     let windows = vec![
         sheet.choice(
-            "Opening and closing",
-            "Minimized ones go into the panel and come out of it",
-            &COMES,
+            words::opening_and_closing(),
+            words::opening_and_closing_windows_about(),
+            &comes,
             |settings| &mut settings.motion.windows,
         ),
         lasting(sheet, |settings| &mut settings.motion.windows_last),
         sheet.switch(
-            "Glide to a new size",
-            "When maximized, put to a side or filling the screen",
+            words::glide_to_a_new_size(),
+            words::glide_to_a_new_size_about(),
             |settings| &mut settings.motion.sizes_move,
         ),
         lasting(sheet, |settings| &mut settings.motion.sizes_last),
     ];
     let desktops = vec![
-        sheet.choice("Going to another", "", &CROSSES, |settings| {
+        sheet.choice(words::going_to_another(), "", &crosses, |settings| {
             &mut settings.motion.desktops
         }),
         lasting(sheet, |settings| &mut settings.motion.desktops_last),
     ];
     let menus = vec![
-        sheet.choice("Opening and closing", "", &COMES, |settings| {
+        sheet.choice(words::opening_and_closing(), "", &comes, |settings| {
             &mut settings.motion.menus
         }),
         lasting(sheet, |settings| &mut settings.motion.menus_last),
     ];
     let notices = vec![
-        sheet.choice("Coming and going", "", &CROSSES, |settings| {
+        sheet.choice(words::coming_and_going(), "", &crosses, |settings| {
             &mut settings.motion.notices
         }),
         lasting(sheet, |settings| &mut settings.motion.notices_last),
     ];
 
     sheet.group("", whole);
-    sheet.group("Windows", windows);
-    sheet.group("Desktops", desktops);
-    sheet.group("Menus and search", menus);
-    sheet.group("Notifications and the panel", notices);
+    sheet.group(words::group_windows(), windows);
+    sheet.group(words::group_desktops(), desktops);
+    sheet.group(words::group_menus_and_search(), menus);
+    sheet.group(words::group_notifications_and_panel(), notices);
 }
 
 fn lasting(sheet: &mut Sheet, lens: impl Lens<u32>) -> Row {
     const SHORTEST: u32 = 40;
 
     sheet.number(
-        "How long",
+        words::how_long(),
         "",
         Reach {
             least: SHORTEST,

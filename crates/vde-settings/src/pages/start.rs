@@ -1,13 +1,19 @@
 use vde_config::{Arranged, Opens, Start};
 
-use crate::sheet::{Reach, Sheet};
+use crate::{
+    sheet::{Reach, Sheet},
+    words,
+};
 
 pub fn fill(sheet: &mut Sheet) {
-    const OPENS: [(&str, Opens); 2] = [
-        ("The menu", Opens::Menu),
-        ("Only the search", Opens::Search),
+    let opens = [
+        (words::start_opens_menu(), Opens::Menu),
+        (words::start_opens_search(), Opens::Search),
     ];
-    const ARRANGED: [(&str, Arranged); 2] = [("Icons", Arranged::Grid), ("A list", Arranged::List)];
+    let arranged = [
+        (words::icons(), Arranged::Grid),
+        (words::start_arranged_list(), Arranged::List),
+    ];
 
     let length = Reach {
         least: Start::SMALLEST,
@@ -16,20 +22,20 @@ pub fn fill(sheet: &mut Sheet) {
         unit: "px",
     };
     let looks = vec![
-        sheet.choice("Super key opens", "", &OPENS, |settings| {
+        sheet.choice(words::start_super_opens(), "", &opens, |settings| {
             &mut settings.start.opens
         }),
-        sheet.choice("Programs as", "", &ARRANGED, |settings| {
+        sheet.choice(words::start_programs_as(), "", &arranged, |settings| {
             &mut settings.start.arranged
         }),
         sheet.switch(
-            "Kinds of programs",
-            "Internet, games and the others down the side",
+            words::start_kinds_of_programs(),
+            words::start_kinds_of_programs_about(),
             |settings| &mut settings.start.shows_kinds,
         ),
         sheet.number(
-            "Used most",
-            "How many of those you use most are shown first",
+            words::start_used_most(),
+            words::start_used_most_about(),
             Reach {
                 least: 0,
                 most: 24,
@@ -40,10 +46,14 @@ pub fn fill(sheet: &mut Sheet) {
         ),
     ];
     let size = vec![
-        sheet.number("Width", "", length, |settings| &mut settings.start.width),
-        sheet.number("Height", "", length, |settings| &mut settings.start.height),
+        sheet.number(words::width(), "", length, |settings| {
+            &mut settings.start.width
+        }),
+        sheet.number(words::height(), "", length, |settings| {
+            &mut settings.start.height
+        }),
     ];
 
-    sheet.group("Menu", looks);
-    sheet.group("Size", size);
+    sheet.group(words::start_group_menu(), looks);
+    sheet.group(words::size(), size);
 }

@@ -2,36 +2,40 @@ use std::fs;
 
 use vde_config::{Clipboard, Keyboard, Settings};
 use vde_toolkit::{Drops, Element, Setting, widgets::Icon};
+use vde_words::common;
 
 use crate::{
     SettingsApp,
     sheet::{Change, Reach, Row, Sheet},
+    words,
 };
 
 pub const LAYOUT: &str = "layout";
 
+type Said = fn() -> &'static str;
+
 const SWITCHING: &str = "grp:";
 const COMPOSING: &str = "compose:";
 const CAPS: [&str; 2] = ["caps:", "ctrl:"];
-const SWITCHES: [(&str, &str); 5] = [
-    ("Not by keys", ""),
-    ("Alt and Shift", "grp:alt_shift_toggle"),
-    ("Super and Space", "grp:win_space_toggle"),
-    ("Both Shift keys", "grp:shifts_toggle"),
-    ("Caps Lock", "grp:caps_toggle"),
+const SWITCHES: [(Said, &str); 5] = [
+    (words::keyboard_not_by_keys, ""),
+    (words::keyboard_alt_and_shift, "grp:alt_shift_toggle"),
+    (words::keyboard_super_and_space, "grp:win_space_toggle"),
+    (words::keyboard_both_shifts, "grp:shifts_toggle"),
+    (words::keyboard_caps_lock, "grp:caps_toggle"),
 ];
-const COMPOSES: [(&str, &str); 5] = [
-    ("None", ""),
-    ("Right Alt", "compose:ralt"),
-    ("Right Ctrl", "compose:rctrl"),
-    ("Menu", "compose:menu"),
-    ("Caps Lock", "compose:caps"),
+const COMPOSES: [(Said, &str); 5] = [
+    (common::none, ""),
+    (words::keyboard_right_alt, "compose:ralt"),
+    (words::keyboard_right_ctrl, "compose:rctrl"),
+    (words::keyboard_menu_key, "compose:menu"),
+    (words::keyboard_caps_lock, "compose:caps"),
 ];
-const CAPITALS: [(&str, &str); 4] = [
-    ("Capitals", ""),
-    ("Ctrl", "ctrl:nocaps"),
-    ("Escape", "caps:escape"),
-    ("Nothing", "caps:none"),
+const CAPITALS: [(Said, &str); 4] = [
+    (words::keyboard_capitals, ""),
+    (words::keyboard_ctrl, "ctrl:nocaps"),
+    (words::keyboard_escape, "caps:escape"),
+    (words::nothing, "caps:none"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,19 +143,19 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         .map(|(place, used)| row_of(place, used, &app.choices.layouts))
         .collect();
     let of_the_machine = if used.is_empty() {
-        "Without one, that of the machine is used"
+        words::keyboard_of_machine()
     } else {
-        "The first is the one you start with"
+        words::keyboard_first_starts()
     };
 
     layouts.push(Row::of(
-        "Add a layout",
+        words::keyboard_add_layout(),
         of_the_machine,
         Element::setting(
-            "Add a layout",
+            words::keyboard_add_layout(),
             of_the_machine,
             Setting::Drops {
-                text: "Choose".to_owned(),
+                text: words::choose().to_owned(),
                 drops: Drops::Leaf(LAYOUT),
             },
             None,
@@ -161,7 +165,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     if used.len() > 1 {
         layouts.push(option(
             sheet,
-            "Switch layouts with",
+            words::keyboard_switch_layouts(),
             "",
             &SWITCHES,
             &[SWITCHING],
@@ -171,20 +175,20 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let special = vec![
         option(
             sheet,
-            "Key for special characters",
-            "Pressed before two others, such as e and an accent",
+            words::keyboard_compose_key(),
+            words::keyboard_compose_key_about(),
             &COMPOSES,
             &[COMPOSING],
         ),
-        option(sheet, "Caps Lock writes", "", &CAPITALS, &CAPS),
-        sheet.switch("Num Lock from the start", "", |settings| {
+        option(sheet, words::keyboard_caps_writes(), "", &CAPITALS, &CAPS),
+        sheet.switch(words::keyboard_num_lock(), "", |settings| {
             &mut settings.keyboard.locks_numbers
         }),
     ];
     let repeats = vec![
         sheet.number(
-            "Repeat after",
-            "How long a key is held before it writes again",
+            words::keyboard_repeat_after(),
+            words::keyboard_repeat_after_about(),
             Reach {
                 least: Keyboard::SHORTEST_WAIT,
                 most: Keyboard::LONGEST_WAIT,
@@ -194,7 +198,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             |settings| &mut settings.keyboard.repeats_after,
         ),
         sheet.number(
-            "Repeat speed",
+            words::keyboard_repeat_speed(),
             "",
             Reach {
                 least: 0,
@@ -207,8 +211,8 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     ];
     let clipboard = vec![
         sheet.number(
-            "Remember copied things",
-            "Super and V shows them again. Passwords are never kept",
+            words::keyboard_remember_copied(),
+            words::keyboard_remember_copied_about(),
             Reach {
                 least: 0,
                 most: Clipboard::MOST,
@@ -218,16 +222,16 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             |settings| &mut settings.clipboard.keeps,
         ),
         sheet.switch(
-            "Paste at once",
-            "What is chosen among them goes straight into the window",
+            words::keyboard_paste_at_once(),
+            words::keyboard_paste_at_once_about(),
             |settings| &mut settings.clipboard.pastes,
         ),
     ];
 
-    sheet.group("Layouts", layouts);
-    sheet.group("Special keys", special);
-    sheet.group("Held keys", repeats);
-    sheet.group("Clipboard", clipboard);
+    sheet.group(words::keyboard_group_layouts(), layouts);
+    sheet.group(words::keyboard_group_special(), special);
+    sheet.group(words::keyboard_group_held(), repeats);
+    sheet.group(words::clipboard(), clipboard);
 }
 
 fn row_of(place: usize, (layout, variant): &(String, String), known: &[Layout]) -> Row {
@@ -259,18 +263,21 @@ fn row_of(place: usize, (layout, variant): &(String, String), known: &[Layout]) 
     let mut parts = vec![Element::text(name.clone()), Element::Spread];
 
     if place > 0 {
-        parts.push(Element::button("Start with it", first.into()));
+        parts.push(Element::button(
+            words::keyboard_start_with_it(),
+            first.into(),
+        ));
     }
 
-    parts.push(Element::icon(Icon::Trash, Some(remove.into())).told("Take it away"));
-    Row::of(&name, "layout", Element::row(parts))
+    parts.push(Element::icon(Icon::Trash, Some(remove.into())).told(words::take_it_away()));
+    Row::of(&name, words::keyboard_layout_search(), Element::row(parts))
 }
 
 fn option(
     sheet: &mut Sheet,
     name: &str,
     about: &str,
-    options: &'static [(&'static str, &'static str)],
+    options: &'static [(Said, &'static str)],
     kinds: &'static [&'static str],
 ) -> Row {
     let is_of_it = |option: &str| kinds.iter().any(|kind| option.starts_with(kind));
@@ -295,7 +302,7 @@ fn option(
         chosen: options.iter().position(|(_, value)| *value == now),
         options: options
             .iter()
-            .map(|(name, value)| ((*name).to_owned(), changed(value).into()))
+            .map(|(name, value)| (name().to_owned(), changed(value).into()))
             .collect(),
     };
     let undo = (!now.is_empty()).then(|| changed("").into());

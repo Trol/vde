@@ -9,14 +9,8 @@ use vde_toolkit::{Element, Setting, Tone};
 use crate::{
     Message,
     sheet::{Change, Row, Sheet},
+    words,
 };
-
-const NO_WALL: &str = "A program without a sandbox runs as you. These choices keep honest \
-                       programs within bounds; they are no wall against the others.";
-const FROM_NOW_ON: &str = "A change to these counts for programs that ask from now on. Those that \
-                           have one already keep it.";
-const SET_BY_THE_ADMINISTRATOR: &str = "Set by the administrator";
-const LIMITED_BY_THE_ADMINISTRATOR: &str = "Limited by the administrator";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Choosable {
@@ -25,11 +19,11 @@ struct Choosable {
     is_bounded: bool,
 }
 
-const fn named(offered: Offered) -> &'static str {
+fn named(offered: Offered) -> &'static str {
     match offered {
-        Offered::Everybody => "Everybody",
-        Offered::OutsideSandboxes => "Outside sandboxes",
-        Offered::Nobody => "Nobody",
+        Offered::Everybody => words::offered_everybody(),
+        Offered::OutsideSandboxes => words::offered_outside_sandboxes(),
+        Offered::Nobody => words::offered_nobody(),
     }
 }
 
@@ -79,8 +73,8 @@ fn row(
 
     let bound_by = match (is_bounded, options.len() > 1) {
         (false, _) => None,
-        (true, true) => Some(LIMITED_BY_THE_ADMINISTRATOR),
-        (true, false) => Some(SET_BY_THE_ADMINISTRATOR),
+        (true, true) => Some(words::security_limited_by_admin()),
+        (true, false) => Some(words::security_set_by_admin()),
     };
     let about = bound_by.map_or_else(
         || protocol.interface.to_owned(),
@@ -100,10 +94,10 @@ fn row(
         Setting::Told(named(chosen).to_owned())
     };
 
-    let sought = format!("{about} {}", protocol.about);
-    let element = Element::setting(protocol.name, about, control, undo).told(protocol.about);
+    let sought = format!("{about} {}", protocol.about());
+    let element = Element::setting(protocol.name(), about, control, undo).told(protocol.about());
 
-    Row::of(protocol.name, &sought, element)
+    Row::of(protocol.name(), &sought, element)
 }
 
 fn rows(kind: Kind, person: &BTreeMap<String, Offered>, administrator: &Administrator) -> Vec<Row> {
@@ -124,34 +118,32 @@ pub fn fill(sheet: &mut Sheet, administrator: &Administrator) {
         .map(|(interface, _)| interface)
         .collect();
 
-    sheet.free("", told(NO_WALL));
+    sheet.free("", told(words::security_no_wall()));
 
     if let Administrator::Unusable(unusable) = administrator {
         let cause = unusable
             .source()
             .map_or_else(String::new, |source| format!(": {source}"));
+        let why = format!("{unusable}{cause}");
 
         sheet.free(
             "",
-            told(format!(
-                "The file of the administrator, {ADMINISTRATORS_FILE}, cannot be believed, so \
-                 every power is kept from programs. {unusable}{cause}"
-            )),
+            told(words::security_admin_unusable(ADMINISTRATORS_FILE, why)),
         );
     }
 
     if !without.is_empty() {
-        sheet.free(
-            "",
-            told(format!(
-                "Named in your settings file without effect: {}",
-                without.join(", ")
-            )),
-        );
+        sheet.free("", told(words::security_without_effect(without.join(", "))));
     }
 
-    sheet.group("Powers", rows(Kind::Power, &person, administrator));
-    sheet.free("Everything else", told(FROM_NOW_ON));
+    sheet.group(
+        words::security_powers(),
+        rows(Kind::Power, &person, administrator),
+    );
+    sheet.free(
+        words::security_everything_else(),
+        told(words::security_from_now_on()),
+    );
     sheet.group("", rows(Kind::Harmless, &person, administrator));
 }
 
@@ -357,12 +349,17 @@ mod tests {
             let interface = [wanted.interface.to_owned()];
             let is_in = |rows: &[super::Row]| rows.iter().any(|row| row.is_about(&interface));
 
-            assert_eq!(is_in(powers), wanted.kind == Kind::Power, "{}", wanted.name);
+            assert_eq!(
+                is_in(powers),
+                wanted.kind == Kind::Power,
+                "{}",
+                wanted.name()
+            );
             assert_eq!(
                 is_in(others),
                 wanted.kind == Kind::Harmless,
                 "{}",
-                wanted.name
+                wanted.name()
             );
         }
     }

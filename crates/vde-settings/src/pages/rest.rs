@@ -1,10 +1,12 @@
 use vde_config::{Lid, WhenEmpty};
 use vde_status::PowerProfiles;
 use vde_toolkit::{Element, Setting};
+use vde_words::common;
 
 use crate::{
     Message, SettingsApp,
     sheet::{Row, Sheet},
+    words,
 };
 
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
@@ -13,23 +15,23 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         .as_ref()
         .filter(|profiles| !profiles.offered.is_empty())
     {
-        sheet.group("Power", vec![profile_row(profiles)]);
+        sheet.group(words::rest_group_power(), vec![profile_row(profiles)]);
     }
 
     let sleep = screen_and_sleep(sheet, app.has_a_battery);
 
-    sheet.group("Screen and sleep", sleep);
+    sheet.group(words::rest_group_screen_and_sleep(), sleep);
 
     if app.has_a_battery {
         let battery = battery(sheet, app.can_hibernate);
 
-        sheet.group("Battery", battery);
+        sheet.group(words::rest_group_battery(), battery);
     }
 
     if app.has_a_lid {
         let lid = lid(sheet);
 
-        sheet.group("Lid", lid);
+        sheet.group(words::rest_group_lid(), lid);
     }
 }
 
@@ -50,10 +52,10 @@ fn profile_row(profiles: &PowerProfiles) -> Row {
         .collect();
 
     Row::of(
-        "Power profile",
+        words::rest_power_profile(),
         "",
         Element::setting(
-            "Power profile",
+            words::rest_power_profile(),
             "",
             Setting::Choice { chosen, options },
             None,
@@ -67,21 +69,21 @@ fn screen_and_sleep(sheet: &mut Sheet, has_a_battery: bool) -> Vec<Row> {
 
     let mut rows = vec![
         sheet.drops(
-            "Turn the screens off",
+            words::rest_turn_screens_off(),
             "",
             minutes(&SCREEN_MINUTES),
             |settings| &mut settings.rest.darkens_after,
         ),
         sheet.switch(
-            "Lock when the screens turn off",
-            "The password is asked for then, and after the machine slept",
+            words::rest_lock_when_off(),
+            words::rest_lock_when_off_about(),
             |settings| &mut settings.rest.locks,
         ),
     ];
 
     if has_a_battery {
         rows.push(sheet.drops(
-            "Sleep on battery",
+            words::rest_sleep_on_battery(),
             "",
             minutes(&SLEEP_MINUTES),
             |settings| &mut settings.rest.sleeps_on_battery,
@@ -89,9 +91,9 @@ fn screen_and_sleep(sheet: &mut Sheet, has_a_battery: bool) -> Vec<Row> {
     }
 
     let plugged_in = if has_a_battery {
-        "Sleep when plugged in"
+        words::rest_sleep_plugged_in()
     } else {
-        "Go to sleep"
+        words::rest_go_to_sleep()
     };
 
     rows.push(
@@ -103,55 +105,54 @@ fn screen_and_sleep(sheet: &mut Sheet, has_a_battery: bool) -> Vec<Row> {
 }
 
 fn battery(sheet: &mut Sheet, can_hibernate: bool) -> Vec<Row> {
-    let mut options = vec![("Sleep", WhenEmpty::Sleep)];
+    let mut options = vec![(common::sleep(), WhenEmpty::Sleep)];
 
     if can_hibernate {
-        options.push(("Hibernate", WhenEmpty::Hibernate));
+        options.push((words::rest_hibernate(), WhenEmpty::Hibernate));
     }
 
-    options.push(("Nothing", WhenEmpty::Nothing));
+    options.push((words::nothing(), WhenEmpty::Nothing));
 
     vec![sheet.choice(
-        "When the battery is nearly empty",
-        "Warnings are shown at 15% and 5%",
+        words::rest_battery_empty(),
+        words::rest_battery_empty_about(),
         &options,
         |settings| &mut settings.rest.when_empty,
     )]
 }
 
 fn lid(sheet: &mut Sheet) -> Vec<Row> {
-    const ACTIONS: [(&str, Lid); 4] = [
-        ("Sleep", Lid::Sleep),
-        ("Lock", Lid::Lock),
-        ("Turn the screens off", Lid::ScreensOff),
-        ("Nothing", Lid::Nothing),
-    ];
-
-    let actions = ACTIONS
-        .into_iter()
-        .map(|(name, action)| (name.to_owned(), action))
-        .collect();
+    let actions = [
+        (common::sleep(), Lid::Sleep),
+        (common::lock(), Lid::Lock),
+        (words::rest_turn_screens_off(), Lid::ScreensOff),
+        (words::nothing(), Lid::Nothing),
+    ]
+    .into_iter()
+    .map(|(name, action)| (name.to_owned(), action))
+    .collect();
 
     vec![
-        sheet.drops("When the lid closes", "", actions, |settings| {
+        sheet.drops(words::rest_lid_closes(), "", actions, |settings| {
             &mut settings.rest.lid
         }),
         sheet.switch(
-            "Do nothing while another screen is connected",
-            "Closing the lid is ignored when another screen is plugged in",
+            words::rest_ignore_lid_with_screen(),
+            words::rest_ignore_lid_with_screen_about(),
             |settings| &mut settings.rest.ignores_lid_with_screen,
         ),
     ]
 }
 
 fn minutes(choices: &[u32]) -> Vec<(String, u32)> {
-    [("Never".to_owned(), 0)]
+    [(words::never().to_owned(), 0)]
         .into_iter()
-        .chain(choices.iter().copied().map(|count| {
-            let unit = if count == 1 { "minute" } else { "minutes" };
-
-            (format!("After {count} {unit}"), count)
-        }))
+        .chain(
+            choices
+                .iter()
+                .copied()
+                .map(|count| (words::rest_after_minutes(count), count)),
+        )
         .collect()
 }
 

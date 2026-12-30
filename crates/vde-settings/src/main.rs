@@ -27,6 +27,7 @@ use vde_toolkit::{
     Alone, App, Aside, AskedAgain, Desk, Element, Frame, Item, Leaf, Spot, Started, Stroke, Text,
     Tone, render::Fonts, widgets,
 };
+use vde_words::common;
 use vde_work::{Asked, Choosing, Chosen, Rule, Sort, answered_by};
 
 use crate::{
@@ -173,7 +174,7 @@ impl SettingsApp {
 
             Err(error) => {
                 change.make(&mut self.settings);
-                desk.say(format!("This was not saved: {error}"));
+                desk.say(words::not_saved(error));
             }
         }
 
@@ -315,12 +316,17 @@ impl SettingsApp {
         const BESIDE_A_NAME: f32 = 11.0;
         const ABOVE_A_NAME: f32 = 2.0;
 
-        let search = sheet::search("sought", &self.sought, "Search settings", Message::Seek);
+        let search = sheet::search(
+            "sought",
+            &self.sought,
+            words::search_settings(),
+            Message::Seek,
+        );
         let mut parts = Vec::new();
 
         for (name, pages) in Page::GROUPS {
             parts.push(Element::gap(ABOVE_A_NAME));
-            parts.push(Element::around(BESIDE_A_NAME, 0.0, Element::label(name)));
+            parts.push(Element::around(BESIDE_A_NAME, 0.0, Element::label(name())));
             parts.extend(pages.iter().map(|page| {
                 Element::Spot(Spot {
                     is_chosen: *page == self.page && self.sought.trim().is_empty(),
@@ -349,10 +355,10 @@ impl SettingsApp {
     }
 
     fn found(&self, sought: &[String]) -> Element<Message> {
-        let mut parts = vec![large("Found")];
+        let mut parts = vec![large(words::found())];
 
         for page in Page::all() {
-            let named = format!("{} {}", page.name(), page.about()).to_lowercase();
+            let named = format!("{} {} {}", page.name(), page.about(), page.id()).to_lowercase();
             let groups: Vec<(String, Vec<Element<Message>>)> = sheet_of(page, self)
                 .groups
                 .into_iter()
@@ -393,7 +399,7 @@ impl SettingsApp {
         }
 
         if parts.len() == 1 {
-            parts.push(Element::prose("Nothing is called that", Tone::Faint));
+            parts.push(Element::prose(words::nothing_is_called_that(), Tone::Faint));
         }
 
         Element::column(parts)
@@ -421,7 +427,7 @@ impl SettingsApp {
 
     fn choose(
         desk: &Desk<Message>,
-        what: &'static str,
+        failed: fn(std::io::Error) -> String,
         means: fn(PathBuf) -> Message,
         chosen: impl FnOnce() -> std::io::Result<Option<PathBuf>> + Send + 'static,
     ) {
@@ -431,7 +437,7 @@ impl SettingsApp {
             let message = match chosen() {
                 Ok(Some(path)) => means(path),
                 Ok(None) => return,
-                Err(error) => Message::Failed(format!("No {what} can be chosen: {error}")),
+                Err(error) => Message::Failed(failed(error)),
             };
 
             post.send(message);
@@ -443,7 +449,7 @@ impl SettingsApp {
 
         match numbers::begin() {
             Ok(numbers) => self.numbers = Some(numbers),
-            Err(error) => desk.say(format!("The numbers are not shown: {error}")),
+            Err(error) => desk.say(words::numbers_not_shown(error)),
         }
     }
 }
@@ -452,7 +458,7 @@ impl App for SettingsApp {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Settings".to_owned()
+        common::settings().to_owned()
     }
 
     fn icon(&self) -> Option<Picture> {
@@ -461,8 +467,8 @@ impl App for SettingsApp {
 
     fn about(&self) -> Option<vde_toolkit::About> {
         Some(vde_toolkit::About {
-            name: "Settings",
-            sentence: "Changes how VDE looks and works.",
+            name: common::settings(),
+            sentence: words::settings_about(),
             picture: self.big_icon.clone(),
         })
     }
@@ -686,15 +692,23 @@ impl App for SettingsApp {
             Message::ShowTheNumbers => self.show_the_numbers(desk),
 
             Message::ChooseAWallpaper => {
-                Self::choose(desk, "picture", Message::Wallpaper, a_picture_chosen);
+                Self::choose(
+                    desk,
+                    words::no_picture_chosen,
+                    Message::Wallpaper,
+                    a_picture_chosen,
+                );
             }
 
             Message::ChooseAFolderForPictures => {
                 let folder = self.settings.pictures.folder.clone();
 
-                Self::choose(desk, "folder", Message::FolderForPictures, || {
-                    a_folder_chosen(folder)
-                });
+                Self::choose(
+                    desk,
+                    words::no_folder_chosen,
+                    Message::FolderForPictures,
+                    || a_folder_chosen(folder),
+                );
             }
 
             Message::FolderForPictures(folder) => {
@@ -763,7 +777,7 @@ impl App for SettingsApp {
 
             Message::CopyAbout => {
                 desk.copy(self.about.copied());
-                desk.say("Copied");
+                desk.say(words::copied());
             }
 
             Message::Notifiers(notifiers) => self.notifiers = notifiers,
@@ -828,8 +842,8 @@ fn end(child: Option<Child>) {
 
 fn a_folder_chosen(folder: Option<PathBuf>) -> std::io::Result<Option<PathBuf>> {
     chosen_by(&Choosing {
-        title: "Choose a folder for pictures of the screen".to_owned(),
-        accept: Some("Use it".to_owned()),
+        title: words::choose_pictures_folder().to_owned(),
+        accept: Some(words::use_it().to_owned()),
         wanted: vde_work::Wanted::Folders { several: false },
         folder: folder.or_else(|| env::home_dir().map(|home| home.join("Pictures"))),
         ..Choosing::default()
@@ -838,13 +852,13 @@ fn a_folder_chosen(folder: Option<PathBuf>) -> std::io::Result<Option<PathBuf>> 
 
 fn a_picture_chosen() -> std::io::Result<Option<PathBuf>> {
     chosen_by(&Choosing {
-        title: "Choose a wallpaper".to_owned(),
-        accept: Some("Use it".to_owned()),
+        title: words::choose_wallpaper().to_owned(),
+        accept: Some(words::use_it().to_owned()),
         folder: env::home_dir()
             .map(|home| home.join("Pictures"))
             .filter(|folder| folder.is_dir()),
         sorts: vec![Sort {
-            name: "Pictures".to_owned(),
+            name: words::pictures_filter().to_owned(),
             rules: vec![Rule::OfAKind("image/*".to_owned())],
         }],
         ..Choosing::default()

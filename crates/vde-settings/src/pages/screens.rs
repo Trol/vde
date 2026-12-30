@@ -12,6 +12,7 @@ use vde_toolkit::{
 use crate::{
     Message, SettingsApp,
     sheet::{Change, Lens, Reach, Row, Sheet},
+    words,
 };
 
 const MAP: f32 = 236.0;
@@ -523,9 +524,9 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     })
     .stroked(Message::Stroke);
     let hint = if several {
-        "The strip at the lower edge marks the main screen"
+        words::screens_main_strip_hint()
     } else {
-        "Another screen appears here once it is plugged in"
+        words::screens_another_hint()
     };
 
     sheet.free(
@@ -535,7 +536,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             Element::row(vec![
                 Element::toned(hint, Tone::Faint),
                 Element::Spread,
-                Element::button("Show numbers", Message::ShowTheNumbers),
+                Element::button(words::screens_show_numbers(), Message::ShowTheNumbers),
             ]),
         ]),
     );
@@ -546,11 +547,11 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
 
     let known = &screens.here[picked];
     let rows = of_the_picture(sheet, app, picked, known);
-    let title = format!("Screen {} · {}", picked + 1, known.label());
+    let title = words::screens_tab_title(known.label(), picked + 1);
     let games = of_games(sheet, known);
 
     sheet.group(title, rows);
-    sheet.group("Games and colour", games);
+    sheet.group(words::screens_games_and_colour(), games);
 }
 
 fn tabs(screens: &Screens, picked: usize) -> Element<Message> {
@@ -567,7 +568,7 @@ fn tabs(screens: &Screens, picked: usize) -> Element<Message> {
         .collect();
 
     Element::setting(
-        "Change",
+        words::screens_change(),
         "",
         Setting::Choice {
             options,
@@ -578,19 +579,19 @@ fn tabs(screens: &Screens, picked: usize) -> Element<Message> {
 }
 
 fn of_the_picture(sheet: &mut Sheet, app: &SettingsApp, picked: usize, known: &Known) -> Vec<Row> {
-    const SCALES: [(&str, Option<f64>); 6] = [
-        ("Auto", None),
+    let scales = [
+        (words::screens_scale_auto(), None),
         ("100 %", Some(1.0)),
         ("125 %", Some(1.25)),
         ("150 %", Some(1.5)),
         ("175 %", Some(1.75)),
         ("200 %", Some(2.0)),
     ];
-    const TURNS: [(&str, Turn); 4] = [
-        ("Upright", Turn::Upright),
-        ("Left", Turn::ThreeQuarters),
-        ("Right", Turn::Quarter),
-        ("Upside down", Turn::Half),
+    let turns = [
+        (words::turn_upright(), Turn::Upright),
+        (words::edge_left(), Turn::ThreeQuarters),
+        (words::edge_right(), Turn::Quarter),
+        (words::turn_upside_down(), Turn::Half),
     ];
 
     let name = known.name();
@@ -607,13 +608,13 @@ fn of_the_picture(sheet: &mut Sheet, app: &SettingsApp, picked: usize, known: &K
 
             settings.screens.entry(of_it.clone()).or_default().is_main = true;
         });
-        let about = "Has the panel and new notifications";
+        let about = words::screens_main_about();
 
         rows.push(Row::of(
-            "Main screen",
+            words::screens_main(),
             about,
             Element::setting(
-                "Main screen",
+                words::screens_main(),
                 about,
                 Setting::Switch {
                     is_on: is_main,
@@ -630,21 +631,21 @@ fn of_the_picture(sheet: &mut Sheet, app: &SettingsApp, picked: usize, known: &K
     rows.push(resolution(known, mode, current));
     rows.push(refresh(known, mode, current));
     rows.push(sheet.choice(
-        "Size of everything",
+        words::screens_size_of_everything(),
         "",
-        &SCALES,
+        &scales,
         of_the_screen(name, |screen| &mut screen.scale),
     ));
     rows.push(sheet.choice(
-        "Rotation",
-        "How the screen itself was turned",
-        &TURNS,
+        words::screens_rotation(),
+        words::screens_rotation_about(),
+        &turns,
         of_the_screen(name, |screen| &mut screen.turned),
     ));
 
     if several {
         rows.push(sheet.switch(
-            "Use this screen",
+            words::screens_use_this(),
             "",
             of_the_screen(name, |screen| &mut screen.is_on),
         ));
@@ -656,22 +657,22 @@ fn of_the_picture(sheet: &mut Sheet, app: &SettingsApp, picked: usize, known: &K
 fn of_games(sheet: &mut Sheet, known: &Known) -> Vec<Row> {
     let name = known.name();
     let varies = [
-        ("In full screen", Varies::WhenFilled),
-        ("Always", Varies::Always),
-        ("Never", Varies::Never),
+        (words::screens_vrr_full_screen(), Varies::WhenFilled),
+        (words::always(), Varies::Always),
+        (words::never(), Varies::Never),
     ]
     .map(|(name, varies)| (name.to_owned(), varies));
 
     let mut rows = vec![
         sheet.drops(
-            "Variable refresh rate",
-            "Smoother games, where the screen can",
+            words::screens_vrr(),
+            words::screens_vrr_about(),
             varies.into(),
             of_the_screen(name, |screen| &mut screen.varies),
         ),
         sheet.switch(
-            "Allow tearing in games",
-            "Less delay, but the picture can tear",
+            words::screens_tearing(),
+            words::screens_tearing_about(),
             of_the_screen(name, |screen| &mut screen.tears),
         ),
     ];
@@ -681,14 +682,14 @@ fn of_games(sheet: &mut Sheet, known: &Known) -> Vec<Row> {
 
         rows.push(sheet.switch(
             "HDR",
-            "This screen can show it",
+            words::screens_hdr_about(),
             of_the_screen(name, |screen| &mut screen.is_hdr),
         ));
 
         if is_hdr {
             rows.push(sheet.number(
-                "Brightness of white",
-                "How bright a white page is while HDR is on",
+                words::screens_white_nits(),
+                words::screens_white_nits_about(),
                 Reach {
                     least: 80,
                     most: 500,
@@ -701,8 +702,8 @@ fn of_games(sheet: &mut Sheet, known: &Known) -> Vec<Row> {
     }
 
     rows.push(sheet.switch(
-        "Correct colours",
-        "Uses what the screen says about itself",
+        words::screens_correct_colours(),
+        words::screens_correct_colours_about(),
         of_the_screen(name, |screen| &mut screen.is_corrected),
     ));
     rows
@@ -724,9 +725,11 @@ fn resolution(known: &Known, wished: Option<WishedMode>, current: ModeHere) -> R
         Some((i32::from(mode.width), i32::from(mode.height)))
     });
     let named = |size: (i32, i32)| {
-        let about = if Some(size) == best { " (best)" } else { "" };
-
-        format!("{} × {}{about}", size.0, size.1)
+        if Some(size) == best {
+            words::screens_resolution_best(size.1, size.0)
+        } else {
+            format!("{} × {}", size.0, size.1)
+        }
     };
     let name = known.name().to_owned();
 
@@ -740,7 +743,7 @@ fn resolution(known: &Known, wished: Option<WishedMode>, current: ModeHere) -> R
         .collect();
 
     dropping(
-        "Resolution",
+        words::screens_resolution(),
         named(chosen.unwrap_or((current.width, current.height))),
         options,
         name,
@@ -774,13 +777,13 @@ fn refresh(known: &Known, wished: Option<WishedMode>, current: ModeHere) -> Row 
     let fastest = rates.first().copied();
 
     let named = |rate: i32| {
-        let about = if Some(rate) == fastest {
-            " (fastest)"
-        } else {
-            ""
-        };
+        let rate_text = vde_words::numbers().shortest(hertz(rate), 2);
 
-        format!("{} Hz{about}", hertz(rate))
+        if Some(rate) == fastest {
+            words::screens_refresh_fastest(rate_text)
+        } else {
+            format!("{rate_text} Hz")
+        }
     };
     let chosen = wished
         .and_then(|mode| mode.hertz)
@@ -809,7 +812,7 @@ fn refresh(known: &Known, wished: Option<WishedMode>, current: ModeHere) -> Row 
         .collect();
 
     dropping(
-        "Refresh rate",
+        words::screens_refresh_rate(),
         named(chosen.unwrap_or(current.millihertz)),
         options,
         known.name().to_owned(),

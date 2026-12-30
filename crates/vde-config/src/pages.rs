@@ -1,3 +1,7 @@
+use crate::words;
+
+type Said = fn() -> &'static str;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
     #[default]
@@ -24,9 +28,9 @@ pub enum Page {
 }
 
 impl Page {
-    pub const GROUPS: [(&str, &[Self]); 3] = [
+    pub const GROUPS: [(Said, &[Self]); 3] = [
         (
-            "Desktop",
+            words::group_desktop,
             &[
                 Self::Appearance,
                 Self::Panel,
@@ -38,7 +42,7 @@ impl Page {
             ],
         ),
         (
-            "Devices",
+            words::group_devices,
             &[
                 Self::Screens,
                 Self::Sound,
@@ -48,7 +52,7 @@ impl Page {
             ],
         ),
         (
-            "System",
+            words::group_system,
             &[
                 Self::Network,
                 Self::Security,
@@ -70,69 +74,66 @@ impl Page {
     }
 
     pub fn named(name: &str) -> Option<Self> {
-        Self::all().find(|page| page.name() == name)
+        Self::all()
+            .find(|page| page.id() == name)
+            .or_else(|| Self::all().find(|page| page.name() == name))
     }
 
-    pub const fn name(self) -> &'static str {
-        self.told().0
-    }
-
-    pub const fn about(self) -> &'static str {
-        self.told().1
-    }
-
-    const fn told(self) -> (&'static str, &'static str) {
+    pub const fn id(self) -> &'static str {
         match self {
-            Self::Appearance => ("Appearance", "How windows, text and icons look."),
-            Self::Panel => (
-                "Panel",
-                "The bar with your windows, the clock and the signs.",
-            ),
-            Self::Start => (
-                "Start menu",
-                "What opens with the Super key or the button on the panel.",
-            ),
-            Self::Windows => ("Windows", "Their title bars, and the desktops they lie on."),
-            Self::Animations => (
-                "Animations",
-                "How things open, close and move, and how fast.",
-            ),
-            Self::Notifications => ("Notifications", "Where they appear and how long they stay."),
-            Self::Pictures => (
-                "Screenshots",
-                "What the Print key does, and where pictures of the screen go.",
-            ),
-            Self::Screens => (
-                "Screens",
-                "Pick a screen to change it. Drag them to where they really stand.",
-            ),
-            Self::Sound => ("Sound", "What plays and records, and how loud."),
-            Self::Keyboard => (
-                "Keyboard",
-                "Which letters the keys write, and how they repeat.",
-            ),
-            Self::Pointing => ("Mouse and touchpad", "How the pointer and scrolling feel."),
-            Self::Bluetooth => ("Bluetooth", "Headphones, controllers and phones."),
-            Self::Network => ("Network", "Wi-Fi, cable and VPN."),
-            Self::Security => ("Security", "What programs may do, and who is offered it."),
-            Self::Rest => ("Power and lock", "Sleep, battery, lid and locking."),
-            Self::Language => (
-                "Language",
-                "What VDE speaks, and how it writes dates and numbers.",
-            ),
-            Self::Beginning => (
-                "Start-up programs",
-                "What starts by itself when you log in.",
-            ),
-            Self::Defaults => (
-                "Default programs",
-                "Which program opens web pages, mail, files and the rest.",
-            ),
-            Self::Shortcuts => (
-                "Shortcuts",
-                "Click one and press the new keys. Backspace leaves it without.",
-            ),
-            Self::About => ("About", "This machine and the version of VDE."),
+            Self::Appearance => "Appearance",
+            Self::Panel => "Panel",
+            Self::Start => "Start menu",
+            Self::Windows => "Windows",
+            Self::Animations => "Animations",
+            Self::Notifications => "Notifications",
+            Self::Pictures => "Screenshots",
+            Self::Screens => "Screens",
+            Self::Sound => "Sound",
+            Self::Keyboard => "Keyboard",
+            Self::Pointing => "Mouse and touchpad",
+            Self::Bluetooth => "Bluetooth",
+            Self::Network => "Network",
+            Self::Security => "Security",
+            Self::Rest => "Power and lock",
+            Self::Language => "Language",
+            Self::Beginning => "Start-up programs",
+            Self::Defaults => "Default programs",
+            Self::Shortcuts => "Shortcuts",
+            Self::About => "About",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        (self.told().0)()
+    }
+
+    pub fn about(self) -> &'static str {
+        (self.told().1)()
+    }
+
+    const fn told(self) -> (Said, Said) {
+        match self {
+            Self::Appearance => (words::page_appearance, words::page_appearance_about),
+            Self::Panel => (words::page_panel, words::page_panel_about),
+            Self::Start => (words::page_start, words::page_start_about),
+            Self::Windows => (words::page_windows, words::page_windows_about),
+            Self::Animations => (words::page_animations, words::page_animations_about),
+            Self::Notifications => (words::page_notifications, words::page_notifications_about),
+            Self::Pictures => (words::page_pictures, words::page_pictures_about),
+            Self::Screens => (words::page_screens, words::page_screens_about),
+            Self::Sound => (words::page_sound, words::page_sound_about),
+            Self::Keyboard => (words::page_keyboard, words::page_keyboard_about),
+            Self::Pointing => (words::page_pointing, words::page_pointing_about),
+            Self::Bluetooth => (words::page_bluetooth, words::page_bluetooth_about),
+            Self::Network => (words::page_network, words::page_network_about),
+            Self::Security => (words::page_security, words::page_security_about),
+            Self::Rest => (words::page_rest, words::page_rest_about),
+            Self::Language => (words::page_language, words::page_language_about),
+            Self::Beginning => (words::page_beginning, words::page_beginning_about),
+            Self::Defaults => (words::page_defaults, words::page_defaults_about),
+            Self::Shortcuts => (words::page_shortcuts, words::page_shortcuts_about),
+            Self::About => (words::page_about, words::page_about_about),
         }
     }
 }
@@ -144,6 +145,7 @@ mod tests {
     #[test]
     fn every_page_is_found_by_its_name() {
         for page in Page::all() {
+            assert_eq!(Page::named(page.id()), Some(page));
             assert_eq!(Page::named(page.name()), Some(page));
         }
 

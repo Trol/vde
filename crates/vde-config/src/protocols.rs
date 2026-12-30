@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::administrator::Administrator;
+use crate::{administrator::Administrator, words};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -20,11 +20,11 @@ pub enum Kind {
     Power,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Protocol {
     pub interface: &'static str,
-    pub name: &'static str,
-    pub about: &'static str,
+    name: fn() -> &'static str,
+    about: fn() -> &'static str,
     pub kind: Kind,
 }
 
@@ -40,7 +40,11 @@ pub struct Permitted {
     pub administrator: Administrator,
 }
 
-const fn power(interface: &'static str, name: &'static str, about: &'static str) -> Protocol {
+const fn power(
+    interface: &'static str,
+    name: fn() -> &'static str,
+    about: fn() -> &'static str,
+) -> Protocol {
     Protocol {
         interface,
         name,
@@ -49,7 +53,11 @@ const fn power(interface: &'static str, name: &'static str, about: &'static str)
     }
 }
 
-const fn harmless(interface: &'static str, name: &'static str, about: &'static str) -> Protocol {
+const fn harmless(
+    interface: &'static str,
+    name: fn() -> &'static str,
+    about: fn() -> &'static str,
+) -> Protocol {
     Protocol {
         interface,
         name,
@@ -58,7 +66,11 @@ const fn harmless(interface: &'static str, name: &'static str, about: &'static s
     }
 }
 
-const fn needed(interface: &'static str, name: &'static str, about: &'static str) -> Protocol {
+const fn needed(
+    interface: &'static str,
+    name: fn() -> &'static str,
+    about: fn() -> &'static str,
+) -> Protocol {
     Protocol {
         interface,
         name,
@@ -70,281 +82,293 @@ const fn needed(interface: &'static str, name: &'static str, about: &'static str
 pub const PROTOCOLS: [Protocol; 58] = [
     power(
         "ext_image_copy_capture_manager_v1",
-        "Pictures of the screen",
-        "Takes pictures and films of screens and windows.",
+        words::protocol_pictures_of_the_screen,
+        words::protocol_pictures_of_the_screen_about,
     ),
     power(
         "zwlr_screencopy_manager_v1",
-        "Pictures of the screen, the older way",
-        "Takes pictures of screens, as older tools do.",
+        words::protocol_pictures_the_older_way,
+        words::protocol_pictures_the_older_way_about,
     ),
     power(
         "ext_output_image_capture_source_manager_v1",
-        "Screens to be captured",
-        "Names a whole screen for pictures and films.",
+        words::protocol_screens_captured,
+        words::protocol_screens_captured_about,
     ),
     power(
         "ext_foreign_toplevel_image_capture_source_manager_v1",
-        "Windows to be captured",
-        "Names one window of another program for pictures and films.",
+        words::protocol_windows_captured,
+        words::protocol_windows_captured_about,
     ),
     power(
         "ext_foreign_toplevel_list_v1",
-        "List of windows",
-        "Reads which windows are open, with their titles and programs.",
+        words::protocol_list_of_windows,
+        words::protocol_list_of_windows_about,
     ),
     power(
         "ext_data_control_manager_v1",
-        "Clipboard at any time",
-        "Reads and replaces what was copied without being typed into.",
+        words::protocol_clipboard_any_time,
+        words::protocol_clipboard_any_time_about,
     ),
     power(
         "zwlr_data_control_manager_v1",
-        "Clipboard at any time, the older way",
-        "Reads and replaces what was copied, as older tools do.",
+        words::protocol_clipboard_the_older_way,
+        words::protocol_clipboard_the_older_way_about,
     ),
     power(
         "zwlr_foreign_toplevel_manager_v1",
-        "Control of windows",
-        "Lists the windows of other programs, raises, hides and closes them.",
+        words::protocol_control_of_windows,
+        words::protocol_control_of_windows_about,
     ),
     power(
         "zwlr_virtual_pointer_manager_v1",
-        "Steering the pointer",
-        "Moves the pointer and clicks in any program.",
+        words::protocol_steering_the_pointer,
+        words::protocol_steering_the_pointer_about,
     ),
     power(
         "zwlr_layer_shell_v1",
-        "Lying over the desktop",
-        "Puts panels, covers and overlays above or below all windows.",
+        words::protocol_lying_over_the_desktop,
+        words::protocol_lying_over_the_desktop_about,
     ),
     power(
         "ext_session_lock_manager_v1",
-        "Locking the screen",
-        "Locks the session and draws its lock screen.",
+        words::protocol_locking_the_screen,
+        words::protocol_locking_the_screen_about,
     ),
     power(
         "zwlr_output_manager_v1",
-        "Arranging the screens",
-        "Changes the size, place and scale of screens.",
+        words::protocol_arranging_the_screens,
+        words::protocol_arranging_the_screens_about,
     ),
     power(
         "zwlr_output_power_manager_v1",
-        "Darkening the screens",
-        "Turns screens dark and wakes them.",
+        words::protocol_darkening_the_screens,
+        words::protocol_darkening_the_screens_about,
     ),
     power(
         "zwp_input_method_manager_v2",
-        "Input methods",
-        "Writes into text fields and reads what is typed there, as for Chinese.",
+        words::protocol_input_methods,
+        words::protocol_input_methods_about,
     ),
     power(
         "zwp_virtual_keyboard_manager_v1",
-        "Typing into programs",
-        "Types into any program, as keyboards on the screen do.",
+        words::protocol_typing_into_programs,
+        words::protocol_typing_into_programs_about,
     ),
     power(
         "ext_workspace_manager_v1",
-        "Desktops",
-        "Lists the desktops and goes from one to another.",
+        words::protocol_desktops_listed,
+        words::protocol_desktops_listed_about,
     ),
     harmless(
         "zwp_primary_selection_device_manager_v1",
-        "Paste by middle click",
-        "Shares what is marked with the program that is typed into.",
+        words::protocol_paste_by_middle_click,
+        words::protocol_paste_by_middle_click_about,
     ),
     harmless(
         "zwp_keyboard_shortcuts_inhibit_manager_v1",
-        "Keys of the desktop",
-        "Gets all keys until Super+Escape, as virtual machines do.",
+        words::protocol_keys_of_the_desktop,
+        words::protocol_keys_of_the_desktop_about,
     ),
     harmless(
         "zwp_text_input_manager_v3",
-        "Text fields for input methods",
-        "Lets an input method write into its own text fields.",
+        words::protocol_text_fields_for_input,
+        words::protocol_text_fields_for_input_about,
     ),
     harmless(
         "zwp_pointer_constraints_v1",
-        "Holding the pointer",
-        "Keeps the pointer in a window, as games do.",
+        words::protocol_holding_the_pointer,
+        words::protocol_holding_the_pointer_about,
     ),
     harmless(
         "zwp_relative_pointer_manager_v1",
-        "Movement of the mouse",
-        "Hears how far the mouse moved, as games do.",
+        words::protocol_movement_of_the_mouse,
+        words::protocol_movement_of_the_mouse_about,
     ),
     harmless(
         "wp_pointer_warp_v1",
-        "Moving the pointer",
-        "Puts the pointer elsewhere within its own window.",
+        words::protocol_moving_the_pointer,
+        words::protocol_moving_the_pointer_about,
     ),
     harmless(
         "zwp_pointer_gestures_v1",
-        "Gestures on the touchpad",
-        "Hears pinches and swipes.",
+        words::protocol_gestures_on_the_touchpad,
+        words::protocol_gestures_on_the_touchpad_about,
     ),
     harmless(
         "zwp_idle_inhibit_manager_v1",
-        "Keeping screens lit",
-        "Keeps the screens from going dark while a window is seen.",
+        words::protocol_keeping_screens_lit,
+        words::protocol_keeping_screens_lit_about,
     ),
     harmless(
         "ext_idle_notifier_v1",
-        "Knowing that nobody is here",
-        "Is told once keys and pointer have rested for a while.",
+        words::protocol_knowing_nobody_is_here,
+        words::protocol_knowing_nobody_is_here_about,
     ),
     harmless(
         "xdg_activation_v1",
-        "Coming to the front",
-        "Asks for a window to be raised or marked.",
+        words::protocol_coming_to_the_front,
+        words::protocol_coming_to_the_front_about,
     ),
     harmless(
         "xdg_toplevel_icon_manager_v1",
-        "Icons of windows",
-        "Gives its own windows an icon.",
+        words::protocol_icons_of_windows,
+        words::protocol_icons_of_windows_about,
     ),
-    harmless("xdg_system_bell_v1", "The bell", "Rings for attention."),
+    harmless(
+        "xdg_system_bell_v1",
+        words::protocol_the_bell,
+        words::protocol_the_bell_about,
+    ),
     harmless(
         "xdg_wm_dialog_v1",
-        "Dialogs",
-        "Says that a dialog has to be answered first.",
+        words::protocol_dialogs,
+        words::protocol_dialogs_about,
     ),
     harmless(
         "zxdg_exporter_v2",
-        "Lending a window",
-        "Lets another program lay its dialog over a window.",
+        words::protocol_lending_a_window,
+        words::protocol_lending_a_window_about,
     ),
     harmless(
         "zxdg_importer_v2",
-        "Using a lent window",
-        "Lays a dialog over a window of another program.",
+        words::protocol_using_a_lent_window,
+        words::protocol_using_a_lent_window_about,
     ),
     harmless(
         "xdg_toplevel_drag_manager_v1",
-        "Tabs dragged into windows",
-        "Moves a window along with what is dragged.",
+        words::protocol_tabs_dragged_into_windows,
+        words::protocol_tabs_dragged_into_windows_about,
     ),
     harmless(
         "zxdg_decoration_manager_v1",
-        "Title bars by the desktop",
-        "Leaves the title bar to be drawn by the desktop.",
+        words::protocol_title_bars_by_the_desktop,
+        words::protocol_title_bars_by_the_desktop_about,
     ),
     harmless(
         "zxdg_output_manager_v1",
-        "Places of the screens",
-        "Is told where each screen stands.",
+        words::protocol_places_of_the_screens,
+        words::protocol_places_of_the_screens_about,
     ),
     harmless(
         "wp_cursor_shape_manager_v1",
-        "Shapes of the pointer",
-        "Asks for one of the desktop's own pointers.",
+        words::protocol_shapes_of_the_pointer,
+        words::protocol_shapes_of_the_pointer_about,
     ),
     harmless(
         "wp_viewporter",
-        "Scaled pictures",
-        "Shows a picture cut or stretched.",
+        words::protocol_scaled_pictures,
+        words::protocol_scaled_pictures_about,
     ),
     harmless(
         "wp_fractional_scale_manager_v1",
-        "Sharp text between sizes",
-        "Is told of scales such as 125 %.",
+        words::protocol_sharp_text_between_sizes,
+        words::protocol_sharp_text_between_sizes_about,
     ),
     harmless(
         "wp_color_manager_v1",
-        "Colours and HDR",
-        "Says which colours a picture is in.",
+        words::protocol_colours_and_hdr,
+        words::protocol_colours_and_hdr_about,
     ),
     harmless(
         "wp_presentation",
-        "When a picture was seen",
-        "Is told when each picture reached the screen.",
+        words::protocol_when_a_picture_was_seen,
+        words::protocol_when_a_picture_was_seen_about,
     ),
     harmless(
         "wp_fifo_manager_v1",
-        "Waiting for the screen",
-        "Has each picture wait until the one before it was shown.",
+        words::protocol_waiting_for_the_screen,
+        words::protocol_waiting_for_the_screen_about,
     ),
     harmless(
         "wp_commit_timing_manager_v1",
-        "Pictures at a time",
-        "Has a picture shown no sooner than a named moment.",
+        words::protocol_pictures_at_a_time,
+        words::protocol_pictures_at_a_time_about,
     ),
     harmless(
         "wp_content_type_manager_v1",
-        "What a window shows",
-        "Says whether it is a film, a photo or a game.",
+        words::protocol_what_a_window_shows,
+        words::protocol_what_a_window_shows_about,
     ),
     harmless(
         "wp_alpha_modifier_v1",
-        "Fading",
-        "Shows a surface partly seen through.",
+        words::protocol_fading,
+        words::protocol_fading_about,
     ),
     harmless(
         "wp_tearing_control_manager_v1",
-        "Tearing",
-        "Has a game's pictures shown before the screen is ready.",
+        words::protocol_tearing,
+        words::protocol_tearing_about,
     ),
     harmless(
         "wp_single_pixel_buffer_manager_v1",
-        "Areas of one colour",
-        "Fills a surface without a picture of its size.",
+        words::protocol_areas_of_one_colour,
+        words::protocol_areas_of_one_colour_about,
     ),
     harmless(
         "wp_linux_drm_syncobj_manager_v1",
-        "Explicit sync",
-        "Says when the graphics card is done with a picture.",
+        words::protocol_explicit_sync,
+        words::protocol_explicit_sync_about,
     ),
     needed(
         "wl_compositor",
-        "Surfaces",
-        "What every window is drawn on.",
+        words::protocol_surfaces,
+        words::protocol_surfaces_about,
     ),
     needed(
         "wl_subcompositor",
-        "Parts of surfaces",
-        "Surfaces laid within a window, which browsers draw with.",
+        words::protocol_parts_of_surfaces,
+        words::protocol_parts_of_surfaces_about,
     ),
     needed(
         "wl_shm",
-        "Pictures in memory",
-        "How pictures reach the screen without the graphics card.",
+        words::protocol_pictures_in_memory,
+        words::protocol_pictures_in_memory_about,
     ),
     needed(
         "zwp_linux_dmabuf_v1",
-        "Pictures of the graphics card",
-        "How pictures drawn by the graphics card reach the screen.",
+        words::protocol_pictures_of_the_graphics_card,
+        words::protocol_pictures_of_the_graphics_card_about,
     ),
-    needed("xdg_wm_base", "Windows", "What makes a surface a window."),
+    needed(
+        "xdg_wm_base",
+        words::protocol_windows_made,
+        words::protocol_windows_made_about,
+    ),
     needed(
         "wl_seat",
-        "Keyboard and pointer",
-        "What is typed and pointed at.",
+        words::protocol_keyboard_and_pointer,
+        words::protocol_keyboard_and_pointer_about,
     ),
-    needed("wl_output", "Screens", "Which screens there are."),
+    needed(
+        "wl_output",
+        words::protocol_screens_there_are,
+        words::protocol_screens_there_are_about,
+    ),
     needed(
         "wl_data_device_manager",
-        "Clipboard and drops",
-        "Copy, paste and drag, for the program that is typed into.",
+        words::protocol_clipboard_and_drops,
+        words::protocol_clipboard_and_drops_about,
     ),
     needed(
         "wp_security_context_manager_v1",
-        "Sandboxes",
-        "Gives a sandbox a door of its own, without which it comes in with more rights.",
+        words::protocol_sandboxes,
+        words::protocol_sandboxes_about,
     ),
     needed(
         "vde_shell_v1",
-        "VDE's own shell",
-        "What the parts of the desktop speak, offered to them alone.",
+        words::protocol_vdes_own_shell,
+        words::protocol_vdes_own_shell_about,
     ),
     needed(
         "vde_x11_v1",
-        "Windows of X11 programs",
-        "What VDE's window manager for X11 speaks, offered to it alone.",
+        words::protocol_windows_of_x11_programs,
+        words::protocol_windows_of_x11_programs_about,
     ),
     needed(
         "xwayland_shell_v1",
-        "Pictures of X11 programs",
-        "How the X server says which picture is which window, offered to it alone.",
+        words::protocol_pictures_of_x11_programs,
+        words::protocol_pictures_of_x11_programs_about,
     ),
 ];
 
@@ -353,6 +377,14 @@ impl Protocol {
         PROTOCOLS
             .iter()
             .find(|protocol| protocol.interface == interface)
+    }
+
+    pub fn name(&self) -> &'static str {
+        (self.name)()
+    }
+
+    pub fn about(&self) -> &'static str {
+        (self.about)()
     }
 
     pub const fn usually_offered(&self) -> Offered {
@@ -428,11 +460,11 @@ mod tests {
     #[test]
     fn every_protocol_is_named_once_and_said_in_a_sentence() {
         let interfaces: BTreeSet<&str> = PROTOCOLS.iter().map(|known| known.interface).collect();
-        let names: BTreeSet<&str> = PROTOCOLS.iter().map(|known| known.name).collect();
+        let names: BTreeSet<&str> = PROTOCOLS.iter().map(Protocol::name).collect();
 
         assert_eq!(interfaces.len(), PROTOCOLS.len());
         assert_eq!(names.len(), PROTOCOLS.len());
-        assert!(PROTOCOLS.iter().all(|known| known.about.ends_with('.')));
+        assert!(PROTOCOLS.iter().all(|known| known.about().ends_with('.')));
     }
 
     #[test]

@@ -12,8 +12,9 @@ use vde_toolkit::{
     wayland::screens_here,
     widgets::{Icon, Ink, Rect, Size},
 };
+use vde_words::common;
 
-use crate::error::Result;
+use crate::{error::Result, words};
 
 pub const ASKED_BY: &str = "--numbers";
 
@@ -41,7 +42,7 @@ pub fn show() -> Result<()> {
         let number = names
             .iter()
             .position(|known| *known == name)
-            .map(|at| (at + 1).to_string())
+            .map(|at| vde_words::numbers().whole(at as u64 + 1))
             .unwrap_or_default();
 
         Number { number, name }
@@ -52,7 +53,7 @@ impl App for Number {
     type Message = Passed;
 
     fn title(&self) -> String {
-        "Number of the screen".to_owned()
+        words::screen_number_title().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -114,7 +115,8 @@ impl App for Number {
     fn commands(&self) -> Vec<Named<Passed>> {
         [Key::Escape, Key::Enter]
             .map(|key| {
-                Named::new(Icon::Close, "Close", Passed).on(Chord::new(Modifiers::NONE, key))
+                Named::new(Icon::Close, common::close(), Passed)
+                    .on(Chord::new(Modifiers::NONE, key))
             })
             .into()
     }

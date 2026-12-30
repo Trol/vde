@@ -1,6 +1,6 @@
 use super::{
     Around, Shown,
-    fields::{Control, Field, Number, Pick, Section, mid_sentence, sample_points},
+    fields::{Control, Field, Number, Pick, Section, sample_points},
 };
 use crate::{Measure, Rect, Size, width_of_chords, words};
 
@@ -500,7 +500,7 @@ fn heading_of(field: &Field, asked: &Asked<'_>) -> String {
         .get(field.section)
         .map_or("", |section| section.name);
 
-    words::group_of_section(mid_sentence(field.group), section)
+    words::group_of_section(vde_words::mid_sentence(field.group), section)
 }
 
 fn led_to(field: &Field, asked: &Asked<'_>) -> Option<(usize, usize)> {

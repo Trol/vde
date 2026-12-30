@@ -7,21 +7,44 @@ use vde_toolkit::{
     Drops, Element, Setting, Tone,
     widgets::{self, Icon, Question},
 };
+use vde_words::common;
 
 use crate::{
     Message, SettingsApp,
     sheet::{Change, Row, Sheet},
+    words,
 };
 
 pub const PROGRAM: &str = "program for a key";
 
-const GROUPS: [&str; 5] = [
-    "Windows",
-    "Desktops",
-    "Programs of the desktop",
-    "Pictures of the screen",
-    "Sound, brightness and music",
-];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group {
+    Windows,
+    Desktops,
+    Programs,
+    Pictures,
+    Media,
+}
+
+impl Group {
+    const ALL: [Self; 5] = [
+        Self::Windows,
+        Self::Desktops,
+        Self::Programs,
+        Self::Pictures,
+        Self::Media,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Windows => words::group_windows(),
+            Self::Desktops => words::group_desktops(),
+            Self::Programs => words::shortcuts_group_programs(),
+            Self::Pictures => words::shortcuts_group_pictures(),
+            Self::Media => words::shortcuts_group_media(),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wanted {
@@ -128,16 +151,13 @@ impl Shortcuts {
 
             Some(taken) => {
                 let question = Question::new(
-                    format!("{} is taken", chord.told()),
-                    format!(
-                        "It is used for “{}”. Use it here instead?",
-                        self.told(&taken)
-                    ),
-                    "Use it here",
+                    words::shortcuts_taken_title(chord.told()),
+                    words::shortcuts_taken_body(self.told(&taken)),
+                    words::shortcuts_use_here(),
                     Message::Bind(wanted, Some(chord)),
                 );
 
-                Struck::Taken(Box::new(question.or("Leave it")))
+                Struck::Taken(Box::new(question.or(words::shortcuts_leave_it())))
             }
         }
     }
@@ -146,11 +166,16 @@ impl Shortcuts {
         match taken {
             Taken::Always(fixed) => told_of_the_fixed(*fixed).0.to_owned(),
 
-            Taken::Does(does) if [GROUPS[0], GROUPS[1]].contains(&told(*does).0) => {
-                format!("{}: {}", told(*does).0, told(*does).1)
+            Taken::Does(does) => {
+                let (group, name) = told(*does);
+
+                if matches!(group, Group::Windows | Group::Desktops) {
+                    format!("{}: {}", group.name(), name)
+                } else {
+                    name.to_owned()
+                }
             }
 
-            Taken::Does(does) => told(*does).1.to_owned(),
             Taken::Begins(command) => self.name_of(command),
 
             Taken::AskedForBy { program, about } => {
@@ -158,7 +183,7 @@ impl Shortcuts {
             }
 
             Taken::Numbered(numbered, number) => {
-                format!("{}, number {number}", told_of_numbers(*numbered))
+                words::shortcuts_numbered(told_of_numbers(*numbered), number)
             }
         }
     }
@@ -191,7 +216,7 @@ impl Shortcuts {
     fn name_of_a_window(&self, program: &str) -> String {
         match vde_programs::of_a_window(&self.programs, program) {
             Some(entry) => entry.name.clone(),
-            None if program.is_empty() => "Programs without a name".to_owned(),
+            None if program.is_empty() => words::shortcuts_unnamed_programs().to_owned(),
             None => program.to_owned(),
         }
     }
@@ -200,7 +225,7 @@ impl Shortcuts {
         let typed = typed.trim();
         let own = (!typed.is_empty()).then(|| {
             (
-                format!("Run the command {typed}"),
+                words::shortcuts_run_command(typed),
                 Message::AddAKeyFor(typed.to_owned()),
             )
         });
@@ -218,19 +243,19 @@ fn id_of(command: &str) -> &str {
 }
 
 pub fn why_needed() -> &'static str {
-    "That key is needed to write. Hold Ctrl, Alt or Super with it."
+    words::shortcuts_why_needed()
 }
 
 pub fn why_always(fixed: Fixed) -> String {
     let (does, _) = told_of_the_fixed(fixed);
 
-    format!("That key always does the same: {}.", does.to_lowercase())
+    words::shortcuts_why_always(vde_words::mid_sentence(does))
 }
 
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let keys = sheet.now(|settings| &mut settings.keys);
 
-    sheet.group("Your own", own(&keys, app));
+    sheet.group(words::shortcuts_group_own(), own(&keys, app));
 
     for (program, asked) in &keys.asked {
         let rows = asked
@@ -241,10 +266,10 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         sheet.group(app.shortcuts.name_of_a_window(program), rows);
     }
 
-    for group in GROUPS {
+    for group in Group::ALL {
         let mut rows: Vec<Row> = Vec::new();
 
-        if group == GROUPS[1] {
+        if group == Group::Desktops {
             rows.extend(
                 Numbered::ALL
                     .into_iter()
@@ -253,16 +278,19 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             );
         }
 
-        if group == GROUPS[2] {
-            const ALONE: [(&str, SuperAlone); 3] = [
-                ("Start menu", SuperAlone::Menu),
-                ("All windows", SuperAlone::AllWindows),
-                ("Nothing", SuperAlone::Nothing),
+        if group == Group::Programs {
+            let alone = [
+                (words::shortcuts_start_menu(), SuperAlone::Menu),
+                (words::shortcuts_all_windows(), SuperAlone::AllWindows),
+                (words::nothing(), SuperAlone::Nothing),
             ];
 
-            rows.push(sheet.choice("Super alone opens", "", &ALONE, |settings| {
-                &mut settings.keys.super_alone
-            }));
+            rows.push(sheet.choice(
+                words::shortcuts_super_alone_opens(),
+                "",
+                &alone,
+                |settings| &mut settings.keys.super_alone,
+            ));
             rows.push(with_a_number(&keys, Numbered::Button));
         }
 
@@ -272,7 +300,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
                 .filter(|does| told(*does).0 == group)
                 .map(|does| row_of(sheet, &keys, does)),
         );
-        sheet.group(group, rows);
+        sheet.group(group.name(), rows);
     }
 
     let fixed = Fixed::ALL
@@ -292,7 +320,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         })
         .collect();
 
-    sheet.group("Always the same", fixed);
+    sheet.group(words::shortcuts_group_fixed(), fixed);
 }
 
 pub fn row_of(sheet: &mut Sheet, keys: &Bindings, does: Does) -> Row {
@@ -319,7 +347,7 @@ fn own(keys: &Bindings, app: &SettingsApp) -> Vec<Row> {
         let about = if before.is_some() {
             ""
         } else {
-            "Click here and press the keys for it"
+            words::shortcuts_click_to_press()
         };
         let wanted = Wanted::Begins {
             command: command.to_owned(),
@@ -339,19 +367,19 @@ fn own(keys: &Bindings, app: &SettingsApp) -> Vec<Row> {
                 Element::row(vec![
                     Element::setting(name.clone(), about, chords, None),
                     Element::icon(Icon::Trash, Some(Message::Bind(wanted, None)))
-                        .told("Take it away"),
+                        .told(words::take_it_away()),
                 ]),
             ),
         )
     };
     let add = Row::of(
-        "Add a shortcut",
-        "program command",
+        words::shortcuts_add(),
+        words::shortcuts_add_search(),
         Element::setting(
-            "Add a shortcut",
-            "For a program, or any command you type",
+            words::shortcuts_add(),
+            words::shortcuts_add_about(),
             Setting::Drops {
-                text: "Choose".to_owned(),
+                text: words::choose().to_owned(),
                 drops: Drops::Leaf(PROGRAM),
             },
             None,
@@ -389,7 +417,7 @@ fn asked_for(program: &str, id: &str, asked: &AskedFor, app: &SettingsApp) -> Ro
             Element::row(vec![
                 Element::setting(asked.about.clone(), "", chords, None),
                 Element::icon(Icon::Trash, Some(forget.into()))
-                    .told("Forget it, so that it asks again"),
+                    .told(words::shortcuts_forget_asked()),
             ]),
         ),
     )
@@ -410,7 +438,7 @@ fn with_a_number(keys: &Bindings, numbered: Numbered) -> Row {
 
     let shown = |held: Holding| {
         if held.0.is_empty() {
-            "None".to_owned()
+            common::none().to_owned()
         } else {
             format!("{} + 1 … 9", held.told())
         }
@@ -451,69 +479,64 @@ fn with_a_number(keys: &Bindings, numbered: Numbered) -> Row {
     Row::of(name, "number", Element::setting(name, "", control, undo))
 }
 
-const fn told_of_numbers(numbered: Numbered) -> &'static str {
+fn told_of_numbers(numbered: Numbered) -> &'static str {
     match numbered {
-        Numbered::Button => "Press a button of the panel",
-        Numbered::Desktop => "Straight to a desktop",
-        Numbered::TakeToTheDesktop => "Straight to a desktop, with the window",
+        Numbered::Button => words::shortcuts_num_button(),
+        Numbered::Desktop => words::shortcuts_num_desktop(),
+        Numbered::TakeToTheDesktop => words::shortcuts_num_take_to_desktop(),
     }
 }
 
-const fn told_of_the_fixed(fixed: Fixed) -> (&'static str, &'static str) {
+fn told_of_the_fixed(fixed: Fixed) -> (&'static str, &'static str) {
     match fixed {
-        Fixed::HearsTheKeysAgain => (
-            "Take the keys back from a program that has them all",
-            "Super + Escape",
-        ),
-        Fixed::GoesToAConsole => ("To a text console", "Ctrl + Alt + F1 … F12"),
-        Fixed::Leaves => ("End the session", "Ctrl + Alt + Backspace"),
+        Fixed::HearsTheKeysAgain => (words::shortcuts_fixed_keys_back(), "Super + Escape"),
+        Fixed::GoesToAConsole => (words::shortcuts_fixed_console(), "Ctrl + Alt + F1 … F12"),
+        Fixed::Leaves => (words::shortcuts_fixed_leave(), "Ctrl + Alt + Backspace"),
     }
 }
 
-const fn told(does: Does) -> (&'static str, &'static str) {
-    let [windows, desktops, programs, pictures, media] = GROUPS;
-
+fn told(does: Does) -> (Group, &'static str) {
     match does {
-        Does::SwitchWindows => (windows, "Switch to another"),
-        Does::SwitchWindowsBack => (windows, "Switch to another, backwards"),
-        Does::Close => (windows, "Close"),
-        Does::Minimize => (windows, "Minimize"),
-        Does::Maximize => (windows, "Maximize, or as it was"),
-        Does::FillTheScreen => (windows, "Fill the whole screen, or as it was"),
-        Does::StayOnTop => (windows, "Stay on top, or no longer"),
-        Does::StepLeft => (windows, "To the left half"),
-        Does::StepRight => (windows, "To the right half"),
-        Does::StepUp => (windows, "Larger, or to the upper quarter"),
-        Does::StepDown => (windows, "Smaller, or to the lower quarter"),
-        Does::SendLeft => (windows, "To the screen on the left"),
-        Does::SendRight => (windows, "To the screen on the right"),
-        Does::SendUp => (windows, "To the screen above"),
-        Does::SendDown => (windows, "To the screen below"),
-        Does::DesktopBefore => (desktops, "The one before"),
-        Does::DesktopAfter => (desktops, "The next one"),
-        Does::TakeToTheDesktopBefore => (desktops, "The one before, with the window"),
-        Does::TakeToTheDesktopAfter => (desktops, "The next one, with the window"),
-        Does::ShowAllWindows => (desktops, "Show all windows at once, or not"),
-        Does::ShowTheDesktop => (desktops, "Put all windows away, or back"),
-        Does::Search => (programs, "Search"),
-        Does::Clipboard => (programs, "Clipboard"),
-        Does::Lock => (programs, "Lock"),
-        Does::Files => (programs, "Files"),
-        Does::Settings => (programs, "Settings"),
-        Does::Terminal => (programs, "Terminal"),
-        Does::Picture => (pictures, "Of what you choose"),
-        Does::PictureOfTheScreen => (pictures, "Of the whole screen"),
-        Does::PictureOfTheWindow => (pictures, "Of the window"),
-        Does::Louder => (media, "Louder"),
-        Does::Quieter => (media, "Quieter"),
-        Does::Silent => (media, "Sound off, or on"),
-        Does::Microphone => (media, "Microphone off, or on"),
-        Does::Brighter => (media, "Brighter"),
-        Does::Darker => (media, "Darker"),
-        Does::PlayOrPause => (media, "Play or pause"),
-        Does::Stop => (media, "Stop"),
-        Does::Next => (media, "Next"),
-        Does::Previous => (media, "Previous"),
+        Does::SwitchWindows => (Group::Windows, words::does_switch_windows()),
+        Does::SwitchWindowsBack => (Group::Windows, words::does_switch_windows_back()),
+        Does::Close => (Group::Windows, common::close()),
+        Does::Minimize => (Group::Windows, words::does_minimize()),
+        Does::Maximize => (Group::Windows, words::does_maximize()),
+        Does::FillTheScreen => (Group::Windows, words::does_fill_screen()),
+        Does::StayOnTop => (Group::Windows, words::does_stay_on_top()),
+        Does::StepLeft => (Group::Windows, words::does_step_left()),
+        Does::StepRight => (Group::Windows, words::does_step_right()),
+        Does::StepUp => (Group::Windows, words::does_step_up()),
+        Does::StepDown => (Group::Windows, words::does_step_down()),
+        Does::SendLeft => (Group::Windows, words::does_send_left()),
+        Does::SendRight => (Group::Windows, words::does_send_right()),
+        Does::SendUp => (Group::Windows, words::does_send_up()),
+        Does::SendDown => (Group::Windows, words::does_send_down()),
+        Does::DesktopBefore => (Group::Desktops, words::does_desktop_before()),
+        Does::DesktopAfter => (Group::Desktops, words::does_desktop_after()),
+        Does::TakeToTheDesktopBefore => (Group::Desktops, words::does_take_desktop_before()),
+        Does::TakeToTheDesktopAfter => (Group::Desktops, words::does_take_desktop_after()),
+        Does::ShowAllWindows => (Group::Desktops, words::does_show_all_windows()),
+        Does::ShowTheDesktop => (Group::Desktops, words::does_show_desktop()),
+        Does::Search => (Group::Programs, common::search()),
+        Does::Clipboard => (Group::Programs, words::clipboard()),
+        Does::Lock => (Group::Programs, common::lock()),
+        Does::Files => (Group::Programs, common::files()),
+        Does::Settings => (Group::Programs, common::settings()),
+        Does::Terminal => (Group::Programs, words::does_terminal()),
+        Does::Picture => (Group::Pictures, words::does_picture()),
+        Does::PictureOfTheScreen => (Group::Pictures, words::does_picture_screen()),
+        Does::PictureOfTheWindow => (Group::Pictures, words::does_picture_window()),
+        Does::Louder => (Group::Media, words::does_louder()),
+        Does::Quieter => (Group::Media, words::does_quieter()),
+        Does::Silent => (Group::Media, words::does_silent()),
+        Does::Microphone => (Group::Media, words::does_microphone()),
+        Does::Brighter => (Group::Media, words::does_brighter()),
+        Does::Darker => (Group::Media, words::does_darker()),
+        Does::PlayOrPause => (Group::Media, words::does_play_or_pause()),
+        Does::Stop => (Group::Media, common::stop()),
+        Does::Next => (Group::Media, words::does_next()),
+        Does::Previous => (Group::Media, words::does_previous()),
     }
 }
 

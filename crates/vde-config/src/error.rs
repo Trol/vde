@@ -1,30 +1,32 @@
 use std::{io, path::PathBuf};
 
+use crate::words;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("neither XDG_CONFIG_HOME nor HOME says where settings are kept")]
+    #[error("{}", words::settings_nowhere())]
     NoHome,
-    #[error("could not read {}", path.display())]
+    #[error("{}", words::settings_unread(path.display()))]
     Read {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("{} is not a settings file", path.display())]
+    #[error("{}", words::settings_not_settings(path.display()))]
     Parse {
         path: PathBuf,
         #[source]
         source: Box<toml::de::Error>,
     },
-    #[error("{} could not be written", path.display())]
+    #[error("{}", words::settings_unwritten(path.display()))]
     Write {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("{} is no settings file, and is left as it is", path.display())]
+    #[error("{}", words::settings_left_as_it_is(path.display()))]
     Edit {
         path: PathBuf,
         #[source]
@@ -35,13 +37,13 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
-    #[error("{} is of version {found}, and this VDE knows up to {known}", path.display())]
+    #[error("{}", words::settings_too_new(found, known, path.display()))]
     TooNew {
         path: PathBuf,
         found: u32,
         known: u32,
     },
-    #[error("{} is being changed by another program", path.display())]
+    #[error("{}", words::settings_busy(path.display()))]
     Busy { path: PathBuf },
 }
 

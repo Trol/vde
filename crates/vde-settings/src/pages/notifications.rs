@@ -1,37 +1,37 @@
 use vde_config::{Corner, Notifiers};
 use vde_toolkit::{Element, Setting};
+use vde_words::common;
 
 use crate::{
     SettingsApp,
     sheet::{Change, Reach, Row, Sheet},
+    words,
 };
 
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
-    const CORNERS: [(&str, Corner); 6] = [
-        ("Top left", Corner::TopLeft),
-        ("Top", Corner::Top),
-        ("Top right", Corner::TopRight),
-        ("Bottom left", Corner::BottomLeft),
-        ("Bottom", Corner::Bottom),
-        ("Bottom right", Corner::BottomRight),
-    ];
-
-    let corners = CORNERS
-        .into_iter()
-        .map(|(name, corner)| (name.to_owned(), corner))
-        .collect();
+    let corners = [
+        (words::corner_top_left(), Corner::TopLeft),
+        (words::edge_top(), Corner::Top),
+        (words::corner_top_right(), Corner::TopRight),
+        (words::corner_bottom_left(), Corner::BottomLeft),
+        (words::edge_bottom(), Corner::Bottom),
+        (words::corner_bottom_right(), Corner::BottomRight),
+    ]
+    .into_iter()
+    .map(|(name, corner)| (name.to_owned(), corner))
+    .collect();
     let rows = vec![
         sheet.switch(
-            "Do not disturb",
-            "Only urgent ones are shown, the others wait in the panel",
+            common::do_not_disturb(),
+            words::notifications_quiet_about(),
             |settings| &mut settings.notifications.is_quiet,
         ),
-        sheet.drops("Place", "", corners, |settings| {
+        sheet.drops(words::place(), "", corners, |settings| {
             &mut settings.notifications.corner
         }),
         sheet.number(
-            "At once",
-            "How many are shown before the others wait",
+            words::notifications_at_once(),
+            words::notifications_at_once_about(),
             Reach {
                 least: 1,
                 most: 20,
@@ -41,8 +41,8 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             |settings| &mut settings.notifications.at_most,
         ),
         sheet.number(
-            "Stay for",
-            "Unless the program says how long",
+            words::notifications_stay_for(),
+            words::notifications_stay_for_about(),
             Reach {
                 least: 0,
                 most: 60,
@@ -55,11 +55,11 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let programs = programs_of(&app.notifiers, &app.settings.notifications.silenced);
     let by_program = if programs.is_empty() {
         vec![Row::of(
-            "No program has sent a notification yet",
-            "Programs appear here once they do",
+            words::notifications_none_yet(),
+            words::notifications_none_yet_about(),
             Element::setting(
-                "No program has sent a notification yet",
-                "Programs appear here once they do",
+                words::notifications_none_yet(),
+                words::notifications_none_yet_about(),
                 Setting::Told(String::new()),
                 None,
             ),
@@ -72,7 +72,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     };
 
     sheet.group("", rows);
-    sheet.group("Programs", by_program);
+    sheet.group(words::programs(), by_program);
 }
 
 fn programs_of(notifiers: &Notifiers, silenced: &[String]) -> Vec<String> {
@@ -88,7 +88,7 @@ fn programs_of(notifiers: &Notifiers, silenced: &[String]) -> Vec<String> {
 fn row_of(program: String, app: &SettingsApp) -> Row {
     let is_silenced = app.settings.notifications.is_silenced(&program);
     let about = if is_silenced {
-        "Only urgent ones are shown, the others wait in the panel"
+        words::notifications_quiet_about()
     } else {
         ""
     };

@@ -4,7 +4,7 @@ use vde_config::Trial;
 use vde_core::{Chord, Key, Modifiers};
 use vde_toolkit::{App, Button, Command, Desk, Element, Place, Tone, widgets::Icon};
 
-use crate::error::Result;
+use crate::{error::Result, words};
 
 pub const ASKED_BY: &str = "--keep-the-screens";
 
@@ -35,19 +35,14 @@ pub fn ask() -> Result<()> {
 
 impl Keeping {
     fn asked(&self) -> Element<Message> {
-        let seconds = if self.left == 1 { "second" } else { "seconds" };
-
         Element::column(vec![
-            Element::heading("Keep how the screens are?"),
-            Element::prose(
-                format!("They go back in {} {seconds}.", self.left),
-                Tone::Faint,
-            ),
+            Element::heading(words::screens_keep_question()),
+            Element::prose(words::screens_go_back_in(self.left), Tone::Faint),
             Element::row(vec![
                 Element::Spread,
-                Element::button("Go back", Message::TakeBack),
+                Element::button(words::go_back(), Message::TakeBack),
                 Element::Button(Button {
-                    text: "Keep".to_owned(),
+                    text: words::keep().to_owned(),
                     icon: None,
                     is_main: true,
                     means: Some(Message::Keep),
@@ -61,7 +56,7 @@ impl App for Keeping {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Screens".to_owned()
+        words::screens().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -98,9 +93,9 @@ impl App for Keeping {
 
     fn commands(&self) -> Vec<Command<Message>> {
         vec![
-            Command::new(Icon::Undo, "Go back", Message::TakeBack)
+            Command::new(Icon::Undo, words::go_back(), Message::TakeBack)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
-            Command::new(Icon::Check, "Keep", Message::Keep)
+            Command::new(Icon::Check, words::keep(), Message::Keep)
                 .on(Chord::new(Modifiers::NONE, Key::Enter)),
         ]
     }

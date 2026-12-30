@@ -1,10 +1,12 @@
 use std::{fs, thread};
 
 use vde_toolkit::{Element, Post, Setting, machine};
+use vde_words::common;
 
 use crate::{
     Message, SettingsApp,
     sheet::{Row, Sheet},
+    words,
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -33,11 +35,11 @@ impl About {
         let mut lines = vec![format!("VDE: {VERSION}")];
 
         for (name, value) in [
-            ("System", &self.system),
-            ("Kernel", &self.kernel),
-            ("Processor", &self.processor),
-            ("Graphics", &self.graphics),
-            ("Memory", &self.memory),
+            (words::about_system(), &self.system),
+            (words::about_kernel(), &self.kernel),
+            (words::about_processor(), &self.processor),
+            (words::about_graphics(), &self.graphics),
+            (words::about_memory(), &self.memory),
         ] {
             if !value.is_empty() {
                 lines.push(format!("{name}: {value}"));
@@ -85,7 +87,7 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let about = &app.about;
     let told = |name: &str, words: &str, value: String| {
         let shown = if value.is_empty() && about.is_loaded {
-            "Unknown".to_owned()
+            words::unknown().to_owned()
         } else {
             value
         };
@@ -97,27 +99,36 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         )
     };
 
+    let version = words::about_version(VERSION);
     let rows = vec![
+        told("VDE", &version, VERSION.to_owned()),
+        told(words::about_system(), &about.system, about.system.clone()),
+        told(words::about_kernel(), &about.kernel, about.kernel.clone()),
         told(
-            "VDE",
-            concat!("version ", env!("CARGO_PKG_VERSION")),
-            VERSION.to_owned(),
+            words::about_processor(),
+            &about.processor,
+            about.processor.clone(),
         ),
-        told("System", &about.system, about.system.clone()),
-        told("Kernel", &about.kernel, about.kernel.clone()),
-        told("Processor", &about.processor, about.processor.clone()),
-        told("Graphics", &about.graphics, about.graphics.clone()),
-        told("Memory", &about.memory, about.memory.clone()),
-        told("Machine", &about.machine, about.machine.clone()),
+        told(
+            words::about_graphics(),
+            &about.graphics,
+            about.graphics.clone(),
+        ),
+        told(words::about_memory(), &about.memory, about.memory.clone()),
+        told(
+            words::about_machine(),
+            &about.machine,
+            about.machine.clone(),
+        ),
     ];
     let copy = vec![Row::of(
-        "Copy details",
-        "For bug reports, without your machine's name",
+        words::about_copy_details(),
+        words::about_copy_details_about(),
         Element::setting(
-            "Copy details",
-            "For bug reports, without your machine's name",
+            words::about_copy_details(),
+            words::about_copy_details_about(),
             Setting::Press {
-                text: "Copy".to_owned(),
+                text: common::copy().to_owned(),
                 means: about.is_loaded.then_some(Message::CopyAbout),
             },
             None,
@@ -261,10 +272,12 @@ fn sized_kib(kib: u64) -> String {
         unit += 1;
     }
 
+    let numbers = vde_words::numbers();
+
     if unit > 0 && left < 100.0 {
-        format!("{left:.1} {}", UNITS[unit])
+        format!("{} {}", numbers.decimal(left, 1), UNITS[unit])
     } else {
-        format!("{left:.0} {}", UNITS[unit])
+        format!("{} {}", numbers.whole(left.round() as u64), UNITS[unit])
     }
 }
 

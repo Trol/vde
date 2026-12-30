@@ -2,20 +2,22 @@ use std::path::{Path, PathBuf};
 
 use vde_config::{Afterwards, Does, Marking, Pictures};
 use vde_toolkit::{Element, Setting, widgets::Icon};
+use vde_words::common;
 
 use super::shortcuts;
 use crate::{
     Message, SettingsApp,
     sheet::{Change, Row, Sheet, field},
+    words,
 };
 
 pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
-    const DELAYS: [(&str, u32); 5] = [
-        ("None", 0),
-        ("2 s", 2),
-        ("3 s", 3),
-        ("5 s", 5),
-        ("10 s", 10),
+    let delays = [
+        (common::none(), 0),
+        (words::delay_2s(), 2),
+        (words::delay_3s(), 3),
+        (words::delay_5s(), 5),
+        (words::delay_10s(), 10),
     ];
 
     let keys = sheet.now(|settings| &mut settings.keys);
@@ -29,29 +31,29 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     .collect();
     let taking = vec![
         sheet.switch(
-            "Adjust and mark it first",
-            "What you drag over stays on the screen, with handles, tools and what to do with it",
+            words::pictures_adjust_first(),
+            words::pictures_adjust_first_about(),
             |settings| &mut settings.pictures.is_adjusted,
         ),
-        sheet.choice("Wait before", "", &DELAYS, |settings| {
+        sheet.choice(words::pictures_wait_before(), "", &delays, |settings| {
             &mut settings.pictures.delay
         }),
-        sheet.switch("With the pointer", "", |settings| {
+        sheet.switch(words::pictures_with_pointer(), "", |settings| {
             &mut settings.pictures.shows_the_pointer
         }),
     ];
     let afterwards = [
-        ("Save and copy", Afterwards::SaveAndCopy),
-        ("Copy", Afterwards::Copy),
-        ("Save", Afterwards::Save),
-        ("Open in the editor", Afterwards::Edit),
+        (words::pictures_save_and_copy(), Afterwards::SaveAndCopy),
+        (common::copy(), Afterwards::Copy),
+        (common::save(), Afterwards::Save),
+        (words::pictures_open_in_editor(), Afterwards::Edit),
     ]
     .map(|(name, then)| (name.to_owned(), then))
     .to_vec();
     let then = vec![
         sheet.drops(
-            "What happens with it",
-            "By Enter, a double click or the large button",
+            words::pictures_afterwards_what(),
+            words::pictures_afterwards_what_about(),
             afterwards,
             |settings| &mut settings.pictures.afterwards,
         ),
@@ -59,17 +61,17 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         names(sheet),
         own_name(&app.settings.pictures),
         sheet.switch(
-            "Tell me about it",
-            "A notification that opens it, edits it or shows its folder",
+            words::pictures_tell_me(),
+            words::pictures_tell_me_about(),
             |settings| &mut settings.pictures.is_told,
         ),
     ];
     let tools = tools_of(&app.settings.pictures.tools());
 
-    sheet.group("Take a picture", by_key);
-    sheet.group("While taking", taking);
-    sheet.group("Afterwards", then);
-    sheet.group("Tools to mark with", tools);
+    sheet.group(words::pictures_group_take(), by_key);
+    sheet.group(words::pictures_group_while(), taking);
+    sheet.group(words::pictures_group_afterwards(), then);
+    sheet.group(words::pictures_group_tools(), tools);
 }
 
 fn names(sheet: &mut Sheet) -> Row {
@@ -81,14 +83,14 @@ fn names(sheet: &mut Sheet) -> Row {
     .map(|(name, pattern)| (name.to_owned(), pattern.to_owned()))
     .to_vec();
 
-    sheet.drops("Its name", "", names, |settings| {
+    sheet.drops(words::pictures_its_name(), "", names, |settings| {
         &mut settings.pictures.name
     })
 }
 
 fn own_name(pictures: &Pictures) -> Row {
-    const NAME: &str = "Or a name of your own";
-    const ABOUT: &str = "%Y is the year, %m the month, %d the day, %H, %M and %S the time";
+    let name = words::pictures_own_name();
+    let about = words::pictures_own_name_about();
 
     let typed = field(
         "name of a picture",
@@ -98,17 +100,17 @@ fn own_name(pictures: &Pictures) -> Row {
     );
 
     Row::of(
-        NAME,
-        ABOUT,
-        Element::setting(NAME, ABOUT, Setting::Typed(typed), None),
+        name,
+        about,
+        Element::setting(name, about, Setting::Typed(typed), None),
     )
 }
 
 fn folder(pictures: &Pictures) -> Row {
-    const NAME: &str = "Folder";
+    let name = words::folder();
 
     let about = pictures.folder.as_deref().map_or_else(
-        || "Screenshots, among your pictures".to_owned(),
+        || words::pictures_folder_usual().to_owned(),
         |folder| folder.display().to_string(),
     );
     let undo = pictures
@@ -117,13 +119,13 @@ fn folder(pictures: &Pictures) -> Row {
         .then(|| Change::to(|settings| &mut settings.pictures.folder, None).into());
 
     Row::of(
-        NAME,
+        name,
         &about,
         Element::setting(
-            NAME,
+            name,
             &about,
             Setting::Press {
-                text: "Choose…".to_owned(),
+                text: words::choose_ellipsis().to_owned(),
                 means: Some(Message::ChooseAFolderForPictures),
             },
             undo,
@@ -186,27 +188,27 @@ fn tool_row(tool: Marking, shown: &[Marking]) -> Row {
 
     Row::of(
         name,
-        "tool to mark with",
+        words::pictures_tool_search(),
         Element::row(vec![
-            step(Icon::Up, -1).told("Before the one above"),
-            step(Icon::Down, 1).told("After the one below"),
+            step(Icon::Up, -1).told(words::before_the_one_above()),
+            step(Icon::Down, 1).told(words::after_the_one_below()),
             switch,
         ]),
     )
 }
 
-const fn told(tool: Marking) -> &'static str {
+fn told(tool: Marking) -> &'static str {
     match tool {
-        Marking::Pen => "Pen",
-        Marking::Highlighter => "Highlighter",
-        Marking::Line => "Line",
-        Marking::Arrow => "Arrow",
-        Marking::Box => "Box",
-        Marking::Ellipse => "Ellipse",
-        Marking::Text => "Text",
-        Marking::Number => "Numbered dot",
-        Marking::Pixelate => "Pixelate",
-        Marking::Blur => "Blur",
+        Marking::Pen => words::tool_pen(),
+        Marking::Highlighter => words::tool_highlighter(),
+        Marking::Line => words::tool_line(),
+        Marking::Arrow => words::tool_arrow(),
+        Marking::Box => words::tool_box(),
+        Marking::Ellipse => words::tool_ellipse(),
+        Marking::Text => words::tool_text(),
+        Marking::Number => words::tool_number(),
+        Marking::Pixelate => words::tool_pixelate(),
+        Marking::Blur => words::tool_blur(),
     }
 }
 

@@ -1,5 +1,5 @@
 use vde_core::{Chord, Rgb};
-use vde_words::{Language, numbers, spoken};
+use vde_words::{mid_sentence, numbers};
 
 use super::Shown;
 use crate::{Icon, Word, words};
@@ -395,14 +395,6 @@ impl Field {
 
 fn rounded(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
-}
-
-pub(super) fn mid_sentence(name: &str) -> String {
-    if spoken() == Language::German {
-        name.to_owned()
-    } else {
-        name.to_lowercase()
-    }
 }
 
 pub(super) fn sample_points() -> String {
