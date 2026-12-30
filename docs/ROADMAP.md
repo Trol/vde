@@ -54,7 +54,6 @@ seen answer sooner goes first.
 - [S] The lock with the wallpaper behind it and a clock one sees from afar, and a finger or a card instead of a password.
 - [S] A window that asks to be seen and may not come to the front, told apart in the panel.
 - [S] Pointers that move, such as the one that waits, moving.
-- [S] A list of the windows, shown while they are switched by the keyboard.
 - [S] The panel's screen, and the day and time as the person's language writes them.
 - [S] What could not be started or done, said beside the panel.
 - [S] Pictures shown in their own colour space, and turned as their camera was.

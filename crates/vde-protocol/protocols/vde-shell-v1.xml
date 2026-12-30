@@ -97,10 +97,45 @@
       <description summary="says once where the windows are that are seen"/>
       <arg name="id" type="new_id" interface="vde_windows_seen_v1"/>
     </request>
+    <request name="get_list">
+      <description summary="puts a surface into the middle of an output, above everything but the lock, to be looked at only">
+        It is as large as its picture and is given neither keys nor clicks.
+      </description>
+      <arg name="id" type="new_id" interface="vde_shell_surface_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="output" type="object" interface="wl_output"/>
+    </request>
+    <request name="get_switching">
+      <description summary="hears of windows being switched by the keyboard"/>
+      <arg name="id" type="new_id" interface="vde_switching_v1"/>
+    </request>
     <request name="keep_awake">
       <description summary="keeps the screens lit while the session is not locked"/>
       <arg name="id" type="new_id" interface="vde_awake_v1"/>
     </request>
+  </interface>
+  <interface name="vde_switching_v1" version="1">
+    <description summary="windows that are gone through by the keyboard">
+      Every window there is to choose from is told, the one used last first, and then that it begins.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="hears no more of it"/>
+    </request>
+    <event name="window">
+      <description summary="tells one of the windows to choose from"/>
+      <arg name="title" type="string"/>
+      <arg name="app_id" type="string"/>
+    </event>
+    <event name="begins">
+      <description summary="says that all windows were told, and that one is chosen next"/>
+    </event>
+    <event name="chosen">
+      <description summary="says which window is chosen for now"/>
+      <arg name="window" type="uint" summary="its place among those told"/>
+    </event>
+    <event name="ends">
+      <description summary="says that a window was taken, or none"/>
+    </event>
   </interface>
   <interface name="vde_awake_v1" version="1">
     <description summary="screens that are kept lit for as long as it is there"/>

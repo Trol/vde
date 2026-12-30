@@ -152,6 +152,7 @@ struct Heard {
     asked: usize,
     turned: Vec<(vde_protocol::client::vde_knobs_v1::Knob, bool)>,
     windows: Vec<watcher::Told>,
+    switched: Vec<String>,
     pings: Vec<(XdgWmBase, u32)>,
     seen: Vec<(String, [i32; 4], bool)>,
     taken: Vec<capture::Taken>,

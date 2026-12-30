@@ -1,8 +1,31 @@
 use std::time::Duration;
 
 use vde_input::Input;
+use vde_protocol::client::{
+    vde_shell_v1::VdeShellV1,
+    vde_switching_v1::{self, VdeSwitchingV1},
+};
+use wayland_client::{Connection, Dispatch, QueueHandle};
 
-use super::{Desk, LETTER, Program, Typed, watcher::watching};
+use super::{Desk, Heard, LETTER, Program, Typed, parts::PART, watcher::watching};
+
+impl Dispatch<VdeSwitchingV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeSwitchingV1,
+        event: vde_switching_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        heard.switched.push(match event {
+            vde_switching_v1::Event::Window { title, .. } => title,
+            vde_switching_v1::Event::Begins => "begins".to_owned(),
+            vde_switching_v1::Event::Chosen { window } => window.to_string(),
+            _ => "ends".to_owned(),
+        });
+    }
+}
 
 fn names(panel: &Program) -> Vec<String> {
     panel
@@ -107,4 +130,26 @@ fn switching_without_windows_does_nothing() {
     desk.shell.close_the_focused();
 
     assert!(desk.areas().is_empty());
+}
+
+#[test]
+fn a_part_hears_what_there_is_to_switch_to_and_what_is_chosen() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut part = desk.let_in(PART);
+
+    let _panes = ["First", "Second"].map(|name| program.named(&mut desk, name));
+
+    part.global::<VdeShellV1>().get_switching(&part.handle, ());
+    desk.talk(&mut part);
+    desk.shell.switch_windows(false);
+    desk.shell.switch_windows(false);
+    desk.shell.stop_switching(true);
+    desk.shell.stop_switching(true);
+    desk.talk(&mut part);
+
+    assert_eq!(
+        part.heard.switched,
+        ["Second", "First", "begins", "1", "0", "ends"]
+    );
 }

@@ -46,6 +46,7 @@ pub enum Station {
     Wallpaper,
     Panel { edge: Edge, thickness: i32 },
     Notices,
+    List,
     Overlay,
     Lock,
     Layered(Layered),
@@ -78,21 +79,24 @@ impl Station {
             Self::Wallpaper => Layer::Ground,
             Self::Panel { .. } => Layer::Edge,
             Self::Notices => Layer::Corner,
-            Self::Overlay => Layer::Above,
+            Self::Overlay | Self::List => Layer::Above,
             Self::Lock => Layer::Lock,
             Self::Layered(layered) => layered.layer,
         }
     }
 
     const fn follows_home(self) -> bool {
-        matches!(self, Self::Panel { .. } | Self::Notices | Self::Overlay)
+        matches!(
+            self,
+            Self::Panel { .. } | Self::Notices | Self::Overlay | Self::List
+        )
     }
 
     const fn keeps_a_place_free(self) -> bool {
         match self {
             Self::Panel { .. } => true,
             Self::Layered(layered) => layered.keeps_a_place_free(),
-            Self::Wallpaper | Self::Notices | Self::Overlay | Self::Lock => false,
+            Self::Wallpaper | Self::Notices | Self::Overlay | Self::List | Self::Lock => false,
         }
     }
 }
@@ -182,7 +186,11 @@ impl ShellPart {
     fn leaves_free(&self, free: Rect) -> Rect {
         match self.station {
             Station::Panel { edge, thickness } => free.without(edge, thickness),
-            Station::Wallpaper | Station::Notices | Station::Overlay | Station::Lock => free,
+            Station::Wallpaper
+            | Station::Notices
+            | Station::Overlay
+            | Station::List
+            | Station::Lock => free,
             Station::Layered(layered) => layered.leaves_free(free),
         }
     }
@@ -190,7 +198,7 @@ impl ShellPart {
     fn area(&self, whole: Rect, free: Rect) -> Rect {
         match self.station {
             Station::Wallpaper | Station::Lock => whole,
-            Station::Notices | Station::Overlay => free,
+            Station::Notices | Station::Overlay | Station::List => free,
             Station::Panel { edge, thickness } => along(free, edge, thickness),
             Station::Layered(layered) => layered.area(layered.room(whole, free), None),
         }
@@ -283,7 +291,11 @@ impl Shell {
     fn gets_the_keys(&self, part: &ShellPart) -> bool {
         match part.station {
             Station::Overlay => true,
-            Station::Wallpaper | Station::Panel { .. } | Station::Notices | Station::Lock => false,
+            Station::Wallpaper
+            | Station::Panel { .. }
+            | Station::Notices
+            | Station::List
+            | Station::Lock => false,
 
             Station::Layered(layered) => match layered.wants {
                 Wants::NoKeys => false,
@@ -374,7 +386,7 @@ impl Shell {
         let (area, size) = (self.area_of_a_part(part)?, self.size_of(id)?);
 
         Some(match part.station {
-            Station::Overlay => centred(size, area),
+            Station::Overlay | Station::List => centred(size, area),
             Station::Notices => in_the_corner(self.corner, size, area),
             Station::Wallpaper | Station::Panel { .. } | Station::Lock => area.origin,
 
@@ -787,6 +799,20 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
                 take(made, &surface, &output, Station::Notices);
+            }
+
+            vde_shell_v1::Request::GetList {
+                id,
+                surface,
+                output,
+            } => {
+                let made = data.init(id, surface.data::<SurfaceId>().copied());
+
+                take(made, &surface, &output, Station::List);
+            }
+
+            vde_shell_v1::Request::GetSwitching { id } => {
+                shell.switchers.push(data.init(id, ()));
             }
 
             vde_shell_v1::Request::GetLauncher { id, way } => {

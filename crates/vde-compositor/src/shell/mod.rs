@@ -50,7 +50,9 @@ use vde_config::Corner;
 use vde_core::{Point, Rect, Seen, Size};
 use vde_input::Keys;
 use vde_kms::Timelines;
-use vde_protocol::server::{vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1};
+use vde_protocol::server::{
+    vde_knobs_v1::VdeKnobsV1, vde_shell_v1::VdeShellV1, vde_switching_v1::VdeSwitchingV1,
+};
 use vde_wm::{Desktop, Rules, WindowId};
 pub use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_device_v1::Shape;
 use wayland_protocols::{
@@ -238,6 +240,7 @@ pub struct Shell {
     pub is_left: bool,
     corner: Corner,
     switching: Option<Switching>,
+    switchers: Vec<VdeSwitchingV1>,
     seat: Seat,
     clipboard: Clipboard,
     dragging: Dragging,
@@ -359,6 +362,7 @@ impl Shell {
             is_left: false,
             corner: Corner::default(),
             switching: None,
+            switchers: Vec::new(),
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),
             dragging: Dragging::default(),

@@ -1,6 +1,13 @@
 mod error;
+mod switcher;
 
-use std::{env, process::ExitCode, rc::Rc, sync::Arc, thread};
+use std::{
+    env,
+    process::ExitCode,
+    rc::Rc,
+    sync::{Arc, mpsc::channel},
+    thread,
+};
 
 use parking_lot::Mutex;
 use vde_core::Picture;
@@ -9,11 +16,11 @@ use vde_toolkit::{
     App, Asking, Command, Desk, Element, Place, Ready,
     config::Settings,
     theme::Appearance,
-    wayland::{Choosing, Summons, token_to_come_to_the_front},
+    wayland::{Choosing, Summons, Switches, Switching, token_to_come_to_the_front},
     widgets::Icon,
 };
 
-use crate::error::Result;
+use crate::{error::Result, switcher::Pictures};
 
 const CHOOSES: &str = "--choose";
 
@@ -23,6 +30,11 @@ struct Launcher {
     pictures: Vec<Option<Picture>>,
     shelf: Arc<Mutex<Shelf>>,
     settings: Rc<Settings>,
+}
+
+enum Wish {
+    Start,
+    Switch(Switching),
 }
 
 #[derive(Clone, Debug)]
@@ -194,10 +206,28 @@ fn done() -> Result<()> {
     }
 
     let mut summons = Summons::awaited(Choosing::BySearch)?;
+    let (says, wishes) = channel();
+    let is_asked = says.clone();
+
+    Switches::watched()?.tell(move |switching| {
+        let _ = says.send(Ok(Wish::Switch(switching)));
+    });
+    thread::spawn(move || {
+        loop {
+            let wish = summons.wait().map(|()| Wish::Start);
+            let is_over = wish.is_err();
+
+            if is_asked.send(wish).is_err() || is_over {
+                return;
+            }
+        }
+    });
+
     let ready = Ready::new()?;
     let shelf = Arc::<Mutex<Shelf>>::default();
     let filled = Arc::clone(&shelf);
     let (theme, is_dark) = icons_of(&ready.settings());
+    let mut pictures = Pictures::default();
 
     thread::spawn(move || {
         let mut shelf = filled.lock();
@@ -205,14 +235,32 @@ fn done() -> Result<()> {
         pictures_of(&vde_programs::all(), shelf.icons(theme.as_deref(), is_dark))
     });
 
-    loop {
-        summons.wait()?;
-        ready.run(Launcher {
-            is_choosing: false,
-            programs: most_used_first(vde_programs::all()),
-            pictures: Vec::new(),
-            shelf: Arc::clone(&shelf),
-            settings: ready.settings(),
-        })?;
+    for wish in wishes {
+        match wish? {
+            Wish::Start => {
+                pictures.forget();
+                ready.run(Launcher {
+                    is_choosing: false,
+                    programs: most_used_first(vde_programs::all()),
+                    pictures: Vec::new(),
+                    shelf: Arc::clone(&shelf),
+                    settings: ready.settings(),
+                })?;
+            }
+
+            Wish::Switch(switching) => {
+                let (theme, is_dark) = icons_of(&ready.settings());
+                let mut shelf = shelf.lock();
+
+                switcher::show(
+                    switching,
+                    &mut pictures,
+                    shelf.icons(theme.as_deref(), is_dark),
+                    &ready,
+                )?;
+            }
+        }
     }
+
+    Ok(())
 }

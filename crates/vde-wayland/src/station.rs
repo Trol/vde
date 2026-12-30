@@ -22,6 +22,7 @@ pub enum Station {
     Wallpaper,
     Overlay,
     Notices,
+    List,
     Lock,
     Cover,
 }
@@ -105,6 +106,7 @@ impl Station {
         let part = match self {
             Self::Wallpaper => shell.get_wallpaper(surface, &output, queue, ()),
             Self::Notices => shell.get_notices(surface, &output, queue, ()),
+            Self::List => shell.get_list(surface, &output, queue, ()),
             Self::Overlay => shell.get_overlay(surface, &output, queue, ()),
             Self::Lock | Self::Cover => shell.get_lock(surface, &output, queue, ()),
             Self::Panel { edge, thickness } => {
