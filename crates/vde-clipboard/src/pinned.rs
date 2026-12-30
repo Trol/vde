@@ -142,6 +142,7 @@ fn read(bytes: &[u8]) -> Option<Copied> {
 fn taken<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
     let (length, after) = rest.split_first_chunk()?;
     let length = usize::try_from(u64::from_le_bytes(*length)).ok()?;
+
     let (part, after) = after.split_at_checked(length)?;
 
     *rest = after;
@@ -173,8 +174,10 @@ mod tests {
         };
 
         assert!(pinned.latest_first().is_empty());
+
         pinned.keep(&copied("one")).unwrap();
         pinned.keep(&copied("one")).unwrap();
+
         assert_eq!(*pinned.latest_first()[0], copied("one"));
 
         let file = fs::read_dir(folder.join("clipboard"))
@@ -187,7 +190,9 @@ mod tests {
 
         pinned.forget(&copied("one")).unwrap();
         pinned.forget(&copied("one")).unwrap();
+
         assert!(pinned.latest_first().is_empty());
+
         fs::remove_dir_all(folder).unwrap();
     }
 

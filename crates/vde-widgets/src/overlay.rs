@@ -66,9 +66,11 @@ impl Room {
 
         let edge = measure.of(FROM_THE_EDGE);
         let (right, bottom) = (self.window.width - edge, self.window.height - edge);
+
         let width = measure.of(width).min(right - edge).round();
         let below = measure.of(y);
         let above = below.min(bottom) - at_its_tallest;
+
         let top = if below + at_its_tallest <= bottom {
             below
         } else if above >= edge {

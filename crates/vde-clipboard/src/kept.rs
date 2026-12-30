@@ -374,6 +374,7 @@ mod tests {
 
         shelf.hears(Heard::of(News::Copied(text("four"))), 2);
         shelf.clear();
+
         assert_eq!(said(&shelf), ["pinned"]);
         assert_eq!(shelf.last(), None);
     }

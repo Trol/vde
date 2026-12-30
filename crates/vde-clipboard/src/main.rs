@@ -66,6 +66,7 @@ impl Keeper {
         let copies = Copies::heard(&reached()?, move |news| {
             let most = Settings::load().unwrap_or_default().clipboard.keeps;
             let heard = Heard::of(news);
+
             let again = keeper.shelf.lock().hears(heard, most as usize);
 
             if let Some(copied) = again {

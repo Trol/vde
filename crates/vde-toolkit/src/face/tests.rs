@@ -1097,6 +1097,7 @@ fn an_overlay_that_opens_below_the_pointer_chooses_by_it_only_once_it_moves() {
 
     for (steps, taken) in [(1, 1), (2, 2)] {
         let mut face = chooser();
+
         let (x, y) = of_the_second(&face);
 
         for step in 0..steps {

@@ -262,6 +262,7 @@ fn a_launcher_is_told_where_the_pointer_is_beside_the_panels() {
     let mut desk = Desk::new();
 
     let mut launcher = launcher(&mut desk);
+
     let _panel = launcher.shown_part(&mut desk, bottom_panel);
     let free = desk.shell.free_in_use();
     let (left, top) = (free.origin.x, free.origin.y);

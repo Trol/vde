@@ -767,6 +767,7 @@ impl<T> Entry<T> {
                 picture.size.width.max(1) as f32,
                 picture.size.height.max(1) as f32,
             );
+
             let scale = (on.of(WIDEST_PICTURE) / width)
                 .min(within.height / height)
                 .min(on.of(1.0).max(1.0));
@@ -783,6 +784,7 @@ impl<T> Entry<T> {
             on.measure.letters(Size::Small).height,
         );
         let below = if self.about.is_empty() { 0.0 } else { small };
+
         let most = ((within.height - below) / plain).floor().max(1.0) as usize;
         let lines = on
             .measure
@@ -1245,9 +1247,11 @@ mod tests {
 
         fewer.truncate(2);
         palette.renew(fewer);
+
         assert_eq!(palette.chosen(), Some(&palette.entries[1].means));
 
         palette.renew(palette.entries[..1].to_vec());
+
         assert_eq!(palette.chosen(), Some(&palette.entries[0].means));
     }
 
@@ -1256,6 +1260,7 @@ mod tests {
         let tabs = Tabs::with_one("one".to_owned());
         let measure = measure();
         let room = room(&tabs, None);
+
         let hung = |at| palette().hung_at(at).laid_out(&room, &measure).card;
 
         let below = hung((100.0, 20.0));
@@ -1269,6 +1274,7 @@ mod tests {
         let mut searched = palette().hung_at((WINDOW.width, WINDOW.height));
 
         searched.insert("close");
+
         assert_eq!(searched.laid_out(&room, &measure).card.y, above.y);
     }
 
@@ -1284,7 +1290,9 @@ mod tests {
         };
 
         assert_eq!(palette.meant_beside(&sweeps), None);
+
         palette.put_on_the_head(Some(("Clear all", "swept".to_owned())));
+
         assert_eq!(palette.meant_beside(&sweeps), Some(&"swept".to_owned()));
 
         let head = palette.laid_out(&room, &measure).field;
