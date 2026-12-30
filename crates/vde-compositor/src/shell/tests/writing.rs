@@ -172,15 +172,19 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for Heard {
             zwp_input_method_keyboard_grab_v2::Event::Keymap { fd, size, .. } => {
                 Grab::Keymap(keymap_in(fd, size))
             }
+
             zwp_input_method_keyboard_grab_v2::Event::Key { key, state, .. } => {
                 Grab::Key(key, state == WEnum::Value(KeyState::Pressed))
             }
+
             zwp_input_method_keyboard_grab_v2::Event::Modifiers { mods_depressed, .. } => {
                 Grab::Modifiers(mods_depressed)
             }
+
             zwp_input_method_keyboard_grab_v2::Event::RepeatInfo { rate, delay } => {
                 Grab::Repeats(rate, delay)
             }
+
             _ => return,
         });
     }
@@ -504,6 +508,7 @@ fn only_one_text_field_is_written_into_and_only_the_one_that_has_the_keys() {
 
     let mut composer = Composer::enters(&mut desk);
     let mut app = App::enters(&mut desk);
+
     let second = app.program.field();
 
     assert_eq!(app.heard(&mut desk), [Field::Enter, Field::Enter]);
@@ -790,6 +795,7 @@ fn a_virtual_keyboard_types_with_its_own_keymap_until_a_real_key_is_pressed() {
 
     let mut app = App::enters(&mut desk);
     let mut tool = desk.enter();
+
     let keyboard = tool.virtual_keyboard();
 
     let own = keymap_of(&app.program);
@@ -837,6 +843,7 @@ fn a_virtual_keyboard_that_is_gone_holds_nothing_down() {
 
     let mut app = App::enters(&mut desk);
     let mut tool = desk.enter();
+
     let keyboard = tool.virtual_keyboard();
 
     app.typed(&mut desk);
@@ -871,6 +878,7 @@ fn a_virtual_keyboard_types_nothing_before_it_gave_a_keymap_it_can_be_read_from(
 
     for size in [u32::MAX, 0] {
         let mut tool = desk.enter();
+
         let keyboard = tool.virtual_keyboard();
         let (memory, _) = given(OF_ANOTHER_KIND);
 
@@ -888,6 +896,7 @@ fn a_virtual_keyboard_types_nothing_before_it_gave_a_keymap_it_can_be_read_from(
     }
 
     let mut tool = desk.enter();
+
     let keyboard = tool.virtual_keyboard();
     let (from, into) = std::io::pipe().unwrap();
 
@@ -895,6 +904,7 @@ fn a_virtual_keyboard_types_nothing_before_it_gave_a_keymap_it_can_be_read_from(
     keyboard.key(1, LETTER.into(), 1);
 
     assert!(!desk.is_heard_by(&mut tool));
+
     drop(into);
 }
 
@@ -907,6 +917,7 @@ fn a_virtual_keyboard_neither_leaves_the_session_nor_reaches_the_lock() {
     let _grab = composer.grabs(&mut desk);
     let through = composer.program.virtual_keyboard();
     let mut tool = desk.enter();
+
     let keyboard = tool.virtual_keyboard();
 
     types_keymap(&keyboard, &keymap_of(&app.program));
@@ -1051,6 +1062,7 @@ fn what_the_input_method_shows_lies_by_the_text_and_stays_on_the_screen() {
             size: CANDIDATES,
         }
     );
+
     desk.talk(&mut composer.program);
 
     assert_eq!(
@@ -1079,6 +1091,7 @@ fn what_the_input_method_shows_lies_by_the_text_and_stays_on_the_screen() {
     desk.talk(&mut composer.program);
 
     assert_eq!(desk.areas().len(), 1);
+
     drop(popup.surface);
 }
 
@@ -1107,7 +1120,9 @@ fn a_click_on_what_the_input_method_shows_closes_no_menu_and_takes_no_keys() {
 
     let mut composer = Composer::enters(&mut desk);
     let mut app = App::enters(&mut desk);
+
     composer.program.seat();
+
     let _popup = composer.shows_candidates(&mut desk);
 
     app.program.heard.serial = None;
@@ -1173,6 +1188,7 @@ fn a_menu_and_an_overlay_take_the_text_with_the_keys() {
     assert_eq!(app.heard(&mut desk), [Field::Leave, Field::Enter]);
 
     let mut launcher = desk.enter();
+
     let layered = launcher.layered(
         wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer::Overlay,
     );
@@ -1212,6 +1228,7 @@ fn a_keyboard_on_the_screen_is_tapped_without_closing_a_menu_or_taking_the_keys(
     let mut desk = Desk::new();
 
     let mut app = App::enters(&mut desk);
+
     let positioner = app.program.positioner(BUTTON, MENU);
 
     app.program.heard.serial = None;
@@ -1223,6 +1240,7 @@ fn a_keyboard_on_the_screen_is_tapped_without_closing_a_menu_or_taking_the_keys(
     desk.talk(&mut app.program);
 
     let mut board = desk.enter();
+
     let tool = board.virtual_keyboard();
     let (_, _pointer) = board.seat();
     let keys = board.bar(&mut desk);
@@ -1247,6 +1265,7 @@ fn a_keyboard_on_the_screen_is_tapped_without_closing_a_menu_or_taking_the_keys(
         [pressed(LETTER), released(LETTER)]
     );
     assert_eq!(app.program.heard.dismissed, 0);
+
     drop(keys.surface);
 }
 
@@ -1259,6 +1278,7 @@ fn text_in_a_menu_on_a_screen_between_sizes_is_followed_there() {
     let mut composer = Composer::enters(&mut desk);
     let mut app = App::enters(&mut desk);
     let popup = composer.shows_candidates(&mut desk);
+
     let _scaled = composer.program.scaled(&popup.surface);
     let positioner = app.program.positioner(BUTTON, MENU);
 

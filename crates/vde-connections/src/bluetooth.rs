@@ -416,6 +416,7 @@ impl Teeth {
         } else {
             "Asks to pair"
         };
+
         let head = Quick::Row(Row {
             about: about.to_owned(),
             end: RowEnd::Working,

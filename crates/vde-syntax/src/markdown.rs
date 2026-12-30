@@ -56,6 +56,7 @@ fn opens_a_fence(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>) -> bool {
     else {
         return false;
     };
+
     let length = rest.bytes().take_while(|byte| *byte == mark).count();
     let said = rest[length..].trim();
 
@@ -82,6 +83,7 @@ fn block(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>) -> bool {
 
     let rest = cursor.rest();
     let level = rest.len() - rest.trim_start_matches('#').len();
+
     let is_a_heading =
         (1..=6).contains(&level) && rest[level..].chars().next().is_none_or(char::is_whitespace);
     let written = rest.trim_end();
@@ -113,6 +115,7 @@ fn block(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>) -> bool {
         - rest
             .trim_start_matches(|letter: char| letter.is_ascii_digit())
             .len();
+
     let marker = if rest.starts_with(['-', '*', '+']) {
         1
     } else if digits > 0 && rest[digits..].starts_with(['.', ')']) {
@@ -200,6 +203,7 @@ fn emphasis(cursor: &mut Cursor<'_>) -> bool {
     let Some(mark) = rest.chars().next().filter(|mark| matches!(mark, '*' | '_')) else {
         return false;
     };
+
     let length = if rest[1..].starts_with(mark) { 2 } else { 1 };
     let marks = &rest[..length];
     let inner = &rest[length..];

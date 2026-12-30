@@ -55,6 +55,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let deed = self.deed_of(line.means.as_ref(), line.menu.as_ref());
         let aside = self.on.of(ASIDE);
         let side = self.on.of(line.side);
+
         let picture = Rect {
             x: rect.x + aside,
             width: side,
@@ -121,12 +122,14 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let left = picture.right() + aside * AFTER_THE_PICTURE;
         let end = cells.first().map_or(rect.right() - aside, |cell| cell.x);
+
         let name = Rect {
             x: left,
             width: (end - left).max(0.0),
             ..rect
         };
         let ink = mixed(behind, self.colour_of(line.tone), strength);
+
         let written = self.on.left(name, &line.text, Ink::of(ink, behind));
 
         if !self.is_in_a_table {
@@ -208,6 +211,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: cells.first().map_or(rect.width, |cell| cell.x - rect.x),
             ..rect
         };
+
         let shown = std::iter::once((first, name)).chain(others.iter().zip(cells.iter().copied()));
 
         for (place, (head, part)) in shown.enumerate() {
@@ -227,11 +231,13 @@ impl<M: Clone> Pen<'_, '_, M> {
                 ..part
             };
             let (mark, before) = (self.on.of(MARK), self.on.of(BEFORE_THE_MARK));
+
             let marked = head.is_falling.map_or(0.0, |_| mark + before);
             let text = Rect {
                 width: (room.width - marked).max(0.0),
                 ..room
             };
+
             let (written, at) = if head.is_at_the_end {
                 let written = self.on.right(
                     Rect {
@@ -278,6 +284,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 width: grip,
                 ..rect
             };
+
             let widening = Widening {
                 of: Widened::Column(place),
                 from: cell.right(),
@@ -317,6 +324,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
 pub fn columns_in(wides: &[f32], room: Rect, name_least: f32) -> Vec<Rect> {
     let mut taken = 0.0;
+
     let shown: Vec<f32> = wides
         .iter()
         .copied()

@@ -1142,6 +1142,7 @@ impl<M> Element<M> {
             } => done(ShownField::Plain(typing)),
 
             Self::Secret(typing) | Self::Pill(typing) => done(ShownField::Secret(typing)),
+
             Self::News(news) => {
                 if let Some(reply) = &news.reply {
                     done(ShownField::Plain(&reply.typing));

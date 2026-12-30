@@ -34,6 +34,7 @@ impl Indentation {
         for line in 0..text.lines().min(LINES_LOOKED_AT) {
             let start = text.line_start(line);
             let end = text.floor_to_a_letter(text.line_end(line).min(start + BYTES_OF_A_LINE));
+
             let begins = text.slice(start..end);
 
             if begins.trim().is_empty() {

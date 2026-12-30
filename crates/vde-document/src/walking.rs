@@ -119,6 +119,7 @@ impl Rope {
             }
 
             let (chunk, start) = self.chunk_at(end - 1);
+
             let piece = &chunk[..end - start];
 
             end = start;
@@ -174,6 +175,7 @@ impl Rope {
     pub fn word_at(&self, at: usize) -> Range<usize> {
         let at = self.floor_to_a_letter(at);
         let is_a_break = |letter: &char| matches!(letter, '\n' | '\r');
+
         let ahead = self
             .letters_from(at)
             .next()

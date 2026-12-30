@@ -31,11 +31,13 @@ impl Place {
             .filter(|line| !line.starts_with('#'))
             .find_map(|line| {
                 let mut columns = line.split('\t').skip(1);
+
                 let coordinates = columns.next()?;
 
                 (columns.next()? == zone).then_some(coordinates)
             })?;
         let longitude_at = coordinates.rfind(['+', '-'])?;
+
         let (latitude, longitude) = coordinates.split_at_checked(longitude_at)?;
 
         Some(Self {
@@ -51,6 +53,7 @@ impl Place {
 
         let utc = at.to_zoned_datetime(TimeZone::UTC);
         let minutes = f64::from(utc.hour()) * 60.0 + f64::from(utc.minute());
+
         let days = f64::from(utc.day_of_year() - 1) + minutes / MINUTES_OF_A_DAY - 0.5;
         let year = TAU * days / 365.0;
 
@@ -68,6 +71,7 @@ impl Place {
         let by_the_sun = minutes + ahead_of_the_clock + 4.0 * self.longitude;
         let from_noon = (by_the_sun / 4.0 - 180.0).to_radians();
         let latitude = self.latitude.to_radians();
+
         let height = latitude.sin() * declination.sin()
             + latitude.cos() * declination.cos() * from_noon.cos();
 
@@ -80,6 +84,7 @@ pub fn is_warm_at(night_light: &NightLight, place: Option<&Place>, at: &ZonedDat
         && match (night_light.when, place) {
             (When::Always, _) => true,
             (When::Sunset, Some(place)) => place.is_dark_at(at.timestamp()),
+
             (When::Sunset, None) | (When::Hours, _) => {
                 night_light.is_in_its_hours(at.hour().unsigned_abs().into())
             }

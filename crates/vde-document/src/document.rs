@@ -315,6 +315,7 @@ impl Document {
         let range = self.selection.range();
         let is_one = typed.graphemes(true).count() == 1;
         let is_blank = typed.chars().all(char::is_whitespace);
+
         let goes_on = is_one
             && range.is_empty()
             && matches!(
@@ -352,6 +353,7 @@ impl Document {
         let chosen = self.selection.range();
         let line = self.text.line_of(chosen.start);
         let start = self.text.line_start(line);
+
         let indented = self.text.start_of_the_text_in(line).min(chosen.start);
         let indent = self.text.slice(start..indented);
         let opened = self
@@ -396,6 +398,7 @@ impl Document {
 
     fn erase(&mut self, by_word: bool) {
         let mut range = self.selection.range();
+
         let is_alone = range.is_empty();
 
         if is_alone {
@@ -424,6 +427,7 @@ impl Document {
 
     fn delete(&mut self, by_word: bool) {
         let mut range = self.selection.range();
+
         let is_alone = range.is_empty();
 
         if is_alone {
@@ -549,6 +553,7 @@ impl Document {
         let block = self.text.slice(lines.clone());
         let (indent, rest) = block.split_at(block.len() - block.trim_start().len());
         let written = rest.trim_end();
+
         let after = &rest[written.len()..];
         let inside = written
             .strip_prefix(open)
@@ -586,6 +591,7 @@ impl Document {
     fn move_lines(&mut self, is_up: bool) {
         let block = self.lines_chosen();
         let (first, last) = (self.text.line_of(block.start), self.text.line_of(block.end));
+
         let is_at_the_end = if is_up {
             first == 0
         } else {
@@ -605,11 +611,13 @@ impl Document {
 
             (block, below)
         };
+
         let between = self.text.slice(upper.end..lower.start);
         let (above, below) = (
             self.text.slice(upper.clone()),
             self.text.slice(lower.clone()),
         );
+
         let moved = |at: usize| {
             if is_up {
                 at.saturating_sub(above.len() + between.len())

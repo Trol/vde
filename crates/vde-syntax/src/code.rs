@@ -21,6 +21,7 @@ pub(crate) fn scan(rules: &Rules, cursor: &mut Cursor<'_>, frames: &mut Vec<Fram
     while !cursor.is_done() {
         match frames.get(base..).and_then(<[Frame]>::last) {
             Some(Frame::Comment { .. }) => comment(rules, cursor, frames),
+
             Some(&Frame::Quoted {
                 quote,
                 is_raw,
@@ -30,18 +31,22 @@ pub(crate) fn scan(rules: &Rules, cursor: &mut Cursor<'_>, frames: &mut Vec<Fram
 
                 quoted(rules, quote, (is_raw, has_holes), cursor, frames, &mut line);
             }
+
             Some(Frame::Until { .. }) => until(cursor, frames),
             Some(Frame::ClosedByALine { .. }) => closed_by_a_line(cursor, frames),
+
             Some(Frame::Continued { kind }) => {
                 line.continues = cursor.rest().ends_with('\\');
 
                 match *kind {
                     Some(kind) => cursor.paint_rest(kind),
+
                     None => {
                         frames.pop();
                     }
                 }
             }
+
             _ => {
                 let is_php_over = rules.language == Language::Php && cursor.starts_with("?>");
 
@@ -134,6 +139,7 @@ pub(crate) fn closed_by_a_line(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>)
     else {
         return;
     };
+
     let (kind, has_holes) = (*kind, *has_holes);
     let begins = if *may_be_indented {
         cursor.rest().trim_start()

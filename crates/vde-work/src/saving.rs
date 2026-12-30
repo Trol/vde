@@ -90,11 +90,13 @@ pub fn saved(
 
         match access(&aim, Access::WRITE_OK) {
             Ok(()) => {}
+
             Err(Errno::ACCESS | Errno::ROFS | Errno::PERM) => {
                 return Err(Unsaved::ReadOnly {
                     path: path.to_path_buf(),
                 });
             }
+
             Err(errno) => return Err(failed(errno.into())),
         }
     }
@@ -152,6 +154,7 @@ fn aim_of(path: &Path) -> io::Result<PathBuf> {
     for _ in 0..MOST_LINKS {
         match fs::read_link(&aim) {
             Ok(to) => aim = aim.parent().unwrap_or(Path::new("/")).join(to),
+
             Err(error)
                 if matches!(
                     error.kind(),
@@ -160,6 +163,7 @@ fn aim_of(path: &Path) -> io::Result<PathBuf> {
             {
                 return Ok(aim);
             }
+
             Err(error) => return Err(error),
         }
     }

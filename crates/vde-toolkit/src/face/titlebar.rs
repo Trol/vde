@@ -118,6 +118,7 @@ impl<A: App> Face<A> {
             };
             let is_pressable =
                 button.means.is_some() || button.menu.is_some() || button.raises.is_some();
+
             let is_pointed = is_pressable
                 && !is_behind
                 && self.over.is_none()
@@ -191,6 +192,7 @@ impl<A: App> Face<A> {
                 Meant::ByTheApp(means),
             )
         });
+
         let groups = vec![
             settings.into_iter().chain(commands).collect(),
             vec![entry(
@@ -201,6 +203,7 @@ impl<A: App> Face<A> {
             )],
         ];
         let at = (icon.x, icon.bottom());
+
         let Some(menu) = Menu::of(groups, at) else {
             return;
         };
@@ -401,6 +404,7 @@ mod tests {
     fn face_of(app: Titled, settings: &Settings, scale: f32) -> Face<Titled> {
         let measure = Measure::like(scale, 8.0 * scale, 17.0 * scale);
         let mut face = Face::new(app, settings, Desk::default(), measure);
+
         let extent = crate::extent::Extent {
             scale: (SCALE_ONE as f32 * scale) as u32,
             ..face.extent
@@ -427,6 +431,7 @@ mod tests {
     fn point(face: &mut Face<Titled>, (x, y): (f32, f32)) {
         let margins = face.extent.margins();
         let factor = f64::from(face.extent.factor());
+
         let moved = Pointed::Moved {
             x: f64::from(x) / factor + f64::from(margins.left),
             y: f64::from(y) / factor + f64::from(margins.top),
@@ -458,6 +463,7 @@ mod tests {
                 settings.windows.title_bars = title_bars;
 
                 let mut face = face_of(Titled::default(), &settings, scale);
+
                 let open = part(&face, Part::Own(0));
 
                 point(&mut face, open);
@@ -521,6 +527,7 @@ mod tests {
     #[test]
     fn the_programs_icon_opens_what_is_said_of_it_and_two_clicks_still_close_the_window() {
         let mut face = face(Titled::default());
+
         let icon = part(&face, Part::Icon);
 
         click(&mut face, icon, PointerButton::Left, 0);
@@ -549,6 +556,7 @@ mod tests {
             is_about_something: false,
             ..Titled::default()
         });
+
         let icon = part(&face, Part::Icon);
 
         click(&mut face, icon, PointerButton::Left, 0);
@@ -562,6 +570,7 @@ mod tests {
             has_commands: false,
             ..Titled::default()
         });
+
         let icon = part(&face, Part::Icon);
 
         click(&mut face, icon, PointerButton::Left, 0);
@@ -602,6 +611,7 @@ mod tests {
 
         while !is_written(&face, "Kernel") || is_written(&face, "…") {
             assert!(waits.elapsed() < Duration::from_secs(5));
+
             thread::sleep(Duration::from_millis(5));
             face.take_what_is_posted(Instant::now());
             face.settle(Instant::now());
@@ -671,6 +681,7 @@ mod tests {
             };
             let view = face.editors[key.as_str()];
             let snapshot = face.app.document.snapshot();
+
             let caret = board.caret_of(&view, &snapshot.text, at).unwrap();
             let card = board.covered.unwrap();
 

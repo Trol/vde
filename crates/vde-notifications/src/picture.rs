@@ -15,6 +15,7 @@ pub fn art_of(pixels: &Pixels, is_round: bool) -> Art {
     const LOWEST_VIEW: i32 = 60;
 
     let Size { width, height } = pixels.size;
+
     let is_wide =
         width >= NARROWEST_VIEW && height >= LOWEST_VIEW && width * 10 >= height.saturating_mul(13);
 
@@ -27,6 +28,7 @@ pub fn art_of(pixels: &Pixels, is_round: bool) -> Art {
 
 pub fn face_of(pixels: &Pixels, is_round: bool) -> Art {
     let Size { width, height } = pixels.size;
+
     let side = width.min(height).max(1);
     let square = cut_out(
         pixels,
@@ -44,6 +46,7 @@ pub fn face_of(pixels: &Pixels, is_round: bool) -> Art {
             height: FACE,
         },
     );
+
     let across = face.size.width as f32;
 
     round_off(
@@ -59,6 +62,7 @@ pub fn face_of(pixels: &Pixels, is_round: bool) -> Art {
 
 fn view_of(pixels: &Pixels) -> Art {
     let Size { width, height } = pixels.size;
+
     let fits_across = width * VIEW.height <= height * VIEW.width;
     let kept = if fits_across {
         Size {
@@ -78,6 +82,7 @@ fn view_of(pixels: &Pixels) -> Art {
         kept,
     );
     let mut view = no_larger_than(cut, VIEW);
+
     let corner = view.size.width as f32 * 8.0 / 334.0;
 
     round_off(&mut view, corner);
@@ -115,7 +120,9 @@ fn cut_out(pixels: &Pixels, left: i32, top: i32, size: Size) -> Pixels {
 
 fn round_off(pixels: &mut Pixels, corner: f32) {
     let Size { width, height } = pixels.size;
+
     let (wide, tall) = (width as f32, height as f32);
+
     let corner = corner.min(wide / 2.0).min(tall / 2.0);
     let across = width.max(1) as usize * Pixels::BYTES_OF_ONE;
 

@@ -98,6 +98,7 @@ impl Instance {
         let mut identity = vk::PhysicalDeviceIDProperties::default();
         let mut node = vk::PhysicalDeviceDrmPropertiesEXT::default();
         let mut driver = vk::PhysicalDeviceDriverProperties::default();
+
         let mut asked = vk::PhysicalDeviceProperties2::default()
             .push_next(&mut identity)
             .push_next(&mut driver);

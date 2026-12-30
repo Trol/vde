@@ -472,6 +472,7 @@ fn a_menu_of_a_panel_keeps_off_the_edge_of_the_screen() {
     let mut desk = Desk::new();
 
     let mut shell = desk.let_in(PART);
+
     let _keys = shell.seat();
     let panel = shell.shown_part(&mut desk, panel);
     let positioner = shell.positioner(Rect::new(970, 0, 30, 32), MENU);

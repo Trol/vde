@@ -35,6 +35,7 @@ impl<M: Clone> Pen<'_, '_, M> {
     ) {
         let wear = *self.on.wear;
         let track = mixed(self.behind, wear.raised, 0.8);
+
         let tint = mixed(track, wear.accent, CHOSEN_SHARE);
         let within = rect.inset(self.on.of(AROUND_THE_TABS));
         let radius = self.on.of(ROUND_A_TAB);
@@ -95,6 +96,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let is_open = self.opened == Some(who);
         let is_pointed = self.is_pointed(rect);
         let lit = mixed(wear.lifted, wear.text, 0.07);
+
         let rest = if is_open { lit } else { wear.lifted };
         let behind = if is_pointed { lit } else { rest };
 
@@ -145,6 +147,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let wear = *self.on.wear;
         let apart = self.on.of(AFTER_A_WORD);
         let side = self.on.of(WORD_CHEVRON);
+
         let room = (rect.width - side - apart).max(0.0);
         let width = self
             .on
@@ -159,6 +162,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let radius = self.on.of(ROUND_A_TAB);
         let is_pointed = self.is_pointed(around);
         let is_open = self.opened == Some(who);
+
         let behind = if is_pointed || is_open {
             wear.lifted
         } else {
@@ -214,6 +218,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 width: sign,
                 ..rect
             };
+
             let button = at.centered(around, around);
             let is_pointed = self.is_pointed(button);
             let behind = if is_pointed { wear.lifted } else { self.behind };

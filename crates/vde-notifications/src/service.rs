@@ -189,12 +189,14 @@ impl Service {
         let reply =
             plain.answered_by(said::<String>(&hints, "x-kde-reply-placeholder-text").as_deref());
         let category = said::<String>(&hints, "category").unwrap_or_default();
+
         let is_of_a_person = reply.is_some()
             || ["im", "email", "call"]
                 .iter()
                 .any(|kind| category.starts_with(kind));
         let is_passing = said(&hints, "transient").unwrap_or(false);
         let share = said(&hints, "value").map(Share::of);
+
         let answers_the_person = is_passing && share.is_some();
         let notice = Notice {
             urgency,

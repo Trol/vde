@@ -309,6 +309,7 @@ impl<T: Clone> Menu<T> {
             .list
             .as_ref()
             .map_or_else(|| measure.of(NARROWEST), |list| list.wide);
+
         let width = (widest + measure.of(beside_the_text) + 2.0 * around)
             .clamp(narrowest, measure.of(WIDEST).max(narrowest))
             .min(window.width - 2.0 * edge)

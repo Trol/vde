@@ -23,11 +23,14 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::AtMost(most, inner) => wide(inner, self.on.measure).min(self.on.of(*most)),
             _ => wide(&afloat.inner, self.on.measure),
         };
+
         let within = wanted.min(widest).ceil();
         let high = tall(&afloat.inner, within, self.on.measure).ceil();
+
         let size = (within + 2.0 * around, high + 2.0 * around);
 
         let (x, y) = (afloat.place)(over, size, self.on.measure);
+
         let card = Rect::new(
             x.clamp(over.x, (over.right() - size.0).max(over.x)).round(),
             y.clamp(over.y, (over.bottom() - size.1).max(over.y))

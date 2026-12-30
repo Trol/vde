@@ -156,6 +156,7 @@ impl History {
         let recent: f32 = self.unpinned().map(of).sum();
         let pinned: f32 = self.pinned_in_order().into_iter().map(of).sum();
         let pinned = pinned.min(PINNED_ROWS * whole_pixels(ROW, scale) / scale);
+
         let rule = if recent > 0.0 && pinned > 0.0 {
             RULE
         } else {
@@ -193,6 +194,7 @@ impl History {
 
         let card = self.placed(whole, measure);
         let nothing = Rect::new(card.x, card.y, 0.0, 0.0);
+
         let mut laid = Layout {
             card,
             field: None,
@@ -247,6 +249,7 @@ impl History {
             let wide = of(9.0 + 13.0 + 6.0 + 6.0 + 9.0 + 8.0)
                 + measure.width_in(Size::Small, "Undo").ceil()
                 + measure.width_in(Size::Code, "Ctrl+Z").ceil();
+
             let button = Rect::new(
                 strip.right() - of(6.0) - wide,
                 strip.y + of(6.0),
@@ -265,10 +268,12 @@ impl History {
             of(UNDER_THE_ROWS)
         };
         let top = card.y + of(HEAD);
+
         let room = (card.bottom() - reserved - top).max(0.0);
         let tall_of = |row: usize| whole_pixels(self.row_tall(row), measure.scale);
         let recent: f32 = (0..self.recent.len()).map(tall_of).sum();
         let pinned: f32 = (self.recent.len()..self.count()).map(tall_of).sum();
+
         let rule = if recent > 0.0 && pinned > 0.0 {
             of(RULE)
         } else {
@@ -280,6 +285,7 @@ impl History {
             room
         };
         let pinned_shown = pinned.min(most_pinned);
+
         let recent_shown = recent.min((room - rule - pinned_shown).max(0.0));
 
         laid.recent_view = Rect::new(card.x + of(5.0), top, card.width - of(10.0), recent_shown);
@@ -361,6 +367,7 @@ impl History {
         } else {
             card.x - of(BETWEEN) - wide
         };
+
         let rect = Rect::new(
             x,
             (row_middle - tall / 2.0)
@@ -408,6 +415,7 @@ impl History {
                 picture.size.width.max(1) as f32,
                 picture.size.height.max(1) as f32,
             );
+
             let scale = (across / width)
                 .min(of(TALLEST_BODY - 2.0 * PREVIEW_AROUND) / height)
                 .min(measure.scale);
@@ -475,6 +483,7 @@ impl History {
             measure,
         );
         let head = Rect::new(panel.x, panel.y, panel.width, of(PREVIEW_HEAD));
+
         let body = Rect::new(panel.x, head.bottom() + of(1.0), panel.width, of(shown));
         let foot = Rect::new(
             panel.x,
@@ -498,6 +507,7 @@ impl History {
 
             Rect::new(x, foot.y + of(8.0), wide, of(30.0))
         };
+
         let paste = button(first, foot.x + of(8.0));
         let plain = second.map(|name| button(name, paste.right() + of(8.0)));
         let close = self.edit.is_none().then(|| {

@@ -36,6 +36,7 @@ fn done() -> Result<()> {
             );
         })
         .ok();
+
     let parts = parts::all(&door, x11.as_ref())?;
 
     tracing::info!(display = door.name(), "the session begins");

@@ -247,6 +247,7 @@ impl Files {
         else {
             return;
         };
+
         let recipe = seen.recipe(&self.by_for(&asked.path), &asked.path);
         let (mimes, post) = (Arc::clone(&self.mimes), desk.post());
 
@@ -1410,6 +1411,7 @@ mod tests {
     #[test]
     fn the_sidebar_and_the_columns_are_remembered_as_they_were_chosen() {
         let mut files = files();
+
         let mut arrange = |arranging| {
             after(&mut files, Message::Arrange(arranging));
             files.by.clone()

@@ -14,6 +14,7 @@ fn painted(language: crate::Language, source: &str) -> Vec<(crate::Kind, String)
                 reached <= span.start && span.start < span.end,
                 "{language:?} {line}"
             );
+
             reached = span.end;
 
             if span.kind != crate::Kind::Operator {

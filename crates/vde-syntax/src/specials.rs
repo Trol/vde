@@ -245,6 +245,7 @@ fn rust(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>, line: &mut Line) -> bo
 fn char_or_lifetime(cursor: &mut Cursor<'_>) {
     let after = &cursor.rest()[1..];
     let mut letters = after.chars();
+
     let first = letters.next();
 
     if first == Some('\\') {
@@ -495,6 +496,7 @@ fn quoting_of_perl(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>) -> bool {
         "s" | "tr" | "y" => 2,
         _ => return false,
     };
+
     let Some(&opener) = rest.as_bytes().get(name.len()) else {
         return false;
     };
@@ -520,6 +522,7 @@ fn quoting_of_perl(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>) -> bool {
 
     match end {
         Some(end) => cursor.paint_next(end, Kind::String),
+
         None => {
             let end = char::from(closer_of(opener)).to_string();
 
@@ -802,6 +805,7 @@ fn powershell(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>, line: &mut Line)
     let joined = &rest[..rest
         .find(|letter| !(is_of_a_word(letter) || letter == '-'))
         .unwrap_or(rest.len())];
+
     let is_a_cmdlet = rest.starts_with(char::is_alphabetic) && joined.contains('-');
 
     if is_a_cmdlet {

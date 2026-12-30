@@ -178,6 +178,7 @@ fn of_a_flac(from: &mut (impl Read + Seek), media: &mut Media) {
         let Some([kind, a, b, c]) = exactly::<4>(from, at) else {
             return;
         };
+
         let length = big_end(&[a, b, c]);
         let body = at + 4;
 
@@ -210,9 +211,11 @@ fn of_a_flac(from: &mut (impl Read + Seek), media: &mut Media) {
 
 fn read_comments(bytes: &[u8], media: &mut Media) {
     let mut left = bytes;
+
     let mut counted = || {
         let (length, rest) = left.split_first_chunk::<4>()?;
         let length = u32::from_le_bytes(*length) as usize;
+
         let (body, rest) = rest.split_at_checked(length)?;
 
         left = rest;
@@ -235,6 +238,7 @@ fn read_comments(bytes: &[u8], media: &mut Media) {
             return;
         };
         let length = u32::from_le_bytes(*length) as usize;
+
         let Some((comment, rest)) = rest.split_at_checked(length) else {
             return;
         };
@@ -395,6 +399,7 @@ fn frame_of(head: [u8; 4]) -> Option<Frame> {
         _ => 4,
     };
     let rate = RATES.get(usize::from(head[2] >> 2 & 0x3))? / halved;
+
     let table = match (is_first, layer) {
         (true, 1) => &OF_ONE,
         (true, 2) => &OF_TWO,
@@ -410,6 +415,7 @@ fn frame_of(head: [u8; 4]) -> Option<Frame> {
         (2, _) | (_, true) => 1152,
         _ => 576,
     };
+
     let length = if layer == 1 {
         (12 * bits / rate + padding) * 4
     } else {
@@ -451,6 +457,7 @@ fn of_an_mp3(from: &mut (impl Read + Seek), size: u64, media: &mut Media) {
     let bytes = up_to(from, begins, LOOKED_AT);
     let head_at =
         |at: usize| -> Option<Frame> { frame_of(bytes.get(at..at + 4)?.try_into().ok()?) };
+
     let found = (0..bytes.len()).find_map(|at| {
         let frame = head_at(at)?;
         let next = head_at(at + frame.length as usize)?;
@@ -460,8 +467,10 @@ fn of_an_mp3(from: &mut (impl Read + Seek), size: u64, media: &mut Media) {
     let Some((at, frame, next)) = found else {
         return;
     };
+
     let count_at = at + frame.before_the_count as usize;
     let four = |from: usize| bytes.get(from..from + 4);
+
     let counted = match four(count_at) {
         Some(b"Xing" | b"Info") => four(count_at + 4)
             .filter(|flags| flags[3] & 1 != 0)
@@ -581,6 +590,7 @@ fn text_of(body: &[u8]) -> Option<String> {
             .map(|letter| letter.unwrap_or(char::REPLACEMENT_CHARACTER))
             .collect::<String>()
     };
+
     let text = match way {
         0 => bytes.iter().map(|byte| char::from(*byte)).collect(),
         1 => match bytes.split_at_checked(2)? {
@@ -609,6 +619,7 @@ fn atoms(from: &mut (impl Read + Seek), mut at: u64, end: u64) -> Vec<Atom> {
         let Some([a, b, c, d, name @ ..]) = exactly::<8>(from, at) else {
             break;
         };
+
         let (mut length, mut head) = (big_end(&[a, b, c, d]), 8);
 
         if length == 1 {
@@ -729,6 +740,7 @@ fn element(from: &mut (impl Read + Seek), at: u64) -> Option<Element> {
         let long = first.leading_zeros() as usize + 1;
         let rest = bytes.get(1..long).filter(|_| long <= 8)?;
         let mask = if keeps_the_mark { 0xff } else { 0xff >> long };
+
         let value = rest
             .iter()
             .fold(u64::from(first & mask as u8), |value, byte| {
@@ -737,8 +749,10 @@ fn element(from: &mut (impl Read + Seek), at: u64) -> Option<Element> {
 
         Some((value, long))
     };
+
     let (id, id_long) = number(&bytes, true)?;
     let (length, length_long) = number(bytes.get(id_long..)?, false)?;
+
     let is_unknown = length == (1 << (7 * length_long)) - 1;
     let body = at + (id_long + length_long) as u64;
 
@@ -819,9 +833,11 @@ fn of_a_matroska(from: &mut (impl Read + Seek), size: u64, media: &mut Media) {
 
                 match (fact.id, bytes.len()) {
                     (SCALE, _) => scale = big_end(&bytes) as f64,
+
                     (LENGTH, 4) => {
                         length = bytes.try_into().ok().map(f32::from_be_bytes).map(f64::from);
                     }
+
                     (LENGTH, 8) => length = bytes.try_into().ok().map(f64::from_be_bytes),
                     _ => {}
                 }
@@ -933,6 +949,7 @@ mod tests {
             body[20..22].copy_from_slice(&packed.to_be_bytes());
             atom(b"mdhd", &body)
         };
+
         let picture = atom(
             b"trak",
             &[atom(b"tkhd", &shown), atom(b"mdia", &handler(b"vide"))].concat(),
@@ -943,6 +960,7 @@ mod tests {
                 &atom(b"mdia", &[language(code), handler(b"soun")].concat()),
             )
         };
+
         let movie = [
             atom(b"mvhd", &header(600, 600 * 6120)),
             picture,
@@ -993,6 +1011,7 @@ mod tests {
 
             matroska_part(&[0xae], &facts)
         };
+
         let tracks = [
             matroska_part(&[0xae], &picture),
             sound(None),

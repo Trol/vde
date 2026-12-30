@@ -666,6 +666,7 @@ fn of_text(sheet: &mut Sheet, choices: &Choices) -> Vec<Row> {
         .unwrap_or_else(|| choices.usual_fixed_font.clone());
     let share = sheet.now(|settings| &mut settings.text).share();
     let usual = Text::default().size;
+
     let undo = (share.total_cmp(&usual).is_ne())
         .then(|| Change::by(move |settings| size(settings, usual)));
 
@@ -711,6 +712,7 @@ fn as_delivered(usual: &str) -> String {
 
 pub fn chosen_of(leaf: &str, app: &SettingsApp) -> Option<String> {
     let (settings, choices) = (&app.settings, &app.choices);
+
     let (chosen, usual) = match leaf {
         FONT => (&settings.text.font, choices.usual_font.as_str()),
         FIXED_FONT => (&settings.text.fixed_font, choices.usual_fixed_font.as_str()),

@@ -86,6 +86,7 @@ impl Colouring {
         let language = self.language();
         let last = lines.end.min(text.lines());
         let first = lines.start.min(last);
+
         let mut found = Vec::with_capacity(last - first);
         let mut asks = false;
 
@@ -114,6 +115,7 @@ impl Colouring {
                 }
 
                 let mut spans = Vec::new();
+
                 let wanted = (line >= first).then_some(&mut spans);
 
                 scan_a_line(language, &mut state, (written, is_whole), wanted);
@@ -137,6 +139,7 @@ impl Colouring {
         loop {
             let (text, at, mut state) = {
                 let mut known = self.0.known.lock();
+
                 let at = known.marks.len() - 1;
                 let next = (at + 1) * LINES_BETWEEN_MARKS;
 
@@ -205,10 +208,13 @@ fn each_line(text: &Rope, lines: Range<usize>, mut done: impl FnMut(usize, &str,
 
     while line < last {
         let (chunk, starts) = text.chunk_at(at);
+
         let rest = &chunk[at - starts..];
         let found = rest.find('\n');
+
         let length = found.unwrap_or(rest.len());
         let room = LONGEST_LINE - held.len();
+
         let goes_on = found.is_none() && length <= room && at + length < text.len();
 
         held.push_str(&rest[..rest.floor_char_boundary(length.min(room))]);

@@ -183,8 +183,10 @@ impl Shape {
             } => {
                 let half = At::new((to.x - from.x) / 2.0, (to.y - from.y) / 2.0);
                 let rounding = rounding.min(half.x).min(half.y);
+
                 let across = (at.x - from.x - half.x).abs() - half.x + rounding;
                 let down = (at.y - from.y - half.y).abs() - half.y + rounding;
+
                 let outside = across.max(0.0).hypot(down.max(0.0));
                 let away = outside + across.max(down).min(0.0) - rounding;
 
@@ -198,6 +200,7 @@ impl Shape {
             } => {
                 let (across, down) = (across.max(0.5), down.max(0.5));
                 let (x, y) = (at.x - middle.x, at.y - middle.y);
+
                 let share = (x / across).hypot(y / down);
                 let steep = (x / (across * across)).hypot(y / (down * down));
 
@@ -407,6 +410,7 @@ impl Brush {
             (At::new(from.x + rounding, to.y - rounding), 1),
             (At::new(from.x + rounding, from.y + rounding), 2),
         ];
+
         let mut outline: Vec<At> = corners
             .into_iter()
             .flat_map(|(middle, quarter)| {
@@ -475,9 +479,11 @@ impl Brush {
 
             Tool::Line => dragged(self.line_of(&[from, to])),
             Tool::Arrow => dragged(self.arrow(from, to)),
+
             Tool::Box | Tool::Ellipse => {
                 is_dragged.then(|| self.filled(self.body(from, to), self.rim(from, to)))
             }
+
             Tool::Pixelate => is_dragged.then(|| Mark::Pixelated {
                 area: between(from, to),
                 cell: self.cell(),
@@ -585,6 +591,7 @@ impl Brush {
             opacity: 1.0,
             shapes,
         };
+
         let layers = match self.backing {
             Backing::None => vec![letters(shapes)],
             Backing::Outline => vec![below(self.around(&shapes)), letters(shapes)],
@@ -663,6 +670,7 @@ fn ink_on(colour: Rgb) -> Rgb {
     const BRIGHT: u32 = 150_000;
 
     let Rgb { red, green, blue } = colour;
+
     let brightness = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue);
 
     if brightness > BRIGHT {
@@ -752,6 +760,7 @@ fn dashed(path: &[At], radius: f32, long: f32) -> Vec<Shape> {
 
     for pair in path.windows(2) {
         let (from, to) = (pair[0], pair[1]);
+
         let length = from.distance(to);
         let on_it = |along: f32| {
             let share = along / length;
@@ -764,6 +773,7 @@ fn dashed(path: &[At], radius: f32, long: f32) -> Vec<Shape> {
             let in_the_beat: f32 = (gone + along) % (2.0 * long);
             let is_inked = in_the_beat < long;
             let until = if is_inked { long } else { 2.0 * long };
+
             let next = (along + (until - in_the_beat).max(0.01)).min(length);
 
             if is_inked {
@@ -1106,6 +1116,7 @@ mod tests {
     #[test]
     fn text_is_as_large_as_asked_and_may_lie_on_a_card_or_have_an_outline() {
         let mut fonts = Fonts::default();
+
         let mut made = |letters, backing| {
             let brush = Brush {
                 letters,

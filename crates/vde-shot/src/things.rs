@@ -78,6 +78,7 @@ impl Thing {
             What::Words { at, text } => {
                 let written = brush.written(fonts, *at, text);
                 let beside = brush.beside_the_words();
+
                 let from = at.moved(-beside, -written.line / 2.0);
 
                 (
@@ -177,6 +178,7 @@ impl Thing {
                 let Some((from, to)) = self.corners() else {
                     return Vec::new();
                 };
+
                 let corner = |left: bool, top: bool| {
                     let sides = Sides {
                         left,
@@ -239,6 +241,7 @@ impl Thing {
             (Mark::Pixelated { area, .. } | Mark::Blurred { area, .. }, _) => {
                 Area::around(*area).holds(at, 0.0)
             }
+
             (_, What::Words { .. }) => self.area.holds(at, reach),
 
             (mark, _) => {

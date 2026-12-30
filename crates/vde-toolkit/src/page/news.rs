@@ -154,6 +154,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let laid = laid(news, rect.width, self.on.measure);
         let (aside, presence) = self.swiped(who, rect.width);
         let rect = rect.moved(aside, 0.0);
+
         let card = Rect {
             y: rect.y + laid.edges,
             height: rect.height - laid.edges - self.on.of(below(news)),
@@ -250,6 +251,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             if news.under > 0 {
                 let aside = self.on.of(CORNER);
                 let peek = self.on.of(EDGE_BELOW);
+
                 let edge = Rect::new(
                     card.x + aside,
                     card.bottom() - radius,
@@ -267,6 +269,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         for behind in (1..=news.under.min(2)).rev() {
             let aside = self.on.of(16.0 * behind as f32 - 5.0 * (behind - 1) as f32);
             let top = card.y - tall * behind as f32;
+
             let edge = Rect::new(card.x + aside, top, card.width - 2.0 * aside, tall + radius);
             let clip = self.on.clip_within(Rect {
                 height: tall,
@@ -351,6 +354,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let head = laid.head.moved(facing.card.x, facing.card.y);
         let side = self.on.of(16.0);
+
         let sign = Rect {
             width: side,
             ..head
@@ -403,6 +407,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: side,
             ..line
         };
+
         let at = facing.at(at).centered(side, side);
 
         self.close_button(
@@ -543,6 +548,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let told = told.moved(facing.card.x, facing.card.y);
             let ink = Ink::of(wear.faint, self.behind).small();
             let (first, second) = news.body.split_once('\n').unwrap_or((&news.body, ""));
+
             let half = Rect {
                 width: if second.is_empty() {
                     told.width
@@ -573,9 +579,11 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let (text, icon, means) = match (&news.more, &news.unfolds) {
             (Some(more), _) => (more.as_str(), Icon::Up, news.pressed.clone()),
+
             (None, Some(unfolds)) if news.is_whole => {
                 ("Show less", Icon::Up, Some(unfolds.clone()))
             }
+
             (None, Some(unfolds)) => ("Show all", Icon::Down, Some(unfolds.clone())),
             (None, None) => return,
         };
@@ -588,6 +596,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             .min(link.width);
         let chevron = self.on.of(12.0);
         let apart = self.on.of(5.0);
+
         let words = Rect {
             width: wide,
             ..link
@@ -646,6 +655,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: (end.x - at.x - self.on.of(18.0)).max(0.0),
             ..at
         };
+
         let (field, end) = (facing.at(field), facing.at(end).centered(send, send));
         let fallback;
         let written = match self.look.fields.get(&typing.key) {
@@ -755,6 +765,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             Some(icon) => {
                 let apart = self.on.of(6.0);
                 let words = self.on.measure.width_as(Size::Small, true, &act.text);
+
                 let whole = (side + apart + words).min(at.width);
                 let left = (at.x + (at.width - whole) / 2.0).round();
                 let sign = Rect {
@@ -795,6 +806,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let aside = self.on.of(13.0);
         let tall = self.on.of(2.0).max(1.0);
+
         let line = Rect::new(
             card.x + aside,
             card.bottom() - tall,
@@ -833,6 +845,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let (around, apart) = (self.on.of(13.0), self.on.of(10.0));
         let (side, told) = (self.on.of(18.0), self.on.of(34.0));
+
         let sign = Rect {
             x: rect.x + around,
             width: side,
@@ -843,6 +856,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: told,
             ..rect
         };
+
         let track = Rect {
             x: sign.right() + apart,
             width: (words.x - sign.right() - 2.0 * apart).max(0.0),
@@ -920,6 +934,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let close = self.on.of(CLOSE);
         let mut right = rect.right() - end - close;
+
         let at = Rect {
             x: right,
             width: close,
@@ -939,6 +954,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let wide = self.on.measure.width_as(Size::Small, true, text);
             let chevron = icon.map_or(0.0, |_| self.on.of(16.0));
             let around = self.on.of(if caption.is_a_card { 12.0 } else { 4.0 });
+
             let whole = wide + chevron + 2.0 * around;
 
             right -= whole;
@@ -956,6 +972,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let turns = named(("turn", caption.key));
             let is_pointed = self.is_pointed(button);
             let ground = if is_pointed { paper.lifted } else { behind };
+
             let ink = Ink::of(if is_pointed { wear.text } else { wear.faint }, ground)
                 .small()
                 .bold_if(caption.is_a_card);
@@ -1025,6 +1042,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         });
         let ink = Ink::of(wear.text, behind).bold();
         let ink = if caption.is_a_card { ink } else { ink.small() };
+
         let name_wide = self
             .on
             .measure
@@ -1215,6 +1233,7 @@ fn clamped(
 
     let width_of = |line: &str| measure.width_as(size, is_bold, line);
     let mut lines = wrapped(text, width, most.saturating_add(1), width_of);
+
     let is_cut = lines.len() > most;
 
     if is_cut {
@@ -1290,6 +1309,7 @@ fn laid<M>(news: &News<M>, width: f32, measure: &Measure) -> Laid {
         Cut::Kept => (of(11.0), of(9.0), of(9.0)),
     };
     let inner = (width - 2.0 * aside).max(1.0);
+
     let head = Rect::new(aside, above, inner, of(HEAD));
     let mut y = above;
 
@@ -1299,6 +1319,7 @@ fn laid<M>(news: &News<M>, width: f32, measure: &Measure) -> Laid {
 
     let face = news.art.as_ref().filter(|art| !art.is_wide);
     let side = of(if news.cut == Cut::Loose { 40.0 } else { 32.0 });
+
     let art = face.map(|_| Rect::new(aside, y, side, side));
     let taken = art.map_or(0.0, |art| art.width + of(10.0));
     let is_beside = news.cut == Cut::Loose
@@ -1311,6 +1332,7 @@ fn laid<M>(news: &News<M>, width: f32, measure: &Measure) -> Laid {
     } else {
         0.0
     };
+
     let column = (inner - taken - beside).max(1.0);
 
     let (titles, bodies, title_tall) = match news.cut {
@@ -1334,6 +1356,7 @@ fn laid<M>(news: &News<M>, width: f32, measure: &Measure) -> Laid {
         titles,
     );
     let (body, is_cut) = clamped(measure, Size::Plain, false, body, column, bodies);
+
     let words_tall = title.len() as f32 * title_tall + body.len() as f32 * of(BODY_LINE);
     let words = Rect::new(aside + taken, y, column, words_tall);
 

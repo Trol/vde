@@ -378,6 +378,7 @@ mod tests {
             [4..10, 12..18]
         );
         assert_eq!(found(&needle("aa", false), "aaaa a"), [0..2, 2..4]);
+
         let text = Rope::from("vdE ");
 
         assert!(needle("Vde", false).is_at(&text, 0..3));
@@ -389,6 +390,7 @@ mod tests {
     fn what_is_sought_is_found_across_the_pieces_of_a_long_text_and_counted_once() {
         let text = Rope::from(&*"xneedle".repeat(3 * BLOCK / 7 + 100));
         let needle = needle("Needle", false);
+
         let Tally { count, place } = needle.tally(&text, 8, &never).unwrap();
 
         assert_eq!(count, 3 * BLOCK / 7 + 100);

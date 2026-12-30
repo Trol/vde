@@ -87,6 +87,7 @@ where
             )],
             None => vec![blank(Icon::Silent, "No sound server is running", "")],
         };
+
         let parts = std::iter::once(Quick::Title(title).into())
             .chain(parts)
             .collect();
@@ -174,6 +175,7 @@ where
         };
         let is_unfolded = self.unfolded == Some(Fold::Inputs);
         let has_others = sound.inputs.len() > 1;
+
         let end = match (has_others, is_unfolded) {
             (false, _) => RowEnd::Nothing,
             (true, false) => RowEnd::Icon(Icon::Down),
@@ -217,6 +219,7 @@ where
         let taken = chosen.ways.iter().find(|way| way.is_taken);
         let unfold = (self.unfold)((!is_unfolded).then_some(Fold::Through(of)));
         let name = taken.map_or_else(String::new, |way| way.name.clone());
+
         let mut rows: Vec<Element<M>> = vec![
             Quick::Row(Row {
                 end: RowEnd::Into {

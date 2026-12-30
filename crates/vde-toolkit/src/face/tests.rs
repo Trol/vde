@@ -3050,6 +3050,7 @@ fn table(rows: usize) -> Face<Table> {
         Desk::default(),
         Measure::like(1.0, 8.0, 17.0),
     );
+
     let extent = Extent {
         width: 1000,
         height: 600,
@@ -3136,6 +3137,7 @@ fn beside_the_name_of(row: Rect) -> (f32, f32) {
 #[test]
 fn rows_of_a_table_touch_one_another() {
     let mut face = table(5);
+
     let rows: Vec<Rect> = (0..5).map(|at| face.row(at)).collect();
 
     for pair in rows.windows(2) {
@@ -3146,6 +3148,7 @@ fn rows_of_a_table_touch_one_another() {
 #[test]
 fn a_press_beside_a_name_chooses_that_row_once_let_go() {
     let mut face = table(20);
+
     let row = face.row(3);
 
     face.down(beside_the_name_of(row), 0);
@@ -3175,6 +3178,7 @@ fn a_press_beside_a_name_chooses_that_row_once_let_go() {
 #[test]
 fn a_drag_from_beside_a_name_draws_a_band_and_one_from_the_name_carries_the_chosen() {
     let mut face = table(20);
+
     let (first, fourth) = (face.row(1), face.row(4));
 
     face.down(beside_the_name_of(first), 0);
@@ -3205,6 +3209,7 @@ fn a_drag_from_beside_a_name_draws_a_band_and_one_from_the_name_carries_the_chos
 #[test]
 fn a_band_held_at_the_edge_goes_on_scrolling_by_itself() {
     let mut face = table(100);
+
     let first = face.row(0);
     let now = Instant::now();
 
@@ -3226,6 +3231,7 @@ fn a_band_held_at_the_edge_goes_on_scrolling_by_itself() {
 #[test]
 fn the_keys_move_alone_with_ctrl_and_by_a_page_as_high_as_what_is_seen() {
     let mut face = table(100);
+
     let row = face.row(0);
 
     face.down(beside_the_name_of(row), 0);
@@ -3256,6 +3262,7 @@ fn the_keys_move_alone_with_ctrl_and_by_a_page_as_high_as_what_is_seen() {
 #[test]
 fn the_side_is_dragged_wider_told_once_and_put_back_by_two_presses() {
     let mut face = table(5);
+
     let grip = face.grip(Widened::Aside);
     let at = (grip.x + grip.width / 2.0, grip.y + 100.0);
 
@@ -3288,6 +3295,7 @@ fn the_side_is_dragged_wider_told_once_and_put_back_by_two_presses() {
 #[test]
 fn the_side_keeps_within_what_makes_sense() {
     let mut face = table(5);
+
     let grip = face.grip(Widened::Aside);
 
     face.down((grip.x + 4.0, 300.0), 0);
@@ -3308,6 +3316,7 @@ fn the_side_keeps_within_what_makes_sense() {
 #[test]
 fn a_column_is_made_wider_by_dragging_its_left_side() {
     let mut face = table(5);
+
     let grip = face.grip(Widened::Column(0));
     let at = (grip.x + grip.width / 2.0, grip.y + grip.height / 2.0);
 
@@ -3537,6 +3546,7 @@ fn a_zoom_says_how_large_the_picture_is_seen_and_makes_it_larger_or_fits_it_agai
         face.point(Pointed::Released { button }, now);
         face.settle(now);
     };
+
     let fitted = scale(&face);
 
     click(&mut face, more);

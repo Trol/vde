@@ -194,6 +194,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             .get(&editor.key)
             .copied()
             .unwrap_or_default();
+
         let board = board.pushed_down(view.pushed);
 
         let is_focused = self.look.focused == Some(who);
@@ -249,6 +250,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let rows = board.rows(text);
         let selection = snapshot.selection;
         let chosen = selection.range();
+
         let is_found = editor
             .marked
             .as_ref()
@@ -261,6 +263,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let top = top.round();
         let across = view.across.round();
         let first_column = (across / board.cell) as usize;
+
         let origin = board.text.x - across + first_column as f32 * board.cell;
         let stop = text.tab_stop();
         let coloured = self.coloured(editor, &shown);
@@ -445,6 +448,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let text = &editor.shown.text;
         let rows = board.rows(text);
+
         let looked_at: Vec<Range<usize>> = shown
             .iter()
             .map(|row| {
@@ -479,6 +483,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 continue;
             };
             let column = rows.column_of(shown[place], at);
+
             let rect = Rect::new(
                 (board.text.x + column as f32 * board.cell - view.across.round()).round(),
                 top + place as f32 * board.row,
@@ -502,9 +507,11 @@ impl<M: Clone> Pen<'_, '_, M> {
         let wear = self.on.wear;
         let text = rows.text;
         let chosen = editor.shown.selection.range();
+
         let base = rows.column_of(row, shown.start);
         let held = text.slice(shown.clone());
         let stop = text.tab_stop();
+
         let column_of = |place: usize| {
             held[..place - shown.start]
                 .chars()
@@ -527,8 +534,10 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             let reach = needle.sought().len() * BYTES_OF_A_LETTER;
             let line = text.line_start(row.line)..text.line_end(row.line);
+
             let start = text.floor_to_a_letter(shown.start.saturating_sub(reach).max(line.start));
             let end = text.floor_to_a_letter((shown.end + reach).min(line.end));
+
             let around = text.slice(start..end);
             let marked = mixed(self.behind, wear.accent, 0.24);
 
@@ -604,6 +613,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let wear = *self.on.wear;
         let measure = self.on.measure;
         let text = &editor.shown.text;
+
         let bars = [
             board.bar_down(view, text, measure),
             board.bar_across(view, text, measure),

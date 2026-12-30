@@ -45,6 +45,7 @@ pub fn of(editor: &Editor) -> Element<Message> {
             format!("{} cannot be opened: {why}", sheet.name()),
             Some(Element::button("Close", Message::CloseTheTab)),
         )),
+
         State::Ready => {
             parts.push(written(editor, sheet));
             parts.push(line());
@@ -71,6 +72,7 @@ fn settings(rows: &mut Rows<'_, Message>) {
         most: points(config::Editor::LARGEST),
         ..Reach::OF_LETTERS
     };
+
     let undo = (zoom != config::Editor::USUAL).then(|| zoomed(POINTS));
     let text = vec![
         rows.fixed_font("Font"),
@@ -204,6 +206,7 @@ fn warns(warning: &Warning) -> Element<Message> {
             on.icon_within(rect, 16.0, Icon::Warning, colour, behind);
         }),
     });
+
     let mut row = vec![sign, Element::text(told), Element::Spread];
 
     row.extend(offers);
@@ -278,6 +281,7 @@ fn text(editor: &Editor, sheet: &Sheet) -> Element<Message> {
     let snapshot = sheet.document.snapshot();
     let menu = context_menu(&snapshot, sheet);
     let key = format!("text-{tab:?}");
+
     let mut element = Element::editor(key, snapshot, move |action| Message::Edit(tab, action));
 
     if let Element::Editor(shown) = &mut element {
@@ -390,6 +394,7 @@ fn find_card(editor: &Editor, replaces: bool) -> Element<Message> {
             on.middle(rect, &tally, ink);
         }),
     });
+
     let mut rows = vec![Element::around(
         0.0,
         1.0,
@@ -453,6 +458,7 @@ fn status(editor: &Editor, sheet: &Sheet) -> Element<Message> {
     let document = &sheet.document;
     let text = document.text();
     let head = document.selection().head;
+
     let place = format!(
         "Line {}, column {}",
         text.line_of(head) + 1,
@@ -706,6 +712,7 @@ pub fn languages_found(sought: &str) -> Vec<(&'static str, Option<Language>)> {
     ]
     .into_iter()
     .chain(Language::ALL.map(|language| (language.name(), Some(language))));
+
     let (first, then): (Vec<_>, Vec<_>) = all
         .filter(|(name, _)| name.to_lowercase().contains(&sought))
         .partition(|(name, _)| name.to_lowercase().starts_with(&sought));

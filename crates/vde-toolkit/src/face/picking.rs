@@ -245,6 +245,7 @@ impl<A: App> Face<A> {
         let view = self.view_of_a_list(list);
         let near = self.measure_for_the_page().of(NEAR_THE_EDGE);
         let most = self.measure_for_the_page().of(MOST);
+
         let above = (y - view.y - near).min(0.0);
         let below = (y - view.bottom() + near).max(0.0);
 
@@ -264,6 +265,7 @@ impl<A: App> Face<A> {
         let (Some(Holding::Band(band)), Some((x, y))) = (self.holding, self.pointed) else {
             return;
         };
+
         let pull = self.pull_of_the_edge(band.list, y);
         let by = (pull * PART_OF_THE_PULL).abs().ceil().copysign(pull);
 
@@ -288,6 +290,7 @@ impl<A: App> Face<A> {
                 step: listed.step,
                 count: listed.count,
             };
+
             let Some(before) = self.laid.insert(region.key.clone(), now) else {
                 continue;
             };
@@ -308,10 +311,12 @@ impl<A: App> Face<A> {
                 .pointed
                 .filter(|(x, y)| region.view.holds(*x, *y))
                 .unwrap_or((region.view.x + 1.0, region.view.y.max(before.rect.y) + 1.0));
+
             let Some(at) = then.nearest_to(point) else {
                 continue;
             };
             let share = ((point.1 - then.rect_of(at).y) / then.step.1).clamp(0.0, 1.0);
+
             let wanted = listed.rect_of(at).y + share * listed.step.1;
             let scrolled = (region.scrolled + wanted - point.1)
                 .round()
@@ -355,6 +360,7 @@ impl<A: App> Face<A> {
         let held = event.modifiers.without_locks();
         let stands_at = listed.picks.chosen.stands_at();
         let opens = matches!(event.key, Key::Enter | Key::Keypad(Keypad::Enter));
+
         let rows_in_view = self.view_of_a_list(list).height / listed.step.1.max(1.0);
         let a_page = (rows_in_view.floor() as isize - 1).max(1);
 
@@ -374,9 +380,11 @@ impl<A: App> Face<A> {
             (Some(next), Modifiers::NONE) => Pick::Only(next),
             (Some(next), Modifiers::SHIFT) => Pick::UpTo(next),
             (Some(next), Modifiers::CONTROL) => Pick::Stand(next),
+
             (Some(next), held) if held == Modifiers::CONTROL | Modifiers::SHIFT => {
                 Pick::AlsoUpTo(next)
             }
+
             (Some(_), _) => return false,
 
             (None, Modifiers::NONE) if opens => match stands_at {

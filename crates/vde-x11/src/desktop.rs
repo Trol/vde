@@ -148,6 +148,7 @@ impl Desktop {
             Connection::connect_to_env().map_err(|source| Error::NoDesktop { source })?;
         let (globals, queue) = registry_queue_init::<Heard>(&connection)
             .map_err(|source| Error::Globals { source })?;
+
         let manager = globals
             .bind::<VdeX11V1, _, _>(&queue.handle(), 1..=1, ())
             .map_err(|source| Error::NotForUs { source })?;
@@ -291,6 +292,7 @@ impl Desktop {
         }
 
         let mut woken = polled.iter().map(|polled| !polled.revents().is_empty());
+
         let is_ours = woken.next().unwrap_or_default();
         let is_other = woken.any(|is_woken| is_woken);
 

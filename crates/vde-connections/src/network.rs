@@ -288,6 +288,7 @@ impl Air {
             .as_ref()
             .is_some_and(|joining| joining.name == nearby.name);
         let reaches = network.is_some_and(|network| network.reaches_the_internet);
+
         let about = match (nearby.is_joined, is_joining) {
             (_, true) => "Connecting…",
             (false, _) => "",
@@ -319,6 +320,7 @@ impl Air {
     fn box_for<M: Clone + From<Asked> + 'static>(&self, nearby: &Nearby) -> Element<M> {
         let can_be_right = self.password.reveal().chars().count() >= SHORTEST_PASSWORD;
         let join = M::from(Asked::JoinWithThePassword);
+
         let button = vde_toolkit::Button {
             text: "Connect".to_owned(),
             icon: None,
@@ -360,6 +362,7 @@ impl Air {
             Element::button("Not now", M::from(Asked::NotNow)),
             Element::Button(button),
         ]);
+
         let parts = [Some(name), why, Some(password), hint, Some(buttons)];
 
         Quick::Boxed(Element::close(parts.into_iter().flatten().collect())).into()

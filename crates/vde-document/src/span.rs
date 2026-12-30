@@ -193,6 +193,7 @@ mod tests {
 
         for cut in (0..=text.len()).filter(|at| text.is_char_boundary(*at)) {
             let (start, end) = text.split_at(cut);
+
             let joined = Span::of(start).then(Span::of(end));
 
             assert_eq!(joined, Span::of(text), "{cut}");

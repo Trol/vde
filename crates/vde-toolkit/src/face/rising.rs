@@ -490,6 +490,7 @@ impl<A: App> Face<A> {
         let beside = chord.map_or(0.0, |chord| {
             width_of_chords(&[chord], measure) + measure.of(BEFORE_THE_CHORD)
         });
+
         let width = measure.width_in(Size::Small, text) + beside + 2.0 * measure.of(9.0);
         let tallest = chord.map_or(measure.small.height, |_| {
             measure.small.height.max(measure.of(TALL_AS_A_KEY))

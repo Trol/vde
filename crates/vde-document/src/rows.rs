@@ -42,6 +42,7 @@ impl<'a> Rows<'a> {
     pub fn of(&self, at: usize) -> Row {
         let line = self.text.line_of(at);
         let (from, to) = (self.text.line_start(line), self.text.line_end(line));
+
         let at = at.clamp(from, to);
 
         let Some(columns) = self.wraps_at else {
@@ -229,6 +230,7 @@ mod tests {
                 "字x"
             ]
         );
+
         let eight = |text, columns| wrapped(text, columns, TabStop::Eight);
 
         assert_eq!(eight("ab cdefghij", 7), [0, 3, 10]);
@@ -243,6 +245,7 @@ mod tests {
         for wraps_at in [None, Some(1), Some(6), Some(80)] {
             let rows = Rows::new(&text, wraps_at);
             let forward = all(&rows);
+
             let mut back: Vec<Row> =
                 std::iter::successors(forward.last().copied(), |row| rows.before(*row)).collect();
 
@@ -278,6 +281,7 @@ mod tests {
         let text = Rope::from(&*"word ".repeat(200_000));
         let rows = Rows::new(&text, Some(80));
         let middle = rows.of(500_000);
+
         let next = rows.after(middle).unwrap();
         let last = rows.of(text.len());
 

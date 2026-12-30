@@ -94,6 +94,7 @@ pub fn read(
     let hints = numbers(answered(hints)?);
     let (least, most) = bounds_in(&numbers(answered(sizes)?));
     let margins = margins_in(&numbers(answered(margins)?));
+
     let is_bare = is_bare_by(&numbers(answered(motif)?))
         || margins != [0; 4]
         || kinds.first().is_some_and(|kind| {
@@ -187,6 +188,7 @@ fn squared(width: u32, height: u32, picture: &[u32]) -> Icon {
 
     for (at, argb) in (0..).zip(picture) {
         let (across, down) = (left + at % width, top + at / width);
+
         let place = ((down * side + across) * 4) as usize;
         let [alpha, red, green, blue] = argb.to_be_bytes();
         let shown = |colour: u8| (u16::from(colour) * u16::from(alpha) / 255) as u8;

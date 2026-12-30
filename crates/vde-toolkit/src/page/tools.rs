@@ -79,6 +79,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         } else {
             (self.behind, wear.lifted, wear.text)
         };
+
         let over = if is_held {
             mixed(over, rest, 0.5)
         } else {
@@ -110,12 +111,14 @@ impl<M: Clone> Pen<'_, '_, M> {
                 {
                     self.on.icon_within(rect, SIGN, icon, ink, behind);
                 }
+
                 _ => self.draw_what_a_bar_button_says(button, rect, ink, behind),
             }
         }
 
         if button.leads == Leads::ToOthers {
             let (side, away) = (self.on.of(6.0).round(), self.on.of(4.0).round());
+
             let mark = Rect::new(
                 rect.right() - away - side,
                 rect.bottom() - away - side,
@@ -201,6 +204,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: step,
             ..rect
         };
+
         let now = Rect {
             x: less.right(),
             width: more.x - less.right(),
@@ -222,10 +226,12 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             match (icon, &share) {
                 (Some(icon), _) => self.on.icon_within(part, CHEVRON, icon, wear.text, behind),
+
                 (None, Some(share)) => {
                     self.on
                         .middle(part, share, Ink::of(wear.faint, behind).small());
                 }
+
                 (None, None) => {}
             }
 
@@ -314,6 +320,7 @@ fn spared_without_words<M>(element: &Element<M>, measure: &Measure) -> f32 {
         Element::BarButton(button) if button.icon.is_some() && !button.text.is_empty() => {
             wide_of_a_button(button, measure).round() - side_of_a_button(button, measure)
         }
+
         _ => 0.0,
     }
 }

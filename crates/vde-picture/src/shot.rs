@@ -85,8 +85,10 @@ impl Shot {
         let Some((tiff, first)) = Tiff::of(bytes) else {
             return;
         };
+
         let main = tiff.tags(first);
         let find = |tags: &[Tag], number| tags.iter().find(|tag| tag.number == number).copied();
+
         let more = find(&main, MORE)
             .and_then(|tag| tiff.whole(&tag))
             .map(|at| tiff.tags(at))
@@ -375,6 +377,7 @@ fn of_a_png(from: &mut (impl Read + Seek), shot: &mut Shot) {
         let Some([a, b, c, d, kind @ ..]) = exactly::<8>(from, at) else {
             return;
         };
+
         let length = u64::from(u32::from_be_bytes([a, b, c, d]));
 
         match &kind {
@@ -408,6 +411,7 @@ fn of_a_webp(from: &mut (impl Read + Seek), shot: &mut Shot) {
         let Some([a, b, c, d, e, f, g, h]) = exactly::<8>(from, at) else {
             return;
         };
+
         let length = u64::from(u32::from_le_bytes([e, f, g, h]));
         let body = at + 8;
 
@@ -524,6 +528,7 @@ mod tests {
                 ]
             };
             let main_length = self.directory(8, &pointing(0)).len() as u32;
+
             let more = self.directory(
                 8 + main_length,
                 &[

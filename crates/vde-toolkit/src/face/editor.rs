@@ -222,6 +222,7 @@ impl<A: App> Face<A> {
 
                 match letter {
                     'a' => self.act(&editor, Action::SelectAll, now),
+
                     'c' => {
                         self.copy_the_selection(&editor);
                     }
@@ -294,6 +295,7 @@ impl<A: App> Face<A> {
         let chosen = selection.range();
         let head = selection.head;
         let rows = board.rows(text);
+
         let row = rows.of(head);
         let collapses = !keeps_the_other_end && !chosen.is_empty() && !is_with_control;
         let page = board.rows_in_sight().saturating_sub(1).max(1);
@@ -476,6 +478,7 @@ impl<A: App> Face<A> {
                 };
                 let around = unit.around(&text, place);
                 let extends = self.keys_held.has(Modifiers::SHIFT);
+
                 let from = if extends {
                     let anchor = editor.shown.selection.anchor;
 
@@ -520,6 +523,7 @@ impl<A: App> Face<A> {
             return (0.0, 0.0);
         };
         let past = |at: f32, from: f32, to: f32| (at - from).min(0.0) + (at - to).max(0.0);
+
         let across = if board.columns.is_none() {
             past(x, board.text.x, board.text.right())
         } else {
@@ -550,9 +554,11 @@ impl<A: App> Face<A> {
             x.clamp(board.text.x, board.text.right()),
             y.clamp(board.text.y, board.area.bottom() - 1.0),
         );
+
         let place = board.place_at(&view, text, within);
         let around = unit.around(text, place);
         let (start, end) = from;
+
         let chosen = if place < start {
             (end, around.start)
         } else {
@@ -703,6 +709,7 @@ impl<A: App> Face<A> {
         };
         let view = self.editors.get(&editor.key).copied().unwrap_or_default();
         let text = &editor.shown.text;
+
         let is_on_a_bar = [
             board.bar_down(&view, text, &self.measure),
             board.bar_across(&view, text, &self.measure),
@@ -766,6 +773,7 @@ pub(super) fn is_for_an_editor(event: &KeyEvent) -> bool {
         Key::PageUp | Key::PageDown => !is_with_control,
         Key::Keypad(Keypad::PageUp | Keypad::PageDown) => !is_with_control,
         Key::Tab => !is_with_control,
+
         Key::Letter(letter) if is_with_control => {
             let letter = event
                 .on_a_latin_layout
@@ -775,6 +783,7 @@ pub(super) fn is_for_an_editor(event: &KeyEvent) -> bool {
 
             matches!(letter, 'a' | 'c' | 'd' | 'v' | 'x' | 'y' | 'z' | '/')
         }
+
         Key::Keypad(Keypad::Divide) => true,
         Key::Enter | Key::Backspace | Key::Delete | Key::Insert | Key::Menu => true,
         Key::Keypad(Keypad::Enter) => true,
@@ -1035,6 +1044,7 @@ mod tests {
     #[test]
     fn a_click_puts_the_cursor_two_take_a_word_and_three_the_line() {
         let mut face = face("alpha beta\ngamma delta\n", true);
+
         let place = cell(&mut face, 1, 8);
 
         click(&mut face, place, PointerButton::Left, 100);
@@ -1070,6 +1080,7 @@ mod tests {
     fn dragging_selects_and_dragging_past_the_edge_scrolls_on_by_itself() {
         let lines: String = (0..500).map(|line| format!("line {line}\n")).collect();
         let mut face = face(&lines, true);
+
         let from = cell(&mut face, 0, 0);
         let to = cell(&mut face, 2, 4);
         let now = Instant::now();
@@ -1097,6 +1108,7 @@ mod tests {
             let later = now + Duration::from_millis(40 * step);
 
             assert!(face.until(later).is_some());
+
             face.go_on(later);
             face.settle(later);
         }
@@ -1190,6 +1202,7 @@ mod tests {
             face.settle(Instant::now());
             face.shapes.len()
         };
+
         let plain = shapes_at(1);
 
         assert_eq!(shapes_at(4), plain + 4);
@@ -1225,6 +1238,7 @@ mod tests {
     fn only_what_is_in_sight_is_written_and_the_cursor_is_brought_into_it() {
         let lines: String = (0..100_000).map(|line| format!("line {line}\n")).collect();
         let mut face = face(&lines, true);
+
         let shown = written_on_screen(&face);
 
         assert!(shown.len() < 80);
@@ -1250,6 +1264,7 @@ mod tests {
     fn the_wheel_scrolls_and_with_control_it_zooms_and_a_long_line_goes_sideways() {
         let text = format!("{}\n{}", "x".repeat(4000), "line\n".repeat(200));
         let mut face = face(&text, false);
+
         let middle = cell(&mut face, 3, 3);
         let first = |face: &mut Face<Writer>| {
             face.settle(Instant::now());
@@ -1278,6 +1293,7 @@ mod tests {
     #[test]
     fn what_an_input_method_composes_is_shown_where_it_will_go() {
         let mut face = face("ab", true);
+
         let extent = Extent {
             states: States {
                 is_active: true,
@@ -1424,6 +1440,7 @@ mod tests {
     #[test]
     fn an_editor_takes_up_the_whole_window_below_its_bar() {
         let mut face = face("", true);
+
         let body: Rect = face.room.body;
 
         assert_eq!(board(&mut face).area, body);

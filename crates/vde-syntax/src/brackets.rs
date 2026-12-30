@@ -33,6 +33,7 @@ pub fn matching_bracket(
             Some((at, row, byte, *pair))
         });
     let (at, row, byte, (open, close)) = found?;
+
     let is_forwards = byte == open;
     let is_of_prose = is_in_prose(at);
     let other = if is_forwards { close } else { open };
@@ -65,6 +66,7 @@ pub fn matching_bracket(
             bytes.rev().find_map(&mut meet)
         }
     };
+
     let partner = if is_forwards {
         partner_in(at + 1..shown[row].end)
             .or_else(|| shown[row + 1..].iter().cloned().find_map(&mut partner_in))
@@ -94,6 +96,7 @@ mod tests {
             .map(|line| text.line_start(line)..text.line_end(line))
             .collect();
         let mut state = State::default();
+
         let spans: Vec<_> = shown
             .iter()
             .map(|line| {

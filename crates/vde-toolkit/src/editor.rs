@@ -55,6 +55,7 @@ impl Board {
         let cell = letters.width.max(1.0);
         let spacing = measure.of(2.0);
         let digits = (lines.max(1).ilog10() as usize + 1).max(LEAST_DIGITS);
+
         let gutter = if is_numbered {
             (digits + 2) as f32 * cell
         } else {
@@ -62,6 +63,7 @@ impl Board {
         };
 
         let (aside, above) = (measure.of(ASIDE), measure.of(ABOVE));
+
         let text = Rect::new(
             area.x + gutter + aside,
             area.y + above,
@@ -199,6 +201,7 @@ impl Board {
         let rows = self.rows(text);
         let wanted = rows.of(at);
         let (top, shown) = self.rows_shown(view, text);
+
         let place = shown.iter().position(|row| row.start == wanted.start)?;
 
         Some(Rect::new(
@@ -246,10 +249,12 @@ impl Board {
         let share = self.share_down(view, text)?;
         let area = self.area;
         let wide = measure.of(BAR);
+
         let track = Rect::new(area.right() - wide, area.y, wide, area.height);
         let tall = (area.height * area.height / self.whole_height(text).max(area.height))
             .max(measure.of(LEAST_THUMB))
             .min(area.height);
+
         let thumb = Rect::new(
             track.x + measure.of(4.0),
             (track.y + (track.height - tall) * share).round(),
@@ -353,6 +358,7 @@ impl Viewport {
         if board.columns.is_none() {
             let row = f64::from(board.row);
             let place = f64::from(share) * (furthest.line as f64 * row + f64::from(below));
+
             let line = (place / row).floor();
 
             self.top = text.line_start(line as usize);
@@ -388,6 +394,7 @@ impl Viewport {
         ) else {
             return false;
         };
+
         let (left, right) = if first.y == last.y {
             (first.x, last.x)
         } else {
@@ -527,6 +534,7 @@ mod tests {
             board.text.x + 3.8 * board.cell,
             board.text.y + 2.5 * board.row,
         );
+
         let at = board.place_at(&view, &text, pointed);
         let caret = board.caret_of(&view, &text, at).unwrap();
 

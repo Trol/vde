@@ -138,6 +138,7 @@ fn a_locked_screen_shows_nothing_that_was_still_leaving() {
 #[test]
 fn what_covers_the_whole_screen_is_there_at_once() {
     let mut desk = Desk::moving();
+
     let mut program = desk.enter();
 
     let cover = program.layered(Layer::Overlay);
@@ -266,6 +267,7 @@ fn a_menu_leaves_to_where_it_came_from_wherever_the_pointer_went() {
         let mut desk = Desk::moving();
 
         let mut program = desk.enter();
+
         let pane = program.opened(&mut desk, 400, 300);
         let beside = desk.areas()[0].origin;
 

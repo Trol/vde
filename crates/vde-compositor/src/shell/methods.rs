@@ -348,6 +348,7 @@ impl Shell {
             .iter()
             .find(|placed| placed.surface == on && placed.piece == Piece::Picture)?
             .area;
+
         let text = field
             .written
             .as_ref()?
@@ -427,6 +428,7 @@ impl Shell {
 
         for (popup, size) in self.methods.popups.iter_mut().zip(sizes) {
             let Point { x, y } = beside(text, size, screen).origin;
+
             let from_the_popup = moved(text, Point { x: -x, y: -y });
 
             if popup.told.replace(from_the_popup) != Some(from_the_popup) {

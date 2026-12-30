@@ -427,6 +427,7 @@ impl<A: App> Face<A> {
         let top = rects().map(|rect| rect.y).fold(f32::MAX, f32::min);
         let right = rects().map(|rect| rect.right()).fold(f32::MIN, f32::max);
         let bottom = rects().map(|rect| rect.bottom()).fold(f32::MIN, f32::max);
+
         let middle = ((left + right) / 2.0, (top + bottom) / 2.0);
         let along = match edge {
             Edge::Top | Edge::Bottom => (x.max(left + INSIDE).min(right - INSIDE), middle.1),
@@ -673,6 +674,7 @@ impl<A: App> Face<A> {
             Holding::Bar { of, aside } => self.scroll_by_the_bar(of, y - aside),
             Holding::Item { list, from, .. } => self.carry_what_is_chosen(list, from, (x, y)),
             Holding::Shuffled { .. } => self.shuffle((x, y), now),
+
             Holding::Swiped {
                 who,
                 from,
@@ -689,6 +691,7 @@ impl<A: App> Face<A> {
                     has_moved,
                 });
             }
+
             Holding::Text { .. } => self.drag_the_selection(now),
             Holding::Down { who, .. } | Holding::Across { who, .. } => self.drag_a_bar(who),
             Holding::Target(_) | Holding::Part(_) => {}
@@ -1112,11 +1115,13 @@ impl<A: App> Face<A> {
         match (part, button) {
             (Part::Empty, PointerButton::Left) if is_again => self.wish(Wish::Maximize),
             (Part::Empty, PointerButton::Left) => self.wish(Wish::Move),
+
             (Part::Icon, PointerButton::Left) if self.app.about().is_some() => {
                 if !self.has_just_closed_the_menu_of_the_program(now) {
                     self.open_the_menu_of_the_program();
                 }
             }
+
             (Part::Icon, PointerButton::Left) if is_again => self.asks_to_close(now),
             (Part::Icon, PointerButton::Left)
             | (Part::Empty | Part::Icon, PointerButton::Right) => self.wish(Wish::ShowTheMenu),
@@ -1416,6 +1421,7 @@ impl<A: App> Face<A> {
             easel.view.x + easel.view.width / 2.0,
             easel.view.y + easel.view.height / 2.0,
         );
+
         let seeing = notches.map_or_else(
             || Seeing::fitted(easel.seeing.size),
             |notches| easel.zoomed(middle, notches),
@@ -1627,12 +1633,15 @@ impl<A: App> Face<A> {
         match target.deed {
             Deed::Type { .. } => PointerShape::Text,
             Deed::Widen(_) => widens,
+
             Deed::Edit { .. } if self.is_over_the_text_of_an_editor((inner_x, inner_y)) => {
                 PointerShape::Text
             }
+
             Deed::Stroke { .. } => {
                 PointerShape::named(self.app.pointer()).unwrap_or(PointerShape::Arrow)
             }
+
             _ if target.is_a_link => PointerShape::Hand,
             _ => PointerShape::Arrow,
         }

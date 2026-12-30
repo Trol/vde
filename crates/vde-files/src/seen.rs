@@ -235,6 +235,7 @@ impl Seen {
 
         let recipe = self.recipe(by, &folder.path);
         let is_large = folder.entries.len() > ORDERED_AT_ONCE;
+
         let (order, is_out_of_order) = match ready {
             Some(ready) if ready.recipe == recipe => (ready.order, false),
             Some(ready) if is_large => (ready.order, true),
@@ -334,6 +335,7 @@ impl Seen {
                     .map(|(at, entry)| (entry.name.as_os_str(), at))
                     .collect()
             };
+
             let chosen = before.chosen.moved(|place| {
                 let at = *before.order.get(place)?;
                 let at = if is_the_same_reading {
@@ -444,6 +446,7 @@ mod tests {
 
     fn go(seen: &mut Seen, path: &str, names: &[&str]) {
         seen.ask(PathBuf::from(path), Step::Onward, 0);
+
         assert!(!seen.take(folder(path, names), None, &Files::default()));
     }
 

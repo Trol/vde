@@ -42,6 +42,7 @@ impl X11Door {
         for number in 0..NUMBERS {
             let lock = folder.join(format!(".X{number}-lock"));
             let socket = sockets.join(format!("X{number}"));
+
             let opened =
                 Self::opened_as(number, &socket, &lock).map_err(|source| Error::X11Display {
                     path: socket.clone(),
@@ -165,6 +166,7 @@ fn is_still_held(lock: &Path) -> bool {
     const LONGEST: u64 = 64;
 
     let mut text = String::new();
+
     let read = File::open(lock)
         .and_then(|file| io::Read::read_to_string(&mut io::Read::take(file, LONGEST), &mut text));
 

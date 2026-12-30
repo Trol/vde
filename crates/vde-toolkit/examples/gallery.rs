@@ -301,6 +301,7 @@ impl App for Gallery {
             is_open: self.is_unfolded,
             turned: Message::Unfold,
         };
+
         let mut rows = vec![
             Element::setting("A list", "", Setting::Offers(self.fruit()), None),
             Element::Offering {

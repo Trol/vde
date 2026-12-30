@@ -376,6 +376,7 @@ fn what_is_typed_while_a_file_is_written_is_saved_after_it() {
     let folder = Folder::new("meanwhile");
     let path = folder.holds("a.txt", "");
     let mut trial = Trial::opening(&path);
+
     let tab = trial.editor.focused();
 
     trial.typed("first");

@@ -677,6 +677,7 @@ impl Panel {
     fn can_show_bluetooth(&self) -> bool {
         let is_free = match self.open_leaf {
             None => true,
+
             Some(open) => {
                 open == quick::NAME
                     && self.quick.page == Page::Home
@@ -1208,6 +1209,7 @@ impl Panel {
             Message::Run(command) => self.run(&command, desk),
             Message::OpenTheSettings(page) => self.open_the_settings(page, desk),
             Message::Strike(place) => self.strike(place, desk),
+
             Message::Network(asked) => {
                 let is_heard = matches!(asked, network::Asked::Heard(_));
 

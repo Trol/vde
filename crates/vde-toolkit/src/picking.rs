@@ -90,6 +90,7 @@ impl Spans {
 
         let first = self.0.partition_point(|span| span.end < range.start);
         let past = self.0.partition_point(|span| span.start <= range.end);
+
         let merged = self.0[first..past].iter().fold(range, |merged, span| {
             merged.start.min(span.start)..merged.end.max(span.end)
         });

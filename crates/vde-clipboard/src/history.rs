@@ -364,6 +364,7 @@ impl History {
         }
 
         let what = Arc::clone(&kept.what);
+
         self.note = None;
 
         match deed {
@@ -530,6 +531,7 @@ impl History {
             What::Text(written) => {
                 written.lines > 1 || self.is_cut(row, whole, measure) || written.sort == Sort::Link
             }
+
             What::Files { count, seen, .. } => *count > 1 || seen.is_some(),
             What::Picture { seen, .. } => seen.is_some(),
             What::Other { .. } => false,
@@ -1115,9 +1117,11 @@ fn digit_of(event: &KeyEvent) -> Option<usize> {
                 .filter(|_| is_shifted_there)
                 .and_then(as_digit)
         }),
+
         Key::Keypad(Keypad::Digit(digit)) => {
             (1..=9).contains(&digit).then(|| usize::from(digit) - 1)
         }
+
         _ => None,
     }
 }

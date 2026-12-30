@@ -98,9 +98,11 @@ pub(crate) fn within(
 ) {
     match language {
         Language::Plain => {}
+
         Language::Html | Language::Xml | Language::Php => {
             markup::scan(language, cursor, frames, base);
         }
+
         Language::Markdown => markdown::scan(cursor, frames, base),
         Language::Css | Language::Scss => style::scan(language, cursor, frames, base),
         Language::Yaml => data::yaml(cursor, frames, base),

@@ -147,6 +147,7 @@ impl Shown {
         } else {
             (Icon::Copy, "Copy")
         };
+
         let copy = Element::Copies(
             self.report(),
             Box::new(Element::Button(Button {

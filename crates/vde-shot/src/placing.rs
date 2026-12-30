@@ -23,6 +23,7 @@ pub fn of_the_bar(
         away,
     );
     let below = part.bottom() + away;
+
     let above = part.y - tag - away - height;
 
     let top = if below + height + kept_free + away <= screen.bottom() {
@@ -98,6 +99,7 @@ pub fn of_the_options_at_the_bar(
     );
     let below = bar.bottom() + away;
     let above = bar.y - away - height;
+
     let has_room_below = below + height + edge <= screen.bottom();
     let has_room_above = above >= screen.y + edge;
 
@@ -179,8 +181,10 @@ mod tests {
     fn what_can_be_done_with_a_mark_never_covers_it_or_the_bar_and_stays_on_the_screen() {
         let bar = Rect::new(250.0, 450.0, 500.0, 48.0);
         let size = (300.0, 44.0);
+
         let at = |mark: Rect| {
             let (x, y) = of_the_options(mark, bar, SCREEN, size, &measure());
+
             let card = Rect::new(x, y, size.0, size.1);
 
             assert!(!meet(card, bar), "{mark:?}");
@@ -195,6 +199,7 @@ mod tests {
         assert_eq!(at(Rect::new(400.0, 320.0, 200.0, 120.0)), (350.0, 266.0));
         assert_eq!(at(Rect::new(500.0, 20.0, 100.0, 400.0)), (190.0, 198.0));
         assert_eq!(at(Rect::new(0.0, 0.0, 60.0, 40.0)), (12.0, 50.0));
+
         at(Rect::new(960.0, 560.0, 40.0, 40.0));
         at(Rect::new(0.0, 300.0, 1000.0, 100.0));
     }

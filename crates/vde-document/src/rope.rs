@@ -270,6 +270,7 @@ impl Rope {
 
             let one = &one.as_bytes()[at - one_starts..];
             let two = &two.as_bytes()[at - two_starts..];
+
             let length = one.len().min(two.len());
 
             if length == 0 {
@@ -341,6 +342,7 @@ impl Rope {
             }
 
             let (chunk, start) = self.chunk_at(at);
+
             let piece = &chunk[at - start..(end - start).min(chunk.len())];
 
             at += piece.len();
@@ -602,6 +604,7 @@ mod tests {
 
         for child in node.children() {
             assert_eq!(child.height() + 1, node.height());
+
             sound(child);
         }
     }
@@ -619,11 +622,13 @@ mod tests {
 
         let mut seed = 0x5eed_u64;
         let mut text = "start\n".repeat(400);
+
         let mut rope = Rope::from(&*text);
 
         for round in 0..2000 {
             let start = text.floor_char_boundary(drawn(&mut seed, text.len() + 1));
             let span = if round % 97 == 0 { 3000 } else { 12 };
+
             let end = text.floor_char_boundary((start + drawn(&mut seed, span)).min(text.len()));
             let times = if round % 89 == 0 { 700 } else { 1 };
             let put = PIECES[drawn(&mut seed, PIECES.len())].repeat(times);
@@ -634,6 +639,7 @@ mod tests {
             if round % 50 == 0 {
                 assert_eq!(whole(&rope), text, "{round}");
                 assert_eq!(rope.lines(), text.split('\n').count(), "{round}");
+
                 sound(&rope.root);
             }
         }
@@ -642,6 +648,7 @@ mod tests {
         assert_eq!(rope.len(), text.len());
 
         let lines: Vec<&str> = text.split('\n').collect();
+
         for stop in TabStop::ALL {
             let widest = lines
                 .iter()
@@ -701,6 +708,7 @@ mod tests {
             let start = rope.floor_to_a_letter(drawn(&mut seed, rope.len() + 1));
             let end = rope.floor_to_a_letter(start + drawn(&mut seed, 3000));
             let put = "new ".repeat(drawn(&mut seed, 400));
+
             let changed = rope.replaced(start..end, &put);
             let wanted = whole(&rope)
                 .bytes()

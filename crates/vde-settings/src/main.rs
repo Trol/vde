@@ -648,6 +648,7 @@ impl App for SettingsApp {
                     desk,
                 );
             }
+
             Message::Seek(sought) => self.sought = sought,
             Message::SeekInTheLeaf(sought) => self.sought_in_the_leaf = sought,
             Message::Ruled => self.administrator = Administrator::read(),
@@ -682,6 +683,7 @@ impl App for SettingsApp {
 
             Message::Screens(here) => self.screens.here = here,
             Message::ShowTheNumbers => self.show_the_numbers(desk),
+
             Message::ChooseAWallpaper => {
                 Self::choose(desk, "picture", Message::Wallpaper, a_picture_chosen);
             }
@@ -739,10 +741,12 @@ impl App for SettingsApp {
 
             Message::Ready => {}
             Message::Pack(theme, pictures) => self.packs.learn(theme, pictures),
+
             Message::Icons(icon, big_icon) => {
                 self.icon = icon;
                 self.big_icon = big_icon;
             }
+
             Message::Faces(painted) => self.faces.learn(painted),
             Message::Beginning(asked) => self.beginning.take(asked, desk),
 

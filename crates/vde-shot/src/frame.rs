@@ -31,6 +31,7 @@ impl Sides {
 pub fn spot_of(frame: Rect, at: At, reach: f32) -> Spot {
     let (left, top) = (frame.origin.x as f32, frame.origin.y as f32);
     let (right, bottom) = (frame.right() as f32, frame.bottom() as f32);
+
     let is_beside = (left - reach..=right + reach).contains(&at.x)
         && (top - reach..=bottom + reach).contains(&at.y);
 

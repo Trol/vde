@@ -312,6 +312,7 @@ impl Start {
         } else {
             Vec::new()
         };
+
         let pane = |icon, name: &str, pane: Pane, is_lit: bool| {
             let is_chosen = match pane {
                 Pane::Of(group) if is_searching => self.narrowed == Some(group),
@@ -348,6 +349,7 @@ impl Start {
             self.shows_power,
             Some(Message::Start(Asked::Power(!self.shows_power))),
         );
+
         let bottom = begun(Icon::Folder, "Files", "vde-files")
             .into_iter()
             .chain(begun(Icon::Settings, "Settings", "vde-settings"))
@@ -403,6 +405,7 @@ impl Start {
 
     fn kept(&self, settings: &Settings) -> Element<Message> {
         let (pinned, most) = (self.pinned(settings), self.most_used(settings));
+
         let title = if pinned.is_empty() && !most.is_empty() {
             "Used most"
         } else {
@@ -491,6 +494,7 @@ impl Start {
         }
 
         let mut is_first = programs.is_empty();
+
         let mut first = || std::mem::take(&mut is_first);
         let mut parts = Vec::new();
 
@@ -572,6 +576,7 @@ impl Start {
             made: Rc::new(move |at| {
                 let letter = |at: usize| programs[places[at]].name().map(initial);
                 let is_new = at == 0 || letter(at - 1) != letter(at);
+
                 let margin = margin(letter(at).filter(|_| is_new));
 
                 Element::row(vec![margin, item(&programs[places[at]], &settings)])

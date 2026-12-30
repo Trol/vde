@@ -91,6 +91,7 @@ impl<A: App> Face<A> {
         let body = self.room.body;
         let room = body.inset(on.of(FROM_THE_WINDOW));
         let wide = on.of(dialog.wide).min(room.width).max(1.0);
+
         let tall = dialog
             .tall
             .map_or_else(
@@ -113,6 +114,7 @@ impl<A: App> Face<A> {
             height: on.of(BAR).min(card.height),
             ..card
         };
+
         let content = Rect {
             y: bar.bottom(),
             height: card.height - bar.height,
@@ -235,6 +237,7 @@ impl<A: App> Face<A> {
             return;
         };
         let measure = self.measure_for_the_page();
+
         let is_a_word = rect.height < measure.of(crate::page::TALL_DROP_DOWN);
         let wide = if is_a_word {
             rect.width.max(measure.of(NARROWEST_LIST_OF_A_WORD))
@@ -264,6 +267,7 @@ impl<A: App> Face<A> {
             .iter()
             .map(|offer| offer.picture.clone())
             .collect();
+
         let Some(menu) = Menu::of(all_by_the_app(vec![entries]), at) else {
             return;
         };

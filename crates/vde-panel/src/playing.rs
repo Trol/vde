@@ -56,6 +56,7 @@ impl Block<'_> {
         } else {
             &playing.by
         };
+
         let named = Element::close(vec![
             Element::Text(Text {
                 text: playing.title.clone(),
@@ -85,9 +86,11 @@ impl Block<'_> {
     fn position(&self) -> Option<Element<Message>> {
         let playing = self.current;
         let timeline = self.timeline()?;
+
         let at = timeline.at(self.now, playing.is_playing);
         let player = playing.player.clone();
         let length = timeline.length;
+
         let sought = timeline.can_be_dragged().then(|| {
             let sought: vde_toolkit::Turned<Message, f64> = std::rc::Rc::new(move |share| {
                 let to = length.mul_f64(share.clamp(0.0, 1.0));
@@ -221,6 +224,7 @@ pub fn capsule(playing: &Playing, faces: Option<&Faces>) -> Element<Message> {
         |cover| Element::Picture(cover, COVER),
     );
     let cover = Quick::Rounded(COVER / 2.0, cover.raises(quick::NAME).told(&playing.title));
+
     let buttons = vec![
         Square {
             icon,

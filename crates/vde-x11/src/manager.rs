@@ -118,6 +118,7 @@ impl Manager {
         };
         let (stream, _) =
             DefaultStream::from_unix_stream(stream).map_err(|source| Error::Sockets { source })?;
+
         let x11 = RustConnection::connect_to_stream(stream, 0).map_err(failed)?;
         let atoms = Atoms::new(&x11)?.reply()?;
         let root = x11.setup().roots[0].root;
@@ -580,6 +581,7 @@ impl Manager {
         };
         let says = |part| asked.value_mask.contains(part);
         let before = known.lies;
+
         let wanted = Area {
             x: if says(ConfigWindow::X) {
                 asked.x.into()
@@ -685,6 +687,7 @@ impl Manager {
             let Some(known) = self.windows.get_mut(&window) else {
                 continue;
             };
+
             let is_bare_anew = known
                 .told
                 .as_ref()
@@ -823,6 +826,7 @@ impl Manager {
             .as_ref()
             .is_some_and(|told| told.manners.contains(Manner::Modal));
         let atoms = &self.atoms;
+
         let named: Vec<Atom> = [
             (states.contains(State::Focused), atoms._NET_WM_STATE_FOCUSED),
             (

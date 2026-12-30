@@ -95,6 +95,7 @@ fn code(
         cursor.paint_rest(Kind::Comment);
     } else if matches!(first, '"' | '\'') {
         let mut is_escaped = false;
+
         let end = cursor.rest().char_indices().skip(1).find(|(_, letter)| {
             let closes = *letter == first && !is_escaped;
 
@@ -136,11 +137,13 @@ fn selector(first: char, cursor: &mut Cursor<'_>) {
     match first {
         '.' => named(cursor, 1, Kind::Type),
         '#' if cursor.ahead(1) != Some(b'{') => named(cursor, 1, Kind::Constant),
+
         ':' => {
             let colons = 1 + usize::from(cursor.ahead(1) == Some(b':'));
 
             named(cursor, colons, Kind::Attribute);
         }
+
         '[' => {
             let end = cursor
                 .rest()
@@ -149,12 +152,15 @@ fn selector(first: char, cursor: &mut Cursor<'_>) {
 
             cursor.paint_next(end, Kind::Attribute);
         }
+
         '&' | '*' => cursor.paint_next(1, Kind::Keyword),
         '$' => named(cursor, 1, Kind::Constant),
+
         digit if digit.is_ascii_digit() => {
             number(cursor);
             cursor.eats("%");
         }
+
         letter if is_of_a_name(letter) => named(cursor, 0, Kind::Keyword),
         other => cursor.paint_next(other.len_utf8(), Kind::Operator),
     }

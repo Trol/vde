@@ -266,6 +266,7 @@ impl Board {
             .draft
             .iter()
             .flat_map(|draft| draft.wet.keys().copied());
+
         let tiles: BTreeSet<usize> = painted.chain(wet).collect();
 
         tiles
@@ -442,6 +443,7 @@ impl Board {
             things.iter().any(|known| Arc::ptr_eq(known, thing))
         };
         let (ours, theirs) = (&self.state.things, &other.things);
+
         let changed = ours
             .iter()
             .filter(|thing| !is_in(theirs, thing))

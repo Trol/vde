@@ -276,6 +276,7 @@ impl Job {
             } => {
                 let outcome = Arc::new(disk::write(&path, &text, format, expected));
                 let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+
                 let saved = Saved {
                     path,
                     real,
@@ -975,6 +976,7 @@ impl Editor {
 
         let within = self.finding.within.clone();
         let document = &mut self.sheet_mut().document;
+
         let is_as_it_was = document.text().is_the_same_as(&within);
 
         match answer {
@@ -1004,6 +1006,7 @@ impl Editor {
             }
 
             Answer::Found { .. } => {}
+
             Answer::Replaced { .. } => {
                 desk.say("The text changed meanwhile, so nothing was replaced");
             }
@@ -1164,6 +1167,7 @@ impl Editor {
             Message::Saved(tab, saved) => self.saved(tab, saved, desk),
             Message::Looked { tab, was, is } => self.looked(tab, was, is),
             Message::Changed(folder) => self.look_again(&folder),
+
             Message::Drawn(icon, big_icon) => {
                 self.icon = icon;
                 self.big_icon = big_icon;
@@ -1213,6 +1217,7 @@ impl Editor {
 
                 match path {
                     Some(path) => self.write(tab, path, None),
+
                     None => {
                         if let Some(sheet) = self.sheets.get_mut(&tab) {
                             sheet.closes_once_saved = false;
@@ -1300,6 +1305,7 @@ impl Editor {
                 self.finding.whole_words = whole_words;
                 self.seek_from_here();
             }
+
             Message::Dismiss => self.dismiss(),
             Message::Wrap(wraps) => self.choose(|choice| choice.wraps = wraps),
             Message::Numbers(shown) => self.choose(|choice| choice.is_numbered = shown),
@@ -1308,6 +1314,7 @@ impl Editor {
             Message::Undo => self.act(Action::Undo),
             Message::Redo => self.act(Action::Redo),
             Message::SelectAll => self.act(Action::SelectAll),
+
             Message::Paste => {
                 self.awaits_a_text = false;
                 desk.paste();
@@ -1650,6 +1657,7 @@ impl App for Editor {
         let letter = Key::Letter;
         let new = Command::new;
         let choice = self.choice;
+
         let mut commands = vec![
             new(Icon::Plus, "New text", Message::New).on(control(letter('n'))),
             new(Icon::Open, "Open a file", Message::Open).on(control(letter('o'))),
@@ -1722,6 +1730,7 @@ impl App for Editor {
             )
             .on(Chord::new(Modifiers::ALT, Key::Down)),
         ];
+
         if self.is_at_the_start() {
             commands.retain(|command| {
                 matches!(

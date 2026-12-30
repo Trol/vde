@@ -87,6 +87,7 @@ impl Finder {
             if let Some(name) = first_of(&kept.what) {
                 let mimes = self.mimes.get_or_insert_with(Mimes::load);
                 let mime = mimes.of_a_name(name).unwrap_or("text/plain").to_owned();
+
                 let icon = mimes
                     .icons_of(&mime)
                     .iter()

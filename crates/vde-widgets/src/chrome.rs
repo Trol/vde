@@ -440,6 +440,7 @@ fn own_buttons(
     let thin = measure.of(1.0).round().max(1.0);
     let beside = measure.of(BESIDE_THE_DIVIDER);
     let tall = measure.of(DIVIDER_TALL);
+
     let divider = Rect::new(
         (right + measure.of(BETWEEN_THEM) - beside - thin).round(),
         ((height - tall) / 2.0).round(),
@@ -867,6 +868,7 @@ mod tests {
         let wear = Wear::of(Theme::of(Appearance::Dark));
         let measure = measure();
         let mut tabs = many(3);
+
         let marked = tabs.focused().id;
 
         tabs.tab_mut(marked).unwrap().is_unsaved = true;

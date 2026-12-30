@@ -293,6 +293,7 @@ impl Selections {
         wanted: Wanted,
     ) -> Result<()> {
         let Wanted { shelf, kind, to } = wanted;
+
         let found = self
             .on(shelf)
             .kinds

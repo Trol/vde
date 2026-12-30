@@ -376,6 +376,7 @@ pub fn to_choose_from<M: 'static>(
         .into_iter()
         .filter(|(name, _)| name.to_lowercase().contains(&sought))
         .partition(|(name, _)| name.to_lowercase().starts_with(&sought));
+
     let found = first
         .into_iter()
         .chain(then)

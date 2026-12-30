@@ -536,6 +536,7 @@ impl<M: Clone> Page<M> {
             .region
             .and_then(|region| self.regions.get(region))
             .is_some_and(|region| region.is_beside_the_page);
+
         let view = if is_beside_the_page {
             self.view_of(target)
         } else {
@@ -709,9 +710,11 @@ impl<M: Clone> Pen<'_, '_, M> {
                 about,
                 control,
             } => self.draw_offering(name, about, control, rect, who),
+
             Element::Switcher(choices, chosen) => {
                 self.draw_the_switcher(choices, *chosen, rect, who);
             }
+
             Element::Spot(spot) => self.draw_a_spot(spot, rect, who),
             Element::Shown(shown) => self.draw_what_is_shown(shown, rect, who),
             Element::Sight(sight) => self.draw_a_sight(sight, rect, who),
@@ -1588,6 +1591,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let is_an_icon = button.text.is_empty();
         let is_on_what_is_raised = self.behind == wear.raised;
+
         let (rest, over, ink) = match (button.is_main, is_an_icon) {
             (true, _) => (
                 wear.accent,
@@ -1596,9 +1600,11 @@ impl<M: Clone> Pen<'_, '_, M> {
             ),
             (false, true) if is_on_what_is_raised => (self.behind, wear.lifted, wear.text),
             (false, true) => (self.behind, wear.raised, wear.text),
+
             (false, false) if is_on_what_is_raised => {
                 (wear.lifted, mixed(wear.lifted, wear.text, 0.07), wear.text)
             }
+
             (false, false) => (wear.raised, wear.lifted, wear.text),
         };
 
@@ -1649,6 +1655,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     let gap = self.on.of(ASIDE_IN_A_SIGN);
                     let words = self.on.measure.width_of(&button.text).ceil();
                     let keys = self.on.measure.width_in(Size::Small, &key).ceil();
+
                     let whole = text.centered((words + gap + keys).min(text.width), text.height);
                     let faded = mixed(ink, behind, 0.25);
 
@@ -1858,6 +1865,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             _ => rect.width,
         };
+
         let wide = wanted.min(room);
 
         Rect::new(
@@ -2358,6 +2366,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Lettered(_, inner)
         | Element::Copies(_, inner)
         | Element::Shuffled(.., inner) => wide(inner, measure),
+
         Element::Keyed(key, inner) => {
             let inner = wide(inner, measure);
 
@@ -2367,11 +2376,13 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
                 inner
             }
         }
+
         Element::Quiet { text, is_small, .. } => {
             let size = if *is_small { Size::Small } else { Size::Plain };
 
             measure.width_in(size, text).ceil() + 2.0 * measure.of(cards::BESIDE_QUIET)
         }
+
         Element::Floating(wide, _) => measure.of(*wide),
         Element::Toggled(typing, _) if !typing.is_wide => measure.of(220.0),
         Element::Setting { name, control, .. } if name.is_empty() => size_of(control, measure).0,
@@ -2580,11 +2591,13 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Entry(_) => row(ENTRY),
         Element::Line(_) => row(LINE),
         Element::Heads(_) | Element::Crumbs(..) => row(CONTROL),
+
         Element::Setting { about, control, .. }
             if about.is_empty() && !matches!(control, Setting::Offers(_)) =>
         {
             row(ROW)
         }
+
         Element::Setting { .. } => row(TOLD_ROW),
         Element::Drawn(Drawn { tall, .. }) => measure.of(*tall),
         Element::Picture(_, side) => measure.of(*side),
@@ -2721,6 +2734,7 @@ pub fn stretches<M>(element: &Element<M>) -> bool {
         Element::Scrolled(..) | Element::Framed(_) | Element::Railed(_) | Element::Canvas(_) => {
             true
         }
+
         Element::Editor(editor) => editor.tall.is_none(),
         Element::Several(_, all) => all.iter().any(stretches),
 

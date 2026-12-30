@@ -79,6 +79,7 @@ impl Faces {
         let asked = self.asked.as_ref()?;
 
         self.known.borrow_mut().insert(name.to_owned(), None);
+
         let _ = asked.send(name.to_owned());
 
         None

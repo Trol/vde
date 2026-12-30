@@ -18,6 +18,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             width: wide,
             ..rect
         };
+
         let body = Rect {
             x: side.right(),
             width: (rect.width - wide).max(1.0),
@@ -31,6 +32,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let around = self.on.of(AROUND_THE_RISING);
             let within = self.on.of(RISING);
             let high = tall(rising, within, self.on.measure);
+
             let card = Rect::new(
                 side.right() - self.on.of(OVER_THE_RAIL),
                 (rect.bottom() - self.on.of(ABOVE_THE_FOOT) - high - 2.0 * around)
@@ -61,6 +63,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             (side.width - thin).max(1.0),
             (side.height - 2.0 * thin).max(1.0),
         );
+
         let squared = Rect {
             x: within.x + radius,
             width: (within.width - radius).max(0.0),

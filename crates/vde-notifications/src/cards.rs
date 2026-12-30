@@ -115,6 +115,7 @@ pub fn elements(seen: &[Seen], looked: &Looked<'_>) -> Vec<Element<Message>> {
     let waits = (waiting > 0)
         .then(|| Element::Waiting(named("waiting"), format!("{waiting} more waiting")));
     let drawn = cards.iter().map(|card| drawn(card, seen, looked));
+
     let mut all: Vec<Element<Message>> = waits.into_iter().chain(drawn).collect();
 
     if looked.newest_is_first {
@@ -162,6 +163,7 @@ fn opened(all: &[&Seen], seen: &[Seen], looked: &Looked<'_>) -> Element<Message>
     let program = all[0].notice.program.clone();
     let ids = all.iter().map(|one| one.notice.id).collect();
     let rested = Rested::Stack(program.clone());
+
     let header = Element::Caption(Box::new(Caption {
         key: named(("opened", &program)),
         is_a_card: true,
@@ -220,6 +222,7 @@ fn news_of(one: &Seen, seen: &[Seen], looked: &Looked<'_>) -> News<Message> {
     let id = notice.id;
     let is_untitled = notice.summary.is_empty();
     let has_default = notice.actions.iter().any(|action| action.key == DEFAULT);
+
     let title = if is_untitled {
         &notice.program
     } else {
@@ -323,6 +326,7 @@ fn reply_of(notice: &Notice, draft: Option<&Draft>) -> Option<Reply<Message>> {
     let placeholder = notice.reply.clone()?;
     let written = draft.filter(|draft| draft.id == id);
     let text = written.map_or_else(String::new, |draft| draft.text.clone());
+
     let sent = (!text.trim().is_empty()).then_some(Message::Send(id));
 
     Some(Reply {
@@ -374,6 +378,7 @@ fn menu_of(notice: &Notice, seen: &[Seen]) -> vde_toolkit::Menus<Message> {
                 Message::Silence(program.clone()),
             )
         });
+
         let clears = std::iter::once(entry(Icon::Close, "Clear".to_owned(), Message::Dismiss(id)))
             .chain(all)
             .collect();

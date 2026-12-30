@@ -149,6 +149,7 @@ impl Server {
         let permitted = rules.permit(&settings.protocols);
         let place = place_for(&settings.night_light);
         let dusk = Dusk::over(settings.night_light, place.as_ref(), &ZonedDateTime::now());
+
         let mut server = Self {
             graphics,
             inputs: HashMap::new(),

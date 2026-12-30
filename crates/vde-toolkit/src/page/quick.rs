@@ -160,6 +160,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let around = self.on.of(CAPSULE_AROUND);
         let behind = std::mem::replace(&mut self.behind, wear.lifted);
         let tall_within = tall(inner, rect.width, self.on.measure).min(rect.height);
+
         let within = Rect {
             x: rect.x + around,
             y: (rect.y + (rect.height - tall_within) / 2.0).round(),
@@ -256,6 +257,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..rect
         };
         let tall_within = tall(inner, rect.width, self.on.measure).min(rect.height);
+
         let within = Rect {
             x: rect.x + aside,
             width: (rect.width - 2.0 * aside).max(0.0),
@@ -284,6 +286,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..rect
         };
         let is_held = self.look.held == Some(who);
+
         let is_over_the_body = !matches!(deed, Deed::Nothing) && self.is_pointed(body);
         let is_over_the_arrow = arrow.is_some_and(|arrow| self.is_pointed(arrow));
 
@@ -292,6 +295,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         } else {
             (wear.raised, paints.hover)
         };
+
         let behind = if is_held {
             paints.press
         } else if is_over_the_body {
@@ -337,6 +341,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let width = (body.right() - self.on.of(1.0) - left).max(0.0);
         let first = line_height(Size::Plain, self.on.measure);
         let second = line_height(Size::Small, self.on.measure);
+
         let top = (rect.y + (rect.height - first - second) / 2.0).round();
         let about = if toggle.is_on {
             paints.soft
@@ -401,6 +406,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let radius = self.on.of(RADIUS);
         let is_pointed = self.is_pointed(at);
         let over = mixed(self.behind, wear.text, 0.1);
+
         let behind = if is_pointed { over } else { self.behind };
 
         self.on.glow(key, at, over, radius, is_pointed);
@@ -489,6 +495,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..rect
         };
         let rail_left = start + between;
+
         let rail = Rect {
             x: rail_left,
             width: (number.x - between - rail_left).max(1.0),
@@ -531,6 +538,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..rect
         };
         let is_held = self.look.held == Some(who);
+
         let is_near = is_held || self.is_pointed(whole);
         let side = self.on.of(if is_near { 18.0 } else { 16.0 });
         let colour = if level.is_muted {
@@ -586,10 +594,12 @@ impl<M: Clone> Pen<'_, '_, M> {
         let wear = *self.on.wear;
         let behind = self.behind;
         let between = self.on.of(8.0);
+
         let ink = Ink::of(wear.faint, behind).small();
         let gone = self.on.measure.width_in(Size::Small, &seek.gone).ceil();
         let whole = self.on.measure.width_in(Size::Small, &seek.whole).ceil();
         let left = rect.x + gone + between;
+
         let width = (rect.right() - whole - between - left).max(1.0);
         let bar = Rect {
             x: left,
@@ -662,6 +672,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             && [who, named((who, "end"))]
                 .iter()
                 .any(|who| self.look.focused == Some(*who));
+
         let lights = is_pointed && !matches!(deed, Deed::Nothing);
 
         let behind = match (row.is_chosen, lights) {
@@ -739,6 +750,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let first = line_height(Size::Plain, self.on.measure);
         let second = line_height(Size::Small, self.on.measure);
+
         let top = (rect.y + (rect.height - first - second) / 2.0).round();
         let about = match row.about_tone {
             Tone::Faint if row.is_chosen => paints.soft,
@@ -826,8 +838,10 @@ impl<M: Clone> Pen<'_, '_, M> {
                     width: edge - rect.x,
                     ..rect
                 };
+
                 let written = self.on.right(room, &text, Ink::of(faint, behind).small());
                 let side = self.on.of(14.0);
+
                 let at = Rect {
                     x: edge - written - self.on.of(4.0) - side,
                     width: side,
@@ -845,6 +859,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                 let is_pointed = self.is_pointed(at);
                 let radius = self.on.of(RADIUS);
                 let over = mixed(wear.lifted, wear.text, 0.1);
+
                 let under = if is_pointed { over } else { wear.lifted };
 
                 self.on.fill(at, wear.lifted, radius);
@@ -949,6 +964,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         if let Some((is_on, means)) = &title.turned {
             let who = named((who, "switch"));
             let (width, height) = (self.on.of(SWITCH.0), self.on.of(SWITCH.1));
+
             let at = Rect {
                 x: right - width,
                 width,
@@ -977,6 +993,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let behind = self.behind;
         let aside = self.on.of(8.0);
         let above = self.on.of(4.0);
+
         let line = Rect {
             x: rect.x + aside,
             y: rect.y + above,
@@ -1020,6 +1037,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let radius = self.on.of(RADIUS);
         let deed = self.deed_of(chip.means.as_ref(), None);
         let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
+
         let rest = if chip.is_flat {
             self.behind
         } else if chip.tone == Tone::Warning {
@@ -1032,6 +1050,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         } else {
             mixed(rest, wear.text, 0.1)
         };
+
         let under = if is_pointed { over } else { rest };
         let ink = match chip.tone {
             Tone::Plain => paints.soft,
@@ -1110,6 +1129,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             .centered(width, self.on.of(24.0));
             let is_pointed = self.is_pointed(at);
             let over = mixed(wear.lifted, wear.text, 0.1);
+
             let under = if is_pointed { over } else { wear.lifted };
             let radius = self.on.of(RADIUS);
 
@@ -1141,6 +1161,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let behind = self.behind;
         let side = self.on.of(BLANK_SIGN);
         let mut top = rect.y + self.on.of(14.0);
+
         let sign = Rect::new(rect.x, top, rect.width, side);
 
         self.on
@@ -1199,6 +1220,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let between = self.on.of(5.0);
         let radius = self.on.of(7.0);
         let count = digits.chars().count() as f32;
+
         let whole = count * width + (count - 1.0).max(0.0) * between;
         let mut left = (rect.x + (rect.width - whole) / 2.0).round();
 
@@ -1242,6 +1264,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..rect
         };
         let left = icon.right() + self.on.of(9.0);
+
         let field = Rect {
             x: left,
             width: (eye.x - self.on.of(4.0) - left).max(0.0),
@@ -1304,6 +1327,7 @@ pub fn wide_of<M>(quick: &Quick<M>, measure: &Measure) -> f32 {
 
             measure.of(*side) * all.len() as f32 + between
         }
+
         Quick::Arriving(_, inner) => wide(inner, measure),
 
         Quick::Chip(chip) => {
@@ -1375,6 +1399,7 @@ pub fn tall_of<M>(quick: &Quick<M>, width: f32, measure: &Measure) -> f32 {
 
             line_height(Size::Small, measure) * lines.len() as f32
         }
+
         Quick::Password(_) => measure.of(PASSWORD),
     }
 }

@@ -127,6 +127,7 @@ fn key_of_yaml(cursor: &mut Cursor<'_>) -> bool {
                     .is_some_and(is_a_break)
             }),
         Some('#' | '{' | '[' | '&' | '*' | '!' | '|' | '>') | None => None,
+
         Some(_) => {
             let written = &rest[..rest.find(" #").unwrap_or(rest.len())];
 
@@ -249,6 +250,7 @@ fn value_of_yaml(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>, base: usize, 
         _ => {
             let rest = cursor.rest();
             let end = rest.find(" #").unwrap_or(rest.len());
+
             let end = if is_in_a_flow {
                 rest[..end]
                     .find([',', '[', ']', '{', '}'])
@@ -258,6 +260,7 @@ fn value_of_yaml(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>, base: usize, 
                 end
             };
             let written = rest[..end].trim_end();
+
             let kind = if is_in_a_flow && rest[end..].starts_with(':') {
                 Some(Kind::Key)
             } else {
@@ -348,6 +351,7 @@ fn value_of_toml(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>, base: usize) 
             let end = rest
                 .find(|letter| !(is_of_a_word(letter) || "+-.:".contains(letter)))
                 .unwrap_or(rest.len());
+
             let word = &rest[..end];
             let is_a_key = rest[end..].trim_start().starts_with('=');
 
@@ -486,6 +490,7 @@ pub(crate) fn diff(cursor: &mut Cursor<'_>, frames: &mut Vec<Frame>, base: usize
         }
 
         let mut said = cursor.rest()[3..].split_whitespace();
+
         let old = lines_of_a_hunk(said.next());
         let new = lines_of_a_hunk(said.next());
 

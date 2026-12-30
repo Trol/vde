@@ -213,6 +213,7 @@ impl Shell {
         let bar = toplevel.bar();
         let within_its_margins = toplevel.margins.map(|margins| margins.within(whole));
         let told = within_its_margins.or(toplevel.shown);
+
         let shown = told.unwrap_or(whole);
 
         let is_bare = shown == whole && (bar > 0 || surface.is_opaque());

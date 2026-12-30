@@ -251,7 +251,9 @@ impl History {
             } else {
                 (84.0, 42.0)
             };
+
             let (wide, tall) = (on.of(wide).round(), on.of(tall).round());
+
             let thumbnail = Rect::new(
                 glyph.x,
                 (rect.y + (rect.height - tall) / 2.0).round(),
@@ -374,6 +376,7 @@ impl History {
             What::Text(written) => line_with(written, &words),
             what => what.name(),
         };
+
         let shown = on.measure.fitted_in(size, &line, place.width);
         let top = on.measure.letters(size).top_within(place.y, place.height);
 
@@ -454,6 +457,7 @@ impl History {
                     format!("Alt 1–{pinned}")
                 };
                 let name = on.measure.width_in(Size::Small, "Pinned").ceil();
+
                 let start = within.right() - name - on.of(5.0) - key_wide(&keys, on);
 
                 draw_a_key(&keys, (start, within), colours, on);
@@ -516,6 +520,7 @@ impl History {
             ..button
         };
         let wide = on.left(name, "Undo", small);
+
         let key = Rect {
             x: name.x + wide + on.of(6.0),
             width: button.right() - name.x - wide - on.of(6.0),
@@ -585,9 +590,11 @@ impl History {
         let name = deed.name(is_pinned);
         let chord = deed.chord().replace('+', " ");
         let name_wide = on.measure.width_in(Size::Small, name).ceil();
+
         let wide = on.of(9.0 + 8.0 + 9.0) + name_wide + key_wide(&chord, on);
         let tall = on.of(28.0).round();
         let below = bar.rect.bottom() + on.of(2.0);
+
         let y = if below + tall <= whole.bottom() {
             below
         } else {
@@ -597,6 +604,7 @@ impl History {
             .max(bar.rect.x)
             .min(whole.right() - wide - on.of(8.0))
             .round();
+
         let tip = Rect::new(x, y, wide, tall);
         let rounding = on.of(7.0);
         let start = tip.x + on.of(9.0);
@@ -651,6 +659,7 @@ impl History {
         .into_iter()
         .flatten()
         .collect();
+
         let kind_wide = on.left(head, kind, Ink::of(colours.mute, ground).small().bold());
         let rest = Rect {
             x: head.x + kind_wide + on.of(12.0),
@@ -679,6 +688,7 @@ impl History {
         let on_accent = on.wear.on_accent;
         let rounding = on.of(8.0);
         let is_on_the_first = matches!(self.pointed, Some(Part::PreviewPaste | Part::Save));
+
         let main = if is_on_the_first {
             mixed(accent, colours.ink, 0.15)
         } else {
@@ -735,6 +745,7 @@ impl History {
         };
         let top = preview.body.y + around - on.of(preview.scrolled);
         let outer = on.clip_within(preview.body);
+
         let rows = |count: usize| {
             (0..count)
                 .map(move |place| {
@@ -837,6 +848,7 @@ fn draw_nothing_copied(card: Rect, colours: Colours, on: &mut Sketch<'_>) {
         height: on.of(20.0).round(),
         ..sign
     };
+
     let first = Rect {
         y: title.bottom() + on.of(8.0),
         height: line,
@@ -864,6 +876,7 @@ fn key_wide(key: &str, on: &Sketch<'_>) -> f32 {
 fn draw_a_key(key: &str, (x, within): (f32, Rect), colours: Colours, on: &mut Sketch<'_>) -> f32 {
     let wide = key_wide(key, on);
     let tall = on.of(18.0).round();
+
     let cap = Rect::new(
         x.round(),
         (within.y + (within.height - tall) / 2.0).round(),
@@ -957,6 +970,7 @@ fn around_the_found(line: &str, words: &[String]) -> String {
     } else {
         0
     };
+
     let shown: String = line.chars().skip(skipped).take(LONGEST).collect();
 
     if skipped > 0 {

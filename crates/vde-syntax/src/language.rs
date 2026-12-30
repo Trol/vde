@@ -3,7 +3,7 @@ use vde_document::Manners;
 const BRACKETS: &[char] = &['{', '(', '['];
 const BRACKETS_AND_COLON: &[char] = &['{', '(', '[', ':'];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub enum Language {
     #[default]
     Plain,
@@ -182,9 +182,11 @@ impl Language {
             "rb" | "rake" | "gemspec" | "ru" | "ruby" => Self::Ruby,
             "rs" | "rust" => Self::Rust,
             "scss" | "sass" | "less" => Self::Scss,
+
             "sh" | "bash" | "zsh" | "ksh" | "ash" | "dash" | "shell" | "ebuild" | "install" => {
                 Self::Shell
             }
+
             "slang" => Self::Slang,
             "sql" => Self::Sql,
             "swift" => Self::Swift,
@@ -243,6 +245,7 @@ impl Language {
     fn of_a_first_line(line: &str) -> Option<Self> {
         if let Some(said) = line.strip_prefix("#!") {
             let mut words = said.split_whitespace();
+
             let mut program = words.next()?.rsplit('/').next()?;
 
             if program == "env" {

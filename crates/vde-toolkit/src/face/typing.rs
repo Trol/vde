@@ -166,6 +166,7 @@ impl<A: App> Face<A> {
             (Key::Letter('+' | '='), _) | (Key::Keypad(Keypad::Add), _) | (_, Some('+')) => {
                 Zoom::By(1)
             }
+
             (Key::Letter('-'), _) | (Key::Keypad(Keypad::Subtract), _) => Zoom::By(-1),
             (Key::Letter('0'), _) | (Key::Keypad(Keypad::Digit(0)), _) => Zoom::Usual,
             _ => return false,
@@ -173,6 +174,7 @@ impl<A: App> Face<A> {
         let Some((_, zoomed)) = self.page.zooms.first().filter(|_| !self.is_covered()) else {
             return false;
         };
+
         let message = zoomed(zoom);
 
         self.say(message, now);

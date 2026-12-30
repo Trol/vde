@@ -72,6 +72,7 @@ impl Written {
             .find(|line| !line.trim().is_empty())
             .unwrap_or_default();
         let sort = sort_of(&whole);
+
         let shown = match sort {
             Sort::Link => bare_of(first.trim()),
             _ => first.trim(),
@@ -309,6 +310,7 @@ pub fn thumbnail_of(whole: &Pixels) -> Pixels {
     const CORNER: f32 = 10.0;
 
     let Size { width, height } = whole.size;
+
     let filling =
         (SMALL.width as f32 / width as f32).max(SMALL.height as f32 / height.max(1) as f32);
     let covering = Size {
@@ -498,6 +500,7 @@ fn language_of(text: &str) -> Option<Language> {
     let marks: Vec<u32> = lines.iter().map(|line| marks_of(line)).collect();
     let marked = marks.iter().filter(|marks| **marks > 0).count();
     let all: u32 = marks.iter().sum();
+
     let is_code = all >= 2 && marked * 2 >= lines.len();
 
     is_code.then(|| written_in(text))

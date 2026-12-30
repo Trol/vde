@@ -41,12 +41,14 @@ impl CodeColours {
             Appearance::Light
         };
         let read = |colour| legible(colour, wear.ground, LETTER);
+
         let of = |accent: Accent| read(accent.seen_in(look, None));
         let keyword = if Oklch::from(wear.accent_ink).is_grey() {
             of(Accent::Purple)
         } else {
             read(wear.accent_ink)
         };
+
         let unlike_a_keyword = |wanted, otherwise| {
             let colour = of(wanted);
 
@@ -127,6 +129,7 @@ mod tests {
             for (name, accent) in Accent::READY {
                 let wear = Wear::of(Theme::of(look).with_accent(accent.seen_in(look, None)));
                 let colours = CodeColours::of(&wear);
+
                 let beside = [
                     ("plain", wear.text),
                     ("comment", colours.comment),

@@ -52,6 +52,7 @@ impl Face {
                 1,
             )
             .replace(STILL, &format!("rotate({turned} "));
+
         let pixels = decoded(drawing.as_bytes(), across).map_err(|source| Error::Drawing {
             name: self.name,
             source,
@@ -80,6 +81,7 @@ mod tests {
                     step.pixels.size.height as usize,
                 );
                 let is_seen = |x: usize, y: usize| step.pixels.bytes[(y * wide + x) * 4 + 3] > 0;
+
                 let is_cut = (0..wide).any(|x| is_seen(x, 0) || is_seen(x, tall - 1))
                     || (0..tall).any(|y| is_seen(0, y) || is_seen(wide - 1, y));
 

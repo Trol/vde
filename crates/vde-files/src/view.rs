@@ -609,6 +609,7 @@ fn columns_shown(by: &config::Files) -> Vec<(Detail, f32)> {
 fn heads(files: &Files) -> Element<Message> {
     let by = files.by_for(files.shown().path());
     let menu = menu_from(files, menus::of_the_columns);
+
     let head = |text: &str, sorted, wide: Option<(Detail, f32)>| Head {
         text: text.to_owned(),
         wide: wide.map(|(_, wide)| wide),
@@ -679,6 +680,7 @@ fn contents(files: &Files, into: PathBuf, (beside, above): (f32, f32)) -> Elemen
         columns: columns_shown(&files.by),
     };
     let text = files.text.max(1.0);
+
     let (wide, tall) = match files.by.arranged {
         Arranged::Grid => (
             Some((side as f32 * 1.5).max(100.0)),
@@ -793,6 +795,7 @@ impl Shown {
             Detail::Size if entry.is_broken => String::new(),
             Detail::Size if entry.is_folder => self.count_of(entry),
             Detail::Size => sized(entry.size),
+
             Detail::Kind => {
                 let kind = self.listing.folder.kind_of(entry);
 
@@ -802,18 +805,21 @@ impl Shown {
                     (false, false) => kind.to_owned(),
                 }
             }
+
             Detail::Changed => when(entry.changed, &self.now, &self.dates),
             Detail::Created => entry
                 .created
                 .map(|created| when(created, &self.now, &self.dates))
                 .unwrap_or_default(),
             Detail::Permissions if entry.is_broken => String::new(),
+
             Detail::Permissions => {
                 let mut told = spelled(entry.mode);
 
                 told.truncate(told.find(',').unwrap_or(told.len()));
                 told
             }
+
             Detail::Owner if entry.is_broken => String::new(),
             Detail::Owner => self.listing.folder.owners.of(entry.owner),
         }

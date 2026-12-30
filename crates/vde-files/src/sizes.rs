@@ -25,6 +25,7 @@ pub fn bounds(arranged: Arranged) -> (u32, u32) {
 
 pub fn keep(by: &mut config::Files, size: u32) {
     let (smallest, largest) = bounds(by.arranged);
+
     let size = size.clamp(smallest, largest);
 
     match by.arranged {
@@ -93,6 +94,7 @@ mod tests {
     #[test]
     fn icons_and_rows_each_remember_their_own_size() {
         let mut by = Files::default();
+
         let larger = zoomed(&by, Zoom::By(1));
 
         keep(&mut by, larger);

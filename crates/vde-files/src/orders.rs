@@ -96,6 +96,7 @@ impl Orders {
 
         for line in text.lines() {
             let mut parts = line.splitn(3, ' ');
+
             let (Some(sorted), Some(way), Some(address)) =
                 (parts.next(), parts.next(), parts.next())
             else {

@@ -489,6 +489,7 @@ mod tests {
     fn a_dragged_position_is_told_to_the_player_with_the_track_it_was_dragged_on() {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let (done, heard) = channel();
+
         let server = thread::spawn(move || {
             let served = Builder::unix_stream(theirs)
                 .server(Guid::generate())

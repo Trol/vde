@@ -41,6 +41,7 @@ pub(crate) fn scan_from(
             Some(&Frame::Quoted { quote, .. }) => {
                 quoted(language, quote, cursor, frames, &mut line)
             }
+
             Some(Frame::ClosedByALine { .. }) => closed_by_a_line(cursor, frames),
             _ => code(language, cursor, frames, base, &mut line),
         }

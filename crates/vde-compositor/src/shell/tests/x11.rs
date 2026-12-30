@@ -106,6 +106,7 @@ impl Old {
 
     fn on(mut desk: Desk) -> Self {
         let mut part = desk.let_in(Guest::Part);
+
         let manager: VdeX11V1 = part.global();
         let (ours, theirs) = UnixStream::pair().unwrap();
 
@@ -132,6 +133,7 @@ impl Old {
     fn drawn(&self, serial: u32) -> WlSurface {
         let surface = self.server.surface();
         let shell: XwaylandShellV1 = self.server.global();
+
         let raw = shell.get_xwayland_surface(&surface, &self.server.handle, ());
 
         raw.set_serial(serial, 0);
@@ -214,6 +216,7 @@ fn a_window_of_x11_meets_its_picture_whichever_of_both_comes_first() {
 #[test]
 fn a_window_of_x11_is_as_large_as_it_was_once_it_no_longer_fills_the_desk() {
     let mut old = Old::with_bars();
+
     let bar = old.part.heard.of_x11.bar as i32;
 
     assert!(bar > 0);
@@ -247,6 +250,7 @@ fn a_window_of_x11_is_as_large_as_it_was_once_it_no_longer_fills_the_desk() {
 #[test]
 fn a_loose_window_of_x11_lies_where_it_says_above_the_others_and_never_has_the_keys() {
     let mut old = Old::new();
+
     let (_window, _surface) = old.opened(Rect::new(0, 0, 300, 200), Manner::empty());
 
     let states = old.part.heard.of_x11.states.len();
@@ -300,6 +304,7 @@ fn a_bare_window_of_x11_as_large_as_the_screen_fills_it_as_old_games_do() {
 #[test]
 fn a_window_of_x11_with_a_shadow_of_its_own_lies_within_it() {
     let mut old = Old::new();
+
     let window = old.told_of(SERIAL, Rect::new(0, 0, 320, 230), Manner::Bare);
 
     window.margins(10, 10, 10, 20);
@@ -330,10 +335,12 @@ fn the_x_server_is_turned_out_with_its_windows_once_nobody_manages_them() {
 #[test]
 fn nobody_but_the_x_server_says_what_a_window_of_x11_is_drawn_on() {
     let mut desk = Desk::new();
+
     let mut program = desk.let_in(Guest::X11);
 
     let surface = program.surface();
     let shell: XwaylandShellV1 = program.global();
+
     let _raw = shell.get_xwayland_surface(&surface, &program.handle, ());
 
     assert!(!desk.is_heard_by(&mut program));

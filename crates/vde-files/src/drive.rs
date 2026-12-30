@@ -167,6 +167,7 @@ fn gather(subject: &Subject, number: u64, desk: &Desk<Message>) {
     thread::spawn(move || {
         let mounts = fs::read_to_string(MOUNTED).unwrap_or_default();
         let space = subject.at().and_then(|at| Space::at(&at));
+
         let facts = gathered(&subject, &mounts, space);
 
         post.send(Message::Drive(Said::Gathered(number, facts)))

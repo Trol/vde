@@ -350,6 +350,7 @@ impl<'a> Drawing<'_, 'a> {
             weight: lettered.weight,
             features: lettered.features.clone(),
         };
+
         let bold = Voice {
             family: family(lettered.bold.as_ref().unwrap_or(&lettered.family)),
             weight: lettered.bold_weight,

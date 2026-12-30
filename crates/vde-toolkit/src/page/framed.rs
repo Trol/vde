@@ -151,6 +151,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             ..side
         };
         let is_held = matches!(self.look.widened, Some((Widened::Aside, _)));
+
         let is_lit = is_held || self.look.widened.is_none() && self.is_pointed(around);
         let lit = self.on.of(LIT).max(thin);
 

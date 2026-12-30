@@ -26,8 +26,10 @@ pub fn draw(
     let across = side * (2 * REACH + 1) as f32;
     let told = 2.0 * (on.of(LINE).round() + on.of(ABOVE_THE_LINES).round());
     let thin = on.thin().round();
+
     let size = (across + 2.0 * thin, across + told + 2.0 * thin);
     let (left, top) = placing::of_the_loupe(pointer, screen, size, on.measure);
+
     let card = Rect::new(left, top, size.0, size.1);
     let glass = Rect::new(left + thin, top + thin, across, across);
     let wear = *on.wear;
@@ -90,6 +92,7 @@ pub fn draw(
         ..colour_row
     };
     let sample = on.of(SAMPLE).round();
+
     let at = Rect::new(
         colour_row.x.round(),
         (colour_row.y + (line - sample) / 2.0).round(),

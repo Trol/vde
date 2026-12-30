@@ -153,6 +153,7 @@ impl Shell {
                 size,
             };
             let screen = self.screen_area_below(area);
+
             let kind = if known.now.manners.contains(Manner::Carried) {
                 Kind::Carried
             } else if area.contains(&screen) {
@@ -309,6 +310,7 @@ impl Shell {
         let margins = toplevel.margins.unwrap_or_default();
         let bar = toplevel.bar_told();
         let inner = margins.within(lies);
+
         let wanted = Rect::new(
             inner.origin.x,
             inner.origin.y - bar,
@@ -342,6 +344,7 @@ impl Shell {
             return;
         };
         let margins = toplevel.margins.unwrap_or_default();
+
         let drawn = self
             .surfaces
             .get(&toplevel.surface)
@@ -360,6 +363,7 @@ impl Shell {
 
     fn free_of_all_screens(&self) -> Rect {
         let mut free = self.screens.iter().map(|screen| self.free_on(screen));
+
         let first = free.next().unwrap_or_default();
 
         free.fold(first, |all, one| {
@@ -407,6 +411,7 @@ impl Shell {
         };
         let margins = toplevel.margins.unwrap_or_default();
         let bar = toplevel.bar_told();
+
         let size = toplevel.size_told().map_or_else(Size::default, |size| {
             margins.around(Size {
                 height: (size.height - bar).max(1),
@@ -451,6 +456,7 @@ impl Shell {
         let Some(known) = self.x11.window_mut(window) else {
             return;
         };
+
         let states = [
             (is_focused, State::Focused),
             (known.wanted == Placement::Maximized, State::Maximized),
@@ -847,6 +853,7 @@ impl Dispatch<XwaylandSurfaceV1, SurfaceId> for Shell {
         else {
             return;
         };
+
         let serial = u64::from(serial_hi) << 32 | u64::from(serial_lo);
 
         if serial == 0 {

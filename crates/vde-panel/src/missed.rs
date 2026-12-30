@@ -184,6 +184,7 @@ impl Basket {
 
             Element::row(vec![sign, Element::text(told)])
         });
+
         let of_notices = is_kept
             .then(|| {
                 [head("Notifications", clear), listed, Element::Rule, quiet]
@@ -214,6 +215,7 @@ impl Basket {
         let name = name_of(program);
         let is_open = self.opened.contains(program);
         let hidden = kept.len().saturating_sub(1);
+
         let turn = (hidden > 0).then(|| {
             let (text, icon) = if is_open {
                 ("Show less".to_owned(), Icon::Up)
@@ -228,6 +230,7 @@ impl Basket {
             )
         });
         let ids = kept.iter().map(|kept| kept.notice.id).collect();
+
         let caption = Element::Caption(Box::new(Caption {
             key: named(("missed", program)),
             is_a_card: false,
@@ -290,6 +293,7 @@ fn card_of(kept: &Kept, under: usize, now: &ZonedDateTime, dates: &Dates) -> Ele
     let notice = &kept.notice;
     let id = notice.id;
     let is_untitled = notice.summary.is_empty();
+
     let title = if is_untitled {
         &notice.program
     } else {
@@ -303,6 +307,7 @@ fn card_of(kept: &Kept, under: usize, now: &ZonedDateTime, dates: &Dates) -> Ele
         .take(MOST_BUTTONS)
         .collect();
     let is_a_question = buttons.len() > 1 && !notice.is_urgent;
+
     let acts = buttons
         .into_iter()
         .enumerate()

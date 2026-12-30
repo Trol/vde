@@ -172,6 +172,7 @@ fn button_of<M: From<Act> + Clone + 'static>(group: &Group, in_hand: Tool) -> El
     let (icon, name, key) = tools::told(group.shown);
     let is_chosen = group.shown == in_hand;
     let is_grouped = group.members.len() > 1;
+
     let means = match (is_chosen, is_grouped) {
         (false, _) => Some(Act::Use(group.shown)),
         (true, false) => Some(Act::Use(Tool::Select)),
@@ -388,6 +389,7 @@ pub fn options<M: From<Act> + Clone + 'static>(drawing: &Drawing) -> Option<Elem
 
         Tool::Pixelate | Tool::Blur => thicknesses(&brush, ["Fine", "Medium", "Coarse"]),
         Tool::Number | Tool::Highlighter => vec![swatch(&brush, "Colour and thickness")],
+
         Tool::Pen | Tool::Line | Tool::Arrow => {
             vec![swatch(&brush, "Colour and thickness"), line_of(&brush)]
         }
@@ -529,6 +531,7 @@ mod tests {
             opens_the_editor: true,
             is_ready: true,
         };
+
         let shown = |tool| buttons(&tools(&rack, &Drawing::by(&pictures, tool), offered));
         let of = |all: &[(Option<Icon>, Option<Done>, Vec<String>)], icon| {
             all.iter()

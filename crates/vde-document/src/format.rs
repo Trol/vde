@@ -8,7 +8,7 @@ const BIG_MARK: [u8; 2] = [0xfe, 0xff];
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("it is not text: there is an empty byte at {at}")]
     NotText { at: usize },
@@ -74,9 +74,11 @@ impl Ending {
 
                 match (self, has_a_return) {
                     (Self::CrLf, false) => changed.push('\r'),
+
                     (Self::Lf | Self::Cr, true) => {
                         changed.pop();
                     }
+
                     _ => {}
                 }
 
@@ -144,6 +146,7 @@ pub fn encoded(text: &Rope, format: Format, into: &mut impl Write) -> io::Result
 
         match format.encoding {
             Encoding::Utf8 { .. } => bytes.extend_from_slice(chunk.as_bytes()),
+
             Encoding::Utf16 { is_big } => {
                 for unit in chunk.encode_utf16() {
                     bytes.extend_from_slice(&if is_big {

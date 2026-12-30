@@ -76,6 +76,7 @@ impl Seeker {
 pub fn open(path: &Path, environment: &[(&str, String)]) -> Result<()> {
     let (openers, mimes) = (Openers::load(), Mimes::load());
     let mime = mimes.of_a_file(path);
+
     let programs = openers.of(&mime, &mimes);
     let program = programs.first().ok_or_else(|| Error::NothingOpens {
         path: path.to_path_buf(),
@@ -270,6 +271,7 @@ mod tests {
                 ("notes on fields.txt", "Documents"),
             ]
         );
+
         fs::remove_dir_all(home).unwrap();
     }
 
@@ -312,6 +314,7 @@ mod tests {
             })
             .is_empty()
         );
+
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -336,6 +339,7 @@ mod tests {
 
         assert_eq!(found, None);
         assert_eq!(asked.get(), 5);
+
         fs::remove_dir_all(root).unwrap();
     }
 }

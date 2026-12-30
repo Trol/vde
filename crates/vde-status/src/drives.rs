@@ -613,6 +613,7 @@ mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let heard = Arc::new(Mutex::new(String::new()));
         let filesystem = RenamedFilesystem(Arc::clone(&heard));
+
         let server = thread::spawn(move || {
             let served = Builder::unix_stream(theirs)
                 .server(Guid::generate())

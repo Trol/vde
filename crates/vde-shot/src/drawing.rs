@@ -132,6 +132,7 @@ impl Writing {
     fn cursor_at(&self, at: At, fonts: &mut Fonts) -> usize {
         let row = ((at.y - self.at.y) / self.line + 0.5).max(0.0) as usize;
         let lines: Vec<&str> = self.field.text.split('\n').collect();
+
         let row = row.min(lines.len() - 1);
         let start: usize = lines[..row].iter().map(|line| line.len() + 1).sum();
         let line = lines[row];
@@ -184,6 +185,7 @@ impl Drawing {
         const SHORT: f32 = 1080.0;
 
         let Size { width, height } = opened.size;
+
         let by_length = width.max(height) as f32 / LONG;
         let by_breadth = width.min(height) as f32 / SHORT;
 
@@ -240,6 +242,7 @@ impl Drawing {
     fn thing_to_take_at(&self, at: At) -> Option<usize> {
         let board = self.board.as_ref()?;
         let there = board.thing_at(at, self.reach())?;
+
         let is_words = board.thing(there).is_some_and(|thing| thing.is_words());
 
         let is_taken = match self.brush.tool {
@@ -633,6 +636,7 @@ impl Drawing {
         else {
             return;
         };
+
         let changed = board.thing(place).and_then(|thing| {
             let mut brush = thing.brush;
 
@@ -718,6 +722,7 @@ impl Drawing {
         if let Some(writing) = &self.writing {
             let mut fonts = fonts.lock();
             let before = writing.field.before_the_cursor().len() + writing.composing.len();
+
             let caret = writing.place_of(before, &mut fonts);
             let selected = writing
                 .field

@@ -181,6 +181,7 @@ impl OwnSettings {
             }),
         ]);
         let groups = rows.sheet.groups.into_iter().map(Group::view);
+
         let page = Element::column([head].into_iter().chain(groups).collect());
 
         Element::scrolled(
@@ -210,6 +211,7 @@ impl OwnSettings {
             FIXED_FONT => true,
             _ => return None,
         };
+
         let (chosen, fonts) = if is_fixed {
             (
                 own.and_then(|own| own.fixed_font.as_ref()),
@@ -283,6 +285,7 @@ impl<M: From<OwnAsked> + From<Change> + Clone + 'static> Rows<'_, M> {
 
         let own = self.own.own();
         let text = &self.own.settings.text;
+
         let shown = own
             .font
             .as_ref()
@@ -295,6 +298,7 @@ impl<M: From<OwnAsked> + From<Change> + Clone + 'static> Rows<'_, M> {
     pub fn fixed_font(&self, name: &str) -> Row<M> {
         let own = self.own.own();
         let text = &self.own.settings.text;
+
         let shown = own
             .fixed_font
             .as_ref()

@@ -339,6 +339,7 @@ impl Quick {
             .view()
         });
         let tiles: Element<Message> = Part::Pairs(self.tiles(seen)).into();
+
         let parts = [
             block,
             Some(tiles),
@@ -478,6 +479,7 @@ impl Quick {
             })
             .into()
         });
+
         let both: Vec<Element<Message>> = volume.into_iter().chain(brightness).collect();
 
         (!both.is_empty()).then(|| Element::stacked(both))
@@ -556,6 +558,7 @@ fn bluetooth_tile(teeth: &Teeth) -> Element<Message> {
     let joined = teeth
         .state()
         .and_then(|state| state.peers.iter().find(|peer| peer.is_joined));
+
     let about = match teeth.turning().filter(|wanted| *wanted != is_on) {
         Some(true) => "Turning on…".to_owned(),
         Some(false) => "Turning off…".to_owned(),
@@ -583,6 +586,7 @@ fn tunnels_tile(air: &Air) -> Option<Element<Message>> {
     let open = tunnels.iter().find(|tunnel| tunnel.is_open);
     let only = (tunnels.len() == 1).then(|| tunnels.first()).flatten();
     let go = Message::Quick(Asked::Go(Page::Tunnels));
+
     let means = open.or(only).map_or_else(
         || go.clone(),
         |tunnel| Message::Network(network::Asked::Turned(Box::new(tunnel.clone()))),
@@ -604,6 +608,7 @@ fn tunnels_tile(air: &Air) -> Option<Element<Message>> {
 fn listening(sound: Option<&Sound>) -> Option<Element<Message>> {
     let sound = sound?;
     let first = sound.listeners.first()?;
+
     let input = sound
         .inputs
         .iter()
@@ -614,6 +619,7 @@ fn listening(sound: Option<&Sound>) -> Option<Element<Message>> {
         1 => format!("{} and 1 more", first.program),
         _ => format!("{} and {others} more", first.program),
     };
+
     let (icon, text, press) = if input.is_muted {
         (
             Icon::MicrophoneOff,
@@ -831,6 +837,7 @@ mod tests {
                     Part::Boxed(inner) | Part::Footed(inner) | Part::Arriving(_, inner) => {
                         parts(inner, into);
                     }
+
                     _ => {}
                 }
             }

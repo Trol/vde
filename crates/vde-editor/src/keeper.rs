@@ -43,6 +43,7 @@ impl Keeper {
                 for keep in iter::once(first).chain(to_keep.try_iter()) {
                     match keep {
                         Keep::Settings(latest) => editor = Some(latest),
+
                         Keep::Language { path, language } => {
                             let Some(place) = &remembered_at else {
                                 continue;

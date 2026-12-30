@@ -985,6 +985,7 @@ impl<A: App> Face<A> {
 
         self.fields
             .retain(|key, field| !field.is_secret() || seen.contains(key));
+
         let mut keeper = None;
 
         view.each_editor(&mut |editor| {
@@ -1073,6 +1074,7 @@ impl<A: App> Face<A> {
         let wear = self.worn(now);
         let is_covered = self.over.is_some();
         let has_a_dialog = self.dialog.is_some();
+
         let is_behind = is_covered || has_a_dialog;
         let scrolled = match &self.over {
             _ if has_a_dialog => self.scrolled_behind,

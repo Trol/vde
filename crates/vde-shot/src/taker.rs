@@ -221,6 +221,7 @@ impl Taker {
 
     fn say(&self, answer: Option<Answer>, desk: &mut Desk<Message>) {
         self.tell_the_others(&Message::Over);
+
         let _ = self.says.send(answer);
 
         desk.close();
@@ -814,6 +815,7 @@ impl App for Taker {
         let control = |key| Chord::new(Modifiers::CONTROL, key);
         let both = |key| Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, key);
         let new = Command::new;
+
         let mut commands = vec![
             new(Icon::Close, "Back, or take nothing", Message::StepBack).on(plain(Key::Escape)),
             new(Icon::Check, "Take it", Message::Take(How::AsUsual)).on(plain(Key::Enter)),
@@ -886,6 +888,7 @@ fn on_the_screen(area: Rect, picture: Size, screen: widgets::Rect) -> widgets::R
         |at: i32| (screen.x + at as f32 * screen.width / picture.width.max(1) as f32).round();
     let down =
         |at: i32| (screen.y + at as f32 * screen.height / picture.height.max(1) as f32).round();
+
     let (left, top) = (across(area.origin.x), down(area.origin.y));
 
     widgets::Rect::new(
@@ -1002,6 +1005,7 @@ fn draw_the_tag(part: widgets::Rect, screen: widgets::Rect, on: &mut Sketch<'_>,
     let width = on.measure.width_in(widgets::Size::Small, text) + on.of(2.0 * ASIDE);
     let height = on.of(placing::TAG).round();
     let away = on.of(placing::TAG_AWAY);
+
     let above = part.y - height - away;
 
     let (left, top) = if above >= screen.y + away {
@@ -1009,6 +1013,7 @@ fn draw_the_tag(part: widgets::Rect, screen: widgets::Rect, on: &mut Sketch<'_>,
     } else {
         (part.x + away, part.y.max(screen.y) + away)
     };
+
     let at = widgets::Rect::new(
         left.clamp(screen.x, (screen.right() - width).max(screen.x))
             .round(),

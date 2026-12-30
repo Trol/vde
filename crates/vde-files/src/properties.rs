@@ -145,6 +145,7 @@ pub fn dialog(files: &Files) -> Option<Dialog<Message>> {
         shown,
         now: ZonedDateTime::now(),
     };
+
     let body = match told.only() {
         Some(_) if told.is_a_picture() => PICTURE,
         Some(_) if shown.facts.media.is_some() => FILM_OR_MUSIC,
@@ -286,6 +287,7 @@ impl Told<'_> {
 
         let folders = self.all().iter().filter(|one| one.is_folder).count();
         let files = self.all().len() - folders;
+
         let counted = [(folders, "folder"), (files, "file")]
             .into_iter()
             .filter(|(count, _)| *count > 0)
@@ -336,6 +338,7 @@ impl Told<'_> {
             tone: Tone::Faint,
             is_bold: false,
         });
+
         let named = Element::close(vec![title, kind]);
 
         Element::row(vec![self.sign(), named])
@@ -376,6 +379,7 @@ impl Told<'_> {
             draw: Rc::new(move |rect, on| {
                 if several {
                     let (side, apart) = (on.of(SMALL as f32), on.of(4.0));
+
                     let top = rect.y + (rect.height - 2.0 * side - apart) / 2.0;
 
                     for (place, picture) in shown.iter().enumerate() {
@@ -429,6 +433,7 @@ impl Told<'_> {
                         on.of(picture.size.width as f32),
                         on.of(picture.size.height as f32),
                     );
+
                     let at = room.centered(room.width.min(own.width), room.height.min(own.height));
                     let fitted = fitted(at, picture);
 
@@ -482,6 +487,7 @@ impl Told<'_> {
     fn holds(&self) -> Element<Message> {
         let about = &self.files.doing.about;
         let themselves = self.all().iter().filter(|one| one.is_folder).count() as u64;
+
         let folders = about.weight.folders.saturating_sub(themselves);
         let text = format!(
             "{}, {}",
@@ -831,6 +837,7 @@ impl Told<'_> {
                     self.files.dates.time(time)
                 ))
             });
+
             let told = [
                 ("Dimensions", shot.size.map(dimensions)),
                 ("Camera", shot.camera()),
@@ -967,6 +974,7 @@ fn fitted(within: Rect, picture: &Picture) -> Rect {
         picture.size.width.max(1) as f32,
         picture.size.height.max(1) as f32,
     );
+
     let scale = (within.width / width).min(within.height / height);
 
     within.centered((width * scale).round(), (height * scale).round())
@@ -1250,6 +1258,7 @@ mod tests {
 
         while !is_so() {
             assert!(started.elapsed() < Duration::from_secs(10));
+
             thread::sleep(Duration::from_millis(5));
         }
     }
@@ -1288,6 +1297,7 @@ mod tests {
         scratch.file("kept/one", "12345", 0o644);
 
         let mut files = told_about(&scratch.0, &[folder], &["inode/directory"]);
+
         let general = shown(&files);
 
         assert_eq!(general[0], "kept");
@@ -1359,6 +1369,7 @@ mod tests {
 
             [&length[..], kind, body, &[0; 4]].concat()
         };
+
         let png = [
             b"\x89PNG\r\n\x1a\n".to_vec(),
             chunk(b"IHDR", &header),
@@ -1403,6 +1414,7 @@ mod tests {
         std::os::unix::fs::symlink(&file, &link).unwrap();
 
         let mut files = told_about(&scratch.0, &[link], &["text/plain"]);
+
         let details = tab(&mut files, Tab::Details);
 
         assert_eq!(
@@ -1415,6 +1427,7 @@ mod tests {
     fn somebody_elses_file_is_told_without_anything_to_change() {
         let scratch = Scratch::new("theirs");
         let file = scratch.file("kept", "", 0o640);
+
         let mut files = told_about(&scratch.0, std::slice::from_ref(&file), &["text/plain"]);
 
         if getuid().is_root() {
@@ -1458,6 +1471,7 @@ mod tests {
             scratch.file("run", "333", 0o755),
         ];
         let kinds = ["inode/directory", "text/plain", "text/plain", "text/plain"];
+
         let mut files = told_about(&scratch.0, &all, &kinds);
 
         counted(
@@ -1519,6 +1533,7 @@ mod tests {
             scratch.file("one", "", 0o644),
             scratch.file("two", "", 0o600),
         ];
+
         let mut files = told_about(&scratch.0, &all, &["text/plain", "text/plain"]);
 
         ask(&mut files, Asked::Show(Tab::Permissions));
@@ -1543,7 +1558,9 @@ mod tests {
         let Some(other) = other else {
             return;
         };
+
         let mut files = told_about(&scratch.0, std::slice::from_ref(&file), &["text/plain"]);
+
         let name = files.doing.about.groups.of(other.as_raw());
 
         ask(&mut files, Asked::Show(Tab::Permissions));
@@ -1573,6 +1590,7 @@ mod tests {
         let scratch = Scratch::new("inside");
         let folder = scratch.folder("kept", 0o700);
         let inside = scratch.file("kept/one", "", 0o644);
+
         let mut files = told_about(&scratch.0, &[folder], &["inode/directory"]);
 
         ask(&mut files, Asked::ApplyInside);
@@ -1589,6 +1607,7 @@ mod tests {
         let scratch = Scratch::new("opens");
         let file = scratch.file("note.txt", "", 0o644);
         let list = scratch.at("mimeapps.list");
+
         let mut files = told_about(&scratch.0, &[file], &["text/plain"]);
 
         files.openers = Arc::new(openers());
@@ -1626,6 +1645,7 @@ mod tests {
     fn the_count_goes_on_while_it_is_open_and_is_said_to_be_done() {
         let scratch = Scratch::new("count");
         let folder = scratch.folder("kept", 0o755);
+
         let mut files = told_about(&scratch.0, &[folder], &["inode/directory"]);
         let so_far = Weight {
             files: 1284,

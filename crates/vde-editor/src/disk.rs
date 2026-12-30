@@ -50,14 +50,17 @@ pub fn read(path: &Path) -> Result<Held, Unread> {
         .read(true)
         .custom_flags(OFlags::NONBLOCK.bits() as i32)
         .open(path);
+
     let file = match opened {
         Ok(file) => file,
+
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(Held {
                 real,
                 ..Held::default()
             });
         }
+
         Err(error) => return Err(Unread::Read(error)),
     };
     let about = file.metadata().map_err(Unread::Read)?;
@@ -166,6 +169,7 @@ mod tests {
         write(&path, &held.text, held.format, Some(held.stamp)).unwrap();
 
         assert_eq!(fs::read(&path).unwrap(), bytes);
+
         fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -185,6 +189,7 @@ mod tests {
         ));
         assert!(matches!(read(&folder), Err(Unread::NotAFile)));
         assert!(matches!(read("/dev/zero".as_ref()), Err(Unread::NotAFile)));
+
         fs::remove_dir_all(&folder).unwrap();
     }
 }

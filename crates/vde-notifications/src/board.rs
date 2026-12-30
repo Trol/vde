@@ -207,6 +207,7 @@ impl Board {
             .notices
             .iter()
             .any(|shown| shown.notice.id == id && shown.rests.is_some());
+
         let mut shown = Shown {
             notice,
             ends,

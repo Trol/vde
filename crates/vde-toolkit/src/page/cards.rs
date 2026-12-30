@@ -41,6 +41,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let before = self.on.of(BEFORE_THE_STRIP);
         let width = (rect.width - before - self.on.of(AFTER_THE_STRIP)).max(1.0);
         let height = tall(inner, width, self.on.measure).min(rect.height);
+
         let within = Rect {
             x: rect.x + before,
             y: (rect.y + (rect.height - height) / 2.0).round(),
@@ -66,6 +67,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let is_pointed = can_be_pressed && self.is_pointed(rect);
         let is_held = is_pointed && self.look.held == Some(who);
         let radius = self.on.of(if is_small { ROUND_QUIET } else { ROUND_BARE });
+
         let over = if self.behind == wear.raised || is_held {
             wear.lifted
         } else {

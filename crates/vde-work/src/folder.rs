@@ -112,6 +112,7 @@ impl Entry {
                 .then_with(|| self.name.cmp(&other.name))
         };
         let weighs = |entry: &Self| if entry.is_folder { 0 } else { entry.size };
+
         let order = match by.sorted {
             Sorted::Name => named(),
             Sorted::Size => weighs(self).cmp(&weighs(other)).then_with(named),

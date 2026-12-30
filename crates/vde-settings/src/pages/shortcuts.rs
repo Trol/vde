@@ -313,6 +313,7 @@ fn own(keys: &Bindings, app: &SettingsApp) -> Vec<Row> {
     let SettingsApp {
         shortcuts, faces, ..
     } = app;
+
     let row = |command: &str, before: Option<Chord>| {
         let name = shortcuts.name_of(command);
         let about = if before.is_some() {

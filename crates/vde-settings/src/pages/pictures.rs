@@ -173,6 +173,7 @@ fn tool_row(tool: Marking, shown: &[Marking]) -> Row {
             }),
         )
     };
+
     let switch = Element::setting(
         name,
         "",

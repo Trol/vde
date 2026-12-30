@@ -98,6 +98,7 @@ impl Status {
 
             Element::Sign(Sign { text, ..sign }).told(told)
         };
+
         let of_the_screens = [film, lit].into_iter().flatten().map(told);
         let missed = missed.map(|missed| told(missed).raises(missed::NAME));
 
@@ -158,6 +159,7 @@ impl Status {
     fn sign_of_the_listener(&self) -> Option<Element<Message>> {
         let sound = self.sound.as_ref()?;
         let listener = sound.listeners.first()?;
+
         let is_muted = sound
             .inputs
             .iter()
@@ -180,6 +182,7 @@ impl Status {
                 format!("{} is using the microphone", listener.program),
             )
         };
+
         let sign = Element::Sign(sign).told(told);
         let sign = if is_muted {
             sign

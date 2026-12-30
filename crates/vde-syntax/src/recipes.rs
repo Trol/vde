@@ -80,12 +80,15 @@ fn expansion(cursor: &mut Cursor<'_>) {
         Some(b'(') => (b'(', b')'),
         Some(b'{') => (b'{', b'}'),
         Some(b'$') => return cursor.paint_next(2, Kind::Escape),
+
         Some(b'@' | b'<' | b'^' | b'?' | b'*' | b'+' | b'|' | b'%') => {
             return cursor.paint_next(2, Kind::Constant);
         }
+
         _ => return variable(cursor),
     };
     let mut depth = 0;
+
     let end = cursor.rest().bytes().skip(2).position(|byte| {
         if byte == opener {
             depth += 1;

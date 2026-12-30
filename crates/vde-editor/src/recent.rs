@@ -114,6 +114,7 @@ pub fn lately(place: &Path) -> Vec<Lately> {
         accent: Some(settings.accent_on_dark()),
     };
     let mut shelf = Shelf::default();
+
     let icons = shelf.icons(&dress);
 
     Recent::load_from(place)
@@ -242,6 +243,7 @@ mod tests {
             fs::metadata(&place).unwrap().permissions().mode() & 0o777,
             0o600
         );
+
         fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -258,6 +260,7 @@ mod tests {
         fs::remove_file(folder.join("goes")).unwrap();
 
         assert_eq!(there(&recent), ["stays"]);
+
         fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -269,6 +272,7 @@ mod tests {
             .to_zoned_datetime(TimeZone::UTC)
             .unwrap();
         let dates = Dates::default();
+
         let told = |year, month, day| {
             let then = date(year, month, day)
                 .at(14, 20, 0, 0)
