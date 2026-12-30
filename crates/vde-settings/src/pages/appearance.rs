@@ -191,6 +191,7 @@ impl Packs {
                     theme: Some(theme.clone()),
                     folders: folders.clone(),
                     is_on_dark,
+                    accent: None,
                 });
                 let pictures = NAMES
                     .iter()

@@ -9,6 +9,7 @@ use crate::{
     entry::{Entry, Group, Kind, Person},
     folders::of_data,
     mimes::FOLDER,
+    own_icons,
 };
 
 pub(crate) const ENDING: &str = ".desktop";
@@ -30,7 +31,7 @@ const OWN: [Own; 4] = [
         program: "vde-editor",
         name: "Text Editor",
         about: "Text Editor",
-        icon: "accessories-text-editor",
+        icon: own_icons::EDITOR,
         kind: Kind::Writing,
         group: Group::Tools,
         opens: &["text/plain", "application/x-zerosize"],
@@ -40,7 +41,7 @@ const OWN: [Own; 4] = [
         program: "vde-files",
         name: "Files",
         about: "File Manager",
-        icon: "folder",
+        icon: own_icons::FILES,
         kind: Kind::Files,
         group: Group::System,
         opens: &[FOLDER],
@@ -50,7 +51,7 @@ const OWN: [Own; 4] = [
         program: "vde-settings",
         name: "Settings",
         about: "Desktop Settings",
-        icon: "preferences-system",
+        icon: own_icons::SETTINGS,
         kind: Kind::Settings,
         group: Group::System,
         opens: &[],
@@ -60,7 +61,7 @@ const OWN: [Own; 4] = [
         program: MARKS_PICTURES,
         name: "Screenshot",
         about: "Pictures of the Screen",
-        icon: "accessories-screenshot",
+        icon: own_icons::SHOT,
         kind: Kind::Other,
         group: Group::Pictures,
         opens: &["image/png", "image/jpeg", "image/webp", "image/svg+xml"],

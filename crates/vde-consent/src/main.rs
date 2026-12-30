@@ -299,6 +299,7 @@ fn dress_of(settings: &Settings) -> Dress {
         theme: settings.icons.theme.clone(),
         folders: settings.folders(),
         is_on_dark: settings.appearance == Appearance::Dark,
+        accent: Some(settings.accent_on_dark()),
     }
 }
 

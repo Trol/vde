@@ -6,6 +6,7 @@ mod folders;
 mod icons;
 mod mimes;
 mod openers;
+pub mod own_icons;
 mod programs;
 mod used;
 

@@ -111,6 +111,7 @@ pub fn lately(place: &Path) -> Vec<Lately> {
         theme: settings.icons.theme.clone(),
         folders: None,
         is_on_dark: settings.appearance == Appearance::Dark,
+        accent: Some(settings.accent_on_dark()),
     };
     let mut shelf = Shelf::default();
     let icons = shelf.icons(&dress);

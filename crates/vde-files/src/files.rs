@@ -42,7 +42,7 @@ use crate::{
     sizes, view,
 };
 
-const ICON: &str = "folder";
+const ICON: &str = vde_programs::own_icons::FILES;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Arranging {
@@ -855,7 +855,7 @@ impl App for Files {
     }
 
     fn icon(&self) -> Option<Picture> {
-        const SIDE: u32 = 64;
+        const SIDE: u32 = 32;
 
         self.pictures.of(Wanted::Icon {
             name: ICON.to_owned(),
@@ -921,6 +921,7 @@ impl App for Files {
             theme: settings.icons.theme.clone(),
             folders: settings.folders(),
             is_on_dark: settings.appearance == Appearance::Dark,
+            accent: Some(settings.accent_on_dark()),
         });
         self.own.settled(settings);
         self.text = settings.text_of(&vde_toolkit::own_name()).share() as f32;

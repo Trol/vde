@@ -7,7 +7,7 @@ use std::{
 };
 
 use vde_core::{Chord, Key, Modifiers, Picture, Rect, Rgb, Size};
-use vde_programs::Dress;
+use vde_programs::{Dress, own_icons};
 use vde_toolkit::{
     About, Afloat, App, Canvas, Command, Desk, Element, Frame, Leaf, Pen, Stroke, Tone, Written,
     config::{Afterwards, Pictures, Settings},
@@ -505,8 +505,7 @@ impl App for Editor {
     }
 
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
-        const NAME: &str = "accessories-screenshot";
-        const SIDE: u32 = 64;
+        const SIDE: u32 = 32;
         const BIG_SIDE: u32 = 96;
 
         if self.has_asked_for_the_icon {
@@ -520,12 +519,13 @@ impl App for Editor {
             theme: settings.icons.theme.clone(),
             folders: None,
             is_on_dark: settings.appearance == Appearance::Dark,
+            accent: Some(settings.accent_on_dark()),
         };
 
         thread::spawn(move || {
             post.send(Message::Icons(
-                vde_programs::icon_of(NAME, &dress, SIDE),
-                vde_programs::icon_of(NAME, &dress, BIG_SIDE),
+                vde_programs::icon_of(own_icons::SHOT, &dress, SIDE),
+                vde_programs::icon_of(own_icons::SHOT, &dress, BIG_SIDE),
             ))
         });
     }

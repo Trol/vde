@@ -46,6 +46,14 @@ const PLACES: [(&str, &str); 12] = [
     ("packaging/vde-session.target", "usr/lib/systemd/user"),
 ];
 
+const HAVE_ICONS: [&str; 4] = ["vde-editor", "vde-files", "vde-settings", "vde-shot"];
+const SIZES_OF_ICONS: [(&str, &str); 4] = [
+    ("", "scalable"),
+    ("-16", "16x16"),
+    ("-24", "24x24"),
+    ("-32", "32x32"),
+];
+
 pub fn packed(into: Option<&str>) -> Result<()> {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let into = into.map_or_else(|| workspace.join("target/pack"), PathBuf::from);
@@ -71,6 +79,12 @@ fn all_put(workspace: &Path, into: &Path) -> Result<()> {
         put(&workspace.join(file), &into.join(place), IS_READ)?;
     }
 
+    for (icon, name, place) in icons() {
+        let file = workspace.join(icon);
+
+        put_as(&file, &into.join(place), &name, IS_READ)?;
+    }
+
     let session = into.join(SESSION);
     let failed = |source| Error::Write {
         path: session.clone(),
@@ -87,8 +101,26 @@ fn all_put(workspace: &Path, into: &Path) -> Result<()> {
     symlink("../lib/vde/vde-session", &session).map_err(failed)
 }
 
+fn icons() -> impl Iterator<Item = (String, String, String)> {
+    HAVE_ICONS.into_iter().flat_map(|name| {
+        SIZES_OF_ICONS.into_iter().map(move |(size, folder)| {
+            (
+                format!("crates/vde-programs/assets/own/{name}{size}.svg"),
+                format!("{name}.svg"),
+                format!("usr/share/icons/hicolor/{folder}/apps"),
+            )
+        })
+    })
+}
+
 fn put(file: &Path, folder: &Path, mode: u32) -> Result<()> {
-    let path = folder.join(file.file_name().unwrap_or_default());
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+
+    put_as(file, folder, &name, mode)
+}
+
+fn put_as(file: &Path, folder: &Path, name: &str, mode: u32) -> Result<()> {
+    let path = folder.join(name);
     let failed = |source| Error::Write {
         path: path.clone(),
         source,
@@ -107,7 +139,7 @@ fn put(file: &Path, folder: &Path, mode: u32) -> Result<()> {
 mod tests {
     use std::{collections::BTreeSet, fs, path::Path};
 
-    use super::{PLACES, PROGRAMS};
+    use super::{PLACES, PROGRAMS, icons};
 
     #[test]
     fn every_program_that_does_something_is_packed() {
@@ -131,6 +163,10 @@ mod tests {
 
         for (file, _) in PLACES {
             assert!(workspace.join(file).is_file(), "{file}");
+        }
+
+        for (icon, ..) in icons() {
+            assert!(workspace.join(&icon).is_file(), "{icon}");
         }
     }
 }

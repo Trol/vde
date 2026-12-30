@@ -19,7 +19,7 @@ use vde_config::{
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Chord, Picture, Size};
 use vde_dates::Place;
-use vde_programs::Dress;
+use vde_programs::{Dress, own_icons};
 use vde_status::{Battery, Leaving, PowerProfiles, Profiles, has_a_lid};
 use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
@@ -224,8 +224,7 @@ impl SettingsApp {
     }
 
     fn look_for_the_icons(&mut self, desk: &Desk<Message>) {
-        const NAME: &str = "preferences-system";
-        const SIDE: u32 = 64;
+        const SIDE: u32 = 32;
         const BIG_SIDE: u32 = 96;
 
         let post = desk.post();
@@ -233,14 +232,15 @@ impl SettingsApp {
             theme: self.settings.icons.theme.clone(),
             folders: None,
             is_on_dark: self.settings.appearance == Appearance::Dark,
+            accent: Some(self.settings.accent_on_dark()),
         };
 
         self.faces = Faces::painted_in(dress.clone(), desk.post());
 
         thread::spawn(move || {
             post.send(Message::Icons(
-                vde_programs::icon_of(NAME, &dress, SIDE),
-                vde_programs::icon_of(NAME, &dress, BIG_SIDE),
+                vde_programs::icon_of(own_icons::SETTINGS, &dress, SIDE),
+                vde_programs::icon_of(own_icons::SETTINGS, &dress, BIG_SIDE),
             ))
         });
     }

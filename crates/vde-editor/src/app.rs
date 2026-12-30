@@ -8,7 +8,7 @@ use std::{
 
 use jiff::Timestamp;
 use vde_core::{Chord, Key, Modifiers, Picture, Size};
-use vde_programs::Dress;
+use vde_programs::{Dress, own_icons};
 use vde_toolkit::{
     About, App, Command, Desk, Element, Leaf, OwnAsked, OwnSettings, Post, TabAsked, TitleButton,
     Tone,
@@ -1533,8 +1533,7 @@ impl App for Editor {
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
-        const ICON: &str = "accessories-text-editor";
-        const SIDE: u32 = 64;
+        const SIDE: u32 = 32;
         const BIG_SIDE: u32 = 96;
 
         let (changed, found, failed, drawn) = (desk.post(), desk.post(), desk.post(), desk.post());
@@ -1558,11 +1557,12 @@ impl App for Editor {
                 theme: settings.icons.theme.clone(),
                 folders: None,
                 is_on_dark: settings.appearance == Appearance::Dark,
+                accent: Some(settings.accent_on_dark()),
             };
 
             drawn.send(Message::Drawn(
-                vde_programs::icon_of(ICON, &dress, SIDE),
-                vde_programs::icon_of(ICON, &dress, BIG_SIDE),
+                vde_programs::icon_of(own_icons::EDITOR, &dress, SIDE),
+                vde_programs::icon_of(own_icons::EDITOR, &dress, BIG_SIDE),
             ))
         });
 

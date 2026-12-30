@@ -5,9 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use vde_core::{Picture, Pixels, Size};
+use vde_core::{Picture, Pixels, Rgb, Size};
 
-use crate::folders::of_data;
+use crate::{folders::of_data, own_icons};
 
 const KINDS: [&str; 3] = ["svg", "png", "webp"];
 const FALLBACK: &str = "hicolor";
@@ -35,6 +35,7 @@ struct Theme {
 #[derive(Debug, Default)]
 pub struct Icons {
     is_on_dark: bool,
+    accent: Option<Rgb>,
     folders: Option<String>,
     themes: Vec<Theme>,
     drawn: HashMap<(String, u32), Option<Picture>>,
@@ -46,6 +47,7 @@ pub struct Dress {
     pub theme: Option<String>,
     pub folders: Option<String>,
     pub is_on_dark: bool,
+    pub accent: Option<Rgb>,
 }
 
 #[derive(Debug, Default)]
@@ -64,7 +66,7 @@ impl Shelf {
         );
         let (_, icons) = self.kept.insert((dress.clone(), icons));
 
-        icons.colour_folders(dress.folders.as_deref());
+        icons.colour(dress.folders.as_deref(), dress.accent);
         icons
     }
 }
@@ -144,15 +146,17 @@ impl Icons {
         Self {
             themes,
             is_on_dark,
+            accent: None,
             folders: None,
             drawn: HashMap::new(),
             order: VecDeque::new(),
         }
     }
 
-    fn colour_folders(&mut self, colour: Option<&str>) {
-        if self.folders.as_deref() != colour {
-            self.folders = colour.map(str::to_owned);
+    fn colour(&mut self, folders: Option<&str>, accent: Option<Rgb>) {
+        if self.folders.as_deref() != folders || self.accent != accent {
+            self.folders = folders.map(str::to_owned);
+            self.accent = accent;
             self.drawn.clear();
             self.order.clear();
         }
@@ -212,9 +216,10 @@ impl Icons {
             return known.clone();
         }
 
-        let drawn = self
-            .find(name, size)
-            .and_then(|path| picture_of(&path, size));
+        let drawn = own_icons::drawn(name, size, self.accent).or_else(|| {
+            self.find(name, size)
+                .and_then(|path| picture_of(&path, size))
+        });
 
         if self.drawn.len() >= MOST_DRAWN
             && let Some(oldest) = self.order.pop_front()
@@ -770,7 +775,7 @@ Type=Scalable
 
         let mut icons = Icons::within(std::slice::from_ref(&folder.0), &[], None, true);
 
-        icons.colour_folders(Some("violet"));
+        icons.colour(Some("violet"), None);
 
         let found = |icons: &Icons, name: &str| {
             icons
@@ -795,7 +800,7 @@ Type=Scalable
             assert_eq!(found(&icons, name).as_deref(), Some(known_as), "{name}");
         }
 
-        icons.colour_folders(None);
+        icons.colour(None, None);
 
         assert_eq!(found(&icons, "folder").as_deref(), Some("folder"));
     }

@@ -524,6 +524,10 @@ impl Settings {
         }
     }
 
+    pub fn accent_on_dark(&self) -> Rgb {
+        self.theme_in(Appearance::Dark).accent
+    }
+
     pub fn folders(&self) -> Option<String> {
         match self.icons.folders.as_str() {
             Icons::AS_THE_ACCENT => Some(folders_like(self.theme().accent).to_lowercase()),
