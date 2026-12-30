@@ -8,6 +8,7 @@ license.workspace = true
 jiff.workspace = true
 rustix.workspace = true
 thiserror.workspace = true
+vde-connections.workspace = true
 vde-core.workspace = true
 vde-programs.workspace = true
 vde-status.workspace = true

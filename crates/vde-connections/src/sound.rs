@@ -1,24 +1,50 @@
 use std::rc::Rc;
 
 use vde_core::Picture;
-use vde_status::{Device, Of, Player, Sound};
+use vde_status::{Device, Mixer, Of, Player, Sound};
 use vde_toolkit::{
     Element, Item, Leaf, Text, Tone,
     widgets::{Icon, Number, Size},
 };
 
-use crate::Message;
-
 pub const NAME: &str = "sound";
 const FULL: f32 = 1.0;
 
-pub fn leaf(
+#[derive(Clone, Copy, Debug)]
+pub enum Asked {
+    Choose(Of),
+    Mute(Of),
+    Put(Of, f32),
+}
+
+impl Asked {
+    pub fn of(self, mixer: &Mixer) {
+        match self {
+            Self::Choose(of) => mixer.choose(of),
+            Self::Mute(of) => mixer.mute_or_not(of),
+            Self::Put(of, share) => mixer.put(of, share),
+        }
+    }
+}
+
+pub fn leaf<M: Clone + From<Asked> + 'static>(
     sound: Option<&Sound>,
     picture_of: impl Fn(&Player) -> Option<Picture>,
-) -> Leaf<Message> {
+) -> Leaf<M> {
     const WIDE: f32 = 360.0;
     const TALLEST: f32 = 560.0;
 
+    Leaf {
+        view: view(sound, picture_of),
+        wide: WIDE,
+        tallest: TALLEST,
+    }
+}
+
+pub fn view<M: Clone + From<Asked> + 'static>(
+    sound: Option<&Sound>,
+    picture_of: impl Fn(&Player) -> Option<Picture>,
+) -> Element<M> {
     let mut parts = Vec::new();
 
     if let Some(sound) = sound {
@@ -37,11 +63,7 @@ pub fn leaf(
         parts.push(Element::toned("No sound server is running", Tone::Faint));
     }
 
-    Leaf {
-        view: Element::column(parts),
-        wide: WIDE,
-        tallest: TALLEST,
-    }
+    Element::column(parts)
 }
 
 pub fn icon_of(share: f32, is_muted: bool) -> Icon {
@@ -54,12 +76,12 @@ pub fn icon_of(share: f32, is_muted: bool) -> Icon {
     }
 }
 
-fn devices(
+fn devices<M: Clone + From<Asked> + 'static>(
     name: &str,
     devices: &[Device],
     of: impl Fn(u32) -> Of,
     is_first: bool,
-) -> Vec<Element<Message>> {
+) -> Vec<Element<M>> {
     let Some(chosen) = devices.iter().find(|device| device.is_chosen) else {
         return Vec::new();
     };
@@ -83,7 +105,7 @@ fn devices(
                         tone: Tone::Plain,
                         about: String::new(),
                         is_chosen: device.is_chosen,
-                        means: Some(Message::ChooseSound(of(device.index))),
+                        means: Some(M::from(Asked::Choose(of(device.index)))),
                         menu: None,
                     })
                 })
@@ -97,7 +119,10 @@ fn devices(
     parts
 }
 
-fn of_a_player(player: &Player, picture: Option<Picture>) -> [Element<Message>; 2] {
+fn of_a_player<M: Clone + From<Asked> + 'static>(
+    player: &Player,
+    picture: Option<Picture>,
+) -> [Element<M>; 2] {
     const SIDE: f32 = 20.0;
 
     let what = if player.about == player.program {
@@ -120,7 +145,7 @@ fn of_a_player(player: &Player, picture: Option<Picture>) -> [Element<Message>; 
     ]
 }
 
-fn slider(of: Of, share: f32, is_muted: bool) -> Element<Message> {
+fn slider<M: Clone + From<Asked> + 'static>(of: Of, share: f32, is_muted: bool) -> Element<M> {
     let number = Number {
         value: f64::from(share.clamp(0.0, FULL)),
         least: 0.0,
@@ -131,18 +156,18 @@ fn slider(of: Of, share: f32, is_muted: bool) -> Element<Message> {
         is_slid: true,
         is_said_at_the_end: false,
     };
-    let mute = Element::icon(icon_of(share, is_muted), Some(Message::Mute(of)));
+    let mute = Element::icon(icon_of(share, is_muted), Some(M::from(Asked::Mute(of))));
 
     Element::row(vec![
         mute.told(if is_muted { "Make it heard" } else { "Mute" }),
         Element::Slider(
             number,
-            Rc::new(move |share| Message::PutSound(of, share as f32)),
+            Rc::new(move |share| M::from(Asked::Put(of, share as f32))),
         ),
     ])
 }
 
-pub fn heading(name: &str) -> Element<Message> {
+pub fn heading<M>(name: &str) -> Element<M> {
     Element::Text(Text {
         text: name.to_owned(),
         size: Size::Small,

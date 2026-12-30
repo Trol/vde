@@ -1,12 +1,9 @@
-mod bluetooth;
 mod calendar;
 mod error;
 mod faces;
 mod hung;
 mod knobs;
 mod missed;
-mod network;
-mod sound;
 mod stacks;
 mod start;
 mod status;
@@ -14,6 +11,11 @@ mod status;
 use std::{process::ExitCode, rc::Rc, thread};
 
 use jiff::ZonedDateTime;
+use vde_connections::{
+    bluetooth::{self, Teeth},
+    network::{self, Air},
+    sound,
+};
 use vde_core::Edge;
 use vde_programs::Entry as Program;
 use vde_status::{Clock, Leaving, Mixer, Moment, Of, Play, Sound};
@@ -26,14 +28,12 @@ use vde_toolkit::{
 };
 
 use crate::{
-    bluetooth::Teeth,
     calendar::Calendar,
     error::{Error, Result},
     faces::{Faces, Found, Known},
     hung::Hung,
     knobs::Turning,
     missed::Basket,
-    network::Air,
     stacks::{Belongs, Stack, stacks},
     start::{Asked, Ending, Start},
     status::{News, Status},
@@ -86,10 +86,26 @@ enum Message {
     Quiet(bool),
     TurnTheCalendar(i32),
     Knob(Knob),
-    Mute(Of),
-    PutSound(Of, f32),
-    ChooseSound(Of),
+    Sound(sound::Asked),
     Turned(i32),
+}
+
+impl From<network::Asked> for Message {
+    fn from(asked: network::Asked) -> Self {
+        Self::Network(asked)
+    }
+}
+
+impl From<bluetooth::Asked> for Message {
+    fn from(asked: bluetooth::Asked) -> Self {
+        Self::Bluetooth(asked)
+    }
+}
+
+impl From<sound::Asked> for Message {
+    fn from(asked: sound::Asked) -> Self {
+        Self::Sound(asked)
+    }
 }
 
 impl Belongs for OpenWindow {
@@ -258,9 +274,7 @@ impl App for Panel {
 
             Message::Knob(knob) => self.turn(knob),
             Message::Network(asked) => self.air.take(asked, &desk.post()),
-            Message::Mute(of) => self.mix(|mixer| mixer.mute_or_not(of)),
-            Message::PutSound(of, share) => self.mix(|mixer| mixer.put(of, share)),
-            Message::ChooseSound(of) => self.mix(|mixer| mixer.choose(of)),
+            Message::Sound(asked) => self.mix(|mixer| asked.of(mixer)),
             Message::Turned(down) => self.status.turn_the_sound(down),
             Message::OpenTheMenu => desk.raise(start::NAME),
             Message::Failed(why) => desk.say(why),

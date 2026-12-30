@@ -48,7 +48,6 @@ seen answer sooner goes first.
 
 - [S] The ports and profiles of a sound card, such as headphones and what is plugged in by HDMI, to choose from.
 - [S] Hidden wireless networks, and those that ask for an account.
-- [M] The same as pages of `vde-settings`.
 - [S] Networks where no NetworkManager runs.
 - [S] What is pinned to the panel put in another order by dragging it.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.

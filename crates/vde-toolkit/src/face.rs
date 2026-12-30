@@ -89,6 +89,8 @@ pub struct Face<A: App> {
     chrome: Option<Chrome>,
     room: Room,
     panel: Option<Panel>,
+    section: Option<usize>,
+    chapter: Option<Rect>,
     over: Option<Over<A::Message>>,
     menus: u64,
     menu_of: Option<u64>,
@@ -155,6 +157,8 @@ impl<A: App> Face<A> {
             chrome: None,
             room: Room::within(None, window, window),
             panel: None,
+            section: None,
+            chapter: None,
             over: None,
             menus: 0,
             menu_of: None,
@@ -563,10 +567,48 @@ impl<A: App> Face<A> {
         self.was_there = there;
     }
 
+    fn turn_to_the_section(&mut self, now: Instant) {
+        let open = self.with_the_panel(|panel, around| panel.room_of_the_section(around));
+
+        let Some(open) = open else {
+            return;
+        };
+        let section = open.map(|(section, _)| section);
+
+        if section != self.section {
+            self.section = section;
+            self.scrolled = 0.0;
+            self.focused = None;
+            self.speed = None;
+            self.app.section_turned(section, &mut self.desk);
+            self.take_back(now);
+        }
+
+        let view = section.and_then(|section| self.app.view_of_the_section(section));
+
+        self.chapter = open.map(|(_, room)| room).filter(|_| view.is_some());
+        self.view = view.unwrap_or(Element::Spread);
+    }
+
+    pub(super) fn is_on_the_panel(&self) -> bool {
+        let is_in_the_chapter = || {
+            self.pointed
+                .zip(self.chapter)
+                .is_some_and(|((x, y), chapter)| chapter.holds(x, y))
+        };
+
+        self.is_a_book() && !is_in_the_chapter()
+    }
+
+    pub(super) const fn is_typing_into_the_panel(&self) -> bool {
+        self.chapter.is_none() || self.focused.is_none()
+    }
+
     fn sketch(&mut self, now: Instant) {
-        self.is_stale = false;
         self.lay_out();
+        self.turn_to_the_section(now);
         self.take_the_fields();
+        self.is_stale = false;
 
         let wear = self.worn(now);
         let is_covered = self.over.is_some();
@@ -597,13 +639,21 @@ impl<A: App> Face<A> {
                 },
                 &mut on,
             );
+        }
+
+        let sheet = if self.is_a_book() {
+            self.chapter.map(|chapter| (chapter, (0.0, 0.0)))
         } else {
+            Some((self.room.body, around(self.app.place())))
+        };
+
+        if let Some((sheet, around)) = sheet {
             let page = Page::drawn(
                 &self.view,
-                self.room.body,
+                sheet,
                 scrolled,
                 &Look {
-                    around: around(self.app.place()),
+                    around,
                     is_in_the_middle: matches!(
                         self.app.place(),
                         Place::Panel {
@@ -633,6 +683,8 @@ impl<A: App> Face<A> {
                     return;
                 }
             }
+        } else if !self.has_a_leaf() {
+            self.page = Page::default();
         }
 
         if let Place::Panel { edge, .. } = self.app.place() {

@@ -2415,6 +2415,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-connections"
+version = "0.1.0"
+dependencies = [
+ "vde-core",
+ "vde-status",
+ "vde-toolkit",
+]
+
+[[package]]
 name = "vde-consent"
 version = "0.1.0"
 dependencies = [
@@ -2556,6 +2565,7 @@ dependencies = [
  "jiff",
  "rustix",
  "thiserror 2.0.27",
+ "vde-connections",
  "vde-core",
  "vde-programs",
  "vde-status",
@@ -2653,8 +2663,10 @@ version = "0.1.0"
 dependencies = [
  "thiserror 2.0.27",
  "vde-config",
+ "vde-connections",
  "vde-core",
  "vde-programs",
+ "vde-status",
  "vde-theme",
  "vde-toolkit",
 ]

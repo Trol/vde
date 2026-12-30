@@ -1,9 +1,10 @@
 use jiff::{Timestamp, ZonedDateTime};
+use vde_connections::sound::heading;
 use vde_core::{Picture, Pixels, Size};
 use vde_status::{Image, Missed, Notice, Notices};
 use vde_toolkit::{Element, Leaf, Post, Sign, Text, Tone, widgets::Icon};
 
-use crate::{Message, sound::heading};
+use crate::Message;
 
 pub const NAME: &str = "missed";
 

@@ -5,6 +5,7 @@ members = [
     "crates/vde-color",
     "crates/vde-compositor",
     "crates/vde-config",
+    "crates/vde-connections",
     "crates/vde-consent",
     "crates/vde-core",
     "crates/vde-dm",
@@ -102,6 +103,7 @@ unicode-script = { version = "0.5.9", default-features = false }
 unicode-width = { version = "0.2.3", default-features = false }
 vde-color = { version = "0.1.0", path = "crates/vde-color" }
 vde-config = { version = "0.1.0", path = "crates/vde-config" }
+vde-connections = { version = "0.1.0", path = "crates/vde-connections" }
 vde-core = { version = "0.1.0", path = "crates/vde-core" }
 vde-edid = { version = "0.1.0", path = "crates/vde-edid" }
 vde-input = { version = "0.1.0", path = "crates/vde-input" }

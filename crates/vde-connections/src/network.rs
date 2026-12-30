@@ -12,7 +12,7 @@ use vde_toolkit::{
     widgets::{Entry, Icon},
 };
 
-use crate::{Message, sound::heading};
+use crate::sound::heading;
 
 pub const NAME: &str = "network";
 
@@ -48,12 +48,12 @@ pub struct Air {
 }
 
 impl Air {
-    pub fn begin(&mut self, post: &Post<Message>) {
+    pub fn begin<M: From<Asked> + Send + 'static>(&mut self, post: &Post<M>) {
         let (is_open, post) = (Arc::new(AtomicBool::new(true)), post.clone());
 
         self.is_open = Arc::clone(&is_open);
         Around::watched(move |around| {
-            is_open.load(Ordering::Relaxed) && post.send(Message::Network(Asked::Heard(around)))
+            is_open.load(Ordering::Relaxed) && post.send(M::from(Asked::Heard(around)))
         });
     }
 
@@ -64,7 +64,7 @@ impl Air {
         self.failed = None;
     }
 
-    pub fn take(&mut self, asked: Asked, post: &Post<Message>) {
+    pub fn take<M: From<Asked> + Send + 'static>(&mut self, asked: Asked, post: &Post<M>) {
         match asked {
             Asked::Heard(around) => self.around = around,
             Asked::Turn(is_on) => Around::turn(is_on),
@@ -109,7 +109,12 @@ impl Air {
         self.asks = nearby;
     }
 
-    fn join(&mut self, nearby: Nearby, password: Option<String>, post: &Post<Message>) {
+    fn join<M: From<Asked> + Send + 'static>(
+        &mut self,
+        nearby: Nearby,
+        password: Option<String>,
+        post: &Post<M>,
+    ) {
         let post = post.clone();
 
         self.ask_for(None);
@@ -121,15 +126,23 @@ impl Air {
                 Err(why) => Ending::Failed(why.to_string()),
             };
 
-            post.send(Message::Network(Asked::Ended(ending)));
+            post.send(M::from(Asked::Ended(ending)));
         });
     }
 
-    pub fn leaf(&self, network: Option<&Network>) -> Leaf<Message> {
+    pub fn leaf<M: Clone + From<Asked> + 'static>(&self, network: Option<&Network>) -> Leaf<M> {
         const WIDE: f32 = 340.0;
         const TALLEST: f32 = 560.0;
 
-        let mut parts = vec![heading("Network"), joined(network)];
+        Leaf {
+            view: Element::column(vec![heading("Network"), self.view(network)]),
+            wide: WIDE,
+            tallest: TALLEST,
+        }
+    }
+
+    pub fn view<M: Clone + From<Asked> + 'static>(&self, network: Option<&Network>) -> Element<M> {
+        let mut parts = vec![joined(network)];
 
         if let Some(around) = &self.around {
             if around.has_an_antenna {
@@ -137,7 +150,7 @@ impl Air {
                 parts.push(Element::switch(
                     "Wi-Fi",
                     around.is_on,
-                    Message::Network(Asked::Turn(!around.is_on)),
+                    M::from(Asked::Turn(!around.is_on)),
                 ));
             }
 
@@ -158,20 +171,16 @@ impl Air {
                     Element::switch(
                         &tunnel.name,
                         tunnel.is_open,
-                        Message::Network(Asked::Turned(Box::new(tunnel.clone()))),
+                        M::from(Asked::Turned(Box::new(tunnel.clone()))),
                     )
                 }));
             }
         }
 
-        Leaf {
-            view: Element::column(parts),
-            wide: WIDE,
-            tallest: TALLEST,
-        }
+        Element::column(parts)
     }
 
-    fn networks(&self, networks: &[Nearby]) -> Element<Message> {
+    fn networks<M: Clone + From<Asked> + 'static>(&self, networks: &[Nearby]) -> Element<M> {
         if networks.is_empty() {
             return Element::toned("Looking for networks", Tone::Faint);
         }
@@ -204,7 +213,7 @@ impl Air {
                         about: about.to_owned(),
                         is_chosen: nearby.is_joined,
                         means: can_be_joined
-                            .then(|| Message::Network(Asked::Join(Box::new(nearby.clone())))),
+                            .then(|| M::from(Asked::Join(Box::new(nearby.clone())))),
                         menu: menu_of(nearby),
                     })
                 })
@@ -212,11 +221,11 @@ impl Air {
         )
     }
 
-    fn password_for(&self, nearby: &Nearby) -> [Element<Message>; 3] {
+    fn password_for<M: Clone + From<Asked> + 'static>(&self, nearby: &Nearby) -> [Element<M>; 3] {
         const SHORTEST: usize = 8;
 
         let can_be_right = self.password.chars().count() >= SHORTEST;
-        let join = Message::Network(Asked::JoinWithThePassword);
+        let join = M::from(Asked::JoinWithThePassword);
         let mut button = vde_toolkit::Button {
             text: "Join".to_owned(),
             icon: None,
@@ -239,12 +248,12 @@ impl Air {
                 is_wide: true,
                 is_secret: true,
                 selects: None,
-                typed: Rc::new(|password| Message::Network(Asked::Typed(password))),
+                typed: Rc::new(|password| M::from(Asked::Typed(password))),
                 entered: can_be_right.then_some(join),
             }),
             Element::row(vec![
                 Element::Spread,
-                Element::button("Not now", Message::Network(Asked::NotNow)),
+                Element::button("Not now", M::from(Asked::NotNow)),
                 Element::Button(button),
             ]),
         ]
@@ -259,7 +268,7 @@ pub const fn icon_of(strength: u8) -> Icon {
     }
 }
 
-fn joined(network: Option<&Network>) -> Element<Message> {
+fn joined<M>(network: Option<&Network>) -> Element<M> {
     let Some(network) = network else {
         return Element::toned("NetworkManager is not running", Tone::Faint);
     };
@@ -286,13 +295,13 @@ fn joined(network: Option<&Network>) -> Element<Message> {
     })
 }
 
-fn menu_of(nearby: &Nearby) -> Option<Menus<Message>> {
+fn menu_of<M: Clone + From<Asked> + 'static>(nearby: &Nearby) -> Option<Menus<M>> {
     let nearby = nearby.clone();
 
     nearby.is_known().then(|| {
-        let menu: Menus<Message> = Rc::new(move || {
+        let menu: Menus<M> = Rc::new(move || {
             let entry = |icon, text: &str, asked| Entry {
-                means: Message::Network(asked),
+                means: M::from(asked),
                 icon,
                 text: text.to_owned(),
                 about: String::new(),
@@ -323,7 +332,7 @@ mod tests {
 
     #[test]
     fn what_went_wrong_is_said_until_something_else_is_tried() {
-        let post = Desk::default().post();
+        let post = Desk::<Asked>::default().post();
         let mut air = Air::default();
 
         air.take(Asked::Ended(Ending::Failed("It broke".to_owned())), &post);

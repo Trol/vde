@@ -1,3 +1,4 @@
+mod connections;
 mod error;
 mod pointing;
 mod screens;
@@ -8,6 +9,7 @@ use vde_config::{
     Arranged, Buttons, Clipboard, Corner, Keyboard, Notifications, Opens, Panel, Part, Rest,
     Settings, Start, Text,
 };
+use vde_connections::{bluetooth, network, sound};
 use vde_core::Edge;
 use vde_theme::Appearance;
 use vde_toolkit::{
@@ -17,7 +19,11 @@ use vde_toolkit::{
     widgets::{Asked, Book, Control, Field, Icon, Number, Pick, Said, Section},
 };
 
-use crate::{error::Result, screens::Named};
+use crate::{
+    connections::{Connection, Connections, Heard},
+    error::Result,
+    screens::Named,
+};
 
 const APPEARANCE: &str = "appearance";
 const EDGE: &str = "panel.edge";
@@ -90,14 +96,20 @@ struct Choices {
 }
 
 struct SettingsApp {
+    connections: Connections,
     settings: Settings,
     choices: Choices,
     screens: Vec<Named>,
     is_kept: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Message {}
+#[derive(Clone, Debug)]
+enum Message {
+    Network(network::Asked),
+    Bluetooth(bluetooth::Asked),
+    Sound(sound::Asked),
+    Heard(Heard),
+}
 
 impl SettingsApp {
     fn change(&mut self, key: &str, said: &Said) {
@@ -680,6 +692,9 @@ impl Book for SettingsApp {
                 Icon::Pointer,
                 pointing::GROUPS.to_vec(),
             ),
+            ("Sound", Icon::Loud, Vec::new()),
+            ("Network", Icon::Globe, Vec::new()),
+            ("Bluetooth", Icon::Bluetooth, Vec::new()),
         ]
         .into_iter()
         .map(|(name, icon, groups)| Section {
@@ -718,8 +733,17 @@ impl App for SettingsApp {
         Element::Spread
     }
 
-    fn update(&mut self, message: Message, _: &mut Desk<Message>) {
-        match message {}
+    fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
+        self.connections.take(message, &desk.post());
+    }
+
+    fn view_of_the_section(&self, section: usize) -> Option<Element<Message>> {
+        self.connections.view(Connection::at(section)?)
+    }
+
+    fn section_turned(&mut self, section: Option<usize>, desk: &mut Desk<Message>) {
+        self.connections
+            .turn_to(section.and_then(Connection::at), &desk.post());
     }
 
     fn settled(&mut self, settings: &Settings, _: &mut Desk<Message>) {
@@ -848,6 +872,7 @@ fn done() -> Result<()> {
     let screens = screens_here().map_err(vde_toolkit::Error::from)?;
 
     Ok(vde_toolkit::run(SettingsApp {
+        connections: Connections::default(),
         settings,
         choices: Choices::here(),
         screens: screens.into_iter().map(Named::of).collect(),
@@ -866,12 +891,14 @@ mod tests {
     };
 
     use super::{
-        APPEARANCE, Choices, FONT, LAYOUT, Named, OPTIONS, PARTS, SECONDS, SettingsApp, USUAL,
+        APPEARANCE, Choices, Connections, FONT, LAYOUT, Named, OPTIONS, PARTS, SECONDS,
+        SettingsApp, USUAL,
     };
 
     #[test]
     fn a_change_is_worn_at_once_and_can_be_taken_back() {
         let mut app = SettingsApp {
+            connections: Connections::default(),
             settings: Settings::default(),
             choices: Choices::default(),
             screens: vec![Named::of(ScreenHere {
@@ -901,6 +928,7 @@ mod tests {
     #[test]
     fn a_panel_holds_what_is_written_and_the_usual_parts_when_none_is_known() {
         let mut app = SettingsApp {
+            connections: Connections::default(),
             settings: Settings::default(),
             choices: Choices::default(),
             screens: Vec::new(),
@@ -929,6 +957,7 @@ mod tests {
     #[test]
     fn a_screen_and_the_keyboard_are_set_and_taken_back() {
         let mut app = SettingsApp {
+            connections: Connections::default(),
             settings: Settings::default(),
             choices: Choices::default(),
             screens: Vec::new(),

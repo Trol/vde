@@ -1,7 +1,8 @@
+use vde_connections::{bluetooth, network, sound};
 use vde_status::{Battery, Device, Link, Mixer, Network, Power, Sound};
 use vde_toolkit::{Element, Post, Sign, Tone, widgets::Icon};
 
-use crate::{Message, bluetooth, missed, network, sound};
+use crate::{Message, missed};
 
 const A_NOTCH: f32 = 0.05;
 

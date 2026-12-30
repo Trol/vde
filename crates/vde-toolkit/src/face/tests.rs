@@ -43,17 +43,23 @@ struct Sample {
     is_a_book: bool,
     page: &'static str,
     turned: Vec<Asked>,
+    sections: Vec<Option<usize>>,
     appearance: Option<Appearance>,
 }
 
 impl Book for Sample {
     fn sections(&self) -> Vec<Section> {
-        vec![Section {
-            name: "Look",
-            icon: Icon::Look,
-            groups: vec!["Colours"],
+        let section = |name, icon, groups| Section {
+            name,
+            icon,
+            groups,
             head: None,
-        }]
+        };
+
+        vec![
+            section("Look", Icon::Look, vec!["Colours"]),
+            section("Sound", Icon::Loud, Vec::new()),
+        ]
     }
 
     fn fields(&self) -> Vec<Field> {
@@ -198,6 +204,19 @@ impl App for Sample {
 
     fn book(&self) -> Option<&dyn Book> {
         self.is_a_book.then_some(self)
+    }
+
+    fn view_of_the_section(&self, section: usize) -> Option<Element<Message>> {
+        (section == 1).then(|| {
+            Element::column(vec![
+                Element::button("Louder", Message::Pressed(7)),
+                Element::typing("name", &self.written, Message::Written),
+            ])
+        })
+    }
+
+    fn section_turned(&mut self, section: Option<usize>, _: &mut Desk<Message>) {
+        self.sections.push(section);
     }
 
     fn book_asked(&mut self, asked: Asked, _: &mut Desk<Message>) {
@@ -486,6 +505,29 @@ fn the_keys_walk_the_page_and_bring_what_they_reach_into_view() {
     press(&mut face, Key::Letter(' '), Modifiers::NONE);
 
     assert_eq!(face.app.pressed, [39, 38]);
+}
+
+#[test]
+fn a_section_of_a_book_holds_what_the_program_puts_there_and_is_typed_into() {
+    let mut face = face(Sample {
+        is_a_book: true,
+        ..Sample::default()
+    });
+
+    assert!(face.page.targets.is_empty());
+
+    press(&mut face, Key::Tab, Modifiers::NONE);
+    face.settle(Instant::now());
+    assert_eq!(face.app.sections, [Some(0), Some(1)]);
+
+    let (button, field) = (middle(target(&face, 0)), middle(target(&face, 1)));
+
+    click(&mut face, button, PointerButton::Left);
+    assert_eq!(face.app.pressed, [7]);
+
+    click(&mut face, field, PointerButton::Left);
+    press(&mut face, Key::Letter('a'), Modifiers::NONE);
+    assert_eq!(face.app.written, "a");
 }
 
 #[test]

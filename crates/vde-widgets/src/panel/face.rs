@@ -546,7 +546,7 @@ impl Face<'_> {
     }
 
     fn draw_nothing_found(&self, on: &mut Sketch<'_>) {
-        if !self.fields.is_empty() {
+        if !self.fields.is_empty() || self.panel.shown().section().is_some() {
             return;
         }
 

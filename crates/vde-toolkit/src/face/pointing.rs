@@ -115,7 +115,7 @@ impl<A: App> Face<A> {
             return;
         };
         let (room, for_menus) = (self.room, self.room_for_menus());
-        let is_a_book = self.is_a_book();
+        let is_on_the_panel = self.is_on_the_panel();
         let wheeled = self.wheeled();
 
         self.speed = None;
@@ -132,7 +132,7 @@ impl<A: App> Face<A> {
                 self.wheel(&wheeled, by, now);
             }
 
-            None if is_a_book => {
+            None if is_on_the_panel => {
                 self.with_the_panel(|panel, around| panel.scroll(by, at, is_by_hand, around));
             }
 
@@ -207,10 +207,17 @@ impl<A: App> Face<A> {
                 self.is_stale |= self.under() != before;
                 self.hint_at(now);
 
+                let is_on_the_panel = self.is_on_the_panel();
+
                 if self.is_a_book() {
+                    let at = at.filter(|_| is_on_the_panel);
+
                     self.is_stale |=
                         self.with_the_panel(|panel, around| panel.point(at, around)) == Some(true);
-                } else if let Some((x, y)) = at
+                }
+
+                if !is_on_the_panel
+                    && let Some((x, y)) = at
                     && let Some(target) = self.page.at(x, y)
                     && matches!(target.deed, Deed::Stroke { .. })
                 {
@@ -384,7 +391,8 @@ impl<A: App> Face<A> {
 
         if let Some(part) = self.part_at() {
             self.press_the_chrome(part, button, is_again, x, now);
-        } else if self.is_a_book() {
+        } else if self.is_on_the_panel() {
+            self.focused = None;
             self.press_the_panel(button, (x, y), now);
         } else {
             self.press_the_page(button, (x, y), is_again, now);
@@ -728,7 +736,7 @@ impl<A: App> Face<A> {
             return PointerShape::Resize(sides);
         }
 
-        if self.is_a_book() {
+        if self.is_on_the_panel() {
             return match &self.panel {
                 Some(panel) if panel.is_over_a_control() => PointerShape::Hand,
                 Some(panel) if panel.is_over_what_is_typed() => PointerShape::Text,
@@ -773,7 +781,7 @@ impl<A: App> Face<A> {
             return true;
         }
 
-        if self.is_a_book() {
+        if self.is_on_the_panel() {
             return self
                 .app
                 .book()

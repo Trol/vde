@@ -150,6 +150,12 @@ pub trait App {
         None
     }
 
+    fn view_of_the_section(&self, _section: usize) -> Option<Element<Self::Message>> {
+        None
+    }
+
+    fn section_turned(&mut self, _section: Option<usize>, _desk: &mut Desk<Self::Message>) {}
+
     fn book_asked(&mut self, _asked: Asked, _desk: &mut Desk<Self::Message>) {}
 }
 

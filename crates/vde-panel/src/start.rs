@@ -1,5 +1,6 @@
 use std::{env, rc::Rc};
 
+use vde_connections::sound::heading;
 use vde_programs::{Entry as Program, Group, Used};
 use vde_status::Leaving;
 use vde_toolkit::{
@@ -8,7 +9,7 @@ use vde_toolkit::{
     widgets::{Entry, Icon},
 };
 
-use crate::{Message, faces::Known, sound::heading};
+use crate::{Message, faces::Known};
 
 pub const NAME: &str = "start";
 

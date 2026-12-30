@@ -4,7 +4,7 @@ use vde_toolkit::{
     widgets::{Entry, Icon},
 };
 
-use crate::{Message, sound::heading};
+use crate::sound::heading;
 
 pub const NAME: &str = "bluetooth";
 
@@ -29,11 +29,11 @@ pub struct Teeth {
 }
 
 impl Teeth {
-    pub fn watch(&mut self, post: &Post<Message>) {
+    pub fn watch<M: From<Asked> + Send + 'static>(&mut self, post: &Post<M>) {
         let post = post.clone();
 
         self.radio = Some(Radio::watched(move |told| {
-            post.send(Message::Bluetooth(Asked::Heard(told)))
+            post.send(M::from(Asked::Heard(told)))
         }));
     }
 
@@ -113,7 +113,7 @@ impl Teeth {
         }
     }
 
-    pub fn sign(&self) -> Option<(Sign<Message>, String)> {
+    pub fn sign<M>(&self) -> Option<(Sign<M>, String)> {
         let state = self.state.as_ref()?;
         let joined: Vec<&str> = state
             .peers
@@ -143,17 +143,25 @@ impl Teeth {
         ))
     }
 
-    pub fn leaf(&self) -> Leaf<Message> {
+    pub fn leaf<M: Clone + From<Asked> + 'static>(&self) -> Leaf<M> {
         const WIDE: f32 = 340.0;
         const TALLEST: f32 = 560.0;
 
+        Leaf {
+            view: self.view(),
+            wide: WIDE,
+            tallest: TALLEST,
+        }
+    }
+
+    pub fn view<M: Clone + From<Asked> + 'static>(&self) -> Element<M> {
         let mut parts = Vec::new();
 
         if let Some(state) = &self.state {
             parts.push(Element::switch(
                 "Bluetooth",
                 state.is_on,
-                Message::Bluetooth(Asked::Turn(!state.is_on)),
+                M::from(Asked::Turn(!state.is_on)),
             ));
 
             if let Some(why) = &self.failed {
@@ -169,15 +177,11 @@ impl Teeth {
             parts.push(Element::toned("There is no Bluetooth here", Tone::Faint));
         }
 
-        Leaf {
-            view: Element::column(parts),
-            wide: WIDE,
-            tallest: TALLEST,
-        }
+        Element::column(parts)
     }
 
-    fn peers(&self, state: &Bluetooth) -> Vec<Element<Message>> {
-        let listed = |is_known: bool| -> Vec<Element<Message>> {
+    fn peers<M: Clone + From<Asked> + 'static>(&self, state: &Bluetooth) -> Vec<Element<M>> {
+        let listed = |is_known: bool| -> Vec<Element<M>> {
             state
                 .peers
                 .iter()
@@ -204,7 +208,7 @@ impl Teeth {
         parts
     }
 
-    fn item(&self, peer: &Peer) -> Element<Message> {
+    fn item<M: Clone + From<Asked> + 'static>(&self, peer: &Peer) -> Element<M> {
         let is_joining = self.joining.as_ref() == Some(&peer.name);
         let about = match (is_joining, peer.is_joined, peer.battery) {
             (true, ..) => "Joining".to_owned(),
@@ -227,12 +231,12 @@ impl Teeth {
             tone: Tone::Plain,
             about,
             is_chosen: peer.is_joined,
-            means: means.map(Message::Bluetooth),
+            means: means.map(M::from),
             menu: menu_of(peer),
         })
     }
 
-    fn asked(&self, question: &Question) -> Vec<Element<Message>> {
+    fn asked<M: Clone + From<Asked> + 'static>(&self, question: &Question) -> Vec<Element<M>> {
         let name = self.joining.as_deref().unwrap_or("The other device");
         let text = match (&question.number, question.wants_an_answer) {
             (Some(_), true) => format!("Does {name} show this number too?"),
@@ -248,8 +252,8 @@ impl Teeth {
         if question.wants_an_answer {
             parts.push(Element::row(vec![
                 Element::Spread,
-                Element::button("No", Message::Bluetooth(Asked::Answer(false))),
-                Element::main_button("Yes", Message::Bluetooth(Asked::Answer(true))),
+                Element::button("No", M::from(Asked::Answer(false))),
+                Element::main_button("Yes", M::from(Asked::Answer(true))),
             ]));
         }
 
@@ -267,13 +271,13 @@ const fn icon_of(sort: Sort) -> Icon {
     }
 }
 
-fn menu_of(peer: &Peer) -> Option<Menus<Message>> {
+fn menu_of<M: Clone + From<Asked> + 'static>(peer: &Peer) -> Option<Menus<M>> {
     let peer = peer.clone();
 
     peer.is_known.then(|| {
-        let menu: Menus<Message> = std::rc::Rc::new(move || {
+        let menu: Menus<M> = std::rc::Rc::new(move || {
             let entry = |icon, text: &str, asked| Entry {
-                means: Message::Bluetooth(asked),
+                means: M::from(asked),
                 icon,
                 text: text.to_owned(),
                 about: String::new(),

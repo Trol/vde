@@ -21,7 +21,7 @@ impl<A: App> Face<A> {
             return;
         }
 
-        if self.is_a_book() {
+        if self.is_a_book() && self.is_typing_into_the_panel() {
             let asked = self.with_the_panel(|panel, around| panel.typed(event, around));
 
             self.do_what_is_asked(asked, now);
@@ -283,7 +283,7 @@ impl<A: App> Face<A> {
             return;
         }
 
-        if self.is_a_book() {
+        if self.is_a_book() && self.is_typing_into_the_panel() {
             self.panel.get_or_insert_default().take_text(text);
             return;
         }

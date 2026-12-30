@@ -34,6 +34,7 @@ const ALLOWED: Allowed<'static> = &[
     (
         "vde-panel",
         &[
+            "vde-connections",
             "vde-core",
             "vde-programs",
             "vde-status",
@@ -43,6 +44,10 @@ const ALLOWED: Allowed<'static> = &[
     ),
     ("vde-launcher", &["vde-core", "vde-programs", "vde-toolkit"]),
     ("vde-clipboard", &["vde-core", "vde-picture", "vde-toolkit"]),
+    (
+        "vde-connections",
+        &["vde-core", "vde-status", "vde-toolkit"],
+    ),
     (
         "vde-consent",
         &[
@@ -91,8 +96,10 @@ const ALLOWED: Allowed<'static> = &[
         "vde-settings",
         &[
             "vde-config",
+            "vde-connections",
             "vde-core",
             "vde-programs",
+            "vde-status",
             "vde-theme",
             "vde-toolkit",
         ],

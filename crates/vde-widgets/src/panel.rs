@@ -237,6 +237,20 @@ impl Panel {
         })
     }
 
+    pub fn room_of_the_section(&self, around: &Around<'_>) -> Option<(usize, Rect)> {
+        let section = self.shown().section()?;
+        let page = self.page(&[], around);
+
+        Some((
+            section,
+            Rect {
+                x: page.title.x,
+                width: page.title.width,
+                ..page.view
+            },
+        ))
+    }
+
     fn fields(&self, around: &Around<'_>) -> Vec<Field> {
         let sections = around.book.sections();
         let words = self.seek.text.trim();
