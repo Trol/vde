@@ -469,12 +469,8 @@ impl Shell {
 
             self.look_below_the_pointer(time);
 
-            if let Some(window) = self.seat.pointed_at.and_then(|id| self.window_of(id))
-                && self.desktop.focused().map(|window| window.id) != Some(window)
-            {
-                self.desktop.raise(window);
-                self.is_stale = true;
-                self.tell_windows();
+            if let Some(window) = self.seat.pointed_at.and_then(|id| self.window_of(id)) {
+                self.bring(window);
             }
 
             self.seat.buttons.push(code);

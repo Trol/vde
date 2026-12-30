@@ -38,6 +38,10 @@
       <arg name="surface" type="object" interface="wl_surface"/>
       <arg name="output" type="object" interface="wl_output"/>
     </request>
+    <request name="get_windows">
+      <description summary="lists the windows that are open, and says what becomes of them"/>
+      <arg name="id" type="new_id" interface="vde_windows_v1"/>
+    </request>
   </interface>
   <interface name="vde_shell_surface_v1" version="1">
     <description summary="a surface the shell placed"/>
@@ -60,6 +64,54 @@
     </event>
     <event name="closed">
       <description summary="says the output is gone and the surface with it"/>
+    </event>
+  </interface>
+  <interface name="vde_windows_v1" version="1">
+    <description summary="the windows that are open">
+      Every window is announced, oldest first, and so is each that opens later. What is said of windows holds
+      from the next done on.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="hears of no more windows"/>
+    </request>
+    <event name="window">
+      <description summary="announces a window, of which more is said before the next done"/>
+      <arg name="id" type="new_id" interface="vde_window_v1"/>
+    </event>
+    <event name="done">
+      <description summary="says that all there is to say for now was said"/>
+    </event>
+  </interface>
+  <interface name="vde_window_v1" version="1">
+    <description summary="a window of any program"/>
+    <enum name="state">
+      <entry name="behind" value="0" summary="it is open, and another one is typed into"/>
+      <entry name="active" value="1" summary="it is the one that is typed into"/>
+      <entry name="minimized" value="2" summary="it is put away and not seen"/>
+    </enum>
+    <request name="destroy" type="destructor">
+      <description summary="lets go of the window and leaves it as it is"/>
+    </request>
+    <request name="activate">
+      <description summary="puts the window above the others, and brings it back if it was minimized"/>
+    </request>
+    <request name="minimize">
+      <description summary="puts the window away"/>
+    </request>
+    <event name="title">
+      <description summary="says what the window calls itself"/>
+      <arg name="title" type="string"/>
+    </event>
+    <event name="app_id">
+      <description summary="says which program the window is of"/>
+      <arg name="app_id" type="string"/>
+    </event>
+    <event name="state">
+      <description summary="says how the window is"/>
+      <arg name="state" type="uint" enum="state"/>
+    </event>
+    <event name="closed">
+      <description summary="says that the window is gone"/>
     </event>
   </interface>
 </protocol>

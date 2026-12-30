@@ -4,21 +4,32 @@ mod error;
 use std::process::ExitCode;
 
 use vde_core::Edge;
-use vde_toolkit::{App, Desk, Element, Place, Tone};
+use vde_toolkit::{
+    App, Desk, Element, Item, Place, Tone,
+    wayland::{OpenWindow, OpenWindows},
+};
 
 use crate::{
     clock::{Clock, Told},
     error::{Error, Result},
 };
 
+struct Sources {
+    clock: Clock,
+    windows: OpenWindows,
+}
+
 struct Panel {
     told: Told,
-    clock: Option<Clock>,
+    open: Vec<OpenWindow>,
+    sources: Option<Sources>,
 }
 
 #[derive(Clone, Debug)]
 enum Message {
     Told(Told),
+    Open(Vec<OpenWindow>),
+    Pressed(OpenWindow),
 }
 
 impl App for Panel {
@@ -31,31 +42,66 @@ impl App for Panel {
     fn place(&self) -> Place {
         Place::Panel {
             edge: Edge::Bottom,
-            thickness: 36,
+            thickness: 42,
         }
     }
 
     fn begin(&mut self, desk: &mut Desk<Message>) {
-        let post = desk.post();
+        let Some(Sources { clock, windows }) = self.sources.take() else {
+            return;
+        };
+        let (of_the_clock, of_windows) = (desk.post(), desk.post());
 
-        if let Some(clock) = self.clock.take() {
-            clock.tell_every_minute(move |told| post.send(Message::Told(told)));
-        }
+        clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
+        windows.tell(move |open| of_windows.send(Message::Open(open)));
     }
 
     fn view(&self) -> Element<Message> {
-        Element::row(vec![
+        let clock = [
             Element::Spread,
             Element::toned(&self.told.day, Tone::Faint),
             Element::text(&self.told.time),
-        ])
+        ];
+
+        Element::row(self.open.iter().map(button_of).chain(clock).collect())
     }
 
     fn update(&mut self, message: Message, _: &mut Desk<Message>) {
         match message {
             Message::Told(told) => self.told = told,
+            Message::Open(open) => self.open = open,
+            Message::Pressed(window) if window.is_active => window.minimize(),
+            Message::Pressed(window) => window.activate(),
         }
     }
+}
+
+fn button_of(window: &OpenWindow) -> Element<Message> {
+    const WIDEST: f32 = 200.0;
+
+    let item = Item {
+        icon: None,
+        text: name_of(&window.title, &window.app_id).to_owned(),
+        tone: if window.is_minimized {
+            Tone::Faint
+        } else {
+            Tone::Plain
+        },
+        about: String::new(),
+        is_chosen: window.is_active,
+        means: Some(Message::Pressed(window.clone())),
+        menu: None,
+    };
+
+    Element::at_most(WIDEST, Element::Item(item))
+}
+
+fn name_of<'a>(title: &'a str, app_id: &'a str) -> &'a str {
+    [title, app_id]
+        .into_iter()
+        .map(str::trim)
+        .find(|name| !name.is_empty())
+        .unwrap_or("Untitled")
 }
 
 fn main() -> ExitCode {
@@ -63,11 +109,27 @@ fn main() -> ExitCode {
 }
 
 fn done() -> Result<()> {
-    let clock = Clock::new().map_err(|source| Error::NoClock { source })?;
+    let sources = Sources {
+        clock: Clock::new().map_err(|source| Error::NoClock { source })?,
+        windows: OpenWindows::watched().map_err(vde_toolkit::Error::from)?,
+    };
 
     vde_toolkit::run(Panel {
         told: Told::now(),
-        clock: Some(clock),
+        open: Vec::new(),
+        sources: Some(sources),
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::name_of;
+
+    #[test]
+    fn a_window_without_a_title_is_named_after_its_program() {
+        assert_eq!(name_of("Notes", "org.example.editor"), "Notes");
+        assert_eq!(name_of(" ", "org.example.editor"), "org.example.editor");
+        assert_eq!(name_of("", ""), "Untitled");
+    }
 }

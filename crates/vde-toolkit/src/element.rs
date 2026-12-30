@@ -37,6 +37,7 @@ pub struct Button<M> {
 pub struct Item<M> {
     pub icon: Option<Icon>,
     pub text: String,
+    pub tone: Tone,
     pub about: String,
     pub is_chosen: bool,
     pub means: Option<M>,
@@ -98,6 +99,7 @@ pub enum Element<M> {
     Drawn(Drawn),
     Several(Way, Vec<Self>),
     Card(Box<Self>),
+    AtMost(f32, Box<Self>),
     Spread,
     Parting,
 }
@@ -120,6 +122,11 @@ impl<M> fmt::Debug for Element<M> {
                 .field(all)
                 .finish(),
             Self::Card(inner) => formatter.debug_tuple("Card").field(inner).finish(),
+            Self::AtMost(wide, inner) => formatter
+                .debug_tuple("AtMost")
+                .field(wide)
+                .field(inner)
+                .finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
         }
@@ -226,11 +233,15 @@ impl<M> Element<M> {
         Self::Card(Box::new(inner))
     }
 
+    pub fn at_most(wide: f32, inner: Self) -> Self {
+        Self::AtMost(wide, Box::new(inner))
+    }
+
     pub(crate) fn each_typing(&self, done: &mut impl FnMut(&Typing<M>)) {
         match self {
             Self::Typing(typing) => done(typing),
             Self::Several(_, all) => all.iter().for_each(|element| element.each_typing(done)),
-            Self::Card(inner) => inner.each_typing(done),
+            Self::Card(inner) | Self::AtMost(_, inner) => inner.each_typing(done),
             _ => {}
         }
     }

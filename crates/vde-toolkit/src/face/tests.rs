@@ -15,7 +15,7 @@ use super::Face;
 use crate::{
     app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
-    element::{Element, Item, Setting},
+    element::{Element, Item, Setting, Tone},
     extent::Extent,
     page::Deed,
 };
@@ -94,6 +94,7 @@ impl App for Sample {
             Element::Item(Item {
                 icon: None,
                 text: format!("Item {place}"),
+                tone: Tone::Plain,
                 about: String::new(),
                 is_chosen: false,
                 means: Some(Message::Pressed(place)),

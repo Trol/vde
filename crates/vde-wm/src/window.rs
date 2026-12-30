@@ -16,6 +16,7 @@ pub struct Window {
     pub id: WindowId,
     pub floating: Rect,
     pub placement: Placement,
+    pub is_minimized: bool,
 }
 
 impl Window {
@@ -42,6 +43,7 @@ mod tests {
             id: WindowId(1),
             floating: Rect::new(100, 100, 640, 480),
             placement: Placement::Floating,
+            is_minimized: false,
         };
         let maximized = Window {
             placement: Placement::Maximized,

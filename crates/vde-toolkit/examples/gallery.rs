@@ -97,6 +97,7 @@ impl App for Gallery {
             Element::Item(Item {
                 icon: Some(icon),
                 text: text.to_owned(),
+                tone: Tone::Plain,
                 about: about.to_owned(),
                 is_chosen,
                 means: Some(Message::Greet),

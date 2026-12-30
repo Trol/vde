@@ -51,7 +51,10 @@ impl Desktop {
 
     pub fn raise(&mut self, id: WindowId) {
         if let Some(window) = self.close(id) {
-            self.lowest_first.push(window);
+            self.lowest_first.push(Window {
+                is_minimized: false,
+                ..window
+            });
         }
     }
 
@@ -61,12 +64,18 @@ impl Desktop {
         self.lowest_first.get_mut(at)
     }
 
-    pub fn focused(&self) -> Option<&Window> {
-        self.lowest_first.last()
+    pub fn window(&self, id: WindowId) -> Option<&Window> {
+        self.lowest_first.get(self.at(id)?)
     }
 
-    pub fn lowest_first(&self) -> &[Window] {
-        &self.lowest_first
+    pub fn focused(&self) -> Option<&Window> {
+        self.lowest_first().next_back()
+    }
+
+    pub fn lowest_first(&self) -> impl DoubleEndedIterator<Item = &Window> {
+        self.lowest_first
+            .iter()
+            .filter(|window| !window.is_minimized)
     }
 
     fn at(&self, id: WindowId) -> Option<usize> {
@@ -89,6 +98,7 @@ mod tests {
                 id: WindowId(id),
                 floating: Rect::new(0, 0, 10, 10),
                 placement: Placement::Floating,
+                is_minimized: false,
             });
         }
 
@@ -113,6 +123,24 @@ mod tests {
     }
 
     #[test]
+    fn a_minimized_window_is_seen_and_focused_again_once_it_is_raised() {
+        let mut desktop = with_windows([1, 2]);
+        let seen = |desktop: &Desktop| -> Vec<u64> {
+            desktop.lowest_first().map(|window| window.id.0).collect()
+        };
+
+        desktop.window_mut(WindowId(2)).unwrap().is_minimized = true;
+
+        assert_eq!(seen(&desktop), [1]);
+        assert_eq!(focused(&desktop), Some(WindowId(1)));
+
+        desktop.raise(WindowId(2));
+
+        assert_eq!(seen(&desktop), [1, 2]);
+        assert_eq!(focused(&desktop), Some(WindowId(2)));
+    }
+
+    #[test]
     fn a_window_opens_in_the_middle_and_beside_one_that_is_there_already() {
         let free = Rect::new(100, 50, 110, 210);
         let size = Size {
@@ -133,6 +161,7 @@ mod tests {
                 id: WindowId(id),
                 floating,
                 placement: Placement::Floating,
+                is_minimized: false,
             });
         }
 

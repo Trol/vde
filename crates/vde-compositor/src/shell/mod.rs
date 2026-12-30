@@ -12,6 +12,7 @@ mod surface;
 #[cfg(test)]
 mod tests;
 mod timeline;
+mod watcher;
 mod window;
 
 use std::{
@@ -54,6 +55,7 @@ use self::{
     screens::Screen,
     seat::Seat,
     surface::{Change, Part, Queued, Region, Role, Surface},
+    watcher::Watcher,
     window::Toplevel,
 };
 pub use self::{
@@ -81,6 +83,7 @@ pub struct Shell {
     positions: HashMap<XdgPositioner, Rules>,
     popups: Vec<Popup>,
     parts: Vec<ShellPart>,
+    watchers: Vec<Watcher>,
     seat: Seat,
     clipboard: Clipboard,
     desktop: Desktop,
@@ -123,6 +126,7 @@ impl Shell {
             positions: HashMap::new(),
             popups: Vec::new(),
             parts: Vec::new(),
+            watchers: Vec::new(),
             seat: Seat::with(keys)?,
             clipboard: Clipboard::default(),
             desktop: Desktop::default(),
@@ -194,10 +198,24 @@ impl Shell {
     }
 
     pub fn callbacks(&mut self) -> Vec<WlCallback> {
+        let put_away: Vec<SurfaceId> = self
+            .surfaces
+            .keys()
+            .copied()
+            .filter(|id| self.is_put_away(*id))
+            .collect();
+
         self.surfaces
-            .values_mut()
-            .flat_map(|surface| mem::take(&mut surface.callbacks))
+            .iter_mut()
+            .filter(|(id, _)| !put_away.contains(id))
+            .flat_map(|(_, surface)| mem::take(&mut surface.callbacks))
             .collect()
+    }
+
+    fn is_put_away(&self, surface: SurfaceId) -> bool {
+        self.window_of(surface)
+            .and_then(|window| self.desktop.window(window))
+            .is_some_and(|window| window.is_minimized)
     }
 
     pub fn placed(&self) -> Vec<Placed> {

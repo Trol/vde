@@ -116,6 +116,7 @@ impl App for Files {
                     Icon::File
                 }),
                 text: entry.name.to_string_lossy().into_owned(),
+                tone: Tone::Plain,
                 about: String::new(),
                 is_chosen: false,
                 means: entry.is_folder.then_some(Message::Open(path)),

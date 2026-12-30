@@ -47,7 +47,9 @@ The milestones are in order, and so are the items within each.
 
 ## 4. A shell
 
-- [M] `vde-panel`: open windows, sound, network, battery.
+- [M] `vde-panel`: sound, network, battery.
+- [M] A program's icon on the button of its window, and a menu to close it from there.
+- [M] Windows switched by the keyboard.
 - [S] The panel's screen, its edge, and the day and time as the person's language writes them.
 - [M] `vde-notifications`: a place on the screen, and the D-Bus interface applications use.
 - [M] `vde-launcher`: an overlay of the toolkit's, opened by a key, with desktop entries found and searched.

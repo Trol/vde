@@ -1,4 +1,5 @@
 mod parts;
+mod watcher;
 
 use std::{
     fs::File,
@@ -114,6 +115,8 @@ struct Heard {
     crossed: Vec<Crossed>,
     told_sizes: Vec<(u32, u32, u32)>,
     closed: usize,
+    news: usize,
+    windows: Vec<watcher::Told>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

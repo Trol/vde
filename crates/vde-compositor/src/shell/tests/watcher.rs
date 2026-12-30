@@ -1,0 +1,240 @@
+use std::time::Duration;
+
+use vde_input::Input;
+use vde_protocol::client::{
+    vde_shell_v1::VdeShellV1,
+    vde_window_v1::{self, State, VdeWindowV1},
+    vde_windows_v1::{self, VdeWindowsV1},
+};
+use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, event_created_child};
+
+use super::{Desk, Heard, LETTER, Pane, Program, Typed, answer, parts::PART};
+
+pub struct Told {
+    raw: VdeWindowV1,
+    title: String,
+    app_id: String,
+    state: State,
+}
+
+impl Dispatch<VdeWindowsV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeWindowsV1,
+        event: vde_windows_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            vde_windows_v1::Event::Window { id } => heard.windows.push(Told {
+                raw: id,
+                title: String::new(),
+                app_id: String::new(),
+                state: State::Behind,
+            }),
+            vde_windows_v1::Event::Done => heard.news += 1,
+            _ => {}
+        }
+    }
+
+    event_created_child!(Self, VdeWindowsV1, [
+        vde_windows_v1::EVT_WINDOW_OPCODE => (VdeWindowV1, ()),
+    ]);
+}
+
+impl Dispatch<VdeWindowV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        raw: &VdeWindowV1,
+        event: vde_window_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let at = heard
+            .windows
+            .iter()
+            .position(|told| told.raw == *raw)
+            .unwrap();
+        let told = &mut heard.windows[at];
+
+        match event {
+            vde_window_v1::Event::Title { title } => told.title = title,
+            vde_window_v1::Event::AppId { app_id } => told.app_id = app_id,
+            vde_window_v1::Event::State {
+                state: WEnum::Value(state),
+            } => told.state = state,
+            vde_window_v1::Event::Closed => {
+                heard.windows.remove(at);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Program {
+    fn told(&self) -> Vec<(&str, State)> {
+        self.heard
+            .windows
+            .iter()
+            .map(|told| (told.title.as_str(), told.state))
+            .collect()
+    }
+
+    fn named(&mut self, desk: &mut Desk, name: &str) -> Pane {
+        let pane = self.opened(desk, 100, 100);
+
+        pane.toplevel.set_title(name.to_owned());
+        pane.toplevel.set_app_id("program".to_owned());
+        desk.talk(self);
+        pane
+    }
+}
+
+fn watching(desk: &mut Desk) -> Program {
+    let mut panel = desk.let_in(PART);
+
+    panel.global::<VdeShellV1>().get_windows(&panel.handle, ());
+    desk.talk(&mut panel);
+    panel
+}
+
+#[test]
+fn a_panel_hears_of_windows_that_are_open_that_open_and_that_close() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+
+    let first = program.named(&mut desk, "First");
+    let mut panel = watching(&mut desk);
+
+    assert_eq!(panel.told(), [("First", State::Active)]);
+    assert_eq!(panel.heard.windows[0].app_id, "program");
+    assert_eq!(panel.heard.news, 1);
+
+    let _second = program.named(&mut desk, "Second");
+
+    desk.talk(&mut panel);
+
+    assert_eq!(
+        panel.told(),
+        [("First", State::Behind), ("Second", State::Active)]
+    );
+
+    first.toplevel.destroy();
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+
+    assert_eq!(panel.told(), [("Second", State::Active)]);
+}
+
+#[test]
+fn a_panel_without_windows_is_told_so_and_hears_nothing_while_nothing_changes() {
+    let mut desk = Desk::new();
+    let mut panel = watching(&mut desk);
+
+    assert!(panel.told().is_empty());
+    assert_eq!(panel.heard.news, 1);
+
+    let mut program = desk.enter();
+    let pane = program.named(&mut desk, "First");
+
+    desk.talk(&mut panel);
+
+    let news = panel.heard.news;
+
+    pane.toplevel.set_title("First".to_owned());
+    program.show(&pane, 100, 100);
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+
+    assert_eq!(panel.heard.news, news);
+}
+
+#[test]
+fn a_minimized_window_is_neither_seen_nor_typed_into_until_the_panel_brings_it_back() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut panel = watching(&mut desk);
+
+    let _first = program.named(&mut desk, "First");
+    let second = program.named(&mut desk, "Second");
+
+    second.toplevel.set_minimized();
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+
+    assert_eq!(desk.areas().len(), 1);
+    assert_eq!(
+        panel.told(),
+        [("First", State::Active), ("Second", State::Minimized)]
+    );
+
+    panel.heard.windows[1].raw.activate();
+    desk.talk(&mut panel);
+    desk.talk(&mut program);
+
+    assert_eq!(desk.areas().len(), 2);
+    assert_eq!(
+        panel.told(),
+        [("First", State::Behind), ("Second", State::Active)]
+    );
+}
+
+#[test]
+fn the_last_window_put_away_by_the_panel_leaves_the_keys_to_nobody() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut panel = watching(&mut desk);
+
+    program.seat();
+    desk.talk(&mut program);
+
+    let _pane = program.named(&mut desk, "Only");
+
+    desk.talk(&mut panel);
+    panel.heard.windows[0].raw.minimize();
+    desk.talk(&mut panel);
+    program.heard.typed.clear();
+    desk.shell.hear(
+        Input::Key {
+            code: LETTER,
+            is_pressed: true,
+        },
+        Duration::ZERO,
+    );
+    desk.talk(&mut program);
+
+    assert!(desk.areas().is_empty());
+    assert!(
+        !program
+            .heard
+            .typed
+            .iter()
+            .any(|typed| matches!(typed, Typed::Key { .. }))
+    );
+}
+
+#[test]
+fn a_minimized_window_is_asked_for_no_picture_until_it_is_back() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let mut panel = watching(&mut desk);
+
+    let pane = program.named(&mut desk, "Only");
+
+    pane.toplevel.set_minimized();
+    pane.surface.frame(&program.handle, ());
+    pane.surface.commit();
+    desk.talk(&mut program);
+    desk.talk(&mut panel);
+
+    assert!(desk.shell.callbacks().is_empty());
+
+    panel.heard.windows[0].raw.activate();
+    desk.talk(&mut panel);
+    answer(desk.shell.callbacks(), Duration::from_millis(7));
+    desk.talk(&mut program);
+
+    assert_eq!(program.heard.done, [7]);
+}

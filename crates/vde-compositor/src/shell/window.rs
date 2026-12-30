@@ -34,6 +34,8 @@ pub struct Toplevel {
     pub asked: Option<Size>,
     pub held: Option<(Edges, Rect)>,
     pub is_resized: bool,
+    pub title: String,
+    pub app_id: String,
     least: Size,
     most: Size,
     raw: XdgToplevel,
@@ -51,6 +53,8 @@ impl Toplevel {
             asked: None,
             held: None,
             is_resized: false,
+            title: String::new(),
+            app_id: String::new(),
             least: Size {
                 width: 0,
                 height: 0,
@@ -163,6 +167,7 @@ impl Shell {
             id: window,
             floating: self.desktop.place_for(size, self.free_at_home()),
             placement,
+            is_minimized: false,
         });
         self.tell_windows();
     }
@@ -180,6 +185,25 @@ impl Shell {
         }
 
         self.focus();
+        self.tell_the_watchers();
+    }
+
+    pub(super) fn bring(&mut self, window: WindowId) {
+        if self.desktop.focused().map(|focused| focused.id) != Some(window) {
+            self.desktop.raise(window);
+            self.is_stale = true;
+            self.tell_windows();
+        }
+    }
+
+    pub(super) fn minimize(&mut self, window: WindowId) {
+        self.let_go_of(window);
+
+        if let Some(known) = self.desktop.window_mut(window) {
+            known.is_minimized = true;
+            self.is_stale = true;
+            self.tell_windows();
+        }
     }
 
     fn tell(&mut self, window: WindowId) {
@@ -223,7 +247,12 @@ impl Shell {
         if before.is_none() {
             if raw.version() >= CAPABILITIES_SINCE {
                 raw.wm_capabilities(packed(
-                    [WmCapabilities::Maximize, WmCapabilities::Fullscreen].map(u32::from),
+                    [
+                        WmCapabilities::Maximize,
+                        WmCapabilities::Fullscreen,
+                        WmCapabilities::Minimize,
+                    ]
+                    .map(u32::from),
                 ));
             }
 
@@ -498,6 +527,21 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
                 }
             }
 
+            xdg_toplevel::Request::SetTitle { title } => {
+                if let Some(toplevel) = shell.toplevels.get_mut(window) {
+                    toplevel.title = title;
+                    shell.tell_the_watchers();
+                }
+            }
+
+            xdg_toplevel::Request::SetAppId { app_id } => {
+                if let Some(toplevel) = shell.toplevels.get_mut(window) {
+                    toplevel.app_id = app_id;
+                    shell.tell_the_watchers();
+                }
+            }
+
+            xdg_toplevel::Request::SetMinimized => shell.minimize(*window),
             xdg_toplevel::Request::SetMaximized => shell.put(*window, Placement::Maximized),
             xdg_toplevel::Request::SetFullscreen { .. } => {
                 shell.put(*window, Placement::Fullscreen);

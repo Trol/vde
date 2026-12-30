@@ -237,6 +237,8 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.behind = behind;
             }
 
+            Element::AtMost(_, inner) => self.draw(inner, rect, who),
+
             Element::Parting => {
                 let thin = self.on.thin();
                 let line = self.on.wear.line;
@@ -258,18 +260,21 @@ impl<M: Clone> Pen<'_, '_, M> {
             .is_some_and(|(x, y)| self.view.holds(x, y) && rect.holds(x, y))
     }
 
-    fn ink_of(&self, text: &Text) -> Ink {
+    const fn colour_of(&self, tone: Tone) -> Rgb {
         let wear = self.on.wear;
-        let colour = match text.tone {
+
+        match tone {
             Tone::Plain => wear.text,
             Tone::Faint => wear.faint,
             Tone::Accent => wear.accent_ink,
             Tone::Danger => wear.danger,
             Tone::Warning => wear.warning,
             Tone::Success => wear.success,
-        };
+        }
+    }
 
-        Ink::of(colour, self.behind)
+    fn ink_of(&self, text: &Text) -> Ink {
+        Ink::of(self.colour_of(text.tone), self.behind)
             .sized(text.size)
             .bold_if(text.is_bold)
     }
@@ -457,7 +462,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                     ..rect
                 },
                 &item.text,
-                Ink::of(wear.text, behind),
+                Ink::of(self.colour_of(item.tone), behind),
             );
             self.ring(who, rect.inset(self.on.of(3.0)));
         }
@@ -669,14 +674,11 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         Element::Typing(_) => measure.of(220.0),
         Element::Drawn(drawn) => drawn.wide.map_or(f32::MAX, |wide| measure.of(wide)),
 
-        Element::Several(Way::Across, all) => {
-            let between = measure.of(BETWEEN) * all.len().saturating_sub(1) as f32;
-
-            all.iter()
-                .map(|element| wide(element, measure))
-                .sum::<f32>()
-                + between
-        }
+        Element::Several(Way::Across, all) => all
+            .iter()
+            .map(|element| wide(element, measure))
+            .chain(gaps(all, measure))
+            .sum(),
 
         Element::Several(Way::Down, all) => all
             .iter()
@@ -684,6 +686,16 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
             .fold(0.0, f32::max),
 
         Element::Card(inner) => wide(inner, measure) + 2.0 * measure.of(AROUND),
+
+        Element::AtMost(most, inner) => {
+            let wanted = wide(inner, measure);
+
+            if wanted < f32::MAX {
+                wanted.min(measure.of(*most))
+            } else {
+                wanted
+            }
+        }
 
         Element::Prose(_)
         | Element::Item(_)
@@ -724,6 +736,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
             tall(inner, (width - around).max(1.0), measure) + around
         }
 
+        Element::AtMost(_, inner) => tall(inner, width, measure),
         Element::Spread => 0.0,
         Element::Parting => measure.of(BETWEEN),
     }
@@ -736,22 +749,65 @@ fn laid_out<M>(way: Way, all: &[Element<M>], within: Rect, measure: &Measure) ->
     }
 }
 
+fn gaps<M>(all: &[Element<M>], measure: &Measure) -> Vec<f32> {
+    let before = std::iter::once(None).chain(all.iter().map(Some));
+
+    before
+        .zip(all)
+        .map(|(before, element)| match before {
+            None => 0.0,
+            Some(before) if is_an_item(before) && is_an_item(element) => measure.of(BETWEEN_ITEMS),
+            Some(_) => measure.of(BETWEEN),
+        })
+        .collect()
+}
+
+fn is_an_item<M>(element: &Element<M>) -> bool {
+    match element {
+        Element::Item(_) => true,
+        Element::AtMost(_, inner) => is_an_item(inner),
+        _ => false,
+    }
+}
+
+fn most_of<M>(element: &Element<M>, measure: &Measure) -> Option<f32> {
+    match element {
+        Element::AtMost(most, _) => Some(measure.of(*most)),
+        _ => None,
+    }
+}
+
 fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
-    let between = measure.of(BETWEEN);
-    let gaps = between * all.len().saturating_sub(1) as f32;
-    let room = (within.width - gaps).max(0.0);
+    let gaps = gaps(all, measure);
+    let room = (within.width - gaps.iter().sum::<f32>()).max(0.0);
 
     let wanted: Vec<f32> = all.iter().map(|element| wide(element, measure)).collect();
     let known: f32 = wanted.iter().filter(|wide| **wide < f32::MAX).sum();
+    let most: Vec<Option<f32>> = all
+        .iter()
+        .zip(&wanted)
+        .map(|(element, wide)| most_of(element, measure).filter(|_| *wide >= f32::MAX))
+        .collect();
     let stretched = wanted.iter().filter(|wide| **wide >= f32::MAX).count();
+    let bounded = most.iter().flatten().count();
 
-    let share = (room - known).max(0.0) / stretched.max(1) as f32;
+    let spare = (room - known).max(0.0);
+    let of_the_bounded = spare / bounded.max(1) as f32;
+    let taken: f32 = most
+        .iter()
+        .flatten()
+        .map(|most| most.min(of_the_bounded))
+        .sum();
+    let share = (spare - taken) / (stretched - bounded).max(1) as f32;
     let shrunk = (room / known.max(1.0)).min(1.0);
 
     let widths: Vec<f32> = wanted
         .into_iter()
-        .map(|wide| {
-            if wide >= f32::MAX {
+        .zip(most)
+        .map(|(wide, most)| {
+            if let Some(most) = most {
+                most.min(of_the_bounded)
+            } else if wide >= f32::MAX {
                 share
             } else {
                 wide * shrunk
@@ -770,7 +826,10 @@ fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Re
     widths
         .into_iter()
         .zip(talls)
-        .map(|(width, tall)| {
+        .zip(gaps)
+        .map(|((width, tall), gap)| {
+            left += gap;
+
             let rect = Rect::new(
                 left.round(),
                 (within.y + (tallest - tall) / 2.0).round(),
@@ -778,7 +837,7 @@ fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Re
                 tall,
             );
 
-            left += width + between;
+            left += width;
             rect
         })
         .collect()
@@ -786,19 +845,13 @@ fn laid_across<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Re
 
 fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect> {
     let mut top = within.y;
-    let mut was_an_item = false;
 
     all.iter()
-        .enumerate()
-        .map(|(place, element)| {
-            let is_an_item = matches!(element, Element::Item(_));
-            let between = match (place, was_an_item && is_an_item) {
-                (0, _) => 0.0,
-                (_, true) => measure.of(BETWEEN_ITEMS),
-                (_, false) => measure.of(BETWEEN),
-            };
+        .zip(gaps(all, measure))
+        .map(|(element, between)| {
             let wanted = wide(element, measure);
-            let width = wanted.min(within.width);
+            let most = most_of(element, measure).unwrap_or(f32::MAX);
+            let width = wanted.min(within.width).min(most);
             let rect = Rect::new(
                 within.x,
                 top + between,
@@ -806,7 +859,6 @@ fn laid_down<M>(all: &[Element<M>], within: Rect, measure: &Measure) -> Vec<Rect
                 tall(element, width, measure),
             );
 
-            was_an_item = is_an_item;
             top = rect.bottom();
             rect
         })
@@ -854,21 +906,20 @@ mod tests {
         }
     }
 
+    fn item(place: u8) -> Element<u8> {
+        Element::Item(Item {
+            icon: Some(Icon::Folder),
+            text: place.to_string(),
+            tone: Tone::Plain,
+            about: String::new(),
+            is_chosen: false,
+            means: Some(place),
+            menu: None,
+        })
+    }
+
     fn items(count: u8) -> Element<u8> {
-        Element::column(
-            (0..count)
-                .map(|place| {
-                    Element::Item(Item {
-                        icon: Some(Icon::Folder),
-                        text: place.to_string(),
-                        about: String::new(),
-                        is_chosen: false,
-                        means: Some(place),
-                        menu: None,
-                    })
-                })
-                .collect(),
-        )
+        Element::column((0..count).map(item).collect())
     }
 
     #[test]
@@ -885,6 +936,23 @@ mod tests {
         assert_eq!(said(&page, 20.0, 60.0), Some(1));
         assert_eq!(said(&page, 200.0, 60.0), None);
         assert_eq!(said(&page, 380.0, 60.0), Some(2));
+    }
+
+    #[test]
+    fn bounded_items_of_a_row_take_no_more_than_they_may_and_shrink_alike_where_there_is_no_room() {
+        let widths = |count: u8| -> Vec<f32> {
+            let items = (0..count).map(|place| Element::at_most(100.0, item(place)));
+            let end = [Element::Spread, Element::button("a", 1)];
+
+            page(&Element::row(items.chain(end).collect()), 0.0)
+                .targets
+                .iter()
+                .map(|target| target.rect.width)
+                .collect()
+        };
+
+        assert_eq!(widths(2), [100.0, 100.0, 40.0]);
+        assert_eq!(widths(5), [66.0, 66.0, 66.0, 66.0, 66.0, 40.0]);
     }
 
     #[test]

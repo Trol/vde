@@ -6,6 +6,7 @@ mod compositor;
 mod error;
 mod event;
 mod keyboard;
+mod open_windows;
 mod pointer;
 mod state;
 mod station;
@@ -23,6 +24,7 @@ pub use crate::{
     error::{Error, Result},
     event::{Can, Clipboard, Configured, Event, Pointed, PointerButton, Sides, States, Touched},
     keyboard::{Keyboard, SetTo},
+    open_windows::{OpenWindow, OpenWindows},
     state::{LINES_A_NOTCH, PIXELS_A_LINE},
     station::{Screen, Station},
     transfer::{Arrived, Source},

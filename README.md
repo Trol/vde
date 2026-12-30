@@ -6,7 +6,7 @@ and applications, drawn with Vulkan and written in Rust.
 > **VDE is a skeleton.** The crates, what may reach what, and the logic that needs no screen are here.
 > The compositor shows the windows and menus of programs, drawn by the GPU or in shared memory, and has
 > mouse, keyboard and clipboard. Of VDE's own programs `vde-files` and `vde-settings` open windows, and there
-> is a wallpaper and a panel with a clock; the rest of the shell is not there yet. Nobody can log in.
+> is a wallpaper and a panel with the open windows and a clock; the rest of the shell is not there yet. Nobody can log in.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
 - **One crash is one crash.** Every part of the shell is a process of its own under a small supervisor.

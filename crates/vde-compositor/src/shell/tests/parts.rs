@@ -11,7 +11,7 @@ use wayland_client::{
 
 use super::{Desk, Guest, Heard, LEFT, LETTER, Program, Typed, screen};
 
-const PART: Guest = Guest { is_a_part: true };
+pub const PART: Guest = Guest { is_a_part: true };
 
 type Asks = fn(&VdeShellV1, &WlSurface, &WlOutput, &QueueHandle<Heard>) -> VdeShellSurfaceV1;
 

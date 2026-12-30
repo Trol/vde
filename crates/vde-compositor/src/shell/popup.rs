@@ -163,7 +163,6 @@ impl Shell {
                 let is_open = || {
                     self.desktop
                         .lowest_first()
-                        .iter()
                         .any(|open| Some(open.id) == window)
                 };
 
@@ -241,7 +240,6 @@ impl Shell {
         let window = self
             .desktop
             .lowest_first()
-            .iter()
             .find(|open| open.id == window)
             .map(|open| self.area_of_window(open))?;
 

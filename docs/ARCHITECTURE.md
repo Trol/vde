@@ -68,6 +68,10 @@ window, panels above them, overlays on top. A maximized window leaves a panel fr
 covers it. Only an overlay is given the keys. A part whose screen goes ends, and the session starts it again on
 those that are left.
 
+**The panel is told of windows, not shown them**: over `vde-shell-v1` it hears their titles, their programs and which
+is typed into, and may bring one up or put it away. A minimized window is kept as it was, and its program is asked
+for no more pictures until it is back.
+
 **Keys go to one program**, that of the highest window, and to nobody while another console is shown. What was
 copied is offered to that program alone, and only it can copy. Its text goes from one program to the other
 without passing through the compositor.

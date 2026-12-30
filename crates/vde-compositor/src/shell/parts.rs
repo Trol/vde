@@ -412,6 +412,12 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 shell.take_a_part(raw, made, (&surface, &output), Station::Overlay);
             }
 
+            vde_shell_v1::Request::GetWindows { id } => {
+                let made = data.init(id, ());
+
+                shell.let_watch(made);
+            }
+
             _ => {}
         }
     }
