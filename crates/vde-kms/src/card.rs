@@ -20,6 +20,7 @@ use crate::{
     node::{NOTHING, Node, Properties},
     output::{Output, PointerPlane, Read, Route, clear_for},
     pairing::paired,
+    timeline::Timelines,
 };
 
 const FOLDER: &str = "/dev/dri";
@@ -118,6 +119,10 @@ impl Card {
             major: major(told.st_rdev),
             minor: minor(told.st_rdev),
         })
+    }
+
+    pub fn timelines(&self) -> Result<Option<Timelines>> {
+        Timelines::of(self)
     }
 
     pub fn connectors(&self) -> Result<Vec<Connector>> {

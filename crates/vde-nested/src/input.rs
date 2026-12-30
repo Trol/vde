@@ -1,0 +1,60 @@
+use std::{
+    os::fd::{AsFd, BorrowedFd},
+    path::PathBuf,
+    rc::Rc,
+    time::Duration,
+};
+
+use vde_input::{Input, Lights, Manners, Result, TabletDevice};
+
+use crate::outer::Outer;
+
+pub(crate) const INPUTS: &str = "inputs";
+
+pub struct Device(Rc<Outer>);
+
+pub fn nodes() -> Result<Vec<PathBuf>> {
+    Ok(vec![PathBuf::from(INPUTS)])
+}
+
+impl AsFd for Device {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
+impl Device {
+    pub const fn over(outer: Rc<Outer>) -> Result<Option<Self>> {
+        Ok(Some(Self(outer)))
+    }
+
+    pub const fn name(&self) -> &str {
+        "the pointer and keys of the desktop"
+    }
+
+    pub const fn is_a_touchscreen(&self) -> bool {
+        false
+    }
+
+    pub const fn tablet_device(&self) -> Option<&TabletDevice> {
+        None
+    }
+
+    pub const fn lights_up(&mut self, _: Lights) {}
+
+    pub const fn behaves(&mut self, _: &Manners) {}
+
+    pub const fn a_key_was_pressed(&mut self, _: Duration) {}
+
+    pub const fn due(&self) -> Option<Duration> {
+        None
+    }
+
+    pub const fn inputs_due(&mut self, _: Duration) -> Vec<Input> {
+        Vec::new()
+    }
+
+    pub fn inputs(&mut self, _: Duration) -> Result<Vec<Input>> {
+        Ok(std::mem::take(&mut self.0.told().inputs))
+    }
+}

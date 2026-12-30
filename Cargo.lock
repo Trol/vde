@@ -2567,6 +2567,7 @@ dependencies = [
  "vde-input",
  "vde-kin",
  "vde-kms",
+ "vde-nested",
  "vde-pace",
  "vde-protocol",
  "vde-render",
@@ -2813,6 +2814,19 @@ dependencies = [
  "vde-vault",
  "vde-words",
  "vde-words-build",
+]
+
+[[package]]
+name = "vde-nested"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-input",
+ "vde-kms",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]

@@ -10,9 +10,7 @@ use std::{
 use rustix::fs::makedev;
 use vde_core::{DeviceNumber, Layout, Point, Rect, Size};
 use vde_edid::Edid;
-use vde_kms::{Card, Connector, Found, Mode, Output, Picture as Shown};
 use vde_render::{Framed, Image, Picture, Renderer, Scene};
-use vde_seat::{Control, DeviceId, Taken};
 use vde_widgets::Measure;
 
 use crate::{
@@ -20,6 +18,10 @@ use crate::{
     captures::Captures,
     error::{Error, Result},
     monitor::{AsItIs, Course, Monitor, Whole, Wishes},
+    outside::{
+        kms::{self, Card, Connector, Found, Mode, Output, Picture as Shown},
+        seat::{Control, DeviceId, Taken},
+    },
     screen::best_mode,
     shapes::Shaped,
     shell::{
@@ -900,7 +902,7 @@ fn found_on(
     card: &Card,
     wishes: &Wishes,
     refused: &HashMap<String, Vec<Mode>>,
-) -> vde_kms::Result<Found> {
+) -> kms::Result<Found> {
     card.outputs(&|connector| {
         let wished = wishes.on(&connector.name);
         let refused = refused.get(&connector.name).map_or(&[][..], Vec::as_slice);
@@ -978,7 +980,7 @@ enum AfterClear {
     LetBe,
 }
 
-fn after_clear(outcome: &vde_kms::Result<()>, tries: usize) -> AfterClear {
+fn after_clear(outcome: &kms::Result<()>, tries: usize) -> AfterClear {
     match outcome {
         Ok(()) => AfterClear::Cleared,
         Err(error) if error.is_for_want_of_the_screen() => AfterClear::GivenUp,

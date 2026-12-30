@@ -37,6 +37,17 @@ input devices. Run in a desktop or on a console of your own.
 ## Try it
 
 ```sh
+cargo xtask nested
+cargo xtask nested vde-files /usr
+cargo xtask nested --screens 2 --size 1920x1080 kwrite
+```
+
+shows VDE in a window of the Wayland desktop you are in, within a second once it is built, and opens a program in it if you
+name one. It is for trying what was changed: it has a home folder and a message bus of its own, reads a copy of your
+`settings.toml`, and reaches neither the sound, the network nor the power of this machine. `--stretches` lets the size of the
+window be changed, and `--at-home` gives it your own home folder. Ctrl+Alt+Backspace or closing the window ends it.
+
+```sh
 cargo xtask vm
 cargo xtask vm kwrite
 cargo xtask vm /vde/programs/vde-files /usr

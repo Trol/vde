@@ -9,13 +9,13 @@ use vde_color::{Described, Display, Primaries};
 use vde_config::{Screen as Wished, Stands, Varies};
 use vde_core::{Rect, Rgba, Scale, Size, Turn};
 use vde_edid::HdrLight;
-use vde_kms::{Crtc, Glow, Laid, Output, Picture, Pointing};
 use vde_pace::Refresh;
 use vde_render::{Canvas, Depth, Half, Onto, Quad, Renderer, Scene};
 
 use crate::{
     above::{Above, Next, Pointed},
     error::{Error, Result},
+    outside::kms::{self, Crtc, Glow, Laid, Output, Picture, Pointing},
     rhythm::Rhythm,
     screen::Screen,
     shapes::{Pointers, Shapes},
@@ -693,7 +693,7 @@ impl Monitor {
         Blamed::ALL.into_iter().find(is_to_blame)
     }
 
-    fn goes_without(&mut self, blamed: Blamed, error: &vde_kms::Error) {
+    fn goes_without(&mut self, blamed: Blamed, error: &kms::Error) {
         tracing::warn!(
             screen = self.name(),
             error = error as &dyn std::error::Error,

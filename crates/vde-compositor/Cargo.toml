@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+nested = ["dep:vde-nested"]
+
 [dependencies]
 clap.workspace = true
 jiff.workspace = true
@@ -20,6 +23,7 @@ vde-edid.workspace = true
 vde-input.workspace = true
 vde-kin.workspace = true
 vde-kms.workspace = true
+vde-nested = { workspace = true, optional = true }
 vde-pace.workspace = true
 vde-protocol = { workspace = true, features = ["server"] }
 vde-render.workspace = true

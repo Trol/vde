@@ -1,3 +1,4 @@
+mod nested;
 mod pack;
 mod run;
 mod task;
@@ -39,6 +40,7 @@ fn done() -> Result<()> {
     run::all(task.steps())?;
 
     match task {
+        Task::Nested => nested::shown(&program),
         Task::Vm => vm::shown(&program),
         Task::VmLogin => vm::logged_in(),
         Task::VmTest => vm::tested(),

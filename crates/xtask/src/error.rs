@@ -10,6 +10,12 @@ pub enum Error {
     UnknownTask { word: String },
     #[error("`{word}` is one word too many; xtask runs one task at a time")]
     WordTooMany { word: String },
+    #[error("`{word}` is no wish for a window; `cargo xtask help` lists them")]
+    UnknownWish { word: String },
+    #[error("`{word}` needs a word after it")]
+    NothingSaid { word: String },
+    #[error("no Wayland desktop is there to open a window on")]
+    NoDesktop,
     #[error("{tool} is not installed; {}", .tool.remedy())]
     ToolMissing { tool: Tool },
     #[error("could not start `{program}`")]

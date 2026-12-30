@@ -31,7 +31,7 @@ impl ControlDevice for Keeper {}
 pub struct Timelines(Arc<Keeper>);
 
 impl Timelines {
-    pub fn of(card: &Card) -> Result<Option<Self>> {
+    pub(crate) fn of(card: &Card) -> Result<Option<Self>> {
         let fd = card
             .as_fd()
             .try_clone_to_owned()
@@ -118,7 +118,6 @@ mod tests {
 
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
-    use super::Timelines;
     use crate::card::{Card, cards};
 
     fn is_reached(fd: &OwnedFd) -> bool {
@@ -136,7 +135,7 @@ mod tests {
         let timelines = cards()
             .unwrap()
             .iter()
-            .find_map(|path| Timelines::of(&Card::open(path).unwrap()).unwrap())
+            .find_map(|path| Card::open(path).unwrap().timelines().unwrap())
             .unwrap();
         let ours = timelines.started().unwrap();
 

@@ -276,7 +276,7 @@ impl Machine {
     }
 }
 
-fn settings() -> Option<PathBuf> {
+pub fn settings() -> Option<PathBuf> {
     let folder = env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".config")))?;
@@ -285,7 +285,7 @@ fn settings() -> Option<PathBuf> {
     (path.is_file() && !path.to_string_lossy().contains(char::is_whitespace)).then_some(path)
 }
 
-fn programs() -> Result<PathBuf> {
+pub fn programs() -> Result<PathBuf> {
     env::current_exe()
         .ok()
         .and_then(|program| program.parent().map(Path::to_path_buf))

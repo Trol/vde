@@ -19,6 +19,7 @@ const ALLOWED: Allowed<'static> = &[
             "vde-input",
             "vde-kin",
             "vde-kms",
+            "vde-nested",
             "vde-pace",
             "vde-protocol",
             "vde-render",
@@ -307,6 +308,7 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-input", &["vde-core"]),
     ("vde-kin", &[]),
     ("vde-kms", &["vde-core"]),
+    ("vde-nested", &["vde-core", "vde-input", "vde-kms"]),
     ("vde-vk", &["vde-core"]),
     ("vde-color", &[]),
     ("vde-edid", &[]),
@@ -422,6 +424,16 @@ fn what_keeps_the_desktop_up_reaches_neither_the_gpu_nor_wayland_nor_the_toolkit
             assert!(!reached.contains(fragile), "{keeper} reaches {fragile}");
         }
     }
+}
+
+#[test]
+fn a_compositor_built_as_usual_has_nothing_of_the_one_in_a_window() {
+    let path = crate::root().join("crates/vde-compositor/Cargo.toml");
+    let manifest = std::fs::read_to_string(path).expect("the compositor's manifest");
+
+    assert!(manifest.contains("nested = [\"dep:vde-nested\"]"));
+    assert!(manifest.contains("vde-nested = { workspace = true, optional = true }"));
+    assert!(!manifest.contains("default = ["));
 }
 
 #[test]

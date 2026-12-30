@@ -2,10 +2,12 @@ use std::os::fd::{AsFd, OwnedFd};
 
 use vde_color::{Described, Display};
 use vde_core::{DmaBuf, Point, Rect, Seen, Size, Turn};
-use vde_kms::{Laid, Output, Picture, Pointing};
 use vde_render::{Canvas, Framed, Half, Image, Onto, Picture as Drawn, Renderer, Scene};
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    outside::kms::{Laid, Output, Picture, Pointing},
+};
 
 #[derive(Clone)]
 pub struct Pointed {

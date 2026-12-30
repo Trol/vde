@@ -2211,7 +2211,7 @@ fn timelines() -> Timelines {
     cards()
         .unwrap()
         .iter()
-        .find_map(|path| Timelines::of(&Card::open(path).unwrap()).unwrap())
+        .find_map(|path| Card::open(path).unwrap().timelines().unwrap())
         .unwrap()
 }
 

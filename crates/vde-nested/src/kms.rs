@@ -1,0 +1,364 @@
+use std::{
+    fs,
+    os::fd::{AsFd, BorrowedFd},
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
+
+use rustix::fs::stat;
+use vde_core::{DeviceNumber, DmaBuf, Point, Size};
+pub use vde_kms::{Connector, Glow, Mode, Timeline, Timelines};
+use wayland_client::protocol::wl_buffer::WlBuffer;
+use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1::Flags;
+
+pub use crate::window::{Flip, Showing as Crtc};
+use crate::{outer::Outer, window::Held};
+
+pub(crate) const WINDOWS: &str = "windows";
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Window(#[from] crate::error::Error),
+    #[error(transparent)]
+    Timelines(vde_kms::Error),
+    #[error("the desktop takes no pictures in the format {format:#010x}")]
+    Format { format: u32 },
+    #[error("a window shows nothing before the desktop is ready for it")]
+    NeverAtOnce,
+}
+
+pub struct Card(Rc<Outer>);
+
+pub struct Found {
+    pub outputs: Vec<Output>,
+    pub dark: Vec<Connector>,
+}
+
+pub struct Picture(WlBuffer);
+
+#[derive(Clone, Copy)]
+pub struct Laid<'a> {
+    pub picture: &'a Picture,
+    pub ready: Option<BorrowedFd<'a>>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub enum Pointing<'a> {
+    #[default]
+    AsBefore,
+    Nowhere,
+    At {
+        laid: Laid<'a>,
+        origin: Point,
+    },
+}
+
+pub struct Output {
+    pub connector: Connector,
+    pub modifiers: Vec<u64>,
+    pub deep_modifiers: Vec<u64>,
+    pub taken_as_they_are: Vec<(u32, u64)>,
+    crtc: Crtc,
+    window: usize,
+    place: usize,
+    is_lit: bool,
+    outer: Rc<Outer>,
+}
+
+impl Error {
+    pub const fn was_interrupted(&self) -> bool {
+        false
+    }
+
+    pub const fn is_for_want_of_another_mode(&self) -> bool {
+        false
+    }
+
+    pub const fn is_for_want_of_the_screen(&self) -> bool {
+        false
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        self.0.destroy();
+    }
+}
+
+impl AsFd for Card {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
+impl Card {
+    pub const fn given(_: &Path, outer: Rc<Outer>) -> Self {
+        Self(outer)
+    }
+
+    pub fn number(&self) -> Result<DeviceNumber> {
+        let told = self.0.told().graphics_card;
+
+        Ok(told
+            .map(DeviceNumber::of)
+            .ok_or(crate::error::Error::NoGraphicsCard)?)
+    }
+
+    pub fn timelines(&self) -> Result<Option<Timelines>> {
+        let number = self.0.told().graphics_card;
+        let node = nodes_of_graphics_cards()
+            .into_iter()
+            .find(|path| stat(path).is_ok_and(|told| Some(told.st_rdev) == number));
+
+        match node {
+            Some(node) => vde_kms::Card::open(&node)
+                .and_then(|card| card.timelines())
+                .map_err(Error::Timelines),
+            None => Ok(None),
+        }
+    }
+
+    pub fn outputs(&self, chosen: &dyn Fn(&Connector) -> Option<usize>) -> Result<Found> {
+        let told = self.0.told();
+        let modifiers: Vec<u64> = told
+            .layouts
+            .iter()
+            .filter(|(format, _)| *format == DmaBuf::XRGB8888)
+            .map(|(_, modifier)| *modifier)
+            .collect();
+        let mut found = Found {
+            outputs: Vec::new(),
+            dark: Vec::new(),
+        };
+
+        for (at, window) in told.open() {
+            let connector = connector_of(at, window.size, told.refresh);
+
+            match chosen(&connector) {
+                None => found.dark.push(connector),
+
+                Some(place) => found.outputs.push(Output {
+                    connector,
+                    modifiers: modifiers.clone(),
+                    deep_modifiers: Vec::new(),
+                    taken_as_they_are: told.layouts.clone(),
+                    crtc: self.0.next_showing(),
+                    window: at,
+                    place,
+                    is_lit: false,
+                    outer: Rc::clone(&self.0),
+                }),
+            }
+        }
+
+        Ok(found)
+    }
+
+    pub const fn clear_for(&self, _: &[&Output]) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn flips(&self) -> Result<Vec<Flip>> {
+        Ok(std::mem::take(&mut self.0.told().flips))
+    }
+}
+
+impl Output {
+    pub const fn crtc(&self) -> Crtc {
+        self.crtc
+    }
+
+    pub const fn place(&self) -> usize {
+        self.place
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.connector.modes[self.place]
+    }
+
+    pub fn size(&self) -> Size {
+        let mode = self.mode();
+
+        Size {
+            width: mode.width.into(),
+            height: mode.height.into(),
+        }
+    }
+
+    pub fn picture(&self, buffer: &DmaBuf) -> Result<Picture> {
+        self.picture_as(buffer, buffer.format)
+    }
+
+    pub fn picture_of_another(&self, buffer: &DmaBuf) -> Result<Picture> {
+        self.picture_as(buffer, DmaBuf::opaque(buffer.format))
+    }
+
+    fn picture_as(&self, buffer: &DmaBuf, format: u32) -> Result<Picture> {
+        if !self.taken_as_they_are.contains(&(format, buffer.modifier)) {
+            return Err(Error::Format { format });
+        }
+
+        let queue = &self.outer.queue;
+        let made = self.outer.globals.pictures.create_params(queue, ());
+
+        for (at, plane) in (0..).zip(&buffer.planes) {
+            made.add(
+                buffer.memory.as_fd(),
+                at,
+                plane.offset,
+                plane.stride,
+                (buffer.modifier >> 32) as u32,
+                buffer.modifier as u32,
+            );
+        }
+
+        let picture = made.create_immed(
+            buffer.size.width,
+            buffer.size.height,
+            format,
+            Flags::empty(),
+            queue,
+            (),
+        );
+
+        made.destroy();
+        Ok(Picture(picture))
+    }
+
+    pub const fn largest_pointer(&self) -> Option<Size> {
+        None
+    }
+
+    pub fn modifiers_of_a_pointer(&self) -> Vec<u64> {
+        self.modifiers.clone()
+    }
+
+    pub fn picture_of_a_pointer(&self, buffer: &DmaBuf) -> Result<Picture> {
+        self.picture(buffer)
+    }
+
+    pub const fn can_glow(&self) -> bool {
+        false
+    }
+
+    pub const fn glows(&mut self, _: Option<&Glow>) -> Result<()> {
+        self.is_lit = false;
+        Ok(())
+    }
+
+    pub const fn table_length(&self) -> Option<usize> {
+        None
+    }
+
+    pub const fn tints(&mut self, _: Option<&[[u16; 3]]>) -> Result<()> {
+        Ok(())
+    }
+
+    pub const fn has_new_table(&self) -> bool {
+        false
+    }
+
+    pub const fn forgets_the_table(&mut self) {}
+
+    pub const fn takes_the_table_off(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn is_the_same_as(&self, other: &Self) -> bool {
+        self.window == other.window
+            && self.connector == other.connector
+            && self.place == other.place
+    }
+
+    pub const fn is_lit(&self) -> bool {
+        self.is_lit
+    }
+
+    pub const fn varies(&mut self, _: bool) {}
+
+    pub const fn was_taken_away(&mut self) {
+        self.is_lit = false;
+    }
+
+    pub fn show(&mut self, whole: Option<Laid<'_>>, _: Pointing<'_>) -> Result<()> {
+        if let Some(Laid { picture, ready }) = whole {
+            let ready = ready
+                .map(|ready| ready.try_clone_to_owned())
+                .transpose()
+                .map_err(|source| crate::error::Error::Waiting { source })?;
+
+            self.outer.show(
+                self.window,
+                Held {
+                    buffer: picture.0.clone(),
+                    ready,
+                    crtc: self.crtc,
+                },
+            )?;
+        }
+
+        self.is_lit = true;
+        Ok(())
+    }
+
+    pub const fn can_show_at_once(&self) -> bool {
+        false
+    }
+
+    pub const fn has_only_the_picture_to_change(&self) -> bool {
+        self.is_lit
+    }
+
+    pub const fn show_at_once(&self, _: Laid<'_>) -> Result<()> {
+        Err(Error::NeverAtOnce)
+    }
+
+    pub fn darken(&mut self) -> Result<()> {
+        if self.is_lit {
+            self.outer.darken(self.window)?;
+            self.is_lit = false;
+        }
+
+        Ok(())
+    }
+}
+
+pub fn cards() -> Result<Vec<PathBuf>> {
+    Ok(vec![PathBuf::from(WINDOWS)])
+}
+
+fn connector_of(at: usize, size: Size, refresh: Option<Duration>) -> Connector {
+    const USUAL: Duration = Duration::from_nanos(16_666_667);
+
+    let period = refresh.unwrap_or(USUAL);
+    let side = |side: i32| u16::try_from(side).unwrap_or(u16::MAX);
+
+    Connector {
+        name: format!("WINDOW-{}", at + 1),
+        is_connected: true,
+        modes: vec![Mode {
+            width: side(size.width),
+            height: side(size.height),
+            is_interlaced: false,
+            hertz: period.as_secs_f64().recip().round() as u32,
+            period,
+        }],
+        edid: None,
+        millimetres: Size::default(),
+        has_variable_refresh: false,
+    }
+}
+
+fn nodes_of_graphics_cards() -> Vec<PathBuf> {
+    const FOLDER: &str = "/dev/dri";
+
+    fs::read_dir(FOLDER)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .collect()
+}

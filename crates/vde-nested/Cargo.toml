@@ -1,0 +1,20 @@
+[package]
+name = "vde-nested"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+rustix.workspace = true
+thiserror.workspace = true
+vde-core.workspace = true
+vde-input.workspace = true
+vde-kms.workspace = true
+wayland-client.workspace = true
+wayland-protocols = { workspace = true, features = ["client", "staging", "unstable"] }
+
+[lints]
+workspace = true

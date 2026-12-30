@@ -6,6 +6,7 @@ mod dusk;
 mod error;
 mod graphics;
 mod monitor;
+mod outside;
 mod rhythm;
 mod rules;
 mod screen;

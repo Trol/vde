@@ -1,5 +1,7 @@
 use std::io;
 
+use crate::outside;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
@@ -38,9 +40,9 @@ pub enum Error {
     #[error("this machine cannot run VDE: {failed} of the checks failed")]
     CannotRunHere { failed: usize },
     #[error(transparent)]
-    Seat(#[from] vde_seat::Error),
+    Seat(#[from] outside::seat::Error),
     #[error(transparent)]
-    Kms(#[from] vde_kms::Error),
+    Kms(#[from] outside::kms::Error),
     #[error(transparent)]
     Input(#[from] vde_input::Error),
     #[error(transparent)]

@@ -152,6 +152,12 @@ press, and `vde-launcher` lays a list of them over the screen once Alt is held f
 It only leaves room for their pictures and says where: the compositor draws the windows there itself, as they are at that
 moment, so none is copied and none is late.
 
+**It can be tried in a window.** `cargo xtask nested` builds the compositor with its feature `nested`. Then `vde-nested` stands in for
+`vde-kms`, `vde-seat` and the devices of `vde-input` (`outside.rs` picks one or the other), with the same names and the same
+answers: every window is a screen, its frame is shown once the GPU is done with it, and what the desktop around says of when it was
+seen is the flip. All else is the compositor as it is. It is one more way to look, not a test of what only real screens do:
+planes, tearing, HDR, consoles and the machine's own login stay with `vm-test`, which is run before a merge.
+
 **It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine and kills every part in
 turn. Parts of the shell and programs die alone. A dead compositor is replaced, the shell's parts are started
 again and programs of the toolkit live on, but those that cannot connect anew are lost with it.
@@ -459,6 +465,7 @@ vde-compositor        bin
   ├── vde-wm              windows and menus, their order and their places; no Wayland, no GPU
   ├── vde-kin             who began a process: the session, a program of ours, or another
   ├── vde-kms             cards, connectors, modes, and what is shown on them
+  ├── vde-nested          windows of another desktop in place of screens, for trying VDE; never in a usual build
   ├── vde-input           input devices
   ├── vde-seat            the session's right to the devices, from logind
   └── vde-protocol        VDE's own Wayland protocol, both ends

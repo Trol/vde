@@ -21,6 +21,7 @@ members = [
     "crates/vde-input",
     "crates/vde-kin",
     "crates/vde-kms",
+    "crates/vde-nested",
     "crates/vde-launcher",
     "crates/vde-lock",
     "crates/vde-notifications",
@@ -144,6 +145,7 @@ vde-greet = { version = "0.1.0", path = "crates/vde-greet" }
 vde-input = { version = "0.1.0", path = "crates/vde-input" }
 vde-kin = { version = "0.1.0", path = "crates/vde-kin" }
 vde-kms = { version = "0.1.0", path = "crates/vde-kms" }
+vde-nested = { version = "0.1.0", path = "crates/vde-nested" }
 vde-pace = { version = "0.1.0", path = "crates/vde-pace" }
 vde-password = { version = "0.1.0", path = "crates/vde-password" }
 vde-picture = { version = "0.1.0", path = "crates/vde-picture" }

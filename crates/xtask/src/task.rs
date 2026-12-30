@@ -8,6 +8,10 @@ cargo xtask <task>
   audit   look the lock file up in the advisory database
   lint    clippy over every target, warnings refused
   test    every test, through nextest
+  nested  VDE in a window of the desktop you are in, with a home of its own and nothing of
+          this machine but its GPU; `cargo xtask nested kwrite` opens a program in it.
+          Before the program: `--size 1920x1080`, `--screens 2`, `--stretches` for a
+          window whose size can be changed, `--at-home` for your own home folder
   vm      VDE in a window, in a virtual machine with this machine's GPU;
           `cargo xtask vm kwrite` opens a program in it
   vm-login the same from the login screen on, where the password is `vde`
@@ -24,6 +28,7 @@ pub enum Task {
     Audit,
     Lint,
     Test,
+    Nested,
     Vm,
     VmLogin,
     VmTest,
@@ -75,13 +80,35 @@ const LINT: Step = Step {
     ],
     needs: None,
 };
+const LINT_FOR_A_WINDOW: Step = Step {
+    name: "clippy for a window",
+    program: "cargo",
+    args: &[
+        "clippy",
+        "-p",
+        "vde-compositor",
+        "--bins",
+        "--features",
+        "nested",
+        "--",
+        "-D",
+        "warnings",
+    ],
+    needs: None,
+};
 const TEST: Step = Step {
     name: "tests",
     program: "cargo",
     args: &["nextest", "run", "--workspace"],
     needs: Some(Tool::Nextest),
 };
-const BUILD: Step = Step {
+const BUILD_FOR_A_WINDOW: Step = Step {
+    name: "build for a window",
+    program: "cargo",
+    args: &["build", "-p", "vde-compositor", "--features", "nested"],
+    needs: None,
+};
+pub const BUILD: Step = Step {
     name: "build",
     program: "cargo",
     args: &["build", "--workspace", "--bins", "--examples"],
@@ -97,7 +124,7 @@ const RELEASE: Step = Step {
 impl Task {
     const fn takes(self) -> usize {
         match self {
-            Self::Vm => usize::MAX,
+            Self::Nested | Self::Vm => usize::MAX,
             Self::Pack => 1,
             _ => 0,
         }
@@ -105,11 +132,12 @@ impl Task {
 
     pub const fn steps(self) -> &'static [Step] {
         match self {
-            Self::Check => &[FORMAT_CHECK, AUDIT, LINT, TEST],
+            Self::Check => &[FORMAT_CHECK, AUDIT, LINT, LINT_FOR_A_WINDOW, TEST],
             Self::Format => &[FORMAT],
             Self::Audit => &[AUDIT],
-            Self::Lint => &[LINT],
+            Self::Lint => &[LINT, LINT_FOR_A_WINDOW],
             Self::Test => &[TEST],
+            Self::Nested => &[BUILD_FOR_A_WINDOW],
             Self::Vm | Self::VmLogin | Self::VmTest => &[BUILD],
             Self::Pack => &[RELEASE],
             Self::Help => &[],
@@ -128,6 +156,7 @@ pub fn parsed(words: impl IntoIterator<Item = String>) -> Result<Asked> {
         "audit" => Task::Audit,
         "lint" => Task::Lint,
         "test" => Task::Test,
+        "nested" => Task::Nested,
         "vm" => Task::Vm,
         "vm-login" => Task::VmLogin,
         "vm-test" => Task::VmTest,
@@ -180,6 +209,15 @@ mod tests {
     fn the_gate_goes_from_the_quickest_step_to_the_slowest() {
         let names: Vec<&str> = Task::Check.steps().iter().map(|step| step.name).collect();
 
-        assert_eq!(names, ["format check", "advisories", "clippy", "tests"]);
+        assert_eq!(
+            names,
+            [
+                "format check",
+                "advisories",
+                "clippy",
+                "clippy for a window",
+                "tests"
+            ]
+        );
     }
 }

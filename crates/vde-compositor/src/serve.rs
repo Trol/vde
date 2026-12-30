@@ -21,12 +21,10 @@ use vde_config::{
 use vde_core::{Edge, Scale};
 use vde_dates::{Place, warmth_changes_after};
 use vde_input::{
-    Chords, Command, Device, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts, TouchManner,
+    Chords, Command, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts, TouchManner,
 };
-use vde_kms::{Found, Timelines, cards};
 use vde_protocol::server::vde_shell_v1::Way;
 use vde_render::Writing;
-use vde_seat::{Control, DeviceId, Event, Plugs, Seat};
 use vde_theme::Wear;
 use vde_widgets::Thickness;
 use vde_wm::Placement;
@@ -36,6 +34,12 @@ use crate::{
     error::{Error, Result},
     graphics::Graphics,
     monitor::{Monitor, Wishes},
+    outside::{
+        Device,
+        kms::{Found, cards},
+        nodes,
+        seat::{Control, DeviceId, Event, Plugs, Seat},
+    },
     rules::Rules,
     shapes::Pointers,
     shell::{Bars, Stale, Unread},
@@ -236,7 +240,7 @@ impl Server {
             return Ok(Course::Leave);
         }
 
-        if self.wayland.shell.is_left {
+        if self.wayland.shell.is_left || self.is_closed() {
             return Ok(Course::Leave);
         }
 
@@ -249,6 +253,16 @@ impl Server {
         self.draw()?;
         self.wayland.answer();
         Ok(Course::Stay)
+    }
+
+    #[cfg(feature = "nested")]
+    fn is_closed(&self) -> bool {
+        self.control.was_closed()
+    }
+
+    #[cfg(not(feature = "nested"))]
+    const fn is_closed(&self) -> bool {
+        false
     }
 
     fn tell_the_time(&mut self) {
@@ -586,7 +600,7 @@ impl Server {
             return Ok(());
         };
         let offers = graphics.id;
-        let timelines = Timelines::of(&graphics.card).unwrap_or_else(|error| {
+        let timelines = graphics.card.timelines().unwrap_or_else(|error| {
             tracing::warn!(
                 error = &error as &dyn std::error::Error,
                 "programs do not say when their pictures are drawn"
@@ -748,11 +762,7 @@ impl Server {
                         .is_some_and(|graphics| match graphics.hear_flips() {
                             Ok(()) => false,
 
-                            Err(Error::Kms(vde_kms::Error::Flips { source, .. }))
-                                if source.kind() == io::ErrorKind::Interrupted =>
-                            {
-                                false
-                            }
+                            Err(Error::Kms(error)) if error.was_interrupted() => false,
 
                             Err(error) => {
                                 tracing::warn!(
@@ -1257,7 +1267,7 @@ impl Server {
     }
 
     fn find_inputs(&mut self) -> Result<()> {
-        let nodes: Vec<(PathBuf, DeviceId)> = vde_input::nodes()?
+        let nodes: Vec<(PathBuf, DeviceId)> = nodes()?
             .into_iter()
             .filter_map(|path| {
                 let id = DeviceId::of(&path).ok()?;

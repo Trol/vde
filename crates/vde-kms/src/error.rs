@@ -70,6 +70,13 @@ pub enum Error {
 }
 
 impl Error {
+    pub fn was_interrupted(&self) -> bool {
+        matches!(
+            self,
+            Self::Flips { source, .. } if source.kind() == io::ErrorKind::Interrupted
+        )
+    }
+
     pub fn is_for_want_of_another_mode(&self) -> bool {
         matches!(
             self,
