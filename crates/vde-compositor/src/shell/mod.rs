@@ -123,6 +123,7 @@ use wayland_protocols_wlr::{
     foreign_toplevel::v1::server::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1,
     layer_shell::v1::server::zwlr_layer_shell_v1::ZwlrLayerShellV1,
     output_management::v1::server::zwlr_output_manager_v1::ZwlrOutputManagerV1,
+    output_power_management::v1::server::zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1,
     screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
 };
 use wayland_server::{
@@ -252,6 +253,7 @@ offered!(
     WpSecurityContextManagerV1,
     ZwlrDataControlManagerV1,
     ZwlrLayerShellV1,
+    ZwlrOutputPowerManagerV1,
     ZwlrScreencopyManagerV1,
 );
 
@@ -398,6 +400,7 @@ impl Shell {
 
         handle.create_global::<Self, WpColorManagerV1, ()>(COLOURS, ());
         handle.create_global::<Self, ZwlrOutputManagerV1, ()>(HEADS, ());
+        handle.create_global::<Self, ZwlrOutputPowerManagerV1, ()>(INHIBITS, ());
         handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
         handle.create_global::<Self, ZwpKeyboardShortcutsInhibitManagerV1, ()>(MANNERS, ());
         handle.create_global::<Self, ExtWorkspaceManagerV1, ()>(PARTS, ());

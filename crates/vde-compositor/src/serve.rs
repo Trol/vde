@@ -241,14 +241,14 @@ impl Server {
         }
 
         for graphics in &mut self.graphics {
-            graphics.rest(rests);
+            graphics.rest(|screen| self.wayland.shell.is_screen_at_rest(screen));
         }
 
         if let Some(at) = self.looks_at.filter(|_| rests) {
             self.looks_at = Some(at.max(now() + UNTIL_SCREENS_WOKE));
         }
 
-        if rests {
+        if self.wayland.shell.are_all_screens_at_rest() {
             self.wayland.shell.nothing_is_seen();
         }
     }

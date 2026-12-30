@@ -1,4 +1,7 @@
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use vde_protocol::server::vde_awake_v1::{self, VdeAwakeV1};
 use wayland_protocols::{
@@ -10,6 +13,10 @@ use wayland_protocols::{
         zwp_idle_inhibit_manager_v1::{self, ZwpIdleInhibitManagerV1},
         zwp_idle_inhibitor_v1::{self, ZwpIdleInhibitorV1},
     },
+};
+use wayland_protocols_wlr::output_power_management::v1::server::{
+    zwlr_output_power_manager_v1::{self, ZwlrOutputPowerManagerV1},
+    zwlr_output_power_v1::{self, Mode, ZwlrOutputPowerV1},
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientId};
 
@@ -24,6 +31,13 @@ struct Notice {
     is_idle: bool,
 }
 
+#[derive(Debug)]
+struct PowerControl {
+    raw: ZwlrOutputPowerV1,
+    screen: String,
+    told: Mode,
+}
+
 #[derive(Debug, Default)]
 pub struct Idle {
     pub rests_after: Option<Duration>,
@@ -33,6 +47,8 @@ pub struct Idle {
     notices: Vec<Notice>,
     inhibitors: HashMap<ZwpIdleInhibitorV1, SurfaceId>,
     awake: HashMap<VdeAwakeV1, String>,
+    dark: HashSet<String>,
+    power: Vec<PowerControl>,
     pub kept_lit_by: Option<String>,
 }
 
@@ -72,6 +88,8 @@ impl Shell {
                 notice.raw.resumed();
             }
         }
+
+        self.tell_the_power();
     }
 
     pub const fn rests_after(&mut self, after: Option<Duration>) {
@@ -84,6 +102,59 @@ impl Shell {
                 .idle
                 .rests_from(self.is_locked())
                 .is_some_and(|from| from <= self.now)
+    }
+
+    pub fn is_screen_at_rest(&self, screen: &str) -> bool {
+        self.is_at_rest() || self.idle.dark.contains(screen)
+    }
+
+    pub fn are_all_screens_at_rest(&self) -> bool {
+        self.is_at_rest()
+            || (!self.screens.is_empty()
+                && self
+                    .screens
+                    .iter()
+                    .all(|screen| self.idle.dark.contains(&screen.shown.name)))
+    }
+
+    pub(super) fn power_without_gone_screens(&mut self) {
+        self.idle
+            .dark
+            .retain(|name| self.screens.iter().any(|screen| screen.shown.name == *name));
+
+        for gone in self.idle.power.extract_if(.., |control| {
+            !self
+                .screens
+                .iter()
+                .any(|screen| screen.shown.name == control.screen)
+        }) {
+            gone.raw.failed();
+        }
+    }
+
+    fn power_mode_of(&self, screen: &str) -> Mode {
+        if self.is_screen_at_rest(screen) {
+            Mode::Off
+        } else {
+            Mode::On
+        }
+    }
+
+    fn tell_the_power(&mut self) {
+        let is_at_rest = self.is_at_rest();
+
+        for control in &mut self.idle.power {
+            let mode = if is_at_rest || self.idle.dark.contains(&control.screen) {
+                Mode::Off
+            } else {
+                Mode::On
+            };
+
+            if control.told != mode {
+                control.told = mode;
+                control.raw.mode(mode);
+            }
+        }
     }
 
     pub(super) fn keep_awake(&mut self, held: VdeAwakeV1, program: String) {
@@ -119,6 +190,7 @@ impl Shell {
         }
 
         self.idle.notices = notices;
+        self.tell_the_power();
     }
 
     fn what_keeps_the_screens_lit(&self) -> Option<String> {
@@ -275,5 +347,96 @@ impl Dispatch<VdeAwakeV1, ()> for Shell {
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &VdeAwakeV1, (): &()) {
         shell.idle.awake.remove(raw);
+    }
+}
+
+impl Dispatch<ZwlrOutputPowerManagerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &ZwlrOutputPowerManagerV1,
+        request: zwlr_output_power_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let zwlr_output_power_manager_v1::Request::GetOutputPower { id, output } = request else {
+            return;
+        };
+        let raw = data.init(id, ());
+        let screen = output
+            .data::<String>()
+            .filter(|name| {
+                shell
+                    .screens
+                    .iter()
+                    .any(|screen| screen.shown.name == **name)
+            })
+            .cloned();
+
+        match screen {
+            Some(screen) => {
+                let told = shell.power_mode_of(&screen);
+
+                raw.mode(told);
+                shell.idle.power.push(PowerControl { raw, screen, told });
+            }
+
+            None => raw.failed(),
+        }
+    }
+}
+
+impl Dispatch<ZwlrOutputPowerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &ZwlrOutputPowerV1,
+        request: zwlr_output_power_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let zwlr_output_power_v1::Request::SetMode { mode } = request else {
+            return;
+        };
+        let Ok(mode) = mode.into_result() else {
+            raw.post_error(
+                zwlr_output_power_v1::Error::InvalidMode,
+                "the power mode is not known",
+            );
+            return;
+        };
+        let Some(screen) = shell
+            .idle
+            .power
+            .iter()
+            .find(|control| control.raw == *raw)
+            .map(|control| control.screen.clone())
+        else {
+            return;
+        };
+
+        match mode {
+            Mode::Off => {
+                shell.idle.dark.insert(screen);
+            }
+
+            Mode::On => {
+                shell.idle.dark.remove(&screen);
+
+                if shell.is_at_rest() {
+                    shell.someone_is_here(shell.now);
+                }
+            }
+
+            _ => return,
+        }
+
+        shell.tell_the_power();
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwlrOutputPowerV1, (): &()) {
+        shell.idle.power.retain(|control| control.raw != *raw);
     }
 }

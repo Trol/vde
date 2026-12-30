@@ -174,6 +174,7 @@ struct Heard {
     seen: Vec<(String, [i32; 4], bool)>,
     taken: Vec<capture::Taken>,
     idled: Vec<bool>,
+    power: Vec<idle::PowerEvent>,
     locks: Vec<locking::Locked>,
     listed: Vec<ExtForeignToplevelHandleV1>,
     foreign_toplevels: Vec<toplevels::Managed>,

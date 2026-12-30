@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use vde_protocol::client::{vde_awake_v1::VdeAwakeV1, vde_shell_v1::VdeShellV1};
-use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::{
     ext::idle_notify::v1::client::{
         ext_idle_notification_v1::{self, ExtIdleNotificationV1},
@@ -12,8 +12,18 @@ use wayland_protocols::{
         zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
     },
 };
+use wayland_protocols_wlr::output_power_management::v1::client::{
+    zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1,
+    zwlr_output_power_v1::{self, Mode, ZwlrOutputPowerV1},
+};
 
-use super::{Desk, Heard, Program, parts::PART};
+use super::{Desk, Guest, Heard, Program, locking::Locker, parts::PART, screen};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerEvent {
+    Mode(Mode),
+    Failed,
+}
 
 const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
@@ -34,10 +44,31 @@ impl Dispatch<ExtIdleNotificationV1, ()> for Heard {
     }
 }
 
+impl Dispatch<ZwlrOutputPowerV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ZwlrOutputPowerV1,
+        event: zwlr_output_power_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwlr_output_power_v1::Event::Mode {
+                mode: WEnum::Value(mode),
+            } => heard.power.push(PowerEvent::Mode(mode)),
+
+            zwlr_output_power_v1::Event::Failed => heard.power.push(PowerEvent::Failed),
+            _ => {}
+        }
+    }
+}
+
 delegate_noop!(Heard: ExtIdleNotifierV1);
 delegate_noop!(Heard: ZwpIdleInhibitManagerV1);
 delegate_noop!(Heard: ZwpIdleInhibitorV1);
 delegate_noop!(Heard: VdeAwakeV1);
+delegate_noop!(Heard: ZwlrOutputPowerManagerV1);
 
 fn told(desk: &mut Desk, program: &mut Program) -> Vec<bool> {
     desk.talk(program);
@@ -164,4 +195,165 @@ fn screens_that_never_rest_stay_lit() {
 
     assert!(!desk.shell.is_at_rest());
     assert_eq!(desk.shell.has_to_look_at(), None);
+}
+
+#[test]
+fn output_power_management_darkens_and_wakes_individual_screens_and_follows_idle() {
+    let mut desk = Desk::new();
+
+    desk.shell
+        .show_on(vec![screen("DP-1", 1.0), screen("HDMI-1", 1.0)]);
+
+    let mut tool = desk.enter();
+    let mut watcher = desk.enter();
+    let manager: ZwlrOutputPowerManagerV1 = tool.global();
+    let first = manager.get_output_power(&tool.nth_global(0), &tool.handle, ());
+    let second = manager.get_output_power(&tool.nth_global(1), &tool.handle, ());
+    let _watched = watcher
+        .global::<ZwlrOutputPowerManagerV1>()
+        .get_output_power(&watcher.nth_global(0), &watcher.handle, ());
+
+    desk.talk(&mut tool);
+    desk.talk(&mut watcher);
+
+    assert_eq!(
+        tool.heard.power,
+        [PowerEvent::Mode(Mode::On), PowerEvent::Mode(Mode::On)]
+    );
+    assert_eq!(watcher.heard.power, [PowerEvent::Mode(Mode::On)]);
+    assert!(!desk.shell.is_screen_at_rest("DP-1"));
+    assert!(!desk.shell.is_screen_at_rest("HDMI-1"));
+
+    first.set_mode(Mode::Off);
+    desk.talk(&mut tool);
+    desk.talk(&mut watcher);
+
+    assert!(desk.shell.is_screen_at_rest("DP-1"));
+    assert!(!desk.shell.is_screen_at_rest("HDMI-1"));
+    assert!(!desk.shell.are_all_screens_at_rest());
+    assert_eq!(
+        watcher.heard.power.last(),
+        Some(&PowerEvent::Mode(Mode::Off))
+    );
+
+    second.set_mode(Mode::Off);
+    desk.talk(&mut tool);
+
+    assert!(desk.shell.are_all_screens_at_rest());
+
+    drop((tool, manager, first, second));
+    desk.talk(&mut watcher);
+
+    assert!(desk.shell.is_screen_at_rest("DP-1"));
+
+    let mut waker = desk.enter();
+    let power = waker.global::<ZwlrOutputPowerManagerV1>().get_output_power(
+        &waker.nth_global(0),
+        &waker.handle,
+        (),
+    );
+
+    desk.talk(&mut waker);
+
+    assert_eq!(waker.heard.power, [PowerEvent::Mode(Mode::Off)]);
+
+    power.set_mode(Mode::On);
+    desk.talk(&mut waker);
+    desk.talk(&mut watcher);
+
+    assert!(!desk.shell.is_screen_at_rest("DP-1"));
+    assert_eq!(
+        watcher.heard.power.last(),
+        Some(&PowerEvent::Mode(Mode::On))
+    );
+
+    desk.shell.rests_after(Some(ms(500)));
+    desk.shell.time_is(ms(1000));
+    desk.shell.time_is(ms(1500));
+    desk.talk(&mut watcher);
+
+    assert!(desk.shell.is_at_rest());
+    assert_eq!(
+        watcher.heard.power.last(),
+        Some(&PowerEvent::Mode(Mode::Off))
+    );
+
+    power.set_mode(Mode::On);
+    desk.talk(&mut waker);
+    desk.talk(&mut watcher);
+
+    assert!(!desk.shell.is_at_rest());
+    assert_eq!(
+        watcher.heard.power.last(),
+        Some(&PowerEvent::Mode(Mode::On))
+    );
+
+    desk.shell.show_on(vec![screen("HDMI-1", 1.0)]);
+    desk.talk(&mut waker);
+    desk.talk(&mut watcher);
+
+    assert_eq!(waker.heard.power.last(), Some(&PowerEvent::Failed));
+    assert_eq!(watcher.heard.power.last(), Some(&PowerEvent::Failed));
+
+    power.set_mode(Mode::Off);
+    desk.talk(&mut waker);
+}
+
+#[test]
+fn output_power_management_works_while_locked_refuses_sandboxes_and_bad_modes() {
+    let mut desk = Desk::new();
+
+    let sandboxed = desk.let_in(Guest::Sandboxed);
+
+    assert!(
+        !sandboxed
+            .heard
+            .globals
+            .iter()
+            .any(|(_, name, _)| name == "zwlr_output_power_manager_v1")
+    );
+
+    let _locker = Locker::enters(&mut desk);
+    let mut tool = desk.enter();
+    let power = tool.global::<ZwlrOutputPowerManagerV1>().get_output_power(
+        &tool.global(),
+        &tool.handle,
+        (),
+    );
+
+    desk.talk(&mut tool);
+    desk.shell.ask_to_lock();
+
+    power.set_mode(Mode::Off);
+    desk.talk(&mut tool);
+
+    assert!(desk.shell.is_screen_at_rest("DP-1"));
+    assert_eq!(tool.heard.power.last(), Some(&PowerEvent::Mode(Mode::Off)));
+
+    power.set_mode(Mode::On);
+    desk.talk(&mut tool);
+
+    assert!(!desk.shell.is_screen_at_rest("DP-1"));
+    assert_eq!(tool.heard.power.last(), Some(&PowerEvent::Mode(Mode::On)));
+
+    let mut bad = desk.enter();
+    let bad_power =
+        bad.global::<ZwlrOutputPowerManagerV1>()
+            .get_output_power(&bad.global(), &bad.handle, ());
+
+    desk.talk(&mut bad);
+    bad_power
+        .send_request(zwlr_output_power_v1::Request::SetMode {
+            mode: WEnum::Unknown(99),
+        })
+        .unwrap();
+
+    assert!(!desk.is_heard_by(&mut bad));
+    assert_eq!(
+        bad.fault(),
+        Some((
+            "zwlr_output_power_v1".to_owned(),
+            zwlr_output_power_v1::Error::InvalidMode as u32
+        ))
+    );
 }

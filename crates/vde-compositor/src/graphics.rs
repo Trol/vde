@@ -1,6 +1,6 @@
 use std::{
     any::Any,
-    collections::{HashMap, hash_map::Entry},
+    collections::{HashMap, HashSet, hash_map::Entry},
     os::fd::BorrowedFd,
     path::Path,
     rc::Rc,
@@ -54,7 +54,7 @@ pub struct Graphics {
     needs_clear: bool,
     clear_tries: usize,
     is_ours: bool,
-    rests: bool,
+    darkened: HashSet<String>,
     last_number: u64,
 }
 
@@ -79,28 +79,39 @@ impl Graphics {
 
     pub fn was_given_up(&mut self) {
         self.is_ours = false;
+        self.darkened.clear();
 
         for monitor in &mut self.monitors {
             monitor.was_taken_away();
         }
     }
 
-    pub fn rest(&mut self, rests: bool) {
-        if self.rests == rests || !self.is_ours {
+    pub fn rest(&mut self, is_dark: impl Fn(&str) -> bool) {
+        if !self.is_ours {
             return;
         }
 
-        self.rests = rests;
+        self.darkened
+            .retain(|name| self.monitors.iter().any(|monitor| monitor.name() == name));
 
         for monitor in &mut self.monitors {
-            if !rests {
+            let name = monitor.name().to_owned();
+            let wants_dark = is_dark(&name);
+            let was_dark = self.darkened.contains(&name);
+
+            if wants_dark && !was_dark {
+                self.darkened.insert(name);
+
+                if let Err(error) = monitor.darken() {
+                    tracing::warn!(
+                        screen = monitor.name(),
+                        error = &error as &dyn std::error::Error,
+                        "a screen does not go dark"
+                    );
+                }
+            } else if !wants_dark && was_dark {
+                self.darkened.remove(&name);
                 monitor.has_changed();
-            } else if let Err(error) = monitor.darken() {
-                tracing::warn!(
-                    screen = monitor.name(),
-                    error = &error as &dyn std::error::Error,
-                    "a screen does not go dark"
-                );
             }
         }
     }
@@ -112,12 +123,13 @@ impl Graphics {
     }
 
     pub fn next_start(&mut self, now: Duration) -> Option<Duration> {
-        if !self.is_ours || self.rests {
+        if !self.is_ours {
             return None;
         }
 
         self.monitors
             .iter_mut()
+            .filter(|monitor| !self.darkened.contains(monitor.name()))
             .filter_map(|monitor| monitor.rhythm.starts(now))
             .min()
     }
@@ -313,7 +325,7 @@ impl Graphics {
     }
 
     pub fn draw(&mut self, shell: &mut Shell, now: Duration) -> Result<()> {
-        if !self.is_ours || self.rests {
+        if !self.is_ours {
             return Ok(());
         }
 
@@ -321,6 +333,10 @@ impl Graphics {
         let mut kept = Vec::new();
 
         for mut monitor in std::mem::take(&mut self.monitors) {
+            if self.darkened.contains(monitor.name()) {
+                kept.push(monitor);
+                continue;
+            }
             let is_due = monitor
                 .rhythm
                 .starts(now)
@@ -813,7 +829,7 @@ impl Graphics {
             needs_clear: false,
             clear_tries: 0,
             is_ours: false,
-            rests: false,
+            darkened: HashSet::new(),
             last_number: 0,
         };
 
