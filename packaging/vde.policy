@@ -7,7 +7,7 @@
     <description xml:lang="de">In Ordnern des Systems arbeiten</description>
     <description xml:lang="pl">Praca w folderach systemowych</description>
     <message>A password is needed to work in folders of the system</message>
-    <message xml:lang="ar">تُلزم كلمة المرور للعمل في مجلدات النظام</message>
+    <message xml:lang="ar">تلزم كلمة المرور للعمل في مجلدات النظام</message>
     <message xml:lang="de">Für die Arbeit in Ordnern des Systems ist ein Passwort nötig</message>
     <message xml:lang="pl">Do pracy w folderach systemowych potrzebne jest hasło</message>
     <icon_name>system-file-manager</icon_name>
@@ -25,7 +25,7 @@
     <description xml:lang="de">Freigaben im Netzwerk öffnen und verlassen</description>
     <description xml:lang="pl">Otwieranie i opuszczanie udziałów sieciowych</description>
     <message>A password is needed to open a share of the network</message>
-    <message xml:lang="ar">تُلزم كلمة المرور لفتح مجلد مشترك على الشبكة</message>
+    <message xml:lang="ar">تلزم كلمة المرور لفتح مجلد مشترك على الشبكة</message>
     <message xml:lang="de">Zum Öffnen einer Freigabe im Netzwerk ist ein Passwort nötig</message>
     <message xml:lang="pl">Do otwarcia udziału sieciowego potrzebne jest hasło</message>
     <icon_name>folder-remote</icon_name>
