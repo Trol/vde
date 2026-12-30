@@ -18,6 +18,7 @@ use wayland_server::{
 };
 
 use super::{Shell, surface::SurfaceId, toplevels::identifier_of};
+use crate::words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Said {
@@ -142,21 +143,18 @@ impl Watcher {
         }: Beside<'_>,
         handle: &DisplayHandle,
     ) {
-        let mut is_news = kept_lit_by != self.kept_lit_by.as_ref();
+        let program = kept_lit_by.map(|program| {
+            if program.is_empty() {
+                words::a_program().to_owned()
+            } else {
+                program.clone()
+            }
+        });
+        let mut is_news = program != self.kept_lit_by;
 
         if is_news {
-            const UNNAMED: &str = "A program";
-
-            let program = kept_lit_by.map(|program| {
-                if program.is_empty() {
-                    UNNAMED.to_owned()
-                } else {
-                    program.clone()
-                }
-            });
-
-            self.raw.kept_lit(program.unwrap_or_default());
-            self.kept_lit_by = kept_lit_by.cloned();
+            self.raw.kept_lit(program.clone().unwrap_or_default());
+            self.kept_lit_by = program;
         }
 
         if desks != self.desks {

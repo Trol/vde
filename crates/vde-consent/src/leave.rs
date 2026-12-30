@@ -3,7 +3,10 @@ use vde_toolkit::{
     App, Command, Desk, Drawn, Element, Place, Plea, Setting, darkened,
     widgets::{Icon, Rect, Sketch},
 };
+use vde_words::common;
 use vde_work::{Ask, Granted, Leave};
+
+use crate::words;
 
 pub struct Asking {
     leave: Leave,
@@ -54,8 +57,14 @@ impl Asking {
                 .into_iter()
                 .chain(self.leave.asks.iter().enumerate().map(control_of))
                 .collect(),
-            denies: (label(&self.leave.denies, "Do not allow"), Message::Deny),
-            grants: (label(&self.leave.grants, "Allow"), Some(Message::Grant)),
+            denies: (
+                label(&self.leave.denies, words::do_not_allow()),
+                Message::Deny,
+            ),
+            grants: (
+                label(&self.leave.grants, common::allow()),
+                Some(Message::Grant),
+            ),
         }
         .into()
     }
@@ -65,7 +74,7 @@ impl App for Asking {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Consent".to_owned()
+        words::consent().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -92,7 +101,7 @@ impl App for Asking {
 
     fn commands(&self) -> Vec<Command<Message>> {
         vec![
-            Command::new(Icon::Close, "Do not allow", Message::Deny)
+            Command::new(Icon::Close, words::do_not_allow(), Message::Deny)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
         ]
     }

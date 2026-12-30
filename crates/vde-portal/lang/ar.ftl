@@ -1,0 +1,15 @@
+program-wants-keys = يريد برنامج اختصارات خاصة به
+named-wants-keys = يريد { $name } اختصارات خاصة به
+program-wants-the-screen = يريد برنامج رؤية شاشتك
+named-wants-the-screen = يريد { $name } رؤية شاشتك
+screen-numbered = الشاشة { $number }
+wallpaper-question = استخدام هذه الصورة خلفيةً؟
+program-would-change-it = يريد برنامج تغييرها.
+named-would-change-it = يريد { $program } تغييرها.
+use-it = استخدامها
+battery-is-low = البطارية منخفضة
+battery-is-very-low = البطارية منخفضة جدًا
+battery-left = بقي { $percentage }٪
+battery-left-for = بقي { $percentage }٪، نحو { $left }
+battery-left-plug-in = بقي { $percentage }٪. صِل الشاحن الآن.
+battery-left-for-plug-in = بقي { $percentage }٪، نحو { $left }. صِل الشاحن الآن.

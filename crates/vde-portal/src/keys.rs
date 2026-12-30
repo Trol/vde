@@ -19,6 +19,7 @@ use crate::{
     files::{self, Options, Results},
     service::{Answered, PLACE, answered, done_in_turn},
     sharing::name_of,
+    words,
 };
 
 const SHORTCUTS: &str = "org.freedesktop.impl.portal.GlobalShortcuts";
@@ -386,8 +387,8 @@ fn given_to(
 
     let wants = WantsKeys {
         title: match name_of(program).as_str() {
-            "" => "A program wants keys of its own".to_owned(),
-            name => format!("{name} wants keys of its own"),
+            "" => words::program_wants_keys().to_owned(),
+            name => words::named_wants_keys(name),
         },
         all: unknown.iter().map(|(_, wanted)| wanted.clone()).collect(),
     };

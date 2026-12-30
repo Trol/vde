@@ -1,0 +1,16 @@
+consent = Zgoda
+password = Hasło
+that-was-not-it = To nie to
+named-asks-for-the-password = { $program } prosi o hasło
+program-asks-for-the-password = Program prosi o hasło
+nobody-to-ask = Nie można tu nikogo poprosić o hasło. { $why }
+do-not-allow = Nie zezwalaj
+screens = Ekrany
+windows = Okna
+nothing-to-share = Nie ma czego udostępnić
+choose-what-it-may-see = Wybierz, co może widzieć. Znak na panelu zostaje, dopóki tego nie zatrzymasz.
+do-not-ask-again = Nie pytaj ponownie
+share = Udostępnij
+key-needed-to-write = Ten klawisz służy do pisania. Przytrzymaj z nim Ctrl, Alt lub Super.
+chord-is-used = Skrót { $chord } jest już używany.
+keys-work-everywhere = Działają w każdym oknie. Kliknij któryś, aby wybrać inne klawisze.

@@ -1,0 +1,15 @@
+program-wants-keys = A program wants keys of its own
+named-wants-keys = { $name } wants keys of its own
+program-wants-the-screen = A program wants to see your screen
+named-wants-the-screen = { $name } wants to see your screen
+screen-numbered = Screen { $number }
+wallpaper-question = Use this picture as the wallpaper?
+program-would-change-it = A program would like to change it.
+named-would-change-it = { $program } would like to change it.
+use-it = Use it
+battery-is-low = Battery is low
+battery-is-very-low = Battery is very low
+battery-left = { $percentage }% left
+battery-left-for = { $percentage }% left, about { $left } remaining
+battery-left-plug-in = { $percentage }% left. Plug in now.
+battery-left-for-plug-in = { $percentage }% left, about { $left } remaining. Plug in now.

@@ -1,0 +1,16 @@
+consent = Zustimmung
+password = Passwort
+that-was-not-it = Das war es nicht
+named-asks-for-the-password = { $program } fragt nach deinem Passwort
+program-asks-for-the-password = Ein Programm fragt nach deinem Passwort
+nobody-to-ask = Hier kann niemand nach einem Passwort gefragt werden. { $why }
+do-not-allow = Nicht erlauben
+screens = Bildschirme
+windows = Fenster
+nothing-to-share = Es gibt nichts zu teilen
+choose-what-it-may-see = Wähle, was es sehen darf. Ein Zeichen in der Leiste bleibt, bis du es beendest.
+do-not-ask-again = Nicht mehr fragen
+share = Teilen
+key-needed-to-write = Diese Taste wird zum Schreiben gebraucht. Halte dabei Strg, Alt oder Super.
+chord-is-used = { $chord } wird bereits verwendet.
+keys-work-everywhere = Sie wirken in jedem Fenster. Klicke auf eines, um andere Tasten zu wählen.

@@ -20,6 +20,7 @@ use zbus::{
 use crate::{
     files::{self, Options, Results},
     service::{Answered, answered, done_in_turn},
+    words,
 };
 
 const SCREENS: u32 = 1;
@@ -138,7 +139,7 @@ impl Wanted {
                     seen: Seen::Screen,
                     id: screen.name.clone(),
                     name: if screen.model.is_empty() {
-                        format!("Screen {}", place + 1)
+                        words::screen_numbered(place + 1)
                     } else {
                         screen.model.clone()
                     },
@@ -434,8 +435,8 @@ pub fn name_of(program: &str) -> String {
 
 fn asked_by(program: &str) -> String {
     match name_of(program).as_str() {
-        "" => "A program wants to see your screen".to_owned(),
-        name => format!("{name} wants to see your screen"),
+        "" => words::program_wants_the_screen().to_owned(),
+        name => words::named_wants_the_screen(name),
     }
 }
 

@@ -1,24 +1,26 @@
 use std::{io, path::PathBuf};
 
+use crate::words;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("{name} does not say how it is started")]
+    #[error("{}", words::nothing_to_start(name))]
     NothingToStart { name: String },
-    #[error("{name} runs in a terminal, and none was found")]
+    #[error("{}", words::needs_a_terminal(name))]
     NoTerminal { name: String },
-    #[error("no terminal was found")]
+    #[error("{}", words::no_terminal_found())]
     NoTerminalFound,
-    #[error("{name} could not be started: {source}")]
+    #[error("{}", words::not_started(name, source))]
     NotStarted {
         name: String,
         #[source]
         source: io::Error,
     },
-    #[error("neither XDG_CONFIG_HOME nor HOME says where settings are kept")]
+    #[error("{}", words::no_folder_for_settings())]
     NoFolderForSettings,
-    #[error("{} could not be written: {source}", path.display())]
+    #[error("{}", words::not_written(path.display(), source))]
     NotKept {
         path: PathBuf,
         #[source]

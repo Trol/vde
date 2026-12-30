@@ -21,7 +21,7 @@ use zbus::{
     Variant, block_on, message::Type, proxy::MethodFlags,
 };
 
-use crate::awake::Keeper;
+use crate::{awake::Keeper, words};
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const UPOWER_AT: &str = "/org/freedesktop/UPower";
@@ -817,8 +817,18 @@ async fn send_battery_notice_on(
     const STAYS: i32 = 0;
 
     let (icon, summary, urgency, timeout) = match warning {
-        BatteryWarning::Low => ("battery-low", "Battery is low", NORMAL, USUAL_TIMEOUT),
-        BatteryWarning::VeryLow => ("battery-caution", "Battery is very low", CRITICAL, STAYS),
+        BatteryWarning::Low => (
+            "battery-low",
+            words::battery_is_low(),
+            NORMAL,
+            USUAL_TIMEOUT,
+        ),
+        BatteryWarning::VeryLow => (
+            "battery-caution",
+            words::battery_is_very_low(),
+            CRITICAL,
+            STAYS,
+        ),
     };
     let body = battery_notice_body(warning, percentage, time_to_empty);
     let hints: HashMap<&str, Variant<'_>> = HashMap::from([("urgency", Variant::from(urgency))]);
@@ -865,14 +875,12 @@ fn battery_notice_body(
     });
 
     match (warning, remaining) {
-        (BatteryWarning::Low, Some(left)) => format!("{percentage}% left, about {left} remaining"),
-        (BatteryWarning::Low, None) => format!("{percentage}% left"),
+        (BatteryWarning::Low, Some(left)) => words::battery_left_for(left, percentage),
+        (BatteryWarning::Low, None) => words::battery_left(percentage),
 
-        (BatteryWarning::VeryLow, Some(left)) => {
-            format!("{percentage}% left, about {left} remaining. Plug in now.")
-        }
+        (BatteryWarning::VeryLow, Some(left)) => words::battery_left_for_plug_in(left, percentage),
 
-        (BatteryWarning::VeryLow, None) => format!("{percentage}% left. Plug in now."),
+        (BatteryWarning::VeryLow, None) => words::battery_left_plug_in(percentage),
     }
 }
 

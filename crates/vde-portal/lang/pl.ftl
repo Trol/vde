@@ -1,0 +1,15 @@
+program-wants-keys = Program chce mieć własne skróty
+named-wants-keys = { $name } chce mieć własne skróty
+program-wants-the-screen = Program chce widzieć ekran
+named-wants-the-screen = { $name } chce widzieć ekran
+screen-numbered = Ekran { $number }
+wallpaper-question = Użyć tego obrazu jako tapety?
+program-would-change-it = Program chce ją zmienić.
+named-would-change-it = { $program } chce ją zmienić.
+use-it = Użyj
+battery-is-low = Niski poziom baterii
+battery-is-very-low = Bardzo niski poziom baterii
+battery-left = Pozostało { $percentage }%
+battery-left-for = Pozostało { $percentage }%, czyli około { $left }
+battery-left-plug-in = Pozostało { $percentage }%. Podłącz teraz zasilanie.
+battery-left-for-plug-in = Pozostało { $percentage }%, czyli około { $left }. Podłącz teraz zasilanie.

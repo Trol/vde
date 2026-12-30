@@ -467,6 +467,7 @@ pub fn tells_of_changes(
         let settings = Settings::load();
 
         if let Ok(settings) = &settings {
+            settings.speak();
             keys.changed(&bound, &settings.keys, bus);
             bound = settings.keys.clone();
 

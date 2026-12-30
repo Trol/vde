@@ -14,11 +14,13 @@ use super::{
     offering::{Audience, Withdrawn},
     seat::Grab,
 };
+use crate::words;
 
 #[derive(Debug)]
 struct Told {
     raw: ExtWorkspaceHandleV1,
     state: State,
+    name: String,
 }
 
 #[derive(Debug)]
@@ -40,17 +42,31 @@ impl Pager {
             is_news = true;
         }
 
-        for (told, state) in self.told.iter_mut().zip(states) {
+        for (desk, (told, state)) in (0..).zip(self.told.iter_mut().zip(states)) {
             if told.state != *state {
                 told.raw.state(*state);
                 told.state = *state;
                 is_news = true;
             }
+
+            let name = name_of_the_desk(desk);
+
+            if told.name != name {
+                told.raw.name(name.clone());
+                told.name = name;
+                is_news = true;
+            }
         }
 
         for (desk, state) in (0..).zip(states).skip(self.told.len()) {
-            if let Some(raw) = self.announced(desk, *state, handle) {
-                self.told.push(Told { raw, state: *state });
+            let name = name_of_the_desk(desk);
+
+            if let Some(raw) = self.announced(desk, &name, *state, handle) {
+                self.told.push(Told {
+                    raw,
+                    state: *state,
+                    name,
+                });
                 is_news = true;
             }
         }
@@ -77,6 +93,7 @@ impl Pager {
     fn announced(
         &self,
         desk: u32,
+        name: &str,
         state: State,
         handle: &DisplayHandle,
     ) -> Option<ExtWorkspaceHandleV1> {
@@ -87,7 +104,7 @@ impl Pager {
             .ok()?;
 
         self.raw.workspace(&raw);
-        raw.name(format!("Desktop {}", desk + 1));
+        raw.name(name.to_owned());
         raw.coordinates(desk.to_ne_bytes().to_vec());
         raw.capabilities(WorkspaceCapabilities::Activate);
         raw.state(state);
@@ -96,7 +113,15 @@ impl Pager {
     }
 }
 
+fn name_of_the_desk(desk: u32) -> String {
+    words::desktop_numbered(desk + 1)
+}
+
 impl Shell {
+    pub fn speaks_anew(&mut self) {
+        self.tell_windows();
+    }
+
     pub fn has_desks(&mut self, count: u32) {
         if self.desktop.desks() != count {
             self.desktop.has_desks(count);

@@ -7,7 +7,10 @@ use vde_toolkit::{
     darkened,
     widgets::{Icon, Rect, Sketch},
 };
+use vde_words::common;
 use vde_work::{GivenKeys, WantsKeys};
+
+use crate::words;
 
 pub struct Giving {
     wants: WantsKeys,
@@ -43,9 +46,9 @@ impl Giving {
                 .any(|(other, wanted)| other != place && wanted.keys == Some(chord));
 
             if chord.is_needed_to_type() {
-                Some("That key is needed to write. Hold Ctrl, Alt or Super with it.".to_owned())
+                Some(words::key_needed_to_write().to_owned())
             } else if is_wanted_twice || self.taken.taken(chord).is_some() {
-                Some(format!("{} is used already.", chord.told()))
+                Some(words::chord_is_used(chord.told()))
             } else {
                 None
             }
@@ -79,12 +82,10 @@ impl Giving {
             icon: Icon::Keys,
             picture: None,
             title: self.wants.title.clone(),
-            about: vec![
-                "They work whichever window you are in. Click one to choose other keys.".to_owned(),
-            ],
+            about: vec![words::keys_work_everywhere().to_owned()],
             within: keys.chain(refused).collect(),
-            denies: ("Do not allow".to_owned(), Message::Deny),
-            grants: ("Allow".to_owned(), Some(Message::Give)),
+            denies: (words::do_not_allow().to_owned(), Message::Deny),
+            grants: (common::allow().to_owned(), Some(Message::Give)),
         }
         .into()
     }
@@ -94,7 +95,7 @@ impl App for Giving {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Consent".to_owned()
+        words::consent().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -125,7 +126,7 @@ impl App for Giving {
 
     fn commands(&self) -> Vec<Command<Message>> {
         vec![
-            Command::new(Icon::Close, "Do not allow", Message::Deny)
+            Command::new(Icon::Close, words::do_not_allow(), Message::Deny)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
         ]
     }

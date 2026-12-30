@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use vde_words::Language;
 
-use crate::{folders::said as variable, programs::ENDING};
+use crate::{folders::said as variable, programs::ENDING, words};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -243,18 +243,18 @@ impl Group {
         Self::Other,
     ];
 
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Internet => "Internet",
-            Self::Office => "Office",
-            Self::Pictures => "Pictures",
-            Self::Media => "Sound and video",
-            Self::Games => "Games",
-            Self::Building => "Programming",
-            Self::Learning => "Learning",
-            Self::Tools => "Tools",
-            Self::System => "System",
-            Self::Other => "Other",
+            Self::Internet => words::group_internet(),
+            Self::Office => words::group_office(),
+            Self::Pictures => words::group_pictures(),
+            Self::Media => words::group_media(),
+            Self::Games => words::group_games(),
+            Self::Building => words::group_programming(),
+            Self::Learning => words::group_learning(),
+            Self::Tools => words::group_tools(),
+            Self::System => words::group_system(),
+            Self::Other => words::group_other(),
         }
     }
 

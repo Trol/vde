@@ -1,0 +1,16 @@
+consent = موافقة
+password = كلمة المرور
+that-was-not-it = ليست هذه
+named-asks-for-the-password = يطلب { $program } كلمة مرورك
+program-asks-for-the-password = يطلب برنامج كلمة مرورك
+nobody-to-ask = لا يمكن طلب كلمة مرور من أحد هنا. { $why }
+do-not-allow = عدم السماح
+screens = الشاشات
+windows = النوافذ
+nothing-to-share = لا يوجد ما يمكن مشاركته
+choose-what-it-may-see = اختر ما يمكنه رؤيته. تبقى علامة على الشريط حتى توقف ذلك.
+do-not-ask-again = عدم السؤال مرة أخرى
+share = مشاركة
+key-needed-to-write = هذا المفتاح لازم للكتابة. اضغط معه Ctrl أو Alt أو Super.
+chord-is-used = { $chord } مستخدم من قبل.
+keys-work-everywhere = تعمل أيًا كانت النافذة التي أنت فيها. انقر أحدها لاختيار مفاتيح أخرى.

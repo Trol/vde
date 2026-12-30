@@ -833,8 +833,14 @@ impl Server {
 
         let is_the_night_otherwise = settings.night_light != self.settings.night_light;
 
+        let is_spoken_otherwise = settings.language != self.settings.language;
+
         self.settings = settings;
         self.settings.speak();
+
+        if is_spoken_otherwise {
+            self.wayland.shell.speaks_anew();
+        }
 
         if is_the_night_otherwise {
             self.heed_the_night_light();

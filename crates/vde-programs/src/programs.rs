@@ -4,12 +4,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use vde_words::common;
+
 use crate::{
     command::found,
     entry::{Entry, Group, Kind, Person},
     folders::of_data,
     mimes::FOLDER,
-    own_icons,
+    own_icons, words,
 };
 
 pub(crate) const ENDING: &str = ".desktop";
@@ -17,8 +19,8 @@ pub(crate) const MARKS_PICTURES: &str = "vde-shot";
 
 struct Own {
     program: &'static str,
-    name: &'static str,
-    about: &'static str,
+    name: fn() -> &'static str,
+    about: fn() -> &'static str,
     icon: &'static str,
     kind: Kind,
     group: Group,
@@ -29,8 +31,8 @@ struct Own {
 const OWN: [Own; 4] = [
     Own {
         program: "vde-editor",
-        name: "Text Editor",
-        about: "Text Editor",
+        name: words::text_editor,
+        about: words::text_editor,
         icon: own_icons::EDITOR,
         kind: Kind::Writing,
         group: Group::Tools,
@@ -39,8 +41,8 @@ const OWN: [Own; 4] = [
     },
     Own {
         program: "vde-files",
-        name: "Files",
-        about: "File Manager",
+        name: common::files,
+        about: words::file_manager,
         icon: own_icons::FILES,
         kind: Kind::Files,
         group: Group::System,
@@ -49,8 +51,8 @@ const OWN: [Own; 4] = [
     },
     Own {
         program: "vde-settings",
-        name: "Settings",
-        about: "Desktop Settings",
+        name: common::settings,
+        about: words::desktop_settings,
         icon: own_icons::SETTINGS,
         kind: Kind::Settings,
         group: Group::System,
@@ -59,8 +61,8 @@ const OWN: [Own; 4] = [
     },
     Own {
         program: MARKS_PICTURES,
-        name: "Screenshot",
-        about: "Pictures of the Screen",
+        name: words::screenshot,
+        about: words::pictures_of_the_screen,
         icon: own_icons::SHOT,
         kind: Kind::Other,
         group: Group::Pictures,
@@ -150,8 +152,8 @@ fn own_programs(found: impl Fn(&str) -> Option<PathBuf>) -> impl Iterator<Item =
             id: own.program.to_owned(),
             icon: Some(own.icon.to_owned()),
             window: None,
-            name: own.name.to_owned(),
-            about: own.about.to_owned(),
+            name: (own.name)().to_owned(),
+            about: (own.about)().to_owned(),
             kind: own.kind,
             group: own.group,
             command: format!("\"{}\"{}", program.display(), own.files),

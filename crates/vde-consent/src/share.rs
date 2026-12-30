@@ -9,9 +9,10 @@ use vde_toolkit::{
     wayland::{ToCast, picture_of},
     widgets::{Icon, Rect, Size as Letters, Sketch},
 };
+use vde_words::common;
 use vde_work::{Seen, Shared, Sharing, ToShare};
 
-use crate::dress_of;
+use crate::{dress_of, words};
 
 pub struct Choosing {
     asked: Sharing,
@@ -155,28 +156,25 @@ impl Choosing {
     fn asks(&self) -> Element<Message> {
         const MOST: f32 = 500.0;
 
-        let mut all = self.all_of(Seen::Screen, "Screens");
+        let mut all = self.all_of(Seen::Screen, words::screens());
 
-        all.extend(self.all_of(Seen::Window, "Windows"));
+        all.extend(self.all_of(Seen::Window, words::windows()));
 
         if all.is_empty() {
-            all.push(Element::toned("There is nothing to share", Tone::Faint));
+            all.push(Element::toned(words::nothing_to_share(), Tone::Faint));
         }
 
         let head = Element::asked(
             Icon::Screen,
             self.signs.get(&self.asked.program).cloned(),
             self.asked.title.clone(),
-            vec![
-                "Choose what it may see. A sign on the panel stays there until you stop it."
-                    .to_owned(),
-            ],
+            vec![words::choose_what_it_may_see().to_owned()],
         );
         let remember = self.asked.can_be_remembered.then(|| {
             Element::at_most(
                 200.0,
                 Element::switch(
-                    "Do not ask again",
+                    words::do_not_ask_again(),
                     self.is_remembered,
                     Message::Remember(!self.is_remembered),
                 ),
@@ -184,9 +182,9 @@ impl Choosing {
         });
         let buttons = [
             Element::Spread,
-            Element::button("Not now", Message::Deny),
+            Element::button(common::not_now(), Message::Deny),
             Element::Button(Button {
-                text: "Share".to_owned(),
+                text: words::share().to_owned(),
                 icon: None,
                 is_main: true,
                 means: (!self.chosen.is_empty()).then_some(Message::Share),
@@ -205,7 +203,7 @@ impl App for Choosing {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Consent".to_owned()
+        words::consent().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -255,7 +253,7 @@ impl App for Choosing {
 
     fn commands(&self) -> Vec<Command<Message>> {
         vec![
-            Command::new(Icon::Close, "Not now", Message::Deny)
+            Command::new(Icon::Close, common::not_now(), Message::Deny)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
         ]
     }

@@ -7,7 +7,7 @@ use vde_config::Settings;
 use vde_core::path_of;
 use vde_work::{Asked, Leave};
 
-use crate::files::free_name;
+use crate::{files::free_name, words};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Unhung {
@@ -29,14 +29,14 @@ pub fn hung(program: &str, address: &str, asked: &Asked) -> Result<bool, Unhung>
         address: address.to_owned(),
     })?;
     let wish = Leave {
-        title: "Use this picture as the wallpaper?".to_owned(),
+        title: words::wallpaper_question().to_owned(),
         about: if program.is_empty() {
-            "A program would like to change it.".to_owned()
+            words::program_would_change_it().to_owned()
         } else {
-            format!("{program} would like to change it.")
+            words::named_would_change_it(program)
         },
         picture: Some(picture.clone()),
-        grants: "Use it".to_owned(),
+        grants: words::use_it().to_owned(),
         ..Leave::default()
     };
 

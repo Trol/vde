@@ -1,0 +1,15 @@
+program-wants-keys = Ein Programm möchte eigene Tastenkürzel
+named-wants-keys = { $name } möchte eigene Tastenkürzel
+program-wants-the-screen = Ein Programm möchte deinen Bildschirm sehen
+named-wants-the-screen = { $name } möchte deinen Bildschirm sehen
+screen-numbered = Bildschirm { $number }
+wallpaper-question = Dieses Bild als Hintergrundbild verwenden?
+program-would-change-it = Ein Programm möchte es ändern.
+named-would-change-it = { $program } möchte es ändern.
+use-it = Verwenden
+battery-is-low = Akku fast leer
+battery-is-very-low = Akku sehr schwach
+battery-left = Noch { $percentage } %
+battery-left-for = Noch { $percentage } %, etwa { $left } verbleibend
+battery-left-plug-in = Noch { $percentage } %. Jetzt an den Strom anschließen.
+battery-left-for-plug-in = Noch { $percentage } %, etwa { $left } verbleibend. Jetzt an den Strom anschließen.

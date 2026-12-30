@@ -1,0 +1,16 @@
+consent = Consent
+password = Password
+that-was-not-it = That was not it
+named-asks-for-the-password = { $program } asks for your password
+program-asks-for-the-password = A program asks for your password
+nobody-to-ask = Nobody can be asked for a password here. { $why }
+do-not-allow = Do not allow
+screens = Screens
+windows = Windows
+nothing-to-share = There is nothing to share
+choose-what-it-may-see = Choose what it may see. A sign on the panel stays there until you stop it.
+do-not-ask-again = Do not ask again
+share = Share
+key-needed-to-write = That key is needed to write. Hold Ctrl, Alt or Super with it.
+chord-is-used = { $chord } is used already.
+keys-work-everywhere = They work whichever window you are in. Click one to choose other keys.

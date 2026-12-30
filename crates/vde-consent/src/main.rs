@@ -22,6 +22,7 @@ use vde_toolkit::{
     theme::Appearance,
     widgets::{Icon, Rect, Sketch},
 };
+use vde_words::common;
 use vde_work::{GivenKeys, Granted, Leave, Shared, Sharing, WantsKeys};
 
 use crate::error::{Error, Result};
@@ -89,7 +90,7 @@ impl Asking {
                 self.typed.clear();
                 self.wants = None;
                 self.is_wrong = false;
-                self.said = format!("Nobody can be asked for a password here. {why}");
+                self.said = words::nobody_to_ask(why);
             }
 
             Heard::Over => {
@@ -148,7 +149,7 @@ impl Asking {
         let (asked, is_secret) = self
             .wants
             .clone()
-            .unwrap_or_else(|| ("Password".to_owned(), true));
+            .unwrap_or_else(|| (words::password().to_owned(), true));
 
         let password = Element::Secret(SecretTyping {
             key: "secret".to_owned(),
@@ -163,15 +164,15 @@ impl Asking {
         });
         let wrong = self
             .is_wrong
-            .then(|| Element::toned("That was not it", Tone::Danger));
+            .then(|| Element::toned(words::that_was_not_it(), Tone::Danger));
         let said = (!self.said.is_empty()).then(|| Element::prose(self.said.clone(), Tone::Faint));
 
         Plea {
             icon: Icon::Shield,
             picture: self.picture.clone(),
             title: match &self.program {
-                Some(program) => format!("{program} asks for your password"),
-                None => "A program asks for your password".to_owned(),
+                Some(program) => words::named_asks_for_the_password(program),
+                None => words::program_asks_for_the_password().to_owned(),
             },
             about: vec![self.about.clone()],
             within: self
@@ -181,9 +182,9 @@ impl Asking {
                 .chain(wrong)
                 .chain(said)
                 .collect(),
-            denies: ("Do not allow".to_owned(), Message::NotNow),
+            denies: (words::do_not_allow().to_owned(), Message::NotNow),
             grants: (
-                "Allow".to_owned(),
+                common::allow().to_owned(),
                 self.wants.is_some().then_some(Message::Answer),
             ),
         }
@@ -217,7 +218,7 @@ impl App for Asking {
     type Message = Message;
 
     fn title(&self) -> String {
-        "Consent".to_owned()
+        words::consent().to_owned()
     }
 
     fn place(&self) -> Place {
@@ -261,7 +262,7 @@ impl App for Asking {
 
     fn commands(&self) -> Vec<Command<Message>> {
         vec![
-            Command::new(Icon::Close, "Do not allow", Message::NotNow)
+            Command::new(Icon::Close, words::do_not_allow(), Message::NotNow)
                 .on(Chord::new(Modifiers::NONE, Key::Escape)),
         ]
     }
@@ -352,6 +353,7 @@ fn done() -> Result<()> {
     Consent::watched(move |consent| asks.send(consent).is_ok());
 
     for consent in asked {
+        vde_toolkit::config::speak();
         vde_toolkit::run(Asking::new(consent))?;
     }
 
