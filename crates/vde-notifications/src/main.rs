@@ -1,20 +1,34 @@
-use std::process::ExitCode;
+mod board;
+mod error;
+mod notice;
+mod service;
 
-use vde_toolkit::{App, Desk, Element, Place};
+use std::{
+    process::ExitCode,
+    sync::{Arc, mpsc::channel},
+    thread,
+};
 
-#[derive(Default)]
+use vde_core::Size;
+use vde_toolkit::{App, Desk, Element, Place, Ready, Text, Tone, widgets::Icon};
+
+use crate::{
+    board::{Board, Why},
+    error::Result,
+    notice::{Notice, Urgency},
+};
+
+const MOST_SHOWN: usize = 5;
+
 struct Notifications {
-    shown: Vec<Notification>,
+    board: Arc<Board>,
 }
 
-struct Notification {
-    id: u32,
-    summary: String,
-}
-
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Message {
+    Changed,
     Dismiss(u32),
+    Choose(u32, String),
 }
 
 impl App for Notifications {
@@ -25,58 +39,137 @@ impl App for Notifications {
     }
 
     fn place(&self) -> Place {
-        Place::NoneYet
+        Place::Notices
+    }
+
+    fn size(&self) -> Size {
+        Size {
+            width: 380,
+            height: 100,
+        }
+    }
+
+    fn begin(&mut self, desk: &mut Desk<Message>) {
+        let post = desk.post();
+
+        self.board.tells(move || post.send(Message::Changed));
+        desk.post().send(Message::Changed);
     }
 
     fn view(&self) -> Element<Message> {
+        let notices = self.board.notices();
+        let waiting = notices.len().saturating_sub(MOST_SHOWN);
+        let more = (waiting > 0)
+            .then(|| Element::card(Element::toned(format!("{waiting} more"), Tone::Faint)));
+
         Element::column(
-            self.shown
+            notices
                 .iter()
-                .map(|shown| {
-                    Element::row(vec![
-                        Element::text(&shown.summary),
-                        Element::button("Dismiss", Message::Dismiss(shown.id)),
-                    ])
-                })
+                .take(MOST_SHOWN)
+                .map(card_of)
+                .chain(more)
                 .collect(),
         )
     }
 
-    fn update(&mut self, message: Message, _: &mut Desk<Message>) {
+    fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
-            Message::Dismiss(id) => self.shown.retain(|shown| shown.id != id),
+            Message::Changed => {}
+            Message::Dismiss(id) => self.board.close(id, Why::Dismissed),
+            Message::Choose(id, action) => self.board.choose(id, &action),
+        }
+
+        if self.board.notices().is_empty() {
+            desk.close();
         }
     }
 }
 
+fn card_of(notice: &Notice) -> Element<Message> {
+    let heading = Element::Prose(Text {
+        text: if notice.summary.is_empty() {
+            notice.program.clone()
+        } else {
+            notice.summary.clone()
+        },
+        tone: if notice.urgency == Urgency::Critical {
+            Tone::Danger
+        } else {
+            Tone::Plain
+        },
+        is_bold: true,
+        ..Text::default()
+    });
+    let dismiss = Element::icon(Icon::Close, Some(Message::Dismiss(notice.id)));
+    let body = (!notice.body.is_empty()).then(|| Element::prose(&notice.body, Tone::Faint));
+    let actions = (!notice.actions.is_empty()).then(|| {
+        Element::row(
+            notice
+                .actions
+                .iter()
+                .map(|action| {
+                    Element::button(&action.name, Message::Choose(notice.id, action.key.clone()))
+                })
+                .collect(),
+        )
+    });
+
+    Element::card(Element::column(
+        std::iter::once(Element::row(vec![heading, dismiss]))
+            .chain(body)
+            .chain(actions)
+            .collect(),
+    ))
+}
+
 fn main() -> ExitCode {
-    vde_core::outcome(
-        "vde-notifications",
-        vde_toolkit::run(Notifications::default()),
-    )
+    vde_core::outcome("vde-notifications", done())
+}
+
+fn done() -> Result<()> {
+    let ready = Ready::new()?;
+    let (says, said) = channel();
+    let board = Arc::new(Board::new(says));
+    let wait_until_lost = ready.wait_until_lost();
+    let watched = Arc::clone(&board);
+
+    thread::spawn(move || {
+        wait_until_lost();
+        watched.is_lost();
+    });
+    service::offered(&board, said)?;
+
+    loop {
+        board.wait_for_a_notice()?;
+        ready.run(Notifications {
+            board: Arc::clone(&board),
+        })?;
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, mpsc::channel};
+
     use vde_toolkit::{App, Desk};
 
-    use super::{Message, Notification, Notifications};
+    use super::{Message, Notifications};
+    use crate::{board::Board, notice::Notice};
 
     #[test]
-    fn dismissing_one_notification_keeps_the_others() {
-        let mut notifications = Notifications {
-            shown: [1, 2]
-                .map(|id| Notification {
-                    id,
-                    summary: id.to_string(),
-                })
-                .into(),
+    fn dismissing_one_notice_keeps_the_others() {
+        let (says, _said) = channel();
+        let board = Arc::new(Board::new(says));
+        let [first, second] =
+            ["First", "Second"].map(|summary| board.pin(Notice::new("", summary, "", &[]), 0).0);
+        let mut shown = Notifications {
+            board: Arc::clone(&board),
         };
 
-        notifications.update(Message::Dismiss(1), &mut Desk::default());
+        shown.update(Message::Dismiss(first), &mut Desk::default());
 
-        let left: Vec<u32> = notifications.shown.iter().map(|shown| shown.id).collect();
+        let left: Vec<u32> = board.notices().iter().map(|notice| notice.id).collect();
 
-        assert_eq!(left, [2]);
+        assert_eq!(left, [second]);
     }
 }

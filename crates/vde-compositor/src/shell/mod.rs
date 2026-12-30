@@ -256,6 +256,7 @@ impl Shell {
             self.place_parts(Layer::Edge, &mut placed);
         }
 
+        self.place_parts(Layer::Corner, &mut placed);
         self.place_parts(Layer::Above, &mut placed);
         placed
     }

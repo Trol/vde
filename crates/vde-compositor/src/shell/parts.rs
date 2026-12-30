@@ -25,6 +25,7 @@ pub struct Guest {
 pub enum Layer {
     Ground,
     Edge,
+    Corner,
     Above,
 }
 
@@ -32,6 +33,7 @@ pub enum Layer {
 enum Station {
     Wallpaper,
     Panel { edge: Edge, thickness: i32 },
+    Notices,
     Overlay,
 }
 
@@ -53,6 +55,7 @@ impl Station {
         match self {
             Self::Wallpaper => Layer::Ground,
             Self::Panel { .. } => Layer::Edge,
+            Self::Notices => Layer::Corner,
             Self::Overlay => Layer::Above,
         }
     }
@@ -72,14 +75,14 @@ impl ShellPart {
     fn leaves_free(&self, free: Rect) -> Rect {
         match self.station {
             Station::Panel { edge, thickness } => free.without(edge, thickness),
-            Station::Wallpaper | Station::Overlay => free,
+            Station::Wallpaper | Station::Notices | Station::Overlay => free,
         }
     }
 
     fn area(&self, whole: Rect, free: Rect) -> Rect {
         match self.station {
             Station::Wallpaper => whole,
-            Station::Overlay => free,
+            Station::Notices | Station::Overlay => free,
             Station::Panel { edge, thickness } => along(free, edge, thickness),
         }
     }
@@ -128,10 +131,13 @@ impl Shell {
             if let (Some(area), Some(size)) =
                 (self.area_of_a_part(part), self.size_of(part.surface))
             {
-                let origin = if part.station == Station::Overlay {
-                    centred(size, area)
-                } else {
-                    area.origin
+                let origin = match part.station {
+                    Station::Overlay => centred(size, area),
+                    Station::Notices => Point {
+                        x: area.right() - size.width,
+                        ..area.origin
+                    },
+                    Station::Wallpaper | Station::Panel { .. } => area.origin,
                 };
 
                 self.place(part.surface, origin, placed);
@@ -437,6 +443,16 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 let made = data.init(id, surface.data::<SurfaceId>().copied());
 
                 shell.take_a_part(raw, made, (&surface, &output), Station::Overlay);
+            }
+
+            vde_shell_v1::Request::GetNotices {
+                id,
+                surface,
+                output,
+            } => {
+                let made = data.init(id, surface.data::<SurfaceId>().copied());
+
+                shell.take_a_part(raw, made, (&surface, &output), Station::Notices);
             }
 
             vde_shell_v1::Request::GetLauncher { id } => {

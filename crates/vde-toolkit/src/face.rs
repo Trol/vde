@@ -551,7 +551,18 @@ impl<A: App> Face<A> {
     }
 
     pub fn is_see_through(&self) -> bool {
-        self.app.place() == Place::Overlay
+        matches!(self.app.place(), Place::Overlay | Place::Notices)
+    }
+
+    pub fn height_of_the_page(&self) -> Option<u32> {
+        let place = self.app.place();
+
+        (place == Place::Notices).then(|| {
+            let width = self.extent.window().width;
+            let height = Page::height_of(&self.view, width, around(place), &self.measure);
+
+            (height / self.extent.factor()).ceil() as u32
+        })
     }
 
     pub fn is_a_book(&self) -> bool {
@@ -571,7 +582,7 @@ fn worn_at(place: Place, theme: Theme) -> Wear {
             ground: wear.floor,
             ..wear
         },
-        Place::Window | Place::Overlay | Place::NoneYet => wear,
+        Place::Window | Place::Overlay | Place::Notices | Place::NoneYet => wear,
     }
 }
 
@@ -579,6 +590,7 @@ const fn around(place: Place) -> (f32, f32) {
     match place {
         Place::Window | Place::Overlay | Place::NoneYet => (AROUND, AROUND),
         Place::Wallpaper => (0.0, 0.0),
+        Place::Notices => (12.0, 12.0),
 
         Place::Panel { edge, .. } => match edge {
             Edge::Top | Edge::Bottom => (12.0, 4.0),

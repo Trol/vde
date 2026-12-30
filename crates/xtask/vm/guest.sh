@@ -51,10 +51,6 @@ mount -t overlay overlay -o lowerdir=/etc,upperdir=$root/upper,workdir=$root/wor
 mount --bind /proc/self/fd/8 $root/vde/scripts
 mount --bind /proc/self/fd/9 $root/vde/programs
 
-if [ "$task" = test ]; then
-    mount --bind $root/vde/programs/examples/window $root/vde/programs/vde-notifications
-fi
-
 rm -rf $root/etc/systemd/system
 rm -f $root/etc/{fstab,crypttab,machine-id,shadow}
 mkdir -p $root/etc/systemd/{system,journald.conf.d}
@@ -89,8 +85,9 @@ StandardOutput=file:/dev/ttyS1
 StandardError=file:/dev/ttyS1
 WorkingDirectory=/
 Environment=XDG_SEAT=seat0 XDG_VTNR=1 XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user-light XKB_DEFAULT_LAYOUT=${layout:-us}
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$owner/bus
 ${settings:+Environment=XDG_CONFIG_HOME=/vde/settings}
-ExecStart=/vde/programs/vde-session
+ExecStart=/bin/sh -c 'dbus-daemon --session --fork --address=\$\$DBUS_SESSION_BUS_ADDRESS && exec /vde/programs/vde-session'
 END
 
 cat > $root/etc/systemd/system/vde-checks.service << END
@@ -112,6 +109,7 @@ User=$owner
 StandardOutput=file:/dev/ttyS1
 StandardError=file:/dev/ttyS1
 Environment=WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/$owner XDG_SESSION_TYPE=wayland
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$owner/bus
 Environment=MESA_LOADER_DRIVER_OVERRIDE=zink
 ${settings:+Environment=XDG_CONFIG_HOME=/vde/settings}
 ExecStart=/vde/scripts/program.sh

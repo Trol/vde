@@ -25,6 +25,7 @@ pub enum Place {
     },
     Wallpaper,
     Overlay,
+    Notices,
     NoneYet,
 }
 
@@ -133,6 +134,7 @@ impl Place {
             Self::Panel { edge, thickness } => Ok(Some(Station::Panel { edge, thickness })),
             Self::Wallpaper => Ok(Some(Station::Wallpaper)),
             Self::Overlay => Ok(Some(Station::Overlay)),
+            Self::Notices => Ok(Some(Station::Notices)),
             Self::NoneYet => Err(Error::NoPlaceYet { title: app.title() }),
         }
     }
@@ -216,6 +218,12 @@ impl Ready {
         Self::over(reached()?, settled)
     }
 
+    pub fn wait_until_lost(&self) -> impl FnOnce() + Send + 'static {
+        let wire = self.wire.clone();
+
+        move || wire.wait_until_lost()
+    }
+
     pub fn run<A: App>(&self, app: A) -> Result<()> {
         let station = app.place().station(&app)?;
 
@@ -272,7 +280,7 @@ impl Ready {
 
         match station {
             Some(Station::Panel { .. } | Station::Wallpaper) => Err(Error::ScreenGone { title }),
-            Some(Station::Overlay) | None => Ok(()),
+            Some(Station::Overlay | Station::Notices) | None => Ok(()),
         }
     }
 }

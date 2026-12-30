@@ -57,14 +57,13 @@ hears Ctrl+Alt+F1 to F12 itself, and Ctrl+Alt+Backspace ends the session.
 
 **It is tried, not trusted.** `cargo xtask vm-test` runs a session in a virtual machine and kills every part in
 turn. Parts of the shell and programs die alone. A dead compositor is replaced and the shell's parts are started
-again, but other programs are lost with it until they can connect anew *(open)*. Notifications are played by a
-small client while they have no place on the screen.
+again, but other programs are lost with it until they can connect anew *(open)*.
 
 **What a program hands over is never trusted.** Its shared memory is read, not mapped, so memory it takes back
 is an error and no fault. A program that breaks the protocol is cut off alone.
 
 **The parts of the shell have places of their own**, asked for over `vde-shell-v1`: the wallpaper below every
-window, panels above them, overlays on top. A maximized window leaves a panel free, and one that fills the screen
+window, panels above them, notifications in a corner, overlays on top. A maximized window leaves a panel free, and one that fills the screen
 covers it. Only an overlay is given the keys. A part whose screen goes ends, and the session starts it again on
 those that are left.
 
@@ -179,7 +178,7 @@ Its look is vibeterm's, and its parts can be taken one by one.
   done. What it asks of the desktop goes through `Desk`. Another thread reaches it by a `Post`.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
-- **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper or an overlay. It is
+- **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper, notices or an overlay. It is
   drawn without a frame. `run_on_every_screen` opens one on each, and `Ready` keeps the GPU and the fonts for one
   that opens again and again.
 - **Settings are a `Book`**: sections and fields as data. The page, its search and its keyboard come from `Panel`.
@@ -225,7 +224,7 @@ Pure Rust, and few. What was chosen:
 - **`drm`** and **`evdev`**: the kernel's own interfaces, without libdrm or libinput.
 - **`kbvm`** reads the machine's XKB layouts and says what a key does, without libxkbcommon.
 - **`jiff`** reads the system's time zones, for the clock.
-- **`zbus`** speaks to logind and to the settings portal, without libdbus or libsystemd.
+- **`zbus`** speaks to logind and to the settings portal, and serves notifications, without libdbus or libsystemd.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
 
 - **`cosmic-text`** finds fonts, lays text out and shapes letters, without fontconfig, FreeType or HarfBuzz.

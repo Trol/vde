@@ -16,6 +16,12 @@ struct Told {
 }
 
 impl Wire {
+    pub fn wait_until_lost(&self) {
+        let mut queue = self.connection.new_event_queue::<Told>();
+
+        while queue.blocking_dispatch(&mut Told::default()).is_ok() {}
+    }
+
     pub fn main_device(&self) -> Result<Option<u64>> {
         const TELLS_SINCE: u32 = 4;
 

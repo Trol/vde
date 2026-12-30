@@ -38,6 +38,14 @@
       <arg name="surface" type="object" interface="wl_surface"/>
       <arg name="output" type="object" interface="wl_output"/>
     </request>
+    <request name="get_notices">
+      <description summary="puts a surface into the upper right corner of what panels leave free">
+        It lies above windows, is as large as its picture and is given no keys.
+      </description>
+      <arg name="id" type="new_id" interface="vde_shell_surface_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="output" type="object" interface="wl_output"/>
+    </request>
     <request name="get_launcher">
       <description summary="becomes the part that is asked when a program is to be chosen">
         One that asks for it later takes the place of the one before.
@@ -66,7 +74,7 @@
       <arg name="serial" type="uint"/>
     </request>
     <event name="configure">
-      <description summary="says how large to draw, and for an overlay how large it may be at most"/>
+      <description summary="says how large to draw, and for an overlay or notices how large they may be at most"/>
       <arg name="serial" type="uint"/>
       <arg name="width" type="uint"/>
       <arg name="height" type="uint"/>

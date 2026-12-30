@@ -32,6 +32,7 @@ pub struct Window<A: App> {
     face: Face<A>,
     title: String,
     floating: (u32, u32),
+    most: Option<(u32, u32)>,
     serial: Option<u32>,
     format: u32,
     awaits_a_frame: bool,
@@ -79,6 +80,7 @@ impl<A: App> Window<A> {
         let mut window = Self {
             title: face.title(),
             floating: (extent.width, extent.height),
+            most: None,
             face,
             serial: None,
             format,
@@ -159,6 +161,8 @@ impl<A: App> Window<A> {
     }
 
     fn draw(&mut self, now: Instant) -> Result<()> {
+        self.fit_the_page();
+
         let is_due = self.face.has_news() || self.moves_at.is_some_and(|at| at <= now);
 
         if !is_due || !self.can_draw() {
@@ -223,6 +227,23 @@ impl<A: App> Window<A> {
         self.face.is_seen();
         self.place_the_composing();
         Ok(())
+    }
+
+    fn fit_the_page(&mut self) {
+        let (Some((_, most)), Some(height)) = (self.most, self.face.height_of_the_page()) else {
+            return;
+        };
+        let height = height.clamp(1, most.max(1));
+
+        if height != self.face.extent.height {
+            self.face.fits(
+                Extent {
+                    height,
+                    ..self.face.extent
+                },
+                None,
+            );
+        }
     }
 
     fn place_the_composing(&self) {
@@ -327,8 +348,15 @@ impl<A: App> Window<A> {
             can,
         } = configured;
 
+        self.most = width.zip(height);
+
+        let is_as_large_as_its_page = self.face.height_of_the_page().is_some();
         let extent = Extent {
-            width: width.unwrap_or(self.floating.0),
+            width: match width {
+                Some(most) if is_as_large_as_its_page => most.min(self.floating.0),
+                Some(width) => width,
+                None => self.floating.0,
+            },
             height: height.unwrap_or(self.floating.1),
             states,
             can,

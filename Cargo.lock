@@ -1357,8 +1357,11 @@ dependencies = [
 name = "vde-notifications"
 version = "0.1.0"
 dependencies = [
+ "parking_lot",
+ "thiserror",
  "vde-core",
  "vde-toolkit",
+ "zbus",
 ]
 
 [[package]]

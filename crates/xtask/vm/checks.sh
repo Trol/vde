@@ -84,6 +84,16 @@ has_shown_its_window() {
     grep -q shown /tmp/window
 }
 
+notify() {
+    local bus
+
+    bus=$(echo /run/user/*/bus)
+    setpriv --reuid "$(stat -c %u "$bus")" --clear-groups \
+        busctl --address="unix:path=$bus" call org.freedesktop.Notifications \
+        /org/freedesktop/Notifications org.freedesktop.Notifications Notify \
+        'susssasa{sv}i' VM 0 '' 'A notice' 'and its body' 0 0 0 > /dev/null
+}
+
 stays_open() {
     sleep 1
     kill -0 "$files" 2> /dev/null
@@ -141,6 +151,7 @@ files=$!
 check "a program of VDE's own opens" stays_open
 kill -KILL "$files"
 wait "$files" 2> /dev/null
+check "a notice is taken" notify
 check "nobody notices" are_unharmed nobody "$before"
 
 sleep 0.5

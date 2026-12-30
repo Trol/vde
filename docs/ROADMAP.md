@@ -51,7 +51,7 @@ The milestones are in order, and so are the items within each.
 - [M] A program's icon on the button of its window, and a menu to close it from there.
 - [M] Windows switched by the keyboard.
 - [S] The panel's screen, its edge, and the day and time as the person's language writes them.
-- [M] `vde-notifications`: a place on the screen, and the D-Bus interface applications use.
+- [S] Notifications: the picture a program sends with one, those that were missed, and quiet while asked for it.
 - [M] The icons of programs in the launcher, and those used most listed first.
 - [S] Programs that D-Bus starts told which display they are for.
 - [S] `vde-wallpaper`: a picture of the person's, in its own colour space.

@@ -140,6 +140,17 @@ impl<M: Clone> Page<M> {
         }
     }
 
+    pub fn height_of(
+        root: &Element<M>,
+        width: f32,
+        (beside, above): (f32, f32),
+        measure: &Measure,
+    ) -> f32 {
+        let within = (width - 2.0 * measure.of(beside)).max(1.0);
+
+        tall(root, within, measure) + 2.0 * measure.of(above)
+    }
+
     pub fn at(&self, x: f32, y: f32) -> Option<&Target<M>> {
         self.targets
             .iter()

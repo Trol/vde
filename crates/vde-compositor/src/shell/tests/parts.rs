@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use vde_core::Rect;
 use vde_input::Input;
 use vde_protocol::client::{
@@ -68,6 +70,15 @@ fn wallpaper(
     handle: &QueueHandle<Heard>,
 ) -> VdeShellSurfaceV1 {
     shell.get_wallpaper(surface, output, handle, ())
+}
+
+fn notices(
+    shell: &VdeShellV1,
+    surface: &WlSurface,
+    output: &WlOutput,
+    handle: &QueueHandle<Heard>,
+) -> VdeShellSurfaceV1 {
+    shell.get_notices(surface, output, handle, ())
 }
 
 pub fn overlay(
@@ -185,6 +196,43 @@ fn a_maximized_window_leaves_the_panels_free_and_takes_their_place_once_they_are
 
     assert_eq!((width, height), (1000, 800));
     assert_eq!(desk.areas(), [Rect::new(0, 0, 950, 768)]);
+}
+
+#[test]
+fn notices_lie_in_the_corner_beside_the_panel_and_take_no_keys_from_a_window() {
+    let mut desk = Desk::new();
+    let mut shell = desk.let_in(PART);
+    let mut program = desk.enter();
+
+    let _keys = (shell.seat(), program.seat());
+    let _panel = shell.shown_part(&mut desk, panel);
+    let _pane = program.opened(&mut desk, 100, 100);
+    let part = shell.part(notices);
+
+    desk.talk(&mut shell);
+
+    let (serial, width, height) = *shell.heard.told_sizes.last().unwrap();
+
+    assert_eq!((width, height), (1000, 768));
+
+    shell.show_part(&part, serial, (300, 90));
+    desk.talk(&mut shell);
+    desk.shell.hear(
+        Input::Key {
+            code: LETTER,
+            is_pressed: true,
+        },
+        Duration::ZERO,
+    );
+    desk.talk(&mut shell);
+
+    assert_eq!(desk.areas().last(), Some(&Rect::new(700, 32, 300, 90)));
+    assert!(shell.heard.typed.is_empty());
+
+    shell.show_part(&part, serial, (300, 200));
+    desk.talk(&mut shell);
+
+    assert_eq!(desk.areas().last(), Some(&Rect::new(700, 32, 300, 200)));
 }
 
 #[test]

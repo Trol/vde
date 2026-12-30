@@ -5,7 +5,7 @@ use vde_widgets::{Answer, Menu, Panel, Part, Picked, TabId, cursor_at, options_i
 
 use super::{Face, Holding, Over, Press};
 use crate::{
-    app::{App, TabAsked},
+    app::{App, Place, TabAsked},
     desk::Wish,
     page::Deed,
 };
@@ -342,7 +342,7 @@ impl<A: App> Face<A> {
             Picked::Left => {
                 self.over = None;
 
-                if self.is_see_through() {
+                if self.app.place() == Place::Overlay {
                     self.wish(Wish::Close);
                 }
             }
