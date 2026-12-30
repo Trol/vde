@@ -13,9 +13,12 @@ use vde_core::{Key, Point, Rect, Size};
 use vde_input::{Change, Input, Keys, Lights, Modifiers};
 use vde_wm::{Placement, Window, WindowId};
 use wayland_protocols::{
-    wp::cursor_shape::v1::server::{
-        wp_cursor_shape_device_v1::{self, Shape, WpCursorShapeDeviceV1},
-        wp_cursor_shape_manager_v1::{self, WpCursorShapeManagerV1},
+    wp::{
+        cursor_shape::v1::server::{
+            wp_cursor_shape_device_v1::{self, Shape, WpCursorShapeDeviceV1},
+            wp_cursor_shape_manager_v1::{self, WpCursorShapeManagerV1},
+        },
+        tablet::zv2::server::zwp_tablet_tool_v2::ZwpTabletToolV2,
     },
     xdg::shell::server::xdg_toplevel::ResizeEdge,
 };
@@ -161,7 +164,7 @@ impl Seat {
         self.place = Some(place);
     }
 
-    pub fn is_held_by_a_finger(&mut self) {
+    pub fn is_held_by_hand(&mut self) {
         self.buttons.push(LEFT);
     }
 
@@ -284,8 +287,15 @@ impl Shell {
             return;
         }
 
-        if !matches!(input, Input::Key { .. } | Input::Touch(_)) {
+        if !matches!(input, Input::Key { .. } | Input::Touch(_) | Input::Pad(_)) {
             self.show_the_pointer();
+        }
+
+        if !matches!(
+            input,
+            Input::Key { .. } | Input::Touch(_) | Input::Pen(_) | Input::Pad(_)
+        ) {
+            self.take_the_pointer_from_the_pen();
         }
 
         match input {
@@ -327,6 +337,8 @@ impl Shell {
             Input::GlideEnds => self.stop_gliding(time),
             Input::Gesture(gesture) => self.gestured(gesture, time),
             Input::Touch(touch) => self.touched(touch, time),
+            Input::Pen(pen) => self.penned(pen),
+            Input::Pad(pad) => self.padded(pad),
         }
     }
 
@@ -347,6 +359,7 @@ impl Shell {
     }
 
     pub(super) fn move_by(&mut self, by: (f64, f64), bare: (f64, f64), at: Duration) {
+        self.take_the_pointer_from_the_pen();
         self.moves_by(by, bare, at);
 
         if self.is_the_pointer_locked() {
@@ -368,6 +381,7 @@ impl Shell {
 
         let by = (place.0 - before.0, place.1 - before.1);
 
+        self.take_the_pointer_from_the_pen();
         self.moves_by(by, by, Duration::from_millis(u64::from(time)));
 
         if self.is_the_pointer_locked() {
@@ -403,6 +417,7 @@ impl Shell {
     pub fn sleep(&mut self) {
         self.stop_gesturing();
         self.lift_every_finger();
+        self.lift_every_pen();
         self.stop_switching(true);
         self.forget_what_was_typed_ahead();
         self.let_go_of_asked_keys();
@@ -458,6 +473,7 @@ impl Shell {
 
         if wanted == self.seat.typed_into {
             self.write_where_it_is_typed();
+            self.focus_the_pads();
             return;
         }
 
@@ -491,6 +507,7 @@ impl Shell {
         self.write_where_it_is_typed();
         self.hold_the_pointer();
         self.paste_where_it_is_typed();
+        self.focus_the_pads();
     }
 
     pub(super) fn code_of(&self, key: Key) -> Option<u16> {
@@ -563,6 +580,7 @@ impl Shell {
             .place
             .filter(|_| !self.seat.is_asleep && !is_taken)
             .filter(|_| !self.seat.is_hidden || self.touches.is_steering())
+            .filter(|_| !self.tablets.leads_a_program())
             .and_then(|place| self.below(place))
             .map(|placed| placed.surface)
             .filter(|below| !self.is_kept_out_by_a_menu(*below));
@@ -661,6 +679,7 @@ impl Shell {
 
     fn grabbed(&mut self, window: WindowId) -> Option<(Point, Window)> {
         self.steer_with_the_finger_on(|shell, surface| shell.window_of(surface) == Some(window));
+        self.steer_with_the_pen_on(|shell, surface| shell.window_of(surface) == Some(window));
 
         let pointed_at = self.seat.pointed_at?;
         let is_held = !self.seat.buttons.is_empty() && self.window_of(pointed_at) == Some(window);
@@ -796,6 +815,8 @@ impl Shell {
             tip.x = tip.x.saturating_sub(by.x);
             tip.y = tip.y.saturating_sub(by.y);
         }
+
+        self.shift_the_looks_of_the_tools(of, by);
     }
 
     fn click_while_dragging(&mut self, code: u16, is_pressed: bool, time: u32) {
@@ -929,7 +950,7 @@ impl Shell {
         }
     }
 
-    fn scroll(&mut self, right: i32, down: i32, time: u32) {
+    pub(super) fn scroll(&mut self, right: i32, down: i32, time: u32) {
         const A_NOTCH: f64 = 120.0;
         const LENGTH_OF_A_NOTCH: f64 = 15.0;
 
@@ -1137,7 +1158,7 @@ impl Shell {
         }
     }
 
-    fn on_a_screen(&self, (x, y): (f64, f64)) -> Option<(f64, f64)> {
+    pub(super) fn on_a_screen(&self, (x, y): (f64, f64)) -> Option<(f64, f64)> {
         let within = |area: &Rect, (x, y): (f64, f64)| {
             let (left, top) = (f64::from(area.origin.x), f64::from(area.origin.y));
 
@@ -1205,7 +1226,7 @@ impl Shell {
         (x - f64::from(origin.x), y - f64::from(origin.y))
     }
 
-    fn is_kept_out_by_a_menu(&self, id: SurfaceId) -> bool {
+    pub(super) fn is_kept_out_by_a_menu(&self, id: SurfaceId) -> bool {
         if self.is_typed_with(id) {
             return false;
         }
@@ -1417,12 +1438,15 @@ impl Dispatch<WpCursorShapeManagerV1, ()> for Shell {
             wp_cursor_shape_manager_v1::Request::GetPointer {
                 cursor_shape_device,
                 ..
-            }
-            | wp_cursor_shape_manager_v1::Request::GetTabletToolV2 {
-                cursor_shape_device,
-                ..
             } => {
-                data.init(cursor_shape_device, ());
+                data.init(cursor_shape_device, None);
+            }
+
+            wp_cursor_shape_manager_v1::Request::GetTabletToolV2 {
+                cursor_shape_device,
+                tablet_tool,
+            } => {
+                data.init(cursor_shape_device, Some(tablet_tool));
             }
 
             _ => {}
@@ -1430,13 +1454,13 @@ impl Dispatch<WpCursorShapeManagerV1, ()> for Shell {
     }
 }
 
-impl Dispatch<WpCursorShapeDeviceV1, ()> for Shell {
+impl Dispatch<WpCursorShapeDeviceV1, Option<ZwpTabletToolV2>> for Shell {
     fn request(
         shell: &mut Self,
         _: &Client,
         device: &WpCursorShapeDeviceV1,
         request: wp_cursor_shape_device_v1::Request,
-        (): &(),
+        tool: &Option<ZwpTabletToolV2>,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
@@ -1451,7 +1475,11 @@ impl Dispatch<WpCursorShapeDeviceV1, ()> for Shell {
             return;
         };
 
-        if shell.is_pointed_at_a_surface_of(device) {
+        if let Some(tool) = tool {
+            if let Some(&number) = tool.data::<u32>() {
+                shell.give_the_tool_a_look(tool, number, Look::Shape(shape));
+            }
+        } else if shell.is_pointed_at_a_surface_of(device) {
             shell.is_stale = true;
             shell.seat.look = Look::Shape(shape);
         }

@@ -79,7 +79,7 @@ const fn needed(
     }
 }
 
-pub const PROTOCOLS: [Protocol; 58] = [
+pub const PROTOCOLS: [Protocol; 59] = [
     power(
         "ext_image_copy_capture_manager_v1",
         words::protocol_pictures_of_the_screen,
@@ -194,6 +194,11 @@ pub const PROTOCOLS: [Protocol; 58] = [
         "zwp_pointer_gestures_v1",
         words::protocol_gestures_on_the_touchpad,
         words::protocol_gestures_on_the_touchpad_about,
+    ),
+    harmless(
+        "zwp_tablet_manager_v2",
+        words::protocol_drawing_tablets,
+        words::protocol_drawing_tablets_about,
     ),
     harmless(
         "zwp_idle_inhibit_manager_v1",

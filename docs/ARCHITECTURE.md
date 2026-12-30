@@ -627,6 +627,18 @@ up which are still there, their icons and their dates for the start screen and "
 - **A finger on a screen is a finger** to a program that knows them, and the pointer to one that does not. One
   that moves a window or drags something is taken from its program and steers the pointer, so that there is one way
   to move and to drag. The pointer is not shown meanwhile.
+- **A drawing tablet is told by what it can do**, never by its name: one with a pen, with or without a screen under
+  it, and its pad. `Pen` is all there is to know of a tool after one report of the kernel, with the kernel's time, and
+  the compositor tells the program what changed, in one frame for each report. Nothing is smoothed, held back or put
+  together, and what was heard of a pen is sent before anything is drawn. The mode of a pad is the lamp that the
+  kernel's driver has lit for it.
+- **The pen is the pointer where it has to be.** A program that speaks `tablet-v2` hears the pen on its own picture and
+  no pointer beside it. Everywhere else, on title bars, the parts of the shell and programs that know no tablets, the
+  pen moves and clicks as the pointer, its button as the right one. While the tip is down it stays with whom it began
+  with, and a window that is moved or something that is dragged takes it, as it takes a finger. There is one pointer on
+  the screen: it is where the pen or the mouse was moved last, with the look its program gave that one.
+- **A pen display is its own screen**: the built-in one where the pen is built in, else the one that is alone in having
+  its size, else as a touchscreen. A tablet without a screen is stretched over all of them. A pad follows the keys.
 
 ## Programs that speak X11
 

@@ -1,6 +1,7 @@
 use std::{
-    io,
-    os::fd::{AsFd, BorrowedFd, OwnedFd},
+    fs, io,
+    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
+    path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
 
@@ -13,6 +14,9 @@ use crate::{
     Kind, Traits,
     error::{Error, Result},
     motion::{Haste, Manner, mouse_factor},
+    pad::{Lamps, Pad, Reader},
+    stylus::{Pen, Stylus, Told},
+    tablet::{About, PadShape, Tablet, TabletDevice, TabletId, group_of},
     touchpad::{MOST_FINGERS, Sheet, TouchManner, Touchpad},
     touchscreen::{Touch, Touchscreen},
 };
@@ -50,6 +54,8 @@ pub enum Input {
     GlideEnds,
     Gesture(Gesture),
     Touch(Touch),
+    Pen(Pen),
+    Pad(Pad),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,14 +107,14 @@ impl Input {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Axis {
-    least: i32,
-    most: i32,
-    at: i32,
+pub(crate) struct Axis {
+    pub least: i32,
+    pub most: i32,
+    pub at: i32,
 }
 
 impl Axis {
-    fn share(self) -> f64 {
+    pub fn share(self) -> f64 {
         let length = f64::from(self.most) - f64::from(self.least);
 
         if length <= 0.0 {
@@ -135,11 +141,17 @@ struct Reading {
     haste: Haste,
     touchpad: Option<Touchpad>,
     touchscreen: Option<Touchscreen>,
+    stylus: Option<Stylus>,
+    pad: Option<Reader>,
 }
 
 impl Reading {
     fn heard(&mut self, event: EventSummary, at: Duration, inputs: &mut Vec<Input>) {
-        if self.touchpad.is_some() {
+        if let Some(stylus) = &mut self.stylus {
+            stylus.heard(event, at, inputs);
+        } else if let Some(pad) = &mut self.pad {
+            pad.heard(event, at, inputs);
+        } else if self.touchpad.is_some() {
             self.touched(event, at, inputs);
         } else if self.touchscreen.is_some() {
             self.touched_a_screen(event, inputs);
@@ -314,6 +326,7 @@ pub struct Device {
     kind: Kind,
     raw: evdev::Device,
     reading: Reading,
+    tablet_device: Option<TabletDevice>,
 }
 
 impl AsFd for Device {
@@ -325,12 +338,20 @@ impl AsFd for Device {
 impl Device {
     pub fn over(fd: OwnedFd) -> Result<Option<Self>> {
         let unknown = |source| Error::Unknown { source };
+        let path = fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd())).ok();
         let raw = evdev::Device::from_fd(fd).map_err(unknown)?;
         let kind = Traits::of(&raw).kind();
 
         if !matches!(
             kind,
-            Kind::Keyboard | Kind::Mouse | Kind::Pointer | Kind::Touchpad | Kind::Touchscreen
+            Kind::Keyboard
+                | Kind::Mouse
+                | Kind::Pointer
+                | Kind::Touchpad
+                | Kind::Touchscreen
+                | Kind::PenDisplay
+                | Kind::PenTablet
+                | Kind::TabletPad
         ) {
             return Ok(None);
         }
@@ -371,9 +392,28 @@ impl Device {
             }
         }
 
+        let mut stylus = None;
+        let mut pad = None;
+        let mut tablet_device = None;
+
+        if matches!(kind, Kind::PenDisplay | Kind::PenTablet) {
+            let (reading, tablet) = pens_of(&raw, path, kind).map_err(unknown)?;
+
+            stylus = Some(reading);
+            tablet_device = Some(TabletDevice::Tablet(tablet));
+        } else if kind == Kind::TabletPad {
+            let (reading, shape) = pad_of(&raw, path).map_err(unknown)?;
+
+            pad = Some(reading);
+            tablet_device = Some(TabletDevice::Pad(shape));
+        }
+
         Ok(Some(Self {
             kind,
+            tablet_device,
             reading: Reading {
+                stylus,
+                pad,
                 places: across.zip(down),
                 scrolls_finely: raw
                     .supported_relative_axes()
@@ -396,6 +436,10 @@ impl Device {
 
     pub const fn is_a_touchscreen(&self) -> bool {
         matches!(self.kind, Kind::Touchscreen)
+    }
+
+    pub const fn tablet_device(&self) -> Option<&TabletDevice> {
+        self.tablet_device.as_ref()
     }
 
     pub fn lights_up(&mut self, lights: Lights) {
@@ -464,6 +508,109 @@ impl Device {
 
         Ok(inputs)
     }
+}
+
+fn about(raw: &evdev::Device, path: Option<PathBuf>) -> About {
+    let id = raw.input_id();
+    let physically = raw
+        .physical_path()
+        .filter(|path| !path.is_empty())
+        .or_else(|| raw.unique_name())
+        .unwrap_or_default();
+
+    About {
+        id: TabletId::next(),
+        name: raw.name().unwrap_or_default().to_owned(),
+        bus: id.bus_type().0,
+        vendor: id.vendor(),
+        product: id.product(),
+        group: group_of(physically).to_owned(),
+        path,
+    }
+}
+
+fn axes_of(raw: &evdev::Device) -> io::Result<Vec<Told>> {
+    Ok(raw
+        .get_absinfo()?
+        .map(|(code, told)| Told {
+            code,
+            axis: Axis {
+                least: told.minimum(),
+                most: told.maximum(),
+                at: told.value(),
+            },
+            resolution: told.resolution(),
+        })
+        .collect())
+}
+
+fn pens_of(raw: &evdev::Device, path: Option<PathBuf>, kind: Kind) -> io::Result<(Stylus, Tablet)> {
+    let about = about(raw, path);
+    let axes = axes_of(raw)?;
+    let has_a_wheel = raw
+        .supported_relative_axes()
+        .is_some_and(|axes| axes.contains(RelativeAxisCode::REL_WHEEL));
+    let mut stylus = Stylus::of(about.id, has_a_wheel, &axes);
+
+    for key in raw.get_key_state()?.iter() {
+        stylus.holds(key);
+    }
+
+    let length = |wanted| {
+        axes.iter()
+            .find(|told| told.code == wanted && told.resolution > 0)
+            .map(|told| {
+                (f64::from(told.axis.most) - f64::from(told.axis.least))
+                    / f64::from(told.resolution)
+            })
+    };
+    let tablet = Tablet {
+        millimetres: length(AbsoluteAxisCode::ABS_X).zip(length(AbsoluteAxisCode::ABS_Y)),
+        is_a_screen: kind == Kind::PenDisplay,
+        about,
+    };
+
+    Ok((stylus, tablet))
+}
+
+fn pad_of(raw: &evdev::Device, path: Option<PathBuf>) -> io::Result<(Reader, PadShape)> {
+    let lamps = path
+        .as_deref()
+        .and_then(Path::file_name)
+        .map(|node| {
+            Lamps::of(
+                &Path::new("/sys/class/input")
+                    .join(node)
+                    .join("device/device/leds"),
+            )
+        })
+        .unwrap_or_default();
+    let about = about(raw, path);
+    let axes: Vec<(AbsoluteAxisCode, Axis)> = axes_of(raw)?
+        .into_iter()
+        .map(|told| (told.code, told.axis))
+        .collect();
+    let relative = raw.supported_relative_axes();
+    let reader = Reader::of(
+        about.id,
+        raw.supported_keys()
+            .into_iter()
+            .flat_map(|keys| keys.iter()),
+        &axes,
+        |code| relative.is_some_and(|axes| axes.contains(code)),
+        lamps,
+    );
+    let shape = PadShape {
+        buttons: reader.buttons(),
+        rings: reader.rings(),
+        strips: reader.strips(),
+        dials: reader.dials(),
+        modes: reader.modes(),
+        mode: reader.mode(),
+        about,
+    };
+
+    Ok((reader, shape))
 }
 
 fn sheet_of(raw: &evdev::Device) -> io::Result<Option<Sheet>> {

@@ -26,6 +26,7 @@ mod returning;
 mod screens;
 mod snapping;
 mod switching;
+mod tablets;
 mod toplevels;
 mod touching;
 mod watcher;
@@ -190,6 +191,7 @@ struct Heard {
     coloured: colours::Coloured,
     managed: heads::Managed,
     touched: Vec<touching::Touched>,
+    pen: tablets::Notes,
     gestured: Vec<gestures::Gestured>,
     glided: Vec<gestures::Glided>,
     icons_wanted: Vec<(String, u32)>,
@@ -267,6 +269,7 @@ fn screen(name: &str, factor: f64) -> Shown {
             width: 1000,
             height: 800,
         },
+        millimetres: Size::default(),
         scale: Scale::nearest(factor).unwrap(),
         period: Duration::from_millis(10),
         turned: Turn::Upright,

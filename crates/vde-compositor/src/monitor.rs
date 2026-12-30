@@ -547,6 +547,7 @@ impl Monitor {
             name: self.name().to_owned(),
             model: self.model.clone(),
             size: self.size(),
+            millimetres: self.output.connector.millimetres,
             scale: self.scale,
             period: self.period,
             turned: self.turn,

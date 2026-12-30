@@ -3,6 +3,7 @@ use std::time::Duration;
 use vde_color::Described;
 use vde_config::{Side, Stands};
 use vde_core::{Point, Rect, Scale, Size, Turn};
+use vde_input::Tablet;
 use vde_wm::{Beside, Stand, Standing, stood};
 use wayland_protocols::xdg::xdg_output::zv1::server::zxdg_output_v1::ZxdgOutputV1;
 use wayland_server::{
@@ -21,6 +22,7 @@ pub struct Shown {
     pub name: String,
     pub model: Option<String>,
     pub size: Size,
+    pub millimetres: Size,
     pub scale: Scale,
     pub period: Duration,
     pub turned: Turn,
@@ -63,6 +65,26 @@ impl Shown {
 }
 
 impl Screen {
+    fn is_built_in(&self) -> bool {
+        const BUILT_IN: [&str; 3] = ["eDP", "LVDS", "DSI"];
+
+        BUILT_IN
+            .iter()
+            .any(|kind| self.shown.name.starts_with(kind))
+    }
+
+    fn is_as_large_as(&self, (width, height): (f64, f64)) -> bool {
+        const APART: f64 = 10.0;
+
+        let Size {
+            width: own_width,
+            height: own_height,
+        } = self.shown.millimetres;
+
+        (f64::from(own_width) - width).abs() <= APART
+            && (f64::from(own_height) - height).abs() <= APART
+    }
+
     fn place(&self) -> (String, Rect) {
         (self.shown.name.clone(), self.area)
     }
@@ -239,6 +261,48 @@ impl Shell {
             .or(self.screens.first())
     }
 
+    pub(super) fn built_in_screen(&self) -> Option<&Screen> {
+        self.screens.iter().find(|screen| screen.is_built_in())
+    }
+
+    pub(super) fn screen_of_the_tablet(&self, tablet: &Tablet) -> Option<&Screen> {
+        let as_large = || {
+            self.screens.iter().filter(|screen| {
+                tablet
+                    .millimetres
+                    .is_some_and(|size| screen.is_as_large_as(size))
+            })
+        };
+        let found = if tablet.about.is_built_in() {
+            self.built_in_screen().or_else(|| the_only(as_large()))
+        } else {
+            the_only(as_large().filter(|screen| !screen.is_built_in()))
+                .or_else(|| the_only(as_large()))
+                .or_else(|| self.built_in_screen())
+        };
+
+        found.or_else(|| self.screens.first())
+    }
+
+    pub(super) fn placed_on_the_screen(
+        &self,
+        screen: Option<&Screen>,
+        share: [f64; 2],
+    ) -> (f64, f64) {
+        let (area, turned) = screen.map_or_else(
+            || (self.home(), Turn::Upright),
+            |screen| (screen.area, screen.shown.turned),
+        );
+
+        placed_within(area, turned.back().found(share))
+    }
+
+    pub(super) fn placed_on_the_desk(&self, share: [f64; 2]) -> (f64, f64) {
+        let place = placed_within(self.whole_desk().unwrap_or_default(), share);
+
+        self.on_a_screen(place).unwrap_or(place)
+    }
+
     pub fn area_of(&self, screen: &str) -> Option<Rect> {
         self.screens
             .iter()
@@ -304,6 +368,23 @@ impl Dispatch<WlOutput, String> for Shell {
             screen.bound.retain(|bound| bound != output);
         }
     }
+}
+
+fn the_only<T>(mut found: impl Iterator<Item = T>) -> Option<T> {
+    let first = found.next();
+
+    first.filter(|_| found.next().is_none())
+}
+
+fn placed_within(area: Rect, [across, down]: [f64; 2]) -> (f64, f64) {
+    let along = |from: i32, length: i32, share: f64| {
+        (f64::from(from) + share * f64::from(length)).min(f64::from(from + length) - 1.0)
+    };
+
+    (
+        along(area.origin.x, area.size.width, across),
+        along(area.origin.y, area.size.height, down),
+    )
 }
 
 fn borrowed(places: &[(String, Rect)]) -> Vec<(&str, Rect)> {

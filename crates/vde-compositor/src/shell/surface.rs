@@ -33,6 +33,7 @@ pub enum Role {
     Popup,
     ShellPart,
     Pointer,
+    Tool(u32),
     Dragged,
     InputPopup,
     X11,

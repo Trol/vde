@@ -40,6 +40,7 @@ mod shm;
 mod snapping;
 mod surface;
 mod switching;
+mod tablets;
 #[cfg(test)]
 mod tests;
 mod timeline;
@@ -109,6 +110,7 @@ use wayland_protocols::{
         relative_pointer::zv1::server::zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
         security_context::v1::server::wp_security_context_manager_v1::WpSecurityContextManagerV1,
         single_pixel_buffer::v1::server::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
+        tablet::zv2::server::zwp_tablet_manager_v2::ZwpTabletManagerV2,
         tearing_control::v1::server::wp_tearing_control_manager_v1::WpTearingControlManagerV1,
         text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
         viewporter::server::wp_viewporter::WpViewporter,
@@ -184,6 +186,7 @@ use self::{
     snapping::{Indicator, Landing},
     surface::{Change, Part, Queued, Region, Role, Surface},
     switching::Switching,
+    tablets::Tablets,
     toplevels::{ForeignManager, Listener},
     touching::Touches,
     typed::Typed,
@@ -274,6 +277,7 @@ offered!(
     ZwpTextInputManagerV3,
     ZwpInputMethodManagerV2,
     ZwpVirtualKeyboardManagerV1,
+    ZwpTabletManagerV2,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -330,6 +334,7 @@ pub struct Shell {
     pointers: Pointers,
     gestures: Gestures,
     touches: Touches,
+    tablets: Tablets,
     families: Families,
     x11: X11,
     desktop: Desktop,
@@ -377,6 +382,7 @@ impl Shell {
         const POINTERS: u32 = 1;
         const VIRTUAL_POINTER: u32 = 2;
         const GESTURES: u32 = 3;
+        const TABLETS: u32 = 2;
         const SHAPES: u32 = 2;
         const PRESENTATION: u32 = 2;
         const PACES: u32 = 1;
@@ -409,6 +415,7 @@ impl Shell {
         offering.offer::<WpPointerWarpV1>(&handle, POINTERS);
         offering.offer::<ZwlrVirtualPointerManagerV1>(&handle, VIRTUAL_POINTER);
         offering.offer::<ZwpPointerGesturesV1>(&handle, GESTURES);
+        offering.offer::<ZwpTabletManagerV2>(&handle, TABLETS);
         offering.offer::<WpCursorShapeManagerV1>(&handle, SHAPES);
         offering.offer::<WpPresentation>(&handle, PRESENTATION);
         offering.offer::<WpFifoManagerV1>(&handle, PACES);
@@ -493,6 +500,7 @@ impl Shell {
             pointers: Pointers::default(),
             gestures: Gestures::default(),
             touches: Touches::default(),
+            tablets: Tablets::default(),
             families: Families::default(),
             x11: X11::default(),
             desktop: Desktop::default(),
@@ -572,6 +580,7 @@ impl Shell {
     pub fn was_stale(&mut self, at: Duration) -> Stale {
         if self.is_stale {
             self.look_below_the_pointer(at.as_millis() as u32);
+            self.look_below_the_pen(at.as_millis() as u32);
             self.tell_where();
             self.tell_the_preferred_colours();
             self.windows_have_moved();
@@ -1052,7 +1061,7 @@ impl Shell {
             }
 
             Some(Role::ShellPart) => self.settle_part(id),
-            Some(Role::Pointer) => self.shift_the_look(id, moved),
+            Some(Role::Pointer | Role::Tool(_)) => self.shift_the_look(id, moved),
             Some(Role::Loose | Role::InputPopup) => self.is_stale |= stale == Stale::Everywhere,
             _ => {}
         }
@@ -1150,6 +1159,7 @@ impl Shell {
             .into_iter()
             .flatten(),
         );
+        self.pads_are_without(id);
         self.is_without(id);
         self.drags_without(id);
         self.holds_without(id);

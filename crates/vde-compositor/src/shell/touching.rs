@@ -1,4 +1,3 @@
-use vde_core::Turn;
 use vde_input::Touch;
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, Resource,
@@ -109,30 +108,9 @@ impl Shell {
     }
 
     fn touched_place(&self, share: [f64; 2]) -> (f64, f64) {
-        const BUILT_IN: [&str; 3] = ["eDP", "LVDS", "DSI"];
+        let screen = self.built_in_screen().or_else(|| self.screens.first());
 
-        let screen = self
-            .screens
-            .iter()
-            .find(|screen| {
-                BUILT_IN
-                    .iter()
-                    .any(|kind| screen.shown.name.starts_with(kind))
-            })
-            .or_else(|| self.screens.first());
-        let (area, turned) = screen.map_or_else(
-            || (self.home(), Turn::Upright),
-            |screen| (screen.area, screen.shown.turned),
-        );
-        let [across, down] = turned.back().found(share);
-        let along = |from: i32, length: i32, share: f64| {
-            (f64::from(from) + share * f64::from(length)).min(f64::from(from + length) - 1.0)
-        };
-
-        (
-            along(area.origin.x, area.size.width, across),
-            along(area.origin.y, area.size.height, down),
-        )
+        self.placed_on_the_screen(screen, share)
     }
 
     fn a_finger_lands(&mut self, number: i32, at: (f64, f64), time: u32) {
@@ -153,6 +131,7 @@ impl Shell {
         let Some(surface) = touched.filter(|_| understands) else {
             if self.touches.fingers.is_empty() {
                 self.touches.steers = Some(number);
+                self.take_the_pointer_from_the_pen();
                 self.point_at(at, time);
                 self.click(LEFT, true, time);
             }
@@ -261,7 +240,7 @@ impl Shell {
         self.take_the_fingers_from(finger.surface);
         self.touches.steers = Some(finger.number);
         self.point_at(finger.at, 0);
-        self.seat.is_held_by_a_finger();
+        self.seat.is_held_by_hand();
     }
 
     fn take_the_fingers_from(&mut self, surface: SurfaceId) {

@@ -1007,12 +1007,22 @@ impl Server {
     fn use_an_input(&mut self, device: DeviceId, mut input: Device) {
         input.behaves(&manners_of(&self.settings));
         input.lights_up(self.wayland.shell.lights());
+
+        if let Some(tablet) = input.tablet_device() {
+            self.wayland.shell.a_tablet_comes(tablet.clone());
+        }
+
         self.inputs.insert(device, input);
         self.tell_whether_it_can_be_touched();
     }
 
     fn forget_an_input(&mut self, device: DeviceId) {
-        self.inputs.remove(&device);
+        if let Some(input) = self.inputs.remove(&device)
+            && let Some(tablet) = input.tablet_device()
+        {
+            self.wayland.shell.a_tablet_goes(tablet.about().id);
+        }
+
         self.tell_whether_it_can_be_touched();
     }
 
@@ -1049,6 +1059,10 @@ impl Server {
             self.wayland.shell.someone_is_here(now());
         }
 
+        let holds_a_pen = heard
+            .iter()
+            .any(|input| matches!(input, Input::Pen(_) | Input::Pad(_)));
+
         for input in heard {
             if let Input::Key {
                 code,
@@ -1066,12 +1080,21 @@ impl Server {
                 | Input::Scrolled { .. }
                 | Input::Glided { .. }
                 | Input::Gesture(_)
-                | Input::Touch(_) => {
+                | Input::Touch(_)
+                | Input::Pad(_) => {
                     self.shortcuts.interrupted();
                     None
                 }
 
-                Input::Moved { .. } | Input::PointedAt { .. } | Input::GlideEnds => None,
+                Input::Pen(pen) if pen.is_down || !pen.buttons.is_empty() => {
+                    self.shortcuts.interrupted();
+                    None
+                }
+
+                Input::Moved { .. }
+                | Input::PointedAt { .. }
+                | Input::GlideEnds
+                | Input::Pen(_) => None,
             };
 
             let is_barred = self.wayland.shell.is_locked()
@@ -1223,6 +1246,10 @@ impl Server {
                     }
                 }
             }
+        }
+
+        if holds_a_pen {
+            self.wayland.answer();
         }
 
         self.light_the_locks();

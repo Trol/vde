@@ -62,7 +62,14 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
 - [S] Two windows side by side made wider and narrower together, by the line between them.
-- [S] Drawing tablets by `tablet-v2`, with pressure and tilt.
+- [S] Drawing tablets and pen displays of Wacom, Huion and XP-Pen tried on real hardware: tilt, rotation, the airbrush, pads with their rings,
+  strips, dials and the lamps of their modes, and how long a stroke takes to be seen.
+- [S] Settings: how hard a pen presses before it counts and how pressure grows from there, and what each of its buttons does.
+- [S] Settings: the screen a tablet or a pen display belongs to, the part of the tablet that is used, and its proportions kept, which are stretched
+  over all screens now.
+- [S] A hand that rests on a pen display while the pen is near is not taken for fingers.
+- [S] What a program calls the buttons, rings, strips and dials of a pad shown while they are used, and their keys that open settings or help.
+- [S] Pads with a mode on the left and another on the right, of which only the first is followed now.
 - [M] Input methods tried in a real session: fcitx5, ibus, squeekboard and wtype, what programs that do not speak
   `text-input-v3` need to be told by the session, and one that stops answering while it holds the keys.
 - [S] Files made, moved and deleted for the administrator by folders that are held open, as they are read already, so that

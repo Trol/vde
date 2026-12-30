@@ -70,7 +70,10 @@ impl Shell {
         let Some(surface) = self.surfaces.get(&id) else {
             return Stale::Nowhere;
         };
-        let is_a_look = matches!(surface.role, Some(Role::Pointer | Role::Dragged));
+        let is_a_look = matches!(
+            surface.role,
+            Some(Role::Pointer | Role::Tool(_) | Role::Dragged)
+        );
 
         if self.is_put_away(id) || self.is_locked() && !self.is_a_lock(self.root_of(id)) {
             return Stale::Nowhere;

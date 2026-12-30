@@ -2,7 +2,10 @@ mod device;
 mod error;
 mod keys;
 mod motion;
+mod pad;
 mod shortcut;
+mod stylus;
+mod tablet;
 mod touchpad;
 mod touchscreen;
 
@@ -15,7 +18,10 @@ pub use crate::{
     error::{Error, Result},
     keys::{Change, Keys, Modifiers},
     motion::{Manner, Pace},
+    pad::Pad,
     shortcut::{Chords, Command, Knob, Numbered, Shortcuts},
+    stylus::{Abilities, Buttons, Pen, Tool, ToolKind},
+    tablet::{About, PadShape, Tablet, TabletDevice, TabletId},
     touchpad::{Clicks, TouchManner},
     touchscreen::Touch,
 };
@@ -26,6 +32,9 @@ pub enum Kind {
     Mouse,
     Touchpad,
     Touchscreen,
+    PenDisplay,
+    PenTablet,
+    TabletPad,
     Pointer,
     Other,
 }
@@ -45,6 +54,8 @@ struct Traits {
     points_at_places: bool,
     is_a_screen: bool,
     clicks: bool,
+    holds_a_pen: bool,
+    has_pad_controls: bool,
 }
 
 impl Traits {
@@ -55,7 +66,21 @@ impl Traits {
                 .is_some_and(|keys| keys.contains(key))
         };
 
+        let holds_a_pen = has_key(KeyCode::BTN_TOOL_PEN)
+            || has_key(KeyCode::BTN_STYLUS) && has_key(KeyCode::BTN_TOUCH);
+        let has_pad_controls = has_key(KeyCode::BTN_STYLUS)
+            && !holds_a_pen
+            && !has_key(KeyCode::BTN_TOUCH)
+            && (device.supported_keys().is_some_and(|keys| {
+                keys.iter()
+                    .any(|KeyCode(code)| (0x100..0x140).contains(&code))
+            }) || device
+                .supported_absolute_axes()
+                .is_some_and(|axes| axes.contains(AbsoluteAxisCode::ABS_WHEEL)));
+
         Self {
+            holds_a_pen,
+            has_pad_controls,
             types_letters: has_key(KeyCode::KEY_A) && has_key(KeyCode::KEY_ENTER),
             moves_by_steps: device
                 .supported_relative_axes()
@@ -72,7 +97,19 @@ impl Traits {
     }
 
     const fn kind(self) -> Kind {
-        if self.knows_positions && self.is_a_screen {
+        if self.holds_a_pen && self.points_at_places && !self.knows_positions {
+            if self.is_a_screen {
+                Kind::PenDisplay
+            } else {
+                Kind::PenTablet
+            }
+        } else if self.has_pad_controls
+            && !self.knows_positions
+            && !self.types_letters
+            && !self.moves_by_steps
+        {
+            Kind::TabletPad
+        } else if self.knows_positions && self.is_a_screen {
             Kind::Touchscreen
         } else if self.knows_positions && self.clicks {
             Kind::Touchpad
@@ -156,5 +193,50 @@ mod tests {
         assert_eq!(pointer.kind(), Kind::Pointer);
         assert_eq!(keyboard.kind(), Kind::Keyboard);
         assert_eq!(Traits::default().kind(), Kind::Other);
+    }
+
+    #[test]
+    fn a_tablet_is_no_mouse_touchpad_or_touchscreen_even_where_it_clicks() {
+        let tablet = Traits {
+            holds_a_pen: true,
+            points_at_places: true,
+            clicks: true,
+            ..Traits::default()
+        };
+        let display = Traits {
+            is_a_screen: true,
+            ..tablet
+        };
+        let pad = Traits {
+            has_pad_controls: true,
+            points_at_places: true,
+            ..Traits::default()
+        };
+        let touch_of_a_tablet = Traits {
+            knows_positions: true,
+            points_at_places: true,
+            clicks: true,
+            ..Traits::default()
+        };
+
+        assert_eq!(tablet.kind(), Kind::PenTablet);
+        assert_eq!(display.kind(), Kind::PenDisplay);
+        assert_eq!(pad.kind(), Kind::TabletPad);
+        assert_eq!(touch_of_a_tablet.kind(), Kind::Touchpad);
+
+        let claims_every_key = Traits {
+            has_pad_controls: true,
+            types_letters: true,
+            ..Traits::default()
+        };
+        let mouse_with_every_button = Traits {
+            has_pad_controls: true,
+            moves_by_steps: true,
+            clicks: true,
+            ..Traits::default()
+        };
+
+        assert_eq!(claims_every_key.kind(), Kind::Keyboard);
+        assert_eq!(mouse_with_every_button.kind(), Kind::Mouse);
     }
 }

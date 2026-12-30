@@ -181,12 +181,15 @@ impl Shell {
             .map(|surface| surface.raw.clone());
 
         if let Some(origin) = &origin {
-            self.steer_with_the_finger_on(|shell, surface| {
+            let is_of_its_program = |shell: &Self, surface| {
                 shell
                     .surfaces
                     .get(&surface)
                     .is_some_and(|surface| surface.raw.id().same_client_as(&origin.id()))
-            });
+            };
+
+            self.steer_with_the_finger_on(is_of_its_program);
+            self.steer_with_the_pen_on(is_of_its_program);
         }
 
         let pointed_at = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id));
