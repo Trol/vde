@@ -7,7 +7,13 @@ const AROUND: f32 = 6.0;
 const RADIUS: f32 = 11.0;
 
 impl<M: Clone> Pen<'_, '_, M> {
-    pub(super) fn draw_what_is_afloat(&mut self, afloat: &Afloat<M>, over: Rect, who: u64) {
+    pub(super) fn draw_what_is_afloat(
+        &mut self,
+        afloat: &Afloat<M>,
+        over: Rect,
+        island: Option<Rect>,
+        who: u64,
+    ) {
         let is_its_own_card = matches!(
             afloat.inner.bare(),
             Element::Bar(_) | Element::Zoom(_) | Element::Floating(..)
@@ -42,6 +48,16 @@ impl<M: Clone> Pen<'_, '_, M> {
         if matches!(afloat.inner.bare(), Element::Floating(..)) {
             self.covers_the_editor(over, card);
         }
+
+        let card = match island {
+            Some(island) if vde_words::spoken().is_leftward() => Rect {
+                x: island.x + island.right() - card.right(),
+                ..card
+            },
+            _ => card,
+        };
+
+        self.on.mainland(card);
 
         if is_its_own_card {
             self.draw(&afloat.inner, card, who);

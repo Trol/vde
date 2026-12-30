@@ -1,34 +1,45 @@
 use vde_core::{Edge, Key, KeyEvent, Keypad};
-use vde_wayland::{Along, Margins, Pointed, PointerShape, Sides, States};
+use vde_wayland::{Along, Margins, PointerShape, Sides, States};
 use vde_widgets::{Coming, Icon, Measure, Moving, Rect, Shape};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ground {
+    Mainland(Rect),
+    Island { whole: Rect, shown: Rect },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Held {
+    #[default]
+    Nothing,
+    Mainland,
+    Island(Rect),
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Mirror {
     pub is_leftward: bool,
     pub origin: f32,
     pub width: f32,
-    pub islands: Vec<Rect>,
-    pub held: Option<Rect>,
+    grounds: Vec<Ground>,
+    held: Held,
 }
 
 impl Mirror {
     pub fn for_window(is_leftward: bool, width: f32) -> Self {
         Self {
             is_leftward,
-            origin: 0.0,
             width,
-            islands: Vec::new(),
-            held: None,
+            ..Self::default()
         }
     }
 
     pub fn set(&mut self, is_leftward: bool, origin: f32, width: f32) {
         if self.is_leftward != is_leftward || self.origin != origin || self.width != width {
-            self.is_leftward = is_leftward;
-            self.origin = origin;
-            self.width = width;
-            self.held = None;
-            self.islands.clear();
+            *self = Self {
+                origin,
+                ..Self::for_window(is_leftward, width)
+            };
         }
     }
 
@@ -37,86 +48,99 @@ impl Mirror {
     }
 
     pub fn rect(&self, rect: Rect) -> Rect {
-        Rect {
-            x: self.axis() - rect.x - rect.width,
-            ..rect
-        }
+        mirror_rect(rect, self.axis())
     }
 
-    pub fn shift_of(&self, island: Rect) -> f32 {
+    fn shift_of(&self, island: Rect) -> f32 {
         self.axis() - 2.0 * island.x - island.width
     }
 
-    pub fn island_at_mirrored(&self, x: f32, y: f32) -> Option<Rect> {
-        self.islands
+    fn island_seen_at(&self, x: f32, y: f32) -> Option<Rect> {
+        self.grounds
             .iter()
             .rev()
-            .copied()
-            .find(|island| self.rect(*island).holds(x, y))
+            .find_map(|ground| match *ground {
+                Ground::Mainland(rect) => self.rect(rect).holds(x, y).then_some(None),
+
+                Ground::Island { whole, shown } => shown
+                    .moved(self.shift_of(whole), 0.0)
+                    .holds(x, y)
+                    .then_some(Some(whole)),
+            })
+            .flatten()
     }
 
-    pub fn island_containing(&self, rect: Rect) -> Option<Rect> {
-        let mid_x = rect.x + rect.width / 2.0;
-        let mid_y = rect.y + rect.height / 2.0;
+    fn island_of(&self, rect: Rect) -> Option<Rect> {
+        let (x, y) = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
 
-        self.islands
+        self.grounds
             .iter()
             .rev()
-            .copied()
-            .find(|island| island.holds(mid_x, mid_y))
+            .find_map(|ground| match *ground {
+                Ground::Mainland(rect) => rect.holds(x, y).then_some(None),
+                Ground::Island { whole, .. } => whole.holds(x, y).then_some(Some(whole)),
+            })
+            .flatten()
     }
 
     pub fn shapes(&mut self, shapes: &[Shape], measure: &Measure) -> Vec<Shape> {
-        self.islands.clear();
-
         let axis = self.axis();
-        let whole = Rect::new(self.origin, 0.0, self.width, f32::MAX);
-        let mut current: Option<Rect> = None;
-        let mut out = Vec::with_capacity(shapes.len());
+
+        let mut clip: Option<Rect> = None;
+        let mut island: Option<Rect> = None;
+        let mut turned = Vec::with_capacity(shapes.len());
+
+        self.grounds.clear();
 
         for shape in shapes {
+            let shown = |rect: Rect| clip.map_or(rect, |clip| rect.shared_with(&clip));
+
             match shape {
                 Shape::Island(next) => {
-                    current = *next;
-
-                    if let Some(rect) = *next
-                        && !(rect.x <= whole.x && rect.width >= self.width)
-                        && !self.islands.contains(&rect)
-                    {
-                        self.islands.push(rect);
-                    }
-
-                    out.push(Shape::Island(next.map(|rect| mirror_rect(rect, axis))));
+                    island = *next;
+                    self.grounds.extend(next.map(|whole| Ground::Island {
+                        whole,
+                        shown: shown(whole),
+                    }));
+                    turned.push(Shape::Island(next.map(|rect| mirror_rect(rect, axis))));
+                    continue;
                 }
 
-                _ => {
-                    let shift = current.map(|island| axis - 2.0 * island.x - island.width);
-
-                    out.push(turn_shape(shape, axis, shift, measure));
-                }
+                Shape::Mainland(rect) => self.grounds.push(Ground::Mainland(shown(*rect))),
+                Shape::ClipTo(next) => clip = *next,
+                _ => {}
             }
+
+            turned.push(turn_shape(
+                shape,
+                axis,
+                island.map(|island| self.shift_of(island)),
+                measure,
+            ));
         }
 
-        out
+        turned
     }
 
-    pub fn compose_rect(&self, rect: Rect) -> Rect {
-        match self.island_containing(rect) {
+    pub fn seen(&self, rect: Rect) -> Rect {
+        if !self.is_leftward {
+            return rect;
+        }
+
+        match self.island_of(rect) {
             Some(island) => rect.moved(self.shift_of(island), 0.0),
             None => self.rect(rect),
         }
     }
 
-    pub fn press_at(&mut self, px: f32, py: f32) {
-        if self.is_leftward {
-            self.held = self.island_at_mirrored(px, py);
-        } else {
-            self.held = None;
-        }
+    pub fn press_at(&mut self, x: f32, y: f32) {
+        self.held = self
+            .island_seen_at(x, y)
+            .map_or(Held::Mainland, Held::Island);
     }
 
     pub fn release(&mut self) {
-        self.held = None;
+        self.held = Held::Nothing;
     }
 
     pub fn x_in(&self, wx: f64, wy: f64, window_width: f64, factor: f32) -> f64 {
@@ -125,27 +149,18 @@ impl Mirror {
         }
 
         let factor = f64::from(factor.max(f32::EPSILON));
-        let px = (wx * factor) as f32 + self.origin;
-        let py = (wy * factor) as f32;
+        let x = (wx * factor) as f32 + self.origin;
+        let y = (wy * factor) as f32;
 
-        match self.held.or_else(|| self.island_at_mirrored(px, py)) {
-            Some(island) => f64::from(px - self.shift_of(island) - self.origin) / factor,
-            None => window_width - wx,
-        }
-    }
+        let island = match self.held {
+            Held::Nothing => self.island_seen_at(x, y),
+            Held::Mainland => None,
+            Held::Island(island) => Some(island),
+        };
 
-    #[cfg(test)]
-    pub fn logical_rect(&self, rect: vde_core::Rect, width: u32) -> vde_core::Rect {
-        if !self.is_leftward {
-            return rect;
-        }
-
-        vde_core::Rect::new(
-            width as i32 - rect.origin.x - rect.size.width,
-            rect.origin.y,
-            rect.size.width,
-            rect.size.height,
-        )
+        island.map_or(window_width - wx, |island| {
+            wx - f64::from(self.shift_of(island)) / factor
+        })
     }
 
     pub fn surface_rect(
@@ -232,6 +247,8 @@ pub fn icon(icon: Icon) -> Icon {
     match icon {
         Icon::Left => Icon::Right,
         Icon::Right => Icon::Left,
+        Icon::Back => Icon::Arrow,
+        Icon::Arrow => Icon::Back,
         Icon::Forward => Icon::Backward,
         Icon::Backward => Icon::Forward,
         Icon::Undo => Icon::Redo,
@@ -240,33 +257,20 @@ pub fn icon(icon: Icon) -> Icon {
     }
 }
 
-pub fn key_event(mut event: KeyEvent, is_typing: bool) -> KeyEvent {
-    if is_typing || !event.modifiers.without_locks().is_empty() {
+pub fn key_event(event: KeyEvent, turns_its_arrows: bool) -> KeyEvent {
+    if !turns_its_arrows {
         return event;
     }
 
-    event.key = match event.key {
-        Key::Left => Key::Right,
-        Key::Right => Key::Left,
-        Key::Keypad(Keypad::Left) => Key::Keypad(Keypad::Right),
-        Key::Keypad(Keypad::Right) => Key::Keypad(Keypad::Left),
-        other => other,
-    };
-    event
-}
-
-pub fn scrolled(pointed: Pointed) -> Pointed {
-    match pointed {
-        Pointed::Scrolled {
-            across,
-            down,
-            is_smooth,
-        } => Pointed::Scrolled {
-            across: -across,
-            down,
-            is_smooth,
+    KeyEvent {
+        key: match event.key {
+            Key::Left => Key::Right,
+            Key::Right => Key::Left,
+            Key::Keypad(Keypad::Left) => Key::Keypad(Keypad::Right),
+            Key::Keypad(Keypad::Right) => Key::Keypad(Keypad::Left),
+            other => other,
         },
-        other => other,
+        ..event
     }
 }
 
@@ -408,6 +412,7 @@ fn turn_shape(shape: &Shape, axis: f32, shift: Option<f32>, measure: &Measure) -
 
         Shape::ClipTo(within) => Shape::ClipTo(within.map(rect)),
         Shape::Island(within) => Shape::Island(within.map(rect)),
+        Shape::Mainland(within) => Shape::Mainland(rect(*within)),
         Shape::Moving(moving) => Shape::Moving(turn_moving(moving, axis, shift)),
     }
 }

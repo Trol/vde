@@ -239,6 +239,10 @@ impl<'a> Sketch<'a> {
         self.shapes.push(Shape::Island(rect));
     }
 
+    pub fn mainland(&mut self, rect: Rect) {
+        self.shapes.push(Shape::Mainland(rect));
+    }
+
     pub fn moving(&mut self, moving: Moving) {
         self.shapes.push(Shape::Moving(moving));
     }

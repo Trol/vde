@@ -904,10 +904,19 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Element::Afloat(below, afloat) => {
+                let easels = self.easels.len();
+
                 self.draw(below, rect, who);
 
+                let island = match self.easels.get(easels) {
+                    Some((_, easel)) => Some(easel.view),
+                    None => matches!(below.bare(), Element::Editor(_)).then_some(rect),
+                };
+
                 for (place, one) in afloat.iter().enumerate() {
-                    self.draw_what_is_afloat(one, rect, named((who, "afloat", place)));
+                    let who = named((who, "afloat", place));
+
+                    self.draw_what_is_afloat(one, rect, island, who);
                 }
             }
 

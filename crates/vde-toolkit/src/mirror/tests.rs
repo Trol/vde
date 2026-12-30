@@ -9,9 +9,7 @@ use vde_widgets::{
 };
 use vde_words::{Language, settle};
 
-use super::{
-    Mirror, along, edge, icon, is_leftward_now, key_event, margins, pointer_shape, scrolled, sides,
-};
+use super::{Mirror, along, edge, icon, is_leftward_now, key_event, margins, pointer_shape, sides};
 use crate::{
     app::App,
     desk::Desk,
@@ -271,6 +269,7 @@ fn turning_twice_gives_the_original_back() {
         behind: Rgb::new(0, 0, 0),
     });
     shapes.push(Shape::Island(None));
+    shapes.push(Shape::Mainland(Rect::new(30.0, 20.0, 80.0, 40.0)));
 
     let once = mirror.shapes(&shapes, &measure);
     let twice = mirror.shapes(&once, &measure);
@@ -468,8 +467,8 @@ fn a_popup_beside_a_button_opens_on_the_mirrored_side() {
         takes_the_keys: true,
     };
 
-    let ltr = spot_of(&rise, 1.0, 1.0, 400, false);
-    let rtl = spot_of(&rise, 1.0, 1.0, 400, true);
+    let ltr = spot_of(&rise, 1.0, 1.0, &Mirror::for_window(false, 400.0));
+    let rtl = spot_of(&rise, 1.0, 1.0, &Mirror::for_window(true, 400.0));
 
     assert_eq!(ltr.beside.origin.x, 20);
     assert_eq!(ltr.toward, Some(Edge::Right));
@@ -596,33 +595,131 @@ fn resize_edges_and_pointer_shapes_swap_left_and_right() {
 }
 
 #[test]
-fn arrow_keys_swap_in_menus_but_not_while_typing_or_with_modifiers() {
+fn arrow_keys_swap_where_they_move_among_elements_and_nowhere_else() {
     let left = key(Key::Left, Modifiers::NONE);
-    let right = key(Key::Right, Modifiers::NONE);
-    let shift_left = key(Key::Left, Modifiers::SHIFT);
-    let kp_left = key(Key::Keypad(Keypad::Left), Modifiers::NONE);
 
-    assert_eq!(key_event(left.clone(), false).key, Key::Right);
-    assert_eq!(key_event(right, false).key, Key::Left);
-    assert_eq!(key_event(kp_left, false).key, Key::Keypad(Keypad::Right));
-    assert_eq!(key_event(left, true).key, Key::Left);
-    assert_eq!(key_event(shift_left, false).key, Key::Left);
+    assert_eq!(key_event(left.clone(), true).key, Key::Right);
+    assert_eq!(
+        key_event(key(Key::Right, Modifiers::SHIFT), true).key,
+        Key::Left
+    );
+    assert_eq!(
+        key_event(key(Key::Keypad(Keypad::Left), Modifiers::NONE), true).key,
+        Key::Keypad(Keypad::Right)
+    );
+    assert_eq!(key_event(left, false).key, Key::Left);
+
+    let mut face = demo_face();
+
+    assert!(face.turns_its_arrows(Modifiers::NONE));
+    assert!(face.turns_its_arrows(Modifiers::SHIFT));
+    assert!(!face.turns_its_arrows(Modifiers::ALT));
+
+    let field = typed_field(&face);
+
+    click(&mut face, field);
+
+    assert!(!face.turns_its_arrows(Modifiers::NONE));
+}
+
+fn typed_field(face: &Face<Demo>) -> Rect {
+    face.page
+        .targets
+        .iter()
+        .find(|target| matches!(target.deed, crate::page::Deed::Type { .. }))
+        .expect("field target")
+        .rect
+}
+
+fn click(face: &mut Face<Demo>, rect: Rect) {
+    let margins = face.extent.margins();
+    let now = Instant::now();
+    let button = PointerButton::Left;
+
+    face.point(
+        Pointed::Moved {
+            x: f64::from(rect.x + rect.width / 2.0) + f64::from(margins.left),
+            y: f64::from(rect.y + rect.height / 2.0) + f64::from(margins.top),
+        },
+        now,
+    );
+    face.point(Pointed::Pressed { button, at: 3 }, now);
+    face.point(Pointed::Released { button }, now);
+    face.settle(now);
+}
+
+fn mirror_over(shapes: &[Shape]) -> Mirror {
+    let mut mirror = Mirror::for_window(true, 400.0);
+
+    mirror.shapes(shapes, &measure());
+    mirror
 }
 
 #[test]
-fn horizontal_wheel_changes_sign_when_mirrored() {
-    assert_eq!(
-        scrolled(Pointed::Scrolled {
-            across: 3.0,
-            down: 5.0,
-            is_smooth: false,
-        }),
-        Pointed::Scrolled {
-            across: -3.0,
-            down: 5.0,
-            is_smooth: false,
-        }
-    );
+fn an_island_as_wide_as_the_window_keeps_the_pointer_where_it_is() {
+    let whole = Rect::new(0.0, 0.0, 400.0, 240.0);
+    let mirror = mirror_over(&[Shape::Island(Some(whole)), Shape::Island(None)]);
+
+    assert_eq!(mirror.x_in(30.0, 20.0, 400.0, 1.0), 30.0);
+}
+
+#[test]
+fn what_lies_over_an_island_is_pointed_at_as_the_rest_of_the_window() {
+    let whole = Rect::new(0.0, 0.0, 400.0, 240.0);
+    let mirror = mirror_over(&[
+        Shape::Island(Some(whole)),
+        Shape::Island(None),
+        Shape::Mainland(Rect::new(300.0, 10.0, 80.0, 40.0)),
+    ]);
+
+    assert_eq!(mirror.x_in(30.0, 20.0, 400.0, 1.0), 370.0);
+    assert_eq!(mirror.x_in(30.0, 60.0, 400.0, 1.0), 30.0);
+}
+
+#[test]
+fn an_island_scrolled_out_of_sight_does_not_take_the_pointer() {
+    let mirror = mirror_over(&[
+        Shape::ClipTo(Some(Rect::new(0.0, 50.0, 400.0, 100.0))),
+        Shape::Island(Some(Rect::new(20.0, 30.0, 160.0, 40.0))),
+        Shape::Island(None),
+    ]);
+
+    assert_eq!(mirror.x_in(230.0, 40.0, 400.0, 1.0), 170.0);
+    assert_eq!(mirror.x_in(230.0, 60.0, 400.0, 1.0), 30.0);
+}
+
+#[test]
+fn a_drag_begun_outside_an_island_does_not_jump_when_it_crosses_one() {
+    let mut mirror = mirror_over(&[
+        Shape::Island(Some(Rect::new(20.0, 50.0, 160.0, 30.0))),
+        Shape::Island(None),
+    ]);
+
+    mirror.press_at(230.0, 10.0);
+
+    assert_eq!(mirror.x_in(230.0, 60.0, 400.0, 1.0), 170.0);
+
+    mirror.release();
+
+    assert_eq!(mirror.x_in(230.0, 60.0, 400.0, 1.0), 30.0);
+}
+
+#[test]
+fn a_menu_asked_for_in_an_island_opens_where_it_was_asked_for() {
+    let mirror = mirror_over(&[
+        Shape::Island(Some(Rect::new(20.0, 50.0, 160.0, 100.0))),
+        Shape::Island(None),
+    ]);
+    let rise = Rise {
+        number: 1,
+        card: Rect::new(0.0, 0.0, 120.0, 80.0),
+        along: Along::Start,
+        beside: None,
+        at: Some((30.0, 60.0)),
+        takes_the_keys: true,
+    };
+
+    assert_eq!(spot_of(&rise, 1.0, 1.0, &mirror).beside.origin.x, 230);
 }
 
 #[test]
@@ -634,10 +731,6 @@ fn nothing_changes_in_english() {
     let mirror = Mirror::for_window(is_leftward_now(), 400.0);
 
     assert_eq!(mirror.x_in(42.0, 10.0, 400.0, 1.0), 42.0);
-    assert_eq!(
-        mirror.logical_rect(vde_core::Rect::new(10, 20, 50, 30), 400),
-        vde_core::Rect::new(10, 20, 50, 30)
-    );
 }
 
 #[test]

@@ -192,6 +192,11 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] Settings: printers.
 - [M] For those who see or type with difficulty: a magnifier of the screen, high contrast, and keys that stick, wait or do not repeat.
 - [S] The Arabic, German and Polish of VDE read and mended by people who speak them, as a machine wrote them.
+- [S] Arabic looked at on a real screen in every program of VDE, with the pointer, a finger, popups and a change of language while they run: the turning is
+  known from tests alone.
+- [M] Fields begin at the right where what is typed is Arabic, and the cursor and the arrows go through such text as it is read. They begin at the left now.
+- [S] The buttons beside a copy in `vde-clipboard` are walked through with Left where they are laid out from right to left, and the paper plane of an answer, `Icon::Send`, points the other way there.
+- [S] What `vde-helper` says of a failure is told in the language of the person who asked, as it is written in English now.
 - [M] What the compositor draws itself, its title bars and menus among it, laid out from right to left where the language is.
 - [M] Settings: sound for those who care how it is played: the rates PipeWire may switch between, chosen several at once so that music is not resampled, how
   well it resamples where it must, the length of its buffer, and the format of each device. Each of these for one program alone too, which is

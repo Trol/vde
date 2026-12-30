@@ -187,19 +187,30 @@ impl<A: App> Face<A> {
         matches!(deed, Some(Deed::Type { .. } | Deed::Letters { .. }))
     }
 
-    pub fn is_typing_text(&self) -> bool {
-        if matches!(self.over, Some(Over::Menu(_))) {
+    pub fn turns_its_arrows(&self, held: Modifiers) -> bool {
+        let held = held.without_locks();
+        let is_plain = held.is_empty();
+
+        if !(held & !(Modifiers::SHIFT | Modifiers::CONTROL)).is_empty() {
             return false;
         }
 
-        if matches!(self.over, Some(Over::Palette(_))) {
-            return true;
+        match self.over {
+            Some(Over::Menu(_) | Over::Question(_)) => return true,
+            Some(Over::Palette(_)) => return false,
+            None if self.dialog.is_none() && !self.page.easels.is_empty() => return false,
+            Some(Over::Leaf(_)) | None => {}
         }
 
-        self.is_typing_in_a_field()
-            || self.is_writing()
-            || self.striking.is_some()
-            || (self.is_a_book() && self.dialog.is_none() && self.is_typing_into_the_panel())
+        if self.striking.is_some() || self.is_typing_in_a_field() || self.is_writing() {
+            return false;
+        }
+
+        if self.is_a_book() && self.dialog.is_none() && self.is_typing_into_the_panel() {
+            return is_plain;
+        }
+
+        self.typed_at.is_none() && self.risen_typed_at.is_none()
     }
 
     pub fn is_typing_a_secret(&self) -> bool {

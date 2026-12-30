@@ -190,6 +190,7 @@ fn draw_written(
     behind: Rgb,
     on: &mut Sketch<'_>,
 ) {
+    let island = on.island_within(rect);
     let wear = *on.wear;
     let letters = on.measure.plain;
     let y = letters.top_within(rect.y, rect.height);
@@ -270,6 +271,7 @@ fn draw_written(
     }
 
     on.clip_to(outer);
+    on.island_to(island);
 }
 
 pub fn cursor_at(field: &TextField, rect: Rect, x: f32, measure: &Measure) -> usize {

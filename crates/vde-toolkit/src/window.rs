@@ -10,7 +10,7 @@ use vde_core::{Modifiers, Secret};
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
     Clipboard, Configured, Event, Files, Margins, Opening, Pointed, PointerButton, Shown, Source,
-    States,
+    States, Touched,
 };
 use vde_widgets::Stand;
 
@@ -109,12 +109,7 @@ impl<A: App> Window<A> {
             face,
             format,
             ended: None,
-            touch: {
-                let mut touch = Touch::default();
-
-                touch.is_leftward = is_leftward;
-                touch
-            },
+            touch: Touch::default(),
             raised: None,
             card: None,
             stage: Stage::on(wire.canvas(), format),
@@ -166,8 +161,6 @@ impl<A: App> Window<A> {
         let is_leftward = mirror::is_leftward_now();
         let was_leftward = self.mirror.is_leftward;
 
-        self.touch.is_leftward = is_leftward;
-
         let desired_states = if is_leftward {
             mirror::states(self.real_states)
         } else {
@@ -206,6 +199,16 @@ impl<A: App> Window<A> {
 
     fn pointer_shape(&self) -> vde_wayland::PointerShape {
         pointer_shape_of(&self.face, self.mirror.is_leftward)
+    }
+
+    fn press_at(&mut self, (x, y): (f64, f64)) {
+        let real = self.real_margins();
+        let factor = f64::from(self.face.extent.factor());
+
+        let x = ((x - f64::from(real.left)) * factor) as f32;
+        let y = ((y - f64::from(real.top)) * factor) as f32;
+
+        self.mirror.press_at(x, y);
     }
 
     fn to_face_surface(&self, x: f64, y: f64) -> (f64, f64) {
@@ -406,8 +409,7 @@ impl<A: App> Window<A> {
                     rise,
                     self.face.extent.factor(),
                     self.face.risen_factor(),
-                    self.face.extent.width,
-                    self.mirror.is_leftward,
+                    &self.mirror,
                 );
             }
 
@@ -417,7 +419,7 @@ impl<A: App> Window<A> {
                     rise,
                     &self.wire,
                     self.format,
-                    self.mirror.is_leftward,
+                    &self.mirror,
                 )?);
             }
 
@@ -614,12 +616,7 @@ impl<A: App> Window<A> {
             self.wire.compose_nowhere();
             return;
         };
-        let at = if self.mirror.is_leftward {
-            self.mirror.compose_rect(at)
-        } else {
-            at
-        };
-        let at = at.moved(
+        let at = self.mirror.seen(at).moved(
             self.face.extent.pixels(real_margins.left) as f32,
             self.face.extent.pixels(real_margins.top) as f32,
         );
@@ -674,15 +671,9 @@ impl<A: App> Window<A> {
 
             Event::Pointer(Pointed::Pressed { button, at }) => {
                 if button == PointerButton::Left
-                    && let Some((x, y)) = self.last_at
+                    && let Some(at) = self.last_at
                 {
-                    let real = self.real_margins();
-                    let factor = self.face.extent.factor();
-
-                    let px = ((x - f64::from(real.left)) * f64::from(factor)) as f32;
-                    let py = ((y - f64::from(real.top)) * f64::from(factor)) as f32;
-
-                    self.mirror.press_at(px, py);
+                    self.press_at(at);
                 }
 
                 self.face.point(Pointed::Pressed { button, at }, now);
@@ -701,11 +692,9 @@ impl<A: App> Window<A> {
             }
 
             Event::Pointer(pointed) => {
-                let pointed = if self.mirror.is_leftward {
-                    mirror::scrolled(pointed)
-                } else {
-                    pointed
-                };
+                if pointed == Pointed::Left {
+                    self.mirror.release();
+                }
 
                 self.face.point(pointed, now);
                 self.face.settle(now);
@@ -713,6 +702,12 @@ impl<A: App> Window<A> {
             }
 
             Event::Touch(touched) => {
+                if let Touched::Down { x, y, .. } = touched
+                    && self.touch.on().is_none()
+                {
+                    self.press_at((x, y));
+                }
+
                 let extent = self.face.extent;
                 let factor = extent.factor();
                 let mirror = &self.mirror;
@@ -725,14 +720,15 @@ impl<A: App> Window<A> {
                     factor,
                     now,
                 );
+
+                if self.touch.on().is_none() {
+                    self.mirror.release();
+                }
             }
 
             Event::Key(event) => {
-                let event = if self.mirror.is_leftward {
-                    mirror::key_event(event, self.face.is_typing_text())
-                } else {
-                    event
-                };
+                let turns = self.mirror.is_leftward && self.face.turns_its_arrows(event.modifiers);
+                let event = mirror::key_event(event, turns);
 
                 self.face.typed(&event, now);
                 drop(Secret::new(event.text));

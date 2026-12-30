@@ -54,7 +54,6 @@ struct Touching {
 pub struct Touch {
     touching: Option<Touching>,
     is_dragging: bool,
-    pub is_leftward: bool,
 }
 
 impl Touch {
@@ -182,11 +181,7 @@ impl Touch {
 
             Finger::Moved { across, down, .. } => {
                 let by = (-down * f64::from(factor)) as f32;
-                let aside = if self.is_leftward {
-                    (across * f64::from(factor)) as f32
-                } else {
-                    (-across * f64::from(factor)) as f32
-                };
+                let aside = (-across * f64::from(factor)) as f32;
 
                 face.scroll_across(aside, now);
                 face.scroll(by, true, now);

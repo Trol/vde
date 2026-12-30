@@ -76,6 +76,7 @@ use crate::{
     desk::Desk as AppDesk,
     element::{Element, Item, Leaf, Tone},
     face::Face,
+    mirror::Mirror,
     page::Deed,
     touch::{Surface, Touch},
 };
@@ -1039,7 +1040,7 @@ fn popup_point_of(raised: &Raised, face: &Face<Bench>, rect: WidgetRect) -> (f64
 fn raise_over(face: &mut Face<Bench>, below: &WireWindow) -> Raised {
     let rise = face.to_raise().unwrap();
 
-    Raised::over(face, rise, below, 0, false).unwrap()
+    Raised::over(face, rise, below, 0, &Mirror::default()).unwrap()
 }
 
 fn pump(below: &mut WireWindow, raised: &mut Raised) -> (Vec<Event>, Vec<Event>) {
@@ -1721,8 +1722,7 @@ fn a_popup_follows_its_owners_move_once_and_not_when_nothing_changed() {
             rise,
             face.extent.factor(),
             face.risen_factor(),
-            face.extent.width,
-            false,
+            &Mirror::default(),
         );
     }
 
@@ -1742,8 +1742,7 @@ fn a_popup_follows_its_owners_move_once_and_not_when_nothing_changed() {
             rise,
             face.extent.factor(),
             face.risen_factor(),
-            face.extent.width,
-            false,
+            &Mirror::default(),
         );
     }
 
@@ -1817,8 +1816,7 @@ fn a_popup_follows_its_owners_move_once_and_not_when_nothing_changed() {
         old_face.to_raise().unwrap(),
         old_face.extent.factor(),
         old_face.risen_factor(),
-        old_face.extent.width,
-        false,
+        &Mirror::default(),
     );
 
     let _ = pump(&mut old_below, &mut old_raised);

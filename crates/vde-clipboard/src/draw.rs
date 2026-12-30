@@ -781,6 +781,7 @@ impl History {
             }
 
             Body::Code(lines) => {
+                let island = on.island_within(preview.body);
                 let language = match &*kept.what {
                     What::Text(Written {
                         sort: Sort::Code(language),
@@ -800,6 +801,8 @@ impl History {
 
                     draw_code(language, &shown, (row.x, y), ink, on);
                 }
+
+                on.island_to(island);
             }
 
             Body::Picture(picture) => {

@@ -1096,17 +1096,7 @@ impl<A: App> Face<A> {
             on.fill(window, wear.ground, 0.0);
         }
 
-        let before = on.shapes.len();
-        let outer = on.island_within(window);
-
         self.app.draw_what_is_behind(window, &mut on);
-
-        if on.shapes.len() == before + 1 {
-            on.shapes.pop();
-            on.island = outer;
-        } else {
-            on.island_to(outer);
-        }
 
         if let Some(book) = self.app.book() {
             self.panel.get_or_insert_default().draw(
@@ -1169,6 +1159,8 @@ impl<A: App> Face<A> {
         }
 
         if let Some(dialog) = &self.dialog {
+            on.mainland(window);
+
             let (page, card) = self.draw_the_dialog(dialog, &mut on);
 
             shown = Some(page);
@@ -1232,8 +1224,16 @@ impl<A: App> Face<A> {
 
         match &self.over {
             Some(Over::Menu(_) | Over::Leaf(_)) | None => {}
-            Some(Over::Question(question)) => question.draw(&self.room, &mut on),
-            Some(Over::Palette(palette)) => palette.draw(&self.room, &mut on),
+
+            Some(Over::Question(question)) => {
+                on.mainland(window);
+                question.draw(&self.room, &mut on);
+            }
+
+            Some(Over::Palette(palette)) => {
+                on.mainland(window);
+                palette.draw(&self.room, &mut on);
+            }
         }
 
         if !self.raises_menus {

@@ -90,6 +90,14 @@ Arabic is laid out from right to left. A program is laid out as ever, and what `
 window as the last step, as the pointer is as the first. So nothing in between knows of it. What has its own direction, such as a field, the text of an
 editor or a picture, keeps it and only changes place.
 
+- **An island** is what keeps its direction. A field, an editor, a canvas and code are drawn between `Sketch::island_within` and `island_to`: what is drawn there is
+  moved with the island and not turned, and the pointer is moved back the same way. Every field of `vde-widgets` is one by itself.
+- **What lies over islands** says so with `Sketch::mainland`, as dialogs, the palette and what floats over a canvas do. Otherwise the pointer is
+  taken for one in the island beneath.
+- **A drag stays on the ground it began on**, inside an island or outside, wherever it goes.
+- **Left and Right change places** where they move among elements, with Shift and Control too. They do not where text is typed, on a canvas, or with Alt or Super.
+- **An icon that points along the line of reading** has its opposite in `mirror::icon`. Signs of playing stay as they are.
+
 ## Another language
 
 1. Add it to `Language` in `vde-words`, with the forms of its counts, and to `LANGUAGES` in `vde-words-build`.

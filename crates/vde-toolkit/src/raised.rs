@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use vde_core::{Secret, Size};
 use vde_render::{Framed, Renderer};
-use vde_wayland::{Event, Files, Margins, Pointed, SCALE_ONE, Shown, Source, Spot};
+use vde_wayland::{Event, Files, Margins, Pointed, SCALE_ONE, Shown, Source, Spot, Touched};
 use vde_widgets::{Measure, Rect, Stand, Tiles};
 
 use crate::{
@@ -34,17 +34,13 @@ impl Raised {
         rise: Rise,
         below: &vde_wayland::Window,
         format: u32,
-        is_leftward: bool,
+        beneath: &Mirror,
     ) -> Result<Self> {
-        let spot = spot_of(
-            &rise,
-            face.extent.factor(),
-            face.risen_factor(),
-            face.extent.width,
-            is_leftward,
-        );
+        let is_leftward = beneath.is_leftward;
+        let spot = spot_of(&rise, face.extent.factor(), face.risen_factor(), beneath);
         let wire = below.popup(spot)?;
         let at = wire.put_at();
+
         let face_at = mirror_put_at(at, face.extent.width, is_leftward);
 
         face.is_put(within(face_at, face.risen_factor()));
@@ -77,23 +73,10 @@ impl Raised {
         mirror_put_at(self.at, extent.width, self.mirror.is_leftward)
     }
 
-    pub fn follow(
-        &mut self,
-        rise: Rise,
-        window_factor: f32,
-        risen_factor: f32,
-        window_width: u32,
-        is_leftward: bool,
-    ) {
-        self.mirror.is_leftward = is_leftward;
+    pub fn follow(&mut self, rise: Rise, window_factor: f32, risen_factor: f32, beneath: &Mirror) {
+        self.mirror.is_leftward = beneath.is_leftward;
 
-        let spot = spot_of(
-            &rise,
-            window_factor,
-            risen_factor,
-            window_width,
-            is_leftward,
-        );
+        let spot = spot_of(&rise, window_factor, risen_factor, beneath);
 
         if spot != self.spot {
             self.wire.put_anew(spot);
@@ -204,11 +187,8 @@ impl Raised {
             }
 
             Event::Key(event) => {
-                let event = if self.mirror.is_leftward {
-                    mirror::key_event(event, face.is_typing_text())
-                } else {
-                    event
-                };
+                let turns = self.mirror.is_leftward && face.turns_its_arrows(event.modifiers);
+                let event = mirror::key_event(event, turns);
 
                 face.typed(&event, now);
                 drop(Secret::new(event.text));
@@ -233,14 +213,9 @@ impl Raised {
 
             Event::Pointer(Pointed::Pressed { button, at }) => {
                 if button == vde_wayland::PointerButton::Left
-                    && let Some((x, y)) = self.last_at
+                    && let Some(at) = self.last_at
                 {
-                    let factor = self.factor(face.extent);
-                    let px =
-                        ((x - f64::from(AROUND)) * f64::from(factor)) as f32 + self.mirror.origin;
-                    let py = ((y - f64::from(AROUND)) * f64::from(factor)) as f32;
-
-                    self.mirror.press_at(px, py);
+                    self.press_at(face.extent, at);
                 }
 
                 face.point(Pointed::Pressed { button, at }, now);
@@ -255,11 +230,9 @@ impl Raised {
             }
 
             Event::Pointer(pointed) => {
-                let pointed = if self.mirror.is_leftward {
-                    mirror::scrolled(pointed)
-                } else {
-                    pointed
-                };
+                if pointed == Pointed::Left {
+                    self.mirror.release();
+                }
 
                 face.point(pointed, now);
             }
@@ -267,6 +240,12 @@ impl Raised {
             Event::Touch(touched) => {
                 let extent = face.extent;
                 let factor = self.factor(extent);
+
+                if let Touched::Down { x, y, .. } = touched
+                    && touch.on().is_none()
+                {
+                    self.press_at(extent, (x, y));
+                }
 
                 touch.hear(
                     Surface::Popup,
@@ -276,6 +255,10 @@ impl Raised {
                     factor,
                     now,
                 );
+
+                if touch.on().is_none() {
+                    self.mirror.release();
+                }
             }
 
             Event::Offered { at } => {
@@ -318,6 +301,14 @@ impl Raised {
         }
     }
 
+    fn press_at(&mut self, extent: Extent, (x, y): (f64, f64)) {
+        let factor = f64::from(self.factor(extent));
+        let x = ((x - f64::from(AROUND)) * factor) as f32 + self.mirror.origin;
+        let y = ((y - f64::from(AROUND)) * factor) as f32;
+
+        self.mirror.press_at(x, y);
+    }
+
     pub fn on_window(&self, extent: Extent, x: f64, y: f64) -> (f64, f64) {
         let margins = extent.margins();
         let face_at = self.face_at(extent);
@@ -344,11 +335,7 @@ impl Raised {
     pub fn composing_rect(&self, at: Rect, extent: Extent) -> (i32, i32, i32, i32) {
         let factor = self.factor(extent);
         let card = within(self.face_at(extent), factor);
-        let at = if self.mirror.is_leftward {
-            self.mirror.compose_rect(at)
-        } else {
-            at
-        };
+        let at = self.mirror.seen(at);
 
         (
             ((at.x - card.x) / factor).round() as i32 + AROUND as i32,
@@ -366,11 +353,7 @@ impl Raised {
         } else {
             extent.margins()
         };
-        let at = if self.mirror.is_leftward {
-            self.mirror.compose_rect(at)
-        } else {
-            at
-        };
+        let at = self.mirror.seen(at);
 
         (
             ((at.x - card.x) / factor).round() as i32 + self.at.origin.x + margins.left as i32,
@@ -398,32 +381,22 @@ pub(crate) fn spot_of(
     rise: &Rise,
     window_factor: f32,
     risen_factor: f32,
-    window_width: u32,
-    is_leftward: bool,
+    beneath: &Mirror,
 ) -> Spot {
+    let is_leftward = beneath.is_leftward;
     let logical = |rect: Rect| {
+        let rect = beneath.seen(rect);
         let (left, top) = (
             (rect.x / window_factor).round(),
             (rect.y / window_factor).round(),
         );
 
-        let rect = vde_core::Rect::new(
+        vde_core::Rect::new(
             left as i32,
             top as i32,
             ((rect.right() / window_factor).round() - left) as i32,
             ((rect.bottom() / window_factor).round() - top) as i32,
-        );
-
-        if is_leftward {
-            vde_core::Rect::new(
-                window_width as i32 - rect.origin.x - rect.size.width,
-                rect.origin.y,
-                rect.size.width,
-                rect.size.height,
-            )
-        } else {
-            rect
-        }
+        )
     };
     let card = rise.card;
 
@@ -432,22 +405,31 @@ pub(crate) fn spot_of(
             (Some((beside, _)), _) => logical(beside),
 
             (None, Some((x, y))) => {
-                let x = (x / window_factor).round() as i32;
+                let at = beneath.seen(Rect::new(x, y, 0.0, 0.0));
+
+                vde_core::Rect::new(
+                    (at.x / window_factor).round() as i32,
+                    (at.y / window_factor).round() as i32,
+                    1,
+                    1,
+                )
+            }
+
+            (None, None) => {
+                let x = card.x / risen_factor;
                 let x = if is_leftward {
-                    window_width as i32 - x
+                    beneath.axis() / window_factor - x
                 } else {
                     x
                 };
 
-                vde_core::Rect::new(x, (y / window_factor).round() as i32, 1, 1)
+                vde_core::Rect::new(
+                    x.round() as i32,
+                    (card.y / risen_factor).round() as i32,
+                    1,
+                    1,
+                )
             }
-
-            (None, None) => vde_core::Rect::new(
-                (card.x / risen_factor).round() as i32,
-                (card.y / risen_factor).round() as i32,
-                1,
-                1,
-            ),
         },
         toward: rise.beside.map(|(_, toward)| {
             if is_leftward {
