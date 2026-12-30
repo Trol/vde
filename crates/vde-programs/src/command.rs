@@ -7,6 +7,8 @@ use std::{
     thread,
 };
 
+use vde_core::address_of;
+
 use crate::{
     entry::Entry,
     error::{Error, Result},
@@ -151,8 +153,17 @@ fn words_of(command: &str, name: &str, files: &[PathBuf]) -> Vec<OsString> {
             '%' if !is_quoted => match letters.next() {
                 Some('%') => word.get_or_insert_default().push('%'),
                 Some('c') => word.get_or_insert_default().push_str(name),
-                Some('f' | 'u') => words.extend(files.first().map(OsString::from)),
-                Some('F' | 'U') => words.extend(files.iter().map(OsString::from)),
+                Some('f') => words.extend(files.first().map(OsString::from)),
+                Some('F') => words.extend(files.iter().map(OsString::from)),
+
+                Some('u') => {
+                    words.extend(files.first().map(|file| OsString::from(address_of(file))))
+                }
+
+                Some('U') => {
+                    words.extend(files.iter().map(|file| OsString::from(address_of(file))))
+                }
+
                 _ => {}
             },
 
@@ -166,7 +177,7 @@ fn words_of(command: &str, name: &str, files: &[PathBuf]) -> Vec<OsString> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
 
     use super::{begun, found, words_of};
     use crate::{
@@ -213,7 +224,36 @@ mod tests {
             words_of("editor %F -n", "", &files),
             ["editor", "/a b", "/c", "-n"]
         );
-        assert_eq!(words_of("editor %u", "", &files), ["editor", "/a b"]);
+        assert_eq!(words_of("editor %f", "", &files), ["editor", "/a b"]);
+    }
+
+    #[test]
+    fn addresses_are_given_for_u_and_paths_for_f() {
+        let special = PathBuf::from("/a #b?c%d");
+        let raw = PathBuf::from(OsString::from_vec(b"/\x80\xff".to_vec()));
+
+        let files = [special.clone(), raw.clone()];
+
+        assert_eq!(
+            words_of("editor %u", "", &files),
+            ["editor", "file:///a%20%23b%3Fc%25d"]
+        );
+        assert_eq!(
+            words_of("editor %U", "", &files),
+            ["editor", "file:///a%20%23b%3Fc%25d", "file:///%80%FF"]
+        );
+        assert_eq!(
+            words_of("editor %f", "", &files),
+            [OsString::from("editor"), OsString::from(&special)]
+        );
+        assert_eq!(
+            words_of("editor %F", "", &files),
+            [
+                OsString::from("editor"),
+                OsString::from(&special),
+                OsString::from(&raw),
+            ]
+        );
     }
 
     #[test]
