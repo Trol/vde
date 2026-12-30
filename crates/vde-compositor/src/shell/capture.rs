@@ -101,6 +101,7 @@ struct Session {
     told: Option<Size>,
     seen: Option<Version>,
     pictures: u32,
+    waits_for_a_change: bool,
 }
 
 #[derive(Debug)]
@@ -130,6 +131,12 @@ pub struct Captures {
     sessions: Vec<Session>,
     frames: Vec<Frame>,
     waiting: Vec<Waiting>,
+}
+
+impl Session {
+    const fn is_a_film(&self) -> bool {
+        self.waits_for_a_change || self.pictures >= MORE_THAN_A_PICTURE
+    }
 }
 
 impl Version {
@@ -304,6 +311,7 @@ impl Shell {
                 session.awaits_leave = false;
                 session.told = None;
                 session.pictures = 0;
+                session.waits_for_a_change = false;
                 session.raw.stopped();
             }
         }
@@ -491,7 +499,7 @@ impl Shell {
             .captures
             .sessions
             .iter()
-            .filter(|session| session.pictures >= MORE_THAN_A_PICTURE);
+            .filter(|session| session.is_a_film());
         let older = self.captures.older.iter().filter(|film| film.is_on(now));
 
         let films = (sessions.count() + older.count()) as u32;
@@ -510,6 +518,7 @@ impl Shell {
 
             session.awaits_leave = false;
             session.pictures = 0;
+            session.waits_for_a_change = false;
         }
 
         let now = self.now;
@@ -613,6 +622,7 @@ impl Shell {
             told: size.filter(|_| !awaits_leave),
             seen: None,
             pictures: 0,
+            waits_for_a_change: false,
             raw,
         };
 
@@ -650,22 +660,29 @@ impl Shell {
         let session = self
             .captures
             .sessions
-            .iter()
+            .iter_mut()
             .find(|session| session.number == frame.session);
         let asks = Asks::Session {
             frame: raw.clone(),
             session: frame.session,
         };
-        let Some((session, source)) = session
-            .filter(|session| !session.awaits_leave)
-            .and_then(|session| Some((session, session.source.clone()?)))
+        let Some((session, source)) =
+            session
+                .filter(|session| !session.awaits_leave)
+                .and_then(|session| {
+                    let source = session.source.clone()?;
+
+                    Some((session, source))
+                })
         else {
             asks.refuse(FailureReason::Stopped);
             return;
         };
         let (has_the_pointer, seen) = (session.has_the_pointer, session.seen);
 
+        session.waits_for_a_change |= seen.is_some();
         self.capture_later(source, None, has_the_pointer, seen, buffer, asks);
+        self.count_the_films();
     }
 }
 

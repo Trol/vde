@@ -8,8 +8,15 @@ use vde_toolkit::{
 };
 
 use crate::{
-    Message, Panel, emblems::Arrow, faces::Known, is_upright, menus::menu_of, missed, name_of,
-    playing::music, stacks::Stack, start, thickness_of, words,
+    Message, Panel,
+    emblems::Arrow,
+    faces::Known,
+    is_upright,
+    menus::menu_of,
+    missed, name_of,
+    playing::{clock, music},
+    stacks::Stack,
+    start, thickness_of, words,
 };
 
 impl Panel {
@@ -239,6 +246,11 @@ impl Panel {
             key: "filmed".to_owned(),
             sign: Sign {
                 tone: Tone::Danger,
+                text: self
+                    .filmed_since
+                    .as_ref()
+                    .map(|since| clock(since.elapsed()))
+                    .unwrap_or_default(),
                 means: Some(Message::StopTheFilms),
                 ..Sign::of(Icon::Film)
             },

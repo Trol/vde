@@ -43,6 +43,7 @@ impl Shell {
             Knob::Picture => vde_knobs_v1::Knob::Picture,
             Knob::PictureOfTheScreen => vde_knobs_v1::Knob::PictureOfTheScreen,
             Knob::PictureOfTheWindow => vde_knobs_v1::Knob::PictureOfTheWindow,
+            Knob::Film => vde_knobs_v1::Knob::Film,
         };
 
         if is_pressed {

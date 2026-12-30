@@ -28,18 +28,26 @@ use crate::{
     words,
 };
 
+const PNG: &str = "png";
 const DBUS: &str = "org.freedesktop.DBus";
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_AT: &str = "/org/freedesktop/Notifications";
-const OPENS: &str = "default";
+pub const OPENS: &str = "default";
 const EDITS: &str = "document-edit";
-const SHOWS: &str = "folder-open";
+pub const SHOWS: &str = "folder-open";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Offer {
     pub is_copied: bool,
     pub is_saved: bool,
     pub is_told: bool,
+}
+
+pub struct Note<'a> {
+    pub title: &'static str,
+    pub about: String,
+    pub picture: Option<&'a Path>,
+    pub actions: Vec<(&'static str, &'static str)>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -103,7 +111,7 @@ fn folder_of(pictures: &Pictures) -> Result<PathBuf> {
         .ok_or(Error::NoHome)
 }
 
-fn name_now(pattern: &str) -> String {
+pub fn name_now(pattern: &str) -> String {
     let now = ZonedDateTime::now();
     let default = words::screen_file_name();
     let pattern = if pattern == Pictures::NAME {
@@ -160,25 +168,25 @@ fn written(pixels: &Pixels, folder: &Path, name: &str) -> Result<PathBuf> {
 
     fs::create_dir_all(folder).map_err(not_kept(folder))?;
 
-    let path = unused(folder, name);
+    let path = unused(folder, name, PNG);
     let file = File::create_new(&path).map_err(not_kept(&path))?;
 
     vde_picture::write_an_opaque_png(pixels, BufWriter::new(file)).map_err(not_kept(&path))?;
     Ok(path)
 }
 
-fn unused(folder: &Path, stem: &str) -> PathBuf {
-    let first = folder.join(format!("{stem}.png"));
+pub fn unused(folder: &Path, stem: &str, ending: &str) -> PathBuf {
+    let first = folder.join(format!("{stem}.{ending}"));
 
     std::iter::once(first)
-        .chain((2_u32..).map(|count| folder.join(format!("{stem} ({count}).png"))))
+        .chain((2_u32..).map(|count| folder.join(format!("{stem} ({count}).{ending}"))))
         .find(|path| !path.exists())
         .unwrap_or_default()
 }
 
 pub fn is_a_png(path: &Path) -> bool {
     path.extension()
-        .is_some_and(|ending| ending.eq_ignore_ascii_case("png"))
+        .is_some_and(|ending| ending.eq_ignore_ascii_case(PNG))
 }
 
 pub fn saved(pixels: &Pixels, chosen: &Path) -> Result<PathBuf> {
@@ -188,7 +196,7 @@ pub fn saved(pixels: &Pixels, chosen: &Path) -> Result<PathBuf> {
         let folder = chosen.parent().unwrap_or(Path::new("."));
         let name = chosen.file_name().unwrap_or_default().to_string_lossy();
 
-        unused(folder, &name)
+        unused(folder, &name, PNG)
     };
 
     written_over(pixels, &path).map_err(|source| Error::NotKept {
@@ -326,6 +334,35 @@ fn lets_who_waits_go() {
 }
 
 async fn notice(path: &Path, offer: Offer) -> zbus::Result<()> {
+    let about = if offer.is_saved {
+        path.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        words::can_be_pasted().to_owned()
+    };
+    let mut actions = vec![(OPENS, common::open()), (EDITS, words::edit())];
+
+    if offer.is_saved {
+        actions.push((SHOWS, words::show_in_its_folder()));
+    }
+
+    let note = Note {
+        title: offer.title(),
+        about,
+        picture: Some(path),
+        actions,
+    };
+
+    told_and_heard(&note, |action| follow(action, path)).await
+}
+
+pub async fn told(note: &Note<'_>) -> zbus::Result<()> {
+    noted(&Connection::session().await?, note).await.map(drop)
+}
+
+pub async fn told_and_heard(note: &Note<'_>, follow: impl Fn(&str)) -> zbus::Result<()> {
     let bus = Connection::session().await?;
     let signals = MatchRule::builder()
         .msg_type(Type::Signal)
@@ -341,44 +378,7 @@ async fn notice(path: &Path, offer: Offer) -> zbus::Result<()> {
 
     let mut signals = MessageStream::for_match_rule(signals, &bus, None).await?;
     let mut owned = MessageStream::for_match_rule(owned, &bus, None).await?;
-    let about = if offer.is_saved {
-        path.file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned()
-    } else {
-        words::can_be_pasted().to_owned()
-    };
-    let mut actions = vec![OPENS, common::open(), EDITS, words::edit()];
-
-    if offer.is_saved {
-        actions.extend([SHOWS, words::show_in_its_folder()]);
-    }
-
-    let hints = HashMap::from([
-        ("image-path", Variant::from(path.display().to_string())),
-        ("action-icons", Variant::from(true)),
-    ]);
-    let number: u32 = bus
-        .call_method(
-            Some(NOTIFICATIONS),
-            NOTIFICATIONS_AT,
-            Some(NOTIFICATIONS),
-            "Notify",
-            &(
-                words::screenshots(),
-                0_u32,
-                "",
-                offer.title(),
-                about,
-                actions,
-                hints,
-                -1_i32,
-            ),
-        )
-        .await?
-        .body()
-        .deserialize()?;
+    let number = noted(&bus, note).await?;
 
     while let Some(answer) = poll_fn(|context| match Pin::new(&mut signals).poll_next(context) {
         Poll::Ready(answer) => Poll::Ready(answer),
@@ -387,13 +387,47 @@ async fn notice(path: &Path, offer: Offer) -> zbus::Result<()> {
     .await
     {
         match heard(&answer?, number) {
-            Some(Heard::Chosen(action)) => follow(&action, path),
+            Some(Heard::Chosen(action)) => follow(&action),
             Some(Heard::Over) => break,
             None => {}
         }
     }
 
     Ok(())
+}
+
+async fn noted(bus: &Connection, note: &Note<'_>) -> zbus::Result<u32> {
+    let mut hints = HashMap::from([("action-icons", Variant::from(true))]);
+
+    if let Some(picture) = note.picture {
+        hints.insert("image-path", Variant::from(picture.display().to_string()));
+    }
+
+    let actions: Vec<&str> = note
+        .actions
+        .iter()
+        .flat_map(|(action, name)| [*action, *name])
+        .collect();
+
+    bus.call_method(
+        Some(NOTIFICATIONS),
+        NOTIFICATIONS_AT,
+        Some(NOTIFICATIONS),
+        "Notify",
+        &(
+            words::screenshots(),
+            0_u32,
+            "",
+            note.title,
+            note.about.as_str(),
+            actions,
+            hints,
+            -1_i32,
+        ),
+    )
+    .await?
+    .body()
+    .deserialize()
 }
 
 fn heard(message: &Message, number: u32) -> Option<Heard> {
@@ -441,18 +475,24 @@ fn follow(action: &str, path: &Path) {
     }
 
     if action == SHOWS {
-        let files = env::current_exe()
-            .map(|program| program.with_file_name("vde-files"))
-            .unwrap_or_default();
-        let _ = Command::new(files).arg(path).stdin(Stdio::null()).spawn();
-
-        return;
+        show_in_its_folder(path);
+    } else {
+        open_with_its_program(path, "image/png");
     }
+}
 
+pub fn show_in_its_folder(path: &Path) {
+    let files = env::current_exe()
+        .map(|program| program.with_file_name("vde-files"))
+        .unwrap_or_default();
+    let _ = Command::new(files).arg(path).stdin(Stdio::null()).spawn();
+}
+
+pub fn open_with_its_program(path: &Path, mime: &str) {
     let mimes = Mimes::load();
     let openers = Openers::load();
 
-    if let Some(program) = openers.of("image/png", &mimes).first() {
+    if let Some(program) = openers.of(mime, &mimes).first() {
         let _ = vde_programs::open(
             program,
             &[path.to_path_buf()],

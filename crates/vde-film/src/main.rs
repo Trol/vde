@@ -1,6 +1,7 @@
 mod camera;
 mod door;
 mod error;
+mod sound;
 mod writer;
 
 use std::{
@@ -12,6 +13,7 @@ use std::{
 };
 
 use vde_core::Rect;
+use vde_status::Ear;
 use vde_wayland::ToCast;
 
 use crate::{
@@ -24,6 +26,7 @@ struct Asked {
     what: ToCast,
     part: Option<Rect>,
     has_the_pointer: bool,
+    ears: Vec<Ear>,
     then: Vec<OsString>,
     path: PathBuf,
 }
@@ -35,7 +38,8 @@ fn main() -> ExitCode {
 fn done() -> Result<()> {
     let asked = asked(env::args_os().skip(1)).ok_or(Error::NotAsked)?;
 
-    Camera::before(&asked.what, asked.part, asked.has_the_pointer)?.films(&asked.path)?;
+    Camera::before(&asked.what, asked.part, asked.has_the_pointer)?
+        .films(&asked.path, asked.ears)?;
 
     let mut then = asked.then.into_iter();
 
@@ -57,6 +61,7 @@ fn asked(mut said: impl Iterator<Item = OsString>) -> Option<Asked> {
         },
         part: None,
         has_the_pointer: false,
+        ears: Vec::new(),
         then: Vec::new(),
         path: PathBuf::from(said.next()?),
     };
@@ -64,6 +69,8 @@ fn asked(mut said: impl Iterator<Item = OsString>) -> Option<Asked> {
     while let Some(word) = said.next() {
         match word.to_str()? {
             "--pointer" => asked.has_the_pointer = true,
+            "--sound" => asked.ears.push(Ear::Computer),
+            "--microphone" => asked.ears.push(Ear::Microphone),
 
             "--part" => {
                 let mut number = || said.next()?.to_str()?.parse::<i32>().ok();
@@ -84,6 +91,7 @@ mod tests {
     use std::{ffi::OsString, path::PathBuf};
 
     use vde_core::Rect;
+    use vde_status::Ear;
     use vde_wayland::ToCast;
 
     use super::{Asked, asked};
@@ -100,16 +108,18 @@ mod tests {
                 what: ToCast::Screen("DP-1".to_owned()),
                 part: None,
                 has_the_pointer: false,
+                ears: Vec::new(),
                 then: Vec::new(),
                 path: PathBuf::from("/a.mp4"),
             })
         );
         assert_eq!(
-            heard("window vde-3-7 /a.mp4 --pointer --part 1 2 30 40 --then tell --it"),
+            heard("window vde-3-7 /a.mp4 --pointer --sound --part 1 2 30 40 --then tell --it"),
             Some(Asked {
                 what: ToCast::Window("vde-3-7".to_owned()),
                 part: Some(Rect::new(1, 2, 30, 40)),
                 has_the_pointer: true,
+                ears: vec![Ear::Computer],
                 then: vec!["tell".into(), "--it".into()],
                 path: PathBuf::from("/a.mp4"),
             })

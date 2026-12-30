@@ -593,6 +593,24 @@ impl Settings {
                     .and_then(said),
             ),
             (
+                ["films", "pointer"],
+                unless_usual(
+                    &self.films.shows_the_pointer,
+                    &usual.films.shows_the_pointer,
+                ),
+            ),
+            (
+                ["films", "sound"],
+                unless_usual(&self.films.has_the_sound, &usual.films.has_the_sound),
+            ),
+            (
+                ["films", "microphone"],
+                unless_usual(
+                    &self.films.has_the_microphone,
+                    &usual.films.has_the_microphone,
+                ),
+            ),
+            (
                 ["wallpaper", "painted"],
                 unless_usual(&self.wallpaper.painted, &usual.wallpaper.painted),
             ),
@@ -1040,12 +1058,12 @@ mod tests {
 
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
-        Comes, Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting,
-        Hiding, Hours, Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight, Notifications,
-        Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures, Pointer, Power,
-        Powers, Preferences, Rest, Screen, ScreenWallpaper, Settings, Sorted, Start, Strangers,
-        Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, When,
-        WhenEmpty, Windows, X11Scale,
+        Comes, Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Films,
+        Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight,
+        Notifications, Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures,
+        Pointer, Power, Powers, Preferences, Rest, Screen, ScreenWallpaper, Settings, Sorted,
+        Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies,
+        Wallpaper, When, WhenEmpty, Windows, X11Scale,
     };
 
     struct Folder(PathBuf);
@@ -1294,6 +1312,11 @@ mod tests {
                 is_bold: false,
                 backing: Backing::Card,
                 recent: vec![Marking::Ellipse],
+            },
+            films: Films {
+                shows_the_pointer: false,
+                has_the_sound: false,
+                has_the_microphone: true,
             },
             preferences: Preferences { sidebar: Some(280) },
             programs: BTreeMap::from([

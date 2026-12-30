@@ -13,6 +13,7 @@ use vde_words::Language;
 use crate::{
     bindings::Bindings,
     error::{Error, Result},
+    films::Films,
     motion::Motion,
     night_light::NightLight,
     pictures::Pictures,
@@ -488,6 +489,7 @@ pub struct Settings {
     pub files: Files,
     pub editor: Editor,
     pub pictures: Pictures,
+    pub films: Films,
     #[serde(rename = "settings")]
     pub preferences: Preferences,
 }
@@ -999,6 +1001,7 @@ impl Default for Settings {
             files: Files::default(),
             editor: Editor::default(),
             pictures: Pictures::default(),
+            films: Films::default(),
             preferences: Preferences::default(),
         }
     }

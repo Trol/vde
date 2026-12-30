@@ -18,6 +18,7 @@ pub enum Knob {
     Picture,
     PictureOfTheScreen,
     PictureOfTheWindow,
+    Film,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,7 +122,7 @@ impl Knob {
     pub const fn takes_a_picture(self) -> bool {
         matches!(
             self,
-            Self::Picture | Self::PictureOfTheScreen | Self::PictureOfTheWindow
+            Self::Picture | Self::PictureOfTheScreen | Self::PictureOfTheWindow | Self::Film
         )
     }
 }

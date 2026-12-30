@@ -3,6 +3,7 @@ mod aeroplane;
 mod bindings;
 mod console;
 mod error;
+mod films;
 pub mod gtk;
 mod layouts;
 mod lock;
@@ -27,6 +28,7 @@ pub use crate::{
     bindings::{AskedFor, Bindings, Does, Fixed, Numbered, Numbers, SuperAlone, Taken},
     console::Console,
     error::{Error, Result},
+    films::Films,
     layouts::Layout,
     lock::Lock,
     motion::{Comes, Crosses, Motion},

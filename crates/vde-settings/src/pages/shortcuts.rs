@@ -527,6 +527,7 @@ fn told(does: Does) -> (Group, &'static str) {
         Does::Picture => (Group::Pictures, words::does_picture()),
         Does::PictureOfTheScreen => (Group::Pictures, words::does_picture_screen()),
         Does::PictureOfTheWindow => (Group::Pictures, words::does_picture_window()),
+        Does::Film => (Group::Pictures, words::does_film()),
         Does::Louder => (Group::Media, words::does_louder()),
         Does::Quieter => (Group::Media, words::does_quieter()),
         Does::Silent => (Group::Media, words::does_silent()),

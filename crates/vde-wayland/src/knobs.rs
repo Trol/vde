@@ -28,6 +28,7 @@ pub enum Knob {
     Picture,
     PictureOfTheScreen,
     PictureOfTheWindow,
+    Film,
 }
 
 #[derive(Debug)]
@@ -62,6 +63,7 @@ impl Knob {
             vde_knobs_v1::Knob::Picture => Self::Picture,
             vde_knobs_v1::Knob::PictureOfTheScreen => Self::PictureOfTheScreen,
             vde_knobs_v1::Knob::PictureOfTheWindow => Self::PictureOfTheWindow,
+            vde_knobs_v1::Knob::Film => Self::Film,
             _ => return None,
         })
     }

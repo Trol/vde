@@ -11,7 +11,7 @@ use vde_core::{Chord, Key, Modifiers, Picture, Rect, Rgb, Size};
 use vde_toolkit::{
     Afloat, App, BarButton, Command, Desk, Drawn, Element, Leads, Leaf, Place, Post, Stroke, Tone,
     Written,
-    config::{Afterwards, Pictures},
+    config::{Afterwards, Films, Pictures},
     widgets::{self, Icon, Ink, Sketch},
 };
 use vde_words::common;
@@ -41,6 +41,7 @@ pub enum How {
     Save,
     SaveAs,
     Edit,
+    Film(Films),
 }
 
 #[derive(Debug)]
@@ -54,7 +55,7 @@ pub struct Take {
 #[derive(Debug)]
 pub enum Answer {
     Take(Take),
-    Again { delay: u32 },
+    Again { delay: u32, films: bool },
 }
 
 #[derive(Clone)]
@@ -75,6 +76,8 @@ pub enum Message {
     Whole,
     Move(i32, i32),
     Size(i32, i32),
+    Films(bool),
+    Wish(Films),
     Take(How),
     Again(u32),
     Leave,
@@ -95,6 +98,8 @@ pub struct Taker {
     windows: Vec<Rect>,
     is_adjusted: bool,
     is_chosen_elsewhere: bool,
+    films: bool,
+    wishes: Films,
     afterwards: Afterwards,
     delay: u32,
     rack: Rack,
@@ -148,6 +153,8 @@ impl Taker {
             windows,
             is_adjusted: pictures.is_adjusted,
             is_chosen_elsewhere: false,
+            films: false,
+            wishes: Films::default(),
             afterwards: pictures.afterwards,
             delay: pictures.delay.min(Pictures::LONGEST_DELAY),
             rack: Rack::of(pictures),
@@ -161,6 +168,15 @@ impl Taker {
             is_opening: false,
             clicked: None,
             bar_at: Rc::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn filming(self, films: bool, wishes: Films) -> Self {
+        Self {
+            films,
+            wishes,
+            ..self
         }
     }
 
@@ -232,6 +248,11 @@ impl Taker {
     fn take(&mut self, how: How, desk: &mut Desk<Message>) {
         self.drawing.settle();
 
+        let how = if self.films {
+            How::Film(self.wishes)
+        } else {
+            how
+        };
         let area = self.frame.unwrap_or(self.whole());
         let marked = self.drawing.board.as_mut().and_then(|board| {
             board.look_at(area);
@@ -429,7 +450,12 @@ impl Taker {
             })
         };
 
+        let [camera, film] = self.camera_or_film();
+
         Element::Bar(vec![
+            camera,
+            film,
+            bar::separator(),
             Element::around(BESIDE_THE_WORDS, 0.0, Element::toned(told, Tone::Faint)),
             bar::separator(),
             worded(
@@ -450,6 +476,156 @@ impl Taker {
             bar::separator(),
             Element::bar_button(Icon::Close, Some(Message::Leave))
                 .told(format!("{}\tEsc", words::take_nothing())),
+        ])
+    }
+
+    fn moves() -> impl Iterator<Item = Command<Message>> {
+        type Word = fn() -> &'static str;
+        type Way = (Key, Icon, [Word; 3], (i32, i32));
+
+        const WAYS: [Way; 4] = [
+            (
+                Key::Left,
+                Icon::Left,
+                [
+                    words::move_left,
+                    words::move_far_left,
+                    words::move_corner_left,
+                ],
+                (-1, 0),
+            ),
+            (
+                Key::Right,
+                Icon::Right,
+                [
+                    words::move_right,
+                    words::move_far_right,
+                    words::move_corner_right,
+                ],
+                (1, 0),
+            ),
+            (
+                Key::Up,
+                Icon::Up,
+                [words::move_up, words::move_far_up, words::move_corner_up],
+                (0, -1),
+            ),
+            (
+                Key::Down,
+                Icon::Down,
+                [
+                    words::move_down,
+                    words::move_far_down,
+                    words::move_corner_down,
+                ],
+                (0, 1),
+            ),
+        ];
+        const FAR: i32 = 10;
+
+        WAYS.into_iter()
+            .flat_map(|(key, icon, [moved, far, corner], (across, down))| {
+                [
+                    Command::new(icon, moved(), Message::Move(across, down))
+                        .on(Chord::new(Modifiers::NONE, key)),
+                    Command::new(icon, far(), Message::Move(across * FAR, down * FAR))
+                        .on(Chord::new(Modifiers::SHIFT, key)),
+                    Command::new(icon, corner(), Message::Size(across, down))
+                        .on(Chord::new(Modifiers::CONTROL, key)),
+                ]
+            })
+    }
+
+    fn camera_or_film(&self) -> [Element<Message>; 2] {
+        [
+            (Icon::Camera, words::picture(), false),
+            (Icon::Film, words::film(), true),
+        ]
+        .map(|(icon, told, films)| {
+            Element::BarButton(BarButton {
+                icon: Some(icon),
+                swatch: None,
+                text: String::new(),
+                is_chosen: self.films == films,
+                is_main: false,
+                is_small: false,
+                leads: Leads::Nowhere,
+                means: Some(Message::Films(films)),
+                menu: None,
+            })
+            .told(told)
+        })
+    }
+
+    fn bar_of_a_film(&self) -> Element<Message> {
+        let [camera, film] = self.camera_or_film();
+        let wishes = self.wishes;
+        let [sound, microphone, pointer] = [
+            (
+                Icon::Loud,
+                words::film_the_sound(),
+                wishes.has_the_sound,
+                Films {
+                    has_the_sound: !wishes.has_the_sound,
+                    ..wishes
+                },
+            ),
+            (
+                Icon::Microphone,
+                words::film_the_microphone(),
+                wishes.has_the_microphone,
+                Films {
+                    has_the_microphone: !wishes.has_the_microphone,
+                    ..wishes
+                },
+            ),
+            (
+                Icon::Pointer,
+                words::film_the_pointer(),
+                wishes.shows_the_pointer,
+                Films {
+                    shows_the_pointer: !wishes.shows_the_pointer,
+                    ..wishes
+                },
+            ),
+        ]
+        .map(|(icon, told, is_chosen, turned)| {
+            Element::BarButton(BarButton {
+                icon: Some(icon),
+                swatch: None,
+                text: String::new(),
+                is_chosen,
+                is_main: false,
+                is_small: false,
+                leads: Leads::Nowhere,
+                means: Some(Message::Wish(turned)),
+                menu: None,
+            })
+            .told(told)
+        });
+
+        Element::Bar(vec![
+            camera,
+            film,
+            bar::separator(),
+            sound,
+            microphone,
+            pointer,
+            bar::separator(),
+            Element::bar_button(Icon::Close, Some(Message::Leave))
+                .told(format!("{}\tEsc", words::take_nothing())),
+            Element::BarButton(BarButton {
+                icon: Some(Icon::Film),
+                swatch: None,
+                text: words::begin_the_film().to_owned(),
+                is_chosen: false,
+                is_main: true,
+                is_small: false,
+                leads: Leads::Nowhere,
+                means: Some(Message::Take(How::AsUsual)),
+                menu: None,
+            })
+            .told(format!("{}\tEnter", words::begin_the_film())),
         ])
     }
 
@@ -511,7 +687,11 @@ impl Taker {
                 bar_at.set(widgets::Rect::new(left, top, width, height));
                 (left, top)
             }),
-            inner: bar::tools(&self.rack, &self.drawing, self.offered()),
+            inner: if self.films {
+                self.bar_of_a_film()
+            } else {
+                bar::tools(&self.rack, &self.drawing, self.offered())
+            },
         }];
 
         let mark = self.drawing.chosen_area();
@@ -794,8 +974,34 @@ impl App for Taker {
                 });
             }
 
+            Message::Films(films) => {
+                if films == self.films {
+                    return;
+                }
+
+                self.films = films;
+                self.drawing.settle();
+                self.drawing.pick(Tool::Select);
+                self.tell_the_others(&Message::Films(films));
+            }
+
+            Message::Wish(wishes) => {
+                if wishes == self.wishes {
+                    return;
+                }
+
+                self.wishes = wishes;
+                self.tell_the_others(&Message::Wish(wishes));
+            }
+
             Message::Take(how) => self.take(how, desk),
-            Message::Again(delay) => self.say(Some(Answer::Again { delay }), desk),
+
+            Message::Again(delay) => {
+                let films = self.films;
+
+                self.say(Some(Answer::Again { delay, films }), desk);
+            }
+
             Message::Leave => self.say(None, desk),
             Message::StepBack => self.step_back(desk),
         }
@@ -806,49 +1012,6 @@ impl App for Taker {
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
-        type Word = fn() -> &'static str;
-        type Way = (Key, Icon, [Word; 3], (i32, i32));
-
-        const WAYS: [Way; 4] = [
-            (
-                Key::Left,
-                Icon::Left,
-                [
-                    words::move_left,
-                    words::move_far_left,
-                    words::move_corner_left,
-                ],
-                (-1, 0),
-            ),
-            (
-                Key::Right,
-                Icon::Right,
-                [
-                    words::move_right,
-                    words::move_far_right,
-                    words::move_corner_right,
-                ],
-                (1, 0),
-            ),
-            (
-                Key::Up,
-                Icon::Up,
-                [words::move_up, words::move_far_up, words::move_corner_up],
-                (0, -1),
-            ),
-            (
-                Key::Down,
-                Icon::Down,
-                [
-                    words::move_down,
-                    words::move_far_down,
-                    words::move_corner_down,
-                ],
-                (0, 1),
-            ),
-        ];
-        const FAR: i32 = 10;
-
         let plain = |key| Chord::new(Modifiers::NONE, key);
         let control = |key| Chord::new(Modifiers::CONTROL, key);
         let both = |key| Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, key);
@@ -865,6 +1028,11 @@ impl App for Taker {
         ];
 
         if !self.is_adjusted {
+            return commands;
+        }
+
+        if self.films {
+            commands.extend(Self::moves());
             return commands;
         }
 
@@ -909,15 +1077,7 @@ impl App for Taker {
             }
         }
 
-        for (key, icon, [moved, far, corner], (across, down)) in WAYS {
-            commands.extend([
-                Command::new(icon, moved(), Message::Move(across, down)).on(plain(key)),
-                Command::new(icon, far(), Message::Move(across * FAR, down * FAR))
-                    .on(Chord::new(Modifiers::SHIFT, key)),
-                Command::new(icon, corner(), Message::Size(across, down)).on(control(key)),
-            ]);
-        }
-
+        commands.extend(Self::moves());
         commands
     }
 }
@@ -1294,7 +1454,10 @@ mod tests {
 
         assert!(matches!(
             said.try_recv(),
-            Ok(Some(Answer::Again { delay: 5 }))
+            Ok(Some(Answer::Again {
+                delay: 5,
+                films: false
+            }))
         ));
     }
 

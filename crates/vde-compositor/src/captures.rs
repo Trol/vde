@@ -80,6 +80,8 @@ impl Captures {
             ..
         } in done
         {
+            easel.canvas.gives_back_what_was_lent();
+
             let written = match &capture.buffer {
                 Buffer::Drawn(_) => true,
                 Buffer::Written(buffer) => matches!(

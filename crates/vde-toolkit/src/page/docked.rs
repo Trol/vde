@@ -27,6 +27,7 @@ const COVER: f32 = 20.0;
 const BUTTON: f32 = 24.0;
 const TALL_DESK: f32 = 20.0;
 const DESKS_BESIDE_ONE_ANOTHER: usize = 2;
+const AFTER_A_SMALL_TEXT: f32 = 6.0;
 const HOVER: f32 = 0.07;
 const PRESS: f32 = 0.13;
 const CHOSEN: f32 = 0.2;
@@ -750,7 +751,23 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             self.on.picture_amid(tile, side, drawn);
         } else {
-            self.on.icon_within(tile, fit.line, sign.icon, ink, behind);
+            let beside = Rect {
+                width: side.min(tile.width),
+                ..tile
+            };
+
+            self.on
+                .icon_within(beside, fit.line, sign.icon, ink, behind);
+
+            if tile.width > beside.width {
+                let text = Rect {
+                    x: beside.right(),
+                    width: tile.right() - beside.right(),
+                    ..tile
+                };
+
+                self.on.left(text, &sign.text, Ink::of(ink, behind).small());
+            }
         }
 
         self.on.entered();
@@ -1205,7 +1222,7 @@ fn lengths<M>(dock: &Dock<M>, fit: &Fit, is_upright: bool, measure: &Measure) ->
             Docked::Desks(all) => length_of_the_desks(all.len(), is_upright, fit, measure),
             Docked::Parting => measure.of(1.0).max(1.0) + 2.0 * measure.of(AROUND_A_PARTING),
             Docked::Program(tile) => length_of_a_program(tile, is_upright, fit, measure),
-            Docked::Small(_) => measure.of(fit.small),
+            Docked::Small(small) => length_of_a_small(small, is_upright, fit, measure),
 
             Docked::Music(music) => {
                 measure.of(AROUND_THE_MUSIC + COVER + 2.0 * BETWEEN)
@@ -1223,6 +1240,16 @@ fn lengths<M>(dock: &Dock<M>, fit: &Fit, is_upright: bool, measure: &Measure) ->
             }
         })
         .collect()
+}
+
+fn length_of_a_small<M>(small: &Small<M>, is_upright: bool, fit: &Fit, measure: &Measure) -> f32 {
+    let text = &small.sign.text;
+
+    if is_upright || text.is_empty() {
+        return measure.of(fit.small);
+    }
+
+    measure.of(fit.small + AFTER_A_SMALL_TEXT) + steady_width(text, Size::Small, false, measure)
 }
 
 fn length_of_a_program<M>(tile: &Tile<M>, is_upright: bool, fit: &Fit, measure: &Measure) -> f32 {

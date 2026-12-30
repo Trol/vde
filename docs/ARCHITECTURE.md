@@ -475,8 +475,17 @@ under Security, which ends what is filmed at that moment. A program that was ref
 nobody sees anything. A program is known by the file it runs from, a Flatpak by its name. This stops a look in passing, and
 not a program that means harm: one without a sandbox could change the settings.
 
-Three pictures within two seconds of each other are a film, over either protocol, and the panel shows it until two seconds after the last.
+Three pictures within two seconds of each other are a film over `wlr-screencopy-v1`, until two seconds after the last. Over
+`ext-image-copy-capture-v1` it is whoever waits for a change after a first picture, until they let go. The panel shows it and for how long.
 Whoever films over the older one and is stopped there gets no more pictures until it is started anew.
+
+**A film is coded by the graphics card.** `vde-film` takes pictures of a screen or a window as `vde-cast` does, straight into memory of
+the GPU, parts them into light and colour with a shader (`film.slang`) and has the card write H.264 over Vulkan Video (`filming` in
+`vde-vk`), so that a film costs the processor next to nothing and no picture is copied by it. A still screen is written down once a second.
+What the computer plays and what the microphone hears are laid over each other by the clock the pictures go by, and coded in Opus.
+`vde-reel` writes the MP4 in parts of a second, so that a film cut off by a crash still plays; at the end one table of the whole
+is added and the head of the file overwritten, after which it is a plain MP4. The film ends when the sign on the panel is clicked, when the
+shortcut is struck again, which knocks at the socket `vde-film` opens, or when the screen is gone.
 
 **A screen is shared by a process of its own.** A program asks `vde-portal` for it, `vde-consent` shows the screens and windows
 there are, and `vde-cast` films what was chosen until the program lets go. It takes pictures from the compositor as a

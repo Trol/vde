@@ -1543,6 +1543,7 @@ const fn command_of(does: Does) -> Command {
         Does::Picture => turned(Knob::Picture),
         Does::PictureOfTheScreen => turned(Knob::PictureOfTheScreen),
         Does::PictureOfTheWindow => turned(Knob::PictureOfTheWindow),
+        Does::Film => turned(Knob::Film),
     }
 }
 

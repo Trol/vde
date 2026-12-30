@@ -81,12 +81,7 @@ pub fn take_a_picture(what: &'static str) {
             delay.min(Pictures::LONGEST_DELAY).into(),
         ));
 
-        let seen = windows_seen().unwrap_or_default();
-        let seen = seen
-            .iter()
-            .flat_map(|window| ["--sees".to_owned(), window.to_string()]);
-
-        shoot([what.to_owned()].into_iter().chain(seen));
+        shoot_what_is_seen(what);
     });
 }
 
@@ -94,6 +89,19 @@ pub fn take_a_picture_of(window: &OpenWindow) {
     let identifier = window.identifier.clone();
 
     thread::spawn(move || shoot(["of".to_owned(), identifier]));
+}
+
+pub fn film_or_stop() {
+    thread::spawn(|| shoot_what_is_seen("film"));
+}
+
+fn shoot_what_is_seen(what: &str) {
+    let seen = windows_seen().unwrap_or_default();
+    let seen = seen
+        .iter()
+        .flat_map(|window| ["--sees".to_owned(), window.to_string()]);
+
+    shoot([what.to_owned()].into_iter().chain(seen));
 }
 
 fn shoot(arguments: impl IntoIterator<Item = String>) {

@@ -1,4 +1,6 @@
 use std::{
+    fs,
+    io::{self, Write},
     os::fd::{AsFd, BorrowedFd},
     path::Path,
     time::{Duration, Instant},
@@ -10,15 +12,18 @@ use rustix::{
 };
 use vde_core::{DeviceNumber, Rect, Size};
 use vde_render::{Filmer, Sheet, Studio};
+use vde_status::Ear;
 use vde_wayland::{Cast, CastNews, Sheet as Lent, ToCast};
 
 use crate::{
     door::Door,
     error::{Error, Result},
+    sound::{Microphones, Sound},
     writer::Writer,
 };
 
 const AT_MOST_A_SECOND: u32 = 60;
+const BEGAN: &[u8] = b"it films\n";
 const SHEETS: usize = 3;
 const STILL_FOR: Duration = Duration::from_secs(1);
 
@@ -35,6 +40,8 @@ pub struct Camera {
     filmed_at: Option<Instant>,
     begun_at: Option<Instant>,
     pictures: u32,
+    microphones: Option<Microphones>,
+    sound: Option<Sound>,
 }
 
 impl Camera {
@@ -58,20 +65,37 @@ impl Camera {
             filmed_at: None,
             begun_at: None,
             pictures: 0,
+            microphones: None,
+            sound: None,
         };
 
         camera.lay_the_sheets(size)?;
         Ok(camera)
     }
 
-    pub fn films(mut self, path: &Path) -> Result<()> {
-        let writer = Writer::begin(path, self.filmer.size(), self.filmer.head())?;
+    pub fn films(mut self, path: &Path, ears: Vec<Ear>) -> Result<()> {
+        let microphones = Microphones::of(ears)?;
+        let writer = Writer::begin(
+            path,
+            self.filmer.size(),
+            self.filmer.head(),
+            microphones.as_ref().map(Microphones::track),
+        )?;
+
+        self.microphones = microphones;
+
         let went = self.runs(&writer);
-        let lasted = self.time_of(Instant::now());
+        let now = Instant::now();
+        let lasted = self.time_of(now);
+
+        if let Some(sound) = self.sound.take() {
+            sound.ends(now);
+        }
+
         let written = writer.ends(lasted);
 
         if self.pictures == 0 {
-            let _ = std::fs::remove_file(path);
+            let _ = fs::remove_file(path);
 
             return went.and(Err(Error::NothingSeen));
         }
@@ -106,7 +130,12 @@ impl Camera {
 
                 self.last = Some(at);
                 self.taken_at = Some(now);
-                self.begun_at.get_or_insert(now);
+
+                let begun = *self.begun_at.get_or_insert(now);
+
+                if let Some(microphones) = self.microphones.take() {
+                    self.sound = Some(microphones.begin(begun, writer.says()));
+                }
             }
 
             self.take_the_next()?;
@@ -163,6 +192,13 @@ impl Camera {
         writer.picture(coded.to_vec(), when, self.pictures == 0)?;
         self.filmed_at = Some(Instant::now());
         self.pictures += 1;
+
+        if self.pictures == 1 {
+            let _ = io::stdout()
+                .write_all(BEGAN)
+                .and_then(|()| io::stdout().flush());
+        }
+
         Ok(())
     }
 

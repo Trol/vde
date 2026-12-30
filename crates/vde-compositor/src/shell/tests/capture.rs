@@ -399,7 +399,7 @@ fn a_film_is_told_of_once_it_is_more_than_a_picture_and_ends_when_it_is_stopped(
         frame.destroy();
     }
 
-    assert_eq!((desk.shell.captures.films, pictures), (1, 3));
+    assert_eq!((desk.shell.captures.films, pictures), (1, 2));
 
     panel.global::<VdeShellV1>().stop_films();
     desk.talk(&mut panel);

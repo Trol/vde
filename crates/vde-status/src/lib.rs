@@ -9,6 +9,7 @@ mod drives;
 mod emblems;
 mod guard;
 mod leaving;
+mod listening;
 mod missed;
 mod network;
 mod patience;
@@ -34,6 +35,7 @@ pub use crate::{
     emblems::{Emblem, Emblems, MenuLine, OfEmblems},
     guard::{Guard, Guarded, Held},
     leaving::Leaving,
+    listening::Ear,
     missed::{Image, Missed, Notice, Notices, Said},
     network::{Link, Network, Radios},
     playing::{Play, Players, Playing, Timeline},

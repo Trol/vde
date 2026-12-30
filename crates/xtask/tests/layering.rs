@@ -180,7 +180,13 @@ const ALLOWED: Allowed<'static> = &[
     ),
     (
         "vde-film",
-        &["vde-core", "vde-reel", "vde-render", "vde-wayland"],
+        &[
+            "vde-core",
+            "vde-reel",
+            "vde-render",
+            "vde-status",
+            "vde-wayland",
+        ],
     ),
     ("vde-dates", &["vde-config", "vde-words"]),
     (

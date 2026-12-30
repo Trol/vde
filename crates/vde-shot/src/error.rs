@@ -34,6 +34,8 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("nothing is filmed")]
+    NotFilmed,
     #[error(transparent)]
     Picture(#[from] vde_picture::Error),
     #[error(transparent)]

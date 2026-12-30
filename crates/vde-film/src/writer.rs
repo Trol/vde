@@ -8,26 +8,32 @@ use std::{
 };
 
 use vde_core::Size;
-use vde_reel::{Picture, Reel};
+use vde_reel::{Picture, Reel, Sound};
 
 use crate::error::{Error, Result};
 
-enum Said {
+pub enum Said {
     Picture {
         coded: Vec<u8>,
         at: Duration,
         is_key: bool,
     },
+    Sound {
+        coded: Vec<u8>,
+        samples: u32,
+    },
     Over(Duration),
 }
 
+pub type Says = SyncSender<Said>;
+
 pub struct Writer {
-    says: SyncSender<Said>,
+    says: Says,
     writes: JoinHandle<Result<()>>,
 }
 
 impl Writer {
-    pub fn begin(path: &Path, size: Size, head: &[u8]) -> Result<Self> {
+    pub fn begin(path: &Path, size: Size, head: &[u8], sound: Option<Sound>) -> Result<Self> {
         const WAITING_AT_MOST: usize = 240;
 
         let path = path.to_path_buf();
@@ -42,7 +48,7 @@ impl Writer {
                 height: size.height as u16,
                 head,
             },
-            None,
+            sound,
         )?;
         let (says, said) = sync_channel(WAITING_AT_MOST);
 
@@ -50,6 +56,10 @@ impl Writer {
             says,
             writes: thread::spawn(move || written(reel, &said, path)),
         })
+    }
+
+    pub fn says(&self) -> Says {
+        self.says.clone()
     }
 
     pub fn picture(&self, coded: Vec<u8>, at: Duration, is_key: bool) -> Result<()> {
@@ -74,6 +84,8 @@ fn written(mut reel: Reel<BufWriter<File>>, said: &Receiver<Said>, path: PathBuf
                 until = at;
                 reel.picture(&coded, at, is_key)?;
             }
+
+            Said::Sound { coded, samples } => reel.sound(&coded, samples),
 
             Said::Over(at) => {
                 until = at;

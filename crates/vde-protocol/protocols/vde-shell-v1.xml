@@ -347,6 +347,7 @@
       <entry name="picture" value="10" summary="takes a picture of what is chosen on the screen"/>
       <entry name="picture_of_the_screen" value="11"/>
       <entry name="picture_of_the_window" value="12"/>
+      <entry name="film" value="13" summary="films what is chosen, or ends the film"/>
     </enum>
     <request name="destroy" type="destructor">
       <description summary="hears them no more"/>

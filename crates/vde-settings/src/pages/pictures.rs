@@ -66,11 +66,24 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             |settings| &mut settings.pictures.is_told,
         ),
     ];
+    let films = vec![
+        shortcuts::row_of(sheet, &keys, Does::Film),
+        sheet.switch(words::films_with_sound(), "", |settings| {
+            &mut settings.films.has_the_sound
+        }),
+        sheet.switch(words::films_with_microphone(), "", |settings| {
+            &mut settings.films.has_the_microphone
+        }),
+        sheet.switch(words::films_with_pointer(), "", |settings| {
+            &mut settings.films.shows_the_pointer
+        }),
+    ];
     let tools = tools_of(&app.settings.pictures.tools());
 
     sheet.group(words::pictures_group_take(), by_key);
     sheet.group(words::pictures_group_while(), taking);
     sheet.group(words::pictures_group_afterwards(), then);
+    sheet.group(words::pictures_group_films(), films);
     sheet.group(words::pictures_group_tools(), tools);
 }
 

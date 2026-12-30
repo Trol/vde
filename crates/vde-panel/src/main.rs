@@ -21,6 +21,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
     process::ExitCode,
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -83,6 +84,7 @@ struct Panel {
     beginning: HashSet<String>,
     kept_lit_by: Option<String>,
     films: u32,
+    filmed_since: Option<Arc<Instant>>,
     is_asked_to_stay: bool,
     is_unfolded: bool,
     desks: Desks,
@@ -149,6 +151,7 @@ enum Message {
     OpenTheFile(PathBuf),
     End(Ending),
     Lock,
+    ASecondIsFilmed,
     StopTheFilms,
     OpenTheMenu,
     Failed(String),
@@ -434,6 +437,7 @@ impl Panel {
             beginning: HashSet::new(),
             kept_lit_by: None,
             films: 0,
+            filmed_since: None,
             is_asked_to_stay: false,
             is_unfolded: false,
             desks: Desks::default(),
@@ -524,6 +528,7 @@ impl Panel {
             Knob::Picture => knobs::take_a_picture("part"),
             Knob::PictureOfTheScreen => knobs::take_a_picture("screen"),
             Knob::PictureOfTheWindow => knobs::take_a_picture("window"),
+            Knob::Film => knobs::film_or_stop(),
 
             Knob::Microphone => {
                 if let Some(input) = input {
@@ -669,6 +674,30 @@ impl Panel {
 
                 windows[next].activate();
             }
+        }
+    }
+
+    fn films_are(&mut self, films: u32, desk: &Desk<Message>) {
+        const A_SECOND: Duration = Duration::from_secs(1);
+
+        self.films = films;
+
+        if films == 0 {
+            self.filmed_since = None;
+        } else if self.filmed_since.is_none() {
+            let since = Arc::new(Instant::now());
+            let (goes_on, post) = (Arc::downgrade(&since), desk.post());
+
+            self.filmed_since = Some(since);
+            thread::spawn(move || {
+                loop {
+                    thread::sleep(A_SECOND);
+
+                    if goes_on.strong_count() == 0 || !post.send(Message::ASecondIsFilmed) {
+                        return;
+                    }
+                }
+            });
         }
     }
 
@@ -821,7 +850,7 @@ impl Panel {
                 self.desks = open.desks_on(self.on.as_deref());
                 self.open = open.windows;
                 self.kept_lit_by = open.kept_lit_by;
-                self.films = open.films;
+                self.films_are(open.films, desk);
                 self.forget_what_has_begun();
                 self.stays_for_whoever_asks(desk);
 
@@ -1033,6 +1062,7 @@ impl Panel {
 
             Message::Start(asked) => self.start.take(asked),
 
+            Message::ASecondIsFilmed => {}
             Message::StopTheFilms => self.ring(Bell::stop_the_films),
 
             Message::Lock => {

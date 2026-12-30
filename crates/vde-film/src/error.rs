@@ -34,6 +34,8 @@ pub enum Error {
     },
     #[error("what writes the film ended before the film did")]
     WriterGone,
+    #[error("the sound cannot be written")]
+    Sound(#[from] opus_pure::Error),
     #[error(transparent)]
     Reel(#[from] vde_reel::Error),
     #[error(transparent)]

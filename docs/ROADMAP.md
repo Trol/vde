@@ -150,7 +150,10 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
 - [M] The lock and the questions of polkit answered with a finger, a card or a security key (FIDO2) instead of a password, which always works too.
 - [S] Pictures shown in their own colour space, and turned as their camera was, which only the previews of `vde-files` do.
-- [M] Films of the screen, taken as pictures of it are.
+- [M] Films of the screen on graphics cards that code no H.264 themselves, by the processor, which are not made at all now.
+- [S] Films larger than the graphics card codes in H.264, often 4096 × 2176, in HEVC or AV1. They are made smaller now.
+- [S] A window filmed for itself, wherever it goes, where the part of the screen it lay in is filmed now.
+- [S] Films of the screen tried on Intel and NVIDIA cards, at 4K, with real microphones, and opened by the programs people send them to.
 - [M] Marks on a picture picked up again after they were made: moved, resized, recoloured or thrown away one by one, and lines, boxes and ellipses held
   straight or square with Shift.
 - [S] Text of several lines on a picture, and put in with an input method where it is written rather than below the picture.
@@ -214,7 +217,6 @@ the settings say so. For one in a sandbox it is a wall.
 ## 8. Applications
 
 - [S] `vde-shot`: a sign that counts down while a picture waits, pictures kept as JPEG or WebP and the part that was taken last offered again.
-- [M] `vde-shot`: a film of the screen or of a part kept as a file.
 - [M] `vde-editor`: what was open and not saved comes back after the program or the session ended without asking.
 - [M] `vde-editor`: text from right to left and scripts that join their letters, and emoji of several parts as one. The many-lines element
   writes letter after letter into cells now.
