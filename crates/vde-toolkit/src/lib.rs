@@ -34,8 +34,9 @@ pub use crate::{
     about::{About, VERSION},
     alone::{Alone, AskedAgain, Started},
     app::{
-        App, Asking, Command, Place, Ready, TabAsked, TitleButton, once_there_is_a_screen,
-        own_name, reached, run, run_on_each_named_screen, run_on_each_screen, run_on_every_screen,
+        App, Asking, Command, Heeded, Input, Place, Ready, TabAsked, TitleButton,
+        once_there_is_a_screen, own_name, reached, run, run_on_each_named_screen,
+        run_on_each_screen, run_on_every_screen,
     },
     desk::{Desk, Post, Wish},
     element::{

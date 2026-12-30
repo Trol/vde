@@ -11,7 +11,7 @@ mod used;
 
 pub use crate::{
     beginning::{Beginner, Beginners},
-    command::{begin, found, open, run, start},
+    command::{begin, found, open, run, start, visit},
     entry::{Action, Entry, Group, Kind},
     error::{Error, Result},
     folders::{own_folder, own_folder_said_in, own_folders},

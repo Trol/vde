@@ -90,6 +90,12 @@ unencrypted in the state folder of the person, where nobody else can read it. Wh
 once the overlay is gone it strikes the keys for the window below, as soon as that has answered a ping, since many programs
 hear no key before they know that they are typed into.
 
+**The list of what was copied opens where the pointer is**, one line for each, and is drawn by `vde-clipboard` itself, as
+it is like nothing the toolkit has. With what is copied the compositor says which program was typed into, over
+`vde_copies_v1` and so to parts of the shell alone, and nothing where none was. Which program and when are held in memory,
+and of what is pinned only when that was is written down. While Super has been held since Super+V, V is typed into the list
+rather than closing it, and letting go of Super pastes what was walked to.
+
 **A picture of the screen is taken before it is chosen from**, so what is about to vanish can still be taken: `vde-shot`
 captures every screen as any program could, lays each picture over its own screen and cuts out what is dragged over or
 the window that is clicked. Where the windows are only parts of the shell are told, and they hand it on. The picture is
@@ -494,6 +500,8 @@ Its look is vibeterm's, and its parts can be taken one by one.
   to be wrapped or counted.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
+- **An `App` that is like no element draws itself** in `draw_what_is_behind`, is told of pointer and keys by `hears` before
+  anything else is done with them, and says by `card` where the compositor shall grow it from.
 - **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper, notices or an overlay. It is
   drawn without a frame. `run_on_every_screen` opens one on each, on those that come later too, and `Ready` keeps the GPU and the fonts for one
   that opens again and again.

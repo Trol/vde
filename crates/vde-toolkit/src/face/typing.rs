@@ -6,7 +6,7 @@ use vde_widgets::Panel;
 
 use super::{Face, Meant, Over, is_for_an_editor};
 use crate::{
-    app::App,
+    app::{App, Input},
     desk::Wish,
     element::{ShownField, Written, Zoom},
     page::{Deed, Field, Typed},
@@ -23,8 +23,11 @@ impl<A: App> Face<A> {
         self.settle(now);
         self.is_stale = true;
 
+        self.rests_at = None;
+
         if self.strike(event, now)
             || self.type_over(event, now)
+            || self.tell_the_app(Input::Key(event), now)
             || self.is_a_shortcut(event, now)
             || self.zooms_by_a_key(event, now)
         {
@@ -475,6 +478,10 @@ impl<A: App> Face<A> {
         }
 
         if self.is_covered() {
+            return;
+        }
+
+        if self.tell_the_app(Input::Text(text), now) {
             return;
         }
 

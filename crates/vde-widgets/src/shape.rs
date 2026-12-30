@@ -159,6 +159,9 @@ pub enum Icon {
     Bend,
     Warning,
     Below,
+    Broom,
+    Link,
+    Paragraph,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

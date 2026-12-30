@@ -17,7 +17,7 @@ use vde_widgets::{
 
 use super::{Face, Over};
 use crate::{
-    app::{App, Command, Place, TabAsked},
+    app::{App, Command, Heeded, Input, Place, TabAsked},
     desk::{Desk, Wish},
     element::{
         Aside, BarButton, Canvas, Choice, Column, Dialog, Element, Frame, Head, Item, Leads, Leaf,
@@ -385,6 +385,127 @@ impl App for Sheet {
     fn update(&mut self, stroke: Stroke, _: &mut Desk<Stroke>) {
         self.strokes.push(stroke);
     }
+}
+
+#[derive(Default)]
+struct Listener {
+    heard: Vec<&'static str>,
+}
+
+impl App for Listener {
+    type Message = ();
+
+    fn title(&self) -> String {
+        "Listener".to_owned()
+    }
+
+    fn place(&self) -> Place {
+        Place::Overlay
+    }
+
+    fn view(&self) -> Element<()> {
+        Element::Spread
+    }
+
+    fn update(&mut self, (): (), _: &mut Desk<()>) {}
+
+    fn hears(&mut self, input: Input<'_>, _: Rect, _: &Measure, desk: &mut Desk<()>) -> Heeded {
+        self.heard.push(match input {
+            Input::Key(_) => "key",
+            Input::Text(_) => "text",
+            Input::Held(_) => "held",
+            Input::Pointed(_) => "pointed",
+            Input::Pressed(..) => "pressed",
+            Input::Released(..) => "released",
+            Input::Wheeled(..) => "wheeled",
+            Input::Rested(_) => "rested",
+        });
+
+        if matches!(input, Input::Pressed(_, PointerButton::Right)) {
+            desk.offer(vec![vec![Entry {
+                means: (),
+                icon: Icon::Open,
+                text: "Open".to_owned(),
+                about: String::new(),
+                chords: Vec::new(),
+                marked: None,
+            }]]);
+        }
+
+        Heeded::Anew
+    }
+}
+
+#[test]
+fn a_program_that_draws_itself_is_told_of_what_is_done_and_of_a_pointer_that_moved() {
+    let mut face = face(Listener::default());
+    let now = Instant::now();
+
+    point(&mut face, (10.0, 10.0));
+    point(&mut face, (10.0, 10.0));
+
+    assert!(face.app.heard.is_empty());
+
+    point(&mut face, (20.0, 10.0));
+    face.typed(&KeyEvent::pressed(Key::Enter, Modifiers::NONE), now);
+    face.insert("a", now);
+    face.is_told_what_is_held(Modifiers::SUPER, now);
+    face.point(
+        Pointed::Pressed {
+            button: PointerButton::Left,
+            at: 0,
+        },
+        now,
+    );
+    face.point(
+        Pointed::Released {
+            button: PointerButton::Left,
+        },
+        now,
+    );
+
+    assert_eq!(
+        face.app.heard,
+        ["pointed", "key", "text", "held", "pressed", "released"]
+    );
+}
+
+#[test]
+fn a_pointer_that_rests_is_told_of_once() {
+    let mut face = face(Listener::default());
+
+    point(&mut face, (10.0, 10.0));
+    point(&mut face, (20.0, 10.0));
+
+    let later = Instant::now() + Duration::from_secs(2);
+
+    assert!(face.until(Instant::now()).is_some());
+
+    face.go_on(later);
+    face.go_on(later + Duration::from_secs(2));
+
+    assert_eq!(face.app.heard, ["pointed", "rested"]);
+}
+
+#[test]
+fn leaving_a_menu_over_an_overlay_that_draws_itself_leaves_the_overlay_open() {
+    let mut face = face(Listener::default());
+    let now = Instant::now();
+
+    point(&mut face, (10.0, 10.0));
+    face.point(
+        Pointed::Pressed {
+            button: PointerButton::Right,
+            at: 0,
+        },
+        now,
+    );
+    face.settle(now);
+    face.typed(&KeyEvent::pressed(Key::Escape, Modifiers::NONE), now);
+    face.typed(&KeyEvent::pressed(Key::Down, Modifiers::NONE), now);
+
+    assert!(!face.wishes().contains(&Wish::Close));
+    assert_eq!(face.app.heard, ["pressed", "key"]);
 }
 
 fn chooser() -> Face<Chooser> {

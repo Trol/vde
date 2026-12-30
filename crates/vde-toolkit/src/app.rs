@@ -1,11 +1,11 @@
 use std::{env, rc::Rc, sync::mpsc::channel, thread};
 
 use vde_config::Settings;
-use vde_core::{Chord, DeviceNumber, Edge, Picture, Size};
+use vde_core::{Chord, DeviceNumber, Edge, KeyEvent, Modifiers, Picture, Size};
 use vde_render::Renderer;
 use vde_theme::{Appearance, Theme};
-use vde_wayland::{Files, Opening, Screen, Station, Wire};
-use vde_widgets::{Asked, Beside, Book, Entry, Icon, Rect, Sketch, TabId, Tabs};
+use vde_wayland::{Files, Opening, PointerButton, Screen, Station, Wire};
+use vde_widgets::{Asked, Beside, Book, Entry, Icon, Measure, Rect, Sketch, TabId, Tabs};
 
 use crate::{
     about::About,
@@ -41,6 +41,26 @@ pub enum TabAsked {
     Move(TabId, usize),
     OpenTheSettings,
     LeaveTheSettings,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Input<'a> {
+    Key(&'a KeyEvent),
+    Text(&'a str),
+    Held(Modifiers),
+    Pointed(Option<(f32, f32)>),
+    Pressed((f32, f32), PointerButton),
+    Released((f32, f32), PointerButton),
+    Wheeled((f32, f32), f32),
+    Rested((f32, f32)),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Heeded {
+    #[default]
+    Not,
+    AsBefore,
+    Anew,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +116,20 @@ pub trait App {
     fn view(&self) -> Element<Self::Message>;
 
     fn draw_what_is_behind(&self, _whole: Rect, _on: &mut Sketch<'_>) {}
+
+    fn hears(
+        &mut self,
+        _input: Input<'_>,
+        _whole: Rect,
+        _measure: &Measure,
+        _desk: &mut Desk<Self::Message>,
+    ) -> Heeded {
+        Heeded::Not
+    }
+
+    fn card(&self, _whole: Rect, _measure: &Measure) -> Option<Rect> {
+        None
+    }
 
     fn update(&mut self, message: Self::Message, desk: &mut Desk<Self::Message>);
 

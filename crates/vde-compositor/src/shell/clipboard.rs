@@ -3,6 +3,7 @@ use std::{
     os::fd::{AsFd, BorrowedFd, OwnedFd},
 };
 
+use vde_protocol::server::vde_copies_v1::{self, VdeCopiesV1};
 use wayland_protocols::{
     ext::data_control::v1::server::{
         ext_data_control_device_v1::{self, ExtDataControlDeviceV1},
@@ -70,6 +71,7 @@ pub struct Given {
 #[derive(Default)]
 pub struct Clipboard {
     devices: Vec<Device>,
+    heard_where_from: Vec<VdeCopiesV1>,
     given: HashMap<Source, Given>,
     copied: Option<Source>,
     selected: Option<Source>,
@@ -126,6 +128,10 @@ impl Clipboard {
             Shelf::Copied => &mut self.copied,
             Shelf::Selected => &mut self.selected,
         }
+    }
+
+    pub(super) fn hears_where_from(&mut self, listener: VdeCopiesV1) {
+        self.heard_where_from.push(listener);
     }
 
     pub fn given(&self, source: &Source) -> Option<&Given> {
@@ -313,7 +319,33 @@ impl Shell {
             before.cancelled();
         }
 
+        if shelf == Shelf::Copied && self.clipboard.on(shelf).is_some() {
+            self.tell_where_it_was_copied();
+        }
+
         self.tell_of(shelf);
+    }
+
+    fn tell_where_it_was_copied(&self) {
+        let Some(app_id) = self
+            .program_typed_into()
+            .filter(|app_id| !app_id.is_empty())
+        else {
+            return;
+        };
+
+        for listener in &self.clipboard.heard_where_from {
+            listener.made_in(app_id.to_owned());
+        }
+    }
+
+    fn program_typed_into(&self) -> Option<&str> {
+        let typed_into = self.seat.typed_into?;
+        let window = self.window_typed_within(typed_into)?;
+
+        self.toplevels
+            .get(&window)
+            .map(|toplevel| toplevel.app_id.as_str())
     }
 
     fn tell_of(&self, shelf: Shelf) {
@@ -410,6 +442,26 @@ impl Shell {
         if !self.is_locked() {
             source.send(mime_type, fd.as_fd());
         }
+    }
+}
+
+impl Dispatch<VdeCopiesV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &VdeCopiesV1,
+        _: vde_copies_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, listener: &VdeCopiesV1, (): &()) {
+        shell
+            .clipboard
+            .heard_where_from
+            .retain(|known| known != listener);
     }
 }
 

@@ -993,7 +993,11 @@ impl Server {
                 }
 
                 Some(Command::ShowWhatWasCopied) => {
-                    self.wayland.shell.show_what_was_copied();
+                    if self.wayland.shell.walks_what_was_copied() {
+                        self.wayland.shell.hear(input, now());
+                    } else {
+                        self.wayland.shell.show_what_was_copied();
+                    }
                 }
 
                 Some(Command::Lock) => {

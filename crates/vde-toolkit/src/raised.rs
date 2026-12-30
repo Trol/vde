@@ -166,7 +166,7 @@ impl Raised {
                 drop(Secret::new(event.text));
             }
 
-            Event::Held(held) => face.holds(held),
+            Event::Held(held) => face.is_told_what_is_held(held, now),
             Event::Composing { text } => face.compose(text, now),
 
             Event::Committed { text } => {

@@ -8,12 +8,13 @@ use vde_widgets::{
 
 use super::{Face, Glide, Holding, Meant, Over, Press, all_by_the_app};
 use crate::{
-    app::{App, Place, TabAsked},
+    app::{App, Input, Place, TabAsked},
     desk::Wish,
     element::{Shuffle, Stroke, Turned, Zoom},
     page::{BarOf, Deed, Field, Seeing, Typed, Widening},
 };
 
+const RESTS_AFTER: Duration = Duration::from_millis(600);
 const STEPS_AFTER: Duration = Duration::from_millis(400);
 const STEPS_EVERY: Duration = Duration::from_millis(45);
 const REMEMBERED: Duration = Duration::from_millis(90);
@@ -344,6 +345,10 @@ impl<A: App> Face<A> {
             return;
         }
 
+        if self.over.is_none() && self.tell_the_app(Input::Wheeled(at, by), now) {
+            return;
+        }
+
         let measure = self.measure_for_what_is_raised().clone();
 
         match &mut self.over {
@@ -458,6 +463,10 @@ impl<A: App> Face<A> {
         let raised_measure = self.measure_for_what_is_raised().clone();
         let at = self.pointed;
 
+        if self.over.is_none() && (has_moved || at.is_none()) && self.tell_of_the_pointer(at, now) {
+            return;
+        }
+
         match (&mut self.over, at) {
             (Some(Over::Menu(menu)), Some((x, y))) => {
                 self.is_stale |= menu.point(x, y, for_menus, &raised_measure);
@@ -494,6 +503,16 @@ impl<A: App> Face<A> {
                 }
             }
         }
+    }
+
+    fn tell_of_the_pointer(&mut self, at: Option<(f32, f32)>, now: Instant) -> bool {
+        let is_heard = self.tell_the_app(Input::Pointed(at), now);
+
+        if is_heard {
+            self.rests_at = at.map(|_| now + RESTS_AFTER);
+        }
+
+        is_heard
     }
 
     fn under(&self) -> (Option<Part>, Option<(u64, usize)>) {
@@ -852,6 +871,12 @@ impl<A: App> Face<A> {
             return;
         }
 
+        self.rests_at = None;
+
+        if self.tell_the_app(Input::Pressed((x, y), button), now) {
+            return;
+        }
+
         let is_again =
             button == PointerButton::Left && !is_on_the_icon && self.is_again(at, (x, y));
 
@@ -941,6 +966,8 @@ impl<A: App> Face<A> {
             }
 
             Picked::Left => {
+                let was_what_is_shown = matches!(self.over, Some(Over::Palette(_)));
+
                 self.over = None;
                 self.menu_of = None;
                 self.menu_beside = None;
@@ -948,7 +975,7 @@ impl<A: App> Face<A> {
                 self.menu_owner_at = None;
                 self.clear_risen_scale();
 
-                if self.app.place() == Place::Overlay {
+                if was_what_is_shown && self.app.place() == Place::Overlay {
                     self.wish(Wish::Close);
                 }
             }
@@ -1287,6 +1314,13 @@ impl<A: App> Face<A> {
             let picked = menu.released(x, y, for_menus, &raised_measure);
 
             self.take(picked, now);
+            return;
+        }
+
+        if self.holding.is_none()
+            && let Some(at) = self.pointed
+            && self.tell_the_app(Input::Released(at, button), now)
+        {
             return;
         }
 

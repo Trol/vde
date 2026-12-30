@@ -60,9 +60,39 @@ pub fn open(entry: &Entry, files: &[PathBuf], environment: &[(&str, String)]) ->
     Ok(())
 }
 
+pub fn visit(entry: &Entry, address: &str, environment: &[(&str, String)]) -> Result<()> {
+    let takes_an_address = entry.command.contains("%u") || entry.command.contains("%U");
+    let command = if takes_an_address {
+        entry.command.clone()
+    } else {
+        format!("{} %u", entry.command)
+    };
+    let mut words = words_of(&command, &entry.name, &[]);
+
+    words.push(OsString::from(address));
+
+    let mut child = spawned(entry, words, environment)?;
+    let id = entry.id.clone();
+
+    thread::spawn(move || {
+        Used::remember(&id);
+        child.wait()
+    });
+    Ok(())
+}
+
 fn begun(entry: &Entry, files: &[PathBuf], environment: &[(&str, String)]) -> Result<Child> {
+    let words = words_of(&entry.command, &entry.name, files);
+
+    spawned(entry, words, environment)
+}
+
+fn spawned(
+    entry: &Entry,
+    mut words: Vec<OsString>,
+    environment: &[(&str, String)],
+) -> Result<Child> {
     let name = || entry.name.clone();
-    let mut words = words_of(&entry.command, &entry.name, files);
 
     if words.is_empty() {
         return Err(Error::NothingToStart { name: name() });

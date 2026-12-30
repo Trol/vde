@@ -997,6 +997,10 @@ impl Dispatch<VdeShellV1, ()> for Shell {
                 shell.asked_keys = Some(AskedKeys::told_to(data.init(id, ())));
             }
 
+            vde_shell_v1::Request::GetCopies { id } => {
+                shell.clipboard.hears_where_from(data.init(id, ()));
+            }
+
             vde_shell_v1::Request::Leave => shell.is_left = true,
 
             vde_shell_v1::Request::GetWindows { id } => {

@@ -560,7 +560,7 @@ impl<A: App> Window<A> {
                 drop(Secret::new(event.text));
             }
 
-            Event::Held(held) => self.face.holds(held),
+            Event::Held(held) => self.face.is_told_what_is_held(held, now),
             Event::Composing { text } => self.face.compose(text, now),
 
             Event::Committed { text } => {

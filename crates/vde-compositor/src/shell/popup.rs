@@ -341,6 +341,11 @@ impl Shell {
             .or_else(|| self.window_framed_by(id))
     }
 
+    pub(super) fn window_typed_within(&self, id: SurfaceId) -> Option<WindowId> {
+        self.lineage(self.root_of(id))
+            .find_map(|id| self.window_of(id))
+    }
+
     fn window_at(&self, root: SurfaceId) -> Option<WindowId> {
         match self.surfaces.get(&root)?.role {
             Some(Role::Toplevel { window }) => Some(window),

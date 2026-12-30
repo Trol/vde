@@ -8,7 +8,10 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use vde_protocol::client::vde_shell_v1::{self, VdeShellV1};
+use vde_protocol::client::{
+    vde_copies_v1::{self, VdeCopiesV1},
+    vde_shell_v1::{self, VdeShellV1},
+};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle,
     backend::ObjectId,
@@ -51,7 +54,7 @@ pub enum News {
     Gone,
 }
 
-type Told = Arc<dyn Fn(News) + Send + Sync>;
+type Told = Arc<dyn Fn(News, Option<String>) + Send + Sync>;
 
 pub struct Copies {
     queue: Queue<Heard>,
@@ -73,6 +76,7 @@ struct Heard {
     offers: HashMap<ObjectId, (ExtDataControlOfferV1, Vec<String>)>,
     is_over: bool,
     number: Arc<AtomicU64>,
+    made_in: Option<String>,
 }
 
 impl Copied {
@@ -96,7 +100,10 @@ impl Copied {
 }
 
 impl Copies {
-    pub fn heard(wire: &Wire, told: impl Fn(News) + Send + Sync + 'static) -> Result<Self> {
+    pub fn heard(
+        wire: &Wire,
+        told: impl Fn(News, Option<String>) + Send + Sync + 'static,
+    ) -> Result<Self> {
         let (globals, queue) = Globals::offered::<Heard>(&wire.connection)
             .map_err(|source| Error::NoRegistry { source })?;
         let handle = queue.handle();
@@ -113,9 +120,15 @@ impl Copies {
                 interface: WlSeat::interface().name,
             })?;
 
+        let shell: Option<VdeShellV1> = globals.bind(&handle, 1..=1, ()).ok();
+
+        if let Some(shell) = &shell {
+            shell.get_copies(&handle, ());
+        }
+
         Ok(Self {
             giver: Giver {
-                shell: globals.bind(&handle, 1..=1, ()).ok(),
+                shell,
                 device: manager.get_data_device(&seat, &handle, ()),
                 manager,
                 handle,
@@ -127,6 +140,7 @@ impl Copies {
                 offers: HashMap::new(),
                 is_over: false,
                 number: Arc::default(),
+                made_in: None,
             },
         })
     }
@@ -194,7 +208,8 @@ impl transfer::Bytes for Entry {
 }
 
 impl Heard {
-    fn read(&self, offer: &ExtDataControlOfferV1, offered: &[String], connection: &Connection) {
+    fn read(&mut self, offer: &ExtDataControlOfferV1, offered: &[String], connection: &Connection) {
+        let made_in = self.made_in.take();
         let number = self.number.fetch_add(1, Ordering::Relaxed) + 1;
 
         if offered.iter().any(|kind| kind == OURS) {
@@ -202,7 +217,7 @@ impl Heard {
         }
 
         if offered.iter().any(|kind| kind == given::SECRET) {
-            (self.told)(News::NotToBeKept);
+            (self.told)(News::NotToBeKept, None);
             return;
         }
 
@@ -223,7 +238,7 @@ impl Heard {
             let arrived = transfer::all(pipes, || last.load(Ordering::Relaxed) == number);
 
             if last.load(Ordering::Relaxed) == number {
-                told(news_of(&asked, arrived));
+                told(news_of(&asked, arrived), made_in);
             }
         });
     }
@@ -320,7 +335,7 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for Heard {
 
             ext_data_control_device_v1::Event::Selection { id: None } => {
                 heard.number.fetch_add(1, Ordering::Relaxed);
-                (heard.told)(News::Gone);
+                (heard.told)(News::Gone, None);
             }
 
             ext_data_control_device_v1::Event::PrimarySelection { id: Some(id) } => {
@@ -372,6 +387,21 @@ impl Dispatch<ExtDataControlSourceV1, Arc<Copied>> for Heard {
 
             ext_data_control_source_v1::Event::Cancelled => source.destroy(),
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<VdeCopiesV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeCopiesV1,
+        event: vde_copies_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let vde_copies_v1::Event::MadeIn { app_id } = event {
+            heard.made_in = Some(app_id);
         }
     }
 }

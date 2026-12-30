@@ -33,7 +33,7 @@ use self::{
 pub use self::{picking::Band, rising::Rise};
 use crate::{
     about::{About, Shown},
-    app::{App, Asking, Command, Place, TabAsked, TitleButton},
+    app::{App, Asking, Command, Heeded, Input, Place, TabAsked, TitleButton},
     desk::{Desk, Wish},
     editor::Viewports,
     element::{Element, ShownField},
@@ -186,6 +186,7 @@ pub struct Face<A: App> {
     risen_measure: Option<Measure>,
     has_closed: Option<(u64, Instant)>,
     hint: Option<Hint>,
+    rests_at: Option<Instant>,
     message: Option<Message>,
     fields: Fields,
     editors: Viewports,
@@ -303,6 +304,7 @@ impl<A: App> Face<A> {
             risen_measure: None,
             has_closed: None,
             hint: None,
+            rests_at: None,
             message: None,
             fields: Fields::new(),
             editors: Viewports::new(),
@@ -515,6 +517,7 @@ impl<A: App> Face<A> {
             self.edge_due,
             held,
             self.hint_due(),
+            self.rests_at,
         ]
         .into_iter()
         .flatten()
@@ -539,6 +542,7 @@ impl<A: App> Face<A> {
         }
 
         self.show_the_hint(now);
+        self.tell_of_the_rest(now);
         self.coast(now);
         self.glide_on(now);
         self.step_on(now);
@@ -563,6 +567,28 @@ impl<A: App> Face<A> {
         }
 
         self.is_taking_posted = false;
+    }
+
+    pub(super) fn tell_the_app(&mut self, input: Input<'_>, now: Instant) -> bool {
+        let heeded = self
+            .app
+            .hears(input, self.room.window, &self.measure, &mut self.desk);
+
+        if heeded == Heeded::Anew {
+            self.take_back(now);
+        }
+
+        heeded != Heeded::Not
+    }
+
+    fn tell_of_the_rest(&mut self, now: Instant) {
+        if self.rests_at.take_if(|due| *due <= now).is_none() {
+            return;
+        }
+
+        if let Some(at) = self.pointed.filter(|_| self.over.is_none()) {
+            self.tell_the_app(Input::Rested(at), now);
+        }
     }
 
     pub fn say(&mut self, message: A::Message, now: Instant) {
@@ -649,6 +675,11 @@ impl<A: App> Face<A> {
 
                 Some(self.extent.on_the_surface(card))
             }
+
+            None => self
+                .app
+                .card(self.room.window, &self.measure)
+                .map(|card| self.extent.on_the_surface(card)),
 
             _ => None,
         }

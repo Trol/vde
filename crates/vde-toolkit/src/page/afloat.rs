@@ -20,6 +20,7 @@ impl<M: Clone> Pen<'_, '_, M> {
         let widest = (over.width - 2.0 * around).max(1.0);
         let wanted = match afloat.inner.bare() {
             Element::Bar(all) => wide_of_a_bar_within(all, widest, self.on.measure),
+            Element::AtMost(most, inner) => wide(inner, self.on.measure).min(self.on.of(*most)),
             _ => wide(&afloat.inner, self.on.measure),
         };
         let within = wanted.min(widest).ceil();

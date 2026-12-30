@@ -90,6 +90,10 @@
       <description summary="becomes the part that hears the keys that programs asked for"/>
       <arg name="id" type="new_id" interface="vde_asked_keys_v1"/>
     </request>
+    <request name="get_copies">
+      <description summary="hears in which program's window what is copied was copied"/>
+      <arg name="id" type="new_id" interface="vde_copies_v1"/>
+    </request>
     <request name="leave">
       <description summary="ends the session"/>
     </request>
@@ -325,6 +329,19 @@
       <arg name="screen" type="string" summary="the name of the output that is in use, empty without one"/>
     </event>
   </interface>
+  <interface name="vde_copies_v1" version="1">
+    <description summary="says where what is copied comes from"/>
+    <request name="destroy" type="destructor">
+      <description summary="is told no more"/>
+    </request>
+    <event name="made_in">
+      <description summary="says which program was typed into when what is offered next was copied">
+        Sent before the offer it is about. Nothing is sent where no window was typed into.
+      </description>
+      <arg name="app_id" type="string"/>
+    </event>
+  </interface>
+
   <interface name="vde_asked_keys_v1" version="1">
     <description summary="the part that hears the keys that programs asked for">
       Which key that is lies in the settings. One that no program listens to goes to the window that is typed into.

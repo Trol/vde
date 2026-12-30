@@ -3,13 +3,14 @@ use std::time::Duration;
 use vde_core::Size;
 use vde_input::Input;
 use vde_protocol::client::{
+    vde_copies_v1::{self, VdeCopiesV1},
     vde_launcher_v1::{self, VdeLauncherV1},
     vde_shell_v1::{Pasting, VdeShellV1, Way},
 };
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
 use super::{
-    BUTTON, Desk, Heard, LETTER, MENU, Program, SHIFT, Typed,
+    BUTTON, Desk, Heard, LETTER, MENU, Program, SHIFT, TEXT, Typed,
     parts::{PART, bottom_panel, overlay, panel},
 };
 
@@ -31,6 +32,21 @@ impl Dispatch<VdeLauncherV1, ()> for Heard {
             vde_launcher_v1::Event::Over { app_id } => heard.asked_over = app_id,
             vde_launcher_v1::Event::Pointed { x, y } => heard.asked_at = (x, y),
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<VdeCopiesV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeCopiesV1,
+        event: vde_copies_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let vde_copies_v1::Event::MadeIn { app_id } = event {
+            heard.made_in.push(app_id);
         }
     }
 }
@@ -374,4 +390,77 @@ fn a_menu_of_a_panel_is_typed_into_from_before_it_came_and_closed_when_asked_for
     desk.talk(&mut shell);
 
     assert_eq!(shell.heard.asked, 2);
+}
+
+#[test]
+fn super_held_since_what_was_copied_was_asked_for_walks_it_until_it_is_let_go_of() {
+    const SUPER: u16 = 125;
+
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut copied = launcher_by(&mut desk, Way::Copied);
+    let _keys = program.seat();
+    let _pane = program.opened(&mut desk, 100, 100);
+
+    desk.key(SUPER, true, 0);
+
+    assert!(!desk.shell.walks_what_was_copied());
+
+    desk.shell.show_what_was_copied();
+
+    assert!(desk.shell.walks_what_was_copied());
+
+    let _part = copied.shown_part(&mut desk, overlay);
+
+    assert!(desk.shell.walks_what_was_copied());
+
+    desk.key(SUPER, false, 1);
+    desk.key(SUPER, true, 2);
+
+    assert!(!desk.shell.walks_what_was_copied());
+
+    desk.shell.show_what_was_copied();
+    desk.talk(&mut copied);
+
+    assert_eq!((copied.heard.asked, copied.heard.closed), (1, 1));
+}
+
+#[test]
+fn what_was_copied_is_not_walked_where_super_was_not_held() {
+    let mut desk = Desk::new();
+
+    let mut copied = launcher_by(&mut desk, Way::Copied);
+
+    desk.shell.show_what_was_copied();
+    desk.talk(&mut copied);
+
+    assert_eq!(copied.heard.asked, 1);
+    assert!(!desk.shell.walks_what_was_copied());
+}
+
+#[test]
+fn a_part_is_told_in_which_program_what_is_copied_was_copied() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+    let mut keeps = desk.let_in(PART);
+
+    keeps.global::<VdeShellV1>().get_copies(&keeps.handle, ());
+    desk.talk(&mut keeps);
+
+    let (manager, device) = program.clipboard();
+    let pane = program.opened(&mut desk, 100, 100);
+
+    pane.toplevel.set_app_id("org.kde.konsole".to_owned());
+    desk.talk(&mut program);
+
+    let source = manager.create_data_source(&program.handle, ());
+
+    source.offer(TEXT.to_owned());
+    device.set_selection(Some(&source), 0);
+    desk.talk(&mut program);
+    desk.talk(&mut keeps);
+
+    assert_eq!(keeps.heard.made_in, ["org.kde.konsole"]);
 }

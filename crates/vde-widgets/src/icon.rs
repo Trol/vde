@@ -153,6 +153,9 @@ outlines! {
     Bend => "arrow-bend-down-right",
     Warning => "warning",
     Below => "arrow-down",
+    Broom => "broom",
+    Link => "link",
+    Paragraph => "text-align-left",
 }
 
 impl Icon {
@@ -325,6 +328,9 @@ mod tests {
             Icon::Bend,
             Icon::Warning,
             Icon::Below,
+            Icon::Broom,
+            Icon::Link,
+            Icon::Paragraph,
         ] {
             for side in [12, 14, 56] {
                 let pixels = icon.drawn(side);

@@ -38,7 +38,7 @@ impl Pinned {
         Self { folder: None }
     }
 
-    pub fn latest_first(&self) -> Vec<Arc<Copied>> {
+    pub fn latest_first(&self) -> Vec<(SystemTime, Arc<Copied>)> {
         let Some(files) = self
             .folder
             .as_ref()
@@ -61,10 +61,10 @@ impl Pinned {
             .collect();
 
         found.sort_by_key(|(since, _)| std::cmp::Reverse(*since));
-        found.into_iter().map(|(_, copied)| copied).collect()
+        found
     }
 
-    pub fn keep(&self, copied: &Copied) -> io::Result<()> {
+    pub fn keep(&self, copied: &Copied, since: SystemTime) -> io::Result<()> {
         const ONLY_THE_OWNER: u32 = 0o600;
         const ONLY_THEIR_FOLDER: u32 = 0o700;
 
@@ -86,7 +86,10 @@ impl Pinned {
             .truncate(true)
             .mode(ONLY_THE_OWNER)
             .open(&beside)
-            .and_then(|mut file| file.write_all(&written(copied)))
+            .and_then(|mut file| {
+                file.write_all(&written(copied))?;
+                file.set_modified(since)
+            })
             .and_then(|()| fs::rename(&beside, &path))
             .inspect_err(|_| {
                 let _ = fs::remove_file(&beside);
@@ -151,7 +154,12 @@ fn taken<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, os::unix::fs::PermissionsExt, process};
+    use std::{
+        env, fs,
+        os::unix::fs::PermissionsExt,
+        process,
+        time::{Duration, SystemTime},
+    };
 
     use vde_toolkit::wayland::Copied;
 
@@ -173,12 +181,18 @@ mod tests {
             folder: Some(folder.join("clipboard")),
         };
 
+        let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+
         assert!(pinned.latest_first().is_empty());
 
-        pinned.keep(&copied("one")).unwrap();
-        pinned.keep(&copied("one")).unwrap();
+        pinned.keep(&copied("one"), long_ago).unwrap();
+        pinned.keep(&copied("one"), long_ago).unwrap();
+        pinned.keep(&copied("two"), SystemTime::now()).unwrap();
 
-        assert_eq!(*pinned.latest_first()[0], copied("one"));
+        assert_eq!(*pinned.latest_first()[0].1, copied("two"));
+        assert_eq!(pinned.latest_first()[1].0, long_ago);
+
+        pinned.forget(&copied("two")).unwrap();
 
         let file = fs::read_dir(folder.join("clipboard"))
             .unwrap()

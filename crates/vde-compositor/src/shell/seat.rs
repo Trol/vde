@@ -272,6 +272,14 @@ impl Shell {
     pub fn hear(&mut self, input: Input, at: Duration) {
         let time = at.as_millis() as u32;
 
+        if let Input::Key {
+            code,
+            is_pressed: false,
+        } = input
+        {
+            self.lets_go_of_the_walk(code);
+        }
+
         if self.is_typed_ahead(input, at) {
             return;
         }

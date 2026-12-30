@@ -10,6 +10,8 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backen
 
 use super::{Shell, surface::SurfaceId};
 
+const SUPERS: [u16; 2] = [125, 126];
+
 #[derive(Debug)]
 struct Launcher {
     raw: VdeLauncherV1,
@@ -30,6 +32,7 @@ pub struct Launchers {
     is_on_its_way: bool,
     typed_ahead: Vec<(Input, Duration)>,
     pastes: Option<Paste>,
+    walks: bool,
 }
 
 impl Default for Launchers {
@@ -40,6 +43,7 @@ impl Default for Launchers {
             is_on_its_way: false,
             typed_ahead: Vec::new(),
             pastes: None,
+            walks: false,
         }
     }
 }
@@ -58,11 +62,31 @@ impl Shell {
     }
 
     pub fn show_what_was_copied(&mut self) {
+        let is_super_held = self.is_super_held();
+
         self.open_a_launcher(Way::Copied);
+        self.launchers.walks = is_super_held && self.launchers.is_on_its_way;
+    }
+
+    pub fn walks_what_was_copied(&self) -> bool {
+        let is_there = self.launchers.is_on_its_way || self.overlay().is_some();
+
+        self.launchers.walks && is_there
+    }
+
+    fn is_super_held(&self) -> bool {
+        SUPERS.iter().any(|code| self.holds_the_key(*code))
+    }
+
+    pub(super) fn lets_go_of_the_walk(&mut self, code: u16) {
+        if SUPERS.contains(&code) {
+            self.launchers.walks = false;
+        }
     }
 
     pub(super) fn open_a_launcher(&mut self, way: Way) {
         self.leave_the_overview();
+        self.launchers.walks = false;
 
         if self.close_the_overlay() || self.close_the_menus_of_parts() {
             return;
