@@ -18,6 +18,7 @@ use super::{
     Shell,
     buffer::{Attached, Buffer},
     surface::{Part, Role, Rows, Surface, SurfaceId},
+    tally::Counts,
 };
 
 const DEEPEST: usize = 32;
@@ -38,10 +39,11 @@ impl Dispatch<WlCompositor, ()> for Shell {
                 let known = SurfaceId(shell.next_number());
                 let raw = data.init(id, known);
                 let density = shell.x11.density_for(&raw);
+                let counted = shell.count(&raw, Counts::Surfaces);
 
                 shell
                     .surfaces
-                    .insert(known, Surface::new(known, raw, density));
+                    .insert(known, Surface::new(known, raw, density, counted));
             }
 
             wl_compositor::Request::CreateRegion { id } => {

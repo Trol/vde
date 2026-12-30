@@ -28,6 +28,7 @@ use super::{
     icons::WindowIcon,
     pacing::{Haste, Paced},
     presented::discard,
+    tally::Counted,
     timeline::Point as Reached,
 };
 
@@ -264,12 +265,14 @@ pub struct Surface {
     source: Option<[f64; 4]>,
     destination: Option<Size>,
     touched: Option<Region>,
+    _counted: Option<Counted>,
 }
 
 impl Surface {
-    pub fn new(id: SurfaceId, raw: WlSurface, density: Density) -> Self {
+    pub fn new(id: SurfaceId, raw: WlSurface, density: Density, counted: Option<Counted>) -> Self {
         Self {
             raw,
+            _counted: counted,
             density,
             role: None,
             shell: None,

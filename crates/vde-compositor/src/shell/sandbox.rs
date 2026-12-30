@@ -1,6 +1,9 @@
-use std::os::{
-    fd::{AsFd, BorrowedFd, OwnedFd},
-    unix::net::UnixListener,
+use std::{
+    os::{
+        fd::{AsFd, BorrowedFd, OwnedFd},
+        unix::net::UnixListener,
+    },
+    sync::Arc,
 };
 
 use parking_lot::Mutex;
@@ -16,7 +19,7 @@ use wayland_protocols::wp::security_context::v1::server::{
 };
 use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backend::ClientData};
 
-use super::Shell;
+use super::{Shell, tally::Tally};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Guest {
@@ -33,6 +36,7 @@ pub struct Visitor {
     pub program: Option<String>,
     pub is_ours: bool,
     pub kept_from: Vec<Power>,
+    pub tally: Arc<Tally>,
 }
 
 #[derive(Debug)]
@@ -77,6 +81,7 @@ impl From<Guest> for Visitor {
             program: None,
             is_ours: matches!(guest, Guest::Part | Guest::Helper),
             kept_from: Vec::new(),
+            tally: Arc::new(Tally::of(guest)),
         }
     }
 }

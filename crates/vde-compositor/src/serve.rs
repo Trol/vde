@@ -12,6 +12,7 @@ use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::Errno,
     net::sockopt::socket_acceptconn,
+    process::{Resource, Rlimit, getrlimit, setrlimit},
     time::{ClockId, clock_gettime},
 };
 use vde_config::{
@@ -94,6 +95,8 @@ pub fn served() -> Result<()> {
     if !matches!(socket_acceptconn(io::stdin()), Ok(true)) {
         return Err(Error::NoSocket);
     }
+
+    allow_many_files();
 
     let door = io::stdin()
         .as_fd()
@@ -1362,6 +1365,21 @@ fn graphics_on(control: &Control, path: &Path, wishes: &Wishes) -> Option<Graphi
             );
             None
         }
+    }
+}
+
+fn allow_many_files() {
+    let most = getrlimit(Resource::Nofile).maximum;
+    let raised = setrlimit(
+        Resource::Nofile,
+        Rlimit {
+            current: most,
+            maximum: most,
+        },
+    );
+
+    if let Err(errno) = raised {
+        tracing::warn!(%errno, "programs share few open files");
     }
 }
 

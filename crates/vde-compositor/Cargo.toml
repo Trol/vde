@@ -38,7 +38,7 @@ wayland-backend.workspace = true
 wayland-protocols = { workspace = true, features = ["server", "staging", "unstable"] }
 wayland-protocols-misc = { workspace = true, features = ["server"] }
 wayland-protocols-wlr = { workspace = true, features = ["server"] }
-wayland-server.workspace = true
+wayland-server = { workspace = true, features = ["libwayland_1_23"] }
 xcursor.workspace = true
 
 [build-dependencies]

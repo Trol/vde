@@ -49,6 +49,7 @@ mod snapping;
 mod surface;
 mod switching;
 mod tablets;
+mod tally;
 #[cfg(test)]
 mod tests;
 mod timeline;
@@ -389,6 +390,7 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(handle: DisplayHandle, keys: Keys, permitted: Permitted) -> io::Result<Self> {
+        const KEPT_FOR_ONE_THAT_IS_BUSY: usize = 1 << 20;
         const COMPOSITOR: u32 = 6;
         const SUBCOMPOSITOR: u32 = 1;
         const SHM: u32 = 1;
@@ -418,6 +420,8 @@ impl Shell {
         const HEADS: u32 = 4;
         const FOREIGN_TOPLEVELS: u32 = 3;
         const WRITING: u32 = 1;
+
+        handle.set_default_max_buffer_size(KEPT_FOR_ONE_THAT_IS_BUSY);
 
         let mut offering = Offering::over(permitted);
 
@@ -906,10 +910,14 @@ impl Shell {
     }
 
     fn commit(&mut self, id: SurfaceId) {
+        const MOST_THAT_WAIT: usize = 1024;
+
         let number = self.next_number();
         let Some(surface) = self.surfaces.get_mut(&id) else {
             return;
         };
+        let raw = surface.raw.clone();
+        let waits_too_long = surface.queued.len() >= MOST_THAT_WAIT;
         let mut change = surface.next();
 
         let fence = match &surface.timed {
@@ -929,6 +937,10 @@ impl Shell {
             fence,
         });
         self.let_through(id);
+
+        if waits_too_long {
+            self.cut_off(&raw, "too many of its pictures wait");
+        }
     }
 
     fn let_through(&mut self, id: SurfaceId) {

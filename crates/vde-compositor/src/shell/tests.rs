@@ -1,5 +1,6 @@
 mod answering;
 mod asked_keys;
+mod bounds;
 mod capture;
 mod clipboard;
 mod colours;
@@ -486,6 +487,10 @@ impl Program {
     }
 
     fn buffer(&self, width: i32, height: i32) -> WlBuffer {
+        self.pool_and_buffer(width, height).1
+    }
+
+    fn pool_and_buffer(&self, width: i32, height: i32) -> (WlShmPool, WlBuffer) {
         let length = width * height * 4;
         let pool = self.global::<WlShm>().create_pool(
             Self::memory(length as usize).as_fd(),
@@ -494,7 +499,7 @@ impl Program {
             (),
         );
 
-        pool.create_buffer(
+        let buffer = pool.create_buffer(
             0,
             width,
             height,
@@ -502,7 +507,9 @@ impl Program {
             Format::Argb8888,
             &self.handle,
             (),
-        )
+        );
+
+        (pool, buffer)
     }
 
     fn seat(&self) -> (WlKeyboard, WlPointer) {

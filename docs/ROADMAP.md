@@ -39,8 +39,8 @@ the settings say so. For one in a sandbox it is a wall.
   `PermissionStore`, such as the camera, the microphone and the place, are among them.
 - [S] `vde-shot`: the window that marks a picture, opened from the notice, is no child of a part any more and counts as an ordinary program, so it cannot copy where the clipboard at
   any time is offered to nobody.
-- [M] What one program may use up: windows, surfaces, buffers, shared memory, files held open and questions waiting. Who goes beyond is cut off alone, and
-  nobody else notices.
+- [S] A program that sends requests without a pause holds the compositor for as long as it does, since `wayland-backend` hears one program out before the next. Each
+  heard for a share of a turn instead.
 - [M] Every service VDE offers on D-Bus and every helper that is root read as an attacker would: who may call it, how large what it takes may be, what a path may point to, and
   a test for each hole found.
 - [M] Pictures, icons and documents of others are decoded in a process of their own that may open nothing and reach no network, by Landlock and seccomp, so that a file made to break

@@ -169,7 +169,11 @@ impl Clipboard {
     }
 
     fn may_give(&mut self, source: &Source, kind: String) {
-        if let Some(given) = self.given.get_mut(source) {
+        const MOST_KINDS: usize = 1024;
+
+        if let Some(given) = self.given.get_mut(source)
+            && given.kinds.len() < MOST_KINDS
+        {
             given.kinds.push(kind);
         }
     }

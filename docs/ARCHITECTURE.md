@@ -1099,5 +1099,10 @@ pointer lets go of its buttons and rests, and the hold on a screen's light fails
 is answered the same way. A lock that holds the session stays. What is harmless counts for who binds from then on; who
 has it keeps it.
 
+**No program uses up what the others need** (`tally.rs`). A surface, and a file that holds a picture, counts for who made it until it is given back; the
+compositor may hold as many files open as the machine lets it, and one program 4096 surfaces and 4096 files of them, Xwayland eight times that. Who
+goes beyond, or lets a thousand pictures of one surface wait, is cut off alone. What is told to a program that is busy is kept for it, up to 1 MiB, so that a
+mouse that moves over a program which hangs for a moment does not end it, and one that is known not to answer is told no more of the mouse.
+
 **This is no wall against a program without a sandbox.** It runs as the person and can do what the person can, such as
 starting VDE's own programs or changing the settings. The table keeps honest programs within bounds, and sandboxes out.

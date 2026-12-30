@@ -91,3 +91,38 @@ fn a_program_that_leaves_what_is_typed_unanswered_is_hung_until_it_answers() {
 
     assert_eq!(are_hung(&panel), [false]);
 }
+
+#[test]
+fn a_hung_program_is_told_no_more_of_the_mouse_until_it_answers() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+
+    program.seat();
+    desk.talk(&mut program);
+
+    let _pane = program.opened(&mut desk, 300, 200);
+    let area = desk.areas()[0];
+
+    let heard_moves = |desk: &mut Desk, program: &mut Program| {
+        program.heard.pointed.clear();
+        desk.point_at(area.origin.x + 20, area.origin.y + 20);
+        desk.point_at(area.origin.x + 40, area.origin.y + 40);
+        desk.talk(program);
+        program.heard.pointed.len()
+    };
+
+    assert_ne!(heard_moves(&mut desk, &mut program), 0);
+
+    types_a_letter(&mut desk, 100);
+    desk.talk(&mut program);
+    desk.shell.time_is(Duration::from_secs(106));
+
+    assert_eq!(heard_moves(&mut desk, &mut program), 0);
+
+    let (base, serial) = program.heard.pings.pop().unwrap();
+
+    base.pong(serial);
+    desk.talk(&mut program);
+
+    assert_ne!(heard_moves(&mut desk, &mut program), 0);
+}

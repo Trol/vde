@@ -21,7 +21,12 @@ use wayland_server::{
     backend::ClientId, protocol::wl_buffer::WlBuffer,
 };
 
-use super::{Shell, buffer::Buffer, surface::SurfaceId};
+use super::{
+    Shell,
+    buffer::Buffer,
+    surface::SurfaceId,
+    tally::{Counted, Counts},
+};
 
 const MODIFIERS_SINCE: u32 = 3;
 const FEEDBACK_SINCE: u32 = 4;
@@ -30,6 +35,7 @@ const FEEDBACK_SINCE: u32 = 4;
 pub struct Drawn {
     pub number: u64,
     pub memory: DmaBuf,
+    _counted: Option<Counted>,
 }
 
 #[derive(Debug)]
@@ -115,6 +121,7 @@ impl Gpu {
 
 #[derive(Debug)]
 struct Plane {
+    counted: Option<Counted>,
     memory: OwnedFd,
     laid_out: PlaneLayout,
     modifier: u64,
@@ -134,7 +141,7 @@ impl Parts {
         layouts: &[Layout],
         size: Size,
         format: u32,
-    ) -> Result<DmaBuf, (Fault, &'static str)> {
+    ) -> Result<(DmaBuf, Option<Counted>), (Fault, &'static str)> {
         let count = self.planes.len() as u32;
         let is_whole = count > 0 && self.planes.keys().copied().eq(0..count);
         let mut planes = self.planes.into_values();
@@ -182,13 +189,15 @@ impl Parts {
             return Err((Fault::OutOfBounds, "the picture leaves its memory"));
         }
 
-        Ok(DmaBuf {
+        let whole = DmaBuf {
             memory: first.memory,
             size,
             format,
             modifier,
             planes: laid_out,
-        })
+        };
+
+        Ok((whole, first.counted))
     }
 }
 
@@ -383,10 +392,11 @@ impl Shell {
             ))
         };
 
-        Some(made.map(|memory| {
+        Some(made.map(|(memory, counted)| {
             Buffer::Drawn(Arc::new(Drawn {
                 number: self.next_number(),
                 memory,
+                _counted: counted,
             }))
         }))
     }
@@ -413,10 +423,12 @@ impl Dispatch<ZwpLinuxBufferParamsV1, Arc<Gpu>> for Shell {
                 modifier_hi,
                 modifier_lo,
             } => {
+                let counted = shell.count(raw, Counts::Files);
                 let Some(parts) = shell.assembled.get_mut(raw) else {
                     return;
                 };
                 let plane = Plane {
+                    counted,
                     memory: fd,
                     laid_out: PlaneLayout { offset, stride },
                     modifier: u64::from(modifier_hi) << 32 | u64::from(modifier_lo),

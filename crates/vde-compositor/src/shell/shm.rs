@@ -18,18 +18,28 @@ use wayland_server::{
     },
 };
 
-use super::{Shell, buffer, offering::Audience};
+use super::{
+    Shell, buffer,
+    offering::Audience,
+    tally::{Counted, Counts},
+};
 
 const BYTES_OF_A_PIXEL: i64 = 4;
 
+#[derive(Debug)]
+struct Memory {
+    file: File,
+    _counted: Option<Counted>,
+}
+
 pub struct Pool {
-    memory: Arc<File>,
+    memory: Arc<Memory>,
     length: AtomicI32,
 }
 
 #[derive(Clone, Debug)]
 pub struct Buffer {
-    memory: Arc<File>,
+    memory: Arc<Memory>,
     offset: u64,
     pub size: Size,
     pub stride: u32,
@@ -61,7 +71,10 @@ impl Buffer {
         memory.write_all_at(&pixel, 0)?;
 
         Ok(Self {
-            memory: Arc::new(memory),
+            memory: Arc::new(Memory {
+                file: memory,
+                _counted: None,
+            }),
             offset: 0,
             size: Size {
                 width: 1,
@@ -76,13 +89,13 @@ impl Buffer {
         let row = self.size.width.unsigned_abs() as usize * BYTES_OF_A_PIXEL as usize;
 
         if self.stride as usize == row {
-            return self.memory.write_all_at(rows, self.offset);
+            return self.memory.file.write_all_at(rows, self.offset);
         }
 
         for (at, pixels) in rows.chunks_exact(row).enumerate() {
             let start = self.offset + at as u64 * u64::from(self.stride);
 
-            self.memory.write_all_at(pixels, start)?;
+            self.memory.file.write_all_at(pixels, start)?;
         }
 
         Ok(())
@@ -91,7 +104,7 @@ impl Buffer {
     pub fn read(&self, from_row: u32, into: &mut [u8]) -> io::Result<()> {
         let row = u64::from(from_row) * u64::from(self.stride);
 
-        self.memory.read_exact_at(into, self.offset + row)
+        self.memory.file.read_exact_at(into, self.offset + row)
     }
 }
 
@@ -117,7 +130,7 @@ impl GlobalDispatch<WlShm, Audience> for Shell {
 
 impl Dispatch<WlShm, ()> for Shell {
     fn request(
-        _: &mut Self,
+        shell: &mut Self,
         _: &Client,
         shm: &WlShm,
         request: wl_shm::Request,
@@ -131,7 +144,10 @@ impl Dispatch<WlShm, ()> for Shell {
             data.init(
                 id,
                 Pool {
-                    memory: Arc::new(memory.into()),
+                    memory: Arc::new(Memory {
+                        file: memory.into(),
+                        _counted: shell.count(shm, Counts::Files),
+                    }),
                     length: AtomicI32::new(size),
                 },
             );

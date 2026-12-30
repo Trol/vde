@@ -1136,7 +1136,12 @@ impl Shell {
         self.look_at_the_frame();
         self.point_from_above();
 
+        let is_heard = before
+            .and_then(|surface| self.window_of(surface))
+            .is_none_or(|window| !self.is_unanswering(window));
+
         if before == self.seat.pointed_at
+            && is_heard
             && let Some(surface) = before.and_then(|id| self.surfaces.get(&id))
         {
             let (x, y) = self.place_within(before);
