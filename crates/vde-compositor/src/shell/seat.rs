@@ -327,12 +327,13 @@ impl Shell {
         let window = self
             .desktop
             .focused()
-            .filter(|_| !self.seat.is_asleep)
+            .filter(|_| !self.seat.is_asleep && !self.is_locked())
             .and_then(|window| self.toplevels.get(&window.id))
             .map(|toplevel| toplevel.surface);
         let overlay = self.overlay().filter(|_| !self.seat.is_asleep);
         let wanted = self
             .menu()
+            .filter(|_| !self.is_locked())
             .map(|menu| menu.surface)
             .or(overlay)
             .or(window)
@@ -494,6 +495,11 @@ impl Shell {
         if is_grabbed {
             self.drop_the_grab();
         }
+    }
+
+    pub(super) fn let_go_of_the_pointer(&mut self) {
+        self.seat.buttons.clear();
+        self.drop_the_grab();
     }
 
     fn drop_the_grab(&mut self) {

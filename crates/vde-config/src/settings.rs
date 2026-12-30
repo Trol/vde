@@ -158,6 +158,7 @@ pub struct Notifications {
 #[serde(default, rename_all = "kebab-case")]
 pub struct Rest {
     pub darkens_after: u32,
+    pub locks: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -333,7 +334,10 @@ impl Default for Notifications {
 
 impl Default for Rest {
     fn default() -> Self {
-        Self { darkens_after: 10 }
+        Self {
+            darkens_after: 10,
+            locks: true,
+        }
     }
 }
 

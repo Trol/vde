@@ -10,7 +10,7 @@ use rustix::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Told {
+pub struct Moment {
     pub day: String,
     pub time: String,
     pub date: String,
@@ -20,7 +20,7 @@ pub struct Clock {
     timer: OwnedFd,
 }
 
-impl Told {
+impl Moment {
     pub fn at(now: &ZonedDateTime) -> Self {
         Self {
             day: now.strftime("%a %-d %b").to_string(),
@@ -41,11 +41,11 @@ impl Clock {
         Ok(Self { timer })
     }
 
-    pub fn tell_every_minute(self, told: impl Fn(Told) -> bool + Send + 'static) {
+    pub fn tell_every_minute(self, told: impl Fn(Moment) -> bool + Send + 'static) {
         thread::spawn(move || self.goes_on(told));
     }
 
-    fn goes_on(&self, told: impl Fn(Told) -> bool) -> io::Result<()> {
+    fn goes_on(&self, told: impl Fn(Moment) -> bool) -> io::Result<()> {
         loop {
             let now = ZonedDateTime::now();
 
@@ -61,7 +61,7 @@ impl Clock {
                 },
             )?;
 
-            if !told(Told::at(&now)) {
+            if !told(Moment::at(&now)) {
                 return Ok(());
             }
 
@@ -85,7 +85,7 @@ mod tests {
 
     use jiff::{civil::date, tz};
 
-    use super::{Clock, Told, next_minute};
+    use super::{Clock, Moment, next_minute};
 
     #[test]
     fn a_day_and_a_time_are_told_in_the_zone_they_are_of() {
@@ -95,8 +95,8 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            Told::at(&now),
-            Told {
+            Moment::at(&now),
+            Moment {
                 day: "Thu 5 Mar".to_owned(),
                 time: "07:04".to_owned(),
                 date: "Thursday, 5 March 2026".to_owned(),

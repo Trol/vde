@@ -1,6 +1,5 @@
 mod bluetooth;
 mod calendar;
-mod clock;
 mod error;
 mod faces;
 mod knobs;
@@ -16,7 +15,7 @@ use std::{process::ExitCode, rc::Rc, thread};
 use jiff::ZonedDateTime;
 use vde_core::Edge;
 use vde_programs::Entry as Program;
-use vde_status::{Leaving, Mixer, Of, Play, Sound};
+use vde_status::{Clock, Leaving, Mixer, Moment, Of, Play, Sound};
 use vde_toolkit::{
     App, Desk, Element, Item, Leaf, Menus, Place, Ready, Text, Tile, Tone,
     config::{Buttons, Part, Settings},
@@ -28,7 +27,6 @@ use vde_toolkit::{
 use crate::{
     bluetooth::Teeth,
     calendar::Calendar,
-    clock::{Clock, Told},
     error::{Error, Result},
     faces::{Faces, Found, Known},
     knobs::Turning,
@@ -48,7 +46,7 @@ struct Sources {
 }
 
 struct Panel {
-    told: Told,
+    told: Moment,
     open: Vec<OpenWindow>,
     sources: Option<Sources>,
     bell: Bell,
@@ -65,7 +63,7 @@ struct Panel {
 
 #[derive(Clone, Debug)]
 enum Message {
-    Told(Told),
+    Told(Moment),
     Open(Vec<OpenWindow>),
     Pressed(OpenWindow),
     Close(Vec<OpenWindow>),
@@ -74,6 +72,7 @@ enum Message {
     PinToTheMenu(String, bool),
     Start(Asked),
     End(Ending),
+    Lock,
     OpenTheMenu,
     Failed(String),
     Found(Found),
@@ -261,6 +260,11 @@ impl App for Panel {
             }
 
             Message::Start(asked) => self.start.take(asked),
+
+            Message::Lock => {
+                desk.leave_the_leaf();
+                self.bell.lock();
+            }
 
             Message::End(ending) => {
                 desk.leave_the_leaf();
@@ -687,7 +691,7 @@ fn done() -> Result<()> {
         };
 
         ready.run(Panel {
-            told: Told::now(),
+            told: Moment::now(),
             open: Vec::new(),
             bell: sources.windows.bell(),
             faces: None,

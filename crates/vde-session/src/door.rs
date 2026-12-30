@@ -49,6 +49,10 @@ impl Door {
         &self.name
     }
 
+    pub fn keeps_the_lock_at(&self) -> PathBuf {
+        lock_of(&self.path)
+    }
+
     pub fn handed_over(&self) -> Result<OwnedFd> {
         self.listener
             .as_fd()
@@ -73,9 +77,11 @@ impl Door {
             Err(errno) => return Err(errno.into()),
         }
 
-        match fs::remove_file(path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
+        for left in [path, &lock_of(path)] {
+            match fs::remove_file(left) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
         }
 
         Ok(Some(Self {
@@ -89,6 +95,8 @@ impl Door {
 
 impl Drop for Door {
     fn drop(&mut self) {
+        let _ = fs::remove_file(self.keeps_the_lock_at());
+
         if let Err(error) = fs::remove_file(&self.path) {
             tracing::warn!(
                 error = &error as &dyn std::error::Error,
@@ -96,6 +104,10 @@ impl Drop for Door {
             );
         }
     }
+}
+
+fn lock_of(path: &Path) -> PathBuf {
+    path.with_added_extension("locked")
 }
 
 pub fn runtime_folder() -> Result<PathBuf> {
@@ -146,9 +158,11 @@ mod tests {
 
         fs::write(folder.0.join("wayland-0"), "").unwrap();
         fs::write(folder.0.join("wayland-0.lock"), "").unwrap();
+        fs::write(folder.0.join("wayland-0.locked"), "").unwrap();
 
         let door = Door::opened(&folder.0).unwrap();
 
         assert_eq!(door.name(), "wayland-0");
+        assert!(!door.keeps_the_lock_at().exists());
     }
 }

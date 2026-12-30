@@ -18,6 +18,7 @@ pub enum Station {
     Wallpaper,
     Overlay,
     Notices,
+    Lock,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +86,7 @@ impl Station {
             Self::Wallpaper => shell.get_wallpaper(surface, &output, queue, ()),
             Self::Notices => shell.get_notices(surface, &output, queue, ()),
             Self::Overlay => shell.get_overlay(surface, &output, queue, ()),
+            Self::Lock => shell.get_lock(surface, &output, queue, ()),
             Self::Panel { edge, thickness } => {
                 shell.get_panel(surface, &output, named(edge), thickness, queue, ())
             }

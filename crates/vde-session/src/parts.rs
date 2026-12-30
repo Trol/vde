@@ -8,12 +8,13 @@ use crate::{
 };
 
 const COMPOSITOR: &str = "vde-compositor";
-const SHELL: [&str; 5] = [
+const SHELL: [&str; 6] = [
     "vde-wallpaper",
     "vde-panel",
     "vde-launcher",
     "vde-notifications",
     "vde-consent",
+    "vde-lock",
 ];
 
 pub fn all(door: &Door) -> Result<Vec<Part>> {
@@ -24,7 +25,7 @@ pub fn all(door: &Door) -> Result<Vec<Part>> {
         name: COMPOSITOR,
         program: beside(COMPOSITOR),
         arguments: vec!["serve".into()],
-        environment: Vec::new(),
+        environment: vec![("VDE_LOCK_KEPT_AT", door.keeps_the_lock_at().into())],
         importance: Importance::Vital,
         stdin: Some(door.handed_over()?),
     };

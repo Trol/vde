@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    io,
+    env, io,
     os::fd::{AsFd, OwnedFd},
     rc::Rc,
     time::Duration,
@@ -114,6 +114,10 @@ impl Server {
                 .ok(),
         };
 
+        if let Some(path) = env::var_os("VDE_LOCK_KEPT_AT") {
+            server.wayland.shell.keeps_the_lock_at(path.into());
+        }
+
         server.tell_the_shell();
         server.needs_a_screen()?;
         server.tell_screens();
@@ -171,8 +175,16 @@ impl Server {
     fn rest_or_wake(&mut self) {
         let rests = self.wayland.shell.is_at_rest();
 
+        if rests && self.settings.rest.locks {
+            self.wayland.shell.lock_once_at_rest();
+        }
+
         for graphics in &mut self.graphics {
             graphics.rest(rests);
+        }
+
+        if rests {
+            self.wayland.shell.nothing_is_seen();
         }
     }
 
@@ -509,7 +521,13 @@ impl Server {
                 Input::Moved { .. } | Input::PointedAt { .. } => None,
             };
 
-            match command {
+            let is_barred = self.wayland.shell.is_locked()
+                && !matches!(
+                    command,
+                    Some(Command::SwitchTo { .. } | Command::Turn { .. })
+                );
+
+            match command.filter(|_| !is_barred) {
                 None => self.wayland.shell.hear(input, now()),
 
                 Some(Command::Turn { knob, is_pressed }) => {
@@ -523,6 +541,11 @@ impl Server {
                 Some(Command::OpenTheLauncher) => {
                     self.wayland.shell.hear(input, now());
                     self.wayland.shell.open_the_launcher();
+                }
+
+                Some(Command::Lock) => {
+                    self.shortcuts = Shortcuts::default();
+                    self.wayland.shell.ask_to_lock();
                 }
 
                 Some(Command::CloseTheWindow) => self.wayland.shell.close_the_focused(),

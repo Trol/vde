@@ -9,6 +9,7 @@ doctest = false
 
 [dependencies]
 futures-core.workspace = true
+jiff.workspace = true
 parking_lot.workspace = true
 pulseaudio.workspace = true
 rustix.workspace = true

@@ -155,6 +155,10 @@ impl Settings {
                 unless_usual(&self.rest.darkens_after, &usual.rest.darkens_after),
             ),
             (
+                ["rest", "locks"],
+                unless_usual(&self.rest.locks, &usual.rest.locks),
+            ),
+            (
                 ["files", "arranged"],
                 unless_usual(&self.files.arranged, &usual.files.arranged),
             ),
@@ -388,7 +392,10 @@ mod tests {
                 seconds: 12,
                 is_quiet: true,
             },
-            rest: Rest { darkens_after: 0 },
+            rest: Rest {
+                darkens_after: 0,
+                locks: false,
+            },
             files: Files {
                 arranged: Arranged::List,
                 sorted: Sorted::Changed,

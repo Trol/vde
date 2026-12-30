@@ -65,7 +65,7 @@ impl Shell {
         };
         let is_a_look = matches!(surface.role, Some(Role::Pointer | Role::Dragged));
 
-        if self.is_put_away(id) {
+        if self.is_put_away(id) || self.is_locked() && !self.is_a_lock(self.root_of(id)) {
             return Stale::Nowhere;
         }
 

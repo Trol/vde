@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 use wayland_protocols::wp::presentation_time::server::{
     wp_presentation::{self, WpPresentation},
@@ -9,12 +9,13 @@ use wayland_server::{
     protocol::{wl_callback::WlCallback, wl_output::WlOutput},
 };
 
-use super::{Shell, surface::SurfaceId};
+use super::{Shell, locking::Told, surface::SurfaceId};
 
 #[derive(Debug, Default)]
 pub struct Due {
     callbacks: Vec<WlCallback>,
     feedbacks: Vec<(WpPresentationFeedback, Vec<WlOutput>)>,
+    locks: Vec<Rc<Told>>,
 }
 
 impl Due {
@@ -26,10 +27,13 @@ impl Due {
     pub fn join(&mut self, other: Self) {
         self.callbacks.extend(other.callbacks);
         self.feedbacks.extend(other.feedbacks);
+        self.locks.extend(other.locks);
     }
 
     pub fn was_shown(&mut self, at: Duration, period: Duration) {
         let (seconds, period) = (at.as_secs(), period.as_nanos() as u32);
+
+        self.locks.clear();
 
         for callback in self.callbacks.drain(..) {
             callback.done(at.as_millis() as u32);
@@ -63,6 +67,7 @@ impl Due {
 
 impl Shell {
     pub fn due_on(&mut self, screen: &str) -> Due {
+        let locks = self.told_on(screen).into_iter().collect();
         let put_away: Vec<SurfaceId> = self
             .surfaces
             .keys()
@@ -75,7 +80,10 @@ impl Shell {
             .find(|known| known.shown.name == screen)
             .map(|known| known.bound.as_slice())
             .unwrap_or_default();
-        let mut due = Due::default();
+        let mut due = Due {
+            locks,
+            ..Due::default()
+        };
 
         for (id, surface) in &mut self.surfaces {
             let is_elsewhere = surface.on.first().is_some_and(|first| first != screen);

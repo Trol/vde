@@ -20,6 +20,7 @@ pub enum Command {
     SwitchTo { console: u32 },
     Leave,
     OpenTheLauncher,
+    Lock,
     CloseTheWindow,
     SwitchWindows { is_backwards: bool },
     TakeTheWindow,
@@ -30,6 +31,7 @@ pub enum Command {
 pub struct Shortcuts {
     controls: [bool; 2],
     alts: [bool; 2],
+    supers: [bool; 2],
     shifts: [bool; 2],
     is_tapped: bool,
     is_switching: bool,
@@ -81,6 +83,8 @@ impl Shortcuts {
             KeyCode::KEY_RIGHTCTRL => self.controls[1] = is_pressed,
             KeyCode::KEY_LEFTALT => self.alts[0] = is_pressed,
             KeyCode::KEY_RIGHTALT => self.alts[1] = is_pressed,
+            KeyCode::KEY_LEFTMETA => self.supers[0] = is_pressed,
+            KeyCode::KEY_RIGHTMETA => self.supers[1] = is_pressed,
             KeyCode::KEY_LEFTSHIFT => self.shifts[0] = is_pressed,
             KeyCode::KEY_RIGHTSHIFT => self.shifts[1] = is_pressed,
             _ => {}
@@ -99,6 +103,13 @@ impl Shortcuts {
 
         if let Some(knob) = Knob::of(key) {
             return Some(Command::Turn { knob, is_pressed });
+        }
+
+        let locks =
+            key == KeyCode::KEY_COFFEE || key == KeyCode::KEY_L && self.supers.contains(&true);
+
+        if is_pressed && locks {
+            return Some(Command::Lock);
         }
 
         let has_control = self.controls.contains(&true);
@@ -200,6 +211,22 @@ mod tests {
         held.interrupted();
 
         assert_eq!(held.heard(SUPER.0, false), None);
+    }
+
+    #[test]
+    fn super_and_l_lock_the_session() {
+        const SUPER: KeyCode = KeyCode::KEY_LEFTMETA;
+
+        assert_eq!(
+            typed(&[
+                (SUPER, 1),
+                (KeyCode::KEY_L, 1),
+                (KeyCode::KEY_L, 0),
+                (SUPER, 0),
+                (KeyCode::KEY_L, 1),
+            ]),
+            [Command::Lock]
+        );
     }
 
     #[test]

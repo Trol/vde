@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 
-parts="vde-compositor vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent"
+parts="vde-compositor vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent vde-lock"
 
 soon() {
     for _ in $(seq 100); do
@@ -108,6 +108,14 @@ has_heard() {
     grep -q "$1" /tmp/window
 }
 
+is_locked() {
+    [ -e "$(echo /run/user/*/wayland-0.locked)" ]
+}
+
+is_unlocked() {
+    ! is_locked
+}
+
 mountpoint -q /sys/kernel/debug || mount -t debugfs debugfs /sys/kernel/debug
 
 check "the screen is lit" is_shown_by vde-compositor
@@ -119,7 +127,7 @@ check "another console is given the screen" is_shown_by '\[fbcon\]'
 chvt 1
 check "the screen is taken back" is_shown_by vde-compositor
 
-for part in vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent; do
+for part in vde-wallpaper vde-panel vde-launcher vde-notifications vde-consent vde-lock; do
     before=$(process "$part")
     others=$(others_than "$part")
 
@@ -160,6 +168,23 @@ kill -KILL "$files"
 wait "$files" 2> /dev/null
 check "a notice is taken" notify
 check "nobody notices" are_unharmed nobody "$before"
+
+echo "vm: press lock"
+check "Super+L locks the session" is_locked
+before=$(process vde-lock)
+kill -KILL "$before"
+check "the lock comes back after it is killed" is_another vde-lock "$before"
+before=$(process vde-compositor)
+kill -KILL "$before"
+check "the compositor comes back once more" is_another vde-compositor "$before"
+check "the screen is lit by it" is_shown_by vde-compositor
+sleep 1
+echo "vm: press leave"
+sleep 0.5
+check "a locked session is not left" [ "$(process vde-session)" = "$session" ]
+check "the next compositor is locked too" is_locked
+echo "vm: press enter"
+check "the password unlocks it" is_unlocked
 
 sleep 0.5
 echo "vm: press console"

@@ -733,7 +733,7 @@ fn worn_at(place: Place, theme: Theme) -> Wear {
             ground: wear.bar,
             ..wear
         },
-        Place::Wallpaper => Wear {
+        Place::Wallpaper | Place::Lock => Wear {
             ground: wear.floor,
             ..wear
         },
@@ -743,7 +743,7 @@ fn worn_at(place: Place, theme: Theme) -> Wear {
 
 const fn around(place: Place) -> (f32, f32) {
     match place {
-        Place::Window | Place::Overlay | Place::NoneYet => (AROUND, AROUND),
+        Place::Window | Place::Overlay | Place::Lock | Place::NoneYet => (AROUND, AROUND),
         Place::Wallpaper => (0.0, 0.0),
         Place::Notices => (12.0, 12.0),
 

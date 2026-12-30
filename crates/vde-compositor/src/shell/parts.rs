@@ -5,6 +5,10 @@ use vde_protocol::server::{
     vde_shell_v1::{self, VdeShellV1, Way},
 };
 use vde_wm::Placement;
+use wayland_protocols::ext::session_lock::v1::server::{
+    ext_session_lock_surface_v1::{self, ExtSessionLockSurfaceV1},
+    ext_session_lock_v1::ExtSessionLockV1,
+};
 use wayland_protocols_wlr::layer_shell::v1::server::zwlr_layer_surface_v1::{
     self, ZwlrLayerSurfaceV1,
 };
@@ -19,7 +23,7 @@ use super::{
     layer::{Layered, Wants},
     screens::Screen,
     shifted,
-    surface::{Role, SurfaceId},
+    surface::{Role, Surface, SurfaceId},
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +38,7 @@ pub enum Layer {
     Edge,
     Corner,
     Above,
+    Lock,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +47,7 @@ pub enum Station {
     Panel { edge: Edge, thickness: i32 },
     Notices,
     Overlay,
+    Lock,
     Layered(Layered),
 }
 
@@ -49,6 +55,7 @@ pub enum Station {
 pub enum Raw {
     Own(VdeShellSurfaceV1),
     Layered(ZwlrLayerSurfaceV1),
+    Locking(ExtSessionLockSurfaceV1, ExtSessionLockV1),
 }
 
 #[derive(Debug)]
@@ -72,6 +79,7 @@ impl Station {
             Self::Panel { .. } => Layer::Edge,
             Self::Notices => Layer::Corner,
             Self::Overlay => Layer::Above,
+            Self::Lock => Layer::Lock,
             Self::Layered(layered) => layered.layer,
         }
     }
@@ -80,7 +88,7 @@ impl Station {
         match self {
             Self::Panel { .. } => true,
             Self::Layered(layered) => layered.keeps_a_place_free(),
-            Self::Wallpaper | Self::Notices | Self::Overlay => false,
+            Self::Wallpaper | Self::Notices | Self::Overlay | Self::Lock => false,
         }
     }
 }
@@ -90,6 +98,7 @@ impl Raw {
         match self {
             Self::Own(raw) => raw.id(),
             Self::Layered(raw) => raw.id(),
+            Self::Locking(raw, _) => raw.id(),
         }
     }
 
@@ -97,6 +106,7 @@ impl Raw {
         match self {
             Self::Own(raw) => raw.closed(),
             Self::Layered(raw) => raw.closed(),
+            Self::Locking(..) => {}
         }
     }
 
@@ -106,6 +116,7 @@ impl Raw {
         match self {
             Self::Own(raw) => raw.configure(serial, width, height),
             Self::Layered(raw) => raw.configure(serial, width, height),
+            Self::Locking(raw, _) => raw.configure(serial, width, height),
         }
     }
 
@@ -117,6 +128,12 @@ impl Raw {
             Self::Layered(raw) => {
                 raw.post_error(zwlr_layer_surface_v1::Error::InvalidSurfaceState, WHY);
             }
+            Self::Locking(raw, _) => {
+                raw.post_error(
+                    ext_session_lock_surface_v1::Error::CommitBeforeFirstAck,
+                    WHY,
+                );
+            }
         }
     }
 
@@ -127,6 +144,9 @@ impl Raw {
             Self::Own(raw) => raw.post_error(vde_shell_surface_v1::Error::Serial, WHY),
             Self::Layered(raw) => {
                 raw.post_error(zwlr_layer_surface_v1::Error::InvalidSurfaceState, WHY);
+            }
+            Self::Locking(raw, _) => {
+                raw.post_error(ext_session_lock_surface_v1::Error::InvalidSerial, WHY);
             }
         }
     }
@@ -158,14 +178,14 @@ impl ShellPart {
     fn leaves_free(&self, free: Rect) -> Rect {
         match self.station {
             Station::Panel { edge, thickness } => free.without(edge, thickness),
-            Station::Wallpaper | Station::Notices | Station::Overlay => free,
+            Station::Wallpaper | Station::Notices | Station::Overlay | Station::Lock => free,
             Station::Layered(layered) => layered.leaves_free(free),
         }
     }
 
     fn area(&self, whole: Rect, free: Rect) -> Rect {
         match self.station {
-            Station::Wallpaper => whole,
+            Station::Wallpaper | Station::Lock => whole,
             Station::Notices | Station::Overlay => free,
             Station::Panel { edge, thickness } => along(free, edge, thickness),
             Station::Layered(layered) => layered.area(layered.room(whole, free), None),
@@ -199,16 +219,61 @@ impl Shell {
     }
 
     pub(super) fn overlay(&self) -> Option<SurfaceId> {
+        if self.is_locked() {
+            return self.lock_that_is_typed_into();
+        }
+
         self.parts
             .iter()
             .rfind(|part| part.is_shown && self.gets_the_keys(part))
             .map(|part| part.surface)
     }
 
+    fn lock_that_is_typed_into(&self) -> Option<SurfaceId> {
+        let locks = || {
+            self.parts
+                .iter()
+                .filter(|part| part.is_shown && part.station == Station::Lock)
+        };
+        let pointed_at = self.pointer().map(|pointer| pointer.at);
+
+        locks()
+            .find(|part| {
+                pointed_at.is_some_and(|at| {
+                    self.screen_named(&part.screen)
+                        .is_some_and(|screen| screen.area.holds(at))
+                })
+            })
+            .or_else(|| locks().next())
+            .map(|part| part.surface)
+    }
+
+    pub(super) fn is_locked_on(&self, screen: &str, by: &ExtSessionLockV1) -> bool {
+        self.parts.iter().any(|part| {
+            part.screen == screen && matches!(&part.raw, Raw::Locking(_, lock) if lock == by)
+        })
+    }
+
+    pub(super) fn is_a_lock(&self, id: SurfaceId) -> bool {
+        self.parts
+            .iter()
+            .any(|part| part.surface == id && part.station == Station::Lock)
+    }
+
+    pub(super) fn close_the_locks(&mut self) {
+        let locks = self
+            .parts
+            .extract_if(.., |part| part.station == Station::Lock);
+
+        for lock in locks {
+            lock.raw.close();
+        }
+    }
+
     fn gets_the_keys(&self, part: &ShellPart) -> bool {
         match part.station {
             Station::Overlay => true,
-            Station::Wallpaper | Station::Panel { .. } | Station::Notices => false,
+            Station::Wallpaper | Station::Panel { .. } | Station::Notices | Station::Lock => false,
 
             Station::Layered(layered) => match layered.wants {
                 Wants::NoKeys => false,
@@ -301,7 +366,7 @@ impl Shell {
         Some(match part.station {
             Station::Overlay => centred(size, area),
             Station::Notices => in_the_corner(self.corner, size, area),
-            Station::Wallpaper | Station::Panel { .. } => area.origin,
+            Station::Wallpaper | Station::Panel { .. } | Station::Lock => area.origin,
 
             Station::Layered(layered) => {
                 let screen = self.screen_named(&part.screen)?.area;
@@ -321,6 +386,30 @@ impl Shell {
         if has_a_picture && !part.is_accepted {
             part.raw.came_too_soon();
             return;
+        }
+
+        if let Raw::Locking(raw, _) = &part.raw {
+            let size = self.surfaces.get(&id).and_then(Surface::size);
+            let is_as_told = part
+                .told
+                .first()
+                .is_some_and(|(_, told)| size == Some(*told));
+
+            if !has_a_picture {
+                raw.post_error(
+                    ext_session_lock_surface_v1::Error::NullBuffer,
+                    "a lock always has a picture",
+                );
+                return;
+            }
+
+            if !is_as_told {
+                raw.post_error(
+                    ext_session_lock_surface_v1::Error::DimensionsMismatch,
+                    "a lock is as large as its screen",
+                );
+                return;
+            }
         }
 
         let mut has_moved = false;
@@ -444,7 +533,7 @@ impl Shell {
         )
     }
 
-    fn tell_a_part(&mut self, id: SurfaceId) {
+    pub(super) fn tell_a_part(&mut self, id: SurfaceId) {
         let serial = self.next_serial();
         let Some(at) = self.parts.iter().position(|part| part.surface == id) else {
             return;
@@ -652,6 +741,24 @@ impl Dispatch<VdeShellV1, ()> for Shell {
 
                 take(made, &surface, &output, Station::Overlay);
             }
+
+            vde_shell_v1::Request::GetLock {
+                id,
+                surface,
+                output,
+            } => {
+                let made = data.init(id, surface.data::<SurfaceId>().copied());
+
+                take(made, &surface, &output, Station::Lock);
+            }
+
+            vde_shell_v1::Request::GetLocker { id } => {
+                let locker = data.init(id, ());
+
+                shell.let_lock(locker);
+            }
+
+            vde_shell_v1::Request::Lock => shell.ask_to_lock(),
 
             vde_shell_v1::Request::GetNotices {
                 id,

@@ -42,6 +42,12 @@ impl<'a> News<'a> {
             Some(("press", "leave")) => Self::Press(&[
                 r#"{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"ctrl"},{"type":"qcode","data":"alt"},{"type":"qcode","data":"backspace"}]}}"#,
             ]),
+            Some(("press", "lock")) => Self::Press(&[
+                r#"{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"meta_l"},{"type":"qcode","data":"l"}]}}"#,
+            ]),
+            Some(("press", "enter")) => Self::Press(&[
+                r#"{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"ret"}]}}"#,
+            ]),
             Some(("press", "letter")) => Self::Press(&[
                 r#"{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"a"}]}}"#,
             ]),

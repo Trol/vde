@@ -1,0 +1,319 @@
+use std::{env, fs, process, time::Duration};
+
+use vde_core::Rect;
+use vde_protocol::client::{
+    vde_locker_v1::{self, VdeLockerV1},
+    vde_shell_surface_v1::VdeShellSurfaceV1,
+    vde_shell_v1::VdeShellV1,
+};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, delegate_noop,
+    protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+};
+use wayland_protocols::ext::session_lock::v1::client::{
+    ext_session_lock_manager_v1::ExtSessionLockManagerV1,
+    ext_session_lock_surface_v1::{self, ExtSessionLockSurfaceV1},
+    ext_session_lock_v1::{self, ExtSessionLockV1},
+};
+
+use super::{Desk, Guest, Heard, LETTER, Pane, Program, Typed, parts::PART};
+
+const WHOLE: Rect = Rect::new(0, 0, 1000, 800);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Locked {
+    Asked,
+    Covered,
+    Finished,
+}
+
+impl Dispatch<VdeLockerV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &VdeLockerV1,
+        event: vde_locker_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        heard.locks.push(match event {
+            vde_locker_v1::Event::Asked => Locked::Asked,
+            _ => Locked::Covered,
+        });
+    }
+}
+
+impl Dispatch<ExtSessionLockV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ExtSessionLockV1,
+        event: ext_session_lock_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        heard.locks.push(match event {
+            ext_session_lock_v1::Event::Locked => Locked::Covered,
+            _ => Locked::Finished,
+        });
+    }
+}
+
+impl Dispatch<ExtSessionLockSurfaceV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &ExtSessionLockSurfaceV1,
+        event: ext_session_lock_surface_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let ext_session_lock_surface_v1::Event::Configure {
+            serial,
+            width,
+            height,
+        } = event
+        {
+            heard.told_sizes.push((serial, width, height));
+        }
+    }
+}
+
+delegate_noop!(Heard: ExtSessionLockManagerV1);
+
+struct Locker {
+    program: Program,
+    raw: VdeLockerV1,
+}
+
+impl Locker {
+    fn enters(desk: &mut Desk) -> Self {
+        let mut program = desk.let_in(PART);
+        let raw = program
+            .global::<VdeShellV1>()
+            .get_locker(&program.handle, ());
+
+        desk.talk(&mut program);
+        Self { program, raw }
+    }
+
+    fn covers_the_screen(&mut self, desk: &mut Desk) -> VdeShellSurfaceV1 {
+        let output: WlOutput = self.program.global();
+        let surface = self.program.surface();
+        let part = self.program.global::<VdeShellV1>().get_lock(
+            &surface,
+            &output,
+            &self.program.handle,
+            (),
+        );
+
+        surface.commit();
+        desk.talk(&mut self.program);
+        part.ack_configure(self.program.heard.told_sizes.last().unwrap().0);
+        surface.attach(Some(&self.program.buffer(1000, 800)), 0, 0);
+        surface.commit();
+        desk.talk(&mut self.program);
+        part
+    }
+}
+
+fn shown(desk: &mut Desk) {
+    desk.shell
+        .due_on("DP-1")
+        .was_shown(Duration::ZERO, Duration::from_millis(10));
+}
+
+fn a_window(desk: &mut Desk) -> (Program, Pane) {
+    let mut program = desk.enter();
+
+    program.seat();
+
+    let pane = program.opened(desk, 100, 80);
+
+    program.heard.typed.clear();
+    (program, pane)
+}
+
+fn lock_with(
+    program: &mut Program,
+    desk: &mut Desk,
+) -> (ExtSessionLockV1, WlSurface, ExtSessionLockSurfaceV1) {
+    let lock = program
+        .global::<ExtSessionLockManagerV1>()
+        .lock(&program.handle, ());
+    let surface = program.surface();
+    let cover = lock.get_lock_surface(&surface, &program.global(), &program.handle, ());
+
+    desk.talk(program);
+    (lock, surface, cover)
+}
+
+#[test]
+fn nothing_of_a_locked_session_is_seen_or_typed_into_until_it_is_unlocked() {
+    let mut desk = Desk::new();
+    let (mut program, _pane) = a_window(&mut desk);
+    let mut locker = Locker::enters(&mut desk);
+
+    locker.program.seat();
+    desk.shell.ask_to_lock();
+    assert!(desk.shell.is_locked());
+    assert_eq!(desk.areas(), []);
+
+    desk.talk(&mut locker.program);
+    assert_eq!(locker.program.heard.locks, [Locked::Asked]);
+
+    let _cover = locker.covers_the_screen(&mut desk);
+
+    assert_eq!(desk.areas(), [WHOLE]);
+
+    shown(&mut desk);
+    desk.hear(vde_input::Input::Key {
+        code: LETTER,
+        is_pressed: true,
+    });
+    desk.talk(&mut locker.program);
+    desk.talk(&mut program);
+    assert_eq!(locker.program.heard.locks, [Locked::Asked, Locked::Covered]);
+    assert!(matches!(
+        locker.program.heard.typed.last(),
+        Some(Typed::Key { .. })
+    ));
+    assert_eq!(program.heard.typed, [Typed::Leave]);
+
+    locker.raw.unlock();
+    desk.talk(&mut locker.program);
+    desk.talk(&mut program);
+    assert!(!desk.shell.is_locked());
+    assert_eq!(locker.program.heard.closed, 1);
+    assert_eq!(desk.sizes(), [(100, 80)]);
+    assert!(program.heard.typed.contains(&Typed::Enter));
+}
+
+#[test]
+fn a_locker_that_dies_opens_nothing_and_the_next_one_is_asked() {
+    let mut desk = Desk::new();
+    let (_program, _pane) = a_window(&mut desk);
+    let mut locker = Locker::enters(&mut desk);
+
+    desk.shell.ask_to_lock();
+
+    let _cover = locker.covers_the_screen(&mut desk);
+
+    drop(locker);
+
+    let mut other = desk.enter();
+
+    desk.talk(&mut other);
+    assert!(desk.shell.is_locked());
+    assert_eq!(desk.areas(), []);
+
+    let next = Locker::enters(&mut desk);
+
+    assert_eq!(next.program.heard.locks, [Locked::Asked]);
+}
+
+#[test]
+fn a_session_nobody_could_unlock_is_not_locked() {
+    let mut desk = Desk::new();
+
+    desk.shell.ask_to_lock();
+    assert!(!desk.shell.is_locked());
+}
+
+#[test]
+fn a_program_that_is_no_locker_unlocks_nothing() {
+    let mut desk = Desk::new();
+    let _locker = Locker::enters(&mut desk);
+    let mut intruder = Locker::enters(&mut desk);
+
+    desk.shell.ask_to_lock();
+
+    let other = Locker::enters(&mut desk);
+
+    drop(other);
+    desk.talk(&mut intruder.program);
+    assert!(desk.shell.is_locked());
+
+    let mut stranger = desk.let_in(Guest { is_a_part: false });
+
+    desk.talk(&mut stranger);
+    assert!(
+        stranger
+            .heard
+            .globals
+            .iter()
+            .all(|(_, name, _)| name != "vde_shell_v1")
+    );
+}
+
+#[test]
+fn a_compositor_that_comes_after_one_that_died_is_locked_if_that_was() {
+    let path = env::temp_dir().join(format!("vde-lock-{}", process::id()));
+    let _ = fs::remove_file(&path);
+    let mut desk = Desk::new();
+
+    desk.shell.keeps_the_lock_at(path.clone());
+    assert!(!desk.shell.is_locked());
+
+    let locker = Locker::enters(&mut desk);
+
+    desk.shell.ask_to_lock();
+    drop((locker, desk));
+
+    let mut desk = Desk::new();
+
+    desk.shell.keeps_the_lock_at(path.clone());
+    assert!(desk.shell.is_locked());
+
+    let mut locker = Locker::enters(&mut desk);
+
+    assert_eq!(locker.program.heard.locks, [Locked::Asked]);
+
+    locker.raw.unlock();
+    desk.talk(&mut locker.program);
+    assert!(!desk.shell.is_locked());
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_locker_of_others_locks_and_unlocks_and_a_second_one_is_turned_away() {
+    let mut desk = Desk::new();
+    let (_program, _pane) = a_window(&mut desk);
+    let mut theirs = desk.enter();
+    let (lock, surface, cover) = lock_with(&mut theirs, &mut desk);
+
+    assert!(desk.shell.is_locked());
+
+    cover.ack_configure(theirs.heard.told_sizes[0].0);
+    surface.attach(Some(&theirs.buffer(1000, 800)), 0, 0);
+    surface.commit();
+    desk.talk(&mut theirs);
+    shown(&mut desk);
+    desk.talk(&mut theirs);
+    assert_eq!(theirs.heard.locks, [Locked::Covered]);
+    assert_eq!(desk.areas(), [WHOLE]);
+
+    let mut second = desk.enter();
+
+    lock_with(&mut second, &mut desk);
+    assert_eq!(second.heard.locks, [Locked::Finished]);
+
+    lock.unlock_and_destroy();
+    desk.talk(&mut theirs);
+    assert!(!desk.shell.is_locked());
+}
+
+#[test]
+fn a_locker_of_others_that_unlocks_too_soon_or_leaves_opens_nothing() {
+    let mut desk = Desk::new();
+    let mut ours = Locker::enters(&mut desk);
+    let mut theirs = desk.enter();
+    let (lock, ..) = lock_with(&mut theirs, &mut desk);
+
+    lock.unlock_and_destroy();
+    assert!(!desk.is_heard_by(&mut theirs));
+    drop(theirs);
+    desk.talk(&mut ours.program);
+    assert!(desk.shell.is_locked());
+    assert_eq!(ours.program.heard.locks, [Locked::Asked]);
+}

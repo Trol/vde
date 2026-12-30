@@ -5,6 +5,7 @@ mod idle;
 mod knobs;
 mod launcher;
 mod layer;
+mod locking;
 mod manners;
 mod pacing;
 mod parts;
@@ -144,6 +145,7 @@ struct Heard {
     windows: Vec<watcher::Told>,
     taken: Vec<capture::Taken>,
     idled: Vec<bool>,
+    locks: Vec<locking::Locked>,
     listed: Vec<ExtForeignToplevelHandleV1>,
 }
 

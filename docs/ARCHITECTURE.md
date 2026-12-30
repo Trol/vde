@@ -18,9 +18,10 @@ vde-dm                root: checks passwords, starts sessions
         ├── vde-wallpaper       replaceable
         ├── vde-panel           replaceable
         ├── vde-notifications   replaceable
-        └── vde-consent         replaceable
+        ├── vde-launcher        replaceable
+        ├── vde-consent         replaceable
+        └── vde-lock            replaceable
 
-vde-launcher, vde-lock          started when wanted
 vde-files, vde-settings         applications like any other
 ```
 
@@ -122,8 +123,15 @@ them. A click outside, another window or another console closes every menu, whet
 A part of the shell has no keys of its own, and its menus get them all the same. The toolkit gives each menu a
 surface of its own, so that none is cut off by the window it belongs to.
 
-**A crash never unlocks.** That the session is locked is known to the compositor and to the session, never
-only to `vde-lock`. While locked and without a lock screen, a blank one is shown *(open)*.
+**A crash never unlocks.** That the session is locked is known to the compositor, which then shows and hears nothing
+but the lock, and is kept beside the display's socket for the compositor that comes after it. `vde-lock` draws the lock and says
+when to open it. While it is gone the screens stay blank, and the one started in its place is asked at once. A session that
+nothing could unlock is not locked in the first place. Lockers of others are heard over `ext-session-lock-v1`, and
+where one of them dies `vde-lock` takes over.
+
+**A password is checked by `unix_chkpwd`**, the small helper of PAM that may read the passwords, so neither the lock nor
+anything it is built of has to. The session is locked by Super+L, by logind, before the machine sleeps and once the screens
+went dark.
 
 ## Crates
 

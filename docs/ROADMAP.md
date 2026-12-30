@@ -28,7 +28,6 @@ seen answer sooner goes first.
 - [M] The toolkit connects anew after the compositor is replaced, with the same windows and state.
 - [M] Where windows were, kept by the session and given to the next compositor.
 - [S] A lost Vulkan device built anew.
-- [M] A lock that no crash opens: `vde-lock`, and the compositor and session remembering it.
 - [S] A client that stops answering is told apart from one that is slow, and never holds up a frame.
 
 ## 3. Right colours, on time
@@ -50,7 +49,7 @@ seen answer sooner goes first.
 - [S] Networks where no NetworkManager runs.
 - [S] What is pinned to the panel put in another order by dragging it.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
-- [S] `ext-session-lock-v1`, for the lockers of others.
+- [S] The lock with the wallpaper behind it and a clock one sees from afar, and a finger or a card instead of a password.
 - [S] Programs that ask over D-Bus that the screens stay lit, as some browsers and games do.
 - [S] A window that asks to be seen and may not come to the front, told apart in the panel.
 - [S] Pointers that move, such as the one that waits, moving.

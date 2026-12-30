@@ -2,8 +2,10 @@ mod around;
 mod battery;
 mod bluetooth;
 mod brightness;
+mod clock;
 mod consent;
 mod drives;
+mod guard;
 mod leaving;
 mod missed;
 mod network;
@@ -18,8 +20,10 @@ pub use crate::{
     battery::{Battery, Power},
     bluetooth::{Bluetooth, Peer, Question, Radio, Sort, Told},
     brightness::Brightness,
+    clock::{Clock, Moment},
     consent::{Consent, Heard, Person, Reply},
     drives::{Drive, Drives, Make, OfADrive},
+    guard::{Guard, Guarded, Held},
     leaving::Leaving,
     missed::{Image, Missed, Notice, Notices, Said},
     network::{Link, Network},

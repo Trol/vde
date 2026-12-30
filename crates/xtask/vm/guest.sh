@@ -56,7 +56,7 @@ rm -f $root/etc/{fstab,crypttab,machine-id,shadow}
 mkdir -p $root/etc/systemd/{system,journald.conf.d}
 touch $root/etc/fstab
 echo 0123456789abcdef0123456789abcdef > $root/etc/machine-id
-echo 'root::1::::::' > $root/etc/shadow
+printf '%s::1::::::\n' root "$(getent passwd "$owner" | cut -d: -f1)" > $root/etc/shadow
 
 cat > $root/etc/pam.d/vde-vm << END
 account required pam_permit.so

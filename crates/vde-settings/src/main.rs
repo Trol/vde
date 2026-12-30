@@ -41,6 +41,7 @@ const AT_MOST: &str = "notifications.at-most";
 const SECONDS: &str = "notifications.seconds";
 const QUIET: &str = "notifications.quiet";
 const DARKENS: &str = "rest.darkens-after";
+const LOCKS: &str = "rest.locks";
 const LAYOUT: &str = "keyboard.layout";
 const VARIANT: &str = "keyboard.variant";
 const OPTIONS: &str = "keyboard.options";
@@ -175,6 +176,7 @@ impl SettingsApp {
             QUIET => settings.notifications.is_quiet = *said == Said::Yes(true),
             SECONDS => settings.notifications.seconds = whole(usual.notifications.seconds),
             DARKENS => settings.rest.darkens_after = whole(usual.rest.darkens_after),
+            LOCKS => settings.rest.locks = *said != Said::Yes(false),
             LAYOUT => settings.keyboard.layout = (!text.is_empty()).then(|| text.to_owned()),
             VARIANT => text.clone_into(&mut settings.keyboard.variant),
             OPTIONS => {
@@ -590,20 +592,36 @@ impl SettingsApp {
         })
     }
 
-    fn of_rest(&self) -> Field {
+    fn of_rest(&self) -> impl Iterator<Item = Field> {
+        let Rest {
+            darkens_after,
+            locks,
+        } = self.settings.rest;
+        let usual = Rest::default();
         let minutes = |count: u32| number(count, (0, 60), "min");
 
-        Field {
-            section: 4,
-            group: "Rest",
-            ..Field::new(
+        [
+            Field::new(
                 DARKENS,
                 "Dark after",
                 "How long nobody is here before the screens go dark. With 0 they stay lit",
-                minutes(self.settings.rest.darkens_after),
-                &minutes(Rest::default().darkens_after),
-            )
-        }
+                minutes(darkens_after),
+                &minutes(usual.darkens_after),
+            ),
+            Field::new(
+                LOCKS,
+                "Locked with it",
+                "The password is asked for once the screens were dark or the machine slept",
+                Control::switch(locks),
+                &Control::switch(usual.locks),
+            ),
+        ]
+        .into_iter()
+        .map(|field| Field {
+            section: 4,
+            group: "Rest",
+            ..field
+        })
     }
 
     fn of_the_keyboard(&self) -> impl Iterator<Item = Field> {
@@ -697,7 +715,7 @@ impl Book for SettingsApp {
             .chain(self.of_the_screens())
             .chain(self.of_the_colours())
             .chain(self.of_the_paces())
-            .chain([self.of_rest()])
+            .chain(self.of_rest())
             .chain(self.of_the_keyboard())
             .collect()
     }

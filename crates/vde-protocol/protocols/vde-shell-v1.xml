@@ -46,6 +46,22 @@
       <arg name="surface" type="object" interface="wl_surface"/>
       <arg name="output" type="object" interface="wl_output"/>
     </request>
+    <request name="get_lock">
+      <description summary="puts a surface over the whole of an output, shown only while the session is locked"/>
+      <arg name="id" type="new_id" interface="vde_shell_surface_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="output" type="object" interface="wl_output"/>
+    </request>
+    <request name="get_locker">
+      <description summary="becomes the part that lets the person back in">
+        While there is none the session is not locked when it is asked for. One that comes while the session is
+        locked by nobody who is left is asked at once.
+      </description>
+      <arg name="id" type="new_id" interface="vde_locker_v1"/>
+    </request>
+    <request name="lock">
+      <description summary="locks the session, and asks the locker to let the person back in"/>
+    </request>
     <enum name="way">
       <description summary="how a program is chosen"/>
       <entry name="search" value="0" summary="by typing its name into an overlay"/>
@@ -105,6 +121,23 @@
     </event>
     <event name="closed">
       <description summary="says the output is gone and the surface with it"/>
+    </event>
+  </interface>
+  <interface name="vde_locker_v1" version="1">
+    <description summary="the part that lets the person back in">
+      The session stays locked, and nothing of it is seen, when the part goes away.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="is asked no more"/>
+    </request>
+    <request name="unlock">
+      <description summary="says that the person is who they say, and closes the surfaces of the lock"/>
+    </request>
+    <event name="asked">
+      <description summary="says that the session was locked, and asks for a surface on each output"/>
+    </event>
+    <event name="locked">
+      <description summary="says that every output shows nothing but the lock by now"/>
     </event>
   </interface>
   <interface name="vde_launcher_v1" version="1">

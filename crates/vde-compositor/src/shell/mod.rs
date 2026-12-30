@@ -9,6 +9,7 @@ mod idle;
 mod knobs;
 mod launcher;
 mod layer;
+mod locking;
 mod manners;
 mod pacing;
 mod parts;
@@ -54,6 +55,7 @@ use wayland_protocols::{
             ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
         },
         image_copy_capture::v1::server::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1,
+        session_lock::v1::server::ext_session_lock_manager_v1::ExtSessionLockManagerV1,
     },
     wp::{
         alpha_modifier::v1::server::wp_alpha_modifier_v1::WpAlphaModifierV1,
@@ -101,6 +103,7 @@ use self::{
     drawn::{Advised, Assembled},
     idle::Idle,
     launcher::Launchers,
+    locking::Locking,
     manners::Tokens,
     parts::{Layer, ShellPart},
     pointers::Pointers,
@@ -148,6 +151,7 @@ offered_as_they_are!(
     ExtDataControlManagerV1,
     ExtForeignToplevelImageCaptureSourceManagerV1,
     ExtIdleNotifierV1,
+    ExtSessionLockManagerV1,
     ExtImageCopyCaptureManagerV1,
     ExtOutputImageCaptureSourceManagerV1,
     WlCompositor,
@@ -214,6 +218,7 @@ pub struct Shell {
     last_serial: u32,
     now: Duration,
     idle: Idle,
+    locking: Locking,
     is_stale: bool,
     stale: Stale,
     advised: Vec<Advised>,
@@ -244,6 +249,7 @@ impl Shell {
         const PARTS: u32 = 1;
         const IDLE: u32 = 2;
         const INHIBITS: u32 = 1;
+        const LOCKS: u32 = 1;
 
         handle.create_global::<Self, WlCompositor, ()>(COMPOSITOR, ());
         handle.create_global::<Self, WlSubcompositor, ()>(SUBCOMPOSITOR, ());
@@ -272,6 +278,7 @@ impl Shell {
 
         handle.create_global::<Self, VdeShellV1, ()>(PARTS, ());
         handle.create_global::<Self, ExtIdleNotifierV1, ()>(IDLE, ());
+        handle.create_global::<Self, ExtSessionLockManagerV1, ()>(LOCKS, ());
         handle.create_global::<Self, ZwpIdleInhibitManagerV1, ()>(INHIBITS, ());
         handle.create_global::<Self, ZwlrLayerShellV1, ()>(LAYERS, ());
         handle.create_global::<Self, ExtImageCopyCaptureManagerV1, ()>(CAPTURES, ());
@@ -312,6 +319,7 @@ impl Shell {
             last_serial: 0,
             now: Duration::ZERO,
             idle: Idle::default(),
+            locking: Locking::default(),
             is_stale: false,
             stale: Stale::Nowhere,
             advised: Vec::new(),
@@ -413,6 +421,11 @@ impl Shell {
 
     fn placed(&self) -> Vec<Placed> {
         let mut placed = Vec::new();
+
+        if self.is_locked() {
+            self.place_parts(Layer::Lock, &mut placed);
+            return placed;
+        }
 
         self.place_parts(Layer::Ground, &mut placed);
         self.place_parts(Layer::Below, &mut placed);

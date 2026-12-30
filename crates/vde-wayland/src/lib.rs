@@ -5,6 +5,7 @@ mod clerk;
 mod compositor;
 mod error;
 mod event;
+mod gate;
 mod given;
 mod keyboard;
 mod knobs;
@@ -30,6 +31,7 @@ pub use crate::{
     compositor::{Compositor, Need, Protocol},
     error::{Error, Result},
     event::{Can, Clipboard, Configured, Event, Pointed, PointerButton, Sides, States, Touched},
+    gate::{Gate, Gated, Latch},
     given::Files,
     keyboard::{Keyboard, SetTo},
     knobs::{Knob, Knobs},

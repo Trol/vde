@@ -26,6 +26,7 @@ pub enum Place {
     Wallpaper,
     Overlay,
     Notices,
+    Lock,
     NoneYet,
 }
 
@@ -155,6 +156,7 @@ impl Place {
             Self::Wallpaper => Ok(Some(Station::Wallpaper)),
             Self::Overlay => Ok(Some(Station::Overlay)),
             Self::Notices => Ok(Some(Station::Notices)),
+            Self::Lock => Ok(Some(Station::Lock)),
             Self::NoneYet => Err(Error::NoPlaceYet { title: app.title() }),
         }
     }
@@ -213,7 +215,9 @@ pub fn run<A: App>(app: A) -> Result<()> {
     Ready::new()?.show(app, station, None)
 }
 
-pub fn run_on_every_screen<A: App + 'static>(made: fn() -> A) -> Result<()> {
+pub fn run_on_every_screen<A: App + 'static>(
+    made: impl Fn() -> A + Clone + Send + 'static,
+) -> Result<()> {
     let settings = Settings::load()?;
     let wire = reached()?;
     let screens = wire.screens()?;
@@ -221,6 +225,7 @@ pub fn run_on_every_screen<A: App + 'static>(made: fn() -> A) -> Result<()> {
 
     for screen in screens {
         let (wire, settings, ends) = (wire.clone(), settings.clone(), ends.clone());
+        let made = made.clone();
 
         thread::spawn(move || {
             let app = made();

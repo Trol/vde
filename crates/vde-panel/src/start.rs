@@ -330,6 +330,7 @@ impl Start {
             [Element::text(person), Element::Spread]
                 .into_iter()
                 .chain(settings)
+                .chain([Element::icon(Icon::Lock, Some(Message::Lock)).told("Lock")])
                 .chain(ends)
                 .collect(),
         )

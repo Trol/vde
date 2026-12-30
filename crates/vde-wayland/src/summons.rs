@@ -77,6 +77,11 @@ impl Bell {
         let _ = self.connection.flush();
     }
 
+    pub fn lock(&self) {
+        self.shell.lock();
+        let _ = self.connection.flush();
+    }
+
     pub fn leave(&self) {
         self.shell.leave();
         let _ = self.connection.flush();

@@ -44,8 +44,19 @@ impl Idle {
         self.since(notice.heeds_what_is_shown).max(notice.since) + notice.after
     }
 
-    fn rests_from(&self) -> Option<Duration> {
-        Some(self.since(true) + self.rests_after?)
+    fn rests_from(&self, is_locked: bool) -> Option<Duration> {
+        const ONCE_LOCKED: Duration = Duration::from_secs(60);
+
+        let after = self.rests_after?;
+
+        Some(
+            self.since(true)
+                + if is_locked {
+                    after.min(ONCE_LOCKED)
+                } else {
+                    after
+                },
+        )
     }
 }
 
@@ -65,7 +76,11 @@ impl Shell {
     }
 
     pub fn is_at_rest(&self) -> bool {
-        !self.idle.is_kept_awake && self.idle.rests_from().is_some_and(|from| from <= self.now)
+        !self.idle.is_kept_awake
+            && self
+                .idle
+                .rests_from(self.is_locked())
+                .is_some_and(|from| from <= self.now)
     }
 
     pub(super) fn grow_idle(&mut self) {
@@ -110,7 +125,7 @@ impl Shell {
             .map(|notice| self.idle.due(notice))
             .chain(
                 self.idle
-                    .rests_from()
+                    .rests_from(self.is_locked())
                     .filter(|from| !is_kept_awake && *from > self.now),
             )
             .min()
