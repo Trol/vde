@@ -55,6 +55,7 @@ clap = {
 drm = { version = "0.15.0", default-features = false }
 evdev = { version = "0.13.2", default-features = false }
 futures-core = { version = "0.3.31", default-features = false, features = ["std"] }
+kbvm = { version = "0.2.0", default-features = false }
 rustix = {
     version = "1.1.7",
     default-features = false,

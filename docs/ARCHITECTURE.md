@@ -63,6 +63,10 @@ a small client while the toolkit opens no windows.
 **What a program hands over is never trusted.** Its shared memory is read, not mapped, so memory it takes back
 is an error and no fault. A program that breaks the protocol is cut off alone.
 
+**Keys go to one program**, that of the highest window, and to nobody while another console is shown. What was
+copied is offered to that program alone, and only it can copy. Its text goes from one program to the other
+without passing through the compositor.
+
 **A crash never unlocks.** That the session is locked is known to the compositor and to the session, never
 only to `vde-lock`. While locked and without a lock screen, a blank one is shown *(open)*.
 
@@ -120,6 +124,9 @@ table or a cursor of another desktop among it, is cleared when a card is taken.
 **What programs show is kept by each card for itself**, and drawn in the working space as everything else is.
 The state of windows, `Shell`, knows of no GPU, and is tested by a client in the same process.
 
+**The pointer is drawn as a window is**, last and by VDE itself until the program below it brings a picture of
+its own, so there is one to see where no program runs.
+
 **A frame is two passes.** Quads are laid over each other in light, in an image of half floats, and then the
 whole is corrected for the display. Mixing colours after they are encoded would give wrong ones.
 
@@ -160,6 +167,7 @@ Pure Rust, and few. What was chosen:
 - **`wayland-server`** and **`wayland-client`**, with their Rust backend: the wire format and nothing above it.
   libwayland is not linked.
 - **`drm`** and **`evdev`**: the kernel's own interfaces, without libdrm or libinput.
+- **`kbvm`** reads the machine's XKB layouts and says what a key does, without libxkbcommon.
 - **`zbus`** speaks to logind, without libdbus or libsystemd.
 - **`rustix`** for system calls and **`signal-hook`** for signals, both behind safe APIs.
 

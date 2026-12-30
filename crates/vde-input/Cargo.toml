@@ -9,6 +9,7 @@ doctest = false
 
 [dependencies]
 evdev.workspace = true
+kbvm.workspace = true
 thiserror.workspace = true
 
 [lints]

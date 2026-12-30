@@ -23,7 +23,7 @@ enum Purpose {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum News<'a> {
-    Press(&'a str),
+    Press(&'static [&'static str]),
     Failed(&'a str),
     Done,
     Else,
@@ -36,10 +36,20 @@ impl<'a> News<'a> {
         };
 
         match said.split_once(' ') {
-            Some(("press", what)) => Self::Press(match what {
-                "console" => r#"{"type":"qcode","data":"f2"}"#,
-                _ => r#"{"type":"qcode","data":"backspace"}"#,
-            }),
+            Some(("press", "console")) => Self::Press(&[
+                r#"{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"ctrl"},{"type":"qcode","data":"alt"},{"type":"qcode","data":"f2"}]}}"#,
+            ]),
+            Some(("press", "leave")) => Self::Press(&[
+                r#"{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"ctrl"},{"type":"qcode","data":"alt"},{"type":"qcode","data":"backspace"}]}}"#,
+            ]),
+            Some(("press", "letter")) => Self::Press(&[
+                r#"{"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":"a"}]}}"#,
+            ]),
+            Some(("press", "mouse")) => Self::Press(&[
+                r#"{"execute":"input-send-event","arguments":{"events":[{"type":"abs","data":{"axis":"x","value":16384}},{"type":"abs","data":{"axis":"y","value":16384}}]}}"#,
+                r#"{"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"button":"left","down":true}}]}}"#,
+                r#"{"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"button":"left","down":false}}]}}"#,
+            ]),
             Some(("FAILED", check)) => Self::Failed(check.trim_start()),
             None if said == "done" => Self::Done,
             _ => Self::Else,
@@ -124,7 +134,7 @@ pub fn tested() -> Result<()> {
         println!("{line}");
 
         match News::of(&line) {
-            News::Press(key) => machine.press(key)?,
+            News::Press(commands) => machine.press(commands)?,
             News::Failed(check) => {
                 return Err(Error::CheckFailed {
                     check: check.to_owned(),
@@ -213,9 +223,8 @@ impl Machine {
         })
     }
 
-    fn press(&self, key: &str) -> Result<()> {
-        const CONTROL: &str = r#"{"type":"qcode","data":"ctrl"}"#;
-        const ALT: &str = r#"{"type":"qcode","data":"alt"}"#;
+    fn press(&self, commands: &[&str]) -> Result<()> {
+        const HELLO: &str = r#"{"execute":"qmp_capabilities"}"#;
 
         let pressed = || {
             let mut keys = UnixStream::connect(self.folder.0.join(KEYS_SOCKET))?;
@@ -223,12 +232,7 @@ impl Machine {
 
             answers.next().transpose()?;
 
-            for command in [
-                r#"{"execute":"qmp_capabilities"}"#.to_owned(),
-                format!(
-                    r#"{{"execute":"send-key","arguments":{{"keys":[{CONTROL},{ALT},{key}]}}}}"#
-                ),
-            ] {
+            for command in [HELLO].iter().chain(commands) {
                 writeln!(keys, "{command}")?;
                 answers.next().transpose()?;
             }
@@ -340,9 +344,11 @@ mod tests {
         assert_eq!(News::of("vm: ok      the screen is lit"), News::Else);
         assert_eq!(News::of("done"), News::Else);
 
-        assert!(matches!(News::of("vm: press console"), News::Press(key) if key.contains("f2")));
-        assert!(
-            matches!(News::of("vm: press leave"), News::Press(key) if key.contains("backspace"))
-        );
+        let is_pressed = |line, key| matches!(News::of(line), News::Press(commands) if commands[0].contains(key));
+
+        assert!(is_pressed("vm: press console", "f2"));
+        assert!(is_pressed("vm: press leave", "backspace"));
+        assert!(is_pressed("vm: press mouse", "abs"));
+        assert_eq!(News::of("vm: press nothing"), News::Else);
     }
 }

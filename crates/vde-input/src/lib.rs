@@ -1,13 +1,17 @@
+mod device;
 mod error;
-mod keyboard;
+mod keys;
+mod shortcut;
 
 use std::{fs, path::PathBuf};
 
-use evdev::{AbsoluteAxisCode, Device, KeyCode, PropType, RelativeAxisCode};
+use evdev::{AbsoluteAxisCode, KeyCode, PropType, RelativeAxisCode};
 
 pub use crate::{
+    device::{Device, Input},
     error::{Error, Result},
-    keyboard::{Command, Keyboard},
+    keys::{Change, Keys, Modifiers},
+    shortcut::{Command, Shortcuts},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +20,7 @@ pub enum Kind {
     Mouse,
     Touchpad,
     Touchscreen,
+    Pointer,
     Other,
 }
 
@@ -31,12 +36,13 @@ struct Traits {
     types_letters: bool,
     moves_by_steps: bool,
     knows_positions: bool,
+    points_at_places: bool,
     is_a_screen: bool,
     clicks: bool,
 }
 
 impl Traits {
-    fn of(device: &Device) -> Self {
+    fn of(device: &evdev::Device) -> Self {
         let has_key = |key| {
             device
                 .supported_keys()
@@ -51,6 +57,9 @@ impl Traits {
             knows_positions: device
                 .supported_absolute_axes()
                 .is_some_and(|axes| axes.contains(AbsoluteAxisCode::ABS_MT_POSITION_X)),
+            points_at_places: device
+                .supported_absolute_axes()
+                .is_some_and(|axes| axes.contains(AbsoluteAxisCode::ABS_X)),
             is_a_screen: device.properties().contains(PropType::DIRECT),
             clicks: has_key(KeyCode::BTN_LEFT),
         }
@@ -63,6 +72,8 @@ impl Traits {
             Kind::Touchpad
         } else if self.moves_by_steps && self.clicks {
             Kind::Mouse
+        } else if self.points_at_places && self.clicks {
+            Kind::Pointer
         } else if self.types_letters {
             Kind::Keyboard
         } else {
@@ -123,6 +134,11 @@ mod tests {
             clicks: true,
             ..Traits::default()
         };
+        let pointer = Traits {
+            points_at_places: true,
+            clicks: true,
+            ..Traits::default()
+        };
         let keyboard = Traits {
             types_letters: true,
             ..Traits::default()
@@ -131,6 +147,7 @@ mod tests {
         assert_eq!(touchpad.kind(), Kind::Touchpad);
         assert_eq!(touchscreen.kind(), Kind::Touchscreen);
         assert_eq!(mouse.kind(), Kind::Mouse);
+        assert_eq!(pointer.kind(), Kind::Pointer);
         assert_eq!(keyboard.kind(), Kind::Keyboard);
         assert_eq!(Traits::default().kind(), Kind::Other);
     }

@@ -1,5 +1,6 @@
 use std::{
     fs::File,
+    io::{Read, Write},
     os::{
         fd::{AsFd, OwnedFd},
         unix::{fs::FileExt, net::UnixStream},
@@ -9,15 +10,25 @@ use std::{
 };
 
 use rustix::fs::{MemfdFlags, memfd_create};
-use vde_core::{Rect, Size};
+use vde_core::{Point, Rect, Size};
+use vde_input::{Input, Keys};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
+    event_created_child,
     protocol::{
         wl_buffer::{self, WlBuffer},
         wl_callback::{self, WlCallback},
         wl_compositor::WlCompositor,
+        wl_data_device::{self, WlDataDevice},
+        wl_data_device_manager::WlDataDeviceManager,
+        wl_data_offer::{self, WlDataOffer},
+        wl_data_source::{self, WlDataSource},
+        wl_keyboard::{self, KeyState, WlKeyboard},
         wl_output::{self, WlOutput},
+        wl_pointer::{self, ButtonState, WlPointer},
+        wl_region::WlRegion,
         wl_registry::{self, WlRegistry},
+        wl_seat::WlSeat,
         wl_shm::{Format, WlShm},
         wl_shm_pool::WlShmPool,
         wl_subcompositor::WlSubcompositor,
@@ -27,14 +38,18 @@ use wayland_client::{
 };
 use wayland_protocols::xdg::shell::client::{
     xdg_surface::{self, XdgSurface},
-    xdg_toplevel::{self, State, XdgToplevel},
+    xdg_toplevel::{self, ResizeEdge, State, XdgToplevel},
     xdg_wm_base::XdgWmBase,
 };
 use wayland_server::{Display, backend::ClientData};
 
-use super::{Placed, Shell, Shown, answer};
+use super::{Look, Placed, Shell, Shown, answer};
 
 const PIXEL: [u8; 4] = [1, 2, 3, 4];
+const LEFT: u16 = 0x110;
+const LETTER: u16 = 30;
+const SHIFT: u16 = 42;
+const TEXT: &str = "text/plain";
 
 type Breaks = fn(&Program);
 
@@ -50,6 +65,29 @@ struct Heard {
     released: usize,
     done: Vec<u32>,
     screens: Vec<String>,
+    keymap: Option<(OwnedFd, u32)>,
+    typed: Vec<Typed>,
+    pointed: Vec<Pointed>,
+    offered: Vec<String>,
+    copied: Option<WlDataOffer>,
+    is_cancelled: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Typed {
+    Enter,
+    Leave,
+    Key { code: u32, is_pressed: bool },
+    Modifiers { pressed: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pointed {
+    Enter { x: f64, y: f64 },
+    Leave,
+    Motion { x: f64, y: f64 },
+    Button { code: u32, is_pressed: bool },
+    Turned { by: i32 },
 }
 
 struct Desk {
@@ -74,7 +112,7 @@ struct Pane {
 impl Desk {
     fn new() -> Self {
         let display = Display::new().unwrap();
-        let mut shell = Shell::new(display.handle());
+        let mut shell = Shell::new(display.handle(), Keys::of(Some("us"), "", &[])).unwrap();
 
         shell.show_on(vec![Shown {
             name: "DP-1".to_owned(),
@@ -133,6 +171,31 @@ impl Desk {
         }
 
         program.fault().is_none()
+    }
+
+    fn point_at(&mut self, x: i32, y: i32) {
+        self.hear(Input::PointedAt {
+            across: f64::from(x) / 1000.0,
+            down: f64::from(y) / 800.0,
+        });
+    }
+
+    fn press(&mut self, code: u16) {
+        self.hear(Input::Button {
+            code,
+            is_pressed: true,
+        });
+    }
+
+    fn release(&mut self, code: u16) {
+        self.hear(Input::Button {
+            code,
+            is_pressed: false,
+        });
+    }
+
+    fn hear(&mut self, input: Input) {
+        self.shell.hear(input, Duration::from_millis(7));
     }
 
     fn sizes(&self) -> Vec<(i32, i32)> {
@@ -202,6 +265,22 @@ impl Program {
             &self.handle,
             (),
         )
+    }
+
+    fn seat(&self) -> (WlKeyboard, WlPointer) {
+        let seat: WlSeat = self.global();
+
+        (
+            seat.get_keyboard(&self.handle, ()),
+            seat.get_pointer(&self.handle, ()),
+        )
+    }
+
+    fn clipboard(&self) -> (WlDataDeviceManager, WlDataDevice) {
+        let manager: WlDataDeviceManager = self.global();
+        let device = manager.get_data_device(&self.global(), &self.handle, ());
+
+        (manager, device)
     }
 
     fn pane(&self) -> Pane {
@@ -356,7 +435,124 @@ impl Dispatch<WlOutput, ()> for Heard {
     }
 }
 
+impl Dispatch<WlKeyboard, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &WlKeyboard,
+        event: wl_keyboard::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        heard.typed.push(match event {
+            wl_keyboard::Event::Keymap { fd, size, .. } => {
+                heard.keymap = Some((fd, size));
+                return;
+            }
+            wl_keyboard::Event::Enter { .. } => Typed::Enter,
+            wl_keyboard::Event::Leave { .. } => Typed::Leave,
+            wl_keyboard::Event::Key { key, state, .. } => Typed::Key {
+                code: key,
+                is_pressed: state == WEnum::Value(KeyState::Pressed),
+            },
+            wl_keyboard::Event::Modifiers { mods_depressed, .. } => Typed::Modifiers {
+                pressed: mods_depressed,
+            },
+            _ => return,
+        });
+    }
+}
+
+impl Dispatch<WlPointer, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &WlPointer,
+        event: wl_pointer::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        heard.pointed.push(match event {
+            wl_pointer::Event::Enter {
+                surface_x: x,
+                surface_y: y,
+                ..
+            } => Pointed::Enter { x, y },
+            wl_pointer::Event::Leave { .. } => Pointed::Leave,
+            wl_pointer::Event::Motion {
+                surface_x: x,
+                surface_y: y,
+                ..
+            } => Pointed::Motion { x, y },
+            wl_pointer::Event::Button { button, state, .. } => Pointed::Button {
+                code: button,
+                is_pressed: state == WEnum::Value(ButtonState::Pressed),
+            },
+            wl_pointer::Event::AxisValue120 { value120, .. } => Pointed::Turned { by: value120 },
+            _ => return,
+        });
+    }
+}
+
+impl Dispatch<WlDataDevice, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &WlDataDevice,
+        event: wl_data_device::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_data_device::Event::DataOffer { .. } => heard.offered.clear(),
+            wl_data_device::Event::Selection { id } => heard.copied = id,
+            _ => {}
+        }
+    }
+
+    event_created_child!(Self, WlDataDevice, [
+        wl_data_device::EVT_DATA_OFFER_OPCODE => (WlDataOffer, ()),
+    ]);
+}
+
+impl Dispatch<WlDataOffer, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &WlDataOffer,
+        event: wl_data_offer::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_data_offer::Event::Offer { mime_type } = event {
+            heard.offered.push(mime_type);
+        }
+    }
+}
+
+impl Dispatch<WlDataSource, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &WlDataSource,
+        event: wl_data_source::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_data_source::Event::Send { mime_type, fd } => {
+                File::from(fd).write_all(mime_type.as_bytes()).unwrap();
+            }
+            wl_data_source::Event::Cancelled => heard.is_cancelled = true,
+            _ => {}
+        }
+    }
+}
+
 delegate_noop!(Heard: WlCompositor);
+delegate_noop!(Heard: WlRegion);
+delegate_noop!(Heard: WlDataDeviceManager);
+delegate_noop!(Heard: ignore WlSeat);
 delegate_noop!(Heard: WlSubcompositor);
 delegate_noop!(Heard: WlSubsurface);
 delegate_noop!(Heard: WlShmPool);
@@ -383,7 +579,7 @@ fn a_window_is_told_its_state_and_then_shown_in_the_middle() {
         program.heard.configured[1..],
         [(200, 100, vec![State::Activated])]
     );
-    assert!(desk.shell.was_stale());
+    assert!(desk.shell.was_stale(Duration::ZERO));
 }
 
 #[test]
@@ -660,4 +856,355 @@ fn a_screen_is_told_and_its_loss_too() {
             .iter()
             .any(|(_, interface, _)| interface == WlOutput::interface().name)
     );
+}
+
+#[test]
+fn keys_go_to_the_highest_window_and_follow_it() {
+    let mut desk = Desk::new();
+    let mut first = desk.enter();
+    let mut second = desk.enter();
+    let _keys = (first.seat(), second.seat());
+    let _first = first.opened(&mut desk, 100, 100);
+
+    assert_eq!(
+        first.heard.typed,
+        [Typed::Enter, Typed::Modifiers { pressed: 0 }]
+    );
+
+    for code in [SHIFT, LETTER] {
+        desk.hear(Input::Key {
+            code,
+            is_pressed: true,
+        });
+    }
+
+    desk.talk(&mut first);
+    assert_eq!(
+        first.heard.typed[2..],
+        [
+            Typed::Key {
+                code: SHIFT.into(),
+                is_pressed: true
+            },
+            Typed::Modifiers { pressed: 1 },
+            Typed::Key {
+                code: LETTER.into(),
+                is_pressed: true
+            },
+        ]
+    );
+    assert_eq!(second.heard.typed, []);
+
+    let over = second.opened(&mut desk, 50, 50);
+
+    desk.talk(&mut first);
+    assert_eq!(first.heard.typed.last(), Some(&Typed::Leave));
+    assert_eq!(
+        second.heard.typed,
+        [Typed::Enter, Typed::Modifiers { pressed: 1 }]
+    );
+
+    over.toplevel.destroy();
+    desk.talk(&mut second);
+    desk.talk(&mut first);
+    assert_eq!(first.heard.typed[6], Typed::Enter);
+}
+
+#[test]
+fn the_keymap_is_one_a_program_reads_and_cannot_change() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let _keys = program.seat();
+
+    desk.talk(&mut program);
+
+    let (keymap, size) = program.heard.keymap.take().unwrap();
+    let keymap = File::from(keymap);
+    let mut text = vec![0; size as usize];
+
+    keymap.read_exact_at(&mut text, 0).unwrap();
+
+    assert!(text.starts_with(b"xkb_keymap"));
+    assert_eq!(text.last(), Some(&0));
+    assert!(keymap.write_all_at(&[0], 0).is_err());
+    assert!(keymap.set_len(0).is_err());
+}
+
+#[test]
+fn no_key_stays_held_while_the_session_sleeps() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let _keys = program.seat();
+    let _pane = program.opened(&mut desk, 100, 100);
+
+    desk.hear(Input::Key {
+        code: LETTER,
+        is_pressed: true,
+    });
+    desk.shell.sleep();
+    desk.talk(&mut program);
+
+    assert_eq!(
+        program.heard.typed[3..],
+        [
+            Typed::Key {
+                code: LETTER.into(),
+                is_pressed: false
+            },
+            Typed::Leave
+        ]
+    );
+
+    desk.shell.wake();
+    desk.talk(&mut program);
+    assert_eq!(program.heard.typed[5], Typed::Enter);
+}
+
+#[test]
+fn the_pointer_is_told_where_it_is_in_the_window_below_it() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let _pointer = program.seat();
+    let _pane = program.opened(&mut desk, 200, 100);
+
+    assert_eq!(desk.shell.pointer(), None);
+
+    desk.point_at(410, 360);
+    desk.point_at(420, 370);
+    desk.hear(Input::Scrolled { right: 0, down: 30 });
+    desk.point_at(10, 10);
+    desk.talk(&mut program);
+
+    assert_eq!(
+        program.heard.pointed,
+        [
+            Pointed::Enter { x: 10.0, y: 10.0 },
+            Pointed::Motion { x: 10.0, y: 10.0 },
+            Pointed::Motion { x: 20.0, y: 20.0 },
+            Pointed::Turned { by: 30 },
+            Pointed::Leave,
+        ]
+    );
+    assert_eq!(desk.shell.pointer().unwrap().at, Point { x: 10, y: 10 });
+
+    desk.hear(Input::Moved {
+        right: -5000.0,
+        down: 5000.0,
+    });
+    assert_eq!(desk.shell.pointer().unwrap().at, Point { x: 0, y: 799 });
+}
+
+#[test]
+fn a_held_button_keeps_the_pointer_with_its_window() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let _pointer = program.seat();
+    let _pane = program.opened(&mut desk, 200, 100);
+
+    desk.point_at(410, 360);
+    desk.press(LEFT);
+    desk.point_at(300, 360);
+    desk.release(LEFT);
+    desk.talk(&mut program);
+
+    assert_eq!(
+        program.heard.pointed[2..],
+        [
+            Pointed::Button {
+                code: LEFT.into(),
+                is_pressed: true
+            },
+            Pointed::Motion { x: -100.0, y: 10.0 },
+            Pointed::Button {
+                code: LEFT.into(),
+                is_pressed: false
+            },
+            Pointed::Leave,
+        ]
+    );
+}
+
+#[test]
+fn a_click_raises_the_window_below_it() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let _lower = program.opened(&mut desk, 300, 300);
+    let _upper = program.opened(&mut desk, 100, 100);
+
+    assert_eq!(desk.sizes(), [(300, 300), (100, 100)]);
+
+    let lower = desk.areas()[0].origin;
+
+    desk.point_at(lower.x + 2, lower.y + 2);
+    desk.press(LEFT);
+
+    assert_eq!(desk.sizes(), [(100, 100), (300, 300)]);
+}
+
+#[test]
+fn a_window_is_not_touched_where_it_says_so() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let _pointer = program.seat();
+    let pane = program.opened(&mut desk, 200, 100);
+    let region = program
+        .global::<WlCompositor>()
+        .create_region(&program.handle, ());
+
+    region.add(0, 0, 200, 100);
+    region.subtract(0, 0, 50, 50);
+    pane.surface.set_input_region(Some(&region));
+    region.destroy();
+    pane.surface.commit();
+    desk.talk(&mut program);
+
+    desk.point_at(410, 360);
+    desk.talk(&mut program);
+    assert_eq!(program.heard.pointed, []);
+
+    desk.point_at(460, 360);
+    desk.talk(&mut program);
+    assert_eq!(
+        program.heard.pointed[0],
+        Pointed::Enter { x: 60.0, y: 10.0 }
+    );
+}
+
+#[test]
+fn a_window_is_moved_by_the_pointer_until_the_button_is_released() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let _pointer = program.seat();
+    let pane = program.opened(&mut desk, 200, 100);
+    let seat: WlSeat = program.global();
+
+    pane.toplevel._move(&seat, 0);
+    desk.talk(&mut program);
+    desk.point_at(410, 360);
+    assert_eq!(desk.areas(), [Rect::new(400, 350, 200, 100)]);
+
+    desk.press(LEFT);
+    pane.toplevel._move(&seat, 0);
+    desk.talk(&mut program);
+    desk.point_at(310, 380);
+    assert_eq!(desk.areas(), [Rect::new(300, 370, 200, 100)]);
+
+    desk.release(LEFT);
+    desk.point_at(10, 10);
+    assert_eq!(desk.areas(), [Rect::new(300, 370, 200, 100)]);
+}
+
+#[test]
+fn a_window_resized_at_its_left_keeps_its_right_side_in_place() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let _pointer = program.seat();
+    let pane = program.opened(&mut desk, 200, 100);
+
+    pane.toplevel.set_min_size(150, 0);
+    desk.point_at(401, 351);
+    desk.press(LEFT);
+    pane.toplevel
+        .resize(&program.global(), 0, ResizeEdge::TopLeft);
+    desk.talk(&mut program);
+    desk.point_at(351, 341);
+    desk.talk(&mut program);
+
+    assert_eq!(
+        program.heard.configured.last(),
+        Some(&(250, 110, vec![State::Activated, State::Resizing]))
+    );
+
+    program.show(&pane, 240, 110);
+    desk.talk(&mut program);
+    assert_eq!(desk.areas(), [Rect::new(360, 340, 240, 110)]);
+
+    desk.point_at(700, 351);
+    desk.release(LEFT);
+    desk.talk(&mut program);
+    assert_eq!(
+        program.heard.configured.last(),
+        Some(&(150, 100, vec![State::Activated]))
+    );
+
+    program.show(&pane, 150, 100);
+    desk.talk(&mut program);
+    assert_eq!(desk.areas(), [Rect::new(450, 350, 150, 100)]);
+
+    program.show(&pane, 170, 100);
+    desk.talk(&mut program);
+    assert_eq!(desk.areas(), [Rect::new(450, 350, 170, 100)]);
+}
+
+#[test]
+fn the_pointer_looks_as_the_program_below_it_wants() {
+    let mut desk = Desk::new();
+    let mut program = desk.enter();
+    let (_, pointer) = program.seat();
+    let _pane = program.opened(&mut desk, 200, 100);
+    let look = program.surface();
+
+    pointer.set_cursor(0, Some(&look), 3, 4);
+    desk.talk(&mut program);
+    desk.point_at(410, 360);
+    assert_eq!(desk.shell.pointer().unwrap().look, Look::Arrow);
+
+    pointer.set_cursor(0, Some(&look), 3, 4);
+    desk.talk(&mut program);
+    assert!(matches!(
+        desk.shell.pointer().unwrap().look,
+        Look::Surface {
+            tip: Point { x: 3, y: 4 },
+            ..
+        }
+    ));
+
+    pointer.set_cursor(0, None, 0, 0);
+    desk.talk(&mut program);
+    assert_eq!(desk.shell.pointer().unwrap().look, Look::Nothing);
+
+    drop((program, pointer, look, _pane));
+    desk.display.dispatch_clients(&mut desk.shell).unwrap();
+    assert_eq!(desk.shell.pointer().unwrap().look, Look::Arrow);
+}
+
+#[test]
+fn what_one_program_copied_another_pastes() {
+    let mut desk = Desk::new();
+    let mut copies = desk.enter();
+    let mut pastes = desk.enter();
+    let (manager, device) = copies.clipboard();
+    let (others, other) = pastes.clipboard();
+    let _copies = copies.opened(&mut desk, 100, 100);
+
+    let ignored = others.create_data_source(&pastes.handle, ());
+    other.set_selection(Some(&ignored), 0);
+    desk.talk(&mut pastes);
+    assert!(pastes.heard.is_cancelled);
+
+    let source = manager.create_data_source(&copies.handle, ());
+    source.offer(TEXT.to_owned());
+    device.set_selection(Some(&source), 0);
+    desk.talk(&mut copies);
+    assert!(pastes.heard.copied.is_none());
+
+    let _pastes = pastes.opened(&mut desk, 100, 100);
+    assert_eq!(pastes.heard.offered, [TEXT]);
+
+    let (mut read, write) = std::io::pipe().unwrap();
+    let offer = pastes.heard.copied.clone().unwrap();
+
+    offer.receive(TEXT.to_owned(), write.as_fd());
+    desk.talk(&mut pastes);
+    drop(write);
+    desk.talk(&mut copies);
+
+    let mut pasted = String::new();
+
+    read.read_to_string(&mut pasted).unwrap();
+    assert_eq!(pasted, TEXT);
+
+    drop((copies, manager, device, source, _copies));
+    desk.talk(&mut pastes);
+    assert!(pastes.heard.copied.is_none());
 }

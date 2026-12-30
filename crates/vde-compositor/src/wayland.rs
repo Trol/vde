@@ -7,6 +7,7 @@ use std::{
     sync::Arc,
 };
 
+use vde_input::Keys;
 use wayland_server::{Display, backend::ClientData};
 
 use crate::{
@@ -25,7 +26,7 @@ pub struct Wayland {
 }
 
 impl Wayland {
-    pub fn over(door: OwnedFd) -> Result<Self> {
+    pub fn over(door: OwnedFd, keys: Keys) -> Result<Self> {
         let door = UnixListener::from(door);
         let display = Display::new().map_err(|source| Error::NoDisplay { source })?;
 
@@ -33,7 +34,7 @@ impl Wayland {
             .map_err(|source| Error::Clients { source })?;
 
         Ok(Self {
-            shell: Shell::new(display.handle()),
+            shell: Shell::new(display.handle(), keys).map_err(|source| Error::Keymap { source })?,
             display,
             door,
         })

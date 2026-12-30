@@ -78,6 +78,10 @@ has_shown_its_window() {
     grep -q shown /tmp/window
 }
 
+has_heard() {
+    grep -q "$1" /tmp/window
+}
+
 mountpoint -q /sys/kernel/debug || mount -t debugfs debugfs /sys/kernel/debug
 
 check "the screen is lit" is_shown_by vde-compositor
@@ -113,6 +117,10 @@ kill -KILL "$window"
 wait "$window" 2> /dev/null
 open_a_window
 check "another is shown after that program is killed" has_shown_its_window
+echo "vm: press letter"
+check "the program hears a key" has_heard "key 30"
+echo "vm: press mouse"
+check "the program hears a click" has_heard "button 272"
 check "nobody notices" are_unharmed nothing "$before"
 
 sleep 0.5

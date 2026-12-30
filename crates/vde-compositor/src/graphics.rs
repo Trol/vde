@@ -10,9 +10,10 @@ use vde_render::{Image, Picture, Renderer, Scene};
 use vde_seat::{Control, DeviceId, Taken};
 
 use crate::{
+    arrow,
     error::{Error, Result},
     monitor::Monitor,
-    shell::{Attached, Placed, Shell, SurfaceId},
+    shell::{Attached, Look, Placed, Pointer, Shell, SurfaceId},
 };
 
 struct Kept {
@@ -27,6 +28,7 @@ pub struct Graphics {
     pub monitors: Vec<Monitor>,
     renderer: Renderer,
     kept: HashMap<SurfaceId, Kept>,
+    arrow: Picture,
     is_ours: bool,
 }
 
@@ -172,19 +174,41 @@ impl Graphics {
     fn scene_on(&self, monitor: &Monitor, shell: &Shell) -> Scene {
         let mut scene = monitor.ground();
         let screen = shell.area_of(monitor.name()).unwrap_or_default();
+        let mut show = |origin: Point, size, picture: &Picture| {
+            scene.image(Image {
+                area: Rect {
+                    origin: Point {
+                        x: origin.x.saturating_sub(screen.origin.x),
+                        y: origin.y.saturating_sub(screen.origin.y),
+                    },
+                    size,
+                },
+                picture: picture.clone(),
+            });
+        };
 
         for Placed { surface, area } in shell.placed() {
             if let Some(kept) = self.kept.get(&surface) {
-                scene.image(Image {
-                    area: Rect {
-                        origin: Point {
-                            x: area.origin.x.saturating_sub(screen.origin.x),
-                            y: area.origin.y.saturating_sub(screen.origin.y),
-                        },
-                        size: area.size,
-                    },
-                    picture: kept.picture.clone(),
-                });
+                show(area.origin, area.size, &kept.picture);
+            }
+        }
+
+        if let Some(Pointer { at, look }) = shell.pointer() {
+            let beside = |tip: Point| Point {
+                x: at.x.saturating_sub(tip.x),
+                y: at.y.saturating_sub(tip.y),
+            };
+
+            match look {
+                Look::Nothing => {}
+                Look::Arrow => show(beside(arrow::TIP), arrow::SIZE, &self.arrow),
+
+                Look::Surface { surface, tip } => {
+                    if let Some((kept, size)) = self.kept.get(&surface).zip(shell.size_of(surface))
+                    {
+                        show(beside(tip), size, &kept.picture);
+                    }
+                }
             }
         }
 
@@ -232,10 +256,18 @@ impl Graphics {
             }
         }
 
+        let arrow = renderer.picture(arrow::SIZE, true)?;
+
+        arrow.fill(arrow::SIZE.width as u32 * 4, |pixels| {
+            arrow::drawn(pixels);
+            Ok(())
+        })?;
+
         let mut graphics = Self {
             id: taken.id,
             card,
             monitors,
+            arrow,
             renderer,
             kept: HashMap::new(),
             is_ours: false,

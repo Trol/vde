@@ -1,0 +1,839 @@
+use std::{
+    fs::File,
+    io,
+    os::{fd::AsFd, unix::fs::FileExt},
+    time::Duration,
+};
+
+use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+use vde_core::{Point, Rect, Size};
+use vde_input::{Change, Input, Keys};
+use vde_wm::{Placement, WindowId};
+use wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge;
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+    backend::ClientId,
+    protocol::{
+        wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard},
+        wl_pointer::{self, Axis, AxisSource, ButtonState, WlPointer},
+        wl_seat::{self, Capability, WlSeat},
+        wl_touch::{self, WlTouch},
+    },
+};
+
+use super::{
+    Placed, Shell,
+    surface::{Role, SurfaceId},
+};
+
+const NAMED_SINCE: u32 = 2;
+const REPEATS_SINCE: u32 = 4;
+const FRAMED_SINCE: u32 = 5;
+const FINE_SINCE: u32 = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    Arrow,
+    Nothing,
+    Surface { surface: SurfaceId, tip: Point },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pointer {
+    pub at: Point,
+    pub look: Look,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Grab {
+    Moves {
+        window: WindowId,
+        from: Point,
+        started: Point,
+    },
+    Resizes {
+        window: WindowId,
+        edges: Edges,
+        from: Rect,
+        started: Point,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Edges {
+    pub top: bool,
+    pub bottom: bool,
+    pub left: bool,
+    pub right: bool,
+}
+
+impl Edges {
+    const fn of(edge: ResizeEdge) -> Self {
+        let edge = edge as u32;
+
+        Self {
+            top: edge & ResizeEdge::Top as u32 != 0,
+            bottom: edge & ResizeEdge::Bottom as u32 != 0,
+            left: edge & ResizeEdge::Left as u32 != 0,
+            right: edge & ResizeEdge::Right as u32 != 0,
+        }
+    }
+
+    fn resized(self, from: Rect, by: Point) -> Size {
+        let grown = |length: i32, by: i32, is_first: bool, is_last: bool| {
+            if is_last {
+                length.saturating_add(by)
+            } else if is_first {
+                length.saturating_sub(by)
+            } else {
+                length
+            }
+        };
+
+        Size {
+            width: grown(from.size.width, by.x, self.left, self.right),
+            height: grown(from.size.height, by.y, self.top, self.bottom),
+        }
+    }
+
+    pub const fn origin(self, from: Rect, size: Size) -> Point {
+        Point {
+            x: if self.left {
+                from.right().saturating_sub(size.width)
+            } else {
+                from.origin.x
+            },
+            y: if self.top {
+                from.bottom().saturating_sub(size.height)
+            } else {
+                from.origin.y
+            },
+        }
+    }
+}
+
+pub struct Seat {
+    keys: Keys,
+    keymap: File,
+    keyboards: Vec<WlKeyboard>,
+    pointers: Vec<WlPointer>,
+    buttons: Vec<u16>,
+    place: Option<(f64, f64)>,
+    look: Look,
+    grab: Option<Grab>,
+    is_asleep: bool,
+    pub typed_into: Option<SurfaceId>,
+    pub pointed_at: Option<SurfaceId>,
+}
+
+impl Seat {
+    pub fn with(keys: Keys) -> io::Result<Self> {
+        let keymap = File::from(memfd_create(
+            "keymap",
+            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+        )?);
+
+        keymap.write_all_at(keys.keymap().as_bytes(), 0)?;
+        keymap.write_all_at(&[0], keys.keymap().len() as u64)?;
+        fcntl_add_seals(
+            &keymap,
+            SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
+        )?;
+
+        Ok(Self {
+            keys,
+            keymap,
+            keyboards: Vec::new(),
+            pointers: Vec::new(),
+            buttons: Vec::new(),
+            place: None,
+            look: Look::Arrow,
+            grab: None,
+            is_asleep: false,
+            typed_into: None,
+            pointed_at: None,
+        })
+    }
+}
+
+impl Shell {
+    pub fn hear(&mut self, input: Input, at: Duration) {
+        let time = at.as_millis() as u32;
+
+        match input {
+            Input::Key { code, is_pressed } => {
+                let changes = self.seat.keys.heard(code, is_pressed);
+
+                self.type_(changes, time);
+            }
+
+            Input::Button { code, is_pressed } => self.click(code, is_pressed, time),
+
+            Input::Moved { right, down } => {
+                let (x, y) = self.seat.place.unwrap_or_else(|| self.middle());
+
+                self.point_at((x + right, y + down), time);
+            }
+
+            Input::PointedAt { across, down } => {
+                let home = self.home();
+                let place = (
+                    f64::from(home.origin.x) + across * f64::from(home.size.width),
+                    f64::from(home.origin.y) + down * f64::from(home.size.height),
+                );
+
+                self.point_at(place, time);
+            }
+
+            Input::Scrolled { right, down } => self.scroll(right, down, time),
+        }
+    }
+
+    pub fn pointer(&self) -> Option<Pointer> {
+        let (x, y) = self.seat.place?;
+
+        (!self.seat.is_asleep).then_some(Pointer {
+            at: Point {
+                x: x as i32,
+                y: y as i32,
+            },
+            look: self.seat.look,
+        })
+    }
+
+    pub fn sleep(&mut self) {
+        let changes = self.seat.keys.let_go();
+
+        self.type_(changes, 0);
+        self.seat.is_asleep = true;
+        self.seat.buttons.clear();
+        self.drop_the_grab();
+        self.focus();
+        self.look_below_the_pointer(0);
+    }
+
+    pub fn wake(&mut self) {
+        self.seat.is_asleep = false;
+        self.is_stale = true;
+        self.focus();
+        self.look_below_the_pointer(0);
+    }
+
+    pub fn let_go_of_keys(&mut self) {
+        let changes = self.seat.keys.let_go();
+
+        self.type_(changes, 0);
+    }
+
+    pub(super) fn focus(&mut self) {
+        let wanted = self
+            .desktop
+            .focused()
+            .filter(|_| !self.seat.is_asleep)
+            .and_then(|window| self.toplevels.get(&window.id))
+            .map(|toplevel| toplevel.surface);
+
+        if wanted == self.seat.typed_into {
+            return;
+        }
+
+        let serial = self.next_serial();
+
+        if let Some(before) = self
+            .seat
+            .typed_into
+            .take()
+            .and_then(|id| self.surfaces.get(&id))
+        {
+            for keyboard in self.keyboards_of(&before.raw) {
+                keyboard.leave(serial, &before.raw);
+            }
+        }
+
+        self.seat.typed_into = wanted;
+        self.offer_what_was_copied();
+
+        if let Some(now) = wanted.and_then(|id| self.surfaces.get(&id)) {
+            for keyboard in self.keyboards_of(&now.raw) {
+                self.enter(keyboard, serial);
+            }
+        }
+    }
+
+    pub(super) fn is_without(&mut self, surface: SurfaceId) {
+        if self.seat.typed_into == Some(surface) {
+            self.seat.typed_into = None;
+            self.focus();
+        }
+
+        if self.seat.pointed_at == Some(surface) {
+            self.seat.pointed_at = None;
+            self.seat.look = Look::Arrow;
+        }
+    }
+
+    pub(super) fn look_below_the_pointer(&mut self, time: u32) {
+        if !self.seat.buttons.is_empty() && self.seat.grab.is_none() {
+            return;
+        }
+
+        let below = self
+            .seat
+            .place
+            .filter(|_| !self.seat.is_asleep && self.seat.grab.is_none())
+            .and_then(|place| self.below(place))
+            .map(|placed| placed.surface);
+
+        if below == self.seat.pointed_at {
+            return;
+        }
+
+        let serial = self.next_serial();
+
+        if let Some(before) = self
+            .seat
+            .pointed_at
+            .take()
+            .and_then(|id| self.surfaces.get(&id))
+        {
+            for pointer in self.pointers_of(&before.raw) {
+                pointer.leave(serial, &before.raw);
+                finish(pointer);
+            }
+        }
+
+        self.seat.pointed_at = below;
+        self.seat.look = Look::Arrow;
+        self.is_stale = true;
+
+        if let Some(now) = below.and_then(|id| self.surfaces.get(&id)) {
+            let (x, y) = self.place_within(below);
+
+            for pointer in self.pointers_of(&now.raw) {
+                pointer.enter(serial, &now.raw, x, y);
+                pointer.motion(time, x, y);
+                finish(pointer);
+            }
+        }
+    }
+
+    pub(super) fn begin_to_move(&mut self, window: WindowId) {
+        let Some((started, floating)) = self.grabbed(window) else {
+            return;
+        };
+
+        if let Some(toplevel) = self.toplevels.get_mut(&window) {
+            toplevel.held = None;
+        }
+
+        self.seat.grab = Some(Grab::Moves {
+            window,
+            from: floating.origin,
+            started,
+        });
+        self.look_below_the_pointer(0);
+    }
+
+    pub(super) fn begin_to_resize(&mut self, window: WindowId, edge: WEnum<ResizeEdge>) {
+        let (Some((started, floating)), WEnum::Value(edge)) = (self.grabbed(window), edge) else {
+            return;
+        };
+        let edges = Edges::of(edge);
+
+        if let Some(toplevel) = self.toplevels.get_mut(&window) {
+            toplevel.held = Some((edges, floating));
+            toplevel.is_resized = true;
+        }
+
+        self.seat.grab = Some(Grab::Resizes {
+            window,
+            edges,
+            from: floating,
+            started,
+        });
+        self.look_below_the_pointer(0);
+        self.tell_windows();
+    }
+
+    fn grabbed(&mut self, window: WindowId) -> Option<(Point, Rect)> {
+        let pointed_at = self.seat.pointed_at?;
+        let is_held = !self.seat.buttons.is_empty() && self.window_of(pointed_at) == Some(window);
+        let started = self.pointer().filter(|_| is_held)?.at;
+        let known = self.desktop.window_mut(window)?;
+
+        (known.placement == Placement::Floating).then_some((started, known.floating))
+    }
+
+    pub(super) fn let_go_of(&mut self, window: WindowId) {
+        let is_grabbed = matches!(
+            self.seat.grab,
+            Some(Grab::Moves { window: grabbed, .. } | Grab::Resizes { window: grabbed, .. })
+                if grabbed == window
+        );
+
+        if is_grabbed {
+            self.drop_the_grab();
+        }
+    }
+
+    fn drop_the_grab(&mut self) {
+        if let Some(Grab::Resizes { window, .. }) = self.seat.grab.take()
+            && let Some(toplevel) = self.toplevels.get_mut(&window)
+        {
+            toplevel.is_resized = false;
+            self.tell_windows();
+        }
+    }
+
+    fn type_(&mut self, changes: Vec<Change>, time: u32) {
+        let serial = self.next_serial();
+        let Some(focused) = self.seat.typed_into.and_then(|id| self.surfaces.get(&id)) else {
+            return;
+        };
+        let modifiers = self.seat.keys.modifiers();
+
+        for keyboard in self.keyboards_of(&focused.raw) {
+            for change in &changes {
+                match *change {
+                    Change::Key { code, is_pressed } => keyboard.key(
+                        serial,
+                        time,
+                        code,
+                        if is_pressed {
+                            KeyState::Pressed
+                        } else {
+                            KeyState::Released
+                        },
+                    ),
+                    Change::Modifiers => keyboard.modifiers(
+                        serial,
+                        modifiers.pressed,
+                        modifiers.latched,
+                        modifiers.locked,
+                        modifiers.group,
+                    ),
+                }
+            }
+        }
+    }
+
+    fn enter(&self, keyboard: &WlKeyboard, serial: u32) {
+        let Some(focused) = self.seat.typed_into.and_then(|id| self.surfaces.get(&id)) else {
+            return;
+        };
+        let modifiers = self.seat.keys.modifiers();
+        let held = self
+            .seat
+            .keys
+            .held()
+            .iter()
+            .flat_map(|code| code.to_ne_bytes())
+            .collect();
+
+        keyboard.enter(serial, &focused.raw, held);
+        keyboard.modifiers(
+            serial,
+            modifiers.pressed,
+            modifiers.latched,
+            modifiers.locked,
+            modifiers.group,
+        );
+    }
+
+    fn click(&mut self, code: u16, is_pressed: bool, time: u32) {
+        if is_pressed {
+            self.look_below_the_pointer(time);
+
+            if let Some(window) = self.seat.pointed_at.and_then(|id| self.window_of(id))
+                && self.desktop.focused().map(|window| window.id) != Some(window)
+            {
+                self.desktop.raise(window);
+                self.is_stale = true;
+                self.tell_windows();
+            }
+
+            self.seat.buttons.push(code);
+        } else {
+            self.seat.buttons.retain(|button| *button != code);
+        }
+
+        let serial = self.next_serial();
+
+        if let Some(surface) = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id)) {
+            let state = if is_pressed {
+                ButtonState::Pressed
+            } else {
+                ButtonState::Released
+            };
+
+            for pointer in self.pointers_of(&surface.raw) {
+                pointer.button(serial, time, code.into(), state);
+                finish(pointer);
+            }
+        }
+
+        if self.seat.buttons.is_empty() {
+            self.drop_the_grab();
+            self.look_below_the_pointer(time);
+        }
+    }
+
+    fn scroll(&mut self, right: i32, down: i32, time: u32) {
+        const A_NOTCH: f64 = 120.0;
+        const LENGTH_OF_A_NOTCH: f64 = 15.0;
+
+        let Some(surface) = self.seat.pointed_at.and_then(|id| self.surfaces.get(&id)) else {
+            return;
+        };
+
+        for pointer in self.pointers_of(&surface.raw) {
+            if pointer.version() >= FRAMED_SINCE {
+                pointer.axis_source(AxisSource::Wheel);
+            }
+
+            for (axis, turned) in [
+                (Axis::HorizontalScroll, right),
+                (Axis::VerticalScroll, down),
+            ] {
+                if turned == 0 {
+                    continue;
+                }
+
+                if pointer.version() >= FINE_SINCE {
+                    pointer.axis_value120(axis, turned);
+                } else if pointer.version() >= FRAMED_SINCE && turned / A_NOTCH as i32 != 0 {
+                    pointer.axis_discrete(axis, turned / A_NOTCH as i32);
+                }
+
+                pointer.axis(time, axis, f64::from(turned) / A_NOTCH * LENGTH_OF_A_NOTCH);
+            }
+
+            finish(pointer);
+        }
+    }
+
+    fn point_at(&mut self, place: (f64, f64), time: u32) {
+        let Some(place) = self.on_a_screen(place) else {
+            return;
+        };
+
+        self.seat.place = Some(place);
+        self.is_stale = true;
+
+        if self.seat.grab.is_some() {
+            self.follow_the_pointer();
+            return;
+        }
+
+        let before = self.seat.pointed_at;
+
+        self.look_below_the_pointer(time);
+
+        if before == self.seat.pointed_at
+            && let Some(surface) = before.and_then(|id| self.surfaces.get(&id))
+        {
+            let (x, y) = self.place_within(before);
+
+            for pointer in self.pointers_of(&surface.raw) {
+                pointer.motion(time, x, y);
+                finish(pointer);
+            }
+        }
+    }
+
+    fn follow_the_pointer(&mut self) {
+        let (Some(grab), Some(Pointer { at, .. })) = (self.seat.grab, self.pointer()) else {
+            return;
+        };
+        let by = |started: Point| Point {
+            x: at.x - started.x,
+            y: at.y - started.y,
+        };
+
+        match grab {
+            Grab::Moves {
+                window,
+                from,
+                started,
+            } => {
+                let by = by(started);
+
+                if let Some(known) = self.desktop.window_mut(window) {
+                    known.floating.origin = Point {
+                        x: from.x.saturating_add(by.x),
+                        y: from.y.saturating_add(by.y),
+                    };
+                }
+            }
+
+            Grab::Resizes {
+                window,
+                edges,
+                from,
+                started,
+            } => {
+                if let Some(toplevel) = self.toplevels.get_mut(&window) {
+                    toplevel.asked = Some(toplevel.bounded(edges.resized(from, by(started))));
+                    self.tell_windows();
+                }
+            }
+        }
+    }
+
+    fn on_a_screen(&self, (x, y): (f64, f64)) -> Option<(f64, f64)> {
+        let within = |area: &Rect, (x, y): (f64, f64)| {
+            (
+                x.clamp(area.origin.x.into(), f64::from(area.right()) - 1.0),
+                y.clamp(area.origin.y.into(), f64::from(area.bottom()) - 1.0),
+            )
+        };
+        let away = |area: &Rect| {
+            let (nearest_x, nearest_y) = within(area, (x, y));
+
+            (nearest_x - x).hypot(nearest_y - y)
+        };
+
+        self.screens
+            .iter()
+            .map(|screen| &screen.area)
+            .filter(|area| !area.is_empty())
+            .min_by(|first, second| away(first).total_cmp(&away(second)))
+            .map(|area| within(area, (x, y)))
+    }
+
+    fn middle(&self) -> (f64, f64) {
+        let home = self.home();
+
+        (
+            f64::from(home.origin.x) + f64::from(home.size.width) / 2.0,
+            f64::from(home.origin.y) + f64::from(home.size.height) / 2.0,
+        )
+    }
+
+    fn below(&self, (x, y): (f64, f64)) -> Option<Placed> {
+        let point = Point {
+            x: x.floor() as i32,
+            y: y.floor() as i32,
+        };
+
+        self.placed().into_iter().rev().find(|placed| {
+            let within = Point {
+                x: point.x - placed.area.origin.x,
+                y: point.y - placed.area.origin.y,
+            };
+
+            placed.area.holds(point)
+                && self
+                    .surfaces
+                    .get(&placed.surface)
+                    .is_some_and(|surface| surface.is_touched_at(within))
+        })
+    }
+
+    fn place_within(&self, surface: Option<SurfaceId>) -> (f64, f64) {
+        let (x, y) = self.seat.place.unwrap_or_default();
+        let origin = self
+            .placed()
+            .iter()
+            .find(|placed| Some(placed.surface) == surface)
+            .map_or_else(Point::default, |placed| placed.area.origin);
+
+        (x - f64::from(origin.x), y - f64::from(origin.y))
+    }
+
+    fn window_of(&self, surface: SurfaceId) -> Option<WindowId> {
+        let root = self.above(surface).last().copied().unwrap_or(surface);
+
+        match self.surfaces.get(&root)?.role {
+            Some(Role::Toplevel { window }) => Some(window),
+            _ => None,
+        }
+    }
+
+    fn keyboards_of<'a>(&'a self, of: &'a impl Resource) -> impl Iterator<Item = &'a WlKeyboard> {
+        self.seat
+            .keyboards
+            .iter()
+            .filter(|keyboard| keyboard.id().same_client_as(&of.id()))
+    }
+
+    fn pointers_of<'a>(&'a self, of: &'a impl Resource) -> impl Iterator<Item = &'a WlPointer> {
+        self.seat
+            .pointers
+            .iter()
+            .filter(|pointer| pointer.id().same_client_as(&of.id()))
+    }
+}
+
+fn finish(pointer: &WlPointer) {
+    if pointer.version() >= FRAMED_SINCE {
+        pointer.frame();
+    }
+}
+
+impl GlobalDispatch<WlSeat, ()> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<WlSeat>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        let seat = data.init(new, ());
+
+        seat.capabilities(Capability::Pointer | Capability::Keyboard);
+
+        if seat.version() >= NAMED_SINCE {
+            seat.name("seat0".to_owned());
+        }
+    }
+}
+
+impl Dispatch<WlSeat, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        seat: &WlSeat,
+        request: wl_seat::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        const PAUSE: i32 = 600;
+        const A_SECOND: i32 = 25;
+
+        match request {
+            wl_seat::Request::GetPointer { id } => {
+                let pointer = data.init(id, ());
+
+                shell.seat.pointers.push(pointer);
+
+                if shell.seat.pointed_at.is_some() {
+                    shell.seat.pointed_at = None;
+                    shell.look_below_the_pointer(0);
+                }
+            }
+
+            wl_seat::Request::GetKeyboard { id } => {
+                let keyboard = data.init(id, ());
+
+                keyboard.keymap(
+                    KeymapFormat::XkbV1,
+                    shell.seat.keymap.as_fd(),
+                    shell.seat.keys.keymap().len() as u32 + 1,
+                );
+
+                if keyboard.version() >= REPEATS_SINCE {
+                    keyboard.repeat_info(A_SECOND, PAUSE);
+                }
+
+                let is_focused = shell
+                    .seat
+                    .typed_into
+                    .and_then(|id| shell.surfaces.get(&id))
+                    .is_some_and(|surface| surface.raw.id().same_client_as(&keyboard.id()));
+
+                if is_focused {
+                    let serial = shell.next_serial();
+
+                    shell.enter(&keyboard, serial);
+                }
+
+                shell.seat.keyboards.push(keyboard);
+            }
+
+            wl_seat::Request::GetTouch { id } => {
+                data.init(id, ());
+                seat.post_error(
+                    wl_seat::Error::MissingCapability,
+                    "there is nothing here to touch",
+                );
+            }
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlTouch, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlTouch,
+        _: wl_touch::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlKeyboard, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlKeyboard,
+        _: wl_keyboard::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, keyboard: &WlKeyboard, (): &()) {
+        shell.seat.keyboards.retain(|known| known != keyboard);
+    }
+}
+
+impl Dispatch<WlPointer, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        pointer: &WlPointer,
+        request: wl_pointer::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        let wl_pointer::Request::SetCursor {
+            surface,
+            hotspot_x: x,
+            hotspot_y: y,
+            ..
+        } = request
+        else {
+            return;
+        };
+        let is_pointed_at = shell
+            .seat
+            .pointed_at
+            .and_then(|id| shell.surfaces.get(&id))
+            .is_some_and(|surface| surface.raw.id().same_client_as(&pointer.id()));
+        let known = surface.and_then(|surface| surface.data::<SurfaceId>().copied());
+
+        if let Some(surface) = known.and_then(|id| shell.surfaces.get_mut(&id)) {
+            if !matches!(surface.role, None | Some(Role::Pointer)) || surface.shell.is_some() {
+                pointer.post_error(
+                    wl_pointer::Error::Role,
+                    "the surface is something else already",
+                );
+                return;
+            }
+
+            surface.role = Some(Role::Pointer);
+        }
+
+        if is_pointed_at {
+            shell.is_stale = true;
+            shell.seat.look = known.map_or(Look::Nothing, |surface| Look::Surface {
+                surface,
+                tip: Point { x, y },
+            });
+        }
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, pointer: &WlPointer, (): &()) {
+        shell.seat.pointers.retain(|known| known != pointer);
+    }
+}

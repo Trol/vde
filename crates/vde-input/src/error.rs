@@ -15,7 +15,7 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
-    #[error("a keyboard could not be read")]
+    #[error("an input device could not be read")]
     Reading {
         #[source]
         source: io::Error,

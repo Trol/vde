@@ -6,13 +6,16 @@ use std::{
 
 use rustix::fs::{MemfdFlags, memfd_create};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, delegate_noop,
+    Connection, Dispatch, QueueHandle, WEnum, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_buffer::WlBuffer,
         wl_callback::{self, WlCallback},
         wl_compositor::WlCompositor,
+        wl_keyboard::{self, KeyState, WlKeyboard},
+        wl_pointer::{self, ButtonState, WlPointer},
         wl_registry::{self, WlRegistry},
+        wl_seat::WlSeat,
         wl_shm::{Format, WlShm},
         wl_shm_pool::WlShmPool,
         wl_surface::WlSurface,
@@ -113,7 +116,48 @@ impl Dispatch<WlCallback, ()> for Window {
     }
 }
 
+impl Dispatch<WlKeyboard, ()> for Window {
+    fn event(
+        _: &mut Self,
+        _: &WlKeyboard,
+        event: wl_keyboard::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_keyboard::Event::Key {
+            key,
+            state: WEnum::Value(KeyState::Pressed),
+            ..
+        } = event
+        {
+            println!("key {key}");
+        }
+    }
+}
+
+impl Dispatch<WlPointer, ()> for Window {
+    fn event(
+        _: &mut Self,
+        _: &WlPointer,
+        event: wl_pointer::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_pointer::Event::Button {
+            button,
+            state: WEnum::Value(ButtonState::Pressed),
+            ..
+        } = event
+        {
+            println!("button {button}");
+        }
+    }
+}
+
 delegate_noop!(Window: WlCompositor);
+delegate_noop!(Window: ignore WlSeat);
 delegate_noop!(Window: WlShmPool);
 delegate_noop!(Window: ignore WlShm);
 delegate_noop!(Window: ignore WlBuffer);
@@ -126,6 +170,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let compositor: WlCompositor = globals.bind(&handle, 1..=6, ())?;
     let shm: WlShm = globals.bind(&handle, 1..=1, ())?;
     let shell: XdgWmBase = globals.bind(&handle, 1..=5, ())?;
+
+    let seat: WlSeat = globals.bind(&handle, 1..=5, ())?;
+
+    seat.get_keyboard(&handle, ());
+    seat.get_pointer(&handle, ());
 
     let length = WIDTH * HEIGHT * 4;
     let memory = File::from(memfd_create("window", MemfdFlags::CLOEXEC)?);

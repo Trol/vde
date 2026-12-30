@@ -3,5 +3,5 @@ mod settings;
 
 pub use crate::{
     error::{Error, Result},
-    settings::{Settings, VERSION},
+    settings::{Keyboard, Settings, VERSION},
 };

@@ -20,6 +20,7 @@ programs=$(said programs)
 task=$(said task)
 owner=$(stat -c %u "$programs")
 home=$(getent passwd "$owner" | cut -d: -f6)
+layout=$(. /etc/vconsole.conf 2> /dev/null; echo "${XKBLAYOUT:-${KEYMAP%%-*}}")
 
 modprobe -a overlay virtio_gpu
 
@@ -81,7 +82,7 @@ StandardInput=tty-force
 StandardOutput=file:/dev/ttyS1
 StandardError=file:/dev/ttyS1
 WorkingDirectory=/
-Environment=XDG_SEAT=seat0 XDG_VTNR=1 XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user-light
+Environment=XDG_SEAT=seat0 XDG_VTNR=1 XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user-light XKB_DEFAULT_LAYOUT=${layout:-us}
 ExecStart=/vde/programs/vde-session
 END
 

@@ -4,8 +4,8 @@ A desktop environment for Linux: its own Wayland compositor, display manager, se
 and applications, drawn with Vulkan and written in Rust.
 
 > **VDE is a skeleton.** The crates, what may reach what, and the logic that needs no screen are here.
-> The compositor shows the windows of programs that draw in shared memory, and hears neither mouse nor
-> keyboard for them. Nobody can log in.
+> The compositor shows the windows of programs that draw in shared memory, with mouse, keyboard and
+> clipboard, but not their menus. Nobody can log in.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
 - **One crash is one crash.** Every part of the shell is a process of its own under a small supervisor.
@@ -44,6 +44,14 @@ Ctrl+Alt+Backspace or closing the window ends it.
 `vde-session`, started from a console of your own, lights the real screens. Ctrl+Alt+F1 to F12 go to another
 console, and Ctrl+Alt+Backspace ends it.
 
+The keyboard is an English one unless `XKB_DEFAULT_LAYOUT` or `~/.config/vde/settings.toml` says otherwise. The
+virtual machine takes the layout of your console.
+
+```toml
+[keyboard]
+layout = "it"
+```
+
 ## Check
 
 `cargo xtask check` is the gate before a push. It needs `rust-formatter`, `cargo-nextest` and
@@ -54,8 +62,8 @@ cargo nextest run -p vde-vk -p vde-render -p vde-compositor --run-ignored all
 ```
 
 `cargo xtask vm-test` runs a whole session in the virtual machine, without a window, in seconds: it kills every
-part in turn, opens windows and kills their programs, switches the console and leaves by the
-keyboard. It is no part of the gate either.
+part in turn, opens windows and kills their programs, types and clicks in one, switches the console and
+leaves by the keyboard. It is no part of the gate either.
 
 ## Licence
 

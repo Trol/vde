@@ -1,30 +1,41 @@
+mod clipboard;
 mod compositor;
 mod screens;
+mod seat;
 mod shm;
 mod surface;
 #[cfg(test)]
 mod tests;
 mod window;
 
-use std::{collections::HashMap, mem, time::Duration};
+use std::{collections::HashMap, io, mem, time::Duration};
 
-use vde_core::{Point, Rect};
+use vde_core::{Point, Rect, Size};
+use vde_input::Keys;
 use vde_wm::{Desktop, WindowId};
 use wayland_protocols::xdg::shell::server::xdg_wm_base::XdgWmBase;
 use wayland_server::{
     DisplayHandle,
     protocol::{
-        wl_callback::WlCallback, wl_compositor::WlCompositor, wl_shm::WlShm,
-        wl_subcompositor::WlSubcompositor,
+        wl_callback::WlCallback, wl_compositor::WlCompositor,
+        wl_data_device_manager::WlDataDeviceManager, wl_region::WlRegion, wl_seat::WlSeat,
+        wl_shm::WlShm, wl_subcompositor::WlSubcompositor,
     },
 };
 
 use self::{
+    clipboard::Clipboard,
     screens::Screen,
-    surface::{Change, Part, Role, Surface},
+    seat::Seat,
+    surface::{Change, Part, Region, Role, Surface},
     window::Toplevel,
 };
-pub use self::{screens::Shown, shm::Attached, surface::SurfaceId};
+pub use self::{
+    screens::Shown,
+    seat::{Look, Pointer},
+    shm::Attached,
+    surface::SurfaceId,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placed {
@@ -35,7 +46,10 @@ pub struct Placed {
 pub struct Shell {
     handle: DisplayHandle,
     surfaces: HashMap<SurfaceId, Surface>,
+    regions: HashMap<WlRegion, Region>,
     toplevels: HashMap<WindowId, Toplevel>,
+    seat: Seat,
+    clipboard: Clipboard,
     desktop: Desktop,
     screens: Vec<Screen>,
     forgotten: Vec<SurfaceId>,
@@ -45,32 +59,43 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(handle: DisplayHandle) -> Self {
+    pub fn new(handle: DisplayHandle, keys: Keys) -> io::Result<Self> {
         const COMPOSITOR: u32 = 6;
         const SUBCOMPOSITOR: u32 = 1;
         const SHM: u32 = 1;
         const WINDOWS: u32 = 5;
+        const SEAT: u32 = 8;
+        const CLIPBOARD: u32 = 3;
 
         handle.create_global::<Self, WlCompositor, ()>(COMPOSITOR, ());
         handle.create_global::<Self, WlSubcompositor, ()>(SUBCOMPOSITOR, ());
         handle.create_global::<Self, WlShm, ()>(SHM, ());
         handle.create_global::<Self, XdgWmBase, ()>(WINDOWS, ());
+        handle.create_global::<Self, WlSeat, ()>(SEAT, ());
+        handle.create_global::<Self, WlDataDeviceManager, ()>(CLIPBOARD, ());
 
-        Self {
+        Ok(Self {
             handle,
             surfaces: HashMap::new(),
+            regions: HashMap::new(),
             toplevels: HashMap::new(),
+            seat: Seat::with(keys)?,
+            clipboard: Clipboard::default(),
             desktop: Desktop::default(),
             screens: Vec::new(),
             forgotten: Vec::new(),
             last_number: 0,
             last_serial: 0,
             is_stale: false,
-        }
+        })
     }
 
-    pub const fn was_stale(&mut self) -> bool {
-        mem::replace(&mut self.is_stale, false)
+    pub fn was_stale(&mut self, at: Duration) -> bool {
+        if self.is_stale {
+            self.look_below_the_pointer(at.as_millis() as u32);
+        }
+
+        mem::take(&mut self.is_stale)
     }
 
     pub fn unread(&mut self) -> Vec<(SurfaceId, Attached)> {
@@ -115,6 +140,10 @@ impl Shell {
         }
 
         placed
+    }
+
+    pub fn size_of(&self, surface: SurfaceId) -> Option<Size> {
+        self.surfaces.get(&surface)?.size()
     }
 
     fn place(&self, id: SurfaceId, origin: Point, placed: &mut Vec<Placed>) {
@@ -290,6 +319,7 @@ impl Shell {
             }
         }
 
+        self.is_without(id);
         self.forgotten.push(id);
         self.is_stale = true;
     }

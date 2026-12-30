@@ -1,3 +1,4 @@
+mod arrow;
 mod doctor;
 mod error;
 mod graphics;

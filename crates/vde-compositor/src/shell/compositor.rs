@@ -1,4 +1,4 @@
-use vde_core::Point;
+use vde_core::{Point, Rect};
 use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
     backend::ClientId,
@@ -64,14 +64,40 @@ impl Dispatch<WlCompositor, ()> for Shell {
 
 impl Dispatch<WlRegion, ()> for Shell {
     fn request(
-        _: &mut Self,
+        shell: &mut Self,
         _: &Client,
-        _: &WlRegion,
-        _: wl_region::Request,
+        raw: &WlRegion,
+        request: wl_region::Request,
         (): &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        let step = match request {
+            wl_region::Request::Add {
+                x,
+                y,
+                width,
+                height,
+            } => (true, Rect::new(x, y, width, height)),
+            wl_region::Request::Subtract {
+                x,
+                y,
+                width,
+                height,
+            } => (false, Rect::new(x, y, width, height)),
+            _ => return,
+        };
+
+        shell
+            .regions
+            .entry(raw.clone())
+            .or_default()
+            .steps
+            .push(step);
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &WlRegion, (): &()) {
+        shell.regions.remove(raw);
     }
 }
 
@@ -135,6 +161,12 @@ impl Dispatch<WlSurface, SurfaceId> for Shell {
                         "nothing is scaled to nothing",
                     );
                 }
+            }
+
+            wl_surface::Request::SetInputRegion { region } => {
+                surface.pending.touched = Some(
+                    region.map(|region| shell.regions.get(&region).cloned().unwrap_or_default()),
+                );
             }
 
             wl_surface::Request::Commit => shell.commit(*id),

@@ -14,6 +14,7 @@ pub struct SurfaceId(pub u64);
 pub enum Role {
     Toplevel { window: WindowId },
     Popup,
+    Pointer,
     Part(Part),
 }
 
@@ -24,6 +25,21 @@ pub struct Part {
     pub waits_for_its_parent: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Region {
+    pub steps: Vec<(bool, Rect)>,
+}
+
+impl Region {
+    pub fn holds(&self, point: Point) -> bool {
+        self.steps
+            .iter()
+            .rev()
+            .find(|(_, area)| area.holds(point))
+            .is_some_and(|(is_added, _)| *is_added)
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Change {
     pub attached: Option<Option<Attached>>,
@@ -32,6 +48,7 @@ pub struct Change {
     pub callbacks: Vec<WlCallback>,
     pub stack: Option<Vec<SurfaceId>>,
     pub places: Vec<(SurfaceId, Point)>,
+    pub touched: Option<Option<Region>>,
 }
 
 impl Change {
@@ -45,6 +62,7 @@ impl Change {
         self.callbacks.append(&mut later.callbacks);
         self.stack = later.stack.or(self.stack.take());
         self.places.append(&mut later.places);
+        self.touched = later.touched.or(self.touched.take());
     }
 }
 
@@ -60,6 +78,7 @@ pub struct Surface {
     pub stack: Vec<SurfaceId>,
     pixels: Option<Size>,
     scale: i32,
+    touched: Option<Region>,
 }
 
 impl Surface {
@@ -75,6 +94,7 @@ impl Surface {
             stack: vec![id],
             pixels: None,
             scale: 1,
+            touched: None,
         }
     }
 
@@ -105,7 +125,17 @@ impl Surface {
             self.stack = stack;
         }
 
+        if let Some(touched) = change.touched {
+            self.touched = touched;
+        }
+
         change.places
+    }
+
+    pub fn is_touched_at(&self, point: Point) -> bool {
+        self.touched
+            .as_ref()
+            .is_none_or(|region| region.holds(point))
     }
 
     pub fn next(&mut self) -> Change {

@@ -13,6 +13,7 @@ use wayland_server::{
 
 use super::{
     Shell,
+    seat::Edges,
     surface::{Role, Surface, SurfaceId},
 };
 
@@ -23,13 +24,20 @@ const CAPABILITIES_SINCE: u32 = 5;
 struct Told {
     serial: u32,
     placement: Placement,
+    size: Option<Size>,
     is_focused: bool,
+    is_resized: bool,
 }
 
 #[derive(Debug)]
 pub struct Toplevel {
     pub surface: SurfaceId,
     pub geometry: Option<Rect>,
+    pub asked: Option<Size>,
+    pub held: Option<(Edges, Rect)>,
+    pub is_resized: bool,
+    least: Size,
+    most: Size,
     raw: XdgToplevel,
     shell: XdgSurface,
     wanted: Placement,
@@ -42,11 +50,38 @@ impl Toplevel {
         Self {
             surface,
             geometry: None,
+            asked: None,
+            held: None,
+            is_resized: false,
+            least: Size {
+                width: 0,
+                height: 0,
+            },
+            most: Size {
+                width: 0,
+                height: 0,
+            },
             raw,
             shell,
             wanted: Placement::Floating,
             told: Vec::new(),
             accepted: None,
+        }
+    }
+
+    pub fn bounded(&self, size: Size) -> Size {
+        const SMALLEST: i32 = 32;
+
+        let within = |length: i32, least: i32, most: i32| {
+            let least = least.max(SMALLEST);
+            let most = if most > 0 { most.max(least) } else { i32::MAX };
+
+            length.clamp(least, most)
+        };
+
+        Size {
+            width: within(size.width, self.least.width, self.most.width),
+            height: within(size.height, self.least.height, self.most.height),
         }
     }
 
@@ -60,9 +95,15 @@ impl Toplevel {
         true
     }
 
+    fn has_followed(&self) -> bool {
+        !self.is_resized && self.told.len() == 1
+    }
+
     fn start_over(&mut self) {
         self.told.clear();
         self.accepted = None;
+        self.asked = None;
+        self.held = None;
     }
 }
 
@@ -96,10 +137,25 @@ impl Shell {
 
         let size = toplevel.geometry.map_or(whole, |geometry| geometry.size);
         let placement = toplevel.wanted;
+        let held = toplevel.held;
 
         if let Some(known) = self.desktop.window_mut(window) {
             if accepted == Placement::Floating {
-                known.floating.size = size;
+                known.floating = held.map_or(
+                    Rect {
+                        size,
+                        ..known.floating
+                    },
+                    |(edges, from)| Rect {
+                        origin: edges.origin(from, size),
+                        size,
+                    },
+                );
+            }
+
+            if toplevel.has_followed() {
+                toplevel.asked = None;
+                toplevel.held = None;
             }
 
             return;
@@ -125,6 +181,8 @@ impl Shell {
         for window in known {
             self.tell(window);
         }
+
+        self.focus();
     }
 
     fn tell(&mut self, window: WindowId) {
@@ -141,15 +199,22 @@ impl Shell {
 
         let placement = toplevel.wanted;
         let before = toplevel.told.last();
+        let told = Told {
+            serial,
+            placement,
+            size: toplevel.asked,
+            is_focused,
+            is_resized: toplevel.is_resized,
+        };
 
-        if before.is_some_and(|told| (told.placement, told.is_focused) == (placement, is_focused)) {
+        if before.is_some_and(|before| Told { serial, ..*before } == told) {
             return;
         }
 
         let raw = &toplevel.raw;
         let size = match (placement, known) {
             (Placement::Floating, None) => Size::default(),
-            (Placement::Floating, Some(known)) => known.floating.size,
+            (Placement::Floating, Some(known)) => toplevel.asked.unwrap_or(known.floating.size),
             (Placement::Maximized | Placement::Fullscreen, _) => home.size,
         };
 
@@ -167,6 +232,7 @@ impl Shell {
 
         let states = [
             (is_focused, State::Activated),
+            (toplevel.is_resized, State::Resizing),
             (placement == Placement::Maximized, State::Maximized),
             (placement == Placement::Fullscreen, State::Fullscreen),
         ];
@@ -182,19 +248,19 @@ impl Shell {
             ),
         );
         toplevel.shell.configure(serial);
-        toplevel.told.push(Told {
-            serial,
-            placement,
-            is_focused,
-        });
+        toplevel.told.push(told);
     }
 
     fn put(&mut self, window: WindowId, placement: Placement) {
+        self.let_go_of(window);
+
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
         };
 
         toplevel.wanted = placement;
+        toplevel.asked = None;
+        toplevel.held = None;
 
         if let Some(known) = self.desktop.window_mut(window) {
             known.placement = placement;
@@ -425,6 +491,21 @@ impl Dispatch<XdgToplevel, WindowId> for Shell {
         _: &mut DataInit<'_, Self>,
     ) {
         match request {
+            xdg_toplevel::Request::Move { .. } => shell.begin_to_move(*window),
+            xdg_toplevel::Request::Resize { edges, .. } => shell.begin_to_resize(*window, edges),
+
+            xdg_toplevel::Request::SetMinSize { width, height } => {
+                if let Some(toplevel) = shell.toplevels.get_mut(window) {
+                    toplevel.least = Size { width, height };
+                }
+            }
+
+            xdg_toplevel::Request::SetMaxSize { width, height } => {
+                if let Some(toplevel) = shell.toplevels.get_mut(window) {
+                    toplevel.most = Size { width, height };
+                }
+            }
+
             xdg_toplevel::Request::SetMaximized => shell.put(*window, Placement::Maximized),
             xdg_toplevel::Request::SetFullscreen { .. } => {
                 shell.put(*window, Placement::Fullscreen);

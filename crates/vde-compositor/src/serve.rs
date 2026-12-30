@@ -11,10 +11,11 @@ use rustix::{
     net::sockopt::socket_acceptconn,
     time::{ClockId, clock_gettime},
 };
-use vde_input::{Command, Keyboard};
+use vde_config::Settings;
+use vde_input::{Command, Device, Input, Keys, Shortcuts};
 use vde_kms::cards;
 use vde_seat::{Control, DeviceId, Event, Seat};
-use vde_theme::{Appearance, Theme};
+use vde_theme::Theme;
 
 use crate::{
     error::{Error, Result},
@@ -30,7 +31,7 @@ enum Source {
     Clients,
     Card { device: DeviceId },
     Drawing { card: DeviceId, monitor: usize },
-    Keyboard { device: DeviceId },
+    Input { device: DeviceId },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +42,8 @@ enum Course {
 
 struct Server {
     graphics: Vec<Graphics>,
-    keyboards: HashMap<DeviceId, Keyboard>,
+    inputs: HashMap<DeviceId, Device>,
+    shortcuts: Shortcuts,
     wayland: Wayland,
     control: Control,
 }
@@ -64,7 +66,14 @@ pub fn served() -> Result<()> {
 
 impl Server {
     fn over(control: Control, door: OwnedFd) -> Result<Self> {
-        let ground = Theme::of(Appearance::default()).ground;
+        let settings = Settings::load().unwrap_or_else(|error| {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "the settings are left aside"
+            );
+            Settings::default()
+        });
+        let ground = Theme::of(settings.appearance).ground;
         let mut graphics = Vec::new();
 
         for path in cards()? {
@@ -81,14 +90,15 @@ impl Server {
 
         let mut server = Self {
             graphics,
-            keyboards: HashMap::new(),
-            wayland: Wayland::over(door)?,
+            inputs: HashMap::new(),
+            shortcuts: Shortcuts::default(),
+            wayland: Wayland::over(door, keys_of(&settings))?,
             control,
         };
 
         server.needs_a_screen()?;
         server.tell_screens();
-        server.find_keyboards()?;
+        server.find_inputs()?;
         Ok(server)
     }
 
@@ -133,7 +143,7 @@ impl Server {
             }
         }
 
-        if shell.was_stale() {
+        if shell.was_stale(now()) {
             for graphics in &mut self.graphics {
                 graphics.has_changed();
             }
@@ -193,8 +203,8 @@ impl Server {
             }
         }
 
-        for (device, keyboard) in &self.keyboards {
-            sources.push((Source::Keyboard { device: *device }, keyboard.as_fd()));
+        for (device, input) in &self.inputs {
+            sources.push((Source::Input { device: *device }, input.as_fd()));
         }
 
         let mut polled: Vec<_> = sources
@@ -248,7 +258,7 @@ impl Server {
                 }
             }
 
-            Source::Keyboard { device } => return Ok(self.hear_a_keyboard(device)),
+            Source::Input { device } => return Ok(self.hear_an_input(device)),
         }
 
         Ok(Course::Stay)
@@ -257,7 +267,9 @@ impl Server {
     fn hear_the_seat(&mut self, event: Event) -> Result<()> {
         match event {
             Event::GivenUp { device } => {
-                self.keyboards.remove(&device);
+                self.inputs.remove(&device);
+                self.shortcuts = Shortcuts::default();
+                self.wayland.shell.sleep();
 
                 if let Some(graphics) = self.graphics_of(device) {
                     graphics.was_given_up();
@@ -265,51 +277,63 @@ impl Server {
             }
 
             Event::Gone { device } => {
-                self.keyboards.remove(&device);
+                self.inputs.remove(&device);
                 self.graphics.retain(|graphics| graphics.id != device);
                 self.needs_a_screen()?;
                 self.tell_screens();
             }
 
-            Event::Back { device, fd } => match self.graphics_of(device) {
-                Some(graphics) => graphics.came_back()?,
+            Event::Back { device, fd } => {
+                self.wayland.shell.wake();
 
-                None => match Keyboard::over(fd) {
-                    Ok(Some(keyboard)) => {
-                        self.keyboards.insert(device, keyboard);
-                    }
+                match self.graphics_of(device) {
+                    Some(graphics) => graphics.came_back()?,
 
-                    Ok(None) => {}
-                    Err(error) => tracing::warn!(
-                        error = &error as &dyn std::error::Error,
-                        "a keyboard did not come back"
-                    ),
-                },
-            },
+                    None => match Device::over(fd) {
+                        Ok(Some(input)) => {
+                            self.inputs.insert(device, input);
+                        }
+
+                        Ok(None) => {}
+                        Err(error) => tracing::warn!(
+                            error = &error as &dyn std::error::Error,
+                            "an input device did not come back"
+                        ),
+                    },
+                }
+            }
         }
 
         Ok(())
     }
 
-    fn hear_a_keyboard(&mut self, device: DeviceId) -> Course {
-        let Some(keyboard) = self.keyboards.get_mut(&device) else {
+    fn hear_an_input(&mut self, device: DeviceId) -> Course {
+        let Some(input) = self.inputs.get_mut(&device) else {
             return Course::Stay;
         };
 
-        let commands = keyboard.commands().unwrap_or_else(|error| {
+        let heard = input.inputs().unwrap_or_else(|error| {
             tracing::debug!(
                 error = &error as &dyn std::error::Error,
-                "a keyboard is no longer read"
+                "an input device is no longer read"
             );
-            self.keyboards.remove(&device);
+            self.inputs.remove(&device);
+            self.shortcuts = Shortcuts::default();
+            self.wayland.shell.let_go_of_keys();
             Vec::new()
         });
 
-        for command in commands {
-            match command {
-                Command::Leave => return Course::Leave,
+        for input in heard {
+            let command = match input {
+                Input::Key { code, is_pressed } => self.shortcuts.heard(code, is_pressed),
+                _ => None,
+            };
 
-                Command::SwitchTo { console } => {
+            match command {
+                None => self.wayland.shell.hear(input, now()),
+                Some(Command::Leave) => return Course::Leave,
+
+                Some(Command::SwitchTo { console }) => {
                     if let Err(error) = self.control.switch_to(console) {
                         tracing::warn!(
                             console,
@@ -324,7 +348,7 @@ impl Server {
         Course::Stay
     }
 
-    fn find_keyboards(&mut self) -> Result<()> {
+    fn find_inputs(&mut self) -> Result<()> {
         for path in vde_input::nodes()? {
             let taken = match self.control.take(&path) {
                 Ok(taken) => taken,
@@ -338,9 +362,9 @@ impl Server {
                 }
             };
 
-            match Keyboard::over(taken.fd) {
-                Ok(Some(keyboard)) => {
-                    self.keyboards.insert(taken.id, keyboard);
+            match Device::over(taken.fd) {
+                Ok(Some(input)) => {
+                    self.inputs.insert(taken.id, input);
                 }
 
                 Err(_) if !taken.is_active => {}
@@ -364,6 +388,21 @@ impl Server {
             .then_some(())
             .ok_or(Error::NoScreen)
     }
+}
+
+fn keys_of(settings: &Settings) -> Keys {
+    let options: Vec<&str> = settings
+        .keyboard
+        .options
+        .iter()
+        .map(String::as_str)
+        .collect();
+
+    Keys::of(
+        settings.keyboard.layout.as_deref(),
+        &settings.keyboard.variant,
+        &options,
+    )
 }
 
 fn now() -> Duration {

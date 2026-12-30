@@ -15,6 +15,11 @@ pub enum Error {
         #[source]
         source: wayland_server::backend::InitError,
     },
+    #[error("the keymap could not be laid out for programs")]
+    Keymap {
+        #[source]
+        source: io::Error,
+    },
     #[error("the programs could not be heard")]
     Clients {
         #[source]

@@ -11,6 +11,7 @@ thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 vde-color.workspace = true
+vde-config.workspace = true
 vde-core.workspace = true
 vde-edid.workspace = true
 vde-input.workspace = true

@@ -12,11 +12,20 @@ pub const VERSION: u32 = 1;
 
 const FILE: &str = "vde/settings.toml";
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Keyboard {
+    pub layout: Option<String>,
+    pub variant: String,
+    pub options: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Settings {
     pub version: u32,
     pub appearance: Appearance,
+    pub keyboard: Keyboard,
 }
 
 impl Default for Settings {
@@ -24,6 +33,7 @@ impl Default for Settings {
         Self {
             version: VERSION,
             appearance: Appearance::default(),
+            keyboard: Keyboard::default(),
         }
     }
 }
@@ -98,6 +108,16 @@ mod tests {
                 ..Settings::default()
             }
         );
+    }
+
+    #[test]
+    fn a_keyboard_has_the_layout_it_is_given() {
+        let settings =
+            parsed("[keyboard]\nlayout = \"us,it\"\noptions = [\"ctrl:nocaps\"]").unwrap();
+
+        assert_eq!(settings.keyboard.layout.as_deref(), Some("us,it"));
+        assert_eq!(settings.keyboard.variant, "");
+        assert_eq!(settings.keyboard.options, ["ctrl:nocaps"]);
     }
 
     #[test]
