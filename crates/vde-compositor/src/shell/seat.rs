@@ -369,6 +369,7 @@ impl Shell {
         self.lift_every_finger();
         self.stop_switching(true);
         self.forget_what_was_typed_ahead();
+        self.let_go_of_asked_keys();
 
         let changes = self.seat.keys.let_go();
 
@@ -393,6 +394,7 @@ impl Shell {
         self.lift_every_finger();
         self.stop_switching(true);
         self.forget_what_was_typed_ahead();
+        self.let_go_of_asked_keys();
 
         let changes = self.seat.keys.let_go();
 

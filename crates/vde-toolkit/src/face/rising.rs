@@ -382,6 +382,7 @@ impl<A: App> Face<A> {
                         striking: self.striking,
                         shuffled: self.shuffled(),
                         raised: None,
+                        bar_held: self.bar_held(),
                     },
                     on,
                 );

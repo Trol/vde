@@ -1,3 +1,4 @@
+mod asked_keys;
 mod awake;
 mod buffer;
 mod canvas;
@@ -34,6 +35,7 @@ mod wake;
 mod window;
 
 pub use crate::{
+    asked_keys::{AskedKey, AskedKeys, Listening},
     awake::{Awake, lock_the_session},
     buffer::Buffer,
     canvas::{Canvas, Margins, Shown},

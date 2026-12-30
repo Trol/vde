@@ -425,11 +425,15 @@ fn shared(
     Ok(Some((running, results)))
 }
 
-fn asked_by(program: &str) -> String {
+pub fn name_of(program: &str) -> String {
     let entries = vde_programs::all();
-    let name = vde_programs::of_a_window(&entries, program).map(|entry| entry.name.as_str());
 
-    match name.unwrap_or(program) {
+    vde_programs::of_a_window(&entries, program)
+        .map_or_else(|| program.to_owned(), |entry| entry.name.clone())
+}
+
+fn asked_by(program: &str) -> String {
+    match name_of(program).as_str() {
         "" => "A program wants to see your screen".to_owned(),
         name => format!("{name} wants to see your screen"),
     }

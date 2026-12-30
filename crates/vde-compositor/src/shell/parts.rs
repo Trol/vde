@@ -20,6 +20,7 @@ use wayland_server::{
 
 use super::{
     Placed, Shell,
+    asked_keys::AskedKeys,
     layer::{Layered, Wants},
     moving::{Cast, Kind, Who},
     sandbox::Guest,
@@ -897,6 +898,10 @@ impl Dispatch<VdeShellV1, ()> for Shell {
 
             vde_shell_v1::Request::GetKnobs { id } => {
                 shell.knobs = Some(data.init(id, ()));
+            }
+
+            vde_shell_v1::Request::GetAskedKeys { id } => {
+                shell.asked_keys = Some(AskedKeys::told_to(data.init(id, ())));
             }
 
             vde_shell_v1::Request::Leave => shell.is_left = true,

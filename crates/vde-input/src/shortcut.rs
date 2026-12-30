@@ -47,6 +47,10 @@ pub enum Command {
     BeginAProgram {
         place: usize,
     },
+    StrikeForAProgram {
+        place: usize,
+        is_pressed: bool,
+    },
     StrikeAButton {
         place: usize,
     },
@@ -110,7 +114,7 @@ pub struct Shortcuts {
     shifts: [bool; 2],
     is_tapped: bool,
     switching: Option<Switching>,
-    turning: Option<(u16, Knob)>,
+    held: Vec<(u16, Command)>,
 }
 
 impl Knob {
@@ -119,6 +123,22 @@ impl Knob {
             self,
             Self::Picture | Self::PictureOfTheScreen | Self::PictureOfTheWindow
         )
+    }
+}
+
+impl Command {
+    const fn let_go_of(self) -> Option<Self> {
+        Some(match self {
+            Self::Turn { knob, .. } => Self::Turn {
+                knob,
+                is_pressed: false,
+            },
+            Self::StrikeForAProgram { place, .. } => Self::StrikeForAProgram {
+                place,
+                is_pressed: false,
+            },
+            _ => return None,
+        })
     }
 }
 
@@ -175,7 +195,7 @@ impl Shortcuts {
         };
     }
 
-    fn held(&self) -> Modifiers {
+    fn holding(&self) -> Modifiers {
         [
             (self.controls.contains(&true), Modifiers::CONTROL),
             (self.alts[0], Modifiers::ALT),
@@ -188,7 +208,7 @@ impl Shortcuts {
     }
 
     fn does(&self, code: u16) -> Option<Command> {
-        let held = self.held();
+        let held = self.holding();
         let with_either_alt = if self.alts[1] {
             held | Modifiers::ALT
         } else {
@@ -256,7 +276,7 @@ impl Shortcuts {
             return Some(Command::Lock);
         }
 
-        if key == KeyCode::KEY_ESC && self.held() == Modifiers::SUPER {
+        if key == KeyCode::KEY_ESC && self.holding() == Modifiers::SUPER {
             return Some(Command::HearThemAgain);
         }
 
@@ -304,15 +324,11 @@ impl Shortcuts {
                 is_super && !self.controls.contains(&true) && !self.alts.contains(&true);
         }
 
-        if !is_pressed && let Some((_, knob)) = self.turning.take_if(|(turned, _)| *turned == code)
-        {
-            return Some(Command::Turn {
-                knob,
-                is_pressed: false,
-            });
+        if !is_pressed && let Some(at) = self.held.iter().position(|(held, _)| *held == code) {
+            return self.held.remove(at).1.let_go_of();
         }
 
-        let held = self.held();
+        let held = self.holding();
 
         if self
             .switching
@@ -333,7 +349,9 @@ impl Shortcuts {
         let command = self.whatever_was_chosen(key).or_else(|| self.does(code))?;
 
         match command {
-            Command::Turn { knob, .. } => self.turning = Some((code, knob)),
+            Command::Turn { .. } | Command::StrikeForAProgram { .. } => {
+                self.held.push((code, command));
+            }
 
             Command::SwitchWindows { .. } => {
                 self.switching = Some(Switching {

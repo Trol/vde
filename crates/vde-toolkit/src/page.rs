@@ -1,3 +1,4 @@
+mod bars;
 mod framed;
 mod plates;
 mod sights;
@@ -11,6 +12,8 @@ use vde_widgets::{
     track_of, width_of_chords,
 };
 
+pub use self::bars::{Bar, BarOf};
+use self::bars::{LANE, leaves_room_for_a_bar};
 use crate::{
     element::{
         Button, Cell, Choice, Crumb, Drawn, Drops, Element, Head, Item, Line, Many, Menus, Setting,
@@ -63,6 +66,7 @@ pub struct Look<'a> {
     pub hung: Option<u64>,
     pub shuffled: Option<(u64, (f32, f32))>,
     pub raised: Option<&'static str>,
+    pub bar_held: Option<BarOf>,
 }
 
 #[derive(Clone)]
@@ -120,6 +124,7 @@ pub struct Region {
     pub view: Rect,
     pub scrolled: f32,
     pub most: f32,
+    pub bar: Option<Bar>,
 }
 
 pub struct Page<M> {
@@ -128,6 +133,7 @@ pub struct Page<M> {
     pub regions: Vec<Region>,
     pub scrolled: f32,
     pub most: f32,
+    pub bar: Option<Bar>,
 }
 
 struct Pen<'a, 'b, M> {
@@ -138,6 +144,7 @@ struct Pen<'a, 'b, M> {
     raises: Option<&'static str>,
     picks: Option<(u64, usize)>,
     region: Option<usize>,
+    free_beside: f32,
     regions: Vec<Region>,
     targets: Vec<Target<M>>,
 }
@@ -150,6 +157,7 @@ impl<M> Default for Page<M> {
             regions: Vec::new(),
             scrolled: 0.0,
             most: 0.0,
+            bar: None,
         }
     }
 }
@@ -193,6 +201,7 @@ impl<M: Clone> Page<M> {
             raises: None,
             picks: None,
             region: None,
+            free_beside: 0.0,
             regions: Vec::new(),
             targets: Vec::new(),
         };
@@ -201,8 +210,15 @@ impl<M: Clone> Page<M> {
 
         let (targets, regions) = (pen.targets, pen.regions);
 
-        on.scrolled("page", view, (scrolled, most), false);
         on.clip_to(outer);
+
+        let wide = on.of(LANE);
+        let lane = Rect {
+            x: view.right() - wide,
+            width: wide,
+            ..view
+        };
+        let bar = Bar::drawn(BarOf::Page, view, lane, (scrolled, most), look, on);
 
         Self {
             view,
@@ -210,6 +226,7 @@ impl<M: Clone> Page<M> {
             regions,
             scrolled,
             most,
+            bar,
         }
     }
 
@@ -693,7 +710,30 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 
     fn draw_scrolled(&mut self, key: &str, inner: &Element<M>, rect: Rect, who: u64) {
-        let height = tall(inner, rect.width, self.on.measure);
+        let wide = self.on.of(LANE);
+        let free_beside = std::mem::take(&mut self.free_beside);
+        let is_too_tall = tall(inner, rect.width, self.on.measure) > rect.height;
+        let has_no_room = is_too_tall && free_beside <= 0.0 && !leaves_room_for_a_bar(inner);
+        let width = if has_no_room {
+            (rect.width - wide).max(1.0)
+        } else {
+            rect.width
+        };
+        let lane = if free_beside > 0.0 {
+            Rect {
+                x: rect.right(),
+                width: free_beside,
+                ..rect
+            }
+        } else {
+            Rect {
+                x: rect.right() - wide,
+                width: wide,
+                ..rect
+            }
+        };
+
+        let height = tall(inner, width, self.on.measure);
         let most = (height - rect.height).max(0.0).round();
         let scrolled = self
             .look
@@ -703,6 +743,7 @@ impl<M: Clone> Pen<'_, '_, M> {
 
         let whole = Rect {
             y: rect.y - scrolled.round(),
+            width,
             height: height.max(rect.height),
             ..rect
         };
@@ -712,15 +753,24 @@ impl<M: Clone> Pen<'_, '_, M> {
             view: rect,
             scrolled,
             most,
+            bar: None,
         });
 
-        let region = self.region.replace(self.regions.len() - 1);
+        let place = self.regions.len() - 1;
+        let region = self.region.replace(place);
         let view = std::mem::replace(&mut self.view, rect);
         let outer = self.on.clip_within(rect);
 
         self.draw(inner, whole, named((who, key)));
-        self.on.scrolled(key, rect, (scrolled, most), false);
         self.on.clip_to(outer);
+        self.regions[place].bar = Bar::drawn(
+            BarOf::Region(place),
+            rect,
+            lane,
+            (scrolled, most),
+            self.look,
+            self.on,
+        );
         self.view = view;
         self.region = region;
     }
@@ -2293,9 +2343,29 @@ mod tests {
                 hung: None,
                 shuffled: None,
                 raised: None,
+                bar_held: None,
             },
             &mut sketch,
         )
+    }
+
+    #[test]
+    fn a_bar_lies_beside_what_is_scrolled_and_never_over_it() {
+        let list =
+            |count| Element::scrolled("list", Element::column((0..count).map(item).collect()));
+        let short = page(&list(2), 0.0);
+        let long = page(&list(40), 0.0);
+        let bar = long.regions[0].bar.unwrap();
+
+        assert_eq!(short.regions[0].bar, None);
+        assert!(short.targets[0].rect.right() > bar.lane.x);
+        assert!(
+            long.targets
+                .iter()
+                .all(|target| target.rect.right() <= bar.lane.x)
+        );
+        assert!((bar.scrolled_to(bar.lane.bottom()) - long.regions[0].most).abs() < 0.1);
+        assert!(bar.scrolled_to(bar.thumb.y).abs() < 0.1);
     }
 
     fn said(page: &Page<u8>, x: f32, y: f32) -> Option<u8> {

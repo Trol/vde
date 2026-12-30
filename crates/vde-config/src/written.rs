@@ -444,6 +444,7 @@ impl Settings {
 
         self.write_the_numbers(file.as_table_mut());
         self.write_the_programs(file.as_table_mut());
+        self.write_what_was_asked_for(file.as_table_mut());
 
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
@@ -501,6 +502,48 @@ impl Settings {
                 && let Some(numbers) = table_in(keys, "numbers", is_needed)
             {
                 put(numbers, numbered.written(), holding);
+            }
+        }
+    }
+
+    fn write_what_was_asked_for(&self, file: &mut Table) {
+        let is_needed = !self.keys.asked.is_empty();
+        let Some(all) =
+            table_in(file, "keys", is_needed).and_then(|keys| table_in(keys, "asked", is_needed))
+        else {
+            return;
+        };
+
+        all.retain(|program, asked| {
+            let Some(kept) = self.keys.asked.get(program) else {
+                return false;
+            };
+
+            if let Some(asked) = asked.as_table_like_mut() {
+                let gone: Vec<String> = asked
+                    .iter()
+                    .map(|(id, _)| id.to_owned())
+                    .filter(|id| !kept.contains_key(id))
+                    .collect();
+
+                for id in gone {
+                    asked.remove(&id);
+                }
+            }
+
+            true
+        });
+
+        for (program, id, asked) in self.keys.all_asked_for() {
+            if let Some(table) =
+                table_in(all, program, true).and_then(|table| table_in(table, id, true))
+            {
+                put(table, "about", Some(asked.about.as_str().into()));
+                put(
+                    table,
+                    "keys",
+                    asked.keys.map(|chord| chord.to_string().into()),
+                );
             }
         }
     }
@@ -618,10 +661,10 @@ mod tests {
     use vde_theme::{Accent, Appearance};
 
     use crate::{
-        Arranged, Bindings, Buttons, Clicks, Clipboard, Comes, Corner, Crosses, Day, Desks, Does,
-        Error, Files, Hours, Icons, Keyboard, Motion, Notifications, Numbered, Opens, Pace,
-        Painted, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start, SuperAlone, Switcher,
-        Text, Time, TitleBars, Touchpad, Varies, Wallpaper, Windows,
+        Arranged, AskedFor, Bindings, Buttons, Clicks, Clipboard, Comes, Corner, Crosses, Day,
+        Desks, Does, Error, Files, Hours, Icons, Keyboard, Motion, Notifications, Numbered, Opens,
+        Pace, Painted, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start, SuperAlone,
+        Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, Windows,
     };
 
     struct Folder(PathBuf);
@@ -666,6 +709,15 @@ mod tests {
                 keys.change(Does::Search, Vec::new());
                 keys.begin("kate".to_owned(), "super+k".parse().unwrap());
                 keys.super_alone = SuperAlone::Nothing;
+                keys.ask(
+                    "org.example.Talk",
+                    "talk",
+                    AskedFor {
+                        about: "Push to talk".to_owned(),
+                        keys: "ctrl+shift+f9".parse().ok(),
+                    },
+                );
+                keys.ask("org.example.Talk", "mute", AskedFor::default());
                 keys.numbers.change(
                     Numbered::TakeToTheDesktop,
                     String::new().try_into().unwrap(),

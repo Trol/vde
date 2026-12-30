@@ -1468,6 +1468,38 @@ impl App for Rack {
     }
 }
 
+#[test]
+fn a_list_is_scrolled_by_its_bar() {
+    let (mut face, now) = rack();
+    let bar = face.page.regions[0].bar.unwrap();
+    let grabbed = (bar.lane.x + 2.0, bar.thumb.y + 3.0);
+    let pressed = Pointed::Pressed {
+        button: PointerButton::Left,
+        at: 0,
+    };
+
+    point(&mut face, grabbed);
+    face.point(pressed, now);
+
+    assert_eq!(face.page.regions[0].scrolled, 0.0);
+
+    point(&mut face, (grabbed.0 - 90.0, bar.lane.bottom() + 50.0));
+    face.settle(now);
+
+    assert_eq!(face.page.regions[0].scrolled, face.page.regions[0].most);
+
+    face.point(
+        Pointed::Released {
+            button: PointerButton::Left,
+        },
+        now,
+    );
+    point(&mut face, (grabbed.0, bar.lane.y + 1.0));
+    face.settle(now);
+
+    assert_eq!(face.page.regions[0].scrolled, face.page.regions[0].most);
+}
+
 fn rack() -> (Face<Rack>, Instant) {
     let now = Instant::now();
     let mut face = Face::new(

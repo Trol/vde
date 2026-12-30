@@ -27,7 +27,7 @@ use crate::{
     desk::{Desk, Wish},
     element::Element,
     extent::Extent,
-    page::{AROUND, Deed, Fields, Look, Page, Regions},
+    page::{AROUND, BarOf, Deed, Fields, Look, Page, Regions},
 };
 
 #[derive(Clone, Debug)]
@@ -52,6 +52,10 @@ enum Holding {
         from: (f32, f32),
     },
     Band(Band),
+    Bar {
+        of: BarOf,
+        aside: f32,
+    },
     Shuffled {
         who: u64,
         from: (f32, f32),
@@ -770,6 +774,7 @@ impl<A: App> Face<A> {
                     hung: self.hung,
                     striking: self.striking,
                     shuffled: self.shuffled(),
+                    bar_held: self.bar_held(),
                     raised: match &self.over {
                         Some(Over::Leaf(open)) => Some(open.name),
                         _ => None,

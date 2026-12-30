@@ -170,6 +170,9 @@ taken from the first, after the settings have asked. What is held with a number 
 button of the panel or go to a desktop, and any chord of its own comes first. A program that was given all keys by
 `keyboard-shortcuts-inhibit`, such as a virtual machine, has them until Super+Escape. What a key starts is started by the panel, as
 the compositor starts nothing. While the settings learn a key they are given all of them, those of the volume too.
+Keys that a program asks for by the portal `GlobalShortcuts` are kept in the same file once they were granted, so that the
+person changes them like all others. The compositor strikes them for `vde-portal`, which says who listens: one that nobody
+hears goes to the window below, and each that is held is let go of when the session is locked.
 
 **What begins with the session is what every desktop begins**: the entries in the `autostart` folders, but for those meant for other
 desktops only. The panel starts them, once: the session names a file that says so and is gone with the display, and a panel that

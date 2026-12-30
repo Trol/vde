@@ -1,4 +1,5 @@
 mod answering;
+mod asked_keys;
 mod capture;
 mod clipboard;
 mod colours;
@@ -157,6 +158,7 @@ struct Heard {
     is_orphaned: bool,
     news: usize,
     asked: usize,
+    asked_keys: Vec<asked_keys::Asked>,
     is_given_all_keys: Option<bool>,
     asked_on: String,
     asked_over: String,

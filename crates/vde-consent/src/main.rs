@@ -1,4 +1,5 @@
 mod error;
+mod keys;
 mod leave;
 mod share;
 
@@ -20,7 +21,7 @@ use vde_toolkit::{
     theme::Appearance,
     widgets::{Icon, Rect, Sketch},
 };
-use vde_work::{Granted, Leave, Shared, Sharing};
+use vde_work::{GivenKeys, Granted, Leave, Shared, Sharing, WantsKeys};
 
 use crate::error::{Error, Result};
 
@@ -319,6 +320,19 @@ fn done() -> Result<()> {
         };
 
         return Ok(vde_toolkit::run(share::Choosing::new(sharing, says))?);
+    }
+
+    if env::args().nth(1).as_deref() == Some(WantsKeys::ASKED_BY) {
+        let wants =
+            WantsKeys::heard(io::stdin().lock()).map_err(|source| Error::NotAsked { source })?;
+        let taken = Settings::load().unwrap_or_default().keys;
+        let says = |given: &GivenKeys| {
+            if let Err(error) = given.told(io::stdout().lock()) {
+                eprintln!("vde-consent: nobody heard which keys are given: {error}");
+            }
+        };
+
+        return Ok(vde_toolkit::run(keys::Giving::new(wants, taken, says))?);
     }
 
     let (asks, asked) = channel();

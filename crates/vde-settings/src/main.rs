@@ -238,12 +238,8 @@ impl SettingsApp {
         const BESIDE_A_NAME: f32 = 11.0;
         const ABOVE_A_NAME: f32 = 2.0;
 
-        let mut parts = vec![sheet::search(
-            "sought",
-            &self.sought,
-            "Search settings",
-            Message::Seek,
-        )];
+        let search = sheet::search("sought", &self.sought, "Search settings", Message::Seek);
+        let mut parts = Vec::new();
 
         for (name, pages) in Page::GROUPS {
             parts.push(Element::gap(ABOVE_A_NAME));
@@ -256,7 +252,10 @@ impl SettingsApp {
             }));
         }
 
-        Element::scrolled("pages", Element::column(parts))
+        Element::column(vec![
+            search,
+            Element::scrolled("pages", Element::column(parts)),
+        ])
     }
 
     fn body(&self) -> Element<Message> {

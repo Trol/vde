@@ -8,7 +8,7 @@ use crate::{
     app::{App, Place, TabAsked},
     desk::Wish,
     element::{Shuffle, Stroke, Turned},
-    page::Deed,
+    page::{BarOf, Deed},
 };
 
 const STEPS_AFTER: Duration = Duration::from_millis(400);
@@ -182,6 +182,7 @@ impl<A: App> Face<A> {
         self.is_let_go = false;
 
         let before = self.under();
+        let bar_before = self.bar_below();
         let has_moved = self.surface.is_some() && self.surface != surface;
 
         self.surface = surface;
@@ -191,6 +192,8 @@ impl<A: App> Face<A> {
             self.drag(holding, now);
             return;
         }
+
+        self.is_stale |= self.bar_below() != bar_before;
 
         let (room, for_menus) = (self.room, self.room_for_menus());
         let at = self.pointed;
@@ -291,12 +294,70 @@ impl<A: App> Face<A> {
             }
 
             Holding::Band(band) => self.stretch(band, (x, y), now),
+            Holding::Bar { of, aside } => self.scroll_by_the_bar(of, y - aside),
             Holding::Item { list, from, .. } => self.carry_what_is_chosen(list, from, (x, y)),
             Holding::Shuffled { .. } => self.shuffle((x, y), now),
             Holding::Target(_) | Holding::Part(_) => {}
         }
 
         self.is_stale = true;
+    }
+
+    pub(super) const fn bar_held(&self) -> Option<BarOf> {
+        match self.holding {
+            Some(Holding::Bar { of, .. }) => Some(of),
+            _ => None,
+        }
+    }
+
+    fn bar_below(&self) -> (Option<BarOf>, Option<usize>) {
+        let Some((x, y)) = self.pointed else {
+            return (None, None);
+        };
+
+        (
+            self.page.bar_at(x, y),
+            self.page
+                .regions
+                .iter()
+                .rposition(|region| region.most > 0.0 && region.view.holds(x, y)),
+        )
+    }
+
+    fn take_the_bar(&mut self, (x, y): (f32, f32)) -> bool {
+        let Some((of, bar)) = self
+            .page
+            .bar_at(x, y)
+            .and_then(|of| Some((of, self.page.bar(of)?)))
+        else {
+            return false;
+        };
+        let aside = if bar.thumb.holds(x, y) {
+            y - bar.thumb.y
+        } else {
+            bar.thumb.height / 2.0
+        };
+
+        self.holding = Some(Holding::Bar { of, aside });
+        self.scroll_by_the_bar(of, y - aside);
+        true
+    }
+
+    fn scroll_by_the_bar(&mut self, of: BarOf, top: f32) {
+        let Some(bar) = self.page.bar(of) else {
+            return;
+        };
+        let scrolled = bar.scrolled_to(top);
+
+        match of {
+            BarOf::Page => self.scrolled = scrolled,
+
+            BarOf::Region(place) => {
+                if let Some(region) = self.page.regions.get(place) {
+                    self.regions.insert(region.key.clone(), scrolled);
+                }
+            }
+        }
     }
 
     fn carry(&mut self, tab: TabId, x: f32, now: Instant) {
@@ -606,6 +667,10 @@ impl<A: App> Face<A> {
         now: Instant,
     ) {
         self.is_led_by_keys = false;
+
+        if button == PointerButton::Left && self.take_the_bar((x, y)) {
+            return;
+        }
 
         let under = self.page.at(x, y);
         let is_without_a_menu = under.is_none_or(|target| target.menu.is_none());

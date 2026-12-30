@@ -1035,6 +1035,16 @@ impl Server {
                     }
                 }
 
+                Some(Command::StrikeForAProgram { place, is_pressed }) => {
+                    let is_heard = self.settings.keys.all_asked_for().nth(place).is_some_and(
+                        |(program, id, _)| self.wayland.shell.strikes_for(program, id, is_pressed),
+                    );
+
+                    if !is_heard {
+                        self.wayland.shell.hear(input, now());
+                    }
+                }
+
                 Some(Command::StrikeAButton { place }) => {
                     self.wayland.shell.strike_a_button(place);
                 }
@@ -1210,8 +1220,21 @@ fn chords_of(keys: &Bindings) -> Chords {
         keys.of(does).into_iter().map(move |chord| (chord, command))
     });
 
+    let asked = keys
+        .all_asked_for()
+        .enumerate()
+        .filter_map(|(place, (.., asked))| {
+            Some((
+                asked.keys?,
+                Command::StrikeForAProgram {
+                    place,
+                    is_pressed: true,
+                },
+            ))
+        });
+
     Chords {
-        struck: own.chain(ours).collect(),
+        struck: own.chain(asked).chain(ours).collect(),
         numbered: Numbered::ALL
             .into_iter()
             .map(|numbered| {

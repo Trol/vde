@@ -55,7 +55,9 @@ impl<M: Clone> Pen<'_, '_, M> {
             (aside.height - above).max(0.0),
         );
 
+        self.free_beside = beside - thin;
         self.draw(&frame.aside, within, named((who, "aside")));
+        self.free_beside = 0.0;
         self.behind = behind;
 
         let mut body = Rect {

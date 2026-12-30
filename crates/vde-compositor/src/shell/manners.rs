@@ -48,7 +48,7 @@ pub struct Token {
 impl Tokens {
     const MOST: usize = 64;
 
-    fn give(&mut self, is_trusted: bool) -> String {
+    pub(super) fn give(&mut self, is_trusted: bool) -> String {
         let Some(token) = made_up() else {
             return String::new();
         };

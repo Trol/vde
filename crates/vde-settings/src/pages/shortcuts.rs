@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use vde_config::{Bindings, Does, Fixed, Numbered, Settings, SuperAlone, Taken};
+use vde_config::{AskedFor, Bindings, Does, Fixed, Numbered, Settings, SuperAlone, Taken};
 use vde_core::{Chord, Holding};
 use vde_programs::Entry;
 use vde_toolkit::{
@@ -30,6 +30,11 @@ pub enum Wanted {
         command: String,
         before: Option<Chord>,
     },
+    AskedFor {
+        program: String,
+        id: String,
+        asked: AskedFor,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -51,6 +56,7 @@ impl Wanted {
         match self {
             Self::Does(does) => keys.of(*does).contains(&chord),
             Self::Begins { before, .. } => *before == Some(chord),
+            Self::AskedFor { asked, .. } => asked.keys == Some(chord),
         }
     }
 
@@ -72,6 +78,15 @@ impl Wanted {
                         keys.begin(command.clone(), chord);
                     }
                 }
+
+                Self::AskedFor { program, id, asked } => keys.ask(
+                    program,
+                    id,
+                    AskedFor {
+                        about: asked.about.clone(),
+                        keys: chord,
+                    },
+                ),
             }
         })
     }
@@ -113,7 +128,7 @@ impl Shortcuts {
 
             Some(taken) => {
                 let question = Question::new(
-                    format!("{} is taken", said(&chord.to_string())),
+                    format!("{} is taken", chord.told()),
                     format!(
                         "It is used for “{}”. Use it here instead?",
                         self.told(&taken)
@@ -136,6 +151,11 @@ impl Shortcuts {
 
             Taken::Does(does) => told(*does).1.to_owned(),
             Taken::Begins(command) => self.name_of(command),
+
+            Taken::AskedForBy { program, about } => {
+                format!("{}: {about}", self.name_of_a_window(program))
+            }
+
             Taken::Numbered(numbered, number) => {
                 format!("{}, number {number}", told_of_numbers(*numbered))
             }
@@ -149,6 +169,14 @@ impl Shortcuts {
             .iter()
             .find(|entry| entry.id == id)
             .map_or_else(|| id.to_owned(), |entry| entry.name.clone())
+    }
+
+    fn name_of_a_window(&self, program: &str) -> String {
+        match vde_programs::of_a_window(&self.programs, program) {
+            Some(entry) => entry.name.clone(),
+            None if program.is_empty() => "Programs without a name".to_owned(),
+            None => program.to_owned(),
+        }
     }
 
     pub fn options(&self, typed: &str) -> Vec<(String, Message)> {
@@ -182,6 +210,15 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     let keys = sheet.now(|settings| &mut settings.keys);
 
     sheet.group("Your own", own(&keys, &app.shortcuts));
+
+    for (program, asked) in &keys.asked {
+        let rows = asked
+            .iter()
+            .map(|(id, asked)| asked_for(program, id, asked))
+            .collect();
+
+        sheet.group(app.shortcuts.name_of_a_window(program), rows);
+    }
 
     for group in GROUPS {
         let mut rows: Vec<Row> = Vec::new();
@@ -298,6 +335,30 @@ fn own(keys: &Bindings, shortcuts: &Shortcuts) -> Vec<Row> {
         .collect()
 }
 
+fn asked_for(program: &str, id: &str, asked: &AskedFor) -> Row {
+    let wanted = Wanted::AskedFor {
+        program: program.to_owned(),
+        id: id.to_owned(),
+        asked: asked.clone(),
+    };
+    let chords = Setting::Chords {
+        chords: asked.keys.into_iter().collect(),
+        struck: Rc::new(move |chord| Message::Strike(wanted.clone(), chord)),
+    };
+    let (program, id) = (program.to_owned(), id.to_owned());
+    let forget = Change::by(move |settings| settings.keys.forget(&program, &id));
+
+    Row::of(
+        &asked.about,
+        "",
+        Element::row(vec![
+            Element::setting(asked.about.clone(), "", chords, None),
+            Element::icon(Icon::Trash, Some(forget.into()))
+                .told("Forget it, so that it asks again"),
+        ]),
+    )
+}
+
 fn with_a_number(keys: &Bindings, numbered: Numbered) -> Row {
     const HELD: [&str; 9] = [
         "super",
@@ -315,7 +376,7 @@ fn with_a_number(keys: &Bindings, numbered: Numbered) -> Row {
         if held.0.is_empty() {
             "None".to_owned()
         } else {
-            format!("{} + 1 … 9", said(&held.to_string()))
+            format!("{} + 1 … 9", held.told())
         }
     };
     let now = keys.numbers.of(numbered);
@@ -351,22 +412,6 @@ fn with_a_number(keys: &Bindings, numbered: Numbered) -> Row {
     };
 
     Row::of(name, "number", Element::setting(name, "", control, undo))
-}
-
-fn said(chord: &str) -> String {
-    let capital = |key: &str| {
-        let mut letters = key.chars();
-
-        letters.next().map_or_else(String::new, |first| {
-            first.to_uppercase().chain(letters).collect()
-        })
-    };
-
-    chord
-        .split('+')
-        .map(capital)
-        .collect::<Vec<String>>()
-        .join(" + ")
 }
 
 const fn told_of_numbers(numbered: Numbered) -> &'static str {

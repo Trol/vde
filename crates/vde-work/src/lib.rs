@@ -7,6 +7,7 @@ mod error;
 mod folder;
 mod held;
 mod helper;
+mod keys;
 mod leave;
 mod said;
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub use crate::{
     error::{Error, Result},
     folder::{Entry, Folder, Space, UNKNOWN, is_far_away, name_of, title_of},
     helper::{Answer, Helper, join, part_with, serve, serve_shares},
+    keys::{GivenKeys, ToStrike, WantsKeys},
     leave::{Granted, Leave},
     share::{ToJoin, is_a_joined_share},
     sharing::{Seen, Shared, Sharing, ToShare},

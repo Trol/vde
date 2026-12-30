@@ -86,6 +86,10 @@
       </description>
       <arg name="id" type="new_id" interface="vde_knobs_v1"/>
     </request>
+    <request name="get_asked_keys">
+      <description summary="becomes the part that hears the keys that programs asked for"/>
+      <arg name="id" type="new_id" interface="vde_asked_keys_v1"/>
+    </request>
     <request name="leave">
       <description summary="ends the session"/>
     </request>
@@ -306,6 +310,31 @@
       <description summary="asks for a button of the panel to be pressed"/>
       <arg name="place" type="uint" summary="0 for the first"/>
       <arg name="screen" type="string" summary="the name of the output that is in use, empty without one"/>
+    </event>
+  </interface>
+  <interface name="vde_asked_keys_v1" version="1">
+    <description summary="the part that hears the keys that programs asked for">
+      Which key that is lies in the settings. One that no program listens to goes to the window that is typed into.
+    </description>
+    <request name="destroy" type="destructor">
+      <description summary="hears them no more"/>
+    </request>
+    <request name="listens">
+      <description summary="says that a program is there to hear one"/>
+      <arg name="program" type="string"/>
+      <arg name="id" type="string" summary="what the program calls it"/>
+    </request>
+    <request name="listens_no_more">
+      <description summary="says that a program is gone, or hears nothing more"/>
+      <arg name="program" type="string"/>
+    </request>
+    <event name="struck">
+      <description summary="says that a key is held or was let go of"/>
+      <arg name="program" type="string"/>
+      <arg name="id" type="string"/>
+      <arg name="is_pressed" type="uint" summary="1 while it is held"/>
+      <arg name="time" type="uint" summary="in milliseconds, from an unknown start"/>
+      <arg name="token" type="string" summary="brings a window of the program to the front, empty once it is let go of"/>
     </event>
   </interface>
   <interface name="vde_windows_seen_v1" version="1">

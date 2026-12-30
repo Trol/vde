@@ -144,7 +144,8 @@ the settings say so. For one in a sandbox it is a wall.
 
 ## 6. A shell
 
-- [M] Keys that programs ask for by the portal `GlobalShortcuts`, told as they are pressed and let go of.
+- [S] Programs started in a scope of systemd of their own, by which portals and the lists of processes know them. The keys of a program that says no name of
+  its own, and of no other, are kept without one now.
 - [S] The overview in the look of the settings.
 - [S] What programs can be asked for besides being opened, such as a new private window, found by the search.
 - [S] A window put away goes into its own button on the panel, not only into the panel.

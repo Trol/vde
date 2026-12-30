@@ -20,6 +20,7 @@ const ASIDE: f32 = 16.0;
 const ABOVE_AND_BELOW: f32 = 9.0;
 const WITHIN_THE_SWEEP: f32 = 9.0;
 const MOST_ROWS: usize = 9;
+const BESIDE_THE_ROWS: f32 = 6.0;
 const A_ROW_AFTER_ANOTHER: f32 = 0.022;
 const UNLESS_TYPED: &str = "Type what to do";
 const NOTHING: &str = "Nothing is called that";
@@ -90,6 +91,7 @@ struct Laid {
     icon: Rect,
     list: Rect,
     row: f32,
+    beside_the_rows: f32,
     scrolled: f32,
     most: f32,
 }
@@ -98,6 +100,7 @@ impl Laid {
     fn within(&self, row: usize) -> Rect {
         Rect {
             y: self.list.y - self.scrolled + self.row * row as f32,
+            width: self.list.width - self.beside_the_rows,
             height: self.row,
             ..self.list
         }
@@ -494,6 +497,11 @@ impl<T: Clone> Palette<T> {
             field: Rect::new(left, card.y, (card.right() - aside - left).max(0.0), head),
             list: Rect::new(card.x, card.y + head, card.width, tall),
             row,
+            beside_the_rows: if most > 0.0 {
+                measure.of(BESIDE_THE_ROWS)
+            } else {
+                0.0
+            },
             scrolled: (self.scrolled * row).round().min(most),
             most,
         }

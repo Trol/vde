@@ -64,6 +64,10 @@ impl Chord {
         Self { held, key }
     }
 
+    pub fn told(self) -> String {
+        in_capitals(&self.to_string())
+    }
+
     pub fn is_needed_to_type(self) -> bool {
         let is_held_alone = (self.held & !Modifiers::SHIFT).is_empty();
 
@@ -152,6 +156,12 @@ impl FromStr for Chord {
     }
 }
 
+impl Holding {
+    pub fn told(self) -> String {
+        in_capitals(&self.to_string())
+    }
+}
+
 impl fmt::Display for Holding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> = HELD
@@ -196,6 +206,19 @@ impl From<Chord> for String {
     fn from(chord: Chord) -> Self {
         chord.to_string()
     }
+}
+
+fn in_capitals(keys: &str) -> String {
+    let capital = |key: &str| {
+        let mut letters = key.chars();
+
+        letters.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(letters).collect()
+        })
+    };
+    let keys: Vec<String> = keys.split('+').map(capital).collect();
+
+    keys.join(" + ")
 }
 
 fn held_in(mut text: &str) -> (Modifiers, &str) {

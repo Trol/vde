@@ -71,11 +71,19 @@ pub enum Fixed {
     HearsTheKeysAgain,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct AskedFor {
+    pub about: String,
+    pub keys: Option<Chord>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Taken {
     Always(Fixed),
     Does(Does),
     Begins(String),
+    AskedForBy { program: String, about: String },
     Numbered(Numbered, char),
 }
 
@@ -91,6 +99,7 @@ pub struct Numbers {
 #[serde(default, rename_all = "kebab-case")]
 pub struct Bindings {
     pub programs: BTreeMap<Chord, String>,
+    pub asked: BTreeMap<String, BTreeMap<String, AskedFor>>,
     pub super_alone: SuperAlone,
     pub numbers: Numbers,
     #[serde(flatten)]
@@ -285,12 +294,49 @@ impl Bindings {
             .map(Taken::Always)
             .or_else(|| self.programs.get(&chord).cloned().map(Taken::Begins))
             .or_else(|| {
+                self.all_asked_for()
+                    .find(|(.., asked)| asked.keys == Some(chord))
+                    .map(|(program, _, asked)| Taken::AskedForBy {
+                        program: program.to_owned(),
+                        about: asked.about.clone(),
+                    })
+            })
+            .or_else(|| {
                 Does::ALL
                     .into_iter()
                     .find(|does| self.of(*does).contains(&chord))
                     .map(Taken::Does)
             })
             .or_else(by_a_number)
+    }
+
+    pub fn all_asked_for(&self) -> impl Iterator<Item = (&str, &str, &AskedFor)> {
+        self.asked.iter().flat_map(|(program, asked)| {
+            asked
+                .iter()
+                .map(move |(id, asked)| (program.as_str(), id.as_str(), asked))
+        })
+    }
+
+    pub fn ask(&mut self, program: &str, id: &str, asked: AskedFor) {
+        if let Some(chord) = asked.keys {
+            self.take_from_all(&[chord], None);
+        }
+
+        self.asked
+            .entry(program.to_owned())
+            .or_default()
+            .insert(id.to_owned(), asked);
+    }
+
+    pub fn forget(&mut self, program: &str, id: &str) {
+        if let Some(asked) = self.asked.get_mut(program) {
+            asked.remove(id);
+
+            if asked.is_empty() {
+                self.asked.remove(program);
+            }
+        }
     }
 
     pub fn begin(&mut self, command: String, chord: Chord) {
@@ -305,6 +351,10 @@ impl Bindings {
 
     fn take_from_all(&mut self, chords: &[Chord], but: Option<Does>) {
         self.programs.retain(|chord, _| !chords.contains(chord));
+
+        for asked in self.asked.values_mut().flat_map(BTreeMap::values_mut) {
+            asked.keys.take_if(|chord| chords.contains(chord));
+        }
 
         for other in Does::ALL.into_iter().filter(|other| Some(*other) != but) {
             let mut kept = self.of(other);
@@ -336,7 +386,7 @@ impl Bindings {
 mod tests {
     use vde_core::Holding;
 
-    use super::{Bindings, Does, Fixed, Numbered, Taken};
+    use super::{AskedFor, Bindings, Does, Fixed, Numbered, Taken};
 
     #[test]
     fn everything_has_a_key_of_its_own_from_the_start() {
@@ -377,7 +427,29 @@ mod tests {
         );
         assert!(bindings.of(Does::Lock).is_empty());
 
+        bindings.ask(
+            "org.example.Talk",
+            "talk",
+            AskedFor {
+                about: "Push to talk".to_owned(),
+                keys: "super+l".parse().ok(),
+            },
+        );
+
+        assert_eq!(
+            taken(&bindings, "super+l"),
+            Some(Taken::AskedForBy {
+                program: "org.example.Talk".to_owned(),
+                about: "Push to talk".to_owned(),
+            })
+        );
+        assert!(bindings.programs.is_empty());
+
         bindings.change(Does::Lock, Does::Lock.usual());
+
+        assert_eq!(bindings.asked["org.example.Talk"]["talk"].keys, None);
+
+        bindings.forget("org.example.Talk", "talk");
 
         assert_eq!(bindings, Bindings::default());
     }

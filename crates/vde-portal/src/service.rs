@@ -14,6 +14,7 @@ use crate::{
     },
     error::{Error, Result},
     files::{self, How, Options, Results},
+    keys::{GlobalShortcuts, Keys},
     leave,
     looks::{self, Changed, Looks},
     sharing::ScreenCast,
@@ -359,7 +360,7 @@ async fn chosen(
     answered(done.map(|chosen| chosen.map(|chosen| files::told(&chosen, &choosing, &options))))
 }
 
-fn served<'a>(builder: Builder<'a>, wishes: &Arc<Mutex<Wishes>>) -> Builder<'a> {
+fn served<'a>(builder: Builder<'a>, wishes: &Arc<Mutex<Wishes>>, keys: &Arc<Keys>) -> Builder<'a> {
     let told = Told {
         wishes: Arc::clone(wishes),
     };
@@ -372,15 +373,17 @@ fn served<'a>(builder: Builder<'a>, wishes: &Arc<Mutex<Wishes>>) -> Builder<'a> 
         .serve_at(PLACE, AppChooser)
         .serve_at(PLACE, Wallpaper)
         .serve_at(PLACE, ScreenCast(Arc::default()))
+        .serve_at(PLACE, GlobalShortcuts(Arc::clone(keys)))
 }
 
-pub fn offered(bus: Builder<'_>) -> Result<(Connection, Arc<Mutex<Wishes>>)> {
+pub fn offered(bus: Builder<'_>, keys: &Arc<Keys>) -> Result<(Connection, Arc<Mutex<Wishes>>)> {
     let settings = Settings::load().unwrap_or_default();
     let wishes = Arc::new(Mutex::new(wishes::of(&settings)));
-    let bus =
-        block_on(served(bus.name(NAME), &wishes).build()).map_err(|source| Error::NotOffered {
+    let bus = block_on(served(bus.name(NAME), &wishes, keys).build()).map_err(|source| {
+        Error::NotOffered {
             source: Box::new(source),
-        })?;
+        }
+    })?;
 
     Ok((bus, wishes))
 }
@@ -450,12 +453,20 @@ pub fn dresses_others(looks: &mut Option<Looks>, settings: &Settings) -> Vec<Cha
 pub fn tells_of_changes(
     bus: &Connection,
     wishes: &Mutex<Wishes>,
+    keys: &Keys,
     mut looks: Option<Looks>,
 ) -> Result<()> {
     let watch = Watch::new().map_err(|source| Error::NotWatched { source })?;
+    let mut bound = Settings::load().unwrap_or_default().keys;
 
     loop {
         let settings = Settings::load();
+
+        if let Ok(settings) = &settings {
+            keys.changed(&bound, &settings.keys, bus);
+            bound = settings.keys.clone();
+        }
+
         let changed = settings
             .as_ref()
             .map(|settings| dresses_others(&mut looks, settings))
@@ -499,7 +510,7 @@ mod tests {
             let builder = Builder::unix_stream(theirs).server(Guid::generate()).p2p();
             let wishes = Arc::new(Mutex::new(wishes::of(&Settings::default())));
 
-            block_on(served(builder, &wishes).build()).unwrap()
+            block_on(served(builder, &wishes, &Arc::default()).build()).unwrap()
         });
         let client = block_on(Builder::unix_stream(ours).p2p().build()).unwrap();
 

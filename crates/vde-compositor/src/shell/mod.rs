@@ -1,4 +1,5 @@
 mod answering;
+mod asked_keys;
 mod buffer;
 mod capture;
 mod clipboard;
@@ -132,6 +133,7 @@ use wayland_server::{
 
 use self::{
     answering::Pulses,
+    asked_keys::AskedKeys,
     buffer::Fence,
     capture::Captures,
     clipboard::Clipboard,
@@ -278,6 +280,7 @@ pub struct Shell {
     launchers: Launchers,
     tokens: Tokens,
     knobs: Option<VdeKnobsV1>,
+    asked_keys: Option<AskedKeys>,
     gates: Vec<Gate>,
     pub is_left: bool,
     corner: Corner,
@@ -419,6 +422,7 @@ impl Shell {
             launchers: Launchers::default(),
             tokens: Tokens::default(),
             knobs: None,
+            asked_keys: None,
             gates: Vec::new(),
             is_left: false,
             corner: Corner::default(),
