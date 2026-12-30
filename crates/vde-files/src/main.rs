@@ -8,6 +8,7 @@ mod folder;
 mod menus;
 mod pictures;
 mod places;
+mod plugged;
 #[cfg(test)]
 mod scratch;
 mod seen;

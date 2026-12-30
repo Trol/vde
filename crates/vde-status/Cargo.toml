@@ -12,6 +12,7 @@ futures-core.workspace = true
 parking_lot.workspace = true
 pulseaudio.workspace = true
 rustix.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 zbus = { workspace = true, features = ["service"] }
 

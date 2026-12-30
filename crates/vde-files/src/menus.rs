@@ -1,6 +1,7 @@
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use vde_programs::{FOLDER, Mimes, Openers};
+use vde_status::{Drive, Make};
 use vde_toolkit::{
     Pick,
     config::{self, Arranged, Sorted},
@@ -12,6 +13,7 @@ use crate::{
     doing::{Deed, Naming},
     files::{Arranging, Files, Message},
     places::Places,
+    plugged::Plug,
     seen::Listing,
     view,
     work::Work,
@@ -239,6 +241,32 @@ pub fn of_a_place(path: PathBuf, is_a_favourite: bool) -> Menu {
     });
 
     std::iter::once(opened).chain(kept).collect()
+}
+
+pub fn of_a_drive(drive: &Drive) -> Menu {
+    let plug = |icon, text: &str, plug| entry(icon, text, Message::Plug(plug));
+    let mut opened = vec![plug(Icon::Open, "Open", Plug::Open(drive.clone()))];
+
+    opened.extend(
+        drive
+            .at
+            .clone()
+            .map(|at| entry(Icon::Plus, "Open in a new tab", Message::GoInATab(at))),
+    );
+
+    let let_go = drive.can_be_let_go().then(|| {
+        vec![plug(
+            Icon::Eject,
+            if drive.make == Make::BuiltIn {
+                "Let it go"
+            } else {
+                "Take it out safely"
+            },
+            Plug::LetGo(drive.clone()),
+        )]
+    });
+
+    std::iter::once(opened).chain(let_go).collect()
 }
 
 fn favourite(files: &Around, folder: PathBuf) -> Entry<Message> {

@@ -24,6 +24,7 @@ use crate::{
     folder::{Folder, title_of},
     pictures::{Pictures, Wanted},
     places::Places,
+    plugged::{Plug, Plugged},
     seen::{Seen, Step},
     view,
     watch::Watch,
@@ -64,6 +65,7 @@ pub enum Message {
     Keep(PathBuf, bool),
     CopyThePaths(Vec<PathBuf>),
     Do(Deed),
+    Plug(Plug),
     Raise(&'static str),
     NewTab,
     CloseTheTab,
@@ -90,6 +92,7 @@ pub struct Files {
     pub typed: Option<String>,
     pub opening: Opening,
     pub doing: Doing,
+    pub plugged: Plugged,
     chooses: Option<std::ffi::OsString>,
     watch: Option<Watch>,
     asked: u64,
@@ -117,6 +120,7 @@ impl Files {
             typed: None,
             opening: Opening::default(),
             doing: Doing::default(),
+            plugged: Plugged::default(),
             chooses,
             watch: None,
             asked: 0,
@@ -133,7 +137,7 @@ impl Files {
             .expect("every tab shows a folder")
     }
 
-    fn go(&mut self, path: PathBuf, desk: &Desk<Message>) {
+    pub fn go(&mut self, path: PathBuf, desk: &Desk<Message>) {
         self.typed = None;
         self.asked += 1;
 
@@ -215,7 +219,7 @@ impl Files {
         }
     }
 
-    fn watch_what_is_shown(&self) {
+    pub fn watch_what_is_shown(&self) {
         if let Some(watch) = &self.watch {
             let paths: Vec<PathBuf> = self
                 .seen
@@ -584,6 +588,7 @@ impl App for Files {
         }));
         self.watch = Watch::new(move |folder| changed.send(Message::Changed(folder)));
         self.places = Rc::new(Places::here());
+        self.plugged = Plugged::watched(desk);
 
         thread::spawn(move || programs.send(Message::Programs(Arc::new(Openers::load()))));
         self.step(self.tabs.focused().id, Step::Again, desk);
@@ -619,6 +624,7 @@ impl App for Files {
             view::OPENING => Some(view::opening(self)),
             view::NAMING => view::naming(self),
             view::CLASHING => view::clashing(self),
+            view::UNLOCKING => view::unlocking(self),
             view::ABOUT => Some(view::about(self)),
             view::TROUBLES => Some(view::troubles(self)),
             _ => None,
@@ -632,6 +638,7 @@ impl App for Files {
             view::NAMING => self.doing.naming = None,
             view::CLASHING => self.doing.clashing = None,
             view::ABOUT => self.stop_counting(),
+            view::UNLOCKING => self.plugged.close_the_lock(),
             _ => {}
         }
     }
@@ -664,6 +671,7 @@ impl App for Files {
             Message::GoToWhatIsTyped => self.go_to_what_is_typed(desk),
             Message::Seek(sought) => self.seek(Some(sought)),
             Message::Keep(path, is_kept) => self.keep(&path, is_kept, desk),
+            Message::Plug(plug) => self.plug(plug, desk),
             Message::Do(deed) => self.does(deed, desk),
             Message::Raise(leaf) => desk.raise(leaf),
             Message::NewTab => self.open_in_a_tab(self.shown().path().to_path_buf(), desk),

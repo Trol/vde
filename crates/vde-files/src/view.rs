@@ -9,6 +9,7 @@ use std::{
 use jiff::ZonedDateTime;
 use vde_core::{Picture, Pixels, Size as Extent};
 use vde_programs::{Entry as Program, FOLDER};
+use vde_status::{Drive, Make};
 use vde_toolkit::{
     Button, Carried, Cell, Column, Crumb, Element, Head, Item, Leaf, Line, Many, Menus, Picks,
     Setting, Text, Tone, Typing,
@@ -26,6 +27,7 @@ use crate::{
     menus::{self, Around, Menu, SORTED},
     pictures::{Pictures, Wanted},
     places::Place,
+    plugged::{self, Plug},
     seen::{Listing, Step},
     words::{counted, sized, when},
 };
@@ -35,6 +37,7 @@ pub const OPENING: &str = "opening";
 pub const ABOUT: &str = "about";
 pub const NAMING: &str = "naming";
 pub const CLASHING: &str = "clashing";
+pub const UNLOCKING: &str = "unlocking";
 pub const TROUBLES: &str = "troubles";
 
 const SIZE: f32 = 86.0;
@@ -107,7 +110,10 @@ fn toolbar(files: &Files) -> Element<Message> {
                 .then_some(Message::Picked(vde_toolkit::Pick::Open(0))),
         })
     } else {
-        Element::Crumbs(crumbs(seen.path()), Some(Message::TypeAPath))
+        Element::Crumbs(
+            crumbs(seen.path(), &files.plugged.drives),
+            Some(Message::TypeAPath),
+        )
     };
     let seeking = match seen.sought {
         Some(_) => (Icon::Close, Message::StopTyping, "Stop finding"),
@@ -139,13 +145,19 @@ fn toolbar(files: &Files) -> Element<Message> {
     ])
 }
 
-fn crumbs(path: &Path) -> Vec<Crumb<Message>> {
+fn crumbs(path: &Path, drives: &[Drive]) -> Vec<Crumb<Message>> {
     let bin = path.ancestors().find(|folder| bin::holds(folder));
+    let drive = drives
+        .iter()
+        .filter_map(|drive| Some((drive.at.as_deref()?, plugged::name_of(drive))))
+        .find(|(at, _)| path.starts_with(at));
+    let of_the_drive = drive.as_ref().map(|(at, _)| *at);
     let home = env::home_dir().filter(|home| path.starts_with(home));
     let mut folders: Vec<&Path> = path
         .ancestors()
         .take_while(|folder| {
-            bin.or(home.as_deref())
+            bin.or(of_the_drive)
+                .or(home.as_deref())
                 .is_none_or(|first| folder.starts_with(first))
         })
         .collect();
@@ -157,7 +169,10 @@ fn crumbs(path: &Path) -> Vec<Crumb<Message>> {
             let path = folder.to_path_buf();
 
             Crumb {
-                text: title_of(folder),
+                text: drive
+                    .as_ref()
+                    .filter(|(at, _)| *at == folder)
+                    .map_or_else(|| title_of(folder), |(_, name)| name.clone()),
                 means: Message::Go(path.clone()),
                 menu: Some(Rc::new(move || menus::of_a_place(path.clone(), false))),
             }
@@ -190,6 +205,17 @@ fn places(files: &Files) -> Element<Message> {
         .map(|place| item(place, false))
         .collect();
 
+    if !files.plugged.drives.is_empty() {
+        parts.push(heading("Drives"));
+        parts.extend(
+            files
+                .plugged
+                .drives
+                .iter()
+                .map(|drive| drive_of(files, drive)),
+        );
+    }
+
     if !files.places.favourites.is_empty() {
         parts.push(heading("Favourites"));
         parts.extend(
@@ -202,6 +228,84 @@ fn places(files: &Files) -> Element<Message> {
     }
 
     Element::column(parts)
+}
+
+fn drive_of(files: &Files, drive: &Drive) -> Element<Message> {
+    let of_the_menu = drive.clone();
+    let is_shown = drive
+        .at
+        .as_ref()
+        .is_some_and(|at| files.shown().path().starts_with(at));
+    let item = Element::Item(Item {
+        icon: Some(if drive.is_locked {
+            Icon::Lock
+        } else {
+            Icon::Drive
+        }),
+        picture: (!drive.is_locked)
+            .then(|| icon(&files.pictures, plugged::icon_of(drive), 20))
+            .flatten(),
+        text: plugged::name_of(drive),
+        tone: if drive.at.is_some() {
+            Tone::Plain
+        } else {
+            Tone::Faint
+        },
+        about: String::new(),
+        is_chosen: is_shown,
+        means: Some(Message::Plug(Plug::Open(drive.clone()))),
+        menu: Some(Rc::new(move || menus::of_a_drive(&of_the_menu))),
+    });
+    let item = match drive.at.clone() {
+        Some(into) => item.takes(move |paths| Message::Do(Deed::Drop(paths, into.clone()))),
+        None => item,
+    };
+
+    if drive.at.is_some() && drive.make != Make::BuiltIn {
+        Element::row(vec![
+            item,
+            Element::icon(Icon::Eject, Some(Message::Plug(Plug::LetGo(drive.clone()))))
+                .told("Take it out safely"),
+        ])
+    } else {
+        item
+    }
+}
+
+pub fn unlocking(files: &Files) -> Option<Leaf<Message>> {
+    let drive = files.plugged.locked.as_ref()?;
+    let secret = &files.plugged.secret;
+    let done = (!secret.is_empty()).then_some(Message::Plug(Plug::Unlock));
+
+    Some(Leaf {
+        view: Element::column(vec![
+            Element::heading(format!("The password of {}", plugged::name_of(drive))),
+            Element::Typing(Typing {
+                key: "unlocking".to_owned(),
+                text: secret.clone(),
+                unless_typed: "Password".to_owned(),
+                icon: Some(Icon::Lock),
+                takes_the_keys: true,
+                is_wide: true,
+                is_secret: true,
+                selects: None,
+                typed: Rc::new(|secret| Message::Plug(Plug::Typed(secret))),
+                entered: done.clone(),
+            }),
+            Element::row(vec![
+                Element::Spread,
+                Element::button("Not now", Message::Do(Deed::NotNow)),
+                Element::Button(Button {
+                    text: "Open it".to_owned(),
+                    icon: None,
+                    is_main: true,
+                    means: done,
+                }),
+            ]),
+        ]),
+        wide: 400.0,
+        tallest: 240.0,
+    })
 }
 
 fn heads(by: &config::Files) -> Element<Message> {
@@ -1045,7 +1149,7 @@ mod tests {
 
     #[test]
     fn a_path_is_told_from_where_it_begins() {
-        let told: Vec<String> = crumbs(Path::new("/usr/share"))
+        let told: Vec<String> = crumbs(Path::new("/usr/share"), &[])
             .into_iter()
             .map(|crumb| crumb.text)
             .collect();

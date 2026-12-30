@@ -1786,6 +1786,7 @@ dependencies = [
  "vde-core",
  "vde-picture",
  "vde-programs",
+ "vde-status",
  "vde-toolkit",
 ]
 
@@ -1960,6 +1961,7 @@ dependencies = [
  "parking_lot",
  "pulseaudio",
  "rustix",
+ "serde",
  "thiserror 2.0.27",
  "zbus",
 ]

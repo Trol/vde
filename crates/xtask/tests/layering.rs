@@ -43,7 +43,13 @@ const ALLOWED: Allowed<'static> = &[
     ("vde-wallpaper", &["vde-core", "vde-picture", "vde-toolkit"]),
     (
         "vde-files",
-        &["vde-core", "vde-picture", "vde-programs", "vde-toolkit"],
+        &[
+            "vde-core",
+            "vde-picture",
+            "vde-programs",
+            "vde-status",
+            "vde-toolkit",
+        ],
     ),
     (
         "vde-settings",

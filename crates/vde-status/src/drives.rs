@@ -1,0 +1,516 @@
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    os::unix::ffi::OsStringExt,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender, channel},
+    },
+    thread,
+    time::Duration,
+};
+
+use zbus::{
+    Connection, MatchRule, OwnedObjectPath, OwnedVariant, Variant, block_on, message::Type,
+};
+
+use crate::{patience::Patience, signals::heard};
+
+const UDISKS: &str = "org.freedesktop.UDisks2";
+const BLOCK: &str = "org.freedesktop.UDisks2.Block";
+const FILESYSTEM: &str = "org.freedesktop.UDisks2.Filesystem";
+const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
+const DRIVE: &str = "org.freedesktop.UDisks2.Drive";
+
+type Said = HashMap<String, OwnedVariant>;
+type Objects = HashMap<OwnedObjectPath, HashMap<String, Said>>;
+type Options<'a> = HashMap<&'a str, Variant<'a>>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Make {
+    #[default]
+    BuiltIn,
+    Stick,
+    Disc,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drive {
+    pub name: String,
+    pub size: u64,
+    pub make: Make,
+    pub is_locked: bool,
+    pub at: Option<PathBuf>,
+    block: OwnedObjectPath,
+    whole: Option<OwnedObjectPath>,
+    locked_by: Option<OwnedObjectPath>,
+    can_be_turned_off: bool,
+    can_be_ejected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OfADrive {
+    All(Vec<Drive>),
+    Opened(PathBuf),
+    LetGo(Drive),
+    Failed(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct Drives {
+    asks: Sender<Ask>,
+}
+
+#[derive(Clone)]
+enum Ask {
+    Open(Drive),
+    Unlock(Drive, String),
+    LetGo(Drive),
+    Changed,
+    Lost,
+}
+
+impl Drives {
+    pub fn watched(told: impl Fn(OfADrive) -> bool + Send + Sync + 'static) -> Self {
+        let (asks, asked) = channel();
+        let drives = Self { asks: asks.clone() };
+
+        thread::spawn(move || keep_up(&asks, &asked, &Arc::new(told)));
+        drives
+    }
+
+    pub fn open(&self, drive: Drive) {
+        let _ = self.asks.send(Ask::Open(drive));
+    }
+
+    pub fn unlock(&self, drive: Drive, secret: String) {
+        let _ = self.asks.send(Ask::Unlock(drive, secret));
+    }
+
+    pub fn let_go(&self, drive: Drive) {
+        let _ = self.asks.send(Ask::LetGo(drive));
+    }
+}
+
+impl Drive {
+    pub fn can_be_let_go(&self) -> bool {
+        self.at.is_some() || self.can_be_ejected || self.can_be_turned_off
+    }
+
+    fn all_in(objects: &Objects) -> Vec<Self> {
+        let mut drives: Vec<Self> = objects
+            .iter()
+            .filter_map(|(path, about)| Self::of(path, about, objects))
+            .collect();
+
+        drives.sort_by_cached_key(|drive| {
+            (
+                drive.make,
+                drive.name.to_lowercase(),
+                drive.block.to_string(),
+            )
+        });
+        drives
+    }
+
+    fn of(
+        path: &OwnedObjectPath,
+        about: &HashMap<String, Said>,
+        objects: &Objects,
+    ) -> Option<Self> {
+        const NOWHERE: &str = "/";
+
+        let block = about.get(BLOCK)?;
+        let places = about.get(FILESYSTEM).map(places_of);
+        let is_open = about
+            .get(ENCRYPTED)
+            .and_then(|locked| taken::<OwnedObjectPath>(locked, "CleartextDevice"))
+            .is_some_and(|open| open.as_str() != NOWHERE);
+        let is_locked = about.contains_key(ENCRYPTED) && !is_open;
+        let is_ignored = taken(block, "HintIgnore").unwrap_or(false);
+        let is_of_the_machine = places
+            .iter()
+            .flatten()
+            .any(|place| is_of_the_machine(place));
+
+        if is_ignored || is_of_the_machine || (places.is_none() && !is_locked) {
+            return None;
+        }
+
+        let known =
+            |key| taken::<OwnedObjectPath>(block, key).filter(|path| path.as_str() != NOWHERE);
+        let locked_by = known("CryptoBackingDevice");
+        let whole = known("Drive").or_else(|| {
+            let behind = objects.get(locked_by.as_ref()?)?.get(BLOCK)?;
+
+            taken(behind, "Drive")
+        });
+        let of_the_whole = whole
+            .as_ref()
+            .and_then(|whole| objects.get(whole)?.get(DRIVE));
+        let says = |key| {
+            of_the_whole
+                .and_then(|whole| taken(whole, key))
+                .unwrap_or(false)
+        };
+        let is_removable = says("Removable") || taken(block, "HintAuto").unwrap_or(false);
+        let size = taken(block, "Size").unwrap_or_default();
+
+        Some(Self {
+            name: ["HintName", "IdLabel"]
+                .into_iter()
+                .filter_map(|key| taken::<String>(block, key))
+                .find(|name| !name.is_empty())
+                .unwrap_or_default(),
+            size,
+            make: if says("Optical") {
+                Make::Disc
+            } else if is_removable {
+                Make::Stick
+            } else {
+                Make::BuiltIn
+            },
+            is_locked,
+            at: places.and_then(|places| places.into_iter().next()),
+            block: path.clone(),
+            whole,
+            locked_by,
+            can_be_turned_off: is_removable && says("CanPowerOff"),
+            can_be_ejected: is_removable && says("Ejectable"),
+        })
+    }
+}
+
+fn is_of_the_machine(place: &Path) -> bool {
+    ["/", "/home", "/usr", "/var", "/etc"]
+        .map(Path::new)
+        .contains(&place)
+        || place.starts_with("/boot")
+        || place.starts_with("/efi")
+}
+
+fn places_of(filesystem: &Said) -> Vec<PathBuf> {
+    taken::<Vec<Vec<u8>>>(filesystem, "MountPoints")
+        .unwrap_or_default()
+        .into_iter()
+        .map(|mut bytes| {
+            bytes.retain(|byte| *byte != 0);
+            PathBuf::from(OsString::from_vec(bytes))
+        })
+        .collect()
+}
+
+fn keep_up<T: Fn(OfADrive) -> bool + Send + Sync + 'static>(
+    asks: &Sender<Ask>,
+    asked: &Receiver<Ask>,
+    told: &Arc<T>,
+) {
+    let mut patience = Patience::default();
+
+    loop {
+        if let Ok(connection) = block_on(Connection::system()) {
+            let asks = asks.clone();
+
+            thread::spawn(move || {
+                let _ = block_on(listen(&asks));
+                let _ = asks.send(Ask::Lost);
+            });
+
+            if !follow(&connection, asked, told, &mut patience) {
+                return;
+            }
+        }
+
+        if !told(OfADrive::All(Vec::new())) {
+            return;
+        }
+
+        thread::sleep(patience.waits());
+    }
+}
+
+fn follow<T: Fn(OfADrive) -> bool + Send + Sync + 'static>(
+    connection: &Connection,
+    asked: &Receiver<Ask>,
+    told: &Arc<T>,
+    patience: &mut Patience,
+) -> bool {
+    const AT_REST: Duration = Duration::from_millis(200);
+
+    let mut known = None;
+
+    loop {
+        let drives = block_on(read(connection)).map(|objects| Drive::all_in(&objects));
+
+        if let Ok(drives) = drives {
+            *patience = Patience::default();
+
+            if known.as_ref() != Some(&drives) && !told(OfADrive::All(drives.clone())) {
+                return false;
+            }
+
+            known = Some(drives);
+        }
+
+        let Ok(first) = asked.recv() else {
+            return false;
+        };
+
+        if matches!(first, Ask::Changed) {
+            thread::sleep(AT_REST);
+        }
+
+        for ask in std::iter::once(first).chain(asked.try_iter()) {
+            match ask {
+                Ask::Lost => return true,
+                Ask::Changed => {}
+                ask => {
+                    let (connection, told) = (connection.clone(), Arc::clone(told));
+
+                    thread::spawn(move || {
+                        let done = block_on(ask.done(&connection));
+
+                        told(done.unwrap_or_else(|error| OfADrive::Failed(why(&error))))
+                    });
+                }
+            }
+        }
+    }
+}
+
+impl Ask {
+    async fn done(self, connection: &Connection) -> zbus::Result<OfADrive> {
+        match self {
+            Self::Open(Drive { at: Some(at), .. }) => Ok(OfADrive::Opened(at)),
+            Self::Open(drive) => mounted(connection, &drive.block).await,
+
+            Self::Unlock(drive, secret) => {
+                let open: OwnedObjectPath = asked_of(
+                    connection,
+                    &drive.block,
+                    (ENCRYPTED, "Unlock"),
+                    &(secret, Options::new()),
+                )
+                .await?
+                .body()
+                .deserialize()?;
+
+                mounted(connection, &open).await
+            }
+
+            Self::LetGo(drive) => {
+                let_go(connection, &drive).await?;
+                Ok(OfADrive::LetGo(drive))
+            }
+
+            Self::Changed | Self::Lost => Ok(OfADrive::Failed(String::new())),
+        }
+    }
+}
+
+async fn mounted(connection: &Connection, block: &OwnedObjectPath) -> zbus::Result<OfADrive> {
+    let at: String = asked_of(connection, block, (FILESYSTEM, "Mount"), &(Options::new(),))
+        .await?
+        .body()
+        .deserialize()?;
+
+    Ok(OfADrive::Opened(PathBuf::from(at)))
+}
+
+async fn let_go(connection: &Connection, drive: &Drive) -> zbus::Result<()> {
+    let nothing = (Options::new(),);
+
+    if drive.at.is_some() {
+        asked_of(connection, &drive.block, (FILESYSTEM, "Unmount"), &nothing).await?;
+    }
+
+    if let Some(locked_by) = &drive.locked_by {
+        asked_of(connection, locked_by, (ENCRYPTED, "Lock"), &nothing).await?;
+    }
+
+    let Some(whole) = &drive.whole else {
+        return Ok(());
+    };
+    let still_in_use = Drive::all_in(&read(connection).await?)
+        .iter()
+        .any(|other| other.whole.as_ref() == Some(whole) && other.at.is_some());
+
+    if still_in_use {
+        return Ok(());
+    }
+
+    let way_out = if drive.can_be_turned_off {
+        "PowerOff"
+    } else if drive.can_be_ejected {
+        "Eject"
+    } else {
+        return Ok(());
+    };
+
+    asked_of(connection, whole, (DRIVE, way_out), &nothing)
+        .await
+        .map(|_| ())
+}
+
+async fn asked_of<B: serde::Serialize + zbus::Type>(
+    connection: &Connection,
+    path: &OwnedObjectPath,
+    (of, method): (&str, &str),
+    body: &B,
+) -> zbus::Result<zbus::Message> {
+    connection
+        .call_method(Some(UDISKS), path, Some(of), method, body)
+        .await
+}
+
+async fn read(connection: &Connection) -> zbus::Result<Objects> {
+    connection
+        .call_method(
+            Some(UDISKS),
+            "/org/freedesktop/UDisks2",
+            Some("org.freedesktop.DBus.ObjectManager"),
+            "GetManagedObjects",
+            &(),
+        )
+        .await?
+        .body()
+        .deserialize()
+}
+
+async fn listen(asks: &Sender<Ask>) -> zbus::Result<()> {
+    let connection = Connection::system().await?;
+    let changed = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(UDISKS)
+        .build()?;
+
+    heard(&connection, UDISKS, changed, || {
+        asks.send(Ask::Changed).is_ok()
+    })
+    .await
+}
+
+fn why(error: &zbus::Error) -> String {
+    let zbus::Error::MethodError(name, said, _) = error else {
+        return "The drives of this computer could not be reached".to_owned();
+    };
+    let said = said.as_deref().unwrap_or_default().trim();
+
+    match name.rsplit('.').next().unwrap_or_default() {
+        "NotAuthorizedDismissed" => String::new(),
+        "NotAuthorized" | "NotAuthorizedCanObtain" => "You may not do that".to_owned(),
+        "DeviceBusy" => "Something on it is still in use".to_owned(),
+        _ if said.contains("passphrase") => "That is not its password".to_owned(),
+        _ if said.is_empty() => "That did not work".to_owned(),
+        _ => said.to_owned(),
+    }
+}
+
+fn taken<T: TryFrom<OwnedVariant>>(said: &Said, key: &str) -> Option<T> {
+    T::try_from(said.get(key)?.clone()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::HashMap, path::PathBuf};
+
+    use zbus::{OwnedObjectPath, OwnedVariant, Variant};
+
+    use super::{BLOCK, DRIVE, Drive, ENCRYPTED, FILESYSTEM, Make, Objects, Said};
+
+    fn path(path: &str) -> OwnedObjectPath {
+        OwnedObjectPath::try_from(path).unwrap()
+    }
+
+    fn said(said: Vec<(&str, Variant<'static>)>) -> Said {
+        said.into_iter()
+            .map(|(key, value)| (key.to_owned(), OwnedVariant::try_from(value).unwrap()))
+            .collect()
+    }
+
+    fn block(name: &'static str, drive: &str, is_ignored: bool) -> (String, Said) {
+        (
+            BLOCK.to_owned(),
+            said(vec![
+                ("IdLabel", name.into()),
+                ("Size", 7_u64.into()),
+                ("HintIgnore", is_ignored.into()),
+                ("Drive", path(drive).into_inner().into()),
+            ]),
+        )
+    }
+
+    fn mounted(places: &[&str]) -> (String, Said) {
+        let places: Vec<Vec<u8>> = places
+            .iter()
+            .map(|place| [place.as_bytes(), b"\0"].concat())
+            .collect();
+
+        (
+            FILESYSTEM.to_owned(),
+            said(vec![("MountPoints", places.into())]),
+        )
+    }
+
+    fn locked(open: &str) -> (String, Said) {
+        (
+            ENCRYPTED.to_owned(),
+            said(vec![("CleartextDevice", path(open).into_inner().into())]),
+        )
+    }
+
+    #[test]
+    fn drives_are_those_that_hold_files_and_do_not_belong_to_the_machine() {
+        let stick = said(vec![
+            ("Removable", true.into()),
+            ("CanPowerOff", true.into()),
+            ("Ejectable", true.into()),
+        ]);
+        let objects: Objects = HashMap::from([
+            (
+                path("/root"),
+                HashMap::from([block("Root", "/", false), mounted(&["/", "/home"])]),
+            ),
+            (
+                path("/efi"),
+                HashMap::from([block("Efi", "/", true), mounted(&[])]),
+            ),
+            (path("/bare"), HashMap::from([block("Bare", "/", false)])),
+            (
+                path("/data"),
+                HashMap::from([block("Data", "/", false), mounted(&["/mnt/Data"])]),
+            ),
+            (
+                path("/stick"),
+                HashMap::from([block("Stick", "/drive", false), mounted(&[])]),
+            ),
+            (
+                path("/secret"),
+                HashMap::from([block("Secret", "/drive", false), locked("/")]),
+            ),
+            (
+                path("/open"),
+                HashMap::from([block("Open", "/drive", false), locked("/data")]),
+            ),
+            (path("/drive"), HashMap::from([(DRIVE.to_owned(), stick)])),
+        ]);
+        let drives = Drive::all_in(&objects);
+        let told: Vec<_> = drives
+            .iter()
+            .map(|drive| (drive.name.as_str(), drive.make, drive.is_locked))
+            .collect();
+
+        assert_eq!(
+            told,
+            [
+                ("Data", Make::BuiltIn, false),
+                ("Secret", Make::Stick, true),
+                ("Stick", Make::Stick, false),
+            ]
+        );
+        assert_eq!(drives[0].at, Some(PathBuf::from("/mnt/Data")));
+        assert!(drives[0].can_be_let_go() && drives[2].can_be_let_go());
+        assert_eq!(drives[2].size, 7);
+    }
+}

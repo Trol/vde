@@ -1,0 +1,135 @@
+use std::{env, path::PathBuf};
+
+use vde_status::{Drive, Drives, Make, OfADrive};
+use vde_toolkit::Desk;
+
+use crate::{
+    files::{Files, Message},
+    seen::{Seen, Step},
+    view,
+    words::sized,
+};
+
+#[derive(Clone, Debug)]
+pub enum Plug {
+    Told(OfADrive),
+    Open(Drive),
+    LetGo(Drive),
+    Typed(String),
+    Unlock,
+}
+
+#[derive(Debug, Default)]
+pub struct Plugged {
+    pub drives: Vec<Drive>,
+    pub locked: Option<Drive>,
+    pub secret: String,
+    asks: Option<Drives>,
+}
+
+impl Plugged {
+    pub fn watched(desk: &Desk<Message>) -> Self {
+        let post = desk.post();
+
+        Self {
+            asks: Some(Drives::watched(move |told| {
+                post.send(Message::Plug(Plug::Told(told)))
+            })),
+            ..Self::default()
+        }
+    }
+
+    pub fn close_the_lock(&mut self) {
+        self.locked = None;
+        self.secret.clear();
+    }
+}
+
+impl Files {
+    pub fn plug(&mut self, plug: Plug, desk: &mut Desk<Message>) {
+        match plug {
+            Plug::Told(OfADrive::All(drives)) => self.plugged.drives = drives,
+            Plug::Told(OfADrive::Opened(path)) => self.go(path, desk),
+            Plug::Told(OfADrive::Failed(why)) if why.is_empty() => {}
+            Plug::Told(OfADrive::Failed(why)) => desk.say(why),
+
+            Plug::Told(OfADrive::LetGo(drive)) => {
+                let name = name_of(&drive);
+
+                desk.say(if drive.make == Make::BuiltIn {
+                    format!("{name} is let go")
+                } else {
+                    format!("{name} can be taken out now")
+                });
+            }
+
+            Plug::Open(drive) if drive.is_locked => {
+                self.plugged.locked = Some(drive);
+                desk.raise(view::UNLOCKING);
+            }
+
+            Plug::Open(drive) => {
+                if let Some(asks) = &self.plugged.asks {
+                    asks.open(drive);
+                }
+            }
+
+            Plug::LetGo(drive) => {
+                self.leave_the_drive(&drive, desk);
+
+                if let Some(asks) = &self.plugged.asks {
+                    asks.let_go(drive);
+                }
+            }
+
+            Plug::Typed(secret) => self.plugged.secret = secret,
+
+            Plug::Unlock => {
+                let secret = std::mem::take(&mut self.plugged.secret);
+
+                if let (Some(drive), Some(asks)) = (self.plugged.locked.take(), &self.plugged.asks)
+                {
+                    asks.unlock(drive, secret);
+                }
+
+                desk.leave_the_leaf();
+            }
+        }
+    }
+
+    fn leave_the_drive(&mut self, drive: &Drive, desk: &Desk<Message>) {
+        let Some(at) = &drive.at else {
+            return;
+        };
+        let home = env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        let tabs: Vec<_> = self
+            .seen
+            .iter()
+            .filter(|(_, seen)| seen.path().starts_with(at))
+            .map(|(tab, _)| *tab)
+            .collect();
+
+        for tab in tabs {
+            self.seen.insert(tab, Seen::at(home.clone()));
+            self.step(tab, Step::Again, desk);
+        }
+
+        self.watch_what_is_shown();
+    }
+}
+
+pub fn name_of(drive: &Drive) -> String {
+    if drive.name.is_empty() {
+        format!("{} drive", sized(drive.size))
+    } else {
+        drive.name.clone()
+    }
+}
+
+pub const fn icon_of(drive: &Drive) -> &'static str {
+    match drive.make {
+        Make::BuiltIn => "drive-harddisk",
+        Make::Stick => "drive-removable-media-usb",
+        Make::Disc => "media-optical",
+    }
+}

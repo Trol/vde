@@ -2,6 +2,7 @@ mod around;
 mod battery;
 mod bluetooth;
 mod brightness;
+mod drives;
 mod leaving;
 mod missed;
 mod network;
@@ -16,6 +17,7 @@ pub use crate::{
     battery::{Battery, Power},
     bluetooth::{Bluetooth, Peer, Question, Radio, Sort, Told},
     brightness::Brightness,
+    drives::{Drive, Drives, Make, OfADrive},
     leaving::Leaving,
     missed::{Image, Missed, Notice, Notices, Said},
     network::{Link, Network},
