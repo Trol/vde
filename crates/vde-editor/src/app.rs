@@ -10,9 +10,11 @@ use jiff::Timestamp;
 use vde_core::{Chord, Key, Modifiers, Picture, Size};
 use vde_programs::Dress;
 use vde_toolkit::{
-    About, App, Command, Desk, Element, Leaf, Post, TabAsked, TitleButton, Tone,
+    About, App, Command, Desk, Element, Leaf, OwnAsked, OwnSettings, Post, TabAsked, TitleButton,
+    Tone,
     config::{self, Settings},
     document::{Action, Document, Ending, Format, Indentation, Needle, Rope, TabStop, Tally},
+    sheet::Change,
     syntax::{Colouring, Language},
     theme::Appearance,
     widgets::{Icon, Pane, Tab, TabId, Tabs},
@@ -50,6 +52,7 @@ pub enum Message {
     ShowTheMenu,
     OpenLately(PathBuf),
     FromTheMenu(Box<Message>),
+    Own(OwnAsked),
     AllTheCommands,
     About,
     Replaces(bool),
@@ -212,6 +215,7 @@ pub struct Finding {
 }
 
 pub struct Editor {
+    pub own: OwnSettings,
     pub tabs: Tabs,
     pub sheets: HashMap<TabId, Sheet>,
     pub bar: Bar,
@@ -398,6 +402,7 @@ impl Editor {
             lately: Vec::new(),
             shows_lately: false,
             big_icon: None,
+            own: OwnSettings::new(),
             awaits_a_text: paths.is_empty(),
             post: None,
             kept: choice,
@@ -1186,6 +1191,7 @@ impl Editor {
                 self.handle(*message, desk);
             }
 
+            Message::Own(asked) => self.own.update(asked, desk),
             Message::AllTheCommands => desk.show_the_commands(),
             Message::About => desk.show_the_about(),
             Message::Found(tab, number, answer) => self.found(tab, number, answer, desk),
@@ -1422,11 +1428,23 @@ impl Editor {
     }
 }
 
+impl From<OwnAsked> for Message {
+    fn from(asked: OwnAsked) -> Self {
+        Self::Own(asked)
+    }
+}
+
+impl From<Change> for Message {
+    fn from(change: Change) -> Self {
+        Self::Own(change.into())
+    }
+}
+
 impl App for Editor {
     type Message = Message;
 
     fn title(&self) -> String {
-        if self.is_at_the_start() {
+        if self.is_at_the_start() || self.own.is_open() {
             return "Text Editor".to_owned();
         }
 
@@ -1448,7 +1466,15 @@ impl App for Editor {
         })
     }
 
+    fn opens_its_settings(&self) -> Option<Message> {
+        (!self.own.is_open()).then_some(Message::Own(OwnAsked::Open))
+    }
+
     fn title_buttons(&self) -> Vec<TitleButton<Message>> {
+        if self.own.is_open() {
+            return Vec::new();
+        }
+
         let is_at_the_start = self.is_at_the_start();
         let is_ready = self.sheet().state == State::Ready;
         let button = |icon, name, letter, means| TitleButton {
@@ -1481,6 +1507,10 @@ impl App for Editor {
     }
 
     fn page(&self) -> String {
+        if self.own.is_open() {
+            return "settings".to_owned();
+        }
+
         format!("{:?}", self.focused())
     }
 
@@ -1549,6 +1579,8 @@ impl App for Editor {
     }
 
     fn settled(&mut self, settings: &Settings, _: &mut Desk<Message>) {
+        self.own.settled(settings);
+
         if settings.editor == self.kept {
             return;
         }
@@ -1572,7 +1604,7 @@ impl App for Editor {
     }
 
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
-        view::leaf(self, name)
+        self.own.leaf(name).or_else(|| view::leaf(self, name))
     }
 
     fn is_a_list(&self, _: &str) -> bool {
@@ -1581,6 +1613,7 @@ impl App for Editor {
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, _: &mut Desk<Message>) {
         self.sought_language.clear();
+        self.own.leaf_turned();
 
         if name == view::GO_TO && is_open {
             self.typed_line.clear();
@@ -1608,6 +1641,10 @@ impl App for Editor {
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
+        if self.own.is_open() {
+            return self.own.commands();
+        }
+
         let control = |key| Chord::new(Modifiers::CONTROL, key);
         let both = |key| Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, key);
         let letter = Key::Letter;
@@ -1701,6 +1738,8 @@ impl App for Editor {
             });
         }
 
+        commands.extend(self.own.commands());
+
         if self.can_dismiss() {
             commands.push(
                 new(Icon::Close, "Close the bar", Message::Dismiss)
@@ -1716,6 +1755,10 @@ impl App for Editor {
     }
 
     fn tab_asked(&mut self, asked: TabAsked, desk: &mut Desk<Message>) {
+        if matches!(asked, TabAsked::Open | TabAsked::Focus(_)) {
+            self.own.leave();
+        }
+
         match asked {
             TabAsked::Open => self.handle(Message::New, desk),
             TabAsked::Close(tab) => self.close(tab, desk),

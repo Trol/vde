@@ -10,7 +10,7 @@ use vde_core::{Edge, Turn};
 use vde_theme::Appearance;
 
 use crate::{
-    Does, Numbered, Numbers, Settings, VERSION,
+    Does, Numbered, Numbers, OwnText, Settings, VERSION,
     error::{Error, Result},
     lock::Lock,
     screens::{Screen, Varies, turning},
@@ -592,6 +592,7 @@ impl Settings {
         self.write_the_programs(file.as_table_mut());
         self.write_what_was_asked_for(file.as_table_mut());
         self.write_the_wallpapers(file.as_table_mut());
+        self.write_the_own_texts(file.as_table_mut());
         self.write_the_protocols(file.as_table_mut());
 
         for (name, screen) in &self.screens {
@@ -741,6 +742,35 @@ impl Settings {
         }
     }
 
+    fn write_the_own_texts(&self, file: &mut Table) {
+        let kept: Vec<(&String, &OwnText)> = self
+            .programs
+            .iter()
+            .filter(|(_, own)| !own.is_empty())
+            .collect();
+        let Some(programs) = table_in(file, "programs", !kept.is_empty()) else {
+            return;
+        };
+
+        programs.retain(|program, _| kept.iter().any(|(kept, _)| kept.as_str() == program));
+
+        for (program, own) in &kept {
+            if let Some(table) = table_in(programs, program, true) {
+                put(table, "font", own.font.as_deref().map(Value::from));
+                put(
+                    table,
+                    "fixed-font",
+                    own.fixed_font.as_deref().map(Value::from),
+                );
+                put(table, "text-size", own.text_size.map(Value::from));
+            }
+        }
+
+        if kept.is_empty() {
+            file.remove("programs");
+        }
+    }
+
     fn write_the_wallpapers(&self, file: &mut Table) {
         let kept: Vec<(&String, &crate::ScreenWallpaper)> = self
             .wallpaper
@@ -877,8 +907,8 @@ mod tests {
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Clicks, Clipboard, Comes,
         Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting, Hours,
-        Icons, Keyboard, Lid, Marking, Motion, Notifications, Numbered, Offered, Opens, Pace,
-        Painted, Panel, Part, Pictures, Pointer, Preferences, Rest, Screen, ScreenWallpaper,
+        Icons, Keyboard, Lid, Marking, Motion, Notifications, Numbered, Offered, Opens, OwnText,
+        Pace, Painted, Panel, Part, Pictures, Pointer, Preferences, Rest, Screen, ScreenWallpaper,
         Settings, Sorted, Start, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad,
         Varies, Wallpaper, WhenEmpty, Windows,
     };
@@ -1066,7 +1096,7 @@ mod tests {
                 is_numbered: false,
                 zoom: 150,
                 tab_width: 8,
-                uses_spaces: true,
+                uses_spaces: false,
             },
             pictures: Pictures {
                 is_adjusted: false,
@@ -1088,6 +1118,23 @@ mod tests {
                 recent: vec![Marking::Ellipse],
             },
             preferences: Preferences { sidebar: Some(280) },
+            programs: BTreeMap::from([
+                (
+                    "vde-editor".to_owned(),
+                    OwnText {
+                        font: Some("Cantarell".to_owned()),
+                        fixed_font: None,
+                        text_size: Some(1.2),
+                    },
+                ),
+                (
+                    "vde-files".to_owned(),
+                    OwnText {
+                        fixed_font: Some("Hack".to_owned()),
+                        ..OwnText::default()
+                    },
+                ),
+            ]),
             wallpaper: Wallpaper {
                 accent: Some(Rgb::new(1, 2, 3)),
                 painted: Painted::Ember,

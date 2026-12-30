@@ -1,8 +1,10 @@
 use std::{path::PathBuf, rc::Rc};
 
 use vde_toolkit::{
-    Afloat, Button, Drawn, Element, End, Leaf, Menus, Plate, Sign, Text, Toggle, Tone, Typing,
+    Afloat, Button, Drawn, Element, End, Leaf, Menus, OwnAsked, Plate, Rows, Sign, Text, Toggle,
+    Tone, Typing, config,
     document::{Encoding, Ending, Indentation, Snapshot, TabStop},
+    sheet::{Change, POINTS, Reach, Sheet as Page},
     syntax::Language,
     widgets::{Entry, Icon, Ink, Size},
 };
@@ -19,6 +21,10 @@ pub const GO_TO: &str = "go to a line";
 pub const MORE: &str = "more";
 
 pub fn of(editor: &Editor) -> Element<Message> {
+    if editor.own.is_open() {
+        return editor.own.view("Text Editor", settings);
+    }
+
     if editor.is_at_the_start() {
         return start(editor);
     }
@@ -47,6 +53,51 @@ pub fn of(editor: &Editor) -> Element<Message> {
     }
 
     Element::stacked(parts)
+}
+
+fn settings(rows: &mut Rows<'_, Message>) {
+    const WIDTHS: [(&str, u32); 3] = [("2", 2), ("4", 4), ("8", 8)];
+    const KINDS: [(&str, bool); 2] = [("Spaces", true), ("Tabs", false)];
+
+    let zoom = rows.sheet.now(|settings| &mut settings.editor).zoomed();
+    let zoomed = |points: f64| {
+        let zoom = (points / POINTS * f64::from(config::Editor::USUAL)).round() as u32;
+
+        Change::by(move |settings| settings.editor.zoom = zoom)
+    };
+    let points = |zoom: u32| f64::from(zoom) / f64::from(config::Editor::USUAL) * POINTS;
+    let reach = Reach {
+        least: points(config::Editor::SMALLEST),
+        most: points(config::Editor::LARGEST),
+        ..Reach::OF_LETTERS
+    };
+    let undo = (zoom != config::Editor::USUAL).then(|| zoomed(POINTS));
+    let text = vec![
+        rows.fixed_font("Font"),
+        Page::slid(("Size", ""), (points(zoom), reach), undo, zoomed),
+        rows.sheet
+            .switch("Wrap long lines", "", |settings| &mut settings.editor.wraps),
+        rows.sheet.switch("Line numbers", "", |settings| {
+            &mut settings.editor.is_numbered
+        }),
+    ];
+    let indentation = vec![
+        rows.sheet.choice(
+            "Indent new files with",
+            "Files keep what they are written with",
+            &KINDS,
+            |settings| &mut settings.editor.uses_spaces,
+        ),
+        rows.sheet
+            .choice("Width of a tab", "", &WIDTHS, |settings| {
+                &mut settings.editor.tab_width
+            }),
+    ];
+    let around = vec![rows.font(), rows.text_size()];
+
+    rows.sheet.group("The text you write", text);
+    rows.sheet.group("Indentation", indentation);
+    rows.sheet.group("Menus and buttons", around);
 }
 
 fn line() -> Element<Message> {
@@ -525,31 +576,11 @@ fn lately_row(file: &Lately, means: impl Fn(PathBuf) -> Message) -> Element<Mess
     })
 }
 
-fn text_size(zoom: u32) -> Element<Message> {
-    const BESIDE: f32 = 9.0;
-    const WHERE_A_CHECK_WOULD_BE: f32 = 15.0;
-
-    Element::around(
-        BESIDE,
-        1.0,
-        Element::row(vec![
-            space(WHERE_A_CHECK_WOULD_BE),
-            Element::text("Text size"),
-            Element::Spread,
-            sign(Icon::Minus, "Smaller text", Message::Zoom(-1)),
-            quiet(format!("{zoom} %"), Some(Message::UsualZoom)),
-            sign(Icon::Plus, "Larger text", Message::Zoom(1)),
-        ]),
-    )
-}
-
 fn more(editor: &Editor) -> Element<Message> {
     let is_at_the_start = editor.is_at_the_start();
-    let choice = editor.choice;
     let from_it = |icon, text: &str, key: &str, means| {
         entry(icon, text, key, Message::FromTheMenu(Box::new(means)))
     };
-    let ticked = |is_on: bool| if is_on { Icon::Check } else { Icon::Blank };
     let mut all = vec![
         from_it(Icon::Plus, "New text", "Ctrl+N", Message::New),
         from_it(Icon::FolderOpen, "Open a file…", "Ctrl+O", Message::Open),
@@ -581,20 +612,7 @@ fn more(editor: &Editor) -> Element<Message> {
 
     all.extend([
         Element::Rule,
-        from_it(
-            ticked(choice.wraps),
-            "Wrap long lines",
-            "Alt+Z",
-            Message::Wrap(!choice.wraps),
-        ),
-        from_it(
-            ticked(choice.is_numbered),
-            "Line numbers",
-            "",
-            Message::Numbers(!choice.is_numbered),
-        ),
-        text_size(choice.zoomed()),
-        Element::Rule,
+        from_it(Icon::Settings, "Settings", "Ctrl+,", OwnAsked::Open.into()),
         from_it(
             Icon::Command,
             "All commands",

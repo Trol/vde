@@ -179,6 +179,14 @@ pub struct Text {
     pub size: f64,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct OwnText {
+    pub font: Option<String>,
+    pub fixed_font: Option<String>,
+    pub text_size: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Icons {
@@ -410,6 +418,7 @@ pub struct Settings {
     pub screens: BTreeMap<String, Screen>,
     pub protocols: BTreeMap<String, Offered>,
     pub text: Text,
+    pub programs: BTreeMap<String, OwnText>,
     pub icons: Icons,
     pub pointer: Pointer,
     pub touchpad: Touchpad,
@@ -502,6 +511,21 @@ impl Settings {
         let accent = self.accent.seen_in(appearance, self.wallpaper.accent);
 
         Theme::of(appearance).with_accent(accent)
+    }
+
+    pub fn text_of(&self, program: &str) -> Text {
+        let Some(own) = self.programs.get(program) else {
+            return self.text.clone();
+        };
+
+        Text {
+            font: own.font.clone().or_else(|| self.text.font.clone()),
+            fixed_font: own
+                .fixed_font
+                .clone()
+                .or_else(|| self.text.fixed_font.clone()),
+            size: own.text_size.unwrap_or(self.text.size),
+        }
     }
 
     pub fn folders(&self) -> Option<String> {
@@ -600,7 +624,7 @@ impl Default for Editor {
             is_numbered: true,
             zoom: Self::USUAL,
             tab_width: Self::USUAL_TAB_WIDTH,
-            uses_spaces: false,
+            uses_spaces: true,
         }
     }
 }
@@ -751,6 +775,12 @@ impl Start {
     }
 }
 
+impl OwnText {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 impl Default for Text {
     fn default() -> Self {
         Self {
@@ -868,6 +898,7 @@ impl Default for Settings {
             screens: BTreeMap::new(),
             protocols: BTreeMap::new(),
             text: Text::default(),
+            programs: BTreeMap::new(),
             icons: Icons::default(),
             pointer: Pointer::default(),
             touchpad: Touchpad::default(),

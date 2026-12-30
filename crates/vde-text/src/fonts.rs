@@ -182,6 +182,10 @@ impl Fonts {
         self.faces.has(family)
     }
 
+    pub fn usual_families(&self) -> (&str, &str) {
+        (&self.usual.interface, &self.usual.fixed)
+    }
+
     pub fn families(&self) -> Vec<String> {
         self.faces.families(false)
     }

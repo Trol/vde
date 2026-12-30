@@ -1,6 +1,6 @@
 use std::{collections::HashMap, rc::Rc, thread};
 
-use vde_config::{Fitting, Icons, Painted, Settings, Wall, Wallpaper};
+use vde_config::{Fitting, Icons, Painted, Settings, Text, Wall, Wallpaper};
 use vde_core::{Picture, Rgb};
 use vde_programs::{Dress, Shelf};
 use vde_scenery::Scenery;
@@ -11,9 +11,9 @@ use vde_toolkit::{
 };
 
 use crate::{
-    Message, SettingsApp,
+    Choices, Message, SettingsApp,
     pages::{accent, windows},
-    sheet::{Change, Reach, Row, Sheet},
+    sheet::{Change, POINTS, Reach, Row, Sheet},
 };
 
 pub const FONT: &str = "font";
@@ -22,7 +22,6 @@ pub const POINTER: &str = "pointer";
 pub const ICONS: &str = "icons";
 
 const PAPIRUS: &str = "Papirus";
-const THE_USUAL: &str = "The usual one";
 const WALLS: [Painted; 4] = [
     Painted::Hills,
     Painted::Dusk,
@@ -269,10 +268,10 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
     sheet.free("Icons", packs(app));
 
     let icons = of_icons(sheet, app);
-    let text = of_text(sheet);
+    let text = of_text(sheet, &app.choices);
     let windows = windows::title_bars(sheet)
         .into_iter()
-        .chain(of_the_pointer(sheet))
+        .chain(of_the_pointer(sheet, &app.choices))
         .collect();
 
     sheet.group("", icons);
@@ -656,28 +655,34 @@ fn of_icons(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
     ]
 }
 
-fn of_text(sheet: &mut Sheet) -> Vec<Row> {
-    const SIZES: [(&str, f64); 4] = [
-        ("Small", 0.9),
-        ("Normal", 1.0),
-        ("Large", 1.15),
-        ("Larger", 1.3),
-    ];
-
-    let named = |font: Option<String>| font.unwrap_or_else(|| THE_USUAL.to_owned());
-    let font = named(sheet.now(|settings| &mut settings.text.font));
-    let fixed = named(sheet.now(|settings| &mut settings.text.fixed_font));
+fn of_text(sheet: &mut Sheet, choices: &Choices) -> Vec<Row> {
+    let size = |settings: &mut Settings, size: f64| settings.text.size = size;
+    let font = sheet
+        .now(|settings| &mut settings.text.font)
+        .unwrap_or_else(|| choices.usual_font.clone());
+    let fixed = sheet
+        .now(|settings| &mut settings.text.fixed_font)
+        .unwrap_or_else(|| choices.usual_fixed_font.clone());
+    let share = sheet.now(|settings| &mut settings.text).share();
+    let usual = Text::default().size;
+    let undo = (share.total_cmp(&usual).is_ne())
+        .then(|| Change::by(move |settings| size(settings, usual)));
 
     vec![
         sheet.leaf("Font", "", (font, FONT), |settings| &mut settings.text.font),
         sheet.leaf("Font for code", "", (fixed, FIXED_FONT), |settings| {
             &mut settings.text.fixed_font
         }),
-        sheet.choice("Text size", "", &SIZES, |settings| &mut settings.text.size),
+        Sheet::slid(
+            ("Text size", ""),
+            (share * POINTS, Reach::OF_LETTERS),
+            undo,
+            move |points| Change::by(move |settings| size(settings, points / POINTS)),
+        ),
     ]
 }
 
-fn of_the_pointer(sheet: &mut Sheet) -> Vec<Row> {
+fn of_the_pointer(sheet: &mut Sheet, choices: &Choices) -> Vec<Row> {
     const SIZES: [(&str, Option<u32>); 4] = [
         ("Small", Some(18)),
         ("Normal", None),
@@ -687,7 +692,7 @@ fn of_the_pointer(sheet: &mut Sheet) -> Vec<Row> {
 
     let theme = sheet
         .now(|settings| &mut settings.pointer.theme)
-        .unwrap_or_else(|| THE_USUAL.to_owned());
+        .unwrap_or_else(|| choices.usual_pointer.clone());
 
     vec![
         sheet.leaf("Pointer", "", (theme, POINTER), |settings| {
@@ -699,21 +704,30 @@ fn of_the_pointer(sheet: &mut Sheet) -> Vec<Row> {
     ]
 }
 
-pub fn chosen_of<'a>(leaf: &str, settings: &'a Settings) -> Option<&'a str> {
-    let chosen = match leaf {
-        FONT => &settings.text.font,
-        FIXED_FONT => &settings.text.fixed_font,
-        POINTER => &settings.pointer.theme,
-        ICONS => &settings.icons.theme,
+fn as_delivered(usual: &str) -> String {
+    format!("{usual} (default)")
+}
+
+pub fn chosen_of(leaf: &str, app: &SettingsApp) -> Option<String> {
+    let (settings, choices) = (&app.settings, &app.choices);
+    let (chosen, usual) = match leaf {
+        FONT => (&settings.text.font, choices.usual_font.as_str()),
+        FIXED_FONT => (&settings.text.fixed_font, choices.usual_fixed_font.as_str()),
+        POINTER => (&settings.pointer.theme, choices.usual_pointer.as_str()),
+        ICONS => (&settings.icons.theme, PAPIRUS),
         _ => return None,
     };
 
-    Some(chosen.as_deref().unwrap_or(THE_USUAL))
+    Some(chosen.clone().unwrap_or_else(|| as_delivered(usual)))
 }
 
 pub fn options_of(leaf: &str, app: &SettingsApp) -> Vec<(String, Change)> {
-    fn named(names: &[String], change: impl Fn(Option<String>) -> Change) -> Vec<(String, Change)> {
-        [(THE_USUAL.to_owned(), change(None))]
+    fn named(
+        usual: &str,
+        names: &[String],
+        change: impl Fn(Option<String>) -> Change,
+    ) -> Vec<(String, Change)> {
+        [(as_delivered(usual), change(None))]
             .into_iter()
             .chain(
                 names
@@ -726,19 +740,19 @@ pub fn options_of(leaf: &str, app: &SettingsApp) -> Vec<(String, Change)> {
     let choices = &app.choices;
 
     match leaf {
-        FONT => named(&choices.fonts, |font| {
+        FONT => named(&choices.usual_font, &choices.fonts, |font| {
             Change::to(|settings: &mut Settings| &mut settings.text.font, font)
         }),
-        FIXED_FONT => named(&choices.fixed_fonts, |font| {
+        FIXED_FONT => named(&choices.usual_fixed_font, &choices.fixed_fonts, |font| {
             Change::to(
                 |settings: &mut Settings| &mut settings.text.fixed_font,
                 font,
             )
         }),
-        POINTER => named(&choices.pointer_themes, |theme| {
+        POINTER => named(&choices.usual_pointer, &choices.pointer_themes, |theme| {
             Change::to(|settings: &mut Settings| &mut settings.pointer.theme, theme)
         }),
-        ICONS => named(&choices.icon_themes, |theme| {
+        ICONS => named(PAPIRUS, &choices.icon_themes, |theme| {
             Change::to(|settings: &mut Settings| &mut settings.icons.theme, theme)
         }),
         _ => Vec::new(),

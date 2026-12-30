@@ -10,10 +10,12 @@ mod extent;
 mod face;
 pub mod machine;
 mod news;
+mod own;
 mod page;
 mod picking;
 mod plea;
 mod raised;
+pub mod sheet;
 mod sheets;
 mod stage;
 mod starting;
@@ -32,8 +34,8 @@ pub use crate::{
     about::{About, VERSION},
     alone::{Alone, AskedAgain, Started},
     app::{
-        App, Asking, Command, Place, Ready, TabAsked, TitleButton, once_there_is_a_screen, reached,
-        run, run_on_each_named_screen, run_on_each_screen, run_on_every_screen,
+        App, Asking, Command, Place, Ready, TabAsked, TitleButton, once_there_is_a_screen,
+        own_name, reached, run, run_on_each_named_screen, run_on_each_screen, run_on_every_screen,
     },
     desk::{Desk, Post, Wish},
     element::{
@@ -46,6 +48,7 @@ pub use crate::{
     error::{Error, Result},
     extent::Extent,
     news::News,
+    own::{OwnAsked, OwnSettings, Rows},
     picking::{Carried, Chosen, Pick, Picks},
     plea::{Plea, darkened},
     starting::said_to_a_new_program,

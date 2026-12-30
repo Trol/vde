@@ -50,6 +50,9 @@ use crate::{
 
 #[derive(Default)]
 struct Choices {
+    usual_font: String,
+    usual_fixed_font: String,
+    usual_pointer: String,
     fonts: Vec<String>,
     fixed_fonts: Vec<String>,
     icon_themes: Vec<String>,
@@ -136,8 +139,12 @@ pub enum Message {
 impl Choices {
     fn here() -> Self {
         let fonts = Fonts::default();
+        let (usual_font, usual_fixed_font) = fonts.usual_families();
 
         Self {
+            usual_font: usual_font.to_owned(),
+            usual_fixed_font: usual_fixed_font.to_owned(),
+            usual_pointer: vde_programs::usual_pointer_theme(),
             fonts: fonts.families(),
             fixed_fonts: fonts.fixed_families(),
             icon_themes: vde_programs::icon_themes(),
@@ -566,16 +573,13 @@ impl App for SettingsApp {
     }
 
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
-        const MOST: usize = 300;
         const FEW: usize = 10;
-        const WIDE: f32 = 240.0;
-        const TALLEST: f32 = 420.0;
 
         if name == accent::OWN {
             return Some(self.own_colour.leaf());
         }
 
-        let sought = self.sought_in_the_leaf.trim().to_lowercase();
+        let sought = &self.sought_in_the_leaf;
         let options = self.options_of(name);
 
         if options.is_empty() && name != shortcuts::PROGRAM {
@@ -583,66 +587,31 @@ impl App for SettingsApp {
         }
 
         let is_searched = options.len() > FEW || !sought.is_empty() || name == shortcuts::PROGRAM;
-        let chosen = appearance::chosen_of(name, &self.settings);
-        let search = sheet::search(
-            "sought in the leaf",
-            &self.sought_in_the_leaf,
-            "Search",
-            Message::SeekInTheLeaf,
-        );
-        let (first, then): (Vec<_>, Vec<_>) = options
-            .into_iter()
-            .filter(|(name, _)| name.to_lowercase().contains(&sought))
-            .partition(|(name, _)| name.to_lowercase().starts_with(&sought));
+        let chosen = appearance::chosen_of(name, self);
 
-        let found = first
-            .into_iter()
-            .chain(then)
-            .take(MOST)
-            .map(|(text, means)| {
-                let is_chosen = chosen == Some(text.as_str());
+        Some(sheet::to_choose_from(
+            options,
+            sought,
+            is_searched.then_some(Message::SeekInTheLeaf),
+            |text, means| {
+                let is_chosen = chosen.as_deref() == Some(text.as_str());
 
-                if name == shortcuts::PROGRAM {
-                    let program = self.shortcuts.program_of(&means);
-
-                    return Element::Item(Item {
-                        icon: None,
-                        picture: self.faces.of(program),
-                        text,
-                        tone: Tone::Plain,
-                        about: String::new(),
-                        is_chosen,
-                        means: Some(means),
-                        menu: None,
-                    });
+                if name != shortcuts::PROGRAM {
+                    return sheet::ticked(text, is_chosen, means);
                 }
 
-                Element::Entry(widgets::Entry {
-                    means,
-                    icon: if is_chosen {
-                        widgets::Icon::Check
-                    } else {
-                        widgets::Icon::Blank
-                    },
+                Element::Item(Item {
+                    icon: None,
+                    picture: self.faces.of(self.shortcuts.program_of(&means)),
                     text,
+                    tone: Tone::Plain,
                     about: String::new(),
-                    chords: Vec::new(),
-                    marked: None,
+                    is_chosen,
+                    means: Some(means),
+                    menu: None,
                 })
-            })
-            .collect();
-
-        Some(Leaf {
-            view: Element::column(
-                is_searched
-                    .then_some(search)
-                    .into_iter()
-                    .chain([Element::scrolled("options", Element::column(found))])
-                    .collect(),
-            ),
-            wide: WIDE,
-            tallest: TALLEST,
-        })
+            },
+        ))
     }
 
     fn is_a_list(&self, leaf: &str) -> bool {

@@ -511,6 +511,16 @@ pub fn pointer_themes() -> Vec<String> {
     names
 }
 
+pub fn usual_pointer_theme() -> String {
+    const USUAL: &str = "default";
+
+    env::var("XCURSOR_THEME")
+        .ok()
+        .filter(|theme| !theme.is_empty())
+        .or_else(|| taken_after(USUAL, &folders_of_themes()).into_iter().next())
+        .unwrap_or_else(|| USUAL.to_owned())
+}
+
 fn folders_of_themes() -> Vec<PathBuf> {
     env::home_dir()
         .map(|home| home.join(".icons"))

@@ -193,6 +193,10 @@ pub trait App {
         Vec::new()
     }
 
+    fn opens_its_settings(&self) -> Option<Self::Message> {
+        None
+    }
+
     fn about(&self) -> Option<About> {
         None
     }

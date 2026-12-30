@@ -14,8 +14,9 @@ use vde_dates::Dates;
 use vde_programs::{Dress, FOLDER, Mimes, Openers};
 use vde_shares::Address;
 use vde_toolkit::{
-    About, App, Command, Desk, Dialog, Element, Leaf, Pick, TabAsked, Zoom,
+    About, App, Command, Desk, Dialog, Element, Leaf, OwnAsked, OwnSettings, Pick, TabAsked, Zoom,
     config::{self, Arranged, Detail, Settings, Sorted},
+    sheet::Change,
     theme::Appearance,
     wayland,
     widgets::{Icon, Pane, Question, Tab, TabId, Tabs},
@@ -94,6 +95,7 @@ pub enum Message {
     Admin(Asking),
     Choose(Choice),
     Raise(&'static str),
+    Own(OwnAsked),
     NewTab,
     CloseTheTab,
     NextTab,
@@ -108,6 +110,7 @@ pub struct Opening {
 }
 
 pub struct Files {
+    pub own: OwnSettings,
     pub tabs: Tabs,
     pub seen: HashMap<TabId, Seen>,
     pub by: config::Files,
@@ -162,6 +165,7 @@ impl Files {
         let tabs = Tabs::with(tab_of(&path));
 
         Self {
+            own: OwnSettings::new(),
             seen: HashMap::from([(tabs.focused().id, Seen::at(path))]),
             tabs,
             by: config::Files::default(),
@@ -787,10 +791,26 @@ impl Files {
     }
 }
 
+impl From<OwnAsked> for Message {
+    fn from(asked: OwnAsked) -> Self {
+        Self::Own(asked)
+    }
+}
+
+impl From<Change> for Message {
+    fn from(change: Change) -> Self {
+        Self::Own(change.into())
+    }
+}
+
 impl App for Files {
     type Message = Message;
 
     fn title(&self) -> String {
+        if self.own.is_open() {
+            return "Files".to_owned();
+        }
+
         self.chooser.as_ref().map_or_else(
             || self.shown().path().display().to_string(),
             |chooser| chooser.title().to_owned(),
@@ -798,6 +818,10 @@ impl App for Files {
     }
 
     fn page(&self) -> String {
+        if self.own.is_open() {
+            return "settings".to_owned();
+        }
+
         format!(
             "{:?} {}",
             self.tabs.focused().id,
@@ -837,6 +861,10 @@ impl App for Files {
             name: ICON.to_owned(),
             side: SIDE,
         })
+    }
+
+    fn opens_its_settings(&self) -> Option<Message> {
+        (!self.own.is_open()).then_some(Message::Own(OwnAsked::Open))
     }
 
     fn about(&self) -> Option<About> {
@@ -894,7 +922,8 @@ impl App for Files {
             folders: settings.folders(),
             is_on_dark: settings.appearance == Appearance::Dark,
         });
-        self.text = settings.text.share() as f32;
+        self.own.settled(settings);
+        self.text = settings.text_of(&vde_toolkit::own_name()).share() as f32;
         self.dates = Dates::of_the_person(settings.time.hours);
 
         if self.in_the_settings != settings.files {
@@ -921,6 +950,10 @@ impl App for Files {
     }
 
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
+        if let Some(leaf) = self.own.leaf(name) {
+            return Some(leaf);
+        }
+
         match name {
             view::ARRANGING => Some(view::arranging(self)),
             choosing::SORTS => choosing::sorts(self),
@@ -936,6 +969,8 @@ impl App for Files {
     }
 
     fn leaf_turned(&mut self, name: &'static str, is_open: bool, _desk: &mut Desk<Message>) {
+        self.own.leaf_turned();
+
         match name {
             _ if is_open => {}
             view::NAMING => self.doing.naming = None,
@@ -1006,6 +1041,7 @@ impl App for Files {
 
             Message::Do(deed) => self.does(deed, desk),
             Message::Raise(leaf) => desk.raise(leaf),
+            Message::Own(asked) => self.own.update(asked, desk),
             Message::NewTab => self.open_in_a_tab(self.shown().path().to_path_buf(), desk),
             Message::CloseTheTab => self.close(self.tabs.focused().id, desk),
             Message::NextTab => self.tabs.focus_the_next(),
@@ -1041,6 +1077,10 @@ impl App for Files {
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
+        if self.own.is_open() {
+            return self.own.commands();
+        }
+
         let control = |key| Chord::new(Modifiers::CONTROL, key);
         let alt = |key| Chord::new(Modifiers::ALT, key);
         let plain = |key| Chord::new(Modifiers::NONE, key);
@@ -1110,6 +1150,10 @@ impl App for Files {
 
         commands.extend(self.commands_that_do());
 
+        if self.chooser.is_none() {
+            commands.extend(self.own.commands());
+        }
+
         if self.is_typing() {
             commands.push(
                 Command::new(Icon::Close, "Stop typing", Message::StopTyping)
@@ -1146,6 +1190,10 @@ impl App for Files {
 
     fn tab_asked(&mut self, asked: TabAsked, desk: &mut Desk<Message>) {
         self.typed = None;
+
+        if matches!(asked, TabAsked::Open | TabAsked::Focus(_)) {
+            self.own.leave();
+        }
 
         match asked {
             TabAsked::Open => self.update(Message::NewTab, desk),

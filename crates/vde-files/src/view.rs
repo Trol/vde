@@ -13,8 +13,9 @@ use vde_shares::{Address, Joined, Neighbour};
 use vde_status::{Drive, Make};
 use vde_toolkit::{
     Aside, Button, Carried, Cell, Column, Crumb, Element, Frame, Head, Item, Leaf, Line, Many,
-    Menus, Picks, SecretTyping, Setting, Spot, Text, Tone, Typing,
+    Menus, OwnAsked, Picks, Rows, SecretTyping, Setting, Spot, Text, Tone, Typing,
     config::{self, Arranged, Detail},
+    sheet::Reach,
     widgets::{Icon, Number, Size},
 };
 use vde_work::{
@@ -62,6 +63,10 @@ struct Shown {
 }
 
 pub fn of(files: &Files) -> Element<Message> {
+    if files.own.is_open() {
+        return files.own.view("Files", settings);
+    }
+
     const BESIDE: f32 = 10.0;
     const ABOVE: f32 = 8.0;
 
@@ -108,6 +113,62 @@ pub fn of(files: &Files) -> Element<Message> {
         body,
         foot: Some(Element::column(foot)),
     })
+}
+
+fn settings(rows: &mut Rows<'_, Message>) {
+    const SHOWN_AS: [(&str, Arranged); 2] = [("Icons", Arranged::Grid), ("A list", Arranged::List)];
+
+    let reach = |arranged, step| {
+        let (least, most) = sizes::bounds(arranged);
+
+        Reach {
+            least,
+            most,
+            step,
+            unit: "px",
+        }
+    };
+    let (of_icons, of_rows) = (reach(Arranged::Grid, 8.0), reach(Arranged::List, 2.0));
+    let text = vec![rows.font(), rows.text_size()];
+    let sheet = &mut rows.sheet;
+
+    let shown = vec![
+        sheet.choice("Shown as", "", &SHOWN_AS, |settings| {
+            &mut settings.files.arranged
+        }),
+        sheet.number("Size of the icons", "", of_icons, |settings| {
+            &mut settings.files.icon_size
+        }),
+        sheet.number("Icons in a list", "", of_rows, |settings| {
+            &mut settings.files.row_size
+        }),
+        sheet.switch("Previews of pictures", "", |settings| {
+            &mut settings.files.shows_previews
+        }),
+        sheet.switch(
+            "Hidden files",
+            "Shown fainter than the others",
+            |settings| &mut settings.files.shows_hidden,
+        ),
+    ];
+    let sorted = vec![
+        sheet.choice(
+            "Sorted by",
+            "Where a folder has none of its own",
+            &SORTED,
+            |settings| &mut settings.files.sorted,
+        ),
+        sheet.switch("The other way around", "", |settings| {
+            &mut settings.files.is_falling
+        }),
+        sheet.switch("Folders first", "", |settings| {
+            &mut settings.files.puts_folders_first
+        }),
+    ];
+
+    sheet.group("Files and folders", shown);
+    sheet.group("Order", sorted);
+    sheet.group("Text", text);
 }
 
 fn toolbar(files: &Files) -> Element<Message> {
@@ -1008,70 +1069,79 @@ pub fn arranging(files: &Files) -> Leaf<Message> {
         .collect();
     let (smallest, largest) = sizes::bounds(by.arranged);
 
-    Leaf {
-        view: Element::column(vec![
-            choice(
-                "Shown as",
-                vec![
-                    ("Icons".to_owned(), arrange(Arranging::As(Arranged::Grid))),
-                    ("A list".to_owned(), arrange(Arranging::As(Arranged::List))),
-                ],
-                Some(usize::from(by.arranged == Arranged::List)),
-            ),
-            Element::Setting {
-                name: match by.arranged {
-                    Arranged::Grid => "Size of the icons",
-                    Arranged::List => "Size of the rows",
-                }
-                .to_owned(),
-                about: String::new(),
-                control: Setting::Slider {
-                    number: Number {
-                        value: f64::from(sizes::shown(&by)),
-                        least: f64::from(smallest),
-                        most: f64::from(largest),
-                        step: match by.arranged {
-                            Arranged::Grid => 8.0,
-                            Arranged::List => 2.0,
-                        },
-                        unit: "",
-                        is_whole: true,
-                        is_slid: true,
-                        is_said_at_the_end: false,
+    let mut parts = vec![
+        choice(
+            "Shown as",
+            vec![
+                ("Icons".to_owned(), arrange(Arranging::As(Arranged::Grid))),
+                ("A list".to_owned(), arrange(Arranging::As(Arranged::List))),
+            ],
+            Some(usize::from(by.arranged == Arranged::List)),
+        ),
+        Element::Setting {
+            name: match by.arranged {
+                Arranged::Grid => "Size of the icons",
+                Arranged::List => "Size of the rows",
+            }
+            .to_owned(),
+            about: String::new(),
+            control: Setting::Slider {
+                number: Number {
+                    value: f64::from(sizes::shown(&by)),
+                    least: f64::from(smallest),
+                    most: f64::from(largest),
+                    step: match by.arranged {
+                        Arranged::Grid => 8.0,
+                        Arranged::List => 2.0,
                     },
-                    slid: Rc::new(|size| Message::Arrange(Arranging::Size(size as u32))),
+                    unit: "",
+                    is_whole: true,
+                    is_slid: true,
+                    is_said_at_the_end: false,
                 },
-                undo: None,
+                slid: Rc::new(|size| Message::Arrange(Arranging::Size(size as u32))),
             },
-            Element::Parting,
-            choice(
-                "Sorted by",
-                sorted,
-                SORTED.iter().position(|(_, sorted)| *sorted == by.sorted),
-            ),
-            Element::row(vec![
-                switch("The other way around", by.is_falling, Arranging::Falling),
-                switch(
-                    "Folders first",
-                    by.puts_folders_first,
-                    Arranging::FoldersFirst,
-                ),
-            ]),
+            undo: None,
+        },
+        Element::Parting,
+        choice(
+            "Sorted by",
+            sorted,
+            SORTED.iter().position(|(_, sorted)| *sorted == by.sorted),
+        ),
+        Element::row(vec![
+            switch("The other way around", by.is_falling, Arranging::Falling),
             switch(
-                "Sort this folder on its own",
-                is_on_its_own,
-                Arranging::OnItsOwn,
+                "Folders first",
+                by.puts_folders_first,
+                Arranging::FoldersFirst,
             ),
-            Element::Parting,
-            Element::row(vec![
-                switch("Hidden files", by.shows_hidden, Arranging::Hidden),
-                switch(
-                    "Previews of pictures",
-                    by.shows_previews,
-                    Arranging::Previews,
-                ),
-            ]),
         ]),
+        switch(
+            "Sort this folder on its own",
+            is_on_its_own,
+            Arranging::OnItsOwn,
+        ),
+        Element::Parting,
+        Element::row(vec![
+            switch("Hidden files", by.shows_hidden, Arranging::Hidden),
+            switch(
+                "Previews of pictures",
+                by.shows_previews,
+                Arranging::Previews,
+            ),
+        ]),
+    ];
+
+    if files.chooser.is_none() {
+        parts.extend([
+            Element::Parting,
+            Element::link("All settings of Files", OwnAsked::Open.into()),
+        ]);
+    }
+
+    Leaf {
+        view: Element::column(parts),
         wide: 500.0,
         tallest: 440.0,
     }

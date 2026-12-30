@@ -6,7 +6,7 @@ use std::{
 };
 
 use vde_toolkit::{
-    App, Desk, Element, TabAsked, Tone, Wish,
+    App, Desk, Element, OwnAsked, TabAsked, Tone, Wish,
     config::Settings,
     document::{Action, Encoding, Ending, Indentation, Selection, TabStop},
     syntax::Language,
@@ -902,4 +902,35 @@ fn replacing_is_shown_and_put_away_while_finding() {
     trial.say(Message::Replaces(false));
 
     assert_eq!(trial.editor.bar, Bar::Find { replaces: false });
+}
+
+#[test]
+fn the_settings_take_the_place_of_the_text_until_a_tab_or_escape_leads_back() {
+    let mut trial = Trial::new();
+
+    trial.say(Message::Edit(
+        trial.editor.focused(),
+        Action::Type("one".to_owned()),
+    ));
+    trial.say(OwnAsked::Open.into());
+
+    let commands = trial.editor.commands();
+
+    assert!(trial.editor.own.is_open());
+    assert!(trial.editor.title_buttons().is_empty());
+    assert_eq!(commands.len(), 1);
+
+    trial.say(commands[0].means.clone());
+
+    assert!(!trial.editor.own.is_open());
+
+    let tab = trial.editor.focused();
+
+    trial.say(OwnAsked::Open.into());
+    trial
+        .editor
+        .tab_asked(TabAsked::Focus(tab), &mut trial.desk);
+
+    assert!(!trial.editor.own.is_open());
+    assert_eq!(trial.editor.sheet().document.text().slice(0..3), "one");
 }

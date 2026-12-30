@@ -14,6 +14,7 @@ const ICON: f32 = 16.0;
 const ROUND: f32 = 8.0;
 const BEHIND_THE_ICON: f32 = 30.0;
 const ALL_THE_COMMANDS: &str = "ctrl+shift+p";
+const THE_SETTINGS: &str = "Ctrl+,";
 
 impl<A: App> Face<A> {
     pub(super) fn is_on_the_title_bar(&self) -> bool {
@@ -182,8 +183,16 @@ impl<A: App> Face<A> {
                 Meant::AllTheCommands,
             )
         });
+        let settings = self.app.opens_its_settings().map(|means| {
+            entry(
+                Icon::Settings,
+                "Settings".to_owned(),
+                vec![THE_SETTINGS.to_owned()],
+                Meant::ByTheApp(means),
+            )
+        });
         let groups = vec![
-            commands.into_iter().collect(),
+            settings.into_iter().chain(commands).collect(),
             vec![entry(
                 Icon::Info,
                 format!("About {}", about.name),

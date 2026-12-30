@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use vde_config::{Settings, Text};
+use vde_config::Settings;
 use vde_core::{Modifiers, Secret};
 use vde_render::{Framed, Renderer, Writing};
 use vde_wayland::{
@@ -745,13 +745,11 @@ impl<A: App> Window<A> {
 }
 
 fn writing_of(settings: &Settings) -> Writing {
-    let Text {
-        font, fixed_font, ..
-    } = &settings.text;
+    let text = settings.text_of(&own_name());
 
     Writing {
-        font: font.clone(),
-        fixed_font: fixed_font.clone(),
-        share: settings.text.share() as f32,
+        share: text.share() as f32,
+        font: text.font,
+        fixed_font: text.fixed_font,
     }
 }
