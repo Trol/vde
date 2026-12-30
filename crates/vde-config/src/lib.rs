@@ -7,6 +7,7 @@ mod night_light;
 mod notifiers;
 mod pages;
 mod pictures;
+mod pointers;
 mod protocols;
 mod screens;
 mod settings;

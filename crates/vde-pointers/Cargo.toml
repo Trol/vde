@@ -1,0 +1,16 @@
+[package]
+name = "vde-pointers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+vde-core.workspace = true
+vde-picture.workspace = true
+
+[dev-dependencies]
+xcursor.workspace = true
+
+[lints]
+workspace = true

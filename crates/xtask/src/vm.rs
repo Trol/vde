@@ -11,6 +11,8 @@ use std::{
 
 use xtask::{Error, Result, Tool};
 
+use crate::run::lay_the_pointers;
+
 const FILES_SOCKET: &str = "files.sock";
 const KEYS_SOCKET: &str = "keys.sock";
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -163,6 +165,9 @@ pub fn tested() -> Result<()> {
 impl Machine {
     fn started(purpose: Purpose) -> Result<Self> {
         let programs = programs()?;
+
+        lay_the_pointers(&programs, &programs.join("share/icons"))?;
+
         let guest = Path::new(env!("CARGO_MANIFEST_DIR")).join("vm/guest.sh");
 
         for path in [&programs, &guest] {

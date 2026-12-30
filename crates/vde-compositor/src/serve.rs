@@ -1300,7 +1300,7 @@ fn wishes_of(settings: &Settings) -> Wishes {
         },
         ground: wear.floor.into(),
         accent: wear.accent.into(),
-        pointer: Pointers::wished_for(settings.pointer.theme.as_deref(), settings.pointer.size),
+        pointer: Pointers::wished_for(settings.pointer.worn(), settings.pointer.size),
         screens: settings.screens.clone(),
         lights_all: false,
     }

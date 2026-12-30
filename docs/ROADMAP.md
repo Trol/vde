@@ -157,7 +157,6 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] Networks where no NetworkManager runs.
 - [S] The pointer captured apart from the screen, for programs that lay it over the picture themselves.
 - [M] The lock and the questions of polkit answered with a finger, a card or a security key (FIDO2) instead of a password, which always works too.
-- [S] Pointers that move, such as the one that waits, moving.
 - [S] Pictures shown in their own colour space, and turned as their camera was.
 - [M] Films of the screen, taken as pictures of it are.
 - [M] Marks on a picture picked up again after they were made: moved, resized, recoloured or thrown away one by one, and lines, boxes and ellipses held

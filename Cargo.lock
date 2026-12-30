@@ -2662,6 +2662,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vde-pointers"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.27",
+ "vde-core",
+ "vde-picture",
+ "xcursor",
+]
+
+[[package]]
 name = "vde-portal"
 version = "0.1.0"
 dependencies = [

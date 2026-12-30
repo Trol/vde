@@ -1,4 +1,4 @@
-use std::{collections::HashMap, env, fs};
+use std::{collections::HashMap, env, fs, time::Duration};
 
 use vde_color::Described;
 use vde_core::{Point, Rect, Scale, Seen, Size};
@@ -27,29 +27,34 @@ pub struct Shaped {
     pub colours: Described,
 }
 
+struct Step {
+    image: Image,
+    drawn: Option<Shaped>,
+}
+
+enum Kept {
+    Still(Box<Shaped>),
+    Moving(Vec<Step>),
+}
+
 pub struct Shapes {
     theme: Pointers,
     found: CursorTheme,
     scale: Scale,
-    kept: HashMap<Shape, Shaped>,
+    kept: HashMap<Shape, Kept>,
     last_number: u64,
+    changes_at: Option<Duration>,
 }
 
 impl Pointers {
-    pub fn wished_for(name: Option<&str>, size: Option<u32>) -> Self {
-        const USUAL: &str = "default";
+    pub fn wished_for(name: String, size: Option<u32>) -> Self {
         const USUAL_SIZE: u32 = 24;
         const LARGEST: u32 = 256;
 
-        let said = |name: &str| env::var(name).ok().filter(|said| !said.is_empty());
-
         Self {
-            name: name
-                .map(str::to_owned)
-                .or_else(|| said("XCURSOR_THEME"))
-                .unwrap_or_else(|| USUAL.to_owned()),
+            name,
             size: size
-                .or_else(|| said("XCURSOR_SIZE")?.parse().ok())
+                .or_else(|| env::var("XCURSOR_SIZE").ok()?.parse().ok())
                 .unwrap_or(USUAL_SIZE)
                 .clamp(8, LARGEST),
         }
@@ -64,6 +69,7 @@ impl Shapes {
             scale,
             kept: HashMap::new(),
             last_number: u64::MAX,
+            changes_at: None,
         }
     }
 
@@ -76,44 +82,135 @@ impl Shapes {
         }
     }
 
-    pub fn shaped(&mut self, shape: Shape, renderer: &Renderer) -> Result<Shaped> {
-        if let Some(known) = self.kept.get(&shape) {
-            return Ok(known.clone());
-        }
-
-        self.last_number -= 1;
-
-        let wanted = self.scale.to_physical(self.theme.size as i32).max(1);
-        let shaped = match self.image(shape, wanted) {
-            Some(image) => themed(&image, wanted, self.last_number, renderer)?,
-            None => ours(self.scale, self.last_number, renderer)?,
-        };
-
-        self.kept.insert(shape, shaped.clone());
-        Ok(shaped)
+    pub const fn changes_at(&self) -> Option<Duration> {
+        self.changes_at
     }
 
-    fn image(&self, shape: Shape, wanted: i32) -> Option<Image> {
+    pub fn has_changed(&mut self, now: Duration) -> bool {
+        self.changes_at.take_if(|at| *at <= now).is_some()
+    }
+
+    pub fn rests(&mut self) {
+        self.changes_at = None;
+    }
+
+    pub fn shaped(&mut self, shape: Shape, now: Duration, renderer: &Renderer) -> Result<Shaped> {
+        let wanted = self.scale.to_physical(self.theme.size as i32).max(1);
+
+        self.changes_at = None;
+
+        if !self.kept.contains_key(&shape) {
+            let kept = self.found_for(shape, wanted, renderer)?;
+
+            self.kept.insert(shape, kept);
+        }
+
+        match self.kept.get_mut(&shape) {
+            Some(Kept::Still(shaped)) => Ok(Shaped::clone(shaped)),
+
+            Some(Kept::Moving(steps)) => {
+                let delays: Vec<Duration> = steps.iter().map(Step::lasts).collect();
+                let (at, left) = step_at(&delays, now);
+                let step = &mut steps[at];
+
+                self.changes_at = Some(now + left);
+
+                if let Some(drawn) = &step.drawn {
+                    return Ok(drawn.clone());
+                }
+
+                self.last_number -= 1;
+
+                let drawn = themed(&step.image, wanted, self.last_number, renderer)?;
+
+                Ok(step.drawn.insert(drawn).clone())
+            }
+
+            None => self.our_own(renderer),
+        }
+    }
+
+    fn found_for(&mut self, shape: Shape, wanted: i32, renderer: &Renderer) -> Result<Kept> {
+        let mut images = self.images(shape, wanted);
+
+        if images.len() > 1 {
+            let steps = images.into_iter().map(|image| Step { image, drawn: None });
+
+            return Ok(Kept::Moving(steps.collect()));
+        }
+
+        let Some(image) = images.pop() else {
+            return self.our_own(renderer).map(Kept::still);
+        };
+
+        self.last_number -= 1;
+        themed(&image, wanted, self.last_number, renderer).map(Kept::still)
+    }
+
+    fn our_own(&mut self, renderer: &Renderer) -> Result<Shaped> {
+        self.last_number -= 1;
+        ours(self.scale, self.last_number, renderer)
+    }
+
+    fn images(&self, shape: Shape, wanted: i32) -> Vec<Image> {
         names_of_a_pointer(shape as u32)
             .iter()
             .filter_map(|name| self.found.load_icon(name))
-            .find_map(|path| nearest(parse_xcursor(&fs::read(path).ok()?)?, wanted))
+            .filter_map(|path| parse_xcursor(&fs::read(path).ok()?))
+            .map(|images| nearest(images, wanted))
+            .find(|images| !images.is_empty())
+            .unwrap_or_default()
     }
 }
 
-fn nearest(images: Vec<Image>, wanted: i32) -> Option<Image> {
+impl Kept {
+    fn still(shaped: Shaped) -> Self {
+        Self::Still(Box::new(shaped))
+    }
+}
+
+impl Step {
+    fn lasts(&self) -> Duration {
+        const SHORTEST: u32 = 5;
+        const LONGEST: u32 = 10_000;
+
+        Duration::from_millis(self.image.delay.clamp(SHORTEST, LONGEST).into())
+    }
+}
+
+fn step_at(delays: &[Duration], now: Duration) -> (usize, Duration) {
+    let whole: Duration = delays.iter().sum();
+    let mut left = Duration::from_nanos((now.as_nanos() % whole.as_nanos().max(1)) as u64);
+
+    for (at, lasts) in delays.iter().enumerate() {
+        if left < *lasts {
+            return (at, *lasts - left);
+        }
+
+        left -= *lasts;
+    }
+
+    (0, whole)
+}
+
+fn nearest(mut images: Vec<Image>, wanted: i32) -> Vec<Image> {
+    const MOST_STEPS: usize = 240;
+
+    images.retain(|image| {
+        let bytes = u64::from(image.width) * u64::from(image.height) * 4;
+
+        image.size > 0 && bytes > 0 && image.pixels_rgba.len() as u64 == bytes
+    });
+
+    let size = images.iter().map(|image| image.size).min_by_key(|size| {
+        let size = *size as i32;
+
+        (size.abs_diff(wanted), size < wanted)
+    });
+
+    images.retain(|image| Some(image.size) == size);
+    images.truncate(MOST_STEPS);
     images
-        .into_iter()
-        .filter(|image| {
-            let bytes = u64::from(image.width) * u64::from(image.height) * 4;
-
-            image.size > 0 && bytes > 0 && image.pixels_rgba.len() as u64 == bytes
-        })
-        .min_by_key(|image| {
-            let size = image.size as i32;
-
-            (size.abs_diff(wanted), size < wanted)
-        })
 }
 
 fn themed(image: &Image, wanted: i32, number: u64, renderer: &Renderer) -> Result<Shaped> {
@@ -134,17 +231,7 @@ fn themed(image: &Image, wanted: i32, number: u64, renderer: &Renderer) -> Resul
     };
 
     picture.fill(image.width * 4, |pixels| {
-        for (pixel, of_the_theme) in pixels
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(image.pixels_rgba.as_chunks::<4>().0)
-        {
-            let [red, green, blue, alpha] = *of_the_theme;
-
-            *pixel = [blue, green, red, alpha];
-        }
-
+        pixels.copy_from_slice(&image.pixels_rgba);
         Ok(())
     })?;
 
@@ -193,9 +280,11 @@ fn ours(scale: Scale, number: u64, renderer: &Renderer) -> Result<Shaped> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use xcursor::parser::Image;
 
-    use super::nearest;
+    use super::{nearest, step_at};
 
     fn image(size: u32) -> Image {
         Image {
@@ -212,12 +301,29 @@ mod tests {
 
     #[test]
     fn the_picture_nearest_to_what_is_wished_for_is_taken_and_the_larger_of_two() {
-        let of =
-            |wanted| nearest(vec![image(24), image(32), image(48)], wanted).map(|image| image.size);
+        let of = |wanted| {
+            nearest(vec![image(24), image(32), image(48)], wanted)
+                .iter()
+                .map(|image| image.size)
+                .collect::<Vec<_>>()
+        };
 
-        assert_eq!(of(24), Some(24));
-        assert_eq!(of(28), Some(32));
-        assert_eq!(of(200), Some(48));
-        assert_eq!(nearest(Vec::new(), 24), None);
+        assert_eq!(of(24), [24]);
+        assert_eq!(of(28), [32]);
+        assert_eq!(of(200), [48]);
+        assert!(nearest(Vec::new(), 24).is_empty());
+    }
+
+    #[test]
+    fn a_pointer_that_moves_keeps_all_its_steps_and_shows_each_for_as_long_as_it_says() {
+        let steps = nearest(vec![image(24), image(48), image(24), image(24)], 24);
+        let ms = Duration::from_millis;
+        let delays = [ms(10), ms(30), ms(20)];
+
+        assert_eq!(steps.len(), 3);
+        assert_eq!(step_at(&delays, ms(0)), (0, ms(10)));
+        assert_eq!(step_at(&delays, ms(10)), (1, ms(30)));
+        assert_eq!(step_at(&delays, ms(59)), (2, ms(1)));
+        assert_eq!(step_at(&delays, ms(60_000)), (0, ms(10)));
     }
 }

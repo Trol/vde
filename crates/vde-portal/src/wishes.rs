@@ -80,14 +80,14 @@ pub fn of(settings: &Settings) -> Wishes {
         ),
     ]);
     let themes = [
-        ("icon-theme", &settings.icons.theme),
-        ("cursor-theme", &settings.pointer.theme),
+        ("icon-theme", settings.icons.theme.clone()),
+        ("cursor-theme", Some(settings.pointer.worn())),
     ];
 
     interface.extend(
         themes
             .into_iter()
-            .filter_map(|(key, theme)| Some((key, Wish::Text(theme.clone()?)))),
+            .filter_map(|(key, theme)| Some((key, Wish::Text(theme?)))),
     );
 
     BTreeMap::from([

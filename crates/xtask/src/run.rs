@@ -1,5 +1,6 @@
 use std::{
     io,
+    path::Path,
     process::{Command, Stdio},
 };
 
@@ -32,6 +33,27 @@ pub fn all(steps: &[Step]) -> Result<()> {
     }
 
     Ok(())
+}
+
+pub fn lay_the_pointers(programs: &Path, icons: &Path) -> Result<()> {
+    const PROGRAM: &str = "vde-pointers";
+
+    let status = Command::new(programs.join(PROGRAM))
+        .arg(icons.join("VDE"))
+        .status()
+        .map_err(|source| Error::Spawn {
+            program: PROGRAM,
+            source,
+        })?;
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Error::StepFailed {
+            step: PROGRAM,
+            code: status.code(),
+        })
+    }
 }
 
 fn installed(tool: Tool) -> Result<()> {

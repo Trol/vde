@@ -777,7 +777,7 @@ mod tests {
                     },
                     ground: Rgba::opaque(0, 0, 0),
                     accent: Rgba::opaque(0, 0, 0),
-                    pointer: Pointers::wished_for(None, None),
+                    pointer: Pointers::wished_for("default".to_owned(), None),
                     screens: BTreeMap::new(),
                     lights_all: false,
                 };

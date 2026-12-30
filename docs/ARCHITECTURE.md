@@ -272,6 +272,10 @@ told the size of what is left to it. Any window that is seen whole and up to its
 shadow and edges to resize it by, but for one that is maximized or tiled. All of that is laid down beside the pictures of the window, moves
 with them, and is drawn in the same pass, by what each stroke is told of the window it is cut by. What a bar shows is worked out once for each change.
 Icons are found by `vde-launcher` (`vde_icons_v1`), as the compositor reads no pictures itself. A window that gives an icon of its own over `xdg-toplevel-icon-v1`, by name or by pixels, wears it on its title bar and on its button in the panel in place of its program's.
+**The pointers of VDE are drawn from its own files** by `vde-pointers`, which lays them down as a theme (`VDE`) that every program can read, in ten
+sizes with none stretched between them. It runs when a package or the virtual machine is made, never in a session. A pointer that moves is
+drawn step by step on the pointer's plane, and the compositor wakes for it only while it is seen.
+
 **VDE's own programs carry their icons with them** (`own_icons` in `vde-programs`), so they look the same in every icon theme. Each has a drawing fitted to 16, 20, 24 and 32 pixels and a whole one, and what is lilac in them takes the accent. The package puts the same files into `hicolor` for other desktops.
 
 **Programs of others wear our colours and keep their own style.** `vde-portal` writes them down for the session alone, in a folder beside

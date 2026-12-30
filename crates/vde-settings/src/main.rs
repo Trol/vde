@@ -146,7 +146,7 @@ impl Choices {
         Self {
             usual_font: usual_font.to_owned(),
             usual_fixed_font: usual_fixed_font.to_owned(),
-            usual_pointer: vde_programs::usual_pointer_theme(),
+            usual_pointer: vde_config::Pointer::usual(),
             fonts: fonts.families(),
             fixed_fonts: fonts.fixed_families(),
             icon_themes: vde_programs::icon_themes(),

@@ -7,7 +7,7 @@ pub fn said_to_a_new_program() -> Vec<(&'static str, String)> {
     [
         ("XDG_ACTIVATION_TOKEN", token.clone()),
         ("DESKTOP_STARTUP_ID", token),
-        ("XCURSOR_THEME", pointer.theme),
+        ("XCURSOR_THEME", Some(pointer.worn())),
         ("XCURSOR_SIZE", pointer.size.map(|size| size.to_string())),
     ]
     .into_iter()

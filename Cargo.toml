@@ -26,6 +26,7 @@ members = [
     "crates/vde-pace",
     "crates/vde-panel",
     "crates/vde-picture",
+    "crates/vde-pointers",
     "crates/vde-portal",
     "crates/vde-programs",
     "crates/vde-protocol",

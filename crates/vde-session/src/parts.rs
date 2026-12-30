@@ -35,10 +35,13 @@ pub fn all(door: &Door, x11: Option<&X11Door>) -> Result<Vec<Part>> {
         name: COMPOSITOR,
         program: beside(COMPOSITOR),
         arguments: vec!["serve".into()],
-        environment: vec![
+        environment: [
             (OPEN_WHILE, door.is_open_while_there_is().into()),
             ("VDE_WINDOWS_KEPT_AT", door.keeps_the_windows_at().into()),
-        ],
+        ]
+        .into_iter()
+        .chain(pointers_beside(&program))
+        .collect(),
         importance: Importance::Vital,
         stdin: Some(door.handed_over()?),
     };
@@ -94,6 +97,7 @@ fn shell_part(name: &'static str, program: PathBuf, door: &Door, x11: Option<&X1
         ("_JAVA_AWT_WM_NONREPARENTING", "1".into()),
     ];
 
+    let pointers = pointers_beside(&program);
     let of_x11 = x11.map(|x11| ("DISPLAY", x11.name().into()));
     let is_told_of_the_lock = name == TELLS_OF_THE_LOCK;
     let open_while =
@@ -106,11 +110,25 @@ fn shell_part(name: &'static str, program: PathBuf, door: &Door, x11: Option<&X1
         environment: environment
             .into_iter()
             .chain(of_x11)
+            .chain(pointers)
             .chain(open_while)
             .collect(),
         importance: Importance::Replaceable,
         stdin: None,
     }
+}
+
+fn pointers_beside(program: &Path) -> Option<(&'static str, OsString)> {
+    const LOOK_UP: &str = "XCURSOR_PATH";
+
+    let home = env::home_dir().unwrap_or_default().display().to_string();
+    let usual =
+        format!("{home}/.local/share/icons:{home}/.icons:/usr/share/icons:/usr/share/pixmaps");
+    let icons = program.with_file_name("share").join("icons");
+
+    icons
+        .is_dir()
+        .then(|| (LOOK_UP, before(LOOK_UP, &icons, &usual)))
 }
 
 fn unless_said(name: &str, usual: &str) -> OsString {

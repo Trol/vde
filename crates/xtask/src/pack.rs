@@ -6,6 +6,8 @@ use std::{
 
 use xtask::{Error, Result};
 
+use crate::run::lay_the_pointers;
+
 const PROGRAMS: [&str; 17] = [
     "vde-cast",
     "vde-clipboard",
@@ -85,6 +87,8 @@ fn all_put(workspace: &Path, into: &Path) -> Result<()> {
         put_as(&file, &into.join(place), &name, IS_READ)?;
     }
 
+    lay_the_pointers(&built, &into.join("usr/share/icons"))?;
+
     let session = into.join(SESSION);
     let failed = |source| Error::Write {
         path: session.clone(),
@@ -143,7 +147,7 @@ mod tests {
 
     #[test]
     fn every_program_that_does_something_is_packed() {
-        const STAYS_HERE: [&str; 3] = ["xtask", "vde-dm", "vde-greeter"];
+        const STAYS_HERE: [&str; 4] = ["xtask", "vde-dm", "vde-greeter", "vde-pointers"];
 
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let programs: BTreeSet<String> = fs::read_dir(crates)

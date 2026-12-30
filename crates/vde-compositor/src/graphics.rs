@@ -130,7 +130,15 @@ impl Graphics {
         self.monitors
             .iter_mut()
             .filter(|monitor| !self.darkened.contains(monitor.name()))
-            .filter_map(|monitor| monitor.rhythm.starts(now))
+            .filter_map(|monitor| {
+                if monitor.shapes.has_changed(now) {
+                    monitor.has_changed_over_the_pictures();
+                }
+
+                let turns = monitor.shapes.changes_at();
+
+                monitor.rhythm.starts(now).into_iter().chain(turns).min()
+            })
             .min()
     }
 
@@ -312,10 +320,10 @@ impl Graphics {
         self.captures.hand_over(now);
     }
 
-    fn take_a_picture(&mut self, monitor: &mut Monitor, shell: &mut Shell) {
+    fn take_a_picture(&mut self, monitor: &mut Monitor, shell: &mut Shell, now: Duration) {
         for capture in shell.captures_due(monitor.name()) {
             let pointed = self
-                .pointed_on(monitor, shell)
+                .pointed_on(monitor, shell, now)
                 .filter(|_| capture.has_the_pointer);
             let scene = self.scene_of(monitor, shell, pointed.as_ref(), &capture.view);
 
@@ -352,7 +360,7 @@ impl Graphics {
                 .is_some_and(|starts| starts <= now);
 
             let drawn = if is_due {
-                let pointed = self.pointed_on(&mut monitor, shell);
+                let pointed = self.pointed_on(&mut monitor, shell, now);
 
                 self.draw_on(&mut monitor, shell, pointed.as_ref(), now)
             } else {
@@ -366,7 +374,7 @@ impl Graphics {
             }
 
             if is_due || monitor.rhythm.is_at_rest() {
-                self.take_a_picture(&mut monitor, shell);
+                self.take_a_picture(&mut monitor, shell, now);
             }
 
             match drawn {
@@ -626,7 +634,9 @@ impl Graphics {
         scene
     }
 
-    fn pointed_on(&self, monitor: &mut Monitor, shell: &Shell) -> Option<Pointed> {
+    fn pointed_on(&self, monitor: &mut Monitor, shell: &Shell, now: Duration) -> Option<Pointed> {
+        monitor.shapes.rests();
+
         let Pointer {
             exactly_at: [x, y],
             look,
@@ -644,7 +654,7 @@ impl Graphics {
             colours,
         } = match look {
             Look::Nothing => return None,
-            Look::Shape(shape) => monitor.shapes.shaped(shape, &self.renderer).ok()?,
+            Look::Shape(shape) => monitor.shapes.shaped(shape, now, &self.renderer).ok()?,
 
             Look::Surface { surface, tip } => {
                 let kept = self.kept.get(&surface)?;
@@ -684,7 +694,12 @@ impl Graphics {
             ..Rect::default()
         };
 
-        (!area.is_empty() && area.meets(&whole)).then_some(Pointed {
+        if area.is_empty() || !area.meets(&whole) {
+            monitor.shapes.rests();
+            return None;
+        }
+
+        Some(Pointed {
             number,
             area,
             seen,
