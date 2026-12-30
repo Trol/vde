@@ -61,7 +61,7 @@ pub use crate::{
     seeing::{Answering, Seer, Seers},
     seen_windows::{SeenWindow, windows_seen},
     state::{LINES_A_NOTCH, PIXELS_A_LINE},
-    station::{Screen, Station},
+    station::{Bearing, Hides, Screen, Station},
     summons::{Bell, Choosing, Summons},
     switching::{Shows, Switches, Switching, ToSwitchTo},
     taking::Taken,

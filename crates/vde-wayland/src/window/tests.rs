@@ -76,7 +76,7 @@ use wayland_server::{
 };
 
 use super::{Opening, PointerShape, Window, Wire};
-use crate::{Along, Clipboard, Event, Files, Sides, Spot, Station, Writes};
+use crate::{Along, Bearing, Clipboard, Event, Files, Sides, Spot, Station, Writes};
 
 const LEFT: u32 = 0x110;
 const KEY_C: u32 = 46;
@@ -1358,6 +1358,7 @@ fn a_popup_opened_with_no_press_asks_for_no_grab_on_a_window_and_still_grabs_on_
         Station::Panel {
             edge: Edge::Bottom,
             thickness: 42,
+            bearing: Bearing::default(),
         },
         None,
     )

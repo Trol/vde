@@ -27,6 +27,7 @@ mod moving;
 mod offering;
 mod overview;
 mod pacing;
+mod panels;
 mod parts;
 mod pointers;
 mod popup;

@@ -182,6 +182,7 @@ pub struct State {
     pub(crate) arrived: Sender<Arrived>,
     pub(crate) waker: Waker,
     pub(crate) put_at: Rect,
+    pub(crate) is_crowded: bool,
     pending: Configured,
     scrolled: Scrolled,
     touched: Touch,
@@ -224,6 +225,7 @@ impl State {
             arrived,
             waker,
             put_at: Rect::default(),
+            is_crowded: false,
             pending: Configured::default(),
             scrolled: Scrolled::default(),
             touched: Touch::default(),
@@ -415,6 +417,10 @@ impl Dispatch<VdeShellSurfaceV1, ()> for State {
                 height,
             } => {
                 state.is_placed(serial, (width, height));
+            }
+
+            vde_shell_surface_v1::Event::Crowded { is } => {
+                state.is_crowded = is != 0;
             }
 
             vde_shell_surface_v1::Event::Closed => {

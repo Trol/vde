@@ -121,6 +121,18 @@ impl Settings {
                 unless_usual(&self.panel.thickness, &usual.panel.thickness),
             ),
             (
+                ["panel", "floating"],
+                unless_usual(&self.panel.floats, &usual.panel.floats),
+            ),
+            (
+                ["panel", "makes-way"],
+                unless_usual(&self.panel.makes_way, &usual.panel.makes_way),
+            ),
+            (
+                ["panel", "hiding"],
+                unless_usual(&self.panel.hides, &usual.panel.hides),
+            ),
+            (
                 ["panel", "buttons"],
                 unless_usual(&self.panel.buttons, &usual.panel.buttons),
             ),
@@ -984,10 +996,10 @@ mod tests {
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
         Comes, Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Fitting,
-        Hours, Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight, Notifications, Numbered,
-        Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures, Pointer, Preferences, Rest,
-        Screen, ScreenWallpaper, Settings, Sorted, Start, Stroked, SuperAlone, Switcher, Text,
-        Time, TitleBars, Touchpad, Varies, Wallpaper, When, WhenEmpty, Windows,
+        Hiding, Hours, Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight, Notifications,
+        Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures, Pointer,
+        Preferences, Rest, Screen, ScreenWallpaper, Settings, Sorted, Start, Stroked, SuperAlone,
+        Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, When, WhenEmpty, Windows,
     };
 
     struct Folder(PathBuf);
@@ -1124,6 +1136,9 @@ mod tests {
                 screen: Some("DP-1".to_owned()),
                 is_everywhere: true,
                 shows_only_its_windows: true,
+                floats: false,
+                makes_way: false,
+                hides: Hiding::WhenTouched,
                 buttons: Buttons::Names,
                 is_stacked: true,
                 pinned: vec!["org.example.Editor".to_owned()],

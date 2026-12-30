@@ -21,6 +21,7 @@ mod moving;
 mod offering;
 mod overview;
 mod pacing;
+mod panels;
 mod parts;
 mod pointers;
 mod returning;
@@ -161,6 +162,7 @@ struct Heard {
     scales: Vec<u32>,
     whole_scales: Vec<i32>,
     crossed: Vec<Crossed>,
+    crowded: Vec<bool>,
     told_sizes: Vec<(u32, u32, u32)>,
     closed: usize,
     is_orphaned: bool,

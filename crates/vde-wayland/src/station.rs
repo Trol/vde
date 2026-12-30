@@ -1,6 +1,6 @@
 use vde_core::{Edge, Rect};
 use vde_protocol::client::{
-    vde_shell_surface_v1::VdeShellSurfaceV1,
+    vde_shell_surface_v1::{Hiding, VdeShellSurfaceV1},
     vde_shell_v1::{self, VdeShellV1},
 };
 use wayland_client::{
@@ -15,9 +15,28 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 
 use crate::{Error, Result, hearing::Globals, popup::Raised, state::State};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hides {
+    #[default]
+    Never,
+    WhenTouched,
+    Always,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Bearing {
+    pub floats: u32,
+    pub shades: u32,
+    pub hides: Hides,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Station {
-    Panel { edge: Edge, thickness: u32 },
+    Panel {
+        edge: Edge,
+        thickness: u32,
+        bearing: Bearing,
+    },
     Wallpaper,
     Overlay,
     Notices,
@@ -59,6 +78,12 @@ impl Frame {
     pub fn asks_for_the_keys(&self, wanted: bool) {
         if let Self::Part(part) = self {
             part.take_keys(u32::from(wanted));
+        }
+    }
+
+    pub fn stays(&self, wanted: bool) {
+        if let Self::Part(part) = self {
+            part.stay(u32::from(wanted));
         }
     }
 
@@ -129,8 +154,27 @@ impl Station {
             Self::Overlay => shell.get_overlay(surface, output.as_ref(), queue, ()),
             Self::Lock | Self::Cover => shell.get_lock(surface, named_one()?, queue, ()),
 
-            Self::Panel { edge, thickness } => {
-                shell.get_panel(surface, output.as_ref(), named(edge), thickness, queue, ())
+            Self::Panel {
+                edge,
+                thickness,
+                bearing,
+            } => {
+                let panel =
+                    shell.get_panel(surface, output.as_ref(), named(edge), thickness, queue, ());
+
+                if bearing.floats > 0 {
+                    panel.float(bearing.floats, bearing.shades);
+                }
+
+                if bearing.hides != Hides::Never {
+                    panel.hide(match bearing.hides {
+                        Hides::Never => Hiding::Never,
+                        Hides::WhenTouched => Hiding::WhenTouched,
+                        Hides::Always => Hiding::Always,
+                    });
+                }
+
+                panel
             }
         };
 

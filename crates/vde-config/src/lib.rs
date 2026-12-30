@@ -36,7 +36,7 @@ pub use crate::{
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{
         Arranged, Buttons, Captures, Clicks, Clipboard, Corner, Day, Desks, Detail, Editor, Files,
-        Fitting, Hours, Icons, Keyboard, Keyring, Lid, Notifications, Opens, OwnText, Pace,
+        Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Notifications, Opens, OwnText, Pace,
         Painted, Panel, Part, Pointer, Preferences, Rest, ScreenWallpaper, Settings, Sorted, Start,
         Switcher, Text, Time, TitleBars, Touchpad, VERSION, Wall, Wallpaper, WhenEmpty, Windows,
         speak,

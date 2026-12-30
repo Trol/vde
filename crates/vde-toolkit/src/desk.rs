@@ -32,6 +32,7 @@ pub enum Wish {
     ComeForward(String),
     FillTheScreen(bool),
     TakeTheKeys(bool),
+    Stay(bool),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -150,6 +151,10 @@ impl<M> Desk<M> {
 
     pub fn takes_the_keys(&mut self, wanted: bool) {
         self.wishes.push(Wish::TakeTheKeys(wanted));
+    }
+
+    pub fn stays(&mut self, wanted: bool) {
+        self.wishes.push(Wish::Stay(wanted));
     }
 
     pub fn say(&mut self, text: impl Into<String>) {

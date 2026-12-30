@@ -505,6 +505,7 @@ the shell and applications    bins
 vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
 vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
 vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
+vde-search            what the start menu and the search find beside programs: sums, settings, files, commands, ways to leave
 vde-sums              a sum as a person types it, with units, reckoned exactly where it can be; no drawing
 vde-words             the language that is spoken, its numbers and plurals, and the words crates share
   └── vde-words-build     Fluent catalogues turned into functions while a crate is built
@@ -523,6 +524,18 @@ xtask                 the checks
 - the compositor never reaches the toolkit.
 
 An edge the table allows need not be declared until code uses it.
+
+## The search
+
+The start menu and the search over the whole screen ask the same `Search` in `vde-search`, and only show what it finds.
+
+- **Settings are never written down twice.** `vde-settings --list` builds its pages without a window and tells the name, the
+  group and the words of every row, which takes a few milliseconds. The search asks once for each language that is spoken. A row
+  that was found is opened by `--page` and `--setting`: the page is scrolled to it and it is marked.
+- **A command** is offered where its first word is a program that can be run, always last. It is handed to a shell as it was
+  typed. In a terminal, a shell stays open after it.
+- **What ends something asks first**, a sum is only reckoned up to 200 letters, and files are looked for on a thread of their own
+  that stops when another letter is typed.
 
 ## Sums
 
@@ -619,6 +632,11 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **A part of the shell is an `App` too**, and says in `place` that it is a panel, a wallpaper, notices or an overlay. It is
   drawn without a frame. `run_on_every_screen` opens one on each, on those that come later too, and `Ready` keeps the GPU and the fonts for one
   that opens again and again.
+- **A panel says that it floats or hides, and the compositor does it.** Only the compositor knows when a window touches the
+  panel. It tells one that floats, which then glides to the edge in 200 ms and back, and it slides one that hides off the
+  screen itself, with nothing drawn by the panel. `Desk::stays` keeps a panel that hides in sight while a window asks for
+  attention, and what opened from it does so too. The room around a floating panel belongs to it, so that a press at the very
+  edge of the screen still finds its button.
 - **What is dragged to another width is the toolkit's until it is let go of.** The side of a `Frame` and the columns of
   a table follow the pointer with nothing asked of the program, which is told the width once. A list that is zoomed or
   laid out anew keeps under the pointer what was there.

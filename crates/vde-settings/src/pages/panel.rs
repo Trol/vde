@@ -1,4 +1,4 @@
-use vde_config::{Buttons, Hours, Panel, Part};
+use vde_config::{Buttons, Hiding, Hours, Panel, Part};
 use vde_core::Edge;
 use vde_toolkit::{Element, Setting, widgets::Icon};
 
@@ -64,6 +64,12 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         (words::panel_hours_twenty_four(), Hours::TwentyFour),
     ];
 
+    let hidings = [
+        (words::panel_hides_never(), Hiding::Never),
+        (words::panel_hides_when_touched(), Hiding::WhenTouched),
+        (words::panel_hides_always(), Hiding::Always),
+    ];
+
     let is_one_of_several = app.screens.here.len() > 1;
     let is_everywhere = app.settings.panel.is_everywhere;
     let screens = [(words::panel_first_screen().to_owned(), None)]
@@ -97,6 +103,27 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
             |settings| &mut settings.panel.thickness,
         ),
     ];
+
+    place.push(sheet.switch(
+        words::panel_floats(),
+        words::panel_floats_about(),
+        |settings| &mut settings.panel.floats,
+    ));
+
+    if app.settings.panel.floats {
+        place.push(sheet.switch(
+            words::panel_makes_way(),
+            words::panel_makes_way_about(),
+            |settings| &mut settings.panel.makes_way,
+        ));
+    }
+
+    place.push(sheet.choice(
+        words::panel_hides(),
+        words::panel_hides_about(),
+        &hidings,
+        |settings| &mut settings.panel.hides,
+    ));
 
     if is_one_of_several {
         place.push(sheet.switch(words::panel_every_screen(), "", |settings| {

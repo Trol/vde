@@ -253,6 +253,10 @@ impl Window {
         self.canvas.frame.asks_for_the_keys(wanted);
     }
 
+    pub fn stays(&self, wanted: bool) {
+        self.canvas.frame.stays(wanted);
+    }
+
     pub fn put_anew(&self, spot: Spot) {
         if let Frame::Popup(raised) = &self.canvas.frame {
             spot.taken_anew(raised, &self.queue.handle());
@@ -285,6 +289,10 @@ impl Window {
 
     pub fn is_offered_to(&self) -> bool {
         self.state.clerk.is_offered_to(self.surface())
+    }
+
+    pub const fn is_crowded(&self) -> bool {
+        self.state.is_crowded
     }
 
     pub fn put_at(&self) -> Rect {

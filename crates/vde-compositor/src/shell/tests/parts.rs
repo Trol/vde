@@ -39,6 +39,7 @@ impl Dispatch<VdeShellSurfaceV1, ()> for Heard {
                 height,
             } => heard.told_sizes.push((serial, width, height)),
             vde_shell_surface_v1::Event::Closed => heard.closed += 1,
+            vde_shell_surface_v1::Event::Crowded { is } => heard.crowded.push(is != 0),
             _ => {}
         }
     }

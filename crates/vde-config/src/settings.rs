@@ -102,6 +102,15 @@ pub enum Corner {
     BottomRight,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Hiding {
+    #[default]
+    Never,
+    WhenTouched,
+    Always,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Panel {
@@ -113,6 +122,12 @@ pub struct Panel {
     #[serde(with = "EdgeName")]
     pub edge: Edge,
     pub thickness: u32,
+    #[serde(rename = "floating")]
+    pub floats: bool,
+    #[serde(rename = "makes-way")]
+    pub makes_way: bool,
+    #[serde(rename = "hiding")]
+    pub hides: Hiding,
     pub buttons: Buttons,
     #[serde(rename = "stacked")]
     pub is_stacked: bool,
@@ -718,6 +733,9 @@ impl Default for Panel {
         Self {
             edge: Edge::Bottom,
             thickness: 48,
+            floats: true,
+            makes_way: true,
+            hides: Hiding::Never,
             screen: None,
             is_everywhere: false,
             shows_only_its_windows: false,

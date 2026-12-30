@@ -569,6 +569,8 @@ impl Shell {
     }
 
     pub(super) fn look_below_the_pointer(&mut self, time: u32) {
+        self.look_at_the_panels();
+
         let is_taken = self.seat.grab.is_some() || self.is_dragging();
 
         if self.seat.is_pressed() && !is_taken {

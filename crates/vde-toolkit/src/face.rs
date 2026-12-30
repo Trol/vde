@@ -1,3 +1,4 @@
+mod afloat;
 mod dialog;
 mod editor;
 mod hanging;
@@ -25,6 +26,7 @@ use vde_widgets::{
 };
 
 use self::{
+    afloat::Afloat,
     dialog::Front,
     editor::{Clicked, Unit, is_for_an_editor},
     picking::Laid,
@@ -141,6 +143,7 @@ struct Settled {
     light: Theme,
     changes_in: Duration,
     glides_in: Duration,
+    drifts_in: Duration,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -198,6 +201,7 @@ pub struct Face<A: App> {
     hint: Option<Hint>,
     shows_the_focused: bool,
     brings_into_view: Option<u64>,
+    afloat: Afloat,
     rests_at: Option<Instant>,
     rests_on: Option<(u64, Turned<A::Message, bool>)>,
     came_under: Option<(f64, f64)>,
@@ -249,6 +253,7 @@ impl Settled {
     fn by(settings: &Settings) -> Self {
         const CHANGES_LAST: u32 = 180;
         const GLIDES_FOR: u32 = 55;
+        const DRIFTS_FOR: u32 = 200;
 
         Self {
             appearance: settings.appearance,
@@ -256,6 +261,7 @@ impl Settled {
             light: settings.theme_in(Appearance::Light),
             changes_in: settings.motion.lasts(CHANGES_LAST),
             glides_in: settings.motion.lasts(GLIDES_FOR),
+            drifts_in: settings.motion.lasts(DRIFTS_FOR),
         }
     }
 
@@ -322,6 +328,7 @@ impl<A: App> Face<A> {
             hint: None,
             shows_the_focused: false,
             brings_into_view: None,
+            afloat: Afloat::default(),
             rests_at: None,
             rests_on: None,
             came_under: None,
@@ -544,8 +551,11 @@ impl<A: App> Face<A> {
     }
 
     pub fn until(&self, now: Instant) -> Option<Instant> {
-        let moving = (self.changing.is_some() || self.speed.is_some() || self.glide.is_some())
-            .then_some(now);
+        let moving = (self.changing.is_some()
+            || self.speed.is_some()
+            || self.glide.is_some()
+            || self.afloat.is_gliding())
+        .then_some(now);
         let said = self.message.as_ref().map(|message| message.until);
 
         let held = self.holds_at.map(|(due, _)| due);
@@ -582,6 +592,7 @@ impl<A: App> Face<A> {
             self.is_stale = true;
         }
 
+        self.drift(now);
         self.show_the_hint(now);
         self.tell_of_the_rest(now);
         self.lets_go_of_what_is_rested_on(now);
@@ -1029,9 +1040,12 @@ impl<A: App> Face<A> {
 
         let body = self.chrome.as_ref().map_or(window, |chrome| chrome.body);
 
-        self.room = Room::within(self.chrome.as_ref(), window, body);
+        self.room = match self.where_it_floats(window) {
+            Some(strip) => Room::within(None, strip, strip),
+            None => Room::within(self.chrome.as_ref(), window, body),
+        };
 
-        if self.is_see_through() {
+        if self.is_see_through() && !self.is_afloat() {
             const ABOVE: f32 = 0.16;
 
             self.room = self.room.lowered((height * ABOVE).round());
@@ -1207,7 +1221,9 @@ impl<A: App> Face<A> {
 
         on.composing = composing.reveal();
 
-        if !self.is_see_through() {
+        if self.is_afloat() {
+            self.draw_the_strip(&mut on);
+        } else if !self.is_see_through() {
             on.fill(window, wear.ground, 0.0);
         }
 
@@ -1316,7 +1332,9 @@ impl<A: App> Face<A> {
             }
         }
 
-        if let Place::Panel { edge, .. } = self.app.place() {
+        if let Place::Panel { edge, .. } = self.app.place()
+            && !self.is_afloat()
+        {
             let thin = on.thin();
 
             on.fill(inner_side(edge, window, thin), wear.line, 0.0);
@@ -1401,6 +1419,11 @@ impl<A: App> Face<A> {
     }
 
     fn keep_where_input_is_taken(&mut self) {
+        if let Some(strip) = self.where_its_strip_takes_input() {
+            self.takes = vec![self.extent.on_the_surface(strip)];
+            return;
+        }
+
         if self.app.place() != Place::Notices {
             return;
         }
@@ -1417,7 +1440,7 @@ impl<A: App> Face<A> {
     }
 
     pub fn takes_input_at(&self) -> Option<&[vde_core::Rect]> {
-        (self.app.place() == Place::Notices).then_some(&self.takes)
+        (self.app.place() == Place::Notices || self.is_afloat()).then_some(&self.takes)
     }
 
     pub fn left_the_keys(&mut self, now: Instant) {
@@ -1456,7 +1479,7 @@ impl<A: App> Face<A> {
         matches!(
             self.app.place(),
             Place::Overlay | Place::Notices | Place::List
-        )
+        ) || self.is_afloat()
     }
 
     pub fn height_of_the_page(&self) -> Option<u32> {
@@ -1508,8 +1531,8 @@ const fn around(place: Place) -> (f32, f32) {
         Place::Notices | Place::List => (12.0, 12.0),
 
         Place::Panel { edge, .. } => match edge {
-            Edge::Top | Edge::Bottom => (12.0, 4.0),
-            Edge::Left | Edge::Right => (4.0, 12.0),
+            Edge::Top | Edge::Bottom => (8.0, 4.0),
+            Edge::Left | Edge::Right => (4.0, 8.0),
         },
     }
 }

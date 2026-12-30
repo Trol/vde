@@ -4,7 +4,7 @@ use vde_config::Settings;
 use vde_core::{Chord, DeviceNumber, Edge, KeyEvent, Modifiers, Picture, Size};
 use vde_render::Renderer;
 use vde_theme::{Appearance, Theme};
-use vde_wayland::{Files, Opening, PointerButton, Screen, Station, Wire};
+use vde_wayland::{Bearing, Files, Opening, PointerButton, Screen, Station, Wire};
 use vde_widgets::{Asked, Beside, Book, Entry, Icon, Measure, Rect, Sketch, Standing, TabId, Tabs};
 
 use crate::{
@@ -23,6 +23,8 @@ pub enum Place {
     Panel {
         edge: Edge,
         thickness: u32,
+        bearing: Bearing,
+        yields: bool,
     },
     Wallpaper,
     Overlay,
@@ -286,7 +288,16 @@ impl Place {
     fn station<A: App>(self, app: &A) -> Result<Option<Station>> {
         match self {
             Self::Window => Ok(None),
-            Self::Panel { edge, thickness } => Ok(Some(Station::Panel { edge, thickness })),
+            Self::Panel {
+                edge,
+                thickness,
+                bearing,
+                ..
+            } => Ok(Some(Station::Panel {
+                edge,
+                thickness,
+                bearing,
+            })),
             Self::Wallpaper => Ok(Some(Station::Wallpaper)),
             Self::Overlay => Ok(Some(Station::Overlay)),
             Self::Notices => Ok(Some(Station::Notices)),

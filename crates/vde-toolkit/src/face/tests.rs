@@ -8,7 +8,7 @@ use vde_config::Settings;
 use vde_core::{Chord, Edge, Key, KeyEvent, Modifiers, Rgb};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{
-    Arrived, LINES_A_NOTCH, Pointed, PointerButton, PointerShape, Sides, Source, States,
+    Arrived, Bearing, LINES_A_NOTCH, Pointed, PointerButton, PointerShape, Sides, Source, States,
 };
 use vde_widgets::{
     Asked, Book, Control, Entry, Field, Icon, Measure, Pane, Part, Question, Rect, Said, Section,
@@ -286,6 +286,8 @@ impl App for Bar {
         Place::Panel {
             edge: Edge::Bottom,
             thickness: 36,
+            bearing: Bearing::default(),
+            yields: false,
         }
     }
 
@@ -1292,7 +1294,7 @@ fn a_panel_is_a_bar_without_a_frame_and_with_its_row_in_the_middle() {
         },
         wear.line
     ));
-    assert_eq!(written, [(1000.0 - 12.0 - 3.0 * 8.0, 10.0, "Now")]);
+    assert_eq!(written, [(1000.0 - 8.0 - 3.0 * 8.0, 10.0, "Now")]);
 }
 
 #[test]
@@ -1562,6 +1564,8 @@ impl App for Shelf {
         Place::Panel {
             edge: Edge::Bottom,
             thickness: 42,
+            bearing: Bearing::default(),
+            yields: false,
         }
     }
 
@@ -2595,6 +2599,8 @@ fn a_leaf_raised_from_another_thread_asks_for_no_grab_on_a_window_and_a_slider_i
     let (mut panel, now) = garden(Place::Panel {
         edge: Edge::Bottom,
         thickness: 42,
+        bearing: Bearing::default(),
+        yields: false,
     });
 
     panel.desk.post().send(GardenNews::Raise("leaf"));
@@ -2609,6 +2615,8 @@ fn a_button_of_a_panel_is_met_at_the_very_edge_and_corner_of_the_screen() {
     let (mut panel, now) = garden(Place::Panel {
         edge: Edge::Bottom,
         thickness: 42,
+        bearing: Bearing::default(),
+        yields: false,
     });
     let corner = (0.0, f64::from(panel.extent.height) - 0.5);
 

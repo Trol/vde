@@ -34,9 +34,11 @@ use vde_status::{
 use vde_toolkit::{
     App, Choice, Crew, Desk, Element, Item, Leaf, Place, Ready, Seat, Shuffle, Sign, Text, Tile,
     Tone,
-    config::{Aeroplane, Arranged, Buttons, Part, Settings},
+    config::{Aeroplane, Arranged, Buttons, Hiding, Part, Settings},
     theme::Appearance,
-    wayland::{Bell, Choosing, Desks, Knob, Open, OpenWindow, OpenWindows, Summons},
+    wayland::{
+        Bearing, Bell, Choosing, Desks, Hides, Knob, Open, OpenWindow, OpenWindows, Summons,
+    },
     widgets::{Entry, Icon},
 };
 use vde_work::OneSetting;
@@ -74,6 +76,7 @@ struct Panel {
     order: Vec<String>,
     kept_lit_by: Option<String>,
     films: u32,
+    is_asked_to_stay: bool,
     desks: Desks,
     sources: Option<Sources>,
     bell: Option<Bell>,
@@ -422,6 +425,7 @@ impl Panel {
             order: Vec::new(),
             kept_lit_by: None,
             films: 0,
+            is_asked_to_stay: false,
             desks: Desks::default(),
             bell: sources.as_ref().map(|sources| sources.windows.bell()),
             faces: None,
@@ -973,6 +977,17 @@ impl Panel {
         all
     }
 
+    fn stays_for_whoever_asks(&mut self, desk: &mut Desk<Message>) {
+        let is_asked = self
+            .open
+            .iter()
+            .any(|window| window.is_here && window.asks_to_be_seen);
+
+        if std::mem::replace(&mut self.is_asked_to_stay, is_asked) != is_asked {
+            desk.stays(is_asked);
+        }
+    }
+
     fn known(&self, stack: &Stack<OpenWindow>) -> Known {
         let of_the_window = stack.windows.first().map(|window| window.app_id.as_str());
 
@@ -1078,6 +1093,7 @@ impl Panel {
                 self.open = open.windows;
                 self.kept_lit_by = open.kept_lit_by;
                 self.films = open.films;
+                self.stays_for_whoever_asks(desk);
 
                 if let Some(menu) = open.menu
                     && self.on.as_ref().is_none_or(|on| *on == menu.screen)
@@ -1531,9 +1547,25 @@ const fn is_upright(settings: &Settings) -> bool {
 }
 
 fn place_for(settings: &Settings) -> Place {
+    const FLOATS_BY: u32 = 8;
+    const SHADE: u32 = 12;
+
+    let floats = if settings.panel.floats { FLOATS_BY } else { 0 };
+    let shades = if settings.panel.floats { SHADE } else { 0 };
+
     Place::Panel {
         edge: settings.panel.edge,
         thickness: thickness_of(settings),
+        bearing: Bearing {
+            floats,
+            shades,
+            hides: match settings.panel.hides {
+                Hiding::Never => Hides::Never,
+                Hiding::WhenTouched => Hides::WhenTouched,
+                Hiding::Always => Hides::Always,
+            },
+        },
+        yields: settings.panel.makes_way,
     }
 }
 

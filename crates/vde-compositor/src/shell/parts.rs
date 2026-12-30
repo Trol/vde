@@ -27,6 +27,7 @@ use super::{
     layer::{Layered, Wants},
     moving::{Cast, Kind, Who},
     offering::Audience,
+    panels::{Bearing, Hides},
     screens::Screen,
     surface::{Role, Surface, SurfaceId},
 };
@@ -61,15 +62,16 @@ pub enum Raw {
 
 #[derive(Debug)]
 pub struct ShellPart {
-    surface: SurfaceId,
-    screen: String,
+    pub(super) surface: SurfaceId,
+    pub(super) screen: String,
     is_bound: bool,
-    station: Station,
+    pub(super) station: Station,
+    pub(super) bearing: Bearing,
     next: Option<Layered>,
-    raw: Raw,
+    pub(super) raw: Raw,
     told: Vec<(u32, Size)>,
     is_accepted: bool,
-    is_shown: bool,
+    pub(super) is_shown: bool,
     card: Option<Rect>,
     wants_keys: bool,
 }
@@ -187,6 +189,7 @@ impl ShellPart {
 
     fn leaves_free(&self, free: Rect) -> Rect {
         match self.station {
+            Station::Panel { .. } if self.bearing.hides != Hides::Never => free,
             Station::Panel { edge, thickness } => free.without(edge, thickness),
             Station::Wallpaper
             | Station::Notices
@@ -201,7 +204,16 @@ impl ShellPart {
         match self.station {
             Station::Wallpaper | Station::Lock => whole,
             Station::Notices | Station::Overlay | Station::List => free,
-            Station::Panel { edge, thickness } => along(free, edge, thickness),
+            Station::Panel { edge, thickness } => {
+                let Bearing { floats, shades, .. } = self.bearing;
+
+                along(
+                    free,
+                    edge,
+                    thickness.saturating_add(floats).saturating_add(shades),
+                )
+            }
+
             Station::Layered(layered) => layered.area(layered.room(whole, free), None),
         }
     }
@@ -400,7 +412,7 @@ impl Shell {
 
     pub(super) fn cast_parts(&self, layer: Layer, cast: &mut Cast) {
         for part in &self.parts {
-            if !part.is_shown || part.station.layer() != layer {
+            if !part.is_shown || part.bearing.is_away || part.station.layer() != layer {
                 continue;
             }
 
@@ -715,7 +727,7 @@ impl Shell {
         Some(wanted.area(screen.area, self.free_for(wanted)?))
     }
 
-    fn free_for(&self, wanted: &ShellPart) -> Option<Rect> {
+    pub(super) fn free_for(&self, wanted: &ShellPart) -> Option<Rect> {
         let screen = self.screen_named(&wanted.screen)?;
         let comes_in_turn = wanted.station.keeps_a_place_free();
 
@@ -724,7 +736,12 @@ impl Shell {
                 .iter()
                 .take_while(|part| !comes_in_turn || part.surface != wanted.surface)
                 .filter(|part| part.is_shown && part.screen == wanted.screen)
-                .fold(screen.area, |free, part| part.leaves_free(free)),
+                .fold(screen.area, |free, part| match part.station {
+                    Station::Panel { edge, .. } if wanted.station == Station::Notices => {
+                        part.leaves_free(free).without(edge, part.bearing.floats)
+                    }
+                    _ => part.leaves_free(free),
+                }),
         )
     }
 
@@ -790,6 +807,7 @@ impl Shell {
             screen,
             is_bound,
             station,
+            bearing: Bearing::default(),
             next: match station {
                 Station::Layered(layered) => Some(layered),
                 _ => None,
@@ -805,7 +823,7 @@ impl Shell {
     }
 }
 
-fn along(free: Rect, edge: Edge, thickness: i32) -> Rect {
+pub(super) fn along(free: Rect, edge: Edge, thickness: i32) -> Rect {
     let left = free.without(edge, thickness);
     let origin = Point {
         x: if edge == Edge::Right {
@@ -1095,6 +1113,25 @@ impl Dispatch<VdeShellSurfaceV1, Option<SurfaceId>> for Shell {
                 if let Some(part) = shell.parts.iter_mut().find(|part| part.surface == id) {
                     part.card = Some(Rect::new(x, y, width.max(0), height.max(0)));
                 }
+            }
+
+            vde_shell_surface_v1::Request::Float { by, shade } => {
+                let length = |told: u32| i32::try_from(told).unwrap_or(i32::MAX);
+
+                shell.bears_itself(id, |bearing| {
+                    bearing.floats = length(by);
+                    bearing.shades = length(shade);
+                });
+            }
+
+            vde_shell_surface_v1::Request::Hide {
+                when: WEnum::Value(when),
+            } => {
+                shell.bears_itself(id, |bearing| bearing.hides = when.into());
+            }
+
+            vde_shell_surface_v1::Request::Stay { wanted } => {
+                shell.bears_itself(id, |bearing| bearing.stays = wanted != 0);
             }
 
             _ => {}

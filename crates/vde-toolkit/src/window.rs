@@ -237,6 +237,7 @@ impl<A: App> Window<A> {
 
         let now = Instant::now();
 
+        self.face.is_crowded(self.wire.is_crowded(), now);
         self.rest_the_finger(now);
 
         if self.desktop.has_news() {
@@ -898,6 +899,7 @@ impl<A: App> Window<A> {
                 Wish::Maximize => self.wire.maximize(!extent.states.is_maximized),
                 Wish::FillTheScreen(on) => self.wire.fill_the_screen(on),
                 Wish::TakeTheKeys(wanted) => self.wire.asks_for_the_keys(wanted),
+                Wish::Stay(wanted) => self.wire.stays(wanted),
 
                 Wish::CopyFiles(files) => self.wire.copy_files(&files),
                 Wish::ForgetTheCut => self.wire.forget_the_cut(),

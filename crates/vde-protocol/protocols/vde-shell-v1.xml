@@ -257,6 +257,34 @@
       </description>
       <arg name="wanted" type="uint" summary="1 while they are wanted, 0 once they are not"/>
     </request>
+    <enum name="hiding">
+      <description summary="when a panel goes off its edge by itself"/>
+      <entry name="never" value="0"/>
+      <entry name="when_touched" value="1" summary="while a window lies where it is"/>
+      <entry name="always" value="2" summary="whenever the pointer is not on it"/>
+    </enum>
+    <request name="float">
+      <description summary="lets a panel stand off its edge">
+        Its surface is larger by that much and by what its shade needs, away from the edge, while windows are kept off no more than
+        its thickness. It is told when one lies where it floats, so that it can move to the edge. Only panels heed it.
+      </description>
+      <arg name="by" type="uint" summary="logical pixels between the panel and its edge"/>
+      <arg name="shade" type="uint" summary="logical pixels beyond the panel for what it casts"/>
+    </request>
+    <request name="hide">
+      <description summary="says when a panel is off the screen">
+        One that hides keeps no place free. It comes back when the pointer reaches its edge, and while it has a popup.
+      </description>
+      <arg name="when" type="uint" enum="hiding"/>
+    </request>
+    <request name="stay">
+      <description summary="keeps a panel that hides on the screen for as long as it asks for that"/>
+      <arg name="wanted" type="uint" summary="1 while it is to stay, 0 once it need not"/>
+    </request>
+    <event name="crowded">
+      <description summary="says whether a window lies where a panel floats"/>
+      <arg name="is" type="uint" summary="1 while one does"/>
+    </event>
     <event name="configure">
       <description summary="says how large to draw, and for an overlay or notices how large they may be at most"/>
       <arg name="serial" type="uint"/>
