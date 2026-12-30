@@ -171,8 +171,7 @@ the settings say so. For one in a sandbox it is a wall.
   straight or square with Shift.
 - [S] Text of several lines on a picture, and put in with an input method where it is written rather than below the picture.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
-- [S] How far a download is, and how much is unread, on the tile of a program that tells it (`com.canonical.Unity.LauncherEntry`).
-- [S] The emblems of programs one does not want to see all the time, put away behind a button of the panel.
+- [S] `vde-files` tells how far a copy is over `com.canonical.Unity.LauncherEntry`, as other programs do.
 - [S] Which parts the session starts, from the settings.
 - [M] A click on a notification brings up its window, by a token told with `ActivationToken`, and notices with a sound.
 - [M] The portals `Notification` and `Background`, so that programs in a sandbox need no portal of another desktop for them.

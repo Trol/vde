@@ -16,6 +16,7 @@ mod profiles;
 mod said;
 mod signals;
 mod sound;
+mod tallies;
 mod uevent;
 mod words;
 
@@ -35,4 +36,5 @@ pub use crate::{
     playing::{Play, Players, Playing, Timeline},
     profiles::{PowerProfiles, Profiles},
     sound::{Card, Device, Listener, Mixer, Of, Player, Sound, Way},
+    tallies::{Tallies, Tally},
 };

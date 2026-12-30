@@ -132,6 +132,7 @@ pub struct Panel {
     #[serde(rename = "stacked")]
     pub is_stacked: bool,
     pub pinned: Vec<String>,
+    pub put_away: Vec<String>,
     pub parts: Vec<Part>,
 }
 
@@ -742,6 +743,7 @@ impl Default for Panel {
             buttons: Buttons::default(),
             is_stacked: false,
             pinned: Vec::new(),
+            put_away: Vec::new(),
             parts: vec![
                 Part::Start,
                 Part::Windows,

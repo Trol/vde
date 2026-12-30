@@ -145,6 +145,10 @@ impl Settings {
                 unless_usual(&self.panel.pinned, &usual.panel.pinned),
             ),
             (
+                ["panel", "put-away"],
+                unless_usual(&self.panel.put_away, &usual.panel.put_away),
+            ),
+            (
                 ["panel", "parts"],
                 unless_usual(&self.panel.parts, &usual.panel.parts),
             ),
@@ -1142,6 +1146,7 @@ mod tests {
                 buttons: Buttons::Names,
                 is_stacked: true,
                 pinned: vec!["org.example.Editor".to_owned()],
+                put_away: vec!["tray-program".to_owned()],
                 parts: vec![Part::Windows, Part::Space, Part::Time],
             },
             desks: Desks {

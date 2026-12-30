@@ -18,7 +18,7 @@ mod status;
 mod words;
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     process::ExitCode,
     thread,
@@ -36,7 +36,8 @@ use vde_dates::{Dates, Place as OnEarth};
 use vde_programs::{Dress, Entry as Program};
 use vde_search::{Ending, Typed};
 use vde_status::{
-    Around, Brightness, Clock, Emblems, Mixer, Of, OfEmblems, Play, Players, Playing, Sound, Told,
+    Around, Brightness, Clock, Emblems, Mixer, Of, OfEmblems, Play, Players, Playing, Sound,
+    Tallies, Tally, Told,
 };
 use vde_toolkit::{
     App, Crew, Desk, Element, Leaf, Place, Ready, Seat, Shuffle,
@@ -83,6 +84,7 @@ struct Panel {
     kept_lit_by: Option<String>,
     films: u32,
     is_asked_to_stay: bool,
+    is_unfolded: bool,
     desks: Desks,
     sources: Option<Sources>,
     bell: Option<Bell>,
@@ -90,6 +92,7 @@ struct Panel {
     settings: Settings,
     faces: Option<Faces>,
     memory: Memory,
+    told: Tallies,
     status: Status,
     start: Start,
     air: Air,
@@ -97,6 +100,7 @@ struct Panel {
     open_leaf: Option<&'static str>,
     basket: Basket,
     shelf: Shelf,
+    tallies: HashMap<String, Tally>,
     players: Option<Players>,
     playing: Vec<Playing>,
     calendar: Calendar,
@@ -135,6 +139,8 @@ enum Message {
     Send(Vec<OpenWindow>, Option<u32>),
     Begin(Box<Program>),
     HasNotBegun(String),
+    Unfold(bool),
+    PutAway(String, bool),
     Pin(String, bool),
     Shuffled(String, usize, Shuffle),
     PinToTheMenu(String, bool),
@@ -165,6 +171,7 @@ enum Message {
     Playing(Vec<Playing>),
     Play(String, Play),
     Emblems(OfEmblems),
+    Tallied,
     Emblem(emblems::Asked),
     Turned(i32),
     Quick(quick::Asked),
@@ -273,6 +280,7 @@ impl App for Panel {
             of_the_crew.send(message);
         }));
         self.shelf.look();
+        self.look_at_the_tallies();
         self.look_for_faces();
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
@@ -425,10 +433,12 @@ impl Panel {
             kept_lit_by: None,
             films: 0,
             is_asked_to_stay: false,
+            is_unfolded: false,
             desks: Desks::default(),
             bell: sources.as_ref().map(|sources| sources.windows.bell()),
             faces: None,
             memory: Memory::default(),
+            told: Tallies::default(),
             stand: Stand::of(&settings),
             settings,
             sources,
@@ -439,6 +449,7 @@ impl Panel {
             open_leaf: None,
             basket: Basket::default(),
             shelf: Shelf::of(emblems),
+            tallies: HashMap::new(),
             players: None,
             playing: Vec::new(),
             calendar: Calendar::default(),
@@ -680,6 +691,10 @@ impl Panel {
         }
     }
 
+    fn look_at_the_tallies(&mut self) {
+        self.tallies = self.told.all();
+    }
+
     fn wait_for_its_window(&mut self, program: &str, desk: &mut Desk<Message>) {
         const LONG_ENOUGH: Duration = Duration::from_secs(8);
 
@@ -873,7 +888,11 @@ impl Panel {
                 self.look_for_faces();
             }
 
-            Message::Emblems(OfEmblems::HasOnlyAMenu(key)) => desk.offer(self.shelf.menu_of(&key)),
+            Message::Tallied => self.look_at_the_tallies(),
+
+            Message::Emblems(OfEmblems::HasOnlyAMenu(key)) => {
+                desk.offer(self.shelf.menu_of(&key, &self.settings.panel.put_away));
+            }
 
             Message::Emblem(asked) => {
                 if let Some(menu) = self.shelf.take(asked) {
@@ -988,6 +1007,17 @@ impl Panel {
             Message::Begin(program) => {
                 self.wait_for_its_window(&program.id, desk);
                 self.begin_the(&program, desk);
+            }
+
+            Message::Unfold(is_unfolded) => self.is_unfolded = is_unfolded,
+
+            Message::PutAway(id, is_put_away) => {
+                self.keep(
+                    |settings| &mut settings.panel.put_away,
+                    &id,
+                    is_put_away,
+                    desk,
+                );
             }
 
             Message::HasNotBegun(program) => {
@@ -1351,6 +1381,9 @@ fn done() -> Result<()> {
     let of_emblems = crew.clone();
     let emblems = Emblems::watched(move |of| of_emblems.tell_all(&of.into()));
 
+    let of_tallies = crew.clone();
+    let told = Tallies::watched(move || of_tallies.tell_all(&Message::Tallied));
+
     knobs::watch(crew.clone());
     watch_for_the_menu(crew.clone());
 
@@ -1358,7 +1391,8 @@ fn done() -> Result<()> {
         let settings = ready.settings().as_ref().clone();
 
         if settings.panel.is_everywhere {
-            let (crew, emblems, memory) = (crew.clone(), emblems.clone(), memory.clone());
+            let (crew, emblems) = (crew.clone(), emblems.clone());
+            let (memory, told) = (memory.clone(), told.clone());
 
             vde_toolkit::run_on_each_named_screen(move |screen| {
                 let sources = Sources::new()
@@ -1367,6 +1401,7 @@ fn done() -> Result<()> {
 
                 Panel {
                     memory: memory.clone(),
+                    told: told.clone(),
                     ..Panel::new(
                         settings.clone(),
                         crew.clone(),
@@ -1387,6 +1422,7 @@ fn done() -> Result<()> {
             let ended = ready.run(Panel {
                 missing,
                 memory: memory.clone(),
+                told: told.clone(),
                 ..Panel::new(
                     settings,
                     crew.clone(),

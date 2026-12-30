@@ -8,8 +8,8 @@ use vde_toolkit::{
 };
 
 use crate::{
-    Message, Panel, faces::Known, is_upright, menus::menu_of, missed, name_of, playing::music,
-    stacks::Stack, start, thickness_of, words,
+    Message, Panel, emblems::Arrow, faces::Known, is_upright, menus::menu_of, missed, name_of,
+    playing::music, stacks::Stack, start, thickness_of, words,
 };
 
 impl Panel {
@@ -53,9 +53,15 @@ impl Panel {
                         place > 0 && parts.get(place - 1) == Some(&Part::Clipboard);
 
                     docked.extend(self.alerts());
+                    let arrow = Arrow {
+                        put_away: &self.settings.panel.put_away,
+                        is_unfolded: self.is_unfolded,
+                        is_upright: is_upright(&self.settings),
+                    };
+
                     docked.extend(
                         self.shelf
-                            .signs(|drawing| self.faces.as_ref()?.drawn(drawing)),
+                            .signs(&arrow, |drawing| self.faces.as_ref()?.drawn(drawing)),
                     );
                     docked.extend(has_the_clipboard.then(clipboard));
                     docked.extend(self.music());
@@ -188,6 +194,11 @@ impl Panel {
             ([window], _) => Some(Message::Pressed(window.clone())),
             _ => None,
         };
+        let tally = entry
+            .as_ref()
+            .and_then(|entry| self.tallies.get(&entry.id))
+            .copied()
+            .unwrap_or_default();
         let is_beginning = windows.is_empty()
             && entry
                 .as_ref()
@@ -214,7 +225,9 @@ impl Panel {
             is_chosen: windows.iter().any(|window| window.is_active),
             is_put_away: windows.iter().all(|window| window.is_minimized),
             is_beginning,
-            asks_to_be_seen: windows.iter().any(|window| window.asks_to_be_seen),
+            asks_to_be_seen: tally.is_urgent || windows.iter().any(|window| window.asks_to_be_seen),
+            count: tally.count,
+            percent: tally.percent,
             means,
             menu: Some(menu_of(stack.clone(), entry.clone(), self.desks.count)),
             shuffled,

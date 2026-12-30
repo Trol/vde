@@ -353,6 +353,11 @@ is shown where it lies in a file of bounded size in the places such files are wr
 **Emblems of programs lie in the panel** (`StatusNotifierItem`), which is also the watcher they ask for. One thread for all panels
 speaks with them and waits two seconds at most for any. Their menus are read before they are asked for, so that one opens at once;
 opening it tells the program, whose changes are seen as they come. An emblem that has only a menu opens it by either button.
+One that is put away is known by its `Id`, lies behind an arrow and comes out by itself while it asks to be seen.
+
+**A program tells how far it is and how much is unread** by the signal of `com.canonical.Unity.LauncherEntry`. It is shown on the
+tile of the program that is named. A share is kept in whole percent, so that a program that tells of every byte does not have
+the bar drawn for each, and all of it is forgotten when the program goes.
 
 **Windows are spread over several desktops**, as many as the settings say. Which one a window is on is told by the head of its
 family, and a window can be on all of them. All screens go from one to the next together, by Super, Ctrl and an arrow, four

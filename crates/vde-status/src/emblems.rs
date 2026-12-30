@@ -38,6 +38,7 @@ type Twig = (i32, Said, Vec<OwnedVariant>);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Emblem {
     pub key: String,
+    pub id: String,
     pub name: String,
     pub is_hidden: bool,
     pub asks_to_be_seen: bool,
@@ -358,6 +359,7 @@ impl Emblem {
 
         Self {
             key: String::new(),
+            id: text("Id").unwrap_or_default(),
             name: told
                 .or_else(|| text("Title"))
                 .or_else(|| text("Id"))

@@ -490,7 +490,18 @@ impl<M: Clone> Pen<'_, '_, M> {
             self.draw_the_icon(tile, slot, fit.icon, behind, is_held);
         }
 
-        let mark = self.draw_the_marks(tile, slot, edge, fit);
+        let mark = match tile.percent {
+            Some(percent) => {
+                self.draw_how_far_it_is(percent, slot, fit);
+                None
+            }
+
+            None => self.draw_the_marks(tile, slot, edge, fit),
+        };
+
+        if let Some(count) = tile.count {
+            self.draw_how_much_waits(count, slot);
+        }
 
         self.target(who, reach, deed, tile.menu.clone());
         self.told(&tile.name);
@@ -573,6 +584,53 @@ impl<M: Clone> Pen<'_, '_, M> {
             },
             &tile.name,
             Ink::of(ink, behind),
+        );
+    }
+
+    fn draw_how_far_it_is(&mut self, percent: u8, slot: Rect, fit: &Fit) {
+        const ASIDE: f32 = 6.0;
+        const THICK: f32 = 2.0;
+
+        let wear = *self.on.wear;
+        let (aside, thick) = (self.on.of(ASIDE), self.on.of(THICK).max(1.0));
+        let track = Rect::new(
+            slot.x + aside,
+            slot.bottom() - self.on.of(fit.under_a_mark) - thick,
+            slot.width - 2.0 * aside,
+            thick,
+        );
+        let done = Rect {
+            width: (track.width * f32::from(percent) / 100.0).max(thick),
+            ..track
+        };
+        let round = (thick / 2.0).max(1.0);
+
+        self.on.fill(track, wear.lifted, round);
+        self.on.fill(done, wear.accent, round);
+    }
+
+    fn draw_how_much_waits(&mut self, count: u32, slot: Rect) {
+        const MOST: u32 = 99;
+        const AWAY: f32 = 1.0;
+        const EDGE: f32 = 2.0;
+
+        let wear = *self.on.wear;
+        let text = if count > MOST {
+            format!("{MOST}+")
+        } else {
+            count.to_string()
+        };
+        let (away, edge) = (self.on.of(AWAY), self.on.of(EDGE));
+        let (wide, tall) = (wide_of_a_count(&text, self.on.measure), self.on.of(COUNT));
+        let pill = Rect::new(slot.right() - away - wide, slot.y + away, wide, tall);
+        let behind = self.behind;
+
+        self.on.fill(pill.inset(-edge), behind, tall / 2.0 + edge);
+        self.on.fill(pill, wear.accent, tall / 2.0);
+        self.on.middle(
+            pill,
+            &text,
+            Ink::of(wear.on_accent, wear.accent).small().bold(),
         );
     }
 
@@ -1373,6 +1431,8 @@ mod tests {
             is_put_away: false,
             is_beginning: false,
             asks_to_be_seen: false,
+            count: None,
+            percent: None,
             means: None,
             menu: None,
             shuffled: None,

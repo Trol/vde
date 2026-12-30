@@ -52,6 +52,8 @@ pub struct Tile<M> {
     pub is_put_away: bool,
     pub is_beginning: bool,
     pub asks_to_be_seen: bool,
+    pub count: Option<u32>,
+    pub percent: Option<u8>,
     pub means: Option<M>,
     pub menu: Option<Menus<M>>,
     pub shuffled: Option<Turned<M, Shuffle>>,

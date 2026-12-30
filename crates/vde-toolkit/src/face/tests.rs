@@ -1592,6 +1592,8 @@ impl App for Shelf {
             is_put_away: false,
             is_beginning: false,
             asks_to_be_seen: false,
+            count: None,
+            percent: None,
             means: None,
             menu: Some(Rc::new(menu)),
             shuffled: None,
