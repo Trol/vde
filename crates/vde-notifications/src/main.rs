@@ -80,7 +80,7 @@ impl App for Notifications {
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
         match message {
             Message::Changed => {}
-            Message::Dismiss(id) => self.board.close(id, Why::Dismissed),
+            Message::Dismiss(id) => self.board.close(&[id], Why::Dismissed),
             Message::Choose(id, action) => self.board.choose(id, &action),
         }
 

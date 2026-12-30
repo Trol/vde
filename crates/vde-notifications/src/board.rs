@@ -8,6 +8,7 @@ use crate::{
 };
 
 const MOST: usize = 50;
+const MOST_MISSED: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
@@ -20,12 +21,14 @@ pub enum Why {
 pub enum Said {
     Closed { id: u32, why: Why },
     Chosen { id: u32, action: String },
+    Missed { count: usize },
 }
 
 type Tells = Box<dyn Fn() + Send>;
 
 struct Pinned {
     notices: Vec<Notice>,
+    missed: Vec<Notice>,
     last: u32,
     editions: u64,
     is_lost: bool,
@@ -38,11 +41,31 @@ pub struct Board {
     says: Sender<Said>,
 }
 
+impl Pinned {
+    fn numbered(&mut self, notice: Notice, replaces: u32) -> Notice {
+        self.editions += 1;
+
+        let id = if replaces == 0 {
+            self.last = self.last.checked_add(1).unwrap_or(1);
+            self.last
+        } else {
+            replaces
+        };
+
+        Notice {
+            id,
+            edition: self.editions,
+            ..notice
+        }
+    }
+}
+
 impl Board {
     pub fn new(says: Sender<Said>) -> Self {
         Self {
             pinned: Mutex::new(Pinned {
                 notices: Vec::new(),
+                missed: Vec::new(),
                 last: 0,
                 editions: 0,
                 is_lost: false,
@@ -55,21 +78,11 @@ impl Board {
 
     pub fn pin(&self, notice: Notice, replaces: u32) -> (u32, u64) {
         let mut pinned = self.pinned.lock();
+        let notice = pinned.numbered(notice, replaces);
+        let (id, edition) = (notice.id, notice.edition);
+        let was_missed = pinned.missed.len();
 
-        pinned.editions += 1;
-
-        let edition = pinned.editions;
-        let id = if replaces == 0 {
-            pinned.last = pinned.last.checked_add(1).unwrap_or(1);
-            pinned.last
-        } else {
-            replaces
-        };
-        let notice = Notice {
-            id,
-            edition,
-            ..notice
-        };
+        pinned.missed.retain(|known| known.id != id);
 
         match pinned.notices.iter_mut().find(|known| known.id == id) {
             Some(known) => *known = notice,
@@ -77,32 +90,75 @@ impl Board {
         }
 
         let over = pinned.notices.len().saturating_sub(MOST);
+        let gone: Vec<Notice> = pinned.notices.drain(..over).collect();
 
-        for gone in pinned.notices.drain(..over) {
-            self.say(Said::Closed {
-                id: gone.id,
-                why: Why::Expired,
-            });
+        self.set_aside(&mut pinned, gone);
+
+        if over == 0 && pinned.missed.len() != was_missed {
+            self.count(&pinned);
         }
 
         self.tell(&pinned);
         (id, edition)
     }
 
-    pub fn close(&self, id: u32, why: Why) {
-        self.take_off(why, |notice| notice.id == id);
+    pub fn miss(&self, notice: Notice, replaces: u32) -> u32 {
+        let mut pinned = self.pinned.lock();
+        let notice = pinned.numbered(notice, replaces);
+        let id = notice.id;
+
+        pinned.notices.retain(|known| known.id != id);
+        self.set_aside(&mut pinned, vec![notice]);
+        self.tell(&pinned);
+        id
+    }
+
+    pub fn close(&self, ids: &[u32], why: Why) {
+        let mut pinned = self.pinned.lock();
+        let was_missed = pinned.missed.len();
+        let is_meant = |notice: &mut Notice| ids.contains(&notice.id);
+        let Pinned {
+            notices, missed, ..
+        } = &mut *pinned;
+        let gone: Vec<u32> = notices
+            .extract_if(.., is_meant)
+            .chain(missed.extract_if(.., is_meant))
+            .map(|notice| notice.id)
+            .collect();
+
+        if gone.is_empty() {
+            return;
+        }
+
+        for id in gone {
+            self.say(Said::Closed { id, why });
+        }
+
+        if pinned.missed.len() != was_missed {
+            self.count(&pinned);
+        }
+
+        self.tell(&pinned);
     }
 
     pub fn expire(&self, id: u32, edition: u64) {
-        self.take_off(Why::Expired, |notice| {
-            notice.id == id && notice.edition == edition
-        });
+        let mut pinned = self.pinned.lock();
+        let gone: Vec<Notice> = pinned
+            .notices
+            .extract_if(.., |notice| notice.id == id && notice.edition == edition)
+            .collect();
+
+        if !gone.is_empty() {
+            self.set_aside(&mut pinned, gone);
+            self.tell(&pinned);
+        }
     }
 
     pub fn choose(&self, id: u32, action: &str) {
         let stays = self
             .notices()
             .iter()
+            .chain(&self.missed())
             .find(|notice| notice.id == id)
             .is_none_or(|notice| notice.stays_after_an_action);
 
@@ -112,12 +168,20 @@ impl Board {
         });
 
         if !stays {
-            self.close(id, Why::Dismissed);
+            self.close(&[id], Why::Dismissed);
         }
     }
 
     pub fn notices(&self) -> Vec<Notice> {
         self.pinned.lock().notices.clone()
+    }
+
+    pub fn missed(&self) -> Vec<Notice> {
+        self.pinned.lock().missed.clone()
+    }
+
+    pub fn how_many_were_missed(&self) -> usize {
+        self.pinned.lock().missed.len()
     }
 
     pub fn tells(&self, tells: impl Fn() + Send + 'static) {
@@ -145,15 +209,32 @@ impl Board {
         }
     }
 
-    fn take_off(&self, why: Why, is_meant: impl Fn(&Notice) -> bool) {
-        let mut pinned = self.pinned.lock();
-        let Some(at) = pinned.notices.iter().position(is_meant) else {
+    fn set_aside(&self, pinned: &mut Pinned, gone: Vec<Notice>) {
+        if gone.is_empty() {
             return;
-        };
-        let id = pinned.notices.remove(at).id;
+        }
 
-        self.say(Said::Closed { id, why });
-        self.tell(&pinned);
+        let (passing, kept): (Vec<Notice>, Vec<Notice>) =
+            gone.into_iter().partition(|notice| notice.is_passing);
+
+        pinned.missed.extend(kept);
+
+        let over = pinned.missed.len().saturating_sub(MOST_MISSED);
+
+        for gone in passing.into_iter().chain(pinned.missed.drain(..over)) {
+            self.say(Said::Closed {
+                id: gone.id,
+                why: Why::Expired,
+            });
+        }
+
+        self.count(pinned);
+    }
+
+    fn count(&self, pinned: &Pinned) {
+        self.say(Said::Missed {
+            count: pinned.missed.len(),
+        });
     }
 
     fn say(&self, said: Said) {
@@ -180,6 +261,13 @@ mod tests {
         let (says, said) = channel();
 
         (Board::new(says), said)
+    }
+
+    fn closed(id: u32) -> Said {
+        Said::Closed {
+            id,
+            why: Why::Expired,
+        }
     }
 
     fn notice(summary: &str) -> Notice {
@@ -217,8 +305,8 @@ mod tests {
         let (board, said) = board();
         let (id, edition) = board.pin(notice("First"), 0);
 
-        board.close(id, Why::Withdrawn);
-        board.close(id, Why::Dismissed);
+        board.close(&[id], Why::Withdrawn);
+        board.close(&[id], Why::Dismissed);
         board.expire(id, edition);
 
         assert_eq!(
@@ -259,7 +347,40 @@ mod tests {
 
         assert_eq!(board.notices().len(), MOST);
         assert_eq!(board.notices()[0].id, 4);
-        assert_eq!(said.try_iter().count(), 3);
+        assert_eq!(said.try_iter().last(), Some(Said::Missed { count: 3 }));
+    }
+
+    #[test]
+    fn what_was_not_seen_is_kept_until_it_is_looked_through() {
+        let (board, said) = board();
+        let (first, edition) = board.pin(notice("First"), 0);
+        let second = board.miss(notice("Second"), 0);
+        let passing = Notice {
+            is_passing: true,
+            ..notice("Passing")
+        };
+        let (passing, of_passing) = board.pin(passing, 0);
+
+        board.expire(first, edition);
+        board.expire(passing, of_passing);
+
+        let missed: Vec<u32> = board.missed().iter().map(|notice| notice.id).collect();
+
+        assert_eq!(missed, [second, first]);
+        assert!(board.notices().is_empty());
+        assert!(said.try_iter().all(|said| said != closed(first)));
+
+        board.pin(notice("Second again"), second);
+        assert_eq!(board.how_many_were_missed(), 1);
+
+        board.close(&[first, second], Why::Dismissed);
+        assert!(board.missed().is_empty() && board.notices().is_empty());
+        assert!(said.try_iter().any(|said| {
+            said == Said::Closed {
+                id: first,
+                why: Why::Dismissed,
+            }
+        }));
     }
 
     #[test]

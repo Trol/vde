@@ -137,6 +137,7 @@ const fn lines_of(icon: Icon) -> &'static [Line] {
             ],
         ],
         Icon::Left => &[&[(0.64, 0.2), (0.34, 0.5), (0.64, 0.8)]],
+        Icon::Right => &[&[(0.36, 0.2), (0.66, 0.5), (0.36, 0.8)]],
         Icon::Look => &[
             &[
                 (0.82, 0.5),
@@ -182,6 +183,22 @@ const fn lines_of(icon: Icon) -> &'static [Line] {
                 (0.18, 0.72),
             ],
             &[(0.42, 0.84), (0.58, 0.84)],
+        ],
+        Icon::Hushed => &[
+            &[
+                (0.18, 0.72),
+                (0.27, 0.6),
+                (0.27, 0.42),
+                (0.35, 0.25),
+                (0.5, 0.18),
+                (0.65, 0.25),
+                (0.73, 0.42),
+                (0.73, 0.6),
+                (0.82, 0.72),
+                (0.18, 0.72),
+            ],
+            &[(0.42, 0.84), (0.58, 0.84)],
+            &[(0.16, 0.16), (0.84, 0.84)],
         ],
         Icon::Power => &[
             &[(0.5, 0.14), (0.5, 0.48)],
@@ -660,6 +677,7 @@ mod tests {
         for icon in [
             Icon::Start,
             Icon::Bell,
+            Icon::Hushed,
             Icon::Power,
             Icon::Bluetooth,
             Icon::Phone,
@@ -678,6 +696,7 @@ mod tests {
             Icon::Undo,
             Icon::Copy,
             Icon::Left,
+            Icon::Right,
             Icon::Look,
             Icon::Font,
             Icon::Cursor,

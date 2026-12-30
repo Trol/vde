@@ -130,6 +130,8 @@ pub struct Notifications {
     pub corner: Corner,
     pub at_most: u32,
     pub seconds: u32,
+    #[serde(rename = "quiet")]
+    pub is_quiet: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -236,6 +238,7 @@ impl Default for Notifications {
             corner: Corner::default(),
             at_most: 5,
             seconds: 7,
+            is_quiet: false,
         }
     }
 }

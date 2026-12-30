@@ -1,7 +1,9 @@
 mod bluetooth;
+mod calendar;
 mod clock;
 mod error;
 mod faces;
+mod missed;
 mod network;
 mod sound;
 mod stacks;
@@ -10,6 +12,7 @@ mod status;
 
 use std::{process::ExitCode, rc::Rc, thread};
 
+use jiff::ZonedDateTime;
 use vde_core::Edge;
 use vde_programs::Entry as Program;
 use vde_status::{Leaving, Mixer, Of};
@@ -23,9 +26,11 @@ use vde_toolkit::{
 
 use crate::{
     bluetooth::Teeth,
+    calendar::Calendar,
     clock::{Clock, Told},
     error::{Error, Result},
     faces::{Faces, Found, Known},
+    missed::Basket,
     network::Air,
     stacks::{Belongs, Stack, stacks},
     start::{Asked, Ending, Start},
@@ -51,6 +56,8 @@ struct Panel {
     start: Start,
     air: Air,
     teeth: Teeth,
+    basket: Basket,
+    calendar: Calendar,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +77,9 @@ enum Message {
     Heard(News),
     Network(network::Asked),
     Bluetooth(bluetooth::Asked),
+    Missed(missed::Asked),
+    Quiet(bool),
+    TurnTheCalendar(i32),
     Mute(Of),
     PutSound(Of, f32),
     ChooseSound(Of),
@@ -128,6 +138,7 @@ impl App for Panel {
         clock.tell_every_minute(move |told| of_the_clock.send(Message::Told(told)));
         self.status.watch(&desk.post());
         self.teeth.watch(&desk.post());
+        self.basket.watch(&desk.post());
         windows.tell(move |open| of_windows.send(Message::Open(open)));
 
         let of_the_menu = desk.post();
@@ -149,6 +160,8 @@ impl App for Panel {
         match name {
             start::NAME => Some(self.start.leaf(&self.settings)),
             bluetooth::NAME => Some(self.teeth.leaf()),
+            calendar::NAME => Some(self.calendar.leaf(ZonedDateTime::now().date())),
+            missed::NAME => Some(self.basket.leaf(self.is_quiet(), &ZonedDateTime::now())),
             network::NAME => Some(self.air.leaf(self.status.network())),
             sound::NAME => Some(sound::leaf(self.status.sound(), |player| {
                 self.faces
@@ -166,6 +179,8 @@ impl App for Panel {
             network::NAME if is_open => self.air.begin(&desk.post()),
             network::NAME => self.air.end(),
             bluetooth::NAME => self.teeth.turned(is_open),
+            missed::NAME => self.basket.turned(is_open),
+            calendar::NAME => self.calendar.come_back(),
             _ => {}
         }
 
@@ -217,6 +232,12 @@ impl App for Panel {
             }
 
             Message::Bluetooth(asked) => self.teeth.take(asked),
+            Message::Missed(asked) => self.basket.take(asked),
+            Message::TurnTheCalendar(months) => self.calendar.turn(months),
+            Message::Quiet(is_quiet) => {
+                self.change(|settings| settings.notifications.is_quiet = is_quiet, desk);
+            }
+
             Message::Network(asked) => self.air.take(asked, &desk.post()),
             Message::Mute(of) => self.mix(|mixer| mixer.mute_or_not(of)),
             Message::PutSound(of, share) => self.mix(|mixer| mixer.put(of, share)),
@@ -299,15 +320,23 @@ impl Panel {
         is_pinned: bool,
         desk: &mut Desk<Message>,
     ) {
-        let done = Settings::load().and_then(|mut settings| {
-            let kept = kept(&mut settings);
+        let change = |settings: &mut Settings| {
+            let kept = kept(settings);
 
             kept.retain(|known| known != program);
 
             if is_pinned {
                 kept.push(program.to_owned());
             }
+        };
 
+        self.change(change, desk);
+        self.look_for_faces();
+    }
+
+    fn change(&mut self, change: impl FnOnce(&mut Settings), desk: &mut Desk<Message>) {
+        let done = Settings::load().and_then(|mut settings| {
+            change(&mut settings);
             settings.save()?;
             Ok(settings)
         });
@@ -316,8 +345,10 @@ impl Panel {
             Ok(settings) => self.settings = settings,
             Err(error) => desk.say(error.to_string()),
         }
+    }
 
-        self.look_for_faces();
+    const fn is_quiet(&self) -> bool {
+        self.settings.notifications.is_quiet
     }
 
     fn shown(&self, part: Part) -> Vec<Element<Message>> {
@@ -348,7 +379,11 @@ impl Panel {
             Part::Signs => {
                 let signs = self
                     .status
-                    .signs(self.teeth.sign(), is_narrow)
+                    .signs(
+                        self.teeth.sign(),
+                        self.basket.sign(self.is_quiet()),
+                        is_narrow,
+                    )
                     .into_iter()
                     .map(whole)
                     .collect();
@@ -361,17 +396,24 @@ impl Panel {
             }
 
             Part::Day if is_narrow => Vec::new(),
-            Part::Day => vec![Element::toned(&self.told.day, Tone::Faint)],
+            Part::Day => {
+                vec![Element::toned(&self.told.day, Tone::Faint).raises(calendar::NAME)]
+            }
 
-            Part::Time => vec![whole(Element::Text(Text {
-                text: self.told.time.clone(),
-                size: if is_narrow {
-                    vde_toolkit::widgets::Size::Small
-                } else {
-                    vde_toolkit::widgets::Size::Plain
-                },
-                ..Text::default()
-            }))],
+            Part::Time => {
+                let time = Element::Text(Text {
+                    text: self.told.time.clone(),
+                    size: if is_narrow {
+                        vde_toolkit::widgets::Size::Small
+                    } else {
+                        vde_toolkit::widgets::Size::Plain
+                    },
+                    ..Text::default()
+                });
+                let time = time.raises(calendar::NAME);
+
+                vec![whole(time.told(&self.told.date))]
+            }
         }
     }
 
@@ -605,6 +647,8 @@ fn done() -> Result<()> {
             start: Start::default(),
             air: Air::default(),
             teeth: Teeth::default(),
+            basket: Basket::default(),
+            calendar: Calendar::default(),
         })?;
     }
 }

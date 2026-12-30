@@ -1,0 +1,214 @@
+use std::{
+    iter::once,
+    sync::mpsc::{Receiver, Sender, channel},
+    thread,
+};
+
+use zbus::{Connection, MatchRule, Proxy, block_on, message::Type, proxy::MethodFlags};
+
+use crate::{patience::Patience, signals::heard};
+
+const SERVICE: &str = "org.freedesktop.Notifications";
+const AT: &str = "/org/freedesktop/Notifications";
+const CENTRE: &str = "vde.Notifications1";
+const UNASKED: MethodFlags = MethodFlags::NO_AUTO_START;
+
+type Sent = (
+    u32,
+    String,
+    String,
+    String,
+    u64,
+    bool,
+    Vec<(String, String)>,
+    (i32, i32, Vec<u8>),
+);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Image {
+    pub width: i32,
+    pub height: i32,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notice {
+    pub id: u32,
+    pub program: String,
+    pub summary: String,
+    pub body: String,
+    pub came: u64,
+    pub is_urgent: bool,
+    pub actions: Vec<(String, String)>,
+    pub image: Option<Image>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Missed {
+    pub count: usize,
+    pub notices: Vec<Notice>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Notices {
+    asks: Sender<Ask>,
+}
+
+#[derive(Clone, Debug)]
+enum Ask {
+    Look(bool),
+    Clear(Vec<u32>),
+    Choose(u32, String),
+    Changed,
+    Lost,
+}
+
+impl Notices {
+    pub fn watched(told: impl Fn(Option<Missed>) -> bool + Send + 'static) -> Self {
+        let (asks, asked) = channel();
+        let notices = Self { asks: asks.clone() };
+
+        thread::spawn(move || keep_up(&asks, &asked, &told));
+        notices
+    }
+
+    pub fn look(&self, is_looking: bool) {
+        let _ = self.asks.send(Ask::Look(is_looking));
+    }
+
+    pub fn clear(&self, ids: Vec<u32>) {
+        let _ = self.asks.send(Ask::Clear(ids));
+    }
+
+    pub fn choose(&self, id: u32, action: String) {
+        let _ = self.asks.send(Ask::Choose(id, action));
+    }
+}
+
+impl From<Sent> for Notice {
+    fn from((id, program, summary, body, came, is_urgent, actions, image): Sent) -> Self {
+        let (width, height, bytes) = image;
+
+        Self {
+            id,
+            program,
+            summary,
+            body,
+            came,
+            is_urgent,
+            actions,
+            image: (!bytes.is_empty()).then_some(Image {
+                width,
+                height,
+                bytes,
+            }),
+        }
+    }
+}
+
+impl Missed {
+    async fn read(connection: &Connection, is_looking: bool) -> zbus::Result<Self> {
+        let centre = Proxy::new(connection, SERVICE, AT, CENTRE).await?;
+
+        if !is_looking {
+            let count: Option<u32> = centre.call_with_flags("Count", UNASKED, &()).await?;
+
+            return Ok(Self {
+                count: count.unwrap_or_default() as usize,
+                notices: Vec::new(),
+            });
+        }
+
+        let sent: Option<Vec<Sent>> = centre.call_with_flags("Missed", UNASKED, &()).await?;
+        let sent = sent.unwrap_or_default();
+
+        Ok(Self {
+            count: sent.len(),
+            notices: sent.into_iter().map(Notice::from).collect(),
+        })
+    }
+}
+
+fn keep_up(asks: &Sender<Ask>, waiting: &Receiver<Ask>, told: &impl Fn(Option<Missed>) -> bool) {
+    let mut patience = Patience::default();
+    let mut is_looking = false;
+
+    loop {
+        if let Ok(connection) = block_on(Connection::session()) {
+            let (asks, heard_on) = (asks.clone(), connection.clone());
+
+            thread::spawn(move || {
+                let _ = block_on(listen(&heard_on, &asks));
+                let _ = asks.send(Ask::Lost);
+            });
+
+            if !follow(&connection, waiting, told, &mut is_looking) {
+                return;
+            }
+        }
+
+        if !told(None) {
+            return;
+        }
+
+        thread::sleep(patience.waits());
+    }
+}
+
+fn follow(
+    connection: &Connection,
+    waiting: &Receiver<Ask>,
+    told: &impl Fn(Option<Missed>) -> bool,
+    is_looking: &mut bool,
+) -> bool {
+    loop {
+        if !told(block_on(Missed::read(connection, *is_looking)).ok()) {
+            return false;
+        }
+
+        let Ok(first) = waiting.recv() else {
+            return false;
+        };
+
+        for ask in once(first).chain(waiting.try_iter()) {
+            match ask {
+                Ask::Lost => return true,
+                Ask::Changed => {}
+                Ask::Look(looks) => *is_looking = looks,
+                Ask::Clear(ids) => {
+                    let _ = block_on(clear(connection, ids));
+                }
+                Ask::Choose(id, action) => {
+                    let _ = block_on(choose(connection, id, &action));
+                }
+            }
+        }
+    }
+}
+
+async fn clear(connection: &Connection, ids: Vec<u32>) -> zbus::Result<Option<()>> {
+    Proxy::new(connection, SERVICE, AT, CENTRE)
+        .await?
+        .call_with_flags("Clear", UNASKED, &(ids,))
+        .await
+}
+
+async fn choose(connection: &Connection, id: u32, action: &str) -> zbus::Result<Option<()>> {
+    Proxy::new(connection, SERVICE, AT, CENTRE)
+        .await?
+        .call_with_flags("Choose", UNASKED, &(id, action))
+        .await
+}
+
+async fn listen(connection: &Connection, asks: &Sender<Ask>) -> zbus::Result<()> {
+    let changed = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(SERVICE)
+        .interface(CENTRE)
+        .build()?;
+
+    heard(connection, SERVICE, changed, || {
+        asks.send(Ask::Changed).is_ok()
+    })
+    .await
+}

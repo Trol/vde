@@ -139,6 +139,10 @@ impl Settings {
                 unless_usual(&self.notifications.seconds, &usual.notifications.seconds),
             ),
             (
+                ["notifications", "quiet"],
+                unless_usual(&self.notifications.is_quiet, &usual.notifications.is_quiet),
+            ),
+            (
                 ["wallpaper", "picture"],
                 self.wallpaper
                     .picture
@@ -323,6 +327,7 @@ mod tests {
                 corner: Corner::BottomLeft,
                 at_most: 3,
                 seconds: 12,
+                is_quiet: true,
             },
             wallpaper: Wallpaper {
                 picture: Some(PathBuf::from("/srv/a picture.png")),

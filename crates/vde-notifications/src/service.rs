@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     sync::{Arc, mpsc::Receiver},
     thread,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use parking_lot::Mutex;
@@ -19,14 +19,29 @@ use crate::{
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PLACE: &str = "/org/freedesktop/Notifications";
+const CENTRE: &str = "vde.Notifications1";
 
 const SIDE: u32 = 64;
 
 type Hints = HashMap<String, OwnedVariant>;
+type Sent = (
+    u32,
+    String,
+    String,
+    String,
+    u64,
+    bool,
+    Vec<(String, String)>,
+    (i32, i32, Vec<u8>),
+);
 
 struct Service {
     board: Arc<Board>,
     icons: Mutex<Shelf>,
+}
+
+struct Centre {
+    board: Arc<Board>,
 }
 
 impl Service {
@@ -65,7 +80,7 @@ impl Service {
 #[interface(name = "org.freedesktop.Notifications")]
 impl Service {
     fn get_capabilities(&self) -> Vec<&'static str> {
-        vec!["actions", "body"]
+        vec!["actions", "body", "persistence"]
     }
 
     fn get_server_information(&self) -> (&'static str, &'static str, &'static str, &'static str) {
@@ -89,11 +104,20 @@ impl Service {
             urgency,
             picture: self.picture_for(app_icon, &hints),
             stays_after_an_action: said(&hints, "resident").unwrap_or(false),
+            is_passing: said(&hints, "transient").unwrap_or(false),
+            came: now(),
             ..Notice::new(app_name, summary, body, &actions)
         };
+        let wanted = Settings::load().unwrap_or_default().notifications;
+
+        if wanted.is_quiet && urgency != Urgency::Critical {
+            return self.board.miss(notice, replaces_id);
+        }
+
+        let usual = (wanted.seconds > 0).then(|| Duration::from_secs(wanted.seconds.into()));
         let (id, edition) = self.board.pin(notice, replaces_id);
 
-        if let Some(lasts) = urgency.lasts(expire_timeout, usual_time()) {
+        if let Some(lasts) = urgency.lasts(expire_timeout, usual) {
             let board = Arc::clone(&self.board);
 
             thread::spawn(move || {
@@ -106,14 +130,60 @@ impl Service {
     }
 
     fn close_notification(&self, id: u32) {
-        self.board.close(id, Why::Withdrawn);
+        self.board.close(&[id], Why::Withdrawn);
     }
 }
 
-fn usual_time() -> Option<Duration> {
-    let seconds = Settings::load().unwrap_or_default().notifications.seconds;
+#[interface(name = "vde.Notifications1")]
+impl Centre {
+    fn count(&self) -> u32 {
+        self.board.how_many_were_missed() as u32
+    }
 
-    (seconds > 0).then(|| Duration::from_secs(seconds.into()))
+    fn missed(&self) -> Vec<Sent> {
+        self.board.missed().into_iter().map(Sent::from).collect()
+    }
+
+    fn clear(&self, ids: Vec<u32>) {
+        self.board.close(&ids, Why::Dismissed);
+    }
+
+    fn choose(&self, id: u32, action: &str) {
+        self.board.choose(id, action);
+    }
+}
+
+impl From<Notice> for Sent {
+    fn from(notice: Notice) -> Self {
+        let picture = notice.picture.map_or_else(Default::default, |picture| {
+            (
+                picture.size.width,
+                picture.size.height,
+                picture.bytes.clone(),
+            )
+        });
+
+        (
+            notice.id,
+            notice.program,
+            notice.summary,
+            notice.body,
+            notice.came,
+            notice.urgency == Urgency::Critical,
+            notice
+                .actions
+                .into_iter()
+                .map(|action| (action.key, action.name))
+                .collect(),
+            picture,
+        )
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 pub fn offered(board: &Arc<Board>, said: Receiver<Said>) -> Result<()> {
@@ -127,13 +197,15 @@ pub fn offered(board: &Arc<Board>, said: Receiver<Said>) -> Result<()> {
 }
 
 fn served<'a>(builder: Builder<'a>, board: &Arc<Board>) -> Builder<'a> {
-    builder.serve_at(
-        PLACE,
-        Service {
-            board: Arc::clone(board),
-            icons: Mutex::default(),
-        },
-    )
+    let service = Service {
+        board: Arc::clone(board),
+        icons: Mutex::default(),
+    };
+    let centre = Centre {
+        board: Arc::clone(board),
+    };
+
+    builder.serve_at(PLACE, service).serve_at(PLACE, centre)
 }
 
 fn tell_of(bus: &Connection, said: &Receiver<Said>) {
@@ -146,6 +218,9 @@ fn tell_of(bus: &Connection, said: &Receiver<Said>) {
                 "NotificationClosed",
                 &(id, why as u32),
             )),
+            Said::Missed { count } => {
+                block_on(bus.emit_signal(None::<&str>, PLACE, CENTRE, "Changed", &(count as u32,)))
+            }
             Said::Chosen { id, action } => {
                 block_on(bus.emit_signal(None::<&str>, PLACE, NAME, "ActionInvoked", &(id, action)))
             }
@@ -230,10 +305,11 @@ mod tests {
         time::{Duration, Instant},
     };
 
+    use vde_core::{Pixels, Size};
     use zbus::{Connection, Guid, Variant, block_on, connection::Builder};
 
-    use super::{Board, NAME, PLACE, laid_out, served};
-    use crate::notice::Urgency;
+    use super::{Board, CENTRE, NAME, PLACE, Sent, laid_out, served};
+    use crate::notice::{Notice, Urgency};
 
     const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -299,6 +375,50 @@ mod tests {
             .unwrap();
 
         assert!(board.notices().is_empty());
+    }
+
+    #[test]
+    fn what_was_missed_is_handed_over_and_cleared() {
+        let (says, _said) = channel();
+        let board = Arc::new(Board::new(says));
+        let (client, _server) = reached(&board);
+        let asked = |method: &str| {
+            block_on(client.call_method(None::<&str>, PLACE, Some(CENTRE), method, &())).unwrap()
+        };
+
+        let missed = Notice {
+            picture: Some(
+                Pixels::clear(Size {
+                    width: 2,
+                    height: 2,
+                })
+                .into(),
+            ),
+            came: 7,
+            ..Notice::new("Mail", "New", "", &["reply", "Reply"].map(str::to_owned))
+        };
+        let id = board.miss(missed, 0);
+        let sent: Vec<Sent> = asked("Missed").body().deserialize().unwrap();
+        let reply = ("reply".to_owned(), "Reply".to_owned());
+
+        assert_eq!(asked("Count").body().deserialize::<u32>().unwrap(), 1);
+        assert_eq!(
+            sent,
+            [(
+                id,
+                "Mail".to_owned(),
+                "New".to_owned(),
+                String::new(),
+                7,
+                false,
+                vec![reply],
+                (2, 2, vec![0; 16]),
+            )]
+        );
+
+        block_on(client.call_method(None::<&str>, PLACE, Some(CENTRE), "Clear", &(vec![id],)))
+            .unwrap();
+        assert_eq!(board.how_many_were_missed(), 0);
     }
 
     #[test]

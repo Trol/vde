@@ -36,6 +36,7 @@ const THEME: &str = "icons.theme";
 const CORNER: &str = "notifications.corner";
 const AT_MOST: &str = "notifications.at-most";
 const SECONDS: &str = "notifications.seconds";
+const QUIET: &str = "notifications.quiet";
 const LAYOUT: &str = "keyboard.layout";
 const VARIANT: &str = "keyboard.variant";
 const OPTIONS: &str = "keyboard.options";
@@ -153,6 +154,7 @@ impl SettingsApp {
                     named(&CORNERS, text).unwrap_or(usual.notifications.corner);
             }
             AT_MOST => settings.notifications.at_most = whole(usual.notifications.at_most),
+            QUIET => settings.notifications.is_quiet = *said == Said::Yes(true),
             SECONDS => settings.notifications.seconds = whole(usual.notifications.seconds),
             LAYOUT => settings.keyboard.layout = (!text.is_empty()).then(|| text.to_owned()),
             VARIANT => text.clone_into(&mut settings.keyboard.variant),
@@ -454,6 +456,13 @@ impl SettingsApp {
                 "How long one stays that says nothing of it itself",
                 seconds(notifications.seconds),
                 &seconds(usual.seconds),
+            ),
+            Field::new(
+                QUIET,
+                "Quiet",
+                "Kept in the panel without being shown, unless it is urgent",
+                Control::switch(notifications.is_quiet),
+                &Control::switch(usual.is_quiet),
             ),
         ]
         .into_iter()

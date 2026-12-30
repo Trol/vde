@@ -896,6 +896,7 @@ impl App for Shelf {
         Element::row(vec![
             tile("Stack", Some(Rc::new(menu))),
             tile("Leaf", None).raises("more"),
+            Element::text("The time").raises("more").told("The day"),
         ])
     }
 
@@ -952,6 +953,23 @@ fn press_and_release(face: &mut Face<Shelf>, (x, y): (f64, f64), now: Instant) {
         },
         now,
     );
+}
+
+#[test]
+fn text_that_raises_a_popup_is_pressed_like_a_button() {
+    let (mut face, now) = shelf();
+
+    face.point(Pointed::Moved { x: 1.0, y: 1.0 }, now);
+
+    let text = face.page.targets.last().unwrap();
+    let middle = (
+        f64::from(text.rect.x + text.rect.width / 2.0),
+        f64::from(text.rect.y + text.rect.height / 2.0),
+    );
+
+    assert_eq!(text.told.as_deref(), Some("The day"));
+    press_and_release(&mut face, middle, now);
+    assert!(face.to_raise().is_some());
 }
 
 #[test]

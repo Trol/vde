@@ -59,8 +59,6 @@ seen answer sooner goes first.
   and `xdg-decoration-v1`.
 - [S] A list of the windows, shown while they are switched by the keyboard.
 - [S] The panel's screen, and the day and time as the person's language writes them.
-- [M] A notification centre: those that were missed, by program, cleared one by one or all, and quiet while asked
-  for it.
 - [S] What could not be started or done, said beside the panel.
 - [S] Programs that D-Bus starts told which display they are for.
 - [S] Pictures shown in their own colour space, and turned as their camera was.

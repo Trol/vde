@@ -132,7 +132,7 @@ the shell and applications    bins
         ├── vde-wayland       a client's window, input, clipboard and input methods
         ├── vde-config        the settings file
         └── vde-theme         colours, light and dark
-vde-status            the sound, the network and the battery, as they change
+vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
 vde-programs          desktop entries, icon themes, starting programs
   └── vde-picture         PNG, JPEG, WebP and SVG read and scaled
 vde-core              geometry, scale, colour, shared memory, how a program ends

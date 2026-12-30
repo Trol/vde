@@ -324,6 +324,10 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Raises(leaf, inner) => {
                 let outer = self.raises.replace(*leaf);
 
+                if matches!(inner.bare(), Element::Text(_)) {
+                    self.draw_what_text_raises(leaf, rect, who);
+                }
+
                 self.draw(inner, rect, who);
                 self.raises = outer;
             }
@@ -337,6 +341,22 @@ impl<M: Clone> Pen<'_, '_, M> {
 
             Element::Spread => {}
         }
+    }
+
+    fn draw_what_text_raises(&mut self, leaf: &'static str, rect: Rect, who: u64) {
+        let beside = self.on.of(BETWEEN) / 2.0;
+        let around = Rect {
+            x: rect.x - beside,
+            width: rect.width + 2.0 * beside,
+            ..rect
+        };
+        let (over, radius) = (self.on.wear.raised, self.on.of(RADIUS));
+        let is_pointed = self.is_pointed(around);
+
+        self.on
+            .glow(("raises", who), around, over, radius, is_pointed);
+        self.target(who, around, Deed::Raise(leaf), None);
+        self.ring(who, around);
     }
 
     fn is_seen(&self, rect: Rect) -> bool {

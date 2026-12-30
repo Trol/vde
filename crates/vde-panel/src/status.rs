@@ -1,7 +1,7 @@
 use vde_status::{Battery, Device, Link, Mixer, Network, Power, Sound};
 use vde_toolkit::{Element, Post, Sign, Tone, widgets::Icon};
 
-use crate::{Message, bluetooth, network, sound};
+use crate::{Message, bluetooth, missed, network, sound};
 
 const A_NOTCH: f32 = 0.05;
 
@@ -60,6 +60,7 @@ impl Status {
     pub fn signs(
         &self,
         bluetooth: Option<(Sign<Message>, String)>,
+        missed: Option<(Sign<Message>, String)>,
         are_brief: bool,
     ) -> Vec<Element<Message>> {
         [
@@ -85,6 +86,7 @@ impl Status {
                     told_of_the_battery(battery),
                 )
             }),
+            missed.map(|(sign, told)| (Some(missed::NAME), sign, told)),
         ]
         .into_iter()
         .flatten()

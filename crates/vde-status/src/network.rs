@@ -1,18 +1,15 @@
 use std::{
-    future::poll_fn,
     ops::ControlFlow,
-    pin::Pin,
     sync::mpsc::{Sender, channel},
     thread,
 };
 
-use futures_core::Stream;
 use zbus::{
-    Connection, MatchRule, MessageStream, ObjectPath, OwnedObjectPath, block_on, message::Type,
-    proxy, proxy::CacheProperties,
+    Connection, MatchRule, ObjectPath, OwnedObjectPath, block_on, message::Type, proxy,
+    proxy::CacheProperties,
 };
 
-use crate::patience::Patience;
+use crate::{patience::Patience, signals::heard};
 
 pub(crate) const MANAGER: &str = "org.freedesktop.NetworkManager";
 pub(crate) const MANAGER_AT: &str = "/org/freedesktop/NetworkManager";
@@ -177,33 +174,8 @@ pub(crate) async fn listen(says: &Sender<()>) -> zbus::Result<()> {
         .interface("org.freedesktop.DBus.Properties")
         .path_namespace(MANAGER_AT)
         .build()?;
-    let started = MatchRule::builder()
-        .msg_type(Type::Signal)
-        .sender("org.freedesktop.DBus")
-        .member("NameOwnerChanged")
-        .arg(0, MANAGER)
-        .build()?;
 
-    let mut heard = MessageStream::for_match_rule(changed, &connection, None).await?;
-    let mut owned = MessageStream::for_match_rule(started, &connection, None).await?;
-
-    loop {
-        let is_over = poll_fn(|context| {
-            let heard = Pin::new(&mut heard).poll_next(context);
-
-            if heard.is_ready() {
-                heard
-            } else {
-                Pin::new(&mut owned).poll_next(context)
-            }
-        })
-        .await
-        .is_none();
-
-        if is_over || says.send(()).is_err() {
-            return Ok(());
-        }
-    }
+    heard(&connection, MANAGER, changed, || says.send(()).is_ok()).await
 }
 
 pub(crate) fn is_nothing(path: &ObjectPath<'_>) -> bool {

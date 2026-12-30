@@ -1,7 +1,6 @@
 use std::{
     collections::HashMap,
     future::poll_fn,
-    pin::Pin,
     sync::{
         Arc,
         mpsc::{Receiver, Sender, channel},
@@ -11,14 +10,13 @@ use std::{
     time::Duration,
 };
 
-use futures_core::Stream;
 use parking_lot::Mutex;
 use zbus::{
-    Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant, Variant, block_on,
-    connection::Builder, fdo, interface, message::Type,
+    Connection, MatchRule, OwnedObjectPath, OwnedVariant, Variant, block_on, connection::Builder,
+    fdo, interface, message::Type,
 };
 
-use crate::patience::Patience;
+use crate::{patience::Patience, signals::heard};
 
 const BLUEZ: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -501,32 +499,11 @@ async fn listen(asks: &Sender<Ask>) -> zbus::Result<()> {
         .msg_type(Type::Signal)
         .sender(BLUEZ)
         .build()?;
-    let started = MatchRule::builder()
-        .msg_type(Type::Signal)
-        .sender("org.freedesktop.DBus")
-        .member("NameOwnerChanged")
-        .arg(0, BLUEZ)
-        .build()?;
-    let mut heard = MessageStream::for_match_rule(changed, &connection, None).await?;
-    let mut owned = MessageStream::for_match_rule(started, &connection, None).await?;
 
-    loop {
-        let is_over = poll_fn(|context| {
-            let heard = Pin::new(&mut heard).poll_next(context);
-
-            if heard.is_ready() {
-                heard
-            } else {
-                Pin::new(&mut owned).poll_next(context)
-            }
-        })
-        .await
-        .is_none();
-
-        if is_over || asks.send(Ask::Changed).is_err() {
-            return Ok(());
-        }
-    }
+    heard(&connection, BLUEZ, changed, || {
+        asks.send(Ask::Changed).is_ok()
+    })
+    .await
 }
 
 fn taken<T: TryFrom<OwnedVariant>>(said: &Said, key: &str) -> Option<T> {
