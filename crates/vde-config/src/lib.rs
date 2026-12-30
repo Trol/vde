@@ -19,9 +19,10 @@ pub use crate::{
     pages::Page,
     screens::{NoMode, NoPlace, Screen, Side, Stands, Varies, WishedMode, turning},
     settings::{
-        Arranged, Buttons, Clicks, Clipboard, Corner, Day, Desks, Files, Hours, Icons, Keyboard,
-        Lid, Notifications, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Settings, Sorted,
-        Start, Switcher, Text, Time, TitleBars, Touchpad, VERSION, Wallpaper, WhenEmpty, Windows,
+        Arranged, Buttons, Clicks, Clipboard, Corner, Day, Desks, Files, Fitting, Hours, Icons,
+        Keyboard, Lid, Notifications, Opens, Pace, Painted, Panel, Part, Pointer, Rest,
+        ScreenWallpaper, Settings, Sorted, Start, Switcher, Text, Time, TitleBars, Touchpad,
+        VERSION, Wall, Wallpaper, WhenEmpty, Windows,
     },
     trial::Trial,
     watch::Watch,

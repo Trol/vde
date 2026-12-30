@@ -1,10 +1,28 @@
-use std::{process::ExitCode, rc::Rc};
+use std::{process::ExitCode, rc::Rc, sync::Arc};
 
+use parking_lot::Mutex;
 use vde_scenery::Scenery;
 use vde_toolkit::{App, Desk, Drawn, Element, Place, config::Settings, theme::Accent};
 
 #[derive(Default)]
+struct Shown {
+    next: u64,
+    all: Vec<(u64, Option<String>)>,
+}
+
+#[derive(Clone, Default)]
+struct Primary {
+    shown: Arc<Mutex<Shown>>,
+}
+
+struct Seat {
+    primary: Primary,
+    who: u64,
+}
+
 struct Wallpaper {
+    screen: Option<String>,
+    seat: Seat,
     scenery: Scenery,
     settings: Settings,
 }
@@ -14,8 +32,80 @@ enum Message {
     Ready,
 }
 
+impl Primary {
+    fn join(&self, screen: Option<String>) -> Seat {
+        let mut shown = self.shown.lock();
+        let who = shown.next;
+
+        shown.next += 1;
+        shown.all.push((who, screen));
+
+        Seat {
+            primary: self.clone(),
+            who,
+        }
+    }
+
+    fn owns_the_accent(&self, who: u64, settings: &Settings) -> bool {
+        let shown = self.shown.lock();
+        let main = settings
+            .screens
+            .iter()
+            .find(|(_, screen)| screen.is_main)
+            .map(|(name, _)| name.as_str());
+
+        if let Some(main) = main
+            && let Some((owner, _)) = shown
+                .all
+                .iter()
+                .find(|(_, name)| name.as_deref() == Some(main))
+        {
+            return *owner == who;
+        }
+
+        let owner = shown
+            .all
+            .iter()
+            .find(|(_, name)| {
+                name.as_deref()
+                    .is_none_or(|name| !settings.wallpaper.screens.contains_key(name))
+            })
+            .or_else(|| shown.all.first())
+            .map(|(owner, _)| *owner);
+
+        owner == Some(who)
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        self.primary
+            .shown
+            .lock()
+            .all
+            .retain(|(who, _)| *who != self.who);
+    }
+}
+
 impl Wallpaper {
+    fn on(screen: Option<String>, primary: &Primary) -> Self {
+        Self {
+            seat: primary.join(screen.clone()),
+            screen,
+            scenery: Scenery::default(),
+            settings: Settings::default(),
+        }
+    }
+
     fn tell_the_accent(&mut self) {
+        if !self
+            .seat
+            .primary
+            .owns_the_accent(self.seat.who, &self.settings)
+        {
+            return;
+        }
+
         let accent = self.scenery.accent();
         let is_ready = accent.is_some() || self.scenery.is_of_the_theme();
 
@@ -49,10 +139,10 @@ impl App for Wallpaper {
 
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
         let post = desk.post();
+        let wall = settings.wallpaper.for_screen(self.screen.as_deref());
 
         self.settings = settings.clone();
-        self.scenery
-            .show(&settings.wallpaper, move || post.send(Message::Ready));
+        self.scenery.show(&wall, move || post.send(Message::Ready));
         self.tell_the_accent();
     }
 
@@ -74,8 +164,54 @@ impl App for Wallpaper {
 }
 
 fn main() -> ExitCode {
+    let primary = Primary::default();
+
     vde_core::outcome(
         "vde-wallpaper",
-        vde_toolkit::run_on_every_screen(Wallpaper::default),
+        vde_toolkit::run_on_each_named_screen(move |screen| Wallpaper::on(screen, &primary)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use vde_toolkit::config::{Painted, Screen, ScreenWallpaper, Settings};
+
+    use super::Primary;
+
+    #[test]
+    fn only_one_screen_writes_the_wallpaper_accent() {
+        let primary = Primary::default();
+        let first = primary.join(Some("DP-1".to_owned()));
+        let second = primary.join(Some("HDMI-A-1".to_owned()));
+        let mut settings = Settings::default();
+
+        assert!(primary.owns_the_accent(first.who, &settings));
+        assert!(!primary.owns_the_accent(second.who, &settings));
+
+        settings.wallpaper.screens.insert(
+            "DP-1".to_owned(),
+            ScreenWallpaper {
+                painted: Some(Painted::Ember),
+                ..ScreenWallpaper::default()
+            },
+        );
+
+        assert!(!primary.owns_the_accent(first.who, &settings));
+        assert!(primary.owns_the_accent(second.who, &settings));
+
+        settings.screens.insert(
+            "DP-1".to_owned(),
+            Screen {
+                is_main: true,
+                ..Screen::default()
+            },
+        );
+
+        assert!(primary.owns_the_accent(first.who, &settings));
+        assert!(!primary.owns_the_accent(second.who, &settings));
+
+        drop(first);
+
+        assert!(primary.owns_the_accent(second.who, &settings));
+    }
 }

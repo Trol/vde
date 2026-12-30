@@ -42,6 +42,7 @@ struct Way {
 }
 
 struct Lock {
+    screen: Option<String>,
     scenery: Scenery,
     way: Way,
     now: ZonedDateTime,
@@ -69,8 +70,9 @@ enum Message {
 }
 
 impl Lock {
-    fn new(way: Way) -> Self {
+    fn new(way: Way, screen: Option<String>) -> Self {
         Self {
+            screen,
             scenery: Scenery::default(),
             way,
             now: ZonedDateTime::now(),
@@ -147,10 +149,10 @@ impl App for Lock {
 
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
         let post = desk.post();
+        let wall = settings.wallpaper.for_screen(self.screen.as_deref());
 
         self.dates = Dates::of_the_person(settings.time.hours);
-        self.scenery
-            .show(&settings.wallpaper, move || post.send(Message::Ready));
+        self.scenery.show(&wall, move || post.send(Message::Ready));
     }
 
     fn appearance(&self) -> Option<Appearance> {
@@ -294,14 +296,15 @@ fn open_the_lock(checker: Checker, latch: Latch, is_locked: &Arc<AtomicBool>) {
 
     thread::spawn(move || {
         let is_open = Arc::clone(&way.is_open);
-        let shown = vde_toolkit::run_on_every_screen(move || Lock::new(way.clone()))
-            .map_err(Error::from)
-            .and_then(|()| {
-                is_open
-                    .load(Ordering::Acquire)
-                    .then_some(())
-                    .ok_or(Error::Closed)
-            });
+        let shown =
+            vde_toolkit::run_on_each_named_screen(move |screen| Lock::new(way.clone(), screen))
+                .map_err(Error::from)
+                .and_then(|()| {
+                    is_open
+                        .load(Ordering::Acquire)
+                        .then_some(())
+                        .ok_or(Error::Closed)
+                });
 
         if let Err(error) = shown {
             let _ = vde_core::outcome("vde-lock", Err(error));

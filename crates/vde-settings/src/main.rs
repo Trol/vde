@@ -66,6 +66,7 @@ pub struct SettingsApp {
     screens: Screens,
     own_colour: Own,
     walls: Walls,
+    pub wallpaper_screen: Option<String>,
     packs: Packs,
     shortcuts: Shortcuts,
     profiles: Option<Profiles>,
@@ -92,6 +93,7 @@ pub enum Message {
     ShowTheNumbers,
     ChooseAWallpaper,
     Wallpaper(PathBuf),
+    WallpaperScreen(Option<String>),
     Failed(String),
     AddAKeyFor(String),
     Strike(Wanted, Option<Chord>),
@@ -247,7 +249,11 @@ impl SettingsApp {
     }
 
     fn look_at_what_is_shown(&mut self, desk: &Desk<Message>) {
-        self.walls.look(&self.settings, &desk.post());
+        self.walls.look(
+            &self.settings,
+            self.wallpaper_screen.as_deref(),
+            &desk.post(),
+        );
         self.packs.look(self, desk);
     }
 
@@ -451,7 +457,8 @@ impl App for SettingsApp {
         self.look_at_the_folders(folders.as_deref(), desk);
 
         if wall_is_another {
-            self.walls.look(settings, &desk.post());
+            self.walls
+                .look(settings, self.wallpaper_screen.as_deref(), &desk.post());
         }
 
         if screens_are_others {
@@ -601,12 +608,32 @@ impl App for SettingsApp {
             Message::ChooseAWallpaper => Self::choose_a_wallpaper(desk),
 
             Message::Wallpaper(path) => {
-                let change = Change::by(move |settings| {
-                    settings.wallpaper.picture = Some(path.clone());
+                let screen = self.wallpaper_screen.clone();
+                let change = Change::by(move |settings| match &screen {
+                    None => settings.wallpaper.picture = Some(path.clone()),
+                    Some(name) => {
+                        let entry = settings.wallpaper.screens.entry(name.clone()).or_default();
+
+                        entry.picture = Some(path.clone());
+                        entry.painted = None;
+                    }
                 });
 
                 self.change(&change, desk);
-                self.walls.look(&self.settings, &desk.post());
+                self.walls.look(
+                    &self.settings,
+                    self.wallpaper_screen.as_deref(),
+                    &desk.post(),
+                );
+            }
+
+            Message::WallpaperScreen(screen) => {
+                self.wallpaper_screen = screen;
+                self.walls.look(
+                    &self.settings,
+                    self.wallpaper_screen.as_deref(),
+                    &desk.post(),
+                );
             }
 
             Message::Failed(told) => desk.say(told),

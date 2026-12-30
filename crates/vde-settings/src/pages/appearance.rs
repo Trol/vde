@@ -1,13 +1,13 @@
 use std::{collections::HashMap, rc::Rc, thread};
 
-use vde_config::{Icons, Painted, Settings, Wallpaper};
+use vde_config::{Fitting, Icons, Painted, Settings, Wall, Wallpaper};
 use vde_core::{Picture, Rgb};
 use vde_programs::{Dress, Shelf};
 use vde_scenery::Scenery;
 use vde_theme::{Appearance, FOLDERS};
 use vde_toolkit::{
-    Desk, Element, Pen, Post, Shown,
-    widgets::{Icon, Ink, Rect, Sketch},
+    Desk, Drops, Element, Pen, Post, Setting, Shown,
+    widgets::{Entry, Icon, Ink, Rect, Sketch},
 };
 
 use crate::{
@@ -119,7 +119,7 @@ impl Look {
 }
 
 impl Walls {
-    pub fn look(&mut self, settings: &Settings, post: &Post<Message>) {
+    pub fn look(&mut self, settings: &Settings, screen: Option<&str>, post: &Post<Message>) {
         let ready = || {
             let post = post.clone();
 
@@ -129,16 +129,21 @@ impl Walls {
         self.painted.resize_with(WALLS.len(), Scenery::default);
 
         for (scenery, painted) in self.painted.iter_mut().zip(WALLS) {
-            let wall = Wallpaper {
+            let wall = Wall {
                 picture: None,
                 painted,
-                accent: None,
+                fitting: Fitting::Filled,
             };
 
             scenery.show(&wall, ready());
         }
 
-        self.own.show(&settings.wallpaper, ready());
+        let shown = Wall {
+            fitting: Fitting::Filled,
+            ..settings.wallpaper.for_screen(screen)
+        };
+
+        self.own.show(&shown, ready());
     }
 
     pub fn accent(&self, wallpaper: &Wallpaper) -> Option<Rgb> {
@@ -257,6 +262,10 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
 
     sheet.group("", colours);
     sheet.free("Wallpaper", walls(app));
+
+    let wallpaper = of_the_wallpaper(sheet, app);
+
+    sheet.group("", wallpaper);
     sheet.free("Icons", packs(app));
 
     let icons = of_icons(sheet, app);
@@ -328,7 +337,9 @@ fn walls(app: &SettingsApp) -> Element<Message> {
     const TALL: f32 = 84.0;
 
     let settings = &app.settings;
-    let is_own = settings.wallpaper.picture.is_some();
+    let screen = app.wallpaper_screen.clone();
+    let shown = settings.wallpaper.for_screen(screen.as_deref());
+    let is_own = shown.picture.is_some();
     let wall = |scenery: Scenery, is_chosen, means| {
         Element::Shown(Shown {
             name: String::new(),
@@ -347,14 +358,20 @@ fn walls(app: &SettingsApp) -> Element<Message> {
     };
 
     let painted = app.walls.painted.iter().zip(WALLS).map(|(scenery, kind)| {
+        let change = match screen.clone() {
+            None => accent::hung(kind, scenery.accent()),
+            Some(name) => Change::by(move |settings| {
+                let entry = settings.wallpaper.screens.entry(name.clone()).or_default();
+
+                entry.picture = None;
+                entry.painted = Some(kind);
+            }),
+        };
+
         wall(
             scenery.clone(),
-            !is_own && settings.wallpaper.painted == kind,
-            Some(Message::Change(accent::hung(Wallpaper {
-                picture: None,
-                painted: kind,
-                accent: scenery.accent(),
-            }))),
+            !is_own && shown.painted == kind,
+            Some(Message::Change(change)),
         )
     });
     let own = is_own.then(|| wall(app.walls.own.clone(), true, None));
@@ -391,6 +408,162 @@ fn walls(app: &SettingsApp) -> Element<Message> {
     });
 
     Element::row(painted.chain(own).chain([choose]).collect())
+}
+
+fn of_the_wallpaper(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
+    const FITTINGS: [(&str, Fitting); 4] = [
+        ("Filled", Fitting::Filled),
+        ("Fitted", Fitting::Fitted),
+        ("Centred", Fitting::Centred),
+        ("Tiled", Fitting::Tiled),
+    ];
+
+    let mut rows = Vec::new();
+    let has_many_screens = app.screens.here.len() > 1 || !app.settings.wallpaper.screens.is_empty();
+
+    if has_many_screens {
+        let mut options: Vec<(String, Option<String>)> = vec![("All screens".to_owned(), None)];
+
+        for screen in &app.screens.here {
+            options.push((screen.label(), Some(screen.name().to_owned())));
+        }
+
+        for name in app.settings.wallpaper.screens.keys() {
+            if !app.screens.here.iter().any(|screen| screen.name() == name) {
+                options.push((name.clone(), Some(name.clone())));
+            }
+        }
+
+        let current = app.wallpaper_screen.clone();
+        let text = options
+            .iter()
+            .find(|(_, value)| *value == current)
+            .map(|(name, _)| name.clone())
+            .unwrap_or_else(|| "All screens".to_owned());
+        let menu = Rc::new(move || {
+            let entries = options
+                .iter()
+                .map(|(name, value)| Entry {
+                    means: Message::WallpaperScreen(value.clone()),
+                    icon: if *value == current {
+                        Icon::Check
+                    } else {
+                        Icon::Blank
+                    },
+                    text: name.clone(),
+                    about: String::new(),
+                    chords: Vec::new(),
+                    marked: None,
+                })
+                .collect();
+
+            vec![entries]
+        });
+
+        rows.push(Row::of(
+            "Screen",
+            "Which screen this wallpaper is for",
+            Element::setting(
+                "Screen",
+                "Which screen this wallpaper is for",
+                Setting::Drops {
+                    text,
+                    drops: Drops::Menu(menu),
+                },
+                None,
+            ),
+        ));
+
+        if let Some(screen) = app.wallpaper_screen.clone()
+            && app.settings.wallpaper.screens.contains_key(&screen)
+        {
+            let clear = Change::by(move |settings| {
+                settings.wallpaper.screens.remove(&screen);
+            });
+
+            rows.push(Row::of(
+                "Same as all screens",
+                "Use the wallpaper chosen for all screens",
+                Element::setting(
+                    "Same as all screens",
+                    "Use the wallpaper chosen for all screens",
+                    Setting::Switch {
+                        is_on: false,
+                        turned: clear.into(),
+                    },
+                    None,
+                ),
+            ));
+        }
+    }
+
+    let fit_row = match app.wallpaper_screen.clone() {
+        None => sheet.choice(
+            "Fit",
+            "How a picture fills the screen",
+            &FITTINGS,
+            |settings| &mut settings.wallpaper.fitting,
+        ),
+
+        Some(screen) => {
+            let current = app.settings.wallpaper.for_screen(Some(&screen)).fitting;
+            let has_own = app
+                .settings
+                .wallpaper
+                .screens
+                .get(&screen)
+                .and_then(|own| own.fitting)
+                .is_some();
+            let options = FITTINGS
+                .into_iter()
+                .map(|(name, fitting)| {
+                    let screen = screen.clone();
+                    let change = Change::by(move |settings| {
+                        let entry = settings
+                            .wallpaper
+                            .screens
+                            .entry(screen.clone())
+                            .or_default();
+
+                        entry.fitting = Some(fitting);
+                    });
+
+                    (name.to_owned(), change.into())
+                })
+                .collect();
+            let undo = has_own.then(|| {
+                let screen = screen.clone();
+
+                Change::by(move |settings| {
+                    if let Some(entry) = settings.wallpaper.screens.get_mut(&screen) {
+                        entry.fitting = None;
+
+                        if entry.is_empty() {
+                            settings.wallpaper.screens.remove(&screen);
+                        }
+                    }
+                })
+                .into()
+            });
+
+            Row::of(
+                "Fit",
+                "How a picture fills the screen",
+                Element::setting(
+                    "Fit",
+                    "How a picture fills the screen",
+                    Setting::Choice {
+                        chosen: FITTINGS.iter().position(|(_, value)| *value == current),
+                        options,
+                    },
+                    undo,
+                ),
+            )
+        }
+    };
+
+    rows.push(fit_row);
+    rows
 }
 
 fn packs(app: &SettingsApp) -> Element<Message> {
@@ -573,7 +746,10 @@ pub fn options_of(leaf: &str, app: &SettingsApp) -> Vec<(String, Change)> {
 
 #[cfg(test)]
 mod tests {
-    use super::packs_of;
+    use vde_config::{Fitting, Painted, ScreenWallpaper, Settings};
+
+    use super::{of_the_wallpaper, packs_of};
+    use crate::{SettingsApp, sheet::Sheet};
 
     #[test]
     fn a_pack_is_offered_once_and_not_again_for_dark_and_light() {
@@ -591,5 +767,42 @@ mod tests {
             packs_of(&themes),
             ["Papirus", "breeze", "Qogir", "Lone-dark"]
         );
+    }
+
+    #[test]
+    fn wallpaper_rows_offer_fit_and_per_screen_choices_when_needed() {
+        let app = SettingsApp {
+            settings: Settings::default(),
+            ..SettingsApp::default()
+        };
+        let mut sheet = Sheet::of(&app.settings);
+        let rows = of_the_wallpaper(&mut sheet, &app);
+
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].is_about(&["fit".to_owned()]));
+
+        let mut settings = Settings::default();
+
+        settings.wallpaper.screens.insert(
+            "DP-1".to_owned(),
+            ScreenWallpaper {
+                picture: None,
+                painted: Some(Painted::Dusk),
+                fitting: Some(Fitting::Tiled),
+            },
+        );
+
+        let per_screen = SettingsApp {
+            settings,
+            wallpaper_screen: Some("DP-1".to_owned()),
+            ..SettingsApp::default()
+        };
+        let mut sheet = Sheet::of(&per_screen.settings);
+        let rows = of_the_wallpaper(&mut sheet, &per_screen);
+
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].is_about(&["screen".to_owned()]));
+        assert!(rows[1].is_about(&["same".to_owned()]));
+        assert!(rows[2].is_about(&["fit".to_owned()]));
     }
 }

@@ -323,12 +323,39 @@ pub enum Painted {
     Ember,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Fitting {
+    #[default]
+    Filled,
+    Fitted,
+    Centred,
+    Tiled,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wall {
+    pub picture: Option<PathBuf>,
+    pub painted: Painted,
+    pub fitting: Fitting,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct ScreenWallpaper {
+    pub picture: Option<PathBuf>,
+    pub painted: Option<Painted>,
+    pub fitting: Option<Fitting>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Wallpaper {
     pub picture: Option<PathBuf>,
     pub painted: Painted,
+    pub fitting: Fitting,
     pub accent: Option<Rgb>,
+    pub screens: BTreeMap<String, ScreenWallpaper>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -387,9 +414,39 @@ impl Day {
     }
 }
 
+impl ScreenWallpaper {
+    pub const fn is_empty(&self) -> bool {
+        self.picture.is_none() && self.painted.is_none() && self.fitting.is_none()
+    }
+}
+
 impl Wallpaper {
     pub fn is_the_same_as(&self, other: &Self) -> bool {
-        (&self.picture, self.painted) == (&other.picture, other.painted)
+        (&self.picture, self.painted, self.fitting, &self.screens)
+            == (&other.picture, other.painted, other.fitting, &other.screens)
+    }
+
+    pub fn for_screen(&self, screen: Option<&str>) -> Wall {
+        let Some(own) = screen.and_then(|name| self.screens.get(name)) else {
+            return Wall {
+                picture: self.picture.clone(),
+                painted: self.painted,
+                fitting: self.fitting,
+            };
+        };
+        let (picture, painted) = if own.picture.is_some() {
+            (own.picture.clone(), own.painted.unwrap_or(self.painted))
+        } else if let Some(painted) = own.painted {
+            (None, painted)
+        } else {
+            (self.picture.clone(), self.painted)
+        };
+
+        Wall {
+            picture,
+            painted,
+            fitting: own.fitting.unwrap_or(self.fitting),
+        }
     }
 }
 
@@ -799,7 +856,10 @@ mod tests {
     use vde_core::Edge;
     use vde_theme::Appearance;
 
-    use super::{Buttons, Day, Lid, Panel, Part, Rest, Settings, Text, VERSION, WhenEmpty};
+    use super::{
+        Buttons, Day, Fitting, Lid, Painted, Panel, Part, Rest, Settings, Text, VERSION, Wall,
+        WhenEmpty,
+    };
     use crate::Error;
 
     fn parsed(text: &str) -> crate::Result<Settings> {
@@ -945,5 +1005,46 @@ mod tests {
         assert_eq!(usual.sleeps(true), Some(Duration::from_mins(15)));
         assert_eq!(usual.sleeps(false), None);
         assert!(usual.ignores_lid_with_screen);
+    }
+
+    #[test]
+    fn wallpaper_resolves_fitting_and_per_screen_overrides() {
+        let settings = parsed(
+            "[wallpaper]\npicture = \"/a.png\"\nfitting = \"fitted\"\n[wallpaper.screens.DP-1]\npicture = \"/b.png\"\nfitting = \"tiled\"\n[wallpaper.screens.HDMI-A-1]\npainted = \"lagoon\"\n[wallpaper.screens.DP-2]\nfitting = \"centred\"\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            settings.wallpaper.for_screen(None),
+            Wall {
+                picture: Some("/a.png".into()),
+                painted: Painted::Hills,
+                fitting: Fitting::Fitted,
+            }
+        );
+        assert_eq!(
+            settings.wallpaper.for_screen(Some("DP-1")),
+            Wall {
+                picture: Some("/b.png".into()),
+                painted: Painted::Hills,
+                fitting: Fitting::Tiled,
+            }
+        );
+        assert_eq!(
+            settings.wallpaper.for_screen(Some("HDMI-A-1")),
+            Wall {
+                picture: None,
+                painted: Painted::Lagoon,
+                fitting: Fitting::Fitted,
+            }
+        );
+        assert_eq!(
+            settings.wallpaper.for_screen(Some("DP-2")),
+            Wall {
+                picture: Some("/a.png".into()),
+                painted: Painted::Hills,
+                fitting: Fitting::Centred,
+            }
+        );
     }
 }

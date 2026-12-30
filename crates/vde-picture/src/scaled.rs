@@ -60,6 +60,91 @@ pub fn covering(pixels: &Pixels, to: Size) -> Pixels {
     of_a_part(pixels, from, seen, to)
 }
 
+pub fn fitting(pixels: &Pixels, to: Size) -> Pixels {
+    if to.width <= 0 || to.height <= 0 || pixels.size.width <= 0 || pixels.size.height <= 0 {
+        return Pixels::clear(to);
+    }
+
+    let (width, height) = (f64::from(pixels.size.width), f64::from(pixels.size.height));
+    let scale = (f64::from(to.width) / width).min(f64::from(to.height) / height);
+    let inner = Size {
+        width: ((width * scale).round() as i32).clamp(1, to.width),
+        height: ((height * scale).round() as i32).clamp(1, to.height),
+    };
+    let fit = scaled(pixels, inner);
+
+    if inner == to {
+        return fit;
+    }
+
+    centred(&fit, to)
+}
+
+pub fn centred(pixels: &Pixels, to: Size) -> Pixels {
+    let mut made = Pixels::clear(to);
+
+    if to.width <= 0 || to.height <= 0 || pixels.size.width <= 0 || pixels.size.height <= 0 {
+        return made;
+    }
+
+    let dx = (to.width - pixels.size.width) / 2;
+    let dy = (to.height - pixels.size.height) / 2;
+    let src_x = (-dx).max(0) as usize;
+    let src_y = (-dy).max(0) as usize;
+    let dst_x = dx.max(0) as usize;
+    let dst_y = dy.max(0) as usize;
+    let copy_w = (pixels.size.width - src_x as i32)
+        .min(to.width - dst_x as i32)
+        .max(0) as usize;
+    let copy_h = (pixels.size.height - src_y as i32)
+        .min(to.height - dst_y as i32)
+        .max(0) as usize;
+    let src_row = pixels.size.width as usize * Pixels::BYTES_OF_ONE;
+    let dst_row = to.width as usize * Pixels::BYTES_OF_ONE;
+    let bytes_w = copy_w * Pixels::BYTES_OF_ONE;
+
+    for row in 0..copy_h {
+        let from = (src_y + row) * src_row + src_x * Pixels::BYTES_OF_ONE;
+        let into = (dst_y + row) * dst_row + dst_x * Pixels::BYTES_OF_ONE;
+
+        made.bytes[into..into + bytes_w].copy_from_slice(&pixels.bytes[from..from + bytes_w]);
+    }
+
+    made
+}
+
+pub fn tiled(pixels: &Pixels, to: Size) -> Pixels {
+    let mut made = Pixels::clear(to);
+
+    if to.width <= 0 || to.height <= 0 || pixels.size.width <= 0 || pixels.size.height <= 0 {
+        return made;
+    }
+
+    let src_w = pixels.size.width as usize;
+    let src_h = pixels.size.height as usize;
+    let dst_w = to.width as usize;
+    let dst_h = to.height as usize;
+    let src_row = src_w * Pixels::BYTES_OF_ONE;
+    let dst_row = dst_w * Pixels::BYTES_OF_ONE;
+
+    for y in 0..dst_h {
+        let sy = y % src_h;
+        let src = &pixels.bytes[sy * src_row..(sy + 1) * src_row];
+        let dst = &mut made.bytes[y * dst_row..(y + 1) * dst_row];
+        let mut x = 0;
+
+        while x < dst_w {
+            let chunk = src_w.min(dst_w - x) * Pixels::BYTES_OF_ONE;
+            let into = x * Pixels::BYTES_OF_ONE;
+
+            dst[into..into + chunk].copy_from_slice(&src[..chunk]);
+            x += src_w;
+        }
+    }
+
+    made
+}
+
 fn of_a_part(pixels: &Pixels, from: (f64, f64), seen: (f64, f64), to: Size) -> Pixels {
     let across = shares(from.0, seen.0, pixels.size.width, to.width);
     let down = shares(from.1, seen.1, pixels.size.height, to.height);
@@ -207,7 +292,7 @@ fn shown([blue, green, red, alpha]: Light) -> [u8; 4] {
 mod tests {
     use vde_core::{Pixels, Size};
 
-    use super::{covering, scaled};
+    use super::{centred, covering, fitting, scaled, tiled};
 
     const WHITE: [u8; 4] = [255; 4];
     const BLACK: [u8; 4] = [0, 0, 0, 255];
@@ -270,5 +355,58 @@ mod tests {
         let made = scaled(&half, size(1, 1));
 
         assert_eq!(made.bytes, [0, 0, 128, 128]);
+    }
+
+    #[test]
+    fn a_picture_that_is_fitted_keeps_its_shape_with_clear_bars() {
+        let wide = pixels(4, &[WHITE; 8]);
+        let made = fitting(&wide, size(4, 4));
+        let at = |x: usize, y: usize| &made.bytes[(y * 4 + x) * 4..][..4];
+
+        assert_eq!(made.size, size(4, 4));
+        assert_eq!(at(0, 0), [0, 0, 0, 0]);
+        assert_eq!(at(0, 1), WHITE);
+        assert_eq!(at(3, 2), WHITE);
+        assert_eq!(at(0, 3), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_picture_that_is_centred_keeps_its_size_or_crops_symmetrically() {
+        let small = pixels(2, &[WHITE; 4]);
+        let in_large = centred(&small, size(4, 4));
+        fn at(img: &Pixels, x: usize, y: usize) -> &[u8] {
+            &img.bytes[(y * img.size.width as usize + x) * 4..][..4]
+        }
+
+        assert_eq!(at(&in_large, 0, 0), [0, 0, 0, 0]);
+        assert_eq!(at(&in_large, 1, 1), WHITE);
+        assert_eq!(at(&in_large, 2, 2), WHITE);
+        assert_eq!(at(&in_large, 3, 3), [0, 0, 0, 0]);
+
+        let large = pixels(
+            4,
+            &[
+                BLACK, BLACK, BLACK, BLACK, BLACK, WHITE, WHITE, BLACK, BLACK, WHITE, WHITE, BLACK,
+                BLACK, BLACK, BLACK, BLACK,
+            ],
+        );
+        let in_small = centred(&large, size(2, 2));
+
+        assert_eq!(in_small.bytes, [WHITE; 4].concat());
+    }
+
+    #[test]
+    fn a_picture_that_is_tiled_repeats_across_the_whole_area() {
+        let tile = pixels(2, &[WHITE, BLACK, BLACK, WHITE]);
+        let made = tiled(&tile, size(5, 3));
+
+        for y in 0..3 {
+            for x in 0..5 {
+                let pixel = &made.bytes[(y * 5 + x) * 4..][..4];
+                let expected = if (x + y) % 2 == 0 { WHITE } else { BLACK };
+
+                assert_eq!(pixel, expected, "{x}, {y}");
+            }
+        }
     }
 }

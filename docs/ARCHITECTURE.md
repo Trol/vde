@@ -330,7 +330,8 @@ nothing could unlock is locked as soon as something can. Lockers of others are h
 where one of them dies `vde-lock` takes over; no other program gets a lock that `vde-lock` let fall. A session that was
 begun in a shell on a console and ends while it is locked ends that login too, and the keys of the console reach nothing
 while a compositor is on its way. It shows the wallpaper, dimmed, by the same code as `vde-wallpaper`:
-`vde-scenery` reads the picture beside the drawing, so that the lock is there before the picture is.
+`vde-scenery` reads the picture beside the drawing, so that the lock is there before the picture is. Both open per
+named screen so each screen can have its own picture, painted wall, or fitting (filled, fitted, centred, or tiled).
 
 **A password is checked by `unix_chkpwd`**, the small helper of PAM that may read the passwords, so neither the lock nor
 anything it is built of has to. The session is locked by Super+L, by logind, before the machine sleeps and once the screens

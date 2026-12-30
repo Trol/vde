@@ -422,6 +422,10 @@ impl Settings {
                 unless_usual(&self.wallpaper.painted, &usual.wallpaper.painted),
             ),
             (
+                ["wallpaper", "fitting"],
+                unless_usual(&self.wallpaper.fitting, &usual.wallpaper.fitting),
+            ),
+            (
                 ["day", "follows"],
                 unless_usual(&self.day.follows, &usual.day.follows),
             ),
@@ -472,6 +476,7 @@ impl Settings {
         self.write_the_numbers(file.as_table_mut());
         self.write_the_programs(file.as_table_mut());
         self.write_what_was_asked_for(file.as_table_mut());
+        self.write_the_wallpapers(file.as_table_mut());
 
         for (name, screen) in &self.screens {
             let scale = screen.scale.map(Value::from);
@@ -595,6 +600,48 @@ impl Settings {
             put(programs, &chord.to_string(), Some(command.into()));
         }
     }
+
+    fn write_the_wallpapers(&self, file: &mut Table) {
+        let kept: Vec<(&String, &crate::ScreenWallpaper)> = self
+            .wallpaper
+            .screens
+            .iter()
+            .filter(|(_, wall)| !wall.is_empty())
+            .collect();
+        let is_needed = !kept.is_empty();
+        let Some(screens) = table_in(file, "wallpaper", is_needed)
+            .and_then(|wallpaper| table_in(wallpaper, "screens", is_needed))
+        else {
+            if let Some(wallpaper) = file.get_mut("wallpaper").and_then(Item::as_table_mut) {
+                wallpaper.remove("screens");
+            }
+
+            return;
+        };
+
+        screens.retain(|name, _| kept.iter().any(|(kept, _)| kept.as_str() == name));
+
+        for (name, wall) in kept {
+            if let Some(table) = table_in(screens, name, true) {
+                let picture = wall
+                    .picture
+                    .as_deref()
+                    .and_then(Path::to_str)
+                    .filter(|text| !text.is_empty())
+                    .map(Value::from);
+                let painted = wall
+                    .painted
+                    .and_then(|painted| painted.serialize(ValueSerializer::new()).ok());
+                let fitting = wall
+                    .fitting
+                    .and_then(|fitting| fitting.serialize(ValueSerializer::new()).ok());
+
+                put(table, "picture", picture);
+                put(table, "painted", painted);
+                put(table, "fitting", fitting);
+            }
+        }
+    }
 }
 
 fn table_in<'a>(within: &'a mut Table, name: &str, is_needed: bool) -> Option<&'a mut Table> {
@@ -689,10 +736,10 @@ mod tests {
 
     use crate::{
         Arranged, AskedFor, Bindings, Buttons, Clicks, Clipboard, Comes, Corner, Crosses, Day,
-        Desks, Does, Error, Files, Hours, Icons, Keyboard, Lid, Motion, Notifications, Numbered,
-        Opens, Pace, Painted, Panel, Part, Pointer, Rest, Screen, Settings, Sorted, Start,
-        SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies, Wallpaper, WhenEmpty,
-        Windows,
+        Desks, Does, Error, Files, Fitting, Hours, Icons, Keyboard, Lid, Motion, Notifications,
+        Numbered, Opens, Pace, Painted, Panel, Part, Pointer, Rest, Screen, ScreenWallpaper,
+        Settings, Sorted, Start, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies,
+        Wallpaper, WhenEmpty, Windows,
     };
 
     struct Folder(PathBuf);
@@ -872,7 +919,26 @@ mod tests {
             wallpaper: Wallpaper {
                 accent: Some(Rgb::new(1, 2, 3)),
                 painted: Painted::Ember,
+                fitting: Fitting::Fitted,
                 picture: Some(PathBuf::from("/srv/a picture.png")),
+                screens: BTreeMap::from([
+                    (
+                        "DP-1".to_owned(),
+                        ScreenWallpaper {
+                            picture: Some(PathBuf::from("/srv/other.png")),
+                            painted: None,
+                            fitting: Some(Fitting::Tiled),
+                        },
+                    ),
+                    (
+                        "HDMI-A-1".to_owned(),
+                        ScreenWallpaper {
+                            picture: None,
+                            painted: Some(Painted::Lagoon),
+                            fitting: Some(Fitting::Centred),
+                        },
+                    ),
+                ]),
             },
             ..Settings::default()
         }

@@ -2840,6 +2840,7 @@ dependencies = [
 name = "vde-wallpaper"
 version = "0.1.0"
 dependencies = [
+ "parking_lot",
  "vde-core",
  "vde-scenery",
  "vde-toolkit",

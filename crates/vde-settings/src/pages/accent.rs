@@ -1,4 +1,5 @@
-use vde_config::{Settings, Wallpaper};
+use vde_config::{Painted, Settings};
+use vde_core::Rgb;
 use vde_theme::Accent;
 use vde_toolkit::{Drops, Element, Setting};
 
@@ -83,6 +84,10 @@ fn to(accent: Accent) -> Change {
     Change::to(|settings: &mut Settings| &mut settings.accent, accent)
 }
 
-pub fn hung(wallpaper: Wallpaper) -> Change {
-    Change::to(|settings: &mut Settings| &mut settings.wallpaper, wallpaper)
+pub fn hung(painted: Painted, accent: Option<Rgb>) -> Change {
+    Change::by(move |settings| {
+        settings.wallpaper.picture = None;
+        settings.wallpaper.painted = painted;
+        settings.wallpaper.accent = accent;
+    })
 }

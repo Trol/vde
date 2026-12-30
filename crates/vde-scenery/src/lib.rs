@@ -3,7 +3,7 @@ mod picture;
 
 use vde_core::Rgb;
 use vde_toolkit::{
-    config::{Painted, Wallpaper},
+    config::{Painted, Wall},
     widgets::{Rect, Sketch, mixed},
 };
 
@@ -11,24 +11,20 @@ use crate::picture::{Hung, Seen, Source};
 
 #[derive(Clone, Default)]
 pub struct Scenery {
-    wallpaper: Wallpaper,
+    wall: Wall,
     hung: Option<Hung>,
 }
 
 impl Scenery {
-    pub fn show(
-        &mut self,
-        wallpaper: &Wallpaper,
-        is_ready: impl Fn() -> bool + Send + Sync + 'static,
-    ) {
-        if !wallpaper.is_the_same_as(&self.wallpaper) {
-            let source = match (&wallpaper.picture, wallpaper.painted) {
-                (Some(path), _) => Some(Source::File(path.clone())),
+    pub fn show(&mut self, wall: &Wall, is_ready: impl Fn() -> bool + Send + Sync + 'static) {
+        if *wall != self.wall {
+            let source = match (&wall.picture, wall.painted) {
+                (Some(path), _) => Some(Source::File(path.clone(), wall.fitting)),
                 (None, Painted::Hills) => None,
                 (None, painted) => Some(Source::Painted(painted)),
             };
 
-            self.wallpaper = wallpaper.clone();
+            self.wall = wall.clone();
             self.hung = source.map(|source| Hung::from(source, is_ready));
         }
     }
@@ -43,7 +39,11 @@ impl Scenery {
 
     pub fn draw(&self, screen: Rect, on: &mut Sketch<'_>) {
         match self.hung.as_ref().map(|hung| hung.seen(screen)) {
-            Some(Seen::Whole(picture)) => on.picture(screen, &picture),
+            Some(Seen::Whole(picture)) => {
+                on.fill(screen, on.wear.floor, 0.0);
+                on.picture(screen, &picture);
+            }
+
             Some(Seen::NotYet) => {}
             Some(Seen::Broken) | None => draw_the_hills(screen, on),
         }
