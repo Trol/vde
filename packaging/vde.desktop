@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=VDE
+Comment=A desktop of its own, drawn with Vulkan
+Exec=/usr/bin/vde-session
+TryExec=/usr/bin/vde-session
+DesktopNames=VDE

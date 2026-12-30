@@ -55,7 +55,7 @@ pub struct Helper {
 
 impl Helper {
     pub fn started(told: impl Fn(Answer) -> bool + Send + 'static) -> Result<Self> {
-        let (mut child, into, from) = started_with(&[])?;
+        let (mut child, into, from) = started_with(&["files"])?;
         let helper = Self::over(from, into, told);
 
         thread::spawn(move || child.wait());

@@ -1,0 +1,128 @@
+use std::{
+    fs, io,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::{Path, PathBuf},
+};
+
+use xtask::{Error, Result};
+
+const PROGRAMS: [&str; 15] = [
+    "vde-cast",
+    "vde-clipboard",
+    "vde-compositor",
+    "vde-consent",
+    "vde-files",
+    "vde-helper",
+    "vde-launcher",
+    "vde-lock",
+    "vde-notifications",
+    "vde-panel",
+    "vde-portal",
+    "vde-session",
+    "vde-settings",
+    "vde-shot",
+    "vde-wallpaper",
+];
+const PLACES: [(&str, &str); 9] = [
+    ("LICENSE", "usr/share/licenses/vde"),
+    ("packaging/vde.desktop", "usr/share/wayland-sessions"),
+    ("packaging/vde-files.desktop", "usr/share/applications"),
+    ("packaging/vde-settings.desktop", "usr/share/applications"),
+    ("packaging/vde-mimeapps.list", "usr/share/applications"),
+    (
+        "packaging/vde.portal",
+        "usr/share/xdg-desktop-portal/portals",
+    ),
+    ("packaging/vde-portals.conf", "usr/share/xdg-desktop-portal"),
+    ("packaging/vde.policy", "usr/share/polkit-1/actions"),
+    ("packaging/vde-session.target", "usr/lib/systemd/user"),
+];
+
+pub fn packed(into: Option<&str>) -> Result<()> {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let into = into.map_or_else(|| workspace.join("target/pack"), PathBuf::from);
+
+    all_put(&workspace, &into)?;
+    println!("== all of it is in {}", into.display());
+    Ok(())
+}
+
+fn all_put(workspace: &Path, into: &Path) -> Result<()> {
+    const BESIDE_EACH_OTHER: &str = "usr/lib/vde";
+    const SESSION: &str = "usr/bin/vde-session";
+    const RUNS: u32 = 0o755;
+    const IS_READ: u32 = 0o644;
+
+    let built = workspace.join("target/release");
+
+    for program in PROGRAMS {
+        put(&built.join(program), &into.join(BESIDE_EACH_OTHER), RUNS)?;
+    }
+
+    for (file, place) in PLACES {
+        put(&workspace.join(file), &into.join(place), IS_READ)?;
+    }
+
+    let session = into.join(SESSION);
+    let failed = |source| Error::Write {
+        path: session.clone(),
+        source,
+    };
+
+    fs::create_dir_all(into.join("usr/bin")).map_err(failed)?;
+
+    match fs::remove_file(&session) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(failed(error)),
+        _ => {}
+    }
+
+    symlink("../lib/vde/vde-session", &session).map_err(failed)
+}
+
+fn put(file: &Path, folder: &Path, mode: u32) -> Result<()> {
+    let path = folder.join(file.file_name().unwrap_or_default());
+    let failed = |source| Error::Write {
+        path: path.clone(),
+        source,
+    };
+    let bytes = fs::read(file).map_err(|source| Error::Read {
+        path: file.to_path_buf(),
+        source,
+    })?;
+
+    fs::create_dir_all(folder).map_err(failed)?;
+    fs::write(&path, bytes).map_err(failed)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).map_err(failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeSet, fs, path::Path};
+
+    use super::{PLACES, PROGRAMS};
+
+    #[test]
+    fn every_program_that_does_something_is_packed() {
+        const STAYS_HERE: [&str; 3] = ["xtask", "vde-dm", "vde-greeter"];
+
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let programs: BTreeSet<String> = fs::read_dir(crates)
+            .unwrap()
+            .flatten()
+            .filter(|folder| folder.path().join("src/main.rs").is_file())
+            .map(|folder| folder.file_name().to_string_lossy().into_owned())
+            .filter(|name| !STAYS_HERE.contains(&name.as_str()))
+            .collect();
+
+        assert_eq!(programs, PROGRAMS.map(str::to_owned).into());
+    }
+
+    #[test]
+    fn everything_that_is_packed_is_there() {
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+
+        for (file, _) in PLACES {
+            assert!(workspace.join(file).is_file(), "{file}");
+        }
+    }
+}

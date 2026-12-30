@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=Desktop Settings
+Comment=How VDE looks and works
+Exec=/usr/lib/vde/vde-settings
+TryExec=/usr/lib/vde/vde-settings
+Icon=preferences-system
+Categories=Settings;DesktopSettings;
+OnlyShowIn=VDE;
+StartupNotify=true

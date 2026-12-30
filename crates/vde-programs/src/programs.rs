@@ -18,9 +18,13 @@ pub fn all() -> Vec<Entry> {
         .unwrap_or_default();
     let desktops = said("XDG_CURRENT_DESKTOP").unwrap_or_default();
 
-    let mut entries = within(&of_data(), &Person::of(&locale, &desktops));
+    let mut entries: Vec<Entry> = beside_this_program().collect();
+    let installed = within(&of_data(), &Person::of(&locale, &desktops))
+        .into_iter()
+        .filter(|entry| entries.iter().all(|own| own.id != entry.id))
+        .collect::<Vec<_>>();
 
-    entries.extend(beside_this_program());
+    entries.extend(installed);
     entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
     entries
 }

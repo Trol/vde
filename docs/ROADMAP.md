@@ -61,7 +61,8 @@ seen answer sooner goes first.
 - [S] Pictures of the screen marked and cropped after they were taken, and films of it.
 - [M] A screen that is shared also controlled from afar, by the portal for it and `libei`.
 - [S] The pointer told apart from a film, films in HDR, and those over `wlr-screencopy-v1` told of in the panel.
-- [S] The files that tell `xdg-desktop-portal` of VDE put in place. They are in `crates/vde-portal/data` and come with packaging.
+- [S] Programs begun with the session, those that ask for it and those one chooses.
+- [M] The small signs of programs, `StatusNotifierItem`, shown in the panel with their menus.
 - [S] Which parts the session starts, from the settings.
 
 ## 5. Logging in
@@ -79,7 +80,6 @@ seen answer sooner goes first.
 - [S] `vde-files`: the passwords of shares kept, once a keeper of secrets is spoken to.
 - [S] `vde-files`: Windows computers found on the network, which do not tell of themselves over mDNS.
 - [M] `vde-files`: shares over NFS and SFTP.
-- [S] A policy for polkit that lets who sits at the machine open shares without a password. It comes with packaging.
 - [S] `vde-settings`: the layouts of keyboards to choose from by name.
 - [S] Programs with GTK 3, which ask no portal, told whether VDE is dark or light.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.

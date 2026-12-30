@@ -1,3 +1,4 @@
+mod pack;
 mod run;
 mod task;
 mod vm;
@@ -40,6 +41,7 @@ fn done() -> Result<()> {
     match task {
         Task::Vm => vm::shown(&program),
         Task::VmTest => vm::tested(),
+        Task::Pack => pack::packed(program.first().map(String::as_str)),
         _ => Ok(()),
     }
 }

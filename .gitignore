@@ -1,2 +1,5 @@
 target
+packaging/pkg
+packaging/src
+packaging/*.pkg.tar*
 rustc-ice-*.txt

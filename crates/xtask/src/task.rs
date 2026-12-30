@@ -11,6 +11,8 @@ cargo xtask <task>
   vm      VDE in a window, in a virtual machine with this machine's GPU;
           `cargo xtask vm kwrite` opens a program in it
   vm-test a session in a virtual machine, its parts killed and its console switched
+  pack    every program built for good and put where a system wants it, below
+          `target/pack` or the folder named after it
   help    this list
 ";
 
@@ -23,6 +25,7 @@ pub enum Task {
     Test,
     Vm,
     VmTest,
+    Pack,
     Help,
 }
 
@@ -82,8 +85,22 @@ const BUILD: Step = Step {
     args: &["build", "--workspace", "--bins", "--examples"],
     needs: None,
 };
+const RELEASE: Step = Step {
+    name: "release",
+    program: "cargo",
+    args: &["build", "--workspace", "--bins", "--release", "--locked"],
+    needs: None,
+};
 
 impl Task {
+    const fn takes(self) -> usize {
+        match self {
+            Self::Vm => usize::MAX,
+            Self::Pack => 1,
+            _ => 0,
+        }
+    }
+
     pub const fn steps(self) -> &'static [Step] {
         match self {
             Self::Check => &[FORMAT_CHECK, AUDIT, LINT, TEST],
@@ -92,6 +109,7 @@ impl Task {
             Self::Lint => &[LINT],
             Self::Test => &[TEST],
             Self::Vm | Self::VmTest => &[BUILD],
+            Self::Pack => &[RELEASE],
             Self::Help => &[],
         }
     }
@@ -110,14 +128,15 @@ pub fn parsed(words: impl IntoIterator<Item = String>) -> Result<Asked> {
         "test" => Task::Test,
         "vm" => Task::Vm,
         "vm-test" => Task::VmTest,
+        "pack" => Task::Pack,
         "help" => Task::Help,
         _ => return Err(Error::UnknownTask { word: named }),
     };
 
     let program: Vec<String> = words.collect();
 
-    match program.first() {
-        Some(word) if task != Task::Vm => Err(Error::WordTooMany { word: word.clone() }),
+    match program.get(task.takes()) {
+        Some(word) => Err(Error::WordTooMany { word: word.clone() }),
         _ => Ok(Asked { task, program }),
     }
 }
@@ -133,14 +152,15 @@ mod tests {
     }
 
     #[test]
-    fn only_the_virtual_machine_takes_a_program() {
+    fn only_the_virtual_machine_takes_a_program_and_only_packing_a_folder() {
         let words = ["vm", "foot", "--log-level=info"].map(str::to_owned);
 
         assert_eq!(parsed(words).unwrap().program, ["foot", "--log-level=info"]);
-        assert!(matches!(
-            typed("vm-test foot"),
-            Err(Error::WordTooMany { .. })
-        ));
+        assert_eq!(typed("pack /tmp/vde").unwrap(), Task::Pack);
+
+        for line in ["vm-test foot", "pack one two"] {
+            assert!(matches!(typed(line), Err(Error::WordTooMany { .. })));
+        }
     }
 
     #[test]

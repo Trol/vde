@@ -11,6 +11,7 @@ const TOLD: [&str; 4] = [
 ];
 const SYSTEMD: &str = "org.freedesktop.systemd1";
 const SYSTEMD_AT: &str = "/org/freedesktop/systemd1";
+const SESSION: &str = "vde-session.target";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
 
 pub async fn told_to_what_the_bus_starts(bus: &Connection) -> zbus::Result<()> {
@@ -53,6 +54,17 @@ pub async fn told_to_what_the_bus_starts(bus: &Connection) -> zbus::Result<()> {
         &(ours,),
     )
     .await?;
+
+    let _ = bus
+        .call_method(
+            Some(SYSTEMD),
+            SYSTEMD_AT,
+            Some(MANAGER),
+            "StartUnit",
+            &(SESSION, "replace"),
+        )
+        .await;
+
     Ok(())
 }
 

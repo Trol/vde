@@ -7,7 +7,7 @@ and applications, drawn with Vulkan and written in Rust.
 > The compositor shows the windows and menus of programs, drawn by the GPU or in shared memory, and has
 > mouse, keyboard and clipboard. Of VDE's own programs `vde-files` and `vde-settings` open windows, and there
 > is a wallpaper, a panel with the open windows, sound, network, battery and a clock, a launcher and
-> notifications. Nobody can log in.
+> notifications. It is picked in the login screen of another desktop; its own lets nobody in yet.
 > [`docs/ROADMAP.md`](docs/ROADMAP.md) says what is open.
 
 - **One crash is one crash.** Every part of the shell is a process of its own under a small supervisor.
@@ -44,6 +44,17 @@ that draws with this machine's own AMD GPU. It needs QEMU with its SDL window an
 and KVM. The machine reads the files of this one as you do, writes none of them, and has no network.
 Ctrl+Alt+Backspace or closing the window ends it. OpenGL goes through Vulkan in there, since the driver for it
 cannot name its layouts of memory in a virtual machine.
+
+To have it as a desktop beside the one you have, picked in the login screen:
+
+```sh
+cd packaging
+makepkg -si
+```
+
+makes a package of it for Arch Linux and installs that. `pacman -R vde` takes all of it away again. Elsewhere
+`cargo xtask pack /some/folder` builds everything for good and lays it into that folder as a system wants it.
+What a session says of itself is in the journal or the log of the login screen.
 
 `vde-session`, started from a console of your own, lights the real screens. Ctrl+Alt+F1 to F12 go to another
 console, and Ctrl+Alt+Backspace ends it.

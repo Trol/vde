@@ -1,0 +1,28 @@
+pkgname=vde
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='A desktop environment: Wayland compositor, shell and applications, drawn with Vulkan'
+arch=('x86_64')
+license=('AGPL-3.0-or-later')
+depends=('gcc-libs' 'glibc' 'vulkan-driver' 'xkeyboard-config')
+makedepends=('cargo' 'shader-slang')
+optdepends=(
+  'pipewire: sound and the sharing of screens'
+  'networkmanager: networks'
+  'bluez: Bluetooth'
+  'polkit: folders of the system and shares'
+  'udisks2: drives'
+  'xdg-desktop-portal: questions of other programs'
+  'xdg-desktop-portal-gtk: what the portal of VDE leaves to others'
+)
+options=('!debug' '!lto' '!strip')
+
+build() {
+  cd "$startdir/.."
+  cargo build --workspace --bins --release --locked
+}
+
+package() {
+  cd "$startdir/.."
+  cargo xtask pack "$pkgdir"
+}

@@ -2,7 +2,7 @@ mod door;
 mod error;
 mod parts;
 
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 
 use vde_supervisor::{Ended, Supervisor};
 
@@ -25,8 +25,21 @@ fn done() -> Result<()> {
 
     tracing::info!(display = door.name(), "the session begins");
 
-    match Supervisor::new(parts)?.run()? {
+    let ended = Supervisor::new(parts)?.run();
+
+    what_belongs_to_it_ends();
+
+    match ended? {
         Ended::Asked | Ended::LoggedOut => Ok(()),
         Ended::GaveUp { part } => Err(Error::GaveUp { part }),
     }
+}
+
+fn what_belongs_to_it_ends() {
+    let _ = Command::new("systemctl")
+        .args(["--user", "--no-block", "stop", "vde-session.target"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }

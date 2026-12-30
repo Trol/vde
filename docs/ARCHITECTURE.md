@@ -379,6 +379,16 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **What fills a screen is shown as it is**, without being drawn again, where its colours are already written as the screen reads them and the plane
   can read it. Its program is told which layouts those are. A picture the plane refuses is drawn as any other.
 
+## Installed
+
+Every program lies in `/usr/lib/vde` beside the others, since they find each other there; only `vde-session` is on the path.
+`packaging` holds what the rest of a system reads: the entry of the login screen, that of the portal, the entries of the
+two applications, the policy and `vde-session.target`, by which services of the person that belong to a graphical session
+begin and end with it. `cargo xtask pack` puts all of that in place below a folder, and nothing else knows where it lies.
+
+Who sits at the machine opens a share without a password: `vde-helper` mounts it for that person alone, in a folder of
+theirs, without devices and without programs that gain rights. Work in the folders of the system asks for one.
+
 ## Dependencies
 
 Pure Rust, and few. What was chosen:
