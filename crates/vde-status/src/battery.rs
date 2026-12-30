@@ -19,10 +19,15 @@ pub struct Battery {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+enum Measure {
+    Energy { holds: f64, most: f64, flows: f64 },
+    Charge { holds: f64, most: f64, flows: f64 },
+    Share(f64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Cell {
-    holds: f64,
-    most: f64,
-    flows: f64,
+    measure: Measure,
     power: Power,
 }
 
@@ -61,9 +66,11 @@ impl Battery {
             .flatten()
             .filter_map(|supply| Cell::read(&supply.path()))
             .collect();
-        let sum = |of: fn(&Cell) -> f64| cells.iter().map(of).sum::<f64>();
 
-        let (holds, most) = (sum(|cell| cell.holds), sum(|cell| cell.most));
+        if cells.is_empty() {
+            return None;
+        }
+
         let is = |power| cells.iter().any(|cell| cell.power == power);
         let power = if is(Power::Fills) {
             Power::Fills
@@ -72,32 +79,85 @@ impl Battery {
         } else {
             Power::Rests
         };
+        let same = |part: fn(Measure) -> Option<(f64, f64, f64)>| {
+            cells.iter().map(|cell| part(cell.measure)).try_fold(
+                (0.0, 0.0, 0.0),
+                |(holds, most, flows), one| {
+                    let (one_holds, one_most, one_flows) = one?;
 
-        let goes = match power {
-            Power::Drains => holds,
-            Power::Fills => most - holds,
-            Power::Rests => 0.0,
+                    Some((holds + one_holds, most + one_most, flows + one_flows))
+                },
+            )
         };
-        let hours = goes / sum(|cell| cell.flows);
-
-        (most > 0.0).then(|| Self {
-            share: (holds / most).clamp(0.0, 1.0) as f32,
-            power,
-            lasts: (power != Power::Rests)
-                .then(|| Duration::try_from_secs_f64(hours * 3600.0).ok())
-                .flatten(),
+        let summed = same(|measure| match measure {
+            Measure::Energy { holds, most, flows } => Some((holds, most, flows)),
+            _ => None,
         })
+        .or_else(|| {
+            same(|measure| match measure {
+                Measure::Charge { holds, most, flows } => Some((holds, most, flows)),
+                _ => None,
+            })
+        });
+
+        match summed {
+            Some((holds, most, flows)) if holds.is_finite() && most.is_finite() && most > 0.0 => {
+                let share = (holds / most).clamp(0.0, 1.0);
+                let goes = match power {
+                    Power::Drains => holds,
+                    Power::Fills => most - holds,
+                    Power::Rests => 0.0,
+                };
+                let lasts =
+                    (power != Power::Rests && flows.is_finite() && flows > 0.0 && goes >= 0.0)
+                        .then(|| Duration::try_from_secs_f64((goes / flows) * 3600.0).ok())
+                        .flatten();
+
+                share.is_finite().then_some(Self {
+                    share: share as f32,
+                    power,
+                    lasts,
+                })
+            }
+
+            _ => {
+                let share = cells.iter().map(Cell::share).sum::<f64>() / cells.len() as f64;
+
+                share.is_finite().then_some(Self {
+                    share: share.clamp(0.0, 1.0) as f32,
+                    power,
+                    lasts: None,
+                })
+            }
+        }
     }
 }
 
 impl Cell {
+    fn share(&self) -> f64 {
+        match self.measure {
+            Measure::Energy { holds, most, .. } | Measure::Charge { holds, most, .. } => {
+                (holds / most).clamp(0.0, 1.0)
+            }
+
+            Measure::Share(share) => share.clamp(0.0, 1.0),
+        }
+    }
+
     fn read(supply: &Path) -> Option<Self> {
         let said = |name: &str| {
             fs::read_to_string(supply.join(name))
                 .ok()
                 .map(|said| said.trim().to_owned())
         };
-        let number = |name: &str| said(name)?.parse::<f64>().ok();
+        let number = |name: &str| {
+            said(name)?
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite())
+        };
+        let positive = |name: &str| number(name).filter(|value| *value > 0.0);
+        let at_least_zero = |name: &str| number(name).filter(|value| *value >= 0.0);
 
         if said("type")? != "Battery"
             || said("scope").is_some_and(|scope| scope == "Device")
@@ -106,24 +166,55 @@ impl Cell {
             return None;
         }
 
-        let volts = number("voltage_now").map_or(1.0, |microvolts| microvolts / 1e6);
-        let (holds, most) = number("energy_now")
-            .zip(number("energy_full"))
-            .or_else(|| {
-                let (holds, most) = number("charge_now").zip(number("charge_full"))?;
+        let volts = positive("voltage_now")
+            .or_else(|| positive("voltage_min_design"))
+            .map(|microvolts| microvolts / 1e6)
+            .filter(|volts| volts.is_finite() && *volts > 0.0);
+        let energy = at_least_zero("energy_now")
+            .zip(positive("energy_full"))
+            .map(|(holds, most)| {
+                let flows = number("power_now")
+                    .or_else(|| Some(number("current_now")? * volts?))
+                    .map(f64::abs)
+                    .filter(|flows| flows.is_finite())
+                    .unwrap_or(0.0);
 
-                Some((holds * volts, most * volts))
-            })
-            .or_else(|| Some((number("capacity")?, 100.0)))?;
-        let flows = number("power_now")
-            .or_else(|| Some(number("current_now")? * volts))
-            .unwrap_or(0.0)
-            .abs();
+                Measure::Energy { holds, most, flows }
+            });
+        let charge = || {
+            let (holds, most) = at_least_zero("charge_now").zip(positive("charge_full"))?;
+
+            if let Some(volts) = volts {
+                let (holds, most) = (holds * volts, most * volts);
+
+                if holds.is_finite() && most.is_finite() && most > 0.0 {
+                    let flows = number("power_now")
+                        .or_else(|| Some(number("current_now")? * volts))
+                        .map(f64::abs)
+                        .filter(|flows| flows.is_finite())
+                        .unwrap_or(0.0);
+
+                    return Some(Measure::Energy { holds, most, flows });
+                }
+            }
+
+            let flows = number("current_now")
+                .map(f64::abs)
+                .filter(|flows| flows.is_finite())
+                .unwrap_or(0.0);
+
+            Some(Measure::Charge { holds, most, flows })
+        };
+        let share = || {
+            Some(Measure::Share(
+                (number("capacity")? / 100.0).clamp(0.0, 1.0),
+            ))
+        };
+
+        let measure = energy.or_else(charge).or_else(share)?;
 
         Some(Self {
-            holds,
-            most,
-            flows,
+            measure,
             power: match said("status").as_deref() {
                 Some("Discharging") => Power::Drains,
                 Some("Charging") => Power::Fills,
@@ -266,5 +357,191 @@ mod tests {
                 lasts: None,
             })
         );
+    }
+
+    #[test]
+    fn a_battery_without_voltage_still_tells_its_share_and_time_left() {
+        let folder = Folder::new("no-voltage");
+
+        folder.supply(
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("charge_now", "2000000"),
+                ("charge_full", "4000000"),
+                ("current_now", "1000000"),
+            ],
+        );
+
+        assert_eq!(
+            Battery::within(&folder.0),
+            Some(Battery {
+                share: 0.5,
+                power: Power::Drains,
+                lasts: Some(Duration::from_hours(2)),
+            })
+        );
+    }
+
+    #[test]
+    fn a_zero_or_unreadable_voltage_does_not_lose_the_battery() {
+        let zero = Folder::new("zero-voltage");
+
+        zero.supply(
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("charge_now", "3000000"),
+                ("charge_full", "4000000"),
+                ("current_now", "1500000"),
+                ("voltage_now", "0"),
+            ],
+        );
+
+        assert_eq!(
+            Battery::within(&zero.0),
+            Some(Battery {
+                share: 0.75,
+                power: Power::Drains,
+                lasts: Some(Duration::from_hours(2)),
+            })
+        );
+
+        let unreadable = Folder::new("unreadable-voltage");
+
+        unreadable.supply(
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("status", "Charging"),
+                ("charge_now", "1000000"),
+                ("charge_full", "4000000"),
+                ("current_now", "1500000"),
+                ("voltage_now", "not-a-number"),
+            ],
+        );
+
+        assert_eq!(
+            Battery::within(&unreadable.0),
+            Some(Battery {
+                share: 0.25,
+                power: Power::Fills,
+                lasts: Some(Duration::from_hours(2)),
+            })
+        );
+    }
+
+    #[test]
+    fn a_pair_of_batteries_uses_design_voltage_or_compares_by_share() {
+        let with_design = Folder::new("pair-design");
+
+        with_design.supply(
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("status", "Not charging"),
+                ("energy_now", "10000000"),
+                ("energy_full", "20000000"),
+                ("power_now", "0"),
+            ],
+        );
+        with_design.supply(
+            "BAT1",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("charge_now", "2000000"),
+                ("charge_full", "2000000"),
+                ("current_now", "1500000"),
+                ("voltage_now", "0"),
+                ("voltage_min_design", "10000000"),
+            ],
+        );
+
+        assert_eq!(
+            Battery::within(&with_design.0),
+            Some(Battery {
+                share: 0.75,
+                power: Power::Drains,
+                lasts: Some(Duration::from_hours(2)),
+            })
+        );
+
+        let without_voltage = Folder::new("pair-mixed");
+
+        without_voltage.supply(
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("status", "Not charging"),
+                ("energy_now", "10000000"),
+                ("energy_full", "20000000"),
+                ("power_now", "0"),
+            ],
+        );
+        without_voltage.supply(
+            "BAT1",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("charge_now", "4000000"),
+                ("charge_full", "4000000"),
+                ("current_now", "1000000"),
+            ],
+        );
+
+        assert_eq!(
+            Battery::within(&without_voltage.0),
+            Some(Battery {
+                share: 0.75,
+                power: Power::Drains,
+                lasts: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_zero_charge_full_falls_to_capacity_and_bad_numbers_never_make_nan() {
+        let fallback = Folder::new("zero-full");
+
+        fallback.supply(
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("charge_now", "0"),
+                ("charge_full", "0"),
+                ("capacity", "65"),
+            ],
+        );
+
+        assert_eq!(
+            Battery::within(&fallback.0),
+            Some(Battery {
+                share: 0.65,
+                power: Power::Drains,
+                lasts: None,
+            })
+        );
+
+        let broken = Folder::new("broken-numbers");
+
+        broken.supply(
+            "BAT0",
+            &[
+                ("type", "Battery"),
+                ("status", "Discharging"),
+                ("energy_now", "NaN"),
+                ("energy_full", "inf"),
+                ("charge_now", "inf"),
+                ("charge_full", "NaN"),
+                ("current_now", "0"),
+                ("capacity", "NaN"),
+            ],
+        );
+
+        assert_eq!(Battery::within(&broken.0), None);
     }
 }
