@@ -1,54 +1,290 @@
 use std::{
-    cmp::Reverse,
+    cmp::{Ordering, Reverse},
+    collections::HashMap,
     ffi::OsString,
-    fs, io,
+    fs::{self, Metadata},
+    io,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
+use vde_programs::{FOLDER, Mimes};
+use vde_toolkit::config::{Files, Sorted};
+
 use crate::error::{Error, Result};
 
+const UNKNOWN: &str = "application/octet-stream";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub name: OsString,
+    pub shown: String,
+    pub kind: String,
+    pub size: u64,
+    pub changed: i64,
     pub is_folder: bool,
+    pub is_hidden: bool,
+    pub is_link: bool,
+    pub is_broken: bool,
+    sorted_as: Vec<Part>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Number(u128, usize),
+    Words(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Folder {
     pub path: PathBuf,
     pub entries: Vec<Entry>,
+    pub kinds: HashMap<String, String>,
+    pub space: Option<Space>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Space {
+    pub free: u64,
+    pub whole: u64,
+}
+
+impl Entry {
+    pub fn new(name: OsString, about: Option<&Metadata>, is_link: bool, mimes: &Mimes) -> Self {
+        const EXECUTABLE: u32 = 0o111;
+
+        let shown = name.to_string_lossy().into_owned();
+        let is_folder = about.is_some_and(Metadata::is_dir);
+        let can_be_run = about.is_some_and(|about| about.permissions().mode() & EXECUTABLE != 0);
+        let kind = if is_folder {
+            FOLDER
+        } else {
+            mimes.of_a_name(&shown).unwrap_or(if can_be_run {
+                "application/x-executable"
+            } else {
+                UNKNOWN
+            })
+        };
+
+        Self {
+            kind: kind.to_owned(),
+            size: about.map_or(0, Metadata::len),
+            changed: about.map_or(0, Metadata::mtime),
+            is_folder,
+            is_hidden: shown.starts_with('.') || shown.ends_with('~'),
+            is_link,
+            is_broken: about.is_none(),
+            sorted_as: parts_of(&shown),
+            shown,
+            name,
+        }
+    }
+
+    fn against(&self, other: &Self, by: &Files) -> Ordering {
+        let named = || self.sorted_as.cmp(&other.sorted_as);
+        let order = match by.sorted {
+            Sorted::Name => named(),
+            Sorted::Size => self.size.cmp(&other.size).then_with(named),
+            Sorted::Kind => self.kind.cmp(&other.kind).then_with(named),
+            Sorted::Changed => self.changed.cmp(&other.changed).then_with(named),
+        };
+        let order = if by.is_falling {
+            order.reverse()
+        } else {
+            order
+        };
+
+        if by.puts_folders_first {
+            Reverse(self.is_folder)
+                .cmp(&Reverse(other.is_folder))
+                .then(order)
+        } else {
+            order
+        }
+    }
 }
 
 impl Folder {
-    pub fn read(path: PathBuf) -> Result<Self> {
-        match entries_of(&path) {
-            Ok(entries) => Ok(Self { path, entries }),
+    pub fn read(path: PathBuf, mimes: &Mimes) -> Result<Self> {
+        match entries_of(&path, mimes) {
+            Ok(entries) => {
+                let mut kinds = HashMap::new();
+
+                for entry in &entries {
+                    if !kinds.contains_key(&entry.kind) {
+                        kinds.insert(entry.kind.clone(), mimes.name_of(&entry.kind));
+                    }
+                }
+
+                Ok(Self {
+                    space: space_at(&path),
+                    path,
+                    entries,
+                    kinds,
+                })
+            }
+
             Err(source) => Err(Error::Read { path, source }),
         }
     }
 
-    pub fn name(&self) -> String {
-        self.path
-            .file_name()
-            .unwrap_or(self.path.as_os_str())
-            .to_string_lossy()
-            .into_owned()
+    pub fn order(&self, by: &Files, sought: &str) -> Vec<usize> {
+        let sought = sought.to_lowercase();
+        let mut order: Vec<usize> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| by.shows_hidden || !entry.is_hidden)
+            .filter(|(_, entry)| sought.is_empty() || entry.shown.to_lowercase().contains(&sought))
+            .map(|(at, _)| at)
+            .collect();
+
+        order.sort_by(|one, other| self.entries[*one].against(&self.entries[*other], by));
+        order
     }
 }
 
-fn entries_of(path: &Path) -> io::Result<Vec<Entry>> {
-    let mut entries = fs::read_dir(path)?
+pub fn name_of(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn space_at(path: &Path) -> Option<Space> {
+    let about = rustix::fs::statvfs(path).ok()?;
+
+    Some(Space {
+        free: about.f_bavail * about.f_frsize,
+        whole: about.f_blocks * about.f_frsize,
+    })
+}
+
+fn entries_of(path: &Path, mimes: &Mimes) -> io::Result<Vec<Entry>> {
+    const MOST_LOOKED_INTO: usize = 400;
+
+    let is_made_up = ["/proc", "/sys", "/dev"]
+        .iter()
+        .any(|root| path.starts_with(root));
+    let mut looked_into = 0;
+    let entries = fs::read_dir(path)?
+        .flatten()
         .map(|entry| {
-            let entry = entry?;
+            let is_link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
+            let about = if is_link {
+                fs::metadata(entry.path())
+            } else {
+                entry.metadata()
+            };
 
-            Ok(Entry {
-                name: entry.file_name(),
-                is_folder: entry.path().is_dir(),
-            })
+            let about = about.ok();
+            let changed = about
+                .as_ref()
+                .or(entry.metadata().ok().as_ref())
+                .map(Metadata::mtime);
+            let mut found = Entry::new(entry.file_name(), about.as_ref(), is_link, mimes);
+            let holds_something = about.is_some_and(|about| about.is_file() && about.len() > 0);
+
+            if found.kind == UNKNOWN
+                && holds_something
+                && !is_made_up
+                && looked_into < MOST_LOOKED_INTO
+            {
+                looked_into += 1;
+                found.kind = mimes.of_a_file(&entry.path());
+            }
+
+            found.changed = changed.unwrap_or_default();
+            found
         })
-        .collect::<io::Result<Vec<_>>>()?;
-
-    entries.sort_by(|one, other| {
-        (Reverse(one.is_folder), &one.name).cmp(&(Reverse(other.is_folder), &other.name))
-    });
+        .collect();
 
     Ok(entries)
+}
+
+fn parts_of(name: &str) -> Vec<Part> {
+    let mut parts = Vec::new();
+    let mut rest = name.trim_start_matches('.');
+
+    while let Some(first) = rest.chars().next() {
+        let is_a_number = first.is_ascii_digit();
+        let end = rest
+            .find(|letter: char| letter.is_ascii_digit() != is_a_number)
+            .unwrap_or(rest.len());
+        let (part, after) = rest.split_at(end);
+
+        parts.push(match part.parse() {
+            Ok(number) if is_a_number => Part::Number(number, part.len()),
+            _ => Part::Words(part.to_lowercase()),
+        });
+        rest = after;
+    }
+
+    parts
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::HashMap, path::PathBuf};
+
+    use vde_programs::Mimes;
+    use vde_toolkit::config::{Files, Sorted};
+
+    use super::{Entry, Folder};
+
+    fn entry(name: &str, size: u64, is_folder: bool) -> Entry {
+        Entry {
+            size,
+            is_folder,
+            ..Entry::new(name.into(), None, false, &Mimes::default())
+        }
+    }
+
+    fn sorted(by: &Files, sought: &str) -> Vec<String> {
+        let folder = Folder {
+            path: PathBuf::from("/"),
+            entries: vec![
+                entry("file 10", 1, false),
+                entry("File 9", 5, false),
+                entry(".hidden", 2, false),
+                entry("zoo", 0, true),
+                entry("a", 9, false),
+            ],
+            kinds: HashMap::new(),
+            space: None,
+        };
+
+        folder
+            .order(by, sought)
+            .into_iter()
+            .map(|at| folder.entries[at].shown.clone())
+            .collect()
+    }
+
+    #[test]
+    fn numbers_in_names_are_sorted_as_numbers_and_folders_come_first() {
+        assert_eq!(
+            sorted(&Files::default(), ""),
+            ["zoo", "a", "File 9", "file 10"]
+        );
+        assert_eq!(
+            sorted(
+                &Files {
+                    sorted: Sorted::Size,
+                    is_falling: true,
+                    puts_folders_first: false,
+                    shows_hidden: true,
+                    ..Files::default()
+                },
+                ""
+            ),
+            ["a", "File 9", ".hidden", "file 10", "zoo"]
+        );
+    }
+
+    #[test]
+    fn what_is_sought_is_found_anywhere_in_a_name() {
+        assert_eq!(sorted(&Files::default(), "FILE"), ["File 9", "file 10"]);
+        assert_eq!(sorted(&Files::default(), "nothing"), Vec::<String>::new());
+    }
 }

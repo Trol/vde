@@ -12,6 +12,11 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("the favourites could not be kept")]
+    NotKept {
+        #[source]
+        source: io::Error,
+    },
     #[error(transparent)]
     Toolkit(#[from] vde_toolkit::Error),
 }

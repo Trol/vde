@@ -6,6 +6,7 @@ mod error;
 mod extent;
 mod face;
 mod page;
+mod picking;
 mod raised;
 mod sheets;
 mod stage;
@@ -23,10 +24,11 @@ pub use crate::{
     app::{App, Asking, Command, Place, Ready, TabAsked, run, run_on_every_screen},
     desk::{Desk, Post},
     element::{
-        Button, Cell, Drawn, Element, Item, Leaf, Many, Menus, Pen, Setting, Sign, Text, Tile,
-        Tone, Turned, Typing, Way,
+        Button, Cell, Column, Crumb, Drawn, Element, Head, Item, Leaf, Line, Many, Menus, Pen,
+        Setting, Sign, Text, Tile, Tone, Turned, Typing, Way,
     },
     error::{Error, Result},
     extent::Extent,
+    picking::{Chosen, Pick, Picks},
     starting::said_to_a_new_program,
 };

@@ -218,7 +218,7 @@ impl<A: App> Face<A> {
     }
 
     fn drag(&mut self, holding: Holding, now: Instant) {
-        let Some((x, _)) = self.pointed else {
+        let Some((x, y)) = self.pointed else {
             return;
         };
 
@@ -252,7 +252,8 @@ impl<A: App> Face<A> {
                 }
             }
 
-            Holding::Target(_) | Holding::Part(_) => {}
+            Holding::Band(band) => self.stretch(band, (x, y), now),
+            Holding::Target(_) | Holding::Part(_) | Holding::Item { .. } => {}
         }
 
         self.is_stale = true;
@@ -507,6 +508,14 @@ impl<A: App> Face<A> {
         };
 
         match (button, &target.deed) {
+            (_, Deed::Pick { list, at }) => {
+                let item = (who, *list, *at);
+
+                self.press_an_item(item, button, (x, y), is_again, now);
+            }
+
+            (_, Deed::Picks(_)) => self.press_a_list(who, button, (x, y), now),
+
             (PointerButton::Right, _) => {
                 self.focused = Some(who);
                 self.open_the_menu(who, (x, y), false);
@@ -597,6 +606,8 @@ impl<A: App> Face<A> {
                 _ => {}
             },
 
+            Some(Holding::Item { list, at }) => self.let_go_of_an_item(list, at, now),
+
             Some(Holding::PanelSlider) => {
                 let asked = self.with_the_panel(Panel::let_go);
 
@@ -620,7 +631,7 @@ impl<A: App> Face<A> {
 
             Some(Deed::Raise(leaf)) => {
                 if let Some(rect) = self.page.of(who).map(|target| target.rect) {
-                    self.raise_a_leaf(leaf, who, self.beside(rect));
+                    self.raise_a_leaf(leaf, who, Some(self.beside(rect)));
                 }
             }
 
@@ -678,7 +689,7 @@ impl<A: App> Face<A> {
 
         match self.page.at(inner_x, inner_y).map(|target| &target.deed) {
             Some(Deed::Type { .. }) => PointerShape::Text,
-            Some(Deed::Nothing) | None => PointerShape::Arrow,
+            Some(Deed::Nothing | Deed::Pick { .. } | Deed::Picks(_)) | None => PointerShape::Arrow,
             Some(_) => PointerShape::Hand,
         }
     }

@@ -1,0 +1,84 @@
+use jiff::{Timestamp, ZonedDateTime};
+
+pub fn sized(bytes: u64) -> String {
+    const UNITS: [&str; 6] = ["B", "kB", "MB", "GB", "TB", "PB"];
+
+    let mut left = bytes as f64;
+    let mut unit = 0;
+
+    while left >= 999.5 && unit + 1 < UNITS.len() {
+        left /= 1000.0;
+        unit += 1;
+    }
+
+    if unit > 0 && left < 9.95 {
+        format!("{left:.1} {}", UNITS[unit])
+    } else {
+        format!("{left:.0} {}", UNITS[unit])
+    }
+}
+
+pub fn counted(items: usize) -> String {
+    match items {
+        0 => "Empty".to_owned(),
+        1 => "1 item".to_owned(),
+        items => format!("{items} items"),
+    }
+}
+
+pub fn when(second: i64, now: &ZonedDateTime) -> String {
+    let Ok(then) = Timestamp::from_second(second) else {
+        return String::new();
+    };
+    let then = then.to_zoned_datetime(now.time_zone().clone());
+
+    if then.date() == now.date() {
+        then.strftime("Today %H:%M")
+    } else if Some(then.date()) == now.date().yesterday().ok() {
+        then.strftime("Yesterday %H:%M")
+    } else if then.year() == now.year() {
+        then.strftime("%-d %b %H:%M")
+    } else {
+        then.strftime("%-d %b %Y")
+    }
+    .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::{civil::date, tz::TimeZone};
+
+    use super::{sized, when};
+
+    #[test]
+    fn a_size_is_told_with_two_or_three_digits() {
+        for (bytes, told) in [
+            (0, "0 B"),
+            (999, "999 B"),
+            (1000, "1.0 kB"),
+            (9_960, "10 kB"),
+            (999_600, "1.0 MB"),
+            (123_456_789, "123 MB"),
+            (4_000_000_000_000, "4.0 TB"),
+        ] {
+            assert_eq!(sized(bytes), told);
+        }
+    }
+
+    #[test]
+    fn a_time_is_told_as_near_as_it_is() {
+        let at = |year, month, day| {
+            date(year, month, day)
+                .at(14, 3, 0, 0)
+                .to_zoned_datetime(TimeZone::UTC)
+                .unwrap()
+        };
+        let now = at(2026, 3, 5);
+        let told = |then: jiff::ZonedDateTime| when(then.timestamp().as_second(), &now);
+
+        assert_eq!(told(at(2026, 3, 5)), "Today 14:03");
+        assert_eq!(told(at(2026, 3, 4)), "Yesterday 14:03");
+        assert_eq!(told(at(2026, 1, 9)), "9 Jan 14:03");
+        assert_eq!(told(at(2024, 12, 9)), "9 Dec 2024");
+    }
+}

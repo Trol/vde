@@ -6,8 +6,8 @@ mod written;
 pub use crate::{
     error::{Error, Result},
     settings::{
-        Arranged, Buttons, Corner, Icons, Keyboard, Notifications, Opens, Panel, Part, Pointer,
-        Screen, Settings, Start, Text, VERSION, Wallpaper,
+        Arranged, Buttons, Corner, Files, Icons, Keyboard, Notifications, Opens, Panel, Part,
+        Pointer, Screen, Settings, Sorted, Start, Text, VERSION, Wallpaper,
     },
     watch::Watch,
 };

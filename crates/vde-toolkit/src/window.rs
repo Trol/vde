@@ -357,6 +357,7 @@ impl<A: App> Window<A> {
 
             Event::Touch(touched) => self.touched(touched, now),
             Event::Key(event) => self.face.typed(&event, now),
+            Event::Held(held) => self.face.holds(held),
             Event::Composing { text } => self.face.compose(text),
             Event::Committed { text } => self.face.insert(&text, now),
 

@@ -8,6 +8,7 @@ use crate::{
     command::found,
     entry::{Entry, Group, Kind, Person},
     folders::{of_data, said},
+    mimes::FOLDER,
 };
 
 pub fn all() -> Vec<Entry> {
@@ -85,6 +86,11 @@ fn beside_this_program() -> impl Iterator<Item = Entry> {
             folder: None,
             needs: None,
             is_in_a_terminal: false,
+            opens: if kind == Kind::Files {
+                vec![FOLDER.to_owned()]
+            } else {
+                Vec::new()
+            },
         })
 }
 

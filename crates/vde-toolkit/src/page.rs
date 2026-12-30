@@ -2,13 +2,17 @@ use std::collections::HashMap;
 
 use vde_core::Rgb;
 use vde_widgets::{
-    Glider, Ink, Measure, Number, Rect, Size, Sketch, Style, TextField, draw_choice, draw_field,
-    draw_slider, draw_switch, mixed, named, options_in, track_of,
+    Glider, Icon, Ink, Measure, Number, Rect, Size, Sketch, Style, TextField, draw_choice,
+    draw_field, draw_slider, draw_switch, mixed, named, options_in, track_of,
 };
 
-use crate::element::{
-    Button, Cell, Drawn, Element, Item, Many, Menus, Setting, Sign, Text, Tile, Tone, Turned,
-    Typing, Way,
+use crate::{
+    element::{
+        Button, Cell, Crumb, Drawn, Element, Head, Item, Line, Many, Menus, Setting, Sign, Text,
+        Tile, Tone, Turned, Typing, Way,
+    },
+    face::Band,
+    picking::Listed,
 };
 
 pub const AROUND: f32 = 16.0;
@@ -16,6 +20,7 @@ const BETWEEN: f32 = 10.0;
 const PROGRESS: f32 = 6.0;
 const BETWEEN_ITEMS: f32 = 2.0;
 const ROW: f32 = 34.0;
+const LINE: f32 = 30.0;
 const TOLD_ROW: f32 = 50.0;
 const CONTROL: f32 = 28.0;
 const ICON: f32 = 14.0;
@@ -39,6 +44,7 @@ pub struct Look<'a> {
     pub held: Option<u64>,
     pub fields: &'a Fields,
     pub regions: &'a Regions,
+    pub band: Option<Band>,
 }
 
 #[derive(Clone)]
@@ -60,6 +66,11 @@ pub enum Deed<M> {
         is_secret: bool,
         typed: Turned<M, String>,
         entered: Option<M>,
+    },
+    Picks(Listed<M>),
+    Pick {
+        list: u64,
+        at: usize,
     },
     OpenTheMenu,
     Raise(&'static str),
@@ -99,6 +110,7 @@ struct Pen<'a, 'b, M> {
     view: Rect,
     behind: Rgb,
     raises: Option<&'static str>,
+    picks: Option<(u64, usize)>,
     region: Option<usize>,
     regions: Vec<Region>,
     targets: Vec<Target<M>>,
@@ -149,6 +161,7 @@ impl<M: Clone> Page<M> {
             view,
             behind,
             raises: None,
+            picks: None,
             region: None,
             regions: Vec::new(),
             targets: Vec::new(),
@@ -212,7 +225,7 @@ impl<M: Clone> Page<M> {
         let reached: Vec<u64> = self
             .targets
             .iter()
-            .filter(|target| !matches!(target.deed, Deed::Nothing))
+            .filter(|target| !matches!(target.deed, Deed::Nothing | Deed::Pick { .. }))
             .map(|target| target.who)
             .collect();
         let last = reached.len().checked_sub(1)?;
@@ -227,16 +240,45 @@ impl<M: Clone> Page<M> {
         Some(reached[next])
     }
 
+    pub fn lists(&self) -> Vec<(u64, Listed<M>)> {
+        self.targets
+            .iter()
+            .filter_map(|target| match &target.deed {
+                Deed::Picks(listed) => Some((target.who, listed.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn only_list(&self) -> Option<u64> {
+        match self.lists().as_slice() {
+            [(who, _)] => Some(*who),
+            _ => None,
+        }
+    }
+
+    pub fn item_of(&self, list: u64, at: usize) -> Option<u64> {
+        self.targets
+            .iter()
+            .find(|target| {
+                matches!(target.deed, Deed::Pick { list: of, at: place } if of == list && place == at)
+            })
+            .map(|target| target.who)
+    }
+
     pub fn scrolled_to_show(&self, who: u64, margin: f32) -> f32 {
+        self.of(who).map_or(self.scrolled, |target| {
+            self.scrolled_to(who, target.rect, margin)
+        })
+    }
+
+    pub fn scrolled_to(&self, who: u64, rect: Rect, margin: f32) -> f32 {
         let (view, scrolled, most) = match self.region_of(who) {
             Some(region) => (region.view, region.scrolled, region.most),
             None => (self.view, self.scrolled, self.most),
         };
-        let Some(target) = self.of(who) else {
-            return scrolled;
-        };
-        let above = view.y + margin - target.rect.y;
-        let below = target.rect.bottom() + margin - view.bottom();
+        let above = view.y + margin - rect.y;
+        let below = rect.bottom() + margin - view.bottom();
 
         let wanted = if above > 0.0 {
             scrolled - above
@@ -265,6 +307,11 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Sign(sign) => self.draw_sign(sign, rect, who),
             Element::Cell(cell) => self.draw_cell(cell, rect, who),
             Element::Many(many) => self.draw_many(many, rect, who),
+            Element::Line(line) => self.draw_line(line, rect, who),
+            Element::Heads(heads) => self.draw_the_heads(heads, rect, who),
+            Element::Crumbs(crumbs, rest) => {
+                self.draw_the_crumbs(crumbs, rest.as_ref(), rect, who);
+            }
             Element::Scrolled(key, inner) => self.draw_scrolled(key, inner, rect, who),
 
             Element::Setting {
@@ -418,6 +465,10 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 
     fn deed_of(&self, means: Option<&M>, menu: Option<&Menus<M>>) -> Deed<M> {
+        if let Some((list, at)) = self.picks {
+            return Deed::Pick { list, at };
+        }
+
         match (self.raises, means, menu) {
             (Some(leaf), ..) => Deed::Raise(leaf),
             (None, Some(means), _) => Deed::Say(means.clone()),
@@ -466,6 +517,27 @@ impl<M: Clone> Pen<'_, '_, M> {
         let first = ((self.view.y - rect.y) / step).floor().max(1.0) as usize - 1;
         let last = ((self.view.bottom() - rect.y) / step).ceil().max(0.0) as usize + 1;
 
+        if let Some(picks) = &many.picks {
+            let listed = Listed {
+                rect,
+                count: many.count,
+                columns,
+                step: (wide + between, step),
+                size: (wide.floor(), tall),
+                picks: picks.clone(),
+            };
+            let top = rect.y.max(self.view.y);
+            let whole = Rect {
+                y: top,
+                height: (self.view.bottom() - top).max(0.0),
+                ..rect
+            };
+
+            self.target(who, whole, Deed::Picks(listed), picks.menu.clone());
+        }
+
+        let outer = self.picks;
+
         for place in first * columns..many.count.min(last * columns) {
             let cell = Rect::new(
                 (rect.x + (place % columns) as f32 * (wide + between)).round(),
@@ -474,13 +546,235 @@ impl<M: Clone> Pen<'_, '_, M> {
                 tall,
             );
 
+            self.picks = many.picks.as_ref().map(|_| (who, place)).or(outer);
             self.draw(&(many.made)(place), cell, named((who, place)));
+        }
+
+        self.picks = outer;
+
+        if let Some(band) = self.look.band.filter(|band| band.list == who)
+            && let Some(shown) = band.shown()
+        {
+            let accent = self.on.wear.accent;
+            let (radius, thin) = (self.on.of(3.0), self.on.thin());
+            let shown = shown.moved(rect.x, rect.y);
+
+            self.on.faded(shown, accent, 0.16, radius);
+            self.on.border(shown, accent, radius, thin);
+        }
+    }
+
+    fn draw_line(&mut self, line: &Line<M>, rect: Rect, who: u64) {
+        let deed = self.deed_of(line.means.as_ref(), line.menu.as_ref());
+
+        if self.is_seen(rect) {
+            let wear = *self.on.wear;
+            let radius = self.on.of(RADIUS);
+            let is_pointed = !matches!(deed, Deed::Nothing) && self.is_pointed(rect);
+            let over = mixed(self.behind, wear.raised, 0.8);
+            let chosen = mixed(self.behind, wear.accent, 0.18);
+            let behind = match (line.is_chosen, is_pointed) {
+                (true, _) => chosen,
+                (false, true) => over,
+                (false, false) => self.behind,
+            };
+
+            if line.is_chosen {
+                self.on.fill(rect, chosen, radius);
+            }
+
+            self.on.glow(
+                ("line", who),
+                rect,
+                over,
+                radius,
+                is_pointed && !line.is_chosen,
+            );
+
+            let aside = self.on.of(ASIDE);
+            let side = self.on.of(PICTURE);
+            let picture = Rect {
+                x: rect.x + aside,
+                width: side,
+                ..rect
+            };
+
+            if let Some(drawn) = &line.picture {
+                self.on.picture(picture.centered(side, side), drawn);
+            } else {
+                self.on
+                    .icon_within(picture, ICON, line.icon, wear.accent_ink, behind);
+            }
+
+            let mut right = rect.right() - aside;
+
+            for column in line.columns.iter().rev() {
+                let wide = self.on.of(column.wide);
+                let told = Rect {
+                    x: right - wide,
+                    width: (wide - aside).max(0.0),
+                    ..rect
+                };
+
+                self.on
+                    .left(told, &column.text, Ink::of(wear.faint, behind).small());
+                right -= wide;
+            }
+
+            let left = picture.right() + aside * 0.7;
+            let name = Rect {
+                x: left,
+                width: (right - left - aside).max(0.0),
+                ..rect
+            };
+            let ink = Ink::of(self.colour_of(line.tone), behind);
+
+            self.on.left(name, &line.text, ink);
+            self.ring(who, rect);
+        }
+
+        self.target(who, rect, deed, line.menu.clone());
+    }
+
+    fn draw_the_heads(&mut self, heads: &[Head<M>], rect: Rect, who: u64) {
+        let wear = *self.on.wear;
+        let aside = self.on.of(ASIDE);
+        let radius = self.on.of(RADIUS);
+        let mut right = rect.right() - aside;
+
+        for (place, head) in heads.iter().enumerate().rev() {
+            let who = named((who, place));
+            let wide = head
+                .wide
+                .map_or(right - rect.x - aside, |wide| self.on.of(wide));
+            let part = Rect {
+                x: right - wide,
+                width: wide,
+                ..rect
+            };
+            let around = Rect {
+                x: part.x - aside * 0.5,
+                ..part
+            };
+            let is_pointed = self.is_pointed(around);
+            let behind = if is_pointed { wear.raised } else { self.behind };
+            let ink = Ink::of(wear.faint, behind).small();
+
+            self.on
+                .glow(("head", who), around, wear.raised, radius, is_pointed);
+
+            let written = self
+                .on
+                .left(part, &head.text, ink.bold_if(head.is_falling.is_some()));
+
+            if let Some(is_falling) = head.is_falling {
+                let icon = if is_falling { Icon::Down } else { Icon::Up };
+                let mark = Rect {
+                    x: part.x + written + self.on.of(5.0),
+                    width: self.on.of(10.0),
+                    ..part
+                };
+
+                self.on.icon_within(mark, 9.0, icon, wear.faint, behind);
+            }
+
+            self.target(who, around, Deed::Say(head.means.clone()), None);
+            self.ring(who, around);
+            right -= wide;
+        }
+    }
+
+    fn draw_the_crumbs(&mut self, crumbs: &[Crumb<M>], rest: Option<&M>, rect: Rect, who: u64) {
+        const APART: f32 = 12.0;
+
+        let wear = *self.on.wear;
+        let radius = self.on.of(RADIUS);
+        let (aside, apart) = (self.on.of(ASIDE_IN_A_SIGN), self.on.of(APART));
+        let edge = self.on.of(3.0);
+        let room = rect.width - 2.0 * edge;
+        let last = crumbs.len().saturating_sub(1);
+        let wides: Vec<f32> = crumbs
+            .iter()
+            .enumerate()
+            .map(|(place, crumb)| {
+                let is_bold = place == last;
+                let written = self
+                    .on
+                    .measure
+                    .width_as(Size::default(), is_bold, &crumb.text);
+
+                written.ceil() + 2.0 * aside
+            })
+            .collect();
+        let mut first = last;
+        let mut wide = wides.last().copied().unwrap_or_default();
+
+        while first > 0 && wide + wides[first - 1] + apart <= room - apart {
+            first -= 1;
+            wide += wides[first] + apart;
+        }
+
+        self.on.fill(rect, wear.raised, radius);
+
+        if let Some(rest) = rest {
+            self.target(who, rect, Deed::Say(rest.clone()), None);
+        }
+
+        let mut left = rect.x + edge;
+
+        for (place, crumb) in crumbs.iter().enumerate().skip(first) {
+            if place > 0 {
+                let between = Rect {
+                    x: left,
+                    width: apart,
+                    ..rect
+                };
+
+                self.on
+                    .icon_within(between, 8.0, Icon::Right, wear.dim, wear.raised);
+                left += apart;
+            }
+
+            let who = named((who, "crumb", place));
+            let around = Rect::new(
+                left,
+                rect.y + edge,
+                wides[place].min(rect.right() - edge - left).max(0.0),
+                rect.height - 2.0 * edge,
+            );
+            let text = Rect {
+                x: around.x + aside,
+                width: (around.width - 2.0 * aside).max(0.0),
+                ..around
+            };
+            let is_pointed = self.is_pointed(around);
+            let behind = if is_pointed { wear.lifted } else { wear.raised };
+            let ink = if place == last { wear.text } else { wear.faint };
+
+            self.on.glow(
+                ("crumb", who),
+                around,
+                wear.lifted,
+                radius - edge / 2.0,
+                is_pointed,
+            );
+            self.on.left(
+                text,
+                &crumb.text,
+                Ink::of(ink, behind).bold_if(place == last),
+            );
+            self.target(
+                who,
+                around,
+                Deed::Say(crumb.means.clone()),
+                crumb.menu.clone(),
+            );
+            self.ring(who, around);
+            left = around.right();
         }
     }
 
     fn draw_cell(&mut self, cell: &Cell<M>, rect: Rect, who: u64) {
-        const MOST_LINES: usize = 2;
-
         let wear = *self.on.wear;
         let radius = self.on.of(RADIUS);
         let deed = self.deed_of(cell.means.as_ref(), cell.menu.as_ref());
@@ -520,14 +814,13 @@ impl<M: Clone> Pen<'_, '_, M> {
             let height = line_height(Size::Small, self.on.measure);
             let aside = self.on.of(BEFORE_THE_TEXT);
             let ink = Ink::of(self.colour_of(cell.tone), behind).small();
-            let lines = self.on.measure.wrapped(
-                Size::Small,
+            let (first, second) = in_two_lines(
                 &cell.name,
                 (rect.width - 2.0 * aside).max(1.0),
-                MOST_LINES,
+                self.on.measure,
             );
 
-            for (place, line) in lines.iter().enumerate() {
+            for (place, line) in [first, second].into_iter().enumerate() {
                 let row = Rect::new(
                     rect.x + aside,
                     picture.bottom() + self.on.of(BEFORE_THE_TEXT) + height * place as f32,
@@ -1031,6 +1324,34 @@ impl<M: Clone> Pen<'_, '_, M> {
     }
 }
 
+fn in_two_lines<'a>(name: &'a str, width: f32, measure: &Measure) -> (&'a str, &'a str) {
+    const PARTS: [char; 5] = [' ', '-', '_', '.', ','];
+
+    if measure.width_in(Size::Small, name) <= width {
+        return (name, "");
+    }
+
+    let most = measure
+        .start_that_fits(Size::Small, false, name, width)
+        .len();
+    let after_a_part = name
+        .char_indices()
+        .filter(|(at, letter)| *at > 0 && PARTS.contains(letter))
+        .map(|(at, letter)| {
+            if letter == '.' {
+                at
+            } else {
+                at + letter.len_utf8()
+            }
+        })
+        .take_while(|at| *at <= most)
+        .last()
+        .filter(|at| *at * 5 >= most * 2);
+    let (first, second) = name.split_at(after_a_part.unwrap_or(most));
+
+    (first.trim_end(), second.trim_start())
+}
+
 fn line_height(size: Size, measure: &Measure) -> f32 {
     measure.letters(size).height + measure.of(4.0)
 }
@@ -1117,6 +1438,9 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
 
         Element::Prose(_)
         | Element::Item(_)
+        | Element::Line(_)
+        | Element::Heads(_)
+        | Element::Crumbs(..)
         | Element::Many(_)
         | Element::Middle(_)
         | Element::Setting { .. }
@@ -1157,6 +1481,8 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
             row(CONTROL)
         }
         Element::Item(_) => row(ROW),
+        Element::Line(_) => row(LINE),
+        Element::Heads(_) | Element::Crumbs(..) => row(CONTROL),
         Element::Setting { about, .. } if about.is_empty() => row(ROW),
         Element::Setting { .. } => row(TOLD_ROW),
         Element::Drawn(Drawn { tall, .. }) => measure.of(*tall),
@@ -1372,9 +1698,9 @@ mod tests {
     use std::collections::HashMap;
 
     use vde_theme::{Appearance, Theme, Wear};
-    use vde_widgets::{Icon, Measure, Rect, Sketch};
+    use vde_widgets::{Icon, Measure, Rect, Size, Sketch};
 
-    use super::{Deed, Look, Page};
+    use super::{Deed, Look, Page, in_two_lines};
     use crate::element::{Element, Item, Tone};
 
     const VIEW: Rect = Rect::new(0.0, 40.0, 400.0, 200.0);
@@ -1397,6 +1723,7 @@ mod tests {
                 held: None,
                 fields: &HashMap::new(),
                 regions: &HashMap::new(),
+                band: None,
             },
             &mut sketch,
         )
@@ -1483,6 +1810,18 @@ mod tests {
         assert_eq!(page.beside(first, 1), Some(page.targets[1].who));
         assert_eq!(page.scrolled_to_show(last, 16.0), page.most);
         assert_eq!(page.scrolled_to_show(page.targets[1].who, 16.0), 0.0);
+    }
+
+    #[test]
+    fn a_long_name_is_broken_after_one_of_its_parts() {
+        let measure = Measure::like(1.0, 8.0, 17.0);
+        let width = measure.width_in(Size::Small, "0123456789");
+        let broken = |name| in_two_lines(name, width, &measure);
+
+        assert_eq!(broken("short"), ("short", ""));
+        assert_eq!(broken("a picture.png"), ("a picture", ".png"));
+        assert_eq!(broken("holiday-2026.jpg"), ("holiday-", "2026.jpg"));
+        assert_eq!(broken("a-verylongnamehere"), ("a-verylong", "namehere"));
     }
 
     #[test]

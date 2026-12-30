@@ -1,5 +1,6 @@
 use std::{
     env,
+    ffi::OsString,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -13,7 +14,19 @@ use crate::{
 };
 
 pub fn start(entry: &Entry, environment: &[(&str, String)]) -> Result<()> {
-    let mut child = begun(entry, environment)?;
+    open(entry, &[], environment)
+}
+
+pub fn open(entry: &Entry, files: &[PathBuf], environment: &[(&str, String)]) -> Result<()> {
+    let takes_one_at_a_time = !entry.command.contains("%F") && !entry.command.contains("%U");
+
+    if files.len() > 1 && takes_one_at_a_time {
+        return files
+            .iter()
+            .try_for_each(|file| open(entry, std::slice::from_ref(file), environment));
+    }
+
+    let mut child = begun(entry, files, environment)?;
     let id = entry.id.clone();
 
     thread::spawn(move || {
@@ -23,9 +36,9 @@ pub fn start(entry: &Entry, environment: &[(&str, String)]) -> Result<()> {
     Ok(())
 }
 
-fn begun(entry: &Entry, environment: &[(&str, String)]) -> Result<Child> {
+fn begun(entry: &Entry, files: &[PathBuf], environment: &[(&str, String)]) -> Result<Child> {
     let name = || entry.name.clone();
-    let mut words = words_of(&entry.command, &entry.name);
+    let mut words = words_of(&entry.command, &entry.name, files);
 
     if words.is_empty() {
         return Err(Error::NothingToStart { name: name() });
@@ -34,7 +47,7 @@ fn begun(entry: &Entry, environment: &[(&str, String)]) -> Result<Child> {
     if entry.is_in_a_terminal {
         let terminal = terminal().ok_or_else(|| Error::NoTerminal { name: name() })?;
 
-        words.splice(0..0, terminal);
+        words.splice(0..0, terminal.into_iter().map(OsString::from));
     }
 
     let mut command = Command::new(&words[0]);
@@ -90,8 +103,8 @@ fn folder_for(entry: &Entry) -> Option<PathBuf> {
         .filter(|folder: &PathBuf| Path::is_dir(folder))
 }
 
-fn words_of(command: &str, name: &str) -> Vec<String> {
-    let mut words = Vec::new();
+fn words_of(command: &str, name: &str, files: &[PathBuf]) -> Vec<OsString> {
+    let mut words: Vec<OsString> = Vec::new();
     let mut word: Option<String> = None;
     let mut is_quoted = false;
     let mut letters = command.chars();
@@ -104,11 +117,13 @@ fn words_of(command: &str, name: &str) -> Vec<String> {
             }
 
             '\\' if is_quoted => word.get_or_insert_default().extend(letters.next()),
-            ' ' | '\t' | '\n' if !is_quoted => words.extend(word.take()),
+            ' ' | '\t' | '\n' if !is_quoted => words.extend(word.take().map(OsString::from)),
 
             '%' if !is_quoted => match letters.next() {
                 Some('%') => word.get_or_insert_default().push('%'),
                 Some('c') => word.get_or_insert_default().push_str(name),
+                Some('f' | 'u') => words.extend(files.first().map(OsString::from)),
+                Some('F' | 'U') => words.extend(files.iter().map(OsString::from)),
                 _ => {}
             },
 
@@ -116,12 +131,14 @@ fn words_of(command: &str, name: &str) -> Vec<String> {
         }
     }
 
-    words.extend(word);
+    words.extend(word.map(OsString::from));
     words
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::{begun, found, words_of};
     use crate::{
         entry::{Entry, Group, Kind},
@@ -141,6 +158,7 @@ mod tests {
             folder: None,
             needs: None,
             is_in_a_terminal: false,
+            opens: Vec::new(),
         }
     }
 
@@ -157,25 +175,33 @@ mod tests {
             ("%U", vec![]),
             ("", vec![]),
         ] {
-            assert_eq!(words_of(command, "A B"), words, "{command}");
+            assert_eq!(words_of(command, "A B", &[]), words, "{command}");
         }
+
+        let files = ["/a b", "/c"].map(PathBuf::from);
+
+        assert_eq!(
+            words_of("editor %F -n", "", &files),
+            ["editor", "/a b", "/c", "-n"]
+        );
+        assert_eq!(words_of("editor %u", "", &files), ["editor", "/a b"]);
     }
 
     #[test]
     fn a_program_that_is_there_starts_and_one_that_is_not_says_so() {
         assert!(
-            begun(&entry("true %U"), &[])
+            begun(&entry("true %U"), &[], &[])
                 .unwrap()
                 .wait()
                 .unwrap()
                 .success()
         );
         assert!(matches!(
-            begun(&entry("/no/such/program"), &[]),
+            begun(&entry("/no/such/program"), &[], &[]),
             Err(Error::NotStarted { .. })
         ));
         assert!(matches!(
-            begun(&entry("%U"), &[]),
+            begun(&entry("%U"), &[], &[]),
             Err(Error::NothingToStart { .. })
         ));
     }

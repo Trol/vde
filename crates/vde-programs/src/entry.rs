@@ -38,6 +38,7 @@ pub struct Entry {
     pub folder: Option<String>,
     pub needs: Option<String>,
     pub is_in_a_terminal: bool,
+    pub opens: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -115,6 +116,7 @@ impl Entry {
             folder: plain("Path").filter(|folder| !folder.is_empty()),
             needs: plain("TryExec"),
             is_in_a_terminal: is_so("Terminal"),
+            opens: listed(said.get("MimeType").copied().unwrap_or_default(), ';'),
         })
     }
 }
@@ -254,6 +256,7 @@ Exec=editor %F
 Icon=accessories-editor
 Categories=Utility;TextEditor;
 Path=/srv
+MimeType=text/plain;
 
 [Desktop Action new]
 Name=New Window
@@ -290,6 +293,7 @@ Exec=editor --new
                 folder: Some("/srv".to_owned()),
                 needs: None,
                 is_in_a_terminal: false,
+                opens: vec!["text/plain".to_owned()],
             }
         );
     }

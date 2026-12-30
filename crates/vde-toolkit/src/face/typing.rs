@@ -25,7 +25,7 @@ impl<A: App> Face<A> {
             let asked = self.with_the_panel(|panel, around| panel.typed(event, around));
 
             self.do_what_is_asked(asked, now);
-        } else if !self.type_in_a_field(event, now) {
+        } else if !self.type_in_a_field(event, now) && !self.walk_through_a_list(event, now) {
             self.walk(event, now);
         }
     }
@@ -74,6 +74,10 @@ impl<A: App> Face<A> {
             return false;
         }
 
+        if self.is_typing_in_a_field() && is_for_a_field(event) {
+            return false;
+        }
+
         let struck = self
             .app
             .commands()
@@ -93,6 +97,12 @@ impl<A: App> Face<A> {
         }
 
         false
+    }
+
+    pub(super) fn is_typing_in_a_field(&self) -> bool {
+        let deed = self.focused.and_then(|who| self.deed(who));
+
+        matches!(deed, Some(Deed::Type { .. }))
     }
 
     fn type_in_a_field(&mut self, event: &KeyEvent, now: Instant) -> bool {
@@ -293,6 +303,22 @@ impl<A: App> Face<A> {
     pub fn compose(&mut self, text: String) {
         self.composing = text;
         self.is_stale = true;
+    }
+}
+
+fn is_for_a_field(event: &KeyEvent) -> bool {
+    let held = event.modifiers.without_locks();
+
+    match event.key {
+        Key::Escape | Key::Function(_) | Key::Tab => false,
+        Key::Letter('a' | 'c' | 'v' | 'x' | 'z')
+        | Key::Left
+        | Key::Right
+        | Key::Home
+        | Key::End
+        | Key::Backspace
+        | Key::Delete => (held & !(Modifiers::CONTROL | Modifiers::SHIFT)).is_empty(),
+        _ => (held & !Modifiers::SHIFT).is_empty(),
     }
 }
 

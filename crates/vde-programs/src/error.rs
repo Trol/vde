@@ -1,4 +1,4 @@
-use std::io;
+use std::{io, path::PathBuf};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -11,6 +11,14 @@ pub enum Error {
     #[error("{name} could not be started: {source}")]
     NotStarted {
         name: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("neither XDG_CONFIG_HOME nor HOME says where settings are kept")]
+    NoFolderForSettings,
+    #[error("{} could not be written: {source}", path.display())]
+    NotKept {
+        path: PathBuf,
         #[source]
         source: io::Error,
     },

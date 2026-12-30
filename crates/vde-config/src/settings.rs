@@ -141,6 +141,32 @@ pub struct Notifications {
     pub is_quiet: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sorted {
+    #[default]
+    Name,
+    Size,
+    Kind,
+    Changed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Files {
+    pub arranged: Arranged,
+    pub sorted: Sorted,
+    #[serde(rename = "falling")]
+    pub is_falling: bool,
+    #[serde(rename = "folders-first")]
+    pub puts_folders_first: bool,
+    #[serde(rename = "hidden")]
+    pub shows_hidden: bool,
+    #[serde(rename = "previews")]
+    pub shows_previews: bool,
+    pub icon_size: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Wallpaper {
@@ -161,6 +187,30 @@ pub struct Settings {
     pub start: Start,
     pub wallpaper: Wallpaper,
     pub notifications: Notifications,
+    pub files: Files,
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Self {
+            arranged: Arranged::default(),
+            sorted: Sorted::default(),
+            is_falling: false,
+            puts_folders_first: true,
+            shows_hidden: false,
+            shows_previews: true,
+            icon_size: 64,
+        }
+    }
+}
+
+impl Files {
+    pub const SMALLEST: u32 = 32;
+    pub const LARGEST: u32 = 256;
+
+    pub fn icon(&self) -> u32 {
+        self.icon_size.clamp(Self::SMALLEST, Self::LARGEST)
+    }
 }
 
 impl Default for Panel {
@@ -265,6 +315,7 @@ impl Default for Settings {
             start: Start::default(),
             wallpaper: Wallpaper::default(),
             notifications: Notifications::default(),
+            files: Files::default(),
         }
     }
 }

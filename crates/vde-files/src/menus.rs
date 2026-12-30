@@ -1,0 +1,202 @@
+use std::{path::PathBuf, rc::Rc, sync::Arc};
+
+use vde_programs::{FOLDER, Mimes, Openers};
+use vde_toolkit::{
+    Pick,
+    config::{self, Arranged, Sorted},
+    widgets::{Entry, Icon},
+};
+
+use crate::{
+    files::{Arranging, Files, Message},
+    places::Places,
+    seen::Listing,
+    view,
+};
+
+pub type Menu = Vec<Vec<Entry<Message>>>;
+
+#[derive(Clone)]
+pub struct Around {
+    listing: Listing,
+    by: config::Files,
+    openers: Arc<Openers>,
+    mimes: Arc<Mimes>,
+    places: Rc<Places>,
+}
+
+pub const SORTED: [(&str, Sorted); 4] = [
+    ("Name", Sorted::Name),
+    ("Size", Sorted::Size),
+    ("Kind", Sorted::Kind),
+    ("Changed", Sorted::Changed),
+];
+
+impl Around {
+    pub fn of(files: &Files) -> Self {
+        Self {
+            listing: files.shown().listing.clone(),
+            by: files.by.clone(),
+            openers: Arc::clone(&files.openers),
+            mimes: Arc::clone(&files.mimes),
+            places: Rc::clone(&files.places),
+        }
+    }
+}
+
+pub fn of_what_is_chosen(files: &Around) -> Menu {
+    const PROGRAMS: usize = 3;
+
+    let paths = files.listing.chosen_paths();
+    let folder = match paths.as_slice() {
+        [path] if files.listing.kind_of(path, &files.mimes) == FOLDER => Some(path.clone()),
+        _ => None,
+    };
+    let first = files.listing.chosen.items().next().unwrap_or_default();
+    let mut opened = vec![entry(
+        Icon::Open,
+        "Open",
+        Message::Picked(Pick::Open(first)),
+    )];
+
+    if let Some(folder) = &folder {
+        opened.push(entry(
+            Icon::Plus,
+            "Open in a new tab",
+            Message::GoInATab(folder.clone()),
+        ));
+    }
+
+    if let Some(first) = paths.first() {
+        let kind = files.listing.kind_of(first, &files.mimes);
+        let programs = files.openers.of(&kind, &files.mimes);
+        let own = usize::from(kind != FOLDER);
+
+        opened.extend(programs.iter().skip(own).take(PROGRAMS).map(|program| {
+            entry(
+                Icon::Arrow,
+                &format!("Open with {}", program.name),
+                Message::OpenWith(program.id.clone(), paths.clone()),
+            )
+        }));
+        opened.push(entry(
+            Icon::Search,
+            "Open with another program…",
+            Message::ChooseAProgram(paths.clone()),
+        ));
+    }
+
+    let mut kept = vec![entry(
+        Icon::Copy,
+        if paths.len() > 1 {
+            "Copy the paths"
+        } else {
+            "Copy the path"
+        },
+        Message::CopyThePaths(paths),
+    )];
+
+    kept.extend(folder.map(|folder| favourite(files, folder)));
+
+    vec![opened, kept]
+}
+
+pub fn of_the_folder(files: &Around) -> Menu {
+    let by = &files.by;
+    let arrange = |is_so: bool, icon, text: &str, arranging| {
+        entry(
+            if is_so { Icon::Check } else { icon },
+            text,
+            Message::Arrange(arranging),
+        )
+    };
+    let sorted = SORTED.into_iter().map(|(name, sorted)| {
+        arrange(
+            by.sorted == sorted,
+            Icon::Rows,
+            &format!("Sort by {}", name.to_lowercase()),
+            Arranging::By(sorted),
+        )
+    });
+    let path = files.listing.folder.path.clone();
+
+    vec![
+        vec![
+            entry(Icon::Plus, "New tab", Message::NewTab),
+            entry(
+                Icon::Copy,
+                "Copy the path of this folder",
+                Message::CopyThePaths(vec![path.clone()]),
+            ),
+            favourite(files, path),
+        ],
+        sorted.collect(),
+        vec![
+            arrange(
+                by.arranged == Arranged::Grid,
+                Icon::Grid,
+                "Icons",
+                Arranging::As(Arranged::Grid),
+            ),
+            arrange(
+                by.arranged == Arranged::List,
+                Icon::Rows,
+                "A list",
+                Arranging::As(Arranged::List),
+            ),
+            arrange(
+                by.shows_hidden,
+                Icon::Look,
+                "Hidden files",
+                Arranging::Hidden(!by.shows_hidden),
+            ),
+            entry(
+                Icon::Settings,
+                "How files are shown…",
+                Message::Raise(view::ARRANGING),
+            ),
+        ],
+    ]
+}
+
+pub fn of_a_place(path: PathBuf, is_a_favourite: bool) -> Menu {
+    let opened = vec![
+        entry(Icon::Open, "Open", Message::Go(path.clone())),
+        entry(
+            Icon::Plus,
+            "Open in a new tab",
+            Message::GoInATab(path.clone()),
+        ),
+    ];
+    let kept = is_a_favourite.then(|| {
+        vec![entry(
+            Icon::Close,
+            "Take from the favourites",
+            Message::Keep(path, false),
+        )]
+    });
+
+    std::iter::once(opened).chain(kept).collect()
+}
+
+fn favourite(files: &Around, folder: PathBuf) -> Entry<Message> {
+    let is_kept = files.places.is_a_favourite(&folder);
+    let (icon, text) = if is_kept {
+        (Icon::Close, "Take from the favourites")
+    } else {
+        (Icon::Heart, "Add to the favourites")
+    };
+
+    entry(icon, text, Message::Keep(folder, !is_kept))
+}
+
+fn entry(icon: Icon, text: &str, means: Message) -> Entry<Message> {
+    Entry {
+        means,
+        icon,
+        text: text.to_owned(),
+        about: String::new(),
+        chords: Vec::new(),
+        marked: None,
+    }
+}

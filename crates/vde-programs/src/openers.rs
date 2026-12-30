@@ -1,0 +1,286 @@
+use std::{
+    collections::HashMap,
+    env, fs, io,
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    entry::Entry,
+    error::{Error, Result},
+    folders::{of_data, said},
+    mimes::Mimes,
+    programs::all,
+};
+
+const FILE: &str = "mimeapps.list";
+const USUAL: &str = "[Default Applications]";
+const ADDED: &str = "[Added Associations]";
+const REMOVED: &str = "[Removed Associations]";
+
+#[derive(Clone, Debug, Default)]
+pub struct Openers {
+    entries: Vec<Entry>,
+    usual: HashMap<String, Vec<String>>,
+    added: HashMap<String, Vec<String>>,
+    removed: HashMap<String, Vec<String>>,
+}
+
+impl Openers {
+    pub fn load() -> Self {
+        Self::with(all(), &lists())
+    }
+
+    fn with(entries: Vec<Entry>, lists: &[PathBuf]) -> Self {
+        let mut openers = Self {
+            entries,
+            ..Self::default()
+        };
+
+        for list in lists {
+            openers.learn(&fs::read_to_string(list).unwrap_or_default());
+        }
+
+        openers
+    }
+
+    fn learn(&mut self, text: &str) {
+        let mut section = "";
+
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                section = line;
+                continue;
+            }
+
+            let known = match section {
+                USUAL => &mut self.usual,
+                ADDED => &mut self.added,
+                REMOVED => &mut self.removed,
+                _ => continue,
+            };
+
+            if let Some((mime, programs)) = line.split_once('=') {
+                known
+                    .entry(mime.trim().to_owned())
+                    .or_default()
+                    .extend(ids_in(programs).map(str::to_owned));
+            }
+        }
+    }
+
+    pub fn of(&self, mime: &str, mimes: &Mimes) -> Vec<&Entry> {
+        let mut found: Vec<&Entry> = Vec::new();
+
+        for mime in mimes.lineage(mime) {
+            let is_said_in = |known: &HashMap<String, Vec<String>>, entry: &Entry| {
+                known.get(&mime).is_some_and(|ids| ids.contains(&entry.id))
+            };
+            let named = [&self.usual, &self.added]
+                .into_iter()
+                .filter_map(|known| known.get(&mime))
+                .flatten()
+                .filter_map(|id| self.entries.iter().find(|entry| entry.id == *id));
+            let saying_so = self.entries.iter().filter(|entry| {
+                entry
+                    .opens
+                    .iter()
+                    .any(|opened| mimes.known_as(opened) == mime)
+                    && !is_said_in(&self.removed, entry)
+            });
+
+            for entry in named.chain(saying_so) {
+                if !found.iter().any(|known| known.id == entry.id) {
+                    found.push(entry);
+                }
+            }
+        }
+
+        found
+    }
+
+    pub fn programs(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    pub fn make_usual(&mut self, mime: &str, id: &str) -> Result<()> {
+        let path = lists()
+            .into_iter()
+            .next()
+            .ok_or(Error::NoFolderForSettings)?;
+        let before = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(source) => return Err(Error::NotKept { path, source }),
+        };
+
+        kept(&path, &with_the_usual(&before, mime, id))
+            .map_err(|source| Error::NotKept { path, source })?;
+
+        let known = self.usual.entry(mime.to_owned()).or_default();
+
+        known.retain(|known| known != id);
+        known.insert(0, id.to_owned());
+        Ok(())
+    }
+}
+
+fn kept(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+
+    let beside = path.with_extension("list.new");
+
+    fs::write(&beside, text)?;
+    fs::rename(&beside, path)
+}
+
+fn lists() -> Vec<PathBuf> {
+    let own = said("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(env::home_dir()?.join(".config")));
+    let shared = said("XDG_CONFIG_DIRS").unwrap_or_else(|| "/etc/xdg".to_owned());
+
+    own.into_iter()
+        .chain(env::split_paths(&shared))
+        .chain(
+            of_data()
+                .into_iter()
+                .map(|folder| folder.join("applications")),
+        )
+        .map(|folder| folder.join(FILE))
+        .collect()
+}
+
+fn ids_in(programs: &str) -> impl Iterator<Item = &str> {
+    programs
+        .split(';')
+        .map(str::trim)
+        .filter(|program| !program.is_empty())
+        .map(|program| program.strip_suffix(".desktop").unwrap_or(program))
+}
+
+fn with_the_usual(text: &str, mime: &str, id: &str) -> String {
+    let line = format!("{mime}={id}.desktop;");
+    let is_it = |line: &str| {
+        line.split_once('=')
+            .is_some_and(|(known, _)| known.trim() == mime)
+    };
+    let mut lines: Vec<String> = Vec::new();
+    let mut is_among_the_usual = false;
+    let mut is_said = false;
+
+    for before in text.lines() {
+        let is_a_section = before.trim().starts_with('[');
+
+        if is_a_section && is_among_the_usual && !is_said {
+            let end = lines
+                .iter()
+                .rposition(|line| !line.trim().is_empty())
+                .map_or(0, |at| at + 1);
+
+            lines.insert(end, line.clone());
+            is_said = true;
+        }
+
+        if is_a_section {
+            is_among_the_usual = before.trim() == USUAL;
+        }
+
+        if is_among_the_usual && is_it(before) {
+            if !is_said {
+                lines.push(line.clone());
+                is_said = true;
+            }
+        } else {
+            lines.push(before.to_owned());
+        }
+    }
+
+    if !is_said {
+        if !is_among_the_usual {
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+
+            lines.push(USUAL.to_owned());
+        }
+
+        lines.push(line);
+    }
+
+    lines.join("\n") + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Openers, with_the_usual};
+    use crate::{
+        entry::{Entry, Person},
+        mimes::Mimes,
+    };
+
+    fn entry(id: &str, opens: &str) -> Entry {
+        let text =
+            format!("[Desktop Entry]\nType=Application\nName={id}\nExec={id} %U\nMimeType={opens}");
+
+        Entry::read(id, &text, &Person::default()).unwrap()
+    }
+
+    #[test]
+    fn the_usual_program_comes_first_and_one_that_was_taken_off_does_not_come() {
+        let mut openers = Openers::with(
+            vec![
+                entry("editor", "text/plain;"),
+                entry("viewer", "image/png;text/x-csrc;"),
+                entry("painter", "image/png"),
+                entry("reader", "image/png"),
+            ],
+            &[],
+        );
+        let of = |openers: &Openers, mime: &str| -> Vec<String> {
+            openers
+                .of(mime, &Mimes::default())
+                .iter()
+                .map(|entry| entry.id.clone())
+                .collect()
+        };
+
+        openers.learn(
+            "[Default Applications]\nimage/png=no-such.desktop;painter.desktop;\n\n\
+             [Removed Associations]\nimage/png=reader.desktop\n[Added Associations]\n\
+             image/png=editor.desktop",
+        );
+
+        assert_eq!(of(&openers, "image/png"), ["painter", "editor", "viewer"]);
+        assert_eq!(of(&openers, "text/x-csrc"), ["viewer", "editor"]);
+        assert_eq!(of(&openers, "video/mp4"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_program_is_made_the_usual_one_and_everything_else_stays_as_it_was() {
+        assert_eq!(
+            with_the_usual("", "image/png", "viewer"),
+            "[Default Applications]\nimage/png=viewer.desktop;\n"
+        );
+        assert_eq!(
+            with_the_usual(
+                "[Added Associations]\nimage/png=a.desktop;\n\n[Default Applications]\n\
+                 image/png=b.desktop\ntext/plain=c.desktop\n",
+                "image/png",
+                "viewer"
+            ),
+            "[Added Associations]\nimage/png=a.desktop;\n\n[Default Applications]\n\
+             image/png=viewer.desktop;\ntext/plain=c.desktop\n"
+        );
+        assert_eq!(
+            with_the_usual(
+                "[Default Applications]\ntext/plain=c.desktop\n\n[Added Associations]\n",
+                "image/png",
+                "viewer"
+            ),
+            "[Default Applications]\ntext/plain=c.desktop\nimage/png=viewer.desktop;\n\n\
+             [Added Associations]\n"
+        );
+    }
+}

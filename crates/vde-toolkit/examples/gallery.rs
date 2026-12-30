@@ -3,9 +3,12 @@ use std::{process::ExitCode, rc::Rc};
 use vde_core::{Chord, Key, Modifiers};
 use vde_theme::Appearance;
 use vde_toolkit::{
-    App, Button, Command, Desk, Drawn, Element, Item, Setting, Tone,
+    App, Button, Cell, Chosen, Column, Command, Crumb, Desk, Drawn, Element, Head, Item, Line,
+    Many, Pick, Picks, Setting, Tone,
     widgets::{Icon, Number, Question},
 };
+
+const MANY: usize = 14;
 
 struct Gallery {
     name: String,
@@ -13,6 +16,7 @@ struct Gallery {
     appearance: Appearance,
     level: f64,
     presses: usize,
+    chosen: Rc<Chosen>,
 }
 
 #[derive(Clone, Debug)]
@@ -24,6 +28,36 @@ enum Message {
     Greet,
     Ask,
     Forget,
+    Picked(Pick),
+}
+
+impl Gallery {
+    fn many(&self) -> Element<Message> {
+        let chosen = Rc::clone(&self.chosen);
+
+        Element::Many(Many {
+            count: MANY,
+            wide: Some(84.0),
+            tall: 96.0,
+            made: Rc::new(move |place| {
+                Element::Cell(Cell {
+                    name: format!("Number {place}"),
+                    icon: Icon::File,
+                    picture: None,
+                    side: 40.0,
+                    tone: Tone::Plain,
+                    is_chosen: chosen.holds(place),
+                    means: None,
+                    menu: None,
+                })
+            }),
+            picks: Some(Picks {
+                chosen: Rc::clone(&self.chosen),
+                said: Rc::new(Message::Picked),
+                menu: None,
+            }),
+        })
+    }
 }
 
 impl App for Gallery {
@@ -34,6 +68,8 @@ impl App for Gallery {
     }
 
     fn view(&self) -> Element<Message> {
+        const SIZE: f32 = 90.0;
+
         let name = match Element::typing("name", &self.name, Message::Name) {
             Element::Typing(mut typing) => {
                 typing.unless_typed = "Your name".to_owned();
@@ -106,6 +142,37 @@ impl App for Gallery {
             })
         };
 
+        let crumbs = ["Home", "Pictures", "Holiday"]
+            .into_iter()
+            .map(|text| Crumb {
+                text: text.to_owned(),
+                means: Message::Greet,
+                menu: None,
+            })
+            .collect();
+        let heads = [("Name", None, Some(false)), ("Size", Some(SIZE), None)]
+            .into_iter()
+            .map(|(text, wide, is_falling)| Head {
+                text: text.to_owned(),
+                wide,
+                is_falling,
+                means: Message::Greet,
+            })
+            .collect();
+        let line = Element::Line(Line {
+            icon: Icon::File,
+            picture: None,
+            text: "A line".to_owned(),
+            tone: Tone::Plain,
+            columns: vec![Column {
+                text: "12 kB".to_owned(),
+                wide: SIZE,
+            }],
+            is_chosen: false,
+            means: Some(Message::Greet),
+            menu: None,
+        });
+
         Element::column(vec![
             Element::title("Every element there is"),
             Element::prose(
@@ -132,6 +199,13 @@ impl App for Gallery {
             item(Icon::Folder, "A folder", "today", false),
             item(Icon::File, "A file", "yesterday", true),
             Element::Parting,
+            Element::Crumbs(crumbs, Some(Message::Greet)),
+            Element::Heads(heads),
+            line,
+            Element::heading("Many of which some are chosen"),
+            self.many(),
+            Element::Progress(level_drawn),
+            Element::Parting,
             Element::row(vec![
                 Element::toned("Well", Tone::Success),
                 Element::toned("Careful", Tone::Warning),
@@ -147,6 +221,7 @@ impl App for Gallery {
             Message::Look(appearance) => self.appearance = appearance,
             Message::Level(level) => self.level = level,
             Message::Forget => self.name.clear(),
+            Message::Picked(pick) => Rc::make_mut(&mut self.chosen).take(&pick, MANY),
 
             Message::Greet => {
                 self.presses += 1;
@@ -184,6 +259,7 @@ fn main() -> ExitCode {
             appearance: Appearance::Dark,
             level: 0.4,
             presses: 0,
+            chosen: Rc::default(),
         }),
     )
 }

@@ -151,6 +151,37 @@ impl Settings {
                 unless_usual(&self.notifications.is_quiet, &usual.notifications.is_quiet),
             ),
             (
+                ["files", "arranged"],
+                unless_usual(&self.files.arranged, &usual.files.arranged),
+            ),
+            (
+                ["files", "sorted"],
+                unless_usual(&self.files.sorted, &usual.files.sorted),
+            ),
+            (
+                ["files", "falling"],
+                unless_usual(&self.files.is_falling, &usual.files.is_falling),
+            ),
+            (
+                ["files", "folders-first"],
+                unless_usual(
+                    &self.files.puts_folders_first,
+                    &usual.files.puts_folders_first,
+                ),
+            ),
+            (
+                ["files", "hidden"],
+                unless_usual(&self.files.shows_hidden, &usual.files.shows_hidden),
+            ),
+            (
+                ["files", "previews"],
+                unless_usual(&self.files.shows_previews, &usual.files.shows_previews),
+            ),
+            (
+                ["files", "icon-size"],
+                unless_usual(&self.files.icon_size, &usual.files.icon_size),
+            ),
+            (
                 ["wallpaper", "picture"],
                 self.wallpaper
                     .picture
@@ -276,8 +307,8 @@ mod tests {
     use vde_theme::Appearance;
 
     use crate::{
-        Arranged, Buttons, Corner, Error, Icons, Keyboard, Notifications, Opens, Panel, Part,
-        Pointer, Screen, Settings, Start, Text, Wallpaper,
+        Arranged, Buttons, Corner, Error, Files, Icons, Keyboard, Notifications, Opens, Panel,
+        Part, Pointer, Screen, Settings, Sorted, Start, Text, Wallpaper,
     };
 
     struct Folder(PathBuf);
@@ -340,6 +371,15 @@ mod tests {
                 at_most: 3,
                 seconds: 12,
                 is_quiet: true,
+            },
+            files: Files {
+                arranged: Arranged::List,
+                sorted: Sorted::Changed,
+                is_falling: true,
+                puts_folders_first: false,
+                shows_hidden: true,
+                shows_previews: false,
+                icon_size: 96,
             },
             wallpaper: Wallpaper {
                 picture: Some(PathBuf::from("/srv/a picture.png")),

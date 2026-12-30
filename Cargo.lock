@@ -1779,8 +1779,13 @@ dependencies = [
 name = "vde-files"
 version = "0.1.0"
 dependencies = [
+ "jiff",
+ "parking_lot",
+ "rustix",
  "thiserror 2.0.27",
  "vde-core",
+ "vde-picture",
+ "vde-programs",
  "vde-toolkit",
 ]
 

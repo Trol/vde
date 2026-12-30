@@ -276,12 +276,14 @@ impl Start {
                 wide: Some(WIDE),
                 tall: SIDE + AROUND + TWO_LINES * share,
                 made: Rc::new(move |at| cell(&programs[places[at]], SIDE, &settings)),
+                picks: None,
             },
             Arranged::List => Many {
                 count: places.len(),
                 wide: None,
                 tall: ROW * share.max(1.0),
                 made: Rc::new(move |at| item(&programs[places[at]], false, &settings)),
+                picks: None,
             },
         })
     }
@@ -460,6 +462,7 @@ mod tests {
                 folder: None,
                 needs: None,
                 is_in_a_terminal: false,
+                opens: Vec::new(),
             }),
             picture: None,
         }

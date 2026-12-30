@@ -15,9 +15,10 @@ use super::Face;
 use crate::{
     app::{App, Command, Place, TabAsked},
     desk::{Desk, Wish},
-    element::{Element, Item, Leaf, Setting, Sign, Tile, Tone},
+    element::{Element, Item, Leaf, Line, Many, Setting, Sign, Tile, Tone},
     extent::Extent,
     page::Deed,
+    picking::{Chosen, Pick, Picks},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1031,4 +1032,204 @@ fn what_a_tile_is_called_is_told_after_a_while_and_at_once_beside_it() {
     assert_ne!(first.number, second.number);
     face.point(Pointed::Left, due);
     assert_eq!(face.to_raise(), None);
+}
+
+#[derive(Default)]
+struct Rack {
+    chosen: Chosen,
+    said: Vec<Pick>,
+    is_asked: bool,
+}
+
+impl Rack {
+    const COUNT: usize = 100;
+    const TALL: f32 = 30.0;
+}
+
+impl App for Rack {
+    type Message = Pick;
+
+    fn title(&self) -> String {
+        "Rack".to_owned()
+    }
+
+    fn view(&self) -> Element<Pick> {
+        let chosen = Rc::new(self.chosen.clone());
+        let menu = |said: Pick| -> crate::element::Menus<Pick> {
+            Rc::new(move || {
+                vec![vec![Entry {
+                    means: said.clone(),
+                    icon: Icon::Open,
+                    text: "Open".to_owned(),
+                    about: String::new(),
+                    chords: Vec::new(),
+                    marked: None,
+                }]]
+            })
+        };
+
+        Element::scrolled(
+            "rack",
+            Element::Many(Many {
+                count: Self::COUNT,
+                wide: None,
+                tall: Self::TALL,
+                made: Rc::new(move |at| {
+                    Element::Line(Line {
+                        icon: Icon::File,
+                        picture: None,
+                        text: at.to_string(),
+                        tone: Tone::Plain,
+                        columns: Vec::new(),
+                        is_chosen: false,
+                        means: None,
+                        menu: Some(menu(Pick::Open(at))),
+                    })
+                }),
+                picks: Some(Picks {
+                    chosen,
+                    said: Rc::new(|pick| pick),
+                    menu: Some(menu(Pick::All)),
+                }),
+            }),
+        )
+    }
+
+    fn leaf(&self, name: &str) -> Option<Leaf<Pick>> {
+        (name == "asks").then(|| Leaf {
+            view: Element::text("Sure?"),
+            wide: 200.0,
+            tallest: 100.0,
+        })
+    }
+
+    fn update(&mut self, pick: Pick, desk: &mut Desk<Pick>) {
+        if self.is_asked {
+            desk.raise("asks");
+        }
+
+        self.chosen.take(&pick, Self::COUNT);
+        self.said.push(pick);
+    }
+}
+
+fn rack() -> (Face<Rack>, Instant) {
+    let now = Instant::now();
+    let mut face = Face::new(
+        Rack::default(),
+        Appearance::Dark,
+        Desk::default(),
+        Measure::like(1.0, 8.0, 17.0),
+    );
+
+    face.extent.is_see_through = false;
+    face.extent.states.is_full_screen = true;
+    face.settle(now);
+    (face, now)
+}
+
+impl Face<Rack> {
+    fn pressed_at(&mut self, at: (f64, f64), button: PointerButton, time: u32, now: Instant) {
+        self.point(Pointed::Moved { x: at.0, y: at.1 }, now);
+        self.point(Pointed::Pressed { button, at: time }, now);
+        self.point(Pointed::Released { button }, now);
+    }
+
+    fn struck(&mut self, key: Key, modifiers: Modifiers, now: Instant) {
+        self.typed(&KeyEvent::pressed(key, modifiers), now);
+    }
+
+    fn chosen(&self) -> Vec<usize> {
+        self.app.chosen.items().collect()
+    }
+}
+
+#[test]
+fn items_are_picked_with_the_pointer_and_opened_by_a_second_press() {
+    let (mut face, now) = rack();
+    let row = |at: usize| (200.0, 30.0 + at as f64 * 32.0);
+
+    face.pressed_at(row(1), PointerButton::Left, 0, now);
+    assert_eq!(face.chosen(), [1]);
+
+    face.holds(Modifiers::SHIFT);
+    face.pressed_at(row(4), PointerButton::Left, 1000, now);
+    assert_eq!(face.chosen(), [1, 2, 3, 4]);
+
+    face.holds(Modifiers::NONE);
+    face.pressed_at(row(3), PointerButton::Left, 2000, now);
+    assert_eq!(face.chosen(), [3]);
+
+    face.pressed_at(row(3), PointerButton::Left, 2100, now);
+    assert_eq!(face.app.said.last(), Some(&Pick::Open(3)));
+
+    face.pressed_at(row(6), PointerButton::Middle, 3000, now);
+    assert_eq!(face.app.said.last(), Some(&Pick::OpenElsewhere(6)));
+
+    face.pressed_at(row(7), PointerButton::Right, 4000, now);
+    assert_eq!(face.chosen(), [7]);
+    assert!(face.is_covered());
+}
+
+#[test]
+fn a_band_is_drawn_from_an_empty_place_over_the_items_it_picks() {
+    let (mut face, now) = rack();
+
+    face.struck(Key::End, Modifiers::NONE, now);
+    face.settle(now);
+    assert_eq!(face.chosen(), [99]);
+
+    let last = face.page.lists()[0].1.rect_of(99);
+
+    assert!(last.bottom() <= face.page.view.bottom());
+
+    face.regions.insert("rack".to_owned(), 0.0);
+    face.is_stale = true;
+    face.settle(now);
+    face.stood.clear();
+
+    let list = face.page.lists()[0].0;
+
+    face.press_a_list(list, PointerButton::Left, (300.0, 60.0), now);
+    face.move_to(Some((320.0, 130.0)), now);
+    assert_eq!(face.chosen(), [1, 2, 3]);
+    face.move_to(Some((320.0, 90.0)), now);
+    assert_eq!(face.chosen(), [1, 2]);
+    face.release(PointerButton::Left, now);
+    assert_eq!(face.chosen(), [1, 2]);
+}
+
+#[test]
+fn a_list_is_walked_through_by_keys_without_being_focused_first() {
+    let (mut face, now) = rack();
+
+    for key in [Key::Down, Key::Down, Key::Down] {
+        face.struck(key, Modifiers::NONE, now);
+    }
+
+    assert_eq!(face.chosen(), [2]);
+    face.struck(Key::Down, Modifiers::SHIFT, now);
+    assert_eq!(face.chosen(), [2, 3]);
+    face.struck(Key::Enter, Modifiers::NONE, now);
+    assert_eq!(face.app.said.last(), Some(&Pick::Open(3)));
+    face.struck(Key::Letter('a'), Modifiers::CONTROL, now);
+    assert_eq!(face.chosen().len(), Rack::COUNT);
+    face.struck(Key::Escape, Modifiers::NONE, now);
+    assert_eq!(face.chosen(), []);
+}
+
+#[test]
+fn a_leaf_that_belongs_to_no_button_is_raised_in_the_middle_of_a_window() {
+    let (mut face, now) = rack();
+
+    face.raises_menus = true;
+    face.app.is_asked = true;
+    face.say(Pick::Nothing, now);
+
+    let rise = face.to_raise().unwrap();
+    let window = face.room.window;
+
+    assert_eq!(rise.beside, None);
+    assert!((rise.card.x + rise.card.width / 2.0 - window.width / 2.0).abs() <= 1.0);
+    assert!((rise.card.y + rise.card.height / 2.0 - window.height / 2.0).abs() <= 1.0);
 }

@@ -72,8 +72,9 @@ seen answer sooner goes first.
 ## 6. Applications
 
 - [M] `vde-files`: moving, copying, renaming, new folders and the bin, each told how far it is and undone.
-- [M] `vde-files`: sorting, hidden files, icons or a list, what is done with several at once, and previews.
-- [M] `vde-files`: favourites, and the drives of the machine, mounted and let go through `udisks2`.
+- [S] `vde-files`: previews of films and documents, and those kept that other programs made.
+- [S] `vde-files`: what opens a folder for other programs, and shows a file in it when they ask.
+- [M] `vde-files`: the drives of the machine, mounted and let go through `udisks2`.
 - [M] `vde-files`: a file's properties: what it is, how large, whose, who may do what with it, and what opens it.
 - [L] `vde-files`: files of the machine itself, changed by a small helper that polkit lets in; never as root.
 - [L] `vde-files`: shares of the network, SMB first.

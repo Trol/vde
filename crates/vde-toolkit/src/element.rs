@@ -3,6 +3,8 @@ use std::{fmt, rc::Rc};
 use vde_core::Picture;
 use vde_widgets::{Entry, Icon, Number, Rect, Size, Sketch};
 
+use crate::picking::Picks;
+
 pub type Menus<M> = Rc<dyn Fn() -> Vec<Vec<Entry<M>>>>;
 pub type Turned<M, T> = Rc<dyn Fn(T) -> M>;
 pub type Pen = Rc<dyn Fn(Rect, &mut Sketch<'_>)>;
@@ -76,6 +78,40 @@ pub struct Many<M> {
     pub wide: Option<f32>,
     pub tall: f32,
     pub made: Rc<dyn Fn(usize) -> Element<M>>,
+    pub picks: Option<Picks<M>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Column {
+    pub text: String,
+    pub wide: f32,
+}
+
+#[derive(Clone)]
+pub struct Line<M> {
+    pub icon: Icon,
+    pub picture: Option<Picture>,
+    pub text: String,
+    pub tone: Tone,
+    pub columns: Vec<Column>,
+    pub is_chosen: bool,
+    pub means: Option<M>,
+    pub menu: Option<Menus<M>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Head<M> {
+    pub text: String,
+    pub wide: Option<f32>,
+    pub is_falling: Option<bool>,
+    pub means: M,
+}
+
+#[derive(Clone)]
+pub struct Crumb<M> {
+    pub text: String,
+    pub means: M,
+    pub menu: Option<Menus<M>>,
 }
 
 #[derive(Clone, Debug)]
@@ -146,6 +182,9 @@ pub enum Element<M> {
     Tile(Tile<M>),
     Cell(Cell<M>),
     Many(Many<M>),
+    Line(Line<M>),
+    Heads(Vec<Head<M>>),
+    Crumbs(Vec<Crumb<M>>, Option<M>),
     Scrolled(String, Box<Self>),
     Sign(Sign<M>),
     Setting {
@@ -183,6 +222,12 @@ impl<M> fmt::Debug for Element<M> {
             Self::Item(item) => named("Item", &item.text),
             Self::Tile(tile) => named("Tile", &tile.name),
             Self::Cell(cell) => named("Cell", &cell.name),
+            Self::Line(line) => named("Line", &line.text),
+            Self::Heads(heads) => formatter.debug_tuple("Heads").field(&heads.len()).finish(),
+            Self::Crumbs(crumbs, _) => formatter
+                .debug_tuple("Crumbs")
+                .field(&crumbs.len())
+                .finish(),
             Self::Many(many) => formatter.debug_tuple("Many").field(&many.count).finish(),
             Self::Scrolled(key, inner) => formatter
                 .debug_tuple("Scrolled")

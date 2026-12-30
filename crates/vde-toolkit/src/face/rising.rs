@@ -27,7 +27,7 @@ pub struct Open<M> {
     pub name: &'static str,
     pub leaf: Leaf<M>,
     who: u64,
-    beside: Rect,
+    beside: Option<Rect>,
     focused: Option<u64>,
     scrolled: f32,
 }
@@ -67,9 +67,11 @@ impl<A: App> Face<A> {
                 self.menu_beside.map(|beside| (beside, away)),
                 true,
             )),
-            (Some(Over::Leaf(open)), _) => {
-                Some(rise(self.card_of(open), Some((open.beside, away)), true))
-            }
+            (Some(Over::Leaf(open)), _) => Some(rise(
+                self.card_of(open),
+                open.beside.map(|beside| (beside, away)),
+                true,
+            )),
             (None, Some(hint)) if hint.is_shown => Some(rise(
                 self.card_of_a_hint(&hint.text),
                 Some((self.beside(hint.beside), away)),
@@ -129,7 +131,7 @@ impl<A: App> Face<A> {
         self.is_stale = true;
     }
 
-    pub(super) fn raise_a_leaf(&mut self, name: &'static str, who: u64, beside: Rect) {
+    pub(super) fn raise_a_leaf(&mut self, name: &'static str, who: u64, beside: Option<Rect>) {
         self.leave_what_is_raised();
 
         self.app.leaf_turned(name, true, &mut self.desk);
@@ -170,8 +172,10 @@ impl<A: App> Face<A> {
             .find(|target| matches!(target.deed, Deed::Raise(name) if name == leaf))
             .map(|target| (target.who, target.rect));
 
-        if let Some((who, rect)) = from {
-            self.raise_a_leaf(leaf, who, self.beside(rect));
+        match from {
+            Some((who, rect)) => self.raise_a_leaf(leaf, who, Some(self.beside(rect))),
+            None if self.app.place() == Place::Window => self.raise_a_leaf(leaf, 0, None),
+            None => {}
         }
     }
 
@@ -316,7 +320,18 @@ impl<A: App> Face<A> {
             Page::height_of(&open.leaf.view, width, around, &self.measure).min(tallest)
         };
 
-        Rect::new(open.beside.x, open.beside.bottom(), width, height.ceil())
+        match open.beside {
+            Some(beside) => Rect::new(beside.x, beside.bottom(), width, height.ceil()),
+            None => {
+                let centred = self.room.window.centered(width, height.ceil());
+
+                Rect {
+                    x: centred.x.round(),
+                    y: centred.y.round(),
+                    ..centred
+                }
+            }
+        }
     }
 
     fn card_of_a_hint(&self, text: &str) -> Rect {
@@ -357,6 +372,7 @@ impl<A: App> Face<A> {
                         held: self.held(),
                         fields: &self.fields,
                         regions: &self.regions,
+                        band: None,
                     },
                     on,
                 );

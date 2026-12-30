@@ -1,3 +1,4 @@
+mod picking;
 mod pointing;
 mod rising;
 mod typing;
@@ -8,7 +9,7 @@ use std::{
 };
 
 use vde_config::Settings;
-use vde_core::Edge;
+use vde_core::{Edge, Modifiers};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Can, SCALE_ONE, States};
 use vde_widgets::{
@@ -16,8 +17,8 @@ use vde_widgets::{
     Question, Rect, Room, Seen, Shape, Sketch, TabId, TextField, Tiles,
 };
 
-pub use self::rising::Rise;
 use self::rising::{Hint, Open};
+pub use self::{picking::Band, rising::Rise};
 use crate::{
     app::{App, Asking, Place, TabAsked},
     desk::{Desk, Wish},
@@ -43,6 +44,11 @@ enum Holding {
     Letters(u64),
     PanelSlider,
     Part(Part),
+    Item {
+        list: u64,
+        at: usize,
+    },
+    Band(Band),
     Tab {
         tab: TabId,
         from: f32,
@@ -91,6 +97,8 @@ pub struct Face<A: App> {
     fields: Fields,
     regions: Regions,
     was_there: Vec<u64>,
+    stood: HashMap<u64, Option<usize>>,
+    keys_held: Modifiers,
     said: Option<Appearance>,
     settled: Appearance,
     wear: Wear,
@@ -153,6 +161,8 @@ impl<A: App> Face<A> {
             fields: Fields::new(),
             regions: Regions::new(),
             was_there: Vec::new(),
+            stood: HashMap::new(),
+            keys_held: Modifiers::NONE,
             said: None,
             settled,
             changing: None,
@@ -190,6 +200,13 @@ impl<A: App> Face<A> {
 
     pub const fn what_is_raised_is_seen(&mut self) {
         self.is_risen_unseen = false;
+    }
+
+    const fn band(&self) -> Option<Band> {
+        match self.holding {
+            Some(Holding::Band(band)) => Some(band),
+            _ => None,
+        }
     }
 
     const fn held(&self) -> Option<u64> {
@@ -575,6 +592,7 @@ impl<A: App> Face<A> {
                     held: self.held().filter(|_| !is_covered),
                     fields: &self.fields,
                     regions: &self.regions,
+                    band: self.band(),
                 },
                 &mut on,
             );
@@ -583,6 +601,11 @@ impl<A: App> Face<A> {
                 self.scrolled = page.scrolled;
                 self.page = page;
                 self.keep_the_regions();
+
+                if self.shows_where_it_stands() {
+                    self.sketch(now);
+                    return;
+                }
             }
         }
 
