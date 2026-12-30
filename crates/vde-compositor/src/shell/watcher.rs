@@ -1,4 +1,11 @@
-use vde_core::{Point, Rect};
+use std::{
+    fs::File,
+    io,
+    os::{fd::AsFd, unix::fs::FileExt},
+};
+
+use rustix::fs::{MemfdFlags, memfd_create};
+use vde_core::{Picture, Pixels, Point, Rect};
 use vde_protocol::server::{
     vde_window_v1::{self, State, VdeWindowV1},
     vde_windows_seen_v1::{self, VdeWindowsSeenV1},
@@ -16,6 +23,8 @@ use super::{Shell, surface::SurfaceId, toplevels::identifier_of};
 struct Said {
     title: String,
     app_id: String,
+    icon_name: Option<String>,
+    icon: Option<Picture>,
     screen: String,
     desk: (u32, bool),
     state: State,
@@ -72,6 +81,18 @@ impl Known {
 
         if self.said.app_id != now.app_id {
             self.raw.app_id(now.app_id.clone());
+        }
+
+        if self.said.icon_name != now.icon_name {
+            self.raw
+                .icon_name(now.icon_name.clone().unwrap_or_default());
+        }
+
+        if self.said.icon != now.icon {
+            match &now.icon {
+                Some(picture) => send_icon(&self.raw, picture),
+                None => self.raw.no_icon(),
+            }
         }
 
         if self.said.screen != now.screen {
@@ -202,6 +223,15 @@ impl Watcher {
         made.identifier(identifier_of(window));
         made.title(now.title.clone());
         made.app_id(now.app_id.clone());
+
+        if let Some(name) = &now.icon_name {
+            made.icon_name(name.clone());
+        }
+
+        if let Some(picture) = &now.icon {
+            send_icon(&made, picture);
+        }
+
         made.screen(now.screen.clone());
         made.desk(now.desk.0, now.desk.1.into());
         made.state(now.state);
@@ -368,6 +398,8 @@ impl Shell {
     }
 
     fn said_of_the_windows(&self) -> Vec<(WindowId, Said)> {
+        const PANEL_ICON: u32 = 64;
+
         let focused = self
             .desktop
             .focused()
@@ -398,6 +430,11 @@ impl Shell {
                     Said {
                         title: toplevel.title.clone(),
                         app_id: toplevel.app_id.clone(),
+                        icon_name: toplevel.icon.as_ref().and_then(|icon| icon.name.clone()),
+                        icon: toplevel
+                            .icon
+                            .as_ref()
+                            .and_then(|icon| icon.best_for(PANEL_ICON)),
                         desk: (
                             window.desk.map_or(0, |desk| desk + 1),
                             self.desktop.is_here(*id),
@@ -496,4 +533,22 @@ impl Dispatch<VdeWindowV1, WindowId> for Shell {
             _ => {}
         }
     }
+}
+
+fn send_icon(raw: &VdeWindowV1, picture: &Picture) {
+    match held(picture) {
+        Ok(memory) => raw.icon(picture.size.width, picture.size.height, memory.as_fd()),
+
+        Err(error) => tracing::warn!(
+            error = &error as &dyn std::error::Error,
+            "an icon could not be sent to the panel"
+        ),
+    }
+}
+
+fn held(pixels: &Pixels) -> io::Result<File> {
+    let memory = File::from(memfd_create("icon", MemfdFlags::CLOEXEC)?);
+
+    memory.write_all_at(&pixels.bytes, 0)?;
+    Ok(memory)
 }

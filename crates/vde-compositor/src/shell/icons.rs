@@ -7,11 +7,54 @@ use std::{
 
 use vde_core::{Picture, Pixels, Size};
 use vde_protocol::server::vde_icons_v1::{self, VdeIconsV1};
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, backend::ClientId};
+use vde_wm::WindowId;
+use wayland_protocols::xdg::toplevel_icon::v1::server::{
+    xdg_toplevel_icon_manager_v1::{self, XdgToplevelIconManagerV1},
+    xdg_toplevel_icon_v1::{self, XdgToplevelIconV1},
+};
+use wayland_server::{
+    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, backend::ClientId,
+    protocol::wl_buffer::WlBuffer,
+};
 
-use super::{Shell, overview::SIDE_OF_AN_ICON};
+use super::{
+    Shell, buffer::Buffer, overview::SIDE_OF_AN_ICON, shm, surface::SurfaceId, window::Toplevel,
+};
 
 type Wanted = (String, u32);
+
+const LARGEST: i32 = 512;
+const MOST_PICTURES: usize = 32;
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub struct IconId(u64);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IconPicture {
+    pub picture: Picture,
+    pub side: u32,
+    pub scale: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WindowIcon {
+    pub name: Option<String>,
+    pub pictures: Vec<IconPicture>,
+}
+
+#[derive(Debug)]
+struct Staged {
+    raw: WlBuffer,
+    entry: IconPicture,
+}
+
+#[derive(Debug)]
+struct Building {
+    raw: XdgToplevelIconV1,
+    name: Option<String>,
+    staged: Vec<Staged>,
+    is_immutable: bool,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Icon {
@@ -24,33 +67,93 @@ enum Icon {
 pub struct Icons {
     finders: Vec<VdeIconsV1>,
     known: HashMap<Wanted, Icon>,
+    building: HashMap<IconId, Building>,
+}
+
+impl WindowIcon {
+    pub fn best_for(&self, side: u32) -> Option<Picture> {
+        let larger = self
+            .pictures
+            .iter()
+            .filter(|entry| entry.side >= side)
+            .min_by_key(|entry| entry.side);
+        let best = larger.or_else(|| self.pictures.iter().max_by_key(|entry| entry.side))?;
+
+        Some(best.picture.clone())
+    }
+
+    fn is_empty(&self) -> bool {
+        self.name.is_none() && self.pictures.is_empty()
+    }
+}
+
+impl Building {
+    fn snapshot(&self) -> Option<WindowIcon> {
+        let icon = WindowIcon {
+            name: self.name.clone(),
+            pictures: self
+                .staged
+                .iter()
+                .map(|staged| staged.entry.clone())
+                .collect(),
+        };
+
+        (!icon.is_empty()).then_some(icon)
+    }
 }
 
 impl Icons {
-    fn ask(&mut self, app_id: &str, side: u32) {
+    fn ask(&mut self, name: &str, side: u32) {
         let Some(finder) = self.finders.last() else {
             return;
         };
 
         self.known
-            .entry((app_id.to_owned(), side))
+            .entry((name.to_owned(), side))
             .or_insert_with(|| {
-                finder.wanted(app_id.to_owned(), side);
+                finder.wanted(name.to_owned(), side);
                 Icon::IsAskedFor
             });
     }
 
-    pub fn may_have(&self, app_id: &str) -> bool {
-        !app_id.is_empty()
-            && !self
-                .known
-                .iter()
-                .any(|((known, _), icon)| known == app_id && *icon == Icon::Missing)
-            && self.known.keys().any(|(known, _)| known == app_id)
+    fn ask_for(&mut self, toplevel: &Toplevel, sides: &[u32]) {
+        let named = toplevel.icon.as_ref().and_then(|icon| icon.name.as_deref());
+
+        if let Some(name) = named {
+            for side in sides {
+                self.ask(name, *side);
+            }
+        }
+
+        let has_pictures = toplevel
+            .icon
+            .as_ref()
+            .is_some_and(|icon| !icon.pictures.is_empty());
+        let is_named = named.is_some_and(|name| !self.is_missing(name));
+
+        if !toplevel.app_id.is_empty() && !has_pictures && !is_named {
+            for side in sides {
+                self.ask(&toplevel.app_id, *side);
+            }
+        }
     }
 
-    pub fn of(&self, app_id: &str, side: u32) -> Option<Picture> {
-        match self.known.get(&(app_id.to_owned(), side))? {
+    pub fn may_have(&self, name: &str) -> bool {
+        !name.is_empty()
+            && !self.is_missing(name)
+            && self.known.keys().any(|(known, _)| known == name)
+    }
+
+    pub fn is_missing(&self, name: &str) -> bool {
+        !name.is_empty()
+            && self
+                .known
+                .iter()
+                .any(|((known, _), icon)| known == name && *icon == Icon::Missing)
+    }
+
+    pub fn of(&self, name: &str, side: u32) -> Option<Picture> {
+        match self.known.get(&(name.to_owned(), side))? {
             Icon::Found(picture) => Some(picture.clone()),
             Icon::IsAskedFor | Icon::Missing => None,
         }
@@ -76,12 +179,8 @@ impl Shell {
         for screen in &self.screens {
             let side = screen.shown.scale.to_physical(SIDE_OF_AN_ICON) as u32;
 
-            for toplevel in self
-                .toplevels
-                .values()
-                .filter(|toplevel| !toplevel.app_id.is_empty())
-            {
-                self.icons.ask(&toplevel.app_id, side);
+            for toplevel in self.toplevels.values() {
+                self.icons.ask_for(toplevel, &[side]);
             }
         }
     }
@@ -98,35 +197,253 @@ impl Shell {
         let titled = self
             .toplevels
             .values()
-            .filter(|toplevel| toplevel.wants_a_bar && !toplevel.app_id.is_empty());
+            .filter(|toplevel| toplevel.wants_a_bar);
 
         for toplevel in titled {
-            for side in &sides {
-                self.icons.ask(&toplevel.app_id, *side);
+            self.icons.ask_for(toplevel, &sides);
+        }
+    }
+
+    pub(super) fn may_have_an_icon(&self, toplevel: &Toplevel) -> bool {
+        if let Some(custom) = &toplevel.icon {
+            if let Some(name) = custom.name.as_deref()
+                && self.icons.may_have(name)
+            {
+                return true;
+            }
+
+            if !custom.pictures.is_empty() {
+                return true;
+            }
+        }
+
+        self.icons.may_have(&toplevel.app_id)
+    }
+
+    pub fn icon_of_frame(&self, frame: SurfaceId, side: u32) -> Option<Picture> {
+        let window = self.window_framed_by(frame)?;
+        let toplevel = self.toplevels.get(&window)?;
+
+        self.icon_of_toplevel(toplevel, side)
+    }
+
+    fn icon_of_toplevel(&self, toplevel: &Toplevel, side: u32) -> Option<Picture> {
+        if let Some(custom) = &toplevel.icon {
+            if let Some(name) = custom.name.as_deref() {
+                if let Some(picture) = self.icons.of(name, side) {
+                    return Some(picture);
+                }
+
+                if let Some(picture) = custom.best_for(side) {
+                    return Some(picture);
+                }
+
+                if !self.icons.is_missing(name) {
+                    return None;
+                }
+            } else if let Some(picture) = custom.best_for(side) {
+                return Some(picture);
+            }
+        }
+
+        self.icons.of(&toplevel.app_id, side)
+    }
+
+    pub(super) fn icon_buffer_destroyed(&mut self, raw: &WlBuffer) {
+        for building in self.icons.building.values() {
+            if building.staged.iter().any(|staged| staged.raw == *raw) {
+                building.raw.post_error(
+                    xdg_toplevel_icon_v1::Error::NoBuffer,
+                    "the buffer of an icon went away before the icon did",
+                );
             }
         }
     }
 
     fn knows_the_icon(&mut self, wanted: Wanted, icon: Icon) {
+        let is_missing = icon == Icon::Missing;
+
         if self.icons.known.insert(wanted, icon.clone()) != Some(icon) {
             self.is_stale = true;
+
+            if is_missing {
+                self.ask_for_icons();
+            }
         }
     }
 }
 
-fn read(memory: OwnedFd, side: u32, size: Size) -> io::Result<Option<Picture>> {
-    const LARGEST: u32 = 512;
+impl GlobalDispatch<XdgToplevelIconManagerV1, ()> for Shell {
+    fn bind(
+        _: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<XdgToplevelIconManagerV1>,
+        (): &(),
+        data: &mut DataInit<'_, Self>,
+    ) {
+        const SIZES: [i32; 5] = [16, 24, 32, 48, 64];
 
-    let within = 1..=side.min(LARGEST) as i32;
+        let manager = data.init(new, ());
 
-    if !within.contains(&size.width) || !within.contains(&size.height) {
-        return Ok(None);
+        for size in SIZES {
+            manager.icon_size(size);
+        }
+
+        manager.done();
+    }
+}
+
+impl Dispatch<XdgToplevelIconManagerV1, ()> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        _: &XdgToplevelIconManagerV1,
+        request: xdg_toplevel_icon_manager_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        data: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            xdg_toplevel_icon_manager_v1::Request::CreateIcon { id } => {
+                let icon_id = IconId(shell.next_number());
+                let raw = data.init(id, icon_id);
+
+                shell.icons.building.insert(
+                    icon_id,
+                    Building {
+                        raw,
+                        name: None,
+                        staged: Vec::new(),
+                        is_immutable: false,
+                    },
+                );
+            }
+
+            xdg_toplevel_icon_manager_v1::Request::SetIcon { toplevel, icon } => {
+                let snapshot = icon.and_then(|icon| {
+                    let id = icon.data::<IconId>()?;
+                    let building = shell.icons.building.get_mut(id)?;
+
+                    building.is_immutable = true;
+                    building.snapshot()
+                });
+
+                if let Some(&window) = toplevel.data::<WindowId>()
+                    && let Some(surface) = shell
+                        .toplevels
+                        .get(&window)
+                        .and_then(|toplevel| shell.surfaces.get_mut(&toplevel.surface))
+                {
+                    surface.pending.icon = Some(snapshot);
+                }
+            }
+
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<XdgToplevelIconV1, IconId> for Shell {
+    fn request(
+        shell: &mut Self,
+        _: &Client,
+        raw: &XdgToplevelIconV1,
+        request: xdg_toplevel_icon_v1::Request,
+        id: &IconId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            xdg_toplevel_icon_v1::Request::SetName { icon_name } => {
+                let Some(building) = shell.icons.building.get_mut(id) else {
+                    return;
+                };
+
+                if building.is_immutable {
+                    raw.post_error(
+                        xdg_toplevel_icon_v1::Error::Immutable,
+                        "the icon was given to a window already",
+                    );
+                    return;
+                }
+
+                building.name = Some(icon_name).filter(|name| is_a_name(name));
+            }
+
+            xdg_toplevel_icon_v1::Request::AddBuffer { buffer, scale } => {
+                let Some(building) = shell.icons.building.get_mut(id) else {
+                    return;
+                };
+
+                if building.is_immutable {
+                    raw.post_error(
+                        xdg_toplevel_icon_v1::Error::Immutable,
+                        "the icon was given to a window already",
+                    );
+                    return;
+                }
+
+                let Some(Some(Buffer::Written(shm))) = buffer.data::<Option<Buffer>>() else {
+                    raw.post_error(
+                        xdg_toplevel_icon_v1::Error::InvalidBuffer,
+                        "an icon must lie in shared memory",
+                    );
+                    return;
+                };
+
+                let is_square =
+                    shm.size.width == shm.size.height && (1..=LARGEST).contains(&shm.size.width);
+
+                if scale < 1 || !is_square {
+                    raw.post_error(
+                        xdg_toplevel_icon_v1::Error::InvalidBuffer,
+                        "an icon must be square and have a positive scale",
+                    );
+                    return;
+                }
+
+                let Ok(picture) = read_buffer(shm) else {
+                    raw.post_error(
+                        xdg_toplevel_icon_v1::Error::InvalidBuffer,
+                        "the icon pixels could not be read",
+                    );
+                    return;
+                };
+
+                let side = shm.size.width as u32;
+                let staged = Staged {
+                    raw: buffer,
+                    entry: IconPicture {
+                        picture,
+                        side,
+                        scale,
+                    },
+                };
+
+                if let Some(existing) = building
+                    .staged
+                    .iter_mut()
+                    .find(|known| known.entry.side == side && known.entry.scale == scale)
+                {
+                    *existing = staged;
+                } else if building.staged.len() < MOST_PICTURES {
+                    building.staged.push(staged);
+                } else {
+                    raw.post_error(
+                        xdg_toplevel_icon_v1::Error::InvalidBuffer,
+                        "too many pictures for one icon",
+                    );
+                }
+            }
+
+            _ => {}
+        }
     }
 
-    let mut pixels = Pixels::clear(size);
-
-    File::from(memory).read_exact_at(&mut pixels.bytes, 0)?;
-    Ok(Some(pixels.into()))
+    fn destroyed(shell: &mut Self, _: ClientId, _: &XdgToplevelIconV1, id: &IconId) {
+        shell.icons.building.remove(id);
+    }
 }
 
 impl Dispatch<VdeIconsV1, ()> for Shell {
@@ -179,5 +496,59 @@ impl Dispatch<VdeIconsV1, ()> for Shell {
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &VdeIconsV1, (): &()) {
         shell.icons.finders.retain(|finder| finder != raw);
+    }
+}
+
+fn is_a_name(name: &str) -> bool {
+    const LONGEST: usize = 256;
+
+    !name.is_empty() && name.len() <= LONGEST && !name.contains('/')
+}
+
+fn read(memory: OwnedFd, side: u32, size: Size) -> io::Result<Option<Picture>> {
+    let within = 1..=side.min(LARGEST as u32) as i32;
+
+    if !within.contains(&size.width) || !within.contains(&size.height) {
+        return Ok(None);
+    }
+
+    let mut pixels = Pixels::clear(size);
+
+    File::from(memory).read_exact_at(&mut pixels.bytes, 0)?;
+    Ok(Some(pixels.into()))
+}
+
+fn read_buffer(buffer: &shm::Buffer) -> io::Result<Picture> {
+    let mut pixels = Pixels::clear(buffer.size);
+    let row_bytes = buffer.size.width.unsigned_abs() as usize * Pixels::BYTES_OF_ONE;
+
+    if buffer.stride as usize == row_bytes {
+        buffer.read(0, &mut pixels.bytes)?;
+    } else {
+        for (row, slice) in pixels.bytes.chunks_exact_mut(row_bytes).enumerate() {
+            buffer.read(row as u32, slice)?;
+        }
+    }
+
+    if !buffer.has_alpha {
+        for pixel in pixels.bytes.as_chunks_mut::<{ Pixels::BYTES_OF_ONE }>().0 {
+            pixel[3] = u8::MAX;
+        }
+    }
+
+    Ok(pixels.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_a_name;
+
+    #[test]
+    fn a_window_names_an_icon_and_never_a_file() {
+        assert!(is_a_name("document-edit"));
+        assert!(!is_a_name("/dev/zero"));
+        assert!(!is_a_name("../secret"));
+        assert!(!is_a_name(""));
+        assert!(!is_a_name(&"a".repeat(300)));
     }
 }

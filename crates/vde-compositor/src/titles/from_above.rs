@@ -120,10 +120,7 @@ impl Titles {
         };
         let mut seen = self.seen_from_above.borrow_mut();
 
-        let icon = shell.icon_of(
-            &framed.app_id,
-            scale.to_physical(SIDE_OF_AN_ICON).unsigned_abs(),
-        );
+        let icon = shell.icon_of_frame(frame, scale.to_physical(SIDE_OF_AN_ICON).unsigned_abs());
         let title = if framed.title.is_empty() {
             framed.app_id
         } else {

@@ -18,6 +18,7 @@ use wayland_server::protocol::{wl_callback::WlCallback, wl_surface::WlSurface};
 
 use super::{
     buffer::{Attached, Fence},
+    icons::WindowIcon,
     pacing::{Haste, Paced},
     presented::discard,
     timeline::Point as Reached,
@@ -142,6 +143,7 @@ pub struct Change {
     pub haste: Option<Haste>,
     pub opacity: Option<f32>,
     pub colours: Option<Described>,
+    pub icon: Option<Option<WindowIcon>>,
 }
 
 impl Change {
@@ -170,6 +172,7 @@ impl Change {
         self.haste = later.haste.or(self.haste);
         self.opacity = later.opacity.or(self.opacity);
         self.colours = later.colours.or(self.colours);
+        self.icon = later.icon.or(self.icon.take());
     }
 }
 

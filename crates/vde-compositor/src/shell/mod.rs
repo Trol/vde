@@ -114,6 +114,7 @@ use wayland_protocols::{
         shell::server::{xdg_positioner::XdgPositioner, xdg_wm_base::XdgWmBase},
         system_bell::v1::server::xdg_system_bell_v1::XdgSystemBellV1,
         toplevel_drag::v1::server::xdg_toplevel_drag_manager_v1::XdgToplevelDragManagerV1,
+        toplevel_icon::v1::server::xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1,
         xdg_output::zv1::server::zxdg_output_manager_v1::ZxdgOutputManagerV1,
     },
 };
@@ -381,6 +382,7 @@ impl Shell {
         handle.create_global::<Self, ZxdgDecorationManagerV1, ()>(MANNERS, ());
         handle.create_global::<Self, XdgActivationV1, ()>(MANNERS, ());
         handle.create_global::<Self, XdgSystemBellV1, ()>(MANNERS, ());
+        handle.create_global::<Self, XdgToplevelIconManagerV1, ()>(MANNERS, ());
         handle.create_global::<Self, XdgWmDialogV1, ()>(MANNERS, ());
         handle.create_global::<Self, ZxdgExporterV2, ()>(MANNERS, ());
         handle.create_global::<Self, ZxdgImporterV2, ()>(MANNERS, ());
@@ -844,6 +846,7 @@ impl Shell {
         let mut change: Change = mem::take(&mut surface.waiting);
 
         let geometry = change.geometry.take();
+        let icon = change.icon.take();
         let is_bare = matches!(change.attached, Some(None));
         let moved = change.moved;
 
@@ -890,13 +893,28 @@ impl Shell {
 
         match role {
             Some(Role::Toplevel { window }) => {
+                let mut icon_changed = false;
+
                 if let Some(toplevel) = self.toplevels.get_mut(&window) {
                     toplevel.shown = geometry.or(toplevel.shown);
+
+                    if let Some(icon) = icon
+                        && toplevel.icon != icon
+                    {
+                        toplevel.icon = icon;
+                        icon_changed = true;
+                        self.is_stale |= toplevel.wants_a_bar;
+                    }
                 }
 
                 self.frame_the_window(window);
                 self.settle(window);
                 self.adjust_popups();
+
+                if icon_changed {
+                    self.ask_for_icons();
+                    self.tell_the_watchers();
+                }
             }
 
             Some(Role::Popup) => {

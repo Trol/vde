@@ -1,6 +1,6 @@
-use std::time::Duration;
+use std::{fs::File, os::unix::fs::FileExt, time::Duration};
 
-use vde_core::Rect;
+use vde_core::{Pixels, Rect, Size};
 use vde_input::Input;
 use vde_protocol::client::{
     vde_shell_v1::VdeShellV1,
@@ -28,6 +28,8 @@ pub struct Told {
     raw: VdeWindowV1,
     title: String,
     app_id: String,
+    icon_name: Option<String>,
+    icon: Option<Pixels>,
     screen: String,
     desk: (u32, bool),
     state: State,
@@ -50,6 +52,14 @@ impl Told {
     pub const fn is_hung(&self) -> bool {
         self.is_hung
     }
+
+    pub fn icon_name(&self) -> Option<&str> {
+        self.icon_name.as_deref()
+    }
+
+    pub const fn icon(&self) -> Option<&Pixels> {
+        self.icon.as_ref()
+    }
 }
 
 delegate_noop!(Heard: XdgSystemBellV1);
@@ -68,6 +78,8 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 raw: id,
                 title: String::new(),
                 app_id: String::new(),
+                icon_name: None,
+                icon: None,
                 screen: String::new(),
                 desk: (0, true),
                 state: State::Behind,
@@ -111,6 +123,25 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
         match event {
             vde_window_v1::Event::Title { title } => told.title = title,
             vde_window_v1::Event::AppId { app_id } => told.app_id = app_id,
+
+            vde_window_v1::Event::IconName { name } => {
+                told.icon_name = (!name.is_empty()).then_some(name);
+            }
+
+            vde_window_v1::Event::Icon {
+                width,
+                height,
+                pixels,
+            } => {
+                let mut read = Pixels::clear(Size { width, height });
+
+                File::from(pixels)
+                    .read_exact_at(&mut read.bytes, 0)
+                    .unwrap();
+                told.icon = Some(read);
+            }
+
+            vde_window_v1::Event::NoIcon => told.icon = None,
             vde_window_v1::Event::Screen { name } => told.screen = name,
             vde_window_v1::Event::State {
                 state: WEnum::Value(state),

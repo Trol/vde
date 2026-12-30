@@ -1,5 +1,11 @@
-use std::thread;
+use std::{
+    fs::File,
+    io,
+    os::{fd::OwnedFd, unix::fs::FileExt},
+    thread,
+};
 
+use vde_core::{Picture, Pixels, Size};
 use vde_protocol::client::{
     vde_shell_v1::VdeShellV1,
     vde_window_v1::{self, State, VdeWindowV1},
@@ -21,6 +27,8 @@ pub struct OpenWindow {
     pub identifier: String,
     pub title: String,
     pub app_id: String,
+    pub icon_name: Option<String>,
+    pub icon: Option<Picture>,
     pub screen: String,
     pub desk: Option<u32>,
     pub is_here: bool,
@@ -218,6 +226,8 @@ impl Dispatch<VdeWindowsV1, ()> for Heard {
                 identifier: String::new(),
                 title: String::new(),
                 app_id: String::new(),
+                icon_name: None,
+                icon: None,
                 screen: String::new(),
                 desk: None,
                 is_here: true,
@@ -282,6 +292,20 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
         match event {
             vde_window_v1::Event::Title { title } => window.title = title,
             vde_window_v1::Event::AppId { app_id } => window.app_id = app_id,
+
+            vde_window_v1::Event::IconName { name } => {
+                window.icon_name = (!name.is_empty()).then_some(name);
+            }
+
+            vde_window_v1::Event::Icon {
+                width,
+                height,
+                pixels,
+            } => {
+                window.icon = read_icon(pixels, Size { width, height }).ok().flatten();
+            }
+
+            vde_window_v1::Event::NoIcon => window.icon = None,
             vde_window_v1::Event::Screen { name } => window.screen = name,
 
             vde_window_v1::Event::Desk { number, is_here } => {
@@ -327,4 +351,19 @@ impl Dispatch<VdeWindowV1, ()> for Heard {
             _ => {}
         }
     }
+}
+
+fn read_icon(memory: OwnedFd, size: Size) -> io::Result<Option<Picture>> {
+    const LARGEST: i32 = 512;
+
+    let within = 1..=LARGEST;
+
+    if !within.contains(&size.width) || !within.contains(&size.height) {
+        return Ok(None);
+    }
+
+    let mut pixels = Pixels::clear(size);
+
+    File::from(memory).read_exact_at(&mut pixels.bytes, 0)?;
+    Ok(Some(pixels.into()))
 }

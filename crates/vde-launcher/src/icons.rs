@@ -38,11 +38,11 @@ pub fn are_found(shelf: Arc<Mutex<Shelf>>) -> wayland::Result<()> {
     Ok(())
 }
 
-fn found(app_id: &str, side: u32, settings: &Settings, shelf: &mut Shelf) -> Option<Pixels> {
+fn found(name: &str, side: u32, settings: &Settings, shelf: &mut Shelf) -> Option<Pixels> {
     let programs = vde_programs::all();
-    let icon = vde_programs::of_a_window(&programs, app_id)?
-        .icon
-        .as_deref()?;
+    let icon = vde_programs::of_a_window(&programs, name)
+        .and_then(|entry| entry.icon.as_deref())
+        .or_else(|| (!name.contains('/')).then_some(name))?;
     let picture = shelf.icons(&dress_of(settings)).drawn(icon, side)?;
 
     Some((*picture).clone())

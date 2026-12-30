@@ -67,7 +67,6 @@ the settings say so. For one in a sandbox it is a wall.
 
 - [L] Programs that speak X11, by an Xwayland of its own that starts when one is there and takes only those along when it ends.
 - [M] Desktops of each screen on their own, as a choice: the keys, the panel, the view from above and `ext-workspace-v1` follow.
-- [S] The icons programs give their own windows by `xdg-toplevel-icon-v1`.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
 - [S] Two windows side by side made wider and narrower together, by the line between them.

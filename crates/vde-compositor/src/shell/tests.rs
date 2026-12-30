@@ -180,6 +180,8 @@ struct Heard {
     gestured: Vec<gestures::Gestured>,
     glided: Vec<gestures::Glided>,
     icons_wanted: Vec<(String, u32)>,
+    icon_sizes: Vec<i32>,
+    icon_done: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use vde_color::Described;
-use vde_core::{Picture, Point, Rect, Seen, Size};
+use vde_core::{Point, Rect, Seen, Size};
 use vde_widgets::{Chrome, ChromeLook, Measure, Part, Thickness};
 use vde_wm::{Placement, Window, WindowId};
 use wayland_protocols::xdg::decoration::zv1::server::{
@@ -194,10 +194,6 @@ impl Shell {
             .map(|bars| bars.thickness)
     }
 
-    pub fn icon_of(&self, app_id: &str, side: u32) -> Option<Picture> {
-        self.icons.of(app_id, side)
-    }
-
     pub(super) fn frame_the_window(&mut self, window: WindowId) {
         let Some(toplevel) = self.toplevels.get_mut(&window) else {
             return;
@@ -318,7 +314,7 @@ impl Shell {
                     .focused()
                     .is_some_and(|focused| focused.id == window),
                 thickness: bars.thickness,
-                has_an_icon: bars.shows_icons && self.icons.may_have(&toplevel.app_id),
+                has_an_icon: bars.shows_icons && self.may_have_an_icon(toplevel),
                 ..ChromeLook::default()
             },
             pointed: self.frames.pointed.and_then(|(pointed, spot)| match spot {

@@ -74,14 +74,17 @@ impl Fence {
 
 impl Dispatch<WlBuffer, Option<Buffer>> for Shell {
     fn request(
-        _: &mut Self,
+        shell: &mut Self,
         _: &Client,
-        _: &WlBuffer,
-        _: wl_buffer::Request,
+        raw: &WlBuffer,
+        request: wl_buffer::Request,
         _: &Option<Buffer>,
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
+        if matches!(request, wl_buffer::Request::Destroy) {
+            shell.icon_buffer_destroyed(raw);
+        }
     }
 
     fn destroyed(shell: &mut Self, _: ClientId, _: &WlBuffer, buffer: &Option<Buffer>) {

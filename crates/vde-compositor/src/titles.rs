@@ -77,7 +77,7 @@ impl Titles {
 
                 if let Some(frame) = shell.frame_of(placed.surface) {
                     let side = frame.look.thickness.side_of_an_icon(scale.factor() as f32);
-                    let icon = shell.icon_of(&frame.app_id, side as u32);
+                    let icon = shell.icon_of_frame(placed.surface, side as u32);
 
                     if known.is_none_or(|known| (&known.frame, &known.icon) != (&frame, &icon)) {
                         let shapes = self.shapes_of(&frame, icon.as_ref(), scale, letters);

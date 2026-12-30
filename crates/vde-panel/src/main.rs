@@ -21,7 +21,7 @@ use vde_connections::{
     network::{self, Air},
     sound,
 };
-use vde_core::Edge;
+use vde_core::{Edge, Picture};
 use vde_dates::Dates;
 use vde_programs::{Dress, Entry as Program};
 use vde_status::{
@@ -40,7 +40,7 @@ use crate::{
     crew::{Crew, Seat},
     emblems::Shelf,
     error::{Error, Result},
-    faces::{Faces, Found, Known},
+    faces::{Drawing, Faces, Found, Known},
     hung::Hung,
     knobs::Turning,
     menus::{menu_of, menu_of_a_window, menu_of_the_panel},
@@ -698,7 +698,13 @@ impl Panel {
             faces.look_for_drawings(
                 self.shelf
                     .drawings()
-                    .chain(self.playing.iter().filter_map(playing::cover_of)),
+                    .chain(self.playing.iter().filter_map(playing::cover_of))
+                    .chain(self.open.iter().filter_map(|window| {
+                        Some(Drawing {
+                            name: window.icon_name.clone()?,
+                            folder: None,
+                        })
+                    })),
             );
         }
     }
@@ -1099,11 +1105,31 @@ impl Panel {
             .unwrap_or_default()
     }
 
+    fn icon_of(&self, window: &OpenWindow) -> Option<Picture> {
+        let named = window.icon_name.as_deref().and_then(|name| {
+            self.faces.as_ref()?.drawn(&Drawing {
+                name: name.to_owned(),
+                folder: None,
+            })
+        });
+
+        named.or_else(|| window.icon.clone())
+    }
+
+    fn picture_of(&self, stack: &Stack<OpenWindow>, known: &Known) -> Option<Picture> {
+        match stack.windows.as_slice() {
+            [window] => self.icon_of(window).or_else(|| known.picture.clone()),
+            [window, ..] => known.picture.clone().or_else(|| self.icon_of(window)),
+            [] => known.picture.clone(),
+        }
+    }
+
     fn button_of(&self, stack: &Stack<OpenWindow>) -> Element<Message> {
         const WIDEST: f32 = 200.0;
         const AROUND: u32 = 8;
 
         let known = self.known(stack);
+        let picture = self.picture_of(stack, &known);
         let name = name_of(stack, &known);
         let is_chosen = stack.windows.iter().any(|window| window.is_active);
         let asks_to_be_seen = stack.windows.iter().any(|window| window.asks_to_be_seen);
@@ -1118,7 +1144,7 @@ impl Panel {
             return Element::Tile(Tile {
                 name,
                 icon: Icon::Window,
-                picture: known.picture,
+                picture,
                 side: (thickness_of(&self.settings) - AROUND) as f32,
                 count: stack.windows.len(),
                 is_chosen,
@@ -1131,7 +1157,7 @@ impl Panel {
         let count = stack.windows.len();
         let item = Item {
             icon: None,
-            picture: known.picture,
+            picture,
             text: name,
             tone: if asks_to_be_seen {
                 Tone::Warning

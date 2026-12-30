@@ -1,5 +1,9 @@
-use std::os::fd::AsFd;
+use std::{
+    fs::File,
+    os::{fd::AsFd, unix::fs::FileExt},
+};
 
+use rustix::fs::{MemfdFlags, memfd_create};
 use vde_core::{Point, Rect, Size};
 use vde_protocol::client::{
     vde_icons_v1::{self, VdeIconsV1},
@@ -7,8 +11,13 @@ use vde_protocol::client::{
 };
 use vde_widgets::{Measure, Part, Thickness};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle,
-    protocol::{wl_compositor::WlCompositor, wl_region::WlRegion},
+    Connection, Dispatch, QueueHandle, delegate_noop,
+    protocol::{
+        wl_buffer::WlBuffer,
+        wl_compositor::WlCompositor,
+        wl_region::WlRegion,
+        wl_shm::{Format, WlShm},
+    },
 };
 use wayland_protocols::xdg::{
     decoration::zv1::client::{
@@ -16,9 +25,13 @@ use wayland_protocols::xdg::{
         zxdg_toplevel_decoration_v1::{Mode, ZxdgToplevelDecorationV1},
     },
     shell::client::xdg_toplevel::State,
+    toplevel_icon::v1::client::{
+        xdg_toplevel_icon_manager_v1::{self, XdgToplevelIconManagerV1},
+        xdg_toplevel_icon_v1::{self, XdgToplevelIconV1},
+    },
 };
 
-use super::{Desk, Heard, LEFT, Look, MENU, Pane, Program};
+use super::{Desk, Heard, LEFT, Look, MENU, Pane, Program, watcher::watching};
 use crate::shell::{Bars, Guest, Piece, Placed, Shape};
 
 const HIGH: i32 = 40;
@@ -37,6 +50,25 @@ impl Dispatch<VdeIconsV1, ()> for Heard {
         }
     }
 }
+
+impl Dispatch<XdgToplevelIconManagerV1, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &XdgToplevelIconManagerV1,
+        event: xdg_toplevel_icon_manager_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            xdg_toplevel_icon_manager_v1::Event::IconSize { size } => heard.icon_sizes.push(size),
+            xdg_toplevel_icon_manager_v1::Event::Done => heard.icon_done += 1,
+            _ => {}
+        }
+    }
+}
+
+delegate_noop!(Heard: XdgToplevelIconV1);
 
 struct Titled {
     desk: Desk,
@@ -104,6 +136,35 @@ impl Titled {
 
         (*width, *height)
     }
+}
+
+fn filled_buffer(
+    program: &Program,
+    width: i32,
+    height: i32,
+    stride: i32,
+    format: Format,
+    pixel: [u8; 4],
+) -> WlBuffer {
+    let length = stride * height;
+    let memory = File::from(memfd_create("icon", MemfdFlags::CLOEXEC).unwrap());
+    let mut row = vec![0_u8; stride as usize];
+
+    for chunk in row[..width as usize * 4].as_chunks_mut::<4>().0 {
+        *chunk = pixel;
+    }
+
+    for line in 0..height {
+        memory
+            .write_all_at(&row, line as u64 * stride as u64)
+            .unwrap();
+    }
+
+    let pool = program
+        .global::<WlShm>()
+        .create_pool(memory.as_fd(), length, &program.handle, ());
+
+    pool.create_buffer(0, width, height, stride, format, &program.handle, ())
 }
 
 #[test]
@@ -368,14 +429,14 @@ fn the_icon_of_a_program_is_asked_for_once_and_shown_once_it_is_found() {
     let has_a_place = |desk: &Desk| desk.shell.frame_of(frame).unwrap().look.has_an_icon;
 
     assert!(has_a_place(&titled.desk));
-    assert_eq!(titled.desk.shell.icon_of("notes", SIDE), None);
+    assert_eq!(titled.desk.shell.icon_of_frame(frame, SIDE), None);
 
     let pixels = Program::memory(SIDE as usize * 4);
 
     icons.show("notes".to_owned(), SIDE, SIDE as i32, 1, pixels.as_fd());
     titled.desk.talk(&mut finder);
 
-    let found = titled.desk.shell.icon_of("notes", SIDE).unwrap();
+    let found = titled.desk.shell.icon_of_frame(frame, SIDE).unwrap();
 
     assert_eq!(
         found.size,
@@ -394,4 +455,372 @@ fn the_icon_of_a_program_is_asked_for_once_and_shown_once_it_is_found() {
     titled.desk.talk(&mut finder);
 
     assert!(!has_a_place(&titled.desk));
+}
+
+#[test]
+fn a_window_icon_by_name_replaces_its_programs_icon_on_the_bar_and_the_panel() {
+    const SIDE: u32 = 18;
+
+    let mut titled = titled(300, 200);
+    let mut finder = titled.desk.let_in(Guest::Part);
+    let mut panel = watching(&mut titled.desk);
+
+    let icons = finder.global::<VdeShellV1>().get_icons(&finder.handle, ());
+
+    titled.pane.toplevel.set_app_id("notes".to_owned());
+    titled.desk.talk(&mut titled.program);
+    titled.desk.talk(&mut finder);
+
+    let app_pixels = Program::memory(SIDE as usize * 4);
+
+    icons.show("notes".to_owned(), SIDE, SIDE as i32, 1, app_pixels.as_fd());
+    titled.desk.talk(&mut finder);
+
+    let manager: XdgToplevelIconManagerV1 = titled.program.global();
+
+    titled.desk.talk(&mut titled.program);
+
+    assert!(!titled.program.heard.icon_sizes.is_empty());
+    assert_eq!(titled.program.heard.icon_done, 1);
+
+    let icon = manager.create_icon(&titled.program.handle, ());
+
+    icon.set_name("document-edit".to_owned());
+    manager.set_icon(&titled.pane.toplevel, Some(&icon));
+    icon.destroy();
+    titled.desk.talk(&mut titled.program);
+    titled.desk.talk(&mut finder);
+    titled.desk.talk(&mut panel);
+
+    assert_eq!(finder.heard.icons_wanted, [("notes".to_owned(), SIDE)]);
+    assert_eq!(panel.heard.windows[0].icon_name(), None);
+
+    titled.pane.surface.commit();
+    titled.desk.talk(&mut titled.program);
+    titled.desk.talk(&mut finder);
+    titled.desk.talk(&mut panel);
+
+    assert_eq!(
+        finder.heard.icons_wanted,
+        [
+            ("notes".to_owned(), SIDE),
+            ("document-edit".to_owned(), SIDE)
+        ]
+    );
+    assert_eq!(panel.heard.windows[0].icon_name(), Some("document-edit"));
+
+    let frame = titled.desk.shell.placed()[0].surface;
+
+    assert!(titled.desk.shell.frame_of(frame).unwrap().look.has_an_icon);
+    assert_eq!(titled.desk.shell.icon_of_frame(frame, SIDE), None);
+
+    let custom_pixels = Program::memory(4 * 4);
+
+    icons.show(
+        "document-edit".to_owned(),
+        SIDE,
+        2,
+        2,
+        custom_pixels.as_fd(),
+    );
+    titled.desk.talk(&mut finder);
+
+    let shown = titled.desk.shell.icon_of_frame(frame, SIDE).unwrap();
+
+    assert_eq!(
+        shown.size,
+        Size {
+            width: 2,
+            height: 2
+        }
+    );
+
+    manager.set_icon(&titled.pane.toplevel, None);
+    titled.pane.surface.commit();
+    titled.desk.talk(&mut titled.program);
+    titled.desk.talk(&mut panel);
+
+    let reverted = titled.desk.shell.icon_of_frame(frame, SIDE).unwrap();
+
+    assert_eq!(
+        reverted.size,
+        Size {
+            width: SIDE as i32,
+            height: 1
+        }
+    );
+    assert_eq!(panel.heard.windows[0].icon_name(), None);
+}
+
+#[test]
+fn a_window_icon_by_pictures_picks_the_best_size_and_reaches_the_panel() {
+    let mut titled = titled(300, 200);
+    let mut panel = watching(&mut titled.desk);
+    let manager: XdgToplevelIconManagerV1 = titled.program.global();
+
+    let icon = manager.create_icon(&titled.program.handle, ());
+    let small = filled_buffer(
+        &titled.program,
+        16,
+        16,
+        64,
+        Format::Argb8888,
+        [10, 20, 30, 40],
+    );
+    let old_medium = filled_buffer(&titled.program, 32, 32, 128, Format::Argb8888, [1, 1, 1, 1]);
+    let medium = filled_buffer(
+        &titled.program,
+        32,
+        32,
+        140,
+        Format::Xrgb8888,
+        [50, 60, 70, 0],
+    );
+    let large = filled_buffer(
+        &titled.program,
+        64,
+        64,
+        256,
+        Format::Argb8888,
+        [9, 8, 7, 255],
+    );
+
+    icon.add_buffer(&small, 1);
+    icon.add_buffer(&old_medium, 2);
+    icon.add_buffer(&medium, 2);
+    old_medium.destroy();
+    icon.add_buffer(&large, 1);
+    manager.set_icon(&titled.pane.toplevel, Some(&icon));
+    icon.destroy();
+    small.destroy();
+    medium.destroy();
+    large.destroy();
+    titled.pane.surface.commit();
+    titled.desk.talk(&mut titled.program);
+    titled.desk.talk(&mut panel);
+
+    let frame = titled.desk.shell.placed()[0].surface;
+
+    assert!(titled.desk.shell.frame_of(frame).unwrap().look.has_an_icon);
+
+    let for_bar = titled.desk.shell.icon_of_frame(frame, 18).unwrap();
+
+    assert_eq!(
+        for_bar.size,
+        Size {
+            width: 32,
+            height: 32
+        }
+    );
+    assert_eq!(&for_bar.bytes[..4], &[50, 60, 70, 255]);
+
+    let for_small_bar = titled.desk.shell.icon_of_frame(frame, 16).unwrap();
+
+    assert_eq!(
+        for_small_bar.size,
+        Size {
+            width: 16,
+            height: 16
+        }
+    );
+    assert_eq!(&for_small_bar.bytes[..4], &[10, 20, 30, 40]);
+
+    let on_panel = panel.heard.windows[0].icon().unwrap();
+
+    assert_eq!(
+        on_panel.size,
+        Size {
+            width: 64,
+            height: 64
+        }
+    );
+    assert_eq!(&on_panel.bytes[..4], &[9, 8, 7, 255]);
+
+    let empty = manager.create_icon(&titled.program.handle, ());
+
+    manager.set_icon(&titled.pane.toplevel, Some(&empty));
+    titled.pane.surface.commit();
+    titled.desk.talk(&mut titled.program);
+    titled.desk.talk(&mut panel);
+
+    assert_eq!(titled.desk.shell.icon_of_frame(frame, 18), None);
+    assert_eq!(panel.heard.windows[0].icon(), None);
+}
+
+#[test]
+fn a_missing_icon_name_falls_back_to_its_picture_and_sandboxed_programs_may_set_icons() {
+    const SIDE: u32 = 18;
+
+    let mut titled = titled(300, 200);
+    let mut finder = titled.desk.let_in(Guest::Part);
+
+    let icons = finder.global::<VdeShellV1>().get_icons(&finder.handle, ());
+    let manager: XdgToplevelIconManagerV1 = titled.program.global();
+    let icon = manager.create_icon(&titled.program.handle, ());
+    let picture = filled_buffer(
+        &titled.program,
+        24,
+        24,
+        96,
+        Format::Argb8888,
+        [7, 6, 5, 255],
+    );
+
+    icon.set_name("no-such-icon".to_owned());
+    icon.add_buffer(&picture, 1);
+    manager.set_icon(&titled.pane.toplevel, Some(&icon));
+    titled.pane.surface.commit();
+    titled.desk.talk(&mut titled.program);
+    titled.desk.talk(&mut finder);
+
+    icons.show_none("no-such-icon".to_owned(), SIDE);
+    titled.desk.talk(&mut finder);
+
+    let frame = titled.desk.shell.placed()[0].surface;
+    let shown = titled.desk.shell.icon_of_frame(frame, SIDE).unwrap();
+
+    assert_eq!(
+        shown.size,
+        Size {
+            width: 24,
+            height: 24
+        }
+    );
+
+    let mut sandboxed = titled.desk.let_in(Guest::Sandboxed);
+    let pane = sandboxed.opened(&mut titled.desk, 100, 100);
+    let manager: XdgToplevelIconManagerV1 = sandboxed.global();
+    let icon = manager.create_icon(&sandboxed.handle, ());
+
+    icon.set_name("sandbox-app".to_owned());
+    manager.set_icon(&pane.toplevel, Some(&icon));
+    pane.surface.commit();
+    titled.desk.talk(&mut sandboxed);
+}
+
+#[test]
+fn a_bad_toplevel_icon_is_refused_and_a_client_that_dies_leaves_no_trace() {
+    let mut desk = Desk::with_a_gpu(None);
+
+    let mut immutable = desk.enter();
+    let pane = immutable.opened(&mut desk, 100, 100);
+    let manager: XdgToplevelIconManagerV1 = immutable.global();
+    let icon = manager.create_icon(&immutable.handle, ());
+
+    manager.set_icon(&pane.toplevel, Some(&icon));
+    icon.set_name("too-late".to_owned());
+
+    assert!(!desk.is_heard_by(&mut immutable));
+    assert_eq!(
+        immutable.fault(),
+        Some((
+            "xdg_toplevel_icon_v1".to_owned(),
+            xdg_toplevel_icon_v1::Error::Immutable as u32
+        ))
+    );
+
+    let mut non_square = desk.enter();
+    let icon = non_square
+        .global::<XdgToplevelIconManagerV1>()
+        .create_icon(&non_square.handle, ());
+    let buffer = non_square.buffer(32, 16);
+
+    icon.add_buffer(&buffer, 1);
+
+    assert!(!desk.is_heard_by(&mut non_square));
+    assert_eq!(
+        non_square.fault(),
+        Some((
+            "xdg_toplevel_icon_v1".to_owned(),
+            xdg_toplevel_icon_v1::Error::InvalidBuffer as u32
+        ))
+    );
+
+    let mut bad_scale = desk.enter();
+    let icon = bad_scale
+        .global::<XdgToplevelIconManagerV1>()
+        .create_icon(&bad_scale.handle, ());
+    let buffer = bad_scale.buffer(16, 16);
+
+    icon.add_buffer(&buffer, 0);
+
+    assert!(!desk.is_heard_by(&mut bad_scale));
+    assert_eq!(
+        bad_scale.fault(),
+        Some((
+            "xdg_toplevel_icon_v1".to_owned(),
+            xdg_toplevel_icon_v1::Error::InvalidBuffer as u32
+        ))
+    );
+
+    let mut dmabuf = desk.enter();
+    let icon = dmabuf
+        .global::<XdgToplevelIconManagerV1>()
+        .create_icon(&dmabuf.handle, ());
+    let buffer = dmabuf.drawn(16, 16);
+
+    icon.add_buffer(&buffer, 1);
+
+    assert!(!desk.is_heard_by(&mut dmabuf));
+    assert_eq!(
+        dmabuf.fault(),
+        Some((
+            "xdg_toplevel_icon_v1".to_owned(),
+            xdg_toplevel_icon_v1::Error::InvalidBuffer as u32
+        ))
+    );
+
+    let mut truncated = desk.enter();
+    let icon = truncated
+        .global::<XdgToplevelIconManagerV1>()
+        .create_icon(&truncated.handle, ());
+    let short = File::from(memfd_create("short", MemfdFlags::CLOEXEC).unwrap());
+    let pool = truncated
+        .global::<WlShm>()
+        .create_pool(short.as_fd(), 64, &truncated.handle, ());
+    let buffer = pool.create_buffer(0, 4, 4, 16, Format::Argb8888, &truncated.handle, ());
+
+    icon.add_buffer(&buffer, 1);
+
+    assert!(!desk.is_heard_by(&mut truncated));
+    assert_eq!(
+        truncated.fault(),
+        Some((
+            "xdg_toplevel_icon_v1".to_owned(),
+            xdg_toplevel_icon_v1::Error::InvalidBuffer as u32
+        ))
+    );
+
+    let mut dropped_buffer = desk.enter();
+    let icon = dropped_buffer
+        .global::<XdgToplevelIconManagerV1>()
+        .create_icon(&dropped_buffer.handle, ());
+    let buffer = dropped_buffer.buffer(16, 16);
+
+    icon.add_buffer(&buffer, 1);
+    buffer.destroy();
+
+    assert!(!desk.is_heard_by(&mut dropped_buffer));
+    assert_eq!(
+        dropped_buffer.fault(),
+        Some((
+            "xdg_toplevel_icon_v1".to_owned(),
+            xdg_toplevel_icon_v1::Error::NoBuffer as u32
+        ))
+    );
+
+    let mut dying = desk.enter();
+    let icon = dying
+        .global::<XdgToplevelIconManagerV1>()
+        .create_icon(&dying.handle, ());
+    let buffer = dying.buffer(16, 16);
+
+    icon.add_buffer(&buffer, 1);
+    desk.talk(&mut dying);
+    drop(dying);
+
+    let mut survivor = desk.enter();
+    let _pane = survivor.opened(&mut desk, 100, 100);
+
+    desk.talk(&mut survivor);
 }

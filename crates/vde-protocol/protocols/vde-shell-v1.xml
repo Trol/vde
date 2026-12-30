@@ -441,6 +441,22 @@
       <description summary="says which program the window is of"/>
       <arg name="app_id" type="string"/>
     </event>
+    <event name="icon_name">
+      <description summary="says which icon from the theme the window asks for, empty where none"/>
+      <arg name="name" type="string"/>
+    </event>
+    <event name="icon">
+      <description summary="gives the picture the window brought as its icon">
+        Its rows follow each other without a gap, in blue, green, red and how far each dot is covered, a byte each, the colours
+        with that already in them.
+      </description>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="pixels" type="fd"/>
+    </event>
+    <event name="no_icon">
+      <description summary="says the window no longer has a picture of its own"/>
+    </event>
     <event name="state">
       <description summary="says how the window is"/>
       <arg name="state" type="uint" enum="state"/>

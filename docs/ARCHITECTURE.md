@@ -208,7 +208,7 @@ the window by it. To the desktop the bar is part of the window, whatever is abov
 told the size of what is left to it. Any window that is seen whole and up to its edges, with or without such a bar, has its corners cut round, a
 shadow and edges to resize it by, but for one that is maximized or tiled. All of that is laid down beside the pictures of the window, moves
 with them, and is drawn in the same pass, by what each stroke is told of the window it is cut by. What a bar shows is worked out once for each change.
-Icons are found by `vde-launcher` (`vde_icons_v1`), as the compositor reads no pictures itself.
+Icons are found by `vde-launcher` (`vde_icons_v1`), as the compositor reads no pictures itself. A window that gives an icon of its own over `xdg-toplevel-icon-v1`, by name or by pixels, wears it on its title bar and on its button in the panel in place of its program's.
 
 **Programs of others wear our colours and keep their own style.** `vde-portal` writes them down for the session alone, in a folder beside
 its display that goes with it: a `kdeglobals` for Qt and KDE's programs whose colours cannot be overruled, and a theme for GTK 3 that lies

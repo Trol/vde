@@ -12,6 +12,7 @@ use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, Resource, backen
 
 use super::{
     Shell,
+    icons::WindowIcon,
     screens::Screen,
     seat::Edges,
     surface::{Role, SurfaceId},
@@ -45,6 +46,7 @@ pub struct Toplevel {
     pub is_resized: bool,
     pub title: String,
     pub app_id: String,
+    pub icon: Option<WindowIcon>,
     least: Size,
     most: Size,
     raw: XdgToplevel,
@@ -79,6 +81,7 @@ impl Toplevel {
             is_resized: false,
             title: String::new(),
             app_id: String::new(),
+            icon: None,
             least: Size {
                 width: 0,
                 height: 0,
