@@ -1,6 +1,7 @@
 mod catalogue;
 mod error;
 mod faces;
+mod installed;
 mod keeping;
 mod numbers;
 mod pages;
@@ -49,6 +50,7 @@ use crate::{
         defaults::{self, Defaults},
         icon_of, keyboard,
         picker::{self, Own},
+        region::{self, Regions, Written},
         screens::{Known, Screens},
         sheet_of,
         shortcuts::{self, Shortcuts, Struck, Wanted},
@@ -79,6 +81,7 @@ pub struct SettingsApp {
     beginning: Beginning,
     defaults: Defaults,
     date_and_time: DateAndTime,
+    regions: Regions,
     about: About,
     notifiers: Notifiers,
     connections: Connections,
@@ -143,6 +146,7 @@ pub enum Message {
     Beginning(beginning::Asked),
     Defaults(defaults::Asked),
     DateAndTime(date_and_time::Asked),
+    Region(region::Asked),
     About(Box<About>),
     CopyAbout,
     Notifiers(Notifiers),
@@ -353,6 +357,7 @@ impl SettingsApp {
             Page::Beginning => self.beginning.look(&desk.post()),
             Page::Defaults => self.defaults.look(&desk.post()),
             Page::Notifications => Self::look_for_notifiers(desk),
+            Page::Language => self.regions.look(&desk.post()),
             Page::Appearance => self.look_at_what_is_shown(desk),
             _ => {}
         }
@@ -689,6 +694,10 @@ impl App for SettingsApp {
             return Some(self.date_and_time.leaf(&self.sought_in_the_leaf, hours));
         }
 
+        if let Some(written) = Written::of_the_leaf(name) {
+            return Some(self.regions.leaf(written, &self.sought_in_the_leaf));
+        }
+
         let sought = &self.sought_in_the_leaf;
         let options = self.options_of(name);
 
@@ -757,6 +766,7 @@ impl App for SettingsApp {
             Message::Seek(sought) => {
                 if self.sought.is_empty() && !sought.is_empty() {
                     self.date_and_time.look(&desk.post());
+                    self.regions.look(&desk.post());
                 }
 
                 self.sought = sought;
@@ -895,6 +905,8 @@ impl App for SettingsApp {
                     self.place = Place::of_the_zone(&zone);
                 }
             }
+
+            Message::Region(asked) => self.regions.take(asked, desk),
 
             Message::About(about) => self.about = *about,
 

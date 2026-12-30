@@ -7,6 +7,15 @@ pub struct Numbers {
     groups: &'static [i64],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Money {
+    amounts: Numbers,
+    sign: &'static str,
+    places: usize,
+    is_sign_first: bool,
+    is_sign_apart: bool,
+}
+
 impl Default for Numbers {
     fn default() -> Self {
         Self::BRITISH
@@ -21,16 +30,11 @@ impl Numbers {
     };
 
     pub fn named(locale: &str) -> Self {
-        let place = locale.split(['.', '@']).next().unwrap_or_default();
-
-        Locale::try_from(place)
-            .ok()
-            .filter(|locale| *locale != Locale::POSIX)
-            .map_or(Self::BRITISH, |locale| Self {
-                decimal_mark: locale_match!(locale => LC_NUMERIC::DECIMAL_POINT),
-                between_groups: locale_match!(locale => LC_NUMERIC::THOUSANDS_SEP),
-                groups: locale_match!(locale => LC_NUMERIC::GROUPING),
-            })
+        known(locale).map_or(Self::BRITISH, |locale| Self {
+            decimal_mark: locale_match!(locale => LC_NUMERIC::DECIMAL_POINT),
+            between_groups: locale_match!(locale => LC_NUMERIC::THOUSANDS_SEP),
+            groups: locale_match!(locale => LC_NUMERIC::GROUPING),
+        })
     }
 
     pub const fn decimal_mark(&self) -> &'static str {
@@ -124,9 +128,88 @@ impl Numbers {
     }
 }
 
+impl Money {
+    pub fn named(locale: &str) -> Self {
+        let unnamed = Self {
+            amounts: Numbers::BRITISH,
+            sign: "",
+            places: 2,
+            is_sign_first: true,
+            is_sign_apart: false,
+        };
+
+        known(locale).map_or(unnamed, |locale| Self {
+            amounts: Numbers {
+                decimal_mark: locale_match!(locale => LC_MONETARY::MON_DECIMAL_POINT),
+                between_groups: locale_match!(locale => LC_MONETARY::MON_THOUSANDS_SEP),
+                groups: locale_match!(locale => LC_MONETARY::MON_GROUPING),
+            },
+            sign: locale_match!(locale => LC_MONETARY::CURRENCY_SYMBOL),
+            places: usize::try_from(locale_match!(locale => LC_MONETARY::FRAC_DIGITS))
+                .unwrap_or_default()
+                .min(3),
+            is_sign_first: locale_match!(locale => LC_MONETARY::P_CS_PRECEDES) != 0,
+            is_sign_apart: locale_match!(locale => LC_MONETARY::P_SEP_BY_SPACE) != 0,
+        })
+    }
+
+    pub fn told(&self, amount: f64) -> String {
+        const APART: &str = "\u{a0}";
+
+        let amount = self.amounts.decimal(amount, self.places);
+        let between = if self.is_sign_apart && !self.sign.is_empty() {
+            APART
+        } else {
+            ""
+        };
+
+        if self.is_sign_first {
+            format!("{}{between}{amount}", self.sign)
+        } else {
+            format!("{amount}{between}{}", self.sign)
+        }
+    }
+}
+
+pub fn own_names(locale: &str) -> Option<(&'static str, &'static str)> {
+    let known = known(locale)?;
+    let language = locale_match!(known => LC_ADDRESS::LANG_NAME)?;
+    let country = locale_match!(known => LC_ADDRESS::COUNTRY_NAME).unwrap_or_default();
+
+    Some((language, country))
+}
+
+fn known(locale: &str) -> Option<Locale> {
+    let place = locale.split(['.', '@']).next().unwrap_or_default();
+
+    Locale::try_from(place)
+        .ok()
+        .filter(|locale| *locale != Locale::POSIX)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Numbers;
+    use super::{Money, Numbers, own_names};
+
+    #[test]
+    fn a_region_is_named_in_its_own_words() {
+        assert_eq!(own_names("de_DE.UTF-8"), Some(("Deutsch", "Deutschland")));
+        assert_eq!(own_names("C.UTF-8"), None);
+        assert_eq!(own_names("nowhere"), None);
+    }
+
+    #[test]
+    fn money_is_told_with_its_sign_where_the_region_puts_it() {
+        for (locale, told) in [
+            ("en_US.UTF-8", "$1,234.56"),
+            ("de_DE.UTF-8", "1.234,56\u{a0}€"),
+            ("pl_PL.UTF-8", "1\u{202f}234,56\u{a0}zł"),
+            ("ja_JP.UTF-8", "￥1,235"),
+            ("C", "1,234.56"),
+        ] {
+            assert_eq!(Money::named(locale).told(1234.56), told, "{locale}");
+        }
+    }
 
     #[test]
     fn a_count_is_told_with_its_groups_apart() {

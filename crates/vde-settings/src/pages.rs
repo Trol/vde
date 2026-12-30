@@ -15,6 +15,7 @@ mod panel;
 pub mod picker;
 pub mod pictures;
 mod pointing;
+pub mod region;
 mod rest;
 pub mod screens;
 mod security;
@@ -85,8 +86,12 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Security => security::fill(&mut sheet, app),
         Page::Rest => rest::fill(&mut sheet, app),
         Page::DateAndTime => date_and_time::fill(&mut sheet, app),
-        Page::Language => language::fill(&mut sheet),
         Page::Ease => ease::fill(&mut sheet),
+        Page::Language => {
+            language::fill(&mut sheet);
+            region::fill(&mut sheet, app);
+        }
+
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),
         Page::About => about::fill(&mut sheet, app),
         Page::Defaults => defaults::fill(&mut sheet, app),

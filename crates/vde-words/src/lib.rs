@@ -8,7 +8,7 @@ extern crate self as vde_words;
 pub use crate::{
     count::{Count, Form},
     language::Language,
-    numbers::Numbers,
+    numbers::{Money, Numbers, own_names},
     spoken::{chosen, locale_for, numbers, settle, spoken},
 };
 

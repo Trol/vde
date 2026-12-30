@@ -233,6 +233,14 @@ impl Dates {
         })
     }
 
+    pub const fn begins_on(&self) -> Weekday {
+        self.begins
+    }
+
+    pub fn name_of_the_day(&self, day: Weekday) -> &'static str {
+        self.days[day.to_sunday_zero_offset() as usize]
+    }
+
     pub fn days_since_the_week_began(&self, date: Date) -> i8 {
         date.weekday().since(self.begins)
     }
@@ -476,6 +484,11 @@ mod tests {
     #[test]
     fn a_week_begins_where_the_language_begins_it() {
         let day = date(2026, 12, 3);
+
+        let (italian, american) = (of("it_IT"), of("en_US"));
+
+        assert_eq!(american.name_of_the_day(italian.begins_on()), "Monday");
+        assert_eq!(american.name_of_the_day(american.begins_on()), "Sunday");
 
         for (locale, begins, since) in [
             ("", "Mo", 3),

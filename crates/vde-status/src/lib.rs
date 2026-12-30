@@ -16,6 +16,7 @@ mod patience;
 mod playing;
 mod profiles;
 mod progress;
+mod region;
 mod said;
 mod served;
 mod signals;
@@ -43,6 +44,7 @@ pub use crate::{
     playing::{Play, Players, Playing, Timeline},
     profiles::{PowerProfiles, Profiles},
     progress::Progress,
+    region::{Region, RegionDeed, region},
     served::{Asks, NotDone, Told as Served},
     sound::{Card, Device, Error as SoundError, Listener, Mixer, Of, Player, Sound, Way},
     tallies::{Tallies, Tally},
