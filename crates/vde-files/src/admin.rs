@@ -164,6 +164,7 @@ impl Files {
             Some(Pending::Do(work, cut)) => self.start_now_for(work, cut, desk),
 
             Some(Pending::Look(tab, path)) => {
+                self.own.step_back();
                 self.tabs.focus(tab);
                 self.go(path, desk);
             }

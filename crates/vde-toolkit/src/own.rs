@@ -3,13 +3,13 @@ use std::{sync::Arc, thread, time::Duration};
 use vde_config::{OwnText, Settings};
 use vde_core::{Chord, Key, Modifiers};
 use vde_render::Fonts;
-use vde_widgets::{Icon, Size};
+use vde_widgets::{Icon, Size, Tabs};
 use vde_words::common;
 
 use crate::{
-    app::{Command, own_name},
+    app::{Command, SettingsTab, TabAsked, own_name},
     desk::{Desk, Post},
-    element::{Drops, Element, Leaf, Setting, Sign, Text, Tone},
+    element::{Drops, Element, Leaf, Setting, Text, Tone},
     resting::Resting,
     sheet::{Change, Group, POINTS, Reach, Row, Sheet, ticked, to_choose_from},
     words,
@@ -38,6 +38,12 @@ pub enum OwnAsked {
     NotKept(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Neighbour {
+    Next,
+    Previous,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct OwnSettings {
     program: String,
@@ -46,7 +52,7 @@ pub struct OwnSettings {
     keeper: Option<Arc<Resting<Change>>>,
     installed: Option<Installed>,
     sought: String,
-    is_open: bool,
+    tab: SettingsTab,
 }
 
 pub struct Rows<'a, M> {
@@ -82,12 +88,61 @@ impl OwnSettings {
         }
     }
 
-    pub const fn is_open(&self) -> bool {
-        self.is_open
+    pub const fn tab(&self) -> SettingsTab {
+        self.tab
+    }
+
+    pub fn is_in_front(&self) -> bool {
+        self.tab == SettingsTab::InFront
+    }
+
+    pub fn come_to_the_front(&mut self) {
+        if self.tab == SettingsTab::Behind {
+            self.tab = SettingsTab::InFront;
+        }
+    }
+
+    pub fn step_back(&mut self) {
+        if self.tab == SettingsTab::InFront {
+            self.tab = SettingsTab::Behind;
+        }
     }
 
     pub fn leave(&mut self) {
-        self.is_open = false;
+        self.tab = SettingsTab::Closed;
+    }
+
+    pub fn turn(&mut self, tabs: &mut Tabs, neighbour: Neighbour) {
+        let several = tabs.open().len();
+        let places = several + usize::from(self.tab != SettingsTab::Closed);
+        let place = if self.is_in_front() {
+            several
+        } else {
+            tabs.focused_place()
+        };
+        let next = match neighbour {
+            Neighbour::Next => (place + 1) % places,
+            Neighbour::Previous => (place + places - 1) % places,
+        };
+
+        if next == several {
+            self.come_to_the_front();
+        } else {
+            self.step_back();
+            tabs.focus_at(next);
+        }
+    }
+
+    pub fn tab_asked<M>(&mut self, asked: TabAsked, desk: &Desk<M>)
+    where
+        M: From<OwnAsked> + Send + 'static,
+    {
+        match asked {
+            TabAsked::Open | TabAsked::Focus(_) => self.step_back(),
+            TabAsked::OpenTheSettings => self.open(&desk.post()),
+            TabAsked::LeaveTheSettings => self.leave(),
+            TabAsked::Close(_) | TabAsked::Move(..) => {}
+        }
     }
 
     pub fn settled(&mut self, settings: &Settings) {
@@ -130,7 +185,7 @@ impl OwnSettings {
     }
 
     fn open<M: From<OwnAsked> + Send + 'static>(&mut self, post: &Post<M>) {
-        self.is_open = true;
+        self.tab = SettingsTab::InFront;
 
         if self.installed.is_none() {
             let post = post.clone();
@@ -167,19 +222,12 @@ impl OwnSettings {
 
         fill(&mut rows);
 
-        let head = Element::row(vec![
-            Element::Sign(Sign {
-                means: Some(OwnAsked::Leave.into()),
-                ..Sign::of(Icon::Left)
-            })
-            .told(format!("{}\tEsc", words::back())),
-            Element::Text(Text {
-                text: words::settings_of(name),
-                size: Size::Large,
-                is_bold: true,
-                tone: Tone::Plain,
-            }),
-        ]);
+        let head = Element::Text(Text {
+            text: words::settings_of(name),
+            size: Size::Large,
+            is_bold: true,
+            tone: Tone::Plain,
+        });
         let groups = rows.sheet.groups.into_iter().map(Group::view);
 
         let page = Element::column([head].into_iter().chain(groups).collect());
@@ -251,10 +299,10 @@ impl OwnSettings {
     }
 
     pub fn commands<M: From<OwnAsked>>(&self) -> Vec<Command<M>> {
-        if self.is_open {
+        if self.is_in_front() {
             vec![
                 Command::new(
-                    Icon::Left,
+                    Icon::Close,
                     words::leave_the_settings(),
                     OwnAsked::Leave.into(),
                 )

@@ -14,7 +14,8 @@ use vde_dates::Dates;
 use vde_programs::{Dress, FOLDER, Mimes, Openers};
 use vde_shares::Address;
 use vde_toolkit::{
-    About, App, Command, Desk, Dialog, Element, Leaf, OwnAsked, OwnSettings, Pick, TabAsked, Zoom,
+    About, App, Command, Desk, Dialog, Element, Leaf, Neighbour, OwnAsked, OwnSettings, Pick,
+    SettingsTab, TabAsked, Zoom,
     config::{self, Arranged, Detail, Settings, Sorted},
     sheet::Change,
     theme::Appearance,
@@ -394,6 +395,7 @@ impl Files {
             return;
         }
 
+        self.own.step_back();
         self.typed = None;
         self.asked += 1;
 
@@ -409,7 +411,17 @@ impl Files {
 
     fn close(&mut self, tab: TabId, desk: &mut Desk<Message>) {
         if self.tabs.open().len() == 1 || self.chooser.is_some() {
-            self.leave(desk);
+            let home = env::home_dir().filter(|home| {
+                self.own.tab() != SettingsTab::Closed && home != self.shown().path()
+            });
+
+            if let Some(home) = home {
+                self.go(home, desk);
+                self.own.come_to_the_front();
+            } else {
+                self.leave(desk);
+            }
+
             return;
         }
 
@@ -820,7 +832,7 @@ impl App for Files {
     type Message = Message;
 
     fn title(&self) -> String {
-        if self.own.is_open() {
+        if self.own.is_in_front() {
             return common::files().to_owned();
         }
 
@@ -831,7 +843,7 @@ impl App for Files {
     }
 
     fn page(&self) -> String {
-        if self.own.is_open() {
+        if self.own.is_in_front() {
             return "settings".to_owned();
         }
 
@@ -876,8 +888,12 @@ impl App for Files {
         })
     }
 
+    fn settings_tab(&self) -> SettingsTab {
+        self.own.tab()
+    }
+
     fn opens_its_settings(&self) -> Option<Message> {
-        (!self.own.is_open()).then_some(Message::Own(OwnAsked::Open))
+        (!self.own.is_in_front()).then_some(Message::Own(OwnAsked::Open))
     }
 
     fn about(&self) -> Option<About> {
@@ -1059,9 +1075,10 @@ impl App for Files {
             Message::Raise(leaf) => desk.raise(leaf),
             Message::Own(asked) => self.own.update(asked, desk),
             Message::NewTab => self.open_in_a_tab(self.shown().path().to_path_buf(), desk),
+            Message::CloseTheTab if self.own.is_in_front() => self.own.leave(),
             Message::CloseTheTab => self.close(self.tabs.focused().id, desk),
-            Message::NextTab => self.tabs.focus_the_next(),
-            Message::PreviousTab => self.tabs.focus_the_previous(),
+            Message::NextTab => self.own.turn(&mut self.tabs, Neighbour::Next),
+            Message::PreviousTab => self.own.turn(&mut self.tabs, Neighbour::Previous),
 
             Message::TypeAPath => {
                 self.seek(None, desk);
@@ -1093,10 +1110,6 @@ impl App for Files {
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
-        if self.own.is_open() {
-            return self.own.commands();
-        }
-
         let control = |key| Chord::new(Modifiers::CONTROL, key);
         let alt = |key| Chord::new(Modifiers::ALT, key);
         let plain = |key| Chord::new(Modifiers::NONE, key);
@@ -1206,6 +1219,20 @@ impl App for Files {
 
         commands.extend(self.commands_that_do());
 
+        if self.own.is_in_front() {
+            commands.retain(|command| {
+                matches!(
+                    command.means,
+                    Message::NewTab
+                        | Message::CloseTheTab
+                        | Message::NextTab
+                        | Message::PreviousTab
+                )
+            });
+            commands.extend(self.own.commands());
+            return commands;
+        }
+
         if self.chooser.is_none() {
             commands.extend(self.own.commands());
         }
@@ -1251,9 +1278,7 @@ impl App for Files {
     fn tab_asked(&mut self, asked: TabAsked, desk: &mut Desk<Message>) {
         self.typed = None;
 
-        if matches!(asked, TabAsked::Open | TabAsked::Focus(_)) {
-            self.own.leave();
-        }
+        self.own.tab_asked(asked, desk);
 
         match asked {
             TabAsked::Open => self.update(Message::NewTab, desk),

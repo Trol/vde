@@ -10,8 +10,8 @@ use jiff::Timestamp;
 use vde_core::{Chord, Key, Modifiers, Picture, Size};
 use vde_programs::{Dress, own_icons};
 use vde_toolkit::{
-    About, App, Command, Desk, Element, Leaf, OwnAsked, OwnSettings, Post, TabAsked, TitleButton,
-    Tone,
+    About, App, Command, Desk, Element, Leaf, Neighbour, OwnAsked, OwnSettings, Post, SettingsTab,
+    TabAsked, TitleButton, Tone,
     config::{self, Settings},
     document::{Action, Document, Ending, Format, Indentation, Needle, Rope, TabStop, Tally},
     sheet::Change,
@@ -319,12 +319,16 @@ impl Job {
 }
 
 impl Sheet {
-    fn empty(number: u32) -> Self {
+    fn empty(number: u32, usual: Indentation) -> Self {
+        let mut document = Document::default();
+
+        document.indents_by(usual);
+
         Self {
             path: None,
             real: PathBuf::new(),
             number,
-            document: Document::default(),
+            document,
             format: Format::default(),
             stamp: None,
             state: State::Ready,
@@ -390,7 +394,7 @@ impl Editor {
         let choice = config::Editor::default();
 
         Self {
-            sheets: HashMap::from([(tabs.focused().id, Sheet::empty(1))]),
+            sheets: HashMap::from([(tabs.focused().id, Sheet::empty(1, indentation_by(choice)))]),
             tabs,
             bar: Bar::None,
             finding: Finding::default(),
@@ -456,12 +460,14 @@ impl Editor {
             .map(|(tab, _)| *tab);
 
         if let Some(tab) = held {
-            self.tabs.focus(tab);
+            self.turn_to(tab);
             return;
         }
 
+        self.own.step_back();
+
         if !self.sheet().is_blank() {
-            self.open_a_tab(Sheet::empty(0));
+            self.open_a_tab(Sheet::empty(0, self.usual_indentation()));
         }
 
         let tab = self.focused();
@@ -473,7 +479,14 @@ impl Editor {
         self.read(tab, path);
     }
 
+    fn turn_to(&mut self, tab: TabId) -> bool {
+        self.own.step_back();
+        self.tabs.focus(tab)
+    }
+
     fn start_a_text(&mut self) {
+        self.own.step_back();
+
         if self.is_at_the_start() {
             self.awaits_a_text = false;
         } else {
@@ -527,11 +540,7 @@ impl Editor {
 
         self.untitled = (1..).find(|number| !is_taken(*number)).unwrap_or(1);
 
-        let usual = self.usual_indentation();
-        let mut sheet = Sheet::empty(self.untitled);
-
-        sheet.document.indents_by(usual);
-        self.open_a_tab(sheet);
+        self.open_a_tab(Sheet::empty(self.untitled, self.usual_indentation()));
     }
 
     fn take(&mut self, tab: TabId, read: &Result<Held, Unread>, desk: &mut Desk<Message>) {
@@ -636,10 +645,7 @@ impl Editor {
     }
 
     pub fn usual_indentation(&self) -> Indentation {
-        Indentation {
-            stop: TabStop::of(self.choice.tab_width),
-            uses_spaces: self.choice.uses_spaces,
-        }
+        indentation_by(self.choice)
     }
 
     fn indent_by(&mut self, indentation: Indentation) {
@@ -879,7 +885,7 @@ impl Editor {
                     error => Warning::NotSaved(told(error)),
                 });
                 self.is_leaving = false;
-                self.tabs.focus(tab);
+                self.turn_to(tab);
             }
         }
     }
@@ -892,7 +898,7 @@ impl Editor {
         if sheet.is_saving {
             sheet.closes_once_saved = true;
         } else if sheet.has_something_to_lose() {
-            self.tabs.focus(tab);
+            self.turn_to(tab);
             self.closing = Some(tab);
         } else {
             self.drop_the_tab(tab, desk);
@@ -905,7 +911,16 @@ impl Editor {
         }
 
         if self.tabs.open().len() == 1 {
-            desk.close();
+            let is_kept_by_the_settings = self.own.tab() != SettingsTab::Closed
+                && !self.is_leaving
+                && !self.is_at_the_start();
+
+            if is_kept_by_the_settings {
+                self.begin_anew(tab);
+            } else {
+                desk.close();
+            }
+
             return;
         }
 
@@ -916,6 +931,14 @@ impl Editor {
         if self.is_leaving {
             self.leave(desk);
         }
+    }
+
+    fn begin_anew(&mut self, tab: TabId) {
+        self.sheets
+            .insert(tab, Sheet::empty(1, self.usual_indentation()));
+        self.awaits_a_text = true;
+        self.own.come_to_the_front();
+        self.watch_what_is_open();
     }
 
     fn leave(&mut self, desk: &mut Desk<Message>) {
@@ -1147,8 +1170,14 @@ impl Editor {
     }
 
     fn retitle(&mut self) {
+        let is_at_the_start = self.is_at_the_start();
+
         for (tab, sheet) in &self.sheets {
-            let name = sheet.name();
+            let name = if is_at_the_start {
+                words::start().to_owned()
+            } else {
+                sheet.name()
+            };
 
             if let Some(tab) = self.tabs.tab_mut(*tab) {
                 tab.is_unsaved = sheet.has_something_to_lose();
@@ -1249,15 +1278,16 @@ impl Editor {
 
             Message::Save => self.save(self.focused()),
             Message::SaveAs => self.save_as(self.focused()),
+            Message::CloseTheTab if self.own.is_in_front() => self.own.leave(),
             Message::CloseTheTab => self.close(self.focused(), desk),
 
             Message::NextTab => {
-                self.tabs.focus_the_next();
+                self.own.turn(&mut self.tabs, Neighbour::Next);
                 self.turned_to_another();
             }
 
             Message::PreviousTab => {
-                self.tabs.focus_the_previous();
+                self.own.turn(&mut self.tabs, Neighbour::Previous);
                 self.turned_to_another();
             }
 
@@ -1451,7 +1481,7 @@ impl App for Editor {
     type Message = Message;
 
     fn title(&self) -> String {
-        if self.is_at_the_start() || self.own.is_open() {
+        if self.is_at_the_start() || self.own.is_in_front() {
             return words::text_editor().to_owned();
         }
 
@@ -1473,12 +1503,16 @@ impl App for Editor {
         })
     }
 
+    fn settings_tab(&self) -> SettingsTab {
+        self.own.tab()
+    }
+
     fn opens_its_settings(&self) -> Option<Message> {
-        (!self.own.is_open()).then_some(Message::Own(OwnAsked::Open))
+        (!self.own.is_in_front()).then_some(Message::Own(OwnAsked::Open))
     }
 
     fn title_buttons(&self) -> Vec<TitleButton<Message>> {
-        if self.own.is_open() {
+        if self.own.is_in_front() {
             return Vec::new();
         }
 
@@ -1524,7 +1558,7 @@ impl App for Editor {
     }
 
     fn page(&self) -> String {
-        if self.own.is_open() {
+        if self.own.is_in_front() {
             return "settings".to_owned();
         }
 
@@ -1658,10 +1692,6 @@ impl App for Editor {
     }
 
     fn commands(&self) -> Vec<Command<Message>> {
-        if self.own.is_open() {
-            return self.own.commands();
-        }
-
         let control = |key| Chord::new(Modifiers::CONTROL, key);
         let both = |key| Chord::new(Modifiers::CONTROL | Modifiers::SHIFT, key);
         let letter = Key::Letter;
@@ -1752,7 +1782,18 @@ impl App for Editor {
             .on(Chord::new(Modifiers::ALT, Key::Down)),
         ];
 
-        if self.is_at_the_start() {
+        if self.own.is_in_front() {
+            commands.retain(|command| {
+                matches!(
+                    command.means,
+                    Message::New
+                        | Message::Open
+                        | Message::CloseTheTab
+                        | Message::NextTab
+                        | Message::PreviousTab
+                )
+            });
+        } else if self.is_at_the_start() {
             commands.retain(|command| {
                 matches!(
                     command.means,
@@ -1760,6 +1801,8 @@ impl App for Editor {
                         | Message::Open
                         | Message::Paste
                         | Message::CloseTheTab
+                        | Message::NextTab
+                        | Message::PreviousTab
                         | Message::Wrap(_)
                         | Message::Numbers(_)
                         | Message::Zoom(_)
@@ -1770,7 +1813,7 @@ impl App for Editor {
 
         commands.extend(self.own.commands());
 
-        if self.can_dismiss() {
+        if self.can_dismiss() && !self.own.is_in_front() {
             commands.push(
                 new(Icon::Close, words::close_the_bar(), Message::Dismiss)
                     .on(Chord::new(Modifiers::NONE, Key::Escape)),
@@ -1785,9 +1828,7 @@ impl App for Editor {
     }
 
     fn tab_asked(&mut self, asked: TabAsked, desk: &mut Desk<Message>) {
-        if matches!(asked, TabAsked::Open | TabAsked::Focus(_)) {
-            self.own.leave();
-        }
+        self.own.tab_asked(asked, desk);
 
         match asked {
             TabAsked::Open => self.handle(Message::New, desk),
@@ -1817,6 +1858,13 @@ fn catch_up(colouring: Colouring, post: Option<Post<Message>>) {
         colouring.catch_up();
         post.send(Message::Coloured);
     });
+}
+
+fn indentation_by(choice: config::Editor) -> Indentation {
+    Indentation {
+        stop: TabStop::of(choice.tab_width),
+        uses_spaces: choice.uses_spaces,
+    }
 }
 
 fn tab_called(title: &str) -> Tab {

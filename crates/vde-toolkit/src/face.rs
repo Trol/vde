@@ -35,7 +35,7 @@ use self::{
 pub use self::{picking::Band, rising::Rise};
 use crate::{
     about::{About, Shown},
-    app::{App, Asking, Command, Heeded, Input, Place, TabAsked, TitleButton},
+    app::{App, Asking, Command, Heeded, Input, Place, SettingsTab, TabAsked, TitleButton},
     desk::{Desk, Keys, Wish},
     editor::Viewports,
     element::{Element, ShownField, Turned},
@@ -960,9 +960,13 @@ impl<A: App> Face<A> {
     }
 
     pub fn tiles(&self) -> Tiles {
-        let seen = self.app.tabs().map_or(Seen::Settings, |tabs| {
-            Seen::Tab(tabs.focused().id, tabs.focused_place())
-        });
+        let seen = match self.app.tabs() {
+            Some(tabs) if self.app.settings_tab() != SettingsTab::InFront => {
+                Seen::Tab(tabs.focused().id, tabs.focused_place())
+            }
+
+            _ => Seen::Settings,
+        };
 
         Tiles {
             seen,
@@ -975,11 +979,13 @@ impl<A: App> Face<A> {
     }
 
     fn look(&self) -> ChromeLook {
-        let is_in_the_settings = self.is_a_book();
+        let is_a_book = self.is_a_book();
+        let settings = self.app.settings_tab();
+        let has_the_settings = is_a_book || settings != SettingsTab::Closed;
 
         ChromeLook {
-            has_the_settings: is_in_the_settings,
-            is_in_the_settings,
+            has_the_settings,
+            is_in_the_settings: is_a_book || settings == SettingsTab::InFront,
             thickness: match self.windows.title_bars {
                 TitleBars::Small => Thickness::Small,
                 TitleBars::Usual => Thickness::Usual,
@@ -992,7 +998,7 @@ impl<A: App> Face<A> {
                 .iter()
                 .map(|button| titlebar::slots_of(button, &self.measure))
                 .sum(),
-            hides_the_tabs: self.app.hides_the_tabs(),
+            hides_the_tabs: self.app.hides_the_tabs() && !has_the_settings,
             ..self.extent.chrome_look()
         }
     }

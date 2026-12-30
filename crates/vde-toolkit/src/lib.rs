@@ -42,7 +42,7 @@ pub use crate::{
     about::{About, VERSION},
     alone::{Alone, AskedAgain, Started},
     app::{
-        App, Asking, Command, Heeded, Input, Place, Ready, TabAsked, TitleButton,
+        App, Asking, Command, Heeded, Input, Place, Ready, SettingsTab, TabAsked, TitleButton,
         once_there_is_a_screen, own_name, reached, run, run_on_each_named_screen,
         run_on_each_screen, run_on_every_screen,
     },
@@ -61,7 +61,7 @@ pub use crate::{
     greeting::{Face, Greeting, Guest, Hangs, Hung, PasswordPill, Tag, Tried, Word},
     news::{Act, Art, Caption, Cut, Left, Level, Lies, News, Reply, Weight},
     offscreen::Offscreen,
-    own::{OwnAsked, OwnSettings, Rows},
+    own::{Neighbour, OwnAsked, OwnSettings, Rows},
     picking::{Carried, Chosen, Pick, Picks},
     plea::{Plea, darkened},
     quick::{

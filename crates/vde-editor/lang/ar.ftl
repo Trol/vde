@@ -1,5 +1,6 @@
 text-editor = محرر النصوص
 about-sentence = يقرأ النصوص العادية والشيفرة ويكتبها.
+start = البداية
 new-text = نص جديد
 new-text-numbered = نص جديد { $number }
 reading = جارٍ القراءة…

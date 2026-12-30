@@ -62,7 +62,7 @@ struct Shown {
 }
 
 pub fn of(files: &Files) -> Element<Message> {
-    if files.own.is_open() {
+    if files.own.is_in_front() {
         return files.own.view(common::files(), settings);
     }
 

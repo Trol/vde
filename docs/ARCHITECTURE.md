@@ -696,7 +696,7 @@ Its look is vibeterm's, and its parts can be taken one by one.
 - **A program says what it is** with `App::about`. A click on its icon then offers all commands and About, which is a
   dialog of the toolkit, the same in every program. What the computer is (`machine`) is asked on a thread of its own, for
   it and for the About page of `vde-settings`.
-- **A program has settings of its own** in its window (`OwnSettings`, Ctrl+, or a click on its icon): the rows of `sheet`, as in
+- **A program has settings of its own** in its window (`OwnSettings`, Ctrl+, or a click on its icon), a tab after all others that stays until it is closed: the rows of `sheet`, as in
   `vde-settings`, and with them its font and the size of its text. They are kept under `[programs.<its name>]`, and what is
   not said there is as the desktop has it (`Settings::text_of`). Changes are shown at once and written by a thread.
 - **A card may float over the text** (`Element::Floating`). The text stays where it is, and only what is found or typed

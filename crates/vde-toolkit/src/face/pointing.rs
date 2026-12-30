@@ -1150,6 +1150,14 @@ impl<A: App> Face<A> {
                 self.ask_for_a_tab(TabAsked::Close(tab), now);
             }
 
+            (Part::SettingsTab, PointerButton::Left) => {
+                self.ask_for_a_tab(TabAsked::OpenTheSettings, now);
+            }
+
+            (Part::SettingsTab | Part::LeaveSettings, PointerButton::Middle) => {
+                self.ask_for_a_tab(TabAsked::LeaveTheSettings, now);
+            }
+
             (part, PointerButton::Left) => self.holding = Some(Holding::Part(part)),
             _ => {}
         }

@@ -45,6 +45,14 @@ pub enum TabAsked {
     LeaveTheSettings,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsTab {
+    #[default]
+    Closed,
+    Behind,
+    InFront,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Input<'a> {
     Key(&'a KeyEvent),
@@ -245,6 +253,10 @@ pub trait App {
 
     fn title_buttons(&self) -> Vec<TitleButton<Self::Message>> {
         Vec::new()
+    }
+
+    fn settings_tab(&self) -> SettingsTab {
+        SettingsTab::Closed
     }
 
     fn opens_its_settings(&self) -> Option<Self::Message> {

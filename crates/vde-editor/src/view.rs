@@ -23,7 +23,7 @@ pub const GO_TO: &str = "go to a line";
 pub const MORE: &str = "more";
 
 pub fn of(editor: &Editor) -> Element<Message> {
-    if editor.own.is_open() {
+    if editor.own.is_in_front() {
         return editor.own.view(words::text_editor(), settings);
     }
 

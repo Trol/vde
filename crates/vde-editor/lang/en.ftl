@@ -1,5 +1,6 @@
 text-editor = Text Editor
 about-sentence = Reads and writes plain text and code.
+start = Start
 new-text = New text
 new-text-numbered = New text { $number }
 reading = Reading…

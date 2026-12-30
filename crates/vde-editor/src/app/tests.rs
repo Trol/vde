@@ -6,7 +6,7 @@ use std::{
 };
 
 use vde_toolkit::{
-    App, Desk, Element, OwnAsked, TabAsked, Tone, Wish,
+    App, Desk, Element, OwnAsked, SettingsTab, TabAsked, Tone, Wish,
     config::Settings,
     document::{Action, Encoding, Ending, Indentation, Selection, TabStop},
     syntax::Language,
@@ -129,6 +129,11 @@ impl Trial {
 
     fn tab(&self, place: usize) -> TabId {
         self.editor.tabs.open()[place].id
+    }
+
+    fn asks_for_a_tab(&mut self, asked: TabAsked) {
+        self.editor.tab_asked(asked, &mut self.desk);
+        self.run();
     }
 
     fn is_closed(&self) -> bool {
@@ -906,7 +911,7 @@ fn replacing_is_shown_and_put_away_while_finding() {
 }
 
 #[test]
-fn the_settings_take_the_place_of_the_text_until_a_tab_or_escape_leads_back() {
+fn the_settings_are_a_tab_beside_the_texts_that_stays_until_it_is_closed() {
     let mut trial = Trial::new();
 
     trial.say(Message::Edit(
@@ -915,23 +920,100 @@ fn the_settings_take_the_place_of_the_text_until_a_tab_or_escape_leads_back() {
     ));
     trial.say(OwnAsked::Open.into());
 
-    let commands = trial.editor.commands();
+    let tab = trial.editor.focused();
 
-    assert!(trial.editor.own.is_open());
+    assert_eq!(trial.editor.settings_tab(), SettingsTab::InFront);
     assert!(trial.editor.title_buttons().is_empty());
-    assert_eq!(commands.len(), 1);
 
-    trial.say(commands[0].means.clone());
+    trial.asks_for_a_tab(TabAsked::Focus(tab));
 
-    assert!(!trial.editor.own.is_open());
+    assert_eq!(trial.editor.settings_tab(), SettingsTab::Behind);
+    assert_eq!(trial.editor.sheet().document.text().slice(0..3), "one");
+
+    trial.asks_for_a_tab(TabAsked::OpenTheSettings);
+
+    assert_eq!(trial.editor.settings_tab(), SettingsTab::InFront);
+
+    trial.asks_for_a_tab(TabAsked::LeaveTheSettings);
+
+    assert_eq!(trial.editor.settings_tab(), SettingsTab::Closed);
+
+    trial.say(OwnAsked::Open.into());
+    trial.say(Message::CloseTheTab);
+
+    assert_eq!(trial.editor.settings_tab(), SettingsTab::Closed);
+    assert_eq!(trial.editor.tabs.open().len(), 1);
+}
+
+#[test]
+fn the_keys_that_turn_tabs_reach_the_settings_after_the_last_text() {
+    let mut trial = Trial::new();
+
+    trial.say(Message::New);
+    trial.say(Message::New);
+    trial.say(OwnAsked::Open.into());
+
+    let [first, .., last] = trial.editor.tabs.open() else {
+        panic!("several texts are open");
+    };
+    let (first, last) = (first.id, last.id);
+
+    trial.say(Message::NextTab);
+
+    assert_eq!(trial.editor.settings_tab(), SettingsTab::Behind);
+    assert_eq!(trial.editor.focused(), first);
+
+    trial.say(Message::PreviousTab);
+
+    assert_eq!(trial.editor.settings_tab(), SettingsTab::InFront);
+
+    trial.say(Message::PreviousTab);
+
+    assert_eq!(trial.editor.settings_tab(), SettingsTab::Behind);
+    assert_eq!(trial.editor.focused(), last);
+}
+
+#[test]
+fn a_text_that_is_not_kept_comes_before_the_settings_when_the_window_is_closed() {
+    let mut trial = Trial::new();
+
+    trial.say(Message::Edit(
+        trial.editor.focused(),
+        Action::Type("one".to_owned()),
+    ));
+    trial.say(OwnAsked::Open.into());
+    trial.editor.asked_to_close(&mut trial.desk);
+
+    assert_eq!(trial.editor.settings_tab(), SettingsTab::Behind);
+    assert_eq!(trial.editor.closing, Some(trial.editor.focused()));
+}
+
+#[test]
+fn the_settings_keep_the_window_when_the_last_text_is_closed() {
+    let mut trial = Trial::new();
+
+    trial.say(Message::New);
+    trial.say(OwnAsked::Open.into());
 
     let tab = trial.editor.focused();
 
-    trial.say(OwnAsked::Open.into());
-    trial
-        .editor
-        .tab_asked(TabAsked::Focus(tab), &mut trial.desk);
+    trial.asks_for_a_tab(TabAsked::Focus(tab));
+    trial.asks_for_a_tab(TabAsked::Close(tab));
 
-    assert!(!trial.editor.own.is_open());
-    assert_eq!(trial.editor.sheet().document.text().slice(0..3), "one");
+    assert!(!trial.is_closed());
+    assert!(trial.editor.is_at_the_start());
+    assert_eq!(trial.editor.settings_tab(), SettingsTab::InFront);
+
+    trial.asks_for_a_tab(TabAsked::Close(tab));
+
+    assert!(trial.is_closed());
+}
+
+#[test]
+fn the_first_text_is_indented_with_spaces_before_any_setting_was_changed() {
+    let mut trial = Trial::new();
+
+    trial.say(Message::New);
+
+    assert!(trial.editor.sheet().document.indentation().uses_spaces);
 }
