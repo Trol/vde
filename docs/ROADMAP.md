@@ -62,7 +62,7 @@ seen answer sooner goes first.
 - [S] The panel's screen, and the day and time as the person's language writes them.
 - [S] What could not be started or done, said beside the panel.
 - [S] Pictures shown in their own colour space, and turned as their camera was.
-- [S] Programs that ask over D-Bus, by portal or as a screen saver, that the screens stay lit or the machine awake.
+- [S] Programs told over D-Bus when the session is locked, and what keeps the screens lit shown in the panel.
 - [S] Pictures of the screen marked and cropped after they were taken, and films of it.
 - [L] A screen or a window shared by portal, which programs take over PipeWire.
 - [S] The files that tell `xdg-desktop-portal` of VDE put in place. They are in `crates/vde-portal/data` and come with packaging.

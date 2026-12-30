@@ -1,3 +1,4 @@
+mod awake;
 mod error;
 mod files;
 mod leave;
@@ -25,5 +26,6 @@ fn done() -> Result<()> {
         eprintln!("vde-portal: what the bus starts does not know this display: {error}");
     }
 
+    block_on(service::keeps_awake(&bus))?;
     service::tells_of_changes(&bus, &wishes)
 }

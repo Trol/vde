@@ -1,5 +1,9 @@
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
+use vde_protocol::server::vde_awake_v1::{self, VdeAwakeV1};
 use wayland_protocols::{
     ext::idle_notify::v1::server::{
         ext_idle_notification_v1::{self, ExtIdleNotificationV1},
@@ -31,6 +35,7 @@ pub struct Idle {
     is_kept_awake: bool,
     notices: Vec<Notice>,
     inhibitors: HashMap<ZwpIdleInhibitorV1, SurfaceId>,
+    awake: HashSet<VdeAwakeV1>,
 }
 
 impl Idle {
@@ -83,12 +88,17 @@ impl Shell {
                 .is_some_and(|from| from <= self.now)
     }
 
+    pub(super) fn keep_awake(&mut self, held: VdeAwakeV1) {
+        self.idle.awake.insert(held);
+    }
+
     pub(super) fn grow_idle(&mut self) {
         let is_kept_awake = self
             .idle
             .inhibitors
             .values()
-            .any(|surface| self.is_seen(*surface));
+            .any(|surface| self.is_seen(*surface))
+            || !self.idle.awake.is_empty() && !self.is_locked();
 
         self.idle.last_input.get_or_insert(self.now);
         self.idle.is_kept_awake = is_kept_awake;
@@ -224,5 +234,22 @@ impl Dispatch<ZwpIdleInhibitorV1, ()> for Shell {
 
     fn destroyed(shell: &mut Self, _: ClientId, raw: &ZwpIdleInhibitorV1, (): &()) {
         shell.idle.inhibitors.remove(raw);
+    }
+}
+
+impl Dispatch<VdeAwakeV1, ()> for Shell {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &VdeAwakeV1,
+        _: vde_awake_v1::Request,
+        (): &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+
+    fn destroyed(shell: &mut Self, _: ClientId, raw: &VdeAwakeV1, (): &()) {
+        shell.idle.awake.remove(raw);
     }
 }

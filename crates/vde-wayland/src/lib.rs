@@ -1,3 +1,4 @@
+mod awake;
 mod buffer;
 mod canvas;
 mod carrying;
@@ -28,6 +29,7 @@ mod wake;
 mod window;
 
 pub use crate::{
+    awake::{Awake, lock_the_session},
     buffer::Buffer,
     canvas::{Canvas, Margins, Shown},
     carrying::{Carried, Carrier, Dragged, Hung},

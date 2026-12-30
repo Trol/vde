@@ -2568,6 +2568,7 @@ dependencies = [
 name = "vde-portal"
 version = "0.1.0"
 dependencies = [
+ "futures-core",
  "parking_lot",
  "smol",
  "thiserror 2.0.27",

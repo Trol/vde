@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use vde_protocol::client::{vde_awake_v1::VdeAwakeV1, vde_shell_v1::VdeShellV1};
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
 use wayland_protocols::{
     ext::idle_notify::v1::client::{
@@ -12,7 +13,7 @@ use wayland_protocols::{
     },
 };
 
-use super::{Desk, Heard, Program};
+use super::{Desk, Heard, Program, parts::PART};
 
 const fn ms(count: u64) -> Duration {
     Duration::from_millis(count)
@@ -36,6 +37,7 @@ impl Dispatch<ExtIdleNotificationV1, ()> for Heard {
 delegate_noop!(Heard: ExtIdleNotifierV1);
 delegate_noop!(Heard: ZwpIdleInhibitManagerV1);
 delegate_noop!(Heard: ZwpIdleInhibitorV1);
+delegate_noop!(Heard: VdeAwakeV1);
 
 fn told(desk: &mut Desk, program: &mut Program) -> Vec<bool> {
     desk.talk(program);
@@ -108,6 +110,29 @@ fn a_window_that_is_seen_keeps_the_screens_lit_and_one_put_away_does_not() {
     inhibitor.destroy();
     desk.talk(&mut program);
     desk.shell.time_is(ms(3100));
+    assert!(desk.shell.is_at_rest());
+}
+
+#[test]
+fn a_part_keeps_the_screens_lit_without_a_window_until_it_lets_go() {
+    let mut desk = Desk::new();
+    let mut part = desk.let_in(PART);
+
+    desk.shell.rests_after(Some(ms(500)));
+    desk.shell.time_is(ms(1000));
+
+    let kept = part.global::<VdeShellV1>().keep_awake(&part.handle, ());
+
+    desk.talk(&mut part);
+    desk.shell.time_is(ms(5000));
+    assert!(!desk.shell.is_at_rest());
+
+    kept.destroy();
+    desk.talk(&mut part);
+    desk.shell.time_is(ms(5499));
+    assert!(!desk.shell.is_at_rest());
+
+    desk.shell.time_is(ms(5500));
     assert!(desk.shell.is_at_rest());
 }
 

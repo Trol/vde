@@ -108,7 +108,8 @@ is an error and no fault. A program that breaks the protocol is cut off alone.
 taken onto a screen, and one with a time (`commit-timing-v1`) until the beat nearest to that time. No picture is held for
 longer than a fifth of a second by a screen that shows nothing.
 
-**Screens go dark once nobody is here**, unless a window that can be seen asks that they stay lit. Nothing is drawn
+**Screens go dark once nobody is here**, unless a window that can be seen asks that they stay lit, or a program that is
+still there asked `vde-portal` for it, over its portal or as of a screen saver. A locked session heeds neither. Nothing is drawn
 meanwhile, and the first key or move lights them again.
 
 **The parts of the shell have places of their own**, asked for over `vde-shell-v1`: the wallpaper below every

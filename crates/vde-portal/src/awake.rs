@@ -1,0 +1,441 @@
+use std::{
+    collections::HashMap, env, future::poll_fn, path::PathBuf, pin::Pin, sync::Arc, thread,
+    time::Duration,
+};
+
+use futures_core::Stream;
+use parking_lot::{Condvar, Mutex};
+use vde_wayland::Awake;
+use zbus::{
+    Connection, MatchRule, MessageStream, ObjectPath, ObjectServer, OwnedFd, OwnedObjectPath,
+    Variant, fdo, interface,
+    message::{Header, Type},
+    object_server::SignalEmitter,
+};
+
+use crate::files::Options;
+
+pub const SAVER: &str = "org.freedesktop.ScreenSaver";
+pub const SAVER_AT: [&str; 2] = ["/org/freedesktop/ScreenSaver", "/ScreenSaver"];
+pub const POWER: &str = "org.freedesktop.PowerManagement";
+pub const POWER_AT: &str = "/org/freedesktop/PowerManagement/Inhibit";
+
+const RUNS: u32 = 1;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub screens: bool,
+    pub machine: bool,
+}
+
+#[derive(Debug)]
+struct Hold {
+    who: Option<String>,
+    keeps: Kept,
+}
+
+#[derive(Debug, Default)]
+struct Holds {
+    last: u32,
+    held: HashMap<u32, Hold>,
+}
+
+#[derive(Debug, Default)]
+pub struct Keeper {
+    holds: Mutex<Holds>,
+    changed: Condvar,
+}
+
+pub struct ScreenSaver(pub Arc<Keeper>);
+
+pub struct PowerManagement(pub Arc<Keeper>);
+
+pub struct Inhibit(pub Arc<Keeper>);
+
+struct Request {
+    keeper: Arc<Keeper>,
+    number: u32,
+}
+
+struct Session;
+
+impl Holds {
+    fn keeps(&self) -> Kept {
+        self.held.values().fold(Kept::default(), |all, hold| Kept {
+            screens: all.screens || hold.keeps.screens,
+            machine: all.machine || hold.keeps.machine,
+        })
+    }
+}
+
+impl Keeper {
+    pub fn hold(&self, who: Option<String>, keeps: Kept) -> u32 {
+        let mut holds = self.holds.lock();
+        let number = (1..=u32::MAX)
+            .map(|step| holds.last.wrapping_add(step))
+            .find(|number| *number != 0 && !holds.held.contains_key(number))
+            .unwrap_or_default();
+
+        holds.last = number;
+        holds.held.insert(number, Hold { who, keeps });
+        drop(holds);
+        self.changed.notify_all();
+        number
+    }
+
+    pub fn let_go(&self, number: u32) {
+        self.holds.lock().held.remove(&number);
+        self.changed.notify_all();
+    }
+
+    fn is_gone(&self, who: &str) {
+        self.holds
+            .lock()
+            .held
+            .retain(|_, hold| hold.who.as_deref() != Some(who));
+        self.changed.notify_all();
+    }
+
+    fn is_known(&self, who: &str) -> bool {
+        self.holds
+            .lock()
+            .held
+            .values()
+            .any(|hold| hold.who.as_deref() == Some(who))
+    }
+
+    pub fn keeps(&self) -> Kept {
+        self.holds.lock().keeps()
+    }
+
+    pub fn works(self: Arc<Self>) {
+        thread::spawn(move || {
+            let (mut screens, mut machine) = (None, None);
+            let mut now = Kept::default();
+
+            loop {
+                self.does_what_is_wanted(now, &mut screens, &mut machine);
+                now = self.waits_for_other_than(now);
+            }
+        });
+    }
+
+    fn does_what_is_wanted(
+        &self,
+        wanted: Kept,
+        screens: &mut Option<Awake>,
+        machine: &mut Option<OwnedFd>,
+    ) {
+        screens.take_if(|awake| !wanted.screens || !awake.is_still_kept());
+        machine.take_if(|_| !wanted.machine);
+
+        if wanted.screens && screens.is_none() {
+            *screens = Awake::kept().ok();
+        }
+
+        if wanted.machine && machine.is_none() {
+            *machine = zbus::block_on(kept_from_sleeping_by_itself()).ok();
+        }
+    }
+
+    fn waits_for_other_than(&self, before: Kept) -> Kept {
+        const LOOKS_AFTER_IT: Duration = Duration::from_secs(10);
+
+        let mut holds = self.holds.lock();
+
+        loop {
+            let now = holds.keeps();
+
+            if now != before {
+                return now;
+            }
+
+            if now == Kept::default() {
+                self.changed.wait(&mut holds);
+            } else if self
+                .changed
+                .wait_for(&mut holds, LOOKS_AFTER_IT)
+                .timed_out()
+            {
+                return before;
+            }
+        }
+    }
+}
+
+#[interface(name = "org.freedesktop.ScreenSaver")]
+impl ScreenSaver {
+    async fn inhibit(
+        &self,
+        _application_name: String,
+        _reason: String,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> u32 {
+        let keeps = Kept {
+            screens: true,
+            machine: true,
+        };
+
+        held_for_the_caller(&self.0, keeps, &header, bus).await
+    }
+
+    #[zbus(name = "UnInhibit")]
+    fn un_inhibit(&self, cookie: u32) {
+        self.0.let_go(cookie);
+    }
+
+    async fn lock(&self) {
+        smol::unblock(|| {
+            if let Err(error) = vde_wayland::lock_the_session() {
+                eprintln!("vde-portal: the session is not locked: {error}");
+            }
+        })
+        .await;
+    }
+
+    fn simulate_user_activity(&self) {}
+
+    fn get_active(&self) -> bool {
+        is_locked()
+    }
+}
+
+#[interface(name = "org.freedesktop.PowerManagement.Inhibit")]
+impl PowerManagement {
+    async fn inhibit(
+        &self,
+        _application: String,
+        _reason: String,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> u32 {
+        let keeps = Kept {
+            screens: false,
+            machine: true,
+        };
+
+        held_for_the_caller(&self.0, keeps, &header, bus).await
+    }
+
+    #[zbus(name = "UnInhibit")]
+    fn un_inhibit(&self, cookie: u32) {
+        self.0.let_go(cookie);
+    }
+
+    fn has_inhibit(&self) -> bool {
+        self.0.keeps() != Kept::default()
+    }
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Request")]
+impl Request {
+    async fn close(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) {
+        self.keeper.let_go(self.number);
+
+        if let Some(path) = header.path() {
+            let _ = server.remove::<Self, _>(path).await;
+        }
+    }
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Session")]
+impl Session {
+    async fn close(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) {
+        if let Some(path) = header.path() {
+            let _ = server.remove::<Self, _>(path).await;
+        }
+    }
+
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        1
+    }
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Inhibit")]
+impl Inhibit {
+    async fn inhibit(
+        &self,
+        handle: OwnedObjectPath,
+        _app_id: String,
+        _window: String,
+        flags: u32,
+        _options: Options,
+        #[zbus(object_server)] server: &ObjectServer,
+    ) {
+        let number = self.0.hold(None, asked_by(flags));
+        let handle: ObjectPath<'_> = handle.into();
+        let request = Request {
+            keeper: Arc::clone(&self.0),
+            number,
+        };
+
+        if !matches!(server.at(&handle, request).await, Ok(None)) {
+            self.0.let_go(number);
+        }
+    }
+
+    async fn create_monitor(
+        &self,
+        _handle: OwnedObjectPath,
+        session_handle: OwnedObjectPath,
+        _app_id: String,
+        _window: String,
+        #[zbus(object_server)] server: &ObjectServer,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> u32 {
+        const DONE: u32 = 0;
+        const FAILED: u32 = 2;
+
+        let handle: ObjectPath<'_> = session_handle.into();
+
+        if !matches!(server.at(&handle, Session).await, Ok(None)) {
+            return FAILED;
+        }
+
+        let state = HashMap::from([
+            ("screensaver-active", Variant::from(is_locked())),
+            ("session-state", Variant::from(RUNS)),
+        ]);
+        let _ = Self::state_changed(&emitter, handle, state).await;
+
+        DONE
+    }
+
+    fn query_end_response(&self, _session_handle: OwnedObjectPath) {}
+
+    #[zbus(signal)]
+    async fn state_changed(
+        emitter: &SignalEmitter<'_>,
+        session_handle: ObjectPath<'_>,
+        state: HashMap<&str, Variant<'_>>,
+    ) -> zbus::Result<()>;
+}
+
+const fn asked_by(flags: u32) -> Kept {
+    const SUSPEND: u32 = 4;
+    const IDLE: u32 = 8;
+
+    Kept {
+        screens: flags & IDLE != 0,
+        machine: flags & (SUSPEND | IDLE) != 0,
+    }
+}
+
+fn is_locked() -> bool {
+    let place = || {
+        let display = env::var_os("WAYLAND_DISPLAY")?;
+
+        Some(PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join(display))
+    };
+
+    place().is_some_and(|place| place.with_added_extension("locked").exists())
+}
+
+async fn held_for_the_caller(
+    keeper: &Arc<Keeper>,
+    keeps: Kept,
+    header: &Header<'_>,
+    bus: &Connection,
+) -> u32 {
+    let who = header.sender().map(ToString::to_string);
+
+    if let Some(who) = who.clone().filter(|who| !keeper.is_known(who)) {
+        let (keeper, bus) = (Arc::clone(keeper), bus.clone());
+
+        smol::spawn(async move {
+            let _ = is_gone(&bus, &who).await;
+
+            keeper.is_gone(&who);
+        })
+        .detach();
+    }
+
+    keeper.hold(who, keeps)
+}
+
+async fn is_gone(bus: &Connection, who: &str) -> zbus::Result<()> {
+    let left = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender("org.freedesktop.DBus")
+        .member("NameOwnerChanged")
+        .arg(0, who)
+        .build()?;
+    let mut left = MessageStream::for_match_rule(left, bus, None).await?;
+    let is_there = fdo::DBusProxy::new(bus)
+        .await?
+        .name_has_owner(who.try_into()?)
+        .await?;
+
+    if is_there {
+        poll_fn(|context| Pin::new(&mut left).poll_next(context)).await;
+    }
+
+    Ok(())
+}
+
+async fn kept_from_sleeping_by_itself() -> zbus::Result<OwnedFd> {
+    const LOGIND: &str = "org.freedesktop.login1";
+
+    Connection::system()
+        .await?
+        .call_method(
+            Some(LOGIND),
+            "/org/freedesktop/login1",
+            Some("org.freedesktop.login1.Manager"),
+            "Inhibit",
+            &("idle", "VDE", "A program asked for it", "block"),
+        )
+        .await?
+        .body()
+        .deserialize()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Keeper, Kept, asked_by};
+
+    const SCREENS: Kept = Kept {
+        screens: true,
+        machine: true,
+    };
+    const MACHINE: Kept = Kept {
+        screens: false,
+        machine: true,
+    };
+
+    #[test]
+    fn what_is_kept_awake_is_so_until_the_last_who_asked_lets_go_or_is_gone() {
+        let keeper = Keeper::default();
+        let first = keeper.hold(Some(":1.1".to_owned()), SCREENS);
+        let second = keeper.hold(None, MACHINE);
+
+        keeper.hold(Some(":1.1".to_owned()), SCREENS);
+        assert_ne!(first, second);
+
+        keeper.let_go(first);
+        assert_eq!(keeper.keeps(), SCREENS);
+
+        keeper.is_gone(":1.1");
+        assert_eq!(keeper.keeps(), MACHINE);
+
+        keeper.let_go(second);
+        assert_eq!(keeper.keeps(), Kept::default());
+    }
+
+    #[test]
+    fn a_portal_that_keeps_from_logging_out_keeps_nothing_awake() {
+        assert_eq!(asked_by(1 | 2), Kept::default());
+        assert_eq!(asked_by(4), MACHINE);
+        assert_eq!(asked_by(8), SCREENS);
+    }
+}

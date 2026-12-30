@@ -4,10 +4,11 @@ use parking_lot::Mutex;
 use vde_config::{Settings, Watch};
 use zbus::{
     Connection, ObjectPath, ObjectServer, OwnedObjectPath, OwnedVariant, block_on,
-    connection::Builder, interface,
+    connection::Builder, fdo::RequestNameFlags, interface,
 };
 
 use crate::{
+    awake::{Inhibit, Keeper, POWER, POWER_AT, PowerManagement, SAVER, SAVER_AT, ScreenSaver},
     error::{Error, Result},
     files::{self, How, Options, Results},
     leave,
@@ -365,6 +366,41 @@ pub fn offered(bus: Builder<'_>) -> Result<(Connection, Arc<Mutex<Wishes>>)> {
         })?;
 
     Ok((bus, wishes))
+}
+
+pub async fn keeps_awake(bus: &Connection) -> Result<()> {
+    let keeper = Arc::<Keeper>::default();
+    let server = bus.object_server();
+    let not_offered = |source| Error::NotOffered {
+        source: Box::new(source),
+    };
+
+    for place in SAVER_AT {
+        server
+            .at(place, ScreenSaver(Arc::clone(&keeper)))
+            .await
+            .map_err(not_offered)?;
+    }
+
+    server
+        .at(POWER_AT, PowerManagement(Arc::clone(&keeper)))
+        .await
+        .map_err(not_offered)?;
+    server
+        .at(PLACE, Inhibit(Arc::clone(&keeper)))
+        .await
+        .map_err(not_offered)?;
+    keeper.works();
+
+    for name in [SAVER, POWER] {
+        let taken = bus.request_name_with_flags(name, RequestNameFlags::DO_NOT_QUEUE);
+
+        if let Err(error) = taken.await {
+            eprintln!("vde-portal: {name} is answered by another: {error}");
+        }
+    }
+
+    Ok(())
 }
 
 pub fn tells_of_changes(bus: &Connection, wishes: &Mutex<Wishes>) -> Result<()> {

@@ -96,6 +96,16 @@
       <description summary="says once where the windows are that are seen"/>
       <arg name="id" type="new_id" interface="vde_windows_seen_v1"/>
     </request>
+    <request name="keep_awake">
+      <description summary="keeps the screens lit while the session is not locked"/>
+      <arg name="id" type="new_id" interface="vde_awake_v1"/>
+    </request>
+  </interface>
+  <interface name="vde_awake_v1" version="1">
+    <description summary="screens that are kept lit for as long as it is there"/>
+    <request name="destroy" type="destructor">
+      <description summary="lets the screens go dark again once nobody is here"/>
+    </request>
   </interface>
   <interface name="vde_shell_surface_v1" version="1">
     <description summary="a surface the shell placed"/>
