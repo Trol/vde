@@ -7,6 +7,7 @@ mod kind;
 mod layout;
 mod pinned;
 mod signs;
+mod words;
 
 use std::{process::ExitCode, sync::Arc, thread, time::Duration};
 
@@ -126,6 +127,7 @@ fn pasting_into(app_id: &str) -> Pasting {
 }
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
     vde_core::outcome("vde-clipboard", done())
 }
 

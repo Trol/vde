@@ -137,6 +137,9 @@ impl Server {
             );
             Settings::default()
         });
+
+        settings.speak();
+
         let wishes = wishes_of(&settings);
         let mut graphics = Vec::new();
 
@@ -831,6 +834,7 @@ impl Server {
         let is_the_night_otherwise = settings.night_light != self.settings.night_light;
 
         self.settings = settings;
+        self.settings.speak();
 
         if is_the_night_otherwise {
             self.heed_the_night_light();

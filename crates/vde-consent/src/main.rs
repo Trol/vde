@@ -2,6 +2,7 @@ mod error;
 mod keys;
 mod leave;
 mod share;
+mod words;
 
 use std::{
     env, io,
@@ -304,6 +305,7 @@ fn dress_of(settings: &Settings) -> Dress {
 }
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
     vde_core::outcome("vde-consent", done())
 }
 

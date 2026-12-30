@@ -778,6 +778,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
+name = "fluent-syntax"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54f0d287c53ffd184d04d8677f590f4ac5379785529e5e08b1c8083acdd5c198"
+dependencies = [
+ "memchr",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2393,6 +2403,8 @@ dependencies = [
  "vde-picture",
  "vde-programs",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]
@@ -2425,6 +2437,8 @@ dependencies = [
  "vde-vk",
  "vde-widgets",
  "vde-wm",
+ "vde-words",
+ "vde-words-build",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
@@ -2445,6 +2459,8 @@ dependencies = [
  "toml_edit",
  "vde-core",
  "vde-theme",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]
@@ -2454,6 +2470,8 @@ dependencies = [
  "vde-core",
  "vde-status",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]
@@ -2466,6 +2484,8 @@ dependencies = [
  "vde-programs",
  "vde-status",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
  "vde-work",
 ]
 
@@ -2485,6 +2505,7 @@ dependencies = [
  "jiff",
  "pure-rust-locales",
  "vde-config",
+ "vde-words",
 ]
 
 [[package]]
@@ -2523,6 +2544,8 @@ dependencies = [
  "vde-dates",
  "vde-programs",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
  "vde-work",
 ]
 
@@ -2541,6 +2564,8 @@ dependencies = [
  "vde-shares",
  "vde-status",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
  "vde-work",
 ]
 
@@ -2596,6 +2621,8 @@ dependencies = [
  "vde-core",
  "vde-programs",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]
@@ -2611,6 +2638,8 @@ dependencies = [
  "vde-scenery",
  "vde-status",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]
@@ -2623,6 +2652,8 @@ dependencies = [
  "vde-picture",
  "vde-programs",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
  "zbus",
 ]
 
@@ -2644,6 +2675,8 @@ dependencies = [
  "vde-programs",
  "vde-status",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
  "vde-work",
 ]
 
@@ -2684,6 +2717,8 @@ dependencies = [
  "vde-programs",
  "vde-theme",
  "vde-wayland",
+ "vde-words",
+ "vde-words-build",
  "vde-work",
  "zbus",
 ]
@@ -2695,6 +2730,8 @@ dependencies = [
  "thiserror 2.0.27",
  "vde-core",
  "vde-picture",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]
@@ -2730,6 +2767,8 @@ dependencies = [
  "vde-core",
  "vde-picture",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]
@@ -2770,6 +2809,8 @@ dependencies = [
  "vde-status",
  "vde-theme",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
  "vde-work",
 ]
 
@@ -2783,6 +2824,8 @@ dependencies = [
  "smol",
  "thiserror 2.0.27",
  "vde-core",
+ "vde-words",
+ "vde-words-build",
  "zbus",
 ]
 
@@ -2798,6 +2841,8 @@ dependencies = [
  "vde-picture",
  "vde-programs",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
  "vde-work",
  "wayland-client",
  "zbus",
@@ -2815,6 +2860,8 @@ dependencies = [
  "serde",
  "thiserror 2.0.27",
  "vde-core",
+ "vde-words",
+ "vde-words-build",
  "zbus",
  "zeroize",
 ]
@@ -2844,6 +2891,8 @@ version = "0.1.0"
 dependencies = [
  "parking_lot",
  "vde-document",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]
@@ -2862,6 +2911,8 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "vde-core",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]
@@ -2881,6 +2932,8 @@ dependencies = [
  "vde-theme",
  "vde-wayland",
  "vde-widgets",
+ "vde-words",
+ "vde-words-build",
  "wayland-protocols",
  "wayland-server",
  "zbus",
@@ -2903,6 +2956,8 @@ dependencies = [
  "vde-core",
  "vde-scenery",
  "vde-toolkit",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]
@@ -2929,6 +2984,8 @@ dependencies = [
  "unicode-width",
  "vde-core",
  "vde-theme",
+ "vde-words",
+ "vde-words-build",
  "zeno",
 ]
 
@@ -2937,6 +2994,24 @@ name = "vde-wm"
 version = "0.1.0"
 dependencies = [
  "vde-core",
+]
+
+[[package]]
+name = "vde-words"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "pure-rust-locales",
+ "serde",
+ "vde-words-build",
+]
+
+[[package]]
+name = "vde-words-build"
+version = "0.1.0"
+dependencies = [
+ "fluent-syntax",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -2952,6 +3027,8 @@ dependencies = [
  "vde-config",
  "vde-core",
  "vde-programs",
+ "vde-words",
+ "vde-words-build",
  "zeroize",
 ]
 
@@ -3213,6 +3290,8 @@ version = "0.1.0"
 dependencies = [
  "thiserror 2.0.27",
  "toml",
+ "vde-words",
+ "vde-words-build",
 ]
 
 [[package]]

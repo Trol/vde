@@ -3,6 +3,7 @@ mod around;
 mod error;
 mod joined;
 mod listed;
+mod words;
 
 pub use crate::{
     address::Address,

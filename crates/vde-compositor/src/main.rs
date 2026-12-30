@@ -15,6 +15,7 @@ mod shapes;
 mod shell;
 mod titles;
 mod wayland;
+mod words;
 
 use std::process::ExitCode;
 

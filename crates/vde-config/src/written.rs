@@ -61,6 +61,10 @@ impl Settings {
             ),
             (["", "accent"], unless_usual(&self.accent, &usual.accent)),
             (
+                ["", "language"],
+                self.language.map(|language| language.code().into()),
+            ),
+            (
                 ["", "colours-for-all"],
                 unless_usual(&self.dresses_others, &usual.dresses_others),
             ),
@@ -936,6 +940,7 @@ mod tests {
 
     use vde_core::{Edge, Rgb, Turn};
     use vde_theme::{Accent, Appearance};
+    use vde_words::Language;
 
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Clicks, Clipboard, Comes,
@@ -1102,6 +1107,7 @@ mod tests {
                 is_quiet: true,
                 silenced: vec!["Chat".to_owned(), "Mail".to_owned()],
             },
+            language: Some(Language::German),
             time: Time {
                 hours: Hours::Twelve,
             },

@@ -439,6 +439,8 @@ the shell and applications    bins
 vde-document          a text being edited: rope, selection, undo, search and wrapped rows; no drawing
 vde-syntax            what in a program or a file of data is what, line by line, in 40 languages; no drawing
 vde-status            sound, network, Bluetooth, battery and missed notifications, as they change
+vde-words             the language that is spoken, its numbers and plurals, and the words crates share
+  └── vde-words-build     Fluent catalogues turned into functions while a crate is built
 vde-dates             days and times in the words of the person's language, and when a night is warm
 vde-programs          desktop entries, icon themes, starting programs
   └── vde-picture         PNG, JPEG, WebP and SVG read and scaled

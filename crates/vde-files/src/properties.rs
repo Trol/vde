@@ -21,7 +21,7 @@ use crate::{
     files::{Files, Message},
     pictures::Wanted,
     plugged,
-    words::{dated, grouped, sized},
+    telling::{dated, grouped, sized},
 };
 
 const WIDE: f32 = 440.0;

@@ -9,6 +9,7 @@ mod openers;
 pub mod own_icons;
 mod programs;
 mod used;
+mod words;
 
 pub use crate::{
     beginning::{Beginner, Beginners},

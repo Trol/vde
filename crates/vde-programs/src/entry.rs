@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use vde_words::Language;
+
 use crate::{folders::said as variable, programs::ENDING};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,10 +65,24 @@ impl Person {
             .find_map(variable)
             .unwrap_or_default();
 
-        Self::of(
-            &locale,
-            &variable("XDG_CURRENT_DESKTOP").unwrap_or_default(),
-        )
+        let desktops = variable("XDG_CURRENT_DESKTOP").unwrap_or_default();
+
+        Self::of(&locale, &desktops).who_chose(vde_words::chosen())
+    }
+
+    fn who_chose(mut self, chosen: Option<Language>) -> Self {
+        let Some(chosen) = chosen else {
+            return self;
+        };
+
+        if chosen == Language::English {
+            self.languages.clear();
+        } else if self.languages.last().map(String::as_str) != Some(chosen.code()) {
+            self.languages
+                .splice(..0, [chosen.locale().to_owned(), chosen.code().to_owned()]);
+        }
+
+        self
     }
 
     pub fn of(locale: &str, desktops: &str) -> Self {
@@ -361,7 +377,22 @@ fn unescaped(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use vde_words::Language;
+
     use super::{Action, Entry, Group, Kind, Person};
+
+    #[test]
+    fn the_language_that_is_chosen_goes_before_that_of_the_system() {
+        let languages = |chosen| person("pl_PL.UTF-8").who_chose(chosen).languages;
+
+        assert_eq!(languages(None), ["pl_PL", "pl"]);
+        assert_eq!(languages(Some(Language::Polish)), ["pl_PL", "pl"]);
+        assert_eq!(
+            languages(Some(Language::German)),
+            ["de_DE", "de", "pl_PL", "pl"]
+        );
+        assert!(languages(Some(Language::English)).is_empty());
+    }
 
     const EDITOR: &str = "
 [Desktop Entry]

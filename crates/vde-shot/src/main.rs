@@ -15,6 +15,7 @@ mod placing;
 mod taker;
 mod things;
 mod tools;
+mod words;
 
 use std::{
     env,
@@ -106,6 +107,7 @@ impl Asked {
 }
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
     vde_core::outcome("vde-shot", done())
 }
 

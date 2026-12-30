@@ -17,6 +17,7 @@ mod properties;
 mod seen;
 mod shares;
 mod sizes;
+mod telling;
 mod view;
 mod words;
 
@@ -30,6 +31,7 @@ use crate::{
 };
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
     vde_core::outcome("vde-files", done())
 }
 

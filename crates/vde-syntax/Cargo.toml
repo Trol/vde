@@ -10,6 +10,10 @@ doctest = false
 [dependencies]
 parking_lot.workspace = true
 vde-document.workspace = true
+vde-words.workspace = true
+
+[build-dependencies]
+vde-words-build.workspace = true
 
 [lints]
 workspace = true

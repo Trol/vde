@@ -36,7 +36,7 @@ use crate::{
     seen::{Listing, Step},
     shares::{Field, Net, Stage, is_let_go_here},
     sizes,
-    words::{counted, sized, when},
+    telling::{counted, sized, when},
 };
 
 pub const ARRANGING: &str = "arranging";

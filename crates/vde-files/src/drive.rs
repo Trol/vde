@@ -19,7 +19,7 @@ use crate::{
     pictures::Wanted,
     plugged::{self, Plug},
     properties::{how_full, said},
-    words::sized,
+    telling::sized,
 };
 
 pub const MOUNTED: &str = "/proc/self/mountinfo";

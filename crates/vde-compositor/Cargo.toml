@@ -27,12 +27,16 @@ vde-theme.workspace = true
 vde-vk.workspace = true
 vde-widgets.workspace = true
 vde-wm.workspace = true
+vde-words.workspace = true
 wayland-backend.workspace = true
 wayland-protocols = { workspace = true, features = ["server", "staging", "unstable"] }
 wayland-protocols-misc = { workspace = true, features = ["server"] }
 wayland-protocols-wlr = { workspace = true, features = ["server"] }
 wayland-server.workspace = true
 xcursor.workspace = true
+
+[build-dependencies]
+vde-words-build.workspace = true
 
 [dev-dependencies]
 vde-protocol = { workspace = true, features = ["client"] }

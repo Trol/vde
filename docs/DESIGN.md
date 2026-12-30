@@ -161,6 +161,8 @@ The pointer stays an arrow. It is a hand only over a link, a bar over text and a
 - Only the first letter of a label is large: "Do not disturb". A label has no full stop, a sentence has one.
 - Say what is and what it does for the person: "Networks are shown once it is on."
 - Buttons are verbs. A question can be answered by the words on its buttons.
+- No sentence is written in the code. It lies in the catalogue of its crate, in every language: [LANGUAGES.md](LANGUAGES.md) says how. German is often a third
+  longer than English, and Arabic runs from right to left: look at both.
 - Numbers as people write them: "68 %", "3 h 40 min", "From 20:00", in the person's own hours and dates.
 - Real names of programs, devices and fonts. Never a number, path or bus name where a name is known.
 

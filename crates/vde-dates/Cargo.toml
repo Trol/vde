@@ -11,6 +11,7 @@ doctest = false
 jiff.workspace = true
 pure-rust-locales.workspace = true
 vde-config.workspace = true
+vde-words.workspace = true
 
 [lints]
 workspace = true

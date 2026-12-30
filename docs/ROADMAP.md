@@ -177,7 +177,7 @@ the settings say so. For one in a sandbox it is a wall.
   beside them.
 - [M] Settings: passkeys and security keys: what is kept, taken away one by one, the PIN of a key set and changed, a key emptied, and fingers added.
 - [M] People who are not in `/etc/passwd`, such as those of `systemd-homed` or a company, unlock the session and are offered as administrators.
-- [M] The search does sums, runs a command, finds single settings and files, and locks, sleeps and turns off.
+- [M] The search does sums by the crate of `vde-calculator`, runs a command, finds single settings and files, and locks, sleeps and turns off.
 - [M] What plays is shown and paused on the lock screen. The cover is a file another program wrote, so it must be read and made
   small outside the process that takes the password, and only the title, the artist and the buttons may be given away.
 - [S] Pictures of the screen after a few seconds, only into the clipboard, and into a folder and a format one chooses.
@@ -185,12 +185,21 @@ the settings say so. For one in a sandbox it is a wall.
 - [S] `vde-shot`: the window under the pointer tagged with its icon and name, and windows still found after a wait: `vde_windows_seen_v1` says neither title nor program,
   and a helper of the shell is not told the windows at all.
 - [S] `vde-shot`: the seconds counted down on the screen while it waits, and Escape to stop, on a surface that takes neither keys nor clicks and is gone at once.
-- [M] Settings: language, region, time zone and the clock set by the network.
+- [M] Settings: the region where it differs from the language, the time zone and the clock set by the network. The language chosen for VDE handed to the
+  other programs of the session too.
 - [M] Settings: addresses, DNS and proxy of a network, and a VPN made or read from a file.
 - [M] Settings: people, their names, pictures and passwords.
 - [M] Settings: printers.
 - [M] For those who see or type with difficulty: a magnifier of the screen, high contrast, and keys that stick, wait or do not repeat.
-- [L] VDE in other languages than English, and numbers written and read as `LC_NUMERIC` has them.
+- [S] The Arabic, German and Polish of VDE read and mended by people who speak them, as a machine wrote them.
+- [M] What the compositor draws itself, its title bars and menus among it, laid out from right to left where the language is.
+- [M] Settings: sound for those who care how it is played: the rates PipeWire may switch between, chosen several at once so that music is not resampled, how
+  well it resamples where it must, the length of its buffer, and the format of each device. Each of these for one program alone too, which is
+  known by its desktop entry, and what a program really plays at shown beside it.
+- [L] AirPods and the headphones like them at home in VDE, in place of LibrePods: how full each bud and the case are, noise cancelling, transparency and
+  adaptive modes, music that pauses when a bud is taken out, what a press does, their name, and going over from another device. It
+  lies in quick settings and on the page of Bluetooth, not in a program of its own, and what a model cannot do is not shown. Their protocol
+  over L2CAP is spoken by a crate of ours, without root and without a patched Bluetooth daemon.
 
 ## 7. Logging in
 
@@ -219,7 +228,19 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] `vde-files`: shares over NFS and SFTP.
 - [L] Accessibility: what `Aloud` says of the widgets, told to screen readers.
 - [M] `vde-files`: files found in the folders below too, and by what is in them.
-- [M] `vde-files`: archives opened, unpacked and made.
+- [L] `vde-archive`: archives looked into, unpacked and made, as Ark does: ZIP, 7z, tar with gzip, xz, zstd and bzip2, and RAR read. Files are dragged out
+  without unpacking the rest, passwords are asked for, and nothing is written outside the folder it is unpacked into. `vde-files` unpacks and packs
+  from its menu by the same crate.
+- [M] `vde-space`: what fills a drive or a folder, as Filelight does: rings or blocks to go down into, counted while they are seen, and what
+  is found opened in `vde-files` or put in the bin.
+- [L] `vde-disks`: drives and their partitions, as GNOME Disks does: made, resized, formatted, encrypted and mounted at start through UDisks, the health
+  of a drive by SMART, how fast it is, and images written to and read from it. What destroys data says what is lost before it is done.
+- [L] `vde-tasks`: what runs, as programs with their windows and not only as processes: processor, memory, GPU, disk and network of each and of the machine
+  over time, ended or killed from there, and services of the session. It opens at once on a machine that hardly answers.
+- [M] `vde-camera`: pictures and films from a webcam over the camera portal and PipeWire: which camera, its size and rate, a timer, the picture mirrored
+  or not, light and focus where the camera has them, and a microphone chosen for films.
+- [M] `vde-calculator`: sums typed as they are written, with what was reckoned before kept, a scientific and a programmer's side, units and currencies. The
+  sums are a crate of their own, exact where they can be, that the search uses too.
 - [S] `vde-files`: what was undone done again.
 - [S] `vde-files`: a terminal opened in a folder.
 - [M] `vde-files`: two folders beside each other, and several files renamed at once.

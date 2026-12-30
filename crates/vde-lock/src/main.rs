@@ -1,5 +1,6 @@
 mod checker;
 mod error;
+mod words;
 
 use std::{
     process::{self, ExitCode},
@@ -232,6 +233,7 @@ impl App for Lock {
 }
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
     vde_core::outcome("vde-lock", done())
 }
 

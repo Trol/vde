@@ -15,6 +15,7 @@ mod style;
 
 #[cfg(test)]
 mod tests;
+mod words;
 
 pub use crate::{
     brackets::{is_in_prose, matching_bracket},

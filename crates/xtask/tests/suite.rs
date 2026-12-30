@@ -2,6 +2,7 @@ mod comments;
 mod layering;
 mod manifests;
 mod processor;
+mod words;
 
 use std::{
     collections::BTreeSet,

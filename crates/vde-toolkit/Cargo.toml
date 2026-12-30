@@ -21,7 +21,11 @@ vde-syntax.workspace = true
 vde-theme.workspace = true
 vde-wayland.workspace = true
 vde-widgets.workspace = true
+vde-words.workspace = true
 zbus.workspace = true
+
+[build-dependencies]
+vde-words-build.workspace = true
 
 [dev-dependencies]
 wayland-protocols = { workspace = true, features = ["client", "server", "staging", "unstable"] }

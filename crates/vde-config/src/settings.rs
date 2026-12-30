@@ -8,6 +8,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use vde_core::{Edge, Rgb};
 use vde_theme::{Accent, Appearance, Theme, folders_like};
+use vde_words::Language;
 
 use crate::{
     bindings::Bindings,
@@ -411,6 +412,7 @@ pub struct Settings {
     pub version: u32,
     pub appearance: Appearance,
     pub accent: Accent,
+    pub language: Option<Language>,
     #[serde(rename = "colours-for-all")]
     pub dresses_others: bool,
     pub day: Day,
@@ -891,6 +893,7 @@ impl Default for Settings {
             version: VERSION,
             appearance: Appearance::default(),
             accent: Accent::default(),
+            language: None,
             dresses_others: true,
             day: Day::default(),
             night_light: NightLight::default(),
@@ -921,7 +924,15 @@ impl Default for Settings {
     }
 }
 
+pub fn speak() {
+    Settings::load().unwrap_or_default().speak();
+}
+
 impl Settings {
+    pub fn speak(&self) {
+        vde_words::settle(self.language);
+    }
+
     pub fn load() -> Result<Self> {
         Self::read(&place()?)
     }

@@ -1,5 +1,6 @@
 mod painted;
 mod picture;
+mod words;
 
 use vde_core::Rgb;
 use vde_toolkit::{

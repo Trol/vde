@@ -10,6 +10,10 @@ thiserror.workspace = true
 vde-core.workspace = true
 vde-programs.workspace = true
 vde-toolkit.workspace = true
+vde-words.workspace = true
+
+[build-dependencies]
+vde-words-build.workspace = true
 
 [lints]
 workspace = true

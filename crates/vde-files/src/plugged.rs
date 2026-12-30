@@ -14,8 +14,8 @@ use vde_work::Space;
 use crate::{
     files::{Files, Message},
     seen::{Seen, Step},
+    telling::sized,
     view,
-    words::sized,
 };
 
 pub const THIS_COMPUTER: &str = "/";

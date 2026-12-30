@@ -16,8 +16,12 @@ rustix.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 vde-core.workspace = true
+vde-words.workspace = true
 zbus = { workspace = true, features = ["service"] }
 zeroize.workspace = true
+
+[build-dependencies]
+vde-words-build.workspace = true
 
 [dev-dependencies]
 zbus = { workspace = true, features = ["p2p"] }

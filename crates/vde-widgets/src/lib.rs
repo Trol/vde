@@ -16,6 +16,7 @@ mod shape;
 mod sketch;
 mod split;
 mod tabs;
+mod words;
 
 pub use vde_theme::{Wear, contrast, mixed};
 

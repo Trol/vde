@@ -1,3 +1,5 @@
+mod words;
+
 use std::{process::ExitCode, rc::Rc, sync::Arc};
 
 use parking_lot::Mutex;
@@ -165,6 +167,8 @@ impl App for Wallpaper {
 }
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
+
     let primary = Primary::default();
 
     vde_core::outcome(

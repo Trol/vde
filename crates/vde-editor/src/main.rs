@@ -6,12 +6,14 @@ mod recent;
 mod remembered;
 mod seeker;
 mod view;
+mod words;
 
 use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
 
 use crate::{app::Editor, error::Result};
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
     vde_core::outcome("vde-editor", done())
 }
 

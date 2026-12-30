@@ -16,6 +16,7 @@ pub enum Page {
     Security,
     Pictures,
     Rest,
+    Language,
     Beginning,
     Defaults,
     Shortcuts,
@@ -52,6 +53,7 @@ impl Page {
                 Self::Network,
                 Self::Security,
                 Self::Rest,
+                Self::Language,
                 Self::Beginning,
                 Self::Defaults,
                 Self::Shortcuts,
@@ -114,6 +116,10 @@ impl Page {
             Self::Network => ("Network", "Wi-Fi, cable and VPN."),
             Self::Security => ("Security", "What programs may do, and who is offered it."),
             Self::Rest => ("Power and lock", "Sleep, battery, lid and locking."),
+            Self::Language => (
+                "Language",
+                "What VDE speaks, and how it writes dates and numbers.",
+            ),
             Self::Beginning => (
                 "Start-up programs",
                 "What starts by itself when you log in.",

@@ -11,7 +11,11 @@ doctest = false
 unicode-width.workspace = true
 vde-core.workspace = true
 vde-theme.workspace = true
+vde-words.workspace = true
 zeno.workspace = true
+
+[build-dependencies]
+vde-words-build.workspace = true
 
 [lints]
 workspace = true

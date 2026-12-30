@@ -287,6 +287,7 @@ fn show_the_settings() {
 }
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
     vde_core::outcome("vde-notifications", done())
 }
 
@@ -311,3 +312,4 @@ fn done() -> Result<()> {
 
 #[cfg(test)]
 mod tests;
+mod words;

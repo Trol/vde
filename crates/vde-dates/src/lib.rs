@@ -1,7 +1,5 @@
 mod night;
 
-use std::env;
-
 use jiff::civil::{Date, Time, Weekday};
 use pure_rust_locales::{Locale, locale_match};
 use vde_config::Hours;
@@ -54,12 +52,7 @@ impl Default for Dates {
 
 impl Dates {
     pub fn of_the_person(hours: Hours) -> Self {
-        let named = ["LC_ALL", "LC_TIME", "LANG"]
-            .into_iter()
-            .filter_map(|name| env::var(name).ok())
-            .find(|named| !named.is_empty());
-
-        Self::named(&named.unwrap_or_default(), hours)
+        Self::named(&vde_words::locale_for("LC_TIME"), hours)
     }
 
     fn named(locale: &str, hours: Hours) -> Self {

@@ -1,6 +1,7 @@
 mod error;
 mod icons;
 mod switcher;
+mod words;
 
 use std::{
     env,
@@ -216,6 +217,7 @@ const fn icon_of(kind: Kind) -> Icon {
 }
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
     vde_core::outcome("vde-launcher", done())
 }
 

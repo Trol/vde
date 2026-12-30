@@ -12,6 +12,7 @@ mod shown;
 mod surroundings;
 mod wall;
 mod wishes;
+mod words;
 
 use std::{process::ExitCode, sync::Arc};
 
@@ -21,6 +22,7 @@ use zbus::{block_on, connection::Builder};
 use crate::{error::Result, keys::Keys, looks::Looks, power::Power};
 
 fn main() -> ExitCode {
+    vde_config::speak();
     vde_core::outcome("vde-portal", done())
 }
 

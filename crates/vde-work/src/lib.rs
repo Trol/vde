@@ -17,6 +17,7 @@ mod share;
 mod sharing;
 mod trouble;
 mod watch;
+mod words;
 mod work;
 
 pub use crate::{

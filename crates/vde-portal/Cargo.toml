@@ -14,8 +14,12 @@ vde-core.workspace = true
 vde-programs.workspace = true
 vde-theme.workspace = true
 vde-wayland.workspace = true
+vde-words.workspace = true
 vde-work.workspace = true
 zbus = { workspace = true, features = ["service"] }
+
+[build-dependencies]
+vde-words-build.workspace = true
 
 [dev-dependencies]
 zbus = { workspace = true, features = ["p2p"] }

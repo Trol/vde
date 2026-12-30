@@ -16,6 +16,7 @@ mod quick;
 mod stacks;
 mod start;
 mod status;
+mod words;
 
 use std::{collections::HashMap, path::PathBuf, process::ExitCode, thread, time::Instant};
 
@@ -1556,6 +1557,7 @@ fn dress_of(settings: &Settings) -> Dress {
 }
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
     vde_core::outcome("vde-panel", done())
 }
 

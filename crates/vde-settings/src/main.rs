@@ -4,6 +4,7 @@ mod keeping;
 mod numbers;
 mod pages;
 mod sheet;
+mod words;
 
 use std::{
     env,
@@ -864,6 +865,7 @@ fn chosen_by(choosing: &Choosing) -> std::io::Result<Option<PathBuf>> {
 }
 
 fn main() -> ExitCode {
+    vde_toolkit::config::speak();
     vde_core::outcome("vde-settings", done())
 }
 

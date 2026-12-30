@@ -130,7 +130,11 @@ impl Desktop {
             Wanted::Looks(looks) => self.looks.set(looks),
             Wanted::IsStill(is_still) => self.is_still.set(is_still),
             Wanted::AllIsSaid => self.is_all_said.set(true),
-            Wanted::Settled(settings) => *self.settings.borrow_mut() = Rc::from(settings),
+
+            Wanted::Settled(settings) => {
+                settings.speak();
+                *self.settings.borrow_mut() = Rc::from(settings);
+            }
         }
     }
 }

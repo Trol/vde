@@ -6,6 +6,7 @@ pub mod beginning;
 pub mod connections;
 pub mod defaults;
 pub mod keyboard;
+mod language;
 mod night_light;
 mod notifications;
 mod panel;
@@ -41,6 +42,7 @@ pub const fn icon_of(page: Page) -> Icon {
         Page::Network => Icon::Strong,
         Page::Security => Icon::Shield,
         Page::Rest => Icon::Lock,
+        Page::Language => Icon::Globe,
         Page::Beginning => Icon::Power,
         Page::Defaults => Icon::Open,
         Page::Shortcuts => Icon::Command,
@@ -78,6 +80,7 @@ pub fn sheet_of(page: Page, app: &SettingsApp) -> Sheet {
         Page::Pointing => pointing::fill(&mut sheet),
         Page::Security => security::fill(&mut sheet, &app.administrator),
         Page::Rest => rest::fill(&mut sheet, app),
+        Page::Language => language::fill(&mut sheet),
         Page::Shortcuts => shortcuts::fill(&mut sheet, app),
         Page::About => about::fill(&mut sheet, app),
         Page::Defaults => defaults::fill(&mut sheet, app),

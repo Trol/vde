@@ -1,0 +1,49 @@
+not-now = Not now
+cancel = Cancel
+close = Close
+open = Open
+save = Save
+copy = Copy
+cut = Cut
+paste = Paste
+undo = Undo
+redo = Redo
+delete = Delete
+rename = Rename
+search = Search
+settings = Settings
+name = Name
+stop = Stop
+connect = Connect
+disconnect = Disconnect
+forget = Forget
+allow = Allow
+on = On
+off = Off
+none = None
+empty = Empty
+files = Files
+network = Network
+bluetooth = Bluetooth
+sound = Sound
+notifications = Notifications
+do-not-disturb = Do not disturb
+lock = Lock
+sleep = Sleep
+restart = Restart
+turn-off = Turn off
+log-out = Log out
+today = Today
+yesterday = Yesterday
+bytes = B
+kilobytes = kB
+megabytes = MB
+gigabytes = GB
+terabytes = TB
+petabytes = PB
+
+items =
+    { $count ->
+        [one] { $count } item
+       *[other] { $count } items
+    }

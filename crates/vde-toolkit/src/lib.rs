@@ -22,6 +22,7 @@ mod stage;
 mod starting;
 mod touch;
 mod window;
+mod words;
 
 pub use vde_config as config;
 pub use vde_document as document;

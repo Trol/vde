@@ -8,7 +8,7 @@ use std::{
     thread,
 };
 
-use crate::words::counted;
+use crate::telling::counted;
 
 const HIDES: &[u8] = b".";
 

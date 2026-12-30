@@ -17,6 +17,7 @@ mod said;
 mod signals;
 mod sound;
 mod uevent;
+mod words;
 
 pub use crate::{
     around::{Around, Lock, Nearby, NotJoined, Tunnel},

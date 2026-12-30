@@ -49,6 +49,8 @@ members = [
     "crates/vde-wayland",
     "crates/vde-widgets",
     "crates/vde-wm",
+    "crates/vde-words",
+    "crates/vde-words-build",
     "crates/vde-work",
     "crates/vde-x11",
     "crates/xtask"
@@ -77,6 +79,7 @@ clap = {
 cosmic-text = { version = "0.19.0", default-features = false, features = ["std", "swash"] }
 drm = { version = "0.15.0", default-features = false }
 evdev = { version = "0.13.2", default-features = false }
+fluent-syntax = { version = "0.12.0", default-features = false }
 fontconfig-parser = { version = "0.5.8", default-features = false }
 futures-core = { version = "0.3.31", default-features = false, features = ["std"] }
 image-webp = { version = "0.2.5", default-features = false }
@@ -141,6 +144,8 @@ vde-vk = { version = "0.1.0", path = "crates/vde-vk" }
 vde-wayland = { version = "0.1.0", path = "crates/vde-wayland" }
 vde-widgets = { version = "0.1.0", path = "crates/vde-widgets" }
 vde-wm = { version = "0.1.0", path = "crates/vde-wm" }
+vde-words = { version = "0.1.0", path = "crates/vde-words" }
+vde-words-build = { version = "0.1.0", path = "crates/vde-words-build" }
 vde-work = { version = "0.1.0", path = "crates/vde-work" }
 wayland-backend = { version = "0.3.17", default-features = false }
 wayland-client = { version = "0.31.15", default-features = false }

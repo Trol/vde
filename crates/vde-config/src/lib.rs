@@ -14,6 +14,7 @@ mod screens;
 mod settings;
 mod trial;
 mod watch;
+mod words;
 mod written;
 
 pub use crate::{
@@ -33,7 +34,7 @@ pub use crate::{
         Arranged, Buttons, Clicks, Clipboard, Corner, Day, Desks, Detail, Editor, Files, Fitting,
         Hours, Icons, Keyboard, Lid, Notifications, Opens, OwnText, Pace, Painted, Panel, Part,
         Pointer, Preferences, Rest, ScreenWallpaper, Settings, Sorted, Start, Switcher, Text, Time,
-        TitleBars, Touchpad, VERSION, Wall, Wallpaper, WhenEmpty, Windows,
+        TitleBars, Touchpad, VERSION, Wall, Wallpaper, WhenEmpty, Windows, speak,
     },
     trial::Trial,
     watch::Watch,
