@@ -78,7 +78,7 @@ impl<A: App> Window<A> {
 
         let mut face = Face::new(
             app,
-            desktop.settings().appearance,
+            &desktop.settings(),
             desk,
             renderer.letters().measure(1.0),
         );

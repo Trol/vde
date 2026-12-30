@@ -21,8 +21,6 @@ seen answer sooner goes first.
 - [S] The icons programs give their own windows by `xdg-toplevel-icon-v1`.
 - [M] A picture drawn by one GPU shown on the screens of another, where it is left out for now.
 - [S] Touchpads, touchscreens and pointers that are quicker with haste felt on real hardware, and their numbers set by it.
-- [S] Programs of one's own given keys in the settings. The file has them under `[keys.programs]` already.
-- [S] Keys that programs ask for by the portal `GlobalShortcuts`.
 - [S] Two windows side by side made wider and narrower together, by the line between them.
 - [S] The titles of windows seen from above, and those put away among them.
 - [S] Drawing tablets by `tablet-v2`, with pressure and tilt.
@@ -60,7 +58,11 @@ seen answer sooner goes first.
 
 ## 4. A shell
 
-- [M] The colour that marks what is chosen picked by the person, or taken from the wallpaper.
+- [M] Keys that a program is started with, put into the settings, taken away and changed there.
+- [M] Keys that programs ask for by the portal `GlobalShortcuts`, told as they are pressed and let go of.
+- [S] Keys that go straight to a desktop, with the window or without.
+- [M] Every key changed but those that get one out of trouble: switching windows, Super alone, the numbers of the panel,
+  pictures of the screen, loudness and brightness. Who has a key already is said before it is taken from them.
 - [L] The panel, its menus and leaves, notifications, the search, the lock and every question in the look of the settings.
 - [S] The screen or window a program is shown picked by pictures as large as the thing, with the icon of its program.
 - [S] Hidden wireless networks, and those that ask for an account.

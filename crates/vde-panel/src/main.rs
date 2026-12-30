@@ -23,7 +23,7 @@ use vde_connections::{
 };
 use vde_core::Edge;
 use vde_dates::Dates;
-use vde_programs::Entry as Program;
+use vde_programs::{Dress, Entry as Program};
 use vde_status::{Clock, Emblems, Leaving, Mixer, Of, OfEmblems, Play, Players, Playing, Sound};
 use vde_toolkit::{
     App, Choice, Desk, Element, Item, Leaf, Place, Ready, Shuffle, Sign, Text, Tile, Tone,
@@ -180,18 +180,12 @@ impl App for Panel {
 
         self.dates = Dates::of_the_person(settings.time.hours);
 
-        if self.faces.is_none()
-            || settings.appearance != self.settings.appearance
-            || settings.icons != self.settings.icons
-        {
+        if self.faces.is_none() || dress_of(settings) != dress_of(&self.settings) {
             let post = desk.post();
-            let is_dark = settings.appearance == Appearance::Dark;
 
-            self.faces = Some(Faces::found_by(
-                settings.icons.theme.clone(),
-                is_dark,
-                move |found| post.send(Message::Found(found)),
-            ));
+            self.faces = Some(Faces::found_by(dress_of(settings), move |found| {
+                post.send(Message::Found(found))
+            }));
 
             if let Some(faces) = &self.faces {
                 faces.look_for_all();
@@ -1078,6 +1072,14 @@ fn first_said<'a>(title: &'a str, app_id: &'a str) -> &'a str {
         .map(str::trim)
         .find(|name| !name.is_empty())
         .unwrap_or("Untitled")
+}
+
+fn dress_of(settings: &Settings) -> Dress {
+    Dress {
+        theme: settings.icons.theme.clone(),
+        folders: settings.folders(),
+        is_on_dark: settings.appearance == Appearance::Dark,
+    }
 }
 
 fn main() -> ExitCode {

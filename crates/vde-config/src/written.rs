@@ -51,6 +51,13 @@ impl Settings {
                 (self.appearance != usual.appearance)
                     .then(|| Value::from(name_of_a_look(self.appearance))),
             ),
+            (["", "accent"], unless_usual(&self.accent, &usual.accent)),
+            (
+                ["wallpaper", "accent"],
+                self.wallpaper
+                    .accent
+                    .map(|accent| accent.to_string().into()),
+            ),
             (
                 ["keyboard", "layout"],
                 keyboard.layout.as_deref().and_then(said),
@@ -495,8 +502,8 @@ const fn name_of_an_edge(edge: Edge) -> &'static str {
 mod tests {
     use std::{collections::BTreeMap, env, fs, path::PathBuf, process};
 
-    use vde_core::{Edge, Turn};
-    use vde_theme::Appearance;
+    use vde_core::{Edge, Rgb, Turn};
+    use vde_theme::{Accent, Appearance};
 
     use crate::{
         Arranged, Bindings, Buttons, Clicks, Clipboard, Corner, Day, Desks, Does, Error, Files,
@@ -525,6 +532,7 @@ mod tests {
     fn everything() -> Settings {
         Settings {
             appearance: Appearance::Light,
+            accent: Accent::Own(Rgb::new(0x12, 0xab, 0x34)),
             day: Day {
                 follows: true,
                 light_from: 6,
@@ -639,6 +647,7 @@ mod tests {
                 icon_size: 96,
             },
             wallpaper: Wallpaper {
+                accent: Some(Rgb::new(1, 2, 3)),
                 painted: Painted::Ember,
                 picture: Some(PathBuf::from("/srv/a picture.png")),
             },

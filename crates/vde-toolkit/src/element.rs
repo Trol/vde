@@ -1,6 +1,6 @@
 use std::{fmt, path::PathBuf, rc::Rc};
 
-use vde_core::{Chord, Picture};
+use vde_core::{Chord, Picture, Rgb};
 use vde_widgets::{Entry, Icon, Number, Rect, Size, Sketch};
 
 use crate::picking::Picks;
@@ -221,6 +221,10 @@ pub enum Setting<M> {
     },
     Icons {
         options: Vec<(Icon, M)>,
+        chosen: Option<usize>,
+    },
+    Colours {
+        options: Vec<(Rgb, M)>,
         chosen: Option<usize>,
     },
     Drops {

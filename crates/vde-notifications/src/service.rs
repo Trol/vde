@@ -7,7 +7,7 @@ use std::{
 
 use parking_lot::Mutex;
 use vde_core::{Picture, Pixels, Size};
-use vde_programs::Shelf;
+use vde_programs::{Dress, Shelf};
 use vde_toolkit::{config::Settings, theme::Appearance};
 use zbus::{Connection, OwnedVariant, block_on, connection::Builder, interface};
 
@@ -68,12 +68,14 @@ impl Service {
         }
 
         let settings = Settings::load().unwrap_or_default();
-        let is_dark = settings.appearance == Appearance::Dark;
+        let dress = Dress {
+            theme: settings.icons.theme.clone(),
+            folders: settings.folders(),
+            is_on_dark: settings.appearance == Appearance::Dark,
+        };
         let mut icons = self.icons.lock();
 
-        icons
-            .icons(settings.icons.theme.as_deref(), is_dark)
-            .drawn(name, SIDE)
+        icons.icons(&dress).drawn(name, SIDE)
     }
 }
 

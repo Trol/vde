@@ -361,6 +361,9 @@ Its look is vibeterm's, and its parts can be taken one by one.
   anew each time, so the search is all pages made and their rows sorted out.
 - **Light or dark is said by the application, else by the desktop over its settings portal, else by VDE's settings
   file.** In VDE the file alone counts. Less motion is asked of the portal too.
+- **One colour marks what is chosen**, and `Settings::theme` alone says which. A ready one has a shade for dark and one for
+  light, one's own is moved towards the text until it can be seen, and danger and warning go out of its way. That of the
+  wallpaper is found by `vde-wallpaper`, which has the picture open anyway, and written beside it for all the others.
 - **Changed settings are taken up at once.** Every program and the compositor watch the file and are told of it in
   `settled`. It is edited, not written anew, so what the person wrote beside the settings stays.
 

@@ -322,6 +322,26 @@ pub fn heading(text: impl Into<String>) -> Element<Message> {
     })
 }
 
+pub fn field(
+    key: &str,
+    text: &str,
+    unless_typed: &str,
+    typed: impl Fn(String) -> Message + 'static,
+) -> Typing<Message> {
+    Typing {
+        key: key.to_owned(),
+        text: text.to_owned(),
+        unless_typed: unless_typed.to_owned(),
+        icon: None,
+        takes_the_keys: false,
+        is_wide: true,
+        is_secret: false,
+        selects: None,
+        typed: Rc::new(typed),
+        entered: None,
+    }
+}
+
 pub fn search(
     key: &str,
     text: &str,
@@ -329,16 +349,9 @@ pub fn search(
     typed: impl Fn(String) -> Message + 'static,
 ) -> Element<Message> {
     Element::Typing(Typing {
-        key: key.to_owned(),
-        text: text.to_owned(),
-        unless_typed: unless_typed.to_owned(),
         icon: Some(Icon::Search),
         takes_the_keys: true,
-        is_wide: true,
-        is_secret: false,
-        selects: None,
-        typed: Rc::new(typed),
-        entered: None,
+        ..field(key, text, unless_typed, typed)
     })
 }
 

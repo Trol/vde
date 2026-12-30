@@ -24,7 +24,7 @@ use vde_input::{
 use vde_kms::{Found, Timelines, cards};
 use vde_protocol::server::vde_shell_v1::Way;
 use vde_seat::{Control, DeviceId, Event, Plugs, Seat};
-use vde_theme::{Theme, Wear};
+use vde_theme::Wear;
 use vde_wm::Placement;
 
 use crate::{
@@ -1055,7 +1055,7 @@ fn wishes_of(settings: &Settings) -> Wishes {
         }
     }
 
-    let wear = Wear::of(Theme::of(settings.appearance));
+    let wear = Wear::of(settings.theme());
 
     Wishes {
         ground: wear.floor.into(),

@@ -1,3 +1,4 @@
+pub mod accent;
 pub mod appearance;
 pub mod beginning;
 pub mod connections;

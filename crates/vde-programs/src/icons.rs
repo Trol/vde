@@ -14,7 +14,6 @@ const FALLBACK: &str = "hicolor";
 const ON_DARK: [&str; 2] = ["Papirus-Dark", "breeze-dark"];
 const ON_LIGHT: [&str; 2] = ["Papirus-Light", "breeze"];
 const USUAL: [&str; 3] = ["Papirus", "breeze", "Adwaita"];
-const FOLDERS: &str = "violet";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fits {
@@ -40,24 +39,30 @@ pub struct Icons {
     drawn: HashMap<(String, u32), Option<Picture>>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Dress {
+    pub theme: Option<String>,
+    pub folders: Option<String>,
+    pub is_on_dark: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Shelf {
-    kept: Option<(Option<String>, bool, Icons)>,
+    kept: Option<(Dress, Icons)>,
 }
 
 impl Shelf {
-    pub fn icons(&mut self, theme: Option<&str>, is_on_dark: bool) -> &mut Icons {
-        let kept = self
-            .kept
-            .take_if(|(known, is_dark, _)| known.as_deref() == theme && *is_dark == is_on_dark);
-        let (_, _, icons) = self.kept.insert(kept.unwrap_or_else(|| {
-            (
-                theme.map(str::to_owned),
-                is_on_dark,
-                Icons::of(theme, is_on_dark),
-            )
-        }));
+    pub fn icons(&mut self, dress: &Dress) -> &mut Icons {
+        let kept = self.kept.take_if(|(known, _)| {
+            known.theme == dress.theme && known.is_on_dark == dress.is_on_dark
+        });
+        let icons = kept.map_or_else(
+            || Icons::of(dress.theme.as_deref(), dress.is_on_dark),
+            |(_, icons)| icons,
+        );
+        let (_, icons) = self.kept.insert((dress.clone(), icons));
 
+        icons.colour_folders(dress.folders.as_deref());
         icons
     }
 }
@@ -136,12 +141,12 @@ impl Icons {
         Self {
             themes,
             is_on_dark,
-            folders: Some(FOLDERS.to_owned()),
+            folders: None,
             drawn: HashMap::new(),
         }
     }
 
-    pub fn colour_folders(&mut self, colour: Option<&str>) {
+    fn colour_folders(&mut self, colour: Option<&str>) {
         if self.folders.as_deref() != colour {
             self.folders = colour.map(str::to_owned);
             self.drawn.clear();
@@ -456,8 +461,8 @@ fn inked(picture: &Picture, is_on_dark: bool) -> Picture {
     .into()
 }
 
-pub fn icon_of(name: &str, theme: Option<&str>, is_on_dark: bool, size: u32) -> Option<Picture> {
-    Icons::of(theme, is_on_dark).drawn(name, size)
+pub fn icon_of(name: &str, dress: &Dress, size: u32) -> Option<Picture> {
+    Shelf::default().icons(dress).drawn(name, size)
 }
 
 pub fn icon_themes() -> Vec<String> {
@@ -738,6 +743,9 @@ Type=Scalable
         fs::write(folder.0.join("Papirus/index.theme"), INDEX).unwrap();
 
         let mut icons = Icons::within(std::slice::from_ref(&folder.0), &[], None, true);
+
+        icons.colour_folders(Some("violet"));
+
         let found = |icons: &Icons, name: &str| {
             icons
                 .find(name, 48)

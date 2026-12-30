@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use vde_config::Settings;
-use vde_theme::{Appearance, Theme};
+use vde_theme::Appearance;
 use zbus::Variant;
 
 pub const APPEARANCE: &str = "org.freedesktop.appearance";
@@ -39,7 +39,7 @@ pub fn of(settings: &Settings) -> Wishes {
     const USUAL_POINTER: i32 = 24;
 
     let is_dark = settings.appearance == Appearance::Dark;
-    let accent = Theme::of(settings.appearance).accent;
+    let accent = settings.theme().accent;
     let part = |part: u8| f64::from(part) / f64::from(u8::MAX);
     let text = |text: &str| Wish::Text(text.to_owned());
     let font = |font: Option<&String>, usual: &str| {

@@ -1,6 +1,7 @@
 mod painted;
 mod picture;
 
+use vde_core::Rgb;
 use vde_toolkit::{
     config::{Painted, Wallpaper},
     widgets::{Rect, Sketch, mixed},
@@ -20,7 +21,7 @@ impl Scenery {
         wallpaper: &Wallpaper,
         is_ready: impl Fn() -> bool + Send + Sync + 'static,
     ) {
-        if *wallpaper != self.wallpaper {
+        if !wallpaper.is_the_same_as(&self.wallpaper) {
             let source = match (&wallpaper.picture, wallpaper.painted) {
                 (Some(path), _) => Some(Source::File(path.clone())),
                 (None, Painted::Hills) => None,
@@ -30,6 +31,14 @@ impl Scenery {
             self.wallpaper = wallpaper.clone();
             self.hung = source.map(|source| Hung::from(source, is_ready));
         }
+    }
+
+    pub const fn is_of_the_theme(&self) -> bool {
+        self.hung.is_none()
+    }
+
+    pub fn accent(&self) -> Option<Rgb> {
+        self.hung.as_ref()?.accent()
     }
 
     pub fn draw(&self, screen: Rect, on: &mut Sketch<'_>) {

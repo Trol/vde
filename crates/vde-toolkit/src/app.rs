@@ -135,8 +135,8 @@ pub trait App {
         None
     }
 
-    fn theme(&self, appearance: Appearance) -> Theme {
-        Theme::of(appearance)
+    fn theme(&self, desktop: Theme) -> Theme {
+        desktop
     }
 
     fn commands(&self) -> Vec<Command<Self::Message>> {

@@ -35,6 +35,7 @@ const CHOICE: f32 = 24.0;
 const RADIUS: f32 = 7.0;
 const UNDO: f32 = 22.0;
 const ICON_OPTION: f32 = 42.0;
+const COLOUR_OPTION: f32 = 32.0;
 const NARROWEST_DROP: f32 = 150.0;
 const WIDEST_DROP: f32 = 300.0;
 const NARROWEST_CHORDS: f32 = 60.0;
@@ -1438,6 +1439,10 @@ impl<M: Clone> Pen<'_, '_, M> {
                 (at, self.draw_icons(&key, options, *chosen, at, &style))
             }
 
+            Setting::Colours { options, chosen } => {
+                (at, self.draw_colours(options, *chosen, at, who))
+            }
+
             Setting::Drops { text, drops } => {
                 self.draw_what_drops(text, at, who);
 
@@ -1713,6 +1718,9 @@ fn size_of<M>(control: &Setting<M>, measure: &Measure) -> (f32, f32) {
         }
 
         Setting::Icons { options, .. } => (measure.of(ICON_OPTION) * options.len() as f32, tall),
+        Setting::Colours { options, .. } => {
+            (measure.of(COLOUR_OPTION) * options.len() as f32, tall)
+        }
         Setting::Drops { text, .. } => {
             let wanted = measure.width_of(text) + measure.of(5.0 * ASIDE);
 

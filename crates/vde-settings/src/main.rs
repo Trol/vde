@@ -15,7 +15,8 @@ use std::{
 use vde_config::{Screen, Settings, Trial};
 use vde_connections::{bluetooth, network, sound};
 use vde_core::{Picture, Size};
-use vde_theme::Appearance;
+use vde_programs::Dress;
+use vde_theme::{Appearance, Theme};
 use vde_toolkit::{
     App, Desk, Element, Frame, Item, Leaf, Spot, Stroke, Text, Tone, render::Fonts, widgets,
 };
@@ -25,6 +26,7 @@ use crate::{
     error::Result,
     pages::{
         GROUPS, Page,
+        accent::{self, Own},
         appearance::{self, Packs, Walls},
         beginning::{self, Beginning},
         connections::{Connections, Heard},
@@ -53,6 +55,7 @@ pub struct SettingsApp {
     settings: Settings,
     choices: Choices,
     screens: Screens,
+    own_colour: Own,
     walls: Walls,
     packs: Packs,
     is_kept: bool,
@@ -68,6 +71,8 @@ pub enum Message {
     SeekInTheLeaf(String),
     Change(Change),
     Take(Change),
+    OwnColour(accent::Part, Stroke),
+    WriteAColour(String),
     PickAScreen(String),
     Stroke(Stroke),
     Screens(Vec<Known>),
@@ -102,8 +107,10 @@ impl Choices {
 impl SettingsApp {
     fn change(&mut self, change: &Change, desk: &mut Desk<Message>) {
         let before = self.settings.screens.clone();
+        let folders = self.settings.folders();
 
         change.make(&mut self.settings);
+        self.look_at_the_folders(folders.as_deref(), desk);
 
         if !self.is_kept {
             return;
@@ -151,22 +158,33 @@ impl SettingsApp {
         }
     }
 
+    fn wear_the_own_colour(&mut self, desk: &mut Desk<Message>) {
+        let accent = self.own_colour.accent();
+        let change = Change::by(move |settings| settings.accent = accent);
+
+        self.change(&change, desk);
+        self.look_at_the_folders(None, desk);
+    }
+
+    fn look_at_the_folders(&mut self, before: Option<&str>, desk: &Desk<Message>) {
+        if self.settings.folders().as_deref() != before {
+            self.packs.forget();
+            self.packs.look(self, desk);
+        }
+    }
+
     fn look_for_the_icon(&self, desk: &Desk<Message>) {
         const NAME: &str = "preferences-system";
         const SIDE: u32 = 64;
 
         let post = desk.post();
-        let theme = self.settings.icons.theme.clone();
-        let is_on_dark = self.settings.appearance == Appearance::Dark;
+        let dress = Dress {
+            theme: self.settings.icons.theme.clone(),
+            folders: None,
+            is_on_dark: self.settings.appearance == Appearance::Dark,
+        };
 
-        thread::spawn(move || {
-            post.send(Message::Icon(vde_programs::icon_of(
-                NAME,
-                theme.as_deref(),
-                is_on_dark,
-                SIDE,
-            )))
-        });
+        thread::spawn(move || post.send(Message::Icon(vde_programs::icon_of(NAME, &dress, SIDE))));
     }
 
     fn turn_to(&mut self, page: Page, desk: &mut Desk<Message>) {
@@ -341,7 +359,8 @@ impl App for SettingsApp {
     fn settled(&mut self, settings: &Settings, desk: &mut Desk<Message>) {
         let looks = |settings: &Settings| (settings.icons.theme.clone(), settings.appearance);
         let looks_else = looks(&self.settings) != looks(settings);
-        let wall_is_another = self.settings.wallpaper != settings.wallpaper;
+        let wall_is_another = !self.settings.wallpaper.is_the_same_as(&settings.wallpaper);
+        let folders = self.settings.folders();
         let screens_are_others = self.settings.screens != settings.screens;
 
         self.settings = settings.clone();
@@ -349,6 +368,8 @@ impl App for SettingsApp {
         if looks_else {
             self.look_for_the_icon(desk);
         }
+
+        self.look_at_the_folders(folders.as_deref(), desk);
 
         if wall_is_another {
             self.walls.look(settings, &desk.post());
@@ -381,10 +402,18 @@ impl App for SettingsApp {
         })
     }
 
+    fn theme(&self, _: Theme) -> Theme {
+        self.settings.theme()
+    }
+
     fn leaf(&self, name: &str) -> Option<Leaf<Message>> {
         const MOST: usize = 300;
         const WIDE: f32 = 320.0;
         const TALLEST: f32 = 420.0;
+
+        if name == accent::OWN {
+            return Some(self.own_colour.leaf());
+        }
 
         let sought = self.sought_in_the_leaf.trim().to_lowercase();
         let options = self.options_of(name);
@@ -431,8 +460,12 @@ impl App for SettingsApp {
         })
     }
 
-    fn leaf_turned(&mut self, _: &str, _: bool, _: &mut Desk<Message>) {
+    fn leaf_turned(&mut self, name: &'static str, is_open: bool, _: &mut Desk<Message>) {
         self.sought_in_the_leaf.clear();
+
+        if is_open && name == accent::OWN {
+            self.own_colour.open(&self.settings);
+        }
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
@@ -445,6 +478,20 @@ impl App for SettingsApp {
             Message::Take(change) => {
                 self.change(&change, desk);
                 desk.leave_the_leaf();
+            }
+
+            Message::OwnColour(part, stroke) => {
+                if self.own_colour.stroke(part, stroke) {
+                    self.settings.accent = self.own_colour.accent();
+                } else if matches!(stroke, Stroke::Ends) {
+                    self.wear_the_own_colour(desk);
+                }
+            }
+
+            Message::WriteAColour(text) => {
+                if self.own_colour.write(text) {
+                    self.wear_the_own_colour(desk);
+                }
             }
 
             Message::PickAScreen(name) => self.screens.pick(name),

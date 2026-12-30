@@ -4,6 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use vde_config::Settings;
 use vde_core::{Chord, Edge, Key, KeyEvent, Modifiers, Rgb};
 use vde_theme::{Appearance, Theme, Wear};
 use vde_wayland::{Arrived, Pointed, PointerButton, PointerShape, Sides, Source, States};
@@ -381,7 +382,7 @@ impl App for Sheet {
 fn chooser() -> Face<Chooser> {
     let mut face = Face::new(
         Chooser::default(),
-        Appearance::Dark,
+        &Settings::default(),
         Desk::default(),
         Measure::like(1.0, 8.0, 17.0),
     );
@@ -403,7 +404,7 @@ fn chooser() -> Face<Chooser> {
 fn face<A: App>(app: A) -> Face<A> {
     let mut face = Face::new(
         app,
-        Appearance::Dark,
+        &Settings::default(),
         Desk::default(),
         Measure::like(1.0, 8.0, 17.0),
     );
@@ -976,7 +977,7 @@ fn a_panel_is_a_bar_without_a_frame_and_with_its_row_in_the_middle() {
 
     let mut face = Face::new(
         Bar,
-        Appearance::Dark,
+        &Settings::default(),
         Desk::default(),
         Measure::like(1.0, 8.0, 17.0),
     );
@@ -1127,7 +1128,7 @@ impl App for Shelf {
 fn shelf() -> (Face<Shelf>, Instant) {
     let mut face = Face::new(
         Shelf::default(),
-        Appearance::Dark,
+        &Settings::default(),
         Desk::default(),
         Measure::like(1.0, 8.0, 17.0),
     );
@@ -1340,7 +1341,7 @@ fn rack() -> (Face<Rack>, Instant) {
     let now = Instant::now();
     let mut face = Face::new(
         Rack::default(),
-        Appearance::Dark,
+        &Settings::default(),
         Desk::default(),
         Measure::like(1.0, 8.0, 17.0),
     );

@@ -11,7 +11,7 @@ use std::{
 
 use parking_lot::Mutex;
 use vde_core::Picture;
-use vde_programs::{Entry, Icons, Kind, Shelf, Used};
+use vde_programs::{Dress, Entry, Icons, Kind, Shelf, Used};
 use vde_toolkit::{
     App, Asking, Command, Desk, Element, Place, Ready,
     config::Settings,
@@ -57,11 +57,11 @@ impl App for Launcher {
     fn begin(&mut self, desk: &mut Desk<Message>) {
         let (post, shelf) = (desk.post(), Arc::clone(&self.shelf));
         let programs = self.programs.clone();
-        let (theme, is_dark) = icons_of(&self.settings);
+        let dress = dress_of(&self.settings);
 
         thread::spawn(move || {
             let mut shelf = shelf.lock();
-            let icons = shelf.icons(theme.as_deref(), is_dark);
+            let icons = shelf.icons(&dress);
 
             post.send(Message::Pictured(pictures_of(&programs, icons)))
         });
@@ -159,11 +159,12 @@ fn most_used_first(mut programs: Vec<Entry>) -> Vec<Entry> {
     programs
 }
 
-fn icons_of(settings: &Settings) -> (Option<String>, bool) {
-    (
-        settings.icons.theme.clone(),
-        settings.appearance == Appearance::Dark,
-    )
+fn dress_of(settings: &Settings) -> Dress {
+    Dress {
+        theme: settings.icons.theme.clone(),
+        folders: settings.folders(),
+        is_on_dark: settings.appearance == Appearance::Dark,
+    }
 }
 
 fn pictures_of(programs: &[Entry], icons: &mut Icons) -> Vec<Option<Picture>> {
@@ -226,13 +227,13 @@ fn done() -> Result<()> {
     let ready = Ready::new()?;
     let shelf = Arc::<Mutex<Shelf>>::default();
     let filled = Arc::clone(&shelf);
-    let (theme, is_dark) = icons_of(&ready.settings());
+    let dress = dress_of(&ready.settings());
     let mut pictures = Pictures::default();
 
     thread::spawn(move || {
         let mut shelf = filled.lock();
 
-        pictures_of(&vde_programs::all(), shelf.icons(theme.as_deref(), is_dark))
+        pictures_of(&vde_programs::all(), shelf.icons(&dress))
     });
 
     for wish in wishes {
@@ -249,15 +250,10 @@ fn done() -> Result<()> {
             }
 
             Wish::Switch(switching) => {
-                let (theme, is_dark) = icons_of(&ready.settings());
+                let dress = dress_of(&ready.settings());
                 let mut shelf = shelf.lock();
 
-                switcher::show(
-                    switching,
-                    &mut pictures,
-                    shelf.icons(theme.as_deref(), is_dark),
-                    &ready,
-                )?;
+                switcher::show(switching, &mut pictures, shelf.icons(&dress), &ready)?;
             }
         }
     }

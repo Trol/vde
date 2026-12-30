@@ -6,8 +6,8 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use vde_core::Edge;
-use vde_theme::Appearance;
+use vde_core::{Edge, Rgb};
+use vde_theme::{Accent, Appearance, Theme, folders_like};
 
 use crate::{
     bindings::Bindings,
@@ -291,6 +291,7 @@ pub enum Painted {
 pub struct Wallpaper {
     pub picture: Option<PathBuf>,
     pub painted: Painted,
+    pub accent: Option<Rgb>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -298,6 +299,7 @@ pub struct Wallpaper {
 pub struct Settings {
     pub version: u32,
     pub appearance: Appearance,
+    pub accent: Accent,
     pub day: Day,
     pub keyboard: Keyboard,
     pub keys: Bindings,
@@ -345,11 +347,41 @@ impl Day {
     }
 }
 
+impl Wallpaper {
+    pub fn is_the_same_as(&self, other: &Self) -> bool {
+        (&self.picture, self.painted) == (&other.picture, other.painted)
+    }
+}
+
+impl Settings {
+    pub fn theme(&self) -> Theme {
+        self.theme_in(self.appearance)
+    }
+
+    pub fn theme_in(&self, appearance: Appearance) -> Theme {
+        let accent = self.accent.seen_in(appearance, self.wallpaper.accent);
+
+        Theme::of(appearance).with_accent(accent)
+    }
+
+    pub fn folders(&self) -> Option<String> {
+        match self.icons.folders.as_str() {
+            Icons::AS_THE_ACCENT => Some(folders_like(self.theme().accent).to_lowercase()),
+            "" => None,
+            colour => Some(colour.to_owned()),
+        }
+    }
+}
+
+impl Icons {
+    pub const AS_THE_ACCENT: &str = "accent";
+}
+
 impl Default for Icons {
     fn default() -> Self {
         Self {
             theme: None,
-            folders: "violet".to_owned(),
+            folders: Self::AS_THE_ACCENT.to_owned(),
         }
     }
 }
@@ -582,6 +614,7 @@ impl Default for Settings {
         Self {
             version: VERSION,
             appearance: Appearance::default(),
+            accent: Accent::default(),
             day: Day::default(),
             keyboard: Keyboard::default(),
             keys: Bindings::default(),

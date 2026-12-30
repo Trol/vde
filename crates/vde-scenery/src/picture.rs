@@ -1,8 +1,8 @@
 use std::{path::PathBuf, sync::Arc, thread};
 
 use parking_lot::Mutex;
-use vde_core::{Picture, Size};
-use vde_toolkit::{config::Painted, widgets::Rect};
+use vde_core::{Picture, Rgb, Size};
+use vde_toolkit::{config::Painted, theme::most_seen_in, widgets::Rect};
 
 use crate::painted::painted_as;
 
@@ -22,6 +22,7 @@ pub enum Source {
 struct Wall {
     size: Size,
     seen: Seen,
+    accent: Option<Rgb>,
 }
 
 #[derive(Clone)]
@@ -38,6 +39,7 @@ impl Hung {
             wall: Arc::new(Mutex::new(Wall {
                 size: Size::default(),
                 seen: Seen::NotYet,
+                accent: None,
             })),
             tells: Arc::new(tells),
         }
@@ -58,6 +60,10 @@ impl Hung {
         wall.seen.clone()
     }
 
+    pub fn accent(&self) -> Option<Rgb> {
+        self.wall.lock().accent
+    }
+
     fn fetch(&self, size: Size) {
         let hung = self.clone();
 
@@ -75,15 +81,34 @@ impl Hung {
                     }
                 },
             };
+            let accent = match &seen {
+                Seen::Whole(picture) => Some(accent_of(picture)),
+                Seen::NotYet | Seen::Broken => None,
+            };
             let mut wall = hung.wall.lock();
 
             if wall.size == size {
                 wall.seen = seen;
+                wall.accent = accent;
                 drop(wall);
                 (hung.tells)();
             }
         });
     }
+}
+
+fn accent_of(picture: &Picture) -> Rgb {
+    const ENOUGH: usize = 6000;
+
+    let (pixels, _) = picture.bytes.as_chunks::<4>();
+    let step = (pixels.len() / ENOUGH).max(1) | 1;
+
+    most_seen_in(
+        pixels
+            .iter()
+            .step_by(step)
+            .map(|[blue, green, red, _]| Rgb::new(*red, *green, *blue)),
+    )
 }
 
 #[cfg(test)]
@@ -122,6 +147,7 @@ mod tests {
             assert_eq!(picture.size.width, screen.width as i32);
             assert_eq!(picture.size.height, screen.height as i32);
             assert_eq!(picture.bytes[..4], [255, 0, 0, 255]);
+            assert!(hung.accent().is_some_and(|accent| accent.blue > accent.red));
         }
 
         fs::remove_file(&path).unwrap();

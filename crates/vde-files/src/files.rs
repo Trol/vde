@@ -11,7 +11,7 @@ use std::{
 
 use vde_core::{Chord, Key, Modifiers, Picture, Size};
 use vde_dates::Dates;
-use vde_programs::{FOLDER, Mimes, Openers};
+use vde_programs::{Dress, FOLDER, Mimes, Openers};
 use vde_shares::Address;
 use vde_toolkit::{
     App, Command, Desk, Element, Leaf, Pick, TabAsked,
@@ -712,8 +712,11 @@ impl App for Files {
     }
 
     fn settled(&mut self, settings: &Settings, _desk: &mut Desk<Message>) {
-        self.pictures
-            .dress(&settings.icons, settings.appearance == Appearance::Dark);
+        self.pictures.dress(Dress {
+            theme: settings.icons.theme.clone(),
+            folders: settings.folders(),
+            is_on_dark: settings.appearance == Appearance::Dark,
+        });
         self.text = settings.text.share() as f32;
         self.dates = Dates::of_the_person(settings.time.hours);
 

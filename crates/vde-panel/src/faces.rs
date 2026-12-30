@@ -6,7 +6,7 @@ use std::{
 };
 
 use vde_core::Picture;
-use vde_programs::{Entry, Shelf};
+use vde_programs::{Dress, Entry, Shelf};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Known {
@@ -48,14 +48,10 @@ impl Known {
 }
 
 impl Faces {
-    pub fn found_by(
-        theme: Option<String>,
-        is_dark: bool,
-        told: impl Fn(Found) -> bool + Send + 'static,
-    ) -> Self {
+    pub fn found_by(dress: Dress, told: impl Fn(Found) -> bool + Send + 'static) -> Self {
         let (asks, asked) = channel();
 
-        thread::spawn(move || look_up(&asked, theme.as_deref(), is_dark, told));
+        thread::spawn(move || look_up(&asked, &dress, told));
 
         Self {
             known: HashMap::new(),
@@ -109,12 +105,7 @@ impl Faces {
     }
 }
 
-fn look_up(
-    asked: &Receiver<Ask>,
-    theme: Option<&str>,
-    is_dark: bool,
-    told: impl Fn(Found) -> bool,
-) {
+fn look_up(asked: &Receiver<Ask>, dress: &Dress, told: impl Fn(Found) -> bool) {
     const SIDE: u32 = 64;
 
     let mut shelf = Shelf::default();
@@ -132,17 +123,16 @@ fn look_up(
                     .as_ref()
                     .and_then(|entry| entry.icon.as_deref())
                     .unwrap_or(&program);
-                let picture = shelf.icons(theme, is_dark).drawn(icon, SIDE);
+                let picture = shelf.icons(dress).drawn(icon, SIDE);
 
                 Found::Program(program, Box::new(Known { entry, picture }))
             }
 
             Ask::Drawing(drawing) => {
-                let picture = shelf.icons(theme, is_dark).drawn_from(
-                    drawing.folder.as_deref(),
-                    &drawing.name,
-                    SIDE,
-                );
+                let picture =
+                    shelf
+                        .icons(dress)
+                        .drawn_from(drawing.folder.as_deref(), &drawing.name, SIDE);
 
                 Found::Drawing(drawing, picture)
             }
@@ -150,7 +140,7 @@ fn look_up(
             Ask::All => {
                 programs = vde_programs::all();
 
-                let icons = shelf.icons(theme, is_dark);
+                let icons = shelf.icons(dress);
 
                 Found::All(
                     programs
@@ -177,14 +167,14 @@ fn look_up(
 mod tests {
     use std::{sync::mpsc::channel, time::Duration};
 
-    use super::{Faces, Found, Known};
+    use super::{Dress, Faces, Found, Known};
 
     #[test]
     fn a_program_is_looked_up_once() {
         const PATIENCE: Duration = Duration::from_secs(10);
 
         let (sender, told) = channel();
-        let mut faces = Faces::found_by(None, true, move |found| sender.send(found).is_ok());
+        let mut faces = Faces::found_by(Dress::default(), move |found| sender.send(found).is_ok());
 
         faces.look_for(["no.such.program", "", "no.such.program"]);
 

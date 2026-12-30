@@ -1,6 +1,9 @@
 use vde_core::Rgb;
 
-use crate::{Hue, Theme};
+use crate::{
+    Hue, Theme,
+    oklch::{Oklch, linear},
+};
 
 const WHITE: Rgb = Rgb::new(255, 255, 255);
 const BLACK: Rgb = Rgb::new(0, 0, 0);
@@ -113,37 +116,16 @@ impl Wear {
     }
 }
 
-fn of_a_hue(degrees: f32) -> Rgb {
-    const LIGHT: f32 = 0.74;
-    const CHROMA: f32 = 0.13;
-
-    let (sine, cosine) = degrees.to_radians().sin_cos();
-
-    let (a, b) = (CHROMA * cosine, CHROMA * sine);
-
-    let long = (LIGHT + 0.396_337_78 * a + 0.215_803_76 * b).powi(3);
-    let middle = (LIGHT - 0.105_561_346 * a - 0.063_854_17 * b).powi(3);
-    let short = (LIGHT - 0.089_484_18 * a - 1.291_485_5 * b).powi(3);
-
-    let part = |value: f32| {
-        let value = value.clamp(0.0, 1.0);
-        let told = if value <= 0.003_130_8 {
-            value * 12.92
-        } else {
-            1.055 * value.powf(1.0 / 2.4) - 0.055
-        };
-
-        (told * 255.0).round() as u8
-    };
-
-    Rgb::new(
-        part(4.076_741_7 * long - 3.307_711_6 * middle + 0.230_969_94 * short),
-        part(-1.268_438 * long + 2.609_757_4 * middle - 0.341_319_4 * short),
-        part(-0.004_196_086_3 * long - 0.703_418_6 * middle + 1.707_614_7 * short),
-    )
+fn of_a_hue(hue: f32) -> Rgb {
+    Oklch {
+        light: 0.74,
+        chroma: 0.13,
+        hue,
+    }
+    .into()
 }
 
-fn apart(one: Rgb, other: Rgb) -> f32 {
+pub fn apart(one: Rgb, other: Rgb) -> f32 {
     let red = f32::from(one.red) - f32::from(other.red);
     let green = f32::from(one.green) - f32::from(other.green);
     let blue = f32::from(one.blue) - f32::from(other.blue);
@@ -199,17 +181,7 @@ pub fn contrast(one: Rgb, other: Rgb) -> f32 {
 }
 
 fn luminance(colour: Rgb) -> f32 {
-    let part = |part: u8| {
-        let value = f32::from(part) / 255.0;
-
-        if value <= 0.04045 {
-            value / 12.92
-        } else {
-            ((value + 0.055) / 1.055).powf(2.4)
-        }
-    };
-
-    0.2126 * part(colour.red) + 0.7152 * part(colour.green) + 0.0722 * part(colour.blue)
+    0.2126 * linear(colour.red) + 0.7152 * linear(colour.green) + 0.0722 * linear(colour.blue)
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+use vde_core::Rgb;
 use vde_widgets::{Along, Glider, Icon, Ink, Measure, Rect, Size, Style, mixed, named, options_in};
 
 use super::{ASIDE, BEFORE_THE_TEXT, Deed, ICON, Pen, RADIUS, ROW, line_height, tall};
@@ -355,6 +356,58 @@ impl<M: Clone> Pen<'_, '_, M> {
             };
 
             self.on.icon_within(part, ICON, *icon, ink, behind);
+        }
+
+        Deed::Choose {
+            means: options.iter().map(|(_, means)| means.clone()).collect(),
+            chosen,
+            within: rect,
+        }
+    }
+
+    pub(super) fn draw_colours(
+        &mut self,
+        options: &[(Rgb, M)],
+        chosen: Option<usize>,
+        rect: Rect,
+        who: u64,
+    ) -> Deed<M> {
+        const SIDE: f32 = 20.0;
+        const RING: f32 = 3.0;
+
+        let side = self.on.of(SIDE);
+        let ring = self.on.of(RING);
+        let thick = self.on.of(2.0);
+        let wear = *self.on.wear;
+
+        for (place, ((colour, _), part)) in options
+            .iter()
+            .zip(options_in(options.len(), rect))
+            .enumerate()
+        {
+            let circle = Rect::new(
+                (part.x + (part.width - side) / 2.0).round(),
+                (part.y + (part.height - side) / 2.0).round(),
+                side,
+                side,
+            );
+            let around = circle.inset(-ring - thick);
+            let is_chosen = Some(place) == chosen;
+            let is_pointed = self.is_pointed(part) && !is_chosen;
+
+            self.on.glow(
+                ("colour", who, place),
+                around,
+                wear.lifted,
+                around.width / 2.0,
+                is_pointed,
+            );
+
+            if is_chosen {
+                self.on.border(around, wear.text, around.width / 2.0, thick);
+            }
+
+            self.on.fill(circle, *colour, side / 2.0);
         }
 
         Deed::Choose {

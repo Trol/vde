@@ -75,6 +75,13 @@ struct Press {
 }
 
 #[derive(Clone, Copy, Debug)]
+struct Settled {
+    appearance: Appearance,
+    dark: Theme,
+    light: Theme,
+}
+
+#[derive(Clone, Copy, Debug)]
 struct Changing {
     from: Wear,
     began: Instant,
@@ -114,7 +121,7 @@ pub struct Face<A: App> {
     stood: HashMap<u64, Option<usize>>,
     keys_held: Modifiers,
     said: Option<Appearance>,
-    settled: Appearance,
+    settled: Settled,
     windows: Windows,
     wear: Wear,
     changing: Option<Changing>,
@@ -139,8 +146,25 @@ pub struct Face<A: App> {
     is_risen_unseen: bool,
 }
 
+impl Settled {
+    fn by(settings: &Settings) -> Self {
+        Self {
+            appearance: settings.appearance,
+            dark: settings.theme_in(Appearance::Dark),
+            light: settings.theme_in(Appearance::Light),
+        }
+    }
+
+    fn theme_in(&self, appearance: Option<Appearance>) -> Theme {
+        match appearance.unwrap_or(self.appearance) {
+            Appearance::Dark => self.dark,
+            Appearance::Light => self.light,
+        }
+    }
+}
+
 impl<A: App> Face<A> {
-    pub fn new(app: A, settled: Appearance, desk: Desk<A::Message>, measure: Measure) -> Self {
+    pub fn new(app: A, settings: &Settings, desk: Desk<A::Message>, measure: Measure) -> Self {
         let size = app.size();
         let extent = Extent {
             width: size.width.unsigned_abs(),
@@ -152,9 +176,10 @@ impl<A: App> Face<A> {
         };
         let window = extent.window();
 
+        let settled = Settled::by(settings);
         let mut face = Self {
             view: app.view(),
-            wear: worn_at(app.place(), app.theme(app.appearance().unwrap_or(settled))),
+            wear: worn_at(app.place(), app.theme(settled.theme_in(app.appearance()))),
             app,
             measure,
             is_still: false,
@@ -262,7 +287,7 @@ impl<A: App> Face<A> {
     }
 
     pub fn is_settled(&mut self, settings: &Settings, now: Instant) {
-        self.settled = settings.appearance;
+        self.settled = Settled::by(settings);
         self.windows = settings.windows;
         self.app.settled(settings, &mut self.desk);
         self.take_back(now);
@@ -274,8 +299,8 @@ impl<A: App> Face<A> {
     }
 
     fn dress(&mut self, now: Instant) {
-        let appearance = self.app.appearance().or(self.said).unwrap_or(self.settled);
-        let wear = worn_at(self.app.place(), self.app.theme(appearance));
+        let desktop = self.settled.theme_in(self.app.appearance().or(self.said));
+        let wear = worn_at(self.app.place(), self.app.theme(desktop));
 
         if wear == self.wear {
             return;

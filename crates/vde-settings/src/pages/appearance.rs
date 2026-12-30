@@ -1,9 +1,10 @@
 use std::{collections::HashMap, rc::Rc, thread};
 
-use vde_config::{Painted, Settings, Wallpaper};
+use vde_config::{Icons, Painted, Settings, Wallpaper};
 use vde_core::{Picture, Rgb};
+use vde_programs::{Dress, Shelf};
 use vde_scenery::Scenery;
-use vde_theme::Appearance;
+use vde_theme::{Appearance, FOLDERS};
 use vde_toolkit::{
     Desk, Element, Pen, Post, Shown,
     widgets::{Icon, Ink, Rect, Sketch},
@@ -11,7 +12,7 @@ use vde_toolkit::{
 
 use crate::{
     Message, SettingsApp,
-    pages::windows,
+    pages::{accent, windows},
     sheet::{Change, Reach, Row, Sheet},
 };
 
@@ -19,24 +20,6 @@ pub const FONT: &str = "font";
 pub const FIXED_FONT: &str = "fixed font";
 pub const POINTER: &str = "pointer";
 pub const ICONS: &str = "icons";
-pub const FOLDERS: [&str; 16] = [
-    "Violet",
-    "Indigo",
-    "Blue",
-    "Cyan",
-    "Teal",
-    "Green",
-    "Yellow",
-    "Orange",
-    "Deeporange",
-    "Red",
-    "Pink",
-    "Magenta",
-    "Brown",
-    "Grey",
-    "Bluegrey",
-    "Black",
-];
 
 const PAPIRUS: &str = "Papirus";
 const THE_USUAL: &str = "The usual one";
@@ -149,6 +132,7 @@ impl Walls {
             let wall = Wallpaper {
                 picture: None,
                 painted,
+                accent: None,
             };
 
             scenery.show(&wall, ready());
@@ -156,9 +140,25 @@ impl Walls {
 
         self.own.show(&settings.wallpaper, ready());
     }
+
+    pub fn accent(&self, wallpaper: &Wallpaper) -> Option<Rgb> {
+        if wallpaper.picture.is_some() {
+            return self.own.accent();
+        }
+
+        self.painted
+            .iter()
+            .zip(WALLS)
+            .find(|(_, painted)| *painted == wallpaper.painted)
+            .and_then(|(scenery, _)| scenery.accent())
+    }
 }
 
 impl Packs {
+    pub fn forget(&mut self) {
+        self.pictures.clear();
+    }
+
     pub fn learn(&mut self, theme: String, pictures: Vec<Picture>) {
         self.pictures.insert(theme, pictures);
     }
@@ -171,6 +171,7 @@ impl Packs {
             .into_iter()
             .filter(|theme| !self.pictures.contains_key(theme))
             .collect();
+        let folders = app.settings.folders();
         let is_on_dark = app.settings.appearance == Appearance::Dark;
         let post = desk.post();
 
@@ -180,8 +181,12 @@ impl Packs {
 
         thread::spawn(move || {
             for theme in wanted {
-                let mut shelf = vde_programs::Shelf::default();
-                let icons = shelf.icons(Some(&theme), is_on_dark);
+                let mut shelf = Shelf::default();
+                let icons = shelf.icons(&Dress {
+                    theme: Some(theme.clone()),
+                    folders: folders.clone(),
+                    is_on_dark,
+                });
                 let pictures = NAMES
                     .iter()
                     .filter_map(|name| icons.drawn(name, SIDE))
@@ -241,6 +246,9 @@ pub fn fill(sheet: &mut Sheet, app: &SettingsApp) {
         sheet.group("Day and night", rows);
     }
 
+    let colours = accent::rows(sheet, app);
+
+    sheet.group("", colours);
     sheet.free("Wallpaper", walls(app));
     sheet.free("Icons", packs(app));
 
@@ -334,13 +342,11 @@ fn walls(app: &SettingsApp) -> Element<Message> {
         wall(
             scenery.clone(),
             !is_own && settings.wallpaper.painted == kind,
-            Some(Message::Change(Change::to(
-                |settings: &mut Settings| &mut settings.wallpaper,
-                Wallpaper {
-                    picture: None,
-                    painted: kind,
-                },
-            ))),
+            Some(Message::Change(accent::hung(Wallpaper {
+                picture: None,
+                painted: kind,
+                accent: scenery.accent(),
+            }))),
         )
     });
     let own = is_own.then(|| wall(app.walls.own.clone(), true, None));
@@ -441,9 +447,12 @@ fn capitalised(name: &str) -> String {
 }
 
 fn of_icons(sheet: &mut Sheet, app: &SettingsApp) -> Vec<Row> {
-    let colours = FOLDERS
+    let ready = FOLDERS
+        .iter()
+        .map(|(name, _)| ((*name).to_owned(), name.to_lowercase()));
+    let colours = [("As the accent".to_owned(), Icons::AS_THE_ACCENT.to_owned())]
         .into_iter()
-        .map(|name| (name.to_owned(), name.to_lowercase()))
+        .chain(ready)
         .chain([("As the icons have them".to_owned(), String::new())])
         .collect();
     let theme = app
