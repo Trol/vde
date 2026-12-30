@@ -24,8 +24,12 @@ pub fn run(command: &str, environment: &[(&str, String)]) -> Result<()> {
         command.to_owned()
     };
     let name = words.split(' ').next().unwrap_or(&words).to_owned();
-    let entry = Entry::of_a_command(name, words);
-    let mut child = begun(&entry, &[], environment)?;
+
+    begin(&Entry::of_a_command(name, words), environment)
+}
+
+pub fn begin(entry: &Entry, environment: &[(&str, String)]) -> Result<()> {
+    let mut child = begun(entry, &[], environment)?;
 
     thread::spawn(move || child.wait());
     Ok(())

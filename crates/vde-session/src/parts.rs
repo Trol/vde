@@ -39,14 +39,15 @@ pub fn all(door: &Door) -> Result<Vec<Part>> {
         .chain(
             SHELL
                 .into_iter()
-                .map(|name| shell_part(name, beside(name), door.name())),
+                .map(|name| shell_part(name, beside(name), door)),
         )
         .collect())
 }
 
-fn shell_part(name: &'static str, program: PathBuf, display: &str) -> Part {
-    let environment: [(&'static str, OsString); 4] = [
-        ("WAYLAND_DISPLAY", display.into()),
+fn shell_part(name: &'static str, program: PathBuf, door: &Door) -> Part {
+    let environment: [(&'static str, OsString); 5] = [
+        ("WAYLAND_DISPLAY", door.name().into()),
+        ("VDE_BEGAN_AT", door.keeps_what_began_at().into()),
         ("XDG_CURRENT_DESKTOP", "VDE".into()),
         ("QT_WAYLAND_RECONNECT", "1".into()),
         ("XDG_SESSION_TYPE", "wayland".into()),

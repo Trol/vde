@@ -7,19 +7,13 @@ use std::{
 use crate::{
     command::found,
     entry::{Entry, Group, Kind, Person},
-    folders::{of_data, said},
+    folders::of_data,
     mimes::FOLDER,
 };
 
 pub fn all() -> Vec<Entry> {
-    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .into_iter()
-        .find_map(said)
-        .unwrap_or_default();
-    let desktops = said("XDG_CURRENT_DESKTOP").unwrap_or_default();
-
     let mut entries: Vec<Entry> = beside_this_program().collect();
-    let installed = within(&of_data(), &Person::of(&locale, &desktops))
+    let installed = within(&of_data(), &Person::here())
         .into_iter()
         .filter(|entry| entries.iter().all(|own| own.id != entry.id))
         .collect::<Vec<_>>();

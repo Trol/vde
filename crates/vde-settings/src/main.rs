@@ -1,3 +1,4 @@
+mod beginning;
 mod connections;
 mod error;
 mod keys;
@@ -21,6 +22,7 @@ use vde_toolkit::{
 };
 
 use crate::{
+    beginning::Beginning,
     connections::{Connection, Connections, Heard},
     error::Result,
     screens::Named,
@@ -109,6 +111,7 @@ struct Choices {
 }
 
 struct SettingsApp {
+    beginning: Beginning,
     connections: Connections,
     settings: Settings,
     choices: Choices,
@@ -122,6 +125,7 @@ enum Message {
     Bluetooth(bluetooth::Asked),
     Sound(sound::Asked),
     Heard(Heard),
+    Beginning(beginning::Asked),
 }
 
 impl SettingsApp {
@@ -789,6 +793,7 @@ impl Book for SettingsApp {
                 pointing::GROUPS.to_vec(),
             ),
             ("Shortcuts", Icon::Arrow, keys::GROUPS.to_vec()),
+            ("Start-up", Icon::Power, Vec::new()),
             ("Sound", Icon::Loud, Vec::new()),
             ("Network", Icon::Globe, Vec::new()),
             ("Bluetooth", Icon::Bluetooth, Vec::new()),
@@ -832,14 +837,25 @@ impl App for SettingsApp {
     }
 
     fn update(&mut self, message: Message, desk: &mut Desk<Message>) {
-        self.connections.take(message, &desk.post());
+        match message {
+            Message::Beginning(asked) => self.beginning.take(asked, desk),
+            message => self.connections.take(message, &desk.post()),
+        }
     }
 
     fn view_of_the_section(&self, section: usize) -> Option<Element<Message>> {
+        if section == beginning::SECTION {
+            return Some(self.beginning.view());
+        }
+
         self.connections.view(Connection::at(section)?)
     }
 
     fn section_turned(&mut self, section: Option<usize>, desk: &mut Desk<Message>) {
+        if section == Some(beginning::SECTION) {
+            self.beginning.look();
+        }
+
         self.connections
             .turn_to(section.and_then(Connection::at), &desk.post());
     }
@@ -974,6 +990,7 @@ fn done() -> Result<()> {
     let screens = screens_here().map_err(vde_toolkit::Error::from)?;
 
     Ok(vde_toolkit::run(SettingsApp {
+        beginning: Beginning::default(),
         connections: Connections::default(),
         settings,
         choices: Choices::here(),
@@ -993,13 +1010,14 @@ mod tests {
     };
 
     use super::{
-        APPEARANCE, Choices, Connections, FONT, LAYOUT, Named, OPTIONS, PARTS, SECONDS,
+        APPEARANCE, Beginning, Choices, Connections, FONT, LAYOUT, Named, OPTIONS, PARTS, SECONDS,
         SettingsApp, USUAL,
     };
 
     #[test]
     fn a_change_is_worn_at_once_and_can_be_taken_back() {
         let mut app = SettingsApp {
+            beginning: Beginning::default(),
             connections: Connections::default(),
             settings: Settings::default(),
             choices: Choices::default(),
@@ -1030,6 +1048,7 @@ mod tests {
     #[test]
     fn a_panel_holds_what_is_written_and_the_usual_parts_when_none_is_known() {
         let mut app = SettingsApp {
+            beginning: Beginning::default(),
             connections: Connections::default(),
             settings: Settings::default(),
             choices: Choices::default(),
@@ -1059,6 +1078,7 @@ mod tests {
     #[test]
     fn a_screen_and_the_keyboard_are_set_and_taken_back() {
         let mut app = SettingsApp {
+            beginning: Beginning::default(),
             connections: Connections::default(),
             settings: Settings::default(),
             choices: Choices::default(),

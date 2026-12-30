@@ -151,6 +151,11 @@ taken from the first. Super and a number press a button of the panel. A program 
 `keyboard-shortcuts-inhibit`, such as a virtual machine, has them until Super+Escape. What a key starts is started by the panel, as
 the compositor starts nothing.
 
+**What begins with the session is what every desktop begins**: the entries in the `autostart` folders, but for those meant for other
+desktops only. The panel starts them, once: the session names a file that says so and is gone with the display, and a panel that
+comes back after a crash finds it. The settings turn an entry off by a copy of one's own that hides it, and never change one of
+the system.
+
 **Emblems of programs lie in the panel** (`StatusNotifierItem`), which is also the watcher they ask for. One thread for all panels
 speaks with them and waits two seconds at most for any. Their menus are read before they are asked for, so that one opens at once;
 opening it tells the program, whose changes are seen as they come. An emblem that has only a menu opens it by either button.

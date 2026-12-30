@@ -1,3 +1,4 @@
+mod beginning;
 mod calendar;
 mod crew;
 mod emblems;
@@ -205,6 +206,10 @@ impl App for Panel {
         self.teeth.watch(&desk.post());
         self.basket.watch(&desk.post());
         windows.tell(move |open| of_windows.send(Message::Open(open)));
+
+        if self.seat.as_ref().is_some_and(Seat::is_the_first) {
+            beginning::begin_once();
+        }
 
         if let Some(screen) = self.missing.take() {
             let post = desk.post();

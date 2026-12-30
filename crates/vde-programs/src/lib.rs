@@ -1,3 +1,4 @@
+mod beginning;
 mod command;
 mod entry;
 mod error;
@@ -9,7 +10,8 @@ mod programs;
 mod used;
 
 pub use crate::{
-    command::{found, open, run, start},
+    beginning::{Beginner, Beginners},
+    command::{begin, found, open, run, start},
     entry::{Entry, Group, Kind},
     error::{Error, Result},
     folders::{own_folder, own_folder_said_in, own_folders},

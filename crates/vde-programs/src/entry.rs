@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use crate::folders::said as variable;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Terminal,
@@ -48,6 +50,18 @@ pub struct Person {
 }
 
 impl Person {
+    pub fn here() -> Self {
+        let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .into_iter()
+            .find_map(variable)
+            .unwrap_or_default();
+
+        Self::of(
+            &locale,
+            &variable("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+        )
+    }
+
     pub fn of(locale: &str, desktops: &str) -> Self {
         let (whole, variant) = locale.split_once('@').unwrap_or((locale, ""));
         let whole = whole.split('.').next().unwrap_or_default();
@@ -90,6 +104,17 @@ impl Entry {
 
     pub fn read(id: &str, text: &str, person: &Person) -> Option<Self> {
         let said = said_in(text);
+        let is_so = |key: &str| said.get(key) == Some(&"true");
+
+        if is_so("NoDisplay") || is_so("Hidden") {
+            return None;
+        }
+
+        Self::told(id, text, person)
+    }
+
+    pub fn told(id: &str, text: &str, person: &Person) -> Option<Self> {
+        let said = said_in(text);
         let plain = |key: &str| said.get(key).map(|value| unescaped(value));
         let is_so = |key: &str| said.get(key).is_some_and(|value| *value == "true");
         let of_the_person = |key: &str| {
@@ -107,13 +132,11 @@ impl Entry {
             })
         };
 
-        let is_shown = said.get("Type") == Some(&"Application")
-            && !is_so("NoDisplay")
-            && !is_so("Hidden")
+        let is_for_this_desktop = said.get("Type") == Some(&"Application")
             && names_the_desktop("OnlyShowIn") != Some(false)
             && names_the_desktop("NotShowIn") != Some(true);
 
-        if !is_shown {
+        if !is_for_this_desktop {
             return None;
         }
 
@@ -135,6 +158,23 @@ impl Entry {
             is_in_a_terminal: is_so("Terminal"),
             opens: listed(said.get("MimeType").copied().unwrap_or_default(), ';'),
         })
+    }
+
+    pub fn written(&self) -> String {
+        let line = |key: &str, value: Option<&str>| {
+            value.map_or_else(String::new, |value| format!("{key}={}\n", escaped(value)))
+        };
+
+        [
+            "[Desktop Entry]\nType=Application\n".to_owned(),
+            line("Name", Some(&self.name)),
+            line("Icon", self.icon.as_deref()),
+            line("Exec", Some(&self.command)),
+            line("Path", self.folder.as_deref()),
+            line("TryExec", self.needs.as_deref()),
+            line("Terminal", self.is_in_a_terminal.then_some("true")),
+        ]
+        .concat()
     }
 }
 
@@ -230,6 +270,22 @@ fn listed(value: &str, by: char) -> Vec<String> {
         .collect()
 }
 
+fn escaped(value: &str) -> String {
+    let mut written = String::with_capacity(value.len());
+
+    for letter in value.chars() {
+        match letter {
+            '\\' => written.push_str("\\\\"),
+            '\n' => written.push_str("\\n"),
+            '\t' => written.push_str("\\t"),
+            '\r' => written.push_str("\\r"),
+            letter => written.push(letter),
+        }
+    }
+
+    written
+}
+
 fn unescaped(value: &str) -> String {
     let mut plain = String::with_capacity(value.len());
     let mut letters = value.chars();
@@ -290,6 +346,21 @@ Exec=editor --new
             &EDITOR.replace("Path=/srv", line),
             &person("en_GB.UTF-8"),
         )
+    }
+
+    #[test]
+    fn what_is_written_is_read_as_the_same() {
+        let entry = Entry {
+            icon: Some("chat".to_owned()),
+            folder: Some("/srv".to_owned()),
+            is_in_a_terminal: true,
+            ..Entry::of_a_command("Chat".to_owned(), r#"chat "a\\b" %U"#.to_owned())
+        };
+
+        assert_eq!(
+            Entry::read("Chat", &entry.written(), &person("en_GB")),
+            Some(entry)
+        );
     }
 
     #[test]
