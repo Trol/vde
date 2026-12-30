@@ -60,6 +60,9 @@ pub enum Command {
         takes_the_window: bool,
     },
     HearThemAgain,
+    Enlarge,
+    Reduce,
+    ShowTheUsualSize,
     StepTheWindow {
         toward: Edge,
     },
@@ -176,10 +179,16 @@ impl Shortcuts {
         self.bound = chords
             .struck
             .into_iter()
-            .filter_map(|(chord, does)| {
-                Some(Bound {
+            .flat_map(|(chord, does)| {
+                [
+                    keys.code_of(chord.key),
+                    keys.code_on_the_number_pad(chord.key),
+                ]
+                .into_iter()
+                .flatten()
+                .map(move |code| Bound {
                     held: chord.held,
-                    code: keys.code_of(chord.key)?,
+                    code,
                     does,
                     writes_nothing: matches!(chord.key, Key::Media(_) | Key::PrintScreen),
                 })
@@ -194,6 +203,10 @@ impl Shortcuts {
             super_alone: self.super_alone,
             ..Self::default()
         };
+    }
+
+    pub fn holds_super_alone(&self) -> bool {
+        self.holding() == Modifiers::SUPER
     }
 
     fn holding(&self) -> Modifiers {
@@ -714,5 +727,27 @@ mod tests {
             ]),
             []
         );
+    }
+
+    #[test]
+    fn a_sign_is_struck_on_the_letters_and_on_the_number_pad() {
+        for (layout, plus) in [("us", KeyCode::KEY_EQUAL), ("it", KeyCode::KEY_RIGHTBRACE)] {
+            let mut held = Shortcuts::default();
+
+            held.bound(
+                Chords {
+                    struck: vec![("super+plus".parse().unwrap(), Command::Enlarge)],
+                    ..Chords::default()
+                },
+                &Keys::of(Some(layout), "", &[]),
+            );
+            held.heard(KeyCode::KEY_LEFTMETA.0, true);
+
+            assert_eq!(held.heard(plus.0, true), Some(Command::Enlarge));
+            assert_eq!(
+                held.heard(KeyCode::KEY_KPPLUS.0, true),
+                Some(Command::Enlarge)
+            );
+        }
     }
 }

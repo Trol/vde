@@ -91,7 +91,10 @@ pub fn of(settings: &Settings) -> Wishes {
                     "accent-color",
                     Wish::Colour((part(accent.red), part(accent.green), part(accent.blue))),
                 ),
-                ("contrast", Wish::Number(0)),
+                (
+                    "contrast",
+                    Wish::Number(u32::from(settings.ease.is_in_high_contrast)),
+                ),
                 (
                     "reduced-motion",
                     Wish::Number(u32::from(!settings.motion.is_on)),

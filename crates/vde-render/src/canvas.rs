@@ -3,7 +3,8 @@ use std::{any::Any, collections::HashMap, os::fd::OwnedFd, rc::Rc};
 use vde_color::{Alpha, Described, Display, Matrix, Primaries, RollOff, Signal, Stored, Transfer};
 use vde_core::{DmaBuf, Rect, Rgba};
 use vde_vk::{
-    Colours, Correction, Curve, Cut, Half, Onto, Paint, Painter, Paper, Pipelines, Stroke, Texture,
+    Colours, Correction, Curve, Cut, Glass, Half, Onto, Paint, Painter, Paper, Pipelines, Stroke,
+    Texture,
 };
 
 use crate::{
@@ -52,9 +53,16 @@ impl Canvas {
     }
 
     pub fn corrects_for(&mut self, display: &Display, warmth: Option<f64>) -> Result<()> {
-        self.correction = correction_for(display, warmth)?;
+        self.correction = Correction {
+            glass: self.correction.glass,
+            ..correction_for(display, warmth)?
+        };
         self.room = display.room();
         Ok(())
+    }
+
+    pub const fn is_seen_through(&mut self, glass: Option<Glass>) {
+        self.correction.glass = glass;
     }
 
     pub fn gives_back_what_was_lent(&mut self) {
@@ -268,6 +276,7 @@ fn correction_for(display: &Display, warmth: Option<f64>) -> Result<Correction> 
                 white_nits: white_nits as f32,
             },
         },
+        glass: None,
     })
 }
 

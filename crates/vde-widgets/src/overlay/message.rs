@@ -1,12 +1,14 @@
 use std::time::{Duration, Instant};
 
 use super::Room;
-use crate::{Entrance, Ink, Moving, Rect, Size, Sketch, Tint};
+use crate::{Entrance, Ink, Measure, Moving, Rect, Size, Sketch, Tint};
 
 const LASTS: Duration = Duration::from_secs(6);
 const BRIEF_ONE_LASTS: Duration = Duration::from_millis(700);
 const MOST_LINES: usize = 10;
 const FROM_THE_EDGE: f32 = 14.0;
+const FROM_THE_FOOT: f32 = 44.0;
+const ASIDE: f32 = 13.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
@@ -42,6 +44,40 @@ impl Message {
         on.entered();
     }
 
+    pub fn draw_above_the_foot(&self, room: &Room, on: &mut Sketch<'_>) {
+        let card = self.card_above_the_foot(room, on.measure);
+
+        on.enter(Entrance::Message, (0.0, 8.0));
+        self.draw_at(room, on, |_, _| (card.x, card.y));
+        on.entered();
+    }
+
+    pub fn card_above_the_foot(&self, room: &Room, measure: &Measure) -> Rect {
+        let above = measure.of(FROM_THE_FOOT);
+        let (_, width, height) = self.laid(room, measure);
+        let tall = height + measure.of(18.0);
+
+        Rect::new(
+            (room.body.x + (room.body.width - width) / 2.0).round(),
+            (room.body.bottom() - above - tall).round(),
+            width,
+            tall,
+        )
+    }
+
+    fn laid(&self, room: &Room, measure: &Measure) -> (Vec<String>, f32, f32) {
+        let aside = measure.of(ASIDE);
+        let widest = room.body.width - 2.0 * measure.of(FROM_THE_EDGE);
+        let lines = measure.wrapped(Size::Plain, &self.text, widest - 2.0 * aside, MOST_LINES);
+        let longest = lines
+            .iter()
+            .map(|line| measure.width_of(line))
+            .fold(0.0, f32::max);
+        let height = line_of(measure) * lines.len() as f32;
+
+        (lines, (longest + 2.0 * aside).ceil(), height)
+    }
+
     pub fn draw_at_the_foot(&self, room: &Room, on: &mut Sketch<'_>) {
         let margin = on.of(FROM_THE_EDGE);
 
@@ -60,21 +96,9 @@ impl Message {
     ) {
         let wear = *on.wear;
 
-        let aside = on.of(13.0);
-        let widest = room.body.width - 2.0 * on.of(FROM_THE_EDGE);
-
-        let line = on.measure.plain.height + on.of(2.0);
-        let lines = on
-            .measure
-            .wrapped(Size::Plain, &self.text, widest - 2.0 * aside, MOST_LINES);
-        let longest = lines
-            .iter()
-            .map(|line| on.measure.width_of(line))
-            .fold(0.0, f32::max);
-        let width = (longest + 2.0 * aside).ceil();
-
-        let height = line * lines.len() as f32;
-
+        let aside = on.of(ASIDE);
+        let line = line_of(on.measure);
+        let (lines, width, height) = self.laid(room, on.measure);
         let tall = height + on.of(18.0);
 
         let (left, top) = corner(width, tall);
@@ -113,6 +137,10 @@ impl Message {
             on.left(row, text, Ink::of(wear.text, wear.raised));
         }
     }
+}
+
+fn line_of(measure: &Measure) -> f32 {
+    measure.plain.height + measure.of(2.0)
 }
 
 #[cfg(test)]

@@ -94,18 +94,13 @@ impl Keys {
 
     pub fn code_of(&self, key: Key) -> Option<u16> {
         const SHIFT: ModifierMask = ModifierMask(1);
-        const LAST: u16 = 247;
 
         let Key::Letter(letter) = key else {
             return named(key).map(|key| key.0);
         };
-        let typed_with = |held: ModifierMask| {
-            (1..=LAST).find(|code| {
-                self.lookup
-                    .lookup(GroupIndex::ZERO, held, Keycode::from_evdev((*code).into()))
-                    .into_iter()
-                    .any(|symbol| symbol.char() == Some(letter))
-            })
+        let typed_with = |held| {
+            self.typing(letter, held)
+                .find(|code| !is_on_the_number_pad(*code))
         };
 
         typed_with(ModifierMask::default())
@@ -117,6 +112,26 @@ impl Keys {
                     Some(first + at as u16)
                 })
             })
+    }
+
+    pub fn code_on_the_number_pad(&self, key: Key) -> Option<u16> {
+        let Key::Letter(letter) = key else {
+            return None;
+        };
+
+        self.typing(letter, ModifierMask::default())
+            .find(|code| is_on_the_number_pad(*code))
+    }
+
+    fn typing(&self, letter: char, held: ModifierMask) -> impl Iterator<Item = u16> {
+        const LAST: u16 = 247;
+
+        (1..=LAST).filter(move |code| {
+            self.lookup
+                .lookup(GroupIndex::ZERO, held, Keycode::from_evdev((*code).into()))
+                .into_iter()
+                .any(|symbol| symbol.char() == Some(letter))
+        })
     }
 
     pub fn keymap(&self) -> &str {
@@ -191,6 +206,19 @@ impl Keys {
             .flat_map(|code| self.heard(code, false))
             .collect()
     }
+}
+
+const fn is_on_the_number_pad(code: u16) -> bool {
+    matches!(
+        KeyCode(code),
+        KeyCode::KEY_KPASTERISK
+            | KeyCode::KEY_KPMINUS
+            | KeyCode::KEY_KPPLUS
+            | KeyCode::KEY_KPSLASH
+            | KeyCode::KEY_KPEQUAL
+            | KeyCode::KEY_KPCOMMA
+            | KeyCode::KEY_KPDOT
+    )
 }
 
 const fn named(key: Key) -> Option<KeyCode> {

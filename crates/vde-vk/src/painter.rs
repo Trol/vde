@@ -456,7 +456,9 @@ impl Painter {
             Target::Half(half) => {
                 let behind = &self.behind[half as usize];
 
-                self.onto.turn == Turn::Upright && behind.correction == Some(*correction)
+                self.onto.turn == Turn::Upright
+                    && correction.glass.is_none()
+                    && behind.correction == Some(*correction)
             }
         };
         let shown = match onto {
@@ -482,7 +484,9 @@ impl Painter {
                 Op::Drawing.failed()(error)
             })?;
 
-        self.changed = if is_whole || is_corrected_anew || self.onto.turn != Turn::Upright {
+        let is_shown_elsewhere = self.onto.turn != Turn::Upright || correction.glass.is_some();
+
+        self.changed = if is_whole || is_corrected_anew || is_shown_elsewhere {
             Areas::just(whole_of(self.shown_extent()))
         } else {
             changed
@@ -1086,8 +1090,8 @@ mod tests {
 
     use super::{BYTES_OF_A_PIXEL, Half, Onto, Painter, Stroke};
     use crate::{
-        Adapter, Content, Correction, Curve, Cut, Depth, Device, Error, Instance, Paint, Pipelines,
-        Quad, Round, Stored, Texture,
+        Adapter, Content, Correction, Curve, Cut, Depth, Device, Error, Glass, Instance, Paint,
+        Pipelines, Quad, Round, Stored, Texture,
     };
 
     const SIZE: Size = Size {
@@ -1097,6 +1101,7 @@ mod tests {
     const AS_IT_IS: Correction = Correction {
         rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         curve: Curve::Gamma(1.0),
+        glass: None,
     };
 
     const WHOLE: Cut = Cut {
@@ -1704,7 +1709,48 @@ mod tests {
 
     #[test]
     #[ignore = "needs a GPU"]
+    fn a_glass_enlarges_what_lies_under_it_and_nothing_is_drawn_again_for_it() {
+        const HALF: Correction = Correction {
+            glass: Some(Glass {
+                enlarges: 4.0,
+                from: [8.0, 8.0],
+            }),
+            ..AS_IT_IS
+        };
+
+        let device = device();
+        let mut painter = painter(&device);
+        let strokes = [quad([12.0, 10.0, 4.0, 4.0], [1.0, 1.0, 1.0, 1.0], 0.0)];
+
+        painter
+            .paint(&strokes, &AS_IT_IS, &WHOLE, Half::First)
+            .unwrap();
+        painter
+            .paint(&strokes, &HALF, &WHOLE, Half::Second)
+            .unwrap();
+
+        let pixels = painter.pixels().unwrap().unwrap();
+        let lit = (0..SIZE.width as usize * SIZE.height as usize)
+            .filter(|at| pixels[at * BYTES_OF_A_PIXEL] > 127)
+            .count();
+
+        assert_eq!(lit, 16 * 16);
+        assert_eq!(pixel(&pixels, 18, 10), [255; 3]);
+        assert_eq!(pixel(&pixels, 29, 21), [255; 3]);
+        assert_eq!(pixel(&pixels, 14, 8), [0; 3]);
+        assert_eq!(pixel(&pixels, 33, 8), [0; 3]);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU"]
     fn what_is_drawn_in_part_is_what_is_drawn_as_a_whole() {
+        const ENLARGED: Correction = Correction {
+            glass: Some(Glass {
+                enlarges: 2.5,
+                from: [7.0, 3.0],
+            }),
+            ..AS_IT_IS
+        };
         const WARM: Correction = Correction {
             rows: [[1.0, 0.0, 0.0], [0.0, 0.8, 0.0], [0.0, 0.0, 0.5]],
             ..AS_IT_IS
@@ -1739,7 +1785,11 @@ mod tests {
                 }
             }
 
-            let correction = if round % 40 > 30 { &WARM } else { &AS_IT_IS };
+            let correction = match round % 40 {
+                25..=30 => &ENLARGED,
+                31.. => &WARM,
+                _ => &AS_IT_IS,
+            };
             let cut = if round % 50 > 40 { &FRAMED } else { &WHOLE };
 
             if dice.below(4) > 0 {

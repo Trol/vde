@@ -4,6 +4,7 @@ mod keys;
 mod motion;
 mod pad;
 mod shortcut;
+mod steady;
 mod stylus;
 mod tablet;
 mod touchpad;
@@ -20,6 +21,7 @@ pub use crate::{
     motion::{Manner, Pace},
     pad::Pad,
     shortcut::{Chords, Command, Knob, Numbered, Shortcuts},
+    steady::{Steady, Struck, Ways, is_held_with_others},
     stylus::{Abilities, Buttons, Pen, Tool, ToolKind},
     tablet::{About, PadShape, Tablet, TabletDevice, TabletId},
     touchpad::{Clicks, TouchManner},

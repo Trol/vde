@@ -235,6 +235,33 @@ pub(super) fn sealed(text: &[u8]) -> io::Result<File> {
     Ok(keymap)
 }
 
+fn edges_near(at: Point, area: Rect) -> Edges {
+    let sides = |at: i32, start: i32, size: i32| {
+        let (gone, size) = (i64::from(at - start), i64::from(size));
+
+        (gone * 3 < size, gone * 3 >= size * 2, gone * 2 >= size)
+    };
+    let (left, right, is_right) = sides(at.x, area.origin.x, area.size.width);
+    let (top, bottom, is_low) = sides(at.y, area.origin.y, area.size.height);
+    let is_in_the_middle = !(left || right || top || bottom);
+
+    if is_in_the_middle {
+        Edges {
+            top: !is_low,
+            bottom: is_low,
+            left: !is_right,
+            right: is_right,
+        }
+    } else {
+        Edges {
+            top,
+            bottom,
+            left,
+            right,
+        }
+    }
+}
+
 impl Shell {
     pub fn type_with(&mut self, keys: Keys) -> io::Result<()> {
         self.let_go_of_keys();
@@ -1211,18 +1238,7 @@ impl Shell {
         if let (Some(window), LEFT) = (window, code) {
             self.begin_to_move(window);
         } else if let Some(window) = window {
-            let is_right = at.x >= area.origin.x + area.size.width / 2;
-            let is_low = at.y >= area.origin.y + area.size.height / 2;
-
-            self.resize_by(
-                window,
-                Edges {
-                    top: !is_low,
-                    bottom: is_low,
-                    left: !is_right,
-                    right: is_right,
-                },
-            );
+            self.resize_by(window, edges_near(at, area));
         }
 
         self.seat.grab.is_some()

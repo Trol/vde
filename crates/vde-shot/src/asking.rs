@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use vde_words::common;
-use vde_work::{Asked, Choosing, Chosen, Rule, Sort, Wanted, answered_by, name_of};
+use vde_work::{Asked, Choosing, Rule, Sort, Wanted, name_of};
 
 use crate::{
     error::{Error, Result},
@@ -28,16 +28,9 @@ pub fn beside(path: &Path) -> Choosing {
 }
 
 pub fn chosen(choosing: &Choosing, asked: &Asked) -> Result<Option<PathBuf>> {
-    let not_asked = |source| Error::NotAsked { source };
-    let mut told = Vec::new();
+    let chosen = choosing
+        .put(asked)
+        .map_err(|source| Error::NotAsked { source })?;
 
-    choosing.told(&mut told).map_err(not_asked)?;
-
-    let arguments = [Choosing::ASKED_BY.to_owned()];
-    let Some(answer) = answered_by("vde-files", arguments, &told, asked).map_err(not_asked)? else {
-        return Ok(None);
-    };
-    let chosen = Chosen::heard(answer.as_slice()).map_err(not_asked)?;
-
-    Ok(chosen.paths.into_iter().next())
+    Ok(chosen.and_then(|chosen| chosen.paths.into_iter().next()))
 }

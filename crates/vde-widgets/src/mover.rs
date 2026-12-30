@@ -3,7 +3,7 @@ mod tiling;
 
 use std::{
     collections::{HashMap, HashSet},
-    mem::{self, Discriminant, discriminant},
+    mem::{self, discriminant},
     ops::Range,
     time::{Duration, Instant},
 };
@@ -14,7 +14,7 @@ use tiling::Tiling;
 pub use tiling::{Seen, Tile, Tiled, Tiles};
 use vde_core::Rgb;
 
-use crate::{Along, Coming, Entrance, Glider, Hop, Moving, PaneId, Rect, Shape, Tint};
+use crate::{Along, Coming, Entrance, Glider, Hop, Joint, Moving, PaneId, Rect, Shape, Tint};
 
 const DRAINS_NO_OFTENER: Duration = Duration::from_millis(50);
 const A_STEP_AROUND: Duration = Duration::from_millis(300);
@@ -24,6 +24,7 @@ const FIRST_STEP: f32 = 0.008;
 const NEAR: f32 = 0.25;
 const NEARLY_THERE: f32 = 0.004;
 const LIGHTS_UP: f32 = 54.0;
+const MAKES_ROOM: f32 = 54.0;
 const LEADS: f32 = 1.55;
 const FOLLOWS: f32 = 0.8;
 const DEEP: f32 = 1e5;
@@ -70,6 +71,7 @@ struct Group {
     from: (f32, f32),
     fades: bool,
     parent: Option<Entrance>,
+    is_new: bool,
     clip: Option<Rect>,
     moved: (f32, f32),
     drawn: Range<usize>,
@@ -78,6 +80,8 @@ struct Group {
 #[derive(Clone, Debug)]
 struct Leaving {
     who: Entrance,
+    parent: Option<Entrance>,
+    is_laid: bool,
     shapes: Vec<Shape>,
     presence: Spring,
     drawn_at: f32,
@@ -248,6 +252,9 @@ impl Mover {
         self.glowing
             .values_mut()
             .for_each(|glowing| glowing.is_seen = false);
+        self.leaving
+            .iter_mut()
+            .for_each(|leaving| leaving.is_laid = false);
         self.part_with_those_gone(shapes.clone());
 
         let mut level = Level {
@@ -263,7 +270,12 @@ impl Mover {
         for shape in shapes {
             match shape {
                 Shape::Moving(Moving::Enter(coming)) => {
-                    self.let_leave(Some(discriminant(&coming.who)), now);
+                    let kind = discriminant(&coming.who);
+
+                    self.let_leave(
+                        |leaving| leaving.parent == level.who && discriminant(&leaving.who) == kind,
+                        now,
+                    );
 
                     let inner = self.entered(coming, &level, now);
 
@@ -271,6 +283,10 @@ impl Mover {
                 }
 
                 Shape::Moving(Moving::Entered) => {
+                    if level.who.is_some() {
+                        self.let_leave(|leaving| leaving.parent == level.who, now);
+                    }
+
                     if let Some(group) = level.who.and_then(|who| self.groups.get_mut(&who)) {
                         group.drawn = level.start..self.placed.len();
                     }
@@ -302,7 +318,7 @@ impl Mover {
             }
         }
 
-        self.let_leave(None, now);
+        self.let_leave(|_| true, now);
         self.gliding.retain(|_, gliding| gliding.is_seen);
         self.glowing.retain(|_, glowing| glowing.is_seen);
         self.last = (self.wakes_at == Some(now)).then_some(now);
@@ -351,6 +367,8 @@ impl Mover {
 
             leaving.push(Leaving {
                 who: *who,
+                parent: group.parent,
+                is_laid: false,
                 shapes: before.get(group.drawn.clone()).unwrap_or_default().to_vec(),
                 presence: group.presence,
                 drawn_at: group.presence.at,
@@ -363,7 +381,7 @@ impl Mover {
         }
     }
 
-    fn let_leave(&mut self, kind: Option<Discriminant<Entrance>>, now: Instant) {
+    fn let_leave(&mut self, goes_now: impl Fn(&Leaving) -> bool, now: Instant) {
         if self.leaving.is_empty() {
             return;
         }
@@ -373,13 +391,15 @@ impl Mover {
         let mut left = mem::take(&mut self.leaving);
 
         left.retain_mut(|leaving| {
-            if kind.is_some_and(|kind| kind != discriminant(&leaving.who)) {
+            if leaving.is_laid || !goes_now(leaving) {
                 return true;
             }
 
             if self.here.contains(&leaving.who) {
                 return true;
             }
+
+            leaving.is_laid = true;
 
             let mut clip = leaving.clip;
             let mut by = Offset::NONE;
@@ -393,7 +413,11 @@ impl Mover {
                 by.x = tile.moved.0 - leaving.moved.0;
                 by.y = tile.moved.1 - leaving.moved.1;
             } else {
-                let quickness = if leaving.width.is_some() { COMES } else { GOES };
+                let quickness = match (leaving.width, leaving.parent) {
+                    (Some(_), _) => COMES,
+                    (None, Some(_)) => MAKES_ROOM,
+                    (None, None) => GOES,
+                };
                 let is_fading = leaving.presence.go(0.0, step, quickness, NEARLY_THERE);
                 let is_folding = leaving
                     .width
@@ -459,7 +483,13 @@ impl Mover {
             fades,
             is_held,
             is_there,
+            is_there_with_what_holds_it,
         } = *coming;
+        let is_there = is_there
+            || is_there_with_what_holds_it
+                && level
+                    .who
+                    .is_none_or(|holds| self.groups.get(&holds).is_some_and(|holds| holds.is_new));
         let come_back = self
             .leaving
             .iter()
@@ -470,6 +500,7 @@ impl Mover {
                 (leaving.presence, leaving.width)
             });
 
+        let is_new = !self.groups.contains_key(&who);
         let group = self.groups.entry(who).or_insert_with(|| Group {
             x: Spring::resting(at.0),
             y: Spring::resting(at.1),
@@ -488,10 +519,12 @@ impl Mover {
             from,
             fades,
             parent: None,
+            is_new,
             clip: None,
             drawn: 0..0,
         });
 
+        group.is_new = is_new;
         group.from = from;
         group.fades = fades;
         group.parent = level.who;
@@ -597,8 +630,35 @@ impl Mover {
                 });
             }
 
+            Moving::Growing {
+                who,
+                rect,
+                tint,
+                line,
+                radius,
+                thin,
+            } => {
+                let shown = Rect {
+                    height: self.grown(*who, rect.height, now),
+                    ..rect.moved(by.x, by.y)
+                };
+
+                self.placed.push(Shape::Fill {
+                    rect: shown,
+                    tint: by.tint(*tint),
+                    radius: *radius,
+                });
+                self.placed.push(Shape::Border {
+                    rect: shown,
+                    tint: by.tint(*line),
+                    radius: *radius,
+                    width: *thin,
+                });
+            }
+
             Moving::Joined {
                 who,
+                joint: Joint::Feet,
                 rect,
                 tint,
                 behind,
@@ -607,12 +667,35 @@ impl Mover {
             } => {
                 let shown = self.stretched(*who, *rect, *is_held, level, now);
 
-                self.join_to_what_is_below(
+                self.lay_the_feet(
                     shown,
                     by.tint(*tint),
                     by.tint(Tint::solid(*behind)),
                     *radius,
                 );
+            }
+
+            Moving::Joined {
+                who,
+                joint: Joint::Body,
+                rect,
+                tint,
+                radius,
+                ..
+            } => {
+                let shown = self
+                    .gliding
+                    .get(who)
+                    .map_or(*rect, |gliding| rounded(gliding.shown));
+
+                self.placed.push(Shape::Fill {
+                    rect: Rect {
+                        height: shown.height + *radius,
+                        ..shown
+                    },
+                    tint: by.tint(*tint),
+                    radius: *radius,
+                });
             }
 
             Moving::Stretched {
@@ -755,7 +838,7 @@ impl Mover {
         }
     }
 
-    fn join_to_what_is_below(&mut self, rect: Rect, tint: Tint, behind: Tint, radius: f32) {
+    fn lay_the_feet(&mut self, rect: Rect, tint: Tint, behind: Tint, radius: f32) {
         let foot = Rect {
             y: rect.bottom() - radius,
             width: radius,
@@ -788,15 +871,6 @@ impl Mover {
                 radius,
             });
         }
-
-        self.placed.push(Shape::Fill {
-            rect: Rect {
-                height: rect.height + radius,
-                ..rect
-            },
-            tint,
-            radius,
-        });
     }
 
     fn step_of(&mut self, began: Instant, now: Instant, each: Duration, is_still: bool) -> usize {
@@ -868,6 +942,31 @@ impl Mover {
         let shown = if is_moving { rounded(there) } else { there };
 
         gliding.shown = shown;
+
+        if is_moving {
+            self.goes_on(now);
+        }
+
+        shown
+    }
+
+    fn grown(&mut self, who: Glider, height: f32, now: Instant) -> f32 {
+        let step = self.step;
+        let gliding = self.gliding.entry(who).or_insert_with(|| {
+            Gliding::resting(Rect {
+                height,
+                ..Rect::default()
+            })
+        });
+
+        gliding.is_seen = true;
+
+        if self.snaps {
+            gliding.height = Spring::resting(height);
+        }
+
+        let is_moving = gliding.height.go(height, step, COMES, NEAR);
+        let shown = gliding.height.at.round();
 
         if is_moving {
             self.goes_on(now);
@@ -1251,6 +1350,49 @@ mod tests {
         let (gone, moves) = (62..90).map(|frame| watched.at(frame, &[])).last().unwrap();
 
         assert!(gone.is_empty() && !moves);
+    }
+
+    #[test]
+    fn what_leaves_a_list_is_drawn_once_however_many_stay_in_it() {
+        let mut watched = Watched::new();
+        let list = |rows: &[u64]| {
+            within(
+                Coming::from(Entrance::Of(0), (0.0, 0.0)),
+                rows.iter()
+                    .flat_map(|row| {
+                        within(
+                            Coming::from(Entrance::Of(*row), (0.0, 0.0)),
+                            vec![fill(0.0, 20.0)],
+                        )
+                    })
+                    .collect(),
+            )
+        };
+
+        for frame in 1..60 {
+            watched.at(frame, &list(&[1, 2, 3, 4, 5]));
+        }
+
+        let (beside_many, _) = watched.at(60, &list(&[1, 3, 4, 5]));
+
+        for frame in 61..120 {
+            watched.at(frame, &list(&[1, 2]));
+        }
+
+        let (beside_one, _) = watched.at(120, &list(&[1]));
+
+        for frame in 121..180 {
+            watched.at(frame, &list(&[1]));
+        }
+
+        let (beside_none, _) = watched.at(180, &list(&[]));
+
+        assert_eq!(
+            [beside_many.len(), beside_one.len(), beside_none.len()],
+            [5, 2, 1]
+        );
+        assert!((beside_many[0].1 - beside_one[0].1).abs() < 0.01);
+        assert!((beside_none[0].1 - beside_one[0].1).abs() < 0.01);
     }
 
     #[test]

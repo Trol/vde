@@ -17,6 +17,7 @@ use crate::{
     above::Pointed,
     captures::Captures,
     error::{Error, Result},
+    lens::Looked,
     monitor::{AsItIs, Course, Monitor, Whole, Wishes},
     outside::{
         kms::{self, Card, Connector, Found, Mode, Output, Picture as Shown},
@@ -232,6 +233,20 @@ impl Graphics {
     pub fn pointer_has_moved(&mut self) {
         for monitor in &mut self.monitors {
             monitor.has_changed_over_the_pictures();
+        }
+    }
+
+    pub fn look_through(&mut self, looked: Option<Looked>, shell: &mut Shell) {
+        for monitor in &mut self.monitors {
+            let glass = looked.and_then(|looked| {
+                let screen = shell.area_of(monitor.name())?;
+
+                looked.glass_on(screen, monitor.scale)
+            });
+
+            if monitor.is_seen_through(glass) {
+                tell_of(monitor, shell);
+            }
         }
     }
 

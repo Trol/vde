@@ -23,7 +23,8 @@ use vde_config::{
 use vde_core::{Edge, Scale};
 use vde_dates::{Place, warmth_changes_after};
 use vde_input::{
-    Chords, Command, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts, TouchManner,
+    Chords, Command, Input, Keys, Knob, Lights, Manner, Manners, Shortcuts, Steady, Struck,
+    TouchManner, Ways, is_held_with_others,
 };
 use vde_protocol::server::vde_shell_v1::Way;
 use vde_render::Writing;
@@ -35,6 +36,7 @@ use crate::{
     dusk::{Alarm, Dusk},
     error::{Error, Result},
     graphics::Graphics,
+    lens::Lens,
     monitor::{Monitor, Wishes},
     outside::{
         Device,
@@ -88,6 +90,8 @@ struct Server {
     seen: HashSet<DeviceId>,
     looks_at: Option<Duration>,
     dusk: Dusk,
+    lens: Lens,
+    steady: Steady,
     alarm: Option<Alarm>,
 }
 
@@ -184,6 +188,8 @@ impl Server {
             seen: HashSet::new(),
             looks_at: None,
             dusk,
+            lens: Lens::default(),
+            steady: Steady::default(),
             alarm: Alarm::new()
                 .inspect_err(|error| {
                     tracing::warn!(
@@ -212,6 +218,7 @@ impl Server {
         }
 
         server.tell_the_shell();
+        server.steady_the_keys();
         server.needs_a_card()?;
         server.tell_screens();
         server.offer_the_gpu()?;
@@ -220,6 +227,8 @@ impl Server {
     }
 
     fn turn(&mut self) -> Result<Course> {
+        const BETWEEN_GLIDES: Duration = Duration::from_millis(4);
+
         let now = now();
         let start = self
             .graphics
@@ -234,6 +243,8 @@ impl Server {
             .chain(self.inputs.values().filter_map(Device::due))
             .chain(self.looks_at.filter(|_| self.may_look()))
             .chain(self.dusk.due())
+            .chain(self.steady.due())
+            .chain(self.lens.is_gliding(now).then(|| now + BETWEEN_GLIDES))
             .min();
         let sources = self.wait(next.map(|next| next.saturating_sub(now)))?;
 
@@ -259,6 +270,7 @@ impl Server {
         self.look_at_the_screens();
         self.take_pictures();
         self.warm_the_screens();
+        self.look_through_the_lens();
         self.draw()?;
         self.wayland.answer();
         Ok(Course::Stay)
@@ -316,6 +328,18 @@ impl Server {
 
         for graphics in &mut self.graphics {
             graphics.warm(warmth, &mut self.wayland.shell);
+        }
+    }
+
+    fn look_through_the_lens(&mut self) {
+        let now = now();
+        let shell = &mut self.wayland.shell;
+        let pointer = shell.pointer().map(|pointer| pointer.exactly_at.into());
+        let caret = self.lens.is_needed(now).then(|| shell.caret()).flatten();
+        let looked = self.lens.looks(pointer, caret, now);
+
+        for graphics in &mut self.graphics {
+            graphics.look_through(looked, shell);
         }
     }
 
@@ -909,7 +933,24 @@ impl Server {
             input.behaves(&manners);
         }
 
+        self.steady_the_keys();
         Ok(())
+    }
+
+    fn let_go_of_the_shortcuts(&mut self) {
+        self.shortcuts.let_go();
+        self.steady.let_go();
+    }
+
+    fn steady_the_keys(&mut self) {
+        let ease = &self.settings.ease;
+        let let_go = self.steady.behaves(Ways {
+            do_keys_stick: ease.do_keys_stick,
+            held_for: ease.held_for(),
+            rests_for: ease.rests_for(),
+        });
+
+        self.heed_the_inputs(let_go.into_iter().map(typed).collect());
     }
 
     fn tell_the_shell(&mut self) {
@@ -928,6 +969,7 @@ impl Server {
         shell.sharpens_x11(self.settings.windows.x11_scale == X11Scale::Sharp);
         shell.put_notices_in(self.settings.notifications.corner);
         shell.moves_as(self.settings.motion);
+        self.lens.moves_at_once(!self.settings.motion.is_on);
 
         if let Some(graphics) = self.graphics.first() {
             shell.has_bars(Bars {
@@ -951,7 +993,7 @@ impl Server {
         match event {
             Event::GivenUp { device } => {
                 self.forget_an_input(device);
-                self.shortcuts.let_go();
+                self.let_go_of_the_shortcuts();
                 self.wayland.shell.sleep();
 
                 if let Some(graphics) = self.graphics_of(device) {
@@ -962,7 +1004,7 @@ impl Server {
             Event::Gone { device } => {
                 self.forget_an_input(device);
                 self.seen.remove(&device);
-                self.shortcuts.let_go();
+                self.let_go_of_the_shortcuts();
                 self.wayland.shell.let_go_of_keys();
 
                 if self.graphics_of(device).is_some() {
@@ -1008,12 +1050,40 @@ impl Server {
                 "an input device is no longer read"
             );
             self.forget_an_input(device);
-            self.shortcuts.let_go();
+            self.let_go_of_the_shortcuts();
             self.wayland.shell.let_go_of_keys();
             Vec::new()
         });
 
-        self.heed_the_inputs(heard)
+        let steadied = self.steadied(heard);
+
+        self.heed_the_inputs(steadied)
+    }
+
+    fn steadied(&mut self, heard: Vec<Input>) -> Vec<Input> {
+        let now = now();
+        let mut steadied = Vec::with_capacity(heard.len());
+
+        for input in heard {
+            match input {
+                Input::Key { code, is_pressed } => {
+                    let struck = self.steady.heard(Struck { code, is_pressed }, now);
+
+                    steadied.extend(struck.into_iter().map(typed));
+                }
+
+                Input::Button { code, is_pressed } => {
+                    let let_go = self.steady.clicked(Struck { code, is_pressed });
+
+                    steadied.push(input);
+                    steadied.extend(let_go.into_iter().map(typed));
+                }
+
+                _ => steadied.push(input),
+            }
+        }
+
+        steadied
     }
 
     fn hear_what_is_due(&mut self) -> Course {
@@ -1025,6 +1095,9 @@ impl Server {
             .flat_map(|input| input.inputs_due(now))
             .collect();
 
+        let mut due = self.steadied(due);
+
+        due.extend(self.steady.strikes(now).into_iter().map(typed));
         self.heed_the_inputs(due)
     }
 
@@ -1077,7 +1150,7 @@ impl Server {
     }
 
     fn heed_the_inputs(&mut self, heard: Vec<Input>) -> Course {
-        const HELD_WITH_OTHERS: [u16; 8] = [29, 42, 54, 56, 97, 100, 125, 126];
+        const A_STEP: f64 = 1.5;
 
         if !heard.is_empty() {
             self.wayland.shell.someone_is_here(now());
@@ -1092,7 +1165,7 @@ impl Server {
                 code,
                 is_pressed: true,
             } = input
-                && !HELD_WITH_OTHERS.contains(&code)
+                && !is_held_with_others(code)
             {
                 self.rest_the_touchpads();
             }
@@ -1124,7 +1197,13 @@ impl Server {
             let is_barred = self.wayland.shell.is_locked()
                 && !matches!(
                     command,
-                    Some(Command::SwitchTo { .. } | Command::Turn { .. })
+                    Some(
+                        Command::SwitchTo { .. }
+                            | Command::Turn { .. }
+                            | Command::Enlarge
+                            | Command::Reduce
+                            | Command::ShowTheUsualSize
+                    )
                 );
 
             let is_learned = self.wayland.shell.learns_a_key();
@@ -1134,6 +1213,10 @@ impl Server {
                     Some(Command::SwitchTo { .. } | Command::Leave | Command::HearThemAgain)
                 )
                 && (is_learned || !matches!(command, Some(Command::Turn { .. })));
+
+            if self.has_turned_the_lens(input) {
+                continue;
+            }
 
             match command.filter(|_| !is_barred && !is_the_programs) {
                 None => self.wayland.shell.hear(input, now()),
@@ -1160,7 +1243,7 @@ impl Server {
                 }
 
                 Some(Command::Lock) => {
-                    self.shortcuts.let_go();
+                    self.let_go_of_the_shortcuts();
                     self.wayland.shell.ask_to_lock();
                 }
 
@@ -1183,6 +1266,10 @@ impl Server {
                 Some(Command::HearThemAgain) => {
                     self.wayland.shell.hear_the_shortcuts_again();
                 }
+
+                Some(Command::Enlarge) => self.lens.enlarges_by(A_STEP, now()),
+                Some(Command::Reduce) => self.lens.enlarges_by(A_STEP.recip(), now()),
+                Some(Command::ShowTheUsualSize) => self.lens.shows_the_usual_size(now()),
 
                 Some(Command::Search) => self.wayland.shell.search(),
                 Some(Command::MinimizeTheWindow) => self.wayland.shell.minimize_the_focused(),
@@ -1278,6 +1365,32 @@ impl Server {
 
         self.light_the_locks();
         Course::Stay
+    }
+
+    fn has_turned_the_lens(&mut self, input: Input) -> bool {
+        const BY_A_NOTCH: f64 = 1.25;
+        const A_NOTCH: f64 = 120.0;
+        const AS_FAR_AS_A_NOTCH: f64 = 40.0;
+
+        if !self.shortcuts.holds_super_alone() || self.wayland.shell.takes_all_keys() {
+            return false;
+        }
+
+        match input {
+            Input::Scrolled { down, .. } if down != 0 => {
+                self.lens
+                    .enlarges_by(BY_A_NOTCH.powf(-f64::from(down) / A_NOTCH), now());
+                true
+            }
+
+            Input::Glided { down, .. } if down != 0.0 => {
+                self.lens
+                    .follows_a_finger(BY_A_NOTCH.powf(-down / AS_FAR_AS_A_NOTCH), now());
+                true
+            }
+
+            _ => false,
+        }
     }
 
     fn find_inputs(&mut self) -> Result<()> {
@@ -1544,6 +1657,9 @@ const fn command_of(does: Does) -> Command {
         Does::PictureOfTheScreen => turned(Knob::PictureOfTheScreen),
         Does::PictureOfTheWindow => turned(Knob::PictureOfTheWindow),
         Does::Film => turned(Knob::Film),
+        Does::Enlarge => Command::Enlarge,
+        Does::Reduce => Command::Reduce,
+        Does::UsualSize => Command::ShowTheUsualSize,
     }
 }
 
@@ -1641,6 +1757,10 @@ fn manners_of(settings: &Settings) -> Manners {
             rests_while_typing: touchpad.rests_while_typing,
         },
     }
+}
+
+const fn typed(Struck { code, is_pressed }: Struck) -> Input {
+    Input::Key { code, is_pressed }
 }
 
 fn now() -> Duration {

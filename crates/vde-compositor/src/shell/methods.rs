@@ -21,6 +21,7 @@ use wayland_server::{
 
 use super::{
     Placed, Shell,
+    capture::Subject,
     frames::Piece,
     moving::{Cast, Kind, Who},
     surface::{Role, SurfaceId},
@@ -337,6 +338,21 @@ impl Shell {
 
     pub(super) fn forget_the_input_popups_on(&mut self, id: SurfaceId) {
         self.methods.popups.retain(|popup| popup.surface != id);
+    }
+
+    pub fn caret(&self) -> Option<(f64, f64)> {
+        let field = self.field_written_into()?;
+        let caret = field.written.as_ref()?.caret?;
+        let on = field.on?;
+        let surface = self
+            .placed_of(Subject::AllAtRest)
+            .into_iter()
+            .find(|placed| placed.surface == on && placed.piece == Piece::Picture)?
+            .area;
+        let middle = |start: i32, size: i32| f64::from(start) + f64::from(size) / 2.0;
+        let Rect { origin, size } = moved(caret, surface.origin);
+
+        Some((middle(origin.x, size.width), middle(origin.y, size.height)))
     }
 
     fn where_the_text_is(&self, placed: &[Placed]) -> Option<(Rect, Rect)> {

@@ -40,6 +40,7 @@ use wayland_protocols_wlr::data_control::v1::client::{
 };
 
 use super::{Desk, Guest, Heard, LEFT, Pane, Program, TEXT, locking::Locker};
+use crate::shell::{Look, Shape};
 
 pub type Selected = ZwpPrimarySelectionOfferV1;
 pub type Controlled = ExtDataControlOfferV1;
@@ -488,6 +489,42 @@ fn what_is_dragged_from_one_program_is_dropped_into_another() {
     assert_eq!(told[told.len() - end.len()..], end);
     assert!(!gives.heard.is_cancelled);
     assert_eq!(desk.areas().len(), 2);
+}
+
+#[test]
+fn a_program_that_forgets_what_it_gave_before_it_says_that_it_took_it_goes_on() {
+    let Dragging {
+        mut desk,
+        mut gives,
+        mut takes,
+        source,
+        _held,
+    } = dragging();
+
+    assert_eq!(
+        desk.shell.pointer().unwrap().look,
+        Look::Shape(Shape::Grabbing)
+    );
+
+    desk.point_at(350, 300);
+    desk.talk(&mut takes);
+
+    let offer = takes.heard.dragged_in.clone().unwrap();
+
+    offer.accept(0, Some(TEXT.to_owned()));
+    offer.set_actions(DndAction::Move, DndAction::Move);
+    desk.talk(&mut takes);
+    desk.release(LEFT);
+    desk.talk(&mut takes);
+    source.destroy();
+    desk.talk(&mut gives);
+    offer.finish();
+    offer.destroy();
+    desk.talk(&mut takes);
+
+    assert_eq!(takes.heard.dragged.last(), Some(&Dragged::Drop));
+    assert_eq!(desk.areas().len(), 2);
+    assert_eq!(desk.shell.pointer().unwrap().look, Look::ARROW);
 }
 
 #[test]

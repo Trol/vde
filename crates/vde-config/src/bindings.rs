@@ -47,6 +47,9 @@ pub enum Does {
     PictureOfTheScreen,
     PictureOfTheWindow,
     Film,
+    Enlarge,
+    Reduce,
+    UsualSize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -178,7 +181,7 @@ impl Numbers {
 }
 
 impl Does {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 44] = [
         Self::SwitchWindows,
         Self::SwitchWindowsBack,
         Self::Close,
@@ -220,6 +223,9 @@ impl Does {
         Self::PictureOfTheScreen,
         Self::PictureOfTheWindow,
         Self::Film,
+        Self::Enlarge,
+        Self::Reduce,
+        Self::UsualSize,
     ];
 
     const fn written(self) -> &'static str {
@@ -265,6 +271,9 @@ impl Does {
             Self::PictureOfTheScreen => "shift+print",
             Self::PictureOfTheWindow => "alt+print",
             Self::Film => "shift+super+r",
+            Self::Enlarge => "super+plus",
+            Self::Reduce => "super+minus",
+            Self::UsualSize => "super+0",
         }
     }
 

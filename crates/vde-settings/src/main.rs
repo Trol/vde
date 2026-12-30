@@ -31,7 +31,7 @@ use vde_toolkit::{
     Stroke, Text, Tone, render::Fonts, widgets,
 };
 use vde_words::common;
-use vde_work::{Asked, Choosing, Chosen, OneSetting, Rule, Sort, answered_by};
+use vde_work::{Asked, Choosing, OneSetting, Rule, Sort};
 
 use crate::{
     error::{Error, Result},
@@ -930,16 +930,9 @@ fn a_picture_chosen() -> std::io::Result<Option<PathBuf>> {
 }
 
 fn chosen_by(choosing: &Choosing) -> std::io::Result<Option<PathBuf>> {
-    let mut told = Vec::new();
+    let chosen = choosing.put(&Asked::default())?;
 
-    choosing.told(&mut told)?;
-
-    let arguments = [Choosing::ASKED_BY.to_owned()];
-    let Some(answer) = answered_by("vde-files", arguments, &told, &Asked::default())? else {
-        return Ok(None);
-    };
-
-    Ok(Chosen::heard(answer.as_slice())?.paths.into_iter().next())
+    Ok(chosen.and_then(|chosen| chosen.paths.into_iter().next()))
 }
 
 fn main() -> ExitCode {

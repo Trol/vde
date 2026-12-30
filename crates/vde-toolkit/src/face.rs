@@ -1397,7 +1397,7 @@ impl<A: App> Face<A> {
         }
 
         if let Some(message) = &self.message {
-            message.draw(&self.room, None, &mut on);
+            message.draw_above_the_foot(&self.room, &mut on);
         }
 
         if look.is_active || !self.extent.is_floating() {

@@ -1,12 +1,11 @@
 use std::{
     collections::HashMap,
-    io,
     os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
 };
 
 use vde_core::address_of;
-use vde_work::{Ask, Asked, Choosing, Chosen, Rule, Sort, Wanted, answered_by};
+use vde_work::{Ask, Choosing, Chosen, Rule, Sort, Wanted};
 use zbus::{OwnedVariant, Variant};
 
 pub type Options = HashMap<String, OwnedVariant>;
@@ -104,16 +103,6 @@ pub fn told(chosen: &Chosen, asked: &Choosing, options: &Options) -> Results {
     }
 
     results
-}
-
-pub fn asks(choosing: &Choosing, asked: &Asked) -> io::Result<Option<Chosen>> {
-    let mut told = Vec::new();
-
-    choosing.told(&mut told)?;
-
-    let answer = answered_by("vde-files", [Choosing::ASKED_BY.to_owned()], &told, asked)?;
-
-    Ok(answer.and_then(|answer| Chosen::heard(answer.as_slice()).ok()))
 }
 
 fn sort_of((name, rules): SentSort) -> Sort {

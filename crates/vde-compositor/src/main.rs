@@ -5,6 +5,7 @@ mod doctor;
 mod dusk;
 mod error;
 mod graphics;
+mod lens;
 mod monitor;
 mod outside;
 mod rhythm;

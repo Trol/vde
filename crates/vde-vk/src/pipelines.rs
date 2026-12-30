@@ -205,9 +205,16 @@ pub enum Curve {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glass {
+    pub enlarges: f32,
+    pub from: [f32; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Correction {
     pub rows: [[f32; 3]; 3],
     pub curve: Curve,
+    pub glass: Option<Glass>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,6 +244,8 @@ pub(crate) struct Look {
     window_corner: f32,
     is_see_through: u32,
     turn: u32,
+    enlarged: f32,
+    enlarged_from: [f32; 2],
 }
 
 impl Look {
@@ -246,6 +255,11 @@ impl Look {
             Curve::Srgb => (0, 0.0),
             Curve::Gamma(gamma) => (1, gamma),
             Curve::Pq { white_nits } => (2, white_nits),
+        };
+
+        let (enlarged, enlarged_from) = match correction.glass {
+            Some(Glass { enlarges, from }) => (enlarges, from),
+            None => (1.0, [0.0, 0.0]),
         };
 
         Self {
@@ -262,6 +276,8 @@ impl Look {
                 Turn::Half => 2,
                 Turn::ThreeQuarters => 3,
             },
+            enlarged,
+            enlarged_from,
         }
     }
 

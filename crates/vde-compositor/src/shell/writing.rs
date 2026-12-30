@@ -134,6 +134,13 @@ impl Field {
 }
 
 impl Shell {
+    pub(super) fn field_written_into(&self) -> Option<&Field> {
+        self.writing
+            .fields
+            .iter()
+            .find(|field| field.on.is_some() && field.written.is_some())
+    }
+
     pub(super) fn write_where_it_is_typed(&mut self) {
         let typed_into = self
             .seat

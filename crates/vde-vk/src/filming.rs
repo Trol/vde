@@ -181,6 +181,7 @@ mod tests {
         const AS_IT_IS: Correction = Correction {
             rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             curve: Curve::Srgb,
+            glass: None,
         };
         const WHOLE: Cut = Cut {
             window: [0.0; 4],

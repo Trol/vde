@@ -20,7 +20,7 @@ use vde_toolkit::{
 use vde_vault::{
     Bytes, Change, Listed, PASSING, Place, Recipe, Request, RingChange, Rule, Stands, USUAL,
 };
-use vde_work::{Asked, Choosing, Chosen, Wanted, answered_by};
+use vde_work::{Asked, Choosing, Wanted};
 
 use crate::{
     error::{NotBroughtBack, Refusal},
@@ -1947,14 +1947,7 @@ fn leads_on(entry: Entry<Message>) -> Entry<Message> {
 }
 
 fn chosen(choosing: &Choosing) -> io::Result<Option<PathBuf>> {
-    let mut told = Vec::new();
+    let chosen = choosing.put(&Asked::default())?;
 
-    choosing.told(&mut told)?;
-
-    let arguments = [Choosing::ASKED_BY.to_owned()];
-    let Some(answer) = answered_by("vde-files", arguments, &told, &Asked::default())? else {
-        return Ok(None);
-    };
-
-    Ok(Chosen::heard(answer.as_slice())?.paths.into_iter().next())
+    Ok(chosen.and_then(|chosen| chosen.paths.into_iter().next()))
 }

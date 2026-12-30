@@ -12,6 +12,7 @@ use vde_words::Language;
 
 use crate::{
     bindings::Bindings,
+    ease::Ease,
     error::{Error, Result},
     films::Films,
     motion::Motion,
@@ -490,6 +491,7 @@ pub struct Settings {
     pub editor: Editor,
     pub pictures: Pictures,
     pub films: Films,
+    pub ease: Ease,
     #[serde(rename = "settings")]
     pub preferences: Preferences,
 }
@@ -558,7 +560,13 @@ impl Settings {
     pub fn theme_in(&self, appearance: Appearance) -> Theme {
         let accent = self.accent.seen_in(appearance, self.wallpaper.accent);
 
-        Theme::of(appearance).with_accent(accent)
+        let theme = Theme::of(appearance);
+
+        if self.ease.is_in_high_contrast {
+            theme.in_high_contrast().with_accent(accent)
+        } else {
+            theme.with_accent(accent)
+        }
     }
 
     pub fn text_of(&self, program: &str) -> Text {
@@ -1002,6 +1010,7 @@ impl Default for Settings {
             editor: Editor::default(),
             pictures: Pictures::default(),
             films: Films::default(),
+            ease: Ease::default(),
             preferences: Preferences::default(),
         }
     }

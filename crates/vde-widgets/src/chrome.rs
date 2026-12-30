@@ -5,8 +5,8 @@ pub(crate) use beside::draw_name;
 use vde_core::{Picture, Rgb};
 
 use crate::{
-    Coming, Entrance, Host, Icon, Ink, Measure, Moving, Rect, Size, Sketch, State, Tab, TabId,
-    Tabs, Tint, Wear, mixed,
+    Coming, Entrance, Host, Icon, Ink, Joint, Measure, Moving, Rect, Size, Sketch, State, Tab,
+    TabId, Tabs, Tint, Wear, mixed,
 };
 
 const ICON: f32 = 14.0;
@@ -273,42 +273,58 @@ impl Chrome {
         &self,
         seen: &Seen<'_>,
         on: &mut Sketch<'_>,
-        lens: impl Fn(Rect, bool, &mut Sketch<'_>),
-        draw: impl Fn(usize, &Tab, &Placed, &mut Sketch<'_>),
+        lens: impl Fn(Rect, bool, Joint, &mut Sketch<'_>),
+        lay_the_ground: impl Fn(usize, &Tab, &Placed, &mut Sketch<'_>),
+        draw: impl Fn(&Tab, &Placed, &mut Sketch<'_>),
     ) {
         let focused = self
             .placed(seen.tabs)
             .find(|(tab, _)| seen.is_focused(tab))
             .map(|(_, placed)| (placed.rect, self.is_held(placed)))
             .or(self.settings.map(|settings| (settings.rect, false)));
-        let draw_all = |is_held: bool, on: &mut Sketch<'_>| {
+        let lay_the_grounds = |on: &mut Sketch<'_>| {
             for (place, (tab, placed)) in self.placed(seen.tabs).enumerate() {
+                self.carry(Entrance::GroundOfATab(placed.id), placed, on);
+                lay_the_ground(place, tab, placed, on);
+                on.entered();
+            }
+        };
+        let draw_all = |is_held: bool, on: &mut Sketch<'_>| {
+            for (tab, placed) in self.placed(seen.tabs) {
                 if self.is_held(placed) == is_held {
-                    self.carry(placed, on);
-                    draw(place, tab, placed, on);
+                    self.carry(Entrance::Tab(placed.id), placed, on);
+                    draw(tab, placed, on);
                     on.entered();
                 }
             }
         };
 
+        let lay = |joint: Joint, on: &mut Sketch<'_>| {
+            if let Some((rect, is_held)) = focused {
+                lens(rect, is_held, joint, on);
+            }
+        };
+
+        lay(Joint::Feet, on);
+        lay_the_grounds(on);
+
         if self.held.is_some() {
             draw_all(false, on);
+            lay(Joint::Body, on);
+            draw_all(true, on);
+        } else {
+            lay(Joint::Body, on);
+            draw_all(false, on);
         }
-
-        if let Some((rect, is_held)) = focused {
-            lens(rect, is_held, on);
-        }
-
-        draw_all(self.held.is_some(), on);
     }
 
-    fn carry(&self, placed: &Placed, on: &mut Sketch<'_>) {
+    fn carry(&self, who: Entrance, placed: &Placed, on: &mut Sketch<'_>) {
         let is_held = self.is_held(placed);
         let at = (placed.rect.x, placed.rect.y);
 
         on.come(Coming {
             is_held,
-            ..Coming::from(Entrance::Tab(placed.id), (0.0, 0.0))
+            ..Coming::from(who, (0.0, 0.0))
                 .at(at)
                 .unfolding(placed.rect.width)
         });

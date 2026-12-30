@@ -14,7 +14,7 @@ use vde_toolkit::{
     },
     syntax::Language,
 };
-use vde_work::{Asked, Choosing, Chosen, Stamp, Unsaved, Wanted, answered_by, saved};
+use vde_work::{Asked, Choosing, Stamp, Unsaved, Wanted, saved};
 
 use crate::words;
 
@@ -207,16 +207,9 @@ fn telling_lines(bytes: &[u8]) -> Vec<u8> {
 }
 
 fn chosen(choosing: &Choosing) -> io::Result<Vec<PathBuf>> {
-    let mut told = Vec::new();
+    let chosen = choosing.put(&Asked::default())?;
 
-    choosing.told(&mut told)?;
-
-    let arguments = [Choosing::ASKED_BY.to_owned()];
-    let Some(answer) = answered_by("vde-files", arguments, &told, &Asked::default())? else {
-        return Ok(Vec::new());
-    };
-
-    Ok(Chosen::heard(answer.as_slice())?.paths)
+    Ok(chosen.map(|chosen| chosen.paths).unwrap_or_default())
 }
 
 pub fn files_to_open(folder: Option<PathBuf>) -> io::Result<Vec<PathBuf>> {

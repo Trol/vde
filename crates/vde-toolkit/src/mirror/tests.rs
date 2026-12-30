@@ -136,6 +136,7 @@ fn sample_shapes() -> Vec<Shape> {
             is_held: false,
         }),
         Shape::Moving(Moving::Joined {
+            joint: vde_widgets::Joint::Body,
             who: Glider::Section,
             rect: Rect::new(22.0, 24.0, 50.0, 22.0),
             tint,

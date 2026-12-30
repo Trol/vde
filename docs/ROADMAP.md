@@ -185,7 +185,8 @@ the settings say so. For one in a sandbox it is a wall.
 - [M] Settings: addresses, DNS and proxy of a network, and a VPN made or read from a file.
 - [M] Settings: people, their names, pictures and passwords.
 - [M] Settings: printers.
-- [M] For those who see or type with difficulty: a magnifier of the screen, high contrast, and keys that stick, wait or do not repeat.
+- [S] Which of Shift, Ctrl, Alt and Super stick is shown on the screen, for who turned that on. It is only felt now.
+- [S] Colours changed for those who tell red and green or blue and yellow apart badly, and a screen in grey.
 - [S] The Arabic, German and Polish of VDE read and mended by people who speak them, as a machine wrote them.
 - [S] Arabic looked at on a real screen in every program of VDE, with the pointer, a finger, popups and a change of language while they run: the turning is
   known from tests alone.

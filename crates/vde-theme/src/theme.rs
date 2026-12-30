@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use vde_core::Rgb;
 
-use crate::wear::{Wear, apart};
+use crate::wear::{BLACK, WHITE, Wear, apart, luminance};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -61,6 +61,27 @@ impl Theme {
 }
 
 impl Theme {
+    #[must_use]
+    pub fn in_high_contrast(self) -> Self {
+        let [background, foreground] = if luminance(self.background) < luminance(self.foreground) {
+            [BLACK, WHITE]
+        } else {
+            [WHITE, BLACK]
+        };
+
+        Self {
+            background,
+            foreground,
+            ..self
+        }
+    }
+
+    pub fn is_in_high_contrast(&self) -> bool {
+        let both = [self.background, self.foreground];
+
+        both == [BLACK, WHITE] || both == [WHITE, BLACK]
+    }
+
     #[must_use]
     pub fn with_accent(self, accent: Rgb) -> Self {
         const DANGERS: [Rgb; 5] = [

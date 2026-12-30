@@ -140,6 +140,11 @@ impl Panel {
         const ROOM_FOR_TWO_LINES: u32 = 46;
 
         let is_upright = is_upright(&self.settings);
+
+        if is_upright && of.contains(&Part::Time) {
+            return Some(self.upright_clock());
+        }
+
         let day = self.dates.day_in_short(self.now.date());
         let time = self.dates.time(self.now.time());
 
@@ -156,6 +161,17 @@ impl Panel {
         };
 
         Some(Told::Lines(lines, self.dates.date(self.now.date())))
+    }
+
+    fn upright_clock(&self) -> Told<Message> {
+        let (hours, minutes, half) = self.dates.time_in_parts(self.now.time());
+        let figures = [hours, minutes].map(|figures| (figures, Tone::Plain));
+        let half = half.map(|half| (half.to_owned(), Tone::Faint));
+
+        Told::Lines(
+            figures.into_iter().chain(half).collect(),
+            self.dates.date(self.now.date()),
+        )
     }
 
     fn pager(&self) -> Option<Docked<Message>> {

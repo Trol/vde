@@ -5,15 +5,47 @@ use crate::{
     oklch::{Oklch, linear},
 };
 
-const WHITE: Rgb = Rgb::new(255, 255, 255);
-const BLACK: Rgb = Rgb::new(0, 0, 0);
+pub const WHITE: Rgb = Rgb::new(255, 255, 255);
+pub const BLACK: Rgb = Rgb::new(0, 0, 0);
 const TEXT: f32 = 7.0;
 const LETTER: f32 = 4.6;
-const ACCENT: f32 = 3.0;
 const ON_ACCENT: f32 = 4.5;
-const OFF: f32 = 2.0;
 
 pub const TINTED: f32 = 0.16;
+
+struct Contrasts {
+    letter: f32,
+    accent: f32,
+    off: f32,
+    bar: f32,
+    raised: f32,
+    lifted: f32,
+    line: f32,
+    faint: f32,
+}
+
+impl Contrasts {
+    const USUAL: Self = Self {
+        letter: LETTER,
+        accent: 3.0,
+        off: 2.0,
+        bar: 0.035,
+        raised: 0.08,
+        lifted: 0.14,
+        line: 0.16,
+        faint: 0.62,
+    };
+    const HIGH: Self = Self {
+        letter: 9.0,
+        accent: 7.0,
+        off: 4.5,
+        bar: 0.0,
+        raised: 0.1,
+        lifted: 0.2,
+        line: 0.65,
+        faint: 0.9,
+    };
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wear {
@@ -71,14 +103,19 @@ impl Wear {
 
     pub fn of(theme: impl Into<Theme>) -> Self {
         let theme = &theme.into();
+        let contrasts = if theme.is_in_high_contrast() {
+            Contrasts::HIGH
+        } else {
+            Contrasts::USUAL
+        };
         let toward_text = |share: f32| mixed(theme.background, theme.foreground, share);
-        let bar = toward_text(0.035);
-        let raised = toward_text(0.08);
-        let lifted = toward_text(0.14);
+        let bar = toward_text(contrasts.bar);
+        let raised = toward_text(contrasts.raised);
+        let lifted = toward_text(contrasts.lifted);
 
         let text = legible(theme.foreground, lifted, TEXT);
-        let ink = |colour: Rgb| legible(colour, lifted, LETTER);
-        let accent = legible(theme.accent, bar, ACCENT);
+        let ink = |colour: Rgb| legible(colour, lifted, contrasts.letter);
+        let accent = legible(theme.accent, bar, contrasts.accent);
 
         let on_accent = [theme.background, text, BLACK, WHITE]
             .into_iter()
@@ -100,11 +137,11 @@ impl Wear {
             bar,
             raised,
             lifted,
-            line: toward_text(0.16),
-            off: legible(toward_text(0.3), raised, OFF),
+            line: toward_text(contrasts.line),
+            off: legible(toward_text(0.3), raised, contrasts.off),
             text,
-            faint: ink(toward_text(0.62)),
-            dim: legible(theme.faint, theme.background, LETTER),
+            faint: ink(toward_text(contrasts.faint)),
+            dim: legible(theme.faint, theme.background, contrasts.letter),
             accent,
             accent_ink: ink(theme.accent),
             on_accent,
@@ -181,7 +218,7 @@ pub fn contrast(one: Rgb, other: Rgb) -> f32 {
     one.max(other) / one.min(other)
 }
 
-fn luminance(colour: Rgb) -> f32 {
+pub fn luminance(colour: Rgb) -> f32 {
     0.2126 * linear(colour.red) + 0.7152 * linear(colour.green) + 0.0722 * linear(colour.blue)
 }
 
@@ -191,10 +228,11 @@ mod tests {
 
     use vde_core::Rgb;
 
-    use super::{ACCENT, LETTER, ON_ACCENT, TEXT, TINTED, Wear, contrast, mixed};
+    use super::{Contrasts, LETTER, ON_ACCENT, TEXT, TINTED, Wear, contrast, mixed};
     use crate::{Appearance, Hue, Theme};
 
     const SHIPPED: [Appearance; 2] = [Appearance::Dark, Appearance::Light];
+    const ACCENT: f32 = Contrasts::USUAL.accent;
 
     #[test]
     fn every_theme_shipped_leaves_the_interface_legible() {
@@ -208,6 +246,29 @@ mod tests {
                 ("text on a warning", wear.ground, wear.warning, LETTER),
                 ("text on the accent", wear.on_accent, wear.accent, ON_ACCENT),
                 ("the accent", wear.accent, wear.bar, ACCENT),
+            ] {
+                let found = contrast(letter, behind);
+
+                assert!(found >= least, "{name:?}: {what} has {found}");
+            }
+        }
+    }
+
+    #[test]
+    fn in_high_contrast_everything_that_is_read_and_every_edge_stands_out() {
+        for name in SHIPPED {
+            let wear = Wear::of(Theme::of(name).in_high_contrast());
+
+            for (what, letter, behind, least) in [
+                ("text", wear.text, wear.lifted, 12.0),
+                ("faint text", wear.faint, wear.lifted, 9.0),
+                ("dim text", wear.dim, wear.ground, 9.0),
+                ("text in the accent", wear.accent_ink, wear.lifted, 9.0),
+                ("a danger", wear.danger, wear.lifted, 9.0),
+                ("text on the accent", wear.on_accent, wear.accent, ON_ACCENT),
+                ("the accent", wear.accent, wear.bar, 7.0),
+                ("a line", wear.line, wear.ground, 7.0),
+                ("what is off", wear.off, wear.raised, 4.5),
             ] {
                 let found = contrast(letter, behind);
 

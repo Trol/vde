@@ -156,5 +156,5 @@ fn turned(rect: Rect, is_across: bool) -> Rect {
 }
 
 pub fn leaves_room_for_a_bar<M>(inner: &Element<M>) -> bool {
-    matches!(inner.bare(), Element::Around((across, _), _) if *across >= LANE)
+    matches!(inner.bare(), Element::Around(room, _) if room.after >= LANE)
 }

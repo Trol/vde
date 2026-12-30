@@ -112,6 +112,7 @@ pub enum Icon {
     Command,
     Mouse,
     Person,
+    Reaching,
     Back,
     Above,
     Games,
@@ -228,6 +229,7 @@ pub enum Entrance {
     Message,
     Address,
     Tab(TabId),
+    GroundOfATab(TabId),
     OpenTab,
     Pane(PaneId),
     PaneEdge(PaneId),
@@ -248,6 +250,7 @@ pub struct Coming {
     pub fades: bool,
     pub is_held: bool,
     pub is_there: bool,
+    pub is_there_with_what_holds_it: bool,
 }
 
 impl Coming {
@@ -262,6 +265,7 @@ impl Coming {
             fades: true,
             is_held: false,
             is_there: false,
+            is_there_with_what_holds_it: false,
         }
     }
 
@@ -311,6 +315,12 @@ pub enum Hop {
     Trail,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Joint {
+    Feet,
+    Body,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Moving {
     Gliding {
@@ -321,8 +331,17 @@ pub enum Moving {
         radius: f32,
         is_held: bool,
     },
+    Growing {
+        who: Glider,
+        rect: Rect,
+        tint: Tint,
+        line: Tint,
+        radius: f32,
+        thin: f32,
+    },
     Joined {
         who: Glider,
+        joint: Joint,
         rect: Rect,
         tint: Tint,
         behind: Rgb,

@@ -97,6 +97,15 @@ impl Source {
         }
     }
 
+    pub fn is_there(&self) -> bool {
+        match self {
+            Self::Data(source) => source.is_alive(),
+            Self::Primary(source) => source.is_alive(),
+            Self::Control(source) => source.is_alive(),
+            Self::OlderControl(source) => source.is_alive(),
+        }
+    }
+
     fn cancelled(&self) {
         match self {
             Self::Data(source) => source.cancelled(),

@@ -1,5 +1,7 @@
 use vde_core::Rgb;
-use vde_widgets::{Along, Glider, Icon, Ink, Measure, Rect, Size, Style, mixed, named, options_in};
+use vde_widgets::{
+    Along, Glider, Icon, Ink, Measure, Moving, Rect, Size, Style, Tint, mixed, named, options_in,
+};
 
 use super::{
     ASIDE, BEFORE_THE_TEXT, Deed, ICON, Pen, RADIUS, ROW, Widened, Widening, line_height,
@@ -222,12 +224,20 @@ impl<M: Clone> Pen<'_, '_, M> {
         let beside = self.on.of(BESIDE_A_ROW);
         let behind = std::mem::replace(&mut self.behind, raised);
 
-        self.on.fill(rect, raised, radius);
-        self.on.border(rect, line, radius, thin);
+        self.on.moving(Moving::Growing {
+            who: Glider::Of(named((who, "rows"))),
+            rect,
+            tint: Tint::solid(raised),
+            line: Tint::solid(line),
+            radius,
+            thin,
+        });
 
+        let lies_from = std::mem::replace(&mut self.lies_from, rect.y);
         let mut top = rect.y;
 
         for (place, element) in all.iter().enumerate() {
+            let who = named((who, "row", name_of_a_row(element).ok_or(place)));
             let width = (rect.width - 2.0 * beside).max(1.0);
             let inner = tall(element, width, self.on.measure);
             let height = tall_of_a_row(element, spacing, width, self.on.measure);
@@ -235,6 +245,7 @@ impl<M: Clone> Pen<'_, '_, M> {
             let is_marked = matches!(element, Element::Area(area) if area.is_chosen);
             let marked = mixed(self.on.wear.ground, self.on.wear.accent, 0.2);
 
+            self.glides(who, Rect { y: top, ..rect });
             self.behind = if is_marked { marked } else { raised };
 
             if is_marked {
@@ -258,11 +269,13 @@ impl<M: Clone> Pen<'_, '_, M> {
                     width,
                     inner,
                 ),
-                named((who, "row", place)),
+                who,
             );
+            self.on.entered();
             top += height;
         }
 
+        self.lies_from = lies_from;
         self.behind = behind;
     }
 
@@ -578,6 +591,16 @@ fn tall_of_a_row<M>(element: &Element<M>, spacing: Spacing, width: f32, measure:
     (tall(element, width, measure) + 2.0 * measure.of(spacing.above))
         .max(measure.of(spacing.least))
         .round()
+}
+
+fn name_of_a_row<M>(element: &Element<M>) -> Option<&str> {
+    match element.bare() {
+        Element::Area(area) => name_of_a_row(&area.inner),
+        Element::Setting { name, .. } | Element::Offering { name, .. } => {
+            Some(name.as_str()).filter(|name| !name.is_empty())
+        }
+        _ => None,
+    }
 }
 
 pub fn tall_of_rows<M>(all: &[Element<M>], spacing: Spacing, width: f32, measure: &Measure) -> f32 {

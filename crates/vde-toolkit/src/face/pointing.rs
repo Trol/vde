@@ -1078,6 +1078,17 @@ impl<A: App> Face<A> {
             return;
         }
 
+        let is_on_the_message = self.message.as_ref().is_some_and(|message| {
+            message
+                .card_above_the_foot(&self.room, &self.measure)
+                .holds(x, y)
+        });
+
+        if is_on_the_message {
+            self.message = None;
+            return;
+        }
+
         let is_on_the_icon = button == PointerButton::Left && self.is_on_the_icon_of_a_program();
 
         if is_on_the_icon && self.is_again(at, (x, y)) {

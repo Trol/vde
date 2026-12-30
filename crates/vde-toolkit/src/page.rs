@@ -20,9 +20,9 @@ use std::collections::HashMap;
 
 use vde_core::{Chord, Rgb, Secret};
 use vde_widgets::{
-    Entry, Glider, Icon, Ink, Measure, Number, Rect, SecretField, Size, Sketch, Style, TextField,
-    draw_bound, draw_choice, draw_field, draw_secret_field, draw_slider, draw_switch, draw_undo,
-    mixed, named, options_in, track_of, width_of_chords,
+    Coming, Entrance, Entry, Glider, Icon, Ink, Measure, Number, Rect, SecretField, Size, Sketch,
+    Style, TextField, draw_bound, draw_choice, draw_field, draw_secret_field, draw_slider,
+    draw_switch, draw_undo, mixed, named, options_in, track_of, width_of_chords,
 };
 
 pub use self::{
@@ -272,6 +272,7 @@ struct Pen<'a, 'b, M> {
     picks: Option<(u64, usize)>,
     opened: Option<u64>,
     region: Option<usize>,
+    lies_from: f32,
     free_beside: f32,
     free_below: f32,
     regions: Vec<Region>,
@@ -375,6 +376,7 @@ impl<M: Clone> Page<M> {
             picks: None,
             opened,
             region: None,
+            lies_from: whole.y,
             free_beside,
             free_below: 0.0,
             regions: Vec::new(),
@@ -775,20 +777,24 @@ impl<M: Clone> Pen<'_, '_, M> {
             Element::Rule => self.draw_a_rule(rect),
             Element::Fence(share) => self.draw_a_fence(*share, rect),
 
-            Element::Around((across, down), inner) => {
-                let (across, down) = (self.on.of(*across), self.on.of(*down));
+            Element::Around(room, inner) => {
+                let [before, after, above, below] =
+                    [room.before, room.after, room.above, room.below]
+                        .map(|length| self.on.of(length));
 
                 self.draw(
                     inner,
                     Rect::new(
-                        rect.x + across,
-                        rect.y + down,
-                        (rect.width - 2.0 * across).max(1.0),
-                        (rect.height - 2.0 * down).max(0.0),
+                        rect.x + before,
+                        rect.y + above,
+                        (rect.width - before - after).max(1.0),
+                        (rect.height - above - below).max(0.0),
                     ),
                     who,
                 );
             }
+
+            Element::Edge => self.on.fill(rect, self.on.wear.line, 0.0),
 
             Element::Slider(number, slid) => self.draw_slider(number, slid, rect, who),
             Element::Choices(choices, chosen) => self.draw_choices(choices, *chosen, rect, who),
@@ -1007,6 +1013,14 @@ impl<M: Clone> Pen<'_, '_, M> {
                 self.is_dimmed = outer;
             }
 
+            Element::Gliding(key, inner) => {
+                let who = named(("gliding", key));
+
+                self.glides(who, rect);
+                self.draw(inner, rect, who);
+                self.on.entered();
+            }
+
             Element::AboutBeside(inner) => {
                 let outer = std::mem::replace(&mut self.is_told_beside, true);
 
@@ -1166,6 +1180,17 @@ impl<M: Clone> Pen<'_, '_, M> {
         }
     }
 
+    fn glides(&mut self, who: u64, rect: Rect) {
+        const FALLS_BY: f32 = 6.0;
+        const GIVES_WAY_FOR: f32 = 0.06;
+
+        self.on.come(Coming {
+            is_there_with_what_holds_it: true,
+            waits: GIVES_WAY_FOR,
+            ..Coming::from(Entrance::Of(who), (0.0, -FALLS_BY)).at((0.0, rect.y - self.lies_from))
+        });
+    }
+
     fn draw_scrolled(&mut self, key: &str, inner: &Element<M>, rect: Rect, who: u64) {
         let wide = self.on.of(LANE);
         let free_beside = std::mem::take(&mut self.free_beside);
@@ -1223,7 +1248,16 @@ impl<M: Clone> Pen<'_, '_, M> {
         let view = std::mem::replace(&mut self.view, rect);
         let outer = self.on.clip_within(rect);
 
+        let lies_from = std::mem::replace(&mut self.lies_from, whole.y);
+
+        self.on.come(Coming {
+            fades: false,
+            is_there: true,
+            ..Coming::from(Entrance::Of(named(("region", key))), (0.0, 0.0))
+        });
         self.draw(inner, whole, named((who, key)));
+        self.on.entered();
+        self.lies_from = lies_from;
         self.on.clip_to(outer);
         self.regions[place].bar = Bar::drawn(
             BarOf::Region(place),
@@ -2456,6 +2490,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Zooms(_, inner)
         | Element::Dimmed(inner)
         | Element::AboutBeside(inner)
+        | Element::Gliding(_, inner)
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)
@@ -2483,11 +2518,11 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         Element::Setting { name, control, .. } if name.is_empty() => size_of(control, measure).0,
         Element::Setting { .. } => f32::MAX,
 
-        Element::Around((across, _), inner) => {
+        Element::Around(room, inner) => {
             let inner = wide(inner, measure);
 
             if inner < f32::MAX {
-                inner + 2.0 * measure.of(*across)
+                inner + measure.of(room.before) + measure.of(room.after)
             } else {
                 inner
             }
@@ -2597,6 +2632,7 @@ fn wide<M>(element: &Element<M>, measure: &Measure) -> f32 {
         | Element::Hollow(..)
         | Element::Pile(..)
         | Element::Dock(_)
+        | Element::Edge
         | Element::Parting => f32::MAX,
 
         Element::Quick(quick) => quick::wide_of(quick, measure),
@@ -2625,6 +2661,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         | Element::Zooms(_, inner)
         | Element::Dimmed(inner)
         | Element::AboutBeside(inner)
+        | Element::Gliding(_, inner)
         | Element::Stroked(_, inner)
         | Element::Afloat(inner, _)
         | Element::Lettered(_, inner)
@@ -2655,10 +2692,10 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
             tall(inner, wide, measure) + bar
         }
 
-        Element::Around((across, down), inner) => {
-            let within = (width - 2.0 * measure.of(*across)).max(1.0);
+        Element::Around(room, inner) => {
+            let within = (width - measure.of(room.before) - measure.of(room.after)).max(1.0);
 
-            tall(inner, within, measure) + 2.0 * measure.of(*down)
+            tall(inner, within, measure) + measure.of(room.above) + measure.of(room.below)
         }
 
         Element::Rows(all) => framed::tall_of_rows(all, ROOMY, width, measure),
@@ -2755,6 +2792,7 @@ fn tall<M>(element: &Element<M>, width: f32, measure: &Measure) -> f32 {
         Element::Spread => 0.0,
         Element::Canvas(canvas) => measure.of(canvas.tall),
         Element::Parting | Element::Rule => measure.of(BETWEEN),
+        Element::Edge => measure.of(1.0).max(1.0),
         Element::Fence(_) => row(ROW),
         Element::Bar(all) => tools::tall_of_a_bar(all, width, measure),
         Element::BarButton(button) => tools::side_of_a_button(button, measure),

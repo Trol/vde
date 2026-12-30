@@ -372,7 +372,7 @@ async fn chosen(
 ) -> (u32, Results) {
     let choosing = files::wanted(how, &title, &parent, &options);
     let (choosing, done) = done_unless_closed(server, handle, move |asked| {
-        let done = files::asks(&choosing, asked);
+        let done = choosing.put(asked);
 
         (choosing, done)
     })

@@ -105,6 +105,7 @@ outlines! {
     Moon => "moon",
     Command => "command",
     Mouse => "mouse-simple",
+    Reaching => "person-arms-spread",
     Person => "user-circle",
     Back => "arrow-left",
     Above => "arrow-up",

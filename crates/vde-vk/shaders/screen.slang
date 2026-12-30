@@ -18,6 +18,8 @@ struct Look
     float window_corner;
     uint is_see_through;
     uint turn;
+    float enlarged;
+    float2 enlarged_from;
 };
 
 static const float3 BRIGHTNESS = float3(0.2627, 0.6780, 0.0593);
@@ -392,10 +394,30 @@ int2 upright(int2 shown)
     return shown;
 }
 
+float4 enlarged_light(int2 shown)
+{
+    float2 exact = look.enlarged_from + (float2(shown) + 0.5) / look.enlarged - 0.5;
+    int2 first = int2(floor(exact));
+    int2 last = int2(look.size) - 1;
+    float crisp = 0.5 + 0.5 * look.enlarged;
+    float2 share = saturate((exact - float2(first) - 0.5) * crisp + 0.5);
+    float4 upper = lerp(
+        light.Load(int3(clamp(first, int2(0), last), 0)),
+        light.Load(int3(clamp(first + int2(1, 0), int2(0), last), 0)),
+        share.x);
+    float4 lower = lerp(
+        light.Load(int3(clamp(first + int2(0, 1), int2(0), last), 0)),
+        light.Load(int3(clamp(first + int2(1, 1), int2(0), last), 0)),
+        share.x);
+
+    return lerp(upper, lower, share.y);
+}
+
 [shader("fragment")]
 float4 screen_pixel(float4 position : SV_Position) : SV_Target
 {
-    float4 found = light.Load(int3(upright(int2(position.xy)), 0));
+    int2 shown = upright(int2(position.xy));
+    float4 found = look.enlarged > 1.0 ? enlarged_light(shown) : light.Load(int3(shown, 0));
     float alpha = look.is_see_through != 0 ? found.a : 1.0;
 
     if (alpha <= 0.0)

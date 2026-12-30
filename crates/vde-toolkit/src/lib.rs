@@ -52,9 +52,9 @@ pub use crate::{
     element::{
         Afloat, Area, Aside, BarButton, Button, Canvas, Cell, Choice, Column, Crumb, Dialog, Drawn,
         Drops, Editor, Element, End, Frame, Ground, Head, Item, Leads, Leaf, Lettered, Line, Many,
-        Menus, Offer, Offers, Pen, Piece, Placing, Plate, Railed, Said, SecretTyping, Setting,
-        Shown, Shuffle, Sight, Sign, Spot, Stroke, Takes, Text, Toggle, Tone, Turned, Typing, Way,
-        Wide, Written, Zoom,
+        Menus, Offer, Offers, Pen, Piece, Placing, Plate, Railed, Room, Said, SecretTyping,
+        Setting, Shown, Shuffle, Sight, Sign, Spot, Stroke, Takes, Text, Toggle, Tone, Turned,
+        Typing, Way, Wide, Written, Zoom,
     },
     error::{Error, Result},
     extent::Extent,

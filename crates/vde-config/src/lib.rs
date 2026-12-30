@@ -2,6 +2,7 @@ mod administrator;
 mod aeroplane;
 mod bindings;
 mod console;
+mod ease;
 mod error;
 mod films;
 pub mod gtk;
@@ -27,6 +28,7 @@ pub use crate::{
     aeroplane::Aeroplane,
     bindings::{AskedFor, Bindings, Does, Fixed, Numbered, Numbers, SuperAlone, Taken},
     console::Console,
+    ease::Ease,
     error::{Error, Result},
     films::Films,
     layouts::Layout,

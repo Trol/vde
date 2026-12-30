@@ -11,7 +11,7 @@ use vde_config::{Screen as Wished, Stands, Varies};
 use vde_core::{Rect, Rgba, Scale, Size, Turn};
 use vde_edid::HdrLight;
 use vde_pace::Refresh;
-use vde_render::{Canvas, Depth, Half, Onto, Quad, Renderer, Scene};
+use vde_render::{Canvas, Depth, Glass, Half, Onto, Quad, Renderer, Scene};
 
 use crate::{
     above::{Above, Next, Pointed},
@@ -170,6 +170,7 @@ pub struct Monitor {
     hdr: Option<HdrLight>,
     was_hdr_refused: bool,
     warmth: Option<f64>,
+    glass: Option<Glass>,
     was_table_refused: bool,
     takes_otherwise: bool,
     was_varying_refused: bool,
@@ -270,6 +271,7 @@ impl Monitor {
             hdr,
             was_hdr_refused: false,
             warmth: None,
+            glass: None,
             was_table_refused: false,
             takes_otherwise: false,
             was_varying_refused: false,
@@ -363,6 +365,19 @@ impl Monitor {
         self.turn == Turn::Upright
             && (self.display == Display::SRGB || self.display.is_hdr())
             && self.warmth_to_draw().is_none()
+            && self.glass.is_none()
+    }
+
+    pub fn is_seen_through(&mut self, glass: Option<Glass>) -> bool {
+        if self.glass == glass {
+            return false;
+        }
+
+        let took_them_as_they_are = self.takes_pictures_as_they_are();
+
+        self.glass = glass;
+        self.has_changed();
+        took_them_as_they_are != self.takes_pictures_as_they_are()
     }
 
     pub fn warm(&mut self, warmth: Option<f64>) -> bool {
@@ -494,6 +509,7 @@ impl Monitor {
 
     pub const fn is_whole_without_the_pointer(&self, pointed: Option<&Pointed>) -> bool {
         match (&self.above, pointed) {
+            _ if self.glass.is_some() => false,
             (Some(_), None) => true,
             (Some(above), Some(pointed)) => above.has_room_for(pointed),
             (None, _) => false,
@@ -602,7 +618,11 @@ impl Monitor {
 
         let back = self.front.other();
         let ready = match &whole {
-            Some(Whole::Drawn(scene)) => self.easel.canvas.draw(scene, back)?,
+            Some(Whole::Drawn(scene)) => {
+                self.easel.canvas.is_seen_through(self.glass);
+                self.easel.canvas.draw(scene, back)?
+            }
+
             Some(Whole::AsItIs(_)) | None => None,
         };
 

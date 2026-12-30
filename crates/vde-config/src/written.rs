@@ -611,6 +611,25 @@ impl Settings {
                 ),
             ),
             (
+                ["ease", "high-contrast"],
+                unless_usual(
+                    &self.ease.is_in_high_contrast,
+                    &usual.ease.is_in_high_contrast,
+                ),
+            ),
+            (
+                ["ease", "keys-stick"],
+                unless_usual(&self.ease.do_keys_stick, &usual.ease.do_keys_stick),
+            ),
+            (
+                ["ease", "keys-held-for"],
+                unless_usual(&self.ease.are_keys_held_for, &usual.ease.are_keys_held_for),
+            ),
+            (
+                ["ease", "keys-rest-for"],
+                unless_usual(&self.ease.do_keys_rest_for, &usual.ease.do_keys_rest_for),
+            ),
+            (
                 ["wallpaper", "painted"],
                 unless_usual(&self.wallpaper.painted, &usual.wallpaper.painted),
             ),
@@ -1058,8 +1077,8 @@ mod tests {
 
     use crate::{
         Afterwards, Arranged, AskedFor, Backing, Bindings, Buttons, Captures, Clicks, Clipboard,
-        Comes, Corner, Crosses, Day, Desks, Detail, Does, Editor, Error, Files, Filling, Films,
-        Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight,
+        Comes, Corner, Crosses, Day, Desks, Detail, Does, Ease, Editor, Error, Files, Filling,
+        Films, Fitting, Hiding, Hours, Icons, Keyboard, Keyring, Lid, Marking, Motion, NightLight,
         Notifications, Numbered, Offered, Opens, OwnText, Pace, Painted, Panel, Part, Pictures,
         Pointer, Power, Powers, Preferences, Rest, Screen, ScreenWallpaper, Settings, Sorted,
         Start, Strangers, Stroked, SuperAlone, Switcher, Text, Time, TitleBars, Touchpad, Varies,
@@ -1317,6 +1336,12 @@ mod tests {
                 shows_the_pointer: false,
                 has_the_sound: false,
                 has_the_microphone: true,
+            },
+            ease: Ease {
+                is_in_high_contrast: true,
+                do_keys_stick: true,
+                are_keys_held_for: 250,
+                do_keys_rest_for: 300,
             },
             preferences: Preferences { sidebar: Some(280) },
             programs: BTreeMap::from([

@@ -246,6 +246,14 @@ pub struct Frame<M> {
     pub foot: Option<Element<M>>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Room {
+    pub before: f32,
+    pub after: f32,
+    pub above: f32,
+    pub below: f32,
+}
+
 #[derive(Clone)]
 pub struct Railed<M> {
     pub rail: Element<M>,
@@ -585,7 +593,7 @@ pub enum Element<M> {
     },
     Framed(Box<Frame<M>>),
     Railed(Box<Railed<M>>),
-    Around((f32, f32), Box<Self>),
+    Around(Room, Box<Self>),
     Rows(Vec<Self>),
     Snug(Vec<Self>),
     Offering {
@@ -624,6 +632,7 @@ pub enum Element<M> {
     Zooms(Turned<M, Zoom>, Box<Self>),
     Dimmed(Box<Self>),
     AboutBeside(Box<Self>),
+    Gliding(String, Box<Self>),
     Stroked(Turned<M, Stroke>, Box<Self>),
     Shuffled(String, Turned<M, Shuffle>, Box<Self>),
     Afloat(Box<Self>, Vec<Afloat<M>>),
@@ -647,6 +656,7 @@ pub enum Element<M> {
     Area(Box<Area<M>>),
     Spread,
     Parting,
+    Edge,
 }
 
 impl<M> Area<M> {
@@ -789,6 +799,11 @@ impl<M> fmt::Debug for Element<M> {
             Self::Zooms(_, inner) => formatter.debug_tuple("Zooms").field(inner).finish(),
             Self::Dimmed(inner) => formatter.debug_tuple("Dimmed").field(inner).finish(),
             Self::AboutBeside(inner) => formatter.debug_tuple("AboutBeside").field(inner).finish(),
+            Self::Gliding(key, inner) => formatter
+                .debug_tuple("Gliding")
+                .field(key)
+                .field(inner)
+                .finish(),
             Self::Stroked(_, inner) => formatter.debug_tuple("Stroked").field(inner).finish(),
             Self::Shuffled(key, _, inner) => formatter
                 .debug_tuple("Shuffled")
@@ -825,6 +840,7 @@ impl<M> fmt::Debug for Element<M> {
                 .finish(),
             Self::Spread => formatter.write_str("Spread"),
             Self::Parting => formatter.write_str("Parting"),
+            Self::Edge => formatter.write_str("Edge"),
         }
     }
 }
@@ -1038,7 +1054,18 @@ impl<M> Element<M> {
     }
 
     pub fn around(across: f32, down: f32, inner: Self) -> Self {
-        Self::Around((across, down), Box::new(inner))
+        let room = Room {
+            before: across,
+            after: across,
+            above: down,
+            below: down,
+        };
+
+        Self::with_room(room, inner)
+    }
+
+    pub fn with_room(room: Room, inner: Self) -> Self {
+        Self::Around(room, Box::new(inner))
     }
 
     pub const fn row(all: Vec<Self>) -> Self {
@@ -1075,6 +1102,10 @@ impl<M> Element<M> {
 
     pub fn no_taller_than(most: f32, key: impl Into<String>, inner: Self) -> Self {
         Self::Low(most, key.into(), Box::new(inner))
+    }
+
+    pub fn gliding(key: impl Into<String>, inner: Self) -> Self {
+        Self::Gliding(key.into(), Box::new(inner))
     }
 
     pub fn sideways(key: impl Into<String>, inner: Self) -> Self {
@@ -1118,6 +1149,7 @@ impl<M> Element<M> {
             | Self::Zooms(_, inner)
             | Self::Dimmed(inner)
             | Self::AboutBeside(inner)
+            | Self::Gliding(_, inner)
             | Self::Copies(_, inner)
             | Self::Keyed(_, inner)
             | Self::Shuffled(.., inner) => inner.bare(),
@@ -1183,6 +1215,7 @@ impl<M> Element<M> {
             | Self::Zooms(_, inner)
             | Self::Dimmed(inner)
             | Self::AboutBeside(inner)
+            | Self::Gliding(_, inner)
             | Self::Copies(_, inner)
             | Self::Floating(_, inner)
             | Self::Strip(inner)

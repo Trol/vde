@@ -18,8 +18,9 @@ use wayland_server::{
 };
 
 use super::{
-    Placed, Shell,
+    Placed, Shape, Shell,
     clipboard::Source,
+    seat::Look,
     surface::{Role, SurfaceId},
 };
 
@@ -218,6 +219,7 @@ impl Shell {
             over: None,
         });
         self.look_below_the_pointer(0);
+        self.seat.look = Look::Shape(Shape::Grabbing);
         self.drag_over(0);
     }
 
@@ -350,6 +352,7 @@ impl Shell {
             self.dragging.dropped = Some((source, over));
         }
 
+        self.seat.look = Look::ARROW;
         self.is_stale = true;
     }
 
@@ -361,6 +364,7 @@ impl Shell {
                 source.cancelled();
             }
 
+            self.seat.look = Look::ARROW;
             self.is_stale = true;
             self.look_below_the_pointer(0);
         }
@@ -441,6 +445,12 @@ impl Shell {
         }
 
         over.action = action;
+        self.seat.look = Look::Shape(if action == DndAction::Copy {
+            Shape::Copy
+        } else {
+            Shape::Grabbing
+        });
+        self.has_the_pointer_moved = true;
 
         for offer in &over.offers {
             if offer.version() >= ACTS_SINCE {
@@ -534,6 +544,8 @@ impl Dispatch<WlDataOffer, Offered> for Shell {
                 match dropped {
                     Some((source, _)) if source.version() >= ACTS_SINCE => source.dnd_finished(),
                     Some(_) => {}
+
+                    None if !offered.source.is_there() => {}
 
                     None => {
                         offer.post_error(wl_data_offer::Error::InvalidFinish, "nothing was dropped")

@@ -3,7 +3,10 @@ use std::{io, path::PathBuf};
 use serde::{Deserialize, Serialize};
 use vde_programs::Mimes;
 
-use crate::said::{heard, told};
+use crate::{
+    asking::{Asked, answered_by},
+    said::{heard, told},
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Wanted {
@@ -81,6 +84,17 @@ impl Default for Choosing {
 impl Choosing {
     pub const ASKED_BY: &str = "--choose";
 
+    pub fn put(&self, asked: &Asked) -> io::Result<Option<Chosen>> {
+        const FILES: &str = "vde-files";
+
+        let mut told = Vec::new();
+
+        self.told(&mut told)?;
+
+        answered_by(FILES, [Self::ASKED_BY.to_owned()], &told, asked)?
+            .map_or(Ok(None), |answer| Chosen::answered(&answer))
+    }
+
     pub fn heard(source: impl io::Read) -> io::Result<Self> {
         heard(source)
     }
@@ -91,6 +105,14 @@ impl Choosing {
 }
 
 impl Chosen {
+    fn answered(answer: &[u8]) -> io::Result<Option<Self>> {
+        if answer.is_empty() {
+            return Ok(None);
+        }
+
+        Self::heard(answer).map(Some)
+    }
+
     pub fn heard(source: impl io::Read) -> io::Result<Self> {
         heard(source)
     }
@@ -261,5 +283,11 @@ mod tests {
         assert_eq!(Choosing::heard(first.as_slice()).unwrap(), asked);
         assert_eq!(Chosen::heard(second.as_slice()).unwrap(), chosen);
         assert!(Chosen::heard([].as_slice()).is_err());
+    }
+
+    #[test]
+    fn who_closes_the_window_without_an_answer_chose_nothing() {
+        assert_eq!(Chosen::answered(&[]).unwrap(), None);
+        assert!(Chosen::answered(&[7]).is_err());
     }
 }

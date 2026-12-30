@@ -4,8 +4,8 @@ use vde_connections::heading;
 use vde_programs::{Entry as Program, Group, Used};
 use vde_search::{Does, Ending, Finding, Learned, Search, away_from};
 use vde_toolkit::{
-    BarButton, Cell, Drawn, Element, End, Item, Leads, Leaf, Many, Menus, Plate, Railed, Setting,
-    Tone, Typing,
+    BarButton, Cell, Drawn, Element, End, Item, Leads, Leaf, Many, Menus, Plate, Railed, Room,
+    Setting, Tone, Typing,
     config::{Arranged, Settings},
     widgets::{Entry, Icon, Ink, mixed},
 };
@@ -231,8 +231,13 @@ impl Start {
     }
 
     fn rail(&self, settings: &Settings) -> Element<Message> {
-        const ABOVE_AND_BELOW: f32 = 10.0;
+        const BESIDE_THE_PARTING: f32 = 7.0;
 
+        let beside = Room {
+            before: ASIDE,
+            after: ASIDE,
+            ..Room::default()
+        };
         let is_searching = self.is_searching();
         let shown = self.pane(settings);
         let lit: Vec<Group> = if is_searching {
@@ -288,22 +293,32 @@ impl Start {
             .collect();
 
         let parting = (!kinds.is_empty())
-            .then(|| Element::around(ASIDE, 0.0, Element::Parting))
+            .then(|| Element::around(ASIDE, BESIDE_THE_PARTING, Element::Edge))
             .into_iter();
+        let first = Room {
+            above: ASIDE,
+            ..beside
+        };
 
         Element::stacked(
-            std::iter::once(Element::around(ASIDE, ABOVE_AND_BELOW, Element::close(top)))
+            std::iter::once(Element::with_room(first, Element::close(top)))
                 .chain(parting)
                 .chain([
-                    Element::scrolled("rail", Element::around(ASIDE, 0.0, Element::close(kinds))),
-                    Element::around(ASIDE, ABOVE_AND_BELOW, Element::close(bottom)),
+                    Element::scrolled("rail", Element::with_room(beside, Element::close(kinds))),
+                    Element::around(ASIDE, ASIDE, Element::close(bottom)),
                 ])
                 .collect(),
         )
     }
 
     fn body(&self, settings: &Settings, today: String) -> Element<Message> {
-        const ABOVE_AND_BELOW_THE_FOOT: f32 = 6.0;
+        const ROUND_THE_FOOT: Room = Room {
+            before: ASIDE,
+            after: ASIDE - BESIDE_A_SIGN,
+            above: 8.0,
+            below: 8.0,
+        };
+        const BESIDE_A_SIGN: f32 = 7.0;
 
         let search = Element::Typing(Typing {
             key: "start".to_owned(),
@@ -329,8 +344,8 @@ impl Start {
         Element::stacked(vec![
             Element::around(ASIDE, ASIDE, search),
             content,
-            Element::Parting,
-            Element::around(ASIDE, ABOVE_AND_BELOW_THE_FOOT, self.foot(settings, today)),
+            Element::Edge,
+            Element::with_room(ROUND_THE_FOOT, self.foot(settings, today)),
         ])
     }
 

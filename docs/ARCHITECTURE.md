@@ -724,6 +724,9 @@ Its look is vibeterm's, and its parts can be taken one by one.
   numbers. The arrows go to the side that is pressed. A `TextField` keeps the steps back of what was typed, a run of typing as one and a
   paste as another; a `SecretField` keeps none, as each would be a copy of the secret. What is marked in a field goes to the primary
   selection and the middle button pastes it, never where a password is typed.
+- **A row has a name, so that it is known again.** The rows of a card, the named groups of a page and what is told beside a sign are
+  groups of the `Mover`: one that comes slides out from under the one before it, the ones below make room, the card grows with them,
+  and what was chosen in one never flies to another. A row of a setting is named after it, everything else by its place.
 - **`Face` is a window without the window.** Pointer, keys and text go in, shapes and wishes come out, and tests
   drive it so. `Window` alone speaks to the compositor.
 - **An `App` that is like no element draws itself** in `draw_what_is_behind`, is told of pointer and keys by `hears` before
@@ -805,6 +808,8 @@ up which are still there, their icons and their dates for the start screen and "
   asks for relative movement is told both, so a game reads the hand and not the curve. Programs outside a sandbox may
   also steer the pointer over `wlr-virtual-pointer-v1` while the session is unlocked, and buttons they held are let go
   of if they leave.
+- **Keys that stick, wait or rest are settled before anything hears them** (`Steady`, of `[ease]`), so that shortcuts, programs and the
+  lock hear the same. A key held to move the pointer or a window counts as used and does not stick after.
 - **A `Touchpad` is a state of fingers, in millimetres.** What they do is decided once they moved far enough and kept
   until their number changes: one moves, two scroll or pinch, three or more swipe. A hand that types or lies on the edge
   is not heard. It holds no clock: `due` says when it wants to be asked again.
@@ -927,6 +932,10 @@ keys from the keyboard.
   taken of the screen are drawn apart and keep true colours. Sunset is that of the city of the time zone, as the machine's
   zone table places it, and nothing is asked of the network. `wlr-gamma-control-v1` is not offered, so nothing else
   writes the table.
+- **The magnifier is a glass before the last step.** The whole screen is drawn as ever and only the last pass (`Glass`, a part of `Correction`)
+  reads it from nearer, so that nothing is laid out or drawn anew and moving costs one pass. `Lens` follows the pointer at
+  once and glides to where the person writes. While it enlarges, no picture is shown past the shader and the pointer is drawn
+  into the picture. Pictures taken of the screen keep the usual size.
 
 ## Frames
 

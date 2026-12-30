@@ -143,11 +143,13 @@ thin rails, and lie flat.
 - **A dialog** asks one question. What can be undone is done without asking, with a way to undo it.
 - **Settings** of a program are a page of its own (`OwnSettings`), which follows the system until something in it is changed. A changed row has an arrow back.
 - **Nothing here yet**: an icon, a bold line, and a quiet one that says what will come here or what to do.
+- **A message** of a program stands at the foot of its window, in the middle, over nothing that is pressed. A click on it puts it away.
 - **What went wrong** is said where it happened, in one sentence and with what to do, and leaves what was typed as it was.
 
 A right click opens a menu wherever something can be done. What a right click offers can be reached in another way as well.
 
-The pointer stays an arrow. It is a hand only over a link, a bar over text and a double arrow over an edge that can be dragged.
+The pointer stays an arrow. It is a hand only over a link, a bar over text and a double arrow over an edge that can be dragged, and a closed hand
+while something is dragged.
 
 ## Movement
 
@@ -156,6 +158,8 @@ The pointer stays an arrow. It is a hand only over a link, a bar over text and a
 - The compositor moves windows (200 ms), sizes (220), desktops (260), menus (130) and notifications (220). The person can change or turn off each.
 - Coming is a little slower than going. Nothing takes longer than a quarter of a second, nothing bounces, and nothing can only be done once it rests.
 - A menu grows out of the button that opened it, and returns there wherever the pointer is by then. A window put away goes into its button.
+- What comes among others waits for the room it needs, and what goes is gone before the others close over it: words never lie on words.
+- The tab that is shown lies over all others while it moves.
 - What is dragged or slid is under the finger in the same frame, without a spring. The place it would take is shown and glides.
 - Only what works moves by itself (`Working`), and only while it is seen. At rest nothing draws.
 

@@ -128,10 +128,15 @@ impl<M> Group<M> {
         };
 
         if self.name.is_empty() {
-            body
-        } else {
-            Element::column(vec![Element::gap(ABOVE_A_NAME), heading(self.name), body])
+            return body;
         }
+
+        let key = self.name.clone();
+
+        Element::gliding(
+            key,
+            Element::column(vec![Element::gap(ABOVE_A_NAME), heading(self.name), body]),
+        )
     }
 }
 

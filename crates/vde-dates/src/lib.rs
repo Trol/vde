@@ -115,17 +115,27 @@ impl Dates {
     }
 
     pub fn time(&self, time: Time) -> String {
+        let (hours, minutes, half) = self.time_in_parts(time);
+        let between = self.before_the_minutes;
+
+        match half {
+            Some(half) => format!("{hours}{between}{minutes} {half}"),
+            None => format!("{hours}{between}{minutes}"),
+        }
+    }
+
+    pub fn time_in_parts(&self, time: Time) -> (String, String, Option<&'static str>) {
         const NOON: i8 = 12;
 
-        let (hour, minute, between) = (time.hour(), time.minute(), self.before_the_minutes);
+        let (hour, minutes) = (time.hour(), format!("{:02}", time.minute()));
 
         if self.is_in_halves {
             let shown = if hour % NOON == 0 { NOON } else { hour % NOON };
             let half = self.halves[usize::from(hour >= NOON)];
 
-            format!("{shown}{between}{minute:02} {half}")
+            (shown.to_string(), minutes, Some(half))
         } else {
-            format!("{hour:02}{between}{minute:02}")
+            (format!("{hour:02}"), minutes, None)
         }
     }
 

@@ -1058,14 +1058,14 @@ impl<M: Clone> Pen<'_, '_, M> {
             }
 
             Told::Lines(lines, _) => {
-                let sizes = sizes_of(lines, run.is_upright);
+                let sizes = sizes_of(lines);
                 let whole: f32 = sizes
                     .iter()
                     .map(|size| tall_of_a_line(*size, self.on.measure))
                     .sum();
                 let mut top = (slot.y + (slot.height - whole) / 2.0).round();
 
-                for (place, ((line, tone), size)) in lines.iter().zip(sizes).enumerate() {
+                for ((line, tone), size) in lines.iter().zip(sizes) {
                     let height = tall_of_a_line(size, self.on.measure);
                     let row = Rect {
                         y: top,
@@ -1076,7 +1076,7 @@ impl<M: Clone> Pen<'_, '_, M> {
                         size,
                         ..Ink::of(self.colour_of(*tone), behind)
                     }
-                    .bold_if(place == 0);
+                    .bold_if(*tone == Tone::Plain);
 
                     if run.is_upright {
                         self.on.middle(row, line, ink);
@@ -1372,16 +1372,15 @@ fn length_of<M>(told: &Told<M>, is_upright: bool, fit: &Fit, measure: &Measure) 
         Told::Count { .. } if is_upright => measure.of(COUNT),
         Told::Count { text, .. } => wide_of_a_count(text, measure),
 
-        Told::Lines(lines, _) if is_upright => sizes_of(lines, true)
+        Told::Lines(lines, _) if is_upright => sizes_of(lines)
             .into_iter()
             .map(|size| tall_of_a_line(size, measure))
             .sum(),
 
         Told::Lines(lines, _) => lines
             .iter()
-            .zip(sizes_of(lines, false))
-            .enumerate()
-            .map(|(place, ((line, _), size))| steady_width(line, size, place == 0, measure))
+            .zip(sizes_of(lines))
+            .map(|((line, tone), size)| steady_width(line, size, *tone == Tone::Plain, measure))
             .fold(0.0, f32::max),
     }
 }
@@ -1394,16 +1393,12 @@ fn hint_of<M>(told: &Told<M>) -> Option<(&str, Option<Turned<M, i32>>)> {
     }
 }
 
-fn sizes_of(lines: &[(String, Tone)], is_upright: bool) -> Vec<Size> {
+fn sizes_of(lines: &[(String, Tone)]) -> Vec<Size> {
     lines
         .iter()
-        .enumerate()
-        .map(|(place, _)| {
-            if place == 0 && !is_upright {
-                Size::Plain
-            } else {
-                Size::Small
-            }
+        .map(|(_, tone)| match tone {
+            Tone::Plain => Size::Plain,
+            _ => Size::Small,
         })
         .collect()
 }

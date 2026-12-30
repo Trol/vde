@@ -437,8 +437,25 @@ fn turn_moving(moving: &Moving, axis: f32, shift: Option<f32>) -> Moving {
             is_held: *is_held,
         },
 
+        Moving::Growing {
+            who,
+            rect: r,
+            tint,
+            line,
+            radius,
+            thin,
+        } => Moving::Growing {
+            who: *who,
+            rect: rect(*r),
+            tint: *tint,
+            line: *line,
+            radius: *radius,
+            thin: *thin,
+        },
+
         Moving::Joined {
             who,
+            joint,
             rect: r,
             tint,
             behind,
@@ -446,6 +463,7 @@ fn turn_moving(moving: &Moving, axis: f32, shift: Option<f32>) -> Moving {
             is_held,
         } => Moving::Joined {
             who: *who,
+            joint: *joint,
             rect: rect(*r),
             tint: *tint,
             behind: *behind,

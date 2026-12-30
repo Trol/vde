@@ -19,7 +19,8 @@ pub use crate::{
     instance::Instance,
     painter::{Half, Onto, Painter, Paper, Stroke},
     pipelines::{
-        Alpha, Colours, Correction, Curve, Cut, Paint, Pipelines, Quad, Round, Signal, Stored,
+        Alpha, Colours, Correction, Curve, Cut, Glass, Paint, Pipelines, Quad, Round, Signal,
+        Stored,
     },
     texture::Texture,
     version::{BASELINE, Version},

@@ -153,6 +153,25 @@ fn a_window_is_moved_and_resized_anywhere_on_it_while_super_is_held() {
     assert_eq!(desk.areas()[0].origin.x, origin.x + 20);
 }
 
+#[test]
+fn with_super_a_window_is_made_wider_alone_when_it_is_held_at_its_side() {
+    let mut desk = Desk::new();
+
+    let mut program = desk.enter();
+
+    let pane = program.opened(&mut desk, 300, 300);
+    let Rect { origin, .. } = desk.areas()[0];
+
+    desk.key(SUPER, true, 1);
+    desk.point_at(origin.x + 280, origin.y + 150);
+    desk.press(RIGHT);
+    desk.point_at(origin.x + 320, origin.y + 190);
+
+    let (width, height, _) = program.follows(&mut desk, &pane);
+
+    assert_eq!((width, height), (340, 300));
+}
+
 fn side_by_side(desk: &mut Desk) -> [(Program, Pane); 2] {
     [Edge::Left, Edge::Right].map(|edge| {
         let mut program = desk.enter();

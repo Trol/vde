@@ -24,15 +24,17 @@ enum Group {
     Programs,
     Pictures,
     Media,
+    Magnifier,
 }
 
 impl Group {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Windows,
         Self::Desktops,
         Self::Programs,
         Self::Pictures,
         Self::Media,
+        Self::Magnifier,
     ];
 
     fn name(self) -> &'static str {
@@ -42,6 +44,7 @@ impl Group {
             Self::Programs => words::shortcuts_group_programs(),
             Self::Pictures => words::shortcuts_group_pictures(),
             Self::Media => words::shortcuts_group_media(),
+            Self::Magnifier => words::ease_group_magnifier(),
         }
     }
 }
@@ -528,6 +531,9 @@ fn told(does: Does) -> (Group, &'static str) {
         Does::PictureOfTheScreen => (Group::Pictures, words::does_picture_screen()),
         Does::PictureOfTheWindow => (Group::Pictures, words::does_picture_window()),
         Does::Film => (Group::Pictures, words::does_film()),
+        Does::Enlarge => (Group::Magnifier, words::does_enlarge()),
+        Does::Reduce => (Group::Magnifier, words::does_reduce()),
+        Does::UsualSize => (Group::Magnifier, words::does_usual_size()),
         Does::Louder => (Group::Media, words::does_louder()),
         Does::Quieter => (Group::Media, words::does_quieter()),
         Does::Silent => (Group::Media, words::does_silent()),

@@ -1,3 +1,4 @@
+use vde_core::Rgb;
 use vde_theme::TINTED;
 use vde_words::{common, numbers};
 
@@ -8,7 +9,7 @@ use super::{
 };
 use crate::{
     Coming, Entrance, Glider, Host, Icon, Ink, Measure, Moving, Name, Rect, Sketch, State, Tab,
-    Tabs, Tint, mixed, words,
+    Tabs, Tint, Wear, mixed, words,
 };
 
 const HEIGHT: f32 = 38.0;
@@ -289,9 +290,10 @@ pub fn draw(chrome: &Chrome, seen: &Seen<'_>, on: &mut Sketch<'_>) {
     chrome.draw_tabs(
         seen,
         on,
-        |rect, is_held, on| {
+        |rect, is_held, joint, on| {
             on.moving(Moving::Joined {
                 who: Glider::Lens,
+                joint,
                 rect,
                 tint: Tint::solid(ground),
                 behind: wear.bar,
@@ -309,8 +311,11 @@ pub fn draw(chrome: &Chrome, seen: &Seen<'_>, on: &mut Sketch<'_>) {
                 draw_what_parts(placed.rect, on);
             }
 
-            draw_tab(tab, placed, seen, on);
+            if !seen.is_focused(tab) || host_told(tab, seen.look).is_none() {
+                lay_the_ground(tab, placed, seen, on);
+            }
         },
+        |tab, placed, on| draw_tab(tab, placed, seen, on),
     );
 
     if let Some(settings) = chrome.settings {
@@ -403,6 +408,34 @@ fn draw_what_parts(tab: Rect, on: &mut Sketch<'_>) {
     on.fill(Rect { x: tab.x, ..line }, on.wear.off, 0.0);
 }
 
+fn behind_a_tab(tab: &Tab, seen: &Seen<'_>, wear: &Wear) -> Rgb {
+    let behind = if seen.is_focused(tab) {
+        seen.ground(wear)
+    } else {
+        seen.ground_at_rest(seen.is_pointed(tab), wear)
+    };
+
+    host_told(tab, seen.look).map_or(behind, |host| {
+        mixed(behind, wear.colour_of(host.colour), TINTED)
+    })
+}
+
+fn lay_the_ground(tab: &Tab, placed: &Placed, seen: &Seen<'_>, on: &mut Sketch<'_>) {
+    let button = placed.rect.inset(on.of(2.0));
+    let is_lit = !seen.is_focused(tab) && seen.has_a_ground(seen.is_pointed(tab));
+
+    on.glow(
+        Part::Tab(tab.id),
+        Rect {
+            height: button.height - on.of(1.0),
+            ..button
+        },
+        behind_a_tab(tab, seen, on.wear),
+        on.of(7.0),
+        is_lit || host_told(tab, seen.look).is_some(),
+    );
+}
+
 fn draw_tab(tab: &Tab, placed: &Placed, seen: &Seen<'_>, on: &mut Sketch<'_>) {
     let wear = *on.wear;
     let rect = placed.rect;
@@ -411,14 +444,7 @@ fn draw_tab(tab: &Tab, placed: &Placed, seen: &Seen<'_>, on: &mut Sketch<'_>) {
     let is_pointed = seen.is_pointed(tab);
 
     let host = host_told(tab, seen.look);
-    let behind = if is_focused {
-        seen.ground(&wear)
-    } else {
-        seen.ground_at_rest(is_pointed, &wear)
-    };
-    let behind = host.map_or(behind, |host| {
-        mixed(behind, wear.colour_of(host.colour), TINTED)
-    });
+    let behind = behind_a_tab(tab, seen, &wear);
     let is_bright = is_focused && seen.look.is_active || is_pointed || tab.is_marked();
 
     let colour = match state {
@@ -427,18 +453,9 @@ fn draw_tab(tab: &Tab, placed: &Placed, seen: &Seen<'_>, on: &mut Sketch<'_>) {
         _ => wear.faint,
     };
 
-    let button = rect.inset(on.of(2.0));
-
-    on.glow(
-        Part::Tab(tab.id),
-        Rect {
-            height: button.height - on.of(1.0),
-            ..button
-        },
-        behind,
-        on.of(7.0),
-        !is_focused && seen.has_a_ground(is_pointed) || host.is_some(),
-    );
+    if is_focused && host.is_some() {
+        lay_the_ground(tab, placed, seen, on);
+    }
 
     let glyph = Rect::new(
         rect.x + on.of(LEFT),
